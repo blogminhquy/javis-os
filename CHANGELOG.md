@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.668.0] - 2026-11-29
+### Thêm mới
+- **Thẻ Muse cho gõ thêm tên model.** Muse Gateway có thể chạy model không có trong danh sách nó công bố, ví dụ `muse-wonder-1.0`. Mở menu của thẻ Muse, chọn Muse Gateway, gõ tên model (cách nhau bằng dấu phẩy) rồi lưu: model hiện ngay trong ô chọn model.
+
 ## [0.667.0] - 2026-11-29
 ### Cải thiện
 - **Duyệt một lần cho cả việc khi chỉ là đọc trang web.** Trong nhóm cần chủ duyệt, chủ đã duyệt cho đọc một trang web công khai thì các bước sau của cùng việc đọc lại trang đó không phải hỏi lại. Thẻ duyệt ghi rõ "chỉ đọc, duyệt cho cả việc".

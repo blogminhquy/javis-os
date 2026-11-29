@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.668.0] - 2026-11-29
+### Added
+- **The Muse card takes extra model names.** Muse Gateway can run models it does not list, such as `muse-wonder-1.0`. Open the Muse card's menu, pick Muse Gateway, type the model names (comma separated) and save: they show up in the model picker right away.
+
 ## [0.667.0] - 2026-11-29
 ### Improved
 - **Approve a web page read once for the whole job.** In a team that waits for the owner, once the owner approves reading a public web page, later steps of the same job that read that page again do not ask again. The approval card says "read only, approved for the whole job".
