@@ -324,6 +324,25 @@ check("no token or secret in anything the dashboard reads",
 check("take() hands the long-lived user token to the server side only",
       messenger_oauth.take(state).get("user_token") == USER_LONG)
 
+
+
+def fb_no_long(req):
+    """Meta hands the short-lived token but refuses to make it long-lived (#1926)."""
+    if req.url.path.endswith("oauth/access_token") and dict(req.url.params).get("fb_exchange_token"):
+        return httpx.Response(400, json={"error": {"code": 1, "message": "Error validating client secret."}})
+    return fb(req)
+
+
+async def with_fb_no_long(fn):
+    async with httpx.AsyncClient(transport=httpx.MockTransport(fb_no_long)) as c:
+        return await fn(c)
+
+r = run(with_fb(lambda c: messenger_oauth.start(APP, APP_SECRET, REDIRECT, client=c)))
+r_nl = run(with_fb_no_long(lambda c: messenger_oauth.callback(r["state"], "good", client=c)))
+check("a refused long-lived exchange fails the login instead of keeping the 1-2 hour token (#1926)",
+      not r_nl["ok"] and messenger_oauth.result(r["state"])["status"] == "error"
+      and not messenger_oauth.take(r["state"]), r_nl)
+
 r = run(with_fb(lambda c: messenger_oauth.start(APP, APP_SECRET, REDIRECT, client=c)))
 r2 = run(messenger_oauth.callback(r["state"], "", "access_denied", "Permissions error"))
 check("cancelling on Facebook says so", not r2["ok"] and messenger_oauth.result(r["state"])["status"] == "error", r2)
