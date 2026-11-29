@@ -63,7 +63,11 @@ global.fetch = (url, opt) => {
   if (url.startsWith("/inbox?")) d = { items: thu, unread: thu.filter((x) => !x.read).length };
   else if (url === "/notifications") d = { items: [{ id: "n1", kind: "community", title: "Tin 1" }, { id: "n2", kind: "community", title: "Tin 2" }] };
   else if (url === "/notifications/read") d = { read: [] };
-  else if (url === "/inbox/read") { thu.forEach((x) => { x.read = true; }); d = { ok: true, unread: 0 }; }
+  else if (url === "/inbox/read") {
+    const b = JSON.parse((opt && opt.body) || "{}");
+    thu.forEach((x) => { if (b.all || (b.ids || []).includes(x.id) || b.id === x.id) x.read = true; });
+    d = { ok: true, unread: thu.filter((x) => !x.read).length };
+  }
   return Promise.resolve({ ok: true, json: () => Promise.resolve(d) });
 };
 const cho = () => new Promise((r) => setTimeout(r, 20));
@@ -84,6 +88,23 @@ const list = el("notificationList");
   check("tin kết quả việc là màu xanh lá", /class="noti-row c-done unread/.test(h));
   check("tin chia theo ngày", h.includes('class="noti-day"'));
 
+  // The filter menu, through the panel's own click handler: pick "Needs you", then "Mark these read".
+  const pick = (f) => el("notificationPanel")._h.click.forEach((fn) =>
+    fn({ target: { closest: (sel) => (sel === "[data-f]" ? { dataset: { f } } : null) } }));
+  pick("need");
+  await cho();
+  h = list.innerHTML;
+  check("lọc Cần bạn: chỉ còn tin cần bạn", h.includes("Cần bạn 1") && !h.includes("Chưa đọc 1"), h.slice(0, 200));
+  check("nút đọc hết đổi tên theo loại đang xem", el("notificationReadAll").textContent === VI["noti.read_all_cat"]);
+  el("notificationReadAll")._h.click.forEach((f) => f());
+  await cho();
+  check("Đọc hết mục này chỉ gửi id của loại đó", goi.some(([u, b]) => u === "/inbox/read" && String(b) === '{"ids":["q1"]}'),
+    JSON.stringify(goi.filter(([u]) => u === "/inbox/read")));
+  pick("all");
+  await cho();
+  h = list.innerHTML;
+  check("về Tất cả: tin loại khác vẫn chưa đọc", h.includes("Chưa đọc 1") && !h.includes("Cần bạn 1"), h.slice(0, 200));
+
   // "Đọc hết" with the filter on All (the real button handler)
   el("notificationReadAll")._h.click.forEach((f) => f());
   await cho();
@@ -91,7 +112,7 @@ const list = el("notificationList");
   check("bấm Đọc hết: danh sách trống, nói rõ không còn gì mới",
     !h.includes("Chưa đọc 1") && !h.includes("Cần bạn 1") && h.includes(VI["noti.empty_title"]), h.slice(0, 300));
   check("Đọc hết đi qua server", goi.some(([u, b]) => u === "/inbox/read" && String(b).includes('"all":true')));
-  check("bấm xong có một dòng nói đã đọc bao nhiêu", h.includes('class="noti-flash"') && h.includes(VI["noti.read_done"].replace("{count}", "2")), h.slice(0, 200));
+  check("bấm xong có một dòng nói đã đọc bao nhiêu", h.includes('class="noti-flash"') && h.includes(VI["noti.read_done"].replace("{count}", "1")), h.slice(0, 200));
   check("vẫn còn đường xem lại các thông báo đã đọc", h.includes("data-noti-xemdadoc"));
   check("tin chung cũng đã đọc, không còn hiện", !h.includes("Tin 1"), h.slice(0, 200));
 

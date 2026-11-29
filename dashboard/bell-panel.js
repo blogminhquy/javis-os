@@ -127,8 +127,9 @@
   function listHtml(S) {
     var filtered = S.view === "filtered";
     var all = rows(S, filtered);
-    var show = all.filter(function (r) { return r.unread || S.xemDaDoc; });
-    var nRead = all.filter(function (r) { return !r.unread; }).length;
+    // Javis Core files the notices it quiets as already read, so its view lists them all, read or not.
+    var show = all.filter(function (r) { return filtered || r.unread || S.xemDaDoc; });
+    var nRead = filtered ? 0 : all.filter(function (r) { return !r.unread; }).length;
     var h = (filtered ? head("noti.filtered_title") : "") +
       (S.flash ? '<p class="noti-flash" role="status">' + esc(S.flash) + "</p>" : "");
     if (!show.length) {
@@ -155,7 +156,7 @@
   }
 
   function menuHtml(S) {
-    var nQuiet = S.thu.filter(function (x) { return x.filtered && !x.read; }).length;
+    var nQuiet = S.thu.filter(function (x) { return x.filtered; }).length;
     var opt = function (attr, cls, ic, label, sub, n, on) {
       return '<button type="button" role="menuitemradio" aria-checked="' + !!on + '" class="noti-opt ' + cls + (on ? " on" : "") + '" ' + attr + ">" +
         '<span class="noti-opt-ic">' + icon(ic) + '</span><span class="noti-opt-t">' + esc(label) + "<small>" + esc(sub) + "</small></span>" +
@@ -268,6 +269,10 @@
     if (S.view === "filter") { list.innerHTML = settingsHtml(); wireSettings(list); }
     else list.innerHTML = listHtml(S);
     wire();
+    // Redrawing replaces the pressed button: keep the keyboard where it was (the open ... menu, or its button after).
+    var f = S.pop ? list.querySelector(".noti-pop button") : S.focusKey ? list.querySelector('[data-row="' + S.focusKey + '"] [data-noti-more]') : null;
+    S.focusKey = "";
+    if (f && f.focus) f.focus();
   }
 
   function find(key) {
@@ -310,7 +315,7 @@
       if (pa) {
         S.pop = null;
         var act = pa.dataset.pa;
-        if (act === "read") { if (x.src === "news") A.markRead(x.it.id); else A.readThu(x.it); }
+        if (act === "read") { if (x.src === "news") A.markRead(x.it.id); else A.readInboxItem(x.it); }
         else if (act === "hide") A.anTin(x.it.id);
         else if (act === "delete") A.xoaThu(x.it);
         else A.guiPhanHoi(x.it, act);
@@ -322,7 +327,13 @@
     });
     panel.addEventListener("keydown", function (e) {
       var S = A.state;
-      if (e.key === "Escape" && (S.menu || S.pop)) { e.stopPropagation(); S.menu = false; S.pop = null; A.render(); return; }
+      if (e.key === "Escape" && (S.menu || S.pop)) {
+        e.stopPropagation();
+        S.focusKey = S.pop || "";
+        S.menu = false; S.pop = null; A.render();
+        if (!S.focusKey && byId("notiFilterBtn")) byId("notiFilterBtn").focus();
+        return;
+      }
       var row = e.target.closest && e.target.closest("[data-row]");
       if (!row || e.target !== row || (e.key !== "Enter" && e.key !== " ")) return;
       e.preventDefault();

@@ -20262,8 +20262,7 @@ async def inbox_read(payload: dict = Body(None)):
                 "unread": inbox.so_chua_doc()}
     if isinstance(p.get("ids"), list):
         # 2026-11-29: "Read all" of one kind in the bell's filter (at most the 40 items the bell holds).
-        changed = sum(1 for i in p["ids"][:100] if inbox.danh_dau_doc(str(i or "")))
-        return {"ok": True, "changed": changed, "unread": inbox.so_chua_doc()}
+        return {"ok": True, "changed": inbox.mark_read_many(p["ids"]), "unread": inbox.so_chua_doc()}
     ok = inbox.danh_dau_doc(str(p.get("id") or ""))
     return {"ok": ok, "unread": inbox.so_chua_doc()}
 

@@ -140,7 +140,7 @@
     if (f === "all") return news + state.thuChuaDoc;
     return news + state.thu.filter(function (x) { return !x.read && !x.filtered && catOf(x) === f; }).length;
   }
-  function readThu(item) {
+  function readInboxItem(item) {
     if (!item.read) { item.read = true; state.thuChuaDoc = Math.max(0, state.thuChuaDoc - 1); }
     docThu({ id: item.id }).then(render);
     render();
@@ -405,7 +405,7 @@
 
   // What bell-panel.js draws with (it loads lazily, nap-cham.js group "bellpanel").
   var PANEL = { state: state, esc: esc, thoiGian: thoiGian, plainLinks: plainLinks, dongPhu: dongPhu, chuaDoc: chuaDoc,
-    catOf: catOf, unreadOf: unreadOf, moThu: moThu, openItem: openItem, readThu: readThu, markRead: markRead, anTin: anTin,
+    catOf: catOf, unreadOf: unreadOf, moThu: moThu, openItem: openItem, readInboxItem: readInboxItem, markRead: markRead, anTin: anTin,
     xoaThu: xoaThu, guiPhanHoi: guiPhanHoi, setFilter: setFilter, setView: setView, render: function () { render(); } };
 
   function render() {
@@ -423,7 +423,11 @@
     var panel = byId("notificationPanel");
     if (!panel || panel.hidden) return;
     if (window.JavisBellPanel) { window.JavisBellPanel.draw(PANEL); return; }
-    if (window.JavisNapCham) window.JavisNapCham.cho("bellpanel").then(function () { if (window.JavisBellPanel) render(); });
+    if (window.JavisNapCham) window.JavisNapCham.cho("bellpanel").then(function () {
+      if (window.JavisBellPanel) { render(); return; }
+      var l = byId("notificationList");   // the file failed to load: say so instead of "Loading" forever
+      if (l) l.innerHTML = '<div class="noti-empty">' + esc(window.t("noti.load_fail")) + "</div>";
+    });
   }
   // Hòm thư tải RIÊNG và tải thường xuyên hơn /notifications: thư riêng là thứ vừa xảy ra,
   // còn changelog thì nửa tiếng mới đổi một lần. Nhốt chung một nhịp là hoặc thư về chậm,
