@@ -84,6 +84,9 @@ def _hien(rec: dict) -> dict:
     if vi:
         import localefmt
         d["message"] = localefmt.chu(vi, en or _EN.get(vi) or vi)
+    if d.get("expires_at"):
+        import oauth_expiry
+        d["expiry_note"] = oauth_expiry.card_note(d["expires_at"], bool(d.get("expires_soon")))
     return d
 
 
@@ -174,6 +177,10 @@ async def check_one(conn, pool=None) -> dict:
                            message="Chưa hoàn tất đăng nhập - bấm Kết nối lại để đăng nhập.")
                 _state[conn["id"]] = rec
                 return rec
+            # A sign-in Javis cannot renew (Meta's ~60-day token): its end date goes on the card, and the owner is
+            # reminded in the bell before it runs out (issue #1926 follow-up, oauth_expiry.py).
+            import oauth_expiry
+            rec.update(await oauth_expiry.review(conn["id"], conn.get("label") or "", oauth_mcp))
             # Đăng nhập rồi nhưng token THIẾU PHẠM VI QUYỀN: tools/list của Google không cần
             # token nên ping bên dưới vẫn xanh, chỉ tool thật mới chết. Không soi ở đây thì
             # trang Kết nối nói dối là mọi thứ ổn (vụ Lịch thiếu calendar.events.freebusy).

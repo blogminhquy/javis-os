@@ -801,6 +801,39 @@ def credentials_env(conn_id, mapping):
     return out
 
 
+def renewable(ent) -> bool:
+    """Whether Javis keeps this sign-in alive on its own: a refresh token it can use any time. Meta has none: its
+    ~60-day token can only be re-exchanged while still valid, and Meta may hand back the same expiry, so it is treated
+    as not renewable and its expiry is shown and reminded (issue #1926 follow-up)."""
+    return (ent or {}).get("provider") != "meta" and bool(secrets_store.decrypt((ent or {}).get("refresh_token", "")))
+
+
+def expiry_info(conn_id) -> dict:
+    """{"expires_at": seconds, "renewable": bool} of a signed-in OAuth connection, {} when not signed in. Never holds a
+    token. A renewable sign-in's `expires_at` is only its short access token (often one hour), not a date to show."""
+    ent = _load().get(conn_id) or {}
+    if not ent.get("access_token"):
+        return {}
+    return {"expires_at": float(ent.get("expires_at") or 0), "renewable": renewable(ent)}
+
+
+async def try_extend(conn_id) -> dict:
+    """Try once to push back a non-renewable expiry (Meta: fb_exchange_token while the token is still valid). Returns
+    expiry_info afterwards. Shares the per-connection lock with auth_headers so it never races a refresh."""
+    ent = _load().get(conn_id)
+    if not ent or not ent.get("access_token"):
+        return {}
+    lock = _refresh_locks.setdefault(conn_id, asyncio.Lock())
+    async with lock:
+        ent = _load().get(conn_id) or ent
+        if ent.get("provider") == "meta" and time.time() < float(ent.get("expires_at") or 0):
+            try:
+                await _refresh(conn_id, ent)
+            except Exception as e:  # noqa: BLE001
+                print(f"[oauth extend] {type(e).__name__}", file=sys.stderr)
+    return expiry_info(conn_id)
+
+
 def status(conn_id):
     ent = _load().get(conn_id) or {}
     rep = scope_report(conn_id)
