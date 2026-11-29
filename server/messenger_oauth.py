@@ -169,7 +169,13 @@ async def callback(state: str, code: str, error: str = "", error_description: st
         r = await client.get(f"{GRAPH}/oauth/access_token", params={
             "grant_type": "fb_exchange_token", "client_id": p["app_id"], "client_secret": p["app_secret"],
             "fb_exchange_token": short})
-        user_token = str((r.json() or {}).get("access_token") or "") or short
+        d = r.json() or {}
+        user_token = str(d.get("access_token") or "")
+        if not user_token:
+            # Never fall back to the short-lived token (#1926): Page tokens read with it expire within hours.
+            msg = _c("Không đổi được sang mã dài hạn: ", "Could not get a long-lived token: ") + _err(d, "exchange failed")
+            _set(state, status="error", error=msg)
+            return {"ok": False, "error": msg}
         fields = "id,name,picture{url}" + (",instagram_business_account{id,username}" if p.get("instagram") else "")
         r = await client.get(f"{GRAPH}/me/accounts", params={
             "fields": fields, "limit": 100, "access_token": user_token,

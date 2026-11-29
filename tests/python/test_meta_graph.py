@@ -113,6 +113,23 @@ async def oauth_tests():
         cb2 = await oauth_mcp.handle_callback(st2, "BADCODE")
         check("callback lỗi: surface message Meta + mẹo localhost",
               cb2.get("ok") is False and "redirect_uri isn't valid" in cb2["error"] and "localhost" in cb2["error"])
+
+        # #1926: the code exchange works but fb_exchange_token is refused. The short-lived token (1-2 h) must not
+        # be stored silently: the sign-in fails with Meta's reason and nothing replaces the stored token.
+        class _NoLongClient(_FakeClient):
+            async def get(self, url, params=None):
+                if (params or {}).get("grant_type") == "fb_exchange_token":
+                    return _Resp({"error": {"message": "Error validating client secret.", "code": 1}})
+                return _Resp({"access_token": "SHORTLIVED", "token_type": "bearer", "expires_in": 3600})
+        oauth_mcp.httpx = type("H", (), {"AsyncClient": _NoLongClient})
+        r3 = await oauth_mcp.start_auth("cmeta3", "http://127.0.0.1:7777/connect/oauth/callback")
+        st3 = urllib.parse.parse_qs(urllib.parse.urlparse(r3["url"]).query)["state"][0]
+        cb3 = await oauth_mcp.handle_callback(st3, "THE_CODE")
+        check("long-lived exchange refused: sign-in fails with Meta's reason (#1926)",
+              cb3.get("ok") is False and "Error validating client secret." in cb3.get("error", ""))
+        ent3 = oauth_mcp._load().get("cmeta3") or {}
+        check("long-lived exchange refused: the short-lived token is not stored",
+              not ent3.get("access_token") or secrets_store.decrypt(ent3["access_token"]) != "SHORTLIVED")
     finally:
         oauth_mcp._conn, oauth_mcp.mcp_store.connection_secrets, oauth_mcp.httpx = orig_conn, orig_secrets, orig_httpx
 
