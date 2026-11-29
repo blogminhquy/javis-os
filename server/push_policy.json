@@ -9,16 +9,10 @@
  "digest": {
   "queue": [
    {
-    "id": "1a1e357acab0",
+    "id": "b64b96b83597",
     "group": "job",
     "title": "kết quả",
-    "ts": 1795779411.8735147
-   },
-   {
-    "id": "bfbb698a95ee",
-    "group": "job",
-    "title": "kết quả",
-    "ts": 1795848824.9753644
+    "ts": 1795973880.1541739
    }
   ],
   "last_slot": ""

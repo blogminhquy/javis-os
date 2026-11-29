@@ -155,7 +155,8 @@ check("the answer key matches the policy key", PP.ANSWER_KEY == "answer|" + NP.s
 # --- wiring ---
 main = (SERVER / "main.py").read_text(encoding="utf-8")
 sw = (ROOT / "dashboard" / "sw.js").read_text(encoding="utf-8")
-noti = (ROOT / "dashboard" / "notifications.js").read_text(encoding="utf-8")
+# 2026-11-29: the push stats and controls moved with Javis Core's filter settings into bell-panel.js (the bell's list).
+noti = (ROOT / "dashboard" / "notifications.js").read_text(encoding="utf-8") + (ROOT / "dashboard" / "bell-panel.js").read_text(encoding="utf-8")
 check("sw reports taps and swipes", "/push/engage" in sw and "notificationclose" in sw and "nid" in sw)
 check("server takes the reports", '@app.post("/push/engage")' in main and '@app.get("/push/stats")' in main)
 check("budget lowers the verdict", 'why="budget"' in main)
