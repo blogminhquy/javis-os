@@ -50,6 +50,8 @@ check("a Facebook chat on Messenger keeps the Messenger logo",
 check("a pack chat with network=tiktok shows the TikTok logo",
   has(api.badgeOf({ channel: "bridge", external_chat_id: "c1", network: "tiktok" }, "13px"), "TikTok"));
 check("its chip says TikTok", /TikTok<\/span>$/.test(api.chipOf({ channel: "bridge", external_chat_id: "c1", network: "tiktok" })));
+check("a network id an account could not declare (x.com) is ignored, the ig: chat id still decides",
+  api.networkOf({ channel: "messenger", external_chat_id: "ig:1", network: "x.com" }) === "instagram");
 check("a network with no logo falls back to the channel",
   api.chipOf({ channel: "telegram", external_chat_id: "9", network: "mastodon" }).indexOf("Telegram") >= 0);
 check("a malformed network is ignored", api.networkOf({ channel: "bridge", network: "<b>x" }) === "");

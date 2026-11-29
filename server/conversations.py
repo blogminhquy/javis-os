@@ -255,13 +255,10 @@ def _backfill_network(db: sqlite3.Connection) -> None:
             db.execute("UPDATE conversations SET network=? WHERE id=?", (net, r[0]))
 
 
-_NETWORK = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,31}$")
-
-
 def clean_network(v: Any) -> str:
-    """A network id as stored and filtered on: lowercase, short, safe in a URL and a CSS class; anything else is ''."""
-    v = str(v or "").strip().lower()
-    return v if _NETWORK.match(v) else ""
+    """A network id as stored and filtered on, or ''. The same rule as an account's declared network
+    (`channels.clean_network`), so a chat never carries a network id its account could not declare."""
+    return _channels.clean_network(v)
 
 
 def chat_network(channel: str, external_chat_id: str, given: Any = "") -> str:
