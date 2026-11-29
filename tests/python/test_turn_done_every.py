@@ -61,12 +61,14 @@ check("an ordinary push carries no chat id", sent and "session_id" not in sent[0
 sw = (ROOT / "dashboard" / "sw.js").read_text(encoding="utf-8")
 push_js = (ROOT / "dashboard" / "push.js").read_text(encoding="utf-8")
 noti = (ROOT / "dashboard" / "notifications.js").read_text(encoding="utf-8")
+# 2026-11-30: the bell's push options (send test, hide content, every answer) moved into its filter settings.
+panel = (ROOT / "dashboard" / "bell-panel.js").read_text(encoding="utf-8")
 main = (SERVER / "main.py").read_text(encoding="utf-8")
 check("sw asks the tab which chat it shows", "javis-which-session" in sw and "d.session_id" in sw)
 check("sw keeps the old rule for a tab that does not answer", "sid === null" in sw)
 check("the tab answers with its chat", "javis-which-session" in push_js and "JavisSessions.current()" in push_js)
 check("a tap opens the chat", "mo_phien" in noti and "JavisSessions.open(sid)" in noti)
-check("the bell has the switch", "notificationPushEvery" in noti and "turn_done" in noti)
+check("the bell's filter settings have the switch", "data-push-every" in panel and 'turn_done: pe.checked ? "all" : "long"' in panel)
 check("server saves the switch", '["turn_done"] = "all" if' in main)
 check("a short turn pushes when the switch is on", "return _bao_luot_xong_ngan(conv_sid, text)" in main)
 

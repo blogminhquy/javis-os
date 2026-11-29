@@ -167,15 +167,43 @@
       return opt('data-f="' + c + '"', "c-" + c, IC[c], t(CAT_KEY[c]), t(CAT_SUB[c]), A.unreadOf(c), S.f === c && S.view === "list");
     }).join("") + '<div class="noti-opt-sep"></div>' +
       opt("data-noti-filtered", "c-quiet", "bell-off", t("noti.m_filtered"), t("noti.m_filtered_d"), nQuiet, S.view === "filtered") +
-      opt("data-noti-settings", "c-quiet", "settings", t("noti.m_settings"), t("noti.m_settings_d"), 0, S.view === "filter");
+      opt("data-noti-settings", "c-quiet", "settings", t("noti.m_settings"), t("noti.m_settings_d"), 0, S.view === "filter") +
+      opt("data-noti-updates", "c-quiet", "scroll-text", t("noti.m_updates"), t("noti.m_updates_d"), 0, false);
   }
 
   // ---- Javis Core's settings (the old Filter tab): each group's mode, rules, recent changes with undo ----
   async function loadPolicy() {
     var st = fetch("/push/stats", { cache: "no-store" }).then(function (r) { return r.json(); }).catch(function () { return null; });
+    var prefs = fetch("/settings").then(function (r) { return r.json(); }).catch(function () { return null; });
     try { A.state.policy = await (await fetch("/notify/policy", { cache: "no-store" })).json(); } catch (e) { A.state.policy = { ok: false }; }
     A.state.pushStats = await st;
+    var p = await prefs;
+    A.state.pushPrefs = (p && p.push) || {};
     A.render();
+  }
+  // Push options moved here from the bell's footer (owner, 2026-11-30: one switch there, the rest out of the way):
+  // hide the content on the lock screen, ring for every answer, and send a test to every device.
+  function pushPrefsHtml() {
+    if (!window.JavisPush || !window.JavisPush.batDuoc()) return "";
+    var pp = A.state.pushPrefs || {};
+    var box = function (attr, label, on) {
+      return '<label class="noti-fg"><span class="noti-fg-n">' + esc(label) + '</span><input type="checkbox" ' + attr + (on ? " checked" : "") + "></label>";
+    };
+    return "<h5>" + esc(t("noti.push")) + "</h5>" +
+      box("data-push-hide", t("noti.push_hide"), pp.preview === "hidden") +
+      box("data-push-every", t("noti.push_every"), pp.turn_done === "all") +
+      '<div class="noti-fg"><span class="noti-fg-n noti-push-test-note" data-push-test-note>' + esc(t("noti.push_test_hint")) +
+      '</span><button type="button" class="noti-text-btn primary" data-push-test>' + esc(t("noti.push_test")) + "</button></div>";
+  }
+  async function pushTest(btn) {
+    var note = btn.parentNode && btn.parentNode.querySelector("[data-push-test-note]");
+    btn.disabled = true;
+    var r = await window.JavisPush.thu();
+    btn.disabled = false;
+    if (note) {
+      note.textContent = r.ok ? t("noti.push_test_ok", { count: r.so || 1 }) : (r.error || t("noti.push_test_err"));
+      note.classList.toggle("loi", !r.ok);
+    }
   }
   function pushStatsHtml() {
     var ps = A.state.pushStats;
@@ -232,7 +260,7 @@
         : '<button type="button" class="noti-text-btn" data-undo="' + esc(c.id) + '">' + esc(t("noti.undo")) + "</button>") + "</li>";
     }).join("");
     var none = '<p class="noti-fl-empty">' + esc(t("noti.none")) + "</p>";
-    return h + '<div class="noti-filter">' + info + pushStatsHtml() + groups +
+    return h + '<div class="noti-filter">' + info + pushPrefsHtml() + pushStatsHtml() + groups +
       "<h5>" + esc(t("noti.rules_title")) + "</h5>" + (rules ? '<ul class="noti-fl">' + rules + "</ul>" : none) +
       "<h5>" + esc(t("noti.changes_title")) + "</h5>" + (changes ? '<ul class="noti-fl">' + changes + "</ul>" : none) + "</div>";
   }
@@ -241,6 +269,10 @@
     if (pb) pb.addEventListener("change", function () { savePush({ daily_budget: parseInt(pb.value, 10) || 0 }); });
     var pd = list.querySelector("input[data-push-digest]");
     if (pd) pd.addEventListener("change", function () { savePush({ digest: pd.checked ? "on" : "off" }); });
+    var ph = list.querySelector("input[data-push-hide]");
+    if (ph) ph.addEventListener("change", function () { savePush({ preview: ph.checked ? "hidden" : "full" }); });
+    var pe = list.querySelector("input[data-push-every]");
+    if (pe) pe.addEventListener("change", function () { savePush({ turn_done: pe.checked ? "all" : "long" }); });
     list.querySelectorAll("select[data-grp]").forEach(function (sel) {
       sel.addEventListener("change", function () { postPolicy("/notify/policy/group", { group: sel.dataset.grp, mode: sel.value }); });
     });
@@ -297,6 +329,8 @@
       if (f) { A.setFilter(f.dataset.f); return; }
       if (hit("[data-noti-filtered]")) { A.setView("filtered"); return; }
       if (hit("[data-noti-settings]")) { S.policy = null; A.setView("filter"); return; }
+      if (hit("[data-noti-updates]")) { S.menu = false; A.openUpdates(); return; }
+      if (hit("[data-push-test]")) { pushTest(hit("[data-push-test]")); return; }
       if (hit("[data-noti-back]")) { A.setView("list"); return; }
       if (hit("[data-noti-xemdadoc]")) { S.xemDaDoc = !S.xemDaDoc; A.render(); return; }
       if (hit("#notificationLoadMore")) { S.limit = (S.limit || PAGE_SIZE) + PAGE_SIZE; A.render(); return; }

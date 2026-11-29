@@ -187,6 +187,8 @@
         <div class="noti-title" data-i18n="noti.label">Thông báo</div>
         <span class="noti-count" id="notificationCount" hidden>0</span>
         <span class="noti-sp"></span>
+        <button class="noti-close noti-refresh" id="notificationRefresh" type="button" aria-label="Làm mới" data-i18n-aria="noti.refresh_l"
+                title="Làm mới" data-i18n-title="noti.refresh_l"><i data-ic="rotate-cw"></i></button>
         <button class="noti-close" id="notificationClose" type="button" aria-label="Đóng" data-i18n-aria="common.close">×</button>
       </div>
       <div class="noti-bar">
@@ -198,23 +200,17 @@
       <div class="noti-list" id="notificationList">
         <div class="noti-loading" data-i18n="noti.loading">Đang tải thông báo…</div>
       </div>
-      <!-- Công tắc thông báo đẩy. Ẩn khi trình duyệt/ngữ cảnh không cho (http trần, iOS chưa
-           cài PWA) và nói LÝ DO thay vì để một cái nút bấm không lên. -->
+      <!-- Push: one row with a switch (owner, 2026-11-30: "gọn, ít nút, bỏ checkbox"). Send test, hiding the preview and
+           "every answer" live in the filter settings (bell-panel.js). Hidden when the browser cannot push, and the note
+           says why instead of a button that never turns on. -->
       <div class="noti-push" id="notificationPush" hidden>
+        <span class="noti-push-ic"><i data-ic="bell"></i></span>
         <div class="noti-push-main">
           <span class="noti-push-title" data-i18n="noti.push">Thông báo đẩy</span>
           <span class="noti-push-note" id="notificationPushNote" data-i18n="noti.push_note">Báo cả khi bạn không mở Javis</span>
         </div>
-        <button class="noti-text-btn" id="notificationPushTest" type="button" hidden data-i18n="noti.push_test">Gửi thử</button>
-        <button class="noti-text-btn primary" id="notificationPushToggle" type="button" data-i18n="noti.push_on">Bật</button>
-        <label class="noti-push-hide" id="notificationPushHideRow" hidden><input type="checkbox" id="notificationPushHide">
-          <span data-i18n="noti.push_hide">Ẩn nội dung trên thông báo đẩy</span></label>
-        <label class="noti-push-hide" id="notificationPushEveryRow" hidden><input type="checkbox" id="notificationPushEvery">
-          <span data-i18n="noti.push_every">Báo mỗi câu trả lời khi bạn không xem hội thoại đó</span></label>
-      </div>
-      <div class="noti-foot">
-        <button class="noti-text-btn" id="notificationRefresh" type="button" data-i18n="noti.refresh">↻ Làm mới</button>
-        <button class="noti-text-btn primary" id="notificationOpenUpdates" type="button" data-i18n="noti.open_updates">Xem nhật ký cập nhật →</button>
+        <button class="noti-switch" id="notificationPushToggle" type="button" role="switch" aria-checked="false"
+                aria-label="Thông báo đẩy" data-i18n-aria="noti.push"></button>
       </div>
     </aside>
 
@@ -1054,7 +1050,7 @@
        Nhóm nào trang nào cần: console.js renderPage. Trang rảnh thì nạp nốt ở nền theo đúng thứ tự dưới đây. -->
   <script id="javis-lazy" type="application/json">{
  "bellpanel": [
-  "/static/bell-panel.js?v=1"
+  "/static/bell-panel.js?v=2"
  ],
  "statusline": [
   "/static/status-line.js?v=1"
@@ -1292,7 +1288,7 @@
   <!-- Mời tặng sao GitHub (0.324.0): thẻ hiện ở khoảnh khắc vui, xem server/star_nudge.py. -->
   <link rel="stylesheet" href="/static/star-nudge.css?v=3">
   <script src="/static/star-nudge.js?v=2"></script>
-  <script src="/static/notifications.js?v=18"></script>
+  <script src="/static/notifications.js?v=19"></script>
   <script src="/static/rail-unread.js?v=1"></script>
   <!-- Linh vật ở mép màn hình. Nạp SAU app.js vì nó chỉ được app.js gọi vào
        (setOrbState -> JavisPet.setState), và sau console.js để trang Cài đặt vẽ được thẻ chọn. -->

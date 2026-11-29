@@ -90,8 +90,10 @@ check("CANARY: Gửi thử đọc kết quả theo TỪNG thiết bị, không c
   /d\.devices \|\| \[\]/.test(push) && /hong\[0\]|hong\.length/.test(push));
 // Hai vế, vì chữ đã vào từ điển i18n (0.55.14): giao diện phải TRUYỀN số máy vào khoá, và
 // khoá đó phải thật sự in số ra ({count}) chứ không phải một câu "đã gửi" chung chung.
+// 2026-11-30: "Send test" moved from the bell's footer into its filter settings (bell-panel.js).
+const panel = read("dashboard/bell-panel.js");
 check("báo đủ mấy máy nhận được chứ không nói 'đã gửi' chung chung",
-  /window\.t\("noti\.push_test_ok", \{ count: r\.so/.test(noti)
+  /t\("noti\.push_test_ok", \{ count: r\.so/.test(panel)
   && /\{count\}/.test(VI["noti.push_test_ok"] || "")
   && /thiết bị/.test(VI["noti.push_test_ok"] || ""));
 // Hai vế, cùng lý do: tên dịch vụ phải được truyền vào khoá, và khoá phải in nó ra ({dv}).
