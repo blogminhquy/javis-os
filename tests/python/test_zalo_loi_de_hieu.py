@@ -51,6 +51,34 @@ check("mất đăng nhập: chỉ đúng chỗ đăng nhập lại", "đăng nh�
 m = zc.mo_ta_loi(loi("[mcp] Re-login retry failed: blocked. Exiting."))
 check("đăng nhập lại thất bại cũng là mất đăng nhập", "đăng nhập lại" in m, m)
 
+# Báo 29/11/2026: javis-zalo mất phiên, in "Not logged in. Run: javis-zalo login" SAU dòng cấu hình; _goi cắt
+# 300 ký tự đầu nên thẻ bot chỉ còn "...Thread name cache init failed (non-fatal): No".
+CHUA_DN = ("[mcp] Thread name cache init failed (non-fatal): Not logged in. Run: javis-zalo login",
+           "[mcp] Failed to start MCP server: Not logged in. Run: javis-zalo login")
+m = zc.mo_ta_loi(loi(*CHUA_DN))
+check("javis-zalo 'Not logged in' là mất đăng nhập", "đăng nhập lại" in m and "QR" in m, m)
+
+
+class _Pool:
+    async def call_tool(self, spec, tool, args):
+        return "ERROR: gọi tool lỗi: RuntimeError: process đóng stdout (" + " | ".join((CFG,) + CHUA_DN) + ")"
+
+
+import asyncio  # noqa: E402
+import mcp_client  # noqa: E402
+
+_pool_cu, _spec_cu = mcp_client.pool, mcp_client._conn_spec
+mcp_client.pool, mcp_client._conn_spec = _Pool(), (lambda c: {})
+try:
+    asyncio.run(zc._goi({"id": "x"}, "zalo_list_threads", {}))
+    m = "không ném lỗi"
+except RuntimeError as e:
+    m = str(e)
+finally:
+    mcp_client.pool, mcp_client._conn_spec = _pool_cu, _spec_cu
+check("_goi giữ lý do thoát, bỏ dòng cấu hình", "Not logged in" in m and "Config loaded" not in m, m)
+check("thẻ bot nói mất đăng nhập", "đăng nhập lại" in zc.mo_ta_loi(f"RuntimeError: {m}"), m)
+
 m = zc.mo_ta_loi(loi("[mcp] Failed to start listener: ECONNRESET"))
 check("lỗi khác: bỏ dòng cấu hình, giữ lý do thật", "Config loaded" not in m and "ECONNRESET" in m, m)
 
