@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.666.0] - 2026-11-29
+### Thêm mới
+- **Mỗi cuộc chat ghi mạng xã hội nó đến từ.** Một kênh nối nhiều mạng (Messenger nhận cả Facebook lẫn Instagram, gói Store nối TikTok, LinkedIn...) giờ ghi đúng mạng của từng cuộc chat. Cuộc chat cũ của Messenger được điền một lần khi cập nhật.
+- **Logo đúng theo mạng.** Cuộc chat hiện logo của mạng nó đến từ (Instagram, TikTok, LinkedIn, X, YouTube), không chỉ logo của kênh.
+- **Lọc theo mạng.** Menu Lọc ở Hộp thư có thêm mục Mạng xã hội, kèm số cuộc chat của từng mạng. Mục này chỉ hiện khi đã có cuộc chat mang mạng.
+
 ## [0.665.2] - 2026-11-29
 ### Sửa lỗi
 - **Bot Zalo mất đăng nhập giờ báo rõ "đăng nhập lại bằng mã QR".** Trước đây thẻ bot chỉ hiện một dòng lỗi bị cắt cụt kết thúc ở chữ "No", vì lý do thật nằm sau một dòng cấu hình dài và bị bỏ mất.
