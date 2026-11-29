@@ -155,6 +155,40 @@ def _post_card_due(c: dict, now: Optional[float] = None) -> bool:
     return not isinstance(card, dict) or now - float(card.get("at") or 0) >= messenger_bot.POST_CARD_TTL
 
 
+def _ad_card_due(c: dict, now: Optional[float] = None) -> bool:
+    """A Messenger chat opened from an ad (2026-11-29) whose card is old enough for its picture link to have expired,
+    with a post to read it again from, and that is not being read now nor came back empty within the last hour."""
+    import messenger_bot
+    card = (c.get("metadata") or {}).get("ad")
+    if c.get("channel") != "messenger" or not isinstance(card, dict) or not card.get("id"):
+        return False
+    cid = int(c.get("id") or 0)
+    now = time.time() if now is None else now
+    if not cid or cid in _POST_FILLING or now - _POST_MISSED.get(cid, 0) < POST_RETRY_S:
+        return False
+    return now - float(card.get("at") or 0) >= messenger_bot.POST_CARD_TTL
+
+
+async def _fill_ad_card(c: dict) -> None:
+    """Read the ad's post again and keep the fresh card. The open itself never waits for it."""
+    cid = int(c.get("id") or 0)
+    _POST_FILLING.add(cid)
+    try:
+        import messenger_bot
+        bot = messenger_bot.MessengerBot(channel_accounts.get_token(_tk_goc(c)), "", None, giau_trang_thai=True)
+        card = await bot.ad_card((c.get("metadata") or {}).get("ad") or {})
+        if card:
+            conversations.set_ad_card(cid, card)
+            _POST_MISSED.pop(cid, None)
+        else:
+            _POST_MISSED[cid] = time.time()
+    except Exception as e:      # noqa: BLE001 - a stale card never breaks the inbox
+        _POST_MISSED[cid] = time.time()
+        print(f"[inbox ad card] {type(e).__name__}: {e}", file=sys.stderr)
+    finally:
+        _POST_FILLING.discard(cid)
+
+
 async def _fill_post_card(c: dict) -> None:
     """Read the post a comment thread sits under and keep it on the conversation. Threads recorded before cards existed
     get theirs the first time they are opened; the open itself never waits for it."""
@@ -750,6 +784,8 @@ def register(app, deps: ConversationsDeps):
         # Only when the chat is opened (the first page), never on the 5-second poll (`after`) or scrolling up (`before`).
         if not moi and not before and _post_card_due(d):
             asyncio.create_task(_fill_post_card(dict(d)))
+        elif not moi and not before and _ad_card_due(d):
+            asyncio.create_task(_fill_ad_card(dict(d)))
         msgs = conversations.tin_nhan(conv_id, limit=limit, before_id=before, after_id=after)
         d["bot_name"] = _ten_bot(str(d.get("bot_id") or ""))
         bot_id = str(d.get("bot_id") or "")

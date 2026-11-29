@@ -282,11 +282,54 @@ def participant_name(conversations: dict, psid: str) -> str:
     return ""
 
 
-def referral_note(ref: dict) -> str:
+def is_ad_referral(ref: dict) -> bool:
+    """A click-to-Messenger ad, as opposed to an m.me link or the website chat box."""
+    ref = ref if isinstance(ref, dict) else {}
+    return str(ref.get("source") or "").upper() == "ADS" or bool(ref.get("ad_id"))
+
+
+def ad_post_id(ref: dict, page_id: str = "") -> str:
+    """The Page post behind a click-to-Messenger ad, as Graph reads it (`<page id>_<post id>`), or "".
+    Meta sends `ads_context_data.post_id` sometimes bare, sometimes already prefixed with the Page id."""
+    ctx = (ref if isinstance(ref, dict) else {}).get("ads_context_data") or {}
+    pid = str(ctx.get("post_id") or "").strip()
+    if not re.fullmatch(r"\d+(?:_\d+)?", pid):
+        return ""
+    if "_" in pid or not str(page_id or "").isdigit():
+        return pid
+    return f"{page_id}_{pid}"
+
+
+def ad_card_of(ref: dict, post: dict = None, page_id: str = "") -> dict:
+    """The ad a customer tapped to open the chat (2026-11-29, as Pancake shows it): {ad_id, title, id, url, text, image,
+    ref, at}, missing parts left out, or {} when `ref` is not an ad.
+
+    `title` is the ad's name in Ads Manager (often a generic "Quảng cáo Lượt tương tác mới"), which says nothing about
+    the product; the post (`post`, a `post_card_of` answer) carries the words and picture the customer saw. When the post
+    could not be read, the picture Meta sent with the referral and a link built from the post id stand in for it."""
+    if not is_ad_referral(ref):
+        return {}
+    ctx = ref.get("ads_context_data") or {}
+    post = post if isinstance(post, dict) else {}
+    pid = str(post.get("id") or "") or ad_post_id(ref, page_id)
+    url = str(post.get("url") or "") or (f"https://www.facebook.com/{pid}" if pid else "")
+    image = str(post.get("image") or "") or str(ctx.get("photo_url") or "")
+    card = {"ad_id": str(ref.get("ad_id") or ""), "title": re.sub(r"\s+", " ", str(ctx.get("ad_title") or "")).strip()[:200],
+            "id": pid, "url": url if url.startswith("https://") else "", "text": str(post.get("text") or ""),
+            "image": image if image.startswith("https://") else "", "ref": str(ref.get("ref") or "").strip()[:100]}
+    card = {k: v for k, v in card.items() if v}
+    if not card:
+        return {}
+    card["at"] = time.time()
+    return card
+
+
+def referral_note(ref: dict, card: dict = None) -> str:
     """Where the person came from, in one line for the model, or "" (2026-11-20).
 
-    `source` ADS: a click-to-Messenger ad (`ads_context_data.ad_title`); SHORTLINK: an m.me link, whose `ref` the
-    shop chose (e.g. "sale-11"); CUSTOMER_CHAT_PLUGIN: the chat box on a website."""
+    `source` ADS: a click-to-Messenger ad (`ads_context_data.ad_title`, plus the words of the ad's post from `card`,
+    see `ad_card_of`); SHORTLINK: an m.me link, whose `ref` the shop chose (e.g. "sale-11"); CUSTOMER_CHAT_PLUGIN:
+    the chat box on a website."""
     ref = ref if isinstance(ref, dict) else {}
     if not ref:
         return ""
@@ -294,12 +337,15 @@ def referral_note(ref: dict) -> str:
     ctx = ref.get("ads_context_data") or {}
     title = str(ctx.get("ad_title") or "").strip()
     tag = str(ref.get("ref") or "").strip()
-    if src == "ADS" or ref.get("ad_id"):
+    if is_ad_referral(ref):
         what = localefmt.chu("[Khách nhắn tới từ quảng cáo", "[The customer came from an ad")
         what += f": {title}" if title else ""
         what += f" (ref {tag})" if tag else ""
         if ctx.get("product_id"):
             what += localefmt.chu(f", sản phẩm {ctx['product_id']}", f", product {ctx['product_id']}")
+        post = str((card or {}).get("text") or "").strip()
+        if post:
+            what += localefmt.chu(f'. Nội dung bài quảng cáo: "{post[:300]}"', f'. The ad post says: "{post[:300]}"')
         return what + "]"
     if src == "CUSTOMER_CHAT_PLUGIN":
         return localefmt.chu("[Khách nhắn từ khung chat trên website", "[The customer wrote from the chat box on the website") + \
@@ -550,7 +596,7 @@ class MessengerBot(HangLuot):
         self.feed_on = False
         self.ig_id = ""
         self.ig_username = ""
-        self._referrals: dict = {}      # sender id -> referral note waiting for their first message
+        self._referrals: dict = {}      # sender id -> referral (the raw webhook dict) waiting for their first message
         self.delivery = DeliveryWatch()
         self.delivery_warning = ""
         self._subscribe_note = ""
@@ -623,12 +669,13 @@ class MessengerBot(HangLuot):
             return False
 
     def _remember_referral(self, ev):
+        """Keep the raw referral: the ad's post is read when the person's message arrives, not in the webhook."""
         sender = str((ev.get("sender") or {}).get("id") or "")
-        note = referral_note(ev.get("referral") or {})
-        if sender and note:
+        ref = ev.get("referral") or {}
+        if sender and isinstance(ref, dict) and referral_note(ref):
             if len(self._referrals) > MAX_REFERRALS:
                 self._referrals.clear()
-            self._referrals[sender] = note
+            self._referrals[sender] = ref
 
     # ---- HTTP -------------------------------------------------------------------------
     def _params(self):
@@ -959,16 +1006,30 @@ class MessengerBot(HangLuot):
         return localefmt.chu(f"[Người dùng gửi file qua Messenger, đã tải về: {dest}]",
                              f"[The user sent a file on Messenger, downloaded to: {dest}]")
 
+    async def _referral_note(self, client, ref, found=None) -> str:
+        """The line about where the person came from. A click-to-Messenger ad also gets its card (`ad_card_of`) in
+        `found["ad"]`; a dedicated bot then leaves the line out of the message: the inbox shows the card at the top of
+        the chat and the bot reads the ad on every turn (`chatbot_runtime.ad_context`). The owner's own Messenger
+        channel has neither, so it keeps the line, with the ad's words in it."""
+        if not isinstance(ref, dict) or not ref:
+            return ""
+        card = await self._ad_card(client, ref) if is_ad_referral(ref) else {}
+        if card and found is not None:
+            found["ad"] = card
+            if self.account_id:
+                return ""
+        return referral_note(ref, card)
+
     async def _event_text(self, client, ev, chat, found=None) -> str:
         pb = ev.get("postback")
         if pb:
-            note = referral_note(pb.get("referral") or {})
+            note = await self._referral_note(client, pb.get("referral") or {}, found)
             words = str(pb.get("title") or pb.get("payload") or "").strip()
             return "\n".join(x for x in (note, words) if x).strip()
         msg = ev.get("message") or {}
         qr = (msg.get("quick_reply") or {}).get("payload")
         parts = []
-        note = referral_note(msg.get("referral") or {})
+        note = await self._referral_note(client, msg.get("referral") or {}, found)
         if note:
             parts.append(note)
         story = (msg.get("reply_to") or {}).get("story") or {}
@@ -1030,9 +1091,15 @@ class MessengerBot(HangLuot):
             return
         if found.get("video_url"):
             meta["video_url"] = found["video_url"]
-        waiting = self._referrals.pop(sender, "")
-        if waiting and waiting not in text:
-            text = waiting + "\n" + text
+        waiting = self._referrals.pop(sender, None)
+        if waiting and not found.get("ad"):
+            note = await self._referral_note(client, waiting, found)
+            if note and note not in text:
+                text = note + "\n" + text
+        if found.get("ad"):
+            # Kept on the conversation: the inbox draws it at the top of the chat, the bot reads it on every turn.
+            meta["ad"] = found["ad"]
+            meta["conversation_metadata"] = {"ad": found["ad"]}
         await self._action(client, chat, "mark_seen")
         await self._dispatch(client, chat, text, meta)
 
@@ -1136,8 +1203,7 @@ class MessengerBot(HangLuot):
             hit = self._posts.get(pid) if pid else None
             if hit and time.time() - float(hit.get("at") or 0) < POST_CARD_TTL:
                 return dict(hit)
-            d, _ = await self._graph_read(client, pid, {"fields": POST_FIELDS}) if pid else ({}, "")
-            card = post_card_of(d)
+            card = await self._fb_post(client, pid)
             card["id"] = card.get("id") or pid
             if not card.get("url"):
                 card["url"] = str(permalink or "")
@@ -1153,6 +1219,56 @@ class MessengerBot(HangLuot):
                 self._posts.clear()
             self._posts[card["id"]] = dict(card)
         return card
+
+    async def _fb_post(self, client, pid: str) -> dict:
+        """One Facebook Page post as a `post_card_of` card, {} when there is no id or Graph refuses it."""
+        if not pid:
+            return {}
+        d, why = await self._graph_read(client, pid, {"fields": POST_FIELDS})
+        if why:
+            print(f"[messenger] post {pid} not readable: {why}", file=sys.stderr)
+        return post_card_of(d)
+
+    async def _ad_card(self, client, ref) -> dict:
+        """`ad_card_of` with the ad's post read from Graph (cached with the comment cards, many customers tap one ad).
+        A post Graph refuses (an app without pages_read_engagement) still leaves a card from what the referral carries."""
+        try:
+            pid = ad_post_id(ref, self.page_id)
+            post = {}
+            hit = self._posts.get(pid) if pid else None
+            if hit and time.time() - float(hit.get("at") or 0) < POST_CARD_TTL:
+                post = dict(hit)
+            elif pid:
+                post = await self._fb_post(client, pid)
+                if post:
+                    post["id"] = post.get("id") or pid
+                    post["at"] = time.time()
+                    if len(self._posts) > MAX_POSTS:
+                        self._posts.clear()
+                    self._posts[pid] = dict(post)
+            return ad_card_of(ref, post, self.page_id)
+        except Exception as e:  # noqa: BLE001 - the ad card never costs the customer's message
+            print(f"[messenger ad card] {type(e).__name__}: {e}", file=sys.stderr)
+            return ad_card_of(ref, {}, self.page_id)
+
+    async def ad_card(self, card: dict) -> dict:
+        """A stored ad card read again from its post (the picture link expires after a few days): the inbox calls it
+        when the chat is opened. {} when the post cannot be read: the stored card stays as it is."""
+        card = card if isinstance(card, dict) else {}
+        pid = str(card.get("id") or "")
+        if not pid:
+            return {}
+        client = self._client
+        if client is not None:
+            post = await self._fb_post(client, pid)
+        else:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(20.0)) as c:
+                post = await self._fb_post(c, pid)
+        if not post:
+            return {}
+        ref = {"source": "ADS", "ad_id": card.get("ad_id") or "", "ref": card.get("ref") or "",
+               "ads_context_data": {"ad_title": card.get("title") or "", "photo_url": card.get("image") or ""}}
+        return ad_card_of(ref, dict(post, id=post.get("id") or pid), self.page_id)
 
     async def post_card(self, chat, post_id="", permalink="") -> dict:
         """`_post_card` for a caller outside the webhook (the inbox, for threads recorded before cards existed)."""
