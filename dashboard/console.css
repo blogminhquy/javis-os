@@ -396,10 +396,22 @@ button.ord-mi:hover, button.ord-mi:focus-visible { background: var(--bg3); }
 /* Muse (26/11/2026): the pasted cookie is one long line, so its box takes the whole row, like the name above it. */
 .prov-action .muse-cookie { flex: 1 1 100%; max-width: 420px; min-height: 88px; font-size: 16px; resize: vertical;
   font-family: inherit; }
+/* Muse form laid out on a grid (owner 29/11/2026: the boxes stopped short of the card and the button floated mid-height).
+   Like the card above it: the name takes the whole row, the cookie box fills the row left of the button, the button
+   sits level with the top of the box, so both boxes share one left and one right edge. Stacked on a phone. */
+.prov-action.muse-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.muse-form .prov-acname, .muse-form .muse-cookie { max-width: none; width: 100%; box-sizing: border-box; margin: 0; }
+.muse-form .prov-acname { grid-column: 1 / -1; }
+.muse-form #museMsg { grid-column: 1 / -1; }
+.muse-form #museMsg:empty { display: none; }
+@media (max-width: 520px) {
+  .prov-action.muse-form { grid-template-columns: minmax(0, 1fr); }
+  .muse-form .gcard-btn { justify-self: start; }
+}
 .prov-card .prov-help + .prov-help { margin-top: 2px; }
 .muse-steps { margin: 6px 0 0; padding-left: 22px; color: var(--text2); }
 .muse-steps li { margin: 2px 0; }
-.muse-gw { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; max-width: 420px; }
+.muse-gw { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .muse-gw .js-input { font-size: 16px; }
 .js-input.need:placeholder-shown { border-color: var(--red); box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 20%, transparent); }
 /* Claude sign-in code (0.308.0): the box takes the row, at least 240px before the button wraps under it on a phone;
