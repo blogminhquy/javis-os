@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import AsyncIterator, Optional
 
 import localefmt
+import own_writes
 from claude_cli import _ACTIVE_PROCS, _PROC_LOCK, _home_dir, _kill_tree, _no_window, tim_binary
 
 # Model mặc định khi người dùng chưa chọn gì. KHÔNG phải bảng model: chỉ là hạt giống để lượt
@@ -1318,6 +1319,12 @@ def duong_mcp(vault_root=None) -> list[Path]:
 
 def _ghi_mot_mcp(p: Path, hub: Optional[dict], xoa_khi_rong: bool = False) -> bool:
     """Đặt/gỡ entry `javis` trong MỘT file mcp_config, giữ nguyên phần của người dùng."""
+    # Issue 1950: recorded as the server's own write, so a gated team step running meanwhile is not blamed for it.
+    with own_writes.server_write(p):
+        return _write_one_mcp(p, hub, xoa_khi_rong)
+
+
+def _write_one_mcp(p: Path, hub: Optional[dict], delete_when_empty: bool) -> bool:
     cu: dict = {}
     if p.exists():
         try:
@@ -1339,7 +1346,7 @@ def _ghi_mot_mcp(p: Path, hub: Optional[dict], xoa_khi_rong: bool = False) -> bo
         cu.pop("mcpServers", None)
     # Chỉ xoá file khi ĐÓ LÀ FILE CỦA JAVIS (hai đường đoán cũ) và không còn gì trong đó. File
     # HOME là của người dùng, không bao giờ xoá - cùng lắm để lại `{}`, vẫn là JSON hợp lệ.
-    if xoa_khi_rong and not cu:
+    if delete_when_empty and not cu:
         try:
             if p.exists():
                 p.unlink()

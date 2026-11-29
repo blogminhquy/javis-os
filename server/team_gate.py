@@ -32,6 +32,7 @@ import threading
 from pathlib import Path
 from typing import Any, Optional
 
+import own_writes
 import team_approval
 import turn_context
 
@@ -368,6 +369,21 @@ def native_check(gate_id: Optional[str], tool: str, inp: dict) -> tuple:
 
 PROTECT_MAX_FILES = 2000
 _PROTECT_SKIP = ("Javis", ".javis")
+# Issue 1950: inside .git only what can run code is watched (config, hooks, info/). The rest (index, refs, HEAD,
+# COMMIT_EDITMSG, packed-refs...) changes on every commit, and the server commits the brain on its own (auto-learn,
+# GitHub sync), so watching it stopped steps for changes nobody in the team made. Submodules (.git/modules/<x>/) follow
+# the same rule.
+_GIT_SKIP_DIRS = frozenset({"objects", "lfs", "logs", "refs", "rr-cache", "worktrees"})
+_GIT_WATCH_FILES = frozenset({"config", "config.worktree"})
+
+
+def _git_watched(rel_parts: tuple) -> bool:
+    """rel_parts: path parts below `.git/`. True for a file that can run or configure code."""
+    if not rel_parts:
+        return False
+    if "hooks" in rel_parts[:-1] or "info" in rel_parts[:-1]:
+        return True
+    return rel_parts[-1] in _GIT_WATCH_FILES
 
 
 def _protected_files(root: Path) -> list:
@@ -380,11 +396,15 @@ def _protected_files(root: Path) -> list:
             continue
         base = root / name
         if base.is_dir():
+            is_git = name == ".git"
             for dp, dns, fns in os.walk(base):
                 rel = Path(dp).relative_to(root)
                 dns[:] = [d for d in dns if d not in ("node_modules", "__pycache__", "objects", "lfs", "logs")
-                          and not (rel == Path(".claude") and d == "skills")]
+                          and not (rel == Path(".claude") and d == "skills")
+                          and not (is_git and d in _GIT_SKIP_DIRS)]
                 for fn in fns:
+                    if is_git and not _git_watched(rel.parts[1:] + (fn,)):
+                        continue
                     out.append(Path(dp) / fn)
                     if len(out) >= PROTECT_MAX_FILES:
                         return out
@@ -409,8 +429,11 @@ def protect_snapshot(roots: list) -> dict:
 
 
 def protect_changes(roots: list, snap: dict) -> list:
+    """Watched files that changed since `snap`. A file the server itself rewrote (an engine's MCP config, see
+    own_writes.py) is left out, unless someone else changed it as well."""
     now = protect_snapshot(roots)
-    return sorted(p for p in set(now) | set(snap) if now.get(p) != snap.get(p))
+    return sorted(p for p in set(now) | set(snap)
+                  if now.get(p) != snap.get(p) and not own_writes.settled(p, snap.get(p), now.get(p)))
 
 
 # ---- providers ----
