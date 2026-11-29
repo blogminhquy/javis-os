@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.666.1] - 2026-11-29
+### Cải thiện
+- **ChatGPT chờ Javis lâu hơn trước khi thôi.** Mỗi lần hỏi kết quả chờ 45 giây thay vì 25 giây, và ChatGPT được dặn chờ tới khoảng 20 phút thay vì 10 phút, nên việc dài ít khi bị bỏ dở giữa chừng.
+
 ## [0.666.0] - 2026-11-29
 ### Thêm mới
 - **Mỗi cuộc chat ghi mạng xã hội nó đến từ.** Một kênh nối nhiều mạng (Messenger nhận cả Facebook lẫn Instagram, gói Store nối TikTok, LinkedIn...) giờ ghi đúng mạng của từng cuộc chat. Cuộc chat cũ của Messenger được điền một lần khi cập nhật.
