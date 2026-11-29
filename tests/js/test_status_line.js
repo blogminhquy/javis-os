@@ -107,11 +107,10 @@ const vi = JSON.parse(read("dashboard/i18n/vi.json"));
 const en = JSON.parse(read("dashboard/i18n/en.json"));
 const keys = ["sl.more", "sl.hide", "sl.left_min", "sl.left_now", "sl.appt_hint", "bgs.age_short_now", "bgs.age_short_min",
   "bgs.age_short_hour", "bgs.chip_mine_short", "bgs.short_run", "bgs.short_stall", "bgs.meta_stall", "bgs.open_short",
-  "bgs.warn_short", "bgs.turn_on", "noti.read_all_mine", "noti.read_all_news", "noti.read_all_done_mine",
-  "noti.read_all_done_news", "noti.read_all_left_news", "noti.read_all_left_mine"];
+  "bgs.warn_short", "bgs.turn_on"];
 check("every word in both languages", keys.every((k) => vi[k] && en[k]), keys.filter((k) => !vi[k] || !en[k]));
 check("counted words have a Vietnamese .one, so a single item never falls back to English",
-  ["sl.more", "bgs.short_run", "bgs.short_stall", "noti.read_all_done_mine"].every((k) => vi[k + ".one"] && en[k + ".one"]));
+  ["sl.more", "bgs.short_run", "bgs.short_stall"].every((k) => vi[k + ".one"] && en[k + ".one"]));
 check("no long dash in the new words", keys.every((k) => !/[–—]/.test(vi[k] + en[k])));
 
 console.log("");

@@ -42,8 +42,10 @@ check("con số trên chuông đi qua đúng hàm đó", /return state\.items\.f
 // ============================================================
 // Trước đây thẻ tự soi state.read còn chuông soi unreadItems(). Hai chỗ tính hai kiểu thì chỉ
 // cần lệch một chút là chuông báo 0 mà thẻ vẫn tô đậm - người dùng không biết tin ai.
+// 2026-11-29: bell-panel.js draws the list; a news row is unread by the same chuaDoc the bell counts with.
+const PANEL = require("fs").readFileSync(require("path").join(__dirname, "../../dashboard/bell-panel.js"), "utf8");
 check("CANARY: thẻ trong danh sách dùng chung hàm với chuông",
-  /var unreadClass = chuaDoc\(item\) \? " unread" : "";/.test(JS));
+  /unread: A\.chuaDoc\(x\)/.test(PANEL) && /chuaDoc: chuaDoc/.test(JS));
 check("CANARY: thẻ KHÔNG còn tự soi state.read", !/state\.read\.has\(id\) \? "" : " unread"/.test(JS));
 
 // ============================================================

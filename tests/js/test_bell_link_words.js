@@ -28,11 +28,12 @@ assert.strictEqual(fns.dongPhu({ title: fns.plainLinks(RAW), body: RAW }), "", "
 assert.strictEqual(fns.dongPhu({ title: "Nhắc lịch", body: "Nhắc lịch\nVào [phòng họp](https://meet.google.com/abc-defg)" }),
   "Vào phòng họp", "a detail line keeps a link's words");
 
-// The title on both card kinds goes through plainLinks before it is printed.
-assert.ok(/"<h4>" \+ esc\(plainLinks\(item\.title\)/.test(src), "a My notices card prints its title without the raw link");
+// The title of an inbox notice goes through plainLinks before it is printed (bell-panel.js draws the list since 2026-11-29).
+const panel = fs.readFileSync(path.join(D, "bell-panel.js"), "utf8");
+assert.ok(/A\.plainLinks\(it\.title\)/.test(panel) && /esc\(title\)/.test(panel), "an inbox notice prints its title without the raw link");
 
 // Anything still long and unbroken (a bare URL, a code) wraps inside the card instead of running past its edge.
 const css = fs.readFileSync(path.join(D, "style.css"), "utf8");
-const card = css.match(/\n\.noti-card \{[^}]*\}/);
+const card = css.match(/\n\.noti-row \{[^}]*\}/);
 assert.ok(card && /overflow-wrap: anywhere/.test(card[0]), "a bell card wraps a long unbroken word");
 console.log("ok   bell card: a markdown link shows its words, a long word wraps inside the card");

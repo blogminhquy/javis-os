@@ -20253,13 +20253,16 @@ def inbox_list(limit: int = 50):
 
 @app.post("/inbox/read")
 async def inbox_read(payload: dict = Body(None)):
-    """Đánh dấu đã đọc. `id` một mẩu, `session_id` cả hội thoại, `all` toàn bộ."""
+    """Đánh dấu đã đọc. `id` một mẩu, `ids` một danh sách, `session_id` cả hội thoại, `all` toàn bộ."""
     p = payload or {}
     if p.get("all"):
         return {"ok": True, "changed": inbox.doc_het(), "unread": inbox.so_chua_doc()}
     if p.get("session_id"):
         return {"ok": True, "changed": inbox.doc_theo_phien(str(p["session_id"])),
                 "unread": inbox.so_chua_doc()}
+    if isinstance(p.get("ids"), list):
+        # 2026-11-29: "Read all" of one kind in the bell's filter (at most the 40 items the bell holds).
+        return {"ok": True, "changed": inbox.mark_read_many(p["ids"]), "unread": inbox.so_chua_doc()}
     ok = inbox.danh_dau_doc(str(p.get("id") or ""))
     return {"ok": ok, "unread": inbox.so_chua_doc()}
 

@@ -38,11 +38,9 @@ function check(name, cond, extra) {
   if (!cond) fails.push(name);
 }
 
-// ---- 1. Hai tab, không trộn thư riêng với tin phát chung ----
-check("panel có tab 'Của tôi' và 'Tin tức'",
-  html.indexOf('id="notiTabMine"') !== -1 && html.indexOf('id="notiTabNews"') !== -1);
-check("mỗi tab có ô đếm chưa đọc riêng",
-  html.indexOf('id="notiTabMineCount"') !== -1 && html.indexOf('id="notiTabNewsCount"') !== -1);
+// ---- 1. Một danh sách, một nút lọc (2026-11-29, thay cho hai tab) ----
+check("panel có nút lọc và menu lọc", html.indexOf('id="notiFilterBtn"') !== -1 && html.indexOf('id="notiFilterMenu"') !== -1);
+check("tiêu đề panel có ô đếm chưa đọc", html.indexOf('id="notificationCount"') !== -1);
 check("thư riêng lấy từ /inbox", noti.indexOf('fetch("/inbox?limit=') !== -1);
 check("tin chung vẫn lấy từ /notifications như cũ", noti.indexOf('fetch("/notifications"') !== -1);
 check("chấm đỏ trên chuông đếm CẢ HAI tầng",
@@ -155,7 +153,7 @@ check("moPhien mở ĐÚNG hội thoại được chỉ định, không lấy cu
 {
   const vm = require("node:vm");
   const doan = noti.slice(noti.indexOf("  function congSuCuaThu(item)"),
-                          noti.indexOf("  function theThu(item)"));
+                          noti.indexOf("  async function guiPhanHoi(item, axis)"));
   const goi = [];
   const ctx = {
     docThu: () => ({ then: () => {} }), render() {}, closePanel() {},
@@ -197,9 +195,9 @@ check("loop báo kèm cờ quiet cho vòng chạy sạch",
   /quiet=not \(failed or paused_now\)/.test(si));
 
 // ---- 8. CSS + cache-bust ----
-check("có style cho tab và ô công tắc push",
-  css.indexOf(".noti-tabs") !== -1 && css.indexOf(".noti-push") !== -1);
-check("nhãn loại thư có màu riêng", css.indexOf(".noti-kind.report") !== -1);
+check("có style cho nút lọc và ô công tắc push",
+  css.indexOf(".noti-filter-btn") !== -1 && css.indexOf(".noti-push") !== -1);
+check("mỗi loại thư có màu riêng", [".c-need", ".c-done", ".c-remind", ".c-news"].every((c) => css.indexOf(c + " { --cat:") !== -1));
 const v = (f) => Number((html.match(new RegExp(f.replace(/[.\-]/g, "\\$&") + "\\?v=(\\d+)")) || [])[1] || 0);
 check("push.js được nạp", html.indexOf("/static/push.js?v=") !== -1);
 check("notifications.js đã bump ?v= (>= 3)", v("notifications.js") >= 3, v("notifications.js"));

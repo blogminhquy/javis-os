@@ -361,14 +361,16 @@ check("/notifications có release tự động", any(
 ))
 _index_text = (main.DASHBOARD_PATH / "index.html").read_text(encoding="utf-8")
 _noti_js = (main.DASHBOARD_PATH / "notifications.js").read_text(encoding="utf-8")
+# 2026-11-29: bell-panel.js draws the bell's list (one list with a filter).
+_panel_js = (main.DASHBOARD_PATH / "bell-panel.js").read_text(encoding="utf-8")
 _mobile_js = (main.DASHBOARD_PATH / "mobile-chat.js").read_text(encoding="utf-8")
 check("navbar có nút chuông và panel thông báo",
       'id="notificationTrigger"' in _index_text and 'id="notificationPanel"' in _index_text)
 check("frontend ghi nhớ đã đọc", "javis.notifications.read" in _noti_js)
-check("hộp thư giới hạn 5 tin và có tải thêm",
-      "PAGE_SIZE = 5" in _noti_js and "notificationLoadMore" in _noti_js)
-check("release không render toàn bộ body trong card",
-      'kind !== "update" && item.body' in _noti_js)
+check("hộp thư mỗi lần 20 tin và có tải thêm",
+      "PAGE_SIZE = 20" in _panel_js and "notificationLoadMore" in _panel_js)
+check("tin tức chỉ hiện tóm tắt, không render toàn bộ body trong thẻ",
+      'var sub = news ? (it.summary || "")' in _panel_js and "it.body" not in _panel_js)
 check("nút chuông được dời lên header mobile", "origNotificationParent" in _mobile_js)
 
 print()
