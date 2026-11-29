@@ -5995,13 +5995,7 @@
       + (c.is_default ? ' <span class="cstar">' + ic("star", { cls: "ic-fill" }) + '</span>' : "") + " " + permChip(c.perm) + '</button>';
   }
 
-  // ── Sức khoẻ kết nối (khối A): tô chấm màu chip theo /connect/health + nút Kết nối lại ──
-  // `checked_at` là giây kiểu Unix (`connect_health.py` dùng `time.time()`).
-  //
-  // Hàm này thay `zlAgo` - một cái tên còn sót lại từ module Zalo đã gỡ, KHÔNG hề được định
-  // nghĩa ở đâu. Nó ném ReferenceError ngay giữa vòng tô chấm, mà `forEach` thì không bắt lỗi,
-  // nên mọi kết nối SAU cái đầu tiên có `checked_at` đều không được tô - và vòng làm mới 60
-  // giây lại ném thêm một lần nữa. Hỏng lặng lẽ: chấm cứ xám, không ai biết vì sao.
+  // ── Connection health: chip dots from /connect/health + Reconnect button. `checked_at` is Unix seconds. ──
   function _lucNao(ts) {
     const s = Math.max(0, Math.floor(Date.now() / 1000 - Number(ts || 0)));
     if (s < 60) return window.t("noti.ago_now");
@@ -6022,7 +6016,8 @@
       const rec = h[chip.dataset.conn];
       dot.classList.remove("hok", "herr", "hunk");
       if (!rec) { dot.classList.add("hunk"); chip.title = window.t("cs.cn_h_unchecked"); return; }
-      const when = rec.checked_at ? " · " + window.t("cs.cn_h_checked") + " " + _lucNao(rec.checked_at) : "";
+      let when = rec.checked_at ? " · " + window.t("cs.cn_h_checked") + " " + _lucNao(rec.checked_at) : "";
+      if (rec.expiry_note) when += " · " + rec.expiry_note;   // a sign-in Javis cannot renew (#1926, oauth_expiry.py)
       if (rec.ok) {
         dot.classList.add("hok");
         chip.title = window.t("cs.cn_h_ok", { so: rec.tools || 0 }) + when;
@@ -6039,7 +6034,7 @@
     el.querySelectorAll(".conn-fix").forEach(b => b.remove());
     (conns || []).forEach(c => {
       const rec = h[c.id];
-      if (!rec || rec.ok || rec.kind !== "auth" || !c.enabled) return;
+      if (!rec || !c.enabled || !((!rec.ok && rec.kind === "auth") || rec.expires_soon)) return;
       const chip = el.querySelector('.conn-chip[data-conn="' + c.id + '"]');
       if (!chip) return;
       const fix = document.createElement("button");
