@@ -3682,6 +3682,57 @@
     "anthropic-compat": { add: "models.ac_add_note", base: "models.ac_base_ph", key: "models.ac_key_ph", needKey: true },
   };
   const isGw = (pid) => GW_CARDS.indexOf(pid) >= 0;
+  // Owner 29/11/2026, "mở rộng thêm các nhà cung cấp": sellers that speak one of the two formats, offered as one choice
+  // (server/provider_presets.py). Picking one fills the name and the address; the owner pastes the key and the usual
+  // connect check decides. A native select, not chips: thirteen chips are a wall on a phone, a select is one row.
+  const presetHost = (u) => { try { return new URL(u).host; } catch (e) { return u || ""; } };
+  function presetPicker(presets) {
+    if (!presets || !presets.length) return "";
+    const opt = (x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`;
+    const plan = presets.filter(x => x.plan), paid = presets.filter(x => !x.plan);
+    return `<select class="js-input" data-preset aria-label="${esc(t("models.preset_aria"))}" style="flex:1 1 100%">
+        <option value="">${esc(t("models.preset_custom"))}</option>
+        ${plan.length ? `<optgroup label="${esc(t("models.preset_plan"))}">${plan.map(opt).join("")}</optgroup>` : ""}
+        ${paid.length ? `<optgroup label="${esc(t("models.preset_paid"))}">${paid.map(opt).join("")}</optgroup>` : ""}
+      </select><span class="gcard-meta" data-preset-key style="flex:1 1 100%;display:none"></span>`;
+  }
+  // The model names a known seller suggests when its gateway lists none: a datalist beside the box, still free typing.
+  function offerModels(input, names) {
+    if (!input || !names || !names.length) return;
+    let dl = document.getElementById(input.getAttribute("list") || "");
+    if (!dl) {
+      dl = document.createElement("datalist");
+      dl.id = "gwSug" + Math.random().toString(36).slice(2, 8);
+      input.after(dl);
+      input.setAttribute("list", dl.id);
+    }
+    dl.innerHTML = names.map(x => `<option value="${esc(x)}"></option>`).join("");
+  }
+  // boxes: { label, base, key } inputs of the same form. Typing another address puts the select back on "other".
+  function wirePresetPicker(root, presets, boxes) {
+    const sel = root && root.querySelector("[data-preset]");
+    if (!sel || !presets || !presets.length) return;
+    const note = root.querySelector("[data-preset-key]");
+    sel.onchange = () => {
+      const x = presets.find(p => p.id === sel.value);
+      if (!x) { if (note) note.style.display = "none"; return; }
+      if (boxes.base) boxes.base.value = x.base;
+      if (boxes.label && (!boxes.label.value.trim() || boxes.label.dataset.auto === "1")) {
+        boxes.label.value = x.name;
+        boxes.label.dataset.auto = "1";
+      }
+      if (note) {
+        note.innerHTML = `${ic("key-round")} <a href="${esc(x.console)}" target="_blank" rel="noopener noreferrer">${esc(t("models.preset_get_key", { host: presetHost(x.console) }))}</a>`;
+        note.style.display = "";
+      }
+      if (boxes.key) boxes.key.focus();
+    };
+    if (boxes.label) boxes.label.addEventListener("input", () => { boxes.label.dataset.auto = ""; });
+    if (boxes.base) boxes.base.addEventListener("input", () => {
+      const x = presets.find(p => p.id === sel.value);
+      if (x && boxes.base.value.trim() !== x.base) { sel.value = ""; if (note) note.style.display = "none"; }
+    });
+  }
 
   async function renderModelsCloudTab(el) {
     el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
@@ -4170,6 +4221,7 @@
           ${provHead(p, on, "MCP Javis", (on ? t("models.st_connected") : t("models.st_not_connected")) + " · " + p.models.length + " model", true, ord)}
           ${infoBody(esc(t("models.oc_note")))}
           <div class="prov-action" style="flex-wrap:wrap">
+            ${presetPicker(p.presets)}
             <input class="js-input" id="ocLabel" spellcheck="false" style="flex:1 1 100%" placeholder="${esc(t("models.adv_label_ph"))}">
             <input class="js-input" id="ocBase" inputmode="url" spellcheck="false" style="flex:1 1 100%" value="${esc(m.openai_compat_base || "")}" placeholder="${esc(t("models.oc_base_ph"))}">
             <input class="js-input" id="ocModels" spellcheck="false" autocomplete="off" style="flex:1 1 100%;display:none" placeholder="${esc(t("models.adv_models_ph"))}">
@@ -4188,6 +4240,7 @@
           ${provHead(p, on, "MCP Javis", (on ? t("models.st_connected") : t("models.st_not_connected")) + " · " + p.models.length + " model", true, ord)}
           ${infoBody(esc(t("models.ac_note")))}
           <div class="prov-action" style="flex-wrap:wrap">
+            ${presetPicker(p.presets)}
             <input class="js-input" id="acLabel" spellcheck="false" style="flex:1 1 100%" placeholder="${esc(t("models.adv_label_ph"))}">
             <input class="js-input" id="acBase" inputmode="url" spellcheck="false" style="flex:1 1 100%" value="${esc(m.anthropic_compat_base || "")}" placeholder="${esc(t("models.ac_base_ph"))}">
             <input class="js-input" id="acModels" list="acModelSug" spellcheck="false" autocomplete="off" style="flex:1 1 100%${typed ? "" : ";display:none"}" value="${esc(typed)}" placeholder="${esc(t("models.ac_models_ph"))}">
@@ -4283,6 +4336,13 @@
         renderModelsCloudTab(el);
       };
     });
+    [["oc", "openai-compat"], ["ac", "anthropic-compat"]].forEach(([k, pid]) => {
+      const save = document.getElementById(k + "Save");
+      const card = save && save.closest(".prov-action");
+      const pp = (providers.find(x => x.id === pid) || {}).presets;
+      if (card) wirePresetPicker(card, pp, { label: document.getElementById(k + "Label"),
+        base: document.getElementById(k + "Base"), key: document.getElementById(k + "Key") });
+    });
     const ocSave = document.getElementById("ocSave");
     if (ocSave) ocSave.onclick = async () => {
       const base = (document.getElementById("ocBase").value || "").trim();
@@ -4301,6 +4361,7 @@
         msg.innerHTML = WARN_ICON + " " + esc((r && r.error) || t("app.err_cap"));
         if (r && r.need_models) {
           const box = document.getElementById("ocModels");
+          offerModels(box, r.suggest);
           if (box) { box.style.display = ""; box.focus(); }
         }
         return;
@@ -4761,7 +4822,7 @@
       const sh = shell(null, "ord-msheet", title, sub);
       sh.pop.setAttribute("role", "dialog");
       sh.pop.setAttribute("aria-label", title);
-      sh.body.innerHTML = `<div class="ord-sform">${fields.map(x => `<input class="js-input" data-f="${x.f}"${x.type ? ` type="${x.type}" autocomplete="off"` : ""}${x.mode ? ` inputmode="${x.mode}" spellcheck="false"` : ""} placeholder="${esc(x.ph)}" value="${esc(x.value || "")}">`).join("")}
+      sh.body.innerHTML = `<div class="ord-sform">${fields.filter(Boolean).map(x => x.html != null ? x.html : `<input class="js-input" data-f="${x.f}"${x.type ? ` type="${x.type}" autocomplete="off"` : ""}${x.mode ? ` inputmode="${x.mode}" spellcheck="false"` : ""} placeholder="${esc(x.ph)}" value="${esc(x.value || "")}">`).join("")}
         ${note ? `<div class="ord-offnote">${ic("info")}<span>${esc(note)}</span></div>` : ""}
         <div class="ord-sfmsg gcard-meta"></div>
         <div class="ord-btns"><button type="button" class="ord-btn" data-sf="cancel">${esc(t("common.cancel"))}</button>
@@ -4854,7 +4915,8 @@
     // ---- A gateway card (OpenAI Compatible or Claude Compatible): one gateway
     // = a name, an address, a key and (for a seller that lists none) model names. The server checks the address and
     // the key before it saves (/provider/<card>/connect). ----
-    const advSheet = (btn, g, ADV) => formSheet(btn, t(g ? "models.adv_edit" : "models.acct_add"), g ? g.label : cardOf(ADV).label, [
+    const advSheet = (btn, g, ADV) => advWire(formSheet(btn, t(g ? "models.adv_edit" : "models.acct_add"), g ? g.label : cardOf(ADV).label, [
+      !g && { html: presetPicker(cardOf(ADV).presets) },
       { f: "label", ph: t("models.adv_label_ph"), value: g ? g.label : "" },
       { f: "base", ph: t(GW_TEXT[ADV].base), mode: "url", value: g ? g.base : "" },
       { f: "key", ph: g && g.key ? t("models.key_change_ph", { duoi: g.key.slice(-4) }) : t(GW_TEXT[ADV].key), type: "password" },
@@ -4868,12 +4930,19 @@
           base: v("base"), key: v("key"), models: v("models") }, 60000);
       } catch (e) { r = { ok: false, error: String(e) }; }
       if (!r || !r.ok) {
-        if (r && r.need_models) box("models").focus();
+        if (r && r.need_models) { offerModels(box("models"), r.suggest); box("models").focus(); }
         return (r && r.error) || t("app.err_cap");
       }
       forgetModelLists();
       setTimeout(c.again, 0);
-    }, t(GW_TEXT[ADV].add));
+    }, t(GW_TEXT[ADV].add)), g ? null : cardOf(ADV).presets);
+    const advWire = (sh, presets) => {
+      if (sh && presets) {
+        const f = (k) => sh.body.querySelector(`[data-f="${k}"]`);
+        wirePresetPicker(sh.body, presets, { label: f("label"), base: f("base"), key: f("key") });
+      }
+      return sh;
+    };
     el.querySelectorAll('.ord-acct[data-dnd^="adv:"]').forEach(li => {
       const id = li.dataset.id, ADV = li.dataset.dnd.slice(4);
       const idx = () => items(ADV).findIndex(a => a.id === id);

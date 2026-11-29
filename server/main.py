@@ -111,6 +111,7 @@ import plan_limits     # the plan's 5-hour and weekly meters (side work pauses n
 import plan_accounts   # 0.353.0: several accounts on one subscription plan card (Codex, Grok, Claude Code)
 import adv_keys   # gateway lists: Advanced API key (OpenAI route) and Claude Compatible (Anthropic route)
 import muse       # Muse (Meta, muse.ai) through Muse Gateway, tools through text (owner 26/11/2026)
+import provider_presets   # one-tap sellers (Kimi Code, GLM, MiniMax...) for the two gateway cards (29/11/2026)
 import mcp_store
 import mcp_client
 import mcp_catalog
@@ -2791,6 +2792,9 @@ def _providers_view(cfg):
             item["cai_lenh"] = "npm install -g @openai/codex"
             item["cli_env"] = "JAVIS_CODEX_BIN"
             item["docker"] = deploy_info.deploy_mode() == "docker"
+        if p["id"] in adv_keys.PROVIDERS:
+            # Sellers the page offers as one tap (fills name and address; the owner pastes the key).
+            item["presets"] = provider_presets.for_card(p["id"])
         if p["id"] == muse.PROVIDER:
             # The gateway's accounts and whether it answers, from a short-lived copy: this runs inside the request
             # that draws the page, so it never waits on the network (the page asks /provider/muse/status after).
@@ -26477,7 +26481,8 @@ async def openai_compat_connect(request: Request):
                                                             f"Could not reach {base}/models ({why}). Check the Base URL.")}
             # The box for model names stays hidden until a seller turns out to list none (same rule as Claude
             # Compatible): this reply opens it.
-            return {"ok": False, "need_models": True, "suggest": [],
+            return {"ok": False, "need_models": True,
+                    "suggest": provider_presets.suggested_models(adv_keys.OPENAI, base),
                     "error": localefmt.chu(
                         "Cổng này không tự báo danh sách model. Gõ tên model bên bán cho dùng ở ô vừa hiện ra, rồi bấm "
                         "Kết nối lại. Nếu bên bán có danh sách model, kiểm tra Base URL đã có /v1 chưa "
@@ -26697,7 +26702,10 @@ async def anthropic_compat_connect(request: Request):
             # 0.308.0 (owner 24/10/2026: "không cần hiện tên model được không? người dùng phải được chọn chứ"): the card
             # no longer shows the model box up front. Only a gateway with no list needs names, so this reply opens the
             # box (need_models) with the usual Claude names to pick from (suggest), still free to type another.
-            return {"ok": False, "need_models": True, "suggest": list(_provider_def("anthropic-api")["default_models"]),
+            # A known seller (Kimi Code...) offers its own aliases first: Claude names mean nothing to it.
+            return {"ok": False, "need_models": True,
+                    "suggest": (provider_presets.suggested_models(adv_keys.ANTHROPIC, base)
+                                or list(_provider_def("anthropic-api")["default_models"])),
                     "error": localefmt.chu(
                         "Cổng này không tự báo danh sách model. Chọn hoặc gõ model bên bán cho dùng ở ô vừa hiện ra, rồi bấm Kết nối lại.",
                         "This gateway does not list its models. Pick or type the model the seller gave you in the box "

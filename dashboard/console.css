@@ -661,6 +661,10 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
   background: var(--accent2-wash-2); color: var(--accent2-ink); text-transform: uppercase; letter-spacing: 0.5px;
 }
 .gcard-meta { margin-top: 8px; font-size: 14px; color: var(--text2); }
+/* The "get a key" line under the provider picker of a gateway card (29/11/2026). */
+[data-preset-key] { margin-top: 0; font-size: 15px; }
+[data-preset-key] a { color: var(--accent-ink); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+[data-preset-key] .ic { width: 16px; height: 16px; vertical-align: -3px; color: var(--text2); }
 
 /* Token API (CLI). Bản thô chỉ hiện đúng một lần nên khối .tk-new phải NỔI BẬT - lướt qua nó
    là mất token và phải tạo lại cái khác. */
