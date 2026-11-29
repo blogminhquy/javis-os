@@ -182,7 +182,8 @@
     A.render();
   }
   // Push options moved here from the bell's footer (owner, 2026-11-30: one switch there, the rest out of the way):
-  // hide the content on the lock screen, ring for every answer, and send a test to every device.
+  // ring for every answer, and send a test to every device. "Hide the text" was dropped the same day (owner: "không
+  // cần"); it only shows for someone who had turned it on, so they can still turn it off.
   function pushPrefsHtml() {
     if (!window.JavisPush || !window.JavisPush.batDuoc()) return "";
     var pp = A.state.pushPrefs || {};
@@ -190,7 +191,7 @@
       return '<label class="noti-fg"><span class="noti-fg-n">' + esc(label) + '</span><input type="checkbox" ' + attr + (on ? " checked" : "") + "></label>";
     };
     return "<h5>" + esc(t("noti.push")) + "</h5>" +
-      box("data-push-hide", t("noti.push_hide"), pp.preview === "hidden") +
+      (pp.preview === "hidden" ? box("data-push-hide", t("noti.push_hide"), true) : "") +
       box("data-push-every", t("noti.push_every"), pp.turn_done === "all") +
       '<div class="noti-fg"><span class="noti-fg-n noti-push-test-note" data-push-test-note>' + esc(t("noti.push_test_hint")) +
       '</span><button type="button" class="noti-text-btn primary" data-push-test>' + esc(t("noti.push_test")) + "</button></div>";
