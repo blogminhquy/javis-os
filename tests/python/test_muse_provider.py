@@ -344,6 +344,8 @@ check("parse_models: comma or line separated, deduplicated, junk rejected",
       muse.parse_models("muse-wonder-2, muse-1\nmuse-1,, bad name!") == (["muse-wonder-2", "muse-1"], ["bad name!"]))
 check("parse_models: at most MAX_TYPED_MODELS",
       len(muse.parse_models([f"m{i}" for i in range(30)])[0]) == muse.MAX_TYPED_MODELS)
+check("parse_models: names over the cap are refused out loud, not dropped",
+      len(muse.parse_models([f"m{i}" for i in range(30)])[1]) == 30 - muse.MAX_TYPED_MODELS)
 r = c.post("/provider/muse/gateway", json={"base": GW, "models": "muse-wonder-2, bad name!"}).json()
 check("a junk model name is refused with its name", r.get("ok") is False and "bad name!" in r.get("error", ""), r)
 check("and nothing is saved", not cfgmod.read_settings()["model"].get("muse_models"))

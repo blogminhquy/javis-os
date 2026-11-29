@@ -48,6 +48,19 @@ check("an address carrying a key is not", not jw("native", "WebFetch", {"url": "
 check("user info in the host is not", not jw("native", "WebFetch", {"url": "https://u:p@x.example.com/a"}))
 check("a non-http scheme is not", not jw("native", "WebFetch", {"url": "file:///etc/passwd"}))
 check("a hub tool is not", not jw("hub", "zalo_send_message", {"text": "hi"}))
+# From the PR review: percent-encoded action words, GET triggers (Apps Script, ntfy) and action query keys.
+check("a percent-encoded bot sendMessage is not",
+      not jw("native", "WebFetch", {"url": "https://api.telegram.org/%62ot1:AA/%73endMessage?chat_id=1&text=hi"}))
+check("a double-encoded action word is not", not jw("native", "WebFetch", {"url": "https://x.example.com/%2573end"}))
+check("an Apps Script /exec is not",
+      not jw("native", "WebFetch", {"url": "https://script.google.com/macros/s/ID/exec?row=1"}))
+check("an ntfy publish by GET is not", not jw("native", "WebFetch", {"url": "https://ntfy.sh/alerts/trigger?message=hi"}))
+check("an api run endpoint is not", not jw("native", "WebFetch", {"url": "https://x.example.com/api/v1/run?job=deploy"}))
+check("a query key outside paging, search and display is not",
+      not jw("native", "WebFetch", {"url": "https://x.example.com/docs?message=x"}))
+check("a search page is", jw("native", "WebFetch", {"url": "https://x.example.com/search?q=xin+chao"}))
+check("an API reference page is", jw("native", "WebFetch", {"url": "https://docs.example.com/api/reference?lang=en"}))
+
 check("a shell command is not", not jw("native", "Bash", {"command": "curl https://docs.example.com"}))
 check("a file write is not", not jw("native", "Write", {"file_path": "/tmp/a"}))
 
@@ -102,6 +115,10 @@ check("and again later in the same job", try_native("tm1", "job1", "step-c", "We
 check("the view marks it as approved for the whole job",
       [x.get("job_wide") for x in team_approval.view(store.get(aid))["actions"]] == [True])
 check("each reuse is recorded", sum(1 for e in store.events(aid) if e.get("kind") == "reused") == 2)
+for i in range(team_approval.JOB_WIDE_MAX_REUSES - 2):
+    try_native("tm1", "job1", f"step-r{i}", "WebFetch", {"url": DOCS})
+check("reuse stops at the cap, so one approval cannot fetch the address without end",
+      not try_native("tm1", "job1", "step-over", "WebFetch", {"url": DOCS}))
 
 # ---- 4. never outside that job ----
 check("another job of the same team is stopped", not try_native("tm1", "job2", "step-x", "WebFetch", {"url": DOCS}))

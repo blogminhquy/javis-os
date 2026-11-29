@@ -29,7 +29,7 @@ check("placeholder text in both languages, no long dashes", () => {
   for (const d of [vi, en]) {
     const s = d["models.muse_models_ph"];
     assert.ok(s && s.includes("muse-wonder-1.0"), "missing or without an example");
-    assert.ok(!/[–—]/.test(s), "long dash in placeholder");
+    assert.ok(!/[\u2013\u2014]/.test(s), "long dash in placeholder");
   }
 });
 

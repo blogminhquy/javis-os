@@ -26575,9 +26575,15 @@ def _muse_gateway_fields(data: dict) -> dict:
         out["muse_key"] = key
     if "models" in data:
         names, bad = muse.parse_models(data.get("models"))
-        if bad:
-            raise muse.GatewayError(localefmt.chu(f"Tên model không hợp lệ: {', '.join(bad)}",
-                                                  f"Not a valid model name: {', '.join(bad)}"))
+        over = [b for b in bad if muse.valid_model_name(b)]
+        invalid = [b for b in bad if b not in over]
+        if invalid:
+            raise muse.GatewayError(localefmt.chu(f"Tên model không hợp lệ: {', '.join(invalid)}",
+                                                  f"Not a valid model name: {', '.join(invalid)}"))
+        if over:
+            n = muse.MAX_TYPED_MODELS
+            raise muse.GatewayError(localefmt.chu(f"Chỉ lưu được tối đa {n} model, hãy bớt: {', '.join(over)}",
+                                                  f"At most {n} models can be saved, remove: {', '.join(over)}"))
         if names != muse.typed_models(m):
             out["muse_models"] = names
     return out

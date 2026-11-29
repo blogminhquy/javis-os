@@ -71,7 +71,9 @@ put("google", "google", 0.04, refresh="1//refresh")
 put("norefresh", "", 5)
 check("Meta is not renewable", oauth_mcp.expiry_info("meta_far")["renewable"] is False)
 check("a refresh-token sign-in is renewable", oauth_mcp.expiry_info("google")["renewable"] is True)
-check("a sign-in with no refresh token is not renewable", oauth_mcp.expiry_info("norefresh")["renewable"] is False)
+# From the PR review: only Meta is reminded. Another provider without a refresh token stores a guessed one-hour
+# expires_at, which would ring a false "expired" alarm right after connecting.
+check("a non-Meta sign-in with no refresh token is left alone", oauth_mcp.expiry_info("norefresh")["renewable"] is True)
 check("not signed in: no info", oauth_mcp.expiry_info("nobody") == {})
 check("expiry_info holds no token", TOKEN not in json.dumps(oauth_mcp.expiry_info("meta_far")))
 
@@ -79,10 +81,21 @@ check("expiry_info holds no token", TOKEN not in json.dumps(oauth_mcp.expiry_inf
 extends = []
 
 
-async def fake_refresh(conn_id, ent):
-    extends.append(conn_id)
-    return None
-oauth_mcp._refresh = fake_refresh
+LONGLIVE = {"reply": None}
+
+
+async def fake_longlive(endpoint, client_id, secret, token):
+    extends.append(_current_conn[0])
+    return LONGLIVE["reply"]
+_current_conn = [""]
+_orig_try_extend = oauth_mcp.try_extend
+
+
+async def tracking_try_extend(conn_id):
+    _current_conn[0] = conn_id
+    return await _orig_try_extend(conn_id)
+oauth_mcp._meta_longlive = fake_longlive
+oauth_mcp.try_extend = tracking_try_extend
 
 # ---- 2 + 3. review: card fields and the reminder ----
 ib = FakeInbox()
@@ -118,6 +131,27 @@ check("no token in any notice", all(TOKEN not in json.dumps(i, ensure_ascii=Fals
 put("meta_soon", "meta", 2)
 run(oauth_expiry.review("meta_soon", "Shop Page", oauth_mcp, inbox=ib, now=NOW + 2 * 86400))
 check("a new end date (after a reconnect) is reminded again", len(ib.items) == 3, len(ib.items))
+
+# ---- extend: the end date moves only when Meta states a real, later one ----
+put("meta_x", "meta", 3)
+before = oauth_mcp.expiry_info("meta_x")["expires_at"]
+oauth_expiry._last_try.clear()
+LONGLIVE["reply"] = {"access_token": "EAAnew" + "n" * 40}          # no expires_in
+run(oauth_mcp.try_extend("meta_x"))
+check("a reply without expires_in leaves the end date alone (no silent 60-day guess)",
+      oauth_mcp.expiry_info("meta_x")["expires_at"] == before)
+LONGLIVE["reply"] = {"access_token": "EAAsame" + "s" * 40, "expires_in": 3 * 86400 - 5}   # same remaining time
+run(oauth_mcp.try_extend("meta_x"))
+check("the same remaining time measured again does not move the date",
+      oauth_mcp.expiry_info("meta_x")["expires_at"] == before)
+LONGLIVE["reply"] = {"access_token": "EAAlong" + "l" * 40, "expires_in": 60 * 86400}
+run(oauth_mcp.try_extend("meta_x"))
+check("a real later end date from Meta is taken",
+      oauth_mcp.expiry_info("meta_x")["expires_at"] > before + 50 * 86400)
+LONGLIVE["reply"] = None
+check("an end date that moves by seconds keeps the same reminder key",
+      oauth_expiry.dedup_key("c", NOW + 10) == oauth_expiry.dedup_key("c", NOW + 12)
+      or int((NOW + 10) // 86400) != int((NOW + 12) // 86400))
 
 # ---- 2. through the health check, what /connect/health hands the card ----
 oauth_expiry._last_try.clear()
