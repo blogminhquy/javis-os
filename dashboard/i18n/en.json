@@ -771,6 +771,7 @@
   "models.muse_base_ph": "Gateway address, for example http://127.0.0.1:8080",
   "models.muse_key_keep": "Key saved, leave empty to keep it",
   "models.muse_key_ph": "Admin key (muse info command)",
+  "models.muse_models_ph": "Other models, for example muse-wonder-1.0 (comma separated)",
   "models.muse_gw_note": "Same machine as Javis: leave empty. Docker next to Javis: http://muse:8080.",
   "models.muse_note": "Muse is Meta's AI at muse.ai. Javis connects through Muse Gateway, a program running on your machine that signs in with each account's cookie. The cookies stay in the gateway, Javis does not keep them. Muse cannot call tools by itself, so Javis teaches it to call them in text: it can do background work, but may be slower and less reliable than Claude or ChatGPT. This is an unofficial route, and accounts used this way may be locked by Muse.",
   "models.muse_gw_down": "Cannot reach Muse Gateway",

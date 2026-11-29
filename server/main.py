@@ -2802,6 +2802,7 @@ def _providers_view(cfg):
             # that draws the page, so it never waits on the network (the page asks /provider/muse/status after).
             item["muse"] = muse.cached_view(m)
             item["muse_base"] = str(m.get("muse_base") or "")   # the address saved on this page, "" = default
+            item["muse_models"] = muse.typed_models(m)   # model names the owner typed (#1945), shown in the box
         if p["id"] == "grok-cli":
             _k = grok_cli.auth_status()
             item["cli_found"] = bool(grok_cli.find_grok_cli())
@@ -26572,6 +26573,13 @@ def _muse_gateway_fields(data: dict) -> dict:
     key = str(data.get("key") or "").strip()
     if key and not key.startswith("••••"):
         out["muse_key"] = key
+    if "models" in data:
+        names, bad = muse.parse_models(data.get("models"))
+        if bad:
+            raise muse.GatewayError(localefmt.chu(f"Tên model không hợp lệ: {', '.join(bad)}",
+                                                  f"Not a valid model name: {', '.join(bad)}"))
+        if names != muse.typed_models(m):
+            out["muse_models"] = names
     return out
 
 
@@ -26594,6 +26602,8 @@ async def muse_gateway(request: Request):
         except muse.GatewayError as e:
             return {"ok": False, "error": str(e)}
         m = _muse_settings(**fields) if fields else (cfgmod.read_settings().get("model") or {})
+        if "muse_models" in fields:
+            _PROV_MODELS_CACHE.pop(muse.PROVIDER, None)   # the picker shows the new names right away
     v = await asyncio.to_thread(muse.view, m)
     return {"ok": v["ok"], "error": v["error"], "base": v["base"], "key_from": v["key_from"]}
 
