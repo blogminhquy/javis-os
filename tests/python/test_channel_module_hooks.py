@@ -55,6 +55,9 @@ async def verify_token(token):
         return {"ok": False, "error": "provider said no", "code": "provider_no"}
     return {"ok": True, "username": token[2:], "meta": {"platform": "x", "who": token[2:], "secret_note": "hide"}}
 
+def account_network(meta):
+    return {"x": "Threads"}.get(meta.get("platform"), "Bad Name")
+
 def account_settings_spec():
     return [{"key": "pause", "nhan": "Pause", "min": 1, "max": 60, "default": 1}]
 def clean_settings(data):
@@ -95,6 +98,15 @@ aid = j.get("id", "")
 check("stored token is the prepared one", channel_accounts.get_token(aid) == "P:alice", channel_accounts.get_token(aid))
 acc = j.get("account") or {}
 check("verify meta stored, but only PUBLIC_META leaves", acc.get("meta") == {"platform": "x", "who": "alice"}, acc.get("meta"))
+check("#1916: account_network names the account's network for the picker logo, cleaned by the account rule",
+      acc.get("network") == "threads" and "network" not in acc.get("meta", {}), acc)
+_m = channels.module("demo")
+_orig = _m.account_network
+_m.account_network = lambda meta: (_ for _ in ()).throw(RuntimeError("boom"))
+check("#1916: a failing account_network costs only the logo", channel_accounts._public({"channel": "demo", "meta": {}}).get("network") == "")
+_m.account_network = lambda meta: "Bad Name"
+check("#1916: a name outside the account rule is dropped", channel_accounts._public({"channel": "demo", "meta": {}}).get("network") == "")
+_m.account_network = _orig
 
 # update: identity guard, settings for a non-generated channel
 r = c.post(f"/channels/accounts/{aid}/update", data={"token": "bob"})

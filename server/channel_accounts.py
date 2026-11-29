@@ -118,6 +118,15 @@ def _public(a: dict) -> dict:
     # A channel may keep provider details in meta that the page must not see: `PUBLIC_META` lists what may leave.
     # Account settings the channel declares (`account_settings_spec`) are always kept: the form edits them.
     m = channels.module(a.get("channel") or "")
+    # A channel bridging several networks (a Store pack) may say which one THIS account is on, read from its own meta,
+    # so the channel picker shows that network's logo. It is not `meta.network`: that one means "this account answers
+    # the network" and trips the duplicate warning of `covered_networks`, while this only picks a logo.
+    fn = getattr(m, "account_network", None)
+    if callable(fn):
+        try:
+            out["network"] = channels.clean_network(fn(dict(a.get("meta") or {})))
+        except Exception:
+            out["network"] = ""
     keep = getattr(m, "PUBLIC_META", None)
     if isinstance(keep, (tuple, list, set, frozenset)):
         # `network` is the core's own record of the account's social network (see `covered_networks`).

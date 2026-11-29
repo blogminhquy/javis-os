@@ -515,7 +515,13 @@
   // The channel accounts the picker offers: the ones of the open brain (`/channels/accounts`), each with its key.
   function accList() { return _tk.filter(function (a) { return a && a.account_key; }); }
   function youByAcc() { return (_whoCounts && _whoCounts.you_by_account) || {}; }
-  function logoPick(ch) { return logoKenh(ch, "20px"); }
+  // An account of a channel bridging several networks (#1916) shows the logo of its own network (a Zernio Instagram
+  // account: Instagram), the channel's group row keeps the channel's.
+  function accLogo(ch, a, size) {
+    var n = String((a && a.network) || "");
+    return n && n !== homeNetwork(ch) && window.Icons && Icons.kenh && Icons.kenh(n) ? Icons.kenh(n, { size: size }) : logoKenh(ch, size);
+  }
+  function logoPick(ch, a) { return accLogo(ch, a, "20px"); }
 
   // The head of the list: picker summary, quick filters with counts, the quick row, chips for the active filters, the
   // Filter count.
@@ -530,7 +536,8 @@
       if (!chans.length) accs.forEach(function (a) { if (chans.indexOf(a.channel) < 0) chans.push(a.channel); });
       var sub = sum.one ? nhanKenh(sum.one.channel) : sum.sub;
       // One line since 0.397.0: the names behind "3 places picked" (or "every nick and Page together") are the tooltip.
-      var ph = '<span class="ib-stack">' + chans.slice(0, 3).map(function (ch) { return logoKenh(ch, "18px"); }).join("") + '</span>' +
+      var ph = '<span class="ib-stack">' + (sum.one ? [accLogo(sum.one.channel, sum.one, "18px")] :
+        chans.slice(0, 3).map(function (ch) { return logoKenh(ch, "18px"); })).join("") + '</span>' +
         '<span class="ib-pk-tt"><b>' + esc(sum.title) + '</b></span>' + ic("chevron-down");
       if (pb.dataset.sig !== ph) { pb.innerHTML = ph; pb.dataset.sig = ph; }
       pb.title = sub ? sum.title + ": " + sub : sum.title;

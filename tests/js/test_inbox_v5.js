@@ -69,6 +69,14 @@ const found = V.pickerHtml(ACC, [], {}, "trực", L, null, I);
 check("the search matches a nick's name or its bot's, and hides channels with no match",
   /telegram:b/.test(found) && !/telegram:a/.test(found) && !/zalo:1/.test(found) && !/data-ch="zalo"/.test(found));
 
+const netPk = V.pickerHtml([{ account_key: "zernio:ig", channel: "zernio", label: "IG shop", network: "instagram" }], [], {}, "",
+  (ch, a) => "<" + ch + (a && a.network ? "/" + a.network : "") + ">", null, I);
+check("#1916: an account row passes its account to the logo (its network picks the logo), the channel row only the channel",
+  /<span class="ib-pk-logo"><zernio\/instagram><\/span>/.test(netPk) && /<zernio><span>zernio<\/span>/.test(netPk));
+check("#1916: the page draws an account's network logo in the picker and the one-account button, the channel logo otherwise",
+  /function accLogo\(ch, a, size\)/.test(CV) && /function logoPick\(ch, a\) \{ return accLogo\(ch, a, "20px"\); \}/.test(CV) &&
+  /sum\.one \? \[accLogo\(sum\.one\.channel, sum\.one, "18px"\)\]/.test(CV));
+
 // ---- 3. Filter menu and chips ----
 const cats = V.filterCats({ tagsAny: ["1", "2"], bot: "b", when: { preset: "d7" }, lastBy: "ai", pinned: "1" });
 check("Filter menu categories, with how many are on in each", cats.map((c) => c.id).join() === "time,tagsAny,tagsNone,type,bot,status,last,pinned" &&

@@ -59,7 +59,8 @@
   // ---- the channel picker -------------------------------------------------------------------------------------------
   // `accounts`: the brain's channel accounts (GET /channels/accounts: account_key, channel, label, bot_name...).
   // `sel`: ticked account keys (empty = every channel). `you`: "Needs you" per account key. `logo(channel)`: the
-  // channel's real logo (Icons.kenh). `labelOf(channel)`: the channel's name.
+  // channel's real logo (Icons.kenh); for one account it also gets the account, whose `network` (#1916) may pick another
+  // logo. `labelOf(channel)`: the channel's name.
   function pickerSummary(accounts, sel) {
     var picked = (accounts || []).filter(function (a) { return (sel || []).indexOf(a.account_key) >= 0; });
     if (!picked.length) return { title: tt("ib.pk_all"), sub: tt("ib.pk_merge", { n: (accounts || []).length }), channels: [] };
@@ -93,7 +94,7 @@
       ds.forEach(function (a) {
         var on = s.indexOf(a.account_key) >= 0, n = Number(y[a.account_key]) || 0;
         h += '<label class="ib-pk-it' + (on ? " on" : "") + '"><input type="checkbox" class="ib-pk-acc" data-k="' + esc(a.account_key) + '"' +
-          (on ? " checked" : "") + '><span class="ib-pk-logo">' + L(a.channel) + '</span><span class="ib-pk-t"><b>' + esc(a.label) + '</b><small>' +
+          (on ? " checked" : "") + '><span class="ib-pk-logo">' + L(a.channel, a) + '</span><span class="ib-pk-t"><b>' + esc(a.label) + '</b><small>' +
           esc(a.bot_name ? tt("ib.pk_ai", { bot: a.bot_name }) : tt("ib.pk_no_ai")) + '</small></span>' +
           (n ? '<span class="ib-cnt">' + n + '</span>' : "") + '</label>';
       });
