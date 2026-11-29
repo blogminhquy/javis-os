@@ -470,6 +470,9 @@ button, input, select, textarea { font-family: inherit; }
 .noti-pop button.on { color: var(--accent-ink); background: var(--accent-wash); }
 .noti-pop button.red { color: var(--red); }
 .noti-pop svg { width: 16px; height: 16px; flex: none; }
+.noti-load-more { display: block; width: calc(100% - 8px); margin: 8px 4px 4px; padding: 10px 12px; border: 1px dashed var(--accent-line);
+  border-radius: 12px; color: var(--accent-ink); background: var(--accent-wash); font: 600 14px var(--font); cursor: pointer; }
+.noti-load-more:hover { border-color: var(--accent); background: var(--accent-wash-2); }
 /* "Show N read notices" / "Hide read notices" under the list. */
 .noti-read-toggle { display: block; margin: 8px auto 4px; font-size: 13.5px; }
 /* What Javis Core learned from feedback, or what "Read all" did, shown once above the list. */

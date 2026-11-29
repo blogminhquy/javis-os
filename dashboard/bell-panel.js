@@ -16,6 +16,7 @@
 (function () {
   "use strict";
   var CATS = ["all", "need", "done", "remind", "news"];
+  var PAGE_SIZE = 20;   // a long list shows 20 at a time, "Load N more" under it (design-style.md: 20 a page)
   var GROUPS = ["reminder", "suggest", "question", "chatbot", "connection", "incident", "job", "agent", "team", "answer", "cost",
     "update", "other"];
   var MODES = ["all", "important", "urgent", "off"];
@@ -135,12 +136,16 @@
         esc(t(filtered ? "noti.filtered_empty" : "noti.empty_title")) + "</b>" +
         (filtered ? "" : "<span>" + esc(t(S.f === "all" ? "noti.empty_all" : "noti.empty_cat")) + "</span>") + "</div>";
     } else {
-      var day = "";
-      show.slice(0, 40).forEach(function (r) {
+      var day = "", limit = S.limit || PAGE_SIZE;
+      show.slice(0, limit).forEach(function (r) {
         var d = dayOf(r.ts);
         if (d !== day) { h += '<div class="noti-day">' + esc(t(d)) + "</div>"; day = d; }
         h += rowHtml(r, S);
       });
+      if (show.length > limit) {
+        h += '<button class="noti-load-more" id="notificationLoadMore" type="button">' +
+          esc(t("noti.load_more", { count: Math.min(PAGE_SIZE, show.length - limit) })) + "</button>";
+      }
     }
     if (S.xemDaDoc || nRead) {
       h += '<button class="noti-text-btn noti-read-toggle" type="button" data-noti-xemdadoc>' +
@@ -289,6 +294,7 @@
       if (hit("[data-noti-settings]")) { S.policy = null; A.setView("filter"); return; }
       if (hit("[data-noti-back]")) { A.setView("list"); return; }
       if (hit("[data-noti-xemdadoc]")) { S.xemDaDoc = !S.xemDaDoc; A.render(); return; }
+      if (hit("#notificationLoadMore")) { S.limit = (S.limit || PAGE_SIZE) + PAGE_SIZE; A.render(); return; }
       var rule = hit("[data-rule]");
       if (rule) { postPolicy("/notify/policy/rule", { key: rule.dataset.rule, rule: "" }); return; }
       var undo = hit("[data-undo]");

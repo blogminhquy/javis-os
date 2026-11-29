@@ -397,11 +397,11 @@
   }
   function setFilter(f) {
     state.f = f === "need" || f === "done" || f === "remind" || f === "news" ? f : "all";
-    state.view = "list"; state.menu = false; state.pop = null; state.xemDaDoc = false; state.flash = "";
+    state.view = "list"; state.menu = false; state.pop = null; state.xemDaDoc = false; state.flash = ""; state.limit = 0;
     try { localStorage.setItem(FILTER_KEY, state.f); } catch (e) {}
     render();
   }
-  function setView(v) { state.view = v; state.menu = false; state.pop = null; state.xemDaDoc = false; render(); }
+  function setView(v) { state.view = v; state.menu = false; state.pop = null; state.xemDaDoc = false; state.limit = 0; render(); }
 
   // What bell-panel.js draws with (it loads lazily, nap-cham.js group "bellpanel").
   var PANEL = { state: state, esc: esc, thoiGian: thoiGian, plainLinks: plainLinks, dongPhu: dongPhu, chuaDoc: chuaDoc,
@@ -469,7 +469,7 @@
     veNutPush();
   }
   function closePanel() {
-    state.flash = ""; state.menu = false; state.pop = null; state.xemDaDoc = false;
+    state.flash = ""; state.menu = false; state.pop = null; state.xemDaDoc = false; state.limit = 0;
     var panel = byId("notificationPanel"), shade = byId("notificationShade"), trigger = byId("notificationTrigger");
     if (panel) { panel.hidden = true; panel.setAttribute("aria-hidden", "true"); }
     if (shade) shade.hidden = true;
