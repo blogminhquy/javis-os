@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.666.1] - 2026-11-29
+### Improved
+- **ChatGPT waits longer for Javis before giving up.** Each result check waits 45 seconds instead of 25, and ChatGPT is told to keep waiting for about 20 minutes instead of 10, so long tasks are dropped midway less often.
+
 ## [0.666.0] - 2026-11-29
 ### Added
 - **Each chat records the social network it came from.** A channel reaching several networks (Messenger answers Facebook and Instagram, a Store pack can bridge TikTok, LinkedIn...) now stores the right network on every chat. Older Messenger chats are filled in once on update.
