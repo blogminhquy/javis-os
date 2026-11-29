@@ -240,6 +240,23 @@ LY_DO_CAN_QUYEN = (
 _BUCKET_SEP = "\x1f"
 
 
+ACCEPTANCE_POINTS_SHOWN = 3
+ACCEPTANCE_FILES_SHOWN = 3
+_POINT_BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+
+
+def acceptance_points(why: str, limit: int = ACCEPTANCE_POINTS_SHOWN) -> list:
+    """The checker's reason as at most `limit` short points: its own lines or bullets, else its sentences."""
+    text = str(why or "").strip()
+    if not text:
+        return []
+    lines = [_POINT_BULLET.sub("", x).strip() for x in text.splitlines()]
+    lines = [x for x in lines if x]
+    if len(lines) <= 1:
+        lines = [x.strip() for x in re.split(r"(?<=[.!?;])\s+", lines[0] if lines else text) if x.strip()]
+    return [x if len(x) <= 240 else x[:239].rstrip() + "…" for x in lines[:limit]]
+
+
 def _report_extra(fn, brain, dedup, level: str = "") -> dict:
     """`brain` and `dedup` for the report hook when it takes them (0.186.0); test fakes that only take the old
     arguments keep working. `level` "urgent" (2026-11-19) marks a report that waits on the owner (approval, review,
@@ -1963,7 +1980,12 @@ Return ONLY one line of JSON, no markdown:
 
     async def _report_acceptance_failed(self, task: dict) -> None:
         """Tell whoever asked that a job's result did not pass the acceptance check and what the two choices are.
-        No reply box: the owner picks a button on the Tasks page (2026-11-08)."""
+        No reply box: the owner picks a button on the Tasks page (2026-11-08).
+
+        Issue 1950: the old message named only the job, so the owner had to open the database to learn what failed.
+        It now carries the output files, the checker's remaining points (at most three) and the decision to make,
+        with a suggestion: after an automatic fix round already failed, a plain "fix it" mostly fails the same way,
+        so it suggests adding one line of instruction."""
         tid, title = str(task.get("id") or ""), str(task.get("title") or "")
         why = str(task.get("block_reason") or "").strip()
         retried = int((task.get("metadata") or {}).get("acceptance_fixes") or 0) > 0
@@ -1972,20 +1994,37 @@ Return ONLY one line of JSON, no markdown:
                 if retried else
                 localefmt.chu(f"🔎 Việc '{title}' chạy xong nhưng máy tự kiểm chưa qua.",
                               f"🔎 Job '{title}' finished but the automatic check does not pass."))
-        reason = localefmt.chu("Chỗ chưa đạt: ", "What is missing: ") + (why or localefmt.chu("không rõ", "unknown"))
+        points = acceptance_points(why)
+        if points:
+            reason = localefmt.chu("Chỗ chưa đạt:", "What is missing:") + "\n" + "\n".join(f"- {x}" for x in points)
+        else:
+            reason = localefmt.chu("Chỗ chưa đạt: không rõ", "What is missing: unknown")
+        files = [str(a.get("path") or "") for a in (task.get("artifacts") or [])
+                 if isinstance(a, dict) and a.get("path")][:ACCEPTANCE_FILES_SHOWN]
+        output = (localefmt.chu("Kết quả nằm ở: ", "Output: ") + ", ".join(f"`{f}`" for f in files)) if files else ""
+        ask = localefmt.chu("Bạn cần quyết: kết quả hiện tại đã dùng được chưa?",
+                            "Your call: is the current result good enough to use?")
+        hint = (localefmt.chu(
+            "Gợi ý: máy đã tự sửa một lần mà vẫn trượt, nên trả về y nguyên thường trượt lại. Nếu những chỗ trên "
+            "không quan trọng với bạn thì chấp nhận; nếu quan trọng thì sửa lại kèm một câu nói rõ phải làm gì.",
+            "Suggestion: it already failed one automatic fix, so sending it back unchanged usually fails again. If "
+            "the points above do not matter to you, accept it; if they do, send it back with one line saying what "
+            "to do.") if retried else "")
         how = localefmt.chu(
-            f"Nhắn ngay đây \"chấp nhận\" nếu kết quả đã dùng được, hoặc \"sửa lại\" để trả về cho người làm "
-            f"(mã việc {tid}). Hoặc bấm nút ở trang Nhiệm vụ.",
-            f"Reply here \"accept\" if the result is good enough, or \"fix it\" to send it back (job id {tid}). "
-            "Or press the buttons on the Tasks page.")
+            f"Nhắn ngay đây \"chấp nhận\" nếu kết quả đã dùng được, hoặc \"sửa lại\" (có thể kèm chỉ dẫn) để trả về "
+            f"cho người làm (mã việc {tid}). Hoặc bấm nút ở trang Nhiệm vụ.",
+            f"Reply here \"accept\" if the result is good enough, or \"fix it\" (optionally with an instruction) to "
+            f"send it back (job id {tid}). Or press the buttons on the Tasks page.")
+        full = [head, reason, output, ask, hint, how]
+        short = [head, reason[:300], output[:200], ask, how]
         try:
             await self.deps.report(
                 task.get("chat_id", ""),
-                channel_context.strip_control_blocks("\n\n".join([head, reason, how])),
+                channel_context.strip_control_blocks("\n\n".join(x for x in full if x)),
                 quiet=False,
-                ngan=channel_context.strip_control_blocks("\n\n".join([head, reason[:300], how])),
+                ngan=channel_context.strip_control_blocks("\n\n".join(x for x in short if x)),
                 viec={"kind": "task", "status": "kiem", "title": title, "id": tid},
-                web=channel_context.strip_control_blocks("\n\n".join([reason, how])),
+                web=channel_context.strip_control_blocks("\n\n".join(x for x in full[1:] if x)),
                 **_report_extra(self.deps.report, task.get("brain_root"),
                                 f"acceptance:{tid}:{task.get('updated_at') or ''}", "urgent"),
             )

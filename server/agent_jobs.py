@@ -152,6 +152,17 @@ def resolve_link(token: str, root: str, *, tasks=None, goals=None, principal=Non
 
 # ───────────── các nguồn ─────────────
 
+def _blocked_on(agent_key: str, task: dict, steps: list) -> bool:
+    """Whether a blocked team job waits on this member. A step waiting for the owner's approval (`waiting_owner`) names
+    its member; a block of the whole job (a question, the acceptance review, a cap) belongs to the job's assignee, else
+    its coordinator. A job with neither still counts for every member, as before."""
+    waiting = {s.get("agent_key") for s in steps if s.get("status") == "waiting_owner"}
+    if waiting:
+        return agent_key in waiting
+    owner = task.get("assignee_key") or task.get("coordinator_key")
+    return not owner or owner == agent_key
+
+
 def _team_jobs(agent_key: str, root: str, teams, tasks, window: int = TEAM_HISTORY, flags: Optional[dict] = None) -> list:
     out = []
     if teams is None:
@@ -204,11 +215,16 @@ def _team_jobs(agent_key: str, root: str, teams, tasks, window: int = TEAM_HISTO
                     nxt = {"code": "queue", "n": waiting_pos.get(task["id"]), "team": name}
             elif st == "team_blocked":
                 nxt = {"code": "needs_you", "reason": reason}
+            bucket = _TEAM_BUCKET.get(st, "waiting")
+            if st == "team_blocked" and not _blocked_on(agent_key, task, live_steps):
+                # Issue 1950: one blocked job is one thing for the owner to do. It counts under "Needs you" for the
+                # member it waits on; the other members of the job see it as waiting.
+                bucket = "waiting"
             live = st in ("team_queued", "team_running", "team_blocked")
             out.append({
                 "id": f"team:{task['id']}", "source": "team", "source_id": team["team_id"],
                 "source_label": name, "title": task.get("title") or "", "status": st,
-                "bucket": _TEAM_BUCKET.get(st, "waiting"), "roles": roles, "kind": verify["kind"],
+                "bucket": bucket, "roles": roles, "kind": verify["kind"],
                 "link_token": verify.get("link") or "",
                 "progress": {"done": sum(1 for s in live_steps if s.get("status") == "done"), "total": len(live_steps)},
                 "my_steps": [{"kind": s["kind"], "status": s["status"]} for s in mine],
