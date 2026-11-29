@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.671.1] - 2026-11-30
+### Cải thiện
+- **Thông báo đẩy trong chuông gọn còn một dòng:** tên, trạng thái và một công tắc bật tắt. Gửi thử và báo mỗi câu trả lời chuyển vào "Cài đặt bộ lọc", bỏ tuỳ chọn ẩn nội dung, nên danh sách tin có thêm chỗ, nhất là trên điện thoại.
+- Dòng "Làm mới / Xem nhật ký cập nhật" ở đáy chuông được bỏ: làm mới thành biểu tượng cạnh nút đóng, nhật ký cập nhật nằm cuối menu lọc.
+
 ## [0.671.0] - 2026-11-30
 ### Cải thiện
 - **Chuông thông báo gộp một danh sách, có nút lọc.** Bỏ ba tab Của tôi, Tin tức, Bộ lọc. Tin xếp theo Hôm nay, Hôm qua, Trước đó; bấm "Tất cả" để xem riêng Cần bạn xử lý, Kết quả việc, Nhắc hẹn hoặc Tin từ Javis, mỗi loại kèm số tin chưa đọc.
