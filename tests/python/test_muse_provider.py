@@ -143,6 +143,27 @@ r = muse.openai_reply({"choices": [{"message": {"content": '<tool_calls>[{"name"
 m0 = r["choices"][0]
 check("openai reply carries tool_calls", m0["finish_reason"] == "tool_calls"
       and m0["message"]["tool_calls"][0]["function"]["name"] == "javis_connections")
+# #1945: Muse Wonder sometimes answers with a bare JSON call and no block or fence.
+before, calls = muse.parse_tool_calls('I will read it.\n[{"name": "javis_read_file", "arguments": {"path": "c.md"}}]', NAMES)
+check("a bare JSON list closing the reply is a call", calls == [{"name": "javis_read_file", "arguments": {"path": "c.md"}}]
+      and before == "I will read it.", (before, calls))
+_, calls = muse.parse_tool_calls('{"name": "javis_connections", "arguments": {}}', NAMES)
+check("a bare JSON object is a call", calls == [{"name": "javis_connections", "arguments": {}}])
+_, calls = muse.parse_tool_calls('{"function": {"name": "javis_read_file", "parameters": {"path": "d.md"}}}', NAMES)
+check("function.parameters are the arguments", calls == [{"name": "javis_read_file", "arguments": {"path": "d.md"}}], calls)
+txt, calls = muse.parse_tool_calls('Example: {"name": "javis_read_file", "arguments": {"path": "x"}} is how a call looks.', NAMES)
+check("bare JSON in the middle of an answer is not a call", calls == [] and "Example" in txt)
+txt, calls = muse.parse_tool_calls('Result: {"name": "Ana", "age": 3}', NAMES)
+check("a bare JSON sample with no offered tool is not a call", calls == [] and "Ana" in txt)
+_, calls = muse.parse_tool_calls('[{"name": "rm_rf", "arguments": {}}]', NAMES)
+check("a bare call to a tool not offered is never made", calls == [])
+check("model_name keeps the requested model", muse.model_name("muse-wonder-1.0") == "muse-wonder-1.0")
+check("model_name falls back to the default", muse.model_name("") == muse.MODEL and muse.model_name(None) == muse.MODEL
+      and muse.model_name("bad model\n") == muse.MODEL)
+check("the reply names the requested model", muse.openai_reply({"choices": [{"message": {"content": "hi"}}]}, NAMES,
+                                                                 "muse-wonder-1.0")["model"] == "muse-wonder-1.0")
+check("the reply keeps the model the gateway names", muse.openai_reply(
+    {"model": "muse-x", "choices": [{"message": {"content": "hi"}}]}, NAMES, "muse-wonder-1.0")["model"] == "muse-x")
 check("cookie check", muse.valid_cookie("datr=a; hatch_sess=XYZ") and muse.valid_cookie("wss://hatch.x/v1")
       and not muse.valid_cookie("hello"))
 for bad in ("127.0.0.1:8080", "http://u:p@127.0.0.1:8080", "http://127.0.0.1:8080/admin", "javascript:x"):
@@ -186,6 +207,9 @@ class _Gw(BaseHTTPRequestHandler):
         if self.path == "/api/admin/accounts":
             return self._json(200, {"data": [{k: v for k, v in a.items() if k != "credential"}
                                               for a in STATE["accounts"]]})
+        if self.path == "/v1/models":
+            return self._json(200, {"object": "list", "data": [{"id": "muse-wonder-1.0"}, {"id": "muse-1"},
+                                                               {"id": "bad id\n"}]})
         self._json(404, {"error": {"message": "nope"}})
 
     def do_POST(self):
@@ -263,7 +287,22 @@ check("the gateway never got a tools field", STATE["chat"] and all("tools" not i
 check("every gateway request ends with a user message", all(b["messages"][-1]["role"] == "user" for b in STATE["chat"]))
 check("the second round carries the tool result", len(STATE["chat"]) >= 2
       and "[tool result: javis_read_file]" in json.dumps(STATE["chat"][1]["messages"], ensure_ascii=False))
-check("Muse runs one model, unstreamed rounds", all(b["model"] == muse.MODEL and b["stream"] is False for b in STATE["chat"]))
+check("no model given: the default, unstreamed rounds", all(b["model"] == muse.MODEL and b["stream"] is False for b in STATE["chat"]))
+
+# #1945: an agent on another Muse model must reach the gateway with that model, in every round and in the meta.
+STATE["chat"].clear()
+CALLED.clear()
+evs = asyncio.run(_collect(engine.muse_chat_with_mcp(KEY, "muse-wonder-1.0",
+                                                     [{"role": "user", "content": "What is in notes/a.md?"}],
+                                                     "off", TOOLS, {"javis_read_file": {"call": _read}})))
+check("the agent's model goes to the gateway in every round", len(STATE["chat"]) >= 2
+      and all(b["model"] == "muse-wonder-1.0" for b in STATE["chat"]), [b["model"] for b in STATE["chat"]])
+check("the turn reports the agent's model", any(e.get("type") == "meta" and e.get("model") == "muse-wonder-1.0"
+                                                for e in evs))
+check("the tool still runs on that model", CALLED == [{"path": "notes/a.md"}], CALLED)
+check("model list: what the gateway serves, default first", muse.models({"muse_on": True}) == ["muse-1", "muse-wonder-1.0"])
+check("model list: the default when the gateway is unreachable",
+      muse.models({"muse_on": True, "muse_base": "http://127.0.0.1:1"}) == [muse.MODEL])
 
 # ─────────── 4. Models page routes ───────────
 from fastapi.testclient import TestClient  # noqa: E402

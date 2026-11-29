@@ -1349,10 +1349,11 @@ def muse_chat_url() -> str:
 
 
 async def muse_stream(api_key, model, messages, reasoning="off"):
-    """Muse through Muse Gateway, no tools (owner 26/11/2026). The gateway has no reasoning setting and serves one
-    model, and it needs the last message from the user (muse.gateway_messages folds trailing notes into one)."""
+    """Muse through Muse Gateway, no tools (owner 26/11/2026). The gateway has no reasoning setting, and it needs the
+    last message from the user (muse.gateway_messages folds trailing notes into one). The requested model is sent as
+    is, the gateway's default only when none was given (#1945)."""
     import muse
-    async for ev in _openai_compat_stream(muse_chat_url(), "Muse", api_key or "none", muse.MODEL,
+    async for ev in _openai_compat_stream(muse_chat_url(), "Muse", api_key or "none", muse.model_name(model),
                                           muse.gateway_messages(messages), "off", False):
         yield ev
 
@@ -1362,8 +1363,9 @@ async def muse_chat_with_mcp(api_key, model, messages, reasoning, mcp_tools, mcp
     `muse.ToolTextTransport` (tools written into the prompt, calls read back from the reply)."""
     import muse
     headers = {"Authorization": f"Bearer {api_key or 'none'}", "Content-Type": "application/json"}
-    yield {"type": "meta", "model": muse.MODEL}
-    async for ev in _cc_tool_loop(muse_chat_url(), headers, muse.MODEL, messages, mcp_tools, mcp_route, {}, "Muse",
+    use = muse.model_name(model)   # the agent's model, not always the default (#1945)
+    yield {"type": "meta", "model": use}
+    async for ev in _cc_tool_loop(muse_chat_url(), headers, use, messages, mcp_tools, mcp_route, {}, "Muse",
                                   transport=muse.ToolTextTransport()):
         yield ev
 
