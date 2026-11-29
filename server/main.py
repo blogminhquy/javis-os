@@ -84,6 +84,7 @@ _record_boot_version = update_state.record_boot_version
 _update_outcome = update_state.update_outcome
 import git_brain
 import backup_github   # brain backup on the signed-in GitHub account (20/11/2026)
+import backup_alert   # bell notice when the GitHub brain sync keeps failing (#1928)
 import engine
 import vision_input
 import borrowed_eyes   # mắt mượn: bộ não khác xem hộ ảnh khi model của bot không xem được (0.94.0)
@@ -8883,6 +8884,9 @@ def _do_backup(brain: str = "") -> dict:
         "conflicts": (res.get("conflicts") or [])[:20], "restored": bool(res.get("restored")),
         "error": (res.get("error") or "")[:200],
     }
+    # Failures in a row ring the bell once a day (#1928): a status line on the Self-learning page alone let a backup
+    # stay broken for weeks unnoticed.
+    backup_alert.record(cfg["backup"], res)
     cfgmod.write_settings(cfg)
     return res
 
