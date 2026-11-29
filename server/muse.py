@@ -185,8 +185,15 @@ def parse_models(raw) -> tuple:
         if not _MODEL_RE.match(name):
             bad.append(name[:60])
         elif name not in out:
-            out.append(name)
-    return out[:MAX_TYPED_MODELS], bad
+            if len(out) >= MAX_TYPED_MODELS:
+                bad.append(name[:60])   # over the cap: refused out loud, never dropped silently
+            else:
+                out.append(name)
+    return out, bad
+
+
+def valid_model_name(name: str) -> bool:
+    return bool(_MODEL_RE.match(str(name or "")))
 
 
 def typed_models(mcfg: dict) -> list:

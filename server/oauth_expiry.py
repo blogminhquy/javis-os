@@ -23,8 +23,12 @@ DAY = 86400
 _last_try: dict = {}   # conn_id -> time of the last extend attempt (in memory: a restart may try once more, harmless)
 
 
+_reminded: set = set()   # dedup keys already filed: the inbox drops old read items, which would ring again
+
+
 def dedup_key(conn_id: str, expires_at: float) -> str:
-    return f"oauth-expiry:{conn_id}:{int(expires_at)}"
+    """One key per connection and end DAY, so an end date that moves by seconds never rings twice."""
+    return f"oauth-expiry:{conn_id}:{int(float(expires_at) // DAY)}"
 
 
 def days_left(expires_at: float, now: float = None) -> float:
@@ -91,13 +95,15 @@ async def review(conn_id: str, label: str, oauth_mcp, *, inbox=None, now: float 
         if due(info, t) and t - _last_try.get(conn_id, 0) >= DAY:
             _last_try[conn_id] = t
             info = await oauth_mcp.try_extend(conn_id) or info
-        if due(info, t):
+        key = dedup_key(conn_id, info["expires_at"]) if info.get("expires_at") else ""
+        if due(info, t) and key not in _reminded:
             if inbox is None:
                 import inbox as inbox_module
                 inbox = inbox_module
             title, body = notice_text(label, info["expires_at"], t)
             await asyncio.to_thread(inbox.add, body, kind="system", source="connections", level="important",
-                                    title=title, dedup=dedup_key(conn_id, info["expires_at"]))
+                                    title=title, dedup=key)
+            _reminded.add(key)
         return card_fields(info, t)
     except Exception as e:  # noqa: BLE001 - a reminder must never break the health check it rides on
         print(f"[oauth expiry] {type(e).__name__}: {e}", file=sys.stderr)

@@ -802,10 +802,11 @@ def credentials_env(conn_id, mapping):
 
 
 def renewable(ent) -> bool:
-    """Whether Javis keeps this sign-in alive on its own: a refresh token it can use any time. Meta has none: its
-    ~60-day token can only be re-exchanged while still valid, and Meta may hand back the same expiry, so it is treated
-    as not renewable and its expiry is shown and reminded (issue #1926 follow-up)."""
-    return (ent or {}).get("provider") != "meta" and bool(secrets_store.decrypt((ent or {}).get("refresh_token", "")))
+    """Whether the end date of this sign-in should be left alone (True) or shown and reminded (False). Only Meta is
+    reminded: its ~60-day token can only be re-exchanged while still valid, often with the same end date (issue #1926
+    follow-up). Other providers either hold a refresh token or store a guessed one-hour `expires_at` (no `expires_in`
+    in their reply) that says nothing about when the sign-in really stops, so reminding them raised false alarms."""
+    return (ent or {}).get("provider") != "meta"
 
 
 def expiry_info(conn_id) -> dict:
@@ -826,9 +827,21 @@ async def try_extend(conn_id) -> dict:
     lock = _refresh_locks.setdefault(conn_id, asyncio.Lock())
     async with lock:
         ent = _load().get(conn_id) or ent
-        if ent.get("provider") == "meta" and time.time() < float(ent.get("expires_at") or 0):
+        old_end = float(ent.get("expires_at") or 0)
+        if ent.get("provider") == "meta" and time.time() < old_end:
             try:
-                await _refresh(conn_id, ent)
+                cur = secrets_store.decrypt(ent.get("access_token", ""))
+                cs = mcp_store.connection_secrets(conn_id).get("client_secret")
+                ll = await _meta_longlive(ent.get("token_endpoint"), ent.get("client_id"), cs, cur)
+                # Move the end date only when Meta states a real, later one. Without `expires_in` the old code guessed
+                # 60 days, which silenced the reminder while the token still died on its old date; and the same
+                # remaining time measured again each day would shift the date by seconds and ring the bell daily.
+                new_end = time.time() + float(ll["expires_in"]) if ll and ll.get("expires_in") else 0
+                if ll and ll.get("access_token") and new_end > old_end + 86400:
+                    ent.update(access_token=secrets_store.encrypt(ll["access_token"]), expires_at=new_end)
+                    store = _load()
+                    store[conn_id] = ent
+                    _save(store)
             except Exception as e:  # noqa: BLE001
                 print(f"[oauth extend] {type(e).__name__}", file=sys.stderr)
     return expiry_info(conn_id)

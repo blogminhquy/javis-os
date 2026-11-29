@@ -317,31 +317,56 @@ def _native_args(tool: str, inp: dict) -> Any:
     return {k: v for k, v in (inp or {}).items() if k not in ("description",)}
 
 
-# Issue 1950: words in an address that may make a GET act (a bot's sendMessage, a delete link, a key in the query).
-# Only a fetch of an address with none of them is approved for the whole job. Matching is on the lower-cased path and
-# query; a false match only means the approval stays bound to its step, as before.
+# Issue 1950: words in an address that may make a GET act (a bot's sendMessage, a delete link, an Apps Script /exec,
+# an ntfy publish, a key in the query). Only a fetch of an address with none of them is approved for the whole job.
+# Matching is on the fully percent-decoded, lower-cased path and query; a false match only means the approval stays
+# bound to its step, as before, so the list errs on the side of matching.
 _ACTION_WORDS = ("bot", "send", "token", "webhook", "hook", "delete", "remove", "post", "publish", "order", "pay",
                  "charge", "update", "create", "write", "upload", "submit", "key", "secret", "auth", "password",
-                 "login", "logout", "subscribe", "confirm", "approve", "cancel", "reset")
+                 "login", "logout", "subscribe", "confirm", "approve", "cancel", "reset", "exec", "run", "trigger",
+                 "macro", "invoke", "rpc", "graphql", "mutat", "notify", "alert", "message", "mail", "sms", "push",
+                 "deploy", "start", "stop", "kill", "fire", "action", "command", "cmd", "callback", "redirect")
+# The only query keys a job-wide read may carry: paging, search and display. Any other key (message=, chat_id=,
+# row=, job=...) is what makes a GET endpoint act, so such a fetch stays approved per step.
+_NAV_QUERY_KEYS = frozenset({"page", "p", "q", "query", "search", "s", "lang", "hl", "locale", "tab", "sort",
+                             "order_by", "limit", "offset", "per_page", "version", "v", "view", "section", "format"})
+
+
+def _fully_unquoted(text: str) -> str:
+    from urllib.parse import unquote
+    for _ in range(5):
+        nxt = unquote(text)
+        if nxt == text:
+            break
+        text = nxt
+    return text
 
 
 def job_wide_read(kind: str, name: str, args: Any) -> bool:
     """True for an outside call that only reads, so the owner's approval of it holds for every step of the same job
     (issue 1950: a public page approved in one step was stopped again in the next). Only a native WebFetch of a plain
-    http(s) address qualifies: WebFetch only GETs. Every other call that reaches the gate (hub tools classed write or
-    danger, plugin tools above read-only, shell commands outside the read-only list, file writes, connector actions)
-    may act, so its approval stays bound to its step and is used once."""
+    http(s) address qualifies: WebFetch only GETs, the decoded path has no action word, and the query has only paging,
+    search or display keys. Every other call that reaches the gate (hub tools classed write or danger, plugin tools
+    above read-only, shell commands outside the read-only list, file writes, connector actions) may act, so its
+    approval stays bound to its step and is used once."""
     if kind != "native" or name != "WebFetch" or not isinstance(args, dict):
         return False
-    from urllib.parse import urlparse
+    from urllib.parse import parse_qsl, urlparse
     try:
         u = urlparse(str(args.get("url") or ""))
     except Exception:  # noqa: BLE001
         return False
-    if u.scheme not in ("http", "https") or not u.netloc or "@" in u.netloc:
+    if u.scheme not in ("http", "https") or not u.netloc or "@" in u.netloc or u.params or u.fragment:
         return False
-    text = (u.path + "?" + u.query).lower()
-    return not any(w in text for w in _ACTION_WORDS)
+    path = _fully_unquoted(u.path).lower()
+    query = _fully_unquoted(u.query).lower()
+    if any(w in path or w in query for w in _ACTION_WORDS):
+        return False
+    try:
+        keys = [k for k, _ in parse_qsl(query, keep_blank_values=True, strict_parsing=bool(query))]
+    except ValueError:
+        return False
+    return all(k in _NAV_QUERY_KEYS for k in keys)
 
 
 def is_native(tool: str) -> bool:

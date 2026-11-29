@@ -39,6 +39,7 @@ DECISIONS = {"approve": "approved", "reject": "rejected", "changes": "changes_re
 TEXT_MAX = 2000
 EVIDENCE_MAX = 10
 JOIN_MAX_CALLS = 15        # calls one card may list once sibling steps of a wave joined it (3 steps x 5 calls)
+JOB_WIDE_MAX_REUSES = 20   # times one read approved for the whole job may be reused by other steps (issue 1950)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS team_approvals(
@@ -369,6 +370,11 @@ class ApprovalStore:
             for r in rows:
                 for f in json.loads(r["fingerprints_json"] or "[]"):
                     if f.get("fp") == fp and f.get("job_wide") is True:
+                        # A cap, so one approval cannot fetch the same address without end across a long job.
+                        used = c.execute("SELECT COUNT(*) FROM team_approval_events WHERE approval_id=? AND kind='reused'",
+                                         (r["approval_id"],)).fetchone()[0]
+                        if used >= JOB_WIDE_MAX_REUSES:
+                            return None
                         self._event(c, r["approval_id"], "reused", "host", {"fp": fp, "step_id": step_id})
                         return r["approval_id"]
         return None
