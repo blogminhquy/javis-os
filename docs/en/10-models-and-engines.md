@@ -406,6 +406,8 @@ Turn it up to make the model think harder before answering: more accurate, but s
 
 Each card remembers its own level together with its model. MAIN's Effort is the level shown on the chat composer's Effort chip; changing either one changes the other. An assistant (agent) with its own level keeps it.
 
+**The default is High** (since 29/11/2026): a newly connected card, the main chat, background work, Javis Core and an assistant with no level of its own all run at High. The default used to be Off (Medium for assistants), so many people who never opened this chip got weak answers. That update raised every saved Off to High once; if you pick Off again afterwards, Javis keeps it. A model without thinking levels still runs as Off.
+
 > **The global Reasoning box was removed in 0.351.0.** Before that the **◆ Reasoning** block had 4 buttons, Off, Low, Medium, High, applied to every engine at once. Now each provider has its own level, so moving MAIN to another provider no longer carries over a level that does not suit the new model.
 
 A few things to know:

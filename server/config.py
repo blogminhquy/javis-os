@@ -114,7 +114,9 @@ _DEFAULT = {
         # Độ sâu suy nghĩ (reasoning/thinking) khi trả lời chat: off | low | medium | high.
         # Anthropic API/OpenRouter → adaptive thinking + effort; OpenAI → reasoning_effort (chỉ o-series);
         # Claude Code CLI → chèn từ khoá think/ultrathink vào prompt. off = trả lời nhanh như cũ.
-        "reasoning": "off",
+        # Default "high" since 29/11/2026 (model_routing.DEFAULT_LEVEL): "off" gave poor answers to people who never
+        # opened the setting.
+        "reasoning": "high",
         "fast": False,   # Fast mode (composer bolt, 0.153.0): faster, costs more
         # --- Credentials theo provider ---
         # Gói Claude Code (provider 'anthropic-cli') xác thực bằng CÁI GÌ:

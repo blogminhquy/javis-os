@@ -3733,7 +3733,7 @@
     const order = (R.order || []).filter(id => pById(id) && !(id === "anthropic-cli" && claudeOut));
     const connList = order.map(pById);
     const offList = provList.filter(p => order.indexOf(p.id) < 0);
-    const prof = (id) => (R.profiles || {})[id] || { model: "", reasoning: "off" };
+    const prof = (id) => (R.profiles || {})[id] || { model: "", reasoning: "high" };   // model_routing.DEFAULT_LEVEL
     const multiKey = R.multi_key || [];
     const accts = m.accounts || {};
     ACCT_NAMES = {};
@@ -3745,7 +3745,7 @@
       const a = l.find(x => x.main || x.id === "main");
       if (a && a.label) ACCT_NAMES[pid] = a.label;
     });
-    const bgCfg = R.background || { provider: "anthropic-cli", model: "", reasoning: "off" };
+    const bgCfg = R.background || { provider: "anthropic-cli", model: "", reasoning: "high" };
     const bgP = pById(bgCfg.provider) || {};
     const bgUse = R.bg_in_use || null;
     const ui = el._ordUi || (el._ordUi = { showOff: false, set: false });

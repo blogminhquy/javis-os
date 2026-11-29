@@ -762,11 +762,11 @@
     // 0.175.0: câu giải thích dài của Tài liệu và Model nằm sau nút i cạnh nhãn (info-tip.js); câu báo việc cần làm (chưa
     // lưu nên chưa gắn tài liệu được, chưa kết nối nhà cung cấp nào) vẫn hiện thẳng.
     const JI = window.JavisInfo;
-    // 0.193.0: the assistant's own reasoning level (default medium) and, from a team, a button to message it privately.
+    // 0.193.0: the assistant's own reasoning level (default high since 29/11/2026, medium before) and, from a team, a button to message it privately.
     // Same English level names as the main chat's effort chip (eff.*, owner 22/10/2026).
     const REASONING = [["off", "eff.off"], ["low", "eff.low"], ["medium", "eff.medium"], ["high", "eff.high"],
                        ["xhigh", "eff.xhigh"], ["ultra", "eff.ultra"]];
-    const curReason = (a && a.reasoning) || "medium";
+    const curReason = (a && a.reasoning) || "high";
     const CALL_VOICES = ["juniper", "maple", "spruce", "ember", "vale", "breeze", "arbor", "sol", "cove"];
     const selectedCallVoice = (a && a.chatgpt_voice) || "";
     const chatBtn = opts.chatButton && a && a.slug
@@ -953,7 +953,7 @@
         // người dùng vừa đổi ở cột trái. Server thấy thiếu field là giữ nguyên nhóm đang có.
         const saved = await api("/agents", { method: "POST", body: fd({ name, role: box.querySelector("#agRole").value,
           prompt: box.querySelector("#agPrompt").value, skills: sk, model: mName, model_provider: mProv,
-          reasoning: (box.querySelector("#agReasoning") || {}).value || "medium",
+          reasoning: (box.querySelector("#agReasoning") || {}).value || "high",
           ...(a && a.system ? {} : { chatgpt_voice: (box.querySelector("#agCallVoice") || {}).value || "" }),
           slug: a ? a.slug : "", brain: brain(), ...(avatar ? window.JavisAvatar.formFields(avatar) : {}) }) });
         if (!saved.ok) { datTrangThai(dirty ? "dirty" : ""); alert(loiLuu(saved.error)); return; }

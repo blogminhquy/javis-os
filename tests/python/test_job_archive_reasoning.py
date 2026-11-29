@@ -1,5 +1,5 @@
 """0.193.0: finished jobs stay until the owner presses Done, Done moves them to an archive, only the archive deletes;
-each assistant has its own reasoning level (default medium); private chat from a team.
+each assistant has its own reasoning level (default high since 29/11/2026, medium before); private chat from a team.
 
     python tests/python/test_job_archive_reasoning.py
 
@@ -85,7 +85,7 @@ check("a bad request is refused", client.post("/jobs/marks", headers=H, json={"b
 
 # ---- reasoning per assistant ----
 a = client.get("/agents/get", params={"slug": "lan", "brain": B}).json()
-check("an assistant that never chose a level thinks at medium", a.get("reasoning") == "medium", a)
+check("an assistant that never chose a level thinks at high (the default level)", a.get("reasoning") == "high", a)
 r = client.post("/agents/lan/reasoning", data={"level": "high", "brain": B})
 meta = main._read_md(BR / "agents" / "lan.md")[0]
 check("setting the level writes only that key", r.status_code == 200 and meta.get("reasoning") == "high"
@@ -112,7 +112,7 @@ check("a main chat is not an assistant's chat", "agent_slug" not in client.get(f
 sg = main.get_store().create_session(brain=main._brain_key(B), engine="cli", channel="agent:khong-co")
 mg = client.get(f"/sessions/{sg}/meta").json()
 check("an agent chat whose file is unreadable is still an assistant's chat (level chip never falls back to the main chat)",
-      mg.get("agent_slug") == "khong-co" and mg.get("agent_reasoning") == "medium", mg)
+      mg.get("agent_slug") == "khong-co" and mg.get("agent_reasoning") == "high", mg)
 
 # ---- 0.285.0: a pinned plan out of quota runs on the main chat's model until it resets ----
 main._PIN_LIMITED.clear()
