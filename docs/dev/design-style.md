@@ -266,8 +266,13 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   Màu chỉ dùng khi cần chủ (vàng kẹt, cam tin mới và lịch hẹn), trạng thái bình thường thì trầm.
 - **Chuông chỉ là biểu tượng ở mọi độ rộng** (chủ chốt 29/11/2026: "bỏ chữ thông báo đi cũng được chỉ cần hiện icon
   quả chuông"), số chưa đọc nổi ở góc trên.
-- **"Đọc tất cả" chỉ đọc tab đang mở** (chủ chốt 29/11/2026), tên nút nói rõ tab, đọc xong có một dòng nói tab kia còn
-  bao nhiêu tin.
+- **Chuông: một danh sách, một nút lọc** (chủ chốt 29/11/2026: "gom chung vào và có nút lọc", "fancy, đẹp, đơn giản và dễ
+  hiểu", trên điện thoại "nhìn text được nhiều hơn"; thay luật hai tab và "Đọc tất cả theo tab" cùng ngày). Tin chia theo
+  Hôm nay, Hôm qua, Trước đó. Bốn loại, mỗi loại một chấm màu nhỏ: đỏ cần bạn, xanh lá kết quả, xanh dương nhắc hẹn, tím
+  tin từ Javis (thẻ nền tím nhạt riêng). Mỗi tin MỘT cột: dòng nhỏ (chấm, loại, giờ, chấm cam chưa đọc, nút ⋯), rồi tiêu
+  đề và mô tả, mỗi phần tới hai dòng, chạy hết bề ngang; không ô icon to, không cột giờ bên phải. Việc phụ (đã đọc, có
+  ích, không cần báo, xoá) nằm trong nút ⋯; tin cần bạn có nút chính trên thẻ. Tin Javis Core lọc bớt và cài đặt bộ lọc
+  ở cuối menu lọc. "Đọc hết" đọc đúng loại đang xem. Mẫu ở `dashboard/bell-panel.js`.
 - **Tạo động lực:** trang Nhiệm vụ có chuỗi ngày, sao, gợi ý việc khi trống (kiểu trò chơi, 04/11).
 
 ## 9. Trang HTML của gói trong Javis Store
@@ -329,7 +334,7 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 | Chip repo GitHub ở khung chat | trong hàng nút, rồi một dải trên khung, rồi dưới khung bên trái (21/11) | **khay xám dính trên mép khung, cùng thư mục ghim, hiện đủ tên cả trên điện thoại** (22/11) |
 | Bảng chọn repo | chạm cả dòng để bật tắt dấu tích | **dòng đã chọn có nút X, dòng chưa chọn có dấu cộng**; viên dưới khung chat cũng có nút X (21/11) |
 | Viên việc chạy ngầm ở chat chính | viên một dòng trên khung nhập (15/10) | **dòng trạng thái trên cùng, dài hết dòng, mọi trang** (29/11) |
-| "Đọc tất cả" trong chuông | đọc cả hai tab (0.204.0) | **chỉ tab đang mở**, tên nút theo tab (29/11) |
+| Chuông thông báo | hai tab Của tôi, Tin tức và tab Bộ lọc; "Đọc tất cả" đọc cả hai tab (0.204.0), rồi theo tab (29/11) | **một danh sách có nút lọc, "Đọc hết" theo loại đang xem** (29/11) |
 | Việc team chờ bạn trong khung chat | thẻ dài ở đầu khung chat | **viên thuốc một dòng trên khung nhập** như việc nền ở chat chính, tự ẩn khi bạn đã nhắn sau lúc việc dừng (17/11) |
 
 ## 12. Trích lời chủ theo thời gian

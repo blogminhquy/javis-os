@@ -275,22 +275,23 @@ core_md = (ROOT / "system/agents/javis-core.md").read_text(encoding="utf-8")
 check("Javis Core's role says it is the notification commander and uses javis_notify", "javis_notify" in core_md)
 
 # ---- 6. the bell ----
-js = (ROOT / "dashboard/notifications.js").read_text(encoding="utf-8")
+# 2026-11-29: bell-panel.js draws the bell (one list with a filter); notifications.js keeps the data and the actions.
+js = (ROOT / "dashboard/notifications.js").read_text(encoding="utf-8") + (ROOT / "dashboard/bell-panel.js").read_text(encoding="utf-8")
 html = (ROOT / "dashboard/index.html").read_text(encoding="utf-8")
 vi = json.loads((ROOT / "dashboard/i18n/vi.json").read_text(encoding="utf-8"))
 en = json.loads((ROOT / "dashboard/i18n/en.json").read_text(encoding="utf-8"))
-check("bell: filtered notices leave the main list for a 'Filtered (N)' view",
-      "!!x.filtered === loc" in js and '"noti.filtered_n"' in js and "data-noti-filtered" in js)
-check("bell: only Needed / Not needed on a notice, sent to /inbox/react; no emoji there (they go on it in Javis Core)",
-      'data-react-a="needed"' in js and 'data-react-a="not_needed"' in js and '"/inbox/react"' in js and
+check("bell: filtered notices leave the main list for the filter menu's 'Filtered notices' view",
+      "!!x.filtered !== filtered" in js and '"noti.m_filtered"' in js and "data-noti-filtered" in js)
+check("bell: only Useful / Not needed on a notice (its ... menu), sent to /inbox/react; no emoji there (they go on it in Javis Core)",
+      'b("needed", "bell"' in js and 'b("not_needed", "bell-off"' in js and '"/inbox/react"' in js and
       "JavisReactions" not in js and "data-react-v" not in js and "noti-emo" not in js)
-check("bell: a Filter tab with each group's mode, rules and undo", 'id="notiTabFilter"' in html and '"/notify/policy/group"' in js and
-      '"/notify/policy/undo"' in js and '"/notify/policy/rule"' in js)
+check("bell: the filter menu's settings view has each group's mode, rules and undo", 'id="notiFilterBtn"' in html and
+      "data-noti-settings" in js and '"/notify/policy/group"' in js and '"/notify/policy/undo"' in js and '"/notify/policy/rule"' in js)
 keys = set()
 import re  # noqa: E402
 for m in re.finditer(r'"(noti\.[a-z_]*[a-z])"', js):
     keys.add(m.group(1))
-keys |= {f"noti.grp_{g}" for g in NP.GROUPS} | {f"noti.mode_{m}" for m in NP.MODES} | {"noti.filter_btn"}
+keys |= {f"noti.grp_{g}" for g in NP.GROUPS} | {f"noti.mode_{m}" for m in NP.MODES}
 miss = sorted(k for k in keys if k not in vi or k not in en)
 check("every noti.* key the bell uses is in vi and en", not miss, miss)
 check("long explanations sit behind (i): the filter's text is only in an info pair", "JavisInfo.pair(" in js and
