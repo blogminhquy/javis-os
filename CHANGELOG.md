@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.665.2] - 2026-11-29
+### Sửa lỗi
+- **Bot Zalo mất đăng nhập giờ báo rõ "đăng nhập lại bằng mã QR".** Trước đây thẻ bot chỉ hiện một dòng lỗi bị cắt cụt kết thúc ở chữ "No", vì lý do thật nằm sau một dòng cấu hình dài và bị bỏ mất.
+
 ## [0.665.1] - 2026-11-29
 ### Sửa lỗi
 - **ChatGPT (Codex) thấy lại đủ tool của Javis trên máy Windows.** Bản cài Windows đặt Codex ở thư mục riêng, mà Javis lại ghi cấu hình kết nối vào chỗ khác nên Codex và việc nhóm chạy bằng Codex không gọi được tool nào.
