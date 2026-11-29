@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.666.0] - 2026-11-29
+### Added
+- **Each chat records the social network it came from.** A channel reaching several networks (Messenger answers Facebook and Instagram, a Store pack can bridge TikTok, LinkedIn...) now stores the right network on every chat. Older Messenger chats are filled in once on update.
+- **The right logo per network.** A chat shows the logo of its network (Instagram, TikTok, LinkedIn, X, YouTube), not only the channel's.
+- **Filter by network.** The inbox Filter menu gains a Network section with a count per network. It shows only once some chat has a network.
+
 ## [0.665.2] - 2026-11-29
 ### Fixed
 - **A Zalo bot that lost its sign-in now says "sign in again with the QR code".** The bot card used to show a cut-off error ending in "No", because the real reason came after a long config line and was dropped.
