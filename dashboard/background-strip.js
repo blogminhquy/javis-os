@@ -44,7 +44,7 @@
   function quyetDinh(d) {
     var data = d || {};
     var items = data.items || [];
-    // Máy chủ đời trước không gửi `level` - suy lại từ hai con số đếm, đừng ẩn nhầm dải.
+    // Older servers send no `level`: infer it from the counts.
     var muc = data.level || (data.running_count ? "run"
       : (data.stalled_count ? "stall" : "idle"));
     if (!items.length || (muc !== "run" && muc !== "stall")) {
@@ -69,7 +69,7 @@
     if (muc === "stall") {
       warn = tw("bgs.warn_xep_hang", { muc: data.orchestration || "off" });
     }
-    // Việc lên viên thuốc: việc của chính hội thoại này trước, vì người dùng vừa giao nó ở đây.
+    // The pill names this chat's own job first: the owner just handed it over here.
     var chinh = chips[0];
     for (var j = 0; j < chips.length; j++) if (chips[j].mine) { chinh = chips[j]; break; }
     var tong = muc === "run" ? (data.running_count || chips.length) : (data.stalled_count || chips.length);
@@ -139,7 +139,7 @@
     var e = el();
     if (!e) return;
     var ds = e.querySelectorAll(".bg-age[data-at]");
-    for (var i = 0; i < ds.length; i++) ds[i].textContent = shortAge(ds[i].getAttribute("data-at"));
+    for (var i = 0; i < ds.length; i++) ds[i].textContent = shortAge(Number(ds[i].getAttribute("data-at")));
   }
 
   document.addEventListener("click", function (ev) {
@@ -164,7 +164,7 @@
     try { window.Alpine.store("nav").go("kanban"); } catch (err) { location.hash = "#p=kanban"; }
   }
 
-  // "Turn on self-driving" in the stalled pop-up: the same switch the Tasks page has, one press here.
+  // "Turn on self-driving": the Tasks page's switch, one press here.
   function turnOn(btn) {
     btn.disabled = true;
     var fd = new FormData();
@@ -208,7 +208,8 @@
     var tong = stall ? q.chips.length + q.them : q.con + 1;
     var hang = q.chips.map(function (x) {
       var on = x.status === "running";
-      var right = on ? '<span class="bg-age" data-at="' + esc(x.at || 0) + '">' + esc(shortAge(x.at)) + "</span>"
+      // A loop has no start time (`at` 0): no age from 1970.
+      var right = on && x.at ? '<span class="bg-age" data-at="' + esc(x.at) + '">' + esc(shortAge(x.at)) + "</span>"
         : '<span class="bg-row-st">' + esc(nhan(x.status)) + "</span>";
       return '<li class="bg-row' + (x.mine ? " mine" : "") + (on ? " on" : "") + '" title="' +
         esc(loai(x.kind) + " · " + nhan(x.status) + ": " + x.title) + '">' +
@@ -290,8 +291,7 @@
   // until its next poll; draw the same answer again as soon as the words are there, and on a language change.
   window.addEventListener("javis:i18n", function () { if (lastData) render(lastData); });
 
-  // Đổi hội thoại thì dải cũ không còn đúng nữa: xoá ngay rồi hỏi lại, đừng để chip của phiên
-  // trước nằm lại vài giây trên phiên mới.
+  // Another chat: clear at once and ask again, the last chat's jobs must not linger.
   window.JavisBackground = {
     refresh: refresh,
     reset: function () { hide(); refresh(); },

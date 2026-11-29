@@ -264,6 +264,8 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
     một dòng;
   - **lịch hẹn sắp tới** đếm ngược từ lúc nhắc tới lúc bắt đầu, việc ngầm lùi thành chip bên phải.
   Màu chỉ dùng khi cần chủ (vàng kẹt, cam tin mới và lịch hẹn), trạng thái bình thường thì trầm.
+- **Chuông chỉ là biểu tượng ở mọi độ rộng** (chủ chốt 29/11/2026: "bỏ chữ thông báo đi cũng được chỉ cần hiện icon
+  quả chuông"), số chưa đọc nổi ở góc trên.
 - **"Đọc tất cả" chỉ đọc tab đang mở** (chủ chốt 29/11/2026), tên nút nói rõ tab, đọc xong có một dòng nói tab kia còn
   bao nhiêu tin.
 - **Tạo động lực:** trang Nhiệm vụ có chuỗi ngày, sao, gợi ý việc khi trống (kiểu trò chơi, 04/11).

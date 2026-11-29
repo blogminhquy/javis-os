@@ -111,6 +111,13 @@
 
   function pump() {
     if (showing || document.hidden) return;
+    // Judged again at show time: the tab may have been hidden when they came (rule 2 could not apply) or the owner
+    // may have read them since.
+    var vs = viewingSid(), have = (window.JavisInbox && window.JavisInbox.items && window.JavisInbox.items()) || [];
+    queue = queue.filter(function (x) {
+      var now = have.filter(function (y) { return String(y.id) === String(x.id); })[0];
+      return !(now && now.read) && !(vs && x.session_id && String(x.session_id) === String(vs));
+    });
     var p = plan(queue);
     if (!p) return;
     show(p);

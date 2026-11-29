@@ -98,6 +98,10 @@ const ccss = read("dashboard/console.css");
 check("on a phone the header shows the status line between the menu and the bell",
   /\.hud-center-title \{ flex: 1 1 auto; min-width: 0; justify-content: flex-start; \}/.test(ccss) && !/\.hud-center-title \{ display: none; \}/.test(ccss));
 
+check("the bell is an icon at every width, still named for screen readers",
+  /@media \(min-width: 861px\) \{\s*\.notification-trigger-label \{ display: none; \}/.test(css)
+  && /id="notificationTrigger"[^>]*aria-label="[^"]+" data-i18n-aria="top\.notifications"/.test(html));
+
 // ---- words ----
 const vi = JSON.parse(read("dashboard/i18n/vi.json"));
 const en = JSON.parse(read("dashboard/i18n/en.json"));

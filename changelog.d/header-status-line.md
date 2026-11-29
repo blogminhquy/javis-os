@@ -9,7 +9,7 @@ title: A status line at the top shows background work, new notices and the next 
 - **Đếm ngược lịch hẹn.** Từ lúc nhắc tới lúc bắt đầu, dòng hiện "Họp nhóm K9 · 19:30 · còn 12 phút". Nhắc nhở của Việc của tôi bấm vào là mở đúng việc đó.
 
 ### Cải thiện
-- **"Đọc tất cả" chỉ đọc tab đang mở** ("Đọc hết tin của tôi" hoặc "Đọc hết tin tức"), và nói tab kia còn bao nhiêu tin.
+- **Chuông chỉ còn biểu tượng** ở mọi màn hình, nhường chỗ cho dòng trạng thái. **"Đọc tất cả" chỉ đọc tab đang mở** ("Đọc hết tin của tôi" hoặc "Đọc hết tin tức"), và nói tab kia còn bao nhiêu tin.
 
 ## en
 ### Added
@@ -18,4 +18,4 @@ title: A status line at the top shows background work, new notices and the next 
 - **Appointment countdown.** From its reminder until it starts, the line shows "K9 team call · 19:30 · in 12 min". A reminder from your own tasks opens that task.
 
 ### Improved
-- **"Mark all read" reads the open tab only** ("Read all mine" or "Read all news"), and says how many the other tab still has.
+- **The bell is just an icon** at every screen size, leaving room for the status line. **"Mark all read" reads the open tab only** ("Read all mine" or "Read all news"), and says how many the other tab still has.

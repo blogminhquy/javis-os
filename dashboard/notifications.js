@@ -698,7 +698,8 @@
       state.thuChuaDoc = Number(d.unread) || 0;
       state.thuTai = true;
       render();
-      // The header status line slides a new notice over its line (status-line.js, lazy).
+      // Header status line (status-line.js, lazy: ask now, idle loading comes after the big groups).
+      if (window.JavisNapCham) window.JavisNapCham.cho("statusline");
       try { window.dispatchEvent(new CustomEvent("javis:inbox", { detail: { items: state.thu } })); } catch (e) {}
     } catch (e) {}
   }
@@ -902,7 +903,7 @@
       docThu({ session_id: sid }).then(function () { taiThu(); });
     },
     // For the header status line (status-line.js).
-    open: function () { openPanel(); },
+    open: function () { chonTab("mine"); openPanel(); },
     items: function () { return state.thuTai ? state.thu : null; },
     isOpen: function () { var p = byId("notificationPanel"); return !!(p && !p.hidden); },
     openItem: function (id) { moTheoId(id); },

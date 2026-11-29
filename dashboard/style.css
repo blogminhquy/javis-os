@@ -525,10 +525,13 @@ button, input, select, textarea { font-family: inherit; }
 .noti-push-note { color: var(--text3); font-size: 11px; line-height: 1.4; }
 .noti-push-note.loi { color: var(--warn-ink); }
 @media (min-width: 861px) and (max-width: 1180px) {
-  .ws-date, .notification-trigger-label { display: none; }
-  .notification-trigger { width: 34px; min-width: 34px; padding: 0; }
-  /* Giống hệt bản mobile: số chưa đọc nổi ở góc trên nút, không chen vào trong viên 34px
-     cùng cái chuông (trước đây chen chung nhìn rất lôi thôi trên tablet). */
+  .ws-date { display: none; }
+}
+/* 2026-11-29 (owner): "bỏ chữ thông báo đi, chỉ cần hiện icon quả chuông". The bell is an icon at every width, the
+   count floats on its top corner (as on a phone and a tablet before), leaving the status line more room. */
+@media (min-width: 861px) {
+  .notification-trigger-label { display: none; }
+  .notification-trigger { width: 36px; min-width: 36px; height: 36px; padding: 0; }
   .notification-badge {
     position: absolute; top: -4px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px;
   }
@@ -2228,6 +2231,9 @@ textarea.sug-ghosted::placeholder { color: transparent; }
   .status-line.has-appt .bg-pill-n { display: inline; }
   .status-line.has-appt .bg-pill { padding: 0 10px; gap: 6px; }
   .status-line.has-appt .bg-caret { display: none; }
+  .status-line.has-appt .bg-pop {
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 50px); left: 8px; right: 8px; width: auto;
+  }
   /* On a phone the notice covers the whole header row, menu and bell included: the middle alone is too narrow to read. */
   .status-notice {
     position: fixed; top: calc(env(safe-area-inset-top, 0px) + 4px); left: 6px; right: 6px; height: 38px; z-index: 60;
