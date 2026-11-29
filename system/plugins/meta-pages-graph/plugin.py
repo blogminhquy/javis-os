@@ -976,7 +976,7 @@ async def _ig_posts(args, ctx):
     d = await _get(f"{ig_id}/media", {"fields": IG_MEDIA_FIELDS, "limit": limit}, ptok)
     if isinstance(d, dict) and d.get("error"):
         return _fmt(d)
-    posts, no_insights = [], 0
+    posts, no_insights, denied = [], 0, False
     for m in ((d or {}).get("data") or [])[:limit]:
         if not isinstance(m, dict) or not m.get("id"):
             continue
@@ -984,8 +984,15 @@ async def _ig_posts(args, ctx):
                "time": m.get("timestamp"), "link": m.get("permalink"),
                "caption": str(m.get("caption") or "")[:200],
                "likes": m.get("like_count"), "comments": m.get("comments_count")}
-        rows, _refused, err_d = await _read_insights(str(m["id"]), list(IG_MEDIA_METRICS), {}, ptok)
-        if err_d is not None:
+        # Without instagram_manage_insights every post fails the same way, and each failure costs five calls (the
+        # batch, then each metric): after the first permission refusal, skip insights for the rest of the list.
+        rows, err_d = [], None
+        if not denied:
+            rows, _refused, err_d = await _read_insights(str(m["id"]), list(IG_MEDIA_METRICS), {}, ptok)
+            e = (err_d or {}).get("error") if isinstance(err_d, dict) else None
+            if isinstance(e, dict) and str(e.get("code")) in ("10", "200"):
+                denied = True
+        if denied or err_d is not None:
             no_insights += 1
         for r in rows:
             vals = r.get("values") or []

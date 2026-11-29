@@ -184,6 +184,9 @@ check("Messenger only: offered while waiting, retires the first login's polling,
   assert.ok(src.includes('data-f="login-basic"') && src.includes("login(form, true)"));
   assert.ok(src.includes("if (gen !== form._loginGen) return;"));
   assert.ok(src.includes("(basic && form._lastSecret)"));
+  // the retired loop also stops right after its in-flight poll comes back, and the secret is dropped once done
+  assert.ok(/encodeURIComponent\(r\.state\)\);\n\s*if \(gen !== form\._loginGen\) return;/.test(src));
+  assert.ok((src.match(/form\._lastSecret = "";/g) || []).length >= 2);
 });
 check("Instagram: the Page list names the linked account", () => {
   const h = M.pickHtml([{ id: "1", name: "Shop", ig_username: "shop.vn" }, { id: "2", name: "Kho" }]);

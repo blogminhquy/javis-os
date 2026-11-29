@@ -7145,7 +7145,7 @@
   "msc.view": "View details",
   "msc.pages_head": "Connected Pages ({n})",
   "msc.ig_none": "Instagram: not connected",
-  "msc.ig_none_how": "Link an Instagram professional account to the Page, then click Change token and log in with Facebook again.",
+  "msc.ig_none_how": "Link an Instagram professional account to the Page, then click New token and log in with Facebook again.",
   "msc.ig_on": "Receive Instagram messages and comments",
   "msc.ig_off": "Instagram off",
   "msc.ig_saved": "Instagram setting saved.",

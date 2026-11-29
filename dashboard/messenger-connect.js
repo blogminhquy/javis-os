@@ -534,7 +534,9 @@
       await sleep(2000);
       if (gen !== form._loginGen) return;
       var st = await api("/messenger/oauth/result?state=" + encodeURIComponent(r.state));
+      if (gen !== form._loginGen) return;   // "Messenger only" was clicked while this poll was in flight
       if (!st || st.status === "pending") continue;
+      form._lastSecret = "";   // the retry window is over: keep the App secret no longer than needed
       btn.disabled = false;
       if (st.status !== "ready") { msg.textContent = st.error || tw("msc.err_net"); return; }
       msg.textContent = tw("msc.signed_in");
@@ -544,6 +546,7 @@
       if (fin) fin.onclick = function () { finish(form, r.state); };
       return;
     }
+    form._lastSecret = "";
     btn.disabled = false;
     if (form.isConnected) msg.textContent = tw("msc.expired");
   }

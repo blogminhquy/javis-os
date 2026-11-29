@@ -496,6 +496,40 @@ check("an unknown comment mode is refused", r.status_code == 400, r.status_code)
 r = client.post("/messenger/oauth/finish", json={"state": "gone", "page_ids": [PAGE]})
 check("finish on an expired login is refused", r.status_code == 400, r.status_code)
 
+# Since every main-button login asks Instagram (29/11/2026), a new token must keep an Instagram the owner turned off,
+# and a "Messenger only" login on a Page whose Instagram is on says Instagram stops until the next full login.
+channel_accounts.update_account(acc["id"], {"meta": {**(channel_accounts.get_account(acc["id"]).get("meta") or {}),
+                                                     "ig_id": "IG77", "ig_username": "shop.ao", "instagram": "off"}})
+
+
+async def fake_link_ig(c, page_id, page_token, app_id, app_secret, url):
+    return {"id": "IG77", "username": "shop.ao"}, ""
+
+
+def ready_login(state, instagram):
+    messenger_oauth._pending[state] = {
+        "created": __import__("time").time(), "status": "ready", "app_id": APP, "app_secret": APP_SECRET,
+        "redirect_uri": REDIRECT, "brain": "", "label": "", "user_token": USER_LONG, "error": "",
+        "instagram": instagram, "insights": instagram, "pages": [{"id": PAGE, "name": "Shop Áo", "picture": ""}]}
+
+
+orig_link = main._ms_link_instagram
+main.messenger_setup.connect, main._ms_link_instagram = fake_connect, fake_link_ig
+try:
+    ready_login("st-ig-off", True)
+    client.post("/messenger/oauth/finish", json={"state": "st-ig-off", "page_ids": [PAGE]})
+    meta = channel_accounts.get_account(acc["id"]).get("meta") or {}
+    check("a new full login keeps an Instagram the owner switched off", meta.get("instagram") == "off", meta)
+    channel_accounts.update_account(acc["id"], {"meta": {**meta, "instagram": "on"}})
+    ready_login("st-basic", False)
+    d = client.post("/messenger/oauth/finish", json={"state": "st-basic", "page_ids": [PAGE]}).json()
+    notes = " ".join(sum((x.get("repair_errors") or [] for x in d.get("results", [])), []))
+    meta = channel_accounts.get_account(acc["id"]).get("meta") or {}
+    check("Messenger only on a Page with Instagram on: says Instagram stops until the next full login",
+          "Instagram" in notes and meta.get("instagram") == "on", (notes, meta))
+finally:
+    main.messenger_setup.connect, main._ms_link_instagram = orig_connect, orig_link
+
 print()
 if _fails:
     print(f"{len(_fails)} FAILED")

@@ -165,7 +165,11 @@ check("ig posts: every call uses the Page token, never the user token",
       all(tok == "PTOKA" for path, _p, tok in CALLS if path != "me/accounts"), CALLS)
 check("ig posts: no Page token in the answer", "PTOKA" not in json.dumps(out))
 IG["insights"] = "none"
+CALLS.clear()
 out = json.loads(asyncio.run(plug._ig_posts({"page_id": "P1"}, None)))
+check("ig posts: after a permission refusal the other posts skip insights (no five calls per post)",
+      [path for path, _p, _t in CALLS if path.endswith("/insights")][:1] == ["M1/insights"]
+      and not any(path == "M2/insights" for path, _p, _t in CALLS), CALLS)
 check("ig posts: without the insights permission likes and comments still come back, with a hint",
       out["posts"][0]["likes"] == 40 and "instagram_manage_insights" in out.get("note", ""), out)
 IG["insights"] = "ok"
