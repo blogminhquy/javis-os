@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.662.0] - 2026-11-29
+### Thêm mới
+- **Chọn nhà cung cấp có sẵn trên trang Models.** Thẻ OpenAI Compatible và Claude Compatible có thêm ô chọn: Kimi Code, GLM Coding Plan, MiniMax, Qwen, xAI, Mistral, Cerebras, NVIDIA, Hugging Face và vài nhà khác. Chọn tên là địa chỉ tự điền, chỉ cần dán API key.
+- **Có link lấy key ngay dưới ô chọn,** mở đúng trang quản lý của nhà đó.
+- **Thẻ Claude Compatible gợi ý đúng tên model của nhà đó** (ví dụ Kimi Code) khi nhà đó không tự báo danh sách, thay vì gợi ý nhầm tên Claude.
+- **Nối Facebook là có luôn Instagram và số liệu bài viết,** không còn ô tick. Javis đọc được lượt share, bình luận, cảm xúc của bài Fanpage, và like, bình luận, lượt lưu, lượt share của bài Instagram. App Meta chưa thêm quyền thì bấm **Chỉ Messenger** khi đăng nhập.
+
 ## [0.661.2] - 2026-11-29
 ### Sửa lỗi
 - **Thẻ Muse ở trang Model ngăn nắp lại.** Ô tên tài khoản và ô dán cookie kéo hết bề ngang thẻ, nút Kết nối Muse nằm bên phải ngang mép trên ô cookie, giống các thẻ model khác. Trên điện thoại nút xuống dòng dưới.
