@@ -29,8 +29,10 @@ check("strings in both languages", keys.every((k) => vi[k] && en[k]));
 check("no long dashes in the new strings", keys.every((k) => !/[–—]/.test(vi[k] + en[k])));
 
 const ma = noti.slice(noti.indexOf("function markAll()"), noti.indexOf("function kindLabel"));
-check("Read all reads both tabs", /docThu\(\{ all: true \}\)/.test(ma) && /guiDaDoc\(\{ all: true \}\)/.test(ma) && !/return;/.test(ma));
-check("Read all is disabled when nothing is unread", /readAll\.disabled = tong === 0;/.test(noti));
+// 2026-11-29 (owner): Read all reads the open tab only, and its label names the tab.
+check("Read all reads the open tab only", /var mine = state\.tab !== "news";/.test(ma) && /docThu\(\{ all: true \}\)/.test(ma)
+  && /\} else if \(unreadItems\(\)\.length\) \{/.test(ma) && /guiDaDoc\(\{ all: true \}\)/.test(ma) && !/return;/.test(ma));
+check("Read all is disabled when the open tab has nothing unread", /readAll\.disabled = here === 0;/.test(noti));
 check("Read all is a 14px button, dimmed when disabled", /#notificationReadAll \{[^}]*font-size: 14px/.test(css) && /#notificationReadAll \{[^}]*opacity: \.55/.test(css));
 check("empty tab counts hide", /\.noti-tab-count\[hidden\] \{ display: none; \}/.test(css));
 

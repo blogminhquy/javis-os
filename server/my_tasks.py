@@ -89,6 +89,8 @@ class MyTasksDeps:
     ask: Optional[Callable[[str], Any]] = None
     # Google Calendar (0.427.0): async events(brain, start_iso, end_iso) -> {ok, connected, events, error}.
     calendar: Optional[Callable[..., Any]] = None
+    # Header countdown (2026-11-29): the dashboard's brain-picker value for a brain key, so a click switches to it.
+    brain_ui: Optional[Callable[[str], str]] = None
 
 
 def _now() -> float:
@@ -433,6 +435,24 @@ def timed_due(t: dict, day: str, hm: str) -> bool:
         return False
     start, now_m = _hm_min(t["time"]), _hm_min(hm)
     return start - mins <= now_m < start + LATE_GRACE_MIN
+
+
+def countdown(tasks: list, day: str, hm: str) -> list:
+    """Appointments of `day` inside their reminder window right now: from the reminder (N minutes before, 15 when
+    unset) until they start. The header status line counts these down (owner, 2026-11-29). Soonest first."""
+    out = []
+    now_m = _hm_min(hm)
+    for t in tasks or []:
+        if not isinstance(t, dict) or t.get("kind") != "appt" or not _TIME.match(str(t.get("time") or "")):
+            continue
+        mins = remind_minutes(t)
+        if mins is None or not open_on(t, day):
+            continue
+        start = _hm_min(t["time"])
+        if start - max(mins, 1) <= now_m < start:
+            out.append(t)
+    out.sort(key=lambda t: t["time"])
+    return out
 
 
 def timed_text(t: dict, hm: str) -> str:
@@ -881,6 +901,40 @@ class MyTasks:
         self.save(brain, data)
         return {"ok": True, "project": cur, "tasks": moved, "rev": data["rev"]}
 
+    async def upcoming(self, now: Optional[datetime] = None) -> list:
+        """`countdown` over the brains the scheduler visits, each item with its brain and the epoch it starts at."""
+        tz = self.deps.tz() if self.deps.tz else None
+        now = now or datetime.now(tz)
+        today, hm = now.date().isoformat(), now.strftime("%H:%M")
+        try:
+            brains = list(self.deps.scheduler_brains() or []) if self.deps.scheduler_brains else []
+        except Exception:
+            brains = []
+        items, seen = [], set()
+        for brain in brains + ["brain"]:
+            try:
+                root = kept.resolved(self.deps.brain_root(brain))
+            except Exception:
+                continue
+            if root in seen or not self._path(brain).exists():
+                continue
+            seen.add(root)
+            async with self._io:
+                tasks = list(self.load(brain).get("tasks", []))
+            for t in countdown(tasks, today, hm):
+                hh, mm = (int(x) for x in t["time"].split(":"))
+                start = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                ui = brain
+                if self.deps.brain_ui:
+                    try:
+                        ui = self.deps.brain_ui(brain)
+                    except Exception:
+                        ui = brain
+                items.append({"id": t.get("id"), "title": str(t.get("title") or "")[:160], "time": t["time"],
+                              "start_ts": start.timestamp(), "brain": brain, "brain_ui": ui})
+        items.sort(key=lambda x: x["start_ts"])
+        return items
+
     # ---- habit reminders (0.424.0) ----
     async def tick(self) -> int:
         """Send what is due in "Mine": the morning list of today (once a day from AGENDA_AT), a timed task or
@@ -998,6 +1052,12 @@ class MyTasks:
                      "over_clears": int(cl.get("over_clears") or 0)}
             return {"ok": True, "tasks": d["tasks"], "projects": d["projects"], "rev": d["rev"], "coach": coach,
                     "clean": clean, "done_total": done_total(d["tasks"])}
+
+        @router.get("/my-tasks/next")
+        async def my_tasks_next():
+            """Appointments about to start, in every brain the reminders visit (`countdown`). The header status line
+            asks once a minute; reading the stores is cheap and changes nothing."""
+            return {"ok": True, "items": await self.upcoming()}
 
         @router.post("/my-tasks/mark")
         async def my_tasks_mark(payload: dict = Body(None)):
