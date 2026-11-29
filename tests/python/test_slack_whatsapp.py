@@ -392,6 +392,12 @@ notes = whatsapp_bot.context_notes({"context": {"referred_product": {"product_re
                                     "referral": {"headline": "Sale 50%", "source_url": "https://fb.me/x"}})
 check("WhatsApp: product asked about and the ad the customer came from are noted",
       "AO-01" in notes and "Sale 50%" in notes and "https://fb.me/x" in notes, notes)
+card = whatsapp_bot.ad_card({"referral": {"headline": "Sale 50%", "body": "Áo khoác  gió\n2 lớp", "source_url": "https://fb.me/x",
+                                         "image_url": "https://scontent/x.jpg", "source_type": "ad"}})
+check("WhatsApp: the ad becomes a card for the inbox and the bot (2026-11-29)",
+      card.get("title") == "Sale 50%" and card.get("text") == "Áo khoác gió 2 lớp" and card.get("url") == "https://fb.me/x"
+      and card.get("image") == "https://scontent/x.jpg" and card.get("at"), card)
+check("WhatsApp: no referral, no card", whatsapp_bot.ad_card({"type": "text"}) == {})
 
 
 class _WaResp:

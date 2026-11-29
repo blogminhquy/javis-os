@@ -1070,6 +1070,7 @@ BOT_KHONG_CO = "-"      # giá trị `bot_id` của bộ lọc để chỉ lấy
 # `cmt:` and Instagram `igc:` on a Page (the messenger channel), and every Threads chat. Everything else, private chats
 # and groups alike, is a message. `is_comment_chat` is the same rule for one row.
 KINDS = ("message", "comment")
+_POST_ID_RE = re.compile(r"\d{5,25}_\d{5,25}")
 _COMMENT_SQL = ("(c.channel_account_id LIKE 'threads:%' OR (c.channel_account_id LIKE 'messenger:%'"
                 " AND (c.external_chat_id LIKE 'cmt:%' OR c.external_chat_id LIKE 'igc:%')))")
 # `contact` holds a phone as `0xxxxxxxxx` or else an email (`find_contact`): a phone is a contact without "@".
@@ -1172,6 +1173,10 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
         for v in bien_the_sdt(q):
             dk += ["k.phone LIKE ?", "c.external_chat_id LIKE ?"]
             args += [f"%{v}%", f"%{v}%"]
+        if _POST_ID_RE.fullmatch(str(q).strip()):
+            # A Facebook post id (2026-11-29, the ad card's "Comments" button): the comment threads under that post
+            # (`metadata.post.id`) and the chats opened from an ad on it (`metadata.ad.id`).
+            dk.append("c.metadata_json LIKE ?"); args.append(f'%"{str(q).strip()}"%')
         where.append("(" + " OR ".join(dk) + ")")
     cols = ("c.id, c.bot_id, c.chat_type, c.external_chat_id, c.channel_account_id, c.mode, c.last_sender_type,"
             " c.unread_count, c.last_message, c.metadata_json, c.contact, a.channel AS channel" if _light else
@@ -1983,6 +1988,28 @@ def set_post_card(conversation_id: int, card: dict) -> bool:
     if not isinstance(card, dict) or not card:
         return False
     return _set_meta_key(conversation_id, "post", card)
+
+
+def set_ad_card(conversation_id: int, card: dict) -> bool:
+    """Keep the ad a customer tapped to open the chat (`metadata.ad`, 2026-11-29). An empty card leaves what is there."""
+    if not isinstance(card, dict) or not card:
+        return False
+    return _set_meta_key(conversation_id, "ad", card)
+
+
+def ad_of_chat(channel: str, account_id: str, external_chat_id: str) -> dict:
+    """The ad card kept on a conversation (`metadata.ad`, see `messenger_bot.ad_card_of`), {} when there is none or the
+    store fails. Read on every bot turn, so it never raises."""
+    try:
+        with _lock:
+            r = _conn().execute(
+                "SELECT metadata_json FROM conversations WHERE channel_account_id=? AND external_chat_id=?",
+                (_tai_khoan_id(channel, account_id), str(external_chat_id))).fetchone()
+        card = _loads(r["metadata_json"], {}).get("ad") if r else None
+        return card if isinstance(card, dict) else {}
+    except Exception as ex:      # noqa: BLE001
+        print(f"[conversations] ad card read failed: {type(ex).__name__}: {ex}", file=sys.stderr)
+        return {}
 
 
 def conversation_id_of(channel: str, account_id: str, external_chat_id: str) -> int:

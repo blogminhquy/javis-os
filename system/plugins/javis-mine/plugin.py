@@ -492,7 +492,9 @@ def register(ctx):
         "op=delete: xoá một mục (việc lặp thì xoá cả chuỗi). op=skip: bỏ qua một lần của việc lặp (date, mặc định lần tới). "
         "op=check / uncheck: CHỈ khi người dùng NÓI RÕ đã làm xong (vd 'đọc sách xong rồi'); câu mơ hồ thì KHÔNG tích. "
         "Nhiều mục khớp thì tool trả danh sách: hỏi lại người dùng, đừng đoán. "
-        "Việc Javis làm thì dùng javis_task hoặc javis_schedule, KHÔNG dùng tool này.",
+        "Việc Javis làm thì dùng javis_task hoặc javis_schedule, KHÔNG dùng tool này. "
+        "Only for what the OWNER asks in a live chat: never add a task to notify the owner of an event (a new order, a "
+        "new customer, a webhook); a background job, a reminder, a webhook run or a customer bot cannot change this list.",
         _chay,
         schema={
             "type": "object",
@@ -520,9 +522,43 @@ def register(ctx):
     )
 
 
+# Owner, 29/11/2026: "đang bị nhầm thông báo với giao việc, giao việc là tạo nhiệm vụ còn thông báo thì không đưa vào
+# giao việc". A webhook (a new POS order), a customer bot (a new Messenger customer) or a background job told the owner
+# about an event by adding it to the Mine tab, which filled it with dozens of "Xử lý đơn mới..." items. The Mine tab
+# holds only what the owner assigns: every op that changes it runs on the owner's own live turn, never elsewhere.
+WRITE_OPS = ("add", "update", "delete", "skip", "check", "uncheck")
+NOT_OWNER = ("REFUSED: the Mine tab holds only the owner's own tasks, added when the owner asks in a live chat. This "
+             "run is not that (a background job, a reminder, a webhook event or a customer chatbot), so nothing was "
+             "changed. To tell the owner about an event (a new order, a new customer), write it in your final answer: "
+             "it reaches the owner's notifications by itself. Work for Javis to do goes to javis_task.")
+
+
+def owner_turn_refusal() -> str:
+    """"" when the current turn may change the owner's list, else the refusal for the model.
+
+    The owner's own surfaces (dashboard, the owner's channels) carry `la_chu`; a background job carries `job`; a customer
+    bot, a team step and every background run is not the owner. No turn at all is the owner's chat on an engine that
+    cannot carry the turn yet (Grok Build, Antigravity), so it is let through: webhook runs bind a turn of their own
+    (`reminders._run_task`) precisely so they are not mistaken for it."""
+    try:
+        import turn_context
+        turn = turn_context.current()
+    except Exception:       # outside the server (tests of the plugin alone)
+        return ""
+    if turn is None:
+        return ""
+    if turn.get("la_chu") and not turn.get("job"):
+        return ""
+    return NOT_OWNER
+
+
 async def _chay(args, ctx) -> str:
     args = args or {}
     op = str(args.get("op") or "").strip().lower()
+    if op in WRITE_OPS:
+        refused = owner_turn_refusal()
+        if refused:
+            return refused
     if op == "add":
         return _them(args, ctx)
     if op == "list":

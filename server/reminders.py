@@ -1342,6 +1342,14 @@ class RemindersFeature:
           auto    - thêm quyền ghi file trong vault, hub vẫn chặn nhóm tool nguy hiểm
           full    - toàn quyền: mọi tool, mọi MCP đã đấu, gồm cả nhóm hành động ra ngoài
         """
+        if turn_context.current() is None:
+            # A webhook event (and any other caller with no turn of its own) runs as a background job, never as the
+            # owner's chat: owner-only tools such as the Mine tab tell the two apart by the turn (29/11/2026).
+            tok = turn_context.bind(turn_context.make("background"))
+            try:
+                return await self._run_task(brain, text, muc_quyen, previous, late_s, intro, agent)
+            finally:
+                turn_context.reset(tok)
         mq = str(muc_quyen or "").strip().lower()
         if mq not in VALID_MUC_QUYEN:
             mq = MUC_QUYEN_MAC_DINH

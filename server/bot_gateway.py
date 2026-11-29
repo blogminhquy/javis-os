@@ -150,6 +150,26 @@ def noi_tin(texts):
     return "\n".join(reversed(giu))
 
 
+# What one message's meta says about the WHOLE conversation (the ad a customer tapped, the post a comment sits under).
+# Messages gathered into one turn keep only the last one's meta, so these are carried over from the earlier ones.
+CONVERSATION_META_KEYS = ("ad", "conversation_metadata")
+
+
+def merge_meta(old, new):
+    """`new` (the latest message's meta), plus the conversation-wide keys only an earlier gathered message carried.
+    Review of 2026-11-29: a customer who tapped an ad and wrote again within the quiet wait lost the ad card."""
+    if not isinstance(old, dict) or not old:
+        return new
+    if not isinstance(new, dict) or not new:
+        return old
+    out = dict(new)
+    if old.get("ad") and not out.get("ad"):
+        out["ad"] = old["ad"]
+    if isinstance(old.get("conversation_metadata"), dict) and old["conversation_metadata"]:
+        out["conversation_metadata"] = {**old["conversation_metadata"], **(out.get("conversation_metadata") or {})}
+    return out
+
+
 GATHER_MAX_TEXTS = 20   # messages gathered while waiting for a customer to finish (noi_tin trims by characters)
 GATHER_CAP_S = 60       # never wait longer than this in total, however often the customer keeps sending
 
@@ -254,7 +274,7 @@ class HangLuot:
                     # Still waiting for this customer to finish (issue #1873): the message joins the same turn.
                     if len(g["texts"]) < GATHER_MAX_TEXTS:
                         g["texts"].append(str(text or ""))
-                    g["meta"] = meta or g["meta"]
+                    g["meta"] = merge_meta(g["meta"], meta)
                     g["last"] = time.monotonic()
                     return
                 # Người thật đang gõ dở mà nghe thêm một câu thì đọc nốt rồi trả lời một thể,
@@ -277,7 +297,7 @@ class HangLuot:
         luôn nằm ở đó, phần đuôi thường là sốt ruột nhắn thêm.
         """
         o = self._cho.setdefault(chat, {"texts": [], "meta": meta})
-        o["meta"] = meta or o.get("meta")
+        o["meta"] = merge_meta(o.get("meta"), meta)
         if len(o["texts"]) >= MAX_CHO_TIN:
             return
         if sum(len(x) for x in o["texts"]) + len(text or "") > MAX_CHO_KY_TU:
@@ -296,7 +316,7 @@ class HangLuot:
         the turn that runs right after this one (`_turn` puts the unread rest back in the queue)."""
         sid = self._steer_sid(chat)
         if steer_inbox.INBOX.put(sid, text) is not None:
-            self._steer_meta[chat] = meta
+            self._steer_meta[chat] = merge_meta(self._steer_meta.get(chat), meta)
             live = steer_inbox.INBOX.live(sid)
         else:
             self._xep_hang(chat, text, meta)   # the turn has not opened its inbox yet, or too many are waiting

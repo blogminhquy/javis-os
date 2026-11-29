@@ -190,7 +190,8 @@
   // picture and first words, opening the post on Facebook or Instagram. The server keeps it in `metadata.post`.
   function postCardHtml(c) {
     var p = isComment(c) && c.metadata && c.metadata.post;
-    if (!p || !(p.url || p.text || p.image)) return "";
+    if (!p) return adCardHtml(c);
+    if (!(p.url || p.text || p.image)) return "";
     var url = /^https:\/\//.test(String(p.url || "")) ? String(p.url) : "";
     var img = /^https:\/\//.test(String(p.image || "")) ? String(p.image) : "";
     var inner =
@@ -201,6 +202,38 @@
     return url
       ? '<a class="ib-post" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(window.t("ht.post_open")) + '">' + inner + '</a>'
       : '<div class="ib-post">' + inner + '</div>';
+  }
+  // The ad a customer tapped to open a Messenger chat (2026-11-29, as Pancake shows it): the ad's picture and the words
+  // of its post, so the owner sees what they are asking about. The card opens the post on Facebook; the comment button
+  // lists the comment threads under that same post here in the inbox. The server keeps it in `metadata.ad`.
+  function adCardHtml(c) {
+    var a = !isComment(c) && c.metadata && c.metadata.ad;
+    if (!a || !(a.url || a.text || a.image || a.title)) return "";
+    var url = /^https:\/\//.test(String(a.url || "")) ? String(a.url) : "";
+    var img = /^https:\/\//.test(String(a.image || "")) ? String(a.image) : "";
+    var postId = /^\d+_\d+$/.test(String(a.id || "")) ? String(a.id) : "";
+    var label = window.t("ht.ad_from") + (a.title ? " · " + a.title : "");
+    var main =
+      '<span class="ib-post-img">' + ic("image") + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : "") + '</span>' +
+      '<span class="ib-post-t"><small>' + esc(label) + '</small>' +
+        '<span class="ib-post-x">' + esc(a.text || a.title || window.t("ht.ad_open")) + '</span></span>';
+    return '<div class="ib-post ib-ad">' +
+      (url ? '<a class="ib-post-a" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(window.t("ht.ad_open")) + '">' + main + '</a>'
+           : '<span class="ib-post-a">' + main + '</span>') +
+      (postId ? '<button type="button" class="ib-post-go ib-ad-cmt" data-post="' + esc(postId) + '" aria-label="' + esc(window.t("ht.ad_comments")) +
+        '" title="' + esc(window.t("ht.ad_comments")) + '">' + ic("message-circle") + '</button>' : "") +
+      (url ? '<a class="ib-post-go" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(window.t("ht.ad_open")) +
+        '" title="' + esc(window.t("ht.ad_open")) + '">' + ic("external-link") + '</a>' : "") +
+    '</div>';
+  }
+  // The ad card's comment button: the inbox lists the comment threads (and the other chats opened from that ad) under the
+  // post, by its id in the search box, which the owner clears to go back.
+  function showAdComments(postId) {
+    _q = postId; _kind = "comment";
+    var s = _host && _host.querySelector(".ht-search");
+    if (s) s.value = _q;
+    if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) dongThread();
+    onFilterChange();
   }
   // Only a private direct-message chat has one customer, so only it has a customer profile. The server says which
   // (`profile_chat`, see conversations.is_profile_chat): a group and a comment thread do not.
@@ -1677,6 +1710,8 @@
       '<div class="ib-msheet"' + (_msheet && threeModes ? "" : " hidden") + '>' + (_msheet && threeModes && V ? V.modeSheetHtml(c, ic) : "") + '</div>';
     var postImg = box.querySelector(".ib-post-img img");
     if (postImg) postImg.onerror = function () { postImg.remove(); };
+    var adCmt = box.querySelector(".ib-ad-cmt");
+    if (adCmt) adCmt.onclick = function () { showAdComments(adCmt.dataset.post); };
     box.querySelector(".ht-back").onclick = dongThread;
     box.querySelector(".ib-info-btn").onclick = function () { setInfo(!infoOpen()); };
     box.querySelector(".ib-htag-add").onclick = function () { _tagPop = true; _tagEdit = 0; _tagErr = ""; setInfo(true); };

@@ -17169,6 +17169,14 @@ async def _webhook_run_workflow(brain, slug, prompt, level):
     file writes, full has every tool), and the same event handling as a Kanban `wf:` route."""
     tools = None if level == "full" else (SAFE_FILE_TOOLS if level == "auto" else READONLY_TOOLS)
     result, error, needs_input = "", "", False
+    if turn_context.current() is None:
+        # A webhook runs as a background job, never as the owner's chat (owner-only tools such as the Mine tab read the
+        # turn to tell them apart, 29/11/2026). Same as reminders._run_task for the webhook "task" action.
+        tok = turn_context.bind(turn_context.make("background"))
+        try:
+            return await _webhook_run_workflow(brain, slug, prompt, level)
+        finally:
+            turn_context.reset(tok)
     async for ev in execute_workflow(_brain_root(brain), slug, prompt, tools, source="webhook", mode=level):
         kind = ev.get("type")
         if kind == "done":
