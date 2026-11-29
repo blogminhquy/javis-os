@@ -26481,8 +26481,7 @@ async def openai_compat_connect(request: Request):
                                                             f"Could not reach {base}/models ({why}). Check the Base URL.")}
             # The box for model names stays hidden until a seller turns out to list none (same rule as Claude
             # Compatible): this reply opens it.
-            return {"ok": False, "need_models": True,
-                    "suggest": provider_presets.suggested_models(adv_keys.OPENAI, base),
+            return {"ok": False, "need_models": True, "suggest": [],
                     "error": localefmt.chu(
                         "Cổng này không tự báo danh sách model. Gõ tên model bên bán cho dùng ở ô vừa hiện ra, rồi bấm "
                         "Kết nối lại. Nếu bên bán có danh sách model, kiểm tra Base URL đã có /v1 chưa "

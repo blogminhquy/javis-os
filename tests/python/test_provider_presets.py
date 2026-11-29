@@ -6,7 +6,7 @@ Checks, without network:
   Claude card saves (no /v1), so the select and the saved gateway agree;
 - `match` finds a preset whatever the owner pasted (trailing slash, /v1, the chat URL);
 - the Models page payload carries the presets on both gateway cards and only there;
-- a known seller that lists no models gets its own aliases as suggestions, not Claude names.
+- a known seller that lists no models gets its own aliases as suggestions on the Claude card, not Claude names.
 """
 from _paths import ROOT, SERVER  # noqa: F401
 import asyncio
@@ -50,8 +50,8 @@ for typed in ("https://api.kimi.com/coding", "https://api.kimi.com/coding/v1/mes
     assert m and m["id"] == "kimi-code-a", (typed, m)
 assert pp.match(OA, "https://example.com/v1") is None
 assert pp.match(OA, "") is None
-assert pp.suggested_models(OA, kimi) == ["kimi-for-coding"]
-assert pp.suggested_models(OA, "https://example.com/v1") == []
+assert pp.suggested_models(AC, "https://api.kimi.com/coding/") == ["kimi-for-coding"]
+assert pp.suggested_models(AC, "https://example.com") == []
 print("OK - match ignores slash, /v1 and the chat URL")
 
 import main  # noqa: E402
@@ -109,9 +109,6 @@ async def check_suggest():
         assert r["suggest"] == ["kimi-for-coding"], r
         r = await main.anthropic_compat_connect(Request({"base": "https://gw.example.com", "key": "k"}))
         assert r["need_models"] and "claude-opus-5-5" in r["suggest"], r
-        r = await main.openai_compat_connect(Request({"base": "https://api.kimi.com/coding/v1", "key": "k"}))
-        assert not r["ok"] and r.get("need_models"), r
-        assert r["suggest"] == ["kimi-for-coding"], r
 
 
 asyncio.run(check_suggest())

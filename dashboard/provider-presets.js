@@ -43,6 +43,11 @@
     labelBox.insertAdjacentHTML("beforebegin", picker(presets));
     var sel = form.querySelector("[data-preset]");
     var note = form.querySelector("[data-preset-key]");
+    var showKey = function (x) {
+      note.innerHTML = ic("key-round") + ' <a href="' + esc(x.console) + '" target="_blank" rel="noopener noreferrer">'
+        + esc(t("models.preset_get_key", { host: host(x.console) })) + "</a>";
+      note.style.display = "";
+    };
     var chosen = function () { return presets.find(function (p) { return p.id === sel.value; }); };
     sel.onchange = function () {
       var x = chosen();
@@ -52,11 +57,13 @@
         labelBox.value = x.name;
         labelBox.dataset.auto = "1";
       }
-      note.innerHTML = ic("key-round") + ' <a href="' + esc(x.console) + '" target="_blank" rel="noopener noreferrer">'
-        + esc(t("models.preset_get_key", { host: host(x.console) })) + "</a>";
-      note.style.display = "";
+      showKey(x);
       if (keyBox) keyBox.focus();
     };
+    // A card already saved on a known seller opens on that seller, with its key link.
+    var norm = function (u) { return String(u || "").trim().replace(/\/+$/, "").toLowerCase(); };
+    var saved = presets.find(function (p) { return norm(p.base) === norm(baseBox.value); });
+    if (saved) { sel.value = saved.id; showKey(saved); }
     labelBox.addEventListener("input", function () { labelBox.dataset.auto = ""; });
     baseBox.addEventListener("input", function () {
       var x = chosen();
@@ -64,16 +71,28 @@
     });
   }
 
-  // The "Add key" sheet of a card that already holds a gateway: console.js opens it from the card's [data-addkey]
-  // button. Its onclick runs first and builds the sheet synchronously, so a listener added here finds it open.
-  function onAddKey(presets) {
-    return function () {
-      var forms = document.querySelectorAll(".ord-msheet .ord-sform");
-      var form = forms[forms.length - 1];
-      if (!form) return;
-      var f = function (k) { return form.querySelector('[data-f="' + k + '"]'); };
-      attach(f("label"), f("base"), f("key"), presets);
-    };
+  // The "Add key" sheet of a card that already holds a gateway. console.js opens it from two places (the card's
+  // [data-addkey] button and the "Add key" item of the card's menu), and both build it with formSheet, which appends
+  // it to <body>. So one observer on <body>'s direct children catches every way in: the sheet whose subtitle is a
+  // gateway card's name, with an empty address box (a new gateway, not the edit sheet), gets the picker.
+  var byLabel = {};
+  var watching = false;
+  function onSheet(node) {
+    if (!node.classList || !node.classList.contains("ord-msheet")) return;
+    var sub = node.querySelector(".ord-sheet-head small");
+    var presets = sub && byLabel[sub.textContent.trim()];
+    var form = node.querySelector(".ord-sform");
+    if (!presets || !form) return;
+    var f = function (k) { return form.querySelector('[data-f="' + k + '"]'); };
+    if (!f("models") || !f("base") || f("base").value.trim()) return;
+    attach(f("label"), f("base"), f("key"), presets);
+  }
+  function watchSheets() {
+    if (watching || !window.MutationObserver || !document.body) return;
+    watching = true;
+    new MutationObserver(function (list) {
+      list.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, onSheet); });
+    }).observe(document.body, { childList: true });
   }
 
   // `root`: the cloud tab of the Models page; `providers`: the cards from /settings (each gateway card has `presets`).
@@ -83,14 +102,11 @@
       var card = providers.find(function (p) { return p.id === pid; });
       var presets = (card && card.presets) || [];
       if (!presets.length) return;
+      if (card.label) byLabel[card.label] = presets;
       var k = CARDS[pid];
       attach(root.querySelector("#" + k + "Label"), root.querySelector("#" + k + "Base"), root.querySelector("#" + k + "Key"), presets);
-      root.querySelectorAll('[data-addkey="' + pid + '"]').forEach(function (b) {
-        if (b.dataset.presetWired) return;
-        b.dataset.presetWired = "1";
-        b.addEventListener("click", onAddKey(presets));
-      });
     });
+    watchSheets();
   }
 
   window.JavisPresets = { mount: mount, picker: picker };

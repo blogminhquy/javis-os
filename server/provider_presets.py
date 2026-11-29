@@ -14,9 +14,11 @@ Rules for an entry:
   against the provider catalog of earendil-works/pi (packages/ai/src/providers, 2026-11) where it has them.
 - `models` stays empty unless the seller has a stable alias that will not rot. Model names change every few weeks
   and a hand-written list goes wrong silently; the connect check reads the seller's own /models list instead.
-  An entry with models only fills the suggestions of the box that opens when a seller lists none.
+  An entry with models only fills the suggestions of the Claude Compatible model box, which opens when a seller
+  lists none.
 - `console` is where the key is made, the console root rather than a deep link, because deep links move.
-- `plan` marks a monthly coding plan (paid by subscription, not per token), shown as a tag on the chip.
+- `plan` marks a monthly coding plan (paid by subscription, not per token); the picker lists those first, in their
+  own group.
 """
 from __future__ import annotations
 
@@ -28,8 +30,7 @@ ANTHROPIC = "anthropic-compat"
 PRESETS = (
     # ---- OpenAI Compatible ----
     {"id": "kimi-code", "card": OPENAI, "name": "Kimi Code", "plan": True,
-     "base": "https://api.kimi.com/coding/v1", "console": "https://www.kimi.com/code",
-     "models": ["kimi-for-coding"]},
+     "base": "https://api.kimi.com/coding/v1", "console": "https://www.kimi.com/code", "models": []},
     {"id": "glm-coding", "card": OPENAI, "name": "GLM Coding Plan (Z.ai)", "plan": True,
      "base": "https://api.z.ai/api/coding/paas/v4", "console": "https://z.ai", "models": []},
     {"id": "moonshot", "card": OPENAI, "name": "Moonshot Kimi API",
