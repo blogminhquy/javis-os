@@ -4283,6 +4283,7 @@
         renderModelsCloudTab(el);
       };
     });
+    JavisNapCham.goi("models", () => JavisPresets.mount(el, providers));
     const ocSave = document.getElementById("ocSave");
     if (ocSave) ocSave.onclick = async () => {
       const base = (document.getElementById("ocBase").value || "").trim();

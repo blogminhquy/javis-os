@@ -73,6 +73,12 @@ Go to **developers.facebook.com, My Apps, your app, Use cases**.
   - `pages_manage_posts`: publish posts, photos and videos, edit and delete posts
 - If a box asks about "affecting other use cases", click **Add**.
 
+**1.3. Add the insights and Instagram permissions (to read likes, comments, shares and saves)**
+
+- Still under **Manage everything on your Page**, **Customize**: click **Add** for `read_insights` (post and Page numbers).
+- Click **Add use case**, pick the Instagram one (**Manage messaging & content on Instagram**), **Save**, then **Customize** and **Add** all 4 permissions: `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`, `instagram_manage_insights`.
+- No Instagram? Skip this step and click **Messenger only** while logging in (Part 3).
+
 Done right: every permission shows **Ready for testing**. A missing one shows up at login as an "Invalid Scopes" error naming it.
 
 ---
@@ -229,7 +235,7 @@ Then go back to the Messenger card and click **Check** on that Page.
 | What you see | Why | Fix |
 |---|---|---|
 | Facebook says "URL blocked" at login | The redirect address is not in Facebook Login | Do Part 2.2, character for character |
-| Facebook says "Invalid Scopes" with a permission name | The app has not added that permission | Do Part 1, add every permission, log in again |
+| Facebook says "Invalid Scopes" with a permission name | The app has not added that permission | Do Part 1, add every permission, log in again. Instagram or `read_insights` not added yet: click **Messenger only** |
 | Javis says "The App ID or App secret is wrong" | A typo, or the secret of another app | Copy both again from App settings, Basic |
 | Javis says the account manages no Page | No Page was ticked at login | Log in with Facebook again, click Edit settings, tick the right Pages |
 | Connected, but customers write and the bot stays silent | No bot attached, or the app is still in development mode | Do Parts 4 and 5 |

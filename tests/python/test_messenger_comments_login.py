@@ -289,12 +289,23 @@ check("start returns the Facebook login address with redirect, state and scopes"
       and "pages_messaging" in q["scope"][0] and "pages_manage_engagement" in q["scope"][0], r)
 state = r["state"]
 check("before the callback the login is pending", messenger_oauth.result(state)["status"] == "pending")
-check("read_insights is not asked unless ticked", "read_insights" not in q["scope"][0].split(","), q["scope"])
-r_in = run(with_fb(lambda c: messenger_oauth.start(APP, APP_SECRET, REDIRECT, client=c, insights=True)))
+# Owner 29/11/2026: Instagram and insights are asked by default, no tick; "Messenger only" turns both off.
+sc = q["scope"][0].split(",")
+check("by default start asks for Instagram, read_insights and Instagram insights on top of the Page permissions",
+      all(x in sc for x in ("read_insights", "instagram_basic", "instagram_manage_messages",
+                            "instagram_manage_insights", "pages_messaging"))
+      and messenger_oauth._pending[state]["insights"] is True and messenger_oauth._pending[state]["instagram"] is True,
+      sc)
+r_in = run(with_fb(lambda c: messenger_oauth.start(APP, APP_SECRET, REDIRECT, client=c, instagram=False, insights=False)))
 q_in = parse_qs(urlparse(r_in.get("url", "")).query)
-check("ticked, start asks for read_insights on top of the Page permissions",
-      r_in["ok"] and "read_insights" in q_in["scope"][0].split(",") and "pages_messaging" in q_in["scope"][0]
-      and messenger_oauth._pending[r_in["state"]]["insights"] is True, q_in)
+sc_in = q_in["scope"][0].split(",")
+check("Messenger only asks the Page permissions alone",
+      r_in["ok"] and "pages_messaging" in sc_in and not any(x.startswith("instagram_") or x == "read_insights"
+                                                            for x in sc_in), sc_in)
+r_ins = run(with_fb(lambda c: messenger_oauth.start(APP, APP_SECRET, REDIRECT, client=c, instagram=False)))
+sc_ins = parse_qs(urlparse(r_ins.get("url", "")).query)["scope"][0].split(",")
+check("insights without Instagram asks read_insights but no Instagram permission",
+      "read_insights" in sc_ins and not any(x.startswith("instagram_") for x in sc_ins), sc_ins)
 
 r = run(with_fb(lambda c: messenger_oauth.callback(state, "bad", client=c)))
 check("a bad code reads as an error, also through result()",
@@ -381,12 +392,13 @@ async def fake_start(*a, **kw):
 orig_start = main.messenger_oauth.start
 main.messenger_oauth.start = fake_start
 try:
-    client.post("/messenger/oauth/start", json={"app_id": APP, "app_secret": APP_SECRET, "insights": True})
-    client.post("/messenger/oauth/start", json={"app_id": APP, "app_secret": APP_SECRET, "instagram": True})
+    client.post("/messenger/oauth/start", json={"app_id": APP, "app_secret": APP_SECRET})
+    client.post("/messenger/oauth/start", json={"app_id": APP, "app_secret": APP_SECRET,
+                                                "instagram": False, "insights": False})
 finally:
     main.messenger_oauth.start = orig_start
-check("the start route passes the insights tick on its own, apart from Instagram",
-      [(k.get("insights"), k.get("instagram")) for k in seen_start] == [(True, False), (False, True)], seen_start)
+check("the start route asks for both by default and passes Messenger only through",
+      [(k.get("insights"), k.get("instagram")) for k in seen_start] == [(True, True), (False, False)], seen_start)
 r = client.get("/messenger/oauth/callback", params={"state": "nope", "code": "x"})
 check("callback with an unknown state shows an error page, not a crash",
       r.status_code == 200 and "⚠" in r.text, r.status_code)
@@ -483,6 +495,40 @@ r = client.post("/messenger/comments", json={"account_id": acc.get("id"), "mode"
 check("an unknown comment mode is refused", r.status_code == 400, r.status_code)
 r = client.post("/messenger/oauth/finish", json={"state": "gone", "page_ids": [PAGE]})
 check("finish on an expired login is refused", r.status_code == 400, r.status_code)
+
+# Since every main-button login asks Instagram (29/11/2026), a new token must keep an Instagram the owner turned off,
+# and a "Messenger only" login on a Page whose Instagram is on says Instagram stops until the next full login.
+channel_accounts.update_account(acc["id"], {"meta": {**(channel_accounts.get_account(acc["id"]).get("meta") or {}),
+                                                     "ig_id": "IG77", "ig_username": "shop.ao", "instagram": "off"}})
+
+
+async def fake_link_ig(c, page_id, page_token, app_id, app_secret, url):
+    return {"id": "IG77", "username": "shop.ao"}, ""
+
+
+def ready_login(state, instagram):
+    messenger_oauth._pending[state] = {
+        "created": __import__("time").time(), "status": "ready", "app_id": APP, "app_secret": APP_SECRET,
+        "redirect_uri": REDIRECT, "brain": "", "label": "", "user_token": USER_LONG, "error": "",
+        "instagram": instagram, "insights": instagram, "pages": [{"id": PAGE, "name": "Shop Áo", "picture": ""}]}
+
+
+orig_link = main._ms_link_instagram
+main.messenger_setup.connect, main._ms_link_instagram = fake_connect, fake_link_ig
+try:
+    ready_login("st-ig-off", True)
+    client.post("/messenger/oauth/finish", json={"state": "st-ig-off", "page_ids": [PAGE]})
+    meta = channel_accounts.get_account(acc["id"]).get("meta") or {}
+    check("a new full login keeps an Instagram the owner switched off", meta.get("instagram") == "off", meta)
+    channel_accounts.update_account(acc["id"], {"meta": {**meta, "instagram": "on"}})
+    ready_login("st-basic", False)
+    d = client.post("/messenger/oauth/finish", json={"state": "st-basic", "page_ids": [PAGE]}).json()
+    notes = " ".join(sum((x.get("repair_errors") or [] for x in d.get("results", [])), []))
+    meta = channel_accounts.get_account(acc["id"]).get("meta") or {}
+    check("Messenger only on a Page with Instagram on: says Instagram stops until the next full login",
+          "Instagram" in notes and meta.get("instagram") == "on", (notes, meta))
+finally:
+    main.messenger_setup.connect, main._ms_link_instagram = orig_connect, orig_link
 
 print()
 if _fails:

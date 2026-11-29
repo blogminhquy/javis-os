@@ -40,7 +40,7 @@ COMMENT_SCOPES = ("pages_read_user_content", "pages_manage_engagement")
 POST_SCOPES = ("pages_manage_posts",)
 # Instagram through the same Page (0.447.0): the linked account, its direct messages and its comments.
 IG_SCOPES = ("instagram_basic", "instagram_manage_messages", "instagram_manage_comments")
-# Post and Page insights (reach, saves, clicks; issue 1439), asked only when the owner ticks it on the login.
+# Post and Page insights (reach, saves, clicks; issue 1439), asked on every login since 29/11/2026.
 INSIGHTS_SCOPES = ("read_insights",)
 
 
@@ -226,16 +226,18 @@ def instagram_item(ig: dict, scopes, wh: dict) -> dict:
         return _item("instagram", None, ("Instagram của Trang", "The Page's Instagram"),
                      ig.get("error", "") or localefmt.chu("chưa gắn", "none linked"),
                      ("Gắn tài khoản Instagram chuyên nghiệp vào Trang (Cài đặt Trang, Tài khoản liên kết), rồi đăng "
-                      "nhập Facebook lại ở thẻ Kết nối Meta và tick Instagram.",
+                      "nhập Facebook lại ở thẻ Kết nối Meta.",
                       "Link an Instagram professional account to the Page (Page settings, Linked accounts), then log in "
-                      "with Facebook again on the Meta card and tick Instagram."))
+                      "with Facebook again on the Meta card."))
     if not (wh or {}).get("found") or not (wh or {}).get("active"):
         lack.append("webhook instagram")
     return _item("instagram", True if not lack else None, ("Nhận tin và bình luận Instagram",
                                                            "Receives Instagram messages and comments"),
                  ("@" + ig["username"] if ig.get("username") else ig["id"]) + (" · " + ", ".join(lack) if lack else ""),
-                 ("Đăng nhập Facebook lại ở thẻ Kết nối Meta, tick Instagram, cấp đủ quyền rồi bấm Sửa tự động.",
-                  "Log in with Facebook again on the Meta card, tick Instagram, grant every permission, then click Repair."),
+                 ("Đăng nhập Facebook lại ở thẻ Kết nối Meta (nút chính, không phải Chỉ Messenger), cấp đủ quyền rồi "
+                  "bấm Sửa tự động.",
+                  "Log in with Facebook again on the Meta card (the main button, not Messenger only), grant every "
+                  "permission, then click Repair."),
                  auto=True)
 
 
@@ -286,12 +288,14 @@ def posts_item(scopes) -> dict:
 
 
 def insights_item(scopes) -> dict:
-    """Warning row for reading post and Page insights. Never red: optional, ticked on the login when wanted."""
+    """Warning row for reading post and Page insights. Never red: the Page works without it."""
     lack = [x for x in INSIGHTS_SCOPES if x not in (scopes or [])]
     return _item("insights", True if not lack else None, ("Đọc số liệu bài viết", "Reads post insights"),
                  ", ".join(lack),
-                 ("Đăng nhập Facebook lại ở thẻ Kết nối Meta và tick Đọc số liệu bài viết.",
-                  "Log in with Facebook again on the Meta card and tick Read post insights."))
+                 ("Thêm quyền read_insights vào app Meta (Use cases, Manage everything on your Page, Customize), rồi "
+                  "đăng nhập Facebook lại ở thẻ Kết nối Meta.",
+                  "Add the read_insights permission to the Meta app (Use cases, Manage everything on your Page, "
+                  "Customize), then log in with Facebook again on the Meta card."))
 
 
 async def run_checks(client, page_id: str, page_token: str, app_secret: str, app_id: str = "",

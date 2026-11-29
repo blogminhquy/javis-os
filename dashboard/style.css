@@ -5621,8 +5621,9 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 .msc-app.soon { opacity: .38; filter: grayscale(.6); }
 .msc-acc .lv-actions .msc-del { color: var(--danger-ink, #b3261e); border-color: color-mix(in srgb, var(--danger-ink, #b3261e) 40%, transparent); }
 /* Instagram on the Meta card (0.447.0) */
-.msc-ig-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; font-size: 15px; cursor: pointer; }
-.msc-ig-tick input { width: 20px; height: 20px; }
+/* Owner 29/11/2026: the Instagram and insights ticks became one line saying both ride on every login. */
+.msc-scopes-note { margin: 4px 0 12px; font-size: 15px; }
+.msc-basic { margin-top: 6px; }
 .msc-ig-row label, .msc-ig-none { display: inline-flex; align-items: center; gap: 6px; }
 /* Meta card actions: Facebook Page and Threads side by side (0.448.0) */
 .msc-cat-act { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }

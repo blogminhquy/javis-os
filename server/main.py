@@ -111,6 +111,7 @@ import plan_limits     # the plan's 5-hour and weekly meters (side work pauses n
 import plan_accounts   # 0.353.0: several accounts on one subscription plan card (Codex, Grok, Claude Code)
 import adv_keys   # gateway lists: Advanced API key (OpenAI route) and Claude Compatible (Anthropic route)
 import muse       # Muse (Meta, muse.ai) through Muse Gateway, tools through text (owner 26/11/2026)
+import provider_presets   # one-tap sellers (Kimi Code, GLM, MiniMax...) for the two gateway cards (29/11/2026)
 import mcp_store
 import mcp_client
 import mcp_catalog
@@ -2791,6 +2792,9 @@ def _providers_view(cfg):
             item["cai_lenh"] = "npm install -g @openai/codex"
             item["cli_env"] = "JAVIS_CODEX_BIN"
             item["docker"] = deploy_info.deploy_mode() == "docker"
+        if p["id"] in adv_keys.PROVIDERS:
+            # Sellers the page offers as one tap (fills name and address; the owner pastes the key).
+            item["presets"] = provider_presets.for_card(p["id"])
         if p["id"] == muse.PROVIDER:
             # The gateway's accounts and whether it answers, from a short-lived copy: this runs inside the request
             # that draws the page, so it never waits on the network (the page asks /provider/muse/status after).
@@ -26697,7 +26701,10 @@ async def anthropic_compat_connect(request: Request):
             # 0.308.0 (owner 24/10/2026: "không cần hiện tên model được không? người dùng phải được chọn chứ"): the card
             # no longer shows the model box up front. Only a gateway with no list needs names, so this reply opens the
             # box (need_models) with the usual Claude names to pick from (suggest), still free to type another.
-            return {"ok": False, "need_models": True, "suggest": list(_provider_def("anthropic-api")["default_models"]),
+            # A known seller (Kimi Code...) offers its own aliases first: Claude names mean nothing to it.
+            return {"ok": False, "need_models": True,
+                    "suggest": (provider_presets.suggested_models(adv_keys.ANTHROPIC, base)
+                                or list(_provider_def("anthropic-api")["default_models"])),
                     "error": localefmt.chu(
                         "Cổng này không tự báo danh sách model. Chọn hoặc gõ model bên bán cho dùng ở ô vừa hiện ra, rồi bấm Kết nối lại.",
                         "This gateway does not list its models. Pick or type the model the seller gave you in the box "
@@ -31631,7 +31638,10 @@ async def messenger_oauth_start(request: Request):
     res = await messenger_oauth.start(body.get("app_id"), secret,
                                       _ms_base(request) + messenger_oauth.CALLBACK_PATH,
                                       str(body.get("brain") or ""), str(body.get("label") or ""),
-                                      instagram=bool(body.get("instagram")), insights=bool(body.get("insights")))
+                                      # Asked by default (owner 29/11/2026); the card's "Messenger only" login sends
+                                      # both as false when the Meta app lacks these permissions.
+                                      instagram=bool(body.get("instagram", True)),
+                                      insights=bool(body.get("insights", True)))
     if not res.get("ok"):
         return JSONResponse(res, status_code=400)
     return res
@@ -31703,10 +31713,23 @@ async def messenger_oauth_finish(request: Request):
                 continue
             extra = {"comments": mode, "login": "facebook"}
             ig_note = ""
+            old_meta = (channel_accounts.owner_of(pid, "messenger") or {}).get("meta") or {}
             if p.get("instagram"):
                 ig, ig_note = await _ms_link_instagram(c, pid, res["page_token"], p["app_id"], p["app_secret"], url)
                 if ig.get("id"):
-                    extra.update({"ig_id": ig["id"], "ig_username": ig.get("username", ""), "instagram": "on"})
+                    # Since 29/11/2026 every main-button login asks Instagram, so a new token must not turn back on an
+                    # Instagram the owner switched off on the card (same linked account: the owner's choice stands).
+                    keep_off = old_meta.get("instagram") == "off" and str(old_meta.get("ig_id") or "") == str(ig["id"])
+                    extra.update({"ig_id": ig["id"], "ig_username": ig.get("username", ""),
+                                  "instagram": "off" if keep_off else "on"})
+            elif old_meta.get("ig_id") and old_meta.get("instagram") == "on":
+                # "Messenger only" carries no Instagram permission: the linked account stays on the card, but its
+                # replies fail until the next full login. Say so instead of letting the bot fail in silence.
+                ig_note = localefmt.chu(
+                    "Instagram: lần đăng nhập Chỉ Messenger không có quyền Instagram, nên Instagram của Trang tạm "
+                    "ngừng trả lời tới lần đăng nhập đầy đủ sau (nút Đăng nhập Facebook).",
+                    "Instagram: a Messenger only login carries no Instagram permission, so the Page's Instagram stops "
+                    "replying until the next full login (the Log in with Facebook button).")
             aid, loi, updated = _ms_save_account(request, pid, p["app_id"], p["app_secret"], res,
                                                  known[pid]["name"] if not p.get("label") else p["label"],
                                                  p.get("brain", ""), extra)

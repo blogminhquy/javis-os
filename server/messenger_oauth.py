@@ -44,12 +44,16 @@ TTL = 15 * 60
 # through a Business portfolio show up in the list.
 SCOPES = ("pages_show_list", "pages_messaging", "pages_manage_metadata", "pages_read_engagement",
           "pages_read_user_content", "pages_manage_engagement", "pages_manage_posts", "business_management")
-# Instagram (0.447.0), only when the owner ticks it: a Meta app without the Instagram use case refuses the whole
-# login over a scope it does not know, so the Page connection must never depend on it.
+# Instagram (0.447.0) and post insights (issue 1439). Owner 29/11/2026: both are asked by DEFAULT now, no tick ("anh
+# quan trọng lượt share, bình luận, like, lưu"). The catch is unchanged: a Meta app that has not added one of these
+# permissions makes Facebook refuse the whole login with "Invalid Scopes", on its own page, which never reaches Javis.
+# So the card keeps a one-click fallback, "log in with Messenger only" (instagram=False, insights=False), and the
+# Page connection itself never depends on these scopes.
 IG_SCOPES = ("instagram_basic", "instagram_manage_messages", "instagram_manage_comments")
-# Post and Page insights (reach, saves, clicks; issue 1439), only when the owner ticks it, for the same reason: a Meta
-# app that has not added `read_insights` refuses the whole login over it.
 INSIGHTS_SCOPES = ("read_insights",)
+# Instagram post insights (saves, shares, reach): asked when both of the above are, since it belongs to the Instagram
+# use case. Without it the Instagram post list still has likes and comments.
+IG_INSIGHTS_SCOPES = ("instagram_manage_insights",)
 
 _lock = threading.Lock()
 _pending: Dict[str, Dict[str, Any]] = {}
@@ -84,15 +88,16 @@ def check_input(app_id: str, app_secret: str) -> str:
     return ""
 
 
-def login_url(app_id: str, redirect_uri: str, state: str, instagram: bool = False, insights: bool = False) -> str:
-    scopes = SCOPES + (IG_SCOPES if instagram else ()) + (INSIGHTS_SCOPES if insights else ())
+def login_url(app_id: str, redirect_uri: str, state: str, instagram: bool = True, insights: bool = True) -> str:
+    scopes = (SCOPES + (IG_SCOPES if instagram else ()) + (INSIGHTS_SCOPES if insights else ())
+              + (IG_INSIGHTS_SCOPES if instagram and insights else ()))
     q = {"client_id": app_id, "redirect_uri": redirect_uri, "state": state, "response_type": "code",
          "scope": ",".join(scopes), "auth_type": "rerequest"}
     return f"{_web()}/{GRAPH_VERSION}/dialog/oauth?" + urlencode(q)
 
 
 async def start(app_id: str, app_secret: str, redirect_uri: str, brain: str = "", label: str = "",
-                client=None, instagram: bool = False, insights: bool = False) -> dict:
+                client=None, instagram: bool = True, insights: bool = True) -> dict:
     """Check the app credentials, open a pending login. {"ok", "url", "state"} or {"ok": False, "error"}."""
     app_id, app_secret = str(app_id or "").strip(), str(app_secret or "").strip()
     bad = check_input(app_id, app_secret)

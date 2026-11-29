@@ -310,7 +310,8 @@ async def _posts(args, ctx):
     except (TypeError, ValueError):
         limit = 10
     d = await _get(f"{pid}/feed",
-                   {"fields": "id,message,story,created_time,permalink_url,comments.summary(true).limit(0)",
+                   {"fields": ("id,message,story,created_time,permalink_url,shares,"
+                               "comments.summary(true).limit(0),reactions.summary(true).limit(0)"),
                     "limit": limit}, ptok)
     return _fmt(d)
 
@@ -351,8 +352,9 @@ MAX_METRICS = 10
 MAX_RANGE_DAYS = 90
 _METRIC_RE = __import__("re").compile(r"^[a-z][a-z0-9_]{1,63}$")
 _DATE_RE = __import__("re").compile(r"^\d{4}-\d{2}-\d{2}$")
-INSIGHTS_HINT = ("Hint: the Page needs the read_insights permission. Tell the owner: Connections page, Facebook Messenger "
-                 "card, Connect, tick \"Read post insights\", then Log in with Facebook again.")
+INSIGHTS_HINT = ("Hint: the Page needs the read_insights permission. Tell the owner: add read_insights to the Meta app "
+                 "(Use cases, Manage everything on your Page, Customize), then log in with Facebook again on the "
+                 "Facebook Messenger card (Connections page).")
 
 
 def _insight_metrics(args, default):
@@ -929,6 +931,83 @@ async def _reply(args, ctx):
                       ensure_ascii=False, default=str)
 
 
+# ---- Instagram posts with their numbers (owner 29/11/2026) -------------------------------------------------------
+# "Anh quan trọng lượt share, bình luận, like, lưu." Facebook gives a Page post's shares, comments and reactions as
+# plain fields (fb_page_posts), but it has no "saves" for a Page post at all. Instagram does: each media has like and
+# comment counts as fields, and saves, shares, reach and views through media insights (instagram_manage_insights,
+# asked on the Meta card's login since 29/11/2026). The Instagram account is the professional one linked to the Page,
+# read with the same Page token, so nothing new is stored. A metric Meta refuses for one media type (a story has no
+# saves) is retried one by one by `_read_insights`, and the post still comes back with what it has.
+IG_MEDIA_FIELDS = "id,caption,media_type,media_product_type,timestamp,permalink,like_count,comments_count"
+IG_MEDIA_METRICS = ("saved", "shares", "reach", "views")
+IG_MAX_MEDIA = 25
+IG_INSIGHTS_HINT = ("Saves, shares and reach need the instagram_manage_insights permission: tell the owner to log in "
+                    "with Facebook again on the Facebook Messenger card (Connections page), the main button.")
+
+
+async def _ig_account(pid, ptok):
+    """(ig_id, username, err) of the Instagram professional account linked to the Page."""
+    d = await _get(str(pid), {"fields": "instagram_business_account{id,username}"}, ptok)
+    if isinstance(d, dict) and d.get("error"):
+        return None, None, _fmt(d)
+    ig = (d or {}).get("instagram_business_account") or {}
+    if not ig.get("id"):
+        return None, None, ("ERROR: This Page has no Instagram professional account linked. Tell the owner: link it in "
+                            "the Page settings (Linked accounts), then log in with Facebook again on the Facebook "
+                            "Messenger card.")
+    return str(ig["id"]), str(ig.get("username") or ""), None
+
+
+async def _ig_posts(args, ctx):
+    token = await _token()
+    if not token:
+        return "ERROR: " + (_check() or "chưa kết nối")
+    args = dict(args or {})
+    pid, ptok, pname, err = await _resolve_page(args, token)
+    if err:
+        return err
+    ig_id, username, err = await _ig_account(pid, ptok)
+    if err:
+        return err
+    try:
+        limit = max(1, min(IG_MAX_MEDIA, int(args.get("limit") or 10)))
+    except (TypeError, ValueError):
+        limit = 10
+    d = await _get(f"{ig_id}/media", {"fields": IG_MEDIA_FIELDS, "limit": limit}, ptok)
+    if isinstance(d, dict) and d.get("error"):
+        return _fmt(d)
+    posts, no_insights, denied = [], 0, False
+    for m in ((d or {}).get("data") or [])[:limit]:
+        if not isinstance(m, dict) or not m.get("id"):
+            continue
+        row = {"id": m.get("id"), "type": m.get("media_product_type") or m.get("media_type"),
+               "time": m.get("timestamp"), "link": m.get("permalink"),
+               "caption": str(m.get("caption") or "")[:200],
+               "likes": m.get("like_count"), "comments": m.get("comments_count")}
+        # Without instagram_manage_insights every post fails the same way, and each failure costs five calls (the
+        # batch, then each metric): after the first permission refusal, skip insights for the rest of the list.
+        rows, err_d = [], None
+        if not denied:
+            rows, _refused, err_d = await _read_insights(str(m["id"]), list(IG_MEDIA_METRICS), {}, ptok)
+            e = (err_d or {}).get("error") if isinstance(err_d, dict) else None
+            if isinstance(e, dict) and str(e.get("code")) in ("10", "200"):
+                denied = True
+        if denied or err_d is not None:
+            no_insights += 1
+        for r in rows:
+            vals = r.get("values") or []
+            if r.get("metric") and vals:
+                row[r["metric"]] = vals[-1].get("value")
+        posts.append(row)
+    from graph_output import sanitize_graph_output
+    out = {"page": {"id": pid, "name": pname}, "instagram": {"id": ig_id, "username": username}, "posts": posts}
+    if posts and no_insights == len(posts):
+        out["note"] = IG_INSIGHTS_HINT
+    elif no_insights:
+        out["note"] = f"Meta gave no insights for {no_insights} of these posts (often a story that has expired)."
+    return json.dumps(sanitize_graph_output(out), ensure_ascii=False, default=str)
+
+
 def register(ctx):
     ctx.register_tool(
         name="fb_pages_list", min_mode="readonly", check_fn=_check, handler=_list,
@@ -938,8 +1017,10 @@ def register(ctx):
     )
     ctx.register_tool(
         name="fb_page_posts", min_mode="readonly", check_fn=_check, handler=_posts,
-        description=("Đọc các bài GẦN ĐÂY trên một Trang của bạn (id bài, nội dung, thời gian, link, số bình "
-                     "luận). Bỏ trống page nếu chỉ có 1 Trang; nhiều Trang thì truyền page_id hoặc page (tên)."),
+        description=("Read the RECENT posts of one of your Facebook Pages with their numbers: post id, text, time, "
+                     "link, shares (shares.count), comments (comments.summary.total_count) and reactions such as likes "
+                     "(reactions.summary.total_count). Facebook has no saves count for Page posts. Leave page empty "
+                     "with a single Page; with several, pass page_id or page (name)."),
         schema={"type": "object", "properties": {
             "page_id": {"type": "string", "description": "id Trang (bỏ trống nếu chỉ có 1 Trang)"},
             "page": {"type": "string", "description": "tên Trang (thay cho page_id)"},
@@ -971,8 +1052,9 @@ def register(ctx):
         description=("Read INSIGHTS of a Facebook Page or of one post: views, viewers, engagement, follows, clicks, "
                      "reactions. Without post_id: Page metrics per day/week/28 days between since and until (default the "
                      "last 28 days, at most 90). With post_id (from fb_page_posts): that post's lifetime metrics. "
-                     "`metrics` picks other Graph API metric names. Needs the read_insights permission (the \"Read post "
-                     "insights\" tick when connecting the Page on the Facebook Messenger card). Read only."),
+                     "`metrics` picks other Graph API metric names. Needs the read_insights permission (asked when the Page is "
+                     "connected on the Facebook Messenger card). For shares, comments and likes of each post use "
+                     "fb_page_posts. Read only."),
         schema={"type": "object", "properties": {
             "page_id": {"type": "string", "description": "Page id (leave empty with a single Page)"},
             "page": {"type": "string", "description": "Page name (instead of page_id)"},
@@ -983,6 +1065,16 @@ def register(ctx):
                        "description": "Page insights only: day (default), week, days_28, lifetime"},
             "since": {"type": "string", "description": "Start date YYYY-MM-DD (Page insights)"},
             "until": {"type": "string", "description": "End date YYYY-MM-DD (Page insights)"}}},
+    )
+    ctx.register_tool(
+        name="fb_page_ig_posts", min_mode="readonly", check_fn=_check, handler=_ig_posts,
+        description=("Read the recent posts of the Instagram professional account linked to a Facebook Page, each "
+                     "with likes, comments, saves (saved), shares, reach and views. Use it for Instagram engagement "
+                     "reports; Facebook Page posts are fb_page_posts. Leave page empty with a single Page. Read only."),
+        schema={"type": "object", "properties": {
+            "page_id": {"type": "string", "description": "Page id whose Instagram to read (empty with a single Page)"},
+            "page": {"type": "string", "description": "Page name (instead of page_id)"},
+            "limit": {"type": "integer", "description": f"Number of posts (default 10, at most {IG_MAX_MEDIA})"}}},
     )
     ctx.register_tool(
         name="fb_page_post", min_mode="full", check_fn=_check, handler=_publish,
