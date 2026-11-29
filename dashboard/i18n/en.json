@@ -4878,6 +4878,7 @@
   "teams.ap.evidence": "Evidence",
   "teams.ap.deadline": "Decide by",
   "teams.ap.used": "done",
+  "teams.ap.job_wide": "read only, approved for the whole job",
   "teams.ap.prose": "The assistant asked in words without a structured proposal. Approving lets it go on with exactly the question above.",
   "teams.ap.approve": "Approve",
   "teams.ap.reject": "Reject",

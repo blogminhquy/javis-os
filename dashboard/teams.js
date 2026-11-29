@@ -2218,7 +2218,9 @@
           esc(tw("teams.ap.quote_row")) + '" title="' + esc(tw("teams.ap.quote_row")) + '">' + ic("quote") + "</button>" : "") + "</div>";
     }).join("") + "</div>" : "";
     body += apFoldHtml("list-todo", "teams.ap.calls", (ap.actions || []).map(function (a) {
-      return "<li><code>" + esc(a.call || a.label) + "</code>" + (a.used ? " · " + esc(tw("teams.ap.used")) : "") + "</li>";
+      return "<li><code>" + esc(a.call || a.label) + "</code>" +
+        (a.job_wide ? " · " + esc(tw("teams.ap.job_wide")) : "") +
+        (a.used ? " · " + esc(tw("teams.ap.used")) : "") + "</li>";
     }));
     body += apFoldHtml("file-text", "teams.ap.evidence", (ap.evidence || []).map(function (e) {
       return '<li title="' + esc(e) + '">' + esc(apShortRef(e)) + "</li>";
