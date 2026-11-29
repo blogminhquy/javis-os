@@ -3733,7 +3733,7 @@
     const order = (R.order || []).filter(id => pById(id) && !(id === "anthropic-cli" && claudeOut));
     const connList = order.map(pById);
     const offList = provList.filter(p => order.indexOf(p.id) < 0);
-    const prof = (id) => (R.profiles || {})[id] || { model: "", reasoning: "high" };   // model_routing.DEFAULT_LEVEL
+    const prof = (id) => (R.profiles || {})[id] || { model: "", reasoning: "high" };
     const multiKey = R.multi_key || [];
     const accts = m.accounts || {};
     ACCT_NAMES = {};

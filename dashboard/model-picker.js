@@ -128,7 +128,7 @@
       const m = s.model || {};
       state.providers = m.providers || [];
       state.main = m.main || { provider: "anthropic-cli", model: "" };
-      state.reasoning = m.reasoning || "high";   // the server default (model_routing.DEFAULT_LEVEL, 29/11/2026)
+      state.reasoning = m.reasoning || "high";
       state.fast = m.fast === true;
       state.defaults = (m.routing || {}).defaults || {};
     } catch (e) {}
