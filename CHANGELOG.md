@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.664.2] - 2026-11-29
+### Sửa lỗi
+- **Nhóm cần duyệt không còn bắt bạn duyệt những file Javis tự ghi.** Lượt Javis tự lưu brain (tự học, đồng bộ GitHub) và cấu hình kết nối của Antigravity, Grok không còn bị tính là thành viên đã sửa file chạy mã. Ai khác sửa vào đó thì vẫn bị chặn như cũ.
+- **"Cần bạn" không còn đếm trùng.** Một việc nhóm đang chờ bạn chỉ hiện ở cộng sự mà việc đó thật sự chờ, không nhân lên cho mọi thành viên.
+### Cải thiện
+- **Tin báo nghiệm thu trượt nói rõ hơn.** Tin có file kết quả, tối đa ba chỗ chưa đạt và điều bạn cần quyết. Nếu máy đã tự sửa một lần mà vẫn trượt, tin gợi ý gửi lại kèm một câu chỉ dẫn.
+
 ## [0.664.1] - 2026-11-29
 ### Sửa lỗi
 - **Cộng sự chạy Muse dùng đúng model đã chọn.** Trước đây mọi lượt đều bị ép về `muse-1`, nên cộng sự đặt `muse-wonder-1.0` gọi tool không được và việc nhóm báo lỗi "bỏ qua tool bắt buộc".
