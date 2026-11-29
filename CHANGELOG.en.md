@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.663.0] - 2026-11-29
+### Improved
+- **The thinking level now defaults to High.** A newly connected model card, the main chat, background work, Javis Core and assistants with no level of their own all think at High, so answers are better from the start.
+- **Old Off levels are raised to High once.** Off was mostly the old default, not your choice. For faster replies pick Off again on the Effort chip, and Javis keeps that choice.
+
 ## [0.662.0] - 2026-11-29
 ### Added
 - **Pick a provider from a list on the Models page.** The OpenAI Compatible and Claude Compatible cards gain a picker: Kimi Code, GLM Coding Plan, MiniMax, Qwen, xAI, Mistral, Cerebras, NVIDIA, Hugging Face and a few more. Picking one fills the address, so only the API key is left to paste.
