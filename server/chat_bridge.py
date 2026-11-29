@@ -64,8 +64,11 @@ KHOI_GATE = "[GỬI QUA JAVIS GATE:"
 MAX_TIN = 7000            # steer_inbox.MAX_CHARS là 8000, chừa chỗ cho khối nguồn
 MAX_CHU_MOT_TIN = 4000    # mỗi tin khi đọc hội thoại
 MAX_TRA_VE = 14000        # tổng chữ một lần trả về cho AI bên ngoài
-CHO_MAC_DINH = 25         # giây; client MCP không chờ một lần gọi quá lâu
-CHO_TOI_DA = 50
+# Seconds one Gate call waits for Javis's reply. Most MCP HTTP clients give up on a single call around 60 s, so the
+# ceiling stays at 50; the default was 25, raised to 45 (owner 29/11/2026, #1924) so ChatGPT needs half as many calls
+# to sit through a long task.
+DEFAULT_WAIT_S = 45
+MAX_WAIT_S = 50
 _NGUON_RE = re.compile(r"^\s*\[GỬI QUA JAVIS GATE: ([^.\]\n]{1,40})")
 MAX_GHI_CHEP = 4000       # mỗi trường của một ghi chép
 SO_GHI_CHEP = STATE_DIR / "gate-notes.json"   # {"<nguồn>|<tên cuộc chat đã gập>": mã hội thoại}
@@ -75,7 +78,10 @@ MAX_MODEL_MOT_THE = 40    # OpenRouter có hàng trăm model: javis_chat_models 
 CHO_DOC_S = 60            # giây sau khi lượt xong mà AI vẫn chưa đọc thì rung chuông: nó đã thôi chờ
 GIU_VIEC_S = 7 * 24 * 3600
 MAX_VIEC = 100
-CHO_KHUYEN_S = 600        # lời khuyên cho AI: chờ trong cùng lượt tới chừng này rồi mới bảo chủ "Javis sẽ báo"
+# Advice to the outside AI: keep waiting in the same reply for about this long before telling the owner "Javis will
+# report back". It is only advice (a client may stop sooner, and unread results now ride on its next call anyway), so
+# it costs nothing to make it long: 10 minutes, raised to 20 (owner 29/11/2026, #1924).
+ADVISED_WAIT_S = 1200
 # Tên effort hay gặp ngoài thang của Javis: "max" của Claude Code/Codex là nấc "ultra" của Javis.
 _EFFORT_KHAC = {"max": "ultra", "maximum": "ultra", "none": "off", "minimal": "low", "med": "medium"}
 _THEO_CHINH = {"default", "main", "auto", "mac dinh", "theo mac dinh"}
@@ -721,13 +727,13 @@ async def gui(sid: str, text: str, nguon: str, model: Any = None, effort: Any = 
     return out
 
 
-async def ket_qua(sid: str, after_id: int = 0, cho: float = CHO_MAC_DINH) -> dict:
+async def ket_qua(sid: str, after_id: int = 0, cho: float = DEFAULT_WAIT_S) -> dict:
     """Chờ tối đa `cho` giây cho lượt xong, rồi trả các câu Javis viết sau tin `after_id`."""
     st = _store()
     row = st.get_session(str(sid or ""))
     if not row or not doc_duoc(row.get("channel")):
         return {"ok": False, "error": "conversation not found"}
-    cho = max(0.0, min(float(cho if cho is not None else CHO_MAC_DINH), CHO_TOI_DA))
+    cho = max(0.0, min(float(cho if cho is not None else DEFAULT_WAIT_S), MAX_WAIT_S))
     het = time.monotonic() + cho
     while True:
         chay = _dang_chay(row["id"])
@@ -749,7 +755,7 @@ async def ket_qua(sid: str, after_id: int = 0, cho: float = CHO_MAC_DINH) -> dic
         dang_viet = _cat(str(getattr(job, "text", "") or "")[-3000:], 3000)
         out = {"ok": True, "status": "running", "answer_so_far": chu, "writing_now": dang_viet,
                "hint": (f"Javis is still working. Call javis_chat_result again now with the same after_id, and keep "
-                        f"waiting in this reply for up to about {CHO_KHUYEN_S // 60} minutes in total. Past that, tell "
+                        f"waiting in this reply for up to about {ADVISED_WAIT_S // 60} minutes in total. Past that, tell "
                         "the owner Javis carries on by itself and will notify their phone when it is done; when they "
                         "ask, call javis_chat_updates.")}
         gui_luc = [float(x.get("gui") or 0) for x in _doc_viec()
@@ -1189,7 +1195,7 @@ TOOLS: Dict[str, dict] = {
                 "Optional: the brain the owner means. The conversation decides the brain; Javis refuses to send when "
                 "the conversation is in another brain.")},
             "wait_seconds": {"type": "integer",
-                             "description": f"Seconds to wait for the reply, 0-{CHO_TOI_DA} (default {CHO_MAC_DINH})."}}},
+                             "description": f"Seconds to wait for the reply, 0-{MAX_WAIT_S} (default {DEFAULT_WAIT_S})."}}},
     },
     "javis_chat_models": {
         "muc": "doc",
@@ -1247,14 +1253,14 @@ TOOLS: Dict[str, dict] = {
         "description": (
             "Wait for and return Javis's reply after javis_chat_send. status: done (answer), running (call again), "
             "no_answer (stopped or failed). While it is running, call it again straight away with the same after_id "
-            f"and keep waiting in this same reply for up to about {CHO_KHUYEN_S // 60} minutes (working_for_s says "
+            f"and keep waiting in this same reply for up to about {ADVISED_WAIT_S // 60} minutes (working_for_s says "
             "how long Javis has been at it). Past that, tell the owner Javis carries on by itself and will notify "
             "their phone when it is done; when they ask, call javis_chat_updates."),
         "schema": {"type": "object", "required": ["id", "after_id"], "properties": {
             "id": _ID,
             "after_id": {"type": "integer", "description": "after_id returned by javis_chat_send."},
             "wait_seconds": {"type": "integer",
-                             "description": f"Seconds to wait, 0-{CHO_TOI_DA} (default {CHO_MAC_DINH})."}}},
+                             "description": f"Seconds to wait, 0-{MAX_WAIT_S} (default {DEFAULT_WAIT_S})."}}},
     },
 }
 
@@ -1322,12 +1328,12 @@ async def goi_tool(ten: str, args: Optional[dict], mode: str, nguon: str, base_u
             kq = await gui(str(a.get("id") or ""), str(a.get("message") or ""), nguon,
                            a.get("model"), a.get("effort") or "", brain)
             if kq.get("ok"):
-                cho = _so(a.get("wait_seconds"), CHO_MAC_DINH)
+                cho = _so(a.get("wait_seconds"), DEFAULT_WAIT_S)
                 if cho > 0:
                     kq["result"] = await ket_qua(kq["id"], kq["after_id"], cho)
         else:
             kq = await ket_qua(str(a.get("id") or ""), _so(a.get("after_id"), 0),
-                               _so(a.get("wait_seconds"), CHO_MAC_DINH))
+                               _so(a.get("wait_seconds"), DEFAULT_WAIT_S))
     except Exception as e:  # noqa: BLE001 - lỗi phải về tới AI bên ngoài, không làm sập hub
         return f"ERROR: {type(e).__name__}: {e}"
     if not kq.get("ok"):
