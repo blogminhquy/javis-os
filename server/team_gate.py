@@ -180,9 +180,13 @@ def _trim(args: Any) -> Any:
 
 def decide(g: Gate, kind: str, name: str, args: Any, label: str) -> tuple:
     """(True, "") when the owner approved this exact call for this step (the approval's fingerprint is consumed now, so
-    the effect can never happen twice), else (False, note) and the call is recorded for the approval card."""
+    the effect can never happen twice), or approved it as a read for this whole job (`job_wide_read`), else
+    (False, note) and the call is recorded for the approval card."""
     fp = team_approval.fingerprint(kind, name, args)
     aid = g.store.consume_fingerprint(g.step_id, fp) if (g.store is not None and g.step_id) else None
+    if not aid and g.store is not None and g.task_id and job_wide_read(kind, name, args):
+        # A read the owner approved in another step (or earlier in this one) of the same job: no new card.
+        aid = g.store.reuse_job_read(g.team_id, g.task_id, fp, g.step_id)
     with g.lock:
         if aid:
             g.passed.append({"fp": fp, "approval_id": aid, "kind": kind, "name": name})
@@ -307,7 +311,37 @@ def _native_args(tool: str, inp: dict) -> Any:
     background flag vary between runs of the same command)."""
     if tool in SHELL_TOOLS:
         return {"command": str((inp or {}).get("command") or "")}
+    if tool == "WebFetch":
+        # Issue 1950: the question asked about a page changes from one step to the next, the page fetched does not.
+        return {"url": str((inp or {}).get("url") or "")}
     return {k: v for k, v in (inp or {}).items() if k not in ("description",)}
+
+
+# Issue 1950: words in an address that may make a GET act (a bot's sendMessage, a delete link, a key in the query).
+# Only a fetch of an address with none of them is approved for the whole job. Matching is on the lower-cased path and
+# query; a false match only means the approval stays bound to its step, as before.
+_ACTION_WORDS = ("bot", "send", "token", "webhook", "hook", "delete", "remove", "post", "publish", "order", "pay",
+                 "charge", "update", "create", "write", "upload", "submit", "key", "secret", "auth", "password",
+                 "login", "logout", "subscribe", "confirm", "approve", "cancel", "reset")
+
+
+def job_wide_read(kind: str, name: str, args: Any) -> bool:
+    """True for an outside call that only reads, so the owner's approval of it holds for every step of the same job
+    (issue 1950: a public page approved in one step was stopped again in the next). Only a native WebFetch of a plain
+    http(s) address qualifies: WebFetch only GETs. Every other call that reaches the gate (hub tools classed write or
+    danger, plugin tools above read-only, shell commands outside the read-only list, file writes, connector actions)
+    may act, so its approval stays bound to its step and is used once."""
+    if kind != "native" or name != "WebFetch" or not isinstance(args, dict):
+        return False
+    from urllib.parse import urlparse
+    try:
+        u = urlparse(str(args.get("url") or ""))
+    except Exception:  # noqa: BLE001
+        return False
+    if u.scheme not in ("http", "https") or not u.netloc or "@" in u.netloc:
+        return False
+    text = (u.path + "?" + u.query).lower()
+    return not any(w in text for w in _ACTION_WORDS)
 
 
 def is_native(tool: str) -> bool:

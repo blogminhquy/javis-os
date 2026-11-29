@@ -4499,8 +4499,11 @@ class TeamRunner:
         blocked = list(((out.get("gate") or {}).get("blocked")) or [])
         req = (out.get("extra") or {}).get("approval_request")
         text = str(out.get("text") or "")
+        # Issue 1950: a plain read (team_gate.job_wide_read) is marked so its approval holds for the whole job.
         fps = [{"fp": b["fp"], "label": b.get("label") or b.get("name"),
-                "call": self._call_text(b.get("kind") or "hub", b.get("name") or "", b.get("args"))} for b in blocked]
+                "call": self._call_text(b.get("kind") or "hub", b.get("name") or "", b.get("args")),
+                "job_wide": team_gate.job_wide_read(b.get("kind") or "hub", b.get("name") or "", b.get("args"))}
+               for b in blocked]
         if req:
             for a in req.get("actions") or []:
                 tool = a["tool"]
@@ -4517,7 +4520,8 @@ class TeamRunner:
                 fp = team_approval.fingerprint(kind, tool, args)
                 if not any(f["fp"] == fp for f in fps):
                     label = team_gate.native_label(tool, a.get("args") or {}) if kind == "native" else tool
-                    fps.append({"fp": fp, "label": label, "call": self._call_text(kind, tool, args)})
+                    fps.append({"fp": fp, "label": label, "call": self._call_text(kind, tool, args),
+                                "job_wide": team_gate.job_wide_read(kind, tool, args)})
             return {"kind": "action" if fps else "plan", "title": req["title"], "action": req["action"],
                     "scope": req.get("scope", ""), "impact": req.get("impact", ""), "evidence": req.get("evidence", []),
                     "deadline_at": req.get("deadline_at"), "fingerprints": fps[:team_gate.MAX_BLOCKED]}
