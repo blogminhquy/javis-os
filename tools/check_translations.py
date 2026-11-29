@@ -36,16 +36,18 @@ LANGS = [
     ("es", "🇪🇸", "Español"), ("ja", "🇯🇵", "日本語"), ("hi", "🇮🇳", "हिन्दी"),
     ("pt-BR", "🇧🇷", "Português"), ("ko", "🇰🇷", "한국어"), ("ru", "🇷🇺", "Русский"),
     ("de", "🇩🇪", "Deutsch"), ("fr", "🇫🇷", "Français"), ("id", "🇮🇩", "Bahasa Indonesia"),
+    ("tr", "🇹🇷", "Türkçe"),
 ]
 # Flag image per language (docs/assets/flags/<cc>.svg). Emoji flags show as two letters on
 # Windows, so the README also carries a row of real images.
 FLAG_FILE = {"en": "gb", "vi": "vn", "zh": "cn", "es": "es", "ja": "jp", "hi": "in", "pt-BR": "br",
-             "ko": "kr", "ru": "ru", "de": "de", "fr": "fr", "id": "id"}
+             "ko": "kr", "ru": "ru", "de": "de", "fr": "fr", "id": "id", "tr": "tr"}
 FLAG_LABEL = {
     "en": "Available in {n} languages", "vi": "Có {n} thứ tiếng", "zh": "提供 {n} 种语言",
     "es": "Disponible en {n} idiomas", "ja": "{n} 言語で読めます", "hi": "{n} भाषाओं में उपलब्ध",
     "pt-BR": "Disponível em {n} idiomas", "ko": "{n}개 언어로 제공", "ru": "Доступно на {n} языках",
     "de": "In {n} Sprachen verfügbar", "fr": "Disponible en {n} langues", "id": "Tersedia dalam {n} bahasa",
+    "tr": "{n} dilde mevcut",
 }
 FLAGS_START, FLAGS_END = "<!-- flags:start -->", "<!-- flags:end -->"
 FLAGS_BLOCK = re.compile(re.escape(FLAGS_START) + r".*?" + re.escape(FLAGS_END), re.S)

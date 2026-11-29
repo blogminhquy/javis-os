@@ -1,4 +1,4 @@
-<!-- translated-from: README.md sha256:d7d870231c71 -->
+<!-- translated-from: README.md sha256:99109aa6e1cd -->
 <div align="center">
 
 <a href="https://javisos.com"><img src="../../assets/social-preview.png" width="100%" alt="Javis OS: Yapay Zekâ İş Gücünüz. En iyi yapay zekâyı asla kaçırmayın. Açık kaynaklı, kendi sunucunuzda barındırılan, javisos.com"></a>
@@ -20,7 +20,7 @@ Javis OS; **Claude, ChatGPT, Gemini, Grok** ve seçtiğiniz modelleri kendi maki
 
 <!-- flags:start -->
 <p align="center">
-<b>🌐 13 dilde kullanılabilir</b><br><br>
+<b>🌐 13 dilde mevcut</b><br><br>
 <a href="../../../README.md"><img src="../../assets/flags/gb.svg" width="30" alt="English" title="English"></a>
 <a href="../vi/README.md"><img src="../../assets/flags/vn.svg" width="30" alt="Tiếng Việt" title="Tiếng Việt"></a>
 <a href="../zh/README.md"><img src="../../assets/flags/cn.svg" width="30" alt="简体中文" title="简体中文"></a>
@@ -33,6 +33,7 @@ Javis OS; **Claude, ChatGPT, Gemini, Grok** ve seçtiğiniz modelleri kendi maki
 <a href="../de/README.md"><img src="../../assets/flags/de.svg" width="30" alt="Deutsch" title="Deutsch"></a>
 <a href="../fr/README.md"><img src="../../assets/flags/fr.svg" width="30" alt="Français" title="Français"></a>
 <a href="../id/README.md"><img src="../../assets/flags/id.svg" width="30" alt="Bahasa Indonesia" title="Bahasa Indonesia"></a>
+<img src="../../assets/flags/tr.svg" width="30" alt="Türkçe" title="Türkçe">
 </p>
 <!-- flags:end -->
 
@@ -102,7 +103,7 @@ Javis'te model, değiştirebileceğiniz bir parçadır. Oluşturduğunuz her şe
 Bunun size kazandırdıkları:
 
 - **Yeni bir model mi çıktı? Models sayfasından geçin ve devam edin.** Aynı belleği okur, aynı becerileri, ajanları ve iş akışlarını çalıştırır ve MCP Hub üzerinden aynı bağlantıları çağırır. Taşınacak veya yeniden kurulacak hiçbir şey yok.
-- **Aynı anda birden fazla beyin kullanın.** Sohbet için güçlü bir model, arka plan işleri için daha ucuz bir model, gizli notlar için yerel bir Ollama modeli — hepsi aynı beyin üzerinde çalışır.
+- **Aynı anda birden fazla beyin kullanın.** Sohbet için güçlü bir model, arka plan işleri için daha ucuz bir model, gizli notlar için yerel bir Ollama modeli: hepsi aynı beyin üzerinde çalışır.
 - **Javis olmadan da okunabilir.** Beyniniz bir markdown klasörüdür. Obsidian'da veya herhangi bir düzenleyicide açın. Javis yarın ortadan kaybolsa bile bilginiz düz metin olarak hâlâ orada olur.
 - **Sürümlenmiş ve taşınabilir.** Her öğrenme adımı tek dokunuşla geri alabileceğiniz bir git commit'idir ve tüm beyin dizüstü bilgisayarınız ile VPS'iniz arasında paylaşılan kendi özel GitHub deponuza eşitlenebilir.
 - **Verileriniz kendi donanımınızda kalır.** Arada bir Javis bulutu yoktur. Bir istek yalnızca onun için seçtiğiniz model sağlayıcısına gider ve yerel bir Ollama modeliyle makinenizden asla çıkmaz.
