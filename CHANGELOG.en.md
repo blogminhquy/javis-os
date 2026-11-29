@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.665.0] - 2026-11-29
+### Improved
+- **ChatGPT picks up Javis results that finished after it stopped waiting.** The next time ChatGPT (or any AI connected through Javis Gate) calls any Javis tool, the unread results come along with it, so the owner no longer has to type "check Javis results".
+
 ## [0.664.3] - 2026-11-29
 ### Fixed
 - **Large brains sync to GitHub again instead of stopping after 30 seconds.** Git steps that walk the whole folder now get up to 15 minutes, so the first sync of a brain with many files finishes. If a step still runs out of time, the error says which one and what to do.

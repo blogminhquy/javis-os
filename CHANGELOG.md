@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.665.0] - 2026-11-29
+### Cải thiện
+- **ChatGPT tự nhận kết quả Javis làm xong lúc nó đã thôi chờ.** Lần tới ChatGPT (hay AI nào nối qua Javis Gate) gọi bất kỳ công cụ nào của Javis, kết quả còn chưa đọc tự đi kèm, nên chủ không cần nhắn đúng câu "xem kết quả Javis" nữa.
+
 ## [0.664.3] - 2026-11-29
 ### Sửa lỗi
 - **Đồng bộ brain lớn với GitHub không còn bị cắt sau 30 giây.** Các bước git chạy cả cây thư mục nay có tới 15 phút, nên lần đồng bộ đầu của brain nhiều file chạy xong được. Nếu vẫn quá giờ, lỗi nói rõ bước nào và cần làm gì.
