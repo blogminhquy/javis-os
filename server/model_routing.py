@@ -31,6 +31,18 @@ import config as cfgmod
 LEVELS = ("off", "low", "medium", "high", "xhigh", "ultra")
 ROUTING_VERSION = 1
 OFF_PROFILE = {"model": "", "reasoning": "off"}
+# The level a card, the main chat and the background model run at when nobody picked one (owner, 29/11/2026: "các mức
+# suy luận mặc định để high ... người dùng khi đấu vào thường bị để off nên kết quả trả ra khá tệ"). Before this every
+# new card started at "off", which most people never changed. "off" stays a valid choice; it is only no longer the
+# default. A model without reasoning levels still runs as "off" (nearest_effort).
+DEFAULT_LEVEL = "high"
+# raise_default_reasoning() runs once per settings file; this records that it did.
+REASONING_DEFAULT_VERSION = 1
+
+
+def level_or_default(value) -> str:
+    """A stored level, or DEFAULT_LEVEL when it is missing or unknown."""
+    return value if value in LEVELS else DEFAULT_LEVEL
 
 
 # ---------------------------------------------------------------- effort
@@ -98,7 +110,7 @@ def main_provider(m: dict) -> str:
 
 def default_profile(m: dict, provider: str) -> dict:
     d = ((m or {}).get("defaults") or {}).get(provider) or {}
-    return {"model": str(d.get("model") or ""), "reasoning": d.get("reasoning") if d.get("reasoning") in LEVELS else "off"}
+    return {"model": str(d.get("model") or ""), "reasoning": level_or_default(d.get("reasoning"))}
 
 
 def profile(m: dict, provider: str) -> dict:
@@ -106,12 +118,10 @@ def profile(m: dict, provider: str) -> dict:
     (when it is MAIN) or to the provider's starting config."""
     p = ((m or {}).get("profiles") or {}).get(provider)
     if isinstance(p, dict):
-        return {"model": str(p.get("model") or ""),
-                "reasoning": p.get("reasoning") if p.get("reasoning") in LEVELS else "off"}
+        return {"model": str(p.get("model") or ""), "reasoning": level_or_default(p.get("reasoning"))}
     lm = _legacy_main(m)
     if lm["provider"] == provider:
-        r = m.get("reasoning")
-        return {"model": lm["model"], "reasoning": r if r in LEVELS else "off"}
+        return {"model": lm["model"], "reasoning": level_or_default(m.get("reasoning"))}
     return default_profile(m, provider)
 
 
@@ -130,7 +140,7 @@ def set_profile(m: dict, provider: str, model=None, reasoning=None) -> None:
     if model is not None:
         cur["model"] = str(model or "")
     if reasoning is not None:
-        cur["reasoning"] = reasoning if reasoning in LEVELS else "off"
+        cur["reasoning"] = level_or_default(reasoning)
     m.setdefault("profiles", {})[provider] = cur
     if main_provider(m) == provider:
         sync_main(m)
@@ -359,8 +369,7 @@ def background_spec(m: dict, tier: str = "mid") -> dict:
     `tier` only matters on Automatic: which of the two picks to run (see TIERS)."""
     m = m or {}
     aux = m.get("auxiliary") or {}
-    r = aux.get("reasoning")
-    r = r if r in LEVELS else "off"
+    r = level_or_default(aux.get("reasoning"))
     if background_auto(m):
         prov = main_provider(m) or "anthropic-cli"
         picks = background_picks(m, prov)
@@ -495,10 +504,9 @@ def migrate(m: dict, *, connected_ids, defaults: dict, key_fields: dict, telegra
     dfl = m.setdefault("defaults", {})
     for p, d in (defaults or {}).items():
         dfl.setdefault(p, {"model": str((d or {}).get("model") or ""),
-                           "reasoning": (d or {}).get("reasoning") if (d or {}).get("reasoning") in LEVELS else "off"})
+                           "reasoning": level_or_default((d or {}).get("reasoning"))})
     prof = m.setdefault("profiles", {})
-    r = m.get("reasoning")
-    prof.setdefault(main_p, {"model": lm["model"], "reasoning": r if r in LEVELS else "off"})
+    prof.setdefault(main_p, {"model": lm["model"], "reasoning": level_or_default(m.get("reasoning"))})
     for p in o[1:]:
         prof.setdefault(p, default_profile(m, p))
     # API keys become account 1 of their card (stable id, so a second run never duplicates them).
@@ -515,7 +523,7 @@ def migrate(m: dict, *, connected_ids, defaults: dict, key_fields: dict, telegra
         d = default_profile(m, o[0])
         aux.update({"provider": o[0], "model": d["model"], "reasoning": d["reasoning"]})
     elif aux.get("reasoning") not in LEVELS:
-        aux["reasoning"] = "off"
+        aux["reasoning"] = DEFAULT_LEVEL
     # The shared Telegram pin becomes a pin of every Telegram chat Javis knows, then goes away.
     tg = m.get("telegram") or {}
     if tg.get("provider"):
@@ -524,4 +532,30 @@ def migrate(m: dict, *, connected_ids, defaults: dict, key_fields: dict, telegra
         m["telegram"] = {"provider": "", "model": ""}
     m["routing_version"] = ROUTING_VERSION
     sync_main(m)
+    return True
+
+
+def raise_default_reasoning(m: dict) -> bool:
+    """One-time raise of every "off" or missing level the old default left behind to DEFAULT_LEVEL (owner, 29/11/2026:
+    "Nâng off lên High"). Covers the main chat, each card's profile and starting config, the background model and Javis
+    Core. Explicit other levels ("low", "medium"...) are kept. A chat's own chip, an assistant chat's pin and an
+    assistant's own level are choices made in that place and are left alone. Runs once: after it, "off" chosen again
+    on the Models page stays "off". Returns True when it changed something (the version mark counts)."""
+    m = m if isinstance(m, dict) else {}
+    if int(m.get("reasoning_default_version") or 0) >= REASONING_DEFAULT_VERSION:
+        return False
+
+    def lift(d: dict, key: str = "reasoning") -> None:
+        if isinstance(d, dict) and (d.get(key) == "off" or d.get(key) not in LEVELS):
+            d[key] = DEFAULT_LEVEL
+
+    lift(m)
+    for section in ("profiles", "defaults"):
+        for entry in (m.get(section) or {}).values():
+            lift(entry)
+    if isinstance(m.get("auxiliary"), dict):
+        lift(m["auxiliary"])
+    if m.get("core_reasoning") == "off":
+        m["core_reasoning"] = DEFAULT_LEVEL
+    m["reasoning_default_version"] = REASONING_DEFAULT_VERSION
     return True

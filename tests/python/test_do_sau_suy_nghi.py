@@ -277,10 +277,12 @@ check("CANARY: chỉ đường lui của Claude Code còn gọi bảng từ kho�
 
 
 # ---- 7. Lọc giá trị ----
-check("giá trị lạ bị hạ về off", srv._reasoning_level({"reasoning": "bay-ba"}) == "off")
+# 29/11/2026 (owner): an unknown or missing level means the default level, "high", no longer "off".
+check("an unknown level falls back to the default (high)", srv._reasoning_level({"reasoning": "bay-ba"}) == "high")
 check("nấc mới KHÔNG bị hạ về off", srv._reasoning_level({"reasoning": "ultra"}) == "ultra")
-check("thiếu config -> off", srv._reasoning_level({}) == "off")
-check("config None -> off", srv._reasoning_level(None) == "off")
+check("no config -> high", srv._reasoning_level({}) == "high")
+check("config None -> high", srv._reasoning_level(None) == "high")
+check("off chosen explicitly stays off", srv._reasoning_level({"reasoning": "off"}) == "off")
 
 # ---- 8. Giao diện phải khớp server ----
 # 0.351.0: the Models page's Effort chips mount the composer's slider, so the slider file owns the scale there.

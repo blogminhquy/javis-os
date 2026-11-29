@@ -29,7 +29,7 @@
     return { supported: false, note: "fast.none" };
   }
   // FAST_NOTE_END
-  let state = { providers: [], main: { provider: "", model: "" }, reasoning: "off", fast: false, defaults: {} };
+  let state = { providers: [], main: { provider: "", model: "" }, reasoning: "high", fast: false, defaults: {} };
   let agentEff = null;   // { slug, level } while the chat in front is an assistant's (0.193.0)
   let sessionPin = null;   // {provider, model} phiên đang mở đã ghim; null = theo mặc định chung
   let pinBroken = false;   // phiên có ghim nhưng ghim HỎNG (provider mất key) - server đang chạy mặc định chung
@@ -128,7 +128,7 @@
       const m = s.model || {};
       state.providers = m.providers || [];
       state.main = m.main || { provider: "anthropic-cli", model: "" };
-      state.reasoning = m.reasoning || "off";
+      state.reasoning = m.reasoning || "high";
       state.fast = m.fast === true;
       state.defaults = (m.routing || {}).defaults || {};
     } catch (e) {}

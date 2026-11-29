@@ -52,9 +52,10 @@ check("team Done / Delete use the same marks, Delete all asks first",
 
 // ---- reasoning and private chat ----
 const st = read("studio.js");
-check("the assistant editor has a reasoning select, medium by default, saved with the form",
-  st.includes('const curReason = (a && a.reasoning) || "medium";') && st.includes('<select id="agReasoning">')
-  && st.includes('reasoning: (box.querySelector("#agReasoning") || {}).value || "medium",'));
+// 29/11/2026 (owner): every default level is high, assistants included (medium before).
+check("the assistant editor has a reasoning select, high by default, saved with the form",
+  st.includes('const curReason = (a && a.reasoning) || "high";') && st.includes('<select id="agReasoning">')
+  && st.includes('reasoning: (box.querySelector("#agReasoning") || {}).value || "high",'));
 check("from a team the editor has Message privately", st.includes("opts.chatButton && a && a.slug") &&
   tj.includes("St.editAgent({ slug: slug }, { chatButton: true,") && tj.includes('data-agent-chat="'));
 const mp = read("model-picker.js");

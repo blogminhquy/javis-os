@@ -111,7 +111,10 @@ async def _chuong(owner_chat, text, **kw):
 main._bo_vao_hom_thu = _chuong
 
 # OpenRouter is a connected card with two models, so the Gate can pin one and the turn can really run on it.
-main.cfgmod.update_settings({"model": {"openrouter_key": "test-key",
+# The card's own level is set to "off" on purpose: the default level is "high" since 29/11/2026, and the check below
+# needs a chat level that sends no reasoning field, so a one-message effort that leaked would show.
+main.cfgmod.update_settings({"model": {"openrouter_key": "test-key", "reasoning": "off",
+                                       "profiles": {"openrouter": {"model": "", "reasoning": "off"}},
                                        "catalog": {"openrouter": ["test-model", "test-model-2"]}}})
 CAI_DAT_TRUOC = json.dumps(main.cfgmod.read_settings().get("model", {}), sort_keys=True)
 

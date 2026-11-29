@@ -409,6 +409,8 @@ Tăng lên để model động não kỹ hơn trước khi trả lời: chính x
 
 Mỗi thẻ nhớ mức riêng đi cùng model của nó. Effort của thẻ MAIN là mức hiện trên chip Effort ở khung chat, đổi ở chỗ nào thì chỗ kia đổi theo. Trợ lý (agent) nào có mức riêng thì giữ mức của nó.
 
+**Mặc định là High** (từ 29/11/2026): thẻ mới đấu vào, chat chính, việc nền, Javis Core và trợ lý chưa chọn mức đều chạy ở High. Trước đó mặc định là Off (trợ lý là Medium), nên nhiều người chưa từng mở chip này nhận câu trả lời kém. Lần cập nhật đó nâng một lần mọi mức Off đang lưu lên High; sau đó bạn chọn lại Off thì Javis giữ nguyên. Model không có mức suy nghĩ thì vẫn chạy như Off.
+
 > **Ô Suy nghĩ chung đã bỏ ở 0.351.0.** Trước đó khối **◆ Suy nghĩ** có 4 nút Tắt, Thấp, Vừa, Cao áp cho mọi engine cùng lúc. Nay mỗi nhà một mức, nên đổi MAIN sang nhà khác không còn kéo theo một mức không hợp với model mới.
 
 Vài điều cần biết:
