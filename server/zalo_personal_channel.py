@@ -165,7 +165,11 @@ async def _goi(conn: dict, tool: str, args: dict) -> Any:
     spec = mcp_client._conn_spec(conn)
     raw = await mcp_client.pool.call_tool(spec, tool, args or {})
     if isinstance(raw, str) and raw.startswith("ERROR:"):
-        raise RuntimeError(raw[6:].strip()[:300])
+        # javis-zalo prints why it exited LAST, after a long "[mcp] Config loaded: {...}" line. Cutting the first
+        # 300 characters kept the config line and threw the reason away, so the bot card read "...(non-fatal): No"
+        # instead of "Not logged in" (2026-11-29). Drop the config line and keep the tail when it is long.
+        msg = _DONG_CAU_HINH.sub("", raw[6:].strip()).strip()
+        raise RuntimeError(msg if len(msg) <= 1200 else msg[:300] + " ... " + msg[-900:])
     return _json_cua(raw)
 
 
@@ -1248,7 +1252,7 @@ _LOI_ZALO = (
      "Zalo closed Javis's session because this account was just opened somewhere else: Zalo Web in a "
      "browser (chat.zalo.me) or another Javis machine signed in to the same account. An account keeps only "
      "one such session. Close the other one; Javis reconnects by itself in about 2 minutes."),
-    (re.compile(r"auto-login failed|re-login retry failed|re-login failed", re.I),
+    (re.compile(r"auto-login failed|re-login retry failed|re-login failed|not logged in", re.I),
      "Phiên đăng nhập Zalo của tài khoản này đã hết hạn hoặc bị đăng xuất. Vào trang Kết nối, đăng nhập "
      "lại Zalo bằng mã QR.",
      "This account's Zalo sign-in has expired or was signed out. Go to the Connections page and sign in "
