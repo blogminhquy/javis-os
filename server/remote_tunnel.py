@@ -352,11 +352,22 @@ def find_tailscale() -> str:
     return ""
 
 
+def _ts_env() -> dict:
+    """Environment for every `tailscale` call (#1921).
+
+    On macOS the standalone app's binary (/Applications/Tailscale.app/Contents/MacOS/Tailscale) only acts as the CLI
+    when started from a terminal or with TAILSCALE_BE_CLI=1. Under launchd (Javis's LaunchAgent) it tries to open the
+    GUI instead, prints "The Tailscale GUI failed to start" and no JSON, so the card showed "not signed in" while
+    Tailscale was running. Every other tailscale binary ignores the variable."""
+    return {**os.environ, "TAILSCALE_BE_CLI": "1"}
+
+
 def _ts_run(binary: str, args, timeout: float = 15):
     """(returncode, output). returncode is None when the command was still running at `timeout`."""
     try:
         r = subprocess.run([binary, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=timeout, stdin=subprocess.DEVNULL, creationflags=winproc.no_window())
+                           timeout=timeout, stdin=subprocess.DEVNULL, env=_ts_env(),
+                           creationflags=winproc.no_window())
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired as e:
         # Partial output is always bytes here, whatever text= says.
