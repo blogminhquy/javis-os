@@ -8024,5 +8024,9 @@
   "noti.m_settings_d": "Which kinds ring, which stay quiet",
   "noti.empty_title": "Nothing new",
   "noti.empty_all": "The bell will tell you when something comes in.",
-  "noti.empty_cat": "Nothing here right now."
+  "noti.empty_cat": "Nothing here right now.",
+  "noti.m_updates": "Changelog",
+  "noti.m_updates_d": "What each Javis version brought",
+  "noti.refresh_l": "Refresh",
+  "noti.push_test_hint": "Send a test notification to every device"
 }

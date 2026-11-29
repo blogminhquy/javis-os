@@ -273,6 +273,9 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   đề và mô tả, mỗi phần tới hai dòng, chạy hết bề ngang; không ô icon to, không cột giờ bên phải. Việc phụ (đã đọc, có
   ích, không cần báo, xoá) nằm trong nút ⋯; tin cần bạn có nút chính trên thẻ. Tin Javis Core lọc bớt và cài đặt bộ lọc
   ở cuối menu lọc. "Đọc hết" đọc đúng loại đang xem. Mẫu ở `dashboard/bell-panel.js`.
+- **Thông báo đẩy trong chuông là một dòng có công tắc** (chủ chốt 30/11/2026: "gọn, ít nút, checkbox được thì loại, chiếm ít
+  diện tích"). Gửi thử và báo mỗi câu trả lời nằm trong "Cài đặt bộ lọc" (tuỳ chọn ẩn nội dung bị bỏ, chỉ còn hiện cho ai đang bật để tắt đi); làm mới là biểu tượng cạnh nút đóng,
+  nhật ký cập nhật ở cuối menu lọc. Đáy chuông không còn hàng nút nào khác.
 - **Tạo động lực:** trang Nhiệm vụ có chuỗi ngày, sao, gợi ý việc khi trống (kiểu trò chơi, 04/11).
 
 ## 9. Trang HTML của gói trong Javis Store

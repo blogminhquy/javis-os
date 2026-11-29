@@ -478,10 +478,6 @@ button, input, select, textarea { font-family: inherit; }
 /* What Javis Core learned from feedback, or what "Read all" did, shown once above the list. */
 .noti-flash { margin: 8px 4px; padding: 9px 11px; border-radius: 10px; font-size: 13.5px; line-height: 1.5;
   color: var(--text2); background: var(--surface-2); }
-.noti-push-hide { display: flex; align-items: center; gap: 8px; flex-basis: 100%; margin-top: 8px; font-size: 13px;
-  color: var(--text2); cursor: pointer; }
-.noti-push-hide[hidden] { display: none; }
-@media (pointer: coarse) { .noti-push-hide { font-size: 15px; } }
 .noti-loading { padding: 30px 18px; color: var(--text3); text-align: center; font-size: 14px; line-height: 1.6; }
 .noti-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 36px 18px 40px; color: var(--text2);
   text-align: center; font-size: 14.5px; line-height: 1.5; }
@@ -489,10 +485,6 @@ button, input, select, textarea { font-family: inherit; }
 .noti-empty-ic { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 22px; color: var(--green);
   background: color-mix(in srgb, var(--green) 14%, transparent); }
 .noti-empty-ic svg { width: 30px; height: 30px; }
-.noti-foot {
-  flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
-  padding: 10px 12px; border-top: 1px solid var(--hairline);
-}
 /* 0.403.0: Javis Core as the notification commander: its quiet notices and its settings (now in the filter menu). */
 .noti-why { display: inline-block; margin: 8px 8px 0 0; padding: 2px 7px; border-radius: 6px; font-size: 12px;
   color: var(--text3); background: var(--surface-2); }
@@ -524,14 +516,33 @@ button, input, select, textarea { font-family: inherit; }
 }
 @media (prefers-reduced-motion: reduce) { .noti-menu, .noti-pop { animation: none; } }
 /* Công tắc thông báo đẩy - nằm ngay trên chân panel, thấy được lúc đang đọc thư. */
+/* Push: one row, one switch (owner, 2026-11-30: "gọn, ít nút, bỏ checkbox"). */
 .noti-push {
-  flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  padding: 10px 12px; border-top: 1px solid var(--hairline); background: var(--surface-1);
+  flex: 0 0 auto; display: flex; align-items: center; gap: 12px;
+  padding: 10px 16px 10px 18px; border-top: 1px solid var(--hairline); background: var(--surface-1);
 }
-.noti-push-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.noti-push-title { color: var(--text); font-size: 12.5px; font-weight: 600; }
-.noti-push-note { color: var(--text3); font-size: 11px; line-height: 1.4; }
-.noti-push-note.loi { color: var(--warn-ink); }
+.noti-push[hidden] { display: none; }
+.noti-push-ic { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px;
+  color: var(--accent-ink); background: var(--accent-wash); }
+.noti-push-ic svg { width: 16px; height: 16px; }
+.noti-push-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.noti-push-title { color: var(--text); font-size: 14.5px; font-weight: 600; }
+.noti-push-note { color: var(--text3); font-size: 13px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.noti-push-note.loi { color: var(--warn-ink); white-space: normal; }
+.noti-switch { flex: none; position: relative; width: 46px; height: 28px; padding: 0; border: 0; border-radius: 999px;
+  background: var(--border); cursor: pointer; transition: background .2s; }
+.noti-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--bg2); box-shadow: var(--shadow-1); transition: transform .2s; }
+.noti-switch[aria-checked="true"] { background: var(--green); }
+.noti-switch[aria-checked="true"]::after { transform: translateX(18px); }
+.noti-switch[hidden] { display: none; }
+.noti-switch:disabled { opacity: .6; }
+.noti-switch:focus-visible, .noti-refresh:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.noti-refresh svg { width: 18px; height: 18px; }
+.noti-push-test-note { font-weight: 400; color: var(--text2); }
+.noti-fg .noti-text-btn { flex: none; white-space: nowrap; }
+.noti-push-test-note.loi { color: var(--warn-ink); }
+@media (prefers-reduced-motion: reduce) { .noti-switch, .noti-switch::after { transition: none; } }
 @media (min-width: 861px) and (max-width: 1180px) {
   .ws-date { display: none; }
 }

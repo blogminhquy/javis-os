@@ -8024,5 +8024,9 @@
   "noti.m_settings_d": "Loại nào báo, loại nào im",
   "noti.empty_title": "Không còn gì mới",
   "noti.empty_all": "Có tin mới, chuông sẽ báo bạn.",
-  "noti.empty_cat": "Mục này đang trống."
+  "noti.empty_cat": "Mục này đang trống.",
+  "noti.m_updates": "Nhật ký cập nhật",
+  "noti.m_updates_d": "Javis có gì mới qua từng bản",
+  "noti.refresh_l": "Làm mới",
+  "noti.push_test_hint": "Gửi một thông báo thử tới mọi thiết bị"
 }

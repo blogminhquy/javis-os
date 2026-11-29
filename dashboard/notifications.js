@@ -406,7 +406,8 @@
   // What bell-panel.js draws with (it loads lazily, nap-cham.js group "bellpanel").
   var PANEL = { state: state, esc: esc, thoiGian: thoiGian, plainLinks: plainLinks, dongPhu: dongPhu, chuaDoc: chuaDoc,
     catOf: catOf, unreadOf: unreadOf, moThu: moThu, openItem: openItem, readInboxItem: readInboxItem, markRead: markRead, anTin: anTin,
-    xoaThu: xoaThu, guiPhanHoi: guiPhanHoi, setFilter: setFilter, setView: setView, render: function () { render(); } };
+    xoaThu: xoaThu, guiPhanHoi: guiPhanHoi, setFilter: setFilter, setView: setView, openUpdates: openUpdates,
+    render: function () { render(); } };
 
   function render() {
     var trigger = byId("notificationTrigger");
@@ -483,70 +484,34 @@
   // `loi`: thông báo vừa hỏng thì GIỮ NGUYÊN lý do trên màn hình. Bản đầu vẽ lại dòng ghi
   // chú mặc định ngay sau khi báo lỗi, nên người dùng bấm "Bật" thấy y hệt như chưa bấm -
   // không rõ là chưa chạy, đang chạy, hay đã hỏng.
+  // The push row is one switch (owner, 2026-11-30). Its note says the state: on here and how many devices get it (naming
+  // a failing one), off, or why this browser cannot push at all. Send test and the two options are in the filter
+  // settings (bell-panel.js).
   async function veNutPush(loi) {
-    var hop = byId("notificationPush"), nut = byId("notificationPushToggle");
-    var ghi = byId("notificationPushNote"), thu = byId("notificationPushTest");
+    var hop = byId("notificationPush"), nut = byId("notificationPushToggle"), ghi = byId("notificationPushNote");
     if (!hop || !nut || !window.JavisPush) return;
     hop.hidden = false;
     if (!JavisPush.batDuoc()) {
-      // Không bấm được thì nói LÝ DO. Một cái nút bấm mãi không lên còn tệ hơn không có nút.
-      nut.hidden = true; if (thu) thu.hidden = true;
+      nut.hidden = true;
       if (ghi) ghi.textContent = loi || JavisPush.lyDo();
       return;
     }
     nut.hidden = false;
     var on = await JavisPush.dangBat();
-    // 0.187.0: privacy of the push preview (the setting is per account, on the server).
-    var anRow = byId("notificationPushHideRow"), an = byId("notificationPushHide");
-    if (anRow && an) {
-      anRow.hidden = !on;
-      if (!an.dataset.wired) {
-        an.dataset.wired = "1";
-        try { var st = await (await fetch("/settings")).json();   /* shares the start-up read (fetch-gop.js); a save clears it */ an.checked = !!(st.push && st.push.preview === "hidden"); } catch (e) {}
-        an.addEventListener("change", function () {
-          var f = new FormData(); f.append("section", "push"); f.append("data", JSON.stringify({ preview: an.checked ? "hidden" : "full" }));
-          fetch("/settings", { method: "POST", body: f }).catch(function () {});
-        });
-      }
-    }
-    // 2026-11-17: "notify every answer" - every dashboard answer rings when the owner is not looking at that chat.
-    var moiRow = byId("notificationPushEveryRow"), moi = byId("notificationPushEvery");
-    if (moiRow && moi) {
-      moiRow.hidden = !on;
-      if (!moi.dataset.wired) {
-        moi.dataset.wired = "1";
-        try { var st2 = await (await fetch("/settings")).json(); moi.checked = !!(st2.push && st2.push.turn_done === "all"); } catch (e) {}
-        moi.addEventListener("change", function () {
-          var f = new FormData(); f.append("section", "push"); f.append("data", JSON.stringify({ turn_done: moi.checked ? "all" : "long" }));
-          fetch("/settings", { method: "POST", body: f }).catch(function () {});
-        });
-      }
-    }
-    nut.textContent = on ? window.t("noti.push_off") : window.t("noti.push_on");
-    nut.classList.toggle("primary", !on);
-    if (thu) thu.hidden = !on;
-    if (ghi) ghi.textContent = loi || (on
-      ? window.t("noti.push_on_here")
-      : window.t("noti.push_note"));
+    nut.setAttribute("aria-checked", on ? "true" : "false");
+    nut.title = window.t(on ? "noti.push_off" : "noti.push_on");
+    if (ghi) ghi.textContent = loi || window.t(on ? "noti.push_on_here" : "noti.push_note");
     if (ghi) ghi.classList.toggle("loi", !!loi);
     if (loi || !on) return;
-    // Bật/tắt là việc của TỪNG máy, nên "đang bật ở đây" chưa trả lời được "máy kia có nhận
-    // không". Nói luôn số thiết bị máy chủ đang đẩy tới, và nêu đích danh máy nào đang hỏng.
     var tb = await JavisPush.thietBi();
     if (!ghi || !tb.length) return;
     var hong = tb.filter(function (x) { return x.lan_cuoi && !x.ok_lan_cuoi; });
-    if (hong.length) {
-      ghi.textContent = window.t("noti.push_dev_err", { count: tb.length, dv: hong[0].dich_vu,
-        loi: String(hong[0].loi_lan_cuoi || "").slice(0, 80) });
-      ghi.classList.add("loi");
-    } else {
-      ghi.textContent = window.t("noti.push_dev_ok", { count: tb.length });
-      ghi.classList.remove("loi");
-    }
+    ghi.textContent = hong.length ? window.t("noti.push_dev_err", { count: tb.length, dv: hong[0].dich_vu,
+      loi: String(hong[0].loi_lan_cuoi || "").slice(0, 80) }) : window.t("noti.push_dev_ok", { count: tb.length });
+    ghi.classList.toggle("loi", !!hong.length);
   }
   function gaNutPush() {
-    var nut = byId("notificationPushToggle"), ghi = byId("notificationPushNote");
-    var thu = byId("notificationPushTest");
+    var nut = byId("notificationPushToggle");
     if (nut) nut.addEventListener("click", async function () {
       if (!window.JavisPush) return;
       nut.disabled = true;
@@ -554,18 +519,6 @@
       var r = dangBat ? await JavisPush.tat() : await JavisPush.bat();
       nut.disabled = false;
       await veNutPush(r.ok ? "" : (r.error || window.t("noti.push_err")));
-    });
-    if (thu) thu.addEventListener("click", async function () {
-      thu.disabled = true;
-      var r = await JavisPush.thu();
-      thu.disabled = false;
-      if (!ghi) return;
-      // Nói rõ ĐỦ MẤY MÁY nhận được, chứ không phải "đã gửi" chung chung: gửi thử trên điện
-      // thoại mà chỉ máy tính kêu thì câu "đã gửi" là một câu đúng-nhưng-vô-dụng.
-      ghi.textContent = r.ok
-        ? window.t("noti.push_test_ok", { count: r.so || 1 })
-        : (r.error || window.t("noti.push_test_err"));
-      ghi.classList.toggle("loi", !r.ok);
     });
   }
 
@@ -582,8 +535,8 @@
     byId("notificationClose").addEventListener("click", closePanel);
     byId("notificationShade").addEventListener("click", closePanel);
     byId("notificationReadAll").addEventListener("click", markAll);
-    byId("notificationRefresh").addEventListener("click", function () { load(true); });
-    byId("notificationOpenUpdates").addEventListener("click", openUpdates);
+    var rf = byId("notificationRefresh");
+    if (rf) rf.addEventListener("click", function () { load(true); });
     gaNutPush();
     veNutPush();
     document.addEventListener("keydown", function (event) { if (event.key === "Escape") closePanel(); });
