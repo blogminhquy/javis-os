@@ -126,6 +126,42 @@ finally:
     turn_context.reset(tok)
 check("a reminder keeps its own turn", len(seen) == 1 and seen[0].get("kenh") == "reminder", seen)
 
+# A loop, and a webhook whose action is a workflow (review of 2026-11-29: both still ran with no turn).
+import self_improve  # noqa: E402
+
+seen.clear()
+loops = object.__new__(self_improve.LoopFeature)
+loops.lock = asyncio.Lock()
+loops.get_loop = lambda brain, slug: {"goal": "x", "mode": "full", "name": slug}
+loops.deps = type("D", (), {"brain_root": staticmethod(lambda b: str(VAULT))})()
+loops._running = None
+
+
+async def fake_inner(brain, slug, loop, reason):
+    seen.append(turn_context.current())
+    return {"ok": True}
+loops._run_cycle_inner = fake_inner
+asyncio.run(loops.run_cycle("brain", "kiem-don", "manual"))
+check("a loop cycle (even started with Run now) runs under a loop turn, never as the owner",
+      len(seen) == 1 and seen[0] and seen[0].get("kenh") == "loop" and not seen[0].get("la_chu"), seen)
+
+import main  # noqa: E402
+
+seen.clear()
+
+
+async def fake_workflow(*a, **k):
+    seen.append(turn_context.current())
+    yield {"type": "done", "result": "ok"}
+orig_wf = main.execute_workflow
+main.execute_workflow = fake_workflow
+try:
+    asyncio.run(main._webhook_run_workflow("brain", "don-moi", "Có đơn mới", "full"))
+finally:
+    main.execute_workflow = orig_wf
+check("a webhook workflow action runs under a background turn",
+      len(seen) == 1 and seen[0] and seen[0].get("kenh") == "background" and not seen[0].get("la_chu"), seen)
+
 if fails:
     print(f"\nFAIL - test_mine_owner_only: {len(fails)} failed")
     raise SystemExit(1)

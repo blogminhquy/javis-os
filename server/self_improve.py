@@ -70,6 +70,7 @@ from fastapi import APIRouter, Form, Query
 from claude_cli import claude_engine, cancel_all, _empty_mcp_file
 import aux_engine   # engine viec nen theo model phu nguoi dung chon
 import job_scorecard
+import turn_context
 import memory_control   # #1165: background writers are not stamped with a chat source
 import channel_context   # bóc khối JAVIS_* trước khi báo Telegram - kênh chữ, không phải web
 
@@ -964,7 +965,13 @@ class LoopFeature:
                     # Scored per loop (job_scorecard.py): its verify run is what tells a model that is too
                     # weak for THIS loop from one that is enough.
                     with job_scorecard.run(f"loop:{slug}@{brain}", "loop", str(loop.get("name") or slug)[:80]):
-                        return await self._run_cycle_inner(brain, slug, loop, reason)
+                        # A loop is background work, never the owner's chat, even when "Run now" starts it from the
+                        # dashboard: owner-only tools such as the Mine tab read the turn (29/11/2026).
+                        tok = turn_context.bind(turn_context.make("loop"))
+                        try:
+                            return await self._run_cycle_inner(brain, slug, loop, reason)
+                        finally:
+                            turn_context.reset(tok)
             finally:
                 self._running = None
 
