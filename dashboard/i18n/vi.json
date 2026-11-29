@@ -771,6 +771,7 @@
   "models.muse_base_ph": "Địa chỉ gateway, ví dụ http://127.0.0.1:8080",
   "models.muse_key_keep": "Khoá đã lưu, để trống nếu giữ",
   "models.muse_key_ph": "Khoá quản trị (lệnh muse info)",
+  "models.muse_models_ph": "Model khác, ví dụ muse-wonder-1.0 (cách nhau bằng dấu phẩy)",
   "models.muse_gw_note": "Cùng máy với Javis thì để trống. Docker cạnh Javis: http://muse:8080.",
   "models.muse_note": "Muse là AI của Meta ở muse.ai. Javis nối qua Muse Gateway, một chương trình chạy trên máy bạn, đăng nhập bằng cookie của từng tài khoản. Cookie nằm trong gateway, Javis không giữ. Muse không tự gọi công cụ nên Javis dạy nó gọi bằng chữ: làm được việc nền, nhưng có thể chậm và kém chắc hơn Claude hay ChatGPT. Đây là đường không chính thức, tài khoản dùng kiểu này có thể bị Muse khoá.",
   "models.muse_gw_down": "Không nối được Muse Gateway",

@@ -170,14 +170,39 @@ def _request(mcfg: dict, method: str, path: str, body=None, timeout: float = 90)
                                 f"{base(mcfg)} is not a Muse Gateway."))
 
 
+MAX_TYPED_MODELS = 10
+
+
+def parse_models(raw) -> tuple:
+    """Model names the owner typed on the Muse card (comma or line separated, or a list): (clean list, rejected).
+    The gateway may serve models it does not list on /v1/models (muse-wonder-1.0, #1945), so the card takes them."""
+    items = raw if isinstance(raw, (list, tuple)) else re.split(r"[,\n]", str(raw or ""))
+    out, bad = [], []
+    for x in items:
+        name = str(x or "").strip()
+        if not name:
+            continue
+        if not _MODEL_RE.match(name):
+            bad.append(name[:60])
+        elif name not in out:
+            out.append(name)
+    return out[:MAX_TYPED_MODELS], bad
+
+
+def typed_models(mcfg: dict) -> list:
+    return parse_models((mcfg or {}).get("muse_models") or [])[0]
+
+
 def models(mcfg: dict) -> list:
-    """Model ids the gateway lists on /v1/models, default first. Only the default when the list cannot be read."""
+    """Model ids the gateway lists on /v1/models, default first, then the names the owner typed on the card. Only the
+    default and the typed names when the list cannot be read."""
     try:
         data = (_request(mcfg, "GET", "/v1/models", timeout=20) or {}).get("data") or []
     except GatewayError:
         data = []
     ids = [str(x.get("id")) for x in data if isinstance(x, dict) and _MODEL_RE.match(str(x.get("id") or ""))]
-    return [MODEL] + sorted(set(ids) - {MODEL})
+    listed = [MODEL] + sorted(set(ids) - {MODEL})
+    return listed + [x for x in typed_models(mcfg) if x not in listed]
 
 
 def _q(aid: str) -> str:

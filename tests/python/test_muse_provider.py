@@ -339,6 +339,32 @@ s_txt = json.dumps(c.get("/settings").json(), ensure_ascii=False)
 check("/settings never returns the admin key or a cookie", KEY not in s_txt and "SECRET_ONE" not in s_txt)
 raw = (cfgmod.STATE_DIR / "settings.json").read_text(encoding="utf-8") if (cfgmod.STATE_DIR / "settings.json").is_file() else ""
 check("the key is encrypted on disk", raw and KEY not in raw)
+# Typed model names (#1945 follow-up): the gateway may serve a model it does not list, so the card takes names too.
+check("parse_models: comma or line separated, deduplicated, junk rejected",
+      muse.parse_models("muse-wonder-2, muse-1\nmuse-1,, bad name!") == (["muse-wonder-2", "muse-1"], ["bad name!"]))
+check("parse_models: at most MAX_TYPED_MODELS",
+      len(muse.parse_models([f"m{i}" for i in range(30)])[0]) == muse.MAX_TYPED_MODELS)
+r = c.post("/provider/muse/gateway", json={"base": GW, "models": "muse-wonder-2, bad name!"}).json()
+check("a junk model name is refused with its name", r.get("ok") is False and "bad name!" in r.get("error", ""), r)
+check("and nothing is saved", not cfgmod.read_settings()["model"].get("muse_models"))
+r = c.post("/provider/muse/gateway", json={"base": GW, "models": "muse-wonder-2, muse-1"}).json()
+saved = cfgmod.read_settings()["model"]
+check("typed model names are saved", r.get("ok") is True and saved.get("muse_models") == ["muse-wonder-2", "muse-1"],
+      saved.get("muse_models"))
+check("the key stays when only the model names change", saved.get("muse_key") == KEY)
+check("model list: gateway models first, then typed names, no duplicates",
+      muse.models(saved) == ["muse-1", "muse-wonder-1.0", "muse-wonder-2"], muse.models(saved))
+check("model list: typed names stay when the gateway cannot be read",
+      muse.models({**saved, "muse_base": "http://127.0.0.1:1"}) == ["muse-1", "muse-wonder-2"])
+pm = c.get("/provider/models?provider=muse&refresh=1").json()
+check("the picker gets the typed name", "muse-wonder-2" in (pm.get("models") or []), pm)
+view = next(p for p in main._providers_view(cfgmod.read_settings()) if p["id"] == "muse")
+check("the card shows the typed names in its box", view.get("muse_models") == ["muse-wonder-2", "muse-1"],
+      view.get("muse_models"))
+check("a typed name reaches the gateway as is", muse.model_name("muse-wonder-2") == "muse-wonder-2")
+c.post("/provider/muse/gateway", json={"base": GW, "models": ""})
+check("an empty box clears the typed names", cfgmod.read_settings()["model"].get("muse_models") == [])
+
 r = c.post("/provider/muse/gateway", json={"base": "http://127.0.0.1:1"}).json()
 check("a new address drops the old key (it never follows a new host)", cfgmod.read_settings()["model"].get("muse_key") == "")
 c.post("/provider/muse/gateway", json={"base": GW, "key": KEY})
