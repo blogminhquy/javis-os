@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.663.0] - 2026-11-29
+### Cải thiện
+- **Mức suy nghĩ mặc định giờ là High.** Thẻ model mới đấu vào, chat chính, việc nền, Javis Core và trợ lý chưa chọn mức đều nghĩ ở High, nên câu trả lời tốt hơn ngay từ đầu.
+- **Mức Off cũ được nâng lên High một lần.** Off trước đây phần lớn là mặc định chứ không phải bạn chọn. Muốn nhanh hơn thì chọn lại Off ở chip Effort, Javis sẽ giữ nguyên lựa chọn đó.
+
 ## [0.662.0] - 2026-11-29
 ### Thêm mới
 - **Chọn nhà cung cấp có sẵn trên trang Models.** Thẻ OpenAI Compatible và Claude Compatible có thêm ô chọn: Kimi Code, GLM Coding Plan, MiniMax, Qwen, xAI, Mistral, Cerebras, NVIDIA, Hugging Face và vài nhà khác. Chọn tên là địa chỉ tự điền, chỉ cần dán API key.
