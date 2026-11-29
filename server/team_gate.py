@@ -369,21 +369,43 @@ def native_check(gate_id: Optional[str], tool: str, inp: dict) -> tuple:
 
 PROTECT_MAX_FILES = 2000
 _PROTECT_SKIP = ("Javis", ".javis")
-# Issue 1950: inside .git only what can run code is watched (config, hooks, info/). The rest (index, refs, HEAD,
-# COMMIT_EDITMSG, packed-refs...) changes on every commit, and the server commits the brain on its own (auto-learn,
-# GitHub sync), so watching it stopped steps for changes nobody in the team made. Submodules (.git/modules/<x>/) follow
-# the same rule.
-_GIT_SKIP_DIRS = frozenset({"objects", "lfs", "logs", "refs", "rr-cache", "worktrees"})
-_GIT_WATCH_FILES = frozenset({"config", "config.worktree"})
+# Issue 1950: the server commits the brain on its own (auto-learn, GitHub sync), so files git rewrites on every commit
+# (index, HEAD, refs, logs, COMMIT_EDITMSG...) stopped steps for changes nobody in the team made. Those are left out.
+# Everything else in a git dir stays watched: config and hooks run code, and so can a planted `commondir` or `gitdir`
+# (git then reads config and hooks from the folder it names). The rule is "watch all, skip known noise", never the
+# other way round, so a file git learns to read tomorrow is watched by default. It applies to every git dir inside
+# .git: the main one, each submodule (.git/modules/<x>/) and each linked worktree (.git/worktrees/<x>/).
+_GIT_NOISE_DIRS = frozenset({"objects", "lfs", "logs", "refs", "rr-cache"})
+_GIT_NOISE_FILES = frozenset({
+    "index", "HEAD", "ORIG_HEAD", "FETCH_HEAD", "MERGE_HEAD", "MERGE_MSG", "MERGE_MODE", "MERGE_RR", "AUTO_MERGE",
+    "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "COMMIT_EDITMSG", "packed-refs", "description", "shallow",
+    "gc.log", "gc.pid"})
+_GIT_NESTED = ("modules", "worktrees")
+
+
+def _git_inner(parts: tuple) -> tuple:
+    """Path parts below `.git/` -> the parts below the innermost git dir they sit in (a submodule's or a worktree's)."""
+    i = 0
+    while len(parts) - i > 2 and parts[i] in _GIT_NESTED:
+        nested = parts[i]
+        i += 2
+        if nested == "worktrees":
+            break
+    return parts[i:]
+
+
+def _git_noise_dir(rel_parts: tuple) -> bool:
+    """rel_parts: a folder below `.git/`. True for objects/, refs/, logs/... directly in a git dir."""
+    inner = _git_inner(rel_parts)
+    return len(inner) == 1 and inner[0] in _GIT_NOISE_DIRS
 
 
 def _git_watched(rel_parts: tuple) -> bool:
-    """rel_parts: path parts below `.git/`. True for a file that can run or configure code."""
-    if not rel_parts:
+    """rel_parts: a file below `.git/`. False only for files git rewrites on every commit."""
+    inner = _git_inner(rel_parts)
+    if len(inner) == 1 and (inner[0] in _GIT_NOISE_FILES or inner[0].endswith(".lock")):
         return False
-    if "hooks" in rel_parts[:-1] or "info" in rel_parts[:-1]:
-        return True
-    return rel_parts[-1] in _GIT_WATCH_FILES
+    return True
 
 
 def _protected_files(root: Path) -> list:
@@ -399,9 +421,11 @@ def _protected_files(root: Path) -> list:
             is_git = name == ".git"
             for dp, dns, fns in os.walk(base):
                 rel = Path(dp).relative_to(root)
-                dns[:] = [d for d in dns if d not in ("node_modules", "__pycache__", "objects", "lfs", "logs")
-                          and not (rel == Path(".claude") and d == "skills")
-                          and not (is_git and d in _GIT_SKIP_DIRS)]
+                if is_git:
+                    dns[:] = [d for d in dns if not _git_noise_dir(rel.parts[1:] + (d,))]
+                else:
+                    dns[:] = [d for d in dns if d not in ("node_modules", "__pycache__", "objects", "lfs", "logs")
+                              and not (rel == Path(".claude") and d == "skills")]
                 for fn in fns:
                     if is_git and not _git_watched(rel.parts[1:] + (fn,)):
                         continue
