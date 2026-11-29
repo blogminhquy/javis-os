@@ -247,7 +247,7 @@
   var HOME_NETWORK = { messenger: "facebook" };   // a channel's own network: its chats keep the channel's logo
   function networkOf(c) {
     var n = String((c && c.network) || "").toLowerCase();
-    if (/^[a-z0-9][a-z0-9_.-]{0,31}$/.test(n)) return n;
+    if (/^[a-z][a-z0-9_]{0,29}$/.test(n)) return n;
     var k = chatKind(c);
     return k === "ig" || k === "igc" ? "instagram" : "";
   }

@@ -82,7 +82,7 @@
       // build) gets "Has phone": nearly every contact a customer leaves is a phone number.
       phone: r.phone === "1" || r.phone === true || r.contact === "1" || r.contact === true || r.status === "contact" ? "1" : "",
       // #1633: one social network (server `conversations.clean_network`).
-      network: /^[a-z0-9][a-z0-9_.-]{0,31}$/.test(String(r.network || "")) ? String(r.network) : "",
+      network: /^[a-z][a-z0-9_]{0,29}$/.test(String(r.network || "")) ? String(r.network) : "",
     };
   }
 

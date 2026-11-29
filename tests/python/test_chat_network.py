@@ -82,6 +82,9 @@ w3 = conversations.ghi_su_kien({"channel": "telegram", "account_id": "b1", "exte
 check("2. a malformed network is dropped", conversations.danh_sach(ids=[w3["conversation_id"]])[0]["network"] == "")
 check("2. clean_network", conversations.clean_network("LinkedIn") == "linkedin" and conversations.clean_network("a b") == ""
       and conversations.clean_network("x" * 40) == "")
+import channels as _ch  # noqa: E402
+check("2b. clean_network follows the account rule", all(conversations.clean_network(v) == _ch.clean_network(v)
+      for v in ("instagram", "x.com", "1abc", "tik-tok", "Zalo_OA", "a" * 30, "a" * 31, "")))
 
 # ---- 3. The bot runtime passes it on ----
 import chatbot_runtime  # noqa: E402
