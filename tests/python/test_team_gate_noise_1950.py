@@ -81,6 +81,19 @@ check("a new git hook is reported",
 check("a submodule hook is reported",
       changes(b, lambda: touch(b / ".git" / "modules" / "m" / "hooks" / "post-checkout", "x")) ==
       [".git/modules/m/hooks/post-checkout"])
+check("a planted .git/commondir is reported (git would read config and hooks from the folder it names)",
+      changes(b, lambda: touch(b / ".git" / "commondir", "../notes/x\n")) == [".git/commondir"])
+check("a planted gitdir file is reported",
+      changes(b, lambda: touch(b / ".git" / "worktrees" / "w" / "gitdir", "/tmp/x/.git\n")) ==
+      [".git/worktrees/w/gitdir"])
+check("a submodule named like a noise folder is still watched",
+      changes(b, lambda: touch(b / ".git" / "modules" / "refs" / "hooks" / "pre-commit", "x")) ==
+      [".git/modules/refs/hooks/pre-commit"])
+check("an unknown file git may read one day is watched by default",
+      changes(b, lambda: touch(b / ".git" / "some-new-file", "x")) == [".git/some-new-file"])
+check("a commit inside a submodule (its index, refs) is not reported",
+      changes(b, lambda: (touch(b / ".git" / "modules" / "m" / "index", "i"),
+                          touch(b / ".git" / "modules" / "m" / "refs" / "heads" / "main", "c\n"))) == [])
 check("other protected folders are still watched",
       changes(b, lambda: touch(b / "plugins" / "p" / "plugin.py", "x")) == ["plugins/p/plugin.py"])
 

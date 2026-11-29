@@ -600,16 +600,23 @@ _BACKUP_SKIP_SUBSTR = ("/memory/conversations/", "/Memory/conversations/",
                        "/.grok/")
 
 
-# Folders that hold scratch or regenerable build output, never knowledge (issue #1928: temporary folders made up most of
-# a 14,500 file backup). Matched on a whole folder name anywhere in the path. They follow the `_raw_kept_out` rule:
-# not copied into the mirror, never pruned from it, never applied back, so a copy an older version already pushed stays.
-SCRATCH_DIR_NAMES = frozenset({"tmp", "temp", ".tmp", ".temp", ".cache", "__pycache__", "node_modules",
-                               ".pytest_cache", ".mypy_cache", ".ruff_cache", ".venv", "venv"})
+# Folders that hold scratch or regenerable build output (issue #1928: temporary folders made up most of a 14,500 file
+# backup). Matched on a whole folder name anywhere in the path. They follow the `_raw_kept_out` rule: not copied into
+# the mirror, never pruned from it, never applied back, so a copy an older version already pushed stays.
+# Build output is never knowledge, so everything under it is left out, and the walk does not even enter it.
+BUILD_DIR_NAMES = frozenset({"__pycache__", "node_modules", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+                             ".venv", "venv"})
+# These names are also what a person may call their own folder ("Work/Temp/meeting.md"), so a note (.md) under them is
+# still backed up and restored; only the rest (engine scratch files, downloads, images) is left out.
+SCRATCH_DIR_NAMES = frozenset({"tmp", "temp", ".tmp", ".temp", ".cache"})
 
 
 def _in_scratch_dir(rel: str) -> bool:
-    dirs = rel.replace("\\", "/").split("/")[:-1]
-    return any(d.lower() in SCRATCH_DIR_NAMES for d in dirs)
+    parts = rel.replace("\\", "/").split("/")
+    dirs = [d.lower() for d in parts[:-1]]
+    if any(d in BUILD_DIR_NAMES for d in dirs):
+        return True
+    return any(d in SCRATCH_DIR_NAMES for d in dirs) and not parts[-1].lower().endswith(".md")
 
 
 def _derived_skill_copy(rel: str, brains_root) -> bool:
@@ -708,7 +715,7 @@ def _sync_mirror(src: str, mirror: str, sync_images: bool = False) -> dict:
     tran_anh = anh_max_bytes()
     for dirpath, dirnames, filenames in os.walk(src):
         # Never walk into scratch folders (node_modules alone can be tens of thousands of files).
-        dirnames[:] = [d for d in dirnames if d not in _BACKUP_SKIP_DIRS and d.lower() not in SCRATCH_DIR_NAMES]
+        dirnames[:] = [d for d in dirnames if d not in _BACKUP_SKIP_DIRS and d.lower() not in BUILD_DIR_NAMES]
         for fn in filenames:
             full = Path(dirpath) / fn
             rel = str(full.relative_to(src))
@@ -838,10 +845,10 @@ def _merge_with_policy(root: str) -> dict:
     """Merge FETCH_HEAD vào HEAD của mirror. Conflict xử lý theo chính sách:
     bản có commit MỚI HƠN thắng, bản thua lưu thành file .conflict-* cạnh đó (không mất gì);
     sửa thắng xoá. Trả {merged, conflicts:[{path, winner, saved?}]} hoặc {error}."""
-    m = _git(root, "merge", "--no-edit", "FETCH_HEAD", timeout=120)
+    m = _git(root, "merge", "--no-edit", "FETCH_HEAD", timeout=BULK_GIT_TIMEOUT)
     if m.returncode != 0 and "unrelated histories" in ((m.stderr or "") + (m.stdout or "")):
         # 2 máy khởi tạo mirror độc lập → lịch sử không chung gốc; merge chéo lần đầu là hợp lệ
-        m = _git(root, "merge", "--no-edit", "--allow-unrelated-histories", "FETCH_HEAD", timeout=120)
+        m = _git(root, "merge", "--no-edit", "--allow-unrelated-histories", "FETCH_HEAD", timeout=BULK_GIT_TIMEOUT)
     if m.returncode == 0:
         return {"merged": True, "conflicts": []}
     # Không phải trạng thái conflict (lỗi khác) → dọn và báo
@@ -894,9 +901,9 @@ def _integrate_remote(root: str, pre_head: Optional[str]) -> dict:
     """Hoà FETCH_HEAD vào mirror: chưa có commit local → nhận nguyên bản remote (khôi phục);
     remote đã nằm trong local → thôi; local nằm trong remote → fast-forward; lệch → merge policy."""
     if pre_head is None:
-        r = _git(root, "reset", "--hard", "FETCH_HEAD")
+        r = _git(root, "reset", "--hard", "FETCH_HEAD", timeout=BULK_GIT_TIMEOUT)
         if r.returncode != 0:   # nhánh chưa sinh (repo rỗng) trên vài bản git → fallback checkout
-            r = _git(root, "checkout", "-f", "-B", "javis-sync", "FETCH_HEAD")
+            r = _git(root, "checkout", "-f", "-B", "javis-sync", "FETCH_HEAD", timeout=BULK_GIT_TIMEOUT)
             if r.returncode != 0:
                 return {"error": _c("nhận bản remote lỗi: ", "taking the remote copy failed: ")
                         + ((r.stderr or "?").strip())[:200]}
@@ -906,7 +913,7 @@ def _integrate_remote(root: str, pre_head: Optional[str]) -> dict:
     if head == fh or _git(root, "merge-base", "--is-ancestor", "FETCH_HEAD", "HEAD").returncode == 0:
         return {"merged": False, "conflicts": []}
     if _git(root, "merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD").returncode == 0:
-        r = _git(root, "merge", "--ff-only", "FETCH_HEAD")
+        r = _git(root, "merge", "--ff-only", "FETCH_HEAD", timeout=BULK_GIT_TIMEOUT)
         if r.returncode != 0:
             return {"error": _c("fast-forward lỗi: ", "fast-forward failed: ") + ((r.stderr or "?").strip())[:200]}
         return {"merged": True, "conflicts": []}
@@ -1127,8 +1134,8 @@ def sync_brains(brains_dir: str, mirror_dir: str, repo_url: str, token: str, bra
         return {"ok": False, "error": _c(f"Thư mục brains không tồn tại: {brains_dir}",
                                          f"The brains folder does not exist: {brains_dir}")}
     if not _SYNC_LOCK.acquire(blocking=False):
-        return {"ok": False, "error": _c("Đang có phiên đồng bộ khác chạy - thử lại sau",
-                                         "Another sync is running - try again later")}
+        return {"ok": False, "busy": True, "error": _c("Đang có phiên đồng bộ khác chạy - thử lại sau",
+                                                       "Another sync is running - try again later")}
     try:
         return _sync_brains_locked(str(brains_dir), str(mirror_dir), repo_url, token, branch,
                                    trash_dir, protected_names, sync_images)

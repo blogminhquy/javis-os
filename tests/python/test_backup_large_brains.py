@@ -34,11 +34,16 @@ def check(name, cond):
 
 # ---- scratch folders ----
 skip = gb._backup_skip
-check("tmp folder skipped", skip("Shop/tmp/draft.md"))
-check("nested temp folder skipped", skip("Shop/projects/a/temp/x.md"))
+check("tmp folder: scratch files skipped", skip("Shop/tmp/run-123.json"))
+check("nested temp folder: scratch files skipped", skip("Shop/projects/a/temp/x.png"))
+# The PR review: a person may call their own folder Temp. Their notes stay in the backup, both ways.
+check("a note in a folder named Temp is still backed up", not skip("Work/Temp/meeting.md"))
+check("a note in a nested tmp folder is still backed up", not skip("Shop/projects/a/tmp/x.md"))
+check("a note in a brain named temp is still backed up", not skip("temp/wiki/a.md"))
+check("build output skipped even for .md", skip("Shop/venv/lib/README.md"))
 check("node_modules skipped", skip("Shop/tools/node_modules/pkg/readme.md"))
 check("__pycache__ skipped", skip("Shop/scripts/__pycache__/a.txt"))
-check("upper case TMP skipped", skip("Shop/TMP/a.md"))
+check("upper case TMP: scratch files skipped", skip("Shop/TMP/a.log"))
 check("file named tmp.md still backed up", not skip("Shop/wiki/tmp.md"))
 check("folder named template still backed up", not skip("Shop/template/a.md"))
 check("folder named attempts still backed up", not skip("Shop/attempts/a.md"))
@@ -110,6 +115,17 @@ check("notice is marked important", ib.added[0].get("level") == "important")
 backup_alert.record(cfg, {"ok": True}, inbox=ib, today="2026-11-29")
 check("success resets the count", cfg["fail_streak"] == 0)
 check("success marks the notice read", ib.read == ["backup-failing:2026-11-29"])
+# From the PR review: recovery the next day still marks the notice filed the day before; a busy sync is no failure.
+ib3, cfg3 = FakeInbox(), {}
+for _ in range(2):
+    backup_alert.record(cfg3, {"ok": False, "error": "push: boom"}, inbox=ib3, today="2026-11-29")
+backup_alert.record(cfg3, {"ok": True}, inbox=ib3, today="2026-11-30")
+check("recovery the next day marks yesterday's notice read", ib3.read == ["backup-failing:2026-11-29"])
+ib4, cfg4 = FakeInbox(), {}
+backup_alert.record(cfg4, {"ok": False, "error": "push: boom"}, inbox=ib4, today="2026-11-29")
+backup_alert.record(cfg4, {"ok": False, "busy": True, "error": "Another sync is running"}, inbox=ib4,
+                    today="2026-11-29")
+check("a sync that found another one running is not counted", cfg4["fail_streak"] == 1 and not ib4.added)
 ib2, cfg2 = FakeInbox(), {"fail_streak": 0}
 backup_alert.record(cfg2, {"ok": True}, inbox=ib2)
 check("success without earlier failures touches nothing", not ib2.read and not ib2.added)
@@ -147,7 +163,8 @@ A = TMP / "a"
 b, m, t = A / "brains", A / "mirror", A / "trash"
 b.mkdir(parents=True)
 w(b / "Shop" / "wiki" / "note.md", "note")
-w(b / "Shop" / "tmp" / "scratch.md", "scratch")
+w(b / "Shop" / "tmp" / "scratch.json", "scratch")
+w(b / "Shop" / "Temp" / "meeting.md", "meeting notes")
 w(b / "Shop" / "node_modules" / "pkg" / "readme.md", "dep")
 w(b / "Shop" / ".claude" / "skills" / "old-skill" / "SKILL.md", "legacy v1")   # no canonical twin yet
 w(b / "Shop" / ".claude" / "skills" / "legacy" / "SKILL.md", "legacy only")
@@ -171,7 +188,8 @@ check("commit gets the long timeout", timeouts.get("commit") == gb.BULK_GIT_TIME
 check("push gets the long timeout", timeouts.get("push") == gb.BULK_GIT_TIMEOUT)
 rf = remote_files()
 check("note pushed", "Shop/wiki/note.md" in rf)
-check("tmp folder not pushed", "Shop/tmp/scratch.md" not in rf)
+check("tmp scratch file not pushed", "Shop/tmp/scratch.json" not in rf)
+check("a note in a Temp folder is pushed", "Shop/Temp/meeting.md" in rf)
 check("node_modules not pushed", "Shop/node_modules/pkg/readme.md" not in rf)
 check("legacy .claude skill pushed", "Shop/.claude/skills/legacy/SKILL.md" in rf)
 check("skill without canonical pushed", "Shop/.claude/skills/old-skill/SKILL.md" in rf)

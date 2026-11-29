@@ -236,6 +236,14 @@ check("nothing unread: a result is returned unchanged",
       CB.attach_unread("pos_report", "plain text", "ChatGPT") == "plain text")
 check("no source: unchanged", CB.attach_unread("pos_report", "plain text", "") == "plain text")
 
+# The review of the PR found the hub attached unread work only to the Gate's chat tools: the line for every other tool
+# sat after the Gate's own return. Call a non-chat tool through the hub itself, the way ChatGPT would.
+send_direct(CHATS[4], "And another.")
+txt, _ = call("javis_list_dir", {"path": "."})
+check("a non-chat Javis tool called through the Gate carries unread_results",
+      "[unread_results] {" in txt or '"unread_results"' in txt, txt[:300])
+check("and only once", "unread_results" not in call("javis_list_dir", {"path": "."})[0])
+
 # ============================================================
 # 6. The instructions, and no dashes
 # ============================================================

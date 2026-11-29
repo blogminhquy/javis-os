@@ -2975,6 +2975,9 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
             if gate_bound and (vault_root or result.startswith("ERROR:")):
                 import gate_brain
                 result += "\n\n" + gate_brain.result_line(vault_root, vault_nguon)
+            # #1924: finished work this AI has not read rides on any Javis tool it calls next, not only the chat ones.
+            import chat_bridge
+            result = chat_bridge.attach_unread(name, result, (gate or {}).get("source") or "")
             return {"jsonrpc": "2.0", "id": mid, "result": {
                 "content": [{"type": "text", "text": result}],
                 "isError": result.startswith("ERROR:"),
@@ -2986,9 +2989,6 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
             # Không suy ra nổi brain: chỉ gắn chẩn đoán vào LỖI, để tool không cần brain
             # (POS, Gmail...) không phải gánh một đoạn văn không liên quan.
             result += _chan_doan_thieu_brain(vault_header_hong)
-        if gate is not None:
-            import chat_bridge
-            result = chat_bridge.attach_unread(name, result, (gate or {}).get("source") or "")
         return {"jsonrpc": "2.0", "id": mid, "result": {
             "content": [{"type": "text", "text": result}],
             "isError": result.startswith("ERROR:"),
