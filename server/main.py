@@ -31638,7 +31638,10 @@ async def messenger_oauth_start(request: Request):
     res = await messenger_oauth.start(body.get("app_id"), secret,
                                       _ms_base(request) + messenger_oauth.CALLBACK_PATH,
                                       str(body.get("brain") or ""), str(body.get("label") or ""),
-                                      instagram=bool(body.get("instagram")), insights=bool(body.get("insights")))
+                                      # Asked by default (owner 29/11/2026); the card's "Messenger only" login sends
+                                      # both as false when the Meta app lacks these permissions.
+                                      instagram=bool(body.get("instagram", True)),
+                                      insights=bool(body.get("insights", True)))
     if not res.get("ok"):
         return JSONResponse(res, status_code=400)
     return res

@@ -289,12 +289,23 @@ check("start returns the Facebook login address with redirect, state and scopes"
       and "pages_messaging" in q["scope"][0] and "pages_manage_engagement" in q["scope"][0], r)
 state = r["state"]
 check("before the callback the login is pending", messenger_oauth.result(state)["status"] == "pending")
-check("read_insights is not asked unless ticked", "read_insights" not in q["scope"][0].split(","), q["scope"])
-r_in = run(with_fb(lambda c: messenger_oauth.start(APP, APP_SECRET, REDIRECT, client=c, insights=True)))
+# Owner 29/11/2026: Instagram and insights are asked by default, no tick; "Messenger only" turns both off.
+sc = q["scope"][0].split(",")
+check("by default start asks for Instagram, read_insights and Instagram insights on top of the Page permissions",
+      all(x in sc for x in ("read_insights", "instagram_basic", "instagram_manage_messages",
+                            "instagram_manage_insights", "pages_messaging"))
+      and messenger_oauth._pending[state]["insights"] is True and messenger_oauth._pending[state]["instagram"] is True,
+      sc)
+r_in = run(with_fb(lambda c: messenger_oauth.start(APP, APP_SECRET, REDIRECT, client=c, instagram=False, insights=False)))
 q_in = parse_qs(urlparse(r_in.get("url", "")).query)
-check("ticked, start asks for read_insights on top of the Page permissions",
-      r_in["ok"] and "read_insights" in q_in["scope"][0].split(",") and "pages_messaging" in q_in["scope"][0]
-      and messenger_oauth._pending[r_in["state"]]["insights"] is True, q_in)
+sc_in = q_in["scope"][0].split(",")
+check("Messenger only asks the Page permissions alone",
+      r_in["ok"] and "pages_messaging" in sc_in and not any(x.startswith("instagram_") or x == "read_insights"
+                                                            for x in sc_in), sc_in)
+r_ins = run(with_fb(lambda c: messenger_oauth.start(APP, APP_SECRET, REDIRECT, client=c, instagram=False)))
+sc_ins = parse_qs(urlparse(r_ins.get("url", "")).query)["scope"][0].split(",")
+check("insights without Instagram asks read_insights but no Instagram permission",
+      "read_insights" in sc_ins and not any(x.startswith("instagram_") for x in sc_ins), sc_ins)
 
 r = run(with_fb(lambda c: messenger_oauth.callback(state, "bad", client=c)))
 check("a bad code reads as an error, also through result()",
@@ -381,12 +392,13 @@ async def fake_start(*a, **kw):
 orig_start = main.messenger_oauth.start
 main.messenger_oauth.start = fake_start
 try:
-    client.post("/messenger/oauth/start", json={"app_id": APP, "app_secret": APP_SECRET, "insights": True})
-    client.post("/messenger/oauth/start", json={"app_id": APP, "app_secret": APP_SECRET, "instagram": True})
+    client.post("/messenger/oauth/start", json={"app_id": APP, "app_secret": APP_SECRET})
+    client.post("/messenger/oauth/start", json={"app_id": APP, "app_secret": APP_SECRET,
+                                                "instagram": False, "insights": False})
 finally:
     main.messenger_oauth.start = orig_start
-check("the start route passes the insights tick on its own, apart from Instagram",
-      [(k.get("insights"), k.get("instagram")) for k in seen_start] == [(True, False), (False, True)], seen_start)
+check("the start route asks for both by default and passes Messenger only through",
+      [(k.get("insights"), k.get("instagram")) for k in seen_start] == [(True, True), (False, False)], seen_start)
 r = client.get("/messenger/oauth/callback", params={"state": "nope", "code": "x"})
 check("callback with an unknown state shows an error page, not a crash",
       r.status_code == 200 and "⚠" in r.text, r.status_code)

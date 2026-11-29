@@ -248,18 +248,20 @@ dm = conversations.conversation_id_of("messenger", aid, "ig:900")
 check("it opens the ig:<user> chat the person's answer lands in", dm and j.get("dm_conversation_id") == dm, (dm, j))
 
 # ============================================================
-# 6. Permissions only when ticked
+# 6. Permissions asked by default (owner 29/11/2026), "Messenger only" turns them off
 # ============================================================
-q = parse_qs(urlparse(messenger_oauth.login_url("1", "https://x/cb", "s")).query)
-q_ig = parse_qs(urlparse(messenger_oauth.login_url("1", "https://x/cb", "s", instagram=True)).query)
-check("no Instagram permission unless asked", "instagram" not in q["scope"][0], q["scope"])
-check("ticked: instagram_basic, instagram_manage_messages, instagram_manage_comments",
-      all(s in q_ig["scope"][0].split(",") for s in messenger_oauth.IG_SCOPES), q_ig["scope"])
-# Issue 1439: read_insights is its own optional tick, for the same reason (an app without it refuses the login).
-q_in = parse_qs(urlparse(messenger_oauth.login_url("1", "https://x/cb", "s", insights=True)).query)
-check("no read_insights unless asked, ticked alone it adds read_insights and no Instagram",
-      "read_insights" not in q["scope"][0].split(",") and "read_insights" not in q_ig["scope"][0].split(",")
-      and "read_insights" in q_in["scope"][0].split(",") and "instagram" not in q_in["scope"][0], (q, q_ig, q_in))
+sc = lambda **kw: parse_qs(urlparse(messenger_oauth.login_url("1", "https://x/cb", "s", **kw)).query)["scope"][0].split(",")
+full, basic = sc(), sc(instagram=False, insights=False)
+check("default: the Instagram permissions, read_insights and instagram_manage_insights",
+      all(x in full for x in messenger_oauth.IG_SCOPES + messenger_oauth.INSIGHTS_SCOPES
+          + messenger_oauth.IG_INSIGHTS_SCOPES), full)
+check("Messenger only: the Page permissions alone",
+      not any(x.startswith("instagram") or x == "read_insights" for x in basic)
+      and all(x in basic for x in messenger_oauth.SCOPES), basic)
+only_ig, only_in = sc(insights=False), sc(instagram=False)
+check("Instagram without insights has no insights permission; insights without Instagram has no Instagram one",
+      "read_insights" not in only_ig and "instagram_manage_insights" not in only_ig and "instagram_basic" in only_ig
+      and "read_insights" in only_in and not any(x.startswith("instagram") for x in only_in), (only_ig, only_in))
 
 print()
 if _fails:

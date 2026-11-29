@@ -73,6 +73,12 @@ Vào **developers.facebook.com, Ứng dụng của tôi, chọn app của bạn,
   - `pages_manage_posts`: đăng bài, ảnh, video, sửa và xoá bài
 - Hộp hỏi "ảnh hưởng trường hợp sử dụng khác" thì bấm **Add**.
 
+**1.3. Thêm quyền số liệu và Instagram (để đọc like, bình luận, share, lượt lưu)**
+
+- Vẫn ở **Quản lý mọi thứ trên Trang**, **Tùy chỉnh**: bấm **Thêm** cho `read_insights` (số liệu bài viết và Trang).
+- Bấm **Thêm trường hợp sử dụng**, chọn trường hợp Instagram (**Manage messaging & content on Instagram**), **Lưu**, rồi **Tùy chỉnh** và **Thêm** đủ 4 quyền: `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`, `instagram_manage_insights`.
+- Không dùng Instagram thì bỏ qua bước này, lúc đăng nhập bấm **Chỉ Messenger** (Phần 3).
+
 Kết quả đúng: các quyền đều hiện **Sẵn sàng thử nghiệm**. Thiếu quyền nào thì lúc đăng nhập Facebook sẽ báo lỗi "Invalid Scopes" kèm tên quyền đó.
 
 ---
@@ -229,7 +235,7 @@ Xong quay lại thẻ Messenger, bấm **Kiểm tra** ở Trang đó.
 | Hiện tượng | Nguyên nhân | Cách xử lý |
 |---|---|---|
 | Facebook báo "URL bị chặn" khi đăng nhập | Chưa dán Địa chỉ quay về vào Facebook Login | Làm Phần 2.2, dán đúng từng ký tự |
-| Facebook báo "Invalid Scopes" kèm tên quyền | App chưa thêm quyền đó | Làm Phần 1, thêm đủ quyền rồi đăng nhập lại |
+| Facebook báo "Invalid Scopes" kèm tên quyền | App chưa thêm quyền đó | Làm Phần 1, thêm đủ quyền rồi đăng nhập lại. Quyền Instagram hoặc `read_insights` mà chưa kịp thêm thì bấm **Chỉ Messenger** |
 | Javis báo "App ID hoặc App secret không đúng" | Chép nhầm, hoặc lấy App secret của app khác | Chép lại cả hai ở Cài đặt ứng dụng, Thông tin cơ bản |
 | Javis báo tài khoản không quản lý Fanpage nào | Lúc đăng nhập chưa tick Trang | Đăng nhập Facebook lại, bấm Chỉnh sửa cài đặt, tick đúng Trang |
 | Đã nối nhưng khách nhắn bot im | Chưa gắn bot, hoặc app còn ở chế độ phát triển | Làm Phần 4 và Phần 5 |
