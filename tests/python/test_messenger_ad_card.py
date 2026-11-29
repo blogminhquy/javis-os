@@ -178,6 +178,54 @@ check("a post Graph refuses still leaves a card from the referral",
       m1.get("ad", {}).get("image") == PHOTO and m1.get("ad", {}).get("title"), m1.get("ad"))
 
 
+# A customer who taps the ad and writes again within the quiet wait (issue #1873): the messages become ONE turn, which
+# runs with the LAST message's meta. The ad card the first message carried must survive (review of 2026-11-29).
+async def _gathered():
+    seen = []
+
+    async def answer(text, meta, progress):
+        seen.append((text, dict(meta)))
+        return {"text": "ok"}
+
+    bot = messenger_bot.MessengerBot({"page_id": PAGE, "access_token": TOKEN, "app_secret": ""}, "", answer,
+                                     giau_trang_thai=True)
+    bot.account_id = "acc1"
+    bot.quiet_wait_fn = lambda chat, meta: 0.3
+    bot._client = httpx.AsyncClient(transport=httpx.MockTransport(graph_handler([])))
+
+    async def fake_post(client, path, payload):
+        return {"ok": True}
+
+    async def fake_name(client, psid, instagram=False):
+        return "Cát Bụi"
+    bot._post_json = fake_post
+    bot._name_of = fake_name
+    await bot._on_event(ev("g1", "Tôi muốn mua", "801", ad_ref()))
+    await asyncio.sleep(0.05)       # the gathering task starts, as it does between two real webhook calls
+    await bot._on_event(ev("g2", "1 hộp", "801"))
+    await asyncio.sleep(0.8)
+    for task in list(bot._current.values()):
+        await task
+    await bot._client.aclose()
+    return seen
+
+
+seen = run(_gathered())
+check("two quick messages make one turn that still carries the ad card",
+      len(seen) == 1 and "1 hộp" in seen[0][0] and (seen[0][1].get("ad") or {}).get("text") == AD_TEXT
+      and (seen[0][1].get("conversation_metadata") or {}).get("ad", {}).get("text") == AD_TEXT, seen)
+
+import bot_gateway  # noqa: E402
+
+m = bot_gateway.merge_meta({"ad": {"text": "a"}, "conversation_metadata": {"ad": {"text": "a"}, "x": 1}, "message_id": "1"},
+                           {"message_id": "2", "conversation_metadata": {"post": {"text": "p"}}})
+check("merging metas keeps the newest message's own fields and every conversation-wide key",
+      m["message_id"] == "2" and m["ad"] == {"text": "a"}
+      and m["conversation_metadata"] == {"ad": {"text": "a"}, "x": 1, "post": {"text": "p"}}, m)
+check("a newer card wins over an older one",
+      bot_gateway.merge_meta({"ad": {"text": "old"}}, {"ad": {"text": "new"}})["ad"] == {"text": "new"})
+
+
 # ============================================================
 # 3. The prompt
 # ============================================================
