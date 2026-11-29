@@ -88,6 +88,14 @@
            (panel ghim right:18px, để nút ở giữa thì bấm một nơi hộp bung nơi khác). -->
       <div class="hud-center-title">
         <span class="engine-banner" id="engineBanner" hidden></span>
+        <!-- 2026-11-29 (owner): the empty middle of the header is a status line, like a phone's. Running background work
+             (the background-work pill fills #bgStrip, hidden when nothing runs) spans the whole line; a new notice slides
+             over it for a few seconds and an appointment about to start counts down on it. -->
+        <div class="status-line" id="statusLine">
+          <button type="button" class="status-appt" id="statusAppt" hidden></button>
+          <div class="bg-strip" id="bgStrip" hidden></div>
+          <div class="status-notice" id="statusNotice" role="status" aria-live="polite" hidden></div>
+        </div>
       </div>
       <!-- NHÓM PHẢI: chuông Thông báo + nút đổi tông (LUÔN hiện) + cụm nút cockpit (ẩn ở trang quản lý) -->
       <div class="hud-top-right">
@@ -178,7 +186,7 @@
           <div class="noti-sub" id="notificationSummary" data-i18n="noti.summary">Cập nhật mới và tin từ Javis OS</div>
         </div>
         <div class="noti-head-actions">
-          <button class="noti-text-btn" id="notificationReadAll" type="button" data-i18n="noti.read_all">Đọc tất cả</button>
+          <button class="noti-text-btn" id="notificationReadAll" type="button" data-i18n="noti.read_all_mine">Đọc hết tin của tôi</button>
           <button class="noti-close" id="notificationClose" type="button" aria-label="Đóng" data-i18n-aria="common.close">×</button>
         </div>
       </div>
@@ -614,12 +622,6 @@
         </details>
       </aside>
     </div>
-
-    <!-- Việc nền đang sống của hội thoại này (app.js JavisBackground bơm nội dung, ẩn khi rỗng).
-         Nằm NGAY trên khung nhập vì đó là chỗ mắt người dùng đang ở lúc họ tự hỏi "nó có chạy
-         thật không". Được đăng ký trong CHAT_NODE_IDS (console.js) nên sang trang Trò chuyện
-         là nó đi theo, không bị bỏ lại như thanh #toolBar cũ. -->
-    <div class="bg-strip" id="bgStrip" hidden></div>
 
     <!-- Thanh MỤC TIÊU của /goal (chat-goal.js, 0.290.0): mục tiêu đang theo đuổi, đồng hồ, nút xoá, tạm dừng,
          xem chi tiết; nhiều mục tiêu thì có số ở đầu, bấm xổ danh sách. Ẩn khi không có mục tiêu. Nằm trong
@@ -1060,6 +1062,9 @@
   <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
        Nhóm nào trang nào cần: console.js renderPage. Trang rảnh thì nạp nốt ở nền theo đúng thứ tự dưới đây. -->
   <script id="javis-lazy" type="application/json">{
+ "statusline": [
+  "/static/status-line.js?v=1"
+ ],
  "congviec": [
   "/static/improvement-candidates.css?v=3",
   "/static/agent-jobs.js?v=8",
@@ -1218,7 +1223,7 @@
        window.JavisChatPinHost. -->
   <script src="/static/chat-pins.js?v=1"></script>
   <!-- Sau app.js: dải việc nền đọc window.JavisSessions (app.js dựng) để biết phiên + brain. -->
-  <script src="/static/background-strip.js?v=4"></script>
+  <script src="/static/background-strip.js?v=5"></script>
   <!-- Thân bảng chọn model dùng chung: phải đứng TRƯỚC model-picker.js (thanh chat) và
        studio.js (ô Model của trợ lý) vì cả hai gọi window.JavisModelList lúc vẽ. -->
   <script src="/static/model-list.js?v=3"></script>
@@ -1293,7 +1298,7 @@
   <!-- Mời tặng sao GitHub (0.324.0): thẻ hiện ở khoảnh khắc vui, xem server/star_nudge.py. -->
   <link rel="stylesheet" href="/static/star-nudge.css?v=3">
   <script src="/static/star-nudge.js?v=2"></script>
-  <script src="/static/notifications.js?v=16"></script>
+  <script src="/static/notifications.js?v=17"></script>
   <script src="/static/rail-unread.js?v=1"></script>
   <!-- Linh vật ở mép màn hình. Nạp SAU app.js vì nó chỉ được app.js gọi vào
        (setOrbState -> JavisPet.setState), và sau console.js để trang Cài đặt vẽ được thẻ chọn. -->

@@ -17104,7 +17104,9 @@ my_tasks_feature = my_tasks_mod.register(app, my_tasks_mod.MyTasksDeps(
                                                                                    source=source, brain=brain, dedup=dedup),
     tz=reminders_mod.VN_TZ,
     # 0.427.0: habit lines written by Core, and read-only Google Calendar events.
-    ask=_habit_coach_ask, calendar=gcal_read.events))
+    ask=_habit_coach_ask, calendar=gcal_read.events,
+    # 2026-11-29: the header countdown names the brain an appointment lives in, as the brain picker spells it.
+    brain_ui=_brain_ui_value))
 async def _scout_run(vault_root: str, prompt: str, tag: str, wall_s: int) -> dict:
     """Run ONE read-only scout on the background model (scout.py) and return its report.
 

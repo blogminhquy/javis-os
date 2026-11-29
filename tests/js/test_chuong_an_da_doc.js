@@ -86,12 +86,18 @@ const list = el("notificationList");
     !h.includes("Chưa đọc 1") && h.includes(VI["noti.all_clear"]), h.slice(0, 200));
   check("Đọc tất cả đi qua server", goi.some(([u, b]) => u === "/inbox/read" && String(b).includes('"all":true')));
   check("vẫn còn đường xem lại cả 3 thông báo đã đọc", h.includes(VI["noti.show_read"].replace("{count}", "3")));
+  // 2026-11-29 (owner): Read all reads the open tab only, says so, and says what the other tab still holds.
+  check("Đọc hết tin của tôi không đụng tới tin tức",
+    !goi.some(([u, b]) => u === "/notifications/read" && String(b).includes('"all":true')));
+  check("bấm xong có dòng nói đã đọc bao nhiêu tin của tôi", h.includes(VI["noti.read_all_done_mine.one"].replace("{count}", "1")), h.slice(0, 200));
 
   // News tab: same rule
   el("notiTabNews")._h.click.forEach((f) => f());
   await cho();
   h = list.innerHTML;
   check("tab Tin tức: đã Đọc tất cả thì không còn tin nào hiện", !h.includes("Tin 1") && h.includes(VI["noti.all_clear"]), h.slice(0, 200));
+  check("tab Tin tức: nút đổi tên thành Đọc hết tin tức", el("notificationReadAll").textContent === VI["noti.read_all_news"],
+    el("notificationReadAll").textContent);
 
   // ---- source contract for the click paths a fake page cannot click ----
   check("X trên thư riêng gọi /inbox/delete", /fetch\("\/inbox\/delete"/.test(JS) && /if \(t\.closest\("\[data-noti-x\]"\)\)/.test(JS));

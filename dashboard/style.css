@@ -2084,6 +2084,157 @@ textarea.sug-ghosted::placeholder { color: transparent; }
   .bg-pill { max-width: 100%; }
 }
 
+/* ===== Header status line (2026-11-29, owner: "the empty strip at the top, like a phone's status bar") =====
+   One line across the middle of the header. Lower layer: the background-work pill (#bgStrip, background-strip.js),
+   full width, quiet grey with only a green dot while work runs, amber with a warning triangle when it is stuck. A notice
+   that needs the owner slides over the whole line for a few seconds (#statusNotice, status-line.js); in the reminder
+   window before an appointment the line counts down (#statusAppt) and the pill shrinks to a chip on the right.
+   Scoped to .status-line: the team page's job pill (.tm-jobs.bg-strip) keeps the composer-pill look above. */
+.hud-center-title > .status-line { flex: 1 1 auto; }
+.status-line {
+  position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; height: 38px; margin: 0 16px;
+  font-size: 14.5px; white-space: normal;   /* the header's middle is nowrap; the pop-up's lines must wrap */
+}
+.status-line #bgStrip { flex: 1 1 auto; margin: 0; min-width: 0; display: flex; font-size: 14.5px; }
+.status-line #bgStrip[hidden] { display: none; }
+.status-line .bg-pill {
+  width: 100%; max-width: none; height: 36px; min-height: 36px; padding: 0 12px 0 14px; gap: 10px;
+  background: var(--bg3); border: 1px solid transparent; color: var(--text2); font-size: 14.5px;
+}
+.status-line .bg-run .bg-pill { background: var(--bg3); border-color: transparent; }
+.status-line .bg-pill:hover, .status-line .bg-pill[aria-expanded="true"] { border-color: var(--border); }
+.status-line .bg-stall .bg-pill { background: var(--warn-wash); border-color: var(--warn-line); color: var(--text); }
+.status-line .bg-stall .bg-pill:hover, .status-line .bg-stall .bg-pill[aria-expanded="true"] { border-color: var(--warn-ink); }
+.status-line .bg-pill-txt { flex: 1 1 auto; text-align: left; font-weight: 500; }
+.status-line .bg-pill-meta { flex: none; font-size: 13px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.status-line .bg-stall .bg-pill-meta { color: var(--warn-ink); font-weight: 600; }
+.status-line .bg-pill-short, .status-line .bg-pill-n { display: none; flex: none; font-weight: 500; }
+.status-line .bg-pill-txt, .status-line .bg-pill-short { white-space: nowrap; }
+.status-line .bg-pill-more { background: var(--bg2); }
+.status-line .bg-caret { transform: rotate(45deg) translate(-2px, -2px); }
+.status-line .bg-pill[aria-expanded="true"] .bg-caret { transform: rotate(-135deg) translate(-1px, -1px); }
+.bg-warn-ic {
+  flex: none; width: 16px; height: 16px; fill: none; stroke: var(--warn-ink); stroke-width: 2.2;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+/* The pop-up drops DOWN under the pill, as wide as it up to 760px (owner chose the same width; on a big screen the cap
+   keeps the time on the right within reach of the title). */
+.status-line .bg-pop {
+  top: calc(100% + 4px); bottom: auto; left: 0; right: auto; width: 100%; max-width: 760px; min-width: 300px;
+  padding: 6px; border-radius: 14px; transform-origin: top center; animation: slDrop .2s cubic-bezier(.2, .8, .2, 1);
+}
+@keyframes slDrop { from { opacity: 0; transform: translateY(-8px) scaleY(.94); } }
+.status-line .bg-pop-head {
+  justify-content: space-between; padding: 6px 8px 6px 10px; font-size: 14px; font-weight: 400; color: var(--text2);
+}
+.status-line .bg-pop-head b { font-weight: 600; color: var(--text); }
+.bg-link {
+  flex: none; font: inherit; font-size: 14px; color: var(--accent-ink); background: none; border: 0; cursor: pointer;
+  padding: 4px 8px; border-radius: 8px; min-height: 32px;
+}
+.bg-link:hover { background: var(--accent-wash); }
+.status-line .bg-list { gap: 0; }
+.status-line .bg-row {
+  display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 9px; background: none;
+  border: 0; font-size: 15px;
+}
+.status-line .bg-row:hover { background: var(--bg3); }
+.status-line .bg-row .bg-dot { width: 7px; height: 7px; }
+.status-line .bg-row .bg-warn-ic { width: 14px; height: 14px; }
+.status-line .bg-row-title {
+  flex: 1 1 auto; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: block; font-size: 15px;
+}
+.bg-row-mine {
+  flex: none; font-size: 12.5px; font-weight: 600; color: var(--accent-ink); background: var(--accent-wash);
+  border-radius: 6px; padding: 1px 7px;
+}
+.status-line .bg-age, .bg-row-st { flex: none; font-size: 13px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.status-line .bg-row-more { padding: 6px 10px; font-size: 14px; color: var(--text2); }
+.status-line .bg-warn {
+  display: flex; align-items: center; gap: 10px; margin: 4px 4px 2px; padding: 6px 6px 6px 10px; border-radius: 9px;
+  background: var(--warn-wash); color: var(--warn-ink); font-size: 14px; line-height: 1.4;
+}
+.status-line .bg-warn span { flex: 1 1 auto; min-width: 0; }
+.bg-warn-btn {
+  flex: none; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--warn-ink); background: var(--bg2);
+  border: 1px solid var(--warn-line); border-radius: 8px; padding: 6px 12px; min-height: 34px; cursor: pointer;
+}
+.bg-warn-btn:hover { border-color: var(--warn-ink); }
+.bg-warn-btn:disabled { opacity: .6; cursor: default; }
+
+/* Appointment countdown: the line belongs to it, the work pill becomes a chip on the right. */
+.status-appt {
+  flex: 1 1 auto; min-width: 0; height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 14px;
+  border-radius: 999px; border: 1px solid transparent; background: var(--accent-wash); color: var(--text);
+  font: inherit; font-size: 14.5px; cursor: pointer; text-align: left;
+}
+.status-appt[hidden] { display: none; }
+.status-appt:hover { border-color: var(--accent-line); }
+.status-appt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status-appt svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+.sa-title { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-at { flex: none; color: var(--text2); font-variant-numeric: tabular-nums; }
+.sa-left { flex: none; color: var(--accent-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.status-line.has-appt #bgStrip { flex: 0 0 auto; }
+.status-line.has-appt .bg-pill { width: auto; }
+.status-line.has-appt .bg-pill-txt, .status-line.has-appt .bg-pill-meta,
+.status-line.has-appt .bg-pill-more { display: none; }
+.status-line.has-appt .bg-pill-short { display: inline; }
+.status-line.has-appt .bg-pop { left: auto; right: 0; width: min(420px, calc(100vw - 24px)); }
+
+/* A new notice: covers the whole line, text only (owner: no Open button, no tag, as much text as fits). */
+.status-notice {
+  position: absolute; inset: 1px 0; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 16px;
+  overflow: hidden; border-radius: 12px; border: 1px solid var(--accent-line); box-shadow: var(--shadow-2);
+  background: linear-gradient(var(--accent-wash-2), var(--accent-wash-2)), var(--bg2); cursor: pointer;
+  clip-path: inset(0 0 100% 0 round 12px); opacity: 0; pointer-events: none;
+  transition: clip-path .4s cubic-bezier(.2, .8, .2, 1), opacity .25s;
+}
+.status-notice[hidden] { display: none; }
+.status-notice.show { clip-path: inset(0 0 0 0 round 12px); opacity: 1; pointer-events: auto; }
+.status-notice:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stl-txt { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text2); font-size: 15px; }
+.stl-txt b { color: var(--text); font-weight: 600; }
+.stl-count { flex: none; font-weight: 700; color: var(--accent-ink); }
+.stl-x {
+  flex: none; width: 32px; height: 32px; border: 0; border-radius: 50%; background: none; color: var(--text3);
+  font-size: 20px; line-height: 1; cursor: pointer;
+}
+.stl-x:hover { color: var(--text); background: var(--accent-wash); }
+.stl-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); transform-origin: left;
+}
+.status-notice.show .stl-bar { animation: stlDrain var(--stl-hold, 8s) linear forwards; }
+.status-notice.paused .stl-bar { animation-play-state: paused; }
+@keyframes stlDrain { to { transform: scaleX(0); } }
+/* The bell's count nods once when a notice slides back into it. */
+.notification-badge.bump { animation: stlBump .5s ease-out; }
+@keyframes stlBump { 40% { transform: scale(1.35); } }
+@media (prefers-reduced-motion: reduce) {
+  .status-notice { transition: opacity .2s; }
+  .status-notice.show .stl-bar, .notification-badge.bump, .status-line .bg-pop { animation: none; }
+}
+@media (max-width: 860px) {
+  .status-line { margin: 0; height: 36px; font-size: 14px; }
+  .status-line .bg-pill { height: 34px; min-height: 34px; padding: 0 10px 0 12px; gap: 8px; font-size: 14px; }
+  .status-line .bg-pill-meta, .sa-at { display: none; }
+  .status-line .bg-pop { min-width: 0; max-height: min(60dvh, 420px); overflow: auto; }
+  .status-line .bg-warn { flex-wrap: wrap; }
+  .status-line .bg-warn span { flex-basis: 100%; }
+  .status-appt { height: 34px; padding: 0 12px; gap: 8px; font-size: 14px; }
+  /* Countdown on a phone: the appointment keeps the room, the work chip is a dot and a number. */
+  .status-line.has-appt .bg-pill-short { display: none; }
+  .status-line.has-appt .bg-pill-n { display: inline; }
+  .status-line.has-appt .bg-pill { padding: 0 10px; gap: 6px; }
+  .status-line.has-appt .bg-caret { display: none; }
+  /* On a phone the notice covers the whole header row, menu and bell included: the middle alone is too narrow to read. */
+  .status-notice {
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 4px); left: 6px; right: 6px; height: 38px; z-index: 60;
+    padding-left: 12px;
+  }
+}
+
 /* 0.64.48: chữ dải việc nền nâng từ 11-13px lên 14-16px cho dễ đọc trên điện thoại. */
 /* Attachment chips */
 .attach-bar {

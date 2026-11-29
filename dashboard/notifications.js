@@ -1,13 +1,6 @@
-// Hòm thư navbar - HAI tầng dữ liệu, cố ý không trộn:
-//
-//   "Của tôi"  = /inbox : thư RIÊNG (kết quả việc nền, báo cáo định kỳ). Đã-đọc nằm ở SERVER
-//                nên điện thoại và máy tính đếm giống nhau, và bấm vào là quay về ĐÚNG hội
-//                thoại đã hỏi - nội dung đầy đủ nằm ở đó, không phải trong cái thẻ này.
-//   "Tin tức"  = /notifications : bản phát hành + tin cộng đồng, phát chung cho mọi người.
-//                Từ 0.187.0 đã-đọc cũng nằm ở SERVER (/notifications/read), nên đọc trên điện thoại là
-//                máy tính cũng hết chấm; localStorage chỉ còn là bản đệm, và lần đầu được đẩy lên server.
-//
-// Gộp một danh sách thì một kết quả công việc thật bị chôn dưới mấy dòng changelog.
+// The navbar bell, two stores kept apart on purpose: "Mine" = /inbox (results of background work, reports; read state
+// on the server, a press goes back to the chat it answers) and "News" = /notifications (releases, community posts,
+// read state on the server since 0.187.0). One merged list buried real results under changelog lines.
 (function () {
   var READ_KEY = "javis.notifications.read";
   var INIT_KEY = "javis.notifications.initialized";
@@ -120,16 +113,8 @@
       guiDaDoc({ ids: Array.from(state.read), initialized: true });
     } catch (e) {}
   }
-  // Bản ĐÃ CÀI thì không bao giờ tính là chưa đọc.
-  //
-  // Chủ repo báo (2026-08-12): "ấn đọc tất cả rồi, nâng cấp bản mới vẫn hiện các số như là
-  // chưa đọc". Đo lại thì cơ chế đánh dấu không hỏng - nó giữ đúng qua cả lần tải lại trang.
-  // Chuyện thật sự xảy ra: giữa lúc bấm "Đọc tất cả" và lúc nâng cấp có thêm vài bản phát
-  // hành mới. Chúng chưa từng được đọc nên vào hàng chưa đọc, rồi người dùng CÀI CHÍNH CHÚNG,
-  // mà chuông vẫn nhắc.
-  //
-  // Nhắc một bản đang nằm sẵn trong máy là vô nghĩa: thông báo phát hành chỉ đáng chú ý khi
-  // nó là thứ mình CHƯA có. Cài xong là hết việc, khỏi cần bấm đọc thêm lần nữa.
+  // An INSTALLED release never counts as unread (2026-08-12): releases that came out after "Read all" and were then
+  // installed kept the bell ringing for a version already on the machine.
   function chuaDoc(item) {
     if (item.kind === "update" && item.installed) return false;
     return !state.read.has(String(item.id));
@@ -143,21 +128,27 @@
     saveRead(moi ? [String(id)] : null);
     render();
   }
-  // 0.204.0: "Read all" reads BOTH tabs. It used to read only the open one, so the bell kept a count after pressing it.
+  // 2026-11-29 (owner): "Read all" reads the OPEN tab only. Its label names the tab, and a line says what the other tab
+  // still holds, so the count left on the bell is explained (0.204.0 read both for that reason).
   function markAll() {
     state.xemDaDoc = false;
-    // Thư riêng: đã-đọc nằm ở SERVER, nên đánh dấu ở đây phải đi qua API chứ không
-    // chỉ tô lại màu trên máy này.
-    if (state.thuChuaDoc || state.thu.some(function (t) { return !t.read; })) {
-      state.thu.forEach(function (t) { t.read = true; });
-      state.thuChuaDoc = 0;
-      docThu({ all: true }).then(render);
-    }
-    if (unreadItems().length) {
+    var mine = state.tab !== "news";
+    var n = mine ? state.thuChuaDoc : unreadItems().length;
+    if (mine) {
+      // Read state of "Mine" is on the server.
+      if (state.thuChuaDoc || state.thu.some(function (t) { return !t.read; })) {
+        state.thu.forEach(function (t) { t.read = true; });
+        state.thuChuaDoc = 0;
+        docThu({ all: true }).then(render);
+      }
+    } else if (unreadItems().length) {
       state.items.forEach(function (item) { state.read.add(String(item.id)); });
       saveRead();
       guiDaDoc({ all: true });
     }
+    var left = mine ? unreadItems().length : state.thuChuaDoc;
+    state.flash = window.t(mine ? "noti.read_all_done_mine" : "noti.read_all_done_news", { count: n }) +
+      (left ? " " + window.t(mine ? "noti.read_all_left_news" : "noti.read_all_left_mine", { count: left }) : "");
     render();
   }
   function kindLabel(kind) {
@@ -252,10 +243,37 @@
     // #1864: a bot's "needs a human" opens that customer chat.
     var mChat = /^chatbot-chat:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
     if (mChat && window.JavisOpenConv) { closePanel(); window.JavisOpenConv(+mChat[1]); return; }
+    // 2026-11-29: a reminder from the Tasks page's "Mine" opens that task there, in its brain, not Javis Core.
+    var my = myTaskRef(item);
+    if (my) {
+      closePanel();
+      if (chuyenBrainNeuCan(item)) { setTimeout(function () { openMyTask(my); }, 450); return; }
+      openMyTask(my);
+      return;
+    }
     if (!item.session_id) { closePanel(); hoiCore("inbox", item.id); return; }
     closePanel();
     if (chuyenBrainNeuCan(item)) { setTimeout(function () { moThuTiep(item); }, 450); return; }
     moThuTiep(item);
+  }
+  // `dedup` is "appt|task|habit:<task id>:<day>" (my_tasks.py tick); the morning list has none: the page only.
+  function myTaskRef(item) {
+    if (!item || (item.source !== "mytask" && item.source !== "habit")) return null;
+    var m = /^(?:appt|task|habit):([\w.-]{1,80}):/.exec(String(item.dedup || ""));
+    return { id: m ? "m:" + m[1] : "" };
+  }
+  function openMyTask(ref) {
+    try { Alpine.store("nav").go("tasks"); } catch (e) { return; }
+    if (!ref || !ref.id) return;
+    var tries = 0;
+    (function wait() {
+      var nv = window.JavisTasks;   // loads lazily
+      if (nv && typeof nv.ready === "function" && nv.ready() && typeof nv.openItem === "function") {
+        try { nv.openItem(ref.id); } catch (e) {}
+        return;
+      }
+      if (++tries < 150) setTimeout(wait, 100);
+    })();
   }
   function moThuTiep(item) {
     // Hội thoại của một TRỢ LÝ / QUY TRÌNH phải mở ở trang Cộng sự, không đổ vào khung chat
@@ -562,6 +580,7 @@
     if (tab === "filter") state.policy = null;
     state.tab = tab === "news" ? "news" : "mine";
     state.xemDaDoc = false;
+    state.flash = "";
     try { localStorage.setItem(TAB_KEY, state.tab); } catch (e) {}
     state.visibleCount = PAGE_SIZE;
     render();
@@ -585,7 +604,12 @@
       : window.t("noti.all_read");
     // 0.204.0: "Read all" is a real button, lit while something is unread and dimmed (disabled) once nothing is.
     var readAll = byId("notificationReadAll");
-    if (readAll) { readAll.disabled = tong === 0; readAll.classList.toggle("has-unread", tong > 0); }
+    if (readAll) {
+      var here = state.tab === "news" ? unread.length : state.thuChuaDoc;
+      readAll.disabled = here === 0;
+      readAll.classList.toggle("has-unread", here > 0);
+      readAll.textContent = window.t(state.tab === "news" ? "noti.read_all_news" : "noti.read_all_mine");
+    }
 
     var tabMine = byId("notiTabMine"), tabNews = byId("notiTabNews");
     if (tabMine && tabNews) {
@@ -602,15 +626,16 @@
     if (state.tab === "mine") { veHomThu(list); return; }
 
     var conLai = state.items.filter(function (item) { return !state.an.has(String(item.id)); });
+    var flash = state.flash ? '<p class="noti-flash" role="status">' + esc(state.flash) + "</p>" : "";
     if (!conLai.length) {
-      list.innerHTML = '<div class="noti-empty">' + esc(window.t("noti.news_empty")) + "<br>" +
+      list.innerHTML = flash + '<div class="noti-empty">' + esc(window.t("noti.news_empty")) + "<br>" +
         esc(window.t("noti.news_empty_sub")) + "</div>";
       return;
     }
     var docRoi = linkDaDoc(conLai.filter(function (item) { return !chuaDoc(item); }).length);
     var limited = conLai.filter(function (item) { return state.xemDaDoc || chuaDoc(item); }).slice(0, MAX_ITEMS);
     if (!limited.length) {
-      list.innerHTML = '<div class="noti-empty">' + esc(window.t("noti.all_clear")) + "</div>" + docRoi;
+      list.innerHTML = flash + '<div class="noti-empty">' + esc(window.t("noti.all_clear")) + "</div>" + docRoi;
       noiXemDaDoc(list);
       return;
     }
@@ -639,7 +664,7 @@
       ? '<button class="noti-load-more" id="notificationLoadMore" type="button">' +
         esc(window.t("noti.load_more", { count: Math.min(PAGE_SIZE, remaining) })) + "</button>"
       : "";
-    list.innerHTML = cards + loadMore + docRoi;
+    list.innerHTML = flash + cards + loadMore + docRoi;
     noiXemDaDoc(list);
     list.querySelectorAll("[data-noti-id]").forEach(function (card) {
       function activate() {
@@ -673,6 +698,8 @@
       state.thuChuaDoc = Number(d.unread) || 0;
       state.thuTai = true;
       render();
+      // The header status line slides a new notice over its line (status-line.js, lazy).
+      try { window.dispatchEvent(new CustomEvent("javis:inbox", { detail: { items: state.thu } })); } catch (e) {}
     } catch (e) {}
   }
 
@@ -874,6 +901,17 @@
       if (!coThuChuaDocCua(sid)) return;
       docThu({ session_id: sid }).then(function () { taiThu(); });
     },
+    // For the header status line (status-line.js).
+    open: function () { openPanel(); },
+    items: function () { return state.thuTai ? state.thu : null; },
+    isOpen: function () { var p = byId("notificationPanel"); return !!(p && !p.hidden); },
+    openItem: function (id) { moTheoId(id); },
+    openTask: function (id, brainUi) {
+      var ref = { id: id ? "m:" + id : "" };
+      if (chuyenBrainNeuCan({ brain_ui: brainUi })) { setTimeout(function () { openMyTask(ref); }, 450); return; }
+      openMyTask(ref);
+    },
+    lines: function (item) { return { title: plainLinks(item && item.title) || window.t("noti.msg_title"), sub: item ? dongPhu(item) : "" }; },
     moTu: function (url) {
       var id = "", phien = "";
       try { id = new URL(url, location.origin).searchParams.get("mo_thu") || ""; } catch (e) {}
