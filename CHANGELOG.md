@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.665.1] - 2026-11-29
+### Sửa lỗi
+- **ChatGPT (Codex) thấy lại đủ tool của Javis trên máy Windows.** Bản cài Windows đặt Codex ở thư mục riêng, mà Javis lại ghi cấu hình kết nối vào chỗ khác nên Codex và việc nhóm chạy bằng Codex không gọi được tool nào.
+- **Truy cập từ xa bằng Tailscale trên macOS không còn báo nhầm "chưa đăng nhập".** Khi Javis chạy nền, ứng dụng Tailscale nay trả lời đúng trạng thái.
+- **Kết nối Facebook Trang không còn hỏng sau vài giờ.** Khi Facebook từ chối cấp mã dài hạn, Javis báo rõ lý do ngay lúc kết nối thay vì lặng lẽ dùng mã chỉ sống 1-2 giờ.
+
 ## [0.665.0] - 2026-11-29
 ### Cải thiện
 - **ChatGPT tự nhận kết quả Javis làm xong lúc nó đã thôi chờ.** Lần tới ChatGPT (hay AI nào nối qua Javis Gate) gọi bất kỳ công cụ nào của Javis, kết quả còn chưa đọc tự đi kèm, nên chủ không cần nhắn đúng câu "xem kết quả Javis" nữa.

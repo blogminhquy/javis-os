@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.665.1] - 2026-11-29
+### Fixed
+- **ChatGPT (Codex) sees all of Javis's tools again on Windows.** The Windows install keeps Codex in its own folder, but Javis wrote the connection settings elsewhere, so Codex and team jobs run on Codex had no tools.
+- **Tailscale remote access on macOS no longer says "not signed in" by mistake.** With Javis running in the background, the Tailscale app now reports its real state.
+- **The Facebook Pages connection no longer breaks after a few hours.** When Facebook refuses a long-lived token, Javis says why while you connect instead of quietly keeping a token that lasts 1-2 hours.
+
 ## [0.665.0] - 2026-11-29
 ### Improved
 - **ChatGPT picks up Javis results that finished after it stopped waiting.** The next time ChatGPT (or any AI connected through Javis Gate) calls any Javis tool, the unread results come along with it, so the owner no longer has to type "check Javis results".
