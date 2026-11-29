@@ -415,41 +415,116 @@ async def _bao_khi_xong(sid: str) -> None:
         _DANG_DOI.discard(sid)
 
 
+def _answered(st, sid: str, jobs: List[dict]) -> bool:
+    """Every job of this chat has a Javis reply after its own message. False in the short gap between a turn and the
+    queued message's own turn (`ket_qua` takes a second look for the same reason), or after a turn that failed."""
+    ids = [int(m.get("id") or 0) for m in st.get_messages(sid)
+           if m.get("role") == "assistant" and _sach(m).strip()]
+    return bool(ids) and all(max(ids) > int(x.get("after_id") or 0) for x in jobs)
+
+
+def _unread_items(source: str, *, include_running: bool, answer_chars: int, max_items: int = 0,
+                  only_answered: bool = False) -> List[dict]:
+    """Every task `source` sent whose result it has not read, grouped by conversation. A finished one carries the answer
+    (cut to `answer_chars`) and is marked read; a running one only says how long it has been going and stays unread.
+    `max_items` > 0 stops after that many items: the rest stay unread for a later call, never marked read unseen.
+    `only_answered` leaves out (and unread) a chat until every job in it has its reply."""
+    n = ten_nguon(source)
+    ds = _doc_viec()
+    by_sid: Dict[str, List[dict]] = {}
+    for x in ds:
+        if not x.get("doc") and x.get("nguon") == n:
+            by_sid.setdefault(x["sid"], []).append(x)
+    if not by_sid:
+        return []
+    st = _store()
+    out, total, now, changed = [], 0, time.time(), False
+    for sid, jobs in by_sid.items():
+        if max_items and len(out) >= max_items:
+            break
+        row = st.get_session(sid)
+        if not row:
+            for x in jobs:
+                x["doc"] = True     # the owner deleted the conversation
+            changed = True
+            continue
+        after = min(int(x.get("after_id") or 0) for x in jobs)
+        item = {"id": sid, "title": row.get("title") or "", "after_id": after, "tasks": len(jobs),
+                "sent": _gio(min(float(x.get("gui") or 0) for x in jobs))}
+        if _dang_chay(sid):
+            if not include_running:
+                continue
+            item.update(status="running", working_for_s=int(now - min(float(x.get("gui") or now) for x in jobs)))
+        else:
+            if total >= MAX_TRA_VE or (only_answered and not _answered(st, sid, jobs)):
+                continue            # left for a later call: never mark read what was not handed over
+            text = _cat(_tra_loi_sau(st, sid, after), max(500, min(answer_chars, MAX_TRA_VE - total)))
+            total += len(text)
+            item.update(status="done" if text.strip() else "no_answer", answer=text)
+            for x in jobs:
+                x["doc"] = True
+            changed = True
+        out.append(item)
+    if changed:
+        _ghi_viec(ds)
+    return out
+
+
 def cap_nhat(nguon: str) -> dict:
     """Mọi việc `nguon` đã giao mà chưa đọc kết quả, gộp theo hội thoại: xong thì kèm câu trả lời (và coi như đã
     đọc), chưa xong thì báo đang làm bao lâu rồi."""
-    n = ten_nguon(nguon)
-    st = _store()
-    ds = _doc_viec()
-    theo_sid: Dict[str, List[dict]] = {}
-    for x in ds:
-        if not x.get("doc") and x.get("nguon") == n:
-            theo_sid.setdefault(x["sid"], []).append(x)
-    ra, tong, now = [], 0, time.time()
-    for sid, viec in theo_sid.items():
-        row = st.get_session(sid)
-        if not row:
-            for x in viec:
-                x["doc"] = True     # chủ đã xoá hội thoại
-            continue
-        after = min(int(x.get("after_id") or 0) for x in viec)
-        muc = {"id": sid, "title": row.get("title") or "", "after_id": after, "tasks": len(viec),
-               "sent": _gio(min(float(x.get("gui") or 0) for x in viec))}
-        if _dang_chay(sid):
-            muc.update(status="running", working_for_s=int(now - min(float(x.get("gui") or now) for x in viec)))
-        else:
-            if tong >= MAX_TRA_VE:
-                continue            # để lần gọi sau: không đánh dấu đã đọc thứ chưa trả về
-            chu = _cat(_tra_loi_sau(st, sid, after), max(500, min(MAX_CHU_MOT_TIN, MAX_TRA_VE - tong)))
-            tong += len(chu)
-            muc.update(status="done" if chu.strip() else "no_answer", answer=chu)
-            for x in viec:
-                x["doc"] = True
-        ra.append(muc)
-    _ghi_viec(ds)
+    ra = _unread_items(nguon, include_running=True, answer_chars=MAX_CHU_MOT_TIN)
     if not ra:
         return {"ok": True, "items": [], "hint": "Nothing new: you have read the result of every task you sent."}
     return {"ok": True, "items": ra}
+
+
+# Issue #1924: ChatGPT stops polling javis_chat_result after about 10 minutes, so a long task finished while nobody
+# waited and the owner had to type "check Javis results". Any later Gate call, whatever the tool, now carries the
+# finished results that AI has not read, so the next time it touches Javis the result reaches it on its own.
+UNREAD_MAX_ITEMS = 3
+UNREAD_PREVIEW_CHARS = 600
+UNREAD_HINT = ("Javis finished work you sent earlier and you have not read it yet. Tell the owner about it first. "
+               "For the full answer call javis_chat_result with that id and after_id.")
+UNREAD_SKIP_TOOLS = {"javis_chat_updates"}   # it already returns these, in full
+
+
+def unread_results(source: str) -> Optional[dict]:
+    """Finished, unread Gate work of `source`, compact enough to ride on any Gate tool result, or None. Handed over
+    once: the items are marked read (the full answer stays one javis_chat_result call away). Never raises."""
+    try:
+        if not source:
+            return None
+        items = _unread_items(source, include_running=False, answer_chars=UNREAD_PREVIEW_CHARS,
+                              max_items=UNREAD_MAX_ITEMS, only_answered=True)
+    except Exception as e:  # noqa: BLE001 - an extra must never break the tool call it rides on
+        import sys
+        print(f"[gate unread] {type(e).__name__}: {e}", file=sys.stderr)
+        return None
+    if not items:
+        return None
+    for it in items:
+        it["preview"] = it.pop("answer", "")
+    return {"items": items, "hint": UNREAD_HINT}
+
+
+def attach_unread(tool: str, result: str, source: str) -> str:
+    """`result` of a Gate tool call with `unread_results` added: inside the JSON object when it is one, else as one
+    tagged line at the end (an `ERROR:` result keeps its prefix)."""
+    if tool in UNREAD_SKIP_TOOLS:
+        return result
+    extra = unread_results(source)
+    if not extra:
+        return result
+    if result.startswith("{"):
+        try:
+            data = json.loads(result)
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            data["unread_results"] = extra
+            return json.dumps(data, ensure_ascii=False)
+    return f"{result}\n\n[unread_results] {json.dumps(extra, ensure_ascii=False)}"
 
 
 # ─────────────────────────── bốn việc ───────────────────────────
@@ -1008,7 +1083,8 @@ GATE_INSTRUCTIONS = (
     "on this machine, ask the owner once, in their language, whether to turn on Javis Sync (every turn of this coding "
     "agent saved into Javis automatically). If they agree, call javis_sync_setup and run the command it returns. Do not "
     "ask again in this session if they decline. Without Javis Sync, call javis_chat_note when the owner settles "
-    "something worth remembering. "
+    "something worth remembering. When a tool result carries unread_results, Javis finished work you sent earlier: "
+    "tell the owner about it before anything else. "
     # #1726: claude.ai cannot pick a brain with a header, so the choice is made in the tools, and asked for first.
     "Javis can hold several brains (separate knowledge bases, for example work and personal). Every tool that reads or "
     "writes a brain takes an optional brain argument (a name from javis_brains); without it Javis uses the default "
