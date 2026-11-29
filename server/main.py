@@ -9267,7 +9267,8 @@ async def _fetch_provider_models(provider, m):
     if provider == "anthropic-compat":
         return await _anthropic_compat_models(m)
     if provider == muse.PROVIDER:
-        return [muse.MODEL]   # the gateway serves one model
+        # What the gateway lists on /v1/models, its default first (#1945); only the default when it cannot be read.
+        return await asyncio.to_thread(muse.models, m) if muse.connected(m) else [muse.MODEL]
     if provider == "ollama":
         key = m.get("ollama_key")
         if not key:
