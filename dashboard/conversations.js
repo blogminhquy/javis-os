@@ -417,8 +417,9 @@
     });
   }
 
-  window.addEventListener("javis:conversations-changed", onConversationsChanged);
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) runReloads(); });
+  // Wired at load time, so a host without event targets (a test sandbox) must still load the module.
+  if (window.addEventListener) window.addEventListener("javis:conversations-changed", onConversationsChanged);
+  if (document.addEventListener) document.addEventListener("visibilitychange", function () { if (!document.hidden) runReloads(); });
 
   // Tab Bot: chatbots.js dựng danh sách bot (nó tự có nhịp riêng, tự dừng khi ô bị tháo). The nicks and Pages without a
   // bot, which used to sit under it, live on the Channels tab since Chatbot v5.
