@@ -13,6 +13,11 @@
    7. Duplicate warning: an option on a network a core channel answers is never picked by itself, is marked in the list,
       and picking it shows a warning whose box must be ticked before a token is given; the saved pick of an edit is
       not asked again.
+   8. `open_connections`: a select listing Connections-page accounts gets an Open Connections button, which closes the
+      form and opens the Connections page; a select without it gets none.
+   9. A list loaded by its button after typing the fields it needs (Pancake: Page ID + token, then Check page) picks its
+      only item, instead of still reading "Press Check page". A list that loads by itself still never picks once the
+      owner typed: a key pasted while the connection list was on its way is kept, not wiped by the auto-picked one.
 */
 const fs = require("fs");
 const path = require("path");
@@ -75,7 +80,7 @@ function makeHost() {
     let m;
     if ((m = /^#(.+)$/.exec(q))) return host.nodes.find((n) => n.id === m[1]) || null;
     if ((m = /^\.ht-ftk\[data-k="(.+)"\]$/.exec(q))) return host.nodes.find((n) => n.cls === "ht-ftk" && n.dataset.k === m[1]) || null;
-    if ((m = /^\[data-(st|load|gen|copy|dup)="(.+)"\]$/.exec(q))) return host.nodes.find((n) => n.dataset[m[1]] === m[2]) || null;
+    if ((m = /^\[data-(st|load|gen|copy|dup|conn)="(.+)"\]$/.exec(q))) return host.nodes.find((n) => n.dataset[m[1]] === m[2]) || null;
     return null;
   };
   return host;
@@ -88,13 +93,21 @@ const replies = {
   "/ext/p/connections": { connections: [{ id: "ws1", label: "Shop" }] },
   "/ext/p/accounts": { accounts: [{ id: "acc9", username: "shop", platform: "tiktok" }] },
   "/ext/p/mixed": { accounts: [{ id: "ig1", username: "shop.ig", platform: "instagram" }] },
+  "/ext/p/check": { pages: [{ id: "spo_1", name: "Shop · Shopee", network: "shopee" }] },
 };
-const api = async (url, opts) => { calls.push({ url, opts }); return replies[url]; };
-const window = { t: (k, v) => k + (v ? ":" + JSON.stringify(v) : ""), crypto: require("crypto").webcrypto };
+const slow = {};      // url -> ms the reply waits (the owner types meanwhile)
+const api = async (url, opts) => {
+  calls.push({ url, opts });
+  if (slow[url]) await new Promise((r) => setTimeout(r, slow[url]));
+  return replies[url];
+};
+const went = [];
+const window = { t: (k, v) => k + (v ? ":" + JSON.stringify(v) : ""), crypto: require("crypto").webcrypto,
+                 JavisNav: { go: (p) => went.push(p) } };
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 const fd = (o) => ({ form: o });
-const drawTokenForm = new Function("api", "fd", "esc", "window", "infoBtn", "infoBody",
-  SRC + "\nreturn drawTokenForm;")(api, fd, esc, window, () => "", (h) => "<div>" + h + "</div>");
+const drawTokenForm = new Function("api", "fd", "esc", "window", "infoBtn", "infoBody", "ic",
+  SRC + "\nreturn drawTokenForm;")(api, fd, esc, window, () => "", (h) => "<div>" + h + "</div>", () => "");
 
 const FORM = { fields: [
   { key: "connection_id", type: "select", label: "WS", send: true, required: false, initial: "meta.connection_id",
@@ -212,6 +225,51 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   await tick(); await tick(); await tick(); await tick();
   check("7. edit restores the saved covered account", h7.querySelector("#htF_account_id").value === "ig1");
   check("7. edit of the saved pick shows no warning", h7.querySelector('[data-dup="account_id"]').hidden === true && k7.ackedNetwork() === "");
+
+  // ---- Open Connections ----
+  const CONN_FORM = { fields: [
+    { key: "connection", type: "select", label: "Number", send: true, required: true,
+      options: { url: "/ext/p/connections", list: "connections", value: "id", label: "{label}", from: [], fill: {},
+                 auto_single: true, open_connections: true } }] };
+  const h8 = makeHost();
+  const modal = { parentNode: { removed: [], removeChild(n) { this.removed.push(n); } } };
+  h8.closest = (sel) => (sel === ".ht-modal" ? modal : null);
+  drawTokenForm(h8, CONN_FORM, null);
+  await tick(); await tick();
+  const b8 = h8.querySelector('[data-conn="connection"]');
+  check("8. the button is drawn beside the select", !!b8);
+  check("8. no button on a select without the flag", !h.querySelector('[data-conn="connection_id"]')
+        && !h.querySelector('[data-conn="account"]'));
+  b8.onclick();
+  check("8. it closes the form and opens the Connections page", modal.parentNode.removed[0] === modal
+        && went.join() === "mcp", went.join());
+
+  // ---- Check page after typing ----
+  const PAGE_FORM = { fields: [
+    { key: "page_id", type: "text", label: "Page ID", send: true, required: true },
+    { key: "page_access_token", type: "password", label: "Token", send: true, required: true },
+    { key: "page", type: "select", label: "Page", send: false, required: true,
+      options: { url: "/ext/p/check", list: "pages", value: "id", label: "{name}", from: ["page_id", "page_access_token"],
+                 fill: {}, auto_single: true, network: "network" } }] };
+  const h9 = makeHost();
+  const k9 = drawTokenForm(h9, PAGE_FORM, null, null, COVERED);
+  h9.querySelector("#htF_page_id").value = "spo_1"; h9.querySelector("#htF_page_id").oninput();
+  h9.querySelector("#htF_page_access_token").value = "tok"; h9.querySelector("#htF_page_access_token").oninput();
+  h9.querySelector('[data-load="page"]').onclick();
+  await tick(); await tick();
+  check("9. Check page after typing picks the only page", h9.querySelector("#htF_page").value === "spo_1",
+        h9.querySelector("#htF_page").value);
+  check("9. ...and the token is complete", JSON.parse(k9.token()).page_id === "spo_1");
+  // The connection list is slow; the owner pastes a key before it arrives.
+  slow["/ext/p/connections"] = 30;
+  const h10 = makeHost();
+  const k10 = drawTokenForm(h10, FORM, null);
+  h10.querySelector("#htF_api_key").value = "sk-owner-pasted"; h10.querySelector("#htF_api_key").oninput();
+  await new Promise((r) => setTimeout(r, 60)); await tick();
+  delete slow["/ext/p/connections"];
+  check("9. a key pasted while the list loads is kept", h10.querySelector("#htF_api_key").value === "sk-owner-pasted"
+        && h10.querySelector("#htF_connection_id").value === "" && h10.querySelector('.ht-ftk[data-k="api_key"]').hidden === false,
+        h10.querySelector("#htF_connection_id").value + "/" + h10.querySelector("#htF_api_key").value);
 
   console.log("\n" + (fails.length ? fails.length + " FAIL" : "ALL OK"));
   process.exit(fails.length ? 1 : 0);

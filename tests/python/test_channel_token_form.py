@@ -12,6 +12,12 @@ Guarded here:
 4. A broken TOKEN_FORM never takes the channel list down.
 5. The dashboard draws the declared form on both the Add and Edit forms and posts ONE JSON token.
 6. `generate` is kept only as exactly true on a text or password field.
+8. `open_connections` (a select listing Connections-page accounts) is kept only as exactly true, and the dashboard
+   draws an Open Connections button for it, like the personal Zalo card.
+9. The plain token row hides when a declared form replaces it: `.cb-row` is a flex row, so `[hidden]` alone lost.
+10. A declared form's select looks like the fields around it (no raw browser box), its row lines up at 44px, and on a
+    phone the select takes the whole row with the list-filling button above it; the channel's how-to sits behind an
+    (i) on the label instead of under the fields.
 """
 from _paths import ROOT, SERVER, DASHBOARD  # noqa: E402,F401
 import os
@@ -113,6 +119,36 @@ check("5. both forms send the duplicate acknowledgement", js.count("dup_ack") >=
 check("5. one JSON token", "return JSON.stringify(out);" in js)
 check("5. dependent list is a POST body", "await api(op.url, { method: \"POST\", body: fd(body) })" in js)
 check("5. no Zernio branch in the dashboard", "zernio" not in js.lower())
+
+oc = channels._token_form(mod({"fields": [
+    {"key": "connection", "type": "select", "label": "C",
+     "options": {"url": "/ext/demo-pack/connections", "list": "connections", "open_connections": True}},
+    {"key": "other", "type": "select", "label": "O",
+     "options": {"url": "/ext/demo-pack/other", "open_connections": "yes"}}]}))
+ok = {x["key"]: x for x in oc["fields"]}
+check("8. open_connections kept when exactly true", ok["connection"]["options"]["open_connections"] is True)
+check("8. open_connections must be exactly true", ok["other"]["options"]["open_connections"] is False)
+check("8. a form without it says false", f["fields"][0]["options"]["open_connections"] is False)
+check("8. dashboard draws the Open Connections button", "f.options.open_connections" in js
+      and "data-conn=" in js and 'window.t("ht.mo_ket_noi")' in js)
+check("8. the button closes the form and opens the Connections page",
+      'host.closest(".ht-modal")' in js and 'window.JavisNav.go("mcp")' in js)
+
+css = (DASHBOARD / "console.css").read_text(encoding="utf-8")
+check("9. the token row really hides", "#htTokenRow[hidden]" in css)
+sel_rule = css[css.find(".ht-form select {"):][:900]
+check("10. the form's select is styled like its text fields", ".ht-form select {" in css and "appearance: none" in sel_rule
+      and "var(--bg3)" in sel_rule and "border-radius: 9px" in sel_rule, sel_rule[:200])
+check("10. fields, selects and row buttons share a 44px height",
+      '.ht-form input:not([type="checkbox"]):not([type="radio"]), .ht-form select { min-height: 44px; }' in css
+      and ".ht-form .cb-row > button { min-height: 44px;" in css)
+check("10. on a phone the select takes the row, the list button goes above it",
+      ".ht-ftk .cb-row > select { flex: 1 1 100%; }" in css and ".ht-ftk .cb-row > [data-load] { order: -1; }" in css)
+check("10. the select reads 16px on a phone", ".ht-form input, .ht-form select { font-size: 16px; }" in css)
+check("10. a declared form's how-to goes behind an (i) on the label",
+      'box.querySelector("#htTokenNote").textContent = tokenForm ? "" : howTo;' in js
+      and 'lab.insertAdjacentHTML("afterend", infoBody(esc(howTo.trim())));' in js)
+check("9. the add form hides it for a declared form", '#htTokenRow").hidden = !!k.khoa_tu_sinh || !!(k.token_form && k.token_form.fields)' in js)
 
 print("\n" + ("ALL OK" if not fails else f"{len(fails)} FAIL: {fails}"))
 raise SystemExit(1 if fails else 0)
