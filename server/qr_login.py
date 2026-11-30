@@ -255,17 +255,13 @@ def start(connector_id: str, label: str | None = None) -> dict:
     env["HOME"] = home
     env["USERPROFILE"] = home
     timeout_s = _timeout(spec)
-    kwargs = {}
-    if os.name == "nt":
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    else:
-        # Its own process group, so `winproc.kill_tree` takes npx AND the node helper under it. Without it a cancel
-        # only killed npx: the helper kept the pipe open, could still finish linking the device into a folder being
-        # deleted, and every retry left one more running.
-        kwargs["start_new_session"] = True
     try:
+        # No console window on Windows. Elsewhere its own process group, so `winproc.kill_tree` takes npx AND the
+        # node helper under it: without it a cancel only killed npx, the helper kept the pipe open, could still
+        # finish linking the device into a folder being deleted, and every retry left one more running.
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                text=True, encoding="utf-8", errors="replace", env=env, **kwargs)
+                                text=True, encoding="utf-8", errors="replace", env=env,
+                                creationflags=winproc.no_window(), start_new_session=os.name != "nt")
     except OSError as e:
         shutil.rmtree(home, ignore_errors=True)
         return {"ok": False, "error": localefmt.chu(f"Không chạy được lệnh đăng nhập: {e}",

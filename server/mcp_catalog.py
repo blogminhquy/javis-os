@@ -264,10 +264,13 @@ def _pack_i18n(entries: list) -> list:
 
     The core catalog keeps its translations in `system/mcp-catalog.<lang>.json`, a file a pack cannot write. A pack
     carries them inside its connector instead. Only display text is taken (name, description, guide, risk, warnings),
-    and a language the pack does not have falls back to English (Vietnamese: to the original)."""
+    and a language the pack does not have falls back to the dashboard's fallback language (the catalog's own language
+    keeps the original)."""
     try:
+        import lang_registry
         import localefmt
-        lang = str(localefmt.ngon_ngu_giao_dien() or "")
+        lang = lang_registry.chuan_hoa(str(localefmt.ngon_ngu_giao_dien() or "")) or lang_registry.MAC_DINH
+        source, fallback = lang_registry.MAC_DINH, lang_registry.DU_PHONG_GIAO_DIEN
     except Exception:  # noqa: BLE001
         return entries
     cat = load()
@@ -276,8 +279,9 @@ def _pack_i18n(entries: list) -> list:
         tr = src.get("i18n") if src.get("_pack") else None
         if not isinstance(tr, dict):
             continue
-        # Store packs write Vietnamese first, so Vietnamese without its own entry keeps the original.
-        ov = tr.get(lang) or (tr.get("en") if lang != "vi" else None)
+        # Store packs write the catalog's own language first (lang_registry.MAC_DINH): that language without its own
+        # entry keeps the original; any other falls back to the dashboard's fallback language.
+        ov = tr.get(lang) or (tr.get(fallback) if lang != source else None)
         if not isinstance(ov, dict):
             continue
         for k in _PACK_I18N_KEYS:
