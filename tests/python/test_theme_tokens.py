@@ -109,6 +109,37 @@ for _ten, _mau in (("chip trang Coding", r"\.cd-[a-z-]+[^{}]*\{[^}]*\}"),
     check(f"{_ten}: vòng quét THẬT SỰ thấy token (regex chưa hỏng)", len(_dung) > 5)
 
 
+# 2026-11-30 (owner, dark-theme screenshot of the Chatbot channel picker): --panel-solid on the dark theme was
+# rgba(..., 0.97), so the page below showed through every popup, drawer and bottom sheet. A "solid" panel has to be
+# solid on BOTH themes: no rgba/hsla with alpha under 1, no #RGBA/#RRGGBBAA under full, no `transparent`.
+_SOLID = re.findall(r"--panel-solid:\s*([^;]+);", re.sub(r"/\*[\s\S]*?\*/", "", STYLE))
+check(f"--panel-solid is declared on the dark and the light theme (found {len(_SOLID)})", len(_SOLID) >= 2)
+
+
+def _see_through(value: str) -> bool:
+    v = value.strip().lower()
+    if v == "transparent":
+        return True
+    m = re.match(r"(?:rgba|hsla)\(([^)]*)\)", v)
+    if m:
+        parts = [x.strip() for x in re.split(r"[,/]", m.group(1)) if x.strip()]
+        if len(parts) == 4:
+            a = parts[3]
+            return (float(a[:-1]) / 100 if a.endswith("%") else float(a)) < 1
+        return False
+    if re.fullmatch(r"#[0-9a-f]{8}", v):
+        return v[-2:] != "ff"
+    if re.fullmatch(r"#[0-9a-f]{4}", v):
+        return v[-1] != "f"
+    return False
+
+
+check(f"--panel-solid is really solid on every theme (values: {_SOLID})",
+      bool(_SOLID) and not any(_see_through(v) for v in _SOLID))
+check("CANARY: the opacity check catches the old value and lets solid ones pass",
+      _see_through("rgba(10, 14, 26, 0.97)") and _see_through("#0a0e1a7f") and _see_through("transparent")
+      and not _see_through("#0a0e1a") and not _see_through("#ffffff") and not _see_through("#0a0e1aff"))
+
 if fails:
     raise SystemExit(f"\nFAIL - test_theme_tokens: {len(fails)} lỗi")
 print("\nOK - test_theme_tokens: tất cả pass")

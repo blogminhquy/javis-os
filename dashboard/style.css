@@ -73,7 +73,10 @@
          thành chữ đen trên nền đen. --- */
   --field-bg: rgba(20, 20, 30, 0.8);      /* ô nhập, select, nút chìm */
   --panel-bg: rgba(15, 16, 25, 0.78);     /* khay/thẻ mờ trôi trên nền */
-  --panel-solid: rgba(10, 14, 26, 0.97);  /* panel đặc (ngăn kéo, popup) */
+  /* Panel đặc (ngăn kéo, popup). Đặc THẬT từ 2026-11-30: ở độ đục 0,97 chữ của trang bên dưới vẫn lộ mờ qua bảng chọn
+     kênh Chatbot và mọi popup tối, trái luật "thẻ đặc, không trong suốt" (docs/dev/design-style.md, mục 4). Cùng
+     một màu, chỉ bỏ phần trong. */
+  --panel-solid: #0a0e1a;
   --scrim: rgba(3, 3, 8, 0.8);            /* màn che sau modal */
 
   /* --- Hộp thoại thông tin (xanh) --- */
