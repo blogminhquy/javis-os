@@ -97,7 +97,12 @@
       "unplug",
       "plug-zap",
       "archive",
-      "archive-restore"
+      "archive-restore",
+      "bold",
+      "italic",
+      "heading-1",
+      "heading-2",
+      "list-ordered"
     ],
     "dieu-huong": [
       "chevron-down",

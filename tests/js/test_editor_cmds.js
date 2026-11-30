@@ -23,8 +23,9 @@ function ev(o) {
 function id(c) { return c ? c.id : null; }
 
 // ---- 1. Bảng lệnh đủ mặt ----
-const MONG = ["bold", "italic", "h1", "h2", "h3", "ul", "ol", "task", "quote", "code", "link", "image", "hr"];
-check("all 13 commands (plus the insert-image button, test_note_images.js), in display order", EC.CMDS.map(c => c.id).join(",") === MONG.join(","));
+// "p" (normal text, 2026-11-30): the paragraph-style dropdown and the bar under a selection turn a heading back.
+const MONG = ["bold", "italic", "p", "h1", "h2", "h3", "ul", "ol", "task", "quote", "code", "link", "image", "hr"];
+check("all 14 commands (plus the insert-image button, test_note_images.js), in display order", EC.CMDS.map(c => c.id).join(",") === MONG.join(","));
 check("lệnh checkbox tồn tại", !!EC.CMDS.find(c => c.id === "task"));
 // Nút checkbox phải đứng CÙNG HÀNG, ngay sau hai kiểu danh sách (yêu cầu "cùng hàng với các nút kia").
 const iOl = EC.CMDS.findIndex(c => c.id === "ol"), iTask = EC.CMDS.findIndex(c => c.id === "task");
@@ -82,7 +83,10 @@ check("title nút không phím tắt thì trơn", EC.btnTitle(EC.CMDS.find(c => 
 check("menu '/' KHÔNG còn đậm và nghiêng",
       EC.menuCmds().every(c => c.id !== "bold" && c.id !== "italic"));
 check("the '/' menu has exactly 11 entries", EC.menuCmds().length === 11);
-check("CANARY: đậm/nghiêng VẪN nằm trên thanh công cụ", EC.CMDS.length === 13);
+check("CANARY: đậm/nghiêng VẪN nằm trên thanh công cụ", EC.CMDS.length === 14
+      && !!EC.CMDS.find(c => c.id === "bold") && !!EC.CMDS.find(c => c.id === "italic"));
+// Normal text changes the line the caret is on, which "/" would have just emptied: it stays out of that menu.
+check("normal text is not in the '/' menu", EC.menuCmds().every(c => c.id !== "p"));
 check("CANARY: đậm/nghiêng VẪN còn phím tắt",
       id(EC.matchCmd(ev({ ctrlKey: 1, key: "b" }))) === "bold" &&
       id(EC.matchCmd(ev({ ctrlKey: 1, key: "i" }))) === "italic");
