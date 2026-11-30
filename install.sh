@@ -424,6 +424,32 @@ fi
 
 own .env
 
+# --- 7d. Codex's own sandbox: probe it once ---
+#
+# Codex wraps every file command of a background job at a lighter level (suggest, auto) in bubblewrap, which needs an
+# unprivileged user namespace. Ubuntu 24.04 blocks those through AppArmor by default, and so does a locked-down VPS
+# kernel. On such a machine every ChatGPT background job reads no file at all (`bwrap: ...` on each command), and the
+# owner only learns why from a note under its report (customer report, 30/11/2026: a native install on a VPS, where
+# the docs still said "outside Docker, keep auto"). So ask Codex itself, as the account that runs Javis: when its
+# sandbox cannot start here, write JAVIS_CODEX_SANDBOX=off into .env, as the Docker image does, and say what that
+# trades away. A value the owner already set is kept, and any other failure changes nothing.
+codex_sandbox_probe() {
+  local out
+  [ "$(uname -s)" = "Linux" ] || return 0
+  grep -qE '^[[:space:]]*JAVIS_CODEX_SANDBOX[[:space:]]*=' .env 2>/dev/null && return 0
+  command -v codex >/dev/null 2>&1 || return 0
+  command -v timeout >/dev/null 2>&1 || return 0
+  out="$(as_user timeout 60 codex sandbox -- true 2>&1)" && { ok "Codex sandbox works on this machine"; return 0; }
+  printf '%s' "$out" | grep -qE 'bwrap:|Failed to make / slave' || return 0
+  printf '\n# Set by install.sh: Codex (ChatGPT) cannot start its own sandbox on this machine (bubblewrap is blocked).\nJAVIS_CODEX_SANDBOX=off\n' >> .env
+  warn "Codex (ChatGPT) cannot start its own sandbox here (the system blocks user namespaces, common on Ubuntu 24.04)."
+  warn "Wrote JAVIS_CODEX_SANDBOX=off to .env so ChatGPT background jobs can read and write files, as in Docker."
+  warn "Trade-off: a ChatGPT job at the read-only level is no longer stopped from writing files. Money, orders,"
+  warn "posting and messaging stay guarded by the MCP Hub. To keep the sandbox instead, see docs/16-cau-hinh-env.md."
+}
+codex_sandbox_probe
+own .env
+
 # --- 8. one-time Claude auth reminder ---
 # The sign-in belongs to the account that runs Javis: one made as root would sit in /root, out of its reach.
 if ! as_user claude auth status >/dev/null 2>&1; then
