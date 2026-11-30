@@ -536,7 +536,7 @@ def register(app, deps: ConversationsDeps):
                                  tags_none: str = "", date_from: str = Query("", alias="from"),
                                  date_to: str = Query("", alias="to"), last_by: str = "", pinned: int = 0,
                                  brain: str = "", kind: str = "", has_phone: int = 0, network: str = "",
-                                 channels: int = 1):
+                                 channels: int = 1, brief: int = 0):
         """Danh sách hội thoại mới nhất trước, kèm vài con số đầu trang (cùng bộ lọc).
 
         0.65.3: thêm `status` (unread | need_reply | human) và `chat_type` (group | private); mỗi hàng có `bot_name`;
@@ -567,10 +567,19 @@ def register(app, deps: ConversationsDeps):
         `who` included, so a number on the row is what tapping it lists.
         #1633: `network` keeps the chats of one social network (instagram, tiktok...), whatever channel brought them;
         `facets.networks` counts the chats of each network, for the Filter menu.
-        `channels=0` leaves the channel list out of the first page: the inbox's 5-second tick already holds it."""
+        `channels=0` leaves the channel list out of the first page: the inbox's 5-second tick already holds it.
+        `brief=1` (owner, 2026-11-30: the Channels tab's "Groups and people" took long to load) returns only `items` and,
+        on the first page, `total` counted in SQL: no state of every matching row, no whole-inbox counts, no facets,
+        tags or channel list. Ignored together with `who`, whose filter needs the state of every row, and when `q` is a
+        full phone number, which may ask Zalo."""
         # The store work runs in a worker thread (owner, 2026-11-07: the Chatbot page loaded slowly): this list is asked
         # every 5 seconds, and done on the event loop it held up every other request of the server while it counted.
         others = channel_accounts.keys_of_other_brains(brain) if str(brain or "").strip() else []
+        # A full phone number in the search still takes the full path below: it asks Zalo who owns the number.
+        if brief and who not in inbox_state.WHO and not conversations.chuan_hoa_sdt(q):
+            return await run_in_threadpool(_brief_page, channel, bot_id, account_id, q, mode, limit, offset, status,
+                                           chat_type, tag, has_contact, sort, account_ids, tags_any, tags_none,
+                                           date_from, date_to, last_by, pinned, others, kind, has_phone, network)
         rows = await run_in_threadpool(_list_rows, channel, bot_id, account_id, q, mode, limit, offset, status, chat_type,
                                        tag, has_contact, sort, account_ids, who, tags_any, tags_none, date_from, date_to,
                                        last_by, pinned, others, kind, has_phone, network)
@@ -657,6 +666,30 @@ def register(app, deps: ConversationsDeps):
                 it["bot_name"] = _ten_bot(str(it.get("bot_id") or ""))
                 it["need_reply"] = conversations.can_tra_loi(it, hesitant)
         return items, who_counts, total, hesitant, extra, ctx, quick_counts
+
+    def _brief_page(channel, bot_id, account_id, q, mode, limit, offset, status, chat_type, tag, has_contact, sort,
+                    account_ids, tags_any, tags_none, date_from, date_to, last_by, pinned, others, kind, has_phone,
+                    network) -> dict:
+        """GET /conversations?brief=1: one page of rows with their state, plus `total` on the first page. The full first
+        page reads every matching row (and, once filtered, every row of the inbox) to count who handles each; a list
+        that only pages through one account's chats needs none of that."""
+        hesitant = _hesitant()
+        since, until = _day_range(date_from, date_to)
+        loc = dict(channel=channel, bot_id=bot_id, account_id=account_id, q=q, mode=mode, status=status,
+                   chat_type=chat_type, hesitant=hesitant, tag=tag, has_contact=bool(has_contact),
+                   hidden="only" if status == "hidden" else ("" if q.strip() else "exclude"),
+                   account_ids=_ids_param(account_ids), tags_any=_ids_param(tags_any), tags_none=_ids_param(tags_none),
+                   since=since, until=until, last_by=last_by, pinned=bool(pinned), exclude_account_ids=list(others or []),
+                   kind=kind if kind in conversations.KINDS else "", has_phone=bool(has_phone), network=network)
+        items = conversations.danh_sach(limit=limit, offset=offset, sort=sort, **loc)
+        _attach_state(items, _StateCtx(hesitant))
+        for it in items:
+            it["bot_name"] = _ten_bot(str(it.get("bot_id") or ""))
+            it["need_reply"] = conversations.can_tra_loi(it, hesitant)
+        out = {"ok": True, "items": items}
+        if offset <= 0:
+            out["total"] = conversations.count_list(**loc)
+        return out
 
     def _quick_counts(pairs: list, who: str, kind: str, has_phone: bool) -> dict:
         """The numbers on the quick row: `message` and `comment` under the phone choice, `phone` under the kind choice,
