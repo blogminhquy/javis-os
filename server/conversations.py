@@ -49,8 +49,17 @@ DB_PATH = STATE_DIR / "customer_conversations.sqlite3"
 # (kèm vài kênh "chừa chỗ" chưa có adapter); nay thêm kênh là thêm một module ở sổ, kho tự nhận.
 import channels as _channels   # noqa: E402  (nhẹ: sổ không kéo httpx hay MCP lúc import)
 
+# Snapshots of the registry when this module loaded, kept for old callers. Never check a channel against them: a Store
+# pack can add a channel while Javis runs (#1633), and its messages must reach the inbox without a restart. Ask the
+# registry instead (`_channels.ids()`, `channel_label`), which follows pack changes.
 KENH = _channels.ids()
 KENH_NHAN = _channels.nhan_theo_id()
+
+
+def channel_label(channel: str) -> str:
+    """The display name of a channel, read live from the registry (a pack channel added after start-up included)."""
+    c = str(channel or "")
+    return _channels.nhan_theo_id().get(c, c)
 NGUOI_GUI = ("customer", "ai", "human", "system")
 LOAI_TIN = ("text", "image", "file", "audio", "video", "sticker", "reaction", "other")
 # "draft" (Chatbot v5, 2026-10-28): the bot writes its reply but does not send it; the reply waits in the conversation's
@@ -354,7 +363,7 @@ def chuan_hoa(ev: dict) -> dict:
     ev = dict(ev or {})
     kenh = _s(ev.get("channel"), 32).strip().lower()
     chat = _s(ev.get("external_chat_id"), 200).strip()
-    if kenh not in KENH:
+    if kenh not in _channels.ids():
         return {"loi": f"kênh '{kenh}' không nằm trong danh sách kho hiểu"}
     if not chat:
         return {"loi": "thiếu external_chat_id"}
@@ -2193,7 +2202,7 @@ def tai_khoan() -> List[dict]:
     out = []
     for r in rows:
         d = _row(r)
-        d["channel_label"] = KENH_NHAN.get(d.get("channel") or "", d.get("channel") or "")
+        d["channel_label"] = channel_label(d.get("channel"))
         out.append(d)
     return out
 
@@ -2524,7 +2533,7 @@ def _khach_public(r: dict) -> dict:
     d = dict(r)
     d["tags"] = _loads(d.pop("tags_json", "[]"), [])
     d["metadata"] = _loads(d.pop("metadata_json", "{}"), {})
-    d["channel_label"] = KENH_NHAN.get(d.get("channel") or "", d.get("channel") or "")
+    d["channel_label"] = channel_label(d.get("channel"))
     d["first_seen_at"] = d.get("created_at")
     d["last_seen_at"] = d.get("updated_at")
     return d
