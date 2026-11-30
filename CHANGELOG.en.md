@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.677.5] - 2026-11-30
+### Improved
+- **The "Groups and people" list on the Channels tab shows up much faster.** Picking a nick or Page now loads only the 20 chats of the page in view and their total, instead of counting the whole inbox each time, and no longer sends the same request two or three times on open. On a 3,000-chat inbox the wait drops to about a quarter.
+
 ## [0.677.4] - 2026-11-30
 ### Fixed
 - **Jobs Claude or ChatGPT send through Javis Gate now open a new chat.** The send tool used to require an existing chat, so the outside AI picked the newest one and the message landed in the chat you had open, unrelated or not. A new job now opens its own named chat; it goes into an existing chat only when that chat is the one meant.
