@@ -8104,6 +8104,8 @@
   "ib.ag_sending": "Sending...",
   "ib.ag_sent": "Sent to the customer",
   "ib.ag_sent_took": "Sent to the customer. The bot pauses in this chat, as when you write yourself.",
+  "ib.ag_send_pub": "Reply publicly",
+  "ib.ag_sent_pub": "Replied publicly under the comment",
   "ib.ag_copied": "Copied.",
   "ib.ag_rule_h": "Lesson for the bot",
   "ib.ag_scope": "Applies to",

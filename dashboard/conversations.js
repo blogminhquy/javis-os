@@ -76,6 +76,9 @@
   // typed ({conv, mid, cid, name, text}); `_cmtReply`: the comment a public answer goes under (same shape). One at a time.
   var _privFor = null;
   var _cmtReply = null;
+  // The words typed in a box that is not showing, by box ("<chat id>:pub", "<chat id>:priv:<comment id>"), for the visit.
+  var _boxText = {};
+  function boxKeyOf(c) { var p = privOn(c); return (c && c.id) + (p ? ":priv:" + p.cid : ":pub"); }
   // The mic of the reply box (owner, 2026-11-05: "thêm nút chép lời để nói bằng giọng nói rồi chép lại, khỏi phải gõ").
   // dictate.js does the listening; the state lives here because the 5-second redraw rebuilds the box.
   var _dict = null, _dictState = "idle", _dictBase = "", _dictHeard = "", _dictConv = 0, _dictSend = false;
@@ -1671,7 +1674,8 @@
       veThread();
       return;
     }
-    if (moi.length) chenTin(moi);
+    // The private chat view shows none of the thread's comments: new ones wait in `_msgs` and show on the way back.
+    if (moi.length && !privOn(_conv)) chenTin(moi);
     if (pinSig() !== _pinSig) drawPins();
   }
 
@@ -1712,7 +1716,8 @@
     var tiep = false;
     try {
       var d = await api("/conversations/" + id + "/messages?before=" + _msgs[0].id + "&limit=" + TIN_TRANG);
-      if (_chon !== id) { _dangTaiCu = false; return; }
+      // Another chat, or the private chat view opened meanwhile: older comments never go into that view.
+      if (_chon !== id || privOn(_conv)) { _dangTaiCu = false; return; }
       var cu = d.messages || [];
       _conCu = !!d.has_more && cu.length > 0;
       var m2 = _host.querySelector(".ht-thread .ht-msgs");
@@ -1759,6 +1764,14 @@
     // Giữ chữ đang gõ dở (và chỗ con trỏ) khi nhịp tự làm mới vẽ lại khung.
     var oCu = box.querySelector(".ib-cin textarea");
     var nhapDo = oCu ? oCu.value : "", goDo = !!(oCu && document.activeElement === oCu);
+    // Same chat, other box (the comment's public answer box and a private message box): the words typed stay with the
+    // box they were typed in and the new box shows its own, so a private message never lands in a public reply.
+    var keyCu = oCu ? oCu.getAttribute("data-box") || "" : "", keyMoi = boxKeyOf(c);
+    if (keyCu && keyCu !== keyMoi && keyCu.split(":")[0] === String(c.id)) {
+      if (nhapDo) _boxText[keyCu] = nhapDo; else delete _boxText[keyCu];
+      nhapDo = _boxText[keyMoi] || "";
+      delete _boxText[keyMoi];
+    }
     var dCu = box.querySelector(".ib-draft-t"), suaDo = !!(dCu && document.activeElement === dCu);
     var who = V && V.WHO.indexOf(c.who) >= 0 ? c.who : "log";
     var bar = V ? V.modeBarHtml(c, ic) : "";
@@ -2172,7 +2185,9 @@
       conv: function (id) { return _conv && _conv.id === Number(id) ? _conv : null; },
       onProfile: function () { refreshChat(); },
       // A reply card went to the customer from the panel: the chat shows the new message (and the bot paused).
-      onSent: function () { refreshChat(); }
+      onSent: function () { refreshChat(); },
+      // A comment thread: a reply card's Send posts a public answer under the comment, the card says so.
+      isPublic: function (x) { return isComment(x); }
     });
   }
 
@@ -2985,7 +3000,7 @@
       (writing && V ? V.workingHtml(aiWorkView(), ic) : draft && V ? V.draftHtml(draft, busy || (_aiBusy ? "x" : ""), ic) : "") +
       filesHtml(c) +
       '<div class="ib-cin">' +
-        '<textarea rows="1" placeholder="' + esc(ph) + '" aria-label="' + esc(t("ib.cin_aria")) + '"></textarea>' +
+        '<textarea rows="1" placeholder="' + esc(ph) + '" aria-label="' + esc(t("ib.cin_aria")) + '" data-box="' + esc(boxKeyOf(c)) + '"></textarea>' +
         micHtml(c) +
         (fm ? '<button type="button" class="s-btn-ghost ib-plus" title="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) +
           '" aria-label="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) + '">' + ic("plus") + '</button>' +

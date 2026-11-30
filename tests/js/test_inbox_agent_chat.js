@@ -91,8 +91,13 @@ check("Send sends the words in the card with the card's key, not the agent's fir
 check("one send at a time; a refusal reloads the discussion",
   /if \(!part \|\| !part\.key \|\| !words \|\| s\.sending\) return;/.test(sc) && /load\(c\);/.test(sc));
 check("once sent the card stays, faded, with the words that went out and a Sent mark",
-  /'<div class="ag-card ag-reply sent"/.test(ph) && /part\.sent_text \|\| part\.text/.test(ph) && /t\("ib\.ag_sent"\)/.test(ph) &&
+  /'<div class="ag-card ag-reply sent"/.test(ph) && /part\.sent_text \|\| part\.text/.test(ph) && /"ib\.ag_sent"\)\) \+/.test(ph) &&
   /\.ag-reply\.sent \{ opacity: \.62;/.test(CSS) && /q\.state = "sent"; q\.sent_text = d\.sent_text;/.test(sc));
+check("on a comment thread the card says its Send replies publicly under the comment",
+  /isPublic: function \(x\) \{ return isComment\(x\); \}/.test(pa) && /pub \? "ib\.ag_send_pub" : "ib\.ag_send"/.test(ph) &&
+  /pub \? "ib\.ag_sent_pub" : "ib\.ag_sent"/.test(ph) && vi["ib.ag_send_pub"] === "Trả lời công khai" && !!en["ib.ag_sent_pub"]);
+check("a card being edited keeps its caret when the list is drawn again",
+  /back\.focus\(\{ preventScroll: true \}\); back\.setSelectionRange\(edAt\[0\], edAt\[1\]\);/.test(fn(AG, "  function paintMsgs(id) {")));
 check("the head counts at most the 30 messages a turn carries", /Math\.min\(Number\(c\.message_count\) \|\| 0, 30\)/.test(AG));
 
 // ---- comment threads ----
@@ -124,6 +129,14 @@ check("its back arrow returns to the comment thread (on every width), not out of
 check("opening another chat or going back to the list closes it",
   /_privFor = null; _cmtReply = null; _msheet = false; dropMic\(\); \}/.test(fn(CV, "  async function mo(id) {")) &&
   /_infoN = false; _msheet = false; _privFor = null; _cmtReply = null;/.test(fn(CV, "  function dongThread() {")));
+check("the private chat view never shows the thread's comments: new ones wait, older ones are not loaded into it",
+  /if \(moi\.length && !privOn\(_conv\)\) chenTin\(moi\);/.test(CV) &&
+  /if \(_chon !== id \|\| privOn\(_conv\)\) \{ _dangTaiCu = false; return; \}/.test(fn(CV, "  async function taiCu() {")));
+check("the public answer box and each private message box keep their own words: switching never carries them over",
+  /data-box="' \+ esc\(boxKeyOf\(c\)\) \+ '"/.test(CV) &&
+  /function boxKeyOf\(c\) \{ var p = privOn\(c\); return \(c && c\.id\) \+ \(p \? ":priv:" \+ p\.cid : ":pub"\); \}/.test(CV) &&
+  /if \(keyCu && keyCu !== keyMoi && keyCu\.split\(":"\)\[0\] === String\(c\.id\)\) \{/.test(vt) &&
+  /nhapDo = _boxText\[keyMoi\] \|\| "";/.test(vt));
 check("an older private message written into the thread is one line that opens the private chat",
   /data-cmt-open="/.test(rm) && !/'<div class="ht-priv"/.test(CV));
 

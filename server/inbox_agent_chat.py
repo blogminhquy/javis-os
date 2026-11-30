@@ -35,6 +35,7 @@ import asyncio
 import hashlib
 import re
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional
@@ -143,6 +144,21 @@ def rule_key(text: str) -> str:
     return hashlib.sha1(AL.normalize(text).encode("utf-8")).hexdigest()[:16]
 
 
+# One writer at a time on a chat's panel state. A card's Send waits on the network, a rule card's buttons run in a
+# thread and a turn ends whenever the engine does: each re-reads the stored state under this lock and changes only its
+# own part, so no one writes back an older copy over what another just saved (review of the panel's Send, 2026-11-30).
+_state_lock = threading.Lock()
+
+
+def _update_state(conv_id: int, change: Callable[[dict], None]) -> dict:
+    """Apply `change` to the CURRENT stored state of chat `conv_id` and save it. Returns the saved state."""
+    with _state_lock:
+        st = state_of(conversations.chi_tiet(int(conv_id)) or {})
+        change(st)
+        _save_state(int(conv_id), st)
+        return st
+
+
 def reply_key(text: str) -> str:
     """A reply card's key, from the words the agent proposed (before the owner edits them): the card stays "sent" when
     the discussion is read again. Its own namespace, so a rule and a reply with the same words never share a state."""
@@ -209,6 +225,11 @@ def context_block(conv: dict, msgs: List[dict], profile: str, rules: List[str], 
     head = (f"{CONTEXT_PREFIX} {name} | {channel} {kind} | bot \"{agent.get('bot_name') or ''}\" speaks as you to "
             f"this customer | inbox chat #{(conv or {}).get('id')}")
     lines = [head, _HOW_TO_ANSWER]
+    if conversations.is_comment_chat(conv or {}):
+        # The card's Send answers under the comment, in public (review of the panel's Send, 2026-11-30).
+        lines.append("This is a PUBLIC comment thread: a customer-reply block is posted publicly under the comment "
+                     "when the owner sends it, so write it as a short public answer with no private details (the "
+                     "customer's phone number or address), and never say in it that you messaged them privately.")
     if full:
         post = ((conv or {}).get("metadata") or {}).get("post") or {}
         if isinstance(post, dict) and post.get("text"):
@@ -420,9 +441,8 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
         return {"ok": False, "code": "engine", "error": str(out or "").strip()[:500] or localefmt.chu(
             "Agent chưa trả lời được", "The agent could not answer")}
     new_sid = sid or str(_DEPS.turn_session(chat_key, ag) or "")
-    st = state_of(conversations.chi_tiet(conv["id"]) or conv)
-    st.update(sid=new_sid, seen=last_id, slug=agent["slug"], root=agent["root"], at=time.time())
-    _save_state(conv["id"], st)
+    _update_state(conv["id"], lambda st: st.update(sid=new_sid, seen=last_id, slug=agent["slug"], root=agent["root"],
+                                                   at=time.time()))
     if new_sid and not sid:
         _name_session(new_sid, conv)
     answer = str(out.get("text") or "").strip()
@@ -488,9 +508,14 @@ async def send_reply(conv_id: int, text: str, key: str) -> dict:
             return {"ok": False, "code": (r or {}).get("code") or "send_failed",
                     "error": (r or {}).get("error") or localefmt.chu("Không gửi được", "Could not send")}
         at = time.time()
-        replies[k] = {"status": "sent", "text": t, "at": at, "message_id": r.get("message_id")}
-        st["replies"] = replies
-        _save_state(int(conv_id), st)
+        sent = {"status": "sent", "text": t, "at": at, "message_id": r.get("message_id")}
+
+        def mark(cur: dict) -> None:
+            # The state as it is NOW: a rule saved or a turn ended during the send stays.
+            rs = cur.get("replies") if isinstance(cur.get("replies"), dict) else {}
+            rs[k] = sent
+            cur["replies"] = rs
+        _update_state(int(conv_id), mark)
     return {"ok": True, "key": k, "state": "sent", "sent_text": t, "sent_at": at, "tiep_quan": bool(r.get("tiep_quan")),
             "conversation": r.get("conversation")}
 
@@ -565,9 +590,12 @@ def rule_action(conv_id: int, text: str, action: str, where: str = "all") -> dic
         cur = {"status": "dropped", "at": time.time()}
     else:
         return {"ok": False, "code": "bad_action", "error": "action: save | undo | drop"}
-    rules[key] = cur
-    st["rules"] = rules
-    _save_state(conv["id"], st)
+    def put(now: dict) -> None:
+        # Only this card's entry, on the state as it is now (a Send or a turn may have saved meanwhile).
+        rs = dict(now.get("rules") or {})
+        rs[key] = cur
+        now["rules"] = rs
+    _update_state(conv["id"], put)
     return {"ok": True, "key": key, "state": cur["status"], "where": cur.get("where") or ""}
 
 

@@ -94,11 +94,13 @@
       // The message for the customer (2026-11-30, second pass): edited right in the card and sent from it, no detour
       // through the reply box. Once sent the card stays, faded, with the words that went out and a "Sent" mark.
       var s0 = st(c.id), k = part.key || "", sent = part.state === "sent";
+      // On a comment thread the Send answers publicly under the comment: the card says so (review, 2026-11-30).
+      var pub = !!(D.isPublic && D.isPublic(c));
       var head = '<div class="ag-card-h">' + D.ic("reply") + '<span>' + D.esc(t("ib.ag_reply_h")) + '</span></div>';
       if (sent) {
         return '<div class="ag-card ag-reply sent" data-mi="' + mi + '" data-pi="' + i + '">' + head +
           '<p class="ag-q">' + D.esc(part.sent_text || part.text) + '</p>' +
-          '<div class="ag-sent">' + D.ic("circle-check") + '<span>' + D.esc(t("ib.ag_sent")) +
+          '<div class="ag-sent">' + D.ic("circle-check") + '<span>' + D.esc(t(pub ? "ib.ag_sent_pub" : "ib.ag_sent")) +
             (part.sent_at ? ' · ' + D.esc(D.time(part.sent_at)) : "") + '</span></div></div>';
       }
       var words = k && s0.edits && s0.edits[k] != null ? s0.edits[k] : part.text;
@@ -107,7 +109,7 @@
         '<textarea class="ag-q ag-edit" rows="2" aria-label="' + D.esc(t("ib.ag_edit")) + '"' + (going ? " disabled" : "") + '>' +
           D.esc(words) + '</textarea>' +
         '<div class="ag-acts"><button type="button" class="s-btn ag-sendc"' + (going || !k ? " disabled" : "") + '>' +
-          (going ? D.ic("loader", { cls: "ic-spin" }) : D.ic("send")) + '<span>' + D.esc(t(going ? "ib.ag_sending" : "ib.ag_send")) + '</span></button>' +
+          (going ? D.ic("loader", { cls: "ic-spin" }) : D.ic("send")) + '<span>' + D.esc(t(going ? "ib.ag_sending" : pub ? "ib.ag_send_pub" : "ib.ag_send")) + '</span></button>' +
         '<button type="button" class="s-btn-ghost ag-copy">' + D.ic("copy") + '<span>' + D.esc(t("ib.ag_copy")) + '</span></button></div></div>';
     }
     if (part.type === "rule") {
@@ -173,8 +175,15 @@
     else html = s.messages.map(function (m, i) { return msgHtml(m, i, c); }).join("");
     if (s.busy) html += workHtml(s);
     if (s.err) html += '<div class="ag-err">' + D.ic("triangle-alert") + '<span>' + D.esc(t("ib.ag_err", { err: s.err })) + '</span></div>';
+    // A card being edited keeps its caret when an answer arrives and the list is drawn again.
+    var ed = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("ag-edit") &&
+      box.contains(document.activeElement) ? document.activeElement : null;
+    var edCard = ed && ed.closest(".ag-card"), edAt = ed ? [ed.selectionStart, ed.selectionEnd] : null;
+    var edSel = edCard ? '.ag-card[data-mi="' + edCard.getAttribute("data-mi") + '"][data-pi="' + edCard.getAttribute("data-pi") + '"] .ag-edit' : "";
     box.innerHTML = html;
     box.querySelectorAll(".ag-edit").forEach(grow);
+    var back = edSel && box.querySelector(edSel);
+    if (back) { try { back.focus({ preventScroll: true }); back.setSelectionRange(edAt[0], edAt[1]); } catch (e) { /* ignore */ } }
     if (atEnd || s.busy) box.scrollTop = box.scrollHeight;
     var off = !!s.reason || !s.loaded;
     p.querySelectorAll(".ag-qc, .ag-send, .ag-mic").forEach(function (b) { b.disabled = off || (s.busy && !b.classList.contains("ag-mic")); });
@@ -280,7 +289,8 @@
     });
     delete s.edits[d.key];
     paintMsgs(c.id);
-    D.toast(t(d.tiep_quan ? "ib.ag_sent_took" : "ib.ag_sent"));
+    var pub = !!(D.isPublic && D.isPublic(D.conv(c.id) || c));
+    D.toast(t(pub ? "ib.ag_sent_pub" : d.tiep_quan ? "ib.ag_sent_took" : "ib.ag_sent"));
     if (D.onSent) D.onSent(c);
   }
 

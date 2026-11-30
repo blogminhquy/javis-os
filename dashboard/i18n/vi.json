@@ -8104,6 +8104,8 @@
   "ib.ag_sending": "Đang gửi...",
   "ib.ag_sent": "Đã gửi khách",
   "ib.ag_sent_took": "Đã gửi khách. Bot tạm nghỉ ở cuộc chat này như khi bạn tự nhắn.",
+  "ib.ag_send_pub": "Trả lời công khai",
+  "ib.ag_sent_pub": "Đã trả lời công khai dưới bình luận",
   "ib.ag_copied": "Đã chép.",
   "ib.ag_rule_h": "Bài học cho bot",
   "ib.ag_scope": "Áp dụng cho",
