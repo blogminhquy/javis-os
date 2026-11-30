@@ -17,6 +17,21 @@ Không làm bằng hook SessionStart: hook phải nằm trong `.claude/settings.
 `tests/python/test_ignore_files.py` cấm track mọi file tên `settings.json` (chặn lộ bí mật), và
 Javis trên máy người dùng cũng chạy `claude` với cwd là repo này.
 
+## Không trích lời chủ repo (từ 2026-11-30)
+
+Chủ repo chốt 2026-11-30: không chép lời chủ trong khung chat vào bất cứ thứ gì lên GitHub. Repo công khai, nên câu
+trích nguyên văn để lộ cách chủ làm việc và xây sản phẩm.
+
+- **Phạm vi:** mã, chú thích, tài liệu, `CLAUDE.md`, `REVIEW.md`, commit message, tiêu đề và mô tả PR, mảnh
+  `changelog.d/`, bình luận trên issue và PR.
+- **Không ghi:** câu trích nguyên văn; câu chép gần như nguyên văn đoạn hội thoại; điều chủ kể về kế hoạch hay cách
+  mình làm; thứ chủ đưa vào khung chat (ảnh chụp màn hình, bài đăng của người khác, tên người thứ ba).
+- **Cách ghi:** viết luật hay quyết định bằng lời kỹ thuật trung tính của mình, nêu vấn đề và cách sửa. Ghi ngày thì
+  được, ví dụ `chủ repo chốt 2026-11-30: <nội dung luật>`; phần sau dấu hai chấm là nội dung luật, không phải lời chủ.
+- **Lời trích có sẵn:** các file quy ước (file này, `docs/dev/design-style.md`, `CLAUDE.md` của kho javis-store) đã
+  viết lại ngày 2026-11-30. File khác thì PR đụng tới đoạn nào viết lại đoạn đó; không mở PR chỉ để dọn lời trích hàng
+  loạt.
+
 ## Nhánh, PR và merge
 
 - Vẫn phát triển trên nhánh riêng và mở PR như thường lệ.
@@ -32,8 +47,8 @@ Javis trên máy người dùng cũng chạy `claude` với cwd là repo này.
 
 ## Claude duyệt trước khi merge (từ 2026-11-28)
 
-Chủ repo 28/11/2026, sau khi đọc playbook AI-native SDLC của Anthropic: "AI duyệt trước khi tự merge. Hiện tại CI xanh
-là merge, không ai đọc diff." Nay mỗi PR có một lượt Claude đọc diff theo `REVIEW.md` ở gốc repo.
+Chủ repo chốt 28/11/2026, theo playbook AI-native SDLC của Anthropic: trước đó CI xanh là merge mà không ai đọc diff,
+nên nay AI duyệt trước khi tự merge. Mỗi PR có một lượt Claude đọc diff theo `REVIEW.md` ở gốc repo.
 
 - **Chạy ở đâu:** workflow `.github/workflows/review.yml`, check tên `Claude review`, chạy khi PR mở, có commit mới,
   hoặc mô tả PR được sửa. Script `tools/review_pr.py` gọi `claude -p` ở chế độ hạn chế, chỉ có Read, Grep, Glob, nên
@@ -68,10 +83,9 @@ duyệt mỗi lần đẩy commit là mức vừa phải, nhưng muốn yên tâ
 
 ## Xử lý issue và PR của người khác: xác minh, rồi làm tốt hơn (từ 2026-11-26)
 
-Chủ repo 26/11/2026: "mỗi lần anh yêu cầu xem pull request hoặc lỗi thì em phải xem xét có đúng là
-lỗi thật hay không, và nếu là lỗi thật thì mình phải làm tốt hơn bản pull request người ta gửi, chứ
-không chỉ merge vào ... những trải nghiệm sử dụng phải là cái số đông dùng được, chứ không customize
-cho một cá nhân".
+Chủ repo chốt 26/11/2026: issue hay PR của người khác phải được xác minh là lỗi thật trước. Lỗi thật
+thì làm bản tốt hơn PR được gửi, không merge nguyên si, và trải nghiệm phải hợp với số đông, không may
+đo cho một cá nhân.
 
 - **Xác minh trước.** Đối chiếu từng issue/PR với code `main` hiện tại (trích `file:dòng`): lỗi thật,
   đã sửa rồi, trùng, hay không thuộc repo này (gói Store, plugin riêng của người dùng).
@@ -131,14 +145,14 @@ nhánh trước khi merge, hoặc merge xong mở một PR nhỏ chỉ chứa m�
 
 ## Thiết kế giao diện: đọc `docs/dev/design-style.md` trước (từ 2026-11-15)
 
-Chủ repo 15/11/2026: "rà soát lại những lần anh sửa thiết kế để lưu lại phong cách thiết kế. Lần sau làm theo cho anh
-đỡ phải nhắc". `docs/dev/design-style.md` gom mọi lần chủ đã sửa giao diện (chữ, điện thoại, màu, bố cục, nút, câu chữ,
-trang của gói Store, cách làm việc), có danh sách kiểm trước khi gửi và bảng những lần đổi ý.
+Chủ repo chốt 15/11/2026: gom các luật thiết kế đã chốt vào một file để phiên sau làm theo. `docs/dev/design-style.md`
+gom các luật đó (chữ, điện thoại, màu, bố cục, nút, câu chữ, trang của gói Store, cách làm việc), có danh sách kiểm
+trước khi gửi và bảng những lần đổi ý.
 
 - Việc nào có giao diện (dashboard, trang HTML của gói trong `javis-store`, trang HTML làm cho chủ) thì đọc file đó
   trước khi vẽ, và chạy mục 0 "Kiểm trước khi gửi" trước khi báo xong.
 - Màn mới hoặc thiết kế lại: làm bản HTML cho chủ duyệt trước khi code, trừ khi chủ bảo làm thẳng.
-- Chủ chốt thêm một luật thiết kế mới thì ghi vào file đó (đúng mục, kèm ngày và lời chủ), cùng PR với thay đổi.
+- Chủ chốt thêm một luật thiết kế mới thì ghi vào file đó (đúng mục, kèm ngày, viết bằng lời của mình), cùng PR với thay đổi.
 
 ## Chữ hiện lên màn hình (từ 0.67.0)
 
@@ -150,8 +164,8 @@ không được là tiếng Việt trần:
   chạy mà không nằm trong danh sách ngoại lệ dữ liệu.
 - **Server:** chữ trả về cho màn hình (lỗi, thông báo, nhãn) viết `localefmt.chu("tiếng Việt",
   "English")`. Không có request (Telegram, việc nền) thì nó theo `ui_lang` của máy.
-- **Prompt gửi cho model viết tiếng Anh, MỘT bản cho mọi ngôn ngữ** (chủ repo chốt 15/11/2026: "dịch nốt
-  lõi Javis sang tiếng Anh"). Không đi qua i18n, không dịch ra từng thứ tiếng: model trả lời theo ngôn
+- **Prompt gửi cho model viết tiếng Anh, MỘT bản cho mọi ngôn ngữ** (chủ repo chốt 15/11/2026, lõi Javis
+  chuyển hẳn sang tiếng Anh). Không đi qua i18n, không dịch ra từng thứ tiếng: model trả lời theo ngôn
   ngữ người dùng nhờ khối `# === NGÔN NGỮ ===`. Luật mới, mô tả tool mới viết tiếng Anh; phần cũ còn
   tiếng Việt thì dịch khi PR đụng tới. Giữ nguyên tiêu đề `# === ... ===` (mốc đo token) và tên mà
   chương trình tự viết hay tự đọc (`[Phiên chat: ...]`, `[NGỮ CẢNH GIAO DIỆN: ...]`...).
@@ -161,7 +175,7 @@ không được là tiếng Việt trần:
 
 ## Tên trong mã viết bằng tiếng Anh (từ 2026-11-06)
 
-Chủ repo chốt 06/11/2026: "đừng dùng các biến tiếng Việt, dự án quốc tế mà". Javis có người dùng và người đóng góp
+Chủ repo chốt 06/11/2026: không đặt tên trong mã bằng tiếng Việt, vì đây là dự án quốc tế. Javis có người dùng và người đóng góp
 ngoài Việt Nam, họ phải đọc được mã mà không cần biết tiếng Việt.
 
 - **Mọi tên MỚI viết bằng tiếng Anh:** biến, hàm, lớp, hằng số, tham số, tên file và module, tên test. Ví dụ
@@ -171,8 +185,8 @@ ngoài Việt Nam, họ phải đọc được mã mà không cần biết tiế
   `vocabulary`, `split_vocabulary`, `BASE_VOCABULARY`, `MAX_VOCABULARY`).
 - **Không đổi tên những thứ đã thành hợp đồng** khi chưa có đường chuyển đổi: khoá trong file settings, khoá JSON
   mà dashboard hay máy khác đọc (ví dụ `hotwords_goc` của `/voice/options`), tên route, tên tool gửi cho model.
-- **Luật cứng từ 2026-11-22** (chủ repo: "lưu cái luật này cứng vào bên trong hệ thống, tất cả các hàm, các biến phải
-  sử dụng bằng tiếng Anh"): `tests/python/test_english_identifiers.py` đỏ khi có tên tiếng Việt MỚI (hàm, lớp, biến,
+- **Luật cứng từ 2026-11-22** (chủ repo chốt: mọi hàm, mọi biến bằng tiếng Anh, có test
+  chặn): `tests/python/test_english_identifiers.py` đỏ khi có tên tiếng Việt MỚI (hàm, lớp, biến,
   tham số, tên file) trong `server/`, `tools/`, `cli/`, `dashboard/`. Tên cũ nằm trong
   `tests/python/english_identifiers_baseline.json`, được ở yên tới khi PR đụng cụm đó. **Không bao giờ thêm tên mới vào
   file mốc để cho xanh**, viết bằng tiếng Anh. Đổi tên xong không cần sửa file mốc.
@@ -181,8 +195,7 @@ ngoài Việt Nam, họ phải đọc được mã mà không cần biết tiế
 
 ## Chữ giải thích gập vào nút (i) (từ 0.214.0)
 
-Chủ repo chốt 18/10/2026: "có quá nhiều dòng giải thích, anh muốn các dòng giải thích đấy gọn lại trong chữ (i)
-chứ không để xổ hết ra bên ngoài". Luật cứng cho MỌI màn hình của dashboard:
+Chủ repo chốt 18/10/2026: lời giải thích gập vào nút (i), không xổ hết ra ngoài trang. Luật cứng cho MỌI màn hình của dashboard:
 
 - **Ngoài mặt chỉ để thứ cần nhìn và cần bấm:** tiêu đề, nhãn, trạng thái, số liệu, ô nhập, nút. Một dòng phụ ngắn
   (tới khoảng 100 ký tự, một câu) được đứng ngoài nếu thiếu nó người ta không biết bấm gì.
@@ -200,8 +213,7 @@ chứ không để xổ hết ra bên ngoài". Luật cứng cho MỌI màn hìn
 
 ## Không lặp lại tiêu đề trang (từ 0.432.0)
 
-Chủ repo chốt 01/11/2026: "đừng lặp lại tiêu đề như vậy, thật tốn diện tích hiển thị và không có tác dụng gì", "phải
-biết tiết kiệm không gian". Đầu mỗi trang đã có thanh tiêu đề chung (`.cview-head`, chữ lấy từ `page.<id>.title` và
+Chủ repo chốt 01/11/2026: không lặp lại tiêu đề trang, vì tốn chỗ mà không thêm thông tin. Đầu mỗi trang đã có thanh tiêu đề chung (`.cview-head`, chữ lấy từ `page.<id>.title` và
 `page.<id>.sub`), nên:
 
 - **Thân trang không vẽ lại tên trang**, kể cả khi kèm một câu khẩu hiệu ("Webhook: sự kiện bên ngoài gọi Javis làm
@@ -215,8 +227,7 @@ biết tiết kiệm không gian". Đầu mỗi trang đã có thanh tiêu đề
 
 ## Khung chat: sửa một chỗ là rà và đồng bộ mọi màn (từ 2026-11-05)
 
-Chủ repo chốt 05/11/2026: "từ lần sau các thay đổi về giao diện khung chat là phải rà soát lại toàn bộ các màn khác để
-đồng bộ cùng". Lý do: lần đổi mic thành kiểu máy ghi âm chỉ làm ở ô chat chính, chủ phải nhắc thêm một lượt cho trang
+Chủ repo chốt 05/11/2026: đổi giao diện khung chat thì rà và đồng bộ mọi màn khác trong cùng lần. Lý do: lần đổi mic thành kiểu máy ghi âm chỉ làm ở ô chat chính, chủ phải nhắc thêm một lượt cho trang
 Nhóm và trang Hội thoại.
 
 - Đổi cách khung chat trông hoặc chạy (ô nhập, nút mic, nút gửi, đính kèm, Enter, trích dẫn, thẻ tin nhắn...) thì
@@ -232,8 +243,7 @@ Nhóm và trang Hội thoại.
 
 ## Tính năng Zalo mới vào plugin `zalo-extras`, không tạo plugin mới (từ 2026-11-08)
 
-Chủ repo chốt 08/11/2026: "nếu mà update tính năng mới thì cho vào trong plugin của Zalo luôn chứ đừng tạo một plugin
-mới". Lý do: mỗi tính năng Zalo từng đẻ thêm một plugin (gửi ảnh, nhóm, đọc ảnh, kết bạn), trang Plugin bị phân mảnh
+Chủ repo chốt 08/11/2026: tính năng Zalo mới vào plugin Zalo có sẵn, không tạo plugin mới. Lý do: mỗi tính năng Zalo từng đẻ thêm một plugin (gửi ảnh, nhóm, đọc ảnh, kết bạn), trang Plugin bị phân mảnh
 thành bốn mục cho một thứ chủ coi là một. Gói `javis.zalo` 2.0.0 (kho `javis-store`) đã gộp cả bốn thành MỘT plugin.
 
 - Tool Zalo mới mà MCP của javis-zalo chưa có thì viết trong gói `javis.zalo` của `javis-store`, vào plugin
@@ -291,8 +301,8 @@ Repo mở cho người đóng góp quốc tế, nên phần NGƯỜI NGOÀI Đ�
   bản dịch dùng chung. Chú thích (alt) của hình thì dịch theo từng bản.
 - `tests/python/test_machine_translations.py` canh link chết, anchor lệch và dấu gạch dài trong
   các bản dịch, nên dịch lại xong phải chạy test này.
-- **Giao diện chỉ có tiếng Anh và tiếng Việt** (chủ repo chốt 08/11/2026: "gỡ tiếng Đức, chỉ để tiếng Anh và tiếng
-  Việt"). File `dashboard/i18n/de.json` đã bị gỡ; đừng nhận thêm từ điển giao diện thứ tiếng khác. Cơ chế đọc từ điển
+- **Giao diện chỉ có tiếng Anh và tiếng Việt** (chủ repo chốt 08/11/2026, bỏ tiếng
+  Đức). File `dashboard/i18n/de.json` đã bị gỡ; đừng nhận thêm từ điển giao diện thứ tiếng khác. Cơ chế đọc từ điển
   chỉ-giao-diện (`dashboard_only_languages`) vẫn để đó, nhưng không có file nào để nó nhận. Mục dưới là lịch sử.
 - Server, giọng đọc và tài liệu hướng dẫn đầy đủ chỉ giữ tiếng Anh và tiếng Việt. Chủ repo chốt
   ngày 2026-10-03: thêm thứ tiếng ĐẦY ĐỦ (lang_registry) khi có người dùng thật cần. Từ 0.99.0

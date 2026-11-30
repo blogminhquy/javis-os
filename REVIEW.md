@@ -63,6 +63,9 @@ Hard rules, each one **important** when broken:
   not there.
 - Agents and workflows live flat at the brain root (`agents/`, `workflows/`), never in `Javis/agents/`.
 - New Zalo tools go into the `zalo-extras` plugin of the `javis.zalo` store pack, not into a new plugin.
+- No quotes of the owner's chat words in new text of the diff (code, comments, docs, `CLAUDE.md`, changelog
+  fragments), such as an attributed quote `Chủ repo 26/11/2026: "..."`. Write the rule or decision itself in
+  neutral words; a date is fine. Rule: `docs/quy-uoc-dev.md`, section "Không trích lời chủ repo".
 
 Rules that are usually **nit** unless the result is clearly broken for users:
 
