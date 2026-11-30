@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.681.1] - 2026-11-30
+### Cải thiện
+- **Khung Bàn với Agent hiện đúng avatar của agent.** Đầu khung và cạnh mỗi câu trả lời giờ là avatar của agent nối với bot (hình đã chọn hoặc ảnh tự tải lên ở trang Cộng sự), không còn là icon của bot.
+
 ## [0.681.0] - 2026-11-30
 ### Thêm mới
 - **Gói trong Kho giờ thêm được kết nối đăng nhập bằng quét QR**, như Zalo cá nhân. Trước đây chỉ Zalo có đường này, gói nào muốn làm tương tự phải vá thẳng vào Javis và mất sau mỗi lần cập nhật.
