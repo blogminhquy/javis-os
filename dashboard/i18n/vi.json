@@ -6021,6 +6021,7 @@
   "judge.code.no_sender": "Không có đường gửi tin chủ động",
   "judge.code.turn_blocked": "Lượt tự lên tiếng không chạy được",
   "judge.code.wait_cancelled": "Huỷ chờ: nhóm hay tin gốc không còn",
+  "judge.code.react_only": "Chỉ thả cảm xúc, không lên tiếng (tin chỉ đáng một emoji)",
   "judge.code.model_silent": "Không có gì đáng nói",
   "judge.hint": "Gợi ý: xem quyết định im gần nhất của {name}",
   "teams.cap.judge_daily": "Lượt phán xử mỗi ngày của team",

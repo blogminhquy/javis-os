@@ -1311,7 +1311,7 @@ class TeamStore:
                                                "ORDER BY id", (session_id, int(message_id))).fetchall()]
 
     def recent_feedback(self, team_id: str, agent_key: str, since: float, limit: int = 5,
-                        reactor: Optional[str] = "owner") -> list:
+                        reactor: Optional[str] = "owner", feedback_only: bool = False) -> list:
         """Phản hồi còn hiệu lực trên tin của `agent_key` trong ĐÚNG nhóm `team_id`, mới nhất trước (spec 14.4 mục 3).
         Mặc định chỉ của chủ nhóm; `reactor=None` lấy mọi người phản hồi, `reactor="agent:%"` (LIKE) chỉ của agent."""
         q = "SELECT * FROM team_reactions WHERE team_id=? AND agent_key=? AND updated_at >= ?"
@@ -1319,6 +1319,9 @@ class TeamStore:
         if reactor is not None:
             q += " AND reactor LIKE ?" if "%" in reactor else " AND reactor=?"
             args.append(reactor)
+        if feedback_only:
+            # 2026-11-30: reasons or a comment, not a bare emoji, so frequent emoji never crowd a real review out.
+            q += " AND (reasons_json != '[]' OR comment != '')"
         with closing(self._conn()) as c:
             return [self._reaction(r) for r in c.execute(q + " ORDER BY updated_at DESC, message_id DESC LIMIT ?",
                                                          args + [int(limit)]).fetchall()]

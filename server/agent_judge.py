@@ -69,7 +69,7 @@ RELEASED_STALE_S = 120.0
 SILENCE_CODES = ("no_signal", "code_only", "policy_error", "timeout", "bad_json", "engine_unavailable", "judge_busy",
                  "judge_cap", "server_ceiling", "below_threshold", "not_selected", "k_zero", "batch_full",
                  "rejudge_limit", "wait_expired", "depth_limit", "loop", "self", "waiting_quota", "no_sender",
-                 "turn_blocked", "model_silent", "wait_cancelled")
+                 "turn_blocked", "model_silent", "wait_cancelled", "react_only")
 
 
 class EngineUnavailable(RuntimeError):
@@ -177,10 +177,15 @@ def hint_match(text: Any) -> bool:
     return bool(_HINT_RE.search(fold(text)))
 
 
+_EMOJI_SIGNS = frozenset((0x2764, 0x2665, 0x2728, 0x2705, 0x263A, 0x2B50, 0x2639))
+
+
 def emotive(text: Any) -> bool:
     """A message a teammate might answer with an emoji: thanks, praise, good or bad news, a joke, or an emoji in it."""
     raw = str(text or "")
-    if any(unicodedata.category(ch) == "So" for ch in raw):
+    # Emoji only (the pictograph block plus a few heart and star signs), not every symbol: "25°C", "©" or a check mark
+    # in a report is no feeling.
+    if any(0x1F300 <= ord(ch) <= 0x1FAFF or ord(ch) in _EMOJI_SIGNS for ch in raw):
         return True
     f = " " + " ".join(re.findall(r"[a-z0-9]+", fold(raw))) + " "
     return any((" " + w + " ") in f for w in _EMOTIVE_WORDS)
@@ -947,7 +952,12 @@ class Judge:
             if r is None:
                 record(prep, m, "silent", code="policy_error", feats=feats, ledger_ref=lref, thr=thr)
                 continue
-            if r["verdict"] == "speak" and r["score"] >= thr:
+            if r["verdict"] == "speak" and set(feats) - {"react"} == {"emotive"}:
+                # Only the emoji signal let this member in (2026-11-30): reactions on must never add replies, so the
+                # member may react but stays silent.
+                record(prep, m, "silent", code="react_only", score=r["score"], thr=thr, reason=r["reason"],
+                       feats=feats, ledger_ref=lref)
+            elif r["verdict"] == "speak" and r["score"] >= thr:
                 speakers.append((key, r["score"], int(m.get("order") or 0)))
                 pending[key] = (m, feats, r)
             elif r["verdict"] == "speak":

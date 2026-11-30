@@ -2466,10 +2466,11 @@ class TeamRunner:
         return self.message_view(team, msg) if msg else None
 
     def _agent_react(self, team_id: str, agent_key: str, op: dict, notes: list, nonce: str) -> Optional[int]:
-        """Lệnh `react` của agent trong lượt nhóm (thiết kế 4.1). Host lấy danh tính từ lượt, nguồn `leader` nếu agent là
-        trưởng nhóm lúc chấp nhận đầu ra, không thì `member`. Không thả lên tin của chính mình, chỉ lên tin của trợ lý
-        hay của chủ trong ĐÚNG nhóm này (2026-11-30: tin của chủ nhận emoji thôi, không lý do hay góp ý). Trả mã tin đã
-        thả, None khi bị bỏ (kèm ghi chú)."""
+        """An assistant's `react` op in a team turn (design 4.1). The host takes the identity from the turn: source
+        `leader` when the assistant leads the team when its output is accepted, else `member`. Never on its own message;
+        only on an assistant's or the owner's message in THIS team (2026-11-30: the owner's message takes the emoji only,
+        and not at all while the team's `react_k` is 0). Returns the message id it reacted to, None when dropped (with a
+        note)."""
         team = self._team(team_id)
         try:
             mid = int(op.get("message_id"))
@@ -2479,7 +2480,13 @@ class TeamRunner:
         msg = self.sessions.team_message(team["session_id"], mid)
         if not msg or msg.get("author_kind") not in ("owner", "agent") or (
                 msg.get("author_kind") == "agent" and not msg.get("author_ref")):
-            notes.append(f"Lệnh 'react' trỏ tới tin #{mid} không phải tin của trợ lý hay của chủ trong nhóm này, đã bỏ")
+            notes.append(localefmt.chu(
+                f"Lệnh 'react' trỏ tới tin #{mid} không phải tin của trợ lý hay của chủ trong nhóm này, đã bỏ",
+                f"The 'react' command points at #{mid}, not a message of an assistant or the owner in this team; skipped"))
+            return None
+        if msg.get("author_kind") == "owner" and int(self._judge_caps(team).get("react_k") or 0) <= 0:
+            notes.append(localefmt.chu("Team đang tắt thả cảm xúc lên tin của chủ, đã bỏ lệnh 'react'",
+                                       "The team has emoji on the owner's messages off; the 'react' command was skipped"))
             return None
         if msg.get("author_kind") == "agent" and msg["author_ref"] == agent_key:
             notes.append("Không thả reaction lên tin của chính mình, đã bỏ")
@@ -2550,7 +2557,7 @@ class TeamRunner:
         """Reaction của trưởng nhóm, thành viên trên tin của agent này trong nhóm này (góp ý cộng tác, không phải đánh
         giá của chủ): tối đa 5 mục trong 30 ngày, kèm tên người thả."""
         rows = self.teams.recent_feedback(team["team_id"], agent_key, self.clock() - FEEDBACK_DAYS * 86400,
-                                          FEEDBACK_LIMIT * 3, reactor="agent:%")
+                                          FEEDBACK_LIMIT * 3, reactor="agent:%", feedback_only=True)
         out = []
         for fb in rows:
             if len(out) >= FEEDBACK_LIMIT:

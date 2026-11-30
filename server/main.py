@@ -15372,27 +15372,46 @@ def _dm_agent_key(brain, slug, conv_sid="", register=False):
 
 
 def _strip_dm_react(text):
-    """(text without any `JAVIS_REACT: <name>` line, the first valid emoji name or "") (owner, 2026-11-30: the assistant
-    may put an emoji on the owner's message it answers). Every such line is removed, valid or not, so none reaches the
-    owner, the session or the memory."""
+    """(text without the assistant's emoji marker, the first known emoji name or "") (owner, 2026-11-30: the assistant may
+    put an emoji on the owner's message it answers). The prompt asks for `<!-- JAVIS_REACT: love -->` at the very end, a
+    block the chat and the speaker already hide while it streams. A model may still write it as a bare line, in
+    backticks, inline after a sentence, with `<love>` or the emoji itself: every form is removed (from the marker to the
+    end of its line), valid or not, so none reaches the owner, the session or the memory."""
     t = str(text or "")
     if "JAVIS_REACT" not in t:
         return t, ""
-    picked = ""
-    for m in _DM_REACT_RE.finditer(t):
-        v = m.group(1).strip().lower()
-        if not picked and v in reaction_values.REACTIONS:
-            picked = v
-    clean = re.sub(r"\n{3,}", "\n\n", _DM_REACT_RE.sub("", t)).strip()
-    return clean, picked
+    picked = []
+
+    def _take(m):
+        if not picked:
+            raw = m.group(0)
+            for name, emoji in reaction_values.REACTION_EMOJI.items():
+                if emoji in raw or emoji.replace("\ufe0f", "") in raw:
+                    picked.append(name)
+                    break
+            else:
+                w = re.search(r"JAVIS_REACT:\W*([A-Za-z_]+)", raw)
+                v = w.group(1).lower() if w else ""
+                if v in reaction_values.REACTIONS:
+                    picked.append(v)
+        return ""
+    t = _DM_REACT_BLOCK_RE.sub(_take, t)
+    t = _DM_REACT_LINE_RE.sub(_take, t)     # a line of its own goes with its line break
+    t = _DM_REACT_RE.sub(_take, t)          # inline, after a sentence: from the marker to the end of the line
+    clean = re.sub(r"[ \t]+\n", "\n", t)
+    clean = re.sub(r"\n{3,}", "\n\n", clean).strip()
+    return clean, (picked[0] if picked else "")
 
 
-_DM_REACT_RE = re.compile(r"^[ \t]*JAVIS_REACT:[ \t]*([A-Za-z_]*)[ \t]*\r?$\n?", re.MULTILINE)
-# The line the assistant writes to react, told in its chat prompt (dashboard only: the one surface that shows the chip).
+_DM_REACT_BLOCK_RE = re.compile(r"<!--\s*JAVIS_REACT:[\s\S]*?-->")
+_DM_REACT_LINE_RE = re.compile(r"^[ \t]*`?JAVIS_REACT:[^\n]*\n?", re.MULTILINE)
+_DM_REACT_RE = re.compile(r"[ \t]*`?JAVIS_REACT:[^\n]*")
+# The block the assistant writes to react, told in its chat prompt (dashboard only: the one surface that shows the chip).
 _DM_REACT_HINT = ("\n# Emoji on the owner's message\n- Like a person pressing on a message, you may put ONE emoji on the "
-                  "owner's message you are answering: add a line `JAVIS_REACT: <name>` with one of "
-                  + ", ".join(reaction_values.REACTIONS) + ". Only when a person in your role would (thanks, praise, good "
-                  "or bad news, a joke); most messages get none. The line is removed before the owner reads you.\n")
+                  "owner's message you are answering: end your answer with `<!-- JAVIS_REACT: <name> -->`, the name one "
+                  "of " + ", ".join(reaction_values.REACTIONS) + ". Only when a person in your role would (thanks, praise, "
+                  "good or bad news, a joke); most messages get none. Still answer in words; the block is hidden from the "
+                  "owner.\n")
 
 
 def _ket_luot_agent(brain, slug, user_message, final_text, conv_sid="", react_out=None) -> str:
@@ -23853,9 +23872,11 @@ async def _chat_socket(ws):
                     # "response" nữa với text đã sạch để ép vẽ lại đúng chữ - không cần đổi gì
                     # ở app.js cho phần chữ. Riêng loa: PHẢI kèm "tts": false, nếu không app.js
                     # gọi voice.speak() lần hai, cắt ngang rồi đọc lại từ đầu.
+                    # 2026-11-30: `replace` = this frame REPLACES the turn's answer (the client keeps one copy, and an
+                    # empty one, an emoji with no words, removes the bubble instead of falling back to the raw text).
                     await ws.send_text(json.dumps({
                         "type": "response", "content": final_text, "session_id": conv_sid,
-                        "tts": False,
+                        "tts": False, "replace": True,
                         **_ctx_frame(runtime_trace, _ctx_in, _ctx_cache),
                     }))
 

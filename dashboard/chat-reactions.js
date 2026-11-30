@@ -192,16 +192,19 @@
     var safe = function (v) { return String(v).replace(/"/g, ""); };
     var el = q('.msg-user[data-mid="' + safe(mid) + '"][data-sid="' + safe(sid) + '"]');
     if (el) return el;
+    // A voice draft (.msg-nhap-giong: spoken while the turn runs, not sent yet) is never the message reacted to.
+    var draft = function (e) { return e.classList && e.classList.contains("msg-nhap-giong"); };
     var ans = answerId ? bubbles(sid, answerId)[0] : null;
     if (ans) {
       for (var p = ans.previousElementSibling; p; p = p.previousElementSibling) {
+        if (draft(p)) continue;
         if (p.classList && p.classList.contains("msg-user")) return p.dataset.mid && p.dataset.mid !== String(mid) ? null : p;
         if (p.classList && p.classList.contains("msg-javis") && p.dataset.mid) return null;
       }
       return null;
     }
     if (!isOpen) return null;
-    var all = root.querySelectorAll(".msg-user");
+    var all = Array.prototype.filter.call(root.querySelectorAll(".msg-user"), function (e) { return !draft(e); });
     var last = all.length ? all[all.length - 1] : null;
     return last && (!last.dataset.mid || last.dataset.mid === String(mid)) ? last : null;
   }

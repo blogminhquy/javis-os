@@ -43,6 +43,11 @@ clean, v = main._strip_dm_react("JAVIS_REACT: heart\nOk\n  JAVIS_REACT: haha  \n
 check("every line goes; an unknown emoji is dropped, the first known one wins", clean == "Ok\nxong" and v == "haha",
       (clean, v))
 check("no line: the text is untouched", main._strip_dm_react("Bài đây.") == ("Bài đây.", ""))
+for raw_, want_ in (("Dạ.\n<!-- JAVIS_REACT: love -->", ("Dạ.", "love")), ("Ok\nJAVIS_REACT: love.", ("Ok", "love")),
+                    ("Ok\n`JAVIS_REACT: love`", ("Ok", "love")), ("Ok\nJAVIS_REACT: <love>", ("Ok", "love")),
+                    ("Ok\nJAVIS_REACT: \u2764\ufe0f", ("Ok", "love")), ("Thanks! JAVIS_REACT: haha\nNext", ("Thanks!\nNext", "haha")),
+                    ("<!-- JAVIS_REACT: wow -->", ("", "wow"))):
+    check(f"every form of the marker is removed: {raw_!r}", main._strip_dm_react(raw_) == want_, main._strip_dm_react(raw_))
 box: list = []
 out = main._ket_luot_agent("brain", "lan", "cảm ơn em", "Dạ không có gì ạ.\nJAVIS_REACT: love", react_out=box)
 check("the end of an assistant turn strips it and hands the emoji back", out == "Dạ không có gì ạ." and box == ["love"],
@@ -53,7 +58,8 @@ check("the CLI caller (no box) still gets the line stripped",
 # ═════ the prompt ═════
 p_dash = main._agent_chat_prompt("brain", "lan", conv_sid="s1")
 p_tg = main._agent_chat_prompt("brain", "lan", channel="telegram", conv_sid="s1")
-check("the dashboard chat tells the assistant about JAVIS_REACT", "JAVIS_REACT" in p_dash and "love" in p_dash)
+check("the dashboard chat tells the assistant about JAVIS_REACT, as a hidden block",
+      "<!-- JAVIS_REACT: <name> -->" in p_dash and "love" in p_dash)
 check("Telegram (no chips there) does not", "JAVIS_REACT" not in p_tg)
 
 # ═════ storage, frame, history ═════
@@ -115,6 +121,7 @@ except sessions.DmReactionError as ex:
 src = (main.Path(main.__file__)).read_text(encoding="utf-8")
 check("the dashboard turn hands the box to the end-of-turn handler", "react_out=_dm_react_box" in src)
 check("and reacts after saving the answer, and with no answer", src.count("await _dm_agent_react(store, conv_sid, brain,") == 2)
+check("the corrected answer frame says it replaces the turn's answer", '"tts": False, "replace": True,' in src)
 
 print(f"\n{'FAIL' if fails else 'OK'} - {len(fails)} FAIL" if fails else "\nOK")
 raise SystemExit(1 if fails else 0)

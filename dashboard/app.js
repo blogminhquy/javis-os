@@ -1348,6 +1348,8 @@ function handleMessage(data) {
       if (window.JavisChatReactions && window.JavisChatReactions.onAgentFrame) {
         window.JavisChatReactions.onAgentFrame(data, { isOpen: isActive, entryFor: isActive ? userEntryFor : null });
       }
+      // A chat kept in the cache but not on screen: read it again, so going back draws the chip.
+      if (sid && sid !== savedSessionId && _phienCache.has(sid)) _taiPhien(sid).catch(() => {});
     } catch (e) {}
     return;
   }
@@ -1545,6 +1547,19 @@ function handleMessage(data) {
       }
     } catch (e) {}
     huyVeStream(t);   // lượt chốt vẽ bản cuối ngay dưới, nhịp vẽ đang hẹn không được đè lên nó
+    // 2026-11-30: `replace` = the server's corrected answer of this turn (an assistant's marker lines stripped). Empty
+    // means nothing is left to show (an emoji with no words): the bubble and its kept copy go, never the raw text.
+    if (data.replace && t && !(data.content || "").trim()) {
+      if (t.rec) { const _i = convo.indexOf(t.rec); if (_i >= 0) { convo.splice(_i, 1); persistSession(); } t.rec = null; }
+      t.text = "";
+      if (isActive) {
+        hideActivity(); veKhoiBuoc(t, false);
+        if (t.bubble && t.bubble.parentNode) t.bubble.parentNode.removeChild(t.bubble);
+      }
+      t.bubble = null;
+      refreshUsage();
+      return;
+    }
     const finalText = askClean || (t && t.text) || "";
     const shownText = finalText || window.t("app.no_content");
     if (t) t.text = shownText;
@@ -1571,10 +1586,14 @@ function handleMessage(data) {
         if (window.JavisViec) window.JavisViec.ve(msgEl, _v);
         _ghi = finalText + "\n\n<!-- JAVIS_VIEC: " + JSON.stringify(_v) + " -->";
       }
-      if (finalText.trim()) recordTurn("javis", _ghi, null, ask, t && t.buoc);
+      if (finalText.trim()) {
+        // The corrected answer (`replace`) updates this turn's kept copy instead of keeping the answer twice.
+        if (t && t.rec && data.replace) { t.rec.text = _ghi; t.rec.ask = ask || null; persistSession(); }
+        else { recordTurn("javis", _ghi, null, ask, t && t.buoc); if (t) t.rec = convo[convo.length - 1]; }
+      }
       // T2: bong bóng vừa chốt chờ gói turn_saved mang mã tin; có mã mới hiện nút thả cảm xúc.
       try {
-        if (window.JavisChatReactions) window.JavisChatReactions.expect(sid, msgEl, finalText.trim() ? convo[convo.length - 1] : null);
+        if (window.JavisChatReactions) window.JavisChatReactions.expect(sid, msgEl, finalText.trim() ? ((t && t.rec) || convo[convo.length - 1]) : null);
       } catch (e) {}
       // Có câu trả lời thật thì linh vật vui một nhịp. Đang đọc thành tiếng thì nó tự đợi đọc
       // xong mới nhảy (pet.js giữ cờ choXong), nên gọi ngay ở đây là đủ.
@@ -2684,7 +2703,8 @@ function _docCachePhien(id) {
 function _vanTayPhien(sess) {
   const ds = (sess && sess.messages) || [];
   return [sess && sess.brain, sess && sess.has_more ? 1 : 0, ds.length].concat(ds.map(m =>
-    `${m.id}:${m.content_sha || (m.content || "").length}:${m.reaction ? JSON.stringify(m.reaction) : ""}:${m.pinned ? 1 : 0}`)).join("|");
+    `${m.id}:${m.content_sha || (m.content || "").length}:${m.reaction ? JSON.stringify(m.reaction) : ""}:${m.pinned ? 1 : 0}` +
+    `:${m.agent_reactions ? JSON.stringify(m.agent_reactions) : ""}`)).join("|");
 }
 function _taiPhien(id) {
   // #1213: a load still in flight after STALE_MS is not handed out again. Retry on the Partners page used to join the
@@ -3102,6 +3122,7 @@ function appendUserMessage(text, attachments, ts, via) {
   if (nguon) div.classList.add("msg-gate");
   vaAnhHong(div);
   chatAppend(div); scrollBottom(true);
+  return div;   // 2026-11-30: callers draw on it (the assistant's emoji chips, the voice receipt)
 }
 // 0.206.0: send more while Javis is working. The message is stored and shown at once; its small status line follows
 // what the server reports: read by the running turn, or waiting to run right after it.

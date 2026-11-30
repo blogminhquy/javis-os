@@ -35,6 +35,8 @@ def picks(**by_key):
 check("emotive: thanks and praise", AJ.emotive("Cảm ơn cả nhóm nhé") and AJ.emotive("Tuyệt vời!"))
 check("emotive: an emoji in the message", AJ.emotive("Xong rồi 🎉"))
 check("emotive: a plain request is not", not AJ.emotive("Gửi báo cáo tồn kho tuần này"))
+check("emotive: a symbol that is not an emoji (°C, ©, ✓) is no feeling",
+      not AJ.emotive("Nhiệt độ kho 25°C") and not AJ.emotive("© Javis ✓"))
 check("emotive: 'tuyệt đối' and 'chức năng' are not praise",
       not AJ.emotive("Tuyệt đối không giảm giá") and not AJ.emotive("Chức năng mới chạy chưa"))
 m0 = {"agent_key": "x", "name": "X", "role_text": "Kho hàng"}
@@ -81,6 +83,15 @@ view = w.runner.message_view(w.team, w.ss.team_message(sid, owner_mid))
 check("the owner's message shows the two members' chips", sorted(a["value"] for a in view["agent_reactions"])
       == ["like", "love"] and all(a["source_kind"] == "member" for a in view["agent_reactions"]), view["agent_reactions"])
 check("no volunteer turn: a reaction is not a reply", w.eng.roles("member_volunteer") == [])
+
+# Reactions on must never add replies: a member let in only by the emoji signal stays silent even when judged "speak".
+we = World("react-only", members=("lan", "minh", "hoa"), roles=ROLES)
+we.jeng.decide = lambda p: picks(**{we.k("minh"): ("speak", 0.95, "love"), we.k("hoa"): ("silent", 0.1, "")})
+we.send("Cảm ơn cả nhóm nhé!")
+dm_ = [d for d in we.decisions("minh", "message") if d["ledger_ref"]]
+check("emoji-only signal + speak: silent/react_only, no volunteer turn, the emoji still put",
+      dm_ and dm_[0]["verdict"] == "silent" and dm_[0]["silence_code"] == "react_only"
+      and we.eng.roles("member_volunteer") == [] and dm_[0]["features"].get("reacted") == "love", dm_)
 
 # Only the owner teaches: no wake reason, no judge label, no pulse signal from an assistant's emoji.
 check("an assistant's emoji opens no wake reason", AL.WakeReasons(w.gs).reasons() == [])
@@ -142,5 +153,28 @@ w2.do(w2.runner._agent_react, w2.team_id, w2.k("hoa"),
 ro = w2.tm.reaction_of(T2["session_id"], owner2, f"agent:{w2.k('hoa')}")
 check("react op on the owner's message: the emoji only, about no assistant",
       ro and ro["value"] == "love" and ro["reasons"] == [] and ro["comment"] == "" and ro["agent_key"] == "", (ro, notes))
+
+# react_k = 0: the `react` op may not put an emoji on the owner's message either.
+w2.tm.set_caps(w2.team_id, {"react_k": 0})
+notes0: list = []
+owner3, _ = w2.ss.append_team_message(T2["session_id"], "user", "Xong rồi", author_kind="owner", author_ref="")
+w2.do(w2.runner._agent_react, w2.team_id, w2.k("hoa"), {"op": "react", "message_id": owner3, "value": "like"}, notes0, "t#rx2")
+check("react_k = 0: no emoji on the owner's message from the react op, with a note",
+      w2.tm.reaction_of(T2["session_id"], owner3, f"agent:{w2.k('hoa')}") is None and notes0, notes0)
+
+# Frequent bare emoji never crowd a real teammate review out of the next turn (filtered in SQL, not after the limit).
+wf = World("react-crowd", members=("lan", "minh", "hoa"), roles=ROLES)
+TF = wf.team
+first, _ = wf.ss.append_team_message(TF["session_id"], "assistant", "Bản nháp đầu", author_kind="agent",
+                                     author_ref=wf.k("minh"), meta={"role": "member_reply", "status": "done", "applied": True})
+wf.do(wf.runner._agent_react, wf.team_id, wf.k("lan"),
+      {"op": "react", "message_id": first, "value": "like", "reasons": ["missing"], "comment": "Thiếu số liệu"}, [], "c#0")
+for i in range(20):
+    mi, _ = wf.ss.append_team_message(TF["session_id"], "assistant", f"Tin {i}", author_kind="agent",
+                                      author_ref=wf.k("minh"), meta={"role": "member_reply", "status": "done", "applied": True})
+    wf.do(wf.runner._judge_reactions, wf.team_id, mi, [{"decision_id": 0, "agent_key": wf.k("hoa"), "react": "like",
+                                                        "score": 0.5}])
+peer2 = wf.runner._peer_feedback_lines(TF, wf.k("minh"))
+check("twenty bare emoji later, Lan's review still reaches Minh", any("Thiếu số liệu" in x for x in peer2), peer2)
 
 finish()

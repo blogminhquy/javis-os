@@ -100,14 +100,34 @@ check("no answer (emoji only) in the open chat: the last owner bubble",
   CR.onFrame({ type: "chat_agent_reaction", session_id: "s1", message_id: 52, answer_id: 0, agent_reactions: list },
     { isOpen: true }) === true && u2.dataset.mid === "52");
 
+// A voice draft (spoken while the turn runs) is never the message reacted to.
+const d = push(bubbleOf(node("msg msg-user msg-nhap-giong")));
+check("emoji only, a voice draft last: the draft is skipped",
+  CR.onFrame({ type: "chat_agent_reaction", session_id: "s1", message_id: 53, answer_id: 0, agent_reactions: list },
+    { isOpen: true }) === false && !d.dataset.mid);
+
 // ───────────── wiring ─────────────
 check("app.js routes the frame to onAgentFrame with the kept copy", /data\.type === "chat_agent_reaction"/.test(appJs)
   && /onAgentFrame\(data, \{ isOpen: isActive, entryFor: isActive \? userEntryFor : null \}\)/.test(appJs));
 check("app.js draws the chips from history and from the kept copy",
   /markUser\(el, \{ sid: sidCua, mid: m\.id, list: _ar \}\)/.test(appJs) && /t\.agentReactions/.test(appJs));
 check("style.css: the chip row under the owner's bubble", /\.jr-user-agents\s*\{/.test(css) && /\.jr-react-agent\s*\{/.test(css));
+check("appendUserMessage returns its bubble (history and reload draw on it)",
+  /chatAppend\(div\); scrollBottom\(true\);\n  return div;/.test(appJs));
+check("a `replace` frame updates the turn's kept answer, and an empty one drops the bubble",
+  /if \(data\.replace && t && !\(data\.content \|\| ""\)\.trim\(\)\)/.test(appJs)
+  && /if \(t && t\.rec && data\.replace\) \{ t\.rec\.text = _ghi;/.test(appJs));
+check("the cache fingerprint sees the assistant's emoji", /m\.agent_reactions \? JSON\.stringify\(m\.agent_reactions\)/.test(appJs));
+{
+  // The speaker never reads Javis's hidden blocks or an assistant's marker lines.
+  const voiceJs = fs.readFileSync(path.join(D, "voice.js"), "utf8");
+  const body = voiceJs.slice(voiceJs.indexOf("_cleanForTTS(text) {"));
+  const fn = new Function("text", body.slice(body.indexOf("return text"), body.indexOf("\n  }\n")));
+  const said = fn("Dạ em cảm ơn anh.\nJAVIS_REACT: love\nJAVIS_LESSON: x\n<!-- JAVIS_REACT: wow -->\nHết <!-- JAVIS_AS");
+  check("voice: no marker read aloud", !/JAVIS|love|wow/.test(said) && /cảm ơn anh/.test(said) && /Hết/.test(said), said);
+}
 check("index.html: new cache versions", /chat-reactions\.js\?v=8/.test(indexHtml) && /app\.js\?v=167/.test(indexHtml)
-  && /style\.css\?v=186/.test(indexHtml));
+  && /style\.css\?v=186/.test(indexHtml) && /voice\.js\?v=30/.test(indexHtml));
 
 console.log(fails ? `\n${fails} FAIL` : "\nOK");
 process.exit(fails ? 1 : 0);
