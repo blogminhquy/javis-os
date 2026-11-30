@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.671.6] - 2026-11-30
+### Sửa lỗi
+- **Cài Javis trên Windows không còn dừng ở bước 4 với lỗi "Failed building wheel for cryptography".** Thư viện cryptography giờ chỉ có bản dựng sẵn cho Python 64-bit, nên máy có sẵn Python 32-bit hay bản ARM thì bước cài thư viện luôn hỏng, chạy lại Setup cũng vậy. Setup nay chỉ nhận Python 64-bit: máy chỉ có bản khác thì cài thêm Python 3.12 64-bit riêng cho Javis (bản cũ để nguyên), và tự dựng lại thư mục `.venv` hỏng từ lần cài trước. Cài thư viện, cả lúc cập nhật, cũng ưu tiên bản dựng sẵn.
+
 ## [0.671.5] - 2026-11-30
 ### Sửa lỗi
 - **Việc nền chạy bằng ChatGPT đọc ghi được file trên VPS cài thẳng (không Docker).** Ubuntu 24.04 chặn rào sandbox riêng của Codex y như trong Docker, nên mọi lệnh đọc ghi file của nó đều hỏng. `install.sh` nay chạy thử rào đó bằng đúng tài khoản chạy Javis, và chỉ khi rào hỏng mới ghi `JAVIS_CODEX_SANDBOX=off` vào `.env`, kèm lời nói rõ đánh đổi. Giá trị chủ máy đã tự đặt thì giữ nguyên.
