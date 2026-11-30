@@ -145,6 +145,15 @@ def _store(customer_id: int, look: dict, url: Optional[str] = None) -> None:
         print(f"[customer avatar] not saved: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+async def _save(customer_id: int, look: dict, url: Optional[str] = None) -> None:
+    """`_store` on a worker thread: the event loop serves every chat (tests/python/test_loop_blocking_budget.py)."""
+    await asyncio.to_thread(_store, customer_id, dict(look), url)
+
+
+def _file_sha(path) -> str:
+    return hashlib.sha1(Path(path).read_bytes()).hexdigest()
+
+
 async def _fresh_link(row: dict) -> str:
     """The picture link the platform gives now (the inbox's "View profile"), "" when it gives none."""
     try:
@@ -190,11 +199,12 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
             asked, url = True, await _fresh_link(row)
             if not url:
                 look["profile_retry_at"] = now + PROFILE_RETRY_S
-                _store(cid, look)
+                await _save(cid, look)
                 return hint_text(look)
-            _store(cid, look, url=url)
+            await _save(cid, look, url=url)
         import image_vision
-        dest = image_vision.image_gen._attachments_dir(root) / "avatars" / re.sub(r"[^a-z0-9_]", "_", str(row["channel"]))
+        folder = await asyncio.to_thread(image_vision.image_gen._attachments_dir, root)
+        dest = folder / "avatars" / re.sub(r"[^a-z0-9_]", "_", str(row["channel"]))
         saved, why = await asyncio.wait_for(image_vision.fetch_image(url, dest, picture_file_stem(cid, url)),
                                             FETCH_TIMEOUT_S)
         if not saved and not asked and _PROFILE is not None:
@@ -202,17 +212,17 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
             fresh = await _fresh_link(row)
             if fresh and fresh != url:
                 url = fresh
-                _store(cid, look, url=url)
+                await _save(cid, look, url=url)
                 saved, why = await asyncio.wait_for(image_vision.fetch_image(url, dest, picture_file_stem(cid, url)),
                                                     FETCH_TIMEOUT_S)
         if not saved:
             raise RuntimeError(why or "the picture could not be fetched")
-        sha = hashlib.sha1(Path(saved).read_bytes()).hexdigest()
-        _prune(dest, cid, saved)
+        sha = await asyncio.to_thread(_file_sha, saved)
+        await asyncio.to_thread(_prune, dest, cid, saved)
         if look.get("sha") == sha:
             # The same picture behind a new link (a re-signed Facebook link): nothing to look at again.
             _settled(look, url, handed, now)
-            _store(cid, look)
+            await _save(cid, look)
             return hint_text(look)
         if _LOOK is None:
             raise RuntimeError("no eyes wired")
@@ -221,7 +231,7 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
             raise RuntimeError("; ".join((res or {}).get("errors") or ["no brain could look at the picture"]))
         look.update(sha=sha, who=str(res.get("who") or ""), at=now, **parse(res.get("text") or ""))
         _settled(look, url, handed, now)
-        _store(cid, look)
+        await _save(cid, look)
         # The guess itself stays out of the log: people paste logs into public issues.
         print(f"[customer avatar] {row['channel']} customer {cid}: looked at by {look['who']}", file=sys.stderr)
         return hint_text(look)
@@ -229,7 +239,7 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
         # Both the link the turn started from and the one tried last wait RETRY_S, whichever the next message brings.
         look.update(tried=[u for u in dict.fromkeys((handed, url)) if u], retry_at=now + RETRY_S,
                     why=f"{type(e).__name__}: {e}"[:200])
-        _store(cid, look)
+        await _save(cid, look)
         print(f"[customer avatar] {row.get('channel')} customer {cid}: {look['why']}", file=sys.stderr)
         return hint_text(look)
 
@@ -267,7 +277,7 @@ async def hint_for_turn(channel: str, account_id: str, chat_id: str, given_url: 
     if url and url in tried and waiting:
         return hint_text(look)
     try:
-        if _CAN_LOOK is not None and not _CAN_LOOK():
+        if _CAN_LOOK is not None and not await asyncio.to_thread(_CAN_LOOK):
             return hint_text(look)      # no brain can look right now: nothing is downloaded
     except Exception:      # noqa: BLE001 - an unreadable setting only means trying the look
         pass
