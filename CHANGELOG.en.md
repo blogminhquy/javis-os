@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.682.0] - 2026-12-01
+### Added
+- **A Page's bot can message a commenter privately**: once turned on in the Page card (only while comments are answered publicly by the bot), the bot may send the commenter one private Messenger or Instagram message, for example when they ask for a link or details. The private part never shows in public, Meta allows one per comment, and the message shows in the inbox as if the owner pressed "Message privately". Off by default.
+
 ## [0.681.4] - 2026-12-01
 ### Improved
 - **The agent's message cards send straight to the customer.** Edit the words in the card, then Send to customer, with no detour through the reply box. Once sent the card fades and shows Sent to the customer with the time.
