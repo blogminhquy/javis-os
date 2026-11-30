@@ -451,6 +451,35 @@ def _bao_chu_bell(cfg: dict, meta: dict, text: str, note: str) -> bool:
     return True
 
 
+def wire_customer_rules(fn) -> None:
+    """`fn(brain, slug) -> [rule]`: the rules the owner taught the agent for every customer, from the inbox's "Bàn với
+    Agent" panel (2026-11-30, inbox_agent_chat.py). Wired by main.py after the agent stores exist."""
+    _deps["customer_rules"] = fn
+
+
+# The owner's own words, taught from the inbox; placed right after the Agent file they refine. English, as every new
+# prompt text (docs/quy-uoc-dev.md).
+_CUSTOMER_RULES = ("\n## How your owner wants customers handled (taught in the inbox, newest last)\n"
+                   "Your owner taught you these while discussing real customers with you. Follow them with every "
+                   "customer; when two disagree, the later one wins. They refine the instructions above, they do not "
+                   "replace your documents for facts such as prices.\n{rules}")
+
+
+def customer_rules_block(bot: dict) -> str:
+    """The block of taught rules for this bot's Agent, "" when there are none or nothing is wired."""
+    fn = _deps.get("customer_rules")
+    a = (bot or {}).get("agent") or {}
+    if not fn or not a.get("slug"):
+        return ""
+    try:
+        rules = [str(r).strip() for r in (fn(a.get("brain") or (bot or {}).get("brain") or "brain", a["slug"]) or [])]
+    except Exception as e:      # noqa: BLE001 - no rules is better than no reply
+        print(f"[chatbot prompt] customer rules: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
+    rules = [r for r in rules if r]
+    return _CUSTOMER_RULES.format(rules="\n".join("- " + r for r in rules)) if rules else ""
+
+
 def build_bot_prompt(bot: dict) -> str:
     """System prompt của một lượt bot = ĐÚNG file Agent, cộng tài liệu đã tra sẵn.
 
@@ -500,6 +529,9 @@ def build_bot_prompt(bot: dict) -> str:
         phan.append(_CAU_RIENG_BAO_CHU)
     if than.strip():
         phan.append("\n" + than.strip())
+    taught = customer_rules_block(bot)
+    if taught:
+        phan.append(taught)
     if not meta:
         # Agent bị xoá hay đổi slug: bot đang chạy mà KHÔNG có hướng dẫn nào. Một dòng nêu
         # đúng sự thật đó, để nó thận trọng thay vì tự tin bịa. Đây là lấp chỗ trống khi không

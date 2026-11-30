@@ -53,7 +53,14 @@ Trang đã nối từ trước thì bấm **Đổi token** và đăng nhập l�
 
 ## Bình luận Fanpage (từ 0.434.0)
 
-Giống cách Pancake hiển thị: **mỗi bình luận gốc dưới bài viết là một hội thoại riêng** trong Hộp thư, các trả lời bên dưới bình luận đó gom chung vào hội thoại ấy. Tiêu đề hội thoại ghi vài chữ đầu của bài viết. Bạn gõ trả lời trong Hộp thư thì câu đó hiện **công khai ngay dưới bình luận gốc** trên Facebook. Ảnh gửi kèm được, file khác thì không (bình luận chỉ nhận ảnh).
+Giống cách Pancake hiển thị: **mỗi bình luận gốc dưới bài viết là một hội thoại riêng** trong Hộp thư, các trả lời bên dưới bình luận đó (của khách khác, hay của Page) gom chung vào hội thoại ấy. Bạn gõ trả lời trong Hộp thư thì câu đó hiện **công khai ngay dưới bình luận gốc** trên Facebook. Ảnh gửi kèm được, file khác thì không (bình luận chỉ nhận ảnh).
+
+Từ 30/11/2026, cũng giống Pancake:
+
+- **Hội thoại mang tên khách** đã viết bình luận gốc (bài viết vẫn hiện ở thẻ trên đầu cuộc chat). Bạn tự đổi tên thì giữ tên bạn đặt. Facebook không gửi kèm tên thì Javis tự đọc tên người bình luận bằng quyền của Trang.
+- **Mỗi bình luận hiện tên người viết**, và dưới mỗi bình luận có hai nút:
+  - **Trả lời**: ô nhập ghi rõ đang trả lời ai, câu gửi đi nằm ngay dưới đúng bình luận đó. Instagram chỉ cho trả lời dưới bình luận gốc nên Javis gắn `@tên` của người đó vào đầu câu.
+  - **Nhắn riêng**: mở chat Messenger (hoặc tin nhắn Instagram) riêng với người đó. Chưa có chat riêng thì ô nhập chuyển sang nhắn riêng cho người đó; gửi xong là mở luôn chat riêng vừa tạo. Tin nhắn riêng không còn ghi chung vào hội thoại bình luận. Một khách vừa bình luận vừa nhắn riêng thì có hai hội thoại: một cho bình luận, một cho tin nhắn riêng.
 
 Mỗi Fanpage chọn một trong ba cách, ở form kết nối hoặc trong danh sách Fanpage đã nối:
 

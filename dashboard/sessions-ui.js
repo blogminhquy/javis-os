@@ -1502,7 +1502,8 @@
   var agentHoc = null;       // {slug, lessons, loi} of the assistant whose Learned tab is showing
   var hocDangNap = null;     // {slug, p}: one load per assistant at a time
   var AGENT_LESSON_MAX = 300;
-  var HOC_WHERE_KEY = { all: "ags.where_all", dm: "ags.where_dm", team: "ags.where_team" };
+  // "customers" (2026-11-30): taught from the inbox, used only when the assistant answers customers.
+  var HOC_WHERE_KEY = { all: "ags.where_all", dm: "ags.where_dm", team: "ags.where_team", customers: "ags.where_customers" };
   var HOC_SRC_KEY = { owner: "ags.src_owner", learnt: "ags.src_learnt", legacy: "ags.src_legacy" };
 
   /** The drawer is about an assistant: its own drawer, or a chat of it opened from the Cộng sự page. */

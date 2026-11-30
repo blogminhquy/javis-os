@@ -47,6 +47,8 @@ class Deps:
 
 def _where(scope: str) -> str:
     s = str(scope or "")
+    if s == AL.CUSTOMER_SCOPE:
+        return "customers"      # taught in the inbox (2026-11-30): only when the agent answers customers
     return "all" if s == "*" else "team" if s.startswith("team:") else "dm"
 
 
