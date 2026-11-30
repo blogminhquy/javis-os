@@ -679,6 +679,9 @@
             '<button type="button" class="ws-btn" id="wsFiles" title="' + esc(nhanNutTaiLieu()) + '" aria-label="' + esc(nhanNutTaiLieu()) + '">' +
               ic("paperclip") + ' <span class="ws-files-lbl">' + esc(nhanNutTaiLieu()) + '</span></button>' +
             '<button type="button" class="ws-btn" id="wsNewChat">' + esc(t("sess.new_chat")) + '</button>' +
+            // 2026-11-30: the project this chat with the assistant is in (sessions-ui.js renderProjChip draws it, the
+            // chip alone since the paperclip is already here). Empty, and hidden, for a chat in no project.
+            '<span class="proj-chip-host ws-proj-host" data-proj-only></span>' +
             // Bộ icon chưa đóng gói "panel-right" (xem icons.manifest.json) và thêm icon mới
             // phải chạy gen_icons tải mạng - lật gương panel-left bằng CSS rẻ hơn mà cùng nghĩa.
             '<button type="button" class="ws-ico lat" id="wsRightBtn" title="' + esc(t("ws.toggle_panel")) + '">' + ic("panel-left") + '</button>' +
@@ -1869,7 +1872,11 @@
       }
       var phienMoiTao = !id;
       if (!id) {
-        var n = await api("/sessions/new", { method: "POST", body: fd({ brain: brain(), channel: ch }) });
+        // 2026-11-30 (owner: one assistant working on several projects): the project picked in this assistant's
+        // history column. The chat is born in it, so its first turn already has the project's instructions, documents
+        // and GitHub repos. The server ignores a project that is gone.
+        var pid = (window.JavisProjects && window.JavisProjects.forChannel) ? window.JavisProjects.forChannel(ch) : "";
+        var n = await api("/sessions/new", { method: "POST", body: fd({ brain: brain(), channel: ch, project_id: pid || "" }) });
         if (!still()) return false;
         // Câu lỗi của server (vd "channel phải là agent:<slug>...") là chữ cho NHẬT KÝ, không
         // phải chữ cho màn hình: nó nói về khuôn dữ liệu bên trong, không nói người dùng phải

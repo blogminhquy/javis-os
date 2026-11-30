@@ -157,6 +157,11 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   người lên trên. Một người thì giữ một dòng có tên. Mẫu ở `teams.js`, `typingHtml`.
 - **Khung trang trên điện thoại bám chiều cao đo được, không bám `bottom: 0`** (24/11, cùng ảnh: "khoảng trắng ở dưới
   dài thế"). `.cview` dùng `--app-h` giống khung chat chính, nên ô nhập luôn nằm sát vạch Home.
+- **Project dùng chung một khuôn ở mọi cột lịch sử** (30/11: "đưa toàn bộ phần quản lý project ở bên khung trò chuyện
+  vào khung lịch sử chat của 1 agent để có trải nghiệm làm việc với 1 agent làm nhiều dự án"). Tab Lịch sử của cộng sự
+  có đúng thanh project của trang Trò chuyện (cùng bảng chọn, cùng menu "...", cùng nút tạo), không dựng bản thứ hai.
+  Mỗi cột nhớ project đang chọn riêng, số đếm là của chính danh sách đó; khung chat của cộng sự hiện chip project ở thanh
+  trên, cạnh nút mở cột phải. Lịch sử của quy trình thì không có project.
 - **Đặt chỗ theo việc:** thứ bấm nhiều ở trên, thứ nguy hiểm ở cuối. Khung viết bài, khung bình luận ghim ở chỗ dễ với.
 
 ## 6. Nút, icon, điều khiển
