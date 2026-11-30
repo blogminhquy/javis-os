@@ -272,14 +272,10 @@
       try { history.pushState({ jvfe: 1 }, ""); daDayLichSu = true; } catch (e) {}
     }
   }
-  // The shared toolbar (editor-bar.js) is a lazy group (2026-11-30): the first file opened before the background load
-  // finished waits for it, so it never shows the old bar for a moment.
-  // `fn` runs once, loaded or not: a group that fails to load still reports done, and the editor then draws its old bar.
-  function needsBar() { return !EB() && typeof window !== "undefined" && !!window.JavisNapCham; }
-  function withBar(fn) { window.JavisNapCham.cho("editorbar").then(fn, fn); }
-  function open(brainRel, waited) {
+  // This file and editor-bar.js are the lazy group "editor" (2026-11-30), editor-bar.js first, so the shared toolbar is
+  // already there whenever this runs; nap-cham.js stands in for open/openPdf until the group has loaded.
+  function open(brainRel) {
     if (!brainRel) return;
-    if (!waited && needsBar()) { withBar(function () { open(brainRel, true); }); return; }
     var b = brain();
     moModal(baseOf(brainRel), brainRel);
 
@@ -779,9 +775,8 @@
 
   // Xem mot PDF tu URL (link trong chat tren iPhone/iPad, chat-render.js goi). Cung khung voi
   // PDF mo tu duong dan brain: nut Dong, nut Back cua may dong duoc, nut Tai ve.
-  function openPdf(url, ten, waited) {
+  function openPdf(url, ten) {
     if (!url) return;
-    if (!waited && needsBar()) { withBar(function () { openPdf(url, ten, true); }); return; }
     ten = String(ten || "").split("?")[0] || baseOf(String(url).split("?")[0]) || "file.pdf";
     moModal(ten);
     renderPdf(url, ten);

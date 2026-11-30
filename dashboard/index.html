@@ -1052,8 +1052,9 @@
  "bellpanel": [
   "/static/bell-panel.js?v=3"
  ],
- "editorbar": [
-  "/static/editor-bar.js?v=1"
+ "editor": [
+  "/static/editor-bar.js?v=2",
+  "/static/file-editor.js?v=18"
  ],
  "statusline": [
   "/static/status-line.js?v=2"
@@ -1157,7 +1158,9 @@
        attach them when a text file opens. editor-dictate.js uses window.JavisDictate at press time only. -->
   <script src="/static/editor-autosave.js?v=1"></script>
   <script src="/static/editor-dictate.js?v=1"></script>
-  <script src="/static/file-editor.js?v=17"></script>
+  <!-- file-editor.js (the editor that opens from a file link in chat) loads with editor-bar.js in the lazy group "editor"
+       (2026-11-30): neither is needed until a file opens. nap-cham.js keeps window.JavisEditFile and
+       JavisFileEditor callable before that; they wait for the group, then go to the real ones. -->
   <!-- Insert images into a note (paste/drop/button): compress, then save into images/. After
        editor-cmds.js because it shares its editor lookup (contextFor). -->
   <script src="/static/note-images.js?v=1"></script>

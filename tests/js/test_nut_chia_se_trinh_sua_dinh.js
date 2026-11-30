@@ -111,12 +111,12 @@ function chayCommonBtns(coShareBtn, khongCoBar) {
   const fn = new Function(
     "actions", "rel", "it", "document", "window", "ic", "esc",
     "_neRenameCur", "_neDeleteCur", "_vtRaw", "_dlFile", "_neSyncFull", "closeNote", "X_ICON", "fbrain",
-    "_fileIcon", "_neTitleCtl", "_neShowLocation",
+    "_fileIcon", "_neTitleCtl", "_neShowLocation", "_neShownPath",
     thanCommon);
   fn(actions, "Javis/AGENTS.md", { name: "AGENTS.md", ext: ".md", type: "file" },
      doc, win, ic, esc,
      () => {}, () => {}, (r) => "/files/raw?path=" + r, () => {}, () => {}, () => {}, "<svg></svg>",
-     () => "brain", () => "", null, () => {});
+     () => "brain", () => "", null, () => {}, (r) => r);
   const items = menus.length ? menus[0]().filter(Boolean) : [];
   return { actions, hopShare, goiShare, items };
 }

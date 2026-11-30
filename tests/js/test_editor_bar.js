@@ -135,13 +135,21 @@ check("a phone opens a file for reading: no keyboard until the text is tapped",
 
 // ---- 7. Loaded lazily, waited for before the first file draws ----
 const lazy = JSON.parse((HTML.match(/<script id="javis-lazy" type="application\/json">([\s\S]*?)<\/script>/) || [])[1] || "{}");
-check("editor-bar.js is a lazy group (start-up JS stays within its budget)",
-  Array.isArray(lazy.editorbar) && lazy.editorbar.some((u) => /\/static\/editor-bar\.js\?v=\d+/.test(u)));
-check("and not a start-up <script>", !/<script src="\/static\/editor-bar\.js/.test(HTML));
-check("note editor waits for it before drawing", /if \(!window\.JavisEditorBar && window\.JavisNapCham\) \{ try \{ await window\.JavisNapCham\.cho\("editorbar"\); \}/.test(CON));
-check("chat editor waits once, then draws with or without it",
-  /function withBar\(fn\) \{ window\.JavisNapCham\.cho\("editorbar"\)\.then\(fn, fn\); \}/.test(FE)
-  && /if \(!waited && needsBar\(\)\) \{ withBar\(function \(\) \{ open\(brainRel, true\); \}\); return; \}/.test(FE));
+// 2026-11-30: start-up JS has a ceiling (test_startup_bundle_single_page.js). Both editors' code loads only when a file
+// opens: editor-bar.js first, then file-editor.js, in the lazy group "editor".
+const group = (lazy.editor || []).map((u) => u.split("?")[0]);
+check("editor-bar.js then file-editor.js form the lazy group 'editor'",
+  group.join(",") === "/static/editor-bar.js,/static/file-editor.js", group.join(","));
+check("neither is a start-up <script>", !/<script src="\/static\/(editor-bar|file-editor)\.js/.test(HTML));
+check("the group is among the first of the background load",
+  /UU_TIEN = \["congviec", "teams", "nhiemvu", "editor"/.test(read("dashboard/nap-cham.js")));
+check("note editor waits for it before drawing", /if \(!window\.JavisEditorBar && window\.JavisNapCham\) \{ try \{ await window\.JavisNapCham\.cho\("editor"\); \}/.test(CON));
+// Every caller checks window.JavisEditFile / JavisFileEditor.openPdf at press time: stand-ins answer until the group ran.
+const NC = read("dashboard/nap-cham.js");
+check("stand-ins for JavisEditFile and JavisFileEditor.openPdf wait for the group, then call the real one",
+  /var editFile = function \(rel\) \{ cho\("editor"\)\.then\(function \(\) \{ if \(window\.JavisEditFile !== editFile\) window\.JavisEditFile\(rel\); \}\); \};/.test(NC)
+  && /if \(window\.JavisFileEditor !== fileEditor\) window\.JavisFileEditor\.openPdf\(url, name\);/.test(NC));
+check("file-editor.js replaces them when it runs", /window\.JavisEditFile = open;/.test(FE) && /window\.JavisFileEditor = \{ open: open, close: close, openPdf: openPdf \};/.test(FE));
 
 // ---- 8. Every key the bar uses exists in both dictionaries ----
 const used = new Set();

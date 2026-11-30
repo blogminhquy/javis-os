@@ -10875,6 +10875,12 @@
     await _vtRevealInTree(rel);
   }
 
+  // The path as people think of it ("05 - Projects/x.md"), the brain's own folder taken off the front. For display only:
+  // what is copied, pinned or opened stays `rel`.
+  function _neShownPath(rel) {
+    const home = typeof _vtHome === "string" ? _vtHome : "";
+    return home && String(rel).indexOf(home + "/") === 0 ? String(rel).slice(home.length + 1) : rel;
+  }
   function _neCommonBtns(actions, rel, it) {
     // One row for every file type (owner 30/11/2026, editor-bar.js): Share stays on the row on a computer; the file
     // actions used a few times a week (copy path, file location, open in a tab, download, rename, delete) live in the
@@ -10909,10 +10915,7 @@
         const count = _neTitleCtl && _neTitleCtl.countEl;
         const fwd = document.querySelector("#neNav button:last-child");
         return [
-          // The path as people think of it ("05 - Projects/x.md"), without the brain's own folder in front.
-          { header: { icon: _fileIcon(it && it.ext), title: name,
-            sub: (typeof _vtHome === "string" && _vtHome && String(rel).indexOf(_vtHome + "/") === 0) ? rel.slice(_vtHome.length + 1) : rel,
-            meta: (count && count.dataset.full) || "" } },
+          { header: { icon: _fileIcon(it && it.ext), title: name, sub: _neShownPath(rel), meta: (count && count.dataset.full) || "" } },
           actions.querySelector(".ne-seg") ? { modes: actions.querySelector(".ne-seg") } : null,
           share && !shown(share) ? { icon: "share-2", label: window.t("fedit.share_title"), short: window.t("ebar.share"), tile: true, run: () => share.click() } : null,
           { icon: "copy", label: window.t("common.copy_path"), tile: true, run: () => { if (window.JavisCopy) window.JavisCopy(rel, more); } },
@@ -11236,9 +11239,9 @@
 
   async function openNote(rel, it, opts) {
     const ed = document.getElementById("noteEditor"); if (!ed) return;
-    // The toolbar (editor-bar.js) is a lazy group so the app opens lighter; the background load has it ready almost
-    // always, and the first file opened before that waits for it here rather than drawing the old bar.
-    if (!window.JavisEditorBar && window.JavisNapCham) { try { await window.JavisNapCham.cho("editorbar"); } catch (e) {} }
+    // The toolbar (editor-bar.js) and the Share button (file-editor.js) are the lazy group "editor", so the app opens
+    // lighter; the background load has it ready almost always, and a file opened before that waits for it here.
+    if (!window.JavisEditorBar && window.JavisNapCham) { try { await window.JavisNapCham.cho("editor"); } catch (e) {} }
     it = it || {}; const ext = (it.ext || "").toLowerCase();
     // Rời một file đang sửa dở (bấm [[wikilink]], bấm file khác trong cây) thì lưu lại trước.
     // Trước bản này chữ vừa gõ bay sạch, im lặng - và nút Lùi/Tiến làm chuyện rời file xảy ra
@@ -11277,7 +11280,7 @@
     const titleEl = document.getElementById("neTitle");
     _neTitleCtl = window.JavisEditorBar
       ? window.JavisEditorBar.title(titleEl, { icon: _fileIcon(ext), name: it.name || rel,
-          path: (_vtHome && String(rel).indexOf(_vtHome + "/") === 0) ? rel.slice(_vtHome.length + 1) : rel })
+          path: _neShownPath(rel) })
       : null;
     if (!_neTitleCtl) titleEl.innerHTML = `<span class="vt-ico">${_fileIcon(ext)}</span>${esc(it.name || rel)}`;
     const actions = document.getElementById("neActions"); const body = document.getElementById("neBody");
