@@ -263,6 +263,49 @@ check("chủ gõ tay vẫn tiếp quản như cũ (refactor gom đường gửi 
       r.status_code == 200 and r.json()["tiep_quan"] is True and GUI[0]["text"] == "Dạ em xin lỗi ạ" and GUI[0]["type"] == "group"
       and conversations.chi_tiet(c13)["mode"] == "human" and dem(c13, "human") == 1)
 
+# ============================================================
+# 7. Suggest a PRIVATE message for one comment (2026-11-30: the "Message privately" composer had lost its A.I. button)
+# ============================================================
+reset()
+
+
+def comment_msg(cid, who, text, chat="cmt:900_1", name="Tran Thanh Tu"):
+    r = conversations.ghi_su_kien({
+        "channel": "messenger", "account_id": "pg1", "account_name": "Trang", "bot_id": bot,
+        "external_chat_id": chat, "chat_type": "private", "chat_title": "Bình luận",
+        "sender_type": who, "sender_id": "u900" if who == "customer" else "", "sender_name": name if who == "customer" else "Nhi Mai",
+        "text": text, "external_message_id": cid})
+    return r["conversation_id"]
+
+
+cc = comment_msg("900_1", "customer", "Javis")
+comment_msg("900_2", "ai", "Em cảm ơn bác, em gửi thông tin qua Messenger ạ")
+comment_msg("900_3", "customer", "Còn chỗ không?", name="Lan")
+r = cl.post(f"/conversations/{cc}/ai-reply", data={"mode": "draft", "private_to": "900_1", "instruction": "gửi link khoá học"})
+j = r.json()
+check("private: 200, the suggested text comes back marked private", r.status_code == 200 and j.get("ok") and j.get("private") is True
+      and j["text"].startswith("Dạ gói tháng"), r.text)
+check("private: NOT kept as the comment thread's draft (its Send would answer publicly)",
+      not (conversations.chi_tiet(cc) or {}).get("draft") and "draft" not in j, conversations.chi_tiet(cc))
+check("private: nothing sent, nothing written to the inbox", GUI == [] and dem(cc, "ai") == 1 and dem(cc, "human") == 0)
+check("private: the Agent answers the comment being messaged, not someone else's newer comment",
+      len(ENGINE) == 1 and "\nJavis" in ENGINE[0][0] and "Còn chỗ" not in ENGINE[0][0]
+      and ENGINE[0][1]["message_id"] == "900_1" and ENGINE[0][1]["user_name"] == "Tran Thanh Tu", ENGINE)
+check("private: the Agent is told it writes a private Messenger message to that person, with the owner's order",
+      "TIN NHẮN RIÊNG" in ENGINE[0][0] and "Messenger" in ENGINE[0][0] and "Tran Thanh Tu" in ENGINE[0][0]
+      and "gửi link khoá học" in ENGINE[0][0], ENGINE[0][0])
+check("private: the 'public comment' note is gone (it would make the A.I. write a public answer)",
+      "CÔNG KHAI" not in ENGINE[0][0], ENGINE[0][0])
+check("private: runs as a draft (no session write, trace undone)", ENGINE[0][2].get("ghi_kho") is False and len(UNDO) == 1, (ENGINE[0][2], UNDO))
+
+reset()
+r = cl.post(f"/conversations/{cc}/ai-reply", data={"mode": "draft", "private_to": "khong_co"})
+check("private: a comment not in the thread is 400 no_comment, the Agent does not run",
+      r.status_code == 400 and r.json().get("code") == "no_comment" and ENGINE == [], r.text)
+r = cl.post(f"/conversations/{c1}/ai-reply", data={"mode": "draft", "private_to": "m1"})
+check("private: a chat that is not a comment thread is refused, the Agent does not run",
+      r.status_code == 400 and r.json().get("code") == "no_comment" and ENGINE == [], r.text)
+
 print()
 if _fails:
     print(f"{len(_fails)} FAIL")

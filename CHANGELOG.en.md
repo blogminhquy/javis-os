@@ -8,6 +8,36 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.680.0] - 2026-11-30
+### Added
+- **Bots address a Vietnamese customer the right way from their profile picture.** The first time a bot answers a customer in a private chat on Zalo OA, Messenger, Instagram or personal Zalo, a brain that can see images looks at the profile picture once and keeps only gender, age group and form of address. The bot uses that guess when nothing surer is known and never mentions the picture to the customer. A logo, a landscape or a group keeps the neutral form of address. Switch it off with `JAVIS_AVATAR_HINT=0`.
+
+## [0.679.0] - 2026-11-30
+### Improved
+- **The inbox reloads only when something changes.** The Conversations page used to reload its list and the open chat every 5 seconds, changed or not. Now the server says the moment a chat changes (a customer message, a bot answer, a tag, a pin, a hide, a rename...) and the page reloads only then, on every channel: Zalo, Zalo OA, Messenger, Threads, Telegram, Slack, WhatsApp, WeChat, Lark and API. A safety refresh still runs once a minute, and while the connection is down the page polls every 5 seconds as before.
+
+## [0.678.0] - 2026-11-30
+### Improved
+- **An Auto job stuck on the background engine now says how to fix it.** Instead of "The background engine cannot run yet", the card says to switch to Claude Code or an API engine, with a **Change engine** button that opens the Models page and a **Retry** button that really runs the job again.
+- **A job stuck on something Javis cannot clear closes by itself after 3 days**, with a notice in chat. The card says so in advance.
+- **"Assign a check" is now "Ask for a re-check"** and shows only on finished jobs, since a stuck job has nothing to check yet.
+
+## [0.677.5] - 2026-11-30
+### Improved
+- **The "Groups and people" list on the Channels tab shows up much faster.** Picking a nick or Page now loads only the 20 chats of the page in view and their total, instead of counting the whole inbox each time, and no longer sends the same request two or three times on open. On a 3,000-chat inbox the wait drops to about a quarter.
+
+## [0.677.4] - 2026-11-30
+### Fixed
+- **Jobs Claude or ChatGPT send through Javis Gate now open a new chat.** The send tool used to require an existing chat, so the outside AI picked the newest one and the message landed in the chat you had open, unrelated or not. A new job now opens its own named chat; it goes into an existing chat only when that chat is the one meant.
+
+## [0.677.3] - 2026-11-30
+### Improved
+- **Assistant reactions look like Zalo's.** Instead of a long "emoji + name" chip under the bubble, a small pill sits on the bubble's edge with the emoji and how many reacted. Hover it (tap on a phone) for a plain card listing each assistant's emoji and name. Applies to both the Chat page and Teams.
+
+## [0.677.2] - 2026-11-30
+### Fixed
+- **The A.I. reply button is back in the "Message privately" composer of a comment thread.** The A.I. writes the private message to that commenter (from what you typed, or on its own with an empty box) and puts it in the box for you to check before sending; it is no longer written like a public answer under the post.
+
 ## [0.677.1] - 2026-11-30
 ### Improved
 - **The inbox uses less data while it stays open.** The 5-second refresh no longer downloads the channel list and the networks' logos again, since they only change when a pack is installed or removed. Opening the page or changing a filter still fetches them.

@@ -88,8 +88,24 @@ check("việc kiểm chứng: hiện mục được kiểm (escape) và nút m�
   h.includes("Bản &lt;tổng hợp&gt;") && /data-aj-link="kanban:k1"/.test(h) && !/data-aj-verify=/.test(h), h);
 h = AJ.jobHtml(job({ id: "goal:g1", source: "auto", resume: { goal_id: "g1", revision: 4 },
   cancel: { kind: "goal", goal_id: "g1", revision: 4 } }), { canVerify: true });
-check("mục tiêu đang dừng: Tiếp tục, Huỷ, Giao kiểm chứng", /data-aj-resume="goal:g1"/.test(h) && /data-aj-cancel="goal:g1"/.test(h)
-  && /data-aj-verify="goal:g1"/.test(h), h);
+// Since 30/11/2026 a job with nothing finished has nothing to re-check, so no such button.
+check("mục tiêu đang dừng: Tiếp tục, Huỷ, không có Nhờ kiểm tra lại", /data-aj-resume="goal:g1"/.test(h) && /data-aj-cancel="goal:g1"/.test(h)
+  && !/data-aj-verify=/.test(h) && h.includes(">" + T("ajobs.resume") + "<"), h);
+h = AJ.jobHtml(job({ id: "goal:g5", source: "auto", bucket: "done" }), { canVerify: true });
+check("việc đã xong: có Nhờ kiểm tra lại", /data-aj-verify="goal:g5"/.test(h) && h.includes(T("ajobs.verify_this"))
+  && T("ajobs.verify_this") === "Nhờ kiểm tra lại", h);
+h = AJ.jobHtml(job({ id: "goal:g6", source: "auto", bucket: "done", cancelled: true }), { canVerify: true });
+check("việc đã huỷ: không có Nhờ kiểm tra lại", !/data-aj-verify=/.test(h), h);
+// Stuck on the background engine: says the fix, Change engine opens Models, Retry, auto-close line, no raw reason.
+h = AJ.jobHtml(job({ id: "goal:g7", source: "auto", bucket: "needs_you", reason: "engine_blocked", next: { code: "engine" },
+  fix: "models", auto_close_days: 3, resume: { goal_id: "g7", revision: 2, label: "retry" },
+  cancel: { kind: "goal", goal_id: "g7", revision: 2 } }), { canVerify: true });
+check("kẹt vì bộ não việc nền: câu nói rõ cách gỡ, nút Đổi bộ não và Thử lại, dòng tự đóng",
+  h.includes(T("ajobs.next.engine")) && /data-aj-fix="models"/.test(h) && h.includes(">" + T("ajobs.retry") + "<")
+  && h.includes(T("ajobs.auto_close", { n: 3 })) && !h.includes("aj-reason") && !/data-aj-verify=/.test(h)
+  && !/engine_blocked/.test(h.replace(/data-[^ ]+/g, "")), h);
+h = AJ.jobHtml(job({ id: "goal:g8", source: "auto", bucket: "done", cancelled: true, reason_code: "stuck_closed" }), {});
+check("tự đóng vì kẹt: thẻ nói lý do", h.includes(T("ajobs.reason.stuck_closed")), h);
 h = AJ.jobHtml(job({ id: "team:t1", source: "team", priority: { kind: "team", team_id: "tm1", task_id: "t1", on: true, version: 3 } }), {});
 check("việc chờ trong nhóm: nút Ưu tiên", h.includes(T("ajobs.prio_on")) && /data-aj-prio="team:t1"/.test(h), h);
 

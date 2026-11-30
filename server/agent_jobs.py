@@ -35,6 +35,13 @@ import re
 import time
 from typing import Any, Optional
 
+# Auto goals blocked by the background engine, and the dead-end blocks that close by themselves. Copies of
+# resonance.ENGINE_BLOCKS and GoalStore.STUCK_REASONS / STUCK_CLOSE_S (kept light: this module does not import the
+# store); tests/python/test_agent_jobs_stuck.py keeps them equal.
+ENGINE_BLOCKS = ("engine_blocked", "engine_build")
+STUCK_REASONS = ("engine_blocked", "engine_build", "budget", "budget_maker", "budget_reviewer")
+STUCK_CLOSE_DAYS = 3
+
 BUCKETS = ("running", "waiting", "needs_you", "done")
 SOURCES = ("team", "chat", "auto", "workflow")
 ROLES = ("coordinator", "worker", "helper", "verifier", "verifier_legacy")
@@ -366,12 +373,21 @@ def _auto_jobs(agent_key: str, goals, principal, window: int = GOAL_LIMIT, flags
         else:
             bucket = "done"
         reason = str(g.get("block_reason") or "") if bucket == "needs_you" else ""
+        # A card stuck on the background engine names the fix, opens the Models page and offers a real Retry
+        # (30/11/2026); before, it only stated the engine could not run, with no button that fixed anything.
+        engine = bucket == "needs_you" and not paused and reason in ENGINE_BLOCKS and not legacy
         nxt = None
         if st == "active" and paused and not legacy:
             nxt = {"code": "resume"}
+        elif engine:
+            nxt = {"code": "engine"}
         elif bucket == "needs_you":
             nxt = {"code": "needs_you", "reason": reason}
         rev = int(g.get("revision") or 0)
+        resume = None
+        if st == "active" and not legacy and (paused or engine):
+            resume = {"goal_id": g["id"], "revision": rev, "label": "retry" if engine and not paused else "resume"}
+        stuck = bucket == "needs_you" and not paused and reason in STUCK_REASONS
         out.append({
             "id": f"goal:{g['id']}", "source": "auto", "source_id": g.get("session_id") or "",
             "source_label": "", "title": _excerpt(g.get("understanding") or g.get("request_ref") or g["id"], 140),
@@ -383,8 +399,11 @@ def _auto_jobs(agent_key: str, goals, principal, window: int = GOAL_LIMIT, flags
             "updated_at": float(g.get("updated_at") or 0),
             "open": {"kind": "chat", "session_id": g.get("session_id") or "", "goal_id": g["id"]},
             "cancel": {"kind": "goal", "goal_id": g["id"], "revision": rev} if st == "active" and not legacy else None,
-            # Tiếp tục: lệnh `resume` của mục tiêu (route gốc), gửi kèm revision đang hiện.
-            "resume": {"goal_id": g["id"], "revision": rev} if st == "active" and paused and not legacy else None,
+            # Tiếp tục / Thử lại: lệnh `resume` của mục tiêu (route gốc), gửi kèm revision đang hiện.
+            "resume": resume,
+            "fix": "models" if engine else None,
+            # A dead-end block closes by itself after this many days (resonance_store.close_stuck).
+            "auto_close_days": STUCK_CLOSE_DAYS if stuck else None,
             "priority": None,
         })
     return out

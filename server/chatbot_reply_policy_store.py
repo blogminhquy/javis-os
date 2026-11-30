@@ -25,7 +25,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 import config as cfgmod
 
@@ -149,6 +149,22 @@ def tokens_of(text: str) -> List[str]:
     return out
 
 
+# Called with (bot_id, chat_id) after a decision is written or corrected. The inbox shows these decisions (why the bot
+# stayed silent, the "customer waiting" filter) but they live outside the conversation store, so its change log never
+# sees them: `inbox_live` sets this to nudge that chat's open pages. Never set by the store itself.
+on_change: Optional[Callable[[str, str], None]] = None
+
+
+def _changed(bot_id: Any, chat_id: Any) -> None:
+    cb = on_change
+    if cb is None:
+        return
+    try:
+        cb(str(bot_id or ""), str(chat_id or ""))
+    except Exception as e:      # noqa: BLE001 - a nudge that fails only waits for the page's safety refresh
+        print(f"[reply policy store] change hook: {type(e).__name__}: {e}", file=sys.stderr)
+
+
 def _note_write(now: float) -> None:
     """Cứ mỗi PURGE_EVERY lần ghi thì dọn một lượt, để kho tự giữ hạn mà không cần vòng nền."""
     global _writes
@@ -180,6 +196,7 @@ def log_decision(rec: dict, now: Optional[float] = None) -> int:
              _cut(rec.get("mode"), 10), _cut(rec.get("silence_code"), 40)))
         rid = int(cur.lastrowid)
     _note_write(now)
+    _changed(rec.get("bot_id"), rec.get("chat_id"))
     return rid
 
 
@@ -426,6 +443,9 @@ def amend_decision(decision_id: int, verdict: str, silence_code: str) -> None:
     with _lock, _conn() as con:
         con.execute("UPDATE decisions SET verdict=?, silence_code=? WHERE id=?",
                     (str(verdict), str(silence_code)[:40], int(decision_id)))
+        r = con.execute("SELECT bot_id, chat_id FROM decisions WHERE id=?", (int(decision_id),)).fetchone()
+    if r is not None:
+        _changed(r["bot_id"], r["chat_id"])
 
 
 def delete_cases_by_source(bot_id: str, source: str) -> int:

@@ -202,8 +202,9 @@ check("Read only still lists both (they only read)", "javis_chat_models" in sug 
 props = full["javis_chat_send"]["inputSchema"]["properties"]
 check("javis_chat_send takes model and effort, effort on Javis's ladder",
       "model" in props and props["effort"].get("enum") == list(engine.REASONING_LEVELS), props.get("effort"))
-check("javis_chat_send keeps id and message as the only required fields",
-      full["javis_chat_send"]["inputSchema"]["required"] == ["id", "message"])
+# 2026-11-30: id is optional too; leaving it out opens a new chat (test_javis_gate_chat.py).
+check("javis_chat_send keeps message as the only required field",
+      full["javis_chat_send"]["inputSchema"]["required"] == ["message"])
 check("the tools never show on Javis's own engines", "javis_chat_models" not in ten_tool("full", None))
 
 txt, loi = goi("javis_chat_models", {"id": WEB})

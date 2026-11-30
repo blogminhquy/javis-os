@@ -6,6 +6,36 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.680.0] - 2026-11-30
+### Thêm mới
+- **Bot biết gọi khách là anh hay chị nhờ ảnh đại diện.** Lần đầu bot trả lời một khách ở chat riêng trên Zalo OA, Messenger, Instagram hay Zalo cá nhân, một bộ não xem được ảnh nhìn ảnh đại diện một lần và chỉ ghi lại giới tính, độ tuổi và cách gọi. Bot dùng phỏng đoán đó khi chưa có gì chắc hơn, không nhắc tới ảnh với khách. Ảnh là logo, phong cảnh hay nhiều người thì bot vẫn gọi "anh/chị". Tắt bằng `JAVIS_AVATAR_HINT=0`.
+
+## [0.679.0] - 2026-11-30
+### Cải thiện
+- **Hộp thư chỉ tải lại khi có chuyện mới.** Trước đây trang Hội thoại tải lại danh sách và cuộc chat đang mở mỗi 5 giây dù không có gì đổi. Giờ server báo ngay khi một cuộc chat đổi (tin khách, tin bot, gắn nhãn, ghim, ẩn, đổi tên...) và trang chỉ tải đúng lúc đó, ở mọi kênh: Zalo, Zalo OA, Messenger, Threads, Telegram, Slack, WhatsApp, WeChat, Lark và API. Vẫn có một lần làm mới dự phòng mỗi phút, và khi mất kết nối thì quay về nhịp 5 giây như cũ.
+
+## [0.678.0] - 2026-11-30
+### Cải thiện
+- **Thẻ việc Auto kẹt vì bộ não việc nền giờ nói rõ cách gỡ.** Thay cho "Bộ não việc nền chưa chạy được", thẻ ghi cần đổi sang Claude Code hoặc một API, có nút **Đổi bộ não** mở thẳng trang Mô hình và nút **Thử lại** chạy lại việc thật.
+- **Việc kẹt không gỡ được thì Javis tự đóng sau 3 ngày**, kèm một tin báo trong chat. Thẻ ghi trước điều này để bạn biết.
+- **"Giao kiểm chứng" đổi thành "Nhờ kiểm tra lại"** và chỉ hiện trên việc đã xong, vì việc đang kẹt chưa có gì để kiểm.
+
+## [0.677.5] - 2026-11-30
+### Cải thiện
+- **Danh sách "Nhóm và người" ở tab Kênh hiện ra nhanh hơn nhiều.** Bấm vào một nick hay Page, khung bên phải chỉ tải đúng 20 cuộc chat của trang đang xem và tổng số, không còn đếm lại cả hòm thư mỗi lần, và không gửi cùng một yêu cầu hai ba lần lúc mở. Trên hòm thư 3.000 cuộc chat, thời gian chờ còn khoảng một phần tư.
+
+## [0.677.4] - 2026-11-30
+### Sửa lỗi
+- **Việc Claude hay ChatGPT gửi qua Javis Gate giờ mở hội thoại mới.** Trước đây tool gửi bắt buộc phải chọn một hội thoại có sẵn, nên AI bên ngoài lấy luôn hội thoại mới nhất và tin chen vào khung chat đang mở dù không liên quan. Nay việc mới tự mở một hội thoại riêng có tên; chỉ khi chủ chỉ đúng hội thoại nào thì mới gửi vào hội thoại đó.
+
+## [0.677.3] - 2026-11-30
+### Cải thiện
+- **Cảm xúc trợ lý thả lên tin nhắn hiện như Zalo.** Thay cho chip dài "emoji + tên" dưới bong bóng, giờ là một viên nhỏ trên mép bong bóng gồm emoji và số người thả. Rê chuột (điện thoại: chạm) vào viên là hiện thẻ gọn, mỗi dòng một emoji và tên trợ lý. Áp cho cả trang Trò chuyện và trang Nhóm.
+
+## [0.677.2] - 2026-11-30
+### Sửa lỗi
+- **Nút A.I. trả lời đã quay lại ở khung Nhắn riêng của hội thoại bình luận.** A.I. soạn tin nhắn riêng gửi tới đúng người bình luận (theo lệnh bạn gõ, hoặc tự soạn khi ô trống) và đặt vào ô để bạn xem trước khi gửi; tin không bị viết kiểu trả lời công khai dưới bài.
+
 ## [0.677.1] - 2026-11-30
 ### Cải thiện
 - **Hộp thư tốn ít dung lượng mạng hơn khi để mở.** Nhịp tự làm mới 5 giây không tải lại danh sách kênh và logo các mạng nữa, vì chúng chỉ đổi khi cài hay gỡ gói. Mở trang hay đổi bộ lọc vẫn tải đủ.

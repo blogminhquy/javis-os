@@ -1254,6 +1254,8 @@ function handleMessage(data) {
     if (_daChao) { try { window.dispatchEvent(new CustomEvent("javis:team-event", { detail: { type: "team_resync" } })); } catch (e) {} }
     // T2: gói chat_reaction (trạng thái host đổi) lỡ trong lúc mất kết nối: hỏi lại reaction của phiên đang mở.
     if (_daChao) { try { if (window.JavisChatReactions && savedSessionId) window.JavisChatReactions.refresh(savedSessionId); } catch (e) {} }
+    // Live inbox: a customer chat that changed while the socket was down sent its event to nobody. The open inbox reloads.
+    if (_daChao) { try { window.dispatchEvent(new CustomEvent("javis:conversations-changed", { detail: { ids: [], all: true } })); } catch (e) {} }
     _daChao = true;
     adaptiveCapable = (data.capabilities || []).includes("adaptive_voice_v1");
     stopTag = data.stop_tag || null;
@@ -1443,6 +1445,12 @@ function handleMessage(data) {
   if (data.type === "agent_read") {
     // 0.205.0: a partner chat was read or muted (this tab or another): the Partners list reads its counts again.
     try { window.dispatchEvent(new CustomEvent("javis:agent-read", { detail: data })); } catch (e) {}
+    return;
+  }
+  if (data.type === "conversations_changed") {
+    // Live inbox (server/inbox_live.py): these customer chats changed. The Conversations page reloads its list and the
+    // open chat on this instead of every 5 seconds; other pages ignore it.
+    try { window.dispatchEvent(new CustomEvent("javis:conversations-changed", { detail: data })); } catch (e) {}
     return;
   }
   if (data.type === "team_message" || data.type === "team_state" || data.type === "team_replies" || data.type === "team_typing" ||
@@ -2299,6 +2307,8 @@ window.JavisChatApi = {
   sach: chuNguoiGo,
 };
 // Module ngoài (limit-resume.js) gửi một khung điều khiển thô lên server. true = đã gửi.
+// Whether the dashboard socket is up: pages that wait for pushed events (the inbox) fall back to polling when it is not.
+window.JavisWsOpen = function () { return !!ws && ws.readyState === WebSocket.OPEN; };
 window.JavisWsSend = function (obj) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return false;
   try { ws.send(JSON.stringify(obj)); return true; } catch (e) { return false; }

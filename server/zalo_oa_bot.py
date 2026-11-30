@@ -175,6 +175,17 @@ def conversation_name(rows, uid) -> str:
     return ""
 
 
+def avatar_of(detail) -> str:
+    """The profile picture link in a `/v3.0/oa/user/detail` answer: `avatars` by size (240 first) or `avatar`, "" when
+    there is none."""
+    d = detail if isinstance(detail, dict) else {}
+    sizes = d.get("avatars") if isinstance(d.get("avatars"), dict) else {}
+    for v in (sizes.get("240"), sizes.get("120"), d.get("avatar")):
+        if isinstance(v, str) and v.startswith("https://"):
+            return v
+    return ""
+
+
 def split_credentials(raw) -> dict:
     """The stored secret of one OA -> dict with every key of `_FIELDS` (strings, `expires_at` float).
 
@@ -486,6 +497,7 @@ class ZaloOABot(HangLuot):
         self._seen_order = deque()
         self._names: dict = {}
         self._name_retry: dict = {}     # user id -> time before which a failed name lookup is not tried again
+        self._avatars: dict = {}        # user id -> profile picture link from `user/detail` (customer_avatar.py)
         self._client = None
 
     # ---- HTTP -------------------------------------------------------------------------
@@ -630,13 +642,16 @@ class ZaloOABot(HangLuot):
         d = await self._call(client, "GET", "/v3.0/oa/user/detail", params={"data": json.dumps({"user_id": uid})})
         data = d.get("data") if d.get("ok") and isinstance(d.get("data"), dict) else {}
         name = str(data.get("display_name") or data.get("user_alias") or "").strip()
+        pic = avatar_of(data)
+        if pic:
+            self._avatars[uid] = pic
         conv_err = ""
         if not name:
             c = await self._call(client, "GET", "/v2.0/oa/conversation",
                                  params={"data": json.dumps({"user_id": uid, "offset": 0, "count": 10})})
             name = conversation_name(c.get("data") if c.get("ok") else None, uid)
             conv_err = "" if c.get("ok") else str(c.get("error") or "")
-        for cache in (self._names, self._name_retry):
+        for cache in (self._names, self._name_retry, self._avatars):
             if len(cache) > MAX_NAMES:
                 cache.clear()
         if name:
@@ -820,6 +835,8 @@ class ZaloOABot(HangLuot):
         meta = {
             "platform": CHANNEL, "chat_id": chat, "chat_type": "private", "chat_title": "",
             "user_name": name, "username": name, "user_id": chat,
+            # The profile picture link `user/detail` gave with the name (customer_avatar.py), "" when it gave none.
+            "user_avatar": self._avatars.get(chat, ""),
             "message_id": str(msg.get("msg_id") or ""), "bot_username": self.bot_username,
             "mentioned": False, "reply_to_bot": False,
             # When the message reached Javis, before any download: `chatbot_runtime.staff_yielding` tells the OA's

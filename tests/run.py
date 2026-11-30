@@ -43,7 +43,7 @@ TIMINGS = ROOT / "tests" / "test_timings.json"
 # test_khoi_dong_nhe.py left this list on 2026-11-07: it no longer times anything (it lists the packages main loads).
 CHAY_RIENG = frozenset({
     "test_khoi_dong_cham.py", "test_settings_khong_treo_theo_cli.py",
-    "test_dua_token_claude.py", "test_terminal.py", "test_claude_khong_tu_dang_xuat.py",
+    "test_dua_token_claude.py", "test_terminal.py", "test_claude_khong_tu_dang_xuat.py", "test_channels_pane_brief.py",
 })
 
 

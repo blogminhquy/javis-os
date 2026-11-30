@@ -149,27 +149,46 @@
     return R && R.value && R.value !== "none" ? "none" : "like";
   }
 
-  // Reaction của trưởng nhóm, thành viên (hợp đồng mục 5): chip CHỈ ĐỌC có tên agent, tách khỏi chip của chủ.
+  // Reactions of the leader and members (contract 5), read only. Since 2026-11-30 they look like Zalo's: one small pill
+  // on the bubble's bottom edge with the emoji used (most used first, at most three) and how many reacted, in place of a
+  // long "emoji + name" chip per assistant. The names sit in a plain card that opens on hover, or on a tap on a phone
+  // (the pill takes focus): one row per assistant, its emoji then its name.
   function agentChipsHtml(list, opts) {
     var p = pfx(opts);
     var rows = (list || []).filter(function (a) {
       return a && (emojiOf(a.value) || (a.reasons || []).length || a.comment);
     });
     if (!rows.length) return "";
-    return '<div class="' + p + '-react-agents">' + rows.map(function (a) {
+    var count = {}, order = [];
+    rows.forEach(function (a) {
+      var r = emojiOf(a.value);
+      if (!r) return;
+      if (!count[r.value]) { count[r.value] = 0; order.push(r); }
+      count[r.value]++;
+    });
+    var top = order.slice().sort(function (x, y) { return count[y.value] - count[x.value]; }).slice(0, 3);
+    var labels = [];
+    var who = rows.map(function (a) {
       var r = emojiOf(a.value);
       var name = a.name || a.agent_key || "?";
       var what = [];
       if (r) what.push(tw(r.key));
-      (a.reasons || []).forEach(function (x) { var rr = find(REASONS, x); if (rr) what.push(tw(rr.key)); });
-      if (a.comment) what.push(String(a.comment).slice(0, COMMENT_MAX));
-      var label = tw("react.agent_chip", { name: name, what: what.join(", ") });
-      // Trình đọc màn hình đọc chữ ẩn (aria-label trên span trơn không chắc được đọc); phần nhìn thấy thì ẩn khỏi nó.
-      return '<span class="' + p + '-react-agent" title="' + esc(label) + '"><span aria-hidden="true">' +
-        (r ? '<span class="' + p + '-react-emoji">' + r.emoji + "</span>" : "") + esc(name) +
-        ((a.reasons || []).length && !r ? " " + esc(tw("teams.react_reasons_n", { n: a.reasons.length })) : "") +
-        '</span><span class="' + p + '-react-sr">' + esc(label) + "</span></span>";
-    }).join("") + "</div>";
+      var extra = [];
+      (a.reasons || []).forEach(function (x) { var rr = find(REASONS, x); if (rr) extra.push(tw(rr.key)); });
+      if (a.comment) extra.push(String(a.comment).slice(0, COMMENT_MAX));
+      labels.push(tw("react.agent_chip", { name: name, what: what.concat(extra).join(", ") }));
+      return '<span class="' + p + '-react-row">' + (r ? '<span class="' + p + '-react-emoji">' + r.emoji + "</span>" : "") +
+        '<span class="' + p + '-react-name">' + esc(name) +
+        (extra.length ? '<span class="' + p + '-react-note">' + esc(extra.join(", ")) + "</span>" : "") + "</span></span>";
+    }).join("");
+    // Screen readers read the hidden text (an aria-label on a plain span is not always read); the pill and the card are
+    // hidden from them so nothing is read twice.
+    return '<div class="' + p + '-react-agents"><span class="' + p + '-react-agent" tabindex="0">' +
+      '<span class="' + p + '-react-pill" aria-hidden="true">' + top.map(function (r) {
+        return '<span class="' + p + '-react-emoji">' + r.emoji + "</span>";
+      }).join("") + '<span class="' + p + '-react-n">' + rows.length + "</span></span>" +
+      '<span class="' + p + '-react-who" aria-hidden="true">' + who + "</span>" +
+      '<span class="' + p + '-react-sr">' + esc(labels.join("; ")) + "</span></span></div>";
   }
 
   // Nhấn giữ 500 ms trên máy chạm (chuột thì bỏ qua, giữ chuột để bôi chữ như thường). Rung tay quá 10px là huỷ. Lần giữ đã

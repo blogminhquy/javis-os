@@ -435,6 +435,17 @@ def comment_note(post: str = "", instagram: bool = False) -> str:
               "khách nhắn tin cho " + ("tài khoản Instagram" if instagram else "Page") + ".]")
 
 
+def private_reply_note(name: str = "", instagram: bool = False) -> str:
+    """What the model is told before writing the private message to a commenter (Meta's Private Reply, 2026-11-30):
+    the opposite of `comment_note`, so it does not answer like a public comment. Model prompt, so Vietnamese only."""
+    who = " ".join(str(name or "").split())[:60] or "người bình luận"
+    return ("[Đây là TIN NHẮN RIÊNG từ " + ("tài khoản Instagram" if instagram else "Page") + " gửi qua "
+            + ("tin nhắn Instagram" if instagram else "Messenger") + f" tới {who}, người vừa bình luận dưới bài viết "
+            "(bình luận ở dưới). Chỉ người đó đọc được, không phải trả lời công khai: viết như tin mở đầu cuộc trò "
+            "chuyện riêng, nhắc tới bình luận của họ, đưa thông tin họ cần; đừng mời họ nhắn tin cho Page vì đây "
+            "chính là tin nhắn đó.]")
+
+
 def post_id_of_comment(comment_id: str, page_id: str) -> str:
     """The post a Page comment sits under, from the comment id alone: a comment on a Page post is `<post>_<comment>`
     and the post's full id is `<page id>_<post>`. Empty when the id has another shape."""
@@ -590,6 +601,7 @@ class MessengerBot(HangLuot):
         self._seen_order = deque()
         self._names: dict = {}
         self._name_retry: dict = {}     # PSID -> time before which a failed name lookup is not tried again
+        self._avatars: dict = {}        # PSID -> profile picture link from the User Profile API (customer_avatar.py)
         self._posts: dict = {}
         self._client = None
         self.account_id = ""
@@ -930,15 +942,19 @@ class MessengerBot(HangLuot):
         now = time.time()
         if self._name_retry.get(psid, 0) > now:
             return ""
-        fields = "name,username" if instagram else "first_name,last_name,name"
+        # `profile_pic` (2026-11-30): the picture a bot may look at once to address the person right (customer_avatar.py).
+        fields = "name,username,profile_pic" if instagram else "first_name,last_name,name,profile_pic"
         d, err = await self._graph_read(client, psid, {"fields": fields})
         name = profile_name(d)
+        pic = str((d or {}).get("profile_pic") or "")
+        if pic.startswith("https://"):
+            self._avatars[psid] = pic
         conv_err = ""
         if not name and not instagram and self.page_id:
             c, conv_err = await self._graph_read(client, f"{self.page_id}/conversations",
                                                  {"user_id": psid, "fields": "participants"})
             name = participant_name(c, psid)
-        for cache in (self._names, self._name_retry):
+        for cache in (self._names, self._name_retry, self._avatars):
             if len(cache) > MAX_NAMES:
                 cache.clear()
         if name:
@@ -1092,6 +1108,8 @@ class MessengerBot(HangLuot):
         meta = {
             "platform": "messenger", "chat_id": chat, "chat_type": "private", "chat_title": "",
             "user_name": name, "username": name, "user_id": chat,
+            # The profile picture link the User Profile API gave with the name (customer_avatar.py), "" when none.
+            "user_avatar": self._avatars.get(sender, ""),
             "message_id": mid, "bot_username": self.bot_username,
             "mentioned": False, "reply_to_bot": bool(msg.get("reply_to")),
             # When the message reached Javis, before any download: `chatbot_runtime.staff_yielding` tells the Page's
