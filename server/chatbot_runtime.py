@@ -3599,7 +3599,7 @@ def start_bot(bot_id: str) -> tuple[bool, str]:
     if not _deps.get("answer"):
         return False, localefmt.chu("Bộ giám sát chưa được nối vào server", "The supervisor is not wired into the server yet")
     ds = chatbot_store.tokens(bot_id)
-    nhan_kenh = chatbot_store.KENH_NHAN.get(str(cfg.get("channel") or ""), str(cfg.get("channel") or ""))
+    nhan_kenh = channels.nhan(str(cfg.get("channel") or ""))
     if not any(tok for _, tok in ds):
         return False, localefmt.chu(f"Chưa có token {nhan_kenh} cho bot này", f"This bot has no {nhan_kenh} token yet")
     stop_bot(bot_id)      # huỷ TRƯỚC khi tạo: hai poller cùng token thì máy chủ trả 409 và cả hai chết
