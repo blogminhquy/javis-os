@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.677.4] - 2026-11-30
+### Sửa lỗi
+- **Việc Claude hay ChatGPT gửi qua Javis Gate giờ mở hội thoại mới.** Trước đây tool gửi bắt buộc phải chọn một hội thoại có sẵn, nên AI bên ngoài lấy luôn hội thoại mới nhất và tin chen vào khung chat đang mở dù không liên quan. Nay việc mới tự mở một hội thoại riêng có tên; chỉ khi chủ chỉ đúng hội thoại nào thì mới gửi vào hội thoại đó.
+
 ## [0.677.3] - 2026-11-30
 ### Cải thiện
 - **Cảm xúc trợ lý thả lên tin nhắn hiện như Zalo.** Thay cho chip dài "emoji + tên" dưới bong bóng, giờ là một viên nhỏ trên mép bong bóng gồm emoji và số người thả. Rê chuột (điện thoại: chạm) vào viên là hiện thẻ gọn, mỗi dòng một emoji và tên trợ lý. Áp cho cả trang Trò chuyện và trang Nhóm.
