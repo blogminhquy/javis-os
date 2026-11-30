@@ -61,7 +61,8 @@ Cộng hưởng của trợ lý đang tắt, hay phản hồi có trước lúc 
   đó nếu đang hiện.
 - Reaction của agent (trưởng nhóm, thành viên) đi qua lệnh có cấu trúc trong lượt của agent, không qua route:
   `<!-- JAVIS_TEAM: {"op": "react", "message_id": 123, "value": "like", "reasons": [], "comment": ""} -->`. Host gán
-  `source_kind` theo lượt; agent không thả lên tin của chính mình. Tin mang thêm `agent_reactions: [{"agent_key", "name",
+  `source_kind` theo lượt; agent không thả lên tin của chính mình. Từ 2026-11-30 agent thả được cả lên tin của chủ (chỉ emoji,
+  `agent_key` rỗng), và bộ phán xử tự chọn emoji cho thành viên (`react_k`, xem team-chat-t3-judge.md mục 9.1). Tin mang thêm `agent_reactions: [{"agent_key", "name",
   "source_kind", "value", "reasons", "comment"}]`; giao diện hiện thành chip riêng có tên agent, chỉ đọc, tách khỏi chip của chủ.
 
 ## 6. Giao diện dùng chung (`dashboard/reactions.js`)

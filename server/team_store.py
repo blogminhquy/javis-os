@@ -48,6 +48,9 @@ DEFAULT_CAPS = {
     # 0.452.0 (owner, 04/11/2026: a team must run its own loop): jobs a member answering the owner in the chat may open
     # per day, coordinated by the leader like any job (0 = off: the leader only proposes, the owner presses Create job).
     "auto_jobs": 5,
+    # Owner, 2026-11-30: members put an emoji on a message on their own, picked by the judge batch that already runs (no
+    # extra model call). This many members at most on one message; 0 = off.
+    "react_k": 2,
 }
 # Trần chủ nhóm đổi được (POST /teams/{id}/caps). GOAL T1 mục 9 (bảng giới hạn): `running_jobs` và `no_progress` vẫn nằm
 # trong DEFAULT_CAPS để hiện và để đọc dòng cũ, nhưng do MÁY CHỦ cố định:
@@ -56,11 +59,11 @@ DEFAULT_CAPS = {
 #   giới hạn kỹ thuật, thay vì mở song song trong một nhóm (đụng khoá bận theo agent, thứ tự hàng đợi, ngữ cảnh chung).
 # - no_progress: bộ chạy dừng ở hai kết quả GIỐNG HỆT liên tiếp (so sha), con số không được đọc ở đâu.
 OWNER_CAPS = ("task_turns", "task_steps", "help_depth", "mentions", "busy_wait_s", "judge_daily",
-              "volunteer_k", "judge_off_batch", "reply_parallel", "auto_jobs")
+              "volunteer_k", "judge_off_batch", "reply_parallel", "auto_jobs", "react_k")
 # Trần có lựa chọn "Không giới hạn" (lưu `None`, không thay bằng số lớn). Bộ chạy đọc `None` là không chặn.
 UNLIMITED_CAPS = ("task_turns", "task_steps", "help_depth", "judge_daily")
 # Giá trị lớn nhất của các ô không phải trần lượt (T3 J): K tối đa 5 người, chế độ phán xử là 0 hay 1.
-CAP_MAX = {"volunteer_k": 5, "judge_off_batch": 1, "reply_parallel": 1, "auto_jobs": 50}
+CAP_MAX = {"volunteer_k": 5, "judge_off_batch": 1, "reply_parallel": 1, "auto_jobs": 50, "react_k": 8}
 # 2026-11-12 (a customer: two assistants with two different jobs ran one after the other): a team now runs up to three
 # jobs at once, each with a different assistant in charge (team_runner._next_job). It stays a SERVER limit, not one more
 # number for the owner to set: who may run together is decided by who the jobs belong to. JAVIS_TEAM_JOBS=1 gives the

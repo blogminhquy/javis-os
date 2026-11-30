@@ -307,6 +307,14 @@ p = sc.reqs[-1]["prompt"] if sc.reqs else ""
 sc.say[minh["agent_key"]] = ["Ok"]
 run(r.run_replies(r.submit(tid, "@minh tiếp", mentions=[minh["agent_key"]], client_msg_id="ar4")))
 pm = sc.reqs[-1]["prompt"]
+# Owner 2026-11-30: only the owner's reactions teach. A teammate's bare emoji is a gesture, not feedback for the next turn.
+check("a teammate's bare emoji is not feedback: Minh's next turn does not see it",
+      "Góp ý của đồng đội" not in pm and "từ: Lan" not in pm, pm[-800:])
+sc.say[lan["agent_key"]] = ["Gợi ý thêm." + directive(op="react", message_id=mm, value="love", reasons=["missing"])]
+run(r.run_replies(r.submit(tid, "Tiếp nữa", client_msg_id="ar3b")))
+sc.say[minh["agent_key"]] = ["Ok"]
+run(r.run_replies(r.submit(tid, "@minh tiếp nữa", mentions=[minh["agent_key"]], client_msg_id="ar4b")))
+pm = sc.reqs[-1]["prompt"]
 check("lượt kế của Minh thấy góp ý của đồng đội, tách khỏi phản hồi của chủ",
       "Góp ý của đồng đội" in pm and "(love)" in pm and "từ: Lan" in pm
       and "Phản hồi gần đây của chủ nhóm" not in pm, pm[-800:])

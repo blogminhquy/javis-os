@@ -58,6 +58,20 @@
 
   function num(v) { return (v === null || v === undefined || isNaN(Number(v))) ? "" : Number(v).toFixed(2); }
 
+  // The emoji the judge had this assistant put on the message (2026-11-30). The emoji itself comes from reactions.js, the
+  // one file allowed to hold the six emoji characters.
+  function reactLine(d) {
+    var JR = (typeof window !== "undefined" && window.JavisReactions) || null;
+    if (!JR && typeof require !== "undefined") { try { JR = require("./reactions.js"); } catch (e) { JR = null; } }
+    var f = d.features || {};
+    var put = d.reacted || f.reacted || "";
+    var full = !put && (d.react || f.react) && f.react_skipped === "react_cap" ? (d.react || f.react) : "";
+    var r = JR && JR.emojiOf ? JR.emojiOf(put || full) : null;
+    if (!r) return "";
+    return '<div class="agj-sub agj-react">' + esc(tw(put ? "judge.reacted" : "judge.react_full", { emoji: r.emoji })) +
+      "</div>";
+  }
+
   function when(ts) {
     if (!ts) return "";
     try { return new Date(Number(ts) * 1000).toLocaleString(); } catch (e) { return ""; }
@@ -83,7 +97,7 @@
       '<span class="agj-when">' + esc(when(d.created_at)) + "</span></div>";
     var body = (d.excerpt ? '<div class="agj-excerpt">' + esc(d.excerpt) + "</div>" : "") +
       (why ? '<div class="agj-why">' + esc(why) + "</div>" : "") +
-      (score ? '<div class="agj-score">' + esc(score) + "</div>" : "") +
+      (score ? '<div class="agj-score">' + esc(score) + "</div>" : "") + reactLine(d) +
       (d.message_ref ? "" : (d.verdict !== "speak" ? '<div class="agj-sub">' + esc(tw("judge.no_message")) + "</div>" : ""));
     var lab = "";
     if (d.label) {
