@@ -435,6 +435,17 @@ def comment_note(post: str = "", instagram: bool = False) -> str:
               "khách nhắn tin cho " + ("tài khoản Instagram" if instagram else "Page") + ".]")
 
 
+def private_reply_note(name: str = "", instagram: bool = False) -> str:
+    """What the model is told before writing the private message to a commenter (Meta's Private Reply, 2026-11-30):
+    the opposite of `comment_note`, so it does not answer like a public comment. Model prompt, so Vietnamese only."""
+    who = " ".join(str(name or "").split())[:60] or "người bình luận"
+    return ("[Đây là TIN NHẮN RIÊNG từ " + ("tài khoản Instagram" if instagram else "Page") + " gửi qua "
+            + ("tin nhắn Instagram" if instagram else "Messenger") + f" tới {who}, người vừa bình luận dưới bài viết "
+            "(bình luận ở dưới). Chỉ người đó đọc được, không phải trả lời công khai: viết như tin mở đầu cuộc trò "
+            "chuyện riêng, nhắc tới bình luận của họ, đưa thông tin họ cần; đừng mời họ nhắn tin cho Page vì đây "
+            "chính là tin nhắn đó.]")
+
+
 def post_id_of_comment(comment_id: str, page_id: str) -> str:
     """The post a Page comment sits under, from the comment id alone: a comment on a Page post is `<post>_<comment>`
     and the post's full id is `<page id>_<post>`. Empty when the id has another shape."""
