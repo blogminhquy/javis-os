@@ -123,17 +123,30 @@ Line " =========================================="
 # %LOCALAPPDATA%\Microsoft\WindowsApps, which opens the Store instead of running anything. The
 # old `Have "python"` check took that stub for a real interpreter, so `python -m venv` died two
 # lines later. Every candidate below is RUN with a version probe before it is trusted.
+#
+# The probe also asks for a 64-bit x86 build with the GIL (customer report, 30/11/2026: "Failed building wheel for
+# cryptography" at step 4). cryptography ships Windows wheels only for x64 now: the last 32-bit one was 48.0.1, the
+# last ARM64 one 46.0.3. On a 32-bit or ARM64 Python, pip takes the newest release as source and needs Rust and
+# OpenSSL to build it, so Setup always died there. An x64 Python also runs on Windows on ARM (emulated), so such a
+# machine gets its own Python 3.12 x64 below instead of the one it already has.
 $script:PyExe = $null
 $script:PyArgs = @()
+$script:PyWrongArch = $null
+$PyProbe = "import sys, sysconfig; ok = sys.version_info[:2] >= (3, 10) and sysconfig.get_platform() == 'win-amd64' and not sysconfig.get_config_var('Py_GIL_DISABLED'); sys.exit(0 if ok else 1)"
 function Test-Py($exe, $pre) {
   try {
-    & $exe @pre -c "import sys; sys.exit(0 if sys.version_info[:2] >= (3, 10) else 1)" 2>$null | Out-Null
-    return ($LASTEXITCODE -eq 0)
+    & $exe @pre -c $PyProbe 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { return $true }
+    # Remember a Python that is new enough but the wrong build, to say why Setup installs another one.
+    $plat = (& $exe @pre -c "import sys, sysconfig; print(sysconfig.get_platform() if sys.version_info[:2] >= (3, 10) else '')" 2>$null | Select-Object -First 1)
+    if ($plat -and -not $script:PyWrongArch) { $script:PyWrongArch = "$plat" }
+    return $false
   } catch { return $false }
 }
 function Find-Python {
   $cands = @(
     @{ exe = "py"; pre = @("-3.12") },
+    @{ exe = "py"; pre = @("-3.12-64") },
     @{ exe = "py"; pre = @("-3.11") },
     @{ exe = "py"; pre = @("-3") },
     @{ exe = "python"; pre = @() },
@@ -149,9 +162,12 @@ function Find-Python {
 
 Step 1 "Kiem tra Python"
 if (-not (Find-Python)) {
+  if ($script:PyWrongArch) {
+    Warn "Python dang co tren may la ban $($script:PyWrongArch), thu vien cua Javis can ban 64-bit (win-amd64). Cai them Python 3.12 64-bit rieng cho Javis, ban cu de nguyen."
+  }
   if (Have "winget") {
-    Line "    Chua co Python, dang cai bang winget (1-3 phut)..."
-    Winget-Install "Python.Python.3.12" "--scope user"
+    Line "    Chua co Python 64-bit, dang cai bang winget (1-3 phut)..."
+    Winget-Install "Python.Python.3.12" "--scope user --architecture x64"
   }
 }
 if (-not (Find-Python)) {
@@ -177,6 +193,13 @@ Ok "$pyv"
 
 # ---------------------------------------------------------------- [2] venv + deps
 Step 2 "Cai thu vien Python (venv)"
+# A .venv left by an earlier run on a 32-bit or ARM64 Python keeps failing at the same wheel, and Setup says "run
+# me again". Rebuild it on the Python just found instead (install.sh does the same for a .venv on an old Python).
+$oldVpy = Join-Path $Root ".venv\Scripts\python.exe"
+if ((Test-Path ".venv") -and -not ((Test-Path $oldVpy) -and (Test-Py $oldVpy @()))) {
+  Warn ".venv cu duoc tao bang Python khong dung duoc (32-bit, ARM hoac hong), dang tao lai."
+  Remove-Item -Recurse -Force ".venv" -ErrorAction SilentlyContinue
+}
 if (-not (Test-Path ".venv")) {
   & $script:PyExe @script:PyArgs -m venv .venv
   if ($LASTEXITCODE -ne 0) { Err "Khong tao duoc .venv"; exit 1 }
@@ -185,10 +208,13 @@ $vpy = Join-Path $Root ".venv\Scripts\python.exe"
 if (-not (Test-Path $vpy)) { Err "Thieu .venv\Scripts\python.exe - xoa thu muc .venv roi chay lai."; exit 1 }
 Line "    Dang tai va cai thu vien, buoc nay lau nhat (2-5 phut)..."
 Invoke-Capped -File $vpy -Arguments "-m pip install --upgrade pip -q --disable-pip-version-check" -Minutes 15 | Out-Null
-$pipCode = Invoke-Capped -File $vpy -Arguments "-m pip install -r requirements.txt --disable-pip-version-check" -Minutes 60
+# --prefer-binary: should a package lose its wheel for this machine in a later release, pip takes the newest one that
+# still has a wheel instead of building from source, which a PC without compilers cannot do.
+$pipCode = Invoke-Capped -File $vpy -Arguments "-m pip install -r requirements.txt --prefer-binary --disable-pip-version-check" -Minutes 60
 if ($pipCode -ne 0) {
   Err "pip install THAT BAI. Server se bao 'thieu claude-agent-sdk' neu bo qua buoc nay."
-  Line "    Thu lai: .venv\Scripts\python.exe -m pip install -r requirements.txt"
+  Line "    Thu lai: .venv\Scripts\python.exe -m pip install -r requirements.txt --prefer-binary"
+  Line "    Gap 'Failed building wheel': mot thu vien khong co ban dung san cho Python nay. Xoa thu muc .venv roi chay lai Setup."
   Line "    Hay gap loi UnicodeDecodeError thi may dang thieu Visual C++ Build Tools / mang chan pypi."
   exit 1
 }

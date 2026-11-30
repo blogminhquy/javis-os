@@ -475,7 +475,10 @@ def pip_install():
     Javis) là một trong hai đường dẫn thẳng tới cảnh "cập nhật xong máy chết hẳn": server mới
     thiếu thư viện nên không lên, rồi đường lùi cũng chạy pip và cũng hỏng y hệt. Nuốt mã lỗi
     thì cả hai lần đều im lặng, và người dùng chỉ nhận được một câu chung chung."""
-    r = run([venv_python(), "-m", "pip", "install", "-r", "requirements.txt", "-q"])
+    # --prefer-binary: a package that drops its wheel for this machine (cryptography has none for 32-bit or ARM64
+    # Windows since 49 and 47) resolves to its newest release that still has one, instead of a source build that a
+    # PC without compilers cannot finish (customer report, 30/11/2026).
+    r = run([venv_python(), "-m", "pip", "install", "-r", "requirements.txt", "-q", "--prefer-binary"])
     if r.returncode != 0:
         log(f"pip LỖI (rc={r.returncode}). Server sắp tới nhiều khả năng KHÔNG lên được.")
     return r

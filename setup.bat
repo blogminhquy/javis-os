@@ -33,7 +33,8 @@ REM thieu claude-agent-sdk, va nguoi dung doc duoc mot loi "thieu SDK" o tan man
 REM chu khong biet goc benh nam o buoc cai nay (loi that, Windows 16/09).
 echo [2/4] Kiem tra dependencies...
 call .venv\Scripts\activate.bat
-pip install -r requirements.txt -q
+REM --prefer-binary: a package with no wheel for this Python takes its newest release that has one, not a source build.
+pip install -r requirements.txt -q --prefer-binary
 if errorlevel 1 (
   echo.
   echo  [LOI] Cai thu vien Python THAT BAI - Javis se thieu claude-agent-sdk va khong chay duoc.
