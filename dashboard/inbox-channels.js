@@ -20,6 +20,9 @@
   // The chats of the picked nick or Page, one page at a time (owner, 2026-10-28: a nick with 289 chats drew them all).
   // The search asks the server, so it finds a chat on any page.
   var PAGE = 20, _page = 0, _total = 0, _qTimer = null;
+  // The request in flight ("key|page|search"): a repaint while it loads (bots arriving, the account list reloading, the
+  // inbox's 5-second tick) must not ask for the same page again (owner, 2026-11-30: the list took long to load).
+  var _loading = "";
   var _treeQ = "";              // the search over the channel list on the left (owner, 2026-10-28)
   var _bots = null;             // [{id, name, enabled}] of the open brain
 
@@ -154,7 +157,7 @@
         '<div class="kn-list">' + chatRows(a) + '</div></div>';
     var q = box.querySelector(".kn-q");
     q.value = _chatQ;
-    if (_chatsFor !== a.account_key) loadChats(a.account_key, _page);
+    if (_chatsFor !== a.account_key && _loading !== a.account_key + "|" + _page + "|" + _chatQ) loadChats(a.account_key, _page);
   }
 
   function chatRows(a) {
@@ -191,19 +194,26 @@
   }
 
   // One page of the account's chats. Page 0 also brings the count of every match, kept for the later pages.
+  // `brief=1`: only the rows and that count, not the inbox's filters and "needs you" numbers, which this list never shows.
   async function loadChats(key, page) {
-    var pg = Math.max(0, page || 0), q = _chatQ;
+    var pg = Math.max(0, page || 0), q = _chatQ, me = key + "|" + pg + "|" + q;
     _chatsFor = "";
+    _loading = me;
     try {
-      var d = await C.api("/conversations?limit=" + PAGE + "&offset=" + pg * PAGE + "&account_ids=" + encodeURIComponent(key) +
+      var d = await C.api("/conversations?brief=1&limit=" + PAGE + "&offset=" + pg * PAGE + "&account_ids=" + encodeURIComponent(key) +
                           (q ? "&q=" + encodeURIComponent(q) : ""));
+      if (_loading === me) _loading = "";
       if (key !== _sel || q !== _chatQ) return;
       _chats = d.items || [];
       _page = pg;
       if (d.total != null) _total = d.total;
       else if (!pg) _total = _chats.length;
       _chatsFor = key;
-    } catch (e) { _chats = []; _chatsFor = key; }
+    } catch (e) {
+      if (_loading === me) _loading = "";
+      if (key !== _sel || q !== _chatQ) return;
+      _chats = []; _chatsFor = key;
+    }
     var l = _body && _body.querySelector(".kn-list");
     var a = acc(key);
     if (l && a) l.innerHTML = chatRows(a);

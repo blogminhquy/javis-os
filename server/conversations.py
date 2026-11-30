@@ -1298,6 +1298,47 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
     """
     n = max(1, min(int(limit or 50), MAX_STATE_ROWS if _light else MAX_DANH_SACH))
     o = max(0, int(offset or 0))
+    where, args = _list_where(channel, bot_id, account_id, q, mode, status, chat_type, hesitant, tag, has_contact,
+                              hidden, account_ids, ids, tags_any, tags_none, since, until, last_by, pinned,
+                              exclude_account_ids, kind, has_phone, network)
+    cols = ("c.id, c.bot_id, c.chat_type, c.external_chat_id, c.channel_account_id, c.mode, c.last_sender_type,"
+            " c.unread_count, c.last_message, c.metadata_json, c.contact, a.channel AS channel" if _light else
+            "c.*, a.channel AS channel, a.display_name AS account_name,"
+            " k.name AS customer_name, k.external_user_id AS customer_external_id, k.phone AS customer_phone")
+    sql = (
+        "SELECT " + cols +
+        " FROM conversations c"
+        " JOIN channel_accounts a ON a.id=c.channel_account_id"
+        " LEFT JOIN customers k ON k.id=c.customer_id"
+        + (" WHERE " + " AND ".join(where) if where else "")
+        + (" ORDER BY " + _SORT_WAITING if sort == "waiting" else
+           " ORDER BY c.pinned DESC, COALESCE(c.last_message_at, c.updated_at) DESC, c.id DESC")
+        + " LIMIT ? OFFSET ?"
+    )
+    args += [n, o]
+    with _lock:
+        rows = _conn().execute(sql, args).fetchall()
+    if _light:
+        out = []
+        for r in rows:
+            d = _row(r)
+            d["metadata"] = _loads(d.pop("metadata_json", "{}"), {})
+            out.append(d)
+        return out
+    out = [_conv_public(_row(r)) for r in rows]
+    tags = conversation_tags([c["id"] for c in out])
+    for c in out:
+        c["tags"] = tags.get(int(c["id"]), [])
+    return out
+
+
+def _list_where(channel: str = "", bot_id: str = "", account_id: str = "", q: str = "", mode: str = "",
+                status: str = "", chat_type: str = "", hesitant=None, tag: int = 0, has_contact: bool = False,
+                hidden: str = "", account_ids=None, ids=None, tags_any=None, tags_none=None, since: float = 0,
+                until: float = 0, last_by: str = "", pinned: bool = False, exclude_account_ids=None, kind: str = "",
+                has_phone: bool = False, network: str = "") -> tuple:
+    """WHERE parts and arguments of `danh_sach` (and `count_list`), over `conversations c`, `channel_accounts a` and
+    `customers k`."""
     where, args = _base_where(account_ids, ids, tags_any, tags_none, since, until, last_by, pinned,
                               exclude_account_ids, network)
     if channel:
@@ -1343,35 +1384,25 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
             # (`metadata.post.id`) and the chats opened from an ad on it (`metadata.ad.id`).
             dk.append("c.metadata_json LIKE ?"); args.append(f'%"{str(q).strip()}"%')
         where.append("(" + " OR ".join(dk) + ")")
-    cols = ("c.id, c.bot_id, c.chat_type, c.external_chat_id, c.channel_account_id, c.mode, c.last_sender_type,"
-            " c.unread_count, c.last_message, c.metadata_json, c.contact, a.channel AS channel" if _light else
-            "c.*, a.channel AS channel, a.display_name AS account_name,"
-            " k.name AS customer_name, k.external_user_id AS customer_external_id, k.phone AS customer_phone")
-    sql = (
-        "SELECT " + cols +
-        " FROM conversations c"
-        " JOIN channel_accounts a ON a.id=c.channel_account_id"
-        " LEFT JOIN customers k ON k.id=c.customer_id"
-        + (" WHERE " + " AND ".join(where) if where else "")
-        + (" ORDER BY " + _SORT_WAITING if sort == "waiting" else
-           " ORDER BY c.pinned DESC, COALESCE(c.last_message_at, c.updated_at) DESC, c.id DESC")
-        + " LIMIT ? OFFSET ?"
-    )
-    args += [n, o]
+    return where, args
+
+
+def count_list(channel: str = "", bot_id: str = "", account_id: str = "", q: str = "", mode: str = "",
+               status: str = "", chat_type: str = "", hesitant=None, tag: int = 0, has_contact: bool = False,
+               hidden: str = "", account_ids=None, tags_any=None, tags_none=None, since: float = 0, until: float = 0,
+               last_by: str = "", pinned: bool = False, exclude_account_ids=None, kind: str = "",
+               has_phone: bool = False, network: str = "", **_ignored) -> int:
+    """How many conversations `danh_sach` would list with these filters, counted in SQL (one number, no rows). The
+    Channels tab pages an account's chats with it instead of reading every row to count them (owner, 2026-11-30)."""
+    where, args = _list_where(channel, bot_id, account_id, q, mode, status, chat_type, hesitant, tag, has_contact,
+                              hidden, account_ids, None, tags_any, tags_none, since, until, last_by, pinned,
+                              exclude_account_ids, kind, has_phone, network)
+    sql = ("SELECT COUNT(*) FROM conversations c"
+           " JOIN channel_accounts a ON a.id=c.channel_account_id"
+           " LEFT JOIN customers k ON k.id=c.customer_id"
+           + (" WHERE " + " AND ".join(where) if where else ""))
     with _lock:
-        rows = _conn().execute(sql, args).fetchall()
-    if _light:
-        out = []
-        for r in rows:
-            d = _row(r)
-            d["metadata"] = _loads(d.pop("metadata_json", "{}"), {})
-            out.append(d)
-        return out
-    out = [_conv_public(_row(r)) for r in rows]
-    tags = conversation_tags([c["id"] for c in out])
-    for c in out:
-        c["tags"] = tags.get(int(c["id"]), [])
-    return out
+        return int(_conn().execute(sql, args).fetchone()[0] or 0)
 
 
 # "Waiting longest" (Pancake's "đợi phản hồi lâu nhất"): an unanswered customer message first, oldest of those on top.
