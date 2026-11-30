@@ -1342,6 +1342,15 @@ function handleMessage(data) {
     try { window.dispatchEvent(new CustomEvent("javis:chat-activity", { detail: data })); } catch (e) {}
     if (data.type === "chat_unread") return;
   }
+  if (data.type === "chat_agent_reaction") {
+    // 2026-11-30: the chat's assistant put an emoji on the owner's message: chips under that bubble, kept in convo for F5.
+    try {
+      if (window.JavisChatReactions && window.JavisChatReactions.onAgentFrame) {
+        window.JavisChatReactions.onAgentFrame(data, { isOpen: isActive, entryFor: isActive ? userEntryFor : null });
+      }
+    } catch (e) {}
+    return;
+  }
   if (data.type === "turn_saved" || data.type === "chat_reaction") {
     // T2 (0.154.0): turn_saved mang mã tin của câu trả lời vừa lưu (bong bóng vừa chốt nhận data-mid, hiện nút thả cảm xúc);
     // chat_reaction vẽ lại reaction của tin đó ở mọi bong bóng đang mở, kể cả khi đổi ở tab khác. Không đụng lượt đang chạy
@@ -2353,6 +2362,21 @@ function ghiDoiDuong(text) {
   chatAppend(el);
   scrollBottom();
 }
+// The kept copy of the owner's message an assistant reacted to (2026-11-30): by its id, else the owner message right
+// before the answer `answerId`, else (an emoji with no answer) the owner message that ends the chat.
+function userEntryFor(mid, answerId) {
+  for (let i = convo.length - 1; i >= 0; i--) if (convo[i].role === "user" && String(convo[i].mid) === String(mid)) return convo[i];
+  let from = -1;
+  if (answerId) {
+    for (let i = convo.length - 1; i >= 0; i--) if (convo[i].role !== "user" && String(convo[i].mid) === String(answerId)) { from = i; break; }
+    if (from < 0) return null;
+  } else from = convo.length;
+  for (let i = from - 1; i >= 0; i--) {
+    if (convo[i].role === "user") return convo[i].mid == null ? convo[i] : null;
+    if (answerId) return null;
+  }
+  return null;
+}
 function recordTurn(role, text, atts, ask, buoc) {
   convo.push({ role, text: text || "", atts: atts || [], ask: ask || null, ts: Date.now(),
                // Mach buoc chi ghi khi luot that su co goi cong cu - luot tra loi thang
@@ -2381,7 +2405,11 @@ function restoreSession() {
     // t.ts vắng mặt ở tin lưu từ trước bản này -> truyền 0 để ẩn giờ thay vì hiện giờ F5.
     if (t.role === "user") {
       if (t.goalRound && window.JavisLenh && window.JavisLenh.vongHtml) { appendGoalRound(t.goalRound, false); return; }
-      appendUserMessage(t.text, t.atts || [], t.ts || 0); return;
+      const _uel = appendUserMessage(t.text, t.atts || [], t.ts || 0);
+      if (t.agentReactions && t.agentReactions.length && window.JavisChatReactions && window.JavisChatReactions.markUser) {
+        window.JavisChatReactions.markUser(_uel, { sid: savedSessionId, mid: t.mid, list: t.agentReactions });
+      }
+      return;
     }
     // t.brain vắng ở tin lưu từ trước bản này -> rơi về brain của cả phiên, rồi mới tới
     // brain đang chọn. Không có thì hành vi y như cũ, không hỏng thêm gì.
@@ -2478,7 +2506,15 @@ function veTinDaLuu(m, brainCua, sidCua) {
     // 0.440.0: the Javis Gate sender ("from ChatGPT") is read from the stored text, which still has its block.
     const el = appendUserMessage(_sach, _atts, ts, nguonGate(m.content || ""));
     if(m.voice_metadata && m.voice_metadata.response_policy==='ack_only' && !m.voice_metadata.answer_requested) renderVoiceReceipt(el,{...m.voice_metadata,session_id:savedSessionId});
-    return { role: "user", text: _sach, atts: _atts, ts, voice_metadata:m.voice_metadata };
+    // 2026-11-30: the emoji the chat's assistant put on this message (read-only chips under the bubble).
+    const _ar = (m.agent_reactions || []).length ? m.agent_reactions : null;
+    try {
+      if (_ar && window.JavisChatReactions && window.JavisChatReactions.markUser) {
+        window.JavisChatReactions.markUser(el, { sid: sidCua, mid: m.id, list: _ar });
+      }
+    } catch (e) {}
+    return { role: "user", text: _sach, atts: _atts, ts, voice_metadata:m.voice_metadata, mid: m.id,
+             agentReactions: _ar || undefined };
   }
   // brainCua: server LƯU SẴN brain của phiên (cột brain trong bảng sessions). Trước đây
   // vứt đi nên ảnh trong hội thoại cũ luôn ghép với brain đang chọn - mở hội thoại của

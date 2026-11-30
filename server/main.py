@@ -15136,7 +15136,8 @@ def _agent_chat_prompt(brain, slug, channel="dashboard", conv_sid="", skill_serv
     return (sysprompt + _agent_builder_block(brain) + _agent_identity_block(_name)
             + f"\n\n# Kênh: bạn đang trò chuyện trực tiếp với chủ {where}. "
             "Trả lời như đang nói chuyện, theo ngôn ngữ chủ đang dùng; "
-            "không cần báo cáo dạng nhiệm vụ trừ khi được giao việc cụ thể." + phien)
+            "không cần báo cáo dạng nhiệm vụ trừ khi được giao việc cụ thể." + phien
+            + (_DM_REACT_HINT if channel == "dashboard" and conv_sid else ""))
 
 
 def _agent_identity_block(name) -> str:
@@ -15370,10 +15371,40 @@ def _dm_agent_key(brain, slug, conv_sid="", register=False):
     return ""
 
 
-def _ket_luot_agent(brain, slug, user_message, final_text, conv_sid="") -> str:
+def _strip_dm_react(text):
+    """(text without any `JAVIS_REACT: <name>` line, the first valid emoji name or "") (owner, 2026-11-30: the assistant
+    may put an emoji on the owner's message it answers). Every such line is removed, valid or not, so none reaches the
+    owner, the session or the memory."""
+    t = str(text or "")
+    if "JAVIS_REACT" not in t:
+        return t, ""
+    picked = ""
+    for m in _DM_REACT_RE.finditer(t):
+        v = m.group(1).strip().lower()
+        if not picked and v in reaction_values.REACTIONS:
+            picked = v
+    clean = re.sub(r"\n{3,}", "\n\n", _DM_REACT_RE.sub("", t)).strip()
+    return clean, picked
+
+
+_DM_REACT_RE = re.compile(r"^[ \t]*JAVIS_REACT:[ \t]*([A-Za-z_]*)[ \t]*\r?$\n?", re.MULTILINE)
+# The line the assistant writes to react, told in its chat prompt (dashboard only: the one surface that shows the chip).
+_DM_REACT_HINT = ("\n# Emoji on the owner's message\n- Like a person pressing on a message, you may put ONE emoji on the "
+                  "owner's message you are answering: add a line `JAVIS_REACT: <name>` with one of "
+                  + ", ".join(reaction_values.REACTIONS) + ". Only when a person in your role would (thanks, praise, good "
+                  "or bad news, a joke); most messages get none. The line is removed before the owner reads you.\n")
+
+
+def _ket_luot_agent(brain, slug, user_message, final_text, conv_sid="", react_out=None) -> str:
     """Cuối một lượt chat với trợ lý: bóc JAVIS_LESSON vào kho bài học PHẠM VI CHAT RIÊNG (`dm:<agent_key>`, T3 phần L,
     thiết kế 8.1: không còn vào MEMORY.md để bài học riêng không rò vào lượt nhóm), ghi luật chủ dặn như cũ, ghi nhật ký
-    chạy của trợ lý (memory/agents/<slug>/runs), trả về text SẠCH để lưu phiên và hiện lên chat."""
+    chạy của trợ lý (memory/agents/<slug>/runs), trả về text SẠCH để lưu phiên và hiện lên chat.
+
+    2026-11-30: the `JAVIS_REACT: <name>` line is stripped too; its emoji goes into `react_out` (a list) when the caller
+    gives one, and the caller puts it on the owner's message once the answer is saved (`_dm_agent_react`)."""
+    final_text, _react = _strip_dm_react(final_text)
+    if _react and isinstance(react_out, list):
+        react_out.append(_react)
     _mk, _agent_sysprompt, _log, _learn = _workflow_agent_helpers(brain, None)
     if (user_message or "").strip():
         _pulse_wake_dm(brain, slug)   # T3: chủ nhắn trực tiếp trợ lý thì thức lại nhịp chat riêng (5.2)
@@ -23804,12 +23835,14 @@ async def _chat_socket(ws):
                     "type": "resume", "state": "scheduled" if _item.auto else "off",
                     **_item.payload()}))
 
+            _dm_react_box = []   # 2026-11-30: the emoji the assistant puts on the owner's message (JAVIS_REACT)
             if _persona and _persona[0] == "agent":
                 # Cuối lượt chat trợ lý: bóc JAVIS_LESSON vào bộ nhớ TRỢ LÝ (không phải bộ
                 # nhớ Javis) và ghi nhật ký chạy của trợ lý, trước khi lượt được lưu như
                 # một lượt chat bình thường.
                 _final_truoc_boc = final_text
-                final_text = _ket_luot_agent(brain, _persona[1], user_message, final_text, conv_sid=conv_sid)
+                final_text = _ket_luot_agent(brain, _persona[1], user_message, final_text, conv_sid=conv_sid,
+                                             react_out=_dm_react_box)
                 if final_text != _final_truoc_boc:
                     # Mọi nhánh engine ở trên (cli/grok-cli/antigravity-cli/codex/API) đã gửi
                     # khung "response" RAW còn dòng JAVIS_LESSON trước khi luồng chạy tới đây
@@ -23829,8 +23862,10 @@ async def _chat_socket(ws):
             # Lưu lượt assistant: kho phiên + title + log Memory + hàng đợi tự học.
             # Đường lưu DÙNG CHUNG với Telegram (_persist_turn) - nó tự bóc khối điều khiển.
             if final_text:
-                await _persist_turn(store, conv_sid, brain, user_message, final_text,
-                                    turn_started=(_mem_snap or {}).get("t0") or 0)
+                _answer_mid = await _persist_turn(store, conv_sid, brain, user_message, final_text,
+                                                  turn_started=(_mem_snap or {}).get("t0") or 0)
+                if _dm_react_box and _persona and _persona[0] == "agent":
+                    await _dm_agent_react(store, conv_sid, brain, _persona[1], user_mid, _answer_mid, _dm_react_box[0])
                 # 2026-11-23: two weeks of real turns showed 38% of Claude turns cold because Javis had just rotated
                 # the thread, so the process kept for the old thread never matched. The answer is saved, so the
                 # rule the next turn will apply can be read now: when it will rotate, the idle process is swapped
@@ -23937,6 +23972,9 @@ async def _chat_socket(ws):
                             store, conv_sid, prov, api_key, api_model, _api_stream)))
                     except Exception as _e:
                         print(f"[compact hook] {_e}", file=__import__('sys').stderr)
+            elif _dm_react_box and _persona and _persona[0] == "agent":
+                # Only the emoji, no words (a person may just press on a message): put it, nothing to save.
+                await _dm_agent_react(store, conv_sid, brain, _persona[1], user_mid, 0, _dm_react_box[0])
             return final_text
 
         async def run_turn(conv_sid, user_message, brain, turn_tag, runtime_trace=None,
@@ -25495,6 +25533,48 @@ def sessions_messages(session_id: str, limit: int = Query(30),
     return page
 
 
+def _dm_agent_name(brain, slug) -> str:
+    try:
+        meta, _body = _read_md(_agents_dir(brain) / f"{slug}.md")
+        return str(meta.get("name") or slug).strip() or slug
+    except Exception:  # noqa: BLE001
+        return slug
+
+
+def _dm_agent_reactions_view(rows, name) -> list:
+    """The read-only chips of the chat's assistant on one owner message, in the team chat's `agent_reactions` shape."""
+    return [{"agent_key": str(r.get("reactor") or "")[len("agent:"):], "name": name, "source_kind": "member",
+             "value": r.get("value"), "reasons": [], "comment": ""} for r in rows or [] if r.get("value")]
+
+
+async def _dm_agent_react(store, conv_sid, brain, slug, user_mid, answer_mid, value):
+    """Put the emoji the assistant chose (`JAVIS_REACT`) on the owner's message of this turn (owner, 2026-11-30), then tell
+    every tab (`chat_agent_reaction`). The message is the turn's own (`user_mid`), else the owner's latest one before the
+    answer. Emoji only; written as already projected (`effect_state = done`): an assistant's emoji never reaches the
+    feedback projector, so it never teaches anything (owner: only the owner's reactions do). Never raises."""
+    try:
+        def _write():
+            mid = int(user_mid or 0)
+            row = store.message_row(conv_sid, mid) if mid else None
+            if not row or row.get("role") != "user":
+                mid = store.last_user_message_id(conv_sid, answer_mid) or 0
+            if not mid:
+                return None
+            key = _dm_agent_key(brain, slug, conv_sid) or slug
+            got = store.set_dm_reaction(conv_sid, mid, value=value, nonce=f"dmreact:{conv_sid}:{mid}",
+                                        reactor=f"agent:{key}", source_kind="member", effect_state="done")
+            rows = store.dm_agent_reactions_for(conv_sid, [mid]).get(mid) or []
+            return {"mid": mid, "replayed": got["replayed"], "list": _dm_agent_reactions_view(rows, _dm_agent_name(brain, slug))}
+        out = await asyncio.to_thread(_write)
+        if out and not out["replayed"]:
+            await _CHAT_RUNTIME.publish({"type": "chat_agent_reaction", "session_id": conv_sid, "message_id": out["mid"],
+                                         "answer_id": int(answer_mid or 0), "agent_reactions": out["list"]})
+        return out
+    except Exception as _e:  # noqa: BLE001 - an emoji must never cost the saved answer
+        print(f"[dm agent react] {slug}: {type(_e).__name__}: {_e}", file=sys.stderr)
+        return None
+
+
 def _gan_reaction(store, session_id, msgs) -> None:
     """T2: mỗi tin đã có `content_sha` (kho phiên); tin `assistant` thêm `reaction` (khuôn R của hợp đồng hay null).
     0.374.0: và `pinned` (đã ghim vào mục lục của cuộc chat hay chưa)."""
@@ -25513,6 +25593,21 @@ def _gan_reaction(store, session_id, msgs) -> None:
         if m.get("role") == "assistant":
             m["reaction"] = reaction_values.public(got.get(int(m["id"])))
             m["pinned"] = int(m["id"]) in ghim
+    # 2026-11-30: the emoji the chat's assistant put on the owner's messages (read-only chips under them).
+    uids = [int(m["id"]) for m in msgs if m.get("role") == "user" and m.get("id") is not None]
+    try:
+        agents = store.dm_agent_reactions_for(session_id, uids) if uids else {}
+    except Exception as _e:   # noqa: BLE001
+        print(f"[dm agent reactions] {type(_e).__name__}: {_e}", file=sys.stderr)
+        agents = {}
+    if agents:
+        sess = store.get_session(session_id) or {}
+        persona = workflow_chat.persona_cua_phien(sess)
+        name = _dm_agent_name(sess.get("brain") or "brain", persona[1]) if persona and persona[0] == "agent" else ""
+        for m in msgs:
+            rows = agents.get(int(m["id"])) if m.get("role") == "user" and m.get("id") is not None else None
+            if rows:
+                m["agent_reactions"] = _dm_agent_reactions_view(rows, name or "?")
 
 
 @app.get("/sessions/{session_id}/pins")

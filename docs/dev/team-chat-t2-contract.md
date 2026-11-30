@@ -51,6 +51,20 @@ Cộng hưởng của trợ lý đang tắt, hay phản hồi có trước lúc 
 - Tác giả: phiên kênh `agent:<slug>` (hay có dòng `session_agents`) là agent đó, `agent_key` do host tra; phiên Javis chính là
   `agent_key` rỗng (lưu và hiện, không vào học hay phán xử của agent nào, `status` luôn `received`).
 
+### 4.1 Trợ lý thả cảm xúc lên tin của chủ (2026-11-30)
+
+- Trợ lý của phiên `agent:<slug>` quyết định trong chính lượt trả lời: một dòng `JAVIS_REACT: <tên>` (một trong sáu giá
+  trị). Host bóc dòng đó (`main._strip_dm_react`, kể cả đường CLI), lưu câu trả lời, rồi thả lên tin của chủ của lượt đó
+  (`main._dm_agent_react`): reactor `agent:<agent_key>`, `source_kind` member, chỉ emoji, `effect_state = done` nên bộ chiếu
+  phản hồi không bao giờ đọc tới (chủ chốt: chỉ học từ reaction của chủ). Chỉ trả lời bằng emoji (không chữ) vẫn thả.
+- Kho: `set_dm_reaction` nhận tin `role = user` khi reactor là `agent:...`; chủ vẫn chỉ thả lên câu trả lời (409 như cũ).
+- Gói WS `{"type": "chat_agent_reaction", "session_id", "message_id", "answer_id", "agent_reactions": [...]}` (khuôn
+  `agent_reactions` như chat nhóm). `GET /sessions/{id}/messages` và `GET /sessions/{id}`: tin `user` có
+  `agent_reactions` khi trợ lý đã thả.
+- Giao diện: `chat-reactions.js` `markUser`, `onAgentFrame` vẽ chip chỉ đọc dưới bong bóng của chủ (tìm theo mã tin, không có
+  thì bong bóng của chủ ngay trước câu trả lời `answer_id`), ghi vào convo để F5 còn. Chat nhóm đã hiện chip trên tin của
+  chủ từ trước, nên hai khung chat giống nhau.
+
 ## 5. Chat nhóm
 
 - `POST /teams/{team_id}/messages/{message_id}/reaction?brain=<brain>` (đã có): thân thêm `axis` và `seen_sha`; `R` thêm `axis`,
