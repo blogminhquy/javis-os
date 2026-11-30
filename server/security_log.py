@@ -61,6 +61,11 @@ EVENTS: Dict[str, str] = {
     "github_connected": "alert",
     "github_changed": "alert",
     "github_disconnected": "alert",
+    # 2026-11-30: team member accounts (team_members.py). A new member is a new key to the house: told right away.
+    "member_created": "alert",
+    "member_updated": "info",
+    "member_deleted": "info",
+    "member_password_changed": "info",
 }
 
 _LOCK = threading.Lock()

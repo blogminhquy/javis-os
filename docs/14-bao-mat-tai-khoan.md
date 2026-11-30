@@ -145,6 +145,26 @@ Lưu ý: nếu server vẫn đang chạy public (hoặc bạn đặt `JAVIS_REQU
 2. Ở khối **Workspace**, sửa **Tên workspace**.
 3. Bấm **Lưu**. Tên mới hiển thị ngay trên đầu dashboard.
 
+### G. Tài khoản cho thành viên trong nhóm
+
+Chủ máy cấp tài khoản riêng cho từng người trong nhóm, mỗi người một vai trò. Không ai phải dùng chung mật khẩu của chủ.
+
+1. Vào **Tài khoản**, mở tab **Thành viên**. Tài khoản chủ phải có mật khẩu trước.
+2. Ở khối **Thêm thành viên**, nhập **Tên đăng nhập** (chữ không dấu, số, `.` `_` `-`), **Tên hiển thị**, **Mật khẩu tạm** (tối thiểu 8 ký tự) và chọn **Vai trò**.
+3. Bấm **Thêm thành viên**, rồi gửi tên đăng nhập và mật khẩu tạm cho người đó. Họ đăng nhập ở cùng màn đăng nhập với chủ và tự đổi mật khẩu ở trang **Tài khoản** của họ.
+
+| Vai trò | Thấy và làm được |
+|---|---|
+| **Quản lý** | Xem toàn bộ brain (Nhiệm vụ, Hội thoại khách, trợ lý, quy trình, kỹ năng, file) và trả lời khách |
+| **Nhân viên** | Trả lời khách trong Hội thoại, xem Nhiệm vụ và file trong brain |
+| **Chỉ xem** | Xem Hội thoại, Nhiệm vụ và file trong brain, không sửa gì |
+
+Không vai trò nào dùng được khung chat với Javis, tạo việc cho AI chạy (Kanban, lịch, vòng lặp, trợ lý, quy trình), sửa file trong brain hay vào Cài đặt, Kết nối, Model, Plugin, Terminal. Lý do: AI của Javis hiện chạy bằng toàn quyền của chủ, nên ai ra lệnh được cho nó là làm được mọi việc chủ làm được. Trình duyệt file của thành viên luôn dừng ở brain, không ra ngoài ổ đĩa.
+
+Trong danh sách thành viên, chủ đổi vai trò, **Khoá**, **Đặt mật khẩu mới** hoặc **Xoá** từng người. Ba việc đổi vai trò, khoá và đặt mật khẩu mới làm người đó bị đăng xuất ngay trên mọi máy. Mỗi lần thêm, sửa, xoá thành viên đều ghi vào nhật ký bảo mật; thêm thành viên là một báo động như tạo token API.
+
+Tài khoản thành viên chưa có xác thực 2 lớp. Đặt mật khẩu tạm đủ dài và nhắc họ đổi ngay lần đầu.
+
 ## Nhật ký bảo mật và báo động
 
 Javis ghi mỗi sự kiện bảo mật thành một dòng trong `security_log.jsonl` ở thư mục state (Docker: `/data/state`), nên nhật ký **còn nguyên sau khi cập nhật hay Redeploy**, khác với log của container. Mỗi dòng có giờ, IP, trình duyệt, tên đăng nhập đã gõ và chi tiết. Không bao giờ ghi mật khẩu, mã 2FA hay token. Đằng sau Caddy hoặc Traefik, IP là địa chỉ thật của người truy cập chứ không phải của proxy.
