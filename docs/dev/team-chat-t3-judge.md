@@ -205,7 +205,10 @@ Chủ repo 30/11/2026: "các bên agent và bên team có thể tự thả react
   thống. Nonce `judge:<decision_id>` nên chạy lại không ghi lần hai. Kết quả ghi vào quyết định: `features.reacted` hay
   `features.react_skipped` (`react_cap`, `already`, `own_message`, `not_member`, `refused`); lịch sử quyết định hiện dòng
   "Đã tự thả 👍".
+- **Bật cảm xúc không sinh thêm lời nói:** người chỉ qua cổng nhờ tín hiệu `emotive` mà bị chấm `speak` vẫn ghi im với mã
+  `react_only` (vẫn thả emoji). `emotive` chỉ tính emoji thật, không tính ký hiệu như °C, ©.
 - **Tin của chủ nhận emoji của trợ lý** (cả lệnh `react` trong lượt): chỉ emoji, không lý do hay góp ý, `agent_key` rỗng.
+  `react_k` = 0 thì lệnh `react` cũng không thả lên tin của chủ.
 - **Chỉ học từ chủ.** Reaction có `source_kind` leader/member đi nhánh `agent_reaction` của bộ chiếu phản hồi: không nhãn
   phán xử, không lý do thức, không tín hiệu nhịp (`agent_pulse` đã chặn reactor `agent:`). Thêm: emoji trơn của đồng đội
   (không lý do, không góp ý) không vào khối "Góp ý của đồng đội" ở lượt sau.

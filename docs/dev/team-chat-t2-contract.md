@@ -53,8 +53,11 @@ Cộng hưởng của trợ lý đang tắt, hay phản hồi có trước lúc 
 
 ### 4.1 Trợ lý thả cảm xúc lên tin của chủ (2026-11-30)
 
-- Trợ lý của phiên `agent:<slug>` quyết định trong chính lượt trả lời: một dòng `JAVIS_REACT: <tên>` (một trong sáu giá
-  trị). Host bóc dòng đó (`main._strip_dm_react`, kể cả đường CLI), lưu câu trả lời, rồi thả lên tin của chủ của lượt đó
+- Trợ lý của phiên `agent:<slug>` quyết định trong chính lượt trả lời: khối ẩn `<!-- JAVIS_REACT: <tên> -->` ở cuối câu trả
+  lời (một trong sáu giá trị; khung chat và loa vốn ẩn khối `<!-- -->` lúc stream). Host bóc khối đó và mọi dạng lỏng hơn
+  (dòng trần, trong backtick, `<love>`, chính emoji, nằm cuối câu) (`main._strip_dm_react`, kể cả đường CLI); khung
+  `response` sửa lại mang `replace: true` (giao diện giữ một bản câu trả lời, bản rỗng thì gỡ bong bóng). Host lưu câu trả
+  lời, rồi thả lên tin của chủ của lượt đó
   (`main._dm_agent_react`): reactor `agent:<agent_key>`, `source_kind` member, chỉ emoji, `effect_state = done` nên bộ chiếu
   phản hồi không bao giờ đọc tới (chủ chốt: chỉ học từ reaction của chủ). Chỉ trả lời bằng emoji (không chữ) vẫn thả.
 - Kho: `set_dm_reaction` nhận tin `role = user` khi reactor là `agent:...`; chủ vẫn chỉ thả lên câu trả lời (409 như cũ).
