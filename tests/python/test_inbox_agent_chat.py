@@ -95,6 +95,16 @@ check("the panel names the agent behind the bot",
       r.status_code == 200 and (j.get("agent") or {}).get("name") == "Sale Hà Lộc"
       and (j.get("agent") or {}).get("bot_name") == "Kim Khí Hà Lộc", j)
 check("no discussion yet", j.get("messages") == [], j.get("messages"))
+check("the panel gets the agent's own face, the default one drawn from its slug when none was picked",
+      (j.get("agent") or {}).get("avatar") == main.agent_avatar.for_agent({}, "sale-ha-loc"), (j.get("agent") or {}).get("avatar"))
+_agent_md = BRAIN / "agents" / "sale-ha-loc.md"
+_agent_txt = _agent_md.read_text(encoding="utf-8")
+_agent_md.write_text(_agent_txt.replace("role: Tư vấn", "avatar:\n  shape: star\n  palette: jade\nrole: Tư vấn", 1),
+                     encoding="utf-8")
+_face = (cl.get(f"/conversations/{conv}/agent-chat").json().get("agent") or {}).get("avatar") or {}
+check("and the face picked on the agent's card when there is one", _face.get("shape") == "star" and _face.get("palette") == "jade",
+      _face)
+_agent_md.write_text(_agent_txt, encoding="utf-8")
 
 lone = conversations.ghi_su_kien({"channel": "messenger", "account_id": "page1", "external_chat_id": "psid-9",
                                   "chat_type": "private", "sender_type": "customer", "sender_name": "Ai đó",
