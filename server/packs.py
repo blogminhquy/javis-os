@@ -93,10 +93,12 @@ _CODE_FIELD = ("command", "args", "env", "cred_dir", "isolate_home", "oauth_file
 # Trường bị TỪ CHỐI THẲNG ở spec 1, nêu đích danh khi từ chối.
 #   internal : `mcp_client._INTERNAL` là allowlist bảo vệ `importlib.import_module`, không phải
 #              bảng tra - mở nó ra là cho gói nhập module server bất kỳ theo tên.
-#   auth qr  : luồng QR là đường riêng của Zalo (`zalo_login.py` + ba endpoint + nhánh JS),
-#              không phải thứ khai bằng dữ liệu.
+#   auth qr  : without `auth.login` a QR connector means Zalo's own path (`zalo_login.py`), which reads that CLI's
+#              files. Since 0.680.0 a pack may declare a QR sign-in WITH `auth.login` (its own sign-in command, run
+#              by `qr_login.py`); `_check_qr_login` holds the rules.
 _TRANSPORT_CAM = ("internal",)
 _AUTH_TYPE_CAM = ("qr",)
+_QR_WARNINGS_MAX = 12
 
 _lock = threading.RLock()
 _cache: dict = {"sig": None, "packs": [], "connectors": {}}
@@ -233,7 +235,11 @@ def _kiem_connector(con, thu_muc, id_da_co) -> tuple[bool, str]:
     if tr in _TRANSPORT_CAM:
         return False, f"transport '{tr}' không cho phép trong gói"
     auth_type = str(((con.get("auth") or {}).get("type")) or "apikey").lower()
-    if auth_type in _AUTH_TYPE_CAM:
+    if auth_type == "qr":
+        ok, why = _check_qr_login(con)
+        if not ok:
+            return False, why
+    elif auth_type in _AUTH_TYPE_CAM:
         return False, f"cách đăng nhập '{auth_type}' không khai bằng gói được"
     icon = str(con.get("icon") or "")
     if icon.startswith(("http://", "https://", "//")):
@@ -242,6 +248,42 @@ def _kiem_connector(con, thu_muc, id_da_co) -> tuple[bool, str]:
         return False, "icon phải là đường dẫn trong gói, không phải URL ngoài"
     if icon and (icon.startswith("/") or ".." in icon.replace("\\", "/").split("/")):
         return False, "đường dẫn icon không hợp lệ"
+    return True, ""
+
+
+def _check_qr_login(con) -> tuple[bool, str]:
+    """A pack connector signing in by QR code (0.680.0). Allowed only in the shape `qr_login.py` runs safely:
+
+    - `auth.login.args`: the sign-in command's arguments, run with the connector's OWN `command`, so the pack names no
+      second program;
+    - `transport: stdio` and `isolate_home: true`: the sign-in saves a session into a fresh HOME, and the MCP must run
+      in that same HOME to find it, one account per connection;
+    - `auth.warnings`: at least one plain-language warning. A QR sign-in links a whole personal account, usually
+      through an unofficial library, and the owner reads these before the QR is shown.
+
+    Such a pack runs a command, so it is tier `code` and goes through the consent screen like any other."""
+    auth = con.get("auth") or {}
+    login = auth.get("login")
+    if not isinstance(login, dict):
+        return False, localefmt.chu("đăng nhập QR từ gói phải khai auth.login (lệnh đăng nhập của gói)",
+                                    "a QR sign-in from a pack must declare auth.login (the pack's sign-in command)")
+    args = login.get("args")
+    if not isinstance(args, list) or not args or not all(isinstance(a, str) and a.strip() for a in args):
+        return False, localefmt.chu("auth.login.args phải là danh sách chuỗi không rỗng",
+                                    "auth.login.args must be a non-empty list of strings")
+    if str(con.get("transport") or "").lower() != "stdio" or not str(con.get("command") or "").strip():
+        return False, localefmt.chu("đăng nhập QR cần transport stdio và command",
+                                    "a QR sign-in needs transport stdio and a command")
+    if not con.get("isolate_home"):
+        return False, localefmt.chu("đăng nhập QR cần isolate_home: true (mỗi tài khoản một thư mục phiên)",
+                                    "a QR sign-in needs isolate_home: true (one session folder per account)")
+    warnings = auth.get("warnings")
+    if not isinstance(warnings, list) or not [w for w in warnings if isinstance(w, str) and w.strip()]:
+        return False, localefmt.chu("đăng nhập QR phải có auth.warnings: cảnh báo cho người dùng đọc trước khi quét",
+                                    "a QR sign-in needs auth.warnings: what the owner reads before scanning")
+    if len(warnings) > _QR_WARNINGS_MAX:
+        return False, localefmt.chu(f"auth.warnings tối đa {_QR_WARNINGS_MAX} câu",
+                                    f"auth.warnings: at most {_QR_WARNINGS_MAX}")
     return True, ""
 
 
