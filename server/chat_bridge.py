@@ -646,8 +646,17 @@ def _ma_cuoi(st, sid: str) -> int:
     return max((int(m.get("id") or 0) for m in st.get_messages(sid)), default=0)
 
 
+def _new_chat(st, nguon: str, title: str, brain: Optional[dict]) -> dict:
+    """A fresh owner chat for a Gate message that names no conversation: in the brain the AI named, else the Gate's
+    default brain. No title: the first message names it, like a chat the owner starts by typing."""
+    title = re.sub(r"\s+", " ", str(title or "")).strip()
+    sid = st.create_session(brain=(brain or {}).get("path") or _gate_brain(st), engine="gate",
+                            model=ten_nguon(nguon), title=_cat(title, 80) if title else None, channel="web")
+    return st.get_session(sid) or {}
+
+
 async def gui(sid: str, text: str, nguon: str, model: Any = None, effort: Any = "",
-              brain: Optional[dict] = None) -> dict:
+              brain: Optional[dict] = None, title: str = "") -> dict:
     """Đưa một tin vào hội thoại như chủ gõ. Phiên đang trả lời thì tin thành tin GÕ THÊM (lượt đang
     chạy đọc nó, hoặc nó chạy ngay sau lượt đó), y như chủ gõ thêm trong lúc Javis đang làm.
 
@@ -655,13 +664,38 @@ async def gui(sid: str, text: str, nguon: str, model: Any = None, effort: Any = 
     giữa hai lượt: lượt đang chạy đã chọn model và effort từ lúc bắt đầu.
 
     `brain` (#1726): the brain the AI means. The conversation fixes the brain, so a conversation of another brain is
-    refused instead of written into. The result names the conversation's brain."""
+    refused instead of written into. The result names the conversation's brain.
+
+    No `sid` (2026-11-30): the message opens a NEW chat (`title`, or named from the message). Before, `id` was
+    required, so an outside AI with a job that belonged to no chat picked the newest one from javis_chat_find and the
+    job landed in whatever chat the owner had open. A new chat that does not start is deleted again."""
     if "chay" not in _HOST:
         return {"ok": False, "error": "chat bridge is not ready"}
     st = _store()
+    text = str(text or "").strip()
+    fresh = not str(sid or "").strip()
+    if fresh:
+        if not text:
+            return {"ok": False, "error": "message is empty"}
+        if len(text) > MAX_TIN:
+            return {"ok": False, "error": f"message is too long ({len(text)} > {MAX_TIN} characters)"}
+        row = _new_chat(st, nguon, title, brain)
+        out = await _send(st, row, text, nguon, model, effort, brain)
+        if not out.get("ok") and _ma_cuoi(st, row["id"]) == 0:
+            try:
+                st.delete(row["id"])
+            except Exception:  # noqa: BLE001 - an empty chat left behind is untidy, not harmful
+                pass
+        if out.get("ok"):
+            out["new"] = True
+        return out
     row = st.get_session(str(sid or ""))
     if not row or not doc_duoc(row.get("channel")):
         return {"ok": False, "error": "conversation not found"}
+    return await _send(st, row, text, nguon, model, effort, brain)
+
+
+async def _send(st, row: dict, text: str, nguon: str, model: Any, effort: Any, brain: Optional[dict]) -> dict:
     if not gui_duoc(row.get("channel")):
         return {"ok": False, "error": "this conversation does not take messages from outside "
                                       "(only the main chat and partner chats do)"}
@@ -1176,13 +1210,21 @@ TOOLS: Dict[str, dict] = {
             "Post a message into a Javis conversation as if the owner typed it there, so Javis does the work "
             "in that chat: the owner watches it live, can press Stop, and Javis learns from it. Only send "
             "after the owner agreed. Start the message with one line on what the owner approved and why, "
-            "then the instruction. model and effort: set them when the owner asks for a model or an effort, or "
+            "then the instruction. Which chat: a new job leaves id out (give title) and Javis opens a NEW chat for "
+            "it; pass id only to continue a chat the owner named or that this job already belongs to. Never pick "
+            "the newest chat from javis_chat_find just to have an id: that one is unrelated and the owner may be "
+            "using it. model and effort: set them when the owner asks for a model or an effort, or "
             "agreed to the one you proposed (javis_chat_models lists them); the model stays pinned on that "
             "conversation as if the owner picked it in the chat's model bar, the effort counts for this message "
             "only. Waits up to wait_seconds for the reply; if Javis is still working, call javis_chat_result with "
             "the returned after_id. Prefer this over javis_task for work in a chat."),
-        "schema": {"type": "object", "required": ["id", "message"], "properties": {
-            "id": _ID,
+        "schema": {"type": "object", "required": ["message"], "properties": {
+            "id": {"type": "string", "description": (
+                "Optional: a conversation id from javis_chat_find, to continue that chat. Leave out for a new job: "
+                "Javis opens a new chat.")},
+            "title": {"type": "string", "description": (
+                "Only without id: a short name for the new chat, in the owner's language. Leave out to name it "
+                "from the message.")},
             "message": {"type": "string", "description": "The instruction for Javis, in the owner's language."},
             "model": {"type": "string", "description": (
                 "Optional. The model this conversation runs on from now: '<provider>/<model id>' from "
@@ -1326,7 +1368,7 @@ async def goi_tool(ten: str, args: Optional[dict], mode: str, nguon: str, base_u
             kq = cap_nhat(nguon)
         elif ten == "javis_chat_send":
             kq = await gui(str(a.get("id") or ""), str(a.get("message") or ""), nguon,
-                           a.get("model"), a.get("effort") or "", brain)
+                           a.get("model"), a.get("effort") or "", brain, str(a.get("title") or ""))
             if kq.get("ok"):
                 cho = _so(a.get("wait_seconds"), DEFAULT_WAIT_S)
                 if cho > 0:
