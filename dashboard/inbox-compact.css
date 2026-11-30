@@ -512,6 +512,6 @@ button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: po
   .ag-tt small, .ag-ctx, .ag-who b, .ag-card-h, .ag-scope span, .ag-saved, .ag-err, .ag-working, .ag-qc,
   .ag-acts .s-btn, .ag-acts .s-btn-ghost, .ag-scope legend { font-size: 14px; }
   .ag-text, .ag-bub, .ag-q, .ag-edit { font-size: 15px; }
-  .ag-sent { font-size: 14px; }
+  .ag-sent, .ag-stopped, .ag-mfile { font-size: 14px; }
   .ag-m time, .ag-working small, .ag-scope small, .ag-foot { font-size: 12.5px; }
 }

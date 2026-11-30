@@ -67,8 +67,26 @@ check("every opening of the tab reads the agent again, so a face changed on the 
 check("the 5-second redraw keeps an unchanged head, and the running turn's tick only updates its words",
   /if \(h\._drawn !== html\) \{ h\._drawn = html; h\.innerHTML = html; \}/.test(AG) &&
   /stage\.textContent = workStage\(s\);/.test(fn(AG, "  function paintWork(id) {")));
-check("a turn streams its stages, as Javis soạn", /\/agent-chat", \{ method: "POST", body: D\.fd\(\{ text: words, stream: "1" \}\)/.test(AG) &&
+check("a turn streams its stages, as Javis soạn", /\/agent-chat", \{ method: "POST", body: D\.fd\(\{ text: words, stream: "1",/.test(AG) &&
   /D\.readStream\(r,/.test(AG));
+// ---- + and Stop (2026-11-30, third pass) ----
+check("+ and its picker live in the box (iOS keeps a picker that is in the page), with the reply box's chips",
+  AG.includes('class="s-btn-ghost ib-plus ag-plus"') && AG.includes('<input type="file" class="ag-plus-in" hidden multiple>') &&
+  AG.includes('class="ib-files ag-files"') && /addFiles\(c, Array\.prototype\.slice\.call\(plusIn\.files/.test(AG));
+check("files go to /upload and their staged paths ride with the message",
+  /fetch\("\/upload", \{ method: "POST"/.test(AG) && /files: atts\.length \? JSON\.stringify\(atts\.map\(function \(a\) \{ return a\.path; \}\)\)/.test(AG));
+check("a pasted picture joins the files", /ta\.onpaste = function \(e\)/.test(AG) && /addFiles\(c, items\)/.test(AG));
+check("a file still uploading or failed holds the send back, never dropped silently",
+  /\{ D\.toast\(t\("ib\.ag_att_wait"\)\); return; \}/.test(AG) && /\{ D\.toast\(t\("ib\.ag_att_failed"\)\); return; \}/.test(AG));
+check("the owner's bubble shows the files it carried", /filesSentHtml\(m\.files\)/.test(AG));
+const ps = fn(AG, "  function paintSend(id) {");
+check("while the agent answers, Send turns into Stop (square, red) and calls the stop route",
+  /D\.ic\("square"\)/.test(ps) && /classList\.toggle\("is-stop", stop\)/.test(ps) &&
+  /if \(st\(c\.id\)\.busy\) stop\(c\); else send\(c, ta\.value\);/.test(AG) && /agent-chat\/stop", \{ method: "POST" \}/.test(AG) &&
+  /\.ib-v5 \.ib-cin \.ag-send\.is-stop \{ background: var\(--red\);/.test(CSS));
+check("a stopped turn says so instead of showing an error", /b\.code === "stopped"/.test(AG) && /"ib\.ag_stopped"/.test(AG));
+check("the + and Stop labels exist in both languages",
+  ["ib.ag_stop", "ib.ag_stopping", "ib.ag_stopped", "ib.ag_att_wait", "ib.ag_att_failed", "ib.ag_att_max"].every((k) => vi[k] && en[k]));
 check("reply card: Send to the customer and Copy; rule card: every customer or this one, Save, Dismiss, Undo",
   /agent-chat\/send/.test(AG) && !/agent-chat\/reply/.test(AG) && /agent-chat\/rule/.test(AG) && /value="all" checked/.test(AG) && /value="one"/.test(AG) &&
   /ag-undo/.test(AG) && /ag-copy/.test(AG));

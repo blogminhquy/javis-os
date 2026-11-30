@@ -37099,6 +37099,17 @@ def _inbox_agent_file(root, slug):
     return _read_md(f) if f is not None else None
 
 
+def _inbox_staged_file(path):
+    """A file the panel's + uploaded (`/upload` puts it straight in STAGING): its resolved path, "" for anything else."""
+    try:
+        f = Path(str(path or "")).resolve()
+        if f.parent == Path(STAGING).resolve() and f.is_file():
+            return str(f)
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
 inbox_agent_chat.register_routes(app, inbox_agent_chat.Deps(
     answer=_inbox_agent_answer,
     brain_root=lambda b: _brain_key(b),
@@ -37109,7 +37120,10 @@ inbox_agent_chat.register_routes(app, inbox_agent_chat.Deps(
     turn_session=lambda chat_key, agent: str((_TG_SESS.get(_agent_sess_key(chat_key, agent)) or {}).get("sid") or ""),
     refuse=lambda text: project_context.blocked_reason(text),
     # A reply card's Send: the inbox's own Send, so the message goes out and is recorded as when typed in the box.
-    send=lambda conv_id, text: conversations_routes.owner_reply(conv_id, text)))
+    send=lambda conv_id, text: conversations_routes.owner_reply(conv_id, text),
+    staged_file=_inbox_staged_file,
+    # Stop: the engine processes of the turn carry the tag Telegram's /stop kills (`telegram:<chat_id>`).
+    cancel=lambda chat_key: cancel_all(f"telegram:{chat_key}")))
 chatbot_runtime.wire_customer_rules(inbox_agent_chat.customer_rules_for_bot)
 
 @app.get("/model/fast-state")

@@ -1314,6 +1314,7 @@
   // the System badge (Javis Core) and the assistant's tags, on the same row as the time and Auto switch in the right
   // corner. One line only: two chips, the rest folded into "+n" (every name in its title), each chip cuts its own text.
   var CARD_TAG_MAX = 2;
+  var CORE_BADGE_MIN = 44;   // px: the System badge cut to its first letters (CSS min-width 2.6em plus its padding)
   function cardSubInner(x, he, max) {
     return (he ? '<span class="ws-sys">' + esc(t("ws.system_badge")) + '</span>' : "") + chipTagHtml(x, max);
   }
@@ -1333,11 +1334,19 @@
       var btn = wrap && wrap.querySelector("[data-slug]"), end = wrap && wrap.querySelector(".ws-item-end");
       var x = btn && danhSach().find(function (m) { return m.slug === btn.dataset.slug; });
       var tg = x ? tagsCua(x) : [];
-      if (!tg.length || !end || !sub.getBoundingClientRect) return;
+      var he = !!wrap && wrap.classList.contains("he");
+      // Javis Core has no tags, only the System badge: its line still ends where the corner starts, so a narrow column
+      // cuts the badge (CSS ellipsis) instead of the badge running under the time (2026-11-30).
+      if ((!tg.length && !he) || !end || !sub.getBoundingClientRect) return;
       var room = Math.floor(end.getBoundingClientRect().left - sub.getBoundingClientRect().left - 8);
       if (!(room > 0) || !sub.clientWidth) return;
       sub.style.paddingRight = "0"; sub.style.maxWidth = room + "px";
-      var he = wrap.classList.contains("he");
+      if (!tg.length) {
+        // Too little room even for the cut badge ("S..."): the time wins, the badge steps aside. The card's accent edge
+        // still marks Javis Core.
+        sub.style.visibility = room < CORE_BADGE_MIN ? "hidden" : "";
+        return;
+      }
       sub.classList.add("measure");    // chips do not shrink while measuring: a cut chip must count as "does not fit"
       for (var k = Math.min(tg.length, CHIP_TOI_DA); k >= 1; k--) {
         sub.innerHTML = cardSubInner(x, he, k);

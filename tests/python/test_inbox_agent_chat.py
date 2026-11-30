@@ -17,6 +17,10 @@ Guarded, in order of what would hurt most if it broke:
      the model-written profile, which the bot is told not to take orders from); undo takes either back.
   7. The discussion belongs to the agent it was held with: a bot moved to another agent starts a new one.
   6. A chat without a bot (or whose bot lost its agent) says so instead of running anything.
+  8. Files from the panel's +: only uploads in staging go in, listed in the block for the agent to open, and read back
+     for the owner's bubble; a path anywhere else is refused before the engine runs.
+  9. Stop cancels the running turn and kills its engine; the next turn sends the whole customer chat again. A cancel
+     that is not the owner's Stop (the server shutting down) still propagates.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import os
@@ -316,6 +320,93 @@ check("its first turn opens a new discussion, labelled for that agent",
       and CALLS[-1].get("conv_sid") == new_sid, (new_sid, sid, CALLS[-1].get("conv_sid")))
 check("the old agent's discussion is left as it was",
       [m["role"] for m in main.get_store().get_messages(sid)].count("user") == 4, len(main.get_store().get_messages(sid)))
+
+# ============================================================
+# 8. Files attached from the panel's +
+# ============================================================
+up = cl.post("/upload", files={"file": ("bao-gia.png", b"\x89PNG\r\n\x1a\n" + b"0" * 64, "image/png")}).json()
+staged = up.get("staged") or ""
+check("the + uploads to staging like every chat box", up.get("ok") and staged and Path(staged).is_file(), up)
+ANSWER["text"] = "Em đã xem báo giá."
+n_calls = len(CALLS)
+r = cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Xem giúp báo giá này", "files": main.json.dumps([staged])})
+txt = CALLS[-1]["text"] if len(CALLS) > n_calls else ""
+check("a turn with a file answers", r.status_code == 200 and r.json().get("ok"), r.json())
+check("the agent is told to open the file, by its path, in the block",
+      iac.FILES_HEAD in txt and ("- " + str(Path(staged).resolve())) in txt and "not from the customer" in txt, txt[-500:])
+check("the block still ends exactly once, before the owner's words",
+      txt.count("]\n\n") == 1 and main.share_render.chu_nguoi_go(txt) == "Xem giúp báo giá này", txt[-200:])
+h = cl.get(f"/conversations/{conv}/agent-chat").json()
+last_user = [m for m in h.get("messages") or [] if m["role"] == "user"][-1]
+check("read back, the owner's bubble keeps its words and its picture",
+      last_user.get("text") == "Xem giúp báo giá này" and last_user.get("files") == [
+          {"name": Path(staged).name, "kind": "image", "url": "/upload/raw?name=" + Path(staged).name}], last_user)
+r = cl.post(f"/conversations/{conv}/agent-chat", data={"text": "", "files": main.json.dumps([staged])})
+txt = CALLS[-1]["text"]
+check("files without a word are sent, the agent told to read them",
+      r.status_code == 200 and "without a word" in txt and main.share_render.chu_nguoi_go(txt) == "", r.json())
+h = cl.get(f"/conversations/{conv}/agent-chat").json()
+last_user = [m for m in h.get("messages") or [] if m["role"] == "user"][-1]
+check("and the bubble shows the file alone", last_user.get("text") == "" and len(last_user.get("files") or []) == 1, last_user)
+n_calls = len(CALLS)
+r = cl.post(f"/conversations/{conv}/agent-chat",
+            data={"text": "Đọc file này", "files": main.json.dumps([str(BRAIN / "agents" / "sale-ha-loc.md")])})
+check("a path outside staging is refused before anything runs",
+      r.status_code == 400 and r.json().get("code") == "bad_files" and len(CALLS) == n_calls, r.json())
+check("files_of reads nothing from a message without a block", iac.files_of("hi") == [])
+
+# ============================================================
+# 9. Stop
+# ============================================================
+import asyncio  # noqa: E402
+
+GATE = {"started": False}
+
+
+async def slow_engine(text, meta, progress, **kw):
+    CALLS.append({"text": text, "meta": dict(meta or {}), "conv_sid": kw.get("conv_sid")})
+    GATE["started"] = True
+    await asyncio.sleep(30)
+    return {"text": "muộn", "files": []}
+
+
+KILLED = []
+_real_cancel = iac._DEPS.cancel
+iac._DEPS.cancel = lambda chat_key: KILLED.append(chat_key)
+main._tg_answer_engine = slow_engine
+check("Stop with nothing running stops nothing", iac.stop(conv) == {"ok": True, "stopped": False})
+
+
+async def stop_case(by_owner=True):
+    GATE["started"] = False
+    task = asyncio.create_task(iac.turn(conv, "Phân tích dài giúp anh"))
+    for _ in range(300):
+        await asyncio.sleep(0.01)
+        if GATE["started"]:
+            break
+    if by_owner:
+        got = iac.stop(conv)
+        return got, await task
+    task.cancel()
+    try:
+        await task
+        return None, "not cancelled"
+    except asyncio.CancelledError:
+        return None, "cancelled"
+
+
+got, res = asyncio.run(stop_case())
+check("Stop cancels the running turn", got == {"ok": True, "stopped": True} and res.get("code") == "stopped", (got, res))
+check("and kills that chat's engine processes", KILLED == [f"inbox:{conv}"], KILLED)
+check("the chat is free again", conv not in iac._busy and conv not in iac._tasks and conv not in iac._stopping)
+_, res = asyncio.run(stop_case(by_owner=False))
+check("a cancel that is not the owner's Stop still propagates", res == "cancelled", res)
+main._tg_answer_engine = fake_engine
+iac._DEPS.cancel = _real_cancel
+ANSWER["text"] = "Dạ em đây."
+r = cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Tiếp nhé"})
+check("after a Stop the next turn runs and reads the whole customer chat again",
+      r.status_code == 200 and "Còn hàng không shop" in CALLS[-1]["text"], CALLS[-1]["text"][:300])
 
 # ---- pure helpers ----
 p = iac.parts_of("Chỉ chữ thôi")
