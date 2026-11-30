@@ -154,7 +154,7 @@ check("tab Công việc: mục tiêu đã gỡ người review ở ngăn Cần b
       rows)
 bj = mine[f"goal:{g_blocked.id}"]
 check("tab Công việc: mục tiêu bị chặn ngoài đội ở Cần bạn, có Tiếp tục kèm revision, Huỷ kèm revision",
-      bj["bucket"] == "needs_you" and bj["resume"] == {"goal_id": g_blocked.id, "revision": bj["revision"]}
+      bj["bucket"] == "needs_you" and bj["resume"] == {"goal_id": g_blocked.id, "revision": bj["revision"], "label": "resume"}
       and bj["cancel"]["revision"] == bj["revision"] and bj["next"] == {"code": "resume"}
       and bj["roles"] == ["worker"], bj)
 check("đọc nhẹ trả revision cho mọi mục tiêu", all(isinstance(r.get("revision"), int) for r in rows), rows)
