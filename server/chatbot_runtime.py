@@ -3170,7 +3170,8 @@ def _manual_stage(line) -> str:
     return "write" if s.startswith("✍") else "tool" if s.startswith("⚙") else ""
 
 
-async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction: str = "", progress=None) -> dict:
+async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction: str = "", progress=None,
+                        private: bool = False) -> dict:
     """Chủ bấm "Trả lời giúp tin này" (`draft=False`) hoặc "Gợi ý câu trả lời" (`draft=True`) ở Hộp thư: chạy đúng Agent của bot
     trên tin khách CUỐI của cuộc chat. KHÔNG gửi gì (người gọi gửi), và không đi qua cổng "có nên nói", bộ phán xử hay hạn mức tự nói,
     vì đây là lời nhờ của chính chủ.
@@ -3186,6 +3187,9 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
 
     `progress(code)`: told each stage as it starts ("docs", "image", "think", "tool", "write"), so the inbox can show
     the owner what the A.I. is doing during a turn that takes many seconds. A failing callback never costs the reply.
+
+    `private` (2026-11-30): a Facebook or Instagram comment thread whose LAST customer message is the comment the
+    owner messages privately. The model is told it writes that private message, not a public answer under it.
     """
     async def stage(code):
         if progress and code:
@@ -3220,6 +3224,9 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
                                                                     "The bot is already drafting for this chat, wait a moment")}
     _MANUAL_BUSY.add(conv_id)
     meta = manual_meta(conv, last)
+    if private and meta.get("ghi_chu_dau") and meta["chat_id"].startswith(("cmt:", "igc:")):
+        import messenger_bot
+        meta["ghi_chu_dau"] = messenger_bot.private_reply_note(meta.get("user_name"), meta["chat_id"].startswith("igc:"))
     # Per-chat exception (0.172.0, review of #653): the owner's "Reply for me" / "Suggest a reply" runs this chat at the
     # SAME level as the live bot would, never at the bot-wide one. A chat lowered out of distrust stays lowered here too.
     cfg = chatbot_store.ap_ngoai_le(cfg, meta)

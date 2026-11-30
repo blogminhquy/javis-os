@@ -2576,6 +2576,9 @@
   // box: what it is doing now (streamed by the server), the seconds so far, moving lines, and a calm word when it runs long.
   async function aiReply(c, lenh, kind) {
     if (_aiBusy) return;
+    // In the "Message privately" composer the A.I. writes that private message (server: `private_to`), and its text
+    // fills the box instead of becoming the thread's draft, whose Send would answer publicly under the comment.
+    var priv = kind === "ask" ? privOn(c) : null;
     _aiBusy = kind;
     _actNote = null;
     _aiWork = { stage: "", start: Date.now(), order: lenh || "", conv: c.id };
@@ -2583,7 +2586,9 @@
     veThread();
     var d = {}, loi = "";
     try {
-      var r = await fetch("/conversations/" + c.id + "/ai-reply", { method: "POST", body: fd({ mode: "draft", instruction: lenh || "", stream: "1" }) });
+      var body = { mode: "draft", instruction: lenh || "", stream: "1" };
+      if (priv) body.private_to = priv.cid;
+      var r = await fetch("/conversations/" + c.id + "/ai-reply", { method: "POST", body: fd(body) });
       var res = await readAiStream(r, function (ev) {
         if (ev.type === "stage" && _aiWork && ev.stage) { _aiWork.stage = String(ev.stage); paintAiWork(); }
       });
@@ -2593,8 +2598,14 @@
     stopAiTick();
     _aiBusy = "";
     if (!loi && !d.silent) {
-      _draftEdit = null;
-      if (kind === "ask") { var ta = _host && _host.querySelector(".ht-thread .ib-cin textarea"); if (ta) ta.value = ""; }
+      var ta = kind === "ask" && _host && _host.querySelector(".ht-thread .ib-cin textarea");
+      if (d.private) {
+        // Still the same private composer (the owner may have closed it or moved on meanwhile): the words go in the box.
+        if (ta && privOn(c) && _conv && _conv.id === c.id) { ta.value = String(d.text || ""); ta.focus(); }
+      } else {
+        _draftEdit = null;
+        if (ta) ta.value = "";
+      }
     }
     _actNote = loi ? { text: window.t("ht.act_fail", { err: loi }), err: true } : d.silent ? { text: window.t("ib.ai_silent"), err: false } : null;
     refreshChat();
@@ -2898,6 +2909,8 @@
     // replaces the old draft with it: the new one takes its place anyway).
     var writing = (_aiBusy === "ask" || _aiBusy === "redo") && _aiWork && _aiWork.conv === c.id;
     var priv = privOn(c), rep = replyOn(c);
+    // A private message being suggested lands in the box, not in the thread's draft: hide that draft meanwhile.
+    if (priv) draft = null;
     if (priv) ph = t("ht.priv_ph");
     else if (rep) ph = t("ht.cmt_reply_ph", { name: rep.name || t("ht.cmt_someone") });
     var fm = fileMode(c, priv);
@@ -2914,8 +2927,10 @@
           '<input type="file" class="ib-plus-in" hidden multiple' + (fm === "image" ? ' accept="image/*"' : "") + '>' : "") +
         // Icons only, the name on hover (owner, 2026-11-27: "chỉ cần giữ icon thôi ... hover vào thì hiển thị"), like
         // the send button of the main chat and of Teams. The aria-label keeps the name for screen readers.
-        (laBot && !priv ? '<button type="button" class="s-btn-ghost ib-ask ib-icon-btn"' + (_aiBusy ? " disabled" : "") + ' title="' +
-          esc(_aiBusy === "ask" ? t("ib.ai_busy") : t("ib.ai_reply") + ": " + t("ib.ai_reply_t")) + '" aria-label="' + esc(t(_aiBusy === "ask" ? "ib.ai_busy" : "ib.ai_reply")) + '">' +
+        // Also in the "Message privately" composer (owner 2026-11-30: the button had gone there): the A.I. writes the
+        // private message and it lands in this box, sent through the private path like typed words.
+        (laBot ? '<button type="button" class="s-btn-ghost ib-ask ib-icon-btn"' + (_aiBusy ? " disabled" : "") + ' title="' +
+          esc(_aiBusy === "ask" ? t("ib.ai_busy") : t("ib.ai_reply") + ": " + t(priv ? "ht.priv_ai_t" : "ib.ai_reply_t")) + '" aria-label="' + esc(t(_aiBusy === "ask" ? "ib.ai_busy" : "ib.ai_reply")) + '">' +
           (_aiBusy === "ask" ? spin() : ic("sparkles")) + '</button>' : "") +
         '<button type="button" class="s-btn ht-send ib-icon-btn" title="' + esc(t("ht.gui")) + '" aria-label="' + esc(t("ht.gui")) + '">' + ic("send") + '</button>' +
       '</div></div>' +
