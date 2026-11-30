@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>[hidden]{display:none!important}body{margin:0}</style>
+<title>Bàn với Agent</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: the real Hội thoại screen (chat thread | right panel) as a clickable mock, then the numbered notes to approve.
+   Colours are the dashboard's own tokens (style.css + inbox-v5.css): violet = A.I., blue = the owner, orange = callouts. */
+:root {
+  --bg: #fbf9f7; --bg2: #ffffff; --bg3: #f7f4ef; --thread: #f5f2ee;
+  --border: #e7e1da; --hairline: rgba(60, 42, 24, 0.11);
+  --text: #1c1a24; --text2: #55505f; --text3: #6e6878;
+  --surface-2: rgba(60, 42, 24, 0.062);
+  --ai: #6d4af0; --ai-wash: #f1edff; --ai-ink: #5a36e0; --ai-line: rgba(109, 74, 240, 0.35);
+  --owner: #2b7bd8; --owner-wash: #eaf2fd; --owner-ink: #1d63b8;
+  --accent: #e85d1f; --accent-solid: #c2410c; --accent-ink: #b4430d; --accent-wash: rgba(232, 93, 31, 0.08);
+  --ok: #15803d; --ok-wash: #e9f6ee; --danger: #d11f1f;
+  --bubble-in: #ffffff; --field: #ffffff;
+  --shadow-1: 0 2px 8px rgba(76, 58, 38, 0.07);
+  --shadow-2: 0 10px 28px rgba(76, 58, 38, 0.12);
+  --font: 'Be Vietnam Pro', 'Segoe UI', Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e0e16; --bg2: #181822; --bg3: #22222e; --thread: #12121b;
+    --border: #36364c; --hairline: rgba(255, 255, 255, 0.08);
+    --text: #f3f3fb; --text2: #c0c0da; --text3: #9a9ab6;
+    --surface-2: rgba(255, 255, 255, 0.052);
+    --ai: #7c5cf5; --ai-wash: rgba(124, 92, 245, 0.16); --ai-ink: #c9b8ff; --ai-line: rgba(124, 92, 245, 0.45);
+    --owner: #2f7fe0; --owner-wash: rgba(62, 142, 240, 0.16); --owner-ink: #a9cdfb;
+    --accent: #ff7a3c; --accent-solid: #d4561c; --accent-ink: #ffab81; --accent-wash: rgba(255, 101, 45, 0.10);
+    --ok: #34d36b; --ok-wash: rgba(52, 211, 107, 0.12); --danger: #f4565a;
+    --bubble-in: #22222e; --field: #1d1d28;
+    --shadow-1: 0 2px 8px rgba(0, 0, 0, 0.35);
+    --shadow-2: 0 10px 28px rgba(0, 0, 0, 0.45);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e0e16; --bg2: #181822; --bg3: #22222e; --thread: #12121b;
+  --border: #36364c; --hairline: rgba(255, 255, 255, 0.08);
+  --text: #f3f3fb; --text2: #c0c0da; --text3: #9a9ab6;
+  --surface-2: rgba(255, 255, 255, 0.052);
+  --ai: #7c5cf5; --ai-wash: rgba(124, 92, 245, 0.16); --ai-ink: #c9b8ff; --ai-line: rgba(124, 92, 245, 0.45);
+  --owner: #2f7fe0; --owner-wash: rgba(62, 142, 240, 0.16); --owner-ink: #a9cdfb;
+  --accent: #ff7a3c; --accent-solid: #d4561c; --accent-ink: #ffab81; --accent-wash: rgba(255, 101, 45, 0.10);
+  --ok: #34d36b; --ok-wash: rgba(52, 211, 107, 0.12); --danger: #f4565a;
+  --bubble-in: #22222e; --field: #1d1d28;
+  --shadow-1: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 10px 28px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--text); font-family: var(--font); font-size: 16px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; }
+.i { width: 18px; height: 18px; flex: none; display: block; }
+.wrap { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+
+/* ---------- intro ---------- */
+.intro { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 28px; }
+.intro-tt { flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.eyebrow { color: var(--accent-ink); font-weight: 600; letter-spacing: 0.02em; }
+h1 { margin: 0; font-size: clamp(24px, 3.4vw, 32px); line-height: 1.25; font-weight: 700; text-wrap: balance; }
+.intro p { margin: 0; color: var(--text2); max-width: 66ch; }
+.intro-ctl { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.toggle { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--bg2); cursor: pointer; user-select: none; }
+.toggle input { width: 19px; height: 19px; margin: 0; accent-color: var(--accent); }
+.muted { color: var(--text3); }
+
+/* ---------- the mocked app ---------- */
+.app { position: relative; display: flex; height: 820px; border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
+  background: var(--bg2); box-shadow: var(--shadow-1); }
+.thread { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; background: var(--thread); position: relative; }
+
+.th-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--bg2); border-bottom: 1px solid var(--hairline); }
+.ava { position: relative; width: 42px; height: 42px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  background: var(--ai-wash); color: var(--ai-ink); font-weight: 700; font-size: 18px; }
+.ava .ch { position: absolute; left: -3px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; background: var(--bg2); display: grid; place-items: center; }
+.ava .ch svg { width: 15px; height: 15px; }
+.th-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.th-name .n { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.th-name strong { font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-name small { font-size: 16px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag-add { display: inline-flex; align-items: center; gap: 4px; border: 1px dashed var(--border); border-radius: 999px; background: none;
+  color: var(--text3); padding: 0 10px; font-size: 16px; flex: none; }
+.tag-add .i { width: 15px; height: 15px; }
+
+.mode-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--bg3); border: 1px solid var(--hairline); flex: none; }
+.mode-seg span { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 9px; color: var(--text2); white-space: nowrap; }
+.mode-seg span .i { width: 17px; height: 17px; }
+.mode-seg span.on { background: var(--bg2); color: var(--owner-ink); font-weight: 600; box-shadow: var(--shadow-1); }
+.mode-chip { display: none; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--hairline);
+  background: var(--owner-wash); color: var(--owner-ink); font-weight: 600; white-space: nowrap; flex: none; }
+
+.icon-btn { position: relative; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg2);
+  color: var(--text2); display: grid; place-items: center; flex: none; }
+.icon-btn:hover { color: var(--text); background: var(--surface-2); }
+.icon-btn .i { width: 20px; height: 20px; }
+#btnAgent[aria-pressed="true"] { border-color: var(--ai-line); background: var(--ai-wash); color: var(--ai-ink); }
+#btnInfo[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-ink); }
+
+.post { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--bg2); border-bottom: 1px solid var(--hairline); }
+.post-img { width: 40px; height: 40px; border-radius: 8px; flex: none; display: grid; place-items: center;
+  background: linear-gradient(135deg, #d9381e, #f08a24); color: #fff; }
+.post-tt { min-width: 0; display: flex; flex-direction: column; }
+.post-tt small { color: var(--text3); font-size: 16px; }
+.post-tt span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.msgs { flex: 1 1 auto; overflow-y: auto; padding: 18px 18px 8px; display: flex; flex-direction: column; gap: 10px; }
+.m { max-width: min(78%, 520px); display: flex; flex-direction: column; gap: 3px; }
+.m .b { padding: 9px 14px; border-radius: 16px; overflow-wrap: anywhere; }
+.m time, .m .meta { font-size: 16px; color: var(--text3); display: inline-flex; align-items: center; gap: 5px; }
+.m .meta .i { width: 15px; height: 15px; }
+.m.in { align-self: flex-start; }
+.m.in .b { background: var(--bubble-in); border: 1px solid var(--hairline); border-top-left-radius: 6px; }
+.m.out { align-self: flex-end; align-items: flex-end; }
+.m.out.me .b { background: var(--owner); color: #fff; font-weight: 600; border-top-right-radius: 6px; }
+.m.out.me .meta { color: var(--owner-ink); }
+.m.out.bot .b { background: var(--ai-wash); border: 1px solid var(--ai-line); border-top-right-radius: 6px; }
+.m.out.bot .meta { color: var(--ai-ink); }
+.ai-tag { border: 1px solid currentColor; border-radius: 6px; padding: 0 5px; line-height: 1.3; font-weight: 600; }
+
+.compose-wrap { padding: 8px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+.dr-banner { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: var(--ai-wash);
+  color: var(--ai-ink); border: 1px solid var(--ai-line); }
+.dr-banner span { flex: 1 1 auto; min-width: 0; }
+.link { border: 0; background: none; color: var(--ai-ink); font-weight: 600; padding: 2px 4px; text-decoration: underline; text-underline-offset: 3px; }
+.compose { display: flex; align-items: flex-end; gap: 8px; padding: 8px; border-radius: 16px; background: var(--field);
+  border: 1px solid var(--border); box-shadow: var(--shadow-1); transition: border-color .2s, box-shadow .2s; }
+.compose.filled { border-color: var(--ai); box-shadow: 0 0 0 3px var(--ai-wash); }
+.compose textarea { flex: 1 1 auto; min-width: 0; border: 0; background: none; resize: none; padding: 7px 4px; font-size: 16px;
+  line-height: 1.5; max-height: 160px; outline: none; }
+.compose textarea::placeholder { color: var(--text3); }
+.c-btn { width: 38px; height: 38px; border-radius: 11px; border: 0; background: none; color: var(--text3); display: grid; place-items: center; flex: none; }
+.c-btn:hover { background: var(--surface-2); color: var(--text); }
+.c-btn.soft { background: var(--ai-wash); color: var(--ai-ink); }
+.c-btn.send { background: var(--ai); color: #fff; }
+.c-btn.send:hover { filter: brightness(1.08); background: var(--ai); color: #fff; }
+
+/* ---------- right panel ---------- */
+.side { width: 360px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--hairline); background: var(--bg2);
+  transition: width .22s ease; min-height: 0; }
+.side.wide { width: 440px; }
+.side-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--hairline); }
+.side-back { display: none; }
+.tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--bg3); border: 1px solid var(--hairline); }
+.tab { position: relative; flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px;
+  border-radius: 9px; border: 0; background: none; color: var(--text2); white-space: nowrap; font-weight: 500; }
+.tab .i { width: 17px; height: 17px; }
+.tab[aria-selected="true"] { background: var(--bg2); color: var(--text); font-weight: 600; box-shadow: var(--shadow-1); }
+#tabAgent[aria-selected="true"] { color: var(--ai-ink); }
+.pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.pane[hidden] { display: none; }
+
+/* info pane (copy of today's panel) */
+.info-scroll { overflow-y: auto; flex: 1 1 auto; }
+.sec { padding: 14px; border-bottom: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 10px; }
+.sec h4 { margin: 0; font-size: 16px; color: var(--text3); font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.kh { display: flex; gap: 12px; align-items: center; }
+.kh .ava { width: 52px; height: 52px; font-size: 20px; }
+.kh-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.kh-t b { font-size: 18px; }
+.kh-t small { font-size: 16px; color: var(--text3); display: inline-flex; gap: 5px; align-items: center; }
+.kh-t small svg { width: 15px; height: 15px; }
+.line { display: flex; gap: 8px; align-items: center; color: var(--text2); }
+.chip-tag { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text2); }
+.chip-tag .i { width: 15px; height: 15px; }
+.sec textarea, .fld select { width: 100%; border: 1px solid var(--border); border-radius: 12px; background: var(--field); padding: 10px 12px; font-size: 16px; }
+.sec textarea { resize: vertical; line-height: 1.5; }
+.sec textarea.flash { border-color: var(--ok); box-shadow: 0 0 0 3px var(--ok-wash); }
+.fld { display: flex; flex-direction: column; gap: 6px; }
+.fld label { color: var(--text2); }
+.hint { margin: 0; color: var(--text3); font-size: 16px; }
+.alink { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--ai-ink); padding: 0; font-weight: 500; text-align: left; }
+.act { display: flex; gap: 10px; align-items: flex-start; padding: 8px 6px; border-radius: 10px; }
+.act span { display: flex; flex-direction: column; }
+.act small { color: var(--text3); font-size: 16px; }
+.act.red { color: var(--danger); }
+
+/* agent pane */
+.ag-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--hairline); }
+.ag-ava { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--ai); color: #fff; flex: none; }
+.ag-ava .i { width: 22px; height: 22px; }
+.ag-tt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.ag-tt b { font-size: 17px; }
+.ag-tt small { font-size: 16px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-ctx { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 9px 46px 9px 14px; background: var(--ai-wash);
+  border-bottom: 1px solid var(--hairline); color: var(--text2); }
+.ag-ctx > .i { color: var(--ai-ink); margin-top: 3px; }
+.ag-ctx b { color: var(--ai-ink); font-weight: 600; }
+.cx { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px; background: var(--bg2);
+  border: 1px solid var(--ai-line); color: var(--text2); white-space: nowrap; }
+.cx .i { width: 15px; height: 15px; color: var(--ai-ink); }
+
+.ag-msgs { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+.day { align-self: center; color: var(--text3); font-size: 16px; padding: 0 10px; border-radius: 999px; background: var(--surface-2); }
+.am { display: flex; flex-direction: column; gap: 4px; }
+.am.me { align-self: flex-end; align-items: flex-end; max-width: 88%; }
+.am.me .bub { background: var(--owner-wash); color: var(--text); border-radius: 16px; border-top-right-radius: 6px; padding: 9px 14px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.am time { font-size: 16px; color: var(--text3); }
+.am.ag { align-self: stretch; }
+.am-who { display: flex; align-items: center; gap: 8px; }
+.am-who .ag-ava { width: 26px; height: 26px; border-radius: 8px; }
+.am-who .ag-ava .i { width: 16px; height: 16px; }
+.am-who b { font-size: 16px; }
+.am-body { display: flex; flex-direction: column; gap: 10px; padding-left: 34px; }
+.am-body p { margin: 0; }
+.typing .am-body { color: var(--text3); flex-direction: row; align-items: center; gap: 10px; }
+.dots { display: inline-flex; gap: 4px; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ai); opacity: .35; animation: blink 1s infinite; }
+.dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 50% { opacity: 1; } }
+
+.card { position: relative; border-radius: 14px; border: 1px solid var(--border); background: var(--bg2); padding: 12px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow-1); }
+.card-h { display: flex; align-items: center; gap: 7px; font-weight: 600; color: var(--text2); }
+.card-h .i { width: 17px; height: 17px; }
+.card.draft { border-color: var(--ai-line); }
+.card.draft .card-h { color: var(--ai-ink); }
+.card.draft .q { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--ai-wash); }
+.card.lesson { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.card.lesson .card-h { color: var(--accent-ink); }
+.card.lesson .q { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--accent-wash); }
+.scope { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.scope legend { padding: 0; margin-bottom: 4px; color: var(--text2); font-weight: 600; }
+.scope label { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--hairline); cursor: pointer; }
+.scope label:has(input:checked) { border-color: var(--accent); background: var(--accent-wash); }
+.scope input { width: 19px; height: 19px; margin: 3px 0 0; accent-color: var(--accent); flex: none; }
+.scope span { display: flex; flex-direction: column; }
+.scope small { color: var(--text3); font-size: 16px; }
+.card-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 11px; border: 1px solid var(--border); background: var(--bg2); font-weight: 600; }
+.btn:hover { background: var(--surface-2); }
+.btn .i { width: 17px; height: 17px; }
+.btn.primary { background: var(--ai); border-color: var(--ai); color: #fff; }
+.btn.primary:hover { filter: brightness(1.08); background: var(--ai); }
+.btn.warm { background: var(--accent-solid); border-color: var(--accent-solid); color: #fff; }
+.btn.warm:hover { filter: brightness(1.08); background: var(--accent-solid); }
+.saved { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; background: var(--ok-wash); color: var(--ok); font-weight: 500; }
+.saved span { flex: 1 1 auto; color: var(--text); }
+.saved .i { margin-top: 3px; }
+.saved .link { color: var(--ok); }
+.src { display: flex; flex-wrap: wrap; gap: 6px; }
+.src .cx { border-color: var(--border); }
+.dropped { color: var(--text3); font-style: italic; }
+.qbtn { align-self: flex-start; }
+
+.chips-wrap { position: relative; }
+.ag-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 0; scrollbar-width: none; }
+.ag-chips::-webkit-scrollbar { display: none; }
+.qc { flex: none; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--ai-line); background: var(--bg2); color: var(--ai-ink); white-space: nowrap; }
+.qc:hover { background: var(--ai-wash); }
+.ag-compose { padding: 8px 14px 6px; }
+.ag-compose .compose { box-shadow: none; }
+.ag-foot { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 14px 12px; color: var(--text3); font-size: 16px; }
+.ag-foot .i { width: 15px; height: 15px; }
+
+/* toast */
+.toast { position: absolute; left: 50%; bottom: 96px; transform: translate(-50%, 8px); opacity: 0; pointer-events: none; z-index: 40;
+  max-width: calc(100% - 32px); width: max-content; padding: 10px 16px; border-radius: 12px; background: var(--text); color: var(--bg);
+  box-shadow: var(--shadow-2); transition: opacity .2s, transform .2s; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* numbered callouts */
+.co { position: absolute; z-index: 6; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent-solid); color: #fff; font-size: 16px; font-weight: 700; line-height: 1; box-shadow: 0 0 0 3px var(--bg2); pointer-events: none; }
+.co.tr { top: -10px; right: -10px; }
+.co.in { top: 8px; right: 8px; }
+.co.mid { top: 50%; right: 10px; transform: translateY(-50%); }
+body.no-co .co { display: none; }
+
+/* ---------- notes ---------- */
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px; }
+.note { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--border); }
+.note .num { width: 28px; height: 28px; border-radius: 50%; background: var(--accent-solid); color: #fff; font-weight: 700; display: grid; place-items: center; flex: none; }
+.note div { min-width: 0; }
+.note b { display: block; margin-bottom: 2px; }
+.note p { margin: 0; color: var(--text2); }
+h2 { margin: 6px 0 0; font-size: 22px; text-wrap: balance; }
+
+/* ---------- narrow screens: one view at a time, like the real app under 900px ---------- */
+@media (max-width: 1080px) { .mode-seg { display: none; } .mode-chip { display: inline-flex; } }
+@media (max-width: 899px) {
+  body { padding-block: 18px 36px; }
+  .app { height: 780px; }
+  .ag-chips { flex-wrap: nowrap; overflow-x: auto; }
+  .side, .side.wide { position: absolute; inset: 0; width: 100%; z-index: 20; border-left: 0; transition: none; }
+  .side-back { display: grid; }
+  #sideClose { display: none; }
+  .th-head { padding: 10px; gap: 8px; }
+  .th-head .tag-add { display: none; }
+  .msgs { padding: 14px 12px 8px; }
+  .m { max-width: 86%; }
+  .compose-wrap { padding: 8px 10px 12px; }
+  .post { padding: 8px 10px; }
+}
+@media (max-width: 420px) {
+  .mode-chip .lbl { display: none; }
+  .tab { padding: 7px 8px; }
+  .tab .i { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side, .toast, .compose { transition: none; }
+  .dots i { animation: none; opacity: .7; }
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="intro">
+    <div class="intro-tt">
+      <span class="eyebrow">Bản mẫu chờ duyệt · trang Hội thoại</span>
+      <h1>Bàn với Agent ngay trong cuộc chat</h1>
+      <p>Đang xem một khách, bấm sang tab <b>Bàn với Agent</b> để hỏi cách xử lý, nhờ soạn tin chốt hoặc dạy bot một quy tắc mới. Agent đã đọc sẵn cuộc chat, khách không thấy phần này.</p>
+    </div>
+    <div class="intro-ctl">
+      <label class="toggle" for="coToggle"><input type="checkbox" id="coToggle" checked> Hiện số chú thích</label>
+      <span class="muted">Bản mẫu bấm thử được. Tên khách là tên mẫu.</span>
+    </div>
+  </header>
+
+  <section class="app" id="app" aria-label="Bản mẫu trang Hội thoại">
+    <!-- chat thread with the customer -->
+    <div class="thread">
+      <div class="th-head">
+        <div class="ava">T<span class="ch" data-logo="messenger"></span></div>
+        <div class="th-name">
+          <span class="n"><strong>Lê Văn Tâm</strong><button type="button" class="tag-add"><i data-ic="plus"></i>Tag</button></span>
+          <small>Messenger · Kim Khí Hà Lộc · 4 tin</small>
+        </div>
+        <div class="mode-seg" aria-label="Ai trả lời">
+          <span><i data-ic="sparkles"></i>A.I. trả lời</span>
+          <span><i data-ic="pen-line"></i>Javis soạn</span>
+          <span class="on"><i data-ic="hand"></i>Tôi trả lời</span>
+        </div>
+        <span class="mode-chip"><i data-ic="hand"></i><span class="lbl">Tôi trả lời</span></span>
+        <button type="button" class="icon-btn" id="btnAgent" aria-pressed="true" aria-label="Bàn với Agent về khách này" title="Bàn với Agent về khách này">
+          <i data-ic="messages-square"></i><span class="co tr">1</span>
+        </button>
+        <button type="button" class="icon-btn" id="btnInfo" aria-pressed="false" aria-label="Thông tin khách và cài đặt A.I." title="Thông tin khách và cài đặt A.I.">
+          <i data-ic="info"></i>
+        </button>
+      </div>
+      <div class="post">
+        <span class="post-img"><i data-ic="tag"></i></span>
+        <span class="post-tt"><small>Từ quảng cáo · Quảng cáo Lượt tương tác mới</small>
+          <span>Đá cắt Inox Tailong đỏ chính hãng. Không vỡ, không nổ, lâu mòn. Giá: 210k/hộp</span></span>
+      </div>
+      <div class="msgs" id="msgs">
+        <div class="m in"><div class="b">2 hộp 100v đúng kg</div><time>15:47</time></div>
+        <div class="m in"><div class="b">Giao hàng nhận hàng thanh toán ạ</div><time>15:47</time></div>
+        <div class="m out me"><div class="b">Dạ 1 hộp là 50 viên 210k combo 2 hộp 420k được tặng 10 viên ạ</div>
+          <span class="meta"><i data-ic="user"></i>Bạn · 15:58</span></div>
+        <div class="m out bot"><div class="b">Dạ, 1 hộp 50 viên giá 210k. Combo 2 hộp giá 420k, được tặng thêm 10 viên, tổng cộng 110 viên ạ.</div>
+          <span class="meta"><i data-ic="bot"></i>Kim Khí Hà Lộc <span class="ai-tag">AI</span> · 15:58</span></div>
+      </div>
+      <div class="compose-wrap">
+        <div class="dr-banner" id="drBanner" hidden>
+          <i data-ic="sparkles"></i><span>Bản nháp từ Sale Hà Lộc. Sửa nếu cần rồi bấm Gửi.</span>
+          <button type="button" class="link" id="drDrop">Bỏ</button>
+        </div>
+        <div class="compose" id="mainCompose">
+          <button type="button" class="c-btn" aria-label="Đính kèm"><i data-ic="plus"></i></button>
+          <textarea id="mainInput" rows="1" placeholder="Gõ tin, hoặc lệnh cho Javis" aria-label="Tin trả lời cho khách"></textarea>
+          <button type="button" class="c-btn" aria-label="Nói để chép lời"><i data-ic="mic"></i></button>
+          <button type="button" class="c-btn soft" aria-label="Javis soạn"><i data-ic="sparkles"></i></button>
+          <button type="button" class="c-btn send" id="mainSend" aria-label="Gửi cho khách"><i data-ic="send"></i></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- right panel: Thông tin | Bàn với Agent -->
+    <aside class="side wide" id="side">
+      <div class="side-head">
+        <button type="button" class="icon-btn side-back" id="sideBack" aria-label="Về cuộc chat"><i data-ic="arrow-left"></i></button>
+        <div class="tabs" role="tablist" aria-label="Cột phải">
+          <button type="button" class="tab" role="tab" id="tabInfo" aria-selected="false" aria-controls="paneInfo"><i data-ic="user-round"></i>Thông tin</button>
+          <button type="button" class="tab" role="tab" id="tabAgent" aria-selected="true" aria-controls="paneAgent"><i data-ic="messages-square"></i>Bàn với Agent<span class="co tr">2</span></button>
+        </div>
+        <button type="button" class="icon-btn" id="sideClose" aria-label="Đóng"><i data-ic="x"></i></button>
+      </div>
+
+      <!-- Thông tin: today's panel, unchanged -->
+      <div class="pane" id="paneInfo" role="tabpanel" aria-labelledby="tabInfo" hidden>
+        <div class="info-scroll">
+          <div class="sec">
+            <div class="kh"><div class="ava">T<span class="ch" data-logo="messenger"></span></div>
+              <span class="kh-t"><b>Lê Văn Tâm</b><small><span data-logo="messenger"></span>Kim Khí Hà Lộc</small></span>
+              <button type="button" class="c-btn" aria-label="Đổi tên"><i data-ic="pencil"></i></button></div>
+            <div class="line"><i data-ic="phone"></i><span class="muted">Chưa có số điện thoại hay email</span></div>
+            <span class="chip-tag"><i data-ic="tag"></i>Tag</span>
+          </div>
+          <div class="sec">
+            <h4><i data-ic="brain"></i>Hồ sơ khách hàng <i data-ic="info"></i></h4>
+            <textarea id="profileBox" rows="6" placeholder="A.I. tự ghi sau mỗi lần chat. Bạn sửa hoặc ghi thêm được." aria-label="Hồ sơ khách hàng"></textarea>
+          </div>
+          <div class="sec">
+            <h4><i data-ic="sparkles"></i>A.I. ở cuộc chat này</h4>
+            <div class="fld"><label for="selWho">Ai trả lời</label>
+              <select id="selWho"><option>Không cho A.I. trả lời ở đây</option><option>A.I. tự trả lời</option><option>Javis soạn, tôi duyệt</option><option selected>Tôi trả lời</option></select></div>
+            <div class="fld"><label for="selYield">Bạn nhắn tay thì A.I. nhường</label>
+              <select id="selYield"><option selected>Mặc định của kênh</option><option>Không nhường</option><option>5 phút</option><option>10 phút</option><option>30 phút</option><option>60 phút</option></select></div>
+            <p class="hint">Cài đặt này áp dụng cho cả bot Kim Khí Hà Lộc.</p>
+            <button type="button" class="alink"><i data-ic="settings"></i>Mở cài đặt bot Kim Khí Hà Lộc</button>
+          </div>
+          <div class="sec">
+            <h4><i data-ic="plug"></i>Kênh</h4>
+            <div class="line"><span data-logo="messenger"></span>Messenger · Kim Khí Hà Lộc</div>
+          </div>
+          <div class="sec" style="border-bottom:0; gap:2px; padding:8px;">
+            <div class="act"><i data-ic="ban"></i><span>Chặn<small>Chặn cả trên Fanpage</small></span></div>
+            <div class="act red"><i data-ic="trash-2"></i><span>Xoá hội thoại<small>Chỉ xoá trong Javis</small></span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bàn với Agent: the new tab -->
+      <div class="pane" id="paneAgent" role="tabpanel" aria-labelledby="tabAgent">
+        <div class="ag-head">
+          <span class="ag-ava"><i data-ic="bot"></i></span>
+          <span class="ag-tt"><b>Sale Hà Lộc</b><small>Agent đứng sau bot Kim Khí Hà Lộc</small></span>
+          <button type="button" class="icon-btn" id="openWs" aria-label="Mở đầy đủ ở trang Cộng sự" title="Mở đầy đủ ở trang Cộng sự"><i data-ic="external-link"></i></button>
+        </div>
+        <div class="ag-ctx">
+          <i data-ic="circle-check"></i>
+          <span>Đã đọc <b>4 tin</b> với khách, <b>hồ sơ khách</b> và <b>tài liệu bot</b>.</span>
+          <span class="co mid">3</span>
+        </div>
+        <div class="ag-msgs" id="agMsgs" aria-live="polite">
+          <span class="day">Hôm nay</span>
+          <div class="am me"><div class="bub">Khách này nên chốt sao em?</div><time>16:02</time></div>
+          <div class="am ag">
+            <div class="am-who"><span class="ag-ava"><i data-ic="bot"></i></span><b>Sale Hà Lộc</b><time>16:02</time></div>
+            <div class="am-body">
+              <p>Khách nói “giao hàng nhận hàng thanh toán” tức là muốn nhận hàng rồi mới trả tiền, gần như đã chốt. Khách hỏi 2 hộp nên combo 420k là vừa nhất.</p>
+              <p>Còn thiếu tên, số điện thoại và địa chỉ. Em soạn sẵn tin chốt:</p>
+              <div class="card draft">
+                <span class="co in">4</span>
+                <div class="card-h"><i data-ic="reply"></i>Tin gửi khách</div>
+                <p class="q">Dạ anh lấy combo 2 hộp (110 viên) giá 420k, nhận hàng rồi thanh toán ạ. Anh gửi em tên, số điện thoại và địa chỉ nhận hàng để em lên đơn luôn nhé.</p>
+                <div class="card-acts">
+                  <button type="button" class="btn primary" data-act="use"><i data-ic="arrow-left"></i>Đưa vào ô trả lời</button>
+                  <button type="button" class="btn" data-act="copy"><i data-ic="clipboard-check"></i>Chép</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="am me"><div class="bub">Ok. Từ giờ khách nhắn kiểu “100v đúng kg” là đang hỏi quy cách, em báo luôn số viên và giá combo, đừng hỏi lại khách.</div><time>16:05</time></div>
+          <div class="am ag">
+            <div class="am-who"><span class="ag-ava"><i data-ic="bot"></i></span><b>Sale Hà Lộc</b><time>16:05</time></div>
+            <div class="am-body">
+              <p>Em hiểu rồi. Em ghi thành bài học như này, anh xem đúng ý chưa:</p>
+              <div class="card lesson" data-lesson>
+                <span class="co in">5</span>
+                <div class="card-h"><i data-ic="lightbulb"></i>Bài học cho bot</div>
+                <p class="q">Khách viết “100v”, “đúng kg”, “bao nhiêu viên” là đang hỏi quy cách. Trả lời ngay: 1 hộp 50 viên giá 210k, combo 2 hộp 420k tặng 10 viên (tổng 110 viên). Không hỏi lại khách.</p>
+                <fieldset class="scope">
+                  <legend>Áp dụng cho</legend>
+                  <label><input type="radio" name="scope-l1" value="all" checked><span><b>Mọi khách</b><small>Lưu vào trí nhớ của Agent</small></span></label>
+                  <label><input type="radio" name="scope-l1" value="one"><span><b>Chỉ khách này</b><small>Ghi vào hồ sơ khách</small></span></label>
+                </fieldset>
+                <div class="card-acts">
+                  <button type="button" class="btn warm" data-act="save"><i data-ic="check"></i>Lưu bài học</button>
+                  <button type="button" class="btn" data-act="drop">Bỏ</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="chips-wrap"><div class="ag-chips" aria-label="Hỏi nhanh">
+          <button type="button" class="qc" data-q="Khách này nên chốt sao em?">Nên xử lý sao?</button>
+          <button type="button" class="qc" data-q="Vì sao bot trả lời khách như vậy?">Vì sao bot nói vậy?</button>
+          <button type="button" class="qc" data-q="Soạn giúp anh tin chốt đơn.">Soạn tin chốt</button>
+          <button type="button" class="qc" data-fill="Từ giờ, ">Dạy bot</button>
+        </div><span class="co" style="top:-14px; right:14px">6</span></div>
+        <div class="ag-compose">
+          <div class="compose">
+            <textarea id="agInput" rows="1" placeholder="Hỏi hoặc dạy Agent..." aria-label="Tin nhắn cho Agent"></textarea>
+            <button type="button" class="c-btn" aria-label="Nói để chép lời"><i data-ic="mic"></i></button>
+            <button type="button" class="c-btn send" id="agSend" aria-label="Gửi cho Agent"><i data-ic="send"></i></button>
+          </div>
+        </div>
+        <div class="ag-foot"><i data-ic="lock"></i>Khách không thấy phần này.<span class="co mid" style="right:14px">7</span></div>
+      </div>
+    </aside>
+
+    <div class="toast" id="toast" role="status"></div>
+  </section>
+
+  <h2>Điểm cần anh duyệt</h2>
+  <div class="notes">
+    <div class="note"><span class="num">1</span><div><b>Nút mở nhanh ở đầu cuộc chat</b><p>Một chạm là mở khung Bàn với Agent, không phải mở Thông tin trước. Bấm lần nữa để đóng.</p></div></div>
+    <div class="note"><span class="num">2</span><div><b>Hai tab ở cột phải</b><p>Đúng chỗ anh khoanh: Thông tin và Bàn với Agent. Sang tab Agent thì cột tự rộng ra cho dễ đọc. Trên điện thoại cột này phủ kín màn hình, có nút quay lại cuộc chat.</p></div></div>
+    <div class="note"><span class="num">3</span><div><b>Agent tự nắm bối cảnh</b><p>Agent của bot đã đọc cuộc chat với khách, hồ sơ khách và tài liệu của bot. Anh hỏi thẳng, không phải dán lại tin nào.</p></div></div>
+    <div class="note"><span class="num">4</span><div><b>Bản nháp một chạm</b><p>Agent soạn tin, bấm “Đưa vào ô trả lời” là tin nằm sẵn ở ô bên trái. Anh vẫn là người bấm Gửi cho khách.</p></div></div>
+    <div class="note"><span class="num">5</span><div><b>Dạy bot có duyệt</b><p>Agent viết lại lời anh thành bài học. Anh chọn lưu cho mọi khách (trí nhớ Agent) hay chỉ khách này (hồ sơ khách). Lưu xong vẫn Hoàn tác được.</p></div></div>
+    <div class="note"><span class="num">6</span><div><b>Hỏi nhanh</b><p>Bốn câu hay dùng, chạm là hỏi. “Dạy bot” điền sẵn chữ “Từ giờ,” để anh gõ tiếp quy tắc.</p></div></div>
+    <div class="note"><span class="num">7</span><div><b>Riêng tư, lưu theo từng khách</b><p>Khách không thấy gì trong khung này. Mỗi khách có một cuộc bàn riêng, mở lại khách là thấy lại đoạn đã bàn.</p></div></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var ICONS = {"sparkles": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" /> <path d=\"M20 2v4\" /> <path d=\"M22 4h-4\" /> <circle cx=\"4\" cy=\"20\" r=\"2\" />", "pen-line": "<path d=\"M13 21h8\" /> <path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" />", "hand": "<path d=\"M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2\" /> <path d=\"M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2\" /> <path d=\"M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8\" /> <path d=\"M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15\" />", "info": "<circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M12 16v-4\" /> <path d=\"M12 8h.01\" />", "user-round": "<circle cx=\"12\" cy=\"8\" r=\"5\" /> <path d=\"M20 21a8 8 0 0 0-16 0\" />", "x": "<path d=\"M18 6 6 18\" /> <path d=\"m6 6 12 12\" />", "pencil": "<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" /> <path d=\"m15 5 4 4\" />", "phone": "<path d=\"M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384\" />", "tag": "<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\" /> <circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />", "brain": "<path d=\"M12 18V5\" /> <path d=\"M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4\" /> <path d=\"M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5\" /> <path d=\"M17.997 5.125a4 4 0 0 1 2.526 5.77\" /> <path d=\"M18 18a4 4 0 0 0 2-7.464\" /> <path d=\"M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517\" /> <path d=\"M6 18a4 4 0 0 1-2-7.464\" /> <path d=\"M6.003 5.125a4 4 0 0 0-2.526 5.77\" />", "plug": "<path d=\"M12 22v-5\" /> <path d=\"M15 8V2\" /> <path d=\"M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z\" /> <path d=\"M9 8V2\" />", "ban": "<circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M4.929 4.929 19.07 19.071\" />", "trash-2": "<path d=\"M10 11v6\" /> <path d=\"M14 11v6\" /> <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" /> <path d=\"M3 6h18\" /> <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" />", "plus": "<path d=\"M5 12h14\" /> <path d=\"M12 5v14\" />", "mic": "<path d=\"M12 19v3\" /> <path d=\"M19 10v2a7 7 0 0 1-14 0v-2\" /> <rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\" />", "send": "<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\" /> <path d=\"m21.854 2.147-10.94 10.939\" />", "external-link": "<path d=\"M15 3h6v6\" /> <path d=\"M10 14 21 3\" /> <path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\" />", "bot": "<path d=\"M12 8V4H8\" /> <rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\" /> <path d=\"M2 14h2\" /> <path d=\"M20 14h2\" /> <path d=\"M15 13v2\" /> <path d=\"M9 13v2\" />", "book-open": "<path d=\"M12 5v16\" /> <path d=\"M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z\" />", "lightbulb": "<path d=\"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5\" /> <path d=\"M9 18h6\" /> <path d=\"M10 22h4\" />", "check": "<path d=\"M20 6 9 17l-5-5\" />", "arrow-left": "<path d=\"m12 19-7-7 7-7\" /> <path d=\"M19 12H5\" />", "messages-square": "<path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\" /> <path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\" />", "settings": "<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" />", "lock": "<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\" /> <path d=\"M7 11V7a5 5 0 0 1 10 0v4\" />", "eye-off": "<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\" /> <path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\" /> <path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\" /> <path d=\"m2 2 20 20\" />", "chevron-down": "<path d=\"m6 9 6 6 6-6\" />", "file-text": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" /> <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" /> <path d=\"M10 9H8\" /> <path d=\"M16 13H8\" /> <path d=\"M16 17H8\" />", "reply": "<path d=\"M20 18v-2a4 4 0 0 0-4-4H4\" /> <path d=\"m9 17-5-5 5-5\" />", "square-pen": "<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\" /> <path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\" />", "clipboard-check": "<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\" /> <path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\" /> <path d=\"m9 14 2 2 4-4\" />", "history": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> <path d=\"M12 7v5l4 2\" />", "circle-check": "<circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"m9 12 2 2 4-4\" />", "undo-2": "<path d=\"M9 14 4 9l5-5\" /> <path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11\" />", "message-circle": "<path d=\"M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719\" />", "user": "<path d=\"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2\" /> <circle cx=\"12\" cy=\"7\" r=\"4\" />", "notebook": "<path d=\"M2 6h4\" /> <path d=\"M2 10h4\" /> <path d=\"M2 14h4\" /> <path d=\"M2 18h4\" /> <rect width=\"16\" height=\"20\" x=\"4\" y=\"2\" rx=\"2\" /> <path d=\"M16 2v20\" />", "eye": "<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" />", "save": "<path d=\"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\" /> <path d=\"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7\" /> <path d=\"M7 3v4a1 1 0 0 0 1 1h7\" />"};
+  var MESSENGER = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="display:block;flex:none"><path fill="#0866FF" d="M12 2.2C6.5 2.2 2.2 6.2 2.2 11.6c0 2.8 1.15 5.25 3.03 6.95v3.25l2.9-1.6c1.18.33 2.48.5 3.87.5 5.5 0 9.8-4 9.8-9.4S17.5 2.2 12 2.2z"/><path fill="#fff" d="M6.4 14.3l3.06-4.86a1.2 1.2 0 0 1 1.74-.32l2.43 1.82 2.23-1.69c.3-.23.69.13.49.45l-3.06 4.86a1.2 1.2 0 0 1-1.74.32l-2.43-1.82-2.23 1.69c-.3.23-.69-.13-.49-.45z"/></svg>';
+  function ic(n) {
+    return '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[n] || "") + '</svg>';
+  }
+  function paint(root) {
+    root.querySelectorAll("[data-ic]").forEach(function (el) { el.outerHTML = ic(el.getAttribute("data-ic")); });
+    root.querySelectorAll("[data-logo]").forEach(function (el) { el.innerHTML = MESSENGER; el.removeAttribute("data-logo"); });
+  }
+  paint(document);
+
+  var $ = function (s) { return document.querySelector(s); };
+  var side = $("#side"), tabInfo = $("#tabInfo"), tabAgent = $("#tabAgent");
+  var paneInfo = $("#paneInfo"), paneAgent = $("#paneAgent");
+  var btnAgent = $("#btnAgent"), btnInfo = $("#btnInfo");
+  var agMsgs = $("#agMsgs"), agInput = $("#agInput"), mainInput = $("#mainInput");
+  var state = { open: true, tab: "agent" };
+
+  function render() {
+    side.hidden = !state.open;
+    var ag = state.tab === "agent";
+    side.classList.toggle("wide", ag);
+    tabAgent.setAttribute("aria-selected", String(ag));
+    tabInfo.setAttribute("aria-selected", String(!ag));
+    paneAgent.hidden = !ag; paneInfo.hidden = ag;
+    btnAgent.setAttribute("aria-pressed", String(state.open && ag));
+    btnInfo.setAttribute("aria-pressed", String(state.open && !ag));
+  }
+  function openTab(tab) {
+    if (state.open && state.tab === tab) state.open = false;
+    else { state.open = true; state.tab = tab; }
+    render();
+    if (state.open && tab === "agent") scrollAg();
+  }
+  btnAgent.onclick = function () { openTab("agent"); };
+  btnInfo.onclick = function () { openTab("info"); };
+  tabInfo.onclick = function () { state.tab = "info"; render(); };
+  tabAgent.onclick = function () { state.tab = "agent"; render(); scrollAg(); };
+  $("#sideClose").onclick = $("#sideBack").onclick = function () { state.open = false; render(); };
+  $("#coToggle").onchange = function (e) { document.body.classList.toggle("no-co", !e.target.checked); };
+
+  var tt;
+  function toast(msg) {
+    var t = $("#toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(tt); tt = setTimeout(function () { t.classList.remove("show"); }, 2600);
+  }
+  function scrollAg() { agMsgs.scrollTop = agMsgs.scrollHeight; }
+  function narrow() { return window.matchMedia("(max-width: 899px)").matches; }
+  function grow(ta) { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 160) + "px"; }
+  function esc(s) { var d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
+  $("#openWs").onclick = function () { toast("Mở trang Cộng sự, đúng cuộc bàn về khách này."); };
+
+  /* ---- left composer: the customer chat ---- */
+  function useDraft(text) {
+    mainInput.value = text; grow(mainInput);
+    $("#mainCompose").classList.add("filled"); $("#drBanner").hidden = false;
+    if (narrow()) { state.open = false; render(); }
+    mainInput.focus({ preventScroll: true });
+    toast("Đã đưa vào ô trả lời. Sửa nếu cần rồi bấm Gửi.");
+  }
+  function clearDraft() { $("#mainCompose").classList.remove("filled"); $("#drBanner").hidden = true; }
+  $("#drDrop").onclick = function () { mainInput.value = ""; grow(mainInput); clearDraft(); };
+  function sendMain() {
+    var v = mainInput.value.trim(); if (!v) return;
+    var el = document.createElement("div"); el.className = "m out me";
+    el.innerHTML = '<div class="b"></div><span class="meta">' + ic("user") + 'Bạn · vừa xong</span>';
+    el.querySelector(".b").textContent = v;
+    $("#msgs").appendChild(el); $("#msgs").scrollTop = $("#msgs").scrollHeight;
+    mainInput.value = ""; grow(mainInput); clearDraft();
+    toast("Bản mẫu: tin hiện trong cuộc chat, chưa gửi thật cho khách.");
+  }
+  $("#mainSend").onclick = sendMain;
+  mainInput.addEventListener("input", function () { grow(mainInput); });
+  mainInput.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMain(); } });
+
+  /* ---- agent chat ---- */
+  var nLesson = 1;
+  function who(time) {
+    return '<div class="am-who"><span class="ag-ava">' + ic("bot") + '</span><b>Sale Hà Lộc</b><time>' + time + '</time></div>';
+  }
+  function draftCard(text) {
+    return '<div class="card draft"><div class="card-h">' + ic("reply") + 'Tin gửi khách</div><p class="q">' + esc(text) + '</p>' +
+      '<div class="card-acts"><button type="button" class="btn primary" data-act="use">' + ic("arrow-left") + 'Đưa vào ô trả lời</button>' +
+      '<button type="button" class="btn" data-act="copy">' + ic("clipboard-check") + 'Chép</button></div></div>';
+  }
+  function lessonCard(text) {
+    nLesson += 1; var n = "scope-l" + nLesson;
+    return '<div class="card lesson" data-lesson><div class="card-h">' + ic("lightbulb") + 'Bài học cho bot</div><p class="q">' + esc(text) + '</p>' +
+      '<fieldset class="scope"><legend>Áp dụng cho</legend>' +
+      '<label><input type="radio" name="' + n + '" value="all" checked><span><b>Mọi khách</b><small>Lưu vào trí nhớ của Agent</small></span></label>' +
+      '<label><input type="radio" name="' + n + '" value="one"><span><b>Chỉ khách này</b><small>Ghi vào hồ sơ khách</small></span></label></fieldset>' +
+      '<div class="card-acts"><button type="button" class="btn warm" data-act="save">' + ic("check") + 'Lưu bài học</button>' +
+      '<button type="button" class="btn" data-act="drop">Bỏ</button></div></div>';
+  }
+  function answer(q) {
+    var s = q.toLowerCase();
+    if (/vì sao|tại sao|sao bot|sao em trả lời/.test(s)) {
+      return '<p>Lúc 15:58 em trả lời theo bảng giá trong tài liệu của bot: 1 hộp 50 viên giá 210k, combo 2 hộp 420k tặng 10 viên. Khách hỏi “2 hộp 100v” nên em xác nhận lại số viên và cộng phần tặng thành 110 viên.</p>' +
+        '<p>Em chưa xin địa chỉ vì lúc đó chưa chắc khách chốt. Anh muốn thì dạy em: khách nói “nhận hàng thanh toán” là xin địa chỉ luôn.</p>' +
+        '<div class="src"><span class="cx">' + ic("file-text") + 'bang-gia.md</span><span class="cx">' + ic("message-circle") + 'Tin lúc 15:47</span></div>';
+    }
+    if (/từ giờ|lần sau|nhớ là|luôn luôn|đừng /.test(s)) {
+      var rule = q.replace(/^(ok\.?|ừ\.?|được\.?)\s*/i, "").replace(/^từ giờ,?\s*/i, "");
+      rule = rule.charAt(0).toUpperCase() + rule.slice(1);
+      return '<p>Em hiểu rồi. Em ghi thành bài học như này, anh xem đúng ý chưa:</p>' + lessonCard(rule);
+    }
+    if (/chốt|soạn|nhắn gì|trả lời sao|xử lý/.test(s)) {
+      return '<p>Khách đã chọn nhận hàng rồi thanh toán, chỉ còn thiếu thông tin giao hàng. Tin này ngắn và hỏi đủ một lần:</p>' +
+        draftCard("Dạ em lên đơn combo 2 hộp (110 viên) giá 420k cho anh nhé. Anh gửi em tên, số điện thoại và địa chỉ nhận hàng ạ.");
+    }
+    return '<p>Em ghi nhận. Với khách này, bước tiếp theo vẫn là xin tên, số điện thoại và địa chỉ để lên đơn. Anh muốn em soạn tin không?</p>' +
+      '<button type="button" class="btn qbtn" data-q="Soạn giúp anh tin chốt đơn.">' + ic("pen-line") + 'Soạn tin chốt đơn</button>';
+  }
+  function ask(q) {
+    q = q.trim(); if (!q) return;
+    var me = document.createElement("div"); me.className = "am me";
+    me.innerHTML = '<div class="bub"></div><time>vừa xong</time>';
+    me.querySelector(".bub").textContent = q;
+    agMsgs.appendChild(me);
+    var ty = document.createElement("div"); ty.className = "am ag typing";
+    ty.innerHTML = who("") + '<div class="am-body"><span class="dots"><i></i><i></i><i></i></span><span class="st">Đang đọc cuộc chat...</span></div>';
+    agMsgs.appendChild(ty); scrollAg();
+    var steps = ["Đang tra tài liệu của bot...", "Đang nghĩ câu trả lời..."], k = 0;
+    var iv = setInterval(function () { if (k < steps.length) ty.querySelector(".st").textContent = steps[k++]; }, 650);
+    setTimeout(function () {
+      clearInterval(iv);
+      ty.className = "am ag";
+      ty.innerHTML = who("vừa xong") + '<div class="am-body">' + answer(q) + '</div>';
+      scrollAg();
+    }, 1900);
+  }
+  function sendAg() { var v = agInput.value; agInput.value = ""; grow(agInput); ask(v); }
+  $("#agSend").onclick = sendAg;
+  agInput.addEventListener("input", function () { grow(agInput); });
+  agInput.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendAg(); } });
+  document.querySelectorAll(".qc").forEach(function (b) {
+    b.onclick = function () {
+      if (b.dataset.fill) { agInput.value = b.dataset.fill; grow(agInput); agInput.focus(); var L = agInput.value.length; agInput.setSelectionRange(L, L); return; }
+      ask(b.dataset.q);
+    };
+  });
+
+  var undoStore = new WeakMap();
+  agMsgs.addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.q) { ask(b.dataset.q); return; }
+    var card = b.closest(".card"), act = b.dataset.act;
+    if (!card || !act) return;
+    var text = card.querySelector(".q") ? card.querySelector(".q").textContent : "";
+    if (act === "use") useDraft(text);
+    else if (act === "copy") {
+      var done = function () { toast("Đã chép tin."); };
+      try { navigator.clipboard.writeText(text).then(done, function () { selectQ(card); }); } catch (err) { selectQ(card); }
+    } else if (act === "save") {
+      var scope = (card.querySelector("input:checked") || {}).value || "all";
+      var prof = $("#profileBox"), added = "";
+      undoStore.set(card, card.innerHTML);
+      if (scope === "one") {
+        added = (prof.value ? "\n" : "") + "- " + text; prof.value += added;
+        prof.classList.add("flash"); setTimeout(function () { prof.classList.remove("flash"); }, 1600);
+      }
+      card.dataset.added = added;
+      var msg = scope === "one" ? "Đã ghi vào hồ sơ khách Lê Văn Tâm. Chỉ dùng khi trả lời khách này."
+        : "Đã lưu vào trí nhớ của Sale Hà Lộc. Lần sau gặp ca giống vậy, bot làm theo.";
+      card.querySelector(".scope").remove();
+      card.querySelector(".card-acts").outerHTML = '<div class="saved">' + ic("circle-check") + '<span>' + msg + '</span><button type="button" class="link" data-act="undo">Hoàn tác</button></div>';
+      toast(scope === "one" ? "Đã ghi vào hồ sơ khách." : "Bot đã học bài này.");
+    } else if (act === "undo") {
+      var prof2 = $("#profileBox"), add = card.dataset.added || "";
+      if (add && prof2.value.endsWith(add)) prof2.value = prof2.value.slice(0, -add.length);
+      card.innerHTML = undoStore.get(card) || card.innerHTML;
+      toast("Đã hoàn tác.");
+    } else if (act === "drop") {
+      undoStore.set(card, card.innerHTML);
+      card.innerHTML = '<p class="dropped">Đã bỏ bài học này. <button type="button" class="link" data-act="undo">Hoàn tác</button></p>';
+    }
+  });
+  function selectQ(card) {
+    var r = document.createRange(); r.selectNodeContents(card.querySelector(".q"));
+    var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    toast("Đã chọn sẵn chữ, bấm Ctrl+C để chép.");
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>

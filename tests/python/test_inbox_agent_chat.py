@@ -1,0 +1,263 @@
+"""Inbox "Bàn với Agent" (2026-11-30): the owner talks to a bot's agent about one customer, from the Conversations page.
+
+    python tests/run.py inbox_agent_chat      (no network: the engine is faked one level below the turn shell)
+
+Guarded, in order of what would hurt most if it broke:
+
+  1. A turn is an OWNER turn with the bot's agent (channel "inbox", the agent's brain and slug), stored in ONE
+     conversation per customer chat, labelled `inbox@<slug>` so the agent's history on the Partners page holds it, and
+     kept out of the Chat page's own list.
+  2. The agent reads the customer chat: the `[CUSTOMER CHAT: ...]` block in front of the owner's words carries the
+     customer's messages, profile and the rules already taught; when nothing changed it is not sent again. The block is
+     stripped wherever the turn is shown, so the history reads as the owner typed it.
+  3. The answer comes back cut into cards: a ```customer-reply block, a ```customer-rule block, prose around them.
+  4. "Put it in the reply box" makes the waiting draft of the chat; nothing is sent to the customer.
+  5. A rule saved for every customer becomes a lesson in the agent's `customers` scope, which the BOT's own prompt reads;
+     saved for this customer only, it is a rule kept on that chat which the bot reads in that chat alone (never inside
+     the model-written profile, which the bot is told not to take orders from); undo takes either back.
+  7. The discussion belongs to the agent it was held with: a bot moved to another agent starts a new one.
+  6. A chat without a bot (or whose bot lost its agent) says so instead of running anything.
+"""
+from _paths import ROOT, SERVER  # noqa: E402,F401
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+_STATE = tempfile.mkdtemp(prefix="javis-inbox-agent-")
+os.environ["JAVIS_STATE_DIR"] = _STATE
+os.environ["JAVIS_ALLOWED_HOSTS"] = "testserver"
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
+BRAIN = Path(tempfile.mkdtemp(prefix="javis-inbox-agent-brain-"))
+(BRAIN / "agents").mkdir()
+(BRAIN / "agents" / "sale-ha-loc.md").write_text(
+    "---\nname: Sale Hà Lộc\nrole: Tư vấn bán đá cắt\n---\nTrả lời khách ngắn gọn, xưng em.\n", encoding="utf-8")
+
+import agent_lessons  # noqa: E402
+import chatbot_runtime  # noqa: E402
+import chatbot_store  # noqa: E402
+import conversations  # noqa: E402
+import inbox_agent_chat as iac  # noqa: E402
+import sessions  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+import main  # noqa: E402
+
+_fails = []
+
+
+def check(name, cond, extra=""):
+    print(("ok   " if cond else "FAIL ") + name + (("  [" + str(extra) + "]") if extra and not cond else ""))
+    if not cond:
+        _fails.append(name)
+
+
+# ---- the engine, faked one level below `_tg_answer` so the real shell (sessions, storing, end of turn) runs ----
+CALLS = []
+ANSWER = {"text": ""}
+
+
+async def fake_engine(text, meta, progress, **kw):
+    CALLS.append({"text": text, "meta": dict(meta or {}), **{k: kw.get(k) for k in ("channel", "agent", "brain", "conv_sid")}})
+    if progress:
+        await progress("✍ Đang soạn câu trả lời…")
+    return {"text": ANSWER["text"], "files": []}
+
+
+main._tg_answer_engine = fake_engine
+root = str(BRAIN)
+
+bot, err = chatbot_store.create_bot({"name": "Kim Khí Hà Lộc", "agent_slug": "sale-ha-loc", "agent_brain": root, "brain": root})
+check("a bot speaking as the agent", bool(bot), err)
+
+
+def customer(text, ext, chat="psid-1", name="Lê Văn Tâm"):
+    return conversations.ghi_su_kien({"channel": "messenger", "account_id": "page1", "account_name": "Kim Khí Hà Lộc",
+                                      "bot_id": bot, "external_chat_id": chat, "chat_type": "private",
+                                      "sender_type": "customer", "sender_id": chat, "sender_name": name,
+                                      "text": text, "external_message_id": ext})["conversation_id"]
+
+
+conv = customer("2 hộp 100v đúng kg", "m1")
+customer("Giao hàng nhận hàng thanh toán ạ", "m2")
+conversations.set_note(conv, "Khách ở Hà Nội, hỏi đá cắt inox.")
+cl = TestClient(main.app)
+
+# ============================================================
+# 6 first: what the panel says before anything runs
+# ============================================================
+r = cl.get(f"/conversations/{conv}/agent-chat")
+j = r.json()
+check("the panel names the agent behind the bot",
+      r.status_code == 200 and (j.get("agent") or {}).get("name") == "Sale Hà Lộc"
+      and (j.get("agent") or {}).get("bot_name") == "Kim Khí Hà Lộc", j)
+check("no discussion yet", j.get("messages") == [], j.get("messages"))
+
+lone = conversations.ghi_su_kien({"channel": "messenger", "account_id": "page1", "external_chat_id": "psid-9",
+                                  "chat_type": "private", "sender_type": "customer", "sender_name": "Ai đó",
+                                  "text": "alo", "external_message_id": "z1", "bot_id": ""})["conversation_id"]
+conversations._set_meta_key(lone, "x", 1)
+r = cl.get(f"/conversations/{lone}/agent-chat")
+check("a chat without a bot says so", r.json().get("agent") is None and r.json().get("reason") in ("no_bot", "no_agent"),
+      r.json())
+r = cl.post(f"/conversations/{lone}/agent-chat", data={"text": "Khách này sao?"})
+check("and runs nothing", r.status_code == 400 and not CALLS, (r.status_code, r.json()))
+
+# ============================================================
+# 1-3. A turn
+# ============================================================
+ANSWER["text"] = ("Khách gần như đã chốt, chỉ thiếu địa chỉ. Em soạn sẵn:\n\n"
+                  "```customer-reply\nDạ anh lấy combo 2 hộp giá 420k ạ. Anh gửi em tên, số điện thoại và địa chỉ nhé.\n```\n\n"
+                  "Còn điều này em ghi thành quy tắc:\n\n"
+                  "```customer-rule\nKhách viết \"100v\", \"đúng kg\" là hỏi quy cách: báo ngay 1 hộp 50 viên giá 210k.\n```")
+r = cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Khách này nên chốt sao em?"})
+j = r.json()
+check("the turn answers", r.status_code == 200 and j.get("ok"), j)
+c0 = CALLS[-1] if CALLS else {}
+check("an owner turn with the bot's agent, on the inbox channel",
+      c0.get("channel") == "inbox" and (c0.get("agent") or {}).get("slug") == "sale-ha-loc"
+      and Path(str((c0.get("agent") or {}).get("brain"))).resolve() == BRAIN.resolve(), c0)
+txt = c0.get("text") or ""
+check("the agent reads the customer chat in front of the owner's words",
+      txt.startswith(iac.CONTEXT_PREFIX) and "2 hộp 100v đúng kg" in txt and "Giao hàng nhận hàng" in txt
+      and txt.rstrip().endswith("Khách này nên chốt sao em?"), txt[:300])
+check("with the customer profile", "Khách ở Hà Nội" in txt)
+check("and how to answer here (cards, not sending to the customer)",
+      "customer-reply" in txt and "customer-rule" in txt and "never send anything to the customer" in txt)
+check("the block ends exactly once, before the owner's words",
+      txt.count("]\n\n") == 1 and main.share_render.chu_nguoi_go(txt) == "Khách này nên chốt sao em?",
+      main.share_render.chu_nguoi_go(txt)[:120])
+parts = (j.get("message") or {}).get("parts") or []
+check("the answer comes back as text, a reply card, text, a rule card",
+      [p["type"] for p in parts] == ["text", "reply", "text", "rule"], parts)
+check("the reply card holds just the message",
+      parts[1]["text"].startswith("Dạ anh lấy combo") and "```" not in parts[1]["text"], parts[1])
+check("a new rule card", parts[3].get("state") == "new" and parts[3].get("key"), parts[3])
+
+sid = j.get("session_id")
+row = main.get_store().get_session(sid) or {}
+check("one stored conversation, labelled for the agent's history", row.get("channel") == "inbox@sale-ha-loc", row)
+check("named after the customer", "Lê Văn Tâm" in str(row.get("title")), row.get("title"))
+mine = [s["id"] for s in main.get_store().list_sessions(limit=50, brain=None)]
+check("kept out of the Chat page's own list", sid not in mine, mine)
+hist_ch = main._agent_history_channels(root, "agent:sale-ha-loc")
+check("listed in the agent's history channels", "inbox@sale-ha-loc" in hist_ch, hist_ch)
+check("the agent prompt knows it is the inbox panel",
+      "Bàn với Agent" in main._agent_chat_prompt(root, "sale-ha-loc", "inbox", sid))
+
+h = cl.get(f"/conversations/{conv}/agent-chat").json()
+msgs = h.get("messages") or []
+check("the discussion reads back as typed: the owner's words, then the cards",
+      [m["role"] for m in msgs] == ["user", "assistant"] and msgs[0]["text"] == "Khách này nên chốt sao em?"
+      and [p["type"] for p in msgs[1]["parts"]] == ["text", "reply", "text", "rule"], msgs)
+
+ANSWER["text"] = "Dạ em hiểu."
+cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Ok em"})
+c1 = CALLS[-1]
+check("the same conversation the next time", c1.get("conv_sid") == sid, (c1.get("conv_sid"), sid))
+check("nothing new from the customer: the chat is not sent again",
+      "2 hộp 100v" not in c1["text"] and "No new message" in c1["text"], c1["text"][:300])
+customer("Shop ơi còn hàng không", "m3")
+cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Khách hỏi thêm kìa"})
+check("a new customer message: the chat goes in again", "Shop ơi còn hàng không" in CALLS[-1]["text"])
+
+# ============================================================
+# 4. The reply card
+# ============================================================
+r = cl.post(f"/conversations/{conv}/agent-chat/reply", data={"text": parts[1]["text"]})
+d = conversations.draft_of(conversations.chi_tiet(conv))
+check("Put it in the reply box: the chat's waiting draft", r.status_code == 200 and d and d["text"] == parts[1]["text"], d)
+check("nothing was sent to the customer",
+      not [m for m in conversations.tin_nhan(conv) if m.get("sender_type") in ("ai", "human")])
+
+# ============================================================
+# 5. The rule card
+# ============================================================
+rule = parts[3]["text"]
+r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "save", "where": "all"})
+check("saved for every customer", r.status_code == 200 and r.json().get("state") == "saved", r.json())
+key = main._agent_jobs_key(root, "sale-ha-loc")
+rows = agent_lessons.lessons(main._resonance_store(), key, scope=agent_lessons.CUSTOMER_SCOPE)
+check("as the owner's lesson in the agent's customers scope",
+      len(rows) == 1 and rows[0]["source"] == "owner" and rows[0]["text"] == rule, rows)
+prompt = chatbot_runtime.build_bot_prompt(chatbot_store.get_bot(bot))
+check("the bot's own prompt carries it", "How your owner wants customers handled" in prompt and rule in prompt, prompt[-600:])
+dm_block = agent_lessons.prompt_block(main._resonance_store(), key, f"dm:{key}")
+check("never in the agent's private chats with the owner", rule not in dm_block)
+h = cl.get(f"/conversations/{conv}/agent-chat").json()
+card = [p for p in h["messages"][1]["parts"] if p["type"] == "rule"][0]
+check("the card remembers it was saved", card["state"] == "saved" and card["where"] == "all", card)
+learned = cl.get("/agents/sale-ha-loc/learned", params={"brain": root}).json()
+check("the Learned tab lists it as a customer rule",
+      any(x.get("text") == rule and x.get("where") == "customers" for x in (learned.get("lessons") or [])), learned)
+
+r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "undo"})
+rows = agent_lessons.lessons(main._resonance_store(), key, scope=agent_lessons.CUSTOMER_SCOPE)
+check("undo takes it back", r.json().get("state") == "new" and not rows, rows)
+check("and the bot no longer reads it", rule not in chatbot_runtime.build_bot_prompt(chatbot_store.get_bot(bot)))
+
+r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "save", "where": "one"})
+c2 = conversations.chi_tiet(conv) or {}
+check("saved for this customer only: a rule kept on this chat, the profile untouched",
+      r.json().get("where") == "one" and [x["text"] for x in conversations.taught_rules(c2)] == [rule]
+      and c2.get("customer_note") == "Khách ở Hà Nội, hỏi đá cắt inox.", (conversations.taught_rules(c2), c2.get("customer_note")))
+cfg = chatbot_store.get_bot(bot)
+meta_here = {"chat_id": "psid-1", "account_id": "page1", "_kenh": "messenger"}
+cfg_here = dict(cfg, _chat_rules=chatbot_runtime.chat_rules(cfg, meta_here))
+check("the bot reads it in this chat, as the owner's rule (not inside the profile block)",
+      "THIS customer handled" in chatbot_runtime.build_bot_prompt(cfg_here) and rule in chatbot_runtime.build_bot_prompt(cfg_here))
+other = dict(cfg, _chat_rules=chatbot_runtime.chat_rules(cfg, {"chat_id": "psid-2", "account_id": "page1", "_kenh": "messenger"}))
+check("and never in another customer's chat", rule not in chatbot_runtime.build_bot_prompt(other))
+customer("Còn hàng không shop", "m9")
+ANSWER["text"] = "Dạ."
+cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Khách này nhớ gì riêng?"})
+check("the agent sees this customer's own rules in the next turn",
+      "Rules the owner already taught you for this customer only" in CALLS[-1]["text"] and rule in CALLS[-1]["text"])
+cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "undo"})
+check("undo takes it off this chat", conversations.taught_rules(conversations.chi_tiet(conv)) == [])
+r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "drop"})
+check("drop keeps the card without saving", r.json().get("state") == "dropped"
+      and not agent_lessons.lessons(main._resonance_store(), key, scope=agent_lessons.CUSTOMER_SCOPE))
+r = cl.post(f"/conversations/{conv}/agent-chat/rule",
+            data={"text": "sk-ant-api03-" + "x" * 40, "action": "save", "where": "all"})
+check("a key is never stored as a rule", r.status_code == 400, r.json())
+r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": "Quy tắc " + "rất dài " * 60, "action": "save", "where": "all"})
+check("a rule too long to keep whole is refused, never stored cut short",
+      r.status_code == 400 and r.json().get("code") == "too_long", r.json())
+r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "save", "where": "all"})
+lid = [x for x in agent_lessons.lessons(main._resonance_store(), key, scope=agent_lessons.CUSTOMER_SCOPE)][0]["id"]
+agent_lessons.revoke(main._resonance_store(), lid, by="owner", reason="removed under Learned")
+r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "undo"})
+check("undo of a lesson already removed under Learned is simply done", r.status_code == 200 and r.json().get("state") == "new",
+      r.json())
+
+# ============================================================
+# 7. The bot moved to another agent
+# ============================================================
+(BRAIN / "agents" / "cskh-moi.md").write_text("---\nname: CSKH Mới\n---\nAgent khác.\n", encoding="utf-8")
+chatbot_store.update_bot(bot, {"agent_slug": "cskh-moi", "agent_brain": root})
+h = cl.get(f"/conversations/{conv}/agent-chat").json()
+check("another agent: the old discussion is not shown under its name",
+      (h.get("agent") or {}).get("slug") == "cskh-moi" and h.get("messages") == [], h)
+ANSWER["text"] = "Chào anh."
+r = cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Chào em"})
+new_sid = r.json().get("session_id")
+check("its first turn opens a new discussion, labelled for that agent",
+      new_sid and new_sid != sid and (main.get_store().get_session(new_sid) or {}).get("channel") == "inbox@cskh-moi"
+      and CALLS[-1].get("conv_sid") == new_sid, (new_sid, sid, CALLS[-1].get("conv_sid")))
+check("the old agent's discussion is left as it was",
+      [m["role"] for m in main.get_store().get_messages(sid)].count("user") == 4, len(main.get_store().get_messages(sid)))
+
+# ---- pure helpers ----
+p = iac.parts_of("Chỉ chữ thôi")
+check("plain prose is one text part", p == [{"type": "text", "text": "Chỉ chữ thôi"}], p)
+check("strip_context leaves a message without a block alone", iac.strip_context("[xin chào]\n\nhi") == "[xin chào]\n\nhi")
+
+print()
+if _fails:
+    print(f"FAIL - test_inbox_agent_chat: {len(_fails)} check(s) failed")
+    sys.exit(1)
+print("OK - test_inbox_agent_chat: all pass")

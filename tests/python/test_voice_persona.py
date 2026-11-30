@@ -131,7 +131,7 @@ check("fast lane conf of a plain chat is unchanged",
 
 # The work a call hands off runs as the partner too, with the voice channel line.
 p = main._agent_chat_prompt("brain", "nguoi-viet", channel="voice", conv_sid=sid_agent)
-check("handed-off work: partner prompt with the call channel", "cuộc gọi thoại" in p and f"web:{sid_agent}" in p)
+check("handed-off work: partner prompt with the call channel", "in a voice call" in p and f"web:{sid_agent}" in p)
 check("partner chat prompt says who it is inside Javis",
       "cộng sự (trợ lý chuyên trách) trong Javis OS" in p and "KHÔNG tự nhận là" in p)
 

@@ -166,6 +166,12 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   Mỗi cột nhớ project đang chọn riêng, số đếm là của chính danh sách đó; khung chat của cộng sự hiện chip project ở thanh
   trên, cạnh nút mở cột phải. Lịch sử của quy trình thì không có project.
 - **Tiêu đề nhóm trong danh sách không được giống một dòng mục** (30/11, bảng chọn kênh Chatbot: "không nhìn thấy đâu là tiêu đề kênh"). Tiêu đề là một dải nền nhạt có khoảng trống phía trên, tên đậm kèm số mục; ô tích "chọn cả nhóm" ở mép phải, còn ô tích của từng mục ở mép trái.
+- **Hội thoại bình luận mang tên khách, như Pancake** (30/11, kèm ảnh Pancake: "tên của hội thoại bình luận cũng phải là
+  tên của khách"). Mỗi bình luận hiện tên người viết; dưới bình luận là hàng nút **Trả lời** và **Nhắn riêng**, luôn hiện.
+  Nhắn riêng mở chat riêng với khách, không ghi vào hội thoại bình luận.
+- **Bàn với cộng sự ngay cạnh việc đang làm** (30/11, trang Hội thoại: "thêm 1 khung chat ấn sang thì sang được chat
+  với agent"). Cột phải có hai tab ở chỗ tiêu đề cũ (Thông tin, Bàn với Agent) và một nút mở nhanh ở đầu cuộc chat; tab
+  chat rộng hơn tab thông tin. Thứ Agent đề xuất (tin gửi khách, bài học) là thẻ có nút, người bấm vẫn là chủ.
 - **Đặt chỗ theo việc:** thứ bấm nhiều ở trên, thứ nguy hiểm ở cuối. Khung viết bài, khung bình luận ghim ở chỗ dễ với.
 
 ## 6. Nút, icon, điều khiển

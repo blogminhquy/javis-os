@@ -8,8 +8,11 @@ Guarded, in order of what would hurt most if it broke:
      never to a made-up Messenger id.
   2. It answers the newest customer comment that has not had one yet; Meta allows one per comment, so once every
      comment in the thread had one the route refuses with `already_sent` instead of calling Meta.
-  3. It is recorded twice: in the comment thread (marked with the comment it answered) and in the Messenger chat it
-     opens, keyed by the id Meta returns, so the commenter's answer lands in that chat.
+  3. It is recorded in the Messenger chat it opens, keyed by the id Meta returns, so the commenter's answer lands in
+     that chat. Since 2026-11-30 it is NOT written into the comment thread (owner: a private message opens the private
+     chat, it does not go into the comment conversation); the comment is marked instead, and its "Message privately"
+     button finds that chat (GET /private-chat).
+  3b. A comment thread is named after its customer (Pancake style), and Reply on one comment answers under it.
   4. Only a Facebook comment thread can send one; an ordinary chat is refused.
   5. Removing a Messenger account tells Meta to stop sending the Page's events, and the Page is removed even when
      Meta does not answer. Other channels never call Meta.
@@ -88,14 +91,24 @@ check("the text goes as a Messenger message, not a comment",
       SENT[0][1].get("message") == {"text": "Chào chị, em gửi giá ạ"} and "/comments" not in SENT[0][0], SENT)
 msgs = conversations.tin_nhan(conv)
 mine = [m for m in msgs if m.get("sender_type") == "human"]
-check("recorded in the comment thread, marked with the comment it answered",
-      len(mine) == 1 and mine[0]["metadata"].get("private_reply_to") == "555_101", mine)
+check("not written into the comment thread", not mine, mine)
+marked = [m for m in msgs if m.get("external_message_id") == "555_101"][0]["metadata"]
 dm = conversations.conversation_id_of("messenger", aid, "PSID-77")
+check("the comment it answered is marked, with the private chat it opened",
+      marked.get("private_sent") is True and marked.get("private_dm") == dm, marked)
 check("the Messenger chat it opens is in the inbox, keyed by the id Meta returned",
       dm and j.get("dm_conversation_id") == dm, (dm, j.get("dm_conversation_id")))
 dmc = conversations.chi_tiet(dm) or {}
 check("that chat is named after the commenter", dmc.get("title") == "Chị Lan", dmc.get("title"))
 check("and holds the message", [m["text"] for m in conversations.tin_nhan(dm)] == ["Chào chị, em gửi giá ạ"])
+
+r = cl.get(f"/conversations/{conv}/private-chat", params={"comment_id": "555_101"})
+check("Message privately on that comment opens the private chat",
+      r.status_code == 200 and r.json().get("dm_conversation_id") == dm and not r.json().get("can_send"), r.json())
+r = cl.get(f"/conversations/{conv}/private-chat", params={"comment_id": "555_100"})
+check("a comment without one yet can still send its first private message",
+      r.json().get("dm_conversation_id") == 0 and r.json().get("can_send") is True and r.json().get("name") == "Chị Lan",
+      r.json())
 
 SENT.clear()
 r = cl.post(f"/conversations/{conv}/private-reply", data={"text": "Thêm một tin"})
@@ -123,6 +136,34 @@ dm_conv = comment("mid.1", "Chào shop", chat="PSID-88")
 SENT.clear()
 r = cl.post(f"/conversations/{dm_conv}/private-reply", data={"text": "x"})
 check("an ordinary chat is refused", r.status_code == 400 and r.json().get("code") == "not_comment" and not SENT, r.json())
+
+# ============================================================
+# 3b. Names and Reply under one comment
+# ============================================================
+c1 = conversations.chi_tiet(conv) or {}
+check("a comment thread is named after its customer, the post name kept aside",
+      c1.get("title") == "Chị Lan" and c1.get("thread_title") == "Bình luận: Áo", (c1.get("title"), c1.get("thread_title")))
+row = [x for x in conversations.danh_sach(limit=50) if x.get("id") == conv]
+check("the inbox list shows the customer's name too", row and row[0].get("title") == "Chị Lan", row)
+cl.post(f"/conversations/{conv}/rename", data={"name": "Khách áo size M"})
+check("a name the owner gave the thread stays", (conversations.chi_tiet(conv) or {}).get("title") == "Khách áo size M")
+r2 = conversations.ghi_su_kien({"channel": "messenger", "account_id": aid, "account_name": "Shop",
+                                "external_chat_id": "cmt:555_100", "chat_type": "private", "chat_title": "Bình luận: Áo",
+                                "sender_type": "customer", "sender_id": "888", "sender_name": "Anh Tú",
+                                "text": "Mình cũng hỏi giá", "external_message_id": "555_102"})
+reply_mid = r2["message_id"]
+SENT.clear()
+r = cl.post(f"/conversations/{conv}/reply", data={"text": "Dạ anh Tú, giá 210k ạ", "reply_to": str(reply_mid)})
+check("Reply on one comment answers under that comment",
+      r.status_code == 200 and SENT and SENT[0][0] == "555_102/comments", (r.json(), SENT))
+last = conversations.tin_nhan(conv)[-1]
+check("and the answer remembers whom it replied to",
+      last["metadata"].get("reply_to_comment") == "555_102" and last["metadata"].get("reply_to_name") == "Anh Tú",
+      last["metadata"])
+SENT.clear()
+r = cl.post(f"/conversations/{conv}/reply", data={"text": "Cả nhà inbox shop nhé"})
+check("without Reply the answer goes under the thread's top comment",
+      r.status_code == 200 and SENT and SENT[0][0] == "555_100/comments", SENT)
 
 # ============================================================
 # 5. Disconnect

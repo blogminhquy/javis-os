@@ -67,23 +67,24 @@ check("rows: tags on a third line only when there are some; the nick in the tool
 const vt = CV.slice(CV.indexOf("  function veThread() {"), CV.indexOf("  // The phone's \"who replies\" sheet"));
 check("head: the name with its tags (three, then +N) and a Tag button that opens Info with the tag picker",
   /F\.tagChips\(c\.tags, 3\)/.test(vt) && /class="ib-htag-add"/.test(vt) &&
-  /\.ib-htag-add"\)\.onclick = function \(\) \{ _tagPop = true; _tagEdit = 0; _tagErr = ""; setInfo\(true\); \};/.test(vt));
+  /\.ib-htag-add"\)\.onclick = function \(\) \{ _tagPop = true; _tagEdit = 0; _tagErr = ""; _infoTab = "info"; setInfo\(true\); \};/.test(vt));
 check("head: channel, nick, group and the chat's message count under the name", /window\.t\("sess\.msgs", \{ count: soTin \}\)/.test(vt) &&
   /c\.message_count \|\| item\.message_count/.test(vt));
 check("head: the modes and the chip only when the A.I. may answer here; Info is an icon button with a spoken label",
-  /\(threeModes \? '<span class="ib-hmode"/.test(vt) && /class="s-btn-ghost ib-info-btn" aria-expanded="' \+ infoOpen\(\) \+ '" aria-label="'/.test(vt));
+  /\(threeModes \? '<span class="ib-hmode"/.test(vt) &&
+  /class="s-btn-ghost ib-info-btn" aria-expanded="' \+ \(infoOpen\(\) && _infoTab !== "agent"\) \+ '" aria-label="'/.test(vt));
 check("the head's tags follow every tag change made in Info", /function veTagRow\(\) \{\s*paintHeadTags\(\);/.test(CV) &&
   /F\.tagChips\(_conv\.tags, 3\)/.test(fn("function paintHeadTags() {")));
 check("sheet: the chip opens it; a mode goes through setWho, Customer info opens Info; Escape closes it",
   /chip\.onclick = function \(\) \{ setSheet\(true\); \};/.test(vt) && /if \(b\.classList\.contains\("ib-mso"\)\) setWho\(c, b\.dataset\.m\);/.test(vt) &&
-  /else if \(b\.classList\.contains\("ib-mso-info"\)\) setInfo\(true\);/.test(vt) && /if \(_msheet\) \{ setSheet\(false\); return; \}/.test(CV));
+  /else if \(b\.classList\.contains\("ib-mso-info"\)\) \{ _infoTab = "info"; setInfo\(true\); \}/.test(vt) && /if \(_msheet\) \{ setSheet\(false\); return; \}/.test(CV));
 check("sheet: survives the 5-second redraw, drawn again from _msheet", /'<div class="ib-msheet"' \+ \(_msheet && threeModes \? "" : " hidden"\)/.test(vt));
 check("closing the chat on a phone also closes Info and the sheet", /_infoN = false; _msheet = false;/.test(fn("function dongThread() {")));
 
 // ---- 5. messages and composer ----
 const tin = fn("function renderMessage(t) {");
 check("who and when go under the bubble; a private chat's customer is not named again", tin.indexOf('class="ht-bubble"') < tin.indexOf('class="ht-msg-h"') &&
-  /if \(side === "khach" && _conv && _conv\.chat_type !== "group"\) who = "";/.test(tin));
+  /if \(side === "khach" && _conv && _conv\.chat_type !== "group" && !cmtThread\) who = "";/.test(tin));
 const comp = fn("function veCompose(c) {");
 check("composer: one card; the draft (or the 'A.I. is writing' box in its place) sits on top of the box inside it",
   /'<div class="ib-cbox">' \+\s*\(writing && V \? V\.workingHtml\(aiWorkView\(\), ic\) : draft && V \? V\.draftHtml/.test(comp) && /has-draft/.test(comp));

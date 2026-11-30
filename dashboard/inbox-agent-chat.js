@@ -1,0 +1,357 @@
+/* inbox-agent-chat.js - the "Bàn với Agent" tab of the Conversations page's right panel (owner, 2026-11-30).
+
+   The owner, looking at a customer's chat, talks to the agent the chatbot speaks as: asks how to handle the customer,
+   has it write a message, teaches it a rule. Approved on an HTML mockup the same day (tabs "Thông tin | Bàn với Agent"
+   where the panel title was, a quick button in the chat head, a wider panel for this tab, reply and rule cards).
+
+   Server: server/inbox_agent_chat.py (GET/POST /conversations/<id>/agent-chat, .../reply, .../rule). conversations.js
+   owns the panel and its tabs and calls `JavisInboxAgent.mount(el, conv, deps)` to draw this tab's body into `el`;
+   the state of each discussion (messages, the turn running, what is typed) lives here per conversation, so the
+   5-second redraw of the chat and switching tabs never lose it.
+
+   The composer follows the shared chat box rules (docs/quy-uoc-dev.md "Khung chat"): the `.ib-cin textarea` box, so
+   chat-list.js continues numbered lists; Enter as the main chat (JavisActs.enterSends); the mic through JavisDictate. */
+(function () {
+  "use strict";
+
+  var S = {};                // conversation id -> { loaded, loading, agent, reason, messages, busy, stage, start, typed, err }
+  var STAGES = { read: "ib.aiw_read", think: "ib.aiw_think", tool: "ib.aiw_tool", write: "ib.aiw_write" };
+  var QUICK = [["ib.ag_q1", "ib.ag_q1_t"], ["ib.ag_q2", "ib.ag_q2_t"], ["ib.ag_q3", "ib.ag_q3_t"], ["ib.ag_q4", "", "ib.ag_q4_fill"]];
+  var D = null;              // the deps of the last mount (helpers from conversations.js)
+  var tick = null;
+
+  function t(k, p) { return window.t ? window.t(k, p) : k; }
+  // The agent's face: the icon its bot carries, else the A.I. sparkles (no robot icon in the inbox, owner's rule).
+  function agentIc(id) {
+    var a = st(id).agent, n = a && a.bot_icon;
+    return D.ic(n && (!window.Icons || !window.Icons.has || window.Icons.has(n)) ? n : "sparkles");
+  }
+  function st(id) { return S[id] || (S[id] = { id: id, loaded: false, loading: false, messages: [], busy: false, typed: "" }); }
+  function el() { return D && D.host ? D.host() : null; }
+  function pane(id) { var h = el(); return h ? h.querySelector('.ag-pane[data-conv="' + id + '"]') : null; }
+
+  // ---------------------------------------------------------------- drawing
+  function mount(box, c, deps) {
+    D = deps;
+    var s = st(c.id);
+    box.setAttribute("data-conv", String(c.id));
+    box.innerHTML =
+      '<div class="ag-head"></div>' +
+      '<div class="ag-msgs" aria-live="polite"></div>' +
+      '<div class="ag-chips" role="group" aria-label="' + D.esc(t("ib.ag_quick")) + '">' + QUICK.map(function (q, i) {
+        return '<button type="button" class="ag-qc" data-q="' + i + '">' + D.esc(t(q[0])) + '</button>';
+      }).join("") + '</div>' +
+      '<div class="ag-compose"><div class="ib-cbox"><div class="ib-cin">' +
+        '<textarea rows="1" placeholder="' + D.esc(t("ib.ag_ph")) + '" aria-label="' + D.esc(t("ib.ag_ph")) + '"></textarea>' +
+        '<button type="button" class="s-btn-ghost ib-mic ag-mic" title="' + D.esc(t("ib.mic")) + '" aria-label="' + D.esc(t("ib.mic")) + '">' + D.ic("mic") + '</button>' +
+        '<button type="button" class="s-btn ht-send ib-icon-btn ag-send" title="' + D.esc(t("ht.gui")) + '" aria-label="' + D.esc(t("ht.gui")) + '">' + D.ic("send") + '</button>' +
+      '</div></div></div>' +
+      '<div class="ag-foot">' + D.ic("lock") + '<span>' + D.esc(t("ib.ag_foot")) + '</span></div>';
+    paintHead(c);
+    paintMsgs(c.id);
+    wire(box, c);
+    if (!s.loaded && !s.loading) load(c);
+  }
+
+  function paintHead(c) {
+    var p = pane(c.id);
+    if (!p) return;
+    var s = st(c.id), a = s.agent, h = p.querySelector(".ag-head");
+    var n = Math.min(Number(c.message_count) || 0, 30);     // the turn carries the last 30 messages (CONTEXT_MESSAGES)
+    var J = window.JavisInfo;
+    h.innerHTML =
+      '<span class="ag-ava">' + agentIc(c.id) + '</span>' +
+      '<span class="ag-tt"><b>' + D.esc(a ? a.name : (s.loaded ? t("ib.ag_tab") : t("common.loading"))) + '</b>' +
+        (a ? '<small>' + D.esc(t("ib.ag_sub", { bot: a.bot_name || c.bot_name || "" })) + '</small>' : "") + '</span>' +
+      (J ? J.btn(t("info.more")) : "") +
+      (a && s.sid ? '<button type="button" class="s-btn-ghost ag-ws" title="' + D.esc(t("ib.ag_open_ws")) + '" aria-label="' + D.esc(t("ib.ag_open_ws")) + '">' +
+        D.ic("external-link") + '</button>' : "") +
+      (J ? J.body(D.esc(t("ib.ag_info"))) : "") +
+      (a ? '<div class="ag-ctx">' + D.ic("circle-check") + '<span>' + D.esc(t("ib.ag_ctx", { n: n })) + '</span></div>' : "");
+    var ws = h.querySelector(".ag-ws");
+    if (ws) ws.onclick = function () { openPartners(a.slug, s.sid); };
+  }
+
+  function partHtml(part, i, mi, c) {
+    if (part.type === "reply") {
+      return '<div class="ag-card ag-reply" data-mi="' + mi + '" data-pi="' + i + '">' +
+        '<div class="ag-card-h">' + D.ic("reply") + '<span>' + D.esc(t("ib.ag_reply_h")) + '</span></div>' +
+        '<p class="ag-q">' + D.esc(part.text) + '</p>' +
+        '<div class="ag-acts"><button type="button" class="s-btn ag-use">' + D.ic("arrow-left") + '<span>' + D.esc(t("ib.ag_use")) + '</span></button>' +
+        '<button type="button" class="s-btn-ghost ag-copy">' + D.ic("copy") + '<span>' + D.esc(t("ib.ag_copy")) + '</span></button></div></div>';
+    }
+    if (part.type === "rule") {
+      var name = "ag-sc-" + c.id + "-" + mi + "-" + i;
+      var body;
+      if (part.state === "saved") {
+        body = '<div class="ag-saved">' + D.ic("circle-check") + '<span>' + D.esc(part.where === "one" ? t("ib.ag_saved_one")
+          : t("ib.ag_saved_all", { name: (st(c.id).agent || {}).name || "Agent" })) + '</span>' +
+          '<button type="button" class="ag-link ag-undo">' + D.esc(t("ib.ag_undo")) + '</button></div>';
+      } else if (part.state === "dropped") {
+        body = '<div class="ag-saved off"><span>' + D.esc(t("ib.ag_dropped")) + '</span>' +
+          '<button type="button" class="ag-link ag-undo">' + D.esc(t("ib.ag_undo")) + '</button></div>';
+      } else {
+        body = '<fieldset class="ag-scope"><legend>' + D.esc(t("ib.ag_scope")) + '</legend>' +
+          '<label><input type="radio" name="' + name + '" value="all" checked><span><b>' + D.esc(t("ib.ag_all")) + '</b><small>' +
+            D.esc(t("ib.ag_all_d")) + '</small></span></label>' +
+          '<label><input type="radio" name="' + name + '" value="one"><span><b>' + D.esc(t("ib.ag_one")) + '</b><small>' +
+            D.esc(t("ib.ag_one_d")) + '</small></span></label></fieldset>' +
+          '<div class="ag-acts"><button type="button" class="s-btn ag-save">' + D.ic("check") + '<span>' + D.esc(t("ib.ag_save")) + '</span></button>' +
+          '<button type="button" class="s-btn-ghost ag-drop"><span>' + D.esc(t("ib.ag_drop")) + '</span></button></div>';
+      }
+      return '<div class="ag-card ag-rule" data-mi="' + mi + '" data-pi="' + i + '">' +
+        '<div class="ag-card-h">' + D.ic("lightbulb") + '<span>' + D.esc(t("ib.ag_rule_h")) + '</span></div>' +
+        '<p class="ag-q">' + D.esc(part.text) + '</p>' + body + '</div>';
+    }
+    var html;
+    try { html = window.mdToHtml ? window.mdToHtml(part.text || "", "") : D.esc(part.text || ""); } catch (e) { html = D.esc(part.text || ""); }
+    return '<div class="ag-text">' + html + '</div>';
+  }
+
+  function msgHtml(m, mi, c) {
+    if (m.role === "user") {
+      return '<div class="ag-m me"><div class="ag-bub">' + D.esc(m.text) + '</div>' +
+        (m.ts ? '<time>' + D.esc(D.time(m.ts)) + '</time>' : "") + '</div>';
+    }
+    var a = st(c.id).agent || {};
+    var parts = m.parts && m.parts.length ? m.parts : [{ type: "text", text: m.text || "" }];
+    return '<div class="ag-m ag">' +
+      '<div class="ag-who"><span class="ag-ava sm">' + agentIc(c.id) + '</span><b>' + D.esc(a.name || "Agent") + '</b>' +
+        (m.ts ? '<time>' + D.esc(D.time(m.ts)) + '</time>' : "") + '</div>' +
+      '<div class="ag-body">' + parts.map(function (p, i) { return partHtml(p, i, mi, c); }).join("") + '</div></div>';
+  }
+
+  function workHtml(s) {
+    var secs = Math.max(0, Math.floor((Date.now() - (s.start || Date.now())) / 1000));
+    return '<div class="ag-m ag ag-work"><div class="ag-who"><span class="ag-ava sm">' + agentIc(s.id) + '</span><b>' +
+      D.esc((s.agent || {}).name || "Agent") + '</b></div><div class="ag-body ag-working"><span class="ag-dots"><i></i><i></i><i></i></span>' +
+      '<span>' + D.esc(t(STAGES[s.stage] || "ib.aiw_read")) + '</span><small>' + D.esc(t("ib.aiw_secs", { n: secs })) + '</small></div></div>';
+  }
+
+  function paintMsgs(id) {
+    var p = pane(id);
+    if (!p) return;
+    var s = st(id), c = D.conv(id) || { id: id };
+    var box = p.querySelector(".ag-msgs");
+    var atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    var html;
+    if (!s.loaded) html = '<div class="ag-empty">' + D.esc(t("common.loading")) + '</div>';
+    else if (s.reason) html = '<div class="ag-empty">' + D.esc(t(s.reason === "no_bot" ? "ib.ag_no_bot" : "ib.ag_no_agent",
+      { bot: c.bot_name || "" })) + '</div>';
+    else if (!s.messages.length && !s.busy) html = '<div class="ag-empty">' + D.ic("messages-square") + '<span>' + D.esc(t("ib.ag_empty")) + '</span></div>';
+    else html = s.messages.map(function (m, i) { return msgHtml(m, i, c); }).join("");
+    if (s.busy) html += workHtml(s);
+    if (s.err) html += '<div class="ag-err">' + D.ic("triangle-alert") + '<span>' + D.esc(t("ib.ag_err", { err: s.err })) + '</span></div>';
+    box.innerHTML = html;
+    if (atEnd || s.busy) box.scrollTop = box.scrollHeight;
+    var off = !!s.reason || !s.loaded;
+    p.querySelectorAll(".ag-qc, .ag-send, .ag-mic").forEach(function (b) { b.disabled = off || (s.busy && !b.classList.contains("ag-mic")); });
+    var ta = p.querySelector(".ib-cin textarea");
+    if (ta) ta.disabled = off;
+  }
+
+  function paintWork(id) {
+    var p = pane(id), s = st(id);
+    var w = p && p.querySelector(".ag-work");
+    if (!w || !s.busy) return;
+    w.outerHTML = workHtml(s);
+  }
+
+  // ---------------------------------------------------------------- talking to the server
+  async function load(c) {
+    var s = st(c.id);
+    s.loading = true;
+    try {
+      var d = await D.api("/conversations/" + c.id + "/agent-chat");
+      s.agent = d.agent || null;
+      s.reason = d.agent ? "" : (d.reason || "no_agent");
+      s.sid = d.session_id || "";
+      if (!s.busy) s.messages = d.messages || [];
+      if (d.busy && !s.busy) { s.busy = true; s.stage = "think"; s.start = Date.now(); startTick(); pollWhileBusy(c); }
+    } catch (e) {
+      s.err = e.message;
+    }
+    s.loaded = true; s.loading = false;
+    paintHead(c);
+    paintMsgs(c.id);
+  }
+
+  // A turn started before this page loaded (or in another tab): read again until it is done.
+  function pollWhileBusy(c) {
+    setTimeout(async function () {
+      var s = st(c.id);
+      try {
+        var d = await D.api("/conversations/" + c.id + "/agent-chat");
+        if (!d.busy) { s.busy = false; s.messages = d.messages || s.messages; s.sid = d.session_id || s.sid; stopTick(); paintMsgs(c.id); return; }
+      } catch (e) { /* try again */ }
+      pollWhileBusy(c);
+    }, 4000);
+  }
+
+  async function send(c, text) {
+    var s = st(c.id);
+    var words = String(text || "").trim();
+    if (!words || s.busy || s.reason) return;
+    s.err = "";
+    s.messages.push({ role: "user", text: words, ts: Date.now() / 1000 });
+    s.busy = true; s.stage = "read"; s.start = Date.now(); s.typed = "";
+    var p = pane(c.id), ta = p && p.querySelector(".ib-cin textarea");
+    if (ta) { ta.value = ""; grow(ta); }
+    startTick();
+    paintMsgs(c.id);
+    var res = { status: 0, body: {} };
+    try {
+      var r = await fetch("/conversations/" + c.id + "/agent-chat", { method: "POST", body: D.fd({ text: words, stream: "1" }) });
+      res = await D.readStream(r, function (ev) {
+        if (ev.type === "stage" && ev.stage) { s.stage = String(ev.stage); paintWork(c.id); }
+      });
+    } catch (e) { res = { status: 0, body: { error: e.message } }; }
+    s.busy = false;
+    stopTick();
+    var b = res.body || {};
+    if (res.status === 200 && b.ok && b.message) {
+      s.messages.push(b.message);
+      if (b.session_id && !s.sid) { s.sid = b.session_id; paintHead(c); }
+    } else {
+      s.err = b.error || t(res.lost ? "ib.aiw_lost" : "cb.loi_ma", { ma: res.status });
+    }
+    paintMsgs(c.id);
+  }
+
+  async function useReply(c, text) {
+    try {
+      await D.api("/conversations/" + c.id + "/agent-chat/reply", { method: "POST", body: D.fd({ text: text }) });
+    } catch (e) { D.toast(t("ib.ag_err", { err: e.message })); return; }
+    D.toast(t("ib.ag_used"));
+    D.onDraft(c);
+  }
+
+  async function ruleAct(c, mi, pi, action, where) {
+    var s = st(c.id), m = s.messages[mi], part = m && m.parts && m.parts[pi];
+    if (!part) return;
+    var d;
+    try {
+      d = await D.api("/conversations/" + c.id + "/agent-chat/rule",
+        { method: "POST", body: D.fd({ text: part.text, action: action, where: where || "all" }) });
+    } catch (e) { D.toast(t("ib.ag_err", { err: e.message })); return; }
+    // The same rule may stand in several answers: every card of it follows.
+    s.messages.forEach(function (x) {
+      (x.parts || []).forEach(function (q) { if (q.type === "rule" && q.key === d.key) { q.state = d.state; q.where = d.where; } });
+    });
+    paintMsgs(c.id);
+    if (action === "save") D.toast(t(d.where === "one" ? "ib.ag_saved_one" : "ib.ag_saved_all", { name: (s.agent || {}).name || "Agent" }));
+    if (where === "one" || action === "undo") D.onProfile(c);
+  }
+
+  function openPartners(slug, sid) {
+    var go = function () {
+      if (window.JavisWorkspace && window.JavisWorkspace.openCommand) { window.JavisWorkspace.openCommand("agent", slug, sid); return true; }
+      return false;
+    };
+    if (go()) return;
+    if (window.JavisNapCham) window.JavisNapCham.goi("congviec", go);
+  }
+
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); D.toast(t("ib.ag_copied")); } catch (e) {
+      if (D.copyText && await D.copyText(text)) D.toast(t("ib.ag_copied"));
+    }
+  }
+
+  // ---------------------------------------------------------------- the composer
+  function grow(ta) { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 200) + "px"; }
+
+  function wire(box, c) {
+    var s = st(c.id);
+    var ta = box.querySelector(".ib-cin textarea");
+    ta.value = s.typed || "";
+    if (ta.value) grow(ta);
+    var A = window.JavisActs, composing = A ? A.trackComposition(ta) : function () { return false; };
+    ta.onkeydown = function (e) {
+      var go = A ? A.enterSends(e, composing()) : e.key === "Enter" && !e.shiftKey && !e.isComposing;
+      if (go) { e.preventDefault(); send(c, ta.value); }
+    };
+    ta.oninput = function () { s.typed = ta.value; grow(ta); };
+    box.querySelector(".ag-send").onclick = function () { send(c, ta.value); };
+    box.querySelector(".ag-mic").onclick = function () { mic(c, ta, box.querySelector(".ag-mic")); };
+    box.querySelectorAll(".ag-qc").forEach(function (b) {
+      b.onclick = function () {
+        var q = QUICK[Number(b.getAttribute("data-q")) || 0];
+        if (q[2]) {
+          ta.value = t(q[2]); s.typed = ta.value; grow(ta); ta.focus();
+          try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* ignore */ }
+          return;
+        }
+        send(c, t(q[1]));
+      };
+    });
+    box.querySelector(".ag-msgs").onclick = function (e) {
+      var b = e.target && e.target.closest && e.target.closest("button");
+      var card = b && b.closest(".ag-card");
+      if (!card) return;
+      var mi = Number(card.getAttribute("data-mi")), pi = Number(card.getAttribute("data-pi"));
+      var part = ((st(c.id).messages[mi] || {}).parts || [])[pi];
+      if (!part) return;
+      if (b.classList.contains("ag-use")) useReply(c, part.text);
+      else if (b.classList.contains("ag-copy")) copy(part.text);
+      else if (b.classList.contains("ag-save")) {
+        var pick = card.querySelector("input[type=radio]:checked");
+        ruleAct(c, mi, pi, "save", pick ? pick.value : "all");
+      } else if (b.classList.contains("ag-drop")) ruleAct(c, mi, pi, "drop");
+      else if (b.classList.contains("ag-undo")) ruleAct(c, mi, pi, "undo");
+    };
+  }
+
+  var dict = null;
+  function mic(c, ta, btn) {
+    var Dc = window.JavisDictate;
+    if (!Dc) { D.toast(t("dict.unsupported")); return; }
+    if (dict) { try { dict.stop(); } catch (e) { /* ignore */ } return; }
+    var base = ta.value, heard = "";
+    var live = !(Dc.isPhoneUA && Dc.isPhoneUA());
+    var d = Dc.create({
+      context: function () {
+        var m = pane(c.id);
+        return Dc.recentMessages && m ? Dc.recentMessages(m.querySelector(".ag-msgs"), ".ag-bub, .ag-text", 4) : [];
+      },
+      onText: function (text, final) {
+        heard = String(text || "");
+        if (live && !final) { ta.value = Dc.joinText(base, heard); grow(ta); }
+      },
+      onState: function (state) {
+        btn.classList.toggle("is-rec", state !== "idle");
+        btn.innerHTML = D.ic(state === "idle" ? "mic" : "square");
+        if (state !== "idle") return;
+        dict = null;
+        if (heard) { ta.value = Dc.joinText(base, heard); st(c.id).typed = ta.value; grow(ta); }
+        try { ta.focus(); } catch (e) { /* ignore */ }
+      },
+      onError: function (code) { D.toast(t(code === "denied" ? "dict.denied" : code === "unsupported" ? "dict.unsupported" : "dict.failed")); }
+    });
+    dict = d;
+    d.start();
+  }
+
+  function startTick() {
+    if (tick) return;
+    tick = setInterval(function () {
+      var busy = false;
+      Object.keys(S).forEach(function (id) { if (S[id].busy) { busy = true; paintWork(id); } });
+      if (!busy) stopTick();
+    }, 1000);
+  }
+  function stopTick() {
+    var any = Object.keys(S).some(function (id) { return S[id].busy; });
+    if (!any && tick) { clearInterval(tick); tick = null; }
+  }
+
+  // The customer chat moved on (a new message): the count in the head follows, nothing else is redrawn.
+  function refresh(c) {
+    var p = pane(c.id);
+    if (p && st(c.id).loaded) paintHead(c);
+  }
+
+  window.JavisInboxAgent = { mount: mount, refresh: refresh, has: function (id) { return !!pane(id); },
+    // for tests
+    _state: function (id) { return st(id); } };
+})();

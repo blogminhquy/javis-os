@@ -159,7 +159,7 @@ run = FakeClaude.runs[-1] if FakeClaude.runs else {}
 sp = run.get("system_prompt") or ""
 check("agent turn: the agent's role body is the prompt", "APPRAISER ROLE BODY" in sp and "JAVIS MAIN PROMPT" not in sp,
       sp[:200])
-check("agent turn: the closing channel line names Telegram", "qua Telegram" in sp, sp[-400:])
+check("agent turn: the closing channel line names Telegram", "with your owner on Telegram" in sp, sp[-400:])
 check("agent turn: runs on the agent's model", run.get("model") == "sonnet", run.get("model"))
 check("agent turn: the mention is stripped from what the agent receives",
       "@TEST" not in str(run.get("prompt")) and "đánh giá giúp bản đề xuất" in str(run.get("prompt")), run.get("prompt"))

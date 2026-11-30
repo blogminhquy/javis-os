@@ -57,6 +57,9 @@ KENH_BOT = ("bot:",)
 # Nhóm chat team: phiên chung của nhóm (`team:<id>`) và mạch engine riêng của từng thành viên (`teammate:<id>:<mã>`).
 # Chúng thuộc trang Nhóm, không hiện ở lịch sử trang Trò chuyện.
 KENH_TEAM = ("team:", "teammate:")
+# The owner's talk with a bot's agent about one customer (`inbox@<slug>`, 2026-11-30): it lives in the side panel of the
+# Conversations page and in that agent's history, not in the Chat page's list.
+INBOX_AGENT_CHANNELS = ("inbox@",)
 
 # Chats whose replies the owner reads on the dashboard (2026-11-06, red unread dot in every history list). A chat
 # from Telegram, Zalo or a customer bot was read where it happened, so it never shows as unread here.
@@ -1662,7 +1665,7 @@ class SessionStore:
                 where.append("s.channel IN (%s)" % ",".join("?" * len(chs)))
             params += chs
         else:
-            for tien_to in KENH_CONG_SU + KENH_BOT + KENH_TEAM:
+            for tien_to in KENH_CONG_SU + KENH_BOT + KENH_TEAM + INBOX_AGENT_CHANNELS:
                 where.append("s.channel NOT LIKE ?")
                 params.append(tien_to + "%")
         where_sql = ("WHERE " + " AND ".join(where)) if where else ""

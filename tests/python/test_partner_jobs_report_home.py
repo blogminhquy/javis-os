@@ -255,7 +255,7 @@ check("a post that takes no chat still gets the notice", posts[-1][1] == "<old>"
 
 # ── 5. host wiring, read from the source (importing main is slow and needs every dependency) ──
 main_src = (SERVER / "main.py").read_text(encoding="utf-8")
-check("agent chat prompt states its web:<id>", "Phiên chat này là `web:{conv_sid}`" in main_src)
+check("agent chat prompt states its web:<id>", "This chat is `web:{conv_sid}`" in main_src)
 check("dashboard turn stamps the assistant of the session",
       '_luot_turn["assistant"] = _session_assistant(conv_sid, brain, store.get_session)' in main_src)
 check("incident post routes to the job's chat", "await _notify_owner(chat, text, kind=\"report\", source=\"incident\""

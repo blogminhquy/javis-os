@@ -78,7 +78,7 @@ check("bat/tat ghi theo tung tai khoan kenh qua API chung /channels/accounts",
 check("khong doan gi theo id kenh: logo va nhan lay tu danh sach server (khong con nhanh zalo_personal)",
       !SRC.includes('"zalo_personal"') && SRC.includes("k.logo"));
 check("tra loi khach tu Hop thu qua /reply, chi khi kenh co nang luc",
-      SRC.includes('"/reply", { method: "POST", body: fd({ text: txt })') &&
+      SRC.includes('"/reply", { method: "POST", body: fd(rep ? { text: txt, reply_to: rep.mid } : { text: txt })') &&
       SRC.includes('nangLuc(c.channel, "tra_loi_tu_javis")'));
 check("bon tab Hoi thoai | Bot | Kenh | Thong ke (Chatbot v5), tab Bot uy quyen cho chatbots.js",
       /TABS = \["inbox", "bot", "kenh", "thongke"\]/.test(SRC) && SRC.includes("window.JavisChatbots.render"));
