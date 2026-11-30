@@ -137,6 +137,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 FAKE = r'''#!/usr/bin/env python3
 import os, sys, time
+if sys.argv[1:] == ["--version"]:   # 2026-11-30: every sign-in first checks the CLI is new enough
+    print("2.1.332 (Claude Code)"); sys.exit(0)
 if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
     print("token leaked into setup-token"); sys.exit(3)
 url = "https://claude.ai/oauth/authorize?Extra42"
