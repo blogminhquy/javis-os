@@ -322,6 +322,11 @@
 .ag-ava svg { width: 21px; height: 21px; }
 .ag-ava.sm { width: 24px; height: 24px; border-radius: 7px; }
 .ag-ava.sm svg { width: 15px; height: 15px; }
+/* The agent's own face (2026-11-30, agentFace): its avatar from the Partners page fills the box, no tinted tile. Small
+   faces beside each answer stand still, as the Tasks page's. */
+.ag-ava.is-face { background: none; border-radius: 0; }
+.ag-ava.is-face .agent-avatar svg { width: 100%; height: 100%; }
+.ag-ava.sm.is-face .aa-eyes { animation: none; }
 .ag-tt { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
 .ag-head .info-i { flex: none; }
 .ag-tt b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

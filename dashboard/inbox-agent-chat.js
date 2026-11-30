@@ -21,10 +21,21 @@
   var tick = null;
 
   function t(k, p) { return window.t ? window.t(k, p) : k; }
-  // The agent's face: the icon its bot carries, else the A.I. sparkles (no robot icon in the inbox, owner's rule).
-  function agentIc(id) {
-    var a = st(id).agent, n = a && a.bot_icon;
-    return D.ic(n && (!window.Icons || !window.Icons.has || window.Icons.has(n)) ? n : "sparkles");
+  // The agent's face (2026-11-30): the avatar picked on its card on the Partners page, drawn by JavisAvatar (the Javis
+  // shape and colours, or the uploaded picture), so the panel shows the agent the owner talks to rather than its bot's
+  // icon. Until the agent is known, or without the drawer, the bot's icon or the A.I. sparkles (no robot icon in the
+  // inbox, owner's rule). `size` 38 for the head, 24 beside each answer.
+  function agentFace(id, size) {
+    var a = st(id).agent, A = window.JavisAvatar, sm = size < 30 ? " sm" : "";
+    if (a && a.slug && A && A.html) {
+      try {
+        return '<span class="ag-ava is-face' + sm + '" aria-hidden="true">' +
+          A.html({ slug: a.slug, avatar: a.avatar || undefined }, size, "idle") + '</span>';
+      } catch (e) { /* the icon below */ }
+    }
+    var n = a && a.bot_icon;
+    return '<span class="ag-ava' + sm + '" aria-hidden="true">' +
+      D.ic(n && (!window.Icons || !window.Icons.has || window.Icons.has(n)) ? n : "sparkles") + '</span>';
   }
   function st(id) { return S[id] || (S[id] = { id: id, loaded: false, loading: false, messages: [], busy: false, typed: "" }); }
   function el() { return D && D.host ? D.host() : null; }
@@ -50,7 +61,9 @@
     paintHead(c);
     paintMsgs(c.id);
     wire(box, c);
-    if (!s.loaded && !s.loading) load(c);
+    // Read again on every opening, not once per visit: the agent's name and face follow a change made on the Partners
+    // page meanwhile. What was drawn stays on screen until the answer comes.
+    if (!s.loading) load(c);
   }
 
   function paintHead(c) {
@@ -59,8 +72,8 @@
     var s = st(c.id), a = s.agent, h = p.querySelector(".ag-head");
     var n = Math.min(Number(c.message_count) || 0, 30);     // the turn carries the last 30 messages (CONTEXT_MESSAGES)
     var J = window.JavisInfo;
-    h.innerHTML =
-      '<span class="ag-ava">' + agentIc(c.id) + '</span>' +
+    var html =
+      agentFace(c.id, 38) +
       '<span class="ag-tt"><b>' + D.esc(a ? a.name : (s.loaded ? t("ib.ag_tab") : t("common.loading"))) + '</b>' +
         (a ? '<small>' + D.esc(t("ib.ag_sub", { bot: a.bot_name || c.bot_name || "" })) + '</small>' : "") + '</span>' +
       (J ? J.btn(t("info.more")) : "") +
@@ -68,6 +81,9 @@
         D.ic("external-link") + '</button>' : "") +
       (J ? J.body(D.esc(t("ib.ag_info"))) : "") +
       (a ? '<div class="ag-ctx">' + D.ic("circle-check") + '<span>' + D.esc(t("ib.ag_ctx", { n: n })) + '</span></div>' : "");
+    // The chat's 5-second redraw calls this each time: an unchanged head stays as it is, so the agent's face keeps
+    // its blink and an open (i) stays open.
+    if (h._drawn !== html) { h._drawn = html; h.innerHTML = html; }
     var ws = h.querySelector(".ag-ws");
     if (ws) ws.onclick = function () { openPartners(a.slug, s.sid); };
   }
@@ -116,16 +132,17 @@
     var a = st(c.id).agent || {};
     var parts = m.parts && m.parts.length ? m.parts : [{ type: "text", text: m.text || "" }];
     return '<div class="ag-m ag">' +
-      '<div class="ag-who"><span class="ag-ava sm">' + agentIc(c.id) + '</span><b>' + D.esc(a.name || "Agent") + '</b>' +
+      '<div class="ag-who">' + agentFace(c.id, 24) + '<b>' + D.esc(a.name || "Agent") + '</b>' +
         (m.ts ? '<time>' + D.esc(D.time(m.ts)) + '</time>' : "") + '</div>' +
       '<div class="ag-body">' + parts.map(function (p, i) { return partHtml(p, i, mi, c); }).join("") + '</div></div>';
   }
 
+  function workStage(s) { return t(STAGES[s.stage] || "ib.aiw_read"); }
+  function workSecs(s) { return t("ib.aiw_secs", { n: Math.max(0, Math.floor((Date.now() - (s.start || Date.now())) / 1000)) }); }
   function workHtml(s) {
-    var secs = Math.max(0, Math.floor((Date.now() - (s.start || Date.now())) / 1000));
-    return '<div class="ag-m ag ag-work"><div class="ag-who"><span class="ag-ava sm">' + agentIc(s.id) + '</span><b>' +
+    return '<div class="ag-m ag ag-work"><div class="ag-who">' + agentFace(s.id, 24) + '<b>' +
       D.esc((s.agent || {}).name || "Agent") + '</b></div><div class="ag-body ag-working"><span class="ag-dots"><i></i><i></i><i></i></span>' +
-      '<span>' + D.esc(t(STAGES[s.stage] || "ib.aiw_read")) + '</span><small>' + D.esc(t("ib.aiw_secs", { n: secs })) + '</small></div></div>';
+      '<span class="ag-stage">' + D.esc(workStage(s)) + '</span><small>' + D.esc(workSecs(s)) + '</small></div></div>';
   }
 
   function paintMsgs(id) {
@@ -150,11 +167,15 @@
     if (ta) ta.disabled = off;
   }
 
+  // Every second while a turn runs: only the stage and the seconds change, the face and the dots keep moving.
   function paintWork(id) {
     var p = pane(id), s = st(id);
     var w = p && p.querySelector(".ag-work");
     if (!w || !s.busy) return;
-    w.outerHTML = workHtml(s);
+    var stage = w.querySelector(".ag-stage"), secs = w.querySelector(".ag-working small");
+    if (!stage || !secs) { w.outerHTML = workHtml(s); return; }
+    stage.textContent = workStage(s);
+    secs.textContent = workSecs(s);
   }
 
   // ---------------------------------------------------------------- talking to the server

@@ -110,7 +110,7 @@ Hai điều nên biết:
 
 ## Bàn với Agent (từ 30/11/2026)
 
-Đang xem một khách mà muốn hỏi cách xử lý, nhờ soạn tin, hay dạy bot: bấm **nút hai khung chat** ở đầu cuộc chat (cạnh nút ⓘ), hoặc tab **Bàn với Agent** ở cột phải. Đây là cuộc trò chuyện riêng giữa bạn và Agent đứng sau bot của cuộc chat, về đúng khách này. **Khách không thấy gì.**
+Đang xem một khách mà muốn hỏi cách xử lý, nhờ soạn tin, hay dạy bot: bấm **nút hai khung chat** ở đầu cuộc chat (cạnh nút ⓘ), hoặc tab **Bàn với Agent** ở cột phải. Đây là cuộc trò chuyện riêng giữa bạn và Agent đứng sau bot của cuộc chat, về đúng khách này. **Khách không thấy gì.** Đầu khung và cạnh mỗi câu trả lời là avatar của chính Agent đó (hình đã chọn hoặc ảnh tự tải lên ở trang Cộng sự), nên nhìn là biết đang bàn với ai.
 
 - **Agent đã đọc sẵn** 30 tin gần nhất với khách, hồ sơ khách và các quy tắc bạn đã dạy; tài liệu thì Agent tự mở khi cần. Bạn hỏi thẳng, không phải dán lại tin nào.
 - **Tin gửi khách**: Agent soạn thì tin hiện thành một thẻ. Bấm **Đưa vào ô trả lời** là tin nằm sẵn trong ô trả lời như một bản Javis soạn; bạn sửa nếu cần rồi bấm Gửi. Agent không tự gửi gì cho khách.

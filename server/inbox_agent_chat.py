@@ -39,6 +39,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+import agent_avatar
 import agent_lessons as AL
 import chatbot_store
 import conversations
@@ -92,8 +93,10 @@ def wire(deps: Deps) -> None:
 # ---------------------------------------------------------------- the agent of a chat
 
 def agent_of(conv: dict) -> dict:
-    """The agent behind the bot of conversation `conv`: {"ok": True, "brain", "root", "slug", "name", "bot_name",
-    "bot_icon"}, or {"ok": False, "code": "no_bot" | "no_agent"}."""
+    """The agent behind the bot of conversation `conv`: {"ok": True, "brain", "root", "slug", "name", "avatar",
+    "bot_name", "bot_icon"}, or {"ok": False, "code": "no_bot" | "no_agent"}. `avatar` is the face picked on the agent's
+    card (agent_avatar.for_agent: the Javis shape and colours, or the uploaded picture), so the panel shows the agent
+    itself rather than its bot's icon."""
     bot = chatbot_store.get_bot(str((conv or {}).get("bot_id") or "")) if (conv or {}).get("bot_id") else None
     if not bot:
         return {"ok": False, "code": "no_bot"}
@@ -112,6 +115,7 @@ def agent_of(conv: dict) -> dict:
         return {"ok": False, "code": "no_agent", "bot_name": str(bot.get("name") or "")}
     meta = f[0] if isinstance(f, (tuple, list)) and f and isinstance(f[0], dict) else {}
     return {"ok": True, "brain": brain, "root": root, "slug": slug, "name": str(meta.get("name") or slug),
+            "avatar": agent_avatar.for_agent(meta, slug),
             "bot_name": str(bot.get("name") or ""), "bot_icon": str(bot.get("icon") or "")}
 
 
@@ -330,8 +334,8 @@ def _same_agent(st: dict, agent: dict) -> bool:
 def _agent_view(agent: dict) -> Optional[dict]:
     if not agent.get("ok"):
         return None
-    return {"slug": agent["slug"], "name": agent["name"], "brain": agent["brain"], "bot_name": agent["bot_name"],
-            "bot_icon": agent["bot_icon"]}
+    return {"slug": agent["slug"], "name": agent["name"], "brain": agent["brain"], "avatar": agent.get("avatar"),
+            "bot_name": agent["bot_name"], "bot_icon": agent["bot_icon"]}
 
 
 def _stage(line: Any) -> str:
