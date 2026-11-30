@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.672.0] - 2026-11-30
+### Thêm mới
+- **Cộng sự làm được nhiều project.** Tab Lịch sử của mỗi cộng sự có thanh project y như trang Trò chuyện: lọc, tạo, ghim, đổi tên, sắp xếp, chuyển cuộc chat vào project.
+- **Chat mới rơi đúng project đang chọn.** Cộng sự giữ vai và giọng của mình, đồng thời nhận hướng dẫn, tài liệu, repo GitHub và phần đã học của project ngay từ tin đầu. Chip tên project hiện trên khung chat, bấm vào mở khung Hướng dẫn và Tài liệu.
+### Cải thiện
+- **Số đếm cạnh mỗi project là của đúng danh sách đang xem.** Trang Trò chuyện chỉ đếm chat của Javis, lịch sử cộng sự chỉ đếm chat của cộng sự đó. Mỗi nơi nhớ project đã chọn riêng.
+- **Dễ nhìn hơn.** Bảng chọn kênh ở trang Chatbot dùng đúng logo Zalo, mỗi kênh có dải tiêu đề riêng tách khỏi danh sách nick. Trên điện thoại, nút mục lục ≡ của cộng sự nằm cùng hàng với tên, không còn đè lên tin nhắn đầu.
+
 ## [0.671.6] - 2026-11-30
 ### Sửa lỗi
 - **Cài Javis trên Windows không còn dừng ở bước 4 với lỗi "Failed building wheel for cryptography".** Thư viện cryptography giờ chỉ có bản dựng sẵn cho Python 64-bit, nên máy có sẵn Python 32-bit hay bản ARM thì bước cài thư viện luôn hỏng, chạy lại Setup cũng vậy. Setup nay chỉ nhận Python 64-bit: máy chỉ có bản khác thì cài thêm Python 3.12 64-bit riêng cho Javis (bản cũ để nguyên), và tự dựng lại thư mục `.venv` hỏng từ lần cài trước. Cài thư viện, cả lúc cập nhật, cũng ưu tiên bản dựng sẵn.
