@@ -14,7 +14,8 @@
 (function () {
   "use strict";
 
-  var S = {};                // conversation id -> { loaded, loading, agent, reason, messages, busy, stage, start, typed, err }
+  var S = {};                // conversation id -> { loaded, loading, agent, reason, messages, busy, stage, start, typed, err,
+                             //   edits: {reply card key -> the owner's words}, sending: the key of the card going out }
   var STAGES = { read: "ib.aiw_read", think: "ib.aiw_think", tool: "ib.aiw_tool", write: "ib.aiw_write" };
   var QUICK = [["ib.ag_q1", "ib.ag_q1_t"], ["ib.ag_q2", "ib.ag_q2_t"], ["ib.ag_q3", "ib.ag_q3_t"], ["ib.ag_q4", "", "ib.ag_q4_fill"]];
   var D = null;              // the deps of the last mount (helpers from conversations.js)
@@ -37,7 +38,7 @@
     return '<span class="ag-ava' + sm + '" aria-hidden="true">' +
       D.ic(n && (!window.Icons || !window.Icons.has || window.Icons.has(n)) ? n : "sparkles") + '</span>';
   }
-  function st(id) { return S[id] || (S[id] = { id: id, loaded: false, loading: false, messages: [], busy: false, typed: "" }); }
+  function st(id) { return S[id] || (S[id] = { id: id, loaded: false, loading: false, messages: [], busy: false, typed: "", edits: {}, sending: "" }); }
   function el() { return D && D.host ? D.host() : null; }
   function pane(id) { var h = el(); return h ? h.querySelector('.ag-pane[data-conv="' + id + '"]') : null; }
 
@@ -90,10 +91,23 @@
 
   function partHtml(part, i, mi, c) {
     if (part.type === "reply") {
-      return '<div class="ag-card ag-reply" data-mi="' + mi + '" data-pi="' + i + '">' +
-        '<div class="ag-card-h">' + D.ic("reply") + '<span>' + D.esc(t("ib.ag_reply_h")) + '</span></div>' +
-        '<p class="ag-q">' + D.esc(part.text) + '</p>' +
-        '<div class="ag-acts"><button type="button" class="s-btn ag-use">' + D.ic("arrow-left") + '<span>' + D.esc(t("ib.ag_use")) + '</span></button>' +
+      // The message for the customer (2026-11-30, second pass): edited right in the card and sent from it, no detour
+      // through the reply box. Once sent the card stays, faded, with the words that went out and a "Sent" mark.
+      var s0 = st(c.id), k = part.key || "", sent = part.state === "sent";
+      var head = '<div class="ag-card-h">' + D.ic("reply") + '<span>' + D.esc(t("ib.ag_reply_h")) + '</span></div>';
+      if (sent) {
+        return '<div class="ag-card ag-reply sent" data-mi="' + mi + '" data-pi="' + i + '">' + head +
+          '<p class="ag-q">' + D.esc(part.sent_text || part.text) + '</p>' +
+          '<div class="ag-sent">' + D.ic("circle-check") + '<span>' + D.esc(t("ib.ag_sent")) +
+            (part.sent_at ? ' · ' + D.esc(D.time(part.sent_at)) : "") + '</span></div></div>';
+      }
+      var words = k && s0.edits && s0.edits[k] != null ? s0.edits[k] : part.text;
+      var going = !!(k && s0.sending === k);
+      return '<div class="ag-card ag-reply" data-mi="' + mi + '" data-pi="' + i + '">' + head +
+        '<textarea class="ag-q ag-edit" rows="2" aria-label="' + D.esc(t("ib.ag_edit")) + '"' + (going ? " disabled" : "") + '>' +
+          D.esc(words) + '</textarea>' +
+        '<div class="ag-acts"><button type="button" class="s-btn ag-sendc"' + (going || !k ? " disabled" : "") + '>' +
+          (going ? D.ic("loader", { cls: "ic-spin" }) : D.ic("send")) + '<span>' + D.esc(t(going ? "ib.ag_sending" : "ib.ag_send")) + '</span></button>' +
         '<button type="button" class="s-btn-ghost ag-copy">' + D.ic("copy") + '<span>' + D.esc(t("ib.ag_copy")) + '</span></button></div></div>';
     }
     if (part.type === "rule") {
@@ -160,6 +174,7 @@
     if (s.busy) html += workHtml(s);
     if (s.err) html += '<div class="ag-err">' + D.ic("triangle-alert") + '<span>' + D.esc(t("ib.ag_err", { err: s.err })) + '</span></div>';
     box.innerHTML = html;
+    box.querySelectorAll(".ag-edit").forEach(grow);
     if (atEnd || s.busy) box.scrollTop = box.scrollHeight;
     var off = !!s.reason || !s.loaded;
     p.querySelectorAll(".ag-qc, .ag-send, .ag-mic").forEach(function (b) { b.disabled = off || (s.busy && !b.classList.contains("ag-mic")); });
@@ -239,12 +254,34 @@
     paintMsgs(c.id);
   }
 
-  async function useReply(c, text) {
+  // A reply card's Send: the words in the card go to the customer through the inbox's own Send; every card of the same
+  // proposal turns into its sent form. A refusal (already sent elsewhere) reloads the discussion to show the truth.
+  async function sendCard(c, mi, pi, text) {
+    var s = st(c.id), part = ((s.messages[mi] || {}).parts || [])[pi];
+    var words = String(text || "").trim();
+    if (!part || !part.key || !words || s.sending) return;
+    s.sending = part.key;
+    paintMsgs(c.id);
+    var d;
     try {
-      await D.api("/conversations/" + c.id + "/agent-chat/reply", { method: "POST", body: D.fd({ text: text }) });
-    } catch (e) { D.toast(t("ib.ag_err", { err: e.message })); return; }
-    D.toast(t("ib.ag_used"));
-    D.onDraft(c);
+      d = await D.api("/conversations/" + c.id + "/agent-chat/send", { method: "POST", body: D.fd({ text: words, key: part.key }) });
+    } catch (e) {
+      s.sending = "";
+      paintMsgs(c.id);
+      D.toast(t("ib.ag_err", { err: e.message }));
+      load(c);
+      return;
+    }
+    s.sending = "";
+    s.messages.forEach(function (x) {
+      (x.parts || []).forEach(function (q) {
+        if (q.type === "reply" && q.key === d.key) { q.state = "sent"; q.sent_text = d.sent_text; q.sent_at = d.sent_at; }
+      });
+    });
+    delete s.edits[d.key];
+    paintMsgs(c.id);
+    D.toast(t(d.tiep_quan ? "ib.ag_sent_took" : "ib.ag_sent"));
+    if (D.onSent) D.onSent(c);
   }
 
   async function ruleAct(c, mi, pi, action, where) {
@@ -306,15 +343,27 @@
         send(c, t(q[1]));
       };
     });
-    box.querySelector(".ag-msgs").onclick = function (e) {
+    var msgs = box.querySelector(".ag-msgs");
+    // What the owner types in a reply card is kept per card, so a redraw (a new answer, a reload) never loses it.
+    msgs.oninput = function (e) {
+      var ed = e.target;
+      if (!ed || !ed.classList || !ed.classList.contains("ag-edit")) return;
+      var card = ed.closest(".ag-card");
+      var part = card && ((st(c.id).messages[Number(card.getAttribute("data-mi"))] || {}).parts || [])[Number(card.getAttribute("data-pi"))];
+      if (part && part.key) st(c.id).edits[part.key] = ed.value;
+      grow(ed);
+    };
+    msgs.onclick = function (e) {
       var b = e.target && e.target.closest && e.target.closest("button");
       var card = b && b.closest(".ag-card");
       if (!card) return;
       var mi = Number(card.getAttribute("data-mi")), pi = Number(card.getAttribute("data-pi"));
       var part = ((st(c.id).messages[mi] || {}).parts || [])[pi];
       if (!part) return;
-      if (b.classList.contains("ag-use")) useReply(c, part.text);
-      else if (b.classList.contains("ag-copy")) copy(part.text);
+      var ed = card.querySelector(".ag-edit");
+      var words = ed ? ed.value : part.text;
+      if (b.classList.contains("ag-sendc")) sendCard(c, mi, pi, words);
+      else if (b.classList.contains("ag-copy")) copy(words);
       else if (b.classList.contains("ag-save")) {
         var pick = card.querySelector("input[type=radio]:checked");
         ruleAct(c, mi, pi, "save", pick ? pick.value : "all");

@@ -67,7 +67,7 @@ check("rows: tags on a third line only when there are some; the nick in the tool
 const vt = CV.slice(CV.indexOf("  function veThread() {"), CV.indexOf("  // The phone's \"who replies\" sheet"));
 check("head: the name with its tags (three, then +N) and a Tag button that opens Info with the tag picker",
   /F\.tagChips\(c\.tags, 3\)/.test(vt) && /class="ib-htag-add"/.test(vt) &&
-  /\.ib-htag-add"\)\.onclick = function \(\) \{ _tagPop = true; _tagEdit = 0; _tagErr = ""; _infoTab = "info"; setInfo\(true\); \};/.test(vt));
+  /var tagAdd = box\.querySelector\("\.ib-htag-add"\);\s*if \(tagAdd\) tagAdd\.onclick = function \(\) \{ _tagPop = true; _tagEdit = 0; _tagErr = ""; _infoTab = "info"; setInfo\(true\); \};/.test(vt));
 check("head: channel, nick, group and the chat's message count under the name", /window\.t\("sess\.msgs", \{ count: soTin \}\)/.test(vt) &&
   /c\.message_count \|\| item\.message_count/.test(vt));
 check("head: the modes and the chip only when the A.I. may answer here; Info is an icon button with a spoken label",

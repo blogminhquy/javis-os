@@ -60,12 +60,12 @@ Từ 30/11/2026, cũng giống Pancake:
 - **Hội thoại mang tên khách** đã viết bình luận gốc (bài viết vẫn hiện ở thẻ trên đầu cuộc chat). Bạn tự đổi tên thì giữ tên bạn đặt. Facebook không gửi kèm tên thì Javis tự đọc tên người bình luận bằng quyền của Trang.
 - **Mỗi bình luận hiện tên người viết**, và dưới mỗi bình luận có hai nút:
   - **Trả lời**: ô nhập ghi rõ đang trả lời ai, câu gửi đi nằm ngay dưới đúng bình luận đó. Instagram chỉ cho trả lời dưới bình luận gốc nên Javis gắn `@tên` của người đó vào đầu câu.
-  - **Nhắn riêng**: mở chat Messenger (hoặc tin nhắn Instagram) riêng với người đó. Chưa có chat riêng thì ô nhập chuyển sang nhắn riêng cho người đó; gửi xong là mở luôn chat riêng vừa tạo. Tin nhắn riêng không còn ghi chung vào hội thoại bình luận. Một khách vừa bình luận vừa nhắn riêng thì có hai hội thoại: một cho bình luận, một cho tin nhắn riêng.
+  - **Nhắn riêng**: mở chat Messenger (hoặc tin nhắn Instagram) riêng với người đó, tách hẳn khỏi hội thoại bình luận. Chưa có chat riêng thì khung chat vẫn chuyển sang chat riêng với người đó, ghi rõ **chưa nhắn riêng** (cả bạn lẫn A.I.), kèm ô gõ tin đầu tiên; mũi tên ở đầu khung đưa bạn về bình luận. Gửi xong là mở luôn chat riêng vừa tạo. Một khách vừa bình luận vừa nhắn riêng thì có hai hội thoại: một cho bình luận, một cho tin nhắn riêng.
 
 Mỗi Fanpage chọn một trong ba cách, ở form kết nối hoặc trong danh sách Fanpage đã nối:
 
 - **Hiện ở Hộp thư, bạn trả lời** (mặc định): bình luận vào Hộp thư, bot không tự trả lời. Bấm nhờ bot soạn câu trả lời vẫn được như mọi hội thoại khác.
-- **Bot tự trả lời công khai**: bot trả lời như tin nhắn, nhưng được dặn rằng câu trả lời ai cũng đọc được nên ngắn gọn, không nêu thông tin riêng, cần thì mời khách nhắn tin cho Page.
+- **Bot tự trả lời công khai**: bot trả lời như tin nhắn, nhưng được dặn rằng câu trả lời ai cũng đọc được nên ngắn gọn, không nêu thông tin riêng, cần thì mời khách nhắn tin cho Page. Bot không tự nhắn riêng được, nên cũng được dặn không bao giờ nói là đã nhắn riêng hay đã gửi gì qua Messenger.
 - **Tắt**: bỏ qua bình luận.
 
 Bình luận cần thêm quyền `pages_read_user_content` và `pages_manage_engagement` (nút Đăng nhập Facebook tự xin). Bảng kiểm tra có dòng **Nhận bình luận Trang**: vàng là còn thiếu quyền hoặc Trang chưa gửi bình luận sang Javis, bấm Đăng nhập Facebook lại rồi **Sửa tự động**. Thiếu quyền bình luận thì tin nhắn Messenger vẫn chạy bình thường.

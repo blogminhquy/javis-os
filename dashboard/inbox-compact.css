@@ -471,7 +471,22 @@ button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: po
   border: 1px dashed var(--border); background: none; color: var(--text3); font: inherit; font-size: 13px; cursor: pointer; }
 .ht-priv-open span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ht-priv-open b { color: var(--accent-ink); font-weight: 600; flex: none; }
+/* "Message privately" with no private chat yet (2026-11-30, privateViewHtml): the chat pane is the private chat with
+   that person, the comment it answers on top, then the empty chat saying nothing was sent privately yet. */
+.ht-priv-from { align-self: center; display: flex; align-items: center; gap: 8px; max-width: 100%; box-sizing: border-box;
+  padding: 8px 14px; border-radius: 12px; background: var(--surface-2); color: var(--text2); font-size: 14px; }
+.ht-priv-from svg, .ht-priv-from .kenh-logo { width: 16px; height: 16px; flex: none; }
+.ht-priv-from span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ht-priv-from i { color: var(--text3); }
+.ht-priv-empty { margin: auto 0; }
+.ht-priv-empty span { max-width: 420px; line-height: 1.5; }
+.ht-priv-empty svg { width: 30px; height: 30px; opacity: 1; }
+.ht-priv-head .info-i { flex: none; }
+/* Its back arrow leads to the comment thread, so it shows on every width (the chat head's arrow is a phone's only). */
+.ib-v5 .ht-priv-head .ht-back { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 40px;
+  height: 40px; padding: 0; border: 0; background: none; }
 @media (max-width: 900px) {
+  .ht-priv-from { font-size: 16px; }
   .ht-cmt-act { min-height: 36px; font-size: 15px; padding: 4px 12px; }
   .ht-cmt-target, .ht-priv-open { font-size: 15px; }
   .ht-cmt-x { width: 40px; height: 40px; }
@@ -496,6 +511,7 @@ button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: po
   .ag-tt b { font-size: 15px; }
   .ag-tt small, .ag-ctx, .ag-who b, .ag-card-h, .ag-scope span, .ag-saved, .ag-err, .ag-working, .ag-qc,
   .ag-acts .s-btn, .ag-acts .s-btn-ghost, .ag-scope legend { font-size: 14px; }
-  .ag-text, .ag-bub, .ag-q { font-size: 15px; }
+  .ag-text, .ag-bub, .ag-q, .ag-edit { font-size: 15px; }
+  .ag-sent { font-size: 14px; }
   .ag-m time, .ag-working small, .ag-scope small, .ag-foot { font-size: 12.5px; }
 }
