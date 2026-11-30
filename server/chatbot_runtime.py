@@ -52,6 +52,7 @@ import chatbot_reply_policy_store
 import chatbot_store
 import chatbot_tu_dong
 import conversations
+import customer_avatar
 import delivery_ledger
 import limit_learner
 import localefmt
@@ -607,6 +608,9 @@ def build_bot_prompt(bot: dict) -> str:
     hs = (bot or {}).get("_customer_profile")
     if hs:
         phan.append(_CUSTOMER_PROFILE.format(khoi=hs))
+    # What the customer's profile picture suggests about how to address them (2026-11-30, customer_avatar.py).
+    if (bot or {}).get("_avatar_hint"):
+        phan.append(customer_avatar.prompt_block(str(bot["_avatar_hint"])))
     if (bot or {}).get("_ad_context"):
         phan.append(str(bot["_ad_context"]))
     # Per-chat exception (0.172.0). LAST on purpose: the personal Zalo paragraph above says to stay silent on family
@@ -973,6 +977,22 @@ def customer_profile(cfg: dict, meta: dict) -> str:
         return _PROFILE_TAG_RE.sub(" ", text).strip()[:CUSTOMER_PROFILE_MAX]
     except Exception as e:      # noqa: BLE001 - no profile is better than no answer
         print(f"[chatbot customer profile] {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
+
+
+async def avatar_hint(cfg: dict, meta: dict) -> str:
+    """What the profile picture of the person in this PRIVATE chat suggests about addressing them (customer_avatar.py),
+    or "". A group never gets one. Waits at most `customer_avatar.WAIT_S`; never raises."""
+    m = meta or {}
+    try:
+        if _rp_is_group(m) or not m.get("chat_id"):
+            return ""
+        account_id, channel = _tai_khoan_cua(cfg or {}, m)
+        root = Path(_deps["brain_root"](cfg["brain"]))
+        return await customer_avatar.hint_for_turn(channel, account_id, str(m["chat_id"]), str(m.get("user_avatar") or ""),
+                                                   root)
+    except Exception as e:      # noqa: BLE001 - no guess is better than no answer
+        print(f"[chatbot avatar hint] {type(e).__name__}: {e}", file=sys.stderr)
         return ""
 
 
@@ -2386,6 +2406,8 @@ def record_customer_message(cfg: dict, meta: dict, text: str) -> None:
             cfg, meta, sender_type="customer",
             sender_id=str(meta.get("user_id") or meta.get("username") or ""),
             sender_name=meta.get("user_name") or meta.get("username") or "",
+            # The profile picture link when the channel gave one (2026-11-30, customer_avatar.py).
+            sender_avatar=meta.get("user_avatar") or "",
             message_type=conversations.loai_tin_tu_chu(text), text=text,
             external_message_id=str(meta.get("message_id") or ""),
             metadata={"username": meta.get("username") or ""},
@@ -2798,6 +2820,9 @@ def _make_answer_fn(bot_id: str):
                   file=sys.stderr)
             return {"text": "", "files": [], "im_lang": True}
         _compose_started(on_compose)
+        # The look at the customer's profile picture (customer_avatar.py) runs while the documents are searched, so a
+        # new customer's first reply rarely waits for it.
+        avatar_task = asyncio.ensure_future(avatar_hint(cfg, meta))
 
         # Tra tài liệu TRƯỚC rồi nhét vào prompt, thay vì trông vào việc model tự chịu mở file.
         # Lượt Tự đánh giá đã tra ở trên rồi, dùng lại kết quả đó chứ không quét đĩa lần hai.
@@ -2813,6 +2838,7 @@ def _make_answer_fn(bot_id: str):
         cfg["_zalo_labels"] = list((meta or {}).get("zalo_labels") or [])
         cfg["_ngu_canh_nhom"] = ngu_canh_nhom(meta, kenh_luot, aid_luot)
         cfg["_customer_profile"] = customer_profile(cfg, meta)
+        cfg["_avatar_hint"] = await avatar_task
         cfg["_chat_rules"] = chat_rules(cfg, meta)
         cfg["_ad_context"] = ad_context(cfg, meta)
         cfg["_ngu_canh_plugin"] = await plugin_context(cfg, meta or {}, kenh_luot, aid_luot)
@@ -3244,6 +3270,7 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
         cfg["_kenh_luot"], cfg["_tu_dong"] = kenh, False
         cfg["_ngu_canh_nhom"] = ngu_canh_nhom(meta, kenh, _aid)
         cfg["_customer_profile"] = customer_profile(cfg, meta)
+        cfg["_avatar_hint"] = await avatar_hint(cfg, meta)
         cfg["_chat_rules"] = chat_rules(cfg, meta)
         cfg["_ad_context"] = ad_context(cfg, meta)
         text_engine = text

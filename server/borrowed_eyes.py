@@ -121,22 +121,20 @@ async def _one_look(stream_fn: StreamFn, prov: str, model: str, messages: list) 
     return (text, "") if text else ("", errors[0] if errors else "không trả lời gì")
 
 
-async def describe(paths: List[str], caption: str, cands: List[Tuple[str, str, str]], stream_fn: StreamFn,
-                   timeout_s: float = PER_LOOK_TIMEOUT_S) -> dict:
-    """Ask each candidate in turn to describe the photos. `{ok, text, who}` on the first answer, `{ok: False, errors}` when
-    none could. `who` names the brain that looked ("openai-oauth/gpt-5.5"), for the log and the bot card."""
+async def ask(paths: List[str], instructions: str, prompt: str, cands: List[Tuple[str, str, str]], stream_fn: StreamFn,
+              timeout_s: float = PER_LOOK_TIMEOUT_S, max_chars: int = MAX_DESCRIPTION_CHARS) -> dict:
+    """One question about some images, asked of each candidate in turn (`describe` below, and the look at a customer's
+    profile picture in customer_avatar.py). `{ok, text, who}` on the first answer, `{ok: False, errors}` when none
+    could. `who` names the brain that looked ("openai-oauth/gpt-5.5"), for the log and the bot card."""
     paths = [str(p) for p in (paths or [])][:vision_input.MAX_IMAGES]
     if not paths:
         return {"ok": False, "errors": ["không có ảnh"]}
-    hit = cached(paths)
-    if hit:
-        return {"ok": True, "text": hit[0], "who": hit[1], "cached": True}
-    parts = vision_input.user_parts(build_prompt(caption, len(paths)), paths)
+    parts = vision_input.user_parts(prompt, paths)
     if not parts:
         return {"ok": False, "errors": ["không đọc được file ảnh"]}
     if not cands:
         return {"ok": False, "errors": ["không có bộ não nào khác nhìn được ảnh đang kết nối"]}
-    messages = [{"role": "system", "content": INSTRUCTIONS}, {"role": "user", "content": parts}]
+    messages = [{"role": "system", "content": instructions}, {"role": "user", "content": parts}]
     errors: List[str] = []
     for _label, prov, model in cands:
         who = f"{prov}/{model}" if model else prov
@@ -147,12 +145,27 @@ async def describe(paths: List[str], caption: str, cands: List[Tuple[str, str, s
         except Exception as e:      # noqa: BLE001 - one broken brain must not stop the next one from looking
             text, err = "", f"{type(e).__name__}: {e}"
         if text:
-            if len(text) > MAX_DESCRIPTION_CHARS:
-                text = text[:MAX_DESCRIPTION_CHARS] + " ..."
-            _remember(paths, text, who)
+            if len(text) > max_chars:
+                text = text[:max_chars] + " ..."
             return {"ok": True, "text": text, "who": who}
         errors.append(f"{who}: {str(err)[:160]}")
     return {"ok": False, "errors": errors}
+
+
+async def describe(paths: List[str], caption: str, cands: List[Tuple[str, str, str]], stream_fn: StreamFn,
+                   timeout_s: float = PER_LOOK_TIMEOUT_S) -> dict:
+    """Ask each candidate in turn to describe the photos. `{ok, text, who}` on the first answer, `{ok: False, errors}` when
+    none could. `who` names the brain that looked ("openai-oauth/gpt-5.5"), for the log and the bot card."""
+    paths = [str(p) for p in (paths or [])][:vision_input.MAX_IMAGES]
+    if not paths:
+        return {"ok": False, "errors": ["không có ảnh"]}
+    hit = cached(paths)
+    if hit:
+        return {"ok": True, "text": hit[0], "who": hit[1], "cached": True}
+    res = await ask(paths, INSTRUCTIONS, build_prompt(caption, len(paths)), cands, stream_fn, timeout_s)
+    if res.get("ok"):
+        _remember(paths, res["text"], res["who"])
+    return res
 
 
 def turn_text(text: str, description: str, count: int) -> str:
