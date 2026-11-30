@@ -3663,6 +3663,13 @@ body.ni-dragging, body.ni-dragging * { cursor: ew-resize !important; user-select
   font-weight: inherit;
 }
 .voice-input.has-cmd { position: relative; color: transparent; caret-color: var(--text); }
+/* 2026-11-30 (owner screenshot: the caret sat inside the chosen agent, not after it). A textarea and a div may
+   kern and join letters differently on Windows and macOS, so the mirror's line ran a few pixels longer than the real
+   one and the caret looked stuck inside the command. Both draw the same plain glyphs now: no kerning, no ligatures. */
+.voice-input.has-cmd, .ci-hl {
+  font-kerning: none; font-variant-ligatures: none; font-feature-settings: "kern" 0, "liga" 0, "calt" 0;
+  text-rendering: optimizeSpeed;
+}
 .voice-input.has-cmd::selection { color: transparent; background: color-mix(in srgb, var(--accent) 28%, transparent); }
 
 /* ===== Thanh MỤC TIÊU của /goal ngay trên khung nhập (chat-goal.js, 0.290.0) =====

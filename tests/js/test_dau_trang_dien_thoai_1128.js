@@ -72,9 +72,12 @@ for (const [k, icon, label] of [["lichsu", "history", "ws.tab_history"], ["viec"
     && btn.includes("title=\"' + " + name));
 }
 const narrow = mediaBodies(CCSS, 1060);
-check("màn hẹp: icon tab hiện lại", /\.ws-rtabs \.cside-tab svg\s*\{[^}]*display:\s*block/.test(narrow));
-check("màn hẹp: tab chưa chọn chỉ còn icon",
-  /\.ws-rtabs \.cside-tab:not\(\.active\) \.ws-rtab-lbl\s*\{\s*display:\s*none/.test(narrow));
+// 2026-11-30 (owner): the computer does the same as the phone, so these two rules hold at every width now.
+const wide = CCSS.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
+check("mọi độ rộng: icon tab luôn hiện", /\.ws-rtabs \.cside-tab svg\s*\{[^}]*display:\s*block/.test(wide)
+  && !/\.ws-rtabs \.cside-tab svg\s*\{\s*display:\s*none/.test(CCSS));
+check("mọi độ rộng: tab chưa chọn chỉ còn icon, tab đang chọn hiện tên",
+  /\.ws-rtabs \.cside-tab:not\(\.active\) \.ws-rtab-lbl\s*\{\s*display:\s*none/.test(wide));
 check("màn hẹp: nút X ghim góc trên phải, cùng hàng với tab",
   /\.ws-right > \.ws-panel-close\s*\{[^}]*position:\s*absolute/.test(narrow)
   && /\.ws-rtabs\s*\{[^}]*padding-right:/.test(narrow));

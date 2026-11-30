@@ -5340,7 +5340,7 @@
   "ajobs.loading": "Đang tải công việc...",
   "ajobs.load_err": "Chưa tải được công việc.",
   "ajobs.reload": "Thử lại",
-  "ajobs.empty": "Chưa có công việc nào. Bấm Giao việc, giao trong team, hoặc bật Auto để cộng sự tự làm tiếp mục tiêu.",
+  "ajobs.empty": "Chưa có công việc nào. Giao việc ngay trong khung chat, giao trong team, hoặc bật Auto để cộng sự tự làm tiếp mục tiêu.",
   "ajobs.live_title": "Đang làm trong chat",
   "ajobs.live_steps": "Đang trả lời, đã chạy {n} bước",
   "ajobs.live_thinking": "Đang suy nghĩ",

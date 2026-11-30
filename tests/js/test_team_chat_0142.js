@@ -141,7 +141,8 @@ const data = { ok: true, board: "off", max_workers: 2, errors: [],
 let jh = AJ.html(data, { name: "Minh" });
 check("bốn trạng thái có chip đếm: Đang làm, Đang chờ, Cần bạn, Đã xong", ["ajobs.b.running", "ajobs.b.waiting",
   "ajobs.b.needs_you", "ajobs.b.done"].every(function (k) { return jh.includes(vi[k]); }) && /<option value="waiting">[^<]*\(2\)<\/option>/.test(jh), jh);
-check("có nút Giao việc", jh.includes("aj-assign-open") && jh.includes(vi["ajobs.assign"]));
+// 2026-11-30 (owner): "bỏ luôn nút giao việc đi vì toàn giao ở khung chat".
+check("không còn nút Giao việc (giao trong khung chat)", !jh.includes("aj-assign-open"));
 check("Cần bạn đứng đầu, lý do hiện và đã escape", jh.indexOf('aj-sec-h">' + vi["ajobs.b.needs_you"]) < jh.indexOf('aj-sec-h">' + vi["ajobs.b.running"])
   && jh.includes("Trợ lý gặp lỗi &lt;b&gt;"), jh);
 check("nguồn nhóm có tên nhóm, vai trợ lý trong việc", jh.includes("Team Ra mắt &lt;x&gt;") && jh.includes(vi["ajobs.role.helper"])

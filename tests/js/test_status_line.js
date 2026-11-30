@@ -75,7 +75,7 @@ check("the pointer on a notice holds it", /addEventListener\("mouseenter", funct
 check("the X hides it early, a press opens it", /closest\("\[data-stl-x\]"\)\) \{ close\(\); return; \}/.test(sl) && /inbox\.openItem\(p\.items\[0\]\.id\)/.test(sl));
 check("a group opens the bell", /if \(p\.kind === "group"\) \{ if \(inbox\.open\) inbox\.open\(\); return; \}/.test(sl));
 check("the bell's count nods when a notice slides back", /function bumpBell\(\)/.test(sl) && /classList\.add\("bump"\)/.test(sl));
-check("nothing slides down while the bell is open", /if \(bellOpen\(\)\) return;/.test(sl));
+check("nothing slides down while the bell is open", /if \(bellOpen\(\)\) \{ markSeen\(fresh\); return; \}/.test(sl));
 
 // ---- owner, 30/11/2026: the line keeps the latest news until it is seen ----
 const unread = [
@@ -86,7 +86,7 @@ const unread = [
   { id: "chat", read: false, ts: 600, session_id: "open", title: "Chat on screen" },
 ];
 check("opening the app pins the newest unread notice", (SL.latestUnread(unread, 0, "open") || {}).id === "new");
-check("not one the owner already closed with the X", SL.latestUnread(unread, 300, "open") === null
+check("not one the owner has already seen", SL.latestUnread(unread, 300, "open") === null
   && (SL.latestUnread(unread, 99, "open") || {}).id === "new");
 check("no chat on screen: the chat's own result counts", (SL.latestUnread(unread, 0, "") || {}).id === "chat");
 check("the countdown runs only while the owner is here (tab on screen, window in front)",
@@ -95,8 +95,15 @@ check("the countdown runs only while the owner is here (tab on screen, window in
 check("nothing new slides down while away; it comes when the owner is back",
   /if \(\(showing && !showing\.pinned\) \|\| away\(\)\) return;/.test(sl)
   && /window\.addEventListener\("focus", presence\)/.test(sl) && /addEventListener\("visibilitychange"/.test(sl));
-check("a pinned notice has no countdown and leaves once read", /if \(!showing \|\| showing\.pinned\) return;/.test(sl)
+check("a pinned notice stays (no bar) and leaves once read", /if \(p\.pinned\) \{ p\.seen = true; return; \}/.test(sl)
   && /if \(!now \|\| now\.read \|\| now\.filtered \|\| now\.hidden\) hide\(true\);/.test(sl));
+// "Unread" means "not seen" (owner, 30/11/2026): its time on screen while the owner is here, the X, a press, the open bell.
+check("seen: its time ran out on screen", /function timeUp\(\) \{[\s\S]*?markSeen\(p\.items\);/.test(sl));
+check("seen: the X and a press", /function close\(\) \{\s*if \(showing\) markSeen\(showing\.items\);/.test(sl)
+  && /markSeen\(p\.items\);\s*hide\(true\);/.test(sl));
+check("seen: the open bell", /if \(bellOpen\(\)\) markSeen\(/.test(sl));
+check("seen is kept across reloads and a seen notice never comes back", /localStorage\.setItem\(SEEN_KEY/.test(sl)
+  && /latestUnread\(items, seenTs, viewingSid\(\)\)/.test(sl) && /!wasSeen\(x\)/.test(sl));
 check("the bell tells the line when something was read", /window\.JavisStatusLine\.sync\(\);/.test(noti));
 check("on a phone a pinned notice keeps to the middle, the menu and the bell stay reachable",
   /\.status-notice\.pinned \{ position: absolute; inset: 0;/.test(css) && /\.status-notice\.pinned \.stl-bar \{ display: none; \}/.test(css));
@@ -106,7 +113,6 @@ check("the filter menu scrolls inside the panel, which takes its full height whi
   /\.noti-menu \{[^}]*overflow-y: auto;/.test(css) && /\.notification-panel\.menu-open \{ min-height:/.test(css)
   && /classList\.toggle\("menu-open", !menu\.hidden\)/.test(bp) && /menu\.style\.maxHeight = Math\.floor\(room\)/.test(bp));
 check("the filter menu is as wide as the panel", /\.noti-menu \{[^}]*left: 14px; right: 14px;/.test(css));
-check("the X is remembered across reloads", /localStorage\.setItem\(DISMISS_KEY/.test(sl) && /function close\(\) \{\s*if \(showing\) dismiss\(showing\.items\);/.test(sl));
 check("the countdown asks the server once a minute", /fetch\("\/my-tasks\/next"/.test(sl) && /APPT_POLL_MS = 60000/.test(sl));
 
 check("the inbox tells the status line what it loaded", /new CustomEvent\("javis:inbox", \{ detail: \{ items: state\.thu \} \}\)/.test(noti));
