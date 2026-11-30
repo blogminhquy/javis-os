@@ -238,6 +238,8 @@ button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: po
 .ib-v5 .ib-kh .ib-rename:hover { color: var(--text); border-color: var(--border); }
 .ib-v5 .ib-kh small, .ib-v5 .ib-hint { font-size: 12.5px; }
 .ib-v5 .ib-notebox, .ib-v5 .ib-fld select { font-size: 14px; }
+/* Phone and email boxes: the panel's 14px on a computer; a phone keeps 16px (no zoom when the box takes the focus). */
+@media (min-width: 901px) { .ib-v5 .ib-ct-in, .ib-v5 .ib-at { font-size: 14px; } }
 .ib-v5 .ht-info .ht-tag, .ib-v5 .ht-info .ht-tag-add { font-size: 13px; }
 /* Block / Leave group / Delete at the foot of Info: the row menu's rows at the panel's own type scale. */
 .ib-v5 .ib-sec.ib-acts { padding: 6px; gap: 2px; }      /* 6 + the row's 8 = the 14px left edge of every other section */

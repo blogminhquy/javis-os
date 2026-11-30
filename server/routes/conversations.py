@@ -1318,6 +1318,15 @@ def register(app, deps: ConversationsDeps):
             return _404()
         return {"ok": True, "conversation": _detail_with_state(conv_id)}
 
+    @router.post("/conversations/{conv_id}/contact")
+    async def conversations_contact(conv_id: int, field: str = Form(...), value: str = Form("")):
+        """The owner edits the customer's phone (`field=phone`) or email (`field=email`) from the Info panel; an empty
+        value clears it. A value that is not a phone or an email is refused (400) and nothing changes."""
+        r = conversations.set_contact(conv_id, field, value)
+        if not r.get("ok"):
+            return _404() if r.get("code") == "not_found" else JSONResponse(r, status_code=400)
+        return {"ok": True, "phone": r["phone"], "email": r["email"], "conversation": _detail_with_state(conv_id)}
+
     @router.post("/conversations/{conv_id}/draft")
     async def conversations_draft(conv_id: int, action: str = Form(...), text: str = Form(""), learn: str = Form("")):
         """The A.I.'s waiting draft (Chatbot v5): `action=send` sends `text` (the owner may have edited it) as the bot's
