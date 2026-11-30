@@ -2602,6 +2602,7 @@
   "crender.img_gone_ten": "Không mở được ảnh: {ten}",
   "crender.img_gone_hint": "File có thể đã bị xoá, hoặc hội thoại này thuộc brain khác với brain đang chọn.",
   "crender.fm_title": "Thuộc tính",
+  "crender.table_scroll": "Cuộn ngang bảng",
   "crender.wl_miss": "Không tìm thấy note này trong vault",
   "crender.wl_err": "Không mở được note này - thử lại",
   "crender.lb_dl_title": "Tải ảnh về",

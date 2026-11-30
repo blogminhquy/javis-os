@@ -2822,6 +2822,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
   background: var(--accent-wash); border: 1px solid var(--accent-line); }
 .ht-bubble { padding: 8px 12px; border-radius: 14px; font-size: 14px; line-height: 1.5; color: var(--text);
   background: var(--surface-2); border: 1px solid var(--hairline); white-space: pre-wrap; word-break: break-word; }
+.ht-bubble:has(jv-scroll-table) { max-width: 100%; }
 .ht-msg.bot .ht-bubble { background: var(--accent-wash); border-color: var(--accent-line); }
 .ht-msg.nguoi .ht-bubble { background: var(--bg3); }
 /* Dictation draft (2026-11-06): the words heard so far, faded and dashed like the main chat's bubble. */
@@ -5091,8 +5092,11 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   /* Headings inside a message are bold lines of the same size; tables stay compact and scroll sideways. */
   .tm-bubble h1, .tm-bubble h2, .tm-bubble h3, .tm-bubble h4, .tm-bubble h5, .tm-bubble h6 { font-size: 16px; line-height: 1.4;
     margin: 6px 0 2px; }
-  .tm-bubble table { display: block; max-width: 100%; overflow-x: auto; font-size: 16px; }
-  .tm-bubble th, .tm-bubble td { padding: 4px 8px; white-space: nowrap; }
+  /* Markdown tables already scroll in the shared wrapper, including on phones. */
+  .tm-bubble table { font-size: 16px; }
+  .tm-bubble table:not(.md-table) { display: block; max-width: 100%; overflow-x: auto; }
+  .tm-bubble th, .tm-bubble td { padding: 4px 8px; }
+  .tm-bubble table:not(.md-table) :is(th, td) { white-space: nowrap; }
   .tm-bubble p { margin: 4px 0; }
   .tm-bubble ul, .tm-bubble ol { margin: 4px 0; padding-left: 20px; }
   .tm-chat-head .tm-title strong { font-size: 17px; }

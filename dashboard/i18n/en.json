@@ -2602,6 +2602,7 @@
   "crender.img_gone_ten": "Could not open the image: {ten}",
   "crender.img_gone_hint": "The file may have been deleted, or this conversation belongs to a brain other than the one selected.",
   "crender.fm_title": "Properties",
+  "crender.table_scroll": "Scroll table horizontally",
   "crender.wl_miss": "This note was not found in the vault",
   "crender.wl_err": "Could not open this note - try again",
   "crender.lb_dl_title": "Download image",
