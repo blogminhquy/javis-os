@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.671.2] - 2026-11-30
+### Fixed
+- The inbox fills missing names in personal Zalo chats from the contact’s profile, even before they reply.
+
 ## [0.671.1] - 2026-11-30
 ### Improved
 - **Push notifications in the bell are one row:** a name, the state and an on/off switch. Send test and notifying every answer moved into "Filter settings", the "hide the text" option is gone, so the list has more room, above all on a phone.
