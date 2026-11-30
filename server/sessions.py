@@ -1227,7 +1227,8 @@ class SessionStore:
         """Đặt trọn trạng thái phản hồi của `reactor` trên một câu trả lời của chat riêng. Trả
         {"state": dòng reaction (None khi đã bỏ hết), "log_id", "replayed"}.
 
-        - Chỉ tin `role = assistant` của ĐÚNG phiên nhận reaction (404 không có, 409 không phải câu trả lời).
+        - Chỉ tin `role = assistant` của ĐÚNG phiên nhận reaction (404 không có, 409 không phải câu trả lời). Từ 2026-11-30
+          reactor `agent:<key>` (trợ lý của phiên) chỉ thả lên tin `role = user` của chủ, và chỉ emoji.
         - `content_sha` tính trên nội dung đã lưu; `seen_sha` lệch thì `stale = 1`, vẫn nhận.
         - `nonce` trùng cho cùng tin và người phản hồi: không ghi thêm, trả trạng thái hiện tại; trùng cho tin khác: 409.
         - Mỗi lần đổi ghi một dòng `dm_reaction_log` (trước/sau, `effect_state = 'pending'` cho bộ chiếu phản hồi)."""
@@ -1246,7 +1247,9 @@ class SessionStore:
                                (mid, session_id)).fetchone()
             if msg is None:
                 raise DmReactionError(404, "không có tin này trong phiên", "no such message in this session")
-            if msg["role"] != "assistant":
+            # Owner, 2026-11-30: the chat's assistant may put an emoji on the owner's message; the owner reacts to answers.
+            want = "user" if str(reactor).startswith("agent:") else "assistant"
+            if msg["role"] != want:
                 raise DmReactionError(409, "chỉ câu trả lời mới nhận reaction", "only replies take reactions")
             sha = content_sha(msg["content"])
             hit = conn.execute("SELECT id, session_id, message_id, reactor FROM dm_reaction_log WHERE nonce = ?",
@@ -1294,6 +1297,27 @@ class SessionStore:
                              key).fetchone()
             return {"state": self._dm_reaction(r) if r else None, "log_id": log_id, "replayed": hit is not None}
         return self._write(_do)
+
+    def dm_agent_reactions_for(self, session_id: str, message_ids: List[int]) -> Dict[int, List[Dict[str, Any]]]:
+        """{message_id: [reaction]} the chat's assistant put on the owner's messages (reactor `agent:...`), one read."""
+        ids = [int(x) for x in message_ids or []]
+        if not ids:
+            return {}
+        out: Dict[int, List[Dict[str, Any]]] = {}
+        for r in self._read(f"SELECT * FROM dm_reactions WHERE session_id = ? AND reactor LIKE 'agent:%' AND message_id IN "
+                            f"({','.join('?' * len(ids))}) ORDER BY updated_at", tuple([session_id] + ids)):
+            out.setdefault(int(r["message_id"]), []).append(self._dm_reaction(r))
+        return out
+
+    def last_user_message_id(self, session_id: str, before_id: Optional[int] = None) -> Optional[int]:
+        """Id of the owner's latest message in the chat (before `before_id` when given), None when there is none."""
+        q = "SELECT MAX(id) FROM messages WHERE session_id = ? AND role = 'user'"
+        args: list = [session_id]
+        if before_id:
+            q += " AND id < ?"
+            args.append(int(before_id))
+        rows = self._read(q, tuple(args))
+        return int(rows[0][0]) if rows and rows[0][0] is not None else None
 
     def dm_nonce_owner(self, nonce: str) -> Optional[Tuple[str, int, str]]:
         """(session_id, message_id, reactor) đã dùng `nonce`, None khi chưa dùng (route kiểm gửi lại TRƯỚC khi tra tác giả)."""

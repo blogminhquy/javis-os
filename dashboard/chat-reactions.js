@@ -158,6 +158,71 @@
     return list.length;
   }
 
+  // ── The chat's assistant reacting to the owner's message (2026-11-30): read-only chips under the owner's bubble ──
+  // Same chips as the Team chat (reactions.js agentChipsHtml). `agentRowHtml` is pure, so node tests read it.
+  function agentRowHtml(list) {
+    var chips = JR.agentChipsHtml(list || [], { prefix: "jr" });
+    return chips ? '<div class="jr-user-agents">' + chips + "</div>" : "";
+  }
+
+  // Draw (or redraw) the chips on one owner bubble and remember the message id on it.
+  function markUser(el, info) {
+    if (!el || !info) return false;
+    if (info.mid != null && info.mid !== "") el.dataset.mid = String(info.mid);
+    if (info.sid) el.dataset.sid = String(info.sid);
+    el._jra = info.list || [];
+    var old = el.querySelector(".jr-user-agents");
+    var html = agentRowHtml(el._jra);
+    if (!html) { if (old) old.parentNode.removeChild(old); return false; }
+    var wrap = document.createElement("div");
+    wrap.innerHTML = html;
+    var node = wrap.firstChild;
+    if (old) { old.parentNode.replaceChild(node, old); return true; }
+    var bubble = null;
+    for (var c = el.firstElementChild; c; c = c.nextElementSibling) if (c.classList.contains("bubble")) { bubble = c; break; }
+    if (bubble) el.insertBefore(node, bubble.nextSibling); else el.appendChild(node);
+    return true;
+  }
+
+  // The owner bubble a `chat_agent_reaction` frame is about: by its id, else the owner bubble right before the answer
+  // (`answer_id`) of the same turn, else (an emoji with no words) the last owner bubble of the open chat.
+  function userBubbleFor(sid, mid, answerId, isOpen) {
+    if (!root) return null;
+    var q = function (sel) { return root.querySelector(sel); };
+    var safe = function (v) { return String(v).replace(/"/g, ""); };
+    var el = q('.msg-user[data-mid="' + safe(mid) + '"][data-sid="' + safe(sid) + '"]');
+    if (el) return el;
+    // A voice draft (.msg-nhap-giong: spoken while the turn runs, not sent yet) is never the message reacted to.
+    var draft = function (e) { return e.classList && e.classList.contains("msg-nhap-giong"); };
+    var ans = answerId ? bubbles(sid, answerId)[0] : null;
+    if (ans) {
+      for (var p = ans.previousElementSibling; p; p = p.previousElementSibling) {
+        if (draft(p)) continue;
+        if (p.classList && p.classList.contains("msg-user")) return p.dataset.mid && p.dataset.mid !== String(mid) ? null : p;
+        if (p.classList && p.classList.contains("msg-javis") && p.dataset.mid) return null;
+      }
+      return null;
+    }
+    if (!isOpen) return null;
+    var all = Array.prototype.filter.call(root.querySelectorAll(".msg-user"), function (e) { return !draft(e); });
+    var last = all.length ? all[all.length - 1] : null;
+    return last && (!last.dataset.mid || last.dataset.mid === String(mid)) ? last : null;
+  }
+
+  // `entryFor(mid, answerId)` (app.js): the kept copy of that owner message, so a reload draws the chips again.
+  function onAgentFrame(data, opts) {
+    if (!data || data.type !== "chat_agent_reaction" || data.message_id == null) return false;
+    opts = opts || {};
+    var el = userBubbleFor(data.session_id, data.message_id, data.answer_id, !!opts.isOpen);
+    var list = data.agent_reactions || [];
+    var entry = null;
+    try { entry = opts.entryFor ? opts.entryFor(data.message_id, data.answer_id) : null; } catch (e) { entry = null; }
+    if (entry) { entry.mid = midValue(data.message_id); entry.agentReactions = list; }
+    var drawn = el ? markUser(el, { sid: data.session_id, mid: data.message_id, list: list }) : false;
+    if (entry || drawn) changed();
+    return drawn;
+  }
+
   function onFrame(data, hint) {
     if (!data) return false;
     if (data.type === "turn_saved") {
@@ -175,6 +240,7 @@
       return false;
     }
     if (data.type === "chat_reaction") return apply(data.session_id, data.message_id, data.reaction || null) > 0;
+    if (data.type === "chat_agent_reaction") return onAgentFrame(data, hint);
     return false;
   }
 
@@ -355,7 +421,8 @@
   }
 
   var api = { init: init, attach: attach, expect: expect, turnDone: turnDone, onFrame: onFrame, apply: apply,
-    refresh: refresh, rowHtml: rowHtml, reactionUrl: reactionUrl, norm: norm };
+    refresh: refresh, rowHtml: rowHtml, reactionUrl: reactionUrl, norm: norm, agentRowHtml: agentRowHtml,
+    markUser: markUser, onAgentFrame: onAgentFrame };
   if (typeof window !== "undefined") window.JavisChatReactions = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

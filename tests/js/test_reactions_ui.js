@@ -341,7 +341,8 @@ check("bỏ hết reaction: emoji biến mất, nút Thích còn", !hist.row().i
   check("app.js: hai đường tải lịch sử truyền mã phiên", appJs.includes("veTinDaLuu(m, st.brain, st.sid)")
         && appJs.includes("veTinDaLuu(m, sess.brain, id)"));
   check("app.js: bong bóng vừa chốt chờ turn_saved, chỉ bong bóng trả lời",
-        /JavisChatReactions\.expect\(sid, msgEl, finalText\.trim\(\) \? convo\[convo\.length - 1\] : null\)/.test(appJs));
+        // 2026-11-30: the turn's own kept answer (`t.rec`, one copy even with a corrected `replace` frame).
+        /JavisChatReactions\.expect\(sid, msgEl, finalText\.trim\(\) \? \(\(t && t\.rec\) \|\| convo\[convo\.length - 1\]\) : null\)/.test(appJs));
   check("app.js: gói turn_saved và chat_reaction đi vào chat-reactions, gợi ý là bong bóng của lượt",
         /data\.type === "turn_saved" \|\| data\.type === "chat_reaction"\) \{[\s\S]{0,700}JavisChatReactions\.onFrame\(data, \{ bubble: t && t\.bubble \}\)/.test(appJs));
   check("app.js: F5 dựng lại hàng reaction từ convo và hỏi lại server",

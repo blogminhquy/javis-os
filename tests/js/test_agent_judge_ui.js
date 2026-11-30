@@ -37,6 +37,22 @@ check("vẽ cả hai ngữ cảnh: nhóm và chat riêng", html.includes(vi["jud
 check("ca im không có tin vẫn có dòng và nút sửa", html.includes('data-agj-row="7"') && html.includes(vi["judge.no_message"])
   && html.includes('data-agj-id="7"'), html);
 check("lý do im theo mã được dịch", html.includes(vi["judge.code.below_threshold"]));
+// 2026-11-30: the emoji the judge had this assistant put on the message shows in its decision row.
+{
+  const JR = require(path.join(ROOT, "dashboard", "reactions.js"));
+  const reacted = Object.assign({}, silent, { decision_id: 11, react: "like", reacted: "like", features: { react: "like", reacted: "like" } });
+  const full = Object.assign({}, silent, { decision_id: 12, react: "love", reacted: "", features: { react: "love", react_skipped: "react_cap" } });
+  const none = Object.assign({}, silent, { decision_id: 13, react: "", reacted: "", features: {} });
+  const hr = UI.decisionHtml(reacted), hf = UI.decisionHtml(full), hn = UI.decisionHtml(none);
+  check("a reacted decision says which emoji it put", hr.includes(vi["judge.reacted"].replace("{emoji}", JR.emojiOf("like").emoji)), hr);
+  check("over the team's emoji cap: says it wanted to and why not", hf.includes(vi["judge.react_full"].replace("{emoji}", JR.emojiOf("love").emoji)), hf);
+  check("no emoji picked: no emoji line", !hn.includes("agj-react"), hn);
+  check("i18n vi/en: judge.reacted and judge.react_full", ["judge.reacted", "judge.react_full"].every(function (k) {
+    return vi[k] && en[k] && vi[k].includes("{emoji}") && en[k].includes("{emoji}"); }));
+  const tjs = fs.readFileSync(path.join(ROOT, "dashboard", "teams.js"), "utf8");
+  check("the team limits form has the per-message emoji cap", /var CAP_FIELDS = \[[^\]]*"react_k"/.test(tjs)
+    && tjs.includes('react_k: "teams.cap.react_k"') && vi["teams.cap.react_k"] && en["teams.cap.react_k"]);
+}
 check("hai nút sửa có đúng nhãn của chủ", html.includes(vi["judge.label.should_speak"]) && html.includes(vi["judge.label.should_silent"]));
 check("nhãn đang có: nút được đánh dấu và có nút bỏ nhãn", /data-agj-label="should_silent" data-agj-id="8" aria-pressed="true"/.test(html)
   && html.includes(vi["judge.label.clear"]));

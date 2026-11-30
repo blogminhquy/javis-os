@@ -50,13 +50,27 @@
     batch_full: "judge.code.batch_full", rejudge_limit: "judge.code.rejudge_limit", wait_expired: "judge.code.wait_expired",
     depth_limit: "judge.code.depth_limit", loop: "judge.code.loop", waiting_quota: "judge.code.waiting_quota",
     no_sender: "judge.code.no_sender", turn_blocked: "judge.code.turn_blocked", model_silent: "judge.code.model_silent",
-    wait_cancelled: "judge.code.wait_cancelled" };
+    wait_cancelled: "judge.code.wait_cancelled", react_only: "judge.code.react_only" };
   var EFFECT_KEY = { applied: "judge.effect.applied", stored_only: "judge.effect.stored_only",
     stored_before_resume: "judge.effect.stored_before_resume", stored_direct: "judge.effect.stored_direct" };
   var LABEL_KEY = { should_speak: "judge.label.should_speak", should_silent: "judge.label.should_silent" };
   var LABELS = ["should_speak", "should_silent"];
 
   function num(v) { return (v === null || v === undefined || isNaN(Number(v))) ? "" : Number(v).toFixed(2); }
+
+  // The emoji the judge had this assistant put on the message (2026-11-30). The emoji itself comes from reactions.js, the
+  // one file allowed to hold the six emoji characters.
+  function reactLine(d) {
+    var JR = (typeof window !== "undefined" && window.JavisReactions) || null;
+    if (!JR && typeof require !== "undefined") { try { JR = require("./reactions.js"); } catch (e) { JR = null; } }
+    var f = d.features || {};
+    var put = d.reacted || f.reacted || "";
+    var full = !put && (d.react || f.react) && f.react_skipped === "react_cap" ? (d.react || f.react) : "";
+    var r = JR && JR.emojiOf ? JR.emojiOf(put || full) : null;
+    if (!r) return "";
+    return '<div class="agj-sub agj-react">' + esc(tw(put ? "judge.reacted" : "judge.react_full", { emoji: r.emoji })) +
+      "</div>";
+  }
 
   function when(ts) {
     if (!ts) return "";
@@ -83,7 +97,7 @@
       '<span class="agj-when">' + esc(when(d.created_at)) + "</span></div>";
     var body = (d.excerpt ? '<div class="agj-excerpt">' + esc(d.excerpt) + "</div>" : "") +
       (why ? '<div class="agj-why">' + esc(why) + "</div>" : "") +
-      (score ? '<div class="agj-score">' + esc(score) + "</div>" : "") +
+      (score ? '<div class="agj-score">' + esc(score) + "</div>" : "") + reactLine(d) +
       (d.message_ref ? "" : (d.verdict !== "speak" ? '<div class="agj-sub">' + esc(tw("judge.no_message")) + "</div>" : ""));
     var lab = "";
     if (d.label) {

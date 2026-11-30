@@ -67,14 +67,15 @@ check("_legacy_system_prompt dung prompt tro ly", "_agent_chat_prompt(brain, _pe
 check("_subscription_system_prompt bo qua nen ngu canh khi co persona",
       re.search(r"def _subscription_system_prompt\(.*?\):\s*\"\"\".*?\"\"\"\s*if _persona:\s*return _legacy_system_prompt\(\), None", than, re.S) is not None)
 check("nhanh phase8 API khong dung plan khi co persona", 'action == "use" and not _persona' in than)
-check("cuoi luot goi _ket_luot_agent", "_ket_luot_agent(brain, _persona[1], user_message, final_text, conv_sid=conv_sid)" in than)
+# 2026-11-30: the call also passes `react_out` (the emoji the assistant puts on the owner's message).
+check("cuoi luot goi _ket_luot_agent", "_ket_luot_agent(brain, _persona[1], user_message, final_text, conv_sid=conv_sid," in than)
 
 # Fix round 1 - issue 1: bong bóng chat KHÔNG được để lộ dòng JAVIS_LESSON. Mọi nhánh engine
 # đã gửi khung "response" RAW trước khi tới _ket_luot_agent, nên sau khi bóc sạch phải gửi
 # lại một khung "response" nữa để ép trình duyệt vẽ lại đúng chữ (xem app.js: data.type ===
 # "response" thay hẳn nội dung bong bóng bằng data.content).
 _m_resend = re.search(
-    r"_ket_luot_agent\(brain, _persona\[1\], user_message, final_text, conv_sid=conv_sid\)(.{0,1600}?)\"type\": \"response\"(.{0,200}?)\}\)\)",
+    r"_ket_luot_agent\(brain, _persona\[1\], user_message, final_text, conv_sid=conv_sid,[^)]*\)(.{0,1600}?)\"type\": \"response\"(.{0,200}?)\}\)\)",
     than, re.S)
 check("sau _ket_luot_agent co gui lai khung response de xoa JAVIS_LESSON tren bong bong",
       _m_resend is not None)
