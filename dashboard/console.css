@@ -1453,6 +1453,12 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .conn-risk { font-size: 13px; background: var(--warn-wash); border: 1px solid var(--warn-line);
   border-radius: 8px; padding: 10px 12px; line-height: 1.55;
   white-space: pre-line; overflow-wrap: anywhere; }
+/* QR sign-in warnings of a pack connector (0.678.0): a numbered list inside the (i) popup, and the tick the owner
+   gives before the QR shows. */
+.conn-warn-list { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; line-height: 1.55;
+  white-space: normal; overflow-wrap: anywhere; }
+.conn-ack { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; font-size: 14px; line-height: 1.5; }
+.conn-ack input { margin-top: 3px; flex: 0 0 auto; }
 .conn-wizard { display: flex; flex-direction: column; gap: 10px; }
 .wiz-links { display: flex; flex-wrap: wrap; gap: 8px; }
 .wiz-links .wiz-open { margin-left: 0; font-size: 13px; padding: 7px 12px; }

@@ -239,6 +239,10 @@ def public_catalog():
                        "link_label": s.get("link_label", ""), "copy": s.get("copy", "")}
                       for s in (auth.get("steps") or [])],
             "risk": c.get("risk", ""), "default_perm": c.get("default_perm", "readonly"),
+            # QR sign-in through the connector's own command (0.678.0, qr_login.py), as opposed to Zalo's own path.
+            # The dashboard picks the sign-in endpoint from this and shows `warnings` before the QR.
+            "qr_login": bool(str(auth.get("type") or "") == "qr" and isinstance(auth.get("login"), dict)),
+            "warnings": [str(w) for w in (auth.get("warnings") or []) if isinstance(w, str) and w.strip()][:12],
             # Có kho token riêng ngoài Javis → UI hiện nút "Đăng nhập lại Google (xoá quyền cũ)".
             # Chỉ trả CÓ hay KHÔNG (bool), không lộ tên biến môi trường ra frontend.
             "cred_dir": bool(c.get("cred_dir")),
@@ -249,7 +253,40 @@ def public_catalog():
             "replaced_by": str(c.get("replaced_by") or ""),
         })
     import catalog_i18n   # lazy: catalog_i18n -> localefmt -> config, tránh vòng import
-    return catalog_i18n.phu(out)
+    return catalog_i18n.phu(_pack_i18n(out))
+
+
+_PACK_I18N_KEYS = ("name", "description", "guide", "risk")
+
+
+def _pack_i18n(entries: list) -> list:
+    """Overlay a pack connector's own translations (`i18n: {"en": {...}}` in its connector file) for the UI language.
+
+    The core catalog keeps its translations in `system/mcp-catalog.<lang>.json`, a file a pack cannot write. A pack
+    carries them inside its connector instead. Only display text is taken (name, description, guide, risk, warnings),
+    and a language the pack does not have falls back to English (Vietnamese: to the original)."""
+    try:
+        import localefmt
+        lang = str(localefmt.ngon_ngu_giao_dien() or "")
+    except Exception:  # noqa: BLE001
+        return entries
+    cat = load()
+    for e in entries:
+        src = cat.get(e.get("id")) or {}
+        tr = src.get("i18n") if src.get("_pack") else None
+        if not isinstance(tr, dict):
+            continue
+        # Store packs write Vietnamese first, so Vietnamese without its own entry keeps the original.
+        ov = tr.get(lang) or (tr.get("en") if lang != "vi" else None)
+        if not isinstance(ov, dict):
+            continue
+        for k in _PACK_I18N_KEYS:
+            if isinstance(ov.get(k), str) and ov[k].strip():
+                e[k] = ov[k]
+        w = ov.get("warnings")
+        if isinstance(w, list) and [x for x in w if isinstance(x, str) and x.strip()]:
+            e["warnings"] = [str(x) for x in w if isinstance(x, str) and x.strip()][:12]
+    return entries
 
 
 def match_url(url):

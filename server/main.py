@@ -151,6 +151,7 @@ import phien_am       # từ tiếng Anh -> cách đọc kiểu Việt (đọc l
 import voice_privacy
 voice_privacy.install()
 import zalo_login
+import qr_login       # QR sign-in for connectors with their own sign-in command (0.678.0)
 import oauth_mcp
 import system_sync   # tầng năng lực HỆ THỐNG (skill/loop mặc định) - update theo phiên bản app
 import agent_rules   # mục Luật chủ dặn / Bổ sung (tự học) + chốt chặn giữ dòng của chủ
@@ -8232,6 +8233,29 @@ async def connect_zalo_status(sid: str = Query(...)):
 async def connect_zalo_cancel(request: Request):
     data = await request.json()
     return zalo_login.cancel(data.get("sid"))
+
+
+# ---- QR sign-in declared by a connector (`auth.login`, e.g. a Store pack), 0.678.0 ----
+@app.post("/connect/qr/start")
+async def connect_qr_start(request: Request):
+    data = await request.json()
+    return await asyncio.to_thread(qr_login.start, str(data.get("connector_id") or "").strip(),
+                                   (data.get("label") or "").strip() or None)
+
+
+@app.get("/connect/qr/status")
+async def connect_qr_status(sid: str = Query(...)):
+    st = qr_login.status(sid)
+    if st.get("state") == "done":
+        mcp_hub.invalidate_cache()
+        _write_codex_profile()
+    return st
+
+
+@app.post("/connect/qr/cancel")
+async def connect_qr_cancel(request: Request):
+    data = await request.json()
+    return qr_login.cancel(str(data.get("sid") or ""))
 
 
 # ---- OAuth chuẩn MCP: Javis tự giữ token, không cần terminal ----
