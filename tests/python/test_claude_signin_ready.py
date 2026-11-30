@@ -89,6 +89,18 @@ def fake_cli(before, after, update_rc=0, update_out="Successfully updated", vers
 
 
 _orig = (cu._chay, claude_cli.find_claude_cli, deploy_info.deploy_mode, os.environ.get(cu._ENV))
+
+
+def fresh_state():
+    cu._SIGNIN_UPDATE.update(thread=None, from_ver="", to_ver="", done_at=0.0, error="", told=False)
+
+
+def finish_update():
+    th = cu._SIGNIN_UPDATE.get("thread")
+    if th is not None:
+        th.join(10)
+
+
 try:
     claude_cli.find_claude_cli = lambda: "/fake/claude"
     deploy_info.deploy_mode = lambda: "linux"
@@ -97,38 +109,82 @@ try:
     cfgmod.write_settings({**cfgmod.read_settings(), "model": {cu.SETTING_KEY: False}})
     check("the daily update is off in these checks", not cu.bat())
 
+    fresh_state()
     cu._chay, st = fake_cli("2.1.332", "2.1.332")
     d = cu.ensure_for_signin()
     check("a recent CLI signs in as it is, no update", d.get("ok") and not d.get("updated")
           and ["update"] not in st["cmds"] and d.get("version") == "2.1.332", d)
 
+    # An old CLI: the update runs in the background, the request answers at once, the card asks again.
+    fresh_state()
     cu._chay, st = fake_cli("2.1.40", "2.1.332")
+    t0 = time.time()
     d = cu.ensure_for_signin()
     check("CANARY: an old CLI is updated before the sign-in, even with the daily update off",
-          d.get("ok") and d.get("updated") and ["update"] in st["cmds"], d)
-    check("the answer says from which version to which", (d.get("from"), d.get("to")) == ("2.1.40", "2.1.332"), d)
+          d.get("ok") is False and d.get("updating") and d.get("version") == "2.1.40", d)
+    check("the request does not wait for the update (a tunnel cuts a request at about 100 s)", time.time() - t0 < 5)
+    finish_update()
+    check("the update ran once, in the background", st["cmds"].count(["update"]) == 1, st["cmds"])
+    d = cu.ensure_for_signin()
+    check("asked again once it is done: the sign-in goes on and says from which version to which",
+          d.get("ok") and d.get("updated") and (d.get("from"), d.get("to")) == ("2.1.40", "2.1.332"), d)
     check("the card's version line hears of it (state file, reason dang-nhap)",
           cu.doc_trang_thai().get("sau") == "2.1.332" and cu.doc_trang_thai().get("ly_do") == "dang-nhap")
+    d = cu.ensure_for_signin()
+    check("the update note is given once", d.get("ok") and not d.get("updated"), d)
 
+    # Two clicks while it runs: one update.
+    import threading
+    fresh_state()
+    gate = threading.Event()
+    run0, st = fake_cli("2.1.40", "2.1.332")
+
+    def slow(cmd, timeout):
+        if cmd[1:] == ["update"]:
+            gate.wait(10)
+        return run0(cmd, timeout)
+    cu._chay = slow
+    d1, d2 = cu.ensure_for_signin(), cu.ensure_for_signin()
+    gate.set()
+    finish_update()
+    check("a second click while it runs gets 'updating', not a second update",
+          d1.get("updating") and d2.get("updating") and st["cmds"].count(["update"]) == 1, (d1, d2, st["cmds"]))
+
+    # An update that fails
+    fresh_state()
     cu._chay, st = fake_cli("2.1.100", "2.1.100", update_rc=1,
                            update_out="Checking...\nClaude is managed by Homebrew. Run brew upgrade.")
-    d = cu.ensure_for_signin()
-    check("CANARY: an update that fails stops the sign-in with the one command to run",
+    cu.ensure_for_signin()
+    finish_update()
+    d = cu.ensure_for_signin(strict=True)
+    check("CANARY: `claude auth login` on a CLI that stays too old stops with the one command to run",
           d.get("ok") is False and d.get("outdated") and "claude update" in d.get("error", "")
           and "2.1.100" in d.get("error", ""), d)
     check("and the CLI's own reason", "Homebrew" in d.get("error", ""), d)
     check("no em or en dash in it", not any(ch in d.get("error", "") for ch in "\u2013\u2014"))
+    d = cu.ensure_for_signin(strict=False)
+    check("CANARY: `setup-token` goes on there (it works on older versions, as before this change)", d.get("ok"), d)
+    check("clicks right after a failed update do not run it again", st["cmds"].count(["update"]) == 1, st["cmds"])
+    d = cu.ensure_for_signin(now=time.time() + cu.RETRY_AFTER_S + 1)
+    finish_update()
+    check("ten minutes later a click tries the update again", d.get("updating") and st["cmds"].count(["update"]) == 2,
+          (d, st["cmds"]))
 
+    fresh_state()
     cu._chay, st = fake_cli("2.1.100", "2.1.110")
+    cu.ensure_for_signin()
+    finish_update()
     d = cu.ensure_for_signin()
     check("an update that lands still below the floor is reported, not signed in",
           d.get("ok") is False and "2.1.110" in d.get("error", ""), d)
 
+    fresh_state()
     os.environ[cu._ENV] = "0"
     cu._chay, st = fake_cli("2.1.100", "2.1.332")
     d = cu.ensure_for_signin()
     check("JAVIS_CLAUDE_AUTO_UPDATE=0 pins the CLI: no update, the command to run instead",
           d.get("ok") is False and ["update"] not in st["cmds"] and cu._ENV in d.get("error", ""), d)
+    check("there `setup-token` still goes on", cu.ensure_for_signin(strict=False).get("ok"))
     os.environ.pop(cu._ENV, None)
 
     deploy_info.deploy_mode = lambda: "docker"
@@ -159,14 +215,23 @@ try:
     check("an old one is flagged for the card", cu.outdated_for_signin())
     check("an hour later it is read again", cu.cli_version(now=time.time() + cu.VERSION_TTL + 1) == "2.1.100"
           and st["cmds"].count(["--version"]) == 2)
+    check("Check again reads it anew", cu.cli_version(fresh=True) == "2.1.100" and st["cmds"].count(["--version"]) == 3)
     cu.cap_nhat("tay")
     check("after an update it is read again at once", cu.cli_version() == "2.1.332", cu._VERSION_CACHE)
+    cu._VERSION_CACHE.update(key=None, ver="", ts=0.0)
+    cu._chay, st = fake_cli("", "", version_rc=1)
+    cu.cli_version(), cu.cli_version()
+    check("a version that cannot be read is not asked for on every page draw",
+          st["cmds"].count(["--version"]) == 1, st["cmds"])
+    cu.cli_version(now=time.time() + cu.VERSION_FAIL_TTL + 1)
+    check("but a few minutes later it is", st["cmds"].count(["--version"]) == 2, st["cmds"])
 finally:
     cu._chay, claude_cli.find_claude_cli, deploy_info.deploy_mode = _orig[:3]
     if _orig[3] is None:
         os.environ.pop(cu._ENV, None)
     else:
         os.environ[cu._ENV] = _orig[3]
+    fresh_state()
 
 
 # ============================================================
@@ -235,7 +300,14 @@ try:
     check("a machine that can: auth_token_auto is true", main.claude_status().get("auth_token_auto") is True)
 
     # Connect Claude: the CLI is brought up first, and the card hears of it
-    cu.ensure_for_signin = lambda cli=None: {"ok": True, "updated": True, "from": "2.1.40", "to": "2.1.332"}
+    strict_seen = []
+
+    def ensure(answer):
+        def f(cli=None, strict=True, now=None):
+            strict_seen.append(strict)
+            return dict(answer)
+        return f
+    cu.ensure_for_signin = ensure({"ok": True, "updated": True, "from": "2.1.40", "to": "2.1.332"})
     main.auth_login_ui_start = lambda env=None: calls.append(("login", env)) or {"ok": True, "url": "https://x/oauth/authorize?a"}
     claude_setup_token.start = lambda cli, env=None: calls.append(("token", env)) or {"ok": True, "url": "https://x/oauth/authorize?b"}
     main._PROV_MODELS_CACHE["anthropic-cli"] = {"ids": ["old"]}
@@ -246,14 +318,20 @@ try:
           "anthropic-cli" not in main._PROV_MODELS_CACHE and ("drop", "claude") in calls)
     d = main.claude_token_start()
     check("the token's start gets the same check", d.get("ok") and d.get("cli_updated") and any(c[0] == "token" for c in calls), d)
+    check("CANARY: strict for `claude auth login`, not for `setup-token` (it works on older versions)",
+          strict_seen == [True, False], strict_seen)
 
     calls.clear()
-    cu.ensure_for_signin = lambda cli=None: {"ok": False, "outdated": True, "error": "too old: claude update"}
+    cu.ensure_for_signin = ensure({"ok": False, "updating": True, "version": "2.1.40", "error": "updating"})
+    d = main.claude_login_start()
+    check("while the update runs, the start answers at once with 'updating' and starts nothing",
+          d.get("updating") and not calls, (d, calls))
+    cu.ensure_for_signin = ensure({"ok": False, "outdated": True, "error": "too old: claude update"})
     d = main.claude_login_start()
     check("CANARY: a CLI that stays too old: no sign-in is started, the reason goes to the card",
           d.get("ok") is False and d.get("outdated") and not calls, (d, calls))
     check("the same for the token", main.claude_token_start().get("ok") is False and not calls, calls)
-    cu.ensure_for_signin = lambda cli=None: {"ok": True, "version": "2.1.332"}
+    cu.ensure_for_signin = ensure({"ok": True, "version": "2.1.332"})
     check("an up-to-date CLI: no update note", "cli_updated" not in main.claude_login_start())
 
     # Extra Claude accounts
@@ -261,6 +339,7 @@ try:
     c = TestClient(main.app, base_url="http://127.0.0.1:8080")
     CLAUDE = "anthropic-cli"
     calls.clear()
+    strict_seen.clear()
     claude_setup_token.supported = lambda: False
     r = c.post("/plan-accounts/login-start", json={"provider": CLAUDE, "label": "Win"}).json()
     aid = r.get("account_id")
@@ -269,6 +348,7 @@ try:
     check("CANARY: Windows: an extra account signs in with `claude auth login` into its own folder",
           r.get("ok") and r.get("needs_code") and login and login[-1][1].get("CLAUDE_CONFIG_DIR") == str(folder)
           and not any(x[0] == "token" for x in calls), (r, calls))
+    check("its version check is strict (it is `claude auth login`)", strict_seen == [True], strict_seen)
 
     got = {}
     main.auth_login_ui_code = lambda code: got.setdefault("code", code) and {"ok": True}
@@ -289,14 +369,22 @@ try:
           and p2.get("connected") is True, (p1, p2))
 
     calls.clear()
+    strict_seen.clear()
     claude_setup_token.supported = lambda: True
     r = c.post("/plan-accounts/login-start", json={"provider": CLAUDE, "label": "Linux"}).json()
     check("Linux and Mac: extra accounts keep the long-lived token", r.get("ok")
           and any(x[0] == "token" for x in calls) and not any(x[0] == "login" for x in calls), calls)
+    check("and their version check is not strict", strict_seen == [False], strict_seen)
     c.post("/plan-accounts/login-cancel", json={"provider": CLAUDE, "account_id": r.get("account_id")})
 
     calls.clear()
-    cu.ensure_for_signin = lambda cli=None: {"ok": False, "outdated": True, "error": "too old"}
+    before = sorted(p.name for p in plan_accounts.root().iterdir())
+    cu.ensure_for_signin = ensure({"ok": False, "updating": True, "version": "2.1.40", "error": "updating"})
+    r = c.post("/plan-accounts/login-start", json={"provider": CLAUDE, "label": "Wait"}).json()
+    check("CANARY: an extra account waiting for the update: 'updating' at once, no folder left behind",
+          r.get("updating") and not calls and sorted(p.name for p in plan_accounts.root().iterdir()) == before,
+          (r, calls))
+    cu.ensure_for_signin = ensure({"ok": False, "outdated": True, "error": "too old"})
     r = c.post("/plan-accounts/login-start", json={"provider": CLAUDE, "label": "Old"}).json()
     check("an extra account on a CLI that stays too old: nothing starts, the reason shows",
           r.get("ok") is False and r.get("error") == "too old" and not calls, (r, calls))
@@ -311,7 +399,7 @@ finally:
 # ============================================================
 VI = json.loads((ROOT / "dashboard" / "i18n" / "vi.json").read_text(encoding="utf-8"))
 EN = json.loads((ROOT / "dashboard" / "i18n" / "en.json").read_text(encoding="utf-8"))
-for k in ("models.tok_info_manual", "models.cc_old", "models.cc_upd_first", "models.cc_upd_signin", "models.tok_skip"):
+for k in ("models.tok_info_manual", "models.tok_info_manual_on", "models.cc_old", "models.cc_upd_first", "models.cc_upd_signin", "models.tok_skip"):
     check(f"{k} in vi and en, no em or en dash", VI.get(k) and EN.get(k)
           and not any(ch in VI[k] + EN[k] for ch in "\u2013\u2014"))
 check("the Windows (i) gives the command to run on this machine", "claude setup-token" not in VI["models.tok_info_manual"]

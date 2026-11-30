@@ -131,7 +131,8 @@ const WIN = { connected: false, auth_mode: "subscription", auth_token_auto: fals
     check("CANARY: Windows still has Connect Claude", !!byAttr["data-tok-get"] && h.includes("models.tok_connect"));
     check("and Paste a token as its own button", !!byAttr["data-tok-paste"]);
     check("the paste box stays folded until that button is pressed", /id="cliTokPaste" hidden/.test(h));
-    check("the (i) gives the steps for this machine", h.includes("models.tok_info_manual") && !h.includes("models.tok_info\""));
+    check("the (i) gives the steps for this machine", h.includes("models.tok_info_manual") && !h.includes("models.tok_info_manual_on")
+      && !h.includes("models.tok_info\""));
     await press(byAttr["data-tok-get"]);
     check("CANARY: Connect Claude on Windows starts `claude auth login`, not setup-token",
       calls.fetch.includes("/claude/login-start") && !calls.fetch.includes("/claude/token/start"), calls.fetch.join(","));
@@ -148,7 +149,9 @@ const WIN = { connected: false, auth_mode: "subscription", auth_token_auto: fals
     const { el, byId, byAttr } = makeDom();
     await ctx.refreshClaudeCard(el);
     check("Windows, signed in, no token: Paste a token, no setup-token button",
-      !!byAttr["data-tok-paste"] && !byAttr["data-tok-get"] && byId.cliAction.innerHTML.includes("models.tok_info_manual"));
+      !!byAttr["data-tok-paste"] && !byAttr["data-tok-get"]);
+    check("its (i) does not say to click Connect Claude (there is no such button here)",
+      byId.cliAction.innerHTML.includes("models.tok_info_manual_on"));
   }
   {
     const { ctx } = load({ "/claude/status": { ...WIN, auth_mode: "token", auth_token: { set: true, tail: "Q9zK" },
@@ -159,20 +162,29 @@ const WIN = { connected: false, auth_mode: "subscription", auth_token_auto: fals
       !!byAttr["data-tok-paste"] && !byAttr["data-tok-get"]);
   }
 
-  // ---- 2. A Claude Code too old to sign in ----
+  // ---- 2. A Claude Code too old to sign in: updated in the background, the card asks again every few seconds ----
   {
-    let waitMsg = "";
+    let waitMsg = "", n = 0;
     const box = {};
     const { ctx, calls } = load({ "/claude/status": { ...WIN, auth_token_auto: true, auth_login_first: true,
       cli_outdated: true, cli_version: "2.1.40" },
-      "/claude/login-start": () => { waitMsg = box.msg && box.msg.textContent; return { ...LINK, cli_updated: { from: "2.1.40", to: "2.1.332" } }; } });
+      "/claude/login-start": () => {
+        n++;
+        if (n < 3) return { ok: false, updating: true, version: "2.1.40", error: "updating" };
+        waitMsg = box.msg && box.msg.textContent;
+        return { ...LINK, cli_updated: { from: "2.1.40", to: "2.1.332" } };
+      } });
+    const waits = [];
+    ctx.setTimeout = (fn, ms) => { if (ms === 4000) { waits.push(ms); fn(); } return 1; };
     const { el, byId, byAttr } = makeDom();
     await ctx.refreshClaudeCard(el);
     check("CANARY: the gate shows the old version in an amber row",
       /prov-tok-row warn[\s\S]*models\.cc_old\{"v":"2\.1\.40"\}/.test(byId.cliAction.innerHTML), byId.cliAction.innerHTML);
     box.msg = byId.cliTokMsg;
     await press(byAttr["data-tok-get"]);
-    check("while it waits, the card says Claude Code is being updated first", /models\.cc_upd_first/.test(waitMsg || ""), waitMsg);
+    check("CANARY: while it updates, the card asks again every 4 s instead of holding one long request",
+      n === 3 && waits.length === 2, JSON.stringify({ n, waits }));
+    check("and says Claude Code is being updated first", /models\.cc_upd_first/.test(waitMsg || ""), waitMsg);
     check("the sign-in step then says the update is done", byId.cliTok.innerHTML.includes("models.cc_upd_signin")
       && byId.cliTok.innerHTML.includes("2.1.332") && calls.fetch.includes("/claude/login-start"));
   }
@@ -202,8 +214,8 @@ const WIN = { connected: false, auth_mode: "subscription", auth_token_auto: fals
     const { el, byId, byAttr } = makeDom();
     await ctx.refreshClaudeCard(el);
     await press(byAttr["data-tok-get"]);
-    check("a CLI too old to sign in gets no token detour (the token needs the same update)",
-      /WARN:too old/.test(byId.cliTokMsg.innerHTML || "") && !byAttr["data-tok-skip"]);
+    check("a CLI too old for `claude auth login` still gets the token detour (setup-token works on it)",
+      /WARN:too old/.test(byId.cliTokMsg.innerHTML || "") && !!byAttr["data-tok-skip"]);
   }
   {
     const { ctx, calls } = load({ "/claude/status": LINUX, "/claude/login-start": LINK,
@@ -237,8 +249,15 @@ const WIN = { connected: false, auth_mode: "subscription", auth_token_auto: fals
     check("the token's own failure has no token detour", !byAttr["data-tok-skip"]);
   }
 
-  // ---- 4. Strings ----
-  const KEYS = ["models.tok_info_manual", "models.cc_old", "models.cc_upd_first", "models.cc_upd_signin", "models.tok_skip"];
+  // ---- 4. Adding an extra account waits for the update the same way (no 60 s request that times out) ----
+  {
+    const i = SRC.indexOf("async function planLogin(");
+    const body = i < 0 ? "" : SRC.slice(i, SRC.indexOf("\n    }\n", i));
+    check("the extra-account sheet asks again while Claude Code updates", /for \(;;\) \{[\s\S]*\/plan-accounts\/login-start[\s\S]*r\.updating[\s\S]*setTimeout\(res, 4000\)/.test(body));
+  }
+
+  // ---- 5. Strings ----
+  const KEYS = ["models.tok_info_manual", "models.tok_info_manual_on", "models.cc_old", "models.cc_upd_first", "models.cc_upd_signin", "models.tok_skip"];
   for (const [lang, tr] of [["vi", VI], ["en", EN]]) {
     check(lang + ": the new lines are translated", KEYS.every((k) => tr[k]));
     check(lang + ": no em or en dash in them", KEYS.every((k) => !/[\u2013\u2014]/.test(tr[k] || "")));

@@ -4969,10 +4969,17 @@
       go.disabled = true;
       msg.textContent = t("models.opening");
       let r;
-      try {
-        r = await postJson("/plan-accounts/login-start", { provider: pid, account_id: box.dataset.re || "",
-          label: box.querySelector('[data-f="label"]').value.trim() }, 60000);
-      } catch (e) { r = { ok: false, error: String(e) }; }
+      const tUpd = Date.now();
+      for (;;) {
+        try {
+          r = await postJson("/plan-accounts/login-start", { provider: pid, account_id: box.dataset.re || "",
+            label: box.querySelector('[data-f="label"]').value.trim() }, 60000);
+        } catch (e) { r = { ok: false, error: String(e) }; }
+        // 2026-11-30: an old Claude Code is updated in the background first; the sheet asks again every few seconds.
+        if (!(r && r.updating) || !box.isConnected || Date.now() - tUpd > 8 * 60 * 1000) break;
+        msg.textContent = r.error || t("models.opening");
+        await new Promise((res) => setTimeout(res, 4000));
+      }
       go.disabled = false;
       msg.textContent = "";
       if (!r || !r.ok) { msg.innerHTML = WARN_ICON + " " + esc((r && r.error) || t("app.err_cap")); return; }
@@ -5548,7 +5555,7 @@
     const first = d.auth_login_first === true;
     // 2026-11-30: where `setup-token` cannot run from here (Windows), Connect Claude is the full sign-in and the token
     // is made in a terminal on this machine, then pasted.
-    const help = infoBody(`${esc(t(!auto ? "models.tok_info_manual"
+    const help = infoBody(`${esc(t(!auto ? (mode === "gate" ? "models.tok_info_manual" : "models.tok_info_manual_on")
       : mode === "switch" ? (first ? "models.tok_backup_info" : "models.tok_switch_info")
       : first && mode === "gate" ? "models.tok_first_info" : "models.tok_info"))}
       <div class="prov-cmd"><code>claude setup-token</code></div>
@@ -5596,9 +5603,9 @@
         <div id="cliTokMsg" class="prov-msg"></div>`;
     }
     // A Claude Code too old to sign in (claude_update.MIN_SIGNIN): Connect Claude updates it first, the row says so.
-    const old = d.cli_outdated ? `<div class="prov-tok-row warn">${ic("triangle-alert")}
+    const oldRow = d.cli_outdated ? `<div class="prov-tok-row warn">${ic("triangle-alert")}
         <span>${esc(t("models.cc_old", { v: d.cli_version || "?" }))}</span></div>` : "";
-    return `${old}<div class="prov-action">
+    return `${oldRow}<div class="prov-action">
         ${acctNameField("anthropic-cli")}<button class="gcard-btn" type="button" data-tok-get="1">${esc(t("models.tok_connect"))}</button>
         ${pasteBtn}
         <button class="gcard-btn ghost" type="button" id="cliRecheck">${esc(t("models.recheck"))}</button>${infoBtn()}
@@ -5688,11 +5695,19 @@
       const b = m.querySelector("[data-tok-skip]");
       if (b) b.onclick = () => { if (halt) halt(); startClaudeToken(el, box, "token"); };
     };
+    // An old Claude Code is updated in the background before the sign-in (`updating`): ask again every few seconds, so
+    // no request waits minutes (a tunnel cuts it at about 100 s).
     let r;
-    try { r = await (await fetch(F.start, { method: "POST" })).json(); }
-    catch (e) { if (m0) m0.textContent = t("common.net_err"); return; }
+    const tUpd = Date.now();
+    for (;;) {
+      try { r = await (await fetch(F.start, { method: "POST" })).json(); }
+      catch (e) { if (m0) m0.textContent = t("common.net_err"); return; }
+      if (!(r && r.updating) || !el.isConnected || Date.now() - tUpd > 8 * 60 * 1000) break;
+      if (m0) m0.textContent = t("models.cc_upd_first", { v: r.version || oldVer || "?" });
+      await new Promise((res) => setTimeout(res, 4000));
+    }
     if (!r || !r.ok) {
-      if (m0) { m0.innerHTML = Icons.warn((r && r.error) || t("models.cant_start")); if (!(r && r.outdated)) skipTo(m0); }
+      if (m0) { m0.innerHTML = Icons.warn((r && r.error) || t("models.cant_start")); skipTo(m0); }
       return;
     }
     box.innerHTML = `

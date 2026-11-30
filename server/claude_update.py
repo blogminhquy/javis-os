@@ -126,15 +126,16 @@ def cap_nhat(ly_do: str = "tay") -> dict:
     if not cli:
         return {"ok": False, "error": localefmt.chu("Chưa thấy Claude Code trên máy.",
                                                     "Claude Code was not found on this machine.")}
-    truoc = phien_ban(cli)
-    try:
-        r = _chay([cli, "update"], 300)
-        rc, ra = r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
-    except subprocess.TimeoutExpired:
-        rc, ra = -1, localefmt.chu("quá 5 phút chưa xong", "not done after 5 minutes")
-    except Exception as e:
-        rc, ra = -1, f"{type(e).__name__}: {e}"
-    sau = phien_ban(cli) or truoc
+    with _RUN_LOCK:   # 2026-11-30: a sign-in may update too; two `claude update` at once would fight over the binary
+        truoc = phien_ban(cli)
+        try:
+            r = _chay([cli, "update"], 300)
+            rc, ra = r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
+        except subprocess.TimeoutExpired:
+            rc, ra = -1, localefmt.chu("quá 5 phút chưa xong", "not done after 5 minutes")
+        except Exception as e:
+            rc, ra = -1, f"{type(e).__name__}: {e}"
+        sau = phien_ban(cli) or truoc
     _VERSION_CACHE.update(key=None, ver="", ts=0.0)   # the binary may have changed: read its version again
     kq = {"ok": rc == 0, "truoc": truoc, "sau": sau, "doi": bool(sau and sau != truoc),
           "ts": now, "ly_do": ly_do}
@@ -156,8 +157,12 @@ def cap_nhat(ly_do: str = "tay") -> dict:
 MIN_SIGNIN = "2.1.126"
 MIN_AUTH_CMD = "2.1.41"
 VERSION_TTL = 3600.0
+VERSION_FAIL_TTL = 300.0
+RETRY_AFTER_S = 600.0   # an update that failed is not tried again by every click for this long
 _VERSION_CACHE = {"key": None, "ver": "", "ts": 0.0}
 _ENSURE_LOCK = threading.Lock()
+_RUN_LOCK = threading.Lock()   # one `claude update` at a time: the daily loop, the button and a sign-in
+_SIGNIN_UPDATE = {"thread": None, "from_ver": "", "to_ver": "", "done_at": 0.0, "error": "", "told": False}
 
 
 def version_tuple(v) -> tuple:
@@ -183,18 +188,19 @@ def _binary_key(cli: str):
 
 def cli_version(cli: str = None, fresh: bool = False, now: float = None) -> str:
     """The installed Claude Code's version, "" when it cannot be read. Remembered per binary (path, size, mtime) for an
-    hour, so the Models card can show it on every draw without starting a process each time; `fresh` asks again."""
+    hour, so the Models card can show it on every draw without starting a process each time; `fresh` asks again. A
+    failed read is remembered for a few minutes too, so a `claude` that hangs on --version does not hold up every
+    page draw."""
     cli = cli or claude_cli.find_claude_cli()
     if not cli:
         return ""
     now = time.time() if now is None else now
     key = _binary_key(cli)
     c = _VERSION_CACHE
-    if not fresh and c["key"] == key and c["ver"] and now - c["ts"] < VERSION_TTL:
+    if not fresh and c["key"] == key and now - c["ts"] < (VERSION_TTL if c["ver"] else VERSION_FAIL_TTL):
         return c["ver"]
-    ver = phien_ban(cli, timeout=15)   # a sign-in waits on it: `claude --version` answers in well under a second
-    if ver:
-        c.update(key=key, ver=ver, ts=now)
+    ver = phien_ban(cli, timeout=15)   # `claude --version` answers in well under a second
+    c.update(key=key, ver=ver, ts=now)
     return ver
 
 
@@ -216,32 +222,75 @@ def _too_old(ver: str, why: str = "") -> dict:
         "again.")}
 
 
-def ensure_for_signin(cli: str = None) -> dict:
-    """Run before every Claude sign-in (account 1 and extra accounts). Never raises.
+def _updating(ver: str) -> dict:
+    """The answer while `claude update` runs in the background: the card asks again every few seconds."""
+    return {"ok": False, "updating": True, "version": ver, "error": localefmt.chu(
+        f"Claude Code bản {ver} đã cũ, Javis đang cập nhật lên bản mới rồi mới đăng nhập. Chờ 1-2 phút.",
+        f"Claude Code {ver} is too old: Javis is updating it before the sign-in. This takes 1-2 minutes.")}
 
-    {ok: True, version} when the CLI is new enough, or its version cannot be read; {ok: True, updated: True, from, to}
-    after `claude update` brought it up; {ok: False, outdated: True, error} when it is too old and stays so: the
-    environment pins it (JAVIS_CLAUDE_AUTO_UPDATE=0), the Docker image ships it, or the update failed."""
+
+def _update_worker(cli: str, ver: str) -> None:
+    """The sign-in's `claude update`, off the request: it can take minutes, longer than a browser or a tunnel waits."""
+    kq = {}
+    try:
+        kq = cap_nhat("dang-nhap")
+    except Exception as e:  # noqa: BLE001
+        kq = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    now_ver = cli_version(claude_cli.find_claude_cli() or cli, fresh=True) or kq.get("sau") or ver
+    with _ENSURE_LOCK:
+        _SIGNIN_UPDATE.update(thread=None, done_at=time.time(), from_ver=ver, to_ver=now_ver,
+                              error=kq.get("error") or "", told=False)
+    print(f"[claude update] sign-in update: {ver} -> {now_ver}" + (f" ({kq.get('error')})" if kq.get("error") else ""),
+          file=sys.stderr)
+
+
+def ensure_for_signin(cli: str = None, strict: bool = True, now: float = None) -> dict:
+    """Run before every Claude sign-in (account 1 and extra accounts). Fast, never raises, never waits on an update.
+
+    `strict`: the sign-in is `claude auth login`, which needs MIN_SIGNIN. `claude setup-token` (strict=False) works on
+    older versions too, so there an older CLI is updated when it can be, and the sign-in goes on when it cannot.
+
+    {ok: True, version} - go on (new enough, or the version cannot be read, or not strict);
+    {ok: True, updated: True, from, to} - go on, an update just brought the CLI up (said once);
+    {ok: False, updating: True, error} - `claude update` runs in the background, ask again in a few seconds;
+    {ok: False, outdated: True, error} - strict, and the CLI stays too old: Docker, JAVIS_CLAUDE_AUTO_UPDATE=0, or the
+    update failed in the last few minutes (no retry loop)."""
     try:
         cli = cli or claude_cli.find_claude_cli()
         if not cli:
             return {"ok": True}   # the sign-in itself says Claude Code is missing
-        with _ENSURE_LOCK:   # two clicks never run two updates: the second finds the new version
-            ver = cli_version(cli, fresh=True)
+        now = time.time() if now is None else now
+        with _ENSURE_LOCK:
+            u = _SIGNIN_UPDATE
+            if u["thread"] is not None and u["thread"].is_alive():
+                return _updating(u.get("from_ver") or "?")
+        ver = cli_version(cli, fresh=True)
+        with _ENSURE_LOCK:
+            u = _SIGNIN_UPDATE
+            if u["thread"] is not None and u["thread"].is_alive():   # another click started it meanwhile
+                return _updating(u.get("from_ver") or ver)
+            recent = bool(u["done_at"]) and now - u["done_at"] < RETRY_AFTER_S
             if not older_than(ver, MIN_SIGNIN):
+                if recent and not u["told"] and older_than(u["from_ver"], MIN_SIGNIN):
+                    u["told"] = True
+                    return {"ok": True, "updated": True, "from": u["from_ver"], "to": ver, "version": ver}
                 return {"ok": True, "version": ver}
-            print(f"[claude update] Claude Code {ver} is older than {MIN_SIGNIN}, which a sign-in needs",
-                  file=sys.stderr)
+            why = ""
             if deploy_info.deploy_mode() == "docker":
-                return _too_old(ver, localefmt.chu("bản Docker nhận Claude Code mới theo bản Javis, hãy cập nhật Javis",
-                                                   "the Docker build gets Claude Code with Javis, update Javis"))
-            if env_off():
-                return _too_old(ver, localefmt.chu(f"máy đặt {_ENV}=0", f"this machine sets {_ENV}=0"))
-            kq = cap_nhat("dang-nhap")
-            now_ver = cli_version(claude_cli.find_claude_cli() or cli, fresh=True) or kq.get("sau") or ver
-            if older_than(now_ver, MIN_SIGNIN):
-                return _too_old(now_ver, kq.get("error") or "")
-            return {"ok": True, "updated": True, "from": ver, "to": now_ver, "version": now_ver}
+                why = localefmt.chu("bản Docker nhận Claude Code mới theo bản Javis, hãy cập nhật Javis",
+                                    "the Docker build gets Claude Code with Javis, update Javis")
+            elif env_off():
+                why = localefmt.chu(f"máy đặt {_ENV}=0", f"this machine sets {_ENV}=0")
+            elif recent:
+                why = u["error"] or localefmt.chu(f"sau khi cập nhật vẫn là bản {ver}", f"still {ver} after the update")
+            if why:
+                return _too_old(ver, why) if strict else {"ok": True, "version": ver}
+            print(f"[claude update] Claude Code {ver} is older than {MIN_SIGNIN}: updating before the sign-in",
+                  file=sys.stderr)
+            th = threading.Thread(target=_update_worker, args=(cli, ver), daemon=True, name="claude-signin-update")
+            u.update(thread=th, from_ver=ver, done_at=0.0, error="", told=False)
+            th.start()
+            return _updating(ver)
     except Exception as e:  # noqa: BLE001 - a failed check never blocks a sign-in that may well work
         print(f"[claude update] sign-in version check: {type(e).__name__}: {e}", file=sys.stderr)
         return {"ok": True}

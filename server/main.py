@@ -6780,7 +6780,7 @@ def claude_status(refresh: bool = False):
     d["auth_token_auto"] = claude_setup_token.supported()
     if not d.get("cli_missing"):
         try:   # a CLI too old to sign in: the card says so, and Connect Claude updates it first
-            d["cli_version"] = claude_update.cli_version()
+            d["cli_version"] = claude_update.cli_version(fresh=bool(refresh))   # Check again reads it anew
             d["cli_outdated"] = claude_update.older_than(d["cli_version"], claude_update.MIN_SIGNIN)
             d["cli_min"] = claude_update.MIN_SIGNIN
         except Exception as e:  # noqa: BLE001
@@ -7116,6 +7116,13 @@ async def plan_account_login_start(request: Request):
     if aid == plan_accounts.MAIN:
         return JSONResponse({"ok": False, "error": localefmt.chu("Tài khoản 1 đăng nhập ở phần trên của thẻ.",
                                                                  "Account 1 signs in at the top of the card.")}, 400)
+    ready = {}
+    if plan_accounts.KIND[prov] == "claude":
+        # 2026-11-30: before the account's folder is made, so a sign-in that waits for `claude update` (the page asks
+        # again every few seconds) leaves nothing behind. Strict where it will be `claude auth login` (no pty).
+        ready = await asyncio.to_thread(_claude_signin_ready, not claude_setup_token.supported())
+        if not ready.get("ok"):
+            return ready
     folder = plan_accounts.home(prov, aid)
     if not folder:
         return JSONResponse({"ok": False, "error": localefmt.chu("Không tạo được thư mục cho tài khoản.",
@@ -7146,13 +7153,8 @@ async def plan_account_login_start(request: Request):
         return {"ok": True, "account_id": aid, "url": d.get("url", ""), "code": d.get("code", ""), "needs_code": False}
     # Claude Code (2026-11-22): a long-lived token from `claude setup-token`, like account 1, so the account is never
     # signed out midway. The command runs with the account's folder; the token is kept in that folder.
-    # 2026-11-30: on a CLI new enough to sign in (updated first when older), and where `setup-token` cannot run from
-    # here (Windows: no pseudo-terminal) the account signs in with `claude auth login` into its folder, as before
-    # 2026-11-22, instead of failing.
-    ready = await asyncio.to_thread(_claude_signin_ready)
-    if not ready.get("ok"):
-        _PLAN_LOGIN.pop(aid, None)
-        return ready
+    # 2026-11-30: where `setup-token` cannot run from here (Windows: no pseudo-terminal) the account signs in with
+    # `claude auth login` into its folder, as before 2026-11-22, instead of failing.
     if claude_setup_token.supported():
         d = await asyncio.to_thread(claude_setup_token.start, find_claude_cli(), plan_accounts.env_for(prov, folder))
     else:
@@ -7425,11 +7427,12 @@ def claude_login():
     return claude_auth_login()
 
 
-def _claude_signin_ready() -> dict:
-    """Every Claude sign-in (account 1, extra accounts, link or token) starts on a CLI new enough to finish it: an older
-    one is updated first, once (claude_update.ensure_for_signin, owner's report 2026-11-30). {ok: False, error} when it
-    stays too old; the sign-in then does not start, since it could only fail."""
-    d = claude_update.ensure_for_signin(find_claude_cli())
+def _claude_signin_ready(strict: bool = True) -> dict:
+    """Every Claude sign-in (account 1, extra accounts, link or token) first brings an older CLI up (owner's report
+    2026-11-30, claude_update.ensure_for_signin). The update runs in the background: {ok: False, updating: True} until it
+    is done, and the card asks again. `strict` (a `claude auth login`): a CLI that stays too old stops the sign-in, which
+    could only fail; `setup-token` goes on, it works on older versions."""
+    d = claude_update.ensure_for_signin(find_claude_cli(), strict=strict)
     if d.get("updated"):
         _PROV_MODELS_CACHE.pop("anthropic-cli", None)   # a newer CLI may know newer models
         claude_cli.auth_quen_cache()
@@ -7447,7 +7450,7 @@ def _claude_signin_started(d: dict, ready: dict) -> dict:
 @app.post("/claude/login-start")
 def claude_login_start():
     """Đăng nhập Claude NGAY TRÊN UI: trả link để user mở (chạy được trên VPS headless)."""
-    ready = _claude_signin_ready()
+    ready = _claude_signin_ready(strict=True)
     if not ready.get("ok"):
         return ready
     return _claude_signin_started(auth_login_ui_start(), ready)
@@ -7643,7 +7646,7 @@ def claude_token_remove():
 @app.post("/claude/token/start")
 def claude_token_start():
     """Run `claude setup-token` and hand back its sign-in link."""
-    ready = _claude_signin_ready()
+    ready = _claude_signin_ready(strict=False)
     if not ready.get("ok"):
         return ready
     return _claude_signin_started(claude_setup_token.start(find_claude_cli()), ready)
