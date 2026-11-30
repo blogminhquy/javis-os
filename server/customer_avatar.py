@@ -15,7 +15,9 @@ How it works:
   A new link is fetched (the file is named after the customer and the link, never shared between customers) and
   compared by those bytes: Facebook signs the same picture with a new link on every lookup and its links all share one
   path (`platform-lookaside.fbsbx.com/platform/profilepic/?psid=...`), so a link is never taken for the picture. The
-  same picture is never looked at twice; a changed one is, once a channel hands over its new link.
+  same picture is never looked at twice; a changed one is, once a channel hands over its new link (personal Zalo,
+  which never does, is asked again after REFRESH_S). One saved picture is kept per customer. Nothing is downloaded
+  while no connected brain can look.
 - The bot's prompt gets the guess as data that may be wrong, below what the customer says about themselves, the
   customer profile and the owner's rules. A picture that is not one person's face (a logo, a landscape, a group, a
   cartoon) gives nothing, and the bot keeps its neutral "anh/chị".
@@ -44,6 +46,7 @@ PROFILE_TIMEOUT_S = 45.0    # asking the platform for the picture link (a person
 FETCH_TIMEOUT_S = 30.0
 RETRY_S = 6 * 3600          # a look that failed (no eyes connected, link expired) is not tried again before this
 PROFILE_RETRY_S = 24 * 3600 # a platform that gave no picture link is not asked again before this
+REFRESH_S = 30 * 86400      # a link no channel hands over (personal Zalo) is asked for again after this, for a new picture
 
 # The only words ever kept from the model's answer (a Vietnamese answer is read too). Nothing else reaches the bot.
 GENDERS = {"female": "female", "woman": "female", "nữ": "female", "male": "male", "man": "male", "nam": "male"}
@@ -77,13 +80,16 @@ ProfileFn = Callable[[dict], Awaitable[dict]]      # (conversation-like row) -> 
 
 _LOOK: Optional[LookFn] = None
 _PROFILE: Optional[ProfileFn] = None
+_CAN_LOOK: Optional[Callable[[], bool]] = None
 _INFLIGHT: Dict[int, "asyncio.Future"] = {}
 
 
-def wire(look: Optional[LookFn] = None, profile: Optional[ProfileFn] = None) -> None:
-    """main.py hands over the eyes (borrowed_eyes with this module's question) and the platform profile lookup."""
-    global _LOOK, _PROFILE
-    _LOOK, _PROFILE = look, profile
+def wire(look: Optional[LookFn] = None, profile: Optional[ProfileFn] = None,
+         can_look: Optional[Callable[[], bool]] = None) -> None:
+    """main.py hands over the eyes (borrowed_eyes with this module's question), the platform profile lookup, and
+    whether any connected brain can look at a picture right now (nothing is downloaded when none can)."""
+    global _LOOK, _PROFILE, _CAN_LOOK
+    _LOOK, _PROFILE, _CAN_LOOK = look, profile, can_look
 
 
 def enabled() -> bool:
@@ -139,19 +145,35 @@ def _store(customer_id: int, look: dict, url: Optional[str] = None) -> None:
         print(f"[customer avatar] not saved: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+async def _fresh_link(row: dict) -> str:
+    """The picture link the platform gives now (the inbox's "View profile"), "" when it gives none."""
+    try:
+        p = await asyncio.wait_for(_PROFILE(row), PROFILE_TIMEOUT_S) if _PROFILE else {}
+    except Exception as e:      # noqa: BLE001
+        p = {"note": f"{type(e).__name__}: {e}"}
+    return conversations.avatar_url((p or {}).get("picture"))
+
+
+def _prune(folder: Path, customer_id: int, keep: Path) -> None:
+    """Keep one saved picture per customer: a re-signed link downloads a copy, and a changed picture an older one."""
+    try:
+        for f in Path(folder).glob(f"c{int(customer_id)}-*"):
+            if f.is_file() and f.resolve() != Path(keep).resolve():
+                f.unlink()
+    except OSError as e:
+        print(f"[customer avatar] old picture not removed: {type(e).__name__}", file=sys.stderr)
+
+
 async def _look_and_store(row: dict, url: str, root: Path) -> str:
     """Find the link if needed, fetch the picture, have it looked at unless its bytes were looked at already, store the
     result. Returns the hint. Never raises."""
     cid = int(row["customer_id"])
     look = dict(row.get("look") or {})
     now = time.time()
+    asked = False
     try:
         if not url:
-            try:
-                p = await asyncio.wait_for(_PROFILE(row), PROFILE_TIMEOUT_S) if _PROFILE else {}
-            except Exception as e:      # noqa: BLE001
-                p = {"note": f"{type(e).__name__}: {e}"}
-            url = conversations.avatar_url((p or {}).get("picture"))
+            asked, url = True, await _fresh_link(row)
             if not url:
                 look["profile_retry_at"] = now + PROFILE_RETRY_S
                 _store(cid, look)
@@ -161,14 +183,23 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
         dest = image_vision.image_gen._attachments_dir(root) / "avatars" / re.sub(r"[^a-z0-9_]", "_", str(row["channel"]))
         saved, why = await asyncio.wait_for(image_vision.fetch_image(url, dest, picture_file_stem(cid, url)),
                                             FETCH_TIMEOUT_S)
+        if not saved and not asked and _PROFILE is not None:
+            # A link kept for days may have expired (Facebook signs its links for a limited time): ask for a fresh one.
+            fresh = await _fresh_link(row)
+            if fresh and fresh != url:
+                url = fresh
+                _store(cid, look, url=url)
+                saved, why = await asyncio.wait_for(image_vision.fetch_image(url, dest, picture_file_stem(cid, url)),
+                                                    FETCH_TIMEOUT_S)
         if not saved:
             raise RuntimeError(why or "the picture could not be fetched")
         sha = hashlib.sha1(Path(saved).read_bytes()).hexdigest()
+        _prune(dest, cid, saved)
+        for k in ("tried", "retry_at", "why"):
+            look.pop(k, None)
         if look.get("sha") == sha:
             # The same picture behind a new link (a re-signed Facebook link): nothing to look at again.
-            look["src"] = url
-            for k in ("tried", "retry_at", "why"):
-                look.pop(k, None)
+            look.update(src=url, checked_at=now)
             _store(cid, look)
             return hint_text(look)
         if _LOOK is None:
@@ -176,13 +207,11 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
         res = await _LOOK(str(saved))
         if not (res or {}).get("ok"):
             raise RuntimeError("; ".join((res or {}).get("errors") or ["no brain could look at the picture"]))
-        guess = parse(res.get("text") or "")
-        for k in ("tried", "retry_at", "why"):
-            look.pop(k, None)
-        look.update(src=url, sha=sha, who=str(res.get("who") or ""), at=now, **guess)
+        look.update(src=url, sha=sha, who=str(res.get("who") or ""), at=now, checked_at=now,
+                    **parse(res.get("text") or ""))
         _store(cid, look)
-        print(f"[customer avatar] {row['channel']} customer {cid}: {guess['gender'] or 'unknown'}"
-              f" ({look['who']})", file=sys.stderr)
+        # The guess itself stays out of the log: people paste logs into public issues.
+        print(f"[customer avatar] {row['channel']} customer {cid}: looked at by {look['who']}", file=sys.stderr)
         return hint_text(look)
     except Exception as e:      # noqa: BLE001 - a picture we cannot see must never cost the customer the reply
         look.update(tried=url, retry_at=now + RETRY_S, why=f"{type(e).__name__}: {e}"[:200])
@@ -204,14 +233,26 @@ async def hint_for_turn(channel: str, account_id: str, chat_id: str, given_url: 
     if not row:
         return ""
     look = row["look"]
-    url = conversations.avatar_url(given_url) or row["url"]
+    given = conversations.avatar_url(given_url)
+    url = given or row["url"]
     now = time.time()
-    if url and look.get("src") == url:
+    checked = float(look.get("checked_at") or look.get("at") or 0)
+    # A channel that never hands over a link (personal Zalo) would keep the first picture forever: ask again now and then.
+    stale = bool(not given and url and checked and now - checked > REFRESH_S and _PROFILE is not None
+                 and float(look.get("profile_retry_at") or 0) <= now)
+    if url and look.get("src") == url and not stale:
         return hint_text(look)
+    if stale:
+        url = ""
     if not url and (_PROFILE is None or float(look.get("profile_retry_at") or 0) > now):
         return hint_text(look)
     if url and look.get("tried") == url and float(look.get("retry_at") or 0) > now:
         return hint_text(look)
+    try:
+        if _CAN_LOOK is not None and not _CAN_LOOK():
+            return hint_text(look)      # no brain can look right now: nothing is downloaded
+    except Exception:      # noqa: BLE001 - an unreadable setting only means trying the look
+        pass
     cid = int(row["customer_id"])
     task = _INFLIGHT.get(cid)
     if task is None or task.done():

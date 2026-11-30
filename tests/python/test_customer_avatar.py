@@ -18,6 +18,8 @@ The owner, 30/11/2026: bots called women "anh" because a Zalo or Facebook displa
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -124,12 +126,13 @@ BRAIN.mkdir()
 fetched, looks, profiles = [], [], []
 answers = {}
 PICTURES = {}       # link -> what the picture shows; by default the link without its query
+DEAD = set()        # links that no longer download (an expired Facebook signature)
 state = {"fetch_ok": True, "look_delay": 0.0, "profile_pic": ""}
 
 
 async def fake_fetch(url, dest_dir, stem, max_bytes=0):
     fetched.append(url)
-    if not state["fetch_ok"]:
+    if not state["fetch_ok"] or url in DEAD:
         return None, "máy chủ ảnh trả HTTP 403 (link có thể đã hết hạn)"
     Path(dest_dir).mkdir(parents=True, exist_ok=True)
     f = Path(dest_dir) / (stem + ".png")
@@ -168,12 +171,15 @@ check("the first turn looks once and gets the hint", h == 'looks like a woman, m
 check("the picture is saved in the bot's brain", looks and str(BRAIN) in looks[0] and "avatars" in looks[0], looks)
 look = conversations.customer_avatar("zalo", "acc1", "c1")["look"]
 check("the stored look holds only the fixed words, the link, the picture's hash and who looked",
-      set(look) == {"src", "sha", "who", "at", "gender", "age", "call"} and look["src"] == PIC1, look)
+      set(look) == {"src", "sha", "who", "at", "checked_at", "gender", "age", "call"} and look["src"] == PIC1, look)
 check("the next turn does not look again", hint("c1") == h and len(looks) == 1)
 n_fetch = len(fetched)
 check("the same picture behind a new link is fetched once, not looked at again",
       hint("c1", PIC1_RESIGNED) == h and len(looks) == 1 and len(fetched) == n_fetch + 1)
 check("...and that new link is not fetched again", hint("c1", PIC1_RESIGNED) == h and len(fetched) == n_fetch + 1)
+saved_c1 = sorted(p.name for p in (BRAIN / "attachments" / "avatars" / "zalo").glob(f"c{cid1}-*"))
+check("one saved picture per customer: the copy behind the new link replaces the old file", len(saved_c1) == 1
+      and saved_c1[0].startswith(ca.picture_file_stem(cid1, PIC1_RESIGNED)), saved_c1)
 answers[PIC2.split("?")[0]] = "male; young adult; anh"
 h2 = hint("c1", PIC2)
 check("a new picture is looked at", len(looks) == 2 and '"anh"' in h2, (h2, looks))
@@ -260,13 +266,53 @@ ca.WAIT_S, state["look_delay"] = old_wait, 0.0
 # A chat whose channel gave no link asks the platform once.
 record("c7", "")
 state["profile_pic"] = "https://zalo-avatar.example/c7.jpg"
-n = len(looks)
-check("no link: the platform profile gives one, then it is looked at", "chị" in hint("c7") and profiles == ["c7"]
+n, p0 = len(looks), len(profiles)
+check("no link: the platform profile gives one, then it is looked at", "chị" in hint("c7") and profiles[p0:] == ["c7"]
       and len(looks) == n + 1 and conversations.customer_avatar("zalo", "acc1", "c7")["url"] == state["profile_pic"])
 record("c8", "")
 state["profile_pic"] = ""
-check("the platform has no picture: no hint", hint("c8") == "" and profiles == ["c7", "c8"])
-check("...and it is not asked again on every message", hint("c8") == "" and profiles == ["c7", "c8"])
+check("the platform has no picture: no hint", hint("c8") == "" and profiles[p0:] == ["c7", "c8"])
+check("...and it is not asked again on every message", hint("c8") == "" and profiles[p0:] == ["c7", "c8"])
+
+
+# A link kept for days may have expired: the platform gives a fresh one.
+record("c12", "https://cdn.example/expired.jpg")
+DEAD.add("https://cdn.example/expired.jpg")
+state["profile_pic"] = "https://cdn.example/fresh12.jpg"
+n, p0 = len(looks), len(profiles)
+check("an expired stored link: a fresh one is asked for and looked at", "chị" in hint("c12") and len(looks) == n + 1
+      and profiles[p0:] == ["c12"] and conversations.customer_avatar("zalo", "acc1", "c12")["url"] == state["profile_pic"])
+
+# Personal Zalo hands over no link: after REFRESH_S the platform is asked again, so a new picture is noticed.
+row7 = conversations.customer_avatar("zalo", "acc1", "c7")
+old = time.time() - ca.REFRESH_S - 60
+conversations.set_customer_avatar(row7["customer_id"], look={**row7["look"], "at": old, "checked_at": old})
+state["profile_pic"] = "https://zalo-avatar.example/c7.jpg"
+n, p0 = len(looks), len(profiles)
+check("a month later the same picture is checked, not looked at again", "chị" in hint("c7") and len(looks) == n
+      and profiles[p0:] == ["c7"])
+check("...and not asked again on the next message", "chị" in hint("c7") and profiles[p0:] == ["c7"])
+row7 = conversations.customer_avatar("zalo", "acc1", "c7")
+conversations.set_customer_avatar(row7["customer_id"], look={**row7["look"], "checked_at": old})
+state["profile_pic"] = "https://zalo-avatar.example/c7-new.jpg"
+answers["https://zalo-avatar.example/c7-new.jpg"] = "male; elderly; bác"
+check("a changed picture is looked at", '"bác"' in hint("c7") and len(looks) == n + 1)
+
+# Nothing can look: nothing is downloaded, a stored guess still counts.
+record("c13", "https://cdn.example/c13.jpg")
+ca._CAN_LOOK = lambda: False
+n, m = len(looks), len(fetched)
+check("no brain can look: no download, no look", hint("c13") == "" and len(looks) == n and len(fetched) == m)
+check("...and a guess made earlier is still used", '"bác"' in hint("c7"))
+ca._CAN_LOOK = None
+
+# The guess stays out of the log.
+record("c14", "https://cdn.example/c14.jpg")
+buf = io.StringIO()
+with contextlib.redirect_stderr(buf):
+    h14 = hint("c14")
+check("the log says who looked, never the guess", "chị" in h14 and "looked at by" in buf.getvalue()
+      and "female" not in buf.getvalue() and "chị" not in buf.getvalue(), buf.getvalue())
 
 check("a group never gets a hint, nothing is fetched", hint("g1") == "" and PIC2 not in fetched[-1:])
 os.environ["JAVIS_AVATAR_HINT"] = "0"
