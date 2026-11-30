@@ -171,6 +171,7 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
     look = dict(row.get("look") or {})
     now = time.time()
     asked = False
+    handed = url        # the link this turn started from: what `hint_for_turn` compares on the next message
     try:
         if not url:
             asked, url = True, await _fresh_link(row)
@@ -195,8 +196,12 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
             raise RuntimeError(why or "the picture could not be fetched")
         sha = hashlib.sha1(Path(saved).read_bytes()).hexdigest()
         _prune(dest, cid, saved)
-        for k in ("tried", "retry_at", "why"):
+        for k in ("tried", "retry_at", "why", "replaced"):
             look.pop(k, None)
+        if handed and handed != url:
+            # A channel keeps handing over the link it read once (Messenger, until a restart): remember that it was
+            # replaced, or every message would fetch the dead link and ask for a fresh one again.
+            look["replaced"] = handed
         if look.get("sha") == sha:
             # The same picture behind a new link (a re-signed Facebook link): nothing to look at again.
             look.update(src=url, checked_at=now)
@@ -214,7 +219,9 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
         print(f"[customer avatar] {row['channel']} customer {cid}: looked at by {look['who']}", file=sys.stderr)
         return hint_text(look)
     except Exception as e:      # noqa: BLE001 - a picture we cannot see must never cost the customer the reply
-        look.update(tried=url, retry_at=now + RETRY_S, why=f"{type(e).__name__}: {e}"[:200])
+        # Both the link the turn started from and the one tried last wait RETRY_S, whichever the next message brings.
+        look.update(tried=[u for u in dict.fromkeys((handed, url)) if u], retry_at=now + RETRY_S,
+                    why=f"{type(e).__name__}: {e}"[:200])
         _store(cid, look)
         print(f"[customer avatar] {row.get('channel')} customer {cid}: {look['why']}", file=sys.stderr)
         return hint_text(look)
@@ -237,16 +244,20 @@ async def hint_for_turn(channel: str, account_id: str, chat_id: str, given_url: 
     url = given or row["url"]
     now = time.time()
     checked = float(look.get("checked_at") or look.get("at") or 0)
-    # A channel that never hands over a link (personal Zalo) would keep the first picture forever: ask again now and then.
-    stale = bool(not given and url and checked and now - checked > REFRESH_S and _PROFILE is not None
+    waiting = float(look.get("retry_at") or 0) > now
+    tried = look.get("tried")
+    tried = tried if isinstance(tried, list) else ([tried] if tried else [])
+    # A channel that never hands over a link (personal Zalo) would keep the first picture forever: ask again now and
+    # then, but never while a failed try is still waiting out RETRY_S.
+    stale = bool(not given and url and checked and now - checked > REFRESH_S and _PROFILE is not None and not waiting
                  and float(look.get("profile_retry_at") or 0) <= now)
-    if url and look.get("src") == url and not stale:
+    if url and url in (look.get("src"), look.get("replaced")) and not stale:
         return hint_text(look)
     if stale:
         url = ""
     if not url and (_PROFILE is None or float(look.get("profile_retry_at") or 0) > now):
         return hint_text(look)
-    if url and look.get("tried") == url and float(look.get("retry_at") or 0) > now:
+    if url and url in tried and waiting:
         return hint_text(look)
     try:
         if _CAN_LOOK is not None and not _CAN_LOOK():

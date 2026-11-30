@@ -197,7 +197,7 @@ state["fetch_ok"] = False
 n, m = len(looks), len(fetched)
 check("a picture that cannot be fetched gives no hint and no look", hint("c3") == "" and len(looks) == n)
 look = conversations.customer_avatar("zalo", "acc1", "c3")["look"]
-check("the failure is kept with a time to try again", look.get("tried") == "https://cdn.example/broken.jpg"
+check("the failure is kept with a time to try again", look.get("tried") == ["https://cdn.example/broken.jpg"]
       and look.get("retry_at", 0) > time.time() + ca.RETRY_S - 60 and "403" in look.get("why", ""), look)
 check("it is not tried again on the next message", hint("c3") == "" and len(fetched) == m + 1)
 state["fetch_ok"] = True
@@ -283,6 +283,31 @@ n, p0 = len(looks), len(profiles)
 check("an expired stored link: a fresh one is asked for and looked at", "chị" in hint("c12") and len(looks) == n + 1
       and profiles[p0:] == ["c12"] and conversations.customer_avatar("zalo", "acc1", "c12")["url"] == state["profile_pic"])
 
+# Messenger keeps handing over the link it read once, until a restart: once replaced, it starts nothing again
+# (review of e007302: every message fetched the dead link and asked for a fresh one).
+L0, L1 = FB.format(333, "dead"), FB.format(333, "fresh")
+DEAD.add(L0)
+PICTURES[L1] = "fb-333"
+answers["fb-333"] = "female; elderly; cô"
+record("psid333", L0, channel="messenger")
+state["profile_pic"] = L1
+n, m, p0 = len(looks), len(fetched), len(profiles)
+check("an expired link handed over by the channel: a fresh one is looked at",
+      '"cô"' in hint("psid333", L0, channel="messenger") and len(looks) == n + 1 and profiles[p0:] == ["psid333"])
+for _ in range(3):
+    h333 = hint("psid333", L0, channel="messenger")
+check("...and the same dead link on later messages costs nothing", '"cô"' in h333 and len(fetched) == m + 2
+      and profiles[p0:] == ["psid333"] and len(looks) == n + 1, (len(fetched) - m, profiles[p0:]))
+L2, L3 = FB.format(444, "dead"), FB.format(444, "dead-too")
+DEAD.update({L2, L3})
+record("psid444", L2, channel="messenger")
+state["profile_pic"] = L3
+m, p0 = len(fetched), len(profiles)
+for _ in range(4):
+    hint("psid444", L2, channel="messenger")
+check("both links dead: one try, then nothing until RETRY_S", len(fetched) == m + 2 and profiles[p0:] == ["psid444"],
+      (len(fetched) - m, profiles[p0:]))
+
 # Personal Zalo hands over no link: after REFRESH_S the platform is asked again, so a new picture is noticed.
 row7 = conversations.customer_avatar("zalo", "acc1", "c7")
 old = time.time() - ca.REFRESH_S - 60
@@ -297,6 +322,20 @@ conversations.set_customer_avatar(row7["customer_id"], look={**row7["look"], "ch
 state["profile_pic"] = "https://zalo-avatar.example/c7-new.jpg"
 answers["https://zalo-avatar.example/c7-new.jpg"] = "male; elderly; bác"
 check("a changed picture is looked at", '"bác"' in hint("c7") and len(looks) == n + 1)
+
+# A refresh whose new picture cannot be looked at waits RETRY_S like any failure (review of e007302).
+record("c15", "")
+state["profile_pic"] = "https://zalo-avatar.example/c15.jpg"
+hint("c15")
+row15 = conversations.customer_avatar("zalo", "acc1", "c15")
+conversations.set_customer_avatar(row15["customer_id"], look={**row15["look"], "at": old, "checked_at": old})
+state["profile_pic"] = "https://zalo-avatar.example/c15-new.jpg"
+answers["https://zalo-avatar.example/c15-new.jpg"] = RuntimeError("quota")
+n, p0 = len(looks), len(profiles)
+for _ in range(4):
+    h15 = hint("c15")
+check("a failed refresh is tried once, then waits", len(looks) == n + 1 and profiles[p0:] == ["c15"]
+      and '"chị"' in h15, (len(looks) - n, profiles[p0:], h15))
 
 # Nothing can look: nothing is downloaded, a stored guess still counts.
 record("c13", "https://cdn.example/c13.jpg")
