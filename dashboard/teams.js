@@ -781,14 +781,16 @@
     // Pinned decision: the label is the unpin button. Not pinned yet: Pin sits in the hover actions and the long-press sheet.
     var decision = meta.decision ? '<button type="button" class="tm-decision" data-decision="' + esc(m.id) + '" data-on="0" title="' +
       esc(tw("teams.decision_unpin")) + '">' + ic("pin") + esc(tw("teams.decision_pinned")) + "</button>" : "";
-    // Reactions of the leader and members: read-only chips with the assistant's name (T2 contract 5).
-    var foot = decision + JR.agentChipsHtml(m.agent_reactions, { prefix: "tm" });
+    var foot = decision;
+    // Reactions of the leader and members (T2 contract 5): one read-only pill on the bubble's bottom edge, like Zalo
+    // (owner, 2026-11-30); hover or tap it for who reacted. On an assistant bubble it sits left of the owner's like corner.
+    var agentRx = JR.agentChipsHtml(m.agent_reactions, { prefix: "tm" });
     var corner = mine ? "" : reactCornerHtml(m, ctx.lastAgent !== undefined && ctx.lastAgent !== null &&
       Number(ctx.lastAgent) === Number(m.id));
     var cls = "tm-msg" + (mine ? " tm-msg-owner" : " tm-msg-agent") + (late ? " tm-msg-late" : "") + (asksMe ? " tm-msg-asks" : "") +
       (meta.job_result ? " tm-msg-result" : "") + (hit ? " tm-msg-hit" : "") + (open ? " is-sheet" : "");
     var bubble = '<div class="tm-bubble">' + (head.length ? '<div class="tm-head">' + head.join("") + "</div>" : "") +
-      body + lateLine + notes + prop + (foot ? '<div class="tm-foot">' + foot + "</div>" : "") + corner + "</div>";
+      body + lateLine + notes + prop + (foot ? '<div class="tm-foot">' + foot + "</div>" : "") + agentRx + corner + "</div>";
     // The assistant's picture opens that assistant's settings right here (name, role, model, prompt, skills).
     var face = "";
     if (!mine) {

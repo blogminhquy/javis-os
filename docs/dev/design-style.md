@@ -229,6 +229,10 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Nút nguy hiểm** (ngắt, xoá, chạy lại) đứng riêng, ở cuối, màu đỏ, không đặt sát nút hay bấm như nút Chép.
 - **Gợi ý nhỏ thì làm nhỏ:** mũi tên gợi ý chỉ là ">" nhỏ ngay sau chữ, không làm thành nút tròn (13/11).
 - **Thao tác trên tin nhắn** nằm thành một hàng dưới bong bóng. Thả cảm xúc kiểu Zalo ở góc bong bóng.
+- **Cảm xúc người khác thả hiện như Zalo** (30/11, kèm ảnh Zalo: "hiện kiểu này giống zalo nè thì nhìn sẽ dễ hiểu hơn,
+  phần hover vào thì cần thiết kế lại cho đơn giản"). Một viên nhỏ nằm trên mép dưới bong bóng, gần góc phải: các emoji
+  đã thả (nhiều nhất đứng đầu, tối đa 3) rồi tổng số. Không in tên lên viên. Rê chuột (điện thoại: chạm) mở một thẻ
+  trơn: mỗi dòng một emoji rồi tên. Bong bóng có nút Thích của chủ ở góc thì viên đứng ngay bên trái nút đó.
 - **Thẻ nào chờ bạn cũng trả lời được, không chỉ có nút cố định** (17/11 thẻ duyệt, 19/11 việc nhóm dừng giữa chừng: "phải
   tương tác phản hồi và trao đổi lại được"). Cạnh nút quyết định có nút **Trả lời** mở ô gõ ngay trên thẻ: chọn kiểu trả
   lời (làm tiếp, hỏi lại...), gợi ý bấm nhanh, Ctrl+Enter gửi, Esc đóng. Câu trả lời hiện vào khung chat, trích lý do ở
@@ -369,6 +373,7 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 | Độ rộng câu trả lời | 76, rồi 72 ký tự | **tới 100ch** (09/11) |
 | Kiểu trả lời trong chat | văn nói, không bảng | **trình bày cho mắt đọc**, có bảng khi so sánh (09/08) |
 | Thả cảm xúc | 6 nút kèm bảng lý do | **một like kiểu Zalo**, bỏ bảng lý do |
+| Cảm xúc của trợ lý | chip "emoji + tên" dưới bong bóng | **viên emoji + số kiểu Zalo**, tên trong thẻ khi rê (30/11) |
 | Menu linh vật | mũi tên, nút mắt | **kéo thả, nút X cho mọi mục** (05/11) |
 | Linh vật trên điện thoại | 150px | **100px** |
 | Chữ nút "Cho sao" ở thanh bên | 16px | **13px** (16px to quá) |
