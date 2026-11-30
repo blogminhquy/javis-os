@@ -686,7 +686,13 @@
             // phải chạy gen_icons tải mạng - lật gương panel-left bằng CSS rẻ hơn mà cùng nghĩa.
             '<button type="button" class="ws-ico lat" id="wsRightBtn" title="' + esc(t("ws.toggle_panel")) + '">' + ic("panel-left") + '</button>' +
           '</div>' +
-          '<div class="ws-id" id="wsIdentity">' + dangTaiHtml("ws.loading_chat") + '</div>' +
+          // 2026-11-30 (owner: "cái mục lục để cao lên trùng dòng với tên của agent"): the name row also holds a slot
+          // that this file never rewrites, where chat-marks.js puts its "≡ n/m" outline button on a phone, instead of
+          // leaving it over the first message. #wsIdentity is redrawn whole on every open, so the slot sits beside it.
+          '<div class="ws-idrow">' +
+            '<div class="ws-id" id="wsIdentity">' + dangTaiHtml("ws.loading_chat") + '</div>' +
+            '<span class="ws-marks-host"></span>' +
+          '</div>' +
           // Màn khởi đầu: danh sách rỗng thì không có phiên nào để mở, ô nhập bị khoá, nên
           // chỗ khung chat là hai nút tạo. Nằm TRƯỚC #wsSlot trong DOM cho thuận mắt, còn
           // khung chat thì ẩn đi bằng lớp .onboard-on (xem console.css).

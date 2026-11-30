@@ -215,9 +215,13 @@ check("điện thoại KHÔNG chừa lề (chế độ nút, không có dải)",
 // vào .panel-acts (màn Javis) hoặc .chatpage-bar (trang Trò chuyện), tìm theo khung đang chứa
 // #chatArea vì node chat bị mượn qua lại giữa hai trang.
 check("có hàm tìm chỗ đứng cho nút điện thoại", /function choNut\(\)/.test(JS));
+// 2026-11-30 (owner): the Partners page too, at the end of the partner's name row (.ws-marks-host).
 check("tìm theo KHUNG đang chứa #chatArea, không theo id cố định",
-  /closest\("\.hud-right, \.chatpage-main"\)/.test(JS)
-  && /querySelector\("\.panel-label \.panel-acts, \.chatpage-bar"\)/.test(JS));
+  /closest\("\.hud-right, \.chatpage-main, \.ws-main"\)/.test(JS)
+  && /querySelector\("\.panel-label \.panel-acts, \.chatpage-bar, \.ws-marks-host"\)/.test(JS));
+check("trang Cộng sự có chỗ cắm nút ở cuối hàng tên, ngoài #wsIdentity (ô đó bị vẽ lại mỗi lần mở chat)",
+  /'<div class="ws-idrow">' \+\s*'<div class="ws-id" id="wsIdentity">' \+ dangTaiHtml\("ws\.loading_chat"\) \+ '<\/div>' \+\s*'<span class="ws-marks-host"><\/span>' \+/
+    .test(fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "workspace.js"), "utf8")));
 check("CANARY: màn hẹp thì chỗ đứng là hàng nhãn, hết chỗ mới rơi về khung",
   /var chu = \(hep && choNut\(\)\) \|\| chatArea;/.test(JS));
 check("CANARY: 'đã gắn' xét theo chỗ đứng thật, không mặc định là con của #chatArea",
@@ -230,9 +234,9 @@ check("CANARY: theo dõi class body để đổi trang cũng dựng lại nút",
   /observe\(document\.body, \{ attributes: true, attributeFilter: \["class"\] \}\)/.test(JS));
 // CSS: trong hàng nhãn, khối bọc là ô bình thường (không sticky/cao 0) và nút không tuyệt đối.
 check("CSS: #chatMarks trong hàng nhãn là ô bình thường, không sticky cao 0",
-  /\.panel-acts > #chatMarks, \.chatpage-bar > #chatMarks \{\s*position: static; height: auto; width: auto;/.test(CSS));
+  /\.panel-acts > #chatMarks, \.chatpage-bar > #chatMarks, \.ws-marks-host > #chatMarks \{\s*position: static; height: auto; width: auto;/.test(CSS));
 check("CSS: nút trong hàng nhãn không định vị tuyệt đối nữa",
-  /\.panel-acts > #chatMarks \.cm-nut, \.chatpage-bar > #chatMarks \.cm-nut \{\s*position: static;/.test(CSS));
+  /\.panel-acts > #chatMarks \.cm-nut, \.chatpage-bar > #chatMarks \.cm-nut, \.ws-marks-host > #chatMarks \.cm-nut \{\s*position: static;/.test(CSS));
 check("hàng nhãn HỘI THOẠI có nhóm .panel-acts để cắm nút", /<span class="panel-acts">/.test(HTML));
 check("chat-marks.js đã bump cache (>= 3)", (function () {
   var m = HTML.match(/chat-marks\.js\?v=(\d+)/); return !!m && parseInt(m[1], 10) >= 3; })());
