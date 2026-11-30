@@ -70,7 +70,8 @@
   }
 
   // The pages people open most go first in the background load (2026-11-05): the Tasks page used to be the last group.
-  var UU_TIEN = ["congviec", "teams", "nhiemvu", "hoithoai"];
+  // editorbar (2026-11-30): the file editors' toolbar, small, needed the moment any file opens on any page.
+  var UU_TIEN = ["congviec", "teams", "nhiemvu", "editorbar", "hoithoai"];
   function napNen() {
     var ten = Object.keys(bang()).sort(function (a, b) {
       var ia = UU_TIEN.indexOf(a), ib = UU_TIEN.indexOf(b);

@@ -10175,11 +10175,16 @@
   // Autosave and the dictation mic of the open text file (editor-autosave.js, editor-dictate.js, 2026-11-09).
   let _neAuto = null;
   let _neMic = null;
+  // The open file's title control (file name + save/word-count line) and its phone "typing" watcher (editor-bar.js).
+  let _neTitleCtl = null;
+  let _neTyping = null;
   // Detach both from the file being left. The mic first, so words still being heard land in the text that close()
   // writes. `discard` (the file was deleted) writes nothing.
   function _neDropAssist(discard) {
-    const auto = _neAuto, mic = _neMic;
-    _neAuto = null; _neMic = null;
+    const auto = _neAuto, mic = _neMic, typing = _neTyping;
+    _neAuto = null; _neMic = null; _neTyping = null;
+    if (typing) { try { typing.destroy(); } catch (e) {} }
+    try { if (window.JavisEditorBar) { window.JavisEditorBar.closeMenu(); window.JavisEditorBar.hideSelectionBar(); } } catch (e) {}
     if (mic) { try { mic.destroy(); } catch (e) {} }
     return auto ? auto.close(discard) : Promise.resolve(true);
   }
@@ -10716,6 +10721,7 @@
     // nhường thì ô tìm cột trái trang Cộng sự và ô lọc cây Vault không bao giờ nhận được Esc,
     // và người dùng bấm Esc để xoá chữ lại bị đóng mất file đang mở.
     else if (e.key === "Escape") {
+      if (_neBarKeepsEsc(e.target)) return;
       if (_neOTextNgoai(e.target)) return;
       e.preventDefault(); e.stopPropagation(); closeNote();
     }
@@ -10729,6 +10735,12 @@
   function _neOTextNgoai(el) {
     if (!el || _neTrongEditor(el)) return false;
     return !!(el.hasAttribute && el.hasAttribute("data-esc"));
+  }
+  // An open menu of the bar or the rename box on the title takes Esc for itself (editor-bar.js, 2026-11-30): Esc there
+  // closes the menu or cancels the new name, not the file.
+  function _neBarKeepsEsc(el) {
+    if (window.JavisEditorBar && window.JavisEditorBar.isMenuOpen()) return true;
+    return !!(el && el.classList && el.classList.contains("eb-rename"));
   }
   // Chuột có nút lùi/tiến bên hông (button 3/4): dùng được luôn, không phải học gì thêm.
   // Chặn ở `mousedown` mới cắt được hành vi lùi TRANG của trình duyệt (chặn ở mouseup là
@@ -10784,9 +10796,12 @@
   // team, so the team just picked shows instead of the file of the last one.
   if (typeof window !== "undefined") window.JavisCloseNote = closeNote;
   // Đổi tên file đang mở: lưu nội dung hiện tại trước (giữ chữ đã gõ), đổi tên, rồi mở lại ở tên mới.
-  async function _neRenameCur(rel, it) {
+  async function _neRenameCur(rel, it, newName) {
     const oldname = (it && it.name) || rel.split("/").pop();
-    const nn = prompt(window.t("cs.fm_new_name"), oldname);
+    // The name turns into a box right on the title bar (2026-11-30, editor-bar.js); prompt() only without that bar.
+    const EB = window.JavisEditorBar;
+    if (newName === undefined && EB && _neTitleCtl && EB.renameInline(_neTitleCtl, oldname, (v) => _neRenameCur(rel, it, v))) return;
+    const nn = newName === undefined ? prompt(window.t("cs.fm_new_name"), oldname) : newName;
     if (!nn || nn === oldname) return;
     if (_neSaveFn) { try { await _neSaveFn(); } catch (e) {} }
     const fd = new FormData(); fd.append("brain", fbrain()); fd.append("path", rel); fd.append("newname", nn);
@@ -10800,9 +10815,10 @@
     _neLichSu.forEach(n => { if (n.rel === rel) { n.rel = newRel; n.name = nn; n.ext = ext; } });
     openNote(newRel, { name: nn, ext: ext, type: "file" });
   }
-  async function _neDeleteCur(rel, it) {
+  async function _neDeleteCur(rel, it, confirmed) {
     const name = (it && it.name) || rel.split("/").pop();
-    if (!confirm(window.t("cs.vt_del_file", { ten: name }))) return;
+    // `confirmed`: the More menu already asked, inside the menu (editor-bar.js).
+    if (!confirmed && !confirm(window.t("cs.vt_del_file", { ten: name }))) return;
     await _neDropAssist(true);   // a pending autosave must not recreate the file after it is deleted
     const fd = new FormData(); fd.append("brain", fbrain()); fd.append("path", rel);
     try { await fetch("/files/delete", { method: "POST", body: fd }); } catch (e) {}
@@ -10860,32 +10876,73 @@
   }
 
   function _neCommonBtns(actions, rel, it) {
+    // One row for every file type (owner 30/11/2026, editor-bar.js): Share stays on the row on a computer; the file
+    // actions used a few times a week (copy path, file location, open in a tab, download, rename, delete) live in the
+    // More button, a popup on a computer and a sheet from the bottom on a phone, Delete last, in red, asking again
+    // inside the menu. Maximize is for a computer: a phone already shows the editor full screen.
     // label là HTML (icon SVG), không phải chữ trơ - dùng innerHTML kẻo in ra mã.
-    const mk = (label, title, fn) => { const b = document.createElement("button"); b.innerHTML = label; if (title) b.title = title; b.onclick = fn; return b; };
+    const mk = (label, title, fn, cls) => {
+      const b = document.createElement("button"); b.type = "button"; b.innerHTML = label;
+      if (title) { b.title = title; b.setAttribute("aria-label", title); }
+      if (cls) b.className = cls;
+      b.onclick = fn; return b;
+    };
     const ed = document.getElementById("noteEditor");
-    // Chép đường dẫn file đang mở. Đứng đầu hàng nút vì nó nói về CHÍNH file này chứ không
-    // sửa gì nó, và vì đây là thứ hay cần nhất khi đang đọc một file rồi muốn nhắc tới nó ở
-    // chỗ khác. Chép đúng chuỗi `rel` (đường dẫn trong brain) - thứ JavisOpenNoteAt, wikilink
-    // và mọi tool đọc file của Javis nhận vào.
-    const bSao = mk(ic("copy"), window.t("common.copy_path") + ": " + rel,
-                    () => { if (window.JavisCopy) window.JavisCopy(rel, bSao); });
-    actions.appendChild(bSao);
-    const locationButton = mk(ic("folder") + " " + esc(window.t("cs.ne_file_location")), window.t("cs.ne_file_location"), () => _neShowLocation(rel));
-    locationButton.type = "button";
-    actions.appendChild(locationButton);
-    actions.appendChild(mk(ic("pencil"), window.t("cs.ne_rename_file"), () => _neRenameCur(rel, it)));
-    actions.appendChild(mk(ic("trash-2"), window.t("cs.ne_del_file"), () => _neDeleteCur(rel, it)));
+    const EB = window.JavisEditorBar;
     // CHIA SE: cung cai nut cua trinh sua modal (window.JavisShareBtn), chi khac cho ve thanh
     // link ra la #neShare cua khung nay. Truoc ban 0.59.40 nut chi co o modal, nen nguoi dung
     // mo file tu cay vault - duong pho bien nhat - khong thay nut dau ca.
+    // eb-wide: a narrow bar (a chat column) moves it into the More menu, which then clicks this same button.
+    let share = null;
     if (window.JavisShareBtn) {
       const hop = document.getElementById("neShare");
       if (hop) { hop.innerHTML = ""; hop.hidden = true; }
-      actions.appendChild(window.JavisShareBtn(fbrain(), rel, hop, ""));
+      share = window.JavisShareBtn(fbrain(), rel, hop, "eb-ib eb-wide");
+      actions.appendChild(share);
     }
-    actions.appendChild(mk("↗", window.t("cs.ne_open_tab"), () => window.open(_vtRaw(rel), "_blank")));
-    actions.appendChild(mk("⤓ " + esc(window.t("cs.fm_dl")), window.t("cs.fm_dl_title"), () => _dlFile(rel)));
-    actions.appendChild(mk(ic("maximize"), window.t("cs.ne_zoom"), () => { ed.classList.toggle("ne-full"); _neSyncFull(); }));
+    if (EB) {
+      const name = (it && it.name) || rel.split("/").pop();
+      const shown = (el) => !!(el && el.getClientRects && el.getClientRects().length);
+      // Built at press time: the word count, the mode switch and the hidden header buttons are read as they are now.
+      // Copy path copies `rel`, the path inside the brain that JavisOpenNoteAt, wikilinks and Javis's file tools take.
+      const items = () => {
+        const count = _neTitleCtl && _neTitleCtl.countEl;
+        const fwd = document.querySelector("#neNav button:last-child");
+        return [
+          // The path as people think of it ("05 - Projects/x.md"), without the brain's own folder in front.
+          { header: { icon: _fileIcon(it && it.ext), title: name,
+            sub: (typeof _vtHome === "string" && _vtHome && String(rel).indexOf(_vtHome + "/") === 0) ? rel.slice(_vtHome.length + 1) : rel,
+            meta: (count && count.dataset.full) || "" } },
+          actions.querySelector(".ne-seg") ? { modes: actions.querySelector(".ne-seg") } : null,
+          share && !shown(share) ? { icon: "share-2", label: window.t("fedit.share_title"), short: window.t("ebar.share"), tile: true, run: () => share.click() } : null,
+          { icon: "copy", label: window.t("common.copy_path"), tile: true, run: () => { if (window.JavisCopy) window.JavisCopy(rel, more); } },
+          { icon: "folder", label: window.t("cs.ne_file_location"), run: () => _neShowLocation(rel) },
+          { icon: "external-link", label: window.t("cs.ne_open_tab"), tile: true, run: () => window.open(_vtRaw(rel), "_blank") },
+          { icon: "download", label: window.t("cs.ne_dl_link"), tile: true, run: () => _dlFile(rel) },
+          fwd && !shown(fwd) ? { icon: "chevron-right", label: window.t("cs.ne_fwd"), disabled: fwd.disabled, run: () => fwd.click() } : null,
+          { sep: true },
+          { icon: "pencil", label: window.t("cs.ne_rename_file"), run: () => _neRenameCur(rel, it) },
+          { sep: true },
+          { icon: "trash-2", label: window.t("cs.ne_del_file"), danger: true, confirm: window.t("cs.vt_del_file", { ten: name }),
+            run: () => _neDeleteCur(rel, it, true) },
+        ];
+      };
+      const more = EB.menuButton("ellipsis", window.t("ebar.more"), items);
+      actions.appendChild(more);
+    } else {
+      // editor-bar.js did not load: the same file actions as plain buttons, so none of them goes missing.
+      const name = (it && it.name) || rel.split("/").pop();
+      [["copy", window.t("common.copy_path"), (b) => { if (window.JavisCopy) window.JavisCopy(rel, b); }],
+       ["folder", window.t("cs.ne_file_location"), () => _neShowLocation(rel)],
+       ["pencil", window.t("cs.ne_rename_file"), () => _neRenameCur(rel, it)],
+       ["trash-2", window.t("cs.ne_del_file") + ": " + name, () => _neDeleteCur(rel, it)],
+       ["external-link", window.t("cs.ne_open_tab"), () => window.open(_vtRaw(rel), "_blank")],
+       ["download", window.t("cs.fm_dl_title"), () => _dlFile(rel)]].forEach(([icon, label, run]) => {
+        const b = mk(ic(icon), label, () => run(b));
+        actions.appendChild(b);
+      });
+    }
+    actions.appendChild(mk(ic("maximize"), window.t("cs.ne_zoom"), () => { ed.classList.toggle("ne-full"); _neSyncFull(); }, "eb-desk"));
     actions.appendChild(mk(X_ICON, window.t("cs.ne_close"), closeNote));
   }
   function _neRenderDownload(body, actions, rel, it) {
@@ -11024,10 +11081,18 @@
   // Bảng lệnh nay ở editor-cmds.js (window.JavisEditorCmds), KHÔNG còn nằm trong hàm này:
   // cùng một bảng đó nuôi luôn phím tắt và menu gõ "/". Để mỗi nơi giữ bảng riêng là ba chỗ
   // trôi khỏi nhau ngay lần thêm lệnh đầu tiên. Hàm này giờ chỉ còn việc vẽ nút.
-  function _neBuildToolbar(host, ctx) {
-    if (!host) return;
+  // 2026-11-30: the bar is drawn by editor-bar.js (dropdowns for paragraph style, lists and inserts; Bold, Italic and
+  // Link as buttons; on a phone it only shows while typing, on the keyboard, with OK). Returns its {micSlot}. The loop
+  // below, one button per command, stays only for a page without editor-bar.js.
+  function _neBuildToolbar(host, ctx, opts) {
+    if (!host) return null;
     const EC = window.JavisEditorCmds;
-    if (!EC) { host.innerHTML = ""; return; }   // index.html nạp editor-cmds.js TRƯỚC console.js
+    if (!EC) { host.innerHTML = ""; return null; }   // index.html nạp editor-cmds.js TRƯỚC console.js
+    if (window.JavisEditorBar) {
+      const bar = window.JavisEditorBar.formatBar(host, ctx, opts);
+      if (ctx.wys) window.JavisEditorBar.selectionBar(ctx.wys, ctx);
+      return bar;
+    }
     host.innerHTML = "";
     EC.CMDS.forEach((c) => {
       const b = document.createElement("button"); b.type = "button";
@@ -11047,9 +11112,13 @@
   // Bộ đếm "N từ · M ký tự" trên thanh công cụ của trình sửa (0.65.32, chủ dự án xin 02/10).
   // `doc()` trả {text, md}: md=true thì bỏ cú pháp markdown trước khi đếm (word-count.js).
   // Đếm lại sau mỗi lần gõ, gom 250 ms để file dài không giật. Trả hàm "đếm lại" cho chỗ gọi.
+  // 2026-11-30: `host` can be the .ne-count span of the status line under the file name (editor-bar.js title()). There
+  // the line shows the words only ("6.313 từ"); the full "words · characters" goes in its tooltip and in the More
+  // menu's header (dataset.full).
   function _neGanDemTu(host, doc, nguon) {
     if (!host || !window.JavisWordCount) return () => {};
-    const el = document.createElement("span");
+    const inLine = !!(host.classList && host.classList.contains("ne-count"));
+    const el = inLine ? host : document.createElement("span");
     el.className = "ne-count";
     let lg = "vi";
     try { lg = window.JavisI18n.lang(); } catch (e) {}
@@ -11058,13 +11127,16 @@
     const ve = () => {
       let r;
       try { const d = doc(); r = window.JavisWordCount.dem(d.text, { md: d.md }); } catch (e) { return; }
-      el.textContent = window.t("cs.ne_count", { words: so(r.words), chars: so(r.chars) });
-      el.title = window.t("cs.ne_count_title", { nospace: so(r.charsNoSpace) });
+      const full = window.t("cs.ne_count", { words: so(r.words), chars: so(r.chars) });
+      const noSpace = window.t("cs.ne_count_title", { nospace: so(r.charsNoSpace) });
+      el.textContent = inLine ? window.t("cs.ne_count_words", { words: so(r.words) }) : full;
+      el.title = inLine ? full + ". " + noSpace : noSpace;
+      if (el.dataset) el.dataset.full = full;
     };
     let timer = null;
     const hen = () => { clearTimeout(timer); timer = setTimeout(ve, 250); };
     (nguon || []).forEach((n) => { if (n) n.addEventListener("input", hen); });
-    host.appendChild(el);
+    if (!inLine) host.appendChild(el);
     ve();
     return hen;
   }
@@ -11144,6 +11216,8 @@
         b.title = dich ? `${nhan}: ${dich.name} (${phim})` : `${khiTrong} (${phim})`;
         b.setAttribute("aria-label", b.title);
         b.onclick = () => _neDiLichSu(buoc);
+        // Forward leaves the row on a phone and in a narrow bar (2026-11-30); the More menu lists it there.
+        if (buoc > 0) b.className = "eb-wide eb-desk";
         host.appendChild(b);
       });
   }
@@ -11162,6 +11236,9 @@
 
   async function openNote(rel, it, opts) {
     const ed = document.getElementById("noteEditor"); if (!ed) return;
+    // The toolbar (editor-bar.js) is a lazy group so the app opens lighter; the background load has it ready almost
+    // always, and the first file opened before that waits for it here rather than drawing the old bar.
+    if (!window.JavisEditorBar && window.JavisNapCham) { try { await window.JavisNapCham.cho("editorbar"); } catch (e) {} }
     it = it || {}; const ext = (it.ext || "").toLowerCase();
     // Rời một file đang sửa dở (bấm [[wikilink]], bấm file khác trong cây) thì lưu lại trước.
     // Trước bản này chữ vừa gõ bay sạch, im lặng - và nút Lùi/Tiến làm chuyện rời file xảy ra
@@ -11196,7 +11273,13 @@
     document.removeEventListener("keydown", _neKeyHandler, true);
     document.addEventListener("keydown", _neKeyHandler, true);
     try { if (window.__javisGraph && window.__javisGraph.pause) window.__javisGraph.pause(); } catch (e) {}
-    document.getElementById("neTitle").innerHTML = `<span class="vt-ico">${_fileIcon(ext)}</span>${esc(it.name || rel)}`;
+    // File name with a small line under it for the save state and the word count (editor-bar.js, 2026-11-30).
+    const titleEl = document.getElementById("neTitle");
+    _neTitleCtl = window.JavisEditorBar
+      ? window.JavisEditorBar.title(titleEl, { icon: _fileIcon(ext), name: it.name || rel,
+          path: (_vtHome && String(rel).indexOf(_vtHome + "/") === 0) ? rel.slice(_vtHome.length + 1) : rel })
+      : null;
+    if (!_neTitleCtl) titleEl.innerHTML = `<span class="vt-ico">${_fileIcon(ext)}</span>${esc(it.name || rel)}`;
     const actions = document.getElementById("neActions"); const body = document.getElementById("neBody");
     _neDropPz();
     actions.innerHTML = ""; body.innerHTML = ""; body.className = "ne-body"; _neSaveFn = null;
@@ -11248,6 +11331,8 @@
       const pokeAuto = () => { if (auto) auto.poke(); };
       let applyText = (txt) => { ta.value = txt; };    // puts a restored draft into the editor
       let micTarget = () => ({ kind: "ta", el: ta });
+      let fmtBar = null;                               // the .md format bar (editor-bar.js), its mic slot
+      let typingAreas = [ta];                          // where the caret means "typing" (phone keyboard bar)
       if (isMd) {
         const wys = document.getElementById("neWys");
         // Thu muc chua CHINH file nay: de ![](anh.jpg) trong note nam o thu muc con tim anh
@@ -11264,15 +11349,20 @@
         applyText = (txt) => { ta.value = txt; srcToWys(); if (demLai) demLai(); };
         micTarget = () => (curMode === "wys" ? { kind: "wys", el: wys } : { kind: "ta", el: ta });
         let demLai = null;
-        _neBuildToolbar(body.querySelector(".ne-fmt"), { mode: () => curMode, ta, wys,
-          onChange: () => { if (demLai) demLai(); pokeAuto(); } });   // thanh công cụ chạy cả 2 chế độ
+        // OK (phone keyboard bar) saves now; the bar itself lets the keyboard go down.
+        fmtBar = _neBuildToolbar(body.querySelector(".ne-fmt"), { mode: () => curMode, ta, wys,
+          onChange: () => { if (demLai) demLai(); pokeAuto(); } },   // thanh công cụ chạy cả 2 chế độ
+          { onDone: () => { if (_neSaveFn) _neSaveFn(); } });
+        typingAreas = [wys, ta];
         // Đếm chữ HIỆN RA: chế độ Sửa lấy chữ của bản render, chế độ Mã nguồn bỏ cú pháp markdown.
-        demLai = _neGanDemTu(body.querySelector(".ne-fmt"),
+        // 2026-11-30: the count sits in the line under the file name; the format bar only without editor-bar.js.
+        demLai = _neGanDemTu(_neTitleCtl ? _neTitleCtl.countEl : body.querySelector(".ne-fmt"),
           () => (curMode === "wys" ? { text: wys.innerText, md: false } : { text: ta.value, md: true }), [ta, wys]);
         mdGetter = () => (curMode === "wys" ? (_mdFromHtml(wys.innerHTML) != null ? _mdFromHtml(wys.innerHTML) : ta.value) : ta.value);
-        const seg = document.createElement("span"); seg.className = "ne-seg";
+        // eb-desk: on a phone the switch moves into the More sheet (editor-bar.js draws it from this one).
+        const seg = document.createElement("span"); seg.className = "ne-seg eb-desk";
         [[window.t("common.edit"), "mode-wys"], [window.t("cs.ne_source"), "mode-source"]].forEach(([lbl, cls]) => {
-          const b = document.createElement("button"); b.textContent = lbl; b.classList.toggle("active", cls === (curMode === "wys" ? "mode-wys" : "mode-source"));
+          const b = document.createElement("button"); b.type = "button"; b.textContent = lbl; b.classList.toggle("active", cls === (curMode === "wys" ? "mode-wys" : "mode-source"));
           b.onclick = () => {
             const toSrc = cls === "mode-source";
             if (toSrc && curMode === "wys") wysToSrc();
@@ -11280,6 +11370,8 @@
             curMode = toSrc ? "source" : "wys";
             body.className = "ne-body ne-md " + cls;
             if (demLai) demLai();
+            if (fmtBar && fmtBar.refresh) fmtBar.refresh();
+            try { if (window.JavisEditorBar) window.JavisEditorBar.hideSelectionBar(); } catch (e) {}
             seg.querySelectorAll("button").forEach(x => x.classList.remove("active")); b.classList.add("active");
           };
           seg.appendChild(b);
@@ -11293,12 +11385,12 @@
           const hlLang = window.JavisCodeHL ? window.JavisCodeHL.langFromPath(rel) : "";
           if (hlLang) window.JavisCodeHL.attach(ta, hlLang);
         } catch (e) {}
-        // File chữ khác không có thanh định dạng: bộ đếm đứng đầu thanh nút phía trên, đếm nguyên văn.
-        _neGanDemTu(actions, () => ({ text: ta.value, md: false }), [ta]);
+        // File chữ khác không có thanh định dạng: bộ đếm đếm nguyên văn, nằm ở dòng dưới tên file (2026-11-30);
+        // không có editor-bar.js thì đứng đầu thanh nút phía trên như trước.
+        _neGanDemTu(_neTitleCtl ? _neTitleCtl.countEl : actions, () => ({ text: ta.value, md: false }), [ta]);
         // .html (0.430.2): opens on the PREVIEW, like an artifact, with a Code tab (html-preview.js).
         if (window.JavisHtmlPreview && window.JavisHtmlPreview.isHtmlPath(rel)) _neHtmlTabs(body, actions, ta, rel);
       }
-      const saveBtn = document.createElement("button"); saveBtn.innerHTML = SAVE_ICON + " " + esc(window.t("common.save")); saveBtn.title = window.t("cs.ne_save_title");
       // Mốc so sánh "đã sửa gì chưa": lấy SAU khi dựng xong khung soạn, tức là bản đã vòng
       // qua markdown một lượt - xem chú thích ở `_neCoSuaChua`.
       const getter = () => (mdGetter ? mdGetter() : ta.value);
@@ -11317,10 +11409,17 @@
         } catch (e) { /* the autosave keeps the words and tries again */ }
         return false;
       };
-      // The button shows the autosave state, like Google Docs: Save, Saving..., Saved, or the error.
+      // No Save button since 2026-11-30 (owner: autosave on a pause, OK, X, leaving the screen and Ctrl+S is enough).
+      // The line under the file name shows the autosave state like Google Docs: Saved, Saving..., or a red "not saved,
+      // tap to retry". Without editor-bar.js a plain Save button stands in.
+      const titleCtl = _neTitleCtl;
+      let saveBtn = null;
+      if (!titleCtl) {
+        saveBtn = document.createElement("button"); saveBtn.type = "button";
+        saveBtn.innerHTML = SAVE_ICON + " " + esc(window.t("common.save")); saveBtn.title = window.t("cs.ne_save_title");
+      }
       const paintSave = (st) => {
-        saveBtn.classList.toggle("ne-saved", st === "saved");
-        saveBtn.classList.toggle("ne-save-err", st === "error");
+        if (titleCtl) { titleCtl.save(st); return; }
         saveBtn.innerHTML = st === "saved" ? CHECK_ICON + " " + esc(window.t("cs.ne_saved"))
           : st === "saving" ? SAVE_ICON + " " + esc(window.t("cs.ne_saving"))
           : st === "error" ? WARN_ICON + " " + esc(window.t("cs.ne_save_err"))
@@ -11344,21 +11443,30 @@
       } else {
         _neSaveFn = async () => { const ok = await write(getter()); paintSave(ok ? "saved" : "error"); return ok; };
       }
-      saveBtn.onclick = () => _neSaveFn();
-      actions.appendChild(saveBtn);
+      if (titleCtl) { titleCtl.save("idle"); titleCtl.onRetry(() => _neSaveFn && _neSaveFn()); }
+      else { saveBtn.onclick = () => _neSaveFn(); actions.appendChild(saveBtn); }
       // Mic: speak and the words land at the cursor (editor-dictate.js), same recorder as the chat box. Prose files
-      // only (.md, .txt): dictating into JSON or code is not something anyone asked for.
+      // only (.md, .txt): dictating into JSON or code is not something anyone asked for. A .md file has it in the
+      // format bar (on a phone, the keyboard bar); a .txt file on the title row.
       if (window.JavisEditorDictate && (isMd || ext === ".txt")) {
         _neMic = window.JavisEditorDictate.attach({
-          host: body.querySelector(".ne-fmt") || actions,
+          host: (fmtBar && fmtBar.micSlot) || body.querySelector(".ne-fmt") || actions,
           target: micTarget,
           onChange: pokeAuto,
         });
-        if (!body.querySelector(".ne-fmt")) actions.insertBefore(_neMic.button, saveBtn);
+        if (fmtBar) _neMic.button.classList.add("eb-ib");
+        else if (saveBtn && !body.querySelector(".ne-fmt")) actions.insertBefore(_neMic.button, saveBtn);
       }
       _neCommonBtns(actions, rel, it);
+      // Phone: the format bar (or, for other text files, a bar with only OK) shows while the caret is in the text.
+      if (window.JavisEditorBar) {
+        _neTyping = window.JavisEditorBar.typing(document.getElementById("noteEditor"), typingAreas,
+          { onDone: () => { if (_neSaveFn) _neSaveFn(); }, dockHost: isMd ? null : document.getElementById("noteEditor") });
+      }
       _vtMarkActive(isMd ? rel : null);
-      if (!body.classList.contains("mode-preview")) ta.focus();   // a preview needs no keyboard (phones)
+      // A preview needs no keyboard, and on a phone a file opens for reading: the keyboard comes when the text is tapped.
+      const phone = !!(window.JavisEditorBar && window.JavisEditorBar.isPhone());
+      if (!body.classList.contains("mode-preview") && !phone) ta.focus();
       return;
     }
     _neRenderDownload(body, actions, rel, it); _vtMarkActive(null);
@@ -11378,7 +11486,8 @@
       shown = ta.value;
       HP.render(prev, ta.value, rel, (p) => _vtRaw(p));
     };
-    const seg = document.createElement("span"); seg.className = "ne-seg";
+    // eb-desk: on a phone the switch moves into the More sheet (editor-bar.js draws it from this one).
+    const seg = document.createElement("span"); seg.className = "ne-seg eb-desk";
     [["preview", window.t("crender.ap_preview")], ["source", window.t("crender.ap_source")]].forEach(([mode, lbl]) => {
       const b = document.createElement("button"); b.type = "button"; b.textContent = lbl;
       b.classList.toggle("active", mode === "preview");
