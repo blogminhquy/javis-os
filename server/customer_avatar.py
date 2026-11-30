@@ -11,9 +11,11 @@ How it works:
   action (`conversation_actions.profile`), which is how a personal Zalo chat gets one.
 - The first time a bot answers that customer, a brain that can see images (borrowed_eyes order: the owner's main brain,
   the ChatGPT plan, Claude Code) looks at the picture ONCE and answers one line from a fixed vocabulary: gender, age
-  group, form of address. Only those words are kept (never the model's free text), with the picture's key: its link
-  without the query, since Facebook signs the same picture with a new query on every lookup. A new picture is looked at
-  again; the same one never is.
+  group, form of address. Only those words are kept (never the model's free text), with a hash of the picture's bytes.
+  A new link is fetched (the file is named after the customer and the link, never shared between customers) and
+  compared by those bytes: Facebook signs the same picture with a new link on every lookup and its links all share one
+  path (`platform-lookaside.fbsbx.com/platform/profilepic/?psid=...`), so a link is never taken for the picture. The
+  same picture is never looked at twice; a changed one is, once a channel hands over its new link.
 - The bot's prompt gets the guess as data that may be wrong, below what the customer says about themselves, the
   customer profile and the owner's rules. A picture that is not one person's face (a logo, a landscape, a group, a
   cartoon) gives nothing, and the bot keeps its neutral "anh/chị".
@@ -33,7 +35,6 @@ import time
 import unicodedata
 from pathlib import Path
 from typing import Awaitable, Callable, Dict, Optional
-from urllib.parse import urlsplit
 
 import conversations
 
@@ -90,10 +91,11 @@ def enabled() -> bool:
     return os.environ.get("JAVIS_AVATAR_HINT", "1").strip().lower() not in ("0", "false", "off", "no")
 
 
-def picture_key(url: str) -> str:
-    """The picture's identity: its link without the query. Facebook gives the same picture a new signature each time."""
-    u = urlsplit(str(url or ""))
-    return f"{u.scheme}://{u.netloc}{u.path}" if u.scheme and u.netloc else ""
+def picture_file_stem(customer_id: int, url: str) -> str:
+    """The saved picture's file name: one customer and one exact link. `image_vision.fetch_image` reuses a file with the
+    same name, so a name built from the link alone would hand one customer another's picture (Messenger links differ
+    only in their query)."""
+    return f"c{int(customer_id)}-" + hashlib.sha1(str(url or "").encode("utf-8")).hexdigest()[:16]
 
 
 def _norm(s: str) -> str:
@@ -138,7 +140,8 @@ def _store(customer_id: int, look: dict, url: Optional[str] = None) -> None:
 
 
 async def _look_and_store(row: dict, url: str, root: Path) -> str:
-    """Find the link if needed, fetch the picture, have it looked at, store the result. Returns the hint. Never raises."""
+    """Find the link if needed, fetch the picture, have it looked at unless its bytes were looked at already, store the
+    result. Returns the hint. Never raises."""
     cid = int(row["customer_id"])
     look = dict(row.get("look") or {})
     now = time.time()
@@ -153,17 +156,21 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
                 look["profile_retry_at"] = now + PROFILE_RETRY_S
                 _store(cid, look)
                 return hint_text(look)
-            if look.get("key") == picture_key(url):
-                _store(cid, look, url=url)
-                return hint_text(look)
             _store(cid, look, url=url)
-        key = picture_key(url)
         import image_vision
         dest = image_vision.image_gen._attachments_dir(root) / "avatars" / re.sub(r"[^a-z0-9_]", "_", str(row["channel"]))
-        stem = hashlib.sha1(key.encode("utf-8")).hexdigest()[:20]
-        saved, why = await asyncio.wait_for(image_vision.fetch_image(url, dest, stem), FETCH_TIMEOUT_S)
+        saved, why = await asyncio.wait_for(image_vision.fetch_image(url, dest, picture_file_stem(cid, url)),
+                                            FETCH_TIMEOUT_S)
         if not saved:
             raise RuntimeError(why or "the picture could not be fetched")
+        sha = hashlib.sha1(Path(saved).read_bytes()).hexdigest()
+        if look.get("sha") == sha:
+            # The same picture behind a new link (a re-signed Facebook link): nothing to look at again.
+            look["src"] = url
+            for k in ("tried", "retry_at", "why"):
+                look.pop(k, None)
+            _store(cid, look)
+            return hint_text(look)
         if _LOOK is None:
             raise RuntimeError("no eyes wired")
         res = await _LOOK(str(saved))
@@ -172,13 +179,13 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
         guess = parse(res.get("text") or "")
         for k in ("tried", "retry_at", "why"):
             look.pop(k, None)
-        look.update(key=key, who=str(res.get("who") or ""), at=now, **guess)
+        look.update(src=url, sha=sha, who=str(res.get("who") or ""), at=now, **guess)
         _store(cid, look)
         print(f"[customer avatar] {row['channel']} customer {cid}: {guess['gender'] or 'unknown'}"
               f" ({look['who']})", file=sys.stderr)
         return hint_text(look)
     except Exception as e:      # noqa: BLE001 - a picture we cannot see must never cost the customer the reply
-        look.update(tried=picture_key(url), retry_at=now + RETRY_S, why=f"{type(e).__name__}: {e}"[:200])
+        look.update(tried=url, retry_at=now + RETRY_S, why=f"{type(e).__name__}: {e}"[:200])
         _store(cid, look)
         print(f"[customer avatar] {row.get('channel')} customer {cid}: {look['why']}", file=sys.stderr)
         return hint_text(look)
@@ -199,11 +206,11 @@ async def hint_for_turn(channel: str, account_id: str, chat_id: str, given_url: 
     look = row["look"]
     url = conversations.avatar_url(given_url) or row["url"]
     now = time.time()
-    if url and look.get("key") == picture_key(url):
+    if url and look.get("src") == url:
         return hint_text(look)
     if not url and (_PROFILE is None or float(look.get("profile_retry_at") or 0) > now):
         return hint_text(look)
-    if url and look.get("tried") == picture_key(url) and float(look.get("retry_at") or 0) > now:
+    if url and look.get("tried") == url and float(look.get("retry_at") or 0) > now:
         return hint_text(look)
     cid = int(row["customer_id"])
     task = _INFLIGHT.get(cid)

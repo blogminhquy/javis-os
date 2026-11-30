@@ -113,7 +113,8 @@ check("the hint names the form of address", ca.hint_text({"gender": "female", "a
       == 'looks like a woman, elderly; in Vietnamese call them "cô"')
 check("no gender, no hint", ca.hint_text({"gender": "", "call": "chị"}) == "" and ca.hint_text(None) == ""
       and ca.hint_text({"gender": "boss"}) == "")
-check("the picture key drops the signature", ca.picture_key(PIC1) == ca.picture_key(PIC1_RESIGNED) != ca.picture_key(PIC2))
+check("a saved picture's file name is one customer and one exact link",
+      len({ca.picture_file_stem(1, PIC1), ca.picture_file_stem(1, PIC1_RESIGNED), ca.picture_file_stem(2, PIC1)}) == 3)
 
 # ============================================================
 # 3. One look per picture
@@ -122,6 +123,7 @@ BRAIN = _TMP / "brain"
 BRAIN.mkdir()
 fetched, looks, profiles = [], [], []
 answers = {}
+PICTURES = {}       # link -> what the picture shows; by default the link without its query
 state = {"fetch_ok": True, "look_delay": 0.0, "profile_pic": ""}
 
 
@@ -131,7 +133,9 @@ async def fake_fetch(url, dest_dir, stem, max_bytes=0):
         return None, "máy chủ ảnh trả HTTP 403 (link có thể đã hết hạn)"
     Path(dest_dir).mkdir(parents=True, exist_ok=True)
     f = Path(dest_dir) / (stem + ".png")
-    f.write_bytes(b"\x89PNG\r\n\x1a\n" + url.encode())
+    if f.exists():
+        return f, ""            # like image_vision.fetch_image: a file saved under the same name is reused
+    f.write_bytes(b"\x89PNG\r\n\x1a\n" + PICTURES.get(url, url.split("?")[0]).encode())
     return f, ""
 
 
@@ -139,7 +143,7 @@ async def fake_look(path):
     looks.append(path)
     if state["look_delay"]:
         await asyncio.sleep(state["look_delay"])
-    a = answers.get(Path(path).read_bytes()[8:].decode().split("?")[0], "female; middle-aged; chị")
+    a = answers.get(Path(path).read_bytes()[8:].decode(), "female; middle-aged; chị")
     if isinstance(a, Exception):
         return {"ok": False, "errors": [str(a)]}
     return {"ok": True, "text": a, "who": "openai-oauth/gpt"}
@@ -163,10 +167,13 @@ check("the first turn looks once and gets the hint", h == 'looks like a woman, m
       and len(looks) == 1, (h, looks))
 check("the picture is saved in the bot's brain", looks and str(BRAIN) in looks[0] and "avatars" in looks[0], looks)
 look = conversations.customer_avatar("zalo", "acc1", "c1")["look"]
-check("the stored look holds only the fixed words, the key and who looked",
-      set(look) == {"key", "who", "at", "gender", "age", "call"} and look["key"] == ca.picture_key(PIC1), look)
+check("the stored look holds only the fixed words, the link, the picture's hash and who looked",
+      set(look) == {"src", "sha", "who", "at", "gender", "age", "call"} and look["src"] == PIC1, look)
 check("the next turn does not look again", hint("c1") == h and len(looks) == 1)
-check("the same picture with a new signature is not looked at again", hint("c1", PIC1_RESIGNED) == h and len(looks) == 1)
+n_fetch = len(fetched)
+check("the same picture behind a new link is fetched once, not looked at again",
+      hint("c1", PIC1_RESIGNED) == h and len(looks) == 1 and len(fetched) == n_fetch + 1)
+check("...and that new link is not fetched again", hint("c1", PIC1_RESIGNED) == h and len(fetched) == n_fetch + 1)
 answers[PIC2.split("?")[0]] = "male; young adult; anh"
 h2 = hint("c1", PIC2)
 check("a new picture is looked at", len(looks) == 2 and '"anh"' in h2, (h2, looks))
@@ -184,7 +191,7 @@ state["fetch_ok"] = False
 n, m = len(looks), len(fetched)
 check("a picture that cannot be fetched gives no hint and no look", hint("c3") == "" and len(looks) == n)
 look = conversations.customer_avatar("zalo", "acc1", "c3")["look"]
-check("the failure is kept with a time to try again", look.get("tried") == ca.picture_key("https://cdn.example/broken.jpg")
+check("the failure is kept with a time to try again", look.get("tried") == "https://cdn.example/broken.jpg"
       and look.get("retry_at", 0) > time.time() + ca.RETRY_S - 60 and "403" in look.get("why", ""), look)
 check("it is not tried again on the next message", hint("c3") == "" and len(fetched) == m + 1)
 state["fetch_ok"] = True
@@ -196,6 +203,21 @@ record("c4", "https://cdn.example/err.jpg")
 answers["https://cdn.example/err.jpg"] = RuntimeError("không có bộ não nào khác nhìn được ảnh đang kết nối")
 check("no brain could look: no hint, the reason kept", hint("c4") == ""
       and "không có bộ não" in conversations.customer_avatar("zalo", "acc1", "c4")["look"].get("why", ""))
+
+# Messenger links all share one path; who they show is in the query (field report from the review of #2005: every
+# Messenger customer after the first got the first one's guess).
+FB = "https://platform-lookaside.fbsbx.com/platform/profilepic/?psid={}&width=1024&ext=1764500000&hash={}"
+FB_A, FB_A_RESIGNED, FB_B = FB.format(111, "aa"), FB.format(111, "bb"), FB.format(222, "cc")
+PICTURES.update({FB_A: "fb-woman", FB_A_RESIGNED: "fb-woman", FB_B: "fb-man"})
+answers.update({"fb-woman": "female; young adult; chị", "fb-man": "male; young adult; anh"})
+record("psid111", FB_A, channel="messenger")
+record("psid222", FB_B, channel="messenger")
+hA = hint("psid111", FB_A, channel="messenger")
+hB = hint("psid222", FB_B, channel="messenger")
+check("two Messenger customers get their own guesses", '"chị"' in hA and '"anh"' in hB, (hA, hB))
+n = len(looks)
+check("a re-signed Messenger link of the same picture is not looked at again",
+      hint("psid111", FB_A_RESIGNED, channel="messenger") == hA and len(looks) == n)
 
 # The first turn waits at most WAIT_S; the look finishes for the next turn.
 record("c5", "https://cdn.example/slow.jpg")

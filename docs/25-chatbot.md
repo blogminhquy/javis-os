@@ -726,7 +726,7 @@ Vì sao theo Agent chứ không theo model chính: bot vốn đã mượn nguyê
 - Lấy được ảnh ở Zalo OA, Messenger, Instagram và Zalo cá nhân. Telegram và các kênh khác chưa có.
 - Ảnh là logo, phong cảnh, nhiều người hay hoạt hình thì bot không đoán, vẫn gọi "anh/chị".
 - Phỏng đoán có thể sai (ảnh của người thân, ảnh cũ). Bot được dặn: khách tự xưng, hồ sơ khách và hướng dẫn của bạn luôn đúng hơn ảnh. Bot không nhắc tới ảnh đại diện với khách.
-- Mỗi ảnh chỉ xem một lần (một lượt gọi model nhỏ). Khách đổi ảnh thì xem lại. Tin đầu tiên của khách chờ tối đa 12 giây cho việc này; quá thì bot trả lời trước, lượt sau mới dùng.
+- Mỗi ảnh chỉ xem một lần (một lượt gọi model nhỏ). Khách đổi ảnh đại diện thì bot có thể vẫn dùng phỏng đoán cũ một thời gian, tới khi Javis lấy lại thông tin của khách. Tin đầu tiên của khách chờ tối đa 12 giây cho việc này; quá thì bot trả lời trước, lượt sau mới dùng.
 - Người vận hành tắt hẳn được bằng biến môi trường `JAVIS_AVATAR_HINT=0`.
 
 **Tôi thả bot vào nhóm, tag tên nó mà nó không trả lời, nhưng nhắn riêng thì được?** Gõ **`/id`** trong chính nhóm đó - bot sẽ trả lời và nói luôn nguyên nhân. Ba nguyên nhân cho ra đúng một triệu chứng này: nhóm chưa được bật (mở dòng "chờ cho phép" trên thẻ bot, tích nhóm rồi bấm **Cho phép**), chế độ riêng tư của Telegram còn bật (xem mục [Chế độ riêng tư](#chế-độ-riêng-tư-của-telegram-đọc-mục-này-nếu-bot-im-trong-nhóm)), hoặc bot chưa hỏi được danh tính của chính nó (tắt bật lại bot). Nếu ngay cả `/id` cũng không có phản hồi thì bot đang không chạy - xem chấm trạng thái trên thẻ.
