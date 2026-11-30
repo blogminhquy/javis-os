@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.684.0] - 2026-12-01
+### Thêm mới
+- **Form thêm tài khoản của kênh từ gói Store có nút Mở Kết nối**, cạnh ô chọn tài khoản đã nối ở trang Kết nối, giống thẻ Zalo cá nhân. Thiếu tài khoản thì bấm sang nối một lần ở đó, không phải dán lại khoá.
+### Cải thiện
+- **Ô Kiểm tra page của Pancake gọn và đẹp hơn:** ô chọn page cùng kiểu, cùng chiều cao với các ô nhập; bấm Kiểm tra page mà ra đúng một page thì tự chọn luôn. Trên điện thoại tên page hiện đủ, nút Kiểm tra page nằm trên ô chọn.
+- **Đoạn hướng dẫn dài của Pancake, Zernio, WhatsApp cá nhân** gập vào nút (i) cạnh tiêu đề, không còn nằm dưới các ô.
+### Sửa lỗi
+- **Form Zernio, WhatsApp cá nhân, Pancake và API nội bộ không còn hiện thừa ô token kiểu Telegram** ("Dạng 123456789:AbC-xyz" kèm nút Kiểm tra).
+
 ## [0.683.1] - 2026-12-01
 ### Sửa lỗi
 - **Việc Auto chạy được khi bộ não việc nền là ChatGPT (Codex).** Trước đây mục tiêu dừng ngay với lý do "còn công cụ native" và chưa gọi model lượt nào. Giờ Javis chạy Codex ở chế độ chỉ chữ: tắt công cụ chạy lệnh, web, ghi file, không MCP, sandbox chỉ đọc. Lời khuyên trên thẻ việc cũng nêu ChatGPT là một lựa chọn chạy được.
