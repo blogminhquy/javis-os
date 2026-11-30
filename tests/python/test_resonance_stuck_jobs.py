@@ -2,8 +2,8 @@
 
     python tests/run.py resonance_stuck_jobs -v
 
-Owner, 30/11/2026: a card read "Chờ bạn: Bộ não việc nền chưa chạy được" with no button that fixed anything, "Giao kiểm
-chứng" was meaningless on it, and it never went away. Real SQLite store, no model call.
+Since 30/11/2026 an engine block names its fix and has a Change engine button and a working Retry; "Ask for a re-check"
+shows only on finished jobs; dead-end blocks close after 3 days with a notice. Real SQLite store, no model call.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio

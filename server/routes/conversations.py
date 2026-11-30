@@ -1099,13 +1099,13 @@ def register(app, deps: ConversationsDeps):
 
     @router.post("/conversations/{conv_id}/ai-reply")
     async def conversations_ai_reply(conv_id: int, mode: str = Form("send"), instruction: str = Form(""),
-                                     stream: str = Form("")):
+                                     stream: str = Form(""), private_to: str = Form("")):
         """See `_ai_reply`. `stream=1` (the inbox, 2026-11-18): a `text/event-stream` of `{"type": "stage", "stage":
         code}` lines while the A.I. works, then one `{"type": "done", "status": <http status>, "body": <the JSON
         answer>}`. A draft takes many seconds; without the stages the owner stared at a still button and wondered
         whether it had broken. The work is never cancelled when the page leaves: the draft is still saved."""
         if str(stream).strip() not in ("1", "true"):
-            status, body = await _ai_reply(conv_id, mode, instruction, None)
+            status, body = await _ai_reply(conv_id, mode, instruction, None, private_to)
             return body if status == 200 else JSONResponse(body, status_code=status)
         queue: asyncio.Queue = asyncio.Queue()
 
@@ -1114,7 +1114,7 @@ def register(app, deps: ConversationsDeps):
 
         async def run():
             try:
-                status, body = await _ai_reply(conv_id, mode, instruction, progress)
+                status, body = await _ai_reply(conv_id, mode, instruction, progress, private_to)
             except Exception as e:      # noqa: BLE001 - the error must reach the page, not hang it
                 status, body = 500, {"ok": False, "code": "engine", "error": f"{type(e).__name__}: {str(e)[:200]}"}
             await queue.put({"type": "done", "status": status, "body": body})
@@ -1134,7 +1134,7 @@ def register(app, deps: ConversationsDeps):
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-    async def _ai_reply(conv_id: int, mode: str, instruction: str, progress) -> tuple:
+    async def _ai_reply(conv_id: int, mode: str, instruction: str, progress, private_to: str = "") -> tuple:
         """Chủ nhờ BOT trả lời ngay từ Hộp thư (0.65.5). `mode=send`: bot trả lời tin khách cuối và câu đó được gửi luôn; cuộc chat
         vẫn ở chế độ Tự động. `mode=draft`: bot chỉ soạn, trả chữ về để đổ vào ô nhập, không gửi và không để lại dấu vết.
 
@@ -1142,8 +1142,14 @@ def register(app, deps: ConversationsDeps):
         `no_bot`, `already_answered` (tin cuối không phải của khách), `busy`, `no_message`, `send_failed`, `engine`.
 
         `instruction` (Chatbot v5, "A.I. reply"): what the owner typed as an order for the reply. It always means a draft:
-        the owner reviews the result before anything is sent."""
-        if str(instruction or "").strip():
+        the owner reviews the result before anything is sent.
+
+        `private_to` (2026-11-30, owner: the "Message privately" composer of a comment thread had lost its A.I. button):
+        the external id of the comment a private message answers. The A.I. writes that private message (to the
+        commenter's Messenger or Instagram inbox, not a public answer under the comment) as a suggestion only: the text
+        comes back for the composer and is NOT kept as the thread's draft, whose Send would post it publicly."""
+        priv = str(private_to or "").strip()
+        if str(instruction or "").strip() or priv:
             mode = "draft"
         if mode not in ("send", "draft"):
             return 400, {"ok": False, "code": "bad_mode", "error": localefmt.chu("mode phải là send hoặc draft",
@@ -1158,7 +1164,13 @@ def register(app, deps: ConversationsDeps):
         if not bot_id:
             return 400, {"ok": False, "code": "no_bot", "error": localefmt.chu("Cuộc chat này không có bot trực",
                                                                                            "No bot is on duty in this chat")}
-        msgs = conversations.tin_nhan(conv_id, limit=30)
+        if priv:
+            msgs = _private_draft_context(c, priv)
+            if not msgs:
+                return 400, {"ok": False, "code": "no_comment", "error": localefmt.chu(
+                    "Không tìm thấy bình luận để nhắn riêng", "The comment to message privately was not found")}
+        else:
+            msgs = conversations.tin_nhan(conv_id, limit=30)
         send = mode == "send"
         if send:
             # Tin cuối phải là của khách: bot đã đáp (hay bạn đã đáp) rồi thì "trả lời giúp" là nói lần hai.
@@ -1173,12 +1185,16 @@ def register(app, deps: ConversationsDeps):
         lenh = str(instruction or "").strip()
         # `progress` only when the page streams: a caller (or a stand-in) without it keeps the old call.
         kw = {"progress": progress} if progress else {}
+        if priv:
+            kw["private"] = True
         r = await (_DEPS.manual_answer(c, msgs, not send, lenh, **kw) if lenh else _DEPS.manual_answer(c, msgs, not send, **kw))
         if not r.get("ok"):
             status = 409 if r.get("code") == "busy" else 400 if r.get("code") in ("no_bot", "no_message") else 502
             return status, {"ok": False, "code": r.get("code") or "engine", "error": r.get("error") or localefmt.chu("Bot không soạn được", "The bot could not draft a reply")}
         if r.get("silent"):
             return 200, {"ok": True, "silent": True, "text": ""}
+        if priv:
+            return 200, {"ok": True, "silent": False, "text": r["text"], "private": True}
         if not send:
             # Kept as the chat's waiting draft (Chatbot v5), so it survives a reload and is sent or dropped through
             # /draft like a draft the bot wrote in "drafts" mode.
@@ -1194,6 +1210,19 @@ def register(app, deps: ConversationsDeps):
         done = _DEPS.manual_done(c, msgs, r["text"], r["meta"]) if _DEPS.manual_done else {}
         return 200, {"ok": True, "silent": False, "text": r["text"], "taught": bool((done or {}).get("taught")),
                 "conversation": conversations.chi_tiet(conv_id)}
+
+    def _private_draft_context(c: dict, comment_id: str) -> list:
+        """What the A.I. reads to suggest a private message for one comment: the thread up to that comment, so its
+        words are the message being answered (`manual_answer(private=True)` says it is a private message). [] when
+        the chat is not a Facebook or Instagram comment thread or the comment is not in it."""
+        chat = str(c.get("external_chat_id") or "")
+        if c.get("channel") != "messenger" or not chat.startswith(("cmt:", "igc:")):
+            return []
+        msgs = conversations.tin_nhan(int(c["id"]), limit=200)
+        target, _all_used = _private_target(msgs, comment_id)
+        if not target:
+            return []
+        return msgs[:msgs.index(target) + 1][-30:]
 
     def _detail_with_state(conv_id: int) -> Optional[dict]:
         """`chi_tiet` plus the "who is handling it" fields (Chatbot v5)."""

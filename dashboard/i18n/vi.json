@@ -7235,6 +7235,7 @@
   "ht.fb_comment": "Bình luận Facebook",
   "ht.priv_private": "Nhắn riêng",
   "ht.priv_ph": "Tin nhắn riêng gửi tới người bình luận...",
+  "ht.priv_ai_t": "A.I. soạn tin nhắn riêng cho người bình luận theo lệnh bạn gõ, rồi đặt vào ô để bạn xem trước khi gửi. Ô trống thì A.I. tự soạn.",
   "ht.priv_how": "Trả lời công khai hiện ngay dưới bình luận, ai cũng đọc được. Nhắn riêng gửi một tin từ Trang (Messenger, hoặc tin nhắn Instagram nếu là bình luận Instagram) tới đúng người đã bình luận, dù họ chưa từng nhắn cho Trang. Meta chỉ cho nhắn riêng một lần mỗi bình luận và trong vòng 7 ngày; khách trả lời là thành cuộc chat bình thường, hiện riêng trong Hộp thư.",
   "ht.zalo_sending": "Đang gửi tới Zalo...",
   "ht.zalo_failed": "Chưa gửi được tới Zalo",

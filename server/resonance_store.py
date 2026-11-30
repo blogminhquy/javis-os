@@ -3040,8 +3040,8 @@ class GoalStore:
                                    int(row["revision"]), now)
             return True
 
-    # Blocks that are dead ends: nothing Javis does on its own clears them (owner, 30/11/2026: a stuck card "does not
-    # close by itself and just sits there"). Older than STUCK_CLOSE_S with no change, the goal is closed by the host.
+    # Blocks that are dead ends: nothing Javis does on its own clears them. Older than STUCK_CLOSE_S with no change, the
+    # goal is closed by the host so a stuck card does not stay on screen forever (30/11/2026).
     STUCK_REASONS = ("engine_blocked", "engine_build", "budget", "budget_maker", "budget_reviewer")
     STUCK_CLOSE_S = 3 * 86400
 

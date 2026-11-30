@@ -7235,6 +7235,7 @@
   "ht.fb_comment": "Facebook comment",
   "ht.priv_private": "Message privately",
   "ht.priv_ph": "Private message to the commenter...",
+  "ht.priv_ai_t": "The AI writes the private message to the commenter from the instruction you typed and puts it in the box for you to check before sending. With an empty box it writes on its own.",
   "ht.priv_how": "A public reply shows right under the comment, for everyone to read. A private message sends one message from the Page (on Messenger, or an Instagram message for an Instagram comment) to the person who commented, even if they never wrote to the Page. Meta allows one private message per comment, within 7 days; once they answer, it is an ordinary chat, shown on its own in the inbox.",
   "ht.zalo_sending": "Sending to Zalo...",
   "ht.zalo_failed": "Not sent to Zalo",

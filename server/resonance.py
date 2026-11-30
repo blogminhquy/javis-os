@@ -3793,8 +3793,7 @@ def notice_text(goal: GoalRecord, kind: str, payload: dict, presentation: Option
             why_en = (f"a protective condition cannot be checked yet ({detail}); Javis will not publish or report done "
                       "while it is unknown")
         elif code in ENGINE_BLOCKS:
-            # Owner, 30/11/2026: "Bộ não việc nền chưa chạy được" left them with no idea what to do. Say the fix, not
-            # the mechanism; the raw detail stays in the goal events.
+            # Say the fix, not the mechanism (30/11/2026); the raw detail stays in the goal events.
             why_vi = ("bộ não chạy việc nền đang chọn chưa làm được việc Auto. Vào trang Mô hình, đổi bộ não việc nền "
                       "sang Claude Code hoặc một bộ não API, rồi bấm Thử lại trên thẻ việc. Chưa gỡ thì Javis tự đóng "
                       "việc này sau 3 ngày")

@@ -88,7 +88,7 @@ check("việc kiểm chứng: hiện mục được kiểm (escape) và nút m�
   h.includes("Bản &lt;tổng hợp&gt;") && /data-aj-link="kanban:k1"/.test(h) && !/data-aj-verify=/.test(h), h);
 h = AJ.jobHtml(job({ id: "goal:g1", source: "auto", resume: { goal_id: "g1", revision: 4 },
   cancel: { kind: "goal", goal_id: "g1", revision: 4 } }), { canVerify: true });
-// 30/11/2026 (owner: "Giao kiểm chứng là gì"): a job with nothing finished has nothing to re-check, so no such button.
+// Since 30/11/2026 a job with nothing finished has nothing to re-check, so no such button.
 check("mục tiêu đang dừng: Tiếp tục, Huỷ, không có Nhờ kiểm tra lại", /data-aj-resume="goal:g1"/.test(h) && /data-aj-cancel="goal:g1"/.test(h)
   && !/data-aj-verify=/.test(h) && h.includes(">" + T("ajobs.resume") + "<"), h);
 h = AJ.jobHtml(job({ id: "goal:g5", source: "auto", bucket: "done" }), { canVerify: true });

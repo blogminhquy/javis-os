@@ -111,7 +111,7 @@
     if (!n || !n.code) return "";
     if (n.code === "queue") return n.n ? tw("ajobs.next.queue", { n: n.n, team: bareTeam(n.team) }) : "";
     if (n.code === "busy") return tw("ajobs.next.busy", { team: bareTeam(n.team) });
-    // Stuck on the background engine (owner, 30/11/2026): name the fix, the card carries the buttons for it.
+    // Stuck on the background engine (30/11/2026): name the fix, the card carries the buttons for it.
     if (n.code === "engine") return tw("ajobs.next.engine");
     if (n.code === "needs_you") return n.reason ? tw("ajobs.next.needs_you", { reason: reasonText(n.reason) }) : tw("ajobs.next.needs_you_plain");
     if (n.code === "board_off") return tw("ajobs.next.board_off");
@@ -191,8 +191,8 @@
       (j.priority ? '<button type="button" class="ws-btn aj-prio" data-aj-prio="' + esc(j.id) + '"' + (working ? " disabled" : "") + ">" +
         esc(tw(j.priority.on ? "ajobs.prio_on" : "ajobs.prio_off")) + "</button>" : "") +
       // A workflow run or a self-run cannot be the subject of a verify job (resolve_link knows goals, team and Kanban
-      // jobs only). Owner, 30/11/2026 ("Giao kiểm chứng là gì?"): only a job that finished with a result has
-      // something to check, so a stuck, running or cancelled job does not offer it.
+      // jobs only). Since 30/11/2026 only a job that finished with a result offers it: a stuck, running or cancelled
+      // job has nothing to check yet.
       (ui.canVerify && j.bucket === "done" && !j.cancelled && !j.failed && j.kind !== "verify" && j.kind !== "auto_run" &&
         j.source !== "workflow" ? '<button type="button" class="ws-btn aj-verify" data-aj-verify="' + esc(j.id) + '">' +
         esc(tw("ajobs.verify_this")) + "</button>" : "") +

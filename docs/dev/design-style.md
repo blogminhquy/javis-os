@@ -1,9 +1,11 @@
 # Phong cách thiết kế Javis: đọc trước khi làm giao diện
 
-Chủ dự án 15/11/2026: "rà soát lại những lần anh sửa thiết kế để lưu lại phong cách thiết kế. Lần sau làm theo cho anh
-đỡ phải nhắc". File này gom mọi lần chủ đã sửa giao diện, lấy từ 2.028 commit (28/06 đến 15/11/2026), `CHANGELOG.md`,
-chú thích trong mã, và khoảng 45 phiên Claude Code tháng 10-11/2026 (Javis, kho Javis Store, hoiminh.com, mặt đồng hồ
-Garmin). Gu của chủ giống nhau ở mọi dự án, nên phần chung áp cho cả những thứ làm ngoài Javis.
+Chủ dự án chốt 15/11/2026: gom các luật thiết kế đã chốt vào một file để phiên sau làm theo, không phải nhắc lại. File
+này gom các luật rút từ 2.028 commit (28/06 đến 15/11/2026), `CHANGELOG.md`, chú thích trong mã và các lần sửa giao
+diện tháng 10-11/2026. Phần chung áp cho mọi thứ làm ngoài Javis (trang web, giao diện khác).
+
+Luật mới ghi vào đúng mục, kèm ngày, viết bằng lời của mình. Không trích lời chủ (`docs/quy-uoc-dev.md`, mục "Không
+trích lời chủ repo").
 
 Áp cho: dashboard (`dashboard/`), trang HTML của gói trong kho `javis-store`, và mọi trang HTML làm cho chủ xem. Luật
 cứng đã có test thì vẫn nằm ở `docs/quy-uoc-dev.md`; file này dẫn sang chứ không chép lại.
@@ -33,10 +35,10 @@ Chạy hết danh sách này trước khi báo xong một việc có giao diện
 
 ## 1. Gu chung
 
-- **Gọn và tiết kiệm chỗ.** "Phải biết tiết kiệm không gian chứ em" (01/11). Cái gì không cần thì bỏ: nút làm xong khi
+- **Gọn và tiết kiệm chỗ** (01/11). Cái gì không cần thì bỏ: nút làm xong khi
   đã có dấu tích, nút loa, nút like, chuông, chỉ số thừa, dòng ghi chú.
-- **Vuông vức, đều nhau, thẳng hàng.** "Anh hơi OCD với các bố cục, anh cần kiểu gọn gàng, vuông vức, đều nhau, thuận
-  mắt. Em rất thường xuyên cho kiểu bay mỗi nơi một chỗ" (04/11).
+- **Vuông vức, đều nhau, thẳng hàng** (04/11). Bố cục gọn, các khối thẳng mép và đều nhau, dễ nhìn. Lỗi hay gặp là
+  mỗi thứ đặt lệch một nơi.
 - **Ít chạm.** Việc chính xong trong tối đa 3 lần chạm. Popup thay cho mở trang mới, kéo thả thay cho nhiều nút.
 - **Học app người ta đã quen,** không tự nghĩ kiểu lạ:
   - app Claude: khung chat, chip và bảng chọn model, gợi ý câu trả lời bấm Tab;
@@ -44,12 +46,12 @@ Chạy hết danh sách này trước khi báo xong một việc có giao diện
   - Facebook: bình luận mở popup, ảnh bìa;
   - Skool: phần đầu trang cộng đồng;
   - mặt đồng hồ gốc của Garmin: độ mượt.
-- **Trong Javis, trang Nhiệm vụ là mẫu phong cách.** Webhook, Link chia sẻ, GitHub, Models đều được làm lại "giống phong
-  cách trang nhiệm vụ".
-- **Đẹp, hiện đại, mượt.** Chê thẳng font "xấu và trông không được hiện đại", nét "răng cưa", icon "méo". Icon nào đang
-  đẹp thì giữ ("nhớ giữ icon đẹp đấy nhé").
+- **Trong Javis, trang Nhiệm vụ là mẫu phong cách.** Webhook, Link chia sẻ, GitHub, Models đều được làm lại theo phong
+  cách trang Nhiệm vụ.
+- **Đẹp, hiện đại, mượt.** Font hiện đại, nét không răng cưa, icon không méo. Icon nào đang đẹp thì giữ khi sửa chỗ
+  khác (09/11).
 - **Dùng hết bề ngang** khi màn rộng (câu trả lời tới 100ch), nhưng không để lỏng lẻo hay phải cuộn ngang.
-- **Sáng và rõ** hơn kiểu ấm, giấy cũ (chọn hướng "Sáng và rõ", hoiminh 09/11).
+- **Sáng và rõ** hơn kiểu ấm, giấy cũ (09/11).
 
 ## 2. Chữ
 
@@ -57,10 +59,10 @@ Chạy hết danh sách này trước khi báo xong một việc có giao diện
   chỉ dùng cho chữ thương hiệu "JAVIS OS". Mọi nút, ô nhập dùng font của app, không để trình duyệt tự chọn.
 - **Cỡ để đọc:** 16px là mức dưới (chữ chat, thẻ, nút, mọi thứ trên điện thoại). Khung chat 16px, giãn dòng 1.75. Trang
   của gói dùng 17px cho thân bài.
-- **Ngoại lệ, chữ phụ ở chỗ hẹp được nhỏ hơn:** thanh bên, menu thư mục, cột việc, nhãn Node/Link được 12-14px. Chủ đã
-  chê 16px "to quá" ở mấy chỗ đó (22/09, 16/10, 26/10). Đừng ép 16px vào chỗ chật.
+- **Ngoại lệ, chữ phụ ở chỗ hẹp được nhỏ hơn:** thanh bên, menu thư mục, cột việc, nhãn Node/Link được 12-14px. 16px ở mấy
+  chỗ đó đã bị sửa vì quá to (22/09, 16/10, 26/10). Đừng ép 16px vào chỗ chật.
 - **Độ rộng dòng:** câu trả lời tới 100ch.
-- **In đậm** chỉ cho việc quan trọng hoặc quá hạn: "cái nào cũng in đậm không thể hiện được sức nặng" (04/11).
+- **In đậm** chỉ cho việc quan trọng hoặc quá hạn: in đậm tràn lan thì không còn gì nổi lên (04/11).
 - **Số:** có dấu tách nghìn, chỉ viết "K" từ 10k trở lên, viết gọn ("3,8 ngày").
 - **Chữ phải hiện trọn:** không cắt mất tên, không đè lên ảnh, không chữ chèn lên ảnh bìa che mất tên.
 
@@ -68,8 +70,8 @@ Chạy hết danh sách này trước khi báo xong một việc có giao diện
 
 Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường gửi ảnh chụp.
 
-- **Khổ điện thoại:** từ 860px trở xuống, thanh bên thành ngăn kéo, một cột. Không xếp hai hàng hai ô: "nhìn trên điện
-  thoại rất khó" (15/09).
+- **Khổ điện thoại:** từ 860px trở xuống, thanh bên thành ngăn kéo, một cột. Không xếp hai hàng hai ô: trên điện
+  thoại rất khó nhìn (15/09).
 - **Chọn, xem thêm, (i):** trên máy tính là popup mở sát ngay chỗ bấm; trên điện thoại là bảng kéo từ dưới lên. Riêng
   trang Models dùng bảng kéo lên ở mọi màn (05/11).
 - **Không có gì chỉ hiện khi rê chuột.** Điện thoại dùng nút luôn hiện, menu "..." hoặc nhấn giữ.
@@ -82,40 +84,38 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - không cuộn ngang;
   - bàn phím mở thì không che ô nhập.
 - **Luôn có đường thoát:** nút đóng; nút Back đóng ảnh, PDF, popup. Nút nổi không được che dòng cuối.
-- **Điện thoại theo máy tính** nếu được ("làm giống bản máy tính luôn"). Chỉ ẩn trên điện thoại thứ thật sự thừa ở đó
-  ("chỉ ẩn ở điện thoại thôi, đừng ẩn ở máy tính").
+- **Điện thoại theo máy tính** nếu được (09/11). Chỉ ẩn trên điện thoại thứ thật sự thừa ở đó, và ẩn ở điện thoại thì
+  không kéo theo ẩn ở máy tính.
 - **Khung chọn ở khung chat (22/11, thay luật 11/11):** trên điện thoại model, mức suy nghĩ và vòng hạn mức là 3 nút riêng
-  như máy tính, chữ 13px cho hiện trọn tên ("ở điện thoại có đủ không gian để hiển thị để ấn thành 3 nút trên máy tính
-  rồi, với cho text nhỏ hơn một chút ở điện thoại để có thêm thông tin"). Bấm nút nào thì bảng kéo lên chỉ chứa phần của
-  nút đó. Trong bảng chữ 15px (ô tìm vẫn 16px).
+  như máy tính, chữ 13px cho hiện trọn tên: điện thoại đủ chỗ cho 3 nút, chữ nhỏ hơn một chút để hiện thêm thông tin.
+  Bấm nút nào thì bảng kéo lên chỉ chứa phần của nút đó. Trong bảng chữ 15px (ô tìm vẫn 16px).
 - **Khung chat kiểu Claude (21/11, sửa 22/11):** trên máy tính trong khung chỉ một hàng, nút +, ô chữ, ghi âm và gửi,
-  chữ và các nút cùng một tâm ("text khởi đầu ngang hàng và ở giữa luôn nút + với các nút cho gọn"). Trên điện thoại hai
-  dòng: ô chữ trọn dòng trên, dưới nó nút + bên trái, ghi âm và gửi bên phải ("ở điện thoại đẩy lên dòng bên trên thì sẽ
-  phù hợp hơn"). Áp cho cả chat chính, Nhóm và Hội thoại. Dưới khung, ngoài viền: model, mức suy nghĩ, vòng hạn mức
-  bên phải.
-- **Thư mục và repo ở khay trên khung chat (22/11, thay luật 21/11):** "đưa folder và repo github lên khung trên kiểu
-  như này sẽ dễ nhìn hơn trên điện thoại" (kèm ảnh app Claude). Thư mục đang ghim và repo nằm trong một khay xám dính
+  chữ bắt đầu ngang hàng và cùng một tâm với các nút. Trên điện thoại hai dòng: ô chữ trọn dòng trên, dưới nó nút +
+  bên trái, ghi âm và gửi bên phải, vì chữ gợi ý chung hàng với các nút thì quá chật. Áp cho cả chat chính, Nhóm và Hội
+  thoại. Dưới khung, ngoài viền: model, mức suy nghĩ, vòng hạn mức bên phải.
+- **Thư mục và repo ở khay trên khung chat (22/11, thay luật 21/11):** đặt phía trên khung cho dễ nhìn trên điện
+  thoại, theo mẫu app Claude. Thư mục đang ghim và repo nằm trong một khay xám dính
   trên mép khung, hẹp hơn khung một chút, bo hai góc trên; chưa ghim gì thì khay ẩn. Khay có hàng riêng nên trên điện
   thoại ghim cả hai vẫn hiện đủ tên (bỏ kiểu chỉ còn icon của 21/11), tên dài thì cắt "…", nút X luôn còn. Trang Nhóm
   vốn để chip thư mục, repo ngay trên ô nhập nên giữ nguyên.
-- **Viên ghim dưới khung chat có nút X (21/11):** "cho anh nút x rõ ràng khi ghim ở khung chat cũng như ở trên mục lựa
-  chọn". Viên thư mục và viên repo là một nhóm: tên mở bảng chọn, nút X ở cuối bỏ ghim trong một lần chạm. Nút X luôn
+- **Viên ghim dưới khung chat có nút X (21/11):** bỏ ghim phải có nút X rõ ràng, ở khung chat lẫn trong bảng
+  chọn. Viên thư mục và viên repo là một nhóm: tên mở bảng chọn, nút X ở cuối bỏ ghim trong một lần chạm. Nút X luôn
   hiện (nền tròn nhạt), không chờ rê chuột, kể cả khi hai viên chỉ còn icon. Trang Nhóm theo cùng kiểu.
-- **Nút mục lục "≡ n/m" không đè lên tin nhắn** (30/11, trang Cộng sự: "cái mục lục để cao lên trùng dòng với tên của
-  agent"). Trên điện thoại nó đứng ở hàng nhãn có sẵn: cạnh nút phóng to ở màn Javis, cuối thanh trang Trò chuyện, cuối
+- **Nút mục lục "≡ n/m" không đè lên tin nhắn** (30/11, trang Cộng sự): nó đứng cùng hàng với tên
+  cộng sự. Trên điện thoại nó đứng ở hàng nhãn có sẵn: cạnh nút phóng to ở màn Javis, cuối thanh trang Trò chuyện, cuối
   hàng tên cộng sự ở trang Cộng sự. Màn có khung chat mới thì chừa chỗ cho nó ở hàng đầu (`chat-marks.js`, `choNut`).
 - **Nút cài app:** luôn có nút "Cài lên điện thoại" trong menu; đã cài thì ẩn đi.
 
 ## 4. Màu, sáng và tối
 
-- **Giao diện sáng là mặc định** ở mọi giờ: "đừng để mặc định giao diện tối nữa" (05/11). Tối và tự động theo giờ chỉ là
+- **Giao diện sáng là mặc định** ở mọi giờ, bỏ mặc định tối (05/11). Tối và tự động theo giờ chỉ là
   lựa chọn của người dùng (`localStorage["javis.theme"]`, `dashboard/theme.js`).
 - **Màu chỉ lấy từ biến của `dashboard/style.css`,** không viết mã màu trần (`tests/python/test_theme_tokens.py`). Màu
   chính:
   - cam nhấn `--accent`: #e85d1f khi sáng, #ff7a3c khi tối;
   - nền cam đặc dưới chữ trắng `--accent-solid`: #c2410c khi sáng;
   - tím phụ `--accent2`.
-- **Nút phải thấy rõ:** có viền, đạt chuẩn tương phản AA ("nhiều nút vẫn hơi mờ", 25/10). Nút đứng cạnh ô nhập cao bằng
+- **Nút phải thấy rõ:** có viền, đạt chuẩn tương phản AA, không mờ (25/10). Nút đứng cạnh ô nhập cao bằng
   ô đó (`--ctl-h`).
 - **Màu theo trạng thái:**
   - đỏ: cần bạn;
@@ -123,9 +123,9 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - cam: đang chờ;
   - xanh lá: xong;
   - vàng hổ phách: model dự phòng đang thay.
-- **Nền nhạt để tách nhóm:** "trắng tinh hết là dễ nhìn lẫn lộn" (04/11).
+- **Nền nhạt để tách nhóm:** trắng tinh toàn bộ thì các nhóm lẫn vào nhau (04/11).
 - **Thẻ đặc, không trong suốt** (16/10).
-- **Logo hãng là logo thật,** nền trong suốt, to bằng logo bên cạnh, nhìn rõ cả khi giao diện tối. Logo nào file gốc có nền trắng (Zalo, 30/11: "logo zalo đúng logo đi em, nhìn bị lẫn lộn quá", rồi "cắt cho nét vào đừng để nền trắng như vậy thiếu chuyên nghiệp") thì cắt nền thành trong suốt và cắt sát viền (`logos/zalo-mark.png`), không đặt trên ô trắng, không vẽ tay một hình na ná.
+- **Logo hãng là logo thật,** nền trong suốt, to bằng logo bên cạnh, nhìn rõ cả khi giao diện tối. Logo nào file gốc có nền trắng (Zalo, 30/11: logo phải đúng bản gốc, nền trắng trông thiếu chuyên nghiệp) thì cắt nền thành trong suốt và cắt sát viền (`logos/zalo-mark.png`), không đặt trên ô trắng, không vẽ tay một hình na ná.
 - **Mỗi bộ icon một tông màu.**
 
 ## 5. Bố cục và mật độ
@@ -135,52 +135,51 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Một mép trái chung cho cả trang.** Mục không có dấu sao vẫn thẳng hàng với mục có sao, không thụt vào.
 - **Bo góc lồng nhau phải song song:** góc trong bằng góc ngoài trừ khoảng đệm. Không bo quá tròn trên điện thoại. Khung
   chat và thẻ lớn bo 24px.
-- **Khoảng cách đều,** không có gì dính sát vào chữ ("margin các thứ đang dính hết vào nhau", 05/11).
+- **Khoảng cách đều,** không có gì dính sát vào chữ (05/11).
 - **Hàng tóm tắt chỉ hiện con số;** chi tiết mở trong popup. Danh sách dài thì mỗi trang 20 mục, có ô tìm.
-- **Ảnh, file, link của một cuộc chat làm như Zalo** (19/11: "phần file với link trong nhóm cần phân trang ... zalo nó
-  làm xem tất cả này xong ấn vào thì nó vào kho lưu trữ"): bảng Thông tin chỉ hiện vài mục mới nhất (6 ảnh, 3 file,
+- **Ảnh, file, link của một cuộc chat làm như Zalo** (19/11: file và link trong nhóm cần phân trang, theo kiểu
+  Zalo): bảng Thông tin chỉ hiện vài mục mới nhất (6 ảnh, 3 file,
   3 link) và nút "Xem tất cả"; bấm vào mở "Kho lưu trữ" ngay trong bảng đó, có nút quay lại, tab Ảnh/File/Link kèm số,
   ô tìm, xếp theo ngày (ảnh theo tháng), phân trang. Mẫu ở tab Thông tin của trang Nhóm (`teams.js`, `assetsHtml`).
-- **Sửa một đoạn chữ thì mở khung rộng, không dùng `prompt()` của trình duyệt** (19/11: "popup làm lại khi sửa để mở
-  rộng ra dễ sửa"). Dùng chung `JavisTextEdit.open(...)` (`dashboard/text-edit-dialog.js`): ô chữ tự giãn, đếm ký tự,
+- **Sửa một đoạn chữ thì mở khung rộng, không dùng `prompt()` của trình duyệt** (19/11: khung sửa phải
+  rộng cho dễ sửa). Dùng chung `JavisTextEdit.open(...)` (`dashboard/text-edit-dialog.js`): ô chữ tự giãn, đếm ký tự,
   lựa chọn dạng chip, Ctrl+Enter lưu; điện thoại là bảng kéo lên. Danh sách dài thì nút Thêm đứng cạnh ô tìm ở trên
   đầu, không nằm cuối danh sách.
 - **Popup thay cho thả xuống** với nội dung chi tiết, và popup đứng yên tới khi người dùng tự đóng. Danh sách ngắn, đơn
   giản thì mở ngay tại chỗ, không cần popup (07/11).
 - **Mở file (HTML, .md, PDF) ngay trong khung,** bấm mới phóng toàn màn hình.
-- **Phó nhóm nổi bật trong danh sách thành viên của team** (18/11: "tag phó nhóm trong cài đặt team nổi bật lên một
-  chút vì phó nhóm sẽ điều phối toàn bộ team"): đứng ngay dưới trưởng nhóm, nền màu nhấn nhạt, viền trái màu nhấn,
+- **Phó nhóm nổi bật trong danh sách thành viên của team** (18/11, vì phó nhóm điều phối
+  cả team): đứng ngay dưới trưởng nhóm, nền màu nhấn nhạt, viền trái màu nhấn,
   huy hiệu "Phó nhóm" có ngôi sao. Ảnh và chữ vẫn thẳng mép trái với các hàng khác.
-- **Đã có cột lọc thì danh sách không chia nhóm lại** (20/11, trang Công cụ: "phần tất cả ấy không cần chia ra thành 3
-  phần mà thêm tag vào là được rồi, vì đã phân lại ở sidebar rồi mà"). Mục Tất cả là một danh sách liền, xếp theo tên;
+- **Đã có cột lọc thì danh sách không chia nhóm lại** (20/11, trang Công cụ: cột bên đã chia loại, nên mục
+  Tất cả không chia lại thành 3 phần mà dùng tag). Mục Tất cả là một danh sách liền, xếp theo tên;
   nguồn của từng dòng là một tag nhỏ, và loại mặc định (có sẵn) không cần tag.
-- **Nhiều người cùng làm thì gộp một hàng** (24/11, trang Nhóm trên iPhone: "làm sao thiển thị mấy icon có trên 1 hàng
-  sát sát nhau và hiện chữ đang làm việc thôi ... muốn show ra lại ấn nút mũi tên đi lên để show"). Từ hai người trở
+- **Nhiều người cùng làm thì gộp một hàng** (24/11, trang Nhóm trên iPhone). Từ hai người trở
   lên: ảnh chồng sát nhau, một câu đếm ("3 cộng sự đang làm việc"), mũi tên lên ở cuối hàng; bấm mới xổ danh sách từng
   người lên trên. Một người thì giữ một dòng có tên. Mẫu ở `teams.js`, `typingHtml`.
-- **Khung trang trên điện thoại bám chiều cao đo được, không bám `bottom: 0`** (24/11, cùng ảnh: "khoảng trắng ở dưới
-  dài thế"). `.cview` dùng `--app-h` giống khung chat chính, nên ô nhập luôn nằm sát vạch Home.
-- **Project dùng chung một khuôn ở mọi cột lịch sử** (30/11: "đưa toàn bộ phần quản lý project ở bên khung trò chuyện
-  vào khung lịch sử chat của 1 agent để có trải nghiệm làm việc với 1 agent làm nhiều dự án"). Tab Lịch sử của cộng sự
+- **Khung trang trên điện thoại bám chiều cao đo được, không bám `bottom: 0`** (24/11: khoảng trắng dưới
+  đáy quá dài). `.cview` dùng `--app-h` giống khung chat chính, nên ô nhập luôn nằm sát vạch Home.
+- **Project dùng chung một khuôn ở mọi cột lịch sử** (30/11: một cộng sự làm được
+  nhiều dự án, nên lịch sử chat của cộng sự cũng chia theo project như khung Trò chuyện). Tab Lịch sử của cộng sự
   có đúng thanh project của trang Trò chuyện (cùng bảng chọn, cùng menu "...", cùng nút tạo), không dựng bản thứ hai.
   Mỗi cột nhớ project đang chọn riêng, số đếm là của chính danh sách đó; khung chat của cộng sự hiện chip project ở thanh
   trên, cạnh nút mở cột phải. Lịch sử của quy trình thì không có project.
-- **Tiêu đề nhóm trong danh sách không được giống một dòng mục** (30/11, bảng chọn kênh Chatbot: "không nhìn thấy đâu là tiêu đề kênh"). Tiêu đề là một dải nền nhạt có khoảng trống phía trên, tên đậm kèm số mục; ô tích "chọn cả nhóm" ở mép phải, còn ô tích của từng mục ở mép trái.
-- **Hội thoại bình luận mang tên khách, như Pancake** (30/11, kèm ảnh Pancake: "tên của hội thoại bình luận cũng phải là
-  tên của khách"). Mỗi bình luận hiện tên người viết; dưới bình luận là hàng nút **Trả lời** và **Nhắn riêng**, luôn hiện.
+- **Tiêu đề nhóm trong danh sách không được giống một dòng mục** (30/11, bảng chọn kênh Chatbot). Tiêu đề là một dải nền nhạt có khoảng trống phía trên, tên đậm kèm số mục; ô tích "chọn cả nhóm" ở mép phải, còn ô tích của từng mục ở mép trái.
+- **Hội thoại bình luận mang tên khách, như Pancake** (30/11, theo mẫu
+  Pancake). Mỗi bình luận hiện tên người viết; dưới bình luận là hàng nút **Trả lời** và **Nhắn riêng**, luôn hiện.
   Nhắn riêng mở chat riêng với khách, không ghi vào hội thoại bình luận.
-- **Bàn với cộng sự ngay cạnh việc đang làm** (30/11, trang Hội thoại: "thêm 1 khung chat ấn sang thì sang được chat
-  với agent"). Cột phải có hai tab ở chỗ tiêu đề cũ (Thông tin, Bàn với Agent) và một nút mở nhanh ở đầu cuộc chat; tab
+- **Bàn với cộng sự ngay cạnh việc đang làm** (30/11, trang Hội thoại: chuyển sang chat với cộng sự
+  ngay trong trang). Cột phải có hai tab ở chỗ tiêu đề cũ (Thông tin, Bàn với Agent) và một nút mở nhanh ở đầu cuộc chat; tab
   chat rộng hơn tab thông tin. Thứ Agent đề xuất (tin gửi khách, bài học) là thẻ có nút, người bấm vẫn là chủ.
 - **Đặt chỗ theo việc:** thứ bấm nhiều ở trên, thứ nguy hiểm ở cuối. Khung viết bài, khung bình luận ghim ở chỗ dễ với.
 
 ## 6. Nút, icon, điều khiển
 
-- **Icon thay chữ** khi icon đủ nghĩa; không thêm chữ giải thích icon: "icon lửa và số 12 là được" (04/11).
+- **Icon thay chữ** khi icon đủ nghĩa; không thêm chữ giải thích icon: icon lửa kèm số 12 là đủ (04/11).
 - **Tới 3 hành động thì hiện thẳng 3 icon,** không gom vào "...". Nhiều hơn thì một nút "..." cho cả hàng; hàng
   trong danh sách hội thoại cũng dùng một nút "..." như app Claude.
-- **Nút hành động trong khung chat chỉ để icon** (27/11, khung chat Chatbot: "nút Javis soạn và nút gửi thì không cần
-  ghi text, chỉ cần giữ icon ... hover vào thì hiển thị"). Tên nằm ở `title` (hiện khi rê chuột) và `aria-label`, mọi
+- **Nút hành động trong khung chat chỉ để icon** (27/11, khung chat Chatbot: nút Javis soạn và nút Gửi chỉ
+  còn icon). Tên nằm ở `title` (hiện khi rê chuột) và `aria-label`, mọi
   cỡ màn hình. Khung chat chính và trang Nhóm vốn đã như vậy.
 - **Số đứng bên phải icon của nó.**
 - **Bộ icon:** Lucide (`dashboard/icons.js`), cộng hai icon riêng của Javis (ngôi sao linh vật, mạng nơ-ron). Biểu tượng
@@ -190,36 +189,32 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - kéo để đổi chỗ;
   - không có mũi tên lên xuống;
   - không có nút mắt ẩn hiện.
-- **Danh sách chọn nhiều mục, chống bấm nhầm (21/11, bảng chọn repo):** "tìm xem khi thao tác có dễ bị chọn nhầm
-  không". Mục đã chọn là một dòng KHÔNG bấm được, chỉ nút X ở cuối dòng mới bỏ; mục chưa chọn có dấu cộng, chạm một lần
+- **Danh sách chọn nhiều mục, chống bấm nhầm (21/11, bảng chọn repo):** thao tác phải khó chọn nhầm.
+  Mục đã chọn là một dòng KHÔNG bấm được, chỉ nút X ở cuối dòng mới bỏ; mục chưa chọn có dấu cộng, chạm một lần
   là thêm. Không dùng kiểu "chạm cả dòng để bật tắt dấu tích": dấu tích trông như chọn một, và một lần chạm lạc là mất
   mục. Thêm và bỏ là hai yêu cầu riêng, cái này lỗi không được hoàn lại cái kia.
-- **Ô chọn không bao giờ chọn sẵn một người hay một mục** (28/11, Ngoại lệ theo cuộc chat của form bot: "cơ cấu lại
-  ngoại lệ để không chọn nhầm, và khung tìm kiếm cũng phải thiết kế lại để dễ làm việc hơn"). Bỏ kiểu hộp thả xuống
+- **Ô chọn không bao giờ chọn sẵn một người hay một mục** (28/11, Ngoại lệ theo cuộc chat của form bot: không
+  được chọn nhầm, ô tìm phải dễ dùng). Bỏ kiểu hộp thả xuống
   luôn hiện sẵn dòng đầu cạnh nút Thêm: nhìn như đã chọn rồi, bấm Thêm là thêm nhầm. Thay bằng nút "+ Thêm ..." mở ô
   tìm (chữ 16px, có icon kính lúp, nút X đóng, Esc đóng) và danh sách kết quả: mỗi dòng có chữ cái đầu, tên, một dòng
   phụ (tài khoản khi có nhiều, lần nhắn gần nhất) và dấu cộng; chạm một lần là thêm rồi ô tìm tự đóng, dòng mới hiện ở
   trên với viền màu nhấn. Ô tìm dùng `type="text"`, không `type="search"`: trình duyệt tự vẽ thêm một dấu X thứ hai.
   Mẫu ở `chatbots.js`, `drawExcResults`.
-- **Thanh công cụ của trình sửa file (.md, .html, .txt), 30/11:** "khung menu khi mở các tài liệu ... đang bị quá nhiều và
-  phức tạp, làm thế nào rút gọn lại sử dụng nhiều hơn dropdown, và khung trên điện thoại nó cũng cực kỳ rối". Cả hai
+- **Thanh công cụ của trình sửa file (.md, .html, .txt), 30/11:** thanh cũ quá nhiều nút, trên điện thoại rất rối, nên
+  rút gọn và dùng dropdown nhiều hơn. Cả hai
   khung sửa (mở từ cây file và bật lên từ link trong chat) dùng chung `dashboard/editor-bar.js`:
   - **một hàng ở mọi cỡ:** Lùi/Tiến, tên file, Sửa/Nguồn, Chia sẻ, nút ⋯, Phóng to, Đóng. Việc ít dùng (chép đường dẫn,
     vị trí file, mở tab mới, tải về, đổi tên, xoá) nằm trong ⋯: popup trên máy tính, khay kéo lên trên điện thoại; Xoá ở
-    cuối, chữ đỏ, hỏi lại ngay trong menu; đổi tên sửa ngay trên tên file. Chia sẻ để ngoài trên máy tính ("Chia sẻ để
-    ngoài");
+    cuối, chữ đỏ, hỏi lại ngay trong menu; đổi tên sửa ngay trên tên file. Chia sẻ để ngoài trên máy tính;
   - **dropdown chỉ cho nhóm chọn một trong nhiều** (kiểu đoạn, kiểu danh sách, đồ chèn), mỗi dòng ghi phím tắt; việc bấm
     liên tục (đậm, nghiêng, link) để ngoài trên máy tính;
   - **không có nút Lưu:** dòng nhỏ dưới tên file báo Đã lưu, Đang lưu, hoặc chữ đỏ "chưa lưu được, bấm để thử lại", kèm
-    số từ ("ctr+s hoặc lưu auto trong các nút ok, hay là nút X thoát ra hoặc tự thoát ra khỏi màn thì lưu auto sẽ hợp lý
-    hơn");
+    số từ; tự lưu khi bấm OK, Ctrl+S, nút X hoặc rời màn;
   - **điện thoại: thanh định dạng chỉ hiện lúc gõ, nằm sát trên bàn phím**, thứ tự T, Danh sách, Link, Chèn, Mic, OK. Đậm
-    và nghiêng nằm trong T ("in đậm in nghiêng ở điện thoại cũng cho gộp luôn vào dropdown T"); ba kiểu danh sách là một
-    dropdown ("gạch đầu dòng, danh sách số, checkbox thành 1 dropdown"); menu của ba nút này bật lên ngay trên bàn phím;
-    nút OK nền cam đặc, lưu và ẩn bàn phím ("nút xong đổi thành nút OK với nhìn nó nổi hơn một chút");
-  - **bôi đen chữ thì hiện thanh nhỏ sát chỗ bôi** ("sẽ rất tiện khi viết"), làm theo ảnh mẫu chủ gửi ("khi bôi đen thì
-    kiểu này nhé em"): chỉ icon, đậm, nghiêng, H1, H2, trích dẫn, gạch đầu dòng, danh sách số. Máy tính: ngay trên chỗ bôi
-    như ảnh mẫu; điện thoại: ngay dưới, vì menu chép/dán của điện thoại nằm ở trên;
+    và nghiêng nằm trong T; ba kiểu danh sách (gạch đầu dòng, số, checkbox) là một dropdown; menu của ba nút này bật
+    lên ngay trên bàn phím; nút OK (thay nút Xong) nền cam đặc cho nổi, lưu và ẩn bàn phím;
+  - **bôi đen chữ thì hiện thanh nhỏ sát chỗ bôi** cho tiện khi viết: chỉ icon, đậm, nghiêng, H1, H2, trích dẫn, gạch
+    đầu dòng, danh sách số. Máy tính: ngay trên chỗ bôi; điện thoại: ngay dưới, vì menu chép/dán của điện thoại nằm ở trên;
   - **đo theo bề rộng của chính thanh** (container query), không theo cửa sổ: trình sửa nằm trong cột chat hẹp giữa một màn
     rộng vẫn gọn một hàng.
 - **Việc bị chặn vì sẽ mất dữ liệu thì hỏi ngay tại dòng đó,** hai nút: giữ lại, hoặc vẫn làm (đỏ, nói rõ mất gì). Không
@@ -229,15 +224,15 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Nút nguy hiểm** (ngắt, xoá, chạy lại) đứng riêng, ở cuối, màu đỏ, không đặt sát nút hay bấm như nút Chép.
 - **Gợi ý nhỏ thì làm nhỏ:** mũi tên gợi ý chỉ là ">" nhỏ ngay sau chữ, không làm thành nút tròn (13/11).
 - **Thao tác trên tin nhắn** nằm thành một hàng dưới bong bóng. Thả cảm xúc kiểu Zalo ở góc bong bóng.
-- **Thẻ nào chờ bạn cũng trả lời được, không chỉ có nút cố định** (17/11 thẻ duyệt, 19/11 việc nhóm dừng giữa chừng: "phải
-  tương tác phản hồi và trao đổi lại được"). Cạnh nút quyết định có nút **Trả lời** mở ô gõ ngay trên thẻ: chọn kiểu trả
+- **Thẻ nào chờ bạn cũng trả lời được, không chỉ có nút cố định** (17/11 thẻ duyệt, 19/11 việc nhóm dừng giữa chừng: phải
+  trả lời và trao đổi lại được). Cạnh nút quyết định có nút **Trả lời** mở ô gõ ngay trên thẻ: chọn kiểu trả
   lời (làm tiếp, hỏi lại...), gợi ý bấm nhanh, Ctrl+Enter gửi, Esc đóng. Câu trả lời hiện vào khung chat, trích lý do ở
   trên. Dùng chung khung `.tm-ap-rp` của thẻ duyệt.
 
 ## 7. Câu chữ trên màn hình
 
-- **Tiếng Việt như văn nói,** không thuật ngữ khó, không viết tắt lạ. Mô tả "ngắn gọn dễ hiểu thôi".
-- **Từ trung tính,** không gắn với một nghề: "đừng có dùng tiền, đơn, đăng bài, nó cá nhân hoá với anh quá" (05/08).
+- **Tiếng Việt như văn nói,** không thuật ngữ khó, không viết tắt lạ. Mô tả ngắn gọn, dễ hiểu (31/07).
+- **Từ trung tính,** không gắn với một nghề hay một người dùng: tránh những từ như tiền, đơn, đăng bài (05/08).
 - **Tên gọi đã chốt:**
   - Cộng sự (không gọi trợ lý);
   - trong team: **Trưởng nhóm** là bạn, người tạo team; **Phó nhóm** là cộng sự dẫn team (không gọi "điều phối", 17/11);
@@ -247,8 +242,7 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - "Của Javis" và "Của tôi";
   - Claude, Codex, Grok (không viết CLI hay tên nội bộ);
   - Tài khoản bot;
-  - **Javis soạn** cho nút và chế độ để Javis viết sẵn câu trả lời khách (không gọi "A.I. soạn", 19/11: "đổi luôn chữ
-    A.I. Soạn thành Javis Soạn").
+  - **Javis soạn** cho nút và chế độ để Javis viết sẵn câu trả lời khách (không gọi "A.I. soạn", 19/11).
 - **Đặt tên theo lợi ích người dùng thấy** ("Tiết kiệm token", không gọi "Chẩn đoán").
 - **Xưng hô theo người dùng.** Chủ là "anh", đừng gọi "chị".
 - **Ngôn ngữ giao diện:** chỉ tiếng Việt và tiếng Anh, qua i18n (`docs/quy-uoc-dev.md`, mục "Chữ hiện lên màn hình").
@@ -258,12 +252,11 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - không hiện JSON hay mã lỗi trần;
   - không bắt chủ làm việc chủ không sửa được.
 - **Không im lặng:** nút bị ẩn phải nói vì sao; lỗi không tự biến mất sau vài giây.
-- **Thẻ "Cần bạn" phải nói việc cần làm và có nút làm việc đó** (30/11/2026, thẻ "Chờ bạn: Bộ não việc nền chưa chạy
-  được": "cực kỳ ngu luôn, anh không hiểu sẽ làm gì tiếp theo với nó"). Ghi cách gỡ, không ghi tình trạng máy; nút mở
-  đúng chỗ sửa và nút Thử lại chạy thật. Nút chỉ hiện khi bấm có nghĩa ("Giao kiểm chứng là gì anh không hiểu": đổi thành
-  "Nhờ kiểm tra lại", chỉ trên việc đã xong). Việc kẹt ở chỗ Javis không tự gỡ được thì tự đóng sau vài ngày kèm tin báo,
+- **Thẻ "Cần bạn" phải nói việc cần làm và có nút làm việc đó** (30/11/2026). Ghi cách gỡ, không ghi tình trạng máy;
+  nút mở đúng chỗ sửa và nút Thử lại chạy thật. Nút chỉ hiện khi bấm có nghĩa, gọi tên theo việc người dùng nhờ ("Nhờ
+  kiểm tra lại", chỉ trên việc đã xong). Việc kẹt ở chỗ Javis không tự gỡ được thì tự đóng sau vài ngày kèm tin báo,
   không nằm mãi trên màn hình.
-- **Không lộ máy móc cho khách:** "anh muốn ẩn đi để như cảm giác người thật nói".
+- **Không lộ máy móc cho khách:** ẩn dấu vết máy móc để khách thấy như người thật đang trả lời.
 
 ## 8. Giải thích, hướng dẫn, trạng thái trống
 
@@ -283,19 +276,18 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Báo câu trả lời mới theo nơi đang xem** (chủ chốt 16/11/2026): từng cuộc chat có chấm đỏ khi có câu trả lời chưa
   đọc. Thanh chọn dự án và các dòng trong bộ chọn chỉ báo đỏ cho dự án khác đang có câu trả lời chưa đọc; dự án đang
   xem dùng chấm đỏ ở từng chat, không báo trùng ở thư mục. Mở dự án không đánh dấu các chat là đã đọc.
-- **Chuông chỉ giữ thứ cần bạn, câu trả lời là chấm đỏ trên menu** (chủ chốt 19/11/2026: "câu trả lời của cộng sự,
-  của trò chuyện và của team ... không cần thiết phải có những thông báo đấy, mình chỉ cần một dấu chấm đỏ ở bên phía
-  menu"). Câu trả lời nằm trong một cuộc chat có chấm đỏ riêng (Trò chuyện, Cộng sự, Team) thì không vào chuông;
+- **Chuông chỉ giữ thứ cần bạn, câu trả lời là chấm đỏ trên menu** (chủ chốt 19/11/2026: câu trả lời của cộng
+  sự, trò chuyện và team không cần thông báo, chấm đỏ ở menu là đủ). Câu trả lời nằm trong một cuộc chat có chấm đỏ riêng (Trò chuyện, Cộng sự, Team) thì không vào chuông;
   mục đó trên menu có chấm đỏ (`dashboard/rail-unread.js`), nhóm menu đang gập cũng có chấm. Chuông chỉ còn: câu hỏi,
   xin duyệt, nhắc hẹn chủ tự đặt, lỗi chủ phải sửa, và lần chạy tự báo có chuyện cần chủ ra tay. Việc chạy theo lịch
   chạy trót lọt không kêu. Tiêu đề thông báo nói KẾT QUẢ trong một dòng ngắn, không thuật lại việc đang làm
   ("Em kiểm tra..."), dòng dưới không lặp lại tiêu đề.
-- **Thông báo điện thoại: hai dòng phải có ích** (chủ chốt 23/11/2026: "thông báo hai dòng cũng được, nhưng cần hữu ích
-  và hiệu quả hơn"). Dòng 1 là kết quả kèm con số, dòng 2 là việc chủ cần làm, không có thì để trống; câu trả lời chat
+- **Thông báo điện thoại: hai dòng phải có ích** (chủ chốt
+  23/11/2026). Dòng 1 là kết quả kèm con số, dòng 2 là việc chủ cần làm, không có thì để trống; câu trả lời chat
   lấy tên cuộc chat làm dòng 1, không dùng chữ "Javis". Chỉ rung khi chủ phải làm gì, việc đó gấp và chủ chưa biết;
   tin đáng xem mà không gấp vào bản tin gộp; có trần số lần rung mỗi ngày (`server/push_policy.py`).
-- **Dòng trạng thái trên cùng, kiểu điện thoại** (chủ chốt 29/11/2026: "tận dụng thanh trống trên để hiển thị 1 thông
-  báo gần nhất ở đó giống thanh trạng thái của các điện thoại", "tối giản"). Khoảng giữa thanh trên cùng
+- **Dòng trạng thái trên cùng, kiểu điện thoại** (chủ chốt 29/11/2026: khoảng trống của thanh trên
+  cùng hiện thông báo gần nhất, như thanh trạng thái điện thoại, tối giản). Khoảng giữa thanh trên cùng
   (`#statusLine`, `dashboard/status-line.js`) có ba lớp:
   - **việc chạy ngầm** dài hết dòng, nền xám nhạt, chỉ chấm xanh là có màu, thời gian chạy ở mép phải; việc kẹt nền
     vàng với tam giác cảnh báo thay chấm, không gắn nhãn "chưa chạy". Bấm thì danh sách thả xuống, rộng bằng viên (tối
@@ -304,27 +296,27 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
     cả nút menu, chuông), rê chuột thì đứng yên. Chỉ tin cần chủ; kết quả của hội thoại đang mở thì không; từ 3 tin gộp
     một dòng;
   - **lịch hẹn sắp tới** đếm ngược từ lúc nhắc tới lúc bắt đầu, việc ngầm lùi thành chip bên phải.
-  **Dòng này không để mất tin mới** (chủ chốt 30/11/2026: "thanh thông báo đấy cần phải giữ lại để mà người ta biết đâu
-  là cái thông tin mới nhất"): đếm ngược chỉ chạy khi chủ đang xem (tab đang mở, cửa sổ ở trước); tin đến lúc chủ ở tab
+  **Dòng này không để mất tin mới** (chủ chốt 30/11/2026: người dùng phải biết đâu là tin
+  mới nhất): đếm ngược chỉ chạy khi chủ đang xem (tab đang mở, cửa sổ ở trước); tin đến lúc chủ ở tab
   khác thì chờ, quay lại mới đếm rồi ẩn. "Chưa đọc" ở đây là CHƯA THẤY (chủ chốt cùng ngày): tin đã nằm đủ thời gian
   trên màn lúc chủ đang xem, hoặc chủ bấm X, bấm vào tin, mở chuông, là đã thấy, không bao giờ hiện lại. Mở app thì tin
   mới nhất chưa thấy được ghim trên dòng (không thanh chạy) tới khi đọc, mở, hoặc bấm X. Trên điện thoại tin ghim chỉ
   nằm giữa nút menu và chuông, không che hai nút đó.
-- **Tab cột phải trang Cộng sự chỉ là icon ở mọi độ rộng** (chủ chốt 30/11/2026: "trên máy tính giống trên điện
-  thoại"): tab đang chọn hiện thêm tên, tên các tab khác nằm trong tooltip. Tab Công việc không có nút "Giao việc":
+- **Tab cột phải trang Cộng sự chỉ là icon ở mọi độ rộng** (chủ chốt 30/11/2026, máy tính giống điện
+  thoại): tab đang chọn hiện thêm tên, tên các tab khác nằm trong tooltip. Tab Công việc không có nút "Giao việc":
   giao việc trong khung chat.
   Màu chỉ dùng khi cần chủ (vàng kẹt, cam tin mới và lịch hẹn), trạng thái bình thường thì trầm.
-- **Chuông chỉ là biểu tượng ở mọi độ rộng** (chủ chốt 29/11/2026: "bỏ chữ thông báo đi cũng được chỉ cần hiện icon
-  quả chuông"), số chưa đọc nổi ở góc trên.
-- **Chuông: một danh sách, một nút lọc** (chủ chốt 29/11/2026: "gom chung vào và có nút lọc", "fancy, đẹp, đơn giản và dễ
-  hiểu", trên điện thoại "nhìn text được nhiều hơn"; thay luật hai tab và "Đọc tất cả theo tab" cùng ngày). Tin chia theo
+- **Chuông chỉ là biểu tượng ở mọi độ rộng** (chủ chốt
+  29/11/2026), số chưa đọc nổi ở góc trên.
+- **Chuông: một danh sách, một nút lọc** (chủ chốt 29/11/2026: một danh sách có nút lọc, đẹp,
+  đơn giản, trên điện thoại hiện được nhiều chữ hơn; thay luật hai tab và "Đọc tất cả theo tab" cùng ngày). Tin chia theo
   Hôm nay, Hôm qua, Trước đó. Bốn loại, mỗi loại một chấm màu nhỏ: đỏ cần bạn, xanh lá kết quả, xanh dương nhắc hẹn, tím
   tin từ Javis (thẻ nền tím nhạt riêng). Mỗi tin MỘT cột: dòng nhỏ (chấm, loại, giờ, chấm cam chưa đọc, nút ⋯), rồi tiêu
   đề và mô tả, mỗi phần tới hai dòng, chạy hết bề ngang; không ô icon to, không cột giờ bên phải. Việc phụ (đã đọc, có
   ích, không cần báo, xoá) nằm trong nút ⋯; tin cần bạn có nút chính trên thẻ. Tin Javis Core lọc bớt và cài đặt bộ lọc
   ở cuối menu lọc. "Đọc hết" đọc đúng loại đang xem. Mẫu ở `dashboard/bell-panel.js`.
-- **Thông báo đẩy trong chuông là một dòng có công tắc** (chủ chốt 30/11/2026: "gọn, ít nút, checkbox được thì loại, chiếm ít
-  diện tích"). Gửi thử và báo mỗi câu trả lời nằm trong "Cài đặt bộ lọc" (tuỳ chọn ẩn nội dung bị bỏ, chỉ còn hiện cho ai đang bật để tắt đi); làm mới là biểu tượng cạnh nút đóng,
+- **Thông báo đẩy trong chuông là một dòng có công tắc** (chủ chốt 30/11/2026: gọn, ít nút, bỏ
+  được ô tích nào thì bỏ, chiếm ít chỗ). Gửi thử và báo mỗi câu trả lời nằm trong "Cài đặt bộ lọc" (tuỳ chọn ẩn nội dung bị bỏ, chỉ còn hiện cho ai đang bật để tắt đi); làm mới là biểu tượng cạnh nút đóng,
   nhật ký cập nhật ở cuối menu lọc. Đáy chuông không còn hàng nút nào khác.
 - **Tạo động lực:** trang Nhiệm vụ có chuỗi ngày, sao, gợi ý việc khi trống (kiểu trò chơi, 04/11).
 
@@ -355,15 +347,14 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 ## 10. Cách làm việc thiết kế với chủ
 
 - **Đọc kỹ ảnh chụp chủ gửi:** đó là bản mô tả lỗi.
-- **Tự phản biện trước:** liệt kê chỗ chưa ổn của màn hiện tại, rồi mới đề xuất. Chủ hay giao việc theo kiểu "tự phản
-  biện và thiết kế lại".
-- **Duyệt trước, code sau:** màn mới hoặc thiết kế lại thì làm bản HTML cho chủ duyệt trước ("quên không bảo em thiết kế
-  html trước đã, rồi mới code", 05/11). Dựng từ HTML hiện có của Javis, không vẽ lại từ đầu.
+- **Tự phản biện trước:** liệt kê chỗ chưa ổn của màn hiện tại, rồi mới đề xuất. Việc thiết kế lại luôn bắt
+  đầu bằng bước tự phản biện.
+- **Duyệt trước, code sau:** màn mới hoặc thiết kế lại thì làm bản HTML cho chủ duyệt trước (05/11). Dựng từ HTML hiện có của Javis, không vẽ lại từ đầu.
 - **Gửi ảnh trước và sau** ở khổ điện thoại, kèm danh sách ngắn những gì đã đổi.
-- **Không thiết kế lại thứ đã có:** "độ sâu suy nghĩ có thiết kế rồi mà đừng thiết kế lại nó nữa". Cái gì có rồi thì
+- **Không thiết kế lại thứ đã có** (ví dụ khung chọn mức suy nghĩ). Cái gì có rồi thì
   dùng lại, đừng bê nguyên một bản sao.
-- **Sửa một màn thì rà mọi màn giống nó** ("Rà lại luôn tất cả màn") và sửa cùng lúc.
-- **Báo cáo ngắn, đọc được trên điện thoại.** Chủ quyết nhanh ("merge luôn"); việc sửa đường đơn giản hơn thì bỏ code
+- **Sửa một màn thì rà mọi màn giống nó** và sửa cùng lúc (01/11).
+- **Báo cáo ngắn, đọc được trên điện thoại.** Chủ quyết nhanh; việc sửa đường đơn giản hơn thì bỏ code
   (lần vệt mờ iOS 09/11).
 
 ## 11. Những lần đổi ý: cái mới nhất thắng
@@ -391,72 +382,68 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 | Thanh công cụ trình sửa file | hai hàng, 28 nút, nút Lưu; điện thoại rớt thành sáu hàng | **một hàng và nút ⋯, định dạng bằng dropdown, dòng trạng thái thay nút Lưu, điện thoại có thanh định dạng trên bàn phím và nút OK** (30/11) |
 | Việc team chờ bạn trong khung chat | thẻ dài ở đầu khung chat | **viên thuốc một dòng trên khung nhập** như việc nền ở chat chính, tự ẩn khi bạn đã nhắn sau lúc việc dừng (17/11) |
 
-## 12. Trích lời chủ theo thời gian
+## 12. Luật thiết kế theo ngày
 
-Để tra nhanh khi gặp lại một chủ đề; nguồn đầy đủ ở commit và PR tương ứng.
+Để tra nhanh khi gặp lại một chủ đề; lý do đầy đủ ở commit và PR tương ứng.
 
-- **31/07:** "các phần mô tả không cần thiết phải dài đến thế, ngắn gọn dễ hiểu thôi".
-- **06/08:** khung brain "quá bé không thấy gì cả".
-- **07/08:** "muốn xuống cách dòng nhiều hơn chứ đọc khó quá".
-- **05/08:** "đừng có dùng tiền, đơn, đăng bài, nó cá nhân hoá với anh quá".
-- **15/09:** "hai hàng hai ô nhìn trên điện thoại rất khó".
-- **18/10:** "có quá nhiều dòng giải thích, anh muốn các dòng giải thích đấy gọn lại trong chữ (i)".
-- **25/10:** "nhiều nút vẫn hơi mờ".
-- **27/10:** "uxui nhìn điện thoại trong phần team loạn lắm".
-- **29/10:** (i) "phải hiện popup chứ không phải hiện tooltip bên dưới".
+- **31/07:** mô tả ngắn gọn, dễ hiểu.
+- **05/08:** từ trung tính, không gắn với một nghề.
+- **06/08:** khung brain đủ lớn để thấy nội dung.
+- **07/08:** giãn dòng nhiều hơn cho dễ đọc.
+- **15/09:** không xếp hai hàng hai ô trên điện thoại.
+- **18/10:** lời giải thích gập vào nút (i).
+- **25/10:** nút phải đủ tương phản.
+- **27/10:** sắp lại phần team trên điện thoại cho gọn.
+- **29/10:** (i) mở popup, không xổ chú thích ra bên dưới.
 - **01/11:**
-  - "đừng lặp lại tiêu đề, thật tốn diện tích hiển thị";
-  - "popup lên chứ không drop xuống";
-  - "Rà lại luôn tất cả màn".
+  - không lặp tiêu đề trang, tiết kiệm chỗ;
+  - popup thay cho thả xuống;
+  - sửa một màn thì rà mọi màn giống nó.
 - **04/11:**
-  - "anh hơi OCD với các bố cục";
-  - "đường bo với đường của chấm tròn phải đều nhau kiểu song song";
-  - "cái nào cũng in đậm không thể hiện được sức nặng";
-  - "trắng tinh hết là dễ nhìn lẫn lộn".
+  - bố cục vuông vức, thẳng hàng;
+  - đường bo lồng nhau phải song song;
+  - chỉ in đậm thứ quan trọng;
+  - nền nhạt để tách nhóm.
 - **05/11:**
-  - "giao diện sáng là màn mặc định";
-  - "kéo lên kéo xuống được chứ không phải mũi tên";
-  - "quên không bảo em thiết kế html trước đã";
-  - "cần có logo đúng của các nhà cung cấp";
-  - "từ lần sau các thay đổi về giao diện khung chat là phải rà soát lại toàn bộ các màn khác".
-- **06/11:** "các button làm thành icon như phong cách trang nhiệm vụ"; bỏ nút lịch sử và reset "không cần thiết".
-- **07/11:** dòng vai trò xám "vừa xấu vừa không đọc được thông tin gì cả".
+  - giao diện sáng là mặc định;
+  - kéo thả thay cho mũi tên lên xuống;
+  - làm bản HTML cho chủ duyệt trước khi code;
+  - logo nhà cung cấp phải là logo thật;
+  - đổi khung chat thì rà mọi màn có khung chat.
+- **06/11:** nút thành icon theo phong cách trang Nhiệm vụ; bỏ nút lịch sử và nút reset thừa.
+- **07/11:** bỏ dòng vai trò màu xám khó đọc, không mang thông tin.
 - **09/11:**
-  - "anh muốn kéo rộng ra để tận dụng màn hình";
-  - "làm giống bản máy tính luôn";
-  - "nhớ giữ icon đẹp đấy nhé".
-- **10/11 (hoiminh):**
-  - "chỉ cần nhấn giữ kéo thả thôi sao phải khổ nhiều nút vậy";
-  - "làm 1 ảnh to rồi thêm slide ở cuối".
-- **11/11:** điện thoại "gọn hơn"; hoiminh: "ôi nhìn admin gói này trông kinh khủng quá, tự phản biện và thiết kế lại".
+  - kéo rộng để tận dụng màn hình;
+  - điện thoại làm giống bản máy tính;
+  - giữ icon đẹp đang có.
+- **10/11 (trang web làm ngoài Javis):**
+  - nhấn giữ rồi kéo thả thay cho nhiều nút;
+  - trang giới thiệu: một ảnh lớn, slide ảnh đặt ở cuối.
+- **11/11 (trang web làm ngoài Javis):** bản điện thoại gọn hơn; trang quản trị phải tự phản biện rồi thiết kế lại.
 - **13/11:**
-  - "không cần hiện chữ tab đâu em, và nhớ phải giữ lại các nút khác";
-  - "mũi tên nhỏ theo kiểu > thôi".
-- **14/11:** popup chọn model "bị nhảy lên trên khá xa với khung".
+  - bỏ chữ trên tab, giữ lại các nút khác;
+  - mũi tên gợi ý chỉ là ">" nhỏ.
+- **14/11:** popup chọn model không được nhảy xa khỏi khung.
 - **15/11:**
-  - "các phần thông tin hướng dẫn làm gọn lại nút i và các bước nhìn dễ đọc";
-  - "tự phản biện lại ux ui trang này rồi thiết kế lại".
+  - hướng dẫn gọn vào nút (i), các bước dễ đọc;
+  - tự phản biện UX/UI trước khi thiết kế lại.
 - **16/11:**
-  - "cải tiến phần việc của team giống trải nghiệm của trang nhiệm vụ ... ux ui có nhiều icon ít button";
-  - "click vào việc đã hoàn thành thì phải có 1 tóm tắt những gì đã làm".
+  - việc của team theo trải nghiệm trang Nhiệm vụ, nhiều icon, ít nút;
+  - bấm vào việc đã xong thì có tóm tắt những gì đã làm.
 - **17/11:**
-  - "các thông tin này có thể co gọn lại và để xuống dưới giống như việc kanban nền chạy";
-  - "chữ điều phối đổi thành phó nhóm và người tạo ra nhóm mặc định là trưởng nhóm";
-  - "khi đã nhắn ở khung chat xử lý vấn đề thông báo rồi thì phải tự tắt cái thông báo đó đi";
-  - "mấy cái phần chia việc với Làm này cũng cần làm kiểu tag trông cho đẹp, chia việc trên 1 dòng thôi";
-  - "thứ tự sẽ là Việc, thông tin, rồi mới đến team" (chưa có việc thì mở tab Thông tin).
-- **21/11:** "ở phần github repo cho anh nút x rõ ràng khi ghim ở khung chat cũng như ở trên mục lựa chọn, tìm xem khi
-  thao tác có dễ bị chọn nhầm không".
-- **22/11:** chữ gợi ý ô chat cùng hàng với nút + và ghi âm "không phù hợp ... ở điện thoại đẩy lên dòng bên trên thì sẽ
-  phù hợp hơn"; thông báo có link dài "bị tràn viền".
-- **22/11:** khung Effort "đang bị lệch"; điện thoại "có đủ không gian để hiển thị để ấn thành 3 nút trên máy tính rồi".
-- **22/11:** "anh muốn đổi lại đưa folder và repo github lên khung trên kiểu như này sẽ dễ nhìn hơn trên điện thoại".
-- **27/11:** nút "Javis soạn" và "Gửi" ở khung chat Chatbot "không cần phải ghi text, chỉ cần giữ icon thôi ... hover vào thì
-  hiển thị cái thông tin chức năng lên là được".
+  - thông tin việc gập gọn và để xuống dưới, như việc Kanban chạy nền;
+  - "Điều phối" đổi thành "Phó nhóm", người tạo nhóm mặc định là "Trưởng nhóm";
+  - đã nhắn xử lý một thông báo trong khung chat thì thông báo đó tự tắt;
+  - phần chia việc làm dạng tag, trên một dòng;
+  - thứ tự tab: Việc, Thông tin, rồi Team (chưa có việc thì mở tab Thông tin).
+- **21/11:** repo GitHub đang ghim có nút X rõ ràng, ở khung chat lẫn bảng chọn; thao tác khó chọn nhầm.
+- **22/11:** chữ gợi ý ô chat trên điện thoại lên dòng riêng; thông báo có link dài không tràn viền.
+- **22/11:** khung Effort thẳng hàng; điện thoại có 3 nút riêng như máy tính.
+- **22/11:** thư mục và repo GitHub lên khay phía trên khung chat.
+- **27/11:** nút "Javis soạn" và "Gửi" ở khung chat Chatbot chỉ còn icon, tên hiện khi rê chuột.
 - **30/11 (trình sửa file):**
-  - "khung menu khi mở các tài liệu như .md với .html .txt vì nó đang bị quá nhiều và phức tạp";
-  - "phần gạch đầu dòng, danh sách số, checkbox thành 1 dropdown";
-  - "in đậm in nghiêng ở điện thoại cũng cho gộp luôn vào dropdown T luôn cho gọn, nút xong đổi thành nút OK";
-  - "Chia sẻ để ngoài, làm chung đợt này luôn";
-  - "khi bôi đen text sẽ hiện một số định dạng như đậm nghiêng hay là h1 h2 p ... nhỏ ở ngay dưới chỗ bôi", rồi gửi ảnh
-    mẫu "khi bôi đen thì kiểu này nhé em" (đậm, nghiêng, H1, H2, trích dẫn, hai kiểu danh sách, nằm trên chỗ bôi).
+  - thanh menu gọn lại, dùng dropdown nhiều hơn;
+  - gạch đầu dòng, danh sách số, checkbox gộp thành một dropdown;
+  - đậm, nghiêng trên điện thoại gộp vào dropdown T; nút Xong thành nút OK;
+  - Chia sẻ để ngoài;
+  - bôi đen chữ thì hiện thanh định dạng nhỏ sát chỗ bôi (đậm, nghiêng, H1, H2, trích dẫn, hai kiểu danh sách).
