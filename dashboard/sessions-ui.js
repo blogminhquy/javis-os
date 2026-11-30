@@ -2503,7 +2503,7 @@
           (projectsOn() ? '<div class="cside-proj"></div>' : '') +
           // Câu mời khác của trang Trò chuyện: ở đây ô tìm CHỈ soi hội thoại của cộng sự đang
           // mở, hứa "mọi hội thoại" là hứa sai.
-          '<input class="cside-search" data-i18n-ph="sess.search_ph_kenh" placeholder="' + esc(window.t("sess.search_ph_kenh")) + '">' +
+          '<input class="cside-search"' + oTimKhongTuDien() + ' data-i18n-ph="sess.search_ph_kenh" placeholder="' + esc(window.t("sess.search_ph_kenh")) + '">' +
           '<div class="cside-list"></div>' +
         '</div>';
       listEl = side.querySelector(".cside-list");
@@ -2530,7 +2530,7 @@
       '<div class="cside-pane" data-pane="chat">' +
         '<button class="cside-new" type="button" data-i18n="sess.new_chat">' + esc(window.t("sess.new_chat")) + '</button>' +
         (projectsOn() ? '<div class="cside-proj"></div>' : '') +
-        '<input class="cside-search" data-i18n-ph="sess.search_ph" placeholder="' + esc(window.t("sess.search_ph")) + '">' +
+        '<input class="cside-search"' + oTimKhongTuDien() + ' data-i18n-ph="sess.search_ph" placeholder="' + esc(window.t("sess.search_ph")) + '">' +
         '<div class="cside-list"></div>' +
       '</div>' +
       '<div class="cside-pane" data-pane="files"></div>';
@@ -2552,6 +2552,22 @@
     chonTab(tabDaLuu());
   }
 
+  // 2026-11-30: ô tìm hội thoại không có type nên Chrome coi là ô tên đăng nhập và tự điền
+  // (chủ máy từng lưu mật khẩu cho trang Javis). Lọc theo chữ tự điền làm danh sách hiện đoạn
+  // trích thay cho tên hội thoại. autocomplete="off" một mình không đủ: trình quản lý mật khẩu
+  // của Chrome bỏ qua nó, nên thêm type="search", tên riêng, cờ bỏ qua của các trình quản lý mật
+  // khẩu phổ biến, và laTuDien() làm lưới cuối.
+  function oTimKhongTuDien() {
+    return ' type="search" name="javis-chat-q" autocomplete="off" spellcheck="false"' +
+      ' data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"';
+  }
+
+  function laTuDien(el) {
+    try { if (el.matches(":autofill")) return true; } catch (e) {}
+    try { if (el.matches(":-webkit-autofill")) return true; } catch (e) {}
+    return false;
+  }
+
   // Hai dây nối giống nhau ở cả hai chế độ gắn, tách ra cho khỏi chép đôi.
   function noiODoTimVaNutMoi() {
     var nut = side.querySelector(".cside-new");
@@ -2561,7 +2577,10 @@
       closeDrawerIfNarrow();
     };
     if (!searchEl) return;
-    searchEl.oninput = function () {
+    searchEl.oninput = searchEl.onchange = function () {
+      // Trình duyệt vẫn tự điền thì xoá ngay: chữ đó không phải người dùng gõ, để nguyên là
+      // danh sách bị lọc theo tên đăng nhập và mỗi dòng hiện đoạn trích thay cho tên hội thoại.
+      if (searchEl.value && laTuDien(searchEl)) searchEl.value = "";
       clearTimeout(searchTimer);
       var q = searchEl.value.trim();
       searchTimer = setTimeout(function () { q ? doSearch(q) : loadList(); }, 280);
