@@ -535,7 +535,8 @@ def register(app, deps: ConversationsDeps):
                                  sort: str = "", account_ids: str = "", who: str = "", tags_any: str = "",
                                  tags_none: str = "", date_from: str = Query("", alias="from"),
                                  date_to: str = Query("", alias="to"), last_by: str = "", pinned: int = 0,
-                                 brain: str = "", kind: str = "", has_phone: int = 0, network: str = ""):
+                                 brain: str = "", kind: str = "", has_phone: int = 0, network: str = "",
+                                 channels: int = 1):
         """Danh sách hội thoại mới nhất trước, kèm vài con số đầu trang (cùng bộ lọc).
 
         0.65.3: thêm `status` (unread | need_reply | human) và `chat_type` (group | private); mỗi hàng có `bot_name`;
@@ -565,7 +566,8 @@ def register(app, deps: ConversationsDeps):
         returns `quick_counts` {message, comment, phone}: how many rows each choice would show with every other filter,
         `who` included, so a number on the row is what tapping it lists.
         #1633: `network` keeps the chats of one social network (instagram, tiktok...), whatever channel brought them;
-        `facets.networks` counts the chats of each network, for the Filter menu."""
+        `facets.networks` counts the chats of each network, for the Filter menu.
+        `channels=0` leaves the channel list out of the first page: the inbox's 5-second tick already holds it."""
         # The store work runs in a worker thread (owner, 2026-11-07: the Chatbot page loaded slowly): this list is asked
         # every 5 seconds, and done on the event loop it held up every other request of the server while it counted.
         others = channel_accounts.keys_of_other_brains(brain) if str(brain or "").strip() else []
@@ -583,6 +585,10 @@ def register(app, deps: ConversationsDeps):
                 status=status, chat_type=chat_type, hesitant=hesitant, **extra))
             await run_in_threadpool(_attach_state, items, ctx)
         head = await run_in_threadpool(_first_page_extras, items, hesitant, bot_id, channel, account_id, others)
+        if not channels:
+            # The inbox's 5-second refresh already holds the channel list (it changes only when a pack is installed),
+            # and with pack logos it is the heaviest part of the first page (#1999), so a tick asks without it.
+            head.pop("channels", None)
         return {"ok": True, "items": items, "who_counts": who_counts, "quick_counts": quick_counts, "total": total, **head,
                 "phone_lookup": phone_lookup}
 

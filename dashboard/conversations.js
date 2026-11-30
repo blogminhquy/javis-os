@@ -812,7 +812,9 @@
     if (!box) return;
     if (!im) { _soTrang = 1; box.scrollTop = 0; }
     var soDong = im ? Math.min(MAX_DONG_NHIP, TRANG * _soTrang) : TRANG;
-    var url = urlDanhSach(soDong, 0);
+    // A tick does not ask for the channel list again: it only changes when a pack is installed, and with the networks'
+    // logos it is the heaviest part of the answer (#1999). Opening the page or changing a filter still fetches it.
+    var url = urlDanhSach(soDong, 0) + (im && _kenhDS.length ? "&channels=0" : "");
     var hoi = _q;
     if (!im) veSdt(null, laSdt(hoi));
     try {
