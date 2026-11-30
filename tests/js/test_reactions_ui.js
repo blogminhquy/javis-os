@@ -95,7 +95,7 @@ check("chip agent: nhãn đọc màn hình có ở vi và en", vi["react.agent_c
       && h.includes('<span class="jr-react-sr">Lan &lt;b&gt;: ' + vi["teams.react.wow"] + "; Minh: " + vi["teams.reason.missing"] + "</span>")
       && /<span class="jr-react-pill" aria-hidden="true">/.test(h) && /<span class="jr-react-who" aria-hidden="true">/.test(h)
       && !/<span[^>]*aria-label/.test(h));
-// 2026-11-30 (owner, Zalo screenshot): ONE pill, the emoji used (most used first, at most three) and how many reacted;
+// 2026-11-30, Zalo style: ONE pill, the emoji used (most used first, at most three) and how many reacted;
 // the names live in the card that opens on hover or tap (the pill takes focus on a phone).
 h = JR.agentChipsHtml([{ name: "A", value: "love" }, { name: "B", value: "like" }, { name: "C", value: "like" },
   { name: "D", value: "haha" }, { name: "E", value: "sad" }]);

@@ -3600,7 +3600,7 @@ body.on-teams .cview-head { display: none; }
   overflow-wrap: anywhere; }
 .tm-quote b { display: block; color: var(--text); font-weight: 600; }
 @media (hover: hover) { .tm-team-wrap:hover .tm-team-time, .tm-team-wrap.is-menu .tm-team-time { visibility: hidden; } }
-/* Reactions of assistants, like Zalo (owner, 2026-11-30): one pill on the bubble's bottom edge, the emoji and how many
+/* Reactions of assistants, like Zalo (since 2026-11-30): one pill on the bubble's bottom edge, the emoji and how many
    reacted; hover (a tap on a phone) opens a plain card of who reacted. An assistant bubble keeps the owner's like corner
    at its right, so the pill sits just left of it, as on Zalo. */
 .tm-bubble > .tm-react-agents { position: absolute; right: 12px; bottom: -13px; z-index: 2; display: flex; }

@@ -149,10 +149,10 @@
     return R && R.value && R.value !== "none" ? "none" : "like";
   }
 
-  // Reactions of the leader and members (contract 5), read only. 2026-11-30 (owner, with a Zalo screenshot): one small pill
-  // like Zalo's, the emoji used (most used first, at most three) and how many reacted, on the bubble's bottom edge. The
-  // names were a chip each ("<emoji> Javis Vũ | Chăm khách"), long and hard to read; now they sit in a plain card that opens on
-  // hover, or on a tap on a phone (the pill takes focus): one row per assistant, its emoji then its name.
+  // Reactions of the leader and members (contract 5), read only. Since 2026-11-30 they look like Zalo's: one small pill
+  // on the bubble's bottom edge with the emoji used (most used first, at most three) and how many reacted, in place of a
+  // long "emoji + name" chip per assistant. The names sit in a plain card that opens on hover, or on a tap on a phone
+  // (the pill takes focus): one row per assistant, its emoji then its name.
   function agentChipsHtml(list, opts) {
     var p = pfx(opts);
     var rows = (list || []).filter(function (a) {

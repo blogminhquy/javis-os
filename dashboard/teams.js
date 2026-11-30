@@ -783,7 +783,7 @@
       esc(tw("teams.decision_unpin")) + '">' + ic("pin") + esc(tw("teams.decision_pinned")) + "</button>" : "";
     var foot = decision;
     // Reactions of the leader and members (T2 contract 5): one read-only pill on the bubble's bottom edge, like Zalo
-    // (owner, 2026-11-30); hover or tap it for who reacted. On an assistant bubble it sits left of the owner's like corner.
+    // (since 2026-11-30); hover or tap it for who reacted. On an assistant bubble it sits left of the owner's like corner.
     var agentRx = JR.agentChipsHtml(m.agent_reactions, { prefix: "tm" });
     var corner = mine ? "" : reactCornerHtml(m, ctx.lastAgent !== undefined && ctx.lastAgent !== null &&
       Number(ctx.lastAgent) === Number(m.id));

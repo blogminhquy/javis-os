@@ -1302,7 +1302,7 @@ li.task-done > .dv-ttext { text-decoration: line-through; text-decoration-color:
 @media (prefers-reduced-motion: reduce) { .jr-rx-pick, .jr-rx-btn { transition: none; } }
 /* The row of small buttons under the bubble starts below the corner, so the two never overlap. */
 .msg-javis > .jr-chat + .msg-acts { margin-top: 8px; }
-/* 2026-11-30: the chat's assistant reacted to the owner's message. Like Zalo (owner, same day, with a screenshot): one pill
+/* 2026-11-30: the chat's assistant reacted to the owner's message, shown like Zalo: one pill
    on the bubble's bottom edge, near its right corner, the emoji and how many reacted. A zero-height anchor right after the
    bubble holds it there, as the answer's like corner does; the row of small buttons under the bubble moves down. */
 .msg-user > .jr-user-agents { position: relative; height: 0; align-self: stretch; z-index: 2; }
