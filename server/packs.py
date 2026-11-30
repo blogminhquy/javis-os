@@ -94,7 +94,7 @@ _CODE_FIELD = ("command", "args", "env", "cred_dir", "isolate_home", "oauth_file
 #   internal : `mcp_client._INTERNAL` là allowlist bảo vệ `importlib.import_module`, không phải
 #              bảng tra - mở nó ra là cho gói nhập module server bất kỳ theo tên.
 #   auth qr  : without `auth.login` a QR connector means Zalo's own path (`zalo_login.py`), which reads that CLI's
-#              files. Since 0.678.0 a pack may declare a QR sign-in WITH `auth.login` (its own sign-in command, run
+#              files. Since 0.680.0 a pack may declare a QR sign-in WITH `auth.login` (its own sign-in command, run
 #              by `qr_login.py`); `_check_qr_login` holds the rules.
 _TRANSPORT_CAM = ("internal",)
 _AUTH_TYPE_CAM = ("qr",)
@@ -252,7 +252,7 @@ def _kiem_connector(con, thu_muc, id_da_co) -> tuple[bool, str]:
 
 
 def _check_qr_login(con) -> tuple[bool, str]:
-    """A pack connector signing in by QR code (0.678.0). Allowed only in the shape `qr_login.py` runs safely:
+    """A pack connector signing in by QR code (0.680.0). Allowed only in the shape `qr_login.py` runs safely:
 
     - `auth.login.args`: the sign-in command's arguments, run with the connector's OWN `command`, so the pack names no
       second program;

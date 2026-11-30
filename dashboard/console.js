@@ -6378,7 +6378,7 @@
     return window.JavisPacks.caiGoiKho(pack, { batSan: true, sauKhiCai: () => renderConnect(el) });
   }
 
-  // QR sign-in. Zalo keeps its own endpoints. A connector that declares its own sign-in command (`qr_login`, 0.678.0,
+  // QR sign-in. Zalo keeps its own endpoints. A connector that declares its own sign-in command (`qr_login`, 0.680.0,
   // e.g. the WhatsApp Store pack) goes through /connect/qr/*: its `warnings` sit behind (i) next to the short risk
   // line, and the QR button stays off until the owner ticks that they read them.
   function openQrFlow(el, con, isFirst) {

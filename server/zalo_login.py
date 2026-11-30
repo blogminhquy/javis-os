@@ -241,7 +241,7 @@ def start(label=None):
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     else:
-        # Own process group (0.678.0), so `cancel` and the QR timeout take npx AND the node CLI under it through
+        # Own process group (0.680.0), so `cancel` and the QR timeout take npx AND the node CLI under it through
         # `winproc.kill_tree`. Before, only npx died and the CLI kept running with the fresh session folder.
         kwargs["start_new_session"] = True
     try:

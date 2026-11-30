@@ -151,7 +151,7 @@ import phien_am       # từ tiếng Anh -> cách đọc kiểu Việt (đọc l
 import voice_privacy
 voice_privacy.install()
 import zalo_login
-import qr_login       # QR sign-in for connectors with their own sign-in command (0.678.0)
+import qr_login       # QR sign-in for connectors with their own sign-in command (0.680.0)
 import oauth_mcp
 import system_sync   # tầng năng lực HỆ THỐNG (skill/loop mặc định) - update theo phiên bản app
 import agent_rules   # mục Luật chủ dặn / Bổ sung (tự học) + chốt chặn giữ dòng của chủ
@@ -8235,7 +8235,7 @@ async def connect_zalo_cancel(request: Request):
     return zalo_login.cancel(data.get("sid"))
 
 
-# ---- QR sign-in declared by a connector (`auth.login`, e.g. a Store pack), 0.678.0 ----
+# ---- QR sign-in declared by a connector (`auth.login`, e.g. a Store pack), 0.680.0 ----
 @app.post("/connect/qr/start")
 async def connect_qr_start(request: Request):
     data = await request.json()

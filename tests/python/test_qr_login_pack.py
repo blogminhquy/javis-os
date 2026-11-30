@@ -1,4 +1,4 @@
-"""QR sign-in declared by a Store pack connector (`auth.login`, 0.678.0, qr_login.py).
+"""QR sign-in declared by a Store pack connector (`auth.login`, 0.680.0, qr_login.py).
 
     python tests/run.py qr_login_pack      (no network; runs a small Python stand-in for the sign-in helper)
 

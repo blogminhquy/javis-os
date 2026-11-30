@@ -239,7 +239,7 @@ def public_catalog():
                        "link_label": s.get("link_label", ""), "copy": s.get("copy", "")}
                       for s in (auth.get("steps") or [])],
             "risk": c.get("risk", ""), "default_perm": c.get("default_perm", "readonly"),
-            # QR sign-in through the connector's own command (0.678.0, qr_login.py), as opposed to Zalo's own path.
+            # QR sign-in through the connector's own command (0.680.0, qr_login.py), as opposed to Zalo's own path.
             # The dashboard picks the sign-in endpoint from this and shows `warnings` before the QR.
             "qr_login": bool(str(auth.get("type") or "") == "qr" and isinstance(auth.get("login"), dict)),
             "warnings": [str(w) for w in (auth.get("warnings") or []) if isinstance(w, str) and w.strip()][:12],
