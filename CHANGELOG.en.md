@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.681.2] - 2026-11-30
+### Fixed
+- **The browser no longer fills in the chat search box.** Chrome could put a saved login name into the search box in the left column, which filtered the list and showed an excerpt on each row instead of the chat name. The box now starts empty and the list shows every chat name as usual.
+
 ## [0.681.1] - 2026-11-30
 ### Improved
 - **The "Ask the agent" panel shows the agent's own avatar.** Its head and each answer now carry the avatar of the agent behind the bot (the face picked or the picture uploaded on the Partners page), no longer the bot's icon.
