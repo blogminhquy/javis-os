@@ -1416,24 +1416,28 @@ def ten_theo_chat_id(account_keys: List[str], chat_ids: List[str]) -> Dict[str, 
     return out
 
 
-def nameless_customers(channel: str, account_id: str, limit: int = 300) -> List[str]:
+def nameless_customers(channel: str, account_id: str, limit: int = 300, *, private_only: bool = False,
+                       exclude: tuple = ()) -> List[str]:
     """User ids of this account's people the inbox shows as a bare id, latest first: customers stored without a name,
     and private chats with no title and no named customer (a chat the Page or OA opened before the customer wrote).
     Only all-digit ids (Messenger PSIDs, Zalo user ids), never a comment thread. The Zalo OA and Messenger bots name
-    them at start (25/11/2026)."""
+    them at start (25/11/2026). `private_only` skips people without a nameless private chat. `exclude` skips
+    ids whose lookup is scheduled to retry later."""
     tk = _tai_khoan_id(channel, account_id)
     n = max(1, int(limit))
+    candidates = ("SELECT c.external_chat_id AS uid, c.updated_at AS ts FROM conversations c"
+                  " LEFT JOIN customers k ON k.id=c.customer_id"
+                  " WHERE c.channel_account_id=? AND c.chat_type='private' AND c.title=''"
+                  " AND COALESCE(k.name,'')=''")
+    accounts = (tk,)
+    if not private_only:
+        candidates += " UNION ALL SELECT external_user_id AS uid, updated_at AS ts FROM customers WHERE channel_account_id=? AND name=''"
+        accounts += (tk,)
+    excluded_ids = f" AND uid NOT IN ({','.join('?' for _ in exclude)})" if exclude else ""
     with _lock:
         rows = _conn().execute(
-            "SELECT uid FROM ("
-            " SELECT external_user_id AS uid, updated_at AS ts FROM customers WHERE channel_account_id=? AND name=''"
-            " UNION ALL"
-            " SELECT c.external_chat_id AS uid, c.updated_at AS ts FROM conversations c"
-            " LEFT JOIN customers k ON k.id=c.customer_id"
-            " WHERE c.channel_account_id=? AND c.chat_type='private' AND c.title=''"
-            " AND COALESCE(k.name,'')=''"
-            ") WHERE uid != '' AND uid NOT GLOB '*[^0-9]*' ORDER BY ts DESC LIMIT ?",
-            (tk, tk, n * 2)).fetchall()
+            f"SELECT uid FROM ({candidates}) WHERE uid != '' AND uid NOT GLOB '*[^0-9]*'"
+            f"{excluded_ids} ORDER BY ts DESC LIMIT ?", (*accounts, *exclude, n * 2)).fetchall()
     return list(dict.fromkeys(str(r[0]) for r in rows))[:n]
 
 
