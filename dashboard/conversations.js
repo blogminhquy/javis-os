@@ -79,6 +79,12 @@
   // The words typed in a box that is not showing, by box ("<chat id>:pub", "<chat id>:priv:<comment id>"), for the visit.
   var _boxText = {};
   function boxKeyOf(c) { var p = privOn(c); return (c && c.id) + (p ? ":priv:" + p.cid : ":pub"); }
+  // The box about to be replaced by a loading line (another chat, back to the list) keeps its words for its return.
+  function stashBox() {
+    var ta = _host && _host.querySelector(".ht-thread .ib-cin textarea");
+    var k = ta && ta.getAttribute("data-box");
+    if (k && ta.value) _boxText[k] = ta.value;
+  }
   // The mic of the reply box (owner, 2026-11-05: "thêm nút chép lời để nói bằng giọng nói rồi chép lại, khỏi phải gõ").
   // dictate.js does the listening; the state lives here because the 5-second redraw rebuilds the box.
   var _dict = null, _dictState = "idle", _dictBase = "", _dictHeard = "", _dictConv = 0, _dictSend = false;
@@ -1565,6 +1571,7 @@
       veThread();
     } else {
       _pins = [];
+      stashBox();
       var th = _host.querySelector(".ht-thread");
       if (th) th.innerHTML = '<div class="ht-empty ht-thread-empty pg-loading">' + esc(window.t("common.loading")) + '</div>';
     }
@@ -1606,6 +1613,7 @@
     _infoN = false; _msheet = false; _privFor = null; _cmtReply = null;
     var w = _host.querySelector(".ht-wrap");
     if (w) w.classList.remove("thread-on");
+    stashBox();
     var th = _host.querySelector(".ht-thread");
     if (th) th.innerHTML = '<div class="ht-empty ht-thread-empty">' +
       ic("messages-square") + '<div>' + esc(window.t("ht.chon_mot")) + '</div></div>';
@@ -1764,11 +1772,13 @@
     // Giữ chữ đang gõ dở (và chỗ con trỏ) khi nhịp tự làm mới vẽ lại khung.
     var oCu = box.querySelector(".ib-cin textarea");
     var nhapDo = oCu ? oCu.value : "", goDo = !!(oCu && document.activeElement === oCu);
-    // Same chat, other box (the comment's public answer box and a private message box): the words typed stay with the
-    // box they were typed in and the new box shows its own, so a private message never lands in a public reply.
+    // Another box (the comment's public answer box, a private message box, or another chat's box): the words typed stay
+    // with the box they were typed in and the new box shows its own, so a private message never lands in a public reply
+    // or in another customer's chat.
     var keyCu = oCu ? oCu.getAttribute("data-box") || "" : "", keyMoi = boxKeyOf(c);
-    if (keyCu && keyCu !== keyMoi && keyCu.split(":")[0] === String(c.id)) {
-      if (nhapDo) _boxText[keyCu] = nhapDo; else delete _boxText[keyCu];
+    if (keyCu !== keyMoi) {
+      // No box before (a loading line stood there): only this box's own words come back.
+      if (keyCu) { if (nhapDo) _boxText[keyCu] = nhapDo; else delete _boxText[keyCu]; }
       nhapDo = _boxText[keyMoi] || "";
       delete _boxText[keyMoi];
     }
@@ -2659,6 +2669,7 @@
     // In the "Message privately" composer the A.I. writes that private message (server: `private_to`), and its text
     // fills the box instead of becoming the thread's draft, whose Send would answer publicly under the comment.
     var priv = kind === "ask" ? privOn(c) : null;
+    var boxAt = boxKeyOf(c);      // the box this ask came from: its answer lands there, even if another box shows now
     _aiBusy = kind;
     _actNote = null;
     _aiWork = { stage: "", start: Date.now(), order: lenh || "", conv: c.id };
@@ -2679,12 +2690,17 @@
     _aiBusy = "";
     if (!loi && !d.silent) {
       var ta = kind === "ask" && _host && _host.querySelector(".ht-thread .ib-cin textarea");
+      var same = !!(ta && ta.getAttribute("data-box") === boxAt);
       if (d.private) {
-        // Still the same private composer (the owner may have closed it or moved on meanwhile): the words go in the box.
-        if (ta && privOn(c) && _conv && _conv.id === c.id) { ta.value = String(d.text || ""); ta.focus(); }
+        // Still the same private composer (the owner may have closed it or moved on meanwhile): the words go in the box;
+        // otherwise they wait for that box and show when the owner opens it again.
+        if (same && privOn(c) && _conv && _conv.id === c.id) { ta.value = String(d.text || ""); ta.focus(); }
+        else if (kind === "ask") _boxText[boxAt] = String(d.text || "");
       } else {
         _draftEdit = null;
-        if (ta) ta.value = "";
+        // The order typed in the box was used: clear THAT box, never the one the owner switched to meanwhile.
+        if (same) ta.value = "";
+        else if (kind === "ask") delete _boxText[boxAt];
       }
     }
     _actNote = loi ? { text: window.t("ht.act_fail", { err: loi }), err: true } : d.silent ? { text: window.t("ib.ai_silent"), err: false } : null;
@@ -3068,6 +3084,7 @@
       '</div>';
   }
   function closePrivate() {
+    dropMic();
     _privFor = null;
     _dauVetTin = "";
     veThread();
@@ -3085,6 +3102,8 @@
     if (!_conv || _conv.id !== c.id) return;
     if (d && d.dm_conversation_id) { await mo(d.dm_conversation_id); return; }
     if (!d || !d.can_send) { toast(window.t("ht.cmt_priv_used")); return; }
+    // A recording still running belongs to the box being left: it stops, so its words never land in the other one.
+    dropMic();
     _cmtReply = null;
     _privFor = { conv: c.id, mid: m.id, cid: cid, name: m.sender_name || d.name || "", text: m.text || "" };
     focusComposer();

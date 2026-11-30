@@ -135,8 +135,19 @@ check("the private chat view never shows the thread's comments: new ones wait, o
 check("the public answer box and each private message box keep their own words: switching never carries them over",
   /data-box="' \+ esc\(boxKeyOf\(c\)\) \+ '"/.test(CV) &&
   /function boxKeyOf\(c\) \{ var p = privOn\(c\); return \(c && c\.id\) \+ \(p \? ":priv:" \+ p\.cid : ":pub"\); \}/.test(CV) &&
-  /if \(keyCu && keyCu !== keyMoi && keyCu\.split\(":"\)\[0\] === String\(c\.id\)\) \{/.test(vt) &&
+  /if \(keyCu !== keyMoi\) \{/.test(vt) && /if \(keyCu\) \{ if \(nhapDo\) _boxText\[keyCu\] = nhapDo; else delete _boxText\[keyCu\]; \}/.test(vt) &&
   /nhapDo = _boxText\[keyMoi\] \|\| "";/.test(vt));
+check("a chat's typed words stay with that chat: another chat or the list keeps them for its return",
+  /stashBox\(\);\s*var th = _host\.querySelector\("\.ht-thread"\);/.test(fn(CV, "  async function mo(id) {")) &&
+  /stashBox\(\);\s*var th = _host\.querySelector\("\.ht-thread"\);/.test(fn(CV, "  function dongThread() {")));
+check("switching between the comment and its private view stops a recording, so dictated words stay in their box",
+  /dropMic\(\);\s*_privFor = null;/.test(fn(CV, "  function closePrivate() {")) &&
+  /dropMic\(\);\s*_cmtReply = null;\s*_privFor = \{/.test(fn(CV, "  async function cmtPrivate(c, mid) {")));
+const air = fn(CV, "  async function aiReply(c, lenh, kind) {");
+check("the A.I.'s words go to the box it was asked from; another box showing meanwhile is never filled or cleared",
+  /var boxAt = boxKeyOf\(c\);/.test(air) && /var same = !!\(ta && ta\.getAttribute\("data-box"\) === boxAt\);/.test(air) &&
+  /else if \(kind === "ask"\) _boxText\[boxAt\] = String\(d\.text \|\| ""\);/.test(air) && /if \(same\) ta\.value = "";/.test(air) &&
+  !/if \(ta\) ta\.value = "";/.test(air));
 check("an older private message written into the thread is one line that opens the private chat",
   /data-cmt-open="/.test(rm) && !/'<div class="ht-priv"/.test(CV));
 
