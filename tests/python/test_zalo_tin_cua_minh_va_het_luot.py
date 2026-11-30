@@ -187,7 +187,9 @@ asyncio.run(chay())
 # 5. Câu chủ gõ ở Hộp thư được nhớ là tiếng vọng (Javis đã tự ghi nó)
 # ============================================================
 src = (SERVER / "routes" / "conversations.py").read_text(encoding="utf-8")
-check("trả lời tay ở Hộp thư nhớ tiếng vọng trước khi gửi", "await _gui_tin(c, txt, tieng_vong=True)" in src)
+# 2026-11-30: owner_reply also passes the comment a Reply answers (`reply_comment=`); the echo flag is what counts.
+check("trả lời tay ở Hộp thư nhớ tiếng vọng trước khi gửi",
+      "await _gui_tin(c, txt, tieng_vong=True)" in src or "await _gui_tin(c, txt, tieng_vong=True, reply_comment=target)" in src)
 src_ch = (SERVER / "channels" / "zalo_personal.py").read_text(encoding="utf-8")
 check("bot gửi ảnh thì nhớ số ảnh trước khi gửi", "zc.ghi_da_gui_anh(self.conn_id, thread, len(anh))" in src_ch)
 
