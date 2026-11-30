@@ -25,6 +25,7 @@ import base64
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -59,7 +60,7 @@ def login_spec(con) -> dict:
 def _timeout(spec) -> int:
     try:
         t = int(spec.get("timeout_s") or DEFAULT_TIMEOUT_S)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):   # OverflowError: a JSON 1e999 reads as infinity
         t = DEFAULT_TIMEOUT_S
     return max(MIN_TIMEOUT_S, min(MAX_TIMEOUT_S, t))
 
@@ -87,10 +88,14 @@ def qr_png(text: str) -> str:
         return ""
 
 
+# A picture the helper drew itself. Anything else is refused: the value lands in an <img src="..."> on the dashboard.
+_DATA_URL = re.compile(r"^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]{1,400000}$")
+
+
 def _qr_of(obj) -> str:
     for k in ("dataUrl", "data_url"):
         v = obj.get(k)
-        if isinstance(v, str) and v.startswith("data:image/"):
+        if isinstance(v, str) and _DATA_URL.match(v):
             return v
     text = obj.get("text") or obj.get("qr")
     return qr_png(text) if isinstance(text, str) and text else ""
@@ -116,8 +121,10 @@ def _finish_ok(sess, obj):
     if dup:
         name = str(dup.get("label") or account)
         sess.update(state="error", duplicate=True, error=localefmt.chu(
-            f"Tài khoản vừa quét đã kết nối sẵn ở \"{name}\", nên Javis không thêm lần nữa.",
-            f"The account you scanned is already connected as \"{name}\", so Javis did not add it again."))
+            f"Tài khoản vừa quét đã kết nối sẵn ở \"{name}\", nên Javis không thêm lần nữa. Nếu kết nối đó đã bị "
+            "đăng xuất (không còn chạy), xoá nó ở trang Kết nối rồi quét lại.",
+            f"The account you scanned is already connected as \"{name}\", so Javis did not add it again. If that "
+            "connection was logged out (it no longer works), delete it on the Connections page and scan again."))
         return
     label = str(obj.get("name") or account or sess["label"] or sess["connector_id"]).strip()[:60]
     if sess["label"]:
@@ -218,14 +225,24 @@ def start(connector_id: str, label: str | None = None) -> dict:
                                                     "This connector does not sign in by QR code")}
     pack = str(con.get("_pack") or "")
     if pack:
+        # The sign-in runs the pack's command, so the pack must have gone through the installer's consent screen
+        # (a ledger row), even when it ships no Python of its own, and its code must still be what was agreed to.
         try:
             import packs
-            allowed, why = packs.code_allowed(pack)
+            consented = packs.da_dong_y_ma(pack)
+            allowed, why = packs.code_allowed(pack) if consented else (False, "")
         except Exception as e:  # noqa: BLE001
-            allowed, why = False, str(e)
+            consented, allowed, why = True, False, str(e)
+        if not consented:
+            return {"ok": False, "error": localefmt.chu(
+                f"Gói {pack} chưa được cài qua Kho (chưa ai đồng ý cho nó chạy lệnh), nên chưa đăng nhập được.",
+                f"The pack {pack} was not installed through the store (nobody agreed to let it run commands), "
+                "so it cannot sign in.")}
         if not allowed:
-            return {"ok": False, "error": localefmt.chu(f"Gói {pack} chưa được phép chạy mã: {why}",
-                                                        f"The pack {pack} may not run code: {why}")}
+            return {"ok": False, "error": localefmt.chu(
+                f"Mã của gói {pack} đã đổi sau khi bạn đồng ý cài, hoặc không kiểm được ({why}). Cài lại gói rồi thử.",
+                f"The code of the pack {pack} changed after you agreed to install it, or could not be checked "
+                f"({why}). Reinstall the pack and try again.")}
     argv = _argv(con, spec)
     if not argv:
         return {"ok": False, "error": localefmt.chu(
@@ -237,9 +254,15 @@ def start(connector_id: str, label: str | None = None) -> dict:
     env = dict(os.environ)
     env["HOME"] = home
     env["USERPROFILE"] = home
+    timeout_s = _timeout(spec)
     kwargs = {}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    else:
+        # Its own process group, so `winproc.kill_tree` takes npx AND the node helper under it. Without it a cancel
+        # only killed npx: the helper kept the pipe open, could still finish linking the device into a folder being
+        # deleted, and every retry left one more running.
+        kwargs["start_new_session"] = True
     try:
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                 text=True, encoding="utf-8", errors="replace", env=env, **kwargs)
@@ -251,7 +274,7 @@ def start(connector_id: str, label: str | None = None) -> dict:
         _sessions[sid] = {"state": "starting", "qr": "", "label": (label or "").strip(), "conn_id": "", "error": "",
                           "proc": proc, "home": home, "connector_id": connector_id, "ts": time.time()}
     threading.Thread(target=_reader, args=(sid,), daemon=True).start()
-    threading.Thread(target=_watchdog, args=(sid, _timeout(spec)), daemon=True).start()
+    threading.Thread(target=_watchdog, args=(sid, timeout_s), daemon=True).start()
     return {"ok": True, "sid": sid}
 
 

@@ -282,7 +282,8 @@ def _check_qr_login(con) -> tuple[bool, str]:
         return False, localefmt.chu("đăng nhập QR phải có auth.warnings: cảnh báo cho người dùng đọc trước khi quét",
                                     "a QR sign-in needs auth.warnings: what the owner reads before scanning")
     if len(warnings) > _QR_WARNINGS_MAX:
-        return False, f"auth.warnings: at most {_QR_WARNINGS_MAX}"
+        return False, localefmt.chu(f"auth.warnings tối đa {_QR_WARNINGS_MAX} câu",
+                                    f"auth.warnings: at most {_QR_WARNINGS_MAX}")
     return True, ""
 
 

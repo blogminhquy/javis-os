@@ -7,8 +7,10 @@ Guarded here:
 2. public_catalog: such a connector is marked `qr_login` and carries its warnings; the pack's own English text
    replaces name, risk and warnings for an English UI; Zalo stays on its own path (`qr_login` false).
 3. qr_login: the helper's QR text becomes a PNG; a login creates ONE connection whose HOME is the helper's HOME and
-   remembers the account id; the same account again is refused and its fresh session folder removed; an error event
-   and a cancel end the sign-in and remove the folder; a pack whose code was not agreed to cannot start a sign-in.
+   remembers the account id; the same account again is refused (with how to sign in again) and its fresh session
+   folder removed; an error event and a cancel end the sign-in and remove the folder; cancel kills the helper's child
+   too (npx starts node under it); a data URL that is not a plain base64 image is dropped; a pack nobody consented to,
+   with or without Python, cannot start a sign-in.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
@@ -51,9 +53,18 @@ def emit(o):
 print("npm progress noise", flush=True)
 if mode == "error":
     emit({"event": "error", "message": "phone refused"}); sys.exit(1)
+if mode == "badurl":
+    emit({"event": "qr", "dataUrl": 'data:image/png,"><img src=x onerror=alert(1)>'})
+    time.sleep(60); sys.exit(0)
 emit({"event": "qr", "text": "2@fake-qr-payload,abc,def"})
 if mode == "hang":
     time.sleep(60); sys.exit(0)
+if mode == "launcher":
+    # like npx: the real helper is a CHILD process that keeps the pipe; this parent only waits for it
+    import subprocess
+    child = subprocess.Popen([sys.executable, "-c", "import os,time,sys; open(sys.argv[1],'w').write(str(os.getpid())); time.sleep(60)",
+                              os.path.join(os.path.expanduser("~"), "child.pid")])
+    child.wait(); sys.exit(0)
 time.sleep(0.8)
 emit({"event": "scanned"})
 time.sleep(0.8)
@@ -171,7 +182,8 @@ check("label falls back to the name the helper reported", conns and conns[0]["la
 r2 = qr_login.start("demo-qr", "again")
 st2 = wait(r2["sid"], ("done", "error"))
 time.sleep(0.5)
-check("the same account again is refused", st2["state"] == "error" and "84900000001" not in st2["error"]
+check("the same account again is refused, saying how to sign in again", st2["state"] == "error"
+      and ("Kết nối" in st2["error"] or "Connections" in st2["error"])
       and len([c for c in mcp_store.resolved(enabled_only=False) if c["connector_id"] == "demo-qr"]) == 1, st2)
 dup_homes = [p for p in (Path(STATE) / "connector-home").iterdir() if "again" in p.name]
 check("the duplicate's fresh session folder is removed", not dup_homes, dup_homes)
@@ -192,7 +204,47 @@ time.sleep(1.0)
 check("cancel stops the helper", st4["state"] == "error" and qr_login._sessions[r4["sid"]]["proc"].poll() is not None, st4)
 check("and removes its session folder", not [p for p in (Path(STATE) / "connector-home").iterdir() if "-hang-" in p.name])
 
+if os.name != "nt":
+    write_pack("good-qr", connector(mode="launcher"))
+    r6 = qr_login.start("demo-qr", "launch")
+    pidfile = None
+    end = time.time() + 10
+    while time.time() < end and not pidfile:
+        found = [p / "child.pid" for p in (Path(STATE) / "connector-home").iterdir()
+                 if "-launch-" in p.name and (p / "child.pid").is_file()]
+        pidfile = found[0] if found else None
+        time.sleep(0.1)
+    child_pid = int(pidfile.read_text()) if pidfile else 0
+    qr_login.cancel(r6["sid"])
+    time.sleep(1.5)
+
+    def alive(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        try:   # a zombie still answers kill(0); read its state
+            return Path(f"/proc/{pid}/stat").read_text().split(")")[-1].split()[0] != "Z"
+        except OSError:
+            return True
+    check("cancel also stops the helper's CHILD (what npx starts), not only the launcher",
+          child_pid and not alive(child_pid), child_pid)
+
+write_pack("good-qr", connector(mode="badurl"))
+r7 = qr_login.start("demo-qr", "bad")
+time.sleep(1.5)
+check("a data URL that is not a plain base64 image is ignored (it would land in <img src>)",
+      qr_login.status(r7["sid"])["qr"] == "", qr_login.status(r7["sid"]))
+qr_login.cancel(r7["sid"])
+check("an endless timeout_s falls back to the default", qr_login._timeout({"timeout_s": float("inf")}) == qr_login.DEFAULT_TIMEOUT_S
+      and qr_login._timeout({"timeout_s": 5}) == qr_login.MIN_TIMEOUT_S)
+
 shutil.rmtree(Path(STATE) / "packs" / "good-qr")
+write_pack("nocode-qr", connector(), consent=False)
+r8 = qr_login.start("demo-qr", "x")
+check("a pack dropped in by hand (no consent), even with no Python, cannot start a sign-in",
+      r8.get("ok") is False and "nocode-qr" in r8.get("error", ""), r8)
+shutil.rmtree(Path(STATE) / "packs" / "nocode-qr")
 write_pack("code-qr", connector(), consent=False, with_code=True)
 r5 = qr_login.start("demo-qr", "x")
 check("a pack with code nobody agreed to cannot start a sign-in", r5.get("ok") is False and "code-qr" in r5.get("error", ""), r5)
