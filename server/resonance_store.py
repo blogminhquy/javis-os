@@ -418,7 +418,7 @@ SERVED_TIMER_KEEP_S = 30 * 86400
 # Câu ghi vào `wakeups.reason` để bản 0.87 (đọc câu chữ) vẫn hiểu lịch.
 _WAKE_TEXT = {
     "created": "tạo mục tiêu", "revised": "sửa cách hiểu", "assigned": "chủ dự án gán trợ lý",
-    "feedback": "người dùng phản hồi", "user_schedule": "người dùng hẹn lần xem lại",
+    "feedback": "người dùng phản hồi", "user_schedule": "người dùng hẹn lần xem lại", "user_retry": "người dùng bấm Thử lại",
     "retry_not_met": "làm lại phần chưa đạt", "error_retry": "thử lại sau lỗi", "recovery": "phục hồi nếu lượt bị ngắt",
     "handoff_wait": "chờ bàn giao lượt chat", "handoff_done": "bàn giao lượt chat", "resumed": "người dùng cho tiếp tục",
     "agent_enabled": "trợ lý được bật", "agent_recheck": "kiểm lại công tắc trợ lý",
@@ -1244,6 +1244,9 @@ class GoalStore:
                 code = ""
                 if r["status"] == "active" and r["paused"]:
                     code = REVIEW_REMOVED if r["id"] in removed else "paused"
+                elif r["status"] == "cancelled" and c.execute(
+                        "SELECT 1 FROM goal_events WHERE goal_id=? AND kind='expired' LIMIT 1", (r["id"],)).fetchone():
+                    code = "stuck_closed"
                 out.append({"id": r["id"], "status": r["status"], "run_state": r["run_state"], "reason_code": code,
                             "block_reason": r["block_reason"], "paused": bool(r["paused"]), "role": r["role"],
                             "session_id": r["session_id"], "request_ref": r["request_ref"],
@@ -3012,8 +3015,11 @@ class GoalStore:
                                                 _j({"seen_revision": seen_revision}), p.by, now))
             return True
 
-    def clear_block(self, p: Principal, goal_id: str, reason: str) -> bool:
-        """Người dùng mở lại một chặn cụ thể (ví dụ guard sau khi đã sửa). Chỉ owner; chỉ khi đúng lý do đang chặn."""
+    def clear_block(self, p: Principal, goal_id: str, reason: str, wake: str = "resumed") -> bool:
+        """Người dùng mở lại một chặn cụ thể (ví dụ guard sau khi đã sửa). Chỉ owner; chỉ khi đúng lý do đang chặn.
+
+        `wake` is the wake code queued: "resumed" only re-checks, "user_retry" (the owner fixed the background engine and
+        pressed Retry) opens a real work turn like new feedback does."""
         if p.kind != "owner":
             raise PermissionError("chỉ người dùng mới mở lại được")
         now = time.time()
@@ -3025,7 +3031,7 @@ class GoalStore:
             ev = c.execute("INSERT INTO goal_events(goal_id,revision,kind,source,payload_json,by,created_at) "
                            "VALUES(?,?,?,?,?,?,?)", (goal_id, row["revision"], "unblocked", "owner",
                                                      _j({"reason": reason}), p.by, now))
-            self._reason_event(c, goal_id, p.brain_id, "resumed", f"ev:{ev.lastrowid}", int(row["revision"]))
+            self._reason_event(c, goal_id, p.brain_id, wake, f"ev:{ev.lastrowid}", int(row["revision"]))
             fr = c.execute("SELECT frame_json FROM goal_revisions WHERE goal_id=? AND revision=?",
                            (goal_id, row["revision"])).fetchone()
             if reason == "guard" and fr is not None and json.loads(fr["frame_json"] or "{}").get("guards"):
@@ -3033,6 +3039,39 @@ class GoalStore:
                 self._reason_timer(c, goal_id, p.brain_id, "guard_observe", now + R.GUARD_OBSERVE_S,
                                    int(row["revision"]), now)
             return True
+
+    # Blocks that are dead ends: nothing Javis does on its own clears them. Older than STUCK_CLOSE_S with no change, the
+    # goal is closed by the host so a stuck card does not stay on screen forever (30/11/2026).
+    STUCK_REASONS = ("engine_blocked", "engine_build", "budget", "budget_maker", "budget_reviewer")
+    STUCK_CLOSE_S = 3 * 86400
+
+    def close_stuck(self, now: Optional[float] = None, max_age_s: Optional[float] = None, limit: int = 20) -> list:
+        """Close active goals that sat in a dead-end block (STUCK_REASONS) for longer than `max_age_s`, across brains.
+        A paused goal is the owner's choice and stays. Each close writes an `expired` event and a `goal.expired` outbox
+        notice in the same transaction. Returns the closed goal ids."""
+        now = time.time() if now is None else float(now)
+        age = float(self.STUCK_CLOSE_S if max_age_s is None else max_age_s)
+        marks = ",".join("?" for _ in self.STUCK_REASONS)
+        closed = []
+        with self._Tx(self) as c:
+            rows = c.execute(f"SELECT * FROM goals WHERE status='active' AND run_state='blocked' AND paused=0 AND "
+                             f"block_reason IN ({marks}) AND updated_at<? ORDER BY updated_at LIMIT ?",
+                             (*self.STUCK_REASONS, now - age, int(limit))).fetchall()
+            for row in rows:
+                gid, reason = row["id"], row["block_reason"]
+                c.execute("UPDATE goals SET status='cancelled', run_state='dormant', block_reason='', updated_at=? "
+                          "WHERE id=? AND status='active'", (now, gid))
+                self._close_goal_holds(c, gid, "goal_closed", now)
+                c.execute("DELETE FROM wakeups WHERE goal_id=? AND kind!='settle'", (gid,))
+                c.execute("DELETE FROM wake_reasons WHERE goal_id=?", (gid,))
+                payload = {"reason": reason, "days": int(round(age / 86400))}
+                c.execute("INSERT INTO goal_events(goal_id,revision,kind,source,payload_json,by,created_at) "
+                          "VALUES(?,?,?,?,?,?,?)", (gid, row["revision"], "expired", "host", _j(payload), "host", now))
+                c.execute("INSERT OR IGNORE INTO outbox(goal_id,kind,payload_json,created_at,idem) VALUES(?,?,?,?,?)",
+                          (gid, "goal.expired", _j({"revision": row["revision"], **payload}), now,
+                           f"expired:{gid}:{row['revision']}"))
+                closed.append(gid)
+        return closed
 
     DIRECTIVE_FIELDS = ("deadline", "target", "constraint", "guard")
 

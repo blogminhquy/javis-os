@@ -255,6 +255,10 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - không hiện JSON hay mã lỗi trần;
   - không bắt chủ làm việc chủ không sửa được.
 - **Không im lặng:** nút bị ẩn phải nói vì sao; lỗi không tự biến mất sau vài giây.
+- **Thẻ "Cần bạn" phải nói việc cần làm và có nút làm việc đó** (30/11/2026). Ghi cách gỡ, không ghi tình trạng máy;
+  nút mở đúng chỗ sửa và nút Thử lại chạy thật. Nút chỉ hiện khi bấm có nghĩa, gọi tên theo việc người dùng nhờ ("Nhờ
+  kiểm tra lại", chỉ trên việc đã xong). Việc kẹt ở chỗ Javis không tự gỡ được thì tự đóng sau vài ngày kèm tin báo,
+  không nằm mãi trên màn hình.
 - **Không lộ máy móc cho khách:** ẩn dấu vết máy móc để khách thấy như người thật đang trả lời.
 
 ## 8. Giải thích, hướng dẫn, trạng thái trống
