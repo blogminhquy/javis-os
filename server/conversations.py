@@ -1391,7 +1391,7 @@ def count_list(channel: str = "", bot_id: str = "", account_id: str = "", q: str
                status: str = "", chat_type: str = "", hesitant=None, tag: int = 0, has_contact: bool = False,
                hidden: str = "", account_ids=None, tags_any=None, tags_none=None, since: float = 0, until: float = 0,
                last_by: str = "", pinned: bool = False, exclude_account_ids=None, kind: str = "",
-               has_phone: bool = False, network: str = "", **_ignored) -> int:
+               has_phone: bool = False, network: str = "") -> int:
     """How many conversations `danh_sach` would list with these filters, counted in SQL (one number, no rows). The
     Channels tab pages an account's chats with it instead of reading every row to count them (owner, 2026-11-30)."""
     where, args = _list_where(channel, bot_id, account_id, q, mode, status, chat_type, hesitant, tag, has_contact,

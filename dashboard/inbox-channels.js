@@ -20,9 +20,10 @@
   // The chats of the picked nick or Page, one page at a time (owner, 2026-10-28: a nick with 289 chats drew them all).
   // The search asks the server, so it finds a chat on any page.
   var PAGE = 20, _page = 0, _total = 0, _qTimer = null;
-  // The request in flight ("key|page|search"): a repaint while it loads (bots arriving, the account list reloading, the
-  // inbox's 5-second tick) must not ask for the same page again (owner, 2026-11-30: the list took long to load).
-  var _loading = "";
+  // The account whose chats are loading: a repaint while they load (bots arriving, the account list reloading, the inbox's
+  // 5-second tick) must not ask again (owner, 2026-11-30: the list took long to load). Only the newest request (`_seq`)
+  // may draw, so a slow older answer never replaces a newer page. Picking the row again or saving a bot asks afresh.
+  var _loading = "", _seq = 0;
   var _treeQ = "";              // the search over the channel list on the left (owner, 2026-10-28)
   var _bots = null;             // [{id, name, enabled}] of the open brain
 
@@ -157,7 +158,7 @@
         '<div class="kn-list">' + chatRows(a) + '</div></div>';
     var q = box.querySelector(".kn-q");
     q.value = _chatQ;
-    if (_chatsFor !== a.account_key && _loading !== a.account_key + "|" + _page + "|" + _chatQ) loadChats(a.account_key, _page);
+    if (_chatsFor !== a.account_key && _loading !== a.account_key) loadChats(a.account_key, _page);
   }
 
   function chatRows(a) {
@@ -196,13 +197,14 @@
   // One page of the account's chats. Page 0 also brings the count of every match, kept for the later pages.
   // `brief=1`: only the rows and that count, not the inbox's filters and "needs you" numbers, which this list never shows.
   async function loadChats(key, page) {
-    var pg = Math.max(0, page || 0), q = _chatQ, me = key + "|" + pg + "|" + q;
+    var pg = Math.max(0, page || 0), q = _chatQ, me = ++_seq;
     _chatsFor = "";
-    _loading = me;
+    _loading = key;
     try {
       var d = await C.api("/conversations?brief=1&limit=" + PAGE + "&offset=" + pg * PAGE + "&account_ids=" + encodeURIComponent(key) +
                           (q ? "&q=" + encodeURIComponent(q) : ""));
-      if (_loading === me) _loading = "";
+      if (me !== _seq) return;
+      _loading = "";
       if (key !== _sel || q !== _chatQ) return;
       _chats = d.items || [];
       _page = pg;
@@ -210,7 +212,8 @@
       else if (!pg) _total = _chats.length;
       _chatsFor = key;
     } catch (e) {
-      if (_loading === me) _loading = "";
+      if (me !== _seq) return;
+      _loading = "";
       if (key !== _sel || q !== _chatQ) return;
       _chats = []; _chatsFor = key;
     }
@@ -225,7 +228,7 @@
   function onClick(e) {
     var b = e.target.closest && e.target.closest("button");
     if (!b || !_body.contains(b)) return;
-    if (b.classList.contains("kn-row")) { _sel = b.dataset.k; _pend = null; _chatQ = ""; _page = 0; _det = true; paint(); return; }
+    if (b.classList.contains("kn-row")) { _sel = b.dataset.k; _pend = null; _chatQ = ""; _page = 0; _chatsFor = ""; _loading = ""; _det = true; paint(); return; }
     if (b.classList.contains("kn-pg")) {
       loadChats(_sel, parseInt(b.dataset.pg, 10)).then(function () {
         var top = _body.querySelector(".kn-ch"); if (top && top.scrollIntoView) top.scrollIntoView({ block: "start" });
@@ -302,6 +305,7 @@
 
   function after() {
     _chatsFor = "";
+    _loading = "";
     C.reloadAccounts().then(paint, paint);
   }
 

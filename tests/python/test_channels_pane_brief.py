@@ -96,7 +96,9 @@ check("4. brief=1 is at least twice as quick on a 3,000-chat inbox", t_brief * 2
 src = (DASHBOARD / "inbox-channels.js").read_text(encoding="utf-8")
 check("5. the pane asks with brief=1", '"/conversations?brief=1&limit=" + PAGE' in src)
 check("5. a repaint does not ask again for the page already loading",
-      '_loading !== a.account_key + "|" + _page + "|" + _chatQ' in src and "_loading = me;" in src)
+      "_loading !== a.account_key) loadChats" in src and "_loading = key;" in src)
+check("5. only the newest request draws, and picking the row or saving a bot asks afresh",
+      src.count("if (me !== _seq) return;") == 2 and src.count('_loading = "";') >= 4)
 
 print()
 print("FAILED: " + ", ".join(fails) if fails else "all ok")
