@@ -425,21 +425,27 @@ def comment_event(value: dict, page_id: str):
             "permalink": str((v.get("post") or {}).get("permalink_url") or "")}
 
 
-def comment_note(post: str = "", instagram: bool = False) -> str:
-    """What the model is told before answering a comment: it is public, and it cannot message the person privately.
+def comment_note(post: str = "", instagram: bool = False, private_reply: bool = False) -> str:
+    """What the model is told before answering a comment: it is public, and whether it may message the person privately.
 
-    2026-11-30: a bot could tell a commenter it had sent them details on Messenger, although a bot has no way to send
-    a private message (only the owner's "Message privately" does): the customer waits for nothing and the owner cannot
-    tell whether anything went out. The note now forbids that claim. Model prompt: English, one version for every
-    language (docs/quy-uoc-dev.md)."""
+    2026-11-30: a bot could tell a commenter it had sent them details on Messenger, although it had no way to send a
+    private message: the customer waits for nothing and the owner cannot tell whether anything went out. Without
+    `private_reply` the note forbids that claim. With it (the Page allows its bot private replies, see
+    `bot_private_reply`), the note says how to send one, and the claim is allowed only alongside it. Model prompt:
+    English, one version for every language (docs/quy-uoc-dev.md)."""
     post = str(post or "").strip()
     where = "the Instagram account" if instagram else "the Page"
+    if private_reply:
+        import bot_private_reply
+        private = " " + bot_private_reply.prompt_note(instagram)
+    else:
+        private = (" You cannot send them a private message from here, so never say you have messaged, inboxed or "
+                   "sent them anything privately.")
     return ("[This is a PUBLIC COMMENT under " + ("an Instagram post" if instagram else "a post of the Facebook Page")
             + (f' (post: "{post[:300]}")' if post else "")
             + ". Your answer appears publicly right under this comment, for anyone to read: keep it short and polite, "
               "and never write the customer's phone number, address or other private details. To talk privately, invite "
-              f"the customer to message {where}. You cannot send them a private message from here, so never say you "
-              "have messaged, inboxed or sent them anything privately.]")
+              f"the customer to message {where}." + private + "]")
 
 
 def private_reply_note(name: str = "", instagram: bool = False) -> str:
@@ -489,6 +495,47 @@ def comment_mode(account_id: str) -> str:
     except Exception:
         m = ""
     return m if m in COMMENT_MODES else COMMENT_MODE_DEFAULT
+
+
+def private_reply_on(account_id: str) -> bool:
+    """Whether a Messenger account lets its bot send a commenter one private message (`bot_private_reply`).
+    Off unless the owner turned it on for this Page."""
+    try:
+        import channel_accounts
+        m = (channel_accounts.get_account(str(account_id or "")) or {}).get("meta") or {}
+    except Exception:
+        m = {}
+    return str(m.get("private_reply") or "").strip().lower() == "on"
+
+
+def record_private_reply(account_id: str, chat: str, comment_id: str, text: str, sent: dict,
+                         instagram: bool = False, name: str = "") -> int:
+    """Record a bot's private reply to a comment in the inbox; return the private chat's conversation id (0 if none).
+
+    Same records as the owner's "Message privately" (routes/conversations.py): the message in the private chat it
+    opens (an Instagram one carries the `ig:` id its answer will come with), and `private_sent` / `private_dm` on the
+    comment. The private chat keeps the bot's mode, so the bot answers when the person writes back."""
+    import conversations
+    comment = conversations.tin_theo_id(CHANNEL, account_id, chat, comment_id)
+    thread = conversations.chi_tiet(int(comment.get("conversation_id") or 0)) if comment else None
+    thread = thread or {}
+    psid = str((sent or {}).get("recipient_id") or "")
+    dm_id = 0
+    if psid:
+        if instagram:
+            psid = "ig:" + psid
+        d = conversations.ghi_su_kien({
+            "channel": CHANNEL, "account_id": account_id, "account_name": thread.get("account_name") or "",
+            "bot_id": thread.get("bot_id") or "", "sender_type": "ai", "sender_name": thread.get("account_name") or "",
+            "message_type": "text", "text": text, "external_chat_id": psid, "chat_type": "private",
+            "chat_title": str(comment.get("sender_name") or name or thread.get("customer_name") or ""),
+            "external_message_id": str((sent or {}).get("message_id") or ""),
+            "metadata": {"from_comment": comment_id, "from_comment_text": str(comment.get("text") or "")[:300],
+                         "from_comment_chat": int(thread.get("id") or 0) or None}}, dem_chua_doc=False)
+        dm_id = int((d or {}).get("conversation_id") or 0)
+    if comment.get("id"):
+        conversations.set_message_meta(int(comment["id"]), {"private_sent": True, "private_dm": dm_id or None})
+    return dm_id
 
 
 def instagram_of(account_id: str) -> dict:
@@ -1372,6 +1419,7 @@ class MessengerBot(HangLuot):
             com["from_name"] = await self._comment_author(client, com)
         card = await self._post_card(client, chat, com.get("post_id", ""), com.get("permalink", ""))
         post = str(card.get("text") or "")
+        private_ok = mode == "reply" and private_reply_on(self.account_id)
         short = (post[:60] + "...") if len(post) > 60 else post
         title = (localefmt.chu("Bình luận Instagram", "Instagram comment") if ig
                  else localefmt.chu("Bình luận", "Comment")) + (f": {short}" if short else "")
@@ -1382,8 +1430,11 @@ class MessengerBot(HangLuot):
             "bot_username": self.bot_username, "mentioned": False, "reply_to_bot": False,
             "comment": True, "comment_id": com["comment_id"], "post_id": com.get("post_id", ""),
             # For the model only, never the inbox (see `ghi_chu_dau` in chatbot_runtime).
-            "ghi_chu_dau": comment_note(post, ig),
+            "ghi_chu_dau": comment_note(post, ig, private_ok),
         }
+        if private_ok:
+            # Lets the runtime pass the bot's `[PRIVATE_REPLY: ...]` on to `_handle_turn` (bot_private_reply).
+            meta["private_reply_allowed"] = True
         if card:
             # Kept on the conversation (not the message): the inbox draws it as the card at the top of the thread.
             meta["conversation_metadata"] = {"post": card}
@@ -1424,11 +1475,17 @@ class MessengerBot(HangLuot):
                 from telegram_bot import CAU_LOI_NGUOI_THAT
                 reply = (CAU_LOI_NGUOI_THAT if self.giau_trang_thai else f"⚠ {type(e).__name__}: {e}")
             silent = False
+            private_text = ""
             if isinstance(reply, dict):
                 files = reply.get("files") or []
                 silent = bool(reply.get("im_lang"))
+                private_text = str(reply.get("private_reply") or "").strip()
                 reply = reply.get("text") or ""
+            if private_text and not (meta or {}).get("private_reply_allowed"):
+                private_text = ""
             if silent and not str(reply or "").strip() and not files:
+                if private_text:
+                    await self._send_private_reply(chat, meta, private_text)
                 return
             if not self.giau_trang_thai:
                 reply = with_trace(reply, tools, time.monotonic() - t0)
@@ -1439,12 +1496,42 @@ class MessengerBot(HangLuot):
                 ok, err = await self.send_file(fpath, fcap, chat=chat)
                 if not ok and not self.giau_trang_thai:
                     await self._send(client, chat, f"⚠ {Path(str(fpath)).name}: {err}")
+            if private_text:
+                await self._send_private_reply(chat, meta, private_text)
         finally:
             keep.cancel()
             try:
                 await self._action(client, chat, "typing_off")
             except Exception:
                 pass
+
+    async def _send_private_reply(self, chat, meta, text) -> dict:
+        """The bot's one private message to a commenter (`bot_private_reply`), sent after its public answer.
+
+        Recorded like the owner's "Message privately" (routes/conversations.py): in the private chat it opens, which
+        the person's answer then joins, and as a mark on the comment so its "Message privately" button opens that
+        chat. Unlike the owner's, that chat stays with the bot. Meta's 10900 means this comment already got its
+        private message: skipped quietly. Never raises."""
+        meta = meta or {}
+        cid = str(meta.get("comment_id") or "")
+        if not cid or not is_comment_chat(chat):
+            return {"ok": False, "error": "not_comment"}
+        try:
+            r = await self.private_reply(cid, text)
+        except Exception as e:      # noqa: BLE001
+            r = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        if not r.get("ok"):
+            if str(r.get("code") or "") != "10900":
+                print(f"[messenger private reply] {cid}: {r.get('error') or r.get('code')}", file=sys.stderr)
+            return r
+        if self.account_id:
+            try:
+                await asyncio.to_thread(record_private_reply, self.account_id, chat, cid, text, r,
+                                        bool(meta.get("instagram")) or chat.startswith(IG_COMMENT_PREFIX),
+                                        str(meta.get("user_name") or ""))
+            except Exception as e:      # noqa: BLE001
+                print(f"[messenger private reply record] {type(e).__name__}: {e}", file=sys.stderr)
+        return r
 
     # ---- Lifecycle --------------------------------------------------------------------
     async def _watch(self):

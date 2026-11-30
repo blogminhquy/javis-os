@@ -126,12 +126,25 @@
       + '<div class="si-field msc-field msc-cmt-row"><label>' + esc(tw("msc.cmt_label")) + infoBtn() + "</label>"
       + infoBody(esc(tw("msc.cmt_how")))
       + commentSelect(a.comments || "inbox", "data-act-mode") + "</div>"
+      + privateReplyHtml(a)
       + igRowHtml(a.instagram || {})
       + '<div class="lv-actions"><button class="s-btn-ghost" type="button" data-act="check">' + esc(tw("msc.check")) + "</button>"
       + '<button class="s-btn-ghost" type="button" data-act="repair">' + esc(tw("msc.repair")) + "</button>"
       + '<button class="s-btn-ghost" type="button" data-act="renew">' + esc(tw("msc.renew")) + "</button>"
       + '<button class="s-btn-ghost msc-del" type="button" data-act="remove">' + esc(tw("msc.remove")) + "</button></div>"
       + '<div class="msc-slot"></div></div>';
+  }
+
+  // Whether the Page's bot may send a commenter one private message (2026-11-30, bot_private_reply on the server).
+  // Shown only while the bot answers comments: in the other modes there is no bot turn to send it.
+  function privateReplyHtml(a) {
+    if ((a.comments || "inbox") !== "reply") return "";
+    var on = !!a.private_reply;
+    return '<div class="si-field msc-field msc-pr-row"><label>' + esc(tw("msc.pr_label")) + infoBtn() + "</label>"
+      + infoBody(esc(tw("msc.pr_how")))
+      + '<select class="js-input msc-pr" data-act-pr="1">'
+      + '<option value="1"' + (on ? " selected" : "") + ">" + esc(tw("msc.pr_on")) + "</option>"
+      + '<option value="0"' + (on ? "" : " selected") + ">" + esc(tw("msc.pr_off")) + "</option></select></div>";
   }
 
   // The Page's Instagram (0.447.0): on / off when one is connected, else how to connect it.
@@ -462,6 +475,13 @@
         var slot = card.querySelector(".msc-slot");
         var r = await api("/messenger/instagram", { account_id: card.dataset.id, on: igSel.value === "1" });
         slot.innerHTML = '<div class="lv-meta">' + esc(r.ok ? tw("msc.ig_saved") : (r.error || tw("msc.err_net"))) + "</div>";
+        if (r.ok) load();
+      };
+      var prSel = card.querySelector("[data-act-pr]");
+      if (prSel) prSel.onchange = async function () {
+        var slot = card.querySelector(".msc-slot");
+        var r = await api("/messenger/private-reply", { account_id: card.dataset.id, on: prSel.value === "1" });
+        slot.innerHTML = '<div class="lv-meta">' + esc(r.ok ? tw("msc.pr_saved") : (r.error || tw("msc.err_net"))) + "</div>";
         if (r.ok) load();
       };
       var thSel = card.querySelector("[data-th-mode]");
