@@ -2870,6 +2870,9 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .ht-form-acts { display: flex; justify-content: flex-end; margin-top: 14px; }
 /* A channel set up on its own Connections card (Messenger, 0.438.3) hides the token part and Save. */
 #htTokenPart[hidden], .ht-form-acts .ht-save[hidden] { display: none; }
+/* The token row is a flex `.cb-row`, so its [hidden] needs its own rule: without it a channel with a declared form or a
+   generated key still showed an empty Telegram-style token box and Check button under its own fields. */
+#htTokenRow[hidden] { display: none; }
 .ht-card-hint .ht-mo-the { margin-left: 4px; }
 .ht-zo-oauth { margin-top: 12px; line-height: 1.5; }
 .ht-zo-oauth code { word-break: break-all; }
@@ -2985,6 +2988,27 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .ht-form input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
   background: var(--bg3); color: var(--text); font-size: 14px; }
 .ht-form input:focus { border-color: var(--info-line); outline: none; }
+/* Selects of the account form (a declared form's Page, Account, Connection; the brain picker): the same box as the text
+   fields, not the browser's raw control, with the chevron drawn in the theme's own colour. Text fields, selects and the
+   button beside them (Check page, Load accounts, Open Connections) share one 44px height so a row lines up. */
+.ht-form select { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 34px 8px 10px; border-radius: 9px;
+  border: 1px solid var(--border); background-color: var(--bg3); color: var(--text); font: inherit; font-size: 14px;
+  line-height: 1.3; -webkit-appearance: none; appearance: none; cursor: pointer; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text2) 50%),
+    linear-gradient(135deg, var(--text2) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat; }
+.ht-form select:focus { border-color: var(--info-line); outline: none; }
+.ht-form input:not([type="checkbox"]):not([type="radio"]), .ht-form select { min-height: 44px; }
+.ht-form .cb-row > button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+/* Phone: a declared form's select takes the whole row, so the picked page or account name is shown whole instead of cut to
+   a few letters beside "Check page". The button that fills the list (Check page, Load accounts) goes above it, in the
+   order the owner uses them; Open Connections stays under it. */
+@media (max-width: 600px) {
+  .ht-ftk .cb-row { flex-wrap: wrap; }
+  .ht-ftk .cb-row > select { flex: 1 1 100%; }
+  .ht-ftk .cb-row > [data-load] { order: -1; }
+}
 .ht-form .cb-kenh-o { background: var(--surface-1); }
 .ht-form-acts { gap: 8px; }
 /* Ô trả lời khách (0.61.0): chỉ hiện khi kênh gửi được từ Javis. */
@@ -2998,7 +3022,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
   .cview.cview-hoi-thoai .cview-body { padding: 8px 14px 10px; }
   .ht-title { font-size: 16px; }
   .ht-tab { font-size: 16px; padding: 10px 12px; }
-  .ht-acc-title strong, .ht-compose textarea, .ht-form input { font-size: 16px; }
+  .ht-acc-title strong, .ht-compose textarea, .ht-form input, .ht-form select { font-size: 16px; }
   .ht-acc-meta, .ht-acc-title small, .ht-compose-note, .ht-form label { font-size: 14px; }
   .ht-acc-grid { grid-template-columns: 1fr; }
 }

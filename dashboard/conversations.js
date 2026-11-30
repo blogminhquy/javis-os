@@ -3535,7 +3535,12 @@
       if (f.type === "select") {
         o += '<div class="cb-row"><select id="' + id + '"></select>' + (f.options.from.length
           ? '<button type="button" class="s-btn-ghost" data-load="' + esc(f.key) + '">' +
-            esc(f.options.button || window.t("ht.form_load")) + '</button>' : "") + '</div>' +
+            esc(f.options.button || window.t("ht.form_load")) + '</button>' : "") +
+          // A list of accounts connected on the Connections page (QR sign-in, saved API key): the way there, as on the
+          // personal Zalo card, so a missing account is added once and reused instead of pasting its secret again.
+          (f.options.open_connections
+            ? '<button type="button" class="s-btn-ghost" data-conn="' + esc(f.key) + '">' + ic("plug") + ' ' +
+              esc(window.t("ht.mo_ket_noi")) + '</button>' : "") + '</div>' +
           '<div class="cb-hint" data-st="' + esc(f.key) + '" role="status"></div>' +
           (f.options.network ? '<div class="ht-dup" data-dup="' + esc(f.key) + '" role="alert" hidden></div>' : "");
       } else {
@@ -3616,7 +3621,10 @@
           sel.selectedIndex = Array.prototype.map.call(sel.options, function (x) { return x.value; }).indexOf(saved);
           applyHidden();
           changed(f.key);
-        } else if (op.auto_single && list.length === 1 && !account && !dirty && !covered[networkOf(f, list[0])]) {
+        // The only item of a freshly loaded list is picked on an Add form. Typing the fields this list needs (Page ID
+        // and token, then Check page) used to count as "touched" and skip the pick, so Check page found the page and
+        // the box still read "Press Check page". A reload replaces the old options, so no earlier pick is lost.
+        } else if (op.auto_single && list.length === 1 && !account && !covered[networkOf(f, list[0])]) {
           sel.value = String(list[0][op.value]);
           pick(f);
         }
@@ -3650,6 +3658,12 @@
         n.onchange = function () { dirty = true; pick(f); };
         var b = host.querySelector('[data-load="' + f.key + '"]');
         if (b) b.onclick = function () { loadOptions(f, false); };
+        var bConn = host.querySelector('[data-conn="' + f.key + '"]');
+        if (bConn) bConn.onclick = function () {
+          var modal = host.closest(".ht-modal");
+          if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+          try { window.JavisNav.go("mcp"); } catch (e) {}
+        };
         if (!f.options.from.length) loadOptions(f, true);
       } else {
         n.oninput = function () { dirty = true; applyHidden(); changed(f.key); };
@@ -3728,7 +3742,7 @@
     var kenhBot = _kenhDS.filter(function (k) { return k.kind === "bot"; });
     var kenhKhac = _kenhDS.filter(function (k) { return k.kind !== "bot"; });
     var chon = kenhBot.length ? kenhBot[0].id : "";
-    var uname = "", meta = {}, tokenForm = null;
+    var uname = "", meta = {}, tokenForm = null, noteInfo = null;
     var box = el('<div class="ht-modal"><div class="ht-form">' +
       '<h3>' + esc(window.t("ht.them_tk")) + '</h3>' +
       '<label>' + esc(window.t("ht.lb_loai_kenh")) + '</label>' +
@@ -3795,7 +3809,17 @@
       }, coveredNetworks());
       if (!tokenForm) fhost.innerHTML = "";
       if (k.khoa_tu_sinh) lab.textContent = window.t("ht.khoa_lb");
-      box.querySelector("#htTokenNote").textContent = (k.lay_token || "") + (k.khoa_tu_sinh ? "" : " " + window.t("cb.token_rieng"));
+      var howTo = (k.lay_token || "") + (k.khoa_tu_sinh ? "" : " " + window.t("cb.token_rieng"));
+      // A declared form has no Check result to show under it, and its how-to ("paste into the fields below") read wrong
+      // sitting UNDER the fields. It goes behind an (i) on the label, like each field's own hint.
+      if (noteInfo && noteInfo.parentNode) noteInfo.parentNode.removeChild(noteInfo);
+      noteInfo = null;
+      if (tokenForm && howTo.trim()) {
+        lab.insertAdjacentHTML("beforeend", " " + infoBtn());
+        lab.insertAdjacentHTML("afterend", infoBody(esc(howTo.trim())));
+        noteInfo = lab.nextElementSibling;
+      }
+      box.querySelector("#htTokenNote").textContent = tokenForm ? "" : howTo;
       // A channel with its own card on the Connections page (Messenger, 0.436.2): connecting there is quicker and a Page
       // connected there is already in the channel list, so nobody should connect the same Page twice.
       // 0.438.3 (owner, 01/11/2026): for such a channel the form stops here. No token field, webhook or Save, only the
