@@ -15,6 +15,15 @@
  *   3. three or more waiting at once become one line, "5 new: a · b · c", that opens the bell.
  * A press on a notice opens it like the bell does (its chat, or the task on the Tasks page for a reminder from "Mine");
  * the X hides it early and leaves it unread in the bell.
+ *
+ * Owner, 30/11/2026: the line has to tell what the latest news is, so a notice nobody saw is never lost on it.
+ *   - The countdown runs only while the owner is here: the tab on screen and the window in front. A notice that comes
+ *     while they are on another tab waits on the line, its bar still, and counts down once they come back.
+ *   - Opening the app pins the latest notice the owner has not seen yet (no countdown, no bar) until it is read,
+ *     opened, or closed with the X; a newer notice still slides down over a pinned one.
+ *   - "Unread" here means "not seen" (owner, same day): a notice counts as seen once it stayed its time on screen while
+ *     the owner was here, or they closed it, pressed it, or opened the bell. Up to which notice the owner has seen is
+ *     kept in localStorage, so a seen notice is never pinned again.
  */
 (function () {
   "use strict";
@@ -44,6 +53,20 @@
     return out;
   }
 
+  // The notice pinned when the app opens: the newest one that is unread, unfiltered, not the chat on screen, and newer
+  // than the newest one the owner has seen.
+  function latestUnread(items, sinceTs, viewingSid) {
+    var best = null;
+    (items || []).forEach(function (x) {
+      if (!x || x.id == null || x.read || x.filtered || x.hidden) return;
+      if (viewingSid && x.session_id && String(x.session_id) === String(viewingSid)) return;
+      var ts = Number(x.ts) || 0;
+      if (ts <= (Number(sinceTs) || 0)) return;
+      if (!best || ts > (Number(best.ts) || 0)) best = x;
+    });
+    return best;
+  }
+
   // What to show next from the waiting queue (it is emptied as it is shown). Rule 3: three or more become one line.
   function plan(queue) {
     if (!queue || !queue.length) return null;
@@ -64,7 +87,8 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { pickNew: pickNew, plan: plan, minutesLeft: minutesLeft, nextAppt: nextAppt, GROUP_AT: GROUP_AT };
+    module.exports = { pickNew: pickNew, latestUnread: latestUnread, plan: plan, minutesLeft: minutesLeft, nextAppt: nextAppt,
+      GROUP_AT: GROUP_AT };
   }
   if (typeof document === "undefined") return;
 
@@ -86,22 +110,48 @@
     try { return (window.JavisSessions && window.JavisSessions.current()) || ""; } catch (e) { return ""; }
   }
 
+  // Is the owner here: this tab on screen and its window in front? Only then does a notice count down.
+  function away() {
+    if (document.hidden) return true;
+    try { return typeof document.hasFocus === "function" && !document.hasFocus(); } catch (e) { return false; }
+  }
+
+  // Up to which notice the owner has seen (the ts of the newest one seen): on screen its full time while they were
+  // here, closed with the X, pressed, or in the open bell.
+  var SEEN_KEY = "javis.statusLine.seenTs";
+  var seenTs = 0;
+  try { seenTs = Number(localStorage.getItem(SEEN_KEY)) || 0; } catch (e) {}
+  function markSeen(items) {
+    var m = seenTs;
+    (items || []).forEach(function (x) { var ts = Number(x && x.ts) || 0; if (ts > m) m = ts; });
+    if (m <= seenTs) return;
+    seenTs = m;
+    try { localStorage.setItem(SEEN_KEY, String(m)); } catch (e) {}
+  }
+  function wasSeen(x) { var ts = Number(x && x.ts) || 0; return ts > 0 && ts <= seenTs; }
+
   var seen = new Set(), primed = false, queue = [], gatherTimer = null;
-  var showing = null, holdTimer = null, holdLeft = 0, holdStart = 0, hideTimer = null;
+  var showing = null, holdTimer = null, holdLeft = 0, holdStart = 0, hideTimer = null, running = false;
+  var holdBy = { hover: false, focus: false };
+
+  function bellOpen() { return !!(window.JavisInbox && window.JavisInbox.isOpen && window.JavisInbox.isOpen()); }
 
   function onInbox(ev) {
     var items = (ev && ev.detail && ev.detail.items) || [];
     if (!primed) {
-      // The first load only learns what is already there: an old unread notice is in the bell, not news.
+      // The first load learns what is already there and pins the newest notice not seen yet (owner, 30/11/2026).
       items.forEach(function (x) { if (x && x.id != null) seen.add(String(x.id)); });
       primed = true;
+      var last = bellOpen() ? null : latestUnread(items, seenTs, viewingSid());
+      if (last) show({ kind: "one", items: [last], pinned: true });
       return;
     }
+    sync();
     var fresh = pickNew(items, seen, viewingSid());
     if (fresh.some(function (x) { return x.source === "mytask"; })) pollAppt();
     if (!fresh.length) return;
-    // The owner has the bell open: the notice is right there in the list.
-    if (window.JavisInbox && window.JavisInbox.isOpen && window.JavisInbox.isOpen()) return;
+    // The owner has the bell open: the notice is right there in the list, seen.
+    if (bellOpen()) { markSeen(fresh); return; }
     // Oldest first, so they show in the order they came.
     fresh.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
     queue = queue.concat(fresh);
@@ -109,18 +159,30 @@
     gatherTimer = setTimeout(pump, GATHER_MS);
   }
 
+  // The bell redrew (notifications.js render). Open, it shows every notice, so they are all seen. A pinned notice leaves
+  // the line once it is read (in the bell, on another device) or gone.
+  function sync() {
+    if (bellOpen()) markSeen((window.JavisInbox && window.JavisInbox.items && window.JavisInbox.items()) || []);
+    if (!showing || !showing.pinned) return;
+    var id = String(showing.items[0].id);
+    var have = (window.JavisInbox && window.JavisInbox.items && window.JavisInbox.items()) || [];
+    var now = have.filter(function (y) { return String(y.id) === id; })[0];
+    if (!now || now.read || now.filtered || now.hidden) hide(true);
+  }
+
   function pump() {
-    if (showing || document.hidden) return;
+    // Nothing new slides down while the owner is away: it waits in the queue and comes when they are back.
+    if ((showing && !showing.pinned) || away()) return;
     // Judged again at show time: the tab may have been hidden when they came (rule 2 could not apply) or the owner
     // may have read them since.
     var vs = viewingSid(), have = (window.JavisInbox && window.JavisInbox.items && window.JavisInbox.items()) || [];
     queue = queue.filter(function (x) {
       var now = have.filter(function (y) { return String(y.id) === String(x.id); })[0];
-      return !(now && now.read) && !(vs && x.session_id && String(x.session_id) === String(vs));
+      return !(now && now.read) && !wasSeen(x) && !(vs && x.session_id && String(x.session_id) === String(vs));
     });
     var p = plan(queue);
     if (!p) return;
-    show(p);
+    show(p);   // over a pinned notice too: the line always shows the newest
   }
 
   function noticeHtml(p) {
@@ -144,42 +206,60 @@
     var n = byId("statusNotice");
     if (!n) return;
     clearTimeout(hideTimer);
+    clearTimeout(holdTimer);
+    running = false;
     showing = p;
     n.innerHTML = noticeHtml(p);
     n.hidden = false;
     n.tabIndex = 0;
-    n.classList.remove("show", "paused");
+    n.classList.remove("show", "paused", "pinned");
+    if (p.pinned) n.classList.add("pinned");
     holdLeft = phone() ? HOLD_PHONE_MS : HOLD_MS;
     n.style.setProperty("--stl-hold", holdLeft + "ms");
     void n.offsetWidth;   // let the browser draw the closed state first, so the slide plays
     n.classList.add("show");
-    hold();
+    tick();
   }
-  function hold() { clearTimeout(holdTimer); holdStart = Date.now(); holdTimer = setTimeout(hide, holdLeft); }
-  function pause() {
-    if (!showing) return;
-    clearTimeout(holdTimer);
-    holdLeft = Math.max(500, holdLeft - (Date.now() - holdStart));
+  // Start or stop the countdown to match the owner: it runs only while they are here and not reading the notice
+  // (pointer or keyboard on it). When it runs out the notice was seen: it slides away, or, pinned, it stays (no bar)
+  // and only counts as seen.
+  function tick() {
+    if (!showing || showing.seen) return;
     var n = byId("statusNotice");
-    if (n) n.classList.add("paused");
-  }
-  function resume() {
-    if (!showing) return;
-    var n = byId("statusNotice");
+    if (holdBy.hover || holdBy.focus || away()) {
+      if (running) { clearTimeout(holdTimer); holdLeft = Math.max(500, holdLeft - (Date.now() - holdStart)); running = false; }
+      if (n) n.classList.add("paused");
+      return;
+    }
     if (n) n.classList.remove("paused");
-    hold();
+    if (!running) { running = true; holdStart = Date.now(); holdTimer = setTimeout(timeUp, holdLeft); }
   }
-  function hide() {
+  function timeUp() {
+    running = false;
+    var p = showing;
+    if (!p) return;
+    markSeen(p.items);
+    if (p.pinned) { p.seen = true; return; }
+    hide();
+  }
+  function holdOn(why, on) { holdBy[why] = on; tick(); }
+  function hide(quiet) {
     clearTimeout(holdTimer);
+    running = false;
     if (!showing) return;
     showing = null;
     var n = byId("statusNotice");
     if (n) {
       n.classList.remove("show", "paused");
-      hideTimer = setTimeout(function () { if (!showing) { n.hidden = true; n.innerHTML = ""; } }, 420);
+      hideTimer = setTimeout(function () { if (!showing) { n.hidden = true; n.innerHTML = ""; n.classList.remove("pinned"); } }, 420);
     }
-    bumpBell();
+    if (!quiet) bumpBell();
     setTimeout(pump, NEXT_GAP_MS);
+  }
+  // The X: hide it, seen, so the next time the app opens it is not pinned again.
+  function close() {
+    if (showing) markSeen(showing.items);
+    hide();
   }
   function bumpBell() {
     var b = byId("notificationBadge");
@@ -191,7 +271,8 @@
   function openShowing() {
     var p = showing;
     if (!p) return;
-    hide();
+    markSeen(p.items);
+    hide(true);
     var inbox = window.JavisInbox;
     if (!inbox) return;
     if (p.kind === "group") { if (inbox.open) inbox.open(); return; }
@@ -235,34 +316,39 @@
     window.addEventListener("javis:inbox", onInbox);
     n.addEventListener("click", function (e) {
       e.stopPropagation();
-      if (e.target && e.target.closest && e.target.closest("[data-stl-x]")) { hide(); return; }
+      if (e.target && e.target.closest && e.target.closest("[data-stl-x]")) { close(); return; }
       openShowing();
     });
     n.addEventListener("keydown", function (e) {
       if (e.target !== n) return;
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openShowing(); }
-      if (e.key === "Escape") hide();
+      if (e.key === "Escape") close();
     });
-    n.addEventListener("mouseenter", pause);
-    n.addEventListener("mouseleave", resume);
-    n.addEventListener("focusin", pause);
-    n.addEventListener("focusout", resume);
+    n.addEventListener("mouseenter", function () { holdOn("hover", true); });
+    n.addEventListener("mouseleave", function () { holdOn("hover", false); });
+    n.addEventListener("focusin", function () { holdOn("focus", true); });
+    n.addEventListener("focusout", function () { holdOn("focus", false); });
     if (a) a.addEventListener("click", function () {
       if (window.JavisInbox && window.JavisInbox.openTask) window.JavisInbox.openTask(a.dataset.id, a.dataset.brain);
     });
-    document.addEventListener("visibilitychange", function () {
-      if (document.hidden) return;
-      pollAppt();
+    // Away (another tab, another window): the countdown stops. Back: it goes on, and what came meanwhile slides down.
+    function presence() {
+      tick();
+      if (away()) return;
       clearTimeout(gatherTimer);
       gatherTimer = setTimeout(pump, GATHER_MS);
-    });
+    }
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) pollAppt(); presence(); });
+    window.addEventListener("focus", presence);
+    // A click into an iframe of the page blurs the window too: judge once focus has settled.
+    window.addEventListener("blur", function () { setTimeout(presence, 0); });
     window.addEventListener("javis:i18n", drawAppt);
     pollAppt();
     setInterval(function () { if (!document.hidden) pollAppt(); }, APPT_POLL_MS);
     setInterval(drawAppt, APPT_TICK_MS);
   }
 
-  window.JavisStatusLine = { hide: hide, refreshAppt: pollAppt };
+  window.JavisStatusLine = { hide: hide, sync: sync, refreshAppt: pollAppt };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();

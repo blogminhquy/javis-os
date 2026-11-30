@@ -1071,6 +1071,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
     max-height: min(72dvh, calc(100dvh - 76px - env(safe-area-inset-bottom, 0px)));
     border-radius: 14px;
   }
+  .notification-panel.menu-open { min-height: min(72dvh, calc(100dvh - 76px - env(safe-area-inset-bottom, 0px))); }
   .notification-shade { background: var(--scrim); backdrop-filter: blur(2px); }
   .noti-head { padding: 14px 13px 12px; }
   .noti-list { padding: 7px; }
@@ -2122,12 +2123,11 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-rtabs .cside-tab svg { flex: none; }
 .ws-rtabs .ws-rtab-dot { flex: none; }
-/* Cột phải co xuống 272px ở màn hẹp hơn: chia ba thì mỗi tab còn 76px, không đủ cho cả icon
-   lẫn chữ ("Thư mục" bị cắt đuôi). Bỏ ICON chứ không cắt CHỮ - chữ mới là thứ nói tab nào là
-   tab nào, icon chỉ là trang trí khi có chỗ. */
-@media (max-width: 1240px) {
-  .ws-rtabs .cside-tab svg { display: none; }
-}
+/* 2026-11-30 (owner): on a computer too, like on a phone, a tab shows only its icon and the chosen one adds its name,
+   so the three tabs never crowd the column. */
+.ws-rtabs .cside-tab { flex: none; }
+.ws-rtabs .cside-tab svg { display: block; width: 16px; height: 16px; }
+.ws-rtabs .cside-tab:not(.active) .ws-rtab-lbl { display: none; }
 .ws-rpane { display: none; flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .ws-rpane.on { display: flex; flex-direction: column; }
 .ws-rpane[data-rpane="cai"] { gap: 0; }
@@ -2596,8 +2596,6 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
     width:34px; height:34px; padding:0; align-items:center; justify-content:center; }
   .ws-rtabs { padding-right:44px; }
   .ws-rtabs .cside-tab { flex:none; min-height:34px; padding:7px 10px; }
-  .ws-rtabs .cside-tab svg { display:block; width:16px; height:16px; }
-  .ws-rtabs .cside-tab:not(.active) .ws-rtab-lbl { display:none; }
 }
 .agent-avatar[data-state="listening"] .aa-eyes { transform:scaleY(1.2); }
 

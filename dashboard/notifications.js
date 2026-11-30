@@ -421,6 +421,7 @@
     badge.textContent = tong > 99 ? "99+" : String(tong);
     var count = byId("notificationCount");
     if (count) { count.hidden = tong === 0; count.textContent = tong > 99 ? "99+" : String(tong); }
+    if (window.JavisStatusLine) window.JavisStatusLine.sync();   // a notice pinned on the header leaves once read
     var panel = byId("notificationPanel");
     if (!panel || panel.hidden) return;
     if (window.JavisBellPanel) { window.JavisBellPanel.draw(PANEL); return; }

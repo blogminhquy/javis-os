@@ -353,7 +353,7 @@ button, input, select, textarea { font-family: inherit; }
 .notification-shade[hidden], .notification-panel[hidden] { display: none; }
 .notification-panel {
   position: fixed; top: 60px; right: 18px; z-index: 170;
-  width: min(410px, calc(100vw - 28px)); max-height: min(620px, calc(100dvh - 90px));
+  width: min(440px, calc(100vw - 28px)); max-height: min(620px, calc(100dvh - 90px));
   display: flex; flex-direction: column; overflow: hidden;
   color: var(--text); background: var(--bg2);
   border: 1px solid var(--accent-line); border-radius: 16px;
@@ -361,6 +361,8 @@ button, input, select, textarea { font-family: inherit; }
   backdrop-filter: blur(22px) saturate(1.25);
   animation: notiIn .18s ease-out;
 }
+/* While the filter menu is open the panel takes its full height, so the menu has room and scrolls (bell-panel fitMenu). */
+.notification-panel.menu-open { min-height: min(560px, calc(100dvh - 90px)); }
 @keyframes notiIn { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
 /* 2026-11-29 (owner): one list with a filter button instead of three tabs. "Fancy, beautiful, simple, easy to
    understand"; on a phone "more text": one column per notice, its kind is a small coloured dot, the title and the line
@@ -406,7 +408,8 @@ button, input, select, textarea { font-family: inherit; }
 #notificationReadAll:disabled { cursor: default; color: var(--text3); background: transparent; opacity: .55; }
 #notificationReadAll[hidden] { display: none; }
 .noti-menu {
-  position: absolute; z-index: 5; top: 44px; left: 14px; width: min(310px, calc(100% - 28px)); padding: 6px;
+  position: absolute; z-index: 5; top: 44px; left: 14px; right: 14px; padding: 6px;
+  overflow-y: auto; overscroll-behavior: contain;
   background: var(--panel-solid); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-3);
   animation: notiDrop .18s cubic-bezier(.2, .8, .2, 1);
 }
@@ -2229,6 +2232,8 @@ textarea.sug-ghosted::placeholder { color: transparent; }
 }
 .status-notice.show .stl-bar { animation: stlDrain var(--stl-hold, 8s) linear forwards; }
 .status-notice.paused .stl-bar { animation-play-state: paused; }
+/* Pinned (owner, 30/11/2026): the latest unread notice when the app opens stays until read or closed, so no bar. */
+.status-notice.pinned .stl-bar { display: none; }
 @keyframes stlDrain { to { transform: scaleX(0); } }
 /* The bell's count nods once when a notice slides back into it. */
 .notification-badge.bump { animation: stlBump .5s ease-out; }
@@ -2258,6 +2263,8 @@ textarea.sug-ghosted::placeholder { color: transparent; }
     position: fixed; top: calc(env(safe-area-inset-top, 0px) + 4px); left: 6px; right: 6px; height: 38px; z-index: 60;
     padding-left: 12px;
   }
+  /* A pinned notice can stay a long time: it keeps to the middle so the menu and the bell stay reachable. */
+  .status-notice.pinned { position: absolute; inset: 0; height: auto; z-index: 4; }
 }
 
 /* 0.64.48: chữ dải việc nền nâng từ 11-13px lên 14-16px cho dễ đọc trên điện thoại. */
@@ -3656,6 +3663,13 @@ body.ni-dragging, body.ni-dragging * { cursor: ew-resize !important; user-select
   font-weight: inherit;
 }
 .voice-input.has-cmd { position: relative; color: transparent; caret-color: var(--text); }
+/* 2026-11-30 (owner screenshot: the caret sat inside the chosen agent, not after it). A textarea and a div may
+   kern and join letters differently on Windows and macOS, so the mirror's line ran a few pixels longer than the real
+   one and the caret looked stuck inside the command. Both draw the same plain glyphs now: no kerning, no ligatures. */
+.voice-input.has-cmd, .ci-hl {
+  font-kerning: none; font-variant-ligatures: none; font-feature-settings: "kern" 0, "liga" 0, "calt" 0;
+  text-rendering: optimizeSpeed;
+}
 .voice-input.has-cmd::selection { color: transparent; background: color-mix(in srgb, var(--accent) 28%, transparent); }
 
 /* ===== Thanh MỤC TIÊU của /goal ngay trên khung nhập (chat-goal.js, 0.290.0) =====

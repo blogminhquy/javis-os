@@ -274,9 +274,9 @@
     ui = ui || {};
     // 0.191.0: Javis Core takes no jobs of its own (no agent file, no team seat), so it gets no Assign button.
     if (ui.noAssign) return "";
-    if (!ui.assignOpen) {
-      return '<button type="button" class="ws-btn primary aj-assign-open">' + ic("plus") + esc(tw("ajobs.assign")) + "</button>";
-    }
+    // 2026-11-30 (owner): no "Assign a job" button, jobs are given in the chat. The form still opens from a card's
+    // "Verify this" (data-aj-verify).
+    if (!ui.assignOpen) return "";
     if (ui.step === "confirm") return confirmHtml(ui, data);
     var verify = ui.kind === "verify";
     var kindRow = ui.verifyFor ? "" : '<div class="aj-kind" role="group" aria-label="' + esc(tw("ajobs.kind_label")) + '">' +

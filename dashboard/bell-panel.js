@@ -291,7 +291,7 @@
       btn.setAttribute("aria-expanded", S.menu ? "true" : "false");
     }
     if (label) label.textContent = S.view === "filtered" ? t("noti.m_filtered") : S.view === "filter" ? t("noti.m_settings") : t(CAT_KEY[S.f]);
-    if (menu) { menu.hidden = !S.menu; menu.innerHTML = S.menu ? menuHtml(S) : ""; }
+    if (menu) { menu.hidden = !S.menu; menu.innerHTML = S.menu ? menuHtml(S) : ""; fitMenu(menu); }
     var ra = byId("notificationReadAll");
     if (ra) {
       var here = A.unreadOf(S.f);
@@ -306,6 +306,19 @@
     var f = S.pop ? list.querySelector(".noti-pop button") : S.focusKey ? list.querySelector('[data-row="' + S.focusKey + '"] [data-noti-more]') : null;
     S.focusKey = "";
     if (f && f.focus) f.focus();
+  }
+
+  // The panel is only as tall as its list, and it clips what spills out: with few notices the filter menu was cut off
+  // and could not scroll (owner, 30/11/2026). While the menu is open the panel takes its full height (.menu-open) and
+  // the menu scrolls inside whatever room is left under its button.
+  function fitMenu(menu) {
+    var panel = byId("notificationPanel");
+    if (panel && panel.classList) panel.classList.toggle("menu-open", !menu.hidden);
+    if (!menu.style) return;
+    menu.style.maxHeight = "";
+    if (menu.hidden || !panel || !menu.getBoundingClientRect) return;
+    var room = panel.getBoundingClientRect().bottom - menu.getBoundingClientRect().top - 10;
+    if (room > 120) menu.style.maxHeight = Math.floor(room) + "px";
   }
 
   function find(key) {

@@ -66,16 +66,55 @@ const lazy = JSON.parse((html.match(/<script id="javis-lazy" type="application\/
 check("status-line.js loads lazily, not at start-up",
   (lazy.statusline || []).some((u) => /\/static\/status-line\.js/.test(u)) && !/<script src="\/static\/status-line\.js/.test(html));
 const sl = read("dashboard/status-line.js");
+const noti = read("dashboard/notifications.js");
+const css = read("dashboard/style.css");
 check("it learns the inbox it missed while it was not loaded", /window\.JavisInbox\.items\(\)/.test(sl) && /if \(!primed\)/.test(sl));
 check("a notice stays 8 seconds, 6 on a phone", /HOLD_MS = 8000/.test(sl) && /HOLD_PHONE_MS = 6000/.test(sl));
-check("the pointer on a notice holds it", /addEventListener\("mouseenter", pause\)/.test(sl) && /addEventListener\("mouseleave", resume\)/.test(sl));
-check("the X hides it early, a press opens it", /closest\("\[data-stl-x\]"\)\) \{ hide\(\); return; \}/.test(sl) && /inbox\.openItem\(p\.items\[0\]\.id\)/.test(sl));
+check("the pointer on a notice holds it", /addEventListener\("mouseenter", function \(\) \{ holdOn\("hover", true\); \}\)/.test(sl)
+  && /addEventListener\("mouseleave", function \(\) \{ holdOn\("hover", false\); \}\)/.test(sl));
+check("the X hides it early, a press opens it", /closest\("\[data-stl-x\]"\)\) \{ close\(\); return; \}/.test(sl) && /inbox\.openItem\(p\.items\[0\]\.id\)/.test(sl));
 check("a group opens the bell", /if \(p\.kind === "group"\) \{ if \(inbox\.open\) inbox\.open\(\); return; \}/.test(sl));
 check("the bell's count nods when a notice slides back", /function bumpBell\(\)/.test(sl) && /classList\.add\("bump"\)/.test(sl));
-check("nothing slides down while the bell is open", /window\.JavisInbox\.isOpen\(\)\) return;/.test(sl));
+check("nothing slides down while the bell is open", /if \(bellOpen\(\)\) \{ markSeen\(fresh\); return; \}/.test(sl));
+
+// ---- owner, 30/11/2026: the line keeps the latest news until it is seen ----
+const unread = [
+  { id: "old", read: false, ts: 100, title: "Older" },
+  { id: "new", read: false, ts: 300, title: "Newest unread" },
+  { id: "rd", read: true, ts: 400, title: "Newest but read" },
+  { id: "flt", read: false, filtered: true, ts: 500, title: "Quieted" },
+  { id: "chat", read: false, ts: 600, session_id: "open", title: "Chat on screen" },
+];
+check("opening the app pins the newest unread notice", (SL.latestUnread(unread, 0, "open") || {}).id === "new");
+check("not one the owner has already seen", SL.latestUnread(unread, 300, "open") === null
+  && (SL.latestUnread(unread, 99, "open") || {}).id === "new");
+check("no chat on screen: the chat's own result counts", (SL.latestUnread(unread, 0, "") || {}).id === "chat");
+check("the countdown runs only while the owner is here (tab on screen, window in front)",
+  /function away\(\) \{\s*if \(document\.hidden\) return true;[\s\S]*?document\.hasFocus\(\)/.test(sl)
+  && /if \(holdBy\.hover \|\| holdBy\.focus \|\| away\(\)\) \{/.test(sl));
+check("nothing new slides down while away; it comes when the owner is back",
+  /if \(\(showing && !showing\.pinned\) \|\| away\(\)\) return;/.test(sl)
+  && /window\.addEventListener\("focus", presence\)/.test(sl) && /addEventListener\("visibilitychange"/.test(sl));
+check("a pinned notice stays (no bar) and leaves once read", /if \(p\.pinned\) \{ p\.seen = true; return; \}/.test(sl)
+  && /if \(!now \|\| now\.read \|\| now\.filtered \|\| now\.hidden\) hide\(true\);/.test(sl));
+// "Unread" means "not seen" (owner, 30/11/2026): its time on screen while the owner is here, the X, a press, the open bell.
+check("seen: its time ran out on screen", /function timeUp\(\) \{[\s\S]*?markSeen\(p\.items\);/.test(sl));
+check("seen: the X and a press", /function close\(\) \{\s*if \(showing\) markSeen\(showing\.items\);/.test(sl)
+  && /markSeen\(p\.items\);\s*hide\(true\);/.test(sl));
+check("seen: the open bell", /if \(bellOpen\(\)\) markSeen\(/.test(sl));
+check("seen is kept across reloads and a seen notice never comes back", /localStorage\.setItem\(SEEN_KEY/.test(sl)
+  && /latestUnread\(items, seenTs, viewingSid\(\)\)/.test(sl) && /!wasSeen\(x\)/.test(sl));
+check("the bell tells the line when something was read", /window\.JavisStatusLine\.sync\(\);/.test(noti));
+check("on a phone a pinned notice keeps to the middle, the menu and the bell stay reachable",
+  /\.status-notice\.pinned \{ position: absolute; inset: 0;/.test(css) && /\.status-notice\.pinned \.stl-bar \{ display: none; \}/.test(css));
+// The bell's filter menu was cut off when the list was short (owner, 30/11/2026): it scrolls, and the panel grows.
+const bp = read("dashboard/bell-panel.js");
+check("the filter menu scrolls inside the panel, which takes its full height while it is open",
+  /\.noti-menu \{[^}]*overflow-y: auto;/.test(css) && /\.notification-panel\.menu-open \{ min-height:/.test(css)
+  && /classList\.toggle\("menu-open", !menu\.hidden\)/.test(bp) && /menu\.style\.maxHeight = Math\.floor\(room\)/.test(bp));
+check("the filter menu is as wide as the panel", /\.noti-menu \{[^}]*left: 14px; right: 14px;/.test(css));
 check("the countdown asks the server once a minute", /fetch\("\/my-tasks\/next"/.test(sl) && /APPT_POLL_MS = 60000/.test(sl));
 
-const noti = read("dashboard/notifications.js");
 check("the inbox tells the status line what it loaded", /new CustomEvent\("javis:inbox", \{ detail: \{ items: state\.thu \} \}\)/.test(noti));
 const ref = (noti.match(/var m = (\/\^\(\?:appt\|task\|habit\):[^;]+\/)\.exec/) || [])[1];
 const re = ref ? new Function("return " + ref)() : null;
@@ -90,7 +129,6 @@ check("a stalled job shows a warning triangle instead of the dot", /var mark = s
 check("the pop-up has a one-press switch for self-driving", /fetch\("\/kanban\/orchestration"/.test(strip) && /fd\.append\("mode", "auto"\)/.test(strip));
 check("the pill keeps a short form for the countdown's chip", /class="bg-pill-short"/.test(strip));
 
-const css = read("dashboard/style.css");
 check("the pop-up drops down, no wider than 760px", /\.status-line \.bg-pop \{[^}]*top: calc\(100% \+ 4px\);[^}]*max-width: 760px/.test(css));
 check("on a phone the notice covers the whole header row",
   /@media \(max-width: 860px\) \{[\s\S]*?\.status-notice \{\s*position: fixed;/.test(css));

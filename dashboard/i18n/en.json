@@ -5340,7 +5340,7 @@
   "ajobs.loading": "Loading jobs...",
   "ajobs.load_err": "Could not load the jobs.",
   "ajobs.reload": "Try again",
-  "ajobs.empty": "No jobs yet. Press Assign a job, assign one in a team, or turn on Auto.",
+  "ajobs.empty": "No jobs yet. Give one in the chat, assign one in a team, or turn on Auto.",
   "ajobs.live_title": "Working in the chat",
   "ajobs.live_steps": "Answering, {n} steps so far",
   "ajobs.live_thinking": "Thinking",

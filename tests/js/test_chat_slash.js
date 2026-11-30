@@ -189,5 +189,14 @@ check("coLenhLa: skill mới nạp xong thì nhận được", (() => {
   const r = S.route("dùng /skill-moi-cai viết bài"); return !S.coLenhLa("dùng /skill-moi-cai viết bài") && r.type === "skill" && r.cmd === "skill-moi-cai";
 })());
 
+// 2026-11-30 (owner screenshot): the caret looked stuck inside the chosen agent. The input and its mirror now draw
+// the same plain glyphs (no kerning, no ligatures) on every OS, and the mirror sits inside the box's border.
+check("gương và ô nhập vẽ chữ y hệt: tắt kerning và chữ nối ở cả hai", (() => {
+  const m = css.match(/\.voice-input\.has-cmd, \.ci-hl \{([^}]*)\}/);
+  return !!m && /font-kerning: none/.test(m[1]) && /font-variant-ligatures: none/.test(m[1]) && /"kern" 0/.test(m[1]);
+})());
+check("gương chép cả thiết lập font, đặt trong viền ô nhập",
+  /"fontKerning", "fontFeatureSettings"/.test(slashSrc) && /input\.offsetLeft \+ input\.clientLeft/.test(slashSrc));
+
 if (fails.length) { console.log("\nFAIL - test_chat_slash: " + fails.length + " loi"); process.exit(1); }
 console.log("\nOK - test_chat_slash: tat ca pass");
