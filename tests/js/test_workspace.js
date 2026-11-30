@@ -648,10 +648,14 @@ check("studio.js editAgent nhan host + onSaved", /function editAgent\(a, opts\)/
   check("KHONG con ban danh sach hoi thoai thu hai trong workspace.js",
     !/taiPhienGanDay/.test(ws));
   check("sessions-ui: mount nhan tuy chon loc theo kenh", /function mount\(container, opts\)/.test(sess));
+  // 2026-11-30: one helper (chanQuery) builds the channel part, so the list, the search and the project counts of
+  // the column always filter on the same channel.
   check("sessions-ui: danh sach va o tim deu loc theo kenh",
-    /kenhLoc \? "&channel=" \+ encodeURIComponent\(kenhLoc\)/.test(sess)
+    /function chanQuery\(\) \{\s*if \(!kenhLoc\) return "";\s*return "&channel=" \+ encodeURIComponent\(kenhLoc\)/.test(sess)
     // 0.65.0: với kênh agent:<slug> cả hai còn xin gộp hội thoại của bot chuyên trách (bots=1).
-    && /kenhLoc \? "&channel=" \+ encodeURIComponent\(kenhLoc\)( \+ \(kenhLoc\.indexOf\("agent:"\) === 0 \? "&bots=1" : ""\))? : ""\) \+ "&limit=40"/.test(sess));
+    && /\(kenhLoc\.indexOf\("agent:"\) === 0 \? "&bots=1" : ""\)/.test(sess)
+    && /"&project=" \+ encodeURIComponent\(p\) : ""\) \+ chanQuery\(\)/.test(sess)
+    && /chanQuery\(\) \+ "&limit=40"/.test(sess));
   const mainPy = fs.readFileSync(path.join(root, "server", "main.py"), "utf8");
   check("server: /sessions/search nhan channel", /(async )?def sessions_search[\s\S]{0,200}channel: str = Query\(""\)/.test(mainPy));
   const css2 = fs.readFileSync(path.join(root, "dashboard", "console.css"), "utf8");

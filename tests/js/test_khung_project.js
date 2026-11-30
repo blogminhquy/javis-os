@@ -306,8 +306,10 @@ check("có nút mở khung đó ở thanh tiêu đề", /class="cts-btn"/.test(S
 // LỖI THẬT ở 0.54.0: chỗ này viết `html = '<button class="proj-chip...` nên hễ cuộc thuộc
 // một project là nút vừa dựng bị gán đè mất - mà đó là trường hợp thường gặp nhất, nên nút
 // coi như không tồn tại. Canh bằng dấu cộng, không phải bằng sự có mặt của chuỗi.
+// 2026-11-30: the chip is built on its own (`chipHtml`, the Partners page bar shows it alone), then ADDED to html.
 check("chip CỘNG THÊM vào nút đó chứ không gán đè",
-  /html \+= '<button class="proj-chip/.test(SU) && !/html = '<button class="proj-chip/.test(SU));
+  /chipHtml = '<button class="proj-chip/.test(SU) && /html \+= chipHtml;/.test(SU) &&
+  !/html = '<button class="proj-chip/.test(SU) && !/html = chipHtml/.test(SU));
 // Chat dài đẻ ra tài liệu ở MỌI cuộc, kể cả cuộc chưa xếp vào project nào.
 check("nút hiện theo phiên đã lưu, không phụ thuộc project",
   /var html = currentId\(\)\s*\n\s*\? '<button class="cts-btn"/.test(SU));

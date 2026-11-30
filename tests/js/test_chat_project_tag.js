@@ -17,8 +17,9 @@ let fails = 0;
 function check(name, ok) { console.log((ok ? "ok   " : "FAIL ") + name); if (!ok) fails++; }
 
 const rl = SRC.slice(SRC.indexOf("function renderList(items, hasMore)"), SRC.indexOf("async function doSearch(q)"));
-check("row shows the tag only in the owner's list and not for the project being filtered",
-  rl.includes("var pid = (!kenhLoc && s.project_id && s.project_id !== curProject()) ? String(s.project_id) : \"\";"));
+// 2026-11-30: an assistant's history groups into projects too (projectsOn), a workflow's does not.
+check("row shows the tag in every column with projects and not for the project being filtered",
+  rl.includes("var pid = (projectsOn() && s.project_id && s.project_id !== curProject()) ? String(s.project_id) : \"\";"));
 check("tag sits in the meta line with the project id", /'<span class="ci-proj" data-pid="' \+ esc\(pid\) \+ '"'/.test(rl));
 check("tag content comes from projTagHtml", rl.includes("projTagHtml(pid) + '</span>'"));
 check("project name is escaped", /projIcon\(p\) \+ '<span class="ci-proj-name">' \+ esc\(p\.name \|\| ""\) \+ '<\/span>'/.test(SRC));

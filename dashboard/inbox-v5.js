@@ -87,9 +87,16 @@
       });
       if (!ds.length) return;
       var nOn = ds.filter(function (a) { return s.indexOf(a.account_key) >= 0; }).length;
-      h += '<label class="ib-pk-grp"><input type="checkbox" class="ib-pk-ch" data-ch="' + esc(ch) + '"' +
-        (nOn === ds.length ? " checked" : "") + (nOn && nOn < ds.length ? ' data-half="1"' : "") + '>' + L(ch) +
-        '<span>' + esc(labelOf ? labelOf(ch) : ch) + '</span></label>';
+      // 2026-11-30 (owner: "mục các kênh cũng cần rõ ràng ra, vì bị không nhìn thấy đâu là tiêu đề kênh"): a channel is
+      // a section title, not one more row shaped like its accounts. A tinted band, the name in small capitals with how
+      // many nicks or Pages it holds, and the "tick the whole channel" box at the right end instead of the left, where
+      // every account row has its own.
+      var name = labelOf ? labelOf(ch) : ch;
+      h += '<label class="ib-pk-grp" title="' + esc(tt("ib.pk_grp_all", { channel: name })) + '">' +
+        '<span class="ib-pk-glogo">' + L(ch) + '</span><span class="ib-pk-gname">' + esc(name) + '</span>' +
+        '<span class="ib-pk-gn">' + ds.length + '</span>' +
+        '<input type="checkbox" class="ib-pk-ch" aria-label="' + esc(tt("ib.pk_grp_all", { channel: name })) + '" data-ch="' + esc(ch) + '"' +
+        (nOn === ds.length ? " checked" : "") + (nOn && nOn < ds.length ? ' data-half="1"' : "") + '></label>';
       ds.forEach(function (a) {
         var on = s.indexOf(a.account_key) >= 0, n = Number(y[a.account_key]) || 0;
         h += '<label class="ib-pk-it' + (on ? " on" : "") + '"><input type="checkbox" class="ib-pk-acc" data-k="' + esc(a.account_key) + '"' +

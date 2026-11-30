@@ -56,10 +56,12 @@
   // nhóm nút .panel-acts (cạnh nút phóng to), ở trang Trò chuyện là thanh .chatpage-bar. Tìm
   // theo KHUNG ĐANG CHỨA #chatArea chứ không theo id cố định, vì node chat bị mượn qua lại
   // giữa hai trang. Không thấy thì rơi về góc khung như cũ - còn hơn không có nút.
+  // 2026-11-30 (owner: "cái mục lục để cao lên trùng dòng với tên của agent"): the Partners page has no label row, so
+  // the button stands at the end of the partner's name row (.ws-marks-host, workspace.js) instead of over a bubble.
   function choNut() {
     if (!chatArea || !chatArea.closest) return null;
-    var khung = chatArea.closest(".hud-right, .chatpage-main");
-    return khung ? khung.querySelector(".panel-label .panel-acts, .chatpage-bar") : null;
+    var khung = chatArea.closest(".hud-right, .chatpage-main, .ws-main");
+    return khung ? khung.querySelector(".panel-label .panel-acts, .chatpage-bar, .ws-marks-host") : null;
   }
 
   function gonChu(s) {
