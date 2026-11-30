@@ -1071,6 +1071,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
     max-height: min(72dvh, calc(100dvh - 76px - env(safe-area-inset-bottom, 0px)));
     border-radius: 14px;
   }
+  .notification-panel.menu-open { min-height: min(72dvh, calc(100dvh - 76px - env(safe-area-inset-bottom, 0px))); }
   .notification-shade { background: var(--scrim); backdrop-filter: blur(2px); }
   .noti-head { padding: 14px 13px 12px; }
   .noti-list { padding: 7px; }

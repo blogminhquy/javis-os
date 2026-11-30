@@ -263,6 +263,11 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
     cả nút menu, chuông), rê chuột thì đứng yên. Chỉ tin cần chủ; kết quả của hội thoại đang mở thì không; từ 3 tin gộp
     một dòng;
   - **lịch hẹn sắp tới** đếm ngược từ lúc nhắc tới lúc bắt đầu, việc ngầm lùi thành chip bên phải.
+  **Dòng này không để mất tin mới** (chủ chốt 30/11/2026: "thanh thông báo đấy cần phải giữ lại để mà người ta biết đâu
+  là cái thông tin mới nhất"): đếm ngược chỉ chạy khi chủ đang xem (tab đang mở, cửa sổ ở trước); tin đến lúc chủ ở tab
+  khác thì chờ, quay lại mới đếm rồi ẩn. Mở app thì tin chưa đọc mới nhất được ghim trên dòng (không đếm ngược, không
+  thanh chạy) tới khi đọc, mở, hoặc bấm X; bấm X thì nhớ, tải lại không ghim lại. Trên điện thoại tin ghim chỉ nằm giữa
+  nút menu và chuông, không che hai nút đó.
   Màu chỉ dùng khi cần chủ (vàng kẹt, cam tin mới và lịch hẹn), trạng thái bình thường thì trầm.
 - **Chuông chỉ là biểu tượng ở mọi độ rộng** (chủ chốt 29/11/2026: "bỏ chữ thông báo đi cũng được chỉ cần hiện icon
   quả chuông"), số chưa đọc nổi ở góc trên.
