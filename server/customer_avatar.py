@@ -164,6 +164,19 @@ def _prune(folder: Path, customer_id: int, keep: Path) -> None:
         print(f"[customer avatar] old picture not removed: {type(e).__name__}", file=sys.stderr)
 
 
+def _settled(look: dict, url: str, handed: str, now: float) -> None:
+    """Record a picture confirmed at `url` (looked at, or the same bytes as the one looked at). Only here, after
+    success: a link marked as replaced is matched on later messages without any retry, so marking it before a failed
+    look would leave that customer never looked at again."""
+    for k in ("tried", "retry_at", "why", "replaced"):
+        look.pop(k, None)
+    look.update(src=url, checked_at=now)
+    if handed and handed != url:
+        # A channel keeps handing over the link it read once (Messenger, until a restart): remember that it was
+        # replaced, or every message would fetch the dead link and ask for a fresh one again.
+        look["replaced"] = handed
+
+
 async def _look_and_store(row: dict, url: str, root: Path) -> str:
     """Find the link if needed, fetch the picture, have it looked at unless its bytes were looked at already, store the
     result. Returns the hint. Never raises."""
@@ -196,15 +209,9 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
             raise RuntimeError(why or "the picture could not be fetched")
         sha = hashlib.sha1(Path(saved).read_bytes()).hexdigest()
         _prune(dest, cid, saved)
-        for k in ("tried", "retry_at", "why", "replaced"):
-            look.pop(k, None)
-        if handed and handed != url:
-            # A channel keeps handing over the link it read once (Messenger, until a restart): remember that it was
-            # replaced, or every message would fetch the dead link and ask for a fresh one again.
-            look["replaced"] = handed
         if look.get("sha") == sha:
             # The same picture behind a new link (a re-signed Facebook link): nothing to look at again.
-            look.update(src=url, checked_at=now)
+            _settled(look, url, handed, now)
             _store(cid, look)
             return hint_text(look)
         if _LOOK is None:
@@ -212,8 +219,8 @@ async def _look_and_store(row: dict, url: str, root: Path) -> str:
         res = await _LOOK(str(saved))
         if not (res or {}).get("ok"):
             raise RuntimeError("; ".join((res or {}).get("errors") or ["no brain could look at the picture"]))
-        look.update(src=url, sha=sha, who=str(res.get("who") or ""), at=now, checked_at=now,
-                    **parse(res.get("text") or ""))
+        look.update(sha=sha, who=str(res.get("who") or ""), at=now, **parse(res.get("text") or ""))
+        _settled(look, url, handed, now)
         _store(cid, look)
         # The guess itself stays out of the log: people paste logs into public issues.
         print(f"[customer avatar] {row['channel']} customer {cid}: looked at by {look['who']}", file=sys.stderr)

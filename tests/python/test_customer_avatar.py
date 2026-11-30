@@ -308,6 +308,27 @@ for _ in range(4):
 check("both links dead: one try, then nothing until RETRY_S", len(fetched) == m + 2 and profiles[p0:] == ["psid444"],
       (len(fetched) - m, profiles[p0:]))
 
+# A replaced link whose look then fails is tried again after RETRY_S (review of 7b2e2a7: it never was).
+L4, L5 = FB.format(555, "dead"), FB.format(555, "fresh")
+DEAD.add(L4)
+PICTURES[L5] = "fb-555"
+answers["fb-555"] = RuntimeError("quota")
+record("psid555", L4, channel="messenger")
+state["profile_pic"] = L5
+n, m = len(looks), len(fetched)
+for _ in range(3):
+    hint("psid555", L4, channel="messenger")
+check("dead handed link, fresh link, failed look: one try, then a wait", len(looks) == n + 1 and len(fetched) == m + 2,
+      (len(looks) - n, len(fetched) - m))
+row555 = conversations.customer_avatar("messenger", "acc1", "psid555")
+conversations.set_customer_avatar(row555["customer_id"], look={**row555["look"], "retry_at": time.time() - 1})
+answers["fb-555"] = "female; young adult; chị"
+h555 = hint("psid555", L4, channel="messenger")
+check("...after RETRY_S it is tried again and the guess lands", '"chị"' in h555 and len(looks) == n + 2, h555)
+n, m = len(looks), len(fetched)
+hint("psid555", L4, channel="messenger")
+check("...after which the dead link costs nothing", len(looks) == n and len(fetched) == m)
+
 # Personal Zalo hands over no link: after REFRESH_S the platform is asked again, so a new picture is noticed.
 row7 = conversations.customer_avatar("zalo", "acc1", "c7")
 old = time.time() - ca.REFRESH_S - 60
