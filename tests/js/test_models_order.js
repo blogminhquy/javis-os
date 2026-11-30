@@ -125,7 +125,8 @@ check("first sign-in: a name box on ChatGPT, Grok, Antigravity, Claude Code and 
   /\$\{acctNameField\(p\.id\)\}<button class="gcard-btn" data-oauth-login="1">/.test(CL)
   && /\$\{acctNameField\(p\.id\)\}<button class="gcard-btn" data-groklogin="1">/.test(CL)
   && /\$\{on \? "" : acctNameField\(p\.id\)\}<button class="gcard-btn ghost" data-agycheck="1">/.test(CL)
-  && /\$\{acctNameField\("anthropic-cli"\)\}\$\{auto \? `<button class="gcard-btn" type="button" data-tok-get="1">/.test(TB)
+  // 2026-11-30: Connect Claude on every machine (Windows runs the full sign-in), so the button is no longer conditional
+  && /\$\{acctNameField\("anthropic-cli"\)\}<button class="gcard-btn" type="button" data-tok-get="1">/.test(TB)
   && /box\("gate"\)/.test(RC)
   && /!on && multiKey\.indexOf\(p\.id\) >= 0 \? acctNameField\(p\.id\)/.test(CL));
 check("the sign-in waits for the name and saves it as account 1's label before the link opens",

@@ -842,6 +842,23 @@ def _ten_goi_dong(goi: str, email: str = "", folder=None, chi_ten_that: bool = F
         return "" if chi_ten_that else goi
 
 
+def _auth_status_json(r) -> dict:
+    """The JSON `claude auth status --json` printed. Raises when it printed none, so the caller reports "unknown",
+    never "signed out": a Claude Code older than 2.1.41 has no `auth` command at all and prints only an error, which
+    the card used to read as signed out forever, however often the owner signed in (owner's report 2026-11-30)."""
+    out = (getattr(r, "stdout", "") or "").strip()
+    i = out.find("{")
+    if i < 0:
+        said = " ".join(((getattr(r, "stderr", "") or "") + " " + out).split())[:200]
+        raise ValueError(localefmt.chu("Claude Code không trả lời lệnh kiểm tra đăng nhập (có thể là bản cũ)",
+                                       "Claude Code did not answer the sign-in check (it may be an old version)")
+                         + (f": {said}" if said else ""))
+    d = json.loads(out[i:])
+    if not isinstance(d, dict):
+        raise ValueError("claude auth status: not a JSON object")
+    return d
+
+
 def auth_status(bo_qua_cache: bool = False):
     """Trạng thái đăng nhập Claude Code: {connected, email, plan, org}.
 
@@ -889,7 +906,7 @@ def auth_status(bo_qua_cache: bool = False):
                            encoding="utf-8", errors="replace",
                            timeout=25 if bo_qua_cache else 8, creationflags=_no_window(),
                            env=({**os.environ, **_env} if _env else None))
-        d = json.loads((r.stdout or "").strip() or "{}")
+        d = _auth_status_json(r)
         goi = d.get("subscriptionType", "") or ""
         am = str(d.get("authMethod", "") or "")
         ra = {"connected": bool(d.get("loggedIn")), "email": d.get("email", ""),
@@ -938,7 +955,7 @@ def auth_status_folder(folder) -> dict:
     try:
         r = subprocess.run([cli, "auth", "status", "--json"], capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=15, creationflags=_no_window(), env=env)
-        d = json.loads((r.stdout or "").strip() or "{}")
+        d = _auth_status_json(r)
         return {"connected": bool(d.get("loggedIn")), "email": d.get("email", ""),
                 "plan": _ten_goi_dong(d.get("subscriptionType", "") or "", d.get("email", ""), folder=folder)}
     except Exception as e:  # noqa: BLE001

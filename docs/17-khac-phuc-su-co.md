@@ -81,8 +81,12 @@ Chi tiết bảo mật và cách đặt mật khẩu xem [Bảo mật & tài kho
 Khi bạn chạy engine Claude, Javis chạy Claude Code bằng một **token dài hạn** lấy từ thẻ Claude Code: kết nối 1 lần là dùng được 1 năm, giữ qua mọi restart/update, và không bị đăng xuất giữa chừng. Nếu Javis không trả lời hoặc báo chưa đăng nhập:
 
 1. **Cách trong giao diện:** mở **Models** (nhóm **Kết nối** trên thanh nav trái). Ở thẻ Claude Code, dòng trạng thái sẽ hiện **○ Chưa đăng nhập**. Bấm **Kết nối Claude**, app hiện một link; mở link để đăng nhập claude.ai; nếu trang hiện một mã code thì dán vào ô rồi bấm **Xác nhận mã** (máy có trình duyệt có thể không hiện mã, thẻ tự xong sau vài giây). Khi xong, trạng thái đổi thành **● Đã kết nối**. Có nút **↻ Kiểm tra lại** để làm mới trạng thái.
-2. **Dán token làm ở nơi khác:** chạy `claude setup-token` trên một máy bất kỳ (trên Windows bắt buộc làm cách này), rồi ở thẻ Claude Code bấm **Dán token**, dán token (bắt đầu bằng `sk-ant-oat01-`) và bấm **Lưu token**.
+2. **Dán token làm ở nơi khác:** chạy `claude setup-token` trên một máy bất kỳ (Windows: muốn có token dài hạn thì làm cách này, trong PowerShell), rồi ở thẻ Claude Code bấm **Dán token**, dán token (bắt đầu bằng `sk-ant-oat01-`) và bấm **Lưu token**.
 3. **Đường lui bằng lệnh:** chạy `claude auth login --claudeai` một lần (trên Docker thì chạy trong **App terminal**), mở link, dán code. Đây là kiểu đăng nhập cũ, có thể hết hạn giữa chừng.
+
+**Bấm Kết nối Claude mà báo "Máy này không chạy được bước lấy token tự động"** (máy Windows, bản trước 30/11/2026): cập nhật Javis. Từ bản sửa, trên Windows nút này đăng nhập claude.ai đầy đủ thay vì chạy `setup-token`.
+
+**Thẻ hiện "Claude Code bản ... đã cũ"**, hoặc đăng nhập mãi không xong dù đã dán đúng mã: Claude Code trên máy cũ hơn 2.1.126. Bấm **Kết nối Claude**, Javis tự cập nhật rồi mới đưa link (1 đến 2 phút). Nếu thẻ báo không cập nhật được, mở terminal trên máy chạy Javis (Windows: PowerShell), gõ `claude update` (cài bằng npm thì `npm install -g @anthropic-ai/claude-code@latest`), xong bấm lại **Kết nối Claude**. Bản Docker: cập nhật Javis.
 
 Máy còn chạy bằng kiểu đăng nhập cũ thì thẻ hiện nút **Chuyển sang token dài hạn**: bấm vào để khỏi bị dừng giữa chừng. Javis lưu token (đã mã hoá) trong cài đặt của chính nó nên không mất khi update. Xem thêm [Models & engine](10-models-va-engine.md).
 

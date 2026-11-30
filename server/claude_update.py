@@ -22,6 +22,8 @@ import json
 import os
 import re
 import subprocess
+import sys
+import threading
 import time
 from pathlib import Path
 
@@ -99,9 +101,9 @@ def _chay(cmd: list, timeout: int):
                           creationflags=claude_cli._no_window())
 
 
-def phien_ban(cli: str) -> str:
+def phien_ban(cli: str, timeout: int = 30) -> str:
     try:
-        r = _chay([cli, "--version"], 30)
+        r = _chay([cli, "--version"], timeout)
         m = _RX_BAN.search((r.stdout or "") + (r.stderr or ""))
         return m.group(1) if m else ""
     except Exception:
@@ -133,6 +135,7 @@ def cap_nhat(ly_do: str = "tay") -> dict:
     except Exception as e:
         rc, ra = -1, f"{type(e).__name__}: {e}"
     sau = phien_ban(cli) or truoc
+    _VERSION_CACHE.update(key=None, ver="", ts=0.0)   # the binary may have changed: read its version again
     kq = {"ok": rc == 0, "truoc": truoc, "sau": sau, "doi": bool(sau and sau != truoc),
           "ts": now, "ly_do": ly_do}
     if rc != 0:
@@ -141,3 +144,104 @@ def cap_nhat(ly_do: str = "tay") -> dict:
         kq["error"] = (dong[-1] if dong else localefmt.chu("không rõ lỗi", "unknown error"))[:300]
     _ghi_trang_thai(kq)
     return kq
+
+
+# ---- A sign-in needs a recent enough Claude Code (2026-11-30) ----
+# Owner's report that day: many owners stuck on "Not signed in" after updating Javis. Connect Claude runs
+# `claude auth login` (step 1 since 2026-11-28, with the code the sign-in page shows pasted back) and the card asks
+# `claude auth status --json`. Claude Code has `claude auth` only since 2.1.41, and its `auth login` takes a pasted code
+# only since 2.1.126 (Claude Code's changelog). A machine with the daily update off, or one whose update kept failing,
+# sits on an older CLI, and every sign-in there fails. The owner asked for no daily update for this: the sign-in itself
+# checks the version and updates an older CLI once, whatever the daily switch says.
+MIN_SIGNIN = "2.1.126"
+MIN_AUTH_CMD = "2.1.41"
+VERSION_TTL = 3600.0
+_VERSION_CACHE = {"key": None, "ver": "", "ts": 0.0}
+_ENSURE_LOCK = threading.Lock()
+
+
+def version_tuple(v) -> tuple:
+    """"2.1.126" -> (2, 1, 126); () when there is no version in it."""
+    m = _RX_BAN.search(str(v or ""))
+    return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+
+
+def older_than(v, floor: str) -> bool:
+    """Whether a KNOWN version is older than `floor`. An unknown version is never called old: the sign-in then says
+    for itself what is wrong, instead of Javis updating on a guess."""
+    have, need = version_tuple(v), version_tuple(floor)
+    return bool(have) and have < need
+
+
+def _binary_key(cli: str):
+    try:
+        st = os.stat(cli)
+        return (cli, st.st_size, st.st_mtime_ns)
+    except OSError:
+        return (cli, None, None)
+
+
+def cli_version(cli: str = None, fresh: bool = False, now: float = None) -> str:
+    """The installed Claude Code's version, "" when it cannot be read. Remembered per binary (path, size, mtime) for an
+    hour, so the Models card can show it on every draw without starting a process each time; `fresh` asks again."""
+    cli = cli or claude_cli.find_claude_cli()
+    if not cli:
+        return ""
+    now = time.time() if now is None else now
+    key = _binary_key(cli)
+    c = _VERSION_CACHE
+    if not fresh and c["key"] == key and c["ver"] and now - c["ts"] < VERSION_TTL:
+        return c["ver"]
+    ver = phien_ban(cli, timeout=15)   # a sign-in waits on it: `claude --version` answers in well under a second
+    if ver:
+        c.update(key=key, ver=ver, ts=now)
+    return ver
+
+
+def outdated_for_signin(cli: str = None) -> bool:
+    """The card's hint: the installed CLI is too old to sign in (from the remembered version, no process when known)."""
+    return older_than(cli_version(cli), MIN_SIGNIN)
+
+
+def _too_old(ver: str, why: str = "") -> dict:
+    """The answer when the CLI is too old and Javis could not bring it up: the version, and the one command to run."""
+    why = f" ({why})" if why else ""
+    return {"ok": False, "outdated": True, "version": ver, "error": localefmt.chu(
+        f"Claude Code trên máy là bản {ver}, quá cũ để đăng nhập (cần {MIN_SIGNIN} trở lên). Javis chưa tự cập nhật "
+        f"được{why}. Mở terminal trên máy chạy Javis (Windows: PowerShell), gõ: claude update (cài bằng npm thì gõ: "
+        "npm install -g @anthropic-ai/claude-code@latest), xong bấm Kết nối Claude lại.",
+        f"Claude Code on this machine is version {ver}, too old to sign in ({MIN_SIGNIN} or newer is needed). Javis "
+        f"could not update it{why}. Open a terminal on the machine running Javis (Windows: PowerShell), run: claude "
+        "update (installed with npm: npm install -g @anthropic-ai/claude-code@latest), then click Connect Claude "
+        "again.")}
+
+
+def ensure_for_signin(cli: str = None) -> dict:
+    """Run before every Claude sign-in (account 1 and extra accounts). Never raises.
+
+    {ok: True, version} when the CLI is new enough, or its version cannot be read; {ok: True, updated: True, from, to}
+    after `claude update` brought it up; {ok: False, outdated: True, error} when it is too old and stays so: the
+    environment pins it (JAVIS_CLAUDE_AUTO_UPDATE=0), the Docker image ships it, or the update failed."""
+    try:
+        cli = cli or claude_cli.find_claude_cli()
+        if not cli:
+            return {"ok": True}   # the sign-in itself says Claude Code is missing
+        with _ENSURE_LOCK:   # two clicks never run two updates: the second finds the new version
+            ver = cli_version(cli, fresh=True)
+            if not older_than(ver, MIN_SIGNIN):
+                return {"ok": True, "version": ver}
+            print(f"[claude update] Claude Code {ver} is older than {MIN_SIGNIN}, which a sign-in needs",
+                  file=sys.stderr)
+            if deploy_info.deploy_mode() == "docker":
+                return _too_old(ver, localefmt.chu("bản Docker nhận Claude Code mới theo bản Javis, hãy cập nhật Javis",
+                                                   "the Docker build gets Claude Code with Javis, update Javis"))
+            if env_off():
+                return _too_old(ver, localefmt.chu(f"máy đặt {_ENV}=0", f"this machine sets {_ENV}=0"))
+            kq = cap_nhat("dang-nhap")
+            now_ver = cli_version(claude_cli.find_claude_cli() or cli, fresh=True) or kq.get("sau") or ver
+            if older_than(now_ver, MIN_SIGNIN):
+                return _too_old(now_ver, kq.get("error") or "")
+            return {"ok": True, "updated": True, "from": ver, "to": now_ver, "version": now_ver}
+    except Exception as e:  # noqa: BLE001 - a failed check never blocks a sign-in that may well work
+        print(f"[claude update] sign-in version check: {type(e).__name__}: {e}", file=sys.stderr)
+        return {"ok": True}
