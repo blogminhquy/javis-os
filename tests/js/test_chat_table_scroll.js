@@ -35,7 +35,8 @@ for (const scope of [".transcript", ".tm-msgs", ".ht-msgs", ".note"]) {
   const viewport = Object.assign(new EventTarget(), {
     clientWidth: 400, scrollWidth: 1000, scrollLeft: 100, firstElementChild: {},
   });
-  const bar = { hidden: true, firstElementChild: slider, nextElementSibling: viewport };
+  // A long-press preview can clone a table whose slider was visible in the transcript.
+  const bar = { hidden: scope !== ".note", firstElementChild: slider, nextElementSibling: viewport };
   table.firstElementChild = bar;
   table.connectedCallback();
 

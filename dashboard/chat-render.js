@@ -634,8 +634,12 @@
     if (!window.customElements || !window.ResizeObserver || customElements.get("jv-scroll-table")) return;
     customElements.define("jv-scroll-table", class extends HTMLElement {
       connectedCallback() {
-        if (!this.closest(".transcript, .tm-msgs, .ht-msgs")) return;
         var bar = this.firstElementChild;
+        if (!bar) return;
+        if (!this.closest(".transcript, .tm-msgs, .ht-msgs")) {
+          bar.hidden = true;
+          return;
+        }
         var slider = bar.firstElementChild;
         var viewport = bar.nextElementSibling;
         var listeners = new AbortController();
@@ -664,7 +668,10 @@
       }
 
       disconnectedCallback() {
-        if (this.stopScrollSync) this.stopScrollSync();
+        if (this.stopScrollSync) {
+          this.stopScrollSync();
+          this.stopScrollSync = null;
+        }
       }
     });
   }
