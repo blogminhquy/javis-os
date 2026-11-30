@@ -79,6 +79,15 @@
   // The words typed in a box that is not showing, by box ("<chat id>:pub", "<chat id>:priv:<comment id>"), for the visit.
   var _boxText = {};
   function boxKeyOf(c) { var p = privOn(c); return (c && c.id) + (p ? ":priv:" + p.cid : ":pub"); }
+  // Words that went out leave their box wherever it is now: kept aside (the owner left while it was sending) or showing
+  // again. Only when the box still holds exactly what was sent: words the owner added meanwhile stay.
+  function clearSent(key, sent) {
+    var w = String(sent || "").trim();
+    if (!key || !w) return;
+    if (String(_boxText[key] || "").trim() === w) delete _boxText[key];
+    var cur = _host && _host.querySelector(".ht-thread .ib-cin textarea");
+    if (cur && cur.getAttribute("data-box") === key && cur.value.trim() === w) cur.value = "";
+  }
   // The box about to be replaced by a loading line (another chat, back to the list) keeps its words for its return.
   function stashBox() {
     var ta = _host && _host.querySelector(".ht-thread .ib-cin textarea");
@@ -2788,6 +2797,7 @@
   // "Ask the A.I. to answer this message" under a message the bot stayed silent on: it answers and the reply is sent.
   async function askNow(c) {
     if (_aiBusy) return;
+    var boxAt = boxKeyOf(c);      // the chat's public box: a failed send's words go back there, not to a box shown later
     _aiBusy = "now";
     veThread();
     var d = {}, loi = "";
@@ -2799,7 +2809,10 @@
     _aiBusy = "";
     _actNote = loi ? { text: window.t(d.text ? "ht.act_send_failed" : "ht.act_fail", { err: loi }), err: true }
       : d.silent ? { text: window.t("ib.ai_silent"), err: false } : null;
-    if (loi && d.text) { var ta = _host && _host.querySelector(".ht-thread .ib-cin textarea"); if (ta) ta.value = d.text; }
+    if (loi && d.text) {
+      var ta = _host && _host.querySelector(".ht-thread .ib-cin textarea");
+      if (ta && ta.getAttribute("data-box") === boxAt) ta.value = d.text; else _boxText[boxAt] = String(d.text);
+    }
     else if (!loi && !d.silent) toast(window.t(d.taught ? "ib.t_sent_taught" : "ib.t_sent"));
     refreshChat();
   }
@@ -3137,6 +3150,7 @@
     var nut = box && box.querySelector(".ht-send");
     if (!ta || _dangGui) return;
     var txt = ta.value.trim();
+    var boxKey = ta.getAttribute("data-box") || "";      // the box these words came from (review: kept aside if left)
     var priv = privOn(c), rep = replyOn(c);
     var ds = fileMode(c, !!priv) ? pendingFiles(c).slice() : [];
     if (!txt && !ds.length) return;
@@ -3147,6 +3161,7 @@
       while (ds.length) {
         var f = ds[0];
         await api("/conversations/" + c.id + "/send-file", { method: "POST", body: fd({ file: f.file, text: txt }) });
+        clearSent(boxKey, txt);
         txt = ""; ta.value = "";
         ds.shift();
         var left = _files[c.id] || [];
@@ -3163,6 +3178,7 @@
         await api("/conversations/" + c.id + "/reply", { method: "POST", body: fd(rep ? { text: txt, reply_to: rep.mid } : { text: txt }) });
         _cmtReply = null;
       }
+      clearSent(boxKey, txt);
       ta.value = "";
       if (openDm) {
         _dangGui = false;

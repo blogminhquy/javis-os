@@ -143,6 +143,14 @@ check("a chat's typed words stay with that chat: another chat or the list keeps 
 check("switching between the comment and its private view stops a recording, so dictated words stay in their box",
   /dropMic\(\);\s*_privFor = null;/.test(fn(CV, "  function closePrivate() {")) &&
   /dropMic\(\);\s*_cmtReply = null;\s*_privFor = \{/.test(fn(CV, "  async function cmtPrivate(c, mid) {")));
+const gs = fn(CV, "  async function gui(c) {");
+check("words that went out leave their box even if the owner left while they were sending (no second send on return)",
+  /var boxKey = ta\.getAttribute\("data-box"\) \|\| "";/.test(gs) && /clearSent\(boxKey, txt\);\s*ta\.value = "";/.test(gs) &&
+  /clearSent\(boxKey, txt\);\s*txt = ""; ta\.value = "";/.test(gs) &&
+  /if \(String\(_boxText\[key\] \|\| ""\)\.trim\(\) === w\) delete _boxText\[key\];/.test(fn(CV, "  function clearSent(key, sent) {")));
+check("answer now: a failed send's words go back to that chat's box, never to a box shown meanwhile",
+  /var boxAt = boxKeyOf\(c\);/.test(fn(CV, "  async function askNow(c) {")) &&
+  /if \(ta && ta\.getAttribute\("data-box"\) === boxAt\) ta\.value = d\.text; else _boxText\[boxAt\] = String\(d\.text\);/.test(CV));
 const air = fn(CV, "  async function aiReply(c, lenh, kind) {");
 check("the A.I.'s words go to the box it was asked from; another box showing meanwhile is never filled or cleared",
   /var boxAt = boxKeyOf\(c\);/.test(air) && /var same = !!\(ta && ta\.getAttribute\("data-box"\) === boxAt\);/.test(air) &&
