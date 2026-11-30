@@ -116,17 +116,29 @@ _SOLID = re.findall(r"--panel-solid:\s*([^;]+);", re.sub(r"/\*[\s\S]*?\*/", "", 
 check(f"--panel-solid is declared on the dark and the light theme (found {len(_SOLID)})", len(_SOLID) >= 2)
 
 
+def _alpha_below_one(alpha: str) -> bool:
+    """An alpha written as 0.97, .97 or 97%. One that is not a plain number (var(), calc()) counts as see-through: the
+    check cannot prove it solid, so it fails loudly instead of passing quietly."""
+    a = alpha.strip()
+    try:
+        return (float(a[:-1]) / 100 if a.endswith("%") else float(a)) < 1
+    except ValueError:
+        return True
+
+
 def _see_through(value: str) -> bool:
     v = value.strip().lower()
     if v == "transparent":
         return True
-    m = re.match(r"(?:rgba|hsla)\(([^)]*)\)", v)
+    if v.startswith("color-mix("):
+        return "transparent" in v           # a colour mixed with transparent lets the page through
+    m = re.match(r"(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(([^)]*)\)", v)
     if m:
-        parts = [x.strip() for x in re.split(r"[,/]", m.group(1)) if x.strip()]
-        if len(parts) == 4:
-            a = parts[3]
-            return (float(a[:-1]) / 100 if a.endswith("%") else float(a)) < 1
-        return False
+        inner = m.group(1)
+        if "/" in inner:                    # modern syntax: rgb(10 14 26 / .97)
+            return _alpha_below_one(inner.split("/", 1)[1])
+        parts = [x.strip() for x in inner.split(",") if x.strip()]
+        return len(parts) == 4 and _alpha_below_one(parts[3])
     if re.fullmatch(r"#[0-9a-f]{8}", v):
         return v[-2:] != "ff"
     if re.fullmatch(r"#[0-9a-f]{4}", v):
@@ -136,9 +148,13 @@ def _see_through(value: str) -> bool:
 
 check(f"--panel-solid is really solid on every theme (values: {_SOLID})",
       bool(_SOLID) and not any(_see_through(v) for v in _SOLID))
-check("CANARY: the opacity check catches the old value and lets solid ones pass",
-      _see_through("rgba(10, 14, 26, 0.97)") and _see_through("#0a0e1a7f") and _see_through("transparent")
-      and not _see_through("#0a0e1a") and not _see_through("#ffffff") and not _see_through("#0a0e1aff"))
+check("CANARY: the opacity check catches every way of writing a see-through colour and lets solid ones pass",
+      all(_see_through(x) for x in ("rgba(10, 14, 26, 0.97)", "rgb(10 14 26 / .97)", "rgba(10 14 26 / 97%)",
+                                    "hsl(225 44% 7% / 0.9)", "color-mix(in srgb, #0a0e1a 97%, transparent)",
+                                    "rgba(10, 14, 26, var(--a))", "#0a0e1a7f", "#0a08", "transparent"))
+      and not any(_see_through(x) for x in ("#0a0e1a", "#ffffff", "#0a0e1aff", "#fff", "rgb(10, 14, 26)",
+                                             "rgb(10 14 26 / 1)", "rgba(10, 14, 26, 100%)",
+                                             "color-mix(in srgb, #0a0e1a 90%, #ffffff)")))
 
 if fails:
     raise SystemExit(f"\nFAIL - test_theme_tokens: {len(fails)} lỗi")
