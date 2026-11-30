@@ -43,6 +43,7 @@ import chat_files
 import chatbot_doc_tools
 import bot_images
 import bot_reaction
+import bot_private_reply
 import bot_split
 import bot_linked_docs
 import chatbot_grounding
@@ -2924,6 +2925,15 @@ def _make_answer_fn(bot_id: str):
             reaction = rp_dec.reaction or None       # the judge chose one when it let the bot speak
         if kenh_luot not in bot_reaction.CHANNELS:
             reaction = None
+        # The bot's one private message to a commenter (2026-11-30, `[PRIVATE_REPLY: ...]`, bot_private_reply): always
+        # out of the public text; passed on only on a comment turn of a Page that allows it (`private_reply_allowed`).
+        private_text = None
+        if not loi_ky_thuat and dap:
+            dap, private_text = bot_private_reply.pick(dap)
+            out = dict(out or {})
+            out["text"] = dap
+        if not (meta or {}).get("private_reply_allowed"):
+            private_text = None
         # Bot TỰ QUYẾT im lặng (được dạy ở Zalo cá nhân và ở lượt Tự đánh giá, xem _CAU_ZALO_CA_NHAN
         # và _CAU_NHOM_TU_DONG). Đây không phải lượt "bí" và cũng không phải lượt lỗi: bot hiểu
         # tin nhắn và chọn không nhân danh chủ trả lời. Ghi vào nhật ký để chủ soi lại được, nhưng
@@ -2955,7 +2965,20 @@ def _make_answer_fn(bot_id: str):
                 "chuyen_nguoi": False, "bi": False,
                 "muc_quyen": cfg.get("muc_quyen") or "suggest",
             })
-            return {"text": "", "files": [], "im_lang": True, "reaction": reaction}
+            return {"text": "", "files": [], "im_lang": True, "reaction": reaction, "private_reply": private_text}
+        if not loi_ky_thuat and private_text and not dap.strip() and not (out or {}).get("files"):
+            # Only the private message, nothing public: the commenter gets it in their inbox, the comment no answer.
+            _rp_retract(rp_dec, "agent_silent")
+            _BI_LIEN_TIEP[(bot_id, chat_id)] = 0
+            chatbot_log.ghi(bot_id, {
+                "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
+                "user_name": (meta or {}).get("user_name"), "hoi": text,
+                "dap": "(private reply only) " + private_text[:300], "loi": "", "bo_qua": "bot_private_reply_only",
+                "co_tai_lieu": bool(tl.get("co")), "nguon": tl.get("nguon"),
+                "chuyen_nguoi": False, "bi": False,
+                "muc_quyen": cfg.get("muc_quyen") or "suggest",
+            })
+            return {"text": "", "files": [], "im_lang": True, "private_reply": private_text}
         if not loi_ky_thuat and reaction and not dap.strip() and not (out or {}).get("files"):
             # Only a reaction, no words (0.334.0): the customer gets the reaction, nothing else is sent.
             _rp_retract(rp_dec, "agent_silent")
@@ -3033,7 +3056,8 @@ def _make_answer_fn(bot_id: str):
                         "chuyen_nguoi": False, "bi": False, "canh_bao": delivered_note,
                         "muc_quyen": cfg.get("muc_quyen") or "suggest",
                     })
-                    return {"text": "", "files": [], "im_lang": True, "delivered": True, "reaction": reaction}
+                    return {"text": "", "files": [], "im_lang": True, "delivered": True, "reaction": reaction,
+                            "private_reply": private_text}
         # "Bí" đo bằng chính CÂU BOT VỪA NÓI, không bằng việc có tìm ra tài liệu hay không.
         #
         # Ở chế độ theo Agent thì không có tài liệu là chuyện thường - bot vẫn trả lời tốt bằng
@@ -3111,6 +3135,9 @@ def _make_answer_fn(bot_id: str):
         if reaction:
             out = dict(out or {})
             out["reaction"] = reaction
+        if private_text:
+            out = dict(out or {})
+            out["private_reply"] = private_text
         return out
     return _answer
 

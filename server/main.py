@@ -31841,6 +31841,7 @@ def _ms_account_view(a: dict) -> dict:
             "page_name": meta.get("bot_name", ""), "app_id": meta.get("app_id", ""),
             "brain": a.get("brain", ""), "comments": messenger_bot.comment_mode(a.get("id", "")),
             "instagram": messenger_bot.instagram_of(a.get("id", "")),
+            "private_reply": messenger_bot.private_reply_on(a.get("id", "")),
             "bots": [{"id": b["id"], "name": b.get("name"), "enabled": bool(b.get("enabled"))} for b in bots]}
 
 
@@ -32141,6 +32142,26 @@ async def messenger_comments_mode(request: Request):
         return JSONResponse({"ok": False, "error": localefmt.chu("Chế độ bình luận không hợp lệ",
                                                                  "Invalid comment mode")}, status_code=400)
     ok, loi = channel_accounts.update_account(aid, {"meta": {**(a.get("meta") or {}), "comments": mode}})
+    if not ok:
+        return JSONResponse({"ok": False, "error": loi}, status_code=400)
+    return {"ok": True, "account": _ms_account_view(channel_accounts.get_account(aid) or a)}
+
+
+@app.post("/messenger/private-reply")
+async def messenger_private_reply_setting(request: Request):
+    """Turn on or off one Page's bot sending a commenter one private message (bot_private_reply, 2026-11-30).
+    Only used while the Page's comments are answered by the bot ("reply")."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    aid = str(body.get("account_id") or "").strip()
+    a = channel_accounts.get_account(aid)
+    if not a or a.get("channel") != "messenger":
+        return JSONResponse({"ok": False, "error": localefmt.chu("Không có tài khoản Messenger này",
+                                                                 "No such Messenger account")}, status_code=404)
+    value = "on" if body.get("on") in (True, 1, "1", "on", "true") else "off"
+    ok, loi = channel_accounts.update_account(aid, {"meta": {**(a.get("meta") or {}), "private_reply": value}})
     if not ok:
         return JSONResponse({"ok": False, "error": loi}, status_code=400)
     return {"ok": True, "account": _ms_account_view(channel_accounts.get_account(aid) or a)}
