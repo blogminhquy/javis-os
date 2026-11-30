@@ -1192,6 +1192,55 @@ def private_chat_of_comment(account_key: str, comment_id: str) -> int:
     return int(r[0]) if r else 0
 
 
+# Rules the owner taught for ONE chat (2026-11-30, inbox "Bàn với Agent", "Chỉ khách này"). Kept apart from the customer
+# profile: the profile is model-written data the bot is told never to take orders from, and a group or a comment thread
+# has no profile the bot reads. These are the owner's own words, read on every bot turn of that chat.
+TAUGHT_RULES_MAX = 20
+TAUGHT_RULE_CHARS = 300
+
+
+def taught_rules(conv: dict) -> List[dict]:
+    """[{key, text, at}] of a conversation row (`metadata.taught_rules`), oldest first."""
+    v = ((conv or {}).get("metadata") or {}).get("taught_rules")
+    return [r for r in v if isinstance(r, dict) and str(r.get("text") or "").strip()] if isinstance(v, list) else []
+
+
+def add_taught_rule(conversation_id: int, key: str, text: str) -> bool:
+    """Keep one owner rule on a chat (the same key once). False when there is no such conversation or the chat already
+    holds `TAUGHT_RULES_MAX` rules."""
+    c = chi_tiet(int(conversation_id))
+    if not c:
+        return False
+    rules = [r for r in taught_rules(c) if r.get("key") != key]
+    if len(rules) >= TAUGHT_RULES_MAX:
+        return False
+    rules.append({"key": str(key), "text": " ".join(str(text or "").split())[:TAUGHT_RULE_CHARS], "at": _now()})
+    return _set_meta_key(int(conversation_id), "taught_rules", rules)
+
+
+def remove_taught_rule(conversation_id: int, key: str) -> bool:
+    """Drop one owner rule of a chat. True when it was there."""
+    c = chi_tiet(int(conversation_id))
+    rules = taught_rules(c or {})
+    left = [r for r in rules if r.get("key") != key]
+    if not c or len(left) == len(rules):
+        return False
+    return _set_meta_key(int(conversation_id), "taught_rules", left or None)
+
+
+def taught_rules_of_chat(channel: str, account_id: str, external_chat_id: str) -> List[str]:
+    """The owner's rules for one chat by its channel key, for the bot's prompt. [] on any miss; never raises."""
+    try:
+        with _lock:
+            r = _conn().execute("SELECT metadata_json FROM conversations WHERE channel_account_id=? AND external_chat_id=?",
+                                (_tai_khoan_id(channel, account_id), str(external_chat_id))).fetchone()
+        meta = _loads(r["metadata_json"], {}) if r else {}
+        return [str(x["text"]) for x in taught_rules({"metadata": meta if isinstance(meta, dict) else {}})]
+    except Exception as ex:      # noqa: BLE001
+        print(f"[conversations] taught rules read failed: {type(ex).__name__}: {ex}", file=sys.stderr)
+        return []
+
+
 def is_phone_contact(contact: Any) -> bool:
     """Whether the contact a customer left (`conversations.contact`) is a phone number rather than an email."""
     t = str(contact or "")

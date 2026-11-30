@@ -2157,6 +2157,14 @@
     var profSec = !prof ? "" : '<div class="ib-sec ib-prof"><h4>' + ic("brain") + ' <span>' + esc(t("ib.i_profile")) + '</span>' +
       (JI ? JI.btn(t("info.more")) : "") + '</h4>' + (JI ? JI.body(esc(t("ib.i_profile_info"))) : "") + noteBox +
       (c.profile_at ? '<p class="ib-hint ib-prof-at">' + esc(t("ib.i_profile_at", { time: gio(c.profile_at) })) + '</p>' : "") + '</div>';
+    // The owner's rules for this chat only (2026-11-30, "Chỉ khách này" in Bàn với Agent): the bot reads them on every
+    // turn of this chat; each one is removed here with its X.
+    var rules = ((c.metadata || {}).taught_rules || []).filter(function (r) { return r && r.text; });
+    var rulesSec = !rules.length ? "" : '<div class="ib-sec ib-rules"><h4>' + ic("lightbulb") + ' <span>' + esc(t("ib.i_rules")) + '</span></h4>' +
+      '<ul class="ib-rule-list">' + rules.map(function (r, i) {
+        return '<li><span>' + esc(r.text) + '</span><button type="button" class="s-btn-ghost ib-rule-x" data-i="' + i + '" title="' +
+          esc(t("ib.i_rule_rm")) + '" aria-label="' + esc(t("ib.i_rule_rm")) + '">' + ic("x") + '</button></li>';
+      }).join("") + '</ul></div>';
     p.innerHTML = panelTabsHtml(c, "info") +
       '<div class="ib-sec"><div class="ib-kh">' + avatarHtml(c, ten) + '<span><b>' + esc(ten) + '</b><small>' + logoKenh(c.channel) + ' ' +
           esc(accLabel(c) || k.nhan) + '</small></span>' +
@@ -2166,7 +2174,7 @@
         (c.chat_type !== "group" || c.contact ? '<div class="ib-line">' + ic(mail ? "mail" : "phone") + (c.contact ? '<span>' + esc(c.contact) + '</span>'
           : '<span class="ib-muted">' + esc(t("ib.i_no_contact")) + '</span>') + '</div>' : "") +
         '<div class="ht-tagrow"></div>' + (prof ? "" : noteBox) + '</div>' +
-      profSec + ai +
+      profSec + rulesSec + ai +
       '<div class="ib-sec"><h4>' + ic("plug") + ' ' + esc(t("ib.i_channel")) + '</h4><div class="ib-line">' + logoKenh(c.channel) + ' <span>' +
         esc(k.nhan) + (accLabel(c) ? ' · ' + esc(accLabel(c)) : "") + '</span></div></div>' + infoActsHtml(c);
     veTagRow();
@@ -2188,6 +2196,18 @@
     if (mk) mk.onclick = function () { makeBot(c); };
     var rn = p.querySelector(".ib-rename");
     if (rn) rn.onclick = function () { renameConv(c.id); };
+    p.querySelectorAll(".ib-rule-x").forEach(function (b) {
+      b.onclick = async function () {
+        var r = rules[Number(b.getAttribute("data-i")) || 0];
+        if (!r) return;
+        b.disabled = true;
+        try {
+          await api("/conversations/" + c.id + "/agent-chat/rule", { method: "POST", body: fd({ text: r.text, action: "undo" }) });
+          toast(t("ib.t_rule_rm"));
+        } catch (e) { toast(t("ht.act_fail", { err: e.message })); }
+        refreshChat();
+      };
+    });
     p.querySelectorAll(".ib-acts .ht-rm-it").forEach(function (b) {
       b.onclick = function () {
         var act = b.dataset.act;

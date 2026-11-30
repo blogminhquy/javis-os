@@ -57,7 +57,7 @@
     var p = pane(c.id);
     if (!p) return;
     var s = st(c.id), a = s.agent, h = p.querySelector(".ag-head");
-    var n = Number(c.message_count) || 0;
+    var n = Math.min(Number(c.message_count) || 0, 30);     // the turn carries the last 30 messages (CONTEXT_MESSAGES)
     var J = window.JavisInfo;
     h.innerHTML =
       '<span class="ag-ava">' + agentIc(c.id) + '</span>' +

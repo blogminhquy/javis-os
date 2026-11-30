@@ -13,7 +13,9 @@ Guarded, in order of what would hurt most if it broke:
   3. The answer comes back cut into cards: a ```customer-reply block, a ```customer-rule block, prose around them.
   4. "Put it in the reply box" makes the waiting draft of the chat; nothing is sent to the customer.
   5. A rule saved for every customer becomes a lesson in the agent's `customers` scope, which the BOT's own prompt reads;
-     saved for this customer only, it is a line of the customer profile; undo takes either back.
+     saved for this customer only, it is a rule kept on that chat which the bot reads in that chat alone (never inside
+     the model-written profile, which the bot is told not to take orders from); undo takes either back.
+  7. The discussion belongs to the agent it was held with: a bot moved to another agent starts a new one.
   6. A chat without a bot (or whose bot lost its agent) says so instead of running anything.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
@@ -198,18 +200,56 @@ check("undo takes it back", r.json().get("state") == "new" and not rows, rows)
 check("and the bot no longer reads it", rule not in chatbot_runtime.build_bot_prompt(chatbot_store.get_bot(bot)))
 
 r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "save", "where": "one"})
-note = (conversations.chi_tiet(conv) or {}).get("customer_note") or ""
-check("saved for this customer only: a line of the profile",
-      r.json().get("where") == "one" and note.startswith("Khách ở Hà Nội") and note.endswith("- " + rule), note)
+c2 = conversations.chi_tiet(conv) or {}
+check("saved for this customer only: a rule kept on this chat, the profile untouched",
+      r.json().get("where") == "one" and [x["text"] for x in conversations.taught_rules(c2)] == [rule]
+      and c2.get("customer_note") == "Khách ở Hà Nội, hỏi đá cắt inox.", (conversations.taught_rules(c2), c2.get("customer_note")))
+cfg = chatbot_store.get_bot(bot)
+meta_here = {"chat_id": "psid-1", "account_id": "page1", "_kenh": "messenger"}
+cfg_here = dict(cfg, _chat_rules=chatbot_runtime.chat_rules(cfg, meta_here))
+check("the bot reads it in this chat, as the owner's rule (not inside the profile block)",
+      "THIS customer handled" in chatbot_runtime.build_bot_prompt(cfg_here) and rule in chatbot_runtime.build_bot_prompt(cfg_here))
+other = dict(cfg, _chat_rules=chatbot_runtime.chat_rules(cfg, {"chat_id": "psid-2", "account_id": "page1", "_kenh": "messenger"}))
+check("and never in another customer's chat", rule not in chatbot_runtime.build_bot_prompt(other))
+customer("Còn hàng không shop", "m9")
+ANSWER["text"] = "Dạ."
+cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Khách này nhớ gì riêng?"})
+check("the agent sees this customer's own rules in the next turn",
+      "Rules the owner already taught you for this customer only" in CALLS[-1]["text"] and rule in CALLS[-1]["text"])
 cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "undo"})
-check("undo removes that line again", (conversations.chi_tiet(conv) or {}).get("customer_note") == "Khách ở Hà Nội, hỏi đá cắt inox.",
-      (conversations.chi_tiet(conv) or {}).get("customer_note"))
+check("undo takes it off this chat", conversations.taught_rules(conversations.chi_tiet(conv)) == [])
 r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "drop"})
 check("drop keeps the card without saving", r.json().get("state") == "dropped"
       and not agent_lessons.lessons(main._resonance_store(), key, scope=agent_lessons.CUSTOMER_SCOPE))
 r = cl.post(f"/conversations/{conv}/agent-chat/rule",
             data={"text": "sk-ant-api03-" + "x" * 40, "action": "save", "where": "all"})
 check("a key is never stored as a rule", r.status_code == 400, r.json())
+r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": "Quy tắc " + "rất dài " * 60, "action": "save", "where": "all"})
+check("a rule too long to keep whole is refused, never stored cut short",
+      r.status_code == 400 and r.json().get("code") == "too_long", r.json())
+r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "save", "where": "all"})
+lid = [x for x in agent_lessons.lessons(main._resonance_store(), key, scope=agent_lessons.CUSTOMER_SCOPE)][0]["id"]
+agent_lessons.revoke(main._resonance_store(), lid, by="owner", reason="removed under Learned")
+r = cl.post(f"/conversations/{conv}/agent-chat/rule", data={"text": rule, "action": "undo"})
+check("undo of a lesson already removed under Learned is simply done", r.status_code == 200 and r.json().get("state") == "new",
+      r.json())
+
+# ============================================================
+# 7. The bot moved to another agent
+# ============================================================
+(BRAIN / "agents" / "cskh-moi.md").write_text("---\nname: CSKH Mới\n---\nAgent khác.\n", encoding="utf-8")
+chatbot_store.update_bot(bot, {"agent_slug": "cskh-moi", "agent_brain": root})
+h = cl.get(f"/conversations/{conv}/agent-chat").json()
+check("another agent: the old discussion is not shown under its name",
+      (h.get("agent") or {}).get("slug") == "cskh-moi" and h.get("messages") == [], h)
+ANSWER["text"] = "Chào anh."
+r = cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Chào em"})
+new_sid = r.json().get("session_id")
+check("its first turn opens a new discussion, labelled for that agent",
+      new_sid and new_sid != sid and (main.get_store().get_session(new_sid) or {}).get("channel") == "inbox@cskh-moi"
+      and CALLS[-1].get("conv_sid") == new_sid, (new_sid, sid, CALLS[-1].get("conv_sid")))
+check("the old agent's discussion is left as it was",
+      [m["role"] for m in main.get_store().get_messages(sid)].count("user") == 4, len(main.get_store().get_messages(sid)))
 
 # ---- pure helpers ----
 p = iac.parts_of("Chỉ chữ thôi")

@@ -370,7 +370,7 @@ def prompt_block(store, agent_key: str, context_ref: str) -> str:
 
 
 def lesson_line(r: dict) -> str:
-    where = ("mọi nơi" if r["scope"] == "*" else "khi trả lời khách" if r["scope"] == CUSTOMER_SCOPE
+    where = ("mọi nơi" if r["scope"] == "*" else "with customers" if r["scope"] == CUSTOMER_SCOPE
              else ("nhóm này" if str(r["scope"]).startswith("team:") else "chat riêng"))
     refs = ", ".join(str(x) for x in (r.get("source_refs") or [])[:3])
     return f"- [L{r['id']}] ({where}, {r['kind']}, nguồn {r['source']}{'; ' + refs if refs else ''}) {r['text']}"

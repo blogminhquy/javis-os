@@ -581,3 +581,10 @@
 @media (max-width: 640px) {
   .ht-pinbar { --pin-x: 8px; padding-top: 6px; }
 }
+/* The owner's rules for one chat in the Info panel (2026-11-30, "Chỉ khách này" in Bàn với Agent). */
+.ib-rule-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ib-rule-list li { display: flex; align-items: flex-start; gap: 6px; padding: 6px 4px 6px 10px; border-radius: 10px;
+  background: var(--accent-wash); color: var(--text); overflow-wrap: anywhere; }
+.ib-rule-list li span { flex: 1 1 auto; min-width: 0; padding-top: 4px; }
+.ib-rule-x { flex: none; width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.ib-rule-x svg { width: 16px; height: 16px; }

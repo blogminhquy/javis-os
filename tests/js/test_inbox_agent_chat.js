@@ -62,6 +62,12 @@ check("reply card: Put in the reply box and Copy; rule card: every customer or t
 check("the long explanation sits behind (i)", /J\.body\(D\.esc\(t\("ib\.ag_info"\)\)\)/.test(AG));
 check("the panel says when the chat has no bot or the bot has no agent", /"ib\.ag_no_bot" : "ib\.ag_no_agent"/.test(AG));
 
+check("the Javis Gate block stays last in the context block list (its label reads it from the end)",
+  /const _KHOI_NGU_CANH = \[[^\]]*"\[CUSTOMER CHAT:", "\[GỬI QUA JAVIS GATE:"\];/.test(read("dashboard/app.js")));
+check("Info lists this chat's own rules, each removed with its X",
+  /'<div class="ib-sec ib-rules">/.test(CV) && /agent-chat\/rule", \{ method: "POST", body: fd\(\{ text: r\.text, action: "undo" \}\) \}\)/.test(CV));
+check("the head counts at most the 30 messages a turn carries", /Math\.min\(Number\(c\.message_count\) \|\| 0, 30\)/.test(AG));
+
 // ---- comment threads ----
 const rm = fn(CV, "  function renderMessage(t) {");
 check("a comment thread names who wrote each comment", /var cmtThread = !!\(_conv && isComment\(_conv\)\);/.test(rm) &&
