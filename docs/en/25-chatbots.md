@@ -582,6 +582,14 @@ Click **Delete** on the card. The bot stops answering immediately.
 - A note you wrote in this box earlier is now read by the bot too. The bot is told not to quote or mention the profile to the customer, but do not keep here what the bot must never know.
 - An operator can switch it off entirely with the environment variable `JAVIS_CUSTOMER_PROFILE=0`.
 
+**Does the bot know whether to call a Vietnamese customer "anh" or "chị"?** Yes, since 30/11/2026 the bot looks at the customer's **profile picture** to guess. The first time a bot answers a customer in a private chat, a brain that can see images (the main brain on the Models page, the ChatGPT plan or Claude Code, in that order) looks at the picture once and only answers gender, age group and the form of address (chị, anh, em, cô, chú...). The bot reads that guess together with the customer profile. A few things to know:
+
+- The picture is available on Zalo OA, Messenger, Instagram and personal Zalo. Telegram and the other channels do not have it yet.
+- A logo, a landscape, a group or a cartoon gives no guess, and the bot keeps saying "anh/chị".
+- The guess can be wrong (a relative's picture, an old one). The bot is told that what the customer says about themselves, the customer profile and your instructions always win over the picture. The bot never mentions the profile picture to the customer.
+- Each picture is looked at once (one small model call), and again only when the customer changes it. The customer's first message waits at most 12 seconds for it; past that the bot answers first and uses the guess from the next turn.
+- An operator can switch it off entirely with the environment variable `JAVIS_AVATAR_HINT=0`.
+
 **I dropped the bot into a group, tagged its name and it does not answer, but direct messages work?** Type **`/id`** in that very group and the bot will answer and state the cause. Three causes produce this one symptom: the group is not enabled yet (open the "waiting for approval" row on the bot card, tick the group and press **Allow**), Telegram's privacy mode is still on (see [Privacy mode](#telegrams-privacy-mode-read-this-if-the-bot-is-silent-in-a-group)), or the bot could not ask for its own identity (turn the bot off and on again). If even `/id` gets no response, the bot is not running, so check the status dot on the card.
 
 **The bot is set to "answer every message" but still only answers when named?** Telegram's privacy mode is still on, blocking those messages on Telegram's side so Javis never sees them. Turn it off in @BotFather (`/setprivacy` → Disable) or make the bot a group administrator, then turn the bot off and on again. The bot card warns you when this situation applies.

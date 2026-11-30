@@ -721,6 +721,14 @@ Vì sao theo Agent chứ không theo model chính: bot vốn đã mượn nguyê
 - Ghi chú bạn viết trước đây trong ô này giờ bot cũng đọc. Bot được dặn không đọc lại hay nhắc tới hồ sơ với khách, nhưng điều gì tuyệt đối không muốn bot biết thì đừng để ở đây.
 - Người vận hành tắt hẳn được bằng biến môi trường `JAVIS_CUSTOMER_PROFILE=0`.
 
+**Bot có biết gọi khách là anh hay chị không?** Có, từ 30/11/2026 bot nhìn **ảnh đại diện** của khách để đoán. Lần đầu bot trả lời một khách ở chat riêng, một bộ não xem được ảnh (bộ não chính ở trang Models, gói ChatGPT hoặc Claude Code, theo thứ tự đó) xem ảnh đại diện một lần và chỉ trả lời giới tính, độ tuổi và cách gọi (chị, anh, em, cô, chú...). Bot đọc phỏng đoán đó cùng hồ sơ khách. Vài điều cần biết:
+
+- Lấy được ảnh ở Zalo OA, Messenger, Instagram và Zalo cá nhân. Telegram và các kênh khác chưa có.
+- Ảnh là logo, phong cảnh, nhiều người hay hoạt hình thì bot không đoán, vẫn gọi "anh/chị".
+- Phỏng đoán có thể sai (ảnh của người thân, ảnh cũ). Bot được dặn: khách tự xưng, hồ sơ khách và hướng dẫn của bạn luôn đúng hơn ảnh. Bot không nhắc tới ảnh đại diện với khách.
+- Mỗi ảnh chỉ xem một lần (một lượt gọi model nhỏ). Khách đổi ảnh thì xem lại. Tin đầu tiên của khách chờ tối đa 12 giây cho việc này; quá thì bot trả lời trước, lượt sau mới dùng.
+- Người vận hành tắt hẳn được bằng biến môi trường `JAVIS_AVATAR_HINT=0`.
+
 **Tôi thả bot vào nhóm, tag tên nó mà nó không trả lời, nhưng nhắn riêng thì được?** Gõ **`/id`** trong chính nhóm đó - bot sẽ trả lời và nói luôn nguyên nhân. Ba nguyên nhân cho ra đúng một triệu chứng này: nhóm chưa được bật (mở dòng "chờ cho phép" trên thẻ bot, tích nhóm rồi bấm **Cho phép**), chế độ riêng tư của Telegram còn bật (xem mục [Chế độ riêng tư](#chế-độ-riêng-tư-của-telegram-đọc-mục-này-nếu-bot-im-trong-nhóm)), hoặc bot chưa hỏi được danh tính của chính nó (tắt bật lại bot). Nếu ngay cả `/id` cũng không có phản hồi thì bot đang không chạy - xem chấm trạng thái trên thẻ.
 
 **Bot đặt "trả lời mọi tin" mà nó vẫn chỉ trả lời khi được gọi tên?** Chế độ riêng tư của Telegram còn bật, nó chặn từ phía Telegram nên Javis không nhìn thấy những tin đó. Tắt nó ở @BotFather (`/setprivacy` → Disable) hoặc cho bot làm quản trị viên nhóm, rồi tắt bật lại bot. Thẻ bot có nhắc sẵn khi rơi vào tình huống này.

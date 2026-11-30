@@ -1,0 +1,217 @@
+"""customer_avatar.py - a bot looks at a customer's profile picture once, to address them right (2026-11-30).
+
+Owner, 30/11/2026, in a Javis chat: "đồng ý cho em sửa mã nguồn JV để đọc được ảnh đại diện của khách". A Vietnamese
+bot must pick anh, chị, em, cô or chú, and a Zalo or Facebook display name rarely tells gender or age, so bots called
+women "anh". Until now the only fix was a staff member typing "Chị" into the customer's note.
+
+How it works:
+- The channel hands over the picture link with the message when its own lookup already returns it (Zalo OA
+  `user/detail`, the Messenger and Instagram User Profile API): `meta["user_avatar"]`, stored on the customer
+  (`customers.avatar_url`). A chat that has no link yet asks the platform once through the inbox's "View profile"
+  action (`conversation_actions.profile`), which is how a personal Zalo chat gets one.
+- The first time a bot answers that customer, a brain that can see images (borrowed_eyes order: the owner's main brain,
+  the ChatGPT plan, Claude Code) looks at the picture ONCE and answers one line from a fixed vocabulary: gender, age
+  group, form of address. Only those words are kept (never the model's free text), with the picture's key: its link
+  without the query, since Facebook signs the same picture with a new query on every lookup. A new picture is looked at
+  again; the same one never is.
+- The bot's prompt gets the guess as data that may be wrong, below what the customer says about themselves, the
+  customer profile and the owner's rules. A picture that is not one person's face (a logo, a landscape, a group, a
+  cartoon) gives nothing, and the bot keeps its neutral "anh/chị".
+- The first turn waits at most WAIT_S for the look; past that it answers without, and the look finishes in the
+  background for the next turn. A failed look is tried again after RETRY_S, not on every message.
+
+Operator switch: JAVIS_AVATAR_HINT=0 turns it off. Each look is one small image call on a brain the owner connected.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import os
+import re
+import sys
+import time
+import unicodedata
+from pathlib import Path
+from typing import Awaitable, Callable, Dict, Optional
+from urllib.parse import urlsplit
+
+import conversations
+
+WAIT_S = 12.0               # the longest a customer's first reply waits for the look
+LOOK_TIMEOUT_S = 30.0       # one brain looking at one small picture
+PROFILE_TIMEOUT_S = 45.0    # asking the platform for the picture link (a personal Zalo lookup goes through the CLI)
+FETCH_TIMEOUT_S = 30.0
+RETRY_S = 6 * 3600          # a look that failed (no eyes connected, link expired) is not tried again before this
+PROFILE_RETRY_S = 24 * 3600 # a platform that gave no picture link is not asked again before this
+
+# The only words ever kept from the model's answer (a Vietnamese answer is read too). Nothing else reaches the bot.
+GENDERS = {"female": "female", "woman": "female", "nữ": "female", "male": "male", "man": "male", "nam": "male"}
+AGES = {"child": "child", "young adult": "young adult", "middle-aged": "middle-aged", "elderly": "elderly",
+        "trẻ em": "child", "thanh niên": "young adult", "trung niên": "middle-aged", "lớn tuổi": "elderly"}
+CALLS = ("chị", "anh", "em", "cô", "chú", "bác", "bạn", "anh/chị")
+
+INSTRUCTIONS = (
+    "You look at the profile picture of a customer chatting with a shop, so the shop can address them politely. "
+    "Only state what is clearly visible; do not guess when unsure. Answer with exactly ONE line in the requested "
+    "format, with no explanation and nothing else.")
+PROMPT_ASK = (
+    "This is the customer's profile picture. Answer with exactly one line in the format "
+    "`gender; age group; form of address`, where:\n"
+    "- gender: female, male, or unknown\n"
+    "- age group: child, young adult, middle-aged, elderly, or unknown\n"
+    "- form of address (what a Vietnamese shop calls this customer): chị, anh, em, cô, chú, bác, bạn, or anh/chị\n"
+    "If the picture is not a clear portrait of ONE person (a logo, text, a landscape, an object, an animal, a cartoon, "
+    "several people, a blurry photo), answer `unknown; unknown; anh/chị`.\n"
+    "Example: `female; middle-aged; chị`")
+
+_PROMPT_BLOCK = (
+    "\nCUSTOMER'S PROFILE PICTURE: a model looked at the profile picture of the person writing and guessed: {hint}. "
+    "This is only a guess from a picture and CAN BE WRONG (it may show a relative, an old photo, a picture from the "
+    "internet). Use it only to choose how to address the customer when nothing surer is known; what the customer says "
+    "about themselves, the customer profile and the owner's instructions always come first. Never mention the profile "
+    "picture, or the customer's gender or age, to the customer.")
+
+LookFn = Callable[[str], Awaitable[dict]]          # (picture path) -> {"ok", "text", "who"} | {"ok": False, "errors"}
+ProfileFn = Callable[[dict], Awaitable[dict]]      # (conversation-like row) -> {"picture": url, ...}
+
+_LOOK: Optional[LookFn] = None
+_PROFILE: Optional[ProfileFn] = None
+_INFLIGHT: Dict[int, "asyncio.Future"] = {}
+
+
+def wire(look: Optional[LookFn] = None, profile: Optional[ProfileFn] = None) -> None:
+    """main.py hands over the eyes (borrowed_eyes with this module's question) and the platform profile lookup."""
+    global _LOOK, _PROFILE
+    _LOOK, _PROFILE = look, profile
+
+
+def enabled() -> bool:
+    """On unless the operator sets JAVIS_AVATAR_HINT=0 (each new picture is one small image call)."""
+    return os.environ.get("JAVIS_AVATAR_HINT", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def picture_key(url: str) -> str:
+    """The picture's identity: its link without the query. Facebook gives the same picture a new signature each time."""
+    u = urlsplit(str(url or ""))
+    return f"{u.scheme}://{u.netloc}{u.path}" if u.scheme and u.netloc else ""
+
+
+def _norm(s: str) -> str:
+    return " ".join(unicodedata.normalize("NFC", str(s or "")).strip().strip("`'\".").lower().split())
+
+
+def parse(text: str) -> dict:
+    """The model's line -> `{gender, age, call}` from the fixed vocabulary; "" where it said "unknown" or anything
+    else. Only these words are ever kept, so nothing a model (or a picture with writing on it) says reaches the bot."""
+    line = next((ln for ln in str(text or "").splitlines() if ln.strip()), "")
+    parts = [_norm(p) for p in re.split(r"[;|]", line)]
+    while len(parts) < 3:
+        parts.append("")
+    gender = GENDERS.get(parts[0], "")
+    age = AGES.get(parts[1], "") if gender else ""
+    call = parts[2] if parts[2] in CALLS and gender else ""
+    if gender and not call:
+        call = "chị" if gender == "female" else "anh"
+    return {"gender": gender, "age": age, "call": call}
+
+
+def hint_text(look: dict) -> str:
+    """The guess the bot reads, or "" when the picture told nothing."""
+    look = look if isinstance(look, dict) else {}
+    gender = str(look.get("gender") or "")
+    if gender not in ("female", "male"):
+        return ""
+    who = ("a woman" if gender == "female" else "a man") + (f", {look['age']}" if look.get("age") in AGES.values() else "")
+    call = look.get("call") if look.get("call") in CALLS else ("chị" if gender == "female" else "anh")
+    return f'looks like {who}; in Vietnamese call them "{call}"'
+
+
+def prompt_block(hint: str) -> str:
+    return _PROMPT_BLOCK.format(hint=hint) if hint else ""
+
+
+def _store(customer_id: int, look: dict, url: Optional[str] = None) -> None:
+    try:
+        conversations.set_customer_avatar(customer_id, url=url, look=look)
+    except Exception as e:      # noqa: BLE001 - a store error only means looking again later
+        print(f"[customer avatar] not saved: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+async def _look_and_store(row: dict, url: str, root: Path) -> str:
+    """Find the link if needed, fetch the picture, have it looked at, store the result. Returns the hint. Never raises."""
+    cid = int(row["customer_id"])
+    look = dict(row.get("look") or {})
+    now = time.time()
+    try:
+        if not url:
+            try:
+                p = await asyncio.wait_for(_PROFILE(row), PROFILE_TIMEOUT_S) if _PROFILE else {}
+            except Exception as e:      # noqa: BLE001
+                p = {"note": f"{type(e).__name__}: {e}"}
+            url = conversations.avatar_url((p or {}).get("picture"))
+            if not url:
+                look["profile_retry_at"] = now + PROFILE_RETRY_S
+                _store(cid, look)
+                return hint_text(look)
+            if look.get("key") == picture_key(url):
+                _store(cid, look, url=url)
+                return hint_text(look)
+            _store(cid, look, url=url)
+        key = picture_key(url)
+        import image_vision
+        dest = image_vision.image_gen._attachments_dir(root) / "avatars" / re.sub(r"[^a-z0-9_]", "_", str(row["channel"]))
+        stem = hashlib.sha1(key.encode("utf-8")).hexdigest()[:20]
+        saved, why = await asyncio.wait_for(image_vision.fetch_image(url, dest, stem), FETCH_TIMEOUT_S)
+        if not saved:
+            raise RuntimeError(why or "the picture could not be fetched")
+        if _LOOK is None:
+            raise RuntimeError("no eyes wired")
+        res = await _LOOK(str(saved))
+        if not (res or {}).get("ok"):
+            raise RuntimeError("; ".join((res or {}).get("errors") or ["no brain could look at the picture"]))
+        guess = parse(res.get("text") or "")
+        for k in ("tried", "retry_at", "why"):
+            look.pop(k, None)
+        look.update(key=key, who=str(res.get("who") or ""), at=now, **guess)
+        _store(cid, look)
+        print(f"[customer avatar] {row['channel']} customer {cid}: {guess['gender'] or 'unknown'}"
+              f" ({look['who']})", file=sys.stderr)
+        return hint_text(look)
+    except Exception as e:      # noqa: BLE001 - a picture we cannot see must never cost the customer the reply
+        look.update(tried=picture_key(url), retry_at=now + RETRY_S, why=f"{type(e).__name__}: {e}"[:200])
+        _store(cid, look)
+        print(f"[customer avatar] {row.get('channel')} customer {cid}: {look['why']}", file=sys.stderr)
+        return hint_text(look)
+
+
+async def hint_for_turn(channel: str, account_id: str, chat_id: str, given_url: str, root) -> str:
+    """The guess about the person in this PRIVATE chat for the bot's prompt, or "" (switched off, a group or comment
+    thread, no picture, a picture that tells nothing, a look still running past WAIT_S). Never raises."""
+    if not enabled() or _LOOK is None or not chat_id:
+        return ""
+    try:
+        row = await asyncio.to_thread(conversations.customer_avatar, channel, account_id, str(chat_id))
+    except Exception as e:      # noqa: BLE001
+        print(f"[customer avatar] read failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
+    if not row:
+        return ""
+    look = row["look"]
+    url = conversations.avatar_url(given_url) or row["url"]
+    now = time.time()
+    if url and look.get("key") == picture_key(url):
+        return hint_text(look)
+    if not url and (_PROFILE is None or float(look.get("profile_retry_at") or 0) > now):
+        return hint_text(look)
+    if url and look.get("tried") == picture_key(url) and float(look.get("retry_at") or 0) > now:
+        return hint_text(look)
+    cid = int(row["customer_id"])
+    task = _INFLIGHT.get(cid)
+    if task is None or task.done():
+        task = asyncio.ensure_future(_look_and_store(row, url, Path(root)))
+        _INFLIGHT[cid] = task
+        task.add_done_callback(lambda t, c=cid: _INFLIGHT.pop(c, None) if _INFLIGHT.get(c) is t else None)
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), WAIT_S)
+    except Exception:      # noqa: BLE001 - past WAIT_S the look goes on in the background for the next turn
+        return hint_text(look)
