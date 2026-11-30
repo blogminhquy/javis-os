@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.671.3] - 2026-11-30
+### Fixed
+- **Windows machines can sign in to Claude Code again.** Connect Claude no longer answers "This machine cannot get the token automatically": on Windows it does the full claude.ai sign-in, extra accounts too. A backup token can still be added with **Paste a token**.
+- **An old Claude Code is updated at sign-in.** On a Claude Code older than 2.1.126 the card shows an amber line, and Connect Claude updates it before giving the link, even with the daily update off.
+- **The card no longer sticks at "Not signed in" because Claude Code is too old.** When the status cannot be read, the card says it could not check instead of calling the machine signed out.
+- **A way on when step 1 fails.** When the claude.ai sign-in does not go through, a **Use a token instead** button sits next to the reason, so Claude Code still runs.
+
 ## [0.671.2] - 2026-11-30
 ### Fixed
 - The inbox fills missing names in personal Zalo chats from the contact’s profile, even before they reply.
