@@ -88,12 +88,26 @@ h = JR.agentChipsHtml([{ agent_key: "ag_1", name: "Lan <b>", source_kind: "leade
   { agent_key: "ag_2", name: "Minh", source_kind: "member", value: null, reasons: ["missing"], comment: "" },
   { agent_key: "ag_3", name: "Rỗng", value: null, reasons: [], comment: "" }]);
 check("chip agent: tên agent đã escape, chỉ đọc (span, không nút), bỏ dòng rỗng",
-      h.includes("Lan &lt;b&gt;") && !h.includes("<b>") && (h.match(/class="jr-react-agent"/g) || []).length === 2
+      h.includes("Lan &lt;b&gt;") && !h.includes("<b>") && (h.match(/class="jr-react-row"/g) || []).length === 2
       && !/<button/.test(h) && !h.includes("Rỗng") && h.includes("\u{1F62E}"), h);
 check("chip agent: không có thì không vẽ", JR.agentChipsHtml([]) === "" && JR.agentChipsHtml(null) === "");
 check("chip agent: nhãn đọc màn hình có ở vi và en", vi["react.agent_chip"] && en["react.agent_chip"]
-      && h.includes('<span class="jr-react-sr">Lan &lt;b&gt;: ' + vi["teams.react.wow"] + "</span>")
-      && /<span aria-hidden="true">/.test(h) && !/<span[^>]*aria-label/.test(h));
+      && h.includes('<span class="jr-react-sr">Lan &lt;b&gt;: ' + vi["teams.react.wow"] + "; Minh: " + vi["teams.reason.missing"] + "</span>")
+      && /<span class="jr-react-pill" aria-hidden="true">/.test(h) && /<span class="jr-react-who" aria-hidden="true">/.test(h)
+      && !/<span[^>]*aria-label/.test(h));
+// 2026-11-30, Zalo style: ONE pill, the emoji used (most used first, at most three) and how many reacted;
+// the names live in the card that opens on hover or tap (the pill takes focus on a phone).
+h = JR.agentChipsHtml([{ name: "A", value: "love" }, { name: "B", value: "like" }, { name: "C", value: "like" },
+  { name: "D", value: "haha" }, { name: "E", value: "sad" }]);
+const pill = (/<span class="jr-react-pill"[^>]*>([\s\S]*?)<\/span><span class="jr-react-who"/.exec(h) || [])[1] || "";
+check("pill kiểu Zalo: một viên, tối đa 3 emoji, nhiều nhất đứng đầu, kèm tổng số",
+      (h.match(/class="jr-react-agent"/g) || []).length === 1 && /tabindex="0"/.test(h)
+      && pill.indexOf(JR.emojiOf("like").emoji) === pill.indexOf("<span") + '<span class="jr-react-emoji">'.length
+      && (pill.match(/jr-react-emoji/g) || []).length === 3 && !pill.includes(JR.emojiOf("sad").emoji)
+      && pill.includes('<span class="jr-react-n">5</span>'), h);
+check("thẻ ai thả: mỗi trợ lý một dòng, emoji rồi tên", (h.match(/class="jr-react-row"/g) || []).length === 5
+      && h.includes('<span class="jr-react-row"><span class="jr-react-emoji">' + JR.emojiOf("sad").emoji +
+        '</span><span class="jr-react-name">E</span></span>'), h);
 
 // ───────────── nhấn giữ 500 ms ─────────────
 (function () {
