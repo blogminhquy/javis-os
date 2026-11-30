@@ -351,8 +351,9 @@ check("main: typing asks the pool to prewarm", 'action == "typing"' in src and "
 check("main: warm processes close at shutdown", "await warm_pool.POOL.close_all()" in src)
 # 2026-11-22: saving and removing the long-lived Claude token (claude_auth.TOKEN), and an extra account getting its own
 # token, drop them too: a warm `claude` keeps the credentials it started with.
-check("main: Claude sign-in (both ways), the long-lived tokens (saved, removed, an extra account's) and sign-out drop "
-      "the warm Claude processes", src.count('warm_pool.POOL.drop_kind("claude")') == 6)
+# 2026-11-30: so does a `claude update` run before a sign-in (main._claude_signin_ready): a warm `claude` is the old binary.
+check("main: Claude sign-in (both ways), the long-lived tokens (saved, removed, an extra account's), sign-out and the "
+      "update before a sign-in drop the warm Claude processes", src.count('warm_pool.POOL.drop_kind("claude")') == 7)
 check("main: ChatGPT disconnect drops the warm Codex processes", src.count('warm_pool.POOL.drop_kind("codex")') == 1)
 app = (ROOT / "dashboard" / "app.js").read_text(encoding="utf-8", errors="replace")
 check("dashboard: the composer sends a throttled typing hint", 'action: "typing"' in app and "20000" in app)

@@ -8,6 +8,22 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.671.3] - 2026-11-30
+### Fixed
+- **Windows machines can sign in to Claude Code again.** Connect Claude no longer answers "This machine cannot get the token automatically": on Windows it does the full claude.ai sign-in, extra accounts too. A backup token can still be added with **Paste a token**.
+- **An old Claude Code is updated at sign-in.** On a Claude Code older than 2.1.126 the card shows an amber line, and Connect Claude updates it before giving the link, even with the daily update off.
+- **The card no longer sticks at "Not signed in" because Claude Code is too old.** When the status cannot be read, the card says it could not check instead of calling the machine signed out.
+- **A way on when step 1 fails.** When the claude.ai sign-in does not go through, a **Use a token instead** button sits next to the reason, so Claude Code still runs.
+
+## [0.671.2] - 2026-11-30
+### Fixed
+- The inbox fills missing names in personal Zalo chats from the contact’s profile, even before they reply.
+
+## [0.671.1] - 2026-11-30
+### Improved
+- **Push notifications in the bell are one row:** a name, the state and an on/off switch. Send test and notifying every answer moved into "Filter settings", the "hide the text" option is gone, so the list has more room, above all on a phone.
+- The "Refresh / View changelog" row at the bottom of the bell is gone: refresh is an icon beside the close button, the changelog is at the end of the filter menu.
+
 ## [0.671.0] - 2026-11-30
 ### Improved
 - **The bell shows one list with a filter button.** The Mine, News and Filter tabs are gone. Notices are grouped by Today, Yesterday and Earlier; press "All" to see only Needs you, Job results, Reminders or News from Javis, each with its unread count.

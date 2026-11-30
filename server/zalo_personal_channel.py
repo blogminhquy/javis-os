@@ -68,6 +68,9 @@ THU_TEN_LAI = 600       # giây nhớ "đã làm mới bảng vì cuộc chat n�
 ALIAS_TTL = 900         # seconds between two reads of the account's friend aliases (a CLI run, see `_alias_turn`)
 ALIAS_RETRY = 1800      # seconds before trying again after a failed read
 ALIAS_FIRST = 60        # seconds after an account's first read before its first alias read (javis-zalo is starting)
+MISSING_NAME_INTERVAL = 60
+MISSING_NAME_RETRY = 900
+MISSING_NAME_BATCH = 5
 ALIAS_PAGE = 100        # aliases per page (`friend alias-list -c`)
 ALIAS_MAX_PAGES = 20
 MAX_TEN = 2000
@@ -110,6 +113,9 @@ def bat(conn_id: str, on: bool) -> dict:
         zp = ht["zalo_personal"] = {}
     zp[cid] = bool(on)
     cfgmod.write_settings(cfg)
+    name_task = _TT.get(cid, {}).get("missing_name_task")
+    if name_task is not None and not name_task.done():
+        name_task.get_loop().call_soon_threadsafe(name_task.cancel)
     if on:
         # Bật là bắt đầu từ BÂY GIỜ: bỏ cursor cũ để không kéo lại bộ đệm cũ của một lần bật trước.
         _TT.pop(cid, None)
@@ -1066,6 +1072,42 @@ def _start_alias_turn(conn: dict, tt: dict, now: Optional[float] = None) -> None
     tt["alias_task"] = asyncio.create_task(_alias_turn(conn, tt, now))
 
 
+async def _sync_missing_names(conn: dict, state: dict, now: float) -> None:
+    """Ask Zalo for private-chat names missing from the inbox, including chats opened by the owner."""
+    import conversation_actions
+
+    account_id = str(conn["id"])
+    retries = {uid: until for uid, until in state.get("missing_name_retries", {}).items() if until > now}
+    state["missing_name_retries"] = retries
+    try:
+        candidates = await asyncio.to_thread(conversations.nameless_customers, KENH, account_id,
+                                              MISSING_NAME_BATCH, private_only=True, exclude=tuple(retries))
+        for uid in candidates:
+            retries[uid] = now + MISSING_NAME_RETRY
+            try:
+                result = await conversation_actions.profile({
+                    "channel": KENH, "channel_account_id": f"{KENH}:{account_id}",
+                    "external_chat_id": uid, "chat_type": "private",
+                })
+                name = str(result.get("name") or "").strip()
+                if result.get("ok") and name and name not in (uid, "?"):
+                    await asyncio.to_thread(conversations.set_customer_name, KENH, account_id, uid, name)
+                    retries.pop(uid, None)
+            except Exception as error:  # noqa: BLE001 - one unavailable profile must not block the other chats
+                print(f"[zalo-personal {conn.get('label')}] profile: {type(error).__name__}", file=sys.stderr)
+    except Exception as error:  # noqa: BLE001 - retry on the next pass
+        print(f"[zalo-personal {conn.get('label')}] missing names: {type(error).__name__}", file=sys.stderr)
+
+
+def _start_missing_name_turn(conn: dict, state: dict, now: float) -> None:
+    if now < state.get("missing_name_due", 0):
+        return
+    state["missing_name_due"] = now + MISSING_NAME_INTERVAL
+    task = state.get("missing_name_task")
+    if task is None or task.done():
+        state["missing_name_task"] = asyncio.create_task(_sync_missing_names(conn, state, now))
+
+
 async def _lam_moi_ten_neu_thieu(conn: dict, tt: dict, tin: list, ten: dict) -> dict:
     """Có tin từ cuộc chat CHƯA CÓ trong bảng tên thì làm mới bảng ngay, dù tin đã có threadType.
 
@@ -1322,6 +1364,7 @@ async def _vong() -> None:
                         # for 1.19 s on the owner's VPS (/health/loop: _parse_lines < watch_history < _history_turn).
                         await asyncio.to_thread(_history_turn, conn, tt)
                         _start_alias_turn(conn, tt)
+                        _start_missing_name_turn(conn, tt, time.time())
                     _soi_tranh_phien(conn)
                     # Hạn sớm hơn một nhịp chút ít: vòng ngủ đúng một nhịp thì lần thức sau chắc chắn đã tới hạn.
                     # A wake-up that arrived during this read: read again on the next pass, no wait. The interval
@@ -1403,10 +1446,12 @@ def _loop_wait(conns: List[dict], on_ids: set, now: Optional[float] = None) -> O
             waits.append(float(NHIP_NHANH))
         elif any(k[0] == cid for k in _CHO_CHU) or tt.get("history_pending"):
             waits.append(float(NHIP))
-        elif tt.get("alias_due"):
+        else:
             # Names changed on Zalo (aliases, group names) come back even while nobody writes (2026-11-27).
             # Never before the account's own next turn (`doc_toi`): a due beat must not spin the loop until then.
-            waits.append(max(1.0, max(float(tt["alias_due"]), float(tt.get("doc_toi") or 0)) - now))
+            for key in ("alias_due", "missing_name_due"):
+                if tt.get(key):
+                    waits.append(max(1.0, max(float(tt[key]), float(tt.get("doc_toi") or 0)) - now))
     return min(waits) if waits else None
 
 
@@ -1463,6 +1508,7 @@ async def _idle_turn(conn: dict, tt: dict, now: float) -> None:
         xa_cho_chu(cid, now)
         if tt.get("history_pending"):
             await asyncio.to_thread(_history_turn, conn, tt)
+        _start_missing_name_turn(conn, tt, now)
         if now >= float(tt.get("alias_due") or 0) and tt.get("alias_due"):
             await _nap_ten(conn, tt)        # group names, on the same quiet beat (TEN_TTL keeps it to one call)
         _start_alias_turn(conn, tt, now)
@@ -1610,6 +1656,10 @@ def stop() -> None:
     if _task and not _task.done():
         _task.cancel()
     _task = None
+    for state in _TT.values():
+        task = state.pop("missing_name_task", None)
+        if task is not None:
+            task.cancel()
     try:
         import zalo_friend_intake
         zalo_friend_intake.cancel_all()

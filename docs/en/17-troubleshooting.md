@@ -81,8 +81,12 @@ Security details and how to set a password: [Security and accounts](14-security-
 When you run the Claude engine, Javis runs Claude Code on a **long-lived token** taken from the Claude Code card: connect once and it lasts a year, survives every restart and update, and is never signed out midway. If Javis does not answer or reports it is not signed in:
 
 1. **In the interface:** open **Models** (the **Connections** group on the left nav rail). On the Claude Code card, the status line reads **○ Not signed in**. Click **Connect Claude**, the app shows a link; open it to sign in to claude.ai; if the page shows a code, paste it into the box and click **Confirm code** (on a machine with a browser there may be no code, and the card finishes by itself in a few seconds). When it finishes, the status changes to **● Connected**. There is a **↻ Check again** button to refresh the status.
-2. **A token made elsewhere:** run `claude setup-token` on any machine (on Windows this is the only way), then on the Claude Code card click **Paste a token**, paste the token (it starts with `sk-ant-oat01-`) and click **Save token**.
+2. **A token made elsewhere:** run `claude setup-token` on any machine (on Windows this is how to get a long-lived token, in PowerShell), then on the Claude Code card click **Paste a token**, paste the token (it starts with `sk-ant-oat01-`) and click **Save token**.
 3. **Fallback by command:** run `claude auth login --claudeai` once (on Docker, run it in the **App terminal**), open the link, paste the code. This is the old kind of sign-in, which can run out midway.
+
+**Connect Claude answers "This machine cannot get the token automatically"** (a Windows machine, before 30/11/2026): update Javis. Since the fix this button does the full claude.ai sign-in on Windows instead of running `setup-token`.
+
+**The card shows "Claude Code ... is too old"**, or the sign-in never finishes although the code was right: Claude Code on the machine is older than 2.1.126. Click **Connect Claude** and Javis updates it before giving the link (1 to 2 minutes). If the card says it could not update, open a terminal on the machine running Javis (Windows: PowerShell), run `claude update` (installed with npm: `npm install -g @anthropic-ai/claude-code@latest`), then click **Connect Claude** again. Docker build: update Javis.
 
 A machine still on the old sign-in shows a **Switch to a long-lived token** button on the card: click it so work is not stopped midway. Javis keeps the token (encrypted) in its own settings, so it survives updates. See also [Models and engines](10-models-and-engines.md).
 

@@ -6,6 +6,22 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.671.3] - 2026-11-30
+### Sửa lỗi
+- **Máy Windows đăng nhập Claude Code được trở lại.** Bấm **Kết nối Claude** không còn báo "Máy này không chạy được bước lấy token tự động": trên Windows nút này đăng nhập claude.ai đầy đủ, tài khoản phụ cũng vậy. Token dự phòng vẫn dán được bằng nút **Dán token**.
+- **Claude Code cũ tự được cập nhật lúc đăng nhập.** Máy còn Claude Code cũ hơn 2.1.126 thì thẻ báo dòng vàng, và bấm Kết nối Claude là Javis cập nhật trước rồi mới đưa link, kể cả khi tắt tự cập nhật mỗi ngày.
+- **Thẻ không còn kẹt ở "Chưa đăng nhập" vì Claude Code quá cũ.** Không hỏi được trạng thái thì thẻ nói là chưa kiểm được, không báo nhầm là đã đăng xuất.
+- **Bước 1 hỏng thì có lối ra.** Đăng nhập claude.ai không xong thì cạnh lời báo có nút **Dùng token thay**, Claude Code vẫn chạy được.
+
+## [0.671.2] - 2026-11-30
+### Sửa lỗi
+- Hộp thư tự lấy tên hiển thị từ hồ sơ Zalo cho chat riêng còn trống tên, kể cả khi khách chưa nhắn lại.
+
+## [0.671.1] - 2026-11-30
+### Cải thiện
+- **Thông báo đẩy trong chuông gọn còn một dòng:** tên, trạng thái và một công tắc bật tắt. Gửi thử và báo mỗi câu trả lời chuyển vào "Cài đặt bộ lọc", bỏ tuỳ chọn ẩn nội dung, nên danh sách tin có thêm chỗ, nhất là trên điện thoại.
+- Dòng "Làm mới / Xem nhật ký cập nhật" ở đáy chuông được bỏ: làm mới thành biểu tượng cạnh nút đóng, nhật ký cập nhật nằm cuối menu lọc.
+
 ## [0.671.0] - 2026-11-30
 ### Cải thiện
 - **Chuông thông báo gộp một danh sách, có nút lọc.** Bỏ ba tab Của tôi, Tin tức, Bộ lọc. Tin xếp theo Hôm nay, Hôm qua, Trước đó; bấm "Tất cả" để xem riêng Cần bạn xử lý, Kết quả việc, Nhắc hẹn hoặc Tin từ Javis, mỗi loại kèm số tin chưa đọc.
