@@ -1,6 +1,6 @@
 /* Ô tìm hội thoại ở cột trái không được để trình duyệt tự điền.
 
-       node tests/js/test_o_tim_hoi_thoai_khong_tu_dien.js
+       node tests/js/test_chat_search_no_autofill.js
 
    Lỗi (2026-11-30): ô <input class="cside-search"> không có type, nên Chrome coi đó là ô tên
    đăng nhập và tự điền tên đã lưu cho trang Javis. Ô tìm bắt sự kiện input, lọc danh sách theo
@@ -35,9 +35,9 @@ function grab(name) {
 
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(grab("oTimKhongTuDien") + "\n" + grab("laTuDien"), ctx);
+vm.runInContext(grab("chatSearchAttrs") + "\n" + grab("isAutofilled"), ctx);
 
-const attrs = ctx.oTimKhongTuDien();
+const attrs = ctx.chatSearchAttrs();
 check('ô tìm có type="search"', /\btype="search"/.test(attrs));
 check('ô tìm có autocomplete="off"', /\bautocomplete="off"/.test(attrs));
 check("ô tìm có name riêng, không giống tên đăng nhập", /\bname="javis-chat-q"/.test(attrs));
@@ -46,9 +46,9 @@ check("có cờ bỏ qua của trình quản lý mật khẩu", /data-lpignore="
 // Cả hai chỗ dựng ô tìm (trang Trò chuyện và cột lịch sử gọn của cộng sự) đều phải gắn bộ thuộc tính.
 const builds = SRC.match(/<input class="cside-search"[^\n]*/g) || [];
 check("có đủ hai chỗ dựng ô tìm", builds.length === 2);
-check("cả hai chỗ đều gắn oTimKhongTuDien()", builds.every((l) => l.includes("oTimKhongTuDien()")));
+check("cả hai chỗ đều gắn chatSearchAttrs()", builds.every((l) => l.includes("chatSearchAttrs()")));
 
-// laTuDien: nhận cả :autofill chuẩn lẫn :-webkit-autofill, và không ném lỗi khi trình duyệt
+// isAutofilled: nhận cả :autofill chuẩn lẫn :-webkit-autofill, và không ném lỗi khi trình duyệt
 // không hiểu một trong hai bộ chọn.
 function fakeEl(on) {
   return { matches(sel) {
@@ -58,15 +58,15 @@ function fakeEl(on) {
     return false;
   } };
 }
-check("nhận :autofill", ctx.laTuDien(fakeEl(":autofill")) === true);
-check("nhận :-webkit-autofill", ctx.laTuDien(fakeEl(":-webkit-autofill")) === true);
-check("ô người dùng gõ thì không coi là tự điền", ctx.laTuDien(fakeEl(null)) === false);
-check("trình duyệt không hiểu :autofill vẫn không ném lỗi", ctx.laTuDien(fakeEl("throw-std")) === false);
+check("nhận :autofill", ctx.isAutofilled(fakeEl(":autofill")) === true);
+check("nhận :-webkit-autofill", ctx.isAutofilled(fakeEl(":-webkit-autofill")) === true);
+check("ô người dùng gõ thì không coi là tự điền", ctx.isAutofilled(fakeEl(null)) === false);
+check("trình duyệt không hiểu :autofill vẫn không ném lỗi", ctx.isAutofilled(fakeEl("throw-std")) === false);
 
 // Handler: xoá chữ tự điền trước khi tìm, và nghe cả change (Chrome phát cả hai khi tự điền).
 const wire = grab("noiODoTimVaNutMoi");
 check("handler nghe cả input lẫn change", /searchEl\.oninput = searchEl\.onchange = function/.test(wire));
-const iClear = wire.indexOf('laTuDien(searchEl)) searchEl.value = ""');
+const iClear = wire.indexOf('isAutofilled(searchEl)) searchEl.value = ""');
 const iSearch = wire.indexOf("var q = searchEl.value.trim()");
 check("xoá chữ tự điền TRƯỚC khi đọc từ khoá để tìm", iClear > 0 && iSearch > iClear);
 
