@@ -77,10 +77,15 @@ const bocTrong = (s, i) => {
 };
 check("CANARY: luật wrap nằm ở TẦNG GỐC, không bị bọc trong @media - media query đo CỬA SỔ, không đo cột",
   iBar !== -1 && bocTrong(css, iBar) === 0, "boc trong " + bocTrong(css, iBar) + " ngoac");
-// Và luật màn hẹp cũ thì NGƯỢC LẠI: nó phải còn nằm trong media query như trước.
-const iHep = css.indexOf(".ne-title { order: -1; flex: 1 0 100%; }");
-check("vẫn giữ luật màn hẹp cũ (tên file xuống dòng riêng trên điện thoại)",
-  iHep !== -1 && bocTrong(css, iHep) === 1, iHep);
+// 2026-11-30 (owner, editor-bar.js): the bar is ONE row at every width. The rarely used buttons went into the More
+// menu, so a phone no longer pushes the file name onto a line of its own (the old ".ne-title { order: -1 }" rule).
+// The bar measures ITSELF (container-type), which a window media query never could inside a chat column, and
+// inline-size containment means its buttons can no longer make the editor wider than the column (eye 3 above).
+check("thanh tự đo bề rộng của chính nó (container-type: inline-size) ngay ở luật gốc", /container-type:\s*inline-size/.test(bar), bar);
+check("nút chỉ hiện khi thanh rộng (.eb-wide) ẩn theo bề rộng thanh, không theo cửa sổ",
+  /@container \(max-width: 719px\) \{ \.eb-wide \{ display: none !important; \} \}/.test(css));
+check("CANARY: không còn luật đẩy tên file xuống một dòng riêng trên điện thoại",
+  css.indexOf(".ne-title { order: -1; flex: 1 0 100%; }") === -1);
 // Tên file phải cắt bằng ba chấm thay vì đẩy rộng thanh ra.
 check("tên file cắt bằng ba chấm và co được về 0", /\.ne-title \{[^}]*text-overflow:\s*ellipsis/.test(css)
   && /\.ne-title \{[^}]*min-width:\s*0/.test(css));

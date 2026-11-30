@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.675.0] - 2026-11-30
+### Cải thiện
+- **Thanh công cụ khi mở file .md, .html, .txt gọn lại còn một hàng.** Chép đường dẫn, Vị trí file, Mở tab mới, Tải về, Đổi tên và Xoá nằm trong nút ⋯; Xoá ở cuối, chữ đỏ, hỏi lại ngay trong menu. Đổi tên sửa ngay trên tên file.
+- **Bỏ nút Lưu.** Dòng nhỏ dưới tên file báo Đã lưu, Đang lưu, hoặc chữ đỏ "Chưa lưu được, bấm để thử lại", kèm số từ. Javis vẫn tự lưu khi ngừng gõ, khi bấm OK hoặc X, khi rời màn hình, và Ctrl+S.
+- **Định dạng gọn bằng dropdown:** Văn bản và Tiêu đề 1-3, kiểu danh sách, đồ chèn thêm; Đậm, Nghiêng, Link vẫn ở ngoài trên máy tính. Khung sửa nằm trong cột chat hẹp cũng không còn rớt nút xuống hai hàng.
+### Thêm mới
+- **Trên điện thoại, thanh định dạng chỉ hiện lúc gõ và nằm sát trên bàn phím:** T (đậm, nghiêng, tiêu đề), Danh sách, Link, Chèn, Mic và nút OK để lưu, ẩn bàn phím. Nút ⋯ mở khay từ dưới lên. Bôi đen chữ thì hiện một thanh nhỏ ngay sát chỗ bôi: đậm, nghiêng, H1, H2, trích dẫn, gạch đầu dòng, danh sách số.
+
 ## [0.674.2] - 2026-11-30
 ### Sửa lỗi
 - **Popup ở giao diện tối đặc hẳn.** Bảng chọn kênh Chatbot, menu, ngăn kéo và bảng kéo lên không còn để lộ mờ chữ của trang phía sau.

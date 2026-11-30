@@ -82,10 +82,12 @@
       ".jvfe-card{width:min(920px,94vw);max-height:88vh;display:flex;flex-direction:column;" +
       "background:var(--bg2);border:1px solid var(--border);border-radius:14px;" +
       "box-shadow:0 24px 70px rgba(0,0,0,.6);overflow:hidden}" +
-      ".jvfe-head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border)}" +
+      // One row at every width since 2026-11-30 (editor-bar.js): name with its save line, Share, More, Close; the
+      // rarely used buttons went into the More menu, so a phone no longer needs a second row of buttons.
+      ".jvfe-head{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;border-bottom:1px solid var(--border);container-type:inline-size}" +
       ".jvfe-title{font-weight:600;font-size:14px;color:var(--text);flex:1;overflow:hidden;" +
       "text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:7px}" +
-      ".jvfe-actions{display:flex;gap:6px;flex:none;align-items:center;flex-wrap:wrap}" +
+      ".jvfe-actions{display:flex;gap:2px;flex:none;align-items:center}" +
       // Man hep: thanh nut trum khong du cho -> nut Dong bi day ra ngoai va nguoi dung
       // mac ket trong trinh sua. Cho phep xuong dong va giu nut Dong luon o cuoi.
       //
@@ -103,9 +105,8 @@
         // Cao theo khung (da tru vung an toan) chu khong 100dvh, keo the tran xuong duoi day.
         ".jvfe-card{width:100%;max-width:none;height:auto;align-self:stretch;max-height:none;" +
         "border-radius:0;border:0}" +
-        // Dau the dinh o tren ke ca khi than cuon: nut Dong khong bao gio troi khoi tam tay.
-        ".jvfe-head{position:sticky;top:0;z-index:2;background:var(--bg2);flex-wrap:wrap;gap:6px}" +
-        ".jvfe-actions{width:100%;justify-content:flex-end}.jvfe-actions .icon{order:99}" +
+        // Dau the dinh o tren ke ca khi than cuon: nut Dong khong bao gio troi khoi tam tay. One row (2026-11-30).
+        ".jvfe-head{position:sticky;top:0;z-index:2;background:var(--bg2);gap:2px;padding:4px 4px 4px 12px;min-height:54px}" +
         // 32px la co chuot; ngon tay can 40px tro len moi bam trung chac.
         ".jvfe-btn.icon{width:40px;height:40px}.jvfe-btn{padding:8px 12px}" +
         ".jvfe-text{min-height:0}" +
@@ -177,12 +178,20 @@
   var curAuto = null, curMic = null;
   // Detach both from the file being left: the mic first, so words still being heard are in what close() writes.
   function dropAssist() {
-    var a = curAuto, m = curMic;
-    curAuto = null; curMic = null;
+    var a = curAuto, m = curMic, ty = curTyping;
+    curAuto = null; curMic = null; curTyping = null;
+    if (ty) { try { ty.destroy(); } catch (e) {} }
+    try { if (EB()) { EB().closeMenu(); EB().hideSelectionBar(); } } catch (e) {}
     if (m) { try { m.destroy(); } catch (e) {} }
     if (a) { try { a.close(); } catch (e) {} }
   }
   var elShareModal = null;   // thanh hien link chia se CUA MODAL nay (an mac dinh)
+  // The open file's title control (name + save/word-count line), its brain path, and the phone typing watcher
+  // (editor-bar.js, 2026-11-30).
+  var curTitle = null, curRel = "", curTyping = null;
+  function EB() { return typeof window !== "undefined" ? window.JavisEditorBar : null; }
+  // Class of an icon button on the title row: the shared bar's look when editor-bar.js is there (2026-11-30).
+  function icoCls() { return EB() ? "eb-ib" : "jvfe-btn icon"; }
 
   function build() {
     if (modal) return;
@@ -240,16 +249,19 @@
   }
   function closeBtn() {
     var b = document.createElement("button");
-    b.className = "jvfe-btn icon"; b.innerHTML = ic("x"); b.title = tw("fedit.close_esc");
+    b.className = icoCls(); b.innerHTML = ic("x"); b.title = tw("fedit.close_esc");
+    b.setAttribute("aria-label", tw("fedit.close_esc"));
     b.onclick = close; return b;
   }
 
   // ---------------------------------------------------------------- mo file
   // Bung modal voi mot tieu de, than "dang mo", va chen MOT buoc lich su de nut Back (va cu
   // vuot canh man hinh) dong modal thay vi thoat app. Dung chung cho open() va openPdf().
-  function moModal(tieuDe) {
+  function moModal(tieuDe, rel) {
     build();
-    elTitle.innerHTML = esc(tieuDe);
+    curRel = rel || "";
+    curTitle = EB() ? EB().title(elTitle, { name: tieuDe, path: rel || "" }) : null;
+    if (!curTitle) elTitle.innerHTML = esc(tieuDe);
     dropAssist();
     elActions.innerHTML = ""; elBody.innerHTML = '<div class="jvfe-note">' + esc(tw("fedit.opening")) + "</div>";
     curSave = null;
@@ -260,10 +272,12 @@
       try { history.pushState({ jvfe: 1 }, ""); daDayLichSu = true; } catch (e) {}
     }
   }
+  // This file and editor-bar.js are the lazy group "editor" (2026-11-30), editor-bar.js first, so the shared toolbar is
+  // already there whenever this runs; nap-cham.js stands in for open/openPdf until the group has loaded.
   function open(brainRel) {
     if (!brainRel) return;
     var b = brain();
-    moModal(baseOf(brainRel));
+    moModal(baseOf(brainRel), brainRel);
 
     var ext = extOf(brainRel);
     getHome(b).then(function (home) {
@@ -320,7 +334,7 @@
   function dlLink(b, ceil) {
     var a = document.createElement("a");
     a.href = rawUrl(b, ceil, 1); a.title = tw("common.download");
-    a.innerHTML = '<button class="jvfe-btn icon" type="button">⇩</button>';
+    a.innerHTML = '<button class="' + icoCls() + '" type="button">' + ic("download") + "</button>";
     return a;
   }
   // Cung nut Tai ve nhung tu mot URL bat ky: duong /files/raw, /upload/raw thi them dl=1 de may
@@ -329,13 +343,13 @@
     var a = document.createElement("a");
     a.href = /\/(files|upload)\/raw\?/.test(url) ? url + "&dl=1" : url;
     a.download = ten || ""; a.title = tw("common.download");
-    a.innerHTML = '<button class="jvfe-btn icon" type="button">⇩</button>';
+    a.innerHTML = '<button class="' + icoCls() + '" type="button">' + ic("download") + "</button>";
     return a;
   }
   function openLinkUrl(url) {
     var a = document.createElement("a");
     a.href = url; a.target = "_blank"; a.rel = "noopener"; a.title = tw("fedit.open_tab");
-    a.innerHTML = '<button class="jvfe-btn icon" type="button">↗</button>';
+    a.innerHTML = '<button class="' + icoCls() + '" type="button">' + ic("external-link") + "</button>";
     return a;
   }
 
@@ -353,7 +367,7 @@
   // thi moi mo cua so moi, la cach duy nhat con lai.
   function taiVeIOS(url, ten) {
     var btn = document.createElement("button");
-    btn.className = "jvfe-btn icon"; btn.type = "button"; btn.innerHTML = "⇩";
+    btn.className = icoCls(); btn.type = "button"; btn.innerHTML = ic("download");
     btn.title = tw("common.download"); btn.setAttribute("aria-label", tw("common.download"));
     var tep = null, cho = null;
     ten = String(ten || "").split("?")[0] || "file.pdf";
@@ -399,7 +413,7 @@
   function openLink(b, ceil) {
     var a = document.createElement("a");
     a.href = rawUrl(b, ceil); a.target = "_blank"; a.rel = "noopener"; a.title = tw("fedit.open_tab");
-    a.innerHTML = '<button class="jvfe-btn icon" type="button">↗</button>';
+    a.innerHTML = '<button class="' + icoCls() + '" type="button">' + ic("external-link") + "</button>";
     return a;
   }
 
@@ -418,7 +432,7 @@
   function shareBtn(b, ceil, hostEl, lop) {
     injectCss();   // goi tu khung khac: modal chua dung nen CSS .jvfe-share chua duoc chen
     var btn = document.createElement("button");
-    btn.className = (lop == null ? "jvfe-btn icon" : lop); btn.type = "button";
+    btn.className = (lop == null ? icoCls() : lop); btn.type = "button";
     // "share-2" (ba nut tron noi nhau) chu KHONG phai "link": trong trinh sua .md, thanh dinh
     // dang markdown ngay ben duoi da co nut Chen lien ket dung dung ic("link"), nen hai cai
     // giong het nhau - chu du an bao 18/09: "trung voi icon them link mat roi". Icon nay vua
@@ -509,10 +523,18 @@
   // 2026-11-09: the file also saves itself a moment after typing stops (editor-autosave.js), and the button shows
   // that state. `o`: original (the file as read), sources (input elements), apply(text) for a restored draft,
   // mic {host, target} for the dictation button (prose files only).
+  // Save, mic, Share, More and Close of a text file. Since 2026-11-30 (owner, editor-bar.js) there is no Save button:
+  // autosave writes after a pause, on close, when the page is left and on Ctrl+S, and the line under the file name
+  // shows Saved, Saving..., or a red "not saved, tap to retry". Open in a tab, download and copy path live in More;
+  // Share stays on the row on a computer. Without editor-bar.js the old Save, open and download buttons stand in.
   function appendSaveAndClose(b, ceil, getContent, o) {
     o = o || {};
-    var save = document.createElement("button");
-    save.className = "jvfe-btn"; save.innerHTML = ic("save") + " " + esc(tw("common.save")); save.title = tw("fedit.save_title");
+    var bar = EB(), title = curTitle;
+    var save = null;
+    if (!title) {
+      save = document.createElement("button");
+      save.className = "jvfe-btn"; save.innerHTML = ic("save") + " " + esc(tw("common.save")); save.title = tw("fedit.save_title");
+    }
     function write(content, opt) {
       var fd = new FormData();
       fd.append("brain", b); fd.append("path", ceil); fd.append("content", content);
@@ -521,6 +543,7 @@
         .then(function (r) { return !!(r && r.ok); }, function () { return false; });
     }
     function paint(st) {
+      if (title) { title.save(st); return; }
       save.classList.toggle("saved", st === "saved");
       save.disabled = false;
       save.innerHTML = st === "saved" ? ic("check", { cls: "ic-ok" }) + " " + esc(tw("fedit.saved"))
@@ -535,7 +558,8 @@
     // the rendered view): the text counted as saved must be read in that form, or opening and closing a note would
     // rewrite it.
     function startAuto() {
-      if (!AS || o.original == null || curAuto || !save.isConnected) return;
+      // The Share button is drawn for this file only: gone means another file took the modal since.
+      if (!AS || o.original == null || curAuto || !share.isConnected) return;
       var auto = AS.attach({
         key: b + "::" + ceil,
         original: o.original,
@@ -549,19 +573,53 @@
       curAuto = auto;
       curSave = function () { return auto.flush(); };
     }
-    save.onclick = function () { if (curSave) curSave(); };
-    elActions.appendChild(save);
+    if (title) { title.save("idle"); title.onRetry(function () { if (curSave) curSave(); }); }
+    else { save.onclick = function () { if (curSave) curSave(); }; elActions.appendChild(save); }
     var ED = typeof window !== "undefined" && window.JavisEditorDictate;
     if (ED && o.mic) {
       curMic = ED.attach({ host: o.mic.host, target: o.mic.target, onChange: function () { if (curAuto) curAuto.poke(); } });
-      if (o.mic.host === elActions) { curMic.button.classList.add("jvfe-btn", "icon"); elActions.insertBefore(curMic.button, save); }
+      if (o.mic.host === elActions) {
+        curMic.button.classList.add(bar ? "eb-ib" : "jvfe-btn", bar ? "eb-mic" : "icon");
+        if (save) elActions.insertBefore(curMic.button, save);
+      } else if (bar) curMic.button.classList.add("eb-ib");
     }
-    elActions.appendChild(shareBtn(b, ceil));
-    elActions.appendChild(openLink(b, ceil));
-    elActions.appendChild(dlLink(b, ceil));
+    var share = shareBtn(b, ceil, null, bar ? "eb-ib eb-wide" : null);
+    elActions.appendChild(share);
+    if (bar) {
+      var name = baseOf(curRel || ceil), rel = curRel || ceil;
+      var more = bar.menuButton("ellipsis", tw("ebar.more"), function () {
+        var count = title && title.countEl;
+        var seg = elActions.querySelector(".ne-seg");
+        var shown = share.getClientRects().length > 0;
+        return [
+          { header: { title: name, sub: rel, meta: (count && count.dataset.full) || "" } },
+          seg ? { modes: seg } : null,
+          shown ? null : { icon: "share-2", label: tw("fedit.share_title"), short: tw("ebar.share"), tile: true, run: function () { share.click(); } },
+          { icon: "copy", label: tw("common.copy_path"), tile: true, run: function () { if (window.JavisCopy) window.JavisCopy(rel, more); } },
+          { icon: "external-link", label: tw("cs.ne_open_tab"), tile: true, run: function () { clickLink(openLink(b, ceil)); } },
+          { icon: "download", label: tw("cs.ne_dl_link"), tile: true, run: function () { clickLink(dlLink(b, ceil)); } },
+        ];
+      });
+      elActions.appendChild(more);
+      // Phone: the format bar (.md) or a bar with only OK shows while the caret is in the text; OK saves now.
+      curTyping = bar.typing(card, o.sources || [], {
+        onDone: function () { if (curSave) curSave(); },
+        dockHost: o.dock ? card : null,
+      });
+    } else {
+      elActions.appendChild(openLink(b, ceil));
+      elActions.appendChild(dlLink(b, ceil));
+    }
     elActions.appendChild(closeBtn());
     if (!o.deferAuto) startAuto();
     return startAuto;
+  }
+  // Follows a link built for the bar (open in a tab, download) from a menu item: a link has to be in the page to be
+  // clicked everywhere.
+  function clickLink(a) {
+    a.style.display = "none";
+    document.body.appendChild(a);
+    try { a.click(); } finally { setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 0); }
   }
 
   function renderEditor(b, ceil, brainRel, d) {
@@ -593,7 +651,7 @@
       HP.render(prev, ta.value, ceil, function (path) { return rawUrl(b, path); });
     }
     var seg = document.createElement("span");
-    seg.className = "jvfe-seg";
+    seg.className = "ne-seg eb-desk";   // on a phone the switch moves into the More sheet (editor-bar.js)
     [["preview", tw("crender.ap_preview")], ["code", tw("crender.ap_source")]].forEach(function (m) {
       var btn = document.createElement("button");
       btn.type = "button"; btn.className = "jvfe-btn" + (m[0] === "preview" ? " active" : "");
@@ -607,7 +665,7 @@
     });
     elActions.appendChild(seg);
     appendSaveAndClose(b, ceil, function () { return ta.value; },
-      { original: d.content || "", sources: [ta], apply: function (t) { ta.value = t; } });
+      { original: d.content || "", sources: [ta], apply: function (t) { ta.value = t; }, dock: true });
     draw();
   }
 
@@ -625,9 +683,10 @@
     } catch (e) {}
     // Bo dem tu + ky tu (0.65.32), dung chung ham cua trinh sua dinh (console.js).
     var NE0 = window.JavisNoteEditor;
-    if (NE0 && NE0.ganDemTu) NE0.ganDemTu(elActions, function () { return { text: ta.value, md: false }; }, [ta]);
+    // 2026-11-30: the count sits in the line under the file name (editor-bar.js).
+    if (NE0 && NE0.ganDemTu) NE0.ganDemTu(curTitle ? curTitle.countEl : elActions, function () { return { text: ta.value, md: false }; }, [ta]);
     appendSaveAndClose(b, ceil, function () { return ta.value; }, {
-      original: d.content || "", sources: [ta], apply: function (t) { ta.value = t; },
+      original: d.content || "", sources: [ta], apply: function (t) { ta.value = t; }, dock: true,
       mic: extOf(ceil) === ".txt" ? { host: elActions, target: function () { return { kind: "ta", el: ta }; } } : null,
     });
     focusNeuDuocPhep(ta);
@@ -664,7 +723,7 @@
       return ta.value;
     }
 
-    var seg = document.createElement("span"); seg.className = "ne-seg";
+    var seg = document.createElement("span"); seg.className = "ne-seg eb-desk";   // phone: in the More sheet
     var bWys = document.createElement("button"); bWys.className = "jvfe-btn"; bWys.textContent = tw("common.edit");
     var bSrc = document.createElement("button"); bSrc.className = "jvfe-btn active"; bSrc.textContent = tw("fedit.tab_source");
     function setMode(m) {
@@ -673,6 +732,8 @@
       curMode = m;
       neBody.className = "ne-body ne-md " + (m === "wys" ? "mode-wys" : "mode-source");
       if (demLai) demLai();
+      if (fmt && fmt.refresh) fmt.refresh();
+      try { if (EB()) EB().hideSelectionBar(); } catch (e) {}
       bWys.classList.toggle("active", m === "wys"); bSrc.classList.toggle("active", m === "source");
     }
     // Nguoi dung TU BAM sang che do soan thi cho focus that: do la y dinh ro rang cua ho,
@@ -682,10 +743,12 @@
     seg.appendChild(bWys); seg.appendChild(bSrc); elActions.appendChild(seg);
 
     var demLai = null;
-    NE.buildToolbar(neBody.querySelector(".ne-fmt"), { mode: function () { return curMode; }, ta: ta, wys: wys,
-      onChange: function () { if (demLai) demLai(); if (curAuto) curAuto.poke(); } });
-    // Bo dem tu + ky tu (0.65.32): dem chu HIEN RA, giong trinh sua dinh.
-    if (NE.ganDemTu) demLai = NE.ganDemTu(neBody.querySelector(".ne-fmt"), function () {
+    // The shared format bar (editor-bar.js through console.js): OK on the phone keyboard bar saves now.
+    var fmt = NE.buildToolbar(neBody.querySelector(".ne-fmt"), { mode: function () { return curMode; }, ta: ta, wys: wys,
+      onChange: function () { if (demLai) demLai(); if (curAuto) curAuto.poke(); } },
+      { onDone: function () { if (curSave) curSave(); } });
+    // Bo dem tu + ky tu (0.65.32): dem chu HIEN RA, giong trinh sua dinh. 2026-11-30: in the line under the name.
+    if (NE.ganDemTu) demLai = NE.ganDemTu(curTitle ? curTitle.countEl : neBody.querySelector(".ne-fmt"), function () {
       return curMode === "wys" ? { text: wys.innerText, md: false } : { text: ta.value, md: true };
     }, [ta, wys]);
     var typedEarly = false;
@@ -695,7 +758,7 @@
       // Typed before the rendered view took over: those words still count as unsaved.
       baseline: function () { return typedEarly ? (d.content || "") : null; },
       apply: function (t) { ta.value = t; srcToWys(); if (demLai) demLai(); },
-      mic: { host: neBody.querySelector(".ne-fmt"), target: function () {
+      mic: { host: (fmt && fmt.micSlot) || neBody.querySelector(".ne-fmt"), target: function () {
         return curMode === "wys" ? { kind: "wys", el: wys } : { kind: "ta", el: ta };
       } },
     });

@@ -79,17 +79,24 @@ const thanCommon = bocHam(consoleSrc, "function _neCommonBtns(actions, rel, it) 
 check("bóc được _neCommonBtns khỏi console.js", !!thanCommon && thanCommon.length > 300,
   thanCommon ? thanCommon.length + " ký tự" : "không thấy");
 
-function chayCommonBtns(coShareBtn) {
+function chayCommonBtns(coShareBtn, khongCoBar) {
   const hopShare = el("div");
+  // editor-bar.js stand-in (2026-11-30): records the More button and the items it would show.
+  const menus = [];
+  const bar = {
+    menuButton: (icon, label, getItems) => { const b = el("button"); b.title = label; b.isMore = true; menus.push(getItems); return b; },
+  };
   hopShare.hidden = true;
   hopShare.innerHTML = "rác của file trước";
   const goiShare = [];
   const doc = {
     createElement: el,
     getElementById: (id) => (id === "neShare" ? hopShare : (id === "noteEditor" ? el("div") : null)),
+    querySelector: () => null,
   };
   const win = {
     t: tt,
+    JavisEditorBar: khongCoBar ? undefined : bar,
     JavisShareBtn: coShareBtn
       ? (b, p, host, lop) => {
           goiShare.push({ b, p, host, lop });
@@ -104,12 +111,14 @@ function chayCommonBtns(coShareBtn) {
   const fn = new Function(
     "actions", "rel", "it", "document", "window", "ic", "esc",
     "_neRenameCur", "_neDeleteCur", "_vtRaw", "_dlFile", "_neSyncFull", "closeNote", "X_ICON", "fbrain",
+    "_fileIcon", "_neTitleCtl", "_neShowLocation", "_neShownPath",
     thanCommon);
   fn(actions, "Javis/AGENTS.md", { name: "AGENTS.md", ext: ".md", type: "file" },
      doc, win, ic, esc,
      () => {}, () => {}, (r) => "/files/raw?path=" + r, () => {}, () => {}, () => {}, "<svg></svg>",
-     () => "brain");
-  return { actions, hopShare, goiShare };
+     () => "brain", () => "", null, () => {}, (r) => r);
+  const items = menus.length ? menus[0]().filter(Boolean) : [];
+  return { actions, hopShare, goiShare, items };
 }
 
 const r1 = chayCommonBtns(true);
@@ -127,9 +136,27 @@ check("dọn thanh link của file mở trước", r1.hopShare.innerHTML === "" 
   JSON.stringify(r1.hopShare.innerHTML) + " hidden=" + r1.hopShare.hidden);
 
 // Bản cũ (chưa nạp file-editor.js, hoặc bản 0.59.39 chưa có hàm) không được nổ - các nút còn lại vẫn phải dựng.
+// 2026-11-30 (owner, editor-bar.js): the row is Share, More, Maximize, Close; the file actions live in More.
 const r0 = chayCommonBtns(false);
-check("thiếu JavisShareBtn thì bỏ qua êm, không vỡ thanh nút", r0.actions.children.length >= 6,
-  r0.actions.children.length + " nút");
+check("thiếu JavisShareBtn thì bỏ qua êm, không vỡ thanh nút (Thêm, Phóng to, Đóng)", r0.actions.children.length === 3
+  && r0.actions.children[0].isMore, r0.actions.children.length + " nút");
+check("thanh có Share, Thêm, Phóng to, Đóng theo đúng thứ tự", r1.actions.children.length === 4
+  && /data-ic="link"/.test(chu(r1.actions.children[0])) && r1.actions.children[1].isMore,
+  r1.actions.children.map((n) => chu(n).slice(0, 30)).join(" | "));
+const nhan = (r) => r.items.map((x) => x.label || "").join(" | ");
+// editor-bar.js failed to load: the six file actions come back as plain buttons on the row, none goes missing.
+const r2 = chayCommonBtns(true, true);
+check("không nạp được editor-bar.js thì sáu việc của file vẫn là nút trên thanh", r2.actions.children.length === 9
+  && ["copy", "folder", "pencil", "trash-2", "external-link", "download"].every((ten) =>
+    r2.actions.children.some((n) => chu(n).indexOf('data-ic="' + ten + '"') >= 0)),
+  r2.actions.children.map((n) => chu(n).slice(0, 30)).join(" | "));
+for (const k of ["common.copy_path", "cs.ne_file_location", "cs.ne_open_tab", "cs.ne_dl_link", "cs.ne_rename_file", "cs.ne_del_file"])
+  check("menu Thêm có " + tt(k), r0.items.some((x) => x.label === tt(k)) && r1.items.some((x) => x.label === tt(k)), nhan(r1));
+const xoa = r1.items[r1.items.length - 1];
+check("Xoá đứng cuối menu, chữ đỏ, hỏi lại ngay trong menu", !!xoa && xoa.label === tt("cs.ne_del_file") && xoa.danger === true
+  && xoa.confirm === tt("cs.vt_del_file"), xoa && JSON.stringify(xoa));   // tt() here leaves {ten} as is
+check("đầu menu ghi tên file và đường dẫn", !!r1.items[0].header && r1.items[0].header.title === "AGENTS.md"
+  && r1.items[0].header.sub === "Javis/AGENTS.md");
 
 // ============================================================
 // PHẦN 2 - file-editor.js: shareBtn vẽ vào ĐÚNG ô được truyền vào
@@ -145,7 +172,7 @@ check("file-editor.js xuất window.JavisShareBtn", /window\.JavisShareBtn\s*=\s
 // hai nút nằm cùng một trình sửa, cách nhau vài chục pixel. Chủ dự án báo 18/09: "icon đổi lại
 // thành icon share em ơi. trùng với icon thêm link mất rồi". Đây là lỗi chỉ thấy bằng mắt trên
 // máy thật, nên phải có test canh - dò icon THẬT mà mỗi bên gọi rồi so, không đọc chay.
-const mShare = /btn\.innerHTML = ic\("([^"]+)"\)/.exec(feSrc);
+const mShare = /btn\.innerHTML = ic\("([^"]+)"\)/.exec(thanShare || "");
 const ecSrc = fs.readFileSync(path.join(ROOT, "dashboard", "editor-cmds.js"), "utf8");
 const mLink = /\{\s*id:\s*"link"[\s\S]{0,200}?btn:\s*\{\s*icon:\s*"([^"]+)"/.exec(ecSrc);
 check("đọc được icon của nút Chia sẻ", !!mShare, mShare && mShare[1]);

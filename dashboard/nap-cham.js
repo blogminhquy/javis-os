@@ -70,7 +70,8 @@
   }
 
   // The pages people open most go first in the background load (2026-11-05): the Tasks page used to be the last group.
-  var UU_TIEN = ["congviec", "teams", "nhiemvu", "hoithoai"];
+  // editor (2026-11-30): the file editors (toolbar and the editor opened from chat), needed the moment a file opens.
+  var UU_TIEN = ["congviec", "teams", "nhiemvu", "editor", "hoithoai"];
   function napNen() {
     var ten = Object.keys(bang()).sort(function (a, b) {
       var ia = UU_TIEN.indexOf(a), ib = UU_TIEN.indexOf(b);
@@ -84,5 +85,21 @@
   }
 
   window.JavisNapCham = { cho: cho, goi: goi, daXong: daXong, nhom: function () { return bang(); } };
+
+  // file-editor.js is in the lazy group "editor" (2026-11-30). Until it runs, these stand in for what it puts on window,
+  // so a file link or a PDF pressed before the background load still opens: the call waits for the group, then goes to
+  // the real function. A group that failed to load leaves the stand-in in place, and the call then does nothing.
+  if (typeof window.JavisEditFile !== "function") {
+    var editFile = function (rel) { cho("editor").then(function () { if (window.JavisEditFile !== editFile) window.JavisEditFile(rel); }); };
+    var fileEditor = {
+      open: editFile,
+      openPdf: function (url, name) {
+        cho("editor").then(function () { if (window.JavisFileEditor !== fileEditor) window.JavisFileEditor.openPdf(url, name); });
+      },
+      close: function () {},
+    };
+    window.JavisEditFile = editFile;
+    window.JavisFileEditor = fileEditor;
+  }
   henNen();
 })();

@@ -152,8 +152,9 @@ try:
           'run: () => { if (isDir) _dlFolder(rel, it.name); else _dlFile(rel); } }' in console_js
           and VI.get("common.download") == "Tải về" and VI.get("cs.fm_zip_btn") == "Tải thư mục"
           and '"cs.fm_dl_title"' in console_js
-          and 'mk("⤓ " + esc(window.t("cs.fm_dl")), window.t("cs.fm_dl_title")' in console_js
-          and VI.get("cs.fm_dl") == "Tải" and VI.get("cs.fm_dl_title") == "Tải file về máy")
+          # 2026-11-30 (owner, editor-bar.js): the editor's download moved from the title row into its More menu.
+          and '{ icon: "download", label: window.t("cs.ne_dl_link"), tile: true, run: () => _dlFile(rel) }' in console_js
+          and VI.get("cs.ne_dl_link") == "Tải về" and VI.get("cs.fm_dl_title") == "Tải file về máy")
     check("UI có nút tải CẢ thư mục (nén .zip): danh sách, thanh công cụ, cây file",
           'data-act="zip"' in console_js and 'id="fmZipCur"' in console_js
           and console_js.count("_dlFolder(rel, it.name)") >= 2)
