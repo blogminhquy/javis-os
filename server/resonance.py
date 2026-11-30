@@ -1037,7 +1037,9 @@ PREV_OUTPUT_CHARS = 3000
 INTENT_CHAIN_MAX = 5
 NOTIFY_KINDS = ("goal.succeeded", "goal.maintained", "goal.discovery_done", "goal.failed", "goal.blocked",
                 "goal.guard", "goal.waiting_human", "goal.publish_conflict", "goal.stalled", "goal.deadline_passed",
-                "goal.monitoring_lost", "goal.method_changed")
+                "goal.monitoring_lost", "goal.method_changed", "goal.expired")
+# Blocks caused by the background engine, not by the goal: the owner fixes them on the Models page, then presses Retry.
+ENGINE_BLOCKS = ("engine_blocked", "engine_build")
 WORK_SYSTEM = (SYSTEM_PROMPT + " Viết TOÀN BỘ sản phẩm cuối, đúng các tiêu chí được nêu. "
                "Không dùng ký tự gạch dài.")
 
@@ -3790,9 +3792,15 @@ def notice_text(goal: GoalRecord, kind: str, payload: dict, presentation: Option
                       "chưa biết điều kiện đó còn đúng")
             why_en = (f"a protective condition cannot be checked yet ({detail}); Javis will not publish or report done "
                       "while it is unknown")
-        elif code in ("engine_blocked", "engine_build"):
-            why_vi = f"engine việc nền đang chọn không chạy được ở chế độ chỉ chữ, Javis không tự đổi provider ({detail})"
-            why_en = f"the selected background engine cannot run text-only, and Javis does not switch providers ({detail})"
+        elif code in ENGINE_BLOCKS:
+            # Owner, 30/11/2026: "Bộ não việc nền chưa chạy được" left them with no idea what to do. Say the fix, not
+            # the mechanism; the raw detail stays in the goal events.
+            why_vi = ("bộ não chạy việc nền đang chọn chưa làm được việc Auto. Vào trang Mô hình, đổi bộ não việc nền "
+                      "sang Claude Code hoặc một bộ não API, rồi bấm Thử lại trên thẻ việc. Chưa gỡ thì Javis tự đóng "
+                      "việc này sau 3 ngày")
+            why_en = ("the selected background engine cannot run Auto work. On the Models page, switch the background "
+                      "engine to Claude Code or an API engine, then press Retry on the job card. If nothing changes, "
+                      "Javis closes this job by itself after 3 days")
         elif (payload or {}).get("final"):
             why_vi = f"engine báo lỗi {code}: {detail}. Javis ngừng tự thử lại; góp ý hay sửa cách hiểu thì Javis thử lại"
             why_en = (f"the engine reported {code}: {detail}. Javis stopped retrying by itself; give feedback or "
@@ -3801,6 +3809,12 @@ def notice_text(goal: GoalRecord, kind: str, payload: dict, presentation: Option
             why_vi = f"engine báo lỗi {code}: {detail}. Javis sẽ thử lại sau, không lặp liên tục"
             why_en = f"the engine reported {code}: {detail}. Javis will retry later, not in a loop"
         return _t(f"Mục tiêu tạm dừng: {u}. Lý do: {why_vi}.", f"Goal paused: {u}. Reason: {why_en}.")
+    if kind == "goal.expired":
+        days = int((payload or {}).get("days") or 3)
+        return _t(f"Javis đã tự đóng việc: {u}. Việc kẹt {days} ngày ở chỗ Javis không tự gỡ được. Muốn làm lại thì "
+                  "nhắn lại yêu cầu trong chat.",
+                  f"Javis closed this job by itself: {u}. It was stuck for {days} days on something Javis cannot clear "
+                  "on its own. To try again, send the request in chat again.")
     return _t(f"Cập nhật mục tiêu: {u}.", f"Goal update: {u}.")
 
 
@@ -3948,7 +3962,8 @@ def apply_feedback(store, owner, goal_id: str, kind: str, payload: dict, brain_r
     return store.record_feedback(owner, goal_id, exp, kind, data, idem)
 
 
-def apply_command(store, owner, goal_id: str, command: str, payload: dict, brain_root: str) -> dict:
+def apply_command(store, owner, goal_id: str, command: str, payload: dict, brain_root: str,
+                  engine_probe: Optional[Callable[[], str]] = None) -> dict:
     """Lệnh của người dùng: pause / resume / cancel / drop_directive. Pause, resume, cancel là can thiệp luôn có hiệu
     lực (spec 2.3) nên KHÔNG đòi khớp revision; revision người dùng đang nhìn vẫn được ghi lại. drop_directive (bỏ
     hạn, chỉ tiêu, ràng buộc hay guard) là SỬA chỉ dẫn nên đòi đúng revision đang hiện. Resume mở lại guard đã nhảy chỉ khi guard
@@ -4022,6 +4037,24 @@ def apply_command(store, owner, goal_id: str, command: str, payload: dict, brain
                 "reason": "cách hiểu đang bị đánh dấu chưa đúng; nói rõ hơn trong khung chat để Javis sửa cách hiểu"}
     elif reason in ("budget",):
         return {"ok": False, "status": "blocked", "reason": "đã hết hạn mức lượt gọi của mục tiêu"}
+    elif reason in ENGINE_BLOCKS:
+        # Retry after the owner changed the background engine: check it can run text-only NOW, then open a real work
+        # turn ("user_retry"). Plain "resumed" would only re-check and the job would stay stuck.
+        why = ""
+        if engine_probe is not None:
+            try:
+                why = str(engine_probe() or "")
+            except Exception as e:  # noqa: BLE001
+                why = f"{type(e).__name__}: {e}"
+        if why:
+            msg = _t("Bộ não việc nền vẫn chưa chạy được việc Auto. Ở trang Mô hình, đổi bộ não việc nền sang Claude "
+                     "Code hoặc một bộ não API rồi thử lại.",
+                     "The background engine still cannot run Auto work. On the Models page, switch the background "
+                     "engine to Claude Code or an API engine, then retry.")
+            return {"ok": False, "status": "blocked", "code": "engine_blocked", "reason": msg, "error": msg,
+                    "detail": why[:200]}
+        store.clear_block(owner, goal_id, reason, wake="user_retry")
+        return {"ok": True, "status": "retried"}
     return {"ok": True, "status": "resumed"}
 
 

@@ -83,6 +83,7 @@
     assigned: "resonance.wake.assigned",
     feedback: "resonance.wake.feedback",
     user_schedule: "resonance.wake.user_schedule",
+    user_retry: "resonance.wake.user_retry",
     retry_not_met: "resonance.wake.retry_not_met",
     error_retry: "resonance.wake.error_retry",
     recovery: "resonance.wake.recovery",
