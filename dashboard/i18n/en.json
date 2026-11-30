@@ -5504,7 +5504,7 @@
   "ajobs.queue_changed": "The team queue just changed. Reloaded; press again if you still want to prioritize.",
   "ajobs.req_label": "Request",
   "ajobs.resume": "Resume",
-  "ajobs.next.engine": "Switch the background engine to Claude Code or an API engine (Models page), then press Retry",
+  "ajobs.next.engine": "Set the background engine to Claude Code, ChatGPT or an API (Models page), then press Retry",
   "ajobs.fix_models": "Change engine",
   "ajobs.retry": "Retry",
   "ajobs.retried_note": "\"{title}\" is running again.",
