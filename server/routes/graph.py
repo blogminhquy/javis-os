@@ -284,6 +284,10 @@ def _make_router() -> APIRouter:
         if cfgmod.gate_active() and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
             await ws.close(code=1008)
             return
+        import team_members
+        if team_members.member_for_session(ws.cookies.get("javis_session", ""))[0]:
+            await ws.close(code=1008)   # owner only: `path` may point anywhere on the machine
+            return
         await ws.accept()
         qp = ws.query_params
         roots = _resolve_graph_roots(qp.get("source", "all"), qp.get("path") or None)

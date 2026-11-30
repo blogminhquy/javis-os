@@ -128,6 +128,7 @@ import ops_index_watch   # keeps every brain's Javis/index.md current, cheaply
 import plugins_host   # hệ PLUGIN: thư mục Python thả vào, tự thêm tool/hook cho mọi engine qua hub
 import web_security   # chống CSRF-to-localhost + DNS-rebinding cho web API cục bộ
 import security_log   # account security log: sign-ins, account changes, outside edits (2026-11-09)
+import team_members   # member accounts with roles, signed in by the owner (2026-11-30)
 import image_gen      # tạo ảnh bằng gói ChatGPT (OAuth) - Codex Responses + tool image_generation
 import media_gc       # dọn vùng cache media (attachments/ + inbox/) theo hạn tuổi + trần dung lượng
 import inbox         # hòm thư: mọi kết quả chạy nền để lại một mẩu thư bền ở server
@@ -477,6 +478,19 @@ async def _auth_guard(request: Request, call_next):
                                      "setup_required": not cfgmod.auth_enabled()},
                                     status_code=401)
         elif not public:
+            # Team members (team_members.py, 2026-11-30): a member session opens only what its role allows.
+            _tok = request.cookies.get("javis_session", "")
+            _is_member, _member = team_members.member_for_session(_tok)
+            if _is_member:
+                if _member is None:   # account deleted or locked since this sign-in
+                    cfgmod.drop_session(_tok)
+                    return JSONResponse({"error": "unauthorized", "auth_required": True}, status_code=401)
+                if not team_members.allowed(_member["role"], request.method, path):
+                    return JSONResponse({"error": "forbidden", "member_role": _member["role"],
+                                         "detail": localefmt.chu("Vai trò của bạn không mở được mục này.",
+                                                                 "Your role cannot open this.")},
+                                        status_code=403)
+                team_members.CURRENT.set(_member)
             try:
                 # "last active" in the device list of Account > Security
                 cfgmod.touch_session(request.cookies.get("javis_session", ""), security_log.client_ip(request))
@@ -1815,7 +1829,7 @@ def _warm_bundle() -> None:
 
 
 @app.get("/")
-async def root():
+async def root(request: Request):
     html = (DASHBOARD_PATH / "index.html").read_text(encoding="utf-8")
     # Ép khoá cache của MỌI file .js/.css theo phiên bản app. Trước đây mỗi file có ?v=NN
     # gõ tay, và suốt hàng chục bản không ai nhớ tăng console.js?v=72 nên trình duyệt cứ
@@ -1866,6 +1880,13 @@ async def root():
            + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED)}, ensure_ascii=False)
            + "</script>\n</head>")
     html = html.replace("</head>", moc, 1)
+    # A team member's page knows its role before any script runs (dashboard/member-mode.js): the rail shows only the
+    # pages the role opens, and the chat and graph sockets, which a member cannot open, are never tried.
+    _is_member, _member = team_members.member_for_session(request.cookies.get("javis_session", ""))
+    if _member:
+        _who = json.dumps({"role": _member["role"], "username": _member["username"], "name": _member.get("name", "")},
+                          ensure_ascii=False).replace("<", "\\u003c")
+        html = html.replace("<head>", "<head>\n  <script>window.JavisMember=" + _who + ";</script>", 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
@@ -1978,7 +1999,18 @@ async def auth_status(request: Request):
     has_session = cfgmod.valid_session(request.cookies.get("javis_session", ""))
     # authed: có session thật; HOẶC bản local không bắt buộc login + chưa đặt mật khẩu (giữ UX cũ).
     authed = has_session or (not enabled and not require)
-    return {"needs_setup": not enabled, "auth_required": enabled or require,
+    _is_member, _member = (team_members.member_for_session(request.cookies.get("javis_session", ""))
+                           if has_session else (False, None))
+    if _is_member and _member is None:
+        authed = False   # the account was deleted or locked: back to the sign-in screen
+    if _member:
+        # A member sees their own name and role, nothing about the owner's 2FA or recovery codes.
+        return {"needs_setup": False, "auth_required": True, "require_login": require, "authed": True,
+                "setup_locked": False, "totp_enabled": False, "totp_broken": False, "totp_recovery_left": None,
+                "totp_suggested": False, "username": _member["username"], "display_name": _member.get("name", ""),
+                "role": _member["role"], "member_id": _member["id"]}
+    return {"role": team_members.OWNER if authed else "",
+            "needs_setup": not enabled, "auth_required": enabled or require,
             "require_login": require, "authed": authed,
             # The password is gone but an owner had one: the account form is shut here (see auth_setup), so the
             # dashboard shows the sign-in page with the way back instead of a form that would only refuse.
@@ -2082,6 +2114,15 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
         cfg = cfgmod.read_settings()
     if not cfgmod.auth_enabled(cfg):
         return {"ok": True, "note": localefmt.chu("auth chưa bật", "auth is not enabled")}
+    if not cfgmod.username_matches(username, cfg):
+        # A team member (team_members.py). The owner's name is never a member's, so this cannot shadow the owner.
+        _member = team_members.authenticate(username, password)
+        if _member:
+            _LOGIN_FAILS.pop(ip, None)
+            keep = str(remember or "").strip().lower() not in ("0", "false", "no", "off")
+            _tok = _new_login_session(request, _member["username"], "member:" + _member["role"], keep)
+            team_members.tag_session(_tok, _member["id"])
+            return _session_cookie(JSONResponse({"ok": True, "role": _member["role"]}), _tok, request, remember=keep)
     if not cfgmod.username_matches(username, cfg) or not cfgmod.verify_password(password, cfg):
         _sec(request, "login_fail", user=username,
              detail="unknown username" if not cfgmod.username_matches(username, cfg) else "wrong password")
@@ -2373,6 +2414,85 @@ async def auth_logout(request: Request):
     resp = JSONResponse({"ok": True})
     resp.delete_cookie("javis_session", path="/")
     return resp
+
+
+# ---- Team members (team_members.py, 2026-11-30) ----
+# /auth/members* is the owner's: _auth_guard turns every member away from /auth except /auth/me and /auth/logout.
+def _member_error(e: "team_members.MemberError"):
+    return JSONResponse({"ok": False, "error": localefmt.chu(e.vi, e.en)}, status_code=400)
+
+
+@app.get("/auth/members")
+async def auth_members_list():
+    online = {}
+    for tok, meta in list(cfgmod.SESSION_META.items()):
+        mid = (meta or {}).get("member")
+        if mid and cfgmod.valid_session(tok):
+            online[mid] = max(online.get(mid, 0.0), float((meta or {}).get("last") or 0))
+    items = [{**m, "last_seen": online.get(m["id"], 0.0), "signed_in": m["id"] in online}
+             for m in team_members.list_members()]
+    return {"members": items, "roles": list(team_members.ROLES), "enabled": cfgmod.auth_enabled()}
+
+
+@app.post("/auth/members")
+async def auth_members_create(request: Request, payload: dict = Body(...)):
+    if not cfgmod.auth_enabled():
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Đặt mật khẩu cho tài khoản chủ trước khi thêm thành viên.",
+            "Set a password on the owner account before adding members.")}, status_code=400)
+    try:
+        m = team_members.create_member(payload.get("username"), payload.get("password"), payload.get("role"),
+                                       payload.get("name") or "")
+    except team_members.MemberError as e:
+        return _member_error(e)
+    _sec(request, "member_created", user=m["username"], detail=m["role"])
+    return {"ok": True, "member": m}
+
+
+@app.post("/auth/members/{member_id}")
+async def auth_members_update(request: Request, member_id: str, payload: dict = Body(...)):
+    try:
+        m = team_members.update_member(member_id, role=payload.get("role"), disabled=payload.get("disabled"),
+                                       password=payload.get("password"), name=payload.get("name"))
+    except team_members.MemberError as e:
+        return _member_error(e)
+    changed = ",".join(k for k in ("role", "disabled", "password", "name") if payload.get(k) not in (None, ""))
+    _sec(request, "member_updated", user=m["username"], detail=changed)
+    return {"ok": True, "member": m}
+
+
+@app.delete("/auth/members/{member_id}")
+async def auth_members_delete(request: Request, member_id: str):
+    m = team_members.get(member_id)
+    if not team_members.delete_member(member_id):
+        return JSONResponse({"ok": False, "error": localefmt.chu("Không tìm thấy thành viên", "Member not found")},
+                            status_code=404)
+    _sec(request, "member_deleted", user=(m or {}).get("username", ""))
+    return {"ok": True}
+
+
+@app.get("/auth/me")
+async def auth_me():
+    m = team_members.CURRENT.get()
+    if m:
+        return {"role": m["role"], "username": m["username"], "name": m.get("name", ""), "id": m["id"]}
+    return {"role": team_members.OWNER, "username": (cfgmod.read_settings().get("auth") or {}).get("username", "")}
+
+
+@app.post("/auth/me/password")
+async def auth_me_password(request: Request, payload: dict = Body(...)):
+    """A member changes their own password. The owner keeps using Account > Security for theirs."""
+    m = team_members.CURRENT.get()
+    if not m:
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Chủ đổi mật khẩu ở Tài khoản > Bảo mật.", "The owner changes their password in Account > Security.")},
+            status_code=400)
+    try:
+        team_members.change_own_password(m["id"], payload.get("current"), payload.get("new"))
+    except team_members.MemberError as e:
+        return _member_error(e)
+    _sec(request, "member_password_changed", user=m["username"])
+    return {"ok": True}
 
 
 # One list for every local-request check (bot_shield.BotShield exempts local tools the same way).
@@ -12070,6 +12190,8 @@ def _files_ceiling(brain: str) -> Path:
                 ceil = cand.resolve()
     elif not cfgmod.require_login():
         ceil = Path(broot.anchor or broot)      # localhost = chủ máy → tới ổ đĩa
+    if team_members.CURRENT.get() is not None:
+        ceil = broot                            # a team member never browses past the brain (team_members.py)
     if ceil is None:
         ceil = broot                            # public / cấu hình lạ → khoá brain
     try:
@@ -21508,6 +21630,9 @@ async def voice_live_ws(ws: WebSocket, session_id: str = Query(""), brain: str =
     if cfgmod.gate_active() and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
         await ws.close(code=1008)
         return
+    if team_members.member_for_session(ws.cookies.get("javis_session", ""))[0]:
+        await ws.close(code=1008)   # owner only: members have no chat, terminal or call (team_members.py)
+        return
     await ws.accept()
     # False once the call has ended (hang-up, silence, a dropped line). From then on nothing is sent on the socket:
     # a handoff still running finishes on its own and posts its answer to the chat (issue 1315, `_voice_after_call`).
@@ -22267,6 +22392,9 @@ def _bao_lan_nhanh_bo_qua(vconf) -> bool:
 async def websocket_endpoint(ws: WebSocket):
     if cfgmod.gate_active() and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
         await ws.close(code=1008)
+        return
+    if team_members.member_for_session(ws.cookies.get("javis_session", ""))[0]:
+        await ws.close(code=1008)   # owner only: members have no chat, terminal or call (team_members.py)
         return
     await ws.accept()
     await _chat_socket(ws)
@@ -25262,6 +25390,9 @@ async def terminal_ws(ws: WebSocket, session: str = Query(""), brain: str = Quer
                       cols: int = Query(80), rows: int = Query(24)):
     if cfgmod.gate_active() and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
         await ws.close(code=1008)
+        return
+    if team_members.member_for_session(ws.cookies.get("javis_session", ""))[0]:
+        await ws.close(code=1008)   # owner only: members have no chat, terminal or call (team_members.py)
         return
     await ws.accept()
 

@@ -158,7 +158,22 @@
   // the rail with the Code group; its id still opens it.
   const RAIL_AN = new Set(["chatbots", "usage", "pet", "logs", "coding"]);
   // Trả về [{label, foot, items:[...]}], bỏ id không tồn tại. Mục nào chưa xếp nhóm → dồn vào "Khác".
+  // Team members (2026-11-30, server/team_members.py): the pages each role opens, kept in step with PAGES there. The
+  // server sets window.JavisMember in the page itself for a member session; the owner never has it. The server refuses
+  // everything else anyway; this only keeps the screen from offering doors that answer 403.
+  const MEMBER_PAGES = {
+    manager: ["conversations", "tasks", "files", "skills", "account"],
+    staff: ["conversations", "tasks", "files", "account"],
+    viewer: ["conversations", "tasks", "files", "account"],
+  };
+  function memberPages() { return MEMBER_PAGES[(window.JavisMember || {}).role] || ["account"]; }
+  // The page a member lands on when `id` is asked for: `id` when their role opens it, else their first page.
+  function memberPageFor(id) { const list = memberPages(); return list.includes(id) ? id : list[0]; }
   function railGroups() {
+    if (window.JavisMember) {
+      return [{ label: "solo:member", icon: "", foot: false, solo: true,
+        items: memberPages().map(id => RAIL_BY_ID[id]).filter(Boolean) }];
+    }
     const seen = new Set(RAIL_TOP);
     const top = RAIL_TOP.map(id => RAIL_BY_ID[id]).filter(Boolean);
     const groups = RAIL_GROUPS.map(g => {
@@ -424,6 +439,8 @@
     navigateTo(id, true);
   }
   function navigateTo(id) {
+    // A team member never lands on a page their role cannot open (team-members.js).
+    if (window.JavisMember) id = memberPageFor(id);
     // Trang Chatbot là TAB của trang Hội thoại từ 0.61.0: nhớ tab rồi đi tới trang đó.
     if (id === "chatbots") {
       if (window.JavisConversations && window.JavisConversations.chonTab) window.JavisConversations.chonTab("bot", true);
@@ -633,6 +650,8 @@
     workspace: ["congviec"], teams: ["congviec", "teams"], packs: ["packs"], plugins: ["packs"], mcp: ["packs"],
     conversations: ["hoithoai"], chatbots: ["hoithoai"], usage: ["usage"], webhooks: ["webhooks"],
     tasks: ["nhiemvu"],
+    // 2026-11-30: the Members tab (owner) and a member's own Account page (team-members.js).
+    account: ["thanhvien"],
     // 2026-11-23: studio.js and workspace.js load with "congviec", so every page in STUDIO_PAGES waits for it too.
     skills: ["congviec"],
   };
@@ -7908,18 +7927,22 @@
 
   // ---- Trang Tài khoản: workspace + đăng nhập ----
   async function renderAccount(el) {
+    // Team members (2026-11-30): their own name, role, password and sign-out, nothing of the owner's account.
+    if (window.JavisMember && window.JavisTeamMembers) return window.JavisTeamMembers.renderMemberAccount(el);
     el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
     const s = await freshSettings();
     const auth = s.auth || {};
     // 2026-11-09 (owner): Security has its own tab: account state, 2FA, devices signed in, sign-in history.
     let acTab = "account";
-    try { if (localStorage.getItem(AC_TAB_KEY) === "security") acTab = "security"; } catch (e) {}
+    try { const k = localStorage.getItem(AC_TAB_KEY); if (k === "security" || k === "members") acTab = k; } catch (e) {}
     el.innerHTML = `
       <div class="ach ac-page">
       <div class="ach-tabs tabs-top" role="tablist" aria-label="${esc(t("page.account.label"))}">
         <button type="button" role="tab" data-ac-tab="account" aria-controls="acPanelAccount" aria-selected="${acTab === "account"}" tabindex="${acTab === "account" ? 0 : -1}">${ic("user")}<span>${esc(t("sec.tab_account"))}</span></button>
         <button type="button" role="tab" data-ac-tab="security" aria-controls="acPanelSecurity" aria-selected="${acTab === "security"}" tabindex="${acTab === "security" ? 0 : -1}">${ic("shield")}<span>${esc(t("sec.tab_security"))}</span><i class="ach-dot" id="secTabDot" aria-hidden="true"></i></button>
+        <button type="button" role="tab" data-ac-tab="members" aria-controls="acPanelMembers" aria-selected="${acTab === "members"}" tabindex="${acTab === "members" ? 0 : -1}">${ic("users")}<span>${esc(t("tm.tab"))}</span></button>
       </div>
+      <div id="acPanelMembers" role="tabpanel" ${acTab === "members" ? "" : "hidden"}></div>
       <div id="acPanelAccount" role="tabpanel" ${acTab === "account" ? "" : "hidden"}>
       <div class="cview-section">
         <h3>Workspace</h3>
@@ -7992,10 +8015,13 @@
         });
         document.getElementById("acPanelAccount").hidden = key !== "account";
         document.getElementById("acPanelSecurity").hidden = key !== "security";
+        document.getElementById("acPanelMembers").hidden = key !== "members";
         if (key === "security") renderSecurity();
+        if (key === "members" && window.JavisTeamMembers) window.JavisTeamMembers.renderOwnerPanel(document.getElementById("acPanelMembers"));
       };
     });
     renderSecurity();
+    if (acTab === "members" && window.JavisTeamMembers) window.JavisTeamMembers.renderOwnerPanel(document.getElementById("acPanelMembers"));
     renderForgot(document.getElementById("acForgot"));
     const wsStatus = document.getElementById("acWsStatus");
     document.getElementById("acWsSave").onclick = async () => {
@@ -11565,6 +11591,11 @@
       } catch (e) {}
     };
     window.addEventListener("hashchange", runDeepLink);
+    // A team member opens on the first page their role has: the brain graph (home) needs a socket they cannot open.
+    if (window.JavisMember) {
+      graphEnabled = false;
+      try { Alpine.store("nav").go(memberPageFor("home")); } catch (e) {}
+    }
 
     freshSettings().then(async s => {
       // Máy này CHƯA chọn ngôn ngữ (i18n đang đoán theo trình duyệt): ngôn ngữ đã lưu trên
@@ -11611,7 +11642,7 @@
           wrap.hidden = false;
         }
       } catch (e) { /* thiếu ô thì rail vẫn sống */ }
-      graphEnabled = !(s.dashboard && s.dashboard.graph_enabled === false);
+      graphEnabled = !window.JavisMember && !(s.dashboard && s.dashboard.graph_enabled === false);
       recomputeGraph();
       // Deep link the tab was opened with (#open=, #cs=, #p=): see runDeepLink above.
       runDeepLink();
