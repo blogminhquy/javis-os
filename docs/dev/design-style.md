@@ -202,8 +202,9 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
     và nghiêng nằm trong T ("in đậm in nghiêng ở điện thoại cũng cho gộp luôn vào dropdown T"); ba kiểu danh sách là một
     dropdown ("gạch đầu dòng, danh sách số, checkbox thành 1 dropdown"); menu của ba nút này bật lên ngay trên bàn phím;
     nút OK nền cam đặc, lưu và ẩn bàn phím ("nút xong đổi thành nút OK với nhìn nó nổi hơn một chút");
-  - **bôi đen chữ thì hiện thanh nhỏ ngay dưới chỗ bôi:** đậm, nghiêng, link, H1, H2, H3, văn bản thường ("sẽ rất tiện khi
-    viết"). Đặt dưới chứ không trên: menu chép/dán của điện thoại nằm ở trên;
+  - **bôi đen chữ thì hiện thanh nhỏ sát chỗ bôi** ("sẽ rất tiện khi viết"), làm theo ảnh mẫu chủ gửi ("khi bôi đen thì
+    kiểu này nhé em"): chỉ icon, đậm, nghiêng, H1, H2, trích dẫn, gạch đầu dòng, danh sách số. Máy tính: ngay trên chỗ bôi
+    như ảnh mẫu; điện thoại: ngay dưới, vì menu chép/dán của điện thoại nằm ở trên;
   - **đo theo bề rộng của chính thanh** (container query), không theo cửa sổ: trình sửa nằm trong cột chat hẹp giữa một màn
     rộng vẫn gọn một hàng.
 - **Việc bị chặn vì sẽ mất dữ liệu thì hỏi ngay tại dòng đó,** hai nút: giữ lại, hoặc vẫn làm (đỏ, nói rõ mất gì). Không
@@ -437,4 +438,5 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
   - "phần gạch đầu dòng, danh sách số, checkbox thành 1 dropdown";
   - "in đậm in nghiêng ở điện thoại cũng cho gộp luôn vào dropdown T luôn cho gọn, nút xong đổi thành nút OK";
   - "Chia sẻ để ngoài, làm chung đợt này luôn";
-  - "khi bôi đen text sẽ hiện một số định dạng như đậm nghiêng hay là h1 h2 p ... nhỏ ở ngay dưới chỗ bôi".
+  - "khi bôi đen text sẽ hiện một số định dạng như đậm nghiêng hay là h1 h2 p ... nhỏ ở ngay dưới chỗ bôi", rồi gửi ảnh
+    mẫu "khi bôi đen thì kiểu này nhé em" (đậm, nghiêng, H1, H2, trích dẫn, hai kiểu danh sách, nằm trên chỗ bôi).

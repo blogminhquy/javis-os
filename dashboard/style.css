@@ -3479,8 +3479,6 @@ body.ne-full-on .cview { z-index: 250; }
 .eb-dd .eb-chev .ic { width: 13px; height: 13px; }
 .eb-dd-block .eb-dd-lb { min-width: 66px; text-align: left; }
 .eb-dd-t { display: none; }
-.eb-fmt .eb-tx.b { font-weight: 800; font-size: 15px; }
-.eb-fmt .eb-tx.i { font: italic 500 16px Georgia, 'Times New Roman', serif; }
 .eb-vsep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; flex: none; }
 .eb-mic-slot { display: inline-flex; flex: none; }
 .eb-tip { margin-left: auto; padding-left: 10px; font-size: 12px; line-height: 1.2; color: var(--text3); white-space: nowrap; overflow: hidden;
@@ -3536,8 +3534,8 @@ body.ne-full-on .cview { z-index: 250; }
 .eb-mrow-b { display: flex; align-items: center; justify-content: center; gap: 8px; height: 46px; border: 0; border-radius: 10px;
   background: var(--surface-2); color: var(--text); font: 500 15px var(--font); cursor: pointer; }
 .eb-mrow-b:hover { background: var(--accent-wash-2); }
-.eb-mrow-ic.b { font-weight: 800; font-size: 19px; }
-.eb-mrow-ic.i { font: italic 500 20px Georgia, 'Times New Roman', serif; }
+.eb-mrow-ic { display: inline-flex; }
+.eb-mrow-ic .ic { width: 20px; height: 20px; }
 .eb-confirm { padding: 8px 10px; font-size: 13.5px; }
 .eb-confirm-q { color: var(--red); font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
 .eb-confirm-r { display: flex; gap: 6px; justify-content: flex-end; }
@@ -3572,18 +3570,16 @@ body.ne-full-on .cview { z-index: 250; }
 .eb-row .eb-mi-ic .ic { width: 20px; height: 20px; }
 .eb-confirm.in-sheet { padding: 10px 8px; font-size: 16px; }
 .eb-confirm.in-sheet .eb-btn { padding: 11px 18px; font-size: 16px; }
-/* Thanh nhỏ ngay dưới chữ đang bôi đen (chủ repo 30/11/2026): đậm, nghiêng, link, H1, H2, H3, văn bản thường. */
+/* Thanh nhỏ khi bôi đen chữ (chủ repo 30/11/2026, theo ảnh mẫu): đậm, nghiêng, H1, H2, trích dẫn, gạch đầu dòng, danh
+   sách số. Máy tính: ngay trên chỗ bôi; điện thoại: ngay dưới (menu chép/dán của máy nằm ở trên). */
 .eb-bubble { position: fixed; z-index: 3150; display: flex; align-items: center; gap: 1px; padding: 4px; background: var(--bg2);
   border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-2); }
 .eb-bubble[hidden] { display: none; }
-.eb-bb { min-width: 32px; height: 32px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--text2);
+.eb-bb { min-width: 34px; height: 34px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--text2);
   font: 600 13px var(--font); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .eb-bb:hover { background: var(--surface-2); color: var(--text); }
 .eb-bb.on { background: var(--accent-wash-2); color: var(--accent); }
-.eb-bb.b { font-weight: 800; font-size: 15px; }
-.eb-bb.i { font: italic 500 16px Georgia, 'Times New Roman', serif; }
-.eb-bb .ic { width: 16px; height: 16px; }
-.eb-bubble .eb-vsep { margin: 0 3px; }
+.eb-bb .ic { width: 18px; height: 18px; }
 /* ---- Điện thoại (cùng mốc 860px với mobile-chat.js) ----
    Thanh trên một hàng: Lùi, tên file, (mic của .txt), ⋯, Đóng. Sửa/Nguồn, Chia sẻ, Tiến, Phóng to vào khay ⋯ (đã toàn
    màn). Thanh định dạng ẩn lúc đọc, hiện ở đáy trình sửa lúc gõ; body.kb-open đặt trình sửa vừa phần màn hình bàn phím

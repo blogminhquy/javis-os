@@ -173,7 +173,7 @@
       var b = D.createElement("button");
       b.type = "button";
       b.className = "eb-mrow-b";
-      b.innerHTML = '<span class="eb-mrow-ic ' + esc(it.cls || "") + '">' + esc(it.text || "") + "</span><span>" + esc(it.label) + "</span>";
+      b.innerHTML = '<span class="eb-mrow-ic">' + (it.icon ? ic(it.icon) : esc(it.text || "")) + "</span><span>" + esc(it.label) + "</span>";
       b.title = it.label + (it.key ? " (" + it.key + ")" : "");
       b.addEventListener("mousedown", function (e) { e.preventDefault(); });
       b.onclick = function () { closeLayer(); if (it.run) it.run(); };
@@ -436,10 +436,12 @@
       host.appendChild(b);
       return b;
     }
-    function btn(id, cls) {
+    // `icon` overrides the command's own button face (bold and italic use the Lucide glyphs, like the selection bar).
+    function btn(id, cls, icon) {
       var c = cmdOf(id);
       var label = labelOf(id), k = keyOf(id);
-      var b = iconButton(c && c.btn && c.btn.icon ? ic(c.btn.icon) : "<span>" + esc(c && c.btn ? c.btn.text : id) + "</span>", label + (k ? " (" + k + ")" : ""),
+      var face = icon ? ic(icon) : (c && c.btn && c.btn.icon ? ic(c.btn.icon) : "<span>" + esc(c && c.btn ? c.btn.text : id) + "</span>");
+      var b = iconButton(face, label + (k ? " (" + k + ")" : ""),
         function () { run(id); }, cls);
       b.setAttribute("aria-label", label);
       b.addEventListener("mousedown", function (e) { e.preventDefault(); });
@@ -456,8 +458,8 @@
         // nghiêng ở điện thoại cũng cho gộp luôn vào dropdown T").
         if (isPhone()) {
           list.push({ row: [
-            { text: "B", cls: "b", label: labelOf("bold"), run: function () { run("bold"); } },
-            { text: "I", cls: "i", label: labelOf("italic"), run: function () { run("italic"); } }] });
+            { icon: "bold", label: labelOf("bold"), run: function () { run("bold"); } },
+            { icon: "italic", label: labelOf("italic"), run: function () { run("italic"); } }] });
           list.push({ sep: true });
         }
         cur = blockAt(ctx) || cur;
@@ -469,8 +471,8 @@
         return list;
       });
     sep("eb-desk");
-    btn("bold", "eb-desk eb-tx b");
-    btn("italic", "eb-desk eb-tx i");
+    btn("bold", "eb-desk", "bold");
+    btn("italic", "eb-desk", "italic");
     btn("link", "eb-link");
     sep("eb-desk");
     dropdown("eb-dd-list", ic("list"), t("ebar.list"), function () { return [item("ul"), item("ol"), item("task")]; });
@@ -561,12 +563,15 @@
     };
   }
 
-  // ------------------------------------------------------------------ bar under a text selection
+  // ------------------------------------------------------------------ bar at a text selection
   // Owner 30/11/2026: "khi bôi đen text sẽ hiện một số định dạng như đậm nghiêng hay là h1 h2 p ... nhỏ ở ngay dưới chỗ
-  // bôi thì sẽ rất tiện khi viết". Rendered (Edit) view only: a textarea has no selection rectangle to sit under.
-  // Below the selection, not above: iOS and Android put their own copy/paste menu above it.
+  // bôi thì sẽ rất tiện khi viết", then a picture of the one wanted ("khi bôi đen thì kiểu này nhé em"): icons for
+  // bold, italic, heading 1, heading 2, quote, bulleted list, numbered list, sitting just above the selection.
+  // On a phone it sits below instead: iOS and Android draw their own copy/paste menu above a selection.
+  // Rendered (Edit) view only: a textarea has no selection rectangle to sit next to.
   var bubble = null, bubbleCtx = null, bubbleTimer = 0, pointerDown = false;
-  var BUBBLE = [["bold", "B", "b"], ["italic", "I", "i"], ["link"], ["|"], ["h1", "H1"], ["h2", "H2"], ["h3", "H3"], ["p", "P"]];
+  var BUBBLE = [["bold", "bold"], ["italic", "italic"], ["h1", "heading-1"], ["h2", "heading-2"], ["quote", "quote"],
+    ["ul", "list"], ["ol", "list-ordered"]];
   function hideBubble() { if (bubble) { bubble.hidden = true; } bubbleCtx = null; }
   function ensureBubble() {
     if (bubble) return bubble;
@@ -576,13 +581,12 @@
     bubble.setAttribute("aria-label", t("ebar.format"));
     bubble.hidden = true;
     BUBBLE.forEach(function (d) {
-      if (d[0] === "|") { var s = D.createElement("span"); s.className = "eb-vsep"; bubble.appendChild(s); return; }
       var b = D.createElement("button");
       b.type = "button";
       b.dataset.cmd = d[0];
-      b.className = "eb-bb" + (d[2] ? " " + d[2] : "");
-      b.innerHTML = d[1] ? esc(d[1]) : ic(d[0]);
-      var lb = d[0] === "p" ? t("ecmd.p") : labelOf(d[0]), k = keyOf(d[0]);
+      b.className = "eb-bb";
+      b.innerHTML = ic(d[1]);
+      var lb = labelOf(d[0]), k = keyOf(d[0]);
       b.title = lb + (k ? " (" + k + ")" : "");
       b.setAttribute("aria-label", lb);
       b.addEventListener("mousedown", function (e) { e.preventDefault(); });
@@ -623,17 +627,25 @@
       var id = x.dataset.cmd, on = false;
       try {
         if (id === "bold" || id === "italic") on = D.queryCommandState(id);
-        else if (id === "h1" || id === "h2" || id === "h3") on = block === id.toUpperCase();
-        else if (id === "p") on = block === "P";
+        else if (id === "h1" || id === "h2") on = block === id.toUpperCase();
+        else if (id === "quote") on = block === "BLOCKQUOTE";
+        else if (id === "ul") on = D.queryCommandState("insertUnorderedList");
+        else if (id === "ol") on = D.queryCommandState("insertOrderedList");
       } catch (e) {}
       x.classList.toggle("on", !!on);
     });
     b.hidden = false;
     var w = b.offsetWidth, h = b.offsetHeight;
     var vw = W.innerWidth, vh = (W.visualViewport && W.visualViewport.height) || W.innerHeight;
-    var bottom = Math.max(r.bottom, first.bottom);
-    var top = bottom + (isPhone() ? 30 : 10);          // clear of the phone's selection handles
-    if (top + h > vh - 8) top = Math.min(first.top, r.top) - h - 10;
+    var bottom = Math.max(r.bottom, first.bottom), upper = Math.min(first.top, r.top);
+    var top;
+    if (isPhone()) {
+      top = bottom + 30;                               // under the selection, clear of its handles
+      if (top + h > vh - 8) top = upper - h - 10;
+    } else {
+      top = upper - h - 8;                             // just above, as in the owner's picture
+      if (top < 8) top = bottom + 10;
+    }
     var mid = (Math.min(first.left, r.left) + Math.max(first.right, r.right)) / 2;
     // Kept inside the editor's own column when it fits there, so it does not spill over the file tree or the chat.
     var box = v.wys.getBoundingClientRect();

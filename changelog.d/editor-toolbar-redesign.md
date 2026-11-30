@@ -9,7 +9,7 @@ title: File editor toolbar: one row, a More menu, a keyboard bar on phones and a
 - **Định dạng gọn bằng dropdown:** Văn bản và Tiêu đề 1-3, kiểu danh sách, đồ chèn thêm; Đậm, Nghiêng, Link vẫn ở ngoài trên máy tính. Khung sửa nằm trong cột chat hẹp cũng không còn rớt nút xuống hai hàng.
 
 ### Thêm mới
-- **Trên điện thoại, thanh định dạng chỉ hiện lúc gõ và nằm sát trên bàn phím:** T (đậm, nghiêng, tiêu đề), Danh sách, Link, Chèn, Mic và nút OK để lưu, ẩn bàn phím. Nút ⋯ mở khay từ dưới lên. Bôi đen chữ thì hiện ngay bên dưới một thanh nhỏ: đậm, nghiêng, link, H1, H2, H3, văn bản thường.
+- **Trên điện thoại, thanh định dạng chỉ hiện lúc gõ và nằm sát trên bàn phím:** T (đậm, nghiêng, tiêu đề), Danh sách, Link, Chèn, Mic và nút OK để lưu, ẩn bàn phím. Nút ⋯ mở khay từ dưới lên. Bôi đen chữ thì hiện một thanh nhỏ ngay sát chỗ bôi: đậm, nghiêng, H1, H2, trích dẫn, gạch đầu dòng, danh sách số.
 
 ## en
 ### Improved
@@ -18,4 +18,4 @@ title: File editor toolbar: one row, a More menu, a keyboard bar on phones and a
 - **Formatting uses dropdowns:** text and headings 1-3, list type, things to insert; Bold, Italic and Link stay on the bar on a computer. An editor in a narrow chat column no longer wraps its buttons onto two rows.
 
 ### Added
-- **On a phone the format bar only shows while typing, right on the keyboard:** T (bold, italic, headings), lists, link, insert, mic and OK to save and hide the keyboard. The ⋯ button opens a sheet from the bottom. Selecting text shows a small bar right under it: bold, italic, link, H1, H2, H3, normal text.
+- **On a phone the format bar only shows while typing, right on the keyboard:** T (bold, italic, headings), lists, link, insert, mic and OK to save and hide the keyboard. The ⋯ button opens a sheet from the bottom. Selecting text shows a small bar right next to it: bold, italic, H1, H2, quote, bulleted list, numbered list.

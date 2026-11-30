@@ -60,7 +60,7 @@ check("paragraph styles: normal text, H1, H2, H3, quote",
 check("on a phone bold and italic sit at the top of the T dropdown",
   /if \(isPhone\(\)\) \{\s*list\.push\(\{ row: \[[\s\S]{0,120}"bold"[\s\S]{0,160}"italic"/.test(EB));
 check("on a computer bold and italic stay as buttons (hidden on a phone only)",
-  /btn\("bold", "eb-desk[^"]*"\)/.test(EB) && /btn\("italic", "eb-desk[^"]*"\)/.test(EB));
+  /btn\("bold", "eb-desk", "bold"\)/.test(EB) && /btn\("italic", "eb-desk", "italic"\)/.test(EB));
 check("the phone's dropdowns pop up over the keyboard bar, with big rows measured before placing",
   /popupOnPhone: true, up: phone, big: phone/.test(EB) && /if \(o\.big\) el\.classList\.add\("big"\);[^\n]*\n\s*\}?[\s\S]{0,200}place\(el, anchor, o\)/.test(EB));
 check("a confirm question is asked inside the menu (Delete), not with confirm()",
@@ -68,11 +68,17 @@ check("a confirm question is asked inside the menu (Delete), not with confirm()"
 check("Esc closes an open menu and nothing else (the editors close the file on Esc)",
   /e\.key === "Escape"\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); closeLayer\(\);/.test(EB));
 
-// ---- 3. The bar under a selection ----
-check("selection bar: bold, italic, link, H1, H2, H3, normal text",
-  /var BUBBLE = \[\["bold", "B", "b"\], \["italic", "I", "i"\], \["link"\], \["\|"\], \["h1", "H1"\], \["h2", "H2"\], \["h3", "H3"\], \["p", "P"\]\];/.test(EB));
-check("it sits under the selection (the phone's copy/paste menu is above), further down on a phone for the handles",
-  /var top = bottom \+ \(isPhone\(\) \? 30 : 10\);/.test(EB));
+// ---- 3. The bar at a selection (owner's picture, 30/11/2026: "khi bôi đen thì kiểu này nhé em") ----
+check("selection bar: bold, italic, H1, H2, quote, bulleted list, numbered list, as icons",
+  /var BUBBLE = \[\["bold", "bold"\], \["italic", "italic"\], \["h1", "heading-1"\], \["h2", "heading-2"\], \["quote", "quote"\],\s*\["ul", "list"\], \["ol", "list-ordered"\]\];/.test(EB)
+  && /b\.innerHTML = ic\(d\[1\]\);/.test(EB));
+const vendor = read("dashboard/vendor/lucide-icons.js"), manifest = read("dashboard/icons.manifest.json");
+for (const n of ["bold", "italic", "heading-1", "heading-2", "quote", "list", "list-ordered"])
+  check("icon '" + n + "' is vendored and in the manifest", vendor.indexOf('"' + n + '"') >= 0 && manifest.indexOf('"' + n + '"') >= 0);
+check("on a computer it sits just above the selection, as in the picture",
+  /top = upper - h - 8;\s*\/\/ just above/.test(EB));
+check("on a phone it sits below (the phone's copy/paste menu is above), clear of the selection handles",
+  /if \(isPhone\(\)\) \{\s*top = bottom \+ 30;/.test(EB));
 check("rendered view only: a textarea has no selection rectangle", /v\.ctx\.mode\(\) !== "wys"/.test(EB));
 check("both editors register their rendered view", /window\.JavisEditorBar\.selectionBar\(ctx\.wys, ctx\)/.test(CON));
 
