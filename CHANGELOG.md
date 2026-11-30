@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.671.4] - 2026-11-30
+### Cải thiện
+- **Dòng trạng thái trên cùng giữ tin mới nhất tới khi bạn thấy.** Tin chỉ đếm ngược khi bạn đang xem: đến lúc bạn ở tab khác thì chờ, quay lại mới đếm rồi ẩn. Mở app là tin mới nhất bạn chưa thấy nằm sẵn trên dòng, tới khi đọc hoặc bấm X. Tin đã thấy (đủ thời gian trên màn, bấm X, bấm vào, hoặc mở chuông) không hiện lại nữa.
+- **Ba tab Lịch sử, Công việc, Cài đặt của trang Cộng sự chỉ còn biểu tượng trên máy tính**, như trên điện thoại. Tab đang chọn hiện thêm tên.
+- **Tab Công việc bỏ nút "Giao việc".** Giao việc ngay trong khung chat.
+### Sửa lỗi
+- **Menu lọc của chuông không còn bị cắt.** Khi danh sách ngắn, menu cuộn được tới mục cuối và rộng bằng khung chuông.
+- **Con trỏ không còn trông như dính vào tên agent hay skill vừa chọn.** Phần tô màu lệnh trong ô chat vẽ chữ giống hệt ô nhập trên mọi máy.
+
 ## [0.671.3] - 2026-11-30
 ### Sửa lỗi
 - **Máy Windows đăng nhập Claude Code được trở lại.** Bấm **Kết nối Claude** không còn báo "Máy này không chạy được bước lấy token tự động": trên Windows nút này đăng nhập claude.ai đầy đủ, tài khoản phụ cũng vậy. Token dự phòng vẫn dán được bằng nút **Dán token**.
