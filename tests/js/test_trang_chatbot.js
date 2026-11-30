@@ -321,8 +321,10 @@ check("dấu hiệu kênh giữ MÀU thương hiệu, không theo màu chữ nh�
   /#229ED9/.test(ICONS) && /#0068FF/.test(ICONS));
 check("Telegram là máy bay giấy trắng trên nền xanh",
   /rect width="24" height="24" rx="7" fill="#229ED9"/.test(ICONS) && /fill="#fff"/.test(ICONS));
-check("Zalo là chữ Z trắng trong bong bóng trò chuyện xanh",
-  /zalo:[\s\S]{0,400}fill="#0068FF"[\s\S]{0,600}M8\.5 7\.9h7\.05/.test(ICONS));
+// 2026-11-30 (owner: "logo zalo đúng logo đi em, nhìn bị lẫn lộn quá"): the hand-drawn Z bubble read as Messenger.
+check("Zalo là logo thật (file logos/zalo.png) trên ô trắng bo góc, không còn chữ Z vẽ tay",
+  /zalo:[\s\S]{0,200}mau: "#0068FF"[\s\S]{0,300}<rect width="24" height="24" rx="6" fill="#fff"\/>[\s\S]{0,80}href="\/static\/logos\/zalo\.png"/.test(ICONS)
+  && !/M8\.5 7\.9h7\.05/.test(ICONS));
 check("kênh lạ trả rỗng chứ không vẽ dấu hỏi", /if \(!k\) return "";/.test(ICONS));
 
 // 0.61.0: bot TRỎ tới tài khoản kênh (một bot trực được nhiều tài khoản), kênh không còn là

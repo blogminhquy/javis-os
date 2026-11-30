@@ -85,6 +85,13 @@ check("Lan's chats in no project light 'Chưa xếp nhóm' in her history only",
       store.count_unread(brain=[KEY], project="none", channel="agent:lan") == 1
       and store.count_unread(brain=[KEY], project="none") == 0)
 
+store.archive(lan_b)
+lan = counts(channel="agent:lan")
+check("an archived chat leaves the count as it leaves the list; total_count keeps it for the delete question",
+      lan[village][0] == 1 and lan[village][2] == 4
+      and len(store.list_sessions(brain=[KEY], project=village, channel="agent:lan")) == 1, lan)
+store.archive(lan_b, False)
+
 r = c.get("/projects", params={"brain": B, "channel": "agent:lan", "bots": 1}).json()
 got = {p["id"]: p["session_count"] for p in r["projects"]}
 check("GET /projects?channel=agent:lan counts that history", got == {village: 2, site: 1}, r)
@@ -131,6 +138,8 @@ check("and says whose rules they are and where project facts go",
       "# Project of this chat: Site" in p_site and f'project="{site}"' in p_site and 'agent="lan"' in p_site)
 check("a chat in no project carries no project block",
       "SITE_RULE" not in p_loose and "# Project of this chat" not in p_loose)
+check("the assistant's own document guide yields to the project in a project chat",
+      "a document about that project goes to the project instead" in p_site)
 check("no session, no block (a turn before the chat is stored)", main._agent_project_block("lan", "") == "")
 store.set_project(loose, site)
 check("moving a chat into the project brings the block on its next turn",
@@ -161,6 +170,12 @@ check("the row menu offers 'Chuyển vào project' wherever projects are on",
       'if (projectsOn()) h2 += smItem("proj", "folder", "sess.move_to", { more: true });' in su)
 check("a new project from an assistant's history opens a chat with that assistant",
       "if (hamTaoMoi) hamTaoMoi();" in su)
+check("switching columns hides the other column's counts until this one's arrive",
+      "p.unread_count = 0; p.session_count = null;" in su and 'p.session_count == null ? "" : String(p.session_count)' in su)
+check("the chip's fallback load asks for the mounted column's counts",
+      'fetch("/projects?brain=" + encodeURIComponent(brain()) + chanQuery())' in su)
+check("an unsaved chat on the Partners page shows the assistant column's pick",
+      "var loc = partnersPageOnScreen() ? curProject() : mainProject();" in su)
 check("the Partners page sends the picked project with POST /sessions/new",
       "window.JavisProjects.forChannel(ch)" in ws and "project_id: pid" in ws)
 check("the Partners page bar shows the chat's project chip alone (it has its own paperclip)",

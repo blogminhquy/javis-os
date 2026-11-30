@@ -158,7 +158,7 @@ _chan = js[js.index("function chanQuery()"):]
 _chan = _chan[:_chan.index("\n  }\n")]
 check("giao diện: chỉ cột lịch sử và ô tìm của Agent xin gộp phiên bot (bots=1)",
       js.count('"&bots=1"') == 1 and '"&bots=1"' in _chan and 'indexOf("agent:") === 0' in _chan
-      and js.count("chanQuery()") == 4)
+      and js.count("chanQuery()") == 5)   # the definition, the list, the search, /projects, the chip's fallback load
 ws = (ROOT / "dashboard" / "workspace.js").read_text(encoding="utf-8")
 check("trang Cộng sự chọn phiên để mở tiếp KHÔNG xin gộp phiên bot", "&limit=1" in ws and "bots=" not in ws)
 import json  # noqa: E402

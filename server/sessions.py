@@ -1880,15 +1880,16 @@ class SessionStore:
                       also_channels: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """Projects with the chats and unread chats of one history column.
 
-        `session_count`: the chats of the project that history shows (archived ones included). Without `channel` that
-        is the Chat page's own list; with `channel` (+ `also_channels`) it is one assistant's history on the Partners
-        page (2026-11-30, owner: one assistant working on several projects). `total_count`: every chat of the project
-        on every channel, archived included, because deleting a project unlinks all of them.
+        `session_count`: the chats of the project that history lists once the project is picked (archived ones left
+        out, as the list leaves them out). Without `channel` that is the Chat page's own list; with `channel`
+        (+ `also_channels`) it is one assistant's history on the Partners page (2026-11-30, owner: one assistant working
+        on several projects). `total_count`: every chat of the project on every channel, archived included, because
+        deleting a project unlinks all of them.
         Unread counts use the same history's channel/archive rules and cover every page, minus `skip` (chats still
         running or open on screen, see _skip_sql).
         """
         where_sql, params = ("WHERE p.brain = ?", (brain,)) if brain else ("", ())
-        count_where, count_params = self._list_where(None, True, None, channel, also_channels, False)
+        count_where, count_params = self._list_where(None, False, None, channel, also_channels, False)
         unread_where, unread_params = self._list_where(None, False, None, channel, also_channels, False)
         # _list_where always holds a channel rule here; the fallback only keeps the SQL valid if that ever changes.
         count_where = count_where or "WHERE 1 = 1"

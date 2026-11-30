@@ -125,7 +125,7 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - vàng hổ phách: model dự phòng đang thay.
 - **Nền nhạt để tách nhóm:** "trắng tinh hết là dễ nhìn lẫn lộn" (04/11).
 - **Thẻ đặc, không trong suốt** (16/10).
-- **Logo hãng là logo thật,** nền trong suốt, to bằng logo bên cạnh, nhìn rõ cả khi giao diện tối.
+- **Logo hãng là logo thật,** nền trong suốt, to bằng logo bên cạnh, nhìn rõ cả khi giao diện tối. Logo nào file gốc có nền trắng (Zalo, 30/11: "logo zalo đúng logo đi em, nhìn bị lẫn lộn quá") thì đặt trên ô trắng bo góc như icon app, không vẽ tay một hình na ná.
 - **Mỗi bộ icon một tông màu.**
 
 ## 5. Bố cục và mật độ
@@ -165,6 +165,7 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   có đúng thanh project của trang Trò chuyện (cùng bảng chọn, cùng menu "...", cùng nút tạo), không dựng bản thứ hai.
   Mỗi cột nhớ project đang chọn riêng, số đếm là của chính danh sách đó; khung chat của cộng sự hiện chip project ở thanh
   trên, cạnh nút mở cột phải. Lịch sử của quy trình thì không có project.
+- **Tiêu đề nhóm trong danh sách không được giống một dòng mục** (30/11, bảng chọn kênh Chatbot: "không nhìn thấy đâu là tiêu đề kênh"). Tiêu đề là một dải nền nhạt có khoảng trống phía trên, tên đậm kèm số mục; ô tích "chọn cả nhóm" ở mép phải, còn ô tích của từng mục ở mép trái.
 - **Đặt chỗ theo việc:** thứ bấm nhiều ở trên, thứ nguy hiểm ở cuối. Khung viết bài, khung bình luận ghim ở chỗ dễ với.
 
 ## 6. Nút, icon, điều khiển

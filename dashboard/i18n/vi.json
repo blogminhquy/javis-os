@@ -5566,6 +5566,7 @@
   "ib.pk_manage": "Quản lý kênh",
   "ib.pk_clear": "Bỏ chọn",
   "ib.pk_done": "Xong",
+  "ib.pk_grp_all": "Chọn cả nhóm {channel}",
   "ib.empty_you": "Không có cuộc chat nào cần bạn. A.I. đang lo hết.",
   "ib.empty_ai": "A.I. chưa xử lý cuộc chat nào ở đây.",
   "ib.empty_owner": "Bạn chưa tự trả lời cuộc chat nào.",

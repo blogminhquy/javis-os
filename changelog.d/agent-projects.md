@@ -9,7 +9,7 @@ title: One assistant works on several projects
 
 ### Cải thiện
 - **Số đếm cạnh mỗi project là của đúng danh sách đang xem.** Trang Trò chuyện chỉ đếm chat của Javis, lịch sử cộng sự chỉ đếm chat của cộng sự đó. Mỗi nơi nhớ project đã chọn riêng.
-- **Nút mục lục ≡ của cộng sự trên điện thoại** nằm cùng hàng với tên cộng sự, không còn đè lên tin nhắn đầu.
+- **Dễ nhìn hơn.** Bảng chọn kênh ở trang Chatbot dùng đúng logo Zalo, mỗi kênh có dải tiêu đề riêng tách khỏi danh sách nick. Trên điện thoại, nút mục lục ≡ của cộng sự nằm cùng hàng với tên, không còn đè lên tin nhắn đầu.
 
 ## en
 ### Added
@@ -18,4 +18,4 @@ title: One assistant works on several projects
 
 ### Improved
 - **The count next to each project matches the list on screen.** The Chat page counts Javis's own chats, an assistant's history counts that assistant's chats. Each place remembers its own pick.
-- **An assistant's ≡ outline button on a phone** sits on the row with the assistant's name instead of over the first message.
+- **Easier to read.** The Chatbot channel picker shows the real Zalo logo, and each channel has its own title band set apart from its accounts. On a phone, an assistant's ≡ outline button sits on the row with its name instead of over the first message.

@@ -5566,6 +5566,7 @@
   "ib.pk_manage": "Manage channels",
   "ib.pk_clear": "Clear",
   "ib.pk_done": "Done",
+  "ib.pk_grp_all": "Pick all of {channel}",
   "ib.empty_you": "No chat needs you. The AI has it all covered.",
   "ib.empty_ai": "The AI is not handling any chat here.",
   "ib.empty_owner": "You are not answering any chat yourself.",

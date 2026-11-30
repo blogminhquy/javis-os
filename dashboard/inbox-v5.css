@@ -66,7 +66,15 @@
   color: var(--text); font-size: 16px; min-width: 0; }
 .ib-pk input[type=checkbox], .ib-fm input[type=checkbox], .ib-fm input[type=radio] { width: 19px; height: 19px; flex: none; margin: 0;
   accent-color: var(--ib-ai); }
-.ib-pk-grp { display: flex; align-items: center; gap: 8px; padding: 10px 10px 4px; color: var(--text2); font-weight: 600; cursor: pointer; }
+/* A channel is a section title (owner, 2026-11-30): a tinted band with space above it, the name in bold with its count,
+   the "whole channel" tick at the right end. Account rows keep their tick on the left, so the two never look alike. */
+.ib-pk-grp { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; padding: 7px 10px; border-radius: 10px;
+  background: var(--surface-2); color: var(--text2); cursor: pointer; }
+.ib-pk-glogo { display: inline-flex; flex: none; }
+.ib-pk-glogo svg { width: 18px; height: 18px; }
+.ib-pk-gname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text); font-weight: 700; }
+.ib-pk-gn { flex: none; color: var(--text3); font-weight: 600; }
 .ib-pk-it { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
 .ib-pk-it:hover { background: var(--surface-2); }
 .ib-pk-it.on { background: var(--ib-ai-wash); }

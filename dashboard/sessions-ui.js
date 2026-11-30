@@ -315,7 +315,7 @@
       rows.push({
         label: p.name,
         icon: p.icon || "folder",
-        right: String(p.session_count || 0),
+        right: p.session_count == null ? "" : String(p.session_count),   // null: this column's counts are on the way
         on: cur === p.id,
         projectId: p.id,
         unread: projectNeedsAttention(p),
@@ -486,8 +486,9 @@
   async function duAnCuaLuot() {
     var sid = currentId();
     // An unsaved chat is one of Javis's own (an assistant's chat exists on the server before its first message), so
-    // the Chat page's pick is the one its first message is claimed into.
-    var loc = mainProject();
+    // the Chat page's pick is the one its first message is claimed into. The exception is the Partners page between
+    // "New conversation" and the server's answer: that chat will be born in the assistant column's pick.
+    var loc = partnersPageOnScreen() ? curProject() : mainProject();
     var locThat = (loc && loc !== "none") ? loc : "";
     // Chưa có phiên = khung chat trống. Tin sau sẽ được JavisProjects.claim() gắn vào đúng
     // project đang lọc, nên chip báo trước điều đó là đúng chứ không phải đoán.
@@ -511,6 +512,11 @@
   }
 
   function quenPhienProj() { phienProj = { sid: "", pid: "", title: "", archived: false }; }
+  // The Partners page is the page on screen and the column mounted is an assistant's (its chip host only lives there).
+  function partnersPageOnScreen() {
+    var h = document.querySelector(".proj-chip-host[data-proj-only]");
+    return !!(kenhLoc && h && h.getClientRects().length);
+  }
 
   // ── Conversation title (0.251.0) ─────────────────────────────────────────────
   // The open conversation's name, next to the collapse button on the Chat and Code pages. It
@@ -547,8 +553,13 @@
     // loadProjects() ở đây (nó gọi ngược lại hàm này - vòng lặp vô tận).
     if (pid && !p && !projects.length) {
       try {
-        var d = await (await fetch("/projects?brain=" + encodeURIComponent(brain()))).json();
-        projects = d.projects || [];
+        // Same counts as the mounted column's own load (chanQuery), so whichever answer lands last is right.
+        var requestedChannel = kenhLoc;
+        var d = await (await fetch("/projects?brain=" + encodeURIComponent(brain()) + chanQuery())).json();
+        if (!projects.length && requestedChannel === kenhLoc) {
+          projects = d.projects || [];
+          projectsChannel = requestedChannel;
+        }
         p = projById(pid);
       } catch (e) {}
     }
@@ -2479,7 +2490,7 @@
     // or back to the Chat page) must not show its red dots until /projects answers for this one.
     if (projectsChannel !== kenhLoc) {
       ungroupedUnread = 0;
-      projects.forEach(function (p) { p.unread_count = 0; });
+      projects.forEach(function (p) { p.unread_count = 0; p.session_count = null; });
     }
     if (gonNhe) {
       side.classList.add("cside-gon");

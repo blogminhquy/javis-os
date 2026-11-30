@@ -57,7 +57,13 @@ check("summary: several = how many, their names below, their channels for the lo
 const pk = V.pickerHtml(ACC, ["telegram:a"], { "telegram:a": 4, "zalo:1": 1 }, "", L, (c) => "N:" + c, I);
 check("picker: search box, 'All channels' with the total 'Needs you', then each channel with its real logo",
   /class="ib-pk-q"/.test(pk) && /ib-pk-all"> ?<span class="ib-pk-logo">\[layers\]/.test(pk.replace(' checked', '')) && /<span class="ib-cnt">5<\/span>/.test(pk) &&
-  /<zalo><span>N:zalo<\/span>/.test(pk) && /<telegram><span>N:telegram<\/span>/.test(pk));
+  /<span class="ib-pk-glogo"><zalo><\/span><span class="ib-pk-gname">N:zalo<\/span>/.test(pk) &&
+  /<span class="ib-pk-glogo"><telegram><\/span><span class="ib-pk-gname">N:telegram<\/span>/.test(pk));
+// 2026-11-30 (owner: "không nhìn thấy đâu là tiêu đề kênh"): a channel is a section title, its "whole channel" tick at
+// the right end (after the name and the count), never first like an account row's.
+check("a channel title: logo, name, how many accounts, then its tick at the right end",
+  /<label class="ib-pk-grp" title="ib\.pk_grp_all#N:telegram">[\s\S]*?<span class="ib-pk-gn">2<\/span><input type="checkbox" class="ib-pk-ch" aria-label="ib\.pk_grp_all#N:telegram" data-ch="telegram"/.test(pk)
+  && !/<label class="ib-pk-grp"[^>]*><input/.test(pk));
 check("each nick or Page has a checkbox, its bot (or 'no A.I. yet') and its own 'Needs you' count",
   /data-k="telegram:a" checked>/.test(pk) && /data-k="zalo:1">/.test(pk) && /ib\.pk_ai#CSKH/.test(pk) && /ib\.pk_no_ai/.test(pk) &&
   /data-k="telegram:a" checked><span class="ib-pk-logo"><telegram><\/span><span class="ib-pk-t"><b>Nước mắm &lt;Cô Ba&gt;/.test(pk));
