@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.681.4] - 2026-12-01
+### Cải thiện
+- **Thẻ Tin gửi khách trong Bàn với Agent gửi được luôn.** Sửa chữ ngay trong thẻ rồi bấm Gửi khách, không phải đưa vào ô trả lời nữa. Gửi xong thẻ mờ đi, kèm dấu Đã gửi khách và giờ gửi.
+- **Nút Nhắn riêng dưới bình luận mở hẳn khung chat riêng.** Chưa có chat riêng thì khung vẫn chuyển sang chat riêng với người đó, ghi rõ chưa nhắn riêng (cả bạn lẫn A.I.) và có ô gõ tin đầu tiên, tách khỏi ô trả lời bình luận. Mũi tên ở đầu khung đưa về bình luận.
+### Sửa lỗi
+- **Bot trả lời bình luận không còn nói là đã nhắn riêng.** Bot không tự nhắn riêng được, nên giờ được dặn không bao giờ nói đã gửi gì qua Messenger, chỉ mời khách nhắn tin cho Trang.
+
 ## [0.681.3] - 2026-11-30
 ### Sửa lỗi
 - **Nút thu khung chat khi đang mở file bấm được trở lại.** Trước đây dải mục lục ở mép phải phủ lên nút này, nên rê chuột vào là mục lục bung ra và bấm không trúng nút. Giờ nút nằm trên dải mục lục, rê vào không còn mở mục lục.
