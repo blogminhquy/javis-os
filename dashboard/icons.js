@@ -168,14 +168,13 @@
     },
     // 2026-11-30 (owner, screenshot of the Chatbot channel picker: "logo zalo đúng logo đi em, nhìn bị lẫn lộn quá"):
     // the hand-drawn white Z in a blue bubble read as one more Messenger bubble next to the real one. It is now the
-    // official Zalo mark (the "Zalo" word in its speech bubble, the same file the Zalo MCP card uses) on a white
-    // rounded tile: the file has a white ground, and the tile keeps it whole and clear on the dark theme too.
+    // official Zalo mark (the "Zalo" word in its speech bubble). Then, same day: "zalo cắt cho nét vào đừng để nền trắng
+    // như vậy thiếu chuyên nghiệp": logos/zalo-mark.png is that mark cut out of the white ground of logos/zalo.png
+    // (white turned to transparency, edges kept smooth) and cropped tight, so it fills its box like Messenger's.
     zalo: {
       nhan: "Zalo",
       mau: "#0068FF",
-      than:
-        '<rect width="24" height="24" rx="6" fill="#fff"/>' +
-        '<image href="/static/logos/zalo.png" x="1" y="1" width="22" height="22" preserveAspectRatio="xMidYMid meet"/>',
+      than: '<image href="/static/logos/zalo-mark.png" x="0" y="0" width="24" height="24" preserveAspectRatio="xMidYMid meet"/>',
     },
     // Slack (0.71.0): the four-colour pinwheel, drawn as four rounded bars.
     slack: {

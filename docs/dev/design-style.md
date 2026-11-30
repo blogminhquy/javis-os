@@ -125,7 +125,7 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - vàng hổ phách: model dự phòng đang thay.
 - **Nền nhạt để tách nhóm:** "trắng tinh hết là dễ nhìn lẫn lộn" (04/11).
 - **Thẻ đặc, không trong suốt** (16/10).
-- **Logo hãng là logo thật,** nền trong suốt, to bằng logo bên cạnh, nhìn rõ cả khi giao diện tối. Logo nào file gốc có nền trắng (Zalo, 30/11: "logo zalo đúng logo đi em, nhìn bị lẫn lộn quá") thì đặt trên ô trắng bo góc như icon app, không vẽ tay một hình na ná.
+- **Logo hãng là logo thật,** nền trong suốt, to bằng logo bên cạnh, nhìn rõ cả khi giao diện tối. Logo nào file gốc có nền trắng (Zalo, 30/11: "logo zalo đúng logo đi em, nhìn bị lẫn lộn quá", rồi "cắt cho nét vào đừng để nền trắng như vậy thiếu chuyên nghiệp") thì cắt nền thành trong suốt và cắt sát viền (`logos/zalo-mark.png`), không đặt trên ô trắng, không vẽ tay một hình na ná.
 - **Mỗi bộ icon một tông màu.**
 
 ## 5. Bố cục và mật độ
