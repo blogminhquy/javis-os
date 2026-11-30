@@ -61,7 +61,9 @@
     paintHead(c);
     paintMsgs(c.id);
     wire(box, c);
-    if (!s.loaded && !s.loading) load(c);
+    // Read again on every opening, not once per visit: the agent's name and face follow a change made on the Partners
+    // page meanwhile. What was drawn stays on screen until the answer comes.
+    if (!s.loading) load(c);
   }
 
   function paintHead(c) {

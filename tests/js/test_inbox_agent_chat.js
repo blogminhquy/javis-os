@@ -62,6 +62,8 @@ check("the head and every answer show the agent's own face (JavisAvatar, its slu
 check("the face fills its box without the tinted tile; small faces stand still",
   /\.ag-ava\.is-face \{ background: none;/.test(CSS) && /\.ag-ava\.is-face \.agent-avatar svg \{ width: 100%; height: 100%; \}/.test(CSS) &&
   /\.ag-ava\.sm\.is-face \.aa-eyes \{ animation: none; \}/.test(CSS));
+check("every opening of the tab reads the agent again, so a face changed on the Partners page shows without a reload",
+  /if \(!s\.loading\) load\(c\);/.test(fn(AG, "  function mount(box, c, deps) {")) && !/if \(!s\.loaded && !s\.loading\) load\(c\);/.test(AG));
 check("the 5-second redraw keeps an unchanged head, and the running turn's tick only updates its words",
   /if \(h\._drawn !== html\) \{ h\._drawn = html; h\.innerHTML = html; \}/.test(AG) &&
   /stage\.textContent = workStage\(s\);/.test(fn(AG, "  function paintWork(id) {")));
