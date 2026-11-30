@@ -28,8 +28,8 @@ trích nguyên văn để lộ cách chủ làm việc và xây sản phẩm.
   mình làm; thứ chủ đưa vào khung chat (ảnh chụp màn hình, bài đăng của người khác, tên người thứ ba).
 - **Cách ghi:** viết luật hay quyết định bằng lời kỹ thuật trung tính của mình, nêu vấn đề và cách sửa. Ghi ngày thì
   được, ví dụ `chủ repo chốt 2026-11-30: <nội dung luật>`; phần sau dấu hai chấm là nội dung luật, không phải lời chủ.
-- **Lời trích có sẵn:** các file quy ước (file này, `docs/dev/design-style.md`, `CLAUDE.md` của kho javis-store) đã
-  viết lại ngày 2026-11-30. File khác thì PR đụng tới đoạn nào viết lại đoạn đó; không mở PR chỉ để dọn lời trích hàng
+- **Lời trích có sẵn:** file này và `docs/dev/design-style.md` đã viết lại ngày 2026-11-30; `CLAUDE.md` của kho
+  javis-store viết lại trong PR đang chờ duyệt bên kho đó. File khác thì PR đụng tới đoạn nào viết lại đoạn đó; không mở PR chỉ để dọn lời trích hàng
   loạt.
 
 ## Nhánh, PR và merge

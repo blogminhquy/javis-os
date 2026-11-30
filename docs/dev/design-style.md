@@ -2,7 +2,7 @@
 
 Chủ dự án chốt 15/11/2026: gom các luật thiết kế đã chốt vào một file để phiên sau làm theo, không phải nhắc lại. File
 này gom các luật rút từ 2.028 commit (28/06 đến 15/11/2026), `CHANGELOG.md`, chú thích trong mã và các lần sửa giao
-diện tháng 10-11/2026. Phần chung áp cho cả trang HTML làm ngoài Javis.
+diện tháng 10-11/2026. Phần chung áp cho mọi thứ làm ngoài Javis (trang web, giao diện khác).
 
 Luật mới ghi vào đúng mục, kèm ngày, viết bằng lời của mình. Không trích lời chủ (`docs/quy-uoc-dev.md`, mục "Không
 trích lời chủ repo").
@@ -412,10 +412,10 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
   - kéo rộng để tận dụng màn hình;
   - điện thoại làm giống bản máy tính;
   - giữ icon đẹp đang có.
-- **10/11:**
+- **10/11 (trang web làm ngoài Javis):**
   - nhấn giữ rồi kéo thả thay cho nhiều nút;
-  - một ảnh lớn kèm slide ở cuối.
-- **11/11:** điện thoại gọn hơn; trang quản trị của gói phải tự phản biện rồi thiết kế lại.
+  - trang giới thiệu: một ảnh lớn, slide ảnh đặt ở cuối.
+- **11/11 (trang web làm ngoài Javis):** bản điện thoại gọn hơn; trang quản trị phải tự phản biện rồi thiết kế lại.
 - **13/11:**
   - bỏ chữ trên tab, giữ lại các nút khác;
   - mũi tên gợi ý chỉ là ">" nhỏ.
