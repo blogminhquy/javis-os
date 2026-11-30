@@ -187,11 +187,12 @@ def pick_text_only_link(engine: Any, base: Any, requested: dict, chain_type: typ
     - Mắt đầu không phải provider đã chọn: swap/strip_tools đã lặng lẽ lùi về Claude (provider chưa sẵn
       sàng, hoặc không tắt được công cụ, như Antigravity). Không chạy thay, vì như thế là tự đổi provider.
     - Mắt Claude nhưng không có `allowed_tools`: thiếu cổng `can_use_tool` thì không có gì chặn công cụ.
-    - Mắt khác Claude mà không mang `no_tools`: Codex và Grok còn công cụ NATIVE (đọc, ghi file, chạy lệnh).
-      `strip_tools` chỉ gỡ MCP của chúng, và `JAVIS_CODEX_SANDBOX=off` còn bỏ cả sandbox. Đếm tool_call sau
-      lượt chạy không phải là chặn: công cụ native có thể đã tác động trước khi receipt được trả.
-    Hai cơ chế chỉ chữ M1 nhận: Claude với cổng `can_use_tool` (allowed_tools không khớp công cụ nào), và
-    engine API với `no_tools` (không hỏi hub, model không được đưa công cụ nào).
+    - Mắt khác Claude chưa được tắt công cụ thật: Grok còn công cụ NATIVE (đọc file, chạy lệnh) mà `strip_tools` chỉ
+      gỡ được MCP. Đếm tool_call sau lượt chạy không phải là chặn: công cụ native có thể đã tác động trước khi
+      receipt được trả.
+    Ba cơ chế chỉ chữ được nhận: Claude với cổng `can_use_tool` (allowed_tools không khớp công cụ nào), engine API với
+    `no_tools` (không hỏi hub, model không được đưa công cụ nào), và Codex qua `claude_cli.codex_text_only` (từ
+    2026-11-30: cờ tắt công cụ native, không MCP, sandbox chỉ đọc; `codex_is_text_only` kiểm lại đúng cấu hình đó).
     """
     if chain_type is not None and isinstance(engine, chain_type):
         links = list(engine._all())
@@ -225,12 +226,24 @@ def pick_text_only_link(engine: Any, base: Any, requested: dict, chain_type: typ
         if not getattr(first, "allowed_tools", None):
             info["blocked"] = "engine Claude không có cổng chặn công cụ (allowed_tools trống), không bảo đảm chỉ chữ"
             return None, info
-    elif getattr(first, "no_tools", False) is not True:
+    elif getattr(first, "no_tools", False) is not True and not _codex_text_only(first):
         info["blocked"] = (f"engine {actual_prov} còn công cụ native, chưa có cơ chế chỉ chữ được kiểm; "
-                           "Resonance M1 chỉ nhận Claude (cổng can_use_tool) và engine API (no_tools)")
+                           "Resonance chỉ nhận Claude (cổng can_use_tool), ChatGPT/Codex (chế độ chỉ chữ) "
+                           "và engine API (no_tools)")
         return None, info
     info["text_only"] = True
     return first, info
+
+
+def _codex_text_only(engine: Any) -> bool:
+    """Codex đã qua `claude_cli.codex_text_only` và vẫn giữ đúng cấu hình đó. Không phải Codex thì False."""
+    if type(engine).__name__ != "CodexCLI":
+        return False
+    try:
+        from claude_cli import codex_is_text_only
+        return bool(codex_is_text_only(engine))
+    except Exception:  # noqa: BLE001 - không kiểm được thì không nhận
+        return False
 
 
 @dataclass
@@ -3795,11 +3808,11 @@ def notice_text(goal: GoalRecord, kind: str, payload: dict, presentation: Option
         elif code in ENGINE_BLOCKS:
             # Say the fix, not the mechanism (30/11/2026); the raw detail stays in the goal events.
             why_vi = ("bộ não chạy việc nền đang chọn chưa làm được việc Auto. Vào trang Mô hình, đổi bộ não việc nền "
-                      "sang Claude Code hoặc một bộ não API, rồi bấm Thử lại trên thẻ việc. Chưa gỡ thì Javis tự đóng "
-                      "việc này sau 3 ngày")
+                      "sang Claude Code, ChatGPT (Codex) hoặc một bộ não API, rồi bấm Thử lại trên thẻ việc. Chưa gỡ "
+                      "thì Javis tự đóng việc này sau 3 ngày")
             why_en = ("the selected background engine cannot run Auto work. On the Models page, switch the background "
-                      "engine to Claude Code or an API engine, then press Retry on the job card. If nothing changes, "
-                      "Javis closes this job by itself after 3 days")
+                      "engine to Claude Code, ChatGPT (Codex) or an API engine, then press Retry on the job card. If "
+                      "nothing changes, Javis closes this job by itself after 3 days")
         elif (payload or {}).get("final"):
             why_vi = f"engine báo lỗi {code}: {detail}. Javis ngừng tự thử lại; góp ý hay sửa cách hiểu thì Javis thử lại"
             why_en = (f"the engine reported {code}: {detail}. Javis stopped retrying by itself; give feedback or "
@@ -4047,9 +4060,9 @@ def apply_command(store, owner, goal_id: str, command: str, payload: dict, brain
                 why = f"{type(e).__name__}: {e}"
         if why:
             msg = _t("Bộ não việc nền vẫn chưa chạy được việc Auto. Ở trang Mô hình, đổi bộ não việc nền sang Claude "
-                     "Code hoặc một bộ não API rồi thử lại.",
+                     "Code, ChatGPT (Codex) hoặc một bộ não API rồi thử lại.",
                      "The background engine still cannot run Auto work. On the Models page, switch the background "
-                     "engine to Claude Code or an API engine, then retry.")
+                     "engine to Claude Code, ChatGPT (Codex) or an API engine, then retry.")
             return {"ok": False, "status": "blocked", "code": "engine_blocked", "reason": msg, "error": msg,
                     "detail": why[:200]}
         store.clear_block(owner, goal_id, reason, wake="user_retry")

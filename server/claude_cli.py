@@ -2153,6 +2153,62 @@ def _codex_tool_name(it: dict) -> str:
     return str(it.get("tool") or it.get("name") or it.get("server") or it.get("type") or "")[:80]
 
 
+# Text-only Codex (moved here from team_engine on 2026-11-30 so every text-only caller shares ONE recipe: the group
+# turn, `aux_engine.strip_tools` and the Auto goal turn). Native tools are switched off with `-c features.<name>=false`.
+# A name a given Codex does not know is ignored (tested), so the list may be longer than what one build has.
+# 23/11/2026 (field report, GPT-6 astra): with only `code_mode_host` off, Codex 0.171 still handed the model code
+# mode's run-code tool; the model called it, got "code-mode host is disabled", and told the team it "could not read the
+# config". `code_mode` and `code_mode_only` go off too.
+CODEX_TEXT_ONLY_OFF_FEATURES = (
+    "shell_tool", "unified_exec", "view_image", "goals", "apps", "multi_agent", "multi_agent_v2", "image_generation",
+    "browser_use", "browser_use_external", "computer_use", "plugins", "tool_suggest", "skill_search", "sleep_tool",
+    "code_mode", "code_mode_only", "code_mode_host", "in_app_browser", "shell_snapshot", "js_repl", "memories")
+_CODEX_TEXT_ONLY_PREFIXES = ("mcp_servers", "features.", "web_search", "service_tier=")
+
+
+def codex_text_only(cc):
+    """Put a CodexCLI in text-only mode: no profile (`-p` is where the hub lives), no hub turn key, no live steering,
+    `mcp_servers={}`, web search off, every native tool feature off, and ALWAYS `--sandbox read-only`, also when the
+    machine sets `JAVIS_CODEX_SANDBOX=off`: a text-only turn runs no command, so a sandbox that cannot start in Docker
+    does not hurt the answer, while a leftover tool (`apply_patch`) is refused at the policy layer.
+
+    Checked on 2026-11-30 with Codex 0.172.0 against a fake Responses server: gpt-5.5 is offered only
+    `request_user_input` and `apply_patch` (without these flags: exec_command, web_search, view_image, goals and more);
+    an `apply_patch` to an absolute or a relative path answers "patch rejected: writing is blocked by read-only
+    sandbox", and `exec_command`/`shell` answer "unsupported call". gpt-6-astra still lists code mode and the agent
+    tools, but `exec` answers "code-mode host is disabled" and `spawn_agent` "unsupported call". No file was written."""
+    cc.profile = None
+    cc.hub_turn = False
+    cc.steer = False
+    cc.sandbox = "read-only"
+    cfg = [c for c in (cc.extra_config or []) if not str(c).startswith(_CODEX_TEXT_ONLY_PREFIXES)]
+    cfg.append("mcp_servers={}")
+    cfg.append('web_search="disabled"')
+    cfg += [f"features.{f}=false" for f in CODEX_TEXT_ONLY_OFF_FEATURES]
+    # Fast mode (0.164.0): text-only turns run at the normal tier whatever config.toml says.
+    cfg.append('service_tier="default"')
+    cc.extra_config = cfg
+    cc.text_only = True
+    return cc
+
+
+def codex_is_text_only(cc) -> bool:
+    """True only when `cc` still holds exactly what `codex_text_only` set: a later `-c` that re-adds an MCP server,
+    turns a feature back on, or a profile, hub key, steering or a looser sandbox makes it False."""
+    if getattr(cc, "text_only", False) is not True:
+        return False
+    if getattr(cc, "profile", None) or getattr(cc, "hub_turn", False) or getattr(cc, "steer", False):
+        return False
+    if getattr(cc, "sandbox", None) != "read-only":
+        return False
+    cfg = [str(c) for c in (getattr(cc, "extra_config", None) or [])]
+    want = {"mcp_servers={}", 'web_search="disabled"'} | {f"features.{f}=false" for f in CODEX_TEXT_ONLY_OFF_FEATURES}
+    if not want.issubset(cfg):
+        return False
+    # Nothing else may touch MCP, features or web search (the last `-c` for a key wins in Codex).
+    return all(c in want for c in cfg if c.startswith(("mcp_servers", "features.", "web_search")))
+
+
 class CodexCLI:
     def __init__(self, cwd: Optional[str] = None, tag: str = "chat", model: Optional[str] = None,
                  instructions: Optional[str] = None):

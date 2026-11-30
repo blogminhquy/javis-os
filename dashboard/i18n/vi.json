@@ -5504,7 +5504,7 @@
   "ajobs.queue_changed": "Hàng của team vừa đổi. Đã tải lại, bấm lại nếu vẫn muốn ưu tiên.",
   "ajobs.req_label": "Yêu cầu",
   "ajobs.resume": "Tiếp tục",
-  "ajobs.next.engine": "Cần đổi bộ não việc nền sang Claude Code hoặc một API (trang Mô hình), rồi bấm Thử lại",
+  "ajobs.next.engine": "Cần đổi bộ não việc nền sang Claude Code, ChatGPT (Codex) hoặc một API (trang Mô hình), rồi bấm Thử lại",
   "ajobs.fix_models": "Đổi bộ não",
   "ajobs.retry": "Thử lại",
   "ajobs.retried_note": "Đã cho \"{title}\" chạy lại.",
