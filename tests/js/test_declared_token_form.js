@@ -16,7 +16,8 @@
    8. `open_connections`: a select listing Connections-page accounts gets an Open Connections button, which closes the
       form and opens the Connections page; a select without it gets none.
    9. A list loaded by its button after typing the fields it needs (Pancake: Page ID + token, then Check page) picks its
-      only item, instead of still reading "Press Check page".
+      only item, instead of still reading "Press Check page". A list that loads by itself still never picks once the
+      owner typed: a key pasted while the connection list was on its way is kept, not wiped by the auto-picked one.
 */
 const fs = require("fs");
 const path = require("path");
@@ -94,7 +95,12 @@ const replies = {
   "/ext/p/mixed": { accounts: [{ id: "ig1", username: "shop.ig", platform: "instagram" }] },
   "/ext/p/check": { pages: [{ id: "spo_1", name: "Shop · Shopee", network: "shopee" }] },
 };
-const api = async (url, opts) => { calls.push({ url, opts }); return replies[url]; };
+const slow = {};      // url -> ms the reply waits (the owner types meanwhile)
+const api = async (url, opts) => {
+  calls.push({ url, opts });
+  if (slow[url]) await new Promise((r) => setTimeout(r, slow[url]));
+  return replies[url];
+};
 const went = [];
 const window = { t: (k, v) => k + (v ? ":" + JSON.stringify(v) : ""), crypto: require("crypto").webcrypto,
                  JavisNav: { go: (p) => went.push(p) } };
@@ -254,6 +260,16 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   check("9. Check page after typing picks the only page", h9.querySelector("#htF_page").value === "spo_1",
         h9.querySelector("#htF_page").value);
   check("9. ...and the token is complete", JSON.parse(k9.token()).page_id === "spo_1");
+  // The connection list is slow; the owner pastes a key before it arrives.
+  slow["/ext/p/connections"] = 30;
+  const h10 = makeHost();
+  const k10 = drawTokenForm(h10, FORM, null);
+  h10.querySelector("#htF_api_key").value = "sk-owner-pasted"; h10.querySelector("#htF_api_key").oninput();
+  await new Promise((r) => setTimeout(r, 60)); await tick();
+  delete slow["/ext/p/connections"];
+  check("9. a key pasted while the list loads is kept", h10.querySelector("#htF_api_key").value === "sk-owner-pasted"
+        && h10.querySelector("#htF_connection_id").value === "" && h10.querySelector('.ht-ftk[data-k="api_key"]').hidden === false,
+        h10.querySelector("#htF_connection_id").value + "/" + h10.querySelector("#htF_api_key").value);
 
   console.log("\n" + (fails.length ? fails.length + " FAIL" : "ALL OK"));
   process.exit(fails.length ? 1 : 0);

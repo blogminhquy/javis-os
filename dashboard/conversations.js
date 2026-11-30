@@ -3621,10 +3621,13 @@
           sel.selectedIndex = Array.prototype.map.call(sel.options, function (x) { return x.value; }).indexOf(saved);
           applyHidden();
           changed(f.key);
-        // The only item of a freshly loaded list is picked on an Add form. Typing the fields this list needs (Page ID
-        // and token, then Check page) used to count as "touched" and skip the pick, so Check page found the page and
-        // the box still read "Press Check page". A reload replaces the old options, so no earlier pick is lost.
-        } else if (op.auto_single && list.length === 1 && !account && !covered[networkOf(f, list[0])]) {
+        // The only item of a freshly loaded list is picked on an Add form: by itself while the owner has not typed
+        // anything, and always when the owner pressed the list's own button (Check page, Load accounts). Typing the
+        // fields that list needs used to count as "touched" and skip the pick, so Check page found the page and the box
+        // still read "Press Check page". A list that loads by itself still never picks once the owner typed: a key
+        // pasted while the connection list was on its way would be hidden and wiped by `hidden_when`.
+        } else if (op.auto_single && list.length === 1 && !account && (!automatic || !dirty) &&
+                   !covered[networkOf(f, list[0])]) {
           sel.value = String(list[0][op.value]);
           pick(f);
         }

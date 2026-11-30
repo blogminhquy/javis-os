@@ -509,7 +509,8 @@
 .kn-bl small { margin-left: auto; color: var(--text3); font-size: 16px; }
 .kn-bl input { width: 20px; height: 20px; accent-color: var(--ib-ai); }
 .kn-bl-l { display: block; margin: 12px 0 4px; color: var(--text2); }
-.kn-bulkbox select { width: 100%; font-size: 16px; padding: 9px 10px; border-radius: 10px; }
+/* Right padding leaves room for the chevron `.ht-form select` draws (the bulk box is an `.ht-form` too). */
+.kn-bulkbox select { width: 100%; font-size: 16px; padding: 9px 34px 9px 10px; border-radius: 10px; }
 @media (max-width: 900px) {
   .kn-grid { grid-template-columns: 1fr; }
   .kn-grid.det .kn-tree, .kn-grid:not(.det) .kn-pane { display: none; }
