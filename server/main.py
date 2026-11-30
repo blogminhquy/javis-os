@@ -37107,7 +37107,9 @@ inbox_agent_chat.register_routes(app, inbox_agent_chat.Deps(
     lesson_store=lambda create: _pulse_store() or (_resonance_store() if create else None),
     sessions=get_store,
     turn_session=lambda chat_key, agent: str((_TG_SESS.get(_agent_sess_key(chat_key, agent)) or {}).get("sid") or ""),
-    refuse=lambda text: project_context.blocked_reason(text)))
+    refuse=lambda text: project_context.blocked_reason(text),
+    # A reply card's Send: the inbox's own Send, so the message goes out and is recorded as when typed in the box.
+    send=lambda conv_id, text: conversations_routes.owner_reply(conv_id, text)))
 chatbot_runtime.wire_customer_rules(inbox_agent_chat.customer_rules_for_bot)
 
 @app.get("/model/fast-state")

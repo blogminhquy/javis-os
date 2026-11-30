@@ -76,6 +76,24 @@
   // typed ({conv, mid, cid, name, text}); `_cmtReply`: the comment a public answer goes under (same shape). One at a time.
   var _privFor = null;
   var _cmtReply = null;
+  // The words typed in a box that is not showing, by box ("<chat id>:pub", "<chat id>:priv:<comment id>"), for the visit.
+  var _boxText = {};
+  function boxKeyOf(c) { var p = privOn(c); return (c && c.id) + (p ? ":priv:" + p.cid : ":pub"); }
+  // Words that went out leave their box wherever it is now: kept aside (the owner left while it was sending) or showing
+  // again. Only when the box still holds exactly what was sent: words the owner added meanwhile stay.
+  function clearSent(key, sent) {
+    var w = String(sent || "").trim();
+    if (!key || !w) return;
+    if (String(_boxText[key] || "").trim() === w) delete _boxText[key];
+    var cur = _host && _host.querySelector(".ht-thread .ib-cin textarea");
+    if (cur && cur.getAttribute("data-box") === key && cur.value.trim() === w) cur.value = "";
+  }
+  // The box about to be replaced by a loading line (another chat, back to the list) keeps its words for its return.
+  function stashBox() {
+    var ta = _host && _host.querySelector(".ht-thread .ib-cin textarea");
+    var k = ta && ta.getAttribute("data-box");
+    if (k && ta.value) _boxText[k] = ta.value;
+  }
   // The mic of the reply box (owner, 2026-11-05: "thêm nút chép lời để nói bằng giọng nói rồi chép lại, khỏi phải gõ").
   // dictate.js does the listening; the state lives here because the 5-second redraw rebuilds the box.
   var _dict = null, _dictState = "idle", _dictBase = "", _dictHeard = "", _dictConv = 0, _dictSend = false;
@@ -1544,7 +1562,7 @@
   // ---------------------------------------------------------------- một hội thoại
   async function mo(id) {
     closeRowMenu(false);
-    if (id !== _chon) { _pinsOpen = false; _pinMenu = ""; _tagPop = false; _tagEdit = 0; _tagErr = ""; _draftEdit = null; _noteEdit = null; _msheet = false; dropMic(); }
+    if (id !== _chon) { _pinsOpen = false; _pinMenu = ""; _tagPop = false; _tagEdit = 0; _tagErr = ""; _draftEdit = null; _noteEdit = null; _privFor = null; _cmtReply = null; _msheet = false; dropMic(); }
     luuCache();
     _chon = id;
     _dauVetTin = "";
@@ -1562,6 +1580,7 @@
       veThread();
     } else {
       _pins = [];
+      stashBox();
       var th = _host.querySelector(".ht-thread");
       if (th) th.innerHTML = '<div class="ht-empty ht-thread-empty pg-loading">' + esc(window.t("common.loading")) + '</div>';
     }
@@ -1600,9 +1619,10 @@
     luuCache();
     _chon = null;
     _msgs = [];
-    _infoN = false; _msheet = false;
+    _infoN = false; _msheet = false; _privFor = null; _cmtReply = null;
     var w = _host.querySelector(".ht-wrap");
     if (w) w.classList.remove("thread-on");
+    stashBox();
     var th = _host.querySelector(".ht-thread");
     if (th) th.innerHTML = '<div class="ht-empty ht-thread-empty">' +
       ic("messages-square") + '<div>' + esc(window.t("ht.chon_mot")) + '</div></div>';
@@ -1671,7 +1691,8 @@
       veThread();
       return;
     }
-    if (moi.length) chenTin(moi);
+    // The private chat view shows none of the thread's comments: new ones wait in `_msgs` and show on the way back.
+    if (moi.length && !privOn(_conv)) chenTin(moi);
     if (pinSig() !== _pinSig) drawPins();
   }
 
@@ -1712,7 +1733,8 @@
     var tiep = false;
     try {
       var d = await api("/conversations/" + id + "/messages?before=" + _msgs[0].id + "&limit=" + TIN_TRANG);
-      if (_chon !== id) { _dangTaiCu = false; return; }
+      // Another chat, or the private chat view opened meanwhile: older comments never go into that view.
+      if (_chon !== id || privOn(_conv)) { _dangTaiCu = false; return; }
       var cu = d.messages || [];
       _conCu = !!d.has_more && cu.length > 0;
       var m2 = _host.querySelector(".ht-thread .ht-msgs");
@@ -1759,6 +1781,16 @@
     // Giữ chữ đang gõ dở (và chỗ con trỏ) khi nhịp tự làm mới vẽ lại khung.
     var oCu = box.querySelector(".ib-cin textarea");
     var nhapDo = oCu ? oCu.value : "", goDo = !!(oCu && document.activeElement === oCu);
+    // Another box (the comment's public answer box, a private message box, or another chat's box): the words typed stay
+    // with the box they were typed in and the new box shows its own, so a private message never lands in a public reply
+    // or in another customer's chat.
+    var keyCu = oCu ? oCu.getAttribute("data-box") || "" : "", keyMoi = boxKeyOf(c);
+    if (keyCu !== keyMoi) {
+      // No box before (a loading line stood there): only this box's own words come back.
+      if (keyCu) { if (nhapDo) _boxText[keyCu] = nhapDo; else delete _boxText[keyCu]; }
+      nhapDo = _boxText[keyMoi] || "";
+      delete _boxText[keyMoi];
+    }
     var dCu = box.querySelector(".ib-draft-t"), suaDo = !!(dCu && document.activeElement === dCu);
     var who = V && V.WHO.indexOf(c.who) >= 0 ? c.who : "log";
     var bar = V ? V.modeBarHtml(c, ic) : "";
@@ -1772,7 +1804,8 @@
     var tags = F && c.tags && c.tags.length ? F.tagChips(c.tags, 3) : "";
     var item = _items.filter(function (k) { return k.id === c.id; })[0] || {};
     var soTin = Number(c.message_count || item.message_count) || 0;
-    box.innerHTML =
+    var pv = privOn(c);
+    box.innerHTML = pv ? privateViewHtml(c, pv) + veCompose(c) :
       '<div class="ht-head">' +
         '<button type="button" class="s-btn-ghost ht-back" aria-label="' + esc(window.t("ib.back")) + '">' + ic("arrow-left") + '</button>' +
         avatarHtml(c, ten) +
@@ -1802,14 +1835,18 @@
     if (postImg) postImg.onerror = function () { postImg.remove(); };
     var adCmt = box.querySelector(".ib-ad-cmt");
     if (adCmt) adCmt.onclick = function () { showAdComments(adCmt.dataset.post); };
-    box.querySelector(".ht-back").onclick = dongThread;
-    box.querySelector(".ib-info-btn").onclick = function () { openPanel("info"); };
+    // In the private chat view the back arrow leads to the comment thread, not out of the chat.
+    box.querySelector(".ht-back").onclick = pv ? closePrivate : dongThread;
+    var infoB = box.querySelector(".ib-info-btn");
+    if (infoB) infoB.onclick = function () { openPanel("info"); };
     var agb = box.querySelector(".ib-agent-btn");
     if (agb) agb.onclick = function () { openPanel("agent"); };
-    box.querySelector(".ib-htag-add").onclick = function () { _tagPop = true; _tagEdit = 0; _tagErr = ""; _infoTab = "info"; setInfo(true); };
+    var tagAdd = box.querySelector(".ib-htag-add");
+    if (tagAdd) tagAdd.onclick = function () { _tagPop = true; _tagEdit = 0; _tagErr = ""; _infoTab = "info"; setInfo(true); };
     var chip = box.querySelector(".ib-mchip");
     if (chip) chip.onclick = function () { setSheet(true); };
-    box.querySelector(".ib-msheet").onclick = function (e) {
+    var sheet = box.querySelector(".ib-msheet");
+    if (sheet) sheet.onclick = function (e) {
       var b = e.target.closest && e.target.closest("[data-close], .ib-mso, .ib-mso-info");
       if (!b) return;
       setSheet(false);
@@ -1841,11 +1878,16 @@
       else if (b.hasAttribute("data-cmt-priv")) cmtPrivate(c, b.getAttribute("data-cmt-priv"));
       else cmtOpenOld(c, b.getAttribute("data-cmt-open"));
     };
-    if (oDay) m.scrollTop = m.scrollHeight;
-    else if (cuon) m.scrollTop = m.scrollHeight - tuDay;
-    noiTinCu(m);
-    m.onscroll = function () { if (_conCu && m.scrollTop < 120) taiCu(); };
-    if (_conCu && m.clientHeight > 0 && m.scrollHeight <= m.clientHeight + 40) taiCu();      // 40 tin ngắn chưa đủ cao để cuộn thì kéo thêm tin cũ cho tới khi cuộn được
+    if (pv) {
+      // The private chat view shows no comment of the thread: nothing older to load while it is open.
+      m.onscroll = null;
+    } else {
+      if (oDay) m.scrollTop = m.scrollHeight;
+      else if (cuon) m.scrollTop = m.scrollHeight - tuDay;
+      noiTinCu(m);
+      m.onscroll = function () { if (_conCu && m.scrollTop < 120) taiCu(); };
+      if (_conCu && m.clientHeight > 0 && m.scrollHeight <= m.clientHeight + 40) taiCu();      // 40 tin ngắn chưa đủ cao để cuộn thì kéo thêm tin cũ cho tới khi cuộn được
+    }
     var dt = box.querySelector(".ib-draft-t");
     if (dt) {
       var dr = c.draft || {};
@@ -2160,9 +2202,11 @@
       host: function () { return _host; }, esc: esc, ic: ic, api: api, fd: fd, readStream: readAiStream, toast: toast,
       time: function (ts) { return gio(ts); }, copyText: copyText,
       conv: function (id) { return _conv && _conv.id === Number(id) ? _conv : null; },
-      // The proposed message is now the chat's waiting draft: show it (on a narrow screen the panel covers the chat).
-      onDraft: function () { if (narrow()) setInfo(false); refreshChat(); },
-      onProfile: function () { refreshChat(); }
+      onProfile: function () { refreshChat(); },
+      // A reply card went to the customer from the panel: the chat shows the new message (and the bot paused).
+      onSent: function () { refreshChat(); },
+      // A comment thread: a reply card's Send posts a public answer under the comment, the card says so.
+      isPublic: function (x) { return isComment(x); }
     });
   }
 
@@ -2634,6 +2678,7 @@
     // In the "Message privately" composer the A.I. writes that private message (server: `private_to`), and its text
     // fills the box instead of becoming the thread's draft, whose Send would answer publicly under the comment.
     var priv = kind === "ask" ? privOn(c) : null;
+    var boxAt = boxKeyOf(c);      // the box this ask came from: its answer lands there, even if another box shows now
     _aiBusy = kind;
     _actNote = null;
     _aiWork = { stage: "", start: Date.now(), order: lenh || "", conv: c.id };
@@ -2654,12 +2699,17 @@
     _aiBusy = "";
     if (!loi && !d.silent) {
       var ta = kind === "ask" && _host && _host.querySelector(".ht-thread .ib-cin textarea");
+      var same = !!(ta && ta.getAttribute("data-box") === boxAt);
       if (d.private) {
-        // Still the same private composer (the owner may have closed it or moved on meanwhile): the words go in the box.
-        if (ta && privOn(c) && _conv && _conv.id === c.id) { ta.value = String(d.text || ""); ta.focus(); }
+        // Still the same private composer (the owner may have closed it or moved on meanwhile): the words go in the box;
+        // otherwise they wait for that box and show when the owner opens it again.
+        if (same && privOn(c) && _conv && _conv.id === c.id) { ta.value = String(d.text || ""); ta.focus(); }
+        else if (kind === "ask") _boxText[boxAt] = String(d.text || "");
       } else {
         _draftEdit = null;
-        if (ta) ta.value = "";
+        // The order typed in the box was used: clear THAT box, never the one the owner switched to meanwhile.
+        if (same) ta.value = "";
+        else if (kind === "ask") delete _boxText[boxAt];
       }
     }
     _actNote = loi ? { text: window.t("ht.act_fail", { err: loi }), err: true } : d.silent ? { text: window.t("ib.ai_silent"), err: false } : null;
@@ -2747,6 +2797,7 @@
   // "Ask the A.I. to answer this message" under a message the bot stayed silent on: it answers and the reply is sent.
   async function askNow(c) {
     if (_aiBusy) return;
+    var boxAt = boxKeyOf(c);      // the chat's public box: a failed send's words go back there, not to a box shown later
     _aiBusy = "now";
     veThread();
     var d = {}, loi = "";
@@ -2758,7 +2809,10 @@
     _aiBusy = "";
     _actNote = loi ? { text: window.t(d.text ? "ht.act_send_failed" : "ht.act_fail", { err: loi }), err: true }
       : d.silent ? { text: window.t("ib.ai_silent"), err: false } : null;
-    if (loi && d.text) { var ta = _host && _host.querySelector(".ht-thread .ib-cin textarea"); if (ta) ta.value = d.text; }
+    if (loi && d.text) {
+      var ta = _host && _host.querySelector(".ht-thread .ib-cin textarea");
+      if (ta && ta.getAttribute("data-box") === boxAt) ta.value = d.text; else _boxText[boxAt] = String(d.text);
+    }
     else if (!loi && !d.silent) toast(window.t(d.taught ? "ib.t_sent_taught" : "ib.t_sent"));
     refreshChat();
   }
@@ -2970,12 +3024,12 @@
     else if (rep) ph = t("ht.cmt_reply_ph", { name: rep.name || t("ht.cmt_someone") });
     var fm = fileMode(c, priv);
     return '<div class="ht-compose' + (draft || writing ? " has-draft" : "") + '">' + noteHtml() +
-      cmtTargetHtml(c, priv, rep) +
+      (priv ? "" : cmtTargetHtml(c, rep)) +
       '<div class="ib-cbox">' +
       (writing && V ? V.workingHtml(aiWorkView(), ic) : draft && V ? V.draftHtml(draft, busy || (_aiBusy ? "x" : ""), ic) : "") +
       filesHtml(c) +
       '<div class="ib-cin">' +
-        '<textarea rows="1" placeholder="' + esc(ph) + '" aria-label="' + esc(t("ib.cin_aria")) + '"></textarea>' +
+        '<textarea rows="1" placeholder="' + esc(ph) + '" aria-label="' + esc(t("ib.cin_aria")) + '" data-box="' + esc(boxKeyOf(c)) + '"></textarea>' +
         micHtml(c) +
         (fm ? '<button type="button" class="s-btn-ghost ib-plus" title="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) +
           '" aria-label="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) + '">' + ic("plus") + '</button>' +
@@ -3004,23 +3058,53 @@
     var q = String(text || "").replace(/\s+/g, " ").trim();
     return q.length > 70 ? q.slice(0, 69) + "…" : q;
   }
-  function cmtTargetHtml(c, priv, rep) {
-    var t = window.t, x = priv || rep;
-    if (!x) return "";
-    var who = '<b>' + esc(x.name || t("ht.cmt_someone")) + '</b>';
-    var line = priv ? t(isInstagram(c) ? "ht.cmt_priv_to_ig" : "ht.cmt_priv_to", { name: "\u0001" })
-                    : t("ht.cmt_reply_to", { name: "\u0001" });
-    var parts = esc(line).split("\u0001");
-    var q = cmtQuote(x.text);
-    return '<div class="ht-cmt-target' + (priv ? " priv" : "") + '">' +
-      (priv ? dmLogo(c, "16px") : ic("reply")) +
+  // The line over the box while a Reply is aimed at one comment.
+  function cmtTargetHtml(c, rep) {
+    var t = window.t;
+    if (!rep) return "";
+    var who = '<b>' + esc(rep.name || t("ht.cmt_someone")) + '</b>';
+    var parts = esc(t("ht.cmt_reply_to", { name: "\u0001" })).split("\u0001");
+    var q = cmtQuote(rep.text);
+    return '<div class="ht-cmt-target">' + ic("reply") +
       '<span class="ht-cmt-tt">' + parts[0] + who + (parts[1] || "") + (q ? ' <i>“' + esc(q) + '”</i>' : "") + '</span>' +
-      (priv ? infoBtn() : "") +
       '<button type="button" class="s-btn-ghost ht-cmt-x" aria-label="' + esc(t("common.close")) + '" title="' + esc(t("common.close")) + '">' +
-        ic("x") + '</button></div>' + (priv ? infoBody(esc(t("ht.priv_how"))) : "");
+        ic("x") + '</button></div>';
   }
 
-  // The private chat a comment's "Message privately" opens: the existing one, else the composer of its first message.
+  // "Message privately" with no private chat yet (2026-11-30, second pass): the chat pane turns into the private chat
+  // with that person instead of a line over the comment's reply box, so it reads apart from the public answers and
+  // says plainly that nothing was sent privately yet (neither by the owner nor by the A.I.). The back arrow returns to
+  // the comment thread; the first message goes out from this view's own box and the real chat it opens takes its place.
+  function privateViewHtml(c, p) {
+    var t = window.t, ig = isInstagram(c);
+    var name = p.name || t("ht.cmt_someone");
+    var dm = { channel: "messenger", external_chat_id: ig ? "ig:" : "", chat_type: "private" };
+    var q = cmtQuote(p.text);
+    return '<div class="ht-head ht-priv-head">' +
+        '<button type="button" class="s-btn-ghost ht-back" aria-label="' + esc(t("ht.priv_back")) + '" title="' + esc(t("ht.priv_back")) + '">' +
+          ic("arrow-left") + '</button>' +
+        avatarHtml(dm, name) +
+        '<div class="ht-head-text"><span class="ib-hname"><strong>' + esc(name) + '</strong></span>' +
+          '<small>' + chipOf(dm) + (accLabel(c) ? ' · ' + esc(accLabel(c)) : "") + '</small></div>' +
+        infoBtn() + infoBody(esc(t("ht.priv_how"))) +
+      '</div>' +
+      '<div class="ht-msgs ht-priv-msgs">' +
+        '<div class="ht-priv-from">' + commentLogo("16px", c) +
+          '<span>' + esc(t("ht.priv_from", { name: name })) + (q ? ' <i>“' + esc(q) + '”</i>' : "") + '</span></div>' +
+        '<div class="ht-empty ht-priv-empty">' + dmLogo(c, "30px") +
+          '<b>' + esc(t("ht.priv_none", { name: name })) + '</b>' +
+          '<span>' + esc(t("ht.priv_none_d")) + '</span></div>' +
+      '</div>';
+  }
+  function closePrivate() {
+    dropMic();
+    _privFor = null;
+    _dauVetTin = "";
+    veThread();
+  }
+
+  // The private chat a comment's "Message privately" opens: the existing one, else the private chat view (its first
+  // message is written there).
   async function cmtPrivate(c, mid) {
     var m = _msgs.filter(function (x) { return String(x.id) === String(mid); })[0];
     if (!m || !c) return;
@@ -3031,6 +3115,8 @@
     if (!_conv || _conv.id !== c.id) return;
     if (d && d.dm_conversation_id) { await mo(d.dm_conversation_id); return; }
     if (!d || !d.can_send) { toast(window.t("ht.cmt_priv_used")); return; }
+    // A recording still running belongs to the box being left: it stops, so its words never land in the other one.
+    dropMic();
     _cmtReply = null;
     _privFor = { conv: c.id, mid: m.id, cid: cid, name: m.sender_name || d.name || "", text: m.text || "" };
     focusComposer();
@@ -3064,6 +3150,7 @@
     var nut = box && box.querySelector(".ht-send");
     if (!ta || _dangGui) return;
     var txt = ta.value.trim();
+    var boxKey = ta.getAttribute("data-box") || "";      // the box these words came from (review: kept aside if left)
     var priv = privOn(c), rep = replyOn(c);
     var ds = fileMode(c, !!priv) ? pendingFiles(c).slice() : [];
     if (!txt && !ds.length) return;
@@ -3074,6 +3161,7 @@
       while (ds.length) {
         var f = ds[0];
         await api("/conversations/" + c.id + "/send-file", { method: "POST", body: fd({ file: f.file, text: txt }) });
+        clearSent(boxKey, txt);
         txt = ""; ta.value = "";
         ds.shift();
         var left = _files[c.id] || [];
@@ -3090,6 +3178,7 @@
         await api("/conversations/" + c.id + "/reply", { method: "POST", body: fd(rep ? { text: txt, reply_to: rep.mid } : { text: txt }) });
         _cmtReply = null;
       }
+      clearSent(boxKey, txt);
       ta.value = "";
       if (openDm) {
         _dangGui = false;

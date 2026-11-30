@@ -34,7 +34,7 @@ check("a quick button in the chat head, only when the chat has a bot, with a spo
   /\(c\.bot_id \? '<button type="button" class="s-btn-ghost ib-agent-btn" aria-expanded="'/.test(vt) &&
   /aria-label="' \+ esc\(window\.t\("ib\.ag_open"\)\)/.test(vt));
 check("Info and the quick button each open their own tab; the button of the tab showing closes the panel",
-  /\.ib-info-btn"\)\.onclick = function \(\) \{ openPanel\("info"\); \};/.test(vt) && /openPanel\("agent"\)/.test(vt) &&
+  /var infoB = box\.querySelector\("\.ib-info-btn"\);\s*if \(infoB\) infoB\.onclick = function \(\) \{ openPanel\("info"\); \};/.test(vt) && /openPanel\("agent"\)/.test(vt) &&
   /if \(infoOpen\(\) && _infoTab === tab\) \{ setInfo\(false\); return; \}/.test(fn(CV, "  function openPanel(tab) {")));
 check("the panel head holds the two tabs (only with a bot), then the close button",
   /tabBtn\("info", "user-round", t\("ib\.info"\)\) \+ tabBtn\("agent", "messages-square", t\("ib\.ag_tab"\)\)/.test(CV) &&
@@ -42,8 +42,8 @@ check("the panel head holds the two tabs (only with a bot), then the close butto
 const pa = fn(CV, "  function paintAgentTab(p, c) {");
 check("the agent tab is drawn once per chat and kept across the chat's 5-second redraws",
   /var kept = p\.querySelector\('\.ag-pane\[data-conv="' \+ c\.id \+ '"\]'\);/.test(pa) && /if \(kept\) \{ A\.refresh\(c\); return; \}/.test(pa));
-check("a proposed message becomes the chat's waiting draft, and a narrow screen shows the chat again",
-  /onDraft: function \(\) \{ if \(narrow\(\)\) setInfo\(false\); refreshChat\(\); \}/.test(pa));
+check("a message sent from a reply card shows in the chat at once",
+  /onSent: function \(\) \{ refreshChat\(\); \}/.test(pa) && !/onDraft/.test(pa));
 check("other ways into Info (tags, the phone's sheet) open the Info tab",
   /_tagErr = ""; _infoTab = "info"; setInfo\(true\);/.test(CV) && /ib-mso-info"\)\) \{ _infoTab = "info"; setInfo\(true\); \}/.test(CV));
 check("the agent tab is wider", /\.ib-v5 \.ht-info\.ag-on \{ width: 420px;/.test(CSS));
@@ -69,8 +69,8 @@ check("the 5-second redraw keeps an unchanged head, and the running turn's tick 
   /stage\.textContent = workStage\(s\);/.test(fn(AG, "  function paintWork(id) {")));
 check("a turn streams its stages, as Javis soạn", /\/agent-chat", \{ method: "POST", body: D\.fd\(\{ text: words, stream: "1" \}\)/.test(AG) &&
   /D\.readStream\(r,/.test(AG));
-check("reply card: Put in the reply box and Copy; rule card: every customer or this one, Save, Dismiss, Undo",
-  /agent-chat\/reply/.test(AG) && /agent-chat\/rule/.test(AG) && /value="all" checked/.test(AG) && /value="one"/.test(AG) &&
+check("reply card: Send to the customer and Copy; rule card: every customer or this one, Save, Dismiss, Undo",
+  /agent-chat\/send/.test(AG) && !/agent-chat\/reply/.test(AG) && /agent-chat\/rule/.test(AG) && /value="all" checked/.test(AG) && /value="one"/.test(AG) &&
   /ag-undo/.test(AG) && /ag-copy/.test(AG));
 check("the long explanation sits behind (i)", /J\.body\(D\.esc\(t\("ib\.ag_info"\)\)\)/.test(AG));
 check("the panel says when the chat has no bot or the bot has no agent", /"ib\.ag_no_bot" : "ib\.ag_no_agent"/.test(AG));
@@ -79,6 +79,25 @@ check("the Javis Gate block stays last in the context block list (its label read
   /const _KHOI_NGU_CANH = \[[^\]]*"\[CUSTOMER CHAT:", "\[GỬI QUA JAVIS GATE:"\];/.test(read("dashboard/app.js")));
 check("Info lists this chat's own rules, each removed with its X",
   /'<div class="ib-sec ib-rules">/.test(CV) && /agent-chat\/rule", \{ method: "POST", body: fd\(\{ text: r\.text, action: "undo" \}\) \}\)/.test(CV));
+// The reply card (2026-11-30, second pass): edited in place, sent from the card, then kept faded with a Sent mark.
+const ph = fn(AG, "  function partHtml(part, i, mi, c) {");
+const sc = fn(AG, "  async function sendCard(c, mi, pi, text) {");
+check("the reply card is edited in place, what is typed kept per card across redraws",
+  /<textarea class="ag-q ag-edit"/.test(ph) && /s0\.edits\[k\] != null \? s0\.edits\[k\] : part\.text/.test(ph) &&
+  /st\(c\.id\)\.edits\[part\.key\] = ed\.value;/.test(AG));
+check("Send sends the words in the card with the card's key, not the agent's first version",
+  /var words = ed \? ed\.value : part\.text;/.test(AG) && /if \(b\.classList\.contains\("ag-sendc"\)\) sendCard\(c, mi, pi, words\);/.test(AG) &&
+  /D\.fd\(\{ text: words, key: part\.key \}\)/.test(sc));
+check("one send at a time; a refusal reloads the discussion",
+  /if \(!part \|\| !part\.key \|\| !words \|\| s\.sending\) return;/.test(sc) && /load\(c\);/.test(sc));
+check("once sent the card stays, faded, with the words that went out and a Sent mark",
+  /'<div class="ag-card ag-reply sent"/.test(ph) && /part\.sent_text \|\| part\.text/.test(ph) && /"ib\.ag_sent"\)\) \+/.test(ph) &&
+  /\.ag-reply\.sent \{ opacity: \.62;/.test(CSS) && /q\.state = "sent"; q\.sent_text = d\.sent_text;/.test(sc));
+check("on a comment thread the card says its Send replies publicly under the comment",
+  /isPublic: function \(x\) \{ return isComment\(x\); \}/.test(pa) && /pub \? "ib\.ag_send_pub" : "ib\.ag_send"/.test(ph) &&
+  /pub \? "ib\.ag_sent_pub" : "ib\.ag_sent"/.test(ph) && vi["ib.ag_send_pub"] === "Trả lời công khai" && !!en["ib.ag_sent_pub"]);
+check("a card being edited keeps its caret when the list is drawn again",
+  /back\.focus\(\{ preventScroll: true \}\); back\.setSelectionRange\(edAt\[0\], edAt\[1\]\);/.test(fn(AG, "  function paintMsgs(id) {")));
 check("the head counts at most the 30 messages a turn carries", /Math\.min\(Number\(c\.message_count\) \|\| 0, 30\)/.test(AG));
 
 // ---- comment threads ----
@@ -92,14 +111,60 @@ check("Reply sends with the comment it answers",
 check("Message privately opens the private chat when there is one, else starts it there",
   /\/private-chat\?comment_id=/.test(CV) && /if \(d && d\.dm_conversation_id\) \{ await mo\(d\.dm_conversation_id\); return; \}/.test(CV) &&
   /comment_id: priv\.cid/.test(CV) && /await mo\(openDm\);/.test(CV));
+// "Message privately" with no private chat yet (2026-11-30, second pass): the chat pane becomes that private chat, apart
+// from the comment thread, and says nothing was sent privately yet; no line over the comment's reply box any more.
+const pvh = fn(CV, "  function privateViewHtml(c, p) {");
+check("Message privately with no private chat yet turns the pane into that private chat, not a line over the reply box",
+  /box\.innerHTML = pv \? privateViewHtml\(c, pv\) \+ veCompose\(c\) :/.test(vt) && /var pv = privOn\(c\);/.test(vt) &&
+  /\(priv \? "" : cmtTargetHtml\(c, rep\)\)/.test(CV) && !/ht-cmt-target' \+ \(priv/.test(CV));
+check("the private chat view says plainly that nothing was sent privately, by the owner or the A.I.",
+  /t\("ht\.priv_none", \{ name: name \}\)/.test(pvh) && /t\("ht\.priv_none_d"\)/.test(pvh) &&
+  /cả từ bạn lẫn A\.I\./.test(vi["ht.priv_none_d"] || "") && /the A\.I\./.test(en["ht.priv_none_d"] || ""));
+check("it names the person, the network and the comment it answers, with the (i) on how private messages work",
+  /chipOf\(dm\)/.test(pvh) && /t\("ht\.priv_from", \{ name: name \}\)/.test(pvh) && /infoBody\(esc\(t\("ht\.priv_how"\)\)\)/.test(pvh));
+check("its back arrow returns to the comment thread (on every width), not out of the chat",
+  /\.ht-back"\)\.onclick = pv \? closePrivate : dongThread;/.test(vt) &&
+  /\.ib-v5 \.ht-priv-head \.ht-back \{ display: inline-flex;/.test(read("dashboard/inbox-compact.css")) &&
+  /_privFor = null;\s*_dauVetTin = "";\s*veThread\(\);/.test(fn(CV, "  function closePrivate() {")));
+check("opening another chat or going back to the list closes it",
+  /_privFor = null; _cmtReply = null; _msheet = false; dropMic\(\); \}/.test(fn(CV, "  async function mo(id) {")) &&
+  /_infoN = false; _msheet = false; _privFor = null; _cmtReply = null;/.test(fn(CV, "  function dongThread() {")));
+check("the private chat view never shows the thread's comments: new ones wait, older ones are not loaded into it",
+  /if \(moi\.length && !privOn\(_conv\)\) chenTin\(moi\);/.test(CV) &&
+  /if \(_chon !== id \|\| privOn\(_conv\)\) \{ _dangTaiCu = false; return; \}/.test(fn(CV, "  async function taiCu() {")));
+check("the public answer box and each private message box keep their own words: switching never carries them over",
+  /data-box="' \+ esc\(boxKeyOf\(c\)\) \+ '"/.test(CV) &&
+  /function boxKeyOf\(c\) \{ var p = privOn\(c\); return \(c && c\.id\) \+ \(p \? ":priv:" \+ p\.cid : ":pub"\); \}/.test(CV) &&
+  /if \(keyCu !== keyMoi\) \{/.test(vt) && /if \(keyCu\) \{ if \(nhapDo\) _boxText\[keyCu\] = nhapDo; else delete _boxText\[keyCu\]; \}/.test(vt) &&
+  /nhapDo = _boxText\[keyMoi\] \|\| "";/.test(vt));
+check("a chat's typed words stay with that chat: another chat or the list keeps them for its return",
+  /stashBox\(\);\s*var th = _host\.querySelector\("\.ht-thread"\);/.test(fn(CV, "  async function mo(id) {")) &&
+  /stashBox\(\);\s*var th = _host\.querySelector\("\.ht-thread"\);/.test(fn(CV, "  function dongThread() {")));
+check("switching between the comment and its private view stops a recording, so dictated words stay in their box",
+  /dropMic\(\);\s*_privFor = null;/.test(fn(CV, "  function closePrivate() {")) &&
+  /dropMic\(\);\s*_cmtReply = null;\s*_privFor = \{/.test(fn(CV, "  async function cmtPrivate(c, mid) {")));
+const gs = fn(CV, "  async function gui(c) {");
+check("words that went out leave their box even if the owner left while they were sending (no second send on return)",
+  /var boxKey = ta\.getAttribute\("data-box"\) \|\| "";/.test(gs) && /clearSent\(boxKey, txt\);\s*ta\.value = "";/.test(gs) &&
+  /clearSent\(boxKey, txt\);\s*txt = ""; ta\.value = "";/.test(gs) &&
+  /if \(String\(_boxText\[key\] \|\| ""\)\.trim\(\) === w\) delete _boxText\[key\];/.test(fn(CV, "  function clearSent(key, sent) {")));
+check("answer now: a failed send's words go back to that chat's box, never to a box shown meanwhile",
+  /var boxAt = boxKeyOf\(c\);/.test(fn(CV, "  async function askNow(c) {")) &&
+  /if \(ta && ta\.getAttribute\("data-box"\) === boxAt\) ta\.value = d\.text; else _boxText\[boxAt\] = String\(d\.text\);/.test(CV));
+const air = fn(CV, "  async function aiReply(c, lenh, kind) {");
+check("the A.I.'s words go to the box it was asked from; another box showing meanwhile is never filled or cleared",
+  /var boxAt = boxKeyOf\(c\);/.test(air) && /var same = !!\(ta && ta\.getAttribute\("data-box"\) === boxAt\);/.test(air) &&
+  /else if \(kind === "ask"\) _boxText\[boxAt\] = String\(d\.text \|\| ""\);/.test(air) && /if \(same\) ta\.value = "";/.test(air) &&
+  !/if \(ta\) ta\.value = "";/.test(air));
 check("an older private message written into the thread is one line that opens the private chat",
   /data-cmt-open="/.test(rm) && !/'<div class="ht-priv"/.test(CV));
 
 // ---- words ----
-const keys = ["ib.ag_tab", "ib.ag_open", "ib.ag_info", "ib.ag_use", "ib.ag_save", "ib.ag_all", "ib.ag_one", "ht.cmt_reply",
-  "ht.cmt_priv_to", "ht.cmt_priv_open", "ags.where_customers"];
+const keys = ["ib.ag_tab", "ib.ag_open", "ib.ag_info", "ib.ag_send", "ib.ag_sent", "ib.ag_sent_took", "ib.ag_edit", "ib.ag_save", "ib.ag_all", "ib.ag_one", "ht.cmt_reply",
+  "ht.cmt_priv_to", "ht.cmt_priv_open", "ags.where_customers", "ht.priv_back", "ht.priv_from", "ht.priv_none", "ht.priv_none_d"];
 check("every new label in both languages", keys.every((k) => vi[k] && en[k]), keys.filter((k) => !vi[k] || !en[k]).join(","));
-check("the agent tab is named as approved", vi["ib.ag_tab"] === "Bàn với Agent" && vi["ib.ag_use"] === "Đưa vào ô trả lời");
+check("the agent tab and the card's Send are named as approved", vi["ib.ag_tab"] === "Bàn với Agent" && vi["ib.ag_send"] === "Gửi khách" &&
+  vi["ib.ag_sent"] === "Đã gửi khách" && !vi["ib.ag_use"] && !en["ib.ag_use"]);
 
 console.log(fails ? "\nFAIL - test_inbox_agent_chat: " + fails : "\nOK - test_inbox_agent_chat: all pass");
 process.exit(fails ? 1 : 0);

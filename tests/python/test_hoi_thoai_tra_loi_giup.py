@@ -295,7 +295,7 @@ check("private: the Agent is told it writes a private Messenger message to that 
       "TIN NHẮN RIÊNG" in ENGINE[0][0] and "Messenger" in ENGINE[0][0] and "Tran Thanh Tu" in ENGINE[0][0]
       and "gửi link khoá học" in ENGINE[0][0], ENGINE[0][0])
 check("private: the 'public comment' note is gone (it would make the A.I. write a public answer)",
-      "CÔNG KHAI" not in ENGINE[0][0], ENGINE[0][0])
+      "PUBLIC COMMENT" not in ENGINE[0][0], ENGINE[0][0])
 check("private: runs as a draft (no session write, trace undone)", ENGINE[0][2].get("ghi_kho") is False and len(UNDO) == 1, (ENGINE[0][2], UNDO))
 
 reset()

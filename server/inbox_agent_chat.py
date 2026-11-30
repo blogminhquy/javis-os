@@ -35,6 +35,7 @@ import asyncio
 import hashlib
 import re
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional
@@ -80,6 +81,9 @@ class Deps:
     turn_session: Callable[[str, dict], str]
     # `refuse(text) -> reason`: "" when a rule may be stored (no key, no order-shaped sentence), as project notes.
     refuse: Callable[[str], str] = lambda text: ""
+    # `send(conv_id, text) -> dict`: send `text` to the customer as the owner, the inbox's own Send
+    # (routes/conversations.owner_reply). None: a reply card cannot be sent from the panel.
+    send: Optional[Callable[[int, str], Awaitable[dict]]] = None
 
 
 _DEPS: Optional[Deps] = None
@@ -127,16 +131,41 @@ def state_of(conv: dict) -> dict:
 
 
 def _save_state(conv_id: int, st: dict) -> None:
-    rules = st.get("rules") if isinstance(st.get("rules"), dict) else {}
-    if len(rules) > MAX_RULE_STATES:
-        keep = sorted(rules.items(), key=lambda kv: float((kv[1] or {}).get("at") or 0))[-MAX_RULE_STATES:]
-        st["rules"] = dict(keep)
+    for name in ("rules", "replies"):
+        cards = st.get(name) if isinstance(st.get(name), dict) else {}
+        if len(cards) > MAX_RULE_STATES:
+            keep = sorted(cards.items(), key=lambda kv: float((kv[1] or {}).get("at") or 0))[-MAX_RULE_STATES:]
+            st[name] = dict(keep)
     conversations._set_meta_key(int(conv_id), STATE_KEY, st)
 
 
 def rule_key(text: str) -> str:
     """A rule card's key: the same words (accents, case and punctuation aside) are the same rule."""
     return hashlib.sha1(AL.normalize(text).encode("utf-8")).hexdigest()[:16]
+
+
+# One writer at a time on a chat's panel state. A card's Send waits on the network, a rule card's buttons run in a
+# thread and a turn ends whenever the engine does: each re-reads the stored state under this lock and changes only its
+# own part, so no one writes back an older copy over what another just saved (review of the panel's Send, 2026-11-30).
+_state_lock = threading.Lock()
+
+
+def _update_state(conv_id: int, change: Callable[[dict], None]) -> dict:
+    """Apply `change` to the CURRENT stored state of chat `conv_id` and save it. Returns the saved state."""
+    with _state_lock:
+        st = state_of(conversations.chi_tiet(int(conv_id)) or {})
+        change(st)
+        _save_state(int(conv_id), st)
+        return st
+
+
+def reply_key(text: str) -> str:
+    """A reply card's key, from the words the agent proposed (before the owner edits them): the card stays "sent" when
+    the discussion is read again. Its own namespace, so a rule and a reply with the same words never share a state."""
+    return hashlib.sha1(("reply:" + AL.normalize(text)).encode("utf-8")).hexdigest()[:16]
+
+
+_KEY_RE = re.compile(r"[0-9a-f]{16}")
 
 
 # ---------------------------------------------------------------- what the agent reads each turn
@@ -196,6 +225,11 @@ def context_block(conv: dict, msgs: List[dict], profile: str, rules: List[str], 
     head = (f"{CONTEXT_PREFIX} {name} | {channel} {kind} | bot \"{agent.get('bot_name') or ''}\" speaks as you to "
             f"this customer | inbox chat #{(conv or {}).get('id')}")
     lines = [head, _HOW_TO_ANSWER]
+    if conversations.is_comment_chat(conv or {}):
+        # The card's Send answers under the comment, in public (review of the panel's Send, 2026-11-30).
+        lines.append("This is a PUBLIC comment thread: a customer-reply block is posted publicly under the comment "
+                     "when the owner sends it, so write it as a short public answer with no private details (the "
+                     "customer's phone number or address), and never say in it that you messaged them privately.")
     if full:
         post = ((conv or {}).get("metadata") or {}).get("post") or {}
         if isinstance(post, dict) and post.get("text"):
@@ -237,12 +271,15 @@ def strip_context(text: str) -> str:
 # ---------------------------------------------------------------- reading the agent's answer
 
 def parts_of(text: str, conv: Optional[dict] = None) -> List[dict]:
-    """An answer cut into what the panel draws: {"type": "text"} for prose (markdown), {"type": "reply"} for a message
-    proposed for the customer, {"type": "rule", "key", "state"} for a rule to save. The rule's state comes from the
-    conversation (`saved` with `where`, `dropped`, or `new`)."""
+    """An answer cut into what the panel draws: {"type": "text"} for prose (markdown), {"type": "reply", "key", "state"}
+    for a message proposed for the customer (`sent` with the words that went out and when, or `new`), {"type": "rule",
+    "key", "state"} for a rule to save. The states come from the conversation (a rule: `saved` with `where`, `dropped`,
+    or `new`)."""
     out: List[dict] = []
     s = str(text or "")
-    states = (state_of(conv or {}).get("rules") or {}) if conv else {}
+    st_all = state_of(conv or {}) if conv else {}
+    states = st_all.get("rules") or {}
+    replies = st_all.get("replies") if isinstance(st_all.get("replies"), dict) else {}
     pos = 0
     for m in _FENCE_RE.finditer(s):
         before = s[pos:m.start()].strip()
@@ -251,7 +288,12 @@ def parts_of(text: str, conv: Optional[dict] = None) -> List[dict]:
         body = m.group(2).strip()
         if body:
             if m.group(1).lower() == REPLY_FENCE:
-                out.append({"type": "reply", "text": body})
+                k = reply_key(body)
+                rs = replies.get(k) if isinstance(replies.get(k), dict) else {}
+                part = {"type": "reply", "text": body, "key": k, "state": "sent" if rs.get("status") == "sent" else "new"}
+                if part["state"] == "sent":
+                    part.update(sent_text=str(rs.get("text") or body), sent_at=rs.get("at"))
+                out.append(part)
             else:
                 k = rule_key(body)
                 st = states.get(k) if isinstance(states.get(k), dict) else {}
@@ -399,9 +441,8 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
         return {"ok": False, "code": "engine", "error": str(out or "").strip()[:500] or localefmt.chu(
             "Agent chưa trả lời được", "The agent could not answer")}
     new_sid = sid or str(_DEPS.turn_session(chat_key, ag) or "")
-    st = state_of(conversations.chi_tiet(conv["id"]) or conv)
-    st.update(sid=new_sid, seen=last_id, slug=agent["slug"], root=agent["root"], at=time.time())
-    _save_state(conv["id"], st)
+    _update_state(conv["id"], lambda st: st.update(sid=new_sid, seen=last_id, slug=agent["slug"], root=agent["root"],
+                                                   at=time.time()))
     if new_sid and not sid:
         _name_session(new_sid, conv)
     answer = str(out.get("text") or "").strip()
@@ -433,6 +474,53 @@ def use_reply(conv_id: int, text: str) -> dict:
         return {"ok": False, "code": "not_found", "error": localefmt.chu("Không có hội thoại này", "No such conversation")}
     conversations.save_draft(int(conv_id), t, conversations.last_customer_message_id(int(conv_id)), "")
     return {"ok": True}
+
+
+async def send_reply(conv_id: int, text: str, key: str) -> dict:
+    """A reply card's Send (2026-11-30, second pass of the panel): the words in the card, as the owner may have edited
+    them, go to the customer exactly as the inbox's own Send would (`Deps.send`: recorded as the owner's message, the
+    chat taken over from its bot like any message the owner writes by hand). The card is then kept as sent, with the
+    words that went out, so it reads as done when the discussion is opened again. A card already sent is not sent twice
+    (a double click, a second tab)."""
+    t = str(text or "").strip()
+    k = str(key or "").strip()
+    if not t:
+        return {"ok": False, "code": "empty", "error": localefmt.chu("Tin rỗng", "Empty message")}
+    if len(t) > MAX_TEXT:
+        return {"ok": False, "code": "too_long", "error": localefmt.chu(f"Tin dài quá {MAX_TEXT} ký tự",
+                                                                        f"Message longer than {MAX_TEXT} characters")}
+    if not _KEY_RE.fullmatch(k):
+        return {"ok": False, "code": "bad_key", "error": localefmt.chu("Thẻ tin không hợp lệ", "Unknown message card")}
+    conv = conversations.chi_tiet(int(conv_id))
+    if not conv:
+        return {"ok": False, "code": "not_found", "error": localefmt.chu("Không có hội thoại này", "No such conversation")}
+    if _DEPS is None or _DEPS.send is None:
+        return {"ok": False, "code": "no_send", "error": localefmt.chu("Chưa gửi được từ khung này", "Cannot send from here")}
+    lock = _send_locks.setdefault(int(conv_id), asyncio.Lock())
+    async with lock:
+        st = state_of(conversations.chi_tiet(int(conv_id)) or conv)
+        replies = st.get("replies") if isinstance(st.get("replies"), dict) else {}
+        if (replies.get(k) or {}).get("status") == "sent":
+            return {"ok": False, "code": "already_sent", "error": localefmt.chu("Tin này đã gửi khách rồi",
+                                                                                "This message was already sent")}
+        r = await _DEPS.send(int(conv_id), t)
+        if not (r or {}).get("ok"):
+            return {"ok": False, "code": (r or {}).get("code") or "send_failed",
+                    "error": (r or {}).get("error") or localefmt.chu("Không gửi được", "Could not send")}
+        at = time.time()
+        sent = {"status": "sent", "text": t, "at": at, "message_id": r.get("message_id")}
+
+        def mark(cur: dict) -> None:
+            # The state as it is NOW: a rule saved or a turn ended during the send stays.
+            rs = cur.get("replies") if isinstance(cur.get("replies"), dict) else {}
+            rs[k] = sent
+            cur["replies"] = rs
+        _update_state(int(conv_id), mark)
+    return {"ok": True, "key": k, "state": "sent", "sent_text": t, "sent_at": at, "tiep_quan": bool(r.get("tiep_quan")),
+            "conversation": r.get("conversation")}
+
+
+_send_locks: Dict[int, asyncio.Lock] = {}
 
 
 def rule_action(conv_id: int, text: str, action: str, where: str = "all") -> dict:
@@ -502,9 +590,12 @@ def rule_action(conv_id: int, text: str, action: str, where: str = "all") -> dic
         cur = {"status": "dropped", "at": time.time()}
     else:
         return {"ok": False, "code": "bad_action", "error": "action: save | undo | drop"}
-    rules[key] = cur
-    st["rules"] = rules
-    _save_state(conv["id"], st)
+    def put(now: dict) -> None:
+        # Only this card's entry, on the state as it is now (a Send or a turn may have saved meanwhile).
+        rs = dict(now.get("rules") or {})
+        rs[key] = cur
+        now["rules"] = rs
+    _update_state(conv["id"], put)
     return {"ok": True, "key": key, "state": cur["status"], "where": cur.get("where") or ""}
 
 
@@ -586,6 +677,15 @@ def register_routes(app, deps: Deps) -> None:
         if not r.get("ok"):
             return _bad(r)
         return {"ok": True, "conversation": conversations.chi_tiet(conv_id)}
+
+    @app.post("/conversations/{conv_id}/agent-chat/send")
+    async def inbox_agent_chat_send_reply(conv_id: int, text: str = Form(...), key: str = Form(...)):
+        """A reply card's Send: the (possibly edited) words go to the customer, and the card is kept as sent."""
+        r = await send_reply(conv_id, text, key)
+        if r.get("ok"):
+            return r
+        return JSONResponse(r, status_code=404 if r.get("code") == "not_found" else 409 if r.get("code") == "already_sent"
+                            else 400)
 
     @app.post("/conversations/{conv_id}/agent-chat/rule")
     async def inbox_agent_chat_rule(conv_id: int, text: str = Form(...), action: str = Form("save"),

@@ -426,13 +426,20 @@ def comment_event(value: dict, page_id: str):
 
 
 def comment_note(post: str = "", instagram: bool = False) -> str:
-    """What the model is told before answering a comment: it is public. Model prompt, so Vietnamese only."""
+    """What the model is told before answering a comment: it is public, and it cannot message the person privately.
+
+    2026-11-30: a bot could tell a commenter it had sent them details on Messenger, although a bot has no way to send
+    a private message (only the owner's "Message privately" does): the customer waits for nothing and the owner cannot
+    tell whether anything went out. The note now forbids that claim. Model prompt: English, one version for every
+    language (docs/quy-uoc-dev.md)."""
     post = str(post or "").strip()
-    return ("[Đây là BÌNH LUẬN CÔNG KHAI dưới một bài viết " + ("Instagram" if instagram else "của Fanpage")
-            + (f' (bài viết: "{post[:300]}")' if post else "")
-            + ". Câu trả lời của bạn hiện công khai ngay dưới bình luận này, ai cũng đọc được: trả lời ngắn gọn, "
-              "lịch sự, không nêu số điện thoại, địa chỉ hay thông tin riêng của khách; cần trao đổi riêng thì mời "
-              "khách nhắn tin cho " + ("tài khoản Instagram" if instagram else "Page") + ".]")
+    where = "the Instagram account" if instagram else "the Page"
+    return ("[This is a PUBLIC COMMENT under " + ("an Instagram post" if instagram else "a post of the Facebook Page")
+            + (f' (post: "{post[:300]}")' if post else "")
+            + ". Your answer appears publicly right under this comment, for anyone to read: keep it short and polite, "
+              "and never write the customer's phone number, address or other private details. To talk privately, invite "
+              f"the customer to message {where}. You cannot send them a private message from here, so never say you "
+              "have messaged, inboxed or sent them anything privately.]")
 
 
 def private_reply_note(name: str = "", instagram: bool = False) -> str:
