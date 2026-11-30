@@ -101,6 +101,9 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Viên ghim dưới khung chat có nút X (21/11):** "cho anh nút x rõ ràng khi ghim ở khung chat cũng như ở trên mục lựa
   chọn". Viên thư mục và viên repo là một nhóm: tên mở bảng chọn, nút X ở cuối bỏ ghim trong một lần chạm. Nút X luôn
   hiện (nền tròn nhạt), không chờ rê chuột, kể cả khi hai viên chỉ còn icon. Trang Nhóm theo cùng kiểu.
+- **Nút mục lục "≡ n/m" không đè lên tin nhắn** (30/11, trang Cộng sự: "cái mục lục để cao lên trùng dòng với tên của
+  agent"). Trên điện thoại nó đứng ở hàng nhãn có sẵn: cạnh nút phóng to ở màn Javis, cuối thanh trang Trò chuyện, cuối
+  hàng tên cộng sự ở trang Cộng sự. Màn có khung chat mới thì chừa chỗ cho nó ở hàng đầu (`chat-marks.js`, `choNut`).
 - **Nút cài app:** luôn có nút "Cài lên điện thoại" trong menu; đã cài thì ẩn đi.
 
 ## 4. Màu, sáng và tối
@@ -122,7 +125,7 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - vàng hổ phách: model dự phòng đang thay.
 - **Nền nhạt để tách nhóm:** "trắng tinh hết là dễ nhìn lẫn lộn" (04/11).
 - **Thẻ đặc, không trong suốt** (16/10).
-- **Logo hãng là logo thật,** nền trong suốt, to bằng logo bên cạnh, nhìn rõ cả khi giao diện tối.
+- **Logo hãng là logo thật,** nền trong suốt, to bằng logo bên cạnh, nhìn rõ cả khi giao diện tối. Logo nào file gốc có nền trắng (Zalo, 30/11: "logo zalo đúng logo đi em, nhìn bị lẫn lộn quá", rồi "cắt cho nét vào đừng để nền trắng như vậy thiếu chuyên nghiệp") thì cắt nền thành trong suốt và cắt sát viền (`logos/zalo-mark.png`), không đặt trên ô trắng, không vẽ tay một hình na ná.
 - **Mỗi bộ icon một tông màu.**
 
 ## 5. Bố cục và mật độ
@@ -157,6 +160,12 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   người lên trên. Một người thì giữ một dòng có tên. Mẫu ở `teams.js`, `typingHtml`.
 - **Khung trang trên điện thoại bám chiều cao đo được, không bám `bottom: 0`** (24/11, cùng ảnh: "khoảng trắng ở dưới
   dài thế"). `.cview` dùng `--app-h` giống khung chat chính, nên ô nhập luôn nằm sát vạch Home.
+- **Project dùng chung một khuôn ở mọi cột lịch sử** (30/11: "đưa toàn bộ phần quản lý project ở bên khung trò chuyện
+  vào khung lịch sử chat của 1 agent để có trải nghiệm làm việc với 1 agent làm nhiều dự án"). Tab Lịch sử của cộng sự
+  có đúng thanh project của trang Trò chuyện (cùng bảng chọn, cùng menu "...", cùng nút tạo), không dựng bản thứ hai.
+  Mỗi cột nhớ project đang chọn riêng, số đếm là của chính danh sách đó; khung chat của cộng sự hiện chip project ở thanh
+  trên, cạnh nút mở cột phải. Lịch sử của quy trình thì không có project.
+- **Tiêu đề nhóm trong danh sách không được giống một dòng mục** (30/11, bảng chọn kênh Chatbot: "không nhìn thấy đâu là tiêu đề kênh"). Tiêu đề là một dải nền nhạt có khoảng trống phía trên, tên đậm kèm số mục; ô tích "chọn cả nhóm" ở mép phải, còn ô tích của từng mục ở mép trái.
 - **Đặt chỗ theo việc:** thứ bấm nhiều ở trên, thứ nguy hiểm ở cuối. Khung viết bài, khung bình luận ghim ở chỗ dễ với.
 
 ## 6. Nút, icon, điều khiển

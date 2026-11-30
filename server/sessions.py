@@ -1227,7 +1227,8 @@ class SessionStore:
         """Đặt trọn trạng thái phản hồi của `reactor` trên một câu trả lời của chat riêng. Trả
         {"state": dòng reaction (None khi đã bỏ hết), "log_id", "replayed"}.
 
-        - Chỉ tin `role = assistant` của ĐÚNG phiên nhận reaction (404 không có, 409 không phải câu trả lời).
+        - Chỉ tin `role = assistant` của ĐÚNG phiên nhận reaction (404 không có, 409 không phải câu trả lời). Từ 2026-11-30
+          reactor `agent:<key>` (trợ lý của phiên) chỉ thả lên tin `role = user` của chủ, và chỉ emoji.
         - `content_sha` tính trên nội dung đã lưu; `seen_sha` lệch thì `stale = 1`, vẫn nhận.
         - `nonce` trùng cho cùng tin và người phản hồi: không ghi thêm, trả trạng thái hiện tại; trùng cho tin khác: 409.
         - Mỗi lần đổi ghi một dòng `dm_reaction_log` (trước/sau, `effect_state = 'pending'` cho bộ chiếu phản hồi)."""
@@ -1246,7 +1247,9 @@ class SessionStore:
                                (mid, session_id)).fetchone()
             if msg is None:
                 raise DmReactionError(404, "không có tin này trong phiên", "no such message in this session")
-            if msg["role"] != "assistant":
+            # Owner, 2026-11-30: the chat's assistant may put an emoji on the owner's message; the owner reacts to answers.
+            want = "user" if str(reactor).startswith("agent:") else "assistant"
+            if msg["role"] != want:
                 raise DmReactionError(409, "chỉ câu trả lời mới nhận reaction", "only replies take reactions")
             sha = content_sha(msg["content"])
             hit = conn.execute("SELECT id, session_id, message_id, reactor FROM dm_reaction_log WHERE nonce = ?",
@@ -1294,6 +1297,27 @@ class SessionStore:
                              key).fetchone()
             return {"state": self._dm_reaction(r) if r else None, "log_id": log_id, "replayed": hit is not None}
         return self._write(_do)
+
+    def dm_agent_reactions_for(self, session_id: str, message_ids: List[int]) -> Dict[int, List[Dict[str, Any]]]:
+        """{message_id: [reaction]} the chat's assistant put on the owner's messages (reactor `agent:...`), one read."""
+        ids = [int(x) for x in message_ids or []]
+        if not ids:
+            return {}
+        out: Dict[int, List[Dict[str, Any]]] = {}
+        for r in self._read(f"SELECT * FROM dm_reactions WHERE session_id = ? AND reactor LIKE 'agent:%' AND message_id IN "
+                            f"({','.join('?' * len(ids))}) ORDER BY updated_at", tuple([session_id] + ids)):
+            out.setdefault(int(r["message_id"]), []).append(self._dm_reaction(r))
+        return out
+
+    def last_user_message_id(self, session_id: str, before_id: Optional[int] = None) -> Optional[int]:
+        """Id of the owner's latest message in the chat (before `before_id` when given), None when there is none."""
+        q = "SELECT MAX(id) FROM messages WHERE session_id = ? AND role = 'user'"
+        args: list = [session_id]
+        if before_id:
+            q += " AND id < ?"
+            args.append(int(before_id))
+        rows = self._read(q, tuple(args))
+        return int(rows[0][0]) if rows and rows[0][0] is not None else None
 
     def dm_nonce_owner(self, nonce: str) -> Optional[Tuple[str, int, str]]:
         """(session_id, message_id, reactor) đã dùng `nonce`, None khi chưa dùng (route kiểm gửi lại TRƯỚC khi tra tác giả)."""
@@ -1691,12 +1715,14 @@ class SessionStore:
             got["n"] = min(cap, got["n"] + max(1, int(c[0][0] or 0) if c else 1))
         return out
 
-    def count_unread(self, brain: Any = None, project: Optional[str] = None, skip: Any = None) -> int:
+    def count_unread(self, brain: Any = None, project: Optional[str] = None, skip: Any = None,
+                     channel: Optional[str] = None, also_channels: Optional[List[str]] = None) -> int:
         """Unread chats of the Chat page's history (archived ones left out), optionally in one project or, with
         `project="none"`, in no project. Feeds the dot on "Chưa xếp nhóm" in the project picker (2026-11-20).
-        `skip`: chat ids not counted, the ones still running or open on screen (_skip_sql)."""
+        `skip`: chat ids not counted, the ones still running or open on screen (_skip_sql).
+        `channel` / `also_channels`: the history of one assistant instead (as in list_sessions, 2026-11-30)."""
         skip_sql, skip_params = _skip_sql(skip)
-        where, params = self._list_where(brain, False, project, None, None, False)
+        where, params = self._list_where(brain, False, project, channel, also_channels, False)
         rows = self._read(f"SELECT COUNT(*) FROM sessions s {where} AND {UNREAD_SQL} = 1{skip_sql}",
                           list(params) + skip_params)
         return int(rows[0][0] or 0) if rows else 0
@@ -1874,20 +1900,31 @@ class SessionStore:
         ))
         return pid
 
-    def list_projects(self, brain: Optional[str] = None, skip: Any = None) -> List[Dict[str, Any]]:
-        """Projects with total chats and unread chats visible in the dashboard history.
+    def list_projects(self, brain: Optional[str] = None, skip: Any = None, channel: Optional[str] = None,
+                      also_channels: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        """Projects with the chats and unread chats of one history column.
 
-        Total chats include archived ones because deleting a project unlinks those too.
-        Unread counts use the history's channel/archive rules and cover every page, minus `skip` (chats still
+        `session_count`: the chats of the project that history lists once the project is picked (archived ones left
+        out, as the list leaves them out). Without `channel` that is the Chat page's own list; with `channel`
+        (+ `also_channels`) it is one assistant's history on the Partners page (2026-11-30, owner: one assistant working
+        on several projects). `total_count`: every chat of the project on every channel, archived included, because
+        deleting a project unlinks all of them.
+        Unread counts use the same history's channel/archive rules and cover every page, minus `skip` (chats still
         running or open on screen, see _skip_sql).
         """
         where_sql, params = ("WHERE p.brain = ?", (brain,)) if brain else ("", ())
-        unread_where, unread_params = self._list_where(None, False, None, None, None, False)
+        count_where, count_params = self._list_where(None, False, None, channel, also_channels, False)
+        unread_where, unread_params = self._list_where(None, False, None, channel, also_channels, False)
+        # _list_where always holds a channel rule here; the fallback only keeps the SQL valid if that ever changes.
+        count_where = count_where or "WHERE 1 = 1"
+        unread_where = unread_where or "WHERE 1 = 1"
         skip_sql, skip_params = _skip_sql(skip)
         rows = self._read(
             f"""
             SELECT p.id, p.name, p.icon, p.brain, p.pinned, p.created_at, p.updated_at,
-                   (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id) AS session_count,
+                   (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id) AS total_count,
+                   (SELECT COUNT(*) FROM sessions s {count_where}
+                    AND s.project_id = p.id) AS session_count,
                    (SELECT COUNT(*) FROM sessions s {unread_where}
                     AND s.project_id = p.id AND {UNREAD_SQL}{skip_sql}) AS unread_count,
                    (SELECT COUNT(*) FROM project_files f WHERE f.project_id = p.id) AS file_count,
@@ -1902,7 +1939,7 @@ class SessionStore:
             -- pinned first, then the most recent.
             ORDER BY (po.pos IS NULL), po.pos, p.pinned DESC, p.updated_at DESC, p.rowid DESC
             """,
-            (*unread_params, *skip_params, *params),
+            (*count_params, *unread_params, *skip_params, *params),
         )
         return [dict(r) for r in rows]
 

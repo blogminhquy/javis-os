@@ -8,6 +8,43 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.674.2] - 2026-11-30
+### Fixed
+- **Dark-theme popups are fully opaque.** The Chatbot channel picker, menus, drawers and bottom sheets no longer let the page behind them show through.
+
+## [0.674.1] - 2026-11-30
+### Fixed
+- **The custom colour dot (the rainbow) lines up with the other swatches.** In an assistant's avatar editor it sat about 10px below the black and white swatches, and the "Color code" row under it lost its layout and shrank. Both now keep their place whatever frame the editor sits in.
+
+## [0.674.0] - 2026-11-30
+### Added
+- **Team assistants put an emoji on your messages and their teammates' on their own**, the way a person presses on a message. The judge decides who reacts and with what, inside the speak/wait/silent check that already runs, so it costs no extra model call.
+- **At most 2 assistants react to one message**, set in the team's limits (0 turns it off). Each assistant's decision history shows which emoji it put.
+- **Only your reactions teach.** An emoji from an assistant never trains the judge, wakes nobody, and never shows as feedback in a teammate's next turn.
+
+## [0.673.0] - 2026-11-30
+### Added
+- **An assistant on the Partners page puts an emoji on your message on its own**, the way a person presses on a message, when the message calls for one (thanks, praise, good or bad news, a joke). It shows right under your message and stays after a reload.
+- **Only your reactions teach.** An emoji the assistant puts never feeds the assistant's or the judge's learning.
+
+## [0.672.0] - 2026-11-30
+### Added
+- **An assistant works on several projects.** Each assistant's History tab has the project bar of the Chat page: filter, create, pin, rename, reorder, move a chat into a project.
+- **A new chat lands in the picked project.** The assistant keeps its own role and voice and gets the project's instructions, documents, GitHub repos and learnt notes from the first message. The project chip shows above the chat; tapping it opens the Instructions and Documents panel.
+### Improved
+- **The count next to each project matches the list on screen.** The Chat page counts Javis's own chats, an assistant's history counts that assistant's chats. Each place remembers its own pick.
+- **Easier to read.** The Chatbot channel picker shows the real Zalo logo, and each channel has its own title band set apart from its accounts. On a phone, an assistant's ≡ outline button sits on the row with its name instead of over the first message.
+
+## [0.671.6] - 2026-11-30
+### Fixed
+- **Installing Javis on Windows no longer stops at step 4 with "Failed building wheel for cryptography".** The cryptography library now ships ready-made builds only for 64-bit Python, so a PC with a 32-bit or ARM Python always failed the library step, and running Setup again did the same. Setup now accepts only a 64-bit Python: a PC with another build gets its own Python 3.12 64-bit for Javis (the old one stays), and a broken `.venv` from an earlier run is rebuilt. Installing libraries, updates included, also prefers ready-made builds.
+
+## [0.671.5] - 2026-11-30
+### Fixed
+- **ChatGPT background jobs can read and write files on a native VPS install (no Docker).** Ubuntu 24.04 blocks Codex's own sandbox just as Docker does, so every file command it ran failed. `install.sh` now tries that sandbox as the account that runs Javis, and only when it fails writes `JAVIS_CODEX_SANDBOX=off` into `.env`, saying what that trades away. A value the owner already set is kept.
+### Improved
+- **The "Codex sandbox cannot start" note says how to fix it.** The old note only said "set the environment variable" and called every machine a container. The new one names the line to add to `.env`, says to restart Javis, and what turning the sandbox off trades away. The docs also drop the wrong advice "outside Docker, keep auto".
+
 ## [0.671.4] - 2026-11-30
 ### Improved
 - **The header line keeps the latest notice until you see it.** A notice counts down only while you are looking: one that comes while you are on another tab waits and counts down once you are back. Opening the app pins the newest notice you have not seen until it is read or closed with the X. A notice you have seen (its full time on screen, the X, a press, or the open bell) never shows again.

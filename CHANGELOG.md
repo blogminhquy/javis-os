@@ -6,6 +6,43 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.674.2] - 2026-11-30
+### Sửa lỗi
+- **Popup ở giao diện tối đặc hẳn.** Bảng chọn kênh Chatbot, menu, ngăn kéo và bảng kéo lên không còn để lộ mờ chữ của trang phía sau.
+
+## [0.674.1] - 2026-11-30
+### Sửa lỗi
+- **Chấm màu tự chọn (vòng cầu vồng) thẳng hàng với các ô màu khác.** Ở bộ chỉnh avatar của trợ lý, chấm này nằm thấp hơn ô đen, ô trắng chừng 10px, và dòng "Mã màu" bên dưới bị vỡ bố cục, chữ nhỏ lại. Nay cả hai giữ đúng chỗ dù bộ chỉnh nằm trong khung nào.
+
+## [0.674.0] - 2026-11-30
+### Thêm mới
+- **Trợ lý trong team tự thả cảm xúc vào tin của anh và của đồng đội**, như người thật bấm giữ tin. Bộ phán xử quyết định ai thả, thả gì, ngay trong lần chấm nói/chờ/im vốn đã chạy, nên không tốn thêm lượt model.
+- **Mỗi tin tối đa 2 trợ lý thả**, chỉnh ở bảng giới hạn của team (0 là tắt). Lịch sử quyết định của từng trợ lý ghi rõ đã thả emoji nào.
+- **Chỉ học từ cảm xúc của anh.** Emoji do trợ lý thả không dạy bộ phán xử, không đánh thức ai, và không hiện như góp ý ở lượt sau của đồng đội.
+
+## [0.673.0] - 2026-11-30
+### Thêm mới
+- **Trợ lý ở trang Cộng sự tự thả cảm xúc vào tin của anh**, như người thật bấm giữ tin, khi tin đáng có (cảm ơn, khen, tin vui buồn, câu đùa). Emoji hiện ngay dưới tin của anh và vẫn còn khi tải lại trang.
+- **Chỉ học từ cảm xúc của anh.** Emoji trợ lý thả không đi vào phần học của trợ lý hay của bộ phán xử.
+
+## [0.672.0] - 2026-11-30
+### Thêm mới
+- **Cộng sự làm được nhiều project.** Tab Lịch sử của mỗi cộng sự có thanh project y như trang Trò chuyện: lọc, tạo, ghim, đổi tên, sắp xếp, chuyển cuộc chat vào project.
+- **Chat mới rơi đúng project đang chọn.** Cộng sự giữ vai và giọng của mình, đồng thời nhận hướng dẫn, tài liệu, repo GitHub và phần đã học của project ngay từ tin đầu. Chip tên project hiện trên khung chat, bấm vào mở khung Hướng dẫn và Tài liệu.
+### Cải thiện
+- **Số đếm cạnh mỗi project là của đúng danh sách đang xem.** Trang Trò chuyện chỉ đếm chat của Javis, lịch sử cộng sự chỉ đếm chat của cộng sự đó. Mỗi nơi nhớ project đã chọn riêng.
+- **Dễ nhìn hơn.** Bảng chọn kênh ở trang Chatbot dùng đúng logo Zalo, mỗi kênh có dải tiêu đề riêng tách khỏi danh sách nick. Trên điện thoại, nút mục lục ≡ của cộng sự nằm cùng hàng với tên, không còn đè lên tin nhắn đầu.
+
+## [0.671.6] - 2026-11-30
+### Sửa lỗi
+- **Cài Javis trên Windows không còn dừng ở bước 4 với lỗi "Failed building wheel for cryptography".** Thư viện cryptography giờ chỉ có bản dựng sẵn cho Python 64-bit, nên máy có sẵn Python 32-bit hay bản ARM thì bước cài thư viện luôn hỏng, chạy lại Setup cũng vậy. Setup nay chỉ nhận Python 64-bit: máy chỉ có bản khác thì cài thêm Python 3.12 64-bit riêng cho Javis (bản cũ để nguyên), và tự dựng lại thư mục `.venv` hỏng từ lần cài trước. Cài thư viện, cả lúc cập nhật, cũng ưu tiên bản dựng sẵn.
+
+## [0.671.5] - 2026-11-30
+### Sửa lỗi
+- **Việc nền chạy bằng ChatGPT đọc ghi được file trên VPS cài thẳng (không Docker).** Ubuntu 24.04 chặn rào sandbox riêng của Codex y như trong Docker, nên mọi lệnh đọc ghi file của nó đều hỏng. `install.sh` nay chạy thử rào đó bằng đúng tài khoản chạy Javis, và chỉ khi rào hỏng mới ghi `JAVIS_CODEX_SANDBOX=off` vào `.env`, kèm lời nói rõ đánh đổi. Giá trị chủ máy đã tự đặt thì giữ nguyên.
+### Cải thiện
+- **Thông báo "rào sandbox của Codex không khởi động được" chỉ đúng cách sửa.** Câu cũ chỉ bảo "đặt biến môi trường" và gọi mọi máy là container. Câu mới nói thêm dòng nào vào tệp `.env`, khởi động lại Javis, và tắt rào thì đánh đổi gì. Tài liệu cũng bỏ lời dặn sai "chạy ngoài Docker thì để auto".
+
 ## [0.671.4] - 2026-11-30
 ### Cải thiện
 - **Dòng trạng thái trên cùng giữ tin mới nhất tới khi bạn thấy.** Tin chỉ đếm ngược khi bạn đang xem: đến lúc bạn ở tab khác thì chờ, quay lại mới đếm rồi ẩn. Mở app là tin mới nhất bạn chưa thấy nằm sẵn trên dòng, tới khi đọc hoặc bấm X. Tin đã thấy (đủ thời gian trên màn, bấm X, bấm vào, hoặc mở chuông) không hiện lại nữa.

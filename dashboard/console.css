@@ -2108,7 +2108,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
    màn cùng một luật, đúng luật mà màn hẹp vẫn chạy từ trước. */
 .ws-main.edit-on > .ws-slot { display: none; }
 .ws-main.edit-on > .ws-onboard { display: none; }
-.ws-main.edit-on > .ws-bar, .ws-main.edit-on > .ws-id { display: none; }
+.ws-main.edit-on > .ws-bar, .ws-main.edit-on > .ws-idrow { display: none; }
 .ws-right { width: 320px; flex: none; overflow: hidden; padding: 14px 12px;
   display: flex; flex-direction: column; gap: 8px;
   border-left: 1px solid var(--glass-brd); background: var(--surface-1); }
@@ -2215,9 +2215,17 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 /* Tên + vai trò của cộng sự CẮT BỚT bằng ba chấm, tuyệt đối không xuống dòng. Vai trò trong
    file agent là cả một câu, nên để nó tự ngắt dòng là thanh tiêu đề cao mấy trăm pixel và
    ĐẨY Ô NHẬP RỚT KHỎI MÀN HÌNH (đo thật ở màn 1024px: ô nhập nằm ở y=850/768). */
-.ws-id { flex: none; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; margin: 0 2px 8px; }
+/* The name row: the partner's name, then (on a phone) the chat's outline button at the right end (chat-marks.js). */
+.ws-idrow { flex: none; min-width: 0; display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; }
+.ws-marks-host { flex: none; margin-left: auto; display: inline-flex; }
+.ws-marks-host:empty { display: none; }
+.ws-id { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
 .ws-id:has(.ws-err) { flex-wrap: wrap; }
 #wsRightBtn { margin-left: auto; }
+/* 2026-11-30: the chat's project chip sits at the right edge, just before the panel toggle. */
+.ws-bar .ws-proj-host { margin-left: auto; min-width: 0; }
+.ws-bar .ws-proj-host:empty { display: none; }
+.ws-bar .ws-proj-host:not(:empty) + #wsRightBtn { margin-left: 0; }
 .ws-id > svg, .ws-id > .ic { flex: none; }
 .ws-id > div { min-width: 0; }
 .ws-id strong, .ws-id small, .ws-id .ws-err { display: block; overflow: hidden;
@@ -2317,7 +2325,8 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
    chứa phải là flex dọc CÓ chiều cao, vì .cside-list bên trong tự cuộn - nhét vào một khung
    cao tự do thì nó không bao giờ cuộn mà đẩy dài cả cột phải. */
 .ws-chatside { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 260px; }
-/* `.cside-gon` = chế độ gọn của chính module đó (không có hàng tab, không có thanh project).
+/* `.cside-gon` = chế độ gọn của chính module đó (không có hàng tab; thanh project có từ 2026-11-30
+   ở lịch sử của một trợ lý, không có ở lịch sử quy trình).
    Nhắm vào nó chứ vào khung chứa: luật đi theo CHẾ ĐỘ, nên chỗ nào gắn kiểu này cũng đúng. */
 .cside-gon .cside-pane { flex: 1 1 auto; min-height: 0; gap: 8px; }
 /* Cột phải hẹp hơn cột lịch sử trang Trò chuyện: hàng giờ / số tin / nút nép sát lại cho khỏi

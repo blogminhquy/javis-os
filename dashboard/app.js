@@ -1342,6 +1342,17 @@ function handleMessage(data) {
     try { window.dispatchEvent(new CustomEvent("javis:chat-activity", { detail: data })); } catch (e) {}
     if (data.type === "chat_unread") return;
   }
+  if (data.type === "chat_agent_reaction") {
+    // 2026-11-30: the chat's assistant put an emoji on the owner's message: chips under that bubble, kept in convo for F5.
+    try {
+      if (window.JavisChatReactions && window.JavisChatReactions.onAgentFrame) {
+        window.JavisChatReactions.onAgentFrame(data, { isOpen: isActive, entryFor: isActive ? userEntryFor : null });
+      }
+      // A chat kept in the cache but not on screen: read it again, so going back draws the chip.
+      if (sid && sid !== savedSessionId && _phienCache.has(sid)) _taiPhien(sid).catch(() => {});
+    } catch (e) {}
+    return;
+  }
   if (data.type === "turn_saved" || data.type === "chat_reaction") {
     // T2 (0.154.0): turn_saved mang mã tin của câu trả lời vừa lưu (bong bóng vừa chốt nhận data-mid, hiện nút thả cảm xúc);
     // chat_reaction vẽ lại reaction của tin đó ở mọi bong bóng đang mở, kể cả khi đổi ở tab khác. Không đụng lượt đang chạy
@@ -1536,6 +1547,19 @@ function handleMessage(data) {
       }
     } catch (e) {}
     huyVeStream(t);   // lượt chốt vẽ bản cuối ngay dưới, nhịp vẽ đang hẹn không được đè lên nó
+    // 2026-11-30: `replace` = the server's corrected answer of this turn (an assistant's marker lines stripped). Empty
+    // means nothing is left to show (an emoji with no words): the bubble and its kept copy go, never the raw text.
+    if (data.replace && t && !(data.content || "").trim()) {
+      if (t.rec) { const _i = convo.indexOf(t.rec); if (_i >= 0) { convo.splice(_i, 1); persistSession(); } t.rec = null; }
+      t.text = "";
+      if (isActive) {
+        hideActivity(); veKhoiBuoc(t, false);
+        if (t.bubble && t.bubble.parentNode) t.bubble.parentNode.removeChild(t.bubble);
+      }
+      t.bubble = null;
+      refreshUsage();
+      return;
+    }
     const finalText = askClean || (t && t.text) || "";
     const shownText = finalText || window.t("app.no_content");
     if (t) t.text = shownText;
@@ -1562,10 +1586,14 @@ function handleMessage(data) {
         if (window.JavisViec) window.JavisViec.ve(msgEl, _v);
         _ghi = finalText + "\n\n<!-- JAVIS_VIEC: " + JSON.stringify(_v) + " -->";
       }
-      if (finalText.trim()) recordTurn("javis", _ghi, null, ask, t && t.buoc);
+      if (finalText.trim()) {
+        // The corrected answer (`replace`) updates this turn's kept copy instead of keeping the answer twice.
+        if (t && t.rec && data.replace) { t.rec.text = _ghi; t.rec.ask = ask || null; persistSession(); }
+        else { recordTurn("javis", _ghi, null, ask, t && t.buoc); if (t) t.rec = convo[convo.length - 1]; }
+      }
       // T2: bong bóng vừa chốt chờ gói turn_saved mang mã tin; có mã mới hiện nút thả cảm xúc.
       try {
-        if (window.JavisChatReactions) window.JavisChatReactions.expect(sid, msgEl, finalText.trim() ? convo[convo.length - 1] : null);
+        if (window.JavisChatReactions) window.JavisChatReactions.expect(sid, msgEl, finalText.trim() ? ((t && t.rec) || convo[convo.length - 1]) : null);
       } catch (e) {}
       // Có câu trả lời thật thì linh vật vui một nhịp. Đang đọc thành tiếng thì nó tự đợi đọc
       // xong mới nhảy (pet.js giữ cờ choXong), nên gọi ngay ở đây là đủ.
@@ -2353,6 +2381,21 @@ function ghiDoiDuong(text) {
   chatAppend(el);
   scrollBottom();
 }
+// The kept copy of the owner's message an assistant reacted to (2026-11-30): by its id, else the owner message right
+// before the answer `answerId`, else (an emoji with no answer) the owner message that ends the chat.
+function userEntryFor(mid, answerId) {
+  for (let i = convo.length - 1; i >= 0; i--) if (convo[i].role === "user" && String(convo[i].mid) === String(mid)) return convo[i];
+  let from = -1;
+  if (answerId) {
+    for (let i = convo.length - 1; i >= 0; i--) if (convo[i].role !== "user" && String(convo[i].mid) === String(answerId)) { from = i; break; }
+    if (from < 0) return null;
+  } else from = convo.length;
+  for (let i = from - 1; i >= 0; i--) {
+    if (convo[i].role === "user") return convo[i].mid == null ? convo[i] : null;
+    if (answerId) return null;
+  }
+  return null;
+}
 function recordTurn(role, text, atts, ask, buoc) {
   convo.push({ role, text: text || "", atts: atts || [], ask: ask || null, ts: Date.now(),
                // Mach buoc chi ghi khi luot that su co goi cong cu - luot tra loi thang
@@ -2381,7 +2424,11 @@ function restoreSession() {
     // t.ts vắng mặt ở tin lưu từ trước bản này -> truyền 0 để ẩn giờ thay vì hiện giờ F5.
     if (t.role === "user") {
       if (t.goalRound && window.JavisLenh && window.JavisLenh.vongHtml) { appendGoalRound(t.goalRound, false); return; }
-      appendUserMessage(t.text, t.atts || [], t.ts || 0); return;
+      const _uel = appendUserMessage(t.text, t.atts || [], t.ts || 0);
+      if (t.agentReactions && t.agentReactions.length && window.JavisChatReactions && window.JavisChatReactions.markUser) {
+        window.JavisChatReactions.markUser(_uel, { sid: savedSessionId, mid: t.mid, list: t.agentReactions });
+      }
+      return;
     }
     // t.brain vắng ở tin lưu từ trước bản này -> rơi về brain của cả phiên, rồi mới tới
     // brain đang chọn. Không có thì hành vi y như cũ, không hỏng thêm gì.
@@ -2478,7 +2525,15 @@ function veTinDaLuu(m, brainCua, sidCua) {
     // 0.440.0: the Javis Gate sender ("from ChatGPT") is read from the stored text, which still has its block.
     const el = appendUserMessage(_sach, _atts, ts, nguonGate(m.content || ""));
     if(m.voice_metadata && m.voice_metadata.response_policy==='ack_only' && !m.voice_metadata.answer_requested) renderVoiceReceipt(el,{...m.voice_metadata,session_id:savedSessionId});
-    return { role: "user", text: _sach, atts: _atts, ts, voice_metadata:m.voice_metadata };
+    // 2026-11-30: the emoji the chat's assistant put on this message (read-only chips under the bubble).
+    const _ar = (m.agent_reactions || []).length ? m.agent_reactions : null;
+    try {
+      if (_ar && window.JavisChatReactions && window.JavisChatReactions.markUser) {
+        window.JavisChatReactions.markUser(el, { sid: sidCua, mid: m.id, list: _ar });
+      }
+    } catch (e) {}
+    return { role: "user", text: _sach, atts: _atts, ts, voice_metadata:m.voice_metadata, mid: m.id,
+             agentReactions: _ar || undefined };
   }
   // brainCua: server LƯU SẴN brain của phiên (cột brain trong bảng sessions). Trước đây
   // vứt đi nên ảnh trong hội thoại cũ luôn ghép với brain đang chọn - mở hội thoại của
@@ -2648,7 +2703,8 @@ function _docCachePhien(id) {
 function _vanTayPhien(sess) {
   const ds = (sess && sess.messages) || [];
   return [sess && sess.brain, sess && sess.has_more ? 1 : 0, ds.length].concat(ds.map(m =>
-    `${m.id}:${m.content_sha || (m.content || "").length}:${m.reaction ? JSON.stringify(m.reaction) : ""}:${m.pinned ? 1 : 0}`)).join("|");
+    `${m.id}:${m.content_sha || (m.content || "").length}:${m.reaction ? JSON.stringify(m.reaction) : ""}:${m.pinned ? 1 : 0}` +
+    `:${m.agent_reactions ? JSON.stringify(m.agent_reactions) : ""}`)).join("|");
 }
 function _taiPhien(id) {
   // #1213: a load still in flight after STALE_MS is not handed out again. Retry on the Partners page used to join the
@@ -3066,6 +3122,7 @@ function appendUserMessage(text, attachments, ts, via) {
   if (nguon) div.classList.add("msg-gate");
   vaAnhHong(div);
   chatAppend(div); scrollBottom(true);
+  return div;   // 2026-11-30: callers draw on it (the assistant's emoji chips, the voice receipt)
 }
 // 0.206.0: send more while Javis is working. The message is stored and shown at once; its small status line follows
 // what the server reports: read by the running turn, or waiting to run right after it.

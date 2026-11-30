@@ -51,6 +51,23 @@ Cộng hưởng của trợ lý đang tắt, hay phản hồi có trước lúc 
 - Tác giả: phiên kênh `agent:<slug>` (hay có dòng `session_agents`) là agent đó, `agent_key` do host tra; phiên Javis chính là
   `agent_key` rỗng (lưu và hiện, không vào học hay phán xử của agent nào, `status` luôn `received`).
 
+### 4.1 Trợ lý thả cảm xúc lên tin của chủ (2026-11-30)
+
+- Trợ lý của phiên `agent:<slug>` quyết định trong chính lượt trả lời: khối ẩn `<!-- JAVIS_REACT: <tên> -->` ở cuối câu trả
+  lời (một trong sáu giá trị; khung chat và loa vốn ẩn khối `<!-- -->` lúc stream). Host bóc khối đó và mọi dạng lỏng hơn
+  (dòng trần, trong backtick, `<love>`, chính emoji, nằm cuối câu) (`main._strip_dm_react`, kể cả đường CLI); khung
+  `response` sửa lại mang `replace: true` (giao diện giữ một bản câu trả lời, bản rỗng thì gỡ bong bóng). Host lưu câu trả
+  lời, rồi thả lên tin của chủ của lượt đó
+  (`main._dm_agent_react`): reactor `agent:<agent_key>`, `source_kind` member, chỉ emoji, `effect_state = done` nên bộ chiếu
+  phản hồi không bao giờ đọc tới (chủ chốt: chỉ học từ reaction của chủ). Chỉ trả lời bằng emoji (không chữ) vẫn thả.
+- Kho: `set_dm_reaction` nhận tin `role = user` khi reactor là `agent:...`; chủ vẫn chỉ thả lên câu trả lời (409 như cũ).
+- Gói WS `{"type": "chat_agent_reaction", "session_id", "message_id", "answer_id", "agent_reactions": [...]}` (khuôn
+  `agent_reactions` như chat nhóm). `GET /sessions/{id}/messages` và `GET /sessions/{id}`: tin `user` có
+  `agent_reactions` khi trợ lý đã thả.
+- Giao diện: `chat-reactions.js` `markUser`, `onAgentFrame` vẽ chip chỉ đọc dưới bong bóng của chủ (tìm theo mã tin, không có
+  thì bong bóng của chủ ngay trước câu trả lời `answer_id`), ghi vào convo để F5 còn. Chat nhóm đã hiện chip trên tin của
+  chủ từ trước, nên hai khung chat giống nhau.
+
 ## 5. Chat nhóm
 
 - `POST /teams/{team_id}/messages/{message_id}/reaction?brain=<brain>` (đã có): thân thêm `axis` và `seen_sha`; `R` thêm `axis`,
@@ -61,7 +78,8 @@ Cộng hưởng của trợ lý đang tắt, hay phản hồi có trước lúc 
   đó nếu đang hiện.
 - Reaction của agent (trưởng nhóm, thành viên) đi qua lệnh có cấu trúc trong lượt của agent, không qua route:
   `<!-- JAVIS_TEAM: {"op": "react", "message_id": 123, "value": "like", "reasons": [], "comment": ""} -->`. Host gán
-  `source_kind` theo lượt; agent không thả lên tin của chính mình. Tin mang thêm `agent_reactions: [{"agent_key", "name",
+  `source_kind` theo lượt; agent không thả lên tin của chính mình. Từ 2026-11-30 agent thả được cả lên tin của chủ (chỉ emoji,
+  `agent_key` rỗng), và bộ phán xử tự chọn emoji cho thành viên (`react_k`, xem team-chat-t3-judge.md mục 9.1). Tin mang thêm `agent_reactions: [{"agent_key", "name",
   "source_kind", "value", "reasons", "comment"}]`; giao diện hiện thành chip riêng có tên agent, chỉ đọc, tách khỏi chip của chủ.
 
 ## 6. Giao diện dùng chung (`dashboard/reactions.js`)

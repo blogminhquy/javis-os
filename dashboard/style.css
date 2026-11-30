@@ -73,7 +73,10 @@
          thành chữ đen trên nền đen. --- */
   --field-bg: rgba(20, 20, 30, 0.8);      /* ô nhập, select, nút chìm */
   --panel-bg: rgba(15, 16, 25, 0.78);     /* khay/thẻ mờ trôi trên nền */
-  --panel-solid: rgba(10, 14, 26, 0.97);  /* panel đặc (ngăn kéo, popup) */
+  /* Panel đặc (ngăn kéo, popup). Đặc THẬT từ 2026-11-30: ở độ đục 0,97 chữ của trang bên dưới vẫn lộ mờ qua bảng chọn
+     kênh Chatbot và mọi popup tối, trái luật "thẻ đặc, không trong suốt" (docs/dev/design-style.md, mục 4). Cùng
+     một màu, chỉ bỏ phần trong. */
+  --panel-solid: #0a0e1a;
   --scrim: rgba(3, 3, 8, 0.8);            /* màn che sau modal */
 
   /* --- Hộp thoại thông tin (xanh) --- */
@@ -1300,6 +1303,12 @@ li.task-done > .dv-ttext { text-decoration: line-through; text-decoration-color:
 /* The row of small buttons under the bubble starts below the corner, so the two never overlap. */
 .msg-javis > .jr-chat + .msg-acts { margin-top: 8px; }
 .jr-react-emoji { font-size: 18px; margin-right: 4px; }
+/* 2026-11-30: the chat's assistant reacted to the owner's message: read-only chips under the owner's bubble, on its side. */
+.jr-user-agents { display: flex; justify-content: flex-end; margin-top: 4px; }
+.jr-react-agents { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.jr-react-agent { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 999px;
+  padding: 1px 10px; font-size: 14px; color: var(--text2); background: var(--bg); }
+.jr-react-agent .jr-react-emoji { font-size: 16px; }
 .jr-react-err { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 18px; font-size: 16px;
   color: var(--danger, var(--text2)); }
 .jr-react-err[hidden] { display: none; }
@@ -1518,9 +1527,9 @@ li.task-done > .dv-ttext { text-decoration: line-through; text-decoration-color:
 /* Điện thoại: nút đứng TRÊN HÀNG NHÃN (JS cắm vào .panel-acts hoặc .chatpage-bar), không
    còn là lớp dính trong khung cuộn - xem ngoại lệ ở đầu chat-marks.js. Ở đó khối bọc phải là
    một ô bình thường trên hàng, và nút không được định vị tuyệt đối nữa. */
-.panel-acts > #chatMarks, .chatpage-bar > #chatMarks {
+.panel-acts > #chatMarks, .chatpage-bar > #chatMarks, .ws-marks-host > #chatMarks {
   position: static; height: auto; width: auto; align-self: auto; display: inline-flex; }
-.panel-acts > #chatMarks .cm-nut, .chatpage-bar > #chatMarks .cm-nut {
+.panel-acts > #chatMarks .cm-nut, .chatpage-bar > #chatMarks .cm-nut, .ws-marks-host > #chatMarks .cm-nut {
   position: static; box-shadow: none; opacity: 1; padding: 3px 8px 3px 7px; font-size: 11px; }
 
 @media (max-width: 860px) {
@@ -5133,6 +5142,13 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
 .aa-upload-msg.pet-upload-msg { text-align: left; margin: 6px 0 0; font-size: 15px; }
 .pet-favicon { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 16px; color: var(--text2); cursor: pointer; }
 .pet-favicon input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+/* The look editor is also drawn inside forms that style every <label> (.editor-box on the agent page: block, 12px
+   margin, 13px text; .ws-form: 8px margin). The custom swatch, the colour-code row and the tab-icon switch are labels,
+   so there the rainbow dot sat 8-12px under the other swatches and the code row lost its flex (owner, 30/11/2026,
+   screenshot). Scoped to .pet-editor so these win over any such form rule. */
+.pet-picker { align-items: center; }
+.pet-editor .pet-swatch-custom { display: inline-block; margin: 0; font-size: inherit; font-weight: 400; color: inherit; }
+.pet-editor .pet-hex, .pet-editor .pet-favicon { display: flex; margin: 10px 0 0; font-size: 16px; font-weight: 400; color: var(--text2); }
 @media (pointer: coarse) { .pet-upload .gcard-btn { min-height: 44px; } }
 /* Thanh trượt Kích cỡ / Cỡ mắt, hai đầu có nhãn để biết kéo bên nào là to ra. */
 .pet-range-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 16px; color: var(--text3); }

@@ -205,7 +205,11 @@ check("lượt chat trợ lý ghép khối phản hồi giống hệt _agent_tur
       and "+ _dm_feedback_prompt(brain, _persona[1], conv_sid)\n" in src
       # T3 phần L: cả hai chỗ còn ghép bài học phạm vi chat riêng + chung.
       and "+ _dm_lessons_prompt(brain, _persona[1], conv_sid))" in src
-      and "return (_agent_chat_prompt(brain, slug, channel, conv_sid) + _session_block(conv_sid)"
+      # 2026-11-30: both also carry the project of the chat (an assistant's chat can sit in a project).
+      and "+ _agent_project_block(_persona[1], conv_sid)\n" in src
+      and "return (_agent_chat_prompt(brain, slug, channel, conv_sid)"
+      "\n            + _agent_project_block(slug, conv_sid)"
+      "\n            + _session_block(conv_sid)"
       "\n            + _dm_feedback_prompt(brain, slug, conv_sid)"
       "\n            + _dm_lessons_prompt(brain, slug, conv_sid))" in src)
 

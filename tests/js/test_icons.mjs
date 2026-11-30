@@ -117,6 +117,16 @@ check("ok(): to mau thanh cong", has(Icons.ok("x"), "ic-ok"));
 // 0.438.2 (owner, 01/11/2026): the Meta mark is the official logo file, not a hand-drawn stroke, and the file ships.
 check("kenh(meta): the official logo file inside the svg box", has(Icons.kenh("meta"), 'href="/static/logos/meta.png"') && !has(Icons.kenh("meta"), "stroke="));
 check("kenh(meta): the logo file is in the repo", fs.existsSync(path.join(ROOT, "dashboard/logos/meta.png")));
+// 2026-11-30 (owner): Zalo is the official mark too, cut out of its white ground ("đừng để nền trắng"), no tile.
+check("kenh(zalo): the official mark with a transparent ground, no white tile",
+  has(Icons.kenh("zalo"), 'href="/static/logos/zalo-mark.png"') && !has(Icons.kenh("zalo"), 'fill="#fff"'));
+{
+  // The file really is cut out: a PNG whose header says RGBA (colour type 6 at byte 25), not the white-ground original.
+  const f = path.join(ROOT, "dashboard/logos/zalo-mark.png");
+  const png = fs.existsSync(f) ? fs.readFileSync(f) : Buffer.alloc(0);
+  check("kenh(zalo): the logo file is in the repo, a PNG with an alpha channel",
+    png.length > 33 && png.toString("latin1", 1, 4) === "PNG" && png[25] === 6);
+}
 
 // --- 7. render() thay <i data-ic> trong HTML tinh ---------------------------
 const holder = fakeEl("div");

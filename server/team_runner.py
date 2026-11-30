@@ -1415,9 +1415,11 @@ class TeamRunner:
         """`judge_daily` (None = Không giới hạn), `K`, chế độ khi Cộng hưởng tắt. Toàn quyền đè theo trần trong hộp quyền."""
         caps = self._caps(team, None)
         k = caps.get("volunteer_k", DEFAULT_CAPS.get("volunteer_k", 1))
+        rk = team["caps"].get("react_k", DEFAULT_CAPS.get("react_k", 2))
         return {"judge_daily": caps.get("judge_daily", DEFAULT_CAPS.get("judge_daily", 40)),
                 "k": int(k) if k is not None else 1,
-                "off_batch": bool(int(team["caps"].get("judge_off_batch", 1) or 0))}
+                "off_batch": bool(int(team["caps"].get("judge_off_batch", 1) or 0)),
+                "react_k": int(rk or 0)}
 
     def _judge_hint(self, team: dict, text: str, mentions: list) -> Optional[dict]:
         if self.judge is None:
@@ -1560,8 +1562,66 @@ class TeamRunner:
         if ctx is None:
             return []
         decisions = await self.judge.judge_team_message(ctx)
+        await self._io(self._judge_reactions, team_id, mid, decisions)
         await self._run_volunteers(team_id, mid, decisions, kind="message")
         return decisions
+
+    def _judge_reactions(self, team_id: str, mid: int, decisions: list) -> list:
+        """Put the emoji each judged member picked on message `mid` (owner, 2026-11-30: members react on their own, the
+        judge deciding). At most `react_k` members' emoji on one message, counting those already there; higher judge
+        score first, ties in member order. Never on the member's own message, never over a reaction the member already
+        has there (an emoji or a teammate review), never on a system line. An emoji from an assistant teaches nothing:
+        the projector stores it as an agent reaction, no label, no wake reason, no pulse signal. Returns the keys that
+        reacted. A store error never touches the batch or the turns that follow."""
+        picks = [d for d in decisions or [] if d and d.get("react") and not d.get("reacted")]
+        if not picks:
+            return []
+        try:
+            return self._judge_reactions_apply(team_id, int(mid), picks)
+        except Exception as ex:  # noqa: BLE001 - an emoji must never cost the judged message its answers
+            log.warning("judge reactions failed for %s#%s: %s: %s", team_id, mid, type(ex).__name__, ex)
+            return []
+
+    def _judge_reactions_apply(self, team_id: str, mid: int, picks: list) -> list:
+        team = self.teams.get(team_id)
+        if not team or team["status"] != "active":
+            return []
+        cap = int(self._judge_caps(team).get("react_k") or 0)
+        if cap <= 0:
+            return []
+        sid = team["session_id"]
+        msg = self.sessions.team_message(sid, mid)
+        if not msg or msg.get("author_kind") not in ("owner", "agent") or (
+                msg.get("author_kind") == "agent" and not msg.get("author_ref")):
+            return []
+        rows = self.teams.agent_reactions_for(sid, [mid]).get(mid) or []
+        have = {str(r.get("reactor") or "") for r in rows}
+        slots = cap - sum(1 for r in rows if r.get("value"))
+        placed = []
+        for d in sorted(picks, key=lambda x: -float(x.get("score") or 0.0)):
+            key = d["agent_key"]
+            if msg.get("author_kind") == "agent" and msg.get("author_ref") == key:
+                self.judge.note_reaction(d["decision_id"], skipped="own_message")
+            elif f"agent:{key}" in have:
+                self.judge.note_reaction(d["decision_id"], skipped="already")
+            elif slots <= 0:
+                self.judge.note_reaction(d["decision_id"], skipped="react_cap")
+            elif not self.teams.is_active_member(team_id, key):
+                self.judge.note_reaction(d["decision_id"], skipped="not_member")
+            else:
+                try:
+                    self._put_agent_reaction(team, key, msg, d["react"], f"judge:{int(d['decision_id'])}")
+                except TeamError as ex:
+                    log.warning("judge reaction %s on %s#%s refused: %s", key, team_id, mid, ex)
+                    self.judge.note_reaction(d["decision_id"], skipped="refused")
+                    continue
+                slots -= 1
+                have.add(f"agent:{key}")
+                placed.append(key)
+                self.judge.note_reaction(d["decision_id"], value=d["react"])
+        if placed:
+            self._publish({"type": "team_message", "team_id": team_id, "message": self.message_view(team, msg)})
+        return placed
 
     async def _run_volunteers(self, team_id: str, source_mid: int, decisions: list, *, kind: str,
                               via_key: str = "") -> list:
@@ -1702,6 +1762,7 @@ class TeamRunner:
             await self._io(self.judge._close_reasons, [a.get("reason_id") for a in allowed], self.clock())
             return []
         decisions = await self.judge.judge_team_message(ctx)
+        await self._io(self._judge_reactions, team_id, mid, decisions)
         await self._run_volunteers(team_id, mid, decisions, kind="related", via_key=author_key)
         return decisions
 
@@ -1770,6 +1831,7 @@ class TeamRunner:
                 continue
             decisions = await self.judge.judge_team_message(ctx)
             out.extend(decisions)
+            await self._io(self._judge_reactions, team_id, ctx["reply_to"], decisions)
             await self._run_volunteers(team_id, ctx["reply_to"], decisions, kind="wait", via_key=ctx.get("via") or "")
         return out
 
@@ -2404,9 +2466,11 @@ class TeamRunner:
         return self.message_view(team, msg) if msg else None
 
     def _agent_react(self, team_id: str, agent_key: str, op: dict, notes: list, nonce: str) -> Optional[int]:
-        """Lệnh `react` của agent trong lượt nhóm (thiết kế 4.1). Host lấy danh tính từ lượt, nguồn `leader` nếu agent là
-        trưởng nhóm lúc chấp nhận đầu ra, không thì `member`. Không thả lên tin của chính mình, chỉ lên tin của trợ lý
-        trong ĐÚNG nhóm này. Trả mã tin đã thả, None khi bị bỏ (kèm ghi chú)."""
+        """An assistant's `react` op in a team turn (design 4.1). The host takes the identity from the turn: source
+        `leader` when the assistant leads the team when its output is accepted, else `member`. Never on its own message;
+        only on an assistant's or the owner's message in THIS team (2026-11-30: the owner's message takes the emoji only,
+        and not at all while the team's `react_k` is 0). Returns the message id it reacted to, None when dropped (with a
+        note)."""
         team = self._team(team_id)
         try:
             mid = int(op.get("message_id"))
@@ -2414,29 +2478,48 @@ class TeamRunner:
             notes.append("Lệnh 'react' thiếu message_id hợp lệ, đã bỏ")
             return None
         msg = self.sessions.team_message(team["session_id"], mid)
-        if not msg or msg.get("author_kind") != "agent" or not msg.get("author_ref"):
-            notes.append(f"Lệnh 'react' trỏ tới tin #{mid} không phải tin của trợ lý trong nhóm này, đã bỏ")
+        if not msg or msg.get("author_kind") not in ("owner", "agent") or (
+                msg.get("author_kind") == "agent" and not msg.get("author_ref")):
+            notes.append(localefmt.chu(
+                f"Lệnh 'react' trỏ tới tin #{mid} không phải tin của trợ lý hay của chủ trong nhóm này, đã bỏ",
+                f"The 'react' command points at #{mid}, not a message of an assistant or the owner in this team; skipped"))
             return None
-        if msg["author_ref"] == agent_key:
+        if msg.get("author_kind") == "owner" and int(self._judge_caps(team).get("react_k") or 0) <= 0:
+            notes.append(localefmt.chu("Team đang tắt thả cảm xúc lên tin của chủ, đã bỏ lệnh 'react'",
+                                       "The team has emoji on the owner's messages off; the 'react' command was skipped"))
+            return None
+        if msg.get("author_kind") == "agent" and msg["author_ref"] == agent_key:
             notes.append("Không thả reaction lên tin của chính mình, đã bỏ")
             return None
-        kind = "leader" if team.get("leader_key") == agent_key else "member"
         reasons = op.get("reasons")
         if reasons is not None and not isinstance(reasons, list):
             notes.append("Lệnh 'react' có lý do không phải danh sách, đã bỏ")
             return None
         try:
-            got = self.teams.set_reaction_ex(team_id=team_id, session_id=team["session_id"], message_id=mid,
-                                             agent_key=msg["author_ref"], task_id=msg.get("task_id"),
-                                             content_sha=_sha(msg.get("content") or ""), value=op.get("value"),
-                                             reasons=reasons, comment=str(op.get("comment") or "")[:RV.COMMENT_MAX],
-                                             nonce=nonce, reactor=f"agent:{agent_key}", source_kind=kind)
+            got = self._put_agent_reaction(team, agent_key, msg, op.get("value"), nonce, reasons=reasons,
+                                           comment=str(op.get("comment") or "")[:RV.COMMENT_MAX])
         except TeamError as ex:
             notes.append(f"Lệnh 'react' không hợp lệ ({ex}), đã bỏ")
             return None
+        return mid if got is not None else None
+
+    def _put_agent_reaction(self, team: dict, agent_key: str, msg: dict, value: Any, nonce: str, *,
+                            reasons: Optional[list] = None, comment: str = "") -> Optional[dict]:
+        """Write one assistant's reaction on a team message (the `react` op and the judge's emoji share it). Source
+        `leader` when the assistant leads the team, else `member`; reactor `agent:<key>`. On the owner's message only the
+        emoji is kept (a review of the owner by an assistant has no use) and the reaction is about no assistant
+        (`agent_key` empty). The projector routes it as an agent reaction: stored and shown, never learned from. Raises
+        TeamError on a bad value; returns the store result."""
+        owner_msg = msg.get("author_kind") == "owner"
+        kind = "leader" if team.get("leader_key") == agent_key else "member"
+        got = self.teams.set_reaction_ex(team_id=team["team_id"], session_id=team["session_id"], message_id=int(msg["id"]),
+                                         agent_key="" if owner_msg else msg["author_ref"], task_id=msg.get("task_id"),
+                                         content_sha=_sha(msg.get("content") or ""), value=value,
+                                         reasons=None if owner_msg else reasons, comment="" if owner_msg else comment,
+                                         nonce=nonce, reactor=f"agent:{agent_key}", source_kind=kind)
         if not got["replayed"]:
             self._project("team", got["log_id"])
-        return mid
+        return got
 
     def _feedback_lines(self, team: dict, agent_key: str, shown: Optional[set] = None) -> list:
         """Khối "Phản hồi gần đây của chủ nhóm" cho lượt kế của CHÍNH agent này trong CHÍNH nhóm này: tối đa 5 mục trong
@@ -2474,11 +2557,15 @@ class TeamRunner:
         """Reaction của trưởng nhóm, thành viên trên tin của agent này trong nhóm này (góp ý cộng tác, không phải đánh
         giá của chủ): tối đa 5 mục trong 30 ngày, kèm tên người thả."""
         rows = self.teams.recent_feedback(team["team_id"], agent_key, self.clock() - FEEDBACK_DAYS * 86400,
-                                          FEEDBACK_LIMIT * 3, reactor="agent:%")
+                                          FEEDBACK_LIMIT * 3, reactor="agent:%", feedback_only=True)
         out = []
         for fb in rows:
             if len(out) >= FEEDBACK_LIMIT:
                 break
+            if not fb["reasons"] and not fb["comment"]:
+                # A bare emoji from an assistant (the judge's own reactions, 2026-11-30) is a social gesture, not feedback:
+                # it never steers the next turn. Owner: only the owner's reactions teach, never an assistant's.
+                continue
             msg = self.sessions.team_message(team["session_id"], fb["message_id"])
             if msg is None:
                 continue

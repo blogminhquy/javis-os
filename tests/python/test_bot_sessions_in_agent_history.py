@@ -152,8 +152,13 @@ check("tìm bots=1: gộp phiên bot", {x["session_id"] for x in r} == {own2, bo
 js = (ROOT / "dashboard" / "sessions-ui.js").read_text(encoding="utf-8")
 check("giao diện: phiên bot trong lịch sử Agent mang nhãn sess.bot_badge",
       'window.t("sess.bot_badge")' in js and 'indexOf("bot:") === 0' in js)
+# 2026-11-30: one helper (chanQuery) builds the channel part for the list, the search and the project counts of the
+# history column, so the three never disagree on which chats an Agent's history holds.
+_chan = js[js.index("function chanQuery()"):]
+_chan = _chan[:_chan.index("\n  }\n")]
 check("giao diện: chỉ cột lịch sử và ô tìm của Agent xin gộp phiên bot (bots=1)",
-      js.count('"&bots=1"') == 2 and 'indexOf("agent:") === 0' in js)
+      js.count('"&bots=1"') == 1 and '"&bots=1"' in _chan and 'indexOf("agent:") === 0' in _chan
+      and js.count("chanQuery()") == 5)   # the definition, the list, the search, /projects, the chip's fallback load
 ws = (ROOT / "dashboard" / "workspace.js").read_text(encoding="utf-8")
 check("trang Cộng sự chọn phiên để mở tiếp KHÔNG xin gộp phiên bot", "&limit=1" in ws and "bots=" not in ws)
 import json  # noqa: E402
