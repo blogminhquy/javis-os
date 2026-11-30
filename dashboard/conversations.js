@@ -51,7 +51,13 @@
     return m[m.length - 1] || String(v);
   }
 
-  var NHIP = 5000;          // nhịp tự làm mới, như trang Chatbot
+  var NHIP = 5000;          // local beat: reloads only when an event is waiting, or as the safety refresh below
+  // Live inbox (owner, 2026-11-30: "only load when something happens"): the list and the open chat reload when the server
+  // says a chat changed (`conversations_changed`, server/inbox_live.py). The beat keeps a slow safety refresh for what
+  // changes with time alone (a hand-over that runs out), and polls as before while the socket is down.
+  var SAFETY_MS = 60000;    // safety refresh while the socket is up
+  var EVENT_GAP_MS = 1500;  // events closer than this are merged into one reload
+  var STUCK_MS = 30000;     // a reload still running after this no longer holds the next one back
   var TRANG = 40;           // số hội thoại một trang (0.65.11: cuộn xuống cuối thì tải trang kế, trước đó cố định 60 và không tải thêm được)
   var MAX_DONG_NHIP = 200;  // nhịp 5 giây làm mới tối đa chừng này dòng đầu; phần đã tải sâu hơn giữ nguyên
   var TIN_TRANG = 40;       // số tin một lần tải (mở hội thoại lấy 40 tin MỚI NHẤT, kéo lên thì lấy thêm 40 tin cũ hơn)
@@ -354,17 +360,65 @@
 
   function nhip() {
     if (_timer) clearInterval(_timer);
+    _lastSafety = Date.now();
     _timer = setInterval(function () {
       if (!_host || !document.body.contains(_host)) { clearInterval(_timer); _timer = null; closeRowMenu(false); dropMic(); return; }
       if (document.hidden || document.querySelector(".ht-modal")) return;
       if (_tab === "inbox") {
-        tai(true);
-        if (_chon) taiTin(true);
+        // Socket down: no event can come, so every beat reloads as before. Up: only the slow safety refresh.
+        if (Date.now() - _lastSafety >= (socketUp() ? SAFETY_MS : NHIP)) {
+          _lastSafety = Date.now();
+          _owed.list = true;
+          if (_chon) _owed.thread = true;
+        }
+        runReloads();
       } else if (_tab === "kenh") {
         taiTK(true);
       }
     }, NHIP);
   }
+
+  // ---------------------------------------------------------------- live inbox (events from the server)
+  var _owed = { list: false, thread: false };   // a reload is owed: the list, the open chat
+  var _reloadTimer = null, _reloading = 0, _lastReload = 0, _lastSafety = 0;   // _reloading: when the running one began
+  function socketUp() { return !!(window.JavisWsOpen && window.JavisWsOpen()); }
+
+  function onConversationsChanged(ev) {
+    if (!_host || !document.body.contains(_host)) return;
+    var d = (ev && ev.detail) || {};
+    var ids = (d.ids || []).map(String);
+    _owed.list = true;
+    if (_chon && (d.all || ids.indexOf(String(_chon)) >= 0)) _owed.thread = true;
+    scheduleReload();
+  }
+
+  // One reload for a burst of events: at most one every EVENT_GAP_MS.
+  function scheduleReload() {
+    if (_reloadTimer) return;
+    _reloadTimer = setTimeout(function () { _reloadTimer = null; runReloads(); }, Math.max(0, _lastReload + EVENT_GAP_MS - Date.now()));
+  }
+
+  // Runs the reloads that are owed. A hidden tab, an open dialog or another tab of the page keeps them owed: the beat or
+  // the tab coming back runs them later. One at a time; what is owed meanwhile runs right after.
+  function runReloads() {
+    if ((_reloading && Date.now() - _reloading < STUCK_MS) || !_host || !document.body.contains(_host)) return;
+    if (document.hidden || document.querySelector(".ht-modal") || _tab !== "inbox") return;
+    var list = _owed.list, thread = _owed.thread && !!_chon;
+    _owed.list = false; _owed.thread = false;
+    if (!list && !thread) return;
+    _reloading = _lastReload = Date.now();
+    var jobs = [];
+    if (list) jobs.push(tai(true));
+    if (thread) jobs.push(taiTin(true));
+    var mine = _reloading;
+    Promise.all(jobs).catch(function () {}).then(function () {
+      if (_reloading === mine) _reloading = 0;
+      if (_owed.list || _owed.thread) scheduleReload();
+    });
+  }
+
+  window.addEventListener("javis:conversations-changed", onConversationsChanged);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) runReloads(); });
 
   // Tab Bot: chatbots.js dựng danh sách bot (nó tự có nhịp riêng, tự dừng khi ô bị tháo). The nicks and Pages without a
   // bot, which used to sit under it, live on the Channels tab since Chatbot v5.
