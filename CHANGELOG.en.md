@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.686.3] - 2026-12-01
+### Fixed
+- **The A.I. reply button reads the whole chat.** When you or the bot wrote after the customer's last message, the draft continues from the newest message instead of answering an old customer message as if it had just arrived.
+- **Dropping a draft keeps its order.** The order you typed for the A.I. goes back into the composer (when it is empty), ready to adjust and ask again.
+- **The tool trail under answers is off by default.** Telegram, Zalo, Discord, Slack and your other chat channels no longer show the line naming the tools used under each message unless you turn it back on in the Channels page.
+
 ## [0.686.2] - 2026-12-01
 ### Fixed
 - **The desktop installer downloads work again.** The Windows (`JavisOS-Setup.exe`) and Mac files now live on Cloudflare at `git.javisos.com/dl/desktop/`, no longer gone with GitHub. The installers fetch Javis from `git.javisos.com`.

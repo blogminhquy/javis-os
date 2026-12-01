@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.3] - 2026-12-01
+### Sửa lỗi
+- **Nút A.I. trả lời đọc cả cuộc chat.** Khi bạn hoặc bot đã nhắn sau tin cuối của khách, bản nháp viết tiếp từ tin mới nhất trong cuộc chat, không trả lời lại một tin cũ của khách như thể khách vừa gửi.
+- **Bỏ bản nháp không còn mất câu lệnh.** Câu lệnh bạn gõ cho A.I. quay lại khung nhập (nếu khung đang trống) để sửa và bấm lại ngay.
+- **Dòng công cụ dưới câu trả lời tắt sẵn.** Telegram, Zalo, Discord, Slack và các kênh chat của bạn không còn dòng "⚙ Chạy lệnh · 12s" dưới mỗi tin, trừ khi bạn bật lại ở trang Kênh.
+
 ## [0.686.2] - 2026-12-01
 ### Sửa lỗi
 - **Nút tải bộ cài máy tính chạy lại.** Bản Windows (`JavisOS-Setup.exe`) và bản Mac nay nằm trên Cloudflare ở `git.javisos.com/dl/desktop/`, không còn mất theo GitHub. Bộ cài tải Javis từ `git.javisos.com`.
