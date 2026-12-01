@@ -1,0 +1,230 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Environment (cấu hình local; env.example là bản mẫu)
+.env
+
+# Runtime / temp
+.staging/
+server/*.pid
+*.mp3
+# Mẫu nghe thử 9 giọng ChatGPT Live đi kèm app (0.65.17), không phải file tạm.
+!dashboard/voices/*.mp3
+test_output*.mp3
+server/*.log
+server/watchdog-fails
+server/stopped-on-purpose
+server/watchdog-off
+server/loop_config.json
+server/learn_config.json
+server/usage.json
+server/usage-events.jsonl*
+server/usage_index.db*
+server/session_brain.db*
+server/metrics_cache.json
+server/stt_models.json
+server/stt_gate/
+server/settings.json
+server/plugins.json
+server/plugins/
+server/plugin-data/
+server/.sessions.json
+server/mcp_servers.json
+server/mcp_servers.v1.bak.json
+server/.mcp_config.json
+server/.mcp_hub_*.json
+server/.secret_key
+server/.hub_token
+# Tàn dư từ bản cũ (trước 0.64.47, tính năng đã bỏ; server tự xoá file này lúc boot).
+# Giữ dòng ignore để file sót lại trên máy cũ không lọt vào `git add -A`.
+server/.setup_token
+# Token API của CLI: file chứa bản BĂM + tên token, vẫn là bí mật vận hành, không vào repo.
+server/.api_tokens.json
+server/auth_audit.jsonl*
+# Account security state (2026-11-09): sign-in metadata, the account-block fingerprint that spots an outside edit of
+# settings.json, the security log and the networks seen at sign-in. secret_guard.py refuses the AI these same names.
+server/.sessions_meta.json
+server/.auth_stamp.json
+server/security_log*.jsonl
+server/.login_networks.json
+server/.oauth_mcp.json
+server/mcp_audit.jsonl*
+# Thư mục CHỨA CREDENTIAL do kết nối sinh ra lúc chạy. connector-cred là kho token mà một số
+# connector tự giữ (workspace-mcp); purge-trash giữ tạm chính những thư mục đó 30 ngày sau khi
+# người dùng xoá kết nối, để bấm nhầm còn lấy lại được. Cả hai TUYỆT ĐỐI không lên repo.
+server/connector-home/
+server/connector-files/
+server/connector-cred/
+server/purge-trash/
+# Công cụ Javis tự cài ngầm lúc chạy (bản ghim của CLI Zalo javis-zalo, chạy thẳng bằng Node). Sinh ra lúc chạy, có node_modules nặng.
+server/tools/
+# cloudflared that Remote access downloads on first use (remote_tunnel.py, 0.242.0): a 40 MB binary per machine.
+server/bin/
+# Lựa chọn GỠ năng lực mặc định (connector lõi...). Dữ liệu người dùng, mỗi máy một kiểu.
+server/core-off.json
+# Gói mở rộng người dùng cài (connector/plugin thả vào lúc chạy). Dữ liệu người dùng.
+server/packs/
+server/packs.json*
+server/packs-state/
+server/packs-staging/
+server/packs-store-cache.json
+server/plan-names-cache.json
+# Artifact chạy của các bản 0.5x: trạng thái hội thoại, chỉ mục bộ nhớ, và prompt Antigravity
+# ghi ra để gỡ lỗi. Sinh ra lúc chạy nên không thuộc về repo lẫn image.
+server/conversation_state.db*
+server/memory_index.db*
+server/agent_recall.db*
+# Bản nhớ đường dẫn binary CLI (claude_cli.tim_binary). State chạy theo từng MÁY:
+# STATE_DIR mặc định là chính thư mục server/, nên không che thì mỗi lần chạy app là
+# cây git bẩn thêm một file, và `git add -A` commit đường dẫn máy người khác.
+server/bin_paths.json
+server/claude-update.json
+server/agy-update.json
+server/antigravity-duong-prompt.json
+server/usage-marks.jsonl*
+server/conversations.db
+server/conversations.db.bak-*
+# Snapshot lúc nâng nhóm chat team (0.140.0) và bản giữ lại khi khôi phục: chứa toàn bộ chat của người dùng.
+server/conversations.db.pre-*
+server/conversations.db.post-*
+# Sổ PID tiến trình MCP stdio (dọn tiến trình mồ côi, 0.114.0): dữ liệu chạy, ghi vào thư mục state mặc định server/.
+server/mcp-stdio-pids.json
+server/md_hong_da_soi.json
+server/conversations.db-wal
+server/conversations.db-shm
+# Kho hội thoại khách (Hộp thư bot). Dữ liệu của người dùng, không bao giờ lên git.
+server/customer_conversations.sqlite3*
+server/runtime.db
+server/runtime.db-wal
+server/runtime.db-shm
+server/capability_registry.db
+server/capability_registry.db-wal
+server/capability_registry.db-shm
+server/capability_registry.db*.corrupt-*
+# Bổ sung 0.9.241: 6 artifact dưới đây vừa KHÔNG track vừa KHÔNG ignore, nên một cú
+# `git add -A` là commit thẳng dữ liệu chạy + trạng thái deploy vào repo.
+server/kanban.sqlite3*
+# once_ledger.sqlite3 (0.238.0): sổ thao tác ra ngoài của việc nền, nằm cạnh kanban.sqlite3.
+server/once_ledger.sqlite3*
+# web_watch.sqlite3 (0.239.0): các trang đang theo dõi, cùng lớp với kanban.sqlite3.
+server/web_watch.sqlite3*
+# improvement/ (0.333.0, 0.337.0): self-learning runs, automatic learning from chat, their backups.
+server/improvement/
+# login_vault.sqlite3 (0.251.0): the owner's encrypted sign-ins. Never commit it.
+server/login_vault.sqlite3*
+# workflow_runs.sqlite3: kho lịch sử chạy quy trình (Task 2 Cộng sự), cùng lớp với
+# kanban.sqlite3* trên - test không đặt JAVIS_STATE_DIR sẽ ghi rơi vào server/ vì
+# execute_workflow giờ luôn chạm workflow_runs.get_store().
+server/workflow_runs.sqlite3*
+# turn_ledger.sqlite3: the turn ledger, same layer as kanban.sqlite3*. A test run without JAVIS_STATE_DIR
+# writes it into server/, and test_ignore_files then fails on the next run.
+server/turn_ledger.sqlite3*
+# Kho Cộng hưởng (mục tiêu, sổ danh tính agent) và kho nhóm chat team: dữ liệu chạy, cùng lớp với kanban.sqlite3*.
+# Server chạy từ worktree mà không đặt JAVIS_STATE_DIR sẽ ghi vào server/.
+server/resonance.sqlite3*
+server/team.sqlite3*
+server/tg_brain.json
+server/update_state.json
+server/logs/
+server/brain-trash/
+server/tmp/
+server/_selfupdate.bat
+# Bổ sung 0.12.4: kho bot Telegram của trang Chatbot (0.19.0) và nhật ký hội thoại của
+# chúng. Cả hai là dữ liệu chạy trong STATE_DIR (chatbot_store.py, chatbot_log.py) và
+# chatbots.json còn chứa token bot.
+server/chatbots.json
+# Hòm thư + Web Push: state chạy thật (STATE_DIR mặc định là chính server/ khi chưa
+# đặt JAVIS_STATE_DIR). vapid.json chứa KHOÁ RIÊNG - lọt vào repo là ai cũng đẩy được
+# thông báo giả tới trình duyệt đã đăng ký.
+server/inbox.json
+server/vapid.json
+server/push_subs.json
+server/chatbot-logs/
+# Video làm bằng HyperFrames (rất nặng, không thuộc mã nguồn)
+videos/
+
+# Vault mặc định in-repo (dữ liệu cá nhân, không version)
+vault/
+
+# Bộ nhớ cá nhân của project brain (thay đổi mỗi phiên, không cần version)
+brain/Memory/
+
+# Dev artifact - repo ngoài clone về để tham khảo (rất nặng, có .git riêng)
+.learn/
+
+# Cache/artifact của công cụ dev. Các thư mục này phải được bỏ qua trong mọi clone.
+# .git/info/exclude trên máy một người - mà file đó KHÔNG được commit. Nghĩa là bất kỳ ai
+# clone mới hay fork dự án đều thấy chúng hiện ra untracked, và 106MB index của GitNexus
+# commit được. test_ignore_files.py bắt được đúng chỗ này khi chạy trên CI.
+.gitnexus/
+.superpowers/
+.claude/worktrees/
+.codex-tmp/
+
+# Cấu hình chạy dev preview cục bộ (đường dẫn theo máy, không thuộc sản phẩm)
+.claude/launch.json
+
+# Thư mục CHA chứa MỌI second brain (mô hình mới) - DỮ LIỆU CÁ NHÂN, không đẩy vào repo code.
+# Backup riêng lên git repo khác (xem comment bind-mount trong docker-compose.yml).
+brains/
+# Bản backup brain do server tự tạo (DỮ LIỆU CÁ NHÂN) - tuyệt đối không version.
+brains-backup/
+
+# Dữ liệu CÁ NHÂN trong brain mặc định CŨ (không version): bộ nhớ, cache số liệu KD,
+# automations (chứa chat_id). Cấu trúc thư mục + agent/workflow mẫu vẫn được version.
+Brain Default/Memory/
+Brain Default/05 - Data Cache/
+Brain Default/Attachments/
+Brain Default/Javis/automations.json
+
+# Brain Default mẫu sau khi gom vào brain/ - chỉ commit cấu trúc + agent/workflow mẫu,
+# KHÔNG commit dữ liệu cá nhân (bộ nhớ, cache số liệu KD, attachments, automations chứa chat_id).
+brain/Brain Default/Memory/
+brain/Brain Default/05 - Data Cache/
+brain/Brain Default/Attachments/
+brain/Brain Default/Javis/automations.json
+
+# Skill bị tắt (chuyển vào .disabled khi tắt) - trạng thái cục bộ, không version
+**/.claude/skills/.disabled/
+
+# File rác / script cá nhân ở gốc (không thuộc sản phẩm public)
+# Đã gỡ hai dòng /agents và /workflows ở 0.9.241: chúng sinh ra để che hai file rác 28 byte
+# (mảnh log "- Move: Jarvis\agents -" do một lệnh redirect hỏng), nhưng hệ quả là chặn vĩnh
+# viễn việc tạo thư mục agents/ hay workflows/ THẬT ở gốc. Hai file rác đã xoá hẳn.
+parse_ads*.ps1
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+server/stop-last.log
+
+# Playwright MCP ghi snapshot/console vào cwd khi kiểm tra dashboard
+.playwright-mcp/
+server/.mcp_agy_*.json
+server/settings.json.bak*
+# File ngữ cảnh Antigravity CLI sinh ra mỗi lượt chạy (rác của máy đang chạy, không phải mã)
+server/.javis-agy/
+# Bộ phán xử hội thoại nhóm (0.65.0): kho quyết định + ca đã học chứa CHỮ CHAT CỦA KHÁCH, không bao giờ lên git.
+server/chatbot_reply_policy.sqlite3*
+server/reply_policy_cwd/
+# Tài khoản kênh của bot (token đã mã hoá) là dữ liệu chạy, không phải mã nguồn.
+server/channel_accounts.json
+
+# Bộ đo tai nghe (tools/stt_bench): clip âm thanh và kết quả, không lên git
+server/stt_bench/
+# Loop watchdog heartbeat and restart log (server/loop_watch.py): runtime state written to the default state dir server/.
+server/loop_beat.json
+server/loop_restarts.json
+# 0.402.0 / 0.403.0: Javis Core's notice rules and the engine-down notice state (STATE_DIR defaults to server/).
+server/notify_policy.json
+server/engine_down_notified.json
+server/client_errors.json
+server/client_errors.tmp
+
+# Desktop installers built by packaging/ (CI publishes them on the "desktop" release)
+/dist/
+packaging/windows/Vietnamese.isl
