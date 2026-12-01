@@ -279,6 +279,8 @@ const withA = Object.assign({}, am, { agent_reactions: [{ agent_key: "ag_minh", 
 mh = TM.messageHtml(withA, { members: members });
 check("reaction của agent: chip chỉ đọc có tên agent, không phải nút", mh.includes('class="tm-react-agent"')
       && mh.includes("Minh &lt;b&gt;") && !/<button[^>]*tm-react-agent/.test(mh), mh);
+check("2026-11-30: viên reaction nằm trên mép bong bóng, ngoài hàng chân, trước góc Thích",
+      !/<div class="tm-foot">[^]*tm-react-agents/.test(mh) && mh.indexOf("tm-react-agents") < mh.indexOf('class="tm-rx'), mh);
 check("tin của chủ cũng hiện chip reaction của agent", TM.messageHtml({ id: 8, author_kind: "owner", content: "x", meta: {},
   agent_reactions: [{ agent_key: "ag_lan", name: "Lan", value: "like", reasons: [], comment: "" }] }, { members: members })
   .includes("tm-react-agent"));

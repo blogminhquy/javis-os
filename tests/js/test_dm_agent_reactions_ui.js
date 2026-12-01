@@ -111,7 +111,9 @@ check("app.js routes the frame to onAgentFrame with the kept copy", /data\.type 
   && /onAgentFrame\(data, \{ isOpen: isActive, entryFor: isActive \? userEntryFor : null \}\)/.test(appJs));
 check("app.js draws the chips from history and from the kept copy",
   /markUser\(el, \{ sid: sidCua, mid: m\.id, list: _ar \}\)/.test(appJs) && /t\.agentReactions/.test(appJs));
-check("style.css: the chip row under the owner's bubble", /\.jr-user-agents\s*\{/.test(css) && /\.jr-react-agent\s*\{/.test(css));
+check("style.css: the Zalo-style pill on the owner's bubble edge, with its who-reacted card",
+  /\.msg-user > \.jr-user-agents\s*\{[^}]*height: 0/.test(css) && /\.jr-react-pill\s*\{/.test(css)
+  && /\.jr-react-agent:focus \.jr-react-who\s*\{/.test(css));
 check("appendUserMessage returns its bubble (history and reload draw on it)",
   /chatAppend\(div\); scrollBottom\(true\);\n  return div;/.test(appJs));
 check("a `replace` frame updates the turn's kept answer, and an empty one drops the bubble",
