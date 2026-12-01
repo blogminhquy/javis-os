@@ -190,6 +190,30 @@ hạn), `tests/js/test_teams_ui.js` (hộp cấp quyền 6 dòng trần).
   `TeamRunner.wait_jobs` chờ cả việc nền của bộ phán xử.
 
 
+## 9.1 Trợ lý tự thả cảm xúc (2026-11-30)
+
+Chủ repo 30/11/2026: "các bên agent và bên team có thể tự thả reaction vào tin của người khác và tự đánh giá theo bộ phán xử
+để tự ra quyết định có nên thả hay không", rồi "chỉ học của người dùng thôi chứ không học reaction của AI".
+
+- **Không thêm lời gọi model.** Lô phán xử nhóm (tin của chủ, xem xét liên quan, xét lại sau chờ) mang thêm ô `react` cho
+  từng người (một trong sáu emoji của `reaction_values.REACTIONS`, hay rỗng), bất kể nói/chờ/im. Giá trị lạ bị bỏ, quyết
+  định giữ nguyên. Prompt lô viết lại bằng tiếng Anh (quy ước "dịch khi PR đụng tới").
+- **Trần mới của nhóm `react_k`** (mặc định 2, tối đa 8, 0 là tắt, chủ chỉnh ở bảng giới hạn). Tắt thì prompt và cổng code
+  y như trước. Bật thì tin có cảm xúc (`emotive`: cảm ơn, khen, tin vui buồn, có emoji) là thêm một tín hiệu của cổng code.
+- **Host thả** (`team_runner._judge_reactions`) ngay sau lô, trước lượt tự lên tiếng: điểm cao trước, tính cả emoji của trợ lý
+  đã có trên tin; không thả lên tin của chính mình, không đè reaction trợ lý đó đã có (emoji hay góp ý), không lên dòng hệ
+  thống. Nonce `judge:<decision_id>` nên chạy lại không ghi lần hai. Kết quả ghi vào quyết định: `features.reacted` hay
+  `features.react_skipped` (`react_cap`, `already`, `own_message`, `not_member`, `refused`); lịch sử quyết định hiện dòng
+  "Đã tự thả 👍".
+- **Bật cảm xúc không sinh thêm lời nói:** người chỉ qua cổng nhờ tín hiệu `emotive` mà bị chấm `speak` vẫn ghi im với mã
+  `react_only` (vẫn thả emoji). `emotive` chỉ tính emoji thật, không tính ký hiệu như °C, ©.
+- **Tin của chủ nhận emoji của trợ lý** (cả lệnh `react` trong lượt): chỉ emoji, không lý do hay góp ý, `agent_key` rỗng.
+  `react_k` = 0 thì lệnh `react` cũng không thả lên tin của chủ.
+- **Chỉ học từ chủ.** Reaction có `source_kind` leader/member đi nhánh `agent_reaction` của bộ chiếu phản hồi: không nhãn
+  phán xử, không lý do thức, không tín hiệu nhịp (`agent_pulse` đã chặn reactor `agent:`). Thêm: emoji trơn của đồng đội
+  (không lý do, không góp ý) không vào khối "Góp ý của đồng đội" ở lượt sau.
+- Test: `tests/python/test_judge_reactions.py`, `tests/js/test_agent_judge_ui.js`.
+
 ## 10. Hiệu năng
 
 Lô phán xử không còn đọc/ghi kho trên event loop (phần chuẩn bị và phần chốt chạy qua `run_io`, chỉ lời gọi model chờ trên
