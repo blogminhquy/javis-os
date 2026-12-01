@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.2] - 2026-12-01
+### Sửa lỗi
+- **Nút tải bộ cài máy tính chạy lại.** Bản Windows (`JavisOS-Setup.exe`) và bản Mac nay nằm trên Cloudflare ở `git.javisos.com/dl/desktop/`, không còn mất theo GitHub. Bộ cài tải Javis từ `git.javisos.com`.
+- **Bản Mac là file `.zip`** thay cho `.dmg`: tải về, mở ra rồi kéo **JAVIS OS** vào **Applications**. Lệnh cài một dòng cho Mac đọc file mới; link `.dmg` cũ tự chuyển sang file `.zip`.
+
 ## [0.686.1] - 2026-12-01
 ### Cải thiện
 - **Bản mới được kiểm tra đầy đủ ngay trên máy cloud trước khi phát hành**, không phải chờ GitHub, nên ra bản nhanh hơn. Test nào đỏ vì lý do nằm ngoài mã thì có danh sách riêng kèm lý do; test đỏ mới vẫn chặn phát hành.

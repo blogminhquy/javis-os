@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.686.2] - 2026-12-01
+### Fixed
+- **The desktop installer downloads work again.** The Windows (`JavisOS-Setup.exe`) and Mac files now live on Cloudflare at `git.javisos.com/dl/desktop/`, no longer gone with GitHub. The installers fetch Javis from `git.javisos.com`.
+- **The Mac download is a `.zip`** instead of a `.dmg`: download it, open it and drag **JAVIS OS** into **Applications**. The one-line Mac install reads the new file; old `.dmg` links lead to the `.zip`.
+
 ## [0.686.1] - 2026-12-01
 ### Improved
 - **Each new version is fully checked in the cloud session before it ships**, with no wait for GitHub, so releases come out faster. Tests that fail for a reason outside the code have their own list with the reason; a new failure still blocks the release.
