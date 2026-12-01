@@ -19,6 +19,7 @@ from pathlib import Path
 import mcp_catalog
 import localefmt
 import secrets_store
+import source_address
 import config as cfgmod
 from config import STATE_DIR
 
@@ -555,10 +556,13 @@ def resolved(enabled_only=True):
                     and con.get("command")):
                 lenh, args = con["command"], list(con.get("args") or [])
                 break
+        # Addresses saved before Javis moved to git.javisos.com (0.685.0) still name GitHub: start from the new one.
+        args = [source_address.rewrite(a) for a in args]
         env = secrets_store.decrypt_map(c.get("env") or {})
         if con:
             for k, v in mcp_catalog.build_env(con, secrets).items():
                 env.setdefault(k, v)
+        env = {k: source_address.rewrite(v) for k, v in env.items()}
         # Connector tự giữ token OAuth RIÊNG bên ngoài Javis (vd workspace-mcp cache ở
         # ~/.google_workspace_mcp/credentials). Để mặc định thì mọi tài khoản dùng chung một
         # kho, và Javis KHÔNG có đường nào dọn - xoá kết nối rồi thêm lại vẫn xài đúng token cũ,

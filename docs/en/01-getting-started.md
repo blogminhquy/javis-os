@@ -196,7 +196,7 @@ This lives under **System → Settings → Updates**. The Javis OS panel at the 
 **Why one machine has the button and another does not.** Before 0.55.56 Watchtower sat inside `profiles: ["update"]`, so the habitual `docker compose up -d` **did not start it**, and the Hostinger stack shipped without it. A machine still missing the button is running from one of those older files. Fetch the new one and bring it up again, in the folder holding the compose file:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.yml
+curl -fsSLO https://git.javisos.com/javis-os/raw/docker-compose.yml
 docker compose up -d --pull always
 ```
 

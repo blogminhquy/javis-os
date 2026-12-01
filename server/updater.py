@@ -357,8 +357,30 @@ def drop_update_stash(stash_oid, restored):
 
 
 def release_source():
-    """The same official release branch that /version checks in main.py."""
-    return "https://github.com/blogminhquy/javis-os.git", "main"
+    """The same official release branch that /version checks in main.py.
+
+    git.javisos.com (0.685.0) serves the branch from GitHub, GitLab or the Cloudflare R2 copy, whichever answers, so
+    updates keep working when one provider is down or locks the account."""
+    return "https://git.javisos.com/javis-os.git", "main"
+
+
+def _switch_to_rebuilt_history(branch):
+    """Move onto a release branch whose history was rebuilt, when nothing local would be lost.
+
+    The release history moved once (0.685.0: from GitHub to git.javisos.com, rebuilt from 0.671.4), so a plain merge
+    refuses it as unrelated. When this checkout's tree is exactly the tree of one commit in the new history, the
+    checkout holds no local commit the release lacks, and switching the branch to the release loses nothing. The old
+    commits stay in the reflog, so the automatic rollback still finds them. Return the git result, or None when the
+    trees do not match (local commits, or a release older than the new history) and the merge error stands.
+    """
+    tree = run(["git", "rev-parse", "HEAD^{tree}"])
+    trees = run(["git", "log", "--format=%T", "FETCH_HEAD"])
+    if not branch or tree.returncode != 0 or trees.returncode != 0:
+        return None
+    if (tree.stdout or "").strip() not in (trees.stdout or "").split():
+        return None
+    # checkout (not reset --hard): it refuses to overwrite an untracked file the release adds.
+    return run(["git", "checkout", "-B", branch, "FETCH_HEAD"])
 
 
 def _clean_tracked_tree():
@@ -391,6 +413,12 @@ def merge_release():
     if fetched.returncode != 0:
         return fetched, True
     merged = run(["git", "merge", "--no-edit", "FETCH_HEAD"])
+    if merged.returncode != 0 and "unrelated histories" in ((merged.stderr or "") + (merged.stdout or "")).lower():
+        switched = _switch_to_rebuilt_history((current_branch.stdout or "").strip())
+        if switched is not None:
+            if switched.returncode != 0:
+                return switched, _head_hien_tai() == before and _clean_tracked_tree()
+            merged = switched
     if merged.returncode == 0:
         if _clean_tracked_tree():
             return merged, True
@@ -450,16 +478,25 @@ def chan_doan_pull_hong(loi: str, nhanh: str = "", theo_doi: str = "",
                     "Các commit riêng vẫn ở nhánh hiện tại; xem update.log để xử lý bằng tay.",
                     "The release branch history and the current branch have diverged, so Git could not "
                     "merge. Your commits are still on the current branch; see update.log to fix it by hand.")
+    if "unrelated histories" in thap:
+        return _chu("Nhánh phát hành đã chuyển sang lịch sử git mới (git.javisos.com) và máy này có commit riêng "
+                    "hoặc đang ở bản cũ hơn 0.671.4, nên updater không tự chuyển. Commit riêng giữ nguyên. Chuyển "
+                    f"bằng tay: git fetch {remote} {branch}, rồi git rebase --onto FETCH_HEAD <commit gốc> nếu có "
+                    "commit riêng, hoặc git checkout -B main FETCH_HEAD nếu không có.",
+                    "The release branch moved to a new git history (git.javisos.com) and this machine has its own "
+                    "commits or runs a release older than 0.671.4, so the updater does not switch by itself. Your "
+                    f"commits are kept. Switch by hand: git fetch {remote} {branch}, then git rebase --onto FETCH_HEAD "
+                    "<base commit> if you have your own commits, or git checkout -B main FETCH_HEAD if not.")
     if "you are not currently on a branch" in thap or nhanh == "HEAD":
         return _chu("Máy đang ở trạng thái detached HEAD; hãy chọn một nhánh trước khi cập nhật.",
                     "This machine is on a detached HEAD; check out a branch before updating.")
     if "authentication" in thap or "permission denied" in thap or "403" in thap:
-        return _chu("GitHub từ chối quyền truy cập. Kiểm tra lại thông tin đăng nhập git của máy.",
-                    "GitHub denied access. Check this machine's git credentials.")
+        return _chu("Nguồn phát hành từ chối quyền truy cập. Kiểm tra lại thông tin đăng nhập git của máy.",
+                    "The release source denied access. Check this machine's git credentials.")
     if ("could not resolve host" in thap or "unable to access" in thap
             or "connection" in thap or "timed out" in thap):
-        return _chu("Không nối được tới GitHub. Kiểm tra mạng rồi bấm cập nhật lại.",
-                    "Could not reach GitHub. Check the network, then press update again.")
+        return _chu("Không nối được tới nguồn phát hành. Kiểm tra mạng rồi bấm cập nhật lại.",
+                    "Could not reach the release source. Check the network, then press update again.")
     if "local changes" in thap or "would be overwritten" in thap:
         return _chu("Có file cục bộ chặn bản phát hành. Kiểm tra git status, cất hoặc đổi tên "
                     "file đó rồi cập nhật lại; bản sao sửa đổi đã cất vẫn ở git stash.",

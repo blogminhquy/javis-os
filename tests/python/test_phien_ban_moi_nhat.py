@@ -121,7 +121,7 @@ try:
     # ---- 7. Nút cập nhật dùng CÙNG nguồn khi ghi phiên bản đích ----
     src = (SERVER / "main.py").read_text(encoding="utf-8")
     check("main.py không còn tự đọc VERSION ở chỗ khác ngoài _latest_remote_version",
-          src.count("/main/VERSION") == 1)
+          src.count("{RELEASE_RAW}/VERSION") == 1 and "/main/VERSION" not in src)
 finally:
     httpx.AsyncClient, main._read_version = _goc_client, _goc_ver
 

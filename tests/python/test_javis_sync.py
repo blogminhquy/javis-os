@@ -387,7 +387,7 @@ txt, err = setup({})
 out = json.loads(txt) if not err else {}
 cmd = out.get("command", "")
 check("the address comes from the domain in Settings", "--url https://javis.example.com " in cmd, txt[:300])
-check("one shell command: download the script and install", cmd.startswith("curl -fsSL https://raw.githubusercontent")
+check("one shell command: download the script and install", cmd.startswith("curl -fsSL https://git.javisos.com/javis-os/raw/")
       and "javis_sync.py install" in cmd and out.get("shell") == "sh", cmd)
 tok = cmd.split("--token ")[-1].strip()
 check("the token is a sync token named after the outside AI", [t["name"] for t in main.cfgmod.list_api_tokens()

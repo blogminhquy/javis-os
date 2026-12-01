@@ -8,7 +8,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Se
 
 ## Ways to help
 
-- **Report a bug** or **suggest a feature**: open an [issue](https://github.com/blogminhquy/javis-os/issues/new/choose) using the templates.
+- **Report a bug** or **suggest a feature**: open an [issue](https://git.javisos.com/javis-os/issues/new) using the templates.
 - **Translate** the interface, the docs or the connection store into your language (see [Translations](#translations)). This is the easiest way to start.
 - **Add a connector** to the connection store, a **plugin** (a native Python tool every brain can call) or a **skill** (know-how in a markdown file).
 - **Fix code.** Read [ARCHITECTURE.md](ARCHITECTURE.md) first. The code base was written in Vietnamese; [docs/dev/GLOSSARY.md](docs/dev/GLOSSARY.md) decodes the Vietnamese words in identifiers such as `chuan_hoa` (normalise) or `nhac_hen` (reminder).
