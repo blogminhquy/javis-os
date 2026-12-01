@@ -1270,8 +1270,9 @@ def strip_tools(engine, base):
     set, empty MCP file, empty cwd), so it is safe as is. Every other link is stripped or DROPPED:
 
     - API engines: `no_tools` skips `discover_all`.
-    - Codex: no `-p` profile (that is where the hub entry lives) and `mcp_servers={}` wipes any MCP the user's
-      own config.toml declares.
+    - Codex: `claude_cli.codex_text_only` (2026-11-30): no `-p` profile (that is where the hub entry lives),
+      `mcp_servers={}`, its native shell, web and file tools switched off, and a read-only sandbox. Before, only the
+      MCP was wiped, so a judge turn on Codex still had a shell.
     - Grok: its MCP file lives in the working directory (the empty sandbox folder), so the hub entry is removed.
     - Antigravity (`agy`) and anything unknown: dropped. `agy` reads MCP servers from the shared HOME file, which
       also serves the owner's own chats, so there is no way to take the hub away for one turn.
@@ -1292,11 +1293,9 @@ def strip_tools(engine, base):
                 e.no_tools = True
                 keep.append(e)
                 continue
-            from claude_cli import CodexCLI
+            from claude_cli import CodexCLI, codex_text_only
             if isinstance(e, CodexCLI):
-                e.profile = None
-                e.extra_config = [c for c in (e.extra_config or []) if not str(c).startswith("mcp_servers")]
-                e.extra_config.append("mcp_servers={}")
+                codex_text_only(e)
                 keep.append(e)
                 continue
             import grok_cli

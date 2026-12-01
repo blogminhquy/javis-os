@@ -35,15 +35,10 @@ import aux_engine
 CLAUDE = aux_engine.CLAUDE
 CODEX = aux_engine.CODEX
 
-# Công cụ native của Codex tắt được bằng `-c features.<tên>=false`. Tên lạ với một bản Codex bị bỏ qua (đã thử), nên
-# danh sách được phép dài hơn những gì một bản cụ thể có.
-# 23/11/2026 (field report, GPT-6 astra): tắt riêng `code_mode_host` thì Codex 0.171 vẫn đưa model công cụ chạy mã của
-# code mode, model gọi nó và nhận "code-mode host is disabled", rồi báo lên nhóm là "chưa đọc được cấu hình". Tắt luôn
-# `code_mode` và `code_mode_only` để lượt chỉ chữ không còn công cụ đó.
-CODEX_OFF_FEATURES = ("shell_tool", "unified_exec", "view_image", "goals", "apps", "multi_agent", "image_generation",
-                      "browser_use", "browser_use_external", "computer_use", "plugins", "tool_suggest", "skill_search",
-                      "sleep_tool", "code_mode", "code_mode_only", "code_mode_host",
-                      "in_app_browser", "shell_snapshot", "js_repl", "memories")
+# Công thức chỉ chữ của Codex nằm ở claude_cli (từ 2026-11-30), dùng chung cho lượt nhóm, `aux_engine.strip_tools` và
+# lượt Auto của mục tiêu. Hai tên dưới giữ lại cho nơi gọi cũ.
+from claude_cli import CODEX_TEXT_ONLY_OFF_FEATURES as CODEX_OFF_FEATURES  # noqa: E402
+from claude_cli import codex_text_only  # noqa: E402,F401
 
 
 class TeamEngineUnavailable(RuntimeError):
@@ -92,22 +87,6 @@ def tools_supported(provider: str) -> bool:
     """Provider dựng được engine CÓ công cụ cho lượt Làm/Hỗ trợ (0.194.0): mọi provider có builder việc nền."""
     p = str(provider or "")
     return p in (CLAUDE, CODEX, aux_engine.GROK_CLI, aux_engine.ANTIGRAVITY) or p in aux_engine.API_PROVIDERS
-
-
-def codex_text_only(cc: Any) -> Any:
-    """Đặt một CodexCLI về chế độ chỉ chữ (xem docstring module)."""
-    cc.profile = None
-    cc.hub_turn = False
-    cc.sandbox = "read-only"
-    cfg = [c for c in (cc.extra_config or []) if not str(c).startswith(("mcp_servers", "features.", "web_search"))]
-    cfg.append("mcp_servers={}")
-    cfg.append('web_search="disabled"')
-    cfg += [f"features.{f}=false" for f in CODEX_OFF_FEATURES]
-    # Fast mode (0.164.0): team turns run at the normal tier whatever config.toml says.
-    cfg = [c for c in cfg if not str(c).startswith("service_tier=")] + ['service_tier="default"']
-    cc.extra_config = cfg
-    cc.text_only = True
-    return cc
 
 
 def build(spec: dict, base: Any, tag: str, settings: Optional[dict] = None) -> Any:

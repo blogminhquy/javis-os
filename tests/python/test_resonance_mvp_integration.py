@@ -261,11 +261,21 @@ try:
                                                      settings={"model": {"auxiliary": CODEX}}), bc)
         first_c = swc._all()[0] if isinstance(swc, aux_engine._FallbackChain) else swc
         check(f"Codex thật (sandbox={sandbox_env}): builder dựng đúng CodexCLI", isinstance(first_c, claude_cli.CodexCLI))
-        if sandbox_env == "off":
-            check("Codex thật (sandbox=off): sandbox thật sự là None", first_c.sandbox is None)
+        # 2026-11-30: strip_tools now puts Codex in text-only mode (native tools off, no MCP, read-only sandbox even
+        # with JAVIS_CODEX_SANDBOX=off), so the Auto goal turn runs on the ChatGPT plan instead of being blocked.
+        check(f"Codex thật (sandbox={sandbox_env}): strip_tools ép sandbox chỉ đọc", first_c.sandbox == "read-only")
         ec, ic = R.pick_text_only_link(swc, bc, CODEX, aux_engine._FallbackChain)
-        check(f"chọn: Codex (sandbox={sandbox_env}) bị chặn trước khi gọi vì còn công cụ native",
-              ec is None and "công cụ native" in ic.get("blocked", "") and ic.get("text_only") is False)
+        check(f"chọn: Codex (sandbox={sandbox_env}) chỉ chữ được nhận, giữ đúng provider",
+              ec is first_c and ic.get("text_only") is True and ic.get("provider") == "openai-oauth")
+        # Codex built WITHOUT strip_tools keeps its native tools: still refused before any call.
+        raw_c = aux_engine.swap(fake_cli(), mode="suggest", tag="resonance", spec=CODEX,
+                                settings={"model": {"auxiliary": CODEX}})
+        raw_first = raw_c._all()[0] if isinstance(raw_c, aux_engine._FallbackChain) else raw_c
+        if sandbox_env == "off":
+            check("Codex thật (sandbox=off): builder để sandbox None trước strip_tools", raw_first.sandbox is None)
+        er, ir = R.pick_text_only_link(raw_c, None, CODEX, aux_engine._FallbackChain)
+        check(f"chọn: Codex chưa qua strip_tools (sandbox={sandbox_env}) vẫn bị chặn",
+              er is None and "công cụ native" in ir.get("blocked", ""))
     os.environ.pop("JAVIS_CODEX_SANDBOX", None)
     GROK = {"provider": "grok-cli", "model": ""}
     bg = fake_cli()
