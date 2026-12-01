@@ -109,6 +109,53 @@ for _ten, _mau in (("chip trang Coding", r"\.cd-[a-z-]+[^{}]*\{[^}]*\}"),
     check(f"{_ten}: vòng quét THẬT SỰ thấy token (regex chưa hỏng)", len(_dung) > 5)
 
 
+# 2026-11-30 (owner, dark-theme screenshot of the Chatbot channel picker): --panel-solid on the dark theme was
+# rgba(..., 0.97), so the page below showed through every popup, drawer and bottom sheet. A "solid" panel has to be
+# solid on BOTH themes: no rgba/hsla with alpha under 1, no #RGBA/#RRGGBBAA under full, no `transparent`.
+_SOLID = re.findall(r"--panel-solid:\s*([^;]+);", re.sub(r"/\*[\s\S]*?\*/", "", STYLE))
+check(f"--panel-solid is declared on the dark and the light theme (found {len(_SOLID)})", len(_SOLID) >= 2)
+
+
+def _alpha_below_one(alpha: str) -> bool:
+    """An alpha written as 0.97, .97 or 97%. One that is not a plain number (var(), calc()) counts as see-through: the
+    check cannot prove it solid, so it fails loudly instead of passing quietly."""
+    a = alpha.strip()
+    try:
+        return (float(a[:-1]) / 100 if a.endswith("%") else float(a)) < 1
+    except ValueError:
+        return True
+
+
+def _see_through(value: str) -> bool:
+    v = value.strip().lower()
+    if v == "transparent":
+        return True
+    if v.startswith("color-mix("):
+        return "transparent" in v           # a colour mixed with transparent lets the page through
+    m = re.match(r"(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(([^)]*)\)", v)
+    if m:
+        inner = m.group(1)
+        if "/" in inner:                    # modern syntax: rgb(10 14 26 / .97)
+            return _alpha_below_one(inner.split("/", 1)[1])
+        parts = [x.strip() for x in inner.split(",") if x.strip()]
+        return len(parts) == 4 and _alpha_below_one(parts[3])
+    if re.fullmatch(r"#[0-9a-f]{8}", v):
+        return v[-2:] != "ff"
+    if re.fullmatch(r"#[0-9a-f]{4}", v):
+        return v[-1] != "f"
+    return False
+
+
+check(f"--panel-solid is really solid on every theme (values: {_SOLID})",
+      bool(_SOLID) and not any(_see_through(v) for v in _SOLID))
+check("CANARY: the opacity check catches every way of writing a see-through colour and lets solid ones pass",
+      all(_see_through(x) for x in ("rgba(10, 14, 26, 0.97)", "rgb(10 14 26 / .97)", "rgba(10 14 26 / 97%)",
+                                    "hsl(225 44% 7% / 0.9)", "color-mix(in srgb, #0a0e1a 97%, transparent)",
+                                    "rgba(10, 14, 26, var(--a))", "#0a0e1a7f", "#0a08", "transparent"))
+      and not any(_see_through(x) for x in ("#0a0e1a", "#ffffff", "#0a0e1aff", "#fff", "rgb(10, 14, 26)",
+                                             "rgb(10 14 26 / 1)", "rgba(10, 14, 26, 100%)",
+                                             "color-mix(in srgb, #0a0e1a 90%, #ffffff)")))
+
 if fails:
     raise SystemExit(f"\nFAIL - test_theme_tokens: {len(fails)} lỗi")
 print("\nOK - test_theme_tokens: tất cả pass")
