@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <!-- maximum-scale=1 + user-scalable=no: tắt pinch/double-tap zoom trên mobile theo yêu cầu
+       chủ. Chỉ chặn TUYỆT ĐỐI khi chạy dạng app màn hình chính (xem cụm apple-mobile-web-app-*
+       dưới); ở tab Safari thường iOS 10+ vẫn cho zoom bằng tay vì lý do accessibility, nên còn
+       chặn thêm bằng touch-action trong style.css làm lớp thứ hai. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Javis OS</title>
+  <!-- Private dashboard: keep it out of search results and AI even if the link leaks. The server also sends
+       X-Robots-Tag on every answer and /robots.txt (server/bot_shield.py); this tag covers a saved copy. -->
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex, noai, noimageai">
+  <!-- Favicon = logo hiện tại (/brand-logo): mặc định theo logo.png, và tự đổi theo ảnh user tải lên. -->
+  <link rel="icon" href="/brand-logo?v=5">
+  <link rel="apple-touch-icon" href="/brand-logo?v=5">
+  <!-- Thêm vào màn hình chính iPhone = KHÔNG thanh địa chỉ: iOS chỉ mở app "standalone"
+       (ẩn chrome Safari) khi có ĐỦ cụm apple-mobile-web-app-* này VÀ manifest.json bên dưới -
+       thiếu một trong hai là một số bản iOS vẫn hiện thanh địa chỉ dù bản khác thì không.
+       Icon đã thêm TRƯỚC khi có đủ cụm này vẫn giữ hành vi cũ - phải xoá khỏi màn hình chính
+       rồi "Thêm vào MH chính" lại thì iOS mới đọc lại và chạy standalone. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <!-- Status bar "default", NOT "black-translucent" (owner, iOS 27, 2026-11-08). With a see-through bar the page
+       draws under the clock, and iOS 26/27 lays a blur strip over that band in a home-screen app that no CSS turns off:
+       our fixed opaque header was already there and the strip still showed. With "default" the bar is solid and the
+       page starts below it, so nothing sits under it to blur. iOS reads this tag when the app is added to the Home
+       Screen: an icon added before this change keeps the blur until it is removed and added again. The CSS still
+       pads with env(safe-area-inset-*), which is 0 at the top now and still covers the notch in landscape. -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Javis OS">
+  <meta name="theme-color" content="#ffffff">
+  <!-- manifest.json khai icon PNG vuông 192/512 có sizes rõ ràng: đó là điều kiện để
+       Chrome/Edge DESKTOP coi trang là cài được (icon "any" trên PNG bị coi là không hợp lệ
+       nên trước đây chỉ mobile chạy dạng app, desktop không bao giờ có nút cài). Nút
+       "Mở như app" trên thanh trạng thái + icon cài trong thanh địa chỉ ăn theo file này. -->
+  <link rel="manifest" href="/static/manifest.json?v=5">
+  <!-- Font tự chứa (0.416.0, dashboard/fonts/): không còn gọi fonts.googleapis.com / fonts.gstatic.com lúc mở trang. -->
+  <link rel="stylesheet" href="/static/fonts/fonts.css?v=1">
+  <!-- Biến --ic-* cho icon dùng trong content: của CSS. Phải đứng TRƯỚC style.css
+       vì style.css tham chiếu các biến này. -->
+  <link rel="stylesheet" href="/static/vendor/lucide-icons.css?v=1">
+  <link rel="stylesheet" href="/static/style.css?v=185">
+  <link rel="stylesheet" href="/static/pin-bar.css?v=1">
+  <link rel="stylesheet" href="/static/console.css?v=149">
+  <!-- Áp tông đã lưu TRƯỚC khi vẽ để không nháy tối rồi mới đổi sang sáng.
+       Giá trị cũ "dim" (tông tối-nhạt, gỡ ở 0.9.250) quy về tối; theme.js sẽ ghi đè lại.
+       Chưa chọn gì thì SÁNG (2026-11-05; trước đó là "auto"). Chế độ "auto" (0.74.0) tính theo khung giờ "HH:MM-HH:MM", cùng quy tắc với lightAt() trong
+       theme.js (vắt qua nửa đêm được, hai mốc trùng là tối): sửa một bên thì sửa cả bên kia. -->
+  <script>(function(){try{var m=localStorage.getItem('javis.theme'),L=m!=='dark'&&m!=='dim';if(m==='auto'){var p=/^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/.exec(localStorage.getItem('javis.theme.schedule')||'')||[0,6,0,18,0],a=p[1]*60+ +p[2],b=p[3]*60+ +p[4],d=new Date(),n=d.getHours()*60+d.getMinutes();L=a!==b&&(a<b?n>=a&&n<b:n>=a||n<b);}if(L)document.documentElement.setAttribute('data-theme','light');}catch(e){}})();</script>
+</head>
+<body>
+  <!-- Start-up screen (2026-11-09, boot-splash.js): on screen from the first paint, gone once the first page has its
+       data. Text comes from the dictionary (data-i18n); before it loads only the logo and the spinner show. -->
+  <div id="bootSplash" class="boot-splash" role="status" aria-live="polite" aria-busy="true">
+    <img class="boot-logo" src="/brand-logo?v=5" alt="" width="64" height="64">
+    <div class="boot-spin" aria-hidden="true"></div>
+    <div class="boot-text" data-i18n="boot.starting"></div>
+    <div class="boot-sub" id="bootSub" data-i18n="boot.just_started" hidden></div>
+  </div>
+  <div class="hud">
+
+    <!-- ===== TOP BAR ===== -->
+    <header class="hud-top">
+      <!-- Mobile-only: mở ngăn kéo điều hướng -->
+      <button class="hud-icon-btn nav-toggle-btn" id="navToggle" title="Menu" aria-label="Mở menu" data-i18n-title="top.menu" data-i18n-aria="top.menu_open">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>
+        </svg>
+      </button>
+      <!-- NHÓM TRÁI: thương hiệu + chọn brain + số liệu (bám trái) -->
+      <div class="hud-top-left">
+        <div class="brand"><span class="brand-icon"><img src="/brand-logo" alt="" style="width:22px;height:22px;border-radius:5px;vertical-align:middle;object-fit:cover"></span> <span class="brand-text">JAVIS OS</span></div>
+        <!-- Select Brain: dời từ góc graph lên navbar -->
+        <div class="orb-graph-ctl navbar-brain">
+          <i data-ic="brain" class="brain-select-ico" data-ic-title="Bộ não đang chọn" data-i18n-title="top.brain_current"></i>
+          <select id="graphSource" class="graph-select">
+            <option value="brain">Brain Default</option>
+          </select>
+          <!-- New, rename, delete and "outside folder" live inside the brain picker panel now (brain-picker.js, 2026-11-09).
+               This hidden button stays only because app.js opens the outside-folder browser from its click. -->
+          <button class="graph-folder-btn" id="pickFolderBtn" hidden tabindex="-1" aria-hidden="true"><i data-ic="folder-open"></i></button>
+        </div>
+      </div>
+      <!-- NHÓM GIỮA: thanh trạng thái đang quá tải nên bỏ tên workspace lẫn ngày tháng theo
+           yêu cầu chủ (0.9.195) - tên vẫn hiện trong Cài đặt; chỗ này giờ dành cho đèn báo não
+           khi bộ não mất đăng nhập. Chuông Thông báo đã dời về góc phải cho khớp với panel
+           (panel ghim right:18px, để nút ở giữa thì bấm một nơi hộp bung nơi khác). -->
+      <div class="hud-center-title">
+        <span class="engine-banner" id="engineBanner" hidden></span>
+        <!-- 2026-11-29 (owner): the empty middle of the header is a status line, like a phone's. Running background work
+             (the background-work pill fills #bgStrip, hidden when nothing runs) spans the whole line; a new notice slides
+             over it for a few seconds and an appointment about to start counts down on it. -->
+        <div class="status-line" id="statusLine">
+          <button type="button" class="status-appt" id="statusAppt" hidden></button>
+          <div class="bg-strip" id="bgStrip" hidden></div>
+          <div class="status-notice" id="statusNotice" role="status" aria-live="polite" hidden></div>
+        </div>
+      </div>
+      <!-- NHÓM PHẢI: chuông Thông báo + nút đổi tông (LUÔN hiện) + cụm nút cockpit (ẩn ở trang quản lý) -->
+      <div class="hud-top-right">
+        <button class="notification-trigger" id="notificationTrigger" type="button"
+                aria-haspopup="dialog" aria-expanded="false" title="Mở hộp thư Thông báo" data-i18n-title="top.notifications"
+                aria-label="Mở hộp thư Thông báo" data-i18n-aria="top.notifications">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+            <path d="M10 21h4"></path>
+          </svg>
+          <span class="notification-trigger-label" data-i18n="noti.label">Thông báo</span>
+          <span class="notification-badge" id="notificationBadge" hidden>0</span>
+        </button>
+        <!-- Cài Javis như app riêng (PWA). Ẩn mặc định: app.js chỉ hiện khi trình duyệt
+             bắn beforeinstallprompt (Chrome/Edge desktop + Android) và chưa chạy standalone.
+             Safari/iOS không có event này - bên đó vẫn là Share → Thêm vào MH chính. -->
+        <button class="install-app-btn" id="installAppBtn" type="button" hidden
+                title="Cài Javis thành app riêng - mở từ Desktop/Dock, không lẫn giữa các tab" data-i18n-title="top.install_title"
+                aria-label="Cài Javis thành app riêng" data-i18n-aria="top.install">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <path d="M8 21h8M12 17v4"/>
+            <path d="M12 6v6M9.5 9.5 12 12l2.5-2.5"/>
+          </svg>
+          <span class="install-app-label" data-i18n="top.install_label">Mở như app</span>
+        </button>
+        <!-- Bật/tắt âm thanh hiệu ứng (06/11/2026), cạnh nút sáng/tối: chỉ bật hoặc tắt, không chỉnh âm lượng.
+             Loa có sóng khi đang bật, loa gạch chéo khi đang tắt; ui-sound.js đặt aria-pressed và tooltip. -->
+        <button class="hud-icon-btn sound-toggle" id="soundToggle" type="button" aria-pressed="true"
+                title="Sound effects are on - click to turn them off"
+                aria-label="Sound effects are on - click to turn them off">
+          <svg class="ic-son" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z"/>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
+          </svg>
+          <svg class="ic-soff" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z"/>
+            <path d="m16 9 6 6M22 9l-6 6"/>
+          </svg>
+        </button>
+        <button class="hud-icon-btn theme-toggle" id="themeToggle" type="button" aria-pressed="false"
+                title="Đang dùng tông tối - bấm để chuyển sang tông sáng"
+                aria-label="Đang dùng tông tối - bấm để chuyển sang tông sáng">
+          <!-- Trăng hiện ở tông tối, mặt trời hiện ở tông sáng (đổi qua CSS theo data-theme) -->
+          <svg class="ic-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z"/>
+          </svg>
+          <svg class="ic-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4.1"/>
+            <path d="M12 2.6v2.1M12 19.3v2.1M4.35 4.35l1.5 1.5M18.15 18.15l1.5 1.5M2.6 12h2.1M19.3 12h2.1M4.35 19.65l1.5-1.5M18.15 5.85l1.5-1.5"/>
+          </svg>
+        </button>
+        <div class="hud-actions">
+          <button class="studio-open-btn" id="studioOpenBtn" title="Studio - Agents, Skills, Workflows" data-i18n-title="top.studio_title">▦ Studio</button>
+          <button class="hud-icon-btn" id="settingsBtn" title="Cài đặt" data-i18n-title="page.settings.label">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+              <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+              <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+              <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+            </svg>
+          </button>
+          <!-- Nút loa ở đây đã BỎ (0.48.3): cùng một công tắc mà có tới ba chỗ bấm (header,
+               thanh nhập chat, công tắc trong Cài đặt nhanh). Giữ lại đúng nút trên THANH NHẬP
+               (#ttsToggleBar) - nó nằm ngay cạnh chỗ người ta gõ, thấy được ở cả màn Javis lẫn
+               trang Trò chuyện, và có ở màn hẹp. Chỗ trống này để dành cho hòm thư. -->
+          <button class="hud-icon-btn" id="resetBtn" title="Reset hội thoại" data-i18n-title="top.reset">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 12a9 9 0 1 0 9-9 9 9 0 0 0-6.7 3M3 4v5h5"/>
+            </svg>
+          </button>
+          <!-- The phone-only + (#newChatBtn) is gone (owner 2026-11-28): few people found it, and a new conversation is
+               one tap away in the conversation drawer of the Chat and Assistants pages. The bell takes its right corner. -->
+        </div>
+      </div>
+    </header>
+
+    <!-- Hộp thư chung: bản cập nhật + thông báo cộng đồng/marketing -->
+    <div class="notification-shade" id="notificationShade" hidden></div>
+    <aside class="notification-panel" id="notificationPanel" role="dialog"
+           aria-modal="false" aria-label="Hộp thư Thông báo" data-i18n-aria="top.notifications" aria-hidden="true" hidden>
+      <!-- 2026-11-29 (owner): one list with a filter button instead of the three tabs. bell-panel.js (lazy) draws the
+           filter menu and the list; notifications.js owns the data and the actions. -->
+      <div class="noti-head">
+        <div class="noti-title" data-i18n="noti.label">Thông báo</div>
+        <span class="noti-count" id="notificationCount" hidden>0</span>
+        <span class="noti-sp"></span>
+        <button class="noti-close noti-refresh" id="notificationRefresh" type="button" aria-label="Làm mới" data-i18n-aria="noti.refresh_l"
+                title="Làm mới" data-i18n-title="noti.refresh_l"><i data-ic="rotate-cw"></i></button>
+        <button class="noti-close" id="notificationClose" type="button" aria-label="Đóng" data-i18n-aria="common.close">×</button>
+      </div>
+      <div class="noti-bar">
+        <button class="noti-filter-btn c-all" id="notiFilterBtn" type="button" aria-haspopup="menu" aria-expanded="false"
+                aria-controls="notiFilterMenu"><span class="noti-fdot"></span><span id="notiFilterLabel" data-i18n="noti.cat_all">Tất cả</span><i data-ic="chevron-down"></i></button>
+        <button class="noti-text-btn primary" id="notificationReadAll" type="button" data-i18n="noti.read_all_f">Đọc hết</button>
+        <div class="noti-menu" id="notiFilterMenu" role="menu" hidden></div>
+      </div>
+      <div class="noti-list" id="notificationList">
+        <div class="noti-loading" data-i18n="noti.loading">Đang tải thông báo…</div>
+      </div>
+      <!-- Push: one row with a switch (owner, 2026-11-30: "gọn, ít nút, bỏ checkbox"). Send test, hiding the preview and
+           "every answer" live in the filter settings (bell-panel.js). Hidden when the browser cannot push, and the note
+           says why instead of a button that never turns on. -->
+      <div class="noti-push" id="notificationPush" hidden>
+        <span class="noti-push-ic"><i data-ic="bell"></i></span>
+        <div class="noti-push-main">
+          <span class="noti-push-title" data-i18n="noti.push">Thông báo đẩy</span>
+          <span class="noti-push-note" id="notificationPushNote" data-i18n="noti.push_note">Báo cả khi bạn không mở Javis</span>
+        </div>
+        <button class="noti-switch" id="notificationPushToggle" type="button" role="switch" aria-checked="false"
+                aria-label="Thông báo đẩy" data-i18n-aria="noti.push"></button>
+      </div>
+    </aside>
+
+    <!-- ===== BODY: 3 columns ===== -->
+    <div class="hud-body">
+
+      <!-- LEFT: Vault explorer (cây thư mục kiểu Obsidian + tìm note). Thay cho panel số liệu KD cũ. -->
+      <aside class="hud-left">
+        <!-- Nút mở lại khi panel đang thu gọn (body.vault-thu). Ẩn mặc định bằng CSS;
+             chỉ hiện ở màn chính, không theo node sang tab "Thư mục" của trang Trò chuyện. -->
+        <button class="vault-expand" id="vtExpand" title="Mở lại panel Vault" data-i18n-title="vault.expand" aria-label="Mở lại panel Vault" data-i18n-aria="vault.expand"><i data-ic="panel-left"></i></button>
+        <div class="vault-head">
+          <span class="vault-title">VAULT</span>
+          <span class="vault-tools">
+            <button class="mini-btn" id="vtNewFile" title="Tạo file mới ở gốc brain" data-i18n-title="vault.new_file">＋</button>
+            <button class="mini-btn" id="vtNewDir" title="Tạo thư mục mới ở gốc brain" data-i18n-title="vault.new_dir"><i data-ic="folder-plus"></i></button>
+            <button class="mini-btn" id="vtDaily" title="Nhật ký hôm nay (Ctrl+D / Cmd+D khi đang ở khung ghi chú)" data-i18n-title="vault.daily"><i data-ic="calendar"></i></button>
+            <button class="mini-btn" id="vtRefresh" title="Làm mới cây" data-i18n-title="vault.refresh">⟳</button>
+            <button class="mini-btn" id="vtCollapse" title="Thu gọn panel Vault (như sidebar)" data-i18n-title="vault.collapse"><i data-ic="panel-left"></i></button>
+          </span>
+        </div>
+        <div class="vault-search">
+          <i class="vs-ico" data-ic="search"></i>
+          <!-- data-esc: ô này TỰ xử Esc (xoá chữ, về lại cây). Trình sửa note bắt Esc ở mức
+               document + capture, nên không khai dấu này thì Esc ở đây đóng mất file đang mở. -->
+          <input id="vaultSearch" type="text" data-esc placeholder="Tìm note..." data-i18n-ph="vault.search_ph" spellcheck="false" autocomplete="off">
+          <button class="vs-clear" id="vaultSearchClear" title="Xoá tìm kiếm" data-i18n-title="vault.search_clear" hidden><i data-ic="x"></i></button>
+        </div>
+        <div class="vault-modes">
+          <button class="vs-chip active" id="vsModeName" data-mode="name" title="Lọc nhanh theo tên trong cây" data-i18n-title="vault.mode_name_title" data-i18n="vault.mode_name">Tên</button>
+          <button class="vs-chip" id="vsModeContent" data-mode="content" title="Tìm sâu theo nội dung (quét toàn vault)" data-i18n-title="vault.mode_content_title" data-i18n="vault.mode_content">Nội dung</button>
+        </div>
+        <div class="vault-tree" id="vaultTree"><div class="vt-info" data-i18n="common.loading">Đang tải…</div></div>
+        <div class="vault-results" id="vaultResults" hidden></div>
+      </aside>
+
+      <!-- CENTER: knowledge graph -->
+      <div class="hud-center">
+        <canvas id="starfield"></canvas>
+        <div id="graph2d"></div>
+        <div class="concept-labels" id="conceptLabels"></div>
+        <!-- Node and link counts of the graph, in its top-left corner (2026-11-09, owner: moved here from the top bar,
+             "hiển thị số đó trong đồ thị"). The eye button hides it with the folder labels and the stats bar. -->
+        <span class="graph-stats" id="graphStats">-</span>
+        <div class="orb-overlay">
+          <div class="orb-state" id="orbState" data-i18n="orb.ready">SẴN SÀNG</div>
+          <div class="orb-interim" id="voiceInterim"></div>
+        </div>
+        <button class="brain-overlay-toggle" id="brainOverlayToggle" type="button"
+                aria-pressed="false" aria-label="Ẩn nhãn và số liệu brain" data-i18n-aria="orb.overlay_aria"
+                title="Ẩn nhãn thư mục, số Node / Link và số liệu Agents / Skills / Workflows" data-i18n-title="orb.overlay_title">
+          <svg class="brain-eye-on" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path>
+            <circle cx="12" cy="12" r="2.75"></circle>
+          </svg>
+          <svg class="brain-eye-off" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 3l18 18M10.6 6.15A9.8 9.8 0 0 1 12 6c6 0 9.5 6 9.5 6a15 15 0 0 1-2.05 2.65M6.3 6.35C3.85 8.05 2.5 12 2.5 12s3.5 6 9.5 6a9.5 9.5 0 0 0 3.1-.52M9.9 9.9a3 3 0 0 0 4.2 4.2"></path>
+          </svg>
+        </button>
+
+        <!-- Timelapse "cuộc đời brain": chiếu lại note mọc dần theo thời gian tạo (chỉ đồ thị 2D) -->
+        <button class="brain-overlay-toggle graph-timelapse-btn" id="graphTimelapseBtn" type="button"
+                aria-pressed="false" aria-label="Chiếu timelapse cuộc đời brain" data-i18n-aria="orb.timelapse_aria"
+                title="Timelapse: xem lại brain lớn lên từ note đầu tiên tới giờ" data-i18n-title="orb.timelapse_title">
+          <svg class="tl-play" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 7v5l3.5 2"></path>
+          </svg>
+          <svg class="tl-stop" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <rect x="9" y="9" width="6" height="6" rx="1"></rect>
+          </svg>
+        </button>
+
+        <!-- BUNG/THU khoang não - CHỈ hiện trên điện thoại (console.css .brain-max-btn).
+             Trên desktop khoang não đã chiếm cả cột giữa nên không có gì để bung. -->
+        <button class="brain-overlay-toggle brain-max-btn" id="brainMaxBtn" type="button"
+                aria-pressed="false" aria-label="Bung khoang não toàn màn" data-i18n-aria="orb.max_aria"
+                title="Bung khoang não ra toàn màn để nhìn rõ đồ thị" data-i18n-title="orb.max_title">
+          <svg class="bmx-in" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4M9 21H5a2 2 0 0 1-2-2v-4M15 21h4a2 2 0 0 0 2-2v-4"></path>
+          </svg>
+          <svg class="bmx-out" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 10h4a2 2 0 0 0 2-2V4M20 10h-4a2 2 0 0 1-2-2V4M4 14h4a2 2 0 0 1 2 2v4M20 14h-4a2 2 0 0 0-2 2v4"></path>
+          </svg>
+        </button>
+
+        <!-- Lớp Agentic: số agent / skill / workflow - bấm mở Studio -->
+        <div class="brain-stats" id="brainStats">
+          <button class="bstat" data-tab="agents" title="Mở Studio · Agents" data-i18n-title="orb.stat_agents">
+            <span class="bstat-num" id="statAgents">-</span>
+            <span class="bstat-lbl">AGENTS</span>
+          </button>
+          <span class="bstat-sep"></span>
+          <button class="bstat" data-tab="skills" title="Mở Studio · Skills" data-i18n-title="orb.stat_skills">
+            <span class="bstat-num" id="statSkills">-</span>
+            <span class="bstat-lbl">SKILLS</span>
+          </button>
+          <span class="bstat-sep"></span>
+          <button class="bstat" data-tab="workflows" title="Mở Studio · Workflows" data-i18n-title="orb.stat_workflows">
+            <span class="bstat-num" id="statWorkflows">-</span>
+            <span class="bstat-lbl">WORKFLOWS</span>
+          </button>
+        </div>
+
+        <!-- MỨC DÙNG token đã chuyển thành trang riêng "Mức dùng" trong rail (nhóm Hệ thống) - có đồ thị 14 ngày. -->
+
+        <!-- Popup sửa note: neo absolute BÊN TRONG .hud-center → đè lên visual não, cây trái & chat phải vẫn sống.
+             Nội dung (toolbar + thân) do console.js openNote() dựng theo loại file. -->
+        <div class="note-editor" id="noteEditor" hidden>
+          <div class="ne-bar">
+            <!-- Lùi / Tiến giữa các note. Đặt BÊN TRÁI tên file, đúng chỗ trình duyệt nào cũng
+                 để nó, nên không phải học. console.js _neVeNutLui() dựng theo vệt đường đi. -->
+            <span class="ne-nav" id="neNav"></span>
+            <span class="ne-title" id="neTitle">note.md</span>
+            <span class="ne-actions" id="neActions"></span>
+          </div>
+          <!-- Thanh link chia se: an cho toi khi bam nut Chia se tren thanh cong cu.
+               Lop .jvfe-share dung chung CSS voi trinh sua modal (file-editor.js). -->
+          <div class="ne-share jvfe-share" id="neShare" hidden></div>
+          <div class="ne-body" id="neBody"></div>
+        </div>
+      </div>
+
+      <!-- RIGHT: transcript + activity -->
+      <aside class="hud-right">
+        <!-- Nút mở lại khi khung hội thoại đang thu (body.chatcol-thu, chỉ desktop).
+             Ẩn mặc định bằng CSS - trên điện thoại cột này chính là khung chat, không thu. -->
+        <button class="chatcol-expand" id="chatColMo" title="Mở lại khung hội thoại" data-i18n-title="chat.col_expand" aria-label="Mở lại khung hội thoại" data-i18n-aria="chat.col_expand"><i data-ic="panel-left"></i></button>
+        <div class="panel-label">
+          <span data-i18n="chat.panel">HỘI THOẠI</span>
+          <!-- Chip project: sessions-ui.js vẽ vào đây khi lượt chat thuộc một project.
+               Rỗng thì span co về 0 nên hàng vẫn là "nhãn ... nút" như cũ. -->
+          <span class="proj-chip-host" id="projChipHost"></span>
+          <span class="panel-acts">
+            <button class="mini-btn" id="chatZoomBtn" title="Mở trang Trò chuyện (khung chat toàn màn)" data-i18n-title="chat.zoom"><i data-ic="maximize"></i></button>
+            <button class="mini-btn chatcol-thu-btn" id="chatColThu" title="Thu khung hội thoại sang phải (như thu sidebar)" data-i18n-title="chat.col_collapse"><i data-ic="panel-left"></i></button>
+          </span>
+        </div>
+        <!-- MỨC DÙNG token đã DỜI xuống góc dưới-phải khung giữa (giải phóng chỗ cho khung chat). -->
+        <!-- Thanh gọi (call-bar.js, 0.65.18): hiện khi bấm mic gọi Javis. Nằm trong CHAT_NODE_IDS
+             (console.js) nên sang trang Trò chuyện là đi theo khung chat. -->
+        <div class="call-bar" id="callBar" hidden></div>
+        <div class="transcript" id="chatArea" data-i18n-empty="chat.empty_hint" data-empty-hint="Nói hoặc gõ để bắt đầu hội thoại với Javis."></div>
+        <!-- Thanh #toolBar cũ ĐÃ BỎ: trạng thái "đang suy nghĩ / gọi tool" giờ hiện bằng
+             chip hoạt động NGAY TRONG #chatArea (app.js showActivity) → tự đi theo cả khi
+             phóng to chat workspace (chat-zoom chỉ dời #chatArea, trước đây toolBar bị bỏ lại). -->
+        <!-- "BỘ NHỚ DÀI HẠN" + auto-reflect "sau mỗi 6 lượt" ĐÃ BỎ: engine tự học mới (learn.py)
+             rewire sau MỖI lượt (có debounce, read-only, undo được). Cấu hình + xem "đã học gì" +
+             hoàn tác ở trang sidebar "Tự học" (console.js renderLearn). Widget cũ vốn là UI chết,
+             không còn JS nào gắn vào (autoLearnToggle/learnBtn/memCount không có handler). -->
+
+        <!-- HỆ THỐNG + MCP ĐANG DÙNG đã DỜI xuống thanh model-bar (ngang hàng ô chọn model). -->
+
+
+        <!-- ===== CÀI ĐẶT: avatar + tên miền + giọng nói + tốc độ (console.js nhúng vào trang Cài đặt) ===== -->
+        <details class="quick-set" id="quickSet" open>
+          <summary class="panel-label" style="cursor:pointer;list-style:none;user-select:none">
+            <i data-ic="settings"></i> <span data-i18n="qs.title">CÀI ĐẶT NHANH</span> <i class="qs-caret" data-ic="chevron-right"></i>
+          </summary>
+          <div class="quick-set-body">
+
+            <!-- MỘT CỘT, mỗi thẻ một việc (0.58.8). Bản trước xếp lưới HAI cột: các thẻ cao
+                 thấp chênh nhau rất xa (thẻ giọng nói 1200px nằm cạnh thẻ ảnh đại diện 150px)
+                 nên ô ngắn bị ô dài kéo giãn theo, để lại mảng trống gần một màn hình - chủ
+                 repo gọi đúng tên là "rất rỗi". Một cột thì không còn ô nào phải chờ ô nào.
+                 Trong mỗi thẻ, bề ngang được dùng bằng hàng "nhãn trái, ô chọn phải" (.qs-field)
+                 thay vì xếp chồng dọc, nên thẻ ngắn lại mà không phải bỏ bớt nội dung. -->
+
+            <!-- Ngôn ngữ: console.js render vào đây khi mở trang Cài đặt.
+                 Đặt TRÊN nhóm giọng nói vì giọng đọc phụ thuộc ngôn ngữ, không ngược lại. -->
+            <div id="replyLangHost" data-settings-section="general"></div>
+
+            <!-- GIỌNG NÓI (0.65.19, docs/dev/2026-10-voice-call-spec.md mục 5): MỘT thẻ, ba ô, mọi ô
+                 tự lưu khi đổi, không còn nút Lưu. Bấm mic là gọi Javis, nên những gì máy tự lo được
+                 (bộ não giọng, tai nghe lại, ngôn ngữ nghe, im bao lâu thì gửi, ngắt lời bằng giọng,
+                 nhịp hội thoại, đọc trả lời bằng giọng; từ 0.65.22 cả "Tập trung": im 30 giây thì ngắt
+                 Live, nói là nối lại) không còn ô nhập. Giá trị đã lưu từ bản cũ
+                 vẫn được đọc và dùng tiếp. console.js renderVoiceCard() đổ lựa chọn và nối tay bắt;
+                 khung là node TĨNH để data-i18n dịch được và #rateSel giữ tay bắt của app.js. -->
+            <div class="qs-block" id="voiceCard" data-settings-section="voice">
+              <div class="popover-label" data-i18n="settings.vc_title">GIỌNG NÓI</div>
+              <!-- 0.298.0: what you will HEAR, in words: the call path and its voice, then the voice that reads chat
+                   answers, each with male/female (voice-catalog.js). Owner report 23/10: female picked, male heard,
+                   because a ChatGPT Live call speaks with its own voice list, not the reading voice. -->
+              <div class="vc-now" id="vcNow" role="status"></div>
+              <div class="qs-field vc-field">
+                <div class="vc-lblcol">
+                  <label class="qs-lbl" for="vcVoice" id="vcVoiceLbl" data-i18n="settings.vc_voice">Giọng Javis</label>
+                  <div class="vc-sub" id="vcVoiceSub"></div>
+                </div>
+                <div class="v2-voice-row">
+                  <select class="js-input" id="vcVoice"></select>
+                  <button class="gcard-btn ghost" type="button" id="vcTry" data-i18n="qs.test_voice">▶ Nghe thử</button>
+                  <span class="vc-saved" id="vcVoiceSaved" aria-live="polite"></span>
+                </div>
+              </div>
+              <div class="qs-hint" id="vcVoiceNote" data-i18n="qs.voice_ml_note" hidden>Tiếng Việt đọc bằng Hoài My hoặc Nam Minh, tiếng Anh bằng giọng đa ngôn ngữ, cùng giới giọng chọn.</div>
+              <div class="vc-mismatch" id="vcMismatch" role="status" hidden>
+                <span id="vcMismatchTxt"></span>
+                <button class="gcard-btn" type="button" id="vcMismatchFix"></button>
+              </div>
+              <!-- 0.255.0 (owner: "đang thiếu ElevenLabs"): ChatGPT Live and Live over an API speak with their own
+                   voice, so on those paths the list above holds their voices and ElevenLabs had nowhere to go. This
+                   row picks the voice that reads chat answers and voice notes; on the Basic path the list above
+                   already does that, so console.js hides this row there. -->
+              <div class="qs-field vc-field" id="vcReadRow" hidden>
+                <div class="vc-lblcol">
+                  <label class="qs-lbl" for="vcReadVoice"><span data-i18n="settings.vc_read_voice">Giọng đọc câu trả lời</span> <button type="button" class="info-i" aria-expanded="false" aria-label="Xem giải thích" title="Xem giải thích" data-i18n-aria="info.more" data-i18n-title="info.more"><i data-ic="info"></i></button></label>
+                  <div class="vc-sub" data-i18n="settings.vc_read_sub">Đọc tin trong khung chat và ghi chú giọng nói.</div>
+                </div>
+                <div class="info-body" hidden data-i18n="settings.vc_read_info">Giọng đọc câu trả lời trong chat và ghi chú giọng nói gửi qua Telegram, Zalo. Cuộc gọi ChatGPT Live hay Live qua API nói bằng giọng riêng của nó nên không đổi theo ô này.</div>
+                <div class="v2-voice-row">
+                  <select class="js-input" id="vcReadVoice"></select>
+                  <button class="gcard-btn ghost" type="button" id="vcReadTry" data-i18n="qs.test_voice">▶ Nghe thử</button>
+                  <span class="vc-saved" id="vcReadSaved" aria-live="polite"></span>
+                </div>
+              </div>
+              <!-- ElevenLabs (0.255.0): out of Advanced, right under the list where it was picked. The voice comes
+                   from the account by name (/voice/elevenlabs/voices); the raw Voice ID box only shows when the
+                   list cannot load. -->
+              <div id="vcEleven" hidden>
+                <div class="qs-field">
+                  <label class="qs-lbl" for="vcElKey"><span>ElevenLabs API key</span> <button type="button" class="info-i" aria-expanded="false" aria-label="Xem giải thích" title="Xem giải thích" data-i18n-aria="info.more" data-i18n-title="info.more"><i data-ic="info"></i></button> <span class="dim" id="vcElKeySet" data-i18n="settings.key_set" hidden>(đã có - để trống nếu không đổi)</span></label>
+                  <div class="info-body" hidden data-i18n="settings.vc_el_info">Lấy key ở elevenlabs.io, mục Developers, API Keys. Giọng bạn tự nhân bản trên ElevenLabs cũng có trong danh sách. Model Multilingual v2 không đọc được tiếng Việt, nên câu tiếng Việt tự dùng Flash v2.5.</div>
+                  <input class="js-input" id="vcElKey" type="password" autocomplete="off" data-i18n-ph="settings.eleven_ph" placeholder="Dán API key ElevenLabs">
+                </div>
+                <div class="qs-field">
+                  <label class="qs-lbl" for="vcElVoiceSel" data-i18n="settings.vc_el_voice">Giọng ElevenLabs</label>
+                  <select class="js-input" id="vcElVoiceSel" hidden></select>
+                  <input class="js-input" id="vcElVoice" data-i18n-ph="settings.eleven_voice_ph" placeholder="Ví dụ: 21m00Tcm4TlvDq8ikWAM (Rachel)">
+                  <div class="qs-hint" id="vcElVoiceMsg" role="status"></div>
+                </div>
+                <div class="qs-field">
+                  <label class="qs-lbl" for="vcElModel" data-i18n="settings.vc_el_model">Model</label>
+                  <select class="js-input" id="vcElModel"></select>
+                </div>
+              </div>
+              <!-- Mic and speaker of a call (26/11/2026, dashboard/audio-devices.js), each beside its test (0.222.0,
+                   dashboard/mic-test.js: a person speaking is the only check a muted mic or a level slider at zero cannot
+                   pass). The speaker list hides itself where the browser cannot route sound (Safari, iPhone); its test stays. -->
+              <div class="qs-field vc-field vc-dev">
+                <div class="vc-lblcol">
+                  <label class="qs-lbl" for="vcMicSel"><span data-i18n="settings.vc_dev_mic">Mic</span> <button type="button" class="info-i" aria-expanded="false" aria-label="Xem giải thích" title="Xem giải thích" data-i18n-aria="info.more" data-i18n-title="info.more"><i data-ic="info"></i></button></label>
+                  <div class="vc-sub" id="vcDevHint" data-i18n="settings.vc_dev_need_perm" hidden>Bấm Thử mic để hiện tên các mic</div>
+                </div>
+                <div class="info-body" hidden data-i18n="settings.vc_dev_info">Cuộc gọi dùng mic và loa chọn ở đây, chỉ trên trình duyệt này. Rút thiết bị đã chọn ra thì Javis dùng cái mặc định của máy. iPhone và Safari tự chọn loa nên không có danh sách loa. Đường gọi Cơ bản nghe bằng trình duyệt thì luôn dùng mic mặc định.</div>
+                <div class="v2-voice-row">
+                  <select class="js-input" id="vcMicSel"></select>
+                  <button class="gcard-btn ghost" type="button" id="vcMicTest" data-i18n="settings.vc_mic_btn">Thử mic</button>
+                </div>
+              </div>
+              <div class="qs-field vc-field vc-dev">
+                <div class="vc-lblcol">
+                  <label class="qs-lbl" for="vcSpkSel" data-i18n="settings.vc_dev_spk">Loa</label>
+                </div>
+                <div class="v2-voice-row">
+                  <select class="js-input" id="vcSpkSel" hidden></select>
+                  <button class="gcard-btn ghost" type="button" id="vcSpkTest" data-i18n="settings.vc_spk_btn">Thử loa</button>
+                </div>
+              </div>
+              <div class="mic-meter" aria-hidden="true"><div class="mic-meter-bar" id="vcMicBar"></div></div>
+              <div class="mic-result" id="vcMicResult" role="status"></div>
+              <details class="qs-advanced" id="vcAdvanced">
+                <summary data-i18n="settings.vc_advanced">Nâng cao</summary>
+                <div class="qs-field">
+                  <label class="qs-lbl" for="vcEngine" data-i18n="settings.vc_engine">Đường gọi</label>
+                  <select class="js-input" id="vcEngine">
+                    <option value="auto" data-i18n="settings.vc_engine_auto">Tự động</option>
+                    <option value="chatgpt">ChatGPT Live</option>
+                    <option value="api" data-i18n="settings.vc_engine_api">Live qua API key</option>
+                    <option value="basic" data-i18n="settings.vc_engine_basic">Cơ bản</option>
+                  </select>
+                </div>
+                <!-- Bộ não trả lời nhanh + Model: CHỈ hiện khi cuộc gọi chạy đường Cơ bản (0.65.31, chủ dự
+                     án góp ý 02/10). ChatGPT Live và Live qua API tự nghe, tự trả lời nên ô này không có
+                     tác dụng; để hiện ở đó thì chọn Antigravity mà vẫn nghe ChatGPT trả lời, rất khó hiểu.
+                     console.js renderVoiceCard() bật/tắt theo đường đang dùng thật (call.engine). -->
+                <div id="vcBrainBox" hidden>
+                  <div class="qs-field">
+                    <label class="qs-lbl" for="vcBrain" data-i18n="settings.vc_brain">Bộ não trả lời nhanh</label>
+                    <select class="js-input" id="vcBrain"></select>
+                  </div>
+                  <div class="qs-field" id="vcBrainModelRow" hidden>
+                    <label class="qs-lbl" for="vcBrainModel" data-i18n="settings.vc_brain_model">Model</label>
+                    <select class="js-input" id="vcBrainModel"></select>
+                  </div>
+                  <div class="qs-hint" data-i18n="settings.vc_brain_hint">Bộ não trả lời các câu nói ở đường Cơ bản. Việc cần dữ liệu vẫn đi bộ não chính.</div>
+                </div>
+                <!-- Live over an API key only (0.220.0): console.js shows this box when call.engine is "api". -->
+                <div id="vcLiveBox" hidden>
+                  <div class="qs-field">
+                    <label class="qs-lbl" for="vcLiveProactive" data-i18n="settings.vc_live_proactive">Lọc tiếng xung quanh</label>
+                    <select class="js-input" id="vcLiveProactive">
+                      <option value="on" data-i18n="settings.vc_live_proactive_on">Bật: bỏ qua TV, người bên cạnh</option>
+                      <option value="off" data-i18n="settings.vc_live_proactive_off">Tắt: trả lời mọi câu nghe được</option>
+                    </select>
+                  </div>
+                  <div class="qs-field">
+                    <label class="qs-lbl" for="vcLiveTurn" data-i18n="settings.vc_live_turn">Nhịp trả lời</label>
+                    <select class="js-input" id="vcLiveTurn">
+                      <option value="fast" data-i18n="settings.vc_live_turn_fast">Nhanh: đáp ngay khi bạn ngừng</option>
+                      <option value="normal" data-i18n="settings.vc_live_turn_normal">Vừa (mặc định)</option>
+                      <option value="slow" data-i18n="settings.vc_live_turn_slow">Chậm rãi: chờ bạn nghĩ thêm</option>
+                    </select>
+                  </div>
+                  <div class="qs-hint" data-i18n="settings.vc_live_hint">Áp dụng cho Gemini Live và OpenAI Realtime, từ cuộc gọi kế tiếp.</div>
+                </div>
+                <div class="qs-field" id="vcRateRow">
+                  <label class="qs-lbl" for="rateSel" data-i18n="qs.rate_lbl">Tốc độ đọc</label>
+                  <select class="js-input" id="rateSel">
+                    <option value="0.85" data-i18n="qs.rate_opt_slow">Chậm · 0,85×</option>
+                    <option value="1.00" data-i18n="qs.rate_opt_normal">Bình thường · 1,00×</option>
+                    <option value="1.10" data-i18n="qs.rate_opt_default">Hơi nhanh · 1,10× (mặc định)</option>
+                    <option value="1.25" data-i18n="qs.rate_opt_fast">Nhanh · 1,25×</option>
+                    <option value="1.45" data-i18n="qs.rate_opt_veryfast">Rất nhanh · 1,45×</option>
+                  </select>
+                </div>
+                <div class="qs-hint" id="vcOpenaiNote" data-i18n="settings.vc_openai_note" hidden>Muốn giọng OpenAI: dán API key OpenAI ở trang Models.</div>
+              </details>
+              <div class="gcard-meta" id="vcStatus" role="status"></div>
+              <div class="gcard-meta" id="v2LastErr" hidden></div>
+              <!-- Kho giọng Edge: app.js đọc/ghi giọng Edge qua ô này (localStorage javis.voice), còn
+                   người dùng chọn ở #vcVoice. Ẩn, nhưng vẫn là danh sách gốc của bảy giọng Edge. -->
+              <select id="voiceSel" name="voice" hidden aria-hidden="true" tabindex="-1">
+                <option value="en-US-EmmaMultilingualNeural" data-i18n="qs.voice_opt_emma">Emma · Nữ, vui tươi rõ chữ · đa ngôn ngữ</option>
+                <option value="vi-VN-HoaiMyNeural" data-i18n="qs.voice_opt_hoaimy">Hoài My · Nữ, tự nhiên ấm áp</option>
+                <option value="vi-VN-NamMinhNeural" data-i18n="qs.voice_opt_namminh">Nam Minh · Nam, trầm</option>
+                <option value="en-US-AvaMultilingualNeural" data-i18n="qs.voice_opt_ava">Ava · Nữ, dịu và biểu cảm · đa ngôn ngữ</option>
+                <option value="en-US-AndrewMultilingualNeural" data-i18n="qs.voice_opt_andrew">Andrew · Nam, ấm và tự tin · đa ngôn ngữ</option>
+                <option value="en-US-BrianMultilingualNeural" data-i18n="qs.voice_opt_brian">Brian · Nam, gần gũi đời thường · đa ngôn ngữ</option>
+                <option value="en-AU-WilliamMultilingualNeural" data-i18n="qs.voice_opt_william">William · Nam, thân thiện giọng Úc · đa ngôn ngữ</option>
+                <option value="auto" data-i18n="qs.voice_opt_auto">Tự động theo thứ tiếng · Hoài My, Emma hoặc giọng bản xứ</option>
+              </select>
+            </div>
+
+            <!-- THƯƠNG HIỆU. Hai nút trước đây là hai thanh tràn ngang (một tím đặc, một
+                 viền mờ) xếp chồng cạnh ảnh 48px, to hơn cả nội dung chúng phục vụ. Nay là
+                 hai nút cỡ thường, cùng họ .gcard-btn với mọi nút khác trên trang Cài đặt. -->
+            <div class="qs-block" data-settings-section="general">
+              <div class="popover-label" data-i18n="qs.avatar">ẢNH ĐẠI DIỆN</div>
+              <div class="qs-avatar">
+                <img id="brandLogoPreview" src="/brand-logo" alt="logo">
+                <div class="js-actions qs-foot">
+                  <label class="gcard-btn ghost qs-file"><span data-i18n="qs.avatar_upload">Tải ảnh lên</span>
+                    <input type="file" id="brandLogoInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>
+                  <button class="gcard-btn ghost" id="brandLogoReset" data-i18n="qs.avatar_reset">Khôi phục mặc định</button>
+                </div>
+              </div>
+              <div class="opt-sub" id="brandLogoStatus"></div>
+            </div>
+
+            <!-- Cộng hưởng (Resonance A1): công tắc theo TỪNG TRỢ LÝ của brain đang chọn, mặc định tắt, cùng mục
+                 "Chờ gán" cho mục tiêu có trước A1. resonance-agent.js vẽ vào #resonanceAgents qua /resonance/agents. -->
+            <div class="qs-block" data-settings-section="general" id="resonanceBlock">
+              <div class="popover-label" data-i18n="resonance.settings_title">Auto (thử nghiệm)</div>
+              <div id="resonanceAgents"></div>
+            </div>
+
+            <div class="qs-block" data-settings-section="general">
+              <div class="popover-label" data-i18n="qs.domain">TÊN MIỀN & SSL</div>
+              <div class="opt-sub dom-intro" data-i18n="qs.domain_intro">Nhập tên miền để Javis kiểm tra DNS và hướng dẫn bật HTTPS theo đúng môi trường đang chạy.</div>
+              <div class="dom-field">
+                <input id="setDomain" placeholder="Ví dụ: javis.tencuaban.com" data-i18n-ph="qs.domain_ph" autocomplete="off" spellcheck="false">
+                <button class="gcard-btn" id="saveDomain" data-i18n="qs.domain_save">Lưu &amp; kiểm tra</button>
+              </div>
+              <div class="dom-status" id="domStatusRow" style="display:none">
+                <span class="dom-badge" id="dnsBadge" data-i18n="qs.dns_checking">DNS: đang kiểm tra</span>
+                <span class="dom-badge" id="sslBadge" data-i18n="qs.ssl_checking">SSL: đang kiểm tra</span>
+              </div>
+              <div class="dom-ssl" id="domSslRow" style="display:none">
+                <!-- Nhãn nút này do branding.js đặt theo trạng thái (Bật SSL / Kích hoạt lại), nên
+                     KHÔNG gắn data-i18n: applyDom() quét lại DOM mỗi lần đổi ngôn ngữ và sẽ ghi đè
+                     nhãn động bằng nhãn tĩnh, tức nút nói sai một nửa thời gian. Giống nút #themeToggle. -->
+                <button class="gcard-btn" id="sslToggle">Bật SSL</button>
+                <button class="gcard-btn ghost" id="checkDomain" data-i18n="qs.recheck">Kiểm tra lại</button>
+              </div>
+              <div id="domainGuide" class="dom-guide" style="display:none"></div>
+              <div class="opt-sub" id="domainStatus"></div>
+              <div class="dom-docs">
+                <a href="https://github.com/blogminhquy/javis-os/blob/main/docs/15-thuong-hieu-ten-mien.md" target="_blank" rel="noopener" data-i18n="qs.domain_docs">Hướng dẫn cài tên miền ↗</a>
+                <a href="https://github.com/blogminhquy/javis-os/blob/main/DEPLOY.md" target="_blank" rel="noopener" data-i18n="qs.deploy_docs">Hướng dẫn deploy/SSL ↗</a>
+              </div>
+            </div>
+
+            <!-- Remote access through the built-in Cloudflare Tunnel (0.242.0). remote-access.js draws #raBox from
+                 /remote-access/status; the server downloads and supervises cloudflared (remote_tunnel.py). -->
+            <div class="qs-block" data-settings-section="general" id="remoteAccessBlock">
+              <div class="popover-label"><span data-i18n="ra.title">TRUY CẬP TỪ XA</span> <button type="button" class="info-i" aria-expanded="false" aria-label="Xem giải thích" title="Xem giải thích" data-i18n-aria="info.more" data-i18n-title="info.more"><i data-ic="info"></i></button></div>
+              <div class="info-body" hidden data-i18n="ra.intro_long">Javis tự tải và chạy cloudflared (công cụ chính thức, miễn phí của Cloudflare) ngay trên máy này.</div>
+              <div class="opt-sub" data-i18n="ra.sub">Mở Javis từ điện thoại hay máy khác qua link HTTPS, không cần VPS.</div>
+              <div id="raBox" class="ra"></div>
+            </div>
+
+          </div>
+        </details>
+      </aside>
+    </div>
+
+    <!-- Thanh MỤC TIÊU của /goal (chat-goal.js, 0.290.0): mục tiêu đang theo đuổi, đồng hồ, nút xoá, tạm dừng,
+         xem chi tiết; nhiều mục tiêu thì có số ở đầu, bấm xổ danh sách. Ẩn khi không có mục tiêu. Nằm trong
+         CHAT_NODE_IDS (console.js) nên sang trang Trò chuyện là đi theo khung chat. -->
+    <div class="goal-bar" id="goalBar" hidden></div>
+
+    <!-- The Coding page's own chip row (that page inserts its chips here on desktop). Empty on the home
+         page, so hidden (.model-bar:empty). The model chip moved into the composer in 0.153.0. -->
+    <div class="model-bar" id="modelBar"></div>
+
+    <!-- ===== Composer: ONE rounded card in the style of Claude (0.153.0) =====
+         Owner, 21/11/2026 ("sắp xếp lại khung giống của Claude"): the card is ONE row, "+", the text box, then mic and
+         send, all on one centre line (attached files above it). On top of the card, a tray (#cpCtx, 22/11/2026): the
+         pinned folder and the GitHub repos. Under the card, outside its border, #cpUnder: model, Effort and the plan
+         usage ring on the right. Popovers open just above the card (model-picker.js placePops).
+         Phone (2026-11-11): ring, model and effort are drawn as one pill and open one sheet from the bottom. -->
+    <div class="hud-voice" id="hudVoice">
+      <!-- The tray ON TOP of the card (owner, 22/11/2026: "đưa folder và repo github lên khung trên ... dễ nhìn hơn trên
+           điện thoại"): what this chat works on, the pinned folder then the GitHub repos (their two scripts
+           fill it). Hidden while nothing is pinned; with its own full row both names show on a phone. -->
+      <div class="cp-ctx" id="cpCtx" hidden></div>
+      <button id="voiceFocusResume" class="voice-focus-resume" hidden></button>
+      <div class="attach-bar" id="attachBar"></div>
+      <input type="file" id="fileInput" multiple style="display:none">
+      <textarea id="chatInput" class="voice-input" placeholder="Bạn muốn tôi làm điều gì?" data-i18n-ph="bar.input_ph" rows="1"></textarea>
+      <div class="cp-row" id="cpRow">
+        <button type="button" class="cp-plus" id="plusBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="plusMenu"
+                title="Thêm file, lệnh, kết nối" data-i18n-title="cp.plus" aria-label="Thêm file, lệnh, kết nối" data-i18n-aria="cp.plus">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <div class="cp-right" id="cpRight">
+          <!-- Dictation bar (composer-dictate.js, 0.230.0): replaces +, chips, mic and voice chat while recording.
+               X drops the recording, the meter shows the mic level, the square stops and keeps the text to edit,
+               and the send button next to it stops and sends. -->
+          <div class="dict-bar" id="dictBar">
+            <button type="button" class="dict-cancel" id="dictCancel" title="Huỷ ghi âm" data-i18n-title="dict.cancel" aria-label="Huỷ ghi âm" data-i18n-aria="dict.cancel">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+            <canvas class="dict-wave" id="dictWave" aria-hidden="true"></canvas>
+            <span class="dict-busy" id="dictBusy" hidden data-i18n="dict.busy">Đang viết lại câu cho đúng...</span>
+            <span class="dict-time" id="dictTime" aria-live="off">0:00</span>
+            <button type="button" class="dict-stop" id="dictStop" title="Dừng ghi, giữ chữ để sửa" data-i18n-title="dict.stop" aria-label="Dừng ghi, giữ chữ để sửa" data-i18n-aria="dict.stop">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+            </button>
+          </div>
+          <!-- Two voice buttons (0.230.0): the mic records speech into the text box (nothing is sent by itself),
+               the sound-wave button is the live voice chat (#voiceBtn, unchanged behaviour). -->
+          <button type="button" class="mic-big dict-btn" id="dictBtn" title="Ghi âm thành chữ" data-i18n-title="dict.btn" aria-label="Ghi âm thành chữ" data-i18n-aria="dict.btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/>
+            </svg>
+          </button>
+          <button type="button" class="mic-big" id="voiceBtn" title="Đàm thoại: nói chuyện trực tiếp với Javis" data-i18n-title="bar.mic" aria-label="Đàm thoại: nói chuyện trực tiếp với Javis" data-i18n-aria="bar.mic">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/>
+            </svg>
+          </button>
+          <button type="button" class="stop-btn" id="stopBtn" title="Ngắt lệnh / dừng đọc (Esc)" data-i18n-title="bar.stop" style="display:none">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+          </button>
+          <button type="button" class="send-btn" id="sendBtn" aria-label="Gửi" data-i18n-aria="bar.send">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          </button>
+        </div>
+      </div>
+      <!-- Under the card (owner, 21/11/2026): model, Effort and the plan usage ring on the right. The pinned folder and
+           the repos moved to the tray on top of the card (#cpCtx, 22/11/2026). -->
+      <div class="cp-under" id="cpUnder">
+        <div class="cp-chips" id="cpChips">
+          <button type="button" class="mb-chip" id="mbOpen" title="Đổi model / nhà cung cấp" data-i18n-title="mb.open">
+            <span class="mb-dot"></span>
+            <span id="mbModelTxt">Model</span>
+            <span class="mb-caret">▾</span>
+          </button>
+          <button type="button" class="cp-eff" id="effBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="effPop"
+                  title="Mức suy nghĩ" data-i18n-title="eff.title">
+            <span class="cp-eff-fast" id="effFast" hidden><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg></span><span id="effTxt">Off</span><span class="mb-caret">▾</span>
+          </button>
+          <!-- Plan usage ring (plan-limit.js, 0.329.0): took the place of the Fast mode bolt, which moved into the
+               Effort popover. Shown only for brains on a plan (Claude Code signed in, ChatGPT through Codex). -->
+          <button type="button" class="cp-limit" id="limitBtn" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="limitPop"
+                  title="Hạn mức gói" data-i18n-title="lim.title" aria-label="Hạn mức gói" data-i18n-aria="lim.title" data-muc="none">
+            <svg width="20" height="20" viewBox="0 0 36 36" aria-hidden="true"><circle class="lim-bg" cx="18" cy="18" r="14" pathLength="100"/><circle class="lim-fg" cx="18" cy="18" r="14" pathLength="100" stroke-dasharray="0 100"/></svg>
+          </button>
+        </div>
+      </div>
+      <!-- Phone sheet (model-picker.js, 2026-11-11): on a phone the model chip, the Effort chip and the plan ring read as
+           ONE pill, and tapping it opens ONE sheet from the bottom holding the three panels below (plan usage, Effort,
+           model list). On a computer both wrappers have no box (display: contents) and each panel is its own popover. -->
+      <div class="cp-sheet" id="cpSheet">
+        <div class="cp-sheet-card" id="cpSheetCard">
+          <div class="cp-sheet-head" id="cpSheetHead">
+            <button type="button" class="cp-sheet-x" id="cpSheetClose" title="Đóng" data-i18n-title="cps.close" aria-label="Đóng" data-i18n-aria="cps.close">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+            <span class="cp-sheet-title" id="cpSheetTitle" data-i18n="cps.title">Model và mức suy nghĩ</span>
+          </div>
+          <div class="mb-pop" id="mbPop" hidden></div>
+          <div class="eff-pop" id="effPop" role="dialog" aria-label="Effort" hidden></div>
+          <div class="eff-pop lim-pop" id="limitPop" role="dialog" aria-label="Hạn mức gói" data-i18n-aria="lim.title" hidden></div>
+        </div>
+      </div>
+      <div class="cp-menu" id="plusMenu" role="menu" hidden></div>
+    </div><!-- /hudVoice -->
+  </div>
+
+  <!-- Mobile-only: nền mờ khi mở ngăn kéo -->
+  <div class="nav-backdrop" id="navBackdrop" hidden></div>
+
+  <!-- ===== Console layer: rail điều hướng + trang quản lý (Alpine-driven) ===== -->
+  <nav class="rail" x-data x-cloak :class="{ collapsed: $store.nav.collapsed }"
+       x-effect="document.body.classList.toggle('rail-collapsed', $store.nav.collapsed)">
+    <!-- ĐỈNH cố định -->
+    <div class="rail-top">
+      <!-- Dấu ấn và CHỮ tách làm hai ô: pet.js thay ruột của .brand-mark bằng khuôn mặt linh
+           vật (xem veDauAn), nên chữ phải nằm ngoài ô đó, không thì mỗi lần đổi hình dáng hay
+           bảng màu là chữ bị xoá theo. .brand .brand-icon trên thanh trên cũng cùng vai trò. -->
+      <div class="rail-brand"><span class="brand-mark"><img src="/brand-logo" alt="Javis" style="width:30px;height:30px;border-radius:8px;display:block;object-fit:cover"></span><span class="rail-brand-text">JAVIS <i>OS</i></span></div>
+    </div>
+    <!-- GIỮA cuộn được - gom theo nhóm; nhóm foot (Hệ thống) tự ghim xuống đáy -->
+    <div class="rail-nav">
+      <template x-for="g in $store.nav.groups" :key="g.label">
+        <div class="rail-group" :class="{ foot: g.foot, solo: g.solo, open: $store.nav.isOpen(g.label), 'has-active': g.items.some(it => it.id === $store.nav.active) }">
+          <button class="rail-grp-lbl" x-show="!g.solo" @click="$store.nav.toggleGroup(g.label)" :title="g.label">
+            <span class="rail-grp-ico" x-html="g.icon"></span>
+            <span class="grp-name" x-text="g.label"></span>
+            <span class="rail-dot" x-show="!$store.nav.isOpen(g.label) && $store.nav.groupUnread(g)" aria-hidden="true"></span>
+          </button>
+          <div class="rail-grp-items">
+            <!-- Nhãn mục đọc qua getter gọi t(), mà từ điển KHÔNG phải dữ liệu phản ứng của Alpine. Nhóm thường
+                 được dựng lại vì khoá :key="g.label" đổi khi từ điển về; khối "solo:chat" (Trò chuyện trên đầu,
+                 0.480.0) có khoá cố định nên giữ nguyên chữ vẽ lúc từ điển chưa về: rail hiện `page.chat.label`
+                 sau khi cập nhật (khách báo 05/11/2026). Đọc i18nTick ở đây để mọi mục tự vẽ lại khi đổi chữ. -->
+            <template x-for="it in g.items" :key="it.id">
+              <button class="rail-item" :class="{ active: $store.nav.active === it.id }"
+                      @click="$store.nav.go(it.id)" :title="($store.nav.i18nTick, it.label)" :data-page="it.id">
+                <span class="rail-ico" x-html="it.icon"></span>
+                <span class="rail-lbl" x-text="($store.nav.i18nTick, it.label)"></span>
+                <span class="rail-dot" x-show="$store.nav.unread[it.id]" role="img"
+                      :aria-label="($store.nav.i18nTick, t('nav.unread'))" :title="($store.nav.i18nTick, t('nav.unread'))"></span>
+              </button>
+            </template>
+          </div>
+        </div>
+      </template>
+    </div>
+    <!-- Ô đổi ngôn ngữ GIAO DIỆN ngay trên hàng version: console.js đổ danh sách từ /settings
+         (lang_list - sổ đăng ký phía server, cùng nguồn với trang Cài đặt). Đổi là
+         JavisI18n.setLang áp NGAY trên máy này rồi mới lưu ui_lang lên server. Ẩn cho tới khi
+         có danh sách để không hiện một ô select trống. -->
+    <div class="rail-lang" id="railLangWrap" hidden>
+      <i data-ic="globe"></i>
+      <select id="railLang" class="rail-lang-sel" aria-label="Ngôn ngữ giao diện" data-i18n-aria="settings.ui_lang.title"></select>
+    </div>
+    <!-- ĐÁY cố định: nút thu/mở + version + tác giả -->
+    <div class="rail-foot">
+      <button class="rail-collapse-btn" @click="$store.nav.toggleCollapsed()"
+              :title="($store.nav.i18nTick, $store.nav.collapsed ? t('rail.expand') : t('rail.collapse'))"
+              x-html="$store.nav.collapseIcon"></button>
+      <div class="rf-meta">
+        <div class="rf-ver" id="railVersion">v0.0.0</div>
+        <a class="rf-author" href="https://javisos.com" target="_blank" rel="noopener">by Javis Foundation</a>
+      </div>
+    </div>
+  </nav>
+
+  <section class="cview" id="cview" x-data x-cloak x-show="$store.nav.active !== 'home'" x-transition.opacity.duration.200ms>
+    <div class="cview-head">
+      <div>
+        <!-- meta.icon là TÊN icon Lucide (VIEW_ICON trong console.js) nên phải render
+             qua ic() bằng x-html; x-text sẽ in nguyên tên ("brain", "bot"...) ra màn hình. -->
+        <div class="cview-title"><span class="ico" x-html="ic($store.nav.meta.icon || 'sparkles')"></span> <span x-text="$store.nav.meta.label"></span></div>
+        <div class="cview-sub" x-text="$store.nav.meta.sub"></div>
+      </div>
+    </div>
+    <div class="cview-body" id="cviewBody"></div>
+  </section>
+
+  <!-- Studio tách thành các trang sidebar riêng (console.js render vào #cviewBody).
+       Editor + run-drawer giờ là overlay TOP-LEVEL (dùng từ trang Workflows/Agents). -->
+  <!-- Run output drawer -->
+  <div class="run-drawer" id="runDrawer">
+    <div class="run-head">
+      <span id="runTitle" data-i18n="run.title">Chạy workflow</span>
+      <button class="run-close" id="runClose"><i data-ic="x"></i></button>
+    </div>
+    <div class="run-steps" id="runSteps"></div>
+  </div>
+  <!-- Editor modal (agent/workflow) -->
+  <div class="studio-editor" id="studioEditor">
+    <div class="editor-box" id="editorBox"></div>
+  </div>
+
+  <!-- Vault structure banner -->
+  <div class="vault-banner" id="vaultBanner">
+    <i class="vb-icon" data-ic="triangle-alert"></i>
+    <span class="vb-text" id="vbText" data-i18n="vbanner.text">Cấu trúc vault chưa chuẩn cho Javis.</span>
+    <button class="vb-init" id="vbInit" data-i18n="vbanner.init">Khởi tạo cấu trúc</button>
+    <button class="vb-close" id="vbClose"><i data-ic="x"></i></button>
+  </div>
+
+  <!-- Drag-drop overlay -->
+  <div class="drop-overlay" id="dropOverlay">
+    <div class="drop-msg"><i data-ic="paperclip"></i> <span data-i18n="drop.msg">Thả file vào đây → lưu vào Sources</span></div>
+  </div>
+
+  <!-- Folder picker modal -->
+  <div class="modal-overlay" id="folderModal">
+    <div class="folder-modal">
+      <div class="fm-head">
+        <span><i data-ic="folder-open"></i> <span data-i18n="fm.title">Chọn brain (folder chứa ghi chú .md)</span></span>
+        <button class="fm-close" id="fmClose"><i data-ic="x"></i></button>
+      </div>
+      <div class="fm-path" id="fmPath">-</div>
+      <div class="fm-list" id="fmList"></div>
+      <div class="fm-foot">
+        <span class="fm-hint" id="fmHint"></span>
+        <button class="fm-use" id="fmUse" data-i18n="fm.use">Dùng folder này</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bộ cài đặt lần đầu (hiện khi chưa setup_done) -->
+  <div class="modal-overlay" id="setupWizard">
+    <div class="settings-modal" style="max-width:460px">
+      <div class="fm-head"><img src="/brand-logo" alt="" style="width:24px;height:24px;border-radius:6px;vertical-align:middle;margin-right:6px;object-fit:cover"><span data-i18n="wz.welcome">Chào mừng tới Javis</span></div>
+      <div class="settings-body">
+        <style>
+        .wz-prov{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+        /* Theme tokens only: these colours used to be hard-coded for the dark theme, so on the
+           light theme the provider names were near-white on cream and the login command in
+           the hint was dark-on-dark (customer report 2026-10-11). */
+        .wz-card{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);background:var(--bg2);border-radius:10px;cursor:pointer;transition:.15s}
+        .wz-card:hover{border-color:var(--accent-line)} .wz-card.sel{border-color:var(--accent);background:var(--accent-wash-2)}
+        /* The global form-input rule stretches inputs to full width; a radio must stay its own size. */
+        .wz-card input{width:auto;flex:none;margin:3px 0 0;accent-color:var(--accent)} .wz-card b{font-size:15px;color:var(--text)}
+        .wz-rec{font-size:12px;background:var(--accent-solid);color:var(--bg);border-radius:6px;padding:1px 6px;margin-left:6px;font-weight:700}
+        .wz-pdesc{font-size:15px;color:var(--text2);margin-top:3px;line-height:1.45}
+        #wzProvHint code{background:var(--surface-3);color:var(--text);padding:1px 5px;border-radius:4px;font-size:13px;word-break:break-all}
+        #wzProvHint{margin-top:8px;font-size:15px;color:var(--text2);line-height:1.5}
+        </style>
+        <div class="set-note"><span data-i18n="wz.intro">Vài bước nhanh để bắt đầu. Mọi thứ đổi lại được sau trong</span> <i data-ic="settings"></i> <span data-i18n="page.settings.label">Cài đặt</span>.</div>
+        <div class="set-sec">
+          <h4 data-i18n="wz.s1">1. Workspace</h4>
+          <label data-i18n="wz.ws_name">Tên hiển thị</label><input id="wzWsName" placeholder="Javis OS">
+        </div>
+        <div class="set-sec">
+          <h4><span data-i18n="wz.s2">2. Tài khoản admin</span> <span class="dim" data-i18n="wz.s2_rec">(khuyến nghị)</span></h4>
+          <div class="set-note" data-i18n="wz.pass_note">Đặt mật khẩu để chặn người lạ - quan trọng nếu đưa lên VPS. Bỏ trống nếu chỉ chạy máy cá nhân.</div>
+          <label for="wzUser" data-i18n="common.account">Tài khoản</label><input id="wzUser" placeholder="Ví dụ: admin" data-i18n-ph="wz.user_ph" autocomplete="username">
+          <!-- 2026-11-11 (owner): the password is typed twice and each box has an eye to read it back, so a typo on a
+               phone keyboard cannot lock the owner out of a fresh install. Same eye as the sign-in box (.auth-pw). -->
+          <label for="wzPass" data-i18n="common.password">Mật khẩu</label>
+          <div class="auth-pw">
+            <input id="wzPass" type="password" placeholder="Để trống nếu không đặt mật khẩu" data-i18n-ph="wz.pass_ph" autocomplete="new-password">
+            <button type="button" class="auth-pw-eye wz-pw-eye" aria-pressed="false"
+                    title="Hiện/ẩn mật khẩu" data-i18n-title="auth.show_pw" aria-label="Hiện/ẩn mật khẩu" data-i18n-aria="auth.show_pw"><i data-ic="eye"></i></button>
+          </div>
+          <label for="wzPass2" data-i18n="setm.pass2">Nhập lại mật khẩu</label>
+          <div class="auth-pw">
+            <input id="wzPass2" type="password" placeholder="Gõ lại đúng mật khẩu ở trên" data-i18n-ph="wz.pass2_ph" autocomplete="new-password">
+            <button type="button" class="auth-pw-eye wz-pw-eye" aria-pressed="false"
+                    title="Hiện/ẩn mật khẩu" data-i18n-title="auth.show_pw" aria-label="Hiện/ẩn mật khẩu" data-i18n-aria="auth.show_pw"><i data-ic="eye"></i></button>
+          </div>
+        </div>
+        <div class="set-sec">
+          <h4 data-i18n="wz.s3">3. Nhà cung cấp AI (bộ não)</h4>
+          <div class="set-note"><span data-i18n="wz.prov_note">Chọn 1 nhà cung cấp chính. Đổi lại được trong</span> <i data-ic="cpu"></i> <b>Models</b>.</div>
+          <div class="wz-prov" id="wzProv">
+            <label class="wz-card" data-prov="anthropic-cli">
+              <input type="radio" name="wzprov" value="anthropic-cli" checked>
+              <div><b><i data-ic="brain"></i> Claude Code <span class="wz-rec" data-i18n="wz.rec">khuyên dùng</span></b>
+                <div class="wz-pdesc" data-i18n="wz.prov_claude">Đăng nhập subscription Claude → đủ MCP, skill, đọc/ghi file, vòng lặp tự cải thiện. Mạnh & đầy đủ nhất.</div></div>
+            </label>
+            <label class="wz-card" data-prov="openai-oauth">
+              <input type="radio" name="wzprov" value="openai-oauth">
+              <div><b><i data-ic="message-circle"></i> <span data-i18n="wz.prov_gpt_name">ChatGPT (gói subscription)</span></b>
+                <div class="wz-pdesc" data-i18n="wz.prov_gpt">Đăng nhập ChatGPT Plus/Pro (qua Codex) → vẫn dùng được MCP của Javis. Hợp nếu bạn đã có gói ChatGPT.</div></div>
+            </label>
+            <label class="wz-card" data-prov="openrouter">
+              <input type="radio" name="wzprov" value="openrouter">
+              <div><b><i data-ic="globe"></i> OpenRouter</b>
+                <div class="wz-pdesc" data-i18n="wz.prov_or">Nhiều model giá rẻ một chỗ, vẫn đủ MCP Javis + skill + đọc/ghi file brain. Chỉ cần API key - không cần đăng nhập.</div></div>
+            </label>
+          </div>
+          <div id="wzOrKey" style="display:none">
+            <label>OpenRouter API key <span class="dim" data-i18n="wz.or_key_later">(có thể dán sau ở Models)</span></label>
+            <input id="wzOrKeyInput" placeholder="Ví dụ: sk-or-v1-… (tùy chọn)" data-i18n-ph="wz.or_key_ph">
+          </div>
+          <div id="wzProvHint"></div>
+        </div>
+        <div class="set-sec">
+          <h4 data-i18n="wz.s4">4. Múi giờ</h4>
+          <div class="set-note" data-i18n="wz.tz_note">Javis dùng múi giờ này cho hôm nay, hôm qua, ngày mai, nhắc hẹn và kỳ báo cáo.</div>
+          <select id="wzTz" aria-label="Múi giờ" data-i18n-aria="wz.s4"></select>
+          <div class="set-note" id="wzTzNow"></div>
+        </div>
+        <div class="set-actions"><button class="s-btn" id="wzFinish" data-i18n="wz.start">Bắt đầu dùng Javis →</button></div>
+        <div class="auth-err" id="wzErr"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Đăng nhập (chỉ hiện khi admin đã đặt mật khẩu & chưa đăng nhập) -->
+  <div class="modal-overlay" id="authOverlay">
+    <div class="folder-modal auth-modal">
+      <div class="fm-head"><img src="/brand-logo" alt="" style="width:24px;height:24px;border-radius:6px;vertical-align:middle;margin-right:6px;object-fit:cover"><span id="authTitle" data-i18n="auth.title">Đăng nhập Javis</span></div>
+      <div class="auth-body">
+        <input id="authUser" placeholder="Tài khoản" data-i18n-ph="common.account" autocomplete="username">
+        <div class="auth-pw">
+          <input id="authPass" type="password" placeholder="Mật khẩu" data-i18n-ph="common.password" autocomplete="current-password">
+          <button type="button" class="auth-pw-eye" id="authPassEye" aria-pressed="false"
+                  title="Hiện/ẩn mật khẩu" data-i18n-title="auth.show_pw" aria-label="Hiện/ẩn mật khẩu" data-i18n-aria="auth.show_pw"><i data-ic="eye"></i></button>
+        </div>
+        <!-- Ô mã 2 lớp: ẩn cho tới khi server trả needs_2fa. Hiện sẵn từ đầu thì người CHƯA bật
+             2FA phải nhìn một ô họ không hiểu, mỗi lần đăng nhập. inputmode=numeric để điện
+             thoại bật bàn phím số; autocomplete=one-time-code để iOS/Android tự điền từ SMS/app. -->
+        <div id="authCodeWrap" style="display:none">
+          <input id="authCode" inputmode="numeric" autocomplete="one-time-code"
+                 placeholder="Mã 6 số, hoặc mã khôi phục" data-i18n-ph="auth.code_ph">
+          <div class="auth-hint" data-i18n="auth.code_hint">Mở app Authenticator và nhập mã đang hiện. Mất điện thoại thì
+            nhập một mã khôi phục đã lưu lúc bật.</div>
+        </div>
+        <!-- "Keep me signed in": unticked on a borrowed device, the session ends when the browser closes. -->
+        <div class="auth-remember-row">
+          <label class="auth-remember"><input type="checkbox" id="authRemember" checked>
+            <span data-i18n="auth.remember">Ghi nhớ đăng nhập trên máy này</span></label>
+          <button type="button" class="info-i" aria-expanded="false" data-i18n-aria="info.more" data-i18n-title="info.more"><i data-ic="info"></i></button>
+          <div class="info-body" hidden data-i18n="auth.remember_info">Bỏ tích khi đăng nhập trên máy của người khác: đóng trình duyệt là phiên kết thúc. Để yên 4 giờ không dùng, hoặc quá 24 giờ, Javis cũng tự đăng xuất. Nếu trình duyệt hỏi lưu mật khẩu, chọn Không bao giờ.</div>
+        </div>
+        <button class="fm-use" id="authSubmit" data-i18n="auth.submit">Đăng nhập</button>
+        <div class="auth-err" id="authErr"></div>
+        <div class="auth-help"><span id="authForgot" data-i18n="auth.forgot">Quên mật khẩu?</span></div>
+        <div class="auth-reset" id="authResetInfo" style="display:none">
+          <span data-i18n="auth.reset1">Trên máy tính chạy Javis, mở thư mục cài Javis rồi bấm đúp</span> <code>reset-auth.bat</code>
+          <span data-i18n="auth.reset2">(Mac:</span> <code>reset-auth.command</code><span data-i18n="auth.reset3">).</span>
+          <span data-i18n="auth.reset4">Mật khẩu cũ bị xoá, mở lại Javis rồi vào Tài khoản đặt mật khẩu mới.</span>
+          <div class="auth-reset-srv" data-i18n="auth.reset_server">Chạy trên máy chủ (Docker, Hostinger): đổi JAVIS_ADMIN_PASSWORD trong Environment rồi Redeploy. Javis đặt lại mật khẩu theo giá trị mới, 2FA giữ nguyên.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cài đặt -->
+  <div class="modal-overlay" id="settingsOverlay">
+    <div class="settings-modal">
+      <div class="fm-head"><span><i data-ic="settings"></i> <span data-i18n="setm.title">Cài đặt Javis</span></span><button class="fm-close" id="settingsClose"><i data-ic="x"></i></button></div>
+      <div class="settings-body">
+        <div class="set-sec">
+          <h4 data-i18n="setm.general">Chung</h4>
+          <label data-i18n="setm.ws_name">Tên workspace</label><input id="setWsName">
+          <button class="s-btn" id="saveGeneral" data-i18n="common.save">Lưu</button>
+        </div>
+        <div class="set-sec">
+          <h4>Model <button type="button" class="info-i" aria-expanded="false" aria-label="Xem giải thích" title="Xem giải thích" data-i18n-aria="info.more" data-i18n-title="info.more"><i data-ic="info"></i></button></h4>
+          <div class="info-body" hidden data-i18n="setm.or_note">Danh sách model tải động từ OpenRouter. Không thấy model cần? Chọn "Nhập tên khác" rồi gõ chính xác id. OpenRouter sẽ kích hoạt ở bản kế (P2).</div>
+          <label data-i18n="setm.engine">Engine xử lý chat</label>
+          <select id="setEngine">
+            <option value="cli" data-i18n="setm.engine_cli">Claude Code CLI - MCP Javis + skill + loop + lệnh máy</option>
+            <option value="openrouter" data-i18n="setm.engine_or">OpenRouter - MCP Javis + skill + loop (không lệnh máy)</option>
+          </select>
+          <label data-i18n="setm.claude_model">Model Claude (khi dùng CLI)</label>
+          <!-- Danh sách nạp động từ /provider/models (app.js: loadClaudeModels). Mấy option
+               dưới đây chỉ là chỗ đứng trước khi tải xong, không phải danh sách thật. -->
+          <select id="setClaudeModel">
+            <option value="" data-i18n="common.default">Mặc định</option>
+          </select>
+          <label>OpenRouter API key <span class="dim" id="setKeyHint"></span></label>
+          <input id="setOrKey" type="password" placeholder="Ví dụ: sk-or-... (để trống nếu không đổi)" data-i18n-ph="setm.or_key_ph">
+          <label>OpenRouter model <button type="button" class="set-mini" id="loadModelsBtn" data-i18n="setm.load_models">↻ Tải danh sách</button></label>
+          <select id="setOrModelSel"><option value="__custom__" data-i18n="setm.custom_model">Nhập tên model khác (custom)…</option></select>
+          <input id="setOrModel" placeholder="Ví dụ: openai/gpt-4o-mini" data-i18n-ph="setm.or_model_ph" style="display:none">
+          <button class="s-btn" id="saveModel" data-i18n="common.save">Lưu</button>
+        </div>
+        <div class="set-sec">
+          <h4>Telegram <button type="button" class="info-i" aria-expanded="false" aria-label="Xem giải thích" title="Xem giải thích" data-i18n-aria="info.more" data-i18n-title="info.more"><i data-ic="info"></i></button></h4>
+          <div class="info-body" hidden data-i18n="setm.tg_note">Nhắn Telegram ↔ Javis. Dùng đúng engine đang chọn (CLI thì có cả MCP để hỏi doanh thu/ads qua điện thoại). Có thể dùng lại token bot Morning Briefing.</div>
+          <label class="loop-row" style="padding:0"><span data-i18n="setm.tg_on">Bật bot Telegram</span>
+            <label class="toggle"><input type="checkbox" id="setTgEnabled"><span></span></label></label>
+          <label>Bot token <span class="dim" id="setTgHint"></span></label>
+          <input id="setTgToken" type="password" placeholder="Ví dụ: 123456:ABC... (để trống nếu không đổi)" data-i18n-ph="setm.tg_token_ph">
+          <label><span data-i18n="setm.tg_chat">Chat ID được phép dùng</span> <span class="dim" data-i18n="setm.tg_chat_dim">(nhiều ID cách nhau dấu phẩy)</span></label>
+          <input id="setTgChat" placeholder="Ví dụ: 123456789, 987654321" data-i18n-ph="setm.tg_chat_ph">
+          <div class="set-note" id="setTgStatus">-</div>
+          <div class="set-actions">
+            <button class="s-btn" id="saveTelegram" data-i18n="setm.tg_save">Lưu & bật</button>
+            <button class="s-btn-ghost" id="testTelegram" data-i18n="setm.tg_test">Gửi test</button>
+          </div>
+        </div>
+        <div class="set-sec">
+          <h4><span data-i18n="setm.auth">Tài khoản đăng nhập</span> <button type="button" class="info-i" aria-expanded="false" aria-label="Xem giải thích" title="Xem giải thích" data-i18n-aria="info.more" data-i18n-title="info.more"><i data-ic="info"></i></button></h4>
+          <div class="info-body" hidden data-i18n="setm.auth_note">Đặt mật khẩu để chặn người lạ khi đưa Javis lên VPS. Lưu ý: trên VPS nên chạy sau HTTPS (reverse proxy).</div>
+          <div class="set-note" id="setAuthState"></div>
+          <label data-i18n="common.account">Tài khoản</label><input id="setAuthUser" placeholder="Ví dụ: admin" data-i18n-ph="wz.user_ph">
+          <!-- Mật khẩu hiện tại: chỉ hiện khi ĐÃ có tài khoản (app.js refreshAuthRow bật lên).
+               Server đòi nó để một phiên bị mượn không đổi được mật khẩu rồi khoá chính chủ. -->
+          <label id="setAuthCurLbl" hidden data-i18n="setm.cur_pass">Mật khẩu hiện tại</label>
+          <input id="setAuthCur" type="password" autocomplete="current-password" placeholder="Mật khẩu đang dùng" data-i18n-ph="setm.cur_pass_ph" hidden>
+          <label data-i18n="common.password">Mật khẩu</label><input id="setAuthPass" type="password" autocomplete="new-password" placeholder="Đặt mật khẩu (để trống nếu không đổi)" data-i18n-ph="setm.pass_ph">
+          <!-- Owner 2026-11-09: the new password is typed twice; app.js refuses to save when they differ. -->
+          <label data-i18n="setm.pass2">Nhập lại mật khẩu</label><input id="setAuthPass2" type="password" autocomplete="new-password" placeholder="Gõ lại đúng mật khẩu ở trên" data-i18n-ph="setm.pass2_ph">
+          <div class="set-actions">
+            <button class="s-btn" id="savePassword" data-i18n="setm.save_auth">Lưu tài khoản</button>
+            <button class="s-btn-ghost" id="logoutBtn" data-i18n="setm.logout">Đăng xuất</button>
+            <button class="s-btn-ghost" id="disableAuthBtn" data-i18n="setm.auth_off">Tắt đăng nhập</button>
+          </div>
+          <!-- Xác thực 2 lớp: CỐ Ý chỉ là dòng trạng thái + lối đi, không phải luồng bật đầy đủ.
+               Màn quét QR nằm ở trang Tài khoản. Bê nguyên luồng đó sang đây là có hai bản sao
+               của một tính năng bảo mật, và chỗ nào quên sửa thì chỗ đó thành lỗ.
+               Nội dung do console.js đổ vào (renderTfaRow) vì nó cần hỏi /auth/status. -->
+          <div class="set-tfa" id="setTfaRow" hidden></div>
+        </div>
+        <div class="set-note" style="opacity:.7" data-i18n="setm.more">Ảnh đại diện, tên miền, giọng nói &amp; tốc độ nằm trong trang Cài đặt.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Holder ẩn giữ #quickSet khi KHÔNG ở trang Cài đặt (node vẫn trong DOM → handler còn sống) -->
+  <div id="quickSetHolder" hidden></div>
+
+  <!-- Bộ icon nạp ĐẦU TIÊN: mọi file dưới đây gọi ic() lúc render, thiếu nó thì
+       icon ra rỗng. lucide-icons.js chỉ định nghĩa dữ liệu nên phải đứng trước
+       icons.js (file dựng hàm ic / Icons). Cả hai đều không phụ thuộc DOM. -->
+  <!-- i18n phải nạp TRƯỚC mọi script vẽ giao diện: console.js dựng nhãn rail ngay lúc
+       nạp, nên từ điển chưa sẵn sàng là rail hiện ra key trần rồi mới nháy sang chữ. -->
+  <!-- Người gác cổng bản cũ. Nạp KHÔNG kèm `?v=` và được đóng dấu no-cache, vì nó phải
+       LUÔN mới: một người gác cổng cũ theo thì không gác được gì. Đứng ngay đây để
+       bắt được cả trường hợp một file phía dưới hỏng vì đang chạy bản cũ. -->
+  <script src="/static/freshness.js"></script>
+  <!-- Opened by IP on a Hostinger VPS: move to the verified https link of this VPS (auto-domain.js, 0.302.0). -->
+  <!-- Hộp đen lỗi giao diện (loi-may-khach.js, 0.416.0): đứng sớm để bắt được lỗi của mọi file phía dưới. -->
+  <script src="/static/loi-may-khach.js?v=1"></script>
+  <!-- Gộp các lượt đọc trùng nhau lúc mở app (fetch-gop.js, 0.416.0). Đứng trước mọi file gọi máy chủ. -->
+  <script src="/static/fetch-gop.js?v=2"></script>
+  <!-- Recently opened chats kept in this browser for an instant first paint (chat-cache.js, 2026-11-08). Before app.js. -->
+  <script src="/static/chat-cache.js?v=1"></script>
+  <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
+       Nhóm nào trang nào cần: console.js renderPage. Trang rảnh thì nạp nốt ở nền theo đúng thứ tự dưới đây. -->
+  <script id="javis-lazy" type="application/json">{
+ "bellpanel": [
+  "/static/bell-panel.js?v=3"
+ ],
+ "statusline": [
+  "/static/status-line.js?v=2"
+ ],
+ "congviec": [
+  "/static/improvement-candidates.css?v=3",
+  "/static/agent-jobs.js?v=9",
+  "/static/agent-pulse.js?v=4",
+  "/static/agent-lessons-ui.js?v=4",
+  "/static/agent-judge-ui.js?v=2",
+  "/static/improvement-experiments.js?v=1",
+  "/static/improvement-candidates.js?v=3",
+  "/static/studio.js?v=49",
+  "/static/workspace.js?v=36"
+ ],
+ "teams": [
+  "/static/team-github.js?v=1",
+  "/static/teams.js?v=36"
+ ],
+ "packs": [
+  "/static/messenger-connect.js?v=4",
+  "/static/gate-brain.js?v=1",
+  "/static/packs.js?v=7"
+ ],
+ "hoithoai": [
+  "/static/inbox-v5.css?v=16",
+  "/static/inbox-compact.css?v=11",
+  "/static/date-range.css?v=1",
+  "/static/chatbots-reply-policy.js?v=1",
+  "/static/chatbots-try.js?v=1",
+  "/static/chatbots.js?v=21",
+  "/static/conversations-filters.js?v=9",
+  "/static/date-range.js?v=1",
+  "/static/inbox-v5.js?v=4",
+  "/static/inbox-channels.js?v=5",
+  "/static/inbox-stats.js?v=4",
+  "/static/conversations.js?v=39"
+ ],
+ "usage": [
+  "/static/usage.js?v=3"
+ ],
+ "webhooks": [
+  "/static/webhooks.css?v=1",
+  "/static/webhooks.js?v=8"
+ ],
+ "models": [
+  "/static/provider-presets.js?v=1"
+ ],
+ "nhiemvu": [
+  "/static/date-range.css?v=1",
+  "/static/tasks.css?v=10",
+  "/static/date-range.js?v=1",
+  "/static/tasks-stats.js?v=1",
+  "/static/tasks.js?v=12"
+ ]
+}</script>
+  <script src="/static/nap-cham.js?v=1"></script>
+  <script src="/static/auto-domain.js?v=1"></script>
+  <script src="/static/i18n/index.js?v=2"></script>
+  <!-- Start-up screen logic (2026-11-09): right after the dictionary, before the page modules. -->
+  <script src="/static/boot-splash.js?v=1"></script>
+  <script src="/static/vendor/lucide-icons.js?v=19"></script>
+  <script src="/static/icons.js?v=3"></script>
+  <script src="/static/info-tip.js?v=2"></script>
+  <!-- Timezone picker shared by the first-run setup and Settings (tz-picker.js, 0.443.0). -->
+  <script src="/static/tz-picker.js?v=1"></script>
+
+  <!-- theme.js phải nạp TRƯỚC mọi file khác: graph.js / app.js đăng ký
+       hàm vẽ lại theo tông ngay lúc parse, nếu window.javisTheme chưa có thì chúng
+       đăng ký hụt và các lớp canvas kẹt ở bảng màu tối. -->
+  <script src="/static/theme.js?v=5"></script>
+  <script src="/static/ui-sound.js?v=1"></script>
+  <!-- Voice V1: đạo diễn hội thoại (thuần) phải nạp TRƯỚC voice.js và app.js. -->
+  <script src="/static/voice-turn.js?v=3"></script>
+  <script src="/static/voice-turn-policy.js?v=1"></script>
+  <script src="/static/voice-adaptive.js?v=1"></script>
+  <script src="/static/voice-adaptive-ui.js?v=2"></script>
+  <script src="/static/voice-attention.js?v=2"></script>
+  <script src="/static/audio-devices.js?v=1"></script>
+  <script src="/static/mic-test.js?v=1" defer></script>
+  <script src="/static/voice-chunker.js?v=2"></script>
+  <script src="/static/voice-lang.js?v=1"></script>
+  <script src="/static/voice.js?v=29"></script>
+  <script src="/static/graph.js?v=17"></script>
+  <script src="/static/pan-zoom.js?v=1"></script>
+  <script src="/static/chat-render.js?v=26"></script>
+  <script src="/static/code-hl.js?v=1"></script>
+  <script src="/static/dataview.js?v=2"></script>
+  <!-- window.JavisCopy: chép một chuỗi vào bảng nhớ tạm, có đường lui cho http trần. Đứng
+       sớm vì nhiều màn dùng chung (ngăn kéo File & link, thanh trình sửa file). -->
+  <script src="/static/copy-path.js?v=1"></script>
+  <script src="/static/task-suggest.js?v=1"></script>
+  <!-- Bảng lệnh của trình soạn .md (nút thanh công cụ + phím tắt + menu "/"). PHẢI đứng
+       trước console.js: _neBuildToolbar đọc window.JavisEditorCmds để vẽ nút. -->
+  <script src="/static/editor-cmds.js?v=2"></script>
+  <!-- Đếm từ + ký tự cho trình sửa file (0.65.32). Thuần, console.js dùng qua window.JavisWordCount. -->
+  <script src="/static/word-count.js?v=1"></script>
+  <!-- .html opens on its preview with a Code tab (0.430.2): before file-editor.js and console.js. -->
+  <script src="/static/html-preview.js?v=1"></script>
+  <!-- Autosave and the dictation mic of the file editors (2026-11-09): before file-editor.js and console.js, which
+       attach them when a text file opens. editor-dictate.js uses window.JavisDictate at press time only. -->
+  <script src="/static/editor-autosave.js?v=1"></script>
+  <script src="/static/editor-dictate.js?v=1"></script>
+  <script src="/static/file-editor.js?v=16"></script>
+  <!-- Insert images into a note (paste/drop/button): compress, then save into images/. After
+       editor-cmds.js because it shares its editor lookup (contextFor). -->
+  <script src="/static/note-images.js?v=1"></script>
+  <script src="/static/chat-ask.js?v=2"></script>
+  <script src="/static/limit-resume.js?v=2"></script>
+  <script src="/static/chat-slash.js?v=7"></script>
+  <!-- Lệnh "/" hệ thống (/status /model /compact /plan /goal ...): chạy lệnh mà chat-slash.js vừa nhận
+       diện. Phải nạp TRƯỚC app.js (sendMessage gọi window.JavisLenh) và SAU chat-slash.js (đọc menu). -->
+  <script src="/static/chat-goal.js?v=1"></script>
+  <script src="/static/chat-lenh.js?v=3"></script>
+  <script src="/static/chat-acts.js?v=7"></script>
+  <script src="/static/chat-suggest.js?v=4"></script>
+  <!-- One POST /upload with progress and stall watch, shared by the main chat and the Team chat (app.js, teams.js). -->
+  <script src="/static/chat-upload.js?v=1"></script>
+  <!-- Stick to the latest message, the jump button and its "New messages" pill, shared by app.js and teams.js. -->
+  <script src="/static/chat-scroll.js?v=1"></script>
+  <script src="/static/chat-quote.js?v=3"></script>
+  <!-- Tap a quote to scroll back to the words it quotes (main chat and Team chat): before app.js and teams.js. -->
+  <script src="/static/quote-jump.js?v=1"></script>
+  <!-- Long paste (0.430.1): preview the whole text, then paste inline or attach .txt. Before app.js and teams.js. -->
+  <script src="/static/chat-paste.js?v=1"></script>
+  <!-- A numbered list continues itself on a new line, in every chat box (one delegated listener, no page wires it). -->
+  <script src="/static/chat-list.js?v=1"></script>
+  <!-- Pinned folders and folders open by default in the Vault tree (2026-11-11): before console.js, which draws the
+       tree and reads window.JavisVaultPins. -->
+  <script src="/static/vault-pins.js?v=1"></script>
+  <!-- Sáu reaction dùng chung (T2 0.154.0): nạp TRƯỚC chat-reactions.js, app.js, teams.js và mobile-chat.js. -->
+  <script src="/static/reactions.js?v=3"></script>
+  <!-- Nhấn giữ tin trên điện thoại (0.179.0): nạp TRƯỚC chat-reactions.js và teams.js. -->
+  <script src="/static/msg-press.js?v=5"></script>
+  <!-- Vuốt tin sang trái để trích dẫn trên điện thoại (0.216.0): nạp TRƯỚC chat-reactions.js. -->
+  <script src="/static/msg-swipe.js?v=1"></script>
+  <script src="/static/chat-reactions.js?v=7"></script>
+  <script src="/static/chat-marks.js?v=5"></script>
+  <!-- Khối tiến trình từng bước trong khung chat: phải đứng TRƯỚC app.js vì app.js gọi
+       window.JavisSteps ngay khi khung tool_call đầu tiên về. -->
+  <script src="/static/chat-steps.js?v=4"></script>
+  <script src="/static/chat-viec.js?v=7"></script>
+  <script src="/static/chat-nho.js?v=1"></script>
+  <script src="/static/chat-doi.js?v=1"></script>
+  <script src="/static/chat-card.js?v=2"></script>
+  <script src="/static/chat-resonance.js?v=3"></script>
+  <script src="/static/resonance-agent.js?v=5"></script>
+  <!-- Voice V1: khối ngữ cảnh giao diện + bộ nhận lệnh ui_action, nạp TRƯỚC app.js. -->
+  <!-- Kéo đổi bề rộng cột ở trang đồ thị và trang Trò chuyện (0.148.0): nạp TRƯỚC app.js và console.js. -->
+  <script src="/static/col-resize.js?v=2"></script>
+  <script src="/static/ui-context.js?v=1"></script>
+  <script src="/static/ui-actions.js?v=3"></script>
+  <!-- Voice V2: nghe nói thẳng (Live), app.js gọi lười khi bấm mic ở chế độ Live. -->
+  <script src="/static/voice-live.js?v=7"></script>
+  <script src="/static/screen-awake.js?v=1"></script>
+  <script src="/static/incoming-call.js?v=1"></script>
+  <script src="/static/call-bar.js?v=1"></script>
+  <script src="/static/app.js?v=166"></script>
+  <!-- Pinned answers bar above the main chat, Partners and Chat (chat-pins.js, 2026-11-24). After app.js: it reads
+       window.JavisChatPinHost. -->
+  <script src="/static/chat-pins.js?v=1"></script>
+  <!-- Sau app.js: dải việc nền đọc window.JavisSessions (app.js dựng) để biết phiên + brain. -->
+  <script src="/static/background-strip.js?v=5"></script>
+  <!-- Thân bảng chọn model dùng chung: phải đứng TRƯỚC model-picker.js (thanh chat) và
+       studio.js (ô Model của trợ lý) vì cả hai gọi window.JavisModelList lúc vẽ. -->
+  <script src="/static/model-list.js?v=3"></script>
+  <script src="/static/effort-slider.js?v=3"></script>
+  <!-- Models page usage order (0.351.0): drag, swap, popover placement. console.js calls window.JavisModelsOrder. -->
+  <script src="/static/models-order.js?v=1"></script>
+  <script src="/static/provider-logos.js?v=1"></script>
+  <script src="/static/plan-limit.js?v=3"></script>
+  <script src="/static/model-picker.js?v=21"></script>
+  <script src="/static/composer-plus.js?v=4"></script>
+  <script src="/static/composer-folder.js?v=4"></script>
+  <script src="/static/github-connect.js?v=7"></script>
+  <!-- Brain backup on the signed-in GitHub account (20/11/2026): the top of the sync box on the Self-learning page. -->
+  <script src="/static/backup-link.js?v=1"></script>
+  <script src="/static/branding.js?v=11"></script>
+  <script src="/static/quick-settings.js?v=11"></script>
+  <script src="/static/remote-access.js?v=2"></script>
+  <script src="/static/chat-zoom.js?v=6"></script>
+  <script src="/static/brains-ui.js?v=11"></script>
+  <!-- Brain picker drawn by Javis over #graphSource (0.431.0): after brains-ui.js and app.js. -->
+  <script src="/static/brain-picker.js?v=3"></script>
+  <!-- One Reorder box (drag or arrows) for projects, pinned chats and tags (0.454.0). Before sessions-ui.js. -->
+  <script src="/static/reorder-dialog.js?v=2"></script>
+  <!-- One roomy box to write or fix a short text (notes, lessons, document descriptions). Before sessions-ui.js and
+       teams.js, which open it instead of prompt(). -->
+  <script src="/static/text-edit-dialog.js?v=2"></script>
+  <script src="/static/sessions-ui.js?v=31"></script>
+  <script src="/static/agent-picker.js?v=1"></script>
+  <!-- studio.js (with the skill review it opens) and workspace.js load with the lazy group "congviec" since
+       2026-11-23: only the Skills, partners and Teams pages run them. window.openStudio and the Studio button,
+       which studio.js used to wire at start-up, live in app.js. -->
+  <!-- Tab Công việc của trợ lý (0.142.0): nạp TRƯỚC workspace.js, workspace.js gọi window.JavisAgentJobs. -->
+  <script src="/static/pulse-seen.js?v=1"></script>
+  <!-- Tag filter bar and tag picker shared by Cộng sự and Team (0.195.0): load BEFORE workspace.js and teams.js. -->
+  <script src="/static/tag-picker.js?v=1"></script>
+  <!-- Hộp chọn thành viên kiểu Zalo (0.142.0): nạp TRƯỚC teams.js, teams.js gọi window.JavisTeamPicker. -->
+  <script src="/static/team-picker.js?v=2"></script>
+  <!-- Bộ phán xử nói / chờ / im của từng trợ lý (T3 phần J 0.156.0): lịch sử quyết định và nút sửa. Nạp TRƯỚC teams.js
+       (ngăn Nhóm gọi window.JavisAgentJudge.hydrate); góp phần "judge" vào khung nhịp qua window.JavisPulseParts. -->
+  <!-- Nút mic nhập chữ của khung soạn Nhóm (0.176.0): nạp TRƯỚC teams.js. -->
+  <script src="/static/dictate.js?v=7"></script>
+  <script src="/static/composer-dictate.js?v=8"></script>
+  <!-- Trang Hội thoại (hộp thư khách): nạp TRƯỚC console.js để renderConversations uỷ quyền được. -->
+  <script src="/static/ht-media.js?v=4"></script>
+  <!-- Pinned messages bar (pin-bar.js, 2026-11-24): Chatbot customer chats and the main chat (Partners, Chat). -->
+  <script src="/static/pin-bar.js?v=1"></script>
+  <!-- Dashboard Token (trang Mức dùng nâng cấp): nạp TRƯỚC console.js để renderUsage ủy quyền được. -->
+  <!-- Trang Code (terminal): nạp TRƯỚC console.js để renderCode ủy quyền được. File này CHỈ có
+       phần khung - xterm.js (285KB) nạp lười ở lần đầu mở tab, không nằm trong đường khởi động. -->
+  <script src="/static/code-term.js?v=3"></script>
+  <!-- Hộp chọn thư mục dùng chung (JavisFolderPicker). Nạp TRƯỚC file nào gọi nó. -->
+  <script src="/static/folder-picker.js?v=2"></script>
+  <!-- Trang Coding (nhóm Code): mượn khung chat của app, nên nạp TRƯỚC console.js y như
+       workspace.js để renderCoding uỷ quyền được. -->
+  <script src="/static/coding.js?v=13"></script>
+  <!-- Console layer: console.js đăng ký store TRƯỚC khi Alpine khởi động (defer) -->
+  <!-- Phần đọc cấu hình của form "Tự thêm MCP" (thuần, có test node). Nạp TRƯỚC console.js. -->
+  <script src="/static/mcp-form-parse.js?v=1"></script>
+  <!-- Webhooks section of the Work page (0.198.0): load BEFORE console.js, which mounts window.JavisWebhooks. -->
+  <!-- Health section of the Work page (0.199.0): incidents Javis Core handles and the read-only scan. -->
+  <script src="/static/health-panel.js?v=1"></script>
+  <!-- Watch tab of the Recurring work page (0.239.0): token-free web page watching (server/web_watch.py). -->
+  <script src="/static/web-watch.js?v=3"></script>
+  <script src="/static/login-vault.js?v=3"></script>
+  <!-- messenger-connect.js loads with the lazy group "packs" (2026-11-23): only the Connections page draws it. -->
+  <script src="/static/voice-catalog.js?v=1"></script>
+  <script src="/static/console.js?v=218"></script>
+  <script src="/static/mobile-chat.js?v=17"></script>
+  <script src="/static/brain-view.js?v=1"></script>
+  <script src="/static/push.js?v=5"></script>
+  <script src="/static/install-nudge.js?v=3"></script>
+  <!-- Mời tặng sao GitHub (0.324.0): thẻ hiện ở khoảnh khắc vui, xem server/star_nudge.py. -->
+  <link rel="stylesheet" href="/static/star-nudge.css?v=3">
+  <script src="/static/star-nudge.js?v=2"></script>
+  <script src="/static/notifications.js?v=20"></script>
+  <script src="/static/rail-unread.js?v=1"></script>
+  <!-- Linh vật ở mép màn hình. Nạp SAU app.js vì nó chỉ được app.js gọi vào
+       (setOrbState -> JavisPet.setState), và sau console.js để trang Cài đặt vẽ được thẻ chọn. -->
+  <!-- Mascot menu the owner arranges (Settings > Mascot): load BEFORE pet.js, which builds its menu from it. -->
+  <script src="/static/pet-menu.js?v=4"></script>
+  <script src="/static/pet.js?v=4"></script>
+  <script src="/static/agent-avatar.js?v=4"></script>
+  <!-- (Nút đổi tông TỐI ↔ SÁNG: theme.js đã nạp ở đầu khối script phía trên) -->
+  <!-- Alpine self-host (dashboard/vendor): bản unpkg đo được 2.1s lúc first load + chết khi offline -->
+  <script defer src="/static/vendor/alpinejs-3.14.1.min.js?v=1"></script>
+</body>
+</html>

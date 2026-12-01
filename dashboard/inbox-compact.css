@@ -1,0 +1,469 @@
+/* Chatbot page, compact layout (0.397.0; owner, 2026-10-29, approved on the design canvas).
+   "Chữ của bản máy tính khá là to ... bố trí chưa hợp lý", and on phones "diện tích để đọc tin nhắn thì quá nhỏ".
+   Loaded after inbox-v5.css and overrides it for the Conversations tab only; the Channels and Stats tabs keep their
+   sizes. Computer: 14px lists, 15px messages, two-line rows (a third only for tags), a centred message column, Info
+   closed until asked. Phone (and any chat column under 540px): no page title, icon-only tabs, a full-screen chat with
+   a one-row head, the mode as a chip opening a sheet, a one-row composer. */
+
+/* ---- page head: title and tabs ---- */
+.ht-page .ht-title { font-size: 17px; padding: 6px 0; }
+.ht-page .ht-tab { font-size: 14px; padding: 8px 10px; display: inline-flex; align-items: center; gap: 6px; }
+.ht-page .ht-tab svg { width: 16px; height: 16px; }
+
+/* ---- the Conversations tab ---- */
+.ib-v5 { font-size: 14px; }
+.ib-v5 .ht-body { border-radius: 14px; }
+@media (min-width: 901px) { .ib-v5 .ht-listcol { width: var(--ht-list-w, 340px); } }
+
+/* list head: search with Filter inside, then "who" and the channel picker on one row */
+.ib-lhead { padding: 10px 10px 8px; gap: 8px; }
+.ib-v5 .ib-swrap > svg { width: 16px; height: 16px; left: 10px; }
+.ib-v5 .ht-search { height: 36px; box-sizing: border-box; padding: 6px 40px 6px 32px; border-radius: 10px; font-size: 14px; }
+.ib-v5 .ib-fbtn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 30px; height: 28px; padding: 0;
+  justify-content: center; border: 0; border-radius: 8px; background: none; color: var(--text2); }
+.ib-v5 .ib-fbtn:hover { background: var(--surface-2); color: var(--text); }
+.ib-v5 .ib-fbtn svg { width: 16px; height: 16px; }
+.ib-v5 .ib-fbtn-n { position: absolute; top: -5px; right: -5px; min-width: 16px; padding: 0 4px; box-sizing: border-box; font-size: 11px;
+  line-height: 16px; text-align: center; }
+.ib-lrow { display: flex; gap: 8px; justify-content: space-between; min-width: 0; }
+.ib-whobtn, .ib-v5 .ib-picker { height: 34px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 10px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg2); color: var(--text); font: inherit; font-size: 13px;
+  font-weight: 600; white-space: nowrap; cursor: pointer; min-width: 0; }
+.ib-whobtn { flex: none; }
+.ib-v5 .ib-picker { width: auto; flex: 0 1 auto; }
+.ib-whobtn:hover, .ib-whobtn[aria-expanded="true"] { border-color: var(--accent2-line); }
+.ib-whobtn.w-you { border-color: color-mix(in srgb, var(--ib-you) 70%, transparent); }
+.ib-whobtn > svg, .ib-v5 .ib-picker > svg { width: 14px; height: 14px; flex: none; color: var(--text3); }
+.ib-whobtn .ib-dot, .ib-wm-o .ib-dot { width: 8px; height: 8px; }
+.ib-wm-o .ib-dot { margin: 0 3.5px; }
+.ib-v5 .ib-pk-tt b { font-weight: 600; }
+.ib-v5 .ib-stack img, .ib-v5 .ib-stack svg { width: 18px; height: 18px; }
+.ib-v5 .ib-qn { font-size: 12px; color: var(--text3); font-weight: 600; }
+.ib-v5 .ib-qn.you { background: var(--ib-you-wash); color: var(--ib-you-ink); border-radius: 8px; padding: 0 6px; font-weight: 700; }
+.ib-v5 .ib-fchip { font-size: 13px; }
+
+/* the quick row under them (owner, 2026-11-24): All / Messages / Comments as one segmented control, Has phone as an
+   on/off chip. Same height and type as the row above; a choice other than All is drawn like an active filter. In a
+   list column under 420px (every phone, the default computer column) Has phone is its icon and number, its words kept
+   for screen readers and the tooltip; a label too long for a very narrow column ends in "..." and its number stays. */
+.ib-krow { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; container-type: inline-size; }
+.ib-krow:empty { display: none; }
+.ib-kseg { display: inline-flex; flex: 0 1 auto; min-width: 0; height: 34px; box-sizing: border-box; padding: 2px; gap: 2px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg2); }
+.ib-kopt, .ib-kphone { display: inline-flex; align-items: center; gap: 4px; min-width: 0; font: inherit; font-size: 13px; font-weight: 600;
+  white-space: nowrap; cursor: pointer; }
+.ib-kopt { height: 100%; padding: 0 7px; border: 0; border-radius: 8px; background: none; color: var(--text2); }
+.ib-kopt:hover { background: var(--surface-2); color: var(--text); }
+.ib-kopt.on { background: var(--surface-3); color: var(--text); }
+.ib-kopt.on:not([data-kind=""]) { background: var(--ib-ai-wash); color: var(--ib-ai-ink); }
+.ib-kt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ib-kphone { position: relative; flex: none; height: 34px; box-sizing: border-box; padding: 0 9px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg2); color: var(--text); }
+.ib-kphone:hover { border-color: var(--accent2-line); }
+.ib-kphone > svg { width: 15px; height: 15px; flex: none; color: var(--text2); }
+.ib-kphone .ib-kt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@container (min-width: 420px) { .ib-kphone .ib-kt { position: static; width: auto; height: auto; clip: auto; } }
+.ib-kphone.on { border-color: var(--ib-ai); background: var(--ib-ai-wash); color: var(--ib-ai-ink); }
+.ib-kphone.on > svg { color: currentColor; }
+.ib-kn { flex: none; font-size: 12px; font-weight: 600; color: var(--text3); font-variant-numeric: tabular-nums; }
+.ib-kopt.on .ib-kn, .ib-kphone.on .ib-kn { color: inherit; }
+
+/* the "who" menu and the two other popovers, placed under the row that opens them */
+.ib-v5 .ib-fm { top: 52px; }
+.ib-v5 .ib-pk { top: 96px; }
+.ib-wm { top: 96px; right: auto; width: min(300px, calc(100% - 24px)); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.ib-wm[hidden] { display: none; }
+.ib-wm-o { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: none;
+  color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.ib-wm-o:hover, .ib-wm-o:focus-visible { background: var(--surface-2); }
+.ib-wm-o.on { background: var(--surface-3); }
+.ib-wm-o.all { border-top: 1px solid var(--hairline); border-radius: 0 0 10px 10px; margin-top: 2px; }
+.ib-wm-o > svg { width: 15px; height: 15px; flex: none; color: var(--text2); }
+.ib-wm-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.ib-wm-t b { font-weight: 600; }
+.ib-wm-t small { font-size: 12.5px; color: var(--text3); }
+.ib-wm-ck { flex: none; width: 16px; display: inline-flex; color: var(--ib-ai-ink); }
+.ib-wm-ck svg { width: 16px; height: 16px; }
+
+/* rows: two lines (name and time, last message with the chat's message count and the unread number), tags on a third */
+.ib-v5 .ht-item { grid-template-columns: 38px minmax(0, 1fr); gap: 0 10px; border-left-width: 3px; padding: 9px 12px 9px 10px; font-size: 14px; }
+.ib-v5 .ht-item-ava { width: 38px; height: 38px; font-size: 15px; }
+.ib-v5 .ht-item-ava.g { border-radius: 12px; }
+.ib-v5 .ib-kl { width: 16px; height: 16px; right: -3px; bottom: -3px; }
+.ib-v5 .ib-kl svg, .ib-v5 .ib-kl img { width: 16px; height: 16px; }
+.ib-v5 .ht-item-text { gap: 2px; }
+.ib-v5 .ht-item-top strong { font-size: 14px; }
+.ib-v5 .ht-item-time { font-size: 12px; }
+.ib-v5 .ht-item-sub small { font-size: 13px; }
+.ib-v5 .ht-badge { font-size: 11px; line-height: 18px; min-width: 18px; padding: 0 5px; box-sizing: border-box; text-align: center; }
+.ib-v5 .ht-count { font-size: 11px; line-height: 16px; padding: 0 6px; }
+.ib-v5 .ht-item-utags { margin-top: 2px; gap: 4px; }
+.ib-v5 .ht-item-utags .ht-tag, .ib-v5 .ht-item-utags .ht-tag-more, .ib-htags .ht-tag, .ib-htags .ht-tag-more { font-size: 11px; line-height: 17px; }
+.ib-v5 .ht-rmore { font-size: 14px; }
+.ib-v5 .ht-more .s-btn-ghost { font-size: 14px; }
+.ib-v5 .ht-empty { font-size: 14px; }
+.ib-v5 .ht-empty b { font-size: 15px; }
+
+/* ---- chat head: name with its tags, channel · nick · message count; the three modes and the Info button ---- */
+.ib-v5 .ht-thread { position: relative; }
+.ib-v5 .ht-head { min-height: 58px; box-sizing: border-box; padding: 8px 10px 8px 16px; gap: 10px; flex-wrap: nowrap; }
+.ib-v5 .ht-head .ht-item-ava { width: 36px; height: 36px; font-size: 14px; }
+.ib-hname { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ib-v5 .ht-head-text .ib-hname strong { font-size: 15px; flex: 0 1 auto; min-width: 4em; }
+/* The tags give way before the name does. */
+.ib-htags { display: inline-flex; align-items: center; gap: 4px; flex: 0 100 auto; min-width: 0; overflow: hidden; }
+.ib-htags .ht-tag { flex: 0 1 auto; }
+.ib-htag-add { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; border: 1px dashed var(--border);
+  border-radius: 6px; background: none; color: var(--text3); font: inherit; font-size: 11px; cursor: pointer; }
+.ib-htag-add svg { width: 11px; height: 11px; }
+.ib-htag-add:hover { color: var(--accent); border-color: var(--accent); }
+.ib-v5 .ht-head-text small { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ib-v5 .ht-head-text small .ht-chip { vertical-align: middle; }
+.ib-hmode { flex: none; display: inline-flex; }
+/* The post a comment thread sits under (2026-11-24): picture, first words, opens the post. Same left edge as the head. */
+.ib-post { flex: none; display: flex; align-items: center; gap: 10px; min-height: 60px; box-sizing: border-box; padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid var(--hairline); background: var(--surface-2); color: var(--text); text-decoration: none; }
+a.ib-post:hover .ib-post-go { color: var(--accent); }
+.ib-post-img { position: relative; flex: none; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; display: grid; place-items: center;
+  background: var(--surface); border: 1px solid var(--hairline); color: var(--text3); }
+.ib-post-img svg { width: 20px; height: 20px; }
+.ib-post-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ib-post-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ib-post-t small { font-size: 12px; color: var(--text3); }
+.ib-post-x { font-size: 15px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere; }
+.ib-post-go { flex: none; display: grid; place-items: center; width: 44px; height: 44px; color: var(--text3); }
+.ib-post-go svg { width: 18px; height: 18px; }
+/* The ad a chat was opened from (2026-11-29): the same card, with a comment button beside the link. */
+.ib-ad { gap: 4px; padding-right: 4px; }
+.ib-ad .ib-post-t small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ib-post-a { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: pointer; font: inherit; padding: 0; }
+.ib-ad .ib-post-go:hover, a.ib-post-a:hover ~ a.ib-post-go { color: var(--accent); }
+.ib-hmode .ib-mode-l, .ib-hmode .ib-l-long { display: none; }
+.ib-hmode .ib-l-short { display: inline; }
+.ib-hmode .ib-mode { border: 0; background: var(--surface-2); border-radius: 10px; padding: 3px; gap: 2px; }
+.ib-hmode .ib-m { padding: 5px 10px; font-size: 13px; border-radius: 8px; }
+.ib-hmode .ib-m svg { width: 14px; height: 14px; }
+.ib-hmode .ib-m.on { background: var(--bg2); box-shadow: var(--shadow-1); font-weight: 600; }
+.ib-hmode .ib-m.on.m-ai, .ib-hmode .ib-m.on.m-draft { color: var(--ib-ai-ink); }
+.ib-hmode .ib-m.on.m-human { color: var(--ib-owner-ink); }
+.ib-v5 .ib-info-btn { width: 34px; height: 34px; padding: 0; justify-content: center; border: 1px solid var(--border); border-radius: 10px; }
+.ib-v5 .ib-info-btn svg { width: 17px; height: 17px; }
+.ib-v5 .ib-info-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-wash); }
+.ib-mchip { display: none; flex: none; align-items: center; gap: 5px; height: 36px; padding: 0 9px 0 11px; border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--ib-ai) 40%, transparent); background: var(--ib-ai-wash); color: var(--ib-ai-ink);
+  font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.ib-mchip.m-human { border-color: color-mix(in srgb, var(--ib-owner) 40%, transparent); background: var(--ib-owner-wash); color: var(--ib-owner-ink); }
+.ib-mchip svg { width: 15px; height: 15px; }
+
+/* the coloured bar: one slim line, only when the chat needs the owner or there is something to switch on */
+.ib-v5 .ib-aibar { min-height: 36px; box-sizing: border-box; padding: 5px 16px; gap: 8px; font-size: 13px; }
+.ib-v5 .ib-aibar[hidden] { display: none; }
+/* Never squeezed by the messages under it: a long sentence wraps to a second line instead of hiding under them. */
+.ib-v5 .ib-aibar { flex-shrink: 0; }
+.ib-v5 .ib-aibar .ib-dot { width: 8px; height: 8px; }
+.ib-v5 .ib-aibar .s-btn, .ib-v5 .ib-aibar .s-btn-ghost { font-size: 13px; padding: 4px 10px; }
+
+/* ---- messages in a centred column; who and when under each bubble ---- */
+.ib-v5 .ht-msgs { padding: 18px max(16px, calc((100% - 760px) / 2)) 10px; gap: 8px; }
+.ib-v5 .ht-msg { max-width: min(72%, 560px); }
+.ib-v5 .ht-bubble { font-size: 15px; line-height: 1.45; padding: 8px 13px; border-radius: 16px; }
+.ib-v5 .ht-msg.khach .ht-bubble { background: var(--bg2); border-color: var(--border); border-bottom-left-radius: 5px; }
+.ib-v5 .ht-msg.bot .ht-bubble { border-color: transparent; border-bottom-right-radius: 5px; }
+.ib-v5 .ht-msg.nguoi .ht-bubble { border-bottom-right-radius: 5px; }
+.ib-v5 .ht-msg-h { font-size: 11.5px; margin: 3px 6px 0; }
+.ib-v5 .ht-loai, .ib-v5 .ht-msg-loi, .ib-v5 .ht-react-row { font-size: 12.5px; }
+.ib-v5 .ht-msg.hethong .ht-bubble { font-size: 13px; }
+.ib-v5 .ht-silent, .ib-v5 .ht-older, .ib-v5 .ht-foot { font-size: 13px; }
+
+/* ---- composer: one card, the A.I.'s draft on top of the box when there is one ---- */
+.ib-v5 .ht-compose { padding: 8px max(16px, calc((100% - 760px) / 2)) 14px; border-top: 0; gap: 6px; }
+.ib-cbox { border: 1px solid var(--border); border-radius: 16px; background: var(--bg2); box-shadow: var(--shadow-1); overflow: hidden; }
+.ib-cbox:focus-within { border-color: var(--accent-line); }
+.ht-compose.has-draft .ib-cbox { border-color: color-mix(in srgb, var(--ib-ai) 45%, transparent); }
+.ib-v5 .ib-draft { border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; padding: 8px 12px; }
+.ib-v5 .ib-draft-h { font-size: 13px; margin-bottom: 4px; }
+.ib-v5 .ib-draft .ib-draft-t { font-size: 15px; min-height: 60px; border: 0; background: none; box-shadow: none; padding: 2px 0; resize: none; }
+.ib-v5 .ib-draft-a button { font-size: 13px; }
+/* "Bot học câu này" at the size of the buttons beside it (2026-11-19). */
+.ib-v5 .ib-dr-learn { font-size: 13px; min-height: 32px; }
+.ib-v5 .ib-dr-learn input { width: 16px; height: 16px; }
+/* The "A.I. is writing" box: its order line and its calm note at the draft header's size (2026-11-18). */
+.ib-v5 .ib-aiw-o, .ib-v5 .ib-aiw-slow { font-size: 13px; }
+.ib-v5 .ib-cin { padding: 6px; gap: 6px; }
+.ib-v5 .ib-cin textarea { border: 0; background: none; padding: 9px 10px; font-size: 15px; min-height: 40px; max-height: 200px; resize: none;
+  outline: none; }
+.ib-v5 .ib-cin .s-btn, .ib-v5 .ib-cin .s-btn-ghost { min-height: 38px; font-size: 13px; padding: 0 12px; border-radius: 11px; }
+.ib-v5 .ib-cin .ib-ask { background: var(--ib-ai-wash); color: var(--ib-ai-ink); border: 1px solid color-mix(in srgb, var(--ib-ai) 35%, transparent); }
+.ib-v5 .ib-cin .ht-send { font-size: 14px; }
+/* Javis draft and Send: icons only, square, the name in the tooltip (owner, 2026-11-27). */
+.ib-v5 .ib-cin .ib-icon-btn { width: 38px; padding: 0; justify-content: center; }
+.ib-v5 .ib-cin .ib-icon-btn svg { width: 18px; height: 18px; }
+/* The mic (speak, the words land in the box): an icon only, red and breathing while it listens. */
+.ib-v5 .ib-cin .ib-mic { width: 38px; padding: 0; justify-content: center; color: var(--text2); border: 1px solid transparent; background: none; }
+.ib-v5 .ib-cin .ib-mic:hover { color: var(--text); border-color: var(--border); }
+.ib-v5 .ib-cin .ib-mic.is-rec { background: var(--red, #d64545); color: #fff; border-color: transparent; animation: ib-mic-rec 1.4s ease-in-out infinite; }
+.ib-v5 .ib-cin .ib-mic:disabled { opacity: .7; cursor: default; }
+@keyframes ib-mic-rec { 0%, 100% { box-shadow: 0 0 0 0 rgba(214, 69, 69, .45); } 50% { box-shadow: 0 0 0 6px rgba(214, 69, 69, 0); } }
+@media (prefers-reduced-motion: reduce) { .ib-v5 .ib-cin .ib-mic.is-rec { animation: none; } }
+/* + button and the files picked with it, waiting above the box (2026-11-24). + sits left of the box on a computer, at
+   the left of the second row on a phone (the box takes the first row there). */
+.ib-v5 .ib-cin .ib-plus { order: -1; width: 38px; padding: 0; justify-content: center; color: var(--text2); border: 1px solid transparent; background: none; }
+.ib-v5 .ib-cin .ib-plus:hover { color: var(--text); border-color: var(--border); }
+/* A file card inside the owner's own blue bubble: white text and icons, a light edge, so the size line stays readable. */
+.ib-v5 .ht-msg.nguoi .ht-file { color: #fff; border-color: rgba(255, 255, 255, .55); }
+.ib-v5 .ht-msg.nguoi .ht-file-ico, .ib-v5 .ht-msg.nguoi .ht-file-dl, .ib-v5 .ht-msg.nguoi .ht-file-meta { color: rgba(255, 255, 255, .85); }
+.ib-v5 .ib-cin .ib-plus svg { width: 20px; height: 20px; }
+.ib-files { display: flex; gap: 8px; padding: 8px 8px 0; overflow-x: auto; }
+.ib-file { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 56px; max-width: 220px;
+  border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-2); overflow: hidden; }
+.ib-file img { width: 56px; height: 56px; object-fit: cover; display: block; }
+.ib-file-ico { display: grid; place-items: center; width: 36px; color: var(--text3); }
+.ib-file-ico svg { width: 18px; height: 18px; }
+.ib-file-n { font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 30px; }
+.ib-file-x { position: absolute; top: 2px; right: 2px; width: 28px; height: 28px; display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: 14px; background: rgba(0, 0, 0, .55); color: #fff; cursor: pointer; }
+.ib-file-x svg { width: 13px; height: 13px; }
+
+/* ---- Info panel ---- */
+.ib-v5 .ht-info { width: 300px; font-size: 14px; }
+.ib-v5 .ib-sec { padding: 12px 14px; gap: 8px; }
+.ib-v5 .ib-sec h4 { font-size: 13px; }
+.ib-v5 .ib-kh .ht-item-ava { width: 46px; height: 46px; }
+.ib-v5 .ib-kh b { font-size: 16px; }
+/* Rename (2026-11-27): a quiet pencil at the end of the name line. */
+.ib-v5 .ib-kh .ib-rename { margin-left: auto; flex: none; width: 34px; min-height: 34px; padding: 0; display: inline-flex;
+  align-items: center; justify-content: center; color: var(--text2); border: 1px solid transparent; background: none; border-radius: 10px; }
+.ib-v5 .ib-kh .ib-rename:hover { color: var(--text); border-color: var(--border); }
+.ib-v5 .ib-kh small, .ib-v5 .ib-hint { font-size: 12.5px; }
+.ib-v5 .ib-notebox, .ib-v5 .ib-fld select { font-size: 14px; }
+.ib-v5 .ht-info .ht-tag, .ib-v5 .ht-info .ht-tag-add { font-size: 13px; }
+/* Block / Leave group / Delete at the foot of Info: the row menu's rows at the panel's own type scale. */
+.ib-v5 .ib-sec.ib-acts { padding: 6px; gap: 2px; }      /* 6 + the row's 8 = the 14px left edge of every other section */
+.ib-v5 .ib-acts .ht-rm-it { font-size: 14px; padding: 6px 8px; }
+.ib-v5 .ib-acts .ht-rm-t small { font-size: 12.5px; }
+.ib-v5 .ib-acts .ht-rm-ic svg { width: 17px; height: 17px; }
+
+/* ---- the phone's "who replies" sheet, inside the chat column ---- */
+.ib-msheet { position: absolute; inset: 0; z-index: 40; }
+.ib-msheet[hidden] { display: none; }
+.ib-msheet-bg { position: absolute; inset: 0; background: var(--scrim, rgba(0, 0, 0, .45)); }
+.ib-msheet-box { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 14px 16px;
+  background: var(--bg2); border-radius: 18px 18px 0 0; box-shadow: var(--shadow-2); }
+.ib-msheet-grip { align-self: center; width: 40px; height: 5px; border-radius: 3px; background: var(--border); margin-bottom: 6px; }
+.ib-msheet-box h3 { margin: 0 0 4px; font-size: 17px; text-transform: none; letter-spacing: normal; }
+.ib-mso { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: 14px;
+  background: none; color: var(--text); font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+.ib-mso.on { border: 2px solid var(--ib-ai); background: var(--ib-ai-wash); padding: 10px 11px; }
+.ib-mso.on.m-human { border-color: var(--ib-owner); background: var(--ib-owner-wash); }
+.ib-mso-ic { flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--surface-2); display: inline-flex; align-items: center;
+  justify-content: center; color: var(--text2); }
+.ib-mso.on .ib-mso-ic { color: var(--ib-ai-ink); }
+.ib-mso .ib-wm-t small { font-size: 14px; }
+.ib-mso-info { display: flex; align-items: center; gap: 10px; height: 48px; margin-top: 6px; padding: 0 4px; border: 0;
+  border-top: 1px solid var(--hairline); background: none; color: var(--text); font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
+.ib-mso-info svg { width: 20px; height: 20px; color: var(--text2); }
+
+/* A middling chat column (Info open on a laptop): the head keeps the name and the Tag button, the chips stay in Info. */
+@container (max-width: 700px) {
+  .ib-htags .ht-tag, .ib-htags .ht-tag-more { display: none; }
+}
+
+/* ---- a narrow chat column (phones, or a small window with Info open): the mode is a chip, the Info button goes into
+   its sheet, the tags stay in Info ---- */
+@container (max-width: 540px) {
+  .ib-hmode { display: none; }
+  .ib-mchip { display: inline-flex; }
+  .ht-head:has(.ib-mchip) .ib-info-btn { display: none; }
+  .ib-htags { display: none; }
+  /* "Bot học câu này" on its own row, so Discard / Rewrite / Send stay one row (2026-11-19). */
+  .ib-dr-learn { flex-basis: 100%; margin-right: 0; }
+}
+
+/* ---- phones ---- */
+@media (max-width: 640px) {
+  .ht-page .ht-title { display: none; }
+  .ht-page .ht-tabs { display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; gap: 0; }
+  .ht-page .ht-tab { flex-direction: row; justify-content: center; padding: 10px 2px; position: relative; }
+  .ht-page .ht-tab svg { width: 22px; height: 22px; }
+  .ht-page .ht-tab-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ht-page .ht-tab .ht-badge { position: absolute; top: 3px; left: calc(50% + 6px); right: auto; margin: 0; }
+  .ib-v5 .ht-item { grid-template-columns: 44px minmax(0, 1fr); padding: 10px 14px 10px 11px; }
+  .ib-v5 .ht-item-ava { width: 44px; height: 44px; font-size: 16px; }
+  .ib-v5 .ht-item-top strong { font-size: 15px; }
+  .ib-v5 .ht-item-sub small { font-size: 14px; }
+  .ib-v5 .ht-head { padding: 6px 8px 6px 4px; gap: 6px; }
+  .ib-v5 .ht-back { border: 0; background: none; width: 40px; height: 40px; padding: 0; justify-content: center; }
+  .ib-v5 .ht-msgs { padding: 12px 12px 8px; }
+  .ib-v5 .ht-msg { max-width: 82%; }
+  .ib-v5 .ht-bubble { font-size: 16px; }
+  .ib-v5 .ht-compose { padding: 6px 8px 10px; }
+  /* Two rows, the same as the main chat on a phone (owner, 22/11/2026): the box on its own line on top, mic, AI reply
+     and send as round icons on the right of the line below. */
+  .ib-v5 .ib-cin { flex-wrap: wrap; align-items: center; }
+  .ib-v5 .ib-cin textarea { flex-basis: 100%; font-size: 16px; }
+  .ib-v5 .ib-cin textarea { order: -2; }
+  .ib-v5 .ib-cin .ib-plus { order: -1; }
+  .ib-v5 .ib-cin .ib-mic { margin-left: auto; }
+  .ib-v5 .ib-cin .s-btn, .ib-v5 .ib-cin .s-btn-ghost { flex: none; width: 40px; min-height: 40px; padding: 0; justify-content: center;
+    border-radius: 20px; }
+  .ib-v5 .ib-cin .s-btn span, .ib-v5 .ib-cin .s-btn-ghost span { display: none; }
+}
+/* A chat open on a phone takes the whole page: no tabs above it, no frame around it. */
+@media (max-width: 900px) {
+  .ht-page:has(.ht-wrap.thread-on) .ht-top { display: none; }
+  .cview.cview-hoi-thoai:has(.ht-wrap.thread-on) .cview-body { padding: 0; }
+  .ht-wrap.thread-on .ht-body { border: 0; border-radius: 0; }
+}
+
+/* ================= Stats tab, compact (0.399.0; owner, 2026-10-29) =================
+   Same type as the Conversations tab. A band with what the A.I. did for the owner, four tiles, customer messages per
+   hour (rest hours in the A.I.'s colour), then the two bar lists. */
+.ib-v5.st-wrap { max-width: 1180px; gap: 12px; font-size: 14px; }
+.st-wrap .st-bar { gap: 10px; }
+.st-wrap .st-range { height: 34px; box-sizing: border-box; padding: 0 10px; border-radius: 10px; font-size: 13px; font-weight: 600; background: var(--bg2); }
+.st-wrap .st-range svg { width: 15px; height: 15px; }
+.st-wrap .st-dates { font-size: 13px; }
+.st-wrap .st-body { gap: 12px; }
+.st-hero { display: flex; flex-direction: column; gap: 14px; padding: 16px 18px; border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--ib-ai) 30%, transparent); background: var(--ib-ai-wash); }
+.st-hero-h { display: flex; align-items: center; gap: 12px; }
+.st-hero-ic { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--ib-ai); color: #fff; display: inline-flex;
+  align-items: center; justify-content: center; }
+.st-hero-ic svg { width: 21px; height: 21px; }
+.st-hero-tt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.st-hero-tt b { font-size: 19px; line-height: 1.3; color: var(--text); }
+.st-hero-k { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.st-hero-k > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--bg2); }
+.st-hero-k b { font-size: 24px; line-height: 1.2; color: var(--ib-ai-ink); font-variant-numeric: tabular-nums; }
+.st-hero-k span { font-size: 13px; color: var(--text2); }
+.st-wrap .st-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.st-wrap .st-tile { padding: 12px 14px; border-radius: 14px; gap: 4px; background: var(--bg2); }
+.st-wrap .st-k { font-size: 13px; }
+.st-wrap .st-k svg { width: 15px; height: 15px; }
+.st-wrap .st-v { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.st-wrap .st-d { font-size: 12.5px; }
+.st-sp { display: flex; flex-direction: column; gap: 2px; font-size: 15px; font-weight: 700; line-height: 1.35; }
+.st-sp-ai { color: var(--ib-ai-ink); }
+.st-sp-you { color: var(--ib-owner-ink); }
+.st-wrap .st-panel { padding: 14px 16px; border-radius: 14px; background: var(--bg2); }
+.st-wrap .st-panel h3 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.st-wrap .st-panel h3 small { font-size: 13px; font-weight: 500; color: var(--text3); }
+.st-wrap .st-row { grid-template-columns: minmax(0, 170px) minmax(0, 1fr) 52px; padding: 4px 0; font-size: 14px; }
+.st-wrap .st-track { height: 10px; }
+.st-cols { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; align-items: end; height: 120px; }
+.st-col { height: 100%; display: flex; align-items: flex-end; border-radius: 4px; background: var(--surface-1); }
+.st-col > span { display: block; width: 100%; border-radius: 4px 4px 2px 2px; background: color-mix(in srgb, var(--ib-ai) 40%, transparent); }
+.st-col.rest > span { background: var(--ib-ai); }
+.st-col.peak > span { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ib-ai) 35%, transparent); }
+.st-cols-x { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11.5px; color: var(--text3); }
+.st-legend { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 12.5px; color: var(--text3); }
+.st-lg { width: 10px; height: 10px; border-radius: 3px; background: var(--ib-ai); }
+.st-wrap > .st-body > .ib-hint { font-size: 12.5px; margin: 0; }
+@media (max-width: 900px) {
+  .st-wrap .st-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .st-hero { padding: 14px; }
+  .st-hero-tt b { font-size: 17px; }
+  .st-hero-k { grid-template-columns: 1fr; gap: 6px; }
+  .st-hero-k > div { flex-direction: row; align-items: baseline; gap: 10px; }
+  .st-hero-k b { font-size: 20px; min-width: 4.5em; }
+  .st-cols { gap: 2px; height: 96px; }
+}
+
+/* ================= Channels tab, compact (0.399.0) =================
+   The nick list on the left and the picked nick on the right at the Conversations tab's sizes: 14px rows, slim
+   buttons, the account card as one tidy block, chat rows with a smaller switch. */
+.ib-v5.kn-wrap { max-width: 1240px; font-size: 14px; }
+.kn-wrap .kn-grid { grid-template-columns: 300px minmax(0, 1fr); gap: 12px; }
+.kn-wrap .kn-top { gap: 6px; }
+.kn-wrap .kn-top .s-btn { height: 36px; font-size: 13px; padding: 0 12px; border-radius: 10px; }
+.kn-wrap .kn-allbr, .kn-wrap .kn-brain { font-size: 13px; }
+.kn-wrap .kn-brain svg { width: 15px; height: 15px; }
+.kn-wrap .kn-tq { height: 36px; padding: 6px 12px; border-radius: 10px; font-size: 13px; }
+.kn-wrap .kn-sec { border-radius: 14px; background: var(--bg2); }
+.kn-wrap .kn-sh { padding: 10px 12px; font-size: 14px; gap: 8px; }
+.kn-wrap .kn-sh small { font-size: 12.5px; }
+.kn-wrap .kn-bulk { padding: 0 12px 8px; font-size: 13px; }
+.kn-wrap .kn-row { padding: 8px 12px 8px 40px; gap: 8px; }
+.kn-wrap .kn-row.on::before { width: 3px; }
+.kn-wrap .kn-rt b { font-size: 14px; }
+.kn-wrap .kn-rt small { font-size: 12.5px; }
+.kn-wrap .kn-row .ib-dot { width: 8px; height: 8px; }
+.kn-wrap .kn-pane { border-radius: 14px; background: var(--bg2); }
+.kn-wrap .kn-ph { padding: 10px 14px; gap: 10px; }
+.kn-wrap .kn-ph h3 { font-size: 16px; flex: 1 1 180px; }
+.kn-wrap .kn-ph h3 svg, .kn-wrap .kn-ph h3 img { width: 20px; height: 20px; }
+.kn-wrap .kn-assign { gap: 6px; font-size: 13px; }
+.kn-wrap .kn-assign label { font-size: 13px; color: var(--text3); }
+.kn-wrap .kn-assign select { height: 34px; padding: 0 8px; font-size: 13px; min-width: 160px; border-radius: 10px; }
+.kn-wrap .kn-assign .s-btn, .kn-wrap .kn-assign .s-btn-ghost { height: 34px; font-size: 13px; padding: 0 10px; border-radius: 10px; }
+.kn-wrap .kn-unsaved { font-size: 13px; }
+.kn-infobox .kn-card { padding: 0; }
+.kn-infobox .kn-card .ht-acc { padding: 12px 14px; border-radius: 12px; gap: 6px; font-size: 14px; }
+.kn-infobox .kn-card .ht-acc-title strong { font-size: 15px; }
+.kn-infobox .kn-card .ht-acc small, .kn-infobox .kn-card .ht-acc-meta, .kn-infobox .kn-card .cb-state, .kn-infobox .kn-card .ht-acc-loi { font-size: 13px; }
+.kn-infobox .kn-card .ht-acc-nl { font-size: 12px; }
+.kn-infobox .kn-card .ht-acc-nl span { padding: 1px 8px; }
+.kn-infobox .kn-card .ht-acc-acts { gap: 6px; margin-top: 4px; }
+.kn-infobox .kn-card .ht-acc-acts .s-btn-ghost { height: 32px; font-size: 13px; padding: 0 10px; border-radius: 9px; }
+.kn-infobox .kn-card .ht-switch { font-size: 13px; }
+.kn-wrap .kn-ch { padding: 12px 0 0; }
+.kn-wrap .kn-chh { padding: 0 14px; gap: 10px; }
+.kn-wrap .kn-chh b { font-size: 15px; }
+.kn-wrap .kn-q { height: 34px; padding: 0 10px; border-radius: 10px; font-size: 13px; flex: 0 1 240px; }
+.kn-wrap .kn-ch > .ib-hint { padding: 4px 14px 8px; font-size: 12.5px; }
+.kn-wrap .kn-chat { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 0 10px; padding: 8px 14px; border-left-width: 3px; }
+.kn-wrap .kn-chat .ht-item-ava { width: 36px; height: 36px; font-size: 14px; }
+.kn-wrap .kn-chat .ht-item-ava.g { border-radius: 11px; }
+.kn-wrap .kn-chat .ib-kl { width: 15px; height: 15px; right: -3px; bottom: -3px; }
+.kn-wrap .kn-chat .ib-kl svg, .kn-wrap .kn-chat .ib-kl img { width: 15px; height: 15px; }
+.kn-wrap .kn-ct { gap: 1px; }
+.kn-wrap .kn-ct b { font-size: 14px; }
+.kn-wrap .kn-ct small { font-size: 12.5px; display: flex; align-items: center; gap: 5px; min-width: 0; }
+.kn-wrap .kn-ct small .ib-dot { width: 7px; height: 7px; }
+.kn-wrap .kn-ca { gap: 8px; font-size: 13px; }
+.kn-wrap .kn-ca .s-btn { font-size: 13px; padding: 2px 10px; }
+.kn-wrap .kn-sw { font-size: 11.5px; gap: 3px; }
+.kn-wrap .ib-tg { width: 40px; height: 22px; }
+.kn-wrap .ib-tg::after { top: 2px; left: 2px; width: 18px; height: 18px; }
+.kn-wrap .ib-tg.on::after { left: 20px; }
+.kn-wrap .kn-pager { padding: 8px 14px; }
+.kn-wrap .kn-pg { font-size: 13px; }
+@media (max-width: 900px) {
+  .kn-wrap .kn-grid { grid-template-columns: 1fr; }
+  .kn-wrap .kn-row { padding-left: 12px; }
+}
+
+/* ---- Stats per account (0.401.0): an account picker and A.I. vs hand replies per account ---- */
+.st-wrap .st-accsel { height: 34px; box-sizing: border-box; max-width: 220px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--bg2); color: var(--text1); font: inherit; font-size: 13px; font-weight: 600; }
+.st-accs .st-acc { padding: 6px 0; }
+.st-acc-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.st-acc-h b { font-size: 15px; color: var(--ib-ai-ink); font-variant-numeric: tabular-nums; }
+.st-split { display: flex; margin: 6px 0 4px; }
+.st-split .st-fill { border-radius: 0; }
+.st-split .st-fill.hu { background: var(--ib-owner); }
+.st-acc-n { font-size: 12.5px; color: var(--text3); }
+.st-accs .st-legend .st-lg.hu { background: var(--ib-owner); margin-left: 8px; }
+
+/* ---- comment thread: reply publicly or message the commenter privately (0.446.0) ---- */
+.ht-priv { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ht-priv-o { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--bg2); color: var(--text2); font-size: 14px; cursor: pointer; }
+.ht-priv-o.on { border-color: var(--accent-line); background: var(--accent-wash-2); color: var(--text); font-weight: 600; }
+.ht-priv-tag { color: var(--text2); font-weight: 600; }
+
+/* ---- row menu: Delete in the danger colour; the profile popup (0.447.0) ---- */
+.ht-rm-it.danger, .ht-rm-it.danger .ht-rm-ic { color: var(--danger-ink, #b3261e); }
+.ht-prof { max-width: 380px; }
+.ht-prof-body { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 8px 0 4px; text-align: center; font-size: 15px; }
+.ht-prof-pic { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; background: var(--surface-2); }
+.ht-prof-none { display: inline-flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; color: var(--text2); }
+.ht-prof-name { display: flex; flex-direction: column; gap: 2px; font-size: 18px; }
+.ht-prof-name small { color: var(--text2); font-size: 14px; }
+.ht-prof-row { display: inline-flex; align-items: center; gap: 6px; color: var(--text2); }
+.ht-prof-open { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.ht-prof-note { color: var(--text3); font-size: 13.5px; line-height: 1.5; }
