@@ -373,7 +373,15 @@
 .ag-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .ag-acts .s-btn, .ag-acts .s-btn-ghost { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 16px; }
 .ag-acts svg { width: 16px; height: 16px; }
-.ag-reply .ag-use { background: var(--ib-ai); border-color: var(--ib-ai); color: #fff; }
+.ag-reply .ag-sendc { background: var(--ib-ai); border-color: var(--ib-ai); color: #fff; }
+/* The reply card is edited in place and sent from itself (2026-11-30, second pass). */
+.ag-edit { display: block; width: 100%; box-sizing: border-box; min-height: 64px; max-height: 200px; resize: none; border: 1px solid transparent;
+  color: var(--text); font: inherit; font-size: 16px; }
+.ag-edit:focus { outline: none; border-color: color-mix(in srgb, var(--ib-ai) 55%, transparent); }
+.ag-edit:disabled { opacity: .7; }
+.ag-reply.sent { opacity: .62; box-shadow: none; }
+.ag-sent { display: flex; align-items: center; gap: 6px; color: var(--text2); font-size: 16px; font-weight: 600; }
+.ag-sent svg { width: 16px; height: 16px; flex: none; color: var(--green); }
 .ag-rule .ag-save { background: var(--accent-solid); border-color: var(--accent-solid); color: #fff; }
 .ag-scope { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .ag-scope legend { padding: 0; margin-bottom: 3px; color: var(--text2); font-size: 16px; font-weight: 600; }

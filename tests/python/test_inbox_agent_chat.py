@@ -183,6 +183,62 @@ check("Put it in the reply box: the chat's waiting draft", r.status_code == 200 
 check("nothing was sent to the customer",
       not [m for m in conversations.tin_nhan(conv) if m.get("sender_type") in ("ai", "human")])
 
+# Send from the card (2026-11-30, second pass): the words in the card, edited or not, go straight to the customer.
+check("a reply card carries its key and starts unsent",
+      parts[1].get("key") == iac.reply_key(parts[1]["text"]) and parts[1].get("state") == "new", parts[1])
+check("the panel sends through the inbox's own Send", iac._DEPS.send is not None)
+r = cl.post(f"/conversations/{conv}/agent-chat/send", data={"text": "Dạ anh gửi em địa chỉ nhé", "key": parts[1]["key"]})
+h = cl.get(f"/conversations/{conv}/agent-chat").json()
+check("a send that fails (here: the test Page has no token) says so and leaves the card unsent",
+      r.status_code == 400 and r.json().get("error")
+      and h["messages"][1]["parts"][1]["state"] == "new", (r.status_code, r.json()))
+SENT = []
+_real_send = iac._DEPS.send
+
+
+async def fake_send(conv_id, text):
+    SENT.append((conv_id, text))
+    return {"ok": True, "message_id": 991, "tiep_quan": True, "conversation": conversations.chi_tiet(conv_id)}
+
+
+RACE_RULE = "Quy tắc lưu trong lúc tin đang gửi"
+
+
+async def fake_send(conv_id, text):
+    SENT.append((conv_id, text))
+    # While the message is on its way, the owner presses a rule card's button (that route runs in a thread).
+    iac.rule_action(conv_id, RACE_RULE, "drop")
+    return {"ok": True, "message_id": 991, "tiep_quan": True, "conversation": conversations.chi_tiet(conv_id)}
+
+
+iac._DEPS.send = fake_send
+edited = "Dạ anh lấy combo 2 hộp giá 420k ạ. Anh cho em xin địa chỉ nhé."
+r = cl.post(f"/conversations/{conv}/agent-chat/send", data={"text": edited, "key": parts[1]["key"]})
+j = r.json()
+check("Send sends the edited words to this customer", r.status_code == 200 and SENT == [(conv, edited)], (r.status_code, j, SENT))
+check("and answers with the sent state", j.get("state") == "sent" and j.get("sent_text") == edited and j.get("tiep_quan"), j)
+h = cl.get(f"/conversations/{conv}/agent-chat").json()
+p1 = h["messages"][1]["parts"][1]
+check("read again, the card stays sent with the words that went out",
+      p1.get("state") == "sent" and p1.get("sent_text") == edited and p1.get("text") == parts[1]["text"], p1)
+rs = iac.state_of(conversations.chi_tiet(conv)).get("rules") or {}
+check("a rule saved while the message was on its way is kept (the Send never writes back an older state)",
+      (rs.get(iac.rule_key(RACE_RULE)) or {}).get("status") == "dropped", rs)
+r = cl.post(f"/conversations/{conv}/agent-chat/send", data={"text": edited, "key": parts[1]["key"]})
+check("a second Send of the same card sends nothing", r.status_code == 409 and len(SENT) == 1, (r.status_code, SENT))
+r = cl.post(f"/conversations/{conv}/agent-chat/send", data={"text": "x", "key": "../../etc"})
+check("a key that is not a card's is refused", r.status_code == 400 and len(SENT) == 1, r.json())
+r = cl.post(f"/conversations/{conv}/agent-chat/send", data={"text": "   ", "key": iac.reply_key("khác")})
+check("empty words are refused", r.status_code == 400 and len(SENT) == 1, r.json())
+iac._DEPS.send = _real_send
+_cmt = {"id": 0, "channel": "messenger", "channel_account_id": "messenger:page1", "external_chat_id": "cmt:1_2",
+        "title": "Chị Lan"}
+_blk = iac.context_block(_cmt, [], "", [], {"bot_name": "Kim Khí"}, True)
+check("on a comment thread the agent is told its customer-reply is posted publicly, with no private details",
+      "PUBLIC comment thread" in _blk and "posted publicly" in _blk and "no private details" in _blk, _blk[:600])
+check("a private chat gets no such line", "PUBLIC comment thread" not in iac.context_block(
+    conversations.chi_tiet(conv), [], "", [], {"bot_name": "Kim Khí"}, True))
+
 # ============================================================
 # 5. The rule card
 # ============================================================

@@ -55,7 +55,7 @@ check("the A.I. button passes what is typed; Rewrite passes the draft's own orde
 check("while the A.I. writes, its buttons are locked and say so (no double press)", /if \(_aiBusy\) return;/.test(AI) &&
   /_aiBusy === "ask" \? spin\(\) : ic\("sparkles"\)/.test(COMP) && /_aiBusy \? " disabled" : ""/.test(COMP));
 check("after a good answer the order leaves the box; an error or a silent A.I. says it in one line", /var ta = kind === "ask" && /.test(AI) &&
-  /if \(ta\) ta\.value = ""/.test(AI) && /ht\.act_fail/.test(AI) && /ib\.ai_silent/.test(AI));
+  /if \(same\) ta\.value = ""/.test(AI) && /ht\.act_fail/.test(AI) && /ib\.ai_silent/.test(AI));
 check("lỗi mạng cũng được báo, không nuốt", /catch \(e\) \{ loi = e\.message; \}/.test(AI));
 
 // ---- 2. draft box ----

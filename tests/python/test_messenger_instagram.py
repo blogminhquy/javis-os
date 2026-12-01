@@ -203,7 +203,7 @@ async def _comment_turn(mode="reply", ig_on=True):
 calls, seen = run(_comment_turn())
 m = seen.get("meta") or {}
 check("an Instagram comment runs in thread igc:<top-level>, told it is a public Instagram comment",
-      m.get("chat_id") == "igc:c1" and "Instagram" in m.get("ghi_chu_dau", "") and "CÔNG KHAI" in m.get("ghi_chu_dau", "")
+      m.get("chat_id") == "igc:c1" and "Instagram" in m.get("ghi_chu_dau", "") and "PUBLIC COMMENT" in m.get("ghi_chu_dau", "")
       and "Áo len" in m.get("chat_title", "") and m.get("instagram"), m)
 check("the public answer goes to /<comment>/replies, never /comments",
       calls == [("c1/replies", {"message": "Dạ 150k ạ"})], calls)

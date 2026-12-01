@@ -144,7 +144,10 @@ check("reply mode: the bot gets the comment text in the thread's conversation",
       seen.get("text") == "Giá bao nhiêu shop?" and m.get("chat_id") == "cmt:" + TOP and m.get("comment")
       and m.get("user_name") == "Chị Lan" and m.get("message_id") == REPLY, seen)
 check("reply mode: the model is told the reply is public, the inbox title names the post",
-      "CÔNG KHAI" in m.get("ghi_chu_dau", "") and "Áo thun" in m.get("chat_title", ""), m)
+      "PUBLIC COMMENT" in m.get("ghi_chu_dau", "") and "Áo thun" in m.get("chat_title", ""), m)
+check("reply mode: the model is told it cannot message the commenter privately, so it never claims it did",
+      "cannot send them a private message" in m.get("ghi_chu_dau", "")
+      and "never say you have messaged" in m.get("ghi_chu_dau", ""), m.get("ghi_chu_dau"))
 check("reply mode: the answer goes under the top-level comment as plain text, once",
       calls == [(f"{TOP}/comments", {"message": "Dạ 150k ạ, chị nhắn Page để em tư vấn thêm nhé."})], calls)
 check("reply mode: no seen marker or typing on a comment", not any(c[1].get("sender_action") for c in calls), calls)
@@ -379,7 +382,7 @@ meta = chatbot_runtime.manual_meta({"channel": "messenger", "channel_account_id"
                                     "external_chat_id": "cmt:" + TOP, "chat_type": "private"},
                                    {"sender_id": "777", "sender_name": "Chị Lan", "external_message_id": REPLY})
 check("asking the bot from the inbox on a comment tells the model it is public",
-      "CÔNG KHAI" in meta.get("ghi_chu_dau", ""), meta)
+      "PUBLIC COMMENT" in meta.get("ghi_chu_dau", ""), meta)
 
 
 # ============================================================
