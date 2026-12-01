@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.674.2] - 2026-11-30
+### Sửa lỗi
+- **Popup ở giao diện tối đặc hẳn.** Bảng chọn kênh Chatbot, menu, ngăn kéo và bảng kéo lên không còn để lộ mờ chữ của trang phía sau.
+
 ## [0.674.1] - 2026-11-30
 ### Sửa lỗi
 - **Chấm màu tự chọn (vòng cầu vồng) thẳng hàng với các ô màu khác.** Ở bộ chỉnh avatar của trợ lý, chấm này nằm thấp hơn ô đen, ô trắng chừng 10px, và dòng "Mã màu" bên dưới bị vỡ bố cục, chữ nhỏ lại. Nay cả hai giữ đúng chỗ dù bộ chỉnh nằm trong khung nào.
