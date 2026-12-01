@@ -1879,18 +1879,23 @@ def codex_mcp_open_login_terminal(name):
 _SANDBOX_HONG = re.compile(r"bwrap:|Failed to make / slave", re.I)
 
 _NOTE_SANDBOX_HONG = (
-    "⚠ Javis tự kiểm: rào sandbox riêng của Codex (ChatGPT) KHÔNG khởi động được trong môi "
-    "trường này, nên mọi lệnh đọc/ghi file của nó đều bị chặn ngay từ đầu. Đây là giới hạn của "
-    "container chứ không phải lỗi của lượt chạy, và thử lại bao nhiêu lần cũng vậy. Hai lối ra: "
-    "đặt biến môi trường JAVIS_CODEX_SANDBOX=off để Codex chạy không có rào riêng (chính "
-    "container vẫn là rào), hoặc chuyển việc nền này sang bộ não Claude."
+    "⚠ Javis tự kiểm: rào sandbox riêng của Codex (ChatGPT) KHÔNG khởi động được trên máy này (hệ "
+    "điều hành chặn user namespace, hay gặp trong container và trên Ubuntu 24.04), nên mọi lệnh đọc/ghi "
+    "file của nó đều bị chặn ngay từ đầu. Đây là giới hạn của máy chứ không phải lỗi của lượt chạy, và "
+    "thử lại bao nhiêu lần cũng vậy. Hai lối ra: thêm dòng JAVIS_CODEX_SANDBOX=off vào tệp .env trong "
+    "thư mục Javis (bản Docker tự dựng: vào mục environment của compose) rồi khởi động lại Javis, hoặc "
+    "chuyển việc nền này sang bộ não Claude. Tắt rào thì việc nền ChatGPT ở mức chỉ đọc không còn bị "
+    "chặn ghi file; rào tiền, đơn, đăng bài, gửi tin nằm ở MCP Hub nên vẫn giữ nguyên."
 )
 _NOTE_SANDBOX_HONG_EN = (
-    "⚠ Javis self-check: Codex's own sandbox (ChatGPT) CANNOT start in this "
-    "environment, so every file read/write command it runs is blocked from the start. This is a limit of "
-    "the container, not a failure of this run, and retrying will not change it. Two ways out: "
-    "set the environment variable JAVIS_CODEX_SANDBOX=off so Codex runs without its own sandbox (the "
-    "container itself is still the sandbox), or move this background work to the Claude brain."
+    "⚠ Javis self-check: Codex's own sandbox (ChatGPT) CANNOT start on this machine (the system "
+    "blocks user namespaces, common inside a container and on Ubuntu 24.04), so every file read/write "
+    "command it runs is blocked from the start. This is a limit of the machine, not a failure of this run, "
+    "and retrying will not change it. Two ways out: add the line JAVIS_CODEX_SANDBOX=off to the .env file "
+    "in the Javis folder (a self-built Docker setup: under environment in compose), then restart Javis, or "
+    "move this background work to the Claude brain. With the sandbox off, a ChatGPT background job at the "
+    "read-only level is no longer stopped from writing files; the money, order, posting and messaging "
+    "guards live in the MCP Hub and stay in place."
 )
 
 

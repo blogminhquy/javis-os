@@ -24,6 +24,7 @@ làm rào. Test này khoá ba thứ:
 import os
 import sys
 import tempfile
+from pathlib import Path
 
 from _paths import ROOT, SERVER  # noqa: E402,F401
 
@@ -133,6 +134,70 @@ check("lời giải thích được dán vào chính bản báo cáo cuối lư�
       "_NOTE_SANDBOX_HONG" in SRC.split("turn.completed")[1][:600])
 check("aux_engine gọi hàm chung, không đọc lại dict cứng",
       "codex_sandbox_cho_mode(" in (SERVER / "aux_engine.py").read_text(encoding="utf-8"))
+
+check("lời giải thích chỉ đúng chỗ ghi cờ (.env) và nhắc khởi động lại",
+      ".env" in NOTE and "khởi động lại" in NOTE
+      and ".env" in claude_cli._NOTE_SANDBOX_HONG_EN and "restart" in claude_cli._NOTE_SANDBOX_HONG_EN)
+check("lời giải thích nói cả máy cài thẳng (Ubuntu 24.04), không chỉ container",
+      "Ubuntu 24.04" in NOTE and "Ubuntu 24.04" in claude_cli._NOTE_SANDBOX_HONG_EN)
+check("lời giải thích nói rõ đánh đổi khi tắt rào",
+      "MCP Hub" in NOTE and "MCP Hub" in claude_cli._NOTE_SANDBOX_HONG_EN)
+check("bản tiếng Anh không dùng em dash", "—" not in claude_cli._NOTE_SANDBOX_HONG_EN)
+
+
+# ---- 5. install.sh dò rào của Codex trên máy cài thẳng (khách báo 30/11/2026) ----
+# A native install on Ubuntu 24.04 hit the same bwrap failure as Docker, and the docs said "outside Docker, keep auto".
+# install.sh now asks Codex itself and writes the flag only when the sandbox really fails. Run the real function
+# against a fake `codex` so the three outcomes stay as designed.
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+
+INSTALL = (ROOT / "install.sh").read_text(encoding="utf-8")
+check("install.sh có bước dò rào Codex và gọi nó",
+      "codex_sandbox_probe() {" in INSTALL and "\ncodex_sandbox_probe\n" in INSTALL)
+_start = INSTALL.index("codex_sandbox_probe() {")
+_probe_fn = INSTALL[_start:INSTALL.index("\n}\n", _start) + 3]
+check("bước dò chạy bằng tài khoản chạy Javis (as_user), không phải root",
+      "as_user timeout 60 codex sandbox -- true" in _probe_fn)
+check("bước dò giữ giá trị chủ máy đã đặt", "JAVIS_CODEX_SANDBOX[[:space:]]*=" in _probe_fn
+      and "return 0" in _probe_fn.split("JAVIS_CODEX_SANDBOX[[:space:]]*=")[1].split("\n")[0])
+check("bước dò nằm SAU khi tạo .env", INSTALL.index("cp env.example .env") < INSTALL.index("\ncodex_sandbox_probe\n"))
+
+
+def _run_probe(codex_body, env_text):
+    with tempfile.TemporaryDirectory(prefix="javis-probe-") as d:
+        d = Path(d)
+        (d / "bin").mkdir()
+        fake = d / "bin" / "codex"
+        fake.write_text("#!/bin/sh\n" + codex_body + "\n", encoding="utf-8")
+        fake.chmod(0o755)
+        (d / ".env").write_text(env_text, encoding="utf-8")
+        script = ("set -euo pipefail\nok(){ echo \"OK $*\"; }\nwarn(){ echo \"WARN $*\"; }\n"
+                  "as_user(){ \"$@\"; }\n" + _probe_fn + "codex_sandbox_probe\n")
+        env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ.get('PATH', '')}")
+        r = subprocess.run(["bash", "-c", script], cwd=d, env=env, capture_output=True, text=True, timeout=60)
+        return r.returncode, r.stdout + r.stderr, (d / ".env").read_text(encoding="utf-8")
+
+
+if sys.platform.startswith("linux") and shutil.which("bash") and shutil.which("timeout"):
+    BROKEN = "echo 'bwrap: No permissions to create a new namespace' >&2; exit 1"
+    rc, out, env_after = _run_probe(BROKEN, "JAVIS_HOST=127.0.0.1\n")
+    check("rào hỏng → ghi JAVIS_CODEX_SANDBOX=off vào .env và cảnh báo đánh đổi",
+          rc == 0 and "\nJAVIS_CODEX_SANDBOX=off\n" in env_after and "Trade-off" in out)
+    check("rào hỏng → không làm mất dòng cũ của .env", env_after.startswith("JAVIS_HOST=127.0.0.1\n"))
+
+    rc, out, env_after = _run_probe("exit 0", "JAVIS_HOST=127.0.0.1\n")
+    check("rào chạy được → .env giữ nguyên", rc == 0 and "JAVIS_CODEX_SANDBOX" not in env_after)
+
+    rc, out, env_after = _run_probe(BROKEN, "JAVIS_CODEX_SANDBOX=auto\n")
+    check("chủ máy đã đặt giá trị → giữ nguyên, kể cả khi rào hỏng",
+          rc == 0 and env_after == "JAVIS_CODEX_SANDBOX=auto\n")
+
+    rc, out, env_after = _run_probe("echo 'network error' >&2; exit 1", "")
+    check("lỗi khác (không phải bwrap) → không đụng .env, không làm hỏng lần cài",
+          rc == 0 and "JAVIS_CODEX_SANDBOX" not in env_after)
+else:
+    print("skip install.sh probe run (not Linux)")
 
 
 if _fails:
