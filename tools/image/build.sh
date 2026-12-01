@@ -29,14 +29,16 @@ DOCKERFILE="$WORK/ctx/Dockerfile"
 EXTRA=()
 if [ -n "${PROXY_CA:-}" ]; then
   : "${HTTPS_PROXY:?PROXY_CA needs HTTPS_PROXY}"
-  python3 "$ROOT/tools/image/proxy_dockerfile.py" "$DOCKERFILE" "$WORK/Dockerfile.proxy" "$HTTPS_PROXY"
+  python3 "$ROOT/tools/image/proxy_dockerfile.py" "$DOCKERFILE" "$WORK/Dockerfile.proxy"
+  printf '%s' "$HTTPS_PROXY" > "$WORK/proxy.url"
   base=$(sed -n 's/^FROM \([^ ]*\)$/\1/p' "$DOCKERFILE" | tail -1)
   docker pull -q "$base" >/dev/null
   docker run --rm "$base" cat /etc/apt/sources.list.d/debian.sources | sed 's#URIs: http://#URIs: https://#' \
     > "$WORK/debian.sources"
   printf 'Dir::Etc::SourceParts "/run/proxy/sources/";\nDir::Etc::SourceList "/dev/null";\nAcquire::https::CAInfo "/run/proxy/ca.pem";\nAcquire::https::Proxy "%s";\n' \
     "$HTTPS_PROXY" > "$WORK/apt.conf"
-  EXTRA=(--network host --secret "id=proxyca,src=$PROXY_CA" --secret "id=aptconf,src=$WORK/apt.conf"
+  EXTRA=(--network host --secret "id=proxyurl,src=$WORK/proxy.url" --secret "id=proxyca,src=$PROXY_CA"
+         --secret "id=aptconf,src=$WORK/apt.conf"
          --secret "id=aptsrc,src=$WORK/debian.sources")
   DOCKERFILE="$WORK/Dockerfile.proxy"
 fi
