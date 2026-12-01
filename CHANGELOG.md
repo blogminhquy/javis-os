@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.675.1] - 2026-11-30
+### Sửa lỗi
+- **Kênh Hộp thư cài từ Store chạy ngay, không cần khởi động lại Javis.** Trước đây tin khách của kênh vừa cài (ví dụ Pancake, Zernio) bị Hộp thư bỏ qua và bot tạo trên kênh đó bị lưu nhầm thành bot Telegram, cho tới lần khởi động lại.
+
 ## [0.675.0] - 2026-11-30
 ### Cải thiện
 - **Thanh công cụ khi mở file .md, .html, .txt gọn lại còn một hàng.** Chép đường dẫn, Vị trí file, Mở tab mới, Tải về, Đổi tên và Xoá nằm trong nút ⋯; Xoá ở cuối, chữ đỏ, hỏi lại ngay trong menu. Đổi tên sửa ngay trên tên file.
