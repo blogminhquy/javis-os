@@ -54,6 +54,19 @@ check("its box is the shared reply box: list continuation (chat-list.js) covers 
 check("Enter follows the main chat (JavisActs.enterSends), the mic goes through JavisDictate",
   /A\.enterSends\(e, composing\(\)\)/.test(AG) && /window\.JavisDictate/.test(AG));
 check("no robot icon in the inbox: the agent's own icon or the A.I. sparkles", !/ic\("bot"\)/.test(AG) && /"sparkles"/.test(AG));
+const face = fn(AG, "  function agentFace(id, size) {");
+check("the head and every answer show the agent's own face (JavisAvatar, its slug and avatar), not the bot's icon first",
+  /A\.html\(\{ slug: a\.slug, avatar: a\.avatar \|\| undefined \}, size, "idle"\)/.test(face) &&
+  face.indexOf("A.html(") < face.indexOf("bot_icon") && /agentFace\(c\.id, 38\)/.test(AG) && /agentFace\(c\.id, 24\)/.test(AG) &&
+  /agentFace\(s\.id, 24\)/.test(AG));
+check("the face fills its box without the tinted tile; small faces stand still",
+  /\.ag-ava\.is-face \{ background: none;/.test(CSS) && /\.ag-ava\.is-face \.agent-avatar svg \{ width: 100%; height: 100%; \}/.test(CSS) &&
+  /\.ag-ava\.sm\.is-face \.aa-eyes \{ animation: none; \}/.test(CSS));
+check("every opening of the tab reads the agent again, so a face changed on the Partners page shows without a reload",
+  /if \(!s\.loading\) load\(c\);/.test(fn(AG, "  function mount(box, c, deps) {")) && !/if \(!s\.loaded && !s\.loading\) load\(c\);/.test(AG));
+check("the 5-second redraw keeps an unchanged head, and the running turn's tick only updates its words",
+  /if \(h\._drawn !== html\) \{ h\._drawn = html; h\.innerHTML = html; \}/.test(AG) &&
+  /stage\.textContent = workStage\(s\);/.test(fn(AG, "  function paintWork(id) {")));
 check("a turn streams its stages, as Javis soạn", /\/agent-chat", \{ method: "POST", body: D\.fd\(\{ text: words, stream: "1" \}\)/.test(AG) &&
   /D\.readStream\(r,/.test(AG));
 check("reply card: Put in the reply box and Copy; rule card: every customer or this one, Save, Dismiss, Undo",
