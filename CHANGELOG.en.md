@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.674.1] - 2026-11-30
+### Fixed
+- **The custom colour dot (the rainbow) lines up with the other swatches.** In an assistant's avatar editor it sat about 10px below the black and white swatches, and the "Color code" row under it lost its layout and shrank. Both now keep their place whatever frame the editor sits in.
+
 ## [0.674.0] - 2026-11-30
 ### Added
 - **Team assistants put an emoji on your messages and their teammates' on their own**, the way a person presses on a message. The judge decides who reacts and with what, inside the speak/wait/silent check that already runs, so it costs no extra model call.
