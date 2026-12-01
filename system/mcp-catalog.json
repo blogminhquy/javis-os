@@ -222,7 +222,7 @@
       "auth": {
         "type": "qr",
         "fields": [],
-        "guide": "Cần Node.js 22+. Bấm Kết nối rồi quét QR bằng app WhatsApp trên điện thoại (Cài đặt > Thiết bị đã liên kết). Không cần nhập số điện thoại. Mỗi kết nối giữ phiên đăng nhập riêng, không ảnh hưởng cầu nối WhatsApp 7781 đang chạy.",
+        "guide": "Cần Node.js 22+.\nBấm Kết nối rồi quét QR bằng app WhatsApp trên điện thoại (Cài đặt > Thiết bị đã liên kết). Không cần nhập số điện thoại.\nMỗi kết nối giữ phiên đăng nhập riêng, không ảnh hưởng cầu nối WhatsApp 7781 đang chạy.",
         "qr_howto": "Mở WhatsApp trên điện thoại > Cài đặt > Thiết bị đã liên kết > Liên kết thiết bị > quét mã này",
         "qr_hint": "Sang trang Javis nhắn thử: \"Đọc tin nhắn WhatsApp mới nhất\"",
         "guide_url": "https://github.com/blogminhquy/javis-os/blob/main/docs/12-zalo.md"

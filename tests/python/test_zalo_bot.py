@@ -241,7 +241,7 @@ check("file không tồn tại thì báo đúng lý do", not ok and "không tồ
 check("kho biết đúng các kênh gắn được bot (0.71.0 thêm Slack, WhatsApp; 0.102.0 thêm Lark; 0.134.0 thêm Messenger; "
       "0.448.0 thêm Threads; 0.459.0 thêm API nội bộ; rồi WeChat)",
       set(chatbot_store.KENH) == {"telegram", "zalo", "zalo_personal", "zalo_oa", "messenger", "threads", "slack", "whatsapp",
-                                  "wechat", "lark", "api"})
+                                  "whatsapp_personal", "wechat", "lark", "api"})
 check("kênh lạ rơi về Telegram chứ không lưu nguyên",
       chatbot_store._clean_kenh("viber") == "telegram")
 check("kênh zalo được nhận", chatbot_store._clean_kenh("Zalo") == "zalo")

@@ -56,7 +56,7 @@
   "whatsapp": {
    "description": "The javis-whatsapp MCP (Javis's own WhatsApp CLI, built on the Baileys library): read new messages and history, list and search chats, send messages, send images and files, add reactions and mark chats as read from a personal WhatsApp account. Sign in by scanning a QR code; no phone number needed.",
    "risk": "This connector defaults to FULL ACCESS, which means the send tool is on. To block sending, lower it to Draft or Read-only.\n\njavis-whatsapp uses WhatsApp's unofficial API through the Baileys library. The account MAY be restricted or LOCKED; use a secondary number and do not auto-send in bulk.",
-   "guide": "Needs Node.js 22+. Press Connect, then scan the QR code with the WhatsApp app on your phone (Settings > Linked devices). No phone number required. Each connection keeps its own login session and does not affect the WhatsApp bridge already running on port 7781.",
+   "guide": "Needs Node.js 22+.\nPress Connect, then scan the QR code with the WhatsApp app on your phone (Settings > Linked devices). No phone number required.\nEach connection keeps its own login session and does not affect the WhatsApp bridge already running on port 7781.",
    "qr_howto": "On your phone open WhatsApp > Settings > Linked devices > Link a device, then scan this code",
    "qr_hint": "Go to a Javis chat and try: \"Read my latest WhatsApp messages\""
   },
