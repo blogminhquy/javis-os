@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.685.0] - 2026-12-01
+### Improved
+- **Javis reads its code, updates, the add-on store and the Zalo package through one address of its own: git.javisos.com.** Behind it sit GitHub, GitLab and a Cloudflare copy, so Javis still updates and installs packs when one of them is down or locks the account.
+- **The Update button moves to the new code history by itself** when the machine has no code changes of its own. With local commits, Javis stops, keeps them and explains how to move by hand.
+- **Guide, issue and install links** in the app and the docs point to git.javisos.com.
+
 ## [0.684.0] - 2026-12-01
 ### Added
 - **The add-account form of a Store pack channel has an Open Connections button** beside the list of accounts already connected on the Connections page, like the personal Zalo card. A missing account is connected there once instead of pasting its key again.

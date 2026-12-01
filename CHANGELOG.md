@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.685.0] - 2026-12-01
+### Cải thiện
+- **Javis lấy mã nguồn, bản cập nhật, Kho gói và gói Zalo qua một địa chỉ riêng: git.javisos.com.** Phía sau là GitHub, GitLab rồi bản chép trên Cloudflare, nên một nơi hỏng hay khoá tài khoản thì Javis vẫn cập nhật và cài gói được.
+- **Nút Cập nhật tự chuyển sang lịch sử mã mới** khi máy chưa sửa mã riêng. Máy có commit riêng thì Javis dừng, giữ nguyên commit và chỉ cách chuyển bằng tay.
+- **Đường dẫn hướng dẫn, báo lỗi và lệnh cài** trong ứng dụng và tài liệu trỏ về git.javisos.com.
+
 ## [0.684.0] - 2026-12-01
 ### Thêm mới
 - **Form thêm tài khoản của kênh từ gói Store có nút Mở Kết nối**, cạnh ô chọn tài khoản đã nối ở trang Kết nối, giống thẻ Zalo cá nhân. Thiếu tài khoản thì bấm sang nối một lần ở đó, không phải dán lại khoá.
