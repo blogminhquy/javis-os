@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.4] - 2026-12-01
+### Cải thiện
+- **Bản Docker mới tải nhẹ trở lại:** image mới dùng lại các lớp của bản trước, nên mỗi lần cập nhật chỉ tải phần thay đổi (thường vài chục MB) thay vì gần 1GB.
+
 ## [0.686.3] - 2026-12-01
 ### Sửa lỗi
 - **Nút A.I. trả lời đọc cả cuộc chat.** Khi bạn hoặc bot đã nhắn sau tin cuối của khách, bản nháp viết tiếp từ tin mới nhất trong cuộc chat, không trả lời lại một tin cũ của khách như thể khách vừa gửi.
