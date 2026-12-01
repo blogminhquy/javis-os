@@ -142,8 +142,8 @@ def _tai_khoan_thong_nhat(brain: str = "") -> list:
                     "chua_doc": int(tk.get("chua_doc") or 0),
                     "nang_luc": nl, "xoa_duoc": not b, "sua_duoc": True,
                 })
-        elif s.kind == "account" and m and callable(getattr(m, "tai_khoan", None)):
-            for a in m.tai_khoan():
+        elif s.kind == "account" and m and callable(channels.contract_fn(m, "list_accounts", "tai_khoan")):
+            for a in channels.contract_fn(m, "list_accounts", "tai_khoan")():
                 key = f"{s.id}:{a['id']}"
                 tk = da_co.get(key) or {}
                 # Bot đang trực tài khoản này (từ 0.64.80 Zalo cá nhân cũng gắn được bot). Có bot

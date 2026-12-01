@@ -58,15 +58,17 @@ def check(name, cond):
 # 1. Sổ đăng ký kênh
 # ============================================================
 # 0.71.0: thêm Slack và WhatsApp (cả hai kind=bot, tài khoản là token).
-check("sổ có mười một kênh: Zalo Bot, Zalo cá nhân, Zalo OA (0.412.0), Messenger, Threads (0.448.0), Telegram, Slack, WhatsApp, "
-      "WeChat, Lark, API nội bộ (0.459.0)",
-      set(channels.ids()) == {"zalo", "zalo_personal", "zalo_oa", "messenger", "threads", "telegram", "slack", "whatsapp", "wechat",
-                              "lark", "api"})
+# WhatsApp cá nhân (`whatsapp_personal`, quét QR, kind=account) đứng cạnh WhatsApp Cloud API (`whatsapp`,
+# kind=bot, token), giống cách Zalo cá nhân đứng cạnh Zalo Bot.
+check("sổ có mười hai kênh: Zalo Bot, Zalo cá nhân, Zalo OA (0.412.0), Messenger, Threads (0.448.0), Telegram, Slack, WhatsApp, "
+      "WhatsApp cá nhân, WeChat, Lark, API nội bộ (0.459.0)",
+      set(channels.ids()) == {"zalo", "zalo_personal", "zalo_oa", "messenger", "threads", "telegram", "slack", "whatsapp",
+                              "whatsapp_personal", "wechat", "lark", "api"})
 # 0.64.80: Zalo cá nhân có Transport (bot tự trả lời) nhưng không có token, nên `bot_ids` có ba
-# kênh còn `bot_token_ids` (kênh tạo tài khoản bằng token) vẫn hai.
+# kênh còn `bot_token_ids` (kênh tạo tài khoản bằng token) vẫn hai. WhatsApp cá nhân cũng vậy.
 check("kênh gắn được bot = kênh có Transport",
-      set(channels.bot_ids()) == {"zalo", "zalo_personal", "zalo_oa", "messenger", "threads", "telegram", "slack", "whatsapp", "wechat",
-                                  "lark", "api"})
+      set(channels.bot_ids()) == {"zalo", "zalo_personal", "zalo_oa", "messenger", "threads", "telegram", "slack", "whatsapp",
+                                  "whatsapp_personal", "wechat", "lark", "api"})
 check("kênh tạo tài khoản bằng token: mọi kênh trừ Zalo cá nhân",
       set(channels.bot_token_ids()) == {"zalo", "zalo_oa", "messenger", "threads", "telegram", "slack", "whatsapp", "wechat", "lark",
                                         "api"})

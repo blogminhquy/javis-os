@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+import channels
 import conversations
 
 
@@ -40,8 +41,38 @@ def ten_da_chon(accounts: List[dict], chat_ids: Any) -> Dict[str, str]:
         return {}
 
 
+async def channel_chats(accounts: List[dict], q: str = "", limit: int = 60) -> List[Dict[str, Any]]:
+    """Cuộc chat mà CHÍNH KÊNH biết, qua móc tuỳ chọn `list_chats(account_id, q, limit)` của module kênh.
+
+    Hộp thư chỉ ghi cuộc nào đã có tin kể từ lúc bật, nên ở một kênh "tài khoản quét QR" (WhatsApp cá
+    nhân) form bot mở ra là trống - chủ không chọn được nhóm nào dù máy đã đăng nhập và thấy đủ nhóm.
+    Kênh nào không khai móc này thì bỏ qua, hành vi giữ nguyên như cũ.
+    """
+    out: List[Dict[str, Any]] = []
+    for a in accounts or []:
+        kenh = str((a or {}).get("channel") or "")
+        aid = str((a or {}).get("id") or "")
+        if not (kenh and aid):
+            continue
+        fn = getattr(channels.module(kenh) or object(), "list_chats", None)
+        if not callable(fn):
+            continue
+        try:
+            ds = await fn(aid, q, limit)
+        except Exception:      # noqa: BLE001 - kênh lỗi thì ô chọn vẫn phải mở được với dữ liệu Hộp thư
+            ds = []
+        for c in ds or []:
+            if not isinstance(c, dict) or not c.get("id"):
+                continue
+            out.append({"id": str(c["id"]), "loai": "group" if c.get("loai") == "group" else "private",
+                        "ten": str(c.get("ten") or c["id"]), "kenh": kenh,
+                        "luc": c.get("luc") or 0, "tk": aid})
+    return out
+
+
 def danh_sach(accounts: List[dict], q: str = "", limit: int = 60,
-              cho: Optional[List[dict]] = None, bot: Optional[dict] = None, *,
+              cho: Optional[List[dict]] = None, bot: Optional[dict] = None,
+              channel_rows: Optional[List[Dict[str, Any]]] = None, *,
               chat_type: str = "") -> List[Dict[str, Any]]:
     """Các cuộc chat đã biết của `accounts` (bản công khai của tài khoản kênh, có `id` và `channel`).
 
@@ -84,6 +115,16 @@ def danh_sach(accounts: List[dict], q: str = "", limit: int = 60,
             ten = str(c.get("title") or c.get("customer_name") or cid)
             _them(cid, loai, ten, kenh, c.get("last_message_at") or c.get("updated_at"), False, aid)
 
+    # Dòng do chính kênh cung cấp (`channel_chats`) xếp SAU Hộp thư: cuộc nào Hộp thư đã biết thì giữ tên
+    # và mốc của Hộp thư, cuộc chưa từng nhắn thì vẫn hiện ra để tick.
+    for c in (channel_rows or []):
+        cid = str(c.get("id") or "")
+        chat_kind = "group" if c.get("loai") == "group" else "private"
+        if cid and not (chat_type and chat_kind != chat_type):
+            _them(cid, chat_kind,
+                  str(c.get("ten") or cid), str(c.get("kenh") or ""), c.get("luc") or 0, False,
+                  str(c.get("tk") or ""))
+
     hom = q.lower()
     for g in (cho or []):
         loai = "private" if g.get("loai") == "private" else "group"
@@ -122,6 +163,14 @@ def danh_sach(accounts: List[dict], q: str = "", limit: int = 60,
 
     dong = list(out.values())
     dong.sort(key=lambda d: (not d["cho"], -float(d.get("luc") or 0)))
-    # Ticked rows are never cut by the page size: past it they would fall back to a bare id in the form.
-    giu = {id(d) for d in dong[:n]} | {id(d) for d in dong if d["da_chon"]}
-    return [d for d in dong if id(d) in giu]
+    # Cắt theo TỪNG LOẠI (form có hai tab Nhóm / Người), và không bao giờ cắt dòng đã tick: quá trang
+    # thì form sẽ chỉ hiện id trơn.
+    con = {"group": n, "private": n}
+    ra = []
+    for d in dong:
+        k = d.get("loai") if d.get("loai") in con else "private"
+        if con[k] <= 0 and not d["da_chon"]:
+            continue
+        con[k] -= 1
+        ra.append(d)
+    return ra

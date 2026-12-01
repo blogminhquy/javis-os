@@ -75,7 +75,8 @@ def phu(muc: list, ma: str | None = None) -> list:
         d = ban.get(c.get("id"))
         if not isinstance(d, dict):
             continue
-        for k in ("name", "description", "group_line", "guide", "risk"):
+        for k in ("name", "description", "group_line", "guide", "risk",
+                  "qr_howto", "qr_hint"):
             _dat(d, c, k)
         fd = d.get("fields") or {}
         for f in c.get("fields") or []:

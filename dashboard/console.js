@@ -6473,7 +6473,9 @@
   // line, and the QR button stays off until the owner ticks that they read them.
   function openQrFlow(el, con, isFirst) {
     const generic = !!con.qr_login;
-    const base = generic ? "/connect/qr" : "/connect/zalo";
+    // Each QR connector without its own `auth.login` has its own endpoint set (/connect/zalo/*, /connect/whatsapp/*):
+    // every CLI signs in in its own way and its session lives its own life.
+    const base = generic ? "/connect/qr" : "/connect/" + encodeURIComponent(con.id);
     const warns = generic && Array.isArray(con.warnings) ? con.warnings.filter(Boolean) : [];
     const warnList = warns.length ? '<ol class="conn-warn-list">' + warns.map(w => "<li>" + esc(w) + "</li>").join("") + "</ol>" : "";
     const warnInfo = warnList && window.JavisInfo ? window.JavisInfo.pair(warnList, window.t("cs.cn_qr_warnings")) : warnList;
@@ -6511,13 +6513,13 @@
         try { st = await (await fetch(base + "/status?sid=" + encodeURIComponent(r.sid))).json(); } catch (e) { return; }
         if (st.state === "qr" && st.qr) {
           zone.innerHTML = '<img class="qr-img" src="' + esc(st.qr) + '"><div class="mp-note">'
-            + esc(window.t(generic ? "cs.cn_qr_howto_app" : "cs.cn_qr_howto")) + '</div>';
+            + esc(con.qr_howto || window.t(generic ? "cs.cn_qr_howto_app" : "cs.cn_qr_howto")) + '</div>';
         } else if (st.state === "scanned") {
           zone.innerHTML = '<div class="mp-note" style="margin-top:8px">' + esc(window.t("cs.cn_qr_scanned")) + '</div>';
         } else if (st.state === "done") {
           clearInterval(_connPoll); _connPoll = null; _qrCancel = null;
           zone.innerHTML = '<div class="conn-ok">' + CHECK_ICON + ' ' + esc(window.t("cs.cn_signed_in")) + ' <b>' + esc(st.label || con.name || "") + '</b>'
-            + (isFirst ? '<div class="conn-hint">' + esc(generic ? window.t("cs.cn_hint_qr", { name: con.name || "" }) : window.t("cs.cn_hint_zalo")) + '</div>' : "") + '</div>';
+            + (isFirst ? '<div class="conn-hint">' + esc(generic ? window.t("cs.cn_hint_qr", { name: con.name || "" }) : (con.qr_hint || window.t("cs.cn_hint_zalo"))) + '</div>' : "") + '</div>';
           setTimeout(() => {
             closeConnModal(); renderConnect(el);
             // 0.73.0: the extra tools of this service (Zalo: send images, tag people, read group images)

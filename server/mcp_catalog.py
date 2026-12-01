@@ -225,6 +225,12 @@ def public_catalog():
                         "multiline": bool(f.get("multiline") or f.get("file"))}
                        for f in (auth.get("fields") or [])],
             "guide": auth.get("guide", ""),
+            # Chữ hướng dẫn RIÊNG của luồng QR: dòng chú thích dưới ảnh QR (`qr_howto`) và câu
+            # gợi ý sau khi đăng nhập xong (`qr_hint`). Khai ở connector vì mỗi app quét một
+            # kiểu (Zalo bấm icon QR, WhatsApp vào Thiết bị đã liên kết) - để rỗng thì UI tự
+            # rơi về chuỗi i18n mặc định.
+            "qr_howto": auth.get("qr_howto", ""),
+            "qr_hint": auth.get("qr_hint", ""),
             # Trang hướng dẫn NẰM TRONG gói chưa phục vụ được ở bản này: nó phải là markdown
             # render phía server ra HTML đã lọc, vì một trang HTML của tác giả lạ chạy trên
             # origin của dashboard thì chỉ cách endpoint cài gói đúng một lỗ XSS. Trả rỗng còn

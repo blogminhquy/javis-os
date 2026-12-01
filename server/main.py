@@ -154,6 +154,7 @@ import voice_privacy
 voice_privacy.install()
 import zalo_login
 import qr_login       # QR sign-in for connectors with their own sign-in command (0.680.0)
+import whatsapp_login
 import oauth_mcp
 import system_sync   # tầng năng lực HỆ THỐNG (skill/loop mặc định) - update theo phiên bản app
 import agent_rules   # mục Luật chủ dặn / Bổ sung (tự học) + chốt chặn giữ dòng của chủ
@@ -246,6 +247,7 @@ import customer_profile  # what a bot remembers about one customer, written by t
 import customer_avatar  # a bot looks at a customer's profile picture once, to address them right (2026-11-30)
 import zalo_personal_channel   # Hộp thư hội thoại: đọc tin Zalo cá nhân từ MCP theo cursor
 import zalo_push               # javis-zalo wakes the read loop when a message arrives (no timer)
+import whatsapp_personal_channel   # Hộp thư hội thoại: đọc tin WhatsApp cá nhân từ MCP theo mốc thời gian
 import deploy_info              # Javis đang đứng ở đâu (docker/native) - xem _deploy_mode
 import node_security            # News item when this machine's Node.js misses a security release
 import ollama_catalog           # danh mục model để gợi ý + tìm kiếm
@@ -8578,6 +8580,30 @@ async def connect_qr_status(sid: str = Query(...)):
 async def connect_qr_cancel(request: Request):
     data = await request.json()
     return qr_login.cancel(str(data.get("sid") or ""))
+
+
+# ---- WhatsApp: QR sign-in inside the UI (connector "whatsapp", CLI javis-whatsapp) ----
+# Next to Zalo, not shared with it: the two CLIs install differently and their QR sessions live differently.
+# Unrelated to the Baileys HTTP bridge on port 7781 (its own transport for Sophia / Thao).
+@app.post("/connect/whatsapp/start")
+async def connect_whatsapp_start(request: Request):
+    data = await request.json()
+    return whatsapp_login.start(label=(data.get("label") or "").strip() or None)
+
+
+@app.get("/connect/whatsapp/status")
+async def connect_whatsapp_status(sid: str = Query(...)):
+    st = whatsapp_login.status(sid)
+    if st.get("state") == "done":
+        mcp_hub.invalidate_cache()
+        _write_codex_profile()
+    return st
+
+
+@app.post("/connect/whatsapp/cancel")
+async def connect_whatsapp_cancel(request: Request):
+    data = await request.json()
+    return whatsapp_login.cancel(data.get("sid"))
 
 
 # ---- OAuth chuẩn MCP: Javis tự giữ token, không cần terminal ----
@@ -19556,6 +19582,12 @@ async def _start_scheduler():
         zalo_personal_channel.start()
     except Exception as e:
         print(f"[zalo-personal start] {type(e).__name__}: {e}", file=__import__('sys').stderr)
+    try:
+        # Cùng kiểu với trên cho WhatsApp cá nhân (MCP `javis-whatsapp`). Không liên quan cầu nối
+        # Baileys ở cổng 7781: đó là một phiên WhatsApp khác chạy song song.
+        whatsapp_personal_channel.start()
+    except Exception as e:
+        print(f"[whatsapp-personal start] {type(e).__name__}: {e}", file=__import__('sys').stderr)
 
 
 _BROWSE_MD_CAP = 500        # trần đếm .md cho mỗi thư mục con
@@ -33490,7 +33522,10 @@ async def chatbots_chats(account_ids: str = "", bot_id: str = "", q: str = "", l
     cho = chatbot_runtime.nhom_cho(bot_id) if bot else []
     can_ten = [x.strip() for x in str(chon or "").split(",") if x.strip()]
     can_ten += [str(x) for x in list((bot or {}).get("groups") or []) + list((bot or {}).get("people") or [])]
-    return {"ok": True, "chats": chatbot_cuoc_chat.danh_sach(tk, q, limit, cho, bot, chat_type=chat_type),
+    # Cộng thêm cuộc chat do CHÍNH KÊNH biết (móc `list_chats`, hiện có ở WhatsApp cá nhân): ở một kênh
+    # quét QR, Hộp thư chỉ biết cuộc đã nhắn kể từ lúc bật, nên ô chọn sẽ trống dù máy thấy đủ nhóm.
+    channel_rows = await chatbot_cuoc_chat.channel_chats(tk, q, limit)
+    return {"ok": True, "chats": chatbot_cuoc_chat.danh_sach(tk, q, limit, cho, bot, channel_rows, chat_type=chat_type),
             "ten": chatbot_cuoc_chat.ten_da_chon(tk, can_ten)}
 
 
@@ -34800,6 +34835,10 @@ async def _shutdown_mcp_pool():
         print(f"[kanban shutdown] {e}", file=__import__('sys').stderr)
     try:
         zalo_personal_channel.stop()
+    except Exception:
+        pass
+    try:
+        whatsapp_personal_channel.stop()
     except Exception:
         pass
     for _oc in owner_channels.ALL:

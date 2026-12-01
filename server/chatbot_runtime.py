@@ -995,7 +995,8 @@ def ngu_canh_nhom(meta: dict, kenh: str, tai_khoan: str) -> str:
     msgs = msgs[-NGU_CANH_TIN:]
     dong = []
     for x in msgs:
-        chu = chatbot_reply_policy.clean_chat_text(x.get("text"), NGU_CANH_CHU + 1)
+        # `_with_file_content`: a file read on an earlier turn keeps what it said on its message (WhatsApp, staff files).
+        chu = chatbot_reply_policy.clean_chat_text(_with_file_content(x), NGU_CANH_CHU + 1)
         if not chu:
             continue
         if len(chu) > NGU_CANH_CHU:
@@ -4043,8 +4044,8 @@ def start_bot(bot_id: str) -> tuple[bool, str]:
         )
         if kenh == "telegram":
             chung["callback_fn"] = None
-        if kenh == "zalo_personal":
-            # Lớp vận chuyển Zalo cần đọc cấu hình bot SỐNG (chế độ trả lời trong nhóm) để biết có
+        if kenh in ("zalo_personal", "whatsapp_personal"):
+            # Lớp vận chuyển Zalo/WhatsApp cá nhân cần đọc cấu hình bot SỐNG (chế độ trả lời trong nhóm) để biết có
             # nên chờ nhường trước khi trả lời tin không ai gọi tên. Đọc lại mỗi lần chứ không giữ
             # bản chụp: chủ đổi chế độ ở trang Chatbot là có tác dụng ngay.
             chung["cfg_fn"] = (lambda _b=bot_id: chatbot_store.get_bot(_b) or {})

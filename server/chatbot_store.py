@@ -58,7 +58,13 @@ _SLUG_CAM = re.compile(r"[/\\\x00-\x1f\x7f]")           # tách đường dẫn 
 # Zalo Bot group ids carry a "zgr-" prefix (e.g. "zgr-72749471121efb40a20f", #875, 0.379.0).
 # Without it here "Allow this group" returned OK while the id was silently dropped.
 # A WeChat follower is an OpenID: "o" then 27 letters, digits, "-" or "_" (e.g. "o6_bmjrPTlm6_2sgVt7hMZOPfL2M").
-_CHAT_ID_RE = re.compile(r"^(-?\d{1,20}|(?:zgr-)?[0-9a-fA-F]{8,40}|[CGDUW][A-Z0-9]{6,20}|o[0-9A-Za-z_-]{20,40})$")
+# WhatsApp (kênh `whatsapp_personal`) dùng JID có ĐUÔI: nhóm "120363...@g.us", người
+# "258847479648@s.whatsapp.net" hoặc "159154425585745@lid" (id ẩn danh của WhatsApp mới). Thiếu
+# nhánh này thì form Lưu báo thành công còn id rơi mất im lặng, đúng lỗi chủ gặp 03/11/2026:
+# tick một nhóm WhatsApp xong mở lại vẫn "0 nhóm đã chọn".
+_CHAT_ID_RE = re.compile(
+    r"^(-?\d{1,20}|(?:zgr-)?[0-9a-fA-F]{8,40}|[CGDUW][A-Z0-9]{6,20}|o[0-9A-Za-z_-]{20,40}"
+    r"|\d{5,22}(?:-\d{1,20})?@(?:g\.us|s\.whatsapp\.net|lid|c\.us))$")
 
 # Kênh nhắn tin của bot. Trường này có từ 0.20.0 nhưng ghim cứng "telegram"; 0.26.5 cho nó
 # thành lựa chọn thật; 0.61.0 đọc từ SỔ ĐĂNG KÝ KÊNH (`channels`) thay vì chép ở đây: kênh nào
@@ -860,7 +866,15 @@ def _public(b: dict) -> dict:
 
 def _in_list(ids, chat_id) -> bool:
     cid = str(chat_id or "").strip()
-    return bool(cid) and cid in {str(x).strip() for x in (ids or [])}
+    if not cid:
+        return False
+    ds = {str(x).strip() for x in (ids or [])}
+    if cid in ds:
+        return True
+    # WhatsApp: id thật là JID có đuôi ("258866831368@s.whatsapp.net", "120363...@g.us"), còn chủ gõ
+    # tay thì gõ mỗi con số. So thêm phần TRƯỚC '@' để hai cách viết cùng một cuộc chat khớp nhau;
+    # Telegram/Zalo/Slack không có '@' trong id nên không đổi gì ở đó.
+    return "@" in cid and cid.split("@", 1)[0] in ds
 
 
 def chat_allowed(bot: dict, chat_type: str, chat_id: str, account_id: str = "") -> bool:

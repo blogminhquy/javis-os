@@ -207,6 +207,42 @@
       "rate_limit": { "calls_per_min": 20 }
     },
             {
+      "id": "whatsapp",
+      "name": "WhatsApp Agent MCP",
+      "icon": "/static/logos/whatsapp.svg",
+      "category": "Nhắn tin",
+      "description": "MCP của javis-whatsapp (bản CLI WhatsApp riêng của Javis, chạy trên thư viện Baileys): đọc tin mới và lịch sử, đọc nội dung file người khác gửi (PDF, Word, Excel, ảnh qua OCR), liệt kê và tìm cuộc chat, gửi tin, gửi ảnh/file, thả cảm xúc và đánh dấu đã đọc bằng tài khoản WhatsApp cá nhân. Đăng nhập bằng cách quét QR, không cần nhập số điện thoại.",
+      "status": "beta",
+      "transport": "stdio",
+      "command": "javis-whatsapp",
+      "args": ["mcp", "start"],
+      "ngoai_le_ban_chinh_thuc": "WhatsApp không có MCP chính thức. Javis chạy bản CLI riêng javis-whatsapp (ESM, Node 22+, thư viện baileys 7.0.0-rc14), cài sẵn dạng lệnh toàn cục nên catalog gọi thẳng `javis-whatsapp mcp start`. Connector này ĐỘC LẬP hoàn toàn với cầu nối Baileys ở cổng 7781 (bridge của Sophia): phiên đăng nhập riêng theo isolate_home, chỉ nói stdio, không mở cổng nào.",
+      "requires": { "node": ">=22" },
+      "isolate_home": true,
+      "auth": {
+        "type": "qr",
+        "fields": [],
+        "guide": "Cần Node.js 22+. Bấm Kết nối rồi quét QR bằng app WhatsApp trên điện thoại (Cài đặt > Thiết bị đã liên kết). Không cần nhập số điện thoại. Mỗi kết nối giữ phiên đăng nhập riêng, không ảnh hưởng cầu nối WhatsApp 7781 đang chạy.",
+        "qr_howto": "Mở WhatsApp trên điện thoại > Cài đặt > Thiết bị đã liên kết > Liên kết thiết bị > quét mã này",
+        "qr_hint": "Sang trang Javis nhắn thử: \"Đọc tin nhắn WhatsApp mới nhất\"",
+        "guide_url": "https://github.com/blogminhquy/javis-os/blob/main/docs/12-zalo.md"
+      },
+      "tool_meta": {
+        "read": [
+          "whatsapp_whoami",
+          "whatsapp_list_threads",
+          "whatsapp_search_threads",
+          "whatsapp_get_messages"
+        ],
+        "write": ["whatsapp_mark_read"],
+        "danger": ["whatsapp_send_message", "whatsapp_send_file", "whatsapp_send_typing", "whatsapp_add_reaction"]
+      },
+      "default_perm": "full",
+      "purge_warning": "Xoá kết nối này là mất luôn phiên đăng nhập QR. Muốn dùng lại phải mở app WhatsApp trên điện thoại và liên kết thiết bị một lần nữa.",
+      "risk": "Connector này MẶC ĐỊNH ở mức TOÀN QUYỀN, tức tool gửi tin đang bật. Muốn chặn gửi, hãy hạ xuống Ghi nháp hoặc Chỉ đọc.\n\njavis-whatsapp dùng API WhatsApp không chính thức qua thư viện Baileys. Tài khoản CÓ THỂ bị hạn chế hoặc KHOÁ; khuyến nghị dùng số phụ và không tự động gửi hàng loạt.",
+      "rate_limit": { "calls_per_min": 20 }
+    },
+            {
       "id": "botcake",
       "name": "Botcake",
       "icon": "/static/logos/botcake.png",

@@ -53,6 +53,13 @@
    "risk": "This connector defaults to FULL ACCESS, which means the send tool is on. To block sending, lower it to Draft or Read-only.\n\njavis-zalo uses Zalo's unofficial API through zca-js. The account MAY be restricted or LOCKED; use a secondary account and do not auto-send in bulk.",
    "guide": "Needs Node.js 20+. Press Connect, scan the QR code with the Zalo app, then use the 13 MCP tools of javis-zalo directly. There is no separate Javis listener, webhook or Zalo rules file any more."
   },
+  "whatsapp": {
+   "description": "The javis-whatsapp MCP (Javis's own WhatsApp CLI, built on the Baileys library): read new messages and history, list and search chats, send messages, send images and files, add reactions and mark chats as read from a personal WhatsApp account. Sign in by scanning a QR code; no phone number needed.",
+   "risk": "This connector defaults to FULL ACCESS, which means the send tool is on. To block sending, lower it to Draft or Read-only.\n\njavis-whatsapp uses WhatsApp's unofficial API through the Baileys library. The account MAY be restricted or LOCKED; use a secondary number and do not auto-send in bulk.",
+   "guide": "Needs Node.js 22+. Press Connect, then scan the QR code with the WhatsApp app on your phone (Settings > Linked devices). No phone number required. Each connection keeps its own login session and does not affect the WhatsApp bridge already running on port 7781.",
+   "qr_howto": "On your phone open WhatsApp > Settings > Linked devices > Link a device, then scan this code",
+   "qr_hint": "Go to a Javis chat and try: \"Read my latest WhatsApp messages\""
+  },
   "botcake": {
    "description": "Customers, tags, flows and sending messages from a Botcake chatbot (through the Public API: Javis builds the bridge itself, nothing else to install).",
    "risk": "Read-only (the default) only views customers, tags and flows.\n\nFull access lets Javis SEND REAL MESSAGES to customers through the chatbot, using an existing flow or text it writes. A sent message cannot be recalled.\n\nIf you only need to look at the data, keep Read-only.",

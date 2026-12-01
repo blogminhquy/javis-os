@@ -172,25 +172,39 @@ def keys_of_other_brains(brain: str) -> List[str]:
     return out
 
 
-def _ao_cua(conn_id: str, label: str = "") -> dict:
-    """Bản ảo của một tài khoản kênh kiểu "account" (Zalo cá nhân), cùng hình với `_public`."""
-    s = channels.spec("zalo_personal")
+def _ao_cua(kenh: str, conn_id: str, label: str = "") -> dict:
+    """Bản ảo của một tài khoản kênh kiểu "account", cùng hình với `_public`."""
+    s = channels.spec(kenh)
     return {
-        "id": conn_id, "channel": "zalo_personal", "label": label or (s.nhan if s else "Zalo"),
+        "id": conn_id, "channel": kenh, "label": label or (s.nhan if s else kenh),
         "external_id": "", "brain": "", "meta": {}, "token_set": True, "kind": "account",
-        "channel_label": (channels.nhan_giao_dien("zalo_personal") if s
-                          else localefmt.chu("Zalo cá nhân", "Personal Zalo")), "logo": s.logo if s else "zalo",
-        "ao": True,
+        "channel_label": channels.nhan_giao_dien(kenh) if s else kenh,
+        "logo": s.logo if s else "", "ao": True,
     }
 
 
 def tai_khoan_ao() -> List[dict]:
-    """Tài khoản Zalo cá nhân đang có ở trang Kết nối, dưới dạng tài khoản kênh để CHỌN cho bot."""
-    try:
-        import zalo_personal_channel
-        return [_ao_cua(str(a["id"]), a.get("label") or "") for a in zalo_personal_channel.tai_khoan()]
-    except Exception:
-        return []
+    """Mọi tài khoản kênh kiểu "account" đang có ở trang Kết nối, dạng tài khoản để CHỌN cho bot.
+
+    Phải duyệt SỔ KÊNH chứ không viết cứng Zalo: thêm một kênh `kind="account"` (WhatsApp cá
+    nhân...) là nó phải hiện ngay ở ô chọn tài khoản của form tạo bot, không phải sửa thêm chỗ này.
+    Một kênh lỗi (MCP đang tắt, CLI chết) không được làm mất tài khoản của kênh khác.
+    """
+    out: List[dict] = []
+    for s in channels.danh_sach():
+        if s.kind != "account":
+            continue
+        try:
+            m = channels.module(s.id)
+            f = channels.contract_fn(m, "list_accounts", "tai_khoan")
+            if not callable(f):
+                continue
+            for a in (f() or []):
+                if a.get("id"):
+                    out.append(_ao_cua(s.id, str(a["id"]), a.get("label") or ""))
+        except Exception:       # noqa: BLE001
+            continue
+    return out
 
 
 def get_account(account_id: str) -> Optional[dict]:
@@ -198,7 +212,7 @@ def get_account(account_id: str) -> Optional[dict]:
         for a in _load()["accounts"]:
             if a.get("id") == account_id:
                 return _public(a)
-    # Không có trong kho: có thể là kết nối Zalo cá nhân (chỉ tra khi trượt kho, để đường
+    # Không có trong kho: có thể là kết nối Zalo/WhatsApp cá nhân (chỉ tra khi trượt kho, để đường
     # thường - id `bot_...`/`acc_...` - không phải đọc cấu hình kết nối).
     for a in tai_khoan_ao():
         if a["id"] == account_id:
@@ -209,7 +223,7 @@ def get_account(account_id: str) -> Optional[dict]:
 def get_token(account_id: str) -> str:
     """Token THẬT - chỉ cho mã nội bộ. TUYỆT ĐỐI không trả ra giao diện.
 
-    Tài khoản ảo (Zalo cá nhân) không có token: trả chính id kết nối làm "chìa" để bộ giám sát
+    Tài khoản ảo (Zalo/WhatsApp cá nhân) không có token: trả chính id kết nối làm "chìa" để bộ giám sát
     coi là có thứ để chạy, và Transport dùng nó để tìm kết nối. Không phải bí mật gì.
     """
     with _lock:

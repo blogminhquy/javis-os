@@ -1019,6 +1019,36 @@ def tin_theo_id(channel: str, account_id: str, external_chat_id: str, external_m
         return {}
 
 
+def set_external_message_meta(channel: str, account_id: str, external_chat_id: str, external_message_id: str,
+                     updates: dict) -> bool:
+    """Merge `updates` into the `metadata` of ONE stored message, found by the channel's own id inside one chat.
+
+    Used to keep what a file said next to the message that carried it (`file_content`, `file_path`), so a later turn
+    reads it from the inbox instead of downloading the file again. False if the message is not stored. Never raises."""
+    mid = str(external_message_id or "").strip()
+    if not mid or not isinstance(updates, dict) or not updates:
+        return False
+    try:
+        with _lock:
+            db = _conn()
+            r = db.execute(
+                "SELECT m.id, m.metadata_json FROM messages m JOIN conversations c ON c.id=m.conversation_id"
+                " WHERE c.channel_account_id=? AND c.external_chat_id=? AND m.external_message_id=? LIMIT 1",
+                (_tai_khoan_id(channel, account_id), str(external_chat_id), mid)).fetchone()
+            if r is None:
+                return False
+            md = _loads(r["metadata_json"], {})
+            if not isinstance(md, dict):
+                md = {}
+            md.update(updates)
+            db.execute("UPDATE messages SET metadata_json=? WHERE id=?", (_json(md), int(r["id"])))
+            db.commit()
+        return True
+    except Exception as ex:      # noqa: BLE001
+        print(f"[conversations] set_external_message_meta failed: {type(ex).__name__}: {ex}", file=sys.stderr)
+        return False
+
+
 def own_messages_without_id(channel: str, account_id: str, external_chat_id: str, since: float, n: int = 10) -> list:
     """Messages this account sent in a chat (the bot, or the owner from the inbox) since `since` that still have no
     channel message id, newest first: `[{id, text}]` (0.334.0). Never raises.

@@ -18,10 +18,10 @@ Khế ước một module kênh (hàm thiếu = năng lực đó không có, s�
                                                      Trả {"ok", "username", "bot_name", ...} hoặc
                                                      {"ok": False, "error"}.
     Transport: class                                 kind="bot": lớp long-polling (khế ước TelegramBot)
-    tai_khoan() -> list[dict]                        kind="account": tài khoản đang có (id, label,
-                                                     theo_doi, lan_cuoi, loi, so_tin)
+    list_accounts() -> list[dict]                    kind="account": tài khoản đang có (id, label,
+                                                     theo_doi, lan_cuoi, loi, so_tin). Tên cũ `tai_khoan` vẫn chạy.
     bat(account_id, on) -> dict                      kind="account": bật/tắt ghi vào hộp thư
-    async gui(tk: dict, chat_id, text, chat_type)    gửi MỘT tin chữ từ tài khoản `tk` tới cuộc
+    async send_text(tk: dict, chat_id, text, chat_type)  gửi MỘT tin chữ (tên cũ `gui` vẫn chạy) từ tài khoản `tk` tới cuộc
                                                      chat. Trả (ok, loi). Có hàm này = kênh có
                                                      năng lực "trả lời từ Javis".
 
@@ -124,8 +124,8 @@ class KenhSpec:
 # Thứ tự ở đây là thứ tự hiện trên giao diện. KHÔNG có kênh nào "chính": Zalo đứng đầu vì
 # khách Việt Nam dùng nhiều nhất, không phải vì nó được ưu ái trong mã.
 _MODULES = ("channels.zalo_bot", "channels.zalo_personal", "channels.zalo_oa", "channels.messenger", "channels.threads",
-            "channels.telegram", "channels.slack", "channels.whatsapp", "channels.wechat", "channels.lark",
-            "channels.api")
+            "channels.telegram", "channels.slack", "channels.whatsapp", "channels.whatsapp_personal", "channels.wechat",
+            "channels.lark", "channels.api")
 
 # Chữ tiếng Anh cho các kênh có sẵn. Để ở đây (chứ không trong từng module kênh) cho một chỗ
 # duy nhất phải sửa khi đổi chữ hiển thị; kênh mới có thể tự khai `en=` trong SPEC.
@@ -178,7 +178,7 @@ def _nap() -> Dict[str, KenhSpec]:
         nl = dict(NANG_LUC_MAC_DINH)
         nl.update(spec.nang_luc or {})
         # Hai năng lực suy ra từ chính module, không tin lời khai: có hàm mới có năng lực.
-        nl["tra_loi_tu_javis"] = bool(nl.get("gui_chu")) and callable(getattr(m, "gui", None))
+        nl["tra_loi_tu_javis"] = bool(nl.get("gui_chu")) and callable(contract_fn(m, "send_text", "gui"))
         # Kênh nào có lớp vận chuyển thì gắn được bot. Từ 0.64.80 gồm cả kind "account" (Zalo cá
         # nhân): nó không có token nhưng tin đi vào qua vòng đọc của chính module, và bot trả lời
         # bằng `gui`. Cái khác nhau giữa hai loại là NGUỒN tài khoản (token ở kho tài khoản, hay
@@ -566,6 +566,14 @@ def _account_settings(m) -> List[dict]:
         return []
 
 
+def contract_fn(m, name: str, legacy_name: str = ""):
+    """A function of a channel module by its English contract name, or by the older Vietnamese one.
+
+    Channels written before the English names (and Store pack channels built on them) keep `tai_khoan` and `gui`;
+    new channels define `list_accounts` and `send_text`. Returns None when the module has neither."""
+    return getattr(m, name, None) or (getattr(m, legacy_name, None) if legacy_name else None)
+
+
 async def gui(kenh: str, tk: dict, chat_id: str, text: str, chat_type: str = "private", **extra):
     """Gửi một tin chữ qua kênh. Trả (ok, lỗi). Kênh không có năng lực -> (False, lý do).
 
@@ -577,7 +585,7 @@ async def gui(kenh: str, tk: dict, chat_id: str, text: str, chat_type: str = "pr
     if not s.nl("tra_loi_tu_javis"):
         return False, f"{s.nhan} chưa gửi được tin từ Javis"
     try:
-        kq = await m.gui(tk, str(chat_id), str(text or ""), chat_type or "private", **extra)
+        kq = await contract_fn(m, "send_text", "gui")(tk, str(chat_id), str(text or ""), chat_type or "private", **extra)
     except Exception as e:
         return False, f"{type(e).__name__}: {e}"
     if kq and kq[0]:
