@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.671.5] - 2026-11-30
+### Fixed
+- **ChatGPT background jobs can read and write files on a native VPS install (no Docker).** Ubuntu 24.04 blocks Codex's own sandbox just as Docker does, so every file command it ran failed. `install.sh` now tries that sandbox as the account that runs Javis, and only when it fails writes `JAVIS_CODEX_SANDBOX=off` into `.env`, saying what that trades away. A value the owner already set is kept.
+### Improved
+- **The "Codex sandbox cannot start" note says how to fix it.** The old note only said "set the environment variable" and called every machine a container. The new one names the line to add to `.env`, says to restart Javis, and what turning the sandbox off trades away. The docs also drop the wrong advice "outside Docker, keep auto".
+
 ## [0.671.4] - 2026-11-30
 ### Improved
 - **The header line keeps the latest notice until you see it.** A notice counts down only while you are looking: one that comes while you are on another tab waits and counts down once you are back. Opening the app pins the newest notice you have not seen until it is read or closed with the X. A notice you have seen (its full time on screen, the X, a press, or the open bell) never shows again.
