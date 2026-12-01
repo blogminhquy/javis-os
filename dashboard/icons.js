@@ -342,9 +342,13 @@
       '" focusable="false">' + k.than + "</svg>";
   }
 
+  // Display names of networks a pack named without a logo (see learnChannels).
+  var NAMES = {};
+
   function kenhNhan(id) {
-    var k = KENH[String(id || "").toLowerCase()];
-    return k ? k.nhan : "";
+    var key = String(id || "").toLowerCase();
+    var k = KENH[key];
+    return k ? k.nhan : (NAMES[key] || "");
   }
 
   function kenhMau(id) {
@@ -355,10 +359,17 @@
   // learnChannels(list): learn logos of channels this file does not know (Store pack channels). The server
   // sends `logo_svg` already filtered to plain drawing elements; a channel id that is already here
   // keeps its own logo, so a pack can never repaint a core channel.
-  function learnChannels(list) {
+  // A channel's `network_logos` (#1633: Shopee, Lazada, TikTok Shop... reached through a Store pack) are learnt the same
+  // way; an entry without a logo still gives its network a display name (`kenhNhan`), never a logo.
+  function learnChannels(list, networks) {
     (list || []).forEach(function (k) {
+      if (k && Array.isArray(k.network_logos)) learnChannels(k.network_logos, true);
       var id = String((k && (k.logo || k.id)) || "").toLowerCase();
-      if (!id || KENH[id] || !k.logo_svg) return;
+      if (!id || KENH[id]) return;
+      if (!k.logo_svg) {
+        if (networks && k.nhan && !NAMES[id]) NAMES[id] = String(k.nhan);
+        return;
+      }
       KENH[id] = { nhan: String(k.nhan || id), mau: String(k.mau || ""), than: String(k.logo_svg), pack: true };
     });
   }
