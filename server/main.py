@@ -33085,6 +33085,16 @@ conversations_routes.register(app, conversations_routes.ConversationsDeps(
     learn_owner=chatbot_runtime.learn_from_owner,
 ))
 
+
+@app.on_event("startup")
+async def _inbox_live():
+    """Live inbox (owner, 2026-11-30): push `conversations_changed` to the open pages when a customer chat changes, so
+    the inbox reloads on a change instead of every 5 seconds. See server/inbox_live.py."""
+    import inbox_live
+    # Held on app.state: the event loop keeps only a weak reference to a task.
+    app.state.inbox_live_task = asyncio.create_task(inbox_live.run(_CHAT_RUNTIME.publish, ui_bridge.has_clients))
+
+
 # Trang Coding (0.63.0): sổ repo, ràng buộc phiên, worktree, điểm hồi. Không có deps - kho
 # `coding_store` đứng một mình, không cần gì từ main. Chiều phụ thuộc ngược lại thì có:
 # đường chat gọi `coding_store.cwd_cua_phien` để biết engine phải chạy ở thư mục nào.
