@@ -195,6 +195,30 @@ check("không gửi vào hội thoại của khách", not chay(CB.gui(BOT, "xin 
 check("không gửi vào hội thoại không tồn tại", not chay(CB.gui("khong-co", "x", "ChatGPT"))["ok"])
 check("không gửi tin rỗng", not chay(CB.gui(WEB, "   ", "ChatGPT"))["ok"])
 check("không gửi tin quá dài", not chay(CB.gui(WEB, "a" * (CB.MAX_TIN + 1), "ChatGPT"))["ok"])
+# 2026-11-30: a job that names no chat opens a NEW chat instead of landing in the newest one the owner has open.
+truoc_web = len(ss.get_messages(WEB))
+so_phien = len(ss.list_sessions(limit=400, channel="*"))
+r = chay(CB.gui("", "Kiểm tra swap của VPS.", "Claude", title="Thêm swap cho VPS"))
+check("không đưa id: mở hội thoại MỚI, có tên AI đặt", r.get("ok") and r.get("new") and r["id"] != WEB
+      and r.get("title") == "Thêm swap cho VPS", r)
+kq = chay(CB.ket_qua(r["id"], r["after_id"], 10)) if r.get("ok") else {}
+check("hội thoại mới chạy lượt thật và trả lời", kq.get("status") == "done" and "swap" in kq.get("answer", ""), kq)
+check("hội thoại đang mở không bị chen tin", len(ss.get_messages(WEB)) == truoc_web)
+moi = ss.get_session(r["id"]) or {}
+check("hội thoại mới là khung Trò chuyện của chủ, cùng brain", moi.get("channel") == "web"
+      and main._brain_key(moi.get("brain")) == BRAIN, moi)
+r = chay(CB.gui("", "Việc thứ hai không tên.", "Claude"))
+if r.get("ok"):
+    chay(CB.ket_qua(r["id"], r["after_id"], 10))
+check("không có title: lượt đầu đặt tên từ tin, không lộ khối Gate", r.get("ok")
+      and ((ss.get_session(r["id"]) or {}).get("title") or "").startswith("Việc thứ hai"),
+      ss.get_session(r.get("id", "")))
+dem = len(ss.list_sessions(limit=400, channel="*"))
+r = chay(CB.gui("", "x", "Claude", effort="khong-co-muc-nay"))
+check("hội thoại mới mà gửi lỗi thì không để lại hội thoại rỗng", not r.get("ok")
+      and len(ss.list_sessions(limit=400, channel="*")) == dem, r)
+check("không đưa id mà tin rỗng: từ chối, không mở gì", not chay(CB.gui("", "  ", "Claude"))["ok"]
+      and len(ss.list_sessions(limit=400, channel="*")) == dem)
 check("chat với Cộng sự thì gửi được", CB.gui_duoc("agent:viet-bai") and CB.gui_duoc("web"))
 check("phiên nhóm và quy trình thì không", not CB.gui_duoc("team:x") and not CB.gui_duoc("workflow:x")
       and not CB.gui_duoc("telegram"))
