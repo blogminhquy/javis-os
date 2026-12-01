@@ -65,6 +65,13 @@
     }).join("\n");
     ta.value = v.slice(0, ls) + block + v.slice(e); ta.focus();
   }
+  // Back to normal text: drop a heading ("# ") or quote ("> ") marker from every selected line.
+  function plainTa(ctx) {
+    var ta = ctx.ta, s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
+    var ls = v.lastIndexOf("\n", s - 1) + 1;
+    var block = v.slice(ls, e).split("\n").map(function (ln) { return ln.replace(/^(#{1,6} +|> ?)/, ""); }).join("\n");
+    ta.value = v.slice(0, ls) + block + v.slice(e); ta.focus();
+  }
   function insTa(ctx, t) {
     var ta = ctx.ta, s = ta.selectionStart;
     ta.value = ta.value.slice(0, s) + t + ta.value.slice(s);
@@ -218,6 +225,12 @@
       key: { letter: "i", show: "I" },
       wys: function (c) { exec(c, "italic"); },
       src: function (c) { wrapTa(c, "*", "*", dich("ecmd.ph_italic")); } },
+
+    // Normal text (2026-11-30): the paragraph-style dropdown and the selection bar need a way back from a heading.
+    // Not in the "/" menu: it changes the line the caret is on, which "/" would have just emptied.
+    { id: "p", label: "ecmd.p", slash: false, btn: { text: "P" },
+      wys: function (c) { exec(c, "formatBlock", "P"); },
+      src: function (c) { plainTa(c); } },
 
     { id: "h1", label: "ecmd.h1", kw: "heading tieu de lon", btn: { text: "H1" },
       key: { alt: true, code: "Digit1", show: "1" },

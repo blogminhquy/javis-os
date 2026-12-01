@@ -3410,40 +3410,53 @@ body.jv-artpanel-open { overflow: hidden; }
    Màn Javis (.hud) không cần luật này: .hud không có z-index nên .ne-full nằm thẳng
    ở tầng gốc và vốn đã phủ được rail. */
 body.ne-full-on .cview { z-index: 250; }
-/* flex-wrap: hàng nút (8 nút, không nút nào xuống dòng được) phải TỰ RỚT xuống dòng dưới khi
-   thanh hẹp. Trước đây chỉ có @media(max-width:700px) lo việc này, mà media query đo BỀ RỘNG
-   CỬA SỔ - ở trang Trò chuyện trình sửa nằm trong một CỘT hẹp giữa một cửa sổ rộng, nên luật
-   đó không bao giờ chạy và hàng nút giữ nguyên bề ngang ~440px. Đó chính là con số ép trình
-   sửa phình ra đè lên cột hội thoại. */
-.ne-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px;
-  flex-wrap: wrap; border-bottom: 1px solid var(--border); background: var(--bg2); }
+/* Thanh tiêu đề của trình sửa (2026-11-30, editor-bar.js): MỘT hàng ở mọi cỡ. Trái: Lùi/Tiến, tên file với dòng trạng
+   thái lưu và số từ ở dưới. Phải: Sửa/Nguồn, Chia sẻ, nút Thêm (⋯), Phóng to, Đóng. Các việc ít dùng nằm trong ⋯.
+   container-type: thanh tự đo bề rộng của CHÍNH NÓ (lớp .eb-wide ẩn khi thanh dưới 720px). Media query đo cửa sổ nên
+   không bao giờ chạy khi trình sửa nằm trong cột chat hẹp giữa một cửa sổ rộng (ảnh chủ repo gửi 30/11/2026), và
+   inline-size containment cũng khiến thanh không còn đẩy trình sửa rộng ra đè lên cột hội thoại (lỗi 27/08/2026).
+   flex-wrap còn giữ làm lưới đỡ cuối cùng: cột hẹp hơn cả nút Đóng thì nút rớt dòng chứ không bị cắt mất. */
+.ne-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px;
+  flex-wrap: wrap; border-bottom: 1px solid var(--border); background: var(--bg2); container-type: inline-size; }
 .ne-title { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; }
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.ne-title .vt-ico { flex: none; display: inline-flex; }
 /* Lùi / Tiến giữa các note. Hết chỗ để đi thì MỜ ĐI chứ không biến mất: nút ẩn hiện làm
    thanh tiêu đề nhảy, và người dùng không bao giờ học được là có nút đó. */
-.ne-nav { display: flex; gap: 3px; flex: none; align-items: center; }
-.ne-nav button { background: var(--surface-1); border: 1px solid var(--border); color: var(--text2);
-  cursor: pointer; width: 28px; height: 26px; border-radius: 6px; padding: 0;
-  display: flex; align-items: center; justify-content: center; }
-.ne-nav button:hover:not(:disabled) { color: var(--accent); border-color: var(--accent-line); }
+.ne-nav { display: flex; gap: 2px; flex: none; align-items: center; }
+.ne-nav button, .ne-actions > button, .eb-ib { background: none; border: 1px solid transparent; color: var(--text2);
+  cursor: pointer; width: 32px; height: 32px; border-radius: 8px; padding: 0; flex: none;
+  display: inline-flex; align-items: center; justify-content: center; font: 500 14px var(--font); }
+.ne-nav button:hover:not(:disabled), .ne-actions > button:hover:not(:disabled), .eb-ib:hover:not(:disabled) {
+  color: var(--text); background: var(--surface-2); border-color: var(--border); }
 .ne-nav button:disabled { opacity: 0.35; cursor: default; }
-.ne-actions { display: flex; gap: 5px; flex: 0 1 auto; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: center; }
-/* Màn hẹp: tên file xuống hẳn một dòng riêng. Thanh nút có tới 8 nút, để chung một dòng thì tên
-   file bị bóp còn 0px - mở file ra mà không biết đang mở file nào. */
-@media (max-width: 700px) {
-  .ne-bar { flex-wrap: wrap; padding: 8px 10px; }
-  .ne-title { order: -1; flex: 1 0 100%; }
-  .ne-actions { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
-}
-.ne-actions button { background: var(--surface-1); border: 1px solid var(--border); color: var(--text2);
-  cursor: pointer; font-size: 13px; padding: 4px 10px; border-radius: 6px; white-space: nowrap; }
-.ne-actions button:hover { color: var(--text); border-color: var(--info-line); }
-.ne-actions button.ne-saved { color: var(--green); border-color: var(--ok-line); }
-.ne-seg { display: flex; }
-.ne-seg button { border-radius: 0; border-right: none; }
-.ne-seg button:first-child { border-radius: 6px 0 0 6px; }
-.ne-seg button:last-child { border-radius: 0 6px 6px 0; border-right: 1px solid var(--border); }
-.ne-seg button.active { background: var(--accent-wash-2); border-color: var(--accent-line); color: var(--accent); }
+.ne-actions > button.active, .ne-actions > button.on, .eb-ib.on, .eb-ib.active, .eb-dd.on {
+  color: var(--accent); background: var(--accent-wash-2); border-color: var(--accent-line); }
+.ne-nav .ic, .ne-actions > button .ic, .eb-ib .ic { width: 17px; height: 17px; }
+.ne-actions { display: flex; gap: 2px; flex: none; min-width: 0; align-items: center; }
+/* Sửa / Nguồn (và Xem trước / Mã của .html): công tắc hai nấc, nấc đang chọn nổi lên. */
+.ne-seg { display: inline-flex; gap: 2px; padding: 2px; margin-right: 6px; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--surface-1); flex: none; }
+.ne-seg button { background: none; border: 0; color: var(--text2); cursor: pointer; font: 500 13px var(--font);
+  padding: 4px 11px; border-radius: 7px; white-space: nowrap; }
+.ne-seg button:hover { color: var(--text); }
+.ne-seg button.active { background: var(--bg2); color: var(--accent); box-shadow: 0 0 0 1px var(--accent-line); }
+/* Tên file và dòng nhỏ dưới nó: trạng thái lưu (thay nút Lưu) và số từ (thay bộ đếm ở thanh định dạng). */
+.eb-tt { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.3; }
+.eb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; color: var(--text); }
+.eb-status { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; color: var(--text3);
+  white-space: nowrap; overflow: hidden; }
+.eb-status[hidden] { display: none; }
+.eb-status.no-save .eb-save, .eb-status.no-save .eb-dot, .eb-status:has(.ne-count:empty) .eb-dot { display: none; }
+.eb-save { background: none; border: 0; padding: 0; color: inherit; font: inherit; display: inline-flex; align-items: center;
+  gap: 3px; cursor: default; white-space: nowrap; }
+.eb-save .ic { width: 12px; height: 12px; color: var(--green); }
+.eb-save.err { color: var(--red); cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.eb-save.err .ic { color: var(--red); }
+.eb-status .ne-count { margin-left: 0; padding: 0; font-size: inherit; cursor: default; }
+.eb-rename { font: 600 14px var(--font); color: var(--text); background: var(--field-bg); border: 1px solid var(--accent-line);
+  border-radius: 6px; padding: 2px 6px; width: 100%; min-width: 0; outline: none; }
+@container (max-width: 719px) { .eb-wide { display: none !important; } }
 /* Thanh link chia se cua trinh sua dinh. Lop .jvfe-share (file-editor.js tu chen) lo phan
    nhin; o day chi chot MOT dieu ma flex column can biet: no khong duoc co gian, kelo no an
    mat chieu cao cua than bai viet. */
@@ -3459,6 +3472,154 @@ body.ne-full-on .cview { z-index: 250; }
    chỗ với nút. Rê chuột vào thì hiện số ký tự không tính khoảng trắng. */
 .ne-count { margin-left: auto; align-self: center; padding: 0 4px; font-size: 12px;
   color: var(--text3); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: default; }
+/* ---- Thanh định dạng mới (editor-bar.js, 2026-11-30) ----
+   Máy tính: [Văn bản ▾] | B I Link | [Danh sách ▾] [+ Chèn ▾] | Mic ... "Gõ / để chèn nhanh". Chọn một trong nhiều
+   (kiểu đoạn, kiểu danh sách, đồ chèn) nằm trong dropdown; việc bấm liên tục (đậm, nghiêng, link) để ngoài.
+   Điện thoại: chỉ hiện khi đang gõ, nằm sát trên bàn phím (luật @media bên dưới). */
+.ne-fmt.eb-fmt { flex-wrap: nowrap; gap: 2px; padding: 4px 8px; overflow: hidden; container-type: inline-size; }
+.eb-fmt .eb-ib, .eb-fmt .eb-dd { height: 32px; min-width: 32px; width: auto; border: 1px solid transparent; border-radius: 8px;
+  background: none; color: var(--text2); padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  gap: 4px; cursor: pointer; font: 500 13px var(--font); flex: none; }
+.eb-fmt .eb-dd { padding: 0 7px; }
+.eb-fmt .eb-ib:hover, .eb-fmt .eb-dd:hover { color: var(--text); background: var(--surface-2); border-color: var(--border); }
+.eb-fmt .eb-dd.on { color: var(--accent); background: var(--accent-wash-2); border-color: var(--accent-line); }
+.eb-fmt .ic { width: 17px; height: 17px; }
+.eb-dd .eb-chev { display: inline-flex; opacity: 0.6; }
+.eb-dd .eb-chev .ic { width: 13px; height: 13px; }
+.eb-dd-block .eb-dd-lb { min-width: 66px; text-align: left; }
+.eb-dd-t { display: none; }
+.eb-vsep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; flex: none; }
+.eb-mic-slot { display: inline-flex; flex: none; }
+.eb-tip { margin-left: auto; padding-left: 10px; font-size: 12px; line-height: 1.2; color: var(--text3); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; min-width: 0; align-self: center; }
+.ne-body.mode-source .eb-tip { display: none; }   /* "/" chỉ mở menu trong bản render */
+.eb-tip kbd, .eb-mfoot kbd { font: 500 11px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px;
+  border-radius: 4px; padding: 0 4px; background: var(--surface-1); color: var(--text2); }
+.eb-ok, .eb-dock, .eb-fmt .eb-ok { display: none; }
+/* After the rules above, which it overrides. A very narrow column (the format bar measures itself too): the two dropdowns keep only their icon, so the mic is not
+   cut off the end of the row. */
+@container (max-width: 420px) {
+  .eb-dd-block .eb-dd-lb, .eb-dd-ins .eb-dd-lb { display: none; }
+  .eb-dd-t { display: inline-flex; }
+}
+/* Menu thả (máy tính, và menu bật lên trên bàn phím điện thoại): gắn vào <body>, nổi trên trình sửa phóng to (1000) và
+   khung sửa bật từ chat (3000). */
+.eb-pop { position: fixed; z-index: 3200; min-width: 220px; max-width: min(320px, calc(100vw - 16px)); max-height: calc(100dvh - 16px);
+  overflow: auto; padding: 6px; background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow-2); font: 400 14px var(--font); color: var(--text); animation: ebPop 0.12s ease-out; }
+.eb-pop.up { animation-name: ebPopUp; }
+@keyframes ebPop { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes ebPopUp { from { opacity: 0; transform: translateY(4px); } }
+.eb-mi { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none;
+  color: var(--text); font: 400 14px var(--font); text-align: left; cursor: pointer; line-height: 1.3; }
+.eb-mi:hover, .eb-mi:focus-visible { background: var(--surface-2); outline: none; }
+.eb-mi:disabled { opacity: 0.45; cursor: default; }
+.eb-mi-ic { width: 18px; display: inline-flex; justify-content: center; color: var(--text2); flex: none; }
+.eb-mi-ic .ic { width: 16px; height: 16px; }
+.eb-mi-tx { font: 600 12.5px var(--mono); }
+.eb-mi-lb { flex: 1; min-width: 0; }
+.eb-mi-k { color: var(--text3); font: 400 11.5px var(--mono); white-space: nowrap; padding-left: 12px; }
+.eb-mi.cur, .eb-mi.cur .eb-mi-ic { color: var(--accent); }
+.eb-mi.danger, .eb-mi.danger .eb-mi-ic, .eb-row.danger, .eb-row.danger .eb-mi-ic { color: var(--red); }
+.eb-mi.pv-h1 { font-size: 20px; font-weight: 700; }
+.eb-mi.pv-h2 { font-size: 17px; font-weight: 700; }
+.eb-mi.pv-h3 { font-size: 15px; font-weight: 600; }
+.eb-mi.pv-q .eb-mi-lb { border-left: 3px solid var(--border); padding-left: 8px; color: var(--text2); }
+.eb-pop.big .eb-mi { min-height: 48px; font-size: 16px; gap: 12px; padding: 8px 12px; border-radius: 10px; }
+.eb-pop.big .eb-mi.pv-h1 { font-size: 21px; }
+.eb-pop.big .eb-mi.pv-h2 { font-size: 18.5px; }
+.eb-pop.big .eb-mi.pv-h3 { font-size: 16.5px; }
+.eb-pop.big .eb-mi-ic .ic { width: 20px; height: 20px; }
+.eb-pop.big .eb-mi-k { display: none; }
+.eb-msep { height: 1px; background: var(--border); margin: 6px 4px; }
+.eb-mhead { display: flex; gap: 10px; align-items: flex-start; padding: 6px 10px 10px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+.eb-mhead-ic { flex: none; display: inline-flex; padding-top: 2px; }
+.eb-mhead-tx { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.eb-mhead-t { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; line-height: 1.35; }
+.eb-mhead-s { font-size: 12px; color: var(--text3); overflow-wrap: anywhere; line-height: 1.4; }
+.eb-mhead-m { font-size: 12.5px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.eb-mfoot { font-size: 12px; color: var(--text3); padding: 7px 10px 3px; border-top: 1px solid var(--border); margin-top: 6px; }
+.eb-mrow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 2px; }
+.eb-mrow-b { display: flex; align-items: center; justify-content: center; gap: 8px; height: 46px; border: 0; border-radius: 10px;
+  background: var(--surface-2); color: var(--text); font: 500 15px var(--font); cursor: pointer; }
+.eb-mrow-b:hover { background: var(--accent-wash-2); }
+.eb-mrow-ic { display: inline-flex; }
+.eb-mrow-ic .ic { width: 20px; height: 20px; }
+.eb-confirm { padding: 8px 10px; font-size: 13.5px; }
+.eb-confirm-q { color: var(--red); font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+.eb-confirm-r { display: flex; gap: 6px; justify-content: flex-end; }
+.eb-btn { font: 500 13px var(--font); border: 1px solid var(--btn-line); background: var(--btn-fill); color: var(--text);
+  border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.eb-btn.danger { color: var(--danger-ink); background: var(--danger-bg); border-color: var(--danger-line); font-weight: 600; }
+/* Khay ⋯ trên điện thoại: kéo từ dưới lên, mỗi dòng cao 52px, Xoá ở cuối chữ đỏ. */
+.eb-scrim { position: fixed; inset: 0; z-index: 3200; background: var(--scrim); animation: ebFade 0.15s; }
+.eb-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3201; max-height: 88dvh; overflow: auto;
+  background: var(--bg2); color: var(--text); border-radius: 20px 20px 0 0; box-shadow: var(--shadow-3);
+  padding: 8px max(14px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+  font-family: var(--font); animation: ebUp 0.2s ease-out; }
+@keyframes ebUp { from { transform: translateY(40px); opacity: 0; } }
+@keyframes ebFade { from { opacity: 0; } }
+.eb-grab { width: 40px; height: 5px; border-radius: 3px; background: var(--border); margin: 2px auto 12px; }
+.eb-sheet .eb-mhead { padding: 2px 4px 14px; margin-bottom: 0; }
+.eb-sheet .eb-mhead-t { font-size: 16px; }
+.eb-sheet .eb-mhead-s, .eb-sheet .eb-mhead-m { font-size: 13px; }
+.eb-sheet-lb { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text3); margin: 14px 4px 6px; }
+.eb-sheet-seg { display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--surface-2); }
+.eb-sheet-seg button { flex: 1; height: 44px; border: 0; border-radius: 9px; background: none; font: 500 16px var(--font); color: var(--text2); cursor: pointer; }
+.eb-sheet-seg button.act { background: var(--bg2); color: var(--accent); box-shadow: 0 0 0 1px var(--accent-line); }
+.eb-tiles { display: grid; gap: 8px; margin: 14px 0 8px; }
+.eb-tile { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 13px 4px 11px; border: 0; border-radius: 14px;
+  background: var(--surface-2); color: var(--text); font: 500 13px/1.25 var(--font); cursor: pointer; text-align: center; }
+.eb-tile .ic { width: 22px; height: 22px; color: var(--text2); }
+.eb-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 0 8px; border: 0; border-radius: 12px;
+  background: none; color: var(--text); font: 400 16px var(--font); text-align: left; cursor: pointer; }
+.eb-row:hover:not(:disabled) { background: var(--surface-2); }
+.eb-row:disabled { color: var(--text3); cursor: default; }
+.eb-row .eb-mi-ic { width: 22px; }
+.eb-row .eb-mi-ic .ic { width: 20px; height: 20px; }
+.eb-confirm.in-sheet { padding: 10px 8px; font-size: 16px; }
+.eb-confirm.in-sheet .eb-btn { padding: 11px 18px; font-size: 16px; }
+/* Thanh nhỏ khi bôi đen chữ (chủ repo 30/11/2026, theo ảnh mẫu): đậm, nghiêng, H1, H2, trích dẫn, gạch đầu dòng, danh
+   sách số. Máy tính: ngay trên chỗ bôi; điện thoại: ngay dưới (menu chép/dán của máy nằm ở trên). */
+.eb-bubble { position: fixed; z-index: 3150; display: flex; align-items: center; gap: 1px; padding: 4px; background: var(--bg2);
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-2); }
+.eb-bubble[hidden] { display: none; }
+.eb-bb { min-width: 34px; height: 34px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--text2);
+  font: 600 13px var(--font); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.eb-bb:hover { background: var(--surface-2); color: var(--text); }
+.eb-bb.on { background: var(--accent-wash-2); color: var(--accent); }
+.eb-bb .ic { width: 18px; height: 18px; }
+/* ---- Điện thoại (cùng mốc 860px với mobile-chat.js) ----
+   Thanh trên một hàng: Lùi, tên file, (mic của .txt), ⋯, Đóng. Sửa/Nguồn, Chia sẻ, Tiến, Phóng to vào khay ⋯ (đã toàn
+   màn). Thanh định dạng ẩn lúc đọc, hiện ở đáy trình sửa lúc gõ; body.kb-open đặt trình sửa vừa phần màn hình bàn phím
+   chừa lại nên đáy đó nằm sát bàn phím. */
+@media (max-width: 860px) {
+  .ne-bar { padding: 4px 4px 4px 2px; gap: 2px; min-height: 54px; }
+  .ne-nav button, .ne-actions > button, .ne-bar .eb-ib, .jvfe-head .eb-ib { width: 44px; height: 44px; border-radius: 10px; }
+  .ne-nav .ic, .ne-actions > button .ic, .ne-bar .eb-ib .ic, .jvfe-head .eb-ib .ic { width: 21px; height: 21px; }
+  .eb-name { font-size: 16px; }
+  .eb-status { font-size: 12.5px; }
+  .eb-rename { font-size: 16px; }
+  .eb-desk { display: none !important; }
+  .ne-fmt.eb-fmt { display: none; order: 3; border-bottom: 0; border-top: 1px solid var(--border); padding: 4px 6px; gap: 2px; }
+  .eb-typing .ne-fmt.eb-fmt, .eb-typing .eb-dock { display: flex; }
+  .eb-fmt .eb-ib, .eb-fmt .eb-dd { height: 42px; min-width: 44px; }
+  .eb-fmt .eb-dd { padding: 0 6px; }
+  .eb-fmt .ic { width: 20px; height: 20px; }
+  .eb-dd-block .eb-dd-lb, .eb-dd-ins .eb-dd-lb { display: none; }
+  .eb-dd-t { display: inline-flex; }
+  /* Order on the keyboard bar (owner 30/11/2026): T (bold, italic, paragraph styles), lists, link, insert, mic, OK. */
+  .eb-fmt .eb-dd-block { order: 1; } .eb-fmt .eb-dd-list { order: 2; } .eb-fmt .eb-link { order: 3; }
+  .eb-fmt .eb-dd-ins { order: 4; } .eb-fmt .eb-mic-slot { order: 5; } .eb-fmt .eb-ok { order: 6; }
+  .eb-fmt .eb-ok, .eb-dock .eb-ok { display: inline-flex; align-items: center; justify-content: center; margin-left: auto; flex: none; height: 36px; padding: 0 20px;
+    border: 0; border-radius: 10px; background: var(--accent-solid); color: var(--on-accent); font: 700 15.5px var(--font);
+    letter-spacing: 0.02em; cursor: pointer; box-shadow: 0 3px 10px -3px var(--accent-line); }
+  .eb-ok:active { transform: translateY(1px); }
+  .eb-dock { align-items: center; padding: 4px 6px; border-top: 1px solid var(--border); background: var(--bg2); flex: none; }
+  .eb-bb { min-width: 40px; height: 40px; font-size: 14px; }
+  body.kb-open .note-editor.ne-full { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100dvh); padding-bottom: 0; }
+  body.kb-open .jvfe-modal.open { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100dvh); padding-bottom: 0; }
+}
 .ne-panes { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 .ne-wys { outline: none; border-left: none; }                  /* bản render sửa trực tiếp: full màn, không viền */
 .ne-wys:focus { outline: none; }
@@ -3494,7 +3655,6 @@ html.jv-editing, html.jv-editing body { overscroll-behavior-x: none; }
 .ne-mic.is-rec { color: var(--red); border-color: var(--red); animation: orb-blink 1.2s ease-in-out infinite; }
 .ne-mic:disabled { opacity: .6; cursor: progress; }
 .ne-dict-live { color: var(--text2); border-bottom: 1px dashed var(--accent); }
-.ne-actions button.ne-save-err { color: var(--warn-ink); border-color: var(--red); }
 .ni-grip { position: fixed; z-index: 3100; width: 14px; height: 14px; border-radius: 4px; display: none;
   background: var(--accent-solid); border: 2px solid var(--bg); cursor: ew-resize; }
 .ni-grip.show { display: block; }

@@ -73,11 +73,22 @@ check("file chữ khác đếm nguyên văn (không bỏ cú pháp)", W.dem("# a
 check("index.html nạp word-count.js trước console.js",
   /<script src="\/static\/word-count\.js\?v=\d+"><\/script>[\s\S]*<script src="\/static\/console\.js/.test(html));
 check("console.js: có bộ đếm của trình sửa", /function _neGanDemTu\(/.test(cs));
-check("console.js: .md đặt bộ đếm ở thanh công cụ định dạng", /_neGanDemTu\(body\.querySelector\("\.ne-fmt"\)/.test(cs));
-check("console.js: file chữ khác đặt bộ đếm ở thanh nút phía trên", /_neGanDemTu\(actions,/.test(cs));
+// 2026-11-30 (owner, editor-bar.js): the count moved to the small line under the file name, next to the save state, for
+// .md and every other text file; the old spots (format bar, top row) stay only for a page without editor-bar.js.
+check("console.js: .md đặt bộ đếm ở dòng dưới tên file (thanh định dạng khi thiếu editor-bar.js)",
+  /_neGanDemTu\(_neTitleCtl \? _neTitleCtl\.countEl : body\.querySelector\("\.ne-fmt"\)/.test(cs));
+check("console.js: file chữ khác đặt bộ đếm ở dòng dưới tên file (thanh nút phía trên khi thiếu editor-bar.js)",
+  /_neGanDemTu\(_neTitleCtl \? _neTitleCtl\.countEl : actions,/.test(cs));
+const fe = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "file-editor.js"), "utf8");
+check("file-editor.js: khung sửa từ chat cũng đếm ở dòng dưới tên file",
+  (fe.match(/ganDemTu\(curTitle \? curTitle\.countEl :/g) || []).length === 2);
+const eb = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "editor-bar.js"), "utf8");
+check("editor-bar.js: dòng dưới tên file có ô .ne-count cho bộ đếm", /<span class="ne-count"><\/span>/.test(eb));
+check("console.js: ở dòng đó chỉ hiện số từ, đủ 'từ · ký tự' trong tooltip và đầu menu Thêm",
+  /inLine \? window\.t\("cs\.ne_count_words"/.test(cs) && /el\.dataset\.full = full/.test(cs));
 check("console.js: đếm lại khi gõ (input) ở cả hai chế độ", /addEventListener\("input", hen\)/.test(cs));
 check("console.js: nút định dạng (chèn chữ không bắn input) cũng đếm lại", /ctx\.onChange\(\)/.test(cs));
-for (const k of ["cs.ne_count", "cs.ne_count_title"])
+for (const k of ["cs.ne_count", "cs.ne_count_title", "cs.ne_count_words"])
   check("i18n vi+en có " + k, typeof vi[k] === "string" && typeof en[k] === "string");
 check("nhãn đếm có chỗ cho số từ và số ký tự", /\{words\}/.test(vi["cs.ne_count"]) && /\{chars\}/.test(vi["cs.ne_count"]));
 

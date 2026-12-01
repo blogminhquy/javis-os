@@ -195,6 +195,27 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   phụ (tài khoản khi có nhiều, lần nhắn gần nhất) và dấu cộng; chạm một lần là thêm rồi ô tìm tự đóng, dòng mới hiện ở
   trên với viền màu nhấn. Ô tìm dùng `type="text"`, không `type="search"`: trình duyệt tự vẽ thêm một dấu X thứ hai.
   Mẫu ở `chatbots.js`, `drawExcResults`.
+- **Thanh công cụ của trình sửa file (.md, .html, .txt), 30/11:** "khung menu khi mở các tài liệu ... đang bị quá nhiều và
+  phức tạp, làm thế nào rút gọn lại sử dụng nhiều hơn dropdown, và khung trên điện thoại nó cũng cực kỳ rối". Cả hai
+  khung sửa (mở từ cây file và bật lên từ link trong chat) dùng chung `dashboard/editor-bar.js`:
+  - **một hàng ở mọi cỡ:** Lùi/Tiến, tên file, Sửa/Nguồn, Chia sẻ, nút ⋯, Phóng to, Đóng. Việc ít dùng (chép đường dẫn,
+    vị trí file, mở tab mới, tải về, đổi tên, xoá) nằm trong ⋯: popup trên máy tính, khay kéo lên trên điện thoại; Xoá ở
+    cuối, chữ đỏ, hỏi lại ngay trong menu; đổi tên sửa ngay trên tên file. Chia sẻ để ngoài trên máy tính ("Chia sẻ để
+    ngoài");
+  - **dropdown chỉ cho nhóm chọn một trong nhiều** (kiểu đoạn, kiểu danh sách, đồ chèn), mỗi dòng ghi phím tắt; việc bấm
+    liên tục (đậm, nghiêng, link) để ngoài trên máy tính;
+  - **không có nút Lưu:** dòng nhỏ dưới tên file báo Đã lưu, Đang lưu, hoặc chữ đỏ "chưa lưu được, bấm để thử lại", kèm
+    số từ ("ctr+s hoặc lưu auto trong các nút ok, hay là nút X thoát ra hoặc tự thoát ra khỏi màn thì lưu auto sẽ hợp lý
+    hơn");
+  - **điện thoại: thanh định dạng chỉ hiện lúc gõ, nằm sát trên bàn phím**, thứ tự T, Danh sách, Link, Chèn, Mic, OK. Đậm
+    và nghiêng nằm trong T ("in đậm in nghiêng ở điện thoại cũng cho gộp luôn vào dropdown T"); ba kiểu danh sách là một
+    dropdown ("gạch đầu dòng, danh sách số, checkbox thành 1 dropdown"); menu của ba nút này bật lên ngay trên bàn phím;
+    nút OK nền cam đặc, lưu và ẩn bàn phím ("nút xong đổi thành nút OK với nhìn nó nổi hơn một chút");
+  - **bôi đen chữ thì hiện thanh nhỏ sát chỗ bôi** ("sẽ rất tiện khi viết"), làm theo ảnh mẫu chủ gửi ("khi bôi đen thì
+    kiểu này nhé em"): chỉ icon, đậm, nghiêng, H1, H2, trích dẫn, gạch đầu dòng, danh sách số. Máy tính: ngay trên chỗ bôi
+    như ảnh mẫu; điện thoại: ngay dưới, vì menu chép/dán của điện thoại nằm ở trên;
+  - **đo theo bề rộng của chính thanh** (container query), không theo cửa sổ: trình sửa nằm trong cột chat hẹp giữa một màn
+    rộng vẫn gọn một hàng.
 - **Việc bị chặn vì sẽ mất dữ liệu thì hỏi ngay tại dòng đó,** hai nút: giữ lại, hoặc vẫn làm (đỏ, nói rõ mất gì). Không
   để một câu lỗi ở cuối bảng rồi hết đường đi.
 - **Ô tích có hiệu lực ngay,** không bắt bấm Lưu riêng.
@@ -356,6 +377,7 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 | Bảng chọn repo | chạm cả dòng để bật tắt dấu tích | **dòng đã chọn có nút X, dòng chưa chọn có dấu cộng**; viên dưới khung chat cũng có nút X (21/11) |
 | Viên việc chạy ngầm ở chat chính | viên một dòng trên khung nhập (15/10) | **dòng trạng thái trên cùng, dài hết dòng, mọi trang** (29/11) |
 | Chuông thông báo | hai tab Của tôi, Tin tức và tab Bộ lọc; "Đọc tất cả" đọc cả hai tab (0.204.0), rồi theo tab (29/11) | **một danh sách có nút lọc, "Đọc hết" theo loại đang xem** (29/11) |
+| Thanh công cụ trình sửa file | hai hàng, 28 nút, nút Lưu; điện thoại rớt thành sáu hàng | **một hàng và nút ⋯, định dạng bằng dropdown, dòng trạng thái thay nút Lưu, điện thoại có thanh định dạng trên bàn phím và nút OK** (30/11) |
 | Việc team chờ bạn trong khung chat | thẻ dài ở đầu khung chat | **viên thuốc một dòng trên khung nhập** như việc nền ở chat chính, tự ẩn khi bạn đã nhắn sau lúc việc dừng (17/11) |
 
 ## 12. Trích lời chủ theo thời gian
@@ -420,3 +442,10 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 - **22/11:** "anh muốn đổi lại đưa folder và repo github lên khung trên kiểu như này sẽ dễ nhìn hơn trên điện thoại".
 - **27/11:** nút "Javis soạn" và "Gửi" ở khung chat Chatbot "không cần phải ghi text, chỉ cần giữ icon thôi ... hover vào thì
   hiển thị cái thông tin chức năng lên là được".
+- **30/11 (trình sửa file):**
+  - "khung menu khi mở các tài liệu như .md với .html .txt vì nó đang bị quá nhiều và phức tạp";
+  - "phần gạch đầu dòng, danh sách số, checkbox thành 1 dropdown";
+  - "in đậm in nghiêng ở điện thoại cũng cho gộp luôn vào dropdown T luôn cho gọn, nút xong đổi thành nút OK";
+  - "Chia sẻ để ngoài, làm chung đợt này luôn";
+  - "khi bôi đen text sẽ hiện một số định dạng như đậm nghiêng hay là h1 h2 p ... nhỏ ở ngay dưới chỗ bôi", rồi gửi ảnh
+    mẫu "khi bôi đen thì kiểu này nhé em" (đậm, nghiêng, H1, H2, trích dẫn, hai kiểu danh sách, nằm trên chỗ bôi).
