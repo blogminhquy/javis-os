@@ -9726,8 +9726,10 @@
       .chatpage-main.edit-on > .chatpage-slot > .hud-voice{ grid-row:6; grid-column:1 / -1; }
       /* Nút thu khung hội thoại phải - đè lên góc trên-phải cột hội thoại (grid cho phép
          hai item cùng ô; slot display:contents nên không dùng position:absolute được). */
+      /* z-index 6, above the chat outline strip (#chatMarks, z-index 4, chat-marks.js): that strip runs the full height of
+         the right edge, so at 3 it covered this button, a hover opened the outline and a click never reached the button. */
       .chatpage-main.edit-on > .chatpage-slot > .cedit-thu-btn{ display:flex; grid-row:2;
-        grid-column:2; justify-self:end; align-self:start; z-index:3; margin:2px 2px 0 0;
+        grid-column:2; justify-self:end; align-self:start; z-index:6; margin:2px 2px 0 0;
         align-items:center; justify-content:center; width:26px; height:26px; border-radius:7px;
         border:1px solid var(--border); background:var(--bg2); color:var(--text3); cursor:pointer; }
       .chatpage-main.edit-on > .chatpage-slot > .cedit-thu-btn:hover{ color:var(--accent); border-color:var(--accent); }
