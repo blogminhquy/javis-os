@@ -18,7 +18,7 @@
   ```
   这条命令会下载 Javis，把 **JAVIS OS** 复制到 **Applications**，并直接在这个终端窗口里完成安装（可能会让你设置 Javis 管理员账号，并输入一次 Mac 密码）。之后从启动台打开 JAVIS OS 即可。
 
-  更想下载文件？下载 [JavisOS-macOS.dmg](https://git.javisos.com/dl/desktop/JavisOS-macOS.dmg)，打开后把 **JAVIS OS** 拖进 **Applications**，再从启动台打开。它暂未使用 Apple Developer ID 签名，所以 macOS 第一次会拦截：放行方法见下方“被拦截”部分。
+  更想下载文件？下载 [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip)，打开后把 **JAVIS OS** 拖进 **Applications**，再从启动台打开。它暂未使用 Apple Developer ID 签名，所以 macOS 第一次会拦截：放行方法见下方“被拦截”部分。
 
 点击图标后 Javis 会以独立窗口打开（没有地址栏），Javis 随电脑启动，应用内的 **Update** 按钮照常可用。数据保存在用户文件夹下的 `JavisOS` 文件夹中；卸载应用不会删除该文件夹。
 

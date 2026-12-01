@@ -16,7 +16,7 @@ Javis'i diğer uygulamalar gibi kurun: tek bir dosya indirin, açın ve her gün
   ```
   Javis'i indirir, **JAVIS OS**'u **Uygulamalar** klasörüne kopyalar ve doğrudan Terminal penceresinde kurar (bir Javis yönetici hesabı belirlemenizi ve Mac parolanızı bir kez sorabilir). Ardından JAVIS OS'u Launchpad'den açın.
 
-  Dosya mı tercih edersiniz? [JavisOS-macOS.dmg](https://git.javisos.com/dl/desktop/JavisOS-macOS.dmg) dosyasını indirin, açın, **JAVIS OS**'u **Uygulamalar** klasörüne sürükleyin ve Launchpad'den açın. Henüz bir Apple Developer ID ile imzalanmadığı için macOS ilk açılışı engeller: nasıl izin verileceği aşağıdaki "engellendi" bölümünde.
+  Dosya mı tercih edersiniz? [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip) dosyasını indirin, açın, **JAVIS OS**'u **Uygulamalar** klasörüne sürükleyin ve Launchpad'den açın. Henüz bir Apple Developer ID ile imzalanmadığı için macOS ilk açılışı engeller: nasıl izin verileceği aşağıdaki "engellendi" bölümünde.
 
 Simgeye tıklamak Javis'i kendi penceresinde açar (adres çubuğu yok), Javis bilgisayarla birlikte başlar ve uygulama içindeki **Güncelle** düğmesi her zamanki gibi çalışır. Verileriniz kullanıcı klasörünüzdeki `JavisOS` klasöründe durur; uygulamayı kaldırmak bu klasörü silmez.
 

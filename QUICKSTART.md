@@ -15,7 +15,7 @@ Cài Javis như một ứng dụng bình thường: tải một file, bấm mở
   ```
   Lệnh này tải Javis về, chép **JAVIS OS** vào **Applications** rồi cài luôn trong cửa sổ Terminal đó (có thể hỏi đặt tài khoản quản trị Javis và mật khẩu máy Mac một lần). Xong thì mở JAVIS OS từ Launchpad.
 
-  Thích tải file hơn? Tải [JavisOS-macOS.dmg](https://git.javisos.com/dl/desktop/JavisOS-macOS.dmg), mở ra, kéo **JAVIS OS** vào **Applications**, rồi mở từ Launchpad. File chưa ký bằng Apple Developer ID, nên lần mở đầu macOS sẽ chặn: cách mở nằm ở mục "bị chặn" bên dưới.
+  Thích tải file hơn? Tải [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip), mở ra, kéo **JAVIS OS** vào **Applications**, rồi mở từ Launchpad. File chưa ký bằng Apple Developer ID, nên lần mở đầu macOS sẽ chặn: cách mở nằm ở mục "bị chặn" bên dưới.
 
 Bấm vào biểu tượng là Javis mở thành cửa sổ riêng (không thanh địa chỉ), Javis tự chạy cùng máy, nút **Cập nhật** trong app dùng được như thường. Dữ liệu nằm ở thư mục `JavisOS` trong thư mục người dùng; gỡ app không xoá thư mục này.
 

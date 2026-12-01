@@ -18,7 +18,7 @@ Instale o Javis como qualquer outro app: baixe um arquivo, abra e pronto, você 
   ```
   O comando baixa o Javis, copia **JAVIS OS** para **Applications** e instala ali mesmo, na janela do Terminal (pode pedir para criar uma conta de administrador do Javis e a senha do Mac uma vez). Depois, abra o JAVIS OS pelo Launchpad.
 
-  Prefere um arquivo? Baixe [JavisOS-macOS.dmg](https://git.javisos.com/dl/desktop/JavisOS-macOS.dmg), abra, arraste **JAVIS OS** para **Applications** e abra pelo Launchpad. Ele ainda não é assinado com um Apple Developer ID, então o macOS bloqueia a primeira abertura: como liberar está mais abaixo, na parte sobre downloads bloqueados.
+  Prefere um arquivo? Baixe [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip), abra, arraste **JAVIS OS** para **Applications** e abra pelo Launchpad. Ele ainda não é assinado com um Apple Developer ID, então o macOS bloqueia a primeira abertura: como liberar está mais abaixo, na parte sobre downloads bloqueados.
 
 Ao clicar no ícone, o Javis abre em uma janela própria (sem barra de endereço), inicia junto com o computador e o botão **Update** do app funciona normalmente. Seus dados ficam na pasta `JavisOS` dentro da sua pasta de usuário; desinstalar o app mantém essa pasta.
 

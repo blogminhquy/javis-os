@@ -254,7 +254,7 @@ flowchart LR
 >   ```
 >   curl -fsSL https://git.javisos.com/javis-os/raw/packaging/macos/get-javis.sh | bash
 >   ```
->   Prefer a file? [JavisOS-macOS.dmg](https://git.javisos.com/dl/desktop/JavisOS-macOS.dmg) installs the same app. It is not signed with an Apple Developer ID yet, so macOS blocks the first open until you allow it under **System Settings → Privacy & Security → Open Anyway**.
+>   Prefer a file? [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip) installs the same app. It is not signed with an Apple Developer ID yet, so macOS blocks the first open until you allow it under **System Settings → Privacy & Security → Open Anyway**.
 >
 > Steps: [QUICKSTART.en.md](QUICKSTART.en.md).
 

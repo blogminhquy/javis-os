@@ -228,7 +228,8 @@ check("get-javis.ps1 runs inside & { } so `irm | iex` leaves no settings in the 
       gps.split("# ===", 2)[-1].lstrip().split("\n", 1)[-1].lstrip().startswith("& {"))
 check("get-javis.ps1 downloads the published setup and opens it",
       REL + "JavisOS-Setup.exe" in gps and "Start-Process -FilePath $out" in gps)
-check("get-javis.sh downloads the published .dmg", REL + "JavisOS-macOS.dmg" in gsh)
+check("get-javis.sh downloads the published .zip and unpacks it keeping permissions",
+      REL + "JavisOS-macOS.zip" in gsh and 'ditto -x -k' in gsh)
 check("get-javis.sh gives the installer the keyboard back (stdin is the curl pipe)", "< /dev/tty" in gsh)
 check("get-javis.sh only replaces the app bundle, never ~/JavisOS (the brain)",
       'rm -rf "${DEST}/JAVIS OS.app"' in gsh and not any("rm -rf" in ln and "JavisOS" in ln and ".app" not in ln
@@ -255,11 +256,24 @@ if shutil.which("bash") and os.name != "nt":
               and (app / "Resources" / (info["CFBundleIconFile"] + ".icns")).exists())
         check("app executable is executable", os.access(app / "MacOS" / "javis", os.X_OK))
     shutil.rmtree(ROOT / "dist", ignore_errors=True)
-for f in (LAUNCHER, BOOT_SH, BUILD_DMG, PK / "macos" / "get-javis.sh", ROOT / "install.sh", ROOT / "bin" / "javis-start.sh"):
+for f in (LAUNCHER, BOOT_SH, BUILD_DMG, PK / "macos" / "build-zip.sh", PK / "macos" / "get-javis.sh", ROOT / "install.sh", ROOT / "bin" / "javis-start.sh"):
     r = subprocess.run(["bash", "-n", str(f)], capture_output=True, text=True)
     check(f"bash -n {f.relative_to(ROOT)}", r.returncode == 0, r.stderr)
 check("in-repo JAVIS OS.app now has the icon its Info.plist names",
       (ROOT / "JAVIS OS.app" / "Contents" / "Resources" / "javis.icns").exists())
+
+# ---- the macOS .zip builds anywhere (0.686.2): no Mac needed for a release ----
+if shutil.which("bash") and shutil.which("zip") and shutil.which("unzip") and os.name != "nt":
+    r = subprocess.run(["bash", str(PK / "macos" / "build-zip.sh")], capture_output=True, text=True)
+    zipped = ROOT / "dist" / "JavisOS-macOS.zip"
+    check("build-zip.sh builds dist/JavisOS-macOS.zip", r.returncode == 0 and zipped.is_file(), r.stderr[-400:])
+    if zipped.is_file():
+        listing = subprocess.run(["unzip", "-Z", "-l", str(zipped)], capture_output=True, text=True).stdout
+        check("the zipped launcher and bootstrap keep their execute bit",
+              any(ln.startswith("-rwx") and ln.endswith("Contents/MacOS/javis") for ln in listing.splitlines())
+              and any(ln.startswith("-rwx") and ln.endswith("Contents/Resources/bootstrap.sh") for ln in listing.splitlines()),
+              listing[-400:])
+    shutil.rmtree(ROOT / "dist", ignore_errors=True)
 
 # ---- publishing and docs agree on the download links ----
 base = "https://git.javisos.com/dl/desktop/"
@@ -468,7 +482,7 @@ for f in (ROOT / "docs" / "code-signing-policy.md", ROOT / "PRIVACY.md"):
 for doc in ("QUICKSTART.md", "QUICKSTART.en.md"):
     s = (ROOT / doc).read_text(encoding="utf-8")
     check(f"{doc} links the Windows installer", base + "JavisOS-Setup.exe" in s)
-    check(f"{doc} links the macOS installer", base + "JavisOS-macOS.dmg" in s)
+    check(f"{doc} links the macOS installer", base + "JavisOS-macOS.zip" in s)
 
 # ---- repo rule: no long dashes ----
 for f in (ISS, BOOT_PS1, OPEN_VBS, LAUNCHER, BOOT_SH, BUILD_DMG, WF, PUBLISH, PK / "make_icons.py", PK / "check_brains.py"):

@@ -18,7 +18,7 @@ Pasang Javis seperti aplikasi biasa: unduh satu file, buka, lalu Anda punya ikon
   ```
   Perintah ini mengunduh Javis, menyalin **JAVIS OS** ke **Applications**, dan memasangnya langsung di jendela Terminal itu (mungkin meminta Anda membuat akun admin Javis dan kata sandi Mac sekali). Setelah itu, buka JAVIS OS dari Launchpad.
 
-  Lebih suka file? Unduh [JavisOS-macOS.dmg](https://git.javisos.com/dl/desktop/JavisOS-macOS.dmg), buka, seret **JAVIS OS** ke **Applications**, lalu buka dari Launchpad. File ini belum ditandatangani dengan Apple Developer ID, jadi macOS memblokir saat pertama dibuka: cara mengizinkannya ada di bagian unduhan yang diblokir di bawah.
+  Lebih suka file? Unduh [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip), buka, seret **JAVIS OS** ke **Applications**, lalu buka dari Launchpad. File ini belum ditandatangani dengan Apple Developer ID, jadi macOS memblokir saat pertama dibuka: cara mengizinkannya ada di bagian unduhan yang diblokir di bawah.
 
 Mengklik ikon membuka Javis di jendelanya sendiri (tanpa bilah alamat), Javis berjalan bersama komputer, dan tombol **Update** di aplikasi berfungsi seperti biasa. Data Anda ada di folder `JavisOS` dalam folder pengguna; mencopot aplikasi tetap menyimpan folder itu.
 
