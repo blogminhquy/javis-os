@@ -473,6 +473,18 @@ def _row(r) -> dict:
 # ============================================================
 # Sự kiện chuẩn (normalized event) - khế ước chung cho MỌI kênh
 # ============================================================
+AVATAR_URL_MAX = 2000
+
+
+def avatar_url(v: Any) -> str:
+    """A profile picture link as the store keeps it: https only, no whitespace, at most AVATAR_URL_MAX characters, else
+    "". Facebook and Zalo give https CDN links; anything else is not fetched (`image_vision.url_allowed`) anyway."""
+    u = str(v or "").strip()
+    if not u.startswith("https://") or len(u) > AVATAR_URL_MAX or any(ch.isspace() for ch in u):
+        return ""
+    return u
+
+
 def chuan_hoa(ev: dict) -> dict:
     """Ép một sự kiện adapter gửi vào về đúng khuôn, điền mặc định, cắt trần.
 
@@ -488,6 +500,8 @@ def chuan_hoa(ev: dict) -> dict:
         sender_type          customer | ai | human | system
         sender_id            id người gửi phía kênh (khách) - rỗng với ai/human/system
         sender_name          tên người gửi
+        sender_avatar        https link of the sender's profile picture, when the channel gave one (optional,
+                             2026-11-30, see customer_avatar.py)
         message_type         text | image | file | audio | video | sticker | reaction | other
         text                 nội dung chữ (hoặc mô tả media)
         external_message_id  id tin phía kênh, dùng chống trùng (tuỳ chọn)
@@ -539,6 +553,7 @@ def chuan_hoa(ev: dict) -> dict:
         "sender_type": sender_type,
         "sender_id": _s(ev.get("sender_id"), 200).strip(),
         "sender_name": _s(ev.get("sender_name"), MAX_TEN).strip(),
+        "sender_avatar": avatar_url(ev.get("sender_avatar")),
         "message_type": loai,
         "text": _s(ev.get("text")),
         "external_message_id": _s(ev.get("external_message_id"), 200).strip(),
@@ -622,14 +637,17 @@ def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Op
                     if uid:
                         db.execute(
                             "INSERT INTO customers(channel_account_id, external_user_id, name, channel_name,"
-                            " created_at, updated_at) VALUES(?,?,?,?,?,?)"
+                            " avatar_url, created_at, updated_at) VALUES(?,?,?,?,?,?,?)"
                             " ON CONFLICT(channel_account_id, external_user_id) DO UPDATE SET"
                             " updated_at=excluded.updated_at,"
+                            # A picture link the channel gave replaces the stored one; a message without one keeps it.
+                            " avatar_url=CASE WHEN excluded.avatar_url != '' THEN excluded.avatar_url"
+                            " ELSE customers.avatar_url END,"
                             f" name=CASE WHEN {_NEW_NAME.format(v='name', old='customers.name', seen='customers.channel_name')}"
                             " THEN excluded.name ELSE customers.name END,"
                             f" channel_name=CASE WHEN {_NEW_NAME.format(v='name', old='customers.name', seen='customers.channel_name')}"
                             " THEN excluded.name ELSE customers.channel_name END",
-                            (tk_id, uid, e["sender_name"], e["sender_name"], now, now))
+                            (tk_id, uid, e["sender_name"], e["sender_name"], e["sender_avatar"], now, now))
                         customer_id = db.execute(
                             "SELECT id FROM customers WHERE channel_account_id=? AND external_user_id=?",
                             (tk_id, uid)).fetchone()[0]
@@ -3058,6 +3076,47 @@ def profile_of_chat(channel: str, account_id: str, external_chat_id: str) -> str
     except Exception as ex:      # noqa: BLE001
         print(f"[conversations] profile read failed: {type(ex).__name__}: {ex}", file=sys.stderr)
         return ""
+
+
+def customer_avatar(channel: str, account_id: str, external_chat_id: str) -> Optional[dict]:
+    """The customer of a PRIVATE chat with what is known of their profile picture (customer_avatar.py), None when the
+    chat is not a one-person chat (a group, a comment thread), is unknown, or has no customer yet:
+    `{customer_id, name, url, look, conversation_id, channel, channel_account_id, external_chat_id, chat_type}`, where
+    `url` is the stored picture link ("" when none) and `look` the stored result of looking at it (`{}` when none)."""
+    with _lock:
+        r = _conn().execute(
+            "SELECT c.id AS conversation_id, c.channel_account_id, c.external_chat_id, c.chat_type, k.id AS customer_id,"
+            " k.name, k.avatar_url, k.metadata_json FROM conversations c JOIN customers k ON k.id=c.customer_id"
+            f" WHERE c.channel_account_id=? AND c.external_chat_id=? AND {_PROFILE_CHAT_SQL}",
+            (_tai_khoan_id(channel, account_id), str(external_chat_id))).fetchone()
+    if r is None:
+        return None
+    look = _loads(r["metadata_json"], {}).get("avatar_look")
+    return {"customer_id": int(r["customer_id"]), "name": str(r["name"] or ""), "url": str(r["avatar_url"] or ""),
+            "look": look if isinstance(look, dict) else {}, "conversation_id": int(r["conversation_id"]),
+            "channel": channel, "channel_account_id": str(r["channel_account_id"]),
+            "external_chat_id": str(r["external_chat_id"]), "chat_type": str(r["chat_type"] or "private"),
+            "customer_name": str(r["name"] or "")}
+
+
+def set_customer_avatar(customer_id: int, url: Optional[str] = None, look: Optional[dict] = None) -> bool:
+    """Store a picture link found on demand (`url`, ignored unless `avatar_url` accepts it) and/or the result of
+    looking at it (`look`, kept whole under the customer's `metadata.avatar_look`). True when the row exists."""
+    with _lock:
+        db = _conn()
+        r = db.execute("SELECT metadata_json FROM customers WHERE id=?", (int(customer_id),)).fetchone()
+        if r is None:
+            return False
+        if url is not None and avatar_url(url):
+            db.execute("UPDATE customers SET avatar_url=? WHERE id=?", (avatar_url(url), int(customer_id)))
+        if look is not None:
+            meta = _loads(r["metadata_json"], {})
+            meta = meta if isinstance(meta, dict) else {}
+            meta["avatar_look"] = dict(look)
+            db.execute("UPDATE customers SET metadata_json=? WHERE id=?",
+                       (json.dumps(meta, ensure_ascii=False), int(customer_id)))
+        db.commit()
+    return True
 
 
 def profile_read(conversation_id: int) -> Optional[dict]:
