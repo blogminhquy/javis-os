@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "tools" / "image"))
 import deploy_info  # noqa: E402
 import proxy_dockerfile  # noqa: E402
 import publish  # noqa: E402
+import publish_download  # noqa: E402
 
 fails = []
 
@@ -93,6 +94,14 @@ except SystemExit:
 os.environ["JAVIS_PUSH_TOKEN"] = "t" * 64
 check("the token comes from the environment", publish.push_token() == "t" * 64)
 os.environ.pop("JAVIS_PUSH_TOKEN")
+
+# Desktop installers go to git.javisos.com/dl/ with publish_download.py (0.686.2).
+check("installers are published with the type a browser expects",
+      publish_download.TYPES[".exe"] == "application/vnd.microsoft.portable-executable"
+      and publish_download.TYPES[".zip"] == "application/zip")
+check("the installer links point at git.javisos.com/dl/desktop/",
+      'URL="https://git.javisos.com/dl/desktop/JavisOS-macOS.zip"' in (ROOT / "packaging/macos/get-javis.sh").read_text(encoding="utf-8")
+      and '"https://git.javisos.com/dl/desktop/JavisOS-Setup.exe"' in (ROOT / "packaging/windows/get-javis.ps1").read_text(encoding="utf-8"))
 
 if fails:
     print(f"\nFAIL - test_image_tools: {len(fails)} failed: {fails}")

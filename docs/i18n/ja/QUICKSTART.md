@@ -18,7 +18,7 @@ Javis を普通のアプリのようにインストールできます。ファ�
   ```
   このコマンドは Javis をダウンロードし、**JAVIS OS** を **Applications** にコピーして、そのターミナルウィンドウ内でそのままインストールします（Javis の管理者アカウントの設定と、Mac のパスワードを一度求められることがあります）。終わったら Launchpad から JAVIS OS を開きます。
 
-  ファイルで入れたい場合は、[JavisOS-macOS.dmg](https://git.javisos.com/dl/desktop/JavisOS-macOS.dmg) をダウンロードして開き、**JAVIS OS** を **Applications** にドラッグしてから Launchpad で開きます。まだ Apple Developer ID で署名されていないため、初回は macOS にブロックされます。許可する方法は下の「ブロックされた場合」にあります。
+  ファイルで入れたい場合は、[JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip) をダウンロードして開き、**JAVIS OS** を **Applications** にドラッグしてから Launchpad で開きます。まだ Apple Developer ID で署名されていないため、初回は macOS にブロックされます。許可する方法は下の「ブロックされた場合」にあります。
 
 アイコンをクリックすると Javis は専用ウィンドウ（アドレスバーなし）で開き、パソコンの起動時に自動で動き、アプリ内の **Update** ボタンも通常どおり使えます。データはユーザーフォルダ内の `JavisOS` フォルダにあり、アプリをアンインストールしてもこのフォルダは残ります。
 

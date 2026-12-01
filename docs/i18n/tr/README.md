@@ -255,7 +255,7 @@ flowchart LR
 >   ```
 >   curl -fsSL https://git.javisos.com/javis-os/raw/packaging/macos/get-javis.sh | bash
 >   ```
->   Bir dosya mı tercih ediyorsunuz? [JavisOS-macOS.dmg](https://git.javisos.com/dl/desktop/JavisOS-macOS.dmg) aynı uygulamayı kurar. Henüz bir Apple Geliştirici Kimliği ile imzalanmamıştır, bu nedenle macOS **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** altından izin verene kadar ilk açılışı engeller.
+>   Bir dosya mı tercih ediyorsunuz? [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip) aynı uygulamayı kurar. Henüz bir Apple Geliştirici Kimliği ile imzalanmamıştır, bu nedenle macOS **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** altından izin verene kadar ilk açılışı engeller.
 >
 > Adımlar: [QUICKSTART.en.md](../../../QUICKSTART.en.md).
 

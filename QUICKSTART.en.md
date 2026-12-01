@@ -15,7 +15,7 @@ Install Javis like any other app: download one file, open it, and you get a JAVI
   ```
   It downloads Javis, copies **JAVIS OS** into **Applications** and installs it right there in the Terminal window (it may ask you to set a Javis admin account and for your Mac password once). After that, open JAVIS OS from Launchpad.
 
-  Prefer a file? Download [JavisOS-macOS.dmg](https://git.javisos.com/dl/desktop/JavisOS-macOS.dmg), open it, drag **JAVIS OS** into **Applications**, then open it from Launchpad. It is not signed with an Apple Developer ID yet, so macOS blocks the first open: how to allow it is under "blocked" below.
+  Prefer a file? Download [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip), open it, drag **JAVIS OS** into **Applications**, then open it from Launchpad. It is not signed with an Apple Developer ID yet, so macOS blocks the first open: how to allow it is under "blocked" below.
 
 Clicking the icon opens Javis in its own window (no address bar), Javis starts with the computer, and the in-app **Update** button works as usual. Your data lives in the `JavisOS` folder in your user folder; uninstalling the app keeps that folder.
 
