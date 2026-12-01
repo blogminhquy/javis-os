@@ -69,11 +69,14 @@ def ten_tool(txt) -> str:
     return nhan_ngan(m.group(1)) if m else ""
 
 
-# Owner, issue #1893 (2026-11-27): the tool trail under every answer clutters a phone chat for someone who only logs a
-# meal. One switch for every owner chat channel (settings.chat.tool_trace, default on), read through this hook, which
-# main.py points at the settings. Customer-facing bots never show a trail, whatever the switch says.
+# Issue #1893 (2026-11-27): the tool trail under every answer clutters a phone chat for someone who only logs a meal.
+# One switch for every owner chat channel (settings.chat.tool_trace), read through this hook, which main.py points at
+# the settings. Customer-facing bots never show a trail, whatever the switch says.
+# 2026-12-01: OFF unless the owner turns it on. Owners kept finding the line under every phone answer after the switch
+# shipped default-on, and on Zalo the underscores in tool names turned into italics. The progress area of the web chat
+# still shows every tool; the trail is an opt-in for owners who want that on their phone too.
 def _trace_default() -> bool:
-    return True
+    return False
 
 
 trace_on = _trace_default
@@ -96,8 +99,8 @@ def with_trace(reply, tools, giay) -> str:
 def trace_wanted() -> bool:
     try:
         return bool(trace_on())
-    except Exception:  # noqa: BLE001 - a broken settings read keeps the default
-        return True
+    except Exception:  # noqa: BLE001 - a broken settings read keeps the default (off)
+        return False
 
 
 def dong_vet(tools, giay) -> str:
