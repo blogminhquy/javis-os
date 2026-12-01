@@ -49,7 +49,7 @@ check("Python packages are installed before Claude Code and Codex",
       pip_at < dockerfile.index("@anthropic-ai/claude-code@") and pip_at < dockerfile.index("@openai/codex@"))
 
 # The proxy copy of the Dockerfile.
-text, n = proxy_dockerfile.route_through_proxy(dockerfile, "http://127.0.0.1:1")
+text, n = proxy_dockerfile.route_through_proxy(dockerfile)
 runs = len(re.findall(r"^\s*RUN\s", dockerfile, re.M))
 check("every shell RUN step is routed through the proxy", n == runs and n > 0, (n, runs))
 strip = lambda t: [ln for ln in t.splitlines() if not re.match(r"^\s*RUN\s", ln)]
@@ -57,6 +57,9 @@ check("every other line is unchanged", strip(text) == strip(dockerfile))
 check("the proxy and its CA never reach ENV or ARG",
       not any(re.match(r"^\s*(ENV|ARG)\b.*(PROXY|ca\.pem)", ln, re.I) for ln in text.splitlines()))
 check("the CA is a secret mount that apt's own user can read", "id=proxyca,target=/run/proxy/ca.pem,mode=0444" in text)
+check("the proxy address is a secret file, never in the RUN text (it changes each session and would reset the cache)",
+      "id=proxyurl,target=/run/proxy/url" in text and 'HTTPS_PROXY="$(cat /run/proxy/url)"' in text
+      and "HTTPS_PROXY=http" not in text)
 
 # The publisher picks linux/amd64 out of docker save's nested index and skips the attestation manifest.
 with tempfile.TemporaryDirectory() as tmp:
