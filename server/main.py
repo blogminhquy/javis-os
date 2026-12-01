@@ -15325,13 +15325,43 @@ def _dm_feedback_prompt(brain, slug, conv_sid) -> str:
 
 
 def _agent_turn_system_prompt(brain, slug, conv_sid, channel="dashboard") -> str:
-    """System prompt của một lượt chat riêng với trợ lý (`agent:<slug>`): prompt trợ lý, khối phiên, và khối phản hồi
-    reaction gần đây của chủ cho ĐÚNG trợ lý này (T2), và bài học phạm vi chat riêng + chung (T3 phần L).
+    """System prompt của một lượt chat riêng với trợ lý (`agent:<slug>`): prompt trợ lý, khối project của cuộc (nếu
+    có), khối phiên, và khối phản hồi reaction gần đây của chủ cho ĐÚNG trợ lý này (T2), và bài học phạm vi chat
+    riêng + chung (T3 phần L).
 
     `channel` as in `_agent_chat_prompt`: the CLI agent turn (`_cli_agent_prompt`) uses this same composition."""
-    return (_agent_chat_prompt(brain, slug, channel, conv_sid) + _session_block(conv_sid)
+    return (_agent_chat_prompt(brain, slug, channel, conv_sid)
+            + _agent_project_block(slug, conv_sid)
+            + _session_block(conv_sid)
             + _dm_feedback_prompt(brain, slug, conv_sid)
             + _dm_lessons_prompt(brain, slug, conv_sid))
+
+
+def _agent_project_block(slug, conv_sid) -> str:
+    """The project of a private chat with an assistant, for its turn. "" when the chat is in no project.
+
+    2026-11-30 (owner: "đưa toàn bộ phần quản lý project ở bên khung trò chuyện vào khung lịch sử chat của 1 agent để
+    có trải nghiệm làm việc với 1 agent làm nhiều dự án"): the assistant's history column picks a project, and a chat
+    made there is born in it. The assistant keeps its own prompt (role, voice, memory, lessons); the project adds what
+    a chat of Javis in that project already gets: the owner's instructions, the attached documents, and what was learnt
+    about the project. The GitHub repos of the project already reach the chat (`_inherited_repos`)."""
+    if not conv_sid:
+        return ""
+    try:
+        pid = (get_store().get_session(conv_sid) or {}).get("project_id") or ""
+        p = get_store().get_project(pid) if pid else None
+    except Exception as e:  # noqa: BLE001 - a store hiccup only leaves the project out of this turn
+        print(f"[agent project] {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
+    if not p:
+        return ""
+    name = str(p.get("name") or "").strip()
+    head = (f"\n\n# Project of this chat: {name}\n"
+            f"The owner put this chat in their project \"{name}\". You stay yourself, with your own role and voice; the "
+            "project's instructions below are the owner's rules for this work and apply on top of your role. Facts, "
+            f"decisions and documents about the project go to the project (`javis_project` project=\"{pid}\"); "
+            f"`agent=\"{slug}\"` is only for documents you use across every project.")
+    return head + _project_block(pid) + _project_learned_block(pid)
 
 
 def _dm_lessons_prompt(brain, slug, conv_sid) -> str:
@@ -22511,6 +22541,7 @@ async def _chat_socket(ws):
                         # hồi, bài học phạm vi chat riêng + chung).
                         _legacy_prompts[_key] = (
                             _agent_chat_prompt(brain, _persona[1], conv_sid=conv_sid, skill_served=skill_served)
+                            + _agent_project_block(_persona[1], conv_sid)
                             + _session_block(conv_sid)
                             + _dm_feedback_prompt(brain, _persona[1], conv_sid)
                             + _dm_lessons_prompt(brain, _persona[1], conv_sid))
@@ -25344,10 +25375,31 @@ _KENH_CONG_SU_RE = re.compile(r"^(agent|workflow|coding):([^\s/\\:]+)$")
 
 
 @app.post("/sessions/new")
-def sessions_new(brain: str = Form("brain"), channel: str = Form("web")):
+def sessions_new(brain: str = Form("brain"), channel: str = Form("web"), project_id: str = Form("")):
     """Mở một phiên TRỐNG với kênh định trước. Trang Cộng sự gọi trước tin đầu tiên: kho phiên
     phải biết phiên này là chat với trợ lý/quy trình nào thì lượt đầu mới đi đúng đường.
-    Phiên chat thường vẫn mint id ở client như cũ; route này chỉ cho kênh cộng sự và coding."""
+    Phiên chat thường vẫn mint id ở client như cũ; route này chỉ cho kênh cộng sự và coding.
+
+    `project_id` (2026-11-30): the project picked in the history column of that assistant. The new chat is born in it,
+    so its first turn already gets the project's instructions, documents and GitHub repos. A project that is gone or
+    belongs to another brain is ignored: the chat opens outside any project instead of failing."""
+    made = _sessions_new(brain, channel)
+    if isinstance(made, JSONResponse):
+        return made
+    pid = (project_id or "").strip()
+    if pid:
+        try:
+            store = get_store()
+            p = store.get_project(pid)
+            if p and _brain_key(p.get("brain") or "brain") == _brain_key(brain):
+                store.set_project(made["id"], pid)
+        except Exception as e:  # noqa: BLE001 - the chat exists; only the project is left off
+            print(f"[sessions/new] project {pid[:12]}: {type(e).__name__}: {e}", file=sys.stderr)
+    return made
+
+
+def _sessions_new(brain: str, channel: str):
+    """Body of POST /sessions/new: {"id", "channel"} of the new chat, or the JSONResponse error."""
     ch = (channel or "").strip()
     m = _KENH_CONG_SU_RE.match(ch)
     if not m:
@@ -26168,13 +26220,20 @@ def sessions_set_project(session_id: str, project_id: str = Form(""),
 # Project = nhóm hội thoại người dùng tự gom. Xoá project chỉ GỠ NHÃN, không xoá hội thoại.
 # ============================================================
 @app.get("/projects")
-def projects_list(brain: str = Query(None), skip: str = Query("")):
+def projects_list(brain: str = Query(None), skip: str = Query(""), channel: str = Query(""), bots: int = Query(0)):
     """`ungrouped_unread`: unread chats in no project, the dot on "Chưa xếp nhóm" (2026-11-20). `skip`: chats still
-    running or open on screen, left out of every unread count (_unread_skip)."""
+    running or open on screen, left out of every unread count (_unread_skip).
+
+    `channel` / `bots` (2026-11-30, owner: "đưa toàn bộ phần quản lý project ... vào khung lịch sử chat của 1 agent"):
+    the counts of ONE history column on the Partners page, the same pair `GET /sessions` takes, so the number next to a
+    project is the number of that assistant's chats the column shows once it is picked."""
     store = get_store()
     ids = _unread_skip(skip)
-    return {"projects": store.list_projects(brain=brain, skip=ids),
-            "ungrouped_unread": store.count_unread(brain=_brain_keys(brain), project="none", skip=ids)}
+    ch = (channel or "").strip() or None
+    also = _agent_history_channels(brain, ch) if (ch and bots) else []
+    return {"projects": store.list_projects(brain=brain, skip=ids, channel=ch, also_channels=also),
+            "ungrouped_unread": store.count_unread(brain=_brain_keys(brain), project="none", skip=ids,
+                                                   channel=ch, also_channels=also)}
 
 
 @app.post("/projects")
@@ -33190,8 +33249,9 @@ def _cli_project(brain: str, session: str, project: str, agent=None):
     `project` is a project id or the exact name of one (case does not matter) of the RESOLVED
     brain, checked like `agent` (`_cli_agent`): a brain that does not exist is an error instead of
     the default brain, and a project of another brain is an error too, since its files and rules
-    belong there. Not with `agent`: an agent turn runs with the agent's own prompt, which carries
-    no project block, as an agent chat on the dashboard.
+    belong there. Not with `agent`: the CLI does not file an agent chat into a project. On the
+    dashboard the assistant's history column does (2026-11-30), and that chat's turns then carry
+    the project block (`_agent_project_block`) on every channel, the CLI included.
     """
     want = str(project or "").strip()
     if not want:

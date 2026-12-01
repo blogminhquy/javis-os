@@ -1518,9 +1518,9 @@ li.task-done > .dv-ttext { text-decoration: line-through; text-decoration-color:
 /* Điện thoại: nút đứng TRÊN HÀNG NHÃN (JS cắm vào .panel-acts hoặc .chatpage-bar), không
    còn là lớp dính trong khung cuộn - xem ngoại lệ ở đầu chat-marks.js. Ở đó khối bọc phải là
    một ô bình thường trên hàng, và nút không được định vị tuyệt đối nữa. */
-.panel-acts > #chatMarks, .chatpage-bar > #chatMarks {
+.panel-acts > #chatMarks, .chatpage-bar > #chatMarks, .ws-marks-host > #chatMarks {
   position: static; height: auto; width: auto; align-self: auto; display: inline-flex; }
-.panel-acts > #chatMarks .cm-nut, .chatpage-bar > #chatMarks .cm-nut {
+.panel-acts > #chatMarks .cm-nut, .chatpage-bar > #chatMarks .cm-nut, .ws-marks-host > #chatMarks .cm-nut {
   position: static; box-shadow: none; opacity: 1; padding: 3px 8px 3px 7px; font-size: 11px; }
 
 @media (max-width: 860px) {

@@ -153,7 +153,7 @@
   // đúng màu thương hiệu ở cả nền sáng lẫn nền tối.
   //
   // Vẽ tay theo mô tả của chủ repo (2026-08-08): Telegram là máy bay giấy TRẮNG trên nền
-  // XANH DƯƠNG; Zalo là chữ Z trên nền xanh dương, bọc trong khung bong bóng trò chuyện.
+  // XANH DƯƠNG. (Zalo từng là chữ Z vẽ tay trong bong bóng; từ 2026-11-30 là logo thật, xem mục zalo.)
   // Vẽ tay chứ không nhúng ảnh: SVG nội tuyến thì nét ở mọi độ phân giải, không thêm tệp
   // nhị phân vào repo, và không phải một lời gọi mạng nữa lúc vẽ lưới thẻ.
   var KENH = {
@@ -166,14 +166,15 @@
         '.17.5.5.58.87.2l1.9-1.85 3.55 2.62c.42.31.86.14.97-.4L19.6 6.2c.11-.55-.24-.8-.85-.6z"/>' +
         '<path fill="#c8e6f7" d="M9.55 13.75 16.5 8.3c.3-.24.6.1.35.4l-5.55 6.2-.12 2.55z"/>',
     },
+    // 2026-11-30 (owner, screenshot of the Chatbot channel picker: "logo zalo đúng logo đi em, nhìn bị lẫn lộn quá"):
+    // the hand-drawn white Z in a blue bubble read as one more Messenger bubble next to the real one. It is now the
+    // official Zalo mark (the "Zalo" word in its speech bubble). Then, same day: "zalo cắt cho nét vào đừng để nền trắng
+    // như vậy thiếu chuyên nghiệp": logos/zalo-mark.png is that mark cut out of the white ground of logos/zalo.png
+    // (white turned to transparency, edges kept smooth) and cropped tight, so it fills its box like Messenger's.
     zalo: {
       nhan: "Zalo",
       mau: "#0068FF",
-      than:
-        '<path fill="#0068FF" d="M12 2.6c-5.35 0-9.4 3.5-9.4 7.9 0 2.6 1.4 4.9 3.62 6.35' +
-        '-.16 1.2-.78 2.28-1.55 3.05-.33.33-.1.87.36.8 2-.28 3.46-1 4.4-1.63.8.17 1.66.26 2.57.26' +
-        ' 5.35 0 9.4-3.5 9.4-7.9S17.35 2.6 12 2.6z"/>' +
-        '<path fill="#fff" d="M8.5 7.9h7.05v1.6l-4.7 4.75h4.8v1.7H8.3v-1.6l4.7-4.75H8.5z"/>',
+      than: '<image href="/static/logos/zalo-mark.png" x="0" y="0" width="24" height="24" preserveAspectRatio="xMidYMid meet"/>',
     },
     // Slack (0.71.0): the four-colour pinwheel, drawn as four rounded bars.
     slack: {
