@@ -1,6 +1,9 @@
 name: Release
 
-# Every push to main: turn the changelog.d/ fragments into version numbers, then publish the image.
+# Every push to main: turn the changelog.d/ fragments into version numbers. Nothing is built here: the
+# Docker image and the desktop installers are built on the cloud machine and published at
+# git.javisos.com (docs/quy-uoc-dev.md, "Kiểm tra trước khi phát hành trên máy cloud"). Building them
+# on GitHub Actions for every release was the heavy load this repo moved away from (2026-12-01).
 #
 # Why: parallel Claude Code sessions each used to pick the next number inside their PR, and two of
 # them often took the same one (docs/quy-uoc-dev.md). Now a PR only adds changelog.d/<slug>.md and
@@ -10,22 +13,22 @@ name: Release
 # 1. A code PR with a fragment is merged. This run reads the NEWEST main, gives every fragment
 #    there its own version and commit (oldest first), and lands those commits through a short
 #    release PR that it merges at once (rebase, so each "x.y.z: title" commit stays on main).
-#    It does NOT publish: that code still carries the old VERSION.
-# 2. That merge is a new push to main, so this workflow runs again, finds no fragment and
-#    publishes the image from the release commit, which now carries the new VERSION.
+# 2. That merge is a new push to main, so this workflow runs again and finds no fragment.
+# 3. A cloud session builds the image from the release commit (tools/image/build.sh), so the image
+#    carries the new VERSION.
 #
 # - main is guarded by a ruleset (PR required, check `test`, code owner review). GITHUB_TOKEN can
 #   neither bypass it nor start a new run, so the release PR is opened and merged with the
 #   RELEASE_TOKEN secret: a fine-grained token of the repo owner with Contents and Pull requests
-#   read/write. Missing secret = the run goes red with that instruction, and still publishes like
-#   before; the fragments wait on main and the next run (or "Run workflow") releases them.
+#   read/write. Missing secret = the run goes red with that instruction; the fragments wait on main
+#   and the next run (or "Run workflow") releases them.
 # - Numbers still claimed in open PR titles (the old way, "0.460.0: ...") are skipped, so PRs in
 #   flight from before this change keep their number.
-# - A push without fragments (old-style PR that bumped VERSION by hand, docs) just publishes.
+# - A push without fragments (old-style PR that bumped VERSION by hand, docs) does nothing.
 on:
   push:
     branches: [main]
-    # Pure docs never change the image. CLAUDE.md is the system prompt baked into the image, so it
+    # Pure docs never make a release. CLAUDE.md is the system prompt baked into the image, so it
     # is NOT ignored.
     paths-ignore:
       - "README.md"
@@ -44,8 +47,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    outputs:
-      released: ${{ steps.number.outputs.released }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -106,23 +107,3 @@ jobs:
           done
           echo "::error::Could not merge the release PR after 5 tries"
           exit 1
-
-  publish:
-    needs: version
-    # Skip when this run just merged a release PR: that merge starts the run that publishes the
-    # new VERSION. Still publish when numbering failed (broken fragment, missing secret), exactly
-    # as before this workflow existed; the error stays red above. A version job that was replaced
-    # by a newer pending run is cancelled: that newer run publishes instead.
-    # It builds the NEWEST main, not this run's sha: runs can finish out of order, and an older
-    # sha published last would move `latest` back to an older VERSION.
-    if: ${{ !cancelled() && needs.version.result != 'cancelled' && needs.version.outputs.released == '' }}
-    concurrency:
-      group: release-publish
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/docker-publish.yml
-    with:
-      ref: main
-    secrets: inherit
