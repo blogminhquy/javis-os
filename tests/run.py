@@ -10,6 +10,7 @@
     python tests/run.py --py --plan 2    # in cách chia 2 nhóm rồi thoát, không chạy gì
     python tests/run.py --update-timings # chạy xong thì ghi thời gian đo được vào tests/test_timings.json
     python tests/run.py --timeout 1200   # file nào chạy quá 1200 giây thì dừng và tính là đỏ
+    python tests/run.py --jobs 4 --known tests/known_failures.json   # release check: only reds not listed there fail
 
 Vì sao có file này: CI quét thư mục bằng vòng lặp shell, nhưng trên máy Windows thì gõ lại
 vòng lặp đó mỗi lần rất phiền, và dễ chạy nhầm bằng python hệ thống (thiếu thư viện) thay vì
@@ -225,18 +226,20 @@ def chia_nhom(ten: list, so_nhom: int, giay: dict) -> list:
 def doc_tham_so(args: list) -> dict:
     """`--jobs 4` và `--jobs=4` đều được. Tham số không bắt đầu bằng `-` là bộ lọc tên như trước."""
     ts = {"ver": False, "js": False, "py": False, "jobs": 1, "shard": None, "plan": None, "timeout": None,
-          "update": False, "loc": []}
+          "update": False, "loc": [], "known": None}
     i = 0
     while i < len(args):
         a = args[i]
         ten, co_bang, gia_tri = a.partition("=")
-        if ten in ("--jobs", "--shard", "--plan", "--timeout"):
+        if ten in ("--jobs", "--shard", "--plan", "--timeout", "--known"):
             if not co_bang:
                 i += 1
                 if i >= len(args):
                     raise ValueError(f"{ten} cần một giá trị")
                 gia_tri = args[i]
-            if ten == "--shard":
+            if ten == "--known":
+                ts["known"] = gia_tri
+            elif ten == "--shard":
                 so, _, tong = gia_tri.partition("/")
                 ts["shard"] = (int(so), int(tong))
                 if not 1 <= ts["shard"][0] <= ts["shard"][1]:
@@ -259,15 +262,35 @@ def doc_tham_so(args: list) -> dict:
     return ts
 
 
+def read_known(path) -> dict:
+    """{test file: reason} from a known-failures file (see tests/known_failures.json)."""
+    doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    return {str(k): str(v) for k, v in (doc.get("failures") or {}).items()}
+
+
+def split_known(reds, ran, known) -> tuple:
+    """(new reds, known reds, listed files that ran green): only the first and the last make a run fail."""
+    new = [t for t in reds if t not in known]
+    expected = [t for t in reds if t in known]
+    green_again = [t for t in ran if t in known and t not in reds]
+    return new, expected, green_again
+
+
 def main() -> int:
     try:
         ts = doc_tham_so(sys.argv[1:])
-    except ValueError as e:
+        known = read_known(ts["known"]) if ts["known"] else None
+    except (ValueError, OSError) as e:
         print(f"Lỗi tham số: {e}")
         return 2
     ver, chi_js, chi_py, loc = ts["ver"], ts["js"], ts["py"], ts["loc"]
 
     py = trinh_thong_dich()
+    # The release check must run what CI runs: the Adaptive Runtime tests need pytest, which is not an app dependency.
+    # Without it they fail by the dozen for nothing, so stop and say what to install instead.
+    if known is not None and subprocess.run([py, "-c", "import pytest"], capture_output=True).returncode != 0:
+        print(f"The release check needs pytest, as CI installs it: {py} -m pip install pytest")
+        return 2
     node = shutil.which("node")
     # Chốt trung tâm (review T3 J P2-2): MỌI test chạy qua đây đều không dựng được engine phán xử hay lượt học thật, kể cả
     # test không nạp tests/python/_paths.py. `agent_judge.Judge` từ chối mọi hàm hỏi model chưa đánh dấu là engine giả.
@@ -426,6 +449,20 @@ def main() -> int:
                 fh.write(f"- ĐỎ `{t}`\n")
             for t in cuu:
                 fh.write(f"- Xanh khi chạy một mình, đỏ khi chạy chung: `{t}`\n")
+    if known is not None:
+        # Release check (0.686.1): reds with a written reason outside the code are named but do not block; any other red,
+        # or a listed file that passes again, does.
+        new, expected, green_again = split_known(do, [n for _, n in viec], known)
+        for t in expected:
+            ra(f"known red: {t} ({known[t]})")
+        for t in green_again:
+            ra(f"listed as known but green now, remove it from {ts['known']}: {t}")
+        if new or green_again:
+            ra("RELEASE CHECK: NOT OK" + (": new reds " + ", ".join(new) if new else ""))
+            ra("Rerun one to see why:  python tests/run.py <name> -v")
+            return 1
+        ra(f"RELEASE CHECK: OK ({len(expected)} known reds, listed above)")
+        return 0
     if do:
         ra("ĐỎ: " + ", ".join(do))
         ra("Chạy lại một cái để xem chi tiết:  python tests/run.py <tên> -v")

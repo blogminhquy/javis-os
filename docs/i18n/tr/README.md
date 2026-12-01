@@ -15,7 +15,7 @@ Javis OS; **Claude, ChatGPT, Gemini, Grok** ve seçtiğiniz modelleri kendi maki
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](../../../LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/blogminhquy/javis-os?color=f97316)](https://github.com/blogminhquy/javis-os/commits/main)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white)](../../../requirements.txt)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?logo=docker&logoColor=white)](https://github.com/blogminhquy/javis-os/pkgs/container/javis-os)
+[![Docker](https://img.shields.io/badge/docker-git.javisos.com-2496ed?logo=docker&logoColor=white)](https://git.javisos.com/)
 [![MCP](https://img.shields.io/badge/tools-Model%20Context%20Protocol-8b5cf6)](https://modelcontextprotocol.io)
 
 <!-- flags:start -->
@@ -55,9 +55,9 @@ Javis OS; **Claude, ChatGPT, Gemini, Grok** ve seçtiğiniz modelleri kendi maki
 
 | Makine | Tek komut her şeyi kurar |
 |---|---|
-| **Linux / macOS** | `git clone https://github.com/blogminhquy/javis-os.git javis && cd javis && chmod +x install.sh && ./install.sh` |
-| **Windows** | `git clone https://github.com/blogminhquy/javis-os.git javis; cd javis; powershell -ExecutionPolicy Bypass -File install.ps1` |
-| **Docker** | `curl -fsSLO https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.yml && docker compose up -d` |
+| **Linux / macOS** | `git clone https://git.javisos.com/javis-os.git javis && cd javis && chmod +x install.sh && ./install.sh` |
+| **Windows** | `git clone https://git.javisos.com/javis-os.git javis; cd javis; powershell -ExecutionPolicy Bypass -File install.ps1` |
+| **Docker** | `curl -fsSLO https://git.javisos.com/javis-os/raw/docker-compose.yml && docker compose up -d` |
 
 Ardından **http://localhost:7777** adresini açın. Kurucu; Python'ı, dört abonelik CLI beynini (`claude`, `codex`, `agy`, `grok`) ve bir `.env` dosyasını kurar, ardından sunucuyu başlatır. Her beyine **panonun Models sayfasından** giriş yaparsınız; artık komut yazmanız gerekmez.
 
@@ -151,7 +151,7 @@ Bunun size kazandırdıkları:
 Her beyin bağlı MCP sunucularınızı çağırabilir, beyni okuyup yazabilir, becerileri çalıştırabilir, Kanban işlerini kuyruğa alabilir ve ajanlar, iş akışları, döngüler ve hatırlatıcılar oluşturabilir. CLI motorları ek olarak **kabuk komutları** çalıştırır, **web'i getirip arar** ve **paralel alt ajanlar başlatır**.
 
 > [!WARNING]
-> **Bir aboneliğin arka plan işi yürütmesine izin vermeden önce bir not.** Anthropic, Claude Pro/Ultra planlarını Claude Code'un **olağan kişisel kullanımı** ile sınırlandırır. Sürekli arka plan yürütme (döngüler, hatırlatıcılar, Kanban işleri, sohbet botları), bir VPS üzerinde çalıştırma veya birden fazla kişinin tek bir hesabı paylaşması bu kapsamın dışındadır; bu nedenle Javis'te şu ana kadar bildirilmiş bir vaka olmasa da hesabın **kilitlenmesi** riski vardır. Başınıza gelirse lütfen [Issues](https://github.com/blogminhquy/javis-os/issues/new/choose) üzerinden geliştiriciye bildirin. Javis giriş token'ınızı asla okumaz: gerçek `claude` ikili dosyasını çalıştırır, ancak bu 7/24 arka plan kullanımını meşru kılmaz. Güvende kalmak için Models sayfasında Claude Code'u bir **API anahtarı** üzerinde çalışacak şekilde ayarlayın veya **arka plan işi modelini** başka bir sağlayıcıya yönlendirin. Aynı uyarı xAI planı için de geçerlidir. Bkz. `server/claude_auth.py`.
+> **Bir aboneliğin arka plan işi yürütmesine izin vermeden önce bir not.** Anthropic, Claude Pro/Ultra planlarını Claude Code'un **olağan kişisel kullanımı** ile sınırlandırır. Sürekli arka plan yürütme (döngüler, hatırlatıcılar, Kanban işleri, sohbet botları), bir VPS üzerinde çalıştırma veya birden fazla kişinin tek bir hesabı paylaşması bu kapsamın dışındadır; bu nedenle Javis'te şu ana kadar bildirilmiş bir vaka olmasa da hesabın **kilitlenmesi** riski vardır. Başınıza gelirse lütfen [Issues](https://git.javisos.com/javis-os/issues/new) üzerinden geliştiriciye bildirin. Javis giriş token'ınızı asla okumaz: gerçek `claude` ikili dosyasını çalıştırır, ancak bu 7/24 arka plan kullanımını meşru kılmaz. Güvende kalmak için Models sayfasında Claude Code'u bir **API anahtarı** üzerinde çalışacak şekilde ayarlayın veya **arka plan işi modelini** başka bir sağlayıcıya yönlendirin. Aynı uyarı xAI planı için de geçerlidir. Bkz. `server/claude_auth.py`.
 
 ---
 
@@ -250,12 +250,12 @@ flowchart LR
 
 > 💻 **Kendi Windows veya Mac bilgisayarınızda mı?** Javis herhangi bir uygulama gibi kurulur: eksik olanları (Git, Python, Node, yapay zekâ beyinleri) kontrol eder, kurar ve tıklanacak bir JAVIS OS simgesi bırakır.
 >
-> - **Windows 10/11:** [JavisOS-Setup.exe](https://github.com/blogminhquy/javis-os/releases/download/desktop/JavisOS-Setup.exe) dosyasını indirin ve açın.
+> - **Windows 10/11:** [JavisOS-Setup.exe](https://git.javisos.com/dl/desktop/JavisOS-Setup.exe) dosyasını indirin ve açın.
 > - **macOS 11+:** **Terminal**'i açın (Launchpad, Terminal yazın), bu satırı yapıştırın ve Enter'a basın. Bu şekilde kurulduğunda macOS hiçbir uyarı göstermez:
 >   ```
->   curl -fsSL https://raw.githubusercontent.com/blogminhquy/javis-os/main/packaging/macos/get-javis.sh | bash
+>   curl -fsSL https://git.javisos.com/javis-os/raw/packaging/macos/get-javis.sh | bash
 >   ```
->   Bir dosya mı tercih ediyorsunuz? [JavisOS-macOS.dmg](https://github.com/blogminhquy/javis-os/releases/download/desktop/JavisOS-macOS.dmg) aynı uygulamayı kurar. Henüz bir Apple Geliştirici Kimliği ile imzalanmamıştır, bu nedenle macOS **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** altından izin verene kadar ilk açılışı engeller.
+>   Bir dosya mı tercih ediyorsunuz? [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip) aynı uygulamayı kurar. Henüz bir Apple Geliştirici Kimliği ile imzalanmamıştır, bu nedenle macOS **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** altından izin verene kadar ilk açılışı engeller.
 >
 > Adımlar: [QUICKSTART.en.md](../../../QUICKSTART.en.md).
 
@@ -267,7 +267,7 @@ flowchart LR
 Hostinger VPS → **Docker Manager → Compose → URL** → Hostinger dosyasını yapıştırın ve **Deploy** düğmesine basın:
 
 ```
-https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
+https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
 ```
 
 **Environment** kutusu yalnızca üç alan gerektirir: `DOMAIN_NAME`, `JAVIS_ADMIN_USER`, `JAVIS_ADMIN_PASSWORD`, ayrıca isteğe bağlı bir `JAVIS_AUTO_UPDATE` (`true` olarak ayarlayın, Javis kendini günlük olarak güncellesin).
@@ -295,7 +295,7 @@ Ayrıntılar ve sorun giderme: [DEPLOY.en.md](../../../DEPLOY.en.md).
 ```bash
 # Docker gerekir (yok mu?  curl -fsSL https://get.docker.com | sh)
 mkdir javis && cd javis
-curl -fsSLO https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.yml
+curl -fsSLO https://git.javisos.com/javis-os/raw/docker-compose.yml
 
 docker compose run --rm javis claude auth login --claudeai   # Claude'a bir kez giriş yapın (isteğe bağlı)
 docker compose up -d                                          # imajı çekin ve çalıştırın
@@ -311,7 +311,7 @@ Alan adı olmadan uzaktan erişim: `docker compose --profile tunnel up -d`, ard�
 <summary><b>Seçenek 3: Linux veya macOS, Docker yok</b></summary>
 
 ```bash
-git clone https://github.com/blogminhquy/javis-os.git javis && cd javis
+git clone https://git.javisos.com/javis-os.git javis && cd javis
 chmod +x install.sh && ./install.sh
 ```
 
@@ -325,7 +325,7 @@ Betik Python'ı, Node'u ve CLI beyinlerini kurar, bir venv oluşturur, açılı�
 <summary><b>Seçenek 4: Windows (kişisel makine)</b></summary>
 
 ```powershell
-git clone https://github.com/blogminhquy/javis-os.git javis; cd javis
+git clone https://git.javisos.com/javis-os.git javis; cd javis
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
@@ -489,7 +489,7 @@ Hata bildirimleri, fikirler, çeviriler ve pull request'lerin tümü İngilizce 
 | [ARCHITECTURE.md](../../../ARCHITECTURE.md) | Parçaların nasıl bir araya geldiği ve sunucu modüllerinin haritası |
 | [docs/dev/GLOSSARY.md](../../../docs/dev/GLOSSARY.md) | Kod tabanı Vietnamca yazılmıştır: `nhac_hen` (hatırlatıcı) gibi adları çözer |
 | [docs/dev/adding-a-language.md](../../../docs/dev/adding-a-language.md) | Adım adım Javis'i kendi dilinize çevirme |
-| [Issue templates](https://github.com/blogminhquy/javis-os/issues/new/choose) | Hata bildirimi, özellik isteği, çeviri teklifi |
+| [Issue templates](https://git.javisos.com/javis-os/issues/new) | Hata bildirimi, özellik isteği, çeviri teklifi |
 
 Lütfen [Davranış Kurallarına](../../../CODE_OF_CONDUCT.md) uyun ve güvenlik sorunlarını [SECURITY.md](../../../SECURITY.md) dosyasında açıklandığı şekilde gizli olarak bildirin.
 

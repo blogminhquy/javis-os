@@ -15,7 +15,7 @@ Javis OS は **Claude、ChatGPT、Gemini、Grok** やあなたが選んだモデ
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](../../../LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/blogminhquy/javis-os?color=f97316)](https://github.com/blogminhquy/javis-os/commits/main)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white)](../../../requirements.txt)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?logo=docker&logoColor=white)](https://github.com/blogminhquy/javis-os/pkgs/container/javis-os)
+[![Docker](https://img.shields.io/badge/docker-git.javisos.com-2496ed?logo=docker&logoColor=white)](https://git.javisos.com/)
 [![MCP](https://img.shields.io/badge/tools-Model%20Context%20Protocol-8b5cf6)](https://modelcontextprotocol.io)
 
 <!-- flags:start -->
@@ -57,9 +57,9 @@ Javis OS は **Claude、ChatGPT、Gemini、Grok** やあなたが選んだモデ
 
 | マシン | コマンドひとつで全部インストール |
 |---|---|
-| **Linux / macOS** | `git clone https://github.com/blogminhquy/javis-os.git javis && cd javis && chmod +x install.sh && ./install.sh` |
-| **Windows** | `git clone https://github.com/blogminhquy/javis-os.git javis; cd javis; powershell -ExecutionPolicy Bypass -File install.ps1` |
-| **Docker** | `curl -fsSLO https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.yml && docker compose up -d` |
+| **Linux / macOS** | `git clone https://git.javisos.com/javis-os.git javis && cd javis && chmod +x install.sh && ./install.sh` |
+| **Windows** | `git clone https://git.javisos.com/javis-os.git javis; cd javis; powershell -ExecutionPolicy Bypass -File install.ps1` |
+| **Docker** | `curl -fsSLO https://git.javisos.com/javis-os/raw/docker-compose.yml && docker compose up -d` |
 
 あとは **http://localhost:7777** を開くだけです。インストーラーは Python、サブスクリプションで動く 4 つの CLI 頭脳（`claude`、`codex`、`agy`、`grok`）と `.env` をセットアップし、サーバーを起動します。各頭脳へのサインインは **ダッシュボードの Models ページ** で行えるので、もうコマンドを打つ必要はありません。
 
@@ -152,7 +152,7 @@ Javis では、モデルは交換できる部品にすぎません。あなた�
 どの頭脳も、接続済みの MCP サーバーを呼び出し、Brain を読み書きし、Skill を実行し、Kanban の作業をキューに積み、Agent、Workflow、Loop、リマインダーを作成できます。CLI エンジンはそれに加えて **シェルコマンドの実行**、**Web の取得と検索**、**並列サブエージェントの起動** ができます。
 
 > [!WARNING]
-> **サブスクリプションにバックグラウンド作業をさせる前の注意点。** Anthropic は Claude Pro/Max の対象を、Claude Code の **通常の個人利用** に限定しています。継続的なバックグラウンド実行（Loop、リマインダー、Kanban ジョブ、チャットボット）、VPS 上での実行、複数人での 1 アカウント共有はいずれもその範囲外のため、**アカウントがロックされる** リスクがあります。ただし、これまで Javis で確認された事例はありません。万一起きた場合は [Issues](https://github.com/blogminhquy/javis-os/issues/new/choose) から開発者にお知らせください。Javis はあなたのログイントークンを読み取りません。本物の `claude` バイナリを実行しますが、だからといって 24 時間体制のバックグラウンド利用が正当になるわけではありません。安全を期すなら、Models ページで Claude Code を **API キー** で動かすよう設定するか、**バックグラウンド作業用モデル** を別のプロバイダーに向けてください。xAI のプランにも同じ注意が当てはまります。`server/claude_auth.py` を参照してください。
+> **サブスクリプションにバックグラウンド作業をさせる前の注意点。** Anthropic は Claude Pro/Max の対象を、Claude Code の **通常の個人利用** に限定しています。継続的なバックグラウンド実行（Loop、リマインダー、Kanban ジョブ、チャットボット）、VPS 上での実行、複数人での 1 アカウント共有はいずれもその範囲外のため、**アカウントがロックされる** リスクがあります。ただし、これまで Javis で確認された事例はありません。万一起きた場合は [Issues](https://git.javisos.com/javis-os/issues/new) から開発者にお知らせください。Javis はあなたのログイントークンを読み取りません。本物の `claude` バイナリを実行しますが、だからといって 24 時間体制のバックグラウンド利用が正当になるわけではありません。安全を期すなら、Models ページで Claude Code を **API キー** で動かすよう設定するか、**バックグラウンド作業用モデル** を別のプロバイダーに向けてください。xAI のプランにも同じ注意が当てはまります。`server/claude_auth.py` を参照してください。
 
 ---
 
@@ -255,7 +255,7 @@ flowchart LR
 Hostinger VPS → **Docker Manager → Compose → URL** → Hostinger 用のファイルを貼り付けて **Deploy** を押します。
 
 ```
-https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
+https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
 ```
 
 **Environment** 欄に必要なのは `DOMAIN_NAME`、`JAVIS_ADMIN_USER`、`JAVIS_ADMIN_PASSWORD` の 3 項目だけです。任意で `JAVIS_AUTO_UPDATE` も指定できます（`true` にすると Javis が毎日自動でアップデートします）。
@@ -283,7 +283,7 @@ Hostinger の Traefik が HTTPS 証明書を発行できるよう、`DOMAIN_NAME
 ```bash
 # Docker required (don't have it?  curl -fsSL https://get.docker.com | sh)
 mkdir javis && cd javis
-curl -fsSLO https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.yml
+curl -fsSLO https://git.javisos.com/javis-os/raw/docker-compose.yml
 
 docker compose run --rm javis claude auth login --claudeai   # sign in to Claude once (optional)
 docker compose up -d                                          # pull the image and run
@@ -299,7 +299,7 @@ docker compose up -d                                          # pull the image a
 <summary><b>方法 3：Linux または macOS、Docker なし</b></summary>
 
 ```bash
-git clone https://github.com/blogminhquy/javis-os.git javis && cd javis
+git clone https://git.javisos.com/javis-os.git javis && cd javis
 chmod +x install.sh && ./install.sh
 ```
 
@@ -313,7 +313,7 @@ chmod +x install.sh && ./install.sh
 <summary><b>方法 4：Windows（個人のマシン）</b></summary>
 
 ```powershell
-git clone https://github.com/blogminhquy/javis-os.git javis; cd javis
+git clone https://git.javisos.com/javis-os.git javis; cd javis
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
@@ -476,7 +476,7 @@ javis-os/
 | [ARCHITECTURE.md](../../../ARCHITECTURE.md) | 各部品の組み合わさり方と、サーバーモジュールの地図 |
 | [docs/dev/GLOSSARY.md](../../../docs/dev/GLOSSARY.md) | コードベースはベトナム語で書かれています。`nhac_hen`（リマインダー）のような名前をここで読み解けます |
 | [docs/dev/adding-a-language.md](../../../docs/dev/adding-a-language.md) | Javis をあなたの言語に翻訳する手順を、一歩ずつ解説 |
-| [Issue テンプレート](https://github.com/blogminhquy/javis-os/issues/new/choose) | バグ報告、機能リクエスト、翻訳の申し出 |
+| [Issue テンプレート](https://git.javisos.com/javis-os/issues/new) | バグ報告、機能リクエスト、翻訳の申し出 |
 
 [行動規範](../../../CODE_OF_CONDUCT.md) を守ってください。また、セキュリティ上の問題は [SECURITY.md](../../../SECURITY.md) の説明に従って非公開で報告してください。
 

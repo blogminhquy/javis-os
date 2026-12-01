@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-# JAVIS OS.app (the one inside JavisOS-macOS.dmg) - what a double-click runs.
+# JAVIS OS.app (the one inside JavisOS-macOS.zip, or a .dmg built on a Mac) - what a double-click runs.
 #
 # First run (no Javis in ~/JavisOS yet): opens Terminal on bootstrap.sh, which checks the Mac,
 # installs what is missing and starts Javis. Terminal on purpose: the first install takes

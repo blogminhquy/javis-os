@@ -8,7 +8,7 @@
 #
 # HOW TO USE
 #   1) Docker Manager > Compose > URL > paste:
-#      https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
+#      https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
 #   2) Environment box, four useful fields: DOMAIN_NAME, JAVIS_ADMIN_USER, JAVIS_ADMIN_PASSWORD,
 #      JAVIS_AUTO_UPDATE (true = Javis updates itself daily; empty = "Update now" in the app).
 #      DOMAIN_NAME, to get HTTPS:
@@ -36,7 +36,7 @@
 # ============================================================================
 services:
   javis:
-    image: ghcr.io/blogminhquy/javis-os:latest
+    image: git.javisos.com/javis-os:latest
     # Container, Traefik router and service are all named after JAVIS_NAME (empty = "javis").
     # A second instance on the same VPS needs another name, e.g. javis-shop.
     container_name: ${JAVIS_NAME:-javis}
@@ -59,10 +59,10 @@ services:
       - "${DOMAIN_NAME:+127.0.0.1:}${JAVIS_HOST_PORT:-7777}:7777"
     labels:
       # Guide links shown in Docker Manager.
-      - org.opencontainers.image.documentation=https://github.com/blogminhquy/javis-os/blob/main/docs/README.md
-      - org.opencontainers.image.source=https://github.com/blogminhquy/javis-os
-      - com.hostinger.documentation=https://github.com/blogminhquy/javis-os/blob/main/docs/README.md
-      - com.hostinger.quickstart=https://github.com/blogminhquy/javis-os/blob/main/QUICKSTART.md
+      - org.opencontainers.image.documentation=https://git.javisos.com/javis-os/blob/docs/README.md
+      - org.opencontainers.image.source=https://git.javisos.com/javis-os
+      - com.hostinger.documentation=https://git.javisos.com/javis-os/blob/docs/README.md
+      - com.hostinger.quickstart=https://git.javisos.com/javis-os/blob/QUICKSTART.md
       # Router and service carry the instance name: Traefik router names are machine-wide. With
       # DOMAIN_NAME empty the two labels below are empty, so Traefik skips the container and hPanel's
       # Open button falls back to http://<ip>:7777 instead of localhost.

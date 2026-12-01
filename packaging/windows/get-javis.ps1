@@ -1,7 +1,7 @@
 # ============================================================
 # JAVIS OS - one-line install for Windows, no red SmartScreen screen
 #
-#   irm https://raw.githubusercontent.com/blogminhquy/javis-os/main/packaging/windows/get-javis.ps1 | iex
+#   irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
 #
 # Downloads the same JavisOS-Setup.exe the website links to and opens its wizard.
 # Why this avoids "Windows protected your PC": SmartScreen checks files the BROWSER saved
@@ -17,7 +17,7 @@
   $ErrorActionPreference = "Stop"
   $ProgressPreference = "SilentlyContinue"   # the PS 5.1 progress bar makes downloads 10x slower
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-  $url = "https://github.com/blogminhquy/javis-os/releases/download/desktop/JavisOS-Setup.exe"
+  $url = "https://git.javisos.com/dl/desktop/JavisOS-Setup.exe"
   $out = Join-Path $env:TEMP "JavisOS-Setup.exe"
   Write-Host ""
   Write-Host "  JAVIS OS: dang tai bo cai... (downloading the installer)" -ForegroundColor Cyan

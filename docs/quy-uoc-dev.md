@@ -310,3 +310,17 @@ Repo mở cho người đóng góp quốc tế, nên phần NGƯỜI NGOÀI Đ�
   được nhận riêng: nó hiện cho trình duyệt thứ tiếng đó và có trong ô chọn ngôn ngữ, còn server lưu
   `ui_lang` là tiếng Anh (`uiLangForServer` trong console.js) để Telegram, việc nền, giọng đọc ra
   tiếng Anh thay vì rơi về tiếng Việt.
+
+## Kiểm tra trước khi phát hành trên máy cloud (từ 0.686.1)
+
+GitHub Actions không còn là chốt bắt buộc: bản mới được kiểm ngay trong phiên Claude Code trên cloud rồi phát hành.
+
+1. Môi trường cloud có kịch bản khởi động: lấy mã từ `git.javisos.com` khi chưa có, và tạo `javis-os/.venv` Python 3.12
+   (giống CI) với `requirements.txt` cộng `pytest` (CI cài riêng, không phải gói của app). `tests/run.py` tự dùng `.venv`
+   đó, và lệnh kiểm dừng ngay nếu thiếu `pytest`.
+2. Kiểm: `python tests/run.py --jobs 4 --known tests/known_failures.json`. Dòng cuối `RELEASE CHECK: OK` là phát hành được.
+3. `tests/known_failures.json` chỉ ghi test đỏ vì lý do nằm ngoài mã, mỗi dòng kèm lý do. Test đỏ mới, hoặc test trong
+   danh sách đã xanh lại, đều làm lệnh đỏ, nên danh sách không che được lỗi mới và không nằm đó mãi.
+4. Đang sửa thì chỉ chạy test liên quan (`python tests/run.py <từ khoá>`); cả bộ chạy một lần trước khi phát hành.
+5. Phát hành: `python tools/release.py apply --commit`, đẩy lên main, rồi build và đẩy image:
+   `PROXY_CA=/root/.ccr/ca-bundle.crt JAVIS_PUSH_TOKEN_FILE=<file khoá> tools/image/build.sh` (bật Docker trước bằng `dockerd &`).

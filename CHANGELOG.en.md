@@ -8,6 +8,37 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.686.4] - 2026-12-01
+### Improved
+- **Docker updates are light again:** a new image reuses the layers of the previous one, so an update downloads only what changed (usually a few tens of MB) instead of almost 1 GB.
+
+## [0.686.3] - 2026-12-01
+### Fixed
+- **The A.I. reply button reads the whole chat.** When you or the bot wrote after the customer's last message, the draft continues from the newest message instead of answering an old customer message as if it had just arrived.
+- **Dropping a draft keeps its order.** The order you typed for the A.I. goes back into the composer (when it is empty), ready to adjust and ask again.
+- **The tool trail under answers is off by default.** Telegram, Zalo, Discord, Slack and your other chat channels no longer show the line naming the tools used under each message unless you turn it back on in the Channels page.
+
+## [0.686.2] - 2026-12-01
+### Fixed
+- **The desktop installer downloads work again.** The Windows (`JavisOS-Setup.exe`) and Mac files now live on Cloudflare at `git.javisos.com/dl/desktop/`, no longer gone with GitHub. The installers fetch Javis from `git.javisos.com`.
+- **The Mac download is a `.zip`** instead of a `.dmg`: download it, open it and drag **JAVIS OS** into **Applications**. The one-line Mac install reads the new file; old `.dmg` links lead to the `.zip`.
+
+## [0.686.1] - 2026-12-01
+### Improved
+- **Each new version is fully checked in the cloud session before it ships**, with no wait for GitHub, so releases come out faster. Tests that fail for a reason outside the code have their own list with the reason; a new failure still blocks the release.
+
+## [0.686.0] - 2026-12-01
+### Improved
+- **The official Docker image is now `git.javisos.com/javis-os:latest`**, stored on Cloudflare, replacing ghcr.io, which went with the GitHub account. Docker machines change the compose file's `image:` line once; after that the Update button works as before.
+- **Each new version downloads less:** the Python packages sit below Claude Code and Codex, so a new CLI version no longer re-downloads about 600 MB of packages.
+- **The Update button on Docker explains the wait better** when a version is out but its image is not built yet: images are built in batches, usually within the day.
+
+## [0.685.0] - 2026-12-01
+### Improved
+- **Javis reads its code, updates, the add-on store and the Zalo package through one address of its own: git.javisos.com.** Behind it sit GitHub, GitLab and a Cloudflare copy, so Javis still updates and installs packs when one of them is down or locks the account.
+- **The Update button moves to the new code history by itself** when the machine has no code changes of its own. With local commits, Javis stops, keeps them and explains how to move by hand.
+- **Guide, issue and install links** in the app and the docs point to git.javisos.com.
+
 ## [0.684.0] - 2026-12-01
 ### Added
 - **The add-account form of a Store pack channel has an Open Connections button** beside the list of accounts already connected on the Connections page, like the personal Zalo card. A missing account is connected there once instead of pasting its key again.

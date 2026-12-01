@@ -10,7 +10,7 @@ Tham gia là đồng ý theo [Quy tắc ứng xử](../../../CODE_OF_CONDUCT.md)
 
 ## Góp sức theo cách nào
 
-- **Báo lỗi** hoặc **đề xuất tính năng**: mở [Issue](https://github.com/blogminhquy/javis-os/issues/new/choose) theo mẫu có sẵn.
+- **Báo lỗi** hoặc **đề xuất tính năng**: mở [Issue](https://git.javisos.com/javis-os/issues/new) theo mẫu có sẵn.
 - **Dịch** giao diện, tài liệu hoặc kho Kết nối sang thứ tiếng của bạn (xem mục [Dịch thuật](#dịch-thuật)).
 - **Thêm kết nối** vào kho Kết nối, một **plugin** (tool Python mọi bộ não gọi được) hay một **skill** (bí quyết viết trong file markdown).
 - **Sửa code.** Đọc [ARCHITECTURE.md](../../../ARCHITECTURE.md) trước (tiếng Anh). Người nước ngoài dùng [docs/dev/GLOSSARY.md](../../dev/GLOSSARY.md) để đọc tên hàm tiếng Việt.

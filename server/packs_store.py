@@ -52,8 +52,12 @@ FORMAT_VERSION = 1
 #
 # Tách repo còn mở được đường đóng góp: người lạ gửi Pull Request vào kho, chủ kho đọc mã rồi mới
 # trộn - mà không ai phải có quyền ghi vào mã nguồn Javis.
-STORE_MAC_DINH = ("https://raw.githubusercontent.com/blogminhquy/javis-store/"
-                  "main/index.json")
+#
+# Read through git.javisos.com (0.685.0): Javis's own address, backed by GitHub, then GitLab, then a Cloudflare R2
+# copy, so the store still opens when one provider is down or locks the account.
+STORE_MAC_DINH = "https://git.javisos.com/javis-store/raw/index.json"
+# Earlier defaults. A machine that saved one of these in Settings still gets the default store, not a dead GitHub URL.
+LEGACY_STORE_URLS = ("https://raw.githubusercontent.com/blogminhquy/javis-store/main/index.json",)
 
 # Loại năng lực một mục trong kho mang lại. Đây là thứ chia lưới thành các tab "Trợ lý /
 # Kỹ năng / Quy trình / Công cụ", nên nó là trường quan trọng nhất về mặt trưng bày.
@@ -177,7 +181,7 @@ def url_kho() -> str:
     try:
         import config as cfgmod
         u = ((cfgmod.read_settings().get("packs") or {}).get("store_url") or "").strip()
-        return u or STORE_MAC_DINH
+        return STORE_MAC_DINH if (not u or u in LEGACY_STORE_URLS) else u
     except Exception:
         return STORE_MAC_DINH
 

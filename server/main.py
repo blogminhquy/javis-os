@@ -19335,7 +19335,9 @@ async def config():
 # ============================================
 # Phiên bản + cập nhật trong UI
 # ============================================
-GITHUB_REPO = "blogminhquy/javis-os"
+# Release files (VERSION, CHANGELOG, ANNOUNCEMENTS) come from git.javisos.com, which serves the main branch from
+# GitHub, GitLab or the Cloudflare R2 copy, whichever answers first (0.685.0).
+RELEASE_RAW = "https://git.javisos.com/javis-os/raw"
 _UPDATE_TASKS = set()   # giữ ref mạnh cho asyncio.create_task (tránh GC nuốt mất task)
 
 
@@ -19440,7 +19442,7 @@ async def _latest_remote_version(cur: str = ""):
     latest, err = None, None
     try:
         import httpx
-        url = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/VERSION"
+        url = f"{RELEASE_RAW}/VERSION"
         async with httpx.AsyncClient(timeout=8) as client:
             r = await client.get(url)
             if r.status_code == 200:
@@ -19532,23 +19534,19 @@ def _git_head(root: str) -> str:
 
 
 async def _docker_image_published(version: str):
-    """Image `ghcr.io/<repo>:<version>` đã lên GHCR chưa: True/False, None = không hỏi được.
+    """Is the image `<official image>:<version>` published yet: True/False, None = could not ask.
 
-    VERSION trên nhánh main đổi NGAY lúc gộp PR, còn image Docker đóng gói xong sau đó 2 đến 5 phút.
-    Bấm Cập nhật ngay trong khoảng đó thì Watchtower kéo `latest` vẫn là bản cũ, không thay gì, và
-    nút kẹt "Đang cập nhật rồi" 15 phút (chủ dự án gặp 02/10 với 0.65.26). Hỏi kho ẩn danh (gói
-    công khai), không cần token; lỗi mạng thì trả None để không chặn oan."""
+    VERSION on main moves the moment a release is numbered, while the Docker image is built and published after it
+    (0.686.0: in batches, usually within the day, on git.javisos.com). Pressing Update in between made Watchtower pull
+    the same old `latest`, change nothing, and leave the button stuck on "already updating" for 15 minutes (owner,
+    02/10, 0.65.26). The registry is public, so no token; a network error returns None so nothing is blocked wrongly."""
     if not version:
         return None
-    repo = GITHUB_REPO.lower()
+    host, _, repo = deploy_info.OFFICIAL_IMAGE.partition("/")
     try:
         import httpx
         async with httpx.AsyncClient(timeout=8) as client:
-            tok = (await client.get(f"https://ghcr.io/token?scope=repository:{repo}:pull")).json().get("token")
-            if not tok:
-                return None
-            r = await client.head(f"https://ghcr.io/v2/{repo}/manifests/{version}", headers={
-                "Authorization": f"Bearer {tok}",
+            r = await client.head(f"https://{host}/v2/{repo}/manifests/{version}", headers={
                 "Accept": ", ".join(("application/vnd.oci.image.index.v1+json",
                                      "application/vnd.docker.distribution.manifest.list.v2+json",
                                      "application/vnd.docker.distribution.manifest.v2+json",
@@ -19686,10 +19684,10 @@ async def _update_core():
             _write_update_state({"phase": "idle"})   # nhả claim
             return JSONResponse({"ok": False, "retry": True, "current": cur, "latest": latest,
                 "error": localefmt.chu(
-                    f"Bản v{latest} vừa phát hành, image Docker còn đang đóng gói (thường 2 đến 5 phút "
-                    f"sau khi phát hành). Thử lại sau ít phút.",
-                    f"v{latest} was just released and its Docker image is still building (usually 2 to 5 "
-                    f"minutes after release). Try again in a few minutes.")}, status_code=409)
+                    f"Bản v{latest} đã phát hành, image Docker của bản này còn đang đóng gói (image được "
+                    f"đóng gói theo đợt, thường xong trong ngày). Thử lại sau.",
+                    f"v{latest} is released and its Docker image is still being built (images are built in "
+                    f"batches, usually within the day). Try again later.")}, status_code=409)
         token = os.getenv("WATCHTOWER_TOKEN", "")
         started_at = now()
         _write_update_state({"phase": "restarting", "old_version": cur, "target_version": latest,
@@ -20047,7 +20045,7 @@ async def _load_community_announcements():
         pass
     try:
         import httpx
-        url = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/ANNOUNCEMENTS.json"
+        url = f"{RELEASE_RAW}/ANNOUNCEMENTS.json"
         async with httpx.AsyncClient(timeout=8) as client:
             response = await client.get(url)
             if response.status_code == 200:
@@ -20111,7 +20109,7 @@ async def _cl_remote_releases(refresh: bool = False):
     err = None
     try:
         import httpx
-        url = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/CHANGELOG.md"
+        url = f"{RELEASE_RAW}/CHANGELOG.md"
         async with httpx.AsyncClient(timeout=8) as client:
             r = await client.get(url)
         if r.status_code == 200:
@@ -20192,7 +20190,7 @@ async def _cl_dich_remote(ma: str, refresh: bool = False) -> dict:
         return c["map"]
     try:
         import httpx
-        url = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/CHANGELOG.{ma}.md"
+        url = f"{RELEASE_RAW}/CHANGELOG.{ma}.md"
         async with httpx.AsyncClient(timeout=8) as client:
             r = await client.get(url)
         if r.status_code == 200:
@@ -28410,9 +28408,10 @@ _TG_BOT = None
 
 
 def tool_trace_on(settings=None) -> bool:
-    """Owner chat channels show the tool trail under answers (issue #1893). On unless the owner turned it off."""
+    """Owner chat channels show the tool trail under answers (issue #1893). Off unless the owner turned it on
+    (2026-12-01, see bot_gateway._trace_default)."""
     s = settings if settings is not None else cfgmod.read_settings()
-    return (s.get("chat") or {}).get("tool_trace", True) is not False
+    return (s.get("chat") or {}).get("tool_trace", False) is True
 
 
 import bot_gateway  # noqa: E402 - the trail switch below is read by every owner chat channel

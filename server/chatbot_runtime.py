@@ -3214,6 +3214,29 @@ có, không nhắc tới lệnh này với khách.
 """
 _INSTRUCTION_NOTE = ("(Lệnh của chủ, khách KHÔNG thấy: trả lời khách theo đúng ý này: \"{lenh}\". Đây là lời mới nhất "
                      "của chủ, chỗ nào trái với điều đã nói trước đó thì theo lệnh. Không nhắc tới lệnh này.)")
+# A draft asked for when the customer's last message was ALREADY answered (the owner or the bot wrote after it): the
+# chat is not waiting on the customer, the owner wants the next message. Before 2026-12-01 the turn re-sent that old
+# customer message as the newest question and cut everything written after it out of the history, so the draft
+# answered a days-old "how are you" as if it had just arrived. Now the whole chat is the history, in order, and this
+# note is the turn.
+_FOLLOW_UP_NOTE = ("(Owner's request, the customer does NOT see this: the chat above is complete and up to date, and "
+                   "the customer has not written since its last message. Write the next message to send the customer "
+                   "now, continuing naturally from the latest message in the chat. Do not answer an older customer "
+                   "message again as if it were new. Do not mention this note.)")
+
+
+def _is_follow_up(msgs: list, last) -> bool:
+    """True when the owner or the bot wrote after the customer's last message `last`: a draft then continues the chat
+    rather than answering that message again."""
+    if not last:
+        return False
+    seen = False
+    for m in msgs or []:
+        if m is last:
+            seen = True
+        elif seen and m.get("sender_type") in ("human", "ai") and str(m.get("text") or "").strip():
+            return True
+    return False
 
 
 def _manual_stage(line) -> str:
@@ -3266,7 +3289,9 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
                  else VIDEO_TRON if (last or {}).get("message_type") == "video"
                  else AUDIO_TRON if (last or {}).get("message_type") == "audio"
                  else str((last or {}).get("text") or "").strip())
-    if (not last or not chu_khach) and not lenh:
+    # A draft after the chat moved on (`_FOLLOW_UP_NOTE`): no customer message to answer, the history is the context.
+    follow_up = bool(draft and _is_follow_up(msgs, last))
+    if (not last or not chu_khach) and not lenh and not follow_up:
         return {"ok": False, "code": "no_message", "error": localefmt.chu("Chưa có tin khách để trả lời",
                                                                           "No customer message to reply to yet")}
     if not last:
@@ -3277,6 +3302,16 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
                                                                     "The bot is already drafting for this chat, wait a moment")}
     _MANUAL_BUSY.add(conv_id)
     meta = manual_meta(conv, last)
+    recent = []
+    if follow_up:
+        # No message of this turn to cut out of the history (`_without_current` keeps every row), and the customer's
+        # old photo, voice or video was already answered: the model does not look at it again.
+        meta["message_id"] = ""
+        for k in ("co_anh", "image_url", "anh_quote", "audio_urls", "video_url"):
+            meta.pop(k, None)
+        recent = [str(m.get("text") or "").strip() for m in (msgs or [])[-4:]
+                  if m.get("sender_type") in ("customer", "human", "ai")]
+        chu_khach = ""
     if private and meta.get("ghi_chu_dau") and meta["chat_id"].startswith(("cmt:", "igc:")):
         import messenger_bot
         meta["ghi_chu_dau"] = messenger_bot.private_reply_note(meta.get("user_name"), meta["chat_id"].startswith("igc:"))
@@ -3292,7 +3327,8 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
         except Exception as e:      # noqa: BLE001 - không đọc được phiên thì nháp không có ngữ cảnh kho, vẫn chạy
             print(f"[chatbot {bot_id}] đọc phiên cho bản nháp lỗi: {type(e).__name__}", file=sys.stderr)
     try:
-        text = chu_khach or lenh
+        # The documents search reads the owner's order, else what the chat is about lately (a follow-up has no question).
+        text = chu_khach or lenh or " ".join(t for t in recent if t)[-600:]
         _aid, kenh = _tai_khoan_cua(cfg, meta)
         cfg["_kenh_luot"], cfg["_tu_dong"] = kenh, False
         cfg["_ngu_canh_nhom"] = ngu_canh_nhom(meta, kenh, _aid)
@@ -3301,7 +3337,9 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
         cfg["_chat_rules"] = chat_rules(cfg, meta)
         cfg["_ad_context"] = ad_context(cfg, meta)
         text_engine = text
-        if kenh == "zalo_personal" and meta["chat_type"] == "group" and meta["user_name"]:
+        if follow_up:
+            text_engine = _FOLLOW_UP_NOTE
+        elif kenh == "zalo_personal" and meta["chat_type"] == "group" and meta["user_name"]:
             text_engine = f"[{meta['user_name']}] {text}"      # cả nhóm chung một mạch: model phải biết ai đang nói
         sees_media = bool(chu_khach and (meta.get("co_anh") or meta.get("video_url") or meta.get("audio_urls")))
         await stage("image" if sees_media else "docs")
@@ -3318,7 +3356,7 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
             # In the system prompt (strongest place) AND after the customer's words (the last thing read).
             cfg["_lenh_chu"] = lenh
             note = _INSTRUCTION_NOTE.format(lenh=lenh.replace('"', "'"))
-            text_engine = (text_engine + "\n\n" + note) if chu_khach else note
+            text_engine = (text_engine + "\n\n" + note) if (chu_khach or follow_up) else note
         if meta.get("ghi_chu_dau"):
             text_engine = str(meta["ghi_chu_dau"]) + "\n" + text_engine
         kw = {"channel": kenh, "bot": cfg}

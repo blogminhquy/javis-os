@@ -21,12 +21,12 @@ FROM python:3.12-slim
 # (Documentation / Quick start / Source). Trỏ về docs trên GitHub.
 LABEL org.opencontainers.image.title="Javis OS" \
       org.opencontainers.image.description="AI operating layer: chat + voice + second brain + tự động hoá, xây trên CLI của nhà cung cấp AI (Claude Code, ChatGPT/Codex)." \
-      org.opencontainers.image.url="https://github.com/blogminhquy/javis-os" \
-      org.opencontainers.image.source="https://github.com/blogminhquy/javis-os" \
-      org.opencontainers.image.documentation="https://github.com/blogminhquy/javis-os/blob/main/docs/README.md" \
+      org.opencontainers.image.url="https://git.javisos.com/javis-os" \
+      org.opencontainers.image.source="https://git.javisos.com/javis-os" \
+      org.opencontainers.image.documentation="https://git.javisos.com/javis-os/blob/docs/README.md" \
       org.opencontainers.image.licenses="MIT" \
-      com.hostinger.documentation="https://github.com/blogminhquy/javis-os/blob/main/docs/README.md" \
-      com.hostinger.quickstart="https://github.com/blogminhquy/javis-os/blob/main/QUICKSTART.md"
+      com.hostinger.documentation="https://git.javisos.com/javis-os/blob/docs/README.md" \
+      com.hostinger.quickstart="https://git.javisos.com/javis-os/blob/QUICKSTART.md"
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -68,6 +68,14 @@ RUN if [ "$WITH_BROWSER_DEPS" = "1" ]; then \
         && rm -rf /var/lib/apt/lists/* /root/.npm; \
     fi
 
+WORKDIR /app
+
+# Layer-cached Python deps (copy requirements first so app changes don't re-pip). They sit BEFORE the Claude Code and
+# Codex layers (0.686.0): those CLIs ship a new version almost every day, and every layer after a changed one is
+# rebuilt and downloaded again, so a CLI bump used to drag the ~600 MB of Python packages along with it.
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
 # The brain: Claude Code CLI, installed globally. Overridable build-arg.
 ARG CLAUDE_CLI_VERSION=latest
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CLI_VERSION}" \
@@ -99,12 +107,6 @@ RUN npm install -g @openai/codex@${CODEX_CLI_VERSION} && npm cache clean --force
 # binary của Google/xAI vào image công khai là phân phối lại phần mềm của họ. Thay vào đó
 # docker/entrypoint.sh tự cài chúng lúc container khởi động (0.85.1), vào thư mục đã link sang
 # volume /data nên chỉ cài một lần. Tắt bằng JAVIS_AUTO_INSTALL_CLIS=0.
-
-WORKDIR /app
-
-# Layer-cached Python deps (copy requirements first so app changes don't re-pip).
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
 
 # App source.
 COPY . .
@@ -148,7 +150,7 @@ ENV JAVIS_HOST=0.0.0.0 \
 # `security_opt: [apparmor:unconfined]`) để bubblewrap khởi động được.
 ENV JAVIS_CODEX_SANDBOX=off
 
-# 0.267.0: the release workflow stamps where this image is published (ghcr.io/blogminhquy/javis-os). An image built
+# 0.267.0: the release workflow stamps where this image is published (git.javisos.com/javis-os). An image built
 # somewhere else (a PC's `docker build`, then `docker save` / `docker load` onto a VPS) leaves it empty, and the Update
 # page then says that pulling cannot update it, instead of telling the owner to Redeploy (a user's VPS, 21/10/2026, ran
 # such an image and stayed on 0.206.0). Declared last so the stamp never invalidates the layers above.

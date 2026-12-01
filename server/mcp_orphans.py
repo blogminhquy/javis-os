@@ -115,16 +115,19 @@ def forget(key: str, pid: int) -> None:
 
 def _markers(args: List[str]) -> List[str]:
     """Every string whose presence in a command line marks the process as ours: `_marker`, plus the package name of a
-    tarball URL (`.../javis-zalo/tar.gz/...` -> "/javis-zalo/"). npx runs the package as `node .../javis-zalo/...`, so
-    once its `npm exec` launcher is gone the URL is in no command line of the group (0.283.0)."""
+    tarball URL (`.../javis-zalo/tar.gz/...` or `git.javisos.com/javis-zalo/archive/...` -> "/javis-zalo/"). npx runs
+    the package as `node .../javis-zalo/...`, so once its `npm exec` launcher is gone the URL is in no command line of
+    the group (0.283.0)."""
     out = []
     m = _marker(args)
     if m:
         out.append(m)
     for a in args or []:
-        mm = re.match(r"https?://codeload\.github\.com/[^/]+/([^/]+)/tar\.gz/", str(a))
-        if mm and len(mm.group(1)) >= 4:
-            out.append("/" + mm.group(1) + "/")
+        mm = re.match(r"https?://(?:codeload\.github\.com/[^/]+/([^/]+)/tar\.gz/|git\.javisos\.com/([^/]+)/archive/)",
+                      str(a))
+        name = mm and (mm.group(1) or mm.group(2))
+        if name and len(name) >= 4:
+            out.append("/" + name + "/")
     return out
 
 

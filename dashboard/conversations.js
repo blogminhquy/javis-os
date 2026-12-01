@@ -2859,11 +2859,20 @@
     refreshChat();
   }
 
+  // Dropping a draft keeps the order that made it: it goes back into an empty composer, so the owner can adjust it and
+  // ask again instead of typing it all over (2026-12-01). Text already in the composer is never overwritten.
   async function dropDraft(c) {
     if (_aiBusy) return;
+    var order = String(((c && c.draft) || {}).instruction || "").trim();
     try { await api("/conversations/" + c.id + "/draft", { method: "POST", body: fd({ action: "discard" }) }); }
     catch (e) { setNote(window.t("ht.act_fail", { err: e.message }), true); return; }
     _draftEdit = null;
+    var ta = order && replyBox();
+    if (ta && !ta.value.trim()) {
+      ta.value = order;
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      try { ta.focus(); ta.setSelectionRange(order.length, order.length); } catch (_) { /* focus is a courtesy */ }
+    }
     toast(window.t("ib.t_dropped"));
     refreshChat();
   }
@@ -3863,7 +3872,7 @@
       var vi = window.JavisI18n && window.JavisI18n.lang() === "vi";
       var f = vi ? (h.vi || h.en) : (h.en || h.vi);
       if (!f) return "";
-      return "https://github.com/blogminhquy/javis-os/blob/main/docs/" + (vi && h.vi ? "" : "en/") + f;
+      return "https://git.javisos.com/javis-os/blob/docs/" + (vi && h.vi ? "" : "en/") + f;
     }
     function apKenh(id) {
       chon = id; uname = ""; meta = {};
