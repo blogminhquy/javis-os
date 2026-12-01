@@ -4979,6 +4979,13 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
 .aa-upload-msg.pet-upload-msg { text-align: left; margin: 6px 0 0; font-size: 15px; }
 .pet-favicon { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 16px; color: var(--text2); cursor: pointer; }
 .pet-favicon input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+/* The look editor is also drawn inside forms that style every <label> (.editor-box on the agent page: block, 12px
+   margin, 13px text; .ws-form: 8px margin). The custom swatch, the colour-code row and the tab-icon switch are labels,
+   so there the rainbow dot sat 8-12px under the other swatches and the code row lost its flex (owner, 30/11/2026,
+   screenshot). Scoped to .pet-editor so these win over any such form rule. */
+.pet-picker { align-items: center; }
+.pet-editor .pet-swatch-custom { display: inline-block; margin: 0; font-size: inherit; font-weight: 400; color: inherit; }
+.pet-editor .pet-hex, .pet-editor .pet-favicon { display: flex; margin: 10px 0 0; font-size: 16px; font-weight: 400; color: var(--text2); }
 @media (pointer: coarse) { .pet-upload .gcard-btn { min-height: 44px; } }
 /* Thanh trượt Kích cỡ / Cỡ mắt, hai đầu có nhãn để biết kéo bên nào là to ra. */
 .pet-range-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 16px; color: var(--text3); }
