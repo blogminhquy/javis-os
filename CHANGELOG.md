@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.0] - 2026-12-01
+### Cải thiện
+- **Image Docker chính thức nay là `git.javisos.com/javis-os:latest`**, lưu trên Cloudflare, thay cho ghcr.io đã ngừng theo tài khoản GitHub. Máy chạy Docker cần đổi dòng `image:` trong file compose một lần, sau đó nút Cập nhật chạy như cũ.
+- **Mỗi bản mới tải về nhẹ hơn:** thư viện Python nằm dưới Claude Code và Codex, nên khi hai CLI này lên bản mới thì không phải tải lại gần 600MB thư viện.
+- **Nút Cập nhật trên Docker báo đúng hơn** khi bản mới đã phát hành mà image chưa đóng gói xong: image được đóng gói theo đợt, thường xong trong ngày.
+
 ## [0.685.0] - 2026-12-01
 ### Cải thiện
 - **Javis lấy mã nguồn, bản cập nhật, Kho gói và gói Zalo qua một địa chỉ riêng: git.javisos.com.** Phía sau là GitHub, GitLab rồi bản chép trên Cloudflare, nên một nơi hỏng hay khoá tài khoản thì Javis vẫn cập nhật và cài gói được.

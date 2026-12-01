@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.686.0] - 2026-12-01
+### Improved
+- **The official Docker image is now `git.javisos.com/javis-os:latest`**, stored on Cloudflare, replacing ghcr.io, which went with the GitHub account. Docker machines change the compose file's `image:` line once; after that the Update button works as before.
+- **Each new version downloads less:** the Python packages sit below Claude Code and Codex, so a new CLI version no longer re-downloads about 600 MB of packages.
+- **The Update button on Docker explains the wait better** when a version is out but its image is not built yet: images are built in batches, usually within the day.
+
 ## [0.685.0] - 2026-12-01
 ### Improved
 - **Javis reads its code, updates, the add-on store and the Zalo package through one address of its own: git.javisos.com.** Behind it sit GitHub, GitLab and a Cloudflare copy, so Javis still updates and installs packs when one of them is down or locks the account.
