@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.674.0] - 2026-11-30
+### Thêm mới
+- **Trợ lý trong team tự thả cảm xúc vào tin của anh và của đồng đội**, như người thật bấm giữ tin. Bộ phán xử quyết định ai thả, thả gì, ngay trong lần chấm nói/chờ/im vốn đã chạy, nên không tốn thêm lượt model.
+- **Mỗi tin tối đa 2 trợ lý thả**, chỉnh ở bảng giới hạn của team (0 là tắt). Lịch sử quyết định của từng trợ lý ghi rõ đã thả emoji nào.
+- **Chỉ học từ cảm xúc của anh.** Emoji do trợ lý thả không dạy bộ phán xử, không đánh thức ai, và không hiện như góp ý ở lượt sau của đồng đội.
+
 ## [0.673.0] - 2026-11-30
 ### Thêm mới
 - **Trợ lý ở trang Cộng sự tự thả cảm xúc vào tin của anh**, như người thật bấm giữ tin, khi tin đáng có (cảm ơn, khen, tin vui buồn, câu đùa). Emoji hiện ngay dưới tin của anh và vẫn còn khi tải lại trang.
