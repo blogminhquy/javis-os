@@ -55,7 +55,8 @@
   var SOURCE_KEY = { team: "ajobs.src.team", chat: "ajobs.src.chat", auto: "ajobs.src.auto", workflow: "ajobs.src.workflow" };
   var SOURCE_CHIP = { team: "ajobs.srcf.team", chat: "ajobs.srcf.chat", auto: "ajobs.srcf.auto",
     workflow: "ajobs.srcf.workflow" };
-  var REASON_KEY = { review_removed: "ajobs.reason.review_removed", paused: "ajobs.reason.paused" };
+  var REASON_KEY = { review_removed: "ajobs.reason.review_removed", paused: "ajobs.reason.paused",
+    stuck_closed: "ajobs.reason.stuck_closed" };
   var SOURCE_ICON = { team: "users", chat: "message-circle", auto: "zap", workflow: "workflow" };
 
   // Tên nhóm đã mở đầu bằng chữ "Nhóm" thì không ghép thêm chữ đó lần nữa ("Nhóm Nhóm kiểm thử"): `teamLabel` cho nhãn
@@ -110,6 +111,8 @@
     if (!n || !n.code) return "";
     if (n.code === "queue") return n.n ? tw("ajobs.next.queue", { n: n.n, team: bareTeam(n.team) }) : "";
     if (n.code === "busy") return tw("ajobs.next.busy", { team: bareTeam(n.team) });
+    // Stuck on the background engine (30/11/2026): name the fix, the card carries the buttons for it.
+    if (n.code === "engine") return tw("ajobs.next.engine");
     if (n.code === "needs_you") return n.reason ? tw("ajobs.next.needs_you", { reason: reasonText(n.reason) }) : tw("ajobs.next.needs_you_plain");
     if (n.code === "board_off") return tw("ajobs.next.board_off");
     if (n.code === "agent_busy") return tw("ajobs.next.agent_busy");
@@ -155,6 +158,7 @@
     if (j.board_off && !(j.next && j.next.code === "board_off")) lines.push(tw("ajobs.board_off"));
     if (j.cancelled) lines.push(tw("ajobs.cancelled"));
     if (j.failed) lines.push(tw("ajobs.failed"));
+    if (j.auto_close_days) lines.push(tw("ajobs.auto_close", { n: j.auto_close_days }));
     var when = relTime(j.updated_at, ui.now);
     if (when) lines.push(tw("ajobs.updated", { when: when }));
     var nxt = nextText(j);
@@ -163,7 +167,7 @@
     // A self-run that broke says so in plain words; its raw cause (an error class name) stays out of the card.
     var why = j.kind === "auto_run" ? (j.failed ? tw("ajobs.run.failed") : "")
       : REASON_KEY[j.reason_code] ? tw(REASON_KEY[j.reason_code])
-      : (j.next && j.next.code === "needs_you" && j.next.reason ? "" : reasonText(j.reason));
+      : (j.next && (j.next.code === "engine" || (j.next.code === "needs_you" && j.next.reason)) ? "" : reasonText(j.reason));
     var reason = why ? '<div class="aj-reason">' + esc(why) + "</div>" : "";
     var res = resultText(j), title = titleText(j);
     var result = res ? '<div class="aj-result">' + esc(res) + "</div>" : "";
@@ -177,15 +181,20 @@
     var openable = j.open && (j.open.team_id || j.open.session_id || j.open.task_id || (j.open.kind === "workflow" && j.open.slug));
     var busy = ui.cancelling && ui.cancelling[j.id];
     var working = ui.busy && ui.busy[j.id];
-    var acts = (openable ? '<button type="button" class="ws-btn aj-open" data-aj-open="' + esc(j.id) + '">' + ic("external-link") +
-      esc(tw("ajobs.open")) + "</button>" : "") +
+    var retry = j.resume && j.resume.label === "retry";
+    var acts = (j.fix === "models" ? '<button type="button" class="ws-btn aj-fix" data-aj-fix="models">' + ic("cpu") +
+      esc(tw("ajobs.fix_models")) + "</button>" : "") +
       (j.resume ? '<button type="button" class="ws-btn aj-resume" data-aj-resume="' + esc(j.id) + '"' + (working ? " disabled" : "") + ">" +
-        esc(tw("ajobs.resume")) + "</button>" : "") +
+        esc(tw(retry ? "ajobs.retry" : "ajobs.resume")) + "</button>" : "") +
+      (openable ? '<button type="button" class="ws-btn aj-open" data-aj-open="' + esc(j.id) + '">' + ic("external-link") +
+      esc(tw("ajobs.open")) + "</button>" : "") +
       (j.priority ? '<button type="button" class="ws-btn aj-prio" data-aj-prio="' + esc(j.id) + '"' + (working ? " disabled" : "") + ">" +
         esc(tw(j.priority.on ? "ajobs.prio_on" : "ajobs.prio_off")) + "</button>" : "") +
       // A workflow run or a self-run cannot be the subject of a verify job (resolve_link knows goals, team and Kanban
-      // jobs only).
-      (ui.canVerify && j.kind !== "verify" && j.kind !== "auto_run" && j.source !== "workflow" ? '<button type="button" class="ws-btn aj-verify" data-aj-verify="' + esc(j.id) + '">' +
+      // jobs only). Since 30/11/2026 only a job that finished with a result offers it: a stuck, running or cancelled
+      // job has nothing to check yet.
+      (ui.canVerify && j.bucket === "done" && !j.cancelled && !j.failed && j.kind !== "verify" && j.kind !== "auto_run" &&
+        j.source !== "workflow" ? '<button type="button" class="ws-btn aj-verify" data-aj-verify="' + esc(j.id) + '">' +
         esc(tw("ajobs.verify_this")) + "</button>" : "") +
       (j.cancel ? '<button type="button" class="ws-btn aj-cancel" data-aj-cancel="' + esc(j.id) + '"' + (busy ? " disabled" : "") + ">" +
         esc(tw(busy ? "ajobs.cancelling" : "ajobs.cancel")) + "</button>" : "") +
@@ -559,7 +568,8 @@
       jsonPost("/goals/" + q(r0.goal_id) + "/commands?brain=" + q(opts.brain()), { command: "resume", expected_revision: r0.revision })
         .then(function (res) {
           delete st.ui.busy[j.id];
-          st.ui.note = res.ok ? tw("ajobs.resumed_note", { title: titleText(j) }) : tw("ajobs.action_err", { e: (res.j && res.j.error) || "" });
+          var ok = r0.label === "retry" ? "ajobs.retried_note" : "ajobs.resumed_note";
+          st.ui.note = res.ok ? tw(ok, { title: titleText(j) }) : tw("ajobs.action_err", { e: (res.j && res.j.error) || "" });
           changed(); load(true);
         }, function () { delete st.ui.busy[j.id]; st.ui.note = tw("ajobs.net_err"); draw(); });
     }
@@ -672,6 +682,10 @@
       }
       if (d.ajCancel) { var jc = byId(d.ajCancel); if (jc) cancelJob(jc); return; }
       if (d.ajResume) { var jr = byId(d.ajResume); if (jr) resumeJob(jr); return; }
+      if (d.ajFix === "models") {
+        if (typeof window !== "undefined" && window.JavisNav && window.JavisNav.go) window.JavisNav.go("models");
+        return;
+      }
       if (d.ajPrio) { var jp = byId(d.ajPrio); if (jp) prioJob(jp); return; }
       if (d.ajVerify) { var jv = byId(d.ajVerify); if (jv) openForm(jv); return; }
       if (d.ajLink) { var jl = byId(d.ajLink); if (jl && jl.link) openTarget(jl.link.open); return; }

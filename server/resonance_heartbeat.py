@@ -45,7 +45,7 @@ FOLLOWUP, TRIAL = "followup", "trial"
 FIX = "fix"
 CLASSES = {
     "created": START, "revised": START, "assigned": START,
-    "feedback": NEW, "user_schedule": NEW,
+    "feedback": NEW, "user_schedule": NEW, "user_retry": NEW,
     "retry_not_met": AUTO, "error_retry": AUTO, "recovery": AUTO,
     "guard_observe": OBSERVE,
     "method_followup": FOLLOWUP, "method_trial": TRIAL,

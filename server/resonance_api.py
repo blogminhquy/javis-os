@@ -43,6 +43,21 @@ class ResonanceApiDeps:
     broadcast: Optional[Callable[[dict], Any]] = None
 
 
+def _engine_probe(deps: "ResonanceApiDeps") -> str:
+    """Can the background engine run one text-only Resonance turn right now? "" when yes, else the reason. Builds the
+    engine only (no model call), the same way a work turn does, so Retry is refused while the owner has not fixed it."""
+    try:
+        engine, info = deps.engine_factory("probe", "resonance-probe")
+    except Exception as e:  # noqa: BLE001
+        return f"{type(e).__name__}: {e}"
+    if engine is None:
+        return str((info or {}).get("blocked") or "no engine")
+    try:
+        return "" if engine.is_available() else "engine not ready"
+    except Exception as e:  # noqa: BLE001
+        return f"{type(e).__name__}: {e}"
+
+
 async def _announce_agents(deps: "ResonanceApiDeps") -> None:
     """Báo mọi tab rằng trạng thái Cộng hưởng của trợ lý vừa đổi. Gói phụ: lỗi thì bỏ qua, không làm hỏng lệnh của chủ."""
     if deps.broadcast is None:
@@ -200,7 +215,7 @@ def register(app, deps: ResonanceApiDeps):
         store = deps.store()
         try:
             res = await asyncio.to_thread(R.apply_command, store, owner, goal_id, str(body.get("command") or ""), body,
-                                          root)
+                                          root, lambda: _engine_probe(deps))
         except RS.ScopeError:
             return _err(404, "Không có mục tiêu này trong brain", "No such goal in this brain")
         except RS.ConflictError as e:
