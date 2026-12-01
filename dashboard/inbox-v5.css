@@ -235,6 +235,21 @@
 .ib-kh small { color: var(--text3); font-size: 16px; display: flex; gap: 5px; align-items: center; }
 .ib-line { display: flex; gap: 8px; align-items: center; color: var(--text2); min-width: 0; overflow-wrap: anywhere; }
 .ib-line svg { width: 17px; height: 17px; flex: none; }
+/* Phone and email, each on its line with a pencil to edit it in place (2026-11-30). The email's mark is "@", sized like
+   the phone icon. */
+.ib-ct { min-height: 34px; }
+.ib-ct + .ib-ct { margin-top: 2px; }
+.ib-at { flex: none; width: 17px; text-align: center; font-weight: 700; font-size: 16px; line-height: 1; color: var(--text2); }
+.ib-ct-v { flex: 1 1 auto; min-width: 0; color: var(--text); user-select: text; }
+.ib-ct .ib-muted { flex: 1 1 auto; min-width: 0; }
+.ib-ct-edit, .ib-ct-ok { flex: none; width: 34px; height: 34px; min-height: 34px; padding: 0; display: inline-flex; align-items: center;
+  justify-content: center; color: var(--text3); border: 1px solid transparent; background: none; border-radius: 9px; }
+.ib-ct-edit:hover { color: var(--text); border-color: var(--border); }
+.ib-ct-edit svg, .ib-ct-ok svg { width: 16px; height: 16px; }
+.ib-ct-ok { color: var(--accent-ink, var(--accent)); }
+.ib-ct-in { flex: 1 1 auto; min-width: 0; height: 34px; box-sizing: border-box; padding: 4px 9px; border: 1px solid var(--accent);
+  border-radius: 9px; background: var(--bg2); color: var(--text); font: inherit; font-size: 16px; }
+.ib-ct-in:focus { outline: none; box-shadow: 0 0 0 3px var(--accent-wash); }
 .ib-muted { color: var(--text3); }
 .ht-info .ht-tagrow { padding: 0; border: 0; flex-wrap: wrap; }
 .ib-notebox { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-height: 64px; resize: vertical;
@@ -408,6 +423,26 @@
 .ag-compose { flex: none; padding: 8px 14px 6px; }
 .ag-compose .ib-cbox { box-shadow: none; }
 /* The box itself is the reply box's (.ib-v5 .ib-cin): same mic, same Send, same two lines on a phone. */
+/* Stop while the agent answers (2026-11-30): Send turns into the main chat's red, breathing stop button. */
+.ib-v5 .ib-cin .ag-send.is-stop { background: var(--red); border-color: var(--red); color: #fff; animation: stoppulse 1.3s ease-in-out infinite; }
+.ib-v5 .ib-cin .ag-send.is-stop svg { width: 14px; height: 14px; fill: currentColor; }
+.ib-v5 .ib-cin .ag-send.is-stop:disabled { opacity: .6; animation: none; }
+@media (prefers-reduced-motion: reduce) { .ib-v5 .ib-cin .ag-send.is-stop { animation: none; } }
+.ag-stopped { align-self: flex-end; display: flex; align-items: center; gap: 6px; color: var(--text3); font-size: 16px; }
+.ag-stopped svg { width: 12px; height: 12px; flex: none; }
+/* Files: waiting above the box (the reply box's chips), and in the owner's sent message. */
+.ag-files[hidden] { display: none; }
+.ag-files .ib-file.is-err { border-color: var(--red); }
+.ag-files .ib-file.is-err .ib-file-ico { color: var(--red); }
+.ag-file-busy { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--bg2) 55%, transparent); }
+.ag-file-busy svg { width: 18px; height: 18px; }
+.ag-mfiles { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 100%; }
+.ag-mimg { display: block; width: 96px; height: 96px; border-radius: 10px; overflow: hidden; border: 1px solid var(--hairline); }
+.ag-mimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ag-mfile { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; padding: 6px 10px; border-radius: 10px;
+  border: 1px solid var(--hairline); background: var(--surface-2); font-size: 16px; }
+.ag-mfile svg { width: 15px; height: 15px; flex: none; color: var(--text3); }
+.ag-mfile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 14px 10px; color: var(--text3); font-size: 16px; }
 .ag-foot svg { width: 14px; height: 14px; flex: none; }
 @media (max-width: 1200px) { .ib-v5 .ht-info.ag-on { width: min(440px, 100%); } }

@@ -123,6 +123,7 @@
   var _draftEdit = null;    // {ts, text}: the owner's edits to the waiting draft, kept across the 5-second redraws
   var _draftLearn = null;   // {ts, on}: the owner's "Bot học câu này" tick on the waiting draft, kept the same way
   var _noteEdit = null;     // {id, text}: the note being typed in the Info panel, same reason
+  var _ctEdit = null;       // {id, f: "phone" | "email", text, busy}: the phone or email being edited in the Info panel
   var _toastT = null;
   var _tags = [];           // the owner's inbox tags [{id, name, color, count}], from the list endpoint
   var _tagPop = false, _tagEdit = 0, _tagNewColor = "green", _tagErr = "";   // thread tag picker: open, tag being edited, new tag colour, last error
@@ -1562,7 +1563,7 @@
   // ---------------------------------------------------------------- một hội thoại
   async function mo(id) {
     closeRowMenu(false);
-    if (id !== _chon) { _pinsOpen = false; _pinMenu = ""; _tagPop = false; _tagEdit = 0; _tagErr = ""; _draftEdit = null; _noteEdit = null; _privFor = null; _cmtReply = null; _msheet = false; dropMic(); }
+    if (id !== _chon) { _pinsOpen = false; _pinMenu = ""; _tagPop = false; _tagEdit = 0; _tagErr = ""; _draftEdit = null; _noteEdit = null; _ctEdit = null; _privFor = null; _cmtReply = null; _msheet = false; dropMic(); }
     luuCache();
     _chon = id;
     _dauVetTin = "";
@@ -1700,7 +1701,7 @@
   function metaSig() {
     var c = _conv || {}, u = _msgs[_msgs.length - 1] || {};
     return JSON.stringify([c.id, c.mode, c.bot_id, c.bot_name, c.title, c.customer_name, c.channel, c.chat_type, c.account_name,
-      c.tags || [], c.contact || "", c.note || "", c.profile_at || 0, c.who, c.who_code, c.ai_allowed, c.ai_pending, c.draft || null, c.reply_when,
+      c.tags || [], c.contact || "", c.email || "", c.note || "", c.profile_at || 0, c.who, c.who_code, c.ai_allowed, c.ai_pending, c.draft || null, c.reply_when,
       c.yield_min, !!(c.metadata && c.metadata.blocked), !!(c.metadata && c.metadata.left), _silence, _running, u.sender_type,
       (c.metadata && c.metadata.post) || null]);
   }
@@ -2223,6 +2224,7 @@
     var t = window.t, k = kenhCua(c.channel);
     var ten = c.title || c.customer_name || c.external_chat_id;
     var nb = p.querySelector(".ib-notebox"), noteFocus = !!(nb && document.activeElement === nb);
+    var ci = p.querySelector(".ib-ct-in"), ctFocus = ci && document.activeElement === ci ? [ci.selectionStart, ci.selectionEnd] : null;
     var sel = function (key, label, opts, cur, hint) {
       return '<div class="ib-fld"><label for="ibSet-' + key + '">' + esc(label) + '</label><select id="ibSet-' + key + '" data-set="' + key + '">' +
         opts.map(function (o) {
@@ -2246,7 +2248,9 @@
       ai = '<div class="ib-sec"><h4>' + ic("sparkles") + ' ' + esc(t("ib.i_ai")) + '</h4><p class="ib-muted">' + esc(t("ib.i_nobot")) + '</p>' +
         '<button type="button" class="s-btn ib-make-bot">' + ic("plus") + ' ' + esc(t("ib.make_bot")) + '</button></div>';
     }
-    var mail = c.contact && String(c.contact).indexOf("@") > 0;
+    // Phone and email on two lines (2026-11-30), each with its pencil: the server keeps the phone in `contact` (or the
+    // email when there is no phone, for the list and the "has phone" filter) and the email in `email`.
+    var ct = String(c.contact || ""), phone = ct && ct.indexOf("@") < 0 ? ct : "", email = String(c.email || "") || (ct.indexOf("@") > 0 ? ct : "");
     // A private chat: the note box IS the customer profile (owner, 2026-11-12: nobody types notes by hand). The background
     // model rewrites it after the chat goes quiet and the bot reads it on later turns; the owner can still fix or empty
     // it here. A group and a public comment thread have no one customer (the server decides, `profile_chat`): they keep
@@ -2271,14 +2275,15 @@
           esc(accLabel(c) || k.nhan) + '</small></span>' +
           '<button type="button" class="s-btn-ghost ib-rename" title="' + esc(t("ht.rm_rename")) + '" aria-label="' + esc(t("ht.rm_rename")) + '">' +
           ic("pencil") + '</button></div>' +
-        // A group has no one customer to call back: the contact line is for private chats (or a group that left one).
-        (c.chat_type !== "group" || c.contact ? '<div class="ib-line">' + ic(mail ? "mail" : "phone") + (c.contact ? '<span>' + esc(c.contact) + '</span>'
-          : '<span class="ib-muted">' + esc(t("ib.i_no_contact")) + '</span>') + '</div>' : "") +
+        // A group has no one customer to call back: its lines show only what someone left there.
+        (c.chat_type !== "group" || phone ? contactLine(c, "phone", phone) : "") +
+        (c.chat_type !== "group" || email ? contactLine(c, "email", email) : "") +
         '<div class="ht-tagrow"></div>' + (prof ? "" : noteBox) + '</div>' +
       profSec + rulesSec + ai +
       '<div class="ib-sec"><h4>' + ic("plug") + ' ' + esc(t("ib.i_channel")) + '</h4><div class="ib-line">' + logoKenh(c.channel) + ' <span>' +
         esc(k.nhan) + (accLabel(c) ? ' · ' + esc(accLabel(c)) : "") + '</span></div></div>' + infoActsHtml(c);
     veTagRow();
+    wireContact(p, c, ctFocus);
     var note = p.querySelector(".ib-notebox");
     note.value = _noteEdit && _noteEdit.id === c.id ? _noteEdit.text : (c.note || "");
     note.oninput = function () { _noteEdit = { id: c.id, text: note.value }; };
@@ -2327,6 +2332,75 @@
     var items = F && F.infoActItems ? F.infoActItems(c) : [];
     if (!items.length) return "";
     return '<div class="ib-sec ib-acts">' + F.rowMenuHtml(items, ic).replace(/ role="menuitem[a-z]*"/g, "") + '</div>';
+  }
+
+  // One contact line of the Info panel: the phone (phone icon) or the email ("@"), the value or "none yet", and a pencil
+  // that turns the value into a box right there. Enter or leaving the box saves, Escape puts it back.
+  function contactLine(c, f, value) {
+    var t = window.t, ed = _ctEdit && _ctEdit.id === c.id && _ctEdit.f === f ? _ctEdit : null;
+    var mark = f === "phone" ? ic("phone") : '<span class="ib-at" aria-hidden="true">@</span>';
+    var lbl = t(f === "phone" ? "ib.i_phone_edit" : "ib.i_email_edit");
+    if (ed) {
+      return '<div class="ib-line ib-ct is-edit" data-f="' + f + '">' + mark +
+        '<input class="ib-ct-in" type="' + (f === "phone" ? "tel" : "email") + '" inputmode="' + (f === "phone" ? "tel" : "email") +
+          '" autocomplete="off" maxlength="120" aria-label="' + esc(lbl) + '" placeholder="' + esc(t(f === "phone" ? "ib.i_phone_ph" : "ib.i_email_ph")) + '"' +
+          (ed.busy ? " disabled" : "") + '>' +
+        '<button type="button" class="s-btn-ghost ib-ct-ok" title="' + esc(t("common.save")) + '" aria-label="' + esc(t("common.save")) + '"' +
+          (ed.busy ? " disabled" : "") + '>' + (ed.busy ? spin() : ic("check")) + '</button></div>';
+    }
+    return '<div class="ib-line ib-ct" data-f="' + f + '">' + mark +
+      (value ? '<span class="ib-ct-v">' + esc(value) + '</span>'
+        : '<span class="ib-muted">' + esc(t(f === "phone" ? "ib.i_no_phone" : "ib.i_no_email")) + '</span>') +
+      '<button type="button" class="s-btn-ghost ib-ct-edit" title="' + esc(lbl) + '" aria-label="' + esc(lbl) + '">' + ic("pencil") + '</button></div>';
+  }
+  function wireContact(p, c, focusAt) {
+    p.querySelectorAll(".ib-ct-edit").forEach(function (b) {
+      b.onclick = function () {
+        var f = b.closest(".ib-ct").getAttribute("data-f");
+        var ct = String(c.contact || "");
+        var cur = f === "phone" ? (ct.indexOf("@") < 0 ? ct : "") : (String(c.email || "") || (ct.indexOf("@") > 0 ? ct : ""));
+        _ctEdit = { id: c.id, f: f, text: cur, was: cur };
+        paintInfo();
+        var i = _host && _host.querySelector(".ht-info .ib-ct-in");
+        if (i) { i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) { /* email box */ } }
+      };
+    });
+    var inp = p.querySelector(".ib-ct-in");
+    if (!inp || !_ctEdit) return;
+    inp.value = _ctEdit.text;
+    if (focusAt) { inp.focus(); try { inp.setSelectionRange(focusAt[0], focusAt[1]); } catch (e) { /* email box */ } }
+    inp.oninput = function () { if (_ctEdit) _ctEdit.text = inp.value; };
+    inp.onkeydown = function (e) {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); saveContact(c.id); }
+      else if (e.key === "Escape") { e.preventDefault(); _ctEdit = null; paintInfo(); }
+    };
+    // Leaving the box saves, unless it was for the check button (its click saves) or the box is being redrawn.
+    inp.onblur = function (e) {
+      if (e.relatedTarget && e.relatedTarget.classList && e.relatedTarget.classList.contains("ib-ct-ok")) return;
+      setTimeout(function () { if (_ctEdit && !_ctEdit.busy && document.activeElement !== _host.querySelector(".ht-info .ib-ct-in")) saveContact(c.id); }, 0);
+    };
+    var ok = p.querySelector(".ib-ct-ok");
+    if (ok) ok.onclick = function () { saveContact(c.id); };
+  }
+  async function saveContact(id) {
+    var ed = _ctEdit;
+    if (!ed || ed.id !== id || ed.busy) return;
+    if (String(ed.text || "").trim() === String(ed.was || "").trim()) { _ctEdit = null; paintInfo(); return; }
+    ed.busy = true;
+    paintInfo();
+    try {
+      var d = await api("/conversations/" + id + "/contact", { method: "POST", body: fd({ field: ed.f, value: String(ed.text || "").trim() }) });
+      if (_ctEdit === ed) _ctEdit = null;
+      if (_conv && _conv.id === id && d.conversation) { _conv.contact = d.conversation.contact; _conv.email = d.conversation.email; }
+      toast(window.t(ed.f === "phone" ? "ib.t_phone" : "ib.t_email"));
+    } catch (e) {
+      // Not a phone or an email: the box stays open with what was typed, so it can be fixed.
+      ed.busy = false;
+      toast(e.message);
+    }
+    paintInfo();
+    var i = _ctEdit && _host && _host.querySelector(".ht-info .ib-ct-in");
+    if (i) i.focus();
   }
 
   async function saveNote(id) {

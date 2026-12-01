@@ -228,6 +228,11 @@ def _nang_cap(db: sqlite3.Connection) -> None:
         # by `ghi_su_kien`; an old store is scanned once here so conversations from before the column count too.
         db.execute("ALTER TABLE conversations ADD COLUMN contact TEXT NOT NULL DEFAULT ''")
         _backfill_contact(db)
+    if "email" not in cot_hoi_thoai:
+        # 2026-11-30: the email kept apart from `contact` (which holds the phone when there is one), so the Info panel
+        # shows and edits a phone and an email side by side. Seeded from `contact` and the customers' own messages.
+        db.execute("ALTER TABLE conversations ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+        _backfill_email(db)
     if "channel_title" not in cot_hoi_thoai:
         # Two-way names (owner, 2026-11-27): the name the CHANNEL last gave this chat, kept apart from `title`, the name
         # Javis shows. A rename made in Javis then survives the channel repeating its old name, and a rename made on the
@@ -270,7 +275,7 @@ def _nang_cap(db: sqlite3.Connection) -> None:
 # statement that fired it, so an outer INSERT OR IGNORE would quietly turn the REPLACE into IGNORE and lose the change.
 _CONV_SEEN = ("channel_account_id", "customer_id", "bot_id", "external_chat_id", "chat_type", "title", "status", "mode",
               "last_message", "last_message_at", "last_sender_type", "unread_count", "message_count", "metadata_json",
-              "pinned", "contact", "channel_title", "hidden", "network")
+              "pinned", "contact", "channel_title", "hidden", "network", "email")
 _CUSTOMER_SEEN = ("name", "avatar_url", "tags_json", "note", "metadata_json", "phone", "channel_name")
 _MESSAGE_SEEN = ("conversation_id", "external_message_id", "sender_type", "sender_id", "sender_name", "message_type",
                  "text", "metadata_json", "created_at", "seq")
@@ -706,7 +711,10 @@ def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Op
                 tom = e["text"].strip().replace("\n", " ")[:200] or f"[{e['message_type']}]"
                 them_chua_doc = 1 if e["sender_type"] == "customer" and dem_chua_doc and not blocked else 0
                 # A phone number or email in the CUSTOMER's own words marks the conversation for the "has phone/email" filter.
-                contact = find_contact(e["text"]) if e["sender_type"] == "customer" else ""
+                # The phone goes in `contact`; an email goes in `email`, and in `contact` only while no phone is there
+                # (a later email never pushes out a phone the customer left).
+                phone = find_phone(e["text"]) if e["sender_type"] == "customer" else ""
+                email = find_email(e["text"]) if e["sender_type"] == "customer" else ""
                 # A NEW customer message brings a hidden conversation back into the inbox (owner's rule for "Hide
                 # conversation": a customer is never missed). Old messages imported from history (dem_chua_doc=False)
                 # and messages from the bot or the owner leave it hidden.
@@ -721,11 +729,13 @@ def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Op
                     f" last_sender_type=CASE WHEN {newest} THEN ? ELSE last_sender_type END,"
                     f" last_message_at=CASE WHEN {newest} THEN ? ELSE last_message_at END,"
                     " unread_count=unread_count+?, message_count=message_count+1, updated_at=?,"
-                    " contact=CASE WHEN ?!='' THEN ? ELSE contact END,"
+                    " contact=CASE WHEN ?!='' THEN ? WHEN ?!='' AND (contact='' OR contact LIKE '%@%') THEN ?"
+                    " ELSE contact END,"
+                    " email=CASE WHEN ?!='' THEN ? ELSE email END,"
                     " hidden=CASE WHEN ?=1 THEN 0 ELSE hidden END"
                     " WHERE id=?",
-                    (lt, ts, tom, lt, ts, e["sender_type"], lt, ts, ts, them_chua_doc, now, contact, contact, unhide,
-                     conv_id))
+                    (lt, ts, tom, lt, ts, e["sender_type"], lt, ts, ts, them_chua_doc, now, phone, phone, email, email,
+                     email, email, unhide, conv_id))
                 # 6. NHÓM chỉ giữ GIU_TIN_NHOM tin gần nhất (cùng giao dịch: không có lúc nào kho chứa thừa). `message_count` vẫn là số tin
                 # từng nhận, không giảm theo.
                 if e["chat_type"] == "group":
@@ -2966,17 +2976,102 @@ _PHONE_IN_TEXT = re.compile(r"(?<![\d+])(?:\(?\+?84\)?|0)[ .\-]?[35789](?:[ .\-]
 _EMAIL_IN_TEXT = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}")
 
 
-def find_contact(text: Any) -> str:
-    """The first phone number (as `0xxxxxxxxx`) or, failing that, the first email (lowercase) in `text`, else ""."""
-    t = str(text or "")
-    if not t:
-        return ""
-    for m in _PHONE_IN_TEXT.finditer(t):
+def find_phone(text: Any) -> str:
+    """The first Vietnamese mobile number in `text`, as `0xxxxxxxxx`, else ""."""
+    for m in _PHONE_IN_TEXT.finditer(str(text or "")):
         p = chuan_hoa_sdt(m.group(0).replace("(", "").replace(")", ""))
         if p:
             return p
-    m = _EMAIL_IN_TEXT.search(t)
+    return ""
+
+
+def find_email(text: Any) -> str:
+    """The first email address in `text`, lowercase, else ""."""
+    m = _EMAIL_IN_TEXT.search(str(text or ""))
     return m.group(0).lower()[:MAX_TEN] if m else ""
+
+
+def find_contact(text: Any) -> str:
+    """The first phone number (as `0xxxxxxxxx`) or, failing that, the first email (lowercase) in `text`, else ""."""
+    return find_phone(text) or find_email(text)
+
+
+def phone_of(conv: dict) -> str:
+    """The customer's phone on a conversation row: `contact` when it is a phone."""
+    c = str((conv or {}).get("contact") or "")
+    return c if is_phone_contact(c) else ""
+
+
+def email_of(conv: dict) -> str:
+    """The customer's email on a conversation row: `email`, or `contact` on a row from before that column was filled."""
+    e = str((conv or {}).get("email") or "")
+    c = str((conv or {}).get("contact") or "")
+    return e or (c if "@" in c else "")
+
+
+_PHONE_ANY = re.compile(r"\+?\d{6,15}")
+
+
+def clean_phone(value: Any) -> Optional[str]:
+    """A phone the owner typed: a Vietnamese mobile as `0xxxxxxxxx`, another number kept as digits (with its leading +),
+    "" for an empty box, None when it is not a phone number."""
+    t = str(value or "").strip()
+    if not t:
+        return ""
+    vn = chuan_hoa_sdt(t.replace("(", "").replace(")", ""))
+    if vn:
+        return vn
+    d = _SDT_TACH.sub("", t).replace("(", "").replace(")", "")
+    return d if _PHONE_ANY.fullmatch(d) else None
+
+
+def clean_email(value: Any) -> Optional[str]:
+    """An email the owner typed, lowercase; "" for an empty box, None when it is not an email address."""
+    t = str(value or "").strip()
+    if not t:
+        return ""
+    return t.lower() if len(t) <= MAX_TEN and _EMAIL_IN_TEXT.fullmatch(t) else None
+
+
+def set_contact(conversation_id: int, field: str, value: Any) -> dict:
+    """The owner edits the phone or the email of a conversation (Info panel). `field`: "phone" | "email"; an empty value
+    clears it. `contact` keeps its meaning (the phone, else the email) so the "has phone" filter and the list follow.
+    Returns {"ok", "phone", "email"} or {"ok": False, "code", "error"}."""
+    if field not in ("phone", "email"):
+        return {"ok": False, "code": "bad_field", "error": "field: phone | email"}
+    clean = clean_phone(value) if field == "phone" else clean_email(value)
+    import localefmt
+    if clean is None:
+        return {"ok": False, "code": "invalid", "error": localefmt.chu(
+            "Số điện thoại không hợp lệ" if field == "phone" else "Email không hợp lệ",
+            "Not a valid phone number" if field == "phone" else "Not a valid email address")}
+    conv = chi_tiet(int(conversation_id))
+    if not conv:
+        return {"ok": False, "code": "not_found", "error": localefmt.chu("Không có hội thoại này", "No such conversation")}
+    phone = clean if field == "phone" else phone_of(conv)
+    email = clean if field == "email" else email_of(conv)
+    with _lock:
+        db = _conn()
+        db.execute("UPDATE conversations SET contact=?, email=?, updated_at=? WHERE id=?",
+                   (phone or email, email, _now(), int(conversation_id)))
+        db.commit()
+    return {"ok": True, "phone": phone, "email": email}
+
+
+def _backfill_email(db: sqlite3.Connection) -> int:
+    """Fill `conversations.email` once, when the column is added: the contact when it is an email, else the newest email
+    in the customer's own messages. Returns how many conversations got one."""
+    db.execute("UPDATE conversations SET email=contact WHERE contact LIKE '%@%'")
+    found: Dict[int, str] = {}
+    rows = db.execute("SELECT m.conversation_id, m.text FROM messages m JOIN conversations c ON c.id=m.conversation_id"
+                      " WHERE m.sender_type='customer' AND c.email='' AND m.text LIKE '%@%' ORDER BY m.id").fetchall()
+    for r in rows:
+        e = find_email(r[1])
+        if e:
+            found[int(r[0])] = e
+    for cid, e in found.items():
+        db.execute("UPDATE conversations SET email=? WHERE id=?", (e, cid))
+    return len(found)
 
 
 def _backfill_contact(db: sqlite3.Connection) -> int:

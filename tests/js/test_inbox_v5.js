@@ -97,7 +97,8 @@ check("Info stays closed until asked (owner, 2026-10-29), the choice kept in thi
   /function infoOpen\(\) \{ return narrow\(\) \? _infoN : _info; \}/.test(CV) && /localStorage\.getItem\(INFO_KEY\) === "1"/.test(CV) &&
   /if \(narrow\(\)\) _infoN = !!on;/.test(CV) && /localStorage\.setItem\(INFO_KEY/.test(CV) && /max-width: 1200px/.test(CV));
 const PI = CV.slice(CV.indexOf("  function paintInfo() {"), CV.indexOf("  async function saveNote("));
-check("Info: customer, contact (private chats), tags, note, A.I. in this chat, channel", /ib-kh/.test(PI) && /c\.chat_type !== "group" \|\| c\.contact/.test(PI) &&
+check("Info: customer, phone and email (private chats), tags, note, A.I. in this chat, channel", /ib-kh/.test(PI) &&
+  /c\.chat_type !== "group" \|\| phone \? contactLine\(c, "phone", phone\)/.test(PI) && /c\.chat_type !== "group" \|\| email \? contactLine\(c, "email", email\)/.test(PI) &&
   /class="ht-tagrow"/.test(PI) && /class="ib-notebox"/.test(PI) && /ib\.i_ai/.test(PI) && /ib\.i_channel/.test(PI));
 check("Info 'Who replies' offers off and the three modes; 'In groups, speaks up when' only for an allowed group",
   /\[\["off", t\("ib\.i_off"\)\], \["ai", t\("ib\.m_ai"\)\], \["draft", t\("ib\.m_draft"\)\], \["human", t\("ib\.m_human"\)\]\]/.test(PI) &&

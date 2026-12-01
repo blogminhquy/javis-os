@@ -4219,7 +4219,10 @@ span.tmp-lead { cursor: default; }
    corner and folds the chips that would be cut into "+n"; only the first chip may shrink, and only when it is alone.
    Before that runs (hidden page) the last line of the text keeps 104px clear for the corner (rule above). */
 .ws-item-sub { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 4px; overflow: hidden; }
-.ws-item-sub .ws-sys { font-size: 12px; padding: 0 7px; line-height: 16px; }
+/* The System badge shrinks like the first chip when the corner needs the room (narrow column): its own ellipsis, never
+   under the time. */
+.ws-item-sub .ws-sys { flex: 0 1 auto; min-width: 2.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; padding: 0 7px; line-height: 16px; }
 .ws-item-sub .ws-tags { flex: 0 1 auto; flex-wrap: nowrap; margin-top: 0; overflow: hidden; }
 .ws-item-sub .ws-tag { flex: none; font-size: 12px; line-height: 16px; }
 .ws-item-sub .ws-tag:first-child { flex: 0 1 auto; min-width: 2.6em; }
