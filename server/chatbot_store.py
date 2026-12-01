@@ -64,7 +64,8 @@ _CHAT_ID_RE = re.compile(r"^(-?\d{1,20}|(?:zgr-)?[0-9a-fA-F]{8,40}|[CGDUW][A-Z0-
 # thành lựa chọn thật; 0.61.0 đọc từ SỔ ĐĂNG KÝ KÊNH (`channels`) thay vì chép ở đây: kênh nào
 # có lớp vận chuyển (kind "bot") thì gắn được bot. Thêm kênh = thêm một module ở server/channels.
 #
-# Ba tên dưới giữ nguyên cho chỗ gọi cũ (main.py, test). Chúng là ẢNH của sổ lúc nạp module.
+# Ba tên dưới giữ nguyên cho chỗ gọi cũ (main.py, test). Chúng là ẢNH của sổ lúc nạp module, nên không dùng để KIỂM một
+# kênh: a Store pack can add a channel while Javis runs (#1633), so `_clean_kenh` asks the live registry.
 KENH = channels.bot_ids()
 # Mặc định vẫn là Telegram: bản ghi bot trước 0.26.5 không có trường `channel` và đều là bot
 # Telegram, nên rơi về Telegram là đọc đúng dữ liệu cũ, không phải ưu ái kênh nào.
@@ -335,7 +336,7 @@ def _clean_kenh(v: Any) -> str:
     chuyển bằng chuỗi này, và một chuỗi không có trong bảng nghĩa là bot không bao giờ bật
     được, với thông báo lỗi chẳng nói lên điều gì."""
     s = str(v or "").strip().lower()
-    return s if s in KENH else KENH_DEFAULT
+    return s if s in channels.bot_ids() else KENH_DEFAULT
 
 
 def _clean_ngon_ngu(v: Any) -> str:
@@ -1360,7 +1361,7 @@ def set_enabled(bot_id: str, on: bool) -> tuple[bool, str]:
             if b.get("id") != bot_id:
                 continue
             if on and not _co_token(b):
-                kn = KENH_NHAN.get(_clean_kenh(b.get('channel')), '')
+                kn = channels.nhan(_clean_kenh(b.get('channel')))
                 return False, localefmt.chu(f"Chưa có token {kn} cho bot này", f"This bot has no {kn} token yet")
             b["enabled"] = bool(on)
             b["updated_at"] = _now()
