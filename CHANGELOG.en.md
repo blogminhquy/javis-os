@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.676.0] - 2026-11-30
+### Added
+- **Talk to the agent right inside the chat.** The Conversations page's right panel gets an "Ask the agent" tab (and a quick button in the chat head): ask the agent behind the bot how to handle the customer, have it write a message, or teach the bot. The agent has already read the chat and the customer profile; the customer never sees this.
+- **One click puts the agent's message in the reply box**, and you still press Send. A lesson you teach is saved for every customer (the bot follows it from the next message, and it shows under the agent's Learned) or for this customer only (the bot uses it in that chat alone; see or remove it in the Info panel), with Undo.
+- Each customer has their own discussion, back when you reopen the customer, and the agent learns from these chats like from any private chat.
+### Fixed
+- **Comment threads are named after the customer**, as in Pancake, and every comment shows who wrote it. Each comment has Reply (answer right under that comment) and Message privately (opens the private chat with that person instead of writing into the comment thread).
+
 ## [0.675.1] - 2026-11-30
 ### Fixed
 - **Inbox channels installed from the Store work at once, no Javis restart needed.** Before, the inbox dropped the customer messages of a channel just installed (Pancake, Zernio...) and a bot created on it was saved as a Telegram bot, until the next restart.
