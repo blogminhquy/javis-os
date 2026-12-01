@@ -28408,9 +28408,10 @@ _TG_BOT = None
 
 
 def tool_trace_on(settings=None) -> bool:
-    """Owner chat channels show the tool trail under answers (issue #1893). On unless the owner turned it off."""
+    """Owner chat channels show the tool trail under answers (issue #1893). Off unless the owner turned it on
+    (2026-12-01, see bot_gateway._trace_default)."""
     s = settings if settings is not None else cfgmod.read_settings()
-    return (s.get("chat") or {}).get("tool_trace", True) is not False
+    return (s.get("chat") or {}).get("tool_trace", False) is True
 
 
 import bot_gateway  # noqa: E402 - the trail switch below is read by every owner chat channel

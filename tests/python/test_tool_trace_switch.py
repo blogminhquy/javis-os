@@ -3,8 +3,8 @@
     python tests/run.py tool_trace_switch      (no network)
 
 Checks:
-  1. `with_trace` adds the trail when on and leaves the answer alone when off; a broken source keeps it on;
-  2. main.py points the switch at settings.chat.tool_trace (default on) and the settings route saves it;
+  1. `with_trace` adds the trail when on and leaves the answer alone when off; a broken source keeps it off;
+  2. main.py points the switch at settings.chat.tool_trace (default off since 2026-12-01) and the route saves it;
   3. every owner channel that drew a trail now goes through the switch, Telegram and Slack send no status
      message when it is off;
   4. the Channels page has the switch and both dictionaries have its words.
@@ -44,15 +44,15 @@ def _broken():
 
 
 bot_gateway.set_trace_source(_broken)
-check("a broken source keeps the trail", bot_gateway.trace_wanted() is True)
+check("a broken source keeps the default: no trail", bot_gateway.trace_wanted() is False)
 bot_gateway.set_trace_source(None)
-check("no source: on", bot_gateway.trace_wanted() is True)
+check("no source: off", bot_gateway.trace_wanted() is False)
 
 # ---- 2. wiring -----------------------------------------------------------------------------------------
 main_src = (SERVER / "main.py").read_text(encoding="utf-8")
 check("main.py wires the switch", "bot_gateway.set_trace_source(tool_trace_on)" in main_src)
-check("default on, only an explicit false turns it off",
-      '(s.get("chat") or {}).get("tool_trace", True) is not False' in main_src)
+check("default off, only an explicit true turns it on",
+      '(s.get("chat") or {}).get("tool_trace", False) is True' in main_src)
 check("the settings route saves it", 'cfg.setdefault("chat", {})["tool_trace"] = bool(patch["tool_trace"])' in main_src)
 
 # ---- 3. every channel ----------------------------------------------------------------------------------
@@ -70,6 +70,8 @@ check("slack: no status message when off", "if not self.giau_trang_thai and trac
 # ---- 4. dashboard --------------------------------------------------------------------------------------
 js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
 check("Channels page: the switch is drawn and saved", 'id="achTrace"' in js and 'saveSetting("chat", { tool_trace: c.checked })' in js)
+check("Channels page: the box is ticked only when the owner turned the trail on",
+      'id="achTrace"${(s.chat || {}).tool_trace === true ? " checked" : ""}>' in js)
 for lang in ("vi", "en"):
     d = json.loads((ROOT / "dashboard" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
     check(f"i18n {lang}: the switch's words exist",
