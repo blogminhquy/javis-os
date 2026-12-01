@@ -108,6 +108,18 @@ Hai điều nên biết:
 - Lượt bot đang soạn dở đúng lúc bạn tiếp quản vẫn gửi nốt câu đó. Cắt ngang một câu đang gửi còn khó hiểu hơn với khách.
 - Tiếp quản là theo **từng cuộc chat**, không tắt bot. Các khách khác vẫn được bot trả lời.
 
+## Bàn với Agent (từ 30/11/2026)
+
+Đang xem một khách mà muốn hỏi cách xử lý, nhờ soạn tin, hay dạy bot: bấm **nút hai khung chat** ở đầu cuộc chat (cạnh nút ⓘ), hoặc tab **Bàn với Agent** ở cột phải. Đây là cuộc trò chuyện riêng giữa bạn và Agent đứng sau bot của cuộc chat, về đúng khách này. **Khách không thấy gì.**
+
+- **Agent đã đọc sẵn** 30 tin gần nhất với khách, hồ sơ khách và các quy tắc bạn đã dạy; tài liệu thì Agent tự mở khi cần. Bạn hỏi thẳng, không phải dán lại tin nào.
+- **Tin gửi khách**: Agent soạn thì tin hiện thành một thẻ. Bấm **Đưa vào ô trả lời** là tin nằm sẵn trong ô trả lời như một bản Javis soạn; bạn sửa nếu cần rồi bấm Gửi. Agent không tự gửi gì cho khách.
+- **Bài học cho bot**: bạn dặn kiểu "từ giờ khách hỏi X thì báo Y", Agent viết lại thành một bài học để bạn xem. Chọn **Mọi khách** (lưu vào trí nhớ của Agent: bot làm theo với mọi khách từ tin sau, bài học hiện ở mục **Đã học** của Agent với nhãn "Khi trả lời khách", sửa hay xoá ở đó) hoặc **Chỉ khách này** (bot chỉ dùng ở cuộc chat này, kể cả nhóm hay luồng bình luận; quy tắc hiện ở mục **Bot nhớ riêng cho khách này** trong bảng Thông tin, có nút X để bỏ). Lưu xong vẫn **Hoàn tác** được. Quy tắc dài quá 300 ký tự thì nhờ Agent viết gọn lại trước khi lưu.
+- **Hỏi nhanh**: Nên xử lý sao, Vì sao bot nói vậy, Soạn tin chốt, và Dạy bot (điền sẵn chữ "Từ giờ," để bạn gõ tiếp quy tắc).
+- **Mỗi khách một cuộc bàn**: mở lại khách là thấy lại đoạn đã bàn. Đổi Agent cho bot thì Agent mới bắt đầu cuộc bàn mới, cuộc bàn cũ vẫn nằm trong lịch sử của Agent cũ. Cuộc bàn cũng nằm trong lịch sử của Agent ở trang Cộng sự (nút mở rộng ở đầu khung), và Agent tự học từ các cuộc bàn này như mọi cuộc chat riêng với nó.
+
+Agent trả lời bằng model của chính nó, và có đủ công cụ như khi bạn chat với nó ở trang Cộng sự. Trên điện thoại khung này phủ kín màn hình, nút X đưa bạn về cuộc chat.
+
 ## Tab Kênh
 
 Từ 0.377.0 mọi nick và Page nằm ở tab **Kênh** (trước đó là mục "Kênh chưa có bot" dưới tab Bot). Bên trái: nút **Kết nối kênh mới**, công tắc **Xem mọi brain**, rồi từng kênh với logo thật và các nick hay Page của nó; mỗi dòng nói A.I. nào đang trực (hoặc "Chưa có A.I.", "Không cần A.I.") và số chat Cần bạn. Kênh có từ hai nơi thì có **Gắn A.I. cho nhiều Page**: tick các nơi, chọn bot, bấm Lưu.

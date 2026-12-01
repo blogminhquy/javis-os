@@ -75,12 +75,15 @@ async def verify_token(token: str) -> dict:
             "vao_duoc_nhom": False, "account_type": ""}
 
 
-async def gui(tk: dict, chat_id: str, text: str, chat_type: str = "private"):
+async def gui(tk: dict, chat_id: str, text: str, chat_type: str = "private", reply_comment: dict = None):
+    """`reply_comment` ({"id", "name"}, 2026-11-30): in a comment thread, answer under that one comment."""
     token = str(tk.get("token") or "").strip()
     if not token:
         return False, localefmt.chu("tài khoản Messenger này chưa có thông tin đăng nhập",
                                     "this Messenger account has no credentials yet")
     bot = _Transport()(token, "", None, giau_trang_thai=True)
+    if reply_comment:
+        return await bot.send_text(chat_id, text, reply_comment=reply_comment)
     return await bot.send_text(chat_id, text)
 
 

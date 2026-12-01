@@ -39,6 +39,11 @@ PEER_PROMPT_LIMIT = 5
 PEER_DAYS = 30
 PROMOTE_MIN_CONTEXTS = 2
 LEGACY_HEADER = "## Bài học (tự học)"
+# How the owner wants customers handled (2026-11-30): rules taught from the inbox's "Talk to the agent" panel. Loaded only
+# where the agent speaks to customers (`chatbot_runtime.build_bot_prompt`) and in that panel, never in a team or a
+# private chat with the owner, so a customer-facing habit never leaks into the agent's other work and the other way round.
+CUSTOMER_SCOPE = "customers"
+CUSTOMER_PROMPT_LIMIT = 30
 
 # Tiêu đề khối góp ý của đồng đội trong lượt kế tiếp của người nhận (8.2, nguyên văn thiết kế).
 PEER_HEADER = "## Góp ý của đồng đội (không phải yêu cầu của chủ, không phải sự thật đã kiểm)"
@@ -119,7 +124,7 @@ def clean_text(text: Any, limit: int = TEXT_MAX) -> str:
 
 def valid_scope(scope: str, agent_key: Optional[str] = None) -> bool:
     s = str(scope or "")
-    if s == "*":
+    if s in ("*", CUSTOMER_SCOPE):
         return True
     if s.startswith("team:") and len(s) > 5:
         return True
@@ -365,9 +370,19 @@ def prompt_block(store, agent_key: str, context_ref: str) -> str:
 
 
 def lesson_line(r: dict) -> str:
-    where = "mọi nơi" if r["scope"] == "*" else ("nhóm này" if str(r["scope"]).startswith("team:") else "chat riêng")
+    where = ("mọi nơi" if r["scope"] == "*" else "with customers" if r["scope"] == CUSTOMER_SCOPE
+             else ("nhóm này" if str(r["scope"]).startswith("team:") else "chat riêng"))
     refs = ", ".join(str(x) for x in (r.get("source_refs") or [])[:3])
     return f"- [L{r['id']}] ({where}, {r['kind']}, nguồn {r['source']}{'; ' + refs if refs else ''}) {r['text']}"
+
+
+def customer_rules(store, agent_key: str, limit: int = CUSTOMER_PROMPT_LIMIT) -> list:
+    """The active rules of how this agent handles customers (`CUSTOMER_SCOPE`), oldest first so a later rule reads as
+    the newer word. [] when there is no agent key or no store."""
+    if not str(agent_key or "") or store is None:
+        return []
+    rows = for_prompt(store, agent_key, [CUSTOMER_SCOPE], limit=limit)
+    return list(reversed(rows))
 
 
 def lessons(store, agent_key: str, status: Optional[str] = "active", scope: Optional[str] = None,

@@ -15121,22 +15121,25 @@ def _agent_chat_prompt(brain, slug, channel="dashboard", conv_sid="", skill_serv
     if _resonance_turn_enabled(brain):
         sysprompt = (sysprompt.replace(_AGENT_HAI_LOI, _AGENT_BA_LOI)
                      + "\n# Resonance (on for you)\n- " + _RESONANCE_GOAL_HINT + "\n")
-    where = ("qua Javis CLI (terminal hoặc HTTP /chat)" if channel == "cli"
-             else "qua Telegram" if channel == "telegram"
-             else "trong một cuộc gọi thoại trên dashboard Javis (khung chat của bạn ở trang Cộng sự); câu bạn "
-                  "viết ra được đọc lại thành tiếng, nên viết gọn, không bảng" if channel == "voice"
-             else "trên dashboard Javis (trang Cộng sự)")
+    # 2026-11-30: written in English (docs/quy-uoc-dev.md, prompt text), when the inbox panel joined the channels.
+    where = ("through the Javis CLI (a terminal or HTTP /chat)" if channel == "cli"
+             else "on Telegram" if channel == "telegram"
+             else "in the \"Bàn với Agent\" panel of the Conversations page (Hội thoại) on the Javis dashboard, right "
+                  "next to the chat with one customer you answer through the chatbot" if channel == "inbox"
+             else "in a voice call on the Javis dashboard (your chat on the Partners page, Cộng sự); what you write is "
+                  "read aloud, so keep it short and use no tables" if channel == "voice"
+             else "on the Javis dashboard (the Partners page, Cộng sự)")
     # the dashboard chat id, so a chat_id/owner_chat the model passes names this chat. An agent DM never had
     # the channel block or the `[Phiên chat: ...]` header, so its jobs used to report to Javis Core.
     # A voice call runs in that same dashboard chat, so its jobs report there too.
-    phien = (f" Phiên chat này là `web:{conv_sid}`: việc nền (`javis_task`) và nhắc hẹn, việc định kỳ "
-             "(`javis_schedule`) giao từ đây tự báo kết quả về đúng khung chat này; nhắc hẹn và việc định kỳ "
-             "tới giờ chạy bằng chính vai của bạn."
-             if channel in ("dashboard", "voice") and conv_sid else "")
+    phien = (f" This chat is `web:{conv_sid}`: background jobs (`javis_task`), reminders and recurring jobs "
+             "(`javis_schedule`) created here report their results back to this very chat; reminders and recurring "
+             "jobs run in your own role when they are due."
+             if channel in ("dashboard", "voice", "inbox") and conv_sid else "")
     return (sysprompt + _agent_builder_block(brain) + _agent_identity_block(_name)
-            + f"\n\n# Kênh: bạn đang trò chuyện trực tiếp với chủ {where}. "
-            "Trả lời như đang nói chuyện, theo ngôn ngữ chủ đang dùng; "
-            "không cần báo cáo dạng nhiệm vụ trừ khi được giao việc cụ thể." + phien
+            + f"\n\n# Channel: you are talking directly with your owner {where}. "
+            "Answer as in a conversation, in the language the owner is using; no task-style report unless you were "
+            "given a specific job." + phien
             + (_DM_REACT_HINT if channel == "dashboard" and conv_sid else ""))
 
 
@@ -28504,7 +28507,9 @@ def _tg_save_brain_map() -> None:
 # 2026-11-08: the channels the owner talks to Javis through outside the dashboard (the Admin channels page and the
 # terminal). Their chats show in Javis Core's history on the Partners page; one routed to an agent is stored as
 # `<channel>@<slug>` and shows in that agent's history instead (`_agent_history_channels`).
-OWNER_TURN_CHANNELS = ("telegram", "zalo", "lark", "discord", "slack", "whatsapp", "cli")
+# "inbox" (2026-11-30): the owner talking to a bot's agent about one customer, from the Conversations page
+# (inbox_agent_chat.py). Stored as `inbox@<slug>`, so the discussion shows in that agent's history.
+OWNER_TURN_CHANNELS = ("telegram", "zalo", "lark", "discord", "slack", "whatsapp", "cli", "inbox")
 
 
 def _owner_store_channel(channel, agent) -> str:
@@ -29896,6 +29901,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     elif agent:
         sysprompt = _cli_agent_prompt(brain, agent["slug"], conv_sid,
                                       channel=("telegram" if channel == "telegram"
+                                               else "inbox" if channel == "inbox"
                                                # `call_lang` is set only by a voice call (_voice_ask_javis)
                                                else "voice" if "call_lang" in (meta or {}) else "cli"))
     _p8 = None
@@ -37017,6 +37023,31 @@ agent_learned.register_routes(app, agent_learned.Deps(
     legacy_file=lambda root, slug: _brain_memory_dir(root) / "agents" / slug / "MEMORY.md",
     refuse=lambda text: project_context.blocked_reason(text),
     memory_status=lambda root, slug: _agent_recall_status(root, slug)))
+
+# "Bàn với Agent" in the inbox (2026-11-30, inbox_agent_chat.py): the owner talks to a bot's agent about one customer.
+# A turn is an owner turn with that agent (`_tg_answer`, channel "inbox"), stored in one conversation per customer chat.
+import inbox_agent_chat   # noqa: E402
+
+
+async def _inbox_agent_answer(text, meta, progress, agent, sid):
+    return await _tg_answer(text, meta=meta, progress=progress, channel="inbox", agent=agent, phien_kho=sid or "")
+
+
+def _inbox_agent_file(root, slug):
+    f = _agent_md_path(root, slug)
+    return _read_md(f) if f is not None else None
+
+
+inbox_agent_chat.register_routes(app, inbox_agent_chat.Deps(
+    answer=_inbox_agent_answer,
+    brain_root=lambda b: _brain_key(b),
+    agent_file=_inbox_agent_file,
+    agent_key=lambda root, slug, reg: _agent_jobs_key(root, slug, register=reg) or "",
+    lesson_store=lambda create: _pulse_store() or (_resonance_store() if create else None),
+    sessions=get_store,
+    turn_session=lambda chat_key, agent: str((_TG_SESS.get(_agent_sess_key(chat_key, agent)) or {}).get("sid") or ""),
+    refuse=lambda text: project_context.blocked_reason(text)))
+chatbot_runtime.wire_customer_rules(inbox_agent_chat.customer_rules_for_bot)
 
 @app.get("/model/fast-state")
 async def model_fast_state():

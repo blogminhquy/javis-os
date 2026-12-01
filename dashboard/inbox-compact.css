@@ -449,12 +449,33 @@ button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: po
 .st-acc-n { font-size: 12.5px; color: var(--text3); }
 .st-accs .st-legend .st-lg.hu { background: var(--ib-owner); margin-left: 8px; }
 
-/* ---- comment thread: reply publicly or message the commenter privately (0.446.0) ---- */
-.ht-priv { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.ht-priv-o { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; border-radius: 999px;
-  border: 1px solid var(--border); background: var(--bg2); color: var(--text2); font-size: 14px; cursor: pointer; }
-.ht-priv-o.on { border-color: var(--accent-line); background: var(--accent-wash-2); color: var(--text); font-weight: 600; }
-.ht-priv-tag { color: var(--text2); font-weight: 600; }
+/* ---- comment thread (2026-11-30): Reply and Message privately under each comment, what the composer is aimed at
+   above it, and the line an older private message left in the thread. The buttons always show (no hover-only
+   controls), in one row under the bubble like the other message actions. ---- */
+.ht-cmt-acts { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 2px 0; }
+.ht-cmt-act { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--bg2); color: var(--text2); font: inherit; font-size: 13px; cursor: pointer; }
+.ht-cmt-act:hover { color: var(--text); border-color: var(--accent-line); }
+.ht-cmt-act svg { width: 15px; height: 15px; flex: none; }
+.ht-cmt-target { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 12px;
+  background: var(--surface-2); color: var(--text2); font-size: 14px; }
+.ht-cmt-target.priv { background: var(--ib-owner-wash); }
+.ht-cmt-target > svg, .ht-cmt-target .kenh-logo { width: 16px; height: 16px; flex: none; }
+.ht-cmt-tt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ht-cmt-tt b { color: var(--text); }
+.ht-cmt-tt i { color: var(--text3); }
+.ht-cmt-x { flex: none; width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.ht-reply-tag { color: var(--text2); font-weight: 600; }
+.ht-priv-old { max-width: 90%; }
+.ht-priv-open { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 12px; border-radius: 999px;
+  border: 1px dashed var(--border); background: none; color: var(--text3); font: inherit; font-size: 13px; cursor: pointer; }
+.ht-priv-open span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ht-priv-open b { color: var(--accent-ink); font-weight: 600; flex: none; }
+@media (max-width: 900px) {
+  .ht-cmt-act { min-height: 36px; font-size: 15px; padding: 4px 12px; }
+  .ht-cmt-target, .ht-priv-open { font-size: 15px; }
+  .ht-cmt-x { width: 40px; height: 40px; }
+}
 
 /* ---- row menu: Delete in the danger colour; the profile popup (0.447.0) ---- */
 .ht-rm-it.danger, .ht-rm-it.danger .ht-rm-ic { color: var(--danger-ink, #b3261e); }
@@ -467,3 +488,14 @@ button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: po
 .ht-prof-row { display: inline-flex; align-items: center; gap: 6px; color: var(--text2); }
 .ht-prof-open { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .ht-prof-note { color: var(--text3); font-size: 13.5px; line-height: 1.5; }
+
+/* ---- "Bàn với Agent" tab (2026-11-30): the computer's compact sizes, as the messages and lists of this page. Phones
+   keep the 16px of inbox-v5.css. ---- */
+@media (min-width: 901px) {
+  .ib-v5 .ib-ptab { font-size: 14px; min-height: 32px; }
+  .ag-tt b { font-size: 15px; }
+  .ag-tt small, .ag-ctx, .ag-who b, .ag-card-h, .ag-scope span, .ag-saved, .ag-err, .ag-working, .ag-qc,
+  .ag-acts .s-btn, .ag-acts .s-btn-ghost, .ag-scope legend { font-size: 14px; }
+  .ag-text, .ag-bub, .ag-q { font-size: 15px; }
+  .ag-m time, .ag-working small, .ag-scope small, .ag-foot { font-size: 12.5px; }
+}

@@ -33,7 +33,7 @@ ag_dir = main._agents_dir("brain"); ag_dir.mkdir(parents=True, exist_ok=True)
 
 p = main._agent_chat_prompt("brain", "nguoi-viet")
 check("prompt la cua tro ly", "Bạn là agent **Người viết**" in p and "Viết súc tích." in p and "JAVIS_LESSON" in p)
-check("prompt noi ro dang chat truc tiep", "trò chuyện trực tiếp" in p)
+check("prompt noi ro dang chat truc tiep", "talking directly with your owner" in p)
 check("prompt KHONG keo CLAUDE.md cua Javis", "SWAPPABLE BRAIN" not in p and "# === LỚP AGENTIC" not in p)
 # 2026-09-18: agent "Biên tập viên" từ chối đẩy file lên Drive vì "ngoài phạm vi", rồi BỊA đã
 # "bàn giao cho agent dang_tai" và hẹn "có kết quả em báo lại". Prompt agent phải nói rõ: vai
