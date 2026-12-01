@@ -1,0 +1,10 @@
+{
+  "_note": "Test files that fail for a reason outside the code they test. `python tests/run.py --known tests/known_failures.json` still runs and names them, and fails only on a red that is not listed, or on a listed file that is green again (so the list never goes stale). Each entry says why; remove it when the cause is gone.",
+  "failures": {
+    "test_improvement_experiments.py": "reads commit cbef2f46 of the GitHub history; the git.javisos.com history starts at 0.671.4",
+    "test_improvement_operation_calls.py": "reads commit 47f50f70 of the GitHub history; the git.javisos.com history starts at 0.671.4",
+    "test_improvement_operation_telemetry.py": "reads commit 47f50f70 of the GitHub history; the git.javisos.com history starts at 0.671.4",
+    "test_improvement_operations.py": "reads commit 47f50f70 of the GitHub history; the git.javisos.com history starts at 0.671.4",
+    "test_improvement_view_schema.py": "reads commit 2727edcc of the GitHub history; the git.javisos.com history starts at 0.671.4"
+  }
+}
