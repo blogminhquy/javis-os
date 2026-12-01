@@ -36,7 +36,7 @@
 # ============================================================================
 services:
   javis:
-    image: ghcr.io/blogminhquy/javis-os:latest
+    image: git.javisos.com/javis-os:latest
     # Container, Traefik router and service are all named after JAVIS_NAME (empty = "javis").
     # A second instance on the same VPS needs another name, e.g. javis-shop.
     container_name: ${JAVIS_NAME:-javis}

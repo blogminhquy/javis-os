@@ -25,7 +25,8 @@ def deploy_mode() -> str:
     return "native"
 
 
-OFFICIAL_IMAGE = "ghcr.io/blogminhquy/javis-os"
+# The official image lives on git.javisos.com (Cloudflare R2) since 0.686.0; ghcr.io went with the GitHub account.
+OFFICIAL_IMAGE = "git.javisos.com/javis-os"
 
 
 def image_source() -> str:
