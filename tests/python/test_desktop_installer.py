@@ -218,7 +218,7 @@ check(".dmg mounts with the Javis icon (.VolumeIcon.icns + custom-icon flag)",
       ".VolumeIcon.icns" in build_dmg and "-a C" in build_dmg and "UDRW" in build_dmg)
 
 # ---- one-line installs, no SmartScreen / Gatekeeper block (0.439.1) ----
-REL = "https://github.com/blogminhquy/javis-os/releases/download/desktop/"
+REL = "https://git.javisos.com/dl/desktop/"
 GET_PS1 = PK / "windows" / "get-javis.ps1"
 GET_SH = PK / "macos" / "get-javis.sh"
 gps = GET_PS1.read_text(encoding="utf-8")
@@ -234,7 +234,7 @@ check("get-javis.sh only replaces the app bundle, never ~/JavisOS (the brain)",
       'rm -rf "${DEST}/JAVIS OS.app"' in gsh and not any("rm -rf" in ln and "JavisOS" in ln and ".app" not in ln
                                                          for ln in gsh.splitlines()))
 check("get-javis.sh is executable", os.access(GET_SH, os.X_OK))
-raw = "https://raw.githubusercontent.com/blogminhquy/javis-os/main/"
+raw = "https://git.javisos.com/javis-os/raw/"
 for doc in ("QUICKSTART.md", "QUICKSTART.en.md"):
     d = (ROOT / doc).read_text(encoding="utf-8")
     check(f"{doc} gives the Windows one-liner", f"irm {raw}packaging/windows/get-javis.ps1 | iex" in d)
@@ -262,7 +262,7 @@ check("in-repo JAVIS OS.app now has the icon its Info.plist names",
       (ROOT / "JAVIS OS.app" / "Contents" / "Resources" / "javis.icns").exists())
 
 # ---- publishing and docs agree on the download links ----
-base = "https://github.com/blogminhquy/javis-os/releases/download/desktop/"
+base = "https://git.javisos.com/dl/desktop/"
 PUBLISH = PK / "publish-desktop.sh"
 publish = PUBLISH.read_text(encoding="utf-8")
 check("workflow publishes through packaging/publish-desktop.sh on the fixed 'desktop' release",
@@ -451,7 +451,7 @@ check("the code signing policy carries the SignPath wording, the team roles and 
       and "Committers and reviewers" in policy and "Approvers" in policy and "## Privacy policy" in policy
       and "will not transfer any information to other networked systems unless specifically requested" in policy)
 check("the privacy policy says what Javis fetches on its own, auto-updates included",
-      "pypi.org" in privacy and "raw.githubusercontent.com" in privacy and "JAVIS_CLAUDE_AUTO_UPDATE=0" in privacy
+      "pypi.org" in privacy and "git.javisos.com" in privacy and "JAVIS_CLAUDE_AUTO_UPDATE=0" in privacy
       and "JAVIS_AGY_AUTO_UPDATE=0" in privacy)
 check("the privacy policy names switches that exist",
       '_ENV = "JAVIS_CLAUDE_AUTO_UPDATE"' in (ROOT / "server" / "claude_update.py").read_text(encoding="utf-8")

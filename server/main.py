@@ -19335,7 +19335,10 @@ async def config():
 # ============================================
 # Phiên bản + cập nhật trong UI
 # ============================================
-GITHUB_REPO = "blogminhquy/javis-os"
+GITHUB_REPO = "blogminhquy/javis-os"   # image name on GHCR only
+# Release files (VERSION, CHANGELOG, ANNOUNCEMENTS) come from git.javisos.com, which serves the main branch from
+# GitHub, GitLab or the Cloudflare R2 copy, whichever answers first (0.685.0).
+RELEASE_RAW = "https://git.javisos.com/javis-os/raw"
 _UPDATE_TASKS = set()   # giữ ref mạnh cho asyncio.create_task (tránh GC nuốt mất task)
 
 
@@ -19440,7 +19443,7 @@ async def _latest_remote_version(cur: str = ""):
     latest, err = None, None
     try:
         import httpx
-        url = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/VERSION"
+        url = f"{RELEASE_RAW}/VERSION"
         async with httpx.AsyncClient(timeout=8) as client:
             r = await client.get(url)
             if r.status_code == 200:
@@ -20047,7 +20050,7 @@ async def _load_community_announcements():
         pass
     try:
         import httpx
-        url = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/ANNOUNCEMENTS.json"
+        url = f"{RELEASE_RAW}/ANNOUNCEMENTS.json"
         async with httpx.AsyncClient(timeout=8) as client:
             response = await client.get(url)
             if response.status_code == 200:
@@ -20111,7 +20114,7 @@ async def _cl_remote_releases(refresh: bool = False):
     err = None
     try:
         import httpx
-        url = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/CHANGELOG.md"
+        url = f"{RELEASE_RAW}/CHANGELOG.md"
         async with httpx.AsyncClient(timeout=8) as client:
             r = await client.get(url)
         if r.status_code == 200:
@@ -20192,7 +20195,7 @@ async def _cl_dich_remote(ma: str, refresh: bool = False) -> dict:
         return c["map"]
     try:
         import httpx
-        url = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/CHANGELOG.{ma}.md"
+        url = f"{RELEASE_RAW}/CHANGELOG.{ma}.md"
         async with httpx.AsyncClient(timeout=8) as client:
             r = await client.get(url)
         if r.status_code == 200:

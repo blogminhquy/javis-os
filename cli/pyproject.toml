@@ -18,8 +18,8 @@ keywords = ["javis", "cli", "ai", "agent", "second-brain"]
 dependencies = ["httpx>=0.24"]
 
 [project.urls]
-Homepage = "https://github.com/blogminhquy/javis-os"
-Documentation = "https://github.com/blogminhquy/javis-os/blob/main/docs/dev/2026-08-cli-spec.md"
+Homepage = "https://git.javisos.com/javis-os"
+Documentation = "https://git.javisos.com/javis-os/blob/docs/dev/2026-08-cli-spec.md"
 
 [project.scripts]
 javis = "javis_cli.__main__:main"
