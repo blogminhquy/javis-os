@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.8] - 2026-12-02
+### Sửa lỗi
+- **Anthropic API không còn dừng giữa chừng khi gọi công cụ:** với Claude Opus 5.5, Sonnet 5.5 và Fable, lượt nhiều bước từng hỏng với lỗi "Invalid signature in thinking block ... bound to a different conversation" sau khi Javis rút gọn kết quả công cụ cũ. Giờ Javis báo cho Anthropic bỏ qua các khối suy nghĩ cũ không còn khớp, hoặc tự gỡ chúng rồi gửi lại, nên lượt chạy tiếp tới cuối.
+- **Haiku 5.5 bật "độ sâu suy nghĩ" được:** trước đây Javis gửi kiểu cài đặt cũ mà model này từ chối.
+
 ## [0.686.7] - 2026-12-02
 ### Sửa lỗi
 - **Cài trên Hostinger không còn bị chặn vì vượt 32.768 ký tự:** file compose cho Docker Manager gọn hơn một phần tư (rút bớt ghi chú, thiết lập giữ nguyên), nên hPanel nhận được kể cả khi bạn sửa thêm tên miền trong khung soạn. Dự án tạo từ bản cũ: vào Docker Manager, Compose, URL, dán lại link cài và Deploy với cùng tên dự án, dữ liệu vẫn giữ nguyên.
