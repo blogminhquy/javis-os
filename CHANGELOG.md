@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.5] - 2026-12-02
+### Cải thiện
+- **Phát hành nhẹ hơn cho GitHub:** mỗi bản mới không còn build image Docker và file cài đặt trên GitHub. Chúng được build trên máy cloud và phát hành ở git.javisos.com, GitHub chỉ còn chạy test và đánh số phiên bản.
+
 ## [0.686.4] - 2026-12-01
 ### Cải thiện
 - **Bản Docker mới tải nhẹ trở lại:** image mới dùng lại các lớp của bản trước, nên mỗi lần cập nhật chỉ tải phần thay đổi (thường vài chục MB) thay vì gần 1GB.
