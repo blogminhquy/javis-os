@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.687.0] - 2026-12-03
+### Thêm mới
+- **Bot hết lượt dùng model thì trả lời bằng model kế tiếp.** Trong cài đặt từng bot có công tắc mới "Hết lượt dùng model: trả lời bằng model kế tiếp". Bật lên, khi model của bot hết hạn mức (ví dụ Antigravity báo hết quota), bot trả lời khách bằng model kế tiếp theo thứ tự ở trang Models, vẫn đúng vai Agent và mức quyền của bot. Lượt nào bot đã dùng công cụ thì không chạy lại, để không làm một việc hai lần. Khách không thấy dòng báo đổi model. Mặc định tắt.
+
 ## [0.686.22] - 2026-12-03
 ### Cải thiện
 - **Nhắc hẹn gọn thành một dải.** Nhắc hẹn và vòng lặp chạy xong thu lại thành một dải một dòng giống dải việc nền trên thanh trên cùng: icon, tên lịch, giờ chạy. Chạm vào dải mới mở kết quả, kèm nút icon mở trang Việc định kỳ. Thẻ lỗi, bị chặn, đang hỏi hay chưa xác minh vẫn mở nguyên để anh chị đọc ngay. Nút mở trang trên các thẻ việc giờ là icon, ít chữ hơn.
