@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.12] - 2026-12-02
+### Sửa lỗi
+- **Máy Docker không còn kẹt ở "image đang đóng gói" khi có bản mới:** bản phát hành từ nhiều nơi từng không có image cho tới khi có người build tay. Giờ GitHub tự build image cho mỗi bản mới khi kho chưa có, rồi đưa lên cả git.javisos.com lẫn kho cũ trên GitHub, không cần mã bí mật nào.
+
 ## [0.686.11] - 2026-12-02
 ### Sửa lỗi
 - **Ảnh kèm lời nhắn mà agent gửi qua Zalo không còn bị mất khỏi hộp thư Chatbot.** Trước đây, nếu trong 15 phút trước đó có một lần gửi ảnh hỏng hoặc chưa có hồi âm, vòng đọc Zalo coi ảnh kế tiếp của tài khoản là tiếng vọng của ảnh cũ và bỏ qua. Khách vẫn nhận được tin (ví dụ ảnh bill kèm chi tiết đơn), nhưng hộp thư không có dòng đó. Nay ảnh có lời nhắn luôn được ghi vào hộp thư, và một lần gửi ảnh hỏng không còn để lại bản ghi treo.

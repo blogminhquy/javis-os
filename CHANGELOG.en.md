@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.686.12] - 2026-12-02
+### Fixed
+- **Docker installs no longer stay on "the image is still being packaged" after a release:** versions released from different places had no image until someone built it by hand. GitHub now builds the image for each new version the registry lacks and publishes it to git.javisos.com and the old registry on GitHub, with no stored secret.
+
 ## [0.686.11] - 2026-12-02
 ### Fixed
 - **Captioned images an agent sends over Zalo no longer go missing from the Chatbot inbox.** When an image send had failed or not yet echoed in the previous 15 minutes, the Zalo read loop took the account's next image for that image's echo and dropped it. The customer still got the message (for example a bill photo with the order details), but the inbox had no row for it. A captioned image is now always written to the inbox, and a failed image send no longer leaves a record behind.
