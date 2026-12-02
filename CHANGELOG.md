@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.14] - 2026-12-02
+### Cải thiện
+- **Đường dự phòng tự cập nhật theo GitHub.** Khi GitHub không trả lời, máy cài vẫn cập nhật được và Zalo vẫn cài được từ bản sao trên Cloudflare, nay được chép lại từ GitHub 10 phút một lần thay vì đứng yên ở bản cũ.
+
 ## [0.686.13] - 2026-12-02
 ### Sửa lỗi
 - **Cài từ kho không còn dừng ở bước tải với lỗi 404:** token GitHub đã lưu mà hết hạn thì GitHub trả 404 như thể không có tệp. Giờ Javis hỏi lại một lần không kèm token, vì tệp trong kho là công khai. Kho chính thức cũng có hai nơi chứa (git.javisos.com và GitHub): nơi này hỏng thì Javis tải ở nơi kia, vẫn đối chiếu dấu vân tay như trước.
