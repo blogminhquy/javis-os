@@ -69,7 +69,7 @@ Right after you sign Zalo in to Javis, the Inbox only holds messages from the mo
 | `zalo_list_join_requests` | Who is waiting to join a group that requires approval | Read |
 | `zalo_review_join_requests` | Approve or reject people waiting to join | Dangerous |
 | `zalo_list_threads` | List the chats currently in the buffer | Read |
-| `zalo_search_threads` | Find a group or person by name | Read |
+| `zalo_search_threads` | Find a group or person by name. Each hit says how it matched (`exact` the whole name, `words` whole words, `partial` only part of a word) and `best` is the one chat safe to message; with no `best` Javis asks back (javis-zalo 1.15.0 and later) | Read |
 | `zalo_get_labels` | The tags (labels) the owner set on chats in the Zalo app, for one chat or all (javis-zalo 1.6.0 and later) | Read |
 | `zalo_view_media` | Download/open an image, audio or video on the server (the brain does not see it, see `zalo_read_images` below) | Read |
 | `zalo_mark_read` | Mark as handled up to a cursor | Write |

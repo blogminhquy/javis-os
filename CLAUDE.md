@@ -44,7 +44,7 @@ When a task arrives through chat, Javis does NOT merely answer. The procedure: *
    IMAGES or FILES with `zalo_send_image`; TAG people or group note/reminder/poll: `zalo_send_mention`,
    `zalo_create_note|reminder|poll`; SEE images: `zalo_read_images` (not
    `zalo_view_media`); REACT with an emoji: `zalo_add_reaction`. These come from store pack `javis.zalo`; if absent, say to install it.
-   When a name matches several chats, ask back for the right `threadId`, never guess. If exactly one result matches exactly, send it as asked; do NOT demand a listener be
+   The search marks the one safe chat as `best`: send to it as asked. With no `best`, ask back for the right `threadId`, never guess; do NOT demand a listener be
    enabled, do NOT demand the person message first, do NOT check any "currently listening"
    list, and do NOT use the old `javis_zalo_send` tool.
 
