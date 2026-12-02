@@ -50,9 +50,12 @@ check("asks git.javisos.com first and builds only when the version is missing",
 build = steps["Build and publish to git.javisos.com"]
 check("builds with the same script as the cloud machine, publishing with an OIDC token (no stored secret)",
       "tools/image/build.sh" in build["run"] and build["env"] == {"JAVIS_PUSH_OIDC": "1"} and "secrets." not in str(build))
-check("copies that exact image to the ghcr.io name old installs ask for, version and latest",
-      'docker buildx imagetools create' in runs and '"ghcr.io/blogminhquy/javis-os:$V"' in runs
-      and '"ghcr.io/blogminhquy/javis-os:latest"' in runs and '"git.javisos.com/javis-os:$V"' in runs)
+check("copies that image to the ghcr.io name old installs ask for, version and latest",
+      "FROM git.javisos.com/javis-os:%s" in runs and '"ghcr.io/blogminhquy/javis-os:$V"' in runs
+      and 'docker push -q "ghcr.io/blogminhquy/javis-os:latest"' in runs)
+check("the ghcr.io copy says where it comes from, and is checked before it is pushed (2026-12-02)",
+      "ENV JAVIS_IMAGE_SOURCE=ghcr.io/blogminhquy/javis-os" in runs
+      and runs.index("ghcr.io/blogminhquy/javis-os\"") < runs.index('docker push -q "ghcr.io/blogminhquy/javis-os:$V"'))
 check("the old copy-only workflow is gone", not (ROOT / ".github/workflows/mirror-ghcr.yml").exists())
 check("no em dash / en dash", "—" not in text and "–" not in text)
 

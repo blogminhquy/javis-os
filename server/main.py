@@ -19485,9 +19485,13 @@ async def version_info():
     st = _read_update_state()
     # self_update_off: mã lý do để UI nói ĐÚNG máy này thiếu gì thay vì một câu chung chung.
     # Rỗng khi tự cập nhật được - frontend chỉ đọc nó ở nhánh không có nút.
-    return {"current": cur, "latest": latest, "update_available": avail,
-            "mode": mode, "platform": _host_platform(), "can_self_update": can, "error": err,
-            "self_update_off": ly_do, "previous_version": st.get("previous_version")}
+    out = {"current": cur, "latest": latest, "update_available": avail,
+           "mode": mode, "platform": _host_platform(), "can_self_update": can, "error": err,
+           "self_update_off": ly_do, "previous_version": st.get("previous_version")}
+    # 2026-12-02: an install still pulling the ghcr.io copy gets the one-time move to the official image.
+    if deploy_info.pulls_from_github():
+        out["image_move"] = {"from": deploy_info.image_source(), "to": deploy_info.OFFICIAL_IMAGE}
+    return out
 
 
 @app.get("/update/status")
