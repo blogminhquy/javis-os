@@ -1,9 +1,9 @@
 name: Release
 
-# Every push to main: turn the changelog.d/ fragments into version numbers. Nothing is built here: the
-# Docker image and the desktop installers are built on the cloud machine and published at
-# git.javisos.com (docs/quy-uoc-dev.md, "Kiểm tra trước khi phát hành trên máy cloud"). Building them
-# on GitHub Actions for every release was the heavy load this repo moved away from (2026-12-01).
+# Every push to main: turn the changelog.d/ fragments into version numbers. Nothing is built here: the new
+# VERSION starts publish-image.yml, which builds the Docker image once (newest version only) when
+# git.javisos.com does not have it yet and copies it to ghcr.io. The desktop installers are built on the
+# cloud machine and published at git.javisos.com (docs/quy-uoc-dev.md).
 #
 # Why: parallel Claude Code sessions each used to pick the next number inside their PR, and two of
 # them often took the same one (docs/quy-uoc-dev.md). Now a PR only adds changelog.d/<slug>.md and
@@ -14,8 +14,8 @@ name: Release
 #    there its own version and commit (oldest first), and lands those commits through a short
 #    release PR that it merges at once (rebase, so each "x.y.z: title" commit stays on main).
 # 2. That merge is a new push to main, so this workflow runs again and finds no fragment.
-# 3. A cloud session builds the image from the release commit (tools/image/build.sh), so the image
-#    carries the new VERSION.
+# 3. That VERSION change starts publish-image.yml, which builds the image from the release commit, so the
+#    image carries the new VERSION.
 #
 # - main is guarded by a ruleset (PR required, check `test`, code owner review). GITHUB_TOKEN can
 #   neither bypass it nor start a new run, so the release PR is opened and merged with the

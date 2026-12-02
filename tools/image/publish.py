@@ -9,15 +9,20 @@ parts, because Cloudflare takes at most 100 MB per request. Every blob is read b
 any tag moves, so a tag never points at missing or damaged bytes.
 
 The push token comes from $JAVIS_PUSH_TOKEN, or the file named by $JAVIS_PUSH_TOKEN_FILE, and is never printed. The
-registry keeps only sha256 hashes of accepted tokens. $JAVIS_REGISTRY (default https://git.javisos.com) and
-$JAVIS_IMAGE_REPO (default javis-os) pick the target.
+registry keeps only sha256 hashes of accepted tokens. In GitHub Actions, JAVIS_PUSH_OIDC=1 uses the run's OIDC token
+instead (no stored secret): the registry accepts it from .github/workflows/publish-image.yml on main only, and it is
+fetched again every few minutes because GitHub's tokens are short-lived. $JAVIS_REGISTRY (default
+https://git.javisos.com) and $JAVIS_IMAGE_REPO (default javis-os) pick the target.
 """
 import concurrent.futures as cf
 import hashlib
 import json
 import os
 import sys
+import threading
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 BASE = os.environ.get("JAVIS_REGISTRY", "https://git.javisos.com").rstrip("/")
@@ -26,7 +31,36 @@ PART = 64 * 1024 * 1024
 MANIFEST_TYPES = ("application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json")
 
 
+OIDC_AUDIENCE = "git.javisos.com"
+
+
+class GithubOidcToken:
+    """A GitHub Actions OIDC token for git.javisos.com, fetched again before it runs out (GitHub's last minutes)."""
+
+    def __init__(self, every=120):
+        self.every, self.value, self.at = every, "", 0.0
+        self.lock = threading.Lock()
+
+    def __call__(self):
+        with self.lock:
+            if not self.value or time.time() - self.at > self.every:
+                url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+                bearer = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+                if not url or not bearer:
+                    raise SystemExit("JAVIS_PUSH_OIDC=1 needs a GitHub Actions job with `permissions: id-token: write`")
+                sep = "&" if "?" in url else "?"
+                req = urllib.request.Request(url + sep + "audience=" + urllib.parse.quote(OIDC_AUDIENCE),
+                                             headers={"Authorization": "bearer " + bearer})
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    self.value = json.load(r)["value"]
+                self.at = time.time()
+            return self.value
+
+
 def push_token():
+    """The push credential: a fixed token string, or a GithubOidcToken that hands out a fresh token on each call."""
+    if os.environ.get("JAVIS_PUSH_OIDC") == "1":
+        return GithubOidcToken()
     token = os.environ.get("JAVIS_PUSH_TOKEN", "").strip()
     path = os.environ.get("JAVIS_PUSH_TOKEN_FILE", "")
     if not token and path:
@@ -57,7 +91,12 @@ class Registry:
         import requests
         self.requests = requests
         self.session = requests.Session()
-        self.auth = {"Authorization": "Bearer " + token}
+        self.token = token
+
+    @property
+    def auth(self):
+        """The Authorization header, read on every call so a short-lived token is renewed during a long upload."""
+        return {"Authorization": "Bearer " + (self.token() if callable(self.token) else self.token)}
 
     def call(self, method, path, **kw):
         for attempt in range(5):

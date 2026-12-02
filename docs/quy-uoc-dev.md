@@ -324,14 +324,15 @@ GitHub Actions không còn là chốt bắt buộc: bản mới được kiểm 
 3. `tests/known_failures.json` chỉ ghi test đỏ vì lý do nằm ngoài mã, mỗi dòng kèm lý do. Test đỏ mới, hoặc test trong
    danh sách đã xanh lại, đều làm lệnh đỏ, nên danh sách không che được lỗi mới và không nằm đó mãi.
 4. Đang sửa thì chỉ chạy test liên quan (`python tests/run.py <từ khoá>`); cả bộ chạy một lần trước khi phát hành.
-5. Phát hành: merge PR, workflow **Release** trên GitHub đánh số. Khi `VERSION` trên `main` đã tăng, lấy `main` mới
-   nhất về rồi build và đẩy image:
+5. Phát hành: merge PR, workflow **Release** trên GitHub đánh số. Khi `VERSION` trên `main` đổi, workflow **Publish image**
+   (`.github/workflows/publish-image.yml`) tự lo image: `git.javisos.com` chưa có bản đó thì nó build bằng chính
+   `tools/image/build.sh` và đẩy lên đó (xác thực bằng token OIDC của GitHub, không có mã bí mật nào lưu sẵn; kho chỉ nhận
+   token từ đúng file workflow này trên `main`), rồi chép đúng image đó sang `ghcr.io/blogminhquy/javis-os` (số bản và
+   `latest`) cho máy Docker cài trước 0.686.0. Từ 2026-12-02: bản do phiên khác phát hành từng nằm không có image vì không
+   ai nhớ build. Nhiều bản dồn dập thì chỉ bản mới nhất được build.
+6. Máy cloud chỉ build khi GitHub không build được:
    `PROXY_CA=/root/.ccr/ca-bundle.crt JAVIS_PUSH_TOKEN_FILE=<file khoá> tools/image/build.sh` (bật Docker trước bằng `dockerd &`).
-6. Đẩy image xong thì workflow **Mirror image to ghcr.io** (`.github/workflows/mirror-ghcr.yml`) tự chép đúng image đó
-   sang `ghcr.io/blogminhquy/javis-os` (số bản và `latest`), không build lại. Nó chạy khi `VERSION` trên `main` đổi và
-   chờ tới khi `git.javisos.com` có bản đó. Máy Docker cài trước 0.686.0 hỏi ghcr.io và Watchtower của chúng kéo từ
-   đó, nên thiếu bước này là chúng không cập nhật được (2026-12-02). Quá 80 phút chưa có image thì job đỏ: build
-   xong thì bấm **Run workflow** với số bản đó.
+   Workflow thấy image đã có thì chỉ chép sang ghcr.io; nếu nó đã chạy xong trước đó thì bấm **Run workflow** để chép lại.
 7. File cài đặt chỉ build lại khi `packaging/` đổi, rồi đẩy bằng `python tools/image/publish_download.py <file> desktop/<tên>`.
    GitHub không còn build hay đăng image và file cài khi merge (`release.yml` chỉ đánh số, `docker-publish.yml` và
    `desktop-installers.yml` trên `main` chỉ chạy tay).

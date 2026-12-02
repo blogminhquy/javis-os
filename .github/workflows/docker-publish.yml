@@ -3,10 +3,9 @@ name: Build & Publish Docker image (GHCR)
 # Build image Docker và đẩy lên GitHub Container Registry (ghcr.io/blogminhquy/javis-os).
 # Hostinger Docker Manager / VPS chỉ cần PULL image này.
 #
-# Từ 2026-12-01 không còn gì tự gọi workflow này: image chính thức (git.javisos.com/javis-os) build trên
-# máy cloud bằng tools/image/build.sh. Chỉ chạy tay (Run workflow trên main) khi cần đưa một bản lên
-# ghcr.io cho máy Docker cài trước 0.685.0 vẫn kéo image từ đó. Không thêm `push`: image build từ
-# commit merge mang số cũ, và máy Docker sẽ báo "có bản mới" mãi.
+# Từ 2026-12-01 không còn gì tự gọi workflow này: image chính thức (git.javisos.com/javis-os) do
+# publish-image.yml build và chép sang ghcr.io. Giữ lại để chạy tay khi cần build thẳng lên ghcr.io.
+# Không thêm `push`: image build từ commit merge mang số cũ, và máy Docker sẽ báo "có bản mới" mãi.
 on:
   workflow_call:
     inputs:
