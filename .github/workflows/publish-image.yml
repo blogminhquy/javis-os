@@ -75,8 +75,8 @@ jobs:
           docker pull -q "git.javisos.com/javis-os:$V"
           printf 'FROM git.javisos.com/javis-os:%s\nENV JAVIS_IMAGE_SOURCE=ghcr.io/blogminhquy/javis-os\n' "$V" \
             | docker build -q -t "ghcr.io/blogminhquy/javis-os:$V" -t "ghcr.io/blogminhquy/javis-os:latest" -
-          test "$(docker run --rm --entrypoint sh "ghcr.io/blogminhquy/javis-os:$V" -c 'cat /app/VERSION; echo " $JAVIS_IMAGE_SOURCE"')" \
-            = "$V ghcr.io/blogminhquy/javis-os"
+          got="$(docker run --rm --entrypoint sh "ghcr.io/blogminhquy/javis-os:$V" -c 'echo "$(cat /app/VERSION) $JAVIS_IMAGE_SOURCE"')"
+          [ "$got" = "$V ghcr.io/blogminhquy/javis-os" ] || { echo "::error::ghcr.io copy reads '$got'"; exit 1; }
           docker push -q "ghcr.io/blogminhquy/javis-os:$V"
           docker push -q "ghcr.io/blogminhquy/javis-os:latest"
           echo "git.javisos.com/javis-os:$V (built here: ${{ steps.have.outputs.found != 'yes' }}) copied to ghcr.io :$V and :latest" >> "$GITHUB_STEP_SUMMARY"
