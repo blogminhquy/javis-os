@@ -24,6 +24,10 @@ import sys
 
 from bot_gateway import RE_TEN_TOOL
 from telegram_bot import TelegramBot
+import bot_gateway  # noqa: E402
+# These checks cover the tool trail and the status message, which show only while the owner's switch is on
+# (settings.chat.tool_trace, off by default since the inbox-draft change of 2026-12-01).
+bot_gateway.set_trace_source(lambda: True)
 
 loi = []
 

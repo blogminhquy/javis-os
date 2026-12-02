@@ -7,6 +7,13 @@ encoded form every non-ASCII letter costs six characters, so Vietnamese comments
 larger than it looked: 28,386 characters on disk, but 35,485 once encoded (2026-11-21, after the
 owner reported that the Hostinger link failed again while `docker-compose.yml` deployed fine).
 
+2026-12-02: an installer setting up a domain was blocked again by the same 32,768 message, although
+the file was 23,847 characters and every count above fit. One count was still missing: base64, a
+common way to carry a file inside a request, makes text a third longer, and 23,847 bytes become
+31,796, so a short edit in hPanel's editor crossed the limit. The comments were cut to a few lines
+(17,172 characters, 22,896 in base64) and the test counts base64 too, with the file's lines ending
+in CRLF as a browser may send them.
+
 Rules for that file:
 
 - Comments are short, in English, ASCII only. `tests/python/test_hostinger_compose_size.py` fails
@@ -118,8 +125,21 @@ Let's Encrypt rate limit.
 **The status volume (0.304.0).** The gateway writes what it is doing (idle, busy or serving, plus
 the names it serves) into `gateway-status`. Javis mounts it read-only, so the page opened by IP
 can redirect to a name Caddy really holds a certificate for, and Settings, Domain can say which
-step the gateway is at. The notes inside the gateway script explain why it stopped guessing the
-name through DNS in 0.304.0.
+step the gateway is at.
+
+**The VPS's own name (`uts: host`, 0.302.0 and 0.304.0).** With the host's UTS namespace the gateway
+sees the VPS hostname (`srv<id>.hstgr.cloud`), which Hostinger never tells a pasted compose at
+install time, so an empty `DOMAIN_NAME` still gets a link. 0.302.0 checked that name through
+`getent`, which reads the VPS's `/etc/hosts` first (Ubuntu maps the hostname to 127.0.1.1), so
+Caddy asked a certificate for `srv<id>.hstgr.cloud` while Javis sent people to
+`javis.srv<id>.hstgr.cloud` and nobody reached HTTPS (owner report 2026-10-24). Since 0.304.0 the
+gateway stops guessing through DNS: Caddy serves both names (`<name>.<host>` and, for the default
+instance, the host name itself), whichever name DNS points at the VPS gets a certificate, and the
+list goes into the status file so Javis can try those names.
+
+**How it sees busy ports.** It reads `/proc/net/tcp` and `/proc/net/tcp6` for a socket listening
+(`0A`) on port 80 (`0050`) or 443 (`01BB`), and also tries `nc` on 127.0.0.1, for a Docker that
+only uses iptables rules.
 
 **Several instances on a VPS without Traefik.** The gateway of the first instance holds 80/443 and
 later gateways stay idle, so later instances use the shared proxy `docker-compose.proxy.yml`. See

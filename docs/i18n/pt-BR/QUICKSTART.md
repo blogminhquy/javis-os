@@ -11,20 +11,20 @@ Coloque o Javis OS para rodar em poucos minutos. Guias completos: [docs/en/](../
 
 Instale o Javis como qualquer outro app: baixe um arquivo, abra e pronto, você ganha um ícone JAVIS OS para clicar todo dia. O instalador verifica o que falta no computador (Git, Python, Node, os cérebros de IA) e instala só isso.
 
-- **Windows 10/11:** baixe [JavisOS-Setup.exe](https://github.com/blogminhquy/javis-os/releases/download/desktop/JavisOS-Setup.exe), dê dois cliques e aperte Next até o fim. O progresso da instalação aparece dentro da própria janela do Setup, passo a passo (alguns minutos), sem uma janela preta separada. No final aparece um ícone JAVIS OS na Área de Trabalho e no menu Iniciar.
+- **Windows 10/11:** baixe [JavisOS-Setup.exe](https://git.javisos.com/dl/desktop/JavisOS-Setup.exe), dê dois cliques e aperte Next até o fim. O progresso da instalação aparece dentro da própria janela do Setup, passo a passo (alguns minutos), sem uma janela preta separada. No final aparece um ícone JAVIS OS na Área de Trabalho e no menu Iniciar.
 - **macOS 11 ou mais novo:** abra o **Terminal** (Launchpad, digite Terminal), cole esta linha e aperte Enter. Instalando assim, o macOS não mostra nenhum aviso:
   ```
-  curl -fsSL https://raw.githubusercontent.com/blogminhquy/javis-os/main/packaging/macos/get-javis.sh | bash
+  curl -fsSL https://git.javisos.com/javis-os/raw/packaging/macos/get-javis.sh | bash
   ```
   O comando baixa o Javis, copia **JAVIS OS** para **Applications** e instala ali mesmo, na janela do Terminal (pode pedir para criar uma conta de administrador do Javis e a senha do Mac uma vez). Depois, abra o JAVIS OS pelo Launchpad.
 
-  Prefere um arquivo? Baixe [JavisOS-macOS.dmg](https://github.com/blogminhquy/javis-os/releases/download/desktop/JavisOS-macOS.dmg), abra, arraste **JAVIS OS** para **Applications** e abra pelo Launchpad. Ele ainda não é assinado com um Apple Developer ID, então o macOS bloqueia a primeira abertura: como liberar está mais abaixo, na parte sobre downloads bloqueados.
+  Prefere um arquivo? Baixe [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip), abra, arraste **JAVIS OS** para **Applications** e abra pelo Launchpad. Ele ainda não é assinado com um Apple Developer ID, então o macOS bloqueia a primeira abertura: como liberar está mais abaixo, na parte sobre downloads bloqueados.
 
 Ao clicar no ícone, o Javis abre em uma janela própria (sem barra de endereço), inicia junto com o computador e o botão **Update** do app funciona normalmente. Seus dados ficam na pasta `JavisOS` dentro da sua pasta de usuário; desinstalar o app mantém essa pasta.
 
 **Windows: instalar sem a tela de aviso (recomendado).** O instalador do Windows ainda não tem assinatura de código, então um download pelo navegador é bloqueado na primeira vez. Cole uma linha em vez disso e você recebe o mesmo instalador com o logo do Javis, sem bloqueio: aperte Iniciar, digite `PowerShell`, abra, cole esta linha e aperte Enter:
 ```
-irm https://raw.githubusercontent.com/blogminhquy/javis-os/main/packaging/windows/get-javis.ps1 | iex
+irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
 ```
 
 O que os instaladores mudam no seu computador, quem os assina e o que o Javis envia e para onde: [Code signing policy](../../../docs/code-signing-policy.md) · [Privacy policy](../../../PRIVACY.md) (em inglês).
@@ -34,7 +34,7 @@ Se você já baixou o arquivo pelo navegador e ele foi bloqueado:
 - O Windows mostra "Windows protected your PC": clique em **More info** e depois em **Run anyway**.
 - Seu antivírus apaga o arquivo, ou o Windows bloqueia sem o botão **Run anyway** (Smart App Control está ativado): instale sem o .exe. Instale o [Git](https://git-scm.com/download/win), abra o PowerShell, cole esta linha e aperte Enter. Ao terminar, o Javis abre em http://localhost:7777 e inicia junto com o computador:
   ```
-  git clone https://github.com/blogminhquy/javis-os.git "$env:USERPROFILE\JavisOS"; cd "$env:USERPROFILE\JavisOS"; powershell -ExecutionPolicy Bypass -File install.ps1
+  git clone https://git.javisos.com/javis-os.git "$env:USERPROFILE\JavisOS"; cd "$env:USERPROFILE\JavisOS"; powershell -ExecutionPolicy Bypass -File install.ps1
   ```
 - O macOS diz que não consegue abrir o app: vá em **System Settings → Privacy & Security**, role para baixo, clique em **Open Anyway** e abra o JAVIS OS de novo.
 
@@ -45,7 +45,7 @@ Se você já baixou o arquivo pelo navegador e ele foi bloqueado:
 1. hPanel → VPS → **Docker Manager** → **Compose** → **Compose from URL**.
 2. Cole esta URL:
    ```
-   https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
+   https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
    ```
 3. (Opcional, para HTTPS + um domínio) defina isto na caixa **Environment**:
    ```

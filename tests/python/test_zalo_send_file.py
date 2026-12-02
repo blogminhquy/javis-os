@@ -173,11 +173,13 @@ zalo = find_zalo(cat)
 # v1.13.0: zalo_send_link, a link goes out as a card with the page's title and thumbnail.
 # v1.14.0: the history keeps a link card's link (attachment), the live feed reports mentions.
 check("CANARY: the three javis-zalo pins agree and are v1.4.0 or later (the first with zalo_send_file)",
-      Z.CLI_PACKAGE == zalo_login._CLI_PACKAGE and Z.CLI_PACKAGE in zalo["args"] and Z.CLI_PACKAGE.endswith("/v1.14.0"),
+      Z.CLI_PACKAGE == zalo_login._CLI_PACKAGE and Z.CLI_PACKAGE in zalo["args"] and Z.CLI_PACKAGE.endswith("/v1.14.0.tar.gz"),
       (Z.CLI_PACKAGE, zalo_login._CLI_PACKAGE, zalo["args"]))
 check("the previous pins are listed as old commands, so existing connections move to the new one",
-      all(Z.CLI_PACKAGE.replace("v1.14.0", v) in [a for c in zalo["lenh_cu"] for a in (c.get("args") or [])]
-          for v in ("v1.3.0", "v1.4.0", "v1.5.0", "v1.6.0", "v1.6.1", "v1.7.0", "v1.8.0", "v1.9.0", "v1.9.1", "v1.10.0", "v1.11.0", "v1.12.0", "v1.13.0")))
+      all("https://codeload.github.com/blogminhquy/javis-zalo/tar.gz/refs/tags/" + v
+          in [a for c in zalo["lenh_cu"] for a in (c.get("args") or [])]
+          for v in ("v1.3.0", "v1.4.0", "v1.5.0", "v1.6.0", "v1.6.1", "v1.7.0", "v1.8.0", "v1.9.0", "v1.9.1", "v1.10.0",
+                    "v1.11.0", "v1.12.0", "v1.13.0", "v1.14.0")))
 check("zalo_send_file is in the danger group (it sends, like zalo_send_message)",
       "zalo_send_file" in zalo["tool_meta"]["danger"] and "zalo_send_message" in zalo["tool_meta"]["danger"])
 check("zalo_add_reaction is in the danger group too: the contact sees the reaction",

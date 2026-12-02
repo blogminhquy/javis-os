@@ -6,6 +6,49 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.7] - 2026-12-02
+### Sửa lỗi
+- **Cài trên Hostinger không còn bị chặn vì vượt 32.768 ký tự:** file compose cho Docker Manager gọn hơn một phần tư (rút bớt ghi chú, thiết lập giữ nguyên), nên hPanel nhận được kể cả khi bạn sửa thêm tên miền trong khung soạn. Dự án tạo từ bản cũ: vào Docker Manager, Compose, URL, dán lại link cài và Deploy với cùng tên dự án, dữ liệu vẫn giữ nguyên.
+
+## [0.686.6] - 2026-12-02
+### Sửa lỗi
+- **Con trỏ không còn nhảy lung tung sau thẻ agent hay skill:** chọn một agent hay skill trong ô chat rồi gõ tiếp, con trỏ nằm đúng sau chữ vừa gõ thay vì lùi lại gần một ký tự, trên cả điện thoại lẫn máy tính.
+
+## [0.686.5] - 2026-12-02
+### Cải thiện
+- **Phát hành nhẹ hơn cho GitHub:** mỗi bản mới không còn build image Docker và file cài đặt trên GitHub. Chúng được build trên máy cloud và phát hành ở git.javisos.com, GitHub chỉ còn chạy test và đánh số phiên bản.
+
+## [0.686.4] - 2026-12-01
+### Cải thiện
+- **Bản Docker mới tải nhẹ trở lại:** image mới dùng lại các lớp của bản trước, nên mỗi lần cập nhật chỉ tải phần thay đổi (thường vài chục MB) thay vì gần 1GB.
+
+## [0.686.3] - 2026-12-01
+### Sửa lỗi
+- **Nút A.I. trả lời đọc cả cuộc chat.** Khi bạn hoặc bot đã nhắn sau tin cuối của khách, bản nháp viết tiếp từ tin mới nhất trong cuộc chat, không trả lời lại một tin cũ của khách như thể khách vừa gửi.
+- **Bỏ bản nháp không còn mất câu lệnh.** Câu lệnh bạn gõ cho A.I. quay lại khung nhập (nếu khung đang trống) để sửa và bấm lại ngay.
+- **Dòng công cụ dưới câu trả lời tắt sẵn.** Telegram, Zalo, Discord, Slack và các kênh chat của bạn không còn dòng "⚙ Chạy lệnh · 12s" dưới mỗi tin, trừ khi bạn bật lại ở trang Kênh.
+
+## [0.686.2] - 2026-12-01
+### Sửa lỗi
+- **Nút tải bộ cài máy tính chạy lại.** Bản Windows (`JavisOS-Setup.exe`) và bản Mac nay nằm trên Cloudflare ở `git.javisos.com/dl/desktop/`, không còn mất theo GitHub. Bộ cài tải Javis từ `git.javisos.com`.
+- **Bản Mac là file `.zip`** thay cho `.dmg`: tải về, mở ra rồi kéo **JAVIS OS** vào **Applications**. Lệnh cài một dòng cho Mac đọc file mới; link `.dmg` cũ tự chuyển sang file `.zip`.
+
+## [0.686.1] - 2026-12-01
+### Cải thiện
+- **Bản mới được kiểm tra đầy đủ ngay trên máy cloud trước khi phát hành**, không phải chờ GitHub, nên ra bản nhanh hơn. Test nào đỏ vì lý do nằm ngoài mã thì có danh sách riêng kèm lý do; test đỏ mới vẫn chặn phát hành.
+
+## [0.686.0] - 2026-12-01
+### Cải thiện
+- **Image Docker chính thức nay là `git.javisos.com/javis-os:latest`**, lưu trên Cloudflare, thay cho ghcr.io đã ngừng theo tài khoản GitHub. Máy chạy Docker cần đổi dòng `image:` trong file compose một lần, sau đó nút Cập nhật chạy như cũ.
+- **Mỗi bản mới tải về nhẹ hơn:** thư viện Python nằm dưới Claude Code và Codex, nên khi hai CLI này lên bản mới thì không phải tải lại gần 600MB thư viện.
+- **Nút Cập nhật trên Docker báo đúng hơn** khi bản mới đã phát hành mà image chưa đóng gói xong: image được đóng gói theo đợt, thường xong trong ngày.
+
+## [0.685.0] - 2026-12-01
+### Cải thiện
+- **Javis lấy mã nguồn, bản cập nhật, Kho gói và gói Zalo qua một địa chỉ riêng: git.javisos.com.** Phía sau là GitHub, GitLab rồi bản chép trên Cloudflare, nên một nơi hỏng hay khoá tài khoản thì Javis vẫn cập nhật và cài gói được.
+- **Nút Cập nhật tự chuyển sang lịch sử mã mới** khi máy chưa sửa mã riêng. Máy có commit riêng thì Javis dừng, giữ nguyên commit và chỉ cách chuyển bằng tay.
+- **Đường dẫn hướng dẫn, báo lỗi và lệnh cài** trong ứng dụng và tài liệu trỏ về git.javisos.com.
+
 ## [0.684.0] - 2026-12-01
 ### Thêm mới
 - **Form thêm tài khoản của kênh từ gói Store có nút Mở Kết nối**, cạnh ô chọn tài khoản đã nối ở trang Kết nối, giống thẻ Zalo cá nhân. Thiếu tài khoản thì bấm sang nối một lần ở đó, không phải dán lại khoá.

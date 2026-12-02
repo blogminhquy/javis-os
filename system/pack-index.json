@@ -4,9 +4,9 @@
   "updated": "2026-09-05",
   "store": {
     "name": "Kho cài đặt Javis",
-    "url": "https://github.com/blogminhquy/javis-store"
+    "url": "https://git.javisos.com/javis-store"
   },
-  "_doc": "ĐÃ ĐÔNG LẠI - kho thật chuyển sang repo riêng https://github.com/blogminhquy/javis-store từ 0.55.30. Tệp này ở lại để bản Javis 0.55.24-0.55.29 (vốn trỏ cứng vào đây) vẫn xem và cài được, nên mục bên dưới dùng địa chỉ TUYỆT ĐỐI trỏ sang kho mới. Không thêm gì vào đây nữa; thêm gói mới ở repo kho.",
+  "_doc": "ĐÃ ĐÔNG LẠI - kho thật chuyển sang repo riêng https://git.javisos.com/javis-store từ 0.55.30. Tệp này ở lại để bản Javis 0.55.24-0.55.29 (vốn trỏ cứng vào đây) vẫn xem và cài được, nên mục bên dưới dùng địa chỉ TUYỆT ĐỐI trỏ sang kho mới. Không thêm gì vào đây nữa; thêm gói mới ở repo kho.",
   "packs": [
     {
       "id": "javis.tinh-gia",
@@ -23,9 +23,9 @@
       "tier": "code",
       "verified": true,
       "updated": "2026-09-04",
-      "homepage": "https://github.com/blogminhquy/javis-store",
+      "homepage": "https://git.javisos.com/javis-store",
       "download": {
-        "url": "https://raw.githubusercontent.com/blogminhquy/javis-store/main/dist/javis-tinh-gia-1.0.0.zip",
+        "url": "https://git.javisos.com/javis-store/raw/dist/javis-tinh-gia-1.0.0.zip",
         "sha256": "2efc5b73e55c98573bae20d765a6cfeabe062646f6dcb9d890fd56bb557e1cdb",
         "size": 5289
       }
