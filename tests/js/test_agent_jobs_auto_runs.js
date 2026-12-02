@@ -66,7 +66,10 @@ check("nothing to open: no Open button", !h.includes("data-aj-open"), h);
 const data = { jobs: [run()], counts: { running: 0, waiting: 0, needs_you: 0, done: 1 },
   source_counts: { team: 0, chat: 0, auto: 1, workflow: 0 }, errors: [], archived: [] };
 h = AJ.html(data, {});
-check("the tab is not empty any more", !h.includes(vi["ajobs.empty"]) && h.includes(vi["ajobs.run.scan"]), h);
+check("the tab is not empty any more: Done is there, folded (2026-12-02)", !h.includes(vi["ajobs.empty"])
+  && h.includes("aj-done-toggle") && !h.includes(vi["ajobs.run.scan"]), h);
+h = AJ.html(data, { doneOpen: true });
+check("opened, it lists the run", h.includes(vi["ajobs.run.scan"]), h);
 check("the source picker counts it under Auto", h.includes(vi["ajobs.srcf.auto"] + " (1)"), h);
 
 // Archived run: title and ending in words there too.
