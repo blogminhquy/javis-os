@@ -1366,7 +1366,8 @@ class RemindersFeature:
         """mode 'task': tới giờ chạy engine làm việc user đã hẹn. Trả (kết_quả, lỗi).
 
         Mức quyền quyết định nó được chạm tới đâu, khớp với ba mức của loop:
-          suggest - chỉ đọc (MCP đọc + đọc file), không ghi gì
+          suggest - chỉ đọc (đọc file, đọc kết nối trong trang Kết nối của Javis), không ghi gì. Connector gắn
+                    vào tài khoản Claude (mcp__claude_ai_*) chỉ dùng được ở Toàn quyền (issue 2061, 2026-12-02)
           auto    - thêm quyền ghi file trong vault, hub vẫn chặn nhóm tool nguy hiểm
           full    - toàn quyền: mọi tool, mọi MCP đã đấu, gồm cả nhóm hành động ra ngoài
         """

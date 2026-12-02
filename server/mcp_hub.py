@@ -3135,8 +3135,9 @@ def claude_config_path(mode="full", vault_root=None, bot=False):
 
     `vault_root` gắn thêm header X-Javis-Vault, tức hub cấp CẢ nhóm tool file
     (javis_read_file/javis_write_file/javis_use_skill) và khoá chúng vào đúng brain đó qua
-    `_safe_path`. Mặc định KHÔNG gắn, và đó là chủ ý: engine Claude bình thường đã có Read/
-    Write native nên thêm nhóm này chỉ tạo hai bộ tool trùng chức năng.
+    `_safe_path`. Since 2026-12-02 (issue 2058) `_apply_mcp` always passes the run's brain when it knows it: without
+    the header the hub still offered the file tools, but on the brain guessed from the most recent chat, so a
+    scheduled job could read and write in another brain.
 
     Chỗ cần nó là đường Claude bị CHẶN tool native - bot chuyên trách ở mức Được ghi/Toàn
     quyền. Bot không được chạm Read/Write của Claude Code (nó nhận đường dẫn tuyệt đối, trèo

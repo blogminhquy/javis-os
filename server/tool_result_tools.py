@@ -58,7 +58,8 @@ SCHEMA = {
         "args": {"type": "object"},
         "pages": {"type": "integer"},
         "page_param": {"type": "string", "description": "the tool's page/offset/cursor argument, if not detected"},
-        "path": {"type": "string", "description": "JSON pointer to the record list, e.g. /data"},
+        "path": {"type": "string", "description": "JSON pointer to the record list, e.g. /data; or to one long text "
+                 "or object inside the result (e.g. /answer), read with `search` or `offset`/`limit`"},
         "sql": {"type": "string"},
         "fields": {"type": "array", "items": {"type": "string"}},
         "offset": {"type": "integer"},

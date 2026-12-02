@@ -120,6 +120,8 @@ check("hidden characters are stripped", h4 == [{"role": "user", "content": "xin 
 chatbot_runtime.wire(answer=None, brain_root=lambda b: "/tmp/not-used",
                      read_agent=lambda brain, slug: ({"name": "Sales", "role": "Sells clothes."}, "Be brief."))
 import main  # noqa: E402
+# Issue 2036: a narrow bot's turn starts with the clock line; frozen here so the checks below read a fixed string.
+main.context_compiler.dong_ho_ngan = lambda *a, **k: "[CLOCK]"
 
 sent = []
 
@@ -155,8 +157,10 @@ payload = sent[-1]
 texts = [m["content"] for m in payload if m["role"] != "system"]
 check("after a restart the model gets the earlier messages of the chat",
       any("size L không" in t for t in texts) and any("mã giảm 10%" in t for t in texts), texts)
-check("the question is sent once, last", texts[-1] == "Bao giờ giao hàng?" and texts.count("Bao giờ giao hàng?") == 1,
-      texts)
+check("the question is sent once, last (behind the clock line)", texts[-1] == "[CLOCK]\nBao giờ giao hàng?"
+      and sum("Bao giờ giao hàng?" in t for t in texts) == 1, texts)
+check("the stored history keeps the customer's own words, no clock",
+      not any("[CLOCK]" in str(m.get("content")) for m in sess.get("bot") or []), sess.get("bot"))
 check("the first message after the system prompt is the customer's", payload[1]["role"] == "user", payload[1])
 
 # The inbox is read ONCE: later turns run on the RAM history, which now holds this turn too.

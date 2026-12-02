@@ -80,8 +80,14 @@ def load(text: str, pointer: Optional[str] = None) -> dict:
         except (KeyError, IndexError, ValueError, TypeError):
             raise QueryError(f"path '{pointer}' does not exist in this result. Call without `path` to see where "
                              "the records are.")
+        # Issue 1953 (2026-12-02): a path may also lead to one long text (a NotebookLM answer inside a status object)
+        # or to an object; they are read like a stored text or document instead of refused as "not a list".
+        if isinstance(node, str):
+            return {"kind": "text", "text": node}
+        if isinstance(node, dict):
+            return {"kind": "document", "data": node, "meta": meta}
         if not isinstance(node, list):
-            raise QueryError(f"path '{pointer}' is not a list of records.")
+            raise QueryError(f"path '{pointer}' holds a single {type(node).__name__} value: {str(node)[:200]}")
         return {"kind": "records", "records": node, "pointer": str(pointer), "data": data, "meta": meta}
     found = shaper.find_records(data)
     if found is None:

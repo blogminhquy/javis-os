@@ -126,6 +126,36 @@ for _t, _l in (("codex", "npm install -g @openai/codex"),
                ("agy", "antigravity.google/cli/install"),
                ("grok", "x.ai/cli/install")):
     check(f"câu báo của {_t} có lệnh cài", _l in cc.cau_thieu_cli(_t))
+check("the missing-CLI line names the packaged-app (Claude Desktop) trap on Windows",
+      os.name != "nt" or "Claude Desktop" in _cau)
+
+# 2026-12-02: npm run from a terminal inside a packaged (MSIX) app such as Claude Desktop installs into
+# %LOCALAPPDATA%\Packages\<app>\LocalCache\Roaming\npm, invisible to a Javis started outside the app.
+_saved_win, _saved_local = cc._is_windows, os.environ.get("LOCALAPPDATA")
+try:
+    cc._is_windows = lambda: True
+    _local = Path(tempfile.mkdtemp(prefix="javis-localappdata-"))
+    os.environ["LOCALAPPDATA"] = str(_local)
+    check("no packaged copy: nothing found", cc.packaged_app_claude() is None)
+    _bin = _local / "Packages" / "Claude_test" / "LocalCache" / "Roaming" / "npm" / "node_modules" / "@anthropic-ai" \
+        / "claude-code" / "bin"
+    _bin.mkdir(parents=True)
+    _exe = _bin / "claude.exe"
+    _exe.write_bytes(b"x" * 100)
+    check("npm's tiny placeholder exe in a packaged app is not taken", cc.packaged_app_claude() is None)
+    with _exe.open("r+b") as _f:
+        _f.truncate(cc._NATIVE_EXE_MIN_BYTES)
+    check("a real Claude Code in a packaged app's private AppData is found", cc.packaged_app_claude() == str(_exe))
+    check("the lookup falls back to it last, after PATH and the remembered path",
+          "_binary_da_nho(\"claude\") or packaged_app_claude()" in src_cc)
+    cc._is_windows = lambda: False
+    check("never looked for outside Windows", cc.packaged_app_claude() is None)
+finally:
+    cc._is_windows = _saved_win
+    if _saved_local is None:
+        os.environ.pop("LOCALAPPDATA", None)
+    else:
+        os.environ["LOCALAPPDATA"] = _saved_local
 check("không còn chỗ nào trả câu trần 'Claude CLI chưa cài'",
       '"Claude CLI chưa cài"' not in src_cc
       and '"Claude CLI chưa cài"' not in (SERVER / "main.py").read_text(encoding="utf-8"))

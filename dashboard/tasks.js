@@ -627,10 +627,18 @@
   }
   // Actions the server cannot take back wait 6 s so "Undo" can cancel them before the server is told.
   function later(id, msg, commit) {
-    S.hidden[id] = 1; applyHidden(); render();
+    var st = S;
+    st.hidden[id] = 1; applyHidden(); render();
     var done = false;
-    var timer = setTimeout(async function () { done = true; var r = await commit(); delete S.hidden[id]; if (r && r.ok === false) toast(r.error || tw("nv.err.generic")); await load(); render(); }, 6000);
-    toast(msg, function () { if (done) return; clearTimeout(timer); delete S.hidden[id]; load().then(render); });
+    // Issue 2061 (2026-12-02): leaving the page sets S to null; the commit still runs, but the page it belonged to is
+    // gone, so nothing more is drawn ("Cannot read properties of null (reading 'hidden')").
+    var timer = setTimeout(async function () {
+      done = true; var r = await commit(); delete st.hidden[id];
+      if (r && r.ok === false) toast(r.error || tw("nv.err.generic"));
+      if (S !== st) return;
+      await load(); if (S === st) render();
+    }, 6000);
+    toast(msg, function () { if (done) return; clearTimeout(timer); delete st.hidden[id]; if (S === st) load().then(function () { if (S === st) render(); }); });
   }
   async function act(promise, okMsg, undo) {
     // "Nhịp hôm nay": what the day looked like before, so the change can be celebrated (clean day, overdue cleared, milestone).
