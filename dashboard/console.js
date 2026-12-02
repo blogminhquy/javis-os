@@ -5458,7 +5458,11 @@
     }
     if (d.auth_mode === "token" && d.auth_token && d.auth_token.set) {
       st.className = "prov-status" + (d.auth_token.expired ? "" : " on");
-      st.textContent = d.auth_token.expired ? t("models.tok_expired") : t("models.st_connected") + acctNameTag("anthropic-cli");
+      // 2026-12-02 (customer report): while the claude.ai sign-in runs (token as backup) the line names its e-mail and
+      // plan, as the plain sign-in does. It used to show nothing, so a sign-in on another account than the token's
+      // went unseen.
+      st.textContent = d.auth_token.expired ? t("models.tok_expired") : t("models.st_connected")
+        + acctLine("anthropic-cli", d.auth_runs_on === "login" ? [d.email, d.plan] : []);
       box("saved");
       return;
     }
@@ -5595,12 +5599,18 @@
       const conn = d.auth_connectors === true;
       const connRow = d.auth_connectors === undefined ? "" : `<div class="prov-tok-row${conn ? "" : " warn"}">${ic(conn ? "plug" : "unplug")}
           <span>${esc(t(conn ? "models.conn_on" : "models.conn_off"))}</span></div>`;
+      // Which claude.ai account the turns run on, and a way to change it: a new token only replaces the backup, the
+      // sign-in keeps running (customer report 2026-12-02, Pro sign-in in front of a Max token).
+      const who = conn ? [d.email, d.plan].filter(Boolean).join(" · ") : "";
+      const whoRow = who ? `<div class="prov-tok-row">${ic("user")}<span>${esc(t("models.conn_who", { who }))}</span></div>` : "";
       return `<div class="prov-tok-row${warn ? " warn" : ""}">${ic(warn ? "triangle-alert" : "key-round")}
           <span>${esc(t("models.tok_saved", { tail: tk.tail || "" }))}${when ? " · " + esc(when) : ""}</span>${infoBtn()}</div>
         ${connRow}
+        ${whoRow}
         ${help}
         <div class="prov-action">
           ${conn || d.auth_connectors === undefined ? "" : `<button class="gcard-btn" type="button" data-conn-login="1">${esc(t("models.conn_btn"))}</button>`}
+          ${conn ? `<button class="gcard-btn ghost" type="button" data-conn-switch="1">${esc(t("models.conn_switch"))}</button>` : ""}
           ${auto ? `<button class="gcard-btn${warn ? "" : " ghost"}" type="button" data-tok-get="1">${esc(t("models.tok_new"))}</button>` : ""}
           ${pasteBtn}${disc}
         </div>
@@ -5682,6 +5692,8 @@
     };
     const connBtn = box.querySelector("[data-conn-login]");
     if (connBtn) connBtn.onclick = () => startClaudeToken(el, box, "login");
+    const swBtn = box.querySelector("[data-conn-switch]");
+    if (swBtn) swBtn.onclick = () => startClaudeToken(el, box, "relogin");
   }
 
   // `flow`: "token" runs `claude setup-token` (one-year token); "login" `claude auth login` (claude.ai connectors).
@@ -5696,6 +5708,8 @@
   CLAUDE_FLOWS.backup = { ...CLAUDE_FLOWS.token, s1: "models.tok_s1_backup", step: "models.tok_step2", later: true };
   // 2026-11-30: no pseudo-terminal (Windows): Connect Claude is the full sign-in alone
   CLAUDE_FLOWS.signin = { ...CLAUDE_FLOWS.login, s1: "models.conn_s1_first" };
+  // 2026-12-02: a new claude.ai sign-in on another account replaces the one the turns run on
+  CLAUDE_FLOWS.relogin = { ...CLAUDE_FLOWS.login, s1: "models.conn_s1_switch" };
 
   // `oldVer`: the installed Claude Code is too old to sign in; the server updates it before the link (1-2 minutes).
   async function startClaudeToken(el, box, flow, oldVer) {
@@ -5723,7 +5737,20 @@
       await new Promise((res) => setTimeout(res, 4000));
     }
     if (!r || !r.ok) {
-      if (m0) { m0.innerHTML = Icons.warn((r && r.error) || t("models.cant_start")); skipTo(m0); }
+      const err = (r && r.error) || t("models.cant_start");
+      if (m0 && F.later) {
+        // Step 2 (the backup token) after a full sign-in that DID go through: say step 1 is done, offer a retry and
+        // Later, which draws the card connected. It used to show only the error under step 1's own form, with the card
+        // still reading "Not signed in", and the owner took the whole sign-in for failed (customer report 2026-12-02).
+        m0.innerHTML = Icons.warn(t("models.tok_backup_fail", { err }))
+          + `<div class="prov-action"><button class="gcard-btn" type="button" data-tok-retry="1">${esc(t("models.tok_again"))}</button>`
+          + `<button class="gcard-btn ghost" type="button" data-tok-done="1">${esc(t("models.tok_later"))}</button></div>`;
+        const again = m0.querySelector("[data-tok-retry]"), done = m0.querySelector("[data-tok-done]");
+        if (again) again.onclick = () => startClaudeToken(el, box, flow);
+        if (done) done.onclick = () => renderModelsCloudTab(el);
+        return;
+      }
+      if (m0) { m0.innerHTML = Icons.warn(err); skipTo(m0); }
       return;
     }
     box.innerHTML = `

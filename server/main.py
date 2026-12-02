@@ -38033,6 +38033,21 @@ async def usage_theo_gio():
     return d
 
 
+def _claude_plan_name_now() -> str:
+    """The plan name the usage ring shows for Claude: the account that runs now. An extra account first in the card's
+    order is named by its own recorded plan, else by the name the owner gave it; account 1 by its sign-in (customer
+    report 2026-12-02: a Max account in first place, account 1 switched off, and the ring still read "Claude · Pro")."""
+    import plan_limits
+    m = cfgmod.read_settings().get("model") or {}
+    aid = plan_accounts.current(m, "anthropic-cli") if plan_accounts.in_use("anthropic-cli") else plan_accounts.MAIN
+    if aid != plan_accounts.MAIN:
+        who = plan_accounts.identity("anthropic-cli", aid) or {}
+        label = next((a.get("label") for a in plan_accounts.accounts(m, "anthropic-cli") if a["id"] == aid), "")
+        return who.get("plan") or str(label or "")
+    cl = claude_auth_status()
+    return cl.get("goi_ten") or plan_limits.ten_goi(cl.get("goi") or "", "claude")
+
+
 @app.get("/plan-limits")
 async def plan_limits_get(goi: int = 0):
     """0.329.0: the composer ring. The 5-hour and weekly meters of each brain that runs on a plan
@@ -38050,9 +38065,8 @@ async def plan_limits_get(goi: int = 0):
               "grok-cli": grok_k.get("method") != "xai-api-key", "antigravity-cli": True}
     ten = {}
     if goi:
-        cl = await asyncio.to_thread(claude_auth_status)
         oa = (cfgmod.read_settings().get("model", {}) or {}).get("openai_oauth") or {}
-        ten = {"claude": cl.get("goi_ten") or plan_limits.ten_goi(cl.get("goi") or "", "claude"),
+        ten = {"claude": await asyncio.to_thread(_claude_plan_name_now),
                "codex": plan_limits.ten_goi((d.get("codex") or {}).get("goi") or oa.get("plan") or "", "codex"),
                "grok": plan_limits.ten_goi(grok_k.get("plan") or "", "grok"), "agy": ""}
     return {"claude": d.get("claude"), "codex": d.get("codex"), "grok": d.get("grok"), "agy": d.get("agy"),

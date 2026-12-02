@@ -1519,6 +1519,16 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     # Every run (chat, loops, reminders, bots) skips the repo CLAUDE.md and compacts at ~180k;
     # main._cli_fast keeps both.
     eng.fast_settings = javis_claude_settings()
+    # Customer report 2026-12-02: the dashboard chat, Telegram and background work picked the account from the card's
+    # order, but other runs (the no-tool shortcut, titles, bots with tools, the wiki lint, workflow steps) ran on
+    # account 1 even when it was switched off, and refilled the usage ring with its plan. Every engine now starts on
+    # the account that should run; a caller that picks another one (background work, a chat turn) still overrides it.
+    try:
+        import config as _cfg
+        import plan_accounts
+        plan_accounts.apply(eng, "anthropic-cli", _cfg.read_settings().get("model") or {})
+    except Exception as e:  # noqa: BLE001 - account 1 runs as before, reported
+        print(f"[plan accounts] claude engine: {type(e).__name__}: {e}", file=sys.stderr)
     return eng
 
 
