@@ -157,7 +157,9 @@ payload = sent[-1]
 texts = [m["content"] for m in payload if m["role"] != "system"]
 check("after a restart the model gets the earlier messages of the chat",
       any("size L không" in t for t in texts) and any("mã giảm 10%" in t for t in texts), texts)
-check("the question is sent once, last (behind the clock line)", texts[-1] == "[CLOCK]\nBao giờ giao hàng?"
+# Issue #2071: a narrow bot turn also labels the customer's words under the clock line.
+LABEL = main.chatbot_runtime.customer_label()
+check("the question is sent once, last (behind the clock line)", texts[-1] == "[CLOCK]\n" + LABEL + "\nBao giờ giao hàng?"
       and sum("Bao giờ giao hàng?" in t for t in texts) == 1, texts)
 check("the stored history keeps the customer's own words, no clock",
       not any("[CLOCK]" in str(m.get("content")) for m in sess.get("bot") or []), sess.get("bot"))

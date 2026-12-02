@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+import os
 import secrets
 import sys
 
@@ -235,6 +236,55 @@ _TU_MO_CHAT = " Đã tìm kỹ mà vẫn không có thì nói bạn chưa có th
 _CAU_ENGINE_RE = re.compile(
     r"^\s*(API Error\b|Credit balance is too low|Invalid API key|API key not found|Please run /login|Not logged in"
     r"|Prompt is too long|Execution error\b)", re.IGNORECASE)
+
+
+def customer_label() -> str:
+    """The line in front of a customer's message in a narrow bot turn (issue #2071)."""
+    return localefmt.chu("[Tin nhắn của khách]", "[Customer message]")
+
+
+_LEAK_EDGE_BEFORE = r"(?<![\w./:\\-])"
+_LEAK_EDGE_AFTER = r"(?![\w-])"
+
+
+def _private_roots(cfg: dict = None) -> list:
+    """This server's own folders, as a customer must never see them: the install, Javis's state, the home folder and
+    the bot's brain. Both slash styles, lower case."""
+    import config as _cfg
+    out = []
+    cands = [Path(__file__).resolve().parent.parent, Path(_cfg.STATE_DIR), Path.home()]
+    b = str((cfg or {}).get("brain") or "").strip()
+    if b and os.path.isabs(b):
+        cands.append(Path(b))
+    for p in cands:
+        try:
+            s = str(p.resolve())
+        except (OSError, RuntimeError):
+            s = str(p)
+        s = s.rstrip("/\\")
+        if len(s) < 6:
+            continue      # "/app", "/data", "/root": every Docker install has them; a support bot may name them
+        for v in {s, s.replace("\\", "/"), s.replace("/", "\\")}:
+            out.append(v.lower())
+    return sorted(set(out), key=len, reverse=True)
+
+
+def leak_notice(text: str, cfg: dict = None) -> str:
+    """Issue #2071: an answer that names one of this server's own folders (`_private_roots`) is held back as a failed
+    turn: the customer gets nothing, the owner is told why. Only this server's folders count, so a support bot can
+    still tell a customer about C:\\Users or %APPDATA% on THEIR computer. "" when the answer is clean."""
+    t = str(text or "")
+    if not t.strip():
+        return ""
+    low = t.lower()
+    for root in _private_roots(cfg):
+        m = re.search(_LEAK_EDGE_BEFORE + re.escape(root) + _LEAK_EDGE_AFTER, low)
+        if m:
+            where = t[m.start():m.start() + len(root)]
+            return localefmt.chu(
+                f"Câu trả lời của bot có đường dẫn thư mục trên máy chủ ({where}). Javis đã giữ lại, không gửi cho khách.",
+                f"The bot's answer named a folder on the server ({where}). Javis held it back; the customer got nothing.")
+    return ""
 
 
 def engine_notice(text: str) -> str:
@@ -1049,6 +1099,8 @@ _HISTORY_WHO = {"customer": "Customer", "ai": "You", "human": "Staff"}
 # `FULL_MARK` is the same for a bot at full access, whose history lives in the owner's engine thread instead.
 HISTORY_MARK = "bot_mark"
 FULL_MARK = "bot_full_mark"
+# Issue #2073: the mark the last full-access turn started from, used again when that turn sent nothing.
+FULL_MARK_PREV = "bot_full_mark_prev"
 # A stored message counts as one the bot already holds, or as part of the message being answered, when this share of
 # its words is in the other text: the same words arrive in two shapes (a burst of messages joined into one turn, the
 # bot's reply before its markers and images came off).
@@ -1291,7 +1343,12 @@ def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: 
         aid, kenh = _tai_khoan_cua(cfg or {}, m)
         rows, newest = conversations.history_window(kenh, aid, str(m["chat_id"]), n + 1)
         mark = sess.get(FULL_MARK)
-        sess[FULL_MARK] = int(newest or 0)
+        if mark is not None and not any(x.get("sender_type") == "ai" and int(x.get("id") or 0) > int(mark)
+                                        for x in rows):
+            # Issue #2073: the previous turn sent nothing (it failed, or the bot chose silence), so its note may never
+            # have reached the engine thread: show what it was shown again rather than lose a staff message.
+            mark = sess.get(FULL_MARK_PREV, mark)
+        sess[FULL_MARK_PREV], sess[FULL_MARK] = mark, int(newest or 0)
         if mark is None:
             last_reply = max((i for i, x in enumerate(rows) if x.get("sender_type") == "ai"), default=-1)
             rows = rows[last_reply + 1:]
@@ -2893,6 +2950,9 @@ def _make_answer_fn(bot_id: str):
         if isinstance(out, dict) and engine_notice(out.get("text")):
             # A plan-limit or engine notice dressed as the answer: a failed turn, never a reply to send.
             out = engine_notice(out.get("text"))
+        if isinstance(out, dict) and leak_notice(out.get("text"), cfg):
+            # Issue #2071: an answer naming one of this server's folders is held back the same way.
+            out = leak_notice(out.get("text"), cfg)
         if isinstance(out, str):
             loi_ky_thuat = out.strip()
             print(f"[chatbot {bot_id}] lượt hỏng: {loi_ky_thuat[:300]}", file=sys.stderr)

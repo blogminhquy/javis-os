@@ -5066,9 +5066,13 @@ def _claude_sub_stream(model, messages, reasoning="off", *, brain=None, tag="cha
     claude_code, giữ nguyên phần tiết kiệm token vốn là toàn bộ lý do tồn tại của nó.
     """
     sys_txt, prompt = _claude_sub_tach(messages)
-    cli = claude_engine(system_prompt=sys_txt, cwd=_brain_root(brain) if brain else None,
+    # Issue #2071: with no brain (a customer bot's chat-only turn, a title, a summary) the turn runs in an empty folder
+    # and loads nothing from disk, instead of the server's own folder and its CLAUDE.md.
+    cli = claude_engine(system_prompt=sys_txt, cwd=_brain_root(brain) if brain else _bare_claude_cwd(),
                         tag=tag, allowed_tools=CLAUDE_SUB_KHONG_TOOL,
                         model=_claude_api_model(model) or None)
+    if not brain:
+        _without_claude_settings(cli)
     cli.system_prompt_raw = bool(tiet_kiem)
     if cli.system_prompt_raw:
         _raw_prompt_through_file(cli)
@@ -5179,6 +5183,36 @@ BOT_CAM_NATIVE = ["Bash", "BashOutput", "KillShell", "WebFetch", "WebSearch", "T
                   "Write", "Edit", "NotebookEdit", "Read", "Glob", "Grep"]
 
 
+def _bare_claude_cwd() -> str:
+    """An empty folder of Javis's own for a Claude Code turn that needs no files (issue #2071): not a git repo, no
+    CLAUDE.md. A customer bot's turn used to run in the server's own folder (the install, a git clone with Javis's
+    CLAUDE.md), and on its first message a bot answered as a coding assistant offering to work in E:\\JAVIS-OS."""
+    p = Path(cfgmod.STATE_DIR) / "claude_sub_cwd"
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return str(p)
+
+
+def _without_claude_settings(cli):
+    """Issue #2071: load no settings from disk for this run (`setting_sources=[]`). With an allowlist the SDK options
+    leave the key out, and the SDK reads a missing key as "every source": the folder's CLAUDE.md, the owner's user
+    settings and skills. A customer bot turn and a no-tool shortcut need none of them. Wraps this engine's options only
+    (claude_sdk_engine.py is pinned), after any account wrapper `claude_engine` put on it."""
+    orig = cli._options
+
+    def _options(*a, **k):
+        o = orig(*a, **k)
+        try:
+            o.setting_sources = []
+        except Exception:  # noqa: BLE001 - an SDK without the field loads what it always did
+            pass
+        return o
+    cli._options = _options
+    return cli
+
+
 def _claude_sub_stream_tools(model, messages, reasoning="off", *, brain=None, tag="bot",
                             mode="full"):
     """Gói Claude Code CÓ tool, cho bot chuyên trách - thay `anthropic_chat_with_mcp(oauth_token=)`.
@@ -5202,15 +5236,19 @@ def _claude_sub_stream_tools(model, messages, reasoning="off", *, brain=None, ta
     """
     sys_txt, prompt = _claude_sub_tach(messages)
     vault = _brain_root(brain) if brain else None
-    cli = claude_engine(system_prompt=sys_txt, cwd=vault, tag=tag,
+    # Issue #2071: a customer bot never runs in the owner's folder or loads its CLAUDE.md, settings or skills. Its file
+    # tools reach the bot's brain through the hub (X-Javis-Vault below), not through the working folder.
+    cli = claude_engine(system_prompt=sys_txt, cwd=_bare_claude_cwd(), tag=tag,
                         allowed_tools=list(mcp_hub.allow_patterns()),
                         model=_claude_api_model(model) or None)
+    _without_claude_settings(cli)
     cli.javis_mode = mode
     cli.javis_vault = vault
     cli.mcp_config = mcp_hub.claude_config_path(mode, vault_root=vault, bot=True)
     cli.mcp_strict = cli.mcp_config is not None
     # Lớp hai cho OWNER_ONLY_TOOLS (0.77.0): hub đã giấu nhờ header X-Javis-Bot, chặn thêm ở đây phòng hub đổi.
-    cli.disallowed_tools = list(BOT_CAM_NATIVE) + [f"mcp__javis__{t}" for t in sorted(mcp_hub.OWNER_ONLY_TOOLS)]
+    cli.disallowed_tools = (list(BOT_CAM_NATIVE) + ["Skill", "SlashCommand"]
+                            + [f"mcp__javis__{t}" for t in sorted(mcp_hub.OWNER_ONLY_TOOLS)])
     return _claude_sub_doc(cli, _claude_kem_anh(messages, _cli_do_sau(cli, reasoning, prompt)), model)
 
 
@@ -29973,7 +30011,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             text = chatbot_runtime.full_turn_catch_up(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
         else:
             text = chatbot_runtime.sync_private_history(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
-            _clock = context_compiler.dong_ho_ngan()
+            # Issue #2071: the customer's words come labelled, so a bare "onew" or ".." is read as a customer's message,
+            # never as an order to the model.
+            _clock = context_compiler.dong_ho_ngan() + "\n" + chatbot_runtime.customer_label()
         if _muc == "full":
             _bot_full = True
             _sys_bot_full = _sys_bot
