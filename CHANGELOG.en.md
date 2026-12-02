@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.690.0] - 2026-12-03
+### Added
+- **Add an MCP by pasting its link and clicking Connect.** Javis probes the server before saving: an open server just works, one that wants a sign-in opens the sign-in page right away, one that wants a key shows a single API key box. The name fills itself in, the rest sits under Advanced.
+- **Asking Javis in chat to add an MCP returns the sign-in link.** Once signed in, the connection switches on and Javis reports back in that same chat.
+- **A connection card that is red for want of a sign-in has a Sign in button on the card.**
+### Security
+- **Read-only asks only for read access.** A read-only OAuth connection no longer requests scopes such as trade, send or delete when the server offers a separate read scope.
+
 ## [0.689.6] - 2026-12-03
 ### Fixed
 - **A Zalo message sent by name no longer reaches someone with a similar name.** Asking Javis to message "Quy" could reach "Quynh", whose name contains those letters. Javis now runs javis-zalo 1.15.0: a name search says whether each hit matched the whole name, whole words or only part of a word, and Javis sends only when exactly one chat is safe; otherwise it asks you which one. Existing Zalo connections move to the new version on their own, no reinstall.
