@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.689.3] - 2026-12-03
+### Sửa lỗi
+- **Bot chăm khách chạy Claude Code không còn trả lời như trợ lý lập trình.** Lượt của bot giờ chạy trong một thư mục trống riêng, không nạp CLAUDE.md hay cài đặt của chủ, và tin của khách luôn kèm nhãn "[Tin nhắn của khách]". Trước đây, ở tin đầu chỉ có sticker hay vài chữ ngắn, bot có thể hỏi lại khách "muốn mình làm gì trong thư mục E:\JAVIS-OS".
+### Bảo mật
+- **Câu trả lời có đường dẫn thư mục của máy chủ không bao giờ tới tay khách.** Javis giữ lại câu đó, không gửi, và báo chủ ở chuông thông báo. Đường dẫn trên máy của chính khách (ví dụ C:\Users) vẫn gửi bình thường.
+
 ## [0.689.2] - 2026-12-03
 ### Cải thiện
 - **Thanh chế độ của cuộc chat ở trang Chatbot gọn hơn.** Bỏ nút "Javis soạn" (cả trên máy tính lẫn bảng chọn trên điện thoại), chỉ còn "A.I. trả lời" và "Tôi trả lời". Khung soạn tin đã có sẵn nút để Javis soạn câu trả lời. Cuộc chat nào đang ở chế độ "Javis soạn" thì vẫn thấy nút này để chuyển sang chế độ khác.
