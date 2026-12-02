@@ -271,7 +271,7 @@
     if (!x.ai_allowed) return '<button type="button" class="s-btn ib-allow" data-on="1">' + I("sparkles") + ' ' + esc(tt("ib.allow_here")) + '</button>';
     var mode = x.mode === "human" ? "human" : x.mode === "draft" ? "draft" : "ai";
     return '<span class="ib-mode-l">' + esc(tt("ib.ai_lbl")) + '</span><span class="ib-mode" role="group" aria-label="' + esc(tt("ib.ai_lbl")) + '">' +
-      [["ai", "sparkles"], ["draft", "pen-line"], ["human", "hand"]].map(function (m) {
+      modesFor(mode).map(function (m) {
         var on = m[0] === mode;
         return '<button type="button" class="ib-m m-' + m[0] + (on ? " on" : "") + '" data-m="' + m[0] + '" aria-pressed="' + on + '">' + I(m[1]) +
           '<span class="ib-l-long">' + esc(tt("ib.m_" + m[0])) + '</span><span class="ib-l-short">' + esc(tt("ib.m_" + m[0] + "_s")) + '</span></button>';
@@ -282,6 +282,11 @@
   // The sheet lists the three modes with a line each on what they do, then "Customer info" (the Info panel has no button
   // of its own on a phone: the chip is the one place for the chat's settings).
   var MODES = [["ai", "sparkles"], ["draft", "pen-line"], ["human", "hand"]];
+  // Owner 2026-12-02: "Javis soạn" left the mode bar and the phone sheet; the composer's own button already has Javis
+  // write a draft, and the bar needed the room. A chat already in that mode still shows it, so it can be seen and left.
+  function modesFor(mode) {
+    return MODES.filter(function (m) { return m[0] !== "draft" || mode === "draft"; });
+  }
   function modeChipHtml(c, icon) {
     var I = icon || noIcon, x = c || {};
     var mode = x.mode === "human" ? "human" : x.mode === "draft" ? "draft" : "ai";
@@ -296,7 +301,7 @@
     return '<div class="ib-msheet-bg" data-close="1"></div>' +
       '<div class="ib-msheet-box" role="dialog" aria-modal="true" aria-labelledby="ibMsheetH"><span class="ib-msheet-grip" aria-hidden="true"></span>' +
       '<h3 id="ibMsheetH">' + esc(tt("ib.msheet_h")) + '</h3>' +
-      MODES.map(function (m) {
+      modesFor(mode).map(function (m) {
         var on = m[0] === mode;
         return '<button type="button" class="ib-mso m-' + m[0] + (on ? " on" : "") + '" role="menuitemradio" aria-checked="' + on + '" data-m="' +
           m[0] + '"><span class="ib-mso-ic">' + I(m[1]) + '</span><span class="ib-wm-t"><b>' + esc(tt("ib.m_" + m[0] + "_s")) + '</b><small>' +
