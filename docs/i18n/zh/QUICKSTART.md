@@ -45,7 +45,7 @@ irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
 1. hPanel → VPS → **Docker Manager** → **Compose** → **Compose from URL**。
 2. 粘贴这个 URL：
    ```
-   https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
+   https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
    ```
 3. （可选，用于 HTTPS + 域名）在 **Environment** 框中设置：
    ```

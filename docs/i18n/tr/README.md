@@ -267,7 +267,7 @@ flowchart LR
 Hostinger VPS → **Docker Manager → Compose → URL** → Hostinger dosyasını yapıştırın ve **Deploy** düğmesine basın:
 
 ```
-https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
+https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
 ```
 
 **Environment** kutusu yalnızca üç alan gerektirir: `DOMAIN_NAME`, `JAVIS_ADMIN_USER`, `JAVIS_ADMIN_PASSWORD`, ayrıca isteğe bağlı bir `JAVIS_AUTO_UPDATE` (`true` olarak ayarlayın, Javis kendini günlük olarak güncellesin).

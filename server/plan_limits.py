@@ -152,7 +152,20 @@ def _usable_again(snap: dict, merged: dict, now: float) -> bool:
     return bool(live) and all(float(w.get("pct") or 0) < SAT for w in live)
 
 
-def ghi(brain: str, snap: dict, now: float = None):
+def claude_account_now() -> str:
+    """The Claude account that should run now (plan_accounts.current), "" when it cannot be told. The Claude meter is
+    kept for this account only: switching to another one must not show the old account's percentages and plan
+    (customer report 2026-12-02: a Max account in first place still showed the Pro account's 71%)."""
+    try:
+        import plan_accounts
+        if not plan_accounts.in_use("anthropic-cli"):
+            return ""
+        return str(plan_accounts.current(cfgmod.read_settings().get("model") or {}, "anthropic-cli") or "")
+    except Exception:  # noqa: BLE001 - unknown: the meter behaves as before
+        return ""
+
+
+def ghi(brain: str, snap: dict, now: float = None, acc: str = ""):
     """Store one brain's snapshot. A window the report leaves out keeps its last value.
 
     A report measured AFTER a refusal that shows the plan usable again lifts that refusal (`het`): the owner
@@ -165,8 +178,12 @@ def ghi(brain: str, snap: dict, now: float = None):
     with _lock:
         d = _doc_file()
         cu = d.get(brain) if isinstance(d.get(brain), dict) else {}
+        if acc and cu.get("acc") and cu.get("acc") != acc:
+            cu = {}        # another account's windows: start over, never mix two accounts' meters
         moi = dict(cu)
         moi.update({k: v for k, v in snap.items() if v not in (None, "")})
+        if acc:
+            moi["acc"] = acc
         if "status" in snap:
             moi["limit_type"] = str(snap.get("limit_type") or "")   # a later report naming no window clears the old one
         moi["at"] = int(now)
@@ -190,9 +207,14 @@ def ghi_het(engine: str, reset_epoch: float = 0.0, now: float = None, model: str
     now = time.time() if now is None else now
     reset = float(reset_epoch or 0)
     reset = reset if reset > now else 0.0
+    acc = claude_account_now() if brain == "claude" else ""
     with _lock:
         d = _doc_file()
         b = dict(d.get(brain) if isinstance(d.get(brain), dict) else {})
+        if acc and b.get("acc") and b.get("acc") != acc:
+            b = {}
+        if acc:
+            b["acc"] = acc
         b["het"] = {"at": int(now), "reset": int(reset), "until": int(reset or now + HET_MAC_DINH_S),
                     "model": str(model or "").strip()}
         d[brain] = b
@@ -272,7 +294,7 @@ def lift_het(name: str, model: str = "", since: float = 0.0) -> str:
 
 
 def ghi_claude(info: dict, now: float = None):
-    ghi("claude", tu_claude(info), now)
+    ghi("claude", tu_claude(info), now, acc=claude_account_now())
 
 
 def cai_vao_claude_sdk() -> bool:
@@ -415,10 +437,15 @@ def doc(now: float = None) -> dict:
     now = time.time() if now is None else now
     d = _doc_file()
     out = {}
+    cl = d.get("claude")
+    acc_now = claude_account_now() if isinstance(cl, dict) and cl.get("acc") else ""
     for brain in BRAINS:
         b = d.get(brain)
         if not isinstance(b, dict):
             out[brain] = None
+            continue
+        if brain == "claude" and acc_now and b.get("acc") != acc_now:
+            out[brain] = None      # measured on another Claude account than the one that runs now
             continue
         r = {"at": int(b.get("at") or 0), "status": str(b.get("status") or ""), "goi": str(b.get("goi") or "")}
         for k in (NAM_GIO, TUAN):

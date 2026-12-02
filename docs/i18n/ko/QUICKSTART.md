@@ -45,7 +45,7 @@ irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
 1. hPanel → VPS → **Docker Manager** → **Compose** → **Compose from URL**.
 2. 다음 URL을 붙여 넣습니다.
    ```
-   https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
+   https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
    ```
 3. (선택, HTTPS + 도메인을 쓰려면) **Environment** 상자에 다음을 설정합니다.
    ```

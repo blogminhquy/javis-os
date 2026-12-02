@@ -6664,7 +6664,10 @@ def _apply_mcp(cli, mode="full", brain=None):
         # đúng ở đường chat; nay chat đã chạy cwd=brain, nhưng đặt rõ thì đúng ở MỌI chỗ dựng engine.
         cli.javis_vault = _brain_root(brain) if brain else None
         if _hub_enabled():
-            cli.mcp_config = mcp_hub.claude_config_path(mode)
+            # Issue 2058 (2026-12-02): the run's own brain goes to the hub as X-Javis-Vault. Without it the hub guessed
+            # the brain from the most recently used chat, and the hub's file tools of a scheduled job read and wrote
+            # in whichever brain the owner had last chatted in.
+            cli.mcp_config = mcp_hub.claude_config_path(mode, vault_root=cli.javis_vault)
             # `strict` = chỉ dùng MCP của Javis, bỏ qua config MCP sẵn có của máy. Ở mức FULL
             # thì cờ này bị bỏ qua, cố ý: connector ambient của tài khoản Claude (Gmail, Google
             # Drive, Lịch) nằm ngoài registry của Javis và chỉ gọi được bằng tool native, nên
@@ -16354,8 +16357,9 @@ def khoi_viec(viec) -> str:
     if not isinstance(viec, dict):
         return ""
     # `acceptance_check` (#1737): "unverified" turns the card's green "done" into a warning in dashboard/chat-viec.js.
+    # `at` (2026-12-02): when the result came, for the time on a folded reminder card.
     gon = {k: str(viec.get(k) or "")[:200]
-           for k in ("kind", "status", "title", "id", "call", "acceptance_check") if viec.get(k)}
+           for k in ("kind", "status", "title", "id", "call", "acceptance_check", "at") if viec.get(k)}
     if not gon:
         return ""
     return "<!-- JAVIS_VIEC: " + json.dumps(gon, ensure_ascii=False).replace("-->", "- ->") + " -->"
@@ -16391,6 +16395,8 @@ async def push_to_chat(session_id, text, viec=None, card="", nho="") -> bool:
         return False
     # `viec` (0.64.48): kết quả việc nền mang loại, trạng thái, tên việc để khung chat vẽ thành
     # thẻ thay cho bong bóng chữ trơn. Gắn SAU khi bóc khối, không thì chính nó bị bóc mất.
+    if isinstance(viec, dict) and not viec.get("at"):
+        viec = dict(viec, at=int(time.time()))
     _k = khoi_viec(viec)
     if _k:
         clean = _k + "\n" + clean
@@ -16802,7 +16808,7 @@ def _report_route(owner_chat, brain, kind, quiet=False, filtered=False) -> dict:
 
 async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
                         quiet=False, ngan="", viec=None, web="", card="", brain="", dedup="",
-                        level="", group="", title="", summary="") -> tuple:
+                        level="", group="", title="", summary="", in_chat=True) -> tuple:
     """Báo cáo cho NGƯỜI YÊU CẦU loop/task (mặc định của Javis). Quy tắc:
       - owner_chat dạng "web:<sid>" → đẩy thẳng vào ĐÚNG khung chat web đã giao việc.
       - owner_chat dạng "zalo:<id>" → gửi qua bot Zalo cho ĐÚNG người đó.
@@ -16830,6 +16836,9 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     cắt kết quả còn 240 ký tự cho MỌI kênh. Cắt như thế đúng với Telegram (một cái liếc trên
     điện thoại) nhưng sai hẳn với khung chat: người ta vừa ngồi đó giao việc, kết quả phải rơi
     về nguyên vẹn, không phải một mẩu cụt kèm lời mời đi sang trang khác đọc nốt.
+
+    `in_chat=False` (2026-12-02): the bell, the push and the outside channels only, no copy in the web chat. For a
+    plain reminder ("drink water"), which has nothing to talk over afterwards and only made the chat longer.
 
     Trả (ok, error). `ok` là ĐÃ TỚI ĐƯỢC NGƯỜI DÙNG, và hòm thư tính là tới: nó nằm ở
     server, còn sau F5, thấy được từ máy khác. Nhờ vậy một cái nhắc hẹn trên máy chưa đấu
@@ -16869,7 +16878,7 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
               file=sys.stderr)
         return bool(vao_hom), ("" if vao_hom else "no_target")
     ok, err = False, ""
-    if chat:
+    if chat and in_chat:
         # 0.403.0: in Javis Core's chat the notice carries the bell item's marker, so an emoji on it there is feedback
         # on this notice (`_notice_feedback_from_chat`). Only the chat copy: the bell and other channels stay clean.
         mark = ""
@@ -17207,7 +17216,7 @@ def _notify_live_warn() -> str:
         return ""
 
 
-async def _bao_nhac_hen(chat_id, text, viec=None, web="", brain="", dedup="", notice=None) -> tuple:
+async def _bao_nhac_hen(chat_id, text, viec=None, web="", brain="", dedup="", notice=None, in_chat=True) -> tuple:
     """Đường BÁO của nhắc hẹn. Cùng chữ ký (chat_id, text) -> (ok, err) như `_tg_send_to` cũ,
     nhưng đi qua `_notify_owner` nên nhắc hẹn được đúng ba thứ mà trước đây nó không có:
     hòm thư ở server, đẩy về khung chat web khi chat_id là "web:<sid>", và thông báo đẩy.
@@ -17218,7 +17227,8 @@ async def _bao_nhac_hen(chat_id, text, viec=None, web="", brain="", dedup="", no
     return await _notify_owner(chat_id, text, kind="report", source="reminder",
                                viec=viec, web=web, brain=brain, dedup=dedup,
                                level=str(n.get("level") or ""), group=str(n.get("group") or ""),
-                               title=str(n.get("title") or ""), summary=str(n.get("summary") or ""))
+                               title=str(n.get("title") or ""), summary=str(n.get("summary") or ""),
+                               in_chat=in_chat)
 
 
 async def _voice_note_rel(brain, text) -> str:
@@ -24000,7 +24010,7 @@ async def _chat_socket(ws):
                 # 0.190.0: the turn saved, changed or forgot a memory -> one small line under the answer with Undo;
                 # it said so but nothing changed -> one line of fact. Stored like every pushed line, so F5 keeps it.
                 try:
-                    _nho = await asyncio.to_thread(memory_receipt.facts_diff, _mem_snap, _brain_memory_dir(brain))
+                    _nho = await asyncio.to_thread(memory_receipt.facts_diff, _mem_snap, _brain_memory_dir(brain), conv_sid)
                     if _nho:
                         await push_to_chat(conv_sid, memory_receipt.receipt_text(_nho),
                                            nho=memory_receipt.receipt_block(_nho, _brain_key(brain)))
@@ -29441,19 +29451,20 @@ async def _customer_avatar_profile(row):
     return await conversation_actions.profile(row)
 
 
-async def _bot_anh_mat_muon(messages, lich_su, text, images, prov, api_model, chat_id, ly_do):
+async def _bot_anh_mat_muon(messages, lich_su, text, images, prov, api_model, chat_id, ly_do, clock=""):
     """The bot's own model cannot see this turn's photos: let another brain describe them (0.94.0).
 
     Returns (messages to send, warning for the bot card). With a description the last user turn carries it as photo content and
     the history keeps a short version; without one the turn falls back to the old honest label, and the warning says why the
     bot could not see the photo AND why no other brain could look for it."""
     mo_ta, who, why = await _bot_xem_ho(images, text, prov, api_model, chat_id)
+    # `text` is the customer's own words (kept in the history); the clock line (`clock`, issue 2036) goes to this turn only.
     if not mo_ta:
-        return _bot_bo_anh(messages, text), f"{ly_do} Không bộ não nào khác xem hộ được: {why}"[:400]
+        return _bot_bo_anh(messages, _bot_with_clock(clock, text)), f"{ly_do} Không bộ não nào khác xem hộ được: {why}"[:400]
     n = len(images)
     if lich_su:
         lich_su[-1] = {"role": "user", "content": borrowed_eyes.history_text(text, mo_ta, n)}
-    return messages[:-1] + [{"role": "user", "content": borrowed_eyes.turn_text(text, mo_ta, n)}], ""
+    return messages[:-1] + [{"role": "user", "content": borrowed_eyes.turn_text(_bot_with_clock(clock, text), mo_ta, n)}], ""
 
 
 def _bot_lich_su_chu(text, images):
@@ -29464,8 +29475,22 @@ def _bot_lich_su_chu(text, images):
     return f"{text}\n(khách gửi kèm {len(images)} ảnh ở tin này)"
 
 
+def _bot_with_clock(clock, text):
+    """This turn's message with the clock line in front (issue 2036). `clock` empty: the message as it is."""
+    return (clock + "\n" + str(text or "")) if clock else text
+
+
+def _bot_turn_messages(lich_su, text, images):
+    """The history as sent this turn: the last message (this turn's) carries `text`, so the clock line goes to the model
+    while the stored history keeps the customer's own words. sync_private_history matches the stored turns against the
+    inbox, so a clock stored there would make the same question look new on the next turn."""
+    if not lich_su:
+        return []
+    return lich_su[:-1] + [{"role": "user", "content": _bot_lich_su_chu(text, images)}]
+
+
 async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reasoning,
-                       progress, runtime_trace, brain=None, chat_id="", images=None):
+                       progress, runtime_trace, brain=None, chat_id="", images=None, clock=""):
     """Một lượt của Bot chuyên trách. MỘT đường duy nhất cho CẢ TÁM bộ não.
 
     Vì sao không đi theo bốn nhánh engine như đường chat của chủ:
@@ -29498,17 +29523,18 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
     lich_su = _bot_history(sess)
     lich_su.append({"role": "user", "content": _bot_lich_su_chu(text, images)})
     _trim_bot_history(lich_su)
+    plain, text = text, _bot_with_clock(clock, text)
 
     # System dựng LẠI mỗi lượt: tài liệu tra được đổi theo từng câu hỏi. Giữ system cũ là bot
     # trả lời câu này bằng tài liệu của câu trước.
-    messages = [{"role": "system", "content": sysprompt}] + lich_su
+    messages = [{"role": "system", "content": sysprompt}] + _bot_turn_messages(lich_su, text, images)
     _bot_ghim_duong(runtime_trace, prov, api_model, messages)
     gui, co_anh = _bot_gan_anh(messages, prov, text, images)
     canh_bao_anh = ""
     if images and not co_anh:
         # Bộ não này không có đường gửi ảnh: mượn mắt bộ não khác đã kết nối tả ảnh thành chữ (0.94.0).
-        gui, canh_bao_anh = await _bot_anh_mat_muon(messages, lich_su, text, images, prov, api_model, chat_id,
-                                                    _anh_khong_gui_duoc(prov))
+        gui, canh_bao_anh = await _bot_anh_mat_muon(messages, lich_su, plain, images, prov, api_model, chat_id,
+                                                    clock=clock, ly_do=_anh_khong_gui_duoc(prov))
 
     out, loi = await _bot_doc_stream(
         _api_stream(prov, api_key, api_model, gui, reasoning),
@@ -29520,8 +29546,8 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
         print(f"[bot {prov} chat {chat_id}] model không nhận ảnh ({goc}), mượn mắt bộ não khác",
               file=__import__('sys').stderr)
         gui, canh_bao_anh = await _bot_anh_mat_muon(
-            messages, lich_su, text, images, prov, api_model, chat_id,
-            f"Bot không xem được ảnh khách gửi: model {api_model or prov} không nhận ảnh (lỗi gốc: {goc}).")
+            messages, lich_su, plain, images, prov, api_model, chat_id,
+            f"Bot không xem được ảnh khách gửi: model {api_model or prov} không nhận ảnh (lỗi gốc: {goc}).", clock=clock)
         if not canh_bao_anh:
             canh_bao_anh = (f"Model {api_model or prov} của bot không nhận ảnh (lỗi gốc: {goc}), "
                             f"nên một bộ não khác đã xem hộ ảnh.")
@@ -29632,7 +29658,7 @@ def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
 
 
 async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_model, reasoning,
-                               progress, runtime_trace, brain, chat_id, muc_quyen, images=None):
+                               progress, runtime_trace, brain, chat_id, muc_quyen, images=None, clock=""):
     """Một lượt của bot ở mức **Đọc tài liệu** (read_docs), **Được ghi** (auto) hoặc **Toàn quyền** (full).
 
     Mức Đọc tài liệu (0.80.0) đi chung đường này, chỉ khác ở bộ tool: `mcp_hub.discover_all` trả về
@@ -29667,13 +29693,14 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
     lich_su = _bot_history(sess)
     lich_su.append({"role": "user", "content": _bot_lich_su_chu(text, images)})
     _trim_bot_history(lich_su)
-    messages = [{"role": "system", "content": sysprompt}] + lich_su
+    plain, text = text, _bot_with_clock(clock, text)
+    messages = [{"role": "system", "content": sysprompt}] + _bot_turn_messages(lich_su, text, images)
     gui, co_anh = _bot_gan_anh(messages, prov, text, images)
     canh_bao_anh = ""
     if images and not co_anh:
         # Bộ não này không có đường gửi ảnh: mượn mắt bộ não khác đã kết nối tả ảnh thành chữ (0.94.0).
-        gui, canh_bao_anh = await _bot_anh_mat_muon(messages, lich_su, text, images, prov, api_model, chat_id,
-                                                    _anh_khong_gui_duoc(prov))
+        gui, canh_bao_anh = await _bot_anh_mat_muon(messages, lich_su, plain, images, prov, api_model, chat_id,
+                                                    clock=clock, ly_do=_anh_khong_gui_duoc(prov))
 
     # vault_root = brain CỦA BOT. Đây là một tham số, không phải một quy ước - truyền nhầm brain
     # của chủ vào đây là mở toang đúng thứ cả tính năng này đang giữ.
@@ -29735,8 +29762,8 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
         print(f"[bot {prov} chat {chat_id}] model không nhận ảnh ({goc}), mượn mắt bộ não khác",
               file=__import__('sys').stderr)
         gui, canh_bao_anh = await _bot_anh_mat_muon(
-            messages, lich_su, text, images, prov, api_model, chat_id,
-            f"Bot không xem được ảnh khách gửi: model {api_model or prov} không nhận ảnh (lỗi gốc: {goc}).")
+            messages, lich_su, plain, images, prov, api_model, chat_id,
+            f"Bot không xem được ảnh khách gửi: model {api_model or prov} không nhận ảnh (lỗi gốc: {goc}).", clock=clock)
         if not canh_bao_anh:
             canh_bao_anh = (f"Model {api_model or prov} của bot không nhận ảnh (lỗi gốc: {goc}), "
                             f"nên một bộ não khác đã xem hộ ảnh.")
@@ -29885,10 +29912,15 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # Issue #1839: the inbox is what the bot remembers of a private chat, on every turn, not only the first one after a
         # restart, so what the staff, the owner or the Page wrote there reaches the bot too. Full-access bots take the
         # owner's engine branches below, which keep their own thread: what that thread missed rides in front of the question.
+        # Issue 2036 (2026-12-02): a customer bot's prompt had no clock, so a shop bot could not tell that a 01:33
+        # message came just before its 01:45 last order. The narrow bot paths below put the time in front of this turn's
+        # message only (`clock`); Full-access bots take the owner's branches, which carry it already.
+        _clock = ""
         if _muc == "full":
             text = chatbot_runtime.full_turn_catch_up(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
         else:
             text = chatbot_runtime.sync_private_history(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
+            _clock = context_compiler.dong_ho_ngan()
         if _muc == "full":
             _bot_full = True
             _sys_bot_full = _sys_bot
@@ -29907,12 +29939,12 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             return await _bot_tra_loi_co_tool(
                 text, sess=sess, sysprompt=_sys_bot, prov=prov, api_key=api_key,
                 api_model=api_model, reasoning=reasoning, progress=_p,
-                runtime_trace=runtime_trace, brain=brain, chat_id=chat_id, muc_quyen=_muc, images=_anh)
+                runtime_trace=runtime_trace, brain=brain, chat_id=chat_id, muc_quyen=_muc, images=_anh, clock=_clock)
         else:
             return await _bot_tra_loi(text, sess=sess, sysprompt=_sys_bot,
                                       prov=prov, api_key=api_key, api_model=api_model,
                                       reasoning=reasoning, progress=_p, runtime_trace=runtime_trace,
-                                      brain=brain, chat_id=chat_id, images=_anh)
+                                      brain=brain, chat_id=chat_id, images=_anh, clock=_clock)
     # ===== Hệ Tiết kiệm cho kênh NGOÀI dashboard =====
     #
     # Tới 0.23.1, cả Tối ưu lẫn Siêu tiết kiệm chỉ được nối vào đúng handler WebSocket của
@@ -38001,6 +38033,21 @@ async def usage_theo_gio():
     return d
 
 
+def _claude_plan_name_now() -> str:
+    """The plan name the usage ring shows for Claude: the account that runs now. An extra account first in the card's
+    order is named by its own recorded plan, else by the name the owner gave it; account 1 by its sign-in (customer
+    report 2026-12-02: a Max account in first place, account 1 switched off, and the ring still read "Claude · Pro")."""
+    import plan_limits
+    m = cfgmod.read_settings().get("model") or {}
+    aid = plan_accounts.current(m, "anthropic-cli") if plan_accounts.in_use("anthropic-cli") else plan_accounts.MAIN
+    if aid != plan_accounts.MAIN:
+        who = plan_accounts.identity("anthropic-cli", aid) or {}
+        label = next((a.get("label") for a in plan_accounts.accounts(m, "anthropic-cli") if a["id"] == aid), "")
+        return who.get("plan") or str(label or "")
+    cl = claude_auth_status()
+    return cl.get("goi_ten") or plan_limits.ten_goi(cl.get("goi") or "", "claude")
+
+
 @app.get("/plan-limits")
 async def plan_limits_get(goi: int = 0):
     """0.329.0: the composer ring. The 5-hour and weekly meters of each brain that runs on a plan
@@ -38018,9 +38065,8 @@ async def plan_limits_get(goi: int = 0):
               "grok-cli": grok_k.get("method") != "xai-api-key", "antigravity-cli": True}
     ten = {}
     if goi:
-        cl = await asyncio.to_thread(claude_auth_status)
         oa = (cfgmod.read_settings().get("model", {}) or {}).get("openai_oauth") or {}
-        ten = {"claude": cl.get("goi_ten") or plan_limits.ten_goi(cl.get("goi") or "", "claude"),
+        ten = {"claude": await asyncio.to_thread(_claude_plan_name_now),
                "codex": plan_limits.ten_goi((d.get("codex") or {}).get("goi") or oa.get("plan") or "", "codex"),
                "grok": plan_limits.ten_goi(grok_k.get("plan") or "", "grok"), "agy": ""}
     return {"claude": d.get("claude"), "codex": d.get("codex"), "grok": d.get("grok"), "agy": d.get("agy"),

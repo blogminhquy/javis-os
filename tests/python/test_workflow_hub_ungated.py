@@ -35,7 +35,7 @@ saved = {n: getattr(main, n) for n in ("_hub_enabled", "_empty_mcp_file")}
 saved_cfg = main.mcp_hub.claude_config_path
 try:
     main._hub_enabled = lambda: True
-    main.mcp_hub.claude_config_path = lambda mode: f"/hub/claude-{mode}.json"
+    main.mcp_hub.claude_config_path = lambda mode, vault_root=None: f"/hub/claude-{mode}.json"
     main._empty_mcp_file = lambda: "/tmp/empty-mcp.json"
 
     # 1. Kanban wf: at full

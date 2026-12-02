@@ -781,6 +781,17 @@ class ClaudeVoiceBrain(VoiceBrain):
                 kw["env"] = {**os.environ, **_env}
         except Exception:
             pass
+        try:
+            # The Claude account that should run now (the card's order), not always account 1 (2026-12-02).
+            import config as _cfg
+            import plan_accounts
+            if "env" in fields:
+                _base = kw.get("env") or dict(os.environ)
+                _acc = plan_accounts.claude_env(_cfg.read_settings().get("model") or {}, _base)
+                if _acc is not _base:
+                    kw["env"] = _acc
+        except Exception:
+            pass
         return ClaudeAgentOptions(**kw)
 
     async def _ensure(self):

@@ -466,7 +466,43 @@ def _find_claude_cli_raw() -> Optional[str]:
         path = Path(p).expanduser()
         if path.exists():
             return str(path)
-    return _binary_da_nho("claude")
+    return _binary_da_nho("claude") or packaged_app_claude()
+
+
+_PACKAGED_WARNED = {"path": ""}
+
+
+def packaged_app_claude() -> Optional[str]:
+    """Windows: a Claude Code that npm installed from inside a packaged (MSIX) app, such as Claude Desktop.
+
+    Windows redirects %APPDATA% for every process a packaged app starts, so `npm install -g` run from a
+    terminal inside that app writes to %LOCALAPPDATA%\\Packages\\<app>\\LocalCache\\Roaming\\npm instead of
+    %APPDATA%\\npm. Only processes inside the app see that copy: a Javis started inside it works, the same Javis
+    restarted by the watchdog (Task Scheduler) reports Claude Code missing, and reinstalling from the app repeats
+    it (2026-12-02). The file itself is an ordinary executable any process of the user can run, so it is the last
+    place looked. `claude update` run through it reinstalls into the real %APPDATA%\\npm, which then wins."""
+    if not _is_windows():
+        return None
+    local = (os.environ.get("LOCALAPPDATA") or "").strip()
+    if not local:
+        return None
+    try:
+        hits = sorted(Path(local, "Packages").glob(
+            "*/LocalCache/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe"))
+    except Exception:
+        return None
+    for exe in hits:
+        try:
+            if exe.is_file() and exe.stat().st_size >= _NATIVE_EXE_MIN_BYTES:
+                if _PACKAGED_WARNED["path"] != str(exe):
+                    _PACKAGED_WARNED["path"] = str(exe)
+                    print(f"[claude] Claude Code is only in an app's private AppData ({exe}): it was installed from "
+                          "inside a packaged app such as Claude Desktop. Using it; install it from a normal "
+                          "PowerShell to fix this for good.", file=sys.stderr)
+                return str(exe)
+        except Exception:
+            pass
+    return None
 
 
 # Câu nói khi KHÔNG tìm thấy một CLI. Phải nói ba thứ, vì thiếu thứ nào người dùng cũng tắc:
@@ -502,6 +538,13 @@ def cau_thieu_cli(ten: str, nhan: str = "") -> str:
         en += (". Windows: some installers write PATH with `setx`, which cuts PATH at 1024 characters "
                "and drops the npm folder - in that case point to the binary with the environment "
                f"variable {env}")
+        # 2026-12-02: a CLI installed from a terminal inside a packaged app (Claude Desktop) lands in that app's
+        # private AppData, which Javis outside the app cannot see (see packaged_app_claude).
+        cau += (". Cài từ cửa sổ dòng lệnh BÊN TRONG một app (ví dụ Claude Desktop) thì Windows cất CLI vào vùng "
+                "riêng của app đó, Javis chạy ngoài app không thấy: hãy cài lại từ PowerShell mở bằng menu Start")
+        en += (". Installed from a terminal INSIDE an app (for example Claude Desktop)? Windows keeps the CLI in "
+               "that app's private folder, which Javis outside the app cannot see: install it again from a "
+               "PowerShell opened from the Start menu")
     return localefmt.chu(cau + ".", en + ".")
 
 
@@ -1476,6 +1519,16 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     # Every run (chat, loops, reminders, bots) skips the repo CLAUDE.md and compacts at ~180k;
     # main._cli_fast keeps both.
     eng.fast_settings = javis_claude_settings()
+    # Customer report 2026-12-02: the dashboard chat, Telegram and background work picked the account from the card's
+    # order, but other runs (the no-tool shortcut, titles, bots with tools, the wiki lint, workflow steps) ran on
+    # account 1 even when it was switched off, and refilled the usage ring with its plan. Every engine now starts on
+    # the account that should run; a caller that picks another one (background work, a chat turn) still overrides it.
+    try:
+        import config as _cfg
+        import plan_accounts
+        plan_accounts.apply(eng, "anthropic-cli", _cfg.read_settings().get("model") or {})
+    except Exception as e:  # noqa: BLE001 - account 1 runs as before, reported
+        print(f"[plan accounts] claude engine: {type(e).__name__}: {e}", file=sys.stderr)
     return eng
 
 

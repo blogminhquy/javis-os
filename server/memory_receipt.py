@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -70,8 +71,27 @@ def _title(mem: Path, slug: str, titles: Dict[str, str]) -> str:
         return slug
 
 
-def facts_diff(snap: Optional[dict], mem_dir) -> List[dict]:
-    """Memories saved (new), changed (updated) or forgotten during the turn: [{slug, title, act}]."""
+def _someone_elses(mem: Path, rel: str, mtime_ns: int, chat: str) -> bool:
+    """A memory another chat or background work wrote while this turn ran (issue 2061, 2026-12-02: the receipt
+    listed memories other chats had just saved). Its `source` names its chat ("chat <date> (<first 8 of the id>)");
+    one with no source counts as someone else's when a background writer of the brain ran as it changed."""
+    try:
+        meta = MC._read((mem / rel).read_text(encoding="utf-8"))[0] or {}
+    except (OSError, ValueError):
+        meta = {}
+    src = str(meta.get("source") or "")
+    m = re.search(r"\(([0-9A-Za-z_-]{6,})\)\s*$", src) if src.startswith("chat ") else None
+    if m and chat:
+        return not str(chat).startswith(m.group(1))
+    try:
+        return bool(MC.background_at(str(mem), mtime_ns / 1e9))
+    except Exception:  # noqa: BLE001 - unknown means "this turn's": the old behaviour
+        return False
+
+
+def facts_diff(snap: Optional[dict], mem_dir, chat: str = "") -> List[dict]:
+    """Memories saved (new), changed (updated) or forgotten during the turn: [{slug, title, act}]. `chat`: this turn's
+    chat id, so a memory another chat wrote meanwhile is not listed as this turn's."""
     if not snap:
         return []
     mem = Path(mem_dir)
@@ -87,6 +107,8 @@ def facts_diff(snap: Optional[dict], mem_dir) -> List[dict]:
     out = []
     for rel in sorted(now):
         slug = rel[len("facts/"):-3]
+        if (rel not in before or now[rel] != before[rel]) and _someone_elses(mem, rel, now[rel], chat):
+            continue
         if rel not in before:
             out.append({"slug": slug, "title": _title(mem, slug, titles), "act": "new"})
         elif now[rel] != before[rel]:

@@ -505,6 +505,16 @@
       };
     });
     var msgs = box.querySelector(".ag-msgs");
+    // Issue 2049: once the phone keyboard is up, bring the edited draft's buttons into view (Send, Copy).
+    msgs.addEventListener("focusin", function (e) {
+      var ed = e.target;
+      if (!ed || !ed.classList || !ed.classList.contains("ag-edit")) return;
+      setTimeout(function () {
+        var card = ed.closest && ed.closest(".ag-card");
+        var acts = card && card.querySelector(".ag-sendc, .ag-copy");
+        try { (acts || ed).scrollIntoView({ block: "nearest" }); } catch (err) { /* old browser */ }
+      }, 350);
+    });
     // What the owner types in a reply card is kept per card, so a redraw (a new answer, a reload) never loses it.
     msgs.oninput = function (e) {
       var ed = e.target;

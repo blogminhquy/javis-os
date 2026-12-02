@@ -168,6 +168,8 @@ import asyncio  # noqa: E402
 import types  # noqa: E402
 
 import main  # noqa: E402
+# Issue 2036: a narrow bot's turn starts with the clock line; frozen here so the checks below read a fixed string.
+main.context_compiler.dong_ho_ngan = lambda *a, **k: "[CLOCK]"
 
 _SRC = (SERVER / "main.py").read_text(encoding="utf-8")
 
@@ -304,7 +306,7 @@ _mau = _goi[0]["messages"]
 check("CANARY: tám bộ não nhận CÙNG một payload", all(g["messages"] == _mau for g in _goi))
 check("payload có system prompt của Agent", _mau[0]["role"] == "system")
 check("payload có tài liệu đã tra sẵn", "185.000" in _mau[0]["content"])
-check("payload có câu hỏi của người dùng", _mau[-1] == {"role": "user", "content": "giá bao nhiêu"})
+check("payload có câu hỏi của người dùng (sau dòng giờ)", _mau[-1] == {"role": "user", "content": "[CLOCK]\ngiá bao nhiêu"})
 check("payload KHÔNG kèm tool nào", all("tool" not in str(k).lower() for m in _mau for k in m))
 
 # Nhớ mạch hội thoại, và cắt lịch sử để không phình vô hạn.

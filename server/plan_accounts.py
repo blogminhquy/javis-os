@@ -457,6 +457,24 @@ def apply(engine, provider: str, m: dict):
     return aid
 
 
+def claude_env(m: dict, base_env: dict) -> dict:
+    """The environment a direct `claude` run (one that builds its own SDK options, such as a voice call) gets for the
+    Claude account that should run now. Account 1: `base_env` as given (it already carries claude_auth.env_cho_cli()).
+    An extra account: its own config folder and long-lived token, never account 1's token (customer report
+    2026-12-02: with account 1 switched off, a voice call still ran on it)."""
+    aid = current(m or {}, "anthropic-cli")
+    folder = home("anthropic-cli", aid) if aid != MAIN else None
+    if not folder:
+        return base_env
+    env = dict(base_env)
+    env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+    env["CLAUDE_CONFIG_DIR"] = str(folder)
+    tok = claude_token(folder)
+    if tok:
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = tok
+    return env
+
+
 def use(engine, provider: str, account_id: str):
     """Point `engine` at one given account. Background work builds one link per account with this."""
     folder = home(provider, account_id)

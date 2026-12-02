@@ -3952,6 +3952,11 @@
     // Muse (owner 26/11/2026): accounts are pasted cookies kept by Muse Gateway (server/muse.py); no Effort. Extra
     // model names go in the gateway sheet. Not connected: name, cookie, Connect, help and gateway folded.
     const MUSE_IC = { ready: "circle-check", rest: "circle-alert", off: "pause" };
+    // The Muse guide (docs/37-muse.md, issue #1960): both routes, where the gateway is looked for, a busy port 8080.
+    // Vietnamese UI opens the Vietnamese page, every other language the English one.
+    const museGuide = () => `<a class="prov-doc" href="https://git.javisos.com/javis-os/blob/docs/${
+      (window.JavisI18n && window.JavisI18n.lang() === "vi") ? "" : "en/"}37-muse.md" target="_blank" rel="noopener">${
+      ic("book-open")}${esc(t("models.muse_guide"))} ↗</a>`;
     const museRows = (list) => list.map(a => {
       const cls = !a.enabled ? "off" : (a.error && !a.online) ? "rest" : "ready";
       const st = cls === "off" ? t("models.acct_off") : cls === "rest" ? t("models.muse_acct_err") : t("models.acct_ready");
@@ -3979,7 +3984,8 @@
             <input class="js-input" data-muse-f="base" inputmode="url" autocomplete="off" spellcheck="false" placeholder="${esc(t("models.muse_base_ph"))}" value="${esc(p.muse_base || "")}">
             <input class="js-input" data-muse-f="key" type="password" autocomplete="off" placeholder="${esc(t(mu.key_from === "page" ? "models.muse_key_keep" : "models.muse_key_ph"))}">
             <div class="gcard-meta">${esc(t("models.muse_gw_note"))}</div>
-          </div></details>`;
+          </div></details>
+        ${museGuide()}`;
     const museCard = (p, ord) => {
       const mu = p.muse || {};
       const on = !!p.configured;
@@ -3989,8 +3995,8 @@
         : t("models.st_not_connected");
       return `${cardOpen(p, ord)}
           ${provHead(p, on, "", st, true, ord)}
-          ${infoBody(esc(t("models.muse_note")))}
-          ${mu.ok === false ? `<div class="prov-note warn"><div>${WARN_ICON} <b>${esc(t("models.muse_gw_down"))}</b></div><div>${esc(mu.error || "")}</div></div>` : ""}
+          ${infoBody(esc(t("models.muse_note")) + " " + museGuide())}
+          ${mu.ok === false ? `<div class="prov-note warn"><div>${WARN_ICON} <b>${esc(t("models.muse_gw_down"))}</b></div><div>${esc(mu.error || "")}</div><div>${museGuide()}</div></div>` : ""}
           ${on && ord && list.length ? `<ol class="ord-accts" data-p="muse">${museRows(list)}</ol>` : ""}
           ${ordActs(p, ord, { add: on && ord ? "muse" : "" })}
           ${on && ord ? "" : museForm(p, mu)}
@@ -5452,7 +5458,11 @@
     }
     if (d.auth_mode === "token" && d.auth_token && d.auth_token.set) {
       st.className = "prov-status" + (d.auth_token.expired ? "" : " on");
-      st.textContent = d.auth_token.expired ? t("models.tok_expired") : t("models.st_connected") + acctNameTag("anthropic-cli");
+      // 2026-12-02 (customer report): while the claude.ai sign-in runs (token as backup) the line names its e-mail and
+      // plan, as the plain sign-in does. It used to show nothing, so a sign-in on another account than the token's
+      // went unseen.
+      st.textContent = d.auth_token.expired ? t("models.tok_expired") : t("models.st_connected")
+        + acctLine("anthropic-cli", d.auth_runs_on === "login" ? [d.email, d.plan] : []);
       box("saved");
       return;
     }
@@ -5589,12 +5599,18 @@
       const conn = d.auth_connectors === true;
       const connRow = d.auth_connectors === undefined ? "" : `<div class="prov-tok-row${conn ? "" : " warn"}">${ic(conn ? "plug" : "unplug")}
           <span>${esc(t(conn ? "models.conn_on" : "models.conn_off"))}</span></div>`;
+      // Which claude.ai account the turns run on, and a way to change it: a new token only replaces the backup, the
+      // sign-in keeps running (customer report 2026-12-02, Pro sign-in in front of a Max token).
+      const who = conn ? [d.email, d.plan].filter(Boolean).join(" · ") : "";
+      const whoRow = who ? `<div class="prov-tok-row">${ic("user")}<span>${esc(t("models.conn_who", { who }))}</span></div>` : "";
       return `<div class="prov-tok-row${warn ? " warn" : ""}">${ic(warn ? "triangle-alert" : "key-round")}
           <span>${esc(t("models.tok_saved", { tail: tk.tail || "" }))}${when ? " · " + esc(when) : ""}</span>${infoBtn()}</div>
         ${connRow}
+        ${whoRow}
         ${help}
         <div class="prov-action">
           ${conn || d.auth_connectors === undefined ? "" : `<button class="gcard-btn" type="button" data-conn-login="1">${esc(t("models.conn_btn"))}</button>`}
+          ${conn ? `<button class="gcard-btn ghost" type="button" data-conn-switch="1">${esc(t("models.conn_switch"))}</button>` : ""}
           ${auto ? `<button class="gcard-btn${warn ? "" : " ghost"}" type="button" data-tok-get="1">${esc(t("models.tok_new"))}</button>` : ""}
           ${pasteBtn}${disc}
         </div>
@@ -5676,6 +5692,8 @@
     };
     const connBtn = box.querySelector("[data-conn-login]");
     if (connBtn) connBtn.onclick = () => startClaudeToken(el, box, "login");
+    const swBtn = box.querySelector("[data-conn-switch]");
+    if (swBtn) swBtn.onclick = () => startClaudeToken(el, box, "relogin");
   }
 
   // `flow`: "token" runs `claude setup-token` (one-year token); "login" `claude auth login` (claude.ai connectors).
@@ -5690,6 +5708,8 @@
   CLAUDE_FLOWS.backup = { ...CLAUDE_FLOWS.token, s1: "models.tok_s1_backup", step: "models.tok_step2", later: true };
   // 2026-11-30: no pseudo-terminal (Windows): Connect Claude is the full sign-in alone
   CLAUDE_FLOWS.signin = { ...CLAUDE_FLOWS.login, s1: "models.conn_s1_first" };
+  // 2026-12-02: a new claude.ai sign-in on another account replaces the one the turns run on
+  CLAUDE_FLOWS.relogin = { ...CLAUDE_FLOWS.login, s1: "models.conn_s1_switch" };
 
   // `oldVer`: the installed Claude Code is too old to sign in; the server updates it before the link (1-2 minutes).
   async function startClaudeToken(el, box, flow, oldVer) {
@@ -5717,7 +5737,20 @@
       await new Promise((res) => setTimeout(res, 4000));
     }
     if (!r || !r.ok) {
-      if (m0) { m0.innerHTML = Icons.warn((r && r.error) || t("models.cant_start")); skipTo(m0); }
+      const err = (r && r.error) || t("models.cant_start");
+      if (m0 && F.later) {
+        // Step 2 (the backup token) after a full sign-in that DID go through: say step 1 is done, offer a retry and
+        // Later, which draws the card connected. It used to show only the error under step 1's own form, with the card
+        // still reading "Not signed in", and the owner took the whole sign-in for failed (customer report 2026-12-02).
+        m0.innerHTML = Icons.warn(t("models.tok_backup_fail", { err }))
+          + `<div class="prov-action"><button class="gcard-btn" type="button" data-tok-retry="1">${esc(t("models.tok_again"))}</button>`
+          + `<button class="gcard-btn ghost" type="button" data-tok-done="1">${esc(t("models.tok_later"))}</button></div>`;
+        const again = m0.querySelector("[data-tok-retry]"), done = m0.querySelector("[data-tok-done]");
+        if (again) again.onclick = () => startClaudeToken(el, box, flow);
+        if (done) done.onclick = () => renderModelsCloudTab(el);
+        return;
+      }
+      if (m0) { m0.innerHTML = Icons.warn(err); skipTo(m0); }
       return;
     }
     box.innerHTML = `

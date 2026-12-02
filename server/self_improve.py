@@ -857,6 +857,9 @@ class LoopFeature:
             cli.mcp_config = mcpf
             cli.mcp_strict = True
             cli.disallowed_tools = ["Task"]
+            # Issue 1981 (2026-12-02): the write-scope hook reads this level. Left unset, a code loop at Full access
+            # counted as "a whitelist with no level" and could not write under Javis/. The verify step stays read-only.
+            cli.javis_mode = "suggest" if for_verify else mode
         elif mode == "full" and not for_verify:
             # TOÀN QUYỀN: không giới hạn allowlist → mọi tool + mọi MCP. Vẫn tôn trọng
             # deny_tools per-server (apply_mcp đặt --disallowedTools) - chặn user đã chủ ý.

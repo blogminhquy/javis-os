@@ -36,7 +36,9 @@ _ESC = re.compile(r"\x1b[@-_]")
 _BAD = ("invalid code", "invalid authorization", "oauth error", "failed to", "error:", "expired")
 
 COLUMNS, ROWS = 500, 60
-START_WAIT_S = 20
+# 45 s, not 20 (customer report 2026-12-02): on a busy VPS a cold `claude` printed nothing in 20 s, right after the
+# full sign-in of step 1, and the card called the whole sign-in failed. The request stays well under a tunnel's ~100 s.
+START_WAIT_S = 45
 CODE_WAIT_S = 45
 SESSION_MAX_S = 15 * 60
 
@@ -218,8 +220,16 @@ def start(cli: str, env: dict = None) -> dict:
             return {"ok": True, "url": _S["url"], "done": bool(_S["token"])}
         tail = _tail()
     stop()
-    return {"ok": False, "error": localefmt.chu("Claude Code không đưa ra link đăng nhập.",
-                                                "Claude Code gave no sign-in link.") + (f" ({tail})" if tail else "")}
+    if tail:
+        return {"ok": False, "error": localefmt.chu("Claude Code không đưa ra link đăng nhập.",
+                                                    "Claude Code gave no sign-in link.") + f" ({tail})"}
+    # Nothing at all on screen: a slow machine or a Claude Code being updated, not a refused sign-in. Say so, so the
+    # owner tries again instead of signing out and in (customer report 2026-12-02).
+    return {"ok": False, "error": localefmt.chu(
+        f"Claude Code chưa in ra gì sau {START_WAIT_S} giây (máy có thể đang bận hoặc Claude Code đang cập nhật). "
+        "Đợi một phút rồi thử lại.",
+        f"Claude Code printed nothing in {START_WAIT_S} seconds (the machine may be busy or Claude Code updating). "
+        "Wait a minute and try again.")}
 
 
 def send_code(code: str) -> dict:

@@ -167,8 +167,12 @@ def _load() -> Dict[str, dict]:
         return _jobs
 
 
-def _persist(fn) -> None:
-    """Run a write off the event loop when there is one; at once otherwise (tests, worker threads)."""
+def _persist(fn, after=None) -> None:
+    """Run a write off the event loop when there is one; at once otherwise (tests, worker threads).
+
+    `after` runs once the write is done, on the event loop's thread when there is one (issue 2059, 2026-12-02: the
+    model-change notice was sent before the write gave the change its id, so it never carried the number to undo
+    it with)."""
     def safe():
         try:
             with _lock:
@@ -176,12 +180,21 @@ def _persist(fn) -> None:
                 _db().commit()
         except Exception as e:   # noqa: BLE001
             print(f"[scorecard] write: {type(e).__name__}: {e}", file=sys.stderr)
+
+    def done(_fut=None):
+        if after is None:
+            return
+        try:
+            after()
+        except Exception as e:   # noqa: BLE001
+            print(f"[scorecard] after write: {type(e).__name__}: {e}", file=sys.stderr)
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         safe()
+        done()
         return
-    loop.run_in_executor(None, safe)
+    loop.run_in_executor(None, safe).add_done_callback(done)
 
 
 def reset_for_tests() -> None:
@@ -344,8 +357,10 @@ def _settle(r: Run) -> None:
         return                                    # background model picked by hand, or the engine was never built
     outcome, cause = r.outcome, r.cause
     if r.answered is not None and r.answered != r.model:
-        # Another link of the chain did the job: the chosen model did not, whatever the job's own verdict says.
-        outcome, cause = "fail", (r.link_cause or CAUSE_MODEL)
+        # Another link of the chain did the job: the chosen model did not, whatever the job's own verdict says. Only a
+        # link that really failed blames the model (link_cause); one skipped because it was resting or unavailable is
+        # not the model's fault and does not move it (issue 2059, 2026-12-02: good runs were scored as failures).
+        outcome, cause = "fail", (r.link_cause or CAUSE_OTHER)
     if outcome not in ("ok", "fail"):
         return
     jobs = _load()
@@ -386,12 +401,10 @@ def _settle(r: Run) -> None:
                                                          change["provider"], change["from_model"],
                                                          change["to_model"], change["why"], change["note"]))
             change["id"] = cur.lastrowid
-    _persist(write)
-    if change and on_change:
-        try:
+    def tell():
+        if change and on_change:
             on_change(change)
-        except Exception as e:   # noqa: BLE001
-            print(f"[scorecard] on_change: {type(e).__name__}: {e}", file=sys.stderr)
+    _persist(write, after=tell)
 
 
 # ---------------------------------------------------------------- the owner's side (javis_tune)

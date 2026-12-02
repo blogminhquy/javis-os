@@ -303,12 +303,15 @@ check("Claude chỉ tính là gói khi không chạy bằng API key", '"anthropi
       and not claude_auth.on_plan({"model": {"claude_auth": "api_key", "anthropic_api_key": "sk-ant-api03-x"}}))
 than = src[i:i + 2500]
 check("Grok chạy API key xAI thì không có gói", '"grok-cli": grok_k.get("method") != "xai-api-key"' in than)
-check("tên gói chỉ hỏi khi mở bảng (goi=1)", "if goi:" in than and "claude_auth_status" in than)
+# 2026-12-02: the Claude name comes from the account that runs now (_claude_plan_name_now), account 1 via its sign-in.
+_ten_cl = src[src.find("def _claude_plan_name_now("):src.find("def _claude_plan_name_now(") + 1600]
+check("tên gói chỉ hỏi khi mở bảng (goi=1)", "if goi:" in than and "_claude_plan_name_now" in than
+      and "claude_auth_status()" in _ten_cl)
 cli = (ROOT / "server" / "claude_cli.py").read_text(encoding="utf-8")
 check("tên gói Claude lấy riêng subscriptionType, không lẫn authMethod",
       'goi = d.get("subscriptionType", "") or ""' in cli and '"goi": goi,' in cli)
 check("thẻ Models và vòng tròn dùng tên Anthropic đặt (goi_ten), không phải bảng tên tự điền",
-      '"goi_ten": _ten_goi_dong(' in cli and 'cl.get("goi_ten") or plan_limits.ten_goi(' in than)
+      '"goi_ten": _ten_goi_dong(' in cli and 'cl.get("goi_ten") or plan_limits.ten_goi(' in _ten_cl)
 check("không còn bảng tên gói điền tay", "_TEN_GOI" not in (ROOT / "server" / "plan_limits.py").read_text(encoding="utf-8"))
 lf = src[src.find("def _limit_frame("):src.find("def _limit_frame(") + 2600]
 check("lượt bị từ chối vì hết hạn mức thì vòng tròn đỏ", "plan_limits.ghi_het(engine_hint" in lf
