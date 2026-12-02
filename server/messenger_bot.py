@@ -648,6 +648,9 @@ class MessengerBot(HangLuot):
         self.last_error = ""
         self.bot_id = self.page_id
         self.bot_username = ""
+        # Issue #1968: the bot's public answer under a Facebook comment names the commenter (@[PSID]). Meta renders the
+        # tag only when the app has Page Mentioning; a Page where it was refused or came out as raw text stops trying.
+        self.mention_ok = True
         self.loi_danh_tinh = ""
         self.doc_moi_tin_nhom = False
         self.last_inbound = 0.0
@@ -775,7 +778,15 @@ class MessengerBot(HangLuot):
                                             e.get("error_subcode"))}
         return {"ok": False, "error": _explain_error(613)}
 
-    async def _send_one(self, client, to, text):
+    async def _comment_mention_check(self, client, comment_id, text) -> None:
+        """A tagged reply Meta posted without turning `@[id]` into the name (no Page Mentioning): put the plain text back
+        and stop tagging on this Page. Read failures change nothing: the reply is already out."""
+        d, _why = await self._graph_read(client, str(comment_id), {"fields": "message,message_tags"})
+        if d and not d.get("message_tags") and "@[" in str(d.get("message") or ""):
+            self.mention_ok = False
+            await self._post_json(client, str(comment_id), {"message": text})
+
+    async def _send_one(self, client, to, text, mention=""):
         if str(to).startswith(IG_COMMENT_PREFIX):
             # Instagram takes a reply only under a top-level comment, which is what the thread id is.
             d = await self._post_json(client, f"{raw_chat_id(to)}/replies", {"message": text})
@@ -787,7 +798,16 @@ class MessengerBot(HangLuot):
                     f"tick Instagram and grant instagram_manage_comments ({d.get('code')})")
             return d
         if is_comment_chat(to):
-            d = await self._post_json(client, f"{str(to)[len(COMMENT_PREFIX):]}/comments", {"message": text})
+            path = f"{str(to)[len(COMMENT_PREFIX):]}/comments"
+            tag = (f"@[{mention}] " if mention and str(mention).isdigit() and self.mention_ok
+                   and not str(text).lstrip().startswith("@[") else "")
+            d = await self._post_json(client, path, {"message": tag + text})
+            if tag and d.get("ok") and d.get("id"):
+                await self._comment_mention_check(client, d["id"], text)
+            elif tag and not d.get("ok") and not d.get("net_error"):
+                # Meta refused the tagged reply: the answer still goes out, plain, and the Page stops tagging.
+                self.mention_ok = False
+                d = await self._post_json(client, path, {"message": text})
             if not d.get("ok") and str(d.get("code")) in ("10", "200"):
                 d["error"] = localefmt.chu(
                     "app chưa có quyền trả lời bình luận. Đăng nhập Facebook lại ở thẻ Messenger và cấp quyền "
@@ -806,7 +826,7 @@ class MessengerBot(HangLuot):
             self._note_sent(raw_chat_id(to))
         return d
 
-    async def _send(self, client, chat, text, reply_markup=None):
+    async def _send(self, client, chat, text, reply_markup=None, mention=""):
         if not str(text or "").strip() and self.giau_trang_thai:
             return
         text = text or localefmt.chu("(không có nội dung)", "(no content)")
@@ -814,11 +834,14 @@ class MessengerBot(HangLuot):
         # short pause between them. Each part goes through `_send_one`, which remembers it as the bot's own echo. A
         # comment thread stays one reply (the turn already joined it; this is the second lock).
         sends = bot_split.outgoing(text, bot_split.splits(CHANNEL, chat)) if self.giau_trang_thai else [text]
+        first = True
         for i, part in enumerate(sends):
             if i:
                 await asyncio.sleep(bot_split.PART_PAUSE_S)
             for chunk in _chunks(md_to_plain(part), MAX_COMMENT if is_comment_chat(chat) else MAX_MSG):
-                d = await self._send_one(client, chat, chunk)
+                # Only the first piece of a comment answer names the commenter (issue #1968).
+                d = await self._send_one(client, chat, chunk, mention=mention if first else "")
+                first = False
                 if not d.get("ok"):
                     self.last_error = d.get("error", "")
                     print(f"[messenger send] {d.get('error')}", file=sys.stderr)
@@ -1490,7 +1513,7 @@ class MessengerBot(HangLuot):
             if not self.giau_trang_thai:
                 reply = with_trace(reply, tools, time.monotonic() - t0)
             if str(reply or "").strip() or not files:
-                await self._send(client, chat, reply)
+                await self._send(client, chat, reply, mention=self._commenter(chat, meta))
             for f in files:
                 fpath, fcap = (f.get("path"), f.get("caption", "")) if isinstance(f, dict) else (f, "")
                 ok, err = await self.send_file(fpath, fcap, chat=chat)
@@ -1504,6 +1527,15 @@ class MessengerBot(HangLuot):
                 await self._action(client, chat, "typing_off")
             except Exception:
                 pass
+
+    @staticmethod
+    def _commenter(chat, meta) -> str:
+        """The PSID to name in a public answer under a Facebook comment (issue #1968), "" anywhere else. Instagram keeps
+        its own @username rule (send_text); a private chat needs no tag."""
+        if not is_comment_chat(chat) or str(chat).startswith(IG_COMMENT_PREFIX):
+            return ""
+        who = str((meta or {}).get("user_id") or "")
+        return who if who.isdigit() else ""
 
     async def _send_private_reply(self, chat, meta, text) -> dict:
         """The bot's one private message to a commenter (`bot_private_reply`), sent after its public answer.
