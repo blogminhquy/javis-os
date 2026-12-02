@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.689.1] - 2026-12-03
+### Sửa lỗi
+- **Bước workflow chạy nền giới hạn công cụ của agent dùng Ollama giờ chạy đúng bằng Ollama.** Trước đây bước đó âm thầm chạy bằng Claude Code và bỏ mất model Ollama đã chọn. Nay bước chạy bằng Ollama (trên máy hoặc Ollama Cloud), chỉ thấy đúng các công cụ bước đó được cấp, không có lệnh máy. Ollama chưa cài hay không kết nối được thì bước báo lỗi rõ, không chuyển sang Claude Code.
+
 ## [0.689.0] - 2026-12-03
 ### Thêm mới
 - **Xếp chat vào dự án bằng lời.** Nhắn "gợi ý xếp các chat chưa có dự án" để Javis liệt kê chat nào hợp dự án nào, kèm mức Chắc hay Có thể và từ khớp. Nhắn "xếp chat này vào dự án X" là Javis xếp luôn. Javis chỉ xét chat của bộ não đang mở và không tự tạo dự án mới. Chat đã ở dự án khác chỉ được chuyển khi anh chị nói rõ.
