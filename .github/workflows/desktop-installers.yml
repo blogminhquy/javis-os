@@ -3,15 +3,18 @@ name: Desktop installers
 # Builds the two files a person downloads to install Javis like an app:
 #   JavisOS-Setup.exe   (Windows, Inno Setup)   packaging/windows/
 #   JavisOS-macOS.dmg   (macOS, drag to Applications)   packaging/macos/
-# and publishes them on the fixed release tag "desktop", so the download links never change:
-#   https://github.com/blogminhquy/javis-os/releases/download/desktop/JavisOS-Setup.exe
-#   https://github.com/blogminhquy/javis-os/releases/download/desktop/JavisOS-macOS.dmg
+# On branches and PRs it checks that an installer change still builds and installs. Since 2026-12-01 the
+# installers people download are built on the cloud machine and published at
+#   https://git.javisos.com/dl/desktop/JavisOS-Setup.exe
+#   https://git.javisos.com/dl/desktop/JavisOS-macOS.zip
+# (tools/image/publish_download.py), so a merge to main no longer rebuilds them here. The old "desktop"
+# release tag is only updated by "Run workflow" on main (for example to have SignPath sign the .exe).
 #
 # Both installers are thin: they clone the newest Javis on first run, so they only need a
 # rebuild when the installer files themselves change, not on every release.
 on:
   push:
-    branches: [ main, 'claude/**' ]
+    branches: [ 'claude/**' ]
     paths:
       - "packaging/**"
       - "install.ps1"

@@ -42,7 +42,8 @@ trích nguyên văn để lộ cách chủ làm việc và xây sản phẩm.
 - **Từ 2026-11-28 còn phải qua check `Claude review`** (mục "Claude duyệt trước khi merge" ngay dưới).
 - Chủ repo nhắc lại ngày 2026-09-26: **mỗi lần merge vào `main` phải phát hành số phiên bản
   mới** để các máy khác nhận biết có bản cập nhật. Từ 2026-11-04 việc tăng số do máy làm, xem mục
-  dưới. Sau khi merge, xác nhận workflow **Release** chạy xanh và `VERSION` trên `main` đã tăng.
+  dưới. Sau khi merge, xác nhận workflow **Release** chạy xanh và `VERSION` trên `main` đã tăng,
+  rồi build image trên máy cloud (mục "Kiểm tra trước khi phát hành trên máy cloud").
   Không coi việc merge code là đã phát hành xong nếu bản mới chưa được xuất bản.
 
 ## Claude duyệt trước khi merge (từ 2026-11-28)
@@ -124,8 +125,9 @@ chốt 2026-11-04: bỏ hẳn việc PR chọn số.
    merge. Chép nội dung vào hai file nhật ký, xoá file mảnh, mỗi bản một commit `x.y.z: title (#PR)`.
 2. Đưa các commit đó lên `main` qua một PR phát hành `release-bot/...`, merge ngay bằng token của
    chủ repo (`RELEASE_TOKEN`), vì luật bảo vệ `main` không cho đẩy thẳng.
-3. Lần merge đó kích hoạt lại workflow, lần này không còn mảnh nào nên nó build và đẩy image Docker
-   mang số mới.
+3. Lần merge đó kích hoạt lại workflow, lần này không còn mảnh nào nên nó dừng. Từ 2026-12-01 GitHub
+   không build image Docker hay file cài đặt nữa (build trên GitHub Actions cho mỗi bản là phần chạy
+   nặng nhất): phiên trên máy cloud build image từ commit phát hành, xem mục cuối tài liệu này.
 
 Workflow chạy lần lượt từng lượt một, nên hai PR merge cách nhau vài giây vẫn ra hai số khác nhau.
 Code đè lên nhau (hai PR sửa cùng chỗ) thì vẫn phải rebase như thường, nhưng `VERSION` và nhật ký
@@ -134,8 +136,8 @@ không bao giờ là chỗ xung đột nữa.
 **Cài một lần (chủ repo):** tạo fine-grained token trên GitHub cho repo `javis-os`, quyền
 **Contents** và **Pull requests** là Read and write, lưu thành secret `RELEASE_TOKEN` của repo
 (Settings, Secrets and variables, Actions). Thiếu secret thì lượt Release đỏ kèm đúng câu hướng dẫn
-này, image vẫn được build như cũ, và các mảnh nằm chờ trên `main`: thêm secret xong bấm **Run
-workflow** ở workflow Release là chúng được phát hành hết.
+này, và các mảnh nằm chờ trên `main`: thêm secret xong bấm **Run workflow** ở workflow Release là
+chúng được phát hành hết.
 
 **Chuyển tiếp:** PR mở từ trước, tự sửa `VERSION` theo kiểu cũ, vẫn merge được (CI chỉ cảnh báo).
 Nếu bot đã lấy mất số của nó thì phiên đó đánh số lại như trước, lần cuối cùng.
@@ -322,5 +324,9 @@ GitHub Actions không còn là chốt bắt buộc: bản mới được kiểm 
 3. `tests/known_failures.json` chỉ ghi test đỏ vì lý do nằm ngoài mã, mỗi dòng kèm lý do. Test đỏ mới, hoặc test trong
    danh sách đã xanh lại, đều làm lệnh đỏ, nên danh sách không che được lỗi mới và không nằm đó mãi.
 4. Đang sửa thì chỉ chạy test liên quan (`python tests/run.py <từ khoá>`); cả bộ chạy một lần trước khi phát hành.
-5. Phát hành: `python tools/release.py apply --commit`, đẩy lên main, rồi build và đẩy image:
+5. Phát hành: merge PR, workflow **Release** trên GitHub đánh số. Khi `VERSION` trên `main` đã tăng, lấy `main` mới
+   nhất về rồi build và đẩy image:
    `PROXY_CA=/root/.ccr/ca-bundle.crt JAVIS_PUSH_TOKEN_FILE=<file khoá> tools/image/build.sh` (bật Docker trước bằng `dockerd &`).
+6. File cài đặt chỉ build lại khi `packaging/` đổi, rồi đẩy bằng `python tools/image/publish_download.py <file> desktop/<tên>`.
+   GitHub không còn build hay đăng image và file cài khi merge (`release.yml` chỉ đánh số, `docker-publish.yml` và
+   `desktop-installers.yml` trên `main` chỉ chạy tay).
