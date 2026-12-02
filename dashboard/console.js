@@ -3114,8 +3114,10 @@
       if (j.image_move && j.image_move.to) {
         const mv = j.image_move;
         meta.innerHTML += '<div class="ov-ghcr-move" style="margin-top:10px;line-height:1.55">' + WARN_ICON + " " +
-          esc(window.t("cs.ov_ghcr_move", { from: mv.from || "", to: mv.to })) +
-          '<div style="margin-top:6px"><code>sed -i "s#' + esc(mv.from || "") + "#" + esc(mv.to) + '#" docker-compose.yml && docker compose up -d</code></div>' +
+          esc(window.t("cs.ov_ghcr_move", { to: mv.to })) +
+          (window.JavisInfo ? window.JavisInfo.pair(esc(window.t("cs.ov_ghcr_move_info", { from: mv.from || "", to: mv.to })), window.t("info.more")) : "") +
+          '<div style="margin-top:6px">' + esc(window.t("cs.ov_ghcr_move_vps")) + "</div>" +
+          '<div style="margin-top:4px"><code>sed -i "s#' + esc(mv.from || "") + "#" + esc(mv.to) + '#" docker-compose.yml && docker compose up -d</code></div>' +
           '<div style="margin-top:6px">' + esc(window.t("cs.ov_ghcr_move_hpanel", { to: mv.to })) + "</div></div>";
       }
     }

@@ -63,15 +63,19 @@ check("the official image: nothing to move", "image_move" not in version("docker
 check("a self-built image: not this notice (it has its own)", "image_move" not in version("docker", None))
 check("outside Docker: never", "image_move" not in version("native", "ghcr.io/blogminhquy/javis-os"))
 check("the official name is the one the update check asks", deploy_info.OFFICIAL_IMAGE == "git.javisos.com/javis-os")
+check("the server reads the old name from the image instead of naming it (test_image_tools keeps server/ free of it)",
+      "ghcr.io/blogminhquy" not in (ROOT / "server/deploy_info.py").read_text(encoding="utf-8"))
 
 # The card: words in both languages, a command that replaces exactly the image name.
+js = (ROOT / "dashboard/console.js").read_text(encoding="utf-8")
 vi = json.loads((ROOT / "dashboard/i18n/vi.json").read_text(encoding="utf-8"))
 en = json.loads((ROOT / "dashboard/i18n/en.json").read_text(encoding="utf-8"))
-keys = ("cs.ov_ghcr_move", "cs.ov_ghcr_move_hpanel")
+keys = ("cs.ov_ghcr_move", "cs.ov_ghcr_move_info", "cs.ov_ghcr_move_vps", "cs.ov_ghcr_move_hpanel")
 check("the notice exists in Vietnamese and English", all(vi.get(k) and en.get(k) for k in keys))
 check("no long dash in it", not any(re.search("[\u2013\u2014]", vi[k] + en[k]) for k in keys if k in vi and k in en))
-check("Hostinger steps name the tag to use", all("{to}:latest" in d.get(keys[1], "") for d in (vi, en)))
-js = (ROOT / "dashboard/console.js").read_text(encoding="utf-8")
+check("Hostinger steps name the tag to use", all("{to}:latest" in d.get("cs.ov_ghcr_move_hpanel", "") for d in (vi, en)))
+check("the why sits behind (i), the line on the card stays short",
+      len(vi.get("cs.ov_ghcr_move", "")) <= 100 and 'JavisInfo.pair(esc(window.t("cs.ov_ghcr_move_info"' in js)
 check("the version card draws it from /version", "j.image_move" in js and 'window.t("cs.ov_ghcr_move"' in js
       and 'window.t("cs.ov_ghcr_move_hpanel"' in js)
 check("the VPS line swaps the image name in the compose file, then restarts",

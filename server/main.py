@@ -19490,7 +19490,7 @@ async def version_info():
            "self_update_off": ly_do, "previous_version": st.get("previous_version")}
     # 2026-12-02: an install still pulling the ghcr.io copy gets the one-time move to the official image.
     if deploy_info.pulls_from_github():
-        out["image_move"] = {"from": deploy_info.GHCR_IMAGE, "to": deploy_info.OFFICIAL_IMAGE}
+        out["image_move"] = {"from": deploy_info.image_source(), "to": deploy_info.OFFICIAL_IMAGE}
     return out
 
 
