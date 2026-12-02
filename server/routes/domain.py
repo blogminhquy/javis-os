@@ -218,6 +218,15 @@ async def _auto_link() -> str:
     return url
 
 
+def public_base_url() -> str:
+    """This Javis's public https address with no request at hand, or "" when unknown. Order: the domain set in
+    Settings, DOMAIN_NAME, the link `_auto_link` last found answering as this Javis (cached, never fetched here).
+    Used where a link must leave the dashboard: the Javis Sync install command, an OAuth sign-in link sent in chat."""
+    d = _norm_domain((cfgmod.read_settings().get("domain") or {}).get("custom") or "") \
+        or _norm_domain(os.getenv("DOMAIN_NAME", ""))
+    return f"https://{d}" if d else str(_AUTO.get("url") or "")
+
+
 def _req_is_secure(request: Request) -> bool:
     """Request hiện tại có phải HTTPS không (tôn trọng proxy qua X-Forwarded-Proto)."""
     xf = (request.headers.get("x-forwarded-proto", "") or "").split(",")[0].strip().lower()

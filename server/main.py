@@ -7762,6 +7762,14 @@ async def mcp_add(request: Request):
             "codex": codex_ok}
 
 
+@app.post("/mcp/probe")
+async def mcp_probe_route(request: Request):
+    """The "Add MCP" form asks before saving whether a URL opens freely, wants a sign-in or wants an API key."""
+    data = await request.json()
+    import mcp_probe
+    return await mcp_probe.probe_mcp(data.get("url"), data.get("key") or "")
+
+
 @app.post("/mcp/update")
 async def mcp_update(request: Request):
     data = await request.json()
@@ -8351,7 +8359,8 @@ async def connect_oauth_start(request: Request):
         request.url.scheme, request.url.netloc,
         request.headers.get("x-forwarded-proto", ""),
         request.headers.get("x-forwarded-host", "")) + "/connect/oauth/callback"
-    res = await oauth_mcp.start_auth(conn_id, redirect)
+    # `enable`: the card's Sign in button on a connection left off while it waited for a sign-in (javis_add_mcp).
+    res = await oauth_mcp.start_auth(conn_id, redirect, after={"enable": True} if data.get("enable") else None)
     # start_auth FAIL (vd Meta MCP beta allowlist từ chối DCR) mà connection chưa từng có
     # token → XOÁ ngay, đừng để "xác chưa đăng nhập" nằm lại trên trang Kết nối như tài
     # khoản thật (vụ Meta Ads xoá rồi cứ mọc lại mỗi lần bấm thử nút Kết nối).
@@ -8374,6 +8383,31 @@ async def connect_oauth_start(request: Request):
     return res
 
 
+async def _report_sign_in(conn_id, after):
+    """Tell the chat that asked for a connection (javis_add_mcp) that the sign-in went through and what now works.
+    Never raises: the browser tab already shows success, a lost notice must not turn it into an error page."""
+    try:
+        c = mcp_store.get_connection(conn_id) or {}
+        val = await mcp_hub.validate_connection(conn_id)
+        name = c.get("label") or conn_id
+        if val.get("ok"):
+            text = localefmt.chu(
+                f"Đã đăng nhập xong '{name}': kết nối đang bật, thấy {val.get('tools', 0)} tool, "
+                f"mức quyền {c.get('perm') or 'readonly'}. Xem ở trang Kết nối.",
+                f"Signed in to '{name}': the connection is on with {val.get('tools', 0)} tools, "
+                f"permission level {c.get('perm') or 'readonly'}. See the Connections page.")
+        else:
+            text = localefmt.chu(
+                f"Đã đăng nhập '{name}' nhưng thử kết nối vẫn lỗi: {val.get('error') or 'không rõ lý do'}. "
+                "Xem ở trang Kết nối.",
+                f"Signed in to '{name}' but the connection test still fails: {val.get('error') or 'unknown reason'}. "
+                "See the Connections page.")
+        await _notify_owner(after["chat"], text, kind="answer", label=localefmt.chu("Kết nối", "Connections"),
+                            source="connect", brain=str(after.get("brain") or ""))
+    except Exception as e:
+        print(f"[oauth report] {type(e).__name__}: {e}", file=sys.stderr)
+
+
 @app.get("/connect/oauth/callback")
 async def connect_oauth_callback(state: str = Query(""), code: str = Query(""), error: str = Query(""),
                                  error_description: str = Query("")):
@@ -8383,6 +8417,11 @@ async def connect_oauth_callback(state: str = Query(""), code: str = Query(""), 
     mcp_hub.invalidate_cache()
     if res.get("retry_url"):
         return RedirectResponse(url=res["retry_url"], status_code=302)
+    after = res.get("after") or {}
+    if res.get("ok") and after.get("enable") and res.get("conn_id"):
+        # A sign-in link sent in chat (javis_add_mcp) left the connection off until the token arrived: switch it on.
+        mcp_store.update_connection(res["conn_id"], {"enabled": True})
+        mcp_hub.invalidate_cache()
     if res.get("ok"):
         _write_codex_profile()
         # Vừa có token: kiểm lại đèn ngay, không thì chip vẫn báo "Kết nối lại" tới vòng quét
@@ -8408,6 +8447,8 @@ async def connect_oauth_callback(state: str = Query(""), code: str = Query(""), 
                     mcp_store.update_connection(cid, {"label": label})
         except Exception as e:
             print(f"[oauth label] {e}")
+        if after.get("chat"):
+            await _report_sign_in(res.get("conn_id"), after)
         html = ("<html><body style='font-family:sans-serif;background:#111;color:#eee;text-align:center;padding-top:80px'>"
                 + localefmt.chu("<h2>✓ Đã kết nối thành công</h2><p>Đóng tab này và quay lại Javis, bấm Làm mới ở trang Kết nối.</p>",
                                 "<h2>✓ Connected successfully</h2><p>Close this tab, go back to Javis and click Refresh on the Connections page.</p>")
@@ -25337,9 +25378,7 @@ def _gate_base_url() -> str:
     then asks the outside AI, which knows the URL it connected to). Order: the domain set in Settings, DOMAIN_NAME,
     the link the login page found by itself (routes/domain.py)."""
     import routes.domain as _domain
-    d = _domain._norm_domain((cfgmod.read_settings().get("domain") or {}).get("custom") or "") \
-        or _domain._norm_domain(os.getenv("DOMAIN_NAME", ""))
-    return f"https://{d}" if d else str(_domain._AUTO.get("url") or "")
+    return _domain.public_base_url()
 
 
 chat_bridge.gan(lambda ws: _chat_socket(ws), lambda: _CHAT_RUNTIME, _gate_luu_luot,
