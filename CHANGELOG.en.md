@@ -8,6 +8,18 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.686.21] - 2026-12-03
+### Fixed
+- **Scheduled jobs write in their own brain.** A background job's file tools used to follow the brain of the most recent chat, so a job of brain A could write into brain B. Each job now stays in its own brain.
+- **A coding loop at Full access can write under Javis/.** It used to be held back like a lighter level.
+- **Long text inside a stored tool result can be read.** `javis_query` no longer refuses a path that points at a long text or an object.
+- **The model-change notice carries the number to undo it,** and a skipped model is no longer counted as a failed run.
+- **Customer bots know the current time,** so they can tell whether a message came before or after an order. The stored conversation keeps the customer's own words.
+- **The phone keyboard no longer hides a reply draft in the Inbox.** While a draft is edited the extra buttons step aside and Send scrolls into view.
+- **The "remembered" note under an answer lists this chat's memories only,** not one another chat just saved.
+- **The Tasks page no longer throws after leaving it during an undo countdown.**
+- **Windows: Javis finds a Claude Code installed from inside the Claude Desktop app,** and the missing-Claude message says how to reinstall it properly.
+
 ## [0.686.20] - 2026-12-03
 ### Fixed
 - **The Hostinger install link points at GitHub again.** Hostinger's "Compose from URL" field does not take the git.javisos.com link, so the install docs (README, DEPLOY, QUICKSTART and their translations) now use the GitHub link: https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
