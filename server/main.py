@@ -979,6 +979,15 @@ def _project_learned_block(project_id: str) -> str:
         return ""
 
 
+def _same_project_brain(brain, root: str) -> bool:
+    """Whether a stored brain name is the brain at `root` (issue #2045, project_match). A brain whose folder is gone
+    belongs to no one."""
+    try:
+        return _project_brain_root(str(brain or "brain")) == root
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _project_brain_root(brain: str) -> str:
     """Canonical root of the brain a project (or a tool call) names, for telling whose project it is. Raises when the
     folder is gone: `_brain_root` then falls back to the default brain, which is right for reading a file and wrong
@@ -8549,6 +8558,9 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
         # The tool trail under answers on Telegram, Zalo and the other owner chat channels (issue #1893).
         if "tool_trace" in patch:
             cfg.setdefault("chat", {})["tool_trace"] = bool(patch["tool_trace"])
+        # Issue #2045: chats put in the project they clearly belong to, by themselves (project_match). Default off.
+        if "auto_project" in patch:
+            cfg.setdefault("chat", {})["auto_project"] = bool(patch["auto_project"])
     elif section == "general":
         if "workspace_name" in patch:
             cfg["workspace_name"] = patch["workspace_name"] or "Javis OS"
@@ -24061,6 +24073,17 @@ async def _chat_socket(ws):
                                            nho=change_receipt.receipt_block(_doi, _brain_key(brain)))
                 except Exception as _e:  # noqa: BLE001
                     print(f"[change receipt] {type(_e).__name__}: {_e}", file=sys.stderr)
+                try:
+                    # Issue #2045: with "Tự xếp chat vào dự án" on, a chat in no project is put in the project it
+                    # clearly belongs to (one line with Undo), or gets one "may belong to" line with a button.
+                    import project_match
+                    _pm = await asyncio.to_thread(project_match.after_turn, store, _project_brain_root(brain),
+                                                  _same_project_brain, conv_sid)
+                    if _pm:
+                        await push_to_chat(conv_sid, project_match.receipt_text(_pm),
+                                           nho=project_match.receipt_block(_pm, _brain_key(brain)))
+                except Exception as _e:  # noqa: BLE001
+                    print(f"[project match] {type(_e).__name__}: {_e}", file=sys.stderr)
                 # Engine bỏ lại lệnh chạy ngầm (render, build...) → Javis nhận theo dõi và nói ra
                 # ngay. PHẢI chạy trước cảnh báo hứa suông: có việc được theo dõi thì lời hứa
                 # "xong em gửi" đã có cơ chế thật đứng sau, không còn là hứa suông.
@@ -26423,9 +26446,12 @@ def projects_list(brain: str = Query(None), skip: str = Query(""), channel: str 
     ids = _unread_skip(skip)
     ch = (channel or "").strip() or None
     also = _agent_history_channels(brain, ch) if (ch and bots) else []
+    import project_match
     return {"projects": store.list_projects(brain=brain, skip=ids, channel=ch, also_channels=also),
             "ungrouped_unread": store.count_unread(brain=_brain_keys(brain), project="none", skip=ids,
-                                                   channel=ch, also_channels=also)}
+                                                   channel=ch, also_channels=also),
+            # Issue #2045: the "Put chats in projects by themselves" switch of the project menu.
+            "auto_project": project_match.auto_on()}
 
 
 @app.post("/projects")

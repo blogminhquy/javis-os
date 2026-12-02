@@ -40,8 +40,9 @@ NOTES_PROMPT_MAX = 2000      # characters of notes in the block of one turn
 ASSETS_PROMPT_MAX = 1500     # characters of file and link descriptions in the block of one turn
 OUT_MAX = 7000               # API engines clip tool results at 8000 characters
 OPS = ("get", "note_add", "note_edit", "note_remove", "add_file", "add_link", "describe", "remove_file",
-       "remove_link", "set_instructions")
-READ_OPS = ("get",)
+       "remove_link", "set_instructions", "suggest_chats", "assign_chat")
+READ_OPS = ("get", "suggest_chats")
+CHAT_OPS = ("suggest_chats", "assign_chat")   # issue #2045: which chats belong to which project (project_match)
 DOC_OPS = ("get", "add_file", "add_link", "describe", "remove_file", "remove_link")   # what an assistant or team takes
 
 KIND_LABEL = {"fact": "fact", "decision": "decision", "term": "term"}
@@ -524,6 +525,52 @@ def _op_set_instructions(store, p: dict, args: dict) -> str:
                  + ("\nBản cũ, để khôi phục nếu người dùng cần:\n" + old if old else "\nTrước đó chưa có hướng dẫn nào."))
 
 
+def _op_chats(d: Deps, store, root: str, op: str, args: dict) -> str:
+    """suggest_chats / assign_chat (issue #2045). Chats and projects of THIS brain only; project_match does the work."""
+    import project_match
+    same = lambda brain, r: _same_root(d, brain, r)   # noqa: E731
+    ref = str(args.get("project") or "").strip()
+    if op == "suggest_chats":
+        pid = ""
+        if ref:
+            p, err = _find_project(d, root, ref)
+            if err:
+                return err
+            pid = p["id"]
+        try:
+            limit = int(args.get("limit") or 20)
+        except (TypeError, ValueError):
+            limit = 20
+        rows = project_match.suggest(store, root, same, project_id=pid, limit=limit)
+        if not rows:
+            return "Không có cuộc chat chưa xếp nào khớp rõ với project nào của brain này."
+        lines = [f"- [{r['tier']}] \"{r['title'] or '(chưa có tên)'}\" (session_id {r['session_id']}) -> "
+                 f"\"{r['project']}\" (điểm {r['score']}; khớp: {r['reason']})" for r in rows]
+        return _clip("Gợi ý xếp chat vào project (sure = chắc, maybe = có thể; hỏi người dùng trước khi xếp):\n"
+                     + "\n".join(lines) + "\nXếp: javis_project op=assign_chat session_id=... project=...")
+    sid = str(args.get("session_id") or args.get("id") or "").strip() or d.turn_session()
+    if not sid:
+        return "ERROR: chưa biết cuộc chat nào; truyền session_id."
+    if not ref:
+        return "ERROR: truyền project (id hoặc tên), hoặc project=none để gỡ cuộc này khỏi project."
+    p = None
+    if ref.lower() != "none":
+        p, err = _find_project(d, root, ref)
+        if err:
+            return err
+    r = project_match.assign(store, root, same, sid, p, force=bool(args.get("force")), by="assistant")
+    if not r.get("ok"):
+        if r.get("error") == "already in another project":
+            return ("ERROR: cuộc này đang ở một project khác. Chỉ chuyển khi người dùng nói rõ, rồi gọi lại với "
+                    "force=true.")
+        return "ERROR: không xếp được (" + str(r.get("error") or "") + ")."
+    if r.get("unchanged"):
+        return "Cuộc này đã ở đúng chỗ đó rồi."
+    where = f"project \"{p['name']}\"" if p else "ngoài mọi project"
+    undo = (f"project={r['before']} force=true" if r.get("before") else "project=none")
+    return f"Đã xếp cuộc chat {sid} vào {where}. Hoàn tác: javis_project op=assign_chat session_id={sid} {undo}."
+
+
 def _target(d: Deps, store, root: str, args: dict):
     """(docs, project row or None, error). Explicit `agent`, `team` or `project` wins; without one, the chat of the
     turn decides: a private chat with an assistant targets that assistant, a team turn its team, any other chat its
@@ -568,6 +615,14 @@ def run(args: dict, vault_root: str) -> str:
     if not root:
         return "ERROR: chưa biết đang ở brain nào nên không đụng được project."
     store = d.store()
+    if op in CHAT_OPS:
+        out = _op_chats(d, store, root, op, args)
+        if op not in READ_OPS and not out.startswith("ERROR"):
+            try:
+                d.note_change(root)
+            except Exception:  # noqa: BLE001
+                pass
+        return out
     docs, p, err = _target(d, store, root, args)
     if err:
         return err
