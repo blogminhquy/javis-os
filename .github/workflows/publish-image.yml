@@ -1,0 +1,76 @@
+name: Publish image
+
+# Every version gets its Docker image without anyone having to remember a build (2026-12-02: releases are numbered by a
+# bot after every merge, from any session, and 0.686.10 and 0.686.11 sat with no image until someone built them by
+# hand, so Docker installs could not update).
+#
+# A push that changes VERSION on main starts it. If git.javisos.com already serves that version (the cloud machine
+# built it), nothing is built. Otherwise this job builds it once with tools/image/build.sh, the same script the cloud
+# machine uses, and publishes it to git.javisos.com. Either way the exact image is then copied to
+# ghcr.io/blogminhquy/javis-os under the version and `latest`: Docker installs from before 0.686.0 ask ghcr.io for a new
+# version and their Watchtower pulls the image their compose file names, which is that ghcr.io image.
+#
+# No stored secret: the job proves who it is to git.javisos.com with a GitHub OIDC token, and the registry Worker accepts
+# one only from this file on main of this repository (javisos-registry, authorized()). A newer version cancels a run
+# still working on an older one, so a burst of merges builds once.
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-image
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    # Only from main: `latest` is what every Docker install pulls.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Which version
+        run: |
+          v="$(tr -d ' \n\r' < VERSION)"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version: $v"; exit 1; }
+          echo "V=$v" >> "$GITHUB_ENV"
+
+      - name: Is it on git.javisos.com already?
+        id: have
+        run: |
+          accept='application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json,application/vnd.docker.distribution.manifest.list.v2+json'
+          code="$(curl -s -o /dev/null -w '%{http_code}' -H "Accept: $accept" "https://git.javisos.com/v2/javis-os/manifests/$V" || true)"
+          if [ "$code" = "200" ]; then echo "found=yes" >> "$GITHUB_OUTPUT"; else echo "found=no" >> "$GITHUB_OUTPUT"; fi
+          echo "git.javisos.com/javis-os:$V -> HTTP $code"
+
+      - name: Build and publish to git.javisos.com
+        if: steps.have.outputs.found != 'yes'
+        env:
+          JAVIS_PUSH_OIDC: "1"
+        run: |
+          python3 -m pip install --quiet requests
+          tools/image/build.sh
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Copy to ghcr.io under the version and latest
+        run: |
+          docker buildx imagetools create \
+            --tag "ghcr.io/blogminhquy/javis-os:$V" --tag "ghcr.io/blogminhquy/javis-os:latest" \
+            "git.javisos.com/javis-os:$V"
+          docker buildx imagetools inspect "ghcr.io/blogminhquy/javis-os:$V" | head -n 3
+          echo "git.javisos.com/javis-os:$V (built here: ${{ steps.have.outputs.found != 'yes' }}) copied to ghcr.io :$V and :latest" >> "$GITHUB_STEP_SUMMARY"
