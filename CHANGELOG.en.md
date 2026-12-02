@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.686.19] - 2026-12-03
+### Improved
+- **A Muse guide.** A new page explains the two ways to use Muse in Javis: Meta's official API key through the OpenAI Compatible card (recommended), or a Muse account cookie through Muse Gateway (beta). The Muse card on the Models page links to it under the cookie box, in the warning when the gateway cannot be reached, and in the (i) button.
+- **Muse Gateway installs with one command.** Javis builds the gateway from its open source code and hosts it on git.javisos.com with checksums: on Windows `irm https://git.javisos.com/dl/muse/latest/install.ps1 | iex`, on macOS and Linux `curl -fsSL https://git.javisos.com/dl/muse/latest/install.sh | sh`. With Javis in Docker on a VPS, add the `git.javisos.com/muse-gateway` service to the compose file; the guide has the YAML.
+### Fixed
+- **On a Mac, Javis reads Muse Gateway's admin key by itself** (it used to look in the wrong folder, so the key had to be typed).
+- **When the gateway moves to another port (`muse serve --port 8090`), Javis follows it** without the address being typed again.
+
 ## [0.686.18] - 2026-12-03
 ### Fixed
 - **Every Claude run follows the account order of the Claude Code card.** Only the dashboard chat, Telegram and background work did before. Summaries, titles, bots with tools, the wiki lint, workflow steps and voice calls still ran on account 1, even with account 1 switched off.
