@@ -1099,6 +1099,8 @@ _HISTORY_WHO = {"customer": "Customer", "ai": "You", "human": "Staff"}
 # `FULL_MARK` is the same for a bot at full access, whose history lives in the owner's engine thread instead.
 HISTORY_MARK = "bot_mark"
 FULL_MARK = "bot_full_mark"
+# Issue #2073: the mark the last full-access turn started from, used again when that turn sent nothing.
+FULL_MARK_PREV = "bot_full_mark_prev"
 # A stored message counts as one the bot already holds, or as part of the message being answered, when this share of
 # its words is in the other text: the same words arrive in two shapes (a burst of messages joined into one turn, the
 # bot's reply before its markers and images came off).
@@ -1341,7 +1343,12 @@ def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: 
         aid, kenh = _tai_khoan_cua(cfg or {}, m)
         rows, newest = conversations.history_window(kenh, aid, str(m["chat_id"]), n + 1)
         mark = sess.get(FULL_MARK)
-        sess[FULL_MARK] = int(newest or 0)
+        if mark is not None and not any(x.get("sender_type") == "ai" and int(x.get("id") or 0) > int(mark)
+                                        for x in rows):
+            # Issue #2073: the previous turn sent nothing (it failed, or the bot chose silence), so its note may never
+            # have reached the engine thread: show what it was shown again rather than lose a staff message.
+            mark = sess.get(FULL_MARK_PREV, mark)
+        sess[FULL_MARK_PREV], sess[FULL_MARK] = mark, int(newest or 0)
         if mark is None:
             last_reply = max((i for i, x in enumerate(rows) if x.get("sender_type") == "ai"), default=-1)
             rows = rows[last_reply + 1:]
