@@ -130,7 +130,7 @@ check("from the account menu, a Google OAuth account opens the change-key form",
 check("the account menu passes the page context to it", src.includes("closeConnModal(); reconnectAccount(el, c, con, ctx);")
   && src.includes("if (c) openAccountMenu(el, c, byId[c.connector_id], ctx);"));
 check("the red Reconnect chip keeps its one-tap sign-in (no context passed)",
-  src.includes("fix.onclick = () => reconnectAccount(el, c, byId[c.connector_id]);"));
+  src.includes("fix.onclick = () => own ? signInOwn(el, c) : reconnectAccount(el, c, byId[c.connector_id]);"));
 check("borrowing greys out the change-key inputs too", src.includes("'[data-f=\"' + k + '\"], [data-rk=\"' + k + '\"]'"));
 const others = new Function(cut("  function otherAccounts(", "\n  }\n") + "\n  }\nreturn otherAccounts;")();
 check("otherAccounts leaves the account itself out",

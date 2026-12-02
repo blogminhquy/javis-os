@@ -15,7 +15,8 @@ Pinned here:
   4. no cross-host fetch for an http hint, an IP literal, userinfo, a non-443 port, a host resolving to a private,
      loopback, link-local or mixed set of addresses, a failed lookup, or an http MCP url
   5. a same-host hint is unchanged (fetched with the client's own defaults, no address lookup)
-  6. read-only connections ask for read scopes only; other levels, write-only menus and blocked scopes unchanged
+  6. read-only connections ask for read scopes only (write verbs, write side of a read-marked family); other levels,
+     write-only menus and blocked scopes unchanged
   7. start_auth end to end: a read-only connection gets scope=mcp:read and resource=https://mcp.impact.com/mcp,
      a full one keeps both scopes
   8. the 401 must come from the URL the owner typed: a redirect to another host never gets its hint fetched
@@ -238,6 +239,22 @@ check("6. readonly: sign-in scopes alone do not count, write menu kept",
 check("6. readonly: sign-in scopes stay next to the read scope",
       oauth_mcp._pick_scopes({"_prm_scopes": ["openid", "offline_access", "mcp:read", "mcp:write"]}, {}, "readonly")
       == ["openid", "offline_access", "mcp:read"])
+check("6. readonly: Telegram Wallet keeps perps.readonly, drops perps.trade",
+      oauth_mcp._pick_scopes({"scopes_supported": ["perps.trade", "perps.readonly"]}, {}, "readonly")
+      == ["perps.readonly"])
+check("6. full: Telegram Wallet keeps both",
+      oauth_mcp._pick_scopes({"scopes_supported": ["perps.trade", "perps.readonly"]}, {}, "full")
+      == ["perps.trade", "perps.readonly"])
+check("6. readonly: other write verbs dropped",
+      oauth_mcp._pick_scopes({"_prm_scopes": ["mail.read", "mail.send", "orders:manage", "mcp:admin", "pay:transfer"]},
+                             {}, "readonly") == ["mail.read"])
+check("6. readonly: a read-marked scope takes its whole family",
+      oauth_mcp._pick_scopes({"_prm_scopes": ["perps.readonly", "perps.execute", "repo", "rewrite_rules"]},
+                             {}, "readonly") == ["perps.readonly", "repo", "rewrite_rules"])
+check("6. readonly: no read scope, unknown names kept",
+      oauth_mcp._pick_scopes({"_prm_scopes": ["repo", "Mail.ReadWrite"]}, {}, "readonly") == ["repo", "Mail.ReadWrite"])
+check("6. readonly: trade-only menu kept so sign-in still works",
+      oauth_mcp._pick_scopes({"_prm_scopes": ["perps.trade"]}, {}, "readonly") == ["perps.trade"])
 
 # 7. start_auth end to end
 REDIRECT = "https://javis.example.com/connect/oauth/callback"

@@ -37,5 +37,37 @@ async def check():
         assert mcp_store.get_connection(conn_id)["auth"] == expected_auth
 
 
+async def check_enable_after_sign_in():
+    """A sign-in link sent from chat leaves the connection off; the callback switches it on and tells that chat."""
+    conn_id, error = mcp_store.add_connection("custom", {
+        "label": "Chat sign-in", "url": "https://mcp.example/a", "auth": "oauth"})
+    assert not error
+    mcp_store.update_connection(conn_id, {"enabled": False})
+    after = {"enable": True, "chat": "web:abc", "brain": "/tmp/brain"}
+    notify = AsyncMock()
+    with patch.object(main.oauth_mcp, "handle_callback", AsyncMock(return_value={
+            "ok": True, "conn_id": conn_id, "after": after, "first_auth": False})), \
+         patch.object(main.connect_health, "check_by_id", AsyncMock(return_value={})), \
+         patch.object(main.mcp_hub, "validate_connection", AsyncMock(return_value={"ok": True, "tools": 3})), \
+         patch.object(main, "_write_codex_profile", lambda: None), \
+         patch.object(main, "_notify_owner", notify):
+        await main.connect_oauth_callback(state="s", code="c", error="", error_description="")
+    assert mcp_store.get_connection(conn_id)["enabled"] is True
+    assert notify.await_count == 1 and notify.await_args.args[0] == "web:abc", notify.await_args
+
+    # Without `after`, a connection the owner switched off stays off after a re-sign-in.
+    mcp_store.update_connection(conn_id, {"enabled": False})
+    notify.reset_mock()
+    with patch.object(main.oauth_mcp, "handle_callback", AsyncMock(return_value={
+            "ok": True, "conn_id": conn_id, "first_auth": False})), \
+         patch.object(main.connect_health, "check_by_id", AsyncMock(return_value={})), \
+         patch.object(main, "_write_codex_profile", lambda: None), \
+         patch.object(main, "_notify_owner", notify):
+        await main.connect_oauth_callback(state="s", code="c", error="", error_description="")
+    assert mcp_store.get_connection(conn_id)["enabled"] is False
+    assert notify.await_count == 0
+
+
 asyncio.run(check())
+asyncio.run(check_enable_after_sign_in())
 print("OK - OAuth failure reports the persisted auth mode")

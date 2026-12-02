@@ -6123,15 +6123,40 @@
     el.querySelectorAll(".conn-fix").forEach(b => b.remove());
     (conns || []).forEach(c => {
       const rec = h[c.id];
-      if (!rec || !c.enabled || !((!rec.ok && rec.kind === "auth") || rec.expires_soon)) return;
+      // A link connection the owner added and that answers 401 gets Sign in, also while it is off: chat leaves it off
+      // until the first sign-in (javis_add_mcp), and an expired chat link must not strand it there.
+      const own = (c.connector_id || "custom") === "custom" && !!c.url && rec && !rec.ok && rec.kind === "auth";
+      if (!rec || !(c.enabled || own) || !((!rec.ok && rec.kind === "auth") || rec.expires_soon)) return;
       const chip = el.querySelector('.conn-chip[data-conn="' + c.id + '"]');
       if (!chip) return;
       const fix = document.createElement("button");
       fix.className = "conn-chip conn-fix";
-      fix.innerHTML = ic("repeat") + " " + esc(window.t("cs.cn_reconnect")) + " " + esc(c.label || "");
-      fix.onclick = () => reconnectAccount(el, c, byId[c.connector_id]);
+      fix.innerHTML = own ? ic("log-in") + " " + esc(window.t("cs.cn_sign_in")) + " " + esc(c.label || "")
+        : ic("repeat") + " " + esc(window.t("cs.cn_reconnect")) + " " + esc(c.label || "");
+      fix.onclick = () => own ? signInOwn(el, c) : reconnectAccount(el, c, byId[c.connector_id]);
       chip.after(fix);
     });
+  }
+
+  // Sign in on a link connection the owner added (card button): browser sign-in when the server offers MCP OAuth, its
+  // edit form (where an API key goes) when it does not. The tab opens inside the click, before any await.
+  async function signInOwn(el, c) {
+    const w = window.open("", "_blank");
+    let r = null;
+    try {
+      if (c.auth !== "oauth") {
+        const u = await postJson("/mcp/update", { id: c.id, auth: "oauth" });
+        if (!u || u.ok === false) throw new Error((u && u.error) || window.t("cs.cn_error_low"));
+      }
+      r = await postJson("/connect/oauth/start", { id: c.id, enable: true });
+    } catch (e) { r = null; }
+    if (r && r.ok && r.url) {
+      if (w) w.location = r.url; else window.open(r.url, "_blank");
+      window.addEventListener("focus", () => renderConnect(el), { once: true });
+      return;
+    }
+    if (w) w.close();
+    openMcpForm(el, Object.assign({}, c, { auth: (r && r.auth) || "header" }));
   }
 
   // Kết nối lại GIỮ NGUYÊN connection (id, label, quyền, deny) - không xoá tạo lại.
@@ -7300,6 +7325,7 @@
     // Kết nối đã chuyển sang OAuth thì Lưu phải GIỮ chế độ đó: gửi auth=header là token thôi
     // được gắn, máy chủ trả 401 và người dùng bị đẩy đi đăng nhập lại vô cớ.
     let dangOauth = !!(server && server.auth === "oauth");
+    let do_ = null;   // add mode: what /mcp/probe said about the pasted link
     const eyeBtn = '<button type="button" class="mcpf-eye" data-eye title="' + esc(window.t("cs.mf_show")) + '">' + ic("eye") + '</button>';
     const dongKey = (ten, daLuu) => {
       const phV = daLuu ? window.t("cs.mf_saved_ph") : window.t("cs.mf_key_val_ph");
@@ -7309,24 +7335,30 @@
       + '<button type="button" class="mcpf-xoa" data-xoa title="' + esc(window.t("cs.mf_remove_row")) + '">' + ic("x") + '</button>'
       + '<div class="mcpf-nhac" hidden></div></div>';
     };
+    // Add mode (plan 03/12/2026): one paste box, a Connect button, the rest folded under one "Advanced". Javis probes
+    // the URL first (/mcp/probe, the same probe javis_add_mcp uses) and asks only for what that server needs: nothing,
+    // a browser sign-in, or one API key. Edit mode keeps every field open, the owner came to change one of them.
+    const proto = '<label class="mcpf-nhan" for="mfGiao">' + esc(window.t("cs.mf_proto")) + '</label>'
+      + '<select class="js-input" id="mfGiao"><option value="http">' + esc(window.t("cs.mf_proto_http")) + '</option><option value="sse">SSE</option></select>';
     const m = connModal(pgDau(esc(window.t(server ? "cs.mf_edit_head" : "cs.mf_add_head")),
         server ? pgPhu(server.label || server.name, "") : esc(window.t("cs.mf_sub")), { icon: "plug" })
       + '<div class="pkm-than mcpf">'
       + (server ? "" :
         '<div class="mcpf-dan"><label class="mcpf-nhan" for="mfDan">' + ic("clipboard-paste") + esc(window.t("cs.mf_paste_lbl")) + '</label>'
         + '<textarea class="js-input" id="mfDan" rows="3" spellcheck="false" placeholder="' + esc(window.t("cs.mf_paste_ph")) + '"></textarea>'
-        + '<div class="mcpf-dan-kq" id="mfDanKq">' + esc(window.t("cs.mf_paste_hint")) + '</div></div>')
+        + '<div class="mcpf-dan-kq" id="mfDanKq">' + esc(window.t("cs.mf_paste_hint")) + '</div></div>'
+        + '<div id="mfKeyKhoi" hidden><label class="mcpf-nhan" for="mfApiKey">' + esc(window.t("cs.mf_api_key")) + '</label>'
+        + '<span class="mcpf-gt"><input class="js-input mcpf-v" id="mfApiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="' + esc(window.t("cs.mf_key_val_ph")) + '">' + eyeBtn + '</span></div>')
       + '<label class="mcpf-nhan" for="mfTen">' + esc(window.t("cs.mf_name")) + '</label>'
       + '<input class="js-input" id="mfTen" placeholder="' + esc(window.t("cs.mf_name_ph")) + '">'
+      + (server ? "" : '<details class="mcpf-nc mcpf-nc-all" id="mfNangCao"><summary>' + esc(window.t("cs.mf_adv")) + '</summary>')
       + '<div class="mcpf-nhan">' + esc(window.t("cs.mf_kind")) + '</div>'
       + '<div class="mcpf-kieu" role="tablist">'
       + '<button type="button" data-kieu="url">' + ic("link") + '<span><b>' + esc(window.t("cs.mf_kind_url")) + '</b><small>' + esc(window.t("cs.mf_kind_url_d")) + '</small></span></button>'
       + '<button type="button" data-kieu="stdio">' + ic("terminal") + '<span><b>' + esc(window.t("cs.mf_kind_cmd")) + '</b><small>' + esc(window.t("cs.mf_kind_cmd_d")) + '</small></span></button></div>'
       + '<div id="mfUrlKhoi"><label class="mcpf-nhan" for="mfUrl">' + esc(window.t("cs.mf_url")) + '</label>'
       + '<input class="js-input" id="mfUrl" inputmode="url" spellcheck="false" placeholder="' + esc(window.t("cs.mf_url_ph")) + '">'
-      + '<details class="mcpf-nc"><summary>' + esc(window.t("cs.mf_adv")) + '</summary>'
-      + '<label class="mcpf-nhan" for="mfGiao">' + esc(window.t("cs.mf_proto")) + '</label>'
-      + '<select class="js-input" id="mfGiao"><option value="http">' + esc(window.t("cs.mf_proto_http")) + '</option><option value="sse">SSE</option></select></details></div>'
+      + (server ? '<details class="mcpf-nc"><summary>' + esc(window.t("cs.mf_adv")) + '</summary>' + proto + '</details>' : proto) + '</div>'
       + '<div id="mfCmdKhoi" hidden><label class="mcpf-nhan" for="mfCmd">' + esc(window.t("cs.mf_cmd")) + '</label>'
       + '<input class="js-input" id="mfCmd" spellcheck="false" placeholder="' + esc(window.t("cs.mf_cmd_ph")) + '"></div>'
       + '<div class="mcpf-nhan" id="mfKeyNhan"></div>'
@@ -7334,6 +7366,7 @@
       + '<div id="mfDongUrl" class="mcpf-ds"></div><div id="mfDongCmd" class="mcpf-ds" hidden></div>'
       + '<button type="button" class="mp-btn mcpf-them" id="mfThemDong">' + ic("plus") + esc(window.t("cs.mf_add_row")) + '</button>'
       + '<datalist id="mcpfGoiY">' + (P ? P.HEADER_GOI_Y : []).map(h => '<option value="' + esc(h) + '">').join("") + '</datalist>'
+      + (server ? "" : '</details>')
       + '<div id="mfKq"></div>'
       + '</div>', 0, true);
     m.onclick = null;   // form có ô đang gõ key: bấm trượt ra nền KHÔNG được đóng mất chữ
@@ -7341,7 +7374,8 @@
     const $ = (s) => m.querySelector(s);
     const chan = pgChan(hop, '<span class="mp-note" id="mfErr"></span>'
       + '<button class="mp-btn" data-act="close">' + esc(window.t("common.cancel")) + '</button>'
-      + '<button class="mp-btn primary" id="mfLuu">' + esc(window.t("cs.mf_save_test")) + '</button>');
+      + '<button class="mp-btn primary" id="mfLuu">' + esc(window.t(server ? "cs.mf_save_test" : "cs.mf_connect")) + '</button>');
+    const saveLabelKey = server ? "cs.mf_save_test" : "cs.mf_connect";
     let kieu = "url";
     // Mỗi kiểu một khung dòng riêng, chỉ ẩn/hiện: đổi qua lại giữa URL và Lệnh không mất chữ đã gõ.
     const box = () => $(kieu === "url" ? "#mfDongUrl" : "#mfDongCmd");
@@ -7436,11 +7470,32 @@
         $("#mfTen").value = "";
         napNhap(d);
         const n = Object.keys(d.transport === "stdio" ? d.env : d.headers).length;
+        do_ = null; $("#mfKeyKhoi").hidden = true;
+        // A bare link with no key in it: ask the server what it needs instead of showing header rows.
+        if (d.transport !== "stdio" && !n && d.url) { doThu(d.url); return; }
         kq.className = "mcpf-dan-kq ok";
         kq.textContent = window.t(d.transport === "stdio" ? "cs.mf_paste_ok_cmd" : "cs.mf_paste_ok_url", { so: n });
-        // Còn ô key trống thì đưa con trỏ tới đó: bước duy nhất người dùng còn phải làm.
+        // Còn ô key trống thì mở Nâng cao và đưa con trỏ tới đó: bước duy nhất người dùng còn phải làm.
         const trong = Array.from(box().querySelectorAll(".mcpf-v")).find(i => !i.value);
-        if (trong) trong.focus();
+        if (trong) { $("#mfNangCao").open = true; trong.focus(); }
+      };
+      // Probe verdict of the pasted link: {kind: open|oauth|key|unknown, name, url}. A new paste drops the old one.
+      const doThu = async (url) => {
+        const probeTurn = (doThu.n = (doThu.n || 0) + 1);
+        kq.className = "mcpf-dan-kq"; kq.textContent = window.t("cs.mf_probing");
+        let r;
+        try { r = await postJson("/mcp/probe", { url: url }); } catch (e) { r = null; }
+        if (probeTurn !== doThu.n) return;
+        do_ = Object.assign({ kind: "unknown", name: "" }, r || {}, { url: url });
+        if (do_.name && !$("#mfTen").value.trim()) $("#mfTen").value = do_.name;
+        const KQ = { open: "cs.mf_probe_open", oauth: "cs.mf_probe_oauth", key: "cs.mf_probe_key", unknown: "cs.mf_probe_unknown" };
+        kq.className = "mcpf-dan-kq" + (do_.kind === "unknown" ? "" : " ok");
+        kq.textContent = window.t(KQ[do_.kind] || KQ.unknown);
+        $("#mfKeyKhoi").hidden = do_.kind !== "key";
+        if (do_.kind === "key") $("#mfApiKey").focus();
+      };
+      m.querySelector("#mfKeyKhoi [data-eye]").onclick = () => {
+        const v = $("#mfApiKey"); v.type = v.type === "password" ? "text" : "password";
       };
       dan.oninput = () => { clearTimeout(dan._t); dan._t = setTimeout(thuDoc, 250); };
     }
@@ -7452,9 +7507,63 @@
       $("#mfKq").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
 
+    // Browser sign-in (MCP OAuth) for the connection being saved; `w` is the tab opened inside the click, or null.
+    async function startOAuthSignIn(w) {
+      const syncAuth = async () => {
+        try {
+          const data = await (await fetch("/mcp/list")).json();
+          const current = (data.servers || []).find(c => c.id === editId);
+          if (current) dangOauth = current.auth === "oauth";
+        } catch (e) { /* keep the last known state until the connection can be read */ }
+      };
+      try {
+        const updated = await postJson("/mcp/update", { id: editId, auth: "oauth" });
+        if (!updated || updated.ok === false) {
+          throw new Error((updated && updated.error) || window.t("cs.cn_error_low"));
+        }
+        dangOauth = true;
+        const r = await postJson("/connect/oauth/start", { id: editId });
+        if (!r || r.ok === false) {
+          // A failed start may restore header auth, or retain OAuth when a token already
+          // exists. Follow the server's resulting state before the user saves again.
+          if (r && r.auth) dangOauth = r.auth === "oauth";
+          else await syncAuth();
+          if (w) w.close();
+          baoKq("do", window.t("cs.cn_signin_fail"), (r && r.error) || window.t("cs.cn_error_low"));
+          return;
+        }
+        if (w) w.location = r.url; else window.open(r.url, "_blank");
+        baoKq("tin", window.t("cs.cn_oauth_after"), "");
+        // Quay lại tab này sau khi đăng nhập xong thì tự kiểm tra lại, khỏi bắt bấm Lưu lần nữa.
+        window.addEventListener("focus", async () => {
+          let t2;
+          try { t2 = await postJson("/connect/test", { id: editId }); } catch (e) { t2 = null; }
+          if (t2 && t2.ok) {
+            baoKq("tin", window.t("cs.mf_ok", { so: t2.tools || 0 }), "");
+            chan.querySelector("#mfLuu").textContent = window.t("common.close");
+            chan.querySelector("#mfLuu").onclick = () => { closeConnModal(); renderConnect(el); };
+          }
+        }, { once: true });
+      } catch (e) {
+        await syncAuth();
+        if (w) w.close();
+        baoKq("do", window.t("cs.cn_signin_fail"), String(e));
+      }
+    }
+
     const luu = $("#mfLuu"), err = $("#mfErr");
+    // The probe verdict drives the Connect button only while the owner left Advanced alone and the link is unchanged.
+    const followProbe = () => !server && do_ && !($("#mfNangCao") && $("#mfNangCao").open)
+      && kieu === "url" && $("#mfUrl").value.trim() === do_.url;
     luu.onclick = async () => {
       err.textContent = ""; $("#mfKq").innerHTML = "";
+      if (!editId && !$("#mfTen").value.trim()) {
+        let autoName = (do_ && do_.name) || "";
+        if (!autoName && kieu === "url") {
+          try { autoName = new URL($("#mfUrl").value.trim()).hostname.replace(/^(www|mcp|api)\./, ""); } catch (_) { /* typed link is checked below */ }
+        }
+        if (autoName) $("#mfTen").value = autoName;
+      }
       const name = $("#mfTen").value.trim();
       if (!name) { err.textContent = window.t("cs.cn_mcp_need_name"); $("#mfTen").focus(); return; }
       if (dangOauth && kieu !== "url") {
@@ -7466,6 +7575,11 @@
       for (const x of dong) {
         if (!x.v && !x.daLuu) { err.textContent = window.t("cs.mf_need_val", { k: x.k }); return; }
         bang[x.k] = x.v;   // rỗng + đã lưu = giữ giá trị cũ (server bỏ qua giá trị rỗng)
+      }
+      if (followProbe() && do_.kind === "key") {
+        const apiKey = $("#mfApiKey").value.trim().replace(/^bearer\s+/i, "");
+        if (!apiKey) { err.textContent = window.t("cs.mf_need_key"); $("#mfApiKey").focus(); return; }
+        bang.Authorization = "Bearer " + apiKey;
       }
       if (kieu === "url") {
         body.url = $("#mfUrl").value.trim();
@@ -7493,6 +7607,9 @@
         body.url = "";
         if (editId) body.headers = {};
       }
+      // Sign-in server: open the tab NOW, still inside the click with no await before it (a tab opened after an
+      // await is blocked as a popup). Every check above has passed, so the tab is never left blank by a typo.
+      const signInTab = followProbe() && do_.kind === "oauth" ? (window.open("", "_blank") || "blocked") : null;
       luu.disabled = true; luu.textContent = window.t("settings.saving");
       let r;
       if (editId) { body.id = editId; body.prune = true; r = await postJson("/mcp/update", body); }
@@ -7506,15 +7623,22 @@
         }
       }
       if (!r || !r.ok) {
-        luu.disabled = false; luu.textContent = window.t("cs.mf_save_test");
+        if (signInTab && signInTab !== "blocked") signInTab.close();
+        luu.disabled = false; luu.textContent = window.t(saveLabelKey);
         err.textContent = (r && r.error) || window.t("app.err_cap"); return;
       }
       savedEndpointUrl = body.url || "";
+      if (signInTab) {
+        // The probe already saw the 401 and the sign-in metadata: no test, no red "could not connect", straight in.
+        luu.disabled = false; luu.textContent = window.t(saveLabelKey);
+        await startOAuthSignIn(signInTab === "blocked" ? null : signInTab);
+        return;
+      }
       luu.textContent = window.t("cs.cn_testing");
       let t;
       try { t = await postJson("/connect/test", { id: editId }); } catch (e) { t = { ok: false, error: String(e) }; }
       try { await postJson("/connect/health/check", { id: editId }); } catch (e) { /* chỉ để đèn đổi màu */ }
-      luu.disabled = false; luu.textContent = window.t("cs.mf_save_test");
+      luu.disabled = false; luu.textContent = window.t(saveLabelKey);
       if (t && t.ok) {
         baoKq("tin", window.t("cs.mf_ok", { so: t.tools || 0 }), "");
         chan.querySelector("#mfLuu").textContent = window.t("common.close");
@@ -7534,48 +7658,7 @@
           // Mở tab NGAY trong cú bấm: mở sau await là trình duyệt chặn popup.
           const w = window.open("", "_blank");
           ob.disabled = true;
-          const syncAuth = async () => {
-            try {
-              const data = await (await fetch("/mcp/list")).json();
-              const current = (data.servers || []).find(c => c.id === editId);
-              if (current) dangOauth = current.auth === "oauth";
-            } catch (e) { /* keep the last known state until the connection can be read */ }
-          };
-          try {
-            const updated = await postJson("/mcp/update", { id: editId, auth: "oauth" });
-            if (!updated || updated.ok === false) {
-              throw new Error((updated && updated.error) || window.t("cs.cn_error_low"));
-            }
-            dangOauth = true;
-            const r = await postJson("/connect/oauth/start", { id: editId });
-            if (!r || r.ok === false) {
-              // A failed start may restore header auth, or retain OAuth when a token already
-              // exists. Follow the server's resulting state before the user saves again.
-              if (r && r.auth) dangOauth = r.auth === "oauth";
-              else await syncAuth();
-              if (w) w.close();
-              baoKq("do", window.t("cs.cn_signin_fail"), (r && r.error) || window.t("cs.cn_error_low"));
-              return;
-            }
-            if (w) w.location = r.url; else window.open(r.url, "_blank");
-            baoKq("tin", window.t("cs.cn_oauth_after"), "");
-            // Quay lại tab này sau khi đăng nhập xong thì tự kiểm tra lại, khỏi bắt bấm Lưu lần nữa.
-            window.addEventListener("focus", async () => {
-              let t2;
-              try { t2 = await postJson("/connect/test", { id: editId }); } catch (e) { t2 = null; }
-              if (t2 && t2.ok) {
-                baoKq("tin", window.t("cs.mf_ok", { so: t2.tools || 0 }), "");
-                chan.querySelector("#mfLuu").textContent = window.t("common.close");
-                chan.querySelector("#mfLuu").onclick = () => { closeConnModal(); renderConnect(el); };
-              }
-            }, { once: true });
-          } catch (e) {
-            await syncAuth();
-            if (w) w.close();
-            baoKq("do", window.t("cs.cn_signin_fail"), String(e));
-          } finally {
-            ob.disabled = false;
-          }
+          try { await startOAuthSignIn(w); } finally { ob.disabled = false; }
         };
         $("#mfKq .pkm-canh").appendChild(ob);
       }

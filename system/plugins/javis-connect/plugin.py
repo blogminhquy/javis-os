@@ -164,6 +164,56 @@ def _tim(args, ctx) -> str:
     return "\n".join(dong)
 
 
+def _turn_chat() -> str:
+    """`web:<session id>` of the dashboard chat running this tool, read from what the host set, never from the model."""
+    try:
+        import turn_context
+        t = turn_context.current() or {}
+    except Exception:
+        return ""
+    sid = str(t.get("session_id") or "").strip()
+    return "web:" + sid if t.get("kenh") == "dashboard" and sid else ""
+
+
+async def _sign_in_link(cid, name, url, perm, error, ctx, has_key=False) -> str:
+    """A 401 from a server that speaks MCP OAuth: open the sign-in and hand the link back. A 401 with no OAuth: say it
+    wants an API key. "" when it is neither, so the caller keeps its generic message.
+
+    The same probe as the "Add MCP" form (mcp_probe) decides, so chat and form agree. The connection stays OFF; the
+    callback switches it on and tells this chat once the token arrives. Without a public address the provider cannot
+    send the browser back here, so it falls back to the card's Sign in button."""
+    try:
+        import oauth_mcp
+        if has_key or not oauth_mcp.looks_unauthorized(error):
+            return ""
+        import mcp_probe
+        verdict = await mcp_probe.probe_mcp(url)
+        if verdict.get("kind") == "key":
+            return (f"Đã thêm '{name}' vào trang Kết nối, ĐỂ TẮT: máy chủ đòi API key và không có đăng nhập OAuth. "
+                    "Hỏi người dùng key (lấy ở trang quản trị của nhà cung cấp), rồi gọi lại op=add với headers "
+                    "'Authorization: Bearer <key>' (bỏ bản đang tắt này ở trang Kết nối, hoặc sửa nó và dán key). "
+                    + _xem_o_dau(cid))
+        if verdict.get("kind") != "oauth":
+            return ""
+        import routes.domain as domain
+        base = domain.public_base_url()
+    except Exception:
+        return ""
+    if not base:
+        return (f"Đã thêm '{name}' vào trang Kết nối, ĐỂ TẮT: máy chủ đòi đăng nhập (401). Javis chưa biết địa chỉ "
+                "public của mình nên không tạo được link ở đây. Nói người dùng mở trang Kết nối, bấm nút Đăng nhập "
+                "trên thẻ của nó. " + _xem_o_dau(cid))
+    res = await oauth_mcp.begin_custom_sign_in(
+        cid, base.rstrip("/") + "/connect/oauth/callback",
+        after={"enable": True, "chat": _turn_chat(), "brain": str(getattr(ctx, "vault_root", "") or "")})
+    if not res.get("ok") or not res.get("url"):
+        return ""
+    return (f"Đã thêm '{name}' vào trang Kết nối, đang TẮT chờ đăng nhập: máy chủ này dùng OAuth. Đưa NGUYÊN link "
+            f"này cho người dùng bấm để đăng nhập (dùng một lần, hết hạn sau 10 phút):\n{res['url']}\n"
+            f"Đăng nhập xong kết nối TỰ BẬT ở mức quyền {perm} và Javis tự báo lại vào chat này, không cần làm gì "
+            "thêm. Link hết hạn thì bấm nút Đăng nhập trên thẻ ở trang Kết nối. " + _xem_o_dau(cid))
+
+
 async def _them(args, ctx) -> str:
     args = args or {}
     ten = _chuoi(args.get("name"))
@@ -235,10 +285,20 @@ async def _them(args, ctx) -> str:
 
     val = await mcp_hub.validate_connection(cid)
     if not val.get("ok"):
-        # KHÔNG xoá như `/connect/add` làm. Người dùng nhờ qua chat thì thứ họ cần là NHÌN THẤY
-        # nó nằm đó và biết vì sao chưa chạy, chứ không phải một câu lỗi rồi trang Kết nối trống trơn.
         mcp_store.update_connection(cid, {"enabled": False})
         mcp_hub.invalidate_cache()
+        sign_in = await _sign_in_link(cid, ten, url, perm, val.get("error"), ctx,
+                                      has_key=bool(args.get("headers")))
+        if sign_in:
+            try:
+                # Light the card red with the reason now, so its Sign in button shows without waiting for a sweep.
+                import connect_health
+                await connect_health.check_by_id(cid)
+            except Exception:
+                pass
+            return sign_in
+        # KHÔNG xoá như `/connect/add` làm. Người dùng nhờ qua chat thì thứ họ cần là NHÌN THẤY
+        # nó nằm đó và biết vì sao chưa chạy, chứ không phải một câu lỗi rồi trang Kết nối trống trơn.
         return (f"Đã thêm '{ten}' vào trang Kết nối nhưng ĐỂ TẮT vì thử kết nối không được: "
                 f"{val.get('error') or 'không rõ lý do'}\n"
                 "Nói đúng lỗi này cho người dùng, gợi ý kiểm tra lại URL hoặc key rồi sửa và bật lại. "

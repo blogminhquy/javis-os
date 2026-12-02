@@ -151,6 +151,72 @@ r = chay(op="add", name="Nguồn full quyền", url="https://x.example/mcp", per
 c = tim_theo_ten("Nguồn full quyền")
 check("perm truyền rõ thì tôn trọng", bool(c) and c.get("perm") == "full")
 
+# ---- 401 from a server that speaks OAuth: chat hands back the sign-in link (no dead end) ----
+import connect_health  # noqa: E402
+import mcp_probe  # noqa: E402
+import oauth_mcp  # noqa: E402
+import routes.domain as domain_routes  # noqa: E402
+
+
+async def _val_401(cid):
+    return {"ok": False, "label": "", "tools": 0, "error": "HTTP 401 Unauthorized"}
+
+
+_orig_probe = mcp_probe.probe_mcp
+_verdict = {"kind": "oauth"}
+_started = {}
+
+
+async def _fake_probe(url, key=""):
+    return {"ok": True, "kind": _verdict["kind"], "name": "", "status": 401, "error": ""}
+
+
+async def _fake_begin(cid, redirect_uri, after=None):
+    _started.update(cid=cid, redirect=redirect_uri, after=after)
+    return {"ok": True, "url": "https://auth.example/authorize?state=abc"}
+
+
+async def _fake_check(cid):
+    return {}
+
+
+mcp_hub.validate_connection = _val_401
+mcp_probe.probe_mcp = _fake_probe
+oauth_mcp.begin_custom_sign_in = _fake_begin
+connect_health.check_by_id = _fake_check
+domain_routes.public_base_url = lambda: "https://javis.example"
+
+r = chay(op="add", name="Ví OAuth", url="https://wallet.example/mcp")
+c = tim_theo_ten("Ví OAuth")
+check("401 + OAuth: still saved, kept OFF until sign-in", bool(c) and c.get("enabled") is False)
+check("401 + OAuth: reply carries the sign-in link", "https://auth.example/authorize?state=abc" in r)
+check("401 + OAuth: callback goes to the public address",
+      _started.get("redirect") == "https://javis.example/connect/oauth/callback")
+check("401 + OAuth: callback is told to switch it on", (_started.get("after") or {}).get("enable") is True)
+check("401 + OAuth: reply names the permission level", "readonly" in r)
+
+_verdict["kind"] = "key"
+r = chay(op="add", name="Nguồn đòi key", url="https://key.example/mcp")
+check("401 without OAuth: asks for an API key", "API key" in r and "Bearer" in r)
+
+_verdict["kind"] = "oauth"
+_started.clear()
+r = chay(op="add", name="Nguồn có key sai", url="https://badkey.example/mcp", headers="Authorization: Bearer x")
+check("401 with a key already given: no sign-in link, generic error", not _started and "401" in r)
+
+domain_routes.public_base_url = lambda: ""
+r = chay(op="add", name="Không tên miền", url="https://nodomain.example/mcp")
+check("no public address: points to the card's Sign in button", "nút Đăng nhập" in r and "authorize" not in r)
+check("no public address: no link started", not _started)
+
+# ---- probe helpers ----
+check("bearer_value adds the prefix", mcp_probe.bearer_value("abc") == "Bearer abc")
+check("bearer_value keeps a pasted prefix once", mcp_probe.bearer_value(" bearer  abc ") == "Bearer abc")
+check("bearer_value empty stays empty", mcp_probe.bearer_value("") == "")
+check("name_from_url strips mcp.", mcp_probe.name_from_url("https://mcp.context7.com/mcp") == "context7.com")
+check("name_from_url keeps a bare domain", mcp_probe.name_from_url("https://api.com/x") == "api.com")
+check("probe refuses a non-http link", asyncio.run(_orig_probe("ftp://x")).get("ok") is False)
+
 # ---- luật trong system prompt: engine phải biết dùng tool này thay cho claude mcp add ----
 rule = (SERVER / "channel_context.py").read_text(encoding="utf-8")
 check("system prompt dặn dùng javis_add_mcp", "javis_add_mcp" in rule)
