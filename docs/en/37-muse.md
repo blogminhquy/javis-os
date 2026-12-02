@@ -46,6 +46,25 @@ The installer downloads the right build for the machine, checks its checksum and
 
 Handy commands: `muse info` (address, admin key, data folder), `muse uninstall` (removes the autostart, keeps the data).
 
+### Javis running in Docker (VPS, Hostinger)
+
+Run the gateway as a service next to Javis, in the same compose file:
+
+1. Open Javis's compose file. On Hostinger: Docker Manager, open the Javis project, edit the YAML.
+2. Under `services:`, at the same level as `javis:`, add:
+   ```yaml
+     muse:
+       image: git.javisos.com/muse-gateway:latest
+       restart: unless-stopped
+       volumes:
+         - muse-data:/data
+   ```
+   and add a `muse-data:` line to the `volumes:` section at the end of the file.
+3. Deploy again. Open the logs of the `muse` service and copy the key on the `Admin key` line.
+4. In Javis: **Muse** card, **Muse Gateway on another machine?**, enter the address `http://muse:8080` and the key you copied.
+
+This service opens no port to the internet; only Javis in the same compose can reach it. The gateway's own admin page is not needed: accounts are added with a cookie on Javis's Muse card.
+
 ### Where Javis looks for the gateway
 
 - **Address:** `http://127.0.0.1:8080` by default, meaning the gateway runs on the same machine as Javis. A gateway in Docker next to Javis is `http://muse:8080`.

@@ -46,6 +46,25 @@ Lệnh cài tải đúng bản cho máy, so mã kiểm tra rồi đặt gateway 
 
 Lệnh hay dùng: `muse info` (in địa chỉ, khoá quản trị, thư mục dữ liệu), `muse uninstall` (gỡ tự chạy, giữ dữ liệu).
 
+### Javis chạy bằng Docker (VPS, Hostinger)
+
+Cho gateway chạy thành một dịch vụ cạnh Javis, trong cùng file compose:
+
+1. Mở file compose của Javis. Trên Hostinger: Docker Manager, mở dự án Javis, sửa YAML.
+2. Dưới `services:`, ngang hàng với `javis:`, thêm:
+   ```yaml
+     muse:
+       image: git.javisos.com/muse-gateway:latest
+       restart: unless-stopped
+       volumes:
+         - muse-data:/data
+   ```
+   và thêm dòng `muse-data:` vào mục `volumes:` ở cuối file.
+3. Triển khai lại. Mở nhật ký (Logs) của dịch vụ `muse`, chép khoá ở dòng `Admin key`.
+4. Trong Javis: thẻ **Muse**, mục **Muse Gateway ở máy khác?**, điền địa chỉ `http://muse:8080` và khoá vừa chép.
+
+Dịch vụ này không mở cổng nào ra Internet, chỉ Javis trong cùng compose gọi được. Trang quản trị của gateway không cần dùng tới: thêm tài khoản bằng cookie ngay trên thẻ Muse của Javis.
+
 ### Javis tìm gateway ở đâu
 
 - **Địa chỉ:** mặc định `http://127.0.0.1:8080`, tức gateway chạy cùng máy với Javis. Gateway chạy trong Docker cạnh Javis thì điền `http://muse:8080`.

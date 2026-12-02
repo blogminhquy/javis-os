@@ -101,14 +101,14 @@ check("#2059: another link answering blames the model only when the chosen one f
       'outcome, cause = "fail", (r.link_cause or CAUSE_OTHER)' in js_src)
 
 # ---- #2036: a customer bot's message carries the time.
-check("#2036: a narrow bot turn gets the clock line", "_gio = context_compiler.dong_ho_ngan()" in MAIN_SRC
-      and MAIN_SRC.count("gio=_gio)") == 2)
+check("#2036: a narrow bot turn gets the clock line", "_clock = context_compiler.dong_ho_ngan()" in MAIN_SRC
+      and MAIN_SRC.count("clock=_clock)") == 2)
 hist = [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}, {"role": "user", "content": "Giờ?"}]
-sent_now = main._bot_luot_nay(hist, main._bot_kem_gio("[10:00]", "Giờ?"), None)
+sent_now = main._bot_turn_messages(hist, main._bot_with_clock("[10:00]", "Giờ?"), None)
 check("#2036: the clock rides on this turn's message only", sent_now[-1]["content"] == "[10:00]\nGiờ?"
       and sent_now[:-1] == hist[:-1], sent_now)
 check("#2036: the stored history keeps the customer's words (the inbox match needs them)", hist[-1]["content"] == "Giờ?")
-check("#2036: no clock given, the message is unchanged", main._bot_kem_gio("", "x") == "x")
+check("#2036: no clock given, the message is unchanged", main._bot_with_clock("", "x") == "x")
 import context_compiler  # noqa: E402
 line = context_compiler.dong_ho_ngan()
 check("#2036: the clock line names hour and date", line.startswith("[") and time.strftime("%Y") in line, line)

@@ -29451,20 +29451,20 @@ async def _customer_avatar_profile(row):
     return await conversation_actions.profile(row)
 
 
-async def _bot_anh_mat_muon(messages, lich_su, text, images, prov, api_model, chat_id, ly_do, gio=""):
+async def _bot_anh_mat_muon(messages, lich_su, text, images, prov, api_model, chat_id, ly_do, clock=""):
     """The bot's own model cannot see this turn's photos: let another brain describe them (0.94.0).
 
     Returns (messages to send, warning for the bot card). With a description the last user turn carries it as photo content and
     the history keeps a short version; without one the turn falls back to the old honest label, and the warning says why the
     bot could not see the photo AND why no other brain could look for it."""
     mo_ta, who, why = await _bot_xem_ho(images, text, prov, api_model, chat_id)
-    # `text` is the customer's own words (kept in the history); the clock line (`gio`, issue 2036) goes to this turn only.
+    # `text` is the customer's own words (kept in the history); the clock line (`clock`, issue 2036) goes to this turn only.
     if not mo_ta:
-        return _bot_bo_anh(messages, _bot_kem_gio(gio, text)), f"{ly_do} Không bộ não nào khác xem hộ được: {why}"[:400]
+        return _bot_bo_anh(messages, _bot_with_clock(clock, text)), f"{ly_do} Không bộ não nào khác xem hộ được: {why}"[:400]
     n = len(images)
     if lich_su:
         lich_su[-1] = {"role": "user", "content": borrowed_eyes.history_text(text, mo_ta, n)}
-    return messages[:-1] + [{"role": "user", "content": borrowed_eyes.turn_text(_bot_kem_gio(gio, text), mo_ta, n)}], ""
+    return messages[:-1] + [{"role": "user", "content": borrowed_eyes.turn_text(_bot_with_clock(clock, text), mo_ta, n)}], ""
 
 
 def _bot_lich_su_chu(text, images):
@@ -29475,12 +29475,12 @@ def _bot_lich_su_chu(text, images):
     return f"{text}\n(khách gửi kèm {len(images)} ảnh ở tin này)"
 
 
-def _bot_kem_gio(gio, text):
-    """This turn's message with the clock line in front (issue 2036). `gio` empty: the message as it is."""
-    return (gio + "\n" + str(text or "")) if gio else text
+def _bot_with_clock(clock, text):
+    """This turn's message with the clock line in front (issue 2036). `clock` empty: the message as it is."""
+    return (clock + "\n" + str(text or "")) if clock else text
 
 
-def _bot_luot_nay(lich_su, text, images):
+def _bot_turn_messages(lich_su, text, images):
     """The history as sent this turn: the last message (this turn's) carries `text`, so the clock line goes to the model
     while the stored history keeps the customer's own words. sync_private_history matches the stored turns against the
     inbox, so a clock stored there would make the same question look new on the next turn."""
@@ -29490,7 +29490,7 @@ def _bot_luot_nay(lich_su, text, images):
 
 
 async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reasoning,
-                       progress, runtime_trace, brain=None, chat_id="", images=None, gio=""):
+                       progress, runtime_trace, brain=None, chat_id="", images=None, clock=""):
     """Một lượt của Bot chuyên trách. MỘT đường duy nhất cho CẢ TÁM bộ não.
 
     Vì sao không đi theo bốn nhánh engine như đường chat của chủ:
@@ -29523,18 +29523,18 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
     lich_su = _bot_history(sess)
     lich_su.append({"role": "user", "content": _bot_lich_su_chu(text, images)})
     _trim_bot_history(lich_su)
-    tho, text = text, _bot_kem_gio(gio, text)
+    plain, text = text, _bot_with_clock(clock, text)
 
     # System dựng LẠI mỗi lượt: tài liệu tra được đổi theo từng câu hỏi. Giữ system cũ là bot
     # trả lời câu này bằng tài liệu của câu trước.
-    messages = [{"role": "system", "content": sysprompt}] + _bot_luot_nay(lich_su, text, images)
+    messages = [{"role": "system", "content": sysprompt}] + _bot_turn_messages(lich_su, text, images)
     _bot_ghim_duong(runtime_trace, prov, api_model, messages)
     gui, co_anh = _bot_gan_anh(messages, prov, text, images)
     canh_bao_anh = ""
     if images and not co_anh:
         # Bộ não này không có đường gửi ảnh: mượn mắt bộ não khác đã kết nối tả ảnh thành chữ (0.94.0).
-        gui, canh_bao_anh = await _bot_anh_mat_muon(messages, lich_su, tho, images, prov, api_model, chat_id,
-                                                    _anh_khong_gui_duoc(prov), gio=gio)
+        gui, canh_bao_anh = await _bot_anh_mat_muon(messages, lich_su, plain, images, prov, api_model, chat_id,
+                                                    clock=clock, ly_do=_anh_khong_gui_duoc(prov))
 
     out, loi = await _bot_doc_stream(
         _api_stream(prov, api_key, api_model, gui, reasoning),
@@ -29546,8 +29546,8 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
         print(f"[bot {prov} chat {chat_id}] model không nhận ảnh ({goc}), mượn mắt bộ não khác",
               file=__import__('sys').stderr)
         gui, canh_bao_anh = await _bot_anh_mat_muon(
-            messages, lich_su, tho, images, prov, api_model, chat_id,
-            f"Bot không xem được ảnh khách gửi: model {api_model or prov} không nhận ảnh (lỗi gốc: {goc}).", gio=gio)
+            messages, lich_su, plain, images, prov, api_model, chat_id,
+            f"Bot không xem được ảnh khách gửi: model {api_model or prov} không nhận ảnh (lỗi gốc: {goc}).", clock=clock)
         if not canh_bao_anh:
             canh_bao_anh = (f"Model {api_model or prov} của bot không nhận ảnh (lỗi gốc: {goc}), "
                             f"nên một bộ não khác đã xem hộ ảnh.")
@@ -29658,7 +29658,7 @@ def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
 
 
 async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_model, reasoning,
-                               progress, runtime_trace, brain, chat_id, muc_quyen, images=None, gio=""):
+                               progress, runtime_trace, brain, chat_id, muc_quyen, images=None, clock=""):
     """Một lượt của bot ở mức **Đọc tài liệu** (read_docs), **Được ghi** (auto) hoặc **Toàn quyền** (full).
 
     Mức Đọc tài liệu (0.80.0) đi chung đường này, chỉ khác ở bộ tool: `mcp_hub.discover_all` trả về
@@ -29693,14 +29693,14 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
     lich_su = _bot_history(sess)
     lich_su.append({"role": "user", "content": _bot_lich_su_chu(text, images)})
     _trim_bot_history(lich_su)
-    tho, text = text, _bot_kem_gio(gio, text)
-    messages = [{"role": "system", "content": sysprompt}] + _bot_luot_nay(lich_su, text, images)
+    plain, text = text, _bot_with_clock(clock, text)
+    messages = [{"role": "system", "content": sysprompt}] + _bot_turn_messages(lich_su, text, images)
     gui, co_anh = _bot_gan_anh(messages, prov, text, images)
     canh_bao_anh = ""
     if images and not co_anh:
         # Bộ não này không có đường gửi ảnh: mượn mắt bộ não khác đã kết nối tả ảnh thành chữ (0.94.0).
-        gui, canh_bao_anh = await _bot_anh_mat_muon(messages, lich_su, tho, images, prov, api_model, chat_id,
-                                                    _anh_khong_gui_duoc(prov), gio=gio)
+        gui, canh_bao_anh = await _bot_anh_mat_muon(messages, lich_su, plain, images, prov, api_model, chat_id,
+                                                    clock=clock, ly_do=_anh_khong_gui_duoc(prov))
 
     # vault_root = brain CỦA BOT. Đây là một tham số, không phải một quy ước - truyền nhầm brain
     # của chủ vào đây là mở toang đúng thứ cả tính năng này đang giữ.
@@ -29762,8 +29762,8 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
         print(f"[bot {prov} chat {chat_id}] model không nhận ảnh ({goc}), mượn mắt bộ não khác",
               file=__import__('sys').stderr)
         gui, canh_bao_anh = await _bot_anh_mat_muon(
-            messages, lich_su, tho, images, prov, api_model, chat_id,
-            f"Bot không xem được ảnh khách gửi: model {api_model or prov} không nhận ảnh (lỗi gốc: {goc}).", gio=gio)
+            messages, lich_su, plain, images, prov, api_model, chat_id,
+            f"Bot không xem được ảnh khách gửi: model {api_model or prov} không nhận ảnh (lỗi gốc: {goc}).", clock=clock)
         if not canh_bao_anh:
             canh_bao_anh = (f"Model {api_model or prov} của bot không nhận ảnh (lỗi gốc: {goc}), "
                             f"nên một bộ não khác đã xem hộ ảnh.")
@@ -29914,13 +29914,13 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # owner's engine branches below, which keep their own thread: what that thread missed rides in front of the question.
         # Issue 2036 (2026-12-02): a customer bot's prompt had no clock, so a shop bot could not tell that a 01:33
         # message came just before its 01:45 last order. The narrow bot paths below put the time in front of this turn's
-        # message only (`gio`); Full-access bots take the owner's branches, which carry it already.
-        _gio = ""
+        # message only (`clock`); Full-access bots take the owner's branches, which carry it already.
+        _clock = ""
         if _muc == "full":
             text = chatbot_runtime.full_turn_catch_up(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
         else:
             text = chatbot_runtime.sync_private_history(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
-            _gio = context_compiler.dong_ho_ngan()
+            _clock = context_compiler.dong_ho_ngan()
         if _muc == "full":
             _bot_full = True
             _sys_bot_full = _sys_bot
@@ -29939,12 +29939,12 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             return await _bot_tra_loi_co_tool(
                 text, sess=sess, sysprompt=_sys_bot, prov=prov, api_key=api_key,
                 api_model=api_model, reasoning=reasoning, progress=_p,
-                runtime_trace=runtime_trace, brain=brain, chat_id=chat_id, muc_quyen=_muc, images=_anh, gio=_gio)
+                runtime_trace=runtime_trace, brain=brain, chat_id=chat_id, muc_quyen=_muc, images=_anh, clock=_clock)
         else:
             return await _bot_tra_loi(text, sess=sess, sysprompt=_sys_bot,
                                       prov=prov, api_key=api_key, api_model=api_model,
                                       reasoning=reasoning, progress=_p, runtime_trace=runtime_trace,
-                                      brain=brain, chat_id=chat_id, images=_anh, gio=_gio)
+                                      brain=brain, chat_id=chat_id, images=_anh, clock=_clock)
     # ===== Hệ Tiết kiệm cho kênh NGOÀI dashboard =====
     #
     # Tới 0.23.1, cả Tối ưu lẫn Siêu tiết kiệm chỉ được nối vào đúng handler WebSocket của
