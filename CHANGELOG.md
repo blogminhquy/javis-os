@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.17] - 2026-12-02
+### Sửa lỗi
+- **Máy Docker cũ lại nhận được bản mới qua ghcr.io.** Ở bản 0.686.16, bước kiểm bản chép ghcr.io so sai một dấu xuống dòng nên không đẩy được, máy còn kéo từ ghcr.io chưa thấy bản mới. Bản sau sẽ được chép lên bình thường.
+
 ## [0.686.16] - 2026-12-02
 ### Cải thiện
 - **Máy Docker cài trước 0.686.0 được nhắc đổi nguồn cập nhật.** Máy còn lấy bản mới từ ghcr.io (nằm trên GitHub) thấy lời nhắc ở thẻ phiên bản: một lệnh cho VPS, hoặc các bước trong Docker Manager của Hostinger, để chuyển sang git.javisos.com một lần và vẫn cập nhật được khi GitHub gặp sự cố. Dữ liệu giữ nguyên.
