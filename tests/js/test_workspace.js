@@ -61,6 +61,15 @@ check("loc theo nhom", W.loc(ds, "", "Finance").map(x => x.slug).join() === "b")
     kc[0].can === true && kc[0].items.map(x => x.slug).join() === "c,f" && !kc.some(k => k.ghim)
     && kc[1].items.map(x => x.slug).join() === "a,b,d,e" && kc[1].tieuDe === true, JSON.stringify(kc));
   check("khong ai cho thi khong co khoi Dang cho ban", !W.gomNhom(ds2, "*", [], () => false).some(k => k.can));
+  // 2026-12-02: assistants at work (job running or chat turn answering) get a "Running" block on top, above "needs you",
+  // under Javis Core; each still once.
+  const core = [{ slug: "javis", name: "Javis", system: true }].concat(ds2);
+  const kr = W.gomNhom(core, "*", [], x => x.slug === "f", null, x => x.slug === "c" || x.slug === "e");
+  check("running block right under Javis Core, above needs you, nobody twice",
+    kr[0].he === true && kr[1].running === true && kr[1].items.map(x => x.slug).join() === "c,e"
+    && kr[2].can === true && kr[2].items.map(x => x.slug).join() === "f"
+    && !kr.slice(2).some(k => k.items.some(x => x.slug === "c" || x.slug === "e")), JSON.stringify(kr));
+  check("nobody running: no running block", !W.gomNhom(ds2, "*", [], null, null, () => false).some(k => k.running));
   // Nhóm TRỐNG (vừa tạo bằng "+ Nhóm mới"): vẫn có khối riêng với 0 người, xếp đúng chỗ theo tên.
   const kt = W.gomNhom(ds2, "", ["Bán hàng", "Marketing", "Chung"]);
   check("nhom trong thanh mot khoi 0 nguoi, xep theo ten; trung nhom that hay 'Chung' thi bo qua",

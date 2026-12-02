@@ -755,22 +755,64 @@ def collect(agent_key: str, slug: str, root: str, *, brain_keys: Any = None, tea
     return out
 
 
+def _live_chats(agents: dict, live_sessions: Any, brain_keys: Any, sessions, goals) -> dict:
+    """{slug: number of chat turns running right now in that assistant's private chat}.
+
+    `live_sessions`: ids of the chat sessions with a turn still running (ChatRuntime.snapshot). A session counts for a
+    slug when its channel is `agent:<slug>`, it belongs to this brain, and it is not pinned to another assistant's key
+    (an older assistant that had the same slug)."""
+    out: dict = {}
+    ids = [str(x) for x in (live_sessions or []) if x]
+    if not ids or sessions is None:
+        return out
+    keys = [brain_keys] if isinstance(brain_keys, str) else list(brain_keys or [])
+    rows = []
+    for sid in ids:
+        try:
+            row = sessions.get_session(sid)
+        except Exception:  # noqa: BLE001 - a session that cannot be read is simply not shown as running
+            row = None
+        ch = str((row or {}).get("channel") or "")
+        slug = ch.split(":", 1)[1] if ch.startswith("agent:") else ""
+        if slug not in agents:
+            continue
+        if keys and str(row.get("brain") or "") not in keys:
+            continue
+        rows.append((sid, slug))
+    pins: dict = {}
+    if rows and goals is not None and hasattr(goals, "session_pins"):
+        try:
+            pins = goals.session_pins([sid for sid, _ in rows]) or {}
+        except Exception:  # noqa: BLE001
+            pins = {}
+    for sid, slug in rows:
+        pin = pins.get(sid)
+        if pin and agents.get(slug) and pin != agents[slug]:
+            continue
+        out[slug] = out.get(slug, 0) + 1
+    return out
+
+
 def active_counts(agents: dict, root: str, *, brain_keys: Any = None, teams=None, tasks=None, sessions=None, goals=None,
                   principal=None, now: Optional[float] = None, marks: Optional[dict] = None, runs=None,
-                  schedules: Any = None) -> dict:
+                  schedules: Any = None, live_sessions: Any = None) -> dict:
     """{slug: {"running", "needs_you", "waiting", "done", "failed"}} cho huy hiệu và chấm trạng thái trên thẻ trợ lý;
     "done" và "failed" chỉ đếm việc xong (hay hỏng) trong DONE_FRESH giây gần nhất. Nhẹ: đọc Kanban một lần cho cả brain, mỗi nguồn chỉ vài việc xong mới nhất.
     Trợ lý không có việc nào thì không có mặt. `agents`: {slug: agent_key hay ""}.
 
     `marks` (job_marks): the same owner marks the Jobs tab applies. Without them a finished job the owner pressed Done on
     (archived) or deleted still lit the green "just finished" dot, or the red one when it failed, while the tab no
-    longer listed it under Done (owner, 08/11/2026: the tab and the card did not agree)."""
+    longer listed it under Done (owner, 08/11/2026: the tab and the card did not agree).
+
+    `live_sessions` (2026-12-02): ids of chat sessions with a turn running now. An assistant answering in its private
+    chat gets `chatting` (the number of such turns), so its card shows it at work although no job was queued."""
     since = (now if now is not None else time.time()) - DONE_FRESH
     rows = tasks.list_tasks(root, include_archived=False, limit=KANBAN_LIMIT) if tasks is not None else []
     live = [t for t in rows if t.get("status") not in ("done", "cancelled", "archived")
             or "[[NEEDS_INPUT]]" in str(t.get("result") or "")
             or (t.get("status") == "done" and float(t.get("updated_at") or 0) >= since)]
     out = {}
+    chatting = _live_chats(agents, live_sessions, brain_keys, sessions, goals)
     if callable(schedules):
         try:
             schedules = schedules()     # read once for every assistant of the brain
@@ -785,6 +827,9 @@ def active_counts(agents: dict, root: str, *, brain_keys: Any = None, teams=None
         if c["running"] or c["needs_you"] or c["waiting"] or c["done"]:
             out[slug] = {"running": c["running"], "needs_you": c["needs_you"], "waiting": c["waiting"],
                          "done": c["done"] - failed, "failed": failed}
+        if chatting.get(slug):
+            out.setdefault(slug, {"running": 0, "needs_you": 0, "waiting": 0, "done": 0, "failed": 0})
+            out[slug]["chatting"] = chatting[slug]
     return out
 
 

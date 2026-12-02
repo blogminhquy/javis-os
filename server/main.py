@@ -36319,9 +36319,11 @@ def _agent_schedules(root: str) -> dict:
 @app.get("/agents/jobs/counts")
 async def agent_jobs_counts(brain: str = "brain"):
     """Huy hiệu và chấm trạng thái trên thẻ trợ lý (trang Cộng sự): {slug: {running, needs_you, waiting, done, failed}}
-    (done, failed: trong 24 giờ gần nhất), chỉ trợ lý có việc. Đọc nhẹ:
+    (done, failed: trong 24 giờ gần nhất), plus `chatting` while a chat turn of that assistant runs; chỉ trợ lý có việc. Đọc nhẹ:
     bỏ lịch sử, Kanban đọc một lần cho cả brain. Tách khỏi trạng thái Auto: Auto tắt vẫn có thể có việc Đang làm."""
     root = _brain_key(brain)
+    # Read here, on the event loop: snapshot() drops finished jobs from the runtime's dict.
+    live = [x["session_id"] for x in _CHAT_RUNTIME.snapshot()]
 
     def _do():
         keys = _agent_jobs_keys(root)
@@ -36329,7 +36331,8 @@ async def agent_jobs_counts(brain: str = "brain"):
         counts = agent_jobs.active_counts(keys, root, brain_keys=_brain_keys(brain), teams=teams,
                                           tasks=tasks_feature.store, sessions=get_store(), goals=goals,
                                           principal=principal, marks=job_marks.marks(root),
-                                          runs=_workflow_runs_store(), schedules=lambda: _agent_schedules(root))
+                                          runs=_workflow_runs_store(), schedules=lambda: _agent_schedules(root),
+                                          live_sessions=live)
         return {"ok": True, "counts": counts}
     return await asyncio.to_thread(_do)
 
