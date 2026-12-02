@@ -654,6 +654,8 @@ async def send_file(tk: dict, chat_id: str, path: str, caption: str = "", chat_t
     if f.suffix.lower() in IMAGE_SUFFIXES:
         zc.ghi_da_gui_anh(cid, str(chat_id), 1)
         ok, err = await gui_anh({"id": cid}, chat_id, [str(f)], chat_type)
+        if not ok and not send_uncertain(err):
+            zc.forget_sent_images(cid, str(chat_id), 1)
         if ok and str(caption or "").strip():
             zc.ghi_da_gui(cid, str(chat_id), caption)
             return await gui({"id": cid}, chat_id, caption, chat_type)
@@ -1239,6 +1241,8 @@ class Transport:
         # Remember BEFORE sending, like _gui: each image comes back in the read loop as the account's own message.
         zc.ghi_da_gui_anh(self.conn_id, thread, len(anh))
         ok, loi = await gui_anh({"id": self.conn_id}, thread, anh, chat_type)
+        if not ok and not send_uncertain(loi):
+            zc.forget_sent_images(self.conn_id, thread, len(anh))
         if not ok:
             self.last_error = localefmt.chu(f"Gửi ảnh Zalo lỗi: {loi}", f"Zalo image send failed: {loi}")[:300]
             print(f"[zalo-personal bot {self.conn_id}] {self.last_error}", file=sys.stderr)
