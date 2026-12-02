@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.689.2] - 2026-12-03
+### Cải thiện
+- **Thanh chế độ của cuộc chat ở trang Chatbot gọn hơn.** Bỏ nút "Javis soạn" (cả trên máy tính lẫn bảng chọn trên điện thoại), chỉ còn "A.I. trả lời" và "Tôi trả lời". Khung soạn tin đã có sẵn nút để Javis soạn câu trả lời. Cuộc chat nào đang ở chế độ "Javis soạn" thì vẫn thấy nút này để chuyển sang chế độ khác.
+
 ## [0.689.1] - 2026-12-03
 ### Sửa lỗi
 - **Bước workflow chạy nền giới hạn công cụ của agent dùng Ollama giờ chạy đúng bằng Ollama.** Trước đây bước đó âm thầm chạy bằng Claude Code và bỏ mất model Ollama đã chọn. Nay bước chạy bằng Ollama (trên máy hoặc Ollama Cloud), chỉ thấy đúng các công cụ bước đó được cấp, không có lệnh máy. Ollama chưa cài hay không kết nối được thì bước báo lỗi rõ, không chuyển sang Claude Code.
