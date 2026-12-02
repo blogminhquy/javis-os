@@ -223,8 +223,8 @@ check("mức quyền đi thẳng xuống hub, không qua bảng dịch nào",
 _ham_sub = _SRC[_SRC.index("def _claude_sub_stream_tools("):_SRC.index("def _api_stream_goc(")]
 check("LỚP 1: allowlist chỉ có hub, nên cổng can_use_tool từ chối mọi tool native per-call",
       "allowed_tools=list(mcp_hub.allow_patterns())" in _ham_sub)
-check("LỚP 2: chặn thẳng nhóm tool native",
-      "cli.disallowed_tools = list(BOT_CAM_NATIVE)" in _ham_sub)
+check("LỚP 2: chặn thẳng nhóm tool native (và Skill, issue #2071)",
+      "cli.disallowed_tools = (list(BOT_CAM_NATIVE) + [\"Skill\", \"SlashCommand\"]" in _ham_sub)
 for _t in ('"Bash"', '"WebFetch"', '"WebSearch"', '"Task"', '"Read"', '"Write"', '"Edit"',
            '"Glob"', '"Grep"'):
     check(f"LỚP 2 gồm {_t}", _t in _SRC[_SRC.index("BOT_CAM_NATIVE = ["):
@@ -235,8 +235,10 @@ check("LỚP 5 (0.77.0): config hub đánh dấu là bot, và tool chỉ-của-c
       "bot=True" in _ham_sub and "mcp_hub.OWNER_ONLY_TOOLS" in _ham_sub)
 check("LỚP 4: strict, nên bot không thấy MCP ambient của máy chủ",
       "cli.mcp_strict = cli.mcp_config is not None" in _ham_sub)
-check("và cwd của engine cũng là brain của bot, không phải gốc project",
-      "cwd=vault" in _ham_sub)
+# Issue #2071: the tool files reach the bot's brain through the hub; the engine's own folder is an empty one of Javis's,
+# never the install (gốc project) and never the owner's brain with its CLAUDE.md, and no settings load from disk.
+check("và cwd của engine là thư mục trống riêng, không phải gốc project, không nạp cài đặt nào",
+      "cwd=_bare_claude_cwd()" in _ham_sub and "_without_claude_settings(cli)" in _ham_sub)
 
 # Fail-closed: chỉ những chữ đã khai mới mở tool (từ 0.80.0 là ba: read_docs, auto, full; read_docs
 # chỉ nhận ba tool đọc tài liệu, xem test_chatbot_doc_tools), mọi thứ khác (bản ghi cũ thiếu khoá, file sửa
@@ -306,7 +308,9 @@ _mau = _goi[0]["messages"]
 check("CANARY: tám bộ não nhận CÙNG một payload", all(g["messages"] == _mau for g in _goi))
 check("payload có system prompt của Agent", _mau[0]["role"] == "system")
 check("payload có tài liệu đã tra sẵn", "185.000" in _mau[0]["content"])
-check("payload có câu hỏi của người dùng (sau dòng giờ)", _mau[-1] == {"role": "user", "content": "[CLOCK]\ngiá bao nhiêu"})
+# Issue #2071: sau dòng giờ là nhãn "tin nhắn của khách", rồi mới tới câu hỏi.
+check("payload có câu hỏi của người dùng (sau dòng giờ và nhãn khách)",
+      _mau[-1] == {"role": "user", "content": "[CLOCK]\n" + main.chatbot_runtime.customer_label() + "\ngiá bao nhiêu"})
 check("payload KHÔNG kèm tool nào", all("tool" not in str(k).lower() for m in _mau for k in m))
 
 # Nhớ mạch hội thoại, và cắt lịch sử để không phình vô hạn.
