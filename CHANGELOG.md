@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.688.0] - 2026-12-03
+### Thêm mới
+- **Bot trả lời bình luận Facebook có gắn tên người bình luận.** Câu trả lời công khai của bot dưới một bình luận trên Fanpage giờ gắn tên người đã bình luận (tên tô xanh, họ nhận thông báo). Meta chỉ cho gắn tên khi ứng dụng có tính năng Page Mentioning: Trang nào bị từ chối, hoặc tên hiện ra thành chữ thô, thì Javis tự gửi lại câu trả lời không gắn tên và thôi gắn tên cho Trang đó. Instagram giữ cách cũ.
+
 ## [0.687.0] - 2026-12-03
 ### Thêm mới
 - **Bot hết lượt dùng model thì trả lời bằng model kế tiếp.** Trong cài đặt từng bot có công tắc mới "Hết lượt dùng model: trả lời bằng model kế tiếp". Bật lên, khi model của bot hết hạn mức (ví dụ Antigravity báo hết quota), bot trả lời khách bằng model kế tiếp theo thứ tự ở trang Models, vẫn đúng vai Agent và mức quyền của bot. Lượt nào bot đã dùng công cụ thì không chạy lại, để không làm một việc hai lần. Khách không thấy dòng báo đổi model. Mặc định tắt.
