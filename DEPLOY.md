@@ -93,7 +93,7 @@ link riêng chạy HTTPS mà không cần mua tên miền. **Lưu ý (đã kiể
 1. Xem **hostname VPS** ở hPanel → VPS (vd `srv1782015.hstgr.cloud`).
 2. Docker Manager → Compose → URL:
    ```
-   https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
+   https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
    ```
 3. Ô **Environment** của mẫu mới chỉ còn 3 trường có ý nghĩa:
    - `DOMAIN_NAME`: đặt `javis.<hostname-vps>.hstgr.cloud`

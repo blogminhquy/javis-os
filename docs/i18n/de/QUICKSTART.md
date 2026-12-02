@@ -45,7 +45,7 @@ Wenn du die Datei schon mit dem Browser heruntergeladen hast und sie blockiert w
 1. hPanel → VPS → **Docker Manager** → **Compose** → **Compose from URL**.
 2. Füge diese URL ein:
    ```
-   https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
+   https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
    ```
 3. (Optional, für HTTPS + eine Domain) trage dies im Feld **Environment** ein:
    ```

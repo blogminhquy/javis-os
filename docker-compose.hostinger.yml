@@ -1,5 +1,5 @@
 # Javis OS for a Hostinger VPS (Docker Manager), with HTTPS through Hostinger's Traefik or the bundled gateway.
-# 1) Docker Manager > Compose > URL: https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
+# 1) Docker Manager > Compose > URL: https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
 # 2) Environment: DOMAIN_NAME, JAVIS_ADMIN_USER, JAVIS_ADMIN_PASSWORD, JAVIS_AUTO_UPDATE (true = daily update).
 #    Free link: DOMAIN_NAME=javis.<vps-hostname>.hstgr.cloud (hostname under hPanel > VPS). Own domain:
 #    DOMAIN_NAME=example.com, its DNS A record on the VPS IP. Empty: open http://<ip>:7777 (no HTTPS).

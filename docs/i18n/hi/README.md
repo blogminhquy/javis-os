@@ -255,7 +255,7 @@ flowchart LR
 Hostinger VPS → **Docker Manager → Compose → URL** → Hostinger वाली file paste कीजिए और **Deploy** दबाइए:
 
 ```
-https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
+https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
 ```
 
 **Environment** box में सिर्फ़ तीन fields चाहिए: `DOMAIN_NAME`, `JAVIS_ADMIN_USER`, `JAVIS_ADMIN_PASSWORD`, साथ में एक वैकल्पिक `JAVIS_AUTO_UPDATE` (इसे `true` करने पर Javis हर दिन खुद को update करता है)।

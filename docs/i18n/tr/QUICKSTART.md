@@ -43,7 +43,7 @@ Dosyayı tarayıcıyla zaten indirdiyseniz ve engellendiyse:
 1. hPanel → VPS → **Docker Manager** → **Compose** → **Compose from URL**.
 2. Bu URL'yi yapıştırın:
    ```
-   https://git.javisos.com/javis-os/raw/docker-compose.hostinger.yml
+   https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
    ```
 3. (İsteğe bağlı, HTTPS ve bir alan adı için) **Environment** kutusuna şunu yazın:
    ```
