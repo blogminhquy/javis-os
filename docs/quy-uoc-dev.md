@@ -327,6 +327,11 @@ GitHub Actions không còn là chốt bắt buộc: bản mới được kiểm 
 5. Phát hành: merge PR, workflow **Release** trên GitHub đánh số. Khi `VERSION` trên `main` đã tăng, lấy `main` mới
    nhất về rồi build và đẩy image:
    `PROXY_CA=/root/.ccr/ca-bundle.crt JAVIS_PUSH_TOKEN_FILE=<file khoá> tools/image/build.sh` (bật Docker trước bằng `dockerd &`).
-6. File cài đặt chỉ build lại khi `packaging/` đổi, rồi đẩy bằng `python tools/image/publish_download.py <file> desktop/<tên>`.
+6. Đẩy image xong thì workflow **Mirror image to ghcr.io** (`.github/workflows/mirror-ghcr.yml`) tự chép đúng image đó
+   sang `ghcr.io/blogminhquy/javis-os` (số bản và `latest`), không build lại. Nó chạy khi `VERSION` trên `main` đổi và
+   chờ tới khi `git.javisos.com` có bản đó. Máy Docker cài trước 0.686.0 hỏi ghcr.io và Watchtower của chúng kéo từ
+   đó, nên thiếu bước này là chúng không cập nhật được (2026-12-02). Quá 80 phút chưa có image thì job đỏ: build
+   xong thì bấm **Run workflow** với số bản đó.
+7. File cài đặt chỉ build lại khi `packaging/` đổi, rồi đẩy bằng `python tools/image/publish_download.py <file> desktop/<tên>`.
    GitHub không còn build hay đăng image và file cài khi merge (`release.yml` chỉ đánh số, `docker-publish.yml` và
    `desktop-installers.yml` trên `main` chỉ chạy tay).

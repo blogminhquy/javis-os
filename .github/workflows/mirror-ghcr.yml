@@ -1,0 +1,79 @@
+name: Mirror image to ghcr.io
+
+# Docker installs from before 0.686.0 still look for a new version at ghcr.io/blogminhquy/javis-os
+# (their server/deploy_info.py) and their Watchtower pulls the image their compose file names, which is
+# that same ghcr.io image. The official image has lived on git.javisos.com since 0.686.0, so without this
+# copy those installs show "the image is still being packaged" forever and can never update (reports of
+# 2026-12-02). Once they run a newer version they ask git.javisos.com, but their Watchtower still pulls
+# from ghcr.io, so every version keeps being copied here.
+#
+# Nothing is built: the cloud machine builds and publishes the image (docs/quy-uoc-dev.md), and this job
+# copies that exact image, layers and all, under the version tag and `latest`. A push that changes
+# VERSION on main starts it; it waits until git.javisos.com serves that version, then copies.
+# "Run workflow" with a version copies that one (for example to repeat a copy).
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to copy, e.g. 0.686.7 (empty = VERSION on main)"
+        required: false
+        type: string
+
+# One copy at a time, in order: a later version must end up as `latest`.
+concurrency:
+  group: mirror-ghcr
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    # Only from main: `latest` is what every old Docker install pulls.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Which version
+        env:
+          WANTED: ${{ inputs.version }}
+        run: |
+          main="$(tr -d ' \n\r' < VERSION)"
+          v="${WANTED:-$main}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version: $v"; exit 1; }
+          echo "V=$v" >> "$GITHUB_ENV"
+          # `latest` only for the version on main, so copying an older one by hand never moves it back.
+          if [ "$v" = "$main" ]; then echo "LATEST=--tag ghcr.io/blogminhquy/javis-os:latest" >> "$GITHUB_ENV"; else echo "LATEST=" >> "$GITHUB_ENV"; fi
+
+      - name: Wait for the image on git.javisos.com
+        run: |
+          accept='application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json,application/vnd.docker.distribution.manifest.list.v2+json'
+          for i in $(seq 1 160); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' -H "Accept: $accept" "https://git.javisos.com/v2/javis-os/manifests/$V" || true)"
+            [ "$code" = "200" ] && { echo "git.javisos.com/javis-os:$V is published"; exit 0; }
+            sleep 30
+          done
+          echo "::error::git.javisos.com/javis-os:$V did not appear within 80 minutes. Build it on the cloud machine, then Run workflow with version $V."
+          exit 1
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Copy under the version tag (and latest)
+        run: |
+          docker buildx imagetools create \
+            --tag "ghcr.io/blogminhquy/javis-os:$V" $LATEST \
+            "git.javisos.com/javis-os:$V"
+          docker buildx imagetools inspect "ghcr.io/blogminhquy/javis-os:$V" | head -n 3
+          echo "Copied git.javisos.com/javis-os:$V to ghcr.io/blogminhquy/javis-os:$V ${LATEST:+and :latest}" >> "$GITHUB_STEP_SUMMARY"
