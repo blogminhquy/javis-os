@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.686.6] - 2026-12-02
+### Fixed
+- **The caret no longer jumps around after an agent or skill chip:** after you pick an agent or skill in the message box and keep typing, the caret sits right after what you typed instead of almost one letter early, on phones and computers.
+
 ## [0.686.5] - 2026-12-02
 ### Improved
 - **Lighter releases on GitHub:** a new version no longer builds the Docker image and the installers on GitHub. They are built on the cloud machine and published at git.javisos.com; GitHub only runs the tests and numbers the version.
