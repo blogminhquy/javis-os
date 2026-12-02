@@ -783,6 +783,9 @@ def strip_control_blocks(text: str) -> str:
 
     JAVIS_ASK -> thay bằng câu hỏi + danh sách đánh số. Khối khác -> bỏ hẳn.
     Khối sai cú pháp cũng bị bỏ: một khối hỏng KHÔNG được phép nuốt mất câu trả lời.
+
+    Also removes glitch tokens (Chinese gambling and porn spam a model can emit at random, see glitch_tokens.py): every
+    answer passes here before it reaches a channel or the stored conversation, so this is the one gate that covers all.
     """
     def _sub(m):
         if m.group(1) == "ASK":
@@ -795,5 +798,6 @@ def strip_control_blocks(text: str) -> str:
             return ("\n\n" + t) if t else ""
         return ""
 
-    out = _CTRL_RE.sub(_sub, text or "")
+    import glitch_tokens
+    out = glitch_tokens.strip(_CTRL_RE.sub(_sub, text or ""))
     return re.sub(r"\n{3,}", "\n\n", out).strip()
