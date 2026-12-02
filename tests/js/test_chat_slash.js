@@ -198,5 +198,14 @@ check("gương và ô nhập vẽ chữ y hệt: tắt kerning và chữ nối �
 check("gương chép cả thiết lập font, đặt trong viền ô nhập",
   /"fontKerning", "fontFeatureSettings"/.test(slashSrc) && /input\.offsetLeft \+ input\.clientLeft/.test(slashSrc));
 
+// 2026-12-02 (phone screenshot): the caret sat one letter early after an agent chip. `.hud-voice > *` put the mirror on
+// grid lines, so `left` counted from the grid area (after the box's padding) and the mirror ran 6px right of the text.
+check("gương nằm ngoài lưới của khung nhập, đo vị trí từ cùng mép với ô nhập", (() => {
+  const m = css.match(/\.ci-hl \{([^}]*)\}/);
+  return !!m && /grid-column: auto/.test(m[1]) && /grid-row: auto/.test(m[1]);
+})());
+check("gương tự đo lại và bù phần lệch so với chữ của ô nhập",
+  /getBoundingClientRect\(\), b = hl\.getBoundingClientRect\(\)/.test(slashSrc) && /hl\.style\.left = \(parseFloat\(hl\.style\.left\) \+ dx\)/.test(slashSrc));
+
 if (fails.length) { console.log("\nFAIL - test_chat_slash: " + fails.length + " loi"); process.exit(1); }
 console.log("\nOK - test_chat_slash: tat ca pass");

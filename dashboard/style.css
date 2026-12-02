@@ -3851,6 +3851,11 @@ body.ni-dragging, body.ni-dragging * { cursor: ew-resize !important; user-select
 .ci-hl {
   position: absolute; margin: 0; border: 0; box-sizing: border-box; overflow: hidden; pointer-events: none;
   white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; color: var(--text);
+  /* 2026-12-02 (phone screenshot: the caret sat one letter early after an agent chip). The composer is a grid and
+     `.hud-voice > *` gave the mirror `grid-column: 1 / -1`. An absolute child placed on grid lines measures `left` from
+     its grid area, which starts after the box's padding, while offsetLeft counts from the padding edge: the mirror ran
+     6px right of the real text. Out of the grid, it measures from the padding edge like offsetLeft. */
+  grid-column: auto; grid-row: auto;
 }
 .ci-hl[hidden] { display: none; }
 .ci-hl .ci-cmd {
