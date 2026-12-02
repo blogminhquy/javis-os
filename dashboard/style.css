@@ -4944,13 +4944,46 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 .viec-head .viec-mo {
-  margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
-  background: none; border: 1px solid var(--hairline); border-radius: 8px;
-  padding: 6px 10px; min-height: 36px; cursor: pointer;
+  margin-left: auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: none; border: 1px solid var(--hairline); border-radius: 10px;
+  width: 40px; height: 40px; padding: 0; min-height: 36px; cursor: pointer;   /* an icon button, its name as tooltip */
   color: var(--text2); font: inherit; font-size: 16px;
 }
 .viec-head .viec-mo:hover { color: var(--text); border-color: var(--text3); }
-.viec-head .viec-mo svg { width: 16px; height: 16px; }
+.viec-head .viec-mo svg { width: 18px; height: 18px; }
+/* 2026-12-02 (owner): a reminder or loop that ran fine folds to a one-line strip like the background-job strip of the
+   top bar (.status-line .bg-pill): its icon, the schedule's name, the run time, a caret. Icons rather than words. A tap
+   on the strip opens the result under it, with the page as a round icon button beside the strip. */
+.msg-viec .viec-strip { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; margin: -4px 0 12px; padding: 0;
+  border: 0; }
+.viec-pill {
+  display: flex; align-items: center; gap: 10px; flex: 1 1 0; min-width: 0; height: 44px;
+  padding: 0 14px 0 14px; border-radius: 999px; border: 1px solid transparent; background: var(--bg3);
+  color: var(--text); font: inherit; font-size: 16px; text-align: left; cursor: pointer; transition: border-color .15s;
+}
+.viec-pill:hover, .viec-pill[aria-expanded="true"] { border-color: var(--border); }
+.viec-pill:focus-visible, .viec-strip .viec-mo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.viec-kico { flex: none; display: inline-flex; color: var(--green); }
+.msg-viec.viec-k-reminder .viec-kico { color: var(--link-ink); }
+.viec-kico svg { width: 18px; height: 18px; }
+.viec-pill-txt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.viec-pill-meta { flex: none; font-size: 15px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.viec-caret {
+  flex: none; width: 7px; height: 7px; margin: 0 2px 0 1px; border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); opacity: .55;
+  transition: transform .15s;
+}
+.viec-pill[aria-expanded="true"] .viec-caret { transform: rotate(-135deg) translate(-1px, -1px); }
+@media (prefers-reduced-motion: reduce) { .viec-caret { transition: none; } }
+.viec-strip .viec-mo {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0;
+  padding: 0; border-radius: 50%; border: 1px solid transparent; background: var(--bg3); color: var(--text2); cursor: pointer;
+}
+.viec-strip .viec-mo:hover { border-color: var(--border); color: var(--text); }
+.viec-strip .viec-mo svg { width: 18px; height: 18px; }
+.msg-viec.viec-gon .bubble { background: none; border: 0; box-shadow: none; padding: 0; }
+.msg-viec.viec-gon .viec-strip { margin: 0; }
+.msg-viec.viec-gon .viec-than, .msg-viec.viec-gon .bubble > :not(.viec-head), .msg-viec.viec-gon .viec-strip .viec-mo { display: none; }
 /* Dòng "Đang làm nền: ..." dưới câu xác nhận của giọng nói. */
 .msg-javis .viec-giao {
   display: flex; align-items: center; gap: 8px; margin: 6px 0 0 4px; max-width: 100ch;

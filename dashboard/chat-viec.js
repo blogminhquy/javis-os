@@ -13,7 +13,11 @@
      - dong DA GIAO (status "giao"): mot dong gon duoi cau xac nhan cua giong noi.
    Khoi nam ngay trong noi dung da luu nen F5, mo lai hoi thoai, localStorage deu ve lai dung.
 
-   Ham `tach` THUAN de test bang node. Ghi chu: KHONG dung ky tu em dash o bat ky dau. */
+   Ham `tach` THUAN de test bang node. Ghi chu: KHONG dung ky tu em dash o bat ky dau.
+
+   2026-12-02 (owner): with 3-4 schedules a day, each result card 5-10 lines long, the conversation kept growing.
+   A reminder or loop that ran fine now folds to one line (icon, name, run time, Show button); Show opens the result.
+   Failed, blocked, asking or unverified cards stay open: those are what the owner has to read. */
 (function () {
   "use strict";
 
@@ -68,6 +72,8 @@
       id: String(v.id || "")
     };
     if (acc) card.acceptance_check = acc;
+    var at = Number(v.at);
+    if (at > 0) card.at = at;
     return {
       clean: clean,
       viec: card
@@ -111,16 +117,55 @@
     return (TRANG_THAI[viec.status] || TRANG_THAI.done).ic;
   }
 
+  // A reminder or loop that finished fine (not failed, not unverified) folds to its head line.
+  function folds(viec) {
+    return !!viec && (viec.kind === "reminder" || viec.kind === "loop") && viec.status === "done" && !isUnverified(viec);
+  }
+
+  // When the result came: "15:00" today, "15:00 01/12" on another day.
+  function runTime(at, nowMs) {
+    if (!at) return "";
+    var d = new Date(Number(at) * 1000), now = new Date(nowMs != null ? nowMs : Date.now());
+    if (isNaN(d.getTime())) return "";
+    var two = function (n) { return (n < 10 ? "0" : "") + n; };
+    var hm = two(d.getHours()) + ":" + two(d.getMinutes());
+    var today = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    return today ? hm : hm + " " + two(d.getDate()) + "/" + two(d.getMonth() + 1);
+  }
+
+  // The page a card leads to, as one icon button (owner, 2026-12-02: icons, less text); its name is the tooltip.
+  function pageButton(trang) {
+    if (!trang) return "";
+    var name = tw(trang === "kanban" ? "viec.mo_trang" : "viec.mo_dinh_ky");
+    return '<button type="button" class="viec-mo" data-trang="' + trang + '" title="' + esc(name) + '" aria-label="' +
+      esc(name) + '">' + icon(trang === "kanban" ? "square-kanban" : "calendar") + "</button>";
+  }
+
+  /* The head of a folding card: a one-line strip like the background-job strip of the top bar (owner, 2026-12-02):
+     a dot, the kind and the schedule's name, the run time, a caret. The strip is a button that opens and closes the
+     result; the page link sits under it and shows only while the card is open. */
+  function stripHead(viec, nowMs) {
+    var when = runTime(viec.at, nowMs);
+    var label = viec.kind === "loop" ? tw("viec.loop_short") : nhanCua(viec);
+    var name = viec.title || label;
+    return '<div class="viec-head viec-strip">' +
+      '<button type="button" class="viec-pill" aria-expanded="false" title="' + esc(label + ": " + name) + '" aria-label="' +
+      esc(label + ": " + name + (when ? ", " + when : "")) + '">' +
+      '<span class="viec-kico" aria-hidden="true">' + icon(viec.kind === "loop" ? "repeat" : "alarm-clock") + "</span>" +
+      '<span class="viec-pill-txt">' + esc(name) + "</span>" +
+      (when ? '<span class="viec-pill-meta">' + esc(when) + "</span>" : "") +
+      '<span class="viec-caret" aria-hidden="true"></span></button>' + pageButton(trangCua(viec.kind)) + "</div>";
+  }
+
   /* Dong dau cua the ket qua. Tra chuoi HTML (da escape). */
-  function dauThe(viec) {
+  function dauThe(viec, nowMs) {
+    if (folds(viec)) return stripHead(viec, nowMs);
     var trang = trangCua(viec.kind);
     return '<div class="viec-head">' +
       '<span class="viec-ico">' + icon(iconCua(viec)) + "</span>" +
       '<span class="viec-nhan">' + esc(nhanCua(viec)) + "</span>" +
       (viec.title ? '<span class="viec-ten" title="' + esc(viec.title) + '">' + esc(viec.title) + "</span>" : "") +
-      (trang ? '<button type="button" class="viec-mo" data-trang="' + trang + '">' + icon("square-kanban") +
-      "<span>" + esc(tw(trang === "kanban" ? "viec.mo_trang" : "viec.mo_dinh_ky")) + "</span></button>" : "") +
-      "</div>";
+      pageButton(trang) + "</div>";
   }
 
   /* Dong "da giao lam nen" gon, nam duoi cau xac nhan cua giong noi. */
@@ -178,6 +223,7 @@
     }
     msgEl.classList.add("msg-viec");
     msgEl.classList.add("viec-" + viec.status);
+    msgEl.classList.add("viec-k-" + viec.kind);
     if (isUnverified(viec)) msgEl.classList.add("viec-unverified");
     var bubble = msgEl.querySelector(".bubble");
     if (bubble && bubble.insertAdjacentHTML) bubble.insertAdjacentHTML("afterbegin", dauThe(viec));
@@ -190,10 +236,32 @@
       var trang = trangCua(viec.kind);
       nut.addEventListener("click", function () { moTrang(trang); });
     }
+    if (folds(viec)) {
+      // Everything after the head goes into one .viec-than block, so bare text folds away too.
+      try {
+        var head = bubble && bubble.querySelector && bubble.querySelector(".viec-head");
+        if (head && head.nextSibling && typeof document !== "undefined" && document.createElement) {
+          var body = document.createElement("div");
+          body.className = "viec-than";
+          while (head.nextSibling) body.appendChild(head.nextSibling);
+          bubble.appendChild(body);
+        }
+      } catch (e) { /* the stand-in DOM of the Node tests */ }
+      msgEl.classList.add("viec-gon");
+      var pill = msgEl.querySelector(".viec-pill");
+      if (pill && pill.addEventListener) {
+        pill.addEventListener("click", function () {
+          var open = msgEl.classList.contains("viec-gon");   // folded now: this opens it
+          if (open) msgEl.classList.remove("viec-gon"); else msgEl.classList.add("viec-gon");
+          pill.setAttribute("aria-expanded", open ? "true" : "false");
+        });
+      }
+    }
     return msgEl;
   }
 
-  var API = { tach: tach, ve: ve, dauThe: dauThe, dongGiao: dongGiao, oTraLoi: oTraLoi, TRANG_THAI: TRANG_THAI };
+  var API = { tach: tach, ve: ve, dauThe: dauThe, dongGiao: dongGiao, oTraLoi: oTraLoi, TRANG_THAI: TRANG_THAI,
+    folds: folds, runTime: runTime };
   if (typeof window !== "undefined") window.JavisViec = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;
 })();

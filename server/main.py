@@ -16354,8 +16354,9 @@ def khoi_viec(viec) -> str:
     if not isinstance(viec, dict):
         return ""
     # `acceptance_check` (#1737): "unverified" turns the card's green "done" into a warning in dashboard/chat-viec.js.
+    # `at` (2026-12-02): when the result came, for the time on a folded reminder card.
     gon = {k: str(viec.get(k) or "")[:200]
-           for k in ("kind", "status", "title", "id", "call", "acceptance_check") if viec.get(k)}
+           for k in ("kind", "status", "title", "id", "call", "acceptance_check", "at") if viec.get(k)}
     if not gon:
         return ""
     return "<!-- JAVIS_VIEC: " + json.dumps(gon, ensure_ascii=False).replace("-->", "- ->") + " -->"
@@ -16391,6 +16392,8 @@ async def push_to_chat(session_id, text, viec=None, card="", nho="") -> bool:
         return False
     # `viec` (0.64.48): kết quả việc nền mang loại, trạng thái, tên việc để khung chat vẽ thành
     # thẻ thay cho bong bóng chữ trơn. Gắn SAU khi bóc khối, không thì chính nó bị bóc mất.
+    if isinstance(viec, dict) and not viec.get("at"):
+        viec = dict(viec, at=int(time.time()))
     _k = khoi_viec(viec)
     if _k:
         clean = _k + "\n" + clean

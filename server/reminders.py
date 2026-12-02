@@ -151,6 +151,22 @@ PREVIOUS_RESULT_CAP = 2000
 # next run is shown, so a long report was cut on disk too and nobody could read the rest. The next run still gets only
 # PREVIOUS_RESULT_CAP (a long report must not eat the next turn's context), now with a line saying it was cut.
 RESULT_KEEP = 20000
+# A schedule's text is the whole instruction it runs at its time. Until 2026-12-02 it was cut at 2,000 characters
+# without a word (issues 2058 and 2060): a long job lost its last steps and reported "steps 3 and 4 did not run". Up to
+# TEXT_MAX it is now kept whole; past it, creating or editing is refused with the length, so the caller shortens it
+# or splits it into several schedules instead of running half of it.
+TEXT_MAX = 20000
+
+
+def text_too_long(text) -> str:
+    """The refusal for a schedule text over TEXT_MAX, "" when it fits."""
+    n = len(str(text or ""))
+    if n <= TEXT_MAX:
+        return ""
+    return localefmt.chu(f"Nội dung lịch dài {n} ký tự, quá giới hạn {TEXT_MAX} ký tự. Rút gọn, hoặc tách thành "
+                         f"nhiều lịch nối nhau.",
+                         f"The schedule text is {n} characters, over the {TEXT_MAX} limit. Shorten it, or split it "
+                         f"into several schedules.")
 # A repeating job that fires late skips the slots that passed meanwhile (issue 1480). Counting them stops at this many,
 # so a reminder paused for a month does not loop over 40,000 one-minute slots.
 MISSED_COUNT_CAP = 10000
@@ -541,6 +557,9 @@ class RemindersFeature:
             if not ready:
                 raise NotifyNotReady(why or localefmt.chu("chưa có kênh gửi", "no delivery channel yet"))
         text = (text or "").strip()
+        too_long = text_too_long(text)
+        if too_long:
+            raise ValueError(too_long)
         script_name = ""
         if mode == "script":
             rp = self._resolve_script(brain, script)   # xác thực ngay lúc tạo (fail fast)
@@ -564,7 +583,7 @@ class RemindersFeature:
                 rep = 0
         rem = {
             "id": "r_" + uuid.uuid4().hex[:10],
-            "text": text[:2000], "mode": mode, "due_at": float(due),
+            "text": text, "mode": mode, "due_at": float(due),
             "chat_id": str(chat_id or ""), "repeat_min": rep, "cron": cron_expr,
             "script": script_name, "label": (label or "")[:120], "status": "pending",
             "muc_quyen": mq,
@@ -640,7 +659,10 @@ class RemindersFeature:
             return {"ok": False, "error": localefmt.chu("chỉ sửa được nhắc đang chờ (mục đã xong/đã huỷ thì tạo mới)",
                                                         "only pending reminders can be edited (create a new one for done/cancelled items)")}
         if text not in (None, ""):
-            cur["text"] = str(text)[:2000]
+            too_long = text_too_long(text)
+            if too_long:
+                return {"ok": False, "error": too_long}
+            cur["text"] = str(text)
         if label is not None:
             cur["label"] = str(label)[:120]
         if mode not in (None, ""):

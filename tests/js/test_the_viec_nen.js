@@ -111,11 +111,12 @@ check("chat-viec.js không có gạch dài", !/[\u2013\u2014]/.test(D("chat-viec
 // ---- 6. Loop và nhắc hẹn (0.64.49): nhãn theo loại, nút mở trang Việc định kỳ ----
 m = msgGia("x");
 V.ve(m, { kind: "loop", status: "done", title: "Quét đơn" });
-check("loop: nhãn riêng 'Vòng lặp vừa chạy'", m._bubble._html.indexOf("Vòng lặp vừa chạy") !== -1, m._bubble._html);
+// 2026-12-02: a finished loop or reminder folds to a strip with an icon; its kind is the strip's spoken name.
+check("a finished loop names its kind on the strip", m._bubble._html.indexOf('aria-label="Vòng lặp: Quét đơn"') !== -1, m._bubble._html);
 check("loop: nút mở trang Việc định kỳ", /data-trang="selfimprove"/.test(m._bubble._html) && m._bubble._html.indexOf("Việc định kỳ") !== -1);
 m = msgGia("x");
 V.ve(m, { kind: "reminder", status: "done", title: "Uống nước" });
-check("nhắc hẹn: nhãn 'Nhắc hẹn'", m._bubble._html.indexOf(">Nhắc hẹn<") !== -1, m._bubble._html);
+check("a finished reminder names its kind on the strip", m._bubble._html.indexOf('aria-label="Nhắc hẹn: Uống nước"') !== -1, m._bubble._html);
 m = msgGia("x");
 V.ve(m, { kind: "task", status: "done", title: "a" });
 check("việc Kanban: nút vẫn mở trang Việc", /data-trang="kanban"/.test(m._bubble._html));
