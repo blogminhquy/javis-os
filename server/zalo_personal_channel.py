@@ -2114,8 +2114,43 @@ def _bot_reaction_echo(conn_id: str, thread: str, reaction) -> Optional[str]:
     return None
 
 
-def _la_vong_anh(conn_id: str, thread: str) -> bool:
-    """One remembered image echo for this chat, used up. False when the bot sent none lately."""
+def forget_sent_images(conn_id: str, thread: str, count: int = 1) -> None:
+    """The `count` images `ghi_da_gui_anh` just remembered did not go out: drop those records again.
+
+    A record matches any image of this account in the chat (an image has no text to compare), so one left behind by a
+    failed send took the next own image within ECHO_TTL for its echo, and that image never reached the inbox (field
+    report 2026-12-02: a bill photo an agent sent with `zalo_send_image` was missing from the chat). Like
+    `forget_link_echo`, called only when the send surely failed: a send that may have reached Zalo keeps its record."""
+    khoa = (str(conn_id), str(thread))
+    ds = list(_DA_GUI_ANH.get(khoa, []))
+    if count > 0:
+        del ds[-count:]
+    if ds:
+        _DA_GUI_ANH[khoa] = ds
+    else:
+        _DA_GUI_ANH.pop(khoa, None)
+
+
+def _image_caption(ev: dict) -> str:
+    """The words sent WITH this image, "" for a bare one. javis-zalo gives a bare photo its own link as text, and
+    `chuan_hoa_tin` puts a bracketed placeholder where there is no text at all."""
+    text = str((ev or {}).get("text") or "").strip()
+    if not text or text == str(((ev or {}).get("metadata") or {}).get("image_url") or "").strip():
+        return ""
+    if re.fullmatch(r"https?://\S+", text) or (text.startswith("[") and text.endswith("]") and "\n" not in text):
+        return ""
+    return text
+
+
+def _la_vong_anh(conn_id: str, thread: str, ev: Optional[dict] = None) -> bool:
+    """One remembered image echo for this chat, used up. False when the bot sent none lately.
+
+    Never for an image that carries a caption: what remembers an image here (the bot's own images, the inbox's
+    `send_file`) sends it bare and its words as a separate message, so a captioned image of this account was sent by
+    something else (a Zalo tool, the owner's phone). Swallowed as an echo, it vanished from the inbox, since no inbox
+    row was ever written for it (field report 2026-12-02)."""
+    if ev is not None and _image_caption(ev):
+        return False
     khoa = (str(conn_id), str(thread))
     now = time.time()
     ds = [x for x in _DA_GUI_ANH.get(khoa, []) if now - x < ECHO_TTL]
@@ -2222,7 +2257,7 @@ def _own_echo(conn_id: str, ev: dict, msg: Any = None, blind: bool = True) -> bo
     thread = ev["external_chat_id"]
     if _la_tieng_vong(conn_id, thread, ev["text"]):
         _is_link_echo(conn_id, thread, ev, msg, blind=False)    # its card record too
-    elif not ((ev.get("message_type") == "image" and _la_vong_anh(conn_id, thread))
+    elif not ((ev.get("message_type") == "image" and _la_vong_anh(conn_id, thread, ev))
               or _is_link_echo(conn_id, thread, ev, msg, blind=blind)):
         return False
     attach_echo_id(conn_id, ev)
