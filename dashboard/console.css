@@ -4566,9 +4566,6 @@ button.tm-gh-st { border: 0; background: none; padding: 0; font: inherit; font-s
     padding-top: 4px; }
   .wspage.ws-mini .ws-grp-tog { justify-content: center; font-size: 0; }
   .wspage.ws-mini .ws-grp-tog svg { width: 16px; height: 16px; }
-  /* 0.191.1: the job state is one small dot on the avatar, four colours (data-st from JavisAgentJobs.statusOf). */
-  .wspage.ws-mini .ws-item-wrap[data-st]::after { content: ""; position: absolute; top: 6px; right: 10px; width: 8px;
-    height: 8px; border-radius: 50%; background: var(--st-dot); box-shadow: 0 0 0 2px var(--bg2); pointer-events: none; }
   .wspage.ws-mini .ws-more { font-size: 0; padding: 6px 0; }
   .wspage.ws-mini .ws-more::before { content: "\2022\2022\2022"; font-size: 14px; letter-spacing: 2px; }
 }
@@ -4588,11 +4585,21 @@ button.tm-gh-st { border: 0; background: none; padding: 0; font: inherit; font-s
 .ws-mini-tip-time { flex: none; font-size: 12px; color: var(--text3); }
 .ws-mini-tip-sub { margin-top: 4px; font-size: 14px; line-height: 1.4; color: var(--text2, var(--text3));
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-/* The four job state colours: dot on the avatar strip and the state line of its hover card. */
+/* The three job state colours (2026-12-02, was four with an orange "waiting"): red needs you, blue working (a queued job
+   or a chat turn running now), green finished in the last day. A job only waiting its turn gets no colour. */
 [data-st="need"] { --st-dot: var(--red); }
 [data-st="run"] { --st-dot: #3b82f6; }
-[data-st="wait"] { --st-dot: #f59e0b; }
 [data-st="done"] { --st-dot: var(--green); }
+/* 2026-12-02: the state is a ring around the avatar, in the list and in the collapsed strip, so it reads at a glance with
+   no hover. Working spins (a quarter left pale); needs you and just finished stay still. */
+.ws-item-wrap[data-st] .ws-item-ic::before { content: ""; position: absolute; inset: -4px; border-radius: 50%;
+  border: 2.5px solid var(--st-dot); pointer-events: none; }
+.ws-item-wrap[data-st="run"] .ws-item-ic::before { border-color: var(--st-dot) var(--st-dot) var(--st-dot) var(--surface-3);
+  animation: ws-st-spin 1.2s linear infinite; }
+@keyframes ws-st-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .ws-item-wrap[data-st="run"] .ws-item-ic::before { animation: none; border-color: var(--st-dot); }
+}
 .ws-mini-tip-st { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 14px; font-weight: 600;
   color: var(--text2); }
 .ws-mini-tip-st::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--st-dot); }

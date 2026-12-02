@@ -125,12 +125,19 @@
   // `can` (0.175.0, chỉ trợ lý): hàm báo mục nào đang CHỜ BẠN (có việc cần người duyệt hay trả lời). Những mục đó lên
   // một khối riêng đứng TRÊN CẢ khối ghim: chủ repo 16/10/2026 thấy thứ tự "không phù hợp chút nào", việc đang đợi mình
   // nằm lẫn giữa danh sách theo giờ chat. Mỗi mục vẫn chỉ hiện một lần.
-  function gomNhom(ds, nhomLoc, nhomTrong, can, isUnread) {
+  // `isRunning` (2026-12-02, assistants only): the ones at work right now (a job running or a chat turn being answered,
+  // blue ring) get a "Running" block right under Javis Core, above "needs you", so whoever is busy is never down the
+  // list while the owner chats.
+  function gomNhom(ds, nhomLoc, nhomTrong, can, isUnread, isRunning) {
     var ra = [];
     // Javis Core (0.185.0): its own first block, above "needs you" and the pinned ones, with no heading (the row
     // carries the System badge).
     var he = (ds || []).filter(function (x) { return x.system; });
     if (he.length) { ra.push({ he: true, nhom: "", items: he }); ds = (ds || []).filter(function (x) { return !x.system; }); }
+    if (typeof isRunning === "function") {
+      var busy = (ds || []).filter(function (x) { return isRunning(x); });
+      if (busy.length) { ra.push({ running: true, nhom: "", items: busy }); ds = (ds || []).filter(function (x) { return !isRunning(x); }); }
+    }
     if (typeof can === "function") {
       var cho = (ds || []).filter(function (x) { return can(x); });
       if (cho.length) { ra.push({ can: true, nhom: "", items: cho }); ds = (ds || []).filter(function (x) { return !can(x); }); }
@@ -1246,9 +1253,13 @@
     // 2026-11-27: unread rows form their own block right under the pinned ones, as in the history column ("Chưa đọc"),
     // so a row with a dot is never on a later page or inside a folded group.
     var isUnread = function (x) { return chuaDoc(x.slug) > 0; };
-    gomNhom(ds, laTag ? (S.nhom || "*") : S.nhom, trong, can, isUnread).forEach(function (n) {
+    var AJ = typeof window !== "undefined" ? window.JavisAgentJobs : null;
+    var isRunning = laTag && S.jc && AJ && AJ.statusOf
+      ? function (x) { return AJ.statusOf(S.jc[x.slug]) === "run"; } : null;
+    gomNhom(ds, laTag ? (S.nhom || "*") : S.nhom, trong, can, isUnread, isRunning).forEach(function (n) {
       var thu = n.theoNhom && daThu(n.nhom);
       if (n.he) { /* no heading: the System badge on the row says it */ }
+      else if (n.running) html += '<div class="ws-glabel ws-glabel-run">' + esc(t("ws.grp_running")) + '</div>';
       else if (n.can) html += '<div class="ws-glabel ws-glabel-need">' + esc(t("ws.grp_needs")) + '</div>';
       else if (n.ghim) html += '<div class="ws-glabel">' + esc(t("ws.grp_pinned")) + '</div>';
       else if (n.unread) html += '<div class="ws-glabel">' + esc(t("sess.unread")) + '</div>';
@@ -2538,6 +2549,19 @@
   function laDoiPhien(e) { return !!(e && e.detail && e.detail.reason === "open"); }
   ["javis:team-event", "javis:sessions-changed", "javis:agent-jobs-changed"].forEach(function (ev) {
     window.addEventListener(ev, function (e) { if (!laDoiPhien(e)) henDemViec(); });
+  });
+  // 2026-12-02: a chat turn starting or ending changes who wears the blue ring and sits in the "Running" block (the
+  // server counts live chat turns as `chatting`). The event also fires on every step of a turn, so only a change in the
+  // set of running chats recounts. When one ends, a second read a little later catches a turn the server was still
+  // closing at the first one.
+  var _runningKey = "";
+  window.addEventListener("javis:chat-turn", function () {
+    var R = window.JavisRunning, k = R ? Array.from(R).sort().join(",") : "";
+    if (k === _runningKey) return;
+    var ended = k.split(",").filter(Boolean).length < _runningKey.split(",").filter(Boolean).length;
+    _runningKey = k;
+    henDemViec();
+    if (ended) setTimeout(henDemViec, 3000);
   });
   // 0.205.0: a message landed somewhere, or another tab read or muted a partner: read the unread counts again.
   // 2026-11-27: a chat read (here or in another tab), marked unread, or an answer saved anywhere moves them too. A plain

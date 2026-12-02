@@ -69,8 +69,9 @@ check("hovering an avatar in the strip shows its name card, the card goes with t
   // 2026-11-13: the card goes when the rows are really replaced; a list that is the same again keeps rows and card.
   ws.includes("hienTheMini(b)") && ws.includes('b.addEventListener("mouseleave", anTheMini)')
   && /if \(host\.__wsHtml === html\) return;\n\s*anTheMini\(\);[^\n]*\n\s*host\.innerHTML = html;/.test(ws));
-check("CSS: the strip hides the words on wide screens only, keeps a dot for waiting work",
-  /@media \(min-width: 901px\) \{\n  \.wspage\.ws-mini > \.ws-left/.test(css) && css.includes(".wspage.ws-mini .ws-item-wrap[data-st]::after")
+// 2026-12-02: the strip shows the state as the same ring around the avatar as the list, no corner dot.
+check("CSS: the strip hides the words on wide screens only, keeps the state ring",
+  /@media \(min-width: 901px\) \{\n  \.wspage\.ws-mini > \.ws-left/.test(css) && css.includes(".ws-item-wrap[data-st] .ws-item-ic::before")
   && css.includes(".ws-mini-tip {"));
 check("Javis Core's Jobs tab has no Assign button and its own empty line",
   ws.includes("noAssign: !!item.system,") && aj.includes('if (ui.noAssign) return "";') && vi["ajobs.empty_core"] && en["ajobs.empty_core"]);
@@ -80,20 +81,27 @@ check("no em dash in the new text", !/[–—]/.test(vi["ajobs.empty_core"] + en
 
 // ---- 0.191.1: four-colour job state dot, solid hover card, readable dropdowns ----
 const AJ = require(path.join(root, "dashboard", "agent-jobs.js"));
-check("one state per assistant, most urgent first: red needs you or failed, blue working, orange waiting, green done",
+// 2026-12-02: three colours. Waiting in line has none; a chat turn answering now counts as working.
+check("one state per assistant, most urgent first: red needs you or failed, blue working or chatting, green done",
   AJ.statusOf({ needs_you: 1, running: 2 }) === "need" && AJ.statusOf({ failed: 1, running: 1 }) === "need"
-  && AJ.statusOf({ running: 1, waiting: 3 }) === "run" && AJ.statusOf({ waiting: 1, done: 4 }) === "wait"
+  && AJ.statusOf({ running: 1, waiting: 3 }) === "run" && AJ.statusOf({ chatting: 1 }) === "run"
+  && AJ.statusOf({ needs_you: 1, chatting: 1 }) === "need"
+  && AJ.statusOf({ waiting: 1, done: 4 }) === "done" && AJ.statusOf({ waiting: 2 }) === ""
   && AJ.statusOf({ done: 2 }) === "done" && AJ.statusOf({}) === "" && AJ.statusOf(undefined) === "");
 check("the row carries the state for the dot, the hover card says it in words",
   ws.includes("(jst ? ' data-st=\"' + jst + '\"' : \"\")") && ws.includes("stText: tt, st: st") &&
   // 0.196.0: the card is drawn by the shared helper (col-resize.js), used by the Teams page too.
   read("col-resize.js").includes('class="ws-mini-tip-st" data-st="'));
-check("CSS: the dot is 8px, each state has its colour, the card is solid",
-  /\.ws-item-wrap\[data-st\]::after \{ content: ""; position: absolute; top: 6px; right: 10px; width: 8px;/.test(css)
-  && ["need", "run", "wait", "done"].every((k) => css.includes('[data-st="' + k + '"] { --st-dot:'))
+check("CSS: a ring around the avatar, three states with a colour, no orange waiting, the card is solid",
+  /\.ws-item-wrap\[data-st\] \.ws-item-ic::before \{ content: ""; position: absolute; inset: -4px; border-radius: 50%;/.test(css)
+  && ["need", "run", "done"].every((k) => css.includes('[data-st="' + k + '"] { --st-dot:'))
+  && !css.includes('[data-st="wait"]')
   && /\.ws-mini-tip \{[^}]*background: var\(--bg2\);/.test(css));
+check("CSS: the working ring spins, and stands still for reduced motion",
+  /\.ws-item-wrap\[data-st="run"\] \.ws-item-ic::before \{[^}]*animation: ws-st-spin/.test(css)
+  && /@media \(prefers-reduced-motion: reduce\) \{\s*\.ws-item-wrap\[data-st="run"\] \.ws-item-ic::before \{ animation: none;/.test(css));
 check("every dropdown list gets a solid theme background", css.includes("select option, select optgroup { background-color: var(--bg2); color: var(--text); }"));
-const dk = ["ajobs.dot_need", "ajobs.dot_run", "ajobs.dot_wait", "ajobs.dot_done"];
+const dk = ["ajobs.dot_need", "ajobs.dot_run", "ajobs.dot_chat", "ajobs.dot_done"];
 check("state words vi/en, no em dash", dk.every((k) => vi[k] && en[k]) && !/[–—]/.test(dk.map((k) => vi[k] + en[k]).join("")));
 
 // ---- 0.192.0: paste, drop, typing strip, @all, mentions, reply quotes, pins, job rows ----

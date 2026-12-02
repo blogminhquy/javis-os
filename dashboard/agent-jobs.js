@@ -470,22 +470,23 @@
       (c.running ? '<span class="ws-jb-run">' + esc(tw("ajobs.chip_running", { n: c.running })) + "</span>" : "") + "</span>";
   }
 
-  // 0.191.1 (owner, 16/10/2026: "4 trạng thái xanh nước biển, vàng cam, xanh lá và đỏ ... giống như bên claude"): the dot on
-  // an assistant's avatar. One state, the most urgent first: red needs you (blocked, to review, or failed in the last day),
-  // blue working, orange waiting in line, green finished in the last day. Nothing at all: no dot.
+  // 0.191.1: one state per assistant, the most urgent first. 2026-12-02: three colours, drawn as a ring around the
+  // avatar: red needs you (blocked, to review, or failed in the last day), blue working (a job running, or a chat turn
+  // of this assistant running now: `chatting`), green finished in the last day. A job only waiting its turn (or a
+  // reminder waiting for its next run) gets no colour: the old orange "waiting" read as a fourth thing to learn.
   function statusOf(c) {
     if (!c) return "";
     if (c.needs_you || c.failed) return "need";
-    if (c.running) return "run";
-    if (c.waiting) return "wait";
+    if (c.running || c.chatting) return "run";
     if (c.done) return "done";
     return "";
   }
   function statusText(c) {
     var st = statusOf(c);
     if (!st) return "";
-    var n = st === "need" ? (c.needs_you || 0) + (c.failed || 0) : st === "run" ? c.running : st === "wait" ? c.waiting : c.done;
-    var key = { need: "ajobs.dot_need", run: "ajobs.dot_run", wait: "ajobs.dot_wait", done: "ajobs.dot_done" }[st];
+    if (st === "run" && !c.running) return tw("ajobs.dot_chat");
+    var n = st === "need" ? (c.needs_you || 0) + (c.failed || 0) : st === "run" ? c.running : c.done;
+    var key = { need: "ajobs.dot_need", run: "ajobs.dot_run", done: "ajobs.dot_done" }[st];
     return tw(key, { n: n || 0 });
   }
 

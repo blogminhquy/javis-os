@@ -120,9 +120,11 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Màu theo trạng thái:**
   - đỏ: cần bạn;
   - xanh dương: đang làm;
-  - cam: đang chờ;
   - xanh lá: xong;
   - vàng hổ phách: model dự phòng đang thay.
+- **Trạng thái cộng sự là vòng quanh ảnh** (02/12): chỉ 3 màu trên, đọc được ngay không cần rê chuột. Đang làm gồm cả
+  lượt chat đang trả lời, vòng xanh dương quay (đứng yên khi máy tắt hiệu ứng). Việc chỉ đang chờ tới lượt không tô màu.
+  Cộng sự đang làm lên khối "Đang chạy" ngay dưới Javis Core.
 - **Nền nhạt để tách nhóm:** trắng tinh toàn bộ thì các nhóm lẫn vào nhau (04/11).
 - **Thẻ đặc, không trong suốt** (16/10).
 - **Logo hãng là logo thật,** nền trong suốt, to bằng logo bên cạnh, nhìn rõ cả khi giao diện tối. Logo nào file gốc có nền trắng (Zalo, 30/11: logo phải đúng bản gốc, nền trắng trông thiếu chuyên nghiệp) thì cắt nền thành trong suốt và cắt sát viền (`logos/zalo-mark.png`), không đặt trên ô trắng, không vẽ tay một hình na ná.
@@ -383,6 +385,7 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 | Bảng chọn repo | chạm cả dòng để bật tắt dấu tích | **dòng đã chọn có nút X, dòng chưa chọn có dấu cộng**; viên dưới khung chat cũng có nút X (21/11) |
 | Viên việc chạy ngầm ở chat chính | viên một dòng trên khung nhập (15/10) | **dòng trạng thái trên cùng, dài hết dòng, mọi trang** (29/11) |
 | Chuông thông báo | hai tab Của tôi, Tin tức và tab Bộ lọc; "Đọc tất cả" đọc cả hai tab (0.204.0), rồi theo tab (29/11) | **một danh sách có nút lọc, "Đọc hết" theo loại đang xem** (29/11) |
+| Trạng thái cộng sự ở trang Cộng sự | chấm 4 màu (thêm cam đang chờ) chỉ ở dải ảnh thu gọn, chữ khi rê (16/10) | **vòng 3 màu quanh ảnh ở mọi chế độ, cộng sự đang chạy lên đầu danh sách** (02/12) |
 | Thanh công cụ trình sửa file | hai hàng, 28 nút, nút Lưu; điện thoại rớt thành sáu hàng | **một hàng và nút ⋯, định dạng bằng dropdown, dòng trạng thái thay nút Lưu, điện thoại có thanh định dạng trên bàn phím và nút OK** (30/11) |
 | Việc team chờ bạn trong khung chat | thẻ dài ở đầu khung chat | **viên thuốc một dòng trên khung nhập** như việc nền ở chat chính, tự ẩn khi bạn đã nhắn sau lúc việc dừng (17/11) |
 
