@@ -14897,8 +14897,9 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         # An interactive step whose agent pins no model runs on the owner's MAIN model, like a chat turn
         # (owner report 2026-11-06, PR #1125): before this it always fell back to Claude, whatever brain was picked
         # on the Models page. A pinned agent keeps its pin; the gated background run (tools is not None) stays on
-        # Claude Code by design, see the comment further down, with one exception since 2026-11-12: an agent set to
-        # ChatGPT runs on Codex under the step's own tool list (the branch right below).
+        # Claude Code by design, see the comment further down, with two exceptions: an agent set to ChatGPT runs on
+        # Codex under the step's own tool list (2026-11-12, the branch right below), one set to Ollama on Ollama under
+        # that list (issue #1955, `_gated_ollama_step`).
         from_main = False
         if tools is None and not str(model or "").strip() and not str(provider or "").strip():
             main_spec = _effective_main(cfgmod.read_settings())
@@ -14953,6 +14954,8 @@ def _workflow_agent_helpers(brain, tools, mode=None):
             cc.extra_config.append('service_tier="default"')
             _apply_step_reasoning(cc, reasoning, codex=True)
             return _step_engine(cc, "openai-oauth")   # the ChatGPT account with quota, the next one when it runs out
+        if prov in ("ollama", "ollama-local") and tools is not None:
+            return _gated_ollama_step(prov, model, sysprompt, list(tools) + _step_grant(extra_tools)[0], reasoning)
         allowed, natives = (_step_grant(extra_tools) if tools is not None else ([], []))
         gated_tools = (list(tools) + allowed) if tools is not None else None
         c = claude_engine(system_prompt=sysprompt, cwd=vault_root, tag="workflow",
@@ -14990,8 +14993,9 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         # allowed_tools + disallowed_tools của chính CLI đó, engine nhà khác lấy tool từ hub
         # nên không mang theo được rào ấy. Đây là hành vi đã hứa trong docs/07, không phải
         # bỏ sót - đổi nó là nới quyền cho việc chạy nền mà không ai yêu cầu.
-        # Since 2026-11-12 ChatGPT is the one exception (branch at the top of this function): its rail is the hub
-        # allowlist plus the read-only Codex sandbox. Every other provider still runs gated steps on Claude Code.
+        # Since 2026-11-12 ChatGPT is an exception (branch at the top of this function): its rail is the hub allowlist
+        # plus the read-only Codex sandbox. Ollama is the other one (issue #1955): the hub allowlist and no terminal.
+        # Every other provider still runs gated steps on Claude Code.
         if tools is None and prov not in ("anthropic-cli", "openai-oauth"):
             # Nhà khác Claude/Codex: mượn ĐÚNG bộ dựng engine của việc nền thay vì viết bản
             # thứ hai - aux_engine.swap lo cả key, khả dụng, tool qua hub và chuỗi dự phòng
@@ -15009,6 +15013,26 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         # Claude Code runs this step (the agent's own choice, a gated background run, or a card that could not be
         # built): on the Claude account that has quota. Only the account moves, never the provider.
         return _step_engine(c, "anthropic-cli")
+
+    def _gated_ollama_step(prov, model, sysprompt, granted, reasoning):
+        """Issue #1955: a gated background step of an agent set to Ollama (local or cloud) runs on Ollama, not silently on
+        Claude Code. The rail moves with it, as on the ChatGPT branch: the hub answers only the step's own tools
+        (`workflow_codex.hub_allowlist`, Read -> javis_read_file...) at the run's level, there is no terminal, and there is
+        no fallback chain: Ollama down or unreachable makes the step fail with its own error. A grant the list cannot
+        express refuses the step instead of widening it."""
+        import workflow_codex
+        oe = aux_engine._ApiAuxEngine(prov, str(model or ""), system_prompt=sysprompt, vault_root=vault_root,
+                                      mode=gated_mode, tag="workflow",
+                                      reasoning=reasoning if reasoning in engine.REASONING_LEVELS else "off",
+                                      terminal=False)
+        try:
+            oe.tool_allowlist = workflow_codex.hub_allowlist(granted)
+        except ValueError as e:
+            oe.tool_allowlist = []
+            oe.refuse = localefmt.chu(f"Bước này chạy Ollama nhưng xin một công cụ Ollama không dùng được an toàn ({e}).",
+                                      f"This step runs on Ollama but asks for a tool Ollama cannot use safely ({e}).")
+        oe.max_wall_s = aux_engine.bg_max_wall_s()
+        return oe
 
     def _agent_sysprompt(aslug, surface=None, agent_key=None, session_created_at=None, skill_served=False):
         """`surface` (dm, team, kanban, workflow): where this prompt runs, known by the host. Only with it can an
