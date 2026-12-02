@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import threading
 import time
 import urllib.error
@@ -68,10 +69,42 @@ def model_name(model) -> str:
 
 # ---------------------------------------------------------------- settings
 def gateway_config_path() -> Path:
-    """The gateway's own config.json (it holds admin_key). Same folder the gateway picks: %APPDATA% on Windows,
-    $XDG_CONFIG_HOME or ~/.config elsewhere; MUSE_GATEWAY_CONFIG overrides."""
-    root = os.getenv("APPDATA") or os.getenv("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(os.getenv("MUSE_GATEWAY_CONFIG") or Path(root) / "MuseGateway" / "config.json")
+    """The gateway's own config.json (admin_key, host, port). The same folder the gateway picks (Go's os.UserConfigDir):
+    %APPDATA% on Windows, ~/Library/Application Support on macOS, $XDG_CONFIG_HOME or ~/.config elsewhere. Before
+    2026-12-02 a Mac was looked up under ~/.config, where the gateway never writes (issue 1960). MUSE_GATEWAY_CONFIG
+    names the file, MUSE_DATA_DIR the gateway's data folder (the gateway reads the same variable)."""
+    if os.getenv("MUSE_GATEWAY_CONFIG"):
+        return Path(os.getenv("MUSE_GATEWAY_CONFIG"))
+    if os.getenv("MUSE_DATA_DIR"):
+        return Path(os.getenv("MUSE_DATA_DIR")) / "config.json"
+    if sys.platform == "win32":
+        root = os.getenv("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    elif sys.platform == "darwin":
+        root = str(Path.home() / "Library" / "Application Support")
+    else:
+        root = os.getenv("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(root) / "MuseGateway" / "config.json"
+
+
+_HOST_RE = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
+
+
+def _config_base() -> str:
+    """The address the gateway on this machine listens on, from its config.json: `muse serve --port 8090` saves the new
+    port there, so a gateway moved off a busy 8080 is found without typing its address (issue 1960). "" when unknown."""
+    try:
+        c = json.loads(gateway_config_path().read_text(encoding="utf-8"))
+        port = int(c.get("port") or 0)
+        host = str(c.get("host") or "").strip()
+    except (OSError, ValueError, TypeError, AttributeError):
+        return ""
+    if not 0 < port < 65536:
+        return ""
+    if host in ("", "0.0.0.0", "::"):
+        host = "127.0.0.1"   # listening everywhere: this machine reaches it on loopback (the gateway's own LocalURL)
+    if not _HOST_RE.match(host):
+        return ""
+    return f"http://{host}:{port}"
 
 
 def clean_base(url: str) -> str:
@@ -88,9 +121,10 @@ def clean_base(url: str) -> str:
 
 
 def base(mcfg: dict) -> str:
-    """Gateway address: saved on the Models page, else MUSE_GATEWAY_URL, else 127.0.0.1:8080."""
+    """Gateway address: saved on the Models page, else MUSE_GATEWAY_URL, else the address in the gateway's config.json
+    on this machine, else 127.0.0.1:8080."""
     return (str((mcfg or {}).get("muse_base") or "").strip() or os.getenv("MUSE_GATEWAY_URL", "").strip()
-            or DEFAULT_BASE).rstrip("/")
+            or _config_base() or DEFAULT_BASE).rstrip("/")
 
 
 def chat_url(mcfg: dict) -> str:

@@ -68,6 +68,7 @@ CAP = [
     ("docs/29-slack-whatsapp.md", "docs/en/29-slack-whatsapp.md"),
     ("docs/34-github-trong-chat.md", "docs/en/34-github-in-chat.md"),
     ("docs/31-messenger-tung-buoc.md", "docs/en/31-messenger-step-by-step.md"),
+    ("docs/37-muse.md", "docs/en/37-muse.md"),
 ]
 
 # ============================================================

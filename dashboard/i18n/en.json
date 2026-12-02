@@ -778,6 +778,7 @@
   "models.muse_need_cookie": "Paste the cookie of a Muse account.",
   "models.muse_testing": "Testing the account, this can take up to a minute...",
   "models.muse_add_note": "One cookie per account. The cookie goes straight to Muse Gateway.",
+  "models.muse_guide": "Muse guide",
   "models.muse_gw_t": "Muse Gateway",
   "models.muse_recookie": "Paste a new cookie",
   "models.muse_recookie_d": "When the account's session ran out",

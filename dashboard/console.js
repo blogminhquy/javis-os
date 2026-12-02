@@ -3952,6 +3952,11 @@
     // Muse (owner 26/11/2026): accounts are pasted cookies kept by Muse Gateway (server/muse.py); no Effort. Extra
     // model names go in the gateway sheet. Not connected: name, cookie, Connect, help and gateway folded.
     const MUSE_IC = { ready: "circle-check", rest: "circle-alert", off: "pause" };
+    // The Muse guide (docs/37-muse.md, issue #1960): both routes, where the gateway is looked for, a busy port 8080.
+    // Vietnamese UI opens the Vietnamese page, every other language the English one.
+    const museGuide = () => `<a class="prov-doc" href="https://git.javisos.com/javis-os/blob/docs/${
+      (window.JavisI18n && window.JavisI18n.lang() === "vi") ? "" : "en/"}37-muse.md" target="_blank" rel="noopener">${
+      ic("book-open")}${esc(t("models.muse_guide"))} ↗</a>`;
     const museRows = (list) => list.map(a => {
       const cls = !a.enabled ? "off" : (a.error && !a.online) ? "rest" : "ready";
       const st = cls === "off" ? t("models.acct_off") : cls === "rest" ? t("models.muse_acct_err") : t("models.acct_ready");
@@ -3979,7 +3984,8 @@
             <input class="js-input" data-muse-f="base" inputmode="url" autocomplete="off" spellcheck="false" placeholder="${esc(t("models.muse_base_ph"))}" value="${esc(p.muse_base || "")}">
             <input class="js-input" data-muse-f="key" type="password" autocomplete="off" placeholder="${esc(t(mu.key_from === "page" ? "models.muse_key_keep" : "models.muse_key_ph"))}">
             <div class="gcard-meta">${esc(t("models.muse_gw_note"))}</div>
-          </div></details>`;
+          </div></details>
+        ${museGuide()}`;
     const museCard = (p, ord) => {
       const mu = p.muse || {};
       const on = !!p.configured;
@@ -3989,8 +3995,8 @@
         : t("models.st_not_connected");
       return `${cardOpen(p, ord)}
           ${provHead(p, on, "", st, true, ord)}
-          ${infoBody(esc(t("models.muse_note")))}
-          ${mu.ok === false ? `<div class="prov-note warn"><div>${WARN_ICON} <b>${esc(t("models.muse_gw_down"))}</b></div><div>${esc(mu.error || "")}</div></div>` : ""}
+          ${infoBody(esc(t("models.muse_note")) + " " + museGuide())}
+          ${mu.ok === false ? `<div class="prov-note warn"><div>${WARN_ICON} <b>${esc(t("models.muse_gw_down"))}</b></div><div>${esc(mu.error || "")}</div><div>${museGuide()}</div></div>` : ""}
           ${on && ord && list.length ? `<ol class="ord-accts" data-p="muse">${museRows(list)}</ol>` : ""}
           ${ordActs(p, ord, { add: on && ord ? "muse" : "" })}
           ${on && ord ? "" : museForm(p, mu)}

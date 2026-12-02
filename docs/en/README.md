@@ -57,6 +57,7 @@ The dashboard's navigation rail groups **19 pages** into **5 groups**: Brain · 
 
 ### Accounts, branding, configuration (the System group)
 - [10 - Models and engines](10-models-and-engines.md) - switching the brain between Claude Code, ChatGPT/Codex, Antigravity CLI, OpenRouter, OpenAI, Gemini, Anthropic, Groq and Ollama without losing capability; thinking levels, the background work model.
+  - [37 - Muse (Meta's AI)](37-muse.md) - using Muse with a Meta API key (recommended) or an account cookie through Muse Gateway (beta).
 - [14 - Security and accounts](14-security-and-accounts.md) - forced login, passwords, rate limiting, secret-key encryption.
 - [15 - Branding and custom domains](15-branding-and-domains.md) - changing the logo and avatar, pointing a domain and enabling HTTPS.
 - [16 - .env configuration](16-env-configuration.md) - a reference for every environment variable.

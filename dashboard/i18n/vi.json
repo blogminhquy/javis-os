@@ -778,6 +778,7 @@
   "models.muse_need_cookie": "Dán cookie của một tài khoản Muse.",
   "models.muse_testing": "Đang thử tài khoản, có thể mất tới 1 phút...",
   "models.muse_add_note": "Mỗi tài khoản một cookie. Cookie đi thẳng vào Muse Gateway.",
+  "models.muse_guide": "Hướng dẫn dùng Muse",
   "models.muse_gw_t": "Muse Gateway",
   "models.muse_recookie": "Dán cookie mới",
   "models.muse_recookie_d": "Khi tài khoản báo hết phiên",

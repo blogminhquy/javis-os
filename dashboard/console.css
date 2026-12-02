@@ -413,6 +413,9 @@ button.ord-mi:hover, button.ord-mi:focus-visible { background: var(--bg3); }
 .muse-steps li { margin: 2px 0; }
 .muse-gw { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .muse-gw .js-input { font-size: 16px; }
+.prov-doc { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--link-ink); text-decoration: none; }
+.prov-doc:hover { text-decoration: underline; }
+.prov-doc .ic { width: 18px; height: 18px; flex: none; }
 .js-input.need:placeholder-shown { border-color: var(--red); box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 20%, transparent); }
 /* Claude sign-in code (0.308.0): the box takes the row, at least 240px before the button wraps under it on a phone;
    16px so iOS does not zoom in, monospace so a mistyped character is easy to spot. */
