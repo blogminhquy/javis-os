@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.20] - 2026-12-03
+### Sửa lỗi
+- **Link cài Hostinger chuyển về GitHub.** Ô "Compose từ URL" của Hostinger không nhận link git.javisos.com, nên tài liệu cài đặt (README, DEPLOY, QUICKSTART và các bản dịch) nay dùng link GitHub: https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
+
 ## [0.686.19] - 2026-12-03
 ### Cải thiện
 - **Hướng dẫn dùng Muse.** Trang mới giải thích hai cách dùng Muse trong Javis: API key chính thức của Meta qua thẻ OpenAI Compatible (khuyên dùng), hoặc cookie tài khoản Muse qua Muse Gateway (bản beta). Thẻ Muse trên trang Models có link "Hướng dẫn dùng Muse" ngay dưới ô cookie, trong cảnh báo khi không nối được gateway và trong nút (i).
