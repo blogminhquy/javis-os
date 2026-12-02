@@ -254,8 +254,10 @@ def main_test(mp, tmp):
     check("lượt không đổi đường thì nhả các khung đã giữ", "await ws.flush()" in dt)
     tg = src[src.index("async def _tg_answer(text"):src.index("async def _tg_answer_engine(")]
     # 2026-11-12: the loop also hops on a lost sign-in (tests/python/test_signin_loss_route.py), where a bot hops too.
-    check("Telegram: bot chuyên trách không đổi đường khi hết lượt, đã gọi công cụ thì không ai đổi đường",
-          "if not bot and _tg_quota_out(" in tg and "not _hop_acted[0] and len(_tried) < REROUTE_MAX_HOPS" in tg)
+    # Issue #1996: a customer bot hops on quota only with its own switch on (tests/python/test_bot_quota_fallback.py).
+    check("Telegram: bot chuyên trách chỉ đổi đường khi hết lượt nếu bật công tắc, đã gọi công cụ thì không ai đổi đường",
+          "if (not bot or chatbot_store.quota_fallback_on(bot)) and _tg_quota_out(" in tg
+          and "not _hop_acted[0] and len(_tried) < REROUTE_MAX_HOPS" in tg)
 
 
 def test_chat_doi_duong(monkeypatch, tmp_path):

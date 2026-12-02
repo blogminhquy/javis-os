@@ -1670,6 +1670,8 @@
   "cb.hint_quiet_wait": "Customers often send one thought as several messages, or tap a few quick replies. The bot waits until the private chat has been quiet this many seconds, then answers everything at once. Blank means 5 seconds, 0 answers each message at once. Works on every channel; groups and comments under posts are answered at once as before.",
   "cb.quiet_wait_sai": "The wait for the customer must be a whole number from 0 to 60, or blank.",
   "cb.hint_esc_private": "When a customer asks privately something the bot is not sure of (a discount, a question the documents do not cover), the bot does not guess: it stays quiet and tells you in the bell. Clicking the notice opens that customer's chat so you can answer yourself. Works on every channel, Messenger and Zalo OA included.",
+  "cb.quota_fallback": "Model out of quota: answer on the next model",
+  "cb.hint_quota_fallback": "When the bot's model is out of quota (the plan or key ran out), the bot answers the customer on the next model of the Models page's order, keeping its Agent and access level. A turn that already used a tool is not run again, so nothing is done twice. Off: the bot keeps its own model and reports the error as before.",
   "cb.ph_bell_gap": "Default 10",
   "cb.hint_bell_gap": "When the bot leaves a hard message to you, Javis rings the bell at once. If the customer sends more hard messages within this time, none is lost: when it ends, Javis rings once with how many there were and the latest one. If you already answered the customer by then, it does not ring. Blank means 10 minutes, 0 rings every time.",
   "cb.bell_gap_sai": "Bell minutes must be a whole number from 0 to 240.",

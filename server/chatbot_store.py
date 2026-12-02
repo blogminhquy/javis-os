@@ -593,6 +593,13 @@ def clean_escalate_private(v: Any):
     return clean_bat(v)
 
 
+def quota_fallback_on(bot: dict) -> bool:
+    """Issue #1996: when the bot's model is out of quota, answer on the next model of the Models page's order. Off unless
+    the owner switched it on for this bot: another model may cost more or answer in another tone. The bot keeps its
+    Agent and its access level; a turn that already ran a tool is never answered a second time."""
+    return bool((bot or {}).get("quota_fallback"))
+
+
 def group_typing_on(cfg: dict) -> bool:
     """Personal Zalo: show "đang soạn tin" in groups once the bot has decided to answer (09/11/2026). On when the
     owner never set it, so existing bots get it without a visit to the form."""
@@ -1123,6 +1130,8 @@ def create_bot(data: dict) -> tuple[Optional[str], str]:
             "group_typing": group_typing_on(data),
             # Hard question in a private chat: stay quiet and ring the owner (issue #1864). None = old rule.
             "escalate_private": clean_escalate_private(data.get("escalate_private")),
+            # Out of quota: answer on the next model of the Models order (issue #1996). Default off.
+            "quota_fallback": clean_bat(data.get("quota_fallback")),
             # Seconds to wait for a customer to finish typing in a private chat, every channel (issue #1873).
             "quiet_wait_s": clean_quiet_wait(data.get("quiet_wait_s")),
             # Zalo chat labels the bot stays out of (0.281.0, personal Zalo only), e.g. family and friends.
@@ -1171,7 +1180,7 @@ _PATCHABLE = ("name", "icon", "groups", "people", "audience", "reply_when", "han
               "agent_slug", "agent_brain", "brain", "bot_username", "token", "enabled",
               "nguon_tra_loi", "muc_quyen", "ngon_ngu", "account_ids", "reply_policy", "gio_truc",
               "nhuong_tay_phut", "ngoai_le", "nhan_ket_ban", "skip_labels", "blocked",
-              "group_typing", "bell_gap_min", "escalate_private", "quiet_wait_s")
+              "group_typing", "bell_gap_min", "escalate_private", "quiet_wait_s", "quota_fallback")
 # `channel` CỐ Ý đứng ngoài danh sách trắng. Đổi kênh của một bot đã tạo là đổi sang một CON
 # BOT KHÁC: token khác, danh tính khác, khách khác, và cả đống id nhóm đang lưu lập tức vô
 # nghĩa. Cho sửa tại chỗ thì bản ghi còn nguyên tên và lịch sử của con cũ trong khi nó đã là
@@ -1290,6 +1299,8 @@ def update_bot(bot_id: str, patch: dict) -> tuple[bool, str]:
                     b["group_typing"] = group_typing_on({"group_typing": v})
                 elif k == "escalate_private":
                     b["escalate_private"] = clean_escalate_private(v)
+                elif k == "quota_fallback":
+                    b["quota_fallback"] = clean_bat(v)
                 elif k == "quiet_wait_s":
                     # Blank clears it (the default); an unreadable value keeps the old one, like bell_gap_min.
                     if str(v if v is not None else "").strip() == "":

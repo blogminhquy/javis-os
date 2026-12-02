@@ -29042,14 +29042,17 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
             store=store, conv_sid=conv_sid, channel=channel, bot=bot, agent=agent)
         out = _tg_signin_answer(out, prov, bot=bot, acted=_hop_acted[0])
         # 0.354.0 (spec 6.4): out of quota before any tool ran -> the same message again on the next route, with
-        # one progress line saying why. Customer bots keep their own model and never hop on quota.
+        # one progress line saying why. A customer bot hops on quota only when the owner switched that on for it
+        # (issue #1996, `quota_fallback`): same bot record, so its Agent and access level go along; a tool call already
+        # made (`_hop_acted`) still stops the hop, so nothing runs twice.
         # 2026-11-12: a plan that lost its SIGN-IN hops too, and here a customer bot hops as well: its agent's model
         # cannot answer anyone until the owner signs in again, and `_chat_provider_bot` sends the bot's next turns to
         # the main route anyway once the card is marked. The customer never sees the routing line.
         _tried = []
         while isinstance(out, str) and not _hop_acted[0] and len(_tried) < REROUTE_MAX_HOPS:
             _acc = _tg_turn_account(sess, prov)
-            if not bot and _tg_quota_out(out, prov, kind, api_key, mcfg, account=_acc):
+            if (not bot or chatbot_store.quota_fallback_on(bot)) and _tg_quota_out(out, prov, kind, api_key, mcfg,
+                                                                                  account=_acc):
                 _why = "quota"
             elif _tg_signin_out(out, prov, account=_acc):
                 _why = "signin"
@@ -33015,7 +33018,7 @@ async def chatbots_create(name: str = Form(...), agent_slug: str = Form(...),
                           nhan_ket_ban: str = Form(""), skip_labels: str = Form(""),
                           group_typing: str = Form(""), bell_gap_min: str = Form(""),
                           escalate_private: str = Form(""),
-                          quiet_wait_s: str = Form("")):
+                          quiet_wait_s: str = Form(""), quota_fallback: str = Form("")):
     # Bot sống TRONG một brain: Agent nó dùng và tài liệu nó đọc là cùng một chỗ. Nhận cả hai
     # tên tham số và tự bù cho nhau, nên người gọi chỉ cần gửi một cái.
     br = (brain or agent_brain or "").strip()
@@ -33063,6 +33066,8 @@ async def chatbots_create(name: str = Form(...), agent_slug: str = Form(...),
         "escalate_private": escalate_private,
         # Seconds to wait for a customer to finish typing in a private chat, every channel (issue #1873): blank = 5.
         "quiet_wait_s": quiet_wait_s,
+        # Out of quota: answer on the next model of the Models order (issue #1996): "1" / "0", blank = off.
+        "quota_fallback": quota_fallback,
     })
     if err:
         return JSONResponse({"ok": False, "error": err}, status_code=400)
