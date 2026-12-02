@@ -57,6 +57,12 @@ def _dia_chi_cam(ip: str) -> bool:
     return not addr.is_global
 
 
+def _with_status(e, status: int, had_token: bool):
+    """Attach the HTTP status and whether a token rode along, so `tai` can decide to ask again without it."""
+    e.status, e.had_token = status, had_token
+    return e
+
+
 def kiem_dia_chi(url: str) -> str:
     """Kiểm một URL trước khi gọi. Trả về host đã phân giải được, hoặc ném LoiTai.
 
@@ -86,7 +92,39 @@ def kiem_dia_chi(url: str) -> str:
     return p.hostname
 
 
+_AUTH_HEADERS = ("Authorization", "PRIVATE-TOKEN")
+
+# The store is public: a 401, 403 or 404 that came back while a saved token rode along is most often the token itself
+# (GitHub answers a stale or revoked token with 404, as if the file did not exist), so the same address is asked once
+# more without it. Reports of 2026-12-02: "Không tìm thấy tệp ở địa chỉ này (404)" when installing from the store.
+_RETRY_WITHOUT_TOKEN = (401, 403, 404)
+
+# The two homes of the official store, same files: git.javisos.com (Cloudflare, which reads GitHub, GitLab and R2) and
+# GitHub itself. A download that fails on one is asked from the other; the fingerprint check after it still applies.
+_STORE_HOMES = ("https://git.javisos.com/javis-store/raw/",
+                "https://raw.githubusercontent.com/blogminhquy/javis-store/main/")
+
+
+def store_alternates(url: str) -> list:
+    """The same store file at the other home of the official store, or [] for any other address."""
+    u = str(url or "")
+    for i, home in enumerate(_STORE_HOMES):
+        if u.startswith(home):
+            return [_STORE_HOMES[1 - i] + u[len(home):]]
+    return []
+
+
 async def tai(url: str, *, header: dict = None, tran: int = MAX_TAI) -> bytes:
+    """Tải nội dung một URL; gặp 401/403/404 khi có gửi kèm token thì hỏi lại một lần không kèm token."""
+    try:
+        return await _fetch_once(url, header=header, tran=tran, token=True)
+    except LoiTai as e:
+        if getattr(e, "status", None) in _RETRY_WITHOUT_TOKEN and getattr(e, "had_token", False):
+            return await _fetch_once(url, header=header, tran=tran, token=False)
+        raise
+
+
+async def _fetch_once(url: str, *, header: dict = None, tran: int = MAX_TAI, token: bool = True) -> bytes:
     """Tải nội dung một URL. Đi từng chặng chuyển hướng một, kiểm lại địa chỉ ở mỗi chặng.
 
     KHÔNG dùng `follow_redirects` của thư viện: để nó tự đi là mất quyền kiểm tra giữa chừng,
@@ -96,7 +134,9 @@ async def tai(url: str, *, header: dict = None, tran: int = MAX_TAI) -> bytes:
     import httpx
 
     hien = str(url or "").strip()
-    hd = {"User-Agent": "Javis-OS pack fetcher", **header_xac_thuc(hien), **(header or {})}
+    hd = {"User-Agent": "Javis-OS pack fetcher", **(header_xac_thuc(hien) if token else {}), **(header or {})}
+    if not token:
+        hd = {k: v for k, v in hd.items() if k not in _AUTH_HEADERS}
     async with httpx.AsyncClient(follow_redirects=False,
                                  timeout=httpx.Timeout(TIMEOUT_TONG, connect=TIMEOUT_KET_NOI)) as cl:
         for _ in range(MAX_CHUYEN_HUONG + 1):
@@ -116,13 +156,17 @@ async def tai(url: str, *, header: dict = None, tran: int = MAX_TAI) -> bytes:
                             # chuyển hướng do bên kia điều khiển là token đi theo.
                             hd = {k: v for k, v in hd.items()
                                   if k not in ("Authorization", "PRIVATE-TOKEN")}
-                            hd.update(header_xac_thuc(hien))
+                            if token:
+                                hd.update(header_xac_thuc(hien))
                         continue
+                    had_token = any(k in hd for k in _AUTH_HEADERS)
                     if r.status_code == 404:
-                        raise LoiTai(localefmt.chu("Không tìm thấy tệp ở địa chỉ này (404)", "No file found at this address (404)"))
+                        raise _with_status(LoiTai(localefmt.chu("Không tìm thấy tệp ở địa chỉ này (404)",
+                                                           "No file found at this address (404)")), 404, had_token)
                     if r.status_code in (401, 403):
-                        raise LoiTai(localefmt.chu("Không có quyền tải tệp này (%d)",
-                                                  "No permission to download this file (%d)") % r.status_code)
+                        raise _with_status(LoiTai(localefmt.chu("Không có quyền tải tệp này (%d)",
+                                                           "No permission to download this file (%d)") % r.status_code),
+                                      r.status_code, had_token)
                     if r.status_code >= 400:
                         raise LoiTai(localefmt.chu(f"Máy chủ trả lỗi {r.status_code}", f"The server returned error {r.status_code}"))
                     # Trần áp theo BYTE THẬT NHẬN ĐƯỢC, không tin Content-Length: header đó do

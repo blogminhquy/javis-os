@@ -396,9 +396,22 @@ def _make_router() -> APIRouter:
         d = await request.json()
         try:
             url = packs_fetch.url_zip_github(str(d.get("url") or ""))
-            du_lieu = await packs_fetch.tai(url)
         except packs_fetch.LoiTai as e:
             return JSONResponse({"ok": False, "stage": "download", "error": str(e)},
+                                status_code=400)
+        # The official store lives at two homes (git.javisos.com and GitHub): a download that fails on one is asked from
+        # the other, and the fingerprint check below still decides whether the bytes are the ones the store published.
+        first_error = None
+        for candidate in [url] + packs_fetch.store_alternates(url):
+            try:
+                du_lieu = await packs_fetch.tai(candidate)
+                url = candidate
+                first_error = None
+                break
+            except packs_fetch.LoiTai as e:
+                first_error = first_error or e
+        if first_error is not None:
+            return JSONResponse({"ok": False, "stage": "download", "error": str(first_error)},
                                 status_code=400)
         r = pack_install.soi(du_lieu, url.rsplit("/", 1)[-1] or "goi.zip")
         # Kho khai sẵn dấu vân tay thì đối chiếu NGAY: một tệp khác cái kho nói là dấu hiệu
