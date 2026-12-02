@@ -979,6 +979,15 @@ def _project_learned_block(project_id: str) -> str:
         return ""
 
 
+def _same_project_brain(brain, root: str) -> bool:
+    """Whether a stored brain name is the brain at `root` (issue #2045, project_match). A brain whose folder is gone
+    belongs to no one."""
+    try:
+        return _project_brain_root(str(brain or "brain")) == root
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _project_brain_root(brain: str) -> str:
     """Canonical root of the brain a project (or a tool call) names, for telling whose project it is. Raises when the
     folder is gone: `_brain_root` then falls back to the default brain, which is right for reading a file and wrong
@@ -8549,6 +8558,9 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
         # The tool trail under answers on Telegram, Zalo and the other owner chat channels (issue #1893).
         if "tool_trace" in patch:
             cfg.setdefault("chat", {})["tool_trace"] = bool(patch["tool_trace"])
+        # Issue #2045: chats put in the project they clearly belong to, by themselves (project_match). Default off.
+        if "auto_project" in patch:
+            cfg.setdefault("chat", {})["auto_project"] = bool(patch["auto_project"])
     elif section == "general":
         if "workspace_name" in patch:
             cfg["workspace_name"] = patch["workspace_name"] or "Javis OS"
@@ -14897,8 +14909,9 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         # An interactive step whose agent pins no model runs on the owner's MAIN model, like a chat turn
         # (owner report 2026-11-06, PR #1125): before this it always fell back to Claude, whatever brain was picked
         # on the Models page. A pinned agent keeps its pin; the gated background run (tools is not None) stays on
-        # Claude Code by design, see the comment further down, with one exception since 2026-11-12: an agent set to
-        # ChatGPT runs on Codex under the step's own tool list (the branch right below).
+        # Claude Code by design, see the comment further down, with two exceptions: an agent set to ChatGPT runs on
+        # Codex under the step's own tool list (2026-11-12, the branch right below), one set to Ollama on Ollama under
+        # that list (issue #1955, `_gated_ollama_step`).
         from_main = False
         if tools is None and not str(model or "").strip() and not str(provider or "").strip():
             main_spec = _effective_main(cfgmod.read_settings())
@@ -14953,6 +14966,8 @@ def _workflow_agent_helpers(brain, tools, mode=None):
             cc.extra_config.append('service_tier="default"')
             _apply_step_reasoning(cc, reasoning, codex=True)
             return _step_engine(cc, "openai-oauth")   # the ChatGPT account with quota, the next one when it runs out
+        if prov in ("ollama", "ollama-local") and tools is not None:
+            return _gated_ollama_step(prov, model, sysprompt, list(tools) + _step_grant(extra_tools)[0], reasoning)
         allowed, natives = (_step_grant(extra_tools) if tools is not None else ([], []))
         gated_tools = (list(tools) + allowed) if tools is not None else None
         c = claude_engine(system_prompt=sysprompt, cwd=vault_root, tag="workflow",
@@ -14990,8 +15005,9 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         # allowed_tools + disallowed_tools của chính CLI đó, engine nhà khác lấy tool từ hub
         # nên không mang theo được rào ấy. Đây là hành vi đã hứa trong docs/07, không phải
         # bỏ sót - đổi nó là nới quyền cho việc chạy nền mà không ai yêu cầu.
-        # Since 2026-11-12 ChatGPT is the one exception (branch at the top of this function): its rail is the hub
-        # allowlist plus the read-only Codex sandbox. Every other provider still runs gated steps on Claude Code.
+        # Since 2026-11-12 ChatGPT is an exception (branch at the top of this function): its rail is the hub allowlist
+        # plus the read-only Codex sandbox. Ollama is the other one (issue #1955): the hub allowlist and no terminal.
+        # Every other provider still runs gated steps on Claude Code.
         if tools is None and prov not in ("anthropic-cli", "openai-oauth"):
             # Nhà khác Claude/Codex: mượn ĐÚNG bộ dựng engine của việc nền thay vì viết bản
             # thứ hai - aux_engine.swap lo cả key, khả dụng, tool qua hub và chuỗi dự phòng
@@ -15009,6 +15025,26 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         # Claude Code runs this step (the agent's own choice, a gated background run, or a card that could not be
         # built): on the Claude account that has quota. Only the account moves, never the provider.
         return _step_engine(c, "anthropic-cli")
+
+    def _gated_ollama_step(prov, model, sysprompt, granted, reasoning):
+        """Issue #1955: a gated background step of an agent set to Ollama (local or cloud) runs on Ollama, not silently on
+        Claude Code. The rail moves with it, as on the ChatGPT branch: the hub answers only the step's own tools
+        (`workflow_codex.hub_allowlist`, Read -> javis_read_file...) at the run's level, there is no terminal, and there is
+        no fallback chain: Ollama down or unreachable makes the step fail with its own error. A grant the list cannot
+        express refuses the step instead of widening it."""
+        import workflow_codex
+        oe = aux_engine._ApiAuxEngine(prov, str(model or ""), system_prompt=sysprompt, vault_root=vault_root,
+                                      mode=gated_mode, tag="workflow",
+                                      reasoning=reasoning if reasoning in engine.REASONING_LEVELS else "off",
+                                      terminal=False)
+        try:
+            oe.tool_allowlist = workflow_codex.hub_allowlist(granted)
+        except ValueError as e:
+            oe.tool_allowlist = []
+            oe.refuse = localefmt.chu(f"Bước này chạy Ollama nhưng xin một công cụ Ollama không dùng được an toàn ({e}).",
+                                      f"This step runs on Ollama but asks for a tool Ollama cannot use safely ({e}).")
+        oe.max_wall_s = aux_engine.bg_max_wall_s()
+        return oe
 
     def _agent_sysprompt(aslug, surface=None, agent_key=None, session_created_at=None, skill_served=False):
         """`surface` (dm, team, kanban, workflow): where this prompt runs, known by the host. Only with it can an
@@ -24037,6 +24073,17 @@ async def _chat_socket(ws):
                                            nho=change_receipt.receipt_block(_doi, _brain_key(brain)))
                 except Exception as _e:  # noqa: BLE001
                     print(f"[change receipt] {type(_e).__name__}: {_e}", file=sys.stderr)
+                try:
+                    # Issue #2045: with "Tự xếp chat vào dự án" on, a chat in no project is put in the project it
+                    # clearly belongs to (one line with Undo), or gets one "may belong to" line with a button.
+                    import project_match
+                    _pm = await asyncio.to_thread(project_match.after_turn, store, _project_brain_root(brain),
+                                                  _same_project_brain, conv_sid)
+                    if _pm:
+                        await push_to_chat(conv_sid, project_match.receipt_text(_pm),
+                                           nho=project_match.receipt_block(_pm, _brain_key(brain)))
+                except Exception as _e:  # noqa: BLE001
+                    print(f"[project match] {type(_e).__name__}: {_e}", file=sys.stderr)
                 # Engine bỏ lại lệnh chạy ngầm (render, build...) → Javis nhận theo dõi và nói ra
                 # ngay. PHẢI chạy trước cảnh báo hứa suông: có việc được theo dõi thì lời hứa
                 # "xong em gửi" đã có cơ chế thật đứng sau, không còn là hứa suông.
@@ -26399,9 +26446,12 @@ def projects_list(brain: str = Query(None), skip: str = Query(""), channel: str 
     ids = _unread_skip(skip)
     ch = (channel or "").strip() or None
     also = _agent_history_channels(brain, ch) if (ch and bots) else []
+    import project_match
     return {"projects": store.list_projects(brain=brain, skip=ids, channel=ch, also_channels=also),
             "ungrouped_unread": store.count_unread(brain=_brain_keys(brain), project="none", skip=ids,
-                                                   channel=ch, also_channels=also)}
+                                                   channel=ch, also_channels=also),
+            # Issue #2045: the "Put chats in projects by themselves" switch of the project menu.
+            "auto_project": project_match.auto_on()}
 
 
 @app.post("/projects")
@@ -29042,14 +29092,17 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
             store=store, conv_sid=conv_sid, channel=channel, bot=bot, agent=agent)
         out = _tg_signin_answer(out, prov, bot=bot, acted=_hop_acted[0])
         # 0.354.0 (spec 6.4): out of quota before any tool ran -> the same message again on the next route, with
-        # one progress line saying why. Customer bots keep their own model and never hop on quota.
+        # one progress line saying why. A customer bot hops on quota only when the owner switched that on for it
+        # (issue #1996, `quota_fallback`): same bot record, so its Agent and access level go along; a tool call already
+        # made (`_hop_acted`) still stops the hop, so nothing runs twice.
         # 2026-11-12: a plan that lost its SIGN-IN hops too, and here a customer bot hops as well: its agent's model
         # cannot answer anyone until the owner signs in again, and `_chat_provider_bot` sends the bot's next turns to
         # the main route anyway once the card is marked. The customer never sees the routing line.
         _tried = []
         while isinstance(out, str) and not _hop_acted[0] and len(_tried) < REROUTE_MAX_HOPS:
             _acc = _tg_turn_account(sess, prov)
-            if not bot and _tg_quota_out(out, prov, kind, api_key, mcfg, account=_acc):
+            if (not bot or chatbot_store.quota_fallback_on(bot)) and _tg_quota_out(out, prov, kind, api_key, mcfg,
+                                                                                  account=_acc):
                 _why = "quota"
             elif _tg_signin_out(out, prov, account=_acc):
                 _why = "signin"
@@ -33015,7 +33068,7 @@ async def chatbots_create(name: str = Form(...), agent_slug: str = Form(...),
                           nhan_ket_ban: str = Form(""), skip_labels: str = Form(""),
                           group_typing: str = Form(""), bell_gap_min: str = Form(""),
                           escalate_private: str = Form(""),
-                          quiet_wait_s: str = Form("")):
+                          quiet_wait_s: str = Form(""), quota_fallback: str = Form("")):
     # Bot sống TRONG một brain: Agent nó dùng và tài liệu nó đọc là cùng một chỗ. Nhận cả hai
     # tên tham số và tự bù cho nhau, nên người gọi chỉ cần gửi một cái.
     br = (brain or agent_brain or "").strip()
@@ -33063,6 +33116,8 @@ async def chatbots_create(name: str = Form(...), agent_slug: str = Form(...),
         "escalate_private": escalate_private,
         # Seconds to wait for a customer to finish typing in a private chat, every channel (issue #1873): blank = 5.
         "quiet_wait_s": quiet_wait_s,
+        # Out of quota: answer on the next model of the Models order (issue #1996): "1" / "0", blank = off.
+        "quota_fallback": quota_fallback,
     })
     if err:
         return JSONResponse({"ok": False, "error": err}, status_code=400)

@@ -139,6 +139,7 @@
   var projects = [];      // [{id,name,icon,session_count}] của brain đang xem
   var projBar = null;
   var ungroupedUnread = 0; // unread chats in no project (/projects ungrouped_unread), the dot on "Chưa xếp nhóm"
+  var autoProject = false; // issue #2045: chats go into the project they clearly belong to (/projects auto_project)
   var projectRefreshTimer = null, projectRequest = 0;
   var projectsChannel = "";   // the column whose counts `projects` holds (unread_count, session_count)
 
@@ -248,6 +249,7 @@
       projects = d.projects || [];
       projectsChannel = requestedChannel;
       ungroupedUnread = Number(d.ungrouped_unread) || 0;
+      autoProject = d.auto_project === true;
     } catch (e) { return; }
     // Project đang mở vừa bị xoá (ở tab khác, hoặc brain khác) → về "Tất cả". Không có nhát
     // này thì danh sách rỗng trơn mà người dùng không hiểu vì sao.
@@ -334,11 +336,31 @@
     });
     rows.push({ sep: true });
     rows.push({ label: window.t("sess.proj_new"), run: function () { newProject(); } });
+    // Issue #2045: a chat in no project goes into the project it clearly belongs to (a line with Undo), or gets one
+    // "may belong to" line. Off unless ticked here.
+    if (projects.length) {
+      rows.push({ label: window.t("sess.auto_project"), icon: autoProject ? "circle-check" : "circle", on: autoProject,
+                  run: function () { toggleAutoProject(); } });
+    }
     // 0.454.0: drag the projects into the owner's own order (reorder-dialog.js), like the brain picker.
     if (projects.length > 1 && window.JavisReorder) {
       rows.push({ label: window.t("reorder.menu_projects"), icon: "arrow-up-down", run: function () { reorderProjects(); } });
     }
     openMenu(anchor, rows);
+  }
+
+  function toggleAutoProject() {
+    var want = !autoProject, fd = new FormData();
+    fd.append("section", "chat");
+    fd.append("data", JSON.stringify({ auto_project: want }));
+    fetch("/settings", { method: "POST", body: fd, credentials: "same-origin" }).then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || d.ok === false) throw new Error("save");
+        autoProject = want;
+        if (window.JavisToast) window.JavisToast(window.t(want ? "sess.auto_project_on" : "sess.auto_project_off"));
+      }).catch(function () {
+        if (window.JavisToast) window.JavisToast(window.t("sess.auto_project_fail"));
+      });
   }
 
   function reorderProjects() {

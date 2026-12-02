@@ -122,7 +122,12 @@ async def _comment_turn(mode, com):
 
     async def fake_post_card(client, chat, post_id="", permalink=""):
         return {"id": post_id, "url": "https://www.facebook.com/p/1", "text": "Áo thun cotton mùa hè, giảm 20% hôm nay"}
+
+    async def fake_read(client, path, params):
+        # Issue #1968: Meta rendered the tag (the app has Page Mentioning), so the reply stays as posted.
+        return {"message": "Chị Lan Dạ 150k ạ", "message_tags": [{"id": "777", "name": "Chị Lan"}]}, ""
     bot._post_json = fake_post
+    bot._graph_read = fake_read
     bot._post_card = fake_post_card
     orig = messenger_bot.comment_mode
     messenger_bot.comment_mode = lambda aid: mode
@@ -148,8 +153,9 @@ check("reply mode: the model is told the reply is public, the inbox title names 
 check("reply mode: the model is told it cannot message the commenter privately, so it never claims it did",
       "cannot send them a private message" in m.get("ghi_chu_dau", "")
       and "never say you have messaged" in m.get("ghi_chu_dau", ""), m.get("ghi_chu_dau"))
-check("reply mode: the answer goes under the top-level comment as plain text, once",
-      calls == [(f"{TOP}/comments", {"message": "Dạ 150k ạ, chị nhắn Page để em tư vấn thêm nhé."})], calls)
+# Issue #1968: the public answer names the commenter (@[PSID]); the rest is plain text, sent once.
+check("reply mode: the answer goes under the top-level comment as plain text naming the commenter, once",
+      calls == [(f"{TOP}/comments", {"message": "@[777] Dạ 150k ạ, chị nhắn Page để em tư vấn thêm nhé."})], calls)
 check("reply mode: no seen marker or typing on a comment", not any(c[1].get("sender_action") for c in calls), calls)
 
 calls, seen = run(_comment_turn("inbox", top))
