@@ -16805,7 +16805,7 @@ def _report_route(owner_chat, brain, kind, quiet=False, filtered=False) -> dict:
 
 async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
                         quiet=False, ngan="", viec=None, web="", card="", brain="", dedup="",
-                        level="", group="", title="", summary="") -> tuple:
+                        level="", group="", title="", summary="", in_chat=True) -> tuple:
     """Báo cáo cho NGƯỜI YÊU CẦU loop/task (mặc định của Javis). Quy tắc:
       - owner_chat dạng "web:<sid>" → đẩy thẳng vào ĐÚNG khung chat web đã giao việc.
       - owner_chat dạng "zalo:<id>" → gửi qua bot Zalo cho ĐÚNG người đó.
@@ -16833,6 +16833,9 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     cắt kết quả còn 240 ký tự cho MỌI kênh. Cắt như thế đúng với Telegram (một cái liếc trên
     điện thoại) nhưng sai hẳn với khung chat: người ta vừa ngồi đó giao việc, kết quả phải rơi
     về nguyên vẹn, không phải một mẩu cụt kèm lời mời đi sang trang khác đọc nốt.
+
+    `in_chat=False` (2026-12-02): the bell, the push and the outside channels only, no copy in the web chat. For a
+    plain reminder ("drink water"), which has nothing to talk over afterwards and only made the chat longer.
 
     Trả (ok, error). `ok` là ĐÃ TỚI ĐƯỢC NGƯỜI DÙNG, và hòm thư tính là tới: nó nằm ở
     server, còn sau F5, thấy được từ máy khác. Nhờ vậy một cái nhắc hẹn trên máy chưa đấu
@@ -16872,7 +16875,7 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
               file=sys.stderr)
         return bool(vao_hom), ("" if vao_hom else "no_target")
     ok, err = False, ""
-    if chat:
+    if chat and in_chat:
         # 0.403.0: in Javis Core's chat the notice carries the bell item's marker, so an emoji on it there is feedback
         # on this notice (`_notice_feedback_from_chat`). Only the chat copy: the bell and other channels stay clean.
         mark = ""
@@ -17210,7 +17213,7 @@ def _notify_live_warn() -> str:
         return ""
 
 
-async def _bao_nhac_hen(chat_id, text, viec=None, web="", brain="", dedup="", notice=None) -> tuple:
+async def _bao_nhac_hen(chat_id, text, viec=None, web="", brain="", dedup="", notice=None, in_chat=True) -> tuple:
     """Đường BÁO của nhắc hẹn. Cùng chữ ký (chat_id, text) -> (ok, err) như `_tg_send_to` cũ,
     nhưng đi qua `_notify_owner` nên nhắc hẹn được đúng ba thứ mà trước đây nó không có:
     hòm thư ở server, đẩy về khung chat web khi chat_id là "web:<sid>", và thông báo đẩy.
@@ -17221,7 +17224,8 @@ async def _bao_nhac_hen(chat_id, text, viec=None, web="", brain="", dedup="", no
     return await _notify_owner(chat_id, text, kind="report", source="reminder",
                                viec=viec, web=web, brain=brain, dedup=dedup,
                                level=str(n.get("level") or ""), group=str(n.get("group") or ""),
-                               title=str(n.get("title") or ""), summary=str(n.get("summary") or ""))
+                               title=str(n.get("title") or ""), summary=str(n.get("summary") or ""),
+                               in_chat=in_chat)
 
 
 async def _voice_note_rel(brain, text) -> str:

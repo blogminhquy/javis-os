@@ -1124,6 +1124,12 @@ class RemindersFeature:
                     kw["dedup"] = f"rem:{rem.get('id', '')}:{slot}" + (f":r{attempt}" if attempt else "")
                 if notice and _nhan_kw(self.deps.send_telegram, "notice"):
                     kw["notice"] = notice
+                # Owner, 2026-12-02: a plain reminder ("drink water") goes to the bell, the push and Telegram only.
+                # It has nothing to talk over afterwards, so a copy in the chat only made the chat longer. A job's
+                # result (task, script) stays in the chat, where the assistant can read it on the next turn. One
+                # that rings the dashboard or reads itself aloud keeps its chat copy: the call and the player live there.
+                if mode == "notify" and not rem.get("call") and not voice_rel and _nhan_kw(self.deps.send_telegram, "in_chat"):
+                    kw["in_chat"] = False
                 ok, send_err = await self.deps.send_telegram(
                     rem.get("chat_id", ""), channel_context.strip_control_blocks(msg), **kw)
             except Exception as e:
