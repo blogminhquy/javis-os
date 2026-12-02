@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.689.2] - 2026-12-03
+### Improved
+- **A slimmer mode bar on the Chatbot page.** The "Javis drafts" button is gone (on desktop and on the phone sheet), leaving "A.I. replies" and "I reply". The composer already has a button for Javis to write a reply. A chat that is already in "Javis drafts" mode still shows the button, so it can be switched to another mode.
+
 ## [0.689.1] - 2026-12-03
 ### Fixed
 - **A restricted background workflow step of an agent on Ollama now really runs on Ollama.** It used to run on Claude Code without a word, dropping the chosen Ollama model. The step now runs on Ollama (local or Ollama Cloud) with only the tools the step grants and no shell. If Ollama is not set up or cannot be reached, the step fails with a clear error instead of moving to Claude Code.
