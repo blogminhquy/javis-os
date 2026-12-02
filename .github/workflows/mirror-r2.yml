@@ -1,0 +1,38 @@
+name: Mirror to R2
+
+# GitHub is the reference copy of the code; git.javisos.com answers from it first and from a backup on Cloudflare R2
+# when GitHub does not answer (2026-12: the account was locked for days and installs could not update). This job keeps
+# that backup fresh: javis-os, javis-store and javis-zalo as static git copies, the raw files installs read, the store
+# packs and the javis-zalo archives npm installs. tools/mirror/sync_r2.py copies only what moved, so a run with
+# nothing new takes seconds and writes nothing.
+#
+# No stored secret: the job proves who it is to git.javisos.com with a GitHub OIDC token, and the registry Worker
+# accepts one from this file on main of this repository for the backup keys only (javisos-registry, mirrorFile()).
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-r2
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.repository == 'blogminhquy/javis-os' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: tools
+      - name: Copy what changed on GitHub to R2
+        env:
+          JAVIS_PUSH_OIDC: "1"
+        run: python3 tools/mirror/sync_r2.py

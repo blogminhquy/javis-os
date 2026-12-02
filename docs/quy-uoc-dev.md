@@ -336,3 +336,10 @@ GitHub Actions không còn là chốt bắt buộc: bản mới được kiểm 
 7. File cài đặt chỉ build lại khi `packaging/` đổi, rồi đẩy bằng `python tools/image/publish_download.py <file> desktop/<tên>`.
    GitHub không còn build hay đăng image và file cài khi merge (`release.yml` chỉ đánh số, `docker-publish.yml` và
    `desktop-installers.yml` trên `main` chỉ chạy tay).
+8. Bản dự phòng tự theo GitHub (từ 2026-12-02). `git.javisos.com` hỏi GitHub trước; GitHub không trả lời thì đọc bản sao
+   trên Cloudflare R2, cuối cùng mới tới bản cũ trên GitLab. Workflow **Mirror to R2** (`.github/workflows/mirror-r2.yml`)
+   chạy `tools/mirror/sync_r2.py` sau mỗi lần đẩy lên `main` và 10 phút một lần: chép javis-os, javis-store, javis-zalo
+   (bản git tĩnh), file lẻ máy cài đọc, gói store và file nén từng tag của javis-zalo. Chỉ chép thứ đã đổi, xác thực bằng
+   token OIDC như workflow image nhưng chỉ được ghi các khoá dự phòng. File nén theo tag ghi một lần rồi không bao giờ
+   thay, vì npm nhớ byte của bản đã cài. Muốn chạy tay từ máy cloud:
+   `JAVIS_PUSH_TOKEN_FILE=<file khoá> python tools/mirror/sync_r2.py` (thêm `--dry-run` để chỉ xem).
