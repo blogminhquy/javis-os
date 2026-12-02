@@ -42,7 +42,7 @@ for other in ("https://raw.githubusercontent.com/someone/else/main/a.json",
 catalog = json.loads((ROOT / "system" / "mcp-catalog.json").read_text(encoding="utf-8"))
 zalo = next(c for c in catalog["connectors"] if c["id"] == "zalo")
 check("the rewritten zalo address is the one the catalog pins",
-      R("https://codeload.github.com/blogminhquy/javis-zalo/tar.gz/refs/tags/v1.14.0") in zalo["args"])
+      R("https://codeload.github.com/blogminhquy/javis-zalo/tar.gz/refs/tags/v1.15.0") in zalo["args"])
 
 # Through the real launch path: a saved connection keeps its old args on disk, the launch gets the new address.
 import mcp_store  # noqa: E402

@@ -40,7 +40,7 @@ from typing import Any, List, Optional, Tuple
 import winproc
 
 CONNECTOR_ID = "zalo"
-CLI_PACKAGE = "https://git.javisos.com/javis-zalo/archive/v1.14.0.tar.gz"  # ghim đúng bản mà connector Zalo đang chạy
+CLI_PACKAGE = "https://git.javisos.com/javis-zalo/archive/v1.15.0.tar.gz"  # ghim đúng bản mà connector Zalo đang chạy
 CLI_NAME = "javis-zalo"                   # tên gói trong package.json của bản ghim: thư mục trong node_modules
 DEFAULT_TIMEOUT = 120                     # tải file lên Zalo có thể lâu, nhưng không lâu vô hạn
 TIMEOUT_MARK = "giây chưa xong"          # đuôi câu báo hết giờ; `is_timeout` nhận ra câu đó
