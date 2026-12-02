@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.9] - 2026-12-02
+### Sửa lỗi
+- **Máy cài bằng Docker từ trước bản 0.686.0 cập nhật lại được:** các máy này báo "image Docker còn đang đóng gói" mãi không xong, vì chúng tìm bản mới ở kho image cũ trên GitHub. Mỗi bản phát hành giờ được chép sang cả kho đó, nên nút Cập nhật ngay chạy lại như trước.
+
 ## [0.686.8] - 2026-12-02
 ### Sửa lỗi
 - **Anthropic API không còn dừng giữa chừng khi gọi công cụ:** với Claude Opus 5.5, Sonnet 5.5 và Fable, lượt nhiều bước từng hỏng với lỗi "Invalid signature in thinking block ... bound to a different conversation" sau khi Javis rút gọn kết quả công cụ cũ. Giờ Javis báo cho Anthropic bỏ qua các khối suy nghĩ cũ không còn khớp, hoặc tự gỡ chúng rồi gửi lại, nên lượt chạy tiếp tới cuối.
