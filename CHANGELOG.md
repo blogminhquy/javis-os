@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.686.10] - 2026-12-02
+### Sửa lỗi
+- **Bot không còn chèn tên app cờ bạc hay web đen tiếng Trung vào câu trả lời.** Model đời GPT-4o trở về sau thỉnh thoảng nhả bừa một cụm chữ Hán rác (ví dụ tên app cờ bạc "彩神争霸电脑版"), nhất là khi câu trả lời rất ngắn. Javis nay xoá các cụm đó trước khi gửi ra mọi kênh (Zalo, Telegram, Messenger, hòm thư, nhắc việc, kết quả việc nền) và trước khi ghi vào lịch sử. Chữ Hán bình thường giữ nguyên. Câu trả lời chỉ toàn rác thì tính là lượt lỗi, không gửi gì cho khách.
+
 ## [0.686.9] - 2026-12-02
 ### Sửa lỗi
 - **Máy cài bằng Docker từ trước bản 0.686.0 cập nhật lại được:** các máy này báo "image Docker còn đang đóng gói" mãi không xong, vì chúng tìm bản mới ở kho image cũ trên GitHub. Mỗi bản phát hành giờ được chép sang cả kho đó, nên nút Cập nhật ngay chạy lại như trước.
