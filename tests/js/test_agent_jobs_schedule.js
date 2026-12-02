@@ -24,7 +24,7 @@ const keys = ["ajobs.src.schedule", "ajobs.srcf.schedule", "ajobs.next.sched_nex
   "ajobs.next.loop_off", "ajobs.next.loop_paused", "ajobs.when_tomorrow", "ajobs.repeat_min", "ajobs.repeat_hours",
   "ajobs.sched_running", "ajobs.sched_last", "ajobs.sched_err"];
 check("new strings in Vietnamese and English", keys.every((k) => vi[k] && en[k]), keys.filter((k) => !vi[k] || !en[k]));
-check("no long dash in them", keys.every((k) => !/[–—]/.test(vi[k] + en[k])));
+check("no long dash in them", keys.every((k) => !/[\u2013\u2014]/.test(vi[k] + en[k])));
 
 const now = new Date(2026, 11, 2, 14, 10).getTime() / 1000;
 const at = (d, h, m) => new Date(2026, 11, d, h, m).getTime() / 1000;
