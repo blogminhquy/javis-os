@@ -12,6 +12,9 @@ Gom việc của MỘT trợ lý (theo `agent_key` bền, trong đúng một bra
 - **Workflow** (`workflow_runs.sqlite3`, owner 08/11/2026): runs where the assistant did at least one step. The tab used
   to stay empty while a workflow ran the assistant's step. Steps carry `agent_slug`/`agent_key` since then; older runs
   hold the display name only and are not listed (a name is not a safe way to tell assistants apart).
+- **Việc định kỳ** (`schedule`, 2026-12-02): reminders and loops that run as the assistant (their `agent` field, the same
+  slug the Tasks page reads for its badge). A recurring job of the website assistant ran on the Tasks page under that
+  assistant's name and never showed in its own tab.
 
 Mỗi việc rơi vào đúng một trong bốn ngăn: `running` (Đang làm), `waiting` (Đang chờ), `needs_you` (Cần bạn), `done`
 (Đã xong). Không có phần trăm giả: tiến độ là số bước thật của việc nhóm.
@@ -43,7 +46,7 @@ STUCK_REASONS = ("engine_blocked", "engine_build", "budget", "budget_maker", "bu
 STUCK_CLOSE_DAYS = 3
 
 BUCKETS = ("running", "waiting", "needs_you", "done")
-SOURCES = ("team", "chat", "auto", "workflow")
+SOURCES = ("team", "chat", "auto", "workflow", "schedule")
 ROLES = ("coordinator", "worker", "helper", "verifier", "verifier_legacy")
 RESULT_CHARS = 280
 PAGE = 30
@@ -604,6 +607,69 @@ def _workflow_jobs(agent_key: str, slug: str, root: str, runs, window: int = GOA
     return out
 
 
+def _schedule_jobs(slug: str, schedules: Any, now: float) -> list:
+    """One card per reminder or loop that runs as this assistant. `schedules`: {"reminders": live reminder views,
+    "loops": loop views} of the brain, or a function returning that (read errors then land in `errors`).
+
+    They repeat, so none is ever Done: In progress while a run is going, Needs you for a loop that paused itself after
+    failures, Waiting otherwise, with when it runs next, or that it is switched off (the owner turns it back on from
+    the Tasks page, which "Open" leads to)."""
+    out: list = []
+    if callable(schedules):
+        schedules = schedules()
+    if not schedules or not slug:
+        return out
+    for r in schedules.get("reminders") or []:
+        if str(r.get("agent") or "") != slug:
+            continue
+        running = bool(r.get("running"))
+        err = "" if running else _excerpt(r.get("error"), 200)
+        if running:
+            nxt = None
+        elif r.get("status") == "paused":
+            nxt = {"code": "sched_paused"}
+        else:
+            nxt = {"code": "sched_next", "at": float(r.get("due_at") or 0)}
+        out.append({
+            "id": f"reminder:{r.get('id')}", "source": "schedule", "source_id": str(r.get("id") or ""),
+            "source_label": "", "title": str(r.get("label") or "").strip() or _excerpt(r.get("text"), 120),
+            "status": str(r.get("status") or ""), "bucket": "running" if running else "waiting", "roles": [],
+            "kind": "schedule", "link_token": "", "progress": None, "my_steps": [],
+            "repeat": {"text": str(r.get("cron_human") or "")} if r.get("cron_human") else None,
+            "result": "" if (running or err) else _excerpt(r.get("result"), 200), "reason": "",
+            "last_error": err, "next": nxt, "queue_pos": None, "cancelled": False, "failed": False,
+            "updated_at": now if running else float(r.get("fired_at") or 0),
+            "open": {"kind": "tasks"}, "cancel": None, "priority": None,
+        })
+    for lp in schedules.get("loops") or []:
+        if str(lp.get("agent") or "") != slug:
+            continue
+        running = bool(lp.get("running"))
+        stopped = str(lp.get("auto_paused_reason") or "")
+        if running:
+            bucket, nxt = "running", None
+        elif not lp.get("enabled"):
+            bucket, nxt = "waiting", {"code": "loop_off"}
+        elif stopped:
+            bucket, nxt = "needs_you", {"code": "loop_paused"}
+        else:
+            bucket, nxt = "waiting", {"code": "sched_next", "at": float(lp.get("next_run") or 0)}
+        every = int(lp.get("interval_min") or 0)
+        out.append({
+            "id": f"loop:{lp.get('slug')}", "source": "schedule", "source_id": str(lp.get("slug") or ""),
+            "source_label": "", "title": str(lp.get("name") or lp.get("slug") or ""),
+            "status": "running" if running else ("off" if not lp.get("enabled") else "on"), "bucket": bucket,
+            "roles": [], "kind": "loop", "link_token": "", "progress": None, "my_steps": [],
+            "repeat": {"every_min": every} if every > 0 else None,
+            "result": "" if running else _excerpt(lp.get("last_summary"), 200), "reason": "",
+            "last_error": _excerpt(stopped, 200) if (stopped and not running) else "", "next": nxt,
+            "queue_pos": None, "cancelled": False, "failed": False,
+            "updated_at": now if running else float(lp.get("last_run") or 0),
+            "open": {"kind": "tasks"}, "cancel": None, "priority": None,
+        })
+    return out
+
+
 def _cursor(cursor: Any) -> int:
     try:
         return max(0, int(str(cursor or "0")))
@@ -615,7 +681,7 @@ def collect(agent_key: str, slug: str, root: str, *, brain_keys: Any = None, tea
             goals=None, principal=None, now: Optional[float] = None, source: str = "all", bucket: str = "",
             cursor: Any = None, limit: int = PAGE, history: bool = True, kanban_rows: Optional[list] = None,
             resolve: bool = True, done_since: float = 0, marks: Optional[dict] = None, runs=None,
-            steps_of=None) -> dict:
+            steps_of=None, schedules: Any = None) -> dict:
     """Một trang việc của một trợ lý.
 
     Trả {"jobs": trang, "counts": {ngăn: số} theo nguồn đang lọc, "source_counts": {nguồn: số}, "total", "next": cursor
@@ -645,7 +711,8 @@ def collect(agent_key: str, slug: str, root: str, *, brain_keys: Any = None, tea
                                                 max(window, GOAL_LIMIT) if history else 0, flags)),
                      ("workflow", lambda: _workflow_jobs(agent_key, slug, root, runs,
                                                          max(window, GOAL_LIMIT if history else fresh), flags,
-                                                         steps_of, now))):
+                                                         steps_of, now)),
+                     ("schedule", lambda: _schedule_jobs(slug, schedules, now if now is not None else time.time()))):
         try:
             jobs += fn()
         except Exception as ex:  # noqa: BLE001
@@ -653,6 +720,9 @@ def collect(agent_key: str, slug: str, root: str, *, brain_keys: Any = None, tea
     if not history:
         jobs = [j for j in jobs if j["bucket"] != "done" or (done_since and not j.get("cancelled")
                                                               and (j.get("updated_at") or 0) >= done_since)]
+        # A schedule mostly waits for its time and never finishes: on the assistant's card only a run going now counts,
+        # or every assistant with a daily job would wear an orange "waiting" dot all day.
+        jobs = [j for j in jobs if j["source"] != "schedule" or j["bucket"] == "running"]
     archived: list = []
     if marks is not None:
         # 0.193.0: finished jobs the owner pressed Done on go to the archive list; deleted ones are not shown.
@@ -686,7 +756,8 @@ def collect(agent_key: str, slug: str, root: str, *, brain_keys: Any = None, tea
 
 
 def active_counts(agents: dict, root: str, *, brain_keys: Any = None, teams=None, tasks=None, sessions=None, goals=None,
-                  principal=None, now: Optional[float] = None, marks: Optional[dict] = None, runs=None) -> dict:
+                  principal=None, now: Optional[float] = None, marks: Optional[dict] = None, runs=None,
+                  schedules: Any = None) -> dict:
     """{slug: {"running", "needs_you", "waiting", "done", "failed"}} cho huy hiệu và chấm trạng thái trên thẻ trợ lý;
     "done" và "failed" chỉ đếm việc xong (hay hỏng) trong DONE_FRESH giây gần nhất. Nhẹ: đọc Kanban một lần cho cả brain, mỗi nguồn chỉ vài việc xong mới nhất.
     Trợ lý không có việc nào thì không có mặt. `agents`: {slug: agent_key hay ""}.
@@ -700,10 +771,16 @@ def active_counts(agents: dict, root: str, *, brain_keys: Any = None, teams=None
             or "[[NEEDS_INPUT]]" in str(t.get("result") or "")
             or (t.get("status") == "done" and float(t.get("updated_at") or 0) >= since)]
     out = {}
+    if callable(schedules):
+        try:
+            schedules = schedules()     # read once for every assistant of the brain
+        except Exception:  # noqa: BLE001
+            schedules = None
     for slug, key in agents.items():
         got = collect(key or "", slug, root, brain_keys=brain_keys, teams=teams if key else None, tasks=tasks,
                       sessions=sessions, goals=goals if key else None, principal=principal, history=False,
-                      kanban_rows=live, limit=1, resolve=False, done_since=since, marks=marks, runs=runs)
+                      kanban_rows=live, limit=1, resolve=False, done_since=since, marks=marks, runs=runs,
+                      schedules=schedules)
         c, failed = got["counts"], int(got.get("failed_recent") or 0)
         if c["running"] or c["needs_you"] or c["waiting"] or c["done"]:
             out[slug] = {"running": c["running"], "needs_you": c["needs_you"], "waiting": c["waiting"],

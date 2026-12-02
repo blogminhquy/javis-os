@@ -36138,6 +36138,14 @@ def _partner_muted(session_row) -> bool:
         return False
 
 
+def _agent_schedules(root: str) -> dict:
+    """Reminders and loops of one brain for the assistants' Jobs tab (agent_jobs._schedule_jobs): the same views the
+    Tasks page lists, so both agree on what runs as which assistant and whether it is running."""
+    st_all = loop_feature.read_state(root)
+    return {"reminders": reminders_feature.live_views(root),
+            "loops": [loop_feature.loop_view(root, lp, st_all) for lp in loop_feature.list_loops(root)]}
+
+
 @app.get("/agents/jobs/counts")
 async def agent_jobs_counts(brain: str = "brain"):
     """Huy hiệu và chấm trạng thái trên thẻ trợ lý (trang Cộng sự): {slug: {running, needs_you, waiting, done, failed}}
@@ -36151,7 +36159,7 @@ async def agent_jobs_counts(brain: str = "brain"):
         counts = agent_jobs.active_counts(keys, root, brain_keys=_brain_keys(brain), teams=teams,
                                           tasks=tasks_feature.store, sessions=get_store(), goals=goals,
                                           principal=principal, marks=job_marks.marks(root),
-                                          runs=_workflow_runs_store())
+                                          runs=_workflow_runs_store(), schedules=lambda: _agent_schedules(root))
         return {"ok": True, "counts": counts}
     return await asyncio.to_thread(_do)
 
@@ -36193,7 +36201,8 @@ async def agent_jobs_list(slug: str, brain: str = "brain", source: str = "all", 
         out = agent_jobs.collect(key or "", slug, root, brain_keys=_brain_keys(brain), teams=teams,
                                  tasks=tasks_feature.store, sessions=get_store(), goals=goals, principal=principal,
                                  source=source, bucket=bucket, cursor=cursor, limit=limit, marks=job_marks.marks(root),
-                                 runs=_workflow_runs_store(), steps_of=_workflow_steps_of(root))
+                                 runs=_workflow_runs_store(), steps_of=_workflow_steps_of(root),
+                                 schedules=lambda: _agent_schedules(root))
         out["board"] = tasks_feature.store.board_mode(root)
         out["max_workers"] = tasks_feature.max_workers
         out["teams"] = _agent_jobs_teams(key, root)
