@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.686.10] - 2026-12-02
+### Fixed
+- **Bots no longer slip Chinese gambling-app or porn-site names into an answer.** Models of the GPT-4o family and later now and then emit a junk Chinese token at random (for example the gambling app "彩神争霸电脑版"), mostly at the end of a very short answer. Javis now removes these strings before an answer goes to any channel (Zalo, Telegram, Messenger, inbox, reminders, background results) and before it is stored. Ordinary Chinese text is kept. An answer made of nothing but junk counts as a failed turn, so the customer receives nothing.
+
 ## [0.686.9] - 2026-12-02
 ### Fixed
 - **Docker installs from before 0.686.0 can update again:** they kept saying "the Docker image is still being packaged", because they look for a new version in the old image registry on GitHub. Every release is now copied there too, so Update now works again.
