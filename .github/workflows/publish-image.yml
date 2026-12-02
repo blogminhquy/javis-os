@@ -67,10 +67,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The ghcr.io copy says where it comes from (JAVIS_IMAGE_SOURCE, 2026-12-02): an install still pulling from
+      # ghcr.io then shows its owner how to move to git.javisos.com, so it keeps updating if GitHub is down again.
+      # Same layers, only that setting differs.
       - name: Copy to ghcr.io under the version and latest
         run: |
-          docker buildx imagetools create \
-            --tag "ghcr.io/blogminhquy/javis-os:$V" --tag "ghcr.io/blogminhquy/javis-os:latest" \
-            "git.javisos.com/javis-os:$V"
-          docker buildx imagetools inspect "ghcr.io/blogminhquy/javis-os:$V" | head -n 3
+          docker pull -q "git.javisos.com/javis-os:$V"
+          printf 'FROM git.javisos.com/javis-os:%s\nENV JAVIS_IMAGE_SOURCE=ghcr.io/blogminhquy/javis-os\n' "$V" \
+            | docker build -q -t "ghcr.io/blogminhquy/javis-os:$V" -t "ghcr.io/blogminhquy/javis-os:latest" -
+          test "$(docker run --rm --entrypoint sh "ghcr.io/blogminhquy/javis-os:$V" -c 'cat /app/VERSION; echo " $JAVIS_IMAGE_SOURCE"')" \
+            = "$V ghcr.io/blogminhquy/javis-os"
+          docker push -q "ghcr.io/blogminhquy/javis-os:$V"
+          docker push -q "ghcr.io/blogminhquy/javis-os:latest"
           echo "git.javisos.com/javis-os:$V (built here: ${{ steps.have.outputs.found != 'yes' }}) copied to ghcr.io :$V and :latest" >> "$GITHUB_STEP_SUMMARY"

@@ -35,6 +35,17 @@ def image_source() -> str:
     return os.getenv("JAVIS_IMAGE_SOURCE", "").strip()
 
 
+GHCR_IMAGE = "ghcr.io/blogminhquy/javis-os"
+
+
+def pulls_from_github() -> bool:
+    """True for an install whose compose file still names the ghcr.io copy (installs from before 0.686.0). That copy
+    is kept up to date, but it lives on GitHub: when GitHub locked the account in late 2026 those installs could not
+    update for days. The copy is stamped with its own JAVIS_IMAGE_SOURCE, so the version card can show the one-time
+    move to OFFICIAL_IMAGE."""
+    return deploy_mode() == "docker" and image_source() == GHCR_IMAGE
+
+
 def docker_gateway() -> str:
     """IP của MÁY CHỦ nhìn từ trong container ("" nếu không đọc được / không ở trong Docker).
 
