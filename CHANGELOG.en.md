@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.689.0] - 2026-12-03
+### Added
+- **Sort chats into projects by asking.** Say "suggest projects for my unsorted chats" and Javis lists which chat fits which project, as Sure or Maybe, with the words that matched. Say "put this chat in project X" and it does. Javis only looks at the chats of the open brain and never creates a project. A chat already in another project moves only when you say so.
+- **Put chats in projects by themselves (optional).** The project menu of the chat list has a new switch, "Put chats in projects by themselves", off by default. When it is on, a chat in no project that clearly belongs to one goes into it, with a line "Added this chat to the project" and an Undo button. A chat that only may belong gets a suggestion line with an "Add to it" button. Each chat is told once.
+- A project note of kind "term" works as a keyword that tells the project's chats apart.
+
 ## [0.688.0] - 2026-12-03
 ### Added
 - **A bot's answer under a Facebook comment names the commenter.** The bot's public answer under a Page comment now tags the person who commented (blue name, they get a notification). Meta allows the tag only for an app with the Page Mentioning feature: on a Page where it is refused, or where the tag comes out as raw text, Javis posts the answer again without the tag and stops tagging on that Page. Instagram is unchanged.

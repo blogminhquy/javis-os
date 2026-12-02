@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.689.0] - 2026-12-03
+### Thêm mới
+- **Xếp chat vào dự án bằng lời.** Nhắn "gợi ý xếp các chat chưa có dự án" để Javis liệt kê chat nào hợp dự án nào, kèm mức Chắc hay Có thể và từ khớp. Nhắn "xếp chat này vào dự án X" là Javis xếp luôn. Javis chỉ xét chat của bộ não đang mở và không tự tạo dự án mới. Chat đã ở dự án khác chỉ được chuyển khi anh chị nói rõ.
+- **Tự xếp chat vào dự án (tuỳ chọn).** Trong menu chọn dự án ở cột chat có công tắc mới "Tự xếp chat vào dự án", mặc định tắt. Khi bật, chat chưa có dự án mà rõ ràng thuộc một dự án sẽ tự vào dự án đó, kèm dòng "Đã xếp chat này vào dự án" có nút Hoàn tác. Chat chỉ có thể thuộc thì hiện dòng gợi ý kèm nút "Xếp vào". Mỗi chat chỉ được báo một lần.
+- Ghi chú dự án loại "term" được dùng làm từ khoá nhận diện chat của dự án đó.
+
 ## [0.688.0] - 2026-12-03
 ### Thêm mới
 - **Bot trả lời bình luận Facebook có gắn tên người bình luận.** Câu trả lời công khai của bot dưới một bình luận trên Fanpage giờ gắn tên người đã bình luận (tên tô xanh, họ nhận thông báo). Meta chỉ cho gắn tên khi ứng dụng có tính năng Page Mentioning: Trang nào bị từ chối, hoặc tên hiện ra thành chữ thô, thì Javis tự gửi lại câu trả lời không gắn tên và thôi gắn tên cho Trang đó. Instagram giữ cách cũ.
