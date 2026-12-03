@@ -698,9 +698,13 @@ LEGACY_HASHES.update({
     # ingest-source bản trước contextual-retrieval (v0.9.33) = 313675bc... đã có ở trên
     "skills/lint-wiki": {
         "d12ab25e78405804c378af7ffb13c136d5fd6639cd5140b17231a533704b8bc8",
+        # before it started from javis_wiki op=map (2026-12-03)
+        "68e678ad331e4a93bfa5fb0e8b173ea9fa9be83a0e47315d64c41346b9dd9e60",
     },
     "skills/query-wiki": {
         "de1f90fb9094ea7ab66fef95b62f0c8627058599165bb0ba1ae99e40163eb261",
+        # before it searched with javis_wiki instead of reading wiki/index.md (2026-12-03)
+        "e02eb3ba911b3bd7f1ef79447e5b37d8f7368f3c4793504af0851272f6325d4d",
     },
 })
 

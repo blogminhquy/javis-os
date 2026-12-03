@@ -480,7 +480,10 @@ class RecallIndex:
     # -- reading ----------------------------------------------------------------------------------------------------
 
     def search(self, scope_key: str, query: str, limit: int = RECALL_LIMIT,
-               exclude_kinds: Iterable[str] = (), per_title: int = 2) -> list:
+               exclude_kinds: Iterable[str] = (), per_title: int = 2,
+               weights: Optional[dict] = None) -> list:
+        """`weights`: kind -> score factor, for an index whose kinds are not an assistant's (wiki_recall)."""
+        weights = KIND_WEIGHT if weights is None else weights
         t = terms(query)
         if not t:
             return []
@@ -509,7 +512,7 @@ class RecallIndex:
                 continue
             coverage = len(matched) / len(t)
             bm = min(max(-float(r["rank"] or 0), 0.0), 12.0) / 12.0
-            score = (0.6 * coverage + 0.4 * bm) * KIND_WEIGHT.get(r["kind"], 1.0)
+            score = (0.6 * coverage + 0.4 * bm) * weights.get(r["kind"], 1.0)
             score += min(0.12, 0.03 * int(r["used"] or 0))
             scored.append(Hit(r["id"], r["source"], r["kind"], r["title"], r["body"], r["line_start"],
                               r["line_end"], r["chunk_hash"], round(score, 6), matched))

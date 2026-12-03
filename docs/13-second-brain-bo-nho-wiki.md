@@ -221,6 +221,22 @@ Nếu bạn dồn nhiều nguồn chưa xử lý, có thể giao cho Javis một
 
 Chi tiết từng chế độ, cách bật/tắt, xem nhật ký và mẹo an toàn: [Việc định kỳ & Nhắc hẹn](08-viec-dinh-ky.md).
 
+## Hỏi Wiki: tìm trước, đọc sau
+
+Khi bạn hỏi điều đã có trong brain ("wiki có gì về giá bán", "so sánh hai framework"), Javis không đọc cả `wiki/index.md` rồi mở nguyên từng trang nữa. Nó dùng công cụ `javis_wiki` để lấy đúng đoạn cần, nên mỗi câu hỏi tốn ít token hơn hẳn khi Wiki đã dày.
+
+Bạn không phải bật gì. Lần hỏi đầu, Javis tự lập chỉ mục cho mọi ghi chú trong `wiki/` và `sources/`; các lần sau nó chỉ đọc lại file vừa đổi.
+
+Công cụ làm ba việc:
+
+- **Tìm** (`op=search`): trả về các đoạn khớp nhất, trang Wiki xếp trước trang nguồn, kèm các trang có `[[link]]` nối với chúng. Gõ không dấu vẫn ra chữ có dấu.
+- **Đọc** (`op=read`): một đoạn kèm chữ xung quanh, hoặc chỉ một mục của một trang (dạng `[[Trang#Mục]]`). Trang dài mà không nêu mục thì Javis nhận mục lục để chọn, không phải đọc cả trang.
+- **Bản đồ** (`op=map`): tổng quan khoảng 1.500 ký tự gồm số trang, các trang được nối nhiều nhất, các thư mục, trang mồ côi và link gãy.
+
+Mỗi câu trả lời của công cụ có trần ký tự (mặc định 6.000 khi tìm, 8.000 khi đọc). Vượt trần thì đoạn khớp nhất luôn được giữ, còn phần bị cắt được nêu tên kèm số ký tự cần để lấy đủ, nên Javis biết mình đang thiếu gì.
+
+Chỉ mục nằm trong thư mục state của Javis (file `wiki_recall.db`), không nằm trong brain. Xoá file đó thì lần hỏi sau Javis tự lập lại. Muốn tắt hẳn: đặt `JAVIS_WIKI_RECALL=0` trong `.env` rồi khởi động lại, Javis quay về cách đọc `wiki/index.md` như trước. Bot chăm khách không thấy công cụ này.
+
 ## Soát lỗi Wiki (LINT)
 
 Khi Wiki đã dày, bạn nên soát định kỳ. LINT chỉ **đọc và liệt kê vấn đề**, không tự sửa, nên rất an toàn.
@@ -231,7 +247,7 @@ Nút "LINT Wiki" riêng lẻ ngày trước không còn nữa. LINT nay chạy b
 2. Bấm **🧹 Curator ngay** để chạy một lượt liền. Nút đổi thành "Đang dọn...".
 3. Hoặc bấm nút trạng thái ở mục **Curator (bảo trì định kỳ)** cho nó chuyển từ "○ Tắt" sang "● Bật", rồi bấm **💾 Lưu cấu hình** để Javis tự chạy theo chu kỳ (mặc định Curator đang tắt, chu kỳ khi bật là 24 giờ).
 
-Kết quả không sửa gì cả, chỉ đổ xuống khối **Nhật ký học** dưới dạng "Wiki LINT (đề xuất, chưa sửa)". Nó tìm: trang trùng lặp, trang không ai trỏ tới (orphan), liên kết `[[...]]` gãy, mâu thuẫn chưa giải, và vùng kiến thức mỏng (gap). Đọc danh sách rồi tự quyết định sửa cái nào, đừng để Javis sửa hàng loạt cùng lúc.
+Kết quả không sửa gì cả, chỉ đổ xuống khối **Nhật ký học** dưới dạng "Wiki LINT (đề xuất, chưa sửa)". Nó tìm: trang trùng lặp, trang không ai trỏ tới (orphan), liên kết `[[...]]` gãy, mâu thuẫn chưa giải, và vùng kiến thức mỏng (gap). Đọc danh sách rồi tự quyết định sửa cái nào, đừng để Javis sửa hàng loạt cùng lúc. Muốn xem nhanh trang mồ côi và link gãy mà không chạy cả lượt, hỏi Javis "bản đồ wiki" (công cụ `javis_wiki` op=map).
 
 ## Bảng tra nhanh nút và trạng thái
 

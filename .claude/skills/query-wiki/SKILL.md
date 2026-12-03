@@ -15,10 +15,24 @@ framework về X", "so sánh A vs B vs C", "wiki có gì về Y".
 Năm kiểu khai thác: tổng hợp, so sánh, giả thuyết, liệt kê, trực quan hoá. Luôn trả lời
 có trích dẫn và lưu lại kết quả giá trị.
 
-1. Đọc `wiki/index.md` TRƯỚC để biết có trang nào.
-2. Đọc các trang wiki liên quan (theo nhóm/tên); đọc trang được `[[link]]` tới nếu cần đủ context.
-3. Thiếu -> đọc `sources/` tương ứng. Vẫn thiếu -> append 1 dòng vào `wiki/_open-questions.md`.
-4. Trả lời có `[[citation]]` cho mọi khẳng định cụ thể. Nói rõ chỗ nào wiki chưa cover thay vì bịa.
-5. Nếu câu trả lời có GIÁ TRỊ TÁI DÙNG (so sánh, phân tích, mapping mới) -> đề xuất lưu thành 1 trang wiki mới (compounding: khám phá cũng tích luỹ vào bộ não, không tan vào lịch sử chat).
+## Quy trình: tìm trước, đọc sau
+
+Đọc cả `wiki/index.md` rồi mở nguyên từng trang là cách tốn token nhất: riêng mục lục của wiki 200 trang đã
+khoảng 20.000 ký tự. Dùng tool `javis_wiki` (chưa thấy thì tìm bằng `javis_search_tools`):
+
+1. `javis_wiki` op=search, query = các từ khoá chính của câu hỏi. Nhận về các đoạn khớp nhất (mỗi đoạn có id,
+   tên trang, số dòng) và các trang có `[[link]]` nối với chúng. Câu hỏi nhiều ý thì tìm từng ý.
+2. Cần thêm chữ quanh một đoạn: op=read id=<id>. Cần trọn một mục: op=read page=<tên trang> section=<tiêu đề>.
+   Trang dài mà không nêu mục thì tool trả mục lục để chọn; chỉ đọc cả trang khi thật cần.
+3. Câu hỏi rộng ("wiki có gì về...", so sánh nhiều chủ đề): op=map trước, khoảng 1.500 ký tự, thay cho đọc
+   `wiki/index.md`.
+4. Kết quả bị cắt vì ngân sách thì tool nói rõ phần nào bị cắt và cần `max_chars` bao nhiêu. Chỉ tăng khi thật cần.
+5. Kết quả đã gồm cả `sources/` (trang wiki được xếp trước). Vẫn thiếu -> append 1 dòng vào
+   `wiki/_open-questions.md`.
+6. Trả lời có `[[citation]]` cho mọi khẳng định cụ thể. Nói rõ chỗ nào wiki chưa cover thay vì bịa.
+7. Nếu câu trả lời có GIÁ TRỊ TÁI DÙNG (so sánh, phân tích, mapping mới) -> đề xuất lưu thành 1 trang wiki mới (compounding: khám phá cũng tích luỹ vào bộ não, không tan vào lịch sử chat).
+
+Không có tool `javis_wiki` (bị tắt): đọc `wiki/index.md`, đọc các trang liên quan và trang được `[[link]]` tới nếu
+cần, thiếu thì đọc `sources/`. Các bước 5 đến 7 giữ nguyên.
 
 7 dạng câu hỏi chất lượng cao: Tổng hợp (bảng so sánh) · So sánh 3+ (ma trận) · Giả thuyết (phân tích ảnh hưởng) · Gán nhãn/liệt kê · Trực quan hoá (canvas/sơ đồ) · Dịch/chuyển ngữ · Tự kiểm gap (append open-questions).

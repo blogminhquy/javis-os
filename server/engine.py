@@ -2784,7 +2784,9 @@ CAT_KET_QUA_CODING = 60_000
 CAT_RONG = frozenset({"javis_read_file", "javis_terminal", "javis_process", "javis_search_files",
                       "javis_edit_file", "javis_web_fetch", "javis_web_search", "javis_run_command",
                       # pages its own answer by whole records and honours `max_chars` (tool_result_tools)
-                      "javis_query"})
+                      "javis_query",
+                      # cuts its own answer to `max_chars` and says what it left out (wiki_recall)
+                      "javis_wiki"})
 # Còn ngần này vòng thì nhắc model chốt việc, để lượt kết thúc bằng một bản tóm tắt chứ không bị
 # cắt ngang giữa chừng.
 NHAC_KHI_CON = 10
