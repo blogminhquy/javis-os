@@ -1479,6 +1479,9 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .conn-menu-btn:hover:not(:disabled) { background: var(--surface-3); }
 .conn-menu-btn:disabled { opacity: .4; cursor: default; }
 .conn-menu-btn.danger { color: var(--red); }
+/* API map status of a custom API connection (api-map-menu.js): the line and its (i) on one row. */
+.conn-apimap { display: flex; align-items: flex-start; gap: 6px; padding: 2px 2px 4px; }
+.conn-apimap .mp-note { flex: 1; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .conn-audit { max-height: 380px; overflow-y: auto; padding: 10px 16px; font-size: 13px; }
 .aud-row { padding: 6px 0; border-bottom: 1px solid var(--surface-2); }
 .aud-row.bad { color: var(--red); }

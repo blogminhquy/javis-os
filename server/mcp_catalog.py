@@ -251,6 +251,8 @@ def public_catalog():
             # A card another card replaces (2026-11-27, the Google cards -> google-workspace-official): the Connections
             # page stops offering it for new connections; connections already made still show and keep running.
             "replaced_by": str(c.get("replaced_by") or ""),
+            # The custom API card (http_api_mcp.py): its account menu shows the API map and a refresh button.
+            "api_gateway": c.get("internal") == "http_api",
         })
     import catalog_i18n   # lazy: catalog_i18n -> localefmt -> config, tránh vòng import
     return catalog_i18n.phu(_pack_i18n(out))

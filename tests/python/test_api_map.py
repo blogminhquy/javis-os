@@ -401,6 +401,82 @@ report = asyncio.run(purge.purge_connection("c2", mode="hard"))
 check("purge removes the map", report.get("ok") and "api_map" in report["removed"] and api_map.load("c2") is None,
       report)
 
+# ============================================================
+# C. The Connections page: map status, refresh, import on add
+# ============================================================
+import cred_exchange  # noqa: E402
+import main  # noqa: E402
+import mcp_catalog  # noqa: E402
+from starlette.testclient import TestClient  # noqa: E402
+
+main.cfgmod.gate_active = lambda: False
+client = TestClient(main.app, base_url="http://127.0.0.1:7777")
+CONNS = {"gw1": {"id": "gw1", "connector_id": "http-api", "label": "Shop API"},
+         "pos1": {"id": "pos1", "connector_id": "cloudflare", "label": "Cloudflare"}}
+SECRETS["gw1"] = {"base_url": BASE, "api_key": KEY, "docs_url": "https://docs.shop.example/openapi.json"}
+mcp_store.get_connection = lambda cid: dict(CONNS[cid]) if cid in CONNS else None
+api_map.save("gw1", api_map.merge(None, p["operations"], "openapi"))
+
+r = client.get("/connect/api-map?id=gw1").json()
+check("the map status of a custom API connection", r.get("ok") and r.get("operations") == 4
+      and r.get("host") == "api.shop.example", r)
+check("the status route never returns the key", KEY not in json.dumps(r))
+r = client.get("/connect/api-map?id=pos1").json()
+check("a connection that is not a custom API has no map route", r.get("ok") is False and r.get("error"), r)
+r = client.get("/connect/api-map?id=nope").json()
+check("an unknown connection is refused", r.get("ok") is False, r)
+
+imports = []
+
+
+def fake_import(cid, *, new):
+    imports.append((cid, new))          # recorded on call: the route may never await it
+
+    async def _done():
+        return {"ok": True, "operations": 4, "kind": "openapi3"}
+    return _done()
+
+
+real_import, api_map.import_for_connection = api_map.import_for_connection, fake_import
+r = client.post("/connect/api-map/refresh", json={"id": "gw1"}).json()
+check("refresh runs an import of an existing connection", r.get("ok") and imports == [("gw1", False)], (r, imports))
+imports.clear()
+r = client.post("/connect/api-map/refresh", json={"id": "pos1"}).json()
+check("refresh refuses a connection that is not a custom API", r.get("ok") is False and not imports, r)
+main._API_MAP_REFRESHING.add("gw1")
+r = client.post("/connect/api-map/refresh", json={"id": "gw1"}).json()
+check("a second refresh while one runs is refused as busy", r.get("ok") is False and r.get("busy") and not imports, r)
+main._API_MAP_REFRESHING.discard("gw1")
+
+
+async def _valid(cid):
+    return {"ok": True, "label": "", "tools": 2, "error": ""}
+
+added = iter(["gw2", "pos2"])
+CONNS["gw2"] = {"id": "gw2", "connector_id": "http-api", "label": "New API"}
+CONNS["pos2"] = {"id": "pos2", "connector_id": "cloudflare", "label": "New Cloudflare"}
+saved = (mcp_store.add_connection, mcp_store.update_connection, mcp_hub.validate_connection,
+         mcp_hub.invalidate_cache, main._write_codex_profile, cred_exchange.run)
+mcp_store.add_connection = lambda con_id, data: (next(added), "")
+mcp_store.update_connection = lambda cid, data: True
+mcp_hub.validate_connection = _valid
+mcp_hub.invalidate_cache = lambda: None
+main._write_codex_profile = lambda: None
+cred_exchange.run = lambda con, fields: (fields, "")
+r = client.post("/connect/add", json={"connector_id": "http-api", "fields": {"base_url": BASE, "api_key": KEY}}).json()
+check("adding a custom API connection starts reading its map, as a new connection",
+      r.get("ok") and imports == [("gw2", True)], (r, imports))
+imports.clear()
+r = client.post("/connect/add", json={"connector_id": "cloudflare", "fields": {"api_token": "x"}}).json()
+check("adding another kind of connection starts no map import", r.get("ok") and not imports, (r, imports))
+(mcp_store.add_connection, mcp_store.update_connection, mcp_hub.validate_connection,
+ mcp_hub.invalidate_cache, main._write_codex_profile, cred_exchange.run) = saved
+api_map.import_for_connection = real_import
+
+pub = {c["id"]: c for c in mcp_catalog.public_catalog()}
+check("the catalog marks the custom API card as an API gateway", pub["http-api"].get("api_gateway") is True)
+check("other cards are not gateways", not pub["cloudflare"].get("api_gateway"))
+
 print()
 print(f"{len(fails)} failed" if fails else "all passed")
 raise SystemExit(1 if fails else 0)
