@@ -95,6 +95,25 @@ if linked:
     check("nor read by name", tool({"op": "read", "page": "Liên kết"}).startswith("ERROR"))
     (BRAIN / "07 - Wiki" / "Liên kết.md").unlink()
 
+# One odd file skips that file only; the tool keeps working for the rest of the brain.
+odd = []
+try:
+    os.symlink(BRAIN / "07 - Wiki" / "Vòng B.md", BRAIN / "07 - Wiki" / "Vòng A.md")
+    os.symlink(BRAIN / "07 - Wiki" / "Vòng A.md", BRAIN / "07 - Wiki" / "Vòng B.md")
+    odd += [BRAIN / "07 - Wiki" / "Vòng A.md", BRAIN / "07 - Wiki" / "Vòng B.md"]
+except (OSError, NotImplementedError):
+    pass
+if os.name != "nt":   # a name that is not UTF-8, as unzipped from a legacy-encoded archive on Linux
+    raw = os.path.join(os.fsencode(BRAIN / "07 - Wiki"), b"cu\xe1 ma\xff.md")
+    with open(raw, "wb") as fh:
+        fh.write("# Cũ\n\nghi chú tên lạ\n".encode("utf-8"))
+    odd.append(raw)
+if odd:
+    check("a symlink loop or a name that is not UTF-8 does not break the tool",
+          tool({"op": "map"}).startswith("Knowledge map:") and "passages" in tool({"op": "search", "query": "Pareto"}))
+    for x in odd:
+        os.unlink(x)
+
 # ============================================================
 # 2. op=search
 # ============================================================
@@ -161,6 +180,12 @@ check("the outline keeps the opening text under the H1 title", "Mở đầu ng�
 s = tool({"op": "read", "page": "Dài", "section": "Mục 3"})
 check("then one part of it reads alone", "Nội dung mục 3" in s and "Nội dung mục 4" not in s)
 
+write(BRAIN, "sources/băng ghi âm.md", "băng ghi âm cuộc họp " * 5000)   # one 100,000-character line
+s = tool({"op": "read", "page": "băng ghi âm", "max_chars": 1500})
+check("a first line longer than the budget is cut inside, not returned whole",
+      len(s) <= 1500 + 300 and "Cut inside line 1" in s, (len(s), s[-300:]))
+(BRAIN / "sources/băng ghi âm.md").unlink()
+
 hit = tool({"op": "search", "query": "chăm kỹ nhóm khách"})
 cid = next((ln.split("]")[0][1:] for ln in hit.splitlines() if ln.startswith("[")), "")
 s = tool({"op": "read", "id": cid})
@@ -170,6 +195,10 @@ check("a wrong id says to search again", "search again" in tool({"op": "read", "
 # ============================================================
 # 5. op=map
 # ============================================================
+(BRAIN / "attachments").mkdir()
+(BRAIN / "attachments" / "anh-1.jpg").write_bytes(b"\xff\xd8")
+(BRAIN / "attachments" / "bao-cao.pdf").write_bytes(b"%PDF")
+write(BRAIN, "sources/ảnh chụp.md", "# Ảnh chụp\n\n![[anh-1.jpg]] và [[bao-cao.pdf]] và ![[khong-co.png]]\n")
 s = tool({"op": "map"})
 check("the map counts pages, sources and links", s.startswith("Knowledge map:") and "wiki pages" in s, s)
 check("the map stays compact", len(s) <= wr.MAP_MAX, len(s))
@@ -177,6 +206,8 @@ check("the map names the most linked page first, by its short name", "Most linke
 check("the map lists orphan wiki pages", "Orphans" in s and "Mồ côi" in s, s)
 check("the map lists broken links", "Broken links" in s and "[[trang chưa có]]" in s, s)
 check("a link to a note elsewhere in the brain is not broken", "2026-12-01" not in s, s)
+check("an embed of an image or a PDF that exists is not broken", "anh-1.jpg" not in s and "bao-cao.pdf" not in s, s)
+check("an embed of a file that does not exist is broken", "[[khong-co.png]]" in s, s)
 check("folders are grouped two levels deep", "07 - Wiki/marketing 2" in s, s)
 
 empty = Path(tempfile.mkdtemp(prefix="javis-wiki-empty-"))
@@ -192,8 +223,10 @@ check("an unchanged brain syncs fast", time.time() - t < 1.0)
 write(BRAIN, "07 - Wiki/Mồ côi.md", "# Mồ côi\n\nGiờ có nhắc [[Pareto]] và chuyện máy lọc nước.\n")
 s = tool({"op": "search", "query": "máy lọc nước"})
 check("an edited page is searched with its new text", "Mồ côi" in s, s[:200])
-check("an edited page's links are updated", "Orphans" not in tool({"op": "map"}) or "Mồ côi" not in
-      tool({"op": "map"}).split("Orphans", 1)[1].split("\n", 1)[0])
+s = tool({"op": "map"})
+check("an edited page's links are updated", "Pareto (3)" in s, s)
+check("a page that links out but that no note links to is still an orphan",
+      "Mồ côi" in s.split("Orphans", 1)[-1].split("\n", 1)[0], s)
 (BRAIN / "07 - Wiki/Mồ côi.md").unlink()
 check("a deleted page is gone from search", "Nothing" in tool({"op": "search", "query": "máy lọc nước"}))
 

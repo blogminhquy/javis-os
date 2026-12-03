@@ -62,7 +62,8 @@ without asking. They cannot be undone, so stay strictly inside the stated task.
   - `auto`: read MCP and write draft files; the hub blocks outside actions.
   - `suggest`: read only (MCP reads included) and suggest; no file writes.
 - Read the brain first when the job needs context: MEMORY.md is preloaded below; read the matching \
-`memory/facts/` file, or search the Wiki with `javis_wiki`, when needed.
+`memory/facts/` file, or search the Wiki with `javis_wiki` (no such tool: read `wiki/index.md`), \
+when needed.
 - **Real numbers only**, from tools: never invent numbers, live data, results or finished actions. Confirm an action \
 only after the tool returned success. A data source not connected: say exactly which, and what kind of MCP would \
 fix it.

@@ -139,20 +139,22 @@ def scan(root: Path, max_files: int = MAX_FILES) -> tuple:
                         continue
                     st = path.stat()
                     rel = path.relative_to(root).as_posix()
-                except (OSError, ValueError):
+                    rel.encode("utf-8")   # a legacy-encoded name SQLite cannot store: skip that file only
+                except (OSError, ValueError, RuntimeError):   # RuntimeError: a symlink loop (Python 3.12)
                     continue
                 files.append(PageFile(rel, path, kind, f"{st.st_mtime_ns}:{st.st_size}"))
     return files, False
 
 
-def brain_note_keys(root: Path, max_files: int = 20000) -> frozenset:
-    """The link keys of every Markdown note in the brain, names only (no stat, no read), so a [[link]] from the wiki
-    to a daily log or a memory fact is not reported as broken."""
+def brain_note_keys(root: Path, max_files: int = 50000) -> frozenset:
+    """The link keys of every file in the brain, names only (no stat, no read), so a [[link]] from the wiki to a
+    daily log or a memory fact, or an embed of an image or a PDF (`![[photo.jpg]]`, `[[report.pdf]]`), is not
+    reported as broken. A note's key drops ".md"; any other file keeps its extension, as its link does."""
     keys = set()
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for name in filenames:
-            if name.lower().endswith(".md") and not name.startswith("."):
+            if not name.startswith("."):
                 keys.add(page_key(name))
                 if len(keys) >= max_files:
                     return frozenset(keys)
@@ -280,17 +282,22 @@ def render_budget(head: str, items: list, max_chars: int, tail: str = "", unit: 
 def fit_lines(head: str, lines: list, first_line: int, max_chars: int, rel: str) -> str:
     """`head` and `lines` (the first is line `first_line`, 1-based) cut at a line boundary to `max_chars`, saying
     where it stopped and how to read on."""
-    body, size = [], len(head) + 1
+    body, size, cut_inside = [], len(head) + 1, False
     for line in lines:
-        if body and size + len(line) + 1 > max_chars:
+        if size + len(line) + 1 > max_chars:
+            if not body:   # one line longer than the whole budget (a raw transcript): cut inside it
+                body.append(line[:max(0, max_chars - size - 4)].rstrip() + " ...")
+                cut_inside = True
             break
         body.append(line)
         size += len(line) + 1
     text = head + "\n" + "\n".join(body).rstrip()
-    if len(body) < len(lines):
-        next_line = first_line + len(body)
-        text += (f"\n\n[Cut at line {next_line - 1}: {len(lines) - len(body)} more lines. Open a smaller section, raise "
-                 f"max_chars, or read on with javis_read_file path={rel} offset={next_line}.]")
+    whole = len(body) - cut_inside   # lines shown in full
+    if whole < len(lines):
+        next_line = first_line + whole   # the first line not shown in full
+        where = f"inside line {next_line}" if cut_inside else f"at line {next_line - 1}"
+        text += (f"\n\n[Cut {where}: {len(lines) - whole} more lines. Open a smaller section, raise max_chars, or "
+                 f"read on with javis_read_file path={rel} offset={next_line}.]")
     return text
 
 
@@ -460,9 +467,9 @@ class WikiRecall:
             rows.append(("Most linked", [f"{state.name(r)} ({g.degree(r)})" for r in hubs]))
         groups = Counter(_group(f.rel) for f in state.files)
         rows.append(("Folders", [f"{name} {n}" for name, n in sorted(groups.items(), key=lambda x: (-x[1], x[0]))]))
-        orphans = sorted(f.rel for f in state.files if f.kind == "wiki" and not g.degree(f.rel))
+        orphans = sorted(f.rel for f in state.files if f.kind == "wiki" and not g.inn.get(f.rel))
         if orphans:
-            rows.append((f"Orphans, {len(orphans)} wiki pages with no link in or out",
+            rows.append((f"Orphans, {len(orphans)} wiki pages no other note links to (index.md not counted)",
                          [state.name(r) for r in orphans]))
         if g.broken:
             rows.append((f"Broken links, {sum(g.broken.values())} [[links]] to no note",
@@ -747,7 +754,7 @@ def run_tool(vault_root: str, args: dict, state_dir) -> str:
                 limit = SEARCH_LIMIT
             return e.search_text(root, args.get("query"), _budget(args.get("max_chars"), SEARCH_MAX), limit)
         return "ERROR: op must be search, read or map."
-    except (sqlite3.Error, OSError) as exc:
+    except (sqlite3.Error, OSError, UnicodeError, RuntimeError) as exc:
         # Derived data: a broken index never blocks the answer, the files are still there.
         return (f"ERROR: the wiki index could not be used ({type(exc).__name__}). Read the notes with javis_read_file "
                 "and javis_search_files instead.")
