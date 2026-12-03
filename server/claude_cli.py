@@ -1015,6 +1015,27 @@ def auth_quen_cache():
     _AUTH_LOI["ts"] = 0.0
 
 
+# How long the CLI's last answer about account 1's sign-in counts for routing. The health round asks again when it
+# matters (main._claude_word_worth_asking); a Claude Code that stood aside stays not signed in past this age.
+SIGNIN_WORD_MAX_AGE = 1800.0
+
+
+def last_signed_in(now: float = None, max_age: float = SIGNIN_WORD_MAX_AGE) -> Optional[bool]:
+    """Account 1's sign-in as the CLI itself last reported it (`claude auth status`), or None when nobody asked yet,
+    the answer is older than `max_age`, or the CLI could not be asked (2026-12-03).
+
+    Only the CLI's own word counts here, never a guess from the login file: Claude Code also signs in with an API key
+    kept in its own config, an `apiKeyHelper`, or Bedrock and Vertex variables, and routing must never take a working
+    Claude Code for a signed-out one. A sign-in or a sign-out on the Models page clears the word (`auth_quen_cache`)."""
+    val = _AUTH_CACHE.get("val")
+    if not isinstance(val, dict) or val.get("unknown"):
+        return None
+    now = time.time() if now is None else now
+    if now - float(_AUTH_CACHE.get("ts") or 0.0) > max_age:
+        return None
+    return bool(val.get("connected"))
+
+
 # ---- Vệ sĩ credentials (16/08): chống "tự nhiên bị đăng xuất" ----
 # Claude CLI TỰ quản token trong ~/.claude/.credentials.json và tự ghi lại file đó mỗi lần
 # refresh OAuth. Javis chạy nhiều tiến trình claude song song và có watchdog giết tiến trình
