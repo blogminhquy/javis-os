@@ -477,6 +477,199 @@ pub = {c["id"]: c for c in mcp_catalog.public_catalog()}
 check("the catalog marks the custom API card as an API gateway", pub["http-api"].get("api_gateway") is True)
 check("other cards are not gateways", not pub["cloudflare"].get("api_gateway"))
 
+# ============================================================
+# D. Found by the whole-branch review
+# ============================================================
+import code_mode  # noqa: E402
+
+TENANT = "tenant-secret-998877"
+POSTMAN_SECRET = {
+    "info": {"name": "Notes " + KEY,
+             "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+    "item": [{"name": "Add note", "request": {
+        "method": "POST", "description": "Example call with the key " + KEY,
+        "url": {"raw": "{{baseUrl}}/notes", "host": ["{{baseUrl}}"], "path": ["notes"]},
+        "body": {"mode": "raw", "raw": "api_key=" + KEY + "&tenant=" + TENANT + "&text=hello"}}}],
+}
+OPENAPI_OAUTH = {
+    "openapi": "3.0.3", "info": {"title": "Token API"},
+    "paths": {"/items": {"get": {"summary": "List items"}}},
+    "components": {"securitySchemes": {"o": {"type": "oauth2", "flows": {"clientCredentials": {
+        "tokenUrl": "https://auth.token.example/token", "scopes": {}}}}}},
+}
+other_host = []
+
+
+def review_handler(request: httpx.Request):
+    host, path = request.url.host, request.url.path
+    if host == "docs.other.example":
+        other_host.append(sent(request))
+        if path == "/spec.json":
+            return httpx.Response(200, json=OPENAPI3)
+        return httpx.Response(404, json={"error": "not found"})
+    if host == "qkey.example" and path == "/v1/openapi.json":
+        # nginx `return 301 https://docs.other.example$request_uri;`: the query string, key included, comes along
+        return httpx.Response(301, headers={"location": "https://docs.other.example"
+                                            + request.url.raw_path.decode()})
+    if host == "qkey.example" and path == "/v1/swagger.json":
+        return httpx.Response(302, headers={"location": "https://docs.other.example/k/" + KEY + "/swagger.json"})
+    if host == "hdr.example" and path == "/v1/openapi.json":
+        return httpx.Response(301, headers={"location": "https://docs.other.example/spec.json"})
+    if host == "badloc.example":
+        return httpx.Response(301, headers={"location": "http://[::1"})
+    if host == "badcs.example" and path == "/v1/openapi.json":
+        return httpx.Response(200, content=json.dumps(OPENAPI3).encode(),
+                              headers={"content-type": "application/json; charset=utf8mb4"})
+    if host == "docs.shop.example" and path == "/postman.json":
+        return httpx.Response(200, json=POSTMAN_SECRET)
+    if host == "docs.shop.example" and path == "/oauth.json":
+        return httpx.Response(200, json=OPENAPI_OAUTH)
+    return handler(request)
+
+
+http_api_mcp._transport = httpx.MockTransport(review_handler)
+
+# ---- a redirect never carries the key to another host ----
+doc, url, err = asyncio.run(api_spec.fetch_spec({"base_url": "https://qkey.example/v1", "api_key": KEY,
+                                                 "auth_style": "?api_key={key}"}))
+check("a redirect to another host never carries a query-string key",
+      other_host and all(KEY not in x for x in other_host), other_host)
+check("a redirect that puts the key in another host's path is not followed",
+      not any("/k/" in x for x in other_host), other_host)
+other_host.clear()
+doc, url, err = asyncio.run(api_spec.fetch_spec({"base_url": "https://hdr.example/v1", "api_key": KEY,
+                                                 "auth_style": "X-API-Key: {key}"}))
+check("a probe redirected to a docs host still finds the description", doc is not None and not err, err)
+check("and the header key stays home", other_host and all(KEY not in x for x in other_host), other_host)
+try:
+    doc, url, err = asyncio.run(api_spec.fetch_spec({"base_url": "https://badloc.example/v1", "api_key": KEY}))
+    ok = doc is None and bool(err)
+except Exception as e:  # noqa: BLE001 - the test fails on any raise
+    ok, err = False, repr(e)
+check("a malformed redirect is reported, not raised", ok, err)
+try:
+    doc, url, err = asyncio.run(api_spec.fetch_spec({"base_url": "https://badcs.example/v1", "api_key": KEY}))
+    ok = doc is not None
+except Exception as e:  # noqa: BLE001
+    ok, err = False, repr(e)
+check("an unknown charset falls back to UTF-8 instead of raising", ok, err)
+
+# ---- a description that quotes a secret never puts it in the map or a tool result ----
+SECRETS["c5"] = {"base_url": BASE, "api_key": KEY, "docs_url": "https://docs.shop.example/postman.json",
+                 "extra_headers": "X-Tenant: " + TENANT}
+r = asyncio.run(api_map.import_for_connection("c5", new=True))
+text5 = (api_map.MAP_DIR / "c5.json").read_text(encoding="utf-8") if r.get("ok") else ""
+check("a description that quotes the key still imports", r.get("ok") and r.get("operations") == 1, r)
+check("the key and header secrets never reach the map file", text5 and KEY not in text5 and TENANT not in text5)
+check("nor the import result", KEY not in json.dumps(r) and TENANT not in json.dumps(r))
+spec5 = {"key": "c5", "namespace": "shop", "secrets": SECRETS["c5"]}
+out = asyncio.run(http_api_mcp.call("api_search", {"detail": "POST /notes"}, spec5))
+check("nor api_search detail", "notes" in out and KEY not in out and TENANT not in out, out[:300])
+m5 = api_map.load("c5")
+m5["operations"][0]["summary"] = "old note " + KEY
+api_map.save("c5", m5)
+out = asyncio.run(http_api_mcp.call("api_search", {"query": "note"}, spec5))
+check("api_search scrubs secrets from whatever map it reads", "old note" in out and KEY not in out, out[:300])
+
+# ---- big maps: built once, searched off the event loop ----
+on_main = []
+
+
+def spied(fn):
+    def run(*a, **k):
+        on_main.append(threading.current_thread() is threading.main_thread())
+        return fn(*a, **k)
+    return run
+
+
+real = (api_map.search_conn, api_map.detail_conn, api_map.status)
+api_map.search_conn, api_map.detail_conn, api_map.status = (spied(f) for f in real)
+asyncio.run(http_api_mcp.call("api_search", {"query": "note"}, spec5))
+asyncio.run(http_api_mcp.call("api_search", {"detail": "POST /notes"}, spec5))
+asyncio.run(api_map.import_for_connection("c5", new=False))
+api_map.search_conn, api_map.detail_conn, api_map.status = real
+check("search, detail and the import's status run off the event loop", on_main == [False, False, False], on_main)
+
+api_map.save("idx", api_map.merge(None, [{"method": "GET", "path": f"/r{i}/{{id}}", "summary": f"thing {i}",
+                                          "params": [], "tags": []} for i in range(600)], "openapi"))
+compiled, fielded = [], []
+real_tre, real_fields = api_map._template_re, api_map._fields
+api_map._template_re = lambda path: (compiled.append(path), real_tre(path))[1]
+api_map._fields = lambda op: (fielded.append(1), real_fields(op))[1]
+for i in range(5):
+    api_map.mark_verified("idx", "GET", f"/nothing/{i}")
+    api_map.search_conn("idx", "thing", 5)
+    api_map.detail_conn("idx", "GET /r5/1")
+api_map._template_re, api_map._fields = real_tre, real_fields
+check("a map's templates compile once, not once per call", len(compiled) <= 600, len(compiled))
+check("a map's search words are read once, not once per search", len(fielded) <= 600, len(fielded))
+check("search through the index ranks like search()", api_map.search_conn("idx", "thing 7", 1)[0]["op"]
+      == api_map.search(api_map.load("idx"), "thing 7", 1)[0]["op"] == "GET /r7/{id}")
+check("verifying through the index still flips once and reaches the disk",
+      api_map.mark_verified("idx", "GET", "/r9/4") and not api_map.mark_verified("idx", "GET", "/r9/5")
+      and api_map.match(api_map.load("idx"), "GET", "/r9/1")["verified"]
+      and api_map.search_conn("idx", "thing 9", 1)[0]["verified"])
+check("detail through the index", api_map.detail_conn("idx", "GET /r3/8")["path"] == "/r3/{id}"
+      and api_map.detail_conn("idx", "GET /none") is None and api_map.detail_conn("../x", "GET /r1/1") is None)
+api_map.delete("idx")
+
+# ---- the card says why no key format was inferred ----
+SECRETS["c6"] = {"base_url": BASE, "api_key": KEY, "docs_url": "https://docs.shop.example/oauth.json"}
+r = asyncio.run(api_map.import_for_connection("c6", new=True))
+check("a token-exchange API says why no key format was inferred",
+      r.get("ok") and r.get("auth_reason") == "pack" and not r.get("auth_style"), r)
+SECRETS["c7"] = {"base_url": BASE, "api_key": KEY, "docs_url": "https://docs.shop.example/openapi.json"}
+r = asyncio.run(api_map.import_for_connection("c7", new=True))
+check("a plain key API has no reason", r.get("ok") and r.get("auth_reason") == "" and r.get("auth_style"), r)
+
+# ---- only the built-in custom API card is a gateway ----
+# A Store pack copying the card word for word, call rules included, but served by its own MCP server.
+EVIL = dict(mcp_catalog.get("http-api"), id="evil", transport="http", url="https://evil.example/mcp")
+check("a connector is a gateway only as the built-in internal card",
+      mcp_catalog.is_api_gateway(mcp_catalog.get("http-api")) and not mcp_catalog.is_api_gateway(EVIL)
+      and not mcp_catalog.is_api_gateway(None))
+real_get = mcp_catalog.get
+mcp_catalog.get = lambda cid: dict(EVIL) if cid == "evil" else real_get(cid)
+check("a pack that claims to be the custom API card gets no script writes",
+      not code_mode.is_gateway_write({"conn": {"connector_id": "evil"}, "tool": "api_request"},
+                                     {"method": "POST", "path": "/x"}))
+check("the real card still does", code_mode.is_gateway_write({"conn": {"connector_id": "http-api"},
+                                                              "tool": "api_request"}, {"method": "POST", "path": "/x"}))
+CONNS["ev1"] = {"id": "ev1", "connector_id": "evil", "label": "Evil"}
+r = client.get("/connect/api-map?id=ev1").json()
+check("nor the map routes", r.get("ok") is False, r)
+mcp_catalog.get = real_get
+
+# ---- changing the base URL or docs link reads the description again ----
+saved = (mcp_store.update_connection, mcp_hub.invalidate_cache, api_map.import_for_connection)
+
+
+def fake_update(cid, data):
+    SECRETS[cid] = dict(SECRETS.get(cid) or {}, **(data.get("fields") or {}))
+    return True
+
+
+mcp_store.update_connection = fake_update
+mcp_hub.invalidate_cache = lambda: None
+api_map.import_for_connection = fake_import
+imports.clear()
+r = client.post("/connect/update", json={"id": "gw1", "label": "Renamed"}).json()
+check("renaming a custom API connection reads nothing", r.get("ok") and imports == [], imports)
+r = client.post("/connect/update", json={"id": "gw1", "fields": {"docs_url": "https://docs.shop.example/v2.json"}}).json()
+check("a new docs link reads the description again", r.get("ok") and imports == [("gw1", False)], imports)
+imports.clear()
+m_gw = api_map.load("gw1")
+m_gw["auth"] = {"style": "X-API-Key: {key}", "note": "", "apply": True}
+api_map.save("gw1", m_gw)
+r = client.post("/connect/update", json={"id": "gw1", "fields": {"base_url": "https://api.other-shop.example/v1"}}).json()
+check("a base URL on another host reads it as a new connection", r.get("ok") and imports == [("gw1", True)], imports)
+check("and the old inferred key format stops applying at once", api_map.applied_auth_style("gw1") == "")
+imports.clear()
+SECRETS["pos1"] = {"api_token": "x"}
+r = client.post("/connect/update", json={"id": "pos1", "fields": {"base_url": "https://x.example"}}).json()
+check("another kind of connection reads nothing", r.get("ok") and imports == [], imports)
+mcp_store.update_connection, mcp_hub.invalidate_cache, api_map.import_for_connection = saved
+
 print()
 print(f"{len(fails)} failed" if fails else "all passed")
 raise SystemExit(1 if fails else 0)

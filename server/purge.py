@@ -166,12 +166,11 @@ def plan_connection(cid: str) -> dict:
                                           "service with it first.")})
     try:
         import api_map
-        saved_map = api_map.load(cid)
+        map_ops = api_map.operation_count(cid)
     except Exception:
-        saved_map = None
-    if saved_map is not None:
-        muc.append({"kind": "api_map", "label": localefmt.chu("Bản đồ API đã lưu", "Saved API map"),
-                    "n": len(saved_map.get("operations") or [])})
+        map_ops = None
+    if map_ops is not None:
+        muc.append({"kind": "api_map", "label": localefmt.chu("Bản đồ API đã lưu", "Saved API map"), "n": map_ops})
     if conn.get("secrets"):
         muc.append({"kind": "secrets", "label": localefmt.chu("Khoá hoặc mật khẩu đã mã hoá", "Encrypted keys or passwords"),
                     "n": len(conn.get("secrets") or {})})

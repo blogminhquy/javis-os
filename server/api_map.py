@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 
 import api_spec
 import config
+import http_api_mcp
 import localefmt
 
 MAP_DIR = config.STATE_DIR / "api_maps"
@@ -43,7 +44,8 @@ _PRIORITY = {"preset": 3, "openapi": 2, "learned": 1}
 _CACHE_MAX = 8
 
 _lock = threading.Lock()
-_cache: "collections.OrderedDict[str, tuple]" = collections.OrderedDict()   # conn_id -> ((mtime_ns, size), data)
+# conn_id -> ((mtime_ns, size), data, index or None); the index (_build_index) is built on first search or match
+_cache: "collections.OrderedDict[str, tuple]" = collections.OrderedDict()
 _import_locks: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()   # event loop -> {conn_id: Lock}
 
 
@@ -84,8 +86,8 @@ def _read_cached(conn_id):
     return data
 
 
-def _remember(conn_id, key, data):
-    _cache[conn_id] = (key, data)
+def _remember(conn_id, key, data, index=None):
+    _cache[conn_id] = (key, data, index)
     _cache.move_to_end(conn_id)
     while len(_cache) > _CACHE_MAX:
         _cache.popitem(last=False)
@@ -108,7 +110,8 @@ def _fit(data):
     return text, data
 
 
-def _write(conn_id, data):
+def _write(conn_id, data, carry=None):
+    """carry: the index of the version this one only re-flags (mark_verified); kept when no operation moved."""
     p = _path(conn_id)
     if p is None:
         raise ValueError("bad connection id")
@@ -126,7 +129,24 @@ def _write(conn_id, data):
                 raise
             time.sleep(0.05 * (attempt + 1))
     st = p.stat()
-    _remember(conn_id, (st.st_mtime_ns, st.st_size), data)
+    index = None
+    if carry is not None:
+        ops = [o for o in data.get("operations") or [] if isinstance(o, dict)]
+        if len(ops) == len(carry["ops"]):
+            index = dict(carry, ops=ops)
+    _remember(conn_id, (st.st_mtime_ns, st.st_size), data, index)
+
+
+def _indexed(conn_id):
+    """(data, index) of the cached map, the index built once per version of the file. Callers hold _lock."""
+    data = _read_cached(conn_id)
+    if data is None:
+        return None, None
+    key, _data, index = _cache[conn_id]
+    if index is None:
+        index = _build_index(data)
+        _cache[conn_id] = (key, data, index)
+    return data, index
 
 
 # ------------------------------------------------------------------ public store
@@ -225,9 +245,9 @@ def _fields(op):
             (1, set(t for x in op.get("params") or [] if isinstance(x, dict) for t in _tokens(x.get("name")))))
 
 
-def _score(query_tokens, op) -> float:
+def _score(query_tokens, op, fields=None) -> float:
     total = 0.0
-    for weight, toks in _fields(op):
+    for weight, toks in (fields if fields is not None else _fields(op)):
         for q in query_tokens:
             if q in toks:
                 total += weight
@@ -248,17 +268,32 @@ def _row(op) -> dict:
             "source": op.get("source") or "", "verified": bool(op.get("verified"))}
 
 
-def search(data: dict | None, query: str, limit: int = 10) -> list:
-    """Compact rows, best match first; an empty query lists the first endpoints."""
-    ops = [o for o in (data or {}).get("operations") or [] if isinstance(o, dict)]
+def _rank(ops, fields, query, limit) -> list:
     limit = max(1, int(limit or 10))
     q = list(dict.fromkeys(_tokens(query)))
     if not q:
         return [_row(o) for o in ops[:limit]]
-    scored = [(_score(q, o), len(str(o.get("path") or "")), i, o) for i, o in enumerate(ops)]
+    scored = [(_score(q, o, f), len(str(o.get("path") or "")), i, o)
+              for i, (o, f) in enumerate(zip(ops, fields))]
     scored = [s for s in scored if s[0] > 0]
     scored.sort(key=lambda s: (-s[0], s[1], s[2]))
     return [_row(s[3]) for s in scored[:limit]]
+
+
+def search(data: dict | None, query: str, limit: int = 10) -> list:
+    """Compact rows, best match first; an empty query lists the first endpoints."""
+    ops = [o for o in (data or {}).get("operations") or [] if isinstance(o, dict)]
+    return _rank(ops, [_fields(o) for o in ops], query, limit)
+
+
+def search_conn(conn_id: str, query: str, limit: int = 10) -> list:
+    """search() on a connection's saved map, through its index: the words of every endpoint are read once per
+    version of the map, not once per search. Blocking: call it from a thread."""
+    if _path(conn_id) is None:
+        return []
+    with _lock:
+        _data, index = _indexed(conn_id)
+    return _rank(index["ops"], index["fields"], query, limit) if index else []
 
 
 def _clean_path(path) -> str:
@@ -273,6 +308,35 @@ def _clean_path(path) -> str:
 def _template_re(path):
     parts = re.split(r"(\{[^{}/]+\})", _clean_path(path))
     return re.compile("".join("[^/]+" if x.startswith("{") and x.endswith("}") else re.escape(x) for x in parts))
+
+
+def _build_index(data) -> dict:
+    """Search words per endpoint, exact paths, and compiled templates grouped by method and "/" count (a variable
+    never spans a "/", so only templates with as many segments as the request can match it)."""
+    ops = [o for o in (data or {}).get("operations") or [] if isinstance(o, dict)]
+    exact, templates = {}, {}
+    for i, o in enumerate(ops):
+        method, have = str(o.get("method") or "").upper(), _clean_path(o.get("path"))
+        exact.setdefault((method, have), i)
+        n = have.count("{")
+        if n:
+            templates.setdefault((method, have.count("/")), []).append((n, i, _template_re(have)))
+    for group in templates.values():
+        group.sort(key=lambda t: (t[0], t[1]))          # fewest variables first, then file order: like _match
+    return {"ops": ops, "fields": [_fields(o) for o in ops], "exact": exact, "templates": templates}
+
+
+def _match_pos(index, method, path):
+    """Position in index["ops"] of the operation a request hits, or None: the same answer as _match."""
+    m = str(method or "GET").strip().upper() or "GET"
+    want = _clean_path(path)
+    pos = index["exact"].get((m, want))
+    if pos is not None:
+        return pos
+    for _n, i, rx in index["templates"].get((m, want.count("/")), ()):
+        if rx.fullmatch(want):
+            return i
+    return None
 
 
 def _match(data, method, path):
@@ -297,12 +361,37 @@ def match(data: dict | None, method: str, path: str) -> dict | None:
     return dict(o) if o else None
 
 
-def detail(data: dict | None, op: str) -> dict | None:
-    """Full row of "METHOD path" (a concrete path finds its template)."""
+def _split_op(op):
     method, _, path = str(op or "").strip().partition(" ")
     if not path:
         method, path = "GET", method
-    return match(data, method, path.strip())
+    return method, path.strip()
+
+
+def detail(data: dict | None, op: str) -> dict | None:
+    """Full row of "METHOD path" (a concrete path finds its template)."""
+    return match(data, *_split_op(op))
+
+
+def detail_conn(conn_id: str, op: str) -> dict | None:
+    """detail() on a connection's saved map, through its index. Blocking: call it from a thread."""
+    if _path(conn_id) is None:
+        return None
+    with _lock:
+        _data, index = _indexed(conn_id)
+    if not index:
+        return None
+    pos = _match_pos(index, *_split_op(op))
+    return dict(index["ops"][pos]) if pos is not None else None
+
+
+def operation_count(conn_id: str) -> int | None:
+    """Endpoints in the connection's saved map, None when it has none."""
+    if _path(conn_id) is None:
+        return None
+    with _lock:
+        data = _read_cached(conn_id)
+    return None if data is None else sum(1 for o in data.get("operations") or [] if isinstance(o, dict))
 
 
 def mark_verified(conn_id: str, method: str, path: str) -> bool:
@@ -310,15 +399,28 @@ def mark_verified(conn_id: str, method: str, path: str) -> bool:
     if _path(conn_id) is None:
         return False
     with _lock:
-        cached = _read_cached(conn_id)
-        hit = _match(cached, method, path) if cached else None
-        if not hit or hit.get("verified"):
+        _cached, index = _indexed(conn_id)
+        pos = _match_pos(index, method, path) if index else None
+        if pos is None or index["ops"][pos].get("verified"):
             return False
         data = _parse(_path(conn_id))              # a private copy to change, never the shared cache
-        op = _match(data, method, path) if data else None
-        if not op or op.get("verified"):
+        ops = [o for o in (data or {}).get("operations") or [] if isinstance(o, dict)]
+        if pos >= len(ops) or _key(ops[pos]) != _key(index["ops"][pos]) or ops[pos].get("verified"):
             return False
-        op["verified"] = True
+        ops[pos]["verified"] = True
+        _write(conn_id, data, carry=index)         # only a flag changed: the index stays valid
+        return True
+
+
+def stop_applying(conn_id: str) -> bool:
+    """The connection moved to another host: the key format inferred for the old one stops applying now."""
+    if _path(conn_id) is None:
+        return False
+    with _lock:
+        data = _parse(_path(conn_id))
+        if not data or not (data.get("auth") or {}).get("apply"):
+            return False
+        data["auth"] = dict(data["auth"], apply=False)
         _write(conn_id, data)
         return True
 
@@ -343,8 +445,16 @@ def _secrets(conn_id) -> dict:
         return {}
 
 
+# Why no key format was inferred, as a code the card turns into a sentence in the owner's language.
+_REASONS = {api_spec.NOTE_SEVERAL: "several", api_spec.NOTE_PACK: "pack", api_spec.NOTE_UNSUPPORTED: "unsupported"}
+
+
 def status(conn_id: str) -> dict:
-    data = load(conn_id) or {}
+    if _path(conn_id) is None:
+        data = {}
+    else:
+        with _lock:
+            data = _read_cached(conn_id) or {}
     ops = [o for o in data.get("operations") or [] if isinstance(o, dict)]
     auth = data.get("auth") or {}
     secrets = _secrets(conn_id) if _path(conn_id) else {}
@@ -359,6 +469,7 @@ def status(conn_id: str) -> dict:
             "title": data.get("title") or "", "source_url": (sources[-1].get("url") if sources else "") or "",
             "truncated": bool(data.get("truncated")), "auth_style": str(auth.get("style") or ""),
             "auth_applied": bool(auth.get("apply")), "auth_note": str(auth.get("note") or ""),
+            "auth_reason": _REASONS.get(str(auth.get("note") or ""), ""),
             "auth_owner": bool(str(secrets.get("auth_style") or "").strip()), "host": host,
             "updated_at": data.get("updated_at") or 0}
 
@@ -379,7 +490,8 @@ async def import_for_connection(conn_id: str, *, new: bool) -> dict:
         if doc is None:
             return {"ok": False, "error": err}
         try:
-            parsed = await asyncio.to_thread(api_spec.parse_document, doc, str(secrets.get("base_url") or ""))
+            parsed = await asyncio.to_thread(_parse_clean, doc, str(secrets.get("base_url") or ""),
+                                             http_api_mcp._secret_values(secrets))
         except (api_spec.SpecError, RecursionError) as e:
             return {"ok": False, "error": localefmt.chu("Không đọc được file mô tả API ({why}).",
                                                         "Could not read the API description ({why}).",
@@ -405,4 +517,21 @@ async def import_for_connection(conn_id: str, *, new: bool) -> dict:
                 data["auth"] = {"style": style, "note": parsed["auth"]["note"], "apply": apply}
                 _write(conn_id, data)
         await asyncio.to_thread(store)
-    return {"ok": True, **status(conn_id)}
+    return {"ok": True, **(await asyncio.to_thread(status, conn_id))}
+
+
+def _scrub_tree(obj, values):
+    if isinstance(obj, str):
+        return http_api_mcp._scrub(obj, values)
+    if isinstance(obj, list):
+        return [_scrub_tree(x, values) for x in obj]
+    if isinstance(obj, dict):
+        return {(_scrub_tree(k, values) if isinstance(k, str) else k): _scrub_tree(v, values) for k, v in obj.items()}
+    return obj
+
+
+def _parse_clean(doc, base_url, values):
+    """Parse a description, then blank every secret it quotes: an exported collection often carries the real key in
+    an example, and the map is stored unencrypted and shown to the model."""
+    parsed = api_spec.parse_document(doc, base_url)
+    return _scrub_tree(parsed, values) if any(values) else parsed

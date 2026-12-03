@@ -36,7 +36,7 @@ import base64
 import ipaddress
 import json
 import re
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, quote_plus, urljoin, urlsplit
 
 import httpx
 
@@ -222,9 +222,22 @@ async def list_tools(spec):
 
 
 def _scrub(text, secrets_values):
-    for v in sorted({s for s in secrets_values if s and len(s) >= 4}, key=len, reverse=True):
+    """Blank every secret in text, raw or URL-encoded (a key in a query string travels encoded)."""
+    found = set()
+    for s in secrets_values:
+        if s and len(s) >= 4:
+            found.update(x for x in (s, quote(s, safe=""), quote_plus(s)) if len(x) >= 4)
+    for v in sorted(found, key=len, reverse=True):
         text = text.replace(v, "***")
     return text
+
+
+def _secret_values(secrets) -> list:
+    """Every secret of a connection that must never show: the key, its Basic form, the extra header values."""
+    secrets = secrets or {}
+    _headers, _query, values, _error = _auth(secrets)
+    key = str(secrets.get("api_key") or "").strip()
+    return list(dict.fromkeys([key, *values, *_extra_headers(secrets).values()]))
 
 
 def _target(base, origin, path):
@@ -332,9 +345,16 @@ async def _search(args, spec):
     detail = str(args.get("detail") or "").strip()
     if not query and not detail:
         return "ERROR: pass query (words for the endpoint) or detail (\"METHOD path\" from a search row)."
-    conn = (spec or {}).get("key")
-    data = await asyncio.to_thread(api_map.load, str(conn)) if conn else None
-    if not data or not data.get("operations"):
+    conn = str((spec or {}).get("key") or "")
+    values = _secret_values(secrets)
+    try:
+        limit = max(1, min(SEARCH_MAX, int(args.get("limit") or SEARCH_LIMIT)))
+    except (TypeError, ValueError):
+        limit = SEARCH_LIMIT
+    _read, out_max = _limits()
+    # Off the event loop: a map of thousands of endpoints takes a while to search the first time.
+    found = await asyncio.to_thread(_lookup, api_map, conn, query, detail, limit)
+    if found is None:
         docs = str(secrets.get("docs_url") or "").strip()
         text = "No API map for this connection yet."
         if docs:
@@ -342,23 +362,29 @@ async def _search(args, spec):
                      "the map on the Connections page.")
         else:
             text += " Ask the owner to refresh the map on the Connections page, or to add a link to the API docs."
-        return text
-    _read, out_max = _limits()
+        return _scrub(text, values)
+    kind, payload = found
+    if kind == "detail":
+        if not payload:
+            return _scrub(f"ERROR: no endpoint '{detail[:120]}' in this API's map. Search with "
+                          f"{_hub_name(spec, 'api_search')} first.", values)
+        text = json.dumps({"endpoint": payload}, ensure_ascii=False)
+    else:
+        out = {"results": payload}
+        if not payload:
+            out["note"] = "No endpoint matched these words; try other words (path words in English often work)."
+        text = json.dumps(out, ensure_ascii=False)
+    # A map is scrubbed when it is imported; this also covers one written before that, or by hand.
+    return _clip(_scrub(text, values), out_max)
+
+
+def _lookup(api_map, conn, query, detail, limit):
+    """None when the connection has no map, else ("detail", row or None) or ("rows", rows). Runs in a thread."""
+    if not conn or not api_map.operation_count(conn):
+        return None
     if detail:
-        op = api_map.detail(data, detail)
-        if not op:
-            return (f"ERROR: no endpoint '{detail[:120]}' in this API's map. Search with "
-                    f"{_hub_name(spec, 'api_search')} first.")
-        return _clip(json.dumps({"endpoint": op}, ensure_ascii=False), out_max)
-    try:
-        limit = max(1, min(SEARCH_MAX, int(args.get("limit") or SEARCH_LIMIT)))
-    except (TypeError, ValueError):
-        limit = SEARCH_LIMIT
-    rows = api_map.search(data, query, limit)
-    out = {"results": rows}
-    if not rows:
-        out["note"] = "No endpoint matched these words; try other words (path words in English often work)."
-    return _clip(json.dumps(out, ensure_ascii=False), out_max)
+        return "detail", api_map.detail_conn(conn, detail)
+    return "rows", api_map.search_conn(conn, query, limit)
 
 
 async def call(tool, arguments, spec):

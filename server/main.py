@@ -8283,7 +8283,25 @@ _API_MAP_REFRESHING: set = set()
 def _api_gateway_connector(conn_id) -> bool:
     """Is this connection made with the custom API card (catalog `internal` http_api), so it has an API map?"""
     conn = mcp_store.get_connection(str(conn_id or "").strip())
-    return bool(conn) and (mcp_catalog.get(conn.get("connector_id")) or {}).get("internal") == "http_api"
+    return bool(conn) and mcp_catalog.is_api_gateway(mcp_catalog.get(conn.get("connector_id")))
+
+
+def _api_map_after_update(cid: str, before: dict) -> None:
+    """A custom API connection got a new base URL or docs link: read the description again. On another host it is a
+    new API, so the key format inferred for the old one stops applying now and the import may infer a new one."""
+    import api_map
+    import http_api_mcp
+    after = mcp_store.connection_secrets(cid) or {}
+
+    def same(k):
+        return str((before or {}).get(k) or "").strip() == str(after.get(k) or "").strip()
+
+    if same("base_url") and same("docs_url"):
+        return
+    new_host = http_api_mcp._base(before or {})[1] != http_api_mcp._base(after)[1]
+    if new_host:
+        api_map.stop_applying(cid)
+    _track_shadow_task(api_map.import_for_connection(cid, new=new_host))
 
 
 def _not_api_gateway() -> dict:
@@ -8413,8 +8431,13 @@ async def connect_update(request: Request):
         own = mcp_store.get_connection(data.get("id")) or {}
         data = dict(data, fields=mcp_store.reuse_client_fields(
             mcp_catalog.get(own.get("connector_id")), data.get("fields") or {}, reuse_from))
+    cid = str(data.get("id") or "").strip()
+    gateway = _api_gateway_connector(cid)
+    before = (mcp_store.connection_secrets(cid) or {}) if gateway else {}
     ok = mcp_store.update_connection(data.get("id"), data)
     mcp_hub.invalidate_cache()
+    if ok and gateway:
+        _api_map_after_update(cid, before)
     return {"ok": ok}
 
 

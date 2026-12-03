@@ -21,6 +21,8 @@
   }
 
   var KINDS = { openapi3: "OpenAPI 3", swagger2: "Swagger 2", postman: "Postman" };
+  var REASONS = { several: "cs.api_map_auth_several", pack: "cs.api_map_auth_pack",
+                  unsupported: "cs.api_map_auth_unsupported" };
 
   function html(con) {
     if (!con || !con.api_gateway) return "";
@@ -49,6 +51,9 @@
     if (s.host) second.push(esc(t("cs.api_map_key_to", { host: s.host })));
     if (s.auth_style && !s.auth_owner) {
       second.push(esc(t(s.auth_applied ? "cs.api_map_auth" : "cs.api_map_auth_hint", { style: s.auth_style })));
+    } else if (!s.auth_owner && REASONS[s.auth_reason]) {
+      // No format could be inferred: say why, or every call gets a 401 with no hint (auth_note is for the model).
+      second.push(esc(t(REASONS[s.auth_reason])));
     }
     if (second.length) out.push(second.join(" · "));
     return out.join("<br>");

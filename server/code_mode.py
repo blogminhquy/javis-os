@@ -49,7 +49,6 @@ MAX_PARALLEL = 2
 MAX_WRITES_DEFAULT = 10              # gateway writes per script run
 WRITES_PER_WINDOW_DEFAULT = 30       # gateway writes from scripts per connection per WRITE_WINDOW_S
 WRITE_WINDOW_S = 600
-GATEWAY_INTERNAL = "http_api"        # catalog `internal` of the custom API connector (http_api_mcp.py)
 GATEWAY_TOOL = "api_request"
 
 DESCRIPTION = (
@@ -254,7 +253,7 @@ def is_gateway_write(ent: dict, args: dict) -> bool:
         import mcp_catalog
         conn = ent.get("conn") or {}
         connector = mcp_catalog.get(conn.get("connector_id")) or {}
-        return (connector.get("internal") == GATEWAY_INTERNAL and ent.get("tool") == GATEWAY_TOOL
+        return (mcp_catalog.is_api_gateway(connector) and ent.get("tool") == GATEWAY_TOOL
                 and mcp_catalog.classify(connector, GATEWAY_TOOL, args) != "read")
     except Exception:  # noqa: BLE001 - cannot prove what it is: not a gateway write
         return False

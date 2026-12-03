@@ -22,7 +22,7 @@ import asyncio
 import json
 import re
 import time
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import parse_qsl, quote, quote_plus, unquote, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -604,8 +604,29 @@ def _candidates(secrets, base):
     return list(dict.fromkeys(out)), (docs if out and out[0] == docs else "")
 
 
-async def _get(client, url, origin, auth_headers, auth_query, extra):
-    """(text, reason). The key and extra headers ride only on the base origin, re-checked on every redirect hop."""
+def _secret_in(text, secret_values) -> bool:
+    """Does this text hold a secret, raw or URL-encoded?"""
+    text = str(text or "")
+    for v in secret_values:
+        if v and len(v) >= 4 and any(x in text for x in {v, quote(v, safe=""), quote_plus(v)}):
+            return True
+    return False
+
+
+def _away_from_home(url, auth_query):
+    """A redirect target on another host, with the key's query parameters taken off: a server that redirects with
+    `$request_uri` copies the query string, the key included."""
+    if not auth_query:
+        return url
+    parts = urlsplit(url)
+    names = {str(k) for k in auth_query}
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in names]
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
+async def _get(client, url, origin, auth_headers, auth_query, extra, secret_values=()):
+    """(text, reason). The key and extra headers ride only on the base origin, re-checked on every redirect hop, and
+    a hop to another host never carries a secret in its URL."""
     for _hop in range(MAX_REDIRECTS + 1):
         headers = {"Accept": "application/json, application/yaml, text/yaml;q=0.9, */*;q=0.5"}
         params = None
@@ -618,6 +639,10 @@ async def _get(client, url, origin, auth_headers, auth_query, extra):
         try:
             if resp.is_redirect and resp.headers.get("location"):
                 url = urljoin(url, resp.headers["location"])
+                if http_api_mcp._origin(url) != origin:
+                    url = _away_from_home(url, auth_query)
+                    if _secret_in(url, secret_values):
+                        return None, "redirect"
                 continue
             if not 200 <= resp.status_code < 300:
                 return None, f"HTTP {resp.status_code}"
@@ -627,7 +652,11 @@ async def _get(client, url, origin, auth_headers, auth_query, extra):
                 if size > MAX_SPEC_BYTES:
                     return None, "too_big"
                 chunks.append(chunk)
-            return b"".join(chunks).decode(resp.charset_encoding or "utf-8", errors="replace"), ""
+            raw = b"".join(chunks)
+            try:
+                return raw.decode(resp.charset_encoding or "utf-8", errors="replace"), ""
+            except LookupError:                   # a charset Python does not know ("utf8mb4"): read it as UTF-8
+                return raw.decode("utf-8", errors="replace"), ""
         finally:
             await resp.aclose()
     return None, "redirects"
@@ -664,8 +693,8 @@ async def fetch_spec(secrets: dict) -> tuple:
                 break
             is_docs = bool(docs) and url == docs
             try:
-                text, reason = await _get(client, url, origin, auth_headers, auth_query, extra)
-            except httpx.HTTPError as e:
+                text, reason = await _get(client, url, origin, auth_headers, auth_query, extra, secret_values)
+            except Exception as e:  # noqa: BLE001 - a stranger's server: a bad Location or reply skips this candidate
                 text, reason = None, type(e).__name__
             if text is None:
                 if is_docs:

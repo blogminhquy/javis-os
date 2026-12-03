@@ -115,10 +115,24 @@ async function main() {
   check("when the owner set the key format, no suggestion is shown", !box4.innerHTML.includes("cs.api_map_auth"),
         box4.innerHTML);
 
+  // No key format could be inferred: the card says why, in the owner's language (the server sends a code).
+  for (const [reason, key] of [["pack", "cs.api_map_auth_pack"], ["several", "cs.api_map_auth_several"],
+    ["unsupported", "cs.api_map_auth_unsupported"]]) {
+    Object.assign(STATUS, { auth_owner: false, auth_style: "", auth_applied: false, auth_reason: reason,
+                            auth_note: "english note for the model" });
+    const box5 = el();
+    M.wire(modalWith({ "#cmMap": box5, "#cmNote": el(), '[data-m="apimap"]': el() }), { id: "gw5" }, deps);
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    check("no inferred format: the card says why (" + reason + ")", box5.innerHTML.includes(key)
+          && !box5.innerHTML.includes("english note"), box5.innerHTML);
+  }
+
   for (const lang of ["vi", "en"]) {
     const dict = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", lang + ".json"), "utf8"));
     for (const k of ["cs.api_map_none", "cs.api_map_count", "cs.api_map_key_to", "cs.api_map_auth",
-      "cs.api_map_auth_hint", "cs.api_map_refresh", "cs.api_map_refreshing", "cs.api_map_info"]) {
+      "cs.api_map_auth_hint", "cs.api_map_refresh", "cs.api_map_refreshing", "cs.api_map_info",
+      "cs.api_map_auth_pack", "cs.api_map_auth_several", "cs.api_map_auth_unsupported"]) {
       check(lang + ".json has " + k, typeof dict[k] === "string" && dict[k].length > 0);
     }
   }
