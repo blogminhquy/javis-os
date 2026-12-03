@@ -19,6 +19,7 @@ Rules kept here (tests/python/test_api_map.py, section A):
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import re
 import time
@@ -29,6 +30,7 @@ import httpx
 import fastyaml
 import http_api_mcp
 import localefmt
+import oauth_mcp
 
 MAX_SPEC_BYTES = 10_000_000      # a description larger than this is not downloaded
 MAX_OPERATIONS = 5000            # rows kept per description
@@ -38,6 +40,14 @@ REF_DEPTH = 12                   # $ref hops followed in one chain
 BODY_NODES = 300                 # schema nodes kept per body, so one endpoint stays readable
 MAX_ENUM = 20
 MAX_TAGS = 5
+# YAML aliases let a few kilobytes of text repeat one big node thousands of times, so the limits below count work
+# done while reading, not the size of the text.
+MAX_PARAMS = 100                 # parameters kept per operation
+LIST_SCANNED = 300               # entries read from any one list of the description (parameters, headers, enum...)
+TEXT_SCANNED = 4000              # characters of one text read before it is cut
+PARSE_BYTES = 16_000_000         # all operations of one description, as JSON; the stored map keeps 8 MB of it
+PM_VISITS = 50_000               # Postman items and folders walked
+PM_BODY_CHARS = 20_000_000       # raw Postman request bodies parsed as JSON, all together
 PROBE_PATHS = ("/openapi.json", "/openapi.yaml", "/swagger.json", "/v3/api-docs", "/api-docs",
                "/swagger/v1/swagger.json")
 FETCH_TIMEOUT = 30.0
@@ -79,12 +89,12 @@ def load_text(text: str) -> dict:
 def _kind(doc) -> str:
     if not isinstance(doc, dict):
         return ""
-    if str(doc.get("openapi") or "").startswith("3"):
+    if _s(doc.get("openapi")).startswith("3"):
         return "openapi3"
-    if str(doc.get("swagger") or "") == "2.0":
+    if _s(doc.get("swagger")) == "2.0":
         return "swagger2"
     info = doc.get("info")
-    if (isinstance(info, dict) and "postman" in str(info.get("schema") or "").lower()
+    if (isinstance(info, dict) and "postman" in _s(info.get("schema")).lower()
             and isinstance(doc.get("item"), list)):
         return "postman"
     return ""
@@ -95,8 +105,24 @@ def _cut(text, n=DESC_CHARS) -> str:
         text = text.get("content")
     if not isinstance(text, str):
         return ""
-    text = " ".join(text.split())
-    return text if len(text) <= n else text[: n - 3].rstrip() + "..."
+    long = len(text) > TEXT_SCANNED            # one text may be shared by thousands of operations
+    text = " ".join(text[:TEXT_SCANNED].split())
+    return text if len(text) <= n and not long else text[: n - 3].rstrip() + "..."
+
+
+def _s(value) -> str:
+    """A scalar as text, "" for anything else. str() of a list or map that YAML aliases repeat would write every
+    repeat out into one string."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (bool, int, float)):
+        return str(value)
+    return ""
+
+
+def _head(value, n=LIST_SCANNED) -> list:
+    """The first entries of a list, [] for anything else. A list shared by aliases is read again at every use."""
+    return value[:n] if isinstance(value, list) else []
 
 
 # ------------------------------------------------------------------ paths
@@ -153,7 +179,7 @@ def _fill_vars(url: str, variables) -> str:
 def _pick_server(servers, base_url) -> str:
     """The declared server on the base URL's host, else the first one (only its path will be used)."""
     found = []
-    for s in servers if isinstance(servers, list) else []:
+    for s in _head(servers, 50):
         if isinstance(s, dict) and isinstance(s.get("url"), str):
             found.append(_fill_vars(s["url"].strip(), s.get("variables")))
     base_host = _host(str(base_url or ""))
@@ -207,8 +233,17 @@ class _Budget:
         self.n = n
 
 
+class _Work:
+    """What reading one description may cost, all operations together (see the limits at the top)."""
+    def __init__(self):
+        self.size = PARSE_BYTES
+        self.visits = PM_VISITS
+        self.body_chars = PM_BODY_CHARS
+        self.cut = False
+
+
 def _scalar_list(values):
-    return [v for v in values if isinstance(v, (str, int, float, bool)) or v is None][:MAX_ENUM]
+    return [v for v in _head(values) if isinstance(v, (str, int, float, bool)) or v is None][:MAX_ENUM]
 
 
 def _schema(refs, node, depth, budget, stack=()):
@@ -221,7 +256,7 @@ def _schema(refs, node, depth, budget, stack=()):
     budget.n -= 1
     out = {}
     if isinstance(node.get("type"), (str, list)):
-        out["type"] = node["type"] if isinstance(node["type"], str) else [str(t) for t in node["type"]][:5]
+        out["type"] = node["type"] if isinstance(node["type"], str) else [_s(t) for t in node["type"][:5]]
     if isinstance(node.get("format"), str):
         out["format"] = node["format"][:40]
     desc = _cut(node.get("description"))
@@ -240,13 +275,13 @@ def _schema(refs, node, depth, budget, stack=()):
                 parts.append(resolved)
     for part in parts:
         if isinstance(part.get("properties"), dict):
-            for name, sub in part["properties"].items():
+            for name, sub in itertools.islice(part["properties"].items(), BODY_NODES):
                 if budget.n <= 0:
                     break
                 if str(name) not in props:
                     props[str(name)[:100]] = _schema(refs, sub, depth + 1, budget, stack)
         if isinstance(part.get("required"), list):
-            required += [str(r) for r in part["required"] if isinstance(r, str)]
+            required += [r for r in _head(part["required"]) if isinstance(r, str)]
         if "type" not in out and isinstance(part.get("type"), str):
             out["type"] = part["type"]
     if props:
@@ -293,16 +328,16 @@ def _infer(value, depth, budget):
 def _style_for(scheme) -> dict:
     if not isinstance(scheme, dict):
         return {"style": "", "note": NOTE_UNSUPPORTED}
-    t = str(scheme.get("type") or "").lower()
+    t = _s(scheme.get("type")).lower()
     if t == "apikey":
-        name, where = str(scheme.get("name") or "").strip(), str(scheme.get("in") or "").lower()
+        name, where = _s(scheme.get("name")).strip(), _s(scheme.get("in")).lower()
         if where == "header" and http_api_mcp._HEADER_NAME.match(name):
             return {"style": name + ": {key}", "note": ""}
         if where == "query" and _QUERY_NAME.match(name):
             return {"style": "?" + name + "={key}", "note": ""}
         return {"style": "", "note": NOTE_UNSUPPORTED}
     if t == "http":
-        sch = str(scheme.get("scheme") or "").lower()
+        sch = _s(scheme.get("scheme")).lower()
         if sch == "bearer":
             return {"style": "Authorization: Bearer {key}", "note": ""}
         if sch == "basic":
@@ -318,7 +353,7 @@ def _style_for(scheme) -> dict:
 def _auth_from_schemes(refs, schemes) -> dict:
     items = []
     if isinstance(schemes, dict):
-        for s in schemes.values():
+        for s in itertools.islice(schemes.values(), 20):
             resolved, _ = _deref(refs, s)
             if isinstance(resolved, dict):
                 items.append(resolved)
@@ -332,7 +367,7 @@ def _auth_from_schemes(refs, schemes) -> dict:
 def _postman_auth(auth) -> dict:
     if not isinstance(auth, dict):
         return {"style": "", "note": ""}
-    t = str(auth.get("type") or "").lower()
+    t = _s(auth.get("type")).lower()
     if t in ("", "noauth"):
         return {"style": "", "note": ""}
     if t == "bearer":
@@ -340,7 +375,7 @@ def _postman_auth(auth) -> dict:
     if t == "basic":
         return {"style": "Authorization: Basic {key}", "note": ""}
     if t == "apikey":
-        kv = {str(x.get("key")): x.get("value") for x in auth.get("apikey") or [] if isinstance(x, dict)}
+        kv = {_s(x.get("key")): x.get("value") for x in _head(auth.get("apikey")) if isinstance(x, dict)}
         return _style_for({"type": "apiKey", "name": kv.get("key"), "in": kv.get("in") or "header"})
     if t in ("oauth2", "oauth1"):
         return {"style": "", "note": NOTE_PACK}
@@ -363,11 +398,13 @@ def _auth_params(auth) -> set:
 
 def _params(refs, items, kind, skip) -> dict:
     out = {}
-    for raw in items if isinstance(items, list) else []:
+    for raw in _head(items):
+        if len(out) >= MAX_PARAMS:
+            break
         p, _ = _deref(refs, raw)
         if not isinstance(p, dict):
             continue
-        name, where = p.get("name"), str(p.get("in") or "").lower()
+        name, where = p.get("name"), _s(p.get("in")).lower()
         if not isinstance(name, str) or where not in _PARAM_IN or (name.lower(), where) in skip:
             continue
         if kind == "swagger2":
@@ -391,10 +428,11 @@ def _body_openapi3(refs, request_body):
     content = rb.get("content")
     if not isinstance(content, dict) or not content:
         return None
-    ctype = next((c for c in content if "json" in str(c).lower()), next(iter(content)))
+    types = list(itertools.islice(content, 20))
+    ctype = next((c for c in types if "json" in _s(c).lower()), types[0])
     media = content.get(ctype)
     schema = media.get("schema") if isinstance(media, dict) else None
-    out = {"content_type": str(ctype)[:80], "schema": _schema(refs, schema, 0, _Budget(), stack)}
+    out = {"content_type": _s(ctype)[:80], "schema": _schema(refs, schema, 0, _Budget(), stack)}
     if rb.get("required"):
         out["required"] = True
     return out
@@ -402,14 +440,14 @@ def _body_openapi3(refs, request_body):
 
 def _body_swagger2(refs, items):
     body, form = None, {}
-    for raw in items if isinstance(items, list) else []:
+    for raw in items:
         p, _ = _deref(refs, raw)
         if not isinstance(p, dict):
             continue
-        where = str(p.get("in") or "").lower()
+        where = _s(p.get("in")).lower()
         if where == "body":
             body = {"content_type": "application/json", "schema": _schema(refs, p.get("schema"), 0, _Budget())}
-        elif where == "formdata" and isinstance(p.get("name"), str):
+        elif where == "formdata" and isinstance(p.get("name"), str) and len(form) < MAX_PARAMS:
             form[p["name"][:100]] = {"type": p.get("type") if isinstance(p.get("type"), str) else "",
                                      "description": _cut(p.get("description")), "required": bool(p.get("required"))}
     if body:
@@ -424,10 +462,10 @@ def _body_swagger2(refs, items):
 def _openapi_ops(doc, base_url, kind, skip):
     refs = _Refs(doc)
     if kind == "swagger2":
-        host = str(doc.get("host") or "").strip()
-        base_path = str(doc.get("basePath") or "")
-        schemes = doc.get("schemes") if isinstance(doc.get("schemes"), list) and doc.get("schemes") else ["https"]
-        server = f"{schemes[0]}://{host}{base_path}" if host else base_path
+        host = _s(doc.get("host")).strip()
+        base_path = _s(doc.get("basePath"))
+        scheme = (_head(doc.get("schemes"), 1) or ["https"])[0]
+        server = f"{_s(scheme) or 'https'}://{host}{base_path}" if host else base_path
     else:
         server = _pick_server(doc.get("servers"), base_url)
     paths = doc.get("paths")
@@ -448,15 +486,18 @@ def _openapi_ops(doc, base_url, kind, skip):
             params = dict(shared)
             params.update(_params(refs, op.get("parameters"), kind, skip))
             if kind == "swagger2":
-                lists = [x for x in (item.get("parameters"), op.get("parameters")) if isinstance(x, list)]
-                body = _body_swagger2(refs, [p for lst in lists for p in lst])     # the operation's own wins
+                both = [p for lst in (item.get("parameters"), op.get("parameters")) for p in _head(lst)]
+                body = _body_swagger2(refs, both)     # the operation's own wins
             else:
                 body = _body_openapi3(refs, op.get("requestBody"))
-            summary = _cut(op.get("summary")) or _cut(str(op.get("description") or "").strip().split("\n", 1)[0])
+            first_line = _s(op.get("description"))[:TEXT_SCANNED].strip().split("\n", 1)[0]
+            summary = _cut(op.get("summary")) or _cut(first_line)
             yield {"method": method.upper(), "path": normalize_path(path_server, raw_path, base_url),
-                   "operation_id": str(op.get("operationId") or "")[:120], "summary": summary,
-                   "tags": [str(t)[:60] for t in op.get("tags") or [] if isinstance(t, (str, int))][:MAX_TAGS],
-                   "params": list(params.values()), "body": body, "source": "openapi", "verified": False}
+                   "operation_id": _s(op.get("operationId"))[:120], "summary": summary,
+                   "tags": [str(t)[:60] for t in _head(op.get("tags"), MAX_TAGS * 4)
+                            if isinstance(t, (str, int))][:MAX_TAGS],
+                   "params": list(params.values())[:MAX_PARAMS], "body": body, "source": "openapi",
+                   "verified": False}
 
 
 # ------------------------------------------------------------------ Postman
@@ -464,7 +505,7 @@ def _openapi_ops(doc, base_url, kind, skip):
 def _pm_segment(seg) -> str:
     if isinstance(seg, dict):
         seg = seg.get("value")
-    seg = str(seg or "")
+    seg = _s(seg)
     if seg.startswith(":") and len(seg) > 1:
         return "{" + seg[1:] + "}"
     return re.sub(r"\{\{([^{}]+)\}\}", r"{\1}", seg)
@@ -474,14 +515,14 @@ def _pm_url(url):
     """(server_url, path, query_names) of a Postman url, which is a string or an object."""
     if isinstance(url, dict) and isinstance(url.get("path"), (list, str)):
         path = url["path"]
-        segs = path if isinstance(path, list) else path.split("/")
+        segs = _head(path, 100) if isinstance(path, list) else path[:TEXT_SCANNED].split("/")
         host = url.get("host")
-        host = ".".join(str(h) for h in host) if isinstance(host, list) else str(host or "")
-        server = "" if (not host or "{{" in host) else f'{url.get("protocol") or "https"}://{host}'
-        query = [q.get("key") for q in url.get("query") or [] if isinstance(q, dict) and not q.get("disabled")]
+        host = ".".join(_s(h) for h in _head(host, 20)) if isinstance(host, list) else _s(host)
+        server = "" if (not host or "{{" in host) else f'{_s(url.get("protocol")) or "https"}://{host}'
+        query = [q.get("key") for q in _head(url.get("query")) if isinstance(q, dict) and not q.get("disabled")]
         return server, "/" + "/".join(_pm_segment(s) for s in segs if _pm_segment(s)), query
     raw = url.get("raw") if isinstance(url, dict) else url
-    raw = str(raw or "").strip().split("#", 1)[0]
+    raw = _s(raw)[:TEXT_SCANNED].strip().split("#", 1)[0]
     raw, _, qs = raw.partition("?")
     query = [kv.split("=", 1)[0] for kv in qs.split("&") if kv]
     server = ""
@@ -498,45 +539,55 @@ def _pm_url(url):
     return server, "/" + "/".join(s for s in segs if s), query
 
 
-def _pm_body(body):
+def _pm_body(body, work):
     if not isinstance(body, dict):
         return None
-    mode = str(body.get("mode") or "")
-    if mode == "raw" and isinstance(body.get("raw"), str) and body["raw"].strip():
-        text = re.sub(r"\{\{[^{}]+\}\}", "0", body["raw"])
+    mode = _s(body.get("mode"))
+    raw = body.get("raw")
+    if mode == "raw" and isinstance(raw, str) and raw[:TEXT_SCANNED].strip():
+        work.body_chars -= len(raw)
+        if work.body_chars < 0:                   # enough bodies parsed: keep the start as an example
+            return {"content_type": "text/plain", "example": _cut(raw)}
+        text = re.sub(r"\{\{[^{}]+\}\}", "0", raw)
         try:
             value = json.loads(text)
         except (ValueError, RecursionError):
-            return {"content_type": "text/plain", "example": _cut(body["raw"])}
+            return {"content_type": "text/plain", "example": _cut(raw)}
         return {"content_type": "application/json", "schema": _infer(value, 0, _Budget())}
     if mode in ("urlencoded", "formdata") and isinstance(body.get(mode), list):
-        props = {str(f.get("key"))[:100]: {"type": "file" if f.get("type") == "file" else "string",
-                                           "description": _cut(f.get("description"))}
-                 for f in body[mode] if isinstance(f, dict) and f.get("key") and not f.get("disabled")}
+        props = {}
+        for f in _head(body[mode]):
+            if isinstance(f, dict) and _s(f.get("key")) and not f.get("disabled") and len(props) < MAX_PARAMS:
+                props[_s(f.get("key"))[:100]] = {"type": "file" if f.get("type") == "file" else "string",
+                                                 "description": _cut(f.get("description"))}
         ctype = "multipart/form-data" if mode == "formdata" else "application/x-www-form-urlencoded"
         return {"content_type": ctype, "schema": {"type": "object", "properties": props}}
     return None
 
 
-def _pm_items(items, folder, depth):
-    for it in items if isinstance(items, list) else []:
+def _pm_items(items, folder, depth, work):
+    for it in _head(items, PM_VISITS):
+        if work.visits <= 0:          # a folder repeated by aliases: stop, the map is marked truncated
+            work.cut = True
+            return
+        work.visits -= 1
         if not isinstance(it, dict):
             continue
         if isinstance(it.get("item"), list):
             if depth < 30:
-                yield from _pm_items(it["item"], str(it.get("name") or folder)[:60], depth + 1)
+                yield from _pm_items(it["item"], (_s(it.get("name")) or folder)[:60], depth + 1, work)
             continue
         if "request" in it:
             yield it, folder
 
 
-def _postman_ops(doc, base_url, skip):
-    for it, folder in _pm_items(doc.get("item"), "", 0):
+def _postman_ops(doc, base_url, skip, work):
+    for it, folder in _pm_items(doc.get("item"), "", 0, work):
         req = it["request"]
         req = {"url": req, "method": "GET"} if isinstance(req, str) else req
         if not isinstance(req, dict):
             continue
-        method = str(req.get("method") or "GET").upper()
+        method = (_s(req.get("method")) or "GET").upper()
         if method.lower() not in _HTTP_METHODS:
             continue
         server, path, query = _pm_url(req.get("url"))
@@ -544,18 +595,19 @@ def _postman_ops(doc, base_url, skip):
         for name in re.findall(r"\{([^{}/]+)\}", path):
             params[(name, "path")] = {"name": name[:100], "in": "path", "required": True, "type": "", "description": ""}
         for name in query:
-            if name and (str(name).lower(), "query") not in skip:
-                params[(str(name), "query")] = {"name": str(name)[:100], "in": "query", "required": False, "type": "",
-                                                "description": ""}
-        for h in req.get("header") or []:
+            name = _s(name)
+            if name and (name.lower(), "query") not in skip:
+                params[(name, "query")] = {"name": name[:100], "in": "query", "required": False, "type": "",
+                                           "description": ""}
+        for h in _head(req.get("header")):
             if (isinstance(h, dict) and isinstance(h.get("key"), str) and not h.get("disabled")
                     and (h["key"].lower(), "header") not in skip and h["key"].lower() != "content-type"):
                 params[(h["key"], "header")] = {"name": h["key"][:100], "in": "header", "required": False, "type": "",
                                                 "description": _cut(h.get("description"))}
         yield {"method": method, "path": normalize_path(server, path, base_url), "operation_id": "",
                "summary": _cut(it.get("name")) or _cut(req.get("description")),
-               "tags": [folder] if folder else [], "params": list(params.values()), "body": _pm_body(req.get("body")),
-               "source": "openapi", "verified": False}
+               "tags": [folder] if folder else [], "params": list(params.values())[:MAX_PARAMS],
+               "body": _pm_body(req.get("body"), work), "source": "openapi", "verified": False}
 
 
 # ------------------------------------------------------------------ entry points
@@ -567,9 +619,10 @@ def parse_document(doc: dict, base_url: str) -> dict:
         raise SpecError("not an OpenAPI 3, Swagger 2 or Postman 2 document")
     info = doc.get("info") if isinstance(doc.get("info"), dict) else {}
     refs = _Refs(doc)
+    work = _Work()
     if kind == "postman":
         auth = _postman_auth(doc.get("auth"))
-        gen = _postman_ops(doc, base_url, _auth_params(auth))
+        gen = _postman_ops(doc, base_url, _auth_params(auth), work)
     else:
         comps = doc.get("components") if isinstance(doc.get("components"), dict) else {}
         schemes = comps.get("securitySchemes") if kind == "openapi3" else doc.get("securityDefinitions")
@@ -583,8 +636,13 @@ def parse_document(doc: dict, base_url: str) -> dict:
         if len(ops) >= MAX_OPERATIONS:
             truncated = True
             break
+        work.size -= len(json.dumps(op))
+        if work.size < 0:
+            truncated = True
+            break
         keys.add(key)
         ops.append(op)
+    truncated = truncated or work.cut
     title = info.get("title") or info.get("name") or ""
     return {"kind": kind, "title": _cut(title, 200), "operations": ops, "truncated": truncated, "auth": auth}
 
@@ -625,8 +683,11 @@ def _away_from_home(url, auth_query):
 
 
 async def _get(client, url, origin, auth_headers, auth_query, extra, secret_values=()):
-    """(text, reason). The key and extra headers ride only on the base origin, re-checked on every redirect hop, and
-    a hop to another host never carries a secret in its URL."""
+    """(text, reason). The key and extra headers ride only on the base origin, re-checked on every redirect hop. A
+    hop away from the base URL's host and the address asked for carries no secret in its URL and goes only to a
+    public https address: a description server could otherwise point the Javis server at loopback, its local
+    network or a cloud metadata address."""
+    home = {origin, http_api_mcp._origin(url)}
     for _hop in range(MAX_REDIRECTS + 1):
         headers = {"Accept": "application/json, application/yaml, text/yaml;q=0.9, */*;q=0.5"}
         params = None
@@ -643,6 +704,8 @@ async def _get(client, url, origin, auth_headers, auth_query, extra, secret_valu
                     url = _away_from_home(url, auth_query)
                     if _secret_in(url, secret_values):
                         return None, "redirect"
+                if http_api_mcp._origin(url) not in home and not await oauth_mcp._public_https_url(url):
+                    return None, "redirect"
                 continue
             if not 200 <= resp.status_code < 300:
                 return None, f"HTTP {resp.status_code}"
@@ -689,11 +752,14 @@ async def fetch_spec(secrets: dict) -> tuple:
     async with httpx.AsyncClient(timeout=FETCH_TIMEOUT, follow_redirects=False,
                                  transport=http_api_mcp._transport) as client:
         for url in candidates:
-            if time.monotonic() > deadline:
+            left = deadline - time.monotonic()
+            if left <= 0:
                 break
             is_docs = bool(docs) and url == docs
             try:
-                text, reason = await _get(client, url, origin, auth_headers, auth_query, extra, secret_values)
+                # httpx's timeout is per read, so a server sending one byte at a time would never trip it
+                text, reason = await asyncio.wait_for(
+                    _get(client, url, origin, auth_headers, auth_query, extra, secret_values), left)
             except Exception as e:  # noqa: BLE001 - a stranger's server: a bad Location or reply skips this candidate
                 text, reason = None, type(e).__name__
             if text is None:

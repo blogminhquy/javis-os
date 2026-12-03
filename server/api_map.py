@@ -485,6 +485,10 @@ async def import_for_connection(conn_id: str, *, new: bool) -> dict:
     if _path(conn_id) is None:
         return {"ok": False, "error": localefmt.chu("Mã kết nối không hợp lệ.", "Invalid connection id.")}
     async with _import_lock(conn_id):
+        if new:
+            # A new connection, or one moved to another host, is another API: nothing of an old map carries over
+            # (endpoints, verified flags, learned rows), and a failed import leaves no map rather than the old one.
+            await asyncio.to_thread(delete, conn_id)
         secrets = _secrets(conn_id)
         doc, url, err = await api_spec.fetch_spec(secrets)
         if doc is None:
@@ -496,6 +500,10 @@ async def import_for_connection(conn_id: str, *, new: bool) -> dict:
             return {"ok": False, "error": localefmt.chu("Không đọc được file mô tả API ({why}).",
                                                         "Could not read the API description ({why}).",
                                                         why=str(e)[:120])}
+        except Exception as e:  # noqa: BLE001 - a stranger's file: a shape the parser missed must not 500 the refresh
+            return {"ok": False, "error": localefmt.chu("Không đọc được file mô tả API ({why}).",
+                                                        "Could not read the API description ({why}).",
+                                                        why=type(e).__name__)}
         owner_style = bool(str(secrets.get("auth_style") or "").strip())
 
         def store():

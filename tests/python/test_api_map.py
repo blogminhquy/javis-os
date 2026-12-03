@@ -210,6 +210,17 @@ def handler(request: httpx.Request):
 
 http_api_mcp._transport = httpx.MockTransport(handler)
 
+
+import oauth_mcp  # noqa: E402
+
+
+async def fake_resolve(host):
+    """No DNS in tests: names under intranet. are private, every other test name is public."""
+    return {"10.0.0.5"} if host.startswith("intranet.") else {"93.184.216.34"}
+
+
+oauth_mcp._resolve = fake_resolve
+
 doc, url, err = asyncio.run(api_spec.fetch_spec({"base_url": BASE, "api_key": KEY,
                                                  "docs_url": "https://docs.shop.example/openapi.json"}))
 check("docs_url spec is fetched", doc and url.endswith("/openapi.json") and not err, err)
@@ -669,6 +680,160 @@ SECRETS["pos1"] = {"api_token": "x"}
 r = client.post("/connect/update", json={"id": "pos1", "fields": {"base_url": "https://x.example"}}).json()
 check("another kind of connection reads nothing", r.get("ok") and imports == [], imports)
 mcp_store.update_connection, mcp_hub.invalidate_cache, api_map.import_for_connection = saved
+
+# ============================================================
+# E. Found by the review of the pull request
+# ============================================================
+import time  # noqa: E402
+
+internal = []
+REAL_PARSE = api_spec.parse_document
+
+
+class Drip(httpx.AsyncByteStream):
+    """A server that answers, then sends the rest so slowly that no single read reaches httpx's timeout."""
+    async def __aiter__(self):
+        yield b'{"openapi": "3.0.3", '
+        await asyncio.sleep(8)
+        yield b'"paths": {}}'
+
+
+def pr_handler(request: httpx.Request):
+    host, path = request.url.host, request.url.path
+    if host in ("127.0.0.1", "intranet.example", "169.254.169.254"):
+        internal.append(str(request.url))
+        return httpx.Response(200, json=OPENAPI3)
+    if host == "ssrf.example" and path == "/v1/openapi.json":
+        return httpx.Response(302, headers={"location": "http://127.0.0.1:7777/workflows/run?slug=x&input=y"})
+    if host == "ssrf.example" and path == "/v1/openapi.yaml":
+        return httpx.Response(302, headers={"location": "https://intranet.example/spec.json"})
+    if host == "ssrf.example" and path == "/v1/swagger.json":
+        return httpx.Response(302, headers={"location": "https://169.254.169.254/latest/meta-data/"})
+    if host == "192.168.1.20" and path == "/v1/openapi.json":
+        return httpx.Response(301, headers={"location": "/v1/docs/openapi.json"})
+    if host == "192.168.1.20" and path == "/v1/docs/openapi.json":
+        return httpx.Response(200, json=OPENAPI3)
+    if host == "slow.example":
+        return httpx.Response(200, stream=Drip())
+    if host == "gone.example":
+        return httpx.Response(404, json={"error": "not found"})
+    return review_handler(request)
+
+
+http_api_mcp._transport = httpx.MockTransport(pr_handler)
+
+# ---- a redirect to another host goes only to a public https address ----
+doc, url, err = asyncio.run(api_spec.fetch_spec({"base_url": "https://ssrf.example/v1", "api_key": KEY}))
+check("a redirect to loopback, a private name or a metadata address is not followed", internal == [], internal)
+check("and nothing is imported from there", doc is None and bool(err), (url, err))
+doc, url, err = asyncio.run(api_spec.fetch_spec({"base_url": "http://192.168.1.20:8080/v1", "api_key": KEY}))
+check("an API on the owner's own network still redirects within itself", doc is not None and not err, err)
+
+# ---- a server that drips its reply cannot hold the fetch past its budget ----
+saved_budget, api_spec.FETCH_BUDGET_S = api_spec.FETCH_BUDGET_S, 1.0
+t0 = time.monotonic()
+doc, url, err = asyncio.run(api_spec.fetch_spec({"base_url": "https://slow.example/v1", "api_key": KEY}))
+took = time.monotonic() - t0
+api_spec.FETCH_BUDGET_S = saved_budget
+check("a dripping server cannot hold the fetch past its budget", took < 5 and doc is None, round(took, 1))
+
+# ---- a small hostile description cannot blow up the parse ----
+MAXP = getattr(api_spec, "MAX_PARAMS", 100)
+BUDGET = getattr(api_spec, "PARSE_BYTES", 16_000_000)
+big_item = {m: {"summary": m} for m in ("get", "put", "post", "delete", "options", "head", "patch")}
+big_item["parameters"] = [{"name": f"q{i}", "in": "query", "schema": {"type": "string"}} for i in range(1000)]
+fan = {"openapi": "3.1.0", "info": {"title": "fan"}, "components": {"pathItems": {"big": big_item}},
+       "paths": {f"/p{i}": {"$ref": "#/components/pathItems/big"} for i in range(100)}}
+parsed = api_spec.parse_document(fan, BASE)
+check("an operation keeps a bounded number of parameters",
+      max(len(o["params"]) for o in parsed["operations"]) <= MAXP,
+      max(len(o["params"]) for o in parsed["operations"]))
+
+fat = {"type": "object", "properties": {f"f{i}": {"type": "string", "description": "d" * 250} for i in range(400)}}
+body_fan = {"openapi": "3.0.3", "info": {"title": "fat"}, "components": {"schemas": {"Fat": fat}},
+            "paths": {f"/b{i}": {"post": {"requestBody": {"content": {"application/json": {
+                "schema": {"$ref": "#/components/schemas/Fat"}}}}}} for i in range(600)}}
+parsed = api_spec.parse_document(body_fan, BASE)
+size = len(json.dumps(parsed["operations"]))
+check("all operations together stay under the parse budget, marked truncated", size <= BUDGET and parsed["truncated"],
+      size)
+del parsed, fat, body_fan
+
+leaf = [{"name": "r", "request": {"method": "GET", "url": "{{baseUrl}}/x"}}]
+level = leaf
+for _ in range(18):
+    level = [{"name": "f", "item": level}, {"name": "g", "item": level}]
+bomb = {"info": {"name": "bomb", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+        "item": level}
+walked = []
+real_pm_url = api_spec._pm_url
+api_spec._pm_url = lambda u: (walked.append(1), real_pm_url(u))[1]
+api_spec.parse_document(bomb, BASE)
+api_spec._pm_url = real_pm_url
+check("a Postman collection whose folders repeat (YAML aliases) is walked a bounded number of times",
+      len(walked) <= getattr(api_spec, "PM_VISITS", 50_000), len(walked))
+
+huge = "word " * 200_000
+alias_doc = {"openapi": "3.0.3", "info": {"title": "a"},
+             "paths": {f"/d{i}": {"get": {"description": huge}} for i in range(1000)}}
+t0 = time.monotonic()
+api_spec.parse_document(alias_doc, BASE)
+took = time.monotonic() - t0
+check("one huge description shared by many operations is read once per operation, cut short", took < 2,
+      round(took, 1))
+
+# ---- a stray number where a list belongs does not stop the import ----
+odd = json.loads(json.dumps(OPENAPI3))
+odd["paths"]["/orders"]["get"]["tags"] = 1
+try:
+    ok = any(o["path"] == "/orders" and o["method"] == "GET" for o in api_spec.parse_document(odd, BASE)["operations"])
+    why = ""
+except Exception as e:  # noqa: BLE001 - the test fails on any raise
+    ok, why = False, repr(e)
+check("OpenAPI: tags that are a number", ok, why)
+odd_pm = {"info": POSTMAN["info"], "auth": {"type": "apikey", "apikey": 7},
+          "item": [{"name": "Get order", "request": {"method": "GET", "header": 3, "url": {
+              "raw": "{{baseUrl}}/orders", "host": ["{{baseUrl}}"], "path": ["orders"], "query": 5}}}]}
+try:
+    ok, why = len(api_spec.parse_document(odd_pm, BASE)["operations"]) == 1, ""
+except Exception as e:  # noqa: BLE001
+    ok, why = False, repr(e)
+check("Postman: query, header and apikey that are numbers", ok, why)
+
+SECRETS["c8"] = {"base_url": BASE, "api_key": KEY, "docs_url": "https://docs.shop.example/openapi.json"}
+
+
+def broken_parse(doc, base):
+    raise TypeError("boom")
+
+
+api_spec.parse_document = broken_parse
+try:
+    r = asyncio.run(api_map.import_for_connection("c8", new=True))
+    ok = r.get("ok") is False and bool(r.get("error"))
+except Exception as e:  # noqa: BLE001
+    r, ok = repr(e), False
+api_spec.parse_document = REAL_PARSE
+check("an unexpected parser error is reported, not raised out of the refresh", ok, r)
+
+# ---- a connection moved to another host keeps nothing of the old API's map ----
+old = api_map.merge(None, [{"method": "GET", "path": "/old-thing", "summary": "old thing", "params": [], "tags": []}],
+                    "learned")
+SECRETS["mv1"] = {"base_url": "https://gone.example/v1", "api_key": KEY}
+api_map.save("mv1", old)
+r = asyncio.run(api_map.import_for_connection("mv1", new=True))
+check("a new host with no description leaves no map of the old API",
+      r.get("ok") is False and api_map.load("mv1") is None, api_map.load("mv1"))
+SECRETS["mv2"] = {"base_url": BASE, "api_key": KEY, "docs_url": "https://docs.shop.example/openapi.json"}
+api_map.save("mv2", old)
+r = asyncio.run(api_map.import_for_connection("mv2", new=True))
+paths2 = [o["path"] for o in (api_map.load("mv2") or {}).get("operations", [])]
+check("a new host's map holds only its own endpoints", r.get("ok") and "/old-thing" not in paths2 and paths2, paths2)
+SECRETS["mv3"] = dict(SECRETS["mv2"])
+api_map.save("mv3", old)
+r = asyncio.run(api_map.import_for_connection("mv3", new=False))
+paths3 = [o["path"] for o in (api_map.load("mv3") or {}).get("operations", [])]
+check("a refresh on the same host keeps what was learned", r.get("ok") and "/old-thing" in paths3, paths3)
 
 print()
 print(f"{len(fails)} failed" if fails else "all passed")
