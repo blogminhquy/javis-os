@@ -228,6 +228,179 @@ check("the error never carries the key", KEY not in (err or ""))
 doc, url, err = asyncio.run(api_spec.fetch_spec({"base_url": "ftp://nope", "api_key": KEY}))
 check("a bad base URL is reported, not raised", doc is None and err, err)
 
+# ============================================================
+# B. Storing, searching and importing a map per connection
+# ============================================================
+import threading  # noqa: E402
+
+import api_map  # noqa: E402
+import mcp_store  # noqa: E402
+import purge  # noqa: E402
+
+m = api_map.merge(None, p["operations"], "openapi")
+check("a merged map has the file shape", m["version"] == 1 and isinstance(m["operations"], list)
+      and {"title", "kind", "sources", "truncated", "auth", "updated_at"} <= set(m), sorted(m))
+learned = [dict(o, source="learned") for o in [
+    {"method": "GET", "path": "/orders", "summary": "learned list", "params": [], "tags": []},
+    {"method": "GET", "path": "/stock", "summary": "stock levels", "params": [], "tags": []}]]
+m2 = api_map.merge(m, learned, "learned")
+check("learned never overrides openapi", next(o for o in m2["operations"]
+                                             if o["path"] == "/orders" and o["method"] == "GET")["source"] == "openapi")
+check("learned adds what is missing", any(o["path"] == "/stock" for o in m2["operations"]))
+check("merge does not change its input", len(m["operations"]) == 4)
+m3 = api_map.merge(m2, [p["operations"][0]], "openapi")
+check("an openapi refresh replaces old openapi operations only",
+      {o["source"] for o in m3["operations"]} == {"openapi", "learned"}
+      and len([o for o in m3["operations"] if o["source"] == "openapi"]) == 1, m3["operations"])
+rows = api_map.search(m, "delete order", 5)
+check("search ranks the matching operation first", rows and rows[0]["op"] == "DELETE /orders/{id}", rows)
+check("search rows are compact", set(rows[0]) == {"op", "summary", "required", "source", "verified"}, rows[0])
+check("search rows name the required params", api_map.search(m, "get one order", 1)[0]["required"] == ["id"],
+      api_map.search(m, "get one order", 1))
+vn = api_map.merge(None, [{"method": "GET", "path": "/ton-kho", "summary": "Xem tồn kho", "params": [], "tags": []}],
+                   "openapi")
+check("search finds Vietnamese text", api_map.search(vn, "tồn kho")[0]["op"] == "GET /ton-kho")
+check("search ignores diacritics", api_map.search(vn, "ton kho")[0]["op"] == "GET /ton-kho")
+check("search with no match is empty", api_map.search(m, "zzzqqq") == [])
+check("search on no map is empty", api_map.search(None, "orders") == [])
+check("detail returns full params", api_map.detail(m, "GET /orders")["params"][0]["name"] == "status")
+check("detail of a concrete path finds its template", api_map.detail(m, "get /orders/12")["path"] == "/orders/{id}")
+check("match a template", api_map.match(m, "GET", "/orders/7")["path"] == "/orders/{id}")
+check("match strips the query", api_map.match(m, "get", "/orders?status=new")["path"] == "/orders")
+check("match ignores a trailing slash", api_map.match(m, "GET", "/orders/")["path"] == "/orders")
+check("no match is None", api_map.match(m, "PUT", "/orders/7") is None)
+check("a variable never spans two segments", api_map.match(m, "GET", "/orders/7/items") is None)
+api_map.save("c1", m)
+check("saved map reloads", api_map.load("c1")["operations"] == m["operations"])
+check("mark_verified flips once", api_map.mark_verified("c1", "GET", "/orders/9")
+      and not api_map.mark_verified("c1", "GET", "/orders/9"))
+check("the flip is on disk", api_map.match(api_map.load("c1"), "GET", "/orders/9")["verified"])
+check("an openapi refresh keeps what was verified",
+      api_map.match(api_map.merge(api_map.load("c1"), p["operations"], "openapi"), "GET", "/orders/1")["verified"])
+check("mark_verified on an unknown endpoint changes nothing", not api_map.mark_verified("c1", "GET", "/nope"))
+check("bad connection id refused", not api_map.delete("../x") and api_map.load("../etc") is None
+      and not api_map.mark_verified("../x", "GET", "/orders"))
+check("delete removes the file", api_map.delete("c1") and api_map.load("c1") is None)
+check("deleting twice is harmless", not api_map.delete("c1"))
+
+huge = api_map.merge(None, [dict(o, path=f"/r{i}", body={"content_type": "application/json",
+                                                       "schema": {"description": "x" * 3000}})
+                            for i, o in enumerate([p["operations"][0]] * 3000)], "openapi")
+api_map.save("big", huge)
+on_disk = (api_map.MAP_DIR / "big.json").stat().st_size
+small = api_map.load("big")
+check("a map over MAX_MAP_BYTES is shrunk on save and marked truncated",
+      on_disk <= api_map.MAX_MAP_BYTES and small["truncated"] and len(small["operations"]) == 3000,
+      (on_disk, small["truncated"], len(small["operations"])))
+api_map.MAX_MAP_BYTES, saved_cap = 200_000, api_map.MAX_MAP_BYTES
+api_map.save("big", huge)
+small = api_map.load("big")
+check("bodies go first, then operations from the end",
+      (api_map.MAP_DIR / "big.json").stat().st_size <= 200_000 and 0 < len(small["operations"]) < 3000
+      and small["operations"][0]["path"] == "/r0", len(small["operations"]))
+api_map.MAX_MAP_BYTES = saved_cap
+api_map.delete("big")
+
+# ---- importing for a connection ----
+SECRETS = {"c2": {"base_url": BASE, "api_key": KEY, "docs_url": "https://docs.shop.example/openapi.json"},
+           "c3": {"base_url": "https://html.example/v1", "api_key": KEY, "docs_url": "https://html.example/docs"},
+           "c4": {"base_url": BASE, "api_key": KEY, "auth_style": "Authorization: Token {key}",
+                  "docs_url": "https://docs.shop.example/openapi.json"}}
+mcp_store.connection_secrets = lambda cid: dict(SECRETS.get(cid) or {})
+mcp_store.get_connection = lambda cid: ({"id": cid, "connector_id": "http-api", "label": cid}
+                                        if cid in SECRETS else None)
+
+r = asyncio.run(api_map.import_for_connection("c2", new=True))
+check("import saves a map and reports counts", r["ok"] and r["operations"] == 4 and r["kind"] == "openapi3", r)
+check("status carries every key", {"exists", "operations", "by_source", "verified", "kind", "source_url", "truncated",
+                                   "auth_style", "auth_applied", "auth_note", "host", "updated_at"} <= set(r), sorted(r))
+check("status names the host the key goes to", r["host"] == "api.shop.example", r.get("host"))
+check("new connection applies the inferred style", api_map.applied_auth_style("c2") == "X-API-Key: {key}")
+check("no secret in the stored map", KEY not in (api_map.MAP_DIR / "c2.json").read_text(encoding="utf-8"))
+r = asyncio.run(api_map.import_for_connection("c2", new=False))
+check("a refresh with the same style keeps it applied", r["ok"] and api_map.status("c2")["auth_applied"], r)
+m_c2 = api_map.load("c2")
+m_c2["auth"]["apply"] = False
+api_map.save("c2", m_c2)
+r = asyncio.run(api_map.import_for_connection("c2", new=False))
+check("refresh of an existing connection keeps it as a hint only",
+      api_map.status("c2")["auth_style"] == "X-API-Key: {key}" and not api_map.status("c2")["auth_applied"]
+      and api_map.applied_auth_style("c2") == "")
+r = asyncio.run(api_map.import_for_connection("c4", new=True))
+check("the owner's own key format is never overridden, even on a new connection",
+      r["ok"] and not r["auth_applied"] and api_map.applied_auth_style("c4") == "", r)
+r = asyncio.run(api_map.import_for_connection("c3", new=False))
+check("HTML docs: no spec found, no map written, no crash", not r["ok"] and r["error"] and api_map.load("c3") is None, r)
+check("the import error never carries the key", KEY not in json.dumps(r))
+r = asyncio.run(api_map.import_for_connection("../c2", new=True))
+check("a bad connection id is refused before any request", not r["ok"])
+check("status of a connection with no map", api_map.status("c3")["exists"] is False
+      and api_map.status("c3")["operations"] == 0)
+
+# ---- concurrent writes while a refresh saves (Review Focus 4) ----
+errors = []
+
+
+def hammer(i):
+    try:
+        for j in range(10):
+            api_map.mark_verified("c2", "GET", f"/orders/{i * 10 + j}")
+            api_map.load("c2")
+    except Exception as e:      # a crash in a thread must fail the test, not vanish
+        errors.append(repr(e))
+
+
+threads = [threading.Thread(target=hammer, args=(i,)) for i in range(20)]
+for t in threads:
+    t.start()
+
+
+async def two_refreshes():
+    return await asyncio.gather(api_map.import_for_connection("c2", new=False),
+                                api_map.import_for_connection("c2", new=False))
+
+both = asyncio.run(two_refreshes())
+for t in threads:
+    t.join()
+check("both refreshes finished", all(x["ok"] for x in both), both)
+check("no thread raised", not errors, errors[:3])
+check("map still parses after concurrent writes",
+      json.loads((api_map.MAP_DIR / "c2.json").read_text(encoding="utf-8"))["version"] == 1)
+check("no stray temp files left", not list(api_map.MAP_DIR.glob("*.tmp")))
+
+# ---- deleting the connection deletes its map ----
+import capability_registry  # noqa: E402
+import connect_health  # noqa: E402
+import mcp_client  # noqa: E402
+import mcp_hub  # noqa: E402
+import oauth_mcp  # noqa: E402
+
+plan = purge.plan_connection("c2")
+item = next((x for x in plan.get("items", []) if x["kind"] == "api_map"), None)
+check("the delete dialog lists the saved API map", item and item["n"] == 4, plan.get("items"))
+check("a connection with no map lists none",
+      not any(x["kind"] == "api_map" for x in purge.plan_connection("c3").get("items", [])))
+
+
+class _FakeRegistry:
+    def drop_connection(self, cid):
+        return 0
+
+
+async def _closed(key):
+    return True
+
+mcp_store.delete_connection = lambda cid: True
+oauth_mcp.forget = connect_health.forget = mcp_hub.forget_rate = lambda cid: None
+mcp_hub.audit_scrub = lambda cid, drop=False: 0
+mcp_hub.invalidate_cache = lambda: None
+capability_registry.get_registry = lambda: _FakeRegistry()
+mcp_client.pool.close_now = _closed
+mcp_client.pool.dang_ban_theo_key = lambda key: False
+report = asyncio.run(purge.purge_connection("c2", mode="hard"))
+check("purge removes the map", report.get("ok") and "api_map" in report["removed"] and api_map.load("c2") is None,
+      report)
+
 print()
 print(f"{len(fails)} failed" if fails else "all passed")
 raise SystemExit(1 if fails else 0)
