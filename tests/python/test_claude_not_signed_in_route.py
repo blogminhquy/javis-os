@@ -62,8 +62,8 @@ def _fresh_settings(keys=("openrouter",)):
     cfg = cfgmod.read_settings()
     m = cfg.setdefault("model", {})
     for k in list(m):
-        if k in ("order", "main", "profiles", "main_stood_aside", "routing_version", "claude_auth",
-                 "anthropic_api_key", "claude_oauth_token", "openrouter_key", "groq_api_key"):
+        if k in ("order", "main", "profiles", "main_stood_aside", "main_stood_aside_order", "routing_version",
+                 "claude_auth", "anthropic_api_key", "claude_oauth_token", "openrouter_key", "groq_api_key"):
             m.pop(k, None)
     m["main"] = {"provider": CLAUDE, "model": ""}
     cfgmod.write_settings(cfg)
@@ -123,7 +123,8 @@ def _routing(mp):
     cfg = cfgmod.read_settings()
     cfg["model"].update(claude_auth="api_key", anthropic_api_key="sk-ant-api03-test")
     cfgmod.write_settings(cfg)
-    check("route: Claude Code on an API key is kept, whatever the login says", main._chat_provider(_model())[0] == CLAUDE)
+    check("route: Claude Code on an API key is kept, whatever the login says",
+          main._chat_provider(_model())[0] == CLAUDE)
     cfg = cfgmod.read_settings()
     cfg["model"].update(claude_auth="token", claude_oauth_token="sk-ant-oat01-test", anthropic_api_key="")
     cfgmod.write_settings(cfg)
@@ -177,7 +178,8 @@ def _stand_aside(mp):
           main._routing_main_fix(ask_claude=True) and asked == [True], str(asked))
     m = _model()
     check("aside: OpenRouter is MAIN, as the Models page shows",
-          model_routing.main_provider(m) == "openrouter" and m.get("order") == ["openrouter", CLAUDE], str(m.get("order")))
+          model_routing.main_provider(m) == "openrouter" and m.get("order") == ["openrouter", CLAUDE],
+          str(m.get("order")))
     check("aside: the settings remember Claude Code stood aside", m.get("main_stood_aside") == CLAUDE)
     asked.clear()
     check("aside: a fresh word is not asked again", not main._routing_main_fix(ask_claude=True) and not asked,
@@ -190,6 +192,20 @@ def _stand_aside(mp):
     r = asyncio.run(main.settings_set(section="model", data=json.dumps(
         {"main": {"provider": "openrouter", "model": "openai/gpt-5.6"}})))
     check("aside: picking another model of MAIN keeps it too", _model().get("main_stood_aside") == CLAUDE, str(r))
+    _word(None)
+    asked.clear()
+    asyncio.run(main.settings_set(section="model", data=json.dumps({"reasoning": "high"})))
+    check("save: a model settings save never waits on the CLI", not asked, str(asked))
+
+    # The word grows old while Claude Code stands aside (no login file, so nobody asks again): it stays out.
+    _word(False, age=claude_cli.SIGNIN_WORD_MAX_AGE + 5)
+    pinned = {"pinned_provider": CLAUDE, "pinned_model": "opus"}
+    check("aside: an old word keeps a stood-aside Claude Code out of pinned turns",
+          main._chat_provider_for_session(_model(), pinned)[0] == "openrouter",
+          str(main._chat_provider_for_session(_model(), pinned)))
+    note = main._agent_spec_available({"provider": CLAUDE, "model": "opus"})
+    check("team note: an assistant on Claude Code falls back, and the note says not signed in",
+          note[0] is False and "chưa đăng nhập" in note[1] and "mất đăng nhập" not in note[1], str(note))
 
     # Claude Code signs in: it takes the top back by itself.
     _word(False)
@@ -236,6 +252,33 @@ def _stand_aside(mp):
     check("owner: Claude Code signing in later leaves the owner's MAIN alone",
           model_routing.main_provider(_model()) == "groq", str(_model().get("order")))
 
+    # A card that was not connected sat between Claude Code and OpenRouter: the return puts the old order back whole.
+    _fresh_settings()
+    cfg = cfgmod.read_settings()
+    cfg["model"]["order"] = [CLAUDE, "groq", "openrouter"]
+    cfgmod.write_settings(cfg)
+    _word(False)
+    main._routing_main_fix()
+    check("aside: the first card that can run goes on top", _model().get("order") == ["openrouter", CLAUDE, "groq"],
+          str(_model().get("order")))
+    _word(True)
+    main._routing_main_fix()
+    check("return: the fallback order is the owner's again", _model().get("order") == [CLAUDE, "groq", "openrouter"],
+          str(_model().get("order")))
+
+    # The Models page leaves out a Claude Code that is not signed in: reordering below the top keeps its claim.
+    _fresh_settings(keys=("openrouter", "groq"))
+    _word(False)
+    main._routing_main_fix()
+    asyncio.run(main.settings_set(section="model", data=json.dumps({"order": ["openrouter", "groq"]})))
+    m = _model()
+    check("page: a save without Claude Code keeps it in the order and remembers it",
+          CLAUDE in (m.get("order") or []) and m.get("main_stood_aside") == CLAUDE, str(m.get("order")))
+    _word(True)
+    main._routing_main_fix()
+    check("page: Claude Code still takes the top back once signed in", model_routing.main_provider(_model()) == CLAUDE,
+          str(_model().get("order")))
+
     # No other card can run: nothing moves.
     _fresh_settings(keys=())
     _word(False)
@@ -252,8 +295,8 @@ def _chip(mp):
     content = view.get("content", "")
     check("chip: the turn runs on OpenRouter", view.get("provider") == "openrouter" and view.get("fallback") is True,
           str(view))
-    check("chip: it says Claude Code is not signed in", "chưa đăng nhập" in content or "is not signed in" in content,
-          content)
+    check("chip: it says Claude Code is not signed in",
+          "chưa đăng nhập" in content or "is not signed in" in content, content)
     check("chip: it never says Claude Code lost a sign-in it never had",
           "mất đăng nhập" not in content and "lost its sign-in" not in content, content)
     main._note_signin_lost(CLAUDE)

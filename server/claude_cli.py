@@ -1015,9 +1015,8 @@ def auth_quen_cache():
     _AUTH_LOI["ts"] = 0.0
 
 
-# How long the CLI's last answer about account 1's sign-in counts for routing. The engine probe asks again every 10
-# minutes while Claude Code is MAIN or stood aside (main._routing_main_fix), so two missed rounds still leave a
-# word.
+# How long the CLI's last answer about account 1's sign-in counts for routing. The health round asks again when it
+# matters (main._claude_word_worth_asking); a Claude Code that stood aside stays not signed in past this age.
 SIGNIN_WORD_MAX_AGE = 1800.0
 
 

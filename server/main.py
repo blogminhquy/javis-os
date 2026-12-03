@@ -4261,14 +4261,22 @@ def _claude_not_signed_in(mcfg=None) -> bool:
     Models page, which asks the CLI, showed OpenRouter as MAIN. Every chat turn then ran `claude` first, got "Not logged
     in · Please run /login", and moved to OpenRouter with "Claude Code lost its sign-in"; the status bar said no AI
     model was connected. Claude Code on an API key or a long-lived token does not hang on that login, and a card with
-    extra accounts is left to plan_accounts, which knows each account's sign-in."""
-    if claude_cli.last_signed_in() is not False:
+    extra accounts is left to plan_accounts, which knows each account's sign-in.
+
+    A Claude Code that stood aside (`_routing_main_stand_aside`) stays not signed in after the CLI's word grows old,
+    until the CLI says otherwise: the health round only asks again once a login file shows up, so an expired word
+    would otherwise send pinned assistants, team turns and workflow steps back to `claude` every half hour."""
+    word = claude_cli.last_signed_in()
+    if word is True:
         return False
     try:
         s = cfgmod.read_settings()
         if _claude_own_credential(s):
             return False
         m = mcfg if mcfg is not None else (s.get("model") or {})
+        if word is None and "anthropic-cli" not in (m.get("main_stood_aside"),
+                                                     (s.get("model") or {}).get("main_stood_aside")):
+            return False
         if plan_accounts.in_use("anthropic-cli") and plan_accounts.has_extra(m, "anthropic-cli"):
             return False
     except Exception:  # noqa: BLE001 - unknown means the card is tried, as before
@@ -4302,9 +4310,11 @@ def _routing_main_stand_aside(cfg) -> bool:
     for cand in _routing_order(m, connected):
         if cand == main_p or cand not in connected or not _route_ready(m, cand):
             continue
+        before = model_routing.stored_order(m)
         model_routing.promote(m, cand)
         _sync_legacy_engine(m)
         m["main_stood_aside"] = main_p
+        m["main_stood_aside_order"] = before   # put back as it was on return, so no fallback card moves
         print(f"[routing] {main_p} is not signed in: {cand} is MAIN until it is", file=sys.stderr)
         return True
     return False
@@ -4319,7 +4329,7 @@ def _routing_main_return(cfg, signed_in: bool = False) -> bool:
     if not prov:
         return False
     if prov not in model_routing.stored_order(m):
-        m.pop("main_stood_aside", None)
+        _routing_forget_stood_aside(m)
         return True
     try:
         back = signed_in or claude_cli.last_signed_in() is True or _claude_own_credential(cfg)
@@ -4327,19 +4337,31 @@ def _routing_main_return(cfg, signed_in: bool = False) -> bool:
         back = False
     if not back:
         return False
-    if model_routing.main_provider(m) != prov:
+    cur = model_routing.stored_order(m)
+    before = [p for p in (m.get("main_stood_aside_order") or []) if p in cur]
+    # Nothing moved since the stand-aside (cards may have left or joined at the end): the old order comes back whole.
+    untouched = bool(before) and [p for p in cur if p in before] == [cur[0]] + [p for p in before if p != cur[0]]
+    if untouched and before[0] == prov:
+        model_routing.set_order(m, before + [p for p in cur if p not in before])
+        _sync_legacy_engine(m)
+    elif model_routing.main_provider(m) != prov:
         model_routing.promote(m, prov)
         _sync_legacy_engine(m)
-    m.pop("main_stood_aside", None)
+    _routing_forget_stood_aside(m)
     print(f"[routing] {prov} is signed in: it is MAIN again", file=sys.stderr)
     return True
+
+
+def _routing_forget_stood_aside(m: dict) -> None:
+    m.pop("main_stood_aside", None)
+    m.pop("main_stood_aside_order", None)
 
 
 def _routing_owner_chose_main(m: dict, provider: str) -> None:
     """The owner put `provider` on top by hand: a card that stood aside no longer takes the top back by itself. Only an
     explicit choice counts (the MAIN picker, a new top in the usage order); saving MAIN's model or effort does not."""
     if m.get("main_stood_aside") and m["main_stood_aside"] != provider:
-        m.pop("main_stood_aside", None)
+        _routing_forget_stood_aside(m)
 
 
 def _claude_word_worth_asking() -> bool:
@@ -8893,6 +8915,12 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
             ids = [p for p in patch["order"] if _provider_def(str(p or ""))]
             if ids:
                 _was_main = model_routing.main_provider(m)
+                _stood = m.get("main_stood_aside")
+                _stored = model_routing.stored_order(m)
+                if _stood and _stood not in ids and ids[0] == _was_main and _stood in _stored:
+                    # 2026-12-03: the page leaves out a Claude Code that is not signed in. Reordering the cards below
+                    # the top keeps it in the order, so it still takes the top back once it signs in.
+                    ids.insert(min(_stored.index(_stood), len(ids)), _stood)
                 model_routing.set_order(m, ids)
                 _sync_legacy_engine(m)
                 if ids[0] != _was_main:
@@ -9161,7 +9189,8 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
     cfgmod.write_settings(cfg)
     if section == "model" and set(patch) != {claude_update.SETTING_KEY}:
         # 2026-12-03: a saved order, a new key or a new auth mode can leave MAIN on a Claude Code that is not signed in.
-        await asyncio.to_thread(_routing_main_fix, True)
+        # The CLI's cached word only (the Models page asked it while drawing): a save never waits on the CLI.
+        await asyncio.to_thread(_routing_main_fix)
     if section == "model":
         # Đổi Main Model / model việc nền / nguồn xác thực Claude xong thì đèn báo não phải
         # phản ánh cấu hình MỚI ngay lượt poll kế (90s), không chờ vòng probe 10 phút.
@@ -34824,6 +34853,9 @@ def _agent_spec_available(spec: dict, settings: dict = None) -> tuple:
     on the message, as it already does for a card with no key or no CLI. The reason is part of that Vietnamese note."""
     prov = str((spec or {}).get("provider") or "")
     if _signed_out_until(prov):
+        if prov == "anthropic-cli" and not float(_SIGNED_OUT.get(prov, 0) or 0) > time.time():
+            # 2026-12-03: the CLI says it is not signed in, which may well be never (see _route_view).
+            return False, f"{_route_name(prov)} chưa đăng nhập, cần đăng nhập ở trang Models"
         return False, f"{_route_name(prov)} mất đăng nhập, cần đăng nhập lại ở trang Models"
     return aux_engine.availability(spec, settings)
 
