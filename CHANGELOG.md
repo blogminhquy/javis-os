@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.691.1] - 2026-12-03
+### Cải thiện
+- **Vòng màu quanh ảnh cộng sự giờ chỉ báo khung chat.** Xanh dương quay khi cộng sự đang trả lời trong chat, xanh lá khi đã trả lời mà bạn chưa xem, đỏ khi cần bạn duyệt. Việc chạy ngầm không còn tô màu, và khối "Đang chạy" chỉ gồm cộng sự đang trả lời chat.
+- **Thẻ cộng sự thôi ghi chữ "Đang làm",** vì vòng xanh đã nói điều đó. Chỉ còn "Cần bạn" khi có việc phải xem.
+
 ## [0.691.0] - 2026-12-03
 ### Cải thiện
 - **Nhìn là biết cộng sự nào đang làm.** Ảnh mỗi cộng sự có một vòng màu: xanh dương quay khi đang làm (cả lúc đang trả lời trong chat), đỏ khi cần bạn duyệt, xanh lá khi vừa xong. Không cần rê chuột.
