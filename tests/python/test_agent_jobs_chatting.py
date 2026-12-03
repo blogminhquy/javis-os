@@ -5,7 +5,7 @@
 Owner report of 2026-12-02: while chatting, nothing on the Partners page said which assistant was at work. The card's
 status counted queued jobs only, so an assistant answering a chat turn looked idle. /agents/jobs/counts now adds
 `chatting` (the turns running now in that assistant's private chat, read from the chat runtime), and the card shows
-it with the same blue ring as a running job.
+it as a spinning blue ring. Since 2026-12-03 only a chat lights it; a background job no longer does.
 
 Through the real route of main with the real session store; no model is called.
 """

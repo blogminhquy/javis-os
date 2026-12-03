@@ -125,8 +125,8 @@
   // `can` (0.175.0, chỉ trợ lý): hàm báo mục nào đang CHỜ BẠN (có việc cần người duyệt hay trả lời). Những mục đó lên
   // một khối riêng đứng TRÊN CẢ khối ghim: chủ repo 16/10/2026 thấy thứ tự "không phù hợp chút nào", việc đang đợi mình
   // nằm lẫn giữa danh sách theo giờ chat. Mỗi mục vẫn chỉ hiện một lần.
-  // `isRunning` (2026-12-02, assistants only): the ones at work right now (a job running or a chat turn being answered,
-  // blue ring) get a "Running" block right under Javis Core, above "needs you", so whoever is busy is never down the
+  // `isRunning` (2026-12-02, assistants only): the ones with a chat turn being answered right now (blue ring; a
+  // background job does not count, 2026-12-03) get a "Running" block right under Javis Core, above "needs you", so whoever is busy is never down the
   // list while the owner chats.
   function gomNhom(ds, nhomLoc, nhomTrong, can, isUnread, isRunning) {
     var ra = [];
@@ -1419,6 +1419,7 @@
     // (tên + giờ, vai trò) và một dòng trạng thái CHỈ khi có chuyện: "Cần bạn n", "Đang làm n" bằng chữ (thay biểu tượng bàn
     // tay dễ nhầm với dấu ghim) và nhãn Auto nhỏ khi Auto đang bật. Dấu ghim không vẽ: thẻ ghim đã nằm dưới tiêu đề "Đã ghim".
     // 2026-11-08: tags are back on the card, as the one-line row under the name (cardSubHtml), with the System badge.
+    // 2026-12-03: the status line keeps only "Cần bạn n"; a running job shows as the blue ring, not as words.
     var laAgent = S.loai === "agent";
     var he = laAgent && !!x.system;   // Javis Core: no Auto switch, no "..." menu (the server refuses those anyway)
     var tg = laAgent ? tagsCua(x) : [];
@@ -1427,11 +1428,11 @@
     // 0.190.0: the Auto switch and the time sit in the corner cluster (.ws-item-end), so only a badge needs a third line.
     var coTt = !!bd;
     // 0.191.1: the job state as one dot on the avatar of the avatar strip (data-st, colours in console.css).
+    var nTin = chuaDoc(x.slug, laAgent ? "agent" : "workflow");
     var jst = laAgent && S.jc && window.JavisAgentJobs && window.JavisAgentJobs.statusOf
-      ? window.JavisAgentJobs.statusOf(S.jc[x.slug]) : "";
+      ? window.JavisAgentJobs.statusOf(S.jc[x.slug], nTin) : "";
     var title = laAgent ? [x.name, x.role || ""].concat(tg.length ? [t("ws.tags_aria") + ": " + tg.join(", ")] : [])
       .filter(Boolean).join("\n") : "";
-    var nTin = chuaDoc(x.slug, laAgent ? "agent" : "workflow");
     var info = laAgent ? agentInfoHtml(x, tg) : "";
     return '<div class="ws-item-wrap' + (x.pinned ? " ghim" : "") + (he ? " he" : "") + (coTt ? " co-tt" : "") + (nTin ? " has-unread" : "") +
       (laAgent ? " has-end" : "") + (info ? " has-info" : "") + '"' + (jst ? ' data-st="' + jst + '"' : "") + '>' +
@@ -2117,8 +2118,8 @@
     var anh = b.querySelector(".ws-item-ic");
     var x = (S.agents || []).filter(function (a) { return a.slug === b.dataset.slug; })[0];
     var tt = S.loai === "agent" && x && S.jc && window.JavisAgentJobs && window.JavisAgentJobs.statusText
-      ? window.JavisAgentJobs.statusText(S.jc[x.slug]) : "";
-    var st = tt ? window.JavisAgentJobs.statusOf(S.jc[x.slug]) : "";
+      ? window.JavisAgentJobs.statusText(S.jc[x.slug], chuaDoc(x.slug)) : "";
+    var st = tt ? window.JavisAgentJobs.statusOf(S.jc[x.slug], chuaDoc(x.slug)) : "";
     window.JavisColResize.miniTip.show(b, { ava: anh ? anh.innerHTML : "", name: ten ? ten.textContent : "",
       time: gio ? gio.textContent : "", sub: phu ? phu.textContent : (x && x.role) || "", stText: tt, st: st });
   }
