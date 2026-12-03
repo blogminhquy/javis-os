@@ -1,13 +1,13 @@
 ---
 bump: minor
-title: Partners show who is working with a coloured ring, and running ones move to the top
+title: Partners show which chat is running with a coloured ring, and those partners move to the top
 ---
 ## vi
 ### Cải thiện
-- **Nhìn là biết cộng sự nào đang làm.** Ảnh mỗi cộng sự có một vòng màu: xanh dương quay khi đang làm (cả lúc đang trả lời trong chat), đỏ khi cần bạn duyệt, xanh lá khi vừa xong. Không cần rê chuột.
-- **Cộng sự đang chạy lên đầu danh sách,** trong khối "Đang chạy" ngay dưới Javis Core. Màu cam "đang chờ" bỏ đi cho gọn.
+- **Nhìn là biết khung chat nào đang chạy.** Ảnh cộng sự có vòng màu: xanh dương quay khi đang trả lời trong chat, xanh lá khi đã trả lời mà bạn chưa xem, đỏ khi cần bạn duyệt. Việc chạy ngầm không tô màu. Không cần rê chuột.
+- **Cộng sự đang trả lời lên đầu danh sách,** trong khối "Đang chạy" ngay dưới Javis Core. Màu cam "đang chờ" và chữ "Đang làm" trên thẻ bỏ đi cho gọn.
 
 ## en
 ### Improved
-- **See at a glance which partner is working.** Each partner's picture has a coloured ring: spinning blue while working (answering in chat included), red when it needs your review, green when just finished. No hover needed.
-- **Running partners move to the top of the list,** in a "Running" block right under Javis Core. The orange "waiting" colour is gone.
+- **See at a glance which chat is running.** Each partner's picture has a coloured ring: spinning blue while answering in chat, green once it answered and you have not read it, red when it needs your review. Background jobs light nothing. No hover needed.
+- **Partners answering now move to the top of the list,** in a "Running" block right under Javis Core. The orange "waiting" colour and the "Working" label on the card are gone.

@@ -81,13 +81,17 @@ check("no em dash in the new text", !/[–—]/.test(vi["ajobs.empty_core"] + en
 
 // ---- 0.191.1: four-colour job state dot, solid hover card, readable dropdowns ----
 const AJ = require(path.join(root, "dashboard", "agent-jobs.js"));
-// 2026-12-02: three colours. Waiting in line has none; a chat turn answering now counts as working.
-check("one state per assistant, most urgent first: red needs you or failed, blue working or chatting, green done",
+// 2026-12-02: three colours. 2026-12-03: the ring is about CHATS: blue only while a chat turn of this assistant is
+// running, green once it answered and the owner has not read it. A background job running or done lights nothing.
+check("one state per assistant, most urgent first: red needs you or failed, blue a chat running, green an unread answer",
   AJ.statusOf({ needs_you: 1, running: 2 }) === "need" && AJ.statusOf({ failed: 1, running: 1 }) === "need"
-  && AJ.statusOf({ running: 1, waiting: 3 }) === "run" && AJ.statusOf({ chatting: 1 }) === "run"
-  && AJ.statusOf({ needs_you: 1, chatting: 1 }) === "need"
-  && AJ.statusOf({ waiting: 1, done: 4 }) === "done" && AJ.statusOf({ waiting: 2 }) === ""
-  && AJ.statusOf({ done: 2 }) === "done" && AJ.statusOf({}) === "" && AJ.statusOf(undefined) === "");
+  && AJ.statusOf({ chatting: 1 }) === "run" && AJ.statusOf({ needs_you: 1, chatting: 1 }) === "need"
+  && AJ.statusOf({ chatting: 1 }, 2) === "run" && AJ.statusOf({}, 1) === "done" && AJ.statusOf(undefined, 3) === "done"
+  && AJ.statusOf({}) === "" && AJ.statusOf(undefined) === "");
+check("background work alone lights no ring", AJ.statusOf({ running: 1, waiting: 3 }) === ""
+  && AJ.statusOf({ done: 4 }) === "" && AJ.statusOf({ waiting: 2 }) === "");
+check("the card and the hover card pass the unread count", ws.includes("statusOf(S.jc[x.slug], nTin)")
+  && ws.includes("statusText(S.jc[x.slug], chuaDoc(x.slug))"));
 check("the row carries the state for the dot, the hover card says it in words",
   ws.includes("(jst ? ' data-st=\"' + jst + '\"' : \"\")") && ws.includes("stText: tt, st: st") &&
   // 0.196.0: the card is drawn by the shared helper (col-resize.js), used by the Teams page too.
@@ -101,7 +105,7 @@ check("CSS: the working ring spins, and stands still for reduced motion",
   /\.ws-item-wrap\[data-st="run"\] \.ws-item-ic::before \{[^}]*animation: ws-st-spin/.test(css)
   && /@media \(prefers-reduced-motion: reduce\) \{\s*\.ws-item-wrap\[data-st="run"\] \.ws-item-ic::before \{ animation: none;/.test(css));
 check("every dropdown list gets a solid theme background", css.includes("select option, select optgroup { background-color: var(--bg2); color: var(--text); }"));
-const dk = ["ajobs.dot_need", "ajobs.dot_run", "ajobs.dot_chat", "ajobs.dot_done"];
+const dk = ["ajobs.dot_need", "ajobs.dot_chat", "ajobs.dot_replied"];
 check("state words vi/en, no em dash", dk.every((k) => vi[k] && en[k]) && !/[–—]/.test(dk.map((k) => vi[k] + en[k]).join("")));
 
 // ---- 0.192.0: paste, drop, typing strip, @all, mentions, reply quotes, pins, job rows ----

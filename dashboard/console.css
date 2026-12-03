@@ -4190,14 +4190,13 @@ span.tmp-lead { cursor: default; }
   .aj-sel, .aj-chip, .aj-head > .ws-btn, .aj .aj-acts .ws-btn, .aj .aj-link .aj-link-open, .aj .aj-more { min-height: 44px; }
 }
 
-/* Dòng trạng thái việc trên thẻ trợ lý (0.175.0): chữ trong viên thuốc nhỏ, không biểu tượng. "Cần bạn" màu cảnh báo đứng
-   trước vì đó là việc đang đợi người xem; "Đang làm" xám. */
+/* Dòng trạng thái việc trên thẻ trợ lý (0.175.0): chữ trong viên thuốc nhỏ, không biểu tượng, chỉ còn "Cần bạn" màu cảnh
+   báo (2026-12-03: việc đang chạy đã có vòng xanh quanh ảnh, không ghi thêm chữ). */
 .ws-jb { display: inline-flex; align-items: center; gap: 4px; min-width: 0; line-height: 1; }
-.ws-jb-run, .ws-jb-need { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px;
+.ws-jb-need { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px;
   font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-.ws-jb-run { background: var(--surface-3); color: var(--text2); }
 .ws-jb-need { background: var(--warn-wash); color: var(--warn-ink); }
-@media (hover: none), (max-width: 600px) { .ws-jb-run, .ws-jb-need { font-size: 14px; } }
+@media (hover: none), (max-width: 600px) { .ws-jb-need { font-size: 14px; } }
 /* Khối "Đang chờ bạn" ở đầu danh sách trợ lý: cùng nhãn nhóm, thêm màu cảnh báo. */
 .ws-glabel.ws-glabel-need { color: var(--warn-ink); }
 
@@ -4585,8 +4584,8 @@ button.tm-gh-st { border: 0; background: none; padding: 0; font: inherit; font-s
 .ws-mini-tip-time { flex: none; font-size: 12px; color: var(--text3); }
 .ws-mini-tip-sub { margin-top: 4px; font-size: 14px; line-height: 1.4; color: var(--text2, var(--text3));
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-/* The three job state colours (2026-12-02, was four with an orange "waiting"): red needs you, blue working (a queued job
-   or a chat turn running now), green finished in the last day. A job only waiting its turn gets no colour. */
+/* The three state colours (2026-12-02, was four with an orange "waiting"): red needs you, blue a chat turn of this
+   assistant running now, green it answered and the owner has not read it yet. Background jobs light nothing (03/12). */
 [data-st="need"] { --st-dot: var(--red); }
 [data-st="run"] { --st-dot: #3b82f6; }
 [data-st="done"] { --st-dot: var(--green); }

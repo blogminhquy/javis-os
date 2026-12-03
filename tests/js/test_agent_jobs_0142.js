@@ -138,8 +138,11 @@ check("bước xác nhận: giao cho ai, tiêu chí, kết quả về đâu; Xá
 // Huy hiệu việc trên thẻ trợ lý.
 check("huy hiệu: không có việc thì rỗng", AJ.badgeHtml(null) === "" && AJ.badgeHtml({ running: 0, needs_you: 0 }) === "");
 h = AJ.badgeHtml({ running: 2, needs_you: 1 });
-check("huy hiệu: số Đang làm và Cần bạn, có nhãn đọc được", h.includes("ws-jb-run")
-  && /ws-jb-run">[^<]*2</.test(h) && /ws-jb-need">[^<]*1</.test(h) && h.includes(T("ajobs.badge_aria", { running: 2, needs: 1 })), h);
+check("huy hiệu: chỉ còn Cần bạn kèm số, có nhãn đọc được", /ws-jb-need">[^<]*1</.test(h)
+  && h.includes(T("ajobs.dot_need", { n: 1 })), h);
+// 2026-12-03: the blue ring already says an assistant is working, so the card no longer spells out "Đang làm n".
+check("huy hiệu: không còn chữ Đang làm, việc đang chạy thôi thì rỗng", !h.includes("ws-jb-run")
+  && AJ.badgeHtml({ running: 3, needs_you: 0 }) === "", h);
 check("thẻ trợ lý vẽ huy hiệu ở ô riêng, tách khỏi công tắc Auto",
   /badgeHtml\(S\.jc\[x\.slug\]\)/.test(ws) && ws.indexOf("badgeHtml(S.jc[x.slug])") < ws.indexOf("rowToggleHtml(he ? coreAutoRow(x) : S.rs[x.slug]"));
 check("huy hiệu tải lại theo cùng sự kiện với tab Công việc", /\["javis:team-event", "javis:sessions-changed", "javis:agent-jobs-changed"\]/.test(ws)
