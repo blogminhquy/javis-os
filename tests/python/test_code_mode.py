@@ -3,7 +3,8 @@
     python tests/run.py code_mode
 
 What must hold, whatever the script says:
-  - a script reaches connection tools only through call(), and only declared reads get through;
+  - a script reaches connection tools only through call(), and only declared reads get through, plus writes through
+    a custom API connection's api_request when that connection has Full access, capped per run and per connection;
   - every call goes through the tool's guarded route, and the raw result never reaches the model;
   - the script cannot read files, open sockets, start processes, import outside the allowlist or see keys;
   - calls, time and the answer are bounded; a broken script answers with its error, never a crash;
@@ -20,6 +21,7 @@ os.environ["JAVIS_SECRET_FOR_TEST"] = "sk-should-never-leak"
 
 import code_mode  # noqa: E402
 import config  # noqa: E402
+import team_gate  # noqa: E402
 import mcp_catalog  # noqa: E402
 import mcp_client  # noqa: E402
 import mcp_hub  # noqa: E402
@@ -50,6 +52,10 @@ CUSTOMERS = {"c1": {"name": "An", "city": "Hanoi"}, "c2": {"name": "Binh", "city
 class _Pool:
     async def call_tool(self, spec, tool, args):
         _calls.append((tool, dict(args or {})))
+        if tool == "api_request":
+            if (args or {}).get("path") == "/slow":
+                await asyncio.sleep(30)            # far past the 5 s wall used below
+            return json.dumps({"status": 201, "body": {"ok": True}})
         if tool == "list_orders":
             n = int((args or {}).get("page") or 1)
             return json.dumps({"data": ORDERS.get(n, []), "page": n, "total_pages": 2})
@@ -67,24 +73,31 @@ CONN = {"id": "shop1", "connector_id": "custom-test-shop", "label": "Shop", "slu
         "perm": "full", "deny_tools": []}
 TOOLS = [("list_orders", {"page": {"type": "integer"}}), ("get_customer", {"id": {"type": "string"}}),
          ("get_big", {}), ("create_order", {"name": {"type": "string"}})]
+# A custom API connection (the http-api card): one gateway tool whose method decides read or write.
+CONN_API = {"id": "api1", "connector_id": "http-api", "label": "Accounting API", "slug": "acct", "namespace": "acct",
+            "perm": "full", "deny_tools": []}
+API_TOOLS = [("api_request", {"method": {"type": "string"}, "path": {"type": "string"}, "body": {}})]
 
 
 async def _fake_discover(conns, bo_qua=None):
-    spec = {"transport": "http", "url": "https://shop.test/mcp", "headers": {}}
     tools, route = [], {}
-    for name, props in TOOLS:
-        fn = f"shop__{name}"
-        route[fn] = {"spec": spec, "tool": name, "conn": dict(CONN)}
-        tools.append({"fn": fn, "server": "shop", "name": name, "description": name.replace("_", " "),
-                      "schema": {"type": "object", "properties": props}, "conn_id": "shop1",
-                      "connector_id": CONN["connector_id"], "namespace": "shop", "label": "Shop"})
+    for conn, table in ((CONN, TOOLS), (CONN_API, API_TOOLS)):
+        ns = conn["namespace"]
+        spec = {"transport": "http", "url": f"https://{ns}.test/mcp", "headers": {}}
+        for name, props in table:
+            fn = f"{ns}__{name}"
+            route[fn] = {"spec": spec, "tool": name, "conn": dict(conn)}
+            tools.append({"fn": fn, "server": ns, "name": name, "description": name.replace("_", " "),
+                          "schema": {"type": "object", "properties": props}, "conn_id": conn["id"],
+                          "connector_id": conn["connector_id"], "namespace": ns, "label": conn["label"]})
     return tools, route
 
 
 _real_get = mcp_catalog.get
 SHOP = {"id": "custom-test-shop", "name": "Shop", "tool_meta": {"read": ["list_*", "get_*"], "write": ["create_*"]}}
 mcp_catalog.get = lambda cid: SHOP if cid == "custom-test-shop" else _real_get(cid)
-mcp_store.resolved = lambda enabled_only=True: [dict(CONN, transport="http", url="https://shop.test/mcp", headers={}, env={})]
+mcp_store.resolved = lambda enabled_only=True: [dict(c, transport="http", url=f"https://{c['namespace']}.test/mcp",
+                                                        headers={}, env={}) for c in (CONN, CONN_API)]
 mcp_client.discover_resolved = _fake_discover
 mcp_client.pool = _Pool()
 mcp_hub._builtin_tools = lambda *a, **k: ([], {})
@@ -142,6 +155,71 @@ out = code('call("shop__get_customer", {"id": "nobody"})')
 check("a tool error raises ToolError with the tool's text", "ToolError" in out and "customer not found" in out, out)
 out = code('call("shop__get_big")')
 check("an oversized result is refused with advice, not passed whole", "more than a script may take" in out, out[:300])
+
+# ============================================================
+# 2b. Writes through a custom API connection: Full access only, capped, honest when cut short
+# ============================================================
+code_mode._window.clear()
+out = code('print(json.dumps(call("acct__api_request", {"method": "POST", "path": "/orders", "body": {"a": 1}})))')
+check("a gateway POST runs on a Full connection",
+      '"status": 201' in out and any(c[0] == "api_request" and c[1].get("method") == "POST" for c in _calls), out)
+check("the header lists the write", "writes: POST /orders" in out, out[:200])
+out = code('call("acct__api_request", {"method": "post", "path": "/orders?draft=1"})\n'
+           'call("acct__api_request", {"method": "POST", "path": "/orders"})\nprint("ok")')
+check("writes to one endpoint are grouped, the query left out", "writes: POST /orders x2" in out, out[:200])
+out = code('call("shop__create_order", {"name": "x"})')
+check("a write on any other connection is still refused",
+      "ERROR in the script" in out and not any(c[0] == "create_order" for c in _calls), out)
+os.environ["JAVIS_CODE_MODE_MAX_WRITES"] = "2"
+code_mode._window.clear()
+out = code('for i in range(3):\n    call("acct__api_request", {"method": "POST", "path": "/o"})\n')
+check("the third write in one run is refused",
+      "ToolError" in out and "write limit" in out and sum(1 for c in _calls if c[1].get("method") == "POST") == 2, out)
+out = code('rows = [call("acct__api_request", {"path": "/orders"}) for _ in range(5)]\nprint(len(rows))')
+check("reads are not counted as writes", out.rstrip().endswith("5") and "writes:" not in out, out)
+os.environ["JAVIS_CODE_MODE_MAX_WRITES"] = "0"
+out = code('call("acct__api_request", {"method": "DELETE", "path": "/orders/1"})')
+check("a limit of 0 turns script writes off", "ToolError" in out and not any(c[1].get("method") == "DELETE"
+                                                                            for c in _calls), out)
+del os.environ["JAVIS_CODE_MODE_MAX_WRITES"]
+check("the per-run limit defaults to 10", code_mode.max_writes() == 10)
+os.environ["JAVIS_CODE_MODE_WRITES_PER_10MIN"] = "3"
+code_mode._window.clear()
+code('call("acct__api_request", {"method": "POST", "path": "/a"})\ncall("acct__api_request", {"method": "POST", "path": "/b"})')
+out = code('call("acct__api_request", {"method": "POST", "path": "/c"})\n'
+           'call("acct__api_request", {"method": "POST", "path": "/d"})')
+check("the 10-minute window spans runs",
+      "ToolError" in out and "10 minutes" in out and sum(1 for c in _calls if c[1].get("method") == "POST") == 1, out)
+del os.environ["JAVIS_CODE_MODE_WRITES_PER_10MIN"]
+code_mode._window.clear()
+os.environ["JAVIS_CODE_MODE_MAX_WALL_S"] = "5"
+out = code('call("acct__api_request", {"method": "POST", "path": "/a"})\n'
+           'call("acct__api_request", {"method": "POST", "path": "/slow"})')
+check("a timeout after writes says what was written",
+      "POST /a" in out and "POST /slow" in out and "nothing was read or changed" not in out
+      and "Do not repeat" in out, out)
+del os.environ["JAVIS_CODE_MODE_MAX_WALL_S"]
+code_mode._window.clear()
+_c_spec, c_entry = code_mode.build(route, BRAIN, team_gate.HUB_MODE)
+_calls.clear()
+out = run(c_entry["call"]({"code": 'call("acct__api_request", {"method": "POST", "path": "/x"})'}))
+check("a gated Team step may not write from a script",
+      "approval" in out and not any(c[1].get("method") == "POST" for c in _calls), out)
+CONN_API["perm"] = "readonly"
+mcp_hub._cache.clear()
+tools_ro, route_ro = run(mcp_hub.discover_all("full", vault_root=BRAIN, include_plugins=False, force_refresh=True))
+_calls.clear()
+out = run(mcp_client.call_route(route_ro, "javis_code", {"code": 'call("acct__api_request", {"method": "POST", '
+                                                                 '"path": "/x"})'}))
+check("a read-only connection: the hub's own refusal reaches the script",
+      "ToolError" in out and not any(c[1].get("method") == "POST" for c in _calls), out)
+out = run(mcp_client.call_route(route_ro, "javis_code", {"code": 'print(json.dumps(call("acct__api_request", {"path": "/x"})))'}))
+check("a read-only connection still reads", '"status": 201' in out, out)
+CONN_API["perm"] = "full"
+mcp_hub._cache.clear()
+code_mode._window.clear()
+check("the description tells the model about gateway writes",
+      "custom API connection" in code_mode.DESCRIPTION and "Full access" in code_mode.DESCRIPTION)
 
 # ============================================================
 # 3. Isolation

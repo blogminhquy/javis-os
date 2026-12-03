@@ -447,8 +447,8 @@ def _shape_and_log(text, fn, conn, tool, scope):
 SCOUT_HINT = (" javis_scout(task): giao model nền ĐỌC dữ liệu nặng (nhiều nguồn, nhiều trang, kỳ dài) rồi chỉ trả "
               "về kết luận; gọi qua {run}.")
 # Same idea for javis_code (code_mode.py): one line, in English like every new prompt text.
-CODE_MODE_HINT = (" javis_code(code): run a read-only Python script that chains several tool reads and returns only "
-                  "what it prints; call via {run}.")
+CODE_MODE_HINT = (" javis_code(code): a Python script that chains tool reads (writes only via a Full-access custom "
+                  "API) and returns only what it prints; call via {run}.")
 
 
 def _shape_view(result, name, scope):
@@ -2429,11 +2429,11 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         q_entry["full_route"] = query_route      # every route behind the tool search too (job_recipes.replay)
         tools_spec.append(q_spec)
         route[q_spec["fn"]] = q_entry
-        # javis_code: a read-only script that chains several reads and returns only what it prints (code_mode.py).
-        # Same reach as javis_query (declared reads only, through the guarded routes), but it runs code the model
-        # wrote, so never for a customer bot.
+        # javis_code: a script that chains several reads and returns only what it prints (code_mode.py). Same reach
+        # as javis_query (declared reads, through the guarded routes) plus capped writes through a custom API
+        # connection with Full access; it runs code the model wrote, so never for a customer bot.
         if code_mode.enabled() and not for_bot:
-            c_spec, c_entry = code_mode.build(query_route, str(vault_root or ""))
+            c_spec, c_entry = code_mode.build(query_route, str(vault_root or ""), mode)
             tools_spec.append(c_spec)
             route[c_spec["fn"]] = c_entry
     # javis_scout: a read-only run on the background model that returns only its findings (scout.py). Never for a
