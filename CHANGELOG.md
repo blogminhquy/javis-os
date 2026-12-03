@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.691.0] - 2026-12-03
+### Cải thiện
+- **Nhìn là biết cộng sự nào đang làm.** Ảnh mỗi cộng sự có một vòng màu: xanh dương quay khi đang làm (cả lúc đang trả lời trong chat), đỏ khi cần bạn duyệt, xanh lá khi vừa xong. Không cần rê chuột.
+- **Cộng sự đang chạy lên đầu danh sách,** trong khối "Đang chạy" ngay dưới Javis Core. Màu cam "đang chờ" bỏ đi cho gọn.
+
 ## [0.690.0] - 2026-12-03
 ### Thêm mới
 - **Thêm MCP chỉ cần dán link rồi bấm Kết nối.** Javis tự dò máy chủ trước khi lưu: vào được thì xong, đòi đăng nhập thì mở trang đăng nhập ngay, đòi key thì hiện đúng một ô API key. Tên tự điền, phần còn lại nằm trong Nâng cao.
