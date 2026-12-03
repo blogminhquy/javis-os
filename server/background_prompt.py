@@ -35,7 +35,7 @@ CLAUDE_MD_PATH = Path(__file__).resolve().parent.parent / "CLAUDE.md"
 # sha256 of the CLAUDE.md this contract was checked against. Changing CLAUDE.md fails
 # tests/python/test_background_prompt.py until someone reads the new rule, carries it into CONTRACT when a background
 # job needs it, and updates this hash.
-REVIEWED_CLAUDE_MD_SHA256 = "4b492898740e23a6b65e466eb858d42185186744d44207dfce362cebfeefebf9"
+REVIEWED_CLAUDE_MD_SHA256 = "be35aeb07c35960c9ce5975bd430017435d558db85bedf07599fa868748b8fc4"
 DEFAULT_BASIS_POINTS = 1000   # 10% of background jobs
 SALT = "background-prompt-v1"
 
@@ -62,7 +62,8 @@ without asking. They cannot be undone, so stay strictly inside the stated task.
   - `auto`: read MCP and write draft files; the hub blocks outside actions.
   - `suggest`: read only (MCP reads included) and suggest; no file writes.
 - Read the brain first when the job needs context: MEMORY.md is preloaded below; read the matching \
-`memory/facts/` file or the Wiki index when needed.
+`memory/facts/` file, or search the Wiki with `javis_wiki` (no such tool: read `wiki/index.md`), \
+when needed.
 - **Real numbers only**, from tools: never invent numbers, live data, results or finished actions. Confirm an action \
 only after the tool returned success. A data source not connected: say exactly which, and what kind of MCP would \
 fix it.

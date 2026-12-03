@@ -12,6 +12,10 @@ group: AI
 Kích hoạt khi người dùng nói những câu như: "health check wiki", "lint wiki", "wiki có
 lỗi gì không", "rà soát bộ não".
 
+Bắt đầu bằng `javis_wiki` op=map max_chars=6000: nó đã liệt kê sẵn trang mồ côi (loại 3), link gãy (loại 5) và
+các trang nhiều liên kết nhất, nên không phải mở từng file để dò hai loại đó. Dò trùng lặp và vùng mỏng thì dùng
+op=search theo từng chủ đề thay vì đọc cả wiki.
+
 Quét `wiki/` phát hiện 8 loại vấn đề:
 1. Mâu thuẫn giữa các trang (gồm section `## Mâu thuẫn` ghi nhận trước mà chưa giải).
 2. Stale claim (trang cũ chưa cập nhật theo source mới).
