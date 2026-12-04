@@ -62,12 +62,15 @@ check("items capped", len(cr.diff({"loop": {}, "agent": {}, "workflow": {}, "ski
       <= cr.MAX_ITEMS)
 
 # 2026-12-04: a partner's own chat (Partners page) gets no receipt line: a schedule some flow made meanwhile could land
-# there, nobody undoes from it, and the work that made it reports in its own chat. Javis chats keep the line.
+# there, nobody undoes from it, and the work that made it reports in its own chat. Javis chats keep the line. The
+# diff itself still runs there, so an assistant the partner made without a model still gets one picked.
 _main = (SERVER / "main.py").read_text(encoding="utf-8")
-check("a partner's own chat gets no receipt line, other chats still do",
-      '_doi = [] if (_persona and _persona[0] == "agent") else await asyncio.to_thread(\n'
-      '                        change_receipt.diff, _cap_snap, _brain_root(brain), f"{WEB_CHAT_PREFIX}{conv_sid}")'
-      in _main)
+_diff_at = _main.find("_doi = await asyncio.to_thread(change_receipt.diff, _cap_snap, _brain_root(brain),")
+_pick_at = _main.find("_am = await asyncio.to_thread(_apply_auto_agent_model,", _diff_at)
+_push_at = _main.find('if _doi and not (_persona and _persona[0] == "agent"):\n'
+                      "                        await push_to_chat(conv_sid, change_receipt.receipt_text(_doi),", _pick_at)
+check("a partner's own chat gets no receipt line, other chats still do", _push_at > 0)
+check("the diff and the model pick still run in a partner's chat", 0 < _diff_at < _pick_at < _push_at)
 
 print()
 print("FAIL" if fails else "PASS", f"({len(fails)} failed)")
