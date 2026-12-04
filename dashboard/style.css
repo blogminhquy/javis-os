@@ -993,6 +993,25 @@ body.in-console .graph-stats { display: none; }
    trên Chromium thật thì gradient có được áp nhưng không nhìn thấy gì. Muốn vẽ đè lên nội dung
    thì phải có JS đo tràn rồi gắn lớp phủ; chưa đáng cho phần này. Bảng bị cắt giữa một cột,
    cộng thanh cuộn, đã đủ nói là còn nữa bên phải. */
+/* Keep the horizontal control in view while the surrounding conversation scrolls. */
+jv-scroll-table { display: block; max-width: 100%; margin: 6px 0; }
+jv-scroll-table > .md-tablewrap { margin: 0; }
+.md-table-scroll:not([hidden]) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-1);
+}
+.md-table-scroll > input {
+  display: block;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: ew-resize;
+}
+.md-table-scroll:not([hidden]) + .md-tablewrap { scrollbar-width: none; }
+.md-table-scroll:not([hidden]) + .md-tablewrap::-webkit-scrollbar { display: none; }
 .code-block {
   background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px;
   padding: 10px 12px; font-size: 14px; overflow-x: auto; white-space: pre; margin: 6px 0;

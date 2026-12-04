@@ -129,7 +129,7 @@ check("the cache fingerprint sees the assistant's emoji", /m\.agent_reactions \?
   check("voice: no marker read aloud", !/JAVIS|love|wow/.test(said) && /cảm ơn anh/.test(said) && /Hết/.test(said), said);
 }
 check("index.html: new cache versions", /chat-reactions\.js\?v=8/.test(indexHtml) && /app\.js\?v=167/.test(indexHtml)
-  && /style\.css\?v=186/.test(indexHtml) && /voice\.js\?v=30/.test(indexHtml));
+  && /style\.css\?v=187/.test(indexHtml) && /voice\.js\?v=30/.test(indexHtml));
 
 console.log(fails ? `\n${fails} FAIL` : "\nOK");
 process.exit(fails ? 1 : 0);

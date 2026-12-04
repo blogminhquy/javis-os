@@ -621,8 +621,59 @@
     // Lop boc la mot <div> tron: turndown (ban WYSIWYG cua trinh sua .md) di xuyen qua no va
     // van tra ve dung bang markdown cu - da thu that voi turndown 7.2 + plugin gfm, ket qua y
     // het khi khong boc. Nen KHONG can them luat turndown nao.
-    return '<div class="md-tablewrap"><table class="md-table"><thead><tr>' + th +
+    var viewport = '<div class="md-tablewrap"><table class="md-table"><thead><tr>' + th +
       "</tr></thead><tbody>" + trs + "</tbody></table></div>";
+    if (_choTrinhSua) return viewport;
+    return '<jv-scroll-table><div class="md-table-scroll" hidden>' +
+      '<input type="range" min="0" step="any" data-i18n-aria="crender.table_scroll" aria-label="' +
+      esc(tw("crender.table_scroll")) + '">' +
+      '</div>' + viewport + '</jv-scroll-table>';
+  }
+
+  function registerScrollTable() {
+    if (!window.customElements || !window.ResizeObserver || customElements.get("jv-scroll-table")) return;
+    customElements.define("jv-scroll-table", class extends HTMLElement {
+      connectedCallback() {
+        var bar = this.firstElementChild;
+        if (!bar) return;
+        if (!this.closest(".transcript, .tm-msgs, .ht-msgs")) {
+          bar.hidden = true;
+          return;
+        }
+        var slider = bar.firstElementChild;
+        var viewport = bar.nextElementSibling;
+        var listeners = new AbortController();
+
+        function syncValue() { slider.value = viewport.scrollLeft; }
+        slider.addEventListener("input", function () {
+          viewport.scrollLeft = slider.valueAsNumber;
+          syncValue();
+        }, { signal: listeners.signal });
+        viewport.addEventListener("scroll", syncValue, { signal: listeners.signal });
+
+        // Observe the table too: late-loading content can change its width without resizing the viewport.
+        var observer = new ResizeObserver(function () {
+          var overflow = viewport.scrollWidth - viewport.clientWidth;
+          bar.hidden = overflow <= 0;
+          slider.max = overflow;
+          syncValue();
+        });
+        observer.observe(viewport);
+        observer.observe(viewport.firstElementChild);
+        this.stopScrollSync = function () {
+          observer.disconnect();
+          listeners.abort();
+          bar.hidden = true;
+        };
+      }
+
+      disconnectedCallback() {
+        if (this.stopScrollSync) {
+          this.stopScrollSync();
+          this.stopScrollSync = null;
+        }
+      }
+    });
   }
 
   // ---------------------------------------------------------------- math (KaTeX)
@@ -1999,6 +2050,7 @@
   }
 
   if (typeof window !== "undefined") {
+    registerScrollTable();
     window.mdToHtml = mdToHtml;
     window.JavisMath = { upgrade: upgradeMath, load: loadKatex };
     window.JavisVisibleMarkdown = visibleMarkdown;
