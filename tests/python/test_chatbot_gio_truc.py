@@ -14,6 +14,7 @@ bot would have answered still landing in the inbox for whoever is on duty in the
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -169,6 +170,54 @@ try:
     check("try panel at 03:00 says the gate code ngoai_gio_truc",
           r.get("ok") and r.get("stage") == "gate" and r.get("code") == "ngoai_gio_truc"
           and not r.get("would_reply") and bool(r.get("reason")), r)
+finally:
+    localefmt.now = _now_that
+
+# ============================================================
+# 6. A per-chat exception marked `after_hours`: that one private chat is answered outside active hours. Every other
+#    chat keeps "ngoai_gio_truc", so its message still reaches the inbox (the bug of answering only chosen people
+#    instead: "nguoi_chua_chon" skips the inbox, so the staff would see only their own replies).
+# ============================================================
+ACC = "oa-acc-1"
+VIP = {"account_id": ACC, "chat_id": "khach-vip", "ten": "Khách VIP", "muc_quyen": "suggest", "cho_giay": None}
+ok, loi = chatbot_store.parse_ngoai_le([dict(VIP, after_hours=True)])
+check("after_hours: stored when on", not loi and ok == [dict(VIP, after_hours=True)], (ok, loi))
+for tat in (False, None, "true", 1):
+    ok, loi = chatbot_store.parse_ngoai_le([dict(VIP, after_hours=tat)])
+    check(f"after_hours {tat!r}: not a real true, no key written (old records read the same)",
+          not loi and ok == [VIP], (ok, loi))
+
+cfg = {"muc_quyen": "suggest", "gio_truc": DEM, "ngoai_le": [dict(VIP, after_hours=True)]}
+rieng = {"chat_type": "private", "chat_id": "khach-vip", "account_id": ACC}
+check("night: the after-hours chat is answered", chatbot_runtime._ly_do_im(cfg, rieng, luc(3)) == "")
+check("night: any other private chat is still outside active hours",
+      chatbot_runtime._ly_do_im(cfg, dict(rieng, chat_id="khach-khac"), luc(3)) == "ngoai_gio_truc")
+check("CANARY night: the same chat id on ANOTHER account is not the exception",
+      chatbot_runtime._ly_do_im(cfg, dict(rieng, account_id="oa-acc-2"), luc(3)) == "ngoai_gio_truc")
+check("night: a group carrying the same id is never the exception",
+      chatbot_runtime._ly_do_im(cfg, dict(rieng, chat_type="group"), luc(3)) != "")
+check("night: an exception WITHOUT the flag stays outside active hours",
+      chatbot_runtime._ly_do_im(dict(cfg, ngoai_le=[VIP]), rieng, luc(3)) == "ngoai_gio_truc")
+check("night: a chat the owner switched the bot off in stays silent, flag or not",
+      chatbot_runtime._ly_do_im(dict(cfg, blocked=["khach-vip"]), rieng, luc(3)) == "chat_tat")
+check("day: everyone is answered as before", chatbot_runtime._ly_do_im(cfg, dict(rieng, chat_id="khach-khac"), luc(10)) == "")
+
+ok, err = chatbot_store.update_bot(bid, {"ngoai_le": json.dumps([dict(VIP, after_hours=True)])})
+check("(setup) the exception with the flag saves without a risk prompt (same level as the bot)", ok, err)
+check("the saved exception keeps the flag", chatbot_store.get_bot(bid)["ngoai_le"] == [dict(VIP, after_hours=True)])
+localefmt.now = lambda: luc(3)
+try:
+    chan = chatbot_runtime._make_precheck_fn(bid)
+    r = chan("Em chuyển khoản rồi nhé", {"chat_type": "private", "chat_id": "khach-vip", "user_id": "khach-vip",
+                                          "user_name": "Khách VIP", "message_id": "m-vip-1", "account_id": ACC})
+    check("precheck at 03:00 lets the after-hours chat through to the bot", r is None, r)
+    khac = {"chat_type": "private", "chat_id": "khach-thuong", "user_id": "khach-thuong", "user_name": "Khách thường",
+            "message_id": "m-thuong-1", "account_id": ACC}
+    r = chan("Cho em hỏi cước tháng này", dict(khac))
+    check("precheck at 03:00 keeps every other customer silent", r == {}, r)
+    aid, kenh = chatbot_runtime._tai_khoan_cua(chatbot_store.get_bot(bid), khac)
+    check("... and that customer's message is still in the inbox for the staff",
+          any("cước tháng này" in (t.get("text") or "") for t in conversations.tin_gan_day(kenh, aid, "khach-thuong")))
 finally:
     localefmt.now = _now_that
 
