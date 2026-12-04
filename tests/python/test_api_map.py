@@ -425,7 +425,8 @@ client = TestClient(main.app, base_url="http://127.0.0.1:7777")
 CONNS = {"gw1": {"id": "gw1", "connector_id": "http-api", "label": "Shop API"},
          "pos1": {"id": "pos1", "connector_id": "cloudflare", "label": "Cloudflare"}}
 SECRETS["gw1"] = {"base_url": BASE, "api_key": KEY, "docs_url": "https://docs.shop.example/openapi.json"}
-mcp_store.get_connection = lambda cid: dict(CONNS[cid]) if cid in CONNS else None
+mcp_store.get_connection = lambda cid: (dict(CONNS[cid]) if cid in CONNS else
+                                        {"id": cid, "connector_id": "http-api", "label": cid} if cid in SECRETS else None)
 api_map.save("gw1", api_map.merge(None, p["operations"], "openapi"))
 
 r = client.get("/connect/api-map?id=gw1").json()
@@ -834,6 +835,71 @@ api_map.save("mv3", old)
 r = asyncio.run(api_map.import_for_connection("mv3", new=False))
 paths3 = [o["path"] for o in (api_map.load("mv3") or {}).get("operations", [])]
 check("a refresh on the same host keeps what was learned", r.get("ok") and "/old-thing" in paths3, paths3)
+
+# ============================================================
+# F. Follow-ups left by the review of the pull request
+# ============================================================
+SPEC_URL = "https://docs.shop.example/openapi.json"
+
+# ---- "truncated" describes the latest read of the description, not an earlier one ----
+SECRETS["tr1"] = {"base_url": BASE, "api_key": KEY, "docs_url": SPEC_URL}
+api_spec.parse_document = lambda doc, base: dict(REAL_PARSE(doc, base), truncated=True)
+try:
+    first = asyncio.run(api_map.import_for_connection("tr1", new=True))
+finally:
+    api_spec.parse_document = REAL_PARSE
+second = asyncio.run(api_map.import_for_connection("tr1", new=False))
+check("a description that was cut marks the map truncated", first.get("ok") and first.get("truncated"), first)
+check("a refresh that reads the whole description clears the mark", second.get("ok") and not second.get("truncated"),
+      second)
+
+# ---- deleting a connection while its import runs leaves no map behind ----
+
+
+def drop_connection(cid):
+    SECRETS.pop(cid, None)
+    return True
+
+
+mcp_store.delete_connection = drop_connection
+REAL_FETCH = api_spec.fetch_spec
+
+
+async def fetch_then_delete(secrets):
+    out = await REAL_FETCH(secrets)
+    await purge.purge_connection("gone1", mode="hard")      # the owner deletes the connection meanwhile
+    return out
+
+SECRETS["gone1"] = {"base_url": BASE, "api_key": KEY, "docs_url": SPEC_URL}
+api_spec.fetch_spec = fetch_then_delete
+try:
+    r = asyncio.run(api_map.import_for_connection("gone1", new=True))
+finally:
+    api_spec.fetch_spec = REAL_FETCH
+check("an import that ends after its connection was deleted writes no map, and says so",
+      api_map.load("gone1") is None and not (api_map.MAP_DIR / "gone1.json").exists()
+      and r.get("ok") is False and r.get("error"), r)
+
+SECRETS["gone2"] = {"base_url": BASE, "api_key": KEY, "docs_url": SPEC_URL}
+asyncio.run(api_map.import_for_connection("gone2", new=True))
+
+
+def write_then_drop(cid):
+    # The import's own write lands while the connection is still there, between the steps of the delete.
+    api_map.save(cid, api_map.merge(None, [{"method": "GET", "path": "/late", "params": [], "tags": []}], "openapi"))
+    return drop_connection(cid)
+
+
+mcp_store.delete_connection = write_then_drop
+report = asyncio.run(purge.purge_connection("gone2", mode="hard"))
+check("a map written while its connection is being deleted does not outlive it", api_map.load("gone2") is None,
+      report)
+mcp_store.delete_connection = lambda cid: True
+
+# ---- the card's (i) names the GraphQL limit ----
+for lang in ("vi", "en"):
+    info = json.loads((ROOT / "dashboard" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))["cs.api_map_info"]
+    check(f"the (i) says a GraphQL API needs Full access even to read ({lang})", "GraphQL" in info, info)
 
 print()
 print(f"{len(fails)} failed" if fails else "all passed")

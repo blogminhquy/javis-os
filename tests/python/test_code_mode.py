@@ -215,8 +215,28 @@ check("a read-only connection: the hub's own refusal reaches the script",
       "ToolError" in out and not any(c[1].get("method") == "POST" for c in _calls), out)
 out = run(mcp_client.call_route(route_ro, "javis_code", {"code": 'print(json.dumps(call("acct__api_request", {"path": "/x"})))'}))
 check("a read-only connection still reads", '"status": 201' in out, out)
+os.environ["JAVIS_CODE_MODE_WRITES_PER_10MIN"] = "2"
+code_mode._window.clear()
+for _ in range(3):
+    run(mcp_client.call_route(route_ro, "javis_code", {"code": 'call("acct__api_request", {"method": "POST", '
+                                                               '"path": "/x"})'}))
+check("writes the hub refuses leave the connection's 10-minute window free", not code_mode._window.get("api1"),
+      list(code_mode._window.get("api1") or []))
 CONN_API["perm"] = "full"
 mcp_hub._cache.clear()
+out = code('call("acct__api_request", {"method": "POST", "path": "/after"})\nprint("sent")')
+check("after refused attempts, a write on a Full connection still goes out",
+      "sent" in out and any(c[1].get("path") == "/after" for c in _calls), out)
+del os.environ["JAVIS_CODE_MODE_WRITES_PER_10MIN"]
+code_mode._window.clear()
+os.environ["JAVIS_CODE_MODE_MAX_WRITES"] = "1"
+_calls.clear()
+answers = [run(code_mode._dispatch(route, "acct__api_request", {"method": "POST", "path": "/no-run"}))
+           for _ in range(3)]
+check("a call outside a script run gets no write budget of its own",
+      not any(c[1].get("path") == "/no-run" for c in _calls)
+      and all(ok is False and "only inside" in text for ok, text in answers), (answers, _calls))
+del os.environ["JAVIS_CODE_MODE_MAX_WRITES"]
 code_mode._window.clear()
 check("the description tells the model about gateway writes",
       "custom API connection" in code_mode.DESCRIPTION and "Full access" in code_mode.DESCRIPTION)

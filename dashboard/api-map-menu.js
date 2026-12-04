@@ -39,7 +39,8 @@
   }
 
   // The status line: endpoint count (or "no map yet"), then the host the key goes to and the key format. A format the
-  // owner set themselves wins over any suggestion, so then no format line is shown.
+  // owner set themselves wins over any suggestion: the line then says so, without the value (the server never sends
+  // it: a format can carry a fixed header value).
   function lines(s, esc) {
     var out = [];
     if (s.exists && s.operations) {
@@ -49,9 +50,11 @@
     }
     var second = [];
     if (s.host) second.push(esc(t("cs.api_map_key_to", { host: s.host })));
-    if (s.auth_style && !s.auth_owner) {
+    if (s.auth_owner) {
+      second.push(esc(t("cs.api_map_auth_owner")));
+    } else if (s.auth_style) {
       second.push(esc(t(s.auth_applied ? "cs.api_map_auth" : "cs.api_map_auth_hint", { style: s.auth_style })));
-    } else if (!s.auth_owner && REASONS[s.auth_reason]) {
+    } else if (REASONS[s.auth_reason]) {
       // No format could be inferred: say why, or every call gets a 401 with no hint (auth_note is for the model).
       second.push(esc(t(REASONS[s.auth_reason])));
     }
