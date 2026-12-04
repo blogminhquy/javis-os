@@ -45,7 +45,10 @@ def _in_job(k, handle, job) -> bool:
     import ctypes
     from ctypes import wintypes
     res = wintypes.BOOL()
-    return bool(k.IsProcessInJob(handle, job, ctypes.byref(res))) and bool(res.value)
+    if not k.IsProcessInJob(handle, job, ctypes.byref(res)):
+        # A failed call is not an answer: "not in the job" must never pass on an API error.
+        raise OSError(ctypes.get_last_error(), "IsProcessInJob")
+    return bool(res.value)
 
 
 if os.name != "nt":

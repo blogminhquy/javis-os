@@ -212,6 +212,17 @@ def _windows() -> bool:
     return os.name == "nt"
 
 
+def _remove_dir(path: Path) -> None:
+    """rmtree that waits a little on Windows (blocking: run it in a thread from async code). Chrome's crash handler
+    inherits the browser's stderr handle and outlives the browser for a moment, and while it holds stderr.txt the
+    profile cannot be deleted. Elsewhere one try is enough; a leftover is still swept by cleanup_leftovers()."""
+    for _ in range(30 if _windows() else 1):
+        shutil.rmtree(path, ignore_errors=True)
+        if not os.path.exists(path):
+            return
+        time.sleep(0.1)
+
+
 def accept_language(lang: str) -> str:
     """The UI language's locale, its bare code, then English, with falling q values. Asks the language
     registry, so a new language needs no change here."""
@@ -633,8 +644,8 @@ class BrowserPanel:
             pass
         self._kill(proc)
         winproc.close_job(job)
-        shutil.rmtree(profile, ignore_errors=True)
-        shutil.rmtree(downloads, ignore_errors=True)
+        _remove_dir(profile)
+        _remove_dir(downloads)
         return tail
 
     async def _devtools_url(self, profile: Path, proc: subprocess.Popen) -> tuple:
@@ -727,8 +738,8 @@ class BrowserPanel:
         # handle number twice could close an unrelated handle Windows has handed out in between.
         job, run.job = run.job, None
         winproc.close_job(job)
-        await asyncio.to_thread(shutil.rmtree, run.profile, True)
-        await asyncio.to_thread(shutil.rmtree, run.download_dir, True)
+        await asyncio.to_thread(_remove_dir, run.profile)
+        await asyncio.to_thread(_remove_dir, run.download_dir)
         if self._run is run:
             self._run = None
         self._tabs.clear()
