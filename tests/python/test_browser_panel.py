@@ -372,6 +372,13 @@ def test_media_sweeper_keeps_the_downloads_folder(tmp_path):
     assert kept == [os.path.abspath(str(root / "attachments" / "browser")) + os.sep]
     src = (Path(SERVER) / "main.py").read_text(encoding="utf-8")
     assert "browser_downloads.kept_dirs(" in src
+    import media_gc
+    now = time.time()
+    old = now - 90 * 86400
+    dl = str(root / "attachments" / "browser" / "2026-12-01" / "old.csv")
+    img = str(root / "attachments" / "pic.png")
+    gone = media_gc.plan_deletions([(dl, 500 * 1024 * 1024, old), (img, 10, old)], now, 30, 300, giu_path=set(kept))
+    assert gone == [img]                          # neither the age rule nor the size cap touches a download
 
 
 # ---------------------------------------------------------------- routes
