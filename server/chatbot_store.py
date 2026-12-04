@@ -585,6 +585,66 @@ def quiet_wait_of(cfg: dict, meta: Optional[dict], default: float = DEFAULT_QUIE
     return float(own) if own is not None else float(default)
 
 
+# Random reply time (2026-12-04): a customer bot that answers every message after the same few seconds reads as a
+# machine, to the customer and to the platform's spam checks. The bot waits a random number of seconds in this range
+# before it sends, counted from the moment it starts answering (after the quiet wait above), so the time it spends
+# composing counts too: a slow reply is sent as soon as it is ready, never held longer. Unset = 3 to 10 seconds; 0 to 0
+# = answer at once.
+DEFAULT_REPLY_DELAY_S = (3, 10)
+REPLY_DELAY_MAX_S = 60
+# Channels where nobody chats on a platform: the internal API answers a caller's HTTP request, which only gets slower.
+NO_REPLY_DELAY_CHANNELS = ("api",)
+
+
+def clean_reply_delay(v: Any) -> Optional[List[int]]:
+    """[min, max] whole seconds (0 to REPLY_DELAY_MAX_S, min <= max), or None when unset or unreadable.
+
+    Accepts what the form sends ("3-10"), a list ([3, 10]) or its JSON text, and one number ("5": always 5 seconds)."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, str):
+        t = v.strip()
+        if not t:
+            return None
+        if t.startswith("["):
+            try:
+                v = json.loads(t)
+            except ValueError:
+                return None
+        else:
+            m = re.fullmatch(r"(\d+(?:\.\d+)?)(?:\s*[-,;]\s*(\d+(?:\.\d+)?))?", t)
+            if not m:
+                return None
+            v = [x for x in m.groups() if x is not None]
+    elif isinstance(v, (int, float)):
+        v = [v]
+    if not isinstance(v, (list, tuple)) or not 1 <= len(v) <= 2:
+        return None
+    out = []
+    for x in v:
+        if isinstance(x, bool):
+            return None
+        try:
+            n = float(str(x).strip())
+        except ValueError:
+            return None
+        # Range first: NaN and infinity fail it, so int() never sees them (it raises on both).
+        if not 0 <= n <= REPLY_DELAY_MAX_S or n != int(n):
+            return None
+        out.append(int(n))
+    lo, hi = out[0], out[-1]
+    return [lo, hi] if lo <= hi else None
+
+
+def reply_delay_of(cfg: dict, channel: str = "") -> tuple:
+    """(min, max) seconds this bot waits before it sends a reply on `channel`: its own setting, else the default.
+    (0, 0) on a channel without a chat platform (`NO_REPLY_DELAY_CHANNELS`)."""
+    if str(channel or "") in NO_REPLY_DELAY_CHANNELS:
+        return (0, 0)
+    own = clean_reply_delay((cfg or {}).get("reply_delay_s"))
+    return tuple(own) if own else DEFAULT_REPLY_DELAY_S
+
+
 def clean_escalate_private(v: Any):
     """"Hard question in a private chat: stay quiet and tell me" (issue #1864). None = the owner never set it, so the
     bot keeps the old rule (on only in "Tự đánh giá", `reply_when == "auto"`); otherwise True/False from the form."""
@@ -1134,6 +1194,8 @@ def create_bot(data: dict) -> tuple[Optional[str], str]:
             "quota_fallback": clean_bat(data.get("quota_fallback")),
             # Seconds to wait for a customer to finish typing in a private chat, every channel (issue #1873).
             "quiet_wait_s": clean_quiet_wait(data.get("quiet_wait_s")),
+            # Random reply time in seconds, [min, max] (2026-12-04). None = not set: 3 to 10 (`reply_delay_of`).
+            "reply_delay_s": clean_reply_delay(data.get("reply_delay_s")),
             # Zalo chat labels the bot stays out of (0.281.0, personal Zalo only), e.g. family and friends.
             "skip_labels": clean_skip_labels(data.get("skip_labels")),
             "handoff_to": str(data.get("handoff_to") or "").strip(),
@@ -1180,7 +1242,8 @@ _PATCHABLE = ("name", "icon", "groups", "people", "audience", "reply_when", "han
               "agent_slug", "agent_brain", "brain", "bot_username", "token", "enabled",
               "nguon_tra_loi", "muc_quyen", "ngon_ngu", "account_ids", "reply_policy", "gio_truc",
               "nhuong_tay_phut", "ngoai_le", "nhan_ket_ban", "skip_labels", "blocked",
-              "group_typing", "bell_gap_min", "escalate_private", "quiet_wait_s", "quota_fallback")
+              "group_typing", "bell_gap_min", "escalate_private", "quiet_wait_s", "quota_fallback",
+              "reply_delay_s")
 # `channel` CỐ Ý đứng ngoài danh sách trắng. Đổi kênh của một bot đã tạo là đổi sang một CON
 # BOT KHÁC: token khác, danh tính khác, khách khác, và cả đống id nhóm đang lưu lập tức vô
 # nghĩa. Cho sửa tại chỗ thì bản ghi còn nguyên tên và lịch sử của con cũ trong khi nó đã là
@@ -1239,6 +1302,17 @@ def update_bot(bot_id: str, patch: dict) -> tuple[bool, str]:
                 v = patch[k]
                 if k == "name":
                     nv = _clean_name(v)
+                    old_name = str(b.get("name") or "").strip()
+                    # The bot form moves a bot to another partner with that partner's name (2026-12-04). The old name
+                    # stays a call name: Zalo group tags and the reply judge's name calls match names, and "@<old
+                    # name>" must keep reaching the bot. Added here from the stored record, never from the form's copy
+                    # of the call names, so the form cannot overwrite what was set elsewhere since it opened.
+                    if (nv and old_name and nv.casefold() != old_name.casefold()
+                            and str(patch.get("old_name_as_alias") or "").strip() in ("1", "true", "on")):
+                        rp_mod = __import__("chatbot_reply_policy")
+                        had = list(rp_mod.normalize_config(b.get("reply_policy")).get("aliases") or [])
+                        if not any(str(a).casefold() == old_name.casefold() for a in had):
+                            b["reply_policy"] = rp_mod.merge_config(b.get("reply_policy"), {"aliases": had + [old_name]})
                     if nv:
                         b["name"] = nv
                 elif k == "icon":
@@ -1309,6 +1383,14 @@ def update_bot(bot_id: str, patch: dict) -> tuple[bool, str]:
                         n = clean_quiet_wait(v)
                         if n is not None:
                             b["quiet_wait_s"] = n
+                elif k == "reply_delay_s":
+                    # Blank clears it (the default 3 to 10); an unreadable range keeps the old one, like quiet_wait_s.
+                    if v is None or (isinstance(v, str) and not v.strip()):
+                        b["reply_delay_s"] = None
+                    else:
+                        r = clean_reply_delay(v)
+                        if r is not None:
+                            b["reply_delay_s"] = r
                 elif k == "skip_labels":
                     b["skip_labels"] = clean_skip_labels(v)
                 elif k == "handoff_to":

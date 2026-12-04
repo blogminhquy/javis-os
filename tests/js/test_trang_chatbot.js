@@ -124,7 +124,7 @@ check("form nói rõ bot tạo ra ở trạng thái tắt",
   /<b>' \+\s*\n?\s*esc\(window\.t\("cb\.tao_xong_tat"\)\) \+ '<\/b>/.test(CB)
   && VI["cb.tao_xong_tat"] === "TẮT" && tu("cb.tao_xong_1", "trạng thái"));
 // 2026-11-09 (owner): a bot reads the documents listed on its Agent, not the whole brain; the form says so.
-check("form nói rõ bot đọc tài liệu nào", noi("cb2.s_ai_hint", "chỉ đọc tài liệu ghim ở mục Tài liệu của Agent"));
+check("form nói rõ bot đọc tài liệu nào", noi("cb2.s_ai_hint", "chỉ đọc tài liệu ghim ở mục Tài liệu của cộng sự"));
 // 0.352.0 (owner): the "what does the bot answer from" choice is gone. Every bot answers from its Agent and the
 // brain's documents, so the form shows no choice and always sends "agent".
 check("form không còn mục chọn nguồn trả lời", !/cbNguon/.test(CB) && !/cb2\.s_nguon/.test(CB));
@@ -209,16 +209,16 @@ check("thẻ bot không nhắc lại brain", !/ic\("brain"\) \+ ' ' \+ esc\(b\.b
 // Trang "Agents" riêng đã gộp vào trang Cộng sự, nên nút này phải dẫn tới "workspace": dẫn
 // sang một id trang không còn tồn tại thì rail không sáng mục nào và khung giữa trắng trơn.
 check("có nút sang trang Cộng sự để tạo trợ lý", /id="cbNewAgent"/.test(CB) && /JavisNav\.go\("workspace"\)/.test(CB));
-// Vai trò dài làm <option> tràn ngang khỏi hộp, mà <option> thì không tạo kiểu được.
-check("vai trò Agent bị cắt ngắn trước khi vào option", /vai\.slice\(0, 34\)/.test(CB));
+// 2026-12-04: the partner is chosen from a search list (face, full name, role on two lines), no native <option> any more.
+check("the partner is picked from a search list, no <option> that cuts the role short",
+  !/function optAgent\(/.test(CB) && /function drawAgResults\(/.test(CB) && /cb-ag-hit/.test(CB) &&
+  /\.cb-ag-hit \.cb-nl-who small[^{]*\{[^}]*-webkit-line-clamp: 2/.test(CSS));
 check("CSS chặn select nở rộng ra khỏi form", /\.cb-form select \{[^}]*text-overflow: ellipsis/.test(CSS));
 // Kiểm Ý NGHĨA (có cửa `go` cho module ngoài gọi), không khoá cứng hình dạng: 0.57.5 đổi
 // `{ go: navigateTo }` thành object có thêm openGroup/setCollapsed và `go` đi qua store Alpine
 // để bung luôn nhóm chứa trang. Khoá cứng nguyên văn thì mỗi lần thêm cửa là test đỏ oan.
 check("console phơi cửa chuyển trang cho module ngoài",
   /window\.JavisNav = \{/.test(CON) && /\bgo\((id)?\)/.test(CON));
-// Vai trò dài làm <option> tràn ngang khỏi hộp, mà <option> thì không tạo kiểu được.
-check("vai trò Agent bị cắt ngắn trước khi vào option", /vai\.slice\(0, 34\)/.test(CB));
 check("CSS chặn select nở rộng ra khỏi form", /\.cb-form select \{[^}]*text-overflow: ellipsis/.test(CSS));
 
 // ============================================================
@@ -399,7 +399,7 @@ check("chưa chọn tài khoản thì không sang được bước 2",
 // Sang bước 2 là mất dấu lựa chọn vừa làm nếu không tóm tắt lại, và người dùng phải lùi lại
 // chỉ để nhìn cho chắc.
 check("bước 2 tóm tắt lại bot sẽ trả lời ở đâu, kèm lối quay lại đổi",
-  /function veTom\(\)/.test(CB) && /class="cb-doi-tk"/.test(CB) &&
+  /function veTom\(\)/.test(CB) && /class="s-btn-ghost cb-doi-tk"/.test(CB) &&
   noi("cb.tra_loi_o", "Trả lời ở") && noi("cb.doi", "Đổi"));
 check("sửa bot thì vào thẳng bước 2 (tài khoản đã chọn rồi), trừ khi được chỉ mở ở bước chọn kênh (chip Thêm kênh)",
   /var buoc = \(truoc && truoc\.buoc\) \|\| \(sua \? 2 : 1\);/.test(CB));
@@ -421,9 +421,9 @@ check("form KHÔNG còn ô người trực nhận chuyển tiếp và không g�
 check("thẻ bot KHÔNG còn nhãn cảnh báo 'chưa đặt người nhận' (hết chỗ để đặt)",
   !/cb\.chua_nguoi_nhan/.test(CB));
 // 0.64.85: form một cuộn, bốn phần theo đúng thứ tự, phần "bot trả lời ai" là phần nổi bật thứ hai.
-check("các phần theo đúng thứ tự: Bot là ai, Bot trả lời ai, Bot được làm gì",
-  CB.indexOf('secH("bot", "cb2.s_ai")') > -1 &&
-  CB.indexOf('secH("bot", "cb2.s_ai")') < CB.indexOf('secH("users", "cb2.s_doituong")') &&
+check("sections in order: Answers on, Partner, Who the bot answers, What the bot may do",
+  CB.indexOf('id="cbTom"') > -1 && CB.indexOf('id="cbTom"') < CB.indexOf('secH("user-round", "cb2.s_ai")') &&
+  CB.indexOf('secH("user-round", "cb2.s_ai")') < CB.indexOf('secH("users", "cb2.s_doituong")') &&
   CB.indexOf('secH("users", "cb2.s_doituong")') < CB.indexOf('secH("shield", "cb2.s_quyen")'));
 check("'Bot trả lời ai' có bốn thẻ chọn: tự động hóa tất cả, mọi cuộc chat, nhóm thì chọn, chỉ người và nhóm chọn",
   /htmlThe\("auto"/.test(CB) && /htmlThe\("all"/.test(CB) && /htmlThe\("nhom"/.test(CB) && /htmlThe\("chon"/.test(CB) &&
@@ -479,12 +479,22 @@ check("CANARY: mức quyền KHÔNG bị gấp vào khối nào",
   CB.indexOf('htmlMuc(muc0)') > -1 && !/class="cb-nangcao"/.test(CB));
 check("CSS của form hai bước đã có",
   /\.cb-wizard \.cb-form-acts/.test(CSS) && /\.cb-buoc \{/.test(CSS) &&
-  /\.cb-tom \{/.test(CSS) &&
+  /\.cb-tom-ds \{/.test(CSS) && /\.cb-tom-chip \{/.test(CSS) &&
   /\.cb-rc \{|\.cb-form label\.cb-rc \{/.test(CSS) && /\.cb-seg \{/.test(CSS) && /\.cb-pk \{/.test(CSS) &&
   /\.cb-mn \{/.test(CSS));
-// Gõ lại đúng cái tên vừa đọc ở bước trước là việc thừa.
-check("gợi sẵn tên bot từ tài khoản vừa chọn",
-  /if \(!ten\.value\.trim\(\)\) ten\.value = \(tkDangChon\(\)\[0\] \|\| \{\}\)\.ten/.test(CB));
+// 2026-12-04: no name box. The bot carries its partner's name, and no partner means no bot.
+check("no bot name box: the bot carries its partner's name",
+  !/id="cbName"/.test(CB) && /var partnerName = \(agMeta && \(agMeta\.name \|\| agMeta\.slug\)\) \|\| \(b && b\.name\) \|\| ag;/.test(CB) &&
+  /name: ten,/.test(CB));
+// Review 2026-12-04: the name is what Zalo group tags and name calls match, so saving an edit must not rename the bot.
+check("editing with the same partner keeps the bot's name; a new partner keeps the old name as a call name",
+  /var keepName = !!\(sua && b\.name && \(b\.agent \|\| \{\}\)\.slug === ag\);/.test(CB) &&
+  /var ten = keepName \? b\.name : partnerName;/.test(CB) &&
+  /if \(sua && !keepName\) chung\.old_name_as_alias = "1";/.test(CB));
+check("no partner is preselected; without one the bot cannot be created and the section says why",
+  /<input type="hidden" id="cbAgent" value="' \+ esc\(\(b && \(b\.agent \|\| \{\}\)\.slug\) \|\| ""\)/.test(CB) &&
+  /if \(!ag\) \{[\s\S]{0,200}#cbAgNeed"\)\.hidden = false/.test(CB) && noi("cb2.ag_need", "Chọn một cộng sự") &&
+  /classList\.toggle\("is-wait", buoc === 2 && !box\.querySelector\("#cbAgent"\)\.value\)/.test(CB));
 
 // ============================================================
 // 6b. Thẻ phải nói bot chạy MODEL nào (0.62.3)

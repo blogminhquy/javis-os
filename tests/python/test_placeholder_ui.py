@@ -80,7 +80,8 @@ def quet():
                     continue
                 tinh.append(s)
                 dau = s.lstrip()[:1]
-                if not dau.isupper():
+                # A number box may show its default as a bare number (placeholder="3"): no word, no letter to capitalise.
+                if not dau.isupper() and not s.strip().isdigit():
                     loi.append((path.name, _dong_cua(text, m.start()), "chữ đầu chưa viết hoa", s))
                 elif VIET_TAT.search(s):
                     loi.append((path.name, _dong_cua(text, m.start()), "còn viết tắt 'vd'", s))
