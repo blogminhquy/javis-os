@@ -61,6 +61,14 @@ check("plain text line names each change", "Quét đơn" in cr.receipt_text(item
 check("items capped", len(cr.diff({"loop": {}, "agent": {}, "workflow": {}, "skill": {}, "reminder": {}}, root))
       <= cr.MAX_ITEMS)
 
+# 2026-12-04: a partner's own chat (Partners page) gets no receipt line: a schedule some flow made meanwhile could land
+# there, nobody undoes from it, and the work that made it reports in its own chat. Javis chats keep the line.
+_main = (SERVER / "main.py").read_text(encoding="utf-8")
+check("a partner's own chat gets no receipt line, other chats still do",
+      '_doi = [] if (_persona and _persona[0] == "agent") else await asyncio.to_thread(\n'
+      '                        change_receipt.diff, _cap_snap, _brain_root(brain), f"{WEB_CHAT_PREFIX}{conv_sid}")'
+      in _main)
+
 print()
 print("FAIL" if fails else "PASS", f"({len(fails)} failed)")
 raise SystemExit(1 if fails else 0)
