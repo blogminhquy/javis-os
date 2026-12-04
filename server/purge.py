@@ -276,9 +276,11 @@ async def purge_connection(cid: str, *, mode: str = "trash", purge_audit: bool =
         ("health", lambda: connect_health.forget(cid)),
         ("rate", lambda: mcp_hub.forget_rate(cid)),
         ("registry", lambda: capability_registry.get_registry().drop_connection(cid)),
-        ("api_map", lambda: _drop_api_map(cid)),
         # delete_connection tự lo connector-files/<cid>-* và cred dir; gọi SAU khi đã chụp.
         ("store", lambda: mcp_store.delete_connection(cid)),
+        # After the connection is gone: an import still reading the API's description checks that the connection
+        # exists before it writes (api_map.import_for_connection), so no map can be written after this.
+        ("api_map", lambda: _drop_api_map(cid)),
     ):
         try:
             viec()

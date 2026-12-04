@@ -278,6 +278,20 @@ def _window_full(conn_id: str) -> bool:
     return len(dq) >= cap
 
 
+def _hub_allows(ent: dict, mode: str, args: dict) -> bool:
+    """Whether the hub's permission check (the connection's level, the loop's mode) lets this write out. A write it
+    refuses is never sent, so it must not use up the connection's 10-minute window: an `auto` loop's refused tries
+    would otherwise block the owner's own script writes on that connection. The call still goes through the hub, which
+    refuses it and writes the audit row. A refusal by the hub's rate limit is not foreseen here and still counts."""
+    try:
+        import mcp_catalog
+        conn = ent.get("conn") or {}
+        connector = mcp_catalog.get(conn.get("connector_id")) or {}
+        return bool(mcp_catalog.allowed(connector, conn.get("perm"), mode, ent.get("tool"), args)[0])
+    except Exception:  # noqa: BLE001 - cannot tell: count it, as before
+        return True
+
+
 def _write_refusal(ent: dict, mode: str, state: _RunState) -> str:
     """Why this gateway write may not run from a script, or ""."""
     try:
@@ -366,7 +380,9 @@ async def _dispatch(route: dict, name: str, args, scope: str = "", *, mode: str 
             return False, (f"'{name}' is not a read {TOOL} may call: only connection tools that are clearly reads, "
                            "and writes through a custom API connection's api_request. Call it directly outside the "
                            "script if it is really needed.")
-        state = state if state is not None else _RunState()
+        if state is None:
+            # The per-run cap lives in a run's state: a call without one would get a fresh budget every time.
+            return False, f"writes run only inside a {TOOL} script, which counts them."
         why = _write_refusal(ent, mode, state)
         if why:
             return False, why
@@ -375,7 +391,8 @@ async def _dispatch(route: dict, name: str, args, scope: str = "", *, mode: str 
         label = _write_label(args)
         state.in_flight = label
         state.writes += 1
-        _window.setdefault(str((ent.get("conn") or {}).get("id") or ""), collections.deque()).append(time.time())
+        if _hub_allows(ent, mode, args):
+            _window.setdefault(str((ent.get("conn") or {}).get("id") or ""), collections.deque()).append(time.time())
     with tool_result_shaper.raw_results():
         text = str(await mcp_client.call_route({name: ent}, name, args))
     if label:

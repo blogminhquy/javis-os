@@ -112,8 +112,11 @@ async function main() {
   M.wire(modalWith({ "#cmMap": box4, "#cmNote": el(), '[data-m="apimap"]': el() }), { id: "gw4" }, deps);
   await new Promise((r) => setTimeout(r, 0));
   await new Promise((r) => setTimeout(r, 0));
-  check("when the owner set the key format, no suggestion is shown", !box4.innerHTML.includes("cs.api_map_auth"),
+  check("when the owner set the key format, no suggestion is shown", !box4.innerHTML.includes("X-API-Key")
+        && !box4.innerHTML.includes("cs.api_map_auth{") && !box4.innerHTML.includes("cs.api_map_auth_hint"),
         box4.innerHTML);
+  check("the line says the owner set the key format, without its value",
+        box4.innerHTML.includes("cs.api_map_auth_owner"), box4.innerHTML);
 
   // No key format could be inferred: the card says why, in the owner's language (the server sends a code).
   for (const [reason, key] of [["pack", "cs.api_map_auth_pack"], ["several", "cs.api_map_auth_several"],

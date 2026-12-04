@@ -190,9 +190,14 @@ def _empty() -> dict:
             "auth": {"style": "", "note": "", "apply": False}, "operations": [], "updated_at": 0}
 
 
-def merge(current: dict | None, operations: list, source: str) -> dict:
-    """A new map: `current` without its rows from `source`, plus `operations` where no stronger source has them."""
+def merge(current: dict | None, operations: list, source: str, *, spec_truncated: bool | None = None) -> dict:
+    """A new map: `current` without its rows from `source`, plus `operations` where no stronger source has them.
+
+    spec_truncated: whether the description just read was cut. Given by an import, it replaces the mark of the
+    previous read; None keeps it (a merge of learned rows does not read the description again)."""
     out = dict(_empty(), **(current or {}))
+    if spec_truncated is not None:
+        out["spec_truncated"] = bool(spec_truncated)
     old = [o for o in (current or {}).get("operations") or [] if isinstance(o, dict)]
     verified = {_key(o) for o in old if o.get("verified")}
     rank = _PRIORITY.get(source, 0)
@@ -445,6 +450,14 @@ def _secrets(conn_id) -> dict:
         return {}
 
 
+def _connection_exists(conn_id) -> bool:
+    import mcp_store
+    try:
+        return mcp_store.get_connection(conn_id) is not None
+    except Exception:  # noqa: BLE001 - cannot tell: write, as before this check existed
+        return True
+
+
 # Why no key format was inferred, as a code the card turns into a sentence in the owner's language.
 _REASONS = {api_spec.NOTE_SEVERAL: "several", api_spec.NOTE_PACK: "pack", api_spec.NOTE_UNSUPPORTED: "unsupported"}
 
@@ -508,11 +521,14 @@ async def import_for_connection(conn_id: str, *, new: bool) -> dict:
 
         def store():
             with _lock:
+                # The connection may have been deleted while its description was read (up to ~90 s). Checked under
+                # the lock: a delete removes the connection before its map (purge.py), so a map written before this
+                # check is removed by that delete, and none is written after it.
+                if not _connection_exists(conn_id):
+                    return False
                 current = _parse(_path(conn_id))
-                data = merge(current, parsed["operations"], "openapi")
+                data = merge(current, parsed["operations"], "openapi", spec_truncated=parsed["truncated"])
                 data["title"], data["kind"] = parsed["title"], parsed["kind"]
-                data["spec_truncated"] = bool(parsed["truncated"])
-                data["truncated"] = bool(data["truncated"]) or data["spec_truncated"]
                 data["sources"] = ([s for s in (current or {}).get("sources") or []
                                     if isinstance(s, dict) and s.get("source") != "openapi"]
                                    + [{"kind": parsed["kind"], "source": "openapi", "url": url,
@@ -524,7 +540,9 @@ async def import_for_connection(conn_id: str, *, new: bool) -> dict:
                     apply = bool(style) and bool(old.get("apply")) and old.get("style") == style and not owner_style
                 data["auth"] = {"style": style, "note": parsed["auth"]["note"], "apply": apply}
                 _write(conn_id, data)
-        await asyncio.to_thread(store)
+                return True
+        if not await asyncio.to_thread(store):
+            return {"ok": False, "error": localefmt.chu("Kết nối này đã bị xoá.", "This connection was deleted.")}
     return {"ok": True, **(await asyncio.to_thread(status, conn_id))}
 
 
