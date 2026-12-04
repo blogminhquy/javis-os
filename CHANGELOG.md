@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.696.0] - 2026-12-04
+### Thêm mới
+- **Trang Trình duyệt (nhóm Năng lực).** Một Chromium thật chạy trên máy cài Javis, hình hiện ngay trong dashboard. Gõ địa chỉ, bấm, gõ tiếng Việt, mở tối đa 6 tab, dùng được cả trên điện thoại. Tự tắt sau 10 phút không ai xem.
+- **Đăng nhập rồi bấm Lưu đăng nhập là xong.** Phiên vào thẳng trang Cookies, không cần cài Cookie-Editor hay xuất cookie. Javis chạy trên VPS thì trang web thấy đúng IP mà Javis sẽ dùng, nên ít bị bắt xác minh lại.
+- **Đăng nhập lại trong Trình duyệt.** Mỗi thẻ ở trang Cookies có nút này cho lúc phiên hết hạn. Form Thêm cookie cũng có lựa chọn Mở Trình duyệt đứng đầu.
+- **File tải về nằm trong brain.** Lưu ở attachments/browser theo ngày. Bảng Tệp đã tải cho xoá từng file, dọn theo tuổi (file đang dùng luôn được giữ) và bật tự dọn sau 30 ngày.
+
 ## [0.695.1] - 2026-12-04
 ### Sửa lỗi
 - **Khung chat với cộng sự không còn hiện dòng báo thay đổi kiểu "Đã tạo lịch · Hoàn tác".** Dòng này đôi khi hiện cả lịch do việc khác tạo ra trong lúc đang chat (ví dụ nhắc thanh toán đơn POSCake), trong khi việc tạo ra lịch đã tự báo ở chỗ của nó. Các thay đổi vẫn được ghi nhận bình thường (lịch vẫn nằm ở trang Việc), chỉ không hiện dòng này trong chat với cộng sự. Chat với Javis vẫn giữ dòng này như cũ.
