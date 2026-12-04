@@ -519,6 +519,22 @@ def nudge_text(task: dict, state: dict) -> str:
                          f"Habit reminder: {title}. Do it today to start the streak.")
 
 
+# Links under a reminder of "Mine" (2026-12-04): mark it done from the reminder itself, or open it on the Tasks page,
+# without hunting for it. The dashboard draws them (chat-render.js: #mtdone= and #task=); the web chat and the bell get
+# them, the outside channels (Telegram, Zalo) get the plain line, where an in-app link means nothing.
+def chat_links(task: dict, day: str, brain_ui: str = "brain", done: bool = True) -> str:
+    from urllib.parse import quote
+    tid = str(task.get("id") or "")
+    if not re.fullmatch(r"[\w.-]{1,80}", tid):
+        return ""
+    links = []
+    if done and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(day or "")):
+        b = quote(str(brain_ui or "brain"), safe="")
+        links.append(f"[{localefmt.chu('Đánh dấu xong', 'Mark done')}](#mtdone={tid}@{day}@{b})")
+    links.append(f"[{localefmt.chu('Mở trong Nhiệm vụ', 'Open in Tasks')}](#task=m:{tid})")
+    return " · ".join(links)
+
+
 # ---- habit coach (0.427.0) ----
 COACH = "habit-coach.json"
 STYLES = ("cheer", "sulk", "challenge", "why")
@@ -1021,10 +1037,19 @@ class MyTasks:
                                                              "sent": _now(), "done": 0})
                             self.save_coach(brain, c2)
                     kind = "habit" if st is not None else "appt" if t.get("kind") == "appt" else "task"
+                    ui = "brain"
+                    if self.deps.brain_ui:
+                        try:
+                            ui = self.deps.brain_ui(brain) or "brain"
+                        except Exception:
+                            ui = "brain"
+                    links = chat_links(t, today, ui, done=kind != "appt")
+                    full = (text + "\n\n" + links) if links else text
                     if st is None:
-                        await self.deps.notify("", text, brain=brain, dedup=f"{kind}:{t.get('id')}:{today}", source="mytask")
+                        await self.deps.notify("", full, brain=brain, dedup=f"{kind}:{t.get('id')}:{today}", source="mytask",
+                                               ngan=text)
                     else:
-                        await self.deps.notify("", text, brain=brain, dedup=f"{kind}:{t.get('id')}:{today}")
+                        await self.deps.notify("", full, brain=brain, dedup=f"{kind}:{t.get('id')}:{today}", ngan=text)
                     sent += 1
                 except Exception as e:
                     print(f"[my-tasks] habit reminder not sent: {type(e).__name__}: {e}")

@@ -17688,8 +17688,9 @@ my_tasks_feature = my_tasks_mod.register(app, my_tasks_mod.MyTasksDeps(
     # Habit reminders (0.424.0) go out like a reminder's report: inbox, Telegram, push.
     scheduler_brains=_background_brains,
     # Owner, 06/11/2026: timed tasks, appointments and the morning list of "Mine" go as source "mytask" (group Reminders).
-    notify=lambda chat_id, text, brain="", dedup="", source="habit": _notify_owner(chat_id, text, kind="report",
-                                                                                   source=source, brain=brain, dedup=dedup),
+    # 2026-12-04: `ngan` is the plain line for Telegram and Zalo; the web chat and the bell get the links under it.
+    notify=lambda chat_id, text, brain="", dedup="", source="habit", ngan="": _notify_owner(
+        chat_id, text, kind="report", source=source, brain=brain, dedup=dedup, ngan=ngan),
     tz=reminders_mod.VN_TZ,
     # 0.427.0: habit lines written by Core, and read-only Google Calendar events.
     ask=_habit_coach_ask, calendar=gcal_read.events,

@@ -2613,6 +2613,8 @@
   "crender.revealed_local": "Đã mở thư mục chứa {name}",
   "crender.open_local_fail": "Không mở được file trên máy",
   "crender.open_note": "Mở note: {ten}",
+  "crender.mine_done": "Đã xong",
+  "crender.mine_done_fail": "Chưa đánh dấu được, thử lại hoặc mở trang Nhiệm vụ.",
   "crender.dv_tasks": "Việc (tasks)",
   "crender.dv_running": "Đang chạy truy vấn…",
   "crender.img_gone": "Không mở được ảnh",

@@ -2613,6 +2613,8 @@
   "crender.revealed_local": "Showed {name} in its folder",
   "crender.open_local_fail": "Could not open the file on this computer",
   "crender.open_note": "Open note: {ten}",
+  "crender.mine_done": "Done",
+  "crender.mine_done_fail": "Could not mark it done. Try again or open the Tasks page.",
   "crender.dv_tasks": "Tasks",
   "crender.dv_running": "Running query…",
   "crender.img_gone": "Could not open the image",
