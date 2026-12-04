@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.697.0] - 2026-12-04
+### Thêm mới
+- **Nhắc việc và thói quen có nút "Đánh dấu xong" ngay trong khung chat.** Bấm một lần là việc được tích xong cho hôm nay, không cần mở trang Nhiệm vụ.
+- **Thêm link "Mở trong Nhiệm vụ"** dưới mỗi lời nhắc, mở thẳng đúng việc đó. Telegram và Zalo vẫn nhận câu nhắc gọn như cũ.
+
 ## [0.696.0] - 2026-12-04
 ### Thêm mới
 - **Trang Trình duyệt (nhóm Năng lực).** Một Chromium thật chạy trên máy cài Javis, hình hiện ngay trong dashboard. Gõ địa chỉ, bấm, gõ tiếng Việt, mở tối đa 6 tab, dùng được cả trên điện thoại. Tự tắt sau 10 phút không ai xem.
