@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.693.1] - 2026-12-04
+### Sửa lỗi
+- **Làm mới bản đồ API bỏ đúng dấu "bị cắt bớt".** File mô tả đọc lại đầy đủ thì thẻ không còn báo bản đồ bị cắt từ lần đọc trước.
+- **Xoá kết nối API tuỳ chỉnh không để lại bản đồ sót.** Kể cả khi xoá lúc Javis còn đang đọc file mô tả của nó.
+- **Lệnh ghi bị chặn không ăn vào trần 10 phút.** Một loop ở mức giới hạn thử ghi rồi bị chặn sẽ không còn làm script của bạn bị từ chối ghi trên cùng kết nối.
+### Cải thiện
+- **Thẻ nói rõ khi bạn tự đặt cách gửi key.** Menu kết nối hiện "Cách gửi key: bạn tự đặt" thay vì bỏ trống, và (i) ghi rõ API GraphQL cần Toàn quyền kể cả khi chỉ đọc.
+
 ## [0.693.0] - 2026-12-04
 ### Thêm mới
 - **Thẻ API tuỳ chỉnh tự học mọi lệnh của API.** Dán địa chỉ và API key là Javis tự tìm file mô tả (OpenAPI, Swagger, Postman), lưu thành bản đồ API để AI tra đúng lệnh rồi gọi. Menu của kết nối cho thấy số lệnh, key gửi tới đâu, và nút làm mới.
