@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.695.1] - 2026-12-04
+### Sửa lỗi
+- **Khung chat với cộng sự không còn hiện dòng báo thay đổi kiểu "Đã tạo lịch · Hoàn tác".** Dòng này đôi khi hiện cả lịch do việc khác tạo ra trong lúc đang chat (ví dụ nhắc thanh toán đơn POSCake), trong khi việc tạo ra lịch đã tự báo ở chỗ của nó. Các thay đổi vẫn được ghi nhận bình thường (lịch vẫn nằm ở trang Việc), chỉ không hiện dòng này trong chat với cộng sự. Chat với Javis vẫn giữ dòng này như cũ.
+
 ## [0.695.0] - 2026-12-04
 ### Thêm mới
 - **Đổi cộng sự chăm riêng một cuộc chat.** Ở trang Hội thoại, khung "Bàn với Agent" có nút Đổi: chọn một cộng sự khác trong bộ não của bot để chăm khách này. Từ tin kế tiếp, bot trả lời bằng cộng sự đó và câu trả lời trong hộp thư mang tên cộng sự đó. Khách khác của bot vẫn do cộng sự của bot chăm. Bấm "Về cộng sự của bot" để trả lại như cũ.
