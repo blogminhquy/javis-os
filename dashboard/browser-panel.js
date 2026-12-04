@@ -155,7 +155,7 @@
 
   function fresh(el) {
     return {
-      el: el, ws: null, gen: 0, retry: 0, retryTimer: 0, left: false,
+      el: el, ws: null, gen: 0, retry: 0, retryTimer: 0, gone: false,
       state: "connecting",          // connecting | live | reconnecting | error | taken | off
       err: null, off: "",
       tabs: [], active: "", nav: {}, login: { site: "", login: null },
@@ -201,7 +201,7 @@
     if (!S) return;
     var s = S;
     S = null;
-    s.left = true;
+    s.gone = true;
     clearTimeout(s.retryTimer);
     clearTimeout(s.toastTimer);
     clearTimeout(s.hintTimer);
@@ -702,7 +702,7 @@
 
   // ---------------- connection ----------------
   function connect() {
-    if (!S || S.left) return;
+    if (!S || S.gone) return;
     var gen = ++S.gen;
     var ws;
     try { ws = new WebSocket(WS_BASE + "/ws/browser?brain=" + encodeURIComponent(brain())); } catch (e) { return retryLater(); }
@@ -718,7 +718,7 @@
       } else onFrame(ev.data);
     };
     ws.onclose = function (ev) {
-      if (!S || gen !== S.gen || S.left) return;
+      if (!S || gen !== S.gen || S.gone) return;
       S.ws = null;
       if (ev.code === 1008) { S.state = "error"; S.err = { code: "auth", message: tw("brw.signin_needed") }; drawAll(); return; }
       if (S.state === "taken" || S.state === "error") return;

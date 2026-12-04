@@ -38,8 +38,10 @@ from urllib.parse import quote_plus, urlparse
 
 import browser_downloads
 import cdp_client
+import lang_registry
 import localefmt
 import login_vault
+import winproc
 from cdp_client import CdpError
 
 DEFAULT_IDLE_MIN = 10
@@ -206,7 +208,14 @@ def user_agents(product_ua: str, version: str, os_name: str) -> dict:
 
 
 def accept_language(lang: str) -> str:
-    return "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7" if lang == "vi" else "en-US,en;q=0.9"
+    """The UI language's locale, its bare code, then English, with falling q values. Asks the language
+    registry, so a new language needs no change here."""
+    info = lang_registry.get(lang)
+    tags: list = []
+    for tag in (info.number_locale, info.code, "en-US", "en"):
+        if tag and tag not in tags:
+            tags.append(tag)
+    return ",".join(t if i == 0 else f"{t};q={1 - i / 10:.1f}" for i, t in enumerate(tags))
 
 
 def mem_available_mb() -> Optional[int]:
@@ -406,6 +415,7 @@ class BrowserPanel:
         self._relogin: dict = {}       # site -> login id the owner is signing in again for (Cookies page button)
         self._seq_tab = 0
         self._waking = 0               # sleeping tabs being loaded: their slot is already counted
+        self._nav_tasks: set = set()   # Page.navigate calls in flight (_navigate_call)
 
     # ---------------- status ----------------
     @property
@@ -506,60 +516,26 @@ class BrowserPanel:
             await self._restore_tabs()
 
     async def _launch(self, path: str, kind: str) -> _Run:
-        base = Path(self.deps.state_dir()) / "browser-panel"
-        base.mkdir(parents=True, exist_ok=True)
-        token = secrets.token_hex(6)
-        profile = base / f"profile-{token}"
-        downloads = base / f"downloads-{token}"
-        profile.mkdir(mode=0o700)
-        downloads.mkdir(mode=0o700)
-        lang = "vi" if self.deps.ui_lang() == "vi" else "en-US"
-        flags = [f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
-                 "--disable-dev-shm-usage", "--disable-background-networking", "--disable-component-update",
-                 "--disable-sync", "--mute-audio", "--password-store=basic", "--use-mock-keychain",
-                 "--disable-blink-features=AutomationControlled", f"--lang={lang}", "--window-size=1280,800"]
-        if not _is_shell(path):
-            flags.insert(0, "--headless=new")
-        if sys.platform.startswith("linux"):
-            flags.append("--no-sandbox")
-        windows = os.name == "nt"
-        stderr = open(profile / "stderr.txt", "wb")  # noqa: SIM115 - handed to the child, closed below
+        proc, profile, downloads, fds = await asyncio.to_thread(self._spawn, path)
         try:
-            if windows:
-                flags += ["--remote-debugging-port=0", "about:blank"]
-                proc = subprocess.Popen([path, *flags], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                        stderr=stderr, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+            if fds is None:
                 url, port = await self._devtools_url(profile, proc)
                 transport = cdp_client.WebSocketTransport(url)
                 extra = (port,)
             else:
-                flags += ["--remote-debugging-pipe", "about:blank"]
-                argv, child_r, child_w, parent_r, parent_w = cdp_client.pipe_launch_args(path, flags)
-                try:
-                    proc = subprocess.Popen(argv, pass_fds=(child_r, child_w), stdin=subprocess.DEVNULL,
-                                            stdout=subprocess.DEVNULL, stderr=stderr, start_new_session=True)
-                finally:
-                    os.close(child_r)
-                    os.close(child_w)
-                transport = cdp_client.PipeTransport(parent_r, parent_w)
+                transport = cdp_client.PipeTransport(*fds)
                 extra = ()
-        finally:
-            stderr.close()
+        except Exception:
+            await asyncio.to_thread(self._discard, proc, profile, downloads)
+            raise
         conn = cdp_client.CdpConnection(transport, self._on_event)
         try:
             await conn.start()
             version = await conn.call("Browser.getVersion", timeout=15)
             ctx = (await conn.call("Target.createBrowserContext", {"disposeOnDetach": True}))["browserContextId"]
         except Exception as e:
-            tail = ""
-            try:
-                tail = (profile / "stderr.txt").read_text("utf-8", "replace")[-400:].strip()
-            except OSError:
-                pass
             await conn.close()
-            self._kill(proc)
-            shutil.rmtree(profile, ignore_errors=True)
-            shutil.rmtree(downloads, ignore_errors=True)
+            tail = await asyncio.to_thread(self._discard, proc, profile, downloads)
             raise PanelError("start_failed", localefmt.chu(
                 f"Không bật được trình duyệt ({type(e).__name__}: {e}). {tail}",
                 f"The browser did not start ({type(e).__name__}: {e}). {tail}").strip()) from e
@@ -583,6 +559,68 @@ class BrowserPanel:
                 await conn.call_quiet("Target.closeTarget", {"targetId": info["targetId"]})
         return run
 
+    def _spawn(self, path: str) -> tuple:
+        """Start the browser process (blocking work, run in a thread). Returns (proc, profile, downloads, fds):
+        fds is the parent's end of the DevTools pipe, None on Windows, where DevTools listens on a port instead."""
+        base = Path(self.deps.state_dir()) / "browser-panel"
+        base.mkdir(parents=True, exist_ok=True)
+        token = secrets.token_hex(6)
+        profile = base / f"profile-{token}"
+        downloads = base / f"downloads-{token}"
+        profile.mkdir(mode=0o700)
+        downloads.mkdir(mode=0o700)
+        lang = accept_language(self.deps.ui_lang()).split(",")[0]
+        flags = [f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+                 "--disable-dev-shm-usage", "--disable-background-networking", "--disable-component-update",
+                 "--disable-sync", "--mute-audio", "--password-store=basic", "--use-mock-keychain",
+                 "--disable-blink-features=AutomationControlled", f"--lang={lang}", "--window-size=1280,800"]
+        if not _is_shell(path):
+            flags.insert(0, "--headless=new")
+        if sys.platform.startswith("linux"):
+            flags.append("--no-sandbox")
+        fds = None
+        try:
+            with open(profile / "stderr.txt", "wb") as stderr:
+                if os.name == "nt":
+                    flags += ["--remote-debugging-port=0", "about:blank"]
+                    proc = subprocess.Popen([path, *flags], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                            stderr=stderr,
+                                            creationflags=winproc.no_window() | winproc.CREATE_NEW_PROCESS_GROUP)
+                else:
+                    flags += ["--remote-debugging-pipe", "about:blank"]
+                    argv, child_r, child_w, parent_r, parent_w = cdp_client.pipe_launch_args(path, flags)
+                    fds = (parent_r, parent_w)
+                    try:
+                        proc = subprocess.Popen(argv, pass_fds=(child_r, child_w), stdin=subprocess.DEVNULL,
+                                                stdout=subprocess.DEVNULL, stderr=stderr, start_new_session=True,
+                                                **winproc.kwargs_no_window())
+                    finally:
+                        os.close(child_r)
+                        os.close(child_w)
+        except BaseException:
+            for fd in fds or ():
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            shutil.rmtree(profile, ignore_errors=True)
+            shutil.rmtree(downloads, ignore_errors=True)
+            raise
+        return proc, profile, downloads, fds
+
+    def _discard(self, proc: subprocess.Popen, profile: Path, downloads: Path) -> str:
+        """A start that failed: kill the browser, remove its folders, and return the end of its stderr for the
+        error message (blocking work, run in a thread)."""
+        tail = ""
+        try:
+            tail = (profile / "stderr.txt").read_text("utf-8", "replace")[-400:].strip()
+        except OSError:
+            pass
+        self._kill(proc)
+        shutil.rmtree(profile, ignore_errors=True)
+        shutil.rmtree(downloads, ignore_errors=True)
+        return tail
+
     async def _devtools_url(self, profile: Path, proc: subprocess.Popen) -> tuple:
         """Windows: the browser writes its port and path to DevToolsActivePort in the profile."""
         f = profile / "DevToolsActivePort"
@@ -590,7 +628,7 @@ class BrowserPanel:
             if proc.poll() is not None:
                 break
             try:
-                lines = f.read_text("ascii").split()
+                lines = (await asyncio.to_thread(f.read_text, "ascii")).split()
                 if len(lines) >= 2:
                     return f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", int(lines[0])
             except (OSError, ValueError):
@@ -612,7 +650,8 @@ class BrowserPanel:
             return
         try:
             if os.name == "nt":
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=10)
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=10,
+                               **winproc.kwargs_no_window())
             else:
                 os.killpg(proc.pid, signal.SIGKILL)
         except (OSError, subprocess.SubprocessError):
@@ -1158,13 +1197,12 @@ class BrowserPanel:
         if vault is None or run is None:
             return
         per_site = await asyncio.to_thread(vault.pick_per_site)
-        rows = {}
-        for site, (row, ck) in per_site.items():
-            rows.setdefault(row["id"], (row, ck))
-            self._site_login[site] = {"id": row["id"], "name": row["name"]}
         params = []
-        for row, ck in rows.values():
-            params += login_vault.to_browser(ck)
+        for site, (row, ck) in per_site.items():
+            self._site_login[site] = {"id": row["id"], "name": row["name"]}
+            # Only this site's cookies: the same sign-in may hold another site that a different sign-in was
+            # picked for, and loading both would leave whichever came last in the browser under the other's name.
+            params += login_vault.to_browser([c for c in ck if login_vault.site_of(c.get("domain", "")) == site])
         if not params:
             return
         try:
@@ -1207,7 +1245,7 @@ class BrowserPanel:
             # Only the sites linked to THIS sign-in: another site in the jar may hold a different account.
             mine = [c for c in cookies if login_vault.site_of(c["domain"]) in sites]
             if mine and await asyncio.to_thread(vault.store.get, lid):
-                await asyncio.to_thread(vault.save_browser_cookies, lid, mine)
+                await asyncio.to_thread(vault.save_browser_cookies, lid, mine, sites)
                 saved += 1
         return saved
 
@@ -1249,7 +1287,7 @@ class BrowserPanel:
         cookies = [c for c in login_vault.from_browser(await self._context_cookies())
                    if login_vault.site_of(c["domain"]) in chosen]
         if login_id:
-            view = await asyncio.to_thread(vault.replace_from_cookies, login_id, cookies)
+            view = await asyncio.to_thread(vault.replace_from_cookies, login_id, cookies, chosen)
         else:
             test_url = tab.url
             if login_vault.looks_signed_out(tab.url, tab.title) or not tab.url.startswith(("https://", "http://")):
@@ -1378,8 +1416,8 @@ class BrowserPanel:
                         break
             try:
                 await self._input(msg)
-            except (CdpError, ValueError, TypeError, KeyError):
-                continue
+            except (CdpError, ValueError, TypeError, KeyError, OverflowError):
+                continue        # a bad packet is dropped, the next one still goes through
 
     def _active_tab(self) -> Optional[Tab]:
         tab = self._tabs.get(self._active)
@@ -1562,9 +1600,24 @@ class BrowserPanel:
         if not tab.session:
             return
         tab.crashed = False
-        res = await self._run.conn.call("Page.navigate", {"url": url}, session=tab.session)
-        if res.get("errorText") and res["errorText"] != "net::ERR_ABORTED":
-            self._send({"type": "notice", "code": "nav_error", "message": res["errorText"]})
+        # Page.navigate answers only once the site responds. Awaited here it would hold up the viewer's packets
+        # behind a slow site (frame acks, Stop, tab switches, dialog answers), so it runs on its own.
+        task = asyncio.create_task(self._navigate_call(tab.session, url))
+        self._nav_tasks.add(task)
+        task.add_done_callback(self._nav_tasks.discard)
+
+    async def _navigate_call(self, session: str, url: str) -> None:
+        run = self._run
+        if run is None:
+            return
+        try:
+            res = await run.conn.call("Page.navigate", {"url": url}, session=session)
+        except CdpError:
+            return      # the tab closed or the site never answered: the page's own loading state says enough
+        err = str(res.get("errorText") or "")
+        if err and err != "net::ERR_ABORTED":
+            self._send({"type": "notice", "code": "nav_error", "message": localefmt.chu(
+                f"Không mở được trang ({err}).", f"The page did not open ({err}).")})
 
     async def _replace_crashed(self, tab: Tab) -> None:
         """A tab whose renderer died: open its address in a fresh target at the same place in the strip."""
@@ -1595,7 +1648,7 @@ def _encryption_available() -> bool:
 def _int(v, low: int, high: int) -> int:
     try:
         return max(low, min(high, int(v)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):     # OverflowError: 1e999 in the packet parses as infinity
         return low
 
 

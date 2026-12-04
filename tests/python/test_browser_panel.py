@@ -215,7 +215,8 @@ def test_user_agent_does_not_say_headless():
                         "HeadlessChrome/131.0.6778.33", "linux")
     assert "Headless" not in ua["desktop"][0] and "Chrome/131" in ua["desktop"][0]
     assert "Android" in ua["mobile"][0] and ua["mobile"][1]["mobile"] is True
-    assert bp.accept_language("vi").startswith("vi-VN")
+    assert bp.accept_language("vi") == "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7"
+    assert bp.accept_language("en") == "en-US,en;q=0.9"
 
 
 # ---------------------------------------------------------------- cookies <-> vault
@@ -288,6 +289,65 @@ def test_preload_picks_one_sign_in_per_site_even_when_the_ai_switch_is_off(tmp_p
     v.store.update(b["id"], status="expired")
     picked = v.pick_per_site()
     assert list(picked) == ["shopee.vn"] and picked["shopee.vn"][0]["id"] == a["id"]
+    v.store.close()
+
+
+class JarConn(FakeConn):
+    """A fake browser with a cookie jar: Storage.setCookies fills it, Storage.getCookies reads it."""
+    def __init__(self):
+        super().__init__()
+        self.jar = []
+
+    async def call_quiet(self, method, params=None, session=""):
+        if method == "Storage.setCookies":
+            for p in params["cookies"]:
+                dom = p.get("domain") or p["url"].split("/")[2]
+                self.jar = [c for c in self.jar if (c["name"], c["domain"]) != (p["name"], dom)]
+                self.jar.append({"name": p["name"], "value": p["value"], "domain": dom, "path": p.get("path", "/"),
+                                 "session": True, "secure": p.get("secure", False)})
+            return {}
+        if method == "Storage.getCookies":
+            return {"cookies": [dict(c) for c in self.jar]}
+        return await super().call_quiet(method, params, session)
+
+
+def _ck(name, value, domain):
+    return {"name": name, "value": value, "domain": domain, "path": "/", "session": True, "secure": True}
+
+
+def _stored(v, lid):
+    return {(c["name"], c["domain"]): c["value"] for c in lv._decrypt(v.store.get(lid)["cookies_enc"])}
+
+
+def test_each_site_gets_only_its_own_sign_in_and_saving_back_keeps_the_other_sites(tmp_path):
+    """Shop 1 holds shopee.vn; Shop 2 holds shopee.vn and zalo.me. Shopee is picked from Shop 1, so Shop 2's Shopee
+    cookie must not reach the browser, and saving back must neither give Shop 1 Shop 2's session nor strip Shop 2
+    of the site it was not linked for."""
+    v = _vault(tmp_path)
+    one = v.create_from_cookies("Shop 1", lv.from_browser([_ck("SPC_EC", "SHOP1", ".shopee.vn")]))
+    two = v.create_from_cookies("Shop 2", lv.from_browser([_ck("SPC_EC", "SHOP2", ".shopee.vn"),
+                                                           _ck("zpw", "Z2", ".zalo.me")]))
+    v.store.update(one["id"], status="ok")
+    panel = bp.BrowserPanel(bp.PanelDeps(state_dir=lambda: tmp_path, javis_port=lambda: 8765, vault=lambda: v))
+    conn = JarConn()
+    panel._run = bp._Run(proc=None, conn=conn, context="ctx", profile=tmp_path, download_dir=tmp_path,
+                         kind="test", agents={})
+    asyncio.run(panel._preload_logins())
+    jar = {(c["name"], c["domain"]): c["value"] for c in conn.jar}
+    assert jar == {("SPC_EC", ".shopee.vn"): "SHOP1", ("zpw", ".zalo.me"): "Z2"}
+    assert panel._site_login["shopee.vn"]["id"] == one["id"] and panel._site_login["zalo.me"]["id"] == two["id"]
+
+    panel._site_state = {"shopee.vn": "in", "zalo.me": "in"}           # both browsed signed in
+    for c in conn.jar:
+        c["value"] += "-renewed"
+    assert asyncio.run(panel._save_back()) == 2
+    assert _stored(v, one["id"]) == {("SPC_EC", ".shopee.vn"): "SHOP1-renewed"}
+    assert _stored(v, two["id"]) == {("SPC_EC", ".shopee.vn"): "SHOP2", ("zpw", ".zalo.me"): "Z2-renewed"}
+
+    # "Update Shop 2" from a zalo.me page replaces its zalo.me cookies and keeps its Shopee ones.
+    v.replace_from_cookies(two["id"], lv.from_browser([_ck("zpw", "Z3", ".zalo.me")]), {"zalo.me"})
+    assert _stored(v, two["id"]) == {("SPC_EC", ".shopee.vn"): "SHOP2", ("zpw", ".zalo.me"): "Z3"}
+    assert v.store.get(two["id"])["count"] == 2
     v.store.close()
 
 

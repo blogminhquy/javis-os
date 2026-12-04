@@ -95,6 +95,6 @@ Javis dùng theo thứ tự: đường dẫn trong biến `JAVIS_BROWSER_PATH`, 
 
 ## Chi tiết kỹ thuật
 
-Javis chạy Chromium không cửa sổ và điều khiển nó qua Chrome DevTools Protocol bằng đường ống (`--remote-debugging-pipe`): không mở cổng mạng nào. Hình lấy bằng `Page.startScreencast` (JPEG, chất lượng tự hạ khi mạng chậm), mỗi lúc chỉ một khung hình đi tới dashboard, khung mới nhất đứng chờ. Gõ chữ đi qua một ô nhập ẩn: mỗi lần ô đó đổi, dashboard tính số ký tự cần xoá và chữ cần chèn, nên bộ gõ tiếng Việt và bàn phím điện thoại sửa chữ giữa chừng vẫn ra đúng.
+Javis chạy Chromium không cửa sổ và điều khiển nó qua Chrome DevTools Protocol bằng đường ống (`--remote-debugging-pipe`): trên Linux và macOS không mở cổng mạng nào. Trên Windows thì dùng một cổng ở `127.0.0.1`, trang mở trong trình duyệt không gọi được vào cổng đó. Hình lấy bằng `Page.startScreencast` (JPEG, chất lượng tự hạ khi mạng chậm), mỗi lúc chỉ một khung hình đi tới dashboard, khung mới nhất đứng chờ. Gõ chữ đi qua một ô nhập ẩn: mỗi lần ô đó đổi, dashboard tính số ký tự cần xoá và chữ cần chèn, nên bộ gõ tiếng Việt và bàn phím điện thoại sửa chữ giữa chừng vẫn ra đúng.
 
 Mã nguồn: `server/browser_panel.py` (vòng đời trình duyệt, tab, hình, thao tác, nạp và lưu đăng nhập), `server/cdp_client.py` (kết nối DevTools), `server/browser_downloads.py` (tệp đã tải, dọn dẹp), `server/routes/browser.py` (WebSocket `/ws/browser` và các route `/browser/...`), trang `dashboard/browser-panel.js` và `dashboard/browser-panel.css`. Đặc tả: `docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt`.

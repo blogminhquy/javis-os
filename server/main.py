@@ -38512,20 +38512,20 @@ async def plan_limits_get(goi: int = 0):
             "plan": co_goi, "ten_goi": ten, "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
 
 
+# The Browser page (2026-12, spec docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt): a real Chromium on this machine,
+# shown live on the dashboard, for signing in to sites and saving the session into the Cookies vault.
+# routes/browser.py, browser_panel.py, cdp_client.py, browser_downloads.py. Kept
+# right before /batch, which stays the last route.
+import routes.browser as browser_routes  # noqa: E402
+browser_routes.register(app, browser_routes.BrowserDeps(
+    has_session=lambda r: cfgmod.valid_session(r.cookies.get("javis_session", "")),
+    brain_root=_brain_root, kept_files=_kept_files, state_dir=lambda: cfgmod.STATE_DIR,
+    javis_port=lambda: int(os.getenv("JAVIS_PORT", "7777") or 7777)))
+
+
 # Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one
 # finishes. read_batch.py. Registered at the end so the route table only grows at the end.
 @app.post("/batch")
 async def batch_reads(request: Request):
     import read_batch
     return await read_batch.handle(app, request)
-
-
-# The Browser page (2026-12, spec docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt): a real Chromium on this machine,
-# shown live on the dashboard, for signing in to sites and saving the session into the Cookies vault.
-# routes/browser.py, browser_panel.py, cdp_client.py, browser_downloads.py. Last, so the route table only grows at
-# the end.
-import routes.browser as browser_routes  # noqa: E402
-browser_routes.register(app, browser_routes.BrowserDeps(
-    has_session=lambda r: cfgmod.valid_session(r.cookies.get("javis_session", "")),
-    brain_root=_brain_root, kept_files=_kept_files, state_dir=lambda: cfgmod.STATE_DIR,
-    javis_port=lambda: int(os.getenv("JAVIS_PORT", "7777") or 7777)))

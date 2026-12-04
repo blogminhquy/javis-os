@@ -88,6 +88,12 @@ check("relogin opens the test page, else the first site", LV.reloginUrl({ test_u
 check("the add form offers the Browser first", LV.pasteFormHtml(true).indexOf('data-f="browser"') < LV.pasteFormHtml(true).indexOf('data-f="text"')
   && !LV.pasteFormHtml(false).includes('data-f="browser"'));
 
+// ---- page state
+const freshBody = (D("browser-panel.js").match(/function fresh\(el\) \{\s*return \{([\s\S]*?)\n    \};/) || [])[1] || "";
+const stateKeys = (freshBody.replace(/\/\/.*$/gm, "").replace(/\{[^{}]*\}/g, "{}").match(/\b\w+(?=:)/g) || []);
+check("the page state names every field once (the picture offset is not the page-was-left flag)",
+  stateKeys.length > 30 && new Set(stateKeys).size === stateKeys.length && stateKeys.includes("gone") && stateKeys.includes("left"));
+
 // ---- strings
 const keys = Object.keys(VI).filter((x) => x.startsWith("brw.") || x.startsWith("page.browser."));
 check("every brw key exists in English", keys.length > 80 && keys.every((x) => EN[x]));

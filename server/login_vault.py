@@ -599,11 +599,21 @@ class LoginVault:
         cookies, origins = parse_cookies(text, site)
         return self._replace(lid, cookies, origins)
 
-    def replace_from_cookies(self, lid: str, cookies: list) -> dict:
-        """Update a sign-in with what the owner signed into on the Browser page (the "Update <name>" choice)."""
-        if not self.store.get(lid):
+    def replace_from_cookies(self, lid: str, cookies: list, sites: Optional[set] = None) -> dict:
+        """Update a sign-in with what the owner signed into on the Browser page (the "Update <name>" choice). With
+        `sites`, only those sites' cookies are replaced: the sign-in keeps the cookies of its other sites."""
+        row = self.store.get(lid)
+        if not row:
             raise VaultError(localefmt.chu("Không thấy đăng nhập này", "Sign-in not found"))
-        return self._replace(lid, self._checked(cookies), [])
+        return self._replace(lid, self._checked(self._with_other_sites(row, cookies, sites)), [])
+
+    @staticmethod
+    def _with_other_sites(row: dict, cookies: list, sites: Optional[set]) -> list:
+        """`cookies` (the browser's copy of `sites`) plus the row's stored cookies of every other site."""
+        if sites is None:
+            return list(cookies)
+        kept = [c for c in (_decrypt(row.get("cookies_enc") or "") or []) if site_of(c.get("domain", "")) not in sites]
+        return list(cookies) + kept
 
     def _replace(self, lid: str, cookies: list, origins: list) -> dict:
         upd = self.store.update(lid, cookies_enc=_encrypt(cookies), origins_enc=_encrypt(origins) if origins else "",
@@ -638,13 +648,14 @@ class LoginVault:
     def release_browser(self, lid: str) -> None:
         self.store.update(lid, browser_at=0)
 
-    def save_browser_cookies(self, lid: str, cookies: list) -> None:
+    def save_browser_cookies(self, lid: str, cookies: list, sites: Optional[set] = None) -> None:
         """Keep what the browser holds after a signed-in page load: sites renew their session cookies as they are
-        used, and the copy here would otherwise expire sooner than the one in the browser."""
+        used, and the copy here would otherwise expire sooner than the one in the browser. With `sites` (the Browser
+        page), the browser's copy replaces only those sites' cookies and the sign-in keeps its other sites."""
         row = self.store.get(lid)
         if not row or not cookies:
             return
-        cookies = cookies[:MAX_COOKIES]
+        cookies = self._with_other_sites(row, cookies, sites)[:MAX_COOKIES]
         self.store.update(lid, cookies_enc=_encrypt(cookies), count=len(cookies),
                           domains=json.dumps(domains_of(cookies)), expires_at=last_expiry(cookies))
 
