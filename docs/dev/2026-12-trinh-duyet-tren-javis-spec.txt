@@ -1,5 +1,5 @@
 SPEC: TRÌNH DUYỆT NGAY TRÊN MÀN JAVIS
-Ngày viết: 2026-12-04, trên bản 0.695.1. Trạng thái: tài liệu thiết kế, chưa có code.
+Ngày viết: 2026-12-04, trên bản 0.695.1. Trạng thái: tài liệu thiết kế, chưa có code. Chủ đã chốt các câu hỏi cùng ngày (mục 13) và thêm yêu cầu xem lại, dọn file tải về (4.9). Bản HTML cho chủ duyệt: docs/design/browser-page.html.
 Người làm: một phiên Claude Code bất kỳ. Không cần máy đặc biệt; máy có Chromium thì chạy được thêm test với trình duyệt thật.
 
 ====================================================================================================
@@ -49,7 +49,9 @@ D6. Javis nói chuyện thẳng với Chromium bằng giao thức DevTools (CDP)
 
 D7. Mỗi lúc một thiết bị xem. Thiết bị mở sau giành quyền; thiết bị trước hiện "Đang mở ở thiết bị khác" kèm nút "Dùng ở đây". Lý do: cỡ trang đi theo cỡ màn hình người xem, hai màn khác cỡ thì không dùng chung được.
 
-D8. Bật khi mở trang, tắt khi không ai xem 10 phút. Một Javis có tối đa một tiến trình trình duyệt này.
+D8. Bật khi mở trang, tắt khi không ai xem 10 phút. Một Javis có tối đa một tiến trình trình duyệt này, tối đa 6 tab.
+
+D9. File tải về nằm trong brain (attachments/browser/<ngày>/) và ở đó tới khi chủ xoá. Máy tự dọn media của Javis (media_gc, xoá file quá 30 ngày và cắt khi attachments vượt 300 MB) KHÔNG đụng thư mục này; trang Trình duyệt có bảng Tệp đã tải để xoá từng file, dọn theo tuổi, và một công tắc tự dọn mặc định tắt. Lý do chọn attachments/ chứ không phải một thư mục mới: sao lưu git của brain đã bỏ qua attachments/, nên file .csv hay .json tải về (thường chứa dữ liệu khách) không bao giờ nằm vĩnh viễn trong lịch sử git.
 
 ====================================================================================================
 3. NGOÀI PHẠM VI
@@ -74,15 +76,15 @@ D8. Bật khi mở trang, tắt khi không ai xem 10 phút. Một Javis có tố
 - Trang chiếm trọn khung như Terminal (lớp .cview-flush), không cuộn ở ngoài.
 
 4.2 Bố cục máy tính, từ trên xuống
-- Thanh công cụ, một hàng, vùng bấm 44px: lùi, tiến, tải lại (đang tải thì thành nút dừng), ô địa chỉ, chip đăng nhập, nút "...".
+- Thanh công cụ, một hàng, vùng bấm 44px: lùi, tiến, tải lại (đang tải thì thành nút dừng), ô địa chỉ, chip đăng nhập, nút Tệp đã tải (icon download, chấm cam khi có file mới chưa xem), nút "...".
 - Ô địa chỉ hiện ổ khoá khi là https. Bấm vào thì hiện đủ địa chỉ để sửa.
 - Chip đăng nhập: icon chìa khoá cộng tên đăng nhập đang gắn với trang này (ví dụ "Shopee shop A"). Trang chưa gắn đăng nhập nào thì chip ghi "Lưu đăng nhập". Bấm vào mở popup lưu (4.5).
-- Menu "...": Chế độ điện thoại hoặc máy tính; Hình nét hơn (bật, tắt); Sao chép chữ đang chọn; Mở trang Cookies; Tắt trình duyệt; một dòng nhỏ "Đang dùng khoảng N MB RAM"; nút (i) giải thích ngắn về phiên chỉ nằm trong RAM và các giới hạn.
+- Menu "...", từ trên xuống: "Giao diện trang" với hai nút Máy tính và Điện thoại; Hình nét hơn (công tắc); Sao chép chữ đang chọn; Mở trang Cookies; vạch ngăn; dòng nhỏ "Đang dùng khoảng N MB RAM · 2/6 tab" kèm nút (i) giải thích phiên chỉ nằm trong RAM, tự tắt sau 10 phút, tối đa 6 tab; cuối cùng "Tắt trình duyệt" màu đỏ.
 - Dải tab dưới thanh công cụ: mỗi tab có icon globe, tiêu đề cắt gọn, nút đóng luôn hiện (không chỉ hiện khi rê chuột); nút "+" ở cuối. Nhiều tab thì dải cuộn ngang. Tab đang tải có vòng xoay nhỏ, tab bị sập có dấu cảnh báo.
 - Khung hình chiếm phần còn lại. Thanh tải mỏng ở mép trên khi trang đang tải.
 
 4.3 Bố cục điện thoại (từ 860px trở xuống)
-- Thanh công cụ: lùi, ô địa chỉ, nút số tab (ô vuông ghi số, như Chrome điện thoại), nút bàn phím, nút "...". Tiến và tải lại vào menu "...". Chip đăng nhập thu thành icon chìa khoá, có chấm xanh khi trang đã gắn đăng nhập.
+- Thanh công cụ: lùi, ô địa chỉ, nút số tab (ô vuông ghi số, như Chrome điện thoại), nút bàn phím, nút "...". Chip đăng nhập thu thành nút chìa khoá nằm ở cuối ô địa chỉ; trang đã gắn đăng nhập thì nút có nền cam nhạt và chấm xanh. Tiến, Tải lại và Tệp đã tải nằm đầu menu "...", menu là bảng kéo từ dưới lên.
 - Nút số tab mở bảng kéo từ dưới lên: danh sách tab (tiêu đề, địa chỉ, nút đóng) và nút "Tab mới".
 - Mặc định mở ở chế độ điện thoại: trang hiện bản mobile, chữ đọc được.
 - Chế độ máy tính trên điện thoại: trang rộng 1280px, thu nhỏ vừa màn. Phóng to bằng hai ngón (chỉ phóng hình phía Javis, trang không đổi). Đang phóng thì kéo một ngón để dịch khung nhìn.
@@ -125,10 +127,23 @@ D8. Bật khi mở trang, tắt khi không ai xem 10 phút. Một Javis có tố
 - Tắt bằng tay (menu "...") cũng lưu ngược như trên.
 - Server khởi động lại thì bắt đầu từ một tab trống.
 
-4.9 Tải file về
+4.9 Tải file về, xem lại và dọn dẹp
+Tải về:
 - File trang web cho tải về được ghi vào brain đang chọn, ở attachments/browser/<YYYY-MM-DD>/<tên file>. Trùng tên thì thêm (1), (2).
-- Toast hiện tên file, dung lượng, nút "Mở" (mở bằng trình xem file của Javis).
+- Toast hiện tên file, dung lượng, nút "Mở" (mở bằng trình xem file của Javis). Nút Tệp đã tải có chấm cam tới khi chủ mở bảng.
 - File lớn hơn 200 MB thì huỷ và báo.
+Bảng Tệp đã tải (máy tính: popup dưới nút download; điện thoại: bảng kéo lên từ mục "Tệp đã tải" trong menu):
+- Đầu bảng: "Tệp đã tải", tổng số file và dung lượng, nút "Dọn dẹp" (icon eraser), nút đóng.
+- Danh sách mới nhất trước, nhóm theo ngày tải (Hôm nay, Hôm qua, rồi ngày cụ thể). Mỗi dòng: icon theo loại file, tên (cắt gọn), dung lượng và giờ tải, nút Mở, nút X để xoá.
+- File đang được dùng có nhãn "Đang được dùng". "Đang được dùng" là có ghi chú (.md) trong brain, tài liệu gắn vào một dự án, hoặc tài liệu gắn vào một cuộc trò chuyện trỏ tới file đó (cách tìm ở 5.9).
+- Bấm X: ngay dưới dòng đó hiện câu hỏi lại và hai nút "Giữ", "Xoá" (đỏ). File đang được dùng thì câu hỏi nói rõ "Ghi chú hoặc dự án đang trỏ tới file này, xoá thì chỗ đó mất file. Vẫn xoá?". Xoá là xoá hẳn khỏi đĩa, như nút xoá của trang Tệp tin.
+- Cuối bảng: công tắc "Tự dọn file quá 30 ngày", mặc định TẮT, kèm (i): bật thì mỗi ngày Javis xoá file tải về đã quá 30 ngày, trừ file đang được dùng. Dưới cùng một dòng nhỏ ghi thư mục attachments/browser.
+- Danh sách dài thì bảng tự cuộn, không tràn khỏi màn.
+Dọn dẹp (bấm nút "Dọn dẹp"; máy tính là popup giữa màn, điện thoại là bảng kéo lên):
+- Chọn một mốc (nút radio dạng chip): Cũ hơn 7 ngày, Cũ hơn 30 ngày (chọn sẵn), Cũ hơn 90 ngày, Tất cả.
+- Javis đếm trước và nói rõ: "Sẽ xoá N file, giải phóng X MB." và nếu có thì "Giữ lại M file đang được dùng." File đang được dùng LUÔN được giữ, kể cả khi chọn Tất cả (muốn xoá thì xoá từng file bằng X).
+- Dòng gập "Xem N file" mở ra danh sách sẽ xoá kèm dung lượng.
+- Nút "Huỷ" và nút đỏ "Xoá N file" ở cuối. Không có gì để xoá thì chỉ có câu "Không có file nào để xoá." và nút Huỷ.
 
 4.10 Trạng thái và lỗi
 - Máy chưa có trình duyệt nào: một câu ngắn và nút "Tải trình duyệt" dẫn sang trang Công cụ (mục "Trình duyệt (Chromium)" đang có).
@@ -231,6 +246,13 @@ Lưu ngược (4.8): với mỗi tên miền gốc đã gắn đăng nhập mà 
 - Browser.downloadWillBegin: nhớ guid, suggestedFilename, url. Browser.downloadProgress: theo dõi; quá JAVIS_BROWSER_MAX_DOWNLOAD_MB thì Browser.cancelDownload.
 - Khi state là completed: chuyển file <downloads>/<guid> sang <brain>/attachments/browser/<YYYY-MM-DD>/<tên đã làm sạch> (bỏ ký tự đường dẫn và ký tự điều khiển, giữ đuôi file), gửi "download" cho người xem.
 - Brain là brain đang chọn trên dashboard lúc mở WebSocket (tham số brain, như Terminal).
+- Danh sách, xoá và dọn nằm trong một module thuần server/browser_downloads.py để test không cần trình duyệt:
+  - list_downloads(brain_root): duyệt <attachments>/browser/ bằng os.scandir (thư mục attachments tìm như media_gc._ATTACH_RE), trả [{path tương đối gốc brain, name, size, mtime, in_use}], mới nhất trước, tối đa 2.000 dòng.
+  - in_use_paths(brain_root, files, kept): một file là "đang được dùng" khi (a) đường dẫn của nó nằm trong kept (tài liệu dự án và tài liệu cuộc trò chuyện, cùng nguồn get_store().all_project_file_paths() và all_session_file_paths() mà vòng media_gc đang dùng), hoặc (b) một file .md trong brain chứa tên file hoặc đường dẫn tương đối của nó (bắt cả ![[tên]] lẫn [x](attachments/browser/...)). Bỏ qua attachments/, inbox/, memory/conversations/, Javis/loop-log/, Javis/learn-log/. Đọc tối đa 5.000 file .md hay 50 MB; chạm trần thì coi MỌI file là đang được dùng (thà giữ thừa còn hơn xoá nhầm) và bảng hiện một câu ngắn báo không kiểm hết được.
+  - plan_cleanup(entries, now, older_than_days): hàm thuần, trả danh sách sẽ xoá (không gồm file đang được dùng) và số giữ lại. older_than_days = 0 nghĩa là tất cả.
+  - delete_paths(brain_root, paths): chỉ nhận đường dẫn nằm DƯỚI <attachments>/browser/ sau khi resolve (chặn .., symlink ra ngoài, đường dẫn tuyệt đối); xoá file, rồi xoá thư mục ngày nếu đã rỗng.
+- Máy tự dọn media: trong vòng media_gc ở server/main.py, thêm "<attachments>/browser/" (có dấu / cuối, plan_deletions hiểu là giữ cả thư mục) vào tập giu_path của mỗi brain. Nhờ vậy file tải về không bị luật 30 ngày xoá và không bị tính vào trần 300 MB. Cùng vòng đó, nếu settings browser.auto_clean_days lớn hơn 0 thì gọi plan_cleanup với số ngày ấy rồi delete_paths. Công tắc trong bảng ghi browser.auto_clean_days = 30 khi bật, 0 khi tắt (mặc định 0).
+- Bật đồng bộ ảnh (backup.sync_images) thì ảnh tải về cũng đi theo luật đó như mọi ảnh khác trong attachments/; file không phải ảnh thì không bao giờ vào git.
 
 5.10 Vòng đời
 - Bật khi có WebSocket đầu tiên mà trình duyệt chưa chạy. Một khoá asyncio để hai yêu cầu cùng lúc không bật hai trình duyệt.
@@ -275,6 +297,10 @@ REST (cùng cách kiểm đăng nhập với WebSocket):
 - GET /browser/save-login/preview?tab=<id>: {site, url, sites: [{site, count, checked}], matches: [{id, name}]}
 - POST /browser/save-login {tab, sites, login_id, name}: login_id có thì cập nhật, không có thì tạo mới; trả {ok, login} với login là LoginVault.view (không bao giờ có giá trị cookie).
 - POST /browser/open {url, login_id, fresh}: cho các nút ở trang Cookies (4.7); fresh xoá cookie của đăng nhập đó trong context trước khi mở.
+- GET /browser/downloads?brain=<brain>: {files: [{path, name, size, mtime, in_use}], total_bytes, auto_clean_days, scan_complete}. Chạy được cả khi trình duyệt đang tắt.
+- POST /browser/downloads/delete {brain, paths}: tối đa 500 đường dẫn mỗi lần, mọi đường dẫn phải nằm dưới attachments/browser/ (5.9); trả {deleted, freed_bytes, refused}.
+- POST /browser/downloads/cleanup {brain, older_than_days, dry_run}: dry_run = true trả {files, freed_bytes, kept_in_use} để popup Dọn dẹp đếm trước; false thì xoá đúng danh sách tính lại ở server (không tin danh sách client gửi).
+- POST /browser/downloads/auto-clean {days}: 0 hoặc 30, ghi settings browser.auto_clean_days.
 
 5.12 Chặn vài địa chỉ nhạy cảm
 Ngay khi gắn vào mỗi tab (trước khi tab chạy, nhờ waitForDebuggerOnStart): Fetch.enable với patterns CHỈ khớp các địa chỉ dưới đây, rồi Fetch.failRequest(errorReason: "BlockedByClient") khi có yêu cầu khớp. Chỉ yêu cầu khớp mới bị dừng, nên phần còn lại không tốn gì.
@@ -318,13 +344,15 @@ Ngân sách cho máy chủ: VPS 2 GB chạy thoải mái 3-4 tab trang thật. V
 Tạo mới:
 - server/cdp_client.py: PipeTransport, WebSocketTransport, CdpConnection. Khoảng 150 dòng.
 - server/browser_panel.py: BrowserPanel (5.2 tới 5.10 và 5.12). Khoảng 500 dòng.
-- server/routes/browser.py: WebSocket /ws/browser và REST /browser/*. Khoảng 200 dòng.
+- server/routes/browser.py: WebSocket /ws/browser và REST /browser/*. Khoảng 250 dòng.
+- server/browser_downloads.py: danh sách, nhận diện file đang được dùng, dọn và xoá file tải về (5.9). Hàm thuần, khoảng 180 dòng.
 - dashboard/browser-panel.js: trang Trình duyệt (window.JavisBrowser.render(el) và window.JavisBrowser.leave()), nạp lười lần đầu vào trang như xterm.js của Terminal. Khoảng 800 dòng. CSS trong style.css, tiền tố .brw-.
 - docs/38-trinh-duyet.md và docs/en/38-browser.md: tài liệu người dùng.
 - tests/python/test_browser_panel.py, tests/python/test_browser_panel_smoke.py, tests/js/test_browser_panel_input.js (mục 10).
 - changelog.d/browser-panel.md: bump: minor, khối ## vi và ## en.
 Sửa:
-- server/main.py: đăng ký routes/browser.py, tắt trình duyệt ở lifespan shutdown, dọn profile-* lúc khởi động. Vài dòng.
+- server/main.py: đăng ký routes/browser.py, tắt trình duyệt ở lifespan shutdown, dọn profile-* lúc khởi động; trong vòng media_gc giữ nguyên <attachments>/browser/ và chạy tự dọn khi browser.auto_clean_days > 0 (5.9). Vài chục dòng.
+- dashboard/icons.manifest.json rồi chạy python tools/gen_icons.py: thêm arrow-right, file-spreadsheet, keyboard, monitor, monitor-smartphone, power, smartphone (bản HTML dùng các icon này; các icon còn lại đã có).
 - server/login_vault.py: site_of, create_from_cookies, replace_from_cookies (tách phần dựng dòng dùng chung với create và replace).
 - dashboard/console.js: ICON.browser = "globe"; thêm "browser" vào RAIL_ITEMS, vào ids của nhóm nang_luc ngay sau "terminal", vào VIEW_META; hàm renderBrowser uỷ quyền như renderCode (lớp .cview-flush; _pageLeave dọn WebSocket và ResizeObserver).
 - dashboard/index.html: nạp browser-panel.js (thẻ script hoặc trình nạp lười).
@@ -363,6 +391,9 @@ Python, không cần trình duyệt (CDP giả trả lời theo kịch bản):
 - Chặn mạng: patterns có cổng Javis và các địa chỉ metadata; yêu cầu khớp bị failRequest.
 - Cửa vào: WebSocket không có cookie phiên bị đóng mã 1008; REST gọi bằng token API bị 401; JAVIS_BROWSER=0 thì báo tắt.
 - Không có tool nào của trang này trong mcp_hub.discover_all (D2).
+- browser_downloads: list nhóm đúng file, mới nhất trước; in_use nhận ![[tên]], [x](attachments/browser/...) và đường dẫn trong kept; thư mục attachments/ và memory/conversations/ không tính; chạm trần đọc thì mọi file là đang được dùng. plan_cleanup với 7, 30, 90, 0 ngày không bao giờ chọn file đang được dùng. delete_paths từ chối .., đường dẫn tuyệt đối, file ngoài attachments/browser/ và symlink trỏ ra ngoài; thư mục ngày rỗng bị xoá.
+- media_gc: với giu_path có "<attachments>/browser/", file tải về 40 ngày tuổi không bị xoá và không bị tính vào trần; ảnh khác trong attachments vẫn dọn như cũ.
+- cleanup với dry_run = false tính lại danh sách ở server, bỏ qua danh sách client gửi.
 - RAM ít: MemAvailable giả dưới 300 MB thì từ chối bật.
 Python, có trình duyệt thật (bỏ qua khi máy không có Chromium):
 - Bật bằng đường ống, mở một trang data: có ít nhất một khung hình; insertText tiếng Việt ra đúng; cookie đặt vào context không có trong file Cookies trên đĩa; tắt xong không còn tiến trình con nào.
@@ -373,7 +404,7 @@ JS:
 Kiểm tay trước khi báo xong (ảnh chụp thật, theo mục 0 của design-style):
 - Máy tính và điện thoại 390px, sáng và tối. iPhone Safari và app thêm vào màn hình chính. Android Chrome với Gboard tiếng Việt. Windows với Unikey Telex. macOS với bộ gõ tiếng Việt.
 - Trên VPS thật: đăng nhập một trang thật bằng tài khoản thử, lưu, rồi trong chat nhờ Javis đọc một trang chỉ thấy khi đã đăng nhập (javis_login op=fetch) và bấm một nút trên trang (javis_login op=browser). Đo RAM với 3 tab trang thật.
-- Tải một file báo cáo về, mở bằng trình xem file.
+- Tải một file báo cáo về, mở bằng trình xem file. Nhúng nó vào một ghi chú, thấy nhãn "Đang được dùng", rồi Dọn dẹp "Tất cả": file đó còn nguyên. Xoá từng file bằng X.
 - Để rảnh 10 phút rồi mở lại: tab ngủ hiện lại, phiên đã lưu vẫn còn.
 - Mở cùng lúc trên máy tính và điện thoại: giành quyền qua lại.
 
@@ -381,10 +412,10 @@ Kiểm tay trước khi báo xong (ảnh chụp thật, theo mục 0 của desig
 11. KẾ HOẠCH LÀM
 ====================================================================================================
 
-Bước 0. Bản HTML cho chủ duyệt (design-style mục 0): máy tính và điện thoại, sáng và tối. Các trạng thái: đang xem trang, dải tab, popup lưu đăng nhập, bảng tab trên điện thoại, chưa có trình duyệt, đang mở ở thiết bị khác. Dựng từ HTML đang có của Javis. Chủ duyệt xong mới code.
+Bước 0. Bản HTML cho chủ duyệt (design-style mục 0): docs/design/browser-page.html, máy tính và điện thoại, sáng và tối. Các trạng thái: đang xem trang, chế độ máy tính trên điện thoại, menu "...", popup lưu đăng nhập, lưu xong, Tệp đã tải (có hỏi lại khi xoá), Dọn dẹp, danh sách tab và đủ 6 tab, hộp thoại của trang, chưa có trình duyệt, đang mở ở thiết bị khác. Chủ duyệt xong mới code; chủ sửa gì thì sửa bản HTML trước, rồi sửa mục 4 cho khớp.
 Bước 1 (PR 1, lướt web): cdp_client.py, browser_panel.py, routes/browser.py, browser-panel.js, mục trên thanh bên, i18n, biến môi trường, test, tài liệu 38. Ra một bản để chủ thử trên VPS.
-Bước 2 (PR 2, đăng nhập và tải file): nạp và lưu phiên (5.8), các nút ở trang Cookies (4.7), lưu ngược khi tắt, tải file (5.9), sửa tài liệu 33.
-Ước lượng: khoảng 850 dòng Python, 800 dòng JS, 150 dòng CSS, 600 dòng test. Mỗi PR một mảnh changelog.d, merge theo docs/quy-uoc-dev.md.
+Bước 2 (PR 2, đăng nhập và tải file): nạp và lưu phiên (5.8), các nút ở trang Cookies (4.7), lưu ngược khi tắt, tải file, bảng Tệp đã tải, Dọn dẹp và tự dọn (4.9, 5.9), sửa tài liệu 33.
+Ước lượng: khoảng 1.050 dòng Python, 950 dòng JS, 200 dòng CSS, 750 dòng test. Mỗi PR một mảnh changelog.d, merge theo docs/quy-uoc-dev.md.
 
 ====================================================================================================
 12. SAU NÀY (CHƯA LÀM)
@@ -407,8 +438,10 @@ Rủi ro đã biết:
 - Lần đăng nhập đầu từ IP máy chủ vẫn có thể bị Facebook, Google hỏi xác minh. Xác minh xong thì về sau đỡ hơn, vì phiên sinh ra đúng IP mà AI dùng.
 - Bàn phím điện thoại rất đa dạng; thuật toán so textarea phải thử trên máy thật (mục 10).
 - RAM trên VPS 1 GB.
-Câu hỏi cần chủ chốt (đã có mặc định, chủ không trả lời thì làm theo mặc định):
-1. Thư mục file tải về trong brain: attachments/browser/<ngày>/ (mặc định) hay chỗ khác?
-2. Máy tìm kiếm mặc định: Google?
-3. Tắt sau 10 phút rảnh, tối đa 6 tab: giữ như vậy?
-4. Điện thoại mở trang ở chế độ điện thoại (mặc định) hay chế độ máy tính?
+- File tải về lớn dần trong brain nếu chủ không dọn. Bảng Tệp đã tải hiện tổng dung lượng ngay ở đầu, và công tắc tự dọn có sẵn.
+Câu hỏi đã chủ chốt ngày 2026-12-04:
+1. File tải về để trong brain, attachments/browser/<ngày>/, có chức năng xem lại và dọn, xoá khi không cần (4.9, D9).
+2. Máy tìm kiếm mặc định: Google.
+3. Tắt sau 10 phút rảnh, tối đa 6 tab để tiết kiệm.
+4. Điện thoại mở trang ở chế độ điện thoại.
+5. Làm bản HTML cho chủ xem trước khi code (mục 11, bước 0).
