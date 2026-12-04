@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.693.0] - 2026-12-04
+### Thêm mới
+- **Thẻ API tuỳ chỉnh tự học mọi lệnh của API.** Dán địa chỉ và API key là Javis tự tìm file mô tả (OpenAPI, Swagger, Postman), lưu thành bản đồ API để AI tra đúng lệnh rồi gọi. Menu của kết nối cho thấy số lệnh, key gửi tới đâu, và nút làm mới.
+- **Code mode ghi được qua API tuỳ chỉnh.** Kết nối để Toàn quyền thì một đoạn code có thể tạo, sửa, xoá qua API đó, có trần số lần ghi mỗi lượt và mỗi 10 phút.
+
 ## [0.692.0] - 2026-12-03
 ### Cải thiện
 - **Hỏi Wiki tốn ít token hơn hẳn.** Javis tìm trong `wiki/` và `sources/` bằng công cụ mới `javis_wiki` rồi chỉ đọc đúng đoạn hay đúng mục cần, thay vì đọc cả mục lục rồi nguyên từng trang. Gõ không dấu vẫn tìm ra.
