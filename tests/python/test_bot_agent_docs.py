@@ -77,18 +77,28 @@ def test_doc_tools_read_the_bot_of_the_turn_and_fail_closed_without_one(tmp_path
     r = _brain(tmp_path)
     G.xoa_cache()
     _tools, route = chatbot_doc_tools.build(r)
-    monkeypatch.setattr(chatbot_runtime, "bot_doc_files_by_id",
-                        lambda bot_id: ("sources/bang-gia.md",) if bot_id == "b1" else ())
+    partners_seen = []
 
-    def call(name, args, bot_id):
+    def files_of(bot_id, partner=""):
+        partners_seen.append(partner)
+        return ("sources/bang-gia.md",) if bot_id == "b1" else ()
+    monkeypatch.setattr(chatbot_runtime, "bot_doc_files_by_id", files_of)
+
+    def call(name, args, bot_id, partner=""):
         turn = turn_context.make("zalo_personal", chat_id="5")
         if bot_id:
             turn["bot_id"] = bot_id
+        if partner:
+            turn["bot_partner"] = partner
         tok = turn_context.bind(turn)
         try:
             return asyncio.run(route[name]["call"](args))
         finally:
             turn_context.reset(tok)
+    # A chat the owner handed to another partner reads that partner's documents.
+    partners_seen.clear()
+    assert "sources/bang-gia.md" in call("javis_docs_list", {}, "b1", partner="tu-van")
+    assert partners_seen and set(partners_seen) == {"tu-van"}
     listed = call("javis_docs_list", {}, "b1")
     assert "sources/bang-gia.md" in listed and "doi-tra" not in listed and "Daily Log" not in listed
     assert "ERROR" in call("javis_docs_read", {"path": "01 - Daily Log/2026-11-09.md"}, "b1")
