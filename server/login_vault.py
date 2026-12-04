@@ -605,7 +605,9 @@ class LoginVault:
         row = self.store.get(lid)
         if not row:
             raise VaultError(localefmt.chu("Không thấy đăng nhập này", "Sign-in not found"))
-        return self._replace(lid, self._checked(self._with_other_sites(row, cookies, sites)), [])
+        # Checked before the other sites join: no cookie for the chosen sites refuses, never empties them.
+        cookies = self._checked(cookies)
+        return self._replace(lid, self._with_other_sites(row, cookies, sites)[:MAX_COOKIES], [])
 
     @staticmethod
     def _with_other_sites(row: dict, cookies: list, sites: Optional[set]) -> list:

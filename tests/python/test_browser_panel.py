@@ -348,7 +348,40 @@ def test_each_site_gets_only_its_own_sign_in_and_saving_back_keeps_the_other_sit
     v.replace_from_cookies(two["id"], lv.from_browser([_ck("zpw", "Z3", ".zalo.me")]), {"zalo.me"})
     assert _stored(v, two["id"]) == {("SPC_EC", ".shopee.vn"): "SHOP2", ("zpw", ".zalo.me"): "Z3"}
     assert v.store.get(two["id"])["count"] == 2
+    # With no cookie of the chosen site in the browser, Update refuses: it never empties that site.
+    with pytest.raises(lv.VaultError):
+        v.replace_from_cookies(two["id"], [], {"shopee.vn"})
+    assert _stored(v, two["id"]) == {("SPC_EC", ".shopee.vn"): "SHOP2", ("zpw", ".zalo.me"): "Z3"}
     v.store.close()
+
+
+class SlowNavConn(FakeConn):
+    """Page.navigate answers only once `release` is set, like a site that is slow to respond."""
+    def __init__(self):
+        super().__init__()
+        self.release = asyncio.Event()
+
+    async def call(self, method, params=None, session=""):
+        if method == "Page.navigate":
+            await self.release.wait()
+            return {"errorText": "net::ERR_NAME_NOT_RESOLVED"}
+        return await super().call(method, params, session)
+
+
+def test_a_slow_page_load_does_not_hold_up_the_next_packets(tmp_path):
+    async def run():
+        panel, _, tab, viewer = _panel_with_fake(tmp_path)
+        conn = SlowNavConn()
+        panel._run.conn = conn
+        await asyncio.wait_for(panel.handle(viewer, {"type": "navigate", "url": "shopee.vn"}), 1)
+        await asyncio.wait_for(panel.handle(viewer, {"type": "stop"}), 1)      # Stop gets through at once
+        assert "Page.stopLoading" in [m for m, _, _ in conn.calls]
+        conn.release.set()
+        await asyncio.gather(*panel._nav_tasks)
+        return [m for m in _drain(viewer) if isinstance(m, dict) and m.get("type") == "notice"]
+    notices = asyncio.run(run())
+    assert len(notices) == 1 and "net::ERR_NAME_NOT_RESOLVED" in notices[0]["message"]
+    assert notices[0]["message"] != "net::ERR_NAME_NOT_RESOLVED"                # wrapped in a sentence
 
 
 # ---------------------------------------------------------------- downloads
