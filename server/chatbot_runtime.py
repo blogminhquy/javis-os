@@ -2785,8 +2785,15 @@ def drop_engine_files(out):
 
 
 # Random reply time (2026-12-04, `chatbot_store.reply_delay_of`): a live bot waits a random few seconds before it sends,
-# so its replies do not all land the same instant after the customer's message. Module hooks so tests need not wait.
-_reply_sleep = asyncio.sleep
+# so its replies do not all land the same instant after the customer's message. Module hooks so tests need not wait;
+# the test suite sets JAVIS_NO_REPLY_DELAY (tests/python/_paths.py) so tests that drive a live bot do not sit it out.
+
+
+async def _no_reply_sleep(seconds: float) -> None:
+    return None
+
+
+_reply_sleep = _no_reply_sleep if os.environ.get("JAVIS_NO_REPLY_DELAY") == "1" else asyncio.sleep
 _reply_pick = random.uniform
 
 

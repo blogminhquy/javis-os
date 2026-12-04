@@ -119,9 +119,13 @@ def turn(fn, text, **more):
     return asyncio.run(fn(text, dict(M, **more)))
 
 
+# The pick is pinned to the top of the range: the wait is that minus composing time, and composing a fake answer on a
+# busy CI machine can take a second, so a random pick near 3 could legitimately wait under any fixed floor.
+rt._reply_pick = lambda lo, hi: hi
 out = turn(live, "Còn hàng không em?")
+rt._reply_pick = old_pick
 check("live: the reply goes out", (out or {}).get("text") == REPLY["text"], out)
-check("live: it waited once, inside the range", len(SLEPT) == 1 and 2.5 <= SLEPT[0] <= 10, SLEPT)
+check("live: it waited once, the target minus composing", len(SLEPT) == 1 and 5 <= SLEPT[0] <= 10, SLEPT)
 
 out = turn(plain, "Còn hàng không em?", message_id="m2")
 check("a caller that did not ask (tests, previews) never waits", (out or {}).get("text") and SLEPT == [], SLEPT)
@@ -159,6 +163,9 @@ conversations.dat_che_do(cid, "ai")
 # ---- 5. wiring -----------------------------------------------------------------------------------------
 rt_src = (SERVER / "chatbot_runtime.py").read_text(encoding="utf-8")
 check("the live transports ask for the wait", "_make_answer_fn(bot_id, reply_delay=True)" in rt_src)
+check("only the test suite's flag skips the real wait (other tests drive live bots)",
+      '_reply_sleep = _no_reply_sleep if os.environ.get("JAVIS_NO_REPLY_DELAY") == "1" else asyncio.sleep' in rt_src
+      and '"JAVIS_NO_REPLY_DELAY"' not in (SERVER / "main.py").read_text(encoding="utf-8"))
 check("the wait sits before the stale-turn check (a customer writing again gets one answer)",
       rt_src.index("await _pace_reply(") < rt_src.index("if not loi_ky_thuat and dap and _luot_cu(meta):"))
 main_src = (SERVER / "main.py").read_text(encoding="utf-8")
