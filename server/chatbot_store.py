@@ -628,7 +628,8 @@ def clean_reply_delay(v: Any) -> Optional[List[int]]:
             n = float(str(x).strip())
         except ValueError:
             return None
-        if n != int(n) or not 0 <= n <= REPLY_DELAY_MAX_S:
+        # Range first: NaN and infinity fail it, so int() never sees them (it raises on both).
+        if not 0 <= n <= REPLY_DELAY_MAX_S or n != int(n):
             return None
         out.append(int(n))
     lo, hi = out[0], out[-1]

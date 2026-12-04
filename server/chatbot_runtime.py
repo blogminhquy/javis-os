@@ -2817,9 +2817,21 @@ async def _pace_reply(cfg: dict, channel: str, aid: str, chat_id: str, started: 
     return True
 
 
-def _person_took_over(cfg: dict, meta: dict, channel: str, aid: str, chat_id: str) -> bool:
-    """A person has the chat now: the owner pressed Take over, or a staff member answered from the channel's app."""
-    return conversations.che_do(channel, aid, chat_id) == "human" or staff_yielding(cfg, meta or {})
+def _person_took_over(cfg: dict, meta: dict, channel: str, aid: str, chat_id: str, since: float = 0.0) -> bool:
+    """A person has the chat now: the owner pressed Take over, or a staff member answered from the channel's app.
+    On personal Zalo the bot speaks from the owner's own account, and the owner answering from the Zalo app is noted
+    there (`zalo_personal_channel.owner_typed_after`), not as staff: a private chat the owner answered by hand after
+    `since` (time.time() when the turn began) is theirs. Groups keep their own rule: the owner talking to someone else
+    in a group does not silence the bot."""
+    if conversations.che_do(channel, aid, chat_id) == "human" or staff_yielding(cfg, meta or {}):
+        return True
+    if channel == "zalo_personal" and since and (meta or {}).get("chat_type") != "group":
+        try:
+            import zalo_personal_channel as zc
+            return zc.owner_typed_after(aid, chat_id, since)
+        except Exception:      # noqa: BLE001 - the channel module missing never blocks a reply
+            return False
+    return False
 
 
 def _make_answer_fn(bot_id: str, reply_delay: bool = False):
@@ -3099,7 +3111,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # staff member answering from the channel app) gets it without the bot speaking over them.
         if reply_delay and not loi_ky_thuat and dap.strip() and await _pace_reply(
                 cfg, kenh_luot, aid_luot, chat_id, turn_clock) and _person_took_over(
-                cfg, meta or {}, kenh_luot, aid_luot, chat_id):
+                cfg, meta or {}, kenh_luot, aid_luot, chat_id, since=turn_started):
             _rp_retract(rp_dec, "taken_over")
             chatbot_log.ghi(bot_id, {
                 "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),

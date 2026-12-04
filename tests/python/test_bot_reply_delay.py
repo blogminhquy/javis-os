@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 os.environ["JAVIS_STATE_DIR"] = tempfile.mkdtemp(prefix="javis-reply-delay-")
@@ -49,6 +50,8 @@ check("clean: the form's text, a list, its JSON and one number",
 check("clean: blank, junk, fractions, out of range, reversed and booleans are unset",
       all(c(v) is None for v in ("", None, "x", "3-61", "1.5-3", "-1-3", "10-3", "1-2-3", True, [True, 2], "[1,", [])))
 check("clean: the top of the range is allowed", c("60-60") == [60, 60] and c("0-60") == [0, 60])
+check("clean: NaN and infinity are unset, not an error", c("[1e999, 5]") is None and c([float("nan"), 5]) is None
+      and c(float("inf")) is None)
 
 bid, err = chatbot_store.create_bot({"name": "Lan", "agent_slug": "lan", "brain": "b", "muc_quyen": "suggest",
                                      "reply_delay_s": "4-9"})
@@ -159,6 +162,25 @@ check("...nor writes the reply as the bot's words",
 last = (chatbot_log.doc(bid, 1) or [{}])[-1]
 check("...and the bot log says why", last.get("bo_qua") == "taken_over_while_waiting", last)
 conversations.dat_che_do(cid, "ai")
+
+# Personal Zalo: the bot speaks from the owner's own account. The owner answering by hand from the Zalo app is noted by
+# the channel (`zalo_personal_channel._TAY`), not as staff, and that must stop the bot's reply too.
+import zalo_personal_channel as zc  # noqa: E402
+ZM = dict(M, chat_id="901", user_id="901", account_id="zc-test", platform="zalo_personal", _kenh="zalo_personal")
+ON_SLEEP.append(lambda: zc._TAY.__setitem__(("zc-test", "901"), time.time()))
+out = turn(live, "Còn size M không em?", **ZM)
+ON_SLEEP.clear()
+check("personal Zalo: the owner answering by hand during the wait drops the bot's reply",
+      (out or {}).get("im_lang") and not (out or {}).get("text") and len(SLEPT) == 1, (out, SLEPT))
+check("...and the bot log says why",
+      (chatbot_log.doc(bid, 1) or [{}])[-1].get("bo_qua") == "taken_over_while_waiting")
+GM = dict(ZM, chat_id="g-902", user_id="u-77", chat_type="group", chat_title="Nhóm khách sỉ")
+zc._TAY.__setitem__(("zc-test", "g-902"), time.time())
+check("personal Zalo group: the owner talking in the group does not silence the bot",
+      not rt._person_took_over(chatbot_store.get_bot(bid), GM, "zalo_personal", "zc-test", "g-902", since=1.0))
+zc._TAY.__setitem__(("zc-test", "901"), 5.0)
+check("personal Zalo: a hand reply from before the turn began does not count",
+      not rt._person_took_over(chatbot_store.get_bot(bid), ZM, "zalo_personal", "zc-test", "901", since=10.0))
 
 # ---- 5. wiring -----------------------------------------------------------------------------------------
 rt_src = (SERVER / "chatbot_runtime.py").read_text(encoding="utf-8")

@@ -1252,8 +1252,8 @@
     }
     // No partner yet: the Create button stays readable but dimmed, and pressing it says why (`luu`), never silent.
     function syncCreateReady() {
-      var nut = box.querySelector("#cbTien");
-      if (nut) nut.classList.toggle("is-wait", buoc === 2 && !box.querySelector("#cbAgent").value);
+      var nextButton = box.querySelector("#cbTien");
+      if (nextButton) nextButton.classList.toggle("is-wait", buoc === 2 && !box.querySelector("#cbAgent").value);
     }
     drawAgPick();
 
@@ -1749,9 +1749,20 @@
         return;
       }
       // The bot carries its partner's name (2026-12-04, no name box any more). A partner that vanished from the
-      // brain keeps the name the bot already had.
+      // brain keeps the name the bot already had. Editing a bot whose partner stays keeps its name: Zalo group tags
+      // and name calls are matched against it (zalo_bot._ten_tag, the reply judge). A new partner brings its own
+      // name, and the old one stays a call name (reply_policy.aliases) so those tags keep reaching the bot.
       var agMeta = agentOf(ag);
-      var ten = (agMeta && (agMeta.name || agMeta.slug)) || (b && b.name) || ag;
+      var partnerName = (agMeta && (agMeta.name || agMeta.slug)) || (b && b.name) || ag;
+      var keepName = !!(sua && b.name && (b.agent || {}).slug === ag);
+      var ten = keepName ? b.name : partnerName;
+      var callNames = null;
+      if (sua && b.name && !keepName) {
+        var lower = function (x) { return String(x || "").trim().toLowerCase(); };
+        var had = ((b.reply_policy || {}).aliases || []).slice();
+        if (lower(b.name) !== lower(ten) && had.length < 10 &&
+            !had.some(function (x) { return lower(x) === lower(b.name); })) callNames = had.concat([b.name]);
+      }
       // Hai lớp, cố ý: ô tick ở đây để chủ ĐỌC, và server vẫn tự chặn lần nữa nên gỡ ô này bằng devtools
       // cũng không nâng được quyền hay mở bot ra cho mọi người.
       if (mucCua(muc).can_xac_nhan && !(ack && ack.checked)) {
@@ -1779,8 +1790,8 @@
       // Both blank = the default (3 to 10); otherwise two whole numbers 0-60, the first not above the second.
       var dMin = ((box.querySelector("#cbDelayMin") || {}).value || "").trim();
       var dMax = ((box.querySelector("#cbDelayMax") || {}).value || "").trim();
-      var soGiay = function (v) { return /^\d+$/.test(v) && +v <= 60; };
-      if ((dMin || dMax) && !(soGiay(dMin) && soGiay(dMax) && +dMin <= +dMax)) return alert(window.t("cb.reply_delay_sai"));
+      var isSeconds = function (v) { return /^\d+$/.test(v) && +v <= 60; };
+      if ((dMin || dMax) && !(isSeconds(dMin) && isSeconds(dMax) && +dMin <= +dMax)) return alert(window.t("cb.reply_delay_sai"));
       var delay = dMin || dMax ? dMin + "-" + dMax : "";
       var bell = ((box.querySelector("#cbBellGap") || {}).value || "").trim();
       if (bell !== "" && !(/^\d+$/.test(bell) && +bell <= 240)) return alert(window.t("cb.bell_gap_sai"));
@@ -1814,6 +1825,7 @@
                     quiet_wait_s: quiet,
                     reply_delay_s: delay,
                     skip_labels: coZaloCaNhan() ? tagLuu() : "[]" };
+      if (callNames) chung.reply_policy = JSON.stringify({ aliases: callNames });
       if (nang.length) chung.xac_nhan_ngoai_le = "1";
       try {
         if (sua) {

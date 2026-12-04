@@ -210,7 +210,7 @@ check("thẻ bot không nhắc lại brain", !/ic\("brain"\) \+ ' ' \+ esc\(b\.b
 // sang một id trang không còn tồn tại thì rail không sáng mục nào và khung giữa trắng trơn.
 check("có nút sang trang Cộng sự để tạo trợ lý", /id="cbNewAgent"/.test(CB) && /JavisNav\.go\("workspace"\)/.test(CB));
 // 2026-12-04: the partner is chosen from a search list (face, full name, role on two lines), no native <option> any more.
-check("chọn cộng sự bằng danh sách tìm, không còn <option> cắt vai trò",
+check("the partner is picked from a search list, no <option> that cuts the role short",
   !/function optAgent\(/.test(CB) && /function drawAgResults\(/.test(CB) && /cb-ag-hit/.test(CB) &&
   /\.cb-ag-hit \.cb-nl-who small[^{]*\{[^}]*-webkit-line-clamp: 2/.test(CSS));
 check("CSS chặn select nở rộng ra khỏi form", /\.cb-form select \{[^}]*text-overflow: ellipsis/.test(CSS));
@@ -421,7 +421,7 @@ check("form KHÔNG còn ô người trực nhận chuyển tiếp và không g�
 check("thẻ bot KHÔNG còn nhãn cảnh báo 'chưa đặt người nhận' (hết chỗ để đặt)",
   !/cb\.chua_nguoi_nhan/.test(CB));
 // 0.64.85: form một cuộn, bốn phần theo đúng thứ tự, phần "bot trả lời ai" là phần nổi bật thứ hai.
-check("các phần theo đúng thứ tự: Trả lời ở, Cộng sự, Bot trả lời ai, Bot được làm gì",
+check("sections in order: Answers on, Partner, Who the bot answers, What the bot may do",
   CB.indexOf('id="cbTom"') > -1 && CB.indexOf('id="cbTom"') < CB.indexOf('secH("user-round", "cb2.s_ai")') &&
   CB.indexOf('secH("user-round", "cb2.s_ai")') < CB.indexOf('secH("users", "cb2.s_doituong")') &&
   CB.indexOf('secH("users", "cb2.s_doituong")') < CB.indexOf('secH("shield", "cb2.s_quyen")'));
@@ -483,10 +483,15 @@ check("CSS của form hai bước đã có",
   /\.cb-rc \{|\.cb-form label\.cb-rc \{/.test(CSS) && /\.cb-seg \{/.test(CSS) && /\.cb-pk \{/.test(CSS) &&
   /\.cb-mn \{/.test(CSS));
 // 2026-12-04: no name box. The bot carries its partner's name, and no partner means no bot.
-check("không còn ô tên bot: bot mang tên cộng sự",
-  !/id="cbName"/.test(CB) && /var ten = \(agMeta && \(agMeta\.name \|\| agMeta\.slug\)\) \|\| \(b && b\.name\) \|\| ag;/.test(CB) &&
+check("no bot name box: the bot carries its partner's name",
+  !/id="cbName"/.test(CB) && /var partnerName = \(agMeta && \(agMeta\.name \|\| agMeta\.slug\)\) \|\| \(b && b\.name\) \|\| ag;/.test(CB) &&
   /name: ten,/.test(CB));
-check("cộng sự không chọn sẵn, chưa chọn thì chưa tạo được bot và nói lý do ngay tại mục đó",
+// Review 2026-12-04: the name is what Zalo group tags and name calls match, so saving an edit must not rename the bot.
+check("editing with the same partner keeps the bot's name; a new partner keeps the old name as a call name",
+  /var keepName = !!\(sua && b\.name && \(b\.agent \|\| \{\}\)\.slug === ag\);/.test(CB) &&
+  /var ten = keepName \? b\.name : partnerName;/.test(CB) &&
+  /if \(callNames\) chung\.reply_policy = JSON\.stringify\(\{ aliases: callNames \}\);/.test(CB));
+check("no partner is preselected; without one the bot cannot be created and the section says why",
   /<input type="hidden" id="cbAgent" value="' \+ esc\(\(b && \(b\.agent \|\| \{\}\)\.slug\) \|\| ""\)/.test(CB) &&
   /if \(!ag\) \{[\s\S]{0,200}#cbAgNeed"\)\.hidden = false/.test(CB) && noi("cb2.ag_need", "Chọn một cộng sự") &&
   /classList\.toggle\("is-wait", buoc === 2 && !box\.querySelector\("#cbAgent"\)\.value\)/.test(CB));
