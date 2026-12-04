@@ -1425,7 +1425,8 @@
       vePk();
     };
 
-    // ---- Per-chat exceptions (0.172.0, rebuilt 2026-11-28): rows {account_id, chat_id, ten, muc_quyen, cho_giay}
+    // ---- Per-chat exceptions (0.172.0, rebuilt 2026-11-28): rows {account_id, chat_id, ten, muc_quyen, cho_giay,
+    // after_hours (only when on)}
     var excRows = ((b && b.ngoai_le) || []).map(function (e) { return Object.assign({}, e); });
     var excChats = [], excQuery = "", excSeq = 0, excTimer = null, excBusy = false, excFlash = "";
     function excKey(e) { return e.account_id + "\n" + e.chat_id; }
@@ -1452,7 +1453,9 @@
             '<label class="cb-nl-f cb-nl-f-cho"><span>' + esc(window.t("cb.ph_nl_cho")) + '</span>' +
               '<input class="cb-nl-cho" type="number" min="0" max="60" inputmode="numeric" placeholder="' +
               esc(window.t("cb.nl_cho_ph")) + '" value="' + (e.cho_giay == null ? "" : esc(String(e.cho_giay))) + '"></label>' +
-          '</div></div>';
+          '</div>' +
+          '<label class="cb-nl-hours"><input type="checkbox" class="cb-nl-after"' + (e.after_hours ? " checked" : "") + '> ' +
+            esc(window.t("cb.nl_after_hours")) + '</label></div>';
       }).join("");
       list.hidden = !excRows.length;
       list.querySelectorAll(".cb-nl-row").forEach(function (r) {
@@ -1461,6 +1464,11 @@
         r.querySelector(".cb-nl-cho").oninput = function () {
           var v = this.value.trim();
           e.cho_giay = v === "" ? null : +v;
+        };
+        // Only an ON flag is sent: the server stores `after_hours` only when true, so an untouched row stays as it was.
+        r.querySelector(".cb-nl-after").onchange = function () {
+          if (this.checked) e.after_hours = true;
+          else delete e.after_hours;
         };
         r.querySelector(".cb-nl-x").onclick = function () {
           excRows.splice(+r.dataset.i, 1);

@@ -1650,7 +1650,12 @@ def _ly_do_im(bot_cfg: dict, meta: dict, luc=None) -> str:
             and not chatbot_store.ngoai_le_cua(bot_cfg, meta)):
         return "tag_bo_qua"
     if not chatbot_store.trong_gio_truc((bot_cfg or {}).get("gio_truc"), luc):
-        return "ngoai_gio_truc"
+        # A per-chat exception marked `after_hours` keeps that one private chat answered around the clock (a team that
+        # answers customers by hand outside the bot's hours, except for a few customers the bot keeps serving). Every
+        # other chat still gets "ngoai_gio_truc", so its message keeps reaching the inbox for the staff on duty.
+        exception = chatbot_store.ngoai_le_cua(bot_cfg, meta)
+        if not (exception and exception.get("after_hours")):
+            return "ngoai_gio_truc"
     return ""
 
 

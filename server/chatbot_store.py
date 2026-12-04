@@ -430,7 +430,9 @@ def parse_ngoai_le(v: Any) -> tuple[Optional[list], str]:
 
     Each entry: {"account_id": the channel account the chat lives on, "chat_id": private chat id on that account,
     "ten": label for the owner, "muc_quyen": a level, "cho_giay": seconds the bot waits for that chat to finish
-    typing (personal Zalo only), or None for the channel default}.
+    typing (personal Zalo only), or None for the channel default, and "after_hours": True when the bot answers that
+    chat outside its active hours too}. `after_hours` is written only when on, so an entry without it (every record
+    saved before the flag existed) reads exactly as before.
 
     An entry is scoped to ONE channel account (review of #653): one bot can hold many accounts across channels,
     and a raw id saved for a personal-Zalo chat must never raise a chat that happens to carry the same string on the
@@ -476,8 +478,11 @@ def parse_ngoai_le(v: Any) -> tuple[Optional[list], str]:
                 return None, localefmt.chu(f"Thời gian chờ của ngoại lệ {cid} phải từ 0 đến {CHO_GIAY_TOI_DA} giây.",
                                            f"The wait of exception {cid} must be 0 to {CHO_GIAY_TOI_DA} seconds.")
         seen.add((aid, cid))
-        out.append({"account_id": aid, "chat_id": cid, "ten": " ".join(str(x.get("ten") or "").split())[:60],
-                    "muc_quyen": muc, "cho_giay": cho})
+        entry = {"account_id": aid, "chat_id": cid, "ten": " ".join(str(x.get("ten") or "").split())[:60],
+                 "muc_quyen": muc, "cho_giay": cho}
+        if x.get("after_hours") is True:
+            entry["after_hours"] = True
+        out.append(entry)
     return out, ""
 
 
