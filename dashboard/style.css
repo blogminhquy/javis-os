@@ -3245,6 +3245,37 @@ a.jv-wikilink { color: var(--accent); text-decoration: none; cursor: pointer;
 a.jv-wikilink:hover { border-bottom-style: solid; filter: brightness(1.12); }
 a.jv-wikilink.jv-wl-busy { opacity: .55; cursor: progress; }
 a.jv-wikilink.jv-wl-miss { color: var(--red); border-bottom-color: var(--red); }
+/* The task card under a reminder of "Mine" (chat-render.js mineCard): the same row as on the Tasks page. tasks.css is
+   loaded only with that page, so the look is repeated here. A habit's ring turns into a flame when ticked. */
+.jv-mt { display: flex; align-items: center; gap: 12px; max-width: 460px; margin: 4px 0; padding: 10px 12px;
+  border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface-2); }
+.jv-mt-ck { --s: 22px; position: relative; flex: none; width: 28px; height: 28px; display: inline-grid; place-items: center;
+  padding: 0; border: 0; border-radius: 50%; background: none; color: var(--bg); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.jv-mt-ck > * { grid-area: 1 / 1; }
+.jv-mt-ring { width: var(--s); height: var(--s); border-radius: 50%; border: 2px solid var(--text3); box-sizing: border-box;
+  transition: border-color .15s, background .15s, transform .12s; }
+.jv-mt-ck:hover .jv-mt-ring { border-color: var(--accent); background: var(--accent-wash, rgba(255,122,60,.12)); }
+.jv-mt-ck:active .jv-mt-ring { transform: scale(.86); }
+.jv-mt-ck[aria-busy="true"] { opacity: .55; cursor: progress; }
+.jv-mt-ck .ic, .jv-mt-ck .jv-mt-flame { visibility: hidden; }
+.jv-mt-ck .ic { width: 14px; height: 14px; stroke-width: 3; }
+.jv-mt-flame { width: 28px; height: 28px; fill: #f97316; }
+.jv-mt.k-h .jv-mt-ck:hover .jv-mt-ring { border-color: #f97316; background: rgba(249,115,22,.1); }
+.jv-mt.on .jv-mt-ck .ic, .jv-mt.on .jv-mt-flame { visibility: visible; }
+.jv-mt.on.k-t .jv-mt-ring { background: var(--green); border-color: var(--green); }
+.jv-mt.on.k-h .jv-mt-ring { visibility: hidden; }
+.jv-mt-ic { flex: none; width: 28px; display: inline-grid; place-items: center; color: var(--accent); }
+.jv-mt-ic .ic { width: 20px; height: 20px; }
+a.jv-mt-ti { flex: 1; min-width: 0; color: var(--text); font-weight: 600; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.jv-mt-ti:hover { color: var(--accent); }
+.jv-mt.on.k-t a.jv-mt-ti { color: var(--text3); text-decoration: line-through; }
+a.jv-mt-open { flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--text3); }
+a.jv-mt-open:hover { background: var(--surface-3); color: var(--accent); }
+a.jv-mt-open .ic { width: 17px; height: 17px; }
+@media (prefers-reduced-motion: no-preference) {
+  .jv-mt.on .jv-mt-flame { animation: jvMtPop .3s cubic-bezier(.3,1.6,.5,1) both; }
+}
+@keyframes jvMtPop { from { transform: scale(.4); } to { transform: scale(1); } }
 a.jv-fcode { text-decoration: none; }
 a.jv-flocal:not(.jv-fcode) { cursor: pointer; }
 a.jv-fcode code { cursor: pointer; transition: color .12s; }
