@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.694.0] - 2026-12-04
+### Thêm mới
+- **Bot trả lời sau vài giây ngẫu nhiên.** Mặc định chờ 3-10 giây, có hiện "đang soạn tin", trông giống người thật hơn và ít bị nền tảng nghi là bot. Mỗi bot chỉnh được khoảng này ở mục "Thời gian phản hồi ngẫu nhiên"; để 0 đến 0 là trả lời ngay.
+- **Đang chờ mà bạn nhận cuộc chat thì bot không gửi nữa.** Chuyển cuộc chat sang "Tôi trả lời", hoặc nhân viên trả lời trong lúc bot chờ, thì câu của bot được bỏ đi.
+### Cải thiện
+- **Form bot: mục "Cộng sự" thay cho "Bot là ai".** Bỏ ô nhập tên, bot mới mang tên cộng sự (sửa bot cũ thì tên giữ nguyên; đổi sang cộng sự khác thì tên cũ vẫn là tên gọi, khách tag tên cũ bot vẫn nghe). Chọn cộng sự bằng ô tìm (gõ không dấu cũng được), cộng sự đã chọn hiện thành thẻ có ảnh đại diện. Chưa chọn cộng sự thì chưa tạo được bot.
+- **Khối "Trả lời ở" gọn hơn.** Mỗi tài khoản là một thẻ có logo, tên và kênh, kèm số tài khoản và nút Đổi ở đầu mục.
+
 ## [0.693.1] - 2026-12-04
 ### Sửa lỗi
 - **Làm mới bản đồ API bỏ đúng dấu "bị cắt bớt".** File mô tả đọc lại đầy đủ thì thẻ không còn báo bản đồ bị cắt từ lần đọc trước.
