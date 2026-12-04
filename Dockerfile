@@ -119,6 +119,13 @@ COPY . .
 # build on a syntax error, and tests/python/test_image_bytecode.py fails when the step goes missing.
 RUN python -m compileall -q server
 
+# ffmpeg gate (docker/ffmpeg-gate.sh): `ffmpeg` on PATH resolves to this wrapper, which runs the real /usr/bin/ffmpeg
+# at low priority, first in line for the out-of-memory killer, and lets at most JAVIS_FFMPEG_MAX (2) video encodes run
+# at once. 2026-12-04: one chat started five renders at once next to another chat's encode, filled the 8 GB of a VPS
+# without swap, and the server and SSH stopped answering until a reboot. tests/python/test_ffmpeg_gate.py.
+RUN install -m 0755 docker/ffmpeg-gate.sh /usr/local/bin/ffmpeg \
+    && [ "$(command -v ffmpeg)" = /usr/local/bin/ffmpeg ] && ffmpeg -version >/dev/null
+
 # Non-root runtime user. Code stays root-owned + read-only; state on volumes.
 RUN useradd -u 10001 -m -d /home/javis javis \
     && mkdir -p /data/state /data/vault /brains /home/javis/.claude /home/javis/.codex \
