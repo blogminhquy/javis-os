@@ -662,7 +662,8 @@ class BrowserPanel:
         while time.monotonic() < deadline:
             code = proc.poll()
             if code is not None:
-                raise CdpError(f"the browser exited while starting (code {code})")
+                raise CdpError(localefmt.chu(f"trình duyệt tự tắt khi đang bật, mã {code}",
+                                             f"the browser exited while starting, code {code}"))
             try:
                 lines = (await asyncio.to_thread(f.read_text, "ascii")).split()
                 if len(lines) >= 2:
@@ -670,7 +671,9 @@ class BrowserPanel:
             except (OSError, ValueError):
                 pass
             await asyncio.sleep(0.1)
-        raise CdpError(f"no DevTools port after {DEVTOOLS_WAIT_S} s")
+        raise CdpError(localefmt.chu(
+            f"sau {DEVTOOLS_WAIT_S} giây trình duyệt vẫn chưa mở cổng DevTools, có thể trình diệt virus đang giữ nó",
+            f"no DevTools port after {DEVTOOLS_WAIT_S} s, an antivirus may be holding the browser"))
 
     @staticmethod
     def _kill(proc: subprocess.Popen) -> None:

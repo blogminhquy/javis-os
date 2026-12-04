@@ -23,6 +23,7 @@ from starlette.websockets import WebSocketDisconnect
 
 import browser_downloads as bd
 import browser_panel as bp
+import localefmt
 import login_vault as lv
 from routes import browser as rb
 
@@ -419,7 +420,7 @@ def test_on_windows_the_browser_sits_in_a_job_that_dies_with_javis(tmp_path, mon
 def test_on_windows_a_start_that_fails_before_devtools_is_worded_and_cleaned_up(tmp_path, monkeypatch):
     """Windows waits for DevToolsActivePort by the clock (a cold first start took over ten seconds on a CI runner).
     A browser that exits first, or never writes the port, ends as a worded start_failed with its stderr, the job
-    closed and its folders gone, never as a bare CdpError."""
+    closed and its folders gone, never as a bare CdpError, and the cause itself is in the owner's language."""
     import winproc
     closed = []
     monkeypatch.setattr(bp, "_windows", lambda: True)
@@ -432,7 +433,9 @@ def test_on_windows_a_start_that_fails_before_devtools_is_worded_and_cleaned_up(
         def poll(self):
             return None
 
-    for proc_cls, wait_s, words in ((_FakeProc, 30, "exited while starting"), (_Running, 0.3, "no DevTools port")):
+    cases = ((_FakeProc, 30, "en", "exited while starting"), (_Running, 0.3, "en", "no DevTools port"),
+             (_FakeProc, 30, "vi", "tự tắt khi đang bật"), (_Running, 0.3, "vi", "chưa mở cổng DevTools"))
+    for proc_cls, wait_s, lang, words in cases:
         made = []
 
         def popen(argv, _cls=proc_cls, **kw):
@@ -444,8 +447,12 @@ def test_on_windows_a_start_that_fails_before_devtools_is_worded_and_cleaned_up(
         monkeypatch.setattr(bp, "DEVTOOLS_WAIT_S", wait_s)
         closed.clear()
         t0 = time.monotonic()
-        with pytest.raises(bp.PanelError) as err:
-            asyncio.run(panel._launch("/opt/chrome/chrome", "test"))
+        tok = localefmt.dat_ngon_ngu_yeu_cau(lang)
+        try:
+            with pytest.raises(bp.PanelError) as err:
+                asyncio.run(panel._launch("/opt/chrome/chrome", "test"))
+        finally:
+            localefmt.bo_ngon_ngu_yeu_cau(tok)
         assert err.value.code == "start_failed" and words in str(err.value), str(err.value)
         assert "GPU process isn't usable" in str(err.value)
         assert closed == ["JOB"] and time.monotonic() - t0 < 5
