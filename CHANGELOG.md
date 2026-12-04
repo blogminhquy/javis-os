@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.697.1] - 2026-12-04
+### Cải thiện
+- **Nhắc việc và thói quen kèm thẻ việc ngay trong khung chat.** Thẻ giống dòng trên trang Nhiệm vụ: ô tròn để tick xong, tên việc và nút mở sang Nhiệm vụ.
+- **Tick là xong luôn, không cần chuyển trang.** Thói quen tick xong hiện ngọn lửa, việc thường hiện dấu tick xanh, bấm lại để bỏ. Lịch hẹn có biểu tượng lịch, không có ô tick. Telegram và Zalo vẫn nhận câu nhắc gọn như cũ.
+
 ## [0.697.0] - 2026-12-04
 ### Thêm mới
 - **Nhắc việc và thói quen có nút "Đánh dấu xong" ngay trong khung chat.** Bấm một lần là việc được tích xong cho hôm nay, không cần mở trang Nhiệm vụ.
