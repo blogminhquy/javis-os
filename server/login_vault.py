@@ -607,7 +607,13 @@ class LoginVault:
             raise VaultError(localefmt.chu("Không thấy đăng nhập này", "Sign-in not found"))
         # Checked before the other sites join: no cookie for the chosen sites refuses, never empties them.
         cookies = self._checked(cookies)
-        return self._replace(lid, self._with_other_sites(row, cookies, sites)[:MAX_COOKIES], [])
+        merged = self._with_other_sites(row, cookies, sites)
+        if len(merged) > MAX_COOKIES:
+            # The other sites' cookies are not the owner's to untick here: refuse rather than drop some of them.
+            raise VaultError(localefmt.chu(
+                f"Gộp với các trang khác của đăng nhập này thì quá {MAX_COOKIES} cookie. Lưu thành đăng nhập mới.",
+                f"With this sign-in's other sites that is over {MAX_COOKIES} cookies. Save it as a new sign-in."))
+        return self._replace(lid, merged, [])
 
     @staticmethod
     def _with_other_sites(row: dict, cookies: list, sites: Optional[set]) -> list:
@@ -650,16 +656,24 @@ class LoginVault:
     def release_browser(self, lid: str) -> None:
         self.store.update(lid, browser_at=0)
 
-    def save_browser_cookies(self, lid: str, cookies: list, sites: Optional[set] = None) -> None:
+    def save_browser_cookies(self, lid: str, cookies: list, sites: Optional[set] = None) -> bool:
         """Keep what the browser holds after a signed-in page load: sites renew their session cookies as they are
         used, and the copy here would otherwise expire sooner than the one in the browser. With `sites` (the Browser
-        page), the browser's copy replaces only those sites' cookies and the sign-in keeps its other sites."""
+        page), the browser's copy replaces only those sites' cookies and the sign-in keeps its other sites; when
+        that would pass MAX_COOKIES nothing is written, since the stored copy still works and cutting would drop
+        cookies of another site. True when written."""
         row = self.store.get(lid)
         if not row or not cookies:
-            return
-        cookies = self._with_other_sites(row, cookies, sites)[:MAX_COOKIES]
+            return False
+        if sites is None:
+            cookies = list(cookies)[:MAX_COOKIES]
+        else:
+            cookies = self._with_other_sites(row, cookies, sites)
+            if len(cookies) > MAX_COOKIES:
+                return False
         self.store.update(lid, cookies_enc=_encrypt(cookies), count=len(cookies),
                           domains=json.dumps(domains_of(cookies)), expires_at=last_expiry(cookies))
+        return True
 
     @staticmethod
     def _test_url(test_url: str, cookies: list) -> str:

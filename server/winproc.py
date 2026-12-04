@@ -85,3 +85,81 @@ def kill_tree(pid: int) -> bool:
     except Exception:
         pass
     return False
+
+
+# ---- Job object: a child that dies with this process (Windows) ----
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+
+
+def _kernel32():
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k.SetInformationJobObject.restype = wintypes.BOOL
+    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k.AssignProcessToJobObject.restype = wintypes.BOOL
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    k.CloseHandle.restype = wintypes.BOOL
+    return k
+
+
+def job_kill_on_close(proc) -> "object | None":
+    """Windows: put `proc` (a subprocess.Popen) in a new Job object set to kill every process in it when the job's
+    last handle closes. That handle lives in THIS process, so the child and everything it starts later go with it
+    when this process ends, even by a crash or a kill from Task Manager, where no shutdown hook runs.
+
+    Returns the job handle: keep it for as long as the child should live, then pass it to close_job(). None off
+    Windows, or when Windows refuses; the caller then works as before, so a failure here never stops the child.
+    A process the child started before this call stays outside the job: call it right after Popen."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+
+        class _Basic(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", ctypes.c_uint32), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", ctypes.c_uint32),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", ctypes.c_uint32),
+                        ("SchedulingClass", ctypes.c_uint32)]
+
+        class _Io(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_uint64) for n in ("ReadOperationCount", "WriteOperationCount",
+                                                       "OtherOperationCount", "ReadTransferCount",
+                                                       "WriteTransferCount", "OtherTransferCount")]
+
+        class _Extended(ctypes.Structure):
+            _fields_ = [("BasicLimitInformation", _Basic), ("IoInfo", _Io), ("ProcessMemoryLimit", ctypes.c_size_t),
+                        ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        k = _kernel32()
+        job = k.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        info = _Extended()
+        info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        ok = k.SetInformationJobObject(job, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
+                                       ctypes.sizeof(info))
+        # Popen keeps the process handle in _handle (Windows only); a pid would need OpenProcess and could be reused.
+        ok = ok and k.AssignProcessToJobObject(job, int(proc._handle))  # noqa: SLF001
+        if not ok:
+            k.CloseHandle(job)
+            return None
+        return job
+    except Exception:
+        return None
+
+
+def close_job(job) -> None:
+    """Close a handle from job_kill_on_close(). The last handle closing kills whatever is still in the job."""
+    if not job or os.name != "nt":
+        return
+    try:
+        _kernel32().CloseHandle(job)
+    except Exception:
+        pass

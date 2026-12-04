@@ -355,6 +355,76 @@ def test_each_site_gets_only_its_own_sign_in_and_saving_back_keeps_the_other_sit
     v.store.close()
 
 
+def test_a_merge_over_the_cookie_limit_never_drops_another_sites_cookies(tmp_path):
+    """A sign-in close to the limit: Update refuses with a clear reason, and the save on stop keeps the stored copy,
+    rather than cutting cookies of a site the owner did not choose."""
+    v = _vault(tmp_path)
+    big = [_ck(f"c{i}", "v", ".big.vn") for i in range(lv.MAX_COOKIES - 10)]
+    lg = v.create_from_cookies("Big", lv.from_browser(big + [_ck("sid", "OLD", ".shopee.vn")]))
+    before = _stored(v, lg["id"])
+    fresh = lv.from_browser([_ck(f"s{i}", "NEW", ".shopee.vn") for i in range(20)])
+    with pytest.raises(lv.VaultError) as err:
+        v.replace_from_cookies(lg["id"], fresh, {"shopee.vn"})
+    assert str(lv.MAX_COOKIES) in str(err.value)
+    assert v.save_browser_cookies(lg["id"], fresh, {"shopee.vn"}) is False
+    assert _stored(v, lg["id"]) == before
+    assert v.save_browser_cookies(lg["id"], fresh[:5], {"shopee.vn"}) is True      # under the limit: saved
+    after = _stored(v, lg["id"])
+    assert len(after) == lv.MAX_COOKIES - 5 and after[("s0", ".shopee.vn")] == "NEW"
+    assert ("sid", ".shopee.vn") not in after and after[("c0", ".big.vn")] == "v"
+    v.store.close()
+
+
+class _FakeProc:
+    pid = 4242
+
+    def __init__(self, argv, **kw):
+        self.argv, self.kw = argv, kw
+
+    def wait(self, timeout=None):
+        return 0
+
+    def poll(self):
+        return 0
+
+
+def test_on_windows_the_browser_sits_in_a_job_that_dies_with_javis(tmp_path, monkeypatch):
+    """Windows has no DevTools pipe to close when Javis crashes, so the browser goes in a Job object, and every way
+    the browser stops (a failed start, a normal stop) closes that job."""
+    import winproc
+    started, closed = [], []
+    monkeypatch.setattr(bp, "_windows", lambda: True)
+    monkeypatch.setattr(bp.subprocess, "Popen", lambda argv, **kw: started.append(_FakeProc(argv, **kw)) or started[-1])
+    monkeypatch.setattr(winproc, "job_kill_on_close", lambda proc: ("JOB", proc))
+    monkeypatch.setattr(winproc, "close_job", lambda job: closed.append(job))
+    monkeypatch.setattr(bp.BrowserPanel, "_kill", staticmethod(lambda proc: None))
+    panel = bp.BrowserPanel(bp.PanelDeps(state_dir=lambda: tmp_path, javis_port=lambda: 8765))
+    proc, profile, downloads, fds, job = panel._spawn("/opt/chrome/chrome")
+    assert fds is None and job == ("JOB", proc) and "--remote-debugging-port=0" in proc.argv
+    assert proc.kw["creationflags"] & winproc.CREATE_NEW_PROCESS_GROUP
+    panel._discard(proc, profile, downloads, job)                     # a start that failed
+    assert closed == [job] and not profile.exists() and not downloads.exists()
+
+    class _Conn:
+        async def close(self):
+            pass
+    _, profile, downloads, _, job = panel._spawn("/opt/chrome/chrome")
+    run = bp._Run(proc=started[-1], conn=_Conn(), context="ctx", profile=profile, download_dir=downloads,
+                  kind="test", agents={}, job=job)
+    panel._run = run
+    asyncio.run(panel._teardown(run))                                 # a normal stop
+    assert closed[-1] == job and panel._run is None and not profile.exists()
+
+
+def test_the_job_helpers_do_nothing_off_windows():
+    import winproc
+    if os.name == "nt":
+        pytest.skip("test_winproc_job.py runs the real job on Windows")
+    assert winproc.job_kill_on_close(object()) is None
+    winproc.close_job(None)
+    winproc.close_job(12345)
+
+
 class SlowNavConn(FakeConn):
     """Page.navigate answers only once `release` is set, like a site that is slow to respond."""
     def __init__(self):

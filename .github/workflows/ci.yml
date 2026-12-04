@@ -195,6 +195,12 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python tests/python/test_accept_guard.py
 
+      # The Browser page holds Chromium in a Job object on Windows so a crashed Javis takes it along (winproc.py).
+      - name: A Windows job object kills the child and what it started
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tests/python/test_winproc_job.py
+
       - name: Start the server and wait for /health
         env:
           PYTHONIOENCODING: utf-8
