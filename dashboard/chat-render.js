@@ -971,6 +971,15 @@
       // Link to one Inbox conversation: "#ht=<id>". A report about a customer carries it so the owner opens that chat in one tap.
       var ht = /^#ht=([1-9][0-9]{0,11})$/.exec(href);
       if (ht) return put('<a class="jv-ht" href="#ht=' + ht[1] + '" data-ht="' + ht[1] + '">' + chuLink(t) + "</a>");
+      // Link to one item of the Tasks page: "#task=<k|m|r>:<id>" (console.js openTaskLink). A reminder of "Mine" carries it.
+      var tk = /^#task=([kmr]:[\w.-]{1,80})$/.exec(href);
+      if (tk) return put('<a class="jv-task" href="#task=' + esc(tk[1]) + '" data-task="' + esc(tk[1]) + '">' + chuLink(t) + "</a>");
+      // "#mtdone=<id>@<YYYY-MM-DD>@<brain, URL-encoded>": mark one of the owner's own tasks done for that day, straight
+      // from its reminder (server/my_tasks.py chat_links). Same call as the tick box on the Tasks page; the owner's click
+      // is what does it, and a task can be unticked there again.
+      var md = /^#mtdone=([\w.-]{1,80})@(\d{4}-\d{2}-\d{2})@([\w%.~-]{1,400})$/.exec(href);
+      if (md) return put('<a class="jv-mtdone" href="#" role="button" data-id="' + esc(md[1]) + '" data-date="' + md[2]
+        + '" data-brain="' + esc(md[3]) + '">' + chuLink(t) + "</a>");
       if (/^(https?:|mailto:)/i.test(href)) return put('<a href="' + esc(href) + '" title="' + esc(href) + '" target="_blank" rel="noopener">' + chuLink(t) + "</a>");
       // URL that thi GIU nguyen ma hoa (do la duong dan mang); chi duong dan trong vault moi go
       // ra, vi no se di thang toi ten file tren dia. Xem decodeVaultPath.
@@ -1892,6 +1901,25 @@
       var li = cb.closest("li"); if (li) li.classList.toggle("task-done", cb.checked);
       try { wys.dispatchEvent(new CustomEvent("jv-task-toggle", { bubbles: true })); } catch (err) {}
     });
+    // POST /my-tasks/check for a "Mark done" link, then the link becomes a plain "Done" mark. Pressed twice is harmless:
+    // ticking a day already ticked keeps it ticked.
+    function markMineDone(a) {
+      if (a.getAttribute("aria-disabled") === "true") return;
+      a.setAttribute("aria-disabled", "true");
+      var brain = a.getAttribute("data-brain") || "brain";
+      try { brain = decodeURIComponent(brain); } catch (err) {}
+      var fail = function () { a.removeAttribute("aria-disabled"); a.title = tw("crender.mine_done_fail"); };
+      fetch("/my-tasks/check", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brain: brain, id: a.getAttribute("data-id"), date: a.getAttribute("data-date") }) })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return r.ok && j && j.ok; }); })
+        .then(function (ok) {
+          if (!ok) return fail();
+          var done = document.createElement("span");
+          done.className = "jv-mtdone-ok";
+          done.textContent = "\u2713 " + tw("crender.mine_done");
+          a.replaceWith(done);
+        }, fail);
+    }
     document.addEventListener("click", function (e) {
       // Link toi mot cong su (#cs=...): mo trang Cong su dung tro ly / quy trinh, va dung cuoc
       // hoi thoai da chay viec do. Bat TRUOC cac nhanh khac vi no khong phai link vault.
@@ -1909,6 +1937,21 @@
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button > 0) return;
         e.preventDefault();
         if (typeof window.JavisOpenConv === "function") window.JavisOpenConv(parseInt(hl.getAttribute("data-ht"), 10));
+        return;
+      }
+      // Link to one item of the Tasks page (#task=...): open it there, also when the same link is pressed again.
+      var tl = e.target.closest ? e.target.closest("a.jv-task") : null;
+      if (tl && tl.getAttribute("data-task")) {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button > 0) return;
+        e.preventDefault();
+        if (typeof window.JavisOpenTask === "function") window.JavisOpenTask(tl.getAttribute("data-task"));
+        return;
+      }
+      // "Mark done" under a reminder of "Mine" (#mtdone=...): tick it for that day without leaving the chat.
+      var dl = e.target.closest ? e.target.closest("a.jv-mtdone") : null;
+      if (dl) {
+        e.preventDefault();
+        markMineDone(dl);
         return;
       }
       // Wikilink [[..]]: bam la DI CHUYEN toi note dich - chay CA trong ban render dang sua (ne-wys/.jvfe-modal),

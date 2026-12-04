@@ -559,6 +559,7 @@
   }
   if (typeof window !== "undefined") window.JavisOpenCongSu = moCongSu;
   if (typeof window !== "undefined") window.JavisOpenConv = openConvLink;
+  if (typeof window !== "undefined") window.JavisOpenTask = openTaskLink;
   // Mở note trong editor cây từ đường dẫn TƯƠNG ĐỐI GỐC BRAIN (như openNodePopup). Người gọi: click node
   // đồ thị (app.js onGraphNodeClick) VÀ wikilink [[..]] trong chat-render.js - đều truyền MỘT chuỗi path.
   // ĐỪNG gán đè hàm này bằng openNote thô: mất bước suy tên/đuôi file → note .md rơi nhánh "hãy tải về"

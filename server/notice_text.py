@@ -104,8 +104,15 @@ def is_narration(line: str) -> bool:
     return bool(_NARRATION.match(clean_line(line)))
 
 
+# A line made only of in-app links ("[Mark done](#mtdone=...) · [Open in Tasks](#task=...)", my_tasks.chat_links) is a
+# row of buttons under a notice, not something it reports: never a headline, the bell's second line or the push body.
+_LINK_ROW_RE = re.compile(r"^(?:\s*\[[^\]]+\]\(#[^)\s]+\)\s*[·|,]?)+\s*$")
+
+
 def _lines(text: str):
     for raw in str(text or "").splitlines():
+        if _LINK_ROW_RE.match(raw):
+            continue
         s = clean_line(raw)
         if s and not s.startswith("<!--") and not s.startswith("[🔊"):
             yield s
