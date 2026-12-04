@@ -8267,8 +8267,74 @@ async def connect_add(request: Request):
         mcp_store.update_connection(cid, {"label": val["label"]})
     mcp_hub.invalidate_cache()
     _write_codex_profile()
+    if _api_gateway_connector(cid):
+        # A custom API connection reads its API's own description in the background (api_map.py): the card answers
+        # now, and the account menu shows the endpoint count once the map is in.
+        import api_map
+        _track_shadow_task(api_map.import_for_connection(cid, new=True))
     c = mcp_store.get_connection(cid) or {}
     return {"ok": True, "id": cid, "label": c.get("label"), "tools": val.get("tools", 0)}
+
+
+# Connection ids whose API map is being refreshed now: one refresh at a time per connection.
+_API_MAP_REFRESHING: set = set()
+
+
+def _api_gateway_connector(conn_id) -> bool:
+    """Is this connection made with the custom API card (catalog `internal` http_api), so it has an API map?"""
+    conn = mcp_store.get_connection(str(conn_id or "").strip())
+    return bool(conn) and mcp_catalog.is_api_gateway(mcp_catalog.get(conn.get("connector_id")))
+
+
+def _api_map_after_update(cid: str, before: dict) -> None:
+    """A custom API connection got a new base URL or docs link: read the description again. On another host it is a
+    new API, so the key format inferred for the old one stops applying now and the import may infer a new one."""
+    import api_map
+    import http_api_mcp
+    after = mcp_store.connection_secrets(cid) or {}
+
+    def same(k):
+        return str((before or {}).get(k) or "").strip() == str(after.get(k) or "").strip()
+
+    if same("base_url") and same("docs_url"):
+        return
+    new_host = http_api_mcp._base(before or {})[1] != http_api_mcp._base(after)[1]
+    if new_host:
+        api_map.stop_applying(cid)
+    _track_shadow_task(api_map.import_for_connection(cid, new=new_host))
+
+
+def _not_api_gateway() -> dict:
+    return {"ok": False, "error": localefmt.chu("Kết nối này không phải thẻ API tuỳ chỉnh.",
+                                                "This connection is not a custom API connection.")}
+
+
+@app.get("/connect/api-map")
+async def connect_api_map(id: str = ""):
+    """The API map's status for the account menu: endpoint count, verified count, host the key goes to, key format
+    hint. Never a secret (api_map.status holds none)."""
+    import api_map
+    if not _api_gateway_connector(id):
+        return _not_api_gateway()
+    return {"ok": True, **await asyncio.to_thread(api_map.status, id.strip())}
+
+
+@app.post("/connect/api-map/refresh")
+async def connect_api_map_refresh(request: Request):
+    """Read the API's description again. On an existing connection the inferred key format stays a hint."""
+    import api_map
+    data = await request.json()
+    cid = str(data.get("id") or "").strip()
+    if not _api_gateway_connector(cid):
+        return _not_api_gateway()
+    if cid in _API_MAP_REFRESHING:
+        return {"ok": False, "busy": True, "error": localefmt.chu("Đang làm mới bản đồ API của kết nối này.",
+                                                                  "This connection's API map is being refreshed.")}
+    _API_MAP_REFRESHING.add(cid)
+    try:
+        return await api_map.import_for_connection(cid, new=False)
+    finally:
+        _API_MAP_REFRESHING.discard(cid)
 
 
 @app.post("/connect/test")
@@ -8365,8 +8431,13 @@ async def connect_update(request: Request):
         own = mcp_store.get_connection(data.get("id")) or {}
         data = dict(data, fields=mcp_store.reuse_client_fields(
             mcp_catalog.get(own.get("connector_id")), data.get("fields") or {}, reuse_from))
+    cid = str(data.get("id") or "").strip()
+    gateway = _api_gateway_connector(cid)
+    before = (mcp_store.connection_secrets(cid) or {}) if gateway else {}
     ok = mcp_store.update_connection(data.get("id"), data)
     mcp_hub.invalidate_cache()
+    if ok and gateway:
+        _api_map_after_update(cid, before)
     return {"ok": ok}
 
 

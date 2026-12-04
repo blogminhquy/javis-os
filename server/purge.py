@@ -164,6 +164,13 @@ def plan_connection(cid: str) -> dict:
                                           "bằng key này trước.",
                                           "Google shows this key only once. To keep it, connect another Google "
                                           "service with it first.")})
+    try:
+        import api_map
+        map_ops = api_map.operation_count(cid)
+    except Exception:
+        map_ops = None
+    if map_ops is not None:
+        muc.append({"kind": "api_map", "label": localefmt.chu("Bản đồ API đã lưu", "Saved API map"), "n": map_ops})
     if conn.get("secrets"):
         muc.append({"kind": "secrets", "label": localefmt.chu("Khoá hoặc mật khẩu đã mã hoá", "Encrypted keys or passwords"),
                     "n": len(conn.get("secrets") or {})})
@@ -269,6 +276,7 @@ async def purge_connection(cid: str, *, mode: str = "trash", purge_audit: bool =
         ("health", lambda: connect_health.forget(cid)),
         ("rate", lambda: mcp_hub.forget_rate(cid)),
         ("registry", lambda: capability_registry.get_registry().drop_connection(cid)),
+        ("api_map", lambda: _drop_api_map(cid)),
         # delete_connection tự lo connector-files/<cid>-* và cred dir; gọi SAU khi đã chụp.
         ("store", lambda: mcp_store.delete_connection(cid)),
     ):
@@ -293,6 +301,12 @@ async def purge_connection(cid: str, *, mode: str = "trash", purge_audit: bool =
         print(f"[purge] invalidate: {e}", file=sys.stderr)
 
     return bao_cao
+
+
+def _drop_api_map(cid: str) -> bool:
+    """The connection's saved API map (api_map.py). It holds no secret, but it is the connection's own data."""
+    import api_map
+    return api_map.delete(cid)
 
 
 def gc_trash(days: int = TRASH_DAYS) -> int:

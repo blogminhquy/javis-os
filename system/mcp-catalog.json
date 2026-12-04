@@ -828,7 +828,7 @@
           },
           {
             "key": "docs_url",
-            "label": "Link tài liệu API (tuỳ chọn, để Javis tự đọc)",
+            "label": "Link tài liệu hoặc file OpenAPI/Postman (tuỳ chọn, để Javis tự đọc)",
             "placeholder": "Ví dụ: https://docs.ten-dich-vu.com/api",
             "optional": true
           },
@@ -840,7 +840,7 @@
             "optional": true
           }
         ],
-        "guide": "1. Mở trang tài liệu API của dịch vụ, tìm địa chỉ gốc (base URL) và tạo một API key.\n2. Xem tài liệu nói key gửi kiểu nào. Phổ biến nhất là header Authorization: Bearer, khi đó để trống ô Cách gửi key.\nDịch vụ dùng header khác thì ghi dạng X-API-Key: {key}; dùng tham số trên đường dẫn thì ghi ?api_key={key}.\nKey dạng tên:mật khẩu với Authorization: Basic {key} được Javis tự mã hoá.\n3. Dán link tài liệu và vài dòng ghi chú (endpoint hay dùng) để Javis gọi đúng ngay từ đầu.\n\nMỗi dịch vụ là một kết nối riêng. Key chỉ được gửi tới đúng máy chủ của địa chỉ gốc. Địa chỉ http:// chỉ dùng được cho máy trong mạng nội bộ."
+        "guide": "1. Mở trang tài liệu API của dịch vụ, tìm địa chỉ gốc (base URL) và tạo một API key.\n2. Xem tài liệu nói key gửi kiểu nào. Phổ biến nhất là header Authorization: Bearer, khi đó để trống ô Cách gửi key.\nDịch vụ dùng header khác thì ghi dạng X-API-Key: {key}; dùng tham số trên đường dẫn thì ghi ?api_key={key}.\nKey dạng tên:mật khẩu với Authorization: Basic {key} được Javis tự mã hoá.\n3. Dán link tài liệu và vài dòng ghi chú (endpoint hay dùng) để Javis gọi đúng ngay từ đầu.\nCó file OpenAPI, Swagger hoặc Postman thì Javis tự biết mọi lệnh và cách gửi key.\n\nMỗi dịch vụ là một kết nối riêng. Key chỉ được gửi tới đúng máy chủ của địa chỉ gốc. Địa chỉ http:// chỉ dùng được cho máy trong mạng nội bộ."
       },
       "validate": {
         "tool": "api_request",
@@ -863,6 +863,11 @@
           ],
           "else": "danger"
         }
+      },
+      "tool_meta": {
+        "read": [
+          "api_search"
+        ]
       },
       "default_perm": "readonly",
       "risk": "Mức Chỉ đọc (mặc định) chỉ cho Javis gọi GET, tức chỉ xem dữ liệu.\n\nMức Toàn quyền cho Javis gọi POST, PUT, PATCH, DELETE: tạo đơn, sửa, xoá, gửi tin thật trên dịch vụ đó, có thể không hoàn tác được.\nGhi nháp không mở được các lệnh này vì Javis không biết một API lạ ghi ra sao.\n\nAPI key có toàn quyền như chính tài khoản đã tạo nó: nên tạo key riêng cho Javis, giới hạn quyền ngay ở dịch vụ nếu dịch vụ cho phép."

@@ -195,6 +195,13 @@ def key_family(con):
     return "google" if str((c.get("auth") or {}).get("provider") or "").strip() == "google" else ""
 
 
+def is_api_gateway(connector) -> bool:
+    """The built-in custom API card (http_api_mcp.py), which has an API map and lets scripts write. A Store pack may
+    not use transport internal (packs._TRANSPORT_CAM), so one that copies the `internal` field is not it."""
+    return (isinstance(connector, dict) and connector.get("internal") == "http_api"
+            and connector.get("transport") == "internal")
+
+
 def public_catalog():
     """Bản cho UI - đủ vẽ kho + form đăng nhập, không lộ chi tiết nội bộ (validate/arg_rules)."""
     out = []
@@ -251,6 +258,8 @@ def public_catalog():
             # A card another card replaces (2026-11-27, the Google cards -> google-workspace-official): the Connections
             # page stops offering it for new connections; connections already made still show and keep running.
             "replaced_by": str(c.get("replaced_by") or ""),
+            # The custom API card (http_api_mcp.py): its account menu shows the API map and a refresh button.
+            "api_gateway": is_api_gateway(c),
         })
     import catalog_i18n   # lazy: catalog_i18n -> localefmt -> config, tránh vòng import
     return catalog_i18n.phu(_pack_i18n(out))

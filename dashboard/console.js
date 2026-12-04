@@ -6741,8 +6741,11 @@
   }
 
   function openAccountMenu(el, c, con, ctx) {
+    // A custom API connection (catalog `internal` http_api) shows its API map first: api-map-menu.js, loaded with
+    // this page's lazy group "packs".
+    const apiMap = window.JavisApiMap ? window.JavisApiMap.html(con) : "";
     const m = connModal(mHead(esc(c.label || window.t("cs.cn_account_fallback")))
-      + '<div class="conn-menu">'
+      + '<div class="conn-menu">' + apiMap
       + ((c.connector_id || "custom") === "custom"
           ? '<button class="conn-menu-btn" data-m="edit">' + ic("settings") + ' ' + esc(window.t("cs.mf_menu_edit")) + '</button>' : "")
       + '<button class="conn-menu-btn" data-m="test">' + ic("rotate-cw") + ' ' + esc(window.t("cs.cn_menu_test")) + '</button>'
@@ -6796,6 +6799,8 @@
         closeConnModal(); openPurgeModal(el, c, con);
       }
     });
+    // After the loop above, so the refresh button gets its own handler instead of the generic one.
+    if (apiMap) window.JavisApiMap.wire(m, c, { postJson, esc, ic, WARN_ICON });
   }
 
   function _dungLuong(b) {

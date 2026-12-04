@@ -13,15 +13,24 @@ The rules this file keeps:
   GET into a write (a body, a method-override header) are refused.
 """
 from _paths import ROOT, SERVER  # noqa: F401
-import asyncio
-import json
-import sys
+import os
+import tempfile
 
-import httpx
+os.environ.setdefault("JAVIS_STATE_DIR", tempfile.mkdtemp(prefix="javis-http-api-"))   # API maps land here
 
-import http_api_mcp as api
-import mcp_catalog
-import mcp_client
+import asyncio  # noqa: E402
+import json  # noqa: E402
+import sys  # noqa: E402
+
+import httpx  # noqa: E402
+
+import api_map  # noqa: E402
+import api_spec  # noqa: E402
+import http_api_mcp as api  # noqa: E402
+import mcp_catalog  # noqa: E402
+import mcp_client  # noqa: E402
+import tool_result_shaper  # noqa: E402
+import tool_result_tools  # noqa: E402
 
 fails = []
 
@@ -160,7 +169,7 @@ check("missing key is refused", out.startswith("ERROR"), out)
 
 # ---- 8. what the model sees ----
 tools = asyncio.run(api.list_tools(spec(docs_url="https://docs.shop.example", notes="Orders live under /orders.")))
-check("one tool, api_request", [t["name"] for t in tools] == ["api_request"])
+check("two tools: api_request and api_search", [t["name"] for t in tools] == ["api_request", "api_search"])
 desc = tools[0]["description"]
 check("description names the base URL, docs and the owner's notes",
       "https://api.shop.example/v1" in desc and "https://docs.shop.example" in desc and "/orders" in desc, desc)
@@ -192,6 +201,79 @@ ok, _ = mcp_catalog.allowed(con, "full", "full", "api_request", {"method": "DELE
 check("full connection may DELETE", ok)
 ok, _ = mcp_catalog.allowed(con, "full", "suggest", "api_request", {"method": "POST"})
 check("a suggest-mode loop may not POST even on a full connection", not ok)
+
+# ---- 10. the API map: search, full results in code mode, verified endpoints, the inferred key format ----
+OPENAPI3_MIN = {
+    "openapi": "3.0.3", "info": {"title": "Shop API"}, "servers": [{"url": "https://api.shop.example/v1"}],
+    "paths": {"/orders": {"get": {"operationId": "listOrders", "summary": "List orders",
+                                  "parameters": [{"name": "status", "in": "query", "schema": {"type": "string"}}]}},
+              "/orders/{id}": {"get": {"operationId": "getOrder", "summary": "Get one order", "parameters": [
+                  {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}]}}},
+}
+CONN = "conn-a"
+api_map.save(CONN, api_map.merge(None, api_spec.parse_document(OPENAPI3_MIN, "https://api.shop.example/v1")
+                                 ["operations"], "openapi"))
+S = dict(spec(), key=CONN, namespace="shop")
+tools = asyncio.run(api.list_tools(S))
+check("two tools: api_request and api_search", [t["name"] for t in tools] == ["api_request", "api_search"])
+check("api_request points to the search tool by its hub name", "shop__api_search" in tools[0]["description"],
+      tools[0]["description"])
+check("api_search names the request tool by its hub name", "shop__api_request" in tools[1]["description"])
+check("without a namespace the plain name is used",
+      "api_search" in asyncio.run(api.list_tools(spec()))[0]["description"]
+      and "__api_search" not in asyncio.run(api.list_tools(spec()))[0]["description"])
+out = asyncio.run(api.call("api_search", {"query": "orders"}, S))
+check("api_search returns compact rows", json.loads(out)["results"][0]["op"].startswith("GET /orders"), out)
+out = asyncio.run(api.call("api_search", {"detail": "GET /orders"}, S))
+check("detail returns params", "status" in json.loads(out)["endpoint"]["params"][0]["name"], out)
+out = asyncio.run(api.call("api_search", {"detail": "DELETE /nothing"}, S))
+check("detail of an unknown endpoint says so", out.startswith("ERROR") and "api_search" in out, out)
+out = asyncio.run(api.call("api_search", {}, S))
+check("api_search needs a query or a detail", out.startswith("ERROR"), out)
+out = asyncio.run(api.call("api_search", {"query": "x"}, dict(S, key="no-map",
+                                                              secrets=dict(S["secrets"], docs_url="https://docs.x/"))))
+check("no map: says so and points at docs_url", "no api map" in out.lower() and "https://docs.x/" in out, out)
+out = asyncio.run(api.call("api_search", {"query": "x"}, dict(S, key="no-map")))
+check("no map and no docs link: no docs clause", "no api map" in out.lower() and "documentation at" not in out, out)
+with tool_result_shaper.raw_results():
+    out = run({"path": "big"}, S)
+check("raw audience: a 200k body is not clipped", len(out) > 200_000 and "truncated" not in out.lower(), len(out))
+out = run({"path": "big"}, S)
+check("normal audience: still clipped at 24k", len(out) < 40_000)
+run({"path": "/orders/7?x=1"}, S)
+check("a 2xx call marks the matching template verified",
+      api_map.match(api_map.load(CONN), "GET", "/orders/7")["verified"])
+check("a call that only hit the template leaves the list endpoint unverified",
+      not api_map.match(api_map.load(CONN), "GET", "/orders")["verified"])
+run({"path": "https://api.shop.example/v1/orders"}, S)
+check("absolute same-host URL verifies the relative operation",
+      api_map.match(api_map.load(CONN), "GET", "/orders")["verified"])
+m = api_map.load(CONN)
+m["operations"].append({"method": "GET", "path": "/denied", "summary": "", "params": [], "tags": [],
+                        "source": "openapi", "verified": False})
+api_map.save(CONN, m)
+run({"path": "denied"}, S)
+check("a 401 never marks an endpoint verified", not api_map.match(api_map.load(CONN), "GET", "/denied")["verified"])
+m = api_map.load(CONN)
+m["auth"] = {"style": "X-API-Key: {key}", "note": "", "apply": True}
+api_map.save(CONN, m)
+run({"path": "orders"}, S)
+check("an applied inferred style is used when auth_style is empty",
+      last().headers.get("x-api-key") == KEY and "authorization" not in last().headers, dict(last().headers))
+out = run({"path": "orders"}, S)
+check("the key sent by an inferred style is still scrubbed", KEY not in out, out)
+run({"path": "orders"}, dict(S, secrets=dict(S["secrets"], auth_style="Authorization: Bearer {key}")))
+check("the owner's auth_style always wins", last().headers.get("authorization") == "Bearer " + KEY)
+m["auth"]["apply"] = False
+api_map.save(CONN, m)
+run({"path": "orders"}, S)
+check("a hint that is not applied changes nothing", last().headers.get("authorization") == "Bearer " + KEY)
+con = mcp_catalog.get("http-api")
+check("api_search is a declared read", mcp_catalog.classify(con, "api_search", {"query": "x"}) == "read")
+check("api_search is a plain read for code mode",
+      tool_result_tools.is_plain_read({"conn": {"connector_id": "http-api"}, "tool": "api_search"}, {"query": "x"}))
+ok, _ = mcp_catalog.allowed(con, "readonly", "full", "api_search", {"query": "x"})
+check("a read-only connection may search its map", ok)
 
 print()
 if fails:
