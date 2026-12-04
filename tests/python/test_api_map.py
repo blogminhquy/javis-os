@@ -876,8 +876,9 @@ try:
     r = asyncio.run(api_map.import_for_connection("gone1", new=True))
 finally:
     api_spec.fetch_spec = REAL_FETCH
-check("an import that ends after its connection was deleted writes no map",
-      api_map.load("gone1") is None and not (api_map.MAP_DIR / "gone1.json").exists(), r)
+check("an import that ends after its connection was deleted writes no map, and says so",
+      api_map.load("gone1") is None and not (api_map.MAP_DIR / "gone1.json").exists()
+      and r.get("ok") is False and r.get("error"), r)
 
 SECRETS["gone2"] = {"base_url": BASE, "api_key": KEY, "docs_url": SPEC_URL}
 asyncio.run(api_map.import_for_connection("gone2", new=True))

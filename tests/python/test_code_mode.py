@@ -231,10 +231,11 @@ del os.environ["JAVIS_CODE_MODE_WRITES_PER_10MIN"]
 code_mode._window.clear()
 os.environ["JAVIS_CODE_MODE_MAX_WRITES"] = "1"
 _calls.clear()
-for _ in range(3):
-    run(code_mode._dispatch(route, "acct__api_request", {"method": "POST", "path": "/no-run"}))
+answers = [run(code_mode._dispatch(route, "acct__api_request", {"method": "POST", "path": "/no-run"}))
+           for _ in range(3)]
 check("a call outside a script run gets no write budget of its own",
-      sum(1 for c in _calls if c[1].get("path") == "/no-run") <= 1, _calls)
+      not any(c[1].get("path") == "/no-run" for c in _calls)
+      and all(ok is False and "only inside" in text for ok, text in answers), (answers, _calls))
 del os.environ["JAVIS_CODE_MODE_MAX_WRITES"]
 code_mode._window.clear()
 check("the description tells the model about gateway writes",
