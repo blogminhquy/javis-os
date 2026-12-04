@@ -145,8 +145,10 @@ check("choosing the current value fires nothing", AP.choose(sel, "ke-toan") === 
 // ---------------------------------------------------------------- wiring, styles, strings
 check("index.html loads agent-picker.js before studio.js and chatbots.js",
   napTruoc("agent-picker.js", ["studio.js", "chatbots.js"], INDEX));
-check("the bot form enhances #cbAgent and passes the full role",
-  CHATBOTS.includes('JavisAgentPicker.enhance(box.querySelector("#cbAgent")') && CHATBOTS.includes("data-desc="));
+// 2026-12-04: the bot form draws its own partner search (nothing pre-chosen, face and role per row) but matches with
+// this module's `filterItems`, so both pickers find the same partners for the same words.
+check("the bot form searches partners with this module's matching",
+  CHATBOTS.includes("AP.filterItems(items, q)") && CHATBOTS.includes("window.JavisAgentPicker"));
 check("workflow steps enhance both agent selects",
   STUDIO.includes('enhance(row.querySelector(".st-agent")') && STUDIO.includes('enhance(row.querySelector(".st-verify-agent")'));
 // Only the picker's own rules (selectors with .ap-): slicing to the end of the file also measured every block

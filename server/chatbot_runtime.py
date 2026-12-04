@@ -31,6 +31,7 @@ import asyncio
 import hashlib
 import re
 import os
+import random
 import secrets
 import sys
 
@@ -2783,9 +2784,43 @@ def drop_engine_files(out):
     return out
 
 
-def _make_answer_fn(bot_id: str):
+# Random reply time (2026-12-04, `chatbot_store.reply_delay_of`): a live bot waits a random few seconds before it sends,
+# so its replies do not all land the same instant after the customer's message. Module hooks so tests need not wait.
+_reply_sleep = asyncio.sleep
+_reply_pick = random.uniform
+
+
+def reply_wait_seconds(cfg: dict, channel: str, elapsed: float) -> float:
+    """Seconds still to wait before sending: a random target in the bot's range, minus what composing already took."""
+    lo, hi = chatbot_store.reply_delay_of(cfg, channel)
+    if hi <= 0:
+        return 0.0
+    return max(0.0, float(_reply_pick(lo, hi)) - max(0.0, float(elapsed)))
+
+
+async def _pace_reply(cfg: dict, channel: str, aid: str, chat_id: str, started: float) -> bool:
+    """Wait out the bot's random reply time for this turn (`started` = time.monotonic() when it began). True when it
+    waited at all. A draft goes to the owner, not the customer, so it never waits."""
+    if conversations.che_do(channel, aid, chat_id) == "draft":
+        return False
+    wait = reply_wait_seconds(cfg, channel, time.monotonic() - started)
+    if wait <= 0:
+        return False
+    await _reply_sleep(wait)
+    return True
+
+
+def _person_took_over(cfg: dict, meta: dict, channel: str, aid: str, chat_id: str) -> bool:
+    """A person has the chat now: the owner pressed Take over, or a staff member answered from the channel's app."""
+    return conversations.che_do(channel, aid, chat_id) == "human" or staff_yielding(cfg, meta or {})
+
+
+def _make_answer_fn(bot_id: str, reply_delay: bool = False):
+    """The answer function of one bot. `reply_delay`: wait the bot's random reply time before a reply is sent. Only
+    the live transports (`start_bot`) ask for it; tests and other callers answer at once."""
     async def _answer(text, meta=None, progress=None):
         turn_started = time.time()      # what a tool delivers to this chat from now on is not sent again (delivery_ledger)
+        turn_clock = time.monotonic()   # the random reply time counts from here, composing included
         # The channel's "compose started" hook rides in meta (`_on_compose`, personal Zalo groups). Taken out first:
         # a callable must never reach the engine, the inbox or a log.
         meta = dict(meta or {})
@@ -3052,6 +3087,24 @@ def _make_answer_fn(bot_id: str):
                 "muc_quyen": cfg.get("muc_quyen") or "suggest",
             })
             return {"text": "", "files": [], "im_lang": True, "reaction": reaction}
+        # Random reply time (2026-12-04): wait BEFORE the stale-turn check below, so a personal Zalo customer who writes
+        # again during the wait gets one answer to everything. A person who takes the chat meanwhile (Take over, or a
+        # staff member answering from the channel app) gets it without the bot speaking over them.
+        if reply_delay and not loi_ky_thuat and dap.strip() and await _pace_reply(
+                cfg, kenh_luot, aid_luot, chat_id, turn_clock) and _person_took_over(
+                cfg, meta or {}, kenh_luot, aid_luot, chat_id):
+            _rp_retract(rp_dec, "taken_over")
+            chatbot_log.ghi(bot_id, {
+                "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
+                "user_name": (meta or {}).get("user_name"), "hoi": text,
+                "dap": localefmt.chu("(bỏ câu trả lời: người trực nhận cuộc chat trong lúc bot chờ gửi)",
+                                     "(reply dropped: a person took the chat while the bot waited to send)"),
+                "loi": "", "bo_qua": "taken_over_while_waiting",
+                "co_tai_lieu": bool(tl.get("co")), "nguon": tl.get("nguon"),
+                "chuyen_nguoi": False, "bi": False,
+                "muc_quyen": cfg.get("muc_quyen") or "suggest",
+            })
+            return {"text": "", "files": [], "im_lang": True}
         # Zalo chat riêng: khách đã nhắn thêm chữ trong lúc bot soạn thì câu này là CŨ (0.172.0). Không gửi, không vào
         # Hộp thư như lời bot nói; lượt kế tiếp đọc cả tin mới lẫn tin của lượt này và trả lời một lần.
         if not loi_ky_thuat and dap and _luot_cu(meta):
@@ -3861,7 +3914,7 @@ def start_bot(bot_id: str) -> tuple[bool, str]:
         tb = Lop(
             token,
             "",                       # KHÔNG whitelist: bot khách hàng vốn để người lạ nhắn.
-            _gan_tai_khoan(_make_answer_fn(bot_id), aid, 1),
+            _gan_tai_khoan(_make_answer_fn(bot_id, reply_delay=True), aid, 1),
             _gan_tai_khoan(_make_command_fn(cfg), aid, 3),
             **chung,
         )
