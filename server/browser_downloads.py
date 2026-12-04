@@ -287,11 +287,15 @@ def delete_paths(brain_root, paths: Iterable) -> dict:
 
 
 def cleanup(brain_root, older_than_days: int, kept: Iterable = (), dry_run: bool = True,
-            now: Optional[float] = None) -> dict:
+            now: Optional[float] = None, only: Optional[Iterable] = None) -> dict:
     """The Clean up button and the daily auto clean. The list is always worked out here, never taken from a client.
+    `only` (the paths the owner saw in the preview) can only narrow it: a file that arrived after the preview stays.
     {files: [{path, name, size}], freed_bytes, kept_in_use, scan_complete, deleted?}."""
     info = listing(brain_root, kept)
     pick, kept_n = plan_cleanup(info["files"], time.time() if now is None else now, older_than_days)
+    if only is not None:
+        seen = {str(x) for x in only}
+        pick = [f for f in pick if f["path"] in seen]
     out = {"files": [{"path": f["path"], "name": f["name"], "size": f["size"]} for f in pick],
            "freed_bytes": sum(f["size"] for f in pick), "kept_in_use": kept_n,
            "scan_complete": info["scan_complete"]}

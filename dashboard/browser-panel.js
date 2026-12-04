@@ -682,7 +682,8 @@
     if (!p || p.busy || !p.plan || !p.plan.files) return;
     p.busy = true; drawPop();
     fetch("/browser/downloads/cleanup", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ brain: brain(), older_than_days: p.days, dry_run: false }) }).then(function (r) { return r.json(); })
+      body: JSON.stringify({ brain: brain(), older_than_days: p.days, dry_run: false,
+        only: p.plan.files.map(function (f) { return f.path; }) }) }).then(function (r) { return r.json(); })
       .then(function (res) {
         if (!S) return;
         if (!res.ok) { p.busy = false; drawPop(); toast(res.error, { warn: true }); return; }

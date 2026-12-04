@@ -190,9 +190,12 @@ def _make_router() -> APIRouter:
         if days < 0 or days > 3650:
             return _bad(localefmt.chu("Số ngày không hợp lệ.", "Invalid number of days."))
         root = str(_DEPS.brain_root(str(p.get("brain") or "brain")))
-        # The list is worked out here every time; a list sent by the client is never trusted (spec 5.11).
+        # The list is worked out here every time; a list sent by the client is never trusted (spec 5.11). The
+        # paths the owner saw only narrow it, so nothing that arrived after the preview goes with them.
+        only = p.get("only")
+        only = [str(x) for x in only[:5000]] if isinstance(only, list) else None
         res = await asyncio.to_thread(browser_downloads.cleanup, root, days, _DEPS.kept_files(root),
-                                      p.get("dry_run") is not False)
+                                      p.get("dry_run") is not False, None, only)
         return {"ok": True, **res}
 
     @router.post("/browser/downloads/auto-clean")

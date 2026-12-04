@@ -1268,9 +1268,12 @@ class BrowserPanel:
         """The Cookies page's "Sign in again in the Browser": drop that sign-in's cookies here, open its page."""
         vault = self.deps.vault()
         row = await asyncio.to_thread(vault.store.get, login_id) if (vault and login_id) else None
-        target = normalize_address(url or (row or {}).get("test_url", ""), search_template())
+        domains = json.loads((row or {}).get("domains") or "[]")
+        # No address given and no test page set: the sign-in's first site, so the button always opens something.
+        first = str(domains[0]).lstrip(".") if domains else ""
+        target = normalize_address(url or (row or {}).get("test_url", "") or first, search_template())
         if row and fresh and self._run is not None:
-            sites = {login_vault.site_of(d) for d in json.loads(row.get("domains") or "[]")}
+            sites = {login_vault.site_of(d) for d in domains}
             all_ck = await self._context_cookies()
             keep = [c for c in login_vault.from_browser(all_ck) if login_vault.site_of(c["domain"]) not in sites]
             await self._run.conn.call("Storage.clearCookies", {"browserContextId": self._run.context})

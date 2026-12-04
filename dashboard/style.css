@@ -4931,6 +4931,15 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
 .lv-test { flex-basis: 100%; font-size: 16px; color: var(--text3); overflow-wrap: anywhere; }
 .lv-form { display: flex; flex-direction: column; gap: 10px; }
 .lv-slot .lv-form { padding-top: 10px; border-top: 1px dashed var(--hairline); }
+/* Add form, first way in: sign in on the Browser page. The paste way follows under an "or" rule. */
+.lv-via { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px; border-radius: 12px;
+  border: 1px solid var(--hairline); background: var(--surface-1); }
+.lv-via > .ic { flex: none; width: 22px; height: 22px; color: var(--accent2); }
+.lv-via-t { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 16px; line-height: 1.45; }
+.lv-via-t span { color: var(--text2); }
+.lv-via .s-btn { font-size: 16px; min-height: 40px; }
+.lv-or { display: flex; align-items: center; gap: 10px; font-size: 16px; color: var(--text3); }
+.lv-or::before, .lv-or::after { content: ""; flex: 1; border-top: 1px solid var(--hairline); }
 .lv-form label { font-size: 16px; }
 .lv-form input, .lv-form textarea { font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--hairline);
   background: var(--surface-1); color: var(--text); width: 100%; box-sizing: border-box; font-family: inherit; }
