@@ -409,7 +409,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     { id: "J", label: "Chế độ máy tính", only: "p",
       p: "Trang không có bản điện thoại thì đổi sang chế độ máy tính (menu ...). Trang rộng như màn máy tính, thu nhỏ vừa màn hình; dùng hai ngón để phóng to, một ngón để kéo." },
     { id: "B", label: "Menu ...",
-      d: "Menu gom việc ít dùng: đổi giao diện trang, hình nét hơn, sao chép chữ, mở trang Cookies. Dòng nhỏ cho biết trình duyệt đang tốn bao nhiêu RAM. Tắt trình duyệt đứng cuối, màu đỏ.",
+      d: "Menu gom việc ít dùng: đổi giao diện trang, sao chép chữ, mở trang Cookies. Dòng nhỏ cho biết trình duyệt đang tốn bao nhiêu RAM. Tắt trình duyệt đứng cuối, màu đỏ.",
       p: "Trên điện thoại menu là bảng kéo từ dưới lên, có thêm Tiến, Tải lại và Tệp đã tải vì thanh công cụ hẹp." },
     { id: "C", label: "Lưu đăng nhập",
       d: "Lưu phiên vừa đăng nhập vào kho Cookies. Kho đã có một đăng nhập cho trang này nên Javis chọn sẵn “Cập nhật”; bấm “Lưu thành đăng nhập mới” thì hiện ô Tên. Các trang khác có cookie được gập lại, chỉ thêm khi cần. Bấm thử vào hai lựa chọn và dòng gập.",
@@ -537,7 +537,6 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
     }
     rows += '<div class="segrow"><span class="grow">Giao diện trang</span><span class="seg"><button class="' + (phone ? "" : "on") + '">' + ic("monitor") +
       'Máy tính</button><button class="' + (phone ? "on" : "") + '" ' + (phone ? "" : 'data-dev="p"') + ">" + ic("smartphone") + "Điện thoại</button></span></div>" +
-      '<div class="swrow" style="padding:0 10px" data-sw="1">' + ic("sparkles") + '<span class="grow">Hình nét hơn</span><span class="sw"></span></div>' +
       '<button class="mrow">' + ic("copy") + '<span class="grow">Sao chép chữ đang chọn</span></button>' +
       '<button class="mrow">' + ic("cookie") + '<span class="grow">Mở trang Cookies</span></button>' +
       '<div class="sep"></div><div class="memline">Đang dùng khoảng 240 MB RAM · 2/6 tab' + infoI("mem") + "</div>" + infoPop("mem",

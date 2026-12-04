@@ -79,7 +79,7 @@ D9. File tải về nằm trong brain (attachments/browser/<ngày>/) và ở đ�
 - Thanh công cụ, một hàng, vùng bấm 44px: lùi, tiến, tải lại (đang tải thì thành nút dừng), ô địa chỉ, chip đăng nhập, nút Tệp đã tải (icon download, chấm cam khi có file mới chưa xem), nút "...".
 - Ô địa chỉ hiện ổ khoá khi là https. Bấm vào thì hiện đủ địa chỉ để sửa.
 - Chip đăng nhập: icon chìa khoá cộng tên đăng nhập đang gắn với trang này (ví dụ "Shopee shop A"). Trang chưa gắn đăng nhập nào thì chip ghi "Lưu đăng nhập". Bấm vào mở popup lưu (4.5).
-- Menu "...", từ trên xuống: "Giao diện trang" với hai nút Máy tính và Điện thoại; Hình nét hơn (công tắc); Sao chép chữ đang chọn; Mở trang Cookies; vạch ngăn; dòng nhỏ "Đang dùng khoảng N MB RAM · 2/6 tab" kèm nút (i) giải thích phiên chỉ nằm trong RAM, tự tắt sau 10 phút, tối đa 6 tab; cuối cùng "Tắt trình duyệt" màu đỏ.
+- Menu "...", từ trên xuống: "Giao diện trang" với hai nút Máy tính và Điện thoại; Sao chép chữ đang chọn; Mở trang Cookies; vạch ngăn; dòng nhỏ "Đang dùng khoảng N MB RAM · 2/6 tab" kèm nút (i) giải thích phiên chỉ nằm trong RAM, tự tắt sau 10 phút, tối đa 6 tab; cuối cùng "Tắt trình duyệt" màu đỏ.
 - Dải tab dưới thanh công cụ: mỗi tab có icon globe, tiêu đề cắt gọn, nút đóng luôn hiện (không chỉ hiện khi rê chuột); nút "+" ở cuối. Nhiều tab thì dải cuộn ngang. Tab đang tải có vòng xoay nhỏ, tab bị sập có dấu cảnh báo.
 - Khung hình chiếm phần còn lại. Thanh tải mỏng ở mép trên khi trang đang tải.
 
@@ -225,7 +225,7 @@ Toạ độ: dashboard đổi toạ độ trên canvas sang toạ độ CSS củ
 - Dashboard gửi "resize" {w, h, dpr, mode} khi mở, khi đổi cỡ (ResizeObserver, gộp 200 ms) và khi đổi chế độ.
 - Chế độ máy tính: Emulation.setDeviceMetricsOverride({width: w, height: h, deviceScaleFactor: dsf, mobile: false}). Trên điện thoại ở chế độ này: width cố định 1280, height theo tỉ lệ khung, rồi thu nhỏ vừa màn (4.3).
 - Chế độ điện thoại: mobile: true, Emulation.setTouchEmulationEnabled({enabled: true, maxTouchPoints: 5}), Emulation.setUserAgentOverride với chuỗi Chrome Android cùng số phiên bản (lấy từ Browser.getVersion).
-- dsf mặc định 1 trên máy tính; min(dpr, 2) ở chế độ điện thoại hoặc khi bật "Hình nét hơn". dsf 2 tốn khoảng 2-3 lần băng thông nên không bật mặc định trên máy tính.
+- dsf luôn 1 trên máy tính. Chế độ điện thoại dùng min(dpr, 2): khung chỉ rộng khoảng 390px nên ảnh 1x nhoè tới mức khó đọc chữ, còn ở 2x số điểm ảnh vẫn ngang một khung máy tính. Không có tuỳ chọn ảnh nét hơn: chủ repo chốt 2026-12-04 trang này dùng để đăng nhập và thao tác cơ bản, ảnh kém một chút không sao, nên ưu tiên ít băng thông.
 - Giao diện sáng hay tối của Javis đi theo vào trang: Emulation.setEmulatedMedia với prefers-color-scheme.
 - Cỡ chỉ áp cho tab đang xem; tab khác nhận cỡ khi được chuyển tới.
 
