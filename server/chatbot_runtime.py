@@ -1977,7 +1977,14 @@ def _rp_add_alias(bot_id: str, alias: str) -> None:
 
 def _rp_schedule_profile(cfg: dict) -> None:
     """Soạn (hoặc soạn lại) hồ sơ vai ở nền khi Agent hay mục lục tài liệu đổi. Kiểm nhiều nhất mỗi 5
-    phút mỗi bot; lượt đầu chưa có hồ sơ thì bộ phán xử dùng vai thô của Agent, không phải chờ."""
+    phút mỗi bot; lượt đầu chưa có hồ sơ thì bộ phán xử dùng vai thô của Agent, không phải chờ.
+
+    The role profile, its bootstrap cases and the "has documents" flag are stored per BOT and used in every chat, so
+    they are always built from the bot's own partner, never from one picked for a single chat (`with_partner`)."""
+    if isinstance(cfg.get("_bot_agent"), dict):
+        own = {k: v for k, v in cfg.items() if k not in ("_bot_agent", "_partner_name")}
+        own["agent"] = cfg["_bot_agent"]
+        cfg = own
     bot_id = str(cfg.get("id") or "")
     now = time.time()
     if now - _RP_CHECKED.get(bot_id, 0.0) < _RP_CHECK_EVERY_S:
@@ -3686,6 +3693,7 @@ def manual_done(conv: dict, msgs: list, text: str, meta: dict) -> dict:
     out = {"taught": False}
     if not cfg:
         return out
+    cfg = apply_chat_partner(cfg, meta, conv=conv)     # the reply was written as this chat's partner: name it so
     record_bot_message(cfg, meta, text)
     note_open_question(cfg, meta, text)
     try:

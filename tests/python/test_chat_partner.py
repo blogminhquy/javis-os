@@ -159,6 +159,43 @@ r = iac.set_partner(cid, "")
 check("route: empty hands the chat back", r.get("ok") and not conversations.chat_partner(conversations.chi_tiet(cid)), r)
 check("route: unknown conversation", iac.set_partner(999999, "minh").get("code") == "not_found")
 
+# ---- 4b. what stays the bot's own (review, 2026-12-04) --------------------------------------------------
+# The judge's role profile, its bootstrap cases and the "has documents" flag are stored per bot and used in every
+# chat: a pick in one group must not rebuild them from the picked partner.
+import chatbot_reply_policy  # noqa: E402
+PROFILE_JOBS = []
+
+
+async def capture_job(cfg, ask):
+    PROFILE_JOBS.append(cfg)
+
+
+old_job, old_ask = rt._rp_profile_job, chatbot_reply_policy.ask_fn
+rt._rp_profile_job, chatbot_reply_policy.ask_fn = capture_job, (lambda: object())
+
+
+async def schedule_with_pick():
+    rt._RP_CHECKED.pop(bid, None)
+    rt._rp_schedule_profile(rt.with_partner(chatbot_store.get_bot(bid), "minh"))
+    await asyncio.sleep(0)
+
+
+asyncio.run(schedule_with_pick())
+rt._rp_profile_job, chatbot_reply_policy.ask_fn = old_job, old_ask
+rt._RP_CHECKED.pop(bid, None)
+job = PROFILE_JOBS[-1] if PROFILE_JOBS else {}
+check("the bot-wide role profile is built from the bot's own partner, never a chat's pick",
+      (job.get("agent") or {}).get("slug") == "lan" and "_bot_agent" not in job and "_partner_name" not in job,
+      job.get("agent"))
+
+# A reply sent from the inbox ("Reply for me", a sent draft) was written as the chat's partner and carries its name.
+conversations.set_chat_partner(cid, "minh", bid)
+rt.manual_done(conversations.chi_tiet(cid), [], "Dạ anh thử giữ nút nguồn 10 giây ạ.", meta_of("A"))
+last_ai = [m for m in conversations.tin_nhan(cid) if m["sender_type"] == "ai"][-1]
+check("a reply sent from the inbox carries the picked partner's name",
+      last_ai.get("sender_name") == "Minh Kỹ Thuật" and "10 giây" in (last_ai.get("text") or ""), last_ai)
+conversations.set_chat_partner(cid, "", bid)
+
 # ---- 5. wiring -----------------------------------------------------------------------------------------
 rt_src = (SERVER / "chatbot_runtime.py").read_text(encoding="utf-8")
 check("live turn and inbox drafts apply the pick right after the per-chat exception",
@@ -174,6 +211,7 @@ js = (ROOT / "dashboard" / "inbox-agent-chat.js").read_text(encoding="utf-8")
 check("panel: a Change button and a search list outside the redrawn head",
       "ag-swap" in js and '<div class="ag-pick" hidden></div>' in js and '"/partner"' in js
       and "AP.filterItems(items, q)" in js)
+check("panel: the no-match line names what was typed", 't("cb2.ag_none_q", { q: q.trim() })' in js)
 for lang in ("vi", "en"):
     d = json.loads((ROOT / "dashboard" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
     check(f"i18n {lang}: the panel's words exist",

@@ -185,7 +185,7 @@
         (x.desc ? '<small>' + D.esc(x.desc) + '</small>' : "") + '</span></button></div>');
     });
     if (!rows.length) {
-      res.innerHTML = '<div class="cb-nl-empty">' + D.esc(t(q.trim() ? "cb2.ag_none_q" : "ib.ag_pick_none")) + '</div>';
+      res.innerHTML = '<div class="cb-nl-empty">' + D.esc(q.trim() ? t("cb2.ag_none_q", { q: q.trim() }) : t("ib.ag_pick_none")) + '</div>';
       return;
     }
     res.innerHTML = rows.join("");
