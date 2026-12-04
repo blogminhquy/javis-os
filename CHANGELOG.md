@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.695.0] - 2026-12-04
+### Thêm mới
+- **Đổi cộng sự chăm riêng một cuộc chat.** Ở trang Hội thoại, khung "Bàn với Agent" có nút Đổi: chọn một cộng sự khác trong bộ não của bot để chăm khách này. Từ tin kế tiếp, bot trả lời bằng cộng sự đó và câu trả lời trong hộp thư mang tên cộng sự đó. Khách khác của bot vẫn do cộng sự của bot chăm. Bấm "Về cộng sự của bot" để trả lại như cũ.
+
 ## [0.694.0] - 2026-12-04
 ### Thêm mới
 - **Bot trả lời sau vài giây ngẫu nhiên.** Mặc định chờ 3-10 giây, có hiện "đang soạn tin", trông giống người thật hơn và ít bị nền tảng nghi là bot. Mỗi bot chỉnh được khoảng này ở mục "Thời gian phản hồi ngẫu nhiên"; để 0 đến 0 là trả lời ngay.
