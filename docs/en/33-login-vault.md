@@ -8,6 +8,10 @@ The vault is optional. With no sign-ins in it, Javis works exactly as before.
 
 ## Add a sign-in
 
+**The easiest way:** press **Add cookies**, then **Open the Browser**. The [Browser](38-browser.md) page opens a Chromium that runs on the Javis machine itself: sign in as you would in Chrome, press the **Save sign-in** chip and the session lands on the Cookies page. No extension needed, and when Javis runs on a VPS the site sees the IP Javis will use.
+
+Pasting cookies from your own browser still works:
+
 1. Install the **Cookie-Editor** extension for Chrome or Edge.
 2. Open the site while signed in, click the Cookie-Editor icon, choose **Export** then **JSON**. The cookies are copied to the clipboard.
 3. In Javis open the sidebar, group **Connections**, item **Cookies** (the cookie icon). Press **Add cookies**.
@@ -29,7 +33,7 @@ Javis also reads a `cookies.txt` file and a `name=value; ...` string (then also 
 | **Let Javis click and fill forms** | On means Javis may act for real with this sign-in in the browser. Off keeps Javis to reading |
 | **In Javis's browser now** | This session currently sits in the browser Javis drives |
 
-**Check** opens the **test page** with that sign-in. It defaults to the domain's home page; set it in the three-dot menu to a page you can only see when signed in (an orders page, say) for a more accurate answer. **Update** is where you paste fresh cookies when the session expires.
+**Check** opens the **test page** with that sign-in. It defaults to the domain's home page; set it in the three-dot menu to a page you can only see when signed in (an orders page, say) for a more accurate answer. **Update** is where you paste fresh cookies when the session expires. **Sign in again in the Browser** opens the test page on the Browser page with the old cookies removed: sign in again, press the chip, and this sign-in is updated.
 
 ## Where Javis uses a sign-in
 
@@ -72,7 +76,7 @@ What Javis takes care of:
 - While Javis drives the signed-in browser, the AI sees everything in that session, like a person sitting at the screen.
 - A service may ask for verification or lock the account when it sees a session driven automatically, and many services forbid this in their terms.
 - Facebook and Google often ask to verify when a session is used from a different IP than the one you signed in from (for example Javis on a VPS). Smaller sites are usually more relaxed.
-- Every session expires at some point. Then sign in again in your browser, export the cookies and press **Update**.
+- Every session expires at some point. Then press **Sign in again in the Browser** on the card, or sign in again in your own browser, export the cookies and press **Update**.
 - If a site has an official API or MCP (Facebook Ads, Gmail, Calendar), prefer that: it is sturdier and safer than cookies.
 
 ## Technical details

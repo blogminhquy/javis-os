@@ -1,5 +1,5 @@
 SPEC: TRÌNH DUYỆT NGAY TRÊN MÀN JAVIS
-Ngày viết: 2026-12-04, trên bản 0.695.1. Trạng thái: tài liệu thiết kế, chưa có code. Chủ đã chốt các câu hỏi cùng ngày (mục 13) và thêm yêu cầu xem lại, dọn file tải về (4.9). Bản HTML cho chủ duyệt: docs/design/browser-page.html.
+Ngày viết: 2026-12-04, trên bản 0.695.1. Trạng thái: đã làm xong trong một PR (mục 11); chỗ làm khác bản thiết kế ghi ở mục 14. Chủ đã chốt các câu hỏi cùng ngày (mục 13) và thêm yêu cầu xem lại, dọn file tải về (4.9). Bản HTML cho chủ duyệt: docs/design/browser-page.html.
 Người làm: một phiên Claude Code bất kỳ. Không cần máy đặc biệt; máy có Chromium thì chạy được thêm test với trình duyệt thật.
 
 ====================================================================================================
@@ -296,7 +296,7 @@ REST (cùng cách kiểm đăng nhập với WebSocket):
 - POST /browser/close: tắt, có lưu ngược.
 - GET /browser/save-login/preview?tab=<id>: {site, url, sites: [{site, count, checked}], matches: [{id, name}]}
 - POST /browser/save-login {tab, sites, login_id, name}: login_id có thì cập nhật, không có thì tạo mới; trả {ok, login} với login là LoginVault.view (không bao giờ có giá trị cookie).
-- POST /browser/open {url, login_id, fresh}: cho các nút ở trang Cookies (4.7); fresh xoá cookie của đăng nhập đó trong context trước khi mở.
+- (Bỏ, xem mục 14) POST /browser/open: các nút ở trang Cookies gửi tin WebSocket open {url, login_id, fresh} thay cho route này.
 - GET /browser/downloads?brain=<brain>: {files: [{path, name, size, mtime, in_use}], total_bytes, auto_clean_days, scan_complete}. Chạy được cả khi trình duyệt đang tắt.
 - POST /browser/downloads/delete {brain, paths}: tối đa 500 đường dẫn mỗi lần, mọi đường dẫn phải nằm dưới attachments/browser/ (5.9); trả {deleted, freed_bytes, refused}.
 - POST /browser/downloads/cleanup {brain, older_than_days, dry_run}: dry_run = true trả {files, freed_bytes, kept_in_use} để popup Dọn dẹp đếm trước; false thì xoá đúng danh sách tính lại ở server (không tin danh sách client gửi).
@@ -413,9 +413,8 @@ Kiểm tay trước khi báo xong (ảnh chụp thật, theo mục 0 của desig
 ====================================================================================================
 
 Bước 0. Bản HTML cho chủ duyệt (design-style mục 0): docs/design/browser-page.html, máy tính và điện thoại, sáng và tối. Các trạng thái: đang xem trang, chế độ máy tính trên điện thoại, menu "...", popup lưu đăng nhập, lưu xong, Tệp đã tải (có hỏi lại khi xoá), Dọn dẹp, danh sách tab và đủ 6 tab, hộp thoại của trang, chưa có trình duyệt, đang mở ở thiết bị khác. Chủ duyệt xong mới code; chủ sửa gì thì sửa bản HTML trước, rồi sửa mục 4 cho khớp.
-Bước 1 (PR 1, lướt web): cdp_client.py, browser_panel.py, routes/browser.py, browser-panel.js, mục trên thanh bên, i18n, biến môi trường, test, tài liệu 38. Ra một bản để chủ thử trên VPS.
-Bước 2 (PR 2, đăng nhập và tải file): nạp và lưu phiên (5.8), các nút ở trang Cookies (4.7), lưu ngược khi tắt, tải file, bảng Tệp đã tải, Dọn dẹp và tự dọn (4.9, 5.9), sửa tài liệu 33.
-Ước lượng: khoảng 1.050 dòng Python, 950 dòng JS, 200 dòng CSS, 750 dòng test. Mỗi PR một mảnh changelog.d, merge theo docs/quy-uoc-dev.md.
+Bước 1 (một PR, chủ chốt 2026-12-04 sau khi duyệt bản HTML): lướt web (cdp_client.py, browser_panel.py, routes/browser.py, browser-panel.js, mục trên thanh bên, i18n, biến môi trường), nạp và lưu phiên (5.8), các nút ở trang Cookies (4.7), lưu ngược khi tắt, tải file, bảng Tệp đã tải, Dọn dẹp và tự dọn (4.9, 5.9), test, tài liệu 38 và sửa tài liệu 33. Một mảnh changelog.d, merge theo docs/quy-uoc-dev.md.
+Ước lượng ban đầu: khoảng 1.050 dòng Python, 950 dòng JS, 200 dòng CSS, 750 dòng test.
 
 ====================================================================================================
 12. SAU NÀY (CHƯA LÀM)
@@ -445,3 +444,19 @@ Câu hỏi đã chủ chốt ngày 2026-12-04:
 3. Tắt sau 10 phút rảnh, tối đa 6 tab để tiết kiệm.
 4. Điện thoại mở trang ở chế độ điện thoại.
 5. Làm bản HTML cho chủ xem trước khi code (mục 11, bước 0).
+
+====================================================================================================
+14. GHI CHÚ KHI LÀM (chỗ khác bản thiết kế, 2026-12-04)
+====================================================================================================
+
+1. Một PR thay vì hai (mục 11). Lý do: chủ duyệt bản HTML và muốn dùng đủ luồng đăng nhập ngay.
+2. Đường ống trên Linux và macOS không dùng preexec_fn (mục 5.2): preexec_fn không an toàn trong server nhiều luồng. Một đoạn Python nhỏ (python -I -S -c, cdp_client.pipe_launch_args) dup2 hai đầu ống vào fd 3 và 4 rồi execv Chromium, nên Chromium giữ đúng pid đó. Không dùng shell vì dash từ chối số fd lớn hơn 9.
+3. Nút "Đăng nhập lại trong Trình duyệt" và nút "Mở Trình duyệt" trong form Thêm cookie ghi {url, login_id, fresh} vào sessionStorage "javis.browser.open" rồi chuyển trang; trang Trình duyệt đọc một lần khi nối xong và gửi tin WebSocket open. Không có route POST /browser/open: mọi thao tác với trình duyệt đi một đường, qua người xem đang giữ quyền.
+4. Đăng nhập lại khi đăng nhập chưa có trang kiểm tra: mở tên miền đầu tiên của nó (https).
+5. Cookie partitioned (có partitionKey, đặt bởi trang nhúng trong trang khác) bị bỏ khi lưu vào kho: lưu thiếu partition thì nó thành cookie thường của trang đó và có thể che cookie đăng nhập thật cùng tên.
+6. site_of không dùng danh sách hậu tố cứng ở 5.8 mà dùng luật chung: tên miền cấp cao hai chữ (mã quốc gia) có nhãn tầng hai là com, net, org, edu, gov, co, ac, or, ne, go, info, biz, mil, int, name, pro, health thì lấy ba nhãn cuối (abc.com.vn, bbc.co.uk), còn lại lấy hai nhãn cuối.
+7. CSS nằm trong file riêng dashboard/browser-panel.css, nạp lười cùng browser-panel.js. Tiền tố lớp là bw- (bp- trùng .bp-pop và .bp-btn của bộ chọn brain trong style.css).
+8. Luồng khung (5.5): mỗi lúc chỉ một khung đi tới dashboard. Khung mới tới khi khung trước chưa được vẽ thì đứng chờ; khung chờ bị khung mới hơn thay thì được ack ngay cho Chromium, vì Chromium chỉ giữ tối đa hai khung chưa ack và một khung bỏ đi mà không ack làm luồng hình dừng hẳn. Dashboard bỏ một khung khi đang giải mã khung trước cũng ack khung đó.
+9. Lưu ngược khi tắt (4.8) chặt hơn: một đăng nhập chỉ được lưu ngược khi mọi trang gắn với nó đã từng tải ở trạng thái còn đăng nhập trong lượt chạy này và không trang nào bị đẩy về màn đăng nhập, và chỉ lưu cookie của đúng các trang đó (trong trình duyệt có thể có tài khoản khác ở trang khác).
+10. Dọn dẹp (4.9): lượt xoá thật gửi thêm danh sách only (các file đã hiện trong bản xem trước). Server vẫn tự tính danh sách như 5.11, only chỉ thu hẹp nó, nên file tải về sau lúc xem trước không bị xoá theo.
+11. Ô địa chỉ chọn hết chữ ngay lúc được focus (không đợi setTimeout), nếu không phím gõ đầu tiên bị nuốt.

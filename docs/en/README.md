@@ -35,6 +35,7 @@ The dashboard's navigation rail groups **19 pages** into **5 groups**: Brain · 
   - [Messenger step by step](31-messenger-step-by-step.md) - every click on Meta's site, for a first-time setup.
 - [32 - Web page watch](32-page-watch.md) - watch a page for a price, some text or any change on a schedule, without spending tokens.
 - [33 - Cookies](33-login-vault.md) - keep your own sign-ins (cookies) so Javis can read and watch pages behind them.
+- [38 - Browser](38-browser.md) - browse with a real Chromium on the Javis machine right in the dashboard, sign in and save the session to Cookies, downloads land in the brain.
 
 ### Background work (the Work and Brain groups)
 - [08 - Recurring jobs and reminders](08-recurring-jobs.md) - several background loops plus reminders on a clock or a cron schedule.

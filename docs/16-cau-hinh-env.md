@@ -81,6 +81,12 @@ Chi tiết quan trọng về `JAVIS_HOST`: Javis dùng cơ chế "an toàn mặc
 | `JAVIS_TERMINAL_CWD` | Thư mục terminal mở ra | HOME của user chạy Javis | Muốn shell mở sẵn ở gốc brain hoặc một thư mục dự án khác. |
 | `JAVIS_AUTO_INSTALL_CLIS` | Bản Docker tự cài Antigravity CLI (`agy`) và Grok Build (`grok`) lúc khởi động nếu chưa có | `1` (bật) | Đặt `0` khi máy chủ không ra được Internet hoặc bạn không muốn có hai CLI này. Cài một lần, giữ qua mọi lần cập nhật; nhật ký cài ở `/data/home/.cli-auto-install/install.log`. |
 | `JAVIS_TERMINAL_REMOTE` | Khai với các CLI trong Terminal rằng người dùng ngồi ở MÁY KHÁC (đặt `SSH_CONNECTION`) | Tự đoán: bật khi máy chủ không có màn hình (VPS, Docker), tắt trên Windows/macOS chạy thẳng và Linux có màn hình | Đăng nhập `agy`, `claude`, `codex`... in link rồi đứng im vì chúng tưởng trình duyệt nằm cùng máy. Bật (`1`) để chúng hỏi chỗ dán mã. Tắt (`0`) nếu máy chủ thật sự mở được trình duyệt cho bạn (X11 forwarding chẳng hạn). Xem [Terminal](27-tab-code-terminal.md). |
+| `JAVIS_BROWSER` | Công tắc trang Trình duyệt. `0` = tắt hẳn trên máy này | Bật | Máy yếu, hoặc không muốn có trình duyệt nào mở được từ dashboard. Xem [Trình duyệt](38-trinh-duyet.md). |
+| `JAVIS_BROWSER_PATH` | Đường dẫn tới Chromium, Chrome hoặc Edge cho trang Trình duyệt | Bản tải ở trang Công cụ, rồi Chrome/Edge có sẵn | Muốn dùng một bản trình duyệt khác bản Javis tự tìm. |
+| `JAVIS_BROWSER_IDLE_MIN` | Số phút không ai xem trang Trình duyệt thì tự tắt trình duyệt | `10` | Muốn giữ trình duyệt lâu hơn, hoặc trả RAM sớm hơn. |
+| `JAVIS_BROWSER_MAX_TABS` | Số tab tối đa của trang Trình duyệt | `6` | Máy nhiều RAM muốn mở thêm tab, hoặc máy yếu muốn giới hạn chặt hơn. |
+| `JAVIS_BROWSER_MAX_DOWNLOAD_MB` | Cỡ tối đa một file tải về từ trang Trình duyệt (MB) | `200` | Cần tải file lớn hơn vào brain. |
+| `JAVIS_BROWSER_SEARCH` | Địa chỉ tìm kiếm của ô địa chỉ, `%s` là chỗ điền chữ | Google | Muốn tìm bằng công cụ khác, ví dụ `https://duckduckgo.com/?q=%s`. |
 
 Về tài khoản admin lần đầu: khi chạy public mà chưa có admin, lần đầu mở app chỉ hỏi tên đăng nhập và mật khẩu, nên **ai mở link trước sẽ tạo được admin**. Vì vậy nên đặt sẵn `JAVIS_ADMIN_USER` + `JAVIS_ADMIN_PASSWORD` (`install.sh` đã hỏi sẵn) để server boot lên là có admin, hoặc tạo tài khoản ngay sau khi deploy. Đăng nhập xong thì bật xác thực 2 lớp (2FA). Xem thêm ở [Bảo mật & tài khoản](14-bao-mat-tai-khoan.md).
 
