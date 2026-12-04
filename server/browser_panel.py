@@ -49,6 +49,7 @@ DEFAULT_MAX_TABS = 6
 DEFAULT_MAX_DOWNLOAD_MB = 200
 DEFAULT_SEARCH = "https://www.google.com/search?q=%s"
 MIN_FREE_MB = 300
+DEVTOOLS_WAIT_S = 30
 MAX_URL = 4000
 MAX_TEXT = 20000
 MAX_BACKSPACE = 200
@@ -205,6 +206,22 @@ def user_agents(product_ua: str, version: str, os_name: str) -> dict:
         return {"brands": brands, "fullVersionList": full_list, "fullVersion": full, "platform": platform_name,
                 "platformVersion": "", "architecture": "" if mobile else "x86", "model": "", "mobile": mobile}
     return {"desktop": (desk, meta(False, plat)), "mobile": (phone, meta(True, "Android"))}
+
+
+def _windows() -> bool:
+    """Windows starts the browser differently (DevTools on a port, a Job object). A function so tests can ask for it."""
+    return os.name == "nt"
+
+
+def _remove_dir(path: Path) -> None:
+    """rmtree that waits a little on Windows (blocking: run it in a thread from async code). Chrome's crash handler
+    inherits the browser's stderr handle and outlives the browser for a moment, and while it holds stderr.txt the
+    profile cannot be deleted. Elsewhere one try is enough; a leftover is still swept by cleanup_leftovers()."""
+    for _ in range(30 if _windows() else 1):
+        shutil.rmtree(path, ignore_errors=True)
+        if not os.path.exists(path):
+            return
+        time.sleep(0.1)
 
 
 def accept_language(lang: str) -> str:
@@ -386,6 +403,7 @@ class _Run:
     agents: dict
     started_at: float = field(default_factory=time.time)
     extra_ports: tuple = ()
+    job: object = None      # Windows: the Job object that takes the browser down with Javis (winproc.job_kill_on_close)
 
 
 class BrowserPanel:
@@ -516,7 +534,7 @@ class BrowserPanel:
             await self._restore_tabs()
 
     async def _launch(self, path: str, kind: str) -> _Run:
-        proc, profile, downloads, fds = await asyncio.to_thread(self._spawn, path)
+        proc, profile, downloads, fds, job = await asyncio.to_thread(self._spawn, path)
         try:
             if fds is None:
                 url, port = await self._devtools_url(profile, proc)
@@ -525,9 +543,8 @@ class BrowserPanel:
             else:
                 transport = cdp_client.PipeTransport(*fds)
                 extra = ()
-        except Exception:
-            await asyncio.to_thread(self._discard, proc, profile, downloads)
-            raise
+        except Exception as e:
+            raise await self._start_failed(e, proc, profile, downloads, job) from e
         conn = cdp_client.CdpConnection(transport, self._on_event)
         try:
             await conn.start()
@@ -535,14 +552,11 @@ class BrowserPanel:
             ctx = (await conn.call("Target.createBrowserContext", {"disposeOnDetach": True}))["browserContextId"]
         except Exception as e:
             await conn.close()
-            tail = await asyncio.to_thread(self._discard, proc, profile, downloads)
-            raise PanelError("start_failed", localefmt.chu(
-                f"Không bật được trình duyệt ({type(e).__name__}: {e}). {tail}",
-                f"The browser did not start ({type(e).__name__}: {e}). {tail}").strip()) from e
+            raise await self._start_failed(e, proc, profile, downloads, job) from e
         agents = user_agents(version.get("userAgent", ""), version.get("product", ""),
                              platform.system().lower())
         run = _Run(proc=proc, conn=conn, context=ctx, profile=profile, download_dir=downloads, kind=kind,
-                   agents=agents, extra_ports=extra)
+                   agents=agents, extra_ports=extra, job=job)
         self._run = run
         await conn.call_quiet("Target.setDiscoverTargets", {"discover": True})
         await conn.call_quiet("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True,
@@ -560,8 +574,9 @@ class BrowserPanel:
         return run
 
     def _spawn(self, path: str) -> tuple:
-        """Start the browser process (blocking work, run in a thread). Returns (proc, profile, downloads, fds):
-        fds is the parent's end of the DevTools pipe, None on Windows, where DevTools listens on a port instead."""
+        """Start the browser process (blocking work, run in a thread). Returns (proc, profile, downloads, fds, job):
+        fds is the parent's end of the DevTools pipe, None on Windows, where DevTools listens on a port instead.
+        job is the Windows Job object holding the browser (None elsewhere, or when Windows refused one)."""
         base = Path(self.deps.state_dir()) / "browser-panel"
         base.mkdir(parents=True, exist_ok=True)
         token = secrets.token_hex(6)
@@ -578,14 +593,22 @@ class BrowserPanel:
             flags.insert(0, "--headless=new")
         if sys.platform.startswith("linux"):
             flags.append("--no-sandbox")
-        fds = None
+        fds = job = None
         try:
             with open(profile / "stderr.txt", "wb") as stderr:
-                if os.name == "nt":
+                if _windows():
                     flags += ["--remote-debugging-port=0", "about:blank"]
                     proc = subprocess.Popen([path, *flags], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                             stderr=stderr,
                                             creationflags=winproc.no_window() | winproc.CREATE_NEW_PROCESS_GROUP)
+                    # On Linux and macOS the browser exits when its DevTools pipe closes, so a Javis that crashes
+                    # takes it along. On Windows DevTools is a port that outlives Javis, and the browser would keep
+                    # running with every preloaded sign-in. The job kills it as soon as Javis's handle to it closes;
+                    # its helpers stay out of the job and exit once the browser is gone (winproc.job_kill_on_close).
+                    job = winproc.job_kill_on_close(proc)
+                    if job is None:
+                        print(f"{_LOG} no Windows job object: the browser may outlive a crash of Javis",
+                              file=sys.stderr)
                 else:
                     flags += ["--remote-debugging-pipe", "about:blank"]
                     argv, child_r, child_w, parent_r, parent_w = cdp_client.pipe_launch_args(path, flags)
@@ -606,9 +629,17 @@ class BrowserPanel:
             shutil.rmtree(profile, ignore_errors=True)
             shutil.rmtree(downloads, ignore_errors=True)
             raise
-        return proc, profile, downloads, fds
+        return proc, profile, downloads, fds, job
 
-    def _discard(self, proc: subprocess.Popen, profile: Path, downloads: Path) -> str:
+    async def _start_failed(self, e: Exception, proc: subprocess.Popen, profile: Path, downloads: Path,
+                            job: object) -> PanelError:
+        """Clean up a start that failed and word it for the owner, with the end of the browser's stderr."""
+        tail = await asyncio.to_thread(self._discard, proc, profile, downloads, job)
+        return PanelError("start_failed", localefmt.chu(
+            f"Không bật được trình duyệt ({type(e).__name__}: {e}). {tail}",
+            f"The browser did not start ({type(e).__name__}: {e}). {tail}").strip())
+
+    def _discard(self, proc: subprocess.Popen, profile: Path, downloads: Path, job: object = None) -> str:
         """A start that failed: kill the browser, remove its folders, and return the end of its stderr for the
         error message (blocking work, run in a thread)."""
         tail = ""
@@ -617,16 +648,22 @@ class BrowserPanel:
         except OSError:
             pass
         self._kill(proc)
-        shutil.rmtree(profile, ignore_errors=True)
-        shutil.rmtree(downloads, ignore_errors=True)
+        winproc.close_job(job)
+        _remove_dir(profile)
+        _remove_dir(downloads)
         return tail
 
     async def _devtools_url(self, profile: Path, proc: subprocess.Popen) -> tuple:
-        """Windows: the browser writes its port and path to DevToolsActivePort in the profile."""
+        """Windows: the browser writes its port and path to DevToolsActivePort in the profile. A first start on a
+        fresh profile, with an antivirus scanning every new file, can take well over ten seconds (seen on a CI
+        runner), so the wait is by the clock, not by a count of tries."""
         f = profile / "DevToolsActivePort"
-        for _ in range(100):
-            if proc.poll() is not None:
-                break
+        deadline = time.monotonic() + DEVTOOLS_WAIT_S
+        while time.monotonic() < deadline:
+            code = proc.poll()
+            if code is not None:
+                raise CdpError(localefmt.chu(f"trình duyệt tự tắt khi đang bật, mã {code}",
+                                             f"the browser exited while starting, code {code}"))
             try:
                 lines = (await asyncio.to_thread(f.read_text, "ascii")).split()
                 if len(lines) >= 2:
@@ -634,7 +671,9 @@ class BrowserPanel:
             except (OSError, ValueError):
                 pass
             await asyncio.sleep(0.1)
-        raise CdpError("DevToolsActivePort not written")
+        raise CdpError(localefmt.chu(
+            f"sau {DEVTOOLS_WAIT_S} giây trình duyệt vẫn chưa mở cổng DevTools, có thể trình diệt virus đang giữ nó",
+            f"no DevTools port after {DEVTOOLS_WAIT_S} s, an antivirus may be holding the browser"))
 
     @staticmethod
     def _kill(proc: subprocess.Popen) -> None:
@@ -707,8 +746,12 @@ class BrowserPanel:
             await asyncio.to_thread(run.proc.wait, 5)
         except subprocess.TimeoutExpired:
             pass
-        await asyncio.to_thread(shutil.rmtree, run.profile, True)
-        await asyncio.to_thread(shutil.rmtree, run.download_dir, True)
+        # Taken off the run first: a crash seen by _watch and a stop can tear the same run down twice, and closing a
+        # handle number twice could close an unrelated handle Windows has handed out in between.
+        job, run.job = run.job, None
+        winproc.close_job(job)
+        await asyncio.to_thread(_remove_dir, run.profile)
+        await asyncio.to_thread(_remove_dir, run.download_dir)
         if self._run is run:
             self._run = None
         self._tabs.clear()
@@ -1245,8 +1288,11 @@ class BrowserPanel:
             # Only the sites linked to THIS sign-in: another site in the jar may hold a different account.
             mine = [c for c in cookies if login_vault.site_of(c["domain"]) in sites]
             if mine and await asyncio.to_thread(vault.store.get, lid):
-                await asyncio.to_thread(vault.save_browser_cookies, lid, mine, sites)
-                saved += 1
+                if await asyncio.to_thread(vault.save_browser_cookies, lid, mine, sites):
+                    saved += 1
+                else:
+                    print(f"{_LOG} kept the stored copy of {lid}: with its other sites it would pass the cookie limit",
+                          file=sys.stderr)
         return saved
 
     async def save_preview(self, tab_id: str = "") -> dict:

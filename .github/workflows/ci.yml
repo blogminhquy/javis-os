@@ -195,6 +195,22 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python tests/python/test_accept_guard.py
 
+      # The Browser page holds Chromium in a Job object on Windows so a crashed Javis takes it along (winproc.py).
+      - name: A Windows job object kills the child, and lets what it starts break away
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tests/python/test_winproc_job.py
+
+      # The Browser page on Windows, for real: DevTools over a port, the browser inside that job, a page that opens,
+      # frames, typing. windows-latest ships Chrome, so a skip here means the test lost the browser: that fails too.
+      - name: The Browser page runs a real Chrome on Windows
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          pip install pytest
+          python -m pytest -q -rs tests/python/test_browser_panel_smoke.py 2>&1 | tee "$RUNNER_TEMP/smoke.txt"
+          grep -q "1 passed" "$RUNNER_TEMP/smoke.txt"
+
       - name: Start the server and wait for /health
         env:
           PYTHONIOENCODING: utf-8

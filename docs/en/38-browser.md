@@ -28,7 +28,7 @@ Page dialogs (alerts, confirmations, text prompts, "leave this page?") show as a
 ## Sign in, then save to Cookies
 
 1. Open the Browser page, type the address of the site, and sign in as you would in Chrome, OTP codes and captchas included.
-2. Press the **Save sign-in** chip. The popup names the site. When the vault already has a sign-in for it, you choose **Update** that sign-in or **Save as a new sign-in**.
+2. Press the **Save sign-in** chip. The popup names the site. When the vault already has a sign-in for it, you choose **Update** that sign-in or **Save as a new sign-in**. Update replaces only the cookies of the sites you chose; the sign-in keeps its other sites.
 3. If the sign-in spans several domains (you sign in at `accounts.abc.com` and land on `abc.vn`), open **Other sites to save too** and add the other domain.
 4. Press **Save**. The sign-in goes to the Cookies page, encrypted like every other one. From then on Javis reads pages with it (tool `javis_login`) and can watch pages that need it.
 
@@ -95,6 +95,6 @@ Javis uses, in this order: the path in `JAVIS_BROWSER_PATH`, the Chromium downlo
 
 ## Technical details
 
-Javis runs Chromium without a window and drives it over the Chrome DevTools Protocol through a pipe (`--remote-debugging-pipe`): on Linux and macOS no network port is opened. On Windows it uses a port on `127.0.0.1` instead, which pages in the browser cannot reach. The picture comes from `Page.startScreencast` (JPEG, quality lowered automatically on a slow link); one frame travels to the dashboard at a time and the newest one waits its turn. Typing goes through a hidden text box: on every change the dashboard works out how many characters to erase and what to insert, so Vietnamese input methods and phone keyboards that rewrite a word mid-way still come out right.
+Javis runs Chromium without a window and drives it over the Chrome DevTools Protocol through a pipe (`--remote-debugging-pipe`): on Linux and macOS no network port is opened. On Windows it uses a port on `127.0.0.1` instead, which pages in the browser cannot reach, and the browser sits in a Windows Job object: however Javis ends, a crash or Task Manager included, the browser ends with it. The picture comes from `Page.startScreencast` (JPEG, quality lowered automatically on a slow link); one frame travels to the dashboard at a time and the newest one waits its turn. Typing goes through a hidden text box: on every change the dashboard works out how many characters to erase and what to insert, so Vietnamese input methods and phone keyboards that rewrite a word mid-way still come out right.
 
 Code: `server/browser_panel.py` (browser lifecycle, tabs, picture, input, loading and saving sign-ins), `server/cdp_client.py` (DevTools connection), `server/browser_downloads.py` (downloads, clean up), `server/routes/browser.py` (WebSocket `/ws/browser` and the `/browser/...` routes), page `dashboard/browser-panel.js` and `dashboard/browser-panel.css`. Spec: `docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt`.

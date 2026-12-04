@@ -1,7 +1,7 @@
 """Browser page with a real Chromium (spec docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt, section 9).
 
 Skipped when the machine has no Chromium, Chrome or Edge (and none was downloaded on the Tools page), so CI without
-a browser stays green. With one: the browser starts over the pipe, frames arrive, Vietnamese text lands as typed,
+a browser stays green. The Windows CI job runs it with the Chrome that windows-latest ships, and fails on a skip. With one: the browser starts over the pipe, frames arrive, Vietnamese text lands as typed,
 a cookie set in the private context never reaches the profile on disk, and stopping leaves no process behind.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401  - puts server/ on sys.path
@@ -75,7 +75,11 @@ def test_real_browser_end_to_end(tmp_path):
         hello = await _next(viewer, "hello")
         assert hello["max_tabs"] == bp.max_tabs()
         pid = panel._run.proc.pid
+        proc = panel._run.proc
         profile = panel._run.profile
+        if os.name == "nt":
+            # DevTools is a port there, so a crashed Javis would leave the browser running without the job.
+            assert panel._run.job, "the browser runs inside a Windows job object"
         try:
             await panel.handle(viewer, {"type": "resize", "w": 800, "h": 600, "dpr": 1, "mode": "desktop"})
             await panel.handle(viewer, {"type": "navigate", "url": url})
@@ -125,6 +129,8 @@ def test_real_browser_end_to_end(tmp_path):
         finally:
             await panel.stop("manual", save_back=False)
         assert panel._run is None and not profile.exists()
+        if os.name == "nt":
+            assert proc.poll() is not None            # /proc below only exists on Linux
         for _ in range(20):
             if not _children(pid) and not os.path.exists(f"/proc/{pid}/status"):
                 break

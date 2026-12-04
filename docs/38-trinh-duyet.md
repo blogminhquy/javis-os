@@ -28,7 +28,7 @@ Hộp thoại của trang (thông báo, xác nhận, hỏi nhập chữ, hỏi "
 ## Đăng nhập rồi lưu vào Cookies
 
 1. Mở trang Trình duyệt, gõ địa chỉ trang cần đăng nhập, đăng nhập như trên Chrome, kể cả mã OTP và captcha.
-2. Bấm chip **Lưu đăng nhập**. Popup ghi tên miền của trang. Trang đã có đăng nhập trong kho thì có lựa chọn **Cập nhật** đăng nhập cũ hoặc **Lưu thành đăng nhập mới**.
+2. Bấm chip **Lưu đăng nhập**. Popup ghi tên miền của trang. Trang đã có đăng nhập trong kho thì có lựa chọn **Cập nhật** đăng nhập cũ hoặc **Lưu thành đăng nhập mới**. Cập nhật chỉ thay cookie của những trang bạn chọn, cookie các trang khác của đăng nhập đó giữ nguyên.
 3. Đăng nhập trải qua nhiều tên miền (ví dụ đăng nhập ở `accounts.abc.com` rồi chuyển về `abc.vn`) thì mở **Các trang khác cũng lưu** và thêm tên miền kia vào.
 4. Bấm **Lưu**. Đăng nhập vào trang Cookies, mã hoá như mọi đăng nhập khác. Từ đó Javis đọc trang bằng phiên này (tool `javis_login`) và theo dõi trang cần đăng nhập được.
 
@@ -95,6 +95,6 @@ Javis dùng theo thứ tự: đường dẫn trong biến `JAVIS_BROWSER_PATH`, 
 
 ## Chi tiết kỹ thuật
 
-Javis chạy Chromium không cửa sổ và điều khiển nó qua Chrome DevTools Protocol bằng đường ống (`--remote-debugging-pipe`): trên Linux và macOS không mở cổng mạng nào. Trên Windows thì dùng một cổng ở `127.0.0.1`, trang mở trong trình duyệt không gọi được vào cổng đó. Hình lấy bằng `Page.startScreencast` (JPEG, chất lượng tự hạ khi mạng chậm), mỗi lúc chỉ một khung hình đi tới dashboard, khung mới nhất đứng chờ. Gõ chữ đi qua một ô nhập ẩn: mỗi lần ô đó đổi, dashboard tính số ký tự cần xoá và chữ cần chèn, nên bộ gõ tiếng Việt và bàn phím điện thoại sửa chữ giữa chừng vẫn ra đúng.
+Javis chạy Chromium không cửa sổ và điều khiển nó qua Chrome DevTools Protocol bằng đường ống (`--remote-debugging-pipe`): trên Linux và macOS không mở cổng mạng nào. Trên Windows thì dùng một cổng ở `127.0.0.1`, trang mở trong trình duyệt không gọi được vào cổng đó, và trình duyệt nằm trong một Job object của Windows: Javis tắt kiểu gì, kể cả bị treo hay bị tắt từ Task Manager, trình duyệt cũng tắt theo. Hình lấy bằng `Page.startScreencast` (JPEG, chất lượng tự hạ khi mạng chậm), mỗi lúc chỉ một khung hình đi tới dashboard, khung mới nhất đứng chờ. Gõ chữ đi qua một ô nhập ẩn: mỗi lần ô đó đổi, dashboard tính số ký tự cần xoá và chữ cần chèn, nên bộ gõ tiếng Việt và bàn phím điện thoại sửa chữ giữa chừng vẫn ra đúng.
 
 Mã nguồn: `server/browser_panel.py` (vòng đời trình duyệt, tab, hình, thao tác, nạp và lưu đăng nhập), `server/cdp_client.py` (kết nối DevTools), `server/browser_downloads.py` (tệp đã tải, dọn dẹp), `server/routes/browser.py` (WebSocket `/ws/browser` và các route `/browser/...`), trang `dashboard/browser-panel.js` và `dashboard/browser-panel.css`. Đặc tả: `docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt`.
