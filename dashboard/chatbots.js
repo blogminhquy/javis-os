@@ -1751,18 +1751,12 @@
       // The bot carries its partner's name (2026-12-04, no name box any more). A partner that vanished from the
       // brain keeps the name the bot already had. Editing a bot whose partner stays keeps its name: Zalo group tags
       // and name calls are matched against it (zalo_bot._ten_tag, the reply judge). A new partner brings its own
-      // name, and the old one stays a call name (reply_policy.aliases) so those tags keep reaching the bot.
+      // name, and the server keeps the old one as a call name (`old_name_as_alias`, chatbot_store.update_bot) so
+      // those tags keep reaching the bot. The form never sends reply_policy itself (test_reply_policy_ui).
       var agMeta = agentOf(ag);
       var partnerName = (agMeta && (agMeta.name || agMeta.slug)) || (b && b.name) || ag;
       var keepName = !!(sua && b.name && (b.agent || {}).slug === ag);
       var ten = keepName ? b.name : partnerName;
-      var callNames = null;
-      if (sua && b.name && !keepName) {
-        var lower = function (x) { return String(x || "").trim().toLowerCase(); };
-        var had = ((b.reply_policy || {}).aliases || []).slice();
-        if (lower(b.name) !== lower(ten) && had.length < 10 &&
-            !had.some(function (x) { return lower(x) === lower(b.name); })) callNames = had.concat([b.name]);
-      }
       // Hai lớp, cố ý: ô tick ở đây để chủ ĐỌC, và server vẫn tự chặn lần nữa nên gỡ ô này bằng devtools
       // cũng không nâng được quyền hay mở bot ra cho mọi người.
       if (mucCua(muc).can_xac_nhan && !(ack && ack.checked)) {
@@ -1825,7 +1819,7 @@
                     quiet_wait_s: quiet,
                     reply_delay_s: delay,
                     skip_labels: coZaloCaNhan() ? tagLuu() : "[]" };
-      if (callNames) chung.reply_policy = JSON.stringify({ aliases: callNames });
+      if (sua && !keepName) chung.old_name_as_alias = "1";
       if (nang.length) chung.xac_nhan_ngoai_le = "1";
       try {
         if (sua) {

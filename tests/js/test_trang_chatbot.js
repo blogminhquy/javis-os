@@ -490,7 +490,7 @@ check("no bot name box: the bot carries its partner's name",
 check("editing with the same partner keeps the bot's name; a new partner keeps the old name as a call name",
   /var keepName = !!\(sua && b\.name && \(b\.agent \|\| \{\}\)\.slug === ag\);/.test(CB) &&
   /var ten = keepName \? b\.name : partnerName;/.test(CB) &&
-  /if \(callNames\) chung\.reply_policy = JSON\.stringify\(\{ aliases: callNames \}\);/.test(CB));
+  /if \(sua && !keepName\) chung\.old_name_as_alias = "1";/.test(CB));
 check("no partner is preselected; without one the bot cannot be created and the section says why",
   /<input type="hidden" id="cbAgent" value="' \+ esc\(\(b && \(b\.agent \|\| \{\}\)\.slug\) \|\| ""\)/.test(CB) &&
   /if \(!ag\) \{[\s\S]{0,200}#cbAgNeed"\)\.hidden = false/.test(CB) && noi("cb2.ag_need", "Chọn một cộng sự") &&

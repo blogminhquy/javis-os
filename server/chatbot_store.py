@@ -1302,6 +1302,17 @@ def update_bot(bot_id: str, patch: dict) -> tuple[bool, str]:
                 v = patch[k]
                 if k == "name":
                     nv = _clean_name(v)
+                    old_name = str(b.get("name") or "").strip()
+                    # The bot form moves a bot to another partner with that partner's name (2026-12-04). The old name
+                    # stays a call name: Zalo group tags and the reply judge's name calls match names, and "@<old
+                    # name>" must keep reaching the bot. Added here from the stored record, never from the form's copy
+                    # of the call names, so the form cannot overwrite what was set elsewhere since it opened.
+                    if (nv and old_name and nv.casefold() != old_name.casefold()
+                            and str(patch.get("old_name_as_alias") or "").strip() in ("1", "true", "on")):
+                        rp_mod = __import__("chatbot_reply_policy")
+                        had = list(rp_mod.normalize_config(b.get("reply_policy")).get("aliases") or [])
+                        if not any(str(a).casefold() == old_name.casefold() for a in had):
+                            b["reply_policy"] = rp_mod.merge_config(b.get("reply_policy"), {"aliases": had + [old_name]})
                     if nv:
                         b["name"] = nv
                 elif k == "icon":
