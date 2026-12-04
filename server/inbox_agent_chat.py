@@ -122,22 +122,45 @@ def agent_of(conv: dict) -> dict:
     if not bot:
         return {"ok": False, "code": "no_bot"}
     a = bot.get("agent") or {}
-    slug = str(a.get("slug") or "").strip()
+    own = str(a.get("slug") or "").strip()
     brain = str(a.get("brain") or bot.get("brain") or "brain")
-    if not slug or _DEPS is None:
+    if _DEPS is None:
         return {"ok": False, "code": "no_agent", "bot_name": str(bot.get("name") or "")}
     try:
         root = str(_DEPS.brain_root(brain))
-        f = _DEPS.agent_file(root, slug)
-    except Exception as e:      # noqa: BLE001 - an unreadable agent is reported, never raised into the inbox
-        print(f"[inbox agent chat] agent {slug}: {type(e).__name__}: {e}", file=sys.stderr)
-        f = None
-    if not f:
+    except Exception as e:      # noqa: BLE001
+        print(f"[inbox agent chat] brain {brain}: {type(e).__name__}: {e}", file=sys.stderr)
         return {"ok": False, "code": "no_agent", "bot_name": str(bot.get("name") or "")}
+
+    def read(slug: str):
+        if not slug:
+            return None
+        try:
+            return _DEPS.agent_file(root, slug)
+        except Exception as e:      # noqa: BLE001 - an unreadable agent is reported, never raised into the inbox
+            print(f"[inbox agent chat] agent {slug}: {type(e).__name__}: {e}", file=sys.stderr)
+            return None
+
+    # The partner picked for this one chat (2026-12-04) cares for it and is the one the owner talks to here; a pick
+    # whose file is gone falls back to the bot's own partner, the same rule the live turn follows.
+    import chatbot_runtime
+    picked = chatbot_runtime.chat_partner_slug(bot, conv=conv)
+    f = read(picked) if picked and picked != own else None
+    slug = picked if f else own
+    if not f:
+        f = read(own)
+    if not f:
+        return {"ok": False, "code": "no_agent", "bot_name": str(bot.get("name") or ""), "bot_partner": own}
     meta = f[0] if isinstance(f, (tuple, list)) and f and isinstance(f[0], dict) else {}
+    own_name = str(meta.get("name") or slug) if slug == own else ""
+    if slug != own and own:
+        g = read(own)
+        own_name = str(((g[0] if isinstance(g, (tuple, list)) and g and isinstance(g[0], dict) else {}) or {})
+                       .get("name") or own)
     return {"ok": True, "brain": brain, "root": root, "slug": slug, "name": str(meta.get("name") or slug),
             "avatar": agent_avatar.for_agent(meta, slug),
-            "bot_name": str(bot.get("name") or ""), "bot_icon": str(bot.get("icon") or "")}
+            "bot_name": str(bot.get("name") or ""), "bot_icon": str(bot.get("icon") or ""),
+            "bot_partner": own, "bot_partner_name": own_name, "picked": slug != own}
 
 
 # ---------------------------------------------------------------- state on the conversation
@@ -449,7 +472,9 @@ def _agent_view(agent: dict) -> Optional[dict]:
     if not agent.get("ok"):
         return None
     return {"slug": agent["slug"], "name": agent["name"], "brain": agent["brain"], "avatar": agent.get("avatar"),
-            "bot_name": agent["bot_name"], "bot_icon": agent["bot_icon"]}
+            "bot_name": agent["bot_name"], "bot_icon": agent["bot_icon"],
+            "bot_partner": agent.get("bot_partner") or "", "bot_partner_name": agent.get("bot_partner_name") or "",
+            "picked": bool(agent.get("picked"))}
 
 
 def _stage(line: Any) -> str:
@@ -730,6 +755,35 @@ def customer_rules_for_bot(brain: str, slug: str) -> List[str]:
     return _rules_of({"root": root, "slug": slug})
 
 
+def set_partner(conv_id: int, slug: str) -> dict:
+    """Let partner `slug` care for this one chat (2026-12-04); empty or the bot's own partner hands it back to the bot's
+    partner. The partner must be in the bot's brain (the bot reads nothing outside it). Returns `history` of the chat
+    as it is now, so the panel shows the new partner and its own discussion (a discussion belongs to the partner it
+    was held with, see `_same_agent`)."""
+    conv = conversations.chi_tiet(int(conv_id))
+    if not conv:
+        return {"ok": False, "code": "not_found"}
+    bot = chatbot_store.get_bot(str(conv.get("bot_id") or "")) if conv.get("bot_id") else None
+    if not bot:
+        return {"ok": False, "code": "no_bot", "error": localefmt.chu("Cuộc chat này không có bot.",
+                                                                    "This chat has no bot.")}
+    a = bot.get("agent") or {}
+    own = str(a.get("slug") or "").strip()
+    slug = str(slug or "").strip()
+    if slug and slug != own:
+        found = None
+        if chatbot_store._agent_slug_ok(slug) and _DEPS is not None:
+            try:
+                found = _DEPS.agent_file(str(_DEPS.brain_root(a.get("brain") or bot.get("brain") or "brain")), slug)
+            except Exception as e:      # noqa: BLE001
+                print(f"[inbox agent chat] partner {slug}: {type(e).__name__}: {e}", file=sys.stderr)
+        if not found:
+            return {"ok": False, "code": "no_agent", "error": localefmt.chu(
+                "Không thấy cộng sự này trong brain của bot.", "That partner is not in the bot's brain.")}
+    conversations.set_chat_partner(int(conv_id), "" if slug == own else slug, str(bot.get("id") or ""))
+    return history(conversations.chi_tiet(int(conv_id)) or conv)
+
+
 # ---------------------------------------------------------------- routes
 
 def register_routes(app, deps: Deps) -> None:
@@ -744,6 +798,12 @@ def register_routes(app, deps: Deps) -> None:
         code = r.get("code")
         status = 404 if code == "not_found" else 409 if code == "busy" else 400
         return JSONResponse(r, status_code=status)
+
+    @app.post("/conversations/{conv_id}/partner")
+    async def inbox_chat_partner_set(conv_id: int, slug: str = Form("")):
+        """Pick the partner that cares for this chat (`slug`), or hand it back to the bot's own (empty)."""
+        r = await asyncio.to_thread(set_partner, conv_id, slug)
+        return r if r.get("ok") else _bad(r)
 
     @app.get("/conversations/{conv_id}/agent-chat")
     async def inbox_agent_chat_get(conv_id: int):

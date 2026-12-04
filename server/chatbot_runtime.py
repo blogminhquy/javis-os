@@ -2554,7 +2554,7 @@ def record_bot_message(cfg: dict, meta: dict, text: str, error: str = "", files=
             # Which agent wrote it, as the inbox draws it: the bot's own icon next to its name (owner, 2026-11-22).
             md["bot_icon"] = str(cfg.get("icon"))[:40]
         result = conversations.ghi_su_kien(_bot_event(
-            cfg, meta, sender_type="ai", sender_name=cfg.get("name") or "",
+            cfg, meta, sender_type="ai", sender_name=cfg.get("_partner_name") or cfg.get("name") or "",
             message_type="text", text=text, metadata=md))
         return int((result or {}).get("message_id") or 0)
     except Exception as e:
@@ -2642,8 +2642,9 @@ def agent_doc_rel(agent_root: Path, root: Path, stored: str) -> str:
     return rel
 
 
-def bot_doc_files_by_id(bot_id: str) -> tuple:
-    """`bot_doc_files` for the bot of a turn (turn_context `bot_id`). Unknown bot: no document."""
+def bot_doc_files_by_id(bot_id: str, partner: str = "") -> tuple:
+    """`bot_doc_files` for the bot of a turn (turn_context `bot_id`). Unknown bot: no document. `partner`: the partner
+    the turn speaks as (turn_context `bot_partner`) when the owner picked one for that chat."""
     if not bot_id:
         return ()
     try:
@@ -2651,6 +2652,8 @@ def bot_doc_files_by_id(bot_id: str) -> tuple:
         cfg = next((b for b in chatbot_store._load().get("bots") or [] if str(b.get("id")) == str(bot_id)), None)
     except Exception:   # noqa: BLE001
         cfg = None
+    if cfg and partner:
+        cfg = with_partner(cfg, partner)
     return bot_doc_files(cfg) if cfg else ()
 
 
@@ -2834,6 +2837,52 @@ def _person_took_over(cfg: dict, meta: dict, channel: str, aid: str, chat_id: st
     return False
 
 
+def chat_partner_slug(cfg: dict, conv: Optional[dict] = None, meta: Optional[dict] = None) -> str:
+    """The partner the owner picked in the inbox for ONE chat of this bot (2026-12-04), "" when the chat follows the
+    bot's own partner. Read from the conversation row `conv` when the caller has it, else by the turn's channel key.
+    A pick made under another bot (the chat's account moved to a different bot since) does not apply."""
+    if conv is not None:
+        p = conversations.chat_partner(conv)
+    else:
+        try:
+            aid, kenh = _tai_khoan_cua(cfg, meta or {})
+            p = conversations.chat_partner_of_chat(kenh, aid, str((meta or {}).get("chat_id") or ""))
+        except Exception:      # noqa: BLE001 - no pick readable: the bot's own partner answers
+            p = {}
+    if not p or str(p.get("bot_id") or "") != str((cfg or {}).get("id") or ""):
+        return ""
+    return str(p.get("slug") or "").strip()
+
+
+def with_partner(cfg: dict, slug: str) -> dict:
+    """A COPY of the bot record speaking as partner `slug` (same brain as the bot's own partner), with `_bot_agent` (the
+    bot's own partner) and `_partner_name` set; `cfg` itself when `slug` is empty, is the bot's own, or names a partner
+    whose file is gone (then the bot's own partner answers rather than nobody)."""
+    a = dict((cfg or {}).get("agent") or {})
+    slug = str(slug or "").strip()
+    if not slug or slug == str(a.get("slug") or "") or isinstance((cfg or {}).get("_bot_agent"), dict):
+        return cfg
+    if not chatbot_store._agent_slug_ok(slug):
+        return cfg      # never joined into a path: the route checks it too, this guards a hand-edited store
+    reader = _deps.get("read_agent")
+    try:
+        meta, body = reader(a.get("brain") or cfg.get("brain") or "brain", slug) if reader else ({}, "")
+    except Exception:      # noqa: BLE001
+        meta, body = {}, ""
+    if not meta and not str(body or "").strip():
+        print(f"[chatbot {cfg.get('id')}] partner {slug} picked for a chat is gone: the bot's own partner answers",
+              file=sys.stderr)
+        return cfg
+    return dict(cfg, agent=dict(a, slug=slug), _bot_agent=a, _partner_name=str((meta or {}).get("name") or slug))
+
+
+def apply_chat_partner(cfg: dict, meta: Optional[dict] = None, conv: Optional[dict] = None) -> dict:
+    """`with_partner` for the partner picked for this chat, if any. Every place that runs or teaches a turn for one
+    customer goes through this: the live turn, the inbox "Reply for me" / "Suggest a reply" and learning from the
+    owner's reply, so all of them speak as the same partner."""
+    return with_partner(cfg, chat_partner_slug(cfg, conv, meta))
+
+
 def _make_answer_fn(bot_id: str, reply_delay: bool = False):
     """The answer function of one bot. `reply_delay`: wait the bot's random reply time before a reply is sent. Only
     the live transports (`start_bot`) ask for it; tests and other callers answer at once."""
@@ -2850,6 +2899,9 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # Per-chat exception (0.172.0): this private chat may run at its own level. Applied FIRST, so every later
         # read of `muc_quyen` in this turn (the tool route in `main`, the log, the prompt) sees the same level.
         cfg = chatbot_store.ap_ngoai_le(cfg, meta)
+        # The partner the owner picked in the inbox for this one chat (2026-12-04): applied as early, so the prompt,
+        # model, documents, taught rules and the name on the bot's replies all follow that partner for the whole turn.
+        cfg = apply_chat_partner(cfg, meta)
         tran = channel_ceiling(cfg, meta)
         if tran:
             # Above the channel's ceiling (internal API, 0.459.0): no turn at all, not even the inbox write.
@@ -3450,6 +3502,7 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
     # Per-chat exception (0.172.0, review of #653): the owner's "Reply for me" / "Suggest a reply" runs this chat at the
     # SAME level as the live bot would, never at the bot-wide one. A chat lowered out of distrust stays lowered here too.
     cfg = chatbot_store.ap_ngoai_le(cfg, meta)
+    cfg = apply_chat_partner(cfg, meta)     # the same partner the live bot speaks as in this chat
     key = f"bot:{bot_id}:{meta['chat_id']}"
     probe, undo = _deps.get("session_probe"), _deps.get("session_undo")
     sid, keep = "", 0
@@ -3569,6 +3622,8 @@ def learn_from_owner(conv: dict, msgs: list, sent: str, instruction: str = "", d
     if not should_learn(sent, instruction, draft):
         return dict(out, reason="nothing_new")
     cfg = chatbot_store.get_bot(str((conv or {}).get("bot_id") or ""))
+    if cfg:
+        cfg = apply_chat_partner(cfg, conv=conv)     # the lesson goes to the partner caring for this chat
     a = (cfg or {}).get("agent") or {}
     if not cfg or not a.get("slug") or not _deps.get("brain_root"):
         return dict(out, reason="no_agent")

@@ -2389,6 +2389,41 @@ def ad_of_chat(channel: str, account_id: str, external_chat_id: str) -> dict:
         return {}
 
 
+CHAT_PARTNER_KEY = "partner"
+
+
+def set_chat_partner(conversation_id: int, slug: str, bot_id: str) -> bool:
+    """Let one partner care for this chat instead of the bot's own (`metadata.partner`, 2026-12-04). The bot it was
+    picked under is kept with it: when the chat later moves to another bot, the pick no longer applies. An empty slug
+    hands the chat back to the bot's partner. False when there is no such conversation."""
+    slug = str(slug or "").strip()
+    if not slug:
+        return _set_meta_key(conversation_id, CHAT_PARTNER_KEY, None)
+    return _set_meta_key(conversation_id, CHAT_PARTNER_KEY,
+                         {"slug": slug, "bot_id": str(bot_id or ""), "at": _now()})
+
+
+def chat_partner(conv: Optional[dict]) -> dict:
+    """The partner picked for conversation `conv` (a `chi_tiet` row): {"slug", "bot_id", "at"}, or {} when the chat
+    follows its bot's own partner."""
+    p = ((conv or {}).get("metadata") or {}).get(CHAT_PARTNER_KEY) if isinstance((conv or {}).get("metadata"), dict) else None
+    return dict(p) if isinstance(p, dict) and str(p.get("slug") or "").strip() else {}
+
+
+def chat_partner_of_chat(channel: str, account_id: str, external_chat_id: str) -> dict:
+    """`chat_partner` by channel key, {} when there is none or the store fails. Read on every bot turn: never raises."""
+    try:
+        with _lock:
+            r = _conn().execute(
+                "SELECT metadata_json FROM conversations WHERE channel_account_id=? AND external_chat_id=?",
+                (_tai_khoan_id(channel, account_id), str(external_chat_id))).fetchone()
+        p = _loads(r["metadata_json"], {}).get(CHAT_PARTNER_KEY) if r else None
+        return dict(p) if isinstance(p, dict) and str(p.get("slug") or "").strip() else {}
+    except Exception as ex:      # noqa: BLE001
+        print(f"[conversations] chat partner read failed: {type(ex).__name__}: {ex}", file=sys.stderr)
+        return {}
+
+
 def conversation_id_of(channel: str, account_id: str, external_chat_id: str) -> int:
     """Id of the conversation for a channel key, 0 when there is none yet."""
     try:
