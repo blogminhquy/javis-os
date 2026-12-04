@@ -49,6 +49,7 @@ DEFAULT_MAX_TABS = 6
 DEFAULT_MAX_DOWNLOAD_MB = 200
 DEFAULT_SEARCH = "https://www.google.com/search?q=%s"
 MIN_FREE_MB = 300
+DEVTOOLS_WAIT_S = 30
 MAX_URL = 4000
 MAX_TEXT = 20000
 MAX_BACKSPACE = 200
@@ -542,9 +543,8 @@ class BrowserPanel:
             else:
                 transport = cdp_client.PipeTransport(*fds)
                 extra = ()
-        except Exception:
-            await asyncio.to_thread(self._discard, proc, profile, downloads, job)
-            raise
+        except Exception as e:
+            raise await self._start_failed(e, proc, profile, downloads, job) from e
         conn = cdp_client.CdpConnection(transport, self._on_event)
         try:
             await conn.start()
@@ -552,10 +552,7 @@ class BrowserPanel:
             ctx = (await conn.call("Target.createBrowserContext", {"disposeOnDetach": True}))["browserContextId"]
         except Exception as e:
             await conn.close()
-            tail = await asyncio.to_thread(self._discard, proc, profile, downloads, job)
-            raise PanelError("start_failed", localefmt.chu(
-                f"Không bật được trình duyệt ({type(e).__name__}: {e}). {tail}",
-                f"The browser did not start ({type(e).__name__}: {e}). {tail}").strip()) from e
+            raise await self._start_failed(e, proc, profile, downloads, job) from e
         agents = user_agents(version.get("userAgent", ""), version.get("product", ""),
                              platform.system().lower())
         run = _Run(proc=proc, conn=conn, context=ctx, profile=profile, download_dir=downloads, kind=kind,
@@ -634,6 +631,14 @@ class BrowserPanel:
             raise
         return proc, profile, downloads, fds, job
 
+    async def _start_failed(self, e: Exception, proc: subprocess.Popen, profile: Path, downloads: Path,
+                            job: object) -> PanelError:
+        """Clean up a start that failed and word it for the owner, with the end of the browser's stderr."""
+        tail = await asyncio.to_thread(self._discard, proc, profile, downloads, job)
+        return PanelError("start_failed", localefmt.chu(
+            f"Không bật được trình duyệt ({type(e).__name__}: {e}). {tail}",
+            f"The browser did not start ({type(e).__name__}: {e}). {tail}").strip())
+
     def _discard(self, proc: subprocess.Popen, profile: Path, downloads: Path, job: object = None) -> str:
         """A start that failed: kill the browser, remove its folders, and return the end of its stderr for the
         error message (blocking work, run in a thread)."""
@@ -649,11 +654,15 @@ class BrowserPanel:
         return tail
 
     async def _devtools_url(self, profile: Path, proc: subprocess.Popen) -> tuple:
-        """Windows: the browser writes its port and path to DevToolsActivePort in the profile."""
+        """Windows: the browser writes its port and path to DevToolsActivePort in the profile. A first start on a
+        fresh profile, with an antivirus scanning every new file, can take well over ten seconds (seen on a CI
+        runner), so the wait is by the clock, not by a count of tries."""
         f = profile / "DevToolsActivePort"
-        for _ in range(100):
-            if proc.poll() is not None:
-                break
+        deadline = time.monotonic() + DEVTOOLS_WAIT_S
+        while time.monotonic() < deadline:
+            code = proc.poll()
+            if code is not None:
+                raise CdpError(f"the browser exited while starting (code {code})")
             try:
                 lines = (await asyncio.to_thread(f.read_text, "ascii")).split()
                 if len(lines) >= 2:
@@ -661,7 +670,7 @@ class BrowserPanel:
             except (OSError, ValueError):
                 pass
             await asyncio.sleep(0.1)
-        raise CdpError("DevToolsActivePort not written")
+        raise CdpError(f"no DevTools port after {DEVTOOLS_WAIT_S} s")
 
     @staticmethod
     def _kill(proc: subprocess.Popen) -> None:

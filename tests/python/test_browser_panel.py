@@ -416,6 +416,43 @@ def test_on_windows_the_browser_sits_in_a_job_that_dies_with_javis(tmp_path, mon
     assert closed[-1] == job and panel._run is None and not profile.exists()
 
 
+def test_on_windows_a_start_that_fails_before_devtools_is_worded_and_cleaned_up(tmp_path, monkeypatch):
+    """Windows waits for DevToolsActivePort by the clock (a cold first start took over ten seconds on a CI runner).
+    A browser that exits first, or never writes the port, ends as a worded start_failed with its stderr, the job
+    closed and its folders gone, never as a bare CdpError."""
+    import winproc
+    closed = []
+    monkeypatch.setattr(bp, "_windows", lambda: True)
+    monkeypatch.setattr(winproc, "job_kill_on_close", lambda proc: "JOB")
+    monkeypatch.setattr(winproc, "close_job", lambda job: closed.append(job))
+    monkeypatch.setattr(bp.BrowserPanel, "_kill", staticmethod(lambda proc: None))
+    panel = bp.BrowserPanel(bp.PanelDeps(state_dir=lambda: tmp_path, javis_port=lambda: 8765))
+
+    class _Running(_FakeProc):
+        def poll(self):
+            return None
+
+    for proc_cls, wait_s, words in ((_FakeProc, 30, "exited while starting"), (_Running, 0.3, "no DevTools port")):
+        made = []
+
+        def popen(argv, _cls=proc_cls, **kw):
+            made.append(_cls(argv, **kw))
+            Path(kw["stderr"].name).parent.joinpath("stderr.txt").write_text("GPU process isn't usable", "utf-8")
+            return made[-1]
+
+        monkeypatch.setattr(bp.subprocess, "Popen", popen)
+        monkeypatch.setattr(bp, "DEVTOOLS_WAIT_S", wait_s)
+        closed.clear()
+        t0 = time.monotonic()
+        with pytest.raises(bp.PanelError) as err:
+            asyncio.run(panel._launch("/opt/chrome/chrome", "test"))
+        assert err.value.code == "start_failed" and words in str(err.value), str(err.value)
+        assert "GPU process isn't usable" in str(err.value)
+        assert closed == ["JOB"] and time.monotonic() - t0 < 5
+        left = [p for p in tmp_path.rglob("*") if p.is_dir() and p.name.startswith(("profile-", "downloads-"))]
+        assert not left, left
+
+
 def test_the_job_helpers_do_nothing_off_windows():
     import winproc
     if os.name == "nt":
