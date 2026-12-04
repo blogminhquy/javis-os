@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 
 # 0 trên mọi hệ khác Windows, nên truyền vô điều kiện là an toàn.
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -89,6 +90,8 @@ def kill_tree(pid: int) -> bool:
 
 # ---- Job object: a child that dies with this process (Windows) ----
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+_JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x0800
+_JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK = 0x1000
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 
 
@@ -108,15 +111,19 @@ def _kernel32():
 
 
 def job_kill_on_close(proc) -> "object | None":
-    """Windows: put `proc` (a subprocess.Popen) in a new Job object set to kill every process in it when the job's
-    last handle closes. That handle lives in THIS process, so the child and everything it starts later go with it
-    when this process ends, even by a crash or a kill from Task Manager, where no shutdown hook runs.
+    """Windows: put `proc` (a subprocess.Popen) in a new Job object set to kill it when the job's last handle
+    closes. That handle lives in THIS process, so the child goes when this process ends, even by a crash or a kill
+    from Task Manager, where no shutdown hook runs.
+
+    Only `proc` itself is held: whatever it starts leaves the job at once (silent breakaway). A browser puts its own
+    helpers in jobs of its own, with UI limits, and Windows refuses to nest such a job under another one, so holding
+    them here would stop its pages from opening. They need no holding: they exit when the browser they serve is gone.
 
     Returns the job handle: keep it for as long as the child should live, then pass it to close_job(). None off
-    Windows, or when Windows refuses; the caller then works as before, so a failure here never stops the child.
-    A process the child started before this call stays outside the job: call it right after Popen."""
+    Windows, or when Windows refuses (the reason goes to stderr); the caller then works as before."""
     if os.name != "nt":
         return None
+    job = None
     try:
         import ctypes
 
@@ -140,23 +147,30 @@ def job_kill_on_close(proc) -> "object | None":
         k = _kernel32()
         job = k.CreateJobObjectW(None, None)
         if not job:
-            return None
+            raise OSError(ctypes.get_last_error(), "CreateJobObjectW")
         info = _Extended()
-        info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        ok = k.SetInformationJobObject(job, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
-                                       ctypes.sizeof(info))
+        info.BasicLimitInformation.LimitFlags = (_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | _JOB_OBJECT_LIMIT_BREAKAWAY_OK
+                                                 | _JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK)
+        if not k.SetInformationJobObject(job, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
+                                         ctypes.sizeof(info)):
+            raise OSError(ctypes.get_last_error(), "SetInformationJobObject")
         # Popen keeps the process handle in _handle (Windows only); a pid would need OpenProcess and could be reused.
-        ok = ok and k.AssignProcessToJobObject(job, int(proc._handle))  # noqa: SLF001
-        if not ok:
-            k.CloseHandle(job)
-            return None
-        return job
-    except Exception:
+        if not k.AssignProcessToJobObject(job, int(proc._handle)):  # noqa: SLF001
+            raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject")
+        held, job = job, None
+        return held
+    except Exception as e:  # noqa: BLE001 - a job is a safety net, never a reason for the child not to run
+        print(f"[winproc] no job object: {e}", file=sys.stderr)
         return None
+    finally:
+        if job:
+            close_job(job)
 
 
 def close_job(job) -> None:
-    """Close a handle from job_kill_on_close(). The last handle closing kills whatever is still in the job."""
+    """Close a handle from job_kill_on_close(), once. The last handle closing kills the process still in the job.
+    Windows reuses a closed handle's number at once, so a second close could hit an unrelated handle: callers take
+    the job off whatever holds it before calling this."""
     if not job or os.name != "nt":
         return
     try:

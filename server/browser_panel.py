@@ -595,7 +595,8 @@ class BrowserPanel:
                                             creationflags=winproc.no_window() | winproc.CREATE_NEW_PROCESS_GROUP)
                     # On Linux and macOS the browser exits when its DevTools pipe closes, so a Javis that crashes
                     # takes it along. On Windows DevTools is a port that outlives Javis, and the browser would keep
-                    # running with every preloaded sign-in. The job kills it as soon as Javis's handle to it closes.
+                    # running with every preloaded sign-in. The job kills it as soon as Javis's handle to it closes;
+                    # its helpers stay out of the job and exit once the browser is gone (winproc.job_kill_on_close).
                     job = winproc.job_kill_on_close(proc)
                     if job is None:
                         print(f"{_LOG} no Windows job object: the browser may outlive a crash of Javis",
@@ -722,7 +723,10 @@ class BrowserPanel:
             await asyncio.to_thread(run.proc.wait, 5)
         except subprocess.TimeoutExpired:
             pass
-        winproc.close_job(run.job)     # whatever is left in the job goes with it
+        # Taken off the run first: a crash seen by _watch and a stop can tear the same run down twice, and closing a
+        # handle number twice could close an unrelated handle Windows has handed out in between.
+        job, run.job = run.job, None
+        winproc.close_job(job)
         await asyncio.to_thread(shutil.rmtree, run.profile, True)
         await asyncio.to_thread(shutil.rmtree, run.download_dir, True)
         if self._run is run:
