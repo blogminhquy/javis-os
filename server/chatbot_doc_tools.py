@@ -77,7 +77,7 @@ def turn_files() -> tuple:
     t = turn_context.current() or {}
     try:
         import chatbot_runtime
-        return chatbot_runtime.bot_doc_files_by_id(str(t.get("bot_id") or ""))
+        return chatbot_runtime.bot_doc_files_by_id(str(t.get("bot_id") or ""), str(t.get("bot_partner") or ""))
     except Exception:   # noqa: BLE001
         return ()
 

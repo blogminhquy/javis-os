@@ -347,6 +347,25 @@
 .ag-tt b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-tt small { color: var(--text3); font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-ws { flex: none; width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+/* Change the partner caring for this chat (2026-12-04): a Change button in the head, and under the head the search-and-tap
+   list of the bot form (the generic .cb-nl-* rows), with one line saying only this chat changes. */
+.ag-tt small.ag-sub-picked { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  color: var(--ib-ai-ink); }
+.ag-swap { flex: none; min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 16px; font-weight: 600; }
+.ag-swap svg { width: 16px; height: 16px; }
+.ag-swap[aria-expanded="true"] { background: var(--surface-3); }
+.ag-pick { padding: 10px 14px; border-bottom: 1px solid var(--hairline); }
+.ag-pick[hidden] { display: none; }
+.ag-pick input.cb-nl-q { flex: 1 1 auto; min-width: 0; min-height: 44px; border: 0; background: none; padding: 0;
+  font-size: 16px; color: var(--text); outline: none; }
+.ag-pick-note { padding: 8px 12px; font-size: 16px; line-height: 1.5; color: var(--text2); border-bottom: 1px solid var(--border); }
+.ag-pick-res { max-height: 320px; }
+.ag-pick-face { flex: none; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; }
+.ag-pick-face .agent-avatar, .ag-pick-face .agent-avatar svg { width: 100%; height: 100%; }
+.ag-pick .cb-nl-who small { font-size: 16px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; }
+.ag-pick-back .cb-nl-name { color: var(--accent); }
 .ag-ctx { flex: 0 0 calc(100% + 28px); box-sizing: border-box; display: flex; align-items: flex-start; gap: 7px; margin: 0 -14px -10px;
   padding: 7px 14px;
   background: var(--ib-ai-wash); color: var(--text2); font-size: 16px; }

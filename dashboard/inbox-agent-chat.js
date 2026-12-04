@@ -55,6 +55,9 @@
     box.setAttribute("data-conv", String(c.id));
     box.innerHTML =
       '<div class="ag-head"></div>' +
+      // The partner picker (2026-12-04) sits OUTSIDE the head: the head is redrawn by the chat's 5-second refresh, and
+      // a search the owner is typing in must not be wiped by it.
+      '<div class="ag-pick" hidden></div>' +
       '<div class="ag-msgs" aria-live="polite"></div>' +
       '<div class="ag-chips" role="group" aria-label="' + D.esc(t("ib.ag_quick")) + '">' + QUICK.map(function (q, i) {
         return '<button type="button" class="ag-qc" data-q="' + i + '">' + D.esc(t(q[0])) + '</button>';
@@ -87,8 +90,14 @@
     var html =
       agentFace(c.id, 38) +
       '<span class="ag-tt"><b>' + D.esc(a ? a.name : (s.loaded ? t("ib.ag_tab") : t("common.loading"))) + '</b>' +
-        (a ? '<small>' + D.esc(t("ib.ag_sub", { bot: a.bot_name || c.bot_name || "" })) + '</small>' : "") + '</span>' +
+        (a ? '<small' + (a.picked ? ' class="ag-sub-picked"' : "") + '>' +
+          D.esc(a.picked ? t("ib.ag_sub_picked", { own: a.bot_partner_name || a.bot_partner || "" })
+                                        : t("ib.ag_sub", { bot: a.bot_name || c.bot_name || "" })) + '</small>' : "") + '</span>' +
       (J ? J.btn(t("info.more")) : "") +
+      // Change the partner caring for THIS chat (2026-12-04): the bot keeps its own partner for every other customer.
+      (a ? '<button type="button" class="s-btn-ghost ag-swap" aria-expanded="' + (s.pickOpen ? "true" : "false") +
+        '" aria-label="' + D.esc(t("ib.ag_swap_aria")) + '" title="' + D.esc(t("ib.ag_swap_aria")) + '">' +
+        D.ic("arrow-right-left") + '<span>' + D.esc(t("ib.ag_swap")) + '</span></button>' : "") +
       (a && s.sid ? '<button type="button" class="s-btn-ghost ag-ws" title="' + D.esc(t("ib.ag_open_ws")) + '" aria-label="' + D.esc(t("ib.ag_open_ws")) + '">' +
         D.ic("external-link") + '</button>' : "") +
       (J ? J.body(D.esc(t("ib.ag_info"))) : "") +
@@ -98,6 +107,134 @@
     if (h._drawn !== html) { h._drawn = html; h.innerHTML = html; }
     var ws = h.querySelector(".ag-ws");
     if (ws) ws.onclick = function () { openPartners(a.slug, s.sid); };
+    var sw = h.querySelector(".ag-swap");
+    if (sw) sw.onclick = function () { if (s.pickOpen) closePick(c); else openPick(c); };
+  }
+
+  // ---------------------------------------------------------------- the partner caring for this chat (2026-12-04)
+  // The search-and-tap list of the bot form's partner section (chatbots.js `drawAgResults`): face, name, role; nothing
+  // is changed until a row is tapped. When the chat has its own partner, the first row hands it back to the bot's.
+  function partnerItems(s) {
+    return (s.partners || []).map(function (x) {
+      return { value: x.slug, name: x.name || x.slug, desc: x.role || "", avatar: x.avatar };
+    });
+  }
+  function faceOf(x, size) {
+    var A = window.JavisAvatar;
+    if (A && A.html) {
+      try { return '<span class="ag-pick-face" aria-hidden="true">' + A.html({ slug: x.value, avatar: x.avatar || undefined }, size, "idle") + '</span>'; }
+      catch (e) { /* the initial below */ }
+    }
+    return '<span class="cb-nl-av" aria-hidden="true">' + D.esc(String(x.name || "?").charAt(0).toUpperCase()) + '</span>';
+  }
+  function paintPick(c) {
+    var p = pane(c.id);
+    if (!p) return;
+    var s = st(c.id), a = s.agent || {}, box = p.querySelector(".ag-pick");
+    if (!box) return;
+    if (!s.pickOpen) { box.hidden = true; box.innerHTML = ""; return; }
+    box.hidden = false;
+    if (!box.querySelector(".ag-pick-q")) {
+      box.innerHTML =
+        '<div class="cb-nl-find">' +
+          '<div class="cb-nl-bar">' + D.ic("search") +
+            '<input type="text" class="cb-nl-q ag-pick-q" autocomplete="off" placeholder="' + D.esc(t("cb2.ag_find_ph")) +
+              '" aria-label="' + D.esc(t("cb2.ag_find_ph")) + '">' +
+            '<button type="button" class="cb-nl-close ag-pick-x" aria-label="' + D.esc(t("common.close")) + '">' + D.ic("x") + '</button>' +
+          '</div>' +
+          '<div class="ag-pick-note">' + D.esc(t("ib.ag_pick_note", { own: a.bot_partner_name || a.bot_partner || "" })) + '</div>' +
+          '<div class="cb-nl-res ag-pick-res" role="list"></div>' +
+        '</div>';
+      var q = box.querySelector(".ag-pick-q");
+      q.value = s.pickQ || "";
+      q.oninput = function () { s.pickQ = q.value; paintPickRows(c); };
+      q.onkeydown = function (e) {
+        if (e.key === "Escape") { e.preventDefault(); closePick(c); }
+        else if (e.key === "Enter") {
+          e.preventDefault();
+          var first = box.querySelector(".ag-pick-hit");
+          if (first) first.click();
+        }
+      };
+      box.querySelector(".ag-pick-x").onclick = function () { closePick(c); };
+      setTimeout(function () { try { q.focus(); } catch (e) { /* ignore */ } }, 0);
+    }
+    paintPickRows(c);
+  }
+  function paintPickRows(c) {
+    var p = pane(c.id), s = st(c.id), a = s.agent || {};
+    var res = p && p.querySelector(".ag-pick-res");
+    if (!res) return;
+    if (s.partnersErr) { res.innerHTML = '<div class="cb-nl-empty">' + D.esc(s.partnersErr) + '</div>'; return; }
+    if (!s.partners) { res.innerHTML = '<div class="cb-nl-empty">' + D.esc(t("common.loading")) + '</div>'; return; }
+    var AP = window.JavisAgentPicker, q = s.pickQ || "";
+    var items = partnerItems(s).filter(function (x) { return x.value !== a.slug; });
+    var found = AP && AP.filterItems ? AP.filterItems(items, q) : items;
+    var rows = [];
+    if (a.picked && a.bot_partner && !q.trim()) {
+      rows.push('<div role="listitem"><button type="button" class="cb-nl-hit ag-pick-hit ag-pick-back" data-slug="">' +
+        '<span class="cb-nl-plus" aria-hidden="true">' + D.ic("undo-2") + '</span>' +
+        '<span class="cb-nl-who"><span class="cb-nl-name">' + D.esc(t("ib.ag_pick_back")) + '</span>' +
+        '<small>' + D.esc(a.bot_partner_name || a.bot_partner) + '</small></span></button></div>');
+      found = found.filter(function (x) { return x.value !== a.bot_partner; });
+    }
+    found.forEach(function (x) {
+      rows.push('<div role="listitem"><button type="button" class="cb-nl-hit ag-pick-hit" data-slug="' + D.esc(x.value) + '">' +
+        faceOf(x, 36) +
+        '<span class="cb-nl-who"><span class="cb-nl-name">' + D.esc(x.name) + '</span>' +
+        (x.desc ? '<small>' + D.esc(x.desc) + '</small>' : "") + '</span></button></div>');
+    });
+    if (!rows.length) {
+      res.innerHTML = '<div class="cb-nl-empty">' + D.esc(q.trim() ? t("cb2.ag_none_q", { q: q.trim() }) : t("ib.ag_pick_none")) + '</div>';
+      return;
+    }
+    res.innerHTML = rows.join("");
+    res.querySelectorAll(".ag-pick-hit").forEach(function (b) {
+      b.onclick = function () { pickPartner(c, b.getAttribute("data-slug") || ""); };
+    });
+  }
+  async function openPick(c) {
+    var s = st(c.id), a = s.agent;
+    if (!a) return;
+    s.pickOpen = true; s.pickQ = "";
+    paintHead(c);
+    paintPick(c);
+    if (s.partners && s.partnersBrain === a.brain) return;
+    s.partners = null; s.partnersErr = "";
+    try {
+      var d = await D.api("/agents?brain=" + encodeURIComponent(a.brain || "brain") + "&prompt=0");
+      s.partners = d.agents || []; s.partnersBrain = a.brain;
+    } catch (e) { s.partnersErr = e.message || String(e); }
+    if (s.pickOpen) paintPickRows(c);
+  }
+  function closePick(c) {
+    var s = st(c.id);
+    s.pickOpen = false; s.pickQ = "";
+    paintPick(c);
+    paintHead(c);
+  }
+  async function pickPartner(c, slug) {
+    var s = st(c.id);
+    if (s.picking) return;
+    if (s.busy) { D.toast(t("ib.ag_pick_busy")); return; }
+    s.picking = true;
+    var d;
+    try {
+      d = await D.api("/conversations/" + c.id + "/partner", { method: "POST", body: D.fd({ slug: slug }) });
+    } catch (e) {
+      s.picking = false;
+      D.toast(t("ib.ag_pick_fail") + " " + (e.message || ""));
+      return;
+    }
+    s.picking = false;
+    // The answer is the panel as it is now: the new partner, and its own discussion about this customer.
+    s.agent = d.agent || null;
+    s.reason = d.agent ? "" : (d.reason || "no_agent");
+    s.sid = d.session_id || "";
+    s.messages = d.messages || [];
+    closePick(c);
+    paintMsgs(c.id);
+    if (s.agent) D.toast(t(slug ? "ib.ag_pick_done" : "ib.ag_pick_back_done", { name: s.agent.name }));
   }
 
   function partHtml(part, i, mi, c) {
