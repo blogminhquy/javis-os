@@ -24409,7 +24409,10 @@ async def _chat_socket(ws):
                                                           _brain_root(brain) / "agents" / f"{_it['id']}.md")
                             if _am.get("model"):
                                 _it["title"] = f"{_it.get('title') or _it['id']} · {_am['model']}"
-                    if _doi:
+                    # 2026-12-04: no line in a partner's own chat (Partners page). There it was noise: a schedule some
+                    # flow made meanwhile could still land in it, nobody undoes from there, and the work that made the
+                    # schedule reports it in its own chat. The model pick above still runs.
+                    if _doi and not (_persona and _persona[0] == "agent"):
                         await push_to_chat(conv_sid, change_receipt.receipt_text(_doi),
                                            nho=change_receipt.receipt_block(_doi, _brain_key(brain)))
                 except Exception as _e:  # noqa: BLE001
