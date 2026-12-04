@@ -1,0 +1,535 @@
+"""Browser page (spec docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt; server/browser_panel.py,
+server/browser_downloads.py, server/routes/browser.py, the browser half of server/login_vault.py).
+
+A real Chromium runs on the Javis machine and its picture streams to the dashboard. These tests keep, without a
+browser: what the address bar may open, the page size per mode, the addresses a page can never reach, the frame
+flow (one frame out at a time, every frame Chromium sent acked so the stream never stops), the cookie hand-over
+with the Cookies vault, downloads that only ever delete under attachments/browser/, and the rule that every
+endpoint needs a real dashboard sign-in. test_browser_panel_smoke.py runs a real Chromium when one is installed.
+"""
+from _paths import ROOT, SERVER  # noqa: E402,F401  - puts server/ on sys.path
+import asyncio
+import base64
+import json
+import os
+import struct
+import time
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+import browser_downloads as bd
+import browser_panel as bp
+import login_vault as lv
+from routes import browser as rb
+
+GOOGLE = bp.DEFAULT_SEARCH
+
+
+# ---------------------------------------------------------------- address bar
+
+
+def test_address_bar_opens_sites_and_searches_the_rest():
+    assert bp.normalize_address("shopee.vn", GOOGLE) == "https://shopee.vn"
+    assert bp.normalize_address("banhang.shopee.vn/portal?x=1", GOOGLE) == "https://banhang.shopee.vn/portal?x=1"
+    assert bp.normalize_address("localhost:3000", GOOGLE) == "http://localhost:3000"
+    assert bp.normalize_address("192.168.1.5:8080/a", GOOGLE) == "http://192.168.1.5:8080/a"
+    assert bp.normalize_address("https://a.vn/x", GOOGLE) == "https://a.vn/x"
+    assert bp.normalize_address("about:blank", GOOGLE) == "about:blank"
+    q = bp.normalize_address("giá vàng hôm nay", GOOGLE)
+    assert q.startswith("https://www.google.com/search?q=") and "gi%C3%A1+v%C3%A0ng" in q
+    assert bp.normalize_address("", GOOGLE) == ""
+
+
+def test_address_bar_refuses_schemes_that_reach_the_server_or_run_script():
+    for bad in ("file:///etc/passwd", "javascript:alert(1)", "chrome://settings", "data:text/html,<b>x</b>",
+                "view-source:https://a.vn", "ftp://a.vn/x", "http://", "x" * (bp.MAX_URL + 1)):
+        assert bp.normalize_address(bad, GOOGLE) == "", bad
+
+
+def test_search_engine_comes_from_the_environment(monkeypatch):
+    monkeypatch.setenv("JAVIS_BROWSER_SEARCH", "https://duckduckgo.com/?q=%s")
+    assert bp.search_template() == "https://duckduckgo.com/?q=%s"
+    monkeypatch.setenv("JAVIS_BROWSER_SEARCH", "file:///x?%s")           # not http(s): the default stays
+    assert bp.search_template() == GOOGLE
+    monkeypatch.setenv("JAVIS_BROWSER_SEARCH", "https://no-placeholder.example/")
+    assert bp.search_template() == GOOGLE
+
+
+def test_limits_from_the_environment(monkeypatch):
+    assert bp.max_tabs() == 6 and bp.idle_minutes() == 10
+    monkeypatch.setenv("JAVIS_BROWSER_MAX_TABS", "99")
+    monkeypatch.setenv("JAVIS_BROWSER_IDLE_MIN", "abc")
+    assert 1 <= bp.max_tabs() < 99 and bp.idle_minutes() == 10
+    monkeypatch.setenv("JAVIS_BROWSER", "0")
+    assert not bp.enabled()
+
+
+# ---------------------------------------------------------------- page size per mode
+
+
+def test_viewport_desktop_phone_and_mobile_modes():
+    assert bp.viewport_for(1200, 700, 2, "desktop", False) == {"width": 1200, "height": 700,
+                                                               "deviceScaleFactor": 1, "mobile": False}
+    # A phone in desktop mode gets a real desktop layout, scaled down by the dashboard.
+    v = bp.viewport_for(390, 700, 3, "desktop", True)
+    assert v["width"] == bp.PHONE_DESKTOP_WIDTH and not v["mobile"] and v["deviceScaleFactor"] == 1
+    assert abs(v["height"] - bp.PHONE_DESKTOP_WIDTH * 700 / 390) < 2
+    # Phone mode: a mobile page at most 2x, and phone-wide on a computer.
+    assert bp.viewport_for(390, 700, 3, "mobile", True) == {"width": 390, "height": 700,
+                                                            "deviceScaleFactor": 2.0, "mobile": True}
+    assert bp.viewport_for(1200, 700, 1, "mobile", False)["width"] == 412
+    # Garbage from the dashboard is clamped, never passed on.
+    g = bp.viewport_for("x", None, -5, "desktop", False)
+    assert g["width"] == 1280 and g["height"] == 800
+    assert bp.viewport_for(99999, 1, 1, "desktop", False)["width"] == 3840
+
+
+# ---------------------------------------------------------------- blocked addresses
+
+
+def test_pages_cannot_reach_javis_or_cloud_metadata():
+    pats = [p["urlPattern"] for p in bp.block_patterns(8765)]
+    assert "*://127.*:8765/*" in pats and "*://localhost:8765/*" in pats and "*://*:8765/*" in pats
+    assert "*://169.254.169.254/*" in pats and "*://metadata.google.internal/*" in pats
+    assert all(p["requestStage"] == "Request" for p in bp.block_patterns(8765))
+    # Other local ports stay open (the owner's own dev server), and port 80/443 is never blocked on every host.
+    assert not any(":3000" in p for p in pats)
+    assert "*://*:443/*" not in [p["urlPattern"] for p in bp.block_patterns(443)]
+
+
+# ---------------------------------------------------------------- frames
+
+
+def _parse(packet: bytes):
+    n = struct.unpack(">I", packet[:4])[0]
+    return json.loads(packet[4:4 + n]), packet[4 + n:]
+
+
+def test_frame_packet_round_trips():
+    h, jpeg = _parse(bp.frame_packet({"seq": 3, "tab": "t1", "w": 800}, b"\xff\xd8JPEG"))
+    assert h == {"seq": 3, "tab": "t1", "w": 800} and jpeg == b"\xff\xd8JPEG"
+
+
+class FakeConn:
+    def __init__(self):
+        self.calls = []
+
+    async def call_quiet(self, method, params=None, session=""):
+        self.calls.append((method, (params or {}).get("sessionId"), session))
+        return {}
+
+    async def call(self, method, params=None, session=""):
+        return await self.call_quiet(method, params, session)
+
+    def acks(self):
+        return [sid for m, sid, _ in self.calls if m == "Page.screencastFrameAck"]
+
+
+def _panel_with_fake(tmp_path):
+    panel = bp.BrowserPanel(bp.PanelDeps(state_dir=lambda: tmp_path, javis_port=lambda: 8765))
+    conn = FakeConn()
+    panel._run = bp._Run(proc=None, conn=conn, context="ctx", profile=tmp_path, download_dir=tmp_path,
+                         kind="test", agents={})
+    tab = bp.Tab(id="t1", session="S1", casting=True)
+    panel._tabs = {"t1": tab}
+    panel._active = "t1"
+    viewer = bp.Viewer()
+    panel._viewer = viewer
+    return panel, conn, tab, viewer
+
+
+def _frame(sid):
+    return {"sessionId": sid, "data": base64.b64encode(b"jpg%d" % sid).decode(),
+            "metadata": {"deviceWidth": 800, "deviceHeight": 600, "offsetTop": 0, "pageScaleFactor": 1}}
+
+
+def _drain(viewer):
+    out = []
+    while not viewer.outbox.empty():
+        out.append(viewer.outbox.get_nowait())
+    return out
+
+
+def test_one_frame_in_flight_newest_waits_and_every_frame_is_acked(tmp_path):
+    async def run():
+        panel, conn, tab, viewer = _panel_with_fake(tmp_path)
+        assert panel._on_frame(tab, _frame(1)) is None                  # goes straight out
+        sent = _drain(viewer)
+        assert len(sent) == 1 and _parse(sent[0])[0]["seq"] == 1 and _parse(sent[0])[1] == b"jpg1"
+        assert panel._on_frame(tab, _frame(2)) is None                  # held: one frame travels at a time
+        res = panel._on_frame(tab, _frame(3))                           # replaces 2, which is acked at once
+        await res
+        assert conn.acks() == [2] and not _drain(viewer)
+        await panel._ack(1)                                             # dashboard drew 1: ack it, send 3
+        assert conn.acks() == [2, 1]
+        sent = _drain(viewer)
+        assert len(sent) == 1 and _parse(sent[0])[1] == b"jpg3" and _parse(sent[0])[0]["seq"] == 2
+        await panel._ack(99)                                            # a stale or forged seq does nothing
+        assert conn.acks() == [2, 1]
+        await panel._ack(2)
+        assert conn.acks() == [2, 1, 3] and panel._cast.pending is None and panel._cast.held is None
+    asyncio.run(run())
+
+
+def test_held_frame_of_a_tab_no_longer_shown_is_acked_not_sent(tmp_path):
+    async def run():
+        panel, conn, tab, viewer = _panel_with_fake(tmp_path)
+        panel._on_frame(tab, _frame(1))
+        panel._on_frame(tab, _frame(2))
+        _drain(viewer)
+        panel._active = "t2"                                            # the owner switched tabs meanwhile
+        await panel._ack(1)
+        assert conn.acks() == [1, 2] and not _drain(viewer)
+    asyncio.run(run())
+
+
+def test_frames_nobody_wants_are_acked_and_the_stream_stops(tmp_path):
+    async def run():
+        panel, conn, tab, viewer = _panel_with_fake(tmp_path)
+        viewer.paused = True                                            # dashboard hidden
+        await panel._on_frame(tab, _frame(7))
+        assert conn.acks() == [7] and not _drain(viewer)
+        panel._viewer = None
+        viewer.paused = False
+        await panel._on_frame(tab, _frame(8))
+        assert conn.acks() == [7, 8] and ("Page.stopScreencast", None, "S1") in conn.calls and not tab.casting
+    asyncio.run(run())
+
+
+def test_a_viewer_that_stops_reading_is_dropped():
+    v = bp.Viewer()
+    for i in range(400):
+        v.send({"i": i})
+    assert v.gone and v.outbox.qsize() <= 302
+
+
+# ---------------------------------------------------------------- user agent
+
+
+def test_user_agent_does_not_say_headless():
+    ua = bp.user_agents("Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/131.0.6778.33 Safari/537.36",
+                        "HeadlessChrome/131.0.6778.33", "linux")
+    assert "Headless" not in ua["desktop"][0] and "Chrome/131" in ua["desktop"][0]
+    assert "Android" in ua["mobile"][0] and ua["mobile"][1]["mobile"] is True
+    assert bp.accept_language("vi") == "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7"
+    assert bp.accept_language("en") == "en-US,en;q=0.9"
+
+
+# ---------------------------------------------------------------- cookies <-> vault
+
+
+def test_site_of_groups_hosts_into_one_sign_in():
+    assert lv.site_of("banhang.shopee.vn") == "shopee.vn"
+    assert lv.site_of(".shopee.vn") == "shopee.vn"
+    assert lv.site_of("shop.abc.com.vn") == "abc.com.vn"
+    assert lv.site_of("www.bbc.co.uk") == "bbc.co.uk"
+    assert lv.site_of("a.b.example.com") == "example.com"
+    assert lv.site_of("127.0.0.1") == "127.0.0.1" and lv.site_of("localhost") == "localhost"
+
+
+def test_cookies_from_the_browser_skip_expired_and_partitioned():
+    now = time.time()
+    raw = [
+        {"name": "sid", "value": "v1", "domain": ".shopee.vn", "path": "/", "expires": now + 3600, "httpOnly": True,
+         "secure": True, "session": False, "sameSite": "None", "size": 5, "priority": "Medium"},
+        {"name": "old", "value": "x", "domain": "shopee.vn", "path": "/", "expires": now - 10, "session": False},
+        {"name": "embed", "value": "y", "domain": "ads.example", "path": "/", "expires": -1, "session": True,
+         "partitionKey": {"topLevelSite": "https://shopee.vn"}},
+        {"name": "tmp", "value": "z", "domain": "banhang.shopee.vn", "path": "/a", "expires": -1, "session": True},
+    ]
+    ck = lv.from_browser(raw, now)
+    assert sorted(c["name"] for c in ck) == ["sid", "tmp"]
+    assert all("size" not in c and "priority" not in c for c in ck)
+    assert lv.sites_of(ck) == ["shopee.vn"]
+
+
+def test_cookies_to_the_browser_keep_host_only_cookies_host_only():
+    out = lv.to_browser([
+        {"name": "a", "value": "1", "domain": ".shopee.vn", "path": "/", "expires": time.time() + 99,
+         "secure": True, "httpOnly": True, "sameSite": "None"},
+        {"name": "b", "value": "2", "domain": "banhang.shopee.vn", "path": "/x", "expires": -1, "sameSite": "None"},
+    ])
+    a, b = out
+    assert a["domain"] == ".shopee.vn" and "url" not in a and a["expires"] > 0
+    assert b["url"] == "https://banhang.shopee.vn/x" and "domain" not in b and "expires" not in b
+    assert b["sameSite"] == "Lax"                                 # None without Secure would be refused
+
+
+def _vault(tmp_path):
+    return lv.LoginVault(lv.LoginVaultDeps(state_dir=lambda: tmp_path, has_session=lambda r: True))
+
+
+def test_saving_from_the_browser_creates_and_updates_a_sign_in(tmp_path):
+    v = _vault(tmp_path)
+    ck = lv.from_browser([{"name": "sid", "value": "SECRET", "domain": ".shopee.vn", "path": "/",
+                           "expires": time.time() + 3600, "session": False, "secure": True}])
+    lg = v.create_from_cookies("", ck, "https://banhang.shopee.vn/")
+    assert lg["name"] == "shopee.vn" and lg["count"] == 1 and "SECRET" not in json.dumps(lg)
+    assert "SECRET" not in v.store.get(lg["id"])["cookies_enc"]
+    ck2 = ck + lv.from_browser([{"name": "two", "value": "2", "domain": "shopee.vn", "path": "/", "session": True}])
+    lg2 = v.replace_from_cookies(lg["id"], ck2)
+    assert lg2["count"] == 2 and lg2["id"] == lg["id"]
+    with pytest.raises(lv.VaultError):
+        v.create_from_cookies("x", [])                            # nothing signed in yet
+    with pytest.raises(lv.VaultError):
+        v.replace_from_cookies("nope", ck)
+    v.store.close()
+
+
+def test_preload_picks_one_sign_in_per_site_even_when_the_ai_switch_is_off(tmp_path):
+    v = _vault(tmp_path)
+    ck = lv.from_browser([{"name": "sid", "value": "1", "domain": ".shopee.vn", "path": "/", "session": True}])
+    a = v.create_from_cookies("A", ck)
+    b = v.create_from_cookies("B", ck)
+    v.store.update(a["id"], status="ok", allow_ai=0)
+    v.store.update(b["id"], status="expired")
+    picked = v.pick_per_site()
+    assert list(picked) == ["shopee.vn"] and picked["shopee.vn"][0]["id"] == a["id"]
+    v.store.close()
+
+
+class JarConn(FakeConn):
+    """A fake browser with a cookie jar: Storage.setCookies fills it, Storage.getCookies reads it."""
+    def __init__(self):
+        super().__init__()
+        self.jar = []
+
+    async def call_quiet(self, method, params=None, session=""):
+        if method == "Storage.setCookies":
+            for p in params["cookies"]:
+                dom = p.get("domain") or p["url"].split("/")[2]
+                self.jar = [c for c in self.jar if (c["name"], c["domain"]) != (p["name"], dom)]
+                self.jar.append({"name": p["name"], "value": p["value"], "domain": dom, "path": p.get("path", "/"),
+                                 "session": True, "secure": p.get("secure", False)})
+            return {}
+        if method == "Storage.getCookies":
+            return {"cookies": [dict(c) for c in self.jar]}
+        return await super().call_quiet(method, params, session)
+
+
+def _ck(name, value, domain):
+    return {"name": name, "value": value, "domain": domain, "path": "/", "session": True, "secure": True}
+
+
+def _stored(v, lid):
+    return {(c["name"], c["domain"]): c["value"] for c in lv._decrypt(v.store.get(lid)["cookies_enc"])}
+
+
+def test_each_site_gets_only_its_own_sign_in_and_saving_back_keeps_the_other_sites(tmp_path):
+    """Shop 1 holds shopee.vn; Shop 2 holds shopee.vn and zalo.me. Shopee is picked from Shop 1, so Shop 2's Shopee
+    cookie must not reach the browser, and saving back must neither give Shop 1 Shop 2's session nor strip Shop 2
+    of the site it was not linked for."""
+    v = _vault(tmp_path)
+    one = v.create_from_cookies("Shop 1", lv.from_browser([_ck("SPC_EC", "SHOP1", ".shopee.vn")]))
+    two = v.create_from_cookies("Shop 2", lv.from_browser([_ck("SPC_EC", "SHOP2", ".shopee.vn"),
+                                                           _ck("zpw", "Z2", ".zalo.me")]))
+    v.store.update(one["id"], status="ok")
+    panel = bp.BrowserPanel(bp.PanelDeps(state_dir=lambda: tmp_path, javis_port=lambda: 8765, vault=lambda: v))
+    conn = JarConn()
+    panel._run = bp._Run(proc=None, conn=conn, context="ctx", profile=tmp_path, download_dir=tmp_path,
+                         kind="test", agents={})
+    asyncio.run(panel._preload_logins())
+    jar = {(c["name"], c["domain"]): c["value"] for c in conn.jar}
+    assert jar == {("SPC_EC", ".shopee.vn"): "SHOP1", ("zpw", ".zalo.me"): "Z2"}
+    assert panel._site_login["shopee.vn"]["id"] == one["id"] and panel._site_login["zalo.me"]["id"] == two["id"]
+
+    panel._site_state = {"shopee.vn": "in", "zalo.me": "in"}           # both browsed signed in
+    for c in conn.jar:
+        c["value"] += "-renewed"
+    assert asyncio.run(panel._save_back()) == 2
+    assert _stored(v, one["id"]) == {("SPC_EC", ".shopee.vn"): "SHOP1-renewed"}
+    assert _stored(v, two["id"]) == {("SPC_EC", ".shopee.vn"): "SHOP2", ("zpw", ".zalo.me"): "Z2-renewed"}
+
+    # "Update Shop 2" from a zalo.me page replaces its zalo.me cookies and keeps its Shopee ones.
+    v.replace_from_cookies(two["id"], lv.from_browser([_ck("zpw", "Z3", ".zalo.me")]), {"zalo.me"})
+    assert _stored(v, two["id"]) == {("SPC_EC", ".shopee.vn"): "SHOP2", ("zpw", ".zalo.me"): "Z3"}
+    assert v.store.get(two["id"])["count"] == 2
+    # With no cookie of the chosen site in the browser, Update refuses: it never empties that site.
+    with pytest.raises(lv.VaultError):
+        v.replace_from_cookies(two["id"], [], {"shopee.vn"})
+    assert _stored(v, two["id"]) == {("SPC_EC", ".shopee.vn"): "SHOP2", ("zpw", ".zalo.me"): "Z3"}
+    v.store.close()
+
+
+class SlowNavConn(FakeConn):
+    """Page.navigate answers only once `release` is set, like a site that is slow to respond."""
+    def __init__(self):
+        super().__init__()
+        self.release = asyncio.Event()
+
+    async def call(self, method, params=None, session=""):
+        if method == "Page.navigate":
+            await self.release.wait()
+            return {"errorText": "net::ERR_NAME_NOT_RESOLVED"}
+        return await super().call(method, params, session)
+
+
+def test_a_slow_page_load_does_not_hold_up_the_next_packets(tmp_path):
+    async def run():
+        panel, _, tab, viewer = _panel_with_fake(tmp_path)
+        conn = SlowNavConn()
+        panel._run.conn = conn
+        await asyncio.wait_for(panel.handle(viewer, {"type": "navigate", "url": "shopee.vn"}), 1)
+        await asyncio.wait_for(panel.handle(viewer, {"type": "stop"}), 1)      # Stop gets through at once
+        assert "Page.stopLoading" in [m for m, _, _ in conn.calls]
+        conn.release.set()
+        await asyncio.gather(*panel._nav_tasks)
+        return [m for m in _drain(viewer) if isinstance(m, dict) and m.get("type") == "notice"]
+    notices = asyncio.run(run())
+    assert len(notices) == 1 and "net::ERR_NAME_NOT_RESOLVED" in notices[0]["message"]
+    assert notices[0]["message"] != "net::ERR_NAME_NOT_RESOLVED"                # wrapped in a sentence
+
+
+# ---------------------------------------------------------------- downloads
+
+
+def _brain(tmp_path):
+    root = tmp_path / "brain"
+    day = root / "attachments" / "browser" / "2026-12-01"
+    day.mkdir(parents=True)
+    old = day / "old.csv"
+    old.write_text("a,b\n")
+    os.utime(old, (time.time() - 40 * 86400,) * 2)
+    (day / "new.pdf").write_bytes(b"%PDF")
+    (day / "used.png").write_bytes(b"png")
+    (root / "notes").mkdir()
+    (root / "notes" / "n.md").write_text("Xem ![[used.png]]\n", encoding="utf-8")
+    (root / "attachments" / "keep.txt").write_text("not a download")
+    return root
+
+
+def test_downloads_listing_marks_files_a_note_uses(tmp_path):
+    root = _brain(tmp_path)
+    info = bd.listing(root)
+    by = {f["name"]: f for f in info["files"]}
+    assert set(by) == {"old.csv", "new.pdf", "used.png"} and info["scan_complete"]
+    assert by["used.png"]["in_use"] and not by["new.pdf"]["in_use"]
+    assert by["old.csv"]["path"] == "attachments/browser/2026-12-01/old.csv"
+    assert bd.downloads_dir(root) == root / "attachments" / "browser"
+
+
+def test_cleanup_plans_by_age_keeps_files_in_use_and_only_narrows(tmp_path):
+    root = _brain(tmp_path)
+    plan = bd.cleanup(root, 30)                                   # dry run by default
+    assert [f["name"] for f in plan["files"]] == ["old.csv"] and "deleted" not in plan
+    assert (root / "attachments/browser/2026-12-01/old.csv").exists()
+    all_plan = bd.cleanup(root, 0)
+    assert sorted(f["name"] for f in all_plan["files"]) == ["new.pdf", "old.csv"] and all_plan["kept_in_use"] == 1
+    # The real run only takes files the owner saw in the preview: one that arrived later stays.
+    res = bd.cleanup(root, 0, dry_run=False, only=["attachments/browser/2026-12-01/old.csv"])
+    assert res["deleted"] == 1
+    assert not (root / "attachments/browser/2026-12-01/old.csv").exists()
+    assert (root / "attachments/browser/2026-12-01/new.pdf").exists()
+    assert (root / "attachments/browser/2026-12-01/used.png").exists()
+
+
+def test_delete_refuses_anything_outside_the_downloads_folder(tmp_path):
+    root = _brain(tmp_path)
+    outside = tmp_path / "secret.txt"
+    outside.write_text("x")
+    link = root / "attachments" / "browser" / "2026-12-01" / "link.txt"
+    link.symlink_to(outside)
+    res = bd.delete_paths(root, ["attachments/keep.txt", "../secret.txt", str(outside),
+                                 "attachments/browser/../keep.txt", "attachments/browser/2026-12-01/link.txt",
+                                 "notes/n.md", "attachments/browser/2026-12-01/new.pdf"])
+    assert res["deleted"] == ["attachments/browser/2026-12-01/new.pdf"]
+    assert len(res["refused"]) == 6
+    assert outside.exists() and (root / "attachments" / "keep.txt").exists() and (root / "notes/n.md").exists()
+
+
+def test_an_emptied_date_folder_goes_but_the_downloads_folder_stays(tmp_path):
+    root = tmp_path / "b"
+    day = root / "attachments" / "browser" / "2026-11-30"
+    day.mkdir(parents=True)
+    (day / "x.bin").write_bytes(b"1")
+    bd.delete_paths(root, ["attachments/browser/2026-11-30/x.bin"])
+    assert not day.exists() and (root / "attachments" / "browser").is_dir()
+
+
+def test_download_names_are_safe_and_never_overwrite(tmp_path):
+    assert bd.safe_name("../../etc/passwd") == "passwd"
+    assert bd.safe_name('a<b>:c"d|e?.txt') == "a_b__c_d_e_.txt"
+    assert bd.safe_name("..") == "download" and bd.safe_name(".bashrc") == "bashrc"
+    assert len(bd.safe_name("x" * 400 + ".pdf")) <= bd.MAX_NAME and bd.safe_name("x" * 400 + ".pdf").endswith(".pdf")
+    (tmp_path / "bao cao.csv").write_text("1")
+    assert bd.unique_path(tmp_path, "bao cao.csv").name == "bao cao (1).csv"
+
+
+def test_media_sweeper_keeps_the_downloads_folder(tmp_path):
+    root = _brain(tmp_path)
+    kept = bd.kept_dirs(root)
+    assert kept == [os.path.abspath(str(root / "attachments" / "browser")) + os.sep]
+    src = (Path(SERVER) / "main.py").read_text(encoding="utf-8")
+    assert "browser_downloads.kept_dirs(" in src
+    import media_gc
+    now = time.time()
+    old = now - 90 * 86400
+    dl = str(root / "attachments" / "browser" / "2026-12-01" / "old.csv")
+    img = str(root / "attachments" / "pic.png")
+    gone = media_gc.plan_deletions([(dl, 500 * 1024 * 1024, old), (img, 10, old)], now, 30, 300, giu_path=set(kept))
+    assert gone == [img]                          # neither the age rule nor the size cap touches a download
+
+
+# ---------------------------------------------------------------- routes
+
+
+def _app(tmp_path, session):
+    calls = []
+    root = str(_brain(tmp_path))
+    deps = rb.BrowserDeps(has_session=lambda r: session, brain_root=lambda b: root,
+                          kept_files=lambda root: set(), state_dir=lambda: tmp_path, javis_port=lambda: 8765)
+    app = FastAPI()
+    rb.register(app, deps)
+    return TestClient(app), calls
+
+
+def test_every_endpoint_needs_a_dashboard_sign_in(tmp_path):
+    client, _ = _app(tmp_path, session=False)
+    for method, url, body in (("get", "/browser/status", None), ("post", "/browser/close", {}),
+                              ("get", "/browser/save-login/preview", None), ("post", "/browser/save-login", {}),
+                              ("get", "/browser/downloads", None), ("post", "/browser/downloads/delete", {"paths": ["a"]}),
+                              ("post", "/browser/downloads/cleanup", {}), ("post", "/browser/downloads/auto-clean", {})):
+        r = client.request(method.upper(), url, json=body)
+        assert r.status_code == 401, url
+    with pytest.raises(WebSocketDisconnect) as e:
+        with client.websocket_connect("/ws/browser") as ws:
+            ws.receive_text()
+    assert e.value.code == 1008
+
+
+def test_downloads_routes_list_and_validate(tmp_path):
+    client, _ = _app(tmp_path, session=True)
+    r = client.get("/browser/downloads").json()
+    assert r["ok"] and r["folder"] == "attachments/browser" and len(r["files"]) == 3
+    assert client.post("/browser/downloads/cleanup", json={"older_than_days": -1}).status_code == 400
+    assert client.post("/browser/downloads/delete", json={"paths": []}).status_code == 400
+    assert client.post("/browser/downloads/auto-clean", json={"days": 7}).status_code == 400
+    plan = client.post("/browser/downloads/cleanup", json={"older_than_days": 30}).json()
+    assert plan["ok"] and [f["name"] for f in plan["files"]] == ["old.csv"] and "deleted" not in plan
+
+
+# ---------------------------------------------------------------- boundaries
+
+
+def test_the_ai_has_no_tool_for_this_browser():
+    """Spec D2: the Browser page is the owner's. The AI keeps its own Playwright browser and reaches sign-ins only
+    through the Cookies vault."""
+    for name in ("mcp_hub.py", "tools_registry.py"):
+        p = Path(SERVER) / name
+        if p.exists():
+            assert "browser_panel" not in p.read_text(encoding="utf-8"), name
+
+
+def test_pipe_launch_uses_a_trampoline_not_preexec(tmp_path):
+    import cdp_client
+    argv, cr, cw, pr, pw = cdp_client.pipe_launch_args("/bin/true", ["--headless"])
+    try:
+        assert argv[1:3] == ["-I", "-S"] and argv[-2:] == ["/bin/true", "--headless"]
+    finally:
+        for fd in (cr, cw, pr, pw):
+            os.close(fd)
+    assert "preexec_fn" not in (Path(SERVER) / "browser_panel.py").read_text(encoding="utf-8")

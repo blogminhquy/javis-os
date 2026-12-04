@@ -64,6 +64,20 @@
     return tw("lv.exp_date", { d: fmtDate(lg.expires_at) });
   }
 
+  /* The Browser page (browser-panel.js) reads this once on connecting: open that page there and, with fresh,
+     drop the sign-in's own cookies first so the owner signs in from scratch. sessionStorage keeps it to this tab. */
+  var OPEN_KEY = "javis.browser.open";
+  function openInBrowser(url, loginId, fresh) {
+    try { sessionStorage.setItem(OPEN_KEY, JSON.stringify({ url: url || "", login_id: loginId || "", fresh: !!fresh })); } catch (e) {}
+    if (typeof window !== "undefined" && window.JavisNav && window.JavisNav.go) window.JavisNav.go("browser");
+  }
+  /* Where "Sign in again" lands: the test page when one is set, else the first site of the sign-in. */
+  function reloginUrl(lg) {
+    if (lg && lg.test_url) return lg.test_url;
+    var d = String(((lg && lg.domains) || [])[0] || "").replace(/^\./, "");
+    return d ? "https://" + d + "/" : "";
+  }
+
   /* One card. Returns escaped HTML. */
   function cardHtml(lg, now) {
     var st = STATUS[lg.status] || STATUS.unknown;
@@ -94,6 +108,7 @@
       + '<div class="lv-actions">'
       + '<button class="s-btn-ghost" data-act="check">' + ic("rotate-cw") + " " + esc(tw("lv.check")) + "</button>"
       + '<button class="s-btn-ghost" data-act="replace">' + ic("clipboard-paste") + " " + esc(tw("lv.update")) + "</button>"
+      + '<button class="s-btn-ghost" data-act="relogin">' + ic("globe") + " " + esc(tw("lv.relogin")) + "</button>"
       + '<button class="s-btn-ghost" data-act="more">' + ic("ellipsis") + "</button>"
       + "</div>"
       + '<div class="lv-slot"></div>'
@@ -112,8 +127,17 @@
       + "</span>" + infoPair(riskMoreHtml(), tw("lv.risk_more")) + "</div></div>";
   }
 
+  /* The add form's first way in: sign in on the Browser page, then its Save sign-in chip fills the vault. */
+  function viaBrowserHtml() {
+    return '<div class="lv-via">' + ic("globe") + '<div class="lv-via-t"><b>' + esc(tw("lv.via_browser")) + "</b><span>"
+      + esc(tw("lv.via_browser_sub")) + "</span></div>"
+      + '<button type="button" class="s-btn" data-f="browser">' + esc(tw("lv.open_browser")) + "</button></div>"
+      + '<div class="lv-or"><span>' + esc(tw("lv.or_paste")) + "</span></div>";
+  }
+
   function pasteFormHtml(withName) {
     return '<div class="lv-form">'
+      + (withName ? viaBrowserHtml() : "")
       + (withName ? '<div class="si-field"><label>' + esc(tw("lv.name")) + '</label><input data-f="name" maxlength="80" placeholder="'
         + esc(tw("lv.name_ph")) + '"></div>' : "")
       + '<div class="si-field"><div class="lv-paste-row"><label>' + esc(tw("lv.paste")) + "</label>"
@@ -134,7 +158,7 @@
   /* A bare "name=value; ..." header has no domain in it, so the site field shows only then. */
   /* The (i) text, built here because the dictionaries hold plain text only (test_i18n). Every line of it
      goes into the (i) block (mount passes this to infoPair), so none of it stands open on the page. */
-  var INTRO = [["p", "lv.intro_what"], ["h", "lv.intro_how"], ["li", "lv.intro_s1"], ["li", "lv.intro_s2"],
+  var INTRO = [["p", "lv.intro_what"], ["hp", "lv.intro_browser_h", "lv.intro_browser"], ["h", "lv.intro_how"], ["li", "lv.intro_s1"], ["li", "lv.intro_s2"],
     ["li", "lv.intro_s3"], ["p", "lv.intro_formats"], ["hp", "lv.intro_safe_h", "lv.intro_safe"],
     ["hp", "lv.intro_note_h", "lv.intro_note"]];
   function introHtml() {
@@ -251,6 +275,10 @@
     q(".lv-add").onclick = function () {
       q(".lv-add").hidden = true;
       q(".lv-new").innerHTML = '<div class="lv-card lv-card-new">' + pasteFormHtml(true) + "</div>";
+      q('.lv-new [data-f="browser"]').onclick = function () {
+        var u = q('.lv-new [data-f="test_url"]');
+        openInBrowser(u ? u.value.trim() : "", "", false);
+      };
       wireForm(q(".lv-new .lv-form"), async function (v) {
         var r = await api("/logins", v);
         if (r.ok) {
@@ -317,6 +345,7 @@
         };
         card.querySelector('[data-act="check"]').onclick = function () { act(lg.id, "check"); };
         card.querySelector('[data-act="more"]').onclick = function () { moreMenu(card, lg); };
+        card.querySelector('[data-act="relogin"]').onclick = function () { openInBrowser(reloginUrl(lg), lg.id, true); };
         card.querySelector('[data-act="replace"]').onclick = function () {
           var slot = card.querySelector(".lv-slot");
           if (slot.dataset.open === "replace") { slot.innerHTML = ""; slot.dataset.open = ""; return; }
@@ -349,7 +378,7 @@
   }
 
   var api_ = { mount: mount, introHtml: introHtml, riskHtml: riskHtml, cardHtml: cardHtml, expiryText: expiryText, needsSite: needsSite, pasteFormHtml: pasteFormHtml,
-    nameFromFile: nameFromFile };
+    nameFromFile: nameFromFile, reloginUrl: reloginUrl, OPEN_KEY: OPEN_KEY };
   if (typeof window !== "undefined") window.JavisLoginVault = api_;
   if (typeof module !== "undefined" && module.exports) module.exports = api_;
 })();

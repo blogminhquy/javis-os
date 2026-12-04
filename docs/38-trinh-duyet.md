@@ -1,0 +1,100 @@
+# 38 - Trình duyệt
+
+***Tiếng Việt** · [English](en/38-browser.md)*
+
+Trang **Trình duyệt** (nhóm Năng lực, ngay sau Coding) mở một Chromium thật chạy trên máy cài Javis và hiện hình của nó ngay trong dashboard. Bạn gõ địa chỉ, bấm, gõ chữ, mở nhiều tab như một trình duyệt bình thường, từ máy tính hay điện thoại đều được.
+
+Việc chính của trang này là **đăng nhập tài khoản rồi lưu phiên cho Javis dùng**. Javis chạy trên VPS thì đăng nhập ngay từ máy đó, nên trang web thấy đúng IP mà Javis sẽ dùng về sau và ít bắt xác minh lại hơn. Không cần cài tiện ích Cookie-Editor, không cần xuất cookie bằng tay.
+
+## Hình ảnh là ảnh chụp, không phải tab Chrome trên máy bạn
+
+Trình duyệt chạy trên máy cài Javis. Dashboard chỉ nhận ảnh chụp màn hình liên tục (khi trang đứng yên thì gần như không có khung hình nào) và gửi ngược lại thao tác của bạn: bấm, cuộn, gõ phím. Vì vậy:
+
+- Hình hơi mờ hơn trang thật một chút, chữ nhỏ có thể nhoè. Trang dành cho đăng nhập và thao tác cơ bản, không dành cho xem video hay đọc lâu.
+- Trang mở ra đi từ IP của máy chạy Javis, không phải IP của bạn.
+- Mật khẩu bạn gõ đi qua kết nối dashboard tới máy đó. Mở dashboard qua HTTPS nếu Javis nằm trên VPS.
+
+## Thanh công cụ
+
+- **Quay lại, Đi tới, Tải lại** như Chrome.
+- **Ô địa chỉ:** gõ tên trang (`shopee.vn`) là mở trang, gõ chữ khác là tìm trên Google. Chỉ mở được địa chỉ `http` và `https`: `file://`, `javascript:` và `chrome://` bị từ chối.
+- **Chip Lưu đăng nhập:** cất phiên của trang đang xem vào trang Cookies. Trang đã có đăng nhập trong kho thì chip hiện tên đăng nhập đó.
+- **Nút tải xuống:** mở bảng Tệp đã tải.
+- **Nút ba chấm:** đổi giao diện trang giữa Máy tính và Điện thoại, sao chép chữ đang chọn, mở trang Cookies, xem RAM đang dùng, và Tắt trình duyệt.
+- **Dải tab** ở dưới thanh công cụ, tối đa 6 tab. Trang mở cửa sổ mới (liên kết `target=_blank`, nút đăng nhập bằng Google) thì cửa sổ đó thành một tab mới.
+
+Hộp thoại của trang (thông báo, xác nhận, hỏi nhập chữ, hỏi "rời trang?") hiện thành popup của Javis với đúng nội dung và nút.
+
+## Đăng nhập rồi lưu vào Cookies
+
+1. Mở trang Trình duyệt, gõ địa chỉ trang cần đăng nhập, đăng nhập như trên Chrome, kể cả mã OTP và captcha.
+2. Bấm chip **Lưu đăng nhập**. Popup ghi tên miền của trang. Trang đã có đăng nhập trong kho thì có lựa chọn **Cập nhật** đăng nhập cũ hoặc **Lưu thành đăng nhập mới**.
+3. Đăng nhập trải qua nhiều tên miền (ví dụ đăng nhập ở `accounts.abc.com` rồi chuyển về `abc.vn`) thì mở **Các trang khác cũng lưu** và thêm tên miền kia vào.
+4. Bấm **Lưu**. Đăng nhập vào trang Cookies, mã hoá như mọi đăng nhập khác. Từ đó Javis đọc trang bằng phiên này (tool `javis_login`) và theo dõi trang cần đăng nhập được.
+
+Phiên mới bật sẵn **Cho Javis dùng** và **Cho bấm và điền form**, giống form Thêm cookie. Câu rủi ro hiện ngay trên nút Lưu, giải thích chi tiết nằm trong nút (i).
+
+## Đăng nhập lại khi phiên hết hạn
+
+Ở trang Cookies, mỗi thẻ có nút **Đăng nhập lại trong Trình duyệt**. Bấm thì Javis sang trang Trình duyệt, xoá cookie cũ của trang đó trong trình duyệt và mở trang kiểm tra của đăng nhập (chưa đặt trang kiểm tra thì mở tên miền đầu tiên). Đăng nhập xong bấm chip, popup đã chọn sẵn **Cập nhật** đúng đăng nhập đó.
+
+Form **Thêm cookie** cũng có lựa chọn **Đăng nhập trong Trình duyệt** đứng đầu. Cách dán cookie từ Cookie-Editor vẫn giữ nguyên.
+
+## Phiên đăng nhập nằm ở đâu
+
+- Mỗi lần bật, trình duyệt chạy trong một hồ sơ riêng giống cửa sổ ẩn danh: **cookie chỉ nằm trong RAM**, không ghi ra đĩa.
+- Lúc bật, Javis nạp sẵn mọi đăng nhập trong trang Cookies (mỗi tên miền một đăng nhập), kể cả đăng nhập đang tắt công tắc Cho Javis dùng, vì công tắc đó dành cho AI. Nhờ vậy gõ địa chỉ là vào thẳng trang đã đăng nhập.
+- Tắt trình duyệt là mất phiên **chưa lưu**. Phiên đã gắn với một đăng nhập trong kho thì Javis lưu ngược bản mới nhất vào kho trước khi tắt, nhưng chỉ khi lần tải trang gần nhất vẫn còn đăng nhập.
+
+## Tự tắt khi rảnh
+
+Không ai xem trang Trình duyệt, hoặc tab dashboard bị ẩn, quá **10 phút** thì Javis tự tắt trình duyệt để trả RAM. Mở lại trang là trình duyệt bật lại trong khoảng một giây, các tab cũ hiện lại ở dạng "ngủ" (bấm vào mới tải). Chỉ một thiết bị xem được một lúc: mở trang ở thiết bị khác thì thiết bị trước hiện nút **Dùng ở đây** để lấy lại.
+
+Để không, trình duyệt dùng khoảng 150 MB RAM. Trang thật như Shopee hay Facebook nặng hơn nhiều, ước 100 đến 250 MB mỗi tab, nên giới hạn mặc định là 6 tab. Số RAM đang dùng hiện trong nút ba chấm. Máy còn dưới 300 MB RAM trống thì Javis không bật và nói rõ lý do.
+
+## Trên điện thoại
+
+- Trang mở ở giao diện **Điện thoại**: trang web thấy một điện thoại, bố cục gọn theo màn hình. Đổi sang **Máy tính** trong nút ba chấm khi trang bản di động thiếu chức năng; lúc đó cả trang máy tính được thu nhỏ cho vừa màn hình.
+- Chạm để bấm, vuốt để cuộn, chụm hai ngón để phóng to hình (bấm nhãn % để về 100%).
+- Bàn phím không tự bật như trên app thật. Chạm vào ô nhập trên trang, nút **bàn phím** trên thanh công cụ sáng lên: bấm nó để gõ. Gõ tiếng Việt (Telex, VNI, bàn phím điện thoại) ra đúng chữ.
+- Danh sách tab và menu mở thành tấm trượt từ dưới lên.
+
+## Tệp đã tải
+
+File tải về từ trang lưu vào brain, thư mục `attachments/browser/<ngày>/`, nên mở được ngay trong trình xem tệp của Javis và gắn vào ghi chú. Mỗi file tối đa 200 MB.
+
+Bảng **Tệp đã tải** (nút tải xuống trên thanh công cụ) liệt kê file theo ngày, kèm nhãn **đang dùng** khi một ghi chú, dự án hay cuộc chat còn trỏ tới file đó. Ở đây bạn:
+
+- **Mở** file hoặc **Xoá** từng file. File đang dùng thì Javis hỏi lại trước khi xoá.
+- Bấm **Dọn dẹp**: chọn xoá file cũ hơn 7, 30, 90 ngày hoặc tất cả. Javis đếm trước số file và dung lượng sẽ giải phóng rồi mới hỏi bạn xác nhận. File đang dùng luôn được giữ, kể cả khi chọn Tất cả: muốn xoá thì xoá riêng từng file. Bấm xoá thì Javis chỉ xoá đúng những file đã hiện trong bản xem trước: file tải về sau đó vẫn được giữ.
+- Bật **Tự dọn file cũ hơn 30 ngày** nếu muốn Javis tự dọn mỗi ngày (mặc định tắt).
+
+Thư mục này không bị bộ dọn ảnh tự động của Javis đụng tới: file tải về chỉ mất khi bạn xoá hoặc bật tự dọn.
+
+## An toàn
+
+- Trang Trình duyệt đòi **đăng nhập dashboard thật**, giống trang Cookies và Terminal. Token API, kể cả token toàn quyền, không mở được, không xem được hình và không lưu được đăng nhập.
+- **AI không điều khiển trình duyệt này.** Đây là trình duyệt của riêng bạn. AI vẫn dùng trình duyệt Playwright riêng của nó (trang Kết nối) và chỉ lấy phiên đăng nhập qua trang Cookies.
+- Trang web mở trong đó không gọi được vào chính Javis (cổng của Javis trên máy) hay dịch vụ thông tin của máy chủ đám mây (`169.254.169.254` và tương tự). Các cổng khác trong mạng nội bộ vẫn mở bình thường.
+- Không có tiện ích, không lưu mật khẩu, không đồng bộ tài khoản Google.
+
+## Cài trình duyệt
+
+Javis dùng theo thứ tự: đường dẫn trong biến `JAVIS_BROWSER_PATH`, bản Chromium đã tải ở trang Công cụ (bản headless shell nhẹ hơn được ưu tiên), rồi Chrome hoặc Edge có sẵn trên máy. Chưa có cái nào thì trang hiện nút sang trang Công cụ để tải Chromium.
+
+## Cấu hình
+
+| Biến | Nghĩa | Mặc định |
+|---|---|---|
+| `JAVIS_BROWSER` | `0` tắt hẳn trang Trình duyệt trên máy này | Bật |
+| `JAVIS_BROWSER_PATH` | Đường dẫn tới Chromium, Chrome hoặc Edge muốn dùng | Tự tìm |
+| `JAVIS_BROWSER_IDLE_MIN` | Số phút không ai xem thì tự tắt | `10` |
+| `JAVIS_BROWSER_MAX_TABS` | Số tab tối đa | `6` |
+| `JAVIS_BROWSER_MAX_DOWNLOAD_MB` | Cỡ tối đa một file tải về | `200` |
+| `JAVIS_BROWSER_SEARCH` | Địa chỉ tìm kiếm, `%s` là chỗ điền chữ | Google |
+
+## Chi tiết kỹ thuật
+
+Javis chạy Chromium không cửa sổ và điều khiển nó qua Chrome DevTools Protocol bằng đường ống (`--remote-debugging-pipe`): trên Linux và macOS không mở cổng mạng nào. Trên Windows thì dùng một cổng ở `127.0.0.1`, trang mở trong trình duyệt không gọi được vào cổng đó. Hình lấy bằng `Page.startScreencast` (JPEG, chất lượng tự hạ khi mạng chậm), mỗi lúc chỉ một khung hình đi tới dashboard, khung mới nhất đứng chờ. Gõ chữ đi qua một ô nhập ẩn: mỗi lần ô đó đổi, dashboard tính số ký tự cần xoá và chữ cần chèn, nên bộ gõ tiếng Việt và bàn phím điện thoại sửa chữ giữa chừng vẫn ra đúng.
+
+Mã nguồn: `server/browser_panel.py` (vòng đời trình duyệt, tab, hình, thao tác, nạp và lưu đăng nhập), `server/cdp_client.py` (kết nối DevTools), `server/browser_downloads.py` (tệp đã tải, dọn dẹp), `server/routes/browser.py` (WebSocket `/ws/browser` và các route `/browser/...`), trang `dashboard/browser-panel.js` và `dashboard/browser-panel.css`. Đặc tả: `docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt`.

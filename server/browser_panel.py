@@ -1,0 +1,1699 @@
+"""The Browser page: one real Chromium on the machine that runs Javis, shown live on the dashboard.
+
+Spec: docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt. The owner signs in to sites here (OTP, captcha and all), then
+saves the session into the Cookies vault, where the AI picks it up (`javis_login`). In short:
+
+- This browser is NOT the one the AI drives (Playwright MCP). The AI neither sees nor drives this one (D1, D2), and
+  nothing here is a tool in the MCP Hub. The Cookies vault is the only bridge (D3).
+- Every tab lives in one private browser context (Target.createBrowserContext): cookies stay in RAM, never in the
+  profile on disk (D4). Sign-ins linked to the vault are saved back to it before the browser stops.
+- Javis talks to Chromium over the DevTools protocol itself (cdp_client.py): a pipe on Linux and macOS, so no port is
+  open; 127.0.0.1 on Windows (D6).
+- One viewer at a time (D7). The browser starts with the first viewer and stops after JAVIS_BROWSER_IDLE_MIN minutes
+  with nobody watching (D8), at most JAVIS_BROWSER_MAX_TABS tabs.
+- A tab's picture is a JPEG screencast. Chromium sends the next frame only once the previous one was acked, and the
+  ack waits for the dashboard to say it drew the frame, so a slow link gets fewer frames instead of a growing lag.
+
+routes/browser.py holds the WebSocket and the REST endpoints; this module knows nothing about HTTP.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import os
+import platform
+import re
+import secrets
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Optional
+from urllib.parse import quote_plus, urlparse
+
+import browser_downloads
+import cdp_client
+import lang_registry
+import localefmt
+import login_vault
+import winproc
+from cdp_client import CdpError
+
+DEFAULT_IDLE_MIN = 10
+DEFAULT_MAX_TABS = 6
+DEFAULT_MAX_DOWNLOAD_MB = 200
+DEFAULT_SEARCH = "https://www.google.com/search?q=%s"
+MIN_FREE_MB = 300
+MAX_URL = 4000
+MAX_TEXT = 20000
+MAX_BACKSPACE = 200
+MAX_COPY = 100_000
+QUALITY_HIGH = 60
+QUALITY_LOW = 40
+PHONE_DESKTOP_WIDTH = 1280
+_INPUT_TYPES = frozenset({"mouse", "wheel", "touch", "key", "text", "backspace"})
+_COMMANDS = frozenset({"selectAll", "undo", "redo", "cut"})
+_BUTTONS = {"left": 1, "right": 2, "middle": 4, "none": 0}
+_PERMISSIONS = ("geolocation", "notifications", "camera", "microphone", "clipboard-read", "midi")
+_LOG = "[browser]"
+
+
+class PanelError(Exception):
+    """A refusal worded for the owner, with a code the dashboard can act on."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _env_int(name: str, default: int, low: int, high: int) -> int:
+    try:
+        v = int(str(os.getenv(name, "")).strip() or default)
+    except ValueError:
+        v = default
+    return max(low, min(high, v))
+
+
+def enabled() -> bool:
+    return str(os.getenv("JAVIS_BROWSER", "1")).strip().lower() not in ("0", "off", "false", "no")
+
+
+def idle_minutes() -> int:
+    return _env_int("JAVIS_BROWSER_IDLE_MIN", DEFAULT_IDLE_MIN, 1, 24 * 60)
+
+
+def max_tabs() -> int:
+    return _env_int("JAVIS_BROWSER_MAX_TABS", DEFAULT_MAX_TABS, 1, 30)
+
+
+def max_download_bytes() -> int:
+    return _env_int("JAVIS_BROWSER_MAX_DOWNLOAD_MB", DEFAULT_MAX_DOWNLOAD_MB, 1, 10_000) * 1024 * 1024
+
+
+def search_template() -> str:
+    t = str(os.getenv("JAVIS_BROWSER_SEARCH", "") or "").strip()
+    return t if t.startswith(("https://", "http://")) and "%s" in t else DEFAULT_SEARCH
+
+
+# ============================================================
+# Pure helpers (tested without a browser)
+# ============================================================
+_SCHEME = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):")
+_HOSTLIKE = re.compile(r"^(localhost|\[[0-9a-fA-F:]+\]|[\w-]+(\.[\w-]+)+)(:\d{1,5})?([/?#].*)?$", re.UNICODE)
+
+
+def normalize_address(text: str, template: str = DEFAULT_SEARCH) -> str:
+    """What the address bar opens for what the owner typed, or "" when it is refused.
+
+    A word with a dot and no space opens as a site (https:// added; http:// for localhost and IP addresses). Other
+    text searches. Only http, https and about:blank are opened: file://, javascript:, chrome:// and data: are
+    refused, so the address bar cannot read the server's files or run script in a page.
+    """
+    t = str(text or "").strip()
+    if not t or len(t) > MAX_URL:
+        return ""
+    if t.lower() == "about:blank":
+        return "about:blank"
+    m = _SCHEME.match(t)
+    if m and "://" in t[:len(m.group(0)) + 2]:
+        scheme = m.group(1).lower()
+        if scheme not in ("http", "https"):
+            return ""
+        return t if urlparse(t).hostname else ""
+    if " " not in t and _HOSTLIKE.match(t):
+        host = t.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+        host = host.rsplit(":", 1)[0] if not host.startswith("[") else host
+        plain = host == "localhost" or host.startswith("[") or bool(re.fullmatch(r"[\d.]+", host))
+        return ("http://" if plain else "https://") + t
+    if m:
+        # "javascript:alert(1)", "mailto:x" and the like: a scheme without "//" is never a search either.
+        if m.group(1).lower() in ("javascript", "data", "file", "chrome", "about", "view-source", "blob",
+                                  "filesystem", "devtools", "chrome-extension", "vbscript"):
+            return ""
+    return template.replace("%s", quote_plus(t))
+
+
+def viewport_for(w, h, dpr, mode: str, phone: bool) -> dict:
+    """The page size Chromium renders for a viewer area of w x h CSS pixels.
+
+    Desktop mode renders at the area's own size, 1x, except on a phone, where the page is 1280 wide (a real desktop
+    layout) and the dashboard scales it down to fit. Phone mode renders a mobile page at min(dpr, 2): 1x on a 390px
+    wide frame blurs text past reading, 2x costs about what one desktop frame does. There is no sharper option: the
+    page is for signing in and basic use (owner, 2026-12-04), so bandwidth wins.
+    """
+    try:
+        w, h, dpr = float(w), float(h), float(dpr)
+    except (TypeError, ValueError):
+        w, h, dpr = 1280.0, 800.0, 1.0
+    w = int(max(200, min(3840, w)))
+    h = int(max(200, min(2400, h)))
+    dpr = max(1.0, min(4.0, dpr))
+    if mode == "mobile":
+        # Phone mode on a computer screen: a phone-wide page, which the dashboard centres.
+        return {"width": w if phone else min(w, 412), "height": h, "deviceScaleFactor": min(dpr, 2.0),
+                "mobile": True}
+    if phone:
+        return {"width": PHONE_DESKTOP_WIDTH, "height": int(max(400, min(3000, PHONE_DESKTOP_WIDTH * h / w))),
+                "deviceScaleFactor": 1, "mobile": False}
+    return {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": False}
+
+
+def block_patterns(javis_port: int, extra_ports=()) -> list:
+    """Fetch.enable patterns for the few addresses a page must never reach (spec 5.12): Javis itself and the cloud
+    metadata services. Everything else, LAN and localhost on other ports included, stays open."""
+    pats = []
+    ports = [int(p) for p in (javis_port, *extra_ports) if p]
+    for port in ports:
+        for host in ("127.*", "localhost", "[::1]", "0.0.0.0", "[::]"):
+            pats.append(f"*://{host}:{port}/*")
+        if port not in (80, 443):
+            # A domain that resolves to 127.0.0.1 would slip past the names above; Javis's own port is unusual
+            # enough on the web to block on every host.
+            pats.append(f"*://*:{port}/*")
+    for host in ("169.254.169.254", "metadata.google.internal", "[fd00:ec2::254]", "100.100.100.200"):
+        pats.append(f"*://{host}/*")
+    return [{"urlPattern": p, "requestStage": "Request"} for p in pats]
+
+
+def frame_packet(header: dict, jpeg: bytes) -> bytes:
+    """A screencast frame for the dashboard: 4-byte big-endian header length, JSON header, then the JPEG."""
+    hb = json.dumps(header, separators=(",", ":")).encode("utf-8")
+    return struct.pack(">I", len(hb)) + hb + jpeg
+
+
+def user_agents(product_ua: str, version: str, os_name: str) -> dict:
+    """Desktop and phone user agents from the real one, "HeadlessChrome" removed: several sign-in pages refuse a
+    browser that calls itself headless."""
+    full = re.sub(r"[^\d.]", "", version.split("/")[-1]) or "120.0.0.0"
+    major = full.split(".")[0]
+    desk = (product_ua or "").replace("HeadlessChrome", "Chrome") or (
+        f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36")
+    phone = (f"Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) "
+             f"Chrome/{major}.0.0.0 Mobile Safari/537.36")
+    brands = [{"brand": "Chromium", "version": major}, {"brand": "Google Chrome", "version": major},
+              {"brand": "Not-A.Brand", "version": "99"}]
+    full_list = [{"brand": "Chromium", "version": full}, {"brand": "Google Chrome", "version": full},
+                 {"brand": "Not-A.Brand", "version": "99.0.0.0"}]
+    plat = {"windows": "Windows", "darwin": "macOS"}.get(os_name, "Linux")
+
+    def meta(mobile, platform_name):
+        return {"brands": brands, "fullVersionList": full_list, "fullVersion": full, "platform": platform_name,
+                "platformVersion": "", "architecture": "" if mobile else "x86", "model": "", "mobile": mobile}
+    return {"desktop": (desk, meta(False, plat)), "mobile": (phone, meta(True, "Android"))}
+
+
+def accept_language(lang: str) -> str:
+    """The UI language's locale, its bare code, then English, with falling q values. Asks the language
+    registry, so a new language needs no change here."""
+    info = lang_registry.get(lang)
+    tags: list = []
+    for tag in (info.number_locale, info.code, "en-US", "en"):
+        if tag and tag not in tags:
+            tags.append(tag)
+    return ",".join(t if i == 0 else f"{t};q={1 - i / 10:.1f}" for i, t in enumerate(tags))
+
+
+def mem_available_mb() -> Optional[int]:
+    """MemAvailable from /proc/meminfo, None where it cannot be read (not Linux)."""
+    try:
+        with open("/proc/meminfo", "r", encoding="ascii") as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def tree_memory_mb(pid: int) -> Optional[int]:
+    """PSS of a process group (the browser and its children), in MB. Linux only; None elsewhere."""
+    if not pid or not os.path.isdir("/proc"):
+        return None
+    total = 0
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return None
+    for n in names:
+        if not n.isdigit():
+            continue
+        try:
+            with open(f"/proc/{n}/stat", "r", encoding="utf-8", errors="replace") as fh:
+                st = fh.read()
+            pgrp = int(st.rsplit(")", 1)[1].split()[2])
+        except (OSError, ValueError, IndexError):
+            continue
+        if pgrp != pid:
+            continue
+        kb = 0
+        try:
+            with open(f"/proc/{n}/smaps_rollup", "r", encoding="ascii") as fh:
+                for line in fh:
+                    if line.startswith("Pss:"):
+                        kb = int(line.split()[1])
+                        break
+        except (OSError, ValueError):
+            try:
+                with open(f"/proc/{n}/statm", "r", encoding="ascii") as fh:
+                    kb = int(fh.read().split()[1]) * (os.sysconf("SC_PAGE_SIZE") // 1024)
+            except (OSError, ValueError, IndexError):
+                kb = 0
+        total += kb
+    return total // 1024
+
+
+def find_executable() -> tuple:
+    """(path, kind) of the browser to run: kind is custom, downloaded or system; ("", "missing") when none.
+
+    Order (spec 5.2): JAVIS_BROWSER_PATH; the build Javis downloaded on the Tools page, headless shell first (half
+    the RAM of a full Chromium); the system Chrome or Edge, run with --headless=new.
+    """
+    custom = str(os.getenv("JAVIS_BROWSER_PATH", "") or "").strip()
+    if custom and os.path.isfile(custom) and os.access(custom, os.X_OK):
+        return custom, "custom"
+    import optional_tools
+    builds = optional_tools._cac_ban_da_tai()
+    builds = sorted(builds, key=lambda d: not d.name.startswith("chromium_headless_shell"))
+    for d in builds:
+        path = optional_tools._binary_trong(d)
+        if path:
+            return path, "downloaded"
+    system = optional_tools._chrome_he_thong()
+    if system:
+        return system, "system"
+    return "", "missing"
+
+
+def missing_reason() -> str:
+    """Why there is no browser, for the page: no libraries in this Docker image, or nothing downloaded yet."""
+    import optional_tools
+    if str(os.getenv(optional_tools.ENV_DEPS, "")).strip() == "0":
+        return localefmt.chu(
+            "Bản Docker này được build không kèm thư viện cho Chromium (WITH_BROWSER_DEPS=0), nên trình duyệt "
+            "không chạy được ở đây.",
+            "This Docker image was built without Chromium's libraries (WITH_BROWSER_DEPS=0), so the browser "
+            "cannot run here.")
+    return localefmt.chu("Máy này chưa có trình duyệt. Tải bản Chromium ở trang Công cụ.",
+                         "This machine has no browser yet. Download Chromium on the Tools page.")
+
+
+def _is_shell(path: str) -> bool:
+    return "headless" in Path(path).name.lower() or "headless_shell" in path.replace("\\", "/").lower()
+
+
+# ============================================================
+# State
+# ============================================================
+@dataclass
+class Tab:
+    id: str
+    url: str = "about:blank"
+    title: str = ""
+    session: str = ""
+    loading: bool = False
+    crashed: bool = False
+    sleeping: bool = False
+    can_back: bool = False
+    can_forward: bool = False
+    mode: str = ""            # the UA mode applied to this tab ("desktop" or "mobile")
+    metrics: tuple = ()
+    casting: bool = False
+
+    def public(self) -> dict:
+        return {"id": self.id, "title": self.title, "url": self.url, "loading": self.loading,
+                "crashed": self.crashed, "sleeping": self.sleeping}
+
+
+class Viewer:
+    """One dashboard connection. The route drains `outbox` into the WebSocket; None in it means "close"."""
+
+    def __init__(self, brain_root: str = ""):
+        self.id = secrets.token_hex(4)
+        self.brain_root = brain_root
+        self.outbox: asyncio.Queue = asyncio.Queue()
+        self.inputs: asyncio.Queue = asyncio.Queue()
+        self.paused = False
+        self.gone = False
+        self.input_task: Optional[asyncio.Task] = None
+
+    def send(self, obj) -> None:
+        if self.gone:
+            return
+        if self.outbox.qsize() > 300:
+            # The socket is not draining: a dead viewer. Drop it rather than grow without end.
+            self.close()
+            return
+        self.outbox.put_nowait(obj)
+
+    def close(self) -> None:
+        if not self.gone:
+            self.gone = True
+            self.outbox.put_nowait(None)
+
+
+@dataclass
+class PanelDeps:
+    state_dir: Callable[[], Path]
+    javis_port: Callable[[], int]
+    vault: Callable[[], Optional[object]] = lambda: login_vault.current()
+    ui_lang: Callable[[], str] = lambda: localefmt.ngon_ngu_giao_dien()
+
+
+@dataclass
+class _Cast:
+    seq: int = 0
+    pending: Optional[tuple] = None      # (seq, cdp session, frame session id, sent at): out, not yet acked
+    held: Optional[tuple] = None         # (header, jpeg, cdp session, frame session id): newest, waiting its turn
+    quality: int = QUALITY_HIGH
+    latency: float = 0.0
+    changed_at: float = 0.0
+
+
+@dataclass
+class _Run:
+    """Everything that exists only while a browser process runs."""
+    proc: subprocess.Popen
+    conn: cdp_client.CdpConnection
+    context: str
+    profile: Path
+    download_dir: Path
+    kind: str
+    agents: dict
+    started_at: float = field(default_factory=time.time)
+    extra_ports: tuple = ()
+
+
+class BrowserPanel:
+    def __init__(self, deps: PanelDeps):
+        self.deps = deps
+        self._lock = asyncio.Lock()
+        self._run: Optional[_Run] = None
+        self._stopping = False
+        self._tabs: dict = {}          # id -> Tab, in strip order
+        self._sessions: dict = {}      # CDP session id -> tab id, for page sessions
+        self._child_sessions: set = set()
+        self._active = ""
+        self._viewer: Optional[Viewer] = None
+        self._last_brain = ""
+        self._sleepers: list = []      # [(url, title)] kept across an idle stop
+        self._sleep_active = 0
+        self._mode = "desktop"
+        self._view = {"w": 1280, "h": 800, "dpr": 1, "phone": False}
+        self._theme = "dark"
+        self._cast = _Cast()
+        self._idle_since: Optional[float] = time.time()
+        self._idle_task: Optional[asyncio.Task] = None
+        self._dialogs: dict = {}       # dialog id -> (tab id, session, payload)
+        self._downloads: dict = {}     # guid -> {name, url, brain_root, total}
+        self._site_login: dict = {}    # site -> {"id", "name"}: the vault sign-in this site is linked to
+        self._site_state: dict = {}    # site -> "in" | "out": what page loads in this run showed
+        self._relogin: dict = {}       # site -> login id the owner is signing in again for (Cookies page button)
+        self._seq_tab = 0
+        self._waking = 0               # sleeping tabs being loaded: their slot is already counted
+        self._nav_tasks: set = set()   # Page.navigate calls in flight (_navigate_call)
+
+    # ---------------- status ----------------
+    @property
+    def running(self) -> bool:
+        return self._run is not None
+
+    def tab_count(self) -> int:
+        return len(self._tabs)
+
+    def status(self) -> dict:
+        path, kind = find_executable() if enabled() else ("", "missing")
+        out = {"enabled": enabled(), "executable_kind": kind, "running": self.running, "tabs": len(self._tabs),
+               "max_tabs": max_tabs(), "idle_min": idle_minutes(), "viewer": self._viewer is not None,
+               "mem_mb": None, "reason": ""}
+        if not enabled():
+            out["reason"] = localefmt.chu("Trình duyệt đang tắt trên máy này (biến môi trường JAVIS_BROWSER=0).",
+                                          "The browser is turned off on this machine (environment variable "
+                                          "JAVIS_BROWSER=0).")
+        elif kind == "missing":
+            out["reason"] = missing_reason()
+        if self._run:
+            out["mem_mb"] = tree_memory_mb(self._run.proc.pid)
+        return out
+
+    # ---------------- viewers ----------------
+    async def connect(self, viewer: Viewer) -> None:
+        """A dashboard opened the page: start the browser if needed, take over from any earlier viewer."""
+        old = self._viewer
+        if old is not None and old is not viewer:
+            old.send({"type": "taken_over"})
+            old.close()
+            self._stop_inputs(old)
+        self._viewer = viewer
+        self._idle_since = None
+        if viewer.brain_root:
+            self._last_brain = viewer.brain_root
+        viewer.input_task = asyncio.create_task(self._input_loop(viewer))
+        await self.ensure_started()
+        if self._viewer is not viewer:
+            return
+        self._send_hello(viewer)
+        self._ensure_idle_task()
+
+    async def disconnect(self, viewer: Viewer) -> None:
+        self._stop_inputs(viewer)
+        if self._viewer is viewer:
+            self._viewer = None
+            self._idle_since = time.time()
+            tab = self._tabs.get(self._active)
+            if tab is not None and tab.casting and self._run:
+                await self._stop_cast(tab)
+
+    def _stop_inputs(self, viewer: Viewer) -> None:
+        if viewer.input_task is not None:
+            viewer.input_task.cancel()
+            viewer.input_task = None
+
+    def _send(self, obj) -> None:
+        if self._viewer is not None:
+            self._viewer.send(obj)
+
+    def _send_hello(self, viewer: Viewer) -> None:
+        mem = tree_memory_mb(self._run.proc.pid) if self._run else None
+        viewer.send({"type": "hello", "tabs": [t.public() for t in self._tabs.values()], "active": self._active,
+                     "mode": self._mode, "executable_kind": self._run.kind if self._run else "",
+                     "mem_mb": mem, "max_tabs": max_tabs(), "idle_min": idle_minutes()})
+        tab = self._tabs.get(self._active)
+        if tab:
+            viewer.send(self._nav_msg(tab))
+            viewer.send(self._login_msg(tab))
+        for _, (_, _, payload) in self._dialogs.items():
+            viewer.send(payload)
+
+    # ---------------- start and stop ----------------
+    async def ensure_started(self) -> None:
+        async with self._lock:
+            if self._run is not None:
+                return
+            if not enabled():
+                raise PanelError("disabled", self.status()["reason"])
+            free = mem_available_mb()
+            if free is not None and free < MIN_FREE_MB:
+                raise PanelError("low_memory", localefmt.chu(
+                    f"Máy chỉ còn khoảng {free} MB RAM trống, chưa đủ để bật trình duyệt (cần {MIN_FREE_MB} MB). "
+                    "Tắt bớt việc đang chạy rồi mở lại trang.",
+                    f"Only about {free} MB of RAM is free, not enough to start the browser (it needs {MIN_FREE_MB} "
+                    "MB). Stop something that is running, then open the page again."))
+            path, kind = find_executable()
+            if not path:
+                raise PanelError("missing", missing_reason())
+            self._run = await self._launch(path, kind)
+            print(f"{_LOG} started ({kind}, pid {self._run.proc.pid})", file=sys.stderr)
+            asyncio.create_task(self._watch(self._run))
+            try:
+                await self._preload_logins()
+            except Exception as e:  # noqa: BLE001 - browsing still works without the preloaded sign-ins
+                print(f"{_LOG} preload failed: {type(e).__name__}: {e}", file=sys.stderr)
+            await self._restore_tabs()
+
+    async def _launch(self, path: str, kind: str) -> _Run:
+        proc, profile, downloads, fds = await asyncio.to_thread(self._spawn, path)
+        try:
+            if fds is None:
+                url, port = await self._devtools_url(profile, proc)
+                transport = cdp_client.WebSocketTransport(url)
+                extra = (port,)
+            else:
+                transport = cdp_client.PipeTransport(*fds)
+                extra = ()
+        except Exception:
+            await asyncio.to_thread(self._discard, proc, profile, downloads)
+            raise
+        conn = cdp_client.CdpConnection(transport, self._on_event)
+        try:
+            await conn.start()
+            version = await conn.call("Browser.getVersion", timeout=15)
+            ctx = (await conn.call("Target.createBrowserContext", {"disposeOnDetach": True}))["browserContextId"]
+        except Exception as e:
+            await conn.close()
+            tail = await asyncio.to_thread(self._discard, proc, profile, downloads)
+            raise PanelError("start_failed", localefmt.chu(
+                f"Không bật được trình duyệt ({type(e).__name__}: {e}). {tail}",
+                f"The browser did not start ({type(e).__name__}: {e}). {tail}").strip()) from e
+        agents = user_agents(version.get("userAgent", ""), version.get("product", ""),
+                             platform.system().lower())
+        run = _Run(proc=proc, conn=conn, context=ctx, profile=profile, download_dir=downloads, kind=kind,
+                   agents=agents, extra_ports=extra)
+        self._run = run
+        await conn.call_quiet("Target.setDiscoverTargets", {"discover": True})
+        await conn.call_quiet("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True,
+                                                       "flatten": True})
+        await conn.call_quiet("Browser.setDownloadBehavior", {"behavior": "allowAndName", "browserContextId": ctx,
+                                                              "downloadPath": str(downloads), "eventsEnabled": True})
+        for perm in _PERMISSIONS:
+            await conn.call_quiet("Browser.setPermission", {"permission": {"name": perm}, "setting": "denied",
+                                                            "browserContextId": ctx})
+        # The page the browser opened at start lives outside our private context: close it.
+        targets = await conn.call_quiet("Target.getTargets") or {}
+        for info in targets.get("targetInfos", []):
+            if info.get("type") == "page" and info.get("browserContextId") != ctx:
+                await conn.call_quiet("Target.closeTarget", {"targetId": info["targetId"]})
+        return run
+
+    def _spawn(self, path: str) -> tuple:
+        """Start the browser process (blocking work, run in a thread). Returns (proc, profile, downloads, fds):
+        fds is the parent's end of the DevTools pipe, None on Windows, where DevTools listens on a port instead."""
+        base = Path(self.deps.state_dir()) / "browser-panel"
+        base.mkdir(parents=True, exist_ok=True)
+        token = secrets.token_hex(6)
+        profile = base / f"profile-{token}"
+        downloads = base / f"downloads-{token}"
+        profile.mkdir(mode=0o700)
+        downloads.mkdir(mode=0o700)
+        lang = accept_language(self.deps.ui_lang()).split(",")[0]
+        flags = [f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+                 "--disable-dev-shm-usage", "--disable-background-networking", "--disable-component-update",
+                 "--disable-sync", "--mute-audio", "--password-store=basic", "--use-mock-keychain",
+                 "--disable-blink-features=AutomationControlled", f"--lang={lang}", "--window-size=1280,800"]
+        if not _is_shell(path):
+            flags.insert(0, "--headless=new")
+        if sys.platform.startswith("linux"):
+            flags.append("--no-sandbox")
+        fds = None
+        try:
+            with open(profile / "stderr.txt", "wb") as stderr:
+                if os.name == "nt":
+                    flags += ["--remote-debugging-port=0", "about:blank"]
+                    proc = subprocess.Popen([path, *flags], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                            stderr=stderr,
+                                            creationflags=winproc.no_window() | winproc.CREATE_NEW_PROCESS_GROUP)
+                else:
+                    flags += ["--remote-debugging-pipe", "about:blank"]
+                    argv, child_r, child_w, parent_r, parent_w = cdp_client.pipe_launch_args(path, flags)
+                    fds = (parent_r, parent_w)
+                    try:
+                        proc = subprocess.Popen(argv, pass_fds=(child_r, child_w), stdin=subprocess.DEVNULL,
+                                                stdout=subprocess.DEVNULL, stderr=stderr, start_new_session=True,
+                                                **winproc.kwargs_no_window())
+                    finally:
+                        os.close(child_r)
+                        os.close(child_w)
+        except BaseException:
+            for fd in fds or ():
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            shutil.rmtree(profile, ignore_errors=True)
+            shutil.rmtree(downloads, ignore_errors=True)
+            raise
+        return proc, profile, downloads, fds
+
+    def _discard(self, proc: subprocess.Popen, profile: Path, downloads: Path) -> str:
+        """A start that failed: kill the browser, remove its folders, and return the end of its stderr for the
+        error message (blocking work, run in a thread)."""
+        tail = ""
+        try:
+            tail = (profile / "stderr.txt").read_text("utf-8", "replace")[-400:].strip()
+        except OSError:
+            pass
+        self._kill(proc)
+        shutil.rmtree(profile, ignore_errors=True)
+        shutil.rmtree(downloads, ignore_errors=True)
+        return tail
+
+    async def _devtools_url(self, profile: Path, proc: subprocess.Popen) -> tuple:
+        """Windows: the browser writes its port and path to DevToolsActivePort in the profile."""
+        f = profile / "DevToolsActivePort"
+        for _ in range(100):
+            if proc.poll() is not None:
+                break
+            try:
+                lines = (await asyncio.to_thread(f.read_text, "ascii")).split()
+                if len(lines) >= 2:
+                    return f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", int(lines[0])
+            except (OSError, ValueError):
+                pass
+            await asyncio.sleep(0.1)
+        raise CdpError("DevToolsActivePort not written")
+
+    @staticmethod
+    def _kill(proc: subprocess.Popen) -> None:
+        """Kill the browser and every helper it started. On POSIX the whole process group goes, even once the main
+        process has exited: its zygote and renderers can outlive it for a moment."""
+        if os.name != "nt":
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (OSError, ProcessLookupError):
+                pass
+            return
+        if proc.poll() is not None:
+            return
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=10,
+                               **winproc.kwargs_no_window())
+            else:
+                os.killpg(proc.pid, signal.SIGKILL)
+        except (OSError, subprocess.SubprocessError):
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+    async def _watch(self, run: _Run) -> None:
+        """The browser process went away without stop(): tell the viewer, keep the tabs as sleepers."""
+        await run.conn.closed.wait()
+        if self._run is not run or self._stopping:
+            return
+        print(f"{_LOG} the browser exited unexpectedly", file=sys.stderr)
+        self._remember_tabs()
+        await self._teardown(run)
+        self._send({"type": "closed", "reason": "crashed"})
+
+    def _remember_tabs(self) -> None:
+        order = list(self._tabs.values())
+        self._sleepers = [(t.url, t.title) for t in order if t.url and t.url != "about:blank"][:max_tabs()]
+        ids = [t.id for t in order if t.url and t.url != "about:blank"]
+        self._sleep_active = ids.index(self._active) if self._active in ids else 0
+
+    async def stop(self, reason: str = "manual", save_back: bool = True) -> None:
+        async with self._lock:
+            run = self._run
+            if run is None:
+                return
+            self._stopping = True
+            try:
+                if save_back:
+                    try:
+                        await self._save_back()
+                    except Exception as e:  # noqa: BLE001 - never keep the browser alive over a save
+                        print(f"{_LOG} save back failed: {type(e).__name__}: {e}", file=sys.stderr)
+                self._remember_tabs()
+                await run.conn.call_quiet("Browser.close", timeout=3)
+                try:
+                    await asyncio.wait_for(asyncio.to_thread(run.proc.wait), 3)
+                except asyncio.TimeoutError:
+                    self._kill(run.proc)
+                await self._teardown(run)
+            finally:
+                self._stopping = False
+            print(f"{_LOG} stopped ({reason})", file=sys.stderr)
+            self._send({"type": "closed", "reason": reason})
+
+    async def _teardown(self, run: _Run) -> None:
+        await run.conn.close()
+        self._kill(run.proc)
+        try:
+            await asyncio.to_thread(run.proc.wait, 5)
+        except subprocess.TimeoutExpired:
+            pass
+        await asyncio.to_thread(shutil.rmtree, run.profile, True)
+        await asyncio.to_thread(shutil.rmtree, run.download_dir, True)
+        if self._run is run:
+            self._run = None
+        self._tabs.clear()
+        self._sessions.clear()
+        self._child_sessions.clear()
+        self._dialogs.clear()
+        self._downloads.clear()
+        self._site_login.clear()
+        self._site_state.clear()
+        self._relogin.clear()
+        self._active = ""
+        self._cast = _Cast()
+
+    def cleanup_leftovers(self) -> None:
+        """Server start: profiles of a browser that died with an earlier server process (spec 5.3)."""
+        base = Path(self.deps.state_dir()) / "browser-panel"
+        try:
+            for d in base.iterdir():
+                if d.is_dir() and d.name.startswith(("profile-", "downloads-")):
+                    shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+
+    def _ensure_idle_task(self) -> None:
+        if self._idle_task is None or self._idle_task.done():
+            self._idle_task = asyncio.create_task(self._idle_loop())
+
+    async def _idle_loop(self) -> None:
+        while True:
+            await asyncio.sleep(20)
+            if self._run is None:
+                return
+            watching = self._viewer is not None and not self._viewer.paused
+            if watching:
+                self._idle_since = None
+                continue
+            if self._idle_since is None:
+                self._idle_since = time.time()
+            if time.time() - self._idle_since >= idle_minutes() * 60:
+                await self.stop("idle")
+                return
+
+    # ---------------- tabs ----------------
+    def _new_sleeper_id(self) -> str:
+        self._seq_tab += 1
+        return f"s{self._seq_tab}"
+
+    async def _restore_tabs(self) -> None:
+        sleepers, active = self._sleepers, self._sleep_active
+        self._sleepers = []
+        if not sleepers:
+            await self._create_tab("about:blank")
+            return
+        ids = []
+        for url, title in sleepers:
+            t = Tab(id=self._new_sleeper_id(), url=url, title=title, sleeping=True)
+            self._tabs[t.id] = t
+            ids.append(t.id)
+        self._active = ids[min(active, len(ids) - 1)]
+        await self._wake(self._tabs[self._active])
+
+    async def _create_tab(self, url: str, activate: bool = True) -> Optional[Tab]:
+        run = self._run
+        if run is None:
+            return None
+        res = await run.conn.call("Target.createTarget", {"url": url, "browserContextId": run.context})
+        tid = res["targetId"]
+        tab = self._tabs.get(tid)
+        if tab is None:
+            tab = Tab(id=tid, url=url)
+            self._tabs[tid] = tab
+        if activate:
+            await self._activate(tid)
+        self._send_tabs()
+        return tab
+
+    async def _wake(self, sleeper: Tab) -> None:
+        """Load a sleeping tab: a real target takes its place in the strip."""
+        run = self._run
+        if run is None:
+            return
+        self._waking += 1
+        try:
+            res = await run.conn.call("Target.createTarget", {"url": sleeper.url or "about:blank",
+                                                              "browserContextId": run.context})
+        finally:
+            self._waking -= 1
+        tid = res["targetId"]
+        live = self._tabs.pop(tid, None) or Tab(id=tid, url=sleeper.url)
+        live.title = live.title or sleeper.title
+        rebuilt = {}
+        for k, v in self._tabs.items():
+            rebuilt[tid if k == sleeper.id else k] = live if k == sleeper.id else v
+        if sleeper.id not in self._tabs:
+            rebuilt[tid] = live
+        self._tabs = rebuilt
+        if self._active == sleeper.id:
+            self._active = ""
+        await self._activate(tid)
+        self._send_tabs()
+
+    async def _activate(self, tab_id: str) -> None:
+        tab = self._tabs.get(tab_id)
+        if tab is None:
+            return
+        if tab.sleeping:
+            self._active = tab_id
+            await self._wake(tab)
+            return
+        old = self._tabs.get(self._active)
+        if old is not None and old is not tab and old.casting:
+            await self._stop_cast(old)
+        self._active = tab_id
+        if tab.session:
+            await self._apply_view(tab)
+            await self._start_cast(tab)
+        self._send(self._nav_msg(tab))
+        self._send(self._login_msg(tab))
+
+    def _send_tabs(self) -> None:
+        self._send({"type": "tabs", "list": [t.public() for t in self._tabs.values()], "active": self._active})
+
+    def _nav_msg(self, tab: Tab) -> dict:
+        return {"type": "nav", "tab": tab.id, "url": tab.url, "title": tab.title, "loading": tab.loading,
+                "can_back": tab.can_back, "can_forward": tab.can_forward, "crashed": tab.crashed,
+                "secure": tab.url.startswith("https://")}
+
+    def _site(self, tab: Optional[Tab]) -> str:
+        if tab is None:
+            return ""
+        p = urlparse(tab.url or "")
+        return login_vault.site_of(p.hostname or "") if p.scheme in ("http", "https") else ""
+
+    def _login_msg(self, tab: Tab) -> dict:
+        site = self._site(tab)
+        return {"type": "login", "tab": tab.id, "site": site, "login": self._site_login.get(site)}
+
+    async def _close_tab(self, tab_id: str) -> None:
+        tab = self._tabs.get(tab_id)
+        if tab is None:
+            return
+        if tab.sleeping or not self._run:
+            self._drop_tab(tab_id)
+            return
+        await self._run.conn.call_quiet("Target.closeTarget", {"targetId": tab_id})
+
+    def _drop_tab(self, tab_id: str) -> None:
+        ids = list(self._tabs)
+        if tab_id not in ids:
+            return
+        idx = ids.index(tab_id)
+        tab = self._tabs.pop(tab_id)
+        if tab.session:
+            self._sessions.pop(tab.session, None)
+        for did in [d for d, v in self._dialogs.items() if v[0] == tab_id]:
+            self._dialogs.pop(did, None)
+        if self._active == tab_id:
+            self._active = ""
+            rest = list(self._tabs)
+            if rest:
+                nxt = rest[min(idx, len(rest) - 1)]
+                asyncio.ensure_future(self._activate(nxt))
+            elif self._run is not None and not self._stopping:
+                asyncio.ensure_future(self._create_tab("about:blank"))
+        self._send_tabs()
+
+    # ---------------- CDP events ----------------
+    def _on_event(self, method: str, params: dict, session: str):
+        if method == "Target.attachedToTarget":
+            return self._on_attached(params, session)
+        if method == "Target.detachedFromTarget":
+            sid = params.get("sessionId", "")
+            self._child_sessions.discard(sid)
+            tid = self._sessions.pop(sid, None)
+            if tid and tid in self._tabs:
+                self._tabs[tid].session = ""
+            return None
+        if method == "Target.targetInfoChanged":
+            info = params.get("targetInfo") or {}
+            tab = self._tabs.get(info.get("targetId", ""))
+            if tab is not None:
+                changed = (tab.url, tab.title) != (info.get("url", tab.url), info.get("title", tab.title))
+                tab.url = info.get("url") or tab.url
+                tab.title = info.get("title") or ""
+                if changed:
+                    self._send_tabs()
+                    if tab.id == self._active:
+                        self._send(self._nav_msg(tab))
+                        self._send(self._login_msg(tab))
+            return None
+        if method == "Target.targetDestroyed":
+            if params.get("targetId") in self._tabs:
+                self._drop_tab(params["targetId"])
+            return None
+        if method == "Target.targetCrashed":
+            return self._crashed(params.get("targetId", ""))
+        if method.startswith("Browser.download"):
+            return self._on_download(method, params)
+        tid = self._sessions.get(session)
+        if tid is None:
+            if method == "Fetch.requestPaused":
+                return self._block(params, session)
+            return None
+        tab = self._tabs.get(tid)
+        if tab is None:
+            return None
+        if method == "Page.screencastFrame":
+            return self._on_frame(tab, params)
+        if method == "Fetch.requestPaused":
+            return self._block(params, session)
+        if method in ("Page.frameStartedLoading", "Page.frameStoppedLoading"):
+            if params.get("frameId") == tab.id:
+                tab.loading = method.endswith("StartedLoading")
+                if tab.id == self._active:
+                    self._send(self._nav_msg(tab))
+                if not tab.loading:
+                    self._send_tabs()
+                    return self._after_load(tab)
+                if tab.id == self._active:
+                    self._send_tabs()
+            return None
+        if method == "Page.navigatedWithinDocument":
+            if params.get("frameId") == tab.id:
+                return self._refresh_history(tab)
+            return None
+        if method == "Page.frameNavigated":
+            frame = params.get("frame") or {}
+            if not frame.get("parentId"):
+                tab.url = frame.get("url") or tab.url
+                tab.crashed = False
+            return None
+        if method == "Page.javascriptDialogOpening":
+            return self._on_dialog(tab, params)
+        if method == "Page.javascriptDialogClosed":
+            for did in [d for d, v in self._dialogs.items() if v[0] == tab.id]:
+                self._dialogs.pop(did, None)
+            self._send({"type": "dialog_closed", "tab": tab.id})
+            return None
+        if method == "Inspector.targetCrashed":
+            return self._crashed(tab.id)
+        return None
+
+    def _crashed(self, target_id: str):
+        tab = self._tabs.get(target_id)
+        if tab is None:
+            return None
+        tab.crashed, tab.loading, tab.casting = True, False, False
+        self._send_tabs()
+        if tab.id == self._active:
+            self._send(self._nav_msg(tab))
+        return None
+
+    async def _on_attached(self, params: dict, parent: str) -> None:
+        """A new target waits for us before it runs a line (waitForDebuggerOnStart). The block list goes in first and
+        is awaited; everything else is sent together with the go-ahead and awaited as one batch, because some
+        commands (Page.enable on a popup) only answer once the page runs: awaiting them one by one deadlocks."""
+        run = self._run
+        sid = params.get("sessionId", "")
+        info = params.get("targetInfo") or {}
+        kind = info.get("type", "")
+        if run is None or not sid:
+            return
+        go = run.conn.call_quiet
+        if kind == "page" and not parent:
+            tid = info.get("targetId", "")
+            if info.get("browserContextId") != run.context:
+                await go("Runtime.runIfWaitingForDebugger", session=sid)
+                await go("Target.closeTarget", {"targetId": tid})
+                return
+            if tid not in self._tabs and len(self._tabs) - self._waking >= max_tabs():
+                # A page opened a popup or a new tab past the limit (spec 4.10).
+                await go("Target.closeTarget", {"targetId": tid})
+                self._send({"type": "notice", "code": "tab_limit", "message": self._tab_limit_text()})
+                return
+            tab = self._tabs.get(tid)
+            if tab is None:
+                tab = Tab(id=tid, url=info.get("url") or "about:blank", title=info.get("title") or "")
+                self._tabs[tid] = tab
+            tab.session = sid
+            self._sessions[sid] = tid
+            await go("Fetch.enable", {"patterns": self._patterns()}, session=sid)
+            await asyncio.gather(
+                go("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True},
+                   session=sid),
+                go("Page.enable", session=sid), go("Inspector.enable", session=sid),
+                *self._view_calls(tab), go("Runtime.runIfWaitingForDebugger", session=sid))
+            if tid != self._active and not self._waking:
+                # A new tab, ours or one the page opened (a target=_blank link has no opener since Chrome 88): show it.
+                await self._activate(tid)
+            elif tid == self._active:
+                await self._start_cast(tab)
+            self._send_tabs()
+            return
+        # Frames in another process, workers, service workers: the same block list, then let them run.
+        self._child_sessions.add(sid)
+        await go("Fetch.enable", {"patterns": self._patterns()}, session=sid)
+        calls = [go("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True},
+                    session=sid)]
+        if kind not in ("iframe", "page"):
+            ua, _ = run.agents["mobile" if self._mode == "mobile" else "desktop"]
+            calls.append(go("Network.setUserAgentOverride", {
+                "userAgent": ua, "acceptLanguage": accept_language(self.deps.ui_lang())}, session=sid))
+        await asyncio.gather(*calls, go("Runtime.runIfWaitingForDebugger", session=sid))
+
+    def _patterns(self) -> list:
+        return block_patterns(self.deps.javis_port(), self._run.extra_ports if self._run else ())
+
+    async def _block(self, params: dict, session: str) -> None:
+        if self._run is None:
+            return
+        await self._run.conn.call_quiet("Fetch.failRequest", {"requestId": params.get("requestId", ""),
+                                                              "errorReason": "BlockedByClient"}, session=session)
+
+    async def _after_load(self, tab: Tab) -> None:
+        await self._refresh_history(tab)
+        # Late titles set by script: look once more a moment later.
+        asyncio.get_running_loop().call_later(1.5, lambda: asyncio.ensure_future(self._refresh_history(tab)))
+        site = self._site(tab)
+        if site:
+            # Spec 4.6: did this load show the site signed in? Decides whether the vault gets this session back.
+            if login_vault.looks_signed_out(tab.url, tab.title):
+                self._site_state[site] = "out"
+            elif self._site_state.get(site) != "out":
+                self._site_state[site] = "in"
+        if tab.id == self._active:
+            self._send(self._login_msg(tab))
+
+    async def _refresh_history(self, tab: Tab) -> None:
+        if self._run is None or not tab.session:
+            return
+        h = await self._run.conn.call_quiet("Page.getNavigationHistory", session=tab.session)
+        if h:
+            idx, entries = h.get("currentIndex", 0), h.get("entries") or []
+            tab.can_back = idx > 0
+            tab.can_forward = idx < len(entries) - 1
+            if entries and 0 <= idx < len(entries):
+                tab.url = entries[idx].get("url") or tab.url
+                # The history entry follows document.title; Target.targetInfoChanged does not always.
+                title = entries[idx].get("title") or ""
+                if title and title != tab.title:
+                    tab.title = title
+                    self._send_tabs()
+        if tab.id == self._active:
+            self._send(self._nav_msg(tab))
+
+    def _on_dialog(self, tab: Tab, params: dict):
+        did = secrets.token_hex(4)
+        kind = params.get("type") or "alert"
+        payload = {"type": "dialog", "tab": tab.id, "id": did,
+                   "kind": kind if kind in ("alert", "confirm", "prompt", "beforeunload") else "alert",
+                   "message": str(params.get("message") or "")[:2000],
+                   "default_text": str(params.get("defaultPrompt") or "")[:2000]}
+        self._dialogs[did] = (tab.id, tab.session, payload)
+        self._send(payload)
+        return None
+
+    # ---------------- screencast ----------------
+    async def _start_cast(self, tab: Tab) -> None:
+        if self._run is None or not tab.session or self._viewer is None or self._viewer.paused:
+            return
+        v = viewport_for(self._view["w"], self._view["h"], self._view["dpr"], self._mode, self._view["phone"])
+        dsf = v["deviceScaleFactor"]
+        if tab.casting:
+            await self._run.conn.call_quiet("Page.stopScreencast", session=tab.session)
+        self._cast.pending = self._cast.held = None
+        tab.casting = True
+        await self._run.conn.call_quiet("Page.startScreencast", {
+            "format": "jpeg", "quality": self._cast.quality, "maxWidth": int(v["width"] * dsf),
+            "maxHeight": int(v["height"] * dsf), "everyNthFrame": 1}, session=tab.session)
+
+    async def _stop_cast(self, tab: Tab) -> None:
+        tab.casting = False
+        self._cast.pending = self._cast.held = None
+        if self._run is not None and tab.session:
+            await self._run.conn.call_quiet("Page.stopScreencast", session=tab.session)
+
+    def _on_frame(self, tab: Tab, params: dict):
+        frame_sid = params.get("sessionId")
+        viewer = self._viewer
+        if tab.id != self._active or viewer is None or viewer.paused:
+            # Not wanted: ack so Chromium is not left waiting, then stop the stream.
+            async def drop():
+                if self._run is not None:
+                    await self._run.conn.call_quiet("Page.screencastFrameAck", {"sessionId": frame_sid},
+                                                    session=tab.session)
+                if tab.casting and (tab.id != self._active or viewer is None):
+                    await self._stop_cast(tab)
+            return drop()
+        try:
+            jpeg = base64.b64decode(params.get("data") or "")
+        except ValueError:
+            return None
+        md = params.get("metadata") or {}
+        header = {"tab": tab.id, "w": md.get("deviceWidth"), "h": md.get("deviceHeight"),
+                  "offset_top": md.get("offsetTop", 0), "scale": md.get("pageScaleFactor", 1)}
+        c = self._cast
+        if c.pending is not None:
+            # One frame travels to the dashboard at a time; the newest waits here and replaces an older one that was
+            # waiting. Chromium counts every frame it sent until it is acked (two at most), so a frame dropped here is
+            # acked at once, or the stream would stop for good.
+            old = c.held
+            c.held = (header, jpeg, tab.session, frame_sid)
+            if old is not None and self._run is not None:
+                return self._run.conn.call_quiet("Page.screencastFrameAck", {"sessionId": old[3]}, session=old[2])
+            return None
+        self._forward(viewer, header, jpeg, tab.session, frame_sid)
+        return None
+
+    def _forward(self, viewer: Viewer, header: dict, jpeg: bytes, session: str, frame_sid) -> None:
+        self._cast.seq += 1
+        seq = self._cast.seq
+        viewer.send(frame_packet({"seq": seq, **header}, jpeg))
+        self._cast.pending = (seq, session, frame_sid, time.monotonic())
+
+    async def _ack(self, seq) -> None:
+        p = self._cast.pending
+        if p is None or p[0] != seq or self._run is None:
+            return
+        self._cast.pending = None
+        lat = time.monotonic() - p[3]
+        c = self._cast
+        c.latency = lat if not c.latency else c.latency * 0.8 + lat * 0.2
+        await self._run.conn.call_quiet("Page.screencastFrameAck", {"sessionId": p[2]}, session=p[1])
+        held, c.held = c.held, None
+        if held is not None:
+            if self._viewer is not None and not self._viewer.paused and held[0]["tab"] == self._active:
+                self._forward(self._viewer, *held)
+            else:
+                await self._run.conn.call_quiet("Page.screencastFrameAck", {"sessionId": held[3]}, session=held[2])
+        # Adapt JPEG quality to the link (spec 5.5): slow acks lower it, fast ones bring it back.
+        now = time.monotonic()
+        if now - c.changed_at > 5:
+            new_q = c.quality
+            if c.latency > 0.4 and c.quality > QUALITY_LOW:
+                new_q = max(QUALITY_LOW, c.quality - 10)
+            elif c.latency < 0.15 and c.quality < QUALITY_HIGH:
+                new_q = min(QUALITY_HIGH, c.quality + 10)
+            if new_q != c.quality:
+                c.quality, c.changed_at = new_q, now
+                tab = self._tabs.get(self._active)
+                if tab is not None:
+                    await self._start_cast(tab)
+
+    # ---------------- page size, mode, theme ----------------
+    def _view_calls(self, tab: Tab) -> list:
+        """The commands that give a tab the viewer's size, mode and theme; only what changed since last time."""
+        run = self._run
+        if run is None or not tab.session:
+            return []
+        v = viewport_for(self._view["w"], self._view["h"], self._view["dpr"], self._mode, self._view["phone"])
+        key = (v["width"], v["height"], v["deviceScaleFactor"], v["mobile"], self._theme)
+        go, sid = run.conn.call_quiet, tab.session
+        calls = []
+        if tab.metrics != key:
+            tab.metrics = key
+            calls += [
+                go("Emulation.setDeviceMetricsOverride", {**v, "screenWidth": v["width"], "screenHeight": v["height"]},
+                   session=sid),
+                go("Emulation.setTouchEmulationEnabled", {"enabled": v["mobile"],
+                                                          "maxTouchPoints": 5 if v["mobile"] else 1}, session=sid),
+                go("Emulation.setEmulatedMedia", {"features": [
+                    {"name": "prefers-color-scheme", "value": "light" if self._theme == "light" else "dark"}]},
+                    session=sid)]
+        if tab.mode != self._mode:
+            tab.mode = self._mode
+            ua, meta = run.agents["mobile" if self._mode == "mobile" else "desktop"]
+            calls.append(go("Emulation.setUserAgentOverride", {
+                "userAgent": ua, "acceptLanguage": accept_language(self.deps.ui_lang()),
+                "platform": "Linux armv8l" if self._mode == "mobile" else "", "userAgentMetadata": meta},
+                session=sid))
+        return calls
+
+    async def _apply_view(self, tab: Tab) -> None:
+        if self._run is None or not tab.session:
+            return
+        mode_changed = bool(tab.mode) and tab.mode != self._mode
+        await asyncio.gather(*self._view_calls(tab))
+        if mode_changed and tab.url not in ("", "about:blank"):
+            # A site picks its mobile or desktop layout from the user agent when it serves the page.
+            await self._run.conn.call_quiet("Page.reload", session=tab.session)
+
+    # ---------------- logins (spec 5.8) ----------------
+    async def _preload_logins(self) -> None:
+        vault = self.deps.vault()
+        run = self._run
+        if vault is None or run is None:
+            return
+        per_site = await asyncio.to_thread(vault.pick_per_site)
+        params = []
+        for site, (row, ck) in per_site.items():
+            self._site_login[site] = {"id": row["id"], "name": row["name"]}
+            # Only this site's cookies: the same sign-in may hold another site that a different sign-in was
+            # picked for, and loading both would leave whichever came last in the browser under the other's name.
+            params += login_vault.to_browser([c for c in ck if login_vault.site_of(c.get("domain", "")) == site])
+        if not params:
+            return
+        try:
+            await run.conn.call("Storage.setCookies", {"cookies": params, "browserContextId": run.context})
+        except CdpError:
+            # One malformed cookie fails the whole batch: put the rest in one by one.
+            for p in params:
+                await run.conn.call_quiet("Storage.setCookies", {"cookies": [p], "browserContextId": run.context})
+
+    async def _context_cookies(self) -> list:
+        run = self._run
+        if run is None:
+            return []
+        res = await run.conn.call("Storage.getCookies", {"browserContextId": run.context})
+        return res.get("cookies") or []
+
+    async def save_back(self) -> int:
+        async with self._lock:
+            return await self._save_back()
+
+    async def _save_back(self) -> int:
+        """Before the browser stops: give the vault the renewed session of each linked site the owner used signed
+        in. A site never opened in this run, or seen on its sign-in page, is left alone: the owner signed out or the
+        session ended, and writing that over the vault would throw away a session the AI still uses."""
+        vault = self.deps.vault()
+        if vault is None or self._run is None or not self._site_login:
+            return 0
+        linked: dict = {}
+        for site, info in self._site_login.items():
+            linked.setdefault(info["id"], set()).add(site)
+        cookies = None
+        saved = 0
+        for lid, sites in sorted(linked.items()):
+            # Every site linked to this sign-in must have loaded signed in, and none signed out.
+            states = {self._site_state.get(s) for s in sites}
+            if "out" in states or "in" not in states:
+                continue
+            if cookies is None:
+                cookies = login_vault.from_browser(await self._context_cookies())
+            # Only the sites linked to THIS sign-in: another site in the jar may hold a different account.
+            mine = [c for c in cookies if login_vault.site_of(c["domain"]) in sites]
+            if mine and await asyncio.to_thread(vault.store.get, lid):
+                await asyncio.to_thread(vault.save_browser_cookies, lid, mine, sites)
+                saved += 1
+        return saved
+
+    async def save_preview(self, tab_id: str = "") -> dict:
+        tab = self._tabs.get(tab_id) or self._tabs.get(self._active)
+        site = self._site(tab)
+        if self._run is None or tab is None:
+            raise PanelError("not_running", localefmt.chu("Trình duyệt chưa bật.", "The browser is not running."))
+        if not site:
+            raise PanelError("no_site", localefmt.chu("Mở một trang web trước rồi mới lưu đăng nhập.",
+                                                      "Open a website first, then save the sign-in."))
+        counts: dict = {}
+        for c in login_vault.from_browser(await self._context_cookies()):
+            s = login_vault.site_of(c["domain"])
+            counts[s] = counts.get(s, 0) + 1
+        vault = self.deps.vault()
+        matches = []
+        if vault is not None:
+            for row in await asyncio.to_thread(vault.store.list):
+                row_sites = sorted({login_vault.site_of(d) for d in json.loads(row.get("domains") or "[]")})
+                if site in row_sites:
+                    matches.append({"id": row["id"], "name": row["name"], "sites": row_sites})
+        linked = self._relogin.get(site) or (self._site_login.get(site) or {}).get("id", "")
+        sites = [{"site": s, "count": n, "checked": s == site} for s, n in sorted(counts.items(),
+                                                                                  key=lambda kv: (kv[0] != site, kv[0]))]
+        if site not in counts:
+            sites.insert(0, {"site": site, "count": 0, "checked": True})
+        return {"site": site, "url": tab.url, "title": tab.title, "sites": sites, "matches": matches,
+                "selected": linked if any(m["id"] == linked for m in matches) else "",
+                "encryption": _encryption_available()}
+
+    async def save_login(self, tab_id: str, sites: list, login_id: str = "", name: str = "") -> dict:
+        tab = self._tabs.get(tab_id) or self._tabs.get(self._active)
+        site = self._site(tab)
+        vault = self.deps.vault()
+        if self._run is None or tab is None or not site or vault is None:
+            raise PanelError("not_running", localefmt.chu("Trình duyệt chưa bật.", "The browser is not running."))
+        chosen = {str(s).strip().lower() for s in (sites or []) if str(s).strip()} | {site}
+        cookies = [c for c in login_vault.from_browser(await self._context_cookies())
+                   if login_vault.site_of(c["domain"]) in chosen]
+        if login_id:
+            view = await asyncio.to_thread(vault.replace_from_cookies, login_id, cookies, chosen)
+        else:
+            test_url = tab.url
+            if login_vault.looks_signed_out(tab.url, tab.title) or not tab.url.startswith(("https://", "http://")):
+                test_url = f"https://{site}/"
+            view = await asyncio.to_thread(vault.create_from_cookies, name or site, cookies, test_url)
+        for s in chosen:
+            self._site_login[s] = {"id": view["id"], "name": view["name"]}
+            self._site_state[s] = "in"
+            self._relogin.pop(s, None)
+        print(f"{_LOG} saved a sign-in ({len(cookies)} cookies, {len(chosen)} sites)", file=sys.stderr)
+        if self._active in self._tabs:
+            self._send(self._login_msg(self._tabs[self._active]))
+        return view
+
+    async def open_for_login(self, url: str, login_id: str, fresh: bool) -> None:
+        """The Cookies page's "Sign in again in the Browser": drop that sign-in's cookies here, open its page."""
+        vault = self.deps.vault()
+        row = await asyncio.to_thread(vault.store.get, login_id) if (vault and login_id) else None
+        domains = json.loads((row or {}).get("domains") or "[]")
+        # No address given and no test page set: the sign-in's first site, so the button always opens something.
+        first = str(domains[0]).lstrip(".") if domains else ""
+        target = normalize_address(url or (row or {}).get("test_url", "") or first, search_template())
+        if row and fresh and self._run is not None:
+            sites = {login_vault.site_of(d) for d in domains}
+            all_ck = await self._context_cookies()
+            keep = [c for c in login_vault.from_browser(all_ck) if login_vault.site_of(c["domain"]) not in sites]
+            await self._run.conn.call("Storage.clearCookies", {"browserContextId": self._run.context})
+            if keep:
+                await self._run.conn.call("Storage.setCookies", {"cookies": login_vault.to_browser(keep),
+                                                                 "browserContextId": self._run.context})
+            for s in sites:
+                self._site_login.pop(s, None)
+                self._site_state.pop(s, None)
+                self._relogin[s] = row["id"]
+        if target:
+            tab = self._tabs.get(self._active)
+            if tab is not None and not tab.sleeping and tab.url in ("", "about:blank"):
+                await self._navigate(tab, target)
+            elif len(self._tabs) < max_tabs():
+                await self._create_tab(target)
+            elif tab is not None:
+                await self._navigate(tab, target)
+
+    # ---------------- downloads (spec 5.9) ----------------
+    def _on_download(self, method: str, params: dict):
+        guid = params.get("guid", "")
+        if method == "Browser.downloadWillBegin":
+            self._downloads[guid] = {"name": params.get("suggestedFilename") or "download",
+                                     "brain_root": (self._viewer.brain_root if self._viewer else "") or self._last_brain}
+            return None
+        if method != "Browser.downloadProgress" or guid not in self._downloads:
+            return None
+        d = self._downloads[guid]
+        state = params.get("state")
+        size = max(params.get("totalBytes") or 0, params.get("receivedBytes") or 0)
+        if state == "inProgress" and size > max_download_bytes() and not d.get("cancelled"):
+            d["cancelled"] = True
+            self._send({"type": "download", "name": d["name"], "size": int(size), "state": "too_big",
+                        "limit_mb": max_download_bytes() // (1024 * 1024)})
+            if self._run is not None:
+                return self._run.conn.call_quiet("Browser.cancelDownload", {"guid": guid,
+                                                                            "browserContextId": self._run.context})
+            return None
+        if state == "canceled":
+            self._downloads.pop(guid, None)
+            if not d.get("cancelled"):
+                self._send({"type": "download", "name": d["name"], "size": 0, "state": "cancelled"})
+            return None
+        if state == "completed":
+            self._downloads.pop(guid, None)
+            return self._store_download(guid, d)
+        return None
+
+    async def _store_download(self, guid: str, d: dict) -> None:
+        run = self._run
+        if run is None:
+            return
+        src = run.download_dir / guid
+        brain_root = d.get("brain_root") or ""
+        if not brain_root:
+            return
+
+        def move():
+            folder = browser_downloads.downloads_dir(brain_root) / localefmt.today_str()
+            folder.mkdir(parents=True, exist_ok=True)
+            dest = browser_downloads.unique_path(folder, browser_downloads.safe_name(d["name"]))
+            shutil.move(str(src), str(dest))
+            return dest, dest.stat().st_size
+        try:
+            dest, size = await asyncio.to_thread(move)
+        except OSError as e:
+            self._send({"type": "error", "code": "download_failed", "message": localefmt.chu(
+                f"Không lưu được file tải về: {e}", f"Could not save the download: {e}")})
+            return
+        rel = Path(os.path.relpath(dest, brain_root)).as_posix()
+        self._send({"type": "download", "name": dest.name, "size": size, "path": rel, "state": "done"})
+
+    # ---------------- messages from the dashboard ----------------
+    async def handle(self, viewer: Viewer, msg: dict) -> None:
+        """One packet from the dashboard. Input goes through the viewer's own queue, in order; the rest runs at
+        once, so answering a page dialog is never stuck behind a click the dialog is blocking."""
+        if viewer is not self._viewer or not isinstance(msg, dict):
+            return
+        kind = msg.get("type")
+        if kind in _INPUT_TYPES:
+            if viewer.inputs.qsize() < 500:
+                viewer.inputs.put_nowait(msg)
+            return
+        try:
+            await self._control(viewer, kind, msg)
+        except PanelError as e:
+            viewer.send({"type": "error", "code": e.code, "message": str(e)})
+        except CdpError as e:
+            viewer.send({"type": "error", "code": "cdp", "message": str(e)})
+
+    async def _input_loop(self, viewer: Viewer) -> None:
+        while True:
+            msg = await viewer.inputs.get()
+            if msg.get("type") == "mouse" and msg.get("kind") == "move":
+                # Moves pile up while the page is busy: only the latest one matters.
+                while not viewer.inputs.empty():
+                    nxt = viewer.inputs._queue[0]   # noqa: SLF001 - peek
+                    if nxt.get("type") == "mouse" and nxt.get("kind") == "move":
+                        msg = viewer.inputs.get_nowait()
+                    else:
+                        break
+            try:
+                await self._input(msg)
+            except (CdpError, ValueError, TypeError, KeyError, OverflowError):
+                continue        # a bad packet is dropped, the next one still goes through
+
+    def _active_tab(self) -> Optional[Tab]:
+        tab = self._tabs.get(self._active)
+        return tab if tab is not None and tab.session and not tab.sleeping else None
+
+    async def _input(self, msg: dict) -> None:
+        tab = self._active_tab()
+        if tab is None or self._run is None:
+            return
+        c, sid, kind = self._run.conn, tab.session, msg["type"]
+        mods = _int(msg.get("mods"), 0, 15)
+        if kind == "mouse":
+            x, y = _coord(msg.get("x")), _coord(msg.get("y"))
+            button = msg.get("button") if msg.get("button") in _BUTTONS else "left"
+            act = {"down": "mousePressed", "up": "mouseReleased", "move": "mouseMoved"}.get(msg.get("kind"))
+            if not act:
+                return
+            p = {"type": act, "x": x, "y": y, "modifiers": mods, "button": button if act != "mouseMoved" else
+                 (button if msg.get("pressed") else "none"),
+                 "buttons": _BUTTONS[button] if (act == "mousePressed" or msg.get("pressed")) else 0,
+                 "clickCount": _int(msg.get("clicks"), 1, 3) if act != "mouseMoved" else 0}
+            await c.call("Input.dispatchMouseEvent", p, session=sid, timeout=5)
+            if act == "mouseReleased":
+                await self._report_focus(tab)
+        elif kind == "wheel":
+            await c.call("Input.dispatchMouseEvent", {
+                "type": "mouseWheel", "x": _coord(msg.get("x")), "y": _coord(msg.get("y")),
+                "deltaX": _delta(msg.get("dx")), "deltaY": _delta(msg.get("dy")), "modifiers": mods},
+                session=sid, timeout=5)
+        elif kind == "touch":
+            act = {"start": "touchStart", "move": "touchMove", "end": "touchEnd"}.get(msg.get("kind"))
+            if not act:
+                return
+            pts = [{"x": _coord(p.get("x")), "y": _coord(p.get("y"))}
+                   for p in (msg.get("points") or [])[:5] if isinstance(p, dict)]
+            await c.call("Input.dispatchTouchEvent", {"type": act, "touchPoints": [] if act == "touchEnd" else pts,
+                                                      "modifiers": mods}, session=sid, timeout=5)
+            if act == "touchEnd":
+                await self._report_focus(tab)
+        elif kind == "key":
+            act = {"down": "keyDown", "up": "keyUp"}.get(msg.get("kind"))
+            key = str(msg.get("key") or "")[:40]
+            if not act or not key:
+                return
+            p = {"type": act, "key": key, "code": str(msg.get("code") or "")[:40], "modifiers": mods,
+                 "windowsVirtualKeyCode": _int(msg.get("key_code"), 0, 255),
+                 "nativeVirtualKeyCode": _int(msg.get("key_code"), 0, 255)}
+            cmds = [x for x in (msg.get("commands") or []) if x in _COMMANDS] if isinstance(msg.get("commands"), list) else []
+            if cmds:
+                p["commands"] = cmds
+            if act == "keyDown":
+                if key == "Enter" and not (mods & ~8):
+                    p["text"] = p["unmodifiedText"] = "\r"
+                else:
+                    p["type"] = "rawKeyDown"
+            await c.call("Input.dispatchKeyEvent", p, session=sid, timeout=5)
+        elif kind == "text":
+            text = str(msg.get("text") or "")[:MAX_TEXT]
+            if text:
+                await c.call("Input.insertText", {"text": text}, session=sid, timeout=5)
+        elif kind == "backspace":
+            for _ in range(_int(msg.get("count"), 1, MAX_BACKSPACE)):
+                for act in ("rawKeyDown", "keyUp"):
+                    await c.call("Input.dispatchKeyEvent", {"type": act, "key": "Backspace", "code": "Backspace",
+                                                            "windowsVirtualKeyCode": 8, "nativeVirtualKeyCode": 8},
+                                 session=sid, timeout=5)
+
+    async def _report_focus(self, tab: Tab) -> None:
+        """Phones: after a tap, tell the dashboard whether a text field took focus, so it can raise the keyboard."""
+        if self._run is None:
+            return
+        await asyncio.sleep(0.05)
+        res = await self._run.conn.call_quiet("Runtime.evaluate", {"expression": _FOCUS_JS, "returnByValue": True},
+                                              session=tab.session, timeout=3)
+        value = ((res or {}).get("result") or {}).get("value")
+        self._send({"type": "focus_editable", "editable": bool(value)})
+
+    async def _control(self, viewer: Viewer, kind: str, msg: dict) -> None:
+        if kind == "ack":
+            await self._ack(msg.get("seq"))
+            return
+        if kind == "pause":
+            viewer.paused = True
+            self._idle_since = time.time()
+            tab = self._tabs.get(self._active)
+            if tab is not None and tab.casting:
+                await self._stop_cast(tab)
+            return
+        if kind == "resume":
+            viewer.paused = False
+            self._idle_since = None
+            if self._run is None:
+                await self.ensure_started()
+                self._send_hello(viewer)
+                self._ensure_idle_task()
+                return
+            tab = self._active_tab()
+            if tab is not None:
+                await self._start_cast(tab)
+            return
+        if kind == "resize":
+            mode = "mobile" if msg.get("mode") == "mobile" else "desktop"
+            self._view = {"w": msg.get("w"), "h": msg.get("h"), "dpr": msg.get("dpr") or 1,
+                          "phone": bool(msg.get("phone"))}
+            self._mode = mode
+            self._theme = "light" if msg.get("theme") == "light" else "dark"
+            tab = self._active_tab()
+            if tab is not None:
+                await self._apply_view(tab)
+                await self._start_cast(tab)
+            return
+        if kind == "start":
+            await self.ensure_started()
+            self._send_hello(viewer)
+            self._ensure_idle_task()
+            return
+        if self._run is None:
+            raise PanelError("not_running", localefmt.chu("Trình duyệt chưa bật.", "The browser is not running."))
+        tab = self._tabs.get(self._active)
+        if kind == "navigate":
+            url = normalize_address(msg.get("url"), search_template())
+            if not url:
+                raise PanelError("bad_url", localefmt.chu(
+                    "Chỉ mở được địa chỉ web (http, https).", "Only web addresses (http, https) can be opened."))
+            if tab is None:
+                await self._create_tab(url)
+            else:
+                await self._navigate(tab, url)
+        elif kind in ("back", "forward") and tab is not None and tab.session:
+            h = await self._run.conn.call("Page.getNavigationHistory", session=tab.session)
+            idx = h.get("currentIndex", 0) + (-1 if kind == "back" else 1)
+            entries = h.get("entries") or []
+            if 0 <= idx < len(entries):
+                await self._run.conn.call("Page.navigateToHistoryEntry", {"entryId": entries[idx]["id"]},
+                                          session=tab.session)
+        elif kind == "reload" and tab is not None:
+            if tab.crashed or not tab.session:
+                await self._replace_crashed(tab)
+            else:
+                await self._run.conn.call("Page.reload", session=tab.session)
+        elif kind == "stop" and tab is not None and tab.session:
+            await self._run.conn.call_quiet("Page.stopLoading", session=tab.session)
+        elif kind == "tab_new":
+            if len(self._tabs) >= max_tabs():
+                raise PanelError("tab_limit", self._tab_limit_text())
+            free = mem_available_mb()
+            if free is not None and free < MIN_FREE_MB:
+                raise PanelError("low_memory", localefmt.chu(
+                    f"Máy chỉ còn khoảng {free} MB RAM trống, không mở thêm tab.",
+                    f"Only about {free} MB of RAM is free; no new tab."))
+            url = normalize_address(msg.get("url") or "about:blank", search_template()) or "about:blank"
+            await self._create_tab(url)
+        elif kind == "tab_close":
+            await self._close_tab(str(msg.get("tab") or ""))
+        elif kind == "tab_switch":
+            tid = str(msg.get("tab") or "")
+            if tid in self._tabs and tid != self._active:
+                await self._activate(tid)
+                self._send_tabs()
+        elif kind == "dialog_answer":
+            entry = self._dialogs.pop(str(msg.get("id") or ""), None)
+            if entry is not None:
+                await self._run.conn.call_quiet("Page.handleJavaScriptDialog", {
+                    "accept": bool(msg.get("accept")), "promptText": str(msg.get("text") or "")[:MAX_TEXT]},
+                    session=entry[1])
+        elif kind == "copy_request" and tab is not None and tab.session:
+            res = await self._run.conn.call_quiet("Runtime.evaluate", {"expression": _SELECTION_JS,
+                                                                       "returnByValue": True}, session=tab.session)
+            text = str(((res or {}).get("result") or {}).get("value") or "")[:MAX_COPY]
+            viewer.send({"type": "copy", "text": text})
+        elif kind == "open":
+            await self.open_for_login(str(msg.get("url") or "")[:MAX_URL], str(msg.get("login_id") or ""),
+                                      bool(msg.get("fresh")))
+
+    async def _navigate(self, tab: Tab, url: str) -> None:
+        if tab.sleeping:
+            tab.url = url
+            await self._wake(tab)
+            return
+        if not tab.session:
+            return
+        tab.crashed = False
+        # Page.navigate answers only once the site responds. Awaited here it would hold up the viewer's packets
+        # behind a slow site (frame acks, Stop, tab switches, dialog answers), so it runs on its own.
+        task = asyncio.create_task(self._navigate_call(tab.session, url))
+        self._nav_tasks.add(task)
+        task.add_done_callback(self._nav_tasks.discard)
+
+    async def _navigate_call(self, session: str, url: str) -> None:
+        run = self._run
+        if run is None:
+            return
+        try:
+            res = await run.conn.call("Page.navigate", {"url": url}, session=session)
+        except CdpError:
+            return      # the tab closed or the site never answered: the page's own loading state says enough
+        err = str(res.get("errorText") or "")
+        if err and err != "net::ERR_ABORTED":
+            self._send({"type": "notice", "code": "nav_error", "message": localefmt.chu(
+                f"Không mở được trang ({err}).", f"The page did not open ({err}).")})
+
+    async def _replace_crashed(self, tab: Tab) -> None:
+        """A tab whose renderer died: open its address in a fresh target at the same place in the strip."""
+        sleeper = Tab(id=self._new_sleeper_id(), url=tab.url or "about:blank", title=tab.title, sleeping=True)
+        # Swap first, close after: the close event then finds nothing to drop.
+        self._tabs = {(sleeper.id if k == tab.id else k): (sleeper if k == tab.id else v)
+                      for k, v in self._tabs.items()}
+        if tab.session:
+            self._sessions.pop(tab.session, None)
+        self._active = sleeper.id
+        await self._run.conn.call_quiet("Target.closeTarget", {"targetId": tab.id})
+        await self._wake(sleeper)
+
+    def _tab_limit_text(self) -> str:
+        n = max_tabs()
+        return localefmt.chu(f"Đã đủ {n} tab, đóng bớt rồi mở lại.", f"{n} tabs are open, the most allowed. "
+                                                                     "Close one, then try again.")
+
+
+def _encryption_available() -> bool:
+    try:
+        import secrets_store
+        return bool(secrets_store.encryption_available())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _int(v, low: int, high: int) -> int:
+    try:
+        return max(low, min(high, int(v)))
+    except (TypeError, ValueError, OverflowError):     # OverflowError: 1e999 in the packet parses as infinity
+        return low
+
+
+def _coord(v) -> float:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        raise ValueError("coordinate") from None
+    if not (0 <= f <= 20000):
+        raise ValueError("coordinate out of range")
+    return f
+
+
+def _delta(v) -> float:
+    try:
+        return max(-5000.0, min(5000.0, float(v)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+# The element with focus, through shadow roots: is it somewhere the owner can type? A frame from another site
+# answers for itself only through its own session, so a focused <iframe> counts as "maybe" (raise the keyboard).
+_FOCUS_JS = r"""(() => {
+  let e = document.activeElement;
+  while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+  if (!e) return false;
+  if (e.isContentEditable || e.tagName === 'TEXTAREA' || e.tagName === 'IFRAME') return true;
+  if (e.tagName !== 'INPUT') return false;
+  const t = (e.type || 'text').toLowerCase();
+  return !['button','checkbox','radio','submit','reset','file','image','range','color','hidden'].includes(t);
+})()"""
+
+# What the owner selected: text in a field (never a password field), else the page selection.
+_SELECTION_JS = r"""(() => {
+  let e = document.activeElement;
+  while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+  if (e && (e.tagName === 'TEXTAREA' || e.tagName === 'INPUT') && (e.type || '').toLowerCase() !== 'password'
+      && typeof e.selectionStart === 'number' && e.selectionEnd > e.selectionStart)
+    return e.value.slice(e.selectionStart, e.selectionEnd);
+  return String(window.getSelection() || '');
+})()"""
+
+
+PANEL: Optional[BrowserPanel] = None
+
+
+def current() -> Optional[BrowserPanel]:
+    return PANEL

@@ -19,7 +19,7 @@ import unicodedata
 # Thêm trang mới thì thêm ở cả ba chỗ.
 PAGES = (
     "home", "chat", "settings", "workspace", "teams", "skills", "chatbots", "conversations", "files",
-    "terminal", "coding", "tasks", "webhooks", "learn", "models", "channels", "mcp", "plugins",
+    "terminal", "coding", "browser", "tasks", "webhooks", "learn", "models", "channels", "mcp", "plugins",
     "packs", "logs", "account", "usage", "logins", "pet", "share",
 )
 
@@ -49,6 +49,8 @@ ALIASES = {
     "api token": "webhooks", "api": "webhooks",
     "kho dang nhap": "logins", "dang nhap": "logins", "cookie": "logins", "cookies": "logins",
     "logins": "logins", "login vault": "logins", "tai khoan dang nhap": "logins",
+    "trinh duyet": "browser", "browser": "browser", "chrome": "browser", "chromium": "browser",
+    "duyet web": "browser", "luot web": "browser",
     "code": "terminal", "ma": "terminal", "nhat ky": "logs", "log": "logs",
     # "code" trần GIỮ NGUYÊN nghĩa cũ là Terminal: người dùng đã quen từ 0.32, đổi
     # nghĩa một bí danh đang dùng là lấy đi thứ họ gõ hàng ngày để tặng một trang mới.

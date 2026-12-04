@@ -131,6 +131,7 @@ import web_security   # chống CSRF-to-localhost + DNS-rebinding cho web API c�
 import security_log   # account security log: sign-ins, account changes, outside edits (2026-11-09)
 import image_gen      # tạo ảnh bằng gói ChatGPT (OAuth) - Codex Responses + tool image_generation
 import media_gc       # dọn vùng cache media (attachments/ + inbox/) theo hạn tuổi + trần dung lượng
+import browser_downloads  # the Browser page's downloads in attachments/browser/ (kept out of media_gc)
 import inbox         # hòm thư: mọi kết quả chạy nền để lại một mẩu thư bền ở server
 import notice_text   # short headline and one summary line for each bell item (2026-11-19)
 import notify_policy  # 0.403.0: Javis Core decides which notices ring (groups, levels, modes, the owner's reactions)
@@ -12469,6 +12470,24 @@ def _files_root(brain: str) -> Path:
     return _files_ceiling(brain)
 
 
+def _kept_files(brain: str) -> set:
+    """Absolute paths of the files attached to a project or to a chat, for one brain.
+
+    The media sweeper never deletes these (an attached file is meant to stay), and the Browser page's Downloads panel
+    labels them "in use". The stored paths are relative, so each is joined with both the browse ceiling and the
+    brain root: an extra candidate that does not exist is harmless, a missing one would lose a real file.
+    """
+    try:
+        rel = get_store().all_project_file_paths() | get_store().all_session_file_paths()
+    except Exception:  # noqa: BLE001 - no store yet: nothing is attached
+        return set()
+    out = set()
+    for r in rel:
+        for base in (str(_files_root(brain)), _brain_root(brain)):
+            out.add(os.path.join(base, r.replace("\\", "/")))
+    return out
+
+
 def _safe_path(brain: str, rel: str) -> Path:
     """Resolve rel TRONG trần duyệt; ném ValueError nếu vượt ra ngoài (chống ../)."""
     root = _files_root(brain)
@@ -19384,16 +19403,10 @@ async def _start_scheduler():
                             # Cùng luật cho tài liệu người dùng gắn tay vào một CUỘC TRÒ
                             # CHUYỆN: gắn vào là để dùng lâu dài, dọn mất thì khung "Trong
                             # cuộc trò chuyện này" còn lại một hàng trỏ vào hư không.
-                            try:
-                                _rel_proj = (get_store().all_project_file_paths()
-                                             | get_store().all_session_file_paths())
-                            except Exception:
-                                _rel_proj = set()
                             for _mb in loop_feature.scheduler_brains():
-                                _giu_file = set()
-                                for _r in _rel_proj:
-                                    for _goc in (str(_files_root(_mb)), _brain_root(_mb)):
-                                        _giu_file.add(os.path.join(_goc, _r.replace("\\", "/")))
+                                # The Browser page's downloads (attachments/browser/) are the owner's to delete,
+                                # from that page: never swept here, never counted against the size cap.
+                                _giu_file = _kept_files(_mb) | set(browser_downloads.kept_dirs(_mb))
                                 kq = await asyncio.to_thread(media_gc.sweep, _mb, tuoi, tran,
                                                              None, not _giu_anh, _giu_file)
                                 if kq.get("files"):
@@ -19406,6 +19419,14 @@ async def _start_scheduler():
                             if kqs.get("files"):
                                 print(f"[media gc] staging: dọn {kqs['files']} tệp, "
                                       f"{kqs['bytes'] // (1024 * 1024)}MB")
+                        # The Browser page's "Auto clean files older than 30 days" switch (off by default).
+                        _bdays = int(((_scfg.get("browser") or {}).get("auto_clean_days")) or 0)
+                        if _bdays > 0:
+                            for _mb in loop_feature.scheduler_brains():
+                                kb = await asyncio.to_thread(browser_downloads.cleanup, _mb, _bdays,
+                                                             _kept_files(_mb), False)
+                                if kb.get("deleted"):
+                                    print(f"[browser downloads] {_mb}: auto clean removed {kb['deleted']} files")
                 except Exception as me:
                     print(f"[media gc] {type(me).__name__}: {me}", file=__import__('sys').stderr)
                 # Dọn thùng rác của việc xoá kết nối. Đi ghép vào nhịp 6 giờ của media gc chứ
@@ -38489,6 +38510,17 @@ async def plan_limits_get(goi: int = 0):
                "grok": plan_limits.ten_goi(grok_k.get("plan") or "", "grok"), "agy": ""}
     return {"claude": d.get("claude"), "codex": d.get("codex"), "grok": d.get("grok"), "agy": d.get("agy"),
             "plan": co_goi, "ten_goi": ten, "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
+
+
+# The Browser page (2026-12, spec docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt): a real Chromium on this machine,
+# shown live on the dashboard, for signing in to sites and saving the session into the Cookies vault.
+# routes/browser.py, browser_panel.py, cdp_client.py, browser_downloads.py. Kept
+# right before /batch, which stays the last route.
+import routes.browser as browser_routes  # noqa: E402
+browser_routes.register(app, browser_routes.BrowserDeps(
+    has_session=lambda r: cfgmod.valid_session(r.cookies.get("javis_session", "")),
+    brain_root=_brain_root, kept_files=_kept_files, state_dir=lambda: cfgmod.STATE_DIR,
+    javis_port=lambda: int(os.getenv("JAVIS_PORT", "7777") or 7777)))
 
 
 # Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one

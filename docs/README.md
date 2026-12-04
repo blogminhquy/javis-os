@@ -35,6 +35,7 @@ Thanh điều hướng của dashboard gom **19 trang** thành **5 nhóm**: Bộ
   - [Nối Messenger từng bước](31-messenger-tung-buoc.md) - từng cú bấm trên trang Meta, cho người mới làm lần đầu.
 - [32 - Theo dõi trang web](32-theo-doi-trang.md) - canh giá, cụm chữ hoặc thay đổi trên một trang theo lịch, không tốn token.
 - [33 - Cookies](33-kho-dang-nhap.md) - cất phiên đăng nhập riêng (cookie) để Javis đọc trang cần đăng nhập và canh trang đó.
+- [38 - Trình duyệt](38-trinh-duyet.md) - lướt web bằng Chromium thật trên máy chạy Javis ngay trong dashboard, đăng nhập rồi lưu phiên vào Cookies, file tải về nằm trong brain.
 
 ### Việc chạy nền (nhóm Việc & Bộ não)
 - [08 - Việc định kỳ & Nhắc hẹn](08-viec-dinh-ky.md) - nhiều vòng lặp chạy nền + nhắc hẹn theo giờ hoặc cron.

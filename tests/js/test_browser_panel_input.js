@@ -1,0 +1,107 @@
+/* Browser page input and layout helpers (dashboard/browser-panel.js), and its wiring into the dashboard.
+
+       node tests/js/test_browser_panel_input.js
+
+   The page types through a hidden text box: every change of that box is turned into "erase n, insert text", so
+   Vietnamese input methods and phone keyboards (which rewrite a word as you type) reach the page as typed. The
+   picture is scaled to fit and pinch zoomed on a phone; a tap must land on the same spot of the page. */
+const fs = require("fs");
+const path = require("path");
+
+const D = (f) => fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", f), "utf8");
+const R = (f) => fs.readFileSync(path.join(__dirname, "..", "..", f), "utf8");
+const VI = JSON.parse(D("i18n/vi.json"));
+const EN = JSON.parse(D("i18n/en.json"));
+const B = require("../../dashboard/browser-panel.js");
+
+const fails = [];
+function check(name, cond) {
+  console.log((cond ? "ok   " : "FAIL ") + name);
+  if (!cond) fails.push(name);
+}
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const S = B.SENT;
+
+// ---- typing
+check("plain typing inserts", eq(B.diffInput(S, S + "a"), { back: 0, text: "a" }));
+check("backspace erases one", eq(B.diffInput(S + "ab", S + "a"), { back: 1, text: "" }));
+check("Telex rewrite: 'ow' becomes 'ơ'", eq(B.diffInput(S + "Quý o", S + "Quý ơ"), { back: 1, text: "ơ" }));
+check("tone mark on an earlier letter", eq(B.diffInput(S + "Quy", S + "Quý"), { back: 1, text: "ý" }));
+check("a phone keyboard replacing a whole word", eq(B.diffInput(S + "xin chao", S + "xin chào "), { back: 2, text: "ào " }));
+check("an emoji is erased with one backspace", eq(B.diffInput(S + "a😀", S + "a"), { back: 1, text: "" }));
+check("a half-typed emoji is never split", eq(B.diffInput(S + "😀", S + "😁"), { back: 1, text: "😁" }));
+check("the sentinel never reaches the page", B.diffInput("", S + "x" + S).text === "x");
+check("erasing into the sentinel sends a real backspace", eq(B.diffInput(S, ""), { back: 1, text: "" }));
+
+// ---- keys
+const k = (o) => Object.assign({ key: "", code: "", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false }, o);
+check("Enter goes as a key", B.keyFor(k({ key: "Enter", code: "Enter" })).key_code === 13);
+check("a letter is text, not a key", B.keyFor(k({ key: "a" })) === null);
+check("Ctrl+A selects all", eq(B.keyFor(k({ key: "a", ctrlKey: true })).commands, ["selectAll"]));
+check("Cmd+Shift+Z redoes", eq(B.keyFor(k({ key: "z", metaKey: true, shiftKey: true })).commands, ["redo"]));
+check("Ctrl+C carries no command (copy goes through the menu)", eq(B.keyFor(k({ key: "c", ctrlKey: true })).commands, []));
+check("AltGr letters stay text", B.keyFor(k({ key: "@", ctrlKey: true, altKey: true })) === null);
+check("modifier bits match CDP", B.modsOf(k({ altKey: true, ctrlKey: true, metaKey: true, shiftKey: true })) === 15);
+
+// ---- picture placement
+const f = B.fitRect(400, 800, 1280, 2000);
+check("a desktop page on a phone is scaled down to the width", Math.abs(f.s - 400 / 1280) < 1e-9 && f.x === 0 && f.y === 0);
+const g = B.fitRect(1600, 900, 412, 800);
+check("a phone page on a computer is centred, never enlarged", g.s === 1 && g.x === (1600 - 412) / 2);
+const base = { w: 400, h: 625, y: 0 };
+const c = B.clampView(400, 700, base, 2, 100, -5000);
+check("zoomed picture keeps covering the frame", c.left === 0 && c.top === 700 - 1250 && c.w === 800);
+const c1 = B.clampView(400, 700, base, 1, -50, -50);
+check("at zoom 1 nothing pans", c1.left === 0 && c1.top === 0);
+const rect = { left: 10, top: 64, width: 412, height: 775 };
+check("a tap maps to the page", eq(B.toPage(10 + 206, 64 + 387.5, rect, 1280, 2408), { x: 640, y: 1204 }));
+check("a tap outside the picture is ignored", B.toPage(5, 70, rect, 1280, 2408) === null);
+
+// ---- frames
+const head = Buffer.from(JSON.stringify({ seq: 4, tab: "t1", w: 800 }));
+const buf = Buffer.concat([Buffer.from([0, 0, 0, head.length]), head, Buffer.from([0xff, 0xd8, 1, 2])]);
+const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length);
+const fr = B.parseFrame(ab);
+check("frame header and JPEG come apart", fr && fr.head.seq === 4 && fr.jpeg.length === 4 && fr.jpeg[0] === 0xff);
+check("a broken frame is dropped", B.parseFrame(new ArrayBuffer(3)) === null
+  && B.parseFrame(new Uint8Array([0, 0, 1, 0, 1]).buffer) === null);
+
+// ---- address display
+check("https and a bare slash are hidden", B.displayUrl("https://shopee.vn/") === "shopee.vn");
+check("http stays visible", B.displayUrl("http://127.0.0.1:8791/") === "http://127.0.0.1:8791/");
+check("blank shows nothing", B.displayUrl("about:blank") === "" && B.hostOf("https://a.vn:8080/x") === "a.vn");
+
+// ---- wiring
+const cs = D("console.js");
+check("the page sits under Capabilities, after Coding", /"terminal", "coding", "browser"/.test(cs));
+check("every page list knows it", /"coding", "browser"/.test(D("ui-actions.js")) && /"coding", "browser"/.test(R("server/ui_targets.py")));
+check("index.html lazy-loads the script and its CSS", /"browser": \[\s*"\/static\/browser-panel\.css\?v=\d+",\s*"\/static\/browser-panel\.js\?v=\d+"\s*\]/.test(D("index.html")));
+check("leaving the page closes the connection", /JavisBrowser\.leave\(\)/.test(cs));
+check("classes do not collide with the brain picker", !/class="bp-|\.bp-/.test(D("browser-panel.js") + D("browser-panel.css")));
+const lvs = D("login-vault.js");
+check("Cookies page hands a sign-in over", /OPEN_KEY = "javis\.browser\.open"/.test(lvs) && /OPEN_KEY = "javis\.browser\.open"/.test(D("browser-panel.js"))
+  && /openInBrowser\(reloginUrl\(lg\), lg\.id, true\)/.test(lvs));
+global.window = { t: (k) => VI[k] || k, ic: () => "" };
+const LV = require("../../dashboard/login-vault.js");
+check("relogin opens the test page, else the first site", LV.reloginUrl({ test_url: "https://a.vn/x", domains: ["b.vn"] }) === "https://a.vn/x"
+  && LV.reloginUrl({ domains: [".shopee.vn"] }) === "https://shopee.vn/" && LV.reloginUrl({}) === "");
+check("the add form offers the Browser first", LV.pasteFormHtml(true).indexOf('data-f="browser"') < LV.pasteFormHtml(true).indexOf('data-f="text"')
+  && !LV.pasteFormHtml(false).includes('data-f="browser"'));
+
+// ---- page state
+const freshBody = (D("browser-panel.js").match(/function fresh\(el\) \{\s*return \{([\s\S]*?)\n    \};/) || [])[1] || "";
+const stateKeys = (freshBody.replace(/\/\/.*$/gm, "").replace(/\{[^{}]*\}/g, "{}").match(/\b\w+(?=:)/g) || []);
+check("the page state names every field once (the picture offset is not the page-was-left flag)",
+  stateKeys.length > 30 && new Set(stateKeys).size === stateKeys.length && stateKeys.includes("gone") && stateKeys.includes("left"));
+
+// ---- strings
+const keys = Object.keys(VI).filter((x) => x.startsWith("brw.") || x.startsWith("page.browser."));
+check("every brw key exists in English", keys.length > 80 && keys.every((x) => EN[x]));
+check("and every English one in Vietnamese", Object.keys(EN).filter((x) => x.startsWith("brw.")).every((x) => VI[x]));
+check("no long dashes", keys.every((x) => !/[–—]/.test(VI[x] + EN[x])));
+check("the Vietnamese text says bạn, not anh", keys.every((x) => !/\banh\b/i.test(VI[x])));
+check("no Vietnamese in the running code", !/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệịỉĩọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(
+  D("browser-panel.js").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).map((l) => l.replace(/\/\/.*$/, "")).join("\n")));
+
+if (fails.length) { console.log("\nFAIL - test_browser_panel_input: " + fails.length); process.exit(1); }
+console.log("\nOK - test_browser_panel_input");
