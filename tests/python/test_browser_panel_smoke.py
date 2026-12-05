@@ -153,6 +153,14 @@ def test_real_browser_end_to_end(tmp_path):
                 if nav["tab"] not in (tab.id, popup.id):
                     break
             assert nav["tab"] not in (tab.id, popup.id) and nav["own"] is True
+
+            # New tab twice in a row: the second one stays on screen, even when the first attaches late.
+            await panel.handle(viewer, {"type": "tab_new"})
+            first = panel._active
+            await panel.handle(viewer, {"type": "tab_new"})
+            second = panel._active
+            await asyncio.sleep(1.0)
+            assert first != second and panel._active == second
         finally:
             await panel.stop("manual", save_back=False)
         assert panel._run is None and not profile.exists()

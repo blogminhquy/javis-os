@@ -1051,8 +1051,9 @@ class BrowserPanel:
                    session=sid),
                 go("Page.enable", session=sid), go("Inspector.enable", session=sid),
                 *self._view_calls(tab), go("Runtime.runIfWaitingForDebugger", session=sid))
-            if tid != self._active and not self._waking:
-                # A new tab, ours or one the page opened (a target=_blank link has no opener since Chrome 88): show it.
+            if tid != self._active and not self._waking and not tab.own:
+                # A tab a page opened (a target=_blank link, a window.open): show it. Javis's own new tab is shown by
+                # _create_tab; showing it here as well could pull the view back to it after a second New tab.
                 await self._activate(tid)
             elif tid == self._active:
                 await self._start_cast(tab)

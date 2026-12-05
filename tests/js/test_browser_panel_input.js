@@ -103,9 +103,21 @@ check("a refused address brings it back, an error after the load began does not"
   /if \(pend && !pend\.saw\) \{ delete S\.homeGo\[S\.active\]; drawFx\(\); \}/.test(bp));
 check("the key button types into the start page's box while it shows", /if \(!S\.home\.hidden\) \{ focusHome\(\); break; \}/.test(bp));
 check("until the active tab's nav comes, the start page stays as it is", /\(S\.nav \|\| \{\}\)\.tab !== S\.active\) return;/.test(bp));
-check("New tab on a start page: the box empties and takes the keys now, and they belong to the new tab",
-  /S\.homeAsk = S\.active \|\| NEXT;\s*if \(!S\.home\.hidden\) \{ S\.homeTab = NEXT; S\.homeIn\.value = ""; focusHome\(\); \}/.test(bp)
-  && /else if \(S\.active !== S\.homeAsk\) \{\s*S\.homeTab = S\.active; S\.homeText\[S\.active\] = S\.homeIn\.value;/.test(bp));
+const NT = B.isNewTab;
+check("a nav is a New tab arriving only while one is awaited, for an own tab that was not there before",
+  NT(1, { a: 1 }, { tab: "b", own: true }) && !NT(0, { a: 1 }, { tab: "b", own: true })
+  && !NT(1, { a: 1 }, { tab: "a", own: true }) && !NT(1, { a: 1 }, { tab: "p", own: false }));
+check("New tab empties the box and keeps the keys there; they go to the last new tab, never one in between",
+  /S\.homeNew\+\+;\s*S\.homeTab = NEXT; S\.homeIn\.value = ""; S\.homeSubmit = false;\s*focusHome\(\);/.test(bp)
+  && /if \(!--S\.homeNew\) newTabHere\(m\.tab\);/.test(bp)
+  && /S\.homeTab = id; S\.homeText\[id\] = S\.homeIn\.value;/.test(bp)
+  && /S\.homeTab !== S\.active && S\.homeTab !== NEXT\)/.test(bp));
+check("a refused New tab gives the text to a new tab that did come, or back to the shown tab",
+  /if \(S\.homeLast && S\.homeLast === S\.active\) newTabHere\(S\.homeLast\); else dropNewTab\(\);/.test(bp));
+check("a new connection while New tab was on its way: the new tab, if it came, keeps the typing and the Go",
+  /if \(S\.homeNew && at && at\.own && !S\.homeKnown\[S\.active\]\) \{ S\.homeNew = 0; newTabHere\(S\.active\); \} else dropNewTab\(\);/.test(bp));
+check("the server does not re-show its own new tab when it attaches late",
+  /if tid != self\._active and not self\._waking and not tab\.own:/.test(R("server/browser_panel.py")));
 check("Go before the new tab is here waits for it, never opens in the old tab",
   /if \(S\.homeTab === NEXT\) \{ S\.homeSubmit = !!v; return; \}/.test(bp) && /setTimeout\(submitHome, 0\)/.test(bp));
 check("a box already being typed in keeps its caret and text", /if \(document\.activeElement === S\.homeIn\) return true;/.test(bp));
