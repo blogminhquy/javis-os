@@ -21241,7 +21241,7 @@ async def favicon_ico():
 # qua POST /agents (avatar_image), vào nhóm qua PATCH /teams/{id} (avatar_image).
 # ============================================
 @app.post("/avatars/upload")
-async def avatar_upload_post(file: UploadFile = File(...)):
+async def avatar_upload_post(file: UploadFile = File(...), full: _Optional[UploadFile] = File(None)):
     data = await file.read(avatar_upload.MAX_BYTES + 1)
     try:
         name = await asyncio.to_thread(avatar_upload.luu, data)
@@ -21250,7 +21250,22 @@ async def avatar_upload_post(file: UploadFile = File(...)):
                "avatar_empty": localefmt.chu("File rỗng.", "The file is empty.")}.get(
             str(exc), localefmt.chu("Chỉ nhận ảnh PNG, JPG, WEBP hoặc GIF.", "Only PNG, JPG, WEBP or GIF images are accepted."))
         return JSONResponse({"ok": False, "code": str(exc), "error": msg}, status_code=400)
-    return {"ok": True, "image": name, "url": "/avatars/" + name}
+    # `full`: the whole picture for the zoom view (agent-avatar.js). Optional and never fails the upload.
+    kept = False
+    if full is not None:
+        big = await full.read(avatar_upload.FULL_MAX_BYTES + 1)
+        kept = await asyncio.to_thread(avatar_upload.save_full, name, big)
+    return {"ok": True, "image": name, "url": "/avatars/" + name, "full": kept}
+
+
+@app.get("/avatars/full/{name}")
+async def avatar_full_get(name: str):
+    """The large copy of an avatar for the zoom view; 404 when the avatar has none (uploaded before 2026-12-05)."""
+    p = avatar_upload.full_path(name)
+    if p is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return FileResponse(str(p), headers={"Cache-Control": "private, max-age=31536000, immutable",
+                                         "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/avatars/{name}")

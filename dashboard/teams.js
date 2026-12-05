@@ -1769,8 +1769,11 @@
   function settingsFormHtml(team) {
     // Ảnh nhóm (0.176.0): mặc định ghép từ gương mặt thành viên; "Tải ảnh lên" thay bằng ảnh riêng, lưu ngay.
     var A = typeof window !== "undefined" && window.JavisAvatar;
+    // An uploaded team picture opens whole on a tap (JavisAvatar.zoom, 2026-12-05); the member faces have nothing more.
+    var face = teamAvatarHtml(team, 56);
+    if (A && A.zoomButtonHtml && typeof team.avatar_image === "string" && TEN_ANH.test(team.avatar_image)) face = A.zoomButtonHtml(face);
     var ava = A && A.uploadRowHtml ? '<div class="tm-field tm-ava-set"><span>' + esc(tw("teams.avatar")) + '</span><div class="tm-ava-row">' +
-      teamAvatarHtml(team, 56) + '<div class="tm-ava-acts">' + A.uploadRowHtml(!!team.avatar_image, tw("teams.avatar_use_faces")) +
+      face + '<div class="tm-ava-acts">' + A.uploadRowHtml(!!team.avatar_image, tw("teams.avatar_use_faces")) +
       "</div></div></div>" : "";
     var off = team.status === "archived" ? " disabled" : "";
     return '<form class="tm-form" onsubmit="return false">' + ava +
@@ -5998,6 +6001,10 @@
     if (t.closest && t.closest(".tm-ava-set")) {
       var avaSet = t.closest(".tm-ava-set");
       if (t.hasAttribute("data-aa-upload")) { var inp = avaSet.querySelector("[data-aa-file]"); if (inp) inp.click(); return; }
+      if (t.hasAttribute("data-aa-zoom")) {
+        if (S.team && window.JavisAvatar && window.JavisAvatar.zoom) window.JavisAvatar.zoom(S.team.avatar_image, S.team.name);
+        return;
+      }
       if (t.hasAttribute("data-aa-unimg")) {
         return call("PATCH", teamUrl(), { avatar_image: "" }).then(function (r) { act(r, drawAll); });
       }
@@ -6142,19 +6149,27 @@
   // Chọn ảnh nhóm xong: thu nhỏ, tải lên (agent-avatar.js) rồi gắn vào nhóm. Lỗi báo ngay dưới nút.
   function uploadTeamAvatar(inp) {
     var f = inp.files && inp.files[0];
-    var box = inp.closest(".tm-ava-set");
-    var msg = box && box.querySelector(".aa-upload-msg");
-    var btn = box && box.querySelector("[data-aa-upload]");
     inp.value = "";
     if (!f || !window.JavisAvatar) return;
+    // Looked up at each step, not kept: a team event redraws the settings form while the frame dialog is open, and a
+    // kept node would be a detached one, so "Uploading..." or an error would show nowhere.
+    var el = function (sel) { var box = document.querySelector(".tm-ava-set"); return box && box.querySelector(sel); };
+    var say = function (text, bad) {
+      var msg = el(".aa-upload-msg");
+      if (msg) { msg.textContent = text; msg.classList.toggle("loi", !!bad); }
+    };
+    var btn = el("[data-aa-upload]");
     if (btn) btn.disabled = true;
-    if (msg) { msg.textContent = tw("ws.avatar_uploading"); msg.classList.remove("loi"); }
-    window.JavisAvatar.uploadImage(f).then(function (name) {
+    say("");
+    window.JavisAvatar.uploadImage(f, function () { say(tw("ws.avatar_uploading")); }).then(function (name) {
       return call("PATCH", teamUrl(), { avatar_image: name }).then(function (r) { act(r, drawAll); });
     }).catch(function (err) {
-      if (btn) btn.disabled = false;
-      if (msg) { msg.textContent = (err && err.message && err.message !== "decode" && err.message !== "encode") ? err.message
-        : tw("ws.avatar_upload_fail"); msg.classList.add("loi"); }
+      var b = el("[data-aa-upload]");
+      if (b) b.disabled = false;
+      // Cancel in the frame dialog: nothing happened, so nothing to say.
+      if (window.JavisAvatar.isCancel && window.JavisAvatar.isCancel(err)) { say(""); return; }
+      say((err && err.message && err.message !== "decode" && err.message !== "encode") ? err.message
+        : tw("ws.avatar_upload_fail"), true);
     });
   }
 

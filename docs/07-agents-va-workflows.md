@@ -106,6 +106,20 @@ Chọn tab cần dùng rồi bấm nút tạo trợ lý hoặc quy trình ở cu
 
 Ghi chú về ô Skills: danh sách skill lấy từ thư mục skill của vault. Nếu vault chưa có skill nào, khung sẽ báo "Vault chưa có skill trong skills/ - vẫn tạo agent được, gán skill sau." Bạn vẫn tạo agent bình thường và quay lại gán sau. Cách tạo skill xem trang [Skills](06-skills.md).
 
+### Ảnh đại diện của trợ lý
+
+Đầu khung soạn thảo là ảnh đại diện. Mặc định là một hình Javis, đổi hình dáng, màu và mắt ở **Đổi hình đại diện**. Muốn dùng ảnh của bạn:
+
+1. Bấm **Tải ảnh lên** rồi chọn ảnh (PNG, JPG, WEBP hoặc GIF).
+2. Khung **Chọn khung ảnh đại diện** hiện ra. Kéo ảnh để dời. Phóng to, thu nhỏ bằng thanh trượt, nút **-** và **+**, con lăn chuột, hoặc chụm hai ngón trên điện thoại. Phần nằm trong vòng tròn là ảnh đại diện.
+3. Bấm **Dùng ảnh này** (bấm **Huỷ** thì giữ ảnh cũ), rồi bấm **Lưu thay đổi**.
+
+**Xem ảnh gốc:** bấm vào ảnh đại diện để mở cả tấm ảnh, không bị cắt, phóng to và tải về được như ảnh trong khung chat. Javis giữ bản lớn tối đa 2048px ở cạnh dài và bỏ thông tin vị trí chụp.
+
+Ảnh tải lên trước khi có tính năng này chỉ còn bản nhỏ 256px, nên mở ra sẽ nhỏ kèm một dòng nhắc. Tải lại ảnh đó một lần là xem được ảnh gốc.
+
+Ảnh của Team (phần cài đặt nhóm) dùng chung cách này: chọn khung khi tải lên, bấm vào ảnh để xem ảnh gốc. Ảnh riêng của linh vật cũng qua khung chọn khi tải lên.
+
 ### Ô Model có gì
 
 | Lựa chọn | Thuộc nhóm | Chạy bằng |

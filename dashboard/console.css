@@ -2402,6 +2402,33 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 @keyframes aa-think { 0%,100% { transform:translateY(0) rotate(-5deg); } 50% { transform:translateY(-3px) rotate(5deg); } }
 @keyframes aa-talk { 0%,100% { transform:scaleY(.7); } 50% { transform:scaleY(1.1); } }
 .aa-preview { display:flex; justify-content:center; padding:12px 0; min-height:112px; }
+/* Zoom (2026-12-05): an uploaded picture in the agent or team settings is a button that opens it whole. */
+.aa-zoom { display:inline-flex; padding:0; border:0; background:none; border-radius:50%; line-height:0; cursor:zoom-in; }
+.aa-zoom > * { transition:box-shadow .15s ease; }
+.aa-zoom:hover > * { box-shadow:0 0 0 3px var(--accent-line); }
+.aa-zoom:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+/* Fit the picture to the frame (2026-12-05, agent-avatar.js chooseFrame): the picture moves and scales under a round
+   frame; what is outside the circle is dimmed but stays visible, since the saved square keeps those corners. */
+body.aa-crop-open { overflow:hidden; }
+.aa-crop { position:fixed; inset:0; z-index:5100; display:flex; align-items:center; justify-content:center;
+  background:rgba(0,0,0,.6); padding:max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+  max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.aa-crop-card { width:min(100%, 400px); max-height:100%; overflow:auto; display:flex; flex-direction:column; gap:12px;
+  padding:18px; border-radius:16px; background:var(--bg2); color:var(--text); box-shadow:0 20px 60px var(--shadow-veil); }
+.aa-crop-title { font-size:18px; font-weight:600; }
+.aa-crop-stage { position:relative; width:100%; aspect-ratio:1 / 1; overflow:hidden; border-radius:12px; background:#111;
+  touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; }
+.aa-crop-stage:active { cursor:grabbing; }
+.aa-crop-stage:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.aa-crop-stage canvas { position:absolute; left:0; top:0; max-width:none; transform-origin:0 0; }
+.aa-crop-ring { position:absolute; inset:0; border-radius:50%; border:2px solid rgba(255,255,255,.9);
+  box-shadow:0 0 0 999px rgba(0,0,0,.45); pointer-events:none; z-index:1; }
+.aa-crop-hint { margin:0; font-size:15px; line-height:1.45; color:var(--text2); }
+.aa-crop-zoom { display:flex; align-items:center; gap:10px; }
+.aa-crop-zoom input { flex:1; min-width:0; height:44px; accent-color:var(--accent); }
+.aa-crop .ws-btn { min-height:44px; min-width:44px; justify-content:center; font-size:16px; }
+.aa-crop-acts { display:flex; gap:10px; }
+.aa-crop-acts .ws-btn { flex:1; }
 /* Ảnh tự tải lên (0.176.0): tròn, phủ kín ô, cùng cỡ với hình Javis ở mọi chỗ vẽ. Hàng nút tải ảnh nằm ngay dưới ô xem thử. */
 .agent-avatar.has-img { border-radius:50%; overflow:hidden; background:var(--surface-2); }
 .agent-avatar.has-img img { display:block; width:100%; height:100%; object-fit:cover; }

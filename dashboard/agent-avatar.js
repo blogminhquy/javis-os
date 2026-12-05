@@ -140,17 +140,27 @@
   // Bộ chọn avatar trong cài đặt trợ lý. Từ 0.64.39 nó là ĐÚNG bộ chỉnh của trang Linh vật
   // (JavisPet.editorHtml/editorBind): hình dáng, bảng màu + màu tự chọn, màu mắt trắng/đen/tự
   // chọn, thanh trượt cỡ mắt. Chỉ bỏ thanh trượt cỡ thân, vì cỡ avatar do chỗ vẽ quyết.
-  function picker(host, initial, onChange) {
+  // `opts.title()`: the zoom view's title.
+  function picker(host, initial, onChange, opts) {
     let value = initial || random();
     // Trợ lý cũ chưa chọn màu mắt thì đang hiện mắt suy tự động: đánh dấu đúng màu đó.
     if (!value.eye) value = {...value, eye: matTuDong(value)};
     const P = window.JavisPet;
+    const title = () => (opts && typeof opts.title === "function" && String(opts.title() || "").trim()) || "";
+    // Only an uploaded picture opens whole (zoom); the drawn face has nothing more to show.
+    const previewHtml = () => {
+      const face = html({avatar:value}, 100, "idle", {liec:"trai_duoi"});
+      return value.image ? zoomButtonHtml(face) : face;
+    };
     const veXemThu = () => {
       const o = host.querySelector('.aa-preview');
-      if (o) o.innerHTML = html({avatar:value}, 100, "idle", {liec:"trai_duoi"});
+      if (o) o.innerHTML = previewHtml();
+    };
+    host.onclick = (e) => {
+      if (e.target.closest && e.target.closest("[data-aa-zoom]") && value.image) zoom(value.image, title());
     };
     function draw(moSan) {
-      host.innerHTML = '<div class="aa-preview">' + html({avatar:value}, 100, "idle", {liec:"trai_duoi"}) + '</div>' +
+      host.innerHTML = '<div class="aa-preview">' + previewHtml() + '</div>' +
         uploadRowHtml(!!value.image) +
         '<details class="aa-options"' + (moSan ? ' open' : '') + '><summary>' + esc(t("ws.avatar_change")) + '</summary>' +
         '<div class="aa-editor pet-editor">' + (P.editorHtml ? P.editorHtml(value, {}) : '') + '</div>' +
@@ -196,33 +206,17 @@
     document.querySelectorAll('.aa-colors [data-palette]').forEach(el => { el.style.setProperty('--swatch', tone(el.dataset.palette)); });
   });
   // ---------- Tải ảnh của chính người dùng (0.176.0) ----------
-  // Cắt vuông ở giữa và thu về tối đa 256px ngay trên trình duyệt rồi mới gửi: ảnh điện thoại 5-10MB thành vài chục KB,
-  // bỏ luôn thông tin EXIF (vị trí chụp), và máy chủ không phải xử lý ảnh. Trả Promise<tên ảnh>.
-  function thuNho(file) {
-    return new Promise((ok, fail) => {
-      const url = URL.createObjectURL(file), img = new Image();
-      img.onload = () => {
-        URL.revokeObjectURL(url);
-        const w = img.naturalWidth, h = img.naturalHeight, s = Math.min(w, h);
-        if (!s) { fail(new Error("decode")); return; }
-        const n = Math.min(256, s), c = document.createElement("canvas");
-        c.width = c.height = n;
-        c.getContext("2d").drawImage(img, (w - s) / 2, (h - s) / 2, s, s, 0, 0, n, n);
-        // Trình duyệt không mã hoá được WEBP (Safari cũ) thì tự trả PNG; máy chủ nhận diện theo nội dung nên vẫn đúng.
-        c.toBlob(b => b ? ok(b) : fail(new Error("encode")), "image/webp", 0.9);
-      };
-      img.onerror = () => { URL.revokeObjectURL(url); fail(new Error("decode")); };
-      img.src = url;
+  // The upload (frame, square, large copy) is the lazy group "avatarupload" (avatar-upload.js), off the start-up code.
+  // Promise<image name>; Cancel rejects Error("cancel"). `onUploading()`: called just before the network step.
+  const isCancel = (e) => !!e && e.message === "cancel";
+  function uploadImage(file, onUploading) {
+    const run = () => window.JavisAvatarUpload.upload(file, onUploading);
+    if (window.JavisAvatarUpload) return run();
+    if (!window.JavisNapCham) return Promise.reject(new Error(t("ws.avatar_upload_fail")));
+    return window.JavisNapCham.cho("avatarupload").then(() => {
+      if (!window.JavisAvatarUpload) throw new Error(t("ws.avatar_upload_fail"));
+      return run();
     });
-  }
-  async function uploadImage(file) {
-    const blob = await thuNho(file);
-    const fd = new FormData();
-    fd.append("file", blob, "avatar.webp");
-    const r = await fetch("/avatars/upload", { method: "POST", body: fd });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.ok || !anhHopLe(j.image)) throw new Error(j.error || t("ws.avatar_upload_fail"));
-    return j.image;
   }
   // Hàng nút "Tải ảnh lên" / "Dùng hình Javis" dùng chung cho trợ lý và nhóm. `coAnh`: đang dùng ảnh tự tải.
   function uploadRowHtml(coAnh, labelJavis) {
@@ -244,14 +238,26 @@
       inp.value = "";
       if (!f) return;
       nut.disabled = true;
-      if (msg) { msg.textContent = t("ws.avatar_uploading"); msg.classList.remove("loi"); }
+      if (msg) { msg.textContent = ""; msg.classList.remove("loi"); }
       try {
-        onPick(await uploadImage(f));
+        onPick(await uploadImage(f, () => { if (msg) msg.textContent = t("ws.avatar_uploading"); }));
       } catch (e) {
         nut.disabled = false;
+        if (isCancel(e)) { if (msg) msg.textContent = ""; return; }
         if (msg) { msg.textContent = (e && e.message && e.message !== "decode" && e.message !== "encode") ? e.message : t("ws.avatar_upload_fail"); msg.classList.add("loi"); }
       }
     };
   }
-  window.JavisAvatar = {of, random, html, picker, formFields, uploadImage, uploadRowHtml, bindUpload};
+  // Zoom view (2026-12-05): an uploaded avatar opens whole in the chat's picture viewer (avatar-upload.js).
+  function zoomButtonHtml(inner) {
+    const tip = esc(t("ws.avatar_zoom"));
+    return '<button type="button" class="aa-zoom" data-aa-zoom title="' + tip + '" aria-label="' + tip + '">' + inner + '</button>';
+  }
+  function zoom(image, title) {
+    if (anhHopLe(image) && window.JavisNapCham) {
+      window.JavisNapCham.goi("avatarupload", () => window.JavisAvatarUpload.zoom(image, title)).catch(() => {});
+    }
+  }
+  window.JavisAvatar = {of, random, html, picker, formFields, uploadImage, uploadRowHtml, bindUpload, zoom, zoomButtonHtml,
+    isCancel};
 })();

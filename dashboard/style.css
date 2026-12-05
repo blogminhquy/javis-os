@@ -3172,6 +3172,8 @@ body.jv-lb-open { overflow: hidden; }        /* khoá cuộn nền để lăn ch
 /* 0.358.0: a gallery of every picture in the chat. Counter "2 / 4" in the bar, round arrows on the sides (a swipe does
    the same on a phone), the first and last picture dim the arrow that leads nowhere. */
 .jv-lb-dem { color: #fff; font-size: 16px; font-variant-numeric: tabular-nums; flex: none; opacity: .9; }
+/* One line under the bar (JavisLightbox.open opts.note), e.g. why an old avatar opens small. */
+.jv-lb-note { color: #fff; font-size: 15px; line-height: 1.45; text-align: center; padding: 0 16px 10px; flex: none; opacity: .9; }
 .jv-lb-di { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; display: inline-flex; align-items: center;
   justify-content: center; width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(0, 0, 0, 0.45); color: #fff; cursor: pointer; font-size: 20px; }
