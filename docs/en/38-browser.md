@@ -25,7 +25,7 @@ The browser runs on the Javis machine. The dashboard only receives a continuous 
 
 The page has no page header like the other pages: the rail already says Browser, so that height goes to the web page.
 
-**Start page.** A blank tab (right after the browser starts, or after New tab) shows a large address box in the middle; type and press the arrow or the Go key on a phone keyboard. On a computer the box takes the keyboard at once; on a phone the keyboard comes up when you tap the box, or right after New tab. When an address is refused, the start page comes back with what you typed.
+**Start page.** A blank tab (right after the browser starts, or after New tab) shows a large address box in the middle; type and press the arrow or the Go key on a phone keyboard. On a computer the box takes the keyboard at once; on a phone the keyboard comes up when you tap the box, or right after New tab. When an address is refused, the start page comes back with what you typed. Each tab keeps its own text, so a new tab always starts with an empty box. A blank window a web page opens itself (a receipt, a print preview) gets no start page over it, since the page may have written into it.
 
 Page dialogs (alerts, confirmations, text prompts, "leave this page?") show as a Javis popup with the same text and buttons.
 

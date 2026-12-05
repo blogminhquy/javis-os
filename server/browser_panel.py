@@ -340,10 +340,13 @@ class Tab:
     mode: str = ""            # the UA mode applied to this tab ("desktop" or "mobile")
     metrics: tuple = ()
     casting: bool = False
+    own: bool = False         # Javis opened it (New tab, the first tab, a woken tab), not a page's window.open
 
     def public(self) -> dict:
+        # `own` decides the dashboard's start page: only a blank tab Javis opened gets it. A page can open a blank
+        # window and write into it (a receipt, a print preview); that window keeps about:blank and must stay seen.
         return {"id": self.id, "title": self.title, "url": self.url, "loading": self.loading,
-                "crashed": self.crashed, "sleeping": self.sleeping}
+                "crashed": self.crashed, "sleeping": self.sleeping, "own": self.own}
 
 
 class Viewer:
@@ -823,6 +826,7 @@ class BrowserPanel:
         if tab is None:
             tab = Tab(id=tid, url=url)
             self._tabs[tid] = tab
+        tab.own = True          # the attach event may have built the Tab first, as for a page's popup
         if activate:
             await self._activate(tid)
         self._send_tabs()
@@ -842,6 +846,7 @@ class BrowserPanel:
         tid = res["targetId"]
         live = self._tabs.pop(tid, None) or Tab(id=tid, url=sleeper.url)
         live.title = live.title or sleeper.title
+        live.own = True
         rebuilt = {}
         for k, v in self._tabs.items():
             rebuilt[tid if k == sleeper.id else k] = live if k == sleeper.id else v

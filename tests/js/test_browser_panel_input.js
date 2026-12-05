@@ -72,21 +72,37 @@ check("http stays visible", B.displayUrl("http://127.0.0.1:8791/") === "http://1
 check("blank shows nothing", B.displayUrl("about:blank") === "" && B.hostOf("https://a.vn:8080/x") === "a.vn");
 
 // ---- start page: an address box in the middle of a blank tab (owner, 2026-12-05)
-const H = (o) => B.showsHome(Object.assign({ state: "live", active: "t1", nav: { url: "about:blank" }, go: "" }, o));
+const H = (o) => B.showsHome(Object.assign({ state: "live", active: "t1", own: true, nav: { url: "about:blank" }, going: false }, o));
 check("a blank tab shows the start page", H({}) && H({ nav: { url: "" } }));
 check("it stays up while the blank page itself loads", H({ nav: { url: "about:blank", loading: true } }));
 check("a page with an address hides it", !H({ nav: { url: "https://shopee.vn/" } }));
-check("an address sent for this tab hides it until an answer", !H({ go: "t1" }) && H({ go: "t0" }));
+check("an address sent from this tab hides it until an answer", !H({ going: true }));
 check("not before the browser is up, nor over a crashed tab", !H({ state: "connecting" }) && !H({ state: "off" })
   && !H({ active: "" }) && !H({ nav: { url: "about:blank", crashed: true } }));
+check("a blank window a page opened is never covered (it may hold a receipt the page wrote)", !H({ own: false }));
+const A = B.homeAnswer;
+check("a page answering spends the typed text", A(false, { url: "https://a.vn/" }, false) === "page"
+  && A(true, { url: "https://a.vn/", loading: true }, true) === "page");
+check("a blank load is on its way, and one that ends blank (a download) brings the start page back",
+  A(false, { url: "about:blank", loading: true }, false) === "loading" && A(true, { url: "about:blank" }, false) === "back");
+check("before the load begins, the start page stays hidden", A(false, { url: "about:blank" }, false) === "wait");
+check("a tab shown again blank and idle gets its start page back", A(false, { url: "about:blank" }, true) === "back");
 const bp = D("browser-panel.js");
 check("its box is a real input that submits on Go", /class="bw-home"[\s\S]*?<form[\s\S]*?enterkeyhint="go"[\s\S]*?type="submit"/.test(bp)
   && /on\(S\.home, "submit"/.test(bp));
 check("a finger or wheel on it never reaches the page", /\.bw-scrim, \.bw-home"\)\) return;/.test(bp)
   && /e\.target\.closest\("\.bw-home"\)\) return;/.test(bp));
-check("both boxes send through go(), which hides the start page", (bp.match(/!go\(v\)/g) || []).length === 2
-  && /S\.homeGo = S\.active;/.test(bp));
-check("a refused address brings it back", /if \(S\.homeGo\) \{ S\.homeGo = ""; drawFx\(\); \}/.test(bp));
+check("both boxes send through go(), which hides the start page for that tab only", (bp.match(/!go\(v\)/g) || []).length === 2
+  && /S\.homeGo\[S\.active\] = \{ saw: false \};/.test(bp));
+check("each tab keeps its own typed text: another tab's address never carries over",
+  /S\.homeIn\.value = S\.homeText\[S\.active\] \|\| "";/.test(bp) && /S\.homeText\[S\.homeTab\] = S\.homeIn\.value/.test(bp)
+  && /function pruneHome\(\)/.test(bp));
+check("taking the box selects its text, so typing replaces it", /S\.homeIn\.select\(\);/.test(bp));
+check("a refused address brings it back, an error after the load began does not",
+  /if \(pend && !pend\.saw\) \{ delete S\.homeGo\[S\.active\]; drawFx\(\); \}/.test(bp));
+check("the key button types into the start page's box while it shows", /if \(homeShown\(\)\) \{ focusHome\(\); break; \}/.test(bp));
+check("the server marks the tabs Javis opened", /"own": self\.own/.test(R("server/browser_panel.py"))
+  && /tab\.own = True/.test(R("server/browser_panel.py")) && /live\.own = True/.test(R("server/browser_panel.py")));
 check("a blank tab is called New tab, not about:blank", /t\.title !== "about:blank" && t\.title\) \|\| hostOf\(t\.url\) \|\| tw\("brw\.new_tab"\)/.test(bp));
 check("a hidden part stays hidden whatever display it sets (the key on a blank tab)", /\.brw \[hidden\] \{ display: none !important; \}/.test(D("browser-panel.css")));
 check("its text is 17px, so a phone does not zoom in", /\.bw-home-box input \{[^}]*font-size: 17px/.test(D("browser-panel.css")));

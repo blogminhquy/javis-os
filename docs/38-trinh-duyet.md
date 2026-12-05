@@ -25,7 +25,7 @@ Trình duyệt chạy trên máy cài Javis. Dashboard chỉ nhận ảnh chụp
 
 Trang không có tiêu đề trang như các trang khác: thanh bên đã ghi Trình duyệt, nên phần chiều cao đó dành cho trang web.
 
-**Trang mở đầu.** Tab trống (lúc mới bật, hay bấm Tab mới) hiện một ô gõ địa chỉ lớn ngay giữa, gõ xong bấm mũi tên hoặc phím Đi trên bàn phím điện thoại. Trên máy tính ô này nhận bàn phím luôn; trên điện thoại chạm vào ô mới bật bàn phím, trừ khi vừa bấm Tab mới. Địa chỉ bị từ chối thì trang mở đầu quay lại, giữ nguyên chữ đã gõ.
+**Trang mở đầu.** Tab trống (lúc mới bật, hay bấm Tab mới) hiện một ô gõ địa chỉ lớn ngay giữa, gõ xong bấm mũi tên hoặc phím Đi trên bàn phím điện thoại. Trên máy tính ô này nhận bàn phím luôn; trên điện thoại chạm vào ô mới bật bàn phím, trừ khi vừa bấm Tab mới. Địa chỉ bị từ chối thì trang mở đầu quay lại, giữ nguyên chữ đã gõ. Mỗi tab giữ chữ riêng của nó, nên tab mới luôn bắt đầu bằng ô trống. Cửa sổ trống do chính trang web mở ra (hoá đơn, bản xem trước khi in) không có trang mở đầu che lên, vì trang có thể đã viết nội dung vào đó.
 
 Hộp thoại của trang (thông báo, xác nhận, hỏi nhập chữ, hỏi "rời trang?") hiện thành popup của Javis với đúng nội dung và nút.
 

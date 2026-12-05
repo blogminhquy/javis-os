@@ -74,6 +74,8 @@ def test_real_browser_end_to_end(tmp_path):
         await panel.connect(viewer)
         hello = await _next(viewer, "hello")
         assert hello["max_tabs"] == bp.max_tabs()
+        # The first tab is Javis's own, so the dashboard puts its start page on it.
+        assert [t["own"] for t in hello["tabs"]] == [True]
         pid = panel._run.proc.pid
         proc = panel._run.proc
         profile = panel._run.profile
@@ -126,6 +128,19 @@ def test_real_browser_end_to_end(tmp_path):
             await panel.handle(viewer, {"type": "navigate", "url": "file:///etc/passwd"})
             err = await _next(viewer, "error")
             assert err["code"] == "bad_url"
+
+            # A blank window the page opens and writes into (a receipt) is not Javis's own: no start page covers it.
+            tab = panel._tabs[panel._active]
+            await panel._run.conn.call("Runtime.evaluate", {
+                "expression": "window.open('').document.write('<h1>Receipt</h1>')", "userGesture": True},
+                session=tab.session)
+            popup = None
+            for _ in range(40):
+                popup = next((t for t in panel._tabs.values() if t.id != tab.id), None)
+                if popup:
+                    break
+                await asyncio.sleep(0.1)
+            assert popup is not None and popup.public()["own"] is False and tab.public()["own"] is True
         finally:
             await panel.stop("manual", save_back=False)
         assert panel._run is None and not profile.exists()
