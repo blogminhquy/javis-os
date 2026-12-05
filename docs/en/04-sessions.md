@@ -146,9 +146,18 @@ Titles are capped at about 120 characters; anything longer is trimmed. Clicking 
 
 1. In the list, hover the row you want to delete.
 2. Click the bin **🗑** (tooltip: "Delete").
-3. A confirmation box appears with the name: `Delete conversation "<name>"?`. Click OK to delete, Cancel to keep it.
-4. The conversation and all of its messages are removed from the database, and the list updates.
+3. A confirmation appears with the name: `Delete "<name>" and the files sent in it for good? ...`. Click **Delete for good** to delete, or go back to keep it.
+4. The conversation and all of its messages are removed from the database, and the list updates. The files you sent in it (pictures, PDFs, anything dropped or pasted into the chat box) are deleted from the server at the same time.
 5. If you deleted the conversation you had open, the chat switches to a new empty one.
+
+Files that are **not** deleted with the conversation:
+
+- A file you asked Javis to save to the brain (Sources, Attachments), or attached to a project or a team. That is the brain's own copy.
+- A file you picked from the brain to send (the **+** menu). Only uploaded files are deleted, never the brain's original.
+- A file another conversation still mentions. It goes when the last conversation that mentions it is deleted.
+- A file that unfinished background work still names: a Kanban task, a reminder, a loop. For example, you send an invoice and ask "remind me at 9am tomorrow to send this to the customer": deleting the conversation keeps the file for the reminder.
+
+To put a conversation away and keep its messages and files, choose **Archive** instead of deleting it.
 
 Note: deletion is permanent, with no recycle bin. Think twice before deleting something important. (Deleting a whole brain is different: that has a bin that keeps it for 30 days, see [File manager](05-file-manager.md).)
 

@@ -169,9 +169,18 @@ Tên tối đa khoảng 120 ký tự, phần thừa sẽ bị cắt bớt. Nếu
 
 1. Trong danh sách, đưa chuột vào dòng cuộc cần xoá.
 2. Bấm biểu tượng thùng rác **🗑** (chú thích khi rê chuột: "Xoá").
-3. Một hộp xác nhận hiện ra kèm tên cuộc: `Xoá hội thoại "<tên cuộc>"?`. Bấm OK để xoá, bấm Huỷ để giữ lại.
-4. Cuộc và toàn bộ tin nhắn của nó bị xoá khỏi cơ sở dữ liệu, danh sách tự cập nhật.
+3. Một hộp xác nhận hiện ra kèm tên cuộc: `Xoá hẳn "<tên cuộc>" cùng các file đã gửi trong đó? ...`. Bấm **Xoá hẳn** để xoá, hoặc quay lại để giữ.
+4. Cuộc và toàn bộ tin nhắn của nó bị xoá khỏi cơ sở dữ liệu, danh sách tự cập nhật. File bạn đã gửi trong cuộc đó (ảnh, PDF, file dán vào khung chat) cũng bị xoá khỏi máy chủ ngay lúc đó.
 5. Nếu cuộc vừa xoá đúng là cuộc bạn đang mở, khung chat tự chuyển sang một hội thoại mới trống.
+
+File **không** bị xoá theo cuộc:
+
+- File bạn đã bảo Javis lưu vào brain (Sources, Attachments), hay đã gắn vào một project hoặc một nhóm. Đó là bản của brain, sống riêng.
+- File bạn chọn từ brain để gửi kèm (menu **+**). Javis chỉ xoá file tải lên, không xoá file gốc trong brain.
+- File mà một cuộc khác vẫn còn nhắc tới. File đó chỉ bị xoá khi cuộc cuối cùng nhắc tới nó bị xoá.
+- File mà một việc nền chưa xong vẫn còn nhắc tới: một việc Kanban, một lời nhắc, một vòng lặp. Ví dụ bạn gửi hoá đơn rồi dặn "9h mai nhắc gửi file này cho khách": xoá cuộc đi thì file vẫn còn cho lời nhắc dùng.
+
+Muốn cất cuộc đi mà vẫn giữ tin nhắn và file thì chọn **Lưu trữ** thay vì xoá.
 
 Lưu ý: xoá là vĩnh viễn, không có thùng rác khôi phục. Cân nhắc kỹ trước khi xoá cuộc quan trọng. (Khác với xoá cả một bộ não - cái đó có thùng rác giữ 30 ngày, xem [Quản lý tệp tin](05-quan-ly-tep-tin.md).)
 

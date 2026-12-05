@@ -2254,7 +2254,7 @@
   "sess.arch_empty": "No archived chats yet.",
   "sess.loading_more": "Loading more...",
   "sess.del_forever": "Delete for good",
-  "sess.del_ask": "Delete \"{ten}\" for good? It cannot be brought back. To keep it out of the way instead, choose Archive.",
+  "sess.del_ask": "Delete \"{ten}\" and the files sent in it for good? It cannot be brought back. Files saved to the brain stay. To keep it out of the way instead, choose Archive.",
   "sess.act_err": "Could not do it: {err}",
   "noti.kind_marketing": "News",
   "noti.kind_community": "Community",
