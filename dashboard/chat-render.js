@@ -1615,8 +1615,7 @@
   }
 
   // `ds` (optional): every picture of the chat as [{url, ten}], `viTri` the index of this one. Without it the lightbox
-  // shows the one picture, as before (a file opened from the vault tree). `opts.note` (optional): one line of plain text
-  // under the bar, e.g. why an old avatar opens small (agent-avatar.js).
+  // shows the one picture, as before (a file opened from the vault tree). `opts.note`: a plain text line under the bar.
   function moLightbox(url, ten, ds, viTri, opts) {
     _goLopPhu();
     _lbUrl = url; _lbTen = ten || "";

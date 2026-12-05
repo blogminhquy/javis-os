@@ -20,11 +20,12 @@ const path = require('path');
 const root = path.join(__dirname, '../..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const SRC = read('dashboard/agent-avatar.js');
+const UP = read('dashboard/avatar-upload.js');
 const NAME = 'a'.repeat(20) + '.webp';
 
 function load(opts) {
   const o = opts || {};
-  const appends = [], opens = [], probes = [], canvases = [], dialogs = [];
+  const appends = [], opens = [], probes = [], canvases = [], dialogs = [], lazyCalls = [];
   class FakeImage {
     set src(v) {
       this._src = v;
@@ -39,7 +40,9 @@ function load(opts) {
     window: { addEventListener() {}, removeEventListener() {}, t: (k) => k,
       JavisPet: { shapes: () => ({ circle: 1 }), palettes: () => ({ jade: 1 }), previewSvg: () => '<svg><ellipse/></svg>',
         toneOf: () => ['#112233'] },
-      JavisLightbox: { open: (...a) => opens.push(a) } },
+      JavisLightbox: { open: (...a) => opens.push(a) },
+      // The lazy group "avatarupload" is already loaded: goi() calls at once, as nap-cham.js does then.
+      JavisNapCham: { cho: () => Promise.resolve(true), goi: (g, fn) => (lazyCalls.push(g), Promise.resolve(fn())) } },
     document: { addEventListener() {}, activeElement: null,
       body: { appendChild() {}, classList: { add() {}, remove() {} } },
       createElement: (tag) => {
@@ -76,14 +79,15 @@ function load(opts) {
   };
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
-  return { A: ctx.window.JavisAvatar, appends, opens, probes, canvases, dialogs };
+  vm.runInContext(UP, ctx);
+  return { A: ctx.window.JavisAvatar, U: ctx.window.JavisAvatarUpload, appends, opens, probes, canvases, dialogs, lazyCalls };
 }
 const keepAtOnce = { onDialog: (b) => b.press('ok') };
 
 (async () => {
   // ---- 0. The frame: pure math, then the dialog itself
   let env = load();
-  const F = env.A.frameMath;
+  const F = env.U.frameMath;
   let m = F(3000, 4000, 300, { z: 1, cx: 1500, cy: 2000 });
   assert.equal(m.v, 3000, 'zoom 1: the short side fills the frame');
   assert.equal(m.k, 0.1);
@@ -170,6 +174,13 @@ const keepAtOnce = { onDialog: (b) => b.press('ok') };
   assert(/^<button type="button" class="aa-zoom" data-aa-zoom title="ws\.avatar_zoom" aria-label="ws\.avatar_zoom">/.test(btn), btn);
 
   // ---- 3. Wiring
+  assert.deepEqual(env.lazyCalls, ['avatarupload', 'avatarupload'], 'zoom goes through the lazy group');
+  // The upload code is a lazy group, off the start-up code that every page loads.
+  const html = read('dashboard/index.html');
+  assert(/"avatarupload": \[\s*"\/static\/avatar-upload\.js\?v=\d+"\s*\]/.test(html), 'the lazy group avatarupload');
+  assert(!/<script[^>]+avatar-upload\.js/.test(html), 'avatar-upload.js is not a start-up <script>');
+  assert(/JavisNapCham\.cho\("avatarupload"\)/.test(SRC), 'uploadImage loads the group first');
+  assert(!/function chooseFrame|function fullCopy/.test(SRC), 'the frame and copy code stay out of agent-avatar.js');
   assert(/return value\.image \? zoomButtonHtml\(face\) : face;/.test(SRC), 'only an uploaded picture is a zoom button');
   assert(/o\.innerHTML = previewHtml\(\)/.test(SRC), 'the preview redraw keeps the zoom button');
   assert(/closest\("\[data-aa-zoom\]"\) && value\.image\) zoom\(value\.image, title\(\)\)/.test(SRC));
@@ -199,7 +210,7 @@ const keepAtOnce = { onDialog: (b) => b.press('ok') };
     for (const k of ['ws.avatar_zoom', 'ws.avatar_zoom_small', 'ws.crop_title', 'ws.crop_hint', 'ws.crop_ok', 'ws.crop_zoom',
                      'ws.crop_zoom_in', 'ws.crop_zoom_out', 'common.cancel']) assert(d[k], lang + ' ' + k);
   }
-  for (const f of ['dashboard/agent-avatar.js', 'tests/js/test_avatar_zoom.js']) {
+  for (const f of ['dashboard/agent-avatar.js', 'dashboard/avatar-upload.js', 'tests/js/test_avatar_zoom.js']) {
     const s = read(f);
     assert(![0x2014, 0x2013].some((c) => s.includes(String.fromCharCode(c))), 'no em or en dash in ' + f);
   }

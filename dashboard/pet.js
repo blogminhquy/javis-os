@@ -1415,7 +1415,7 @@
         doi({ image: ten });
       }).catch(function (err) {
         if (nut) nut.disabled = false;
-        // Cancel in the frame dialog (agent-avatar.js): nothing happened, so nothing to say.
+        // Cancel in the frame: nothing to say.
         if (A.isCancel && A.isCancel(err)) { bao("", false); return; }
         var m = err && err.message;
         bao(m && m !== "decode" && m !== "encode" ? m : t("settings.pet_image_fail", "Could not upload the picture."), true);
