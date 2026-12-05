@@ -660,6 +660,47 @@
       },
       "default_perm": "readonly"
     },
+    {
+      "id": "google-maps",
+      "_transport_doc": "Maps Grounding Lite, Google's own remote MCP server (developers.google.com/maps/ai/grounding-lite), Streamable HTTP at mapstools.googleapis.com/mcp. The key goes in the X-Goog-Api-Key header, never in the url (see the url invariant in test_catalog_co_che). OAuth with scope maps-platform.mapstools also works, but an API key is one paste and needs no consent screen.",
+      "_validate_doc": "tools/list answers WITHOUT a key (checked live 2026-12-05), so the Test button would turn green on any key. A call does need it: a wrong key gives 'API key not valid', no key 'Permission denied on the service'. resolve_names with one address is the smallest real call. validate runs only on Connect and Test, never in the health sweep.",
+      "_tool_meta_doc": "Every tool Google serves here carries readOnlyHint (tools/list read 2026-12-05): place search, routes, search along a route, weather and air quality, and resolving place names and Maps links. A tool Google adds later falls to the name heuristics until it is listed.",
+      "name": "Google Maps",
+      "icon": "map-pin",
+      "category": "Marketing",
+      "description": "Google Maps ngay trong chat qua MCP chính chủ của Google (Maps Grounding Lite): tìm quán, cửa hàng, đối thủ quanh một khu vực kèm link Maps, tính đường và thời gian đi lại, xem thời tiết và chất lượng không khí. Dán API key Google Cloud là xong.",
+      "status": "beta",
+      "transport": "http",
+      "url": "https://mapstools.googleapis.com/mcp",
+      "auth": {
+        "type": "apikey",
+        "fields": [
+          {
+            "key": "api_key",
+            "label": "API key (Google Maps Platform)",
+            "placeholder": "Ví dụ: AIzaSy...",
+            "header": "X-Goog-Api-Key: {api_key}"
+          }
+        ],
+        "guide": "Làm 1 lần, khoảng 5 phút:\n1. Vào console.cloud.google.com, chọn hoặc tạo một project. Project phải bật thanh toán (Billing) thì Google mới cho gọi.\n2. Vào APIs & Services > Library, tìm Maps Grounding Lite API rồi bấm Enable.\n3. Vào APIs & Services > Credentials > Create credentials > API key.\n4. Nên khoá key lại: bấm vào key > API restrictions > Restrict key, chọn Maps Grounding Lite API rồi Save.\nKey đã khoá mà thiếu API này trong danh sách thì Google từ chối.\n5. Copy key (bắt đầu bằng AIza) dán vào ô dưới rồi bấm Kết nối. Javis tra thử một địa chỉ để chắc key chạy được.\n\nMọi công cụ Maps đều chỉ đọc nên chạy được ngay ở mức Chỉ đọc.\nGoogle tính hạn mức và phí theo project: xem bảng giá Google Maps Platform trước khi dùng nhiều.\nDịch vụ này Google còn để ở mức thử nghiệm (Experimental), tên công cụ và hạn mức có thể đổi.\n\nĐã bật API mà Google vẫn báo MCP chưa bật cho project thì chạy một lần lệnh:\ngcloud beta services mcp enable mapstools.googleapis.com --project=<ID project>",
+        "guide_url": "https://developers.google.com/maps/ai/grounding-lite",
+        "steps": [
+          { "text": "Mở Google Cloud, chọn hoặc tạo một project đã bật thanh toán (Billing). Chưa bật Billing thì Google không cho gọi.", "link": "https://console.cloud.google.com/billing", "link_label": "Mở trang Billing" },
+          { "text": "Bật Maps Grounding Lite API cho đúng project đó. Nếu sau này Google báo MCP chưa bật cho project, chạy một lần: gcloud beta services mcp enable mapstools.googleapis.com --project=<ID project>", "link": "https://console.cloud.google.com/apis/library/mapstools.googleapis.com", "link_label": "Bật Maps Grounding Lite API" },
+          { "text": "Tạo API key ở trang Credentials. Nên bấm vào key > API restrictions, chỉ chọn Maps Grounding Lite API rồi Save. Key đã khoá mà thiếu API này thì Google từ chối.", "link": "https://console.cloud.google.com/apis/credentials", "link_label": "Mở trang Credentials" },
+          { "text": "Copy key (bắt đầu bằng AIza), dán vào ô bên dưới rồi bấm Kết nối.", "link": "https://developers.google.com/maps/ai/grounding-lite", "link_label": "Hướng dẫn của Google" }
+        ]
+      },
+      "validate": {
+        "tool": "resolve_names",
+        "args": { "queries": [ { "text": "Hoan Kiem Lake, Hanoi, Vietnam" } ] }
+      },
+      "tool_meta": {
+        "read": ["search_places", "search_along_route", "compute_routes", "lookup_weather", "resolve_names", "resolve_maps_urls"]
+      },
+      "default_perm": "readonly",
+      "risk": "Mọi công cụ Maps chỉ tra cứu, không sửa được gì trong tài khoản Google, nên mức Chỉ đọc là đủ.\nMỗi lần tra đều tính vào hạn mức và có thể tính phí của project: xem bảng giá Google Maps Platform trước khi dùng nhiều.\nGoogle còn để dịch vụ này ở mức thử nghiệm (Experimental), tên công cụ và hạn mức có thể đổi."
+    },
         {
       "id": "google-calendar",
       "_replaced_by_doc": "2026-11-27: Google's own Workspace MCP servers are generally available, and the google-workspace-official card reaches all nine of them with one sign-in that works on a VPS. This card is no longer offered for NEW connections; connections already made keep running unchanged.",

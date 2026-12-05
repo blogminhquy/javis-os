@@ -192,6 +192,20 @@
     "adc_json": {"label": "Or paste an ADC file if you already ran gcloud yourself (leave empty if you sign in above)", "placeholder": "e.g. { \"type\": \"authorized_user\", \"refresh_token\": ... }"}
    }
   },
+  "google-maps": {
+   "description": "Google Maps right in chat through Google's official MCP (Maps Grounding Lite): find shops, stores and competitors around an area with Maps links, work out routes and travel times, check the weather and air quality. Paste a Google Cloud API key and you are done.",
+   "guide": "One-time setup, about 5 minutes:\n1. Go to console.cloud.google.com and pick or create a project. The project needs billing turned on, or Google refuses the calls.\n2. Go to APIs & Services > Library, find Maps Grounding Lite API and press Enable.\n3. Go to APIs & Services > Credentials > Create credentials > API key.\n4. Restrict the key: open it > API restrictions > Restrict key, pick Maps Grounding Lite API and Save.\nA restricted key that leaves this API out of its list is turned down by Google.\n5. Copy the key (it starts with AIza), paste it below and press Connect. Javis looks up one address to make sure the key works.\n\nEvery Maps tool only reads, so it all works at Read only.\nGoogle counts quota and charges per project: check Google Maps Platform pricing before heavy use.\nGoogle still lists this service as Experimental, so tool names and quotas may change.\n\nIf the API is enabled and Google still says MCP is not enabled for the project, run this once:\ngcloud beta services mcp enable mapstools.googleapis.com --project=<project ID>",
+   "risk": "Every Maps tool only looks things up and cannot change anything in your Google account, so Read only is enough.\nEach lookup counts against the project's quota and may be charged: check Google Maps Platform pricing before heavy use.\nGoogle still lists this service as Experimental, so tool names and quotas may change.",
+   "fields": {
+    "api_key": {"label": "API key (Google Maps Platform)", "placeholder": "e.g. AIzaSy..."}
+   },
+   "steps": [
+    {"text": "Open Google Cloud and pick or create a project with billing turned on. Without billing Google refuses the calls.", "link_label": "Open Billing"},
+    {"text": "Enable Maps Grounding Lite API on that same project. If Google later says MCP is not enabled for the project, run once: gcloud beta services mcp enable mapstools.googleapis.com --project=<project ID>", "link_label": "Enable Maps Grounding Lite API"},
+    {"text": "Create an API key on the Credentials page. Best open the key > API restrictions, pick only Maps Grounding Lite API and Save. A restricted key that leaves this API out is turned down by Google.", "link_label": "Open Credentials"},
+    {"text": "Copy the key (it starts with AIza), paste it into the box below and press Connect.", "link_label": "Google's guide"}
+   ]
+  },
   "google-calendar": {
    "description": "Google Calendar through Google's official MCP: view calendars, find free time, create and edit events and reminders. Sign in to Google inside the dashboard; works on a VPS too. Needs a one-time OAuth client plus Google's Developer Preview enrolment (~10 minutes).",
    "group_line": "View calendars, find free time, create and edit events. Sign in inside the dashboard; works on a VPS too.",

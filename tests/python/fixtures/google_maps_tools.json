@@ -1,0 +1,42 @@
+{
+ "_doc": "Tool names, readOnlyHint and required arguments of Google's Maps Grounding Lite MCP server (mapstools.googleapis.com/mcp), read from the live server on 2026-12-05. tools/list needs no API key. Used by test_google_maps_connector.py to check that every tool is classified on purpose and that the Test button's call sends what the tool requires.",
+ "tools": {
+  "search_places": {
+   "read_only": true,
+   "required": [
+    "textQuery"
+   ]
+  },
+  "lookup_weather": {
+   "read_only": true,
+   "required": [
+    "location"
+   ]
+  },
+  "compute_routes": {
+   "read_only": true,
+   "required": [
+    "destination",
+    "origin"
+   ]
+  },
+  "search_along_route": {
+   "read_only": true,
+   "required": [
+    "textQuery"
+   ]
+  },
+  "resolve_names": {
+   "read_only": true,
+   "required": [
+    "queries"
+   ]
+  },
+  "resolve_maps_urls": {
+   "read_only": true,
+   "required": [
+    "urls"
+   ]
+  }
+ }
+}

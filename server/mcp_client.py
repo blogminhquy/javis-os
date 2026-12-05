@@ -216,6 +216,14 @@ class McpHttpSession:
             msg = ((obj or {}).get("error") or {}).get("message")
             if msg:
                 return str(msg)[:300]
+            # Some servers answer a refused call with an HTTP error code AND a tool result (Google Maps: 400 with
+            # {"result": {"isError": true, "content": [{"text": "API key not valid..."}]}}): the sentence is in there.
+            res = (obj or {}).get("result")
+            if isinstance(res, dict) and res.get("isError"):
+                msg = " ".join(str(c.get("text") or "") for c in res.get("content") or []
+                               if isinstance(c, dict)).strip()
+                if msg:
+                    return msg[:300]
         except Exception:
             pass
         return (r.text or "").strip()[:300]

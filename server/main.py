@@ -8342,10 +8342,14 @@ async def connect_api_map_refresh(request: Request):
 @app.post("/connect/test")
 async def connect_test(request: Request):
     data = await request.json()
-    res = await mcp_hub.validate_connection(data.get("id"))
+    cid = (data.get("id") or "").strip()
+    res = await mcp_hub.validate_connection(cid)
     # Cập nhật luôn đèn sức khoẻ: không thì test xanh mà chip vẫn đỏ tới vòng quét sau (600s).
+    # A key the real call just turned down stays red: pinging again would only list tools, which some servers do for
+    # anyone (Google Maps), and paint the chip green next to the red Test result.
     try:
-        await connect_health.check_by_id((data.get("id") or "").strip())
+        if not await connect_health.note_key_check(cid, res):
+            await connect_health.check_by_id(cid)
     except Exception as e:
         print(f"[connect test] health: {type(e).__name__}: {e}", file=sys.stderr)
     return res
@@ -8362,7 +8366,16 @@ async def connect_health_all():
 async def connect_health_check(request: Request):
     """Ép check ngay một connection (nút test/refresh trên chip tài khoản)."""
     data = await request.json()
-    rec = await connect_health.check_by_id((data.get("id") or "").strip())
+    cid = (data.get("id") or "").strip()
+    # A person asked (Save and check after a new key, a check after editing): when the card declares a real call
+    # (`validate`), make it. The ping alone lists tools, which some servers do with any key (Google Maps), so a wrong
+    # new key would close the dialog as a success. The 600 s sweep stays on the ping and costs nothing.
+    con = mcp_catalog.get((mcp_store.get_connection(cid) or {}).get("connector_id")) or {}
+    if (con.get("validate") or {}).get("tool"):
+        failed = await connect_health.note_key_check(cid, await mcp_hub.validate_connection(cid))
+        if failed:
+            return {**failed, "ok": False}
+    rec = await connect_health.check_by_id(cid)
     return {"ok": rec.get("ok", False), **rec}
 
 
