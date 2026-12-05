@@ -73,7 +73,7 @@ check("a row's key holds its kind, so a group never collides with a person of th
   /function excKey\(e\) \{ return e\.account_id \+ "\\n" \+ excKind\(e\) \+ "\\n" \+ e\.chat_id; \}/.test(JS));
 check("a group added from the list is saved as a group", /if \(c\.loai === "group"\) row\.chat_type = "group"/.test(ADD));
 check("a group row has no wait field (the wait is a private-chat setting)",
-  /\(grp \? '' : '<label class="cb-nl-f cb-nl-f-cho">/.test(DRAW) && /if \(cho\) cho\.oninput/.test(DRAW));
+  /\(grp \? '' : '<label class="cb-nl-f cb-nl-f-cho">/.test(DRAW) && /if \(waitInput\) waitInput\.oninput/.test(DRAW));
 check("a group row says it is a group", /grp \? window\.t\("cb\.nl_tab_group"\)/.test(DRAW));
 check("raising a group asks its own question (every member gets the level)",
   /confirm\(window\.t\("cb\.xn_ngoai_le_group"/.test(CB) && /MỌI thành viên/.test(VI["cb.xn_ngoai_le_group"]) &&

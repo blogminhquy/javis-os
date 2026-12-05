@@ -1473,8 +1473,8 @@
       list.querySelectorAll(".cb-nl-row").forEach(function (r) {
         var e = excRows[+r.dataset.i];
         r.querySelector(".cb-nl-muc").onchange = function () { e.muc_quyen = this.value; };
-        var cho = r.querySelector(".cb-nl-cho");
-        if (cho) cho.oninput = function () {
+        var waitInput = r.querySelector(".cb-nl-cho");
+        if (waitInput) waitInput.oninput = function () {
           var v = this.value.trim();
           e.cho_giay = v === "" ? null : +v;
         };

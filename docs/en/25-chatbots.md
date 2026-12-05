@@ -349,7 +349,7 @@ When a bot answers strangers at **Read only** but must also do real work for one
 **Exceptions for a whole group** (since 2026-12-05). The search has two tabs, **Person** and **Group**: pick Group to add a group (a family group, a team group) instead of one person. A group shows a group icon in the list, and its saved row says "Group" before the account name.
 
 - **Every member** of the group, including people who join it later, gets the exception's level. So raising a group to Can write or Full power asks its own confirmation that says so, separate from the one for people.
-- A **raised** group is answered even when it is not on the allowed groups, still following when the bot speaks in groups (by default only when called by name or replied to). A **lowered** group is not opened up.
+- A **raised** group is answered even when it is not on the allowed groups, still following when the bot speaks in groups (by default only when called by name or replied to). A **lowered** group does not become an allowed group.
 - Again only that group, on that very account: a private chat with the same id never counts, nor the reverse.
 - Groups have **no wait**: the wait is how long the bot waits for one person to finish typing, a private-chat setting.
 - Switching the bot off in a raised chat (the A.I. switch in the inbox) now holds: the chat goes on the blocked list instead of being let back in by its exception.

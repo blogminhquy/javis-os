@@ -2261,16 +2261,34 @@ def _make_event_fn(bot_id: str):
             cfg = chatbot_store.get_bot(bot_id)
             if not (moi and cfg):
                 return
+            patch = {}
             ds = [str(x) for x in (cfg.get("groups") or [])]
-            if moi in ds or not _khop_nhom(ds, cid):
+            if moi not in ds and _khop_nhom(ds, cid):
+                # Thay id cũ bằng id mới TẠI CHỖ, giữ nguyên thứ tự: chủ đã cho phép đúng nhóm này
+                # rồi, việc Telegram đổi số hiệu của nó không phải là một quyết định mới.
+                patch["groups"] = [moi if (x == cid or x == _dang_khac(cid)) else x for x in ds]
+            exc = _upgraded_exceptions(cfg.get("ngoai_le") or [], cid, moi)
+            if exc is not None:
+                # A group exception (2026-12-05) names the old id too. Same group, same decision the owner already
+                # confirmed, so the risk confirmation is carried over instead of asked again.
+                patch["ngoai_le"] = exc
+                patch["xac_nhan_ngoai_le"] = True
+            if not patch:
                 return
-            # Thay id cũ bằng id mới TẠI CHỖ, giữ nguyên thứ tự: chủ đã cho phép đúng nhóm này
-            # rồi, việc Telegram đổi số hiệu của nó không phải là một quyết định mới.
-            ds = [moi if (x == cid or x == _dang_khac(cid)) else x for x in ds]
-            chatbot_store.update_bot(bot_id, {"groups": ds})
+            chatbot_store.update_bot(bot_id, patch)
             print(f"[chatbot {bot_id}] nhóm {cid} lên siêu nhóm {moi}, đã cập nhật danh sách",
                   file=sys.stderr)
     return _su_kien
+
+
+def _upgraded_exceptions(exceptions: list, old_id: str, new_id: str) -> Optional[list]:
+    """The per-chat exception list with a Telegram group's old id replaced by its supergroup id, in place, or None when
+    no group exception names the old id (in either form, see `_dang_khac`) or one already names the new id."""
+    olds = {old_id, _dang_khac(old_id)} - {""}
+    groups = [e for e in exceptions if isinstance(e, dict) and chatbot_store.exception_kind(e) == "group"]
+    if not any(e.get("chat_id") in olds for e in groups) or any(e.get("chat_id") == new_id for e in groups):
+        return None
+    return [dict(e, chat_id=new_id) if e in groups and e.get("chat_id") in olds else e for e in exceptions]
 
 
 # ============================================================

@@ -498,7 +498,7 @@ Một con bot trả lời người lạ ở mức **Chỉ đọc** mà vẫn ph�
 **Ngoại lệ cho cả nhóm** (từ 05/12/2026). Ô tìm có hai tab, **Người** và **Nhóm**: chọn tab Nhóm để thêm một nhóm (ví dụ nhóm gia đình, nhóm nội bộ) thay vì một người. Nhóm có icon nhóm trong danh sách, và dòng đã thêm ghi chữ "Nhóm" trước tên tài khoản.
 
 - **Mọi thành viên** trong nhóm, kể cả người vào nhóm sau này, dùng được mức của ngoại lệ. Vì vậy nâng một nhóm lên Được ghi hay Toàn quyền có câu hỏi xác nhận riêng, nói rõ điều đó, tách khỏi câu hỏi cho người.
-- Nhóm được **nâng mức** thì bot trả lời được trong nhóm đó dù nhóm chưa nằm trong danh sách được phép, nhưng vẫn theo cách lên tiếng trong nhóm (mặc định chỉ khi được gọi tên hoặc trả lời vào tin của bot). Nhóm bị **hạ mức** thì không được mở thêm.
+- Nhóm được **nâng mức** thì bot trả lời được trong nhóm đó dù nhóm chưa nằm trong danh sách được phép, nhưng vẫn theo cách lên tiếng trong nhóm (mặc định chỉ khi được gọi tên hoặc trả lời vào tin của bot). Nhóm bị **hạ mức** thì không tự thành nhóm được phép.
 - Cũng chỉ đúng nhóm đó, trên đúng tài khoản đó: một cuộc chat riêng trùng mã với nhóm không được tính, và ngược lại.
 - Nhóm **không có giây chờ**: giây chờ là thời gian đợi một người nhắn xong, chỉ có ở cuộc chat riêng.
 - Tắt bot ở một cuộc chat đã nâng mức (công tắc A.I. trong Hộp thư) giờ giữ được: cuộc chat đó vào danh sách chặn, không tự bật lại vì ngoại lệ.
