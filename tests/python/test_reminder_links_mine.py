@@ -119,9 +119,15 @@ else:
     check("the renderer drew the cards", False, res)
 
 # ---- a card drawn again shows the tick the store holds (2026-12-05: ticked, left the chat, came back unticked) ----
+cards_js = (Path(ROOT) / "dashboard" / "mine-cards.js")
+cards_src = cards_js.read_text(encoding="utf-8") if cards_js.exists() else ""
+html_idx = (Path(ROOT) / "dashboard" / "index.html").read_text(encoding="utf-8")
 check("CANARY: the cards ask the store for their real state",
-      'fetch("/my-tasks?brain=" + encodeURIComponent(b))' in render and ".jv-mt:not([data-st])" in render
-      and "mineDone(t, c.getAttribute(\"data-date\"))" in render)
+      'fetch("/my-tasks?brain=" + encodeURIComponent(b))' in cards_src and ".jv-mt:not([data-st])" in cards_src
+      and 'show(c, done(t, c.getAttribute("data-date")))' in cards_src)
+check("a card that lands in the chat loads that code and runs it",
+      ".jv-mt:not([data-st])" in render and 'mineDo("hydrate")' in render and 'mineDo("toggle", mk)' in render
+      and '"theviec": [\n  "/static/mine-cards.js' in html_idx)
 feat.save("brain", {"rev": 0, "projects": [], "agenda_sent": today, "tasks": [
     {"id": "m_run", "title": "Run", "date": "2026-12-01", "repeat": {"unit": "day", "n": 1},
      "habit": {"start": "2026-12-01", "remind": "time", "at": "00:00"}, "done_dates": {}},
@@ -135,12 +141,12 @@ probe2 = r"""
 const R = require(process.argv[1]);
 const ts = JSON.parse(process.argv[2]);
 const by = {}; ts.forEach(t => { by[t.id] = t; });
-const f = R.mineDone || (() => null);
+const f = R.done || (() => null);
 process.stdout.write(JSON.stringify([f(by.m_run, "2026-12-04"), f(by.m_run, "2026-12-05"), f(by.m_pay, "2026-12-09"),
   f(by.m_open, "2026-12-04"), f(undefined, "2026-12-04")]));
 """
 try:
-    out2 = subprocess.run(["node", "-e", probe2, str(Path(ROOT) / "dashboard" / "chat-render.js"), json.dumps(tasks)],
+    out2 = subprocess.run(["node", "-e", probe2, str(cards_js), json.dumps(tasks)],
                           capture_output=True, text=True, timeout=60)
     got = json.loads(out2.stdout or "null")
 except Exception as e:  # node missing: the static check above still ran

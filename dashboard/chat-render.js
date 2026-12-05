@@ -1823,13 +1823,6 @@
     }
   }
   // ---------------------------------------------------------------- wiring (chi khi co DOM)
-  // Is this store item done on the card's day? A repeating habit or task keeps one tick per day in done_dates; a
-  // one-off task is done once for good (status "done"), the same rule the Tasks page draws its boxes by.
-  function mineDone(t, day) {
-    if (!t) return false;
-    if (t.repeat) return !!(t.done_dates && day && t.done_dates[day]);
-    return t.status === "done";
-  }
   if (typeof document !== "undefined") {
     // Gan o TRONG khoi nay: file con duoc require duoi node de test ham thuan, ma duoi node
     // khong co `window` - gan o ngoai la module nem ngay luc nap.
@@ -1919,66 +1912,13 @@
       var li = cb.closest("li"); if (li) li.classList.toggle("task-done", cb.checked);
       try { wys.dispatchEvent(new CustomEvent("jv-task-toggle", { bubbles: true })); } catch (err) {}
     });
-    // The tick box of a task card: POST /my-tasks/check (or /uncheck when it is ticked already), the same calls as the
-    // Tasks page, then the box shows the new state. Pressed twice quickly is harmless: the second press waits.
-    function toggleMine(btn) {
-      var card = btn.closest(".jv-mt");
-      if (!card || btn.getAttribute("aria-busy") === "true") return;
-      var on = btn.getAttribute("aria-checked") === "true";
-      var brain = card.getAttribute("data-brain") || "brain";
-      try { brain = decodeURIComponent(brain); } catch (err) {}
-      btn.setAttribute("aria-busy", "true");
-      card.setAttribute("data-st", "1");
-      var fail = function () { btn.removeAttribute("aria-busy"); btn.title = tw("crender.mine_done_fail"); };
-      fetch(on ? "/my-tasks/uncheck" : "/my-tasks/check", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brain: brain, id: card.getAttribute("data-id"), date: card.getAttribute("data-date") }) })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return r.ok && j && j.ok; }); })
-        .then(function (ok) {
-          if (!ok) return fail();
-          btn.removeAttribute("aria-busy");
-          btn.setAttribute("aria-checked", on ? "false" : "true");
-          card.classList.toggle("on", !on);
-          var lb = tw(on ? "crender.mine_check" : "crender.mine_uncheck");
-          btn.title = lb; btn.setAttribute("aria-label", lb);
-        }, fail);
-    }
-    // A card is drawn from the reminder's text, which knows nothing of ticks made since (here or on the Tasks page),
-    // so every card starts unticked. Once cards land, ask the store once per brain and show the real state.
-    var mtTimer = null;
-    function hydrateMine() {
-      mtTimer = null;
-      var cards = document.querySelectorAll(".jv-mt:not([data-st])");
-      if (!cards.length) return;
-      var by = {};
-      Array.prototype.forEach.call(cards, function (c) {
-        c.setAttribute("data-st", "1");
-        var b = c.getAttribute("data-brain") || "brain";
-        try { b = decodeURIComponent(b); } catch (err) {}
-        (by[b] = by[b] || []).push(c);
-      });
-      Object.keys(by).forEach(function (b) {
-        fetch("/my-tasks?brain=" + encodeURIComponent(b)).then(function (r) { return r.json(); }).then(function (j) {
-          var m = {};
-          ((j && j.tasks) || []).forEach(function (t) { if (t && t.id) m[t.id] = t; });
-          by[b].forEach(function (c) {
-            var t = m[c.getAttribute("data-id")];
-            if (!t) return;
-            var on = mineDone(t, c.getAttribute("data-date"));
-            c.classList.toggle("on", on);
-            var btn = c.querySelector(".jv-mt-ck");
-            if (!btn) return;
-            btn.setAttribute("aria-checked", on ? "true" : "false");
-            var lb = tw(on ? "crender.mine_uncheck" : "crender.mine_check");
-            btn.title = lb; btn.setAttribute("aria-label", lb);
-          });
-        }).catch(function () { by[b].forEach(function (c) { c.removeAttribute("data-st"); }); });
-      });
-    }
-    if (typeof MutationObserver !== "undefined") {
-      new MutationObserver(function () {
-        if (!mtTimer && document.querySelector(".jv-mt:not([data-st])")) mtTimer = setTimeout(hydrateMine, 120);
-      }).observe(document.documentElement, { childList: true, subtree: true });
-    }
+    // What a card's tick box does, and its real state, live in mine-cards.js (lazy group "theviec").
+    function mineDo(f, x) { if (window.JavisNapCham) window.JavisNapCham.goi("theviec", function () { window.JavisMineCards[f](x); }); }
+    // A card drawn again (another page and back, a reload) must show the tick the store holds, not an empty box.
+    var mtWait = 0;
+    if (typeof MutationObserver !== "undefined") new MutationObserver(function () {
+      if (!mtWait && document.querySelector(".jv-mt:not([data-st])")) mtWait = setTimeout(function () { mtWait = 0; mineDo("hydrate"); }, 120);
+    }).observe(document.documentElement, { childList: true, subtree: true });
     document.addEventListener("click", function (e) {
       // Link toi mot cong su (#cs=...): mo trang Cong su dung tro ly / quy trinh, va dung cuoc
       // hoi thoai da chay viec do. Bat TRUOC cac nhanh khac vi no khong phai link vault.
@@ -2010,7 +1950,7 @@
       var mk = e.target.closest ? e.target.closest(".jv-mt-ck") : null;
       if (mk) {
         e.preventDefault();
-        toggleMine(mk);
+        mineDo("toggle", mk);
         return;
       }
       // Wikilink [[..]]: bam la DI CHUYEN toi note dich - chay CA trong ban render dang sua (ne-wys/.jvfe-modal),
@@ -2128,6 +2068,6 @@
       // Xuat them de test chay THAT chuoi du phong cua anh (xem ungVienAnh / imgGone).
       ungVienAnh: ungVienAnh, ghepDuong: ghepDuong, imgGone: imgGone,
       lightboxPinchStep: lightboxPinchStep, lightboxClampPan: lightboxClampPan,
-      lightboxGalleryStep: lightboxGalleryStep, lightboxSwipe: lightboxSwipe, lightboxFileName: _lbTenTep, mineDone: mineDone };
+      lightboxGalleryStep: lightboxGalleryStep, lightboxSwipe: lightboxSwipe, lightboxFileName: _lbTenTep };
   }
 })();
