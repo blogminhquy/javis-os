@@ -6149,21 +6149,27 @@
   // Chọn ảnh nhóm xong: thu nhỏ, tải lên (agent-avatar.js) rồi gắn vào nhóm. Lỗi báo ngay dưới nút.
   function uploadTeamAvatar(inp) {
     var f = inp.files && inp.files[0];
-    var box = inp.closest(".tm-ava-set");
-    var msg = box && box.querySelector(".aa-upload-msg");
-    var btn = box && box.querySelector("[data-aa-upload]");
     inp.value = "";
     if (!f || !window.JavisAvatar) return;
+    // Looked up at each step, not kept: a team event redraws the settings form while the frame dialog is open, and a
+    // kept node would be a detached one, so "Uploading..." or an error would show nowhere.
+    var el = function (sel) { var box = document.querySelector(".tm-ava-set"); return box && box.querySelector(sel); };
+    var say = function (text, bad) {
+      var msg = el(".aa-upload-msg");
+      if (msg) { msg.textContent = text; msg.classList.toggle("loi", !!bad); }
+    };
+    var btn = el("[data-aa-upload]");
     if (btn) btn.disabled = true;
-    if (msg) { msg.textContent = ""; msg.classList.remove("loi"); }
-    window.JavisAvatar.uploadImage(f, function () { if (msg) msg.textContent = tw("ws.avatar_uploading"); }).then(function (name) {
+    say("");
+    window.JavisAvatar.uploadImage(f, function () { say(tw("ws.avatar_uploading")); }).then(function (name) {
       return call("PATCH", teamUrl(), { avatar_image: name }).then(function (r) { act(r, drawAll); });
     }).catch(function (err) {
-      if (btn) btn.disabled = false;
+      var b = el("[data-aa-upload]");
+      if (b) b.disabled = false;
       // Cancel in the frame dialog: nothing happened, so nothing to say.
-      if (window.JavisAvatar.isCancel && window.JavisAvatar.isCancel(err)) { if (msg) msg.textContent = ""; return; }
-      if (msg) { msg.textContent = (err && err.message && err.message !== "decode" && err.message !== "encode") ? err.message
-        : tw("ws.avatar_upload_fail"); msg.classList.add("loi"); }
+      if (window.JavisAvatar.isCancel && window.JavisAvatar.isCancel(err)) { say(""); return; }
+      say((err && err.message && err.message !== "decode" && err.message !== "encode") ? err.message
+        : tw("ws.avatar_upload_fail"), true);
     });
   }
 

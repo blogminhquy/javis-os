@@ -108,5 +108,9 @@ def save_full(name: str, data: bytes) -> bool:
     if not ext:
         return False
     if full_path(name) is None:
-        _write_atomic(FULL_DIR / (name.split(".", 1)[0] + "." + ext), data)
+        try:
+            _write_atomic(FULL_DIR / (name.split(".", 1)[0] + "." + ext), data)
+        except OSError:
+            # A full disk or a quota that held the small avatar: the avatar is saved, only the large view is missing.
+            return False
     return True

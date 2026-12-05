@@ -26,6 +26,7 @@ const NAME = 'a'.repeat(20) + '.webp';
 function load(opts) {
   const o = opts || {};
   const appends = [], opens = [], probes = [], canvases = [], dialogs = [], lazyCalls = [];
+  const docH = {}, winH = {}, hist = [];
   class FakeImage {
     set src(v) {
       this._src = v;
@@ -37,19 +38,20 @@ function load(opts) {
     get src() { return this._src; }
   }
   const ctx = {
-    window: { addEventListener() {}, removeEventListener() {}, t: (k) => k,
+    history: { pushState: () => hist.push('push'), back: () => hist.push('back') },
+    window: { addEventListener: (t, fn) => { winH[t] = fn; }, removeEventListener: (t) => { delete winH[t]; }, t: (k) => k,
       JavisPet: { shapes: () => ({ circle: 1 }), palettes: () => ({ jade: 1 }), previewSvg: () => '<svg><ellipse/></svg>',
         toneOf: () => ['#112233'] },
       JavisLightbox: { open: (...a) => opens.push(a) },
       // The lazy group "avatarupload" is already loaded: goi() calls at once, as nap-cham.js does then.
       JavisNapCham: { cho: () => Promise.resolve(true), goi: (g, fn) => (lazyCalls.push(g), Promise.resolve(fn())) } },
-    document: { addEventListener() {}, activeElement: null,
+    document: { addEventListener: (t, fn) => { docH[t] = fn; }, removeEventListener: (t) => { delete docH[t]; }, activeElement: null,
       body: { appendChild() {}, classList: { add() {}, remove() {} } },
       createElement: (tag) => {
         if (tag === 'div') {
           // The frame dialog: a stage 300px wide and a range input, enough to drive its handlers.
           const on = (store) => (type, fn) => { store[type] = fn; };
-          const stage = { clientWidth: 300, h: {}, insertBefore() {}, firstChild: null, focus() {}, setPointerCapture() {},
+          const stage = { clientWidth: 300, h: {}, insertBefore() {}, firstChild: null, focus() { ctx.document.activeElement = stage; }, setPointerCapture() {},
             getBoundingClientRect: () => ({ left: 0, top: 0 }) };
           stage.addEventListener = on(stage.h);
           const range = { value: '1', h: {} };
@@ -57,7 +59,10 @@ function load(opts) {
           const box = { h: {}, removed: false, setAttribute() {}, remove() { box.removed = true; }, stage, range,
             querySelector: (sel) => sel === '.aa-crop-stage' ? stage : range,
             press: (act) => box.h.click({ target: { closest: () => ({ getAttribute: () => act }) } }),
-            key: (key, target) => box.h.keydown({ key, target: target || stage, preventDefault() {} }) };
+            key: (key, target, shiftKey) => docH.keydown({ key, target: target || stage, shiftKey: !!shiftKey,
+              preventDefault() {}, stopPropagation() { box.stopped = (box.stopped || 0) + 1; } }),
+            buttons: [{ focus() { ctx.document.activeElement = box.buttons[0]; } }, { focus() { ctx.document.activeElement = box.buttons[1]; } }],
+            querySelectorAll: () => box.buttons };
           box.addEventListener = on(box.h);
           dialogs.push(box);
           if (o.onDialog) setTimeout(() => o.onDialog(box), 0);
@@ -80,7 +85,7 @@ function load(opts) {
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
   vm.runInContext(UP, ctx);
-  return { A: ctx.window.JavisAvatar, U: ctx.window.JavisAvatarUpload, appends, opens, probes, canvases, dialogs, lazyCalls };
+  return { A: ctx.window.JavisAvatar, U: ctx.window.JavisAvatarUpload, appends, opens, probes, canvases, dialogs, lazyCalls, docH, winH, hist, doc: ctx.document };
 }
 const keepAtOnce = { onDialog: (b) => b.press('ok') };
 
@@ -130,6 +135,35 @@ const keepAtOnce = { onDialog: (b) => b.press('ok') };
     assert(env.A.isCancel(err), how + ' rejects "cancel"');
     assert.equal(env.appends.length, 0, how + ': nothing is uploaded');
   }
+
+  // Esc is heard on the document (a click on the title moves focus off the dialog) and stops there, so the editor
+  // behind does not close too; the listeners go with the dialog.
+  env = load({ onDialog: (b) => b.key('Escape', { notTheStage: 1 }) });
+  await env.A.uploadImage({}).catch(() => {});
+  assert.equal(env.dialogs[0].stopped, 1, 'Esc stops at the dialog');
+  assert(!env.docH.keydown && !env.winH.popstate, 'the key and Back listeners are removed on close');
+  // Phone Back closes the dialog (a history step was pushed for it) and leaves the page where it was.
+  env = load({ onDialog: () => env.winH.popstate() });
+  let backErr = null;
+  await env.A.uploadImage({}).catch((e) => { backErr = e; });
+  assert(env.A.isCancel(backErr), 'Back cancels the dialog');
+  assert.deepEqual(env.hist, ['push'], 'Back used the step itself: nothing more is popped');
+  env = load(keepAtOnce);
+  await env.A.uploadImage({});
+  assert.deepEqual(env.hist, ['push', 'back'], 'closed with a button: the step pushed for Back is taken out again');
+  // Tab stays inside the dialog: stage, then its buttons, round again; Shift+Tab goes the other way.
+  const seen = [];
+  env = load({ onDialog: (b) => {
+    const at = () => (env.doc.activeElement === b.stage ? 'stage' : b.buttons.indexOf(env.doc.activeElement));
+    b.key('Tab'); seen.push(at());
+    b.key('Tab'); seen.push(at());
+    b.key('Tab'); seen.push(at());
+    b.key('Tab'); seen.push(at());
+    b.key('Tab', b.stage, true); seen.push(at());
+    b.press('cancel');
+  } });
+  await env.A.uploadImage({}).catch(() => {});
+  assert.deepEqual(seen, [0, 1, 'stage', 0, 'stage'], 'Tab cycles inside the dialog');
 
   // ---- 1. Upload sends the square and the whole picture
   env = load(Object.assign({ w: 3000, h: 4000 }, keepAtOnce));
@@ -191,7 +225,8 @@ const keepAtOnce = { onDialog: (b) => b.press('ok') };
   assert(/hasAttribute\("data-aa-zoom"\)[\s\S]{0,200}JavisAvatar\.zoom\(S\.team\.avatar_image, S\.team\.name\)/.test(teams));
   assert(/onPick\(await uploadImage\(f, \(\) => \{ if \(msg\) msg\.textContent = t\("ws\.avatar_uploading"\); \}\)\)/.test(SRC));
   assert(/if \(isCancel\(e\)\) \{ if \(msg\) msg\.textContent = ""; return; \}/.test(SRC), 'agent: cancel says nothing');
-  assert(/JavisAvatar\.isCancel\(err\)\) \{ if \(msg\) msg\.textContent = ""; return; \}/.test(teams), 'team: cancel says nothing');
+  assert(/JavisAvatar\.isCancel\(err\)\) \{ say\(""\); return; \}/.test(teams), 'team: cancel says nothing');
+  assert(/var el = function \(sel\) \{ var box = document\.querySelector\("\.tm-ava-set"\)/.test(teams), 'team: the status line is looked up again after a redraw');
   const pet = read('dashboard/pet.js');
   assert(/A\.isCancel && A\.isCancel\(err\)\) \{ bao\("", false\); return; \}/.test(pet), 'mascot: cancel says nothing');
   assert(/A\.uploadImage\(f, function \(\) \{ bao\(t\("ws\.avatar_uploading"/.test(pet));

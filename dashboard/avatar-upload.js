@@ -100,7 +100,7 @@
       box.setAttribute("aria-modal", "true");
       box.setAttribute("aria-label", t("ws.crop_title"));
       box.innerHTML =
-        '<div class="aa-crop-card">' +
+        '<div class="aa-crop-card" tabindex="-1">' +
           '<div class="aa-crop-title">' + esc(t("ws.crop_title")) + '</div>' +
           '<div class="aa-crop-stage" tabindex="0" aria-label="' + esc(t("ws.crop_hint")) + '"><span class="aa-crop-ring"></span></div>' +
           '<p class="aa-crop-hint">' + esc(t("ws.crop_hint")) + '</p>' +
@@ -183,8 +183,14 @@
       range.addEventListener("input", () => zoomTo(Number(range.value)));
       const back = document.activeElement;
       const onResize = () => draw();
+      // Phone Back closes the dialog instead of leaving the page (same as the picture viewer, chat-render.js).
+      let stepped = false;
+      const onBack = () => { stepped = false; close(null); };
       function close(result) {
         window.removeEventListener("resize", onResize);
+        window.removeEventListener("popstate", onBack);
+        document.removeEventListener("keydown", onKey, true);
+        if (stepped) { stepped = false; try { history.back(); } catch (x) {} }
         box.remove();
         document.body.classList.remove("aa-crop-open");
         try { if (back && back.focus) back.focus(); } catch (x) {}
@@ -204,8 +210,20 @@
         else if (a === "ok") keep();
         else close(null);
       });
-      box.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") { e.preventDefault(); close(null); return; }
+      // On the document, not the dialog: a click on the title moves focus to the page, and Esc must still cancel.
+      // Tab stays inside the dialog, so the form behind it cannot be reached.
+      function onKey(e) {
+        // Stopped here so a page behind (the assistant editor) does not close on the same key.
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(null); return; }
+        if (e.key === "Tab") {
+          e.stopPropagation();
+          const all = [stageEl].concat(Array.from(box.querySelectorAll("button, input")));
+          const i = all.indexOf(document.activeElement);
+          const next = e.shiftKey ? (i <= 0 ? all.length - 1 : i - 1) : (i < 0 || i === all.length - 1 ? 0 : i + 1);
+          e.preventDefault();
+          all[next].focus();
+          return;
+        }
         if (e.target === range) return;
         const step = e.shiftKey ? 40 : 10;
         const moves = {ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step]};
@@ -213,8 +231,11 @@
         else if (e.target === stageEl && (e.key === "+" || e.key === "=")) { e.preventDefault(); zoomTo(st.z * 1.25); }
         else if (e.target === stageEl && e.key === "-") { e.preventDefault(); zoomTo(st.z / 1.25); }
         else if (e.target === stageEl && e.key === "Enter") { e.preventDefault(); keep(); }
-      });
+      }
+      document.addEventListener("keydown", onKey, true);
       window.addEventListener("resize", onResize);
+      try { history.pushState({aacrop: 1}, ""); stepped = true; } catch (x) {}
+      window.addEventListener("popstate", onBack);
       document.body.appendChild(box);
       document.body.classList.add("aa-crop-open");
       draw();

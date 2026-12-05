@@ -110,6 +110,21 @@ for label, data in (("an SVG copy", b"<svg onload=alert(1)>"),
     jj = r.json()
     check(label + " never fails the avatar upload, it is only dropped", r.status_code == 200 and jj.get("ok")
           and jj.get("full") is False and c.get("/avatars/full/" + jj["image"]).status_code == 404, jj)
+_real_write = avatar_upload._write_atomic
+def _disk_full(dest, data):
+    if os.path.basename(os.path.dirname(str(dest))) == "full":
+        raise OSError(28, "No space left on device")
+    return _real_write(dest, data)
+avatar_upload._write_atomic = _disk_full
+try:
+    r = c.post("/avatars/upload", files={"file": ("avatar.webp", io.BytesIO(SMALL + b"disk"), "image/webp"),
+                                         "full": ("full.webp", io.BytesIO(NEW_BIG + b"disk"), "image/webp")})
+    jd = r.json() if r.status_code == 200 else {}
+    check("CANARY: a disk that cannot hold the large copy still saves the avatar (full=false)",
+          r.status_code == 200 and jd.get("ok") and jd.get("full") is False
+          and c.get("/avatars/" + jd.get("image", "x")).status_code == 200, (r.status_code, r.text[:200]))
+finally:
+    avatar_upload._write_atomic = _real_write
 check("a strange name reads 404 at the full route", c.get("/avatars/full/settings.json").status_code == 404
       and c.get("/avatars/full/" + "f" * 20 + ".png").status_code == 404)
 
