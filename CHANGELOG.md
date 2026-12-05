@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.700.0] - 2026-12-06
+### Thêm mới
+- **Chọn khung khi tải ảnh đại diện.** Chọn ảnh xong, một khung hiện ra để kéo dời ảnh và phóng to, thu nhỏ (thanh trượt, nút - và +, con lăn chuột, chụm hai ngón). Phần trong vòng tròn là ảnh đại diện. Áp dụng cho trợ lý, Team và linh vật.
+- **Bấm vào ảnh đại diện để xem ảnh gốc.** Ở phần cài đặt trợ lý và Team, bấm vào ảnh tự tải lên là mở cả tấm ảnh, không bị cắt, phóng to và tải về được. Javis giữ bản lớn tối đa 2048px, đã bỏ thông tin vị trí chụp. Ảnh tải lên từ trước chỉ còn bản nhỏ: tải lại một lần để xem được ảnh gốc.
+
 ## [0.699.0] - 2026-12-05
 ### Thêm mới
 - **Ngoại lệ theo cuộc chat chọn được cả nhóm.** Ô tìm có hai tab Người và Nhóm. Nhóm được cho mức quyền riêng như một người, và nâng mức một nhóm thì bot trả lời được trong nhóm đó (vẫn theo cách lên tiếng trong nhóm).
