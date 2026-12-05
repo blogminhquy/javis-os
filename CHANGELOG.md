@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.698.1] - 2026-12-05
+### Sửa lỗi
+- **Thẻ việc trong khung chat giữ đúng dấu tick.** Trước đây tick xong, sang trang khác rồi quay lại thì thẻ hiện như chưa làm, dù việc đã được lưu là xong. Giờ thẻ đọc trạng thái thật từ Nhiệm vụ, kể cả việc tick trên trang Nhiệm vụ.
+- **Tên việc trên thẻ không còn màu xanh như link thường**, giống dòng việc trên trang Nhiệm vụ.
+
 ## [0.698.0] - 2026-12-05
 ### Cải thiện
 - **Trang Trình duyệt rộng hơn.** Bỏ dòng tiêu đề trang ở trên cùng, phần đó dành cho trang web. Trên điện thoại, ô địa chỉ cũng rộng ra vì nút chìa khoá chỉ hiện khi đang mở một trang web.
