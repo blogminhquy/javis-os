@@ -141,6 +141,18 @@ def test_real_browser_end_to_end(tmp_path):
                     break
                 await asyncio.sleep(0.1)
             assert popup is not None and popup.public()["own"] is False and tab.public()["own"] is True
+
+            # New tab: its very first nav already says `own`, so the dashboard's start page never hides in between
+            # (which would drop what the user is typing).
+            while not viewer.outbox.empty():
+                viewer.outbox.get_nowait()
+            await panel.handle(viewer, {"type": "tab_new"})
+            nav = None
+            for _ in range(40):
+                nav = await _next(viewer, "nav")
+                if nav["tab"] not in (tab.id, popup.id):
+                    break
+            assert nav["tab"] not in (tab.id, popup.id) and nav["own"] is True
         finally:
             await panel.stop("manual", save_back=False)
         assert panel._run is None and not profile.exists()

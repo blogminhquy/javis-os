@@ -436,6 +436,7 @@ class BrowserPanel:
         self._relogin: dict = {}       # site -> login id the owner is signing in again for (Cookies page button)
         self._seq_tab = 0
         self._waking = 0               # sleeping tabs being loaded: their slot is already counted
+        self._opening = 0              # Javis's own Target.createTarget calls still waiting for their answer
         self._nav_tasks: set = set()   # Page.navigate calls in flight (_navigate_call)
 
     # ---------------- status ----------------
@@ -820,7 +821,11 @@ class BrowserPanel:
         run = self._run
         if run is None:
             return None
-        res = await run.conn.call("Target.createTarget", {"url": url, "browserContextId": run.context})
+        self._opening += 1
+        try:
+            res = await run.conn.call("Target.createTarget", {"url": url, "browserContextId": run.context})
+        finally:
+            self._opening -= 1
         tid = res["targetId"]
         tab = self._tabs.get(tid)
         if tab is None:
@@ -882,7 +887,7 @@ class BrowserPanel:
     def _nav_msg(self, tab: Tab) -> dict:
         return {"type": "nav", "tab": tab.id, "url": tab.url, "title": tab.title, "loading": tab.loading,
                 "can_back": tab.can_back, "can_forward": tab.can_forward, "crashed": tab.crashed,
-                "secure": tab.url.startswith("https://")}
+                "secure": tab.url.startswith("https://"), "own": tab.own}
 
     def _site(self, tab: Optional[Tab]) -> str:
         if tab is None:
@@ -1033,7 +1038,10 @@ class BrowserPanel:
                 return
             tab = self._tabs.get(tid)
             if tab is None:
-                tab = Tab(id=tid, url=info.get("url") or "about:blank", title=info.get("title") or "")
+                # Javis's own new tab attaches before Target.createTarget answers, and its first nav must already
+                # say `own`, or the dashboard's start page blinks. A page's window.open names its opener.
+                tab = Tab(id=tid, url=info.get("url") or "about:blank", title=info.get("title") or "",
+                          own=bool(self._opening or self._waking) and not info.get("openerId"))
                 self._tabs[tid] = tab
             tab.session = sid
             self._sessions[sid] = tid

@@ -72,14 +72,15 @@ check("http stays visible", B.displayUrl("http://127.0.0.1:8791/") === "http://1
 check("blank shows nothing", B.displayUrl("about:blank") === "" && B.hostOf("https://a.vn:8080/x") === "a.vn");
 
 // ---- start page: an address box in the middle of a blank tab (owner, 2026-12-05)
-const H = (o) => B.showsHome(Object.assign({ state: "live", active: "t1", own: true, nav: { url: "about:blank" }, going: false }, o));
-check("a blank tab shows the start page", H({}) && H({ nav: { url: "" } }));
-check("it stays up while the blank page itself loads", H({ nav: { url: "about:blank", loading: true } }));
-check("a page with an address hides it", !H({ nav: { url: "https://shopee.vn/" } }));
+const nv = (o) => Object.assign({ tab: "t1", url: "about:blank", own: true }, o);
+const H = (o) => B.showsHome(Object.assign({ state: "live", active: "t1", nav: nv(), going: false }, o));
+check("a blank tab shows the start page", H({}) && H({ nav: nv({ url: "" }) }));
+check("it stays up while the blank page itself loads", H({ nav: nv({ loading: true }) }));
+check("a page with an address hides it", !H({ nav: nv({ url: "https://shopee.vn/" }) }));
 check("an address sent from this tab hides it until an answer", !H({ going: true }));
 check("not before the browser is up, nor over a crashed tab", !H({ state: "connecting" }) && !H({ state: "off" })
-  && !H({ active: "" }) && !H({ nav: { url: "about:blank", crashed: true } }));
-check("a blank window a page opened is never covered (it may hold a receipt the page wrote)", !H({ own: false }));
+  && !H({ active: "" }) && !H({ nav: nv({ crashed: true }) }));
+check("a blank window a page opened is never covered (it may hold a receipt the page wrote)", !H({ nav: nv({ own: false }) }));
 const A = B.homeAnswer;
 check("a page answering spends the typed text", A(false, { url: "https://a.vn/" }, false) === "page"
   && A(true, { url: "https://a.vn/", loading: true }, true) === "page");
@@ -100,9 +101,18 @@ check("each tab keeps its own typed text: another tab's address never carries ov
 check("taking the box selects its text, so typing replaces it", /S\.homeIn\.select\(\);/.test(bp));
 check("a refused address brings it back, an error after the load began does not",
   /if \(pend && !pend\.saw\) \{ delete S\.homeGo\[S\.active\]; drawFx\(\); \}/.test(bp));
-check("the key button types into the start page's box while it shows", /if \(homeShown\(\)\) \{ focusHome\(\); break; \}/.test(bp));
-check("the server marks the tabs Javis opened", /"own": self\.own/.test(R("server/browser_panel.py"))
-  && /tab\.own = True/.test(R("server/browser_panel.py")) && /live\.own = True/.test(R("server/browser_panel.py")));
+check("the key button types into the start page's box while it shows", /if \(!S\.home\.hidden\) \{ focusHome\(\); break; \}/.test(bp));
+check("until the active tab's nav comes, the start page stays as it is", /\(S\.nav \|\| \{\}\)\.tab !== S\.active\) return;/.test(bp));
+check("New tab on a start page: the box empties and takes the keys now, and they belong to the new tab",
+  /S\.homeAsk = S\.active \|\| NEXT;\s*if \(!S\.home\.hidden\) \{ S\.homeTab = NEXT; S\.homeIn\.value = ""; focusHome\(\); \}/.test(bp)
+  && /else if \(S\.active !== S\.homeAsk\) \{\s*S\.homeTab = S\.active; S\.homeText\[S\.active\] = S\.homeIn\.value;/.test(bp));
+check("Go before the new tab is here waits for it, never opens in the old tab",
+  /if \(S\.homeTab === NEXT\) \{ S\.homeSubmit = !!v; return; \}/.test(bp) && /setTimeout\(submitHome, 0\)/.test(bp));
+check("a box already being typed in keeps its caret and text", /if \(document\.activeElement === S\.homeIn\) return true;/.test(bp));
+const sv = R("server/browser_panel.py");
+check("the server marks the tabs Javis opened, in the tab list and in every nav",
+  /"own": self\.own/.test(sv) && /"own": tab\.own\}/.test(sv) && /tab\.own = True/.test(sv) && /live\.own = True/.test(sv)
+  && /own=bool\(self\._opening or self\._waking\) and not info\.get\("openerId"\)/.test(sv));
 check("a blank tab is called New tab, not about:blank", /t\.title !== "about:blank" && t\.title\) \|\| hostOf\(t\.url\) \|\| tw\("brw\.new_tab"\)/.test(bp));
 check("a hidden part stays hidden whatever display it sets (the key on a blank tab)", /\.brw \[hidden\] \{ display: none !important; \}/.test(D("browser-panel.css")));
 check("its text is 17px, so a phone does not zoom in", /\.bw-home-box input \{[^}]*font-size: 17px/.test(D("browser-panel.css")));

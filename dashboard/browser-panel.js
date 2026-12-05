@@ -101,12 +101,13 @@
     return m ? m[1] : "";
   }
 
-  /** The start page (an address box in the middle) covers a blank tab Javis opened (`own`: New tab, the first tab),
-   *  until an address typed for that tab is on its way (`going`): from then on the page picture shows, with its load
-   *  bar. A blank window a page opened is never covered: the page may have written into it (a receipt, a print). */
+  /** The start page (an address box in the middle) covers a blank tab Javis opened (the nav's `own`: New tab, the
+   *  first tab), until an address typed for that tab is on its way (`going`): from then on the page picture shows,
+   *  with its load bar. A blank window a page opened is never covered: the page may have written into it (a receipt,
+   *  a print preview). */
   function showsHome(st) {
     var n = st.nav || {}, u = n.url || "";
-    return st.state === "live" && !!st.active && !!st.own && !n.crashed && (!u || u === "about:blank") && !st.going;
+    return st.state === "live" && !!st.active && !!n.own && !n.crashed && (!u || u === "about:blank") && !st.going;
   }
 
   /** What a nav message of a tab says about the address sent from it. "page": a page answered, so the typed text is
@@ -184,7 +185,8 @@
       dialog: null, pop: "", popData: null, dlNew: false, editable: false,
       homeGo: {},                   // tab id -> {saw}: an address sent from that tab, and whether it began loading
       homeText: {}, homeTab: "",    // what was typed on each tab's start page, and the tab the box now holds
-      homeAsk: false,               // New tab was pressed: the start page's box takes the keyboard when it shows
+      homeAsk: "",                  // New tab was pressed on this tab: the new tab's start page takes the keyboard
+      homeSubmit: false,            // Go was pressed while New tab was on its way: it goes once the tab is here
       toastTimer: 0, buf: SENT, composing: false, hintShown: false,
       cleanup: [],
     };
@@ -280,27 +282,36 @@
       '<button type="submit" class="bw-home-go" title="' + esc(tw("brw.home_go")) + '" aria-label="' + esc(tw("brw.home_go")) +
       '">' + ic("arrow-right") + "</button></div></form></div>";
   }
+  var NEXT = "+";     // S.homeTab while New tab is on its way: what is typed meanwhile belongs to the coming tab
   function homeShown() {
-    if (!S) return false;
-    var t = S.tabs.filter(function (x) { return x.id === S.active; })[0];
-    return showsHome({ state: S.state, active: S.active, nav: S.nav, own: !!(t && t.own), going: !!S.homeGo[S.active] });
+    return !!S && showsHome({ state: S.state, active: S.active, nav: S.nav, going: !!S.homeGo[S.active] });
   }
   function drawHome() {
     if (!S || !S.home) return;
-    var on = homeShown();
-    // One box, but each tab keeps its own text: another tab's address never carries over into this one.
-    if (on && S.homeTab !== S.active) { S.homeTab = S.active; S.homeIn.value = S.homeText[S.active] || ""; }
-    if (S.home.hidden === !on) return;
+    // The tab list can name a new active tab before its nav comes: until then the start page stays as it is.
+    if (S.state === "live" && (S.nav || {}).tab !== S.active) return;
+    var on = homeShown(), ask = on && !!S.homeAsk && S.homeAsk !== S.active;
+    // One box, but each tab keeps its own text: another tab's address never carries over into this one. What was
+    // typed while New tab was on its way belongs to the new tab.
+    if (on && S.homeTab !== S.active) {
+      if (S.homeTab !== NEXT) { S.homeTab = S.active; S.homeIn.value = S.homeText[S.active] || ""; }
+      else if (S.active !== S.homeAsk) {
+        S.homeTab = S.active; S.homeText[S.active] = S.homeIn.value;
+        if (S.homeSubmit) { S.homeSubmit = false; setTimeout(submitHome, 0); }   // Go was pressed before it came
+      }
+    }
+    if (ask) S.homeAsk = "";
+    if (S.home.hidden === !on && !ask) return;
     S.home.hidden = !on;
     var ae = document.activeElement;
     if (!on) { if (ae === S.homeIn) S.homeIn.blur(); return; }
     // On a computer the box takes the keyboard at once, as a new tab does; on a phone that would push the keyboard up
     // on every visit, so it waits for a tap (or for New tab, which asks for it).
-    if (S.homeAsk || (!S.phone && !S.pop && (!ae || ae === document.body || ae === S.sink || ae === S.canvas))) focusHome();
-    S.homeAsk = false;
+    if (ask || (!S.phone && !S.pop && (!ae || ae === document.body || ae === S.sink || ae === S.canvas))) focusHome();
   }
   function focusHome() {
     if (!S || !S.homeIn || S.home.hidden) return false;
+    if (document.activeElement === S.homeIn) return true;    // already typing there: the caret and text stay
     try { S.homeIn.focus({ preventScroll: true }); } catch (e) { S.homeIn.focus(); }
     S.homeIn.select();      // as in an address bar, typing replaces what is there
     return true;
@@ -310,6 +321,15 @@
     var ids = {};
     S.tabs.forEach(function (t) { ids[t.id] = 1; });
     [S.homeGo, S.homeText].forEach(function (o) { Object.keys(o).forEach(function (k) { if (!ids[k]) delete o[k]; }); });
+  }
+  function submitHome() {
+    if (!S || !S.homeIn) return;
+    var v = S.homeIn.value.trim();
+    // Before the new tab is here the server would open the address in the tab New tab was pressed on: it waits.
+    if (S.homeTab === NEXT) { S.homeSubmit = !!v; return; }
+    if (!v || !go(v)) return;
+    S.homeIn.blur();
+    if (!S.phone) focusSink();
   }
   /** An address typed in either box: hide the start page for this tab until the browser has an answer. */
   function go(v) {
@@ -399,7 +419,7 @@
     if (!S) return;
     drawHome();
     var h = "";
-    var n = S.nav || {}, home = homeShown();
+    var n = S.nav || {}, home = !S.home.hidden;
     if (live() && n.loading && !home) h += '<div class="bw-loadbar"></div>';
     if (S.state === "connecting" || (live() && !S.everFrame && !n.crashed && !home)) {
       h += '<div class="bw-empty"><div class="bw-big">' + ic("loader-circle", { cls: "bw-spin" }) + "</div><b>" +
@@ -821,7 +841,7 @@
   function onMessage(m) {
     switch (m.type) {
       case "hello":
-        S.state = "live"; S.err = null; S.off = ""; S.homeGo = {};
+        S.state = "live"; S.err = null; S.off = ""; S.homeGo = {}; S.homeAsk = "";
         S.tabs = m.tabs || []; S.active = m.active || ""; S.maxTabs = m.max_tabs || 6; S.idleMin = m.idle_min || 10;
         pruneHome();
         S.mem = m.mem_mb || S.mem;
@@ -833,7 +853,7 @@
       case "tabs":
         S.tabs = m.list || []; S.active = m.active || S.active;
         pruneHome();
-        drawTabs(); syncToolbar(); drawFx(); if (S.pop === "tabs") drawPop();   // drawFx: a tab's `own` comes here
+        drawTabs(); syncToolbar(); if (S.pop === "tabs") drawPop();
         break;
       case "nav":
         var switched = m.tab !== S.active, sent = S.homeGo[m.tab];
@@ -874,7 +894,8 @@
           // error is about something else (a download), and the load bar stays.
           var pend = S.homeGo[S.active];
           if (pend && !pend.saw) { delete S.homeGo[S.active]; drawFx(); }
-          S.homeAsk = false;                              // and a New tab the server refused asks for nothing
+          S.homeAsk = "";                                 // and a New tab the server refused asks for nothing:
+          if (S.homeTab === NEXT) { S.homeTab = ""; S.homeSubmit = false; drawHome(); }   // this tab's own text comes back
           toast(m.message || m.code, { warn: true });
         }
         break;
@@ -1171,14 +1192,8 @@
       if (tb && live()) { e.preventDefault(); send({ type: "tab_close", tab: tb.dataset.tab }); }
     });
     bindAddr();
-    on(S.homeIn, "input", function () { if (S.homeTab) S.homeText[S.homeTab] = S.homeIn.value; });
-    on(S.home, "submit", function (e) {
-      e.preventDefault();
-      var v = S.homeIn.value.trim();
-      if (!v || !go(v)) return;
-      S.homeIn.blur();
-      if (!S.phone) focusSink();
-    });
+    on(S.homeIn, "input", function () { if (S.homeTab && S.homeTab !== NEXT) S.homeText[S.homeTab] = S.homeIn.value; });
+    on(S.home, "submit", function (e) { e.preventDefault(); submitHome(); });
     on(S.over, "input", function (e) {
       if (e.target.matches("[data-name]") && S.popData) S.popData.name = e.target.value;
     });
@@ -1286,10 +1301,12 @@
       case "forward": send({ type: "forward" }); closeIfPhone(); break;
       case "reload": send({ type: a.dataset.stop ? "stop" : "reload" }); closeIfPhone(); break;
       case "newtab":
-        send({ type: "tab_new" });
         if (S.pop === "tabs") closePop();
-        // The new tab is blank, so the start page shows for it and takes the keyboard (at once if it is already up).
-        S.homeAsk = !focusHome();
+        if (!send({ type: "tab_new" })) break;
+        // The new tab is blank, so its start page takes the keyboard when it comes. If a start page is up already, its
+        // box empties and takes the keyboard now, and what is typed before the new tab is here goes to the new tab.
+        S.homeAsk = S.active || NEXT;
+        if (!S.home.hidden) { S.homeTab = NEXT; S.homeIn.value = ""; focusHome(); }
         break;
       case "tabs": openPop("tabs"); break;
       case "menu": openPop("menu"); break;
@@ -1312,7 +1329,7 @@
         break;
       case "kbd":
         // On the start page the keys belong to its address box: the blank page under it has nothing to type into.
-        if (homeShown()) { focusHome(); break; }
+        if (!S.home.hidden) { focusHome(); break; }
         if (document.activeElement === S.sink) S.sink.blur(); else focusSink();
         syncToolbar();
         break;
