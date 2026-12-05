@@ -60,8 +60,19 @@ t._cli_path = t._cli_path or "claude"
 cmd = t._build_command()
 longest = max(len(str(a).encode("utf-8")) for a in cmd)
 check("no argv entry crosses MAX_ARG_STRLEN", longest < MAX_ARG_STRLEN, longest)
-check("command uses --system-prompt-file", "--system-prompt-file" in cmd)
-check("command does not inline the prompt", big not in cmd)
+# SDK 0.2.190 sends an option and its value as one `--flag=value` argument; earlier ones as two. Either form names
+# the same file, so the check reads both, and the prompt must not sit inside any argument in either form.
+def _value_of(flag):
+    for i, a in enumerate(cmd):
+        if a == flag and i + 1 < len(cmd):
+            return cmd[i + 1]
+        if str(a).startswith(flag + "="):
+            return str(a)[len(flag) + 1:]
+    return None
+
+
+check("command uses --system-prompt-file", _value_of("--system-prompt-file") == path, _value_of("--system-prompt-file"))
+check("command does not inline the prompt", not any(big in str(a) for a in cmd))
 
 cli._cleanup_tmp()
 check("cleanup removes the temp file", not os.path.exists(path))
