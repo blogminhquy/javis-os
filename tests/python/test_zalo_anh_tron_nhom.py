@@ -104,7 +104,7 @@ check("chat riêng không nhớ (không có ai để gọi bot sau)", pol.nho ==
 # ---- 3. Lượt bot trả lời được gắn ảnh vừa nhớ ----
 BRAIN = Path(tempfile.mkdtemp(prefix="javis-brain-anhtron-"))
 cr.chatbot_store.get_bot = lambda b: {"brain": str(BRAIN), "enabled": True}
-cr._nhom_duoc_phep = lambda cfg, cid: True
+cr._nhom_duoc_phep = lambda cfg, cid, meta=None: True
 cr._deps["brain_root"] = lambda b: BRAIN
 G = {"chat_id": "g1", "chat_type": "group", "user_id": "u7"}
 cr.PolicyHooks("bot1").nho_anh(dict(G, co_anh=True, image_url="https://f21-zpc.zdn.vn/jpg/abc.jpg", message_id="m1"))

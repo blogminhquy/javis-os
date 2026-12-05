@@ -19,6 +19,9 @@ What this file guards:
      "Suggest a reply" (`manual_answer`) both hand `_deps["answer"]` the excepted level for that chat and the
      bot's level for others.
   5. The known-chats list tags each private chat with its account, so the form picks instead of typing.
+  8. GROUPS (2026-12-05): a group entry (`chat_type: "group"`) raises only that group on that account, never a
+     private chat with the same id; it has its own risk gate, no wait, counts as an allowed group when raised, and
+     switching it off in the inbox holds.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -166,9 +169,9 @@ check("a stranger is still not chosen",
 chatbot_runtime.wire(answer=lambda *a, **k: None, brain_root=lambda b: _STATE,
                      read_agent=lambda br, slug: ({"name": "Lan", "role": "Trợ lý"}, "Trả lời ngắn."))
 p_me = chatbot_runtime.build_bot_prompt(cfg_me)
-check("her prompt states the level given to this chat", "QUYỀN CỦA CUỘC CHAT NÀY" in p_me and "Toàn quyền" in p_me
+check("her prompt states the level given to this chat", "THIS CHAT'S PERMISSION" in p_me and "Full power" in p_me
       and '"Mẹ"' in p_me, p_me[-300:])
-check("other prompts say nothing about it", "QUYỀN CỦA CUỘC CHAT NÀY" not in chatbot_runtime.build_bot_prompt(cfg))
+check("other prompts say nothing about it", "THIS CHAT'S PERMISSION" not in chatbot_runtime.build_bot_prompt(cfg))
 
 # A LOWERED chat: a Full bot whose owner distrusts one chat and puts it at Read only.
 fid, err = chatbot_store.create_bot({"name": "Bot full", "agent_slug": "tro-ly", "brain": "brain", "muc_quyen": "full",
@@ -181,7 +184,7 @@ nghi = {"chat_id": "u_nghi", "chat_type": "private", "account_id": ACC}
 fcfg_nghi = chatbot_store.ap_ngoai_le(fcfg, nghi)
 check("the lowered chat runs at Read only", fcfg_nghi["muc_quyen"] == "suggest")
 check("CANARY: a lowered chat is NOT told 'this is not a stranger'",
-      "QUYỀN CỦA CUỘC CHAT NÀY" not in chatbot_runtime.build_bot_prompt(fcfg_nghi))
+      "THIS CHAT'S PERMISSION" not in chatbot_runtime.build_bot_prompt(fcfg_nghi))
 check("CANARY: lowering a chat never makes it a chosen person",
       chatbot_runtime._ly_do_im_co_ban(fcfg, nghi) == "nguoi_chua_chon")
 
@@ -277,6 +280,127 @@ check("Zalo Bot: an explicit PRIVATE stays private", zalo_bot._chat_type("PRIVAT
 meta_zb = zalo_bot.ZaloBot._build_meta(type("B", (), {"bot_username": "", "_co_nhac_ten": lambda self, m: False})(),
                                        {"chat": {"id": "g-999"}, "from": {"id": "123"}, "message_id": "z1"})
 check("Zalo Bot: the meta of a typeless group message is a group", meta_zb["chat_type"] == "group", meta_zb)
+
+# ============================================================
+# 8. Groups (2026-12-05): a group the owner picks gets its own level too
+# ============================================================
+GRP = {"account_id": ACC, "chat_id": "6774746859990905024", "ten": "Nhà mình", "muc_quyen": "full", "cho_giay": None,
+       "chat_type": "group"}
+SAME_ID_PRIVATE = {k: v for k, v in GRP.items() if k != "chat_type"}
+ok, loi = chatbot_store.parse_ngoai_le([dict(GRP, cho_giay=10)])
+check("a group entry keeps its type and drops the wait (a group has none)", ok == [GRP], (ok, loi))
+ok, loi = chatbot_store.parse_ngoai_le([dict(GRP, chat_type="weird")])
+check("any other chat_type is a private entry, saved without the key (as every record before groups)",
+      ok == [SAME_ID_PRIVATE], (ok, loi))
+ok, loi = chatbot_store.parse_ngoai_le([GRP, SAME_ID_PRIVATE])
+check("a group and a private chat with the same id on one account are two exceptions", ok == [GRP, SAME_ID_PRIVATE],
+      (ok, loi))
+ok, loi = chatbot_store.parse_ngoai_le([GRP, dict(GRP, ten="Nhà 2")])
+check("rejected: the same group twice on the same account", ok is None and loi, (ok, loi))
+
+gid, err = chatbot_store.create_bot({"name": "Bot nhóm", "agent_slug": "tro-ly", "brain": "brain", "audience": "nhom"})
+check("(setup) a read-only bot that answers every private chat and no group yet", gid and not err, err)
+ok, loi = chatbot_store.update_bot(gid, {"ngoai_le": json.dumps([GRP])})
+check("raising a GROUP without its confirmation is refused", not ok and chatbot_store.get_bot(gid)["ngoai_le"] == [], loi)
+r = c.post(f"/chatbots/{gid}/update", data={"ngoai_le": json.dumps([GRP])})
+check("route: a raised group answers can_force with the exception's own flag",
+      r.status_code == 400 and r.json().get("can_force") and r.json().get("co") == "xac_nhan_ngoai_le", r.text)
+ok, loi = chatbot_store.update_bot(gid, {"ngoai_le": json.dumps([SAME_ID_PRIVATE]), "xac_nhan_ngoai_le": True})
+check("(setup) the same id raised as a PRIVATE chat, confirmed", ok, loi)
+ok, loi = chatbot_store.update_bot(gid, {"ngoai_le": json.dumps([GRP])})
+check("CANARY: a raised private chat never stands for raising the group with the same id", not ok, loi)
+ok, loi = chatbot_store.update_bot(gid, {"ngoai_le": json.dumps([GRP]), "xac_nhan_ngoai_le": True})
+check("with its own confirmation the group exception is saved",
+      ok and chatbot_store.get_bot(gid)["ngoai_le"] == [GRP], loi)
+
+gcfg = chatbot_store.get_bot(gid)
+group_turn = {"chat_id": "6774746859990905024", "chat_type": "group", "account_id": ACC, "mentioned": True}
+check("the group runs at Full power", chatbot_store.ap_ngoai_le(gcfg, group_turn)["muc_quyen"] == "full")
+check("a Telegram supergroup turn is a group turn too",
+      chatbot_store.ap_ngoai_le(gcfg, dict(group_turn, chat_type="supergroup"))["muc_quyen"] == "full")
+check("CANARY: a PRIVATE chat with the group's id keeps the bot's level",
+      chatbot_store.ap_ngoai_le(gcfg, dict(group_turn, chat_type="private")) is gcfg)
+check("CANARY: the group's id on ANOTHER account keeps the bot's level",
+      chatbot_store.ap_ngoai_le(gcfg, dict(group_turn, account_id="tg-acc-1")) is gcfg)
+check("CANARY: a turn that does not say its chat type gets no exception",
+      chatbot_store.ap_ngoai_le(gcfg, {"chat_id": "6774746859990905024", "account_id": ACC}) is gcfg)
+check("a group never waits, exception or not", chatbot_store.quiet_wait_of(gcfg, group_turn) == 0.0)
+
+check("the raised group is let in though it is not on the allowed groups",
+      chatbot_runtime._ly_do_im_co_ban(gcfg, group_turn) == "")
+check("it still follows 'reply when': not called by name = silent, nothing to approve",
+      chatbot_runtime._ly_do_im_co_ban(gcfg, dict(group_turn, mentioned=False)) == "khong_goi_ten")
+check("another group still waits for the owner", chatbot_runtime._ly_do_im_co_ban(gcfg, dict(group_turn, chat_id="1234567890123456789"))
+      == "nhom_chua_bat")
+check("CANARY: the same group seen by another account still waits for the owner",
+      chatbot_runtime._ly_do_im_co_ban(gcfg, dict(group_turn, account_id="tg-acc-1")) == "nhom_chua_bat")
+check("inbox: the raised group reads as answered on its account", chatbot_store.chat_allowed(gcfg, "group", "6774746859990905024", ACC))
+check("inbox: and not on another account", not chatbot_store.chat_allowed(gcfg, "group", "6774746859990905024", "tg-acc-1"))
+p_g = chatbot_runtime.build_bot_prompt(chatbot_store.ap_ngoai_le(gcfg, group_turn))
+check("the group's prompt says the owner picked this GROUP and its level",
+      "THIS CHAT'S PERMISSION" in p_g and "picked this group" in p_g and '"Nhà mình"' in p_g and "Full power" in p_g,
+      p_g[-400:])
+
+patch = chatbot_store.allow_patch(gcfg, "group", "6774746859990905024", False)
+check("switching the raised group off in the inbox puts it on the blocked list", "6774746859990905024" in patch["blocked"], patch)
+ok, loi = chatbot_store.update_bot(gid, patch)
+check("and the switch holds: the bot stays out of that group",
+      ok and not chatbot_store.chat_allowed(chatbot_store.get_bot(gid), "group", "6774746859990905024", ACC), loi)
+check("switching it on again unblocks it", chatbot_store.chat_allowed(
+    dict(chatbot_store.get_bot(gid), **chatbot_store.allow_patch(chatbot_store.get_bot(gid), "group", "6774746859990905024", True)),
+    "group", "6774746859990905024", ACC))
+check("the same holds for a raised PRIVATE chat the audience does not cover (it used to snap back on)",
+      "u_me" in chatbot_store.allow_patch(dict(chatbot_store.get_bot(bid), audience="chon"), "private", "u_me",
+                                          False)["blocked"])
+ok, loi = chatbot_store.update_bot(fid, {"ngoai_le": json.dumps([dict(GRP, muc_quyen="suggest")]), "audience": "nhom"})
+check("(setup) a Full bot with one group LOWERED to Read only", ok, loi)
+fcfg = chatbot_store.get_bot(fid)
+check("the lowered group runs at Read only", chatbot_store.ap_ngoai_le(fcfg, group_turn)["muc_quyen"] == "suggest")
+check("CANARY: lowering a group never lets the bot into it", chatbot_runtime._ly_do_im_co_ban(fcfg, group_turn)
+      == "nhom_chua_bat" and not chatbot_store.chat_allowed(fcfg, "group", "6774746859990905024", ACC))
+
+# A Telegram group that becomes a supergroup changes id (-123 to -100123): its exception follows, level kept.
+TG_OLD, TG_NEW = "-123456789", "-100123456789"
+ok, loi = chatbot_store.update_bot(gid, {"ngoai_le": json.dumps([dict(GRP, account_id="tg-acc-1", chat_id=TG_OLD)]),
+                                         "xac_nhan_ngoai_le": True, "blocked": "[]"})
+check("(setup) a raised Telegram group exception", ok, loi)
+asyncio.run(chatbot_runtime._make_event_fn(gid)("nhom_nang_cap", {"chat_id": TG_OLD, "chat_id_moi": TG_NEW}))
+after = chatbot_store.get_bot(gid)["ngoai_le"]
+check("supergroup upgrade: the group exception now names the new id, at the same level",
+      [(e["chat_id"], e["muc_quyen"], e.get("chat_type")) for e in after] == [(TG_NEW, "full", "group")], after)
+check("and the upgraded group is still let in on its account", chatbot_runtime._ly_do_im_co_ban(
+    chatbot_store.get_bot(gid), {"chat_id": TG_NEW, "chat_type": "supergroup", "account_id": "tg-acc-1",
+                                 "mentioned": True}) == "")
+check("an upgrade of a group no exception names changes nothing",
+      chatbot_runtime._upgraded_exceptions(after, "-555", "-100555") is None)
+check("CANARY: a private exception that happens to carry the old id is never rewritten",
+      chatbot_runtime._upgraded_exceptions([dict(SAME_ID_PRIVATE, chat_id=TG_OLD)], TG_OLD, TG_NEW) is None)
+
+# The owner switched the bot off in a raised group, then Telegram upgraded it: it must stay off under the new id.
+ok, loi = chatbot_store.update_bot(gid, {"ngoai_le": json.dumps([dict(GRP, account_id="tg-acc-1", chat_id=TG_OLD)]),
+                                         "xac_nhan_ngoai_le": True, "blocked": "[]", "groups": "[]",
+                                         "audience": "nhom"})
+check("(setup) the same raised Telegram group again", ok, loi)
+ok, loi = chatbot_store.update_bot(gid, chatbot_store.allow_patch(chatbot_store.get_bot(gid), "group", TG_OLD, False))
+check("(setup) the owner switches the bot off in it", ok and TG_OLD in chatbot_store.get_bot(gid)["blocked"], loi)
+asyncio.run(chatbot_runtime._make_event_fn(gid)("nhom_nang_cap", {"chat_id": TG_OLD, "chat_id_moi": TG_NEW}))
+off_cfg = chatbot_store.get_bot(gid)
+check("supergroup upgrade: the switched-off group is blocked under its new id", TG_NEW in off_cfg["blocked"]
+      and TG_OLD not in off_cfg["blocked"], off_cfg["blocked"])
+check("CANARY: a raised group the owner switched off does not come back on after the upgrade",
+      chatbot_runtime._ly_do_im_co_ban(off_cfg, {"chat_id": TG_NEW, "chat_type": "supergroup",
+                                                 "account_id": "tg-acc-1", "mentioned": True}) == "chat_tat"
+      and not chatbot_store.chat_allowed(off_cfg, "supergroup", TG_NEW, "tg-acc-1"))
+
+conversations.cuoc_chat_cua_tai_khoan = lambda kenh, aid, q, n, **kwargs: (
+    [{"external_chat_id": "6774746859990905024", "chat_type": "group", "title": "Nhà mình", "last_message_at": 5}]
+    if aid == ACC and kwargs.get("chat_type") == "group" else [])
+try:
+    dong = chatbot_cuoc_chat.danh_sach([{"id": ACC, "channel": "zalo_personal"}], chat_type="group")
+finally:
+    conversations.cuoc_chat_cua_tai_khoan = _goc
+check("a known group carries the account it lives on, for the Group tab of the picker",
+      [(d["id"], d["loai"], d["tk"]) for d in dong] == [("6774746859990905024", "group", ACC)], dong)
 
 print()
 if _fails:

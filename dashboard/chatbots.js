@@ -1106,12 +1106,19 @@
           // the inbox knows on the ticked accounts, never typed: each exception carries the channel account it lives on.
           // Owner 28/11: nothing may be pre-picked. No dropdown any more: "Add a chat" opens a search with a result list,
           // one tap on a row adds it (the 21/11 anti-misclick pattern); a saved row does nothing on tap, only its X removes.
+          // 2026-12-05: groups too. Two tabs on top of the search, Person and Group, pick which kind the list holds.
           '<div class="cb-sec">' + voiInfo(secH("user", "cb.s_ngoai_le")) +
             infoBody(esc(window.t("cb.hint_ngoai_le"))) +
             '<div class="cb-nl-list" id="cbNlList"></div>' +
             '<button type="button" class="s-btn-ghost cb-nl-open" id="cbNlOpen">' + ic("plus") + ' ' +
               esc(window.t("cb.nl_add")) + '</button>' +
             '<div class="cb-nl-find" id="cbNlFind" hidden>' +
+              '<div class="cb-nl-tabs" id="cbNlTabs" role="tablist">' +
+                '<button type="button" class="cb-nl-tab on" data-t="private" role="tab" aria-selected="true">' +
+                  ic("user") + ' ' + esc(window.t("cb.nl_tab_person")) + '</button>' +
+                '<button type="button" class="cb-nl-tab" data-t="group" role="tab" aria-selected="false">' +
+                  ic("users") + ' ' + esc(window.t("cb.nl_tab_group")) + '</button>' +
+              '</div>' +
               '<div class="cb-nl-bar">' + ic("search") +
                 '<input type="text" id="cbNlQ" class="cb-nl-q" autocomplete="off" enterkeyhint="search" placeholder="' +
                   esc(window.t("cb.nl_find_ph")) + '" aria-label="' + esc(window.t("cb.nl_find_ph")) + '">' +
@@ -1425,10 +1432,13 @@
       vePk();
     };
 
-    // ---- Per-chat exceptions (0.172.0, rebuilt 2026-11-28): rows {account_id, chat_id, ten, muc_quyen, cho_giay}
+    // ---- Per-chat exceptions (0.172.0, rebuilt 2026-11-28): rows {account_id, chat_id, ten, muc_quyen, cho_giay}, plus
+    // chat_type "group" on a group row (2026-12-05; a row without it is a private chat, as every row saved before).
     var excRows = ((b && b.ngoai_le) || []).map(function (e) { return Object.assign({}, e); });
     var excChats = [], excQuery = "", excSeq = 0, excTimer = null, excBusy = false, excFlash = "";
-    function excKey(e) { return e.account_id + "\n" + e.chat_id; }
+    var excTab = "private";     // which kind the search lists: "private" (Person) or "group" (Group)
+    function excKind(e) { return e.chat_type === "group" ? "group" : "private"; }
+    function excKey(e) { return e.account_id + "\n" + excKind(e) + "\n" + e.chat_id; }
     function accountName(aid) {
       var a = tkDangChon().filter(function (x) { return x.id === aid; })[0];
       return a ? (a.ten || a.id) : aid;
@@ -1439,9 +1449,13 @@
       var muc = _mucDS.length ? _mucDS : [{ id: "suggest", nhan: window.t("cb.muc_chi_doc") }];
       list.innerHTML = excRows.map(function (e, i) {
         var name = e.ten || e.chat_id;
-        return '<div class="cb-nl-row' + (excKey(e) === excFlash ? " is-new" : "") + '" data-i="' + i + '">' +
+        var grp = excKind(e) === "group";
+        // A group row says so: raising it raises every member, so it must never pass for one person.
+        var sub = [grp ? window.t("cb.nl_tab_group") : "", accountName(e.account_id)].filter(Boolean).join(" · ");
+        return '<div class="cb-nl-row' + (grp ? " is-group" : "") + (excKey(e) === excFlash ? " is-new" : "") +
+          '" data-i="' + i + '">' +
           '<div class="cb-nl-top"><span class="cb-nl-who"><span class="cb-nl-name">' + esc(name) + '</span>' +
-            '<small>' + esc(accountName(e.account_id)) + '</small></span>' +
+            '<small>' + esc(sub) + '</small></span>' +
             '<button type="button" class="cb-nl-x" title="' + esc(window.t("cb.nl_bo_ten", { name: name })) +
               '" aria-label="' + esc(window.t("cb.nl_bo_ten", { name: name })) + '">' + ic("x") + '</button></div>' +
           '<div class="cb-nl-ctl">' +
@@ -1449,16 +1463,18 @@
               muc.map(function (m) {
                 return '<option value="' + esc(m.id) + '"' + (m.id === e.muc_quyen ? " selected" : "") + '>' + esc(m.nhan) + '</option>';
               }).join("") + '</select></label>' +
-            '<label class="cb-nl-f cb-nl-f-cho"><span>' + esc(window.t("cb.ph_nl_cho")) + '</span>' +
+            // The wait for someone to finish typing is a private-chat setting: a group row has none.
+            (grp ? '' : '<label class="cb-nl-f cb-nl-f-cho"><span>' + esc(window.t("cb.ph_nl_cho")) + '</span>' +
               '<input class="cb-nl-cho" type="number" min="0" max="60" inputmode="numeric" placeholder="' +
-              esc(window.t("cb.nl_cho_ph")) + '" value="' + (e.cho_giay == null ? "" : esc(String(e.cho_giay))) + '"></label>' +
+              esc(window.t("cb.nl_cho_ph")) + '" value="' + (e.cho_giay == null ? "" : esc(String(e.cho_giay))) + '"></label>') +
           '</div></div>';
       }).join("");
       list.hidden = !excRows.length;
       list.querySelectorAll(".cb-nl-row").forEach(function (r) {
         var e = excRows[+r.dataset.i];
         r.querySelector(".cb-nl-muc").onchange = function () { e.muc_quyen = this.value; };
-        r.querySelector(".cb-nl-cho").oninput = function () {
+        var waitInput = r.querySelector(".cb-nl-cho");
+        if (waitInput) waitInput.oninput = function () {
           var v = this.value.trim();
           e.cho_giay = v === "" ? null : +v;
         };
@@ -1475,19 +1491,24 @@
       var out = box.querySelector("#cbNlRes");
       var have = {};
       excRows.forEach(function (e) { have[excKey(e)] = true; });
-      var ds = excChats.filter(function (c) { return !have[excKey({ account_id: c.tk, chat_id: c.id })]; });
+      var ds = excChats.filter(function (c) { return !have[chatKey(c)]; });
       var manyAccounts = tkDangChon().length > 1;
+      var grp = excTab === "group";
       var emptyText = !tkDangChon().length ? window.t("cb.nl_no_acc")
         : excBusy ? window.t("cb2.pk_dang_tai")
         // Chats found but every one is already an exception: say so, not "nobody" or "they must message first".
-        : !ds.length && excChats.length ? window.t(excQuery ? "cb.nl_already" : "cb.nl_all_added")
-        : !ds.length ? (excQuery ? window.t("cb.nl_none_q", { q: excQuery }) : window.t("cb.nl_none")) : "";
+        : !ds.length && excChats.length ? window.t(excQuery ? (grp ? "cb.nl_already_group" : "cb.nl_already")
+                                                             : (grp ? "cb.nl_all_added_group" : "cb.nl_all_added"))
+        : !ds.length ? (excQuery ? window.t(grp ? "cb.nl_none_group_q" : "cb.nl_none_q", { q: excQuery })
+                                 : window.t(grp ? "cb.nl_none_group" : "cb.nl_none")) : "";
       out.innerHTML = emptyText ? '<div class="cb-nl-empty">' + esc(emptyText) + '</div>' : ds.map(function (c) {
         var name = c.ten || c.id;
         var sub = [manyAccounts ? accountName(c.tk) : "", c.luc ? gioNgan(c.luc) : ""].filter(Boolean).join(" · ");
-        return '<div role="listitem"><button type="button" class="cb-nl-hit" data-k="' + esc(c.tk + "\n" + c.id) +
+        return '<div role="listitem"><button type="button" class="cb-nl-hit" data-k="' + esc(chatKey(c)) +
           '" aria-label="' + esc(window.t("cb.nl_add_ten", { name: name })) + '">' +
-          '<span class="cb-nl-av">' + esc((name.trim()[0] || "?").toUpperCase()) + '</span>' +
+          // A group shows the group icon instead of an initial, so the two kinds never look alike.
+          '<span class="cb-nl-av">' + (c.loai === "group" ? ic("users") : esc((name.trim()[0] || "?").toUpperCase())) +
+          '</span>' +
           '<span class="cb-nl-who"><span class="cb-nl-name">' + esc(name) + '</span>' +
             (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span>' +
           '<span class="cb-nl-plus">' + ic("plus") + '</span></button></div>';
@@ -1496,13 +1517,18 @@
         h.onclick = function () { addException(h.dataset.k); };
       });
     }
+    // The key of a listed chat, in the same shape as a saved row's (`excKey`).
+    function chatKey(c) {
+      return excKey({ account_id: c.tk, chat_id: c.id, chat_type: c.loai === "group" ? "group" : "" });
+    }
     function addException(k) {
-      var p = String(k || "").split("\n");
-      var c = excChats.filter(function (x) { return x.tk === p[0] && x.id === p[1]; })[0];
+      var c = excChats.filter(function (x) { return chatKey(x) === k; })[0];
       if (!c || excRows.some(function (e) { return excKey(e) === k; })) return;
       // A new row starts at the bot's own level (what the form shows now): the owner raises or lowers it on purpose.
-      excRows.push({ account_id: p[0], chat_id: p[1], ten: c.ten && c.ten !== p[1] ? c.ten : "",
-                  muc_quyen: giaTri("cbMuc") || (b && b.muc_quyen) || "suggest", cho_giay: null });
+      var row = { account_id: c.tk, chat_id: c.id, ten: c.ten && c.ten !== c.id ? c.ten : "",
+                  muc_quyen: giaTri("cbMuc") || (b && b.muc_quyen) || "suggest", cho_giay: null };
+      if (c.loai === "group") row.chat_type = "group";
+      excRows.push(row);
       excFlash = k;
       closeExcSearch();
       drawExceptions();
@@ -1519,13 +1545,26 @@
       if (excBusy) drawExcResults();
       try {
         var d = await api("/chatbots/chats?account_ids=" + encodeURIComponent(ids) +
-          "&chat_type=private&q=" + encodeURIComponent(excQuery) + "&limit=80");
+          "&chat_type=" + encodeURIComponent(excTab) + "&q=" + encodeURIComponent(excQuery) + "&limit=80");
         if (turn !== excSeq) return;
-        // Private chats only, and only rows the inbox ties to an account: an exception without one never matches.
-        excChats = (d.chats || []).filter(function (c) { return c.loai === "private" && c.tk; });
+        // Only the kind of the open tab, and only rows the inbox ties to an account: an exception without one never
+        // matches.
+        excChats = (d.chats || []).filter(function (c) { return c.loai === excTab && c.tk; });
       } catch (e) { if (turn !== excSeq) return; excChats = []; }
       excBusy = false;
       drawExcResults();
+    }
+    // The Person / Group tabs: the tab picks which kind the list holds, and the search box says which it looks for.
+    function drawExcTabs() {
+      box.querySelectorAll(".cb-nl-tab").forEach(function (t) {
+        var on = t.dataset.t === excTab;
+        t.classList.toggle("on", on);
+        t.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      var ph = window.t(excTab === "group" ? "cb.nl_find_group_ph" : "cb.nl_find_ph");
+      var q = box.querySelector("#cbNlQ");
+      q.placeholder = ph;
+      q.setAttribute("aria-label", ph);
     }
     function openExcSearch() {
       box.querySelector("#cbNlFind").hidden = false;
@@ -1533,9 +1572,20 @@
       var q = box.querySelector("#cbNlQ");
       q.value = excQuery = "";
       excChats = [];
+      drawExcTabs();
       loadExcChats();
       q.focus();
     }
+    box.querySelectorAll(".cb-nl-tab").forEach(function (t) {
+      t.onclick = function () {
+        if (excTab === t.dataset.t) return;
+        excTab = t.dataset.t;
+        excChats = [];
+        drawExcTabs();
+        loadExcChats();
+        box.querySelector("#cbNlQ").focus();
+      };
+    });
     function closeExcSearch() {
       ++excSeq;
       clearTimeout(excTimer);
@@ -1800,8 +1850,14 @@
         var k = excKey(e);
         return hang[e.muc_quyen] >= 2 && hang[e.muc_quyen] > (truoc[k] in hang ? hang[truoc[k]] : -1);
       });
-      if (nang.length && !confirm(window.t("cb.xn_ngoai_le", {
-        ds: nang.map(function (e) { return (e.ten || e.chat_id) + ": " + mucCua(e.muc_quyen).nhan; }).join(", ") }))) return;
+      // People and groups are asked apart: raising a group hands the level to every member, a wider yes than one person.
+      var listOf = function (kind) {
+        return nang.filter(function (e) { return excKind(e) === kind; })
+          .map(function (e) { return (e.ten || e.chat_id) + ": " + mucCua(e.muc_quyen).nhan; }).join(", ");
+      };
+      var raisedPeople = listOf("private"), raisedGroups = listOf("group");
+      if (raisedPeople && !confirm(window.t("cb.xn_ngoai_le", { ds: raisedPeople }))) return;
+      if (raisedGroups && !confirm(window.t("cb.xn_ngoai_le_group", { ds: raisedGroups }))) return;
       // Không tài khoản nào đứng được trong nhóm thì gửi danh sách nhóm rỗng: bản ghi mang một danh
       // sách nhóm không bao giờ dùng tới là một lời hứa suông nằm lại trong dữ liệu.
       var chung = { name: ten, agent_slug: ag, agent_brain: br, brain: br,

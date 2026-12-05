@@ -10,6 +10,7 @@
  "cb.xn_bat_full": "confirm: confirm() before raising level",
  "cb.xn_full": "confirm: confirm() on save at full level",
  "cb.xn_ngoai_le": "confirm: confirm() when exceptions raise level",
+ "cb.xn_ngoai_le_group": "confirm: confirm() when exceptions raise a group's level",
  "cb2.aud_all_ack": "confirm: checkbox text the owner ticks to accept",
  "cb2.ko_nhom": "status: why group options are missing, shown only while it applies",
  "cb2.rw_tg": "status: required Telegram privacy fix, shown only while it applies",

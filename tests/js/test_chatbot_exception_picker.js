@@ -60,11 +60,38 @@ for (const k of ["cb.nl_add", "cb.nl_find_ph", "cb.nl_close", "cb.nl_muc", "cb.n
 check("the hint no longer says the wait is personal Zalo only",
   !/chỉ có tác dụng ở Zalo cá nhân/.test(VI["cb.hint_ngoai_le"]) && !/only works on personal Zalo/.test(EN["cb.hint_ngoai_le"]));
 
-// 5. Phone sizes: 16px text in the search, rows and fields; 44px targets.
+// 5. Groups too (2026-12-05): Person and Group tabs on top of the search, and a group never passes for one person.
+check("the search has a Person tab and a Group tab, starting on Person",
+  /id="cbNlTabs"/.test(HTML) && /class="cb-nl-tab on" data-t="private"/.test(HTML) &&
+  /class="cb-nl-tab" data-t="group"/.test(HTML) && /var excTab = "private"/.test(JS));
+check("the list loads the kind of the open tab, and keeps only that kind",
+  /"&chat_type=" \+ encodeURIComponent\(excTab\)/.test(JS) && /c\.loai === excTab && c\.tk/.test(JS) &&
+  !/chat_type=private/.test(JS));
+check("switching tab reloads the list and says what the box looks for",
+  /\.cb-nl-tab"\)\.forEach\(function \(t\) \{\s*t\.onclick/.test(JS) && /"cb\.nl_find_group_ph"/.test(JS));
+check("a row's key holds its kind, so a group never collides with a person of the same id",
+  /function excKey\(e\) \{ return e\.account_id \+ "\\n" \+ excKind\(e\) \+ "\\n" \+ e\.chat_id; \}/.test(JS));
+check("a group added from the list is saved as a group", /if \(c\.loai === "group"\) row\.chat_type = "group"/.test(ADD));
+check("a group row has no wait field (the wait is a private-chat setting)",
+  /\(grp \? '' : '<label class="cb-nl-f cb-nl-f-cho">/.test(DRAW) && /if \(waitInput\) waitInput\.oninput/.test(DRAW));
+check("a group row says it is a group", /grp \? window\.t\("cb\.nl_tab_group"\)/.test(DRAW));
+check("raising a group asks its own question (every member gets the level)",
+  /confirm\(window\.t\("cb\.xn_ngoai_le_group"/.test(CB) && /MỌI thành viên/.test(VI["cb.xn_ngoai_le_group"]) &&
+  /EVERY member/.test(EN["cb.xn_ngoai_le_group"]));
+for (const k of ["cb.nl_tab_person", "cb.nl_tab_group", "cb.nl_find_group_ph", "cb.nl_none_group", "cb.nl_none_group_q",
+                 "cb.nl_already_group", "cb.nl_all_added_group", "cb.xn_ngoai_le_group"]) {
+  check(`${k} is used and in vi.json and en.json`, CB.includes(`"${k}"`) && !!VI[k] && !!EN[k]);
+}
+check("the hint no longer says every group keeps the bot's level",
+  !/mọi nhóm vẫn theo mức chung/.test(VI["cb.hint_ngoai_le"]) && !/every group keeps/.test(EN["cb.hint_ngoai_le"]));
+
+// 6. Phone sizes: 16px text in the search, rows and fields; 44px targets.
 check("search box and row fields are 16px and 44px tall",
   /input\.cb-nl-q \{[^}]*min-height: 44px[^}]*font-size: 16px/.test(CSS) &&
   /\.cb-nl-f select, \.cb-form \.cb-nl-f input \{ min-height: 44px; font-size: 16px; \}/.test(CSS));
 check("the X buttons are 44px", /\.cb-nl-x, \.cb-nl-close \{[^}]*width: 44px; height: 44px/.test(CSS));
+check("the Person / Group tabs are 44px tall with 16px text",
+  /button\.cb-nl-tab \{[^}]*min-height: 44px[^}]*font: 500 16px/.test(CSS));
 
 if (fails.length) { console.log(`\nFAIL ${fails.length}: ${fails.join(", ")}`); process.exit(1); }
 console.log("\nOK - test_chatbot_exception_picker: all pass");
