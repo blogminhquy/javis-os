@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.701.0] - 2026-12-06
+### Improved
+- Deleting a chat now deletes the files sent in it (pictures, PDFs, anything dropped or pasted into the chat box) from the server, instead of leaving them until the staging sweep 3 days later.
+- Files saved to the brain, files picked from the brain to send, project or team documents, and files another chat or unfinished background work (a Kanban task, a reminder, a loop) still names are kept. Archiving a chat still keeps everything.
+
 ## [0.700.0] - 2026-12-06
 ### Added
 - **Fit your picture when you upload an avatar.** After choosing a picture, a box lets you drag it and zoom in or out (slider, - and + buttons, mouse wheel, two fingers). What sits inside the circle becomes the avatar. For assistants, Teams and the mascot.

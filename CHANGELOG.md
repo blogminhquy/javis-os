@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.701.0] - 2026-12-06
+### Cải thiện
+- Xoá một hội thoại giờ xoá luôn các file đã gửi trong đó (ảnh, PDF, file dán vào khung chat) khỏi máy chủ, thay vì để chúng nằm lại tới lượt dọn định kỳ 3 ngày sau.
+- File đã lưu vào brain, file chọn từ brain để gửi kèm, file gắn vào project hay nhóm, file mà một hội thoại khác hay một việc nền chưa xong (việc Kanban, lời nhắc, vòng lặp) còn nhắc tới thì vẫn giữ. Lưu trữ một hội thoại vẫn giữ nguyên mọi thứ.
+
 ## [0.700.0] - 2026-12-06
 ### Thêm mới
 - **Chọn khung khi tải ảnh đại diện.** Chọn ảnh xong, một khung hiện ra để kéo dời ảnh và phóng to, thu nhỏ (thanh trượt, nút - và +, con lăn chuột, chụm hai ngón). Phần trong vòng tròn là ảnh đại diện. Áp dụng cho trợ lý, Team và linh vật.
