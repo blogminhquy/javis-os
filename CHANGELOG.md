@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.703.0] - 2026-12-06
+### Cải thiện
+- **Icon trên tab trình duyệt nay là ngôi sao Javis đặt giữa nền tròn đen.** Nhìn rõ hơn ở cỡ 16px, trên cả tab sáng lẫn tab tối. Logo trong app và icon màn hình chính giữ nguyên; đã tải logo riêng hoặc dùng ảnh linh vật làm icon tab thì vẫn theo ảnh đó.
+
 ## [0.702.0] - 2026-12-06
 ### Thêm mới
 - **Thẻ Google Maps trong kho Kết nối**, chạy qua máy chủ MCP chính chủ của Google (Maps Grounding Lite). Javis tìm được quán, cửa hàng, đối thủ quanh một khu vực kèm link Maps, tính đường và thời gian đi lại, xem thời tiết và chất lượng không khí.
