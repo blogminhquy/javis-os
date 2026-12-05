@@ -73,8 +73,7 @@
     // The mascot's own picture, when the owner made it the tab icon, outranks the logo there (pet.js faviconHref).
     var petIcon = "";
     try { if (window.JavisPet && window.JavisPet.faviconHref) petIcon = window.JavisPet.faviconHref(); } catch (e) {}
-    // The tab uses /brand-icon (default: the star on a black disc, else the uploaded logo); the home-screen icon
-    // keeps /brand-logo. Same cache-busting stamp on both.
+    // Tab: /brand-icon (star on a black disc unless a logo was uploaded); home screen: /brand-logo.
     doiFavicon(petIcon || "/brand-icon?v=" + stamp, petIcon || v);
     try { if (window.JavisPet) window.JavisPet.setLogoRieng(rieng); } catch (e) {}
   }
@@ -82,10 +81,8 @@
   // ICON TRÊN TAB cũng phải đổi theo logo. Ảnh nằm trong trang thì đổi `src` là xong, nhưng
   // favicon nằm ở thẻ <link rel="icon"> trong <head>, và nó có hai chỗ kẹt:
   //
-  //   1. index.html trỏ sẵn `/brand-logo?v=<phiên bản app>`. Chuỗi `v` đó chỉ đổi khi app lên
-  //      bản mới, nên tải logo khác lên thì URL vẫn y nguyên và trình duyệt không có lý do gì
-  //      đi lấy lại. Chú thích cũ trong index.html ghi favicon "tự đổi theo ảnh user tải lên",
-  //      nhưng thực tế phải đợi tới lần app lên bản sau (chủ dự án báo 18/09).
+  //   1. index.html trỏ sẵn `/brand-icon?v=<phiên bản app>`. Chuỗi `v` đó chỉ đổi khi app lên
+  //      bản mới, nên tải logo khác lên thì URL vẫn y nguyên và trình duyệt không đi lấy lại.
   //   2. Trình duyệt cache favicon lì hơn hẳn ảnh thường, và chỉ đổi mỗi `href` của thẻ cũ thì
   //      nhiều bản Safari/Firefox làm ngơ. Cách ăn chắc là GỠ thẻ cũ ra rồi gắn thẻ mới vào.
   //

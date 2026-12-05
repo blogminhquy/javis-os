@@ -1481,8 +1481,7 @@
       var cu = (hien && hien.getAttribute("href")) || "";
       var muon = faviconHref();
       if (muon) { if (cu !== muon) datFavicon(muon); return; }
-      // Back to the logo only when the tab still shows a mascot picture; otherwise leave the logo link alone.
-      // Tab back to /brand-icon (star on a black disc, or the uploaded logo); home-screen icon back to the logo.
+      // Back to the default icons only when the tab still shows a mascot picture; otherwise leave the links alone.
       if (cu.indexOf("/pet-icon") === 0) { var t = Date.now(); datFavicon("/brand-icon?v=" + t, "/brand-logo?v=" + t); }
     } catch (e) {}
   }
