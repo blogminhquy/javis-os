@@ -1409,12 +1409,14 @@
       var bao = function (k, loi) { if (msg) { msg.textContent = k; msg.classList.toggle("loi", !!loi); } };
       if (!A || !A.uploadImage) { bao(t("settings.pet_image_fail", "Could not upload the picture."), true); return; }
       if (nut) nut.disabled = true;
-      bao(t("ws.avatar_uploading", "Uploading..."), false);
-      A.uploadImage(f).then(function (ten) {
+      bao("", false);
+      A.uploadImage(f, function () { bao(t("ws.avatar_uploading", "Uploading..."), false); }).then(function (ten) {
         if (!anhHopLe(ten)) throw new Error("");
         doi({ image: ten });
       }).catch(function (err) {
         if (nut) nut.disabled = false;
+        // Cancel in the frame dialog (agent-avatar.js): nothing happened, so nothing to say.
+        if (A.isCancel && A.isCancel(err)) { bao("", false); return; }
         var m = err && err.message;
         bao(m && m !== "decode" && m !== "encode" ? m : t("settings.pet_image_fail", "Could not upload the picture."), true);
       });

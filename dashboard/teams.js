@@ -1769,8 +1769,11 @@
   function settingsFormHtml(team) {
     // Ảnh nhóm (0.176.0): mặc định ghép từ gương mặt thành viên; "Tải ảnh lên" thay bằng ảnh riêng, lưu ngay.
     var A = typeof window !== "undefined" && window.JavisAvatar;
+    // An uploaded team picture opens whole on a tap (JavisAvatar.zoom, 2026-12-05); the member faces have nothing more.
+    var face = teamAvatarHtml(team, 56);
+    if (A && A.zoomButtonHtml && typeof team.avatar_image === "string" && TEN_ANH.test(team.avatar_image)) face = A.zoomButtonHtml(face);
     var ava = A && A.uploadRowHtml ? '<div class="tm-field tm-ava-set"><span>' + esc(tw("teams.avatar")) + '</span><div class="tm-ava-row">' +
-      teamAvatarHtml(team, 56) + '<div class="tm-ava-acts">' + A.uploadRowHtml(!!team.avatar_image, tw("teams.avatar_use_faces")) +
+      face + '<div class="tm-ava-acts">' + A.uploadRowHtml(!!team.avatar_image, tw("teams.avatar_use_faces")) +
       "</div></div></div>" : "";
     var off = team.status === "archived" ? " disabled" : "";
     return '<form class="tm-form" onsubmit="return false">' + ava +
@@ -5998,6 +6001,10 @@
     if (t.closest && t.closest(".tm-ava-set")) {
       var avaSet = t.closest(".tm-ava-set");
       if (t.hasAttribute("data-aa-upload")) { var inp = avaSet.querySelector("[data-aa-file]"); if (inp) inp.click(); return; }
+      if (t.hasAttribute("data-aa-zoom")) {
+        if (S.team && window.JavisAvatar && window.JavisAvatar.zoom) window.JavisAvatar.zoom(S.team.avatar_image, S.team.name);
+        return;
+      }
       if (t.hasAttribute("data-aa-unimg")) {
         return call("PATCH", teamUrl(), { avatar_image: "" }).then(function (r) { act(r, drawAll); });
       }
@@ -6148,11 +6155,13 @@
     inp.value = "";
     if (!f || !window.JavisAvatar) return;
     if (btn) btn.disabled = true;
-    if (msg) { msg.textContent = tw("ws.avatar_uploading"); msg.classList.remove("loi"); }
-    window.JavisAvatar.uploadImage(f).then(function (name) {
+    if (msg) { msg.textContent = ""; msg.classList.remove("loi"); }
+    window.JavisAvatar.uploadImage(f, function () { if (msg) msg.textContent = tw("ws.avatar_uploading"); }).then(function (name) {
       return call("PATCH", teamUrl(), { avatar_image: name }).then(function (r) { act(r, drawAll); });
     }).catch(function (err) {
       if (btn) btn.disabled = false;
+      // Cancel in the frame dialog: nothing happened, so nothing to say.
+      if (window.JavisAvatar.isCancel && window.JavisAvatar.isCancel(err)) { if (msg) msg.textContent = ""; return; }
       if (msg) { msg.textContent = (err && err.message && err.message !== "decode" && err.message !== "encode") ? err.message
         : tw("ws.avatar_upload_fail"); msg.classList.add("loi"); }
     });

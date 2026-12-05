@@ -116,6 +116,20 @@ A tag is **not** a chat group: tagging adds the agent to no group chat. It also 
 
 A note on the Skills field: the list comes from the vault's skill folder. If the vault has no skills, the panel says so and notes that you can create the agent now and assign skills later. Creating skills is covered on the [Skills](06-skills.md) page.
 
+### The assistant's picture
+
+The editor opens with the assistant's picture. By default it is a Javis figure; change its shape, colour and eyes under **Change avatar**. To use your own picture:
+
+1. Click **Upload a picture** and choose an image (PNG, JPG, WEBP or GIF).
+2. The **Fit your picture** box opens. Drag the picture to move it. Zoom in or out with the slider, the **-** and **+** buttons, the mouse wheel, or two fingers on a phone. What sits inside the circle becomes the avatar.
+3. Click **Use this picture** (**Cancel** keeps the old one), then **Save changes**.
+
+**See the whole picture:** click the avatar to open the whole picture, uncropped, with zoom and download like a picture in the chat. Javis keeps a large copy, at most 2048px on the long side, without the location where it was taken.
+
+A picture uploaded before this feature only has its small 256px copy, so it opens small with a line saying so. Upload it once more to see it whole.
+
+A Team's picture (in the team settings) works the same way: fit it when you upload it, click it to see it whole. The mascot's own picture also goes through the fitting box when you upload it.
+
 ### What the Model picker offers
 
 | Option | Group | Runs on |

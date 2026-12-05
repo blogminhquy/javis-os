@@ -827,7 +827,8 @@
     });
     // The picker reports its starting value once while it draws; only later changes are edits.
     let avatarSan = false;
-    if (window.JavisAvatar) window.JavisAvatar.picker(box.querySelector("#agAvatar"), avatar, v => { avatar = v; if (avatarSan) danhDau(); });
+    if (window.JavisAvatar) window.JavisAvatar.picker(box.querySelector("#agAvatar"), avatar, v => { avatar = v; if (avatarSan) danhDau(); },
+      {title: () => box.querySelector("#agName").value});
     avatarSan = true;
     // TÀI LIỆU & LINK của trợ lý: mở ĐÚNG ngăn kéo mà project và cuộc trò chuyện đang dùng
     // (sessions-ui.js), không dựng bản thứ hai ở đây. Trợ lý chưa lưu thì chưa có slug để gắn
