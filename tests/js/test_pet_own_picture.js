@@ -90,7 +90,7 @@ check("the page icon link was swapped", iconLinks.length === 2 && iconLinks[0].a
   JSON.stringify(iconLinks.map((l) => l.attrs)));
 P.setCfg({ favicon: false });
 check("switch off: no tab icon", P.faviconHref() === "");
-check("switch off: the tab goes back to the logo", iconLinks.length === 2 && iconLinks[0].attrs.href.indexOf("/brand-logo") === 0,
+check("switch off: the tab goes back to the default tab icon, the home-screen icon to the logo", iconLinks.length === 2 && iconLinks[0].attrs.href.indexOf("/brand-icon") === 0 && iconLinks[1].attrs.href.indexOf("/brand-logo") === 0,
   JSON.stringify(iconLinks.map((l) => l.attrs)));
 P.setCfg({ image: "../../settings.json", favicon: true });
 check("junk picture name never reaches the config", P.get().image === "", P.get().image);

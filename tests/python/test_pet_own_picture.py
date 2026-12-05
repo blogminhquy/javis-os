@@ -27,6 +27,7 @@ app = FastAPI()
 app.post("/settings")(main.settings_set)
 app.get("/pet-icon")(main.pet_icon)
 app.get("/favicon.ico")(main.favicon_ico)
+app.get("/brand-icon")(main.brand_icon)
 app.get("/")(main.root)
 client = TestClient(app)
 
@@ -43,10 +44,17 @@ def save(pet):
 # No picture yet: the tab keeps the logo.
 assert main._pet_icon_file() is None
 assert "/pet-icon" not in client.get("/").text
+# ... and with no uploaded logo either, the tab shows the default tab icon (star on a black disc).
+if main._current_logo_file() is None:
+    TAB = (main.DASHBOARD_PATH / "tab-icon.png").read_bytes()
+    assert client.get("/brand-icon").content == TAB
+    assert client.get("/favicon.ico").content == TAB
+    assert '<link rel="icon" href="/brand-icon?v=' in client.get("/").text, "default tab icon link"
 
 # A stored picture is kept, and the tab icon follows it (on by default).
 pet = save({"image": name, "favicon": True})
 assert pet["image"] == name and pet["favicon"] is True, pet
+assert client.get("/brand-icon").content == PNG
 r = client.get("/pet-icon")
 assert r.status_code == 200 and r.content == PNG, r.status_code
 assert client.get("/favicon.ico").content == PNG
@@ -73,4 +81,5 @@ assert pet["image"] == "" and main._pet_icon_file() is None, pet
 
 # Public like /brand-logo, so the login screen gets the icon too.
 assert "/pet-icon" in main._AUTH_PUBLIC_EXACT
+assert "/brand-icon" in main._AUTH_PUBLIC_EXACT
 print("OK - pet own picture: stored by name only, junk rejected, tab icon follows the switch, public route")

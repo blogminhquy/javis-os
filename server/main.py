@@ -354,6 +354,8 @@ _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/log
                       "/brand-logo", "/brand-theme.css", "/tls-check",
                       # /pet-icon: the mascot picture as the tab icon, shown on the login screen too.
                       "/pet-icon",
+                      # /brand-icon: the default tab icon (star on a black disc), shown on the login screen too.
+                      "/brand-icon",
                       # /domain/auto, /domain/whoami (0.302.0): the login page opened by IP asks whether a
                       # verified https link exists; neither reveals anything beyond that link and a random id.
                       "/domain/auto", "/domain/whoami",
@@ -1861,13 +1863,13 @@ async def root():
     # một bản cập nhật xong người dùng vẫn thấy logo cũ cho tới khi tự bấm Ctrl+Shift+R.
     # Con số `?v=` trong index.html trước đây gõ tay, và đúng như mọi con số gõ tay khác,
     # nó đứng yên ở 5 qua hàng chục bản.
-    html = html.replace("/brand-logo?v=5", "/brand-logo?v=" + ver).replace(
+    html = html.replace("/brand-logo?v=5", "/brand-logo?v=" + ver).replace("/brand-icon?v=5", "/brand-icon?v=" + ver).replace(
         'src="/brand-logo"', 'src="/brand-logo?v=' + ver + '"')
     # The mascot's own picture as the tab icon (dashboard.pet.image + favicon): set it in the page itself, so the
     # tab shows it from the first paint and on the login screen too, not only after pet.js has run.
     pet_icon = _pet_icon_file()
     if pet_icon is not None:
-        html = re.sub(r'(<link rel="(?:icon|apple-touch-icon)" href=")/brand-logo\?v=[\w.]+',
+        html = re.sub(r'(<link rel="(?:icon|apple-touch-icon)" href=")/brand-(?:logo|icon)\?v=[\w.]+',
                       lambda m: m.group(1) + "/pet-icon?v=" + pet_icon.stem, html)
     # Nhúng phiên bản + vân tay vào chính trang. index.html luôn tải mới (no-store) nên khối
     # này LUÔN đúng, kể cả khi mọi file JS quanh nó đã cũ - đó chính là điểm tựa để
@@ -21131,6 +21133,8 @@ async def service_worker():
 # ============================================
 _LOGO_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _DEFAULT_LOGO = DASHBOARD_PATH / "logo.png"
+# Default tab icon (tools/gen_tab_icon.py): the star on a black disc. Only the TAB uses it; the logo stays the star.
+_DEFAULT_TAB_ICON = DASHBOARD_PATH / "tab-icon.png"
 _MAX_LOGO_BYTES = 5 * 1024 * 1024   # 5MB
 
 
@@ -21204,6 +21208,25 @@ async def brand_logo():
     return FileResponse(str(p), headers={"Cache-Control": "public, max-age=60"})
 
 
+def _tab_icon_file():
+    """What the browser tab shows: the mascot picture when the owner chose it, else an uploaded logo, else the
+    default tab icon (falls back to the default logo if that file is missing from an odd install)."""
+    p = _pet_icon_file() or _current_logo_file()
+    if p is not None:
+        return p
+    return _DEFAULT_TAB_ICON if _DEFAULT_TAB_ICON.exists() else _DEFAULT_LOGO
+
+
+@app.get("/brand-icon")
+async def brand_icon():
+    """Tab icon (<link rel="icon">). Public like /brand-logo: the login screen shows it before any session."""
+    p = _tab_icon_file()
+    if not p.exists():
+        return JSONResponse({"error": "no icon"}, status_code=404)
+    return FileResponse(str(p), media_type=_ICON_MEDIA.get(p.suffix.lower(), "image/png"),
+                        headers={"Cache-Control": "public, max-age=60", "X-Content-Type-Options": "nosniff"})
+
+
 _ICON_MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp", ".gif": "image/gif"}
 
@@ -21240,10 +21263,9 @@ async def robots_txt():
 
 @app.get("/favicon.ico")
 async def favicon_ico():
-    """Favicon = logo hiện tại. Trình duyệt LUÔN tự gọi /favicon.ico và cache rất lì;
-    trước đây route này trả 404 nên tab giữ icon cũ. Trả thẳng ảnh logo cho khớp app.
-    The mascot picture wins when the owner made it the tab icon (see _pet_icon_file)."""
-    p = _pet_icon_file() or _current_logo_file() or _DEFAULT_LOGO
+    """Favicon = the same icon as the tab (/brand-icon). Browsers ALWAYS request /favicon.ico and cache it hard;
+    it used to 404, so tabs kept a stale icon. The mascot picture or an uploaded logo wins (see _tab_icon_file)."""
+    p = _tab_icon_file()
     if not p.exists():
         return JSONResponse({"error": "no favicon"}, status_code=404)
     media = _ICON_MEDIA.get(p.suffix.lower(), "image/png")

@@ -11,8 +11,9 @@
   <!-- Private dashboard: keep it out of search results and AI even if the link leaks. The server also sends
        X-Robots-Tag on every answer and /robots.txt (server/bot_shield.py); this tag covers a saved copy. -->
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex, noai, noimageai">
-  <!-- Favicon = logo hiện tại (/brand-logo): mặc định theo logo.png, và tự đổi theo ảnh user tải lên. -->
-  <link rel="icon" href="/brand-logo?v=5">
+  <!-- Tab icon (/brand-icon): by default the star on a black disc (tab-icon.png); an uploaded logo or the mascot
+       picture replaces it. The home-screen icon (apple-touch-icon) stays the plain logo. -->
+  <link rel="icon" href="/brand-icon?v=5">
   <link rel="apple-touch-icon" href="/brand-logo?v=5">
   <!-- Thêm vào màn hình chính iPhone = KHÔNG thanh địa chỉ: iOS chỉ mở app "standalone"
        (ẩn chrome Safari) khi có ĐỦ cụm apple-mobile-web-app-* này VÀ manifest.json bên dưới -
