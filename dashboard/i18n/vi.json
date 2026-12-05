@@ -2254,7 +2254,7 @@
   "sess.arch_empty": "Chưa có hội thoại nào được lưu trữ.",
   "sess.loading_more": "Đang tải thêm...",
   "sess.del_forever": "Xoá hẳn",
-  "sess.del_ask": "Xoá hẳn \"{ten}\"? Không lấy lại được. Muốn giữ mà cho gọn thì chọn Lưu trữ.",
+  "sess.del_ask": "Xoá hẳn \"{ten}\" cùng các file đã gửi trong đó? Không lấy lại được. File đã lưu vào brain vẫn còn. Muốn giữ mà cho gọn thì chọn Lưu trữ.",
   "sess.act_err": "Chưa làm được: {err}",
   "noti.kind_marketing": "Tin mới",
   "noti.kind_community": "Cộng đồng",

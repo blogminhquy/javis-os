@@ -219,6 +219,7 @@ import chatbot_log       # nhật ký hội thoại khách + thống kê câu bo
 import chatbot_runtime   # bộ giám sát Bot chuyên trách (mỗi bot một poller Telegram)
 import agent_avatar
 import avatar_upload   # ảnh đại diện tự tải lên của trợ lý và nhóm (0.176.0)
+import chat_delete_files   # the files sent in a chat are deleted with it (2026-12-05)
 import agent_tags   # tag của agent (0.100.0): nhiều tag, nhóm cũ thành một tag
 import cli_autoinstall   # trạng thái agy/grok do container Docker tự cài (0.85.1)
 import agent_assets      # tài liệu & link gắn vào MỘT trợ lý (lưu trong frontmatter agent)
@@ -26524,7 +26525,10 @@ def sessions_rename(session_id: str, title: str = Form(...)):
 
 @app.post("/sessions/{session_id}/delete")
 async def sessions_delete(session_id: str):
-    get_store().delete(session_id)
+    store = get_store()
+    # 2026-12-05: the files sent in this chat go with it (chat_delete_files). Read them while the messages still exist.
+    own_files = await asyncio.to_thread(_chat_files_before_delete, store, session_id)
+    store.delete(session_id)
     warm_pool.POOL.forget(session_id)   # 0.382.0: its warm engine process and prewarm recipe go with it
     # 0.256.0: terminal của engine API giữ tiến trình nền, thư mục và biến môi trường theo phiên,
     # kho mốc khôi phục giữ ref theo phiên. Phiên mất thì dọn theo, kẻo dev server chạy mãi.
@@ -26549,7 +26553,20 @@ async def sessions_delete(session_id: str):
             _ADAPTIVE_CONTEXT.state.delete(session_id)
         except Exception:
             pass
-    return {"ok": True}
+    gone = await asyncio.to_thread(chat_delete_files.remove_unused, store, own_files, STAGING)
+    if gone.get("files"):
+        print(f"[chat delete] {session_id}: removed {gone['files']} sent files, {gone['bytes'] // 1024} KB", file=sys.stderr)
+    return {"ok": True, "files_removed": gone.get("files", 0)}
+
+
+def _chat_files_before_delete(store, session_id: str) -> dict:
+    """{name: path} of the staged files a chat's messages point at, read before the chat is deleted. {} on any error:
+    the files then stay for the staging sweep, never fail the delete."""
+    try:
+        return chat_delete_files.files_of(store.message_texts(session_id), STAGING)
+    except Exception as e:  # noqa: BLE001
+        print(f"[chat delete] reading the sent files failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return {}
 
 
 @app.post("/sessions/{session_id}/pin")
