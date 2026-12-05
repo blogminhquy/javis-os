@@ -686,8 +686,8 @@
         "guide_url": "https://developers.google.com/maps/ai/grounding-lite",
         "steps": [
           { "text": "Mở Google Cloud, chọn hoặc tạo một project đã bật thanh toán (Billing). Chưa bật Billing thì Google không cho gọi.", "link": "https://console.cloud.google.com/billing", "link_label": "Mở trang Billing" },
-          { "text": "Bật Maps Grounding Lite API cho đúng project đó.", "link": "https://console.cloud.google.com/apis/library/mapstools.googleapis.com", "link_label": "Bật Maps Grounding Lite API" },
-          { "text": "Tạo API key ở trang Credentials. Nên bấm vào key > API restrictions, chỉ chọn Maps Grounding Lite API rồi Save.", "link": "https://console.cloud.google.com/apis/credentials", "link_label": "Mở trang Credentials" },
+          { "text": "Bật Maps Grounding Lite API cho đúng project đó. Nếu sau này Google báo MCP chưa bật cho project, chạy một lần: gcloud beta services mcp enable mapstools.googleapis.com --project=<ID project>", "link": "https://console.cloud.google.com/apis/library/mapstools.googleapis.com", "link_label": "Bật Maps Grounding Lite API" },
+          { "text": "Tạo API key ở trang Credentials. Nên bấm vào key > API restrictions, chỉ chọn Maps Grounding Lite API rồi Save. Key đã khoá mà thiếu API này thì Google từ chối.", "link": "https://console.cloud.google.com/apis/credentials", "link_label": "Mở trang Credentials" },
           { "text": "Copy key (bắt đầu bằng AIza), dán vào ô bên dưới rồi bấm Kết nối.", "link": "https://developers.google.com/maps/ai/grounding-lite", "link_label": "Hướng dẫn của Google" }
         ]
       },
@@ -698,7 +698,8 @@
       "tool_meta": {
         "read": ["search_places", "search_along_route", "compute_routes", "lookup_weather", "resolve_names", "resolve_maps_urls"]
       },
-      "default_perm": "readonly"
+      "default_perm": "readonly",
+      "risk": "Mọi công cụ Maps chỉ tra cứu, không sửa được gì trong tài khoản Google, nên mức Chỉ đọc là đủ.\nMỗi lần tra đều tính vào hạn mức và có thể tính phí của project: xem bảng giá Google Maps Platform trước khi dùng nhiều.\nGoogle còn để dịch vụ này ở mức thử nghiệm (Experimental), tên công cụ và hạn mức có thể đổi."
     },
         {
       "id": "google-calendar",

@@ -3538,6 +3538,19 @@ def chan_doan_loi(err, conn_id=""):
                 " Bấm Đăng nhập lại và tick chọn đầy đủ các quyền. Nếu vừa cập nhật Javis thì"
                 " BẮT BUỘC đăng nhập lại: token cũ chỉ mang những quyền xin ở bản trước, xoá"
                 " kết nối rồi tạo lại cũng không thêm được quyền mới." + REVOKE_HINT)
+    if "api key not valid" in low or "api_key_invalid" in low:
+        # A Google API key (Maps and other key-based Google servers), not an OAuth sign-in: signing in again does nothing.
+        return localefmt.chu(
+            "Google từ chối API key này: key gõ sai, đã bị xoá hoặc thuộc project khác. Copy lại key ở trang"
+            " Credentials của Google Cloud rồi dán vào.",
+            "Google turned this API key down: it is mistyped, deleted, or belongs to another project. Copy the key"
+            " again from the Credentials page in Google Cloud and paste it.")
+    if "api_key_service_blocked" in low or ("requests to this api" in low and "are blocked" in low):
+        return localefmt.chu(
+            "API key này đã bị giới hạn mà chưa cho phép API cần dùng. Vào Credentials, bấm vào key > API"
+            " restrictions, thêm đúng API của dịch vụ này rồi Save.",
+            "This API key is restricted and does not allow the API this service needs. In Credentials open the key >"
+            " API restrictions, add this service's API and Save.")
     if ("missing required authentication credential" in low or "unauthenticated" in low
             or "invalid_grant" in low or "invalid_token" in low):
         return "Phiên đăng nhập hỏng hoặc hết hạn. Bấm Đăng nhập lại để lấy token mới."
@@ -3640,10 +3653,20 @@ async def validate_connection(conn_id):
                          + "). " + goi_y}
     label = ""
     val = (conn.get("connector") or {}).get("validate")
+    listed = {str(t.get("name")) for t in tools or [] if isinstance(t, dict) and t.get("name")}
+    if val and val.get("tool") and listed and val["tool"] not in listed:
+        # The server renamed or dropped the tool the card checks with. Calling it would fail with "tool not found" and
+        # blame the owner's key, and the Connect flow deletes a connection whose check fails: a good key could no
+        # longer be added at all. The tool list answered, so connect, and say so in the log for the catalog fix.
+        print(f"[hub validate] {conn.get('label') or conn_id}: tool {val['tool']} is not listed, check skipped",
+              file=sys.stderr)
+        val = None
     if val and val.get("tool"):
         res = await mcp_client.pool.call_tool(spec, val["tool"], val.get("args") or {})
         if str(res).startswith("ERROR:"):
-            return {"ok": False, "label": "", "tools": len(tools),
+            # `stage`: the server answered and the real call turned the key down, as opposed to not reaching the
+            # server at all. connect_health.note_key_check keeps only this kind of failure on the status light.
+            return {"ok": False, "label": "", "tools": len(tools), "stage": "validate",
                     "error": _friendly_tool_error(str(res)[7:], conn_id)}
         label = _extract_label(str(res), val.get("label_paths"))
     return {"ok": True, "label": label, "tools": len(tools), "error": ""}
