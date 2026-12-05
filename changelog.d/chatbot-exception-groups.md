@@ -9,6 +9,7 @@ title: Per-chat exceptions can name a group
 
 ### Sửa lỗi
 - **Tắt bot trong một cuộc chat đã nâng mức giờ giữ được.** Trước đây bấm tắt ở Hộp thư báo lỗi vì ngoại lệ tự cho bot vào lại.
+- **Nhóm Telegram lên siêu nhóm vẫn giữ quyết định của chủ.** Telegram đổi số hiệu nhóm khi nâng cấp. Trước đây nhóm đã tắt bot có thể bật lại, giờ trạng thái tắt và ngoại lệ của nhóm đi theo số hiệu mới.
 
 ## en
 ### Added
@@ -17,3 +18,4 @@ title: Per-chat exceptions can name a group
 
 ### Fixed
 - **Switching the bot off in a raised chat now holds.** The inbox switch used to fail because the exception let the bot back in.
+- **A Telegram group upgraded to a supergroup keeps the owner's choices.** Telegram changes the group's id on upgrade. A group with the bot switched off could come back on; now the switch and the group's exception follow the new id.

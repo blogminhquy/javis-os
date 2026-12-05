@@ -2267,6 +2267,11 @@ def _make_event_fn(bot_id: str):
                 # Thay id cũ bằng id mới TẠI CHỖ, giữ nguyên thứ tự: chủ đã cho phép đúng nhóm này
                 # rồi, việc Telegram đổi số hiệu của nó không phải là một quyết định mới.
                 patch["groups"] = [moi if (x == cid or x == _dang_khac(cid)) else x for x in ds]
+            off = [str(x) for x in (cfg.get("blocked") or [])]
+            if moi not in off and _khop_nhom(off, cid):
+                # The owner switched the bot off in this group: that decision follows it to the new id too. Otherwise
+                # the group would answer again, and a raised exception moved below would answer at its level.
+                patch["blocked"] = [moi if (x == cid or x == _dang_khac(cid)) else x for x in off]
             exc = _upgraded_exceptions(cfg.get("ngoai_le") or [], cid, moi)
             if exc is not None:
                 # A group exception (2026-12-05) names the old id too. Same group, same decision the owner already

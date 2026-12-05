@@ -376,6 +376,22 @@ check("an upgrade of a group no exception names changes nothing",
 check("CANARY: a private exception that happens to carry the old id is never rewritten",
       chatbot_runtime._upgraded_exceptions([dict(SAME_ID_PRIVATE, chat_id=TG_OLD)], TG_OLD, TG_NEW) is None)
 
+# The owner switched the bot off in a raised group, then Telegram upgraded it: it must stay off under the new id.
+ok, loi = chatbot_store.update_bot(gid, {"ngoai_le": json.dumps([dict(GRP, account_id="tg-acc-1", chat_id=TG_OLD)]),
+                                         "xac_nhan_ngoai_le": True, "blocked": "[]", "groups": "[]",
+                                         "audience": "nhom"})
+check("(setup) the same raised Telegram group again", ok, loi)
+ok, loi = chatbot_store.update_bot(gid, chatbot_store.allow_patch(chatbot_store.get_bot(gid), "group", TG_OLD, False))
+check("(setup) the owner switches the bot off in it", ok and TG_OLD in chatbot_store.get_bot(gid)["blocked"], loi)
+asyncio.run(chatbot_runtime._make_event_fn(gid)("nhom_nang_cap", {"chat_id": TG_OLD, "chat_id_moi": TG_NEW}))
+off_cfg = chatbot_store.get_bot(gid)
+check("supergroup upgrade: the switched-off group is blocked under its new id", TG_NEW in off_cfg["blocked"]
+      and TG_OLD not in off_cfg["blocked"], off_cfg["blocked"])
+check("CANARY: a raised group the owner switched off does not come back on after the upgrade",
+      chatbot_runtime._ly_do_im_co_ban(off_cfg, {"chat_id": TG_NEW, "chat_type": "supergroup",
+                                                 "account_id": "tg-acc-1", "mentioned": True}) == "chat_tat"
+      and not chatbot_store.chat_allowed(off_cfg, "supergroup", TG_NEW, "tg-acc-1"))
+
 conversations.cuoc_chat_cua_tai_khoan = lambda kenh, aid, q, n, **kwargs: (
     [{"external_chat_id": "6774746859990905024", "chat_type": "group", "title": "Nhà mình", "last_message_at": 5}]
     if aid == ACC and kwargs.get("chat_type") == "group" else [])
