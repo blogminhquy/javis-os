@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.700.0] - 2026-12-06
+### Added
+- **Fit your picture when you upload an avatar.** After choosing a picture, a box lets you drag it and zoom in or out (slider, - and + buttons, mouse wheel, two fingers). What sits inside the circle becomes the avatar. For assistants, Teams and the mascot.
+- **Tap an avatar to see the whole picture.** In the assistant and Team settings, tapping an uploaded avatar opens the whole picture, uncropped, with zoom and download. Javis keeps a large copy up to 2048px without the location it was taken. A picture uploaded before only has its small copy: upload it once more to see it whole.
+
 ## [0.699.0] - 2026-12-05
 ### Added
 - **Per-chat exceptions can name a group.** The search has two tabs, Person and Group. A group gets its own level like a person does, and a raised group is answered (still following when the bot speaks in groups).
