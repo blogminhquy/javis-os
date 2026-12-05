@@ -8,6 +8,15 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.702.0] - 2026-12-06
+### Added
+- **A Google Maps card on the Connections page**, running on Google's own MCP server (Maps Grounding Lite). Javis can find shops, stores and competitors around an area with Maps links, work out routes and travel times, and check the weather and air quality.
+- Paste one Google Cloud API key; the project needs billing on and Maps Grounding Lite API enabled. Every Maps tool only reads, so it all works at Read only. On Connect and on Test the connection, Javis looks up one real address, so a wrong key turns red at once instead of a false green.
+### Fixed
+- **Save and check after a key change no longer reports success with a wrong key** on cards that make a real test call (Google Maps, Google Ads, Analytics, Gmail, Botcake...). That step used to only ask for the tool list, which some servers give out for any key.
+- **The status light no longer turns green again** right after Test the connection reported a wrong key, and the 10-minute check keeps it red until the key is fixed.
+- Google key errors now say what is wrong (mistyped or deleted key, or a restricted key missing the API) instead of raw JSON.
+
 ## [0.701.0] - 2026-12-06
 ### Improved
 - Deleting a chat now deletes the files sent in it (pictures, PDFs, anything dropped or pasted into the chat box) from the server, instead of leaving them until the staging sweep 3 days later.

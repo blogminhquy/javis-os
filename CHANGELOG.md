@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.702.0] - 2026-12-06
+### Thêm mới
+- **Thẻ Google Maps trong kho Kết nối**, chạy qua máy chủ MCP chính chủ của Google (Maps Grounding Lite). Javis tìm được quán, cửa hàng, đối thủ quanh một khu vực kèm link Maps, tính đường và thời gian đi lại, xem thời tiết và chất lượng không khí.
+- Chỉ cần dán một API key Google Cloud, project phải bật thanh toán và bật Maps Grounding Lite API. Mọi công cụ Maps đều chỉ đọc nên dùng được ngay ở mức Chỉ đọc. Lúc kết nối hay bấm Test kết nối, Javis tra thử một địa chỉ thật, nên key sai báo đỏ ngay chứ không xanh giả.
+### Sửa lỗi
+- **Đổi key xong bấm Lưu và kiểm tra không còn báo thành công với key sai** ở những thẻ có bước gọi thử (Google Maps, Google Ads, Analytics, Gmail, Botcake...). Trước đây bước đó chỉ hỏi danh sách công cụ, mà có máy chủ trả danh sách cho cả key sai.
+- **Đèn trạng thái không còn tự xanh lại** ngay sau khi Test kết nối vừa báo key sai, và vòng kiểm tra 10 phút giữ màu đỏ tới khi key được sửa.
+- Lỗi key của Google giờ nói rõ bệnh (key sai, đã xoá, hay key bị giới hạn mà thiếu API) thay vì một chuỗi JSON thô.
+
 ## [0.701.0] - 2026-12-06
 ### Cải thiện
 - Xoá một hội thoại giờ xoá luôn các file đã gửi trong đó (ảnh, PDF, file dán vào khung chat) khỏi máy chủ, thay vì để chúng nằm lại tới lượt dọn định kỳ 3 ngày sau.
