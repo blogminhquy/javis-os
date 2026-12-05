@@ -26553,20 +26553,35 @@ async def sessions_delete(session_id: str):
             _ADAPTIVE_CONTEXT.state.delete(session_id)
         except Exception:
             pass
-    gone = await asyncio.to_thread(chat_delete_files.remove_unused, store, own_files, STAGING)
+    gone = await asyncio.to_thread(chat_delete_files.remove_unused, store, own_files, STAGING, _pending_work_texts)
     if gone.get("files"):
         print(f"[chat delete] {session_id}: removed {gone['files']} sent files, {gone['bytes'] // 1024} KB", file=sys.stderr)
     return {"ok": True, "files_removed": gone.get("files", 0)}
 
 
 def _chat_files_before_delete(store, session_id: str) -> dict:
-    """{name: path} of the staged files a chat's messages point at, read before the chat is deleted. {} on any error:
-    the files then stay for the staging sweep, never fail the delete."""
+    """{name: (path, mtime)} of the staged files a chat's messages point at, read before the chat is deleted. {} on any
+    error: the files then stay for the staging sweep, never fail the delete."""
     try:
         return chat_delete_files.files_of(store.message_texts(session_id), STAGING)
     except Exception as e:  # noqa: BLE001
         print(f"[chat delete] reading the sent files failed: {type(e).__name__}: {e}", file=sys.stderr)
         return {}
+
+
+def _pending_work_texts() -> list:
+    """Texts of background work that may still use a file sent in a chat: Kanban tasks not finished, and every brain's
+    reminders and loops. Raises when one cannot be read, so the chat delete keeps every file rather than guess."""
+    out = list(tasks_feature.store.open_task_texts())
+    for brain in _background_brains():
+        javis = Path(brain) / "Javis"
+        reminders = javis / "reminders.json"
+        if reminders.is_file():
+            out.append(reminders.read_text(encoding="utf-8", errors="replace"))
+        loops = javis / "loops"
+        if loops.is_dir():
+            out.extend(f.read_text(encoding="utf-8", errors="replace") for f in sorted(loops.glob("*.md")) if f.is_file())
+    return out
 
 
 @app.post("/sessions/{session_id}/pin")

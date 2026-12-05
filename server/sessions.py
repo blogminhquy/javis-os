@@ -2413,18 +2413,21 @@ class SessionStore:
             c.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
         self._write(_del)
 
-    def message_texts(self, session_id: str) -> List[str]:
-        """Every message of one chat as text, its tool calls included (chat_delete_files reads the files it brought)."""
-        rows = self._read("SELECT content, tool_calls_json FROM messages WHERE session_id = ?", (session_id,))
-        return [(r[0] or "") + "\n" + (r[1] or "") for r in rows]
+    def message_texts(self, session_id: str) -> List[tuple]:
+        """(ts, text) of every message of one chat, its tool calls included (chat_delete_files reads the files it
+        brought)."""
+        rows = self._read("SELECT ts, content, tool_calls_json FROM messages WHERE session_id = ?", (session_id,))
+        return [(r[0], (r[1] or "") + "\n" + (r[2] or "")) for r in rows]
 
-    def texts_mentioning(self, needle: str) -> List[str]:
-        """The messages of EVERY chat that contain `needle`, as text with their tool calls."""
+    def texts_mentioning(self, needle: str, since: float = 0.0) -> List[tuple]:
+        """(ts, text) of the messages of EVERY chat written at or after `since` that contain `needle`, tool calls
+        included. The time test comes first, so only recent messages are searched for the text."""
         if not needle:
             return []
-        rows = self._read("SELECT content, tool_calls_json FROM messages "
-                          "WHERE instr(content, ?) > 0 OR instr(tool_calls_json, ?) > 0", (needle, needle))
-        return [(r[0] or "") + "\n" + (r[1] or "") for r in rows]
+        rows = self._read("SELECT ts, content, tool_calls_json FROM messages WHERE ts >= ? "
+                          "AND (instr(content, ?) > 0 OR instr(tool_calls_json, ?) > 0)",
+                          (float(since), needle, needle))
+        return [(r[0], (r[1] or "") + "\n" + (r[2] or "")) for r in rows]
 
     def archive(self, session_id: str, archived: bool = True) -> None:
         # updated_at stays (2026-11-09): archiving is not activity, so a chat brought back sits at its own date in the

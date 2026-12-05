@@ -712,21 +712,10 @@ class TeamOps:
         return gone
 
     def _drop_session(self, sid: str) -> None:
-        # 2026-12-05: the files sent in the team's chat go with it, as for any chat (chat_delete_files).
-        own, staging = {}, None
-        try:
-            import chat_delete_files
-            import config
-            staging = config.STATE_DIR / ".staging"
-            own = chat_delete_files.files_of(self.deps.session_store().message_texts(sid), staging)
-        except Exception:  # noqa: BLE001 - the files then stay for the staging sweep
-            own = {}
         try:
             self.deps.session_store().delete(sid)
         except Exception:  # noqa: BLE001
-            own = {}       # the chat is still there, so are its files
-        if own:
-            chat_delete_files.remove_unused(self.deps.session_store(), own, staging)
+            pass
         # 0.449.0: the team chat's GitHub worktrees go with it, except one still holding unsaved or unpushed work.
         try:
             import github_repos

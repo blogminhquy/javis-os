@@ -424,6 +424,15 @@ class TaskStore:
             row = self._db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
         return self._task_from_row(row) if row else None
 
+    def open_task_texts(self) -> list[str]:
+        """Title, intent and metadata of every task not finished yet, in every brain (2026-12-05: a chat being deleted
+        keeps a sent file that one of these still names)."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT title, intent, metadata_json FROM tasks "
+                "WHERE status NOT IN ('done', 'cancelled', 'archived')").fetchall()
+        return [" ".join(str(x or "") for x in r) for r in rows]
+
     def list_tasks(
         self,
         brain_root: str,
