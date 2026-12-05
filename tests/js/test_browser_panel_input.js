@@ -71,8 +71,30 @@ check("https and a bare slash are hidden", B.displayUrl("https://shopee.vn/") ==
 check("http stays visible", B.displayUrl("http://127.0.0.1:8791/") === "http://127.0.0.1:8791/");
 check("blank shows nothing", B.displayUrl("about:blank") === "" && B.hostOf("https://a.vn:8080/x") === "a.vn");
 
+// ---- start page: an address box in the middle of a blank tab (owner, 2026-12-05)
+const H = (o) => B.showsHome(Object.assign({ state: "live", active: "t1", nav: { url: "about:blank" }, go: "" }, o));
+check("a blank tab shows the start page", H({}) && H({ nav: { url: "" } }));
+check("it stays up while the blank page itself loads", H({ nav: { url: "about:blank", loading: true } }));
+check("a page with an address hides it", !H({ nav: { url: "https://shopee.vn/" } }));
+check("an address sent for this tab hides it until an answer", !H({ go: "t1" }) && H({ go: "t0" }));
+check("not before the browser is up, nor over a crashed tab", !H({ state: "connecting" }) && !H({ state: "off" })
+  && !H({ active: "" }) && !H({ nav: { url: "about:blank", crashed: true } }));
+const bp = D("browser-panel.js");
+check("its box is a real input that submits on Go", /class="bw-home"[\s\S]*?<form[\s\S]*?enterkeyhint="go"[\s\S]*?type="submit"/.test(bp)
+  && /on\(S\.home, "submit"/.test(bp));
+check("a finger or wheel on it never reaches the page", /\.bw-scrim, \.bw-home"\)\) return;/.test(bp)
+  && /e\.target\.closest\("\.bw-home"\)\) return;/.test(bp));
+check("both boxes send through go(), which hides the start page", (bp.match(/!go\(v\)/g) || []).length === 2
+  && /S\.homeGo = S\.active;/.test(bp));
+check("a refused address brings it back", /if \(S\.homeGo\) \{ S\.homeGo = ""; drawFx\(\); \}/.test(bp));
+check("a blank tab is called New tab, not about:blank", /t\.title !== "about:blank" && t\.title\) \|\| hostOf\(t\.url\) \|\| tw\("brw\.new_tab"\)/.test(bp));
+check("a hidden part stays hidden whatever display it sets (the key on a blank tab)", /\.brw \[hidden\] \{ display: none !important; \}/.test(D("browser-panel.css")));
+check("its text is 17px, so a phone does not zoom in", /\.bw-home-box input \{[^}]*font-size: 17px/.test(D("browser-panel.css")));
+
 // ---- wiring
 const cs = D("console.js");
+check("the page has no page header: its height goes to the web page",
+  /cv\.classList\.toggle\("cview-brw", id === "browser"\)/.test(cs) && /\.cview\.cview-brw \.cview-head \{ display: none; \}/.test(D("console.css")));
 check("the page sits under Capabilities, after Coding", /"terminal", "coding", "browser"/.test(cs));
 check("every page list knows it", /"coding", "browser"/.test(D("ui-actions.js")) && /"coding", "browser"/.test(R("server/ui_targets.py")));
 check("index.html lazy-loads the script and its CSS", /"browser": \[\s*"\/static\/browser-panel\.css\?v=\d+",\s*"\/static\/browser-panel\.js\?v=\d+"\s*\]/.test(D("index.html")));

@@ -101,8 +101,16 @@
     return m ? m[1] : "";
   }
 
+  /** The start page (an address box in the middle) covers a blank tab, until an address typed for that tab is on its
+   *  way: from then on the page picture shows, with its load bar. `go` is the tab an address was last sent for. */
+  function showsHome(st) {
+    var n = st.nav || {}, u = n.url || "";
+    return st.state === "live" && !!st.active && !n.crashed && (!u || u === "about:blank") && st.go !== st.active;
+  }
+
   var api = { SENT: SENT, diffInput: diffInput, fitRect: fitRect, clampView: clampView, toPage: toPage,
-    parseFrame: parseFrame, keyFor: keyFor, modsOf: modsOf, displayUrl: displayUrl, hostOf: hostOf };
+    parseFrame: parseFrame, keyFor: keyFor, modsOf: modsOf, displayUrl: displayUrl, hostOf: hostOf,
+    showsHome: showsHome };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window === "undefined") return;
 
@@ -164,6 +172,8 @@
       mode: "desktop", pageW: 0, pageH: 0, gotFrame: false,
       z: 1, left: 0, top: 0,
       dialog: null, pop: "", popData: null, dlNew: false, editable: false,
+      homeGo: "", homeSaw: false,   // the tab an address was sent for, and whether it has started loading since
+      homeAsk: false,               // New tab was pressed: the start page's box takes the keyboard when it shows
       toastTimer: 0, buf: SENT, composing: false, hintShown: false,
       cleanup: [],
     };
@@ -179,7 +189,7 @@
       '<div class="bw-tb"></div><div class="bw-tabs"></div>' +
       '<div class="bw-frame"><canvas class="bw-canvas" tabindex="-1"></canvas>' +
       '<textarea class="bw-sink" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" ' +
-      'aria-hidden="true" tabindex="-1"></textarea><div class="bw-fx"></div></div><div class="bw-over"></div></div>';
+      'aria-hidden="true" tabindex="-1"></textarea>' + homeHtml() + '<div class="bw-fx"></div></div><div class="bw-over"></div></div>';
     S.root = el.querySelector(".brw");
     S.tb = el.querySelector(".bw-tb");
     S.tabsEl = el.querySelector(".bw-tabs");
@@ -189,6 +199,8 @@
     S.sink = el.querySelector(".bw-sink");
     S.fx = el.querySelector(".bw-fx");
     S.over = el.querySelector(".bw-over");
+    S.home = el.querySelector(".bw-home");
+    S.homeIn = S.home.querySelector("input");
     S.sink.value = SENT;
     buildToolbar();
     bindFrame();
@@ -246,6 +258,43 @@
 
   function drawAll() { syncToolbar(); drawTabs(); drawFx(); drawPop(); }
 
+  // ---------------- start page ----------------
+  // A real input on the dashboard, not a page inside the browser: the phone keyboard, autocorrect off and the Go key
+  // all behave as in any address bar, and nothing typed here goes through the page picture.
+  function homeHtml() {
+    return '<div class="bw-home" hidden><form class="bw-home-in" role="search"><div class="bw-big">' + ic("globe") +
+      '</div><div class="bw-home-box">' + ic("search") +
+      '<input type="text" enterkeyhint="go" autocapitalize="off" autocomplete="off" spellcheck="false" ' +
+      'aria-label="' + esc(tw("brw.home_ph")) + '" placeholder="' + esc(tw("brw.home_ph")) + '">' +
+      '<button type="submit" class="bw-home-go" title="' + esc(tw("brw.home_go")) + '" aria-label="' + esc(tw("brw.home_go")) +
+      '">' + ic("arrow-right") + "</button></div></form></div>";
+  }
+  function homeShown() { return !!S && showsHome({ state: S.state, active: S.active, nav: S.nav, go: S.homeGo }); }
+  function drawHome() {
+    if (!S || !S.home) return;
+    var on = homeShown();
+    if (S.home.hidden === !on) return;
+    S.home.hidden = !on;
+    var ae = document.activeElement;
+    if (!on) { if (ae === S.homeIn) S.homeIn.blur(); return; }
+    // On a computer the box takes the keyboard at once, as a new tab does; on a phone that would push the keyboard up
+    // on every visit, so it waits for a tap (or for New tab, which asks for it).
+    if (S.homeAsk || (!S.phone && !S.pop && (!ae || ae === document.body || ae === S.sink || ae === S.canvas))) focusHome();
+    S.homeAsk = false;
+  }
+  function focusHome() {
+    if (!S || !S.homeIn || S.home.hidden) return false;
+    try { S.homeIn.focus({ preventScroll: true }); } catch (e) { S.homeIn.focus(); }
+    return true;
+  }
+  /** An address typed in either box: hide the start page for this tab until the browser has an answer. */
+  function go(v) {
+    if (!S || !live() || !send({ type: "navigate", url: v })) return false;
+    S.homeGo = S.active; S.homeSaw = false;
+    drawFx();
+    return true;
+  }
+
   function syncToolbar() {
     if (!S) return;
     var n = S.nav || {}, okv = live() && !!S.active;
@@ -302,7 +351,8 @@
     if (el && el._bpHtml !== html) { el._bpHtml = html; el.innerHTML = html; }
   }
 
-  function tabTitle(t) { return t.title || hostOf(t.url) || tw("brw.new_tab"); }
+  // Chromium titles a blank page "about:blank"; here it is a New tab, like the start page it shows.
+  function tabTitle(t) { return (t.title !== "about:blank" && t.title) || hostOf(t.url) || tw("brw.new_tab"); }
   function tabIcon(t) {
     return t.loading ? ic("loader-circle", { cls: "bw-spin" }) : t.crashed ? ic("triangle-alert") : ic("globe");
   }
@@ -323,10 +373,11 @@
   /** Everything drawn over the page picture: load bar, empty and error states, the other-device veil, page dialogs. */
   function drawFx() {
     if (!S) return;
+    drawHome();
     var h = "";
-    var n = S.nav || {};
-    if (live() && n.loading) h += '<div class="bw-loadbar"></div>';
-    if (S.state === "connecting" || (live() && !S.everFrame && !n.crashed)) {
+    var n = S.nav || {}, home = homeShown();
+    if (live() && n.loading && !home) h += '<div class="bw-loadbar"></div>';
+    if (S.state === "connecting" || (live() && !S.everFrame && !n.crashed && !home)) {
       h += '<div class="bw-empty"><div class="bw-big">' + ic("loader-circle", { cls: "bw-spin" }) + "</div><b>" +
         esc(tw(S.state === "connecting" ? "brw.starting" : "common.loading")) + "</b></div>";
     } else if (S.state === "reconnecting") {
@@ -362,7 +413,7 @@
     if (live() && S.z > 1.01) {
       h += '<button type="button" class="bw-zoom" data-act="unzoom">' + ic("search") + Math.round(S.z * 100) + "% · " +
         esc(tw("brw.zoom_reset")) + "</button>";
-    } else if (live() && S.phone && S.mode === "desktop" && S.gotFrame && !S.hintShown) {
+    } else if (live() && S.phone && S.mode === "desktop" && S.gotFrame && !S.hintShown && !home) {
       h += '<div class="bw-hint">' + esc(tw("brw.pinch_hint")) + "</div>";
       if (!S.hintTimer) S.hintTimer = setTimeout(function () { if (S) { S.hintShown = true; drawFx(); } }, 5000);
     }
@@ -746,7 +797,7 @@
   function onMessage(m) {
     switch (m.type) {
       case "hello":
-        S.state = "live"; S.err = null; S.off = "";
+        S.state = "live"; S.err = null; S.off = ""; S.homeGo = "";
         S.tabs = m.tabs || []; S.active = m.active || ""; S.maxTabs = m.max_tabs || 6; S.idleMin = m.idle_min || 10;
         S.mem = m.mem_mb || S.mem;
         drawAll();          // first: the tab strip appears and the frame takes its final size
@@ -761,6 +812,13 @@
       case "nav":
         if (m.tab !== S.active) { S.active = m.tab; S.gotFrame = false; }
         S.nav = m;
+        if (S.homeGo && m.tab === S.homeGo) {
+          // The address got an answer: a page (the start page's text is spent), or a load that ended on the blank
+          // page (a download, a refusal), which brings the start page back with what was typed.
+          if (m.url && m.url !== "about:blank") { S.homeGo = ""; S.homeIn.value = ""; }
+          else if (m.loading) S.homeSaw = true;
+          else if (S.homeSaw) S.homeGo = "";
+        }
         syncToolbar(); drawFx(); drawTabs();
         break;
       case "login":
@@ -783,7 +841,11 @@
       case "error":
         if (S.state !== "live" || m.code === "missing" || m.code === "disabled") {
           S.state = "error"; S.err = m; drawAll();
-        } else toast(m.message || m.code, { warn: true });
+        } else {
+          if (S.homeGo) { S.homeGo = ""; drawFx(); }     // an address the server refused: the start page comes back
+          S.homeAsk = false;                              // and a New tab the server refused asks for nothing
+          toast(m.message || m.code, { warn: true });
+        }
         break;
       case "taken_over":
         S.state = "taken"; drawAll();
@@ -908,7 +970,7 @@
     on(c, "contextmenu", function (e) { e.preventDefault(); });
     on(c, "dragstart", function (e) { e.preventDefault(); });
     on(fr, "wheel", function (e) {
-      if (!live() || !S.pageW) return;
+      if (!live() || !S.pageW || e.target.closest(".bw-home")) return;
       e.preventDefault();
       var p = pagePoint(e.clientX, e.clientY);
       if (!p) return;
@@ -946,7 +1008,7 @@
       send({ type: "touch", kind: kind, points: ps, mods: 0 });
     };
     on(fr, "touchstart", function (e) {
-      if (!live() || e.target.closest(".bw-empty, .bw-veil, .bw-pagedlg, .bw-toast, .bw-zoom, .bw-scrim")) return;
+      if (!live() || e.target.closest(".bw-empty, .bw-veil, .bw-pagedlg, .bw-toast, .bw-zoom, .bw-scrim, .bw-home")) return;
       e.preventDefault();
       var p = pts(e);
       if (p.length >= 2) {
@@ -1078,6 +1140,13 @@
       if (tb && live()) { e.preventDefault(); send({ type: "tab_close", tab: tb.dataset.tab }); }
     });
     bindAddr();
+    on(S.home, "submit", function (e) {
+      e.preventDefault();
+      var v = S.homeIn.value.trim();
+      if (!v || !go(v)) return;
+      S.homeIn.blur();
+      if (!S.phone) focusSink();
+    });
     on(S.over, "input", function (e) {
       if (e.target.matches("[data-name]") && S.popData) S.popData.name = e.target.value;
     });
@@ -1115,8 +1184,7 @@
       if (e.key === "Enter" && !e.isComposing) {
         e.preventDefault();
         var v = a.value.trim();
-        if (!v || !S) return;
-        send({ type: "navigate", url: v });
+        if (!v || !S || !go(v)) return;
         a.blur();
         if (!S.phone) focusSink();
       } else if (e.key === "Escape") a.blur();
@@ -1188,7 +1256,8 @@
       case "newtab":
         send({ type: "tab_new" });
         if (S.pop === "tabs") closePop();
-        setTimeout(function () { if (S && S.addr) S.addr.focus(); }, 300);
+        // The new tab is blank, so the start page shows for it and takes the keyboard (at once if it is already up).
+        S.homeAsk = !focusHome();
         break;
       case "tabs": openPop("tabs"); break;
       case "menu": openPop("menu"); break;

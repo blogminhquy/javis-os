@@ -8245,6 +8245,8 @@
   "brw.more": "More",
   "brw.tabs": "Tabs",
   "brw.keyboard": "Keyboard",
+  "brw.home_ph": "Search or type an address",
+  "brw.home_go": "Go",
   "brw.new_tab": "New tab",
   "brw.close_tab": "Close tab",
   "brw.close": "Close",
