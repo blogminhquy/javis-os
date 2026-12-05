@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.698.0] - 2026-12-05
+### Improved
+- **More room on the Browser page.** The page header at the top is gone and its height goes to the web page. On a phone the address bar is wider too, as the key button shows only while a web page is open.
+- **A blank tab opens on an address box in the middle.** Right after the browser starts, or after New tab, type an address or a search into the large box and press the arrow. Blank tabs are now called New tab instead of about:blank.
+
 ## [0.697.2] - 2026-12-04
 ### Fixed
 - **The browser closes with Javis on Windows.** Before, when Javis crashed or was ended from Task Manager, the Browser page's Chromium kept running with its sign-ins. It now sits in a Windows Job object and ends with Javis.
