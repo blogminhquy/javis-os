@@ -67,12 +67,15 @@
   // `rieng` = từ giờ đang dùng logo NGƯỜI DÙNG tải lên hay logo mặc định. Linh vật chỉ được
   // thay chỗ logo trên thanh bên khi người dùng CHƯA tải logo riêng, nên phải báo cho nó.
   function bustLogos(rieng) {
-    var v = "/brand-logo?v=" + Date.now();
+    var stamp = Date.now();
+    var v = "/brand-logo?v=" + stamp;
     document.querySelectorAll('img[src^="/brand-logo"]').forEach(function (img) { img.src = v; });
     // The mascot's own picture, when the owner made it the tab icon, outranks the logo there (pet.js faviconHref).
     var petIcon = "";
     try { if (window.JavisPet && window.JavisPet.faviconHref) petIcon = window.JavisPet.faviconHref(); } catch (e) {}
-    doiFavicon(petIcon || v);
+    // The tab uses /brand-icon (default: the star on a black disc, else the uploaded logo); the home-screen icon
+    // keeps /brand-logo. Same cache-busting stamp on both.
+    doiFavicon(petIcon || "/brand-icon?v=" + stamp, petIcon || v);
     try { if (window.JavisPet) window.JavisPet.setLogoRieng(rieng); } catch (e) {}
   }
 
@@ -88,16 +91,16 @@
   //
   // Gắn lại cả `apple-touch-icon` vì index.html khai cả hai, và đó là icon dùng khi người ta
   // thêm Javis vào màn hình chính iPhone.
-  function doiFavicon(v) {
+  function doiFavicon(v, apple) {
     try {
       var head = document.head;
       if (!head) return;
       var cu = head.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]');
       Array.prototype.forEach.call(cu, function (l) { if (l.parentNode) l.parentNode.removeChild(l); });
-      ["icon", "apple-touch-icon"].forEach(function (rel) {
+      [["icon", v], ["apple-touch-icon", apple || v]].forEach(function (cap) {
         var l = document.createElement("link");
-        l.setAttribute("rel", rel);
-        l.setAttribute("href", v);
+        l.setAttribute("rel", cap[0]);
+        l.setAttribute("href", cap[1]);
         head.appendChild(l);
       });
     } catch (e) { /* favicon là phần trang trí: hỏng thì thôi, đừng làm gãy luồng tải logo */ }

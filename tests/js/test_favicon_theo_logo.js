@@ -62,16 +62,16 @@ const src = fs.readFileSync(path.join(ROOT, "dashboard", "branding.js"), "utf8")
 const html = fs.readFileSync(path.join(ROOT, "dashboard", "index.html"), "utf8");
 
 // ---- 0. index.html vẫn khai hai thẻ icon trỏ vào logo ----
-check("index.html khai <link rel=icon> trỏ /brand-logo", /<link rel="icon" href="\/brand-logo/.test(html));
+check("index.html khai <link rel=icon> trỏ /brand-icon (icon tab: sao trên nền tròn đen)", /<link rel="icon" href="\/brand-icon/.test(html));
 check("index.html khai apple-touch-icon trỏ /brand-logo", /<link rel="apple-touch-icon" href="\/brand-logo/.test(html));
 
 // ---- 1. Chạy THẬT bustLogos ----
 const bust = bocHam(src, "function bustLogos(rieng) {");
-const doi = bocHam(src, "function doiFavicon(v) {");
+const doi = bocHam(src, "function doiFavicon(v, apple) {");
 check("bóc được bustLogos và doiFavicon khỏi branding.js", !!bust && !!doi);
 
 const head = taoHead([
-  taoLink("icon", "/brand-logo?v=5"),
+  taoLink("icon", "/brand-icon?v=5"),
   taoLink("apple-touch-icon", "/brand-logo?v=5"),
   taoLink("manifest", "/static/manifest.json?v=2"),
 ]);
@@ -84,7 +84,7 @@ const doc = {
 let loi = null;
 try {
   new Function("document", "window",
-    "function doiFavicon(v) {" + doi.than + "}\n" +
+    "function doiFavicon(v, apple) {" + doi.than + "}\n" +
     "function bustLogos(rieng) {" + bust.than + "}\n" +
     "bustLogos(true);")(doc, {});
 } catch (e) {
@@ -98,17 +98,20 @@ check("vẫn còn đúng hai thẻ icon (một icon, một apple-touch-icon)",
   icons.length === 2 && new Set(icons.map((l) => l.getAttribute("rel"))).size === 2,
   icons.map((l) => l.getAttribute("rel")).join(", "));
 
-const hrefs = icons.map((l) => l.getAttribute("href"));
-check("cả hai thẻ icon đã trỏ sang URL MỚI, không còn ?v=5",
-  hrefs.every((h) => /^\/brand-logo\?v=\d{10,}$/.test(h)), hrefs.join(", "));
+const hrefOf = (rel) => (icons.find((l) => l.getAttribute("rel") === rel) || { getAttribute: () => "" }).getAttribute("href");
+const tabHref = hrefOf("icon"), appleHref = hrefOf("apple-touch-icon");
+const hrefs = [tabHref, appleHref];
+check("icon tab trỏ /brand-icon với URL MỚI, không còn ?v=5", /^\/brand-icon\?v=\d{10,}$/.test(tabHref), tabHref);
+check("apple-touch-icon vẫn là logo (/brand-logo) với URL MỚI", /^\/brand-logo\?v=\d{10,}$/.test(appleHref), appleHref);
 check("thẻ icon CŨ đã bị gỡ hẳn, không nằm lại trong head",
-  !head.con.some((l) => l.getAttribute("href") === "/brand-logo?v=5"),
+  !head.con.some((l) => /\?v=5$/.test(l.getAttribute("href") || "") && l.getAttribute("rel") !== "manifest"),
   head.con.map((l) => l.getAttribute("rel") + "=" + l.getAttribute("href")).join(" | "));
 check("KHÔNG đụng tới thẻ manifest",
   head.con.some((l) => l.getAttribute("rel") === "manifest" && l.getAttribute("href") === "/static/manifest.json?v=2"));
 check("ảnh logo trong trang vẫn được làm mới như cũ",
   imgs.every((i) => /^\/brand-logo\?v=\d{10,}$/.test(i.src)), imgs.map((i) => i.src).join(", "));
-check("ảnh và icon dùng CÙNG một chuỗi bể cache", imgs[0].src === hrefs[0]);
+check("ảnh và icon dùng CÙNG một chuỗi bể cache",
+  imgs[0].src === appleHref && tabHref.split("?v=")[1] === imgs[0].src.split("?v=")[1]);
 
 console.log(fails.length ? "\nFAIL: " + fails.join(", ") : "\nTat ca OK");
 process.exit(fails.length ? 1 : 0);
