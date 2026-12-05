@@ -71,8 +71,68 @@ check("https and a bare slash are hidden", B.displayUrl("https://shopee.vn/") ==
 check("http stays visible", B.displayUrl("http://127.0.0.1:8791/") === "http://127.0.0.1:8791/");
 check("blank shows nothing", B.displayUrl("about:blank") === "" && B.hostOf("https://a.vn:8080/x") === "a.vn");
 
+// ---- start page: an address box in the middle of a blank tab (owner, 2026-12-05)
+const nv = (o) => Object.assign({ tab: "t1", url: "about:blank", own: true }, o);
+const H = (o) => B.showsHome(Object.assign({ state: "live", active: "t1", nav: nv(), going: false }, o));
+check("a blank tab shows the start page", H({}) && H({ nav: nv({ url: "" }) }));
+check("it stays up while the blank page itself loads", H({ nav: nv({ loading: true }) }));
+check("a page with an address hides it", !H({ nav: nv({ url: "https://shopee.vn/" }) }));
+check("an address sent from this tab hides it until an answer", !H({ going: true }));
+check("not before the browser is up, nor over a crashed tab", !H({ state: "connecting" }) && !H({ state: "off" })
+  && !H({ active: "" }) && !H({ nav: nv({ crashed: true }) }));
+check("a blank window a page opened is never covered (it may hold a receipt the page wrote)", !H({ nav: nv({ own: false }) }));
+const A = B.homeAnswer;
+check("a page answering spends the typed text", A(false, { url: "https://a.vn/" }, false) === "page"
+  && A(true, { url: "https://a.vn/", loading: true }, true) === "page");
+check("a blank load is on its way, and one that ends blank (a download) brings the start page back",
+  A(false, { url: "about:blank", loading: true }, false) === "loading" && A(true, { url: "about:blank" }, false) === "back");
+check("before the load begins, the start page stays hidden", A(false, { url: "about:blank" }, false) === "wait");
+check("a tab shown again blank and idle gets its start page back", A(false, { url: "about:blank" }, true) === "back");
+const bp = D("browser-panel.js");
+check("its box is a real input that submits on Go", /class="bw-home"[\s\S]*?<form[\s\S]*?enterkeyhint="go"[\s\S]*?type="submit"/.test(bp)
+  && /on\(S\.home, "submit"/.test(bp));
+check("a finger or wheel on it never reaches the page", /\.bw-scrim, \.bw-home"\)\) return;/.test(bp)
+  && /e\.target\.closest\("\.bw-home"\)\) return;/.test(bp));
+check("both boxes send through go(), which hides the start page for that tab only", (bp.match(/!go\(v\)/g) || []).length === 2
+  && /S\.homeGo\[S\.active\] = \{ saw: false \};/.test(bp));
+check("each tab keeps its own typed text: another tab's address never carries over",
+  /S\.homeIn\.value = S\.homeText\[S\.active\] \|\| "";/.test(bp) && /S\.homeText\[S\.homeTab\] = S\.homeIn\.value/.test(bp)
+  && /function pruneHome\(\)/.test(bp));
+check("taking the box selects its text, so typing replaces it", /S\.homeIn\.select\(\);/.test(bp));
+check("a refused address brings it back, an error after the load began does not",
+  /if \(pend && !pend\.saw\) \{ delete S\.homeGo\[S\.active\]; drawFx\(\); \}/.test(bp));
+check("the key button types into the start page's box while it shows", /if \(!S\.home\.hidden\) \{ focusHome\(\); break; \}/.test(bp));
+check("until the active tab's nav comes, the start page stays as it is", /\(S\.nav \|\| \{\}\)\.tab !== S\.active\) return;/.test(bp));
+const NT = B.isNewTab;
+check("a nav is a New tab arriving only while one is awaited, for an own tab that was not there before",
+  NT(1, { a: 1 }, { tab: "b", own: true }) && !NT(0, { a: 1 }, { tab: "b", own: true })
+  && !NT(1, { a: 1 }, { tab: "a", own: true }) && !NT(1, { a: 1 }, { tab: "p", own: false }));
+check("New tab empties the box and keeps the keys there; they go to the last new tab, never one in between",
+  /S\.homeNew\+\+;\s*S\.homeTab = NEXT; S\.homeIn\.value = ""; S\.homeSubmit = false;\s*focusHome\(\);/.test(bp)
+  && /if \(!--S\.homeNew\) newTabHere\(m\.tab\);/.test(bp)
+  && /S\.homeTab = id; S\.homeText\[id\] = S\.homeIn\.value;/.test(bp)
+  && /S\.homeTab !== S\.active && S\.homeTab !== NEXT\)/.test(bp));
+check("a refused New tab gives the text to a new tab that did come, or back to the shown tab",
+  /if \(S\.homeLast && S\.homeLast === S\.active\) newTabHere\(S\.homeLast\); else dropNewTab\(\);/.test(bp));
+check("a new connection while New tab was on its way: the new tab, if it came, keeps the typing and the Go",
+  /if \(S\.homeNew && at && at\.own && !S\.homeKnown\[S\.active\]\) \{ S\.homeNew = 0; newTabHere\(S\.active\); \} else dropNewTab\(\);/.test(bp));
+check("the server does not re-show its own new tab when it attaches late",
+  /if tid != self\._active and not self\._waking and not tab\.own:/.test(R("server/browser_panel.py")));
+check("Go before the new tab is here waits for it, never opens in the old tab",
+  /if \(S\.homeTab === NEXT\) \{ S\.homeSubmit = !!v; return; \}/.test(bp) && /setTimeout\(submitHome, 0\)/.test(bp));
+check("a box already being typed in keeps its caret and text", /if \(document\.activeElement === S\.homeIn\) return true;/.test(bp));
+const sv = R("server/browser_panel.py");
+check("the server marks the tabs Javis opened, in the tab list and in every nav",
+  /"own": self\.own/.test(sv) && /"own": tab\.own\}/.test(sv) && /tab\.own = True/.test(sv) && /live\.own = True/.test(sv)
+  && /own=bool\(self\._opening or self\._waking\) and not info\.get\("openerId"\)/.test(sv));
+check("a blank tab is called New tab, not about:blank", /t\.title !== "about:blank" && t\.title\) \|\| hostOf\(t\.url\) \|\| tw\("brw\.new_tab"\)/.test(bp));
+check("a hidden part stays hidden whatever display it sets (the key on a blank tab)", /\.brw \[hidden\] \{ display: none !important; \}/.test(D("browser-panel.css")));
+check("its text is 17px, so a phone does not zoom in", /\.bw-home-box input \{[^}]*font-size: 17px/.test(D("browser-panel.css")));
+
 // ---- wiring
 const cs = D("console.js");
+check("the page has no page header: its height goes to the web page",
+  /cv\.classList\.toggle\("cview-brw", id === "browser"\)/.test(cs) && /\.cview\.cview-brw \.cview-head \{ display: none; \}/.test(D("console.css")));
 check("the page sits under Capabilities, after Coding", /"terminal", "coding", "browser"/.test(cs));
 check("every page list knows it", /"coding", "browser"/.test(D("ui-actions.js")) && /"coding", "browser"/.test(R("server/ui_targets.py")));
 check("index.html lazy-loads the script and its CSS", /"browser": \[\s*"\/static\/browser-panel\.css\?v=\d+",\s*"\/static\/browser-panel\.js\?v=\d+"\s*\]/.test(D("index.html")));

@@ -940,6 +940,8 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 /* Trang duy nhất chiếm TRỌN khung: terminal đo chiều cao thật để tính ra số dòng, nên khung
    phải cao cố định và tự cuộn bên trong chứ không để cả trang trôi. console.js gắn/gỡ lớp này. */
 .cview-body.cview-flush { padding: 0; overflow: hidden; }
+/* The Browser page has no page header (owner, 2026-12-05): its height goes to the web page. */
+.cview.cview-brw .cview-head { display: none; }
 .code-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .code-panel { flex: 1; min-height: 0; display: flex; }
 .code-empty {

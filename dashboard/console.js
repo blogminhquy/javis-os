@@ -705,6 +705,9 @@
     // 2026-11-09 (owner): the Account page's own Account | Security tabs sit at the very top, no page header above them.
     // The Webhook page does the same with its Webhook | Token API tabs.
     if (cv) cv.classList.toggle("cview-tk", id === "account" || id === "webhooks");
+    // 2026-12-05 (owner): the Browser page gives the page header's height to the web page; the rail already says
+    // Trình duyệt, and a blank tab shows its own address box in the middle.
+    if (cv) cv.classList.toggle("cview-brw", id === "browser");
     _renderGen++;   // đổi trang → vô hiệu mọi render async đang dở (guard bổ sung cho renderer đã có)
     // 0.417.0: code của trang này có thể chưa nạp (nap-cham.js). Chờ ĐỦ nhóm rồi mới vẽ; trong lúc chờ mà người dùng đã
     // sang trang khác thì dừng hẳn, đừng vẽ (renderWorkspace mượn khung chat: vẽ vào trang đã tháo là mất khung chat).

@@ -56,6 +56,32 @@ def expected(prompt=PROMPT, effort="medium"):
             "prompt_hash": sha(prompt), "cwd": CWD, "tools": list(TOOLS)}
 
 
+# The options the SDK116 grammar reads as an option token followed by a value token.
+SDK116_VALUE_FLAGS = ("--system-prompt", "--tools", "--allowedTools", "--model", "--permission-prompt-tool",
+                      "--permission-mode", "--settings", "--mcp-config", "--effort")
+
+
+def sdk116_shape(argv):
+    """The SDK's argv in the SDK116 layout the validator reads.
+
+    The native path runs only on SDK 0.2.116 and refuses any other version (native_sdk_version_drift), but the
+    installed SDK floats on 0.2.x. From 0.2.190 an option and its value go out as one `--flag=value` argument
+    instead of two. Splitting that back is the identity on SDK116's own argv, so these tests keep checking that
+    the profile's options say the right prompt, tools, model, effort, settings and MCP config on either SDK.
+    `--setting-sources=` stays as it is: it is a single argument in SDK116 too.
+    """
+    shaped, values = [], iter(argv)
+    for arg in values:
+        flag, eq, value = arg.partition("=")
+        if arg in SDK116_VALUE_FLAGS:
+            shaped += [arg, next(values)]
+        elif eq and flag in SDK116_VALUE_FLAGS:
+            shaped += [flag, value]
+        else:
+            shaped.append(arg)
+    return shaped
+
+
 def replace_flag(argv, flag, value):
     changed = list(argv)
     changed[changed.index(flag) + 1] = value
@@ -82,7 +108,7 @@ class QueryDispatchTests(unittest.TestCase):
             options = profile.options(SimpleNamespace(session_id=None, cwd=CWD, _on_stderr=lambda _: None))
             options = replace(options, permission_prompt_tool_name='stdio')
             transport = SubprocessCLITransport(prompt='', options=options)
-            args = transport._build_command()
+            args = sdk116_shape(transport._build_command())
             pin = expected(effort=effort) | {'version': 2, 'tool_policy': 'fixture_only', 'tools': TOOLS[:1]}
             with self.subTest(effort=effort):
                 result = self.validate(args, expected=pin)
@@ -147,7 +173,7 @@ class QueryDispatchTests(unittest.TestCase):
                             patch.object(SubprocessCLITransport, "connect", side_effect=AssertionError("Connect forbidden")), \
                             patch("anyio.open_process", side_effect=AssertionError("Process forbidden")):
                         transport = SubprocessCLITransport(prompt="", options=options)
-                        argv = transport._build_command()
+                        argv = sdk116_shape(transport._build_command())
                         result = self.validate(argv, expected=expected(options.system_prompt, effort))
                     self.assertEqual(result["prompt_hash"], sha(trial_system_prompt(value)))
                     self.assertEqual(result["reasoning"], effort)

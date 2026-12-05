@@ -340,10 +340,13 @@ class Tab:
     mode: str = ""            # the UA mode applied to this tab ("desktop" or "mobile")
     metrics: tuple = ()
     casting: bool = False
+    own: bool = False         # Javis opened it (New tab, the first tab, a woken tab), not a page's window.open
 
     def public(self) -> dict:
+        # `own` decides the dashboard's start page: only a blank tab Javis opened gets it. A page can open a blank
+        # window and write into it (a receipt, a print preview); that window keeps about:blank and must stay seen.
         return {"id": self.id, "title": self.title, "url": self.url, "loading": self.loading,
-                "crashed": self.crashed, "sleeping": self.sleeping}
+                "crashed": self.crashed, "sleeping": self.sleeping, "own": self.own}
 
 
 class Viewer:
@@ -433,6 +436,7 @@ class BrowserPanel:
         self._relogin: dict = {}       # site -> login id the owner is signing in again for (Cookies page button)
         self._seq_tab = 0
         self._waking = 0               # sleeping tabs being loaded: their slot is already counted
+        self._opening = 0              # Javis's own Target.createTarget calls still waiting for their answer
         self._nav_tasks: set = set()   # Page.navigate calls in flight (_navigate_call)
 
     # ---------------- status ----------------
@@ -817,12 +821,17 @@ class BrowserPanel:
         run = self._run
         if run is None:
             return None
-        res = await run.conn.call("Target.createTarget", {"url": url, "browserContextId": run.context})
+        self._opening += 1
+        try:
+            res = await run.conn.call("Target.createTarget", {"url": url, "browserContextId": run.context})
+        finally:
+            self._opening -= 1
         tid = res["targetId"]
         tab = self._tabs.get(tid)
         if tab is None:
             tab = Tab(id=tid, url=url)
             self._tabs[tid] = tab
+        tab.own = True          # the attach event may have built the Tab first, as for a page's popup
         if activate:
             await self._activate(tid)
         self._send_tabs()
@@ -842,6 +851,7 @@ class BrowserPanel:
         tid = res["targetId"]
         live = self._tabs.pop(tid, None) or Tab(id=tid, url=sleeper.url)
         live.title = live.title or sleeper.title
+        live.own = True
         rebuilt = {}
         for k, v in self._tabs.items():
             rebuilt[tid if k == sleeper.id else k] = live if k == sleeper.id else v
@@ -877,7 +887,7 @@ class BrowserPanel:
     def _nav_msg(self, tab: Tab) -> dict:
         return {"type": "nav", "tab": tab.id, "url": tab.url, "title": tab.title, "loading": tab.loading,
                 "can_back": tab.can_back, "can_forward": tab.can_forward, "crashed": tab.crashed,
-                "secure": tab.url.startswith("https://")}
+                "secure": tab.url.startswith("https://"), "own": tab.own}
 
     def _site(self, tab: Optional[Tab]) -> str:
         if tab is None:
@@ -1028,7 +1038,10 @@ class BrowserPanel:
                 return
             tab = self._tabs.get(tid)
             if tab is None:
-                tab = Tab(id=tid, url=info.get("url") or "about:blank", title=info.get("title") or "")
+                # Javis's own new tab attaches before Target.createTarget answers, and its first nav must already
+                # say `own`, or the dashboard's start page blinks. A page's window.open names its opener.
+                tab = Tab(id=tid, url=info.get("url") or "about:blank", title=info.get("title") or "",
+                          own=bool(self._opening or self._waking) and not info.get("openerId"))
                 self._tabs[tid] = tab
             tab.session = sid
             self._sessions[sid] = tid
@@ -1038,8 +1051,9 @@ class BrowserPanel:
                    session=sid),
                 go("Page.enable", session=sid), go("Inspector.enable", session=sid),
                 *self._view_calls(tab), go("Runtime.runIfWaitingForDebugger", session=sid))
-            if tid != self._active and not self._waking:
-                # A new tab, ours or one the page opened (a target=_blank link has no opener since Chrome 88): show it.
+            if tid != self._active and not self._waking and not tab.own:
+                # A tab a page opened (a target=_blank link, a window.open): show it. Javis's own new tab is shown by
+                # _create_tab; showing it here as well could pull the view back to it after a second New tab.
                 await self._activate(tid)
             elif tid == self._active:
                 await self._start_cast(tab)

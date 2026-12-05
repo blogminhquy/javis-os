@@ -23,6 +23,10 @@ The browser runs on the Javis machine. The dashboard only receives a continuous 
 - **Three dots:** switch the page layout between Computer and Phone, copy the selected text, open the Cookies page, see the RAM in use, and Turn off the browser.
 - **Tab strip** under the toolbar, at most 6 tabs. A page that opens a new window (a `target=_blank` link, a "Sign in with Google" button) gets a new tab.
 
+The page has no page header like the other pages: the rail already says Browser, so that height goes to the web page.
+
+**Start page.** A blank tab (right after the browser starts, or after New tab) shows a large address box in the middle; type and press the arrow or the Go key on a phone keyboard. On a computer the box takes the keyboard at once; on a phone the keyboard comes up when you tap the box, or right after New tab. When an address is refused, the start page comes back with what you typed. Each tab keeps its own text, so a new tab always starts with an empty box. A blank window a web page opens itself (a receipt, a print preview) gets no start page over it, since the page may have written into it.
+
 Page dialogs (alerts, confirmations, text prompts, "leave this page?") show as a Javis popup with the same text and buttons.
 
 ## Sign in, then save to Cookies
