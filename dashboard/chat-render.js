@@ -1823,6 +1823,13 @@
     }
   }
   // ---------------------------------------------------------------- wiring (chi khi co DOM)
+  // Is this store item done on the card's day? A repeating habit or task keeps one tick per day in done_dates; a
+  // one-off task is done once for good (status "done"), the same rule the Tasks page draws its boxes by.
+  function mineDone(t, day) {
+    if (!t) return false;
+    if (t.repeat) return !!(t.done_dates && day && t.done_dates[day]);
+    return t.status === "done";
+  }
   if (typeof document !== "undefined") {
     // Gan o TRONG khoi nay: file con duoc require duoi node de test ham thuan, ma duoi node
     // khong co `window` - gan o ngoai la module nem ngay luc nap.
@@ -1921,6 +1928,7 @@
       var brain = card.getAttribute("data-brain") || "brain";
       try { brain = decodeURIComponent(brain); } catch (err) {}
       btn.setAttribute("aria-busy", "true");
+      card.setAttribute("data-st", "1");
       var fail = function () { btn.removeAttribute("aria-busy"); btn.title = tw("crender.mine_done_fail"); };
       fetch(on ? "/my-tasks/uncheck" : "/my-tasks/check", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ brain: brain, id: card.getAttribute("data-id"), date: card.getAttribute("data-date") }) })
@@ -1933,6 +1941,43 @@
           var lb = tw(on ? "crender.mine_check" : "crender.mine_uncheck");
           btn.title = lb; btn.setAttribute("aria-label", lb);
         }, fail);
+    }
+    // A card is drawn from the reminder's text, which knows nothing of ticks made since (here or on the Tasks page),
+    // so every card starts unticked. Once cards land, ask the store once per brain and show the real state.
+    var mtTimer = null;
+    function hydrateMine() {
+      mtTimer = null;
+      var cards = document.querySelectorAll(".jv-mt:not([data-st])");
+      if (!cards.length) return;
+      var by = {};
+      Array.prototype.forEach.call(cards, function (c) {
+        c.setAttribute("data-st", "1");
+        var b = c.getAttribute("data-brain") || "brain";
+        try { b = decodeURIComponent(b); } catch (err) {}
+        (by[b] = by[b] || []).push(c);
+      });
+      Object.keys(by).forEach(function (b) {
+        fetch("/my-tasks?brain=" + encodeURIComponent(b)).then(function (r) { return r.json(); }).then(function (j) {
+          var m = {};
+          ((j && j.tasks) || []).forEach(function (t) { if (t && t.id) m[t.id] = t; });
+          by[b].forEach(function (c) {
+            var t = m[c.getAttribute("data-id")];
+            if (!t) return;
+            var on = mineDone(t, c.getAttribute("data-date"));
+            c.classList.toggle("on", on);
+            var btn = c.querySelector(".jv-mt-ck");
+            if (!btn) return;
+            btn.setAttribute("aria-checked", on ? "true" : "false");
+            var lb = tw(on ? "crender.mine_uncheck" : "crender.mine_check");
+            btn.title = lb; btn.setAttribute("aria-label", lb);
+          });
+        }).catch(function () { by[b].forEach(function (c) { c.removeAttribute("data-st"); }); });
+      });
+    }
+    if (typeof MutationObserver !== "undefined") {
+      new MutationObserver(function () {
+        if (!mtTimer && document.querySelector(".jv-mt:not([data-st])")) mtTimer = setTimeout(hydrateMine, 120);
+      }).observe(document.documentElement, { childList: true, subtree: true });
     }
     document.addEventListener("click", function (e) {
       // Link toi mot cong su (#cs=...): mo trang Cong su dung tro ly / quy trinh, va dung cuoc
@@ -2083,6 +2128,6 @@
       // Xuat them de test chay THAT chuoi du phong cua anh (xem ungVienAnh / imgGone).
       ungVienAnh: ungVienAnh, ghepDuong: ghepDuong, imgGone: imgGone,
       lightboxPinchStep: lightboxPinchStep, lightboxClampPan: lightboxClampPan,
-      lightboxGalleryStep: lightboxGalleryStep, lightboxSwipe: lightboxSwipe, lightboxFileName: _lbTenTep };
+      lightboxGalleryStep: lightboxGalleryStep, lightboxSwipe: lightboxSwipe, lightboxFileName: _lbTenTep, mineDone: mineDone };
   }
 })();
