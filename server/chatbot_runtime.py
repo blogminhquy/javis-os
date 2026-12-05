@@ -666,16 +666,24 @@ def build_bot_prompt(bot: dict) -> str:
     if (bot or {}).get("_ad_context"):
         phan.append(str(bot["_ad_context"]))
     # Per-chat exception (0.172.0). LAST on purpose: the personal Zalo paragraph above says to stay silent on family
-    # matters, and this chat is often exactly that (the owner's mother). Without this line the model refuses or stays
-    # silent on work the owner allowed for this one chat. Only for a RAISED chat: a chat the owner lowered out of
-    # distrust must not be told "this is not a stranger" (its lower level already reaches the prompt as `muc_quyen`).
+    # matters, and this chat is often exactly that (the owner's mother, or a family group since 2026-12-05). Without
+    # this line the model refuses or stays silent on work the owner allowed for this one chat. Only for a RAISED chat:
+    # a chat the owner lowered out of distrust must not be told "this is not a stranger" (its lower level already
+    # reaches the prompt as `muc_quyen`).
     nl = (bot or {}).get("_ngoai_le")
     if isinstance(nl, dict) and chatbot_store.ngoai_le_nang(bot):
         ai = f' ("{nl.get("ten")}")' if nl.get("ten") else ""
-        phan.append(f"\nQUYỀN CỦA CUỘC CHAT NÀY: chủ đã chọn riêng cuộc chat này{ai} cho bạn và cấp mức "
-                    f"\"{chatbot_store.MUC_NHAN.get(nl.get('muc_quyen'), nl.get('muc_quyen'))}\", khác mức chung của bot "
-                    "(các cuộc chat khác vẫn ở mức chung). Đây không phải người lạ: đừng im chỉ vì đó là chuyện riêng hay "
-                    "chuyện gia đình; làm theo hướng dẫn của chủ cho người này.")
+        level = chatbot_store.MUC_NHAN_EN.get(nl.get("muc_quyen"), nl.get("muc_quyen"))
+        if chatbot_store.exception_kind(nl) == "group":
+            phan.append(f"\nTHIS CHAT'S PERMISSION: the owner picked this group{ai} for you and gave it the level "
+                        f"\"{level}\", different from the bot's own level (other chats keep the bot's level). Its "
+                        "members are not strangers: do not stay silent only because a matter is private or family; "
+                        "follow the owner's instructions for this group.")
+        else:
+            phan.append(f"\nTHIS CHAT'S PERMISSION: the owner picked this chat{ai} for you and gave it the level "
+                        f"\"{level}\", different from the bot's own level (other chats keep the bot's level). This is "
+                        "not a stranger: do not stay silent only because a matter is private or family; follow the "
+                        "owner's instructions for this person.")
     # LAST of all, so nothing after it softens it: the owner typed this order in the inbox for this one reply.
     if lenh_chu:
         phan.append(_LENH_CHU.format(lenh=lenh_chu.replace('"', "'")))
@@ -1627,11 +1635,19 @@ def _audience_cua(bot_cfg: dict) -> str:
     return a if a in chatbot_store.AUDIENCE else chatbot_store.AUDIENCE_HEP_NHAT
 
 
-def _nhom_duoc_phep(bot_cfg: dict, chat_id) -> bool:
-    """Nhóm này đã được cho phép chưa: `all` = mọi nhóm; còn lại phải nằm trong `groups`."""
+def _nhom_duoc_phep(bot_cfg: dict, chat_id, meta: Optional[dict] = None) -> bool:
+    """Is this group allowed: `all` = every group; otherwise it must be on `groups`, or (2026-12-05) the owner RAISED it
+    with its own per-chat exception on the account of the turn (`meta["account_id"]`), the same way a raised private
+    chat counts as a chosen person. A lowered group gains nothing, and without the account no exception applies."""
     if _audience_cua(bot_cfg) == "all":
         return True
-    return _khop_nhom(bot_cfg.get("groups") or [], chat_id)
+    if _khop_nhom(bot_cfg.get("groups") or [], chat_id):
+        return True
+    aid = str((meta or {}).get("account_id") or "").strip()
+    if not aid:
+        return False
+    return chatbot_store.ngoai_le_nang(chatbot_store.ap_ngoai_le(
+        bot_cfg, {"chat_type": "group", "chat_id": str(chat_id or "").strip(), "account_id": aid}))
 
 
 def _ly_do_im(bot_cfg: dict, meta: dict, luc=None) -> str:
@@ -1689,7 +1705,7 @@ def _ly_do_im_co_ban(bot_cfg: dict, meta: dict) -> str:
     # Chưa khai nhóm nào thì bot không tự nhận việc trong nhóm lạ. Cùng một lý do với nhóm đã
     # khai nhưng không phải nhóm này, nên cùng một mã: cả hai đều sửa bằng cách cho phép nhóm.
     # Với `all` mọi nhóm bot có mặt đều đã được phép: chỉ còn `reply_when` quyết khi nào lên tiếng.
-    if not _nhom_duoc_phep(bot_cfg, (meta or {}).get("chat_id")):
+    if not _nhom_duoc_phep(bot_cfg, (meta or {}).get("chat_id"), meta):
         return "nhom_chua_bat"
     # Someone joined the group (0.84.2, Zalo personal): an event, not chat, so "reply when" does not
     # apply. The Agent's own instructions decide, and it answers [IM_LANG] when they say nothing.
@@ -2057,12 +2073,12 @@ class PolicyHooks:
     def nho_anh(self, meta: dict) -> None:
         """Nhớ một ảnh trơn của nhóm (không chú thích, không gọi bot) cho lần người đó gọi bot ngay sau."""
         cfg = chatbot_store.get_bot(self.bot_id)
-        if cfg and _nhom_duoc_phep(cfg, (meta or {}).get("chat_id")):
+        if cfg and _nhom_duoc_phep(cfg, (meta or {}).get("chat_id"), meta):
             _nho_neu_khong_goi(self.bot_id, cfg, meta, "")
 
     def prepare(self, text: str, meta: dict, owner_typing: bool = False):
         cfg = chatbot_store.get_bot(self.bot_id)
-        if not cfg or not _rp_is_group(meta) or not _nhom_duoc_phep(cfg, (meta or {}).get("chat_id")):
+        if not cfg or not _rp_is_group(meta) or not _nhom_duoc_phep(cfg, (meta or {}).get("chat_id"), meta):
             return None
         rpc = chatbot_reply_policy.normalize_config(cfg.get("reply_policy"))
         if cfg.get("reply_when") != "auto":
@@ -2232,7 +2248,9 @@ def _make_event_fn(bot_id: str):
             # thì luôn tới. Không có nhánh này thì người dùng gõ /id trong nhóm, quay lại
             # dashboard, và vẫn không thấy nhóm nào để bấm cho phép - ngõ cụt hoàn toàn.
             cfg = chatbot_store.get_bot(bot_id)
-            if cfg and not _nhom_duoc_phep(cfg, cid):
+            # A service event may come without the account, so a group the owner raised with its own exception on
+            # any account is not queued for approval: it is already let in where that exception lives.
+            if cfg and not _nhom_duoc_phep(cfg, cid, tt) and not chatbot_store.raised_somewhere(cfg, "group", cid):
                 _ghi_nhom_cho(bot_id, {"chat_id": cid, "chat_type": "group",
                                        "chat_title": (tt or {}).get("chat_title")}, dem=False)
         elif loai == "roi_nhom":
@@ -2278,7 +2296,7 @@ def _chan_doan_nhom(bot_id: str, chat: str, meta: dict) -> str:
     if str((meta or {}).get("chat_type") or "private") == "private":
         return dong[0]
 
-    if not _nhom_duoc_phep(cfg, chat):
+    if not _nhom_duoc_phep(cfg, chat, meta):
         dong.append("Nhóm này **chưa được bật** cho em. Chủ bot mở trang Chatbot của Javis, "
                     "thẻ của em sẽ thấy nhóm này đang chờ, bấm **Cho phép** một cái là xong.")
     else:
