@@ -1912,28 +1912,13 @@
       var li = cb.closest("li"); if (li) li.classList.toggle("task-done", cb.checked);
       try { wys.dispatchEvent(new CustomEvent("jv-task-toggle", { bubbles: true })); } catch (err) {}
     });
-    // The tick box of a task card: POST /my-tasks/check (or /uncheck when it is ticked already), the same calls as the
-    // Tasks page, then the box shows the new state. Pressed twice quickly is harmless: the second press waits.
-    function toggleMine(btn) {
-      var card = btn.closest(".jv-mt");
-      if (!card || btn.getAttribute("aria-busy") === "true") return;
-      var on = btn.getAttribute("aria-checked") === "true";
-      var brain = card.getAttribute("data-brain") || "brain";
-      try { brain = decodeURIComponent(brain); } catch (err) {}
-      btn.setAttribute("aria-busy", "true");
-      var fail = function () { btn.removeAttribute("aria-busy"); btn.title = tw("crender.mine_done_fail"); };
-      fetch(on ? "/my-tasks/uncheck" : "/my-tasks/check", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brain: brain, id: card.getAttribute("data-id"), date: card.getAttribute("data-date") }) })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return r.ok && j && j.ok; }); })
-        .then(function (ok) {
-          if (!ok) return fail();
-          btn.removeAttribute("aria-busy");
-          btn.setAttribute("aria-checked", on ? "false" : "true");
-          card.classList.toggle("on", !on);
-          var lb = tw(on ? "crender.mine_check" : "crender.mine_uncheck");
-          btn.title = lb; btn.setAttribute("aria-label", lb);
-        }, fail);
-    }
+    // What a card's tick box does, and its real state, live in mine-cards.js (lazy group "theviec").
+    function mineDo(f, x) { if (window.JavisNapCham) window.JavisNapCham.goi("theviec", function () { window.JavisMineCards[f](x); }); }
+    // A card drawn again (another page and back, a reload) must show the tick the store holds, not an empty box.
+    var mtWait = 0;
+    if (typeof MutationObserver !== "undefined") new MutationObserver(function () {
+      if (!mtWait && document.querySelector(".jv-mt:not([data-st])")) mtWait = setTimeout(function () { mtWait = 0; mineDo("hydrate"); }, 120);
+    }).observe(document.documentElement, { childList: true, subtree: true });
     document.addEventListener("click", function (e) {
       // Link toi mot cong su (#cs=...): mo trang Cong su dung tro ly / quy trinh, va dung cuoc
       // hoi thoai da chay viec do. Bat TRUOC cac nhanh khac vi no khong phai link vault.
@@ -1965,7 +1950,7 @@
       var mk = e.target.closest ? e.target.closest(".jv-mt-ck") : null;
       if (mk) {
         e.preventDefault();
-        toggleMine(mk);
+        mineDo("toggle", mk);
         return;
       }
       // Wikilink [[..]]: bam la DI CHUYEN toi note dich - chay CA trong ban render dang sua (ne-wys/.jvfe-modal),

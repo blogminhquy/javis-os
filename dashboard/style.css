@@ -3266,9 +3266,9 @@ a.jv-wikilink.jv-wl-miss { color: var(--red); border-bottom-color: var(--red); }
 .jv-mt.on.k-h .jv-mt-ring { visibility: hidden; }
 .jv-mt-ic { flex: none; width: 28px; display: inline-grid; place-items: center; color: var(--accent); }
 .jv-mt-ic .ic { width: 20px; height: 20px; }
-a.jv-mt-ti { flex: 1; min-width: 0; color: var(--text); font-weight: 600; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-a.jv-mt-ti:hover { color: var(--accent); }
-.jv-mt.on.k-t a.jv-mt-ti { color: var(--text3); text-decoration: line-through; }
+.jv-mt a.jv-mt-ti { flex: 1; min-width: 0; color: var(--text); font-weight: 600; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jv-mt a.jv-mt-ti:hover { color: var(--accent); text-decoration: none; }
+.jv-mt.on.k-t a.jv-mt-ti, .jv-mt.on.k-t a.jv-mt-ti:hover { color: var(--text3); text-decoration: line-through; }
 a.jv-mt-open { flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--text3); }
 a.jv-mt-open:hover { background: var(--surface-3); color: var(--accent); }
 a.jv-mt-open .ic { width: 17px; height: 17px; }
