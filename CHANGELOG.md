@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.699.0] - 2026-12-05
+### Thêm mới
+- **Ngoại lệ theo cuộc chat chọn được cả nhóm.** Ô tìm có hai tab Người và Nhóm. Nhóm được cho mức quyền riêng như một người, và nâng mức một nhóm thì bot trả lời được trong nhóm đó (vẫn theo cách lên tiếng trong nhóm).
+- **Nâng mức cho nhóm có câu hỏi riêng.** Form nói rõ mọi thành viên trong nhóm, kể cả người vào sau, đều dùng được mức đó. Nhóm không có ô Giây chờ.
+### Sửa lỗi
+- **Tắt bot trong một cuộc chat đã nâng mức giờ giữ được.** Trước đây bấm tắt ở Hộp thư báo lỗi vì ngoại lệ tự cho bot vào lại.
+- **Nhóm Telegram lên siêu nhóm vẫn giữ quyết định của chủ.** Telegram đổi số hiệu nhóm khi nâng cấp. Trước đây nhóm đã tắt bot có thể bật lại, giờ trạng thái tắt và ngoại lệ của nhóm đi theo số hiệu mới.
+
 ## [0.698.1] - 2026-12-05
 ### Sửa lỗi
 - **Thẻ việc trong khung chat giữ đúng dấu tick.** Trước đây tick xong, sang trang khác rồi quay lại thì thẻ hiện như chưa làm, dù việc đã được lưu là xong. Giờ thẻ đọc trạng thái thật từ Nhiệm vụ, kể cả việc tick trên trang Nhiệm vụ.
