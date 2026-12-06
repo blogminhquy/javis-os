@@ -37,7 +37,7 @@ from fastapi import APIRouter, Form, Query
 from claude_cli import claude_engine, cancel_all, _empty_mcp_file
 import system_sync   # is_system_skill: chặn tự học ghi đè skill do app ship
 import git_brain
-import turn_context   # SELF_STARTED_TURN: who opened the turn
+import turn_origin    # SELF_STARTED_TURN: who opened the turn
 import aux_engine   # engine viec nen theo model phu nguoi dung chon
 import skill_router
 import agent_rules   # sửa agent chỉ THÊM luật + chốt chặn giữ dòng của chủ
@@ -432,7 +432,7 @@ ALLOWED_WRITE_PREFIXES = ["memory", "Memory", "Wiki", "skills", ".claude/skills"
 # Set by the host around a chat turn Javis started by itself: the follow-up after background work, a rerun at the plan's
 # reset or after a restart, a GitHub fix round. Its text is learned with the conversation, but it is not the owner
 # writing: it starts no batch and does not move the owner's clock (2026-12-06).
-SELF_STARTED_TURN = turn_context.SELF_STARTED_TURN
+SELF_STARTED_TURN = turn_origin.SELF_STARTED_TURN
 
 
 class LearnFeature:
