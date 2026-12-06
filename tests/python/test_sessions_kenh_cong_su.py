@@ -48,10 +48,14 @@ st.create_session(brain="/b-trong", engine="cli", channel="agent:chua-nhan")
 check("phien trong khong tinh gio nhan gan nhat", st.moc_cap_nhat_theo_kenh(["/b-trong"], "agent:") == {})
 check("channel=* tra ve moi kenh", {s["id"] for s in st.list_sessions(brain="/b", channel="*")} == {a, b, c, d})
 
-# Canary nguồn: learn.py phải gọi list_sessions với channel="*" ở fallback "phiên mới nhất
-# của brain" - hội thoại cộng sự cũng là hội thoại của chủ, vòng tự học không được bỏ sót.
+# Canary nguồn: learn.py's fallback "phiên mới nhất của brain" lists with channel="owner" (2026-12-06): hội thoại cộng
+# sự cũng là hội thoại của chủ, vòng tự học không được bỏ sót; only a chatbot's customer chats are left out.
 _learn_src = (ROOT / "server" / "learn.py").read_text(encoding="utf-8")
-check("learn.py fallback dung channel=\"*\"", 'channel="*"' in _learn_src)
+check("learn.py fallback dung channel=\"owner\"", 'channel="owner"' in _learn_src)
+e = st.create_session(brain="/b", engine="cli", channel="bot:shop")
+st.append_message(e, "user", "xin chào")
+check("channel=owner giu moi kenh cua chu, ca cong su, chi bo chatbot cua khach",
+      {s["id"] for s in st.list_sessions(brain="/b", channel="owner")} == {a, b, c, d})
 
 # Route: POST /sessions/new
 import main  # noqa: E402
