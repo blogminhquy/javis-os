@@ -37,6 +37,7 @@ from fastapi import APIRouter, Form, Query
 from claude_cli import claude_engine, cancel_all, _empty_mcp_file
 import system_sync   # is_system_skill: chặn tự học ghi đè skill do app ship
 import git_brain
+import turn_origin    # SELF_STARTED_TURN: who opened the turn
 import aux_engine   # engine viec nen theo model phu nguoi dung chon
 import skill_router
 import agent_rules   # sửa agent chỉ THÊM luật + chốt chặn giữ dòng của chủ
@@ -428,6 +429,12 @@ ALLOWED_WRITE_PREFIXES = ["memory", "Memory", "Wiki", "skills", ".claude/skills"
                           "agents", "workflows"]
 
 
+# Set by the host around a chat turn Javis started by itself: the follow-up after background work, a rerun at the plan's
+# reset or after a restart, a GitHub fix round. Its text is learned with the conversation, but it is not the owner
+# writing: it starts no batch and does not move the owner's clock (2026-12-06).
+SELF_STARTED_TURN = turn_origin.SELF_STARTED_TURN
+
+
 class LearnFeature:
     def __init__(self, deps: LearnDeps):
         self.deps = deps
@@ -450,17 +457,16 @@ class LearnFeature:
             # plan allowance went while nobody was typing. One switch on the Tự học page brings it back.
             "capabilities": {"memory": True, "wiki": True, "skill": False, "task": False,
                              "agent": False, "workflow": False},
-            # WHEN a batch runs (owner, 10/11/2026): once the brain has been quiet for idle_min minutes
-            # after its last event (a chat turn, a finished background job, a customer talking to a
-            # bot). One conversation is then learned in one pass. Before, a batch also fired after
-            # every 3 turns, so a 12-turn chat opened four sessions that each re-read much the same
-            # messages. A day with no event learns nothing at all.
-            # max_wait_min is a bound, not a rhythm: a shop whose bot talks to customers all day is never
-            # quiet for 15 minutes, and without it the owner's own chats would wait forever.
+            # WHEN a batch runs (owner, 2026-12-06): only from an owner chat turn, never from a timer. A
+            # turn that comes idle_min minutes or more after the owner's previous one starts a batch for
+            # what is queued: the earlier conversation is learned in one pass when the owner comes back.
+            # Owner chatting without such a pause: a batch at most every max_wait_min minutes. Before,
+            # the scheduler started a batch 15 minutes after the last event, so the plan was called
+            # while nobody was there. Customer chats with a bot are never queued (see enqueue).
             # min_turns is a knob of Javis Core's loop (core_loop.py), moved by `min_turns_rule` from how many
             # recent batches learned nothing; nobody sets it by hand.
             "debounce": {"idle_min": 15, "max_wait_min": 120, "min_turns": 1},
-            # No daily cap (owner, 10/11/2026): "some people use a lot, some a little". fork_count and
+            # No daily cap (2026-11-10): a heavy user and a light one cannot share one number. fork_count and
             # token_est in _state are still counted, for the figures on the Tự học page only.
             "rate": {"min_interval_s": 90},
             # stale_days: brain im lặng quá ngần này ngày thì curator BỎ QUA (0 = không lọc).
@@ -478,10 +484,17 @@ class LearnFeature:
             "last_run": 0.0, "last_summary": "", "last_status": "",
         }
         self.lock = asyncio.Lock()             # serialize batch trong-process
-        self._pending: Dict[str, dict] = {}    # brain -> {count, dense, urgent, last_ts, convs:set, jobs:list}
+        self._tasks: set = set()               # automatic batches started from a turn (a reference keeps them alive)
+        # brain -> {count, dense, urgent, last_ts, first_ts, asked, convs:set, jobs:list}; `asked`: an owner turn asked
+        # for a batch that has not run yet (another was running, the minimum gap, the plan hold).
+        self._pending: Dict[str, dict] = {}
         self._turns: Dict[tuple, int] = {}     # (brain, conversation) -> turns since the last batch read it
+        self._owner_ts: Dict[str, float] = {}  # brain -> the owner's last chat turn (self-started turns do not count)
         self._leftover: Dict[str, int] = {}    # conversation -> turns the last digest had no room for
+        self._last_batch_end = 0.0              # a chained batch waits the minimum gap after this too
         self._pending_lock = asyncio.Lock()
+        self.queue_path = Path(deps.state_dir) / "learn_queue.json"
+        self._load_queue()
         self.router = self._make_router()
 
     # ── config ──
@@ -531,12 +544,64 @@ class LearnFeature:
     def _model(self, cfg) -> Optional[str]:
         return (cfg.get("aux_model") or self.deps.aux_model() or None)
 
-    # ── rate limit / budget ──
+    # ── the queue on disk ──
+    def _save_queue(self) -> None:
+        """The queue waits for the owner's next turn, which can be days away and after a restart (the Update button,
+        a VPS reboot), so it is kept on disk too."""
+        try:
+            data = {"pending": {b: {**p, "convs": sorted(p.get("convs") or [])} for b, p in self._pending.items()},
+                    "turns": [[b, sid, n] for (b, sid), n in self._turns.items()],
+                    "owner_ts": self._owner_ts}
+            self.deps.atomic_write_text(self.queue_path, json.dumps(data, ensure_ascii=False))
+        except Exception as e:   # noqa: BLE001 - a full disk must not break a chat turn
+            print(f"[learn queue] {type(e).__name__}: {e}", file=sys.stderr)
+
+    def _load_queue(self) -> None:
+        try:
+            data = json.loads(self.queue_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        except Exception as e:   # noqa: BLE001 - a damaged file loses the queue, never the server
+            print(f"[learn queue] {type(e).__name__}: {e}", file=sys.stderr)
+            return
+        try:
+            if not isinstance(data, dict):
+                raise ValueError("not an object")
+            pending = data.get("pending") or {}
+            for b, p in (pending.items() if isinstance(pending, dict) else ()):
+                if isinstance(p, dict):
+                    convs = p.get("convs") or []
+                    p["convs"] = {str(c) for c in convs if isinstance(c, str)} if isinstance(convs, list) else set()
+                    self._pending[str(b)] = p
+            turns = data.get("turns") or []
+            for row in (turns if isinstance(turns, list) else ()):
+                try:
+                    b, sid, n = row
+                    self._turns[(str(b), str(sid))] = int(n)
+                except (TypeError, ValueError):
+                    continue
+            owner_ts = data.get("owner_ts") or {}
+            for b, ts in (owner_ts.items() if isinstance(owner_ts, dict) else ()):
+                try:
+                    self._owner_ts[str(b)] = float(ts)
+                except (TypeError, ValueError):
+                    continue
+        except Exception as e:   # noqa: BLE001 - same promise for a file of the wrong shape
+            print(f"[learn queue] {type(e).__name__}: {e}", file=sys.stderr)
+            self._pending, self._turns, self._owner_ts = {}, {}, {}
+
+    def _rate_wait(self, cfg: dict) -> float:
+        """Seconds left before another batch may run (min_interval_s after the last one), 0 when it may run now."""
+        st = cfg.get("_state", {})
+        gap = float(cfg.get("rate", {}).get("min_interval_s", 90))
+        last = max(float(st.get("last_fork_ts", 0)), self._last_batch_end)
+        return max(0.0, last + gap - time.time())
+
     def _rate_check(self, cfg: dict) -> dict:
         """The minimum gap between two written batches. Returns {allow_promote, reason}.
 
-        The daily caps (40 batches, 15M tokens) are gone (owner, 10/11/2026): a heavy user and a light one
-        cannot share one number, and the 15-minute quiet rule already bounds how often a batch runs."""
+        The daily caps (40 batches, 15M tokens) are gone (2026-11-10): a heavy user and a light one cannot share
+        one number, and batches start only from owner turns after a pause (enqueue), which bounds how often they run."""
         st = _roll_day(cfg)
         rate = cfg.get("rate", {})
         now = time.time()
@@ -558,11 +623,38 @@ class LearnFeature:
             return "dense"
         return "substantive"
 
+    def customer_conversation(self, conv_sid: str) -> bool:
+        """A chatbot talking to a customer (`bot:<slug>` channel), not the owner. Its customers are learned by the
+        chatbot's own customer profiles (customer_profile.py), so self-learning never reads it."""
+        if not conv_sid:
+            return False
+        try:
+            row = self.deps.sessions_store.get_session(conv_sid) or {}
+        except Exception:   # noqa: BLE001 - an unreadable store must not stop the owner's own learning
+            return False
+        return str(row.get("channel") or "").startswith("bot:")
+
+    def latest_owner_conversation(self, brain: str) -> List[str]:
+        """[id] of the brain's newest conversation the owner had, [] when none: what a manual run learns when
+        nothing is queued. channel="owner": every channel but a chatbot's customer chats (filtered in the query, so
+        a busy chatbot cannot push the owner's chat out of the page); a chat with an agent is the owner's too."""
+        try:
+            recent = self.deps.sessions_store.list_sessions(limit=1, brain=brain, channel="owner")
+        except Exception:   # noqa: BLE001
+            return []
+        return [r["id"] for r in recent if not str(r.get("channel") or "").startswith("bot:")][:1]
+
     # ── enqueue (gọi sau mỗi lượt chat) ──
     async def enqueue(self, brain: str, conv_sid: str, user: str, assistant: str) -> None:
+        """Queue one chat turn, and start a batch when this owner turn calls for one (_should_fire). The only
+        place an automatic batch starts, besides the batch that runs on as the last one ends (_after_batch):
+        learning runs while the owner is chatting, never on a timer. A turn Javis started by itself
+        (SELF_STARTED_TURN) is queued but starts nothing."""
         try:
             cfg = self.read_config()
             if not cfg.get("enabled"):
+                return
+            if self.customer_conversation(conv_sid):
                 return
             # Tự học BẬT = học MỌI brain đang trò chuyện. Brain chưa có trong danh sách →
             # tự đăng ký (persist 1 lần) để không phải vào trang Tự học bấm lưu thủ công.
@@ -582,21 +674,41 @@ class LearnFeature:
                 # Every turn, the short ones too: the batch reads the conversation from where the last
                 # batch stopped, and a skipped greeting still sits between the turns worth learning.
                 self._turns[(brain, conv_sid)] = self._turns.get((brain, conv_sid), 0) + 1
-            self.touch(brain)       # activity: an already waiting batch starts its quiet time over
+            owner = not SELF_STARTED_TURN.get()
             kind = self._classify_turn(user, assistant)
-            if kind == "low":
-                return
-            urgent = bool(self._REMEMBER_RE.search(user or ""))
+            urgent = owner and kind != "low" and bool(self._REMEMBER_RE.search(user or ""))
+            now = time.time()
+            fire = False
             async with self._pending_lock:
-                p = self._pending.setdefault(brain, {"count": 0, "dense": False, "urgent": False,
-                                                     "last_ts": 0.0, "convs": set()})
-                p["count"] += 1
-                p["dense"] = p["dense"] or (kind == "dense")
-                p["urgent"] = p["urgent"] or urgent
-                p["last_ts"] = time.time()
-                p.setdefault("first_ts", p["last_ts"])
-                if conv_sid:
-                    p["convs"].add(conv_sid)
+                p = self._pending.get(brain)
+                earlier = p is not None and p.get("count", 0) > 0    # something queued before this turn
+                if kind != "low":
+                    if p is None:
+                        # The first turn since the last batch: nothing before it to learn yet.
+                        p = self._pending[brain] = {"count": 0, "dense": False, "urgent": False,
+                                                    "last_ts": now, "convs": set()}
+                    p["count"] += 1
+                    p["dense"] = p["dense"] or (kind == "dense")
+                    p["urgent"] = p["urgent"] or urgent
+                    p.setdefault("first_ts", now)
+                    if conv_sid:
+                        p["convs"].add(conv_sid)
+                if owner:
+                    if p is not None:
+                        # Decided against the owner's PREVIOUS turn, then this turn becomes the previous one. A greeting
+                        # counts too: coming back after a pause is what ends the earlier conversation.
+                        if earlier:
+                            p["last_ts"] = self._owner_ts.get(brain, now)
+                        fire = (bool(p.get("asked")) or bool(p.get("urgent"))
+                                or (earlier and self._should_fire(cfg, p, now)))
+                        if fire:
+                            p["asked"] = True
+                    self._owner_ts[brain] = now
+                self._save_queue()
+            if fire:
+                task = asyncio.create_task(self.start_batch(brain))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
         except Exception as e:
             print(f"[learn enqueue] {e}", file=__import__('sys').stderr)
 
@@ -606,9 +718,10 @@ class LearnFeature:
     # lại bài học nào. Đó đúng là chỗ kinh nghiệm thực chiến sinh ra: một việc bị chặn vì
     # thiếu MCP, một quy trình phải làm đi làm lại, một cách làm vừa chạy thông.
     #
-    # Chỉ XẾP HÀNG, không tự chạy mẻ học: dùng chung debounce + rate-limit + fork read-only +
-    # verify của luồng chat, nên việc nền không đẻ thêm một đường ghi nào vào brain.
-    _JOB_MAX = 5          # trần số việc nền gộp vào MỘT mẻ (giữ digest khỏi phình)
+    # Chỉ XẾP HÀNG, không tự chạy mẻ học: dùng chung rate-limit + fork read-only + verify của
+    # luồng chat, nên việc nền không đẻ thêm một đường ghi nào vào brain. A finished job is not the
+    # owner chatting: it starts no batch and does not move the owner's clock; it is learned with the owner's next batch.
+    _JOB_MAX = 5          # jobs kept for one batch; a newer one pushes the oldest out (2026-12-06)
     _JOB_CHARS = 1200     # trần độ dài kết quả mỗi việc
 
     def _ten_brain(self, root: str) -> str:
@@ -653,31 +766,31 @@ class LearnFeature:
                                                    "last_ts": 0.0, "convs": set(), "jobs": []})
                 jobs = p.setdefault("jobs", [])
                 if len(jobs) >= self._JOB_MAX:
-                    return
+                    jobs.pop(0)             # the queue can wait days for the owner: keep the newest jobs
+                else:
+                    p["count"] += 1
                 jobs.append(khoi)
-                p["count"] += 1
-                # Việc VƯỚNG là bài học đắt nhất -> xếp "dense" để mẻ học nổ sớm (3 phút rảnh)
-                # thay vì nằm chờ đủ K lượt chat, thứ có thể không bao giờ tới trên brain nền.
                 p["dense"] = p["dense"] or (status == "blocked")
-                p["last_ts"] = time.time()
+                self._save_queue()
         except Exception as e:
             print(f"[learn enqueue_job] {e}", file=__import__('sys').stderr)
 
-    def _should_fire(self, cfg: dict, p: dict) -> bool:
-        """A batch runs when the brain has been quiet for idle_min minutes after its last event and has
-        something queued. The one exception is an explicit "ghi nhớ giúp": that is the owner asking, so
-        it is learned 30 seconds later instead of at the end of the conversation."""
+    def _should_fire(self, cfg: dict, p: dict, now: Optional[float] = None) -> bool:
+        """Asked on an owner chat turn (enqueue), with `p["last_ts"]` = the owner's previous turn. A batch runs
+        when this turn comes idle_min minutes or more after that one (the owner came back: the earlier
+        conversation is done), or the owner has chatted without such a pause for max_wait_min minutes. An
+        explicit "ghi nhớ giúp" is learned at once: that is the owner asking."""
         deb = cfg.get("debounce", {})
         idle = max(1, int(deb.get("idle_min", 15))) * 60
-        now = time.time()
+        now = time.time() if now is None else now
         since = now - float(p.get("last_ts", 0))
         if p.get("count", 0) <= 0:
             return False
-        if p.get("urgent") and since >= 30:
+        if p.get("urgent"):
             return True
         longest = max(idle, int(deb.get("max_wait_min", 120)) * 60)
         if p.get("first_ts") and now - float(p["first_ts"]) >= longest:
-            return True                 # the brain was never quiet: learn what is queued anyway
+            return True                 # chatting without a pause: learn what is queued anyway
         if p.get("count", 0) < max(1, int(deb.get("min_turns", 1))):
             return False                # too little to be worth a batch yet; it stays queued (see min_turns_rule)
         return since >= idle
@@ -711,38 +824,31 @@ class LearnFeature:
             return (current - 1, f"{len(y) - empty}/{len(y)} mẻ học gần nhất đều rút ra được điều mới")
         return None
 
-    def touch(self, brain: str) -> None:
-        """Something just happened in this brain (the owner wrote again, a bot is answering a customer):
-        a batch that is waiting starts its quiet time over. Creates nothing: activity alone is not
-        something to learn from."""
-        now = time.time()
-        for key in {str(brain or ""), self._ten_brain(str(brain or ""))}:
-            p = self._pending.get(key)
-            if p:
-                p["last_ts"] = now
-
-    async def tick(self) -> None:
-        """Scheduler gọi định kỳ (~30s): với mỗi brain pending đủ điều kiện → chạy 1 batch."""
+    async def start_batch(self, brain: str) -> None:
+        """The automatic batch an owner turn asked for (enqueue, which marks the queue `asked`). Within
+        min_interval_s of the last batch it waits out the rest of that gap once. While another batch runs it
+        leaves the queue to that batch, which starts this one as it ends (_after_batch). While the plan is nearly
+        used up it waits for the owner's next turn. No clock ever retries it: learning follows the owner."""
         cfg = self.read_config()
-        if not cfg.get("enabled") or self.lock.locked():
+        if not cfg.get("enabled"):
             return
-        target = None
-        async with self._pending_lock:
-            for brain, p in self._pending.items():
-                if self._should_fire(cfg, p):
-                    target = brain
-                    break
-        if target:
-            hold = self._auto_hold(cfg)
-            if hold:
-                # Pending turns stay queued: they are learned once the cap or the pause lifts.
-                st = _roll_day(cfg)
-                if st.get("hold_logged") != hold:
-                    st["hold_logged"] = hold
-                    self.write_config(cfg)
-                    self._log(target, "learn", "tạm nghỉ học tự động", hold)
+        wait = self._rate_wait(cfg)
+        if wait > 0:
+            await asyncio.sleep(wait)
+            cfg = self.read_config()
+            if not cfg.get("enabled"):
                 return
-            await self.run_once(target, reason="auto")
+        if self.lock.locked():
+            return
+        hold = self._auto_hold(cfg)
+        if hold:
+            st = _roll_day(cfg)
+            if st.get("hold_logged") != hold:
+                st["hold_logged"] = hold
+                self.write_config(cfg)
+                self._log(brain, "learn", "tạm nghỉ học tự động", hold)
+            return
+        await self.run_once(brain, reason="auto")
 
     def _auto_hold(self, cfg: dict) -> str:
         """Why an AUTOMATIC batch must wait, "" when it may run: the plan it would run on has used most of
@@ -1956,8 +2062,26 @@ class LearnFeature:
         enough for learning. A batch whose answer could not be read as the JSON asked for counts against the
         model; an engine that would not start does not."""
         import job_scorecard
-        with job_scorecard.run("learn", "learn", "Tự học"):
-            return await self._run_once_inner(brain, reason, force_write, caps_override)
+        res = None
+        try:
+            with job_scorecard.run("learn", "learn", "Tự học"):
+                res = await self._run_once_inner(brain, reason, force_write, caps_override)
+                return res
+        finally:
+            self._last_batch_end = time.time()
+            # A failed or stopped batch does not chain: Stop must stop, and a broken engine must not burn the queue.
+            # What is still queued waits for the owner's next turn.
+            if res and res.get("ok"):
+                self._after_batch()
+
+    def _after_batch(self) -> None:
+        """Start the batch an owner turn asked for while this one ran ("ghi nhớ giúp" written mid-batch), or the
+        rest of a conversation this digest had no room for. Chained to the batch that just ended, never to a clock."""
+        for brain, p in list(self._pending.items()):
+            if p.get("asked") or p.get("urgent"):
+                task = asyncio.create_task(self.start_batch(brain))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
 
     async def _run_once_inner(self, brain: str, reason: str = "manual",
                               force_write: bool = False, caps_override: Optional[dict] = None) -> dict:
@@ -1973,27 +2097,30 @@ class LearnFeature:
             # lấy pending convs của brain rồi clear
             async with self._pending_lock:
                 p = self._pending.pop(brain, None)
+                if p is not None:
+                    self._save_queue()
             convs = list(p["convs"]) if p and p.get("convs") else []
             # Việc nền vừa chạy xong (enqueue_job) - nguyên liệu học ngang hàng với hội thoại.
             jobs = list(p.get("jobs") or []) if p else []
             if not convs and not jobs:
                 # manual run không có pending → lấy phiên mới nhất của brain
-                try:
-                    # channel="*": hội thoại với cộng sự (agent:/workflow:) cũng là hội thoại
-                    # của chủ, vòng tự học không được bỏ sót.
-                    recent = self.deps.sessions_store.list_sessions(limit=1, brain=brain, channel="*")
-                    convs = [recent[0]["id"]] if recent else []
-                except Exception:
-                    convs = []
+                convs = self.latest_owner_conversation(brain)
             if not convs and not jobs:
                 return {"ok": True, "summary": localefmt.chu("Không có hội thoại để học.", "No conversation to learn from.")}
 
             # Automatic batch: read each conversation from where the last batch stopped. A manual run keeps
             # the old "last 12 messages" window (turns=None).
             turns = ({sid: self._turns.pop((brain, sid), 0) for sid in convs} if p else None)
+            if turns is not None:
+                # A conversation with only short turns since the last batch never entered convs: drop its counter,
+                # or it stays on disk forever.
+                keep = (self._pending.get(brain) or {}).get("convs") or set()
+                for key in [k for k in self._turns if k[0] == brain and k[1] not in keep]:
+                    del self._turns[key]
             digest = self._build_digest(brain, convs, jobs, turns)
             if turns is not None and self._leftover:
-                # More than one batch can hold: the rest is queued again and runs on the next tick.
+                # More than one batch can hold: the rest is queued again, marked `asked`, so the next batch starts
+                # as this one ends (_after_batch).
                 for sid, n in self._leftover.items():
                     self._turns[(brain, sid)] = self._turns.get((brain, sid), 0) + n
                 async with self._pending_lock:
@@ -2001,7 +2128,11 @@ class LearnFeature:
                                                          "last_ts": 0.0, "convs": set()})
                     q["count"] += sum(self._leftover.values())
                     q["convs"].update(self._leftover)
+                    q["asked"] = True
+                    self._save_queue()
                 self._leftover = {}
+            elif turns is not None:
+                self._save_queue()          # the turns this batch reads are no longer waiting
             if len(digest.strip()) < 40:
                 return {"ok": True, "summary": localefmt.chu("Hội thoại quá ngắn, bỏ qua.",
                                                              "The conversation is too short, skipped.")}
@@ -2133,8 +2264,15 @@ class LearnFeature:
 
     # ── CURATOR (định kỳ - bảo trì, KHÔNG xoá) ──
     async def run_curator(self, brain: str, reason: str = "scheduled") -> dict:
+        """The curator holds the same lock as a learning batch, so a batch asked for meanwhile starts as it ends."""
         if self.lock.locked():
             return {"ok": False, "error": localefmt.chu("Engine bận", "Engine busy")}
+        try:
+            return await self._run_curator_inner(brain, reason)
+        finally:
+            self._after_batch()
+
+    async def _run_curator_inner(self, brain: str, reason: str) -> dict:
         async with self.lock:
             cfg = self.read_config()
             root = self.deps.brain_root(brain)

@@ -1891,8 +1891,8 @@ Return ONLY one line of JSON, no markdown:
 
         Trước đây tự học chỉ nghe luồng chat (`_persist_turn`), nên mọi thứ Javis tự làm trong
         nền trôi qua không để lại gì - kể cả việc BỊ CHẶN, thứ đáng học nhất vì nó chỉ đúng chỗ
-        hệ thống còn thiếu. Ở đây chỉ XẾP HÀNG; mẻ học thật vẫn chạy trong `learn.tick` với đủ
-        debounce, rate-limit, fork read-only và vòng verify như luồng chat.
+        hệ thống còn thiếu. Ở đây chỉ XẾP HÀNG; the batch runs with the owner's next chat turn (learn.enqueue),
+        with the same rate limit, read-only fork and verify loop as the chat path.
 
         BEST-EFFORT tuyệt đối: hàm này nằm trong `finally` của worker, một lỗi ở đây mà ném lên
         là nuốt mất đường báo kết quả vừa chạy ngay phía trên.

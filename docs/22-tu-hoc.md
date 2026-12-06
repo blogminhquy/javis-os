@@ -114,10 +114,13 @@ Nếu chưa có lượt chat nào đang chờ, Javis lấy phiên hội thoại 
 Bạn không phải bấm gì. Mỗi lượt chat xong, Javis phân loại lượt đó rồi cộng vào một hàng chờ theo brain:
 
 - Lượt quá ngắn hoặc chỉ là chào hỏi, "ok", "cảm ơn" thì bị bỏ ngay, không tính.
-- Mỗi sự kiện mới trong brain (bạn hỏi thêm, một việc nền chạy xong, khách đang nhắn với chatbot) đều tính lại thời gian chờ từ đầu.
+- Chỉ học tin **bạn tự nhắn**. Hội thoại của khách với chatbot không vào hàng chờ: thông tin khách đã có hồ sơ khách hàng của chatbot lo.
+- Một việc nền chạy xong cũng vào hàng chờ, nhưng nó không tự mở mẻ học: nó được học cùng lần học kế tiếp.
 - Bạn nói "ghi nhớ", "nhớ giúp", "lưu lại" thì lượt đó được đánh dấu **gấp**.
 
-Javis mở một mẻ học khi brain đã **yên 15 phút kể từ sự kiện cuối cùng** và hàng chờ còn lượt chưa học (từ 11/2026). Tức là học **một lần cho cả cuộc trò chuyện**, sau khi bạn đã xong việc, chứ không chen vào giữa chừng. Bản cũ còn mở mẻ sau mỗi 3 lượt, nên một cuộc 12 lượt mở 4 mẻ đọc lại gần như cùng một đoạn. Ngoại lệ duy nhất: lượt **gấp** (bạn nói "ghi nhớ giúp") được học sau 30 giây. Cả ngày không có sự kiện nào thì Javis không học gì và không tốn gì.
+Javis **chỉ học khi bạn đang chat**, không có đồng hồ nào tự mở mẻ học (từ 12/2026). Bạn nhắn lại sau một lúc nghỉ từ 15 phút trở lên thì Javis học cả cuộc trò chuyện trước đó, **một lần cho cả cuộc**, ngay lúc bạn quay lại. Chat liền một mạch không nghỉ thì cứ 2 tiếng học một lần. Lượt **gấp** (bạn nói "ghi nhớ giúp") được học ngay lượt đó. Bạn không nhắn gì thì Javis không học và không gọi model nào, kể cả khi Javis chạy cả đêm trên VPS. Những lượt cuối của buổi chat nằm chờ tới lần bạn nhắn tiếp. Nhịp này như nhau với mọi model, dù bạn dùng Claude Code, ChatGPT, Grok Build, Antigravity hay một model qua API key.
+
+Lượt Javis tự mở (làm tiếp sau một việc nền, chạy lại khi gói mở lượt) được học cùng cuộc trò chuyện nhưng không tự mở mẻ học. Một mẻ chưa chạy được vì mẻ khác đang chạy thì chạy ngay khi mẻ kia xong. Bấm Dừng hay mẻ học bị lỗi thì không mẻ nào tự chạy tiếp; phần còn lại chờ tới lần bạn nhắn sau. Hàng chờ được lưu xuống đĩa, nên bấm Cập nhật hay khởi động lại cũng không mất phần chưa học.
 
 **Javis tự chỉnh ngưỡng mở mẻ.** Nếu phần lớn các mẻ gần đây không rút ra được gì (thường gặp khi bạn hay hỏi nhanh một hai câu), Javis Core tự nâng số lượt cần có trước khi mở một mẻ, tối đa 4; các mẻ có ích trở lại thì tự hạ xuống. Lượt chưa đủ ngưỡng vẫn nằm trong hàng chờ và được học cùng các lượt sau. Mỗi lần chỉnh có một thông báo ở chuông kèm lý do.
 
@@ -169,7 +172,7 @@ Mọi thứ bị chặn đều xuất hiện trong Nhật ký học ở phần *
 
 Tự học chạy bằng **model việc nền** chứ không phải model chính. Bạn chọn model đó ở trang **Models** (nhóm **Kết nối**), khối "◆ Model việc nền" có ghi rõ nó phục vụ "loop · việc Kanban · nhắc hẹn · tự học · tiêu hoá nguồn". Chọn model rẻ ở đó là tự học rẻ theo.
 
-Javis **không đặt trần theo ngày** (từ 11/2026): người dùng nhiều, người dùng ít, một con số chung không hợp với ai. Thứ giữ cho tự học không tốn là nhịp ở trên (một mẻ cho mỗi cuộc trò chuyện, sau 15 phút yên) cùng hai điều sau:
+Javis **không đặt trần theo ngày** (từ 11/2026): người dùng nhiều, người dùng ít, một con số chung không hợp với ai. Thứ giữ cho tự học không tốn là nhịp ở trên (một mẻ cho mỗi cuộc trò chuyện, khi bạn nhắn lại sau một lúc nghỉ) cùng hai điều sau:
 
 | Giới hạn | Giá trị | Tác dụng |
 | --- | --- | --- |
@@ -180,7 +183,7 @@ Hai chỉ số "mẻ hôm nay" và "token hôm nay" ở dòng Chỉ số vẫn �
 
 Khi mẻ tự động phải chờ vì hạn mức gói, nhật ký ghi một dòng "tạm nghỉ học tự động" kèm lý do, và các lượt chat vẫn nằm trong hàng chờ.
 
-Bấm **▶ Học ngay** thì chạy ngay, không chờ 15 phút và không bị hạn mức gói giữ lại, vì đó là bạn chủ động chạy.
+Bấm **▶ Học ngay** thì chạy ngay, không chờ bạn nhắn lại và không bị hạn mức gói giữ lại, vì đó là bạn chủ động chạy. Hàng chờ trống thì nó học cuộc trò chuyện mới nhất của bạn, không bao giờ lấy hội thoại của khách với chatbot.
 
 
 ## Curator: bảo trì định kỳ, không xoá gì
@@ -286,7 +289,7 @@ Cài git rồi thì tắt tự học và bật lại một lần để Javis git
 
 ## Mẹo
 
-- **Muốn Javis nhớ chắc chắn một điều, nói thẳng "ghi nhớ ..." trong chat.** Câu có "ghi nhớ", "nhớ giúp", "lưu lại", "nhớ là" được đánh dấu gấp và học sau 30 giây thay vì chờ cuộc trò chuyện yên 15 phút.
+- **Muốn Javis nhớ chắc chắn một điều, nói thẳng "ghi nhớ ..." trong chat.** Câu có "ghi nhớ", "nhớ giúp", "lưu lại", "nhớ là" được đánh dấu gấp và học ngay lượt đó thay vì chờ bạn nhắn lại sau một lúc nghỉ.
 - **Kiểm tra Javis học đúng chưa bằng chính `MEMORY.md`.** Mở trang **Tệp tin**, vào `memory/MEMORY.md`. Mỗi dòng là một ký ức. Dòng nào sai thì sửa hoặc xoá thẳng ở đó, nhanh hơn hoàn tác cả một commit.
 - **Giữ `MEMORY.md` gọn.** File này nạp vào mọi lượt chat. Chỉ số vượt khoảng 150 dòng là lúc nên gộp các ký ức vụn thành một ký ức lớn hơn.
 - **Muốn tri thức Wiki chất lượng, hãy nói ra nguồn.** Điều gì chỉ do Javis tự suy ra sẽ không được vào Wiki. Bạn khẳng định hoặc dẫn nguồn có tên thì nó mới được ghi.
@@ -296,7 +299,7 @@ Cài git rồi thì tắt tự học và bật lại một lần để Javis git
 ## Sự cố thường gặp
 
 **Bật tự học rồi, chat cả buổi mà chẳng thấy gì học.**
-Kiểm tra theo thứ tự: chế độ ghi có đang là **Tự ghi** không (Chạy thử và Đề xuất đều không tạo file); các lượt chat có "đủ chất" không (chào hỏi, "ok", "cảm ơn" bị bỏ); brain đã yên 15 phút kể từ sự kiện cuối chưa; và gói thuê bao có đang gần hết hạn mức 5 giờ không (khi đó mẻ tự động chờ tới lúc hạn mức mở lại). Nhật ký học luôn có câu trả lời chính xác.
+Kiểm tra theo thứ tự: chế độ ghi có đang là **Tự ghi** không (Chạy thử và Đề xuất đều không tạo file); các lượt chat có "đủ chất" không (chào hỏi, "ok", "cảm ơn" bị bỏ); bạn đã nhắn lại sau một lúc nghỉ chưa (Javis chỉ học khi bạn đang chat); và gói thuê bao có đang gần hết hạn mức 5 giờ không (khi đó mẻ tự động chờ tới lúc hạn mức mở lại). Nhật ký học luôn có câu trả lời chính xác.
 
 **Nhật ký ghi đã học nhưng không thấy file mới.**
 Đọc mục **Bị chặn** trong đúng mục nhật ký đó. Lý do hay gặp: ký ức trùng file đã có nên không đè, note Wiki bị loại vì Javis tự nói không có nguồn, note trùng khái niệm đã có, skill trùng tên hoặc `description` dài quá 150 ký tự.

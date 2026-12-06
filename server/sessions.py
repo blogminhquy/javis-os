@@ -1588,8 +1588,8 @@ class SessionStore:
 
         `channel`: None (mặc định) = danh sách cho thanh lịch sử trang Trò chuyện, loại các
         kênh cộng sự (`KENH_CONG_SU`) vì chúng đã có chỗ riêng ở trang Cộng sự; "*" = MỌI
-        kênh, không lọc gì cả (chỗ nào coi hội thoại cộng sự cũng là hội thoại của chủ thì
-        dùng giá trị này, ví dụ vòng tự học); còn lại = CHỈ đúng kênh đó.
+        kênh, không lọc gì cả; "owner" = every channel but a chatbot's customer chats (the
+        self-learning loop); còn lại = CHỈ đúng kênh đó.
 
         `also_channels` (0.65.0): kênh phụ được gộp vào khi đã chọn `channel`. Lịch sử của một Agent gồm cả
         hội thoại của các bot chuyên trách dùng Agent đó (`bot:<tên>`), nên trang Cộng sự truyền chúng vào đây.
@@ -1657,6 +1657,11 @@ class SessionStore:
             params.append(project)
         if channel == "*":
             pass  # mọi kênh, không lọc gì thêm
+        elif channel == "owner":
+            # Every chat the owner had: all channels but a chatbot's customer chats (self-learning, 2026-12-06).
+            for tien_to in KENH_BOT:
+                where.append("s.channel NOT LIKE ?")
+                params.append(tien_to + "%")
         elif channel:
             chs = [channel] + [c for c in (also_channels or []) if c and c != channel]
             if len(chs) == 1:

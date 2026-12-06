@@ -107,10 +107,13 @@ If no chat turn is waiting, Javis takes that brain's most recent conversation se
 You do not have to click anything. After each chat turn, Javis classifies it then adds it to a per-brain queue:
 
 - A turn that is too short or is only a greeting, "ok" or "thanks" is dropped immediately and does not count.
-- Every new event in the brain (you ask again, a background job finishes, a customer is talking to a chatbot) starts the waiting time over.
+- Only **your own messages** are learned. A customer's chat with a chatbot is never queued: the chatbot's customer profiles take care of customers.
+- A finished background job is queued too, but it does not start a batch: it is learned with the next one.
 - Saying "remember", "keep this in mind", "save this" flags the turn as **urgent**.
 
-Javis starts a learning batch once the brain has been **quiet for 15 minutes after its last event** and turns are still waiting (since 11/2026). So it learns **once per conversation**, after you are done, not in the middle of it. Earlier versions also fired after every 3 turns, so a 12-turn chat opened four batches that each re-read much the same messages. The one exception: an **urgent** turn (you said "remember this") is learned after 30 seconds. A day with no event learns nothing and costs nothing.
+Javis **learns only while you are chatting**; no timer starts a batch (since 12/2026). When you write again after a pause of 15 minutes or more, Javis learns the earlier conversation, **once for the whole conversation**, right as you come back. Chatting without a pause, it learns every 2 hours. An **urgent** turn (you said "remember this") is learned on that very turn. If you send nothing, Javis learns nothing and calls no model, even when it runs all night on a VPS. The last turns of a session wait until you write next. The rhythm is the same for every model: Claude Code, ChatGPT, Grok Build, Antigravity or a model on an API key.
+
+A turn Javis opens by itself (the follow-up after background work, a rerun when the plan resets) is learned with the conversation but starts no batch. A batch that could not run because another was running starts as soon as that one ends. After Stop, or a batch that failed, nothing runs on by itself; what is left waits for your next message. The queue is saved to disk, so pressing Update or a restart loses nothing that was waiting.
 
 **Javis tunes when a batch starts.** When most recent batches learned nothing (common when you ask one or two quick questions), Javis Core raises the number of turns a batch needs, up to 4; when batches are useful again it lowers it. Turns below the bar stay queued and are learned with the next ones. Each adjustment leaves a notice in the bell with its reason.
 
@@ -162,7 +165,7 @@ Everything blocked appears in the Learning log under **Blocked**, with a specifi
 
 Self-learning runs on the **background work model**, not the main model. You choose that on the **Models** page (the **Connections** group), where the "◆ Background work model" block states plainly that it serves "loops · Kanban work · reminders · self-learning · digesting sources". Choosing a cheap model there makes self-learning cheap.
 
-Javis sets **no daily ceiling** (since 11/2026): some people use a lot, some a little, and one number fits neither. What keeps self-learning cheap is the rhythm above (one batch per conversation, after 15 quiet minutes) plus these two:
+Javis sets **no daily ceiling** (since 11/2026): some people use a lot, some a little, and one number fits neither. What keeps self-learning cheap is the rhythm above (one batch per conversation, when you write again after a pause) plus these two:
 
 | Limit | Value | Effect |
 | --- | --- | --- |
@@ -171,7 +174,7 @@ Javis sets **no daily ceiling** (since 11/2026): some people use a lot, some a l
 
 When an automatic batch has to wait for the plan, the log gets one line with the reason, and the chat turns stay queued. The "batches today" and "tokens today" figures are still counted (tokens are real usage as the engine reports it, cache reads included) but only for you to read.
 
-Clicking **▶ Learn now** runs at once: it does not wait 15 minutes and is not held by the plan allowance, because you chose to run it.
+Clicking **▶ Learn now** runs at once: it does not wait for your next message and is not held by the plan allowance, because you chose to run it. With nothing queued it learns your newest conversation, never a customer's chat with a chatbot.
 
 
 ## Curator: periodic maintenance that deletes nothing
@@ -277,7 +280,7 @@ Once git is installed, turn self-learning off and back on once so Javis git-init
 
 ## Tips
 
-- **To make Javis remember something for certain, say "remember ..." plainly in chat.** A sentence with "remember", "keep this in mind", "save this" is flagged urgent and learned after 30 seconds instead of waiting for the conversation to go quiet for 15 minutes.
+- **To make Javis remember something for certain, say "remember ..." plainly in chat.** A sentence with "remember", "keep this in mind", "save this" is flagged urgent and learned on that very turn instead of waiting for you to write again after a pause.
 - **Check that Javis learned correctly through `MEMORY.md` itself.** Open the **Files** page and go to `memory/MEMORY.md`. Each line is one memory. Fix or delete a wrong line right there, which is faster than undoing a whole commit.
 - **Keep `MEMORY.md` compact.** This file is loaded into every chat turn. Once the metric passes about 150 lines, it is time to merge small memories into a larger one.
 - **For quality Wiki knowledge, state the source.** Anything Javis merely inferred does not enter the Wiki. It is written only when you assert it or cite a named source.
@@ -287,7 +290,7 @@ Once git is installed, turn self-learning off and back on once so Javis git-init
 ## Common problems
 
 **Self-learning is on, you chatted all afternoon, and nothing was learned.**
-Check in order: is the write mode **Write automatically** (Dry run and Suggest create no files); did the chat turns have "substance" (greetings, "ok", "thanks" are dropped); has the brain been quiet for 15 minutes since its last event; and is the plan close to its 5-hour limit (automatic batches then wait for the reset). The Learning log always has the exact answer.
+Check in order: is the write mode **Write automatically** (Dry run and Suggest create no files); did the chat turns have "substance" (greetings, "ok", "thanks" are dropped); have you written again after a pause (Javis learns only while you chat); and is the plan close to its 5-hour limit (automatic batches then wait for the reset). The Learning log always has the exact answer.
 
 **The log says it learned but no new file appeared.**
 Read the **Blocked** section of that very log entry. Common reasons: the memory duplicated an existing file so nothing was overwritten, the Wiki note was rejected because Javis said it with no source, the concept duplicated an existing note, or the skill's name collided or its `description` ran over 150 characters.

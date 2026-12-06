@@ -19321,9 +19321,9 @@ async def _start_scheduler():
                         await loop_feature.tick()
                 except Exception as lpe:
                     print(f"[loop tick] {type(lpe).__name__}: {lpe}", file=__import__('sys').stderr)
-                # 2) Engine tự học: debounce tick (rewire sau lượt) + curator định kỳ
+                # 2) Curator định kỳ. A learning batch is never started here: only an owner chat turn starts one
+                #    (learn.enqueue, 2026-12-06), so the plan is not called while nobody is chatting.
                 try:
-                    await learn_feature.tick()
                     await learn_feature.curator_tick()
                 except Exception as le:
                     print(f"[learn tick] {type(le).__name__}: {le}", file=__import__('sys').stderr)
@@ -22695,7 +22695,7 @@ async def _persist_turn(store, conv_sid, brain, user_message, final_text, turn_s
     except Exception as _e:  # noqa: BLE001
         print(f"[memory stamp] {type(_e).__name__}: {_e}", file=sys.stderr)
     # Rewire: đưa lượt vào hàng đợi học. `enqueue` chỉ đọc config + cộng bộ đếm dưới khoá
-    # (mẻ học thật chạy ở `learn_feature.tick`), nên await thẳng - rẻ hơn một lần ghi file
+    # (a batch it starts runs in its own task, see learn.start_batch), nên await thẳng - rẻ hơn một lần ghi file
     # log ngay trên. Trước đây dùng create_task: task mồ côi, không ai chờ, nuốt lỗi im.
     try:
         await learn_feature.enqueue(brain, conv_sid, user_message, clean)
@@ -25157,9 +25157,15 @@ async def _chat_socket(ws):
                 return
             turn_tag = f"chat:{conv_sid[:12]}:{uuid.uuid4().hex[:8]}"
             runtime_trace = _CONTEXT_RUNTIME.start_turn(conv_sid, brain, "dashboard")
-            task = asyncio.create_task(run_turn(
-                conv_sid, steer_inbox.followup_prompt(texts), brain, turn_tag, runtime_trace, False,
-                user_text="\n\n".join(texts)))
+            # The owner typed these, even when they arrived during a turn Javis started itself: learning counts them.
+            from turn_origin import SELF_STARTED_TURN as _self_started
+            _owner_turn = _self_started.set(False)
+            try:
+                task = asyncio.create_task(run_turn(
+                    conv_sid, steer_inbox.followup_prompt(texts), brain, turn_tag, runtime_trace, False,
+                    user_text="\n\n".join(texts)))
+            finally:
+                _self_started.reset(_owner_turn)
             _CHAT_RUNTIME.register_job(
                 conv_sid, task, turn_tag,
                 runtime_task_id=runtime_trace.task_id if runtime_trace else "",
@@ -25190,8 +25196,14 @@ async def _chat_socket(ws):
             turn_tag = f"chat:{conv_sid[:12]}:{uuid.uuid4().hex[:8]}"
             _DO_SAU_NOI_TIEP[conv_sid] = int(do_sau or 0)
             runtime_trace = _CONTEXT_RUNTIME.start_turn(conv_sid, brain, "dashboard")
-            task = asyncio.create_task(run_turn(
-                conv_sid, text, brain, turn_tag, runtime_trace, False))
+            # Javis opened this turn, not the owner: self-learning queues it but starts no batch from it.
+            from turn_origin import SELF_STARTED_TURN as _self_started
+            _self_turn = _self_started.set(True)
+            try:
+                task = asyncio.create_task(run_turn(
+                    conv_sid, text, brain, turn_tag, runtime_trace, False))
+            finally:
+                _self_started.reset(_self_turn)
             _CHAT_RUNTIME.register_job(
                 conv_sid, task, turn_tag,
                 runtime_task_id=runtime_trace.task_id if runtime_trace else "",
@@ -25218,9 +25230,15 @@ async def _chat_socket(ws):
             await send_raw({"type": "resume", "session_id": conv_sid, "state": "running",
                             "attempt": int(attempt or 0)})
             # Cùng id tin gốc: chạy lại không tạo mục tiêu thứ hai (khoá chống trùng theo tin).
-            task = asyncio.create_task(run_turn(
-                conv_sid, user_message, brain, turn_tag, runtime_trace, False,
-                resume_attempt=int(attempt or 0), user_mid=user_mid, user_text=user_text))
+            # A rerun at the plan's reset or after a restart is not the owner writing: no learning batch from it.
+            from turn_origin import SELF_STARTED_TURN as _self_started
+            _self_turn = _self_started.set(True)
+            try:
+                task = asyncio.create_task(run_turn(
+                    conv_sid, user_message, brain, turn_tag, runtime_trace, False,
+                    resume_attempt=int(attempt or 0), user_mid=user_mid, user_text=user_text))
+            finally:
+                _self_started.reset(_self_turn)
             _CHAT_RUNTIME.register_job(
                 conv_sid, task, turn_tag,
                 runtime_task_id=runtime_trace.task_id if runtime_trace else "",
@@ -30395,12 +30413,6 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # nêu đường dẫn thư mục thật của brain - kiến thức vận hành, không phải thứ đưa cho
         # một con bot đang nói chuyện với người lạ.
         _sys_bot = chatbot_runtime.build_bot_prompt(bot)
-        try:
-            # A customer talking to a bot is activity in this brain: a waiting self-learning batch
-            # starts its quiet time over (it runs 15 minutes after the LAST event, owner 10/11/2026).
-            learn_feature.touch(brain)
-        except Exception:   # noqa: BLE001
-            pass
         # Mức quyền đọc từ BẢN GHI, và giá trị lạ (file sửa tay, bản ghi cũ) rơi về Chỉ đọc.
         # Fail-closed là bắt buộc ở đây: đoán sai theo hướng kia là cấp tool cho một con bot
         # đang nói chuyện với người lạ.
