@@ -225,6 +225,7 @@
   // yên thì cũng không tốn gì, nên điện thoại chạy như máy tính; chỉ công tắc Đồ thị trong Cài đặt tắt được nó.
   const liteMode = () => !graphEnabled;
 
+  const SECRET_ATTRS = 'type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false"';
   const esc = (s) => (s || "").toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   // After an automatic rollback the updater keeps the failed start's error line (updater.record_startup_failure), so the
   // screen says why instead of only "the new version failed" (Python 3.15, 27/11/2026).
@@ -2725,7 +2726,7 @@
         <div class="si-grid" id="bkManual" hidden>
           <div class="si-field"><label for="bkRepo">${esc(window.t("cs.bk_repo_label"))}</label><input id="bkRepo" placeholder="${esc(window.t("cs.bk_repo_ph"))}">
             <div class="dim" id="bkWarn" style="font-size:16px;margin-top:6px;color:var(--warn-ink)">${WARN_ICON} ${esc(window.t("cs.bk_warn"))}</div></div>
-          <div class="si-field"><label>${esc(window.t("cs.bk_token_label"))}</label><input id="bkToken" type="password" placeholder="${esc(window.t("cs.bk_token_ph"))}"></div>
+          <div class="si-field"><label>${esc(window.t("cs.bk_token_label"))}</label><input id="bkToken" ${SECRET_ATTRS} placeholder="${esc(window.t("cs.bk_token_ph"))}"></div>
           <div class="si-field"><label>${esc(window.t("cs.bk_branch"))}</label><input id="bkBranch" value="main" style="max-width:120px"></div>
           <div class="si-actions">
             <button class="s-btn" id="bkSave">${SAVE_ICON} ${esc(window.t("cs.ln_save_cfg"))}</button>
@@ -4003,7 +4004,7 @@
         <details class="prov-help"${mu.ok === false ? " open" : ""}><summary>${esc(t("models.muse_gw_q"))}</summary>
           <div class="muse-gw">
             <input class="js-input" data-muse-f="base" inputmode="url" autocomplete="off" spellcheck="false" placeholder="${esc(t("models.muse_base_ph"))}" value="${esc(p.muse_base || "")}">
-            <input class="js-input" data-muse-f="key" type="password" autocomplete="off" placeholder="${esc(t(mu.key_from === "page" ? "models.muse_key_keep" : "models.muse_key_ph"))}">
+            <input class="js-input" data-muse-f="key" ${SECRET_ATTRS} placeholder="${esc(t(mu.key_from === "page" ? "models.muse_key_keep" : "models.muse_key_ph"))}">
             <div class="gcard-meta">${esc(t("models.muse_gw_note"))}</div>
           </div></details>
         ${museGuide()}`;
@@ -4209,7 +4210,7 @@
             <input class="js-input" id="ocLabel" spellcheck="false" style="flex:1 1 100%" placeholder="${esc(t("models.adv_label_ph"))}">
             <input class="js-input" id="ocBase" inputmode="url" spellcheck="false" style="flex:1 1 100%" value="${esc(m.openai_compat_base || "")}" placeholder="${esc(t("models.oc_base_ph"))}">
             <input class="js-input" id="ocModels" spellcheck="false" autocomplete="off" style="flex:1 1 100%;display:none" placeholder="${esc(t("models.adv_models_ph"))}">
-            <input class="js-input" id="ocKey" type="password" style="flex:1" placeholder="${on && masked ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.oc_key_ph"))}">
+            <input class="js-input" id="ocKey" ${SECRET_ATTRS} style="flex:1" placeholder="${on && masked ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.oc_key_ph"))}">
             <button class="gcard-btn" id="ocSave">${on ? esc(t("common.save")) : esc(t("models.connect"))}</button>
             ${on ? `<button class="gcard-btn ghost" data-disc="${p.id}">${esc(t("models.disconnect"))}</button>` : ""}
             <span id="ocMsg" class="gcard-meta" style="flex:1 1 100%"></span>
@@ -4228,7 +4229,7 @@
             <input class="js-input" id="acBase" inputmode="url" spellcheck="false" style="flex:1 1 100%" value="${esc(m.anthropic_compat_base || "")}" placeholder="${esc(t("models.ac_base_ph"))}">
             <input class="js-input" id="acModels" list="acModelSug" spellcheck="false" autocomplete="off" style="flex:1 1 100%${typed ? "" : ";display:none"}" value="${esc(typed)}" placeholder="${esc(t("models.ac_models_ph"))}">
             <datalist id="acModelSug"></datalist>
-            <input class="js-input" id="acKey" type="password" style="flex:1" placeholder="${on && masked ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.ac_key_ph"))}">
+            <input class="js-input" id="acKey" ${SECRET_ATTRS} style="flex:1" placeholder="${on && masked ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.ac_key_ph"))}">
             <button class="gcard-btn" id="acSave">${on ? esc(t("common.save")) : esc(t("models.connect"))}</button>
             ${on ? `<button class="gcard-btn ghost" data-disc="${p.id}">${esc(t("models.disconnect"))}</button>` : ""}
             <span id="acMsg" class="gcard-meta" style="flex:1 1 100%"></span>
@@ -4238,7 +4239,7 @@
       return `${cardOpen(p, ord)}
         ${provHead(p, on, p.kind === "cli" ? "MCP/skill" : "MCP Javis", (on ? t("models.st_connected") : t("models.st_not_connected")) + " · " + p.models.length + " model", false, ord)}
         ${ord && multiKey.indexOf(p.id) >= 0 ? acctList(p) : p.needs_key
-          ? `<div class="prov-action">${!on && multiKey.indexOf(p.id) >= 0 ? acctNameField(p.id) : ""}<input class="js-input" id="pk-${p.id}" type="password" placeholder="${on ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.key_ph"))}"><button class="gcard-btn" data-pk="${p.id}">${on ? esc(t("models.key_change")) : esc(t("models.connect"))}</button>${on && !ord ? `<button class="gcard-btn ghost" data-disc="${p.id}">${esc(t("models.disconnect"))}</button>` : ""}</div>`
+          ? `<div class="prov-action">${!on && multiKey.indexOf(p.id) >= 0 ? acctNameField(p.id) : ""}<input class="js-input" id="pk-${p.id}" ${SECRET_ATTRS} placeholder="${on ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.key_ph"))}"><button class="gcard-btn" data-pk="${p.id}">${on ? esc(t("models.key_change")) : esc(t("models.connect"))}</button>${on && !ord ? `<button class="gcard-btn ghost" data-disc="${p.id}">${esc(t("models.disconnect"))}</button>` : ""}</div>`
           : `<div class="prov-note">${esc(t("models.no_key_note"))}</div>`}
         ${ordActs(p, ord, { add: ord && multiKey.indexOf(p.id) >= 0 ? "key" : "" })}
       </div>`;
@@ -4797,7 +4798,7 @@
       const sh = shell(null, "ord-msheet", title, sub);
       sh.pop.setAttribute("role", "dialog");
       sh.pop.setAttribute("aria-label", title);
-      sh.body.innerHTML = `<div class="ord-sform">${fields.map(x => `<input class="js-input" data-f="${x.f}"${x.type ? ` type="${x.type}" autocomplete="off"` : ""}${x.mode ? ` inputmode="${x.mode}" spellcheck="false"` : ""} placeholder="${esc(x.ph)}" value="${esc(x.value || "")}">`).join("")}
+      sh.body.innerHTML = `<div class="ord-sform">${fields.map(x => `<input class="js-input" data-f="${x.f}"${x.secret ? " " + SECRET_ATTRS : ""}${x.mode ? ` inputmode="${x.mode}" spellcheck="false"` : ""} placeholder="${esc(x.ph)}" value="${esc(x.value || "")}">`).join("")}
         ${note ? `<div class="ord-offnote">${ic("info")}<span>${esc(note)}</span></div>` : ""}
         <div class="ord-sfmsg gcard-meta"></div>
         <div class="ord-btns"><button type="button" class="ord-btn" data-sf="cancel">${esc(t("common.cancel"))}</button>
@@ -4826,7 +4827,7 @@
     // ---- the keys of an API card ----
     const addKeySheet = (btn, pid) => formSheet(btn, t("models.acct_add"), cardOf(pid).label, [
       { f: "label", ph: t("models.acct_label_ph") },
-      { f: "key", ph: t("models.acct_key_ph"), type: "password" },
+      { f: "key", ph: t("models.acct_key_ph"), secret: 1 },
     ], t("common.save"), (v, box) => {
       if (!v("key")) return need(box, "key");
       const l = items(pid);
@@ -4841,7 +4842,7 @@
     const musePost = (url, body) => postJson(url, body, 180000);
     const museAddSheet = (btn) => formSheet(btn, t("models.pacct_add"), "Muse", [
       { f: "label", ph: t("models.acname_ph") },
-      { f: "cookie", ph: t("models.muse_cookie_ph"), type: "password" },
+      { f: "cookie", ph: t("models.muse_cookie_ph"), secret: 1 },
     ], t("models.muse_connect_short"), async (v, box) => {
       if (!v("cookie")) return need(box, "cookie");
       const r = await musePost("/provider/muse/account", { op: "add", label: v("label"), cookie: v("cookie") });
@@ -4851,7 +4852,7 @@
     }, t("models.muse_add_note"));
     const museGwSheet = (btn) => formSheet(btn, t("models.muse_gw_t"), museInfo().base || "", [
       { f: "base", ph: t("models.muse_base_ph"), mode: "url", value: cardOf("muse").muse_base || "" },
-      { f: "key", ph: t(museInfo().key_from === "page" ? "models.muse_key_keep" : "models.muse_key_ph"), type: "password" },
+      { f: "key", ph: t(museInfo().key_from === "page" ? "models.muse_key_keep" : "models.muse_key_ph"), secret: 1 },
       { f: "models", ph: t("models.muse_models_ph"), value: (cardOf("muse").muse_models || []).join(", ") },
     ], t("common.save"), async (v) => {
       const r = await musePost("/provider/muse/gateway", { base: v("base"), key: v("key"), models: v("models") });
@@ -4861,7 +4862,7 @@
       setTimeout(c.again, 0);
     }, t("models.muse_gw_note"));
     const museCookieSheet = (btn, a) => formSheet(btn, t("models.muse_recookie"), a.label || "Muse", [
-      { f: "cookie", ph: t("models.muse_cookie_ph"), type: "password" },
+      { f: "cookie", ph: t("models.muse_cookie_ph"), secret: 1 },
     ], t("common.save"), async (v, box) => {
       if (!v("cookie")) return need(box, "cookie");
       const r = await musePost("/provider/muse/account", { op: "cookie", id: a.id, cookie: v("cookie") });
@@ -4896,7 +4897,7 @@
     const advSheet = (btn, g, ADV) => formSheet(btn, t(g ? "models.adv_edit" : "models.acct_add"), g ? g.label : cardOf(ADV).label, [
       { f: "label", ph: t("models.adv_label_ph"), value: g ? g.label : "" },
       { f: "base", ph: t(GW_TEXT[ADV].base), mode: "url", value: g ? g.base : "" },
-      { f: "key", ph: g && g.key ? t("models.key_change_ph", { duoi: g.key.slice(-4) }) : t(GW_TEXT[ADV].key), type: "password" },
+      { f: "key", ph: g && g.key ? t("models.key_change_ph", { duoi: g.key.slice(-4) }) : t(GW_TEXT[ADV].key), secret: 1 },
       { f: "models", ph: t("models.adv_models_ph"), value: g ? (g.models || []).join(", ") : "" },
     ], t(g ? "common.save" : "models.connect"), async (v, box) => {
       if (!/^https?:\/\//i.test(v("base"))) { box("base").focus(); return t("models.oc_need_base"); }
@@ -4960,7 +4961,7 @@
               saveAcc(pid, l);
             }) },
           { ic: "key-round", label: t("models.acct_rekey"), sub: t("models.acct_rekey_d"), run: () => formSheet(btn,
-            t("models.acct_rekey"), name, [{ f: "key", ph: t("models.acct_key_ph"), type: "password" }], t("common.save"), (v, box) => {
+            t("models.acct_rekey"), name, [{ f: "key", ph: t("models.acct_key_ph"), secret: 1 }], t("common.save"), (v, box) => {
               if (!v("key")) return need(box, "key");
               const l = items(pid);
               l[idx()].key = v("key");
@@ -5602,7 +5603,7 @@
       <div class="prov-cmd"><code>claude setup-token</code></div>
       <div>${esc(t("models.tok_info_plan"))}</div>`);
     const paste = `<div class="prov-action prov-code" id="cliTokPaste" hidden>
-        <input class="js-input" id="cliTokIn" type="password" placeholder="${esc(t("models.tok_ph"))}"
+        <input class="js-input" id="cliTokIn" ${SECRET_ATTRS} placeholder="${esc(t("models.tok_ph"))}"
           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
         <button class="gcard-btn ghost" type="button" data-tok-save="1">${esc(t("models.tok_save"))}</button>
       </div>`;
@@ -6209,7 +6210,7 @@
     const rows = flds.map(f =>
       '<label class="mcp-lb">' + esc(f.label || f.key)
       + '<input class="js-input" data-rk="' + esc(f.key) + '" placeholder="' + esc(window.t("cs.cn_keep_old_ph")) + '"'
-      + ((/secret|password|token|key/i.test(f.key)) ? ' type="password"' : "") + '></label>').join("");
+      + ((/secret|password|token|key/i.test(f.key)) ? " " + SECRET_ATTRS : "") + '></label>').join("");
     const m = connModal(mHead(esc(window.t("cs.cn_rekey_head")) + " " + esc(c.label || ""))
       + '<div class="conn-form">' + (con ? reuseHtml(reuseDonors(con, otherAccounts(ctx, c)), con) : "")
       + '<div class="mp-note">' + esc(window.t("cs.cn_rekey_note")) + '</div>'
@@ -6239,7 +6240,7 @@
     const rows = flds.map(f =>
       '<label class="mcp-lb">' + esc(f.label || f.key)
       + '<input class="js-input" data-f="' + esc(f.key) + '" placeholder="' + esc(window.t("cs.cn_keep_old_ph")) + '"'
-      + (f.key === "client_secret" ? ' type="password"' : "") + '></label>').join("");
+      + (f.key === "client_secret" ? " " + SECRET_ATTRS : "") + '></label>').join("");
     const m = connModal(mHead(esc(window.t("cs.cn_rekey_head")) + " " + esc(c.label || ""))
       + '<div class="conn-form">' + reuseHtml(reuseDonors(con, otherAccounts(ctx, c)), con)
       + '<div class="mp-note">' + esc(window.t("cs.cn_rekey_note")) + '</div>'
@@ -7357,7 +7358,7 @@
       const phV = daLuu ? window.t("cs.mf_saved_ph") : window.t("cs.mf_key_val_ph");
       return '<div class="mcpf-dong">'
       + '<input class="js-input mcpf-k" list="mcpfGoiY" autocomplete="off" spellcheck="false" value="' + esc(ten || "") + '" placeholder="' + esc(window.t("cs.mf_key_name_ph")) + '">'
-      + '<span class="mcpf-gt"><input class="js-input mcpf-v" type="password" autocomplete="new-password" spellcheck="false" data-daluu="' + (daLuu ? "1" : "") + '" placeholder="' + esc(phV) + '">' + eyeBtn + '</span>'
+      + '<span class="mcpf-gt"><input class="js-input mcpf-v" ' + SECRET_ATTRS + ' data-daluu="' + (daLuu ? "1" : "") + '" placeholder="' + esc(phV) + '">' + eyeBtn + '</span>'
       + '<button type="button" class="mcpf-xoa" data-xoa title="' + esc(window.t("cs.mf_remove_row")) + '">' + ic("x") + '</button>'
       + '<div class="mcpf-nhac" hidden></div></div>';
     };
@@ -7374,7 +7375,7 @@
         + '<textarea class="js-input" id="mfDan" rows="3" spellcheck="false" placeholder="' + esc(window.t("cs.mf_paste_ph")) + '"></textarea>'
         + '<div class="mcpf-dan-kq" id="mfDanKq">' + esc(window.t("cs.mf_paste_hint")) + '</div></div>'
         + '<div id="mfKeyKhoi" hidden><label class="mcpf-nhan" for="mfApiKey">' + esc(window.t("cs.mf_api_key")) + '</label>'
-        + '<span class="mcpf-gt"><input class="js-input mcpf-v" id="mfApiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="' + esc(window.t("cs.mf_key_val_ph")) + '">' + eyeBtn + '</span></div>')
+        + '<span class="mcpf-gt"><input class="js-input mcpf-v" id="mfApiKey" ' + SECRET_ATTRS + ' placeholder="' + esc(window.t("cs.mf_key_val_ph")) + '">' + eyeBtn + '</span></div>')
       + '<label class="mcpf-nhan" for="mfTen">' + esc(window.t("cs.mf_name")) + '</label>'
       + '<input class="js-input" id="mfTen" placeholder="' + esc(window.t("cs.mf_name_ph")) + '">'
       + (server ? "" : '<details class="mcpf-nc mcpf-nc-all" id="mfNangCao"><summary>' + esc(window.t("cs.mf_adv")) + '</summary>')
@@ -7410,7 +7411,7 @@
       box.querySelectorAll(".mcpf-dong").forEach(d => {
         d.querySelector("[data-xoa]").onclick = () => { d.remove(); capNhatGoiY(); };
         d.querySelector("[data-eye]").onclick = () => {
-          const v = d.querySelector(".mcpf-v"); v.type = v.type === "password" ? "text" : "password";
+          const v = d.querySelector(".mcpf-v"); v.dataset.secret = v.dataset.secret === "shown" ? "" : "shown";
         };
         const k = d.querySelector(".mcpf-k"), v = d.querySelector(".mcpf-v"), n = d.querySelector(".mcpf-nhac");
         const soat = () => {
@@ -7521,7 +7522,7 @@
         if (do_.kind === "key") $("#mfApiKey").focus();
       };
       m.querySelector("#mfKeyKhoi [data-eye]").onclick = () => {
-        const v = $("#mfApiKey"); v.type = v.type === "password" ? "text" : "password";
+        const v = $("#mfApiKey"); v.dataset.secret = v.dataset.secret === "shown" ? "" : "shown";
       };
       dan.oninput = () => { clearTimeout(dan._t); dan._t = setTimeout(thuDoc, 250); };
     }
@@ -7861,7 +7862,7 @@
       const val = secret ? "" : esc(c[f] || "");
       const pholder = esc(isSet ? window.t("ach.secret_keep") : ph);
       return `<label class="js-lbl" for="${id(f)}">${esc(lbl(f))}${isSet ? ' <span class="ach-saved">' + ic("check") + " " + tr("ach.saved_badge") + "</span>" : ""}</label>
-        <input class="js-input" id="${id(f)}" type="${secret ? "password" : "text"}" value="${val}" placeholder="${pholder}" autocomplete="off" spellcheck="false">`;
+        <input class="js-input" id="${id(f)}" ${secret ? SECRET_ATTRS : 'type="text" autocomplete="off" spellcheck="false"'} value="${val}" placeholder="${pholder}">`;
     }).join("");
     const guideLink = DOC_GUIDE[def.guide]
       ? ` <a href="${docGuideUrl(def.guide)}" target="_blank" rel="noopener">${tr("cs.oc_guide_link")} ↗</a>` : "";
@@ -8108,10 +8109,12 @@
         <h3>${esc(window.t("cs.ac_login_head"))}</h3>
         <div class="gcard" style="max-width:560px">
           <div class="gcard-meta" id="acAuthMeta">${auth.has_password ? ic("lock") + " " + esc(window.t("cs.ac_pw_set")) + " <b>" + esc(auth.username || "admin") + "</b>" : esc(window.t("cs.ac_pw_none"))}</div>
-          <label class="js-lbl">${esc(window.t("common.account"))}</label><input class="js-input" id="acUser" value="${esc(auth.username || "")}" placeholder="${esc(window.t("cs.ac_user_ph"))}">
+          <form class="cred-form" onsubmit="return false">
+          <label class="js-lbl">${esc(window.t("common.account"))}</label><input class="js-input" id="acUser" value="${esc(auth.username || "")}" placeholder="${esc(window.t("cs.ac_user_ph"))}" autocomplete="username">
           ${auth.has_password ? '<label class="js-lbl">' + esc(window.t("cs.ac_cur_pw")) + '</label><input class="js-input" id="acCur" type="password" placeholder="' + esc(window.t("cs.ac_cur_pw_ph")) + '" autocomplete="current-password">' : ""}
           <label class="js-lbl">${esc(window.t(auth.has_password ? "cs.ac_new_pw" : "cs.ac_pw"))}</label><input class="js-input" id="acPass" type="password" autocomplete="new-password" placeholder="${esc(window.t(auth.has_password ? "cs.ac_new_pw_ph" : "cs.ac_pw_ph"))}">
           <label class="js-lbl">${esc(window.t(auth.has_password ? "cs.ac_new_pw2" : "cs.ac_pw2"))}</label><input class="js-input" id="acPass2" type="password" autocomplete="new-password" placeholder="${esc(window.t("cs.ac_pw2_ph"))}">
+          </form>
           <div class="js-actions">
             <button class="gcard-btn" id="acSave">${esc(window.t(auth.has_password ? "cs.ac_change_pw" : "cs.ac_set_pw"))}</button>
             ${auth.has_password ? '<button class="gcard-btn ghost" id="acLogout">' + esc(window.t("cs.ac_logout")) + '</button><button class="gcard-btn ghost" id="acDisable">' + esc(window.t("cs.ac_disable")) + '</button>' : ""}
@@ -8414,9 +8417,11 @@
         + (con <= 2 ? ' <span class="tfa-warn">' + esc(window.t("cs.tfa_rec_low")) + '</span>' : "");
       body.innerHTML = `
         <label class="js-lbl">${esc(window.t("cs.tfa_pw_lbl"))}</label>
+        <form class="cred-form" onsubmit="return false">
         <input class="js-input" id="tfaPw" type="password" placeholder="${esc(window.t("cs.ac_cur_pw_ph"))}">
         <label class="js-lbl">${esc(window.t("cs.tfa_code_lbl"))}</label>
         <input class="js-input" id="tfaCode" inputmode="numeric" placeholder="${esc(window.t("cs.tfa_code_ph"))}">
+        </form>
         <div class="js-actions">
           <button class="gcard-btn" id="tfaRegen">${esc(window.t("cs.tfa_regen"))}</button>
           <button class="gcard-btn ghost" id="tfaOff">${esc(window.t("cs.tfa_off"))}</button>

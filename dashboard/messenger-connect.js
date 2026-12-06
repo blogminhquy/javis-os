@@ -19,6 +19,8 @@
  * The server never sends a token back; the form fields are cleared after a submit. Render helpers are pure (tested with node). */
 (function () {
   "use strict";
+  // Key boxes: masked text, not type=password (style.css [data-secret]).
+  var SECRET = 'type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false"';
 
   function tw(key, vars) {
     var s = (typeof window !== "undefined" && window.t) ? window.t(key, vars) : key;
@@ -173,7 +175,7 @@
     var txt = FIELD_TEXT[key];
     return '<div class="si-field msc-field"><label>' + esc(tw(txt[0])) + infoBtn() + "</label>"
       + infoBody(esc(tw(txt[1])))
-      + '<input class="js-input" data-f="' + key + '" type="' + type + '" autocomplete="off" spellcheck="false"'
+      + '<input class="js-input" data-f="' + key + '" ' + (type === "password" ? SECRET : 'type="' + type + '" autocomplete="off" spellcheck="false"')
       + (ph ? ' placeholder="' + esc(ph) + '"' : "") + "></div>";
   }
 
@@ -332,7 +334,7 @@
       + '<div class="si-field msc-field"><label>' + esc(tw("th.f_app_id")) + infoBtn() + "</label>" + infoBody(esc(tw("th.f_app_id_how")))
       + '<input class="js-input" data-th="app_id" type="text" autocomplete="off" spellcheck="false"></div>'
       + '<div class="si-field msc-field"><label>' + esc(tw("th.f_app_secret")) + "</label>"
-      + '<input class="js-input" data-th="app_secret" type="password" autocomplete="off" spellcheck="false"></div>'
+      + '<input class="js-input" data-th="app_secret" type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false"></div>'
       + "</div>"
       + '<div class="si-field msc-field"><label>' + esc(tw("th.cmt_label")) + infoBtn() + "</label>" + infoBody(esc(tw("th.cmt_how")))
       + commentSelect("inbox", "data-th-cmt") + "</div>"

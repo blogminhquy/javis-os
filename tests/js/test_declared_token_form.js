@@ -106,8 +106,10 @@ const window = { t: (k, v) => k + (v ? ":" + JSON.stringify(v) : ""), crypto: re
                  JavisNav: { go: (p) => went.push(p) } };
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 const fd = (o) => ({ form: o });
+// Key boxes are masked text from the file's own SECRET constant (2026-12-06).
+const SECRET_DECL = (CV.match(/var SECRET = '[^']+';/) || [""])[0];
 const drawTokenForm = new Function("api", "fd", "esc", "window", "infoBtn", "infoBody", "ic",
-  SRC + "\nreturn drawTokenForm;")(api, fd, esc, window, () => "", (h) => "<div>" + h + "</div>", () => "");
+  SECRET_DECL + "\n" + SRC + "\nreturn drawTokenForm;")(api, fd, esc, window, () => "", (h) => "<div>" + h + "</div>", () => "");
 
 const FORM = { fields: [
   { key: "connection_id", type: "select", label: "WS", send: true, required: false, initial: "meta.connection_id",

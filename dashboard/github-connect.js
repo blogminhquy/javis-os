@@ -440,7 +440,7 @@
       '<div class="lv-meta">' + esc(tw("gh.signin_sub")) + "</div>" +
       '<div class="gh-or"><span>' + esc(tw("gh.or_token")) + "</span></div>" +
       '<div class="si-field"><label>' + esc(tw("gh.token")) + infoBtn() + "</label>" + infoBody(esc(tw("gh.token_how"))) +
-      '<input class="js-input" data-f="token" type="password" autocomplete="off" spellcheck="false" placeholder="' + esc(tw("gh.token_ph")) + '"></div>' +
+      '<input class="js-input" data-f="token" type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + esc(tw("gh.token_ph")) + '"></div>' +
       '<div class="lv-form-act"><button class="s-btn-ghost" type="button" data-f="go">' + esc(tw("gh.connect")) + "</button>" +
       (st && st.backup_token ? '<button class="s-btn-ghost" type="button" data-f="backup">' + esc(tw("gh.use_backup")) + "</button>" : "") +
       '<button class="s-btn-ghost" type="button" data-f="cancel">' + esc(tw("gh.cancel")) + "</button>" +

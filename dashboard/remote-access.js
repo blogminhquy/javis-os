@@ -97,7 +97,7 @@
         infoBody("<b>" + esc(t("ra.steps_title")) + "</b><ol><li>" + esc(t("ra.step1")) + "</li><li>" + esc(t("ra.step2")) +
           "</li><li>" + esc(t("ra.step3")) + "</li><li>" + esc(t("ra.step4")) + "</li></ol>" +
           '<a href="https://one.dash.cloudflare.com" target="_blank" rel="noopener">one.dash.cloudflare.com ↗</a>') +
-        '<input id="raToken" type="password" autocomplete="off" spellcheck="false" placeholder="' + esc(t("ra.token_ph")) + '">';
+        '<input id="raToken" type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + esc(t("ra.token_ph")) + '">';
       if (st.has_token) h += '<div class="ra-hint">' + esc(t("ra.token_saved", { id: st.tunnel_id || "" })) + "</div>";
       if (st.target) {
         var addr = String(st.target).replace(/^https?:\/\//, "");

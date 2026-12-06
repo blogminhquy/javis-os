@@ -89,7 +89,8 @@ const HAM = (JS.match(/function openMcpForm\(el, server\) \{[\s\S]*?\n  \}\n/) |
 check("bóc được hàm openMcpForm", HAM.length > 2000, HAM.length);
 check("mượn vỏ hộp .pkm một cột", /\}, 0, true\)/.test(HAM) || /, 0, true\);/.test(HAM));
 check("bấm ra ngoài KHÔNG đóng form đang gõ key", /m\.onclick = null/.test(HAM));
-check("key nhập theo dòng tên + giá trị, ẩn như mật khẩu", /mcpf-k/.test(HAM) && /type="password"/.test(HAM));
+// 2026-12-06: the value box is masked text (SECRET_ATTRS), not type=password, so no saved password lands in it.
+check("key nhập theo dòng tên + giá trị, ẩn như mật khẩu", /mcpf-k/.test(HAM) && /SECRET_ATTRS/.test(HAM) && !/type="password"/.test(HAM));
 check("CANARY: không quay lại ô header văn bản thô", !/Authorization: Bearer xxx/.test(HAM) && !/parseKV/.test(JS));
 check("lưu xong tự kiểm tra kết nối", /\/connect\/test/.test(HAM));
 check("lưu lần hai sau khi thêm là SỬA, không đẻ bản trùng", /editId = r\.id/.test(HAM) && /\/mcp\/update/.test(HAM));
