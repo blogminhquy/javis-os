@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.703.2] - 2026-12-06
+### Sửa lỗi
+- **Ô tìm kiếm không còn bị trình duyệt tưởng là ô đăng nhập.** Trước đây Chrome (nhất là trên điện thoại) hiện bảng "Sử dụng mật khẩu đã lưu?" khi bấm vào ô tìm kiếm, và chọn Tiếp tục thì nó điền mật khẩu Javis vào cả các ô dán API key, token. Giờ ô đăng nhập của Javis nằm riêng một khung, còn ô key, token là ô che chữ thường, nên trình duyệt chỉ gợi ý mật khẩu ở đúng màn đăng nhập và đổi mật khẩu. Giao diện không đổi.
+
 ## [0.703.1] - 2026-12-06
 ### Cải thiện
 - **Cảnh báo gói Claude nói đúng sự thật mới.** Đã có người dùng Javis bị khoá tài khoản Claude khi để Javis chạy nền trên VPS bằng gói, nên trang Models, README và Javis khi được hỏi không còn nói "chưa ghi nhận ca nào".
