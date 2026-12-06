@@ -664,6 +664,14 @@ async function napCaiDatGiong() {
 voice.sttSession = () => savedSessionId || "";
 napCaiDatGiong();
 window.JavisVoiceMode = { refresh: napCaiDatGiong, get: () => voiceMode };
+// 2026-12-06: the inbox's agent panel calls its agent with its own listener (inbox-agent-chat.js). Only one mic at a time,
+// so it ends a call here first; and it speaks and hears with the owner's own voice settings, read here.
+window.JavisMainVoice = {
+  inCall: () => !!handsFree,
+  hangUp: () => { if (handsFree) cupMay(); },
+  settings: () => ({ lang: voice.lang, langAuto: !!voice.langAuto, ttsVoice: voice.ttsVoice, ttsRate: voice.ttsRate,
+                     sttUpload: !!voice.sttUpload }),
+};
 
 // Bậc Live: mic bấm là mở phiên nghe nói thẳng thay cho Web Speech. Bản ghi chữ hai chiều
 // vào khung chat như tin thường; orb theo cùng đạo diễn (nói / nghe / gọi tool).
@@ -5128,6 +5136,8 @@ voiceBtn.addEventListener("click", () => {
   updateStopBtn();
   if (handsFree) {
     // Bấm mic là GỌI: hiện thanh gọi, nút mic thành Cúp máy (0.65.18).
+    // 2026-12-06: a call with an agent in the inbox panel holds the mic; it ends first (one mic at a time).
+    try { window.dispatchEvent(new CustomEvent("javis:main-call")); } catch (e) {}
     _callMuted = false;
     _callSid = savedSessionId || null;
     voiceBtn.classList.add("in-call");

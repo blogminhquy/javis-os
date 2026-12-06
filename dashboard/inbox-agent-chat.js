@@ -68,6 +68,8 @@
       '<div class="ag-chips" role="group" aria-label="' + D.esc(t("ib.ag_quick")) + '">' + QUICK.map(function (q, i) {
         return '<button type="button" class="ag-qc" data-q="' + i + '">' + D.esc(t(q[0])) + '</button>';
       }).join("") + '</div>' +
+      // A call with the agent (2026-12-06): the main chat's call bar look, drawn here by paintCall.
+      '<div class="call-bar ag-callbar" hidden></div><div class="ag-call-heard" hidden></div>' +
       '<div class="ag-compose"><div class="ib-cbox"><div class="ib-files ag-files" hidden></div><div class="ib-cin">' +
         '<textarea rows="1" placeholder="' + D.esc(t("ib.ag_ph")) + '" aria-label="' + D.esc(t("ib.ag_ph")) + '"></textarea>' +
         '<button type="button" class="s-btn-ghost ib-mic ag-mic" title="' + D.esc(t("ib.mic")) + '" aria-label="' + D.esc(t("ib.mic")) + '">' + D.ic("mic") + '</button>' +
@@ -82,6 +84,8 @@
       '<div class="ag-modes" hidden>' +
         '<button type="button" class="ag-mode ag-mmodel" aria-haspopup="listbox" aria-expanded="false"></button>' +
         '<button type="button" class="ag-mode ag-meff" aria-haspopup="dialog" aria-expanded="false"></button>' +
+        '<button type="button" class="ag-mode ag-call" title="' + D.esc(t("ib.ag_call_title")) + '">' + D.ic("phone") +
+          '<span class="ag-mode-t">' + D.esc(t("ib.ag_call")) + '</span></button>' +
         '<div class="mb-pop ag-mpop" role="listbox" aria-label="' + D.esc(t("ib.ag_mode_model")) + '" hidden></div>' +
         '<div class="eff-pop ag-epop" role="dialog" aria-label="' + D.esc(t("ib.ag_mode_eff")) + '" hidden></div>' +
       '</div></div>' +
@@ -90,6 +94,7 @@
     paintMsgs(c.id);
     paintAtts(c.id);
     paintModes(c.id);
+    paintCall();
     wire(box, c);
     // Read again on every opening, not once per visit: the agent's name and face follow a change made on the Partners
     // page meanwhile. What was drawn stays on screen until the answer comes.
@@ -430,9 +435,10 @@
     var row = p && p.querySelector(".ag-modes");
     if (!row) return;
     var m = s.mode;
-    row.hidden = !m || !!s.reason || !m.provider;
-    if (row.hidden) { if (modesOpen && modesOpen.id === id) closeModes(); return; }
+    row.hidden = !s.loaded || !!s.reason;
     var mb = row.querySelector(".ag-mmodel"), eb = row.querySelector(".ag-meff");
+    mb.hidden = eb.hidden = !m || !m.provider;
+    if (row.hidden || mb.hidden) { if (modesOpen && modesOpen.id === id) closeModes(); return; }
     var name = m.model ? pretty(m.model) : provLabel(m.provider);
     mb.innerHTML = D.ic("cpu") + '<span class="ag-mode-t">' + D.esc(name) + '</span>' + D.ic("chevron-down", { cls: "ag-mode-c" });
     eb.innerHTML = D.ic("brain") + '<span class="ag-mode-t">' + D.esc(t(levelKey(shownLevel(m)))) + '</span>' + D.ic("chevron-down", { cls: "ag-mode-c" });
@@ -686,15 +692,16 @@
   }
 
   // `follow`: messages already on screen, sent while the previous answer ran and read by no turn (it had just ended):
-  // they go as this message, without a new bubble.
-  async function send(c, text, follow) {
+  // they go as this message, without a new bubble. `spoken`: words heard in a call, which leave what is typed in the
+  // box and the files waiting above it where they are.
+  async function send(c, text, follow, spoken) {
     var s = st(c.id);
     var words = String(text || "").trim();
     if (s.reason) return;
-    if (s.busy && !follow) { steer(c, text); return; }
+    if (s.busy && !follow) { steer(c, text, spoken); return; }
     if (s.busy) return;
     var atts = [];
-    if (!follow) {
+    if (!follow && !spoken) {
       if (s.atts.some(function (a) { return a.busy; })) { D.toast(t("ib.ag_att_wait")); return; }
       // A file that failed to upload is never dropped silently: remove it first (the main chat's rule).
       if (s.atts.some(function (a) { return a.err; })) { D.toast(t("ib.ag_att_failed")); return; }
@@ -706,11 +713,14 @@
     else {
       s.messages.push({ role: "user", text: words, ts: Date.now() / 1000,
         files: atts.map(function (a) { return { name: a.name, kind: a.kind, url: a.raw || "" }; }) });
-      s.typed = ""; s.atts = [];
-      var p = pane(c.id), ta = p && p.querySelector(".ib-cin textarea");
-      if (ta) { ta.value = ""; growTyping(ta); }
+      if (!spoken) {
+        s.typed = ""; s.atts = [];
+        var p = pane(c.id), ta = p && p.querySelector(".ib-cin textarea");
+        if (ta) { ta.value = ""; growTyping(ta); }
+      }
     }
     s.busy = true; s.stage = "read"; s.start = Date.now();
+    paintCall();
     paintAtts(c.id);
     startTick();
     paintMsgs(c.id);
@@ -746,8 +756,10 @@
       if (b.session_id && !s.sid) { s.sid = b.session_id; paintHead(c); }
     } else {
       s.err = b.error || t(res.lost ? "ib.aiw_lost" : "cb.loi_ma", { ma: res.status });
+      callAnswer(c.id, null, s.err);
     }
     s.stopping = false;
+    paintCall();
     // What was sent in the moment the answer ended reached no turn: it goes now, unless the owner stopped.
     var later = s.later.splice(0);
     if (later.length && b.code === "stopped") later.forEach(function (m) { m.steer.state = "dropped"; });
@@ -758,12 +770,12 @@
   }
 
   // A message sent while the agent answers: shown at once with its status, then held for the running turn.
-  async function steer(c, text) {
+  async function steer(c, text, spoken) {
     var s = st(c.id);
     if (s.stopping) return;
-    if (s.atts.some(function (a) { return a.busy; })) { D.toast(t("ib.ag_att_wait")); return; }
-    if (s.atts.some(function (a) { return a.err; })) { D.toast(t("ib.ag_att_failed")); return; }
-    var atts = s.atts.filter(function (a) { return a.path; });
+    if (!spoken && s.atts.some(function (a) { return a.busy; })) { D.toast(t("ib.ag_att_wait")); return; }
+    if (!spoken && s.atts.some(function (a) { return a.err; })) { D.toast(t("ib.ag_att_failed")); return; }
+    var atts = spoken ? [] : s.atts.filter(function (a) { return a.path; });
     var words = String(text || "").trim();
     if (!words && !atts.length) return;
     // Files go along as their paths, the way the main chat sends more while it works.
@@ -771,10 +783,12 @@
     var m = { role: "user", text: words, ts: Date.now() / 1000, steer: { state: "sent", body: body },
       files: atts.map(function (a) { return { name: a.name, kind: a.kind, url: a.raw || "" }; }) };
     s.messages.push(m);
-    s.typed = ""; s.atts = [];
-    var p = pane(c.id), ta = p && p.querySelector(".ib-cin textarea");
-    if (ta) { ta.value = ""; growTyping(ta); }
-    paintAtts(c.id);
+    if (!spoken) {
+      s.typed = ""; s.atts = [];
+      var p = pane(c.id), ta = p && p.querySelector(".ib-cin textarea");
+      if (ta) { ta.value = ""; growTyping(ta); }
+      paintAtts(c.id);
+    }
     paintMsgs(c.id);
     var d = {}, status = 0;
     try {
@@ -810,6 +824,7 @@
   // An answer goes after what its turn read, and before what the owner sent that it has not read yet (those wait for
   // the next turn), so the discussion reads in the order things happened, as a reload shows it.
   function placeAnswer(s, msg) {
+    callAnswer(s.id, msg);
     var at = s.messages.length;
     for (var i = s.messages.length - 1; i >= 0; i--) {
       var m = s.messages[i];
@@ -950,6 +965,7 @@
     box.querySelector(".ag-mic").onclick = function () { mic(c, ta, box.querySelector(".ag-mic")); };
     box.querySelector(".ag-mmodel").onclick = function () { openModel(c); };
     box.querySelector(".ag-meff").onclick = function () { openEffort(c); };
+    box.querySelector(".ag-call").onclick = function () { if (CALL && CALL.id === c.id) callEnd(); else callStart(c); };
     box.querySelectorAll(".ag-qc").forEach(function (b) {
       b.onclick = function () {
         var q = QUICK[Number(b.getAttribute("data-q")) || 0];
@@ -1000,8 +1016,194 @@
     };
   }
 
+  // ---------------------------------------------------------------- a call with the agent
+  // Owner, 2026-12-06: "thiếu cả nút call để nói chuyện live". Hands-free, as the main chat's basic call: the panel
+  // listens (voice.js, the owner's language, voice and ear from the main chat's settings), a finished sentence is sent
+  // as a message, the answer is read aloud, then it listens again. While the agent works it keeps listening, and what
+  // is said then reaches the work in progress (send more). One call at a time, and never beside the main chat's call:
+  // starting one ends the other. Leaving the chat, or the panel, hangs up.
+  var CALL = null;           // {id, v, state: "listening" | "thinking" | "speaking", muted, start, heard, timer}
+  function callConv(id) { return (D && D.conv && D.conv(id)) || { id: id }; }
+
+  function callStart(c) {
+    var s = st(c.id);
+    if (s.reason) return;
+    if (CALL) callEnd();
+    closeModes();
+    if (typeof window.JavisVoice !== "function" && typeof JavisVoice !== "function") { D.toast(t("ib.ag_call_unsupported")); return; }
+    var Voice = window.JavisVoice || JavisVoice;
+    var M = window.JavisMainVoice, set = {};
+    try { if (M) { M.hangUp(); set = M.settings() || {}; } } catch (e) { set = {}; }
+    if (dict) { try { dict.cancel(); } catch (e) { /* ignore */ } }
+    var me = { id: c.id, state: "listening", muted: false, start: Date.now(), heard: "" };
+    var v = new Voice({
+      lang: set.lang || "vi-VN",
+      onInterim: function (text) { if (CALL !== me) return; me.heard = String(text || ""); paintHeard(); },
+      onTranscript: function (text) {
+        if (CALL !== me) return;
+        var words = String(text || "").trim();
+        me.heard = ""; paintHeard();
+        if (!words) return;
+        if (!st(me.id).busy) me.state = "thinking";
+        paintCall();
+        send(callConv(me.id), words, null, true);
+      },
+      onEnd: function () { if (CALL === me) listenSoon(me); },
+      onError: function (err) {
+        if (CALL !== me) return;
+        if (v.micHong && v.micHong()) { D.toast(t("ib.ag_call_mic")); callEnd(); return; }
+        listenSoon(me, 600);
+      },
+      onSpeakStart: function () { if (CALL === me) { me.state = "speaking"; paintCall(); } },
+      onSpeakEnd: function () {
+        if (CALL !== me) return;
+        me.state = st(me.id).busy ? "thinking" : "listening";
+        paintCall();
+        listenSoon(me, 250);
+      }
+    });
+    if (!v.isSupported() || !v.recognition) { D.toast(t("ib.ag_call_unsupported")); return; }
+    try {
+      if (set.ttsVoice) v.setVoice(set.ttsVoice);
+      if (set.ttsRate) v.setRate(set.ttsRate);
+      v.setRecognitionLang(set.langAuto ? "auto" : (set.lang || "vi-VN"));
+      // The ear of the agent's own model hears, as a call in that partner's chat does (voice.js sttSession).
+      v.sttUpload = !!set.sttUpload;
+      v.sttSession = function () { return st(me.id).sid || ""; };
+    } catch (e) { /* the defaults */ }
+    v.ttsEnabled = true;
+    me.v = v;
+    CALL = me;
+    // Keep the screen awake: a phone that locks cuts the mic (the main chat's call does the same).
+    try { if (window.JavisScreenAwake) window.JavisScreenAwake.hold(); } catch (e) { /* ignore */ }
+    me.timer = setInterval(function () {
+      if (CALL !== me) return;
+      // The panel or the chat was left (two ticks in a row, so a redraw of the panel never hangs up).
+      me.gone = pane(me.id) ? 0 : (me.gone || 0) + 1;
+      if (me.gone >= 2) { callEnd(); return; }
+      paintClock();
+    }, 1000);
+    paintCall();
+    v.startListening(false);        // inside the tap: an iPhone lets the mic and the speaker start only here
+  }
+
+  // Listen again unless something else holds the turn: the agent speaking, the mic muted, a run still open.
+  function listenSoon(me, ms) {
+    setTimeout(function () {
+      if (CALL !== me || me.muted || me.state === "speaking") return;
+      var v = me.v;
+      if (v.isSpeaking && v.isSpeaking()) return;
+      if (!v.isListening) v.startListening(true, true);
+    }, ms || 300);
+  }
+
+  function callEnd() {
+    var me = CALL;
+    if (!me) return;
+    CALL = null;
+    clearInterval(me.timer);
+    try { me.v.handsFree = false; me.v.cancelListening(); me.v.stopSpeaking(); } catch (e) { /* ignore */ }
+    try { if (window.JavisScreenAwake) window.JavisScreenAwake.release(); } catch (e) { /* ignore */ }
+    paintCall(me.id);
+  }
+
+  // "Interrupt": the agent stops reading and the panel listens at once.
+  function callCut() {
+    var me = CALL;
+    if (!me) return;
+    try { me.v.stopSpeaking(); } catch (e) { /* ignore */ }
+    me.state = st(me.id).busy ? "thinking" : "listening";
+    paintCall();
+    listenSoon(me, 50);
+  }
+
+  function callMute(want) {
+    var me = CALL;
+    if (!me) return;
+    me.muted = !!want;
+    me.v.muted = me.muted;
+    if (me.muted) { try { me.v.cancelListening(); } catch (e) { /* ignore */ } me.heard = ""; }
+    else listenSoon(me, 50);
+    paintCall();
+  }
+
+  // What the agent answered, read aloud while a call is on: its words, then each message it proposes for the customer
+  // and each rule, said as such. `err`: the turn failed, which is said too, so the owner is not left waiting.
+  function callAnswer(id, msg, err) {
+    var me = CALL;
+    if (!me || me.id !== id) return;
+    var say = err ? t("ib.ag_call_err", { err: err }) : spokenOf(msg);
+    if (!say) { me.state = st(id).busy ? "thinking" : "listening"; paintCall(); return; }
+    try { me.v.cancelListening(); } catch (e) { /* ignore */ }
+    me.heard = "";
+    me.state = "speaking";
+    paintCall();
+    me.v.enqueueSpeak(say, { force: true });
+  }
+  function spokenOf(msg) {
+    if (!msg) return "";
+    var parts = msg.parts && msg.parts.length ? msg.parts : [{ type: "text", text: msg.text }];
+    return parts.map(function (p) {
+      var words = String(p.text || "").trim();
+      if (!words) return "";
+      if (p.type === "reply") return t("ib.ag_call_reply") + " " + words;
+      if (p.type === "rule") return t("ib.ag_call_rule") + " " + words;
+      return words;
+    }).filter(Boolean).join("\n\n");
+  }
+
+  function callClock(me) {
+    var sec = Math.max(0, Math.floor((Date.now() - me.start) / 1000)), m = Math.floor(sec / 60), x = sec % 60;
+    return (m < 10 ? "0" : "") + m + ":" + (x < 10 ? "0" : "") + x;
+  }
+  function paintClock() {
+    var me = CALL, p = me && pane(me.id), el = p && p.querySelector(".ag-callbar .call-clock");
+    if (el) el.textContent = callClock(me);
+  }
+  function paintHeard() {
+    var me = CALL, p = me && pane(me.id), el = p && p.querySelector(".ag-call-heard");
+    if (!el) return;
+    el.hidden = !me.heard;
+    el.textContent = me.heard;
+  }
+  // The call bar of the pane in front (`id`: a pane whose call just ended, to clear it).
+  function paintCall(id) {
+    var me = CALL, h = el();
+    if (!h) return;
+    h.querySelectorAll(".ag-pane").forEach(function (p) {
+      var on = !!me && String(me.id) === p.getAttribute("data-conv");
+      var bar = p.querySelector(".ag-callbar"), btn = p.querySelector(".ag-call"), heard = p.querySelector(".ag-call-heard");
+      // During the call its bar above the box carries Hang up; the chip steps aside rather than repeat it.
+      if (btn) btn.hidden = on;
+      if (heard && !on) { heard.hidden = true; heard.textContent = ""; }
+      if (!bar) return;
+      bar.hidden = !on;
+      if (!on) { bar.innerHTML = ""; return; }
+      var busy = st(me.id).busy;
+      var shown = me.muted ? "muted" : me.state === "speaking" ? "speaking" : busy || me.state === "thinking" ? "working" : "listening";
+      var words = shown === "muted" ? t("call.muted") : shown === "speaking" ? t("ib.ag_call_speaking")
+        : shown === "working" ? t("ib.ag_call_thinking") : t("call.listening");
+      bar.dataset.state = shown;
+      bar.setAttribute("role", "status");
+      bar.innerHTML = '<span class="call-dot"></span><span class="call-state">' + D.esc(words) + '</span>' +
+        '<span class="call-clock">' + callClock(me) + '</span>' +
+        (shown === "speaking" ? '<button type="button" class="call-btn call-cut">' + D.esc(t("ib.ag_call_cut")) + '</button>' : "") +
+        '<button type="button" class="call-btn call-mute" aria-pressed="' + (me.muted ? "true" : "false") + '">' +
+          D.esc(t(me.muted ? "call.unmute" : "call.mute")) + '</button>' +
+        '<button type="button" class="call-btn call-hangup">' + D.esc(t("call.hangup")) + '</button>';
+      var cut = bar.querySelector(".call-cut");
+      if (cut) cut.onclick = function () { callCut(); };
+      bar.querySelector(".call-mute").onclick = function () { callMute(!me.muted); };
+      bar.querySelector(".call-hangup").onclick = function () { callEnd(); };
+    });
+    if (me) paintHeard();
+  }
+  // The main chat started its own call: this one ends (one mic at a time).
+  window.addEventListener("javis:main-call", function () { callEnd(); });
+
   var dict = null;
   function mic(c, ta, btn) {
+    if (CALL) { D.toast(t("ib.ag_call_busy_mic")); return; }
     var Dc = window.JavisDictate;
     if (!Dc) { D.toast(t("dict.unsupported")); return; }
     if (dict) { try { dict.stop(); } catch (e) { /* ignore */ } return; }
@@ -1051,5 +1253,5 @@
 
   window.JavisInboxAgent = { mount: mount, refresh: refresh, has: function (id) { return !!pane(id); },
     // for tests
-    _state: function (id) { return st(id); } };
+    _state: function (id) { return st(id); }, _call: function () { return CALL; }, _spokenOf: spokenOf };
 })();

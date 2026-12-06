@@ -181,10 +181,10 @@ check("an older private message written into the thread is one line that opens t
 check("words or a file in the box turn Stop back into Send while the agent answers; an empty box brings Stop back",
   /var more = !!s\.busy && !s\.stopping && hasDraft\(id\);/.test(ps) && /var stop = !!s\.busy && !more/.test(ps) &&
   /"ib\.ag_steer_send"/.test(ps) && /if \(s\.busy\) paintSend\(c\.id\);/.test(AG) && /paintSend\(id\);\n  \}/.test(fn(AG, "  function paintAtts(id) {")));
-const sd = fn(AG, "  async function send(c, text, follow) {");
+const sd = fn(AG, "  async function send(c, text, follow, spoken) {");
 check("Send while the agent answers goes to the work in progress, not a second turn",
-  /if \(s\.busy && !follow\) \{ steer\(c, text\); return; \}/.test(sd) &&
-  /fetch\("\/conversations\/" \+ c\.id \+ "\/agent-chat\/steer"/.test(fn(AG, "  async function steer(c, text) {")));
+  /if \(s\.busy && !follow\) \{ steer\(c, text, spoken\); return; \}/.test(sd) &&
+  /fetch\("\/conversations\/" \+ c\.id \+ "\/agent-chat\/steer"/.test(fn(AG, "  async function steer(c, text, spoken) {")));
 check("its bubble says what became of it: read, run next, being done, or dropped by Stop",
   /ev\.type === "steer_read" \|\| ev\.type === "steer_turn"/.test(sd) && /steerState\(s, b\.dropped, "dropped"\);/.test(sd) &&
   /'<div class="ag-steer-note">'/.test(AG) && /\.ag-steer-note \{/.test(CSS));
@@ -219,6 +219,31 @@ check("the chips read 16px in the panel (the search box too: an iPhone zooms int
 const mk = ["ib.ag_mode_model", "ib.ag_mode_eff", "ib.ag_mode_model_agent", "ib.ag_mode_model_own", "ib.ag_mode_eff_agent",
   "ib.ag_mode_eff_own", "ib.ag_mode_follow", "ib.ag_mode_follow_eff", "ib.ag_mode_failed"];
 check("the chip words in both languages", mk.every((k) => vi[k] && en[k]), mk.filter((k) => !vi[k] || !en[k]).join(","));
+
+// ---- a call with the agent (2026-12-06) ----
+const APP = read("dashboard/app.js");
+const cs = fn(AG, "  function callStart(c) {");
+check("Call talks hands-free with the agent: the owner's own voice settings, the main chat's call ended first",
+  /'<button type="button" class="ag-mode ag-call"/.test(AG) && /new Voice\(\{/.test(cs) && /M\.hangUp\(\); set = M\.settings\(\)/.test(cs) &&
+  /window\.JavisMainVoice = \{/.test(APP) && /inCall: \(\) => !!handsFree/.test(APP));
+check("the mic opens inside the tap (an iPhone allows it only there), the screen stays awake",
+  /v\.startListening\(false\);/.test(cs) && /JavisScreenAwake\.hold\(\)/.test(cs));
+check("a finished sentence is sent as the owner's message, and while the agent works it reaches the work in progress",
+  /send\(callConv\(me\.id\), words, null, true\);/.test(cs) && /if \(s\.busy && !follow\) \{ steer\(c, text, spoken\); return; \}/.test(AG));
+check("a spoken message leaves what is typed in the box and the waiting files alone",
+  /if \(!follow && !spoken\) \{/.test(fn(AG, "  async function send(c, text, follow, spoken) {")) &&
+  /var atts = spoken \? \[\] :/.test(fn(AG, "  async function steer(c, text, spoken) {")));
+check("the answer is read aloud (proposed messages and rules said as such), a failure is said too, then it listens again",
+  /callAnswer\(s\.id, msg\);/.test(fn(AG, "  function placeAnswer(s, msg) {")) && /callAnswer\(c\.id, null, s\.err\);/.test(AG) &&
+  /"ib\.ag_call_reply"/.test(fn(AG, "  function spokenOf(msg) {")) && /listenSoon\(me, 250\);/.test(cs));
+check("one mic at a time: a call in the main chat ends this one, leaving the panel hangs up",
+  /window\.dispatchEvent\(new CustomEvent\("javis:main-call"\)\)/.test(APP) &&
+  /window\.addEventListener\("javis:main-call", function \(\) \{ callEnd\(\); \}\);/.test(AG) && /if \(me\.gone >= 2\) \{ callEnd\(\); return; \}/.test(cs));
+check("the call bar is the main chat's, readable at 16px, wrapping on a phone instead of cutting its status",
+  /'<div class="call-bar ag-callbar" hidden><\/div>/.test(AG) && /\.ag-callbar \{[^}]*font-size: 16px;[^}]*flex-wrap: wrap;/.test(CSS));
+const ck = ["ib.ag_call", "ib.ag_call_title", "ib.ag_call_thinking", "ib.ag_call_speaking", "ib.ag_call_cut", "ib.ag_call_reply",
+  "ib.ag_call_rule", "ib.ag_call_err", "ib.ag_call_unsupported", "ib.ag_call_mic", "ib.ag_call_busy_mic"];
+check("the call words in both languages", ck.every((k) => vi[k] && en[k]), ck.filter((k) => !vi[k] || !en[k]).join(","));
 
 // ---- words ----
 const keys = ["ib.ag_tab", "ib.ag_open", "ib.ag_info", "ib.ag_send", "ib.ag_sent", "ib.ag_sent_took", "ib.ag_edit", "ib.ag_save", "ib.ag_all", "ib.ag_one", "ht.cmt_reply",
