@@ -14,10 +14,11 @@ keeps.
 
 The star's own enclosing circle sits lower than its box centre (two tips at the bottom, one at the top), so the star is
 placed halfway between "box centred" (looks right) and "enclosing circle centred" (smallest), then scaled until its
-farthest tip, outline included, touches SAFE_RADIUS.
+farthest tip, outline included, sits just inside SAFE_RADIUS (at FIT_RADIUS).
 
-Source is dashboard/logo.png (exported from logo.svg), so a redrawn logo only needs this script run again. Drawn at
-2048 px and scaled down, since Pillow does not antialias shapes.
+Source is dashboard/logo.png (exported from logo.svg). After a redrawn logo, run this script again, then bump the `?v=`
+of the maskable entries in dashboard/manifest.json and of the manifest link in dashboard/index.html: both URLs are
+cached for a year, so without the bump browsers keep the old icon. Composed at 2048 px and scaled down for clean edges.
 """
 
 from __future__ import annotations
@@ -34,8 +35,10 @@ SIZES = (192, 512)
 
 WORK = 2048            # drawing size before the final downscale
 SAFE_RADIUS = 0.40     # the maskable safe zone, as a share of the side
+FIT_RADIUS = 0.395     # where the farthest tip lands: a hair inside, so resampling never pushes it over
 BACKGROUND = (0, 0, 0, 255)   # black, like the browser tab icon (tools/gen_tab_icon.py)
-SOLID = 40             # alpha above this counts as part of the star when measuring its tips
+SOLID = 8              # alpha above this counts as part of the star when measuring its tips: the whole visible
+                       # fringe, so the safe-zone test (tests/js/test_home_icon_maskable.js) keeps a margin
 
 
 def _solid_points(star: Image.Image) -> list[tuple[int, int]]:
@@ -61,7 +64,7 @@ def build(size: int) -> Image.Image:
     star = star.crop(star.getbbox())
     points = _solid_points(star)
     cx, cy = _centre(points, star.width, star.height)
-    scale = SAFE_RADIUS * WORK / _farthest(points, cx, cy)
+    scale = FIT_RADIUS * WORK / _farthest(points, cx, cy)
     w, h = round(star.width * scale), round(star.height * scale)
     star = star.resize((w, h), Image.LANCZOS)
     canvas = Image.new("RGBA", (WORK, WORK), BACKGROUND)
