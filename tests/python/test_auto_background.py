@@ -351,7 +351,10 @@ class _Sessions:
         return {"id": sid, "channel": self.channels[sid]} if sid in self.channels else None
 
     def list_sessions(self, limit=50, brain=None, channel=None, **kw):
-        return [{"id": k, "channel": v} for k, v in self.channels.items()][:limit]
+        rows = [{"id": k, "channel": v} for k, v in self.channels.items()]
+        if channel == "owner":
+            rows = [r for r in rows if not r["channel"].startswith("bot:")]
+        return rows[:limit]
 
 
 started = []
@@ -366,6 +369,7 @@ lf.deps.sessions_store = _Sessions({"cust": "bot:shop", "own": "web"})
 lf.start_batch = _fake_start
 lf._pending.clear()
 lf._turns.clear()
+lf._owner_ts.clear()
 LONG = "Doanh thu tháng này tăng nhờ chiến dịch quảng cáo mới, chi phí mỗi đơn giảm còn 32 nghìn."
 
 
@@ -379,18 +383,45 @@ async def _owner_flow():
     await lf.enqueue("brain", "own", LONG, LONG)
     await asyncio.sleep(0)
     out["going_on"] = lf._pending["brain"]["count"] == 2 and started == []
-    before = lf._pending["brain"]["last_ts"]
+    before = lf._owner_ts["brain"]
     await lf.enqueue_job("brain", "Báo cáo quảng cáo tuần", "", LONG, status="done")
     await asyncio.sleep(0)
-    out["job"] = started == [] and lf._pending["brain"]["last_ts"] == before and len(lf._pending["brain"]["jobs"]) == 1
-    lf._pending["brain"]["last_ts"] -= 16 * 60
+    out["job"] = started == [] and lf._owner_ts["brain"] == before and len(lf._pending["brain"]["jobs"]) == 1
+    # Javis opens a turn by itself after the owner left (a rerun at the plan's reset at 02:00): queued, no batch.
+    lf._owner_ts["brain"] -= 4 * 3600
+    tok = main.learn_mod.SELF_STARTED_TURN.set(True)
+    try:
+        await lf.enqueue("brain", "own", LONG, LONG)
+        await lf.enqueue("brain", "own", "Ghi nhớ giúp: " + LONG, LONG)
+    finally:
+        main.learn_mod.SELF_STARTED_TURN.reset(tok)
+    await asyncio.sleep(0)
+    out["self"] = (started == [] and lf._pending["brain"]["count"] == 5 and not lf._pending["brain"].get("urgent")
+                   and lf._owner_ts["brain"] == before - 4 * 3600)
     await lf.enqueue("brain", "own", "ok", "Dạ.")
     await asyncio.sleep(0)
-    out["back"] = started == ["brain"]
+    out["back"] = started == ["brain"] and lf._pending["brain"].get("asked") is True
     lf._pending.clear()
     await lf.enqueue("brain", "own", "Ghi nhớ giúp: shop nghỉ Tết từ 25 tháng Chạp tới mùng 6.", LONG)
     await asyncio.sleep(0)
     out["remember"] = started == ["brain", "brain"]
+    # A finished job after a batch emptied the queue: the owner's next turn a minute later starts nothing.
+    lf._pending.clear()
+    await lf.enqueue_job("brain", "Báo cáo tồn kho", "", LONG, status="done")
+    await lf.enqueue("brain", "own", LONG, LONG)
+    await asyncio.sleep(0)
+    out["job_then_turn"] = started == ["brain", "brain"]
+    # The queue survives a restart (the Update button): a fresh LearnFeature reads it back.
+    again = type(lf)(lf.deps)
+    out["restart"] = (again._pending.get("brain", {}).get("convs") == {"own"} and again._turns.get(("brain", "own"))
+                      and again._owner_ts.get("brain") == lf._owner_ts["brain"]
+                      and len(again._pending["brain"].get("jobs") or []) == 1)
+    # Six jobs while the owner is away: the newest five are kept, the oldest one goes.
+    lf._pending.clear()
+    for i in range(6):
+        await lf.enqueue_job("brain", f"Việc số {i}: báo cáo doanh thu theo kênh", "", LONG, status="done")
+    jobs = lf._pending["brain"]["jobs"]
+    out["jobs"] = len(jobs) == 5 and "Việc số 5" in jobs[-1] and not any("Việc số 0" in j for j in jobs)
     return out
 
 
@@ -399,14 +430,28 @@ check("a customer's chat with a chatbot is never queued for self-learning", flow
 check("the owner's first turn is queued, nothing runs yet", flow["first"], flow)
 check("the owner keeps chatting: still nothing runs", flow["going_on"], flow)
 check("a finished background job only queues: no batch, and it is not the owner chatting", flow["job"], flow)
+check("a turn Javis opened by itself (follow-up, rerun at the plan's reset) is queued but starts nothing,"
+      " and does not count as the owner chatting", flow["self"], flow)
 check("the owner comes back after a pause, even with an 'ok': the earlier conversation is learned", flow["back"], flow)
 check("'ghi nhớ giúp' starts a batch on that turn", flow["remember"], flow)
+check("a finished job does not make the owner's next turn start a batch", flow["job_then_turn"], flow)
+check("the queue and the owner's clock survive a restart", flow["restart"], flow)
+check("past five jobs the oldest is dropped, the newest kept", flow["jobs"], flow)
 check("a manual 'Học ngay' never picks a customer chat, even the newest one",
       lf.latest_owner_conversation("brain") == ["own"]
       and lf.customer_conversation("cust") and not lf.customer_conversation("own"))
 lf.deps.sessions_store, lf.start_batch = real_store, real_start
 lf._pending.clear()
 lf._turns.clear()
+lf._owner_ts.clear()
+
+# The real store keeps a busy chatbot's customer chats out of the owner pick in the query itself.
+ss = main.get_store()
+own_sid = ss.create_session(brain="brain-pick", channel="web")
+for i in range(25):
+    ss.create_session(brain="brain-pick", channel="bot:shop")
+picked = [r["id"] for r in ss.list_sessions(limit=1, brain="brain-pick", channel="owner")]
+check("channel='owner' skips chatbot customer chats in the query, however many there are", picked == [own_sid], picked)
 
 st = cfg.setdefault("_state", {})
 st.update({"day": main.learn_mod._today(), "fork_count": 999, "token_est": 10 ** 9, "last_fork_ts": 0})
@@ -468,6 +513,47 @@ check("the reason is noted once", "5" in lf.read_config()["_state"].get("hold_lo
 plan_limits.ghi("codex", {"five_hour": {"pct": 5, "resets_at": int(time.time()) + 3600}})
 asyncio.run(lf.start_batch("brain"))
 check("after the reset it runs", ran == [("brain", "auto")], ran)
+
+# A batch that could not start is not lost: it waits out the minimum gap once, or runs as the current batch ends.
+ran.clear()
+cfg = lf.read_config()
+cfg.setdefault("_state", {})["last_fork_ts"] = time.time() - float(cfg["rate"].get("min_interval_s", 90)) + 0.3
+lf.write_config(cfg)
+lf._pending["brain"] = dict(_p(1, 0, urgent=True), asked=True)
+asyncio.run(lf.start_batch("brain"))
+check("within the minimum gap the batch waits out the rest of it, then runs", ran == [("brain", "auto")], ran)
+
+
+async def _while_locked():
+    async with lf.lock:
+        await lf.start_batch("brain")
+    return list(ran)
+
+
+ran.clear()
+check("while another batch runs, start_batch leaves the queue to it", asyncio.run(_while_locked()) == [], ran)
+calls = []
+
+
+async def _record_start(brain):
+    calls.append(brain)
+
+
+real_sb = lf.start_batch
+lf.start_batch = _record_start
+lf._pending.clear()
+lf._pending["brain"] = dict(_p(1, 0, urgent=True), asked=True)
+lf._pending["quiet"] = _p(3, 60)
+
+
+async def _chain():
+    lf._after_batch()
+    await asyncio.sleep(0)
+
+
+asyncio.run(_chain())
+check("as a batch ends, the next one an owner turn asked for starts (chained, no clock)", calls == ["brain"], calls)
+lf.start_batch = real_sb
 lf.run_once = real_run_once
 lf._pending.clear()
 

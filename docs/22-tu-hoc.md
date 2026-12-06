@@ -120,6 +120,8 @@ Bạn không phải bấm gì. Mỗi lượt chat xong, Javis phân loại lư�
 
 Javis **chỉ học khi bạn đang chat**, không có đồng hồ nào tự mở mẻ học (từ 12/2026). Bạn nhắn lại sau một lúc nghỉ từ 15 phút trở lên thì Javis học cả cuộc trò chuyện trước đó, **một lần cho cả cuộc**, ngay lúc bạn quay lại. Chat liền một mạch không nghỉ thì cứ 2 tiếng học một lần. Lượt **gấp** (bạn nói "ghi nhớ giúp") được học ngay lượt đó. Bạn không nhắn gì thì Javis không học và không gọi model nào, kể cả khi Javis chạy cả đêm trên VPS. Những lượt cuối của buổi chat nằm chờ tới lần bạn nhắn tiếp. Nhịp này như nhau với mọi model, dù bạn dùng Claude Code, ChatGPT, Grok Build, Antigravity hay một model qua API key.
 
+Lượt Javis tự mở (làm tiếp sau một việc nền, chạy lại khi gói mở lượt) được học cùng cuộc trò chuyện nhưng không tự mở mẻ học. Một mẻ chưa chạy được vì mẻ khác đang chạy thì chạy ngay khi mẻ kia xong. Hàng chờ được lưu xuống đĩa, nên bấm Cập nhật hay khởi động lại cũng không mất phần chưa học.
+
 **Javis tự chỉnh ngưỡng mở mẻ.** Nếu phần lớn các mẻ gần đây không rút ra được gì (thường gặp khi bạn hay hỏi nhanh một hai câu), Javis Core tự nâng số lượt cần có trước khi mở một mẻ, tối đa 4; các mẻ có ích trở lại thì tự hạ xuống. Lượt chưa đủ ngưỡng vẫn nằm trong hàng chờ và được học cùng các lượt sau. Mỗi lần chỉnh có một thông báo ở chuông kèm lý do.
 
 **Dặn Javis nên học thế nào.** Nói thẳng trong chat, ví dụ "đừng ghi doanh thu từng ngày thành ghi nhớ" hay "chỉ ghi nhớ những quyết định đã chốt". Javis Core giữ điều đó thành một bài học, và mọi mẻ tự học đọc nó trước khi quyết định ghi gì. Xem lại hay thu hồi bằng cách hỏi Javis "bài học của Javis Core". Ghi nhớ Javis tự học mà bạn bảo xoá thì được tính là một lần học sai, mẻ học sau tự dùng model mạnh hơn một bậc.
