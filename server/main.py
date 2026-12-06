@@ -30434,7 +30434,10 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             text = chatbot_runtime.sync_private_history(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
             # Issue #2071: the customer's words come labelled, so a bare "onew" or ".." is read as a customer's message,
             # never as an order to the model.
-            _clock = "\n".join(filter(None, (context_compiler.dong_ho_ngan(), draft_excerpt, chatbot_runtime.customer_label())))
+            _clock = context_compiler.dong_ho_ngan()
+            if draft_excerpt:
+                _clock += "\n" + draft_excerpt
+            _clock += "\n" + chatbot_runtime.customer_label()
         if _muc == "full":
             _bot_full = True
             _sys_bot_full = _sys_bot

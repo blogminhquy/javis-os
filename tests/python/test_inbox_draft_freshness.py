@@ -57,6 +57,10 @@ async def run():
         assert "Inbox draft timing and sender context" in prompt and "<inbox_excerpt>" not in prompt
         excerpt = bot["_inbox_draft_context"]
         loaded_context.update(json.loads(excerpt.split("<inbox_excerpt>\n")[1].split("\n</inbox_excerpt>")[0]))
+        if "fixture-closed" == meta["chat_id"]:
+            assert "Return [IM_LANG] for a closed exchange" in prompt
+            assert loaded_context["messages"][-1]["hours_since_sent"] > 24
+            return {"text": "[IM_LANG]"}
         return {"text": f"Mock draft {now.isoformat()}"}
 
     entered = asyncio.Event()
@@ -150,6 +154,15 @@ async def run():
             approved = conversations.tin_nhan(cid, limit=1)[0]
             assert approved["metadata"]["owner_approved_draft"]
             print("PASS one actual approval invokes only the fake channel and preserves provenance")
+
+            closed = add_message("fixture-closed", "1", "human", "Message me when you're ready for a tour.", local_time(3))
+            add_message("fixture-closed", "2", "customer", "Thanks for understanding, that helps.", local_time(3))
+            closed_url = f"/conversations/{closed['conversation_id']}"
+            quiet = await client.post(closed_url + "/ai-reply", data={"mode": "draft"})
+            assert quiet.status_code == 200 and quiet.json()["silent"]
+            assert (await client.get(closed_url + "/messages")).json()["conversation"]["draft"] is None
+            assert fake_send.await_count == 1
+            print("PASS silence on a closed exchange creates no new draft or outbound message")
 
     with patch.object(localefmt, "tz", return_value=VIETNAM):
         context = inbox_drafts.prompt_context([
