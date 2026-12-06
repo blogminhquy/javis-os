@@ -89,6 +89,10 @@ class Token:
 
 _CURRENT: contextvars.ContextVar[Optional[_Binding]] = contextvars.ContextVar(
     "javis_turn_context", default=None)
+# True while Javis itself opens a chat turn (a follow-up after background work, a rerun at the plan's reset or after a
+# restart). learn.py queues such a turn but starts no learning batch from it: only the owner writing does that.
+# Lives here, not in learn.py, so code that opens a turn reads it with a light import.
+SELF_STARTED_TURN: contextvars.ContextVar[bool] = contextvars.ContextVar("javis_self_started_turn", default=False)
 _KEYS: dict = {}          # key -> (turn dict, expires_at)
 _LOCK = threading.Lock()  # CLI engines build argv from worker threads too
 

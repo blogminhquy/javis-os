@@ -25191,12 +25191,13 @@ async def _chat_socket(ws):
             _DO_SAU_NOI_TIEP[conv_sid] = int(do_sau or 0)
             runtime_trace = _CONTEXT_RUNTIME.start_turn(conv_sid, brain, "dashboard")
             # Javis opened this turn, not the owner: self-learning queues it but starts no batch from it.
-            _self_turn = learn_mod.SELF_STARTED_TURN.set(True)
+            from turn_context import SELF_STARTED_TURN as _self_started
+            _self_turn = _self_started.set(True)
             try:
                 task = asyncio.create_task(run_turn(
                     conv_sid, text, brain, turn_tag, runtime_trace, False))
             finally:
-                learn_mod.SELF_STARTED_TURN.reset(_self_turn)
+                _self_started.reset(_self_turn)
             _CHAT_RUNTIME.register_job(
                 conv_sid, task, turn_tag,
                 runtime_task_id=runtime_trace.task_id if runtime_trace else "",
@@ -25224,13 +25225,14 @@ async def _chat_socket(ws):
                             "attempt": int(attempt or 0)})
             # Cùng id tin gốc: chạy lại không tạo mục tiêu thứ hai (khoá chống trùng theo tin).
             # A rerun at the plan's reset or after a restart is not the owner writing: no learning batch from it.
-            _self_turn = learn_mod.SELF_STARTED_TURN.set(True)
+            from turn_context import SELF_STARTED_TURN as _self_started
+            _self_turn = _self_started.set(True)
             try:
                 task = asyncio.create_task(run_turn(
                     conv_sid, user_message, brain, turn_tag, runtime_trace, False,
                     resume_attempt=int(attempt or 0), user_mid=user_mid, user_text=user_text))
             finally:
-                learn_mod.SELF_STARTED_TURN.reset(_self_turn)
+                _self_started.reset(_self_turn)
             _CHAT_RUNTIME.register_job(
                 conv_sid, task, turn_tag,
                 runtime_task_id=runtime_trace.task_id if runtime_trace else "",
