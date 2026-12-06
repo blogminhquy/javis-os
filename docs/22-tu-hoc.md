@@ -118,7 +118,7 @@ Bạn không phải bấm gì. Mỗi lượt chat xong, Javis phân loại lư�
 - Một việc nền chạy xong cũng vào hàng chờ, nhưng nó không tự mở mẻ học: nó được học cùng lần học kế tiếp.
 - Bạn nói "ghi nhớ", "nhớ giúp", "lưu lại" thì lượt đó được đánh dấu **gấp**.
 
-Javis **chỉ học khi bạn đang chat**, không có đồng hồ nào tự mở mẻ học (từ 12/2026). Bạn nhắn lại sau một lúc nghỉ từ 15 phút trở lên thì Javis học cả cuộc trò chuyện trước đó, **một lần cho cả cuộc**, ngay lúc bạn quay lại. Chat liền một mạch không nghỉ thì cứ 2 tiếng học một lần. Lượt **gấp** (bạn nói "ghi nhớ giúp") được học ngay lượt đó. Bạn không nhắn gì thì Javis không học và không gọi model nào, kể cả khi Javis chạy cả đêm trên VPS. Những lượt cuối của buổi chat nằm chờ tới lần bạn nhắn tiếp.
+Javis **chỉ học khi bạn đang chat**, không có đồng hồ nào tự mở mẻ học (từ 12/2026). Bạn nhắn lại sau một lúc nghỉ từ 15 phút trở lên thì Javis học cả cuộc trò chuyện trước đó, **một lần cho cả cuộc**, ngay lúc bạn quay lại. Chat liền một mạch không nghỉ thì cứ 2 tiếng học một lần. Lượt **gấp** (bạn nói "ghi nhớ giúp") được học ngay lượt đó. Bạn không nhắn gì thì Javis không học và không gọi model nào, kể cả khi Javis chạy cả đêm trên VPS. Những lượt cuối của buổi chat nằm chờ tới lần bạn nhắn tiếp. Nhịp này như nhau với mọi model, dù bạn dùng Claude Code, ChatGPT, Grok Build, Antigravity hay một model qua API key.
 
 **Javis tự chỉnh ngưỡng mở mẻ.** Nếu phần lớn các mẻ gần đây không rút ra được gì (thường gặp khi bạn hay hỏi nhanh một hai câu), Javis Core tự nâng số lượt cần có trước khi mở một mẻ, tối đa 4; các mẻ có ích trở lại thì tự hạ xuống. Lượt chưa đủ ngưỡng vẫn nằm trong hàng chờ và được học cùng các lượt sau. Mỗi lần chỉnh có một thông báo ở chuông kèm lý do.
 
