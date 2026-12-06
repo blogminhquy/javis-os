@@ -491,6 +491,7 @@ class LearnFeature:
         self._turns: Dict[tuple, int] = {}     # (brain, conversation) -> turns since the last batch read it
         self._owner_ts: Dict[str, float] = {}  # brain -> the owner's last chat turn (self-started turns do not count)
         self._leftover: Dict[str, int] = {}    # conversation -> turns the last digest had no room for
+        self._last_batch_end = 0.0              # a chained batch waits the minimum gap after this too
         self._pending_lock = asyncio.Lock()
         self.queue_path = Path(deps.state_dir) / "learn_queue.json"
         self._load_queue()
@@ -563,28 +564,38 @@ class LearnFeature:
         except Exception as e:   # noqa: BLE001 - a damaged file loses the queue, never the server
             print(f"[learn queue] {type(e).__name__}: {e}", file=sys.stderr)
             return
-        for b, p in (data.get("pending") or {}).items():
-            if isinstance(p, dict):
-                p["convs"] = set(p.get("convs") or [])
-                self._pending[str(b)] = p
-        for row in data.get("turns") or []:
-            try:
-                b, sid, n = row
-                self._turns[(str(b), str(sid))] = int(n)
-            except (TypeError, ValueError):
-                continue
-        for b, ts in (data.get("owner_ts") or {}).items():
-            try:
-                self._owner_ts[str(b)] = float(ts)
-            except (TypeError, ValueError):
-                continue
+        try:
+            if not isinstance(data, dict):
+                raise ValueError("not an object")
+            pending = data.get("pending") or {}
+            for b, p in (pending.items() if isinstance(pending, dict) else ()):
+                if isinstance(p, dict):
+                    convs = p.get("convs") or []
+                    p["convs"] = {str(c) for c in convs if isinstance(c, str)} if isinstance(convs, list) else set()
+                    self._pending[str(b)] = p
+            turns = data.get("turns") or []
+            for row in (turns if isinstance(turns, list) else ()):
+                try:
+                    b, sid, n = row
+                    self._turns[(str(b), str(sid))] = int(n)
+                except (TypeError, ValueError):
+                    continue
+            owner_ts = data.get("owner_ts") or {}
+            for b, ts in (owner_ts.items() if isinstance(owner_ts, dict) else ()):
+                try:
+                    self._owner_ts[str(b)] = float(ts)
+                except (TypeError, ValueError):
+                    continue
+        except Exception as e:   # noqa: BLE001 - same promise for a file of the wrong shape
+            print(f"[learn queue] {type(e).__name__}: {e}", file=sys.stderr)
+            self._pending, self._turns, self._owner_ts = {}, {}, {}
 
-    # ── rate limit / budget ──
     def _rate_wait(self, cfg: dict) -> float:
         """Seconds left before another batch may run (min_interval_s after the last one), 0 when it may run now."""
         st = cfg.get("_state", {})
         gap = float(cfg.get("rate", {}).get("min_interval_s", 90))
-        return max(0.0, float(st.get("last_fork_ts", 0)) + gap - time.time())
+        last = max(float(st.get("last_fork_ts", 0)), self._last_batch_end)
+        return max(0.0, last + gap - time.time())
 
     def _rate_check(self, cfg: dict) -> dict:
         """The minimum gap between two written batches. Returns {allow_promote, reason}.
@@ -2051,11 +2062,17 @@ class LearnFeature:
         enough for learning. A batch whose answer could not be read as the JSON asked for counts against the
         model; an engine that would not start does not."""
         import job_scorecard
+        res = None
         try:
             with job_scorecard.run("learn", "learn", "Tự học"):
-                return await self._run_once_inner(brain, reason, force_write, caps_override)
+                res = await self._run_once_inner(brain, reason, force_write, caps_override)
+                return res
         finally:
-            self._after_batch()
+            self._last_batch_end = time.time()
+            # A failed or stopped batch does not chain: Stop must stop, and a broken engine must not burn the queue.
+            # What is still queued waits for the owner's next turn.
+            if res and res.get("ok"):
+                self._after_batch()
 
     def _after_batch(self) -> None:
         """Start the batch an owner turn asked for while this one ran ("ghi nhớ giúp" written mid-batch), or the
@@ -2094,6 +2111,12 @@ class LearnFeature:
             # Automatic batch: read each conversation from where the last batch stopped. A manual run keeps
             # the old "last 12 messages" window (turns=None).
             turns = ({sid: self._turns.pop((brain, sid), 0) for sid in convs} if p else None)
+            if turns is not None:
+                # A conversation with only short turns since the last batch never entered convs: drop its counter,
+                # or it stays on disk forever.
+                keep = (self._pending.get(brain) or {}).get("convs") or set()
+                for key in [k for k in self._turns if k[0] == brain and k[1] not in keep]:
+                    del self._turns[key]
             digest = self._build_digest(brain, convs, jobs, turns)
             if turns is not None and self._leftover:
                 # More than one batch can hold: the rest is queued again, marked `asked`, so the next batch starts
@@ -2241,8 +2264,15 @@ class LearnFeature:
 
     # ── CURATOR (định kỳ - bảo trì, KHÔNG xoá) ──
     async def run_curator(self, brain: str, reason: str = "scheduled") -> dict:
+        """The curator holds the same lock as a learning batch, so a batch asked for meanwhile starts as it ends."""
         if self.lock.locked():
             return {"ok": False, "error": localefmt.chu("Engine bận", "Engine busy")}
+        try:
+            return await self._run_curator_inner(brain, reason)
+        finally:
+            self._after_batch()
+
+    async def _run_curator_inner(self, brain: str, reason: str) -> dict:
         async with self.lock:
             cfg = self.read_config()
             root = self.deps.brain_root(brain)

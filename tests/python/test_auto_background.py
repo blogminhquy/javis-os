@@ -553,6 +553,71 @@ async def _chain():
 
 asyncio.run(_chain())
 check("as a batch ends, the next one an owner turn asked for starts (chained, no clock)", calls == ["brain"], calls)
+
+
+# A failed or stopped batch does not chain (Stop must stop; a broken engine must not burn the queue), a good one does,
+# and the next one still waits the minimum gap after it.
+async def _batch_then(result):
+    calls.clear()
+
+    async def _inner(*_a, **_kw):
+        return result
+    lf._run_once_inner = _inner
+    try:
+        await real_run_once("brain")
+    finally:
+        del lf._run_once_inner
+    await asyncio.sleep(0)
+    return list(calls)
+
+
+lf._pending["brain"] = dict(_p(1, 0, urgent=True), asked=True)
+check("a failed or stopped batch starts no next batch", asyncio.run(_batch_then({"ok": False, "error": "x"})) == [], calls)
+check("a batch that ran starts the next one asked for", asyncio.run(_batch_then({"ok": True})) == ["brain"], calls)
+check("the chained batch still waits the minimum gap after the last one", lf._rate_wait(lf.read_config()) > 60)
+lf._last_batch_end = 0.0
+
+
+async def _curator_then():
+    calls.clear()
+
+    async def _inner(*_a, **_kw):
+        return {"ok": True}
+    lf._run_curator_inner = _inner
+    try:
+        await lf.run_curator("brain")
+    finally:
+        del lf._run_curator_inner
+    await asyncio.sleep(0)
+    return list(calls)
+
+
+check("a batch asked for while the curator held the lock starts as the curator ends", asyncio.run(_curator_then()) == ["brain"], calls)
+
+# A conversation with only short turns since the last batch keeps no counter after a batch.
+lf._pending.clear()
+lf._pending["brain"] = dict(_p(1, 0), convs={"own"})
+lf._turns.clear()
+lf._turns.update({("brain", "own"): 2, ("brain", "hi-only"): 3, ("other", "x"): 1})
+lf._build_digest = lambda *_a, **_kw: ""
+try:
+    asyncio.run(lf._run_once_inner("brain", reason="auto"))
+finally:
+    del lf._build_digest
+check("a batch drops the counters of greeting-only conversations of its brain", lf._turns == {("other", "x"): 1}, lf._turns)
+lf._turns.clear()
+
+# A queue file of the wrong shape loses the queue, never the server.
+bad = []
+for text in ("null", "[]", '"x"', '{"turns": 5}', '{"pending": {"b": {"convs": [["x"]]}}}', '{"pending": []}',
+             '{"owner_ts": [1]}', "{"):
+    lf.queue_path.write_text(text, encoding="utf-8")
+    try:
+        type(lf)(lf.deps)
+    except Exception as e:   # noqa: BLE001
+        bad.append((text, repr(e)))
+check("a damaged or odd queue file does not stop the server", bad == [], bad)
+lf.queue_path.unlink()
 lf.start_batch = real_sb
 lf.run_once = real_run_once
 lf._pending.clear()

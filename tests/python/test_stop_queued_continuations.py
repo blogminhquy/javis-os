@@ -381,6 +381,40 @@ async def _channels():
 asyncio.run(_channels())
 
 
+# ---- 7. Who opened the turn, for self-learning (learn.py starts no batch from a turn Javis opened itself) ----
+async def _who_opened():
+    with _Runtime() as R:
+        seen = {}
+
+        async def _fake_run(s, msg, *_a, **_kw):
+            seen[s] = turn_context.SELF_STARTED_TURN.get()
+        ns = dict(asyncio=_FastAsyncio, sys=sys, uuid=uuid, _CHAT_RUNTIME=R.rt, _DO_SAU_NOI_TIEP={}, run_turn=_fake_run,
+                  _CONTEXT_RUNTIME=types.SimpleNamespace(start_turn=lambda *_a: None), push_to_chat=_anoop,
+                  send_raw=_anoop, steer_inbox=steer_inbox,
+                  store=types.SimpleNamespace(append_message=lambda *_a: None, pop_last_message=lambda *_a: None))
+        exec(compile(ast.Module(body=[_fn("_start_followup_turn"), _fn("_start_resumed_turn"), _fn("_start_steer_turn")],
+                                type_ignores=[]), "main-who-opened", "exec"), ns)
+        await ns["_start_followup_turn"]("sid-follow", "Background job done", "brain", 1)
+        await ns["_start_resumed_turn"]("sid-rerun", "the original message", "brain", 1, None)
+        # Typed while a turn Javis opened was running: the steer turn is created from that turn's context.
+        tok = turn_context.SELF_STARTED_TURN.set(True)
+        try:
+            await ns["_start_steer_turn"]("sid-steer", ["ghi nhớ giúp: X"], "brain", [])
+        finally:
+            turn_context.SELF_STARTED_TURN.reset(tok)
+        for _ in range(100):
+            if len(seen) == 3:
+                break
+            await asyncio.sleep(0.01)
+        check("a follow-up after background work is a turn Javis opened", seen.get("sid-follow") is True, seen)
+        check("a quota or restart re-run is a turn Javis opened", seen.get("sid-rerun") is True, seen)
+        check("messages typed during such a turn are the owner writing", seen.get("sid-steer") is False, seen)
+        check("the mark does not leak to the code that opened the turn", turn_context.SELF_STARTED_TURN.get() is False)
+
+
+asyncio.run(_who_opened())
+
+
 # ---- wiring and hygiene ----
 _stop_if = next(n for n in ast.walk(_TREE) if isinstance(n, ast.If) and isinstance(n.test, ast.Compare)
                 and getattr(n.test.left, "id", None) == "action"

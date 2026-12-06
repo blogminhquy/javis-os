@@ -25157,9 +25157,15 @@ async def _chat_socket(ws):
                 return
             turn_tag = f"chat:{conv_sid[:12]}:{uuid.uuid4().hex[:8]}"
             runtime_trace = _CONTEXT_RUNTIME.start_turn(conv_sid, brain, "dashboard")
-            task = asyncio.create_task(run_turn(
-                conv_sid, steer_inbox.followup_prompt(texts), brain, turn_tag, runtime_trace, False,
-                user_text="\n\n".join(texts)))
+            # The owner typed these, even when they arrived during a turn Javis started itself: learning counts them.
+            from turn_context import SELF_STARTED_TURN as _self_started
+            _owner_turn = _self_started.set(False)
+            try:
+                task = asyncio.create_task(run_turn(
+                    conv_sid, steer_inbox.followup_prompt(texts), brain, turn_tag, runtime_trace, False,
+                    user_text="\n\n".join(texts)))
+            finally:
+                _self_started.reset(_owner_turn)
             _CHAT_RUNTIME.register_job(
                 conv_sid, task, turn_tag,
                 runtime_task_id=runtime_trace.task_id if runtime_trace else "",
