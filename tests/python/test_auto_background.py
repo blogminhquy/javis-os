@@ -301,7 +301,7 @@ check("the next-message suggestion does not run on the plan while paused", pause
 plan_limits.ghi("codex", {"five_hour": {"pct": 10, "resets_at": int(time.time()) + 3600}})
 
 # ============================================================
-# 5. Self-learning: defaults, one trigger (quiet for 15 minutes), no daily cap
+# 5. Self-learning: defaults, started only by an owner chat turn (2026-12-06), no daily cap
 # ============================================================
 lf = main.learn_feature
 cfg = lf.read_config()
@@ -309,7 +309,7 @@ check("out of the box Javis learns memories and wiki notes, not skills",
       cfg["capabilities"]["memory"] and cfg["capabilities"]["wiki"] and cfg["capabilities"]["skill"] is False)
 check("the one-time migrations are recorded", cfg["_migrations"].get("skill_learning_off") is True
       and cfg["_migrations"].get("idle_15_minutes") is True)
-check("the quiet time before a batch is 15 minutes", cfg["debounce"]["idle_min"] == 15)
+check("a pause of 15 minutes ends a conversation", cfg["debounce"]["idle_min"] == 15)
 check("there is no daily cap in the defaults", "fork_day" not in lf.DEFAULT["rate"] and "token_day" not in lf.DEFAULT["rate"])
 cfg["capabilities"]["skill"] = True
 lf.write_config(cfg)
@@ -325,25 +325,88 @@ def _p(count, ago_s, urgent=False):
 
 
 cfg = lf.read_config()
-check("many turns but the chat is still going: no batch", not lf._should_fire(cfg, _p(30, 60)))
-check("14 minutes of quiet: not yet", not lf._should_fire(cfg, _p(1, 14 * 60)))
-check("15 minutes after the last event: the batch runs", lf._should_fire(cfg, _p(1, 15 * 60 + 1)))
-check("nothing queued: a quiet day learns nothing", not lf._should_fire(cfg, _p(0, 24 * 3600)))
-check("an explicit 'ghi nhớ giúp' is learned after 30 seconds", lf._should_fire(cfg, _p(1, 31, urgent=True))
-      and not lf._should_fire(cfg, _p(1, 10, urgent=True)))
+check("the owner writes again within a minute: the chat goes on, no batch", not lf._should_fire(cfg, _p(30, 60)))
+check("14 minutes after the previous turn: still the same conversation", not lf._should_fire(cfg, _p(1, 14 * 60)))
+check("the owner comes back after 15 minutes: the earlier conversation is learned",
+      lf._should_fire(cfg, _p(1, 15 * 60 + 1)))
+check("nothing queued: nothing to learn", not lf._should_fire(cfg, _p(0, 24 * 3600)))
+check("an explicit 'ghi nhớ giúp' is learned on that very turn", lf._should_fire(cfg, _p(1, 0, urgent=True)))
 
 busy = dict(_p(2, 60), first_ts=time.time() - 121 * 60)
-check("a brain that is never quiet (a bot with customers all day) still learns after 2 hours", lf._should_fire(cfg, busy))
+check("chatting without a pause still learns every 2 hours", lf._should_fire(cfg, busy))
 check("but not before", not lf._should_fire(cfg, dict(_p(2, 60), first_ts=time.time() - 60 * 60)))
 
+# Only an owner chat turn starts a batch: no timer, no customer chat, no finished job.
+main_src = (SERVER / "main.py").read_text(encoding="utf-8")
+check("the scheduler never starts a learning batch", "learn_feature.tick(" not in main_src)
+check("a customer talking to a bot does not touch self-learning", "learn_feature.touch(" not in main_src
+      and not hasattr(lf, "touch") and not hasattr(lf, "tick"))
+
+
+class _Sessions:
+    def __init__(self, channels):
+        self.channels = channels
+
+    def get_session(self, sid):
+        return {"id": sid, "channel": self.channels[sid]} if sid in self.channels else None
+
+    def list_sessions(self, limit=50, brain=None, channel=None, **kw):
+        return [{"id": k, "channel": v} for k, v in self.channels.items()][:limit]
+
+
+started = []
+
+
+async def _fake_start(brain):
+    started.append(brain)
+
+
+real_store, real_start = lf.deps.sessions_store, lf.start_batch
+lf.deps.sessions_store = _Sessions({"cust": "bot:shop", "own": "web"})
+lf.start_batch = _fake_start
 lf._pending.clear()
-lf._pending["brain"] = _p(2, 16 * 60)
-lf.touch("brain")
-check("a new event (the owner writes again, a bot answers a customer) starts the quiet time over",
-      not lf._should_fire(cfg, lf._pending["brain"]))
+lf._turns.clear()
+LONG = "Doanh thu tháng này tăng nhờ chiến dịch quảng cáo mới, chi phí mỗi đơn giảm còn 32 nghìn."
+
+
+async def _owner_flow():
+    out = {}
+    await lf.enqueue("brain", "cust", LONG, LONG)
+    out["customer"] = "brain" not in lf._pending and ("brain", "cust") not in lf._turns
+    await lf.enqueue("brain", "own", LONG, LONG)
+    await asyncio.sleep(0)
+    out["first"] = lf._pending.get("brain", {}).get("count") == 1 and started == []
+    await lf.enqueue("brain", "own", LONG, LONG)
+    await asyncio.sleep(0)
+    out["going_on"] = lf._pending["brain"]["count"] == 2 and started == []
+    before = lf._pending["brain"]["last_ts"]
+    await lf.enqueue_job("brain", "Báo cáo quảng cáo tuần", "", LONG, status="done")
+    await asyncio.sleep(0)
+    out["job"] = started == [] and lf._pending["brain"]["last_ts"] == before and len(lf._pending["brain"]["jobs"]) == 1
+    lf._pending["brain"]["last_ts"] -= 16 * 60
+    await lf.enqueue("brain", "own", "ok", "Dạ.")
+    await asyncio.sleep(0)
+    out["back"] = started == ["brain"]
+    lf._pending.clear()
+    await lf.enqueue("brain", "own", "Ghi nhớ giúp: shop nghỉ Tết từ 25 tháng Chạp tới mùng 6.", LONG)
+    await asyncio.sleep(0)
+    out["remember"] = started == ["brain", "brain"]
+    return out
+
+
+flow = asyncio.run(_owner_flow())
+check("a customer's chat with a chatbot is never queued for self-learning", flow["customer"], flow)
+check("the owner's first turn is queued, nothing runs yet", flow["first"], flow)
+check("the owner keeps chatting: still nothing runs", flow["going_on"], flow)
+check("a finished background job only queues: no batch, and it is not the owner chatting", flow["job"], flow)
+check("the owner comes back after a pause, even with an 'ok': the earlier conversation is learned", flow["back"], flow)
+check("'ghi nhớ giúp' starts a batch on that turn", flow["remember"], flow)
+check("a manual 'Học ngay' never picks a customer chat, even the newest one",
+      lf.latest_owner_conversation("brain") == ["own"]
+      and lf.customer_conversation("cust") and not lf.customer_conversation("own"))
+lf.deps.sessions_store, lf.start_batch = real_store, real_start
 lf._pending.clear()
-lf.touch("brain")
-check("activity alone queues nothing to learn", "brain" not in lf._pending)
+lf._turns.clear()
 
 st = cfg.setdefault("_state", {})
 st.update({"day": main.learn_mod._today(), "fork_count": 999, "token_est": 10 ** 9, "last_fork_ts": 0})
@@ -399,11 +462,11 @@ lf.run_once = _fake_run_once
 lf._pending.clear()
 lf._pending["brain"] = _p(2, 16 * 60)
 plan_limits.ghi("codex", {"five_hour": {"pct": 92, "resets_at": int(time.time()) + 3600}})
-asyncio.run(lf.tick())
+asyncio.run(lf.start_batch("brain"))
 check("while the plan is nearly used up the batch waits, its turns stay queued", ran == [] and "brain" in lf._pending, ran)
 check("the reason is noted once", "5" in lf.read_config()["_state"].get("hold_logged", ""))
 plan_limits.ghi("codex", {"five_hour": {"pct": 5, "resets_at": int(time.time()) + 3600}})
-asyncio.run(lf.tick())
+asyncio.run(lf.start_batch("brain"))
 check("after the reset it runs", ran == [("brain", "auto")], ran)
 lf.run_once = real_run_once
 lf._pending.clear()

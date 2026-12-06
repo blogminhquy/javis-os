@@ -19321,9 +19321,9 @@ async def _start_scheduler():
                         await loop_feature.tick()
                 except Exception as lpe:
                     print(f"[loop tick] {type(lpe).__name__}: {lpe}", file=__import__('sys').stderr)
-                # 2) Engine tự học: debounce tick (rewire sau lượt) + curator định kỳ
+                # 2) Curator định kỳ. A learning batch is never started here: only an owner chat turn starts one
+                #    (learn.enqueue, 2026-12-06), so the plan is not called while nobody is chatting.
                 try:
-                    await learn_feature.tick()
                     await learn_feature.curator_tick()
                 except Exception as le:
                     print(f"[learn tick] {type(le).__name__}: {le}", file=__import__('sys').stderr)
@@ -22695,7 +22695,7 @@ async def _persist_turn(store, conv_sid, brain, user_message, final_text, turn_s
     except Exception as _e:  # noqa: BLE001
         print(f"[memory stamp] {type(_e).__name__}: {_e}", file=sys.stderr)
     # Rewire: đưa lượt vào hàng đợi học. `enqueue` chỉ đọc config + cộng bộ đếm dưới khoá
-    # (mẻ học thật chạy ở `learn_feature.tick`), nên await thẳng - rẻ hơn một lần ghi file
+    # (a batch it starts runs in its own task, see learn.start_batch), nên await thẳng - rẻ hơn một lần ghi file
     # log ngay trên. Trước đây dùng create_task: task mồ côi, không ai chờ, nuốt lỗi im.
     try:
         await learn_feature.enqueue(brain, conv_sid, user_message, clean)
@@ -30395,12 +30395,6 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # nêu đường dẫn thư mục thật của brain - kiến thức vận hành, không phải thứ đưa cho
         # một con bot đang nói chuyện với người lạ.
         _sys_bot = chatbot_runtime.build_bot_prompt(bot)
-        try:
-            # A customer talking to a bot is activity in this brain: a waiting self-learning batch
-            # starts its quiet time over (it runs 15 minutes after the LAST event, owner 10/11/2026).
-            learn_feature.touch(brain)
-        except Exception:   # noqa: BLE001
-            pass
         # Mức quyền đọc từ BẢN GHI, và giá trị lạ (file sửa tay, bản ghi cũ) rơi về Chỉ đọc.
         # Fail-closed là bắt buộc ở đây: đoán sai theo hướng kia là cấp tool cho một con bot
         # đang nói chuyện với người lạ.
