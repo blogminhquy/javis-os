@@ -88,7 +88,7 @@ ADVISED_WAIT_S = 1200
 # Tên effort hay gặp ngoài thang của Javis: "max" của Claude Code/Codex là nấc "ultra" của Javis.
 _EFFORT_KHAC = {"max": "ultra", "maximum": "ultra", "none": "off", "minimal": "low", "med": "medium"}
 _THEO_CHINH = {"default", "main", "auto", "mac dinh", "theo mac dinh"}
-THEO_CAI_DAT = "default"     # effort: drop the chat's pin, back to its setting (the assistant's, Core's or the card's)
+FOLLOW_SETTINGS = "default"     # effort: drop the chat's pin, back to its setting (the assistant's, Core's or the card's)
 
 # main gắn vào lúc nạp (`gan`). Lấy LƯỜI qua hàm vì test thay `main._CHAT_RUNTIME` sau khi nạp.
 _HOST: Dict[str, Callable] = {}
@@ -97,13 +97,13 @@ _HOST: Dict[str, Callable] = {}
 def gan(chay_socket: Callable, runtime: Callable, luu_luot: Optional[Callable] = None, *,
         models: Optional[Callable] = None, ghim: Optional[Callable] = None, model_cua: Optional[Callable] = None,
         bao: Optional[Callable] = None, base_url: Optional[Callable] = None,
-        ghim_effort: Optional[Callable] = None) -> None:
+        pin_effort: Optional[Callable] = None) -> None:
     """main gọi một lần: `chay_socket(ws)` là vòng nhận tin của khung chat, `runtime()` trả `_CHAT_RUNTIME`,
     `luu_luot(sid, brain, tin_chu, tra_loi)` (async) lưu một lượt đã có sẵn câu trả lời qua đúng đường lưu lượt
     chat (Lịch sử, nhật ký, tự học) và trả mã tin của câu trả lời.
 
     `models()` liệt kê model của các thẻ đã kết nối, `ghim(sid, provider, model)` (async) ghim model cho một hội
-    thoại như thanh model của khung chat, `ghim_effort(sid, level)` (async) ghim effort như chip Effort của khung chat
+    thoại như thanh model của khung chat, `pin_effort(sid, level)` (async) ghim effort như chip Effort của khung chat
     ("" = theo lại cài đặt), `model_cua(sid)` nói hội thoại đó chạy model và effort nào, `bao(sid, brain, chu, nhan,
     dedup)` (async) để một mẩu vào chuông (đẩy về điện thoại)."""
     _HOST["chay"] = chay_socket
@@ -111,7 +111,7 @@ def gan(chay_socket: Callable, runtime: Callable, luu_luot: Optional[Callable] =
     if luu_luot is not None:
         _HOST["luu"] = luu_luot
     for ten, fn in (("models", models), ("ghim", ghim), ("model_cua", model_cua), ("bao", bao), ("base_url", base_url),
-                    ("ghim_effort", ghim_effort)):
+                    ("pin_effort", pin_effort)):
         if fn is not None:
             _HOST[ten] = fn
 
@@ -227,13 +227,13 @@ def muc_effort() -> tuple:
 
 
 def chuan_effort(v: Any) -> Optional[str]:
-    """"" = không đổi, một nấc của thang Javis, `THEO_CAI_DAT` (bỏ ghim, theo lại cài đặt), hoặc None khi không nhận
+    """"" = không đổi, một nấc của thang Javis, `FOLLOW_SETTINGS` (bỏ ghim, theo lại cài đặt), hoặc None khi không nhận
     ra. Nhận cả tên nấc của nhà khác ("max") và vài chữ tiếng Việt ("cao"), vì AI bên ngoài chép lời chủ."""
     e = _gap(v)
     if not e:
         return ""
     if e in _THEO_CHINH:
-        return THEO_CAI_DAT
+        return FOLLOW_SETTINGS
     e = _EFFORT_KHAC.get(e, e)
     e = {"tat": "off", "thap": "low", "vua": "medium", "trung binh": "medium", "cao": "high", "rat cao": "xhigh",
          "toi da": "ultra"}.get(e, e)
@@ -719,7 +719,7 @@ async def _send(st, row: dict, text: str, nguon: str, model: Any, effort: Any, b
         return {"ok": False, "error": f"message is too long ({len(text)} > {MAX_TIN} characters)"}
     eff = chuan_effort(effort)
     if eff is None:
-        return {"ok": False, "error": f"effort must be one of: {', '.join(muc_effort() + (THEO_CAI_DAT,))}"}
+        return {"ok": False, "error": f"effort must be one of: {', '.join(muc_effort() + (FOLLOW_SETTINGS,))}"}
     doi_model = model is not None and str(model).strip() != ""
     noi_dung = khoi(nguon) + text
     truoc = _ma_cuoi(st, row["id"])
@@ -740,15 +740,19 @@ async def _send(st, row: dict, text: str, nguon: str, model: Any, effort: Any, b
     if eff:
         # Pinned before the turn starts and before the open tab hears of the message (`external_message` reloads the
         # chat's pins), so the turn runs on it and the chip shows it.
-        if "ghim_effort" not in _HOST:
+        if "pin_effort" not in _HOST:
             return {"ok": False, "error": "changing the effort is not available on this Javis"}
-        da_ghim = await _HOST["ghim_effort"](row["id"], "" if eff == THEO_CAI_DAT else eff)
+        da_ghim = await _HOST["pin_effort"](row["id"], "" if eff == FOLLOW_SETTINGS else eff)
         if not (da_ghim or {}).get("ok"):
             return {"ok": False, "error": "could not set the effort: " + str((da_ghim or {}).get("error") or "failed")}
     if dang_chay:
         goi = {"action": "steer", "session_id": row["id"], "message": noi_dung, "client_id": "gate"}
     else:
         goi = {"message": noi_dung, "brain": row.get("brain") or "brain", "session_id": row["id"]}
+        if eff and eff != FOLLOW_SETTINGS:
+            # Also for this turn itself: while a fallback card answers, a turn runs at that card's own level, not the
+            # chat's pin, and this message must still run at the level the AI asked for.
+            goi["effort"] = eff
     # Báo các tab đang mở TRƯỚC khi lượt chạy: tab nào đang xem hội thoại này vẽ bong bóng tin
     # (kèm nhãn nguồn) ngay, rồi mới tới chữ trả lời chạy dần.
     try:
@@ -770,7 +774,12 @@ async def _send(st, row: dict, text: str, nguon: str, model: Any, effort: Any, b
     out = {"ok": True, "id": row["id"], "title": row.get("title") or "", "brain": _brain_name(row.get("brain")),
            "mode": "queued" if dang_chay else "started", "after_id": truoc}
     if (doi_model or eff) and "model_cua" in _HOST:
-        out["model"] = dict(_HOST["model_cua"](row["id"]))
+        m = dict(_HOST["model_cua"](row["id"]))
+        if eff and eff != FOLLOW_SETTINGS and m.get("runs_on") and m.get("effort") != eff:
+            m["effort"] = eff
+            m["effort_note"] = ("This message runs at that effort. A fallback card is answering for now, and it runs "
+                                "later messages at its own level until the chosen card is back; the pin stays.")
+        out["model"] = m
     return out
 
 

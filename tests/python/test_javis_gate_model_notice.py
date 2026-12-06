@@ -10,8 +10,9 @@ it is not waiting, and `javis_chat_updates` hands every unread result over in an
 Runs the real web chat loop (`main._chat_socket`) with a fake OpenRouter, like test_javis_gate_chat.py, and locks:
 1. `chon_model` / `chuan_effort`: exact "<provider>/<model>", a unique model or card, "default"; never a guess
    between two cards; effort names from other vendors and in Vietnamese.
-2. `javis_chat_send` with model + effort: the chat is pinned to that model (the turn really runs on it), the effort
-   reaches the engine for THAT message only, nothing in settings changes.
+2. `javis_chat_send` with model + effort: the chat is pinned to that model (the turn really runs on it) and to that
+   effort (06/12/2026, as the chat's Effort chip does; 'default' clears it), nothing in settings changes. While a
+   fallback card answers, the message still runs at the effort asked for and the reply says so.
 3. A bad model, a bad effort, or a change while the chat is answering: refused before anything is sent.
 4. Work the outside AI did not read rings the bell once (with the answer and what to say to ChatGPT); work it read
    rings nothing, and the long-turn bell does not ring a second time for it.
@@ -191,7 +192,7 @@ check("effort: other vendors' names map ('max' is Javis's 'ultra')",
 check("effort: Vietnamese words map", CB.chuan_effort("cao") == "high" and CB.chuan_effort("tối đa") == "ultra")
 check("effort: anything else is refused", CB.chuan_effort("turbo") is None)
 check("effort: 'default' and its synonyms mean follow the settings again",
-      CB.chuan_effort("default") == CB.THEO_CAI_DAT == "default" and CB.chuan_effort("Mặc định") == "default")
+      CB.chuan_effort("default") == CB.FOLLOW_SETTINGS == "default" and CB.chuan_effort("Mặc định") == "default")
 
 # ============================================================
 # 2. The tools on the Gate
@@ -263,6 +264,26 @@ txt, loi = goi("javis_chat_send", {"id": WEB, "message": "Sửa lỗi chính t�
 luot = [g for g in GOI if "chính tả" in g["last"]]
 check("effort 'default': the pin goes, the chat follows its settings again",
       not loi and not ss.get_session(WEB).get("pinned_reasoning") and luot and luot[0]["reasoning"] is None, (txt, luot))
+
+# A fallback card answering runs at its own level, not the chat's pin (_session_reasoning, as here): the message the
+# AI sent still runs at the effort it asked for, and the reply says later messages follow the fallback card.
+real_sr, real_mc = main._session_reasoning, CB._HOST["model_cua"]
+main._session_reasoning = lambda *a, **k: "off"
+CB._HOST["model_cua"] = lambda sid: {**real_mc(sid), "effort": "off",
+                                     "runs_on": {"provider": "openai-oauth", "model": "x", "name": "ChatGPT"}}
+GOI.clear()
+try:
+    txt, loi = goi("javis_chat_send", {"id": WEB, "message": "Dịch dự phòng.", "effort": "high", "wait_seconds": 10})
+finally:
+    main._session_reasoning, CB._HOST["model_cua"] = real_sr, real_mc
+kq = json.loads(txt) if not loi else {}
+luot = [g for g in GOI if "dự phòng" in g["last"]]
+m = kq.get("model") or {}
+check("on a fallback card the message still runs at the effort asked for",
+      luot and luot[0]["reasoning"] == {"effort": "high"}, luot)
+check("and the reply says that message's level and why later ones differ",
+      m.get("effort") == "high" and "fallback" in (m.get("effort_note") or ""), m)
+ss.set_pinned_reasoning(WEB, "")
 
 so_tin = len(ss.get_messages(WEB))
 txt, loi = goi("javis_chat_send", {"id": WEB, "message": "x", "model": "khong-co-model-nay"})
