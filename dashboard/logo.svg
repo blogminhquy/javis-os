@@ -2,7 +2,8 @@
   <!-- Logo Javis OS (0.64.47): linh vật ngôi sao, mắt cười ^^. Chủ dự án chốt 24/09.
        Hình sao là ĐÚNG đường SHAPES.star trong dashboard/pet.js, màu lấy từ ảnh mẫu chủ dự án
        gửi (thân #FD6100, viền #FBBA9C, mắt #1F1F1F), nền trong suốt. Sửa hình sao ở pet.js thì
-       sửa luôn ở đây. logo.png, icon-192/512.png, favicon.png đều xuất từ file này.
+       sửa luôn ở đây. logo.png, icon-192/512.png, favicon.png đều xuất từ file này; tab-icon.png (tools/gen_tab_icon.py)
+       và icon-maskable-192/512.png (tools/gen_home_icon.py) dựng lại từ logo.png.
        KHUNG SÁT MÉP (0.64.50): viewBox ôm đúng mép ngoài của viền (đo khi vẽ thật: 199,7 x
        191,7 đơn vị), chỉ chừa 1 đơn vị mỗi bên. Khung cũ 260 chừa lề rộng nên trên thanh tác
        vụ icon Javis nhỏ hơn hẳn icon Telegram cạnh nó (chủ dự án gửi ảnh 24/09). -->
