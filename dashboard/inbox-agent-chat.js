@@ -19,7 +19,12 @@
   var S = {};                // conversation id -> { loaded, loading, agent, reason, messages, busy, stage, start, typed, err,
                              //   edits: {reply card key -> the owner's words}, sending: the key of the card going out,
                              //   atts: [{name, kind, size, url, path, busy, err, file}] waiting above the box,
-                             //   stopping: Stop pressed, stopped: the last turn ended by Stop }
+                             //   stopping: Stop pressed, stopped: the last turn ended by Stop,
+                             //   later: messages sent while busy that reached no turn (it had just ended), run next }
+  // A message sent while the agent answers (2026-12-06, as the main chat): `m.steer = {id, state, body, err}`, state
+  // sent -> live | after (server's answer) -> read | turn, or dropped (Stop) | failed.
+  var STEER_KEYS = { sent: "ib.ag_steer_sent", live: "ib.ag_steer_live", after: "ib.ag_steer_after", read: "ib.ag_steer_read",
+    turn: "ib.ag_steer_turn", dropped: "ib.ag_steer_dropped", failed: "ib.ag_steer_failed" };
   var MAX_FILES = 10;                   // inbox_agent_chat.MAX_FILES
   var MAX_FILE = 25 * 1024 * 1024;      // as the customer reply box
   var STAGES = { read: "ib.aiw_read", think: "ib.aiw_think", tool: "ib.aiw_tool", write: "ib.aiw_write" };
@@ -44,7 +49,7 @@
     return '<span class="ag-ava' + sm + '" aria-hidden="true">' +
       D.ic(n && (!window.Icons || !window.Icons.has || window.Icons.has(n)) ? n : "sparkles") + '</span>';
   }
-  function st(id) { return S[id] || (S[id] = { id: id, loaded: false, loading: false, messages: [], busy: false, typed: "", edits: {}, sending: "", atts: [] }); }
+  function st(id) { return S[id] || (S[id] = { id: id, loaded: false, loading: false, messages: [], busy: false, typed: "", edits: {}, sending: "", atts: [], later: [] }); }
   function el() { return D && D.host ? D.host() : null; }
   function pane(id) { var h = el(); return h ? h.querySelector('.ag-pane[data-conv="' + id + '"]') : null; }
 
@@ -290,8 +295,11 @@
 
   function msgHtml(m, mi, c) {
     if (m.role === "user") {
-      return '<div class="ag-m me">' + filesSentHtml(m.files) + (m.text ? '<div class="ag-bub">' + D.esc(m.text) + '</div>' : "") +
-        (m.ts ? '<time>' + D.esc(D.time(m.ts)) + '</time>' : "") + '</div>';
+      var sn = m.steer && STEER_KEYS[m.steer.state];
+      return '<div class="ag-m me' + (m.steer ? " is-steer" : "") + '">' + filesSentHtml(m.files) +
+        (m.text ? '<div class="ag-bub">' + D.esc(m.text) + '</div>' : "") +
+        (m.ts ? '<time>' + D.esc(D.time(m.ts)) + '</time>' : "") +
+        (sn ? '<div class="ag-steer-note">' + D.esc(t(sn, { err: m.steer.err || "" })) + '</div>' : "") + '</div>';
     }
     var a = st(c.id).agent || {};
     var parts = m.parts && m.parts.length ? m.parts : [{ type: "text", text: m.text || "" }];
@@ -355,12 +363,19 @@
   }
 
   // Send, or Stop while the agent answers (the main chat's red stop button): one place, so the two never show together.
+  // While it answers, words or a file in the box turn Stop back into Send, which sends them to the work in progress;
+  // emptying the box brings Stop back (the main chat's rule, app.js updateStopBtn).
+  function hasDraft(id) {
+    var p = pane(id), ta = p && p.querySelector(".ib-cin textarea"), s = st(id);
+    return !!((ta && ta.value.trim()) || s.atts.some(function (a) { return a.path || a.busy; }));
+  }
   function paintSend(id) {
     var p = pane(id), s = st(id);
     var b = p && p.querySelector(".ag-send");
     if (!b) return;
-    var stop = !!s.busy, k = stop ? (s.stopping ? "ib.ag_stopping" : "ib.ag_stop") : "ht.gui";
-    var sig = (stop ? "stop" : "send") + (s.stopping ? "1" : "");
+    var more = !!s.busy && !s.stopping && hasDraft(id);
+    var stop = !!s.busy && !more, k = stop ? (s.stopping ? "ib.ag_stopping" : "ib.ag_stop") : more ? "ib.ag_steer_send" : "ht.gui";
+    var sig = (stop ? "stop" : more ? "more" : "send") + (s.stopping ? "1" : "");
     if (b._sig !== sig) {
       b._sig = sig;
       b.innerHTML = stop ? D.ic("square") : D.ic("send");
@@ -386,6 +401,7 @@
         '<button type="button" class="ib-file-x" data-i="' + i + '" aria-label="' + D.esc(t("ht.file_remove")) + '" title="' +
           D.esc(t("ht.file_remove")) + '">' + D.ic("x") + '</button></span>';
     }).join("");
+    paintSend(id);
   }
 
   function addFiles(c, list) {
@@ -475,21 +491,32 @@
     }, 4000);
   }
 
-  async function send(c, text) {
+  // `follow`: messages already on screen, sent while the previous answer ran and read by no turn (it had just ended):
+  // they go as this message, without a new bubble.
+  async function send(c, text, follow) {
     var s = st(c.id);
     var words = String(text || "").trim();
-    if (s.busy || s.reason) return;
-    if (s.atts.some(function (a) { return a.busy; })) { D.toast(t("ib.ag_att_wait")); return; }
-    // A file that failed to upload is never dropped silently: remove it first (the main chat's rule).
-    if (s.atts.some(function (a) { return a.err; })) { D.toast(t("ib.ag_att_failed")); return; }
-    var atts = s.atts.filter(function (a) { return a.path; });
+    if (s.reason) return;
+    if (s.busy && !follow) { steer(c, text); return; }
+    if (s.busy) return;
+    var atts = [];
+    if (!follow) {
+      if (s.atts.some(function (a) { return a.busy; })) { D.toast(t("ib.ag_att_wait")); return; }
+      // A file that failed to upload is never dropped silently: remove it first (the main chat's rule).
+      if (s.atts.some(function (a) { return a.err; })) { D.toast(t("ib.ag_att_failed")); return; }
+      atts = s.atts.filter(function (a) { return a.path; });
+    }
     if (!words && !atts.length) return;
     s.err = ""; s.stopped = false; s.stopping = false;
-    s.messages.push({ role: "user", text: words, ts: Date.now() / 1000,
-      files: atts.map(function (a) { return { name: a.name, kind: a.kind, url: a.raw || "" }; }) });
-    s.busy = true; s.stage = "read"; s.start = Date.now(); s.typed = ""; s.atts = [];
-    var p = pane(c.id), ta = p && p.querySelector(".ib-cin textarea");
-    if (ta) { ta.value = ""; grow(ta); }
+    if (follow) follow.forEach(function (m) { m.steer.state = "turn"; });
+    else {
+      s.messages.push({ role: "user", text: words, ts: Date.now() / 1000,
+        files: atts.map(function (a) { return { name: a.name, kind: a.kind, url: a.raw || "" }; }) });
+      s.typed = ""; s.atts = [];
+      var p = pane(c.id), ta = p && p.querySelector(".ib-cin textarea");
+      if (ta) { ta.value = ""; growTyping(ta); }
+    }
+    s.busy = true; s.stage = "read"; s.start = Date.now();
     paintAtts(c.id);
     startTick();
     paintMsgs(c.id);
@@ -498,14 +525,27 @@
       var r = await fetch("/conversations/" + c.id + "/agent-chat", { method: "POST", body: D.fd({ text: words, stream: "1",
         files: atts.length ? JSON.stringify(atts.map(function (a) { return a.path; })) : null }) });
       res = await D.readStream(r, function (ev) {
-        if (ev.type === "stage" && ev.stage) { s.stage = String(ev.stage); paintWork(c.id); }
+        if (ev.type === "stage" && ev.stage) { s.stage = String(ev.stage); paintWork(c.id); return; }
+        if (ev.type === "steer_read" || ev.type === "steer_turn") {
+          steerState(s, ev.ids, ev.type === "steer_read" ? "read" : "turn");
+          if (ev.type === "steer_turn") { s.stage = "read"; s.start = Date.now(); }
+          paintMsgs(c.id);
+          return;
+        }
+        // An answer before the last: the server goes on with what was sent meanwhile, the agent is still at work.
+        if (ev.type === "answer" && ev.body && ev.body.message) { placeAnswer(s, ev.body.message); paintMsgs(c.id); }
       });
     } catch (e) { res = { status: 0, body: { error: e.message } }; }
     s.busy = false;
     stopTick();
     var b = res.body || {};
+    steerState(s, b.dropped, "dropped");
+    // What the last turn was running for: answered, stopped, or (an error, said below the list) nothing more to say.
+    s.messages.forEach(function (m) {
+      if (m.steer && m.steer.state === "turn") m.steer.state = b.ok ? "read" : b.code === "stopped" ? "dropped" : "";
+    });
     if (res.status === 200 && b.ok && b.message) {
-      s.messages.push(b.message);
+      placeAnswer(s, b.message);
       if (b.session_id && !s.sid) { s.sid = b.session_id; paintHead(c); }
     } else if (b.code === "stopped") {
       s.stopped = true;
@@ -514,7 +554,75 @@
       s.err = b.error || t(res.lost ? "ib.aiw_lost" : "cb.loi_ma", { ma: res.status });
     }
     s.stopping = false;
+    // What was sent in the moment the answer ended reached no turn: it goes now, unless the owner stopped.
+    var later = s.later.splice(0);
+    if (later.length && b.code === "stopped") later.forEach(function (m) { m.steer.state = "dropped"; });
     paintMsgs(c.id);
+    if (later.length && b.code !== "stopped") {
+      send(c, later.map(function (m) { return m.steer.body; }).join("\n\n"), later);
+    }
+  }
+
+  // A message sent while the agent answers: shown at once with its status, then held for the running turn.
+  async function steer(c, text) {
+    var s = st(c.id);
+    if (s.stopping) return;
+    if (s.atts.some(function (a) { return a.busy; })) { D.toast(t("ib.ag_att_wait")); return; }
+    if (s.atts.some(function (a) { return a.err; })) { D.toast(t("ib.ag_att_failed")); return; }
+    var atts = s.atts.filter(function (a) { return a.path; });
+    var words = String(text || "").trim();
+    if (!words && !atts.length) return;
+    // Files go along as their paths, the way the main chat sends more while it works.
+    var body = words + (atts.length ? (words ? "\n\n" : "") + atts.map(function (a) { return "\uD83D\uDCCE " + a.path; }).join("\n") : "");
+    var m = { role: "user", text: words, ts: Date.now() / 1000, steer: { state: "sent", body: body },
+      files: atts.map(function (a) { return { name: a.name, kind: a.kind, url: a.raw || "" }; }) };
+    s.messages.push(m);
+    s.typed = ""; s.atts = [];
+    var p = pane(c.id), ta = p && p.querySelector(".ib-cin textarea");
+    if (ta) { ta.value = ""; growTyping(ta); }
+    paintAtts(c.id);
+    paintMsgs(c.id);
+    var d = {}, status = 0;
+    try {
+      var r = await fetch("/conversations/" + c.id + "/agent-chat/steer", { method: "POST", body: D.fd({ text: body }) });
+      status = r.status;
+      try { d = await r.json(); } catch (e) { d = {}; }
+    } catch (e) { d = { error: e.message }; }
+    if (d.ok) {
+      m.steer.id = d.id;
+      if (m.steer.state === "sent") m.steer.state = d.mode === "live" ? "live" : "after";
+    } else if (d.code === "idle" && s.busy) {
+      // The answer was just ending: this goes as the next message once it is in.
+      m.steer.state = "after";
+      s.later.push(m);
+    } else if (d.code === "idle") {
+      m.steer.state = "turn";
+      send(c, body, [m]);
+      return;
+    } else {
+      m.steer.state = "failed";
+      m.steer.err = d.error || t("cb.loi_ma", { ma: status });
+    }
+    paintMsgs(c.id);
+  }
+
+  function steerState(s, ids, state) {
+    if (!ids || !ids.length) return;
+    s.messages.forEach(function (m) {
+      if (m.steer && m.steer.id != null && ids.indexOf(m.steer.id) >= 0) m.steer.state = state;
+    });
+  }
+
+  // An answer goes after what its turn read, and before what the owner sent that it has not read yet (those wait for
+  // the next turn), so the discussion reads in the order things happened, as a reload shows it.
+  function placeAnswer(s, msg) {
+    var at = s.messages.length;
+    for (var i = s.messages.length - 1; i >= 0; i--) {
+      var m = s.messages[i];
+      if (!m.steer || ["sent", "live", "after"].indexOf(m.steer.state) < 0) break;
+      at = i;
+    }
+    s.messages.splice(at, 0, msg);
   }
 
   // Stop: the server cancels the turn and kills its engine; the stream of send() then ends with "stopped". A turn
@@ -602,18 +710,32 @@
 
   // ---------------------------------------------------------------- the composer
   function grow(ta) { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 200) + "px"; }
+  // The composer while typing (2026-12-06, typing lagged): where the browser can, the box grows in CSS (`field-sizing`,
+  // inbox-v5.css) and nothing is measured per key. Elsewhere the height is read once per frame, and the box is only
+  // collapsed to measure again when the text got shorter: that collapse made every keystroke lay the page out twice.
+  var FIELD_SIZING = !!(window.CSS && CSS.supports && CSS.supports("field-sizing", "content"));
+  function growTyping(ta) {
+    if (FIELD_SIZING || ta._growing) return;
+    ta._growing = (window.requestAnimationFrame || setTimeout)(function () {
+      ta._growing = 0;
+      var len = ta.value.length, shorter = len < (ta._grownLen || 0);
+      ta._grownLen = len;
+      if (shorter) { grow(ta); return; }
+      if (ta.scrollHeight > ta.clientHeight && ta.clientHeight < 200) ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
+    });
+  }
 
   function wire(box, c) {
     var s = st(c.id);
     var ta = box.querySelector(".ib-cin textarea");
     ta.value = s.typed || "";
-    if (ta.value) grow(ta);
+    if (ta.value && !FIELD_SIZING) grow(ta);
     var A = window.JavisActs, composing = A ? A.trackComposition(ta) : function () { return false; };
     ta.onkeydown = function (e) {
       var go = A ? A.enterSends(e, composing()) : e.key === "Enter" && !e.shiftKey && !e.isComposing;
       if (go) { e.preventDefault(); send(c, ta.value); }
     };
-    ta.oninput = function () { s.typed = ta.value; grow(ta); };
+    ta.oninput = function () { s.typed = ta.value; growTyping(ta); if (s.busy) paintSend(c.id); };
     // A picture pasted into the box joins the files, as in the main chat; pasted text stays plain text.
     ta.onpaste = function (e) {
       var items = (e.clipboardData && e.clipboardData.files) || [];
@@ -621,7 +743,9 @@
       e.preventDefault();
       addFiles(c, items);
     };
-    box.querySelector(".ag-send").onclick = function () { if (st(c.id).busy) stop(c); else send(c, ta.value); };
+    box.querySelector(".ag-send").onclick = function () {
+      if (st(c.id).busy && !hasDraft(c.id)) stop(c); else send(c, ta.value);
+    };
     var plus = box.querySelector(".ag-plus"), plusIn = box.querySelector(".ag-plus-in");
     plus.onclick = function () { plusIn.value = ""; plusIn.click(); };
     plusIn.onchange = function () { addFiles(c, Array.prototype.slice.call(plusIn.files || [])); plusIn.value = ""; };
@@ -634,7 +758,7 @@
       b.onclick = function () {
         var q = QUICK[Number(b.getAttribute("data-q")) || 0];
         if (q[2]) {
-          ta.value = t(q[2]); s.typed = ta.value; grow(ta); ta.focus();
+          ta.value = t(q[2]); s.typed = ta.value; growTyping(ta); ta.focus();
           try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* ignore */ }
           return;
         }
@@ -694,14 +818,14 @@
       },
       onText: function (text, final) {
         heard = String(text || "");
-        if (live && !final) { ta.value = Dc.joinText(base, heard); grow(ta); }
+        if (live && !final) { ta.value = Dc.joinText(base, heard); growTyping(ta); }
       },
       onState: function (state) {
         btn.classList.toggle("is-rec", state !== "idle");
         btn.innerHTML = D.ic(state === "idle" ? "mic" : "square");
         if (state !== "idle") return;
         dict = null;
-        if (heard) { ta.value = Dc.joinText(base, heard); st(c.id).typed = ta.value; grow(ta); }
+        if (heard) { ta.value = Dc.joinText(base, heard); st(c.id).typed = ta.value; growTyping(ta); }
         try { ta.focus(); } catch (e) { /* ignore */ }
       },
       onError: function (code) { D.toast(t(code === "denied" ? "dict.denied" : code === "unsupported" ? "dict.unsupported" : "dict.failed")); }

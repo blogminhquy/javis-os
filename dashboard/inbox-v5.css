@@ -330,7 +330,9 @@
 .ib-ptab[data-tab="agent"][aria-selected="true"] { color: var(--ib-ai-ink); }
 .ht-info.ag-on, .ib-v5 .ht-info.ag-on { width: 420px; display: flex; flex-direction: column; overflow: hidden; }
 .ht-info.ag-on[hidden] { display: none; }
-.ag-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+/* `contain: strict` (2026-12-06, typing lagged): the panel always takes the size its column gives it, so it can be its
+   own layout and paint island; a keystroke in its box then never lays out or repaints the inbox beside it. */
+.ag-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; contain: strict; }
 .ag-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--hairline); }
 .ag-ava { width: 38px; height: 38px; border-radius: 11px; flex: none; display: inline-flex; align-items: center; justify-content: center;
   background: var(--ib-ai); color: #fff; }
@@ -441,12 +443,17 @@
 .ag-qc:disabled { opacity: 0.5; cursor: default; }
 .ag-compose { flex: none; padding: 8px 14px 6px; }
 .ag-compose .ib-cbox { box-shadow: none; }
+/* The box grows with its text in CSS where the browser can (growTyping in inbox-agent-chat.js measures elsewhere). */
+@supports (field-sizing: content) { .ag-compose .ib-cin textarea { field-sizing: content; } }
 /* The box itself is the reply box's (.ib-v5 .ib-cin): same mic, same Send, same two lines on a phone. */
 /* Stop while the agent answers (2026-11-30): Send turns into the main chat's red, breathing stop button. */
 .ib-v5 .ib-cin .ag-send.is-stop { background: var(--red); border-color: var(--red); color: #fff; animation: stoppulse 1.3s ease-in-out infinite; }
 .ib-v5 .ib-cin .ag-send.is-stop svg { width: 14px; height: 14px; fill: currentColor; }
 .ib-v5 .ib-cin .ag-send.is-stop:disabled { opacity: .6; animation: none; }
 @media (prefers-reduced-motion: reduce) { .ib-v5 .ib-cin .ag-send.is-stop { animation: none; } }
+/* A message sent while the agent answered (2026-12-06): its status under it, as the main chat's .steer-note. */
+.ag-m.me.is-steer .ag-bub { opacity: .92; }
+.ag-steer-note { align-self: flex-end; max-width: 100%; color: var(--text3); font-size: 14px; text-align: right; margin-top: 2px; }
 .ag-stopped { align-self: flex-end; display: flex; align-items: center; gap: 6px; color: var(--text3); font-size: 16px; }
 .ag-stopped svg { width: 12px; height: 12px; flex: none; }
 /* Files: waiting above the box (the reply box's chips), and in the owner's sent message. */

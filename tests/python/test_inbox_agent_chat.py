@@ -21,6 +21,8 @@ Guarded, in order of what would hurt most if it broke:
      for the owner's bubble; a path anywhere else is refused before the engine runs.
   9. Stop cancels the running turn and kills its engine; the next turn sends the whole customer chat again. A cancel
      that is not the owner's Stop (the server shutting down) still propagates.
+ 10. A message sent while the agent answers reaches the running turn at its next step and sits between the question
+     and the answer; on an engine that cannot read mid-way the server runs it right after; Stop drops it and says so.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import os
@@ -407,6 +409,88 @@ ANSWER["text"] = "Dạ em đây."
 r = cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Tiếp nhé"})
 check("after a Stop the next turn runs and reads the whole customer chat again",
       r.status_code == 200 and "Còn hàng không shop" in CALLS[-1]["text"], CALLS[-1]["text"][:300])
+
+# ============================================================
+# 10. Send more while the agent answers (steer, 2026-12-06)
+# ============================================================
+import steer_inbox  # noqa: E402
+
+r = cl.post(f"/conversations/{conv}/agent-chat/steer", data={"text": "Thêm ý này"})
+check("send-more with no answer running: 409 idle, the page sends it as a new message",
+      r.status_code == 409 and r.json().get("code") == "idle", (r.status_code, r.json()))
+
+STEP = {"go": None, "started": False, "read": "", "live": True}
+
+
+async def steering_engine(text, meta, progress, **kw):
+    CALLS.append({"text": text, "meta": dict(meta or {})})
+    if not STEP["live"]:
+        steer_inbox.INBOX.set_live(steer_inbox.current_sid(), False)     # a one-shot engine: nothing read mid-way
+    STEP["started"] = True
+    await STEP["go"].wait()
+    if STEP["live"]:
+        STEP["read"] = steer_inbox.INBOX.take_note_current()             # what an API engine does before its next round
+    return {"text": "Trả lời: " + text.rsplit("\n", 1)[-1][:60], "files": []}
+
+
+main._tg_answer_engine = steering_engine
+
+
+async def steer_case(live=True, stop_it=False):
+    STEP.update(go=asyncio.Event(), started=False, read="", live=live)
+    events, answers = [], []
+
+    async def on_answer(r):
+        answers.append(r)
+    task = asyncio.create_task(iac.turn_and_follow(conv, "Khách hỏi giá sỉ, em tính sao?", None, None, events.append,
+                                                   on_answer))
+    for _ in range(300):
+        await asyncio.sleep(0.01)
+        if STEP["started"]:
+            break
+    sent = iac.steer(conv, "Thêm: khách ở Đà Nẵng")
+    if stop_it:
+        iac.stop(conv)
+        return sent, await task, events, answers
+    STEP["go"].set()
+    STEP["go"] = asyncio.Event()
+    for _ in range(300):        # a follow-up turn (one-shot engine) waits on the new gate
+        await asyncio.sleep(0.01)
+        if task.done():
+            break
+        if STEP["started"] and len(CALLS) and "Đà Nẵng" in CALLS[-1]["text"] and not STEP["go"].is_set():
+            STEP["go"].set()
+    return sent, await task, events, answers
+
+
+STEP["live"] = True
+sent, res, events, answers = asyncio.run(steer_case(live=True))
+check("sent while the agent answers: held for the running turn, read at its next step",
+      sent.get("ok") and sent.get("mode") == "live" and "Thêm: khách ở Đà Nẵng" in STEP["read"], (sent, STEP["read"][:200]))
+check("the page hears it was read", {"type": "steer_read", "ids": [sent.get("id")]} in events, events)
+check("one answer, nothing left over", res.get("ok") and not res.get("left") and not answers, (res, answers))
+h = iac.history(conversations.chi_tiet(conv))["messages"]
+texts = [(m["role"], m["text"]) for m in h[-3:]]
+check("the history keeps it between the question and the answer, as it happened",
+      texts[0] == ("user", "Khách hỏi giá sỉ, em tính sao?") and texts[1] == ("user", "Thêm: khách ở Đà Nẵng")
+      and texts[2][0] == "assistant", texts)
+
+calls_before = len(CALLS)
+sent, res, events, answers = asyncio.run(steer_case(live=False))
+check("an engine that cannot read mid-way: it runs right after", sent.get("ok") and sent.get("mode") == "after", sent)
+check("as one more turn, run by the server (the page may be closed)",
+      len(CALLS) - calls_before == 2 and CALLS[-1]["text"].rstrip().endswith("Thêm: khách ở Đà Nẵng")
+      and len(answers) == 1 and answers[0].get("ok") and res.get("ok"), (len(CALLS) - calls_before, answers, res))
+check("the page hears that turn start", {"type": "steer_turn", "ids": [sent.get("id")]} in events, events)
+check("and the chat is free after it", conv not in iac._busy and not steer_inbox.INBOX.running(iac.steer_key(conv)))
+
+KILLED.clear()
+iac._DEPS.cancel = lambda key: KILLED.append(key)
+sent, res, events, answers = asyncio.run(steer_case(live=False, stop_it=True))
+check("Stop: what was sent meanwhile is not run, and the page is told",
+      res.get("code") == "stopped" and res.get("dropped") == [sent.get("id")] and not answers, (res, answers))
+iac._DEPS.cancel = _real_cancel
+main._tg_answer_engine = fake_engine
 
 # ---- pure helpers ----
 p = iac.parts_of("Chỉ chữ thôi")

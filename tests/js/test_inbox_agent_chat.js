@@ -82,7 +82,7 @@ check("the owner's bubble shows the files it carried", /filesSentHtml\(m\.files\
 const ps = fn(AG, "  function paintSend(id) {");
 check("while the agent answers, Send turns into Stop (square, red) and calls the stop route",
   /D\.ic\("square"\)/.test(ps) && /classList\.toggle\("is-stop", stop\)/.test(ps) &&
-  /if \(st\(c\.id\)\.busy\) stop\(c\); else send\(c, ta\.value\);/.test(AG) && /agent-chat\/stop", \{ method: "POST" \}/.test(AG) &&
+  /if \(st\(c\.id\)\.busy && !hasDraft\(c\.id\)\) stop\(c\); else send\(c, ta\.value\);/.test(AG) && /agent-chat\/stop", \{ method: "POST" \}/.test(AG) &&
   /\.ib-v5 \.ib-cin \.ag-send\.is-stop \{ background: var\(--red\);/.test(CSS));
 check("a stopped turn says so instead of showing an error", /b\.code === "stopped"/.test(AG) && /"ib\.ag_stopped"/.test(AG));
 check("the + and Stop labels exist in both languages",
@@ -176,6 +176,33 @@ check("the A.I.'s words go to the box it was asked from; another box showing mea
   !/if \(ta\) ta\.value = "";/.test(air));
 check("an older private message written into the thread is one line that opens the private chat",
   /data-cmt-open="/.test(rm) && !/'<div class="ht-priv"/.test(CV));
+
+// ---- sending more while the agent answers (2026-12-06, the main chat's rule) ----
+check("words or a file in the box turn Stop back into Send while the agent answers; an empty box brings Stop back",
+  /var more = !!s\.busy && !s\.stopping && hasDraft\(id\);/.test(ps) && /var stop = !!s\.busy && !more/.test(ps) &&
+  /"ib\.ag_steer_send"/.test(ps) && /if \(s\.busy\) paintSend\(c\.id\);/.test(AG) && /paintSend\(id\);\n  \}/.test(fn(AG, "  function paintAtts(id) {")));
+const sd = fn(AG, "  async function send(c, text, follow) {");
+check("Send while the agent answers goes to the work in progress, not a second turn",
+  /if \(s\.busy && !follow\) \{ steer\(c, text\); return; \}/.test(sd) &&
+  /fetch\("\/conversations\/" \+ c\.id \+ "\/agent-chat\/steer"/.test(fn(AG, "  async function steer(c, text) {")));
+check("its bubble says what became of it: read, run next, being done, or dropped by Stop",
+  /ev\.type === "steer_read" \|\| ev\.type === "steer_turn"/.test(sd) && /steerState\(s, b\.dropped, "dropped"\);/.test(sd) &&
+  /'<div class="ag-steer-note">'/.test(AG) && /\.ag-steer-note \{/.test(CSS));
+check("an answer the server gives before running what was sent meanwhile is drawn above those messages",
+  /if \(ev\.type === "answer" && ev\.body && ev\.body\.message\) \{ placeAnswer\(s, ev\.body\.message\);/.test(sd) &&
+  /\["sent", "live", "after"\]\.indexOf\(m\.steer\.state\) < 0/.test(fn(AG, "  function placeAnswer(s, msg) {")));
+check("sent in the moment the answer ended: it goes next as its own message, never lost",
+  /s\.later\.push\(m\);/.test(AG) && /send\(c, later\.map\(function \(m\) \{ return m\.steer\.body; \}\)\.join\("\\n\\n"\), later\);/.test(sd));
+const sk = ["ib.ag_steer_send", "ib.ag_steer_sent", "ib.ag_steer_live", "ib.ag_steer_after", "ib.ag_steer_read", "ib.ag_steer_turn",
+  "ib.ag_steer_dropped", "ib.ag_steer_failed"];
+check("the send-more words in both languages", sk.every((k) => vi[k] && en[k]), sk.filter((k) => !vi[k] || !en[k]).join(","));
+
+// ---- typing (2026-12-06: the box lagged) ----
+check("typing measures nothing per key: CSS field-sizing where the browser has it, one read per frame elsewhere",
+  /CSS\.supports\("field-sizing", "content"\)/.test(AG) && /ta\.oninput = function \(\) \{ s\.typed = ta\.value; growTyping\(ta\);/.test(AG) &&
+  /@supports \(field-sizing: content\) \{ \.ag-compose \.ib-cin textarea \{ field-sizing: content; \} \}/.test(CSS));
+check("the panel is its own layout island, so a keystroke never lays out the inbox beside it",
+  /\.ag-pane \{[^}]*contain: strict;/.test(CSS));
 
 // ---- words ----
 const keys = ["ib.ag_tab", "ib.ag_open", "ib.ag_info", "ib.ag_send", "ib.ag_sent", "ib.ag_sent_took", "ib.ag_edit", "ib.ag_save", "ib.ag_all", "ib.ag_one", "ht.cmt_reply",
