@@ -4791,7 +4791,7 @@
       };
       opened(btn, sh);
     };
-    // A small form in a sheet. `fields`: [{ f, ph, type, mode, value }]. `onSave(val)` returns nothing when done (the
+    // A small form in a sheet. `fields`: [{ f, ph, secret, mode, value }]. `onSave(val)` returns nothing when done (the
     // sheet closes), an error text to show, or true to stay open quietly (it focused the box that needs filling).
     const formSheet = (btn, title, sub, fields, okLabel, onSave, note) => {
       closePop();

@@ -3760,7 +3760,7 @@
           var b = new Uint8Array(32);
           (window.crypto || globalThis.crypto).getRandomValues(b);
           n.value = Array.prototype.map.call(b, function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
-          n.type = "text";          // shown, so the owner can copy it into the provider's settings
+          n.dataset.secret = "shown";   // shown, so the owner can copy it into the provider's settings
           status(f.key, window.t("ht.form_generated"));
           n.oninput();
         };
@@ -3768,7 +3768,7 @@
         if (bc) bc.onclick = async function () {
           if (!n.value) { status(f.key, window.t("ht.form_nothing_to_copy")); return; }
           try { await navigator.clipboard.writeText(n.value); status(f.key, window.t("ht.form_copied")); }
-          catch (e) { n.type = "text"; if (n.select) n.select(); status(f.key, window.t("ht.form_copy_by_hand")); }
+          catch (e) { n.dataset.secret = "shown"; if (n.select) n.select(); status(f.key, window.t("ht.form_copy_by_hand")); }
         };
       }
     });

@@ -86,6 +86,11 @@ check("console.js: SECRET_ATTRS is masked text", /const SECRET_ATTRS = 'type="te
 check("console.js: the eye button reveals through data-secret, not the type",
       (consoleJs.match(/dataset\.secret = v\.dataset\.secret === "shown" \? "" : "shown"/g) || []).length === 2);
 
+// A masked box stays masked whatever its type, so showing one means data-secret="shown". Setting `.type = "text"` on
+// it changes nothing and leaves the owner copying dots (the generated webhook secret in conversations.js).
+const showsByType = files.filter(f => /\b(n|v|inp|box)\.type = "text"/.test(read("dashboard", f)));
+check("no code shows a masked box by setting its type", showsByType.length === 0, showsByType.join(", "));
+
 if (fails.length) {
   console.log(`\n${fails.length} check(s) failed`);
   process.exit(1);
