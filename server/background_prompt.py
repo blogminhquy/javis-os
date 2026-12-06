@@ -35,7 +35,7 @@ CLAUDE_MD_PATH = Path(__file__).resolve().parent.parent / "CLAUDE.md"
 # sha256 of the CLAUDE.md this contract was checked against. Changing CLAUDE.md fails
 # tests/python/test_background_prompt.py until someone reads the new rule, carries it into CONTRACT when a background
 # job needs it, and updates this hash.
-REVIEWED_CLAUDE_MD_SHA256 = "be35aeb07c35960c9ce5975bd430017435d558db85bedf07599fa868748b8fc4"
+REVIEWED_CLAUDE_MD_SHA256 = "14f8924ab2288146286e1dc92de9f25272e7bbd86aed843755ba2284c995a3ad"
 DEFAULT_BASIS_POINTS = 1000   # 10% of background jobs
 SALT = "background-prompt-v1"
 
