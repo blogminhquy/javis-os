@@ -30425,13 +30425,18 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # message came just before its 01:45 last order. The narrow bot paths below put the time in front of this turn's
         # message only (`clock`); Full-access bots take the owner's branches, which carry it already.
         _clock = ""
+        draft_excerpt = str(bot.get("_inbox_draft_context") or "")
         if _muc == "full":
             text = chatbot_runtime.full_turn_catch_up(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
+            if draft_excerpt:
+                text = draft_excerpt + "\n\n" + text
         else:
             text = chatbot_runtime.sync_private_history(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
             # Issue #2071: the customer's words come labelled, so a bare "onew" or ".." is read as a customer's message,
             # never as an order to the model.
             _clock = context_compiler.dong_ho_ngan() + "\n" + chatbot_runtime.customer_label()
+            if draft_excerpt:
+                _clock = draft_excerpt + "\n\n" + _clock
         if _muc == "full":
             _bot_full = True
             _sys_bot_full = _sys_bot

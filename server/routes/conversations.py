@@ -29,6 +29,7 @@ import channel_accounts
 import channels
 import chatbot_store
 import conversations
+import inbox_drafts
 import inbox_state
 import localefmt
 import routes.channels as channels_routes
@@ -36,6 +37,7 @@ import routes.channels as channels_routes
 router = APIRouter()
 # Streamed "A.I. reply" turns still running: kept here so a page that leaves does not let the task be collected.
 _AI_REPLY_JOBS: set = set()
+_DRAFT_APPROVALS: set[int] = set()
 
 
 @dataclass
@@ -512,6 +514,25 @@ def register(app, deps: ConversationsDeps):
                       draft=st["draft"], reply_when=str(bot.get("reply_when") or ""),
                       yield_min=yield_min if isinstance(yield_min, int) else None)
 
+    def _draft_stale(conv: dict, draft: dict) -> bool:
+        if inbox_drafts.time_stale(draft):
+            return True
+        if "message_cursor" in draft:
+            return conversations.draft_message_cursor(conv["id"]) != draft["message_cursor"]
+        # Drafts from before the cursor was added (including waiting drafts produced by the bot).
+        last_customer = int(draft.get("for_message_id") or 0)
+        return (float(conv.get("last_message_at") or 0) > float(draft.get("ts") or 0)
+                or bool(last_customer and conversations.last_customer_message_id(conv["id"]) != last_customer))
+
+    def _attach_draft_freshness(conv: dict) -> None:
+        if conv.get("draft"):
+            conv["draft"] = dict(conv["draft"], stale=_draft_stale(conv, conv["draft"]))
+
+    def _draft_conflict() -> dict:
+        return {"ok": False, "code": "draft_stale", "error": localefmt.chu(
+            "Ngữ cảnh hoặc bản nháp đã đổi. Hãy xem lại bản nháp.",
+            "The conversation or draft changed. Review the draft again.")}
+
     def _day_range(date_from: str, date_to: str) -> tuple:
         """("YYYY-MM-DD", "YYYY-MM-DD"), both days included, in the server's time zone -> (since, until) timestamps.
         A missing or unreadable end stays open (0); the two ends swap when given backwards."""
@@ -848,6 +869,7 @@ def register(app, deps: ConversationsDeps):
         if not d:
             return _404()
         _attach_state([d], _StateCtx(_hesitant()))
+        _attach_draft_freshness(d)
         moi = after > 0
         # Only when the chat is opened (the first page), never on the 5-second poll (`after`) or scrolling up (`before`).
         if not moi and not before and _post_card_due(d):
@@ -1132,13 +1154,14 @@ def register(app, deps: ConversationsDeps):
 
     @router.post("/conversations/{conv_id}/ai-reply")
     async def conversations_ai_reply(conv_id: int, mode: str = Form("send"), instruction: str = Form(""),
-                                     stream: str = Form(""), private_to: str = Form("")):
+                                     stream: str = Form(""), private_to: str = Form(""), draft_ts: Optional[float] = Form(None),
+                                     reuse_instruction: bool = Form(False)):
         """See `_ai_reply`. `stream=1` (the inbox, 2026-11-18): a `text/event-stream` of `{"type": "stage", "stage":
         code}` lines while the A.I. works, then one `{"type": "done", "status": <http status>, "body": <the JSON
         answer>}`. A draft takes many seconds; without the stages the owner stared at a still button and wondered
         whether it had broken. The work is never cancelled when the page leaves: the draft is still saved."""
         if str(stream).strip() not in ("1", "true"):
-            status, body = await _ai_reply(conv_id, mode, instruction, None, private_to)
+            status, body = await _ai_reply(conv_id, mode, instruction, None, private_to, draft_ts, reuse_instruction)
             return body if status == 200 else JSONResponse(body, status_code=status)
         queue: asyncio.Queue = asyncio.Queue()
 
@@ -1147,7 +1170,7 @@ def register(app, deps: ConversationsDeps):
 
         async def run():
             try:
-                status, body = await _ai_reply(conv_id, mode, instruction, progress, private_to)
+                status, body = await _ai_reply(conv_id, mode, instruction, progress, private_to, draft_ts, reuse_instruction)
             except Exception as e:      # noqa: BLE001 - the error must reach the page, not hang it
                 status, body = 500, {"ok": False, "code": "engine", "error": f"{type(e).__name__}: {str(e)[:200]}"}
             await queue.put({"type": "done", "status": status, "body": body})
@@ -1167,7 +1190,8 @@ def register(app, deps: ConversationsDeps):
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-    async def _ai_reply(conv_id: int, mode: str, instruction: str, progress, private_to: str = "") -> tuple:
+    async def _ai_reply(conv_id: int, mode: str, instruction: str, progress, private_to: str = "",
+                        draft_ts: Optional[float] = None, reuse_instruction: bool = False) -> tuple:
         """Chủ nhờ BOT trả lời ngay từ Hộp thư (0.65.5). `mode=send`: bot trả lời tin khách cuối và câu đó được gửi luôn; cuộc chat
         vẫn ở chế độ Tự động. `mode=draft`: bot chỉ soạn, trả chữ về để đổ vào ô nhập, không gửi và không để lại dấu vết.
 
@@ -1197,6 +1221,21 @@ def register(app, deps: ConversationsDeps):
         if not bot_id:
             return 400, {"ok": False, "code": "no_bot", "error": localefmt.chu("Cuộc chat này không có bot trực",
                                                                                            "No bot is on duty in this chat")}
+        send = mode == "send"
+        context = None
+        previous = conversations.draft_of(c) or {}
+        lenh = str(instruction or "").strip()
+        if not send and not priv:
+            if draft_ts is not None and draft_ts != float(previous.get("ts") or 0):
+                return 409, _draft_conflict()
+            started = localefmt.now()
+            context = {"started_at": started.timestamp(), "message_cursor": conversations.draft_message_cursor(conv_id)}
+            if lenh:
+                instruction_at = started.timestamp()
+                if reuse_instruction and lenh == previous.get("instruction"):
+                    instruction_at = previous.get("instruction_at") or previous.get("ts") or instruction_at
+                context["instruction_at"] = instruction_at
+                c["_draft_instruction_at"] = instruction_at
         if priv:
             msgs = _private_draft_context(c, priv)
             if not msgs:
@@ -1204,7 +1243,8 @@ def register(app, deps: ConversationsDeps):
                     "Không tìm thấy bình luận để nhắn riêng", "The comment to message privately was not found")}
         else:
             msgs = conversations.tin_nhan(conv_id, limit=30)
-        send = mode == "send"
+        if context is not None:
+            context["expires_at"] = inbox_drafts.review_deadline(msgs, started)
         if send:
             # Tin cuối phải là của khách: bot đã đáp (hay bạn đã đáp) rồi thì "trả lời giúp" là nói lần hai.
             if not msgs or msgs[-1].get("sender_type") != "customer":
@@ -1215,7 +1255,6 @@ def register(app, deps: ConversationsDeps):
                                                                                               "You have taken over this chat")}
             if not (_DEPS.bot_status(bot_id) or {}).get("running"):
                 return 409, {"ok": False, "code": "bot_off", "error": localefmt.chu("Bot đang tắt", "The bot is off")}
-        lenh = str(instruction or "").strip()
         # `progress` only when the page streams: a caller (or a stand-in) without it keeps the old call.
         kw = {"progress": progress} if progress else {}
         if priv:
@@ -1231,7 +1270,11 @@ def register(app, deps: ConversationsDeps):
         if not send:
             # Kept as the chat's waiting draft (Chatbot v5), so it survives a reload and is sent or dropped through
             # /draft like a draft the bot wrote in "drafts" mode.
-            conversations.save_draft(conv_id, r["text"], conversations.last_customer_message_id(conv_id), lenh)
+            customer_id = next((m["id"] for m in reversed(msgs) if m.get("sender_type") == "customer"), 0)
+            if inbox_drafts.time_stale(context) or not conversations.save_draft(
+                    conv_id, r["text"], customer_id, lenh, context=context,
+                    expected_draft_ts=float(previous.get("ts") or 0)):
+                return 409, _draft_conflict()
             return 200, {"ok": True, "silent": False, "text": r["text"], "draft": True,
                     "conversation": _detail_with_state(conv_id)}
         if progress:
@@ -1262,6 +1305,7 @@ def register(app, deps: ConversationsDeps):
         d = conversations.chi_tiet(conv_id)
         if d:
             _attach_state([d], _StateCtx(_hesitant()))
+            _attach_draft_freshness(d)
         return d
 
     @router.post("/conversations/{conv_id}/mode")
@@ -1328,7 +1372,8 @@ def register(app, deps: ConversationsDeps):
         return {"ok": True, "phone": r["phone"], "email": r["email"], "conversation": _detail_with_state(conv_id)}
 
     @router.post("/conversations/{conv_id}/draft")
-    async def conversations_draft(conv_id: int, action: str = Form(...), text: str = Form(""), learn: str = Form("")):
+    async def conversations_draft(conv_id: int, action: str = Form(...), text: str = Form(""), learn: str = Form(""),
+                                  draft_ts: Optional[float] = Form(None)):
         """The A.I.'s waiting draft (Chatbot v5): `action=send` sends `text` (the owner may have edited it) as the bot's
         reply and records it in the inbox as the bot's words; `action=discard` drops it. Both clear the stored draft.
 
@@ -1337,8 +1382,10 @@ def register(app, deps: ConversationsDeps):
         c = conversations.chi_tiet(conv_id)
         if not c:
             return _404()
+        draft = conversations.draft_of(c) or {}
         if action == "discard":
-            conversations.clear_draft(conv_id)
+            if not conversations.clear_draft(conv_id, expected_ts=draft_ts):
+                return JSONResponse(_draft_conflict(), status_code=409)
             return {"ok": True, "conversation": _detail_with_state(conv_id)}
         if action != "send":
             return JSONResponse({"ok": False, "error": localefmt.chu("action phải là send hoặc discard",
@@ -1349,8 +1396,23 @@ def register(app, deps: ConversationsDeps):
         if len(txt) > conversations.MAX_CHU:
             return JSONResponse({"ok": False, "error": localefmt.chu(f"tin dài quá {conversations.MAX_CHU} ký tự",
                                                                    f"message longer than {conversations.MAX_CHU} characters")}, status_code=400)
+        if (not draft or conv_id in _DRAFT_APPROVALS or _draft_stale(c, draft)
+                or (draft_ts is not None and draft_ts != draft.get("ts"))):
+            return JSONResponse(_draft_conflict(), status_code=409)
+        _DRAFT_APPROVALS.add(conv_id)
+        try:
+            return await _send_saved_draft(c, draft, txt, learn)
+        finally:
+            _DRAFT_APPROVALS.discard(conv_id)
+
+    async def _send_saved_draft(c: dict, draft: dict, txt: str, learn: str):
+        conv_id = c["id"]
         msgs = conversations.tin_nhan(conv_id, limit=30)
         last = next((m for m in reversed(msgs) if m.get("sender_type") == "customer"), None)
+        latest = conversations.chi_tiet(conv_id)
+        if (not latest or (conversations.draft_of(latest) or {}).get("ts") != draft.get("ts")
+                or _draft_stale(latest, draft)):
+            return JSONResponse(_draft_conflict(), status_code=409)
         ok, loi = await _gui_tin(c, txt, tieng_vong=True, reply_to=last)
         if not ok:
             return JSONResponse({"ok": False, "code": "send_failed", "error": loi or localefmt.chu("không gửi được", "could not send")},
@@ -1358,7 +1420,8 @@ def register(app, deps: ConversationsDeps):
         recorded = False
         if c.get("bot_id") and _DEPS.manual_done and _DEPS.manual_meta:
             try:
-                _DEPS.manual_done(c, msgs, txt, _DEPS.manual_meta(c, last or {}))
+                meta = dict(_DEPS.manual_meta(c, last or {}), _owner_approved_draft=True)
+                _DEPS.manual_done(c, msgs, txt, meta)
                 recorded = True
             except Exception:      # noqa: BLE001 - the message went out; a failed record must not report a failed send
                 recorded = False
@@ -1368,18 +1431,17 @@ def register(app, deps: ConversationsDeps):
                 "bot_id": c.get("bot_id") or "", "external_chat_id": c.get("external_chat_id"), "chat_type": c.get("chat_type"),
                 "chat_title": c.get("title") if c.get("chat_type") == "group" else "",
                 "sender_type": "ai", "sender_name": "Bot", "message_type": "text", "text": txt,
-                "metadata": {"tu_javis": True, "draft": True},
+                "metadata": {"tu_javis": True, "draft": True, "owner_approved_draft": True},
             })
         learned = False
         if str(learn).strip().lower() in ("1", "true", "on") and c.get("bot_id") and _DEPS.learn_owner:
-            dr = conversations.draft_of(c) or {}
             try:
-                res = await asyncio.to_thread(_DEPS.learn_owner, c, msgs, txt, str(dr.get("instruction") or ""),
-                                              str(dr.get("text") or ""))
+                res = await asyncio.to_thread(_DEPS.learn_owner, c, msgs, txt, str(draft.get("instruction") or ""),
+                                              str(draft.get("text") or ""))
                 learned = bool((res or {}).get("learned"))
             except Exception:      # noqa: BLE001 - the message went out; learning is extra
                 learned = False
-        conversations.clear_draft(conv_id)
+        conversations.clear_draft(conv_id, expected_ts=float(draft.get("ts") or 0))
         return {"ok": True, "learned": learned, "conversation": _detail_with_state(conv_id)}
 
     def _goc_media(c: dict) -> list:

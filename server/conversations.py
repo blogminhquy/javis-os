@@ -2339,24 +2339,26 @@ def che_do(channel: str, account_id: str, external_chat_id: str) -> str:
 MAX_DRAFT = 4000
 
 
-def _set_meta_key(conversation_id: int, key: str, value) -> bool:
+def _set_meta_key(conversation_id: int, key: str, value, *, check=None) -> bool:
     """Set (or remove, when `value` is None) one key of a conversation's metadata. False when there is no such
     conversation."""
-    with _lock:
-        db = _conn()
+    with _lock, _conn() as db:
+        if check is not None:
+            db.execute("BEGIN IMMEDIATE")
         r = db.execute("SELECT metadata_json FROM conversations WHERE id=?", (int(conversation_id),)).fetchone()
         if r is None:
             return False
         meta = _loads(r["metadata_json"], {})
         if not isinstance(meta, dict):
             meta = {}
+        if check is not None and not check(meta):
+            return False
         if value is None:
             meta.pop(key, None)
         else:
             meta[key] = value
         db.execute("UPDATE conversations SET metadata_json=?, updated_at=? WHERE id=?",
                    (_json(meta), _now(), int(conversation_id)))
-        db.commit()
     return True
 
 
@@ -2436,18 +2438,42 @@ def conversation_id_of(channel: str, account_id: str, external_chat_id: str) -> 
         return 0
 
 
-def save_draft(conversation_id: int, text: str, for_message_id: int = 0, instruction: str = "") -> bool:
+def draft_message_cursor(conversation_id: int) -> int:
+    """Newest stored message id across both sides, even when a late import changes earlier history."""
+    with _lock:
+        row = _conn().execute("SELECT MAX(id) FROM messages WHERE conversation_id=?", (int(conversation_id),)).fetchone()
+        return int(row[0] or 0)
+
+
+def save_draft(conversation_id: int, text: str, for_message_id: int = 0, instruction: str = "",
+               *, context: Optional[dict] = None, expected_draft_ts: float = 0) -> bool:
     """Keep the bot's unsent reply on the conversation. A newer draft replaces the older one: the owner only ever reviews
     the reply to the latest customer message."""
     t = str(text or "").strip()[:MAX_DRAFT]
     if not t:
         return False
-    return _set_meta_key(conversation_id, "draft", {"text": t, "ts": _now(), "for_message_id": int(for_message_id or 0),
-                                                    "instruction": str(instruction or "")[:500]})
+    draft = {"text": t, "ts": _now(), "for_message_id": int(for_message_id or 0),
+             "instruction": str(instruction or "")[:500]}
+    if context is None:
+        return _set_meta_key(conversation_id, "draft", draft)
+    draft.update(context)
+
+    def matches(meta):
+        previous = draft_of({"metadata": meta}) or {}
+        return (float(previous.get("ts") or 0) == expected_draft_ts
+                and draft_message_cursor(conversation_id) == context["message_cursor"])
+
+    return _set_meta_key(conversation_id, "draft", draft, check=matches)
 
 
-def clear_draft(conversation_id: int) -> bool:
-    return _set_meta_key(conversation_id, "draft", None)
+def clear_draft(conversation_id: int, *, expected_ts: Optional[float] = None) -> bool:
+    if expected_ts is None:
+        return _set_meta_key(conversation_id, "draft", None)
+
+    def matches(meta):
+        return float((draft_of({"metadata": meta}) or {}).get("ts") or 0) == expected_ts
+
+    return _set_meta_key(conversation_id, "draft", None, check=matches)
 
 
 def set_note(conversation_id: int, note: str) -> bool:

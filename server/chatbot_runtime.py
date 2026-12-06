@@ -57,6 +57,7 @@ import chatbot_tu_dong
 import conversations
 import customer_avatar
 import delivery_ledger
+import inbox_drafts
 import limit_learner
 import localefmt
 import signin_loss
@@ -601,6 +602,8 @@ def build_bot_prompt(bot: dict) -> str:
         phan.append(_CAU_RIENG_BAO_CHU)
     if than.strip():
         phan.append("\n" + than.strip())
+    if (bot or {}).get("_inbox_draft_context"):
+        phan.append(inbox_drafts.CONTEXT_RULES)
     taught = customer_rules_block(bot)
     if taught:
         phan.append(taught)
@@ -2591,6 +2594,8 @@ def record_bot_message(cfg: dict, meta: dict, text: str, error: str = "", files=
         if not str(text or "").strip() and not files:
             return 0
         md = {}
+        if (meta or {}).get("_owner_approved_draft"):
+            md["owner_approved_draft"] = True
         if error:
             md["loi"] = str(error)[:300]      # the stored key stays "loi": the dashboard reads it
         if files:
@@ -3569,6 +3574,9 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
         cfg["_avatar_hint"] = await avatar_hint(cfg, meta)
         cfg["_chat_rules"] = chat_rules(cfg, meta)
         cfg["_ad_context"] = ad_context(cfg, meta)
+        if draft:
+            cfg["_inbox_draft_context"] = inbox_drafts.prompt_context(
+                msgs, conversations.draft_of(conv) or {}, conv.get("_draft_instruction_at"))
         text_engine = text
         if follow_up:
             text_engine = _FOLLOW_UP_NOTE
