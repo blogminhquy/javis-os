@@ -3169,7 +3169,7 @@ def claude_config_path(mode="full", vault_root=None, bot=False):
             vault = str(Path(vault_root).expanduser().resolve())
         except Exception:
             vault = str(vault_root)
-        headers["X-Javis-Vault"] = vault
+        headers["X-Javis-Vault"] = ma_hoa_vault(vault)
         hau_to = "_" + hashlib.sha1(vault.encode("utf-8")).hexdigest()[:10]
     if bot:
         headers["X-Javis-Bot"] = "1"
