@@ -39,12 +39,12 @@ check("account card lists bots and has the three actions", () => {
   assert.ok(h.includes('data-id="acc_1"') && h.includes("Bot Mi") && h.includes("Page ID 123"));
   ["check", "repair", "renew"].forEach(a => assert.ok(h.includes('data-act="' + a + '"'), a));
 });
-check("form disables connect without HTTPS and has secret fields as password", () => {
+check("form disables connect without HTTPS and masks its secret fields", () => {
   const off = M.formHtml({ https: false });
   assert.ok(/data-f="go" disabled/.test(off) && off.includes("msc-warn"));
   const on = M.formHtml({ https: true });
   assert.ok(!/data-f="go" disabled/.test(on) && !on.includes("msc-warn"));
-  assert.ok(/data-f="app_secret" type="password"/.test(on) && /data-f="token" type="password"/.test(on));
+  assert.ok(/data-f="app_secret" type="text" data-secret /.test(on) && /data-f="token" type="text" data-secret /.test(on));
 });
 
 // 0.332.0 (owner: "lạc quẻ"): Messenger follows the Connections page's own frame.

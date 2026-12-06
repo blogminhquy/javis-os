@@ -902,6 +902,13 @@ body.in-console .graph-stats { display: none; }
 
 /* Auth + Settings overlays */
 .auth-modal { max-width: 360px; width: 90%; }
+/* Javis's own sign-in fields sit in <form class="cred-form">, so a password manager keeps them apart from every other
+   box on the page instead of offering the saved password on a search box. display: contents keeps the layout. */
+.cred-form { display: contents; }
+/* Keys and tokens are masked text rather than type="password", so the saved Javis password is never filled into them
+   (2026-12-06). data-secret="shown" is the eye button's reveal. Trade-off: screen readers read the value. */
+input[data-secret]:not([data-secret="shown"]) { -webkit-text-security: disc; }
+input[data-secret]::placeholder { -webkit-text-security: none; }
 .auth-body { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .auth-body input {
   background: var(--field-bg); border: 1px solid var(--border); color: var(--text);

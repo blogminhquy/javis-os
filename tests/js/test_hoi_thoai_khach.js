@@ -42,8 +42,10 @@ check("xuat global JavisConversations voi render, mo, chonTab va themTaiKhoan",
 check("chi conversations.js biet cach dan token, chatbots.js khong con form token",
       SRC.includes('id="htToken"') && !CB.includes('id="cbToken"') &&
       !CB.includes("/chatbots/verify-token"));
-check("o token la type=password va KHONG do token cu vao lai",
-      /id="htToken" type="password"/.test(SRC) && !/id="htToken"[^>]*value="/.test(SRC));
+// 2026-12-06: masked text (data-secret), not type=password, so the browser never fills the Javis password in here.
+check("o token duoc che (data-secret) va KHONG do token cu vao lai",
+      /id="htToken" ' \+ SECRET \+/.test(SRC) && /var SECRET = 'type="text" data-secret /.test(SRC) &&
+      !/id="htToken"[^>]*value="/.test(SRC));
 check("co nut kiem token truoc khi luu, hoi dung nen tang theo kenh dang chon",
       SRC.includes("/channels/verify-token") && /body: fd\(\{ channel: chon, token: t \}\)/.test(SRC));
 check("doi kenh thi BO token da kiem (no la danh tinh o nen tang KIA)",

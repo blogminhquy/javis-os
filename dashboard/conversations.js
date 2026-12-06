@@ -19,6 +19,8 @@
  * window.JavisConversations. Ghi chú: KHÔNG dùng ký tự em dash. */
 (function () {
   "use strict";
+  // Key boxes: masked text, not type=password (style.css [data-secret]).
+  var SECRET = 'type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false"';
 
   // Brain đang mở. Cùng cách chatbots.js lấy, để hai tab của cùng một trang không lệch nhau.
   function brain() { try { return (window.currentBrainPath && window.currentBrainPath()) || "brain"; } catch (e) { return "brain"; } }
@@ -3627,8 +3629,8 @@
           '<div class="cb-hint" data-st="' + esc(f.key) + '" role="status"></div>' +
           (f.options.network ? '<div class="ht-dup" data-dup="' + esc(f.key) + '" role="alert" hidden></div>' : "");
       } else {
-        var input = '<input id="' + id + '" type="' + (f.type === "password" ? "password" : "text") +
-          '" autocomplete="off" value="' + esc(initialOf(f)) + '">';
+        var input = '<input id="' + id + '" ' + (f.type === "password" ? SECRET : 'type="text" autocomplete="off"') +
+          ' value="' + esc(initialOf(f)) + '">';
         // `generate`: the value is a secret WE make (e.g. a webhook secret pasted into the provider's settings).
         o += f.generate ? '<div class="cb-row">' + input +
           '<button type="button" class="s-btn-ghost" data-gen="' + esc(f.key) + '">' + esc(window.t("ht.form_generate")) + '</button>' +
@@ -3758,7 +3760,7 @@
           var b = new Uint8Array(32);
           (window.crypto || globalThis.crypto).getRandomValues(b);
           n.value = Array.prototype.map.call(b, function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
-          n.type = "text";          // shown, so the owner can copy it into the provider's settings
+          n.dataset.secret = "shown";   // shown, so the owner can copy it into the provider's settings
           status(f.key, window.t("ht.form_generated"));
           n.oninput();
         };
@@ -3766,7 +3768,7 @@
         if (bc) bc.onclick = async function () {
           if (!n.value) { status(f.key, window.t("ht.form_nothing_to_copy")); return; }
           try { await navigator.clipboard.writeText(n.value); status(f.key, window.t("ht.form_copied")); }
-          catch (e) { n.type = "text"; if (n.select) n.select(); status(f.key, window.t("ht.form_copy_by_hand")); }
+          catch (e) { n.dataset.secret = "shown"; if (n.select) n.select(); status(f.key, window.t("ht.form_copy_by_hand")); }
         };
       }
     });
@@ -3848,7 +3850,7 @@
       '<div id="htTokenPart">' +
       '<label id="htTokenLabel"></label>' +
       '<div id="htFormTK" hidden></div>' +
-      '<div class="cb-row" id="htTokenRow"><input id="htToken" type="password" placeholder="' + esc(window.t("cb.ph_token")) + '">' +
+      '<div class="cb-row" id="htTokenRow"><input id="htToken" ' + SECRET + ' placeholder="' + esc(window.t("cb.ph_token")) + '">' +
         '<button class="s-btn-ghost" id="htCheck" type="button">' + esc(window.t("cb.kiem_tra")) + '</button></div>' +
       '<div class="cb-hint" id="htTokenNote"></div>' +
       '<div class="cb-hint ht-webhook" id="htWebhook" hidden></div>' +
@@ -4140,7 +4142,7 @@
           '<button class="s-btn-ghost" id="htXoayKhoa" type="button">' + esc(window.t("ht.khoa_xoay")) + '</button></div>' +
         '<div class="cb-hint">' + esc(window.t("ht.khoa_tran")) + '</div>' + accountSettingsHtml(k, md)
       : '<label>Token ' + esc(k.nhan) + ' ' + esc(window.t("cb.token_de_trong")) + '</label>' +
-        '<div class="cb-row"><input id="htToken" type="password" placeholder="' + esc(window.t("cb.ph_token")) + '">' +
+        '<div class="cb-row"><input id="htToken" ' + SECRET + ' placeholder="' + esc(window.t("cb.ph_token")) + '">' +
           '<button class="s-btn-ghost" id="htCheck" type="button">' + esc(window.t("cb.kiem_tra")) + '</button></div>' +
         '<div class="cb-hint" id="htTokenNote">' + (a.external_id ? esc(window.t("cb.dang_dung")) + " " + esc((a.tien_to_ten || "") + a.external_id) : "") + '</div>' +
         // Zalo OA: a dead refresh token is fixed by granting again, with the keys already saved on the account.

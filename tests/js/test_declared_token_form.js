@@ -106,8 +106,10 @@ const window = { t: (k, v) => k + (v ? ":" + JSON.stringify(v) : ""), crypto: re
                  JavisNav: { go: (p) => went.push(p) } };
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 const fd = (o) => ({ form: o });
+// Key boxes are masked text from the file's own SECRET constant (2026-12-06).
+const SECRET_DECL = (CV.match(/var SECRET = '[^']+';/) || [""])[0];
 const drawTokenForm = new Function("api", "fd", "esc", "window", "infoBtn", "infoBody", "ic",
-  SRC + "\nreturn drawTokenForm;")(api, fd, esc, window, () => "", (h) => "<div>" + h + "</div>", () => "");
+  SECRET_DECL + "\n" + SRC + "\nreturn drawTokenForm;")(api, fd, esc, window, () => "", (h) => "<div>" + h + "</div>", () => "");
 
 const FORM = { fields: [
   { key: "connection_id", type: "select", label: "WS", send: true, required: false, initial: "meta.connection_id",
@@ -183,10 +185,11 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const s3 = h3.querySelector("#htF_secret");
   check("6. generate button drawn", !!h3.querySelector('[data-gen="secret"]') && !!h3.querySelector('[data-copy="secret"]'));
   check("6. no generate button on plain fields", !h3.querySelector('[data-gen="account_id"]'));
+  check("6. masked before generating", s3.dataset.secret !== "shown");
   h3.querySelector('[data-gen="secret"]').onclick();
   const v1 = s3.value;
   check("6. 64 hex chars", /^[0-9a-f]{64}$/.test(v1), v1);
-  check("6. shown after generating", s3.type === "text");
+  check("6. shown after generating", s3.dataset.secret === "shown");
   h3.querySelector('[data-gen="secret"]').onclick();
   check("6. a new value each press", s3.value !== v1 && /^[0-9a-f]{64}$/.test(s3.value));
   h3.querySelector("#htF_account_id").value = "a"; h3.querySelector("#htF_username").value = "u";

@@ -85,6 +85,7 @@ function load(answers) {
   const ctx = {
     t: (k, v) => k + (v ? JSON.stringify(v) : ""),
     esc: (s) => String(s == null ? "" : s),
+    SECRET_ATTRS: (SRC.match(/const SECRET_ATTRS = '([^']+)'/) || [])[1],   // key boxes are masked text (2026-12-06)
     safeHref: (u) => u,
     Icons: { warn: (s) => "WARN:" + s },
     CHECK_ICON: "",
