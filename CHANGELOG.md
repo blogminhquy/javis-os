@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.704.0] - 2026-12-06
+### Cải thiện
+- **Tự học chỉ chạy khi bạn đang chat.** Không còn đồng hồ tự mở mẻ học 15 phút sau khi bạn rời đi. Bạn nhắn lại sau một lúc nghỉ thì Javis học cả cuộc trò chuyện trước, chat liền một mạch thì 2 tiếng học một lần, nói "ghi nhớ giúp" thì học ngay. Không ai nhắn thì Javis không gọi model nào để học, kể cả khi chạy cả đêm trên VPS. Áp dụng cho mọi model, không riêng Claude. Hàng chờ học được lưu xuống đĩa, nên bấm Cập nhật cũng không mất phần chưa học.
+- **Không học hội thoại của khách với chatbot.** Tự học chỉ đọc tin bạn tự nhắn; thông tin khách vẫn do hồ sơ khách hàng của chatbot lo. Nút **Học ngay** cũng không bao giờ lấy nhầm hội thoại của khách.
+
 ## [0.703.2] - 2026-12-06
 ### Sửa lỗi
 - **Ô tìm kiếm không còn bị trình duyệt tưởng là ô đăng nhập.** Trước đây Chrome (nhất là trên điện thoại) hiện bảng "Sử dụng mật khẩu đã lưu?" khi bấm vào ô tìm kiếm, và chọn Tiếp tục thì nó điền mật khẩu Javis vào cả các ô dán API key, token. Giờ ô đăng nhập của Javis nằm riêng một khung, còn ô key, token là ô che chữ thường, nên trình duyệt chỉ gợi ý mật khẩu ở đúng màn đăng nhập và đổi mật khẩu. Giao diện không đổi.
