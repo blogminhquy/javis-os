@@ -5698,6 +5698,8 @@
   "ib.make_bot": "Tạo A.I. cho kênh này",
   "ib.back_ai": "Trả lại cho A.I.",
   "ib.dr_ready": "Javis soạn sẵn câu trả lời. Sửa nếu cần rồi bấm Gửi.",
+  "ib.dr_stale": "Nháp cần xem lại. Bấm Viết lại để cập nhật.",
+  "ib.dr_previous_edit": "Phần bạn đã sửa ở bản trước",
   "ib.dr_cmd": "Javis soạn theo lệnh của bạn. Sửa nếu cần rồi bấm Gửi.",
   "ib.dr_drop": "Bỏ",
   "ib.dr_redo": "Viết lại",

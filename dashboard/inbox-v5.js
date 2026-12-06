@@ -311,12 +311,12 @@
   }
 
   // ---- the draft box (a draft the bot wrote in "drafts" mode, or the answer to the owner's "A.I. reply") -------------
-  function draftHtml(d, busy, icon) {
+  function draftHtml(d, busy, icon, reference) {
     var I = icon || noIcon, x = d || {};
     // The owner's order is not repeated over the draft (owner 2026-11-27: on a phone it pushed the draft off screen).
     // The title only says Javis followed it; the order stays in a hover tooltip.
-    var head = x.instruction ? tt("ib.dr_cmd") : tt("ib.dr_ready");
-    var tip = x.instruction ? ' title="' + esc(x.instruction) + '"' : "";
+    var head = tt(x.stale ? "ib.dr_stale" : x.instruction ? "ib.dr_cmd" : "ib.dr_ready");
+    var tip = x.instruction && !x.stale ? ' title="' + esc(x.instruction) + '"' : "";
     return '<div class="ib-draft"><div class="ib-draft-h">' + I("sparkles") + ' <span' + tip + '>' + esc(head) + '</span></div>' +
       '<textarea class="ib-draft-t" rows="3">' + esc(x.text || "") + '</textarea>' +
       // "Bot học câu này" (owner 2026-11-19): ticked by default; shown when the draft carries the owner's order, and
@@ -326,7 +326,9 @@
       '<button type="button" class="s-btn-ghost ib-dr-drop"' + (busy ? " disabled" : "") + '>' + I("x") + ' ' + esc(tt("ib.dr_drop")) + '</button>' +
       '<button type="button" class="s-btn-ghost ib-dr-redo"' + (busy ? " disabled" : "") + '>' + I(busy === "redo" ? "loader" : "rotate-cw") + ' ' +
         esc(tt(busy === "redo" ? "ib.ai_busy" : "ib.dr_redo")) + '</button>' +
-      '<button type="button" class="s-btn ib-dr-send"' + (busy ? " disabled" : "") + '>' + (busy === "send" ? I("loader", { cls: "ic-spin" }) : I("send")) + ' ' + esc(tt("ib.dr_send")) + '</button></div></div>';
+      '<button type="button" class="s-btn ib-dr-send"' + (busy || x.stale ? " disabled" : "") + '>' + (busy === "send" ? I("loader", { cls: "ic-spin" }) : I("send")) + ' ' + esc(tt("ib.dr_send")) + '</button></div>' +
+      (reference ? '<details class="ib-dr-reference"><summary>' + esc(tt("ib.dr_previous_edit")) +
+        '</summary><div>' + esc(reference) + '</div></details>' : "") + '</div>';
   }
 
   // ---- the "A.I. is writing" box, in the draft's place while the A.I. drafts (owner 2026-11-18) ----------------------

@@ -121,6 +121,7 @@
   var _aiWork = null;       // {stage, start, order, conv}
   var _aiTick = null;
   var _draftEdit = null;    // {ts, text}: the owner's edits to the waiting draft, kept across the 5-second redraws
+  var _draftReference = null;  // {id, text}: the owner's previous edit, visible for comparison after a rewrite
   var _draftLearn = null;   // {ts, on}: the owner's "Bot học câu này" tick on the waiting draft, kept the same way
   var _noteEdit = null;     // {id, text}: the note being typed in the Info panel, same reason
   var _ctEdit = null;       // {id, f: "phone" | "email", text, busy}: the phone or email being edited in the Info panel
@@ -1646,6 +1647,11 @@
                         (dau ? "limit=" + TIN_TRANG : "after=" + _msgs[_msgs.length - 1].id + "&limit=200") + (docLuon ? "&read=1" : ""));
       if (cho) await cho;
       if (_chon !== id) return;
+      var nextDraft = d.conversation && d.conversation.draft;
+      if (_draftEdit && nextDraft && _draftEdit.ts !== nextDraft.ts) {
+        _draftReference = { id: id, text: _draftEdit.text };
+        _draftEdit = null;
+      }
       _conv = d.conversation; _silence = d.bot_silence || null; _running = !!d.bot_running; _pins = d.pins || [];
       if (dau) { _msgs = d.messages || []; _conCu = !!d.has_more; }
       else {
@@ -1903,7 +1909,10 @@
         lc.onchange = function () { _draftLearn = { ts: dr.ts, on: lc.checked }; };
       }
       showLearn();
-      dt.oninput = function () { _draftEdit = { ts: dr.ts, text: dt.value }; showLearn(); };
+      dt.oninput = function () {
+        _draftEdit = dt.value === dr.text ? null : { ts: dr.ts, text: dt.value };
+        showLearn();
+      };
       if (suaDo) dt.focus();
       box.querySelector(".ib-dr-drop").onclick = function () { dropDraft(c); };
       box.querySelector(".ib-dr-redo").onclick = function () { aiReply(c, dr.instruction || "", "redo"); };
@@ -2762,6 +2771,8 @@
     try {
       var body = { mode: "draft", instruction: lenh || "", stream: "1" };
       if (priv) body.private_to = priv.cid;
+      else body.draft_ts = (c.draft && c.draft.ts) || 0;
+      if (kind === "redo") body.reuse_instruction = "1";
       var r = await fetch("/conversations/" + c.id + "/ai-reply", { method: "POST", body: fd(body) });
       var res = await readAiStream(r, function (ev) {
         if (ev.type === "stage" && _aiWork && ev.stage) { _aiWork.stage = String(ev.stage); paintAiWork(); }
@@ -2780,7 +2791,6 @@
         if (same && privOn(c) && _conv && _conv.id === c.id) { ta.value = String(d.text || ""); ta.focus(); }
         else if (kind === "ask") _boxText[boxAt] = String(d.text || "");
       } else {
-        _draftEdit = null;
         // The order typed in the box was used: clear THAT box, never the one the owner switched to meanwhile.
         if (same) ta.value = "";
         else if (kind === "ask") delete _boxText[boxAt];
@@ -2845,14 +2855,15 @@
   async function sendDraft(c) {
     var t = _host && _host.querySelector(".ht-thread .ib-draft-t");
     var txt = t ? t.value.trim() : "";
-    if (!txt || _aiBusy) return;
+    if (!txt || _aiBusy || !c.draft || c.draft.stale) return;
     var lc = _host.querySelector(".ht-thread .ib-dr-learn-c"), ll = _host.querySelector(".ht-thread .ib-dr-learn");
     var learn = lc && ll && !ll.hidden && lc.checked ? "1" : "0";
     _aiBusy = "send";
     veThread();
     try {
-      var r = await api("/conversations/" + c.id + "/draft", { method: "POST", body: fd({ action: "send", text: txt, learn: learn }) });
-      _draftEdit = null; _draftLearn = null; _actNote = null;
+      var r = await api("/conversations/" + c.id + "/draft", { method: "POST",
+        body: fd({ action: "send", text: txt, learn: learn, draft_ts: c.draft.ts || 0 }) });
+      if (_chon === c.id) { _draftEdit = null; _draftReference = null; _draftLearn = null; _actNote = null; }
       if (r && r.learned) toast(window.t("ib.t_learned"));
     } catch (e) { _actNote = { text: window.t("ht.act_fail", { err: e.message }), err: true }; }
     _aiBusy = "";
@@ -2864,9 +2875,10 @@
   async function dropDraft(c) {
     if (_aiBusy) return;
     var order = String(((c && c.draft) || {}).instruction || "").trim();
-    try { await api("/conversations/" + c.id + "/draft", { method: "POST", body: fd({ action: "discard" }) }); }
+    try { await api("/conversations/" + c.id + "/draft", { method: "POST",
+      body: fd({ action: "discard", draft_ts: (c.draft && c.draft.ts) || 0 }) }); }
     catch (e) { setNote(window.t("ht.act_fail", { err: e.message }), true); return; }
-    _draftEdit = null;
+    if (_chon === c.id) { _draftEdit = null; _draftReference = null; }
     var ta = order && replyBox();
     if (ta && !ta.value.trim()) {
       ta.value = order;
@@ -3097,6 +3109,7 @@
     var ph = ten ? t(laBot ? "ib.cin_ph_as_ai" : "ib.cin_ph_as", { ten: ten }) :
       t(laBot ? "ib.cin_ph_ai" : cham ? "ib.cin_ph_touch" : "ht.gui_ph");
     var busy = _aiBusy === "redo" || _aiBusy === "send" ? _aiBusy : "";
+    var reference = _draftReference && _draftReference.id === c.id ? _draftReference.text : "";
     // While the A.I. writes for THIS chat, the live "A.I. is writing" box stands where the draft lands (a Rewrite
     // replaces the old draft with it: the new one takes its place anyway).
     var writing = (_aiBusy === "ask" || _aiBusy === "redo") && _aiWork && _aiWork.conv === c.id;
@@ -3109,7 +3122,7 @@
     return '<div class="ht-compose' + (draft || writing ? " has-draft" : "") + '">' + noteHtml() +
       (priv ? "" : cmtTargetHtml(c, rep)) +
       '<div class="ib-cbox">' +
-      (writing && V ? V.workingHtml(aiWorkView(), ic) : draft && V ? V.draftHtml(draft, busy || (_aiBusy ? "x" : ""), ic) : "") +
+      (writing && V ? V.workingHtml(aiWorkView(), ic) : draft && V ? V.draftHtml(draft, busy || (_aiBusy ? "x" : ""), ic, reference) : "") +
       filesHtml(c) +
       '<div class="ib-cin">' +
         '<textarea rows="1" placeholder="' + esc(ph) + '" aria-label="' + esc(t("ib.cin_aria")) + '" data-box="' + esc(boxKeyOf(c)) + '"></textarea>' +

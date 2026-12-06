@@ -197,6 +197,9 @@
   font-size: 16px; }
 .ib-draft-a { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .ib-draft-a button { font-size: 16px; display: inline-flex; align-items: center; gap: 6px; }
+.ib-dr-reference { margin-block-start: 8px; color: var(--text); }
+.ib-dr-reference summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
+.ib-dr-reference div { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ib-dr-learn { margin-right: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 16px; color: var(--ib-ai-ink);
   cursor: pointer; min-height: 44px; }
 .ib-dr-learn[hidden] { display: none; }

@@ -129,6 +129,17 @@ check("every change from the chat or Info shows a toast; Undo where it can be pu
   /ib\.undo/.test(CV) && /setTimeout\(function \(\) \{ if \(t\.parentNode\) t\.parentNode\.removeChild\(t\); \}, 6000\)/.test(CV));
 check("CANARY: no robot icon in the inbox (owner)", !/ic\("bot"\)/.test(CV) && !/I\("bot"\)/.test(V5SRC));
 
+// ---- Draft review ----
+const freshDraft = V.draftHtml({ text: "New reply" }, "", I);
+check("fresh draft can be sent", /class="s-btn ib-dr-send">/.test(freshDraft));
+const staleDraft = V.draftHtml({ text: "Old reply", stale: true }, "", I, "Edited <old>");
+check("stale draft explains how to review and disables only Send",
+  staleDraft.includes("ib.dr_stale") && /ib-dr-send" disabled>/.test(staleDraft) &&
+  /ib-dr-redo">/.test(staleDraft) && /ib-dr-drop">/.test(staleDraft));
+check("a previous edit is preserved as escaped reference text outside the editable draft",
+  /<details class="ib-dr-reference">.*Edited &lt;old&gt;/.test(staleDraft) &&
+  /<textarea[^>]*>Old reply<\/textarea>/.test(staleDraft));
+
 // ---- 5. CSS ----
 check("CSS: Info is a third column on wide screens and slides over the chat below 1200px, inside the page box",
   /\.ht-info \{ width: 320px; flex: none;/.test(CSS) && /@media \(max-width: 1200px\) \{\s*\.ib-v5 \.ht-info \{ position: absolute;/.test(CSS));

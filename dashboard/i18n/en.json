@@ -5698,6 +5698,8 @@
   "ib.make_bot": "Create an AI for this channel",
   "ib.back_ai": "Hand back to the AI",
   "ib.dr_ready": "Javis drafted a reply. Edit it if needed, then press Send.",
+  "ib.dr_stale": "This draft needs review. Select Rewrite to update it.",
+  "ib.dr_previous_edit": "Your edits to the previous draft",
   "ib.dr_cmd": "Javis drafted from your instruction. Edit it if needed, then press Send.",
   "ib.dr_drop": "Discard",
   "ib.dr_redo": "Rewrite",
