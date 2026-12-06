@@ -183,8 +183,8 @@ check("plan accounts reorder by drag and by Move up / Move down in the sheet", /
   && /saveAcc\(pid, MO\.move\(items\(pid\), idx\(\), idx\(\) - 1\)\)/.test(B));
 check("cancel stops a sign-in that never finished", /\/plan-accounts\/login-cancel/.test(B));
 const warn = (VI["models.pacct_warn"] || "") + " " + (VI["models.pacct_warn2"] || "");
-check("the warning is gentle: a risk, no reported case, tell the developer",
-  /nguy cơ/.test(warn) && /chưa ghi nhận/.test(warn) && /nhà phát triển/.test(warn));
+check("the warning is calm and current: a risk, a real case, tell the developer",
+  /nguy cơ/.test(warn) && /đã có người dùng Javis/.test(warn) && /nhà phát triển/.test(warn));
 
 // ---- 3. loading and words ----
 check("models-order.js loads before console.js",

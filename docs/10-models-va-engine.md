@@ -318,7 +318,7 @@ Thẻ của ba nhà chạy bằng gói **ChatGPT (Codex)**, **Grok Build** và *
 **Thêm tài khoản.** Khi thẻ đã đăng nhập và nằm trong Thứ tự dùng, dưới phần đăng nhập có nút **＋ Thêm tài khoản**:
 
 1. Bấm **＋ Thêm tài khoản** và gõ tên cho tài khoản (ví dụ "Gói Pro 2" hay "Gói Max 200").
-2. Đọc dòng cảnh báo nhẹ: "Nhiều tài khoản cho một gói có nguy cơ bị khoá, dù Javis chưa ghi nhận ca nào. Nếu gặp, hãy báo cho nhà phát triển qua mục Issues trên GitHub của Javis."
+2. Đọc dòng cảnh báo nhẹ: "Nhiều tài khoản cho một gói có nguy cơ bị khoá, đã có người dùng Javis bị khoá vì chạy nền. Nếu gặp, hãy gửi kháng nghị trên claude.ai và báo nhà phát triển qua Issues trên GitHub của Javis."
 3. Bấm **Lấy link đăng nhập**, mở link trên máy nào cũng được, rồi đăng nhập đúng tài khoản cần thêm.
    - **ChatGPT** và **Grok Build**: thẻ hiện link kèm một mã. Đăng nhập xong là tự hoàn tất: trang kiểm tra mỗi 3 giây, chờ tối đa 15 phút.
    - **Claude Code**: thẻ hiện link. Đăng nhập xong, dán mã hiện ra vào ô trên thẻ rồi bấm **Xác nhận**. Từ 22/11/2026 tài khoản phụ cũng nhận **token dài hạn** như tài khoản 1 (Javis chạy `claude setup-token` cho riêng tài khoản đó), nên không bị đăng xuất giữa chừng. Token lưu mã hoá trong thư mục của tài khoản; Gỡ tài khoản là xoá luôn token. Tài khoản phụ đăng nhập kiểu cũ vẫn chạy tới khi phiên hết hạn; bấm **Đăng nhập lại** là chuyển sang token. Trên **Windows** (từ 30/11/2026) tài khoản phụ đăng nhập claude.ai đầy đủ vào thư mục riêng của nó (`claude auth login`), vì Windows không tự chạy được `setup-token`.

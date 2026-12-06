@@ -50,14 +50,14 @@ _TOKEN_PREFIX = "sk-ant-oat01-"
 
 # Nguyên văn dán ở trang Models và trả kèm khi đặt việc nền chạy bằng gói subscription.
 # Đừng rút gọn: người đọc cần đủ ba thứ - phạm vi gói, cái gì có thể làm mình giống bot, và lối ra.
-# 0.352.0 (chủ repo): giọng nhẹ nhàng, nói đúng mức rủi ro. Có nguy cơ, nhưng Javis chưa ghi nhận
-# trường hợp nào bị khoá; gặp thì báo nhà phát triển để mọi người cùng biết.
+# 0.352.0: calm tone, the risk stated at its real size. 2026-12-06: a Javis user reported a locked account after
+# leaving Javis running on a VPS on the plan, so the text no longer says no case is known; same calm tone.
 CANH_BAO_SUBSCRIPTION = (
     "Gói Claude Pro/Ultra được Anthropic tính cho việc dùng cá nhân thông thường của Claude Code. "
     "Chạy nền liên tục (loop, nhắc hẹn, việc Kanban, chatbot), chạy trên VPS, hoặc nhiều người "
-    "dùng chung một tài khoản nằm ngoài phạm vi đó nên có nguy cơ bị khoá tài khoản, dù tới nay "
-    "Javis chưa ghi nhận trường hợp nào. Nếu bạn gặp, hãy báo cho nhà phát triển qua mục Issues "
-    "trên GitHub của Javis. Muốn chạy nền yên tâm hơn thì đổi sang API key ở trang Models, hoặc "
+    "dùng chung một tài khoản nằm ngoài phạm vi đó nên có nguy cơ bị khoá tài khoản, và đã có "
+    "người dùng Javis bị khoá khi để Javis chạy nền trên VPS bằng gói. Nếu bạn gặp, hãy gửi kháng nghị "
+    "trên claude.ai và báo cho nhà phát triển qua mục Issues trên GitHub của Javis. Muốn chạy nền yên tâm hơn thì đổi sang API key ở trang Models, hoặc "
     "trỏ 'model việc nền' sang một provider khác."
 )
 
@@ -65,16 +65,16 @@ CANH_BAO_SUBSCRIPTION_EN = (
     "Anthropic counts a Claude Pro/Ultra plan for ordinary personal use of Claude Code. "
     "Continuous background runs (loops, reminders, Kanban work, chatbots), running on a VPS, "
     "or several people sharing one account fall outside that, so there is a risk of the account "
-    "being locked, although Javis has no reported case so far. If it happens to you, please tell "
-    "the developer through Issues on Javis's GitHub. For more peace of mind, switch to an API key "
+    "being locked, and a Javis user has been locked after leaving background work running on a VPS "
+    "on the plan. If it happens to you, appeal on claude.ai and please tell the developer through Issues on Javis's GitHub. For more peace of mind, switch to an API key "
     "on the Models page, or point the 'background model' at another provider."
 )
 
 # Câu ngắn cho chỗ chật (badge, tooltip, dòng trạng thái).
-CANH_BAO_NGAN = ("Chạy nền bằng gói subscription có nguy cơ bị khoá tài khoản, dù Javis chưa ghi nhận "
-                 "trường hợp nào. Dùng API key cho việc nền là yên tâm nhất.")
+CANH_BAO_NGAN = ("Chạy nền bằng gói subscription có nguy cơ bị khoá tài khoản, và đã có người dùng Javis "
+                 "bị khoá. Dùng API key cho việc nền là yên tâm nhất.")
 CANH_BAO_NGAN_EN = ("Running background work on a subscription plan carries a risk of the account being "
-                    "locked, though Javis has no reported case so far. An API key is the safest choice.")
+                    "locked, and a Javis user has been locked. An API key is the safest choice.")
 
 
 def che_do(settings: dict = None) -> str:
