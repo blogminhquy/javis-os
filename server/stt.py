@@ -473,10 +473,9 @@ async def _as_mp3(data: bytes, ten_file: str) -> bytes:
     keeps its index at the end, which ffmpeg cannot read from a pipe."""
     import asyncio
     import os
-    import shutil
     import tempfile
     import winproc
-    if not shutil.which("ffmpeg"):
+    if not winproc.which_cached("ffmpeg"):   # cached: this runs on the event loop
         return b""
     ext = os.path.splitext(str(ten_file or ""))[1][:8] or ".bin"
     with tempfile.TemporaryDirectory(prefix="javis-stt-") as d:

@@ -88,6 +88,61 @@ def kill_tree(pid: int) -> bool:
     return False
 
 
+_WHICH_CACHE: dict = {}
+_WHICH_HIT_TTL = 300.0
+_WHICH_MISS_TTL = 30.0
+
+
+def which_cached(name: str):
+    """`shutil.which(name)`, remembered for 5 minutes (a miss for 30 seconds).
+
+    For async code that needs a tool path (curl, ffmpeg, a script runner): one `which` stats every PATH
+    folder times every PATHEXT suffix, and on a thrashing machine that stalled the event loop for over a
+    minute (2026-12-06). A remembered path is dropped once the file is gone."""
+    import shutil
+    import time
+    now = time.monotonic()
+    key = (name, os.environ.get("PATH", ""))
+    hit = _WHICH_CACHE.get(key)
+    if hit is not None:
+        ts, path = hit
+        if path is None and now - ts < _WHICH_MISS_TTL:
+            return None
+        if path is not None and now - ts < _WHICH_HIT_TTL and os.path.isfile(path):
+            return path
+    path = shutil.which(name)
+    _WHICH_CACHE[key] = (now, path)
+    return path
+
+
+def run_capture(args, timeout: float, grace: float = 5.0):
+    """Run a short probe (`cli --help`, `cli --version`) and return (returncode, stdout + stderr).
+
+    A plain run-with-timeout does not bound the wait on Windows: on timeout it kills only the
+    launcher, then joins the pipe reader threads, and a grandchild that inherited the pipes (npm's
+    `claude.cmd` runs node under cmd.exe) keeps them open. On 2026-12-06 that turned a 20 s timeout
+    into a 61 s freeze. Here a timeout kills the WHOLE tree (`kill_tree`), then waits `grace` seconds
+    at most for the pipes. returncode is None on a timeout; the text is whatever came out. Raises
+    OSError when the binary cannot start, like `subprocess.run`."""
+    kw = {} if os.name == "nt" else {"start_new_session": True}   # its own group, so kill_tree can reach it
+    p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, encoding="utf-8", errors="replace", creationflags=no_window(), **kw)
+    try:
+        out, err = p.communicate(timeout=timeout)
+        return p.returncode, (out or "") + (err or "")
+    except subprocess.TimeoutExpired:
+        if not kill_tree(p.pid):
+            try:
+                p.kill()
+            except Exception:
+                pass
+        try:
+            out, err = p.communicate(timeout=grace)
+        except Exception:
+            out, err = "", ""   # something still holds the pipes: give up on them, never wait longer
+        return None, (out or "") + (err or "")
+
+
 # ---- Job object: a child that dies with this process (Windows) ----
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 _JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x0800

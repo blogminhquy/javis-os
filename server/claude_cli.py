@@ -300,13 +300,62 @@ def _binary_da_nho(ten: str) -> Optional[str]:
     return p
 
 
-def tim_binary(ten: str) -> Optional[str]:
-    """`shutil.which` nhưng soi thêm thư mục cài quen thuộc, và nhớ chỗ đã từng thấy."""
+# In-memory answers of `tim_binary`, keyed by (name, PATH, home).
+#
+# Why: `shutil.which` stats every PATH folder times every PATHEXT suffix, twice (real PATH, then the
+# widened one), so a lookup is hundreds of filesystem calls. `_providers_view` asks for several binaries
+# on hot paths (every GET /settings, every background turn's engine swap), all on the event loop. On
+# 2026-12-06 a machine thrashing under memory pressure stalled one such lookup of `grok` for 92.9 s
+# and the whole server froze with it. A found path is kept 5 minutes and dropped as soon as the file is
+# gone; a miss is kept 30 seconds, so a binary installed meanwhile shows up on the next Re-check.
+_BIN_CACHE: dict = {}
+_BIN_CACHE_HIT_TTL = 300.0
+_BIN_CACHE_MISS_TTL = 30.0
+_BIN_CACHE_LOCK = threading.Lock()
+
+
+def forget_binaries() -> None:
+    """Drop every cached binary lookup (after an install, or from a test)."""
+    with _BIN_CACHE_LOCK:
+        _BIN_CACHE.clear()
+
+
+def _find_binary_uncached(ten: str) -> Optional[str]:
     p = shutil.which(ten) or shutil.which(ten, path=_duong_dan_tim_binary())
     if p:
         _nho_binary(ten, p)
         return p
     return _binary_da_nho(ten)
+
+
+def tim_binary(ten: str) -> Optional[str]:
+    """`shutil.which` nhưng soi thêm thư mục cài quen thuộc, và nhớ chỗ đã từng thấy.
+
+    Answers are cached in memory (see `_BIN_CACHE`): a hit for 5 minutes while the file still exists,
+    a miss for 30 seconds."""
+    try:
+        home = str(_home_dir())
+    except Exception:
+        home = ""
+    key = (ten, os.environ.get("PATH", ""), home)
+    now = time.monotonic()
+    with _BIN_CACHE_LOCK:
+        hit = _BIN_CACHE.get(key)
+    if hit is not None:
+        ts, path = hit
+        if path is None:
+            if now - ts < _BIN_CACHE_MISS_TTL:
+                return None
+        elif now - ts < _BIN_CACHE_HIT_TTL:
+            try:
+                if os.path.isfile(path):
+                    return path
+            except Exception:
+                pass
+    path = _find_binary_uncached(ten)
+    with _BIN_CACHE_LOCK:
+        _BIN_CACHE[key] = (time.monotonic(), path)
+    return path
 
 
 def _sdk_bundled_claude() -> Optional[str]:
@@ -420,9 +469,27 @@ def use_native_claude_for_sdk() -> None:
         print(f"[claude] the SDK refuses batch scripts, using {want} instead of {base}", file=sys.stderr)
 
 
+_NATIVE_EXE_CACHE: dict = {}
+
+
 def find_claude_cli() -> Optional[str]:
-    """Find the claude CLI. On Windows a native claude.exe wins over npm's claude.cmd shim."""
-    return native_claude_exe(_find_claude_cli_raw())
+    """Find the claude CLI. On Windows a native claude.exe wins over npm's claude.cmd shim.
+
+    The shim-to-exe step (two more `shutil.which` scans) is cached like `tim_binary`, for the same reason."""
+    raw = _find_claude_cli_raw()
+    if not raw or not _is_windows() or not is_batch_script(raw):
+        return native_claude_exe(raw)
+    now = time.monotonic()
+    hit = _NATIVE_EXE_CACHE.get(raw)
+    if hit and now - hit[0] < _BIN_CACHE_HIT_TTL:
+        try:
+            if os.path.isfile(hit[1]):
+                return hit[1]
+        except Exception:
+            pass
+    exe = native_claude_exe(raw)
+    _NATIVE_EXE_CACHE[raw] = (now, exe)
+    return exe
 
 
 def _find_claude_cli_raw() -> Optional[str]:
@@ -796,28 +863,75 @@ def list_models() -> Optional[list]:
 _CO_CACHE = {"sig": None, "help": ""}
 
 
-def _help_text() -> str:
-    """`claude --help`, nhớ theo (đường dẫn, cỡ file, mtime) nên cập nhật CLI là dò lại."""
+_HELP_TIMEOUT = 20.0
+_HELP_WARMING = {"thread": None}
+_HELP_LOCK = threading.Lock()
+
+
+def _on_event_loop() -> bool:
+    """True when the caller runs on a thread with a running asyncio loop (the server's loop)."""
+    try:
+        asyncio.get_running_loop()
+        return True
+    except RuntimeError:
+        return False
+
+
+def _help_sig():
     cli = find_claude_cli()
     if not cli:
-        return ""
+        return None
     try:
         st = Path(cli).stat()
-        sig = (cli, st.st_size, st.st_mtime_ns)
+        return (cli, st.st_size, st.st_mtime_ns)
     except OSError:
-        sig = (cli, 0, 0)
-    if _CO_CACHE["sig"] == sig:
-        return _CO_CACHE["help"]
-    txt = ""
+        return (cli, 0, 0)
+
+
+def _probe_help(sig) -> str:
+    """Run `claude --help` (bounded, whole tree killed on timeout) and cache it under `sig`."""
+    import winproc
     try:
-        r = subprocess.run([cli, "--help"], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=20, creationflags=_no_window(),
-                           stdin=subprocess.DEVNULL)
-        txt = (r.stdout or "") + (r.stderr or "")
+        _rc, txt = winproc.run_capture([sig[0], "--help"], timeout=_HELP_TIMEOUT)
     except Exception:
         txt = ""
     _CO_CACHE.update(sig=sig, help=txt)
     return txt
+
+
+def warm_help() -> None:
+    """Fill the `--help` cache now. Blocking: call it from a worker thread (server start-up does)."""
+    sig = _help_sig()
+    if sig and _CO_CACHE["sig"] != sig:
+        _probe_help(sig)
+
+
+def _warm_help_in_background() -> None:
+    with _HELP_LOCK:
+        t = _HELP_WARMING["thread"]
+        if t is not None and t.is_alive():
+            return
+        t = threading.Thread(target=warm_help, name="claude-help-warm", daemon=True)
+        _HELP_WARMING["thread"] = t
+        t.start()
+
+
+def _help_text() -> str:
+    """`claude --help`, nhớ theo (đường dẫn, cỡ file, mtime) nên cập nhật CLI là dò lại.
+
+    Never runs the probe on the event loop: `co_co` is asked from turn code (`main._cli_do_sau`), and on
+    2026-12-06 a cold cache there froze the server for 61 s. On the loop with a cold cache it starts the
+    probe in a thread and answers "" now (the flag is not passed, the old-CLI fallback is used); the
+    server warms the cache at start-up so a turn normally never sees it cold."""
+    sig = _help_sig()
+    if not sig:
+        return ""
+    if _CO_CACHE["sig"] == sig:
+        return _CO_CACHE["help"]
+    if _on_event_loop():
+        _warm_help_in_background()
+        return ""
+    return _probe_help(sig)
 
 
 def co_co(co: str) -> bool:

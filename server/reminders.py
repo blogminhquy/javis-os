@@ -44,7 +44,6 @@ import json
 import kept
 import os
 import re
-import shutil
 import sys
 import winproc         # lệnh con câm lặng trên Windows
 import time
@@ -1263,8 +1262,9 @@ class RemindersFeature:
             return "", str(e), -1
         runner = list(_SCRIPT_RUNNERS.get(rp.suffix.lower(), []))
         if runner:
-            exe = shutil.which(runner[0]) or runner[0]
-            if not (shutil.which(runner[0]) or Path(runner[0]).exists()):
+            found = winproc.which_cached(runner[0])   # cached: this runs on the event loop
+            exe = found or runner[0]
+            if not (found or Path(runner[0]).exists()):
                 return "", localefmt.chu(f"thiếu trình chạy '{runner[0]}' cho {rp.suffix}",
                                          f"missing runner '{runner[0]}' for {rp.suffix}"), -1
             argv = [exe] + runner[1:] + [str(rp)]
