@@ -25650,8 +25650,8 @@ async def _chat_socket(ws):
                         giu_ban_chep=bool(_voice_uid), user_mid=_user_mid)
                     task = asyncio.create_task(voice_turn_protocol.run(_voice_coro, store, conv_sid, _voice_uid) if _voice_uid else _voice_coro)
                 else:
-                    # `effort`: a level for this one message (Javis Gate, chat_bridge.gui), never saved. _do_turn ignores
-                    # anything off the ladder.
+                    # `effort`: a level for this one message, never saved. _do_turn ignores anything off the ladder. Javis
+                    # Gate sent it until 06/12/2026; it now pins the chat's effort instead (_gate_pin_effort).
                     _voice_coro = run_turn(
                         conv_sid, user_message, brain, turn_tag, runtime_trace, has_attachments,
                         goc_chat=_goc, user_mid=_user_mid, effort=str(payload.get("effort") or ""))
@@ -25717,9 +25717,19 @@ def _gate_chat_model(sid: str) -> dict:
     pinned = bool(_core_pin(mcfg)) if javis_core.is_core_channel(row.get("channel")) \
         else bool(str(row.get("pinned_provider") or "").strip())
     return {"provider": v["selected_provider"], "model": v["selected_model"], "name": v["selected_name"],
-            "pinned": pinned, "effort": effort,
+            "pinned": pinned, "effort": effort, "effort_pinned": bool(str(row.get("pinned_reasoning") or "").strip()),
             "runs_on": {"provider": v["provider"], "model": v["model"], "name": v["name"]} if v.get("fallback") else None,
             "note": v.get("content") or ""}
+
+
+async def _gate_pin_effort(sid: str, level: str) -> dict:
+    """Javis Gate: pin one chat's effort, what the chat's Effort chip does ("" = follow its settings again). Only that
+    chat: an assistant's own level and the cards' settings stay (the outside AI picks for the chat it writes in)."""
+    lv = (level or "").strip()
+    if lv and lv not in engine.REASONING_LEVELS:
+        return {"ok": False, "error": "invalid effort"}
+    ok = await asyncio.to_thread(get_store().set_pinned_reasoning, sid, lv)
+    return {"ok": True, "pinned_reasoning": lv or None} if ok else {"ok": False, "error": "conversation not found"}
 
 
 async def _gate_bao(sid: str, brain: str, body: str, label: str, dedup: str) -> bool:
@@ -25739,6 +25749,7 @@ def _gate_base_url() -> str:
 
 chat_bridge.gan(lambda ws: _chat_socket(ws), lambda: _CHAT_RUNTIME, _gate_luu_luot,
                 models=_gate_models, model_cua=_gate_chat_model, bao=_gate_bao, base_url=_gate_base_url,
+                pin_effort=_gate_pin_effort,
                 # `_pin_chat_model` sits with the /sessions routes further down: looked up when called.
                 ghim=lambda sid, prov, model: _pin_chat_model(sid, prov, model))
 

@@ -36,9 +36,12 @@ sẵn của Javis khi AI đưa `id`.
 Model, effort và báo khi xong (owner, 14/11/2026)
 -------------------------------------------------
 1. "ChatGPT gửi lệnh cho Javis thì đổi được model và effort ngay trong câu lệnh." `javis_chat_send` nhận `model`
-   (ghim cho hội thoại đó, y như chủ chọn trên thanh model của khung chat, nên chip thấy và chủ đổi lại được) và
-   `effort` (CHỈ cho tin này, không ghi gì vào cài đặt: effort của khung chat là của cả thẻ model, ChatGPT đổi nó là
-   đổi luôn mọi hội thoại khác). `javis_chat_models` liệt kê model của các thẻ đã kết nối và thang effort.
+   và `effort`, cả hai GHIM cho hội thoại đó, y như chủ chọn trên thanh model và chip Effort của khung chat: chip thấy,
+   các tin sau giữ nguyên, chủ đổi lại được, và `default` trả hội thoại về theo cài đặt. `javis_chat_models` liệt kê
+   model của các thẻ đã kết nối, thang effort, và model + effort hội thoại đang dùng.
+   Effort từng chỉ tính cho một tin, vì effort của khung chat khi đó là của cả thẻ model. Từ 25/11/2026 mỗi khung chat
+   có effort riêng (`pinned_reasoning`), nên lý do đó hết; còn giữ "một tin" thì chip vẫn hiện mức cũ và ChatGPT hỏi
+   lại cũng thấy mức cũ, nên người dùng báo đổi effort không ăn (06/12/2026).
 2. "Việc lâu thì ChatGPT không đợi được, Javis xong thì báo để nó đọc." ChatGPT và Claude KHÔNG cho máy ngoài đánh
    thức một cuộc chat (11/2026 chưa có đường chính thức nào), nên làm phần làm được:
    - mỗi tin gửi qua Gate vào một sổ nhỏ (`SO_VIEC`); AI bên ngoài đọc được câu trả lời là đánh dấu đã đọc;
@@ -85,6 +88,7 @@ ADVISED_WAIT_S = 1200
 # Tên effort hay gặp ngoài thang của Javis: "max" của Claude Code/Codex là nấc "ultra" của Javis.
 _EFFORT_KHAC = {"max": "ultra", "maximum": "ultra", "none": "off", "minimal": "low", "med": "medium"}
 _THEO_CHINH = {"default", "main", "auto", "mac dinh", "theo mac dinh"}
+FOLLOW_SETTINGS = "default"     # effort: drop the chat's pin, back to its setting (the assistant's, Core's or the card's)
 
 # main gắn vào lúc nạp (`gan`). Lấy LƯỜI qua hàm vì test thay `main._CHAT_RUNTIME` sau khi nạp.
 _HOST: Dict[str, Callable] = {}
@@ -92,19 +96,22 @@ _HOST: Dict[str, Callable] = {}
 
 def gan(chay_socket: Callable, runtime: Callable, luu_luot: Optional[Callable] = None, *,
         models: Optional[Callable] = None, ghim: Optional[Callable] = None, model_cua: Optional[Callable] = None,
-        bao: Optional[Callable] = None, base_url: Optional[Callable] = None) -> None:
+        bao: Optional[Callable] = None, base_url: Optional[Callable] = None,
+        pin_effort: Optional[Callable] = None) -> None:
     """main gọi một lần: `chay_socket(ws)` là vòng nhận tin của khung chat, `runtime()` trả `_CHAT_RUNTIME`,
     `luu_luot(sid, brain, tin_chu, tra_loi)` (async) lưu một lượt đã có sẵn câu trả lời qua đúng đường lưu lượt
     chat (Lịch sử, nhật ký, tự học) và trả mã tin của câu trả lời.
 
     `models()` liệt kê model của các thẻ đã kết nối, `ghim(sid, provider, model)` (async) ghim model cho một hội
-    thoại như thanh model của khung chat, `model_cua(sid)` nói hội thoại đó chạy model và effort nào, `bao(sid, brain,
-    chu, nhan, dedup)` (async) để một mẩu vào chuông (đẩy về điện thoại)."""
+    thoại như thanh model của khung chat, `pin_effort(sid, level)` (async) ghim effort như chip Effort của khung chat
+    ("" = theo lại cài đặt), `model_cua(sid)` nói hội thoại đó chạy model và effort nào, `bao(sid, brain, chu, nhan,
+    dedup)` (async) để một mẩu vào chuông (đẩy về điện thoại)."""
     _HOST["chay"] = chay_socket
     _HOST["runtime"] = runtime
     if luu_luot is not None:
         _HOST["luu"] = luu_luot
-    for ten, fn in (("models", models), ("ghim", ghim), ("model_cua", model_cua), ("bao", bao), ("base_url", base_url)):
+    for ten, fn in (("models", models), ("ghim", ghim), ("model_cua", model_cua), ("bao", bao), ("base_url", base_url),
+                    ("pin_effort", pin_effort)):
         if fn is not None:
             _HOST[ten] = fn
 
@@ -220,11 +227,13 @@ def muc_effort() -> tuple:
 
 
 def chuan_effort(v: Any) -> Optional[str]:
-    """"" = không đổi, một nấc của thang Javis, hoặc None khi không nhận ra. Nhận cả tên nấc của nhà khác ("max") và
-    vài chữ tiếng Việt ("cao"), vì AI bên ngoài chép lời chủ."""
+    """"" = không đổi, một nấc của thang Javis, `FOLLOW_SETTINGS` (bỏ ghim, theo lại cài đặt), hoặc None khi không nhận
+    ra. Nhận cả tên nấc của nhà khác ("max") và vài chữ tiếng Việt ("cao"), vì AI bên ngoài chép lời chủ."""
     e = _gap(v)
     if not e:
         return ""
+    if e in _THEO_CHINH:
+        return FOLLOW_SETTINGS
     e = _EFFORT_KHAC.get(e, e)
     e = {"tat": "off", "thap": "low", "vua": "medium", "trung binh": "medium", "cao": "high", "rat cao": "xhigh",
          "toi da": "ultra"}.get(e, e)
@@ -293,8 +302,9 @@ def ds_model(sid: str = "", q: str = "") -> dict:
     out = {"ok": True, "providers": the, "main": d.get("main") or {}, "efforts": list(muc_effort()),
            "how": ("Pass model to javis_chat_send as '<provider>/<model id>', a model id only one card has, a provider "
                    "for its default model, or 'default' to follow Javis's main model. The model stays pinned on that "
-                   "conversation, as if the owner picked it in the chat's model bar. effort counts for that one "
-                   "message only; 'ultra' is the engine's maximum.")}
+                   "conversation, as if the owner picked it in the chat's model bar. effort stays pinned on that "
+                   "conversation the same way, as the chat's Effort chip does; 'ultra' is the engine's maximum, "
+                   "'default' follows the chat's settings again.")}
     if sid:
         row = _store().get_session(str(sid)) or {}
         if not row or not doc_duoc(row.get("channel")):
@@ -660,8 +670,8 @@ async def gui(sid: str, text: str, nguon: str, model: Any = None, effort: Any = 
     """Đưa một tin vào hội thoại như chủ gõ. Phiên đang trả lời thì tin thành tin GÕ THÊM (lượt đang
     chạy đọc nó, hoặc nó chạy ngay sau lượt đó), y như chủ gõ thêm trong lúc Javis đang làm.
 
-    `model`: ghim cho hội thoại (như thanh model của khung chat). `effort`: chỉ cho tin này. Cả hai chỉ đổi được
-    giữa hai lượt: lượt đang chạy đã chọn model và effort từ lúc bắt đầu.
+    `model`, `effort`: ghim cho hội thoại (như thanh model và chip Effort của khung chat). Cả hai chỉ đổi được giữa hai
+    lượt: lượt đang chạy đã chọn model và effort từ lúc bắt đầu.
 
     `brain` (#1726): the brain the AI means. The conversation fixes the brain, so a conversation of another brain is
     refused instead of written into. The result names the conversation's brain.
@@ -709,7 +719,7 @@ async def _send(st, row: dict, text: str, nguon: str, model: Any, effort: Any, b
         return {"ok": False, "error": f"message is too long ({len(text)} > {MAX_TIN} characters)"}
     eff = chuan_effort(effort)
     if eff is None:
-        return {"ok": False, "error": f"effort must be one of: {', '.join(muc_effort())}"}
+        return {"ok": False, "error": f"effort must be one of: {', '.join(muc_effort() + (FOLLOW_SETTINGS,))}"}
     doi_model = model is not None and str(model).strip() != ""
     noi_dung = khoi(nguon) + text
     truoc = _ma_cuoi(st, row["id"])
@@ -727,12 +737,22 @@ async def _send(st, row: dict, text: str, nguon: str, model: Any, effort: Any, b
         da_ghim = await _HOST["ghim"](row["id"], chon["provider"], chon["model"])
         if not (da_ghim or {}).get("ok"):
             return {"ok": False, "error": "could not set the model: " + str((da_ghim or {}).get("error") or "failed")}
+    if eff:
+        # Pinned before the turn starts and before the open tab hears of the message (`external_message` reloads the
+        # chat's pins), so the turn runs on it and the chip shows it.
+        if "pin_effort" not in _HOST:
+            return {"ok": False, "error": "changing the effort is not available on this Javis"}
+        da_ghim = await _HOST["pin_effort"](row["id"], "" if eff == FOLLOW_SETTINGS else eff)
+        if not (da_ghim or {}).get("ok"):
+            return {"ok": False, "error": "could not set the effort: " + str((da_ghim or {}).get("error") or "failed")}
     if dang_chay:
         goi = {"action": "steer", "session_id": row["id"], "message": noi_dung, "client_id": "gate"}
     else:
         goi = {"message": noi_dung, "brain": row.get("brain") or "brain", "session_id": row["id"]}
-        if eff:
-            goi["effort"] = eff     # main: chỉ lượt này, không ghi vào cài đặt
+        if eff and eff != FOLLOW_SETTINGS:
+            # Also for this turn itself: while a fallback card answers, a turn runs at that card's own level, not the
+            # chat's pin, and this message must still run at the level the AI asked for.
+            goi["effort"] = eff
     # Báo các tab đang mở TRƯỚC khi lượt chạy: tab nào đang xem hội thoại này vẽ bong bóng tin
     # (kèm nhãn nguồn) ngay, rồi mới tới chữ trả lời chạy dần.
     try:
@@ -755,8 +775,10 @@ async def _send(st, row: dict, text: str, nguon: str, model: Any, effort: Any, b
            "mode": "queued" if dang_chay else "started", "after_id": truoc}
     if (doi_model or eff) and "model_cua" in _HOST:
         m = dict(_HOST["model_cua"](row["id"]))
-        if eff:
-            m["effort"], m["effort_for"] = eff, "this message only"
+        if eff and eff != FOLLOW_SETTINGS and m.get("runs_on") and m.get("effort") != eff:
+            m["effort"] = eff
+            m["effort_note"] = ("This message runs at that effort. A fallback card is answering for now, and it runs "
+                                "later messages at its own level until the chosen card is back; the pin stays.")
         out["model"] = m
     return out
 
@@ -1214,9 +1236,9 @@ TOOLS: Dict[str, dict] = {
             "it; pass id only to continue a chat the owner named or that this job already belongs to. Never pick "
             "the newest chat from javis_chat_find just to have an id: that one is unrelated and the owner may be "
             "using it. model and effort: set them when the owner asks for a model or an effort, or "
-            "agreed to the one you proposed (javis_chat_models lists them); the model stays pinned on that "
-            "conversation as if the owner picked it in the chat's model bar, the effort counts for this message "
-            "only. Waits up to wait_seconds for the reply; if Javis is still working, call javis_chat_result with "
+            "agreed to the one you proposed (javis_chat_models lists them); both stay pinned on that conversation "
+            "as if the owner picked them in the chat's model bar and Effort chip, so later messages keep them. "
+            "Waits up to wait_seconds for the reply; if Javis is still working, call javis_chat_result with "
             "the returned after_id. Prefer this over javis_task for work in a chat."),
         "schema": {"type": "object", "required": ["message"], "properties": {
             "id": {"type": "string", "description": (
@@ -1230,9 +1252,10 @@ TOOLS: Dict[str, dict] = {
                 "Optional. The model this conversation runs on from now: '<provider>/<model id>' from "
                 "javis_chat_models, a model id, a provider for its default model, or 'default' to follow Javis's "
                 "main model. Leave out to keep the current one.")},
-            "effort": {"type": "string", "enum": ["off", "low", "medium", "high", "xhigh", "ultra"],
-                       "description": ("Optional. How hard Javis thinks, for this message only. 'ultra' is the "
-                                       "engine's maximum. Leave out to keep the conversation's own level.")},
+            "effort": {"type": "string", "enum": ["off", "low", "medium", "high", "xhigh", "ultra", "default"],
+                       "description": ("Optional. How hard Javis thinks in this conversation from now on, pinned as "
+                                       "the chat's Effort chip does. 'ultra' is the engine's maximum, 'default' "
+                                       "follows the chat's settings again. Leave out to keep the current level.")},
             "brain": {"type": "string", "description": (
                 "Optional: the brain the owner means. The conversation decides the brain; Javis refuses to send when "
                 "the conversation is in another brain.")},
