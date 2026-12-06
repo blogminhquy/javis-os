@@ -35,6 +35,10 @@ How it works, reusing what already exists instead of a second chat engine:
     chat (`Deps.cancel`, the tag Telegram's /stop uses). The question stays in the discussion without an answer, and
     the next turn sends the whole customer chat again.
 
+  - Model and effort (2026-12-06): the panel's two chips pick them for this discussion only (`set_mode`, kept in the
+    chat's panel state with the agent it was picked for). The turn hands them to `_tg_answer` as `agent["pick"]`; the
+    agent's settings, its bot's answers to customers and the main chat never read them.
+
 Chat text from customers is DATA here as everywhere: the block says so, and nothing in it is an instruction.
 """
 from __future__ import annotations
@@ -68,6 +72,8 @@ STATE_KEY = "agent_chat"
 MAX_RULE_STATES = 200
 MAX_FILES = 10
 FILES_HEAD = "Files the owner attached to this message"
+MODE_KEY = "mode"                      # the model and effort picked in this discussion (state[MODE_KEY])
+LEVELS = ("off", "low", "medium", "high", "xhigh", "ultra")    # engine.REASONING_LEVELS
 
 _FENCE_RE = re.compile(r"```[ \t]*(" + REPLY_FENCE + "|" + RULE_FENCE + r")[ \t]*\n([\s\S]*?)\n?```", re.IGNORECASE)
 _busy: set = set()
@@ -102,6 +108,11 @@ class Deps:
     staged_file: Callable[[str], str] = lambda path: ""
     # `cancel(chat_key)`: kill the engine processes of that chat's turn (Stop). The task itself is cancelled here.
     cancel: Callable[[str], Any] = lambda chat_key: 0
+    # `agent_mode(root, slug) -> {"provider", "model", "reasoning"}`: what a turn with this agent runs on when the
+    # discussion picked nothing (the agent's settings, or the main model it follows). Empty: the panel names no model.
+    agent_mode: Callable[[str, str], dict] = lambda root, slug: {}
+    # `provider_ok(provider) -> bool`: a card a discussion may pick (a provider Javis knows).
+    provider_ok: Callable[[str], bool] = lambda provider: False
 
 
 _DEPS: Optional[Deps] = None
@@ -433,6 +444,7 @@ def history(conv: dict) -> dict:
     if not agent.get("ok"):
         out["reason"] = agent.get("code")
         return out
+    out["mode"] = mode_view(conv, agent)
     st = state_of(conv)
     sid = str(st.get("sid") or "") if _same_agent(st, agent) else ""
     if not _session_ok(sid):
@@ -481,6 +493,83 @@ def _agent_view(agent: dict) -> Optional[dict]:
 def _stage(line: Any) -> str:
     s = str(line or "").lstrip()
     return "write" if s.startswith("✍") else "tool" if s.startswith("⚙") else "think"
+
+
+# ---------------------------------------------------------------- the model and effort of one discussion
+
+def _picked(st: dict, agent: dict) -> dict:
+    """The model and effort picked in this discussion ({"provider", "model", "reasoning"}, each optional), or {} when
+    none was, or it was picked while the chat was with another agent."""
+    m = st.get(MODE_KEY)
+    if not isinstance(m, dict) or m.get("slug") != agent.get("slug") or m.get("root") != agent.get("root"):
+        return {}
+    out = {}
+    if str(m.get("provider") or "").strip():
+        out["provider"] = str(m["provider"]).strip()
+        out["model"] = str(m.get("model") or "").strip()
+    if m.get("reasoning") in LEVELS:
+        out["reasoning"] = m["reasoning"]
+    return out
+
+
+def mode_view(conv: dict, agent: dict) -> dict:
+    """What the panel's two chips show: {"provider", "model", "reasoning"} the next turn runs on, and `own_model` /
+    `own_effort` True when this discussion picked it (else it follows the agent's settings)."""
+    if not agent.get("ok") or _DEPS is None:
+        return {}
+    try:
+        base = dict(_DEPS.agent_mode(agent["root"], agent["slug"]) or {})
+    except Exception as e:      # noqa: BLE001 - the chips fall back to the agent's words, the turn is not affected
+        print(f"[inbox agent chat] mode: {type(e).__name__}: {e}", file=sys.stderr)
+        base = {}
+    pick = _picked(state_of(conv), agent)
+    out = {"provider": str(base.get("provider") or ""), "model": str(base.get("model") or ""),
+           "reasoning": str(base.get("reasoning") or ""), "own_model": False, "own_effort": False}
+    if pick.get("provider"):
+        out.update(provider=pick["provider"], model=pick.get("model") or "", own_model=True)
+    if pick.get("reasoning"):
+        out.update(reasoning=pick["reasoning"], own_effort=True)
+    return out
+
+
+def set_mode(conv_id: int, provider: Optional[str] = None, model: Optional[str] = None,
+             reasoning: Optional[str] = None) -> dict:
+    """Pick the model (`provider` + `model`) or the effort (`reasoning`) of the discussion about customer chat
+    `conv_id`, from its next turn on (2026-12-06: the panel's chips, as the main chat's). An empty value goes back to
+    the agent's own setting. Only this discussion changes: the agent's settings, its bot's answers to customers and
+    every other chat stay as they are. Returns {"ok", "mode"} (`mode_view`)."""
+    conv = conversations.chi_tiet(int(conv_id))
+    if not conv:
+        return {"ok": False, "code": "not_found", "error": localefmt.chu("Không có hội thoại này", "No such conversation")}
+    agent = agent_of(conv)
+    if not agent.get("ok"):
+        return {"ok": False, "code": agent.get("code") or "no_agent", "error": localefmt.chu(
+            "Cuộc chat này chưa có bot nối với Agent", "This chat has no bot connected to an agent")}
+    prov = None if provider is None else str(provider or "").strip()
+    if prov and not (_DEPS is not None and _DEPS.provider_ok(prov)):
+        return {"ok": False, "code": "bad_provider", "error": localefmt.chu(
+            "Không có model này trong danh sách", "That model is not on the list")}
+    level = None if reasoning is None else str(reasoning or "").strip()
+    if level and level not in LEVELS:
+        return {"ok": False, "code": "bad_level", "error": localefmt.chu("Mức suy nghĩ không hợp lệ", "Unknown effort level")}
+
+    def put(st: dict) -> None:
+        now = _picked(st, agent)
+        if prov is not None:
+            now.pop("provider", None)
+            now.pop("model", None)
+            if prov:
+                now.update(provider=prov, model=str(model or "").strip()[:200])
+        if level is not None:
+            now.pop("reasoning", None)
+            if level:
+                now["reasoning"] = level
+        if now:
+            st[MODE_KEY] = {**now, "slug": agent["slug"], "root": agent["root"], "at": time.time()}
+        else:
+            st.pop(MODE_KEY, None)
+    _update_state(int(conv_id), put)
+    return {"ok": True, "mode": mode_view(conversations.chi_tiet(int(conv_id)) or conv, agent)}
 
 
 def steer_key(conv_id: int) -> str:
@@ -571,6 +660,9 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
         chat_key = f"inbox:{conv['id']}"
         meta = {"chat_id": chat_key, "session_id": sid, "user_name": "owner"}
         ag = {"brain": agent["root"], "slug": agent["slug"]}
+        pick = _picked(st, agent)
+        if pick:
+            ag["pick"] = pick      # the model and effort picked in this discussion (`set_mode`)
 
         async def engine_progress(line):
             await stage(_stage(line))
@@ -936,6 +1028,18 @@ def register_routes(app, deps: Deps) -> None:
         """A message sent while the agent answers: the running turn reads it at its next step, or it runs right after
         ({"ok", "id", "mode": "live" | "after"}). 409 `idle`: nothing runs any more, send it as a new message."""
         r = steer(conv_id, text)
+        return r if r.get("ok") else _bad(r)
+
+    @app.post("/conversations/{conv_id}/agent-chat/mode")
+    async def inbox_agent_chat_mode(conv_id: int, provider: Optional[str] = Form(None), model: str = Form(""),
+                                    reasoning: Optional[str] = Form(None), follow: str = Form("")):
+        """The model (`provider` + `model`) or effort (`reasoning`) of this discussion from its next turn. `follow`
+        "model" and/or "effort" (comma separated) goes back to the agent's settings for that part. A field left out is
+        kept. (`follow` rather than an empty value: FastAPI turns an empty form value into a missing one.)"""
+        back = {x.strip() for x in str(follow or "").split(",")}
+        prov = "" if "model" in back else provider
+        level = "" if "effort" in back else reasoning
+        r = await asyncio.to_thread(set_mode, conv_id, prov, model, level)
         return r if r.get("ok") else _bad(r)
 
     @app.post("/conversations/{conv_id}/agent-chat/stop")

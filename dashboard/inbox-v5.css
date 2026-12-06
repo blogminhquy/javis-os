@@ -454,6 +454,25 @@
 /* A message sent while the agent answered (2026-12-06): its status under it, as the main chat's .steer-note. */
 .ag-m.me.is-steer .ag-bub { opacity: .92; }
 .ag-steer-note { align-self: flex-end; max-width: 100%; color: var(--text3); font-size: 14px; text-align: right; margin-top: 2px; }
+/* Model and effort of this discussion (2026-12-06): two chips under the box, the main chat's popovers above them. */
+.ag-modes { position: relative; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
+.ag-modes[hidden] { display: none; }
+.ag-mode { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 32px; padding: 3px 10px;
+  border-radius: 999px; border: 1px solid var(--hairline); background: var(--bg2); color: var(--text2); font: inherit;
+  font-size: 16px; cursor: pointer; }
+.ag-mode:hover { background: var(--surface-2); color: var(--text); }
+.ag-mode.is-own { border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
+.ag-mode svg { width: 15px; height: 15px; flex: none; }
+.ag-mode .ag-mode-c { width: 13px; height: 13px; opacity: .6; }
+.ag-mode-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ag-modes .mb-pop, .ag-modes .eff-pop { left: 0; bottom: calc(100% + 6px); width: min(340px, calc(100vw - 32px));
+  max-height: min(52vh, 420px); }
+/* 16px in the panel: readable on a phone, and an iPhone does not zoom into the search box. */
+.ag-modes .mb-item, .ag-modes .mb-search, .ag-modes .mb-follow { font-size: 16px; }
+.ag-modes .mb-empty, .ag-modes .mb-link { font-size: 15px; }
+.ag-modes .mb-prov { font-size: 13px; }
+.ag-eff-back { margin: 10px 0 0; }
+@media (max-width: 900px) { .ag-mode { min-height: 36px; } .ag-modes .mb-item { padding: 9px 10px; } }
 .ag-stopped { align-self: flex-end; display: flex; align-items: center; gap: 6px; color: var(--text3); font-size: 16px; }
 .ag-stopped svg { width: 12px; height: 12px; flex: none; }
 /* Files: waiting above the box (the reply box's chips), and in the owner's sent message. */

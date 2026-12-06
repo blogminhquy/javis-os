@@ -29515,7 +29515,13 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
     # ghim của chủ: nó phục vụ khách, và model của nó là model của chính Agent nó trỏ tới.
     # An agent turn borrows that same path (same fall back to the main model when the agent is on
     # "Default").
+    # 2026-12-06: a discussion in the inbox's agent panel may pick its own model (`agent["pick"]`); the same fall back
+    # to the main model applies when that card cannot run.
+    _pick = {} if bot else _agent_turn_pick(agent)
     prov, kind, api_key, api_model = (_chat_provider_bot(mcfg, bot) if bot
+                                      else _chat_provider_for_session(mcfg, {"pinned_provider": _pick["provider"],
+                                                                             "pinned_model": _pick.get("model") or ""})
+                                      if _pick.get("provider")
                                       else _chat_provider_bot(mcfg, {"agent": agent}) if agent
                                       else _chat_provider_kenh(mcfg, channel, str(chat_id)))
     # Nhãn engine phải do VỎ quyết định rồi truyền xuống lõi: hai bên tự suy ra độc lập là
@@ -30350,6 +30356,14 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
     return ket
 
 
+def _agent_turn_pick(agent) -> dict:
+    """The model and effort the owner picked for ONE discussion with an agent (`agent["pick"]` {"provider", "model",
+    "reasoning"}, each optional): the chips of the inbox's agent panel (inbox_agent_chat.set_mode, 2026-12-06). {} when
+    none. The agent's settings and its bot's answers to customers never read it."""
+    p = agent.get("pick") if isinstance(agent, dict) else None
+    return p if isinstance(p, dict) else {}
+
+
 def _bot_turn_reasoning(mcfg, prov, bot=None, agent=None) -> str:
     """Effort of a Telegram / dedicated bot turn (25/11/2026, owner: a chatbot works "theo cài đặt của agent").
 
@@ -30361,11 +30375,15 @@ def _bot_turn_reasoning(mcfg, prov, bot=None, agent=None) -> str:
     slug = str(a.get("slug") or "").strip()
     if not slug:
         return card
+    # 2026-12-06: the model and effort picked for one discussion in the inbox's agent panel (never a customer bot's).
+    pick = {} if bot else _agent_turn_pick(agent)
     abrain = a.get("brain") or "brain"
     g = _model_cua_agent(abrain, slug)
-    want = g.get("provider") if g else _effective_main({"model": mcfg or {}}).get("provider")
+    want = pick.get("provider") or (g.get("provider") if g else _effective_main({"model": mcfg or {}}).get("provider"))
     if want and want != prov:
         return card
+    if pick.get("reasoning") in engine.REASONING_LEVELS:
+        return pick["reasoning"]
     try:
         return _agent_reasoning(_read_md(_agents_dir(abrain) / f"{slug}.md")[0])
     except Exception:  # noqa: BLE001 - an unreadable assistant file keeps the card's level
@@ -37722,6 +37740,20 @@ def _inbox_agent_file(root, slug):
     return _read_md(f) if f is not None else None
 
 
+def _inbox_agent_mode(root, slug):
+    """What a turn with this agent runs on when the panel picked nothing: the agent's model (or the main model it
+    follows) and its own effort, as `_tg_answer` and `_bot_turn_reasoning` choose them."""
+    g = _model_cua_agent(root, slug)
+    if not g:
+        em = _effective_main({"model": cfgmod.read_settings().get("model", {})})
+        g = {"provider": em.get("provider") or "", "model": em.get("model") or ""}
+    try:
+        level = _agent_reasoning(_read_md(_agents_dir(root) / f"{slug}.md")[0])
+    except Exception:  # noqa: BLE001 - an unreadable file means the assistant's default level
+        level = AGENT_REASONING_DEFAULT
+    return {"provider": g.get("provider") or "", "model": g.get("model") or "", "reasoning": level}
+
+
 def _inbox_staged_file(path):
     """A file the panel's + uploaded (`/upload` puts it straight in STAGING): its resolved path, "" for anything else."""
     try:
@@ -37746,7 +37778,10 @@ inbox_agent_chat.register_routes(app, inbox_agent_chat.Deps(
     send=lambda conv_id, text: conversations_routes.owner_reply(conv_id, text),
     staged_file=_inbox_staged_file,
     # Stop: the engine processes of the turn carry the tag Telegram's /stop kills (`telegram:<chat_id>`).
-    cancel=lambda chat_key: cancel_all(f"telegram:{chat_key}")))
+    cancel=lambda chat_key: cancel_all(f"telegram:{chat_key}"),
+    # The panel's model and effort chips (2026-12-06): what the agent runs on by default, and the cards it may pick.
+    agent_mode=_inbox_agent_mode,
+    provider_ok=lambda pid: pid in AGENT_PROVIDERS and _provider_def(pid) is not None))
 chatbot_runtime.wire_customer_rules(inbox_agent_chat.customer_rules_for_bot)
 
 @app.get("/model/fast-state")

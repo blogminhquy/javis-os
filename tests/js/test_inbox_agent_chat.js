@@ -204,6 +204,22 @@ check("typing measures nothing per key: CSS field-sizing where the browser has i
 check("the panel is its own layout island, so a keystroke never lays out the inbox beside it",
   /\.ag-pane \{[^}]*contain: strict;/.test(CSS));
 
+// ---- model and effort of this discussion (2026-12-06, the main chat's chips) ----
+check("two chips under the box open the main chat's own model list and effort slider, not a copy of them",
+  /'<div class="ag-modes" hidden>'/.test(AG) && /window\.JavisModelList\.render\(o\)/.test(fn(AG, "  function openModel(c) {")) &&
+  /E\.mount\(body, \{/.test(fn(AG, "  function openEffort(c) {")) && /\.ag-modes \{/.test(CSS));
+const sm = fn(AG, "  async function setMode(c, change) {");
+check("a pick goes to this discussion only, and an empty pick follows the agent again",
+  /"\/conversations\/" \+ c\.id \+ "\/agent-chat\/mode"/.test(sm) && /back\.push\("model"\)/.test(sm) &&
+  /back\.push\("effort"\)/.test(sm) && /body\.follow = back\.join\(","\)/.test(sm));
+check("the slider saves the level it rests on, not every stop it passes while dragged",
+  /me\.timer = setTimeout\(me\.flush, 350\);/.test(fn(AG, "  function openEffort(c) {")));
+check("the chips read 16px in the panel (the search box too: an iPhone zooms into a smaller one)",
+  /\.ag-mode \{[^}]*font-size: 16px;/.test(CSS) && /\.ag-modes \.mb-item, \.ag-modes \.mb-search, \.ag-modes \.mb-follow \{ font-size: 16px; \}/.test(CSS));
+const mk = ["ib.ag_mode_model", "ib.ag_mode_eff", "ib.ag_mode_model_agent", "ib.ag_mode_model_own", "ib.ag_mode_eff_agent",
+  "ib.ag_mode_eff_own", "ib.ag_mode_follow", "ib.ag_mode_follow_eff", "ib.ag_mode_failed"];
+check("the chip words in both languages", mk.every((k) => vi[k] && en[k]), mk.filter((k) => !vi[k] || !en[k]).join(","));
+
 // ---- words ----
 const keys = ["ib.ag_tab", "ib.ag_open", "ib.ag_info", "ib.ag_send", "ib.ag_sent", "ib.ag_sent_took", "ib.ag_edit", "ib.ag_save", "ib.ag_all", "ib.ag_one", "ht.cmt_reply",
   "ht.cmt_priv_to", "ht.cmt_priv_open", "ags.where_customers", "ht.priv_back", "ht.priv_from", "ht.priv_none", "ht.priv_none_d"];

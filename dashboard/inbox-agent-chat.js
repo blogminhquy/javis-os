@@ -12,7 +12,8 @@
    The composer follows the shared chat box rules (docs/quy-uoc-dev.md "Khung chat"): the `.ib-cin textarea` box, so
    chat-list.js continues numbered lists; Enter as the main chat (JavisActs.enterSends); the mic through JavisDictate;
    + and the file chips of the customer reply box (.ib-plus, .ib-files), files uploaded to /upload as the main chat does
-   (pasting a picture works too); while the agent answers, Send turns into Stop (the main chat's red stop button). */
+   (pasting a picture works too); while the agent answers, Send turns into Stop (the main chat's red stop button).
+   Under the box, the model and effort chips of this discussion (2026-12-06) open the main chat's model list and slider. */
 (function () {
   "use strict";
 
@@ -75,11 +76,20 @@
         // In the page, not created on the fly: iOS drops a detached picker while it prepares several photos.
         '<input type="file" class="ag-plus-in" hidden multiple>' +
         '<button type="button" class="s-btn ht-send ib-icon-btn ag-send"></button>' +
-      '</div></div></div>' +
+      '</div></div>' +
+      // Model and effort of THIS discussion (2026-12-06, as the main chat's chips): the popovers are the main chat's
+      // (.mb-pop list from JavisModelList, .eff-pop slider from JavisEffortSlider), opened above the row.
+      '<div class="ag-modes" hidden>' +
+        '<button type="button" class="ag-mode ag-mmodel" aria-haspopup="listbox" aria-expanded="false"></button>' +
+        '<button type="button" class="ag-mode ag-meff" aria-haspopup="dialog" aria-expanded="false"></button>' +
+        '<div class="mb-pop ag-mpop" role="listbox" aria-label="' + D.esc(t("ib.ag_mode_model")) + '" hidden></div>' +
+        '<div class="eff-pop ag-epop" role="dialog" aria-label="' + D.esc(t("ib.ag_mode_eff")) + '" hidden></div>' +
+      '</div></div>' +
       '<div class="ag-foot">' + D.ic("lock") + '<span>' + D.esc(t("ib.ag_foot")) + '</span></div>';
     paintHead(c);
     paintMsgs(c.id);
     paintAtts(c.id);
+    paintModes(c.id);
     wire(box, c);
     // Read again on every opening, not once per visit: the agent's name and face follow a change made on the Partners
     // page meanwhile. What was drawn stays on screen until the answer comes.
@@ -386,6 +396,186 @@
     b.disabled = !!s.reason || !s.loaded || !!s.stopping;
   }
 
+  // ---------------------------------------------------------------- model and effort of this discussion
+  // The two chips under the box (2026-12-06, owner: "chuyển các mode" as in the main chat). What they pick runs from the
+  // discussion's next turn and only there: the agent's settings, its bot's answers to customers and the main chat stay
+  // as they are (server: inbox_agent_chat.set_mode). `s.mode` = {provider, model, reasoning, own_model, own_effort}.
+  var PROVS = null, PROVS_AT = 0, PROVS_WAIT = null;
+  function providers() {
+    if (PROVS && Date.now() - PROVS_AT < 60000) return Promise.resolve(PROVS);
+    if (PROVS_WAIT) return PROVS_WAIT;
+    PROVS_WAIT = D.api("/providers").then(function (d) {
+      PROVS = (d && d.providers) || []; PROVS_AT = Date.now(); return PROVS;
+    }).catch(function () { return PROVS || []; }).then(function (x) { PROVS_WAIT = null; return x; });
+    return PROVS_WAIT;
+  }
+  function provLabel(pid) {
+    var p = (PROVS || []).find(function (x) { return x.id === pid; });
+    return String((p && p.label) || pid || "").replace(/\s*\(.*\)\s*$/, "");
+  }
+  function pretty(id) {
+    var B = window.JavisModelBar;
+    try { return B && B.prettyModel ? B.prettyModel(id) : String(id || ""); } catch (e) { return String(id || ""); }
+  }
+  var ES = function () { return window.JavisEffortSlider; };
+  function levelKey(v) { var E = ES(); return (E && E.LABEL_KEY[v]) || "eff.high"; }
+  // The level a turn really runs at: an Antigravity model carries it in its name, the slider is locked to it.
+  function shownLevel(m) {
+    var E = ES();
+    if (E && E.isLocked(m.provider, m.model)) return E.lockedLevel(m.model) || m.reasoning || "high";
+    return m.reasoning || "high";
+  }
+  function paintModes(id) {
+    var p = pane(id), s = st(id);
+    var row = p && p.querySelector(".ag-modes");
+    if (!row) return;
+    var m = s.mode;
+    row.hidden = !m || !!s.reason || !m.provider;
+    if (row.hidden) { if (modesOpen && modesOpen.id === id) closeModes(); return; }
+    var mb = row.querySelector(".ag-mmodel"), eb = row.querySelector(".ag-meff");
+    var name = m.model ? pretty(m.model) : provLabel(m.provider);
+    mb.innerHTML = D.ic("cpu") + '<span class="ag-mode-t">' + D.esc(name) + '</span>' + D.ic("chevron-down", { cls: "ag-mode-c" });
+    eb.innerHTML = D.ic("brain") + '<span class="ag-mode-t">' + D.esc(t(levelKey(shownLevel(m)))) + '</span>' + D.ic("chevron-down", { cls: "ag-mode-c" });
+    mb.classList.toggle("is-own", !!m.own_model);
+    eb.classList.toggle("is-own", !!m.own_effort);
+    mb.title = t(m.own_model ? "ib.ag_mode_model_own" : "ib.ag_mode_model_agent", { name: provLabel(m.provider) + (m.model ? " · " + m.model : "") });
+    eb.title = t(m.own_effort ? "ib.ag_mode_eff_own" : "ib.ag_mode_eff_agent");
+    mb.setAttribute("aria-label", t("ib.ag_mode_model") + ": " + name);
+    eb.setAttribute("aria-label", t("ib.ag_mode_eff") + ": " + t(levelKey(shownLevel(m))));
+  }
+
+  var modesOpen = null;      // {id, kind: "model" | "eff", slider?} of the popover open now
+  function closeModes() {
+    var o = modesOpen;
+    if (!o) return;
+    modesOpen = null;
+    if (o.slider) { try { o.slider.destroy(); } catch (e) { /* ignore */ } }
+    if (o.timer) { clearTimeout(o.timer); o.flush(); }
+    var p = pane(o.id);
+    if (!p) return;
+    p.querySelectorAll(".ag-mpop, .ag-epop").forEach(function (x) { x.hidden = true; x.innerHTML = ""; });
+    p.querySelectorAll(".ag-mode").forEach(function (b) { b.setAttribute("aria-expanded", "false"); });
+  }
+  // A tap outside, or Escape, closes the popover (one listener for every pane).
+  document.addEventListener("pointerdown", function (e) {
+    if (!modesOpen) return;
+    var p = pane(modesOpen.id), row = p && p.querySelector(".ag-modes");
+    if (!row || !row.contains(e.target)) closeModes();
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && modesOpen) { var b = modesBtn(); closeModes(); if (b) b.focus(); }
+  });
+  function modesBtn() {
+    var p = modesOpen && pane(modesOpen.id);
+    return p ? p.querySelector(modesOpen.kind === "model" ? ".ag-mmodel" : ".ag-meff") : null;
+  }
+
+  function openModel(c) {
+    var was = modesOpen && modesOpen.id === c.id && modesOpen.kind === "model";
+    closeModes();
+    if (was || !window.JavisModelList) return;
+    var p = pane(c.id), pop = p && p.querySelector(".ag-mpop"), btn = p && p.querySelector(".ag-mmodel");
+    if (!pop) return;
+    var s = st(c.id), me = { id: c.id, kind: "model" }, look = { expanded: (s.mode || {}).provider || "", filter: "" };
+    modesOpen = me;
+    pop.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    var searchId = "agMSearch" + c.id;
+    var draw = async function () {
+      var m = st(c.id).mode || {};
+      var o = { providers: await providers(), connectedOnly: true, expanded: look.expanded, filter: look.filter, noWait: true,
+                selected: { provider: m.provider, model: m.model },
+                searchId: searchId, short: pretty };
+      var html = await window.JavisModelList.render(o);
+      if (modesOpen !== me) return;
+      var typing = document.activeElement && document.activeElement.id === searchId;
+      // First row: back to the agent's own model (shown only once this discussion picked one).
+      pop.innerHTML = (m.own_model ? '<button type="button" class="mb-follow" data-follow="1">' + D.ic("rotate-cw") + " " +
+        D.esc(t("ib.ag_mode_follow", { name: (s.agent && s.agent.name) || "Agent" })) + "</button>" : "") + html;
+      var inp = pop.querySelector("#" + searchId);
+      if (inp) {
+        inp.oninput = function () { look.filter = inp.value; draw(); };
+        if (typing) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      }
+      if (o.cho.length) Promise.all(o.cho).then(function () { if (modesOpen === me) draw(); });
+    };
+    pop.onclick = function (e) {
+      if (e.target.closest("[data-goto]")) { closeModes(); goModels(); return; }
+      if (e.target.closest("[data-follow]")) { closeModes(); setMode(c, { provider: "" }); return; }
+      var it = e.target.closest(".mb-item[data-model]");
+      if (it) { closeModes(); setMode(c, { provider: it.getAttribute("data-prov"), model: it.getAttribute("data-model") }); return; }
+      var h = e.target.closest(".mb-prov[data-prov]");
+      if (h && h.getAttribute("data-prov")) { var pid = h.getAttribute("data-prov"); look.expanded = look.expanded === pid ? "" : pid; draw(); }
+    };
+    draw();
+  }
+
+  function openEffort(c) {
+    var was = modesOpen && modesOpen.id === c.id && modesOpen.kind === "eff";
+    closeModes();
+    var E = ES();
+    if (was || !E || !E.mount) return;
+    var p = pane(c.id), pop = p && p.querySelector(".ag-epop"), btn = p && p.querySelector(".ag-meff");
+    var m = st(c.id).mode;
+    if (!pop || !m) return;
+    var locked = E.isLocked(m.provider, m.model);
+    var me = { id: c.id, kind: "eff", want: "" };
+    // The slider fires at every stop it passes while dragged: only the level it rests on is saved.
+    me.flush = function () { me.timer = 0; if (me.want) { var v = me.want; me.want = ""; setMode(c, { reasoning: v }); } };
+    modesOpen = me;
+    pop.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    var body = document.createElement("div");
+    pop.innerHTML = "";
+    pop.appendChild(body);
+    me.slider = E.mount(body, {
+      value: m.reasoning || "high", locked: locked, lockedValue: locked ? E.lockedLevel(m.model) : "",
+      onChange: function (v) {
+        var s = st(c.id);
+        if (s.mode) { s.mode.reasoning = v; s.mode.own_effort = true; paintModes(c.id); }
+        me.want = v;
+        if (me.timer) clearTimeout(me.timer);
+        me.timer = setTimeout(me.flush, 350);
+      }
+    });
+    if (m.own_effort && !locked) {
+      var back = document.createElement("button");
+      back.type = "button";
+      back.className = "mb-follow ag-eff-back";
+      back.innerHTML = D.ic("rotate-cw") + " " + D.esc(t("ib.ag_mode_follow_eff"));
+      back.onclick = function () { me.want = ""; closeModes(); setMode(c, { reasoning: "" }); };
+      pop.appendChild(back);
+    }
+    if (me.slider && me.slider.focus) me.slider.focus();
+  }
+
+  // "Add a key on the Models page" in the list: the page where a card is connected.
+  function goModels() {
+    try {
+      if (window.JavisNav && window.JavisNav.go) window.JavisNav.go("models");
+      else if (window.Alpine) window.Alpine.store("nav").go("models");
+    } catch (e) { /* stay */ }
+  }
+
+  async function setMode(c, change) {
+    var s = st(c.id);
+    // An empty pick goes back to the agent's settings for that part (`follow`).
+    var body = {}, back = [];
+    if (change.provider != null) { if (change.provider) { body.provider = change.provider; body.model = change.model || ""; } else back.push("model"); }
+    if (change.reasoning != null) { if (change.reasoning) body.reasoning = change.reasoning; else back.push("effort"); }
+    if (back.length) body.follow = back.join(",");
+    if (s.mode && change.provider) { s.mode.provider = change.provider; s.mode.model = change.model || ""; s.mode.own_model = true; }
+    paintModes(c.id);
+    try {
+      var d = await D.api("/conversations/" + c.id + "/agent-chat/mode", { method: "POST", body: D.fd(body) });
+      if (d && d.mode) s.mode = d.mode;
+    } catch (e) {
+      D.toast(t("ib.ag_mode_failed", { err: e.message }));
+      try { var g = await D.api("/conversations/" + c.id + "/agent-chat"); s.mode = g.mode || s.mode; } catch (x) { /* keep */ }
+    }
+    paintModes(c.id);
+  }
+
   // ---------------------------------------------------------------- files waiting above the box
   function paintAtts(id) {
     var p = pane(id), s = st(id);
@@ -466,6 +656,7 @@
       s.agent = d.agent || null;
       s.reason = d.agent ? "" : (d.reason || "no_agent");
       s.sid = d.session_id || "";
+      s.mode = d.mode || null;
       if (!s.busy) s.messages = d.messages || [];
       if (d.busy && !s.busy) { s.busy = true; s.stage = "think"; s.start = Date.now(); startTick(); pollWhileBusy(c); }
     } catch (e) {
@@ -474,6 +665,9 @@
     s.loaded = true; s.loading = false;
     paintHead(c);
     paintMsgs(c.id);
+    paintModes(c.id);
+    // The provider names for the model chip (one request for every discussion, kept a minute).
+    providers().then(function () { paintModes(c.id); });
   }
 
   // A turn started before this page loaded (or in another tab): read again until it is done.
@@ -754,6 +948,8 @@
       if (x) dropAtt(c, Number(x.getAttribute("data-i")) || 0);
     };
     box.querySelector(".ag-mic").onclick = function () { mic(c, ta, box.querySelector(".ag-mic")); };
+    box.querySelector(".ag-mmodel").onclick = function () { openModel(c); };
+    box.querySelector(".ag-meff").onclick = function () { openEffort(c); };
     box.querySelectorAll(".ag-qc").forEach(function (b) {
       b.onclick = function () {
         var q = QUICK[Number(b.getAttribute("data-q")) || 0];
