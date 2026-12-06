@@ -7,9 +7,11 @@ Guarded, in order of what would hurt most if it broke:
   1. A `[PRIVATE_REPLY: ...]` marker never reaches the public comment, kept or not, well formed or not.
   2. The private message is sent only when the Page turned the feature on: without `private_reply_allowed` on the turn,
      the bot's marker is dropped and nothing goes to Meta.
-  3. It goes to Meta as a Private Reply (`recipient.comment_id`), after the public answer, and is recorded in the inbox:
-     in the private chat it opens (still answered by the bot) and as a mark on the comment.
-  4. Meta's 10900 (this comment already had its private message) is skipped quietly, nothing recorded.
+  3. It goes to Meta as a Private Reply (`recipient.comment_id`), BEFORE the public answer (which may say "check your
+     messages"), and is recorded in the inbox: in the private chat it opens (still answered by the bot) and as a mark
+     on the comment.
+  4. Meta's 10900, or -1 with "already replied" (this comment already had its private message), is skipped quietly,
+     nothing recorded. Any other failure rings the owner once; the public answer still goes out.
   5. The model is told about the marker only when it is allowed; otherwise it is told it cannot message privately.
   6. The Page card's toggle stores the setting, off by default.
 """
@@ -115,6 +117,10 @@ async def fake_post_json(self, client, path, payload):
     if path.endswith("/messages") and "comment_id" in (payload.get("recipient") or {}):
         if MODE["private"] == "used":
             return {"ok": False, "code": 10900, "error": "already sent"}
+        if MODE["private"] == "used_ig":
+            return {"ok": False, "code": -1, "error": "Tin nhắn này đã phản hồi rồi."}
+        if MODE["private"] == "down":
+            return {"ok": False, "code": 100, "error": "(#100) Temporary failure"}
         return {"ok": True, "recipient_id": "PSID-9", "message_id": "m_bot_priv"}
     return {"ok": True, "id": "c_pub"}
 
@@ -160,7 +166,8 @@ pc = private_calls(sent)
 check("allowed: one Private Reply to that comment",
       len(pc) == 1 and pc[0][1]["recipient"] == {"comment_id": "555_200"}
       and pc[0][1]["message"] == {"text": "Link đăng ký ở đây ạ"}, sent)
-check("sent after the public answer", sent and sent[-1] in pc and len(sent) >= 2, sent)
+check("sent BEFORE the public answer, so a 'check your messages' is already true",
+      len(sent) >= 2 and sent[0] in pc, sent)
 
 dm = conversations.conversation_id_of("messenger", aid, "PSID-9")
 check("the private chat it opens is in the inbox", bool(dm), dm)
@@ -187,6 +194,49 @@ check("10900: tried once, nothing recorded", len(private_calls(sent)) == 1
 
 r = asyncio.run(bot._send_private_reply("PSID-9", {"comment_id": "555_200"}, "x"))
 check("an ordinary Messenger chat never sends one", r.get("ok") is False and r.get("error") == "not_comment", r)
+
+# ============================================================
+# 5. A failed private message reaches the owner (2026-12-06)
+# ============================================================
+TOLD = []
+
+
+async def fake_notify(owner_chat, text, **kw):
+    TOLD.append((text, kw))
+    return True, ""
+
+
+mb.NOTIFY_OWNER = fake_notify
+
+
+async def turn_and_settle(meta_extra):
+    meta = {"comment": True, "comment_id": "555_200", "user_name": "Anh Nam"}
+    meta.update(meta_extra or {})
+    SENT.clear()
+    await bot._handle_turn(None, CHAT, "Javis", meta)
+    await asyncio.sleep(0)
+    return list(SENT)
+
+
+MODE["private"] = "down"
+TOLD.clear()
+REPLY["value"] = {"text": "Dạ anh kiểm tra tin nhắn nha", "private_reply": "Link"}
+sent = asyncio.run(turn_and_settle({"private_reply_allowed": True}))
+check("a failure: the public answer still goes out", any(p not in private_calls(sent) for p in sent), sent)
+check("and the owner is told once, with the person and Meta's words",
+      len(TOLD) == 1 and "Anh Nam" in TOLD[0][0] and "Temporary failure" in TOLD[0][0]
+      and TOLD[0][1].get("kind") == "system", TOLD)
+
+for mode, why in (("used", "10900"), ("used_ig", "-1 'already replied' (Instagram)")):
+    MODE["private"] = mode
+    TOLD.clear()
+    asyncio.run(turn_and_settle({"private_reply_allowed": True}))
+    check(f"{why}: the comment already has its private message, owner not rung", not TOLD, TOLD)
+check("already-sent is read from the code or Meta's words",
+      mb.private_reply_already_sent({"code": 10900}) and mb.private_reply_already_sent({"code": -1, "error": "already replied"})
+      and not mb.private_reply_already_sent({"code": 100, "error": "x"}))
+mb.NOTIFY_OWNER = None
+MODE["private"] = "ok"
 
 if _fails:
     print(f"\n{len(_fails)} FAIL")

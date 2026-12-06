@@ -7756,6 +7756,26 @@
  {
   "order": 778,
   "type": "APIRoute",
+  "path": "/conversations/{conv_id}/agent-chat/steer",
+  "name": "inbox_agent_chat_steer",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 779,
+  "type": "APIRoute",
+  "path": "/conversations/{conv_id}/agent-chat/mode",
+  "name": "inbox_agent_chat_mode",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 780,
+  "type": "APIRoute",
   "path": "/conversations/{conv_id}/agent-chat/stop",
   "name": "inbox_agent_chat_stop",
   "methods": [
@@ -7764,7 +7784,7 @@
   "trong": null
  },
  {
-  "order": 779,
+  "order": 781,
   "type": "APIRoute",
   "path": "/conversations/{conv_id}/agent-chat/reply",
   "name": "inbox_agent_chat_reply",
@@ -7774,7 +7794,7 @@
   "trong": null
  },
  {
-  "order": 780,
+  "order": 782,
   "type": "APIRoute",
   "path": "/conversations/{conv_id}/agent-chat/send",
   "name": "inbox_agent_chat_send_reply",
@@ -7784,7 +7804,7 @@
   "trong": null
  },
  {
-  "order": 781,
+  "order": 783,
   "type": "APIRoute",
   "path": "/conversations/{conv_id}/agent-chat/rule",
   "name": "inbox_agent_chat_rule",
@@ -7794,7 +7814,7 @@
   "trong": null
  },
  {
-  "order": 782,
+  "order": 784,
   "type": "APIRoute",
   "path": "/model/fast-state",
   "name": "model_fast_state",
@@ -7804,7 +7824,7 @@
   "trong": null
  },
  {
-  "order": 783,
+  "order": 785,
   "type": "APIRoute",
   "path": "/client-errors",
   "name": "client_errors_post",
@@ -7814,7 +7834,7 @@
   "trong": null
  },
  {
-  "order": 784,
+  "order": 786,
   "type": "APIRoute",
   "path": "/client-errors",
   "name": "client_errors_get",
@@ -7824,7 +7844,7 @@
   "trong": null
  },
  {
-  "order": 785,
+  "order": 787,
   "type": "APIRoute",
   "path": "/client-errors/clear",
   "name": "client_errors_clear",
@@ -7834,7 +7854,7 @@
   "trong": null
  },
  {
-  "order": 786,
+  "order": 788,
   "type": "APIRoute",
   "path": "/share/chat",
   "name": "share_chat",
@@ -7844,7 +7864,7 @@
   "trong": null
  },
  {
-  "order": 787,
+  "order": 789,
   "type": "APIRoute",
   "path": "/share/chat/of",
   "name": "share_chat_of",
@@ -7854,7 +7874,7 @@
   "trong": null
  },
  {
-  "order": 788,
+  "order": 790,
   "type": "APIRoute",
   "path": "/share/qr",
   "name": "share_qr",
@@ -7864,7 +7884,7 @@
   "trong": null
  },
  {
-  "order": 789,
+  "order": 791,
   "type": "APIRoute",
   "path": "/health/loop",
   "name": "health_loop",
@@ -7874,7 +7894,7 @@
   "trong": null
  },
  {
-  "order": 790,
+  "order": 792,
   "type": "APIRoute",
   "path": "/diag/ws-drops",
   "name": "diag_ws_drops",
@@ -7884,7 +7904,7 @@
   "trong": null
  },
  {
-  "order": 791,
+  "order": 793,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -7892,37 +7912,37 @@
   "trong": null
  },
  {
-  "order": 792,
+  "order": 794,
   "type": "APIRoute",
   "path": "/remote-access/status",
   "name": "remote_access_status",
   "methods": [
    "GET"
   ],
-  "trong": 791
+  "trong": 793
  },
  {
-  "order": 793,
+  "order": 795,
   "type": "APIRoute",
   "path": "/remote-access/enable",
   "name": "remote_access_enable",
   "methods": [
    "POST"
   ],
-  "trong": 791
+  "trong": 793
  },
  {
-  "order": 794,
+  "order": 796,
   "type": "APIRoute",
   "path": "/remote-access/disable",
   "name": "remote_access_disable",
   "methods": [
    "POST"
   ],
-  "trong": 791
+  "trong": 793
  },
  {
-  "order": 795,
+  "order": 797,
   "type": "APIRoute",
   "path": "/voice/elevenlabs/voices",
   "name": "voice_elevenlabs_voices",
@@ -7932,7 +7952,7 @@
   "trong": null
  },
  {
-  "order": 796,
+  "order": 798,
   "type": "APIRoute",
   "path": "/improvement-policy",
   "name": "improvement_policy",
@@ -7942,7 +7962,7 @@
   "trong": null
  },
  {
-  "order": 797,
+  "order": 799,
   "type": "APIRoute",
   "path": "/improvement-policy",
   "name": "improvement_set_policy",
@@ -7952,7 +7972,7 @@
   "trong": null
  },
  {
-  "order": 798,
+  "order": 800,
   "type": "APIRoute",
   "path": "/improvement-targets",
   "name": "improvement_targets",
@@ -7962,7 +7982,7 @@
   "trong": null
  },
  {
-  "order": 799,
+  "order": 801,
   "type": "APIRoute",
   "path": "/improvement-targets/capture",
   "name": "improvement_capture",
@@ -7972,7 +7992,7 @@
   "trong": null
  },
  {
-  "order": 800,
+  "order": 802,
   "type": "APIRoute",
   "path": "/improvement-targets/{target_id}/revisions",
   "name": "improvement_revisions",
@@ -7982,7 +8002,7 @@
   "trong": null
  },
  {
-  "order": 801,
+  "order": 803,
   "type": "APIRoute",
   "path": "/improvement-targets/{target_id}/retire",
   "name": "improvement_retire",
@@ -7992,7 +8012,7 @@
   "trong": null
  },
  {
-  "order": 802,
+  "order": 804,
   "type": "APIRoute",
   "path": "/improvement-activations",
   "name": "activation_list",
@@ -8002,7 +8022,7 @@
   "trong": null
  },
  {
-  "order": 803,
+  "order": 805,
   "type": "APIRoute",
   "path": "/improvement-activations",
   "name": "activation_apply",
@@ -8012,7 +8032,7 @@
   "trong": null
  },
  {
-  "order": 804,
+  "order": 806,
   "type": "APIRoute",
   "path": "/improvement-activations/{activation_id}/revert",
   "name": "activation_revert",
@@ -8022,7 +8042,7 @@
   "trong": null
  },
  {
-  "order": 805,
+  "order": 807,
   "type": "APIRoute",
   "path": "/improvement-canaries/{activation_id}",
   "name": "canary_summary",
@@ -8032,7 +8052,7 @@
   "trong": null
  },
  {
-  "order": 806,
+  "order": 808,
   "type": "APIRoute",
   "path": "/improvement-pilot-reports/{report_id}",
   "name": "pilot_report",
@@ -8042,7 +8062,7 @@
   "trong": null
  },
  {
-  "order": 807,
+  "order": 809,
   "type": "APIRoute",
   "path": "/improvement-canaries/{activation_id}/verdicts",
   "name": "canary_verdict",
@@ -8052,7 +8072,7 @@
   "trong": null
  },
  {
-  "order": 808,
+  "order": 810,
   "type": "APIRoute",
   "path": "/improvement-canaries/{activation_id}/promote",
   "name": "canary_promote",
@@ -8062,7 +8082,7 @@
   "trong": null
  },
  {
-  "order": 809,
+  "order": 811,
   "type": "APIRoute",
   "path": "/improvement-auto-scopes",
   "name": "auto_scopes",
@@ -8072,7 +8092,7 @@
   "trong": null
  },
  {
-  "order": 810,
+  "order": 812,
   "type": "APIRoute",
   "path": "/improvement-auto-scopes",
   "name": "auto_scope_grant",
@@ -8082,7 +8102,7 @@
   "trong": null
  },
  {
-  "order": 811,
+  "order": 813,
   "type": "APIRoute",
   "path": "/improvement-auto-scopes/{grant_id}/revoke",
   "name": "auto_scope_revoke",
@@ -8092,7 +8112,7 @@
   "trong": null
  },
  {
-  "order": 812,
+  "order": 814,
   "type": "APIRoute",
   "path": "/improvement-routing",
   "name": "routing_list",
@@ -8102,7 +8122,7 @@
   "trong": null
  },
  {
-  "order": 813,
+  "order": 815,
   "type": "APIRoute",
   "path": "/improvement-routing/evaluate",
   "name": "routing_evaluate",
@@ -8112,7 +8132,7 @@
   "trong": null
  },
  {
-  "order": 814,
+  "order": 816,
   "type": "APIRoute",
   "path": "/improvement-routing/{candidate_id}/apply",
   "name": "routing_apply",
@@ -8122,7 +8142,7 @@
   "trong": null
  },
  {
-  "order": 815,
+  "order": 817,
   "type": "APIRoute",
   "path": "/improvement-routing-overlays/{overlay_id}/revert",
   "name": "routing_revert",
@@ -8132,7 +8152,7 @@
   "trong": null
  },
  {
-  "order": 816,
+  "order": 818,
   "type": "APIRoute",
   "path": "/improvement-agent-procedures",
   "name": "agent_procedure_list",
@@ -8142,7 +8162,7 @@
   "trong": null
  },
  {
-  "order": 817,
+  "order": 819,
   "type": "APIRoute",
   "path": "/improvement-agent-procedures",
   "name": "agent_procedure_stage",
@@ -8152,7 +8172,7 @@
   "trong": null
  },
  {
-  "order": 818,
+  "order": 820,
   "type": "APIRoute",
   "path": "/improvement-agent-procedures/{procedure_id}/apply",
   "name": "agent_procedure_apply",
@@ -8162,7 +8182,7 @@
   "trong": null
  },
  {
-  "order": 819,
+  "order": 821,
   "type": "APIRoute",
   "path": "/improvement-agent-overlays/{overlay_id}/revert",
   "name": "agent_overlay_revert",
@@ -8172,7 +8192,7 @@
   "trong": null
  },
  {
-  "order": 820,
+  "order": 822,
   "type": "APIRoute",
   "path": "/improvement-agent-bundles",
   "name": "bundle_list",
@@ -8182,7 +8202,7 @@
   "trong": null
  },
  {
-  "order": 821,
+  "order": 823,
   "type": "APIRoute",
   "path": "/improvement-agent-bundles",
   "name": "bundle_apply",
@@ -8192,7 +8212,7 @@
   "trong": null
  },
  {
-  "order": 822,
+  "order": 824,
   "type": "APIRoute",
   "path": "/improvement-agent-bundles/{bundle_id}/revert",
   "name": "bundle_revert",
@@ -8202,7 +8222,7 @@
   "trong": null
  },
  {
-  "order": 823,
+  "order": 825,
   "type": "APIRoute",
   "path": "/improvement-team-pins",
   "name": "team_pin",
@@ -8212,7 +8232,7 @@
   "trong": null
  },
  {
-  "order": 824,
+  "order": 826,
   "type": "APIRoute",
   "path": "/improvement-team-trials",
   "name": "team_trial_list",
@@ -8222,7 +8242,7 @@
   "trong": null
  },
  {
-  "order": 825,
+  "order": 827,
   "type": "APIRoute",
   "path": "/improvement-team-trials",
   "name": "team_trial_record",
@@ -8232,7 +8252,7 @@
   "trong": null
  },
  {
-  "order": 826,
+  "order": 828,
   "type": "APIRoute",
   "path": "/improvement-recipe-transfers",
   "name": "recipe_transfer_list",
@@ -8242,7 +8262,7 @@
   "trong": null
  },
  {
-  "order": 827,
+  "order": 829,
   "type": "APIRoute",
   "path": "/improvement-recipe-transfers",
   "name": "recipe_transfer_propose",
@@ -8252,7 +8272,7 @@
   "trong": null
  },
  {
-  "order": 828,
+  "order": 830,
   "type": "APIRoute",
   "path": "/improvement-governance",
   "name": "governance_view",
@@ -8262,7 +8282,7 @@
   "trong": null
  },
  {
-  "order": 829,
+  "order": 831,
   "type": "APIRoute",
   "path": "/improvement-governance/suspend-all",
   "name": "governance_suspend_all",
@@ -8272,7 +8292,7 @@
   "trong": null
  },
  {
-  "order": 830,
+  "order": 832,
   "type": "APIRoute",
   "path": "/improvement-export",
   "name": "improvement_export",
@@ -8282,7 +8302,7 @@
   "trong": null
  },
  {
-  "order": 831,
+  "order": 833,
   "type": "APIRoute",
   "path": "/improvement-loops",
   "name": "loop_status",
@@ -8292,7 +8312,7 @@
   "trong": null
  },
  {
-  "order": 832,
+  "order": 834,
   "type": "APIRoute",
   "path": "/improvement-loops",
   "name": "loop_start",
@@ -8302,7 +8322,7 @@
   "trong": null
  },
  {
-  "order": 833,
+  "order": 835,
   "type": "APIRoute",
   "path": "/improvement-loops/{run_id}",
   "name": "loop_get",
@@ -8312,7 +8332,7 @@
   "trong": null
  },
  {
-  "order": 834,
+  "order": 836,
   "type": "APIRoute",
   "path": "/improvement-loops/{run_id}/cancel",
   "name": "loop_cancel",
@@ -8322,7 +8342,7 @@
   "trong": null
  },
  {
-  "order": 835,
+  "order": 837,
   "type": "APIRoute",
   "path": "/improvement-loops/{run_id}/apply",
   "name": "loop_apply",
@@ -8332,7 +8352,7 @@
   "trong": null
  },
  {
-  "order": 836,
+  "order": 838,
   "type": "APIRoute",
   "path": "/auto-learning",
   "name": "auto_learning_view",
@@ -8342,7 +8362,7 @@
   "trong": null
  },
  {
-  "order": 837,
+  "order": 839,
   "type": "APIRoute",
   "path": "/auto-learning/{run_id}/apply",
   "name": "auto_learning_apply",
@@ -8352,7 +8372,7 @@
   "trong": null
  },
  {
-  "order": 838,
+  "order": 840,
   "type": "APIRoute",
   "path": "/auto-learning/{run_id}/undo",
   "name": "auto_learning_undo",
@@ -8362,7 +8382,7 @@
   "trong": null
  },
  {
-  "order": 839,
+  "order": 841,
   "type": "APIRoute",
   "path": "/improvement-imports",
   "name": "import_list",
@@ -8372,7 +8392,7 @@
   "trong": null
  },
  {
-  "order": 840,
+  "order": 842,
   "type": "APIRoute",
   "path": "/improvement-imports",
   "name": "import_stage",
@@ -8382,7 +8402,7 @@
   "trong": null
  },
  {
-  "order": 841,
+  "order": 843,
   "type": "APIRoute",
   "path": "/improvement-trials/recover",
   "name": "improvement_trial_recover",
@@ -8392,7 +8412,7 @@
   "trong": null
  },
  {
-  "order": 842,
+  "order": 844,
   "type": "APIRoute",
   "path": "/improvement-contexts/{experiment_id}",
   "name": "improvement_context_create",
@@ -8402,7 +8422,7 @@
   "trong": null
  },
  {
-  "order": 843,
+  "order": 845,
   "type": "APIRoute",
   "path": "/improvement-contexts/{experiment_id}",
   "name": "improvement_context_get",
@@ -8412,7 +8432,7 @@
   "trong": null
  },
  {
-  "order": 844,
+  "order": 846,
   "type": "APIRoute",
   "path": "/improvement-contexts/{experiment_id}/revoke",
   "name": "improvement_context_revoke",
@@ -8422,7 +8442,7 @@
   "trong": null
  },
  {
-  "order": 845,
+  "order": 847,
   "type": "APIRoute",
   "path": "/improvement-contexts/{experiment_id}/snapshots",
   "name": "improvement_snapshot_create",
@@ -8432,7 +8452,7 @@
   "trong": null
  },
  {
-  "order": 846,
+  "order": 848,
   "type": "APIRoute",
   "path": "/improvement-contracts",
   "name": "improvement_contract_create",
@@ -8442,7 +8462,7 @@
   "trong": null
  },
  {
-  "order": 847,
+  "order": 849,
   "type": "APIRoute",
   "path": "/improvement-contexts/{experiment_id}/case-sets",
   "name": "improvement_case_set_create",
@@ -8452,7 +8472,7 @@
   "trong": null
  },
  {
-  "order": 848,
+  "order": 850,
   "type": "APIRoute",
   "path": "/improvement-bundles",
   "name": "improvement_bundle_create",
@@ -8462,7 +8482,7 @@
   "trong": null
  },
  {
-  "order": 849,
+  "order": 851,
   "type": "APIRoute",
   "path": "/improvement-trials",
   "name": "improvement_trial_start",
@@ -8472,7 +8492,7 @@
   "trong": null
  },
  {
-  "order": 850,
+  "order": 852,
   "type": "APIRoute",
   "path": "/improvement-trials/{trial_id}",
   "name": "improvement_trial_get",
@@ -8482,7 +8502,7 @@
   "trong": null
  },
  {
-  "order": 851,
+  "order": 853,
   "type": "APIRoute",
   "path": "/improvement-trials/{trial_id}/cancel",
   "name": "improvement_trial_cancel",
@@ -8492,7 +8512,7 @@
   "trong": null
  },
  {
-  "order": 852,
+  "order": 854,
   "type": "APIRoute",
   "path": "/improvement-trials/{trial_id}/attempts/{attempt}/owner-decisions",
   "name": "improvement_owner_decision",
@@ -8502,7 +8522,7 @@
   "trong": null
  },
  {
-  "order": 853,
+  "order": 855,
   "type": "APIRoute",
   "path": "/improvement-trials/{trial_id}/attempts/{attempt}/reevaluate",
   "name": "improvement_trial_reevaluate",
@@ -8512,7 +8532,7 @@
   "trong": null
  },
  {
-  "order": 854,
+  "order": 856,
   "type": "APIRoute",
   "path": "/improvement-candidate-contexts",
   "name": "improvement_candidate_contexts",
@@ -8522,7 +8542,7 @@
   "trong": null
  },
  {
-  "order": 855,
+  "order": 857,
   "type": "APIRoute",
   "path": "/improvement-candidates",
   "name": "improvement_candidates",
@@ -8532,7 +8552,7 @@
   "trong": null
  },
  {
-  "order": 856,
+  "order": 858,
   "type": "APIRoute",
   "path": "/improvement-edit-regions",
   "name": "improvement_edit_region",
@@ -8542,7 +8562,7 @@
   "trong": null
  },
  {
-  "order": 857,
+  "order": 859,
   "type": "APIRoute",
   "path": "/improvement-candidates",
   "name": "improvement_candidate_stage",
@@ -8552,7 +8572,7 @@
   "trong": null
  },
  {
-  "order": 858,
+  "order": 860,
   "type": "APIRoute",
   "path": "/improvement-candidates/{candidate_id}/review",
   "name": "improvement_candidate_review",
@@ -8562,7 +8582,7 @@
   "trong": null
  },
  {
-  "order": 859,
+  "order": 861,
   "type": "APIRoute",
   "path": "/improvement-candidates/{candidate_id}/authorize",
   "name": "improvement_candidate_authorize",
@@ -8572,7 +8592,7 @@
   "trong": null
  },
  {
-  "order": 860,
+  "order": 862,
   "type": "APIRoute",
   "path": "/improvement-edit-authorities/{authority_id}/revoke",
   "name": "improvement_candidate_authority_revoke",
@@ -8582,7 +8602,7 @@
   "trong": null
  },
  {
-  "order": 861,
+  "order": 863,
   "type": "APIRoute",
   "path": "/improvement-trials/{trial_id}/artifact-review",
   "name": "improvement_artifact_review",
@@ -8592,7 +8612,7 @@
   "trong": null
  },
  {
-  "order": 862,
+  "order": 864,
   "type": "APIRoute",
   "path": "/improvement-candidate-baselines/{experiment_id}/review",
   "name": "improvement_candidate_baseline_review",
@@ -8602,7 +8622,7 @@
   "trong": null
  },
  {
-  "order": 863,
+  "order": 865,
   "type": "APIRoute",
   "path": "/improvement-experiments",
   "name": "experiment_list",
@@ -8612,7 +8632,7 @@
   "trong": null
  },
  {
-  "order": 864,
+  "order": 866,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}",
   "name": "experiment_get",
@@ -8622,7 +8642,7 @@
   "trong": null
  },
  {
-  "order": 865,
+  "order": 867,
   "type": "APIRoute",
   "path": "/improvement-comparison-reports/{report_id}",
   "name": "comparison_report_get",
@@ -8632,7 +8652,7 @@
   "trong": null
  },
  {
-  "order": 866,
+  "order": 868,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/preparation",
   "name": "preparation_history",
@@ -8642,7 +8662,7 @@
   "trong": null
  },
  {
-  "order": 867,
+  "order": 869,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/operations",
   "name": "operation_history",
@@ -8652,7 +8672,7 @@
   "trong": null
  },
  {
-  "order": 868,
+  "order": 870,
   "type": "APIRoute",
   "path": "/improvement-operations/{operation_id}",
   "name": "operation_metadata",
@@ -8662,7 +8682,7 @@
   "trong": null
  },
  {
-  "order": 869,
+  "order": 871,
   "type": "APIRoute",
   "path": "/improvement-candidates/{candidate_id}/semantic-history",
   "name": "semantic_history",
@@ -8672,7 +8692,7 @@
   "trong": null
  },
  {
-  "order": 870,
+  "order": 872,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/views/{comparison_id}",
   "name": "view_history",
@@ -8682,7 +8702,7 @@
   "trong": null
  },
  {
-  "order": 871,
+  "order": 873,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/compose-consents",
   "name": "experiment_compose_consents",
@@ -8692,7 +8712,7 @@
   "trong": null
  },
  {
-  "order": 872,
+  "order": 874,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/compositions",
   "name": "experiment_compositions",
@@ -8702,7 +8722,7 @@
   "trong": null
  },
  {
-  "order": 873,
+  "order": 875,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/compose-outcomes",
   "name": "experiment_compose_outcomes",
@@ -8712,7 +8732,7 @@
   "trong": null
  },
  {
-  "order": 874,
+  "order": 876,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/policy",
   "name": "experiment_policy",
@@ -8722,7 +8742,7 @@
   "trong": null
  },
  {
-  "order": 875,
+  "order": 877,
   "type": "APIRoute",
   "path": "/improvement-experiments",
   "name": "experiment_create",
@@ -8732,7 +8752,7 @@
   "trong": null
  },
  {
-  "order": 876,
+  "order": 878,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/bind",
   "name": "experiment_bind",
@@ -8742,7 +8762,7 @@
   "trong": null
  },
  {
-  "order": 877,
+  "order": 879,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/freeze",
   "name": "experiment_freeze",
@@ -8752,7 +8772,7 @@
   "trong": null
  },
  {
-  "order": 878,
+  "order": 880,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/next",
   "name": "experiment_next",
@@ -8762,7 +8782,7 @@
   "trong": null
  },
  {
-  "order": 879,
+  "order": 881,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/report",
   "name": "experiment_report",
@@ -8772,7 +8792,7 @@
   "trong": null
  },
  {
-  "order": 880,
+  "order": 882,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/select",
   "name": "experiment_select",
@@ -8782,7 +8802,7 @@
   "trong": null
  },
  {
-  "order": 881,
+  "order": 883,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/cancel",
   "name": "experiment_cancel",
@@ -8792,7 +8812,7 @@
   "trong": null
  },
  {
-  "order": 882,
+  "order": 884,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/resume",
   "name": "experiment_resume",
@@ -8802,7 +8822,7 @@
   "trong": null
  },
  {
-  "order": 883,
+  "order": 885,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/recover",
   "name": "experiment_recover",
@@ -8812,7 +8832,7 @@
   "trong": null
  },
  {
-  "order": 884,
+  "order": 886,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/view-freeze",
   "name": "experiment_view-freeze",
@@ -8822,7 +8842,7 @@
   "trong": null
  },
  {
-  "order": 885,
+  "order": 887,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/view-evidence",
   "name": "experiment_view-evidence",
@@ -8832,7 +8852,7 @@
   "trong": null
  },
  {
-  "order": 886,
+  "order": 888,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/compose",
   "name": "experiment_compose",
@@ -8842,7 +8862,7 @@
   "trong": null
  },
  {
-  "order": 887,
+  "order": 889,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/compose-authorize",
   "name": "experiment_compose-authorize",
@@ -8852,7 +8872,7 @@
   "trong": null
  },
  {
-  "order": 888,
+  "order": 890,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/compose-preview",
   "name": "experiment_compose-preview",
@@ -8862,7 +8882,7 @@
   "trong": null
  },
  {
-  "order": 889,
+  "order": 891,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/compose-revoke",
   "name": "experiment_compose-revoke",
@@ -8872,7 +8892,7 @@
   "trong": null
  },
  {
-  "order": 890,
+  "order": 892,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/preparation-complete",
   "name": "experiment_preparation-complete",
@@ -8882,7 +8902,7 @@
   "trong": null
  },
  {
-  "order": 891,
+  "order": 893,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/preparation-freeze",
   "name": "experiment_preparation-freeze",
@@ -8892,7 +8912,7 @@
   "trong": null
  },
  {
-  "order": 892,
+  "order": 894,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/preparation-next",
   "name": "experiment_preparation-next",
@@ -8902,7 +8922,7 @@
   "trong": null
  },
  {
-  "order": 893,
+  "order": 895,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/propose",
   "name": "experiment_propose",
@@ -8912,7 +8932,7 @@
   "trong": null
  },
  {
-  "order": 894,
+  "order": 896,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/semantic-arbitrate",
   "name": "experiment_semantic-arbitrate",
@@ -8922,7 +8942,7 @@
   "trong": null
  },
  {
-  "order": 895,
+  "order": 897,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/semantic-evidence",
   "name": "experiment_semantic-evidence",
@@ -8932,7 +8952,7 @@
   "trong": null
  },
  {
-  "order": 896,
+  "order": 898,
   "type": "APIRoute",
   "path": "/improvement-experiments/{experiment_id}/semantic-review",
   "name": "experiment_semantic-review",
@@ -8942,7 +8962,7 @@
   "trong": null
  },
  {
-  "order": 897,
+  "order": 899,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -8950,27 +8970,27 @@
   "trong": null
  },
  {
-  "order": 898,
+  "order": 900,
   "type": "APIRoute",
   "path": "/plugins/inspect",
   "name": "plugins_inspect",
   "methods": [
    "POST"
   ],
-  "trong": 897
+  "trong": 899
  },
  {
-  "order": 899,
+  "order": 901,
   "type": "APIRoute",
   "path": "/plugins/install",
   "name": "plugins_install",
   "methods": [
    "POST"
   ],
-  "trong": 897
+  "trong": 899
  },
  {
-  "order": 900,
+  "order": 902,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -8978,27 +8998,27 @@
   "trong": null
  },
  {
-  "order": 901,
+  "order": 903,
   "type": "APIRoute",
   "path": "/star-nudge/check",
   "name": "star_check",
   "methods": [
    "POST"
   ],
-  "trong": 900
+  "trong": 902
  },
  {
-  "order": 902,
+  "order": 904,
   "type": "APIRoute",
   "path": "/star-nudge/action",
   "name": "star_action",
   "methods": [
    "POST"
   ],
-  "trong": 900
+  "trong": 902
  },
  {
-  "order": 903,
+  "order": 905,
   "type": "APIRoute",
   "path": "/usage/theo-gio",
   "name": "usage_theo_gio",
@@ -9008,7 +9028,7 @@
   "trong": null
  },
  {
-  "order": 904,
+  "order": 906,
   "type": "APIRoute",
   "path": "/plan-limits",
   "name": "plan_limits_get",
@@ -9018,7 +9038,7 @@
   "trong": null
  },
  {
-  "order": 905,
+  "order": 907,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -9026,95 +9046,95 @@
   "trong": null
  },
  {
-  "order": 906,
+  "order": 908,
   "type": "APIWebSocketRoute",
   "path": "/ws/browser",
   "name": "browser_ws",
   "methods": [],
-  "trong": 905
+  "trong": 907
  },
  {
-  "order": 907,
+  "order": 909,
   "type": "APIRoute",
   "path": "/browser/status",
   "name": "browser_status",
   "methods": [
    "GET"
   ],
-  "trong": 905
+  "trong": 907
  },
  {
-  "order": 908,
+  "order": 910,
   "type": "APIRoute",
   "path": "/browser/close",
   "name": "browser_close",
   "methods": [
    "POST"
   ],
-  "trong": 905
+  "trong": 907
  },
  {
-  "order": 909,
+  "order": 911,
   "type": "APIRoute",
   "path": "/browser/save-login/preview",
   "name": "save_preview",
   "methods": [
    "GET"
   ],
-  "trong": 905
+  "trong": 907
  },
  {
-  "order": 910,
+  "order": 912,
   "type": "APIRoute",
   "path": "/browser/save-login",
   "name": "save_login",
   "methods": [
    "POST"
   ],
-  "trong": 905
+  "trong": 907
  },
  {
-  "order": 911,
+  "order": 913,
   "type": "APIRoute",
   "path": "/browser/downloads",
   "name": "downloads_list",
   "methods": [
    "GET"
   ],
-  "trong": 905
+  "trong": 907
  },
  {
-  "order": 912,
+  "order": 914,
   "type": "APIRoute",
   "path": "/browser/downloads/delete",
   "name": "downloads_delete",
   "methods": [
    "POST"
   ],
-  "trong": 905
+  "trong": 907
  },
  {
-  "order": 913,
+  "order": 915,
   "type": "APIRoute",
   "path": "/browser/downloads/cleanup",
   "name": "downloads_cleanup",
   "methods": [
    "POST"
   ],
-  "trong": 905
+  "trong": 907
  },
  {
-  "order": 914,
+  "order": 916,
   "type": "APIRoute",
   "path": "/browser/downloads/auto-clean",
   "name": "downloads_auto_clean",
   "methods": [
    "POST"
   ],
-  "trong": 905
+  "trong": 907
  },
  {
-  "order": 915,
+  "order": 917,
   "type": "APIRoute",
   "path": "/batch",
   "name": "batch_reads",

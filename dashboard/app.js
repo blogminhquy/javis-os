@@ -663,7 +663,7 @@ async function napCaiDatGiong() {
 // 2026-11-08: a call or dictation in a partner's chat is heard by the ear of that partner's own model.
 voice.sttSession = () => savedSessionId || "";
 napCaiDatGiong();
-window.JavisVoiceMode = { refresh: napCaiDatGiong, get: () => voiceMode };
+window.JavisVoiceMode = { refresh: napCaiDatGiong, get: () => voiceMode, voice };
 
 // Bậc Live: mic bấm là mở phiên nghe nói thẳng thay cho Web Speech. Bản ghi chữ hai chiều
 // vào khung chat như tin thường; orb theo cùng đạo diễn (nói / nghe / gọi tool).

@@ -21,6 +21,10 @@ Guarded, in order of what would hurt most if it broke:
      for the owner's bubble; a path anywhere else is refused before the engine runs.
   9. Stop cancels the running turn and kills its engine; the next turn sends the whole customer chat again. A cancel
      that is not the owner's Stop (the server shutting down) still propagates.
+ 10. A message sent while the agent answers reaches the running turn at its next step and sits between the question
+     and the answer; on an engine that cannot read mid-way the server runs it right after; Stop drops it and says so.
+ 11. The panel's model and effort chips: a pick runs the discussion's next turns on that card and level, and only
+     there (the agent's file, its customer bot and the main chat keep theirs); an empty pick follows the agent again.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import os
@@ -407,6 +411,167 @@ ANSWER["text"] = "Dạ em đây."
 r = cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Tiếp nhé"})
 check("after a Stop the next turn runs and reads the whole customer chat again",
       r.status_code == 200 and "Còn hàng không shop" in CALLS[-1]["text"], CALLS[-1]["text"][:300])
+
+# ============================================================
+# 10. Send more while the agent answers (steer, 2026-12-06)
+# ============================================================
+import steer_inbox  # noqa: E402
+
+r = cl.post(f"/conversations/{conv}/agent-chat/steer", data={"text": "Thêm ý này"})
+check("send-more with no answer running: 409 idle, the page sends it as a new message",
+      r.status_code == 409 and r.json().get("code") == "idle", (r.status_code, r.json()))
+
+STEP = {"go": None, "started": False, "read": "", "live": True}
+
+
+async def steering_engine(text, meta, progress, **kw):
+    CALLS.append({"text": text, "meta": dict(meta or {})})
+    if not STEP["live"]:
+        steer_inbox.INBOX.set_live(steer_inbox.current_sid(), False)     # a one-shot engine: nothing read mid-way
+    STEP["started"] = True
+    await STEP["go"].wait()
+    if STEP["live"]:
+        STEP["read"] = steer_inbox.INBOX.take_note_current()             # what an API engine does before its next round
+    return {"text": "Trả lời: " + text.rsplit("\n", 1)[-1][:60], "files": []}
+
+
+main._tg_answer_engine = steering_engine
+
+
+async def steer_case(live=True, stop_it=False):
+    STEP.update(go=asyncio.Event(), started=False, read="", live=live)
+    events, answers = [], []
+
+    async def on_answer(r):
+        answers.append(r)
+    task = asyncio.create_task(iac.turn_and_follow(conv, "Khách hỏi giá sỉ, em tính sao?", None, None, events.append,
+                                                   on_answer))
+    for _ in range(300):
+        await asyncio.sleep(0.01)
+        if STEP["started"]:
+            break
+    sent = iac.steer(conv, "Thêm: khách ở Đà Nẵng")
+    if stop_it:
+        iac.stop(conv)
+        return sent, await task, events, answers
+    STEP["go"].set()
+    STEP["go"] = asyncio.Event()
+    for _ in range(300):        # a follow-up turn (one-shot engine) waits on the new gate
+        await asyncio.sleep(0.01)
+        if task.done():
+            break
+        if STEP["started"] and len(CALLS) and "Đà Nẵng" in CALLS[-1]["text"] and not STEP["go"].is_set():
+            STEP["go"].set()
+    return sent, await task, events, answers
+
+
+STEP["live"] = True
+sent, res, events, answers = asyncio.run(steer_case(live=True))
+check("sent while the agent answers: held for the running turn, read at its next step",
+      sent.get("ok") and sent.get("mode") == "live" and "Thêm: khách ở Đà Nẵng" in STEP["read"], (sent, STEP["read"][:200]))
+check("the page hears it was read", {"type": "steer_read", "ids": [sent.get("id")]} in events, events)
+check("one answer, nothing left over", res.get("ok") and not res.get("left") and not answers, (res, answers))
+h = iac.history(conversations.chi_tiet(conv))["messages"]
+texts = [(m["role"], m["text"]) for m in h[-3:]]
+check("the history keeps it between the question and the answer, as it happened",
+      texts[0] == ("user", "Khách hỏi giá sỉ, em tính sao?") and texts[1] == ("user", "Thêm: khách ở Đà Nẵng")
+      and texts[2][0] == "assistant", texts)
+
+calls_before = len(CALLS)
+sent, res, events, answers = asyncio.run(steer_case(live=False))
+check("an engine that cannot read mid-way: it runs right after", sent.get("ok") and sent.get("mode") == "after", sent)
+check("as one more turn, run by the server (the page may be closed)",
+      len(CALLS) - calls_before == 2 and CALLS[-1]["text"].rstrip().endswith("Thêm: khách ở Đà Nẵng")
+      and len(answers) == 1 and answers[0].get("ok") and res.get("ok"), (len(CALLS) - calls_before, answers, res))
+check("the page hears that turn start", {"type": "steer_turn", "ids": [sent.get("id")]} in events, events)
+check("and the chat is free after it", conv not in iac._busy and not steer_inbox.INBOX.running(iac.steer_key(conv)))
+
+KILLED.clear()
+iac._DEPS.cancel = lambda key: KILLED.append(key)
+sent, res, events, answers = asyncio.run(steer_case(live=False, stop_it=True))
+check("Stop: what was sent meanwhile is not run, and the page is told",
+      res.get("code") == "stopped" and res.get("dropped") == [sent.get("id")] and not answers, (res, answers))
+iac._DEPS.cancel = _real_cancel
+main._tg_answer_engine = fake_engine
+
+# ============================================================
+# 11. Model and effort of one discussion (2026-12-06)
+# ============================================================
+mcfg = main.cfgmod.read_settings().get("model", {})
+now_slug = iac.agent_of(conversations.chi_tiet(conv))["slug"]       # section 7 moved the bot to another agent
+now_file = BRAIN / "agents" / f"{now_slug}.md"
+main_prov = main._effective_main({"model": mcfg}).get("provider")
+m0 = cl.get(f"/conversations/{conv}/agent-chat").json().get("mode") or {}
+check("the chips start on what the agent runs on: the main model it follows, its own level, nothing picked here",
+      m0.get("provider") == main_prov and m0.get("reasoning") == main.AGENT_REASONING_DEFAULT
+      and not m0.get("own_model") and not m0.get("own_effort"), m0)
+r = cl.post(f"/conversations/{conv}/agent-chat/mode", data={"provider": "no-such-card", "model": "x"})
+check("a card Javis does not know is refused", r.status_code == 400 and r.json().get("code") == "bad_provider", r.json())
+r = cl.post(f"/conversations/{conv}/agent-chat/mode", data={"reasoning": "huge"})
+check("an unknown level is refused", r.status_code == 400 and r.json().get("code") == "bad_level", r.json())
+
+agent_file_before = now_file.read_text(encoding="utf-8")
+r = cl.post(f"/conversations/{conv}/agent-chat/mode", data={"provider": "openrouter", "model": "acme/fast-1"})
+m1 = r.json().get("mode") or {}
+check("picking a model: this discussion runs on it, the level still follows the agent",
+      r.status_code == 200 and m1.get("provider") == "openrouter" and m1.get("model") == "acme/fast-1" and m1.get("own_model")
+      and not m1.get("own_effort") and m1.get("reasoning") == main.AGENT_REASONING_DEFAULT, (r.status_code, r.json()))
+r = cl.post(f"/conversations/{conv}/agent-chat/mode", data={"reasoning": "low"})
+m2 = r.json().get("mode") or {}
+check("picking a level keeps the model picked before",
+      m2.get("provider") == "openrouter" and m2.get("own_model") and m2.get("reasoning") == "low" and m2.get("own_effort"), m2)
+check("the agent's own file is not touched", now_file.read_text(encoding="utf-8") == agent_file_before)
+
+ROWS, SEEN = [], []
+_real_for_session = main._chat_provider_for_session
+
+
+def fake_for_session(mc, row):
+    ROWS.append(dict(row or {}))
+    if (row or {}).get("pinned_provider") == "openrouter":
+        return "openrouter", "api", "sk-test", row.get("pinned_model")
+    return _real_for_session(mc, row)
+
+
+async def mode_engine(text, meta, progress, **kw):
+    SEEN.append({k: kw.get(k) for k in ("prov", "api_model", "agent", "bot")})
+    return {"text": "Dạ được.", "files": []}
+
+
+main._chat_provider_for_session = fake_for_session
+main._tg_answer_engine = mode_engine
+res = asyncio.run(iac.turn(conv, "Khách này nên chào giá nào?"))
+main._chat_provider_for_session = _real_for_session
+main._tg_answer_engine = fake_engine
+seen = SEEN[-1] if SEEN else {}
+check("the next turn runs on the picked card and model",
+      res.get("ok") and seen.get("prov") == "openrouter" and seen.get("api_model") == "acme/fast-1"
+      and any(r.get("pinned_provider") == "openrouter" for r in ROWS), (res, seen, ROWS[-1:]))
+pick = ((seen.get("agent") or {}).get("pick") or {})
+check("and carries the picked level to the engine", pick.get("reasoning") == "low" and pick.get("provider") == "openrouter", pick)
+ag_pick = {"brain": root, "slug": now_slug, "pick": pick}
+check("the turn thinks at the picked level on that card", main._bot_turn_reasoning(mcfg, "openrouter", None, ag_pick) == "low")
+check("a stand-in card (the picked one could not run) keeps its own level",
+      main._bot_turn_reasoning(mcfg, "deepseek", None, ag_pick) == main._chat_reasoning(mcfg, "deepseek"))
+bot_rec = chatbot_store.get_bot(bot)
+check("the customer bot of the same agent never reads the pick",
+      main._bot_turn_reasoning(mcfg, main_prov, bot_rec, None) == main._bot_turn_reasoning(mcfg, main_prov, bot_rec, None)
+      and main._chat_provider_bot(mcfg, bot_rec)[0] != "openrouter")
+
+r = cl.post(f"/conversations/{conv}/agent-chat/mode", data={"follow": "model"})
+m3 = r.json().get("mode") or {}
+check("an empty model follows the agent again, the level picked stays",
+      m3.get("provider") == main_prov and not m3.get("own_model") and m3.get("reasoning") == "low" and m3.get("own_effort"), m3)
+r = cl.post(f"/conversations/{conv}/agent-chat/mode", data={"follow": "effort"})
+m4 = r.json().get("mode") or {}
+check("and an empty level too: nothing of this discussion is kept",
+      not m4.get("own_effort") and not m4.get("own_model")
+      and iac.MODE_KEY not in iac.state_of(conversations.chi_tiet(conv)), (m4, iac.state_of(conversations.chi_tiet(conv))))
+iac._update_state(conv, lambda st: st.update({iac.MODE_KEY: {"provider": "openrouter", "model": "m", "reasoning": "low",
+                                                             "slug": "another-agent", "root": root}}))
+m5 = iac.mode_view(conversations.chi_tiet(conv), iac.agent_of(conversations.chi_tiet(conv)))
+check("a pick made while the chat was with another agent is not carried over", not m5.get("own_model") and not m5.get("own_effort"), m5)
+iac._update_state(conv, lambda st: st.pop(iac.MODE_KEY, None))
 
 # ---- pure helpers ----
 p = iac.parts_of("Chỉ chữ thôi")
