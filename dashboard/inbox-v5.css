@@ -453,7 +453,7 @@
 @media (prefers-reduced-motion: reduce) { .ib-v5 .ib-cin .ag-send.is-stop { animation: none; } }
 /* A message sent while the agent answered (2026-12-06): its status under it, as the main chat's .steer-note. */
 .ag-m.me.is-steer .ag-bub { opacity: .92; }
-.ag-steer-note { align-self: flex-end; max-width: 100%; color: var(--text3); font-size: 14px; text-align: right; margin-top: 2px; }
+.ag-steer-note { align-self: flex-end; max-width: 100%; color: var(--text3); font-size: 16px; text-align: right; margin-top: 2px; }
 /* Model and effort of this discussion (2026-12-06): two chips under the box, the main chat's popovers above them. */
 .ag-modes { position: relative; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
 .ag-modes[hidden] { display: none; }
@@ -469,8 +469,8 @@
   max-height: min(52vh, 420px); }
 /* 16px in the panel: readable on a phone, and an iPhone does not zoom into the search box. */
 .ag-modes .mb-item, .ag-modes .mb-search, .ag-modes .mb-follow { font-size: 16px; }
-.ag-modes .mb-empty, .ag-modes .mb-link { font-size: 15px; }
-.ag-modes .mb-prov { font-size: 13px; }
+.ag-modes .mb-empty, .ag-modes .mb-link { font-size: 16px; }
+.ag-modes .mb-prov { font-size: 16px; }
 .ag-eff-back { margin: 10px 0 0; }
 /* A call with the agent (2026-12-06): the Call chip at the end of the row, the main chat's call bar above the box. */
 .ag-modes .ag-call { margin-left: auto; }
@@ -478,7 +478,7 @@
 /* A narrow panel wraps the buttons under the status rather than cut the status to one letter. */
 .ag-callbar { margin: 8px 14px 0; font-size: 16px; flex-wrap: wrap; row-gap: 6px; justify-content: flex-end; }
 .ag-callbar .call-state { flex: 1 1 110px; }
-.ag-callbar .call-btn { font-size: 15px; padding: 5px 10px; min-height: 34px; }
+.ag-callbar .call-btn { font-size: 16px; padding: 5px 10px; min-height: 34px; }
 .ag-call-heard { flex: none; margin: 6px 14px 0; color: var(--text3); font-size: 16px; font-style: italic;
   overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ag-call-heard[hidden] { display: none; }

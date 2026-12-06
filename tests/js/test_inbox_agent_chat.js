@@ -224,8 +224,8 @@ check("the chip words in both languages", mk.every((k) => vi[k] && en[k]), mk.fi
 const APP = read("dashboard/app.js");
 const cs = fn(AG, "  function callStart(c) {");
 check("Call talks hands-free with the agent: the owner's own voice settings, the main chat's call ended first",
-  /'<button type="button" class="ag-mode ag-call"/.test(AG) && /new Voice\(\{/.test(cs) && /M\.hangUp\(\); set = M\.settings\(\)/.test(cs) &&
-  /window\.JavisMainVoice = \{/.test(APP) && /inCall: \(\) => !!handsFree/.test(APP));
+  /'<button type="button" class="ag-mode ag-call"/.test(AG) && /new Voice\(\{/.test(cs) && /if \(main\) \{ try \{ main\.click\(\); \}/.test(cs) &&
+  /window\.JavisVoiceMode\.voice/.test(cs) && /window\.JavisVoiceMode = \{ refresh: napCaiDatGiong, get: \(\) => voiceMode, voice \};/.test(APP));
 check("the mic opens inside the tap (an iPhone allows it only there), the screen stays awake",
   /v\.startListening\(false\);/.test(cs) && /JavisScreenAwake\.hold\(\)/.test(cs));
 check("a finished sentence is sent as the owner's message, and while the agent works it reaches the work in progress",
@@ -236,9 +236,10 @@ check("a spoken message leaves what is typed in the box and the waiting files al
 check("the answer is read aloud (proposed messages and rules said as such), a failure is said too, then it listens again",
   /callAnswer\(s\.id, msg\);/.test(fn(AG, "  function placeAnswer(s, msg) {")) && /callAnswer\(c\.id, null, s\.err\);/.test(AG) &&
   /"ib\.ag_call_reply"/.test(fn(AG, "  function spokenOf(msg) {")) && /listenSoon\(me, 250\);/.test(cs));
-check("one mic at a time: a call in the main chat ends this one, leaving the panel hangs up",
-  /window\.dispatchEvent\(new CustomEvent\("javis:main-call"\)\)/.test(APP) &&
-  /window\.addEventListener\("javis:main-call", function \(\) \{ callEnd\(\); \}\);/.test(AG) && /if \(me\.gone >= 2\) \{ callEnd\(\); return; \}/.test(cs));
+check("one mic at a time: a call in the main chat ends this one first (capture phase), leaving the panel hangs up",
+  /document\.addEventListener\("click", function \(e\) \{\s*if \(CALL && [^}]*closest\("#voiceBtn"\)\) callEnd\(\);\s*\}, true\);/.test(AG) &&
+  /classList\.contains\("in-call"\)/.test(fn(AG, "  function mainCallBtn() {")) && /if \(me\.gone >= 2\) \{ callEnd\(\); return; \}/.test(cs));
+check("app.js, loaded when the app opens, only exposes its voice: no call code there", !/JavisMainVoice|javis:main-call/.test(APP + AG));
 check("the call bar is the main chat's, readable at 16px, wrapping on a phone instead of cutting its status",
   /'<div class="call-bar ag-callbar" hidden><\/div>/.test(AG) && /\.ag-callbar \{[^}]*font-size: 16px;[^}]*flex-wrap: wrap;/.test(CSS));
 const ck = ["ib.ag_call", "ib.ag_call_title", "ib.ag_call_thinking", "ib.ag_call_speaking", "ib.ag_call_cut", "ib.ag_call_reply",

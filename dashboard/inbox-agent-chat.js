@@ -1024,6 +1024,12 @@
   // starting one ends the other. Leaving the chat, or the panel, hangs up.
   var CALL = null;           // {id, v, state: "listening" | "thinking" | "speaking", muted, start, heard, timer}
   function callConv(id) { return (D && D.conv && D.conv(id)) || { id: id }; }
+  // The main chat's call shows on its mic button (composer-dictate.js reads it the same way). app.js is left alone: it
+  // loads when the app opens, and that code may only shrink (test_startup_bundle_single_page.js).
+  function mainCallBtn() {
+    var b = document.getElementById("voiceBtn");
+    return b && (b.classList.contains("handsfree") || b.classList.contains("in-call")) ? b : null;
+  }
 
   function callStart(c) {
     var s = st(c.id);
@@ -1032,8 +1038,11 @@
     closeModes();
     if (typeof window.JavisVoice !== "function" && typeof JavisVoice !== "function") { D.toast(t("ib.ag_call_unsupported")); return; }
     var Voice = window.JavisVoice || JavisVoice;
-    var M = window.JavisMainVoice, set = {};
-    try { if (M) { M.hangUp(); set = M.settings() || {}; } } catch (e) { set = {}; }
+    // One mic at a time: a call in the main chat hangs up first, as a tap on its mic button does. This call hears and
+    // speaks with the owner's own voice settings, read off the main chat's voice (app.js JavisVoiceMode.voice).
+    var main = mainCallBtn(), set = {};
+    if (main) { try { main.click(); } catch (e) { /* ignore */ } }
+    try { set = (window.JavisVoiceMode && window.JavisVoiceMode.voice) || {}; } catch (e) { set = {}; }
     if (dict) { try { dict.cancel(); } catch (e) { /* ignore */ } }
     var me = { id: c.id, state: "listening", muted: false, start: Date.now(), heard: "" };
     var v = new Voice({
@@ -1198,8 +1207,11 @@
     });
     if (me) paintHeard();
   }
-  // The main chat started its own call: this one ends (one mic at a time).
-  window.addEventListener("javis:main-call", function () { callEnd(); });
+  // The main chat starts its own call with a tap on its mic button (or a click from code, as the incoming call card
+  // does): this one ends first, in the capture phase, so its mic is closed before that call opens one.
+  document.addEventListener("click", function (e) {
+    if (CALL && e.target && e.target.closest && e.target.closest("#voiceBtn")) callEnd();
+  }, true);
 
   var dict = null;
   function mic(c, ta, btn) {
