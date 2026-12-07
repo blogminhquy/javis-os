@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.705.3] - 2026-12-07
+### Sửa lỗi
+- **Trả lời bình luận dưới bài đăng ảnh không còn thành bình luận mới.** Trên Messenger, bài đăng chỉ có một tấm ảnh làm câu trả lời của bot hoặc của bạn hiện thành một bình luận riêng dưới bài, thay vì nằm dưới bình luận của khách. Giờ câu trả lời nằm đúng chỗ.
+- **Dán hoặc kéo ảnh vào ô trả lời khách giờ gắn vào đúng câu trả lời đó.** Ở Chatbot > Hội thoại, ảnh dán (Ctrl+V) hay kéo thả vào ô trả lời từng chạy sang khung chat chính đang ẩn. Giờ ảnh và file vào thẳng câu trả lời cho khách, như nút +. Luồng bình luận Facebook vẫn chỉ nhận ảnh.
+
 ## [0.705.2] - 2026-12-07
 ### Sửa lỗi
 - **Icon Javis trên màn hình chính điện thoại Android không còn mất hai chân ngôi sao.** Android cắt icon theo khung của máy, thường là hình tròn, mà trước đây Javis chỉ có icon ngôi sao tràn sát mép nên khung tròn cắt mất hai chân dưới. Giờ Javis có thêm icon riêng cho khung đó: ngôi sao nằm trọn trong vòng tròn, trên nền màu kem. Máy đã thêm Javis vào màn hình chính nhận icon mới sau khi bạn mở Javis từ icon đó: Chrome tự cập nhật, thường trong vài ngày. Muốn thấy ngay thì xoá icon rồi thêm lại.

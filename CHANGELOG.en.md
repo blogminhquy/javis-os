@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.705.3] - 2026-12-07
+### Fixed
+- **Replies under photo posts no longer become new comments.** On Messenger, under a post that is a single photo, a reply from the bot or from you showed up as a separate comment on the post instead of under the customer's comment. It now lands in the right thread.
+- **A picture pasted or dropped into a customer reply now joins that reply.** In Chatbot > Conversations, a picture pasted (Ctrl+V) or dragged into the reply box went to the hidden main chat. Pictures and files now go straight into the reply, like the + button. A Facebook comment thread still takes pictures only.
+
 ## [0.705.2] - 2026-12-07
 ### Fixed
 - **The Javis icon on an Android home screen no longer loses two tips of the star.** Android cuts app icons to the phone's own shape, a circle on most phones, and Javis only had the edge-to-edge star, so the circle cut off its two bottom tips. Javis now also ships an icon made for that shape: the whole star inside the circle, on a cream background. A phone that already has Javis on its home screen gets the new icon after Javis is opened from there: Chrome updates it on its own, usually within a few days. To see it at once, remove the icon and add it again.
