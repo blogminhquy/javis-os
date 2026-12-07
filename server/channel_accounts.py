@@ -65,12 +65,13 @@ _TEXT = kept.Value(lambda: _read_text(), key=lambda: str(STORE_PATH), name="chan
 
 
 def _load() -> dict:
+    # Lỗi đọc file (OSError, ví dụ hết file mở) không phải file hỏng: ném lên, KHÔNG đổi tên (xem chatbot_store).
+    text = _TEXT.get()
+    if text is None:
+        return {"version": 1, "accounts": []}
     try:
-        text = _TEXT.get()
-        if text is None:
-            return {"version": 1, "accounts": []}
         d = json.loads(text)
-    except Exception:
+    except ValueError:
         try:
             STORE_PATH.rename(STORE_PATH.with_suffix(".json.hong"))
         except Exception:

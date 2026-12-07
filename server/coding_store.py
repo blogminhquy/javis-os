@@ -146,13 +146,14 @@ def _di_tru(d: dict) -> dict:
 
 def _load() -> dict:
     try:
-        d = json.loads(STORE_PATH.read_text(encoding="utf-8"))
+        text = STORE_PATH.read_text(encoding="utf-8")
     except FileNotFoundError:
         return _rong()
-    except Exception:
-        # File hỏng (đĩa đầy giữa lúc ghi, sửa tay sai cú pháp): đổi tên rồi bắt đầu lại. Ném
-        # lỗi ở đây là cả trang Coding không mở được, mà thứ mất đi chỉ là một sổ khai báo
-        # dựng lại trong ba mươi giây.
+    # Lỗi đọc (OSError, ví dụ hết file mở) KHÔNG phải file hỏng: ném lên, không đổi tên, không ghi đè.
+    try:
+        d = json.loads(text)
+    except ValueError:
+        # File hỏng (đĩa đầy giữa lúc ghi, sửa tay sai cú pháp): đổi tên rồi bắt đầu lại.
         try:
             STORE_PATH.rename(STORE_PATH.with_suffix(".json.hong"))
         except Exception:

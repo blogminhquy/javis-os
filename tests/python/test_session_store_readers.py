@@ -59,47 +59,65 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(self.store.count_messages(sid), 1)
         self.assertEqual(self.store.get_messages_page(sid, limit=30)["messages"][-1]["content"], "answer")
 
-    def test_each_thread_has_its_own_reader_and_close_closes_them(self):
+    def test_readers_are_capped_however_many_threads_read(self):
+        """2026-12-07: one reader per thread held two open files per pool thread for its whole life; the owner's
+        server reached launchd's 256-file ceiling and a read of chatbots.json failed with EMFILE. Readers now come
+        from a pool of at most READERS_MAX, however many threads read."""
         sid = self.store.get_or_create(None, brain="brain", engine="t", model="t")
-        conns = []
+        start = threading.Barrier(20)
 
         def read():
-            self.store.get_session(sid)
-            conns.append(self.store._rlocal.conn)
+            start.wait(5)
+            for _ in range(20):
+                self.store.get_session(sid)
 
-        ts = [threading.Thread(target=read) for _ in range(3)]
+        ts = [threading.Thread(target=read) for _ in range(20)]
         for t in ts:
             t.start()
         for t in ts:
             t.join()
-        self.assertEqual(len({id(c) for c in conns}), 3)
-        self.assertNotIn(self.store._conn, conns)
+        self.assertLessEqual(self.store._rcount, sessions.READERS_MAX)
+        self.assertGreaterEqual(self.store._rcount, 1, "reads still go through their own readers")
+        self.assertEqual(len(self.store._rpool), self.store._rcount, "every reader is back in the pool")
+        self.assertNotIn(self.store._conn, self.store._rpool)
+
+    def test_close_closes_the_readers(self):
+        sid = self.store.get_or_create(None, brain="brain", engine="t", model="t")
+        self.store.get_session(sid)
         self.store.close()
-        self.assertEqual(len(self.store._rconns), 0)
-        self.assertIsNone(self.store._read_conn(), "a closed store hands out no reader")
+        self.assertEqual(self.store._rcount, 0)
+        self.assertEqual(self.store._rpool, [])
+        self.assertIsNone(self.store._reader_take(), "a closed store hands out no reader")
         # tearDown closes again: must stay harmless.
 
-    def test_a_finished_thread_leaves_no_open_reader(self):
-        import gc
+    def test_all_readers_busy_falls_back_to_the_shared_connection(self):
         sid = self.store.get_or_create(None, brain="brain", engine="t", model="t")
-        for _ in range(5):
-            t = threading.Thread(target=lambda: self.store.get_session(sid))
-            t.start()
-            t.join()
-        gc.collect()
-        self.assertLessEqual(len(self.store._rconns), 1, "readers of ended threads are released")
+        lent = [self.store._reader_take() for _ in range(sessions.READERS_MAX)]
+        self.assertTrue(all(c is not None for c in lent))
+        try:
+            t0 = time.monotonic()
+            self.assertEqual(self.store.get_session(sid)["id"], sid)
+            self.assertLess(time.monotonic() - t0, sessions.READER_WAIT_S + 1.0)
+            self.assertEqual(self.store._rcount, sessions.READERS_MAX, "no reader opened past the cap")
+        finally:
+            for c in lent:
+                self.store._reader_give(c)
 
     def test_readers_are_read_only(self):
         sid = self.store.get_or_create(None, brain="brain", engine="t", model="t")
         self.store.get_session(sid)
         import sqlite3
-        with self.assertRaises(sqlite3.OperationalError):
-            self.store._rlocal.conn.execute("DELETE FROM sessions")
+        c = self.store._reader_take()
+        try:
+            with self.assertRaises(sqlite3.OperationalError):
+                c.execute("DELETE FROM sessions")
+        finally:
+            self.store._reader_give(c)
 
     def test_delete_journal_keeps_the_shared_path(self):
         self.store._wal = False
         sid = self.store.get_or_create(None, brain="brain", engine="t", model="t")
-        self.assertIsNone(self.store._read_conn())
+        self.assertIsNone(self.store._reader_take())
         self.assertEqual(self.store.get_session(sid)["id"], sid)
 
     def test_page_without_tool_calls(self):

@@ -32,12 +32,17 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import hashlib
-import weakref
 
 import reaction_values as RV
 import team_migration
 import subscription_context_store
 import sqlite_tune
+
+# Read connections shared by the whole store (2026-12-07, see SessionStore.__init__). Four readers serve a single-owner
+# server with room to spare; each holds two open files (the db and its wal).
+READERS_MAX = 4
+# How long a read waits for a free reader before it uses the shared write connection instead.
+READER_WAIT_S = 0.5
 
 # DB nằm cùng nơi settings.json/.sessions.json (JAVIS_STATE_DIR, mặc định server/).
 _STATE_DIR = Path(os.getenv("JAVIS_STATE_DIR", str(Path(__file__).parent)))
@@ -617,11 +622,13 @@ class SessionStore:
         self._init_schema()
         # Reads get their own connection per thread once the file is in WAL mode (see _read).
         self._wal = self._journal_is_wal()
-        self._rlocal = threading.local()
-        # Weak: a reader belongs to its thread and goes (closed by the GC) when the thread ends. A strong list here
-        # leaked one open file per short-lived thread.
-        self._rconns: "weakref.WeakSet[_ReaderConn]" = weakref.WeakSet()
-        self._rconns_lock = threading.Lock()
+        # 2026-12-07: readers come from a SMALL SHARED POOL, no longer one per thread. One reader per thread held
+        # two open files (db + wal) for the whole life of every pool thread: on the owner's Mac about 64 readers,
+        # 128 of the 256 files launchd allows. The server hit the ceiling, a read of chatbots.json failed with
+        # EMFILE and the bot list vanished from the Chatbot page. The pool caps readers at READERS_MAX.
+        self._rpool: List[sqlite3.Connection] = []     # idle readers
+        self._rcount = 0                                # readers open, idle or lent out
+        self._rcond = threading.Condition()
         self._closed = False
 
     # ── connection setup ──
@@ -786,35 +793,53 @@ class SessionStore:
         except sqlite3.Error:
             return False
 
-    def _read_conn(self) -> Optional[sqlite3.Connection]:
-        """This thread's read-only connection, or None to fall back to the shared one.
+    def _reader_take(self) -> Optional[sqlite3.Connection]:
+        """Borrow a read-only connection from the pool, or None to fall back to the shared one.
 
         Performance (2026-11-05): reads used to share the single write connection and its lock, so opening a chat
-        queued behind every in-flight write (a turn saving its answer, a bot logging a message) and behind
-        every other read (a search, the history list). Measured with two writers and one search running:
-        opening a 30-message chat went from about 3 ms to about 45 ms at the SQLite layer alone. In WAL mode
-        readers never block writers nor each other, so each thread keeps its own reader and only writes
-        take the lock. DELETE journal mode (some network disks) keeps the old shared path: there a reader
-        can collide with a writer's exclusive lock."""
+        queued behind every in-flight write. In WAL mode readers never block writers nor each other, so reads go
+        through their own connections and only writes take the lock. DELETE journal mode (some network disks) keeps
+        the old shared path: there a reader can collide with a writer's exclusive lock.
+        2026-12-07: at most READERS_MAX readers for the whole store (see __init__). When all are lent out a read
+        waits briefly, then uses the shared connection: never a new file."""
         if not self._wal or self._closed:
             return None
-        c = getattr(self._rlocal, "conn", None)
-        if c is not None:
-            return c
+        with self._rcond:
+            while True:
+                if self._closed:
+                    return None
+                if self._rpool:
+                    return self._rpool.pop()
+                if self._rcount < READERS_MAX:
+                    self._rcount += 1
+                    break
+                if not self._rcond.wait(READER_WAIT_S):
+                    return None
         try:
-            c = sqlite3.connect(str(self.db_path), check_same_thread=False, timeout=5.0, isolation_level=None,
-                                factory=_ReaderConn)
+            c = sqlite3.connect(str(self.db_path), check_same_thread=False, timeout=5.0, isolation_level=None)
             c.row_factory = sqlite3.Row
             c.execute("PRAGMA query_only=ON")
+            return c
         except sqlite3.Error:
+            with self._rcond:
+                self._rcount -= 1
+                self._rcond.notify()
             return None
-        self._rlocal.conn = c
-        with self._rconns_lock:
-            self._rconns.add(c)
-        return c
+
+    def _reader_give(self, c: sqlite3.Connection) -> None:
+        with self._rcond:
+            if self._closed:
+                self._rcount -= 1
+                try:
+                    c.close()
+                except Exception:
+                    pass
+            else:
+                self._rpool.append(c)
+            self._rcond.notify()
 
     def _read(self, sql: str, params: tuple = ()) -> List[sqlite3.Row]:
-        rc = self._read_conn()
+        rc = self._reader_take()
         if rc is not None:
             try:
                 return rc.execute(sql, params).fetchall()
@@ -824,6 +849,8 @@ class SessionStore:
                 if "locked" not in str(exc).lower() and "busy" not in str(exc).lower() \
                         and "no such" not in str(exc).lower():
                     raise
+            finally:
+                self._reader_give(rc)
         with self._lock:
             return self._conn.execute(sql, params).fetchall()
 
@@ -2758,24 +2785,22 @@ class SessionStore:
         return [dict(r) for r in self._read(sql, tuple(params))]
 
     def close(self) -> None:
-        self._closed = True
-        with self._rconns_lock:
-            for c in list(self._rconns):
+        with self._rcond:
+            self._closed = True
+            for c in self._rpool:
+                self._rcount -= 1
                 try:
                     c.close()
                 except Exception:
                     pass
-            self._rconns = weakref.WeakSet()
+            self._rpool = []
+            self._rcond.notify_all()            # a read waiting for a reader falls back to the shared connection
         with self._lock:
             try:
                 self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             except Exception:
                 pass
             self._conn.close()
-
-
-class _ReaderConn(sqlite3.Connection):
-    """A per-thread read connection (SessionStore._read_conn). A subclass only so it can be weakly referenced."""
 
 
 # Singleton toàn process (1 connection + app-lock).

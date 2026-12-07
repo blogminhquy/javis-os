@@ -540,6 +540,41 @@ rp = chatbot_store.get_bot(nb).get("reply_policy") or {}
 check("...and a call name already there is not added twice",
       [a.casefold() for a in rp.get("aliases") or []].count("shop an") == 1)
 
+# ---- Lỗi đọc file không phải file hỏng (2026-12-07) -----------------------------------------------------------------
+# Máy chủ chạm trần 256 file mở: một lần đọc lỗi EMFILE từng bị coi là "file hỏng", chatbots.json bị đổi tên thành
+# .hong và cả danh sách bot biến mất khỏi trang Chatbot. Lỗi đọc phải ném lên, file giữ nguyên. Chỉ JSON hỏng mới
+# đổi tên (hành vi cứu file cũ vẫn giữ).
+_bot_truoc = chatbot_store.STORE_PATH.read_text(encoding="utf-8")
+_hong = chatbot_store.STORE_PATH.with_suffix(".json.hong")
+_doc_goc = chatbot_store._read_text
+
+
+def _loi_doc():
+    raise OSError(24, "Too many open files")
+
+
+_ném = False
+chatbot_store._read_text = _loi_doc
+chatbot_store._TEXT.drop()
+try:
+    chatbot_store._load()
+except OSError:
+    _ném = True
+finally:
+    chatbot_store._read_text = _doc_goc
+    chatbot_store._TEXT.drop()
+check("lỗi đọc (hết file mở) được ném lên, không bị nuốt thành danh sách rỗng", _ném)
+check("lỗi đọc không đổi tên chatbots.json thành .hong", not _hong.exists() and chatbot_store.STORE_PATH.exists())
+check("sau lỗi đọc, file bot còn nguyên và vẫn đọc được bot",
+      chatbot_store.STORE_PATH.read_text(encoding="utf-8") == _bot_truoc
+      and any(b.get("id") == nb for b in chatbot_store._load()["bots"]))
+
+chatbot_store.STORE_PATH.write_text("{không phải json", encoding="utf-8")
+chatbot_store._TEXT.drop()
+_d = chatbot_store._load()
+check("JSON hỏng vẫn đổi tên thành .hong để cứu, và trả về danh sách rỗng",
+      _hong.exists() and _d == {"version": 1, "bots": []})
+
 print()
 if _fails:
     print(f"ĐỎ {len(_fails)} mục: " + ", ".join(_fails))

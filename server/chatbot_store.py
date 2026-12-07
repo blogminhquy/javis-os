@@ -234,14 +234,16 @@ _TEXT = kept.Value(lambda: _read_text(), key=lambda: str(STORE_PATH), name="chat
 
 
 def _load() -> dict:
+    # Lỗi ĐỌC file (OSError: hết file mở, đĩa, quyền) KHÔNG phải file hỏng. 2026-12-07: máy chủ chạm trần
+    # 256 file mở, một lần đọc lỗi EMFILE bị coi là "file hỏng", file bot bị đổi tên thành .hong và cả
+    # danh sách bot biến mất khỏi trang Chatbot. Lỗi đọc thì ném lên, để file nguyên vẹn.
+    text = _TEXT.get()
+    if text is None:
+        return {"version": 1, "bots": []}
     try:
-        text = _TEXT.get()
-        if text is None:
-            return {"version": 1, "bots": []}
         d = json.loads(text)
-    except Exception:
-        # File hỏng (sửa tay, đĩa đầy giữa chừng): KHÔNG xoá, đổi tên để còn cứu, rồi bắt đầu lại.
-        # Mất danh sách bot đã đau, mất luôn bản gốc để dò thì không cứu được nữa.
+    except ValueError:
+        # Chỉ JSON hỏng mới đổi tên (sửa tay sai cú pháp): KHÔNG xoá, giữ bản gốc để cứu, rồi bắt đầu lại.
         try:
             STORE_PATH.rename(STORE_PATH.with_suffix(".json.hong"))
         except Exception:
