@@ -133,6 +133,21 @@ function mainChat() {
   check("app.js has mainChatOnScreen", fnSrc.length > 0);
   check("the paste handler asks it first", /^document\.addEventListener\("paste", \(e\) => \{\s*if \(e\.defaultPrevented \|\| !mainChatOnScreen\(\)\) return;/.test(pasteSrc));
   check("the drop handler asks it before attaching", /if \(!mainChatOnScreen\(\)\) return;[\s\S]*uploadFile\(f\)/.test(dropSrc));
+  // The reply box stops its drop, so the window's bubbling drop handler never runs. Without a capture-phase reset the
+  // drag count stayed at 1 and the next drag over the Javis screen left the full-screen overlay stuck over every button.
+  const resetSrc = (app.match(/window\.addEventListener\("drop", \(\) => \{[^\n]*\}, true\);/) || [""])[0];
+  check("every drop resets the drag count and the overlay in the capture phase, even one a local zone stops",
+    /dragDepth = 0;/.test(resetSrc) && /dropOverlay\.classList\.remove\("show"\)/.test(resetSrc));
+  if (resetSrc) {
+    const state = { depth: 1, shown: true };
+    const listeners = [];
+    new Function("window", "dropOverlay", "state",
+      "let dragDepth = state.depth;\n" + resetSrc + "\nwindow.fire(); state.depth = dragDepth;")(
+      { addEventListener: (ev, fn, capture) => listeners.push({ ev, fn, capture }), fire() { listeners.forEach((l) => l.fn()); } },
+      { classList: { remove: () => { state.shown = false; } } }, state);
+    check("... and running it clears both", listeners.length === 1 && listeners[0].capture === true
+      && state.depth === 0 && state.shown === false, state);
+  }
   check("... after stopping the browser from opening the file in place of Javis",
     dropSrc.indexOf("e.preventDefault()") > 0 && dropSrc.indexOf("e.preventDefault()") < dropSrc.indexOf("if (!mainChatOnScreen()) return;"));
 

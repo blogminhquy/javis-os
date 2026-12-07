@@ -4934,8 +4934,7 @@ window.JavisAttach = {
 function pasteAsTxt(text) {
   uploadFile(window.JavisPaste.textFile(text));
 }
-// #2158: files go to the main chat only while it shows (Javis screen, or a page borrowing it: body.on-chat), never
-// from another page, e.g. Chatbot > Conversations.
+// #2158: files go to the main chat only while it shows (Javis screen, or a page with body.on-chat).
 function mainChatOnScreen() {
   const page = nguCanhTrang();
   return !page || page === "home" || document.body.classList.contains("on-chat");
@@ -4976,8 +4975,9 @@ window.addEventListener("dragover", (e) => {
   else if (dragDepth > 0) dropOverlay.classList.add("show");
 });
 window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; dropOverlay.classList.remove("show"); } });
+// Capture: a drop a local zone stops never bubbles here, and the overlay would stick.
+window.addEventListener("drop", () => { dragDepth = 0; dropOverlay.classList.remove("show"); }, true);
 window.addEventListener("drop", (e) => {
-  dragDepth = 0; dropOverlay.classList.remove("show");
   if (inLocalDrop(e)) return;   // that zone took it
   e.preventDefault();           // or the browser opens the file in place of Javis
   if (!mainChatOnScreen()) return;

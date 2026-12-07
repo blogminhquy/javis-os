@@ -399,7 +399,7 @@ def ig_comment_event(value: dict, ig_id: str):
             "photo": "", "video": "", "permalink": "", "instagram": True}
 
 
-def is_top_level_comment(comment_id: str, parent_id: str, post_id: str) -> bool:
+def is_top_level_comment(parent_id: str, post_id: str) -> bool:
     """True when a Page comment sits directly under the post, False when it answers another comment.
 
     Meta does not always send the post's own id as `parent_id`. On a photo post (issue #2104) a top-level comment
@@ -411,9 +411,8 @@ def is_top_level_comment(comment_id: str, parent_id: str, post_id: str) -> bool:
     if not parent_id or parent_id == post_id:
         return True
     tail = parent_id.rsplit("_", 1)[-1]
-    post_object = post_id.rsplit("_", 1)[-1] if "_" in post_id else ""
-    comment_object = comment_id.split("_", 1)[0] if "_" in comment_id else ""
-    return bool(tail) and tail in (post_object, comment_object)
+    post_object = post_id.rsplit("_", 1)[-1]
+    return bool(tail) and tail == post_object
 
 
 def comment_event(value: dict, page_id: str):
@@ -421,8 +420,9 @@ def comment_event(value: dict, page_id: str):
 
     Only new comments count (`item` comment, `verb` add); edits, removals, reactions and posts are
     skipped, and so are the Page's own comments, which include every reply Javis sends. A reply
-    under a reply still belongs to the top-level comment: `parent_id` is the post id for a
-    top-level comment and the parent comment id otherwise."""
+    under a reply still belongs to the top-level comment: `parent_id` is the post (on a photo post the
+    photo, same object id, `is_top_level_comment`) for a top-level comment and the parent comment id
+    otherwise."""
     v = value or {}
     if v.get("item") != "comment" or v.get("verb") != "add":
         return None
@@ -435,7 +435,7 @@ def comment_event(value: dict, page_id: str):
         return None
     post_id = str(v.get("post_id") or "")
     parent = str(v.get("parent_id") or "")
-    root = cid if is_top_level_comment(cid, parent, post_id) else parent
+    root = cid if is_top_level_comment(parent, post_id) else parent
     return {"comment_id": cid, "root_id": root, "post_id": post_id, "from_id": from_id,
             "from_name": str(who.get("name") or ""), "message": str(v.get("message") or "").strip(),
             "photo": str(v.get("photo") or ""), "video": str(v.get("video") or ""),

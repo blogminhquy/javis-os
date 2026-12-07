@@ -97,7 +97,9 @@ check("#2104: a reply under a photo comment still joins that comment's thread",
       photo_reply and photo_reply["root_id"] == "1655417483054401_111", photo_reply)
 check("#2104: the post card of a photo comment thread finds the photo post",
       messenger_bot.post_id_of_comment(photo_top["root_id"], PHOTO_PAGE) == f"{PHOTO_PAGE}_1655417483054401")
-check("#2104: a comment with no parent at all is top-level", messenger_bot.is_top_level_comment("555_100", "", POST))
+check("#2104: a comment with no parent at all is top-level", messenger_bot.is_top_level_comment("", POST))
+check("#2104: a parent that is the post's bare object id (a video) is top-level too",
+      messenger_bot.is_top_level_comment("1655417483054401", f"{PHOTO_PAGE}_1655417483054401"))
 check("the Page's own comment (a reply Javis sent) is skipped",
       messenger_bot.comment_event(change("555_102", TOP, who=PAGE)["value"], PAGE) is None)
 check("an edited comment is skipped", messenger_bot.comment_event(change(TOP, POST, verb="edited")["value"], PAGE) is None)
