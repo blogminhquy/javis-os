@@ -23,6 +23,7 @@ from functools import wraps
 from pathlib import Path
 
 import improvement_claude as native
+from improvement_blobs import is_os_system_link
 
 MAX_SETTINGS_BYTES = 1024 * 1024
 MAX_BINARY_BYTES = 512 * 1024 * 1024
@@ -175,7 +176,7 @@ def _path_info(path):
     info = None
     for component in reversed((path, *path.parents)):
         info = component.lstat()
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+        if (stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400) and not is_os_system_link(component):
             raise ValueError("trial_selection_linked_source")
     if info is None or not stat.S_ISREG(info.st_mode):
         raise ValueError("trial_selection_nonregular_source")

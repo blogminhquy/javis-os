@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 import stat
+import sys
 import tempfile
 from pathlib import Path
 from typing import Callable
@@ -25,10 +26,26 @@ def is_link(path: Path) -> bool:
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400)
 
 
+# macOS ships /tmp, /var and /etc as root-owned links into /private, and the system temp
+# directory lives under /var/folders. Rejecting them made every temp-rooted path fail on macOS.
+_MACOS_SYSTEM_LINKS = {"/tmp": "private/tmp", "/var": "private/var", "/etc": "private/etc"}
+
+
+def is_os_system_link(path: Path) -> bool:
+    """Only the exact top-level macOS links, root-owned and pointing at their /private twin."""
+    target = _MACOS_SYSTEM_LINKS.get(str(path))
+    if sys.platform != "darwin" or target is None:
+        return False
+    try:
+        return path.lstat().st_uid == 0 and os.readlink(path) == target
+    except OSError:
+        return False
+
+
 def check_ancestry(path: Path) -> None:
     for component in reversed((path, *path.parents)):
         if component.exists() or component.is_symlink():
-            if is_link(component):
+            if is_link(component) and not is_os_system_link(component):
                 raise AssetUnavailable("linked_asset_path")
 
 

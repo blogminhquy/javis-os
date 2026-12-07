@@ -218,7 +218,9 @@ check("phiên chưa gắn thư mục thì KHÔNG chèn khối nào vào prompt",
 import json as _json
 coding_store.STORE_PATH.write_text(_json.dumps({
     "version": 1,
-    "repos": [{"id": "cu1", "ten": "du-an-cu", "duong_dan": REPO, "brain": "b1"}],
+    # Old ledgers stored the resolved path (adding a folder always resolves it). On macOS the
+    # temp dir sits under the /var -> /private/var link, so a raw REPO is not what 0.63.0 wrote.
+    "repos": [{"id": "cu1", "ten": "du-an-cu", "duong_dan": str(Path(REPO).resolve()), "brain": "b1"}],
     "phien": {"phiencu": {"repo": "cu1", "muc_quyen": "full"}},
 }, ensure_ascii=False), encoding="utf-8")
 ds_cu = coding_store.danh_sach_thu_muc("b1")

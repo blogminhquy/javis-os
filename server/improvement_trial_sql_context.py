@@ -25,6 +25,8 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from improvement_blobs import is_os_system_link
+
 MAX_CONTEXT_ROWS = 1000
 MAX_CONTEXT_BYTES = 1024 * 1024
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$")
@@ -155,6 +157,8 @@ def _checked_stat(path, *, optional=False):
             if optional and component == path:
                 return None
             raise
+        if is_os_system_link(component):
+            continue
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
             raise ValueError("insufficient_source: linked_sql_context_path")
         if component != path and not stat.S_ISDIR(info.st_mode):

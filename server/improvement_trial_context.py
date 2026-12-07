@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from evidence_store import redact
-from improvement_blobs import MAX_ASSET_BYTES, AssetUnavailable, check_ancestry
+from improvement_blobs import MAX_ASSET_BYTES, AssetUnavailable, check_ancestry, is_os_system_link
 from improvement_cases import _frozen, output_path
 from improvement_store import _hash, _json
 
@@ -64,7 +64,8 @@ def _check_path(path):
             info = component.lstat()
         except FileNotFoundError:
             continue
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+        if ((stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400)
+                and not is_os_system_link(component)):
             raise AssetUnavailable("linked_context_path")
 
 

@@ -17,7 +17,7 @@ from pathlib import Path
 import improvement_cases as IC
 import improvement_store as IM
 from evidence_store import redact
-from improvement_blobs import MAX_ASSET_BYTES
+from improvement_blobs import MAX_ASSET_BYTES, is_os_system_link
 from improvement_trial_selection import _identity as _read_identity, _read_stable
 from improvement_trial_sources import validate_inventory
 from resonance_store import Principal
@@ -108,6 +108,8 @@ def _root(principal):
     try:
         for ancestor in reversed((root, *root.parents)):
             info = ancestor.lstat()
+            if is_os_system_link(ancestor):
+                continue
             if _linked(info) or not stat.S_ISDIR(info.st_mode):
                 raise PermissionError("brain_file_root_unavailable")
     except OSError:
