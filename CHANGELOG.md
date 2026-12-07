@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.705.2] - 2026-12-07
+### Sửa lỗi
+- **Icon Javis trên màn hình chính điện thoại Android không còn mất hai chân ngôi sao.** Android cắt icon theo khung của máy, thường là hình tròn, mà trước đây Javis chỉ có icon ngôi sao tràn sát mép nên khung tròn cắt mất hai chân dưới. Giờ Javis có thêm icon riêng cho khung đó: ngôi sao nằm trọn trong vòng tròn, trên nền màu kem. Máy đã thêm Javis vào màn hình chính nhận icon mới sau khi bạn mở Javis từ icon đó: Chrome tự cập nhật, thường trong vài ngày. Muốn thấy ngay thì xoá icon rồi thêm lại.
+
 ## [0.705.1] - 2026-12-07
 ### Sửa lỗi
 - **Brain đặt tên có dấu không còn mất hết công cụ.** Trên engine Claude Code, brain tên tiếng Việt có dấu (như "Công việc") làm Javis mất toàn bộ công cụ: Zalo, bán hàng, file, việc, nhắc lịch. Giờ tên brain được mã hoá đúng cho mọi engine, cả việc chạy nền.
