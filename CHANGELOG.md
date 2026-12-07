@@ -6,6 +6,16 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.705.0] - 2026-12-07
+### Thêm mới
+- **Bàn với Agent nhận tin nhắn thêm trong lúc Agent đang làm.** Gõ thêm rồi bấm Gửi là tin tới thẳng phần việc đang chạy, như khung chat chính. Dưới tin có dòng cho biết Agent đã đọc, sẽ làm ngay sau, hay bị bỏ khi bấm Dừng.
+- **Chọn model và mức suy nghĩ ngay trong khung Bàn với Agent.** Hai nút dưới ô nhập mở đúng danh sách model và thanh mức suy nghĩ của khung chat chính. Lựa chọn chỉ áp cho cuộc bàn về khách đó; cài đặt của Agent và bot trả lời khách giữ nguyên.
+- **Nút Gọi để nói chuyện trực tiếp với Agent.** Nói xong là tin tự gửi, Agent trả lời bằng giọng rồi nghe tiếp. Trong lúc Agent đang nghĩ cứ nói thêm, lời đó tới thẳng phần việc đang chạy. Có nút Ngắt lời, Tắt mic và Cúp máy; bắt đầu gọi ở đây thì cuộc gọi ở khung chat chính dừng trước.
+### Cải thiện
+- **Gõ chữ trong khung Bàn với Agent không còn trễ.** Ô nhập tự giãn bằng CSS thay vì đo lại cả trang Hộp thư sau mỗi phím.
+### Sửa lỗi
+- **Tin nhắn riêng của bot gửi trước câu trả lời công khai dưới bình luận.** Câu "kiểm tra tin nhắn" chỉ lên khi tin riêng đã đi. Gửi lỗi thì chủ được báo ngay để nhắn tay từ Hộp thư; Meta báo bình luận đã có tin riêng thì bỏ qua êm, kể cả mã -1 kiểu Instagram.
+
 ## [0.704.1] - 2026-12-06
 ### Sửa lỗi
 - **ChatGPT, Claude hay AI khác đổi effort qua Javis Gate là đổi thật và giữ nguyên.** Trước đây effort AI đó chọn chỉ tính cho đúng một tin, nên chip Effort trên khung chat vẫn hiện mức cũ, tin sau quay về mức cũ, và AI hỏi lại cũng thấy mức cũ. Giờ effort được ghim cho hội thoại đó giống như model: chip hiện đúng mức mới, các tin sau giữ nguyên, bạn đổi lại trên chip được. AI gửi `default` là hội thoại theo lại cài đặt. Các hội thoại khác và cài đặt chung không đổi.
