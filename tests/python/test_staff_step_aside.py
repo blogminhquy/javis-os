@@ -25,6 +25,7 @@ try:
 except Exception:
     pass
 
+import bot_gateway  # noqa: E402
 import chatbot_runtime as rt  # noqa: E402
 import chatbot_store  # noqa: E402
 import conversations  # noqa: E402
@@ -182,6 +183,38 @@ check("#2132: a staff message 5 s before the newest stored customer message is r
 check("#2132: one 2 s after it is still taken for an automatic reply",
       rt.note_staff_message(CFG, meta_of("chat-k"), T0 + 2, T0) is False
       and rt._staff_key(CFG, meta_of("chat-k")) not in rt._STAFF_AT)
+
+# A turn that gathered several messages (the quiet wait, or messages queued while the bot was busy) carries the meta of
+# the LAST one. The channel's automatic reply answers the FIRST, so with only the last arrival a customer who wrote
+# twice within the quiet wait was taken to be answering a person, and the bot stayed silent for the whole time.
+L = "chat-l"
+customer_row(L, "Hôm qua em có hỏi", T0 - 86400, "l1")
+staff(L, text="Cảm ơn bạn đã nhắn tin, shop sẽ trả lời sớm", mid="oa-auto-l", ts=T0 + 1)
+merged = bot_gateway.merge_meta(meta_of(L, received_at=T0, message_id="l2"), meta_of(L, received_at=T0 + 4, message_id="l3"))
+check("#2132: a gathered turn keeps when each message arrived", merged.get("received_times") == [T0, T0 + 4],
+      merged.get("received_times"))
+before = len(ENGINE_CALLS)
+out = run(answer("Shop ơi\nCòn hàng không", merged))
+check("#2132: an automatic reply to the first of two gathered messages does not silence the bot",
+      len(ENGINE_CALLS) - before == 1 and out.get("text"), out)
+check("#2132: and its mark is dropped", rt._staff_key(CFG, meta_of(L)) not in rt._STAFF_AT)
+
+M = "chat-m"
+customer_row(M, "Cho em hỏi size", T0 - 90, "m1")
+staff(M, text="Dạ chị mặc size M nhé", mid="oa-m", ts=T0)
+merged = bot_gateway.merge_meta(meta_of(M, received_at=T0 + 3), meta_of(M, received_at=T0 + 6))
+before = len(ENGINE_CALLS)
+out = run(answer("Vậy lấy M\nShip luôn nhé", merged))
+check("#2132: two gathered messages answering a staff member still keep the bot out",
+      len(ENGINE_CALLS) == before and out.get("im_lang") is True, out)
+
+many = {}
+for i in range(bot_gateway.RECEIVED_TIMES_MAX + 10):
+    many = bot_gateway.merge_meta(many or meta_of("x", received_at=T0), meta_of("x", received_at=T0 + i + 1))
+kept = many.get("received_times") or []
+check("the arrival list is capped and keeps the first arrival",
+      len(kept) == bot_gateway.RECEIVED_TIMES_MAX and kept[0] == T0 and kept[-1] == T0 + bot_gateway.RECEIVED_TIMES_MAX + 10,
+      (len(kept), kept[:2], kept[-1:]))
 
 # ============================================================
 # 4. Events with nothing in them, bots set to 0, groups

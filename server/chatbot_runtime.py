@@ -43,6 +43,7 @@ import channel_accounts
 import channels
 import chat_files
 import chatbot_doc_tools
+import bot_gateway
 import bot_images
 import bot_reaction
 import bot_private_reply
@@ -1484,7 +1485,9 @@ def staff_yielding(cfg: dict, meta: dict, now: Optional[float] = None) -> bool:
     `meta["received_at"]` is when the customer's message reached Javis (the transports set it; missing = now). A staff
     message right after it (`is_auto_reply`) is the channel's automatic reply to this very message, recorded before
     the customer's turn got here: it is forgotten and the bot answers. A staff message seconds BEFORE it is a person
-    the customer is answering, and the bot keeps out."""
+    the customer is answering, and the bot keeps out. A turn that gathered several messages carries each arrival in
+    `received_times` (`bot_gateway.merge_meta`): an automatic reply to any of them, usually the first, is forgotten
+    too, or a customer who wrote twice within the quiet wait would silence the bot."""
     if str((meta or {}).get("chat_type") or "private") != "private":
         return False
     key = _staff_key(cfg, meta)
@@ -1500,7 +1503,7 @@ def staff_yielding(cfg: dict, meta: dict, now: Optional[float] = None) -> bool:
     if window <= 0 or now - at >= window:
         _STAFF_AT.pop(key, None)
         return False
-    if is_auto_reply(at, received):
+    if any(is_auto_reply(at, t) for t in [received] + bot_gateway.received_times(meta)):
         _STAFF_AT.pop(key, None)
         return False
     return True

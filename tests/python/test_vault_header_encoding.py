@@ -105,11 +105,11 @@ check_header("codex_vault_override", value)
 # ---- No writer of the header bypasses the helper.
 writer = re.compile(r"""["']X-Javis-Vault["'](?:\]\s*=(?!=)|\s*:)\s*(.+)""")
 raw_writers = []
-for path in sorted(SERVER.glob("*.py")):
+for path in sorted(SERVER.rglob("*.py")):
     for no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         m = writer.search(line)
         if m and "vault_header_value(" not in m.group(1) and "encode_vault_header(" not in m.group(1):
-            raw_writers.append(f"{path.name}:{no}")
+            raw_writers.append(f"{path.relative_to(SERVER)}:{no}")
 check("every X-Javis-Vault writer in server/ goes through vault_header_value or encode_vault_header",
       not raw_writers, raw_writers)
 
