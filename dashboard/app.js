@@ -4929,14 +4929,19 @@ window.JavisAttach = {
   note: (s) => { attachNote = String(s || ""); renderChips(); },
 };
 
-// Dán ảnh (Ctrl+V) thành file đính kèm. Dán CHỮ thì giữ chữ: tới 12.000 ký tự / 150 dòng vẫn dán
-// thẳng vào ô chat như thường. Vượt ngưỡng thì chat-paste.js hiện cả đoạn và HỎI: dán vào chat,
-// đính kèm .txt hay huỷ (0.430.1). Trước đây quá 1.500 ký tự là tự thành file, chủ không còn thấy
-// mình đã dán gì.
+// A pasted picture becomes an attachment. Words paste as usual; past 12,000 characters or 150 lines chat-paste.js
+// asks: paste, attach as .txt, or cancel (0.430.1).
 function pasteAsTxt(text) {
   uploadFile(window.JavisPaste.textFile(text));
 }
+// #2158: files go to the main chat only while it shows (Javis screen, or a page borrowing it: body.on-chat), never
+// from another page, e.g. Chatbot > Conversations.
+function mainChatOnScreen() {
+  const page = nguCanhTrang();
+  return !page || page === "home" || document.body.classList.contains("on-chat");
+}
 document.addEventListener("paste", (e) => {
+  if (e.defaultPrevented || !mainChatOnScreen()) return;
   const items = e.clipboardData?.items;
   if (!items) return;
   for (const it of items) {
@@ -4955,30 +4960,28 @@ document.addEventListener("paste", (e) => {
   paste.offer(txt, (value) => paste.insertAt(chatInput, range, value), pasteAsTxt);
 });
 
-// Kéo-thả file
-// Vài khung có ô thả RIÊNG của nó (ngăn kéo project...) và tự đánh dấu [data-localdrop].
-// Thả vào đó thì file phải đi vào đúng khung đó, không được rơi tiếp xuống khung chat -
-// chủ repo báo 03/09: kéo file vào ô "kéo thả vào đây" của project thì nó nhảy sang chat.
+// Drag and drop. A box with its own drop zone (project drawer, Teams, a customer reply) is marked [data-localdrop]:
+// its file stays there.
 const inLocalDrop = (e) => !!(e.target && e.target.closest && e.target.closest("[data-localdrop]"));
 let dragDepth = 0;
 window.addEventListener("dragenter", (e) => {
   if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) {
-    dragDepth++; if (!inLocalDrop(e)) dropOverlay.classList.add("show");
+    dragDepth++; if (!inLocalDrop(e) && mainChatOnScreen()) dropOverlay.classList.add("show");
   }
 });
-// dragover nổ liên tục nên nó là chỗ chuẩn nhất để bật/tắt lớp phủ: rê qua ô thả riêng thì
-// lớp phủ biến đi, rê ra ngoài lại hiện.
+// dragover fires all the time, so it toggles the overlay.
 window.addEventListener("dragover", (e) => {
   e.preventDefault();
-  if (inLocalDrop(e)) dropOverlay.classList.remove("show");
+  if (inLocalDrop(e) || !mainChatOnScreen()) dropOverlay.classList.remove("show");
   else if (dragDepth > 0) dropOverlay.classList.add("show");
 });
 window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; dropOverlay.classList.remove("show"); } });
 window.addEventListener("drop", (e) => {
   dragDepth = 0; dropOverlay.classList.remove("show");
-  if (inLocalDrop(e)) return;   // chỗ kia đã preventDefault + chặn bọt, không đụng vào
-  e.preventDefault();
-  // chupFile gọi NGAY trong sự kiện thả, trước mọi await (xem chú thích ở hàm).
+  if (inLocalDrop(e)) return;   // that zone took it
+  e.preventDefault();           // or the browser opens the file in place of Javis
+  if (!mainChatOnScreen()) return;
+  // chupFile runs inside the event, before any await (see the function).
   if (e.dataTransfer?.files) [...e.dataTransfer.files].map(chupFile).forEach(p => p.then(f => uploadFile(f)));
 });
 // Chép dữ liệu file NGAY lúc thả hay dán (0.65.30). iPhone chỉ cho đọc file kéo thả (ảnh vừa chụp

@@ -4659,7 +4659,7 @@ button.tm-gh-st { border: 0; background: none; padding: 0; font: inherit; font-s
 .tm-typing-sum:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 @media (max-width: 760px) { .tm-typing-sum { min-height: 44px; } }
 /* 0.192.0: a file dragged over the team chat lands in its composer; the composer says so. */
-.tm-composer.is-drop { outline: 2px dashed var(--accent); outline-offset: -4px; background: var(--accent-wash); }
+.tm-composer.is-drop, .ht-compose.is-drop { outline: 2px dashed var(--accent); outline-offset: -4px; background: var(--accent-wash); }
 /* A picture attached in the team composer shows itself on its chip. */
 .tm-chip.has-thumb { padding-left: 4px; }
 .tm-chip-thumb { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; flex: none; }
