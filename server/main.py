@@ -6811,10 +6811,7 @@ def _apply_grok_hub(cli, vault_root=None, mode="full"):
         # X-Javis-Engine: the hub then names the MCP servers in the user's own grok config (mcp_hub._ambient_kind).
         headers = {"Authorization": f"Bearer {mcp_hub.hub_token()}", "X-Javis-Mode": mode,
                    "X-Javis-Engine": "grok"}
-        try:
-            headers["X-Javis-Vault"] = str(Path(root).expanduser().resolve())
-        except Exception:
-            headers["X-Javis-Vault"] = str(root)
+        headers["X-Javis-Vault"] = mcp_hub.vault_header_value(root)
         hub = grok_cli.hub_entry(mcp_hub.hub_url(), headers)
     grok_cli.ghi_mcp_settings(root, hub)
     return cli
@@ -6843,10 +6840,7 @@ def _apply_antigravity_hub(cli, vault_root=None, mode="full"):
         # X-Javis-Engine: the hub then names the MCP servers in the user's own antigravity config (mcp_hub._ambient_kind).
         headers = {"Authorization": f"Bearer {mcp_hub.hub_token()}", "X-Javis-Mode": mode,
                    "X-Javis-Engine": "antigravity"}
-        try:
-            headers["X-Javis-Vault"] = str(Path(root).expanduser().resolve())
-        except Exception:
-            headers["X-Javis-Vault"] = str(root)
+        headers["X-Javis-Vault"] = mcp_hub.vault_header_value(root)
         hub = antigravity_cli.hub_entry(mcp_hub.hub_url(), headers)
     antigravity_cli.ghi_mcp_settings(root, hub)
     cli.hub_entry = hub      # agy acp gets it on the session, not from the shared HOME file (agy_acp.mcp_servers)
