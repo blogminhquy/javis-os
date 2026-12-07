@@ -66,6 +66,8 @@ class SteerInbox:
         # Per-turn: where a read message is written into the chat history (0.213.0, chat channels). The web dashboard
         # stores the owner's message when it arrives; a channel turn only knows its stored session once it has started.
         self._sinks: Dict[str, Callable[[List[str]], None]] = {}
+        # Per-turn: who hears which held messages the turn read (2026-12-06, the inbox agent panel's own stream).
+        self._watchers: Dict[str, Callable[[List[int]], None]] = {}
 
     # -- one turn's lifetime --
     def open(self, sid: str, tag: str = "") -> contextvars.Token:
@@ -97,6 +99,7 @@ class SteerInbox:
         with self._lock:
             self._live.pop(sid, None)
             self._sinks.pop(sid, None)
+            self._watchers.pop(sid, None)
             if tag:
                 self._tags.pop(tag, None)
             for t in [t for t, s in self._tags.items() if s == sid]:
@@ -116,6 +119,13 @@ class SteerInbox:
         with self._lock:
             if sid in self._live and sink is not None:
                 self._sinks[sid] = sink
+
+    def watch(self, sid: str, fn: Optional[Callable[[List[int]], None]]) -> None:
+        """While the turn of `sid` runs, `fn(ids)` hears the ids of the held messages it reads. Called from whatever
+        thread the engine reads in; forgotten when the turn closes."""
+        with self._lock:
+            if sid in self._live and fn is not None:
+                self._watchers[sid] = fn
 
     def drop(self, sid: str) -> List[dict]:
         """Forget what is waiting for the turn of `sid` without ending it (a /stop on a chat channel)."""
@@ -164,9 +174,15 @@ class SteerInbox:
         with self._lock:
             items = self._pending.pop(sid, [])
             sink = self._sinks.get(sid) if items else None
+            watcher = self._watchers.get(sid) if items else None
         if sink is not None:
             try:
                 sink([i["text"] for i in items])
+            except Exception:
+                pass
+        if watcher is not None:
+            try:
+                watcher([i["id"] for i in items])
             except Exception:
                 pass
         if items and self.on_read:

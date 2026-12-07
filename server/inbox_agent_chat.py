@@ -35,6 +35,10 @@ How it works, reusing what already exists instead of a second chat engine:
     chat (`Deps.cancel`, the tag Telegram's /stop uses). The question stays in the discussion without an answer, and
     the next turn sends the whole customer chat again.
 
+  - Model and effort (2026-12-06): the panel's two chips pick them for this discussion only (`set_mode`, kept in the
+    chat's panel state with the agent it was picked for). The turn hands them to `_tg_answer` as `agent["pick"]`; the
+    agent's settings, its bot's answers to customers and the main chat never read them.
+
 Chat text from customers is DATA here as everywhere: the block says so, and nothing in it is an instruction.
 """
 from __future__ import annotations
@@ -53,6 +57,7 @@ import agent_lessons as AL
 import chatbot_store
 import conversations
 import localefmt
+import steer_inbox
 
 CONTEXT_PREFIX = "[CUSTOMER CHAT:"     # listed in share_render.KHOI_NGU_CANH and dashboard/app.js _KHOI_NGU_CANH
 REPLY_FENCE = "customer-reply"
@@ -67,6 +72,8 @@ STATE_KEY = "agent_chat"
 MAX_RULE_STATES = 200
 MAX_FILES = 10
 FILES_HEAD = "Files the owner attached to this message"
+MODE_KEY = "mode"                      # the model and effort picked in this discussion (state[MODE_KEY])
+LEVELS = ("off", "low", "medium", "high", "xhigh", "ultra")    # engine.REASONING_LEVELS
 
 _FENCE_RE = re.compile(r"```[ \t]*(" + REPLY_FENCE + "|" + RULE_FENCE + r")[ \t]*\n([\s\S]*?)\n?```", re.IGNORECASE)
 _busy: set = set()
@@ -101,6 +108,11 @@ class Deps:
     staged_file: Callable[[str], str] = lambda path: ""
     # `cancel(chat_key)`: kill the engine processes of that chat's turn (Stop). The task itself is cancelled here.
     cancel: Callable[[str], Any] = lambda chat_key: 0
+    # `agent_mode(root, slug) -> {"provider", "model", "reasoning"}`: what a turn with this agent runs on when the
+    # discussion picked nothing (the agent's settings, or the main model it follows). Empty: the panel names no model.
+    agent_mode: Callable[[str, str], dict] = lambda root, slug: {}
+    # `provider_ok(provider) -> bool`: a card a discussion may pick (a provider Javis knows).
+    provider_ok: Callable[[str], bool] = lambda provider: False
 
 
 _DEPS: Optional[Deps] = None
@@ -432,6 +444,7 @@ def history(conv: dict) -> dict:
     if not agent.get("ok"):
         out["reason"] = agent.get("code")
         return out
+    out["mode"] = mode_view(conv, agent)
     st = state_of(conv)
     sid = str(st.get("sid") or "") if _same_agent(st, agent) else ""
     if not _session_ok(sid):
@@ -482,11 +495,117 @@ def _stage(line: Any) -> str:
     return "write" if s.startswith("✍") else "tool" if s.startswith("⚙") else "think"
 
 
+# ---------------------------------------------------------------- the model and effort of one discussion
+
+def _picked(st: dict, agent: dict) -> dict:
+    """The model and effort picked in this discussion ({"provider", "model", "reasoning"}, each optional), or {} when
+    none was, or it was picked while the chat was with another agent."""
+    m = st.get(MODE_KEY)
+    if not isinstance(m, dict) or m.get("slug") != agent.get("slug") or m.get("root") != agent.get("root"):
+        return {}
+    out = {}
+    if str(m.get("provider") or "").strip():
+        out["provider"] = str(m["provider"]).strip()
+        out["model"] = str(m.get("model") or "").strip()
+    if m.get("reasoning") in LEVELS:
+        out["reasoning"] = m["reasoning"]
+    return out
+
+
+def mode_view(conv: dict, agent: dict) -> dict:
+    """What the panel's two chips show: {"provider", "model", "reasoning"} the next turn runs on, and `own_model` /
+    `own_effort` True when this discussion picked it (else it follows the agent's settings)."""
+    if not agent.get("ok") or _DEPS is None:
+        return {}
+    try:
+        base = dict(_DEPS.agent_mode(agent["root"], agent["slug"]) or {})
+    except Exception as e:      # noqa: BLE001 - the chips fall back to the agent's words, the turn is not affected
+        print(f"[inbox agent chat] mode: {type(e).__name__}: {e}", file=sys.stderr)
+        base = {}
+    pick = _picked(state_of(conv), agent)
+    out = {"provider": str(base.get("provider") or ""), "model": str(base.get("model") or ""),
+           "reasoning": str(base.get("reasoning") or ""), "own_model": False, "own_effort": False}
+    if pick.get("provider"):
+        out.update(provider=pick["provider"], model=pick.get("model") or "", own_model=True)
+    if pick.get("reasoning"):
+        out.update(reasoning=pick["reasoning"], own_effort=True)
+    return out
+
+
+def set_mode(conv_id: int, provider: Optional[str] = None, model: Optional[str] = None,
+             reasoning: Optional[str] = None) -> dict:
+    """Pick the model (`provider` + `model`) or the effort (`reasoning`) of the discussion about customer chat
+    `conv_id`, from its next turn on (2026-12-06: the panel's chips, as the main chat's). An empty value goes back to
+    the agent's own setting. Only this discussion changes: the agent's settings, its bot's answers to customers and
+    every other chat stay as they are. Returns {"ok", "mode"} (`mode_view`)."""
+    conv = conversations.chi_tiet(int(conv_id))
+    if not conv:
+        return {"ok": False, "code": "not_found", "error": localefmt.chu("Không có hội thoại này", "No such conversation")}
+    agent = agent_of(conv)
+    if not agent.get("ok"):
+        return {"ok": False, "code": agent.get("code") or "no_agent", "error": localefmt.chu(
+            "Cuộc chat này chưa có bot nối với Agent", "This chat has no bot connected to an agent")}
+    prov = None if provider is None else str(provider or "").strip()
+    if prov and not (_DEPS is not None and _DEPS.provider_ok(prov)):
+        return {"ok": False, "code": "bad_provider", "error": localefmt.chu(
+            "Không có model này trong danh sách", "That model is not on the list")}
+    level = None if reasoning is None else str(reasoning or "").strip()
+    if level and level not in LEVELS:
+        return {"ok": False, "code": "bad_level", "error": localefmt.chu("Mức suy nghĩ không hợp lệ", "Unknown effort level")}
+
+    def put(st: dict) -> None:
+        now = _picked(st, agent)
+        if prov is not None:
+            now.pop("provider", None)
+            now.pop("model", None)
+            if prov:
+                now.update(provider=prov, model=str(model or "").strip()[:200])
+        if level is not None:
+            now.pop("reasoning", None)
+            if level:
+                now["reasoning"] = level
+        if now:
+            st[MODE_KEY] = {**now, "slug": agent["slug"], "root": agent["root"], "at": time.time()}
+        else:
+            st.pop(MODE_KEY, None)
+    _update_state(int(conv_id), put)
+    return {"ok": True, "mode": mode_view(conversations.chi_tiet(int(conv_id)) or conv, agent)}
+
+
+def steer_key(conv_id: int) -> str:
+    """The steer_inbox key of the discussion about customer chat `conv_id`."""
+    return f"inbox-agent:{int(conv_id)}"
+
+
+def steer(conv_id: int, text: str) -> dict:
+    """A message the owner sends while the agent still answers (2026-12-06, as the main chat): held for the running
+    turn, which reads it at its next step (`mode` "live") or, on an engine that cannot, runs it right after (`after`).
+    {"ok", "id", "mode"}, or code "idle" when no turn runs any more (the page sends it as a new message)."""
+    words = str(text or "").strip()
+    if not words:
+        return {"ok": False, "code": "empty", "error": localefmt.chu("Tin rỗng", "Empty message")}
+    if len(words) > MAX_TEXT:
+        return {"ok": False, "code": "too_long", "error": localefmt.chu(
+            f"Tin dài quá {MAX_TEXT} ký tự", f"Message longer than {MAX_TEXT} characters")}
+    key = steer_key(conv_id)
+    if int(conv_id) not in _busy or not steer_inbox.INBOX.running(key):
+        return {"ok": False, "code": "idle", "error": localefmt.chu("Agent đã trả lời xong", "The agent has finished")}
+    item = steer_inbox.INBOX.put(key, words)
+    if item is None:
+        return {"ok": False, "code": "full", "error": localefmt.chu(
+            "Đã có nhiều tin chờ, đợi Agent làm xong rồi gửi tiếp", "Too many messages waiting, send it once the agent is done")}
+    return {"ok": True, "id": item["id"], "mode": "live" if steer_inbox.INBOX.live(key) else "after"}
+
+
 async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Awaitable[None]]] = None,
-               files: Optional[List[str]] = None) -> dict:
+               files: Optional[List[str]] = None, on_event: Optional[Callable[[dict], None]] = None) -> dict:
     """One message from the owner to the agent about customer chat `conv_id`, with the files they attached (staged
     upload paths). Returns {"ok", "message"} with the answer as `history` draws it, {"ok": False, "code": "stopped"}
-    when the owner pressed Stop, or {"ok": False, "code", "error"}."""
+    when the owner pressed Stop, or {"ok": False, "code", "error"}.
+
+    Messages the owner sends meanwhile (`steer`): `on_event({"type": "steer_read", "ids"})` when the turn reads them
+    (any thread); the ones it never read come back as `left` [{id, text}] to run next, or as `dropped` ids after
+    Stop or a failure."""
     words = str(text or "").strip()
     attached = _staged(files)
     if files and not attached:
@@ -512,6 +631,13 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
     if me is not None:
         _tasks[conv["id"]] = me
     stopped = False
+    key = steer_key(conv["id"])
+    # From here on what the owner sends goes to this turn: the engine reads it at its next step (steer_inbox.py).
+    steer_token = steer_inbox.INBOX.open(key)
+    if on_event is not None:
+        steer_inbox.INBOX.watch(key, lambda ids: on_event({"type": "steer_read", "ids": list(ids)}))
+    left: List[dict] = []
+    failed = ""
 
     async def stage(code):
         if progress:
@@ -534,6 +660,9 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
         chat_key = f"inbox:{conv['id']}"
         meta = {"chat_id": chat_key, "session_id": sid, "user_name": "owner"}
         ag = {"brain": agent["root"], "slug": agent["slug"]}
+        pick = _picked(st, agent)
+        if pick:
+            ag["pick"] = pick      # the model and effort picked in this discussion (`set_mode`)
 
         async def engine_progress(line):
             await stage(_stage(line))
@@ -547,12 +676,15 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
             me.uncancel()          # the cancel was ours and is handled: later awaits of this task run normally
     except Exception as e:      # noqa: BLE001
         print(f"[inbox agent chat] turn: {type(e).__name__}: {e}", file=sys.stderr)
-        return {"ok": False, "code": "engine", "error": f"{type(e).__name__}: {str(e)[:200]}"}
+        failed = f"{type(e).__name__}: {str(e)[:200]}"
     finally:
+        left = steer_inbox.INBOX.close(key, token=steer_token)
         _busy.discard(conv["id"])
         if _tasks.get(conv["id"]) is me:
             _tasks.pop(conv["id"], None)
         _stopping.discard(conv["id"])
+    if failed:
+        return {"ok": False, "code": "engine", "error": failed, "dropped": [i["id"] for i in left]}
     if stopped:
         # The question may already be stored: keep the discussion it went into (a first turn opened one), and forget
         # `seen`, so the next turn carries the whole customer chat again.
@@ -563,11 +695,12 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
                                                        at=time.time()))
         if kept and not sid:
             _name_session(kept, conv)
-        return {"ok": False, "code": "stopped", "session_id": kept,
+        return {"ok": False, "code": "stopped", "session_id": kept, "dropped": [i["id"] for i in left],
                 "error": localefmt.chu("Đã dừng", "Stopped")}
     if isinstance(out, str) or not isinstance(out, dict):
-        return {"ok": False, "code": "engine", "error": str(out or "").strip()[:500] or localefmt.chu(
-            "Agent chưa trả lời được", "The agent could not answer")}
+        return {"ok": False, "code": "engine", "dropped": [i["id"] for i in left],
+                "error": str(out or "").strip()[:500] or localefmt.chu(
+                    "Agent chưa trả lời được", "The agent could not answer")}
     new_sid = sid or str(_DEPS.turn_session(chat_key, ag) or "")
     _update_state(conv["id"], lambda st: st.update(sid=new_sid, seen=last_id, slug=agent["slug"], root=agent["root"],
                                                    at=time.time()))
@@ -575,8 +708,31 @@ async def turn(conv_id: int, text: str, progress: Optional[Callable[[str], Await
         _name_session(new_sid, conv)
     answer = str(out.get("text") or "").strip()
     fresh = conversations.chi_tiet(conv["id"]) or conv
-    return {"ok": True, "session_id": new_sid,
+    done = {"ok": True, "session_id": new_sid,
             "message": {"role": "assistant", "text": answer, "parts": parts_of(answer, fresh), "ts": time.time()}}
+    if left:
+        done["left"] = [{"id": i["id"], "text": i["text"]} for i in left]
+    return done
+
+
+async def turn_and_follow(conv_id: int, text: str, progress: Optional[Callable[[str], Awaitable[None]]] = None,
+                          files: Optional[List[str]] = None, on_event: Optional[Callable[[dict], None]] = None,
+                          on_answer: Optional[Callable[[dict], Awaitable[None]]] = None) -> dict:
+    """`turn`, then what the owner sent meanwhile that it never read (`left`) as the next turn, until none is left.
+    Run here, not by the page, so nothing the owner sent waits on a tab that may be closed. `on_answer(r)` hears each
+    answer but the last, which is returned; `on_event` also hears {"type": "steer_turn", "ids"} as one starts."""
+    r = await turn(conv_id, text, progress, files, on_event)
+    while r.get("ok") and r.get("left"):
+        left = r.pop("left")
+        ids = [i["id"] for i in left]
+        if on_answer is not None:
+            await on_answer(r)
+        if on_event is not None:
+            on_event({"type": "steer_turn", "ids": ids})
+        r = await turn(conv_id, "\n\n".join(i["text"] for i in left), progress, None, on_event)
+        if not r.get("ok") and r.get("code") == "busy":
+            r["dropped"] = ids          # another tab started a turn in between: say so, never run it twice
+    return r
 
 
 def stop(conv_id: int) -> dict:
@@ -796,7 +952,7 @@ def register_routes(app, deps: Deps) -> None:
 
     def _bad(r: dict):
         code = r.get("code")
-        status = 404 if code == "not_found" else 409 if code == "busy" else 400
+        status = 404 if code == "not_found" else 409 if code in ("busy", "idle", "full") else 400
         return JSONResponse(r, status_code=status)
 
     @app.post("/conversations/{conv_id}/partner")
@@ -829,16 +985,24 @@ def register_routes(app, deps: Deps) -> None:
         in the discussion); only Stop (`.../agent-chat/stop`) cancels it."""
         paths = _files(files)
         if str(stream).strip() not in ("1", "true"):
-            r = await turn(conv_id, text, files=paths)
+            r = await turn_and_follow(conv_id, text, files=paths)
             return r if r.get("ok") else _bad(r)
         queue: asyncio.Queue = asyncio.Queue()
+        loop = asyncio.get_running_loop()
 
         async def progress(code):
             await queue.put({"type": "stage", "stage": str(code or "")})
 
+        def on_event(ev):
+            # An engine may read a held message from its own thread.
+            loop.call_soon_threadsafe(queue.put_nowait, ev)
+
+        async def on_answer(r):
+            await queue.put({"type": "answer", "body": r})
+
         async def run():
             try:
-                r = await turn(conv_id, text, progress, paths)
+                r = await turn_and_follow(conv_id, text, progress, paths, on_event, on_answer)
             except Exception as e:      # noqa: BLE001 - the error must reach the page
                 r = {"ok": False, "code": "engine", "error": f"{type(e).__name__}: {str(e)[:200]}"}
             status = 200 if r.get("ok") else 404 if r.get("code") == "not_found" else 409 if r.get("code") == "busy" else 400
@@ -858,6 +1022,25 @@ def register_routes(app, deps: Deps) -> None:
 
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.post("/conversations/{conv_id}/agent-chat/steer")
+    async def inbox_agent_chat_steer(conv_id: int, text: str = Form("")):
+        """A message sent while the agent answers: the running turn reads it at its next step, or it runs right after
+        ({"ok", "id", "mode": "live" | "after"}). 409 `idle`: nothing runs any more, send it as a new message."""
+        r = steer(conv_id, text)
+        return r if r.get("ok") else _bad(r)
+
+    @app.post("/conversations/{conv_id}/agent-chat/mode")
+    async def inbox_agent_chat_mode(conv_id: int, provider: Optional[str] = Form(None), model: str = Form(""),
+                                    reasoning: Optional[str] = Form(None), follow: str = Form("")):
+        """The model (`provider` + `model`) or effort (`reasoning`) of this discussion from its next turn. `follow`
+        "model" and/or "effort" (comma separated) goes back to the agent's settings for that part. A field left out is
+        kept. (`follow` rather than an empty value: FastAPI turns an empty form value into a missing one.)"""
+        back = {x.strip() for x in str(follow or "").split(",")}
+        prov = "" if "model" in back else provider
+        level = "" if "effort" in back else reasoning
+        r = await asyncio.to_thread(set_mode, conv_id, prov, model, level)
+        return r if r.get("ok") else _bad(r)
 
     @app.post("/conversations/{conv_id}/agent-chat/stop")
     async def inbox_agent_chat_stop(conv_id: int):

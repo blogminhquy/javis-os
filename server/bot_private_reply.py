@@ -9,10 +9,12 @@ How it works:
   - the comment note (`messenger_bot.comment_note`) tells the model it may write one line `[PRIVATE_REPLY: <message>]`;
   - `pick` takes every such marker out of the answer, so none is ever posted publicly, and keeps the first message;
   - the chatbot runtime passes that message on as `private_reply`, only on a comment turn of a Page that allows it;
-  - the Messenger transport sends it after the public answer and records it in the inbox (`messenger_bot`).
+  - the Messenger transport sends it BEFORE the public answer and records it in the inbox (`messenger_bot`); since
+    2026-12-06 first, so a public "check your messages" is only posted once the message is out, and a failure rings
+    the owner, who can still message the person from the inbox.
 
-Meta allows one private reply per comment, within 7 days of it. A second try fails with error 10900, which the
-transport treats as "already done" and skips quietly.
+Meta allows one private reply per comment, within 7 days of it. A second try fails with error 10900 (on Instagram
+also -1 with an "already replied" message), which the transport treats as "already done" and skips quietly.
 """
 from __future__ import annotations
 
