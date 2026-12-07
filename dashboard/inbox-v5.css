@@ -434,6 +434,7 @@
   text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .ag-err { display: flex; gap: 7px; align-items: flex-start; color: var(--red); font-size: 16px; }
 .ag-err svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+.ag-retry { min-height: 44px; }
 .ag-chips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0; }
 .ag-qc { padding: 4px 11px; min-height: 32px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ib-ai) 40%, transparent);
   background: var(--bg2); color: var(--ib-ai-ink); font: inherit; font-size: 16px; cursor: pointer; white-space: nowrap; }

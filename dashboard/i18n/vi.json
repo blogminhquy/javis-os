@@ -8239,6 +8239,8 @@
   "ib.ag_no_bot": "Cuộc chat này chưa có bot. Tạo bot cho kênh này là bàn được với Agent của bot.",
   "ib.ag_no_agent": "Bot {bot} chưa nối với Agent nào. Mở cài đặt bot để chọn Agent.",
   "ib.ag_err": "Agent chưa trả lời được: {err}",
+  "ib.ag_not_received": "Javis chưa xác nhận được tin nhắn đã tới máy chủ.",
+  "ib.ag_reconnecting": "Đang kiểm tra câu trả lời của Agent...",
   "ib.ag_stop": "Dừng Agent",
   "ib.ag_stopping": "Đang dừng...",
   "ib.ag_stopped": "Đã dừng. Agent không trả lời tin này.",

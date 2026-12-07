@@ -22,7 +22,9 @@
                              //   stopping: Stop pressed, stopped: the last turn ended by Stop }
   var MAX_FILES = 10;                   // inbox_agent_chat.MAX_FILES
   var MAX_FILE = 25 * 1024 * 1024;      // as the customer reply box
-  var STAGES = { read: "ib.aiw_read", think: "ib.aiw_think", tool: "ib.aiw_tool", write: "ib.aiw_write" };
+  var STAGES = { read: "ib.aiw_read", think: "ib.aiw_think", tool: "ib.aiw_tool", write: "ib.aiw_write",
+    reconnect: "ib.ag_reconnecting" };
+  var POLL_MS = 4000;
   var QUICK = [["ib.ag_q1", "ib.ag_q1_t"], ["ib.ag_q2", "ib.ag_q2_t"], ["ib.ag_q3", "ib.ag_q3_t"], ["ib.ag_q4", "", "ib.ag_q4_fill"]];
   var D = null;              // the deps of the last mount (helpers from conversations.js)
   var tick = null;
@@ -78,7 +80,8 @@
     wire(box, c);
     // Read again on every opening, not once per visit: the agent's name and face follow a change made on the Partners
     // page meanwhile. What was drawn stays on screen until the answer comes.
-    if (!s.loading) load(c);
+    if (s.turn) recover(c);
+    else if (!s.loading) load(c);
   }
 
   function paintHead(c) {
@@ -227,6 +230,10 @@
       return;
     }
     s.picking = false;
+    if (s.turn && s.turn.retry) {
+      clearTimeout(s.turn.timer);
+      s.turn = null;
+    }
     // The answer is the panel as it is now: the new partner, and its own discussion about this customer.
     s.agent = d.agent || null;
     s.reason = d.agent ? "" : (d.reason || "no_agent");
@@ -337,6 +344,9 @@
     if (s.busy) html += workHtml(s);
     if (s.stopped && !s.busy) html += '<div class="ag-stopped">' + D.ic("square") + '<span>' + D.esc(t("ib.ag_stopped")) + '</span></div>';
     if (s.err) html += '<div class="ag-err">' + D.ic("triangle-alert") + '<span>' + D.esc(t("ib.ag_err", { err: s.err })) + '</span></div>';
+    if (s.turn && s.turn.retry) html += '<div class="ag-err">' + D.ic("triangle-alert") + '<div>' +
+      D.esc(t("ib.ag_not_received")) + '<br><button type="button" class="ag-link ag-retry">' +
+      D.esc(t("common.retry")) + '</button></div></div>';
     // A card being edited keeps its caret when an answer arrives and the list is drawn again.
     var ed = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("ag-edit") &&
       box.contains(document.activeElement) ? document.activeElement : null;
@@ -444,20 +454,23 @@
   // ---------------------------------------------------------------- talking to the server
   async function load(c) {
     var s = st(c.id);
+    var last = s.messages[s.messages.length - 1];
     s.loading = true;
     try {
       var d = await D.api("/conversations/" + c.id + "/agent-chat");
+      if (s.turn || s.messages[s.messages.length - 1] !== last) return;
       s.agent = d.agent || null;
       s.reason = d.agent ? "" : (d.reason || "no_agent");
       s.sid = d.session_id || "";
       if (!s.busy) s.messages = d.messages || [];
       if (d.busy && !s.busy) { s.busy = true; s.stage = "think"; s.start = Date.now(); startTick(); pollWhileBusy(c); }
     } catch (e) {
-      s.err = e.message;
+      if (!s.turn) s.err = e.message;
+    } finally {
+      s.loaded = true; s.loading = false;
+      paintHead(c);
+      paintMsgs(c.id);
     }
-    s.loaded = true; s.loading = false;
-    paintHead(c);
-    paintMsgs(c.id);
   }
 
   // A turn started before this page loaded (or in another tab): read again until it is done.
@@ -472,7 +485,7 @@
         }
       } catch (e) { /* try again */ }
       pollWhileBusy(c);
-    }, 4000);
+    }, POLL_MS);
   }
 
   async function send(c, text) {
@@ -484,23 +497,54 @@
     if (s.atts.some(function (a) { return a.err; })) { D.toast(t("ib.ag_att_failed")); return; }
     var atts = s.atts.filter(function (a) { return a.path; });
     if (!words && !atts.length) return;
-    s.err = ""; s.stopped = false; s.stopping = false;
-    s.messages.push({ role: "user", text: words, ts: Date.now() / 1000,
-      files: atts.map(function (a) { return { name: a.name, kind: a.kind, url: a.raw || "" }; }) });
-    s.busy = true; s.stage = "read"; s.start = Date.now(); s.typed = ""; s.atts = [];
+    if (s.turn && s.turn.retry) {
+      if (s.turn.words === words && !atts.length && !s.turn.atts.length) return postTurn(c, s.turn);
+      s.messages = s.messages.filter(function (m) { return m !== s.turn.message; });
+    }
+    var id;
+    try { id = crypto.randomUUID(); } catch (e) { id = Date.now().toString(36) + Math.random().toString(36).slice(2); }
+    var message = { role: "user", text: words, ts: Date.now() / 1000,
+      files: atts.map(function (a) { return { name: a.name, kind: a.kind, url: a.raw || "" }; }) };
+    s.turn = { id: id, words: words, atts: atts, message: message };
+    s.messages.push(message);
+    s.typed = ""; s.atts = [];
     var p = pane(c.id), ta = p && p.querySelector(".ib-cin textarea");
     if (ta) { ta.value = ""; grow(ta); }
     paintAtts(c.id);
+    return postTurn(c, s.turn);
+  }
+
+  async function postTurn(c, pending) {
+    var s = st(c.id), words = pending.words, atts = pending.atts;
+    pending.retry = false;
+    pending.disconnected = false;
+    s.err = ""; s.stopped = false; s.stopping = false;
+    s.busy = true; s.stage = "read"; s.start = Date.now();
     startTick();
     paintMsgs(c.id);
-    var res = { status: 0, body: {} };
+    var res;
     try {
       var r = await fetch("/conversations/" + c.id + "/agent-chat", { method: "POST", body: D.fd({ text: words, stream: "1",
-        files: atts.length ? JSON.stringify(atts.map(function (a) { return a.path; })) : null }) });
+        files: atts.length ? JSON.stringify(atts.map(function (a) { return a.path; })) : null, request_id: pending.id }) });
       res = await D.readStream(r, function (ev) {
-        if (ev.type === "stage" && ev.stage) { s.stage = String(ev.stage); paintWork(c.id); }
+        if (s.turn === pending && ev.type === "stage" && ev.stage) { s.stage = String(ev.stage); paintWork(c.id); }
       });
-    } catch (e) { res = { status: 0, body: { error: e.message } }; }
+    } catch (e) { res = { lost: true }; }
+    if (s.turn !== pending) return;
+    var receipt = res.body || {};
+    if (res.lost || res.status >= 500 || receipt.state === "running") {
+      pending.disconnected = true;
+      s.stage = receipt.state === "running" ? "think" : "reconnect";
+      paintWork(c.id);
+      return recover(c);
+    }
+    finishTurn(c, pending, receipt.state === "done" ? receipt : res);
+  }
+
+  function finishTurn(c, pending, res) {
+    var s = st(c.id);
+    clearTimeout(pending.timer);
+    s.turn = null;
     s.busy = false;
     stopTick();
     var b = res.body || {};
@@ -511,10 +555,50 @@
       s.stopped = true;
       if (b.session_id && !s.sid) { s.sid = b.session_id; paintHead(c); }
     } else {
-      s.err = b.error || t(res.lost ? "ib.aiw_lost" : "cb.loi_ma", { ma: res.status });
+      s.err = b.error || t("cb.loi_ma", { ma: res.status });
     }
     s.stopping = false;
     paintMsgs(c.id);
+  }
+
+  // A stream can fail while the server still answers. Check the same request when the panel comes back.
+  async function recover(c) {
+    var s = st(c.id), pending = s.turn;
+    if (!pending || pending.checking || document.hidden || !pane(c.id)) return;
+    clearTimeout(pending.timer);
+    pending.checking = true;
+    try {
+      var receipt = await D.api("/conversations/" + c.id + "/agent-chat?request_id=" + encodeURIComponent(pending.id),
+        { cache: "no-store" });
+      if (s.turn !== pending) return;
+      if (receipt.state === "done") return finishTurn(c, pending, receipt);
+      if (receipt.state === "missing") {
+        if (pending.disconnected) {
+          pending.retry = true;
+          s.busy = false; s.stopping = false;
+          stopTick();
+          paintMsgs(c.id);
+        }
+        return;
+      }
+      if (pending.retry || s.stage === "reconnect") {
+        pending.retry = false;
+        s.busy = true; s.stage = "think";
+        startTick();
+        paintMsgs(c.id);
+      }
+    } catch (e) {
+      if (s.turn !== pending || !pending.disconnected || pending.retry) return;
+    } finally {
+      pending.checking = false;
+    }
+    pending.timer = setTimeout(function () { recover(c); }, POLL_MS);
+  }
+
+  function resume() {
+    var h = el(), p = h && h.querySelector(".ag-pane[data-conv]");
+    var c = p && D.conv(p.getAttribute("data-conv"));
+    if (c) recover(c);
   }
 
   // Stop: the server cancels the turn and kills its engine; the stream of send() then ends with "stopped". A turn
@@ -663,6 +747,7 @@
     };
     msgs.onclick = function (e) {
       var b = e.target && e.target.closest && e.target.closest("button");
+      if (b && b.classList.contains("ag-retry") && s.turn && s.turn.retry) return postTurn(c, s.turn);
       var card = b && b.closest(".ag-card");
       if (!card) return;
       var mi = Number(card.getAttribute("data-mi")), pi = Number(card.getAttribute("data-pi"));
@@ -728,6 +813,10 @@
     var p = pane(c.id);
     if (p && st(c.id).loaded) paintHead(c);
   }
+
+  document.addEventListener("visibilitychange", resume);
+  window.addEventListener("pageshow", resume);
+  window.addEventListener("online", resume);
 
   window.JavisInboxAgent = { mount: mount, refresh: refresh, has: function (id) { return !!pane(id); },
     // for tests

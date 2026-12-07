@@ -8239,6 +8239,8 @@
   "ib.ag_no_bot": "This chat has no bot yet. Create one for this channel to talk to its agent.",
   "ib.ag_no_agent": "The bot {bot} has no agent. Open the bot settings to pick one.",
   "ib.ag_err": "The agent could not answer: {err}",
+  "ib.ag_not_received": "Javis could not confirm that this message was received.",
+  "ib.ag_reconnecting": "Checking for the agent's reply...",
   "ib.ag_stop": "Stop the agent",
   "ib.ag_stopping": "Stopping...",
   "ib.ag_stopped": "Stopped. The agent did not answer this message.",

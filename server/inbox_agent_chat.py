@@ -45,6 +45,7 @@ import re
 import sys
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
@@ -793,6 +794,15 @@ def register_routes(app, deps: Deps) -> None:
 
     wire(deps)
     jobs: set = set()
+    active_requests = set()
+    completed_requests = OrderedDict()
+
+    def request_status(key):
+        if key in active_requests:
+            return {"state": "running"}
+        if key in completed_requests:
+            return {"state": "done", **completed_requests[key]}
+        return {"state": "missing"}
 
     def _bad(r: dict):
         code = r.get("code")
@@ -806,12 +816,14 @@ def register_routes(app, deps: Deps) -> None:
         return r if r.get("ok") else _bad(r)
 
     @app.get("/conversations/{conv_id}/agent-chat")
-    async def inbox_agent_chat_get(conv_id: int):
+    async def inbox_agent_chat_get(conv_id: int, request_id: str = ""):
         """The discussion with the agent about this customer, and who the agent is (`agent` null with `reason` when
         the chat has no bot or its bot has no agent)."""
         conv = conversations.chi_tiet(conv_id)
         if not conv:
             return JSONResponse({"ok": False, "code": "not_found"}, status_code=404)
+        if request_id:
+            return JSONResponse(request_status((conv_id, request_id)), headers={"Cache-Control": "no-store"})
         return await asyncio.to_thread(history, conv)
 
     def _files(raw: str) -> List[str]:
@@ -822,7 +834,8 @@ def register_routes(app, deps: Deps) -> None:
         return [str(x) for x in got if isinstance(x, str)][:MAX_FILES * 2] if isinstance(got, list) else []
 
     @app.post("/conversations/{conv_id}/agent-chat")
-    async def inbox_agent_chat_send(conv_id: int, text: str = Form(""), stream: str = Form(""), files: str = Form("")):
+    async def inbox_agent_chat_send(conv_id: int, text: str = Form(""), stream: str = Form(""), files: str = Form(""),
+                                    request_id: str = Form("")):
         """One message to the agent. `files`: a JSON list of paths `/upload` returned (`staged`). `stream=1`: a
         `text/event-stream` of {"type": "stage", "stage"} lines, then {"type": "done", "status", "body"} (the same
         shape as the inbox's "Javis soạn"). The turn is not cancelled when the page leaves (the answer is still saved
@@ -831,6 +844,14 @@ def register_routes(app, deps: Deps) -> None:
         if str(stream).strip() not in ("1", "true"):
             r = await turn(conv_id, text, files=paths)
             return r if r.get("ok") else _bad(r)
+        key = (conv_id, request_id) if request_id else None
+        if key:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", request_id):
+                return JSONResponse({"ok": False, "code": "bad_request_id"}, status_code=400)
+            existing = request_status(key)
+            if existing["state"] != "missing":
+                return existing
+            active_requests.add(key)
         queue: asyncio.Queue = asyncio.Queue()
 
         async def progress(code):
@@ -839,10 +860,20 @@ def register_routes(app, deps: Deps) -> None:
         async def run():
             try:
                 r = await turn(conv_id, text, progress, paths)
+            except asyncio.CancelledError:
+                active_requests.discard(key)
+                raise
             except Exception as e:      # noqa: BLE001 - the error must reach the page
                 r = {"ok": False, "code": "engine", "error": f"{type(e).__name__}: {str(e)[:200]}"}
             status = 200 if r.get("ok") else 404 if r.get("code") == "not_found" else 409 if r.get("code") == "busy" else 400
-            await queue.put({"type": "done", "status": status, "body": r})
+            result = {"status": status, "body": r}
+            if key:
+                # Keep a bounded window of results so a mobile client can resume or retry without another turn.
+                completed_requests[key] = result
+                if len(completed_requests) > 128:
+                    completed_requests.popitem(last=False)
+                active_requests.discard(key)
+            await queue.put({"type": "done", **result})
             await queue.put(None)
 
         job = asyncio.create_task(run())
