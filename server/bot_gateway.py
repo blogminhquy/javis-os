@@ -158,9 +158,33 @@ def noi_tin(texts):
 CONVERSATION_META_KEYS = ("ad", "conversation_metadata")
 
 
+RECEIVED_TIMES_MAX = 40   # arrival times a merged turn keeps (gathered and queued messages together)
+
+
+def received_times(meta) -> list:
+    """When each message of one turn reached Javis: `received_times` of a merged turn, else its one `received_at`."""
+    if not isinstance(meta, dict):
+        return []
+    raw = meta.get("received_times")
+    if not isinstance(raw, list):
+        raw = [meta.get("received_at")]
+    out = []
+    for t in raw:
+        try:
+            if t is not None and t != "":
+                out.append(float(t))
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
 def merge_meta(old, new):
     """`new` (the latest message's meta), plus the conversation-wide keys only an earlier gathered message carried.
-    Review of 2026-11-29: a customer who tapped an ad and wrote again within the quiet wait lost the ad card."""
+    Review of 2026-11-29: a customer who tapped an ad and wrote again within the quiet wait lost the ad card.
+
+    `received_times` keeps when EVERY merged message arrived (issue #2132 review): the channel's automatic reply answers
+    the first message of a turn, so the staff step-aside test (`chatbot_runtime.staff_yielding`) must see that one too,
+    not only the last message's `received_at`."""
     if not isinstance(old, dict) or not old:
         return new
     if not isinstance(new, dict) or not new:
@@ -170,6 +194,10 @@ def merge_meta(old, new):
         out["ad"] = old["ad"]
     if isinstance(old.get("conversation_metadata"), dict) and old["conversation_metadata"]:
         out["conversation_metadata"] = {**old["conversation_metadata"], **(out.get("conversation_metadata") or {})}
+    times = sorted(set(received_times(old) + received_times(new)))
+    if times:
+        # Over the cap, keep the first arrival (what an automatic reply answers) and the latest ones.
+        out["received_times"] = times if len(times) <= RECEIVED_TIMES_MAX else times[:1] + times[-(RECEIVED_TIMES_MAX - 1):]
     return out
 
 

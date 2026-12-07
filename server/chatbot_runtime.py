@@ -43,6 +43,7 @@ import channel_accounts
 import channels
 import chat_files
 import chatbot_doc_tools
+import bot_gateway
 import bot_images
 import bot_reaction
 import bot_private_reply
@@ -1428,6 +1429,9 @@ _STAFF_CHANNEL_LABEL = {"zalo_oa": "Zalo OA", "messenger": "Messenger"}
 # few seconds after the customer's message. A person does not answer within STAFF_AUTO_REPLY_S seconds.
 STAFF_YIELD_DEFAULT_S = 0
 STAFF_AUTO_REPLY_S = 10
+# Webhooks of one chat can reach Javis out of order by a moment, so the channel's automatic reply may be stamped up to
+# this many seconds BEFORE the customer's message it answers.
+AUTO_REPLY_EARLY_S = 2
 _STAFF_AT: Dict[tuple, float] = {}      # (channel, account id, chat id) -> time of the staff member's last message
 _STAFF_AT_MAX = 2000
 
@@ -1449,11 +1453,23 @@ def _staff_key(cfg: dict, meta: dict) -> tuple:
     return (kenh, aid, str((meta or {}).get("chat_id") or ""))
 
 
+def is_auto_reply(staff_at: float, customer_at: float) -> bool:
+    """True when a message from the business side at `staff_at` is the channel's automatic reply to the customer's
+    message at `customer_at`: it came 0 to STAFF_AUTO_REPLY_S seconds after it, with AUTO_REPLY_EARLY_S seconds of
+    slack for webhooks that arrive out of order.
+
+    One direction only. Issue #2132: the check was `abs()`, so a staff member's answer the customer replied to within
+    10 seconds counted as an automatic reply, the step-aside mark was dropped and the bot answered over the staff
+    member (Messenger and Zalo OA)."""
+    gap = float(staff_at) - float(customer_at)
+    return -AUTO_REPLY_EARLY_S <= gap < STAFF_AUTO_REPLY_S
+
+
 def note_staff_message(cfg: dict, meta: dict, sent_at: float, last_customer_at: Optional[float]) -> bool:
     """Remember that a staff member just wrote in this chat. False, and nothing remembered, when the message looks
-    automatic: the customer never wrote here (a welcome message), or it came within STAFF_AUTO_REPLY_S seconds of the
-    customer's last message (an automatic reply)."""
-    if last_customer_at is None or abs(float(sent_at) - float(last_customer_at)) < STAFF_AUTO_REPLY_S:
+    automatic: the customer never wrote here (a welcome message), or it came right after the customer's last message
+    (`is_auto_reply`)."""
+    if last_customer_at is None or is_auto_reply(sent_at, last_customer_at):
         return False
     if len(_STAFF_AT) >= _STAFF_AT_MAX:
         for k in sorted(_STAFF_AT, key=_STAFF_AT.get)[:_STAFF_AT_MAX // 2]:
@@ -1467,8 +1483,11 @@ def staff_yielding(cfg: dict, meta: dict, now: Optional[float] = None) -> bool:
     app less than `staff_yield_seconds` ago.
 
     `meta["received_at"]` is when the customer's message reached Javis (the transports set it; missing = now). A staff
-    message within STAFF_AUTO_REPLY_S seconds of it is the channel's automatic reply to this very message, recorded
-    before the customer's turn got here: it is forgotten and the bot answers."""
+    message right after it (`is_auto_reply`) is the channel's automatic reply to this very message, recorded before
+    the customer's turn got here: it is forgotten and the bot answers. A staff message seconds BEFORE it is a person
+    the customer is answering, and the bot keeps out. A turn that gathered several messages carries each arrival in
+    `received_times` (`bot_gateway.merge_meta`): an automatic reply to any of them, usually the first, is forgotten
+    too, or a customer who wrote twice within the quiet wait would silence the bot."""
     if str((meta or {}).get("chat_type") or "private") != "private":
         return False
     key = _staff_key(cfg, meta)
@@ -1484,7 +1503,7 @@ def staff_yielding(cfg: dict, meta: dict, now: Optional[float] = None) -> bool:
     if window <= 0 or now - at >= window:
         _STAFF_AT.pop(key, None)
         return False
-    if abs(received - at) < STAFF_AUTO_REPLY_S:
+    if any(is_auto_reply(at, t) for t in [received] + bot_gateway.received_times(meta)):
         _STAFF_AT.pop(key, None)
         return False
     return True

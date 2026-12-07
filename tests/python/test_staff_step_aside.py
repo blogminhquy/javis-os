@@ -25,6 +25,7 @@ try:
 except Exception:
     pass
 
+import bot_gateway  # noqa: E402
 import chatbot_runtime as rt  # noqa: E402
 import chatbot_store  # noqa: E402
 import conversations  # noqa: E402
@@ -155,6 +156,65 @@ n = staff(E, text="Dạ chị cần gì ạ?", mid="oa-p")
 out, calls = turn(E, "Em muốn đặt 2 chai", received_at=T0 + 20)
 check("a person answering 90 seconds later does make the bot step aside", n == 1 and calls == 0 and out.get("im_lang"),
       (n, out, calls))
+
+# Issue #2132: the automatic-reply test looked both ways (`abs()`), so a staff member's answer that the customer
+# replied to within 10 seconds was taken for an automatic reply, and the bot answered over the staff member.
+I = "chat-i"
+customer_row(I, "Cho em hỏi size", T0 - 90, "i1")
+n = staff(I, text="Dạ chị mặc size M nhé", mid="oa-i", ts=T0)
+out, calls = turn(I, "Vậy lấy M ạ", received_at=T0 + 6.9)
+check("#2132: the customer answers a staff member 6.9 s later, and the bot stays out",
+      n == 1 and calls == 0 and out.get("im_lang") is True, (n, out, calls))
+check("#2132: and the step-aside mark is kept for the rest of the time",
+      rt._staff_key(CFG, meta_of(I)) in rt._STAFF_AT)
+
+check("#2132: a staff message stamped up to 2 s before the customer's (webhooks out of order) is still automatic",
+      rt.is_auto_reply(T0 - 1.5, T0) is True and rt.is_auto_reply(T0 + 3, T0) is True)
+check("#2132: 3 s or more before the customer's message it is a person",
+      rt.is_auto_reply(T0 - 3, T0) is False and rt.is_auto_reply(T0 - 6.9, T0) is False)
+check("#2132: a message 10 s or more after the customer's is a person, as before",
+      rt.is_auto_reply(T0 + 10, T0) is False and rt.is_auto_reply(T0 + 90, T0) is False)
+
+# The customer's message can be stored between the staff message's arrival and its recording: the newest customer
+# message is then a few seconds AFTER the staff message, and the staff message is still a person's.
+check("#2132: a staff message 5 s before the newest stored customer message is remembered",
+      rt.note_staff_message(CFG, meta_of("chat-j"), T0, T0 + 5) is True
+      and rt._staff_key(CFG, meta_of("chat-j")) in rt._STAFF_AT)
+check("#2132: one 2 s after it is still taken for an automatic reply",
+      rt.note_staff_message(CFG, meta_of("chat-k"), T0 + 2, T0) is False
+      and rt._staff_key(CFG, meta_of("chat-k")) not in rt._STAFF_AT)
+
+# A turn that gathered several messages (the quiet wait, or messages queued while the bot was busy) carries the meta of
+# the LAST one. The channel's automatic reply answers the FIRST, so with only the last arrival a customer who wrote
+# twice within the quiet wait was taken to be answering a person, and the bot stayed silent for the whole time.
+L = "chat-l"
+customer_row(L, "Hôm qua em có hỏi", T0 - 86400, "l1")
+staff(L, text="Cảm ơn bạn đã nhắn tin, shop sẽ trả lời sớm", mid="oa-auto-l", ts=T0 + 1)
+merged = bot_gateway.merge_meta(meta_of(L, received_at=T0, message_id="l2"), meta_of(L, received_at=T0 + 4, message_id="l3"))
+check("#2132: a gathered turn keeps when each message arrived", merged.get("received_times") == [T0, T0 + 4],
+      merged.get("received_times"))
+before = len(ENGINE_CALLS)
+out = run(answer("Shop ơi\nCòn hàng không", merged))
+check("#2132: an automatic reply to the first of two gathered messages does not silence the bot",
+      len(ENGINE_CALLS) - before == 1 and out.get("text"), out)
+check("#2132: and its mark is dropped", rt._staff_key(CFG, meta_of(L)) not in rt._STAFF_AT)
+
+M = "chat-m"
+customer_row(M, "Cho em hỏi size", T0 - 90, "m1")
+staff(M, text="Dạ chị mặc size M nhé", mid="oa-m", ts=T0)
+merged = bot_gateway.merge_meta(meta_of(M, received_at=T0 + 3), meta_of(M, received_at=T0 + 6))
+before = len(ENGINE_CALLS)
+out = run(answer("Vậy lấy M\nShip luôn nhé", merged))
+check("#2132: two gathered messages answering a staff member still keep the bot out",
+      len(ENGINE_CALLS) == before and out.get("im_lang") is True, out)
+
+many = {}
+for i in range(bot_gateway.RECEIVED_TIMES_MAX + 10):
+    many = bot_gateway.merge_meta(many or meta_of("x", received_at=T0), meta_of("x", received_at=T0 + i + 1))
+kept = many.get("received_times") or []
+check("the arrival list is capped and keeps the first arrival",
+      len(kept) == bot_gateway.RECEIVED_TIMES_MAX and kept[0] == T0 and kept[-1] == T0 + bot_gateway.RECEIVED_TIMES_MAX + 10,
+      (len(kept), kept[:2], kept[-1:]))
 
 # ============================================================
 # 4. Events with nothing in them, bots set to 0, groups
