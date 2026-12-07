@@ -156,6 +156,33 @@ out, calls = turn(E, "Em muốn đặt 2 chai", received_at=T0 + 20)
 check("a person answering 90 seconds later does make the bot step aside", n == 1 and calls == 0 and out.get("im_lang"),
       (n, out, calls))
 
+# Issue #2132: the automatic-reply test looked both ways (`abs()`), so a staff member's answer that the customer
+# replied to within 10 seconds was taken for an automatic reply, and the bot answered over the staff member.
+I = "chat-i"
+customer_row(I, "Cho em hỏi size", T0 - 90, "i1")
+n = staff(I, text="Dạ chị mặc size M nhé", mid="oa-i", ts=T0)
+out, calls = turn(I, "Vậy lấy M ạ", received_at=T0 + 6.9)
+check("#2132: the customer answers a staff member 6.9 s later, and the bot stays out",
+      n == 1 and calls == 0 and out.get("im_lang") is True, (n, out, calls))
+check("#2132: and the step-aside mark is kept for the rest of the time",
+      rt._staff_key(CFG, meta_of(I)) in rt._STAFF_AT)
+
+check("#2132: a staff message stamped up to 2 s before the customer's (webhooks out of order) is still automatic",
+      rt.is_auto_reply(T0 - 1.5, T0) is True and rt.is_auto_reply(T0 + 3, T0) is True)
+check("#2132: 3 s or more before the customer's message it is a person",
+      rt.is_auto_reply(T0 - 3, T0) is False and rt.is_auto_reply(T0 - 6.9, T0) is False)
+check("#2132: a message 10 s or more after the customer's is a person, as before",
+      rt.is_auto_reply(T0 + 10, T0) is False and rt.is_auto_reply(T0 + 90, T0) is False)
+
+# The customer's message can be stored between the staff message's arrival and its recording: the newest customer
+# message is then a few seconds AFTER the staff message, and the staff message is still a person's.
+check("#2132: a staff message 5 s before the newest stored customer message is remembered",
+      rt.note_staff_message(CFG, meta_of("chat-j"), T0, T0 + 5) is True
+      and rt._staff_key(CFG, meta_of("chat-j")) in rt._STAFF_AT)
+check("#2132: one 2 s after it is still taken for an automatic reply",
+      rt.note_staff_message(CFG, meta_of("chat-k"), T0 + 2, T0) is False
+      and rt._staff_key(CFG, meta_of("chat-k")) not in rt._STAFF_AT)
+
 # ============================================================
 # 4. Events with nothing in them, bots set to 0, groups
 # ============================================================
