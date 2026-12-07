@@ -1931,6 +1931,8 @@
       if (plus && plusIn) {
         plus.onclick = function () { plusIn.click(); };
         plusIn.onchange = function () { addFiles(c, plusIn.files); };
+        // #2158: a pasted or dropped file joins the same list as the + button.
+        wireFileDrop(c, box.querySelector(".ht-compose"));
       }
       box.querySelectorAll(".ib-file-x").forEach(function (b) {
         b.onclick = function () { dropFile(c, Number(b.getAttribute("data-i")) || 0); };
@@ -3067,6 +3069,57 @@
         (img ? '<img src="' + esc(f.url) + '" alt="">' : '<span class="ib-file-ico">' + ic("paperclip") + '</span><span class="ib-file-n">' + esc(f.file.name) + '</span>') +
         '<button type="button" class="ib-file-x" data-i="' + i + '" aria-label="' + esc(window.t("ht.file_remove")) + '">' + ic("x") + '</button></span>';
     }).join("") + '</div>';
+  }
+  // ───── #2158: paste and drop into the reply box, as in the main chat and Teams ─────
+  // The main chat listens for paste on the whole document and for drop on the whole window, so before this a picture
+  // pasted or dropped here went into the hidden main chat. The box is marked data-localdrop and stops the event, and the
+  // main chat now also ignores files while it is off screen (app.js mainChatOnScreen). Only where the + button is shown;
+  // a Facebook comment thread keeps pictures only, like its + button.
+  // Copy the bytes while the event runs: a phone only lets a page read a pasted or dropped file then (teams.js grabFile).
+  function grabFile(f) {
+    var read;
+    try { read = f.arrayBuffer(); } catch (e) { return Promise.resolve(f); }
+    return Promise.resolve(read).then(function (buf) {
+      return buf && buf.byteLength
+        ? new File([buf], f.name || "pasted.png", { type: f.type || "application/octet-stream", lastModified: f.lastModified || Date.now() })
+        : f;
+    }).catch(function () { return f; });
+  }
+  function takeFiles(c, list) {
+    var fm = fileMode(c, privOn(c)), skipped = [];
+    var files = Array.prototype.filter.call(list || [], function (f) {
+      var ok = fm === "any" || (fm === "image" && /^image\//.test(f.type || ""));
+      if (!ok && fm === "image") skipped.push(f.name || "file");
+      return ok;
+    });
+    if (skipped.length) alert(window.t("ht.file_img_only", { ten: skipped.join(", ") }));
+    if (files.length) Promise.all(files.map(grabFile)).then(function (got) { addFiles(c, got); });
+  }
+  function hasFiles(e) {
+    return !!(e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "Files") >= 0);
+  }
+  function wireFileDrop(c, compose) {
+    if (!compose) return;
+    compose.setAttribute("data-localdrop", "");
+    compose.onpaste = function (e) {
+      var cd = e.clipboardData, files = [];
+      Array.prototype.forEach.call((cd && cd.items) || [], function (it) {
+        if (it.kind === "file") { var f = it.getAsFile(); if (f) files.push(f); }
+      });
+      if (!files.length) return;          // text pastes as usual
+      e.preventDefault(); e.stopPropagation();
+      takeFiles(c, files);
+    };
+    var depth = 0;
+    compose.ondragenter = function (e) { if (hasFiles(e)) { depth++; compose.classList.add("is-drop"); } };
+    compose.ondragover = function (e) { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } };
+    compose.ondragleave = function () { if (--depth <= 0) { depth = 0; compose.classList.remove("is-drop"); } };
+    compose.ondrop = function (e) {
+      depth = 0; compose.classList.remove("is-drop");
+      if (!hasFiles(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      takeFiles(c, e.dataTransfer.files);
+    };
   }
   function addFiles(c, list) {
     var ds = _files[c.id] || (_files[c.id] = []);

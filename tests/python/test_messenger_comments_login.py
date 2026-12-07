@@ -72,6 +72,34 @@ top = messenger_bot.comment_event(change(TOP, POST)["value"], PAGE)
 rep = messenger_bot.comment_event(change(REPLY, TOP)["value"], PAGE)
 check("a top-level comment is its own thread", top and top["root_id"] == TOP, top)
 check("a reply under it joins that thread", rep and rep["root_id"] == TOP, rep)
+
+# Issue #2104: on a photo post Meta sends `parent_id` as `<photo>_<object>` and `post_id` as `<page>_<object>`, so the
+# two never match even for a top-level comment. The answer went out as a new comment on the photo, and every commenter
+# on it shared one thread.
+PHOTO_PAGE = "1589144664707632"
+
+
+def photo_change(cid, parent):
+    return {"item": "comment", "verb": "add", "comment_id": cid, "post_id": f"{PHOTO_PAGE}_1655417483054401",
+            "parent_id": parent, "message": "Còn size M không?", "from": {"id": "9", "name": "Khách"}}
+
+
+photo_top = messenger_bot.comment_event(photo_change("1655417483054401_111", "3751790248267239_1655417483054401"),
+                                        PHOTO_PAGE)
+photo_other = messenger_bot.comment_event(photo_change("1655417483054401_333", "3751790248267239_1655417483054401"),
+                                          PHOTO_PAGE)
+photo_reply = messenger_bot.comment_event(photo_change("1655417483054401_222", "1655417483054401_111"), PHOTO_PAGE)
+check("#2104: a top-level comment on a photo post is its own thread",
+      photo_top and photo_top["root_id"] == "1655417483054401_111", photo_top)
+check("#2104: two people commenting on one photo get two threads",
+      photo_other and photo_other["root_id"] == "1655417483054401_333", photo_other)
+check("#2104: a reply under a photo comment still joins that comment's thread",
+      photo_reply and photo_reply["root_id"] == "1655417483054401_111", photo_reply)
+check("#2104: the post card of a photo comment thread finds the photo post",
+      messenger_bot.post_id_of_comment(photo_top["root_id"], PHOTO_PAGE) == f"{PHOTO_PAGE}_1655417483054401")
+check("#2104: a comment with no parent at all is top-level", messenger_bot.is_top_level_comment("", POST))
+check("#2104: a parent that is the post's bare object id (a video) is top-level too",
+      messenger_bot.is_top_level_comment("1655417483054401", f"{PHOTO_PAGE}_1655417483054401"))
 check("the Page's own comment (a reply Javis sent) is skipped",
       messenger_bot.comment_event(change("555_102", TOP, who=PAGE)["value"], PAGE) is None)
 check("an edited comment is skipped", messenger_bot.comment_event(change(TOP, POST, verb="edited")["value"], PAGE) is None)

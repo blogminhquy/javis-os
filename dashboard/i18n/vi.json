@@ -7302,6 +7302,7 @@
   "ht.file_add_img": "Thêm ảnh",
   "ht.file_remove": "Bỏ file này",
   "ht.file_big": "File lớn quá {mb} MB, chưa thêm: {ten}",
+  "ht.file_img_only": "Chỗ này chỉ gửi được ảnh, chưa thêm: {ten}",
   "ht.post_under": "Bình luận dưới bài",
   "ht.post_open": "Mở bài viết gốc",
   "ht.ad_from": "Từ quảng cáo",
