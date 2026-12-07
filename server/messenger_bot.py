@@ -399,6 +399,23 @@ def ig_comment_event(value: dict, ig_id: str):
             "photo": "", "video": "", "permalink": "", "instagram": True}
 
 
+def is_top_level_comment(comment_id: str, parent_id: str, post_id: str) -> bool:
+    """True when a Page comment sits directly under the post, False when it answers another comment.
+
+    Meta does not always send the post's own id as `parent_id`. On a photo post (issue #2104) a top-level comment
+    `<object>_<n>` came with `parent_id` `<photo>_<object>` and `post_id` `<page>_<object>`: same object after the
+    `_`, different prefix. The plain `parent == post_id` test took it for a reply to a comment with that id, so the
+    bot's answer became a new comment on the photo instead of a reply under the customer's, and every commenter on
+    the photo shared one inbox thread. A reply has the parent comment's id there, whose part after the `_` is that
+    comment's number, never the post's object id."""
+    if not parent_id or parent_id == post_id:
+        return True
+    tail = parent_id.rsplit("_", 1)[-1]
+    post_object = post_id.rsplit("_", 1)[-1] if "_" in post_id else ""
+    comment_object = comment_id.split("_", 1)[0] if "_" in comment_id else ""
+    return bool(tail) and tail in (post_object, comment_object)
+
+
 def comment_event(value: dict, page_id: str):
     """One `feed` change -> the new comment it carries, or None.
 
@@ -418,7 +435,7 @@ def comment_event(value: dict, page_id: str):
         return None
     post_id = str(v.get("post_id") or "")
     parent = str(v.get("parent_id") or "")
-    root = cid if (not parent or parent == post_id) else parent
+    root = cid if is_top_level_comment(cid, parent, post_id) else parent
     return {"comment_id": cid, "root_id": root, "post_id": post_id, "from_id": from_id,
             "from_name": str(who.get("name") or ""), "message": str(v.get("message") or "").strip(),
             "photo": str(v.get("photo") or ""), "video": str(v.get("video") or ""),
