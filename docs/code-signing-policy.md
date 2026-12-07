@@ -2,11 +2,11 @@
 
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-> **Status (2026-11-23):** SignPath Foundation accepted the project. Signing is being tested with the `test-signing` policy; the production certificate follows SignPath's review. Until then, `JavisOS-Setup.exe` is published **unsigned**, and Windows shows a warning when you download or open it. [QUICKSTART](../QUICKSTART.en.md) explains how to install anyway. This page describes how signing works once it is on.
+> **Status (2026-12-06):** signing is on. `JavisOS-Setup.exe` is signed with the SignPath Foundation certificate, and Windows names **SignPath Foundation** as the publisher. A newly published file has little download history, so a browser or SmartScreen can still warn the first few times; [QUICKSTART](../QUICKSTART.en.md) shows how to install without that warning.
 
 ## What is signed
 
-Only one file: **`JavisOS-Setup.exe`**, the Windows installer of JAVIS OS, published on the [`desktop` release](https://git.javisos.com/javis-os/releases/tag/desktop).
+Only one file: **`JavisOS-Setup.exe`**, the Windows installer of JAVIS OS, published on the [`desktop` release](https://git.javisos.com/javis-os/releases/tag/desktop). The download link people use, https://git.javisos.com/dl/desktop/JavisOS-Setup.exe, serves a byte-for-byte copy of that signed file.
 
 - It is built from this repository by the public workflow [`.github/workflows/desktop-installers.yml`](../.github/workflows/desktop-installers.yml), on GitHub-hosted runners, from [`packaging/windows/javis-setup.iss`](../packaging/windows/javis-setup.iss). Nobody builds or signs a release on a personal computer.
 - It contains the installer script `bootstrap.ps1`, two short text pages, an icon and the wizard pictures. No third-party binary is packed inside it.
@@ -79,6 +79,15 @@ The artifact the workflow submits is the zip GitHub makes of one file, so the ar
 
 **Testing first.** With `SIGNPATH_SIGNING_POLICY_SLUG` set to `test-signing`, press **Run workflow** on *Desktop installers*. The job signs with SignPath's self-signed test certificate, checks that a signature is there, and keeps the file as the run artifact `JavisOS-Setup-testsigned` (Windows shows the signature as not trusted, which is expected). The release keeps the unsigned `.exe`: a test certificate never reaches users. Once SignPath imports the production certificate, change the variable to `release-signing`.
 
-After that, a change to the installer on `main` (or **Run workflow** by hand) creates a signing request. It waits up to two hours for the approval at SignPath, then the signed file replaces the published one. A run that does not change the installer asks for nothing and keeps the published file, so its hash and its reputation stay.
+**Publishing a signed installer.** A merge to `main` does not run *Desktop installers* (since 2026-12-01 it runs on its own only for branches and pull requests). After a change to what the installer packs, press **Run workflow** on `main`. A run started by hand always replaces the `.exe`, so it always creates a signing request, and SignPath emails the approvers from `notifications@signpath.io`. The job waits up to two hours for the approval; a request nobody approves in time fails the job and publishes nothing, so press **Re-run failed jobs** and approve the new request. Once approved, the signed file replaces the one on the `desktop` release.
+
+Then copy that same file to the download link, from a machine that holds the push token:
+
+```
+gh release download desktop --repo blogminhquy/javis-os --pattern JavisOS-Setup.exe
+python tools/image/publish_download.py JavisOS-Setup.exe desktop/JavisOS-Setup.exe
+```
+
+Never publish a `.exe` built anywhere else (the cloud machine, a personal computer) at that link: it would be unsigned, and a new hash starts again from zero with SmartScreen.
 
 Not signed yet: the uninstaller that Setup writes into the install folder. It never comes from a download, so SmartScreen does not judge it.

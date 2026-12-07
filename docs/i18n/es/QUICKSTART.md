@@ -22,7 +22,7 @@ Instala Javis como cualquier otra app: descarga un archivo, ábrelo y tendrás u
 
 Al hacer clic en el icono, Javis se abre en su propia ventana (sin barra de direcciones), arranca con el equipo y el botón **Update** de la app funciona como siempre. Tus datos están en la carpeta `JavisOS` de tu carpeta de usuario; desinstalar la app conserva esa carpeta.
 
-**Windows: instalar sin la pantalla de advertencia (recomendado).** El instalador de Windows aún no está firmado, así que una descarga con el navegador se bloquea la primera vez. Pega una línea en su lugar y obtienes el mismo instalador con el logo de Javis, sin bloqueo: pulsa Inicio, escribe `PowerShell`, ábrelo, pega esta línea y pulsa Enter:
+**Windows: instalar sin la pantalla de advertencia (recomendado).** El instalador de Windows está firmado (editor: SignPath Foundation), pero un archivo recién publicado todavía tiene pocas descargas, así que una descarga con el navegador aún puede bloquearse la primera vez. Pega una línea en su lugar y obtienes el mismo instalador con el logo de Javis, sin bloqueo: pulsa Inicio, escribe `PowerShell`, ábrelo, pega esta línea y pulsa Enter:
 ```
 irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
 ```

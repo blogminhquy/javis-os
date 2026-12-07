@@ -19,7 +19,7 @@ Install Javis like any other app: download one file, open it, and you get a JAVI
 
 Clicking the icon opens Javis in its own window (no address bar), Javis starts with the computer, and the in-app **Update** button works as usual. Your data lives in the `JavisOS` folder in your user folder; uninstalling the app keeps that folder.
 
-**Windows: install without the warning screen (recommended).** The Windows installer is not code-signed yet, so a browser download gets blocked the first time. Paste one line instead and you get the same installer with the Javis logo, unblocked: press Start, type `PowerShell`, open it, paste this line and press Enter:
+**Windows: install without the warning screen (recommended).** The Windows installer is code-signed (publisher: SignPath Foundation), but a newly published file has little download history, so a browser download can still get blocked the first time. Paste one line instead and you get the same installer with the Javis logo, unblocked: press Start, type `PowerShell`, open it, paste this line and press Enter:
 ```
 irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
 ```
