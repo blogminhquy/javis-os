@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.706.2] - 2026-12-08
+### Sửa lỗi
+- **Cập nhật không còn vướng file trạng thái máy tự ghi.** Cập nhật Javis không còn báo lỗi khôi phục sửa đổi chỉ vì vài file trạng thái máy tự ghi, và các file đó được giữ nguyên sau khi cập nhật.
+- **Nhóm cần duyệt không dừng vì lệnh chỉ đọc.** Trợ lý chỉ đọc file bằng lệnh có sort, uniq hay dấu $ nằm trong ngoặc kép như "^$" thì không còn phải dừng lại xin duyệt. Cổng duyệt cũng chặn thêm vài cách viết lệnh lách luật trước đây lọt qua.
+
 ## [0.706.1] - 2026-12-08
 ### Sửa lỗi
 - **Messenger báo đúng lỗi khi Meta chặn app.** Khi Meta chặn cả app Messenger, hay tài khoản đã kết nối Page không còn quyền với app, Javis nói đúng chuyện đó và chỉ cách gỡ, không còn bảo nhầm là app đang ở chế độ phát triển.
