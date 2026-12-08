@@ -586,7 +586,46 @@ def _protected_files(root: Path) -> list:
     for name in PROTECTED_FILES:
         if (root / name).is_file():
             out.append(root / name)
+    out.extend(_git_dirs_below(root, PROTECT_MAX_FILES))
     return out
+
+
+# A step whose writes are not hooked (Codex) can plant a git repository anywhere in its folders: a folder holding HEAD,
+# objects/ and refs/, with a config whose fsmonitor or diff driver runs a command, or a nested `.git`. A later step's
+# read-only `git status` there would run it. The whole tree is walked for those names (nothing is skipped by name, so
+# node_modules/ or Javis/ is no hiding place); only the root `.git`, watched above with its own rules, is left out.
+# The walk stops after this many entries, which a brain or a project without its build output stays well under.
+PLANT_SCAN_MAX = 200000
+_GIT_CONTROL = ("head", "config", "commondir", "gitdir")
+
+
+def _git_dirs_below(root: Path, limit: int) -> list:
+    out, seen = [], 0
+    for dp, dns, fns in os.walk(root):
+        seen += len(dns) + len(fns)
+        here = Path(dp)
+        if here == root:
+            dns[:] = [d for d in dns if d != ".git"]
+        files_cf = {f.casefold(): f for f in fns}
+        if "head" in files_cf:
+            # A folder git could take as a repository: watch the files it reads commands from.
+            out.extend(here / files_cf[n] for n in _GIT_CONTROL if n in files_cf)
+            for sub in ("hooks", "info"):
+                for sp, _sd, sf in os.walk(here / sub):
+                    out.extend(Path(sp) / f for f in sf)
+        for d in list(dns):
+            if d.casefold() == ".git":
+                dns.remove(d)
+                base = here / d
+                for gp, gd, gf in os.walk(base):
+                    rel = Path(gp).relative_to(base).parts
+                    gd[:] = [x for x in gd if not _git_noise_dir(rel + (x,))]
+                    out.extend(Path(gp) / f for f in gf if _git_watched(rel + (f,)))
+        if ".git" in files_cf and here != root:
+            out.append(here / files_cf[".git"])
+        if len(out) >= limit or seen >= PLANT_SCAN_MAX:
+            break
+    return out[:limit]
 
 
 def protect_snapshot(roots: list) -> dict:
