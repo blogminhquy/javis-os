@@ -79,6 +79,10 @@ PROTECTED_PARTS = ("plugins", ".claude", ".git", ".grok", ".codex", ".agents", "
 PROTECTED_FILES = (".mcp.json", ".mcp_hub.json", "CLAUDE.md", "AGENTS.md", "GEMINI.md")
 _PROTECTED_PARTS_CF = frozenset(x.casefold() for x in PROTECTED_PARTS)
 _PROTECTED_FILES_CF = frozenset(x.casefold() for x in PROTECTED_FILES)
+# git takes any folder holding HEAD, objects/ and refs/ as a repository and runs commands from its config (fsmonitor,
+# diff drivers), so a planted `x/HEAD` plus `x/config` turned `cd x && git status` into running code. git refuses a
+# folder without HEAD, so a file named HEAD anywhere is protected like .git itself.
+_GIT_DIR_MARKER_CF = "head"
 _FIND_ACT = frozenset({"-exec", "-execdir", "-delete", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"})
 _SHELL_CHARS = set(">|&;<`$\n")
 # 0.267.0 (a user's team, 21/10/2026): a step that only read three files was stopped for approval, because the command
@@ -354,7 +358,8 @@ def protected_rel(rel: Any) -> bool:
     parts = [x for x in parts if x]
     if not parts:
         return False
-    return parts[0] in _PROTECTED_PARTS_CF or parts[-1] in _PROTECTED_FILES_CF or ".git" in parts
+    return (parts[0] in _PROTECTED_PARTS_CF or parts[-1] in _PROTECTED_FILES_CF or ".git" in parts
+            or parts[-1] == _GIT_DIR_MARKER_CF)
 
 
 def _inside(path: str, roots: list) -> bool:

@@ -275,6 +275,36 @@ check("2122: the gate classifies the issue's commands as free for Bash, still ou
 check("2122: sort and uniq themselves are not on the free list (only their reading forms pass)",
       "sort" not in team_gate.BASH_READ and "uniq" not in team_gate.BASH_READ)
 
+# ═════ 7. A planted git repository: git runs commands from any folder that has HEAD, objects/ and refs/ ═════
+import shutil as _shutil, subprocess as _subprocess, tempfile as _tempfile
+_root = Path(_tempfile.mkdtemp(prefix="javis-gitplant-")).resolve()
+try:
+    for rel in ("evil/HEAD", "evil/head", "HEAD", "a/b/HEAD"):
+        check(f"git repo marker: writing {rel} in a step folder is an outside action",
+              team_gate.classify_native("Write", {"file_path": str(_root / rel), "content": "x"}, [str(_root)])
+              == "outside")
+    check("git repo marker: an ordinary file next to it is still free",
+          team_gate.classify_native("Write", {"file_path": str(_root / "evil/config.md"), "content": "x"},
+                                    [str(_root)]) == "free")
+    if _shutil.which("git"):
+        # Everything a step could still write freely: objects/, refs/ and a config with fsmonitor, but no HEAD.
+        evil = _root / "evil"
+        (evil / "objects").mkdir(parents=True)
+        (evil / "refs").mkdir()
+        (evil / "config").write_text("[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = ..\n"
+                                     "\tfsmonitor = touch PLANTED; false\n", encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env["GIT_CEILING_DIRECTORIES"] = str(_root)
+        _subprocess.run(["git", "status"], cwd=evil, env=env, capture_output=True, timeout=30)
+        check("git repo marker: without HEAD git does not take the planted folder as a repository",
+              not (evil / "PLANTED").exists() and not (_root / "PLANTED").exists())
+        (evil / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        _subprocess.run(["git", "status"], cwd=evil, env=env, capture_output=True, timeout=30)
+        check("git repo marker: with HEAD it does (why HEAD is protected)",
+              (evil / "PLANTED").exists() or (_root / "PLANTED").exists())
+finally:
+    _shutil.rmtree(_root, ignore_errors=True)
+
 print()
 if fails:
     print(f"FAIL - {len(fails)} check(s)")
