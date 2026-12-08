@@ -314,7 +314,10 @@ def _list_loops(vault_root: str) -> list:
 # Words that hand a job back to Javis itself instead of an assistant. Javis Core's own file (agents/javis-core.md)
 # counts too: a job with no assistant already runs as Javis Core.
 _AGENT_BACK_TO_JAVIS = {"javis", "javis-core", "core", "none", "-"}
-_AGENT_CLEAR = "none"     # reminders.AGENT_CLEAR, the value /reminders/update reads as "back to Javis"
+_AGENT_CLEAR = "-"        # reminders.AGENT_CLEAR, the value /reminders/update reads as "back to Javis"
+# The slug shape both runners accept (reminders.agent_slug, self_improve._agent_slug). A file stem outside it would be
+# stored and then dropped at run time, so the job would quietly run as Javis.
+_AGENT_SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}")
 
 
 def _agents_dir(vault_root: str) -> Path:
@@ -334,7 +337,7 @@ def _list_agents(vault_root: str) -> list:
     if not d.is_dir():
         return out
     for fp in sorted(d.glob("*.md")):
-        if fp.stem == "javis-core":
+        if fp.stem == "javis-core" or not _AGENT_SLUG_RE.fullmatch(fp.stem) or ".." in fp.stem:
             continue
         name = ""
         try:
@@ -645,7 +648,7 @@ async def _update_reminder(vault_root: str, rid: str, fields: dict) -> str:
     when = rem.get("cron_human") or rem.get("cron") or ""
     return (f"Đã sửa lịch {rid}" + (f" thành '{when}'" if when else "")
             + f", lần chạy kế tiếp {rem.get('due_human') or '?'}."
-            + _next_runs_line(rem.get("next_runs")) + _agent_note(fields.get("agent")))
+            + _next_runs_line(rem.get("next_runs")) + _agent_note(fields.get("agent"), str(rem.get("mode") or "")))
 
 
 def _update_loop_file(vault_root: str, slug: str, fields: dict) -> str:
@@ -698,14 +701,18 @@ def _update_loop_file(vault_root: str, slug: str, fields: dict) -> str:
             f"Trạng thái bật/tắt giữ nguyên." + _agent_note(fields.get("agent")))
 
 
-def _agent_note(agent) -> str:
-    """Closing line of an update that changed who runs the job."""
+def _agent_note(agent, mode: str = "") -> str:
+    """Closing line of an update that changed who runs the job. `mode` is the reminder's kind: a plain notify or a
+    script job runs no model, so the assistant only files it on the Tasks page."""
     if not agent:
         return ""
     if agent == _AGENT_CLEAR:
-        return " Từ lần chạy tới, việc chạy bằng chính Javis (không qua trợ lý nào)."
-    return (f" Từ lần chạy tới, việc chạy bằng vai trợ lý '{agent}' (prompt, bộ nhớ và luật của trợ lý đó); "
-            "kết quả vẫn báo về nơi nhận cũ.")
+        return " From the next run the job runs as Javis itself, under no assistant."
+    if mode in ("notify", "script"):
+        return (f" The job is now filed under assistant '{agent}' on the Tasks page. It runs no model, so nothing "
+                "else changes; results go to the same recipient as before.")
+    return (f" From the next run the job runs as assistant '{agent}' (its prompt, memory and rules); results go to "
+            "the same recipient as before.")
 
 
 async def _do_update(vault_root: str, args: dict) -> str:

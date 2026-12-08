@@ -363,6 +363,16 @@ check("agent: two assistants with one name -> error naming both slugs, no guess"
       not _slug and _err.startswith("ERROR") and "twin-a" in _err and "twin-b" in _err)
 _slug, _err = sched._resolve_agent(_vault_ag, "khong-co")
 check("agent: an unknown assistant -> error listing the real ones", not _slug and "sales-helper" in _err)
+(_agents / "Sales Mai.md").write_text("---\nname: Sales Mai\n---\nX.\n", encoding="utf-8")
+(_agents / "none.md").write_text("---\nname: Nobody\n---\nX.\n", encoding="utf-8")
+check("agent: a file stem the runners would drop is not offered (no silent fall back to Javis)",
+      not sched._resolve_agent(_vault_ag, "Sales Mai")[0])
+check("agent: an assistant whose slug is 'none' can still be assigned",
+      sched._resolve_agent(_vault_ag, "none") == ("none", "") and sched._AGENT_CLEAR != "none")
+check("agent: the result note is English and says a notify job only moves on the Tasks page",
+      "Tasks page" in sched._agent_note("sales-helper", "notify")
+      and "prompt, memory" in sched._agent_note("sales-helper", "task")
+      and "Javis itself" in sched._agent_note(sched._AGENT_CLEAR))
 check("agent: 'javis' and Javis Core's own file give the job back to Javis",
       sched._resolve_agent(_vault_ag, "javis")[0] == sched._AGENT_CLEAR
       and sched._resolve_agent(_vault_ag, "javis-core")[0] == sched._AGENT_CLEAR)

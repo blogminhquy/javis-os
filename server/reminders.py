@@ -422,8 +422,9 @@ def agent_slug(value) -> str:
 
 
 # update(agent=AGENT_CLEAR) takes a job off its assistant, so it runs as Javis again. An empty form field cannot say this:
-# FastAPI turns "" into the field's default (None = keep).
-AGENT_CLEAR = "none"
+# FastAPI turns "" into the field's default (None = keep). "-" can never be a slug (agent_slug needs a letter or digit
+# first), so an assistant cannot be shadowed by it.
+AGENT_CLEAR = "-"
 
 
 @dataclass
@@ -694,7 +695,7 @@ class RemindersFeature:
             cur["muc_quyen"] = mq
         if agent not in (None, ""):
             raw = str(agent).strip()
-            if raw.lower() == AGENT_CLEAR:
+            if raw == AGENT_CLEAR:
                 cur.pop("agent", None)
             else:
                 ag = agent_slug(raw)

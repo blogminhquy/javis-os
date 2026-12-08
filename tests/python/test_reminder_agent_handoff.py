@@ -72,6 +72,10 @@ out = feature.update("b", rid, agent="../etc/passwd")
 check("a path is refused", not out["ok"] and out["error"])
 check("and nothing changed", feature.live_views("b")[0]["agent"] == "sales-helper")
 
+check("AGENT_CLEAR can never be a real slug", reminders.agent_slug(reminders.AGENT_CLEAR) == "")
+out = feature.update("b", rid, agent="none")
+check("an assistant named 'none' is assigned, not read as clear", out["ok"] and out["reminder"]["agent"] == "none")
+
 out = feature.update("b", rid, agent=reminders.AGENT_CLEAR)
 check("AGENT_CLEAR gives the job back to Javis", out["ok"] and out["reminder"]["agent"] == "")
 
