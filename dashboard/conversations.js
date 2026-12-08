@@ -1704,7 +1704,7 @@
     var c = _conv || {}, u = _msgs[_msgs.length - 1] || {};
     return JSON.stringify([c.id, c.mode, c.bot_id, c.bot_name, c.title, c.customer_name, c.channel, c.chat_type, c.account_name,
       c.tags || [], c.contact || "", c.email || "", c.note || "", c.profile_at || 0, c.who, c.who_code, c.ai_allowed, c.ai_pending, c.draft || null, c.reply_when,
-      c.yield_min, !!(c.metadata && c.metadata.blocked), !!(c.metadata && c.metadata.left), _silence, _running, u.sender_type,
+      c.reply_when_own || "", c.reply_when_bot || "", c.yield_min, !!(c.metadata && c.metadata.blocked), !!(c.metadata && c.metadata.left), _silence, _running, u.sender_type,
       (c.metadata && c.metadata.post) || null]);
   }
 
@@ -2216,6 +2216,10 @@
   }
 
   var YIELD_MIN = [0, 5, 10, 30, 60];
+  var WHEN = ["mention", "auto", "always"];
+  function whenLabel(v) {
+    return window.t(v === "auto" ? "ib.i_when_auto" : v === "always" ? "ib.i_when_always" : "ib.i_when_mention");
+  }
   function paintInfo() {
     var p = _host && _host.querySelector(".ht-info");
     if (!p) return;
@@ -2243,8 +2247,11 @@
       ai = '<div class="ib-sec"><h4>' + ic("sparkles") + ' ' + esc(t("ib.i_ai")) + '</h4>' +
         sel("who", t("ib.i_who"), [["off", t("ib.i_off")], ["ai", t("ib.m_ai")], ["draft", t("ib.m_draft")], ["human", t("ib.m_human")]],
             c.ai_allowed ? modeOf(c) : "off") +
+        // "Speak when" belongs to this group alone (2026-12-08): the first choice follows the bot, naming what it is.
         (c.chat_type === "group" && c.ai_allowed ? sel("when", t("ib.i_when"),
-            [["mention", t("ib.i_when_mention")], ["auto", t("ib.i_when_auto")], ["always", t("ib.i_when_always")]], c.reply_when || "mention") : "") +
+            [["", t("ib.i_when_bot", { mode: whenLabel(c.reply_when_bot || c.reply_when) })]].concat(WHEN.map(function (w) {
+              return [w, whenLabel(w)];
+            })), c.reply_when_own || "") : "") +
         (c.ai_allowed ? sel("yield", t("ib.i_yield"), yOpts, c.yield_min == null ? "" : String(c.yield_min)) +
           '<p class="ib-hint">' + esc(t("ib.i_botwide", { bot: bot })) + '</p>' : "") +
         '<button type="button" class="ib-link ib-open-bot">' + ic("settings") + ' ' + esc(t("ib.i_open_bot", { bot: bot })) + '</button></div>';
@@ -2423,14 +2430,20 @@
   async function onInfoSet(c, key, v) {
     if (key === "who") return setWho(c, v);
     if (!c.bot_id) return;
-    var patch = {}, prev = {};
-    if (key === "when") { patch.reply_when = v; prev.reply_when = c.reply_when || "mention"; }
-    else if (key === "yield") { patch.nhuong_tay_phut = v; prev.nhuong_tay_phut = c.yield_min == null ? "" : String(c.yield_min); }
-    else return;
-    await setBot(c.bot_id, patch, prev, key === "when" ? "ib.t_when" : "ib.t_yield");
+    if (key === "when") return setGroupWhen(c.id, v, c.reply_when_own || "");
+    if (key !== "yield") return;
+    await setBot(c.bot_id, { nhuong_tay_phut: v }, { nhuong_tay_phut: c.yield_min == null ? "" : String(c.yield_min) }, "ib.t_yield");
   }
 
-  // Bot-wide settings changed from a chat (reply_when, how long the A.I. waits after you type). Same route as the bot form.
+  // When the A.I. speaks in this one group (2026-12-08). "" = follow the bot's setting; other groups never change.
+  async function setGroupWhen(convId, v, prev, noUndo) {
+    try { await api("/conversations/" + convId + "/reply-when", { method: "POST", body: fd({ value: v }) }); }
+    catch (e) { setNote(window.t("ht.act_fail", { err: e.message }), true); refreshChat(); return; }
+    toast(window.t(v ? "ib.t_when_group" : "ib.t_when_follow"), noUndo ? null : function () { setGroupWhen(convId, prev, v, true); });
+    refreshChat();
+  }
+
+  // Bot-wide settings changed from a chat (how long the A.I. waits after you type). Same route as the bot form.
   async function setBot(botId, patch, prev, key, noUndo) {
     try { await api("/chatbots/" + encodeURIComponent(botId) + "/update", { method: "POST", body: fd(patch) }); }
     catch (e) { setNote(window.t("ht.act_fail", { err: e.message }), true); return; }

@@ -2424,6 +2424,48 @@ def chat_partner_of_chat(channel: str, account_id: str, external_chat_id: str) -
         return {}
 
 
+# When the A.I. speaks in ONE group (2026-12-08, inbox Info panel): "mention", "auto" or "always" for this group alone,
+# instead of the bot's own `reply_when` that every other group follows. Kept like the partner pick: with the bot it was
+# set under, so a group whose account later moves to another bot follows that bot's own setting.
+CHAT_REPLY_WHEN_KEY = "reply_when"
+CHAT_REPLY_WHEN_VALUES = ("mention", "auto", "always")
+
+
+def set_chat_reply_when(conversation_id: int, value: str, bot_id: str) -> bool:
+    """Keep this group's own "speak when" (`metadata.reply_when`). An empty or unknown value hands the group back to the
+    bot's setting. False when there is no such conversation."""
+    value = str(value or "").strip().lower()
+    if value not in CHAT_REPLY_WHEN_VALUES:
+        return _set_meta_key(conversation_id, CHAT_REPLY_WHEN_KEY, None)
+    return _set_meta_key(conversation_id, CHAT_REPLY_WHEN_KEY,
+                         {"value": value, "bot_id": str(bot_id or ""), "at": _now()})
+
+
+def _clean_reply_when(p) -> dict:
+    return dict(p) if isinstance(p, dict) and str(p.get("value") or "") in CHAT_REPLY_WHEN_VALUES else {}
+
+
+def chat_reply_when(conv: Optional[dict]) -> dict:
+    """This group's own "speak when" (a `chi_tiet` or list row): {"value", "bot_id", "at"}, or {} when it follows its
+    bot."""
+    meta = (conv or {}).get("metadata")
+    return _clean_reply_when(meta.get(CHAT_REPLY_WHEN_KEY)) if isinstance(meta, dict) else {}
+
+
+def chat_reply_when_of_chat(channel: str, account_id: str, external_chat_id: str) -> dict:
+    """`chat_reply_when` by channel key, {} when there is none or the store fails. Read on group turns: never raises."""
+    try:
+        with _lock:
+            r = _conn().execute(
+                "SELECT metadata_json FROM conversations WHERE channel_account_id=? AND external_chat_id=?",
+                (_tai_khoan_id(channel, account_id), str(external_chat_id))).fetchone()
+        meta = _loads(r["metadata_json"], {}) if r else {}
+        return _clean_reply_when(meta.get(CHAT_REPLY_WHEN_KEY)) if isinstance(meta, dict) else {}
+    except Exception as ex:      # noqa: BLE001
+        print(f"[conversations] chat reply_when read failed: {type(ex).__name__}: {ex}", file=sys.stderr)
+        return {}
+
+
 def conversation_id_of(channel: str, account_id: str, external_chat_id: str) -> int:
     """Id of the conversation for a channel key, 0 when there is none yet."""
     try:

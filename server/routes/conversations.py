@@ -508,8 +508,16 @@ def register(app, deps: ConversationsDeps):
             st = ctx.of(it)
             bot = ctx.bots.get(str(it.get("bot_id") or "")) or {}
             yield_min = bot.get("nhuong_tay_phut")
+            # A group may carry its own "speak when" (2026-12-08): `reply_when` is what applies here, `reply_when_bot`
+            # the bot's own, `reply_when_own` this group's pick ("" = follows the bot).
+            own = ""
+            if bot and it.get("chat_type") == "group":
+                p = conversations.chat_reply_when(it)
+                if p and str(p.get("bot_id") or "") == str(bot.get("id") or ""):
+                    own = str(p.get("value") or "")
+            bot_rw = str(bot.get("reply_when") or "")
             it.update(who=st["who"], who_code=st["who_code"], ai_allowed=st["ai_allowed"], ai_pending=st["pending"],
-                      draft=st["draft"], reply_when=str(bot.get("reply_when") or ""),
+                      draft=st["draft"], reply_when=own or bot_rw, reply_when_bot=bot_rw, reply_when_own=own,
                       yield_min=yield_min if isinstance(yield_min, int) else None)
 
     def _day_range(date_from: str, date_to: str) -> tuple:
@@ -1309,6 +1317,28 @@ def register(app, deps: ConversationsDeps):
                 _DEPS.drop_pending(bot_id, chat_id)
             except Exception:      # noqa: BLE001
                 pass
+        return {"ok": True, "conversation": _detail_with_state(conv_id)}
+
+    @router.post("/conversations/{conv_id}/reply-when")
+    async def conversations_reply_when(conv_id: int, value: str = Form("")):
+        """When the A.I. speaks in THIS group (2026-12-08, inbox Info panel): `mention`, `auto` or `always` for this
+        group alone; empty hands it back to the bot's own setting, which every other group keeps following. Only a
+        group with a bot on duty."""
+        c = conversations.chi_tiet(conv_id)
+        if not c:
+            return _404()
+        bot_id = str(c.get("bot_id") or "")
+        if not bot_id or not chatbot_store.get_bot(bot_id):
+            return JSONResponse({"ok": False, "code": "no_bot", "error": localefmt.chu(
+                "Cuộc chat này chưa có bot nào trực", "No bot is on duty in this chat")}, status_code=400)
+        if str(c.get("chat_type") or "") != "group":
+            return JSONResponse({"ok": False, "code": "not_group", "error": localefmt.chu(
+                "Chỉ nhóm mới có cài đặt này", "Only a group has this setting")}, status_code=400)
+        v = str(value or "").strip().lower()
+        if v and v not in conversations.CHAT_REPLY_WHEN_VALUES:
+            return JSONResponse({"ok": False, "error": localefmt.chu(
+                "Lựa chọn không hợp lệ", "Not a valid choice")}, status_code=400)
+        conversations.set_chat_reply_when(conv_id, v, bot_id)
         return {"ok": True, "conversation": _detail_with_state(conv_id)}
 
     @router.post("/conversations/{conv_id}/note")
