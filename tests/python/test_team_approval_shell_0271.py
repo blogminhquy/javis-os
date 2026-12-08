@@ -221,6 +221,49 @@ r.approvals.decide(ap_a["approval_id"], "approve", by="owner", decision_key="sq1
 check("store: join is refused once the request is decided",
       r.approvals.join(ap_a["approval_id"], step_id="s_c", requested_by="x", who="X", action="c") is None)
 
+
+# ═════ 6. Issue 2122: read-only commands with sort, uniq or a quoted `$` are read-only; every way to write is not ═════
+READ_ONLY = [
+    # the two commands from the issue
+    'cd "/brains/Brain Default" && find social -type f | sort && cat ../a.md 2>/dev/null | grep -i -A2 "x\\|y"',
+    'grep -v "^$" "a.txt" | sed -n 40,200p | cut -c1-400',
+    "sort -u f", "sort f", "sort -k2,2 -t, -n f", "sort -rn f | head", "sort --check f", "sort --unique f",
+    "sort /tmp/a.txt", "find . -type f | sort | uniq", "uniq f", "uniq -c f", "uniq -", "cat f | uniq -d",
+    "grep '$x' f", "grep '^$' f", 'grep "^$" f', 'grep "a$" f', 'grep -c "$" f', "grep 'a$(id)`b`' f",
+    'echo "it\'s"', "grep \"x\" f | sort -u | uniq -c | sort -rn",
+]
+OUTSIDE = [
+    # sort writing a file, using a temporary folder or running a program, in every spelling
+    "sort -o out f", "sort -uo out f", "sort -oout f", "sort -u -o out f", "sort f -o out", "sort --output=out f",
+    "sort --output out f", "sort --out=out f", "sort --o=out f", "sort --compress-program=sh f",
+    "sort --compress-program sh f", "sort --comp=sh f", "sort --c=sh f", "sort -T /tmp f", "sort -uT /tmp f",
+    "sort -T/tmp f", "sort --temporary-directory=/tmp f", "sort --te=/tmp f", "sort -- -o", "ls | sort -o out",
+    "sort /O out f", "sort /OUTPUT out f", "sort /T x f", "cat a | sort > b",
+    # uniq with a second file (its output)
+    "uniq a b", "uniq -c a b", "uniq -- -a -b", "uniq a -", "cat a | uniq - out", "uniq -f 1 a",
+    # `$` or backtick that bash would expand
+    'grep "$(id)" f', 'grep "$x" f', 'cat "$HOME/x"', "echo ${x}", 'echo "`id`"', "echo $'\\x41'", 'echo $"x"',
+    "echo $x", "echo $(id)", "echo `id`", "cat $HOME/x", 'grep "^$x" f', 'grep "$ " f', 'grep "^$ f',
+    "echo \\' $(id) \\'", "echo \\'$x", 'grep "a\\"$(id)" f', "grep \"'$x'\" f", "grep 'a'\"$x\" f",
+    "grep 'a'$x f", 'echo \\$x', 'echo "\\$x"', 'echo "\\`id\\`"', "grep '$x' f; echo $y", 'echo "$"$x',
+    # line breaks stay refused anywhere, even inside quotes
+    "ls\nrm x", "ls\rrm x", "grep 'a\nb' f", 'grep "a\rb" f',
+    # what review 0.207.0 and 0.267.0 refused before
+    "rm -rf /", "cat a > b", "python -c 'print(1)'", "find . -delete", "git push", "curl https://x",
+    "rg --pre ./x.sh foo", "sort -o /etc/x a", "uniq a /root/.bashrc", "date -s 2030", "git diff --output=/tmp/x",
+    "cat a; rm b", "cat a >> b", "echo hi | tee out", "sed -i s/a/b/ f", "sed 's/a/b/w out' f", "echo $(rm x)",
+    "ls &", "(rm x)", "tree -o out",
+]
+wrong = [c for c in READ_ONLY if not team_gate.bash_readonly(c)]
+check("2122: sort, uniq and a quoted `$` in a read-only command no longer stop the step", not wrong, wrong)
+wrong = [c for c in OUTSIDE if team_gate.bash_readonly(c)]
+check("2122: every command that writes, runs or expands is still an outside action", not wrong, wrong)
+check("2122: the gate classifies the issue's commands as free for Bash, still outside for PowerShell",
+      all(team_gate.classify_native("Bash", {"command": c}, []) == "free" for c in READ_ONLY[:2])
+      and all(team_gate.classify_native("PowerShell", {"command": c}, []) == "outside" for c in READ_ONLY[:2]))
+check("2122: sort and uniq themselves are not on the free list (only their reading forms pass)",
+      "sort" not in team_gate.BASH_READ and "uniq" not in team_gate.BASH_READ)
+
 print()
 if fails:
     print(f"FAIL - {len(fails)} check(s)")
