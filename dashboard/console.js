@@ -4593,7 +4593,7 @@
     };
     refreshClaudeCard(el);   // nạp trạng thái đăng nhập Claude Code (bất đồng bộ)
     hoiModelConNo(el, provList);   // thẻ "0 model" của provider đã kết nối: hỏi danh sách thật
-    loadCliUpdates(el, true);   // 2026-12-08: newer Claude Code / Codex on npm? The server updates them if the switch is on
+    JavisNapCham.goi("models", () => JavisCliUpdates.load(el, true, () => { _daHoiModel.delete("openai-oauth"); renderModelsCloudTab(el); }));
   }
 
   // Provider nào ĐÃ kết nối mà thẻ vẫn hiện "0 model" thì đi hỏi danh sách thật ngay tại đây.
@@ -5519,27 +5519,21 @@
     box("gate");
   }
 
-  // Dòng "Claude Code bản nào + nút Cập nhật". Danh sách model của gói Claude đọc từ chính
-  // binary `claude`, nên CLI cũ là model mới (Sonnet 5.5) không hiện - Claude Code không tự
-  // cập nhật khi chỉ được Javis gọi chạy ngầm. Server tự chạy `claude update` mỗi ngày; nút
-  // này là để khỏi phải chờ.
+  // Version, daily-update switch, Update button: an old `claude` lists no new models (claude_update.py).
   function veCapNhatClaude(el, d) {
     const box = el.querySelector("#cliUpd");
     if (!box) return;
-    _ccStatus = d;   // drawn again when /cli/updates answers (newer version, an update running)
-    // No CLI on this machine: a version line and an update button would describe a program
-    // that is not there (the record of the last update outlives an uninstall).
+    el._ccDraw = () => veCapNhatClaude(el, d);
+    // No CLI here: nothing to version or update (the last update's record outlives an uninstall).
     box.style.display = d.cli_missing ? "none" : "";
     if (d.cli_missing) { box.innerHTML = ""; return; }
     // Docker: the explanation folds into (i) next to the product name (0.214.0).
     if (d.cap_nhat_docker) { box.innerHTML = `<div>Claude Code${infoBtn()}</div>${infoBody(esc(t("models.cc_upd_docker")))}`; return; }
     const cn = d.cap_nhat || {};
-    // Daily auto-update switch (customer report 0.270, code 18). The env var
-    // JAVIS_CLAUDE_AUTO_UPDATE=0 forces it off on the server, so the switch then shows off and locked.
+    // JAVIS_CLAUDE_AUTO_UPDATE=0 on the server: the switch shows off and locked.
     const envOff = !!d.auto_update_env_off, autoOn = d.auto_update !== false && !envOff;
-    const up = (_cliUpd && _cliUpd.claude) || {};
     const parts = [];
-    const ver = up.installed || cn.sau;
+    const ver = ((el._cliUpd || {}).claude || {}).installed || cn.sau;
     if (ver) parts.push(t("models.cc_upd_ver", { v: ver }));
     if (cn.ts) parts.push(t("models.cc_upd_last", { luc: new Date(cn.ts * 1000).toLocaleString(LOC(), { dateStyle: "short", timeStyle: "short" }) }));
     // The Claude Agent SDK package follows the same switch (server/sdk_update.py). The running server keeps the
@@ -5549,7 +5543,6 @@
     if (sdkRun) parts.push(t("models.cc_sdk_ver", { v: sdkRun }));
     const sdkWait = sdk.restart_needed && sdk.installed ? `<div>${esc(t("models.cc_sdk_restart", { v: sdk.installed }))}</div>` : "";
     box.innerHTML = `${parts.length ? `<div>${esc(parts.join(" · "))}</div>` : ""}${sdkWait}
-      ${cliUpdNews(up, cn.ly_do === "page_open" || cn.ly_do === "tu_dong" ? { from: cn.truoc, to: cn.sau, changed: cn.doi, ts: cn.ts } : null)}
       <div class="cc-auto-row" style="display:flex;align-items:center;gap:10px;margin-top:8px;font-size:16px">
         <label for="cliAutoUpd" style="flex:1;cursor:pointer">${esc(t("models.cc_auto_label"))}${infoBtn()}</label>
         <label class="toggle"><input type="checkbox" id="cliAutoUpd"${autoOn ? " checked" : ""}${envOff ? " disabled" : ""}><span></span></label>
@@ -5557,9 +5550,10 @@
       ${infoBody(esc(t("models.cc_auto_info")))}
       ${envOff ? `<div>${esc(t("models.cc_auto_env_off"))}</div>` : ""}
       <div class="prov-action">
-        ${cliUpdButton("cliUpdBtn", up, "models.cc_upd_btn")}
+        <button class="gcard-btn ghost" id="cliUpdBtn">${esc(t("models.cc_upd_btn"))}</button>
       </div>
       <div id="cliUpdMsg" class="prov-msg"></div>`;
+    if (globalThis.JavisCliUpdates) JavisCliUpdates.claude(el, box, cn);
     const btn = box.querySelector("#cliUpdBtn"), msg = box.querySelector("#cliUpdMsg");
     const sw = box.querySelector("#cliAutoUpd");
     if (sw) sw.onchange = async () => {
@@ -5590,114 +5584,6 @@
       const moi = (r.model_moi || []).join(", ");
       msg.innerHTML = CHECK_ICON + " " + esc(t("models.cc_upd_done", { truoc: r.truoc || "?", sau: r.sau })
         + (moi ? " " + t("models.cc_upd_new", { ds: moi }) : "") + sdkNote);
-      if (_cliUpd && _cliUpd.claude) { _cliUpd.claude.installed = r.sau; _cliUpd.claude.newer = false; }
-    };
-  }
-
-  // ---- Newer Claude Code / Codex on npm (2026-12-08) ----
-  // The Models page asks GET /cli/updates each time it opens. With a CLI's switch on and a newer version out, the
-  // server starts the update itself and answers `running`; the page then asks again every few seconds and draws the
-  // cards anew when it is done, so the new models show without a reload. Off, the card says the version is out and
-  // its update button becomes the main one.
-  let _cliUpd = null, _ccStatus = null, _cliUpdTimer = 0;
-  const CLI_NEWS_S = 10 * 60;   // an automatic update's result stays on the card this long
-
-  async function loadCliUpdates(el, auto) {
-    clearTimeout(_cliUpdTimer);
-    let r;
-    try { r = await (await fetch("/cli/updates" + (auto ? "?auto=1" : ""))).json(); }
-    catch (e) { return; }
-    if (!r || typeof r !== "object" || !el.isConnected) return;
-    const was = _cliUpd || {};
-    _cliUpd = r;
-    const busy = (x) => !!(x && x.running);
-    const finished = (busy(was.claude) && !busy(r.claude)) || (busy(was.codex) && !busy(r.codex));
-    if (finished) {
-      // Done: the model lists may have changed, so the whole tab is drawn again (counts, pickers, the result line).
-      _daHoiModel.delete("openai-oauth");
-      renderModelsCloudTab(el);
-      return;
-    }
-    drawCodexUpd(el);
-    if (_ccStatus) veCapNhatClaude(el, _ccStatus);
-    if (busy(r.claude) || busy(r.codex)) _cliUpdTimer = setTimeout(() => loadCliUpdates(el, false), 4000);
-  }
-
-  // The line under a CLI's version: an update running by itself, a newer version out, or what the last automatic
-  // update did (for a few minutes after it ran).
-  function cliUpdNews(up, last) {
-    if (up.running) return `<div>${esc(t("models.cli_upd_auto_running", { v: up.latest || "" }))}</div>`;
-    const recent = last && last.ts && Date.now() / 1000 - last.ts < CLI_NEWS_S;
-    if (recent && last.changed) return `<div>${CHECK_ICON} ${esc(t("models.cli_upd_auto_done", { truoc: last.from || "?", sau: last.to || "" }))}</div>`;
-    if (up.newer) return `<div class="cli-upd-new">${ic("arrow-up")} <b>${esc(t("models.cli_upd_newer", { v: up.latest }))}</b></div>`;
-    return "";
-  }
-
-  // The update button: the card's main button when a newer version is out, a quiet one otherwise.
-  function cliUpdButton(id, up, labelKey) {
-    const label = up.newer ? t("models.cli_upd_to", { v: up.latest }) : t(labelKey);
-    return `<button class="gcard-btn${up.newer ? "" : " ghost"}" id="${id}"${up.running ? " disabled" : ""}>${esc(label)}</button>`;
-  }
-
-  function drawCodexUpd(el) {
-    const box = el.querySelector("#codexUpd");
-    if (!box) return;
-    const c = (_cliUpd && _cliUpd.codex) || {};
-    if (!c.found) { box.style.display = "none"; box.innerHTML = ""; return; }
-    box.style.display = "";
-    const envOff = !!c.auto_env_off, autoOn = c.auto !== false && !envOff;
-    const last = c.last || {};
-    const recent = last.ts && Date.now() / 1000 - last.ts < CLI_NEWS_S;
-    const auto = last.reason === "page_open" || last.reason === "auto";
-    // An automatic try that failed: say so, with the one command to type, so the owner is not left waiting.
-    const failed = recent && auto && last.ok === false && !c.running
-      ? `<div>${Icons.warn(t("models.cc_upd_fail") + " " + (last.error || ""))}</div>${last.manual
-        ? `<div>${esc(t("models.cx_upd_manual"))}</div><div class="prov-cmd"><code>${esc(last.manual)}</code></div>` : ""}`
-      : "";
-    box.innerHTML = `${c.installed ? `<div>${esc(t("models.cx_upd_ver", { v: c.installed }))}</div>` : ""}
-      ${cliUpdNews(c, auto ? last : null)}${failed}
-      <div class="cc-auto-row" style="display:flex;align-items:center;gap:10px;margin-top:8px;font-size:16px">
-        <label for="codexAutoUpd" style="flex:1;cursor:pointer">${esc(t("models.cx_auto_label"))}${infoBtn()}</label>
-        <label class="toggle"><input type="checkbox" id="codexAutoUpd"${autoOn ? " checked" : ""}${envOff ? " disabled" : ""}><span></span></label>
-      </div>
-      ${infoBody(esc(t("models.cx_auto_info")))}
-      ${envOff ? `<div>${esc(t("models.cx_auto_env_off"))}</div>` : ""}
-      <div class="prov-action">${cliUpdButton("codexUpdBtn", c, "models.cx_upd_btn")}</div>
-      <div id="codexUpdMsg" class="prov-msg"></div>`;
-    const btn = box.querySelector("#codexUpdBtn"), msg = box.querySelector("#codexUpdMsg");
-    const sw = box.querySelector("#codexAutoUpd");
-    if (sw) sw.onchange = async () => {
-      const want = !!sw.checked;
-      sw.disabled = true;
-      const r = await saveSetting("model", { codex_auto_update: want });
-      sw.disabled = false;
-      if (!r || r.ok === false) {
-        sw.checked = !want;
-        msg.innerHTML = Icons.warn(t("models.cc_auto_save_fail"));
-        return;
-      }
-      c.auto = want;
-      msg.textContent = t(want ? "models.cc_auto_on_done" : "models.cc_auto_off_done");
-    };
-    btn.onclick = async () => {
-      btn.disabled = true;
-      msg.textContent = t("models.cc_upd_running");
-      let r;
-      try { r = await (await fetch("/codex/update", { method: "POST" })).json(); }
-      catch (e) { btn.disabled = false; msg.textContent = t("common.net_err"); return; }
-      btn.disabled = false;
-      if (!r.ok) {
-        msg.innerHTML = Icons.warn(t("models.cc_upd_fail") + " " + (r.error || ""))
-          + (r.manual ? `<div>${esc(t("models.cx_upd_manual"))}</div><div class="prov-cmd"><code>${esc(r.manual)}</code></div>` : "");
-        return;
-      }
-      if (!r.changed && !r.models) { msg.textContent = t("models.cc_upd_same", { v: r.to || "" }); return; }
-      const moi = (r.new_models || []).join(", ");
-      msg.innerHTML = CHECK_ICON + " " + esc((r.changed ? t("models.cc_upd_done", { truoc: r.from || "?", sau: r.to }) : t("models.cc_upd_same", { v: r.to || "" }))
-        + (moi ? " " + t("models.cc_upd_new", { ds: moi }) : ""));
-      c.installed = r.to; c.newer = false;
-      // The model list was read again on the server: draw the card anew so "0 model" becomes the real count.
-      setTimeout(() => { if (el.isConnected) { _daHoiModel.delete("openai-oauth"); renderModelsCloudTab(el); } }, 2500);
     };
   }
 

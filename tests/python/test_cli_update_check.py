@@ -204,10 +204,15 @@ check("GET /cli/updates exists", '@app.get("/cli/updates")' in main_src)
 check("POST /codex/update exists", '@app.post("/codex/update")' in main_src)
 check("the Codex switch is saved by POST /settings", "codex_update.SETTING_KEY in patch" in main_src)
 js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+cu = (ROOT / "dashboard" / "cli-updates.js").read_text(encoding="utf-8")
+html = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
 check("the ChatGPT card has the Codex update box", 'id="codexUpd"' in js)
 check("CANARY: opening the Models page looks for new versions (auto=1)",
-      "loadCliUpdates(el, true)" in js and '"/cli/updates" + (auto ? "?auto=1" : "")' in js)
-check("the update button posts /codex/update", 'fetch("/codex/update"' in js)
+      "JavisCliUpdates.load(el, true" in js and '"/cli/updates" + (auto ? "?auto=1" : "")' in cu)
+check("the update button posts /codex/update", 'fetch("/codex/update"' in cu)
+check("cli-updates.js loads with the lazy group models, not at start-up",
+      '"/static/cli-updates.js?v=' in html and '<script src="/static/cli-updates.js' not in html
+      and html.index('"models": [') < html.index('"/static/cli-updates.js'))
 for lang in ("vi", "en"):
     d = json.loads((ROOT / "dashboard" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
     for key in ("models.cli_upd_newer", "models.cli_upd_to", "models.cli_upd_auto_running", "models.cli_upd_auto_done",
