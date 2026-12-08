@@ -57,10 +57,17 @@ NATIVE_DECLARABLE = NATIVE_WRITE | SHELL_TOOLS | frozenset({"WebFetch"})
 LABEL_COMMAND_MAX = 160
 # Shell programs that only read. Narrower than run_command's `auto` list on purpose: python, node, npm and make run any
 # code, which can reach the network, so in a gated team they are outside actions.
-# Review 0.207.0: rg (--pre runs a program), sort/uniq/tree (write an output file), date (-s), file (-C) are out.
+# Review 0.207.0: rg (--pre runs a program), tree (writes an output file), date (-s), file (-C) are out.
 # 0.267.0: cd, echo and nl only move around or print; sed only with a print-only script (sed_readonly).
+# Issue 2122: sort and uniq only in their reading forms (sort_readonly, uniq_readonly).
 BASH_READ = frozenset({"ls", "cat", "head", "tail", "wc", "find", "grep", "stat", "du", "diff", "pwd", "which",
                        "basename", "dirname", "realpath", "cut", "jq", "cd", "echo", "nl"})
+# sort long options that write a file or run a program. GNU accepts any unique prefix (`--out=x`), so a prefix counts.
+_SORT_BAD_LONG = ("--output", "--compress-program", "--temporary-directory")
+# sort short options that do the same: -o FILE, -T DIR (also inside a cluster such as -uo).
+_SORT_BAD_SHORT = frozenset("oT")
+# Programs that stay read-only whatever file names a glob turns into options. sed, find, git, sort and uniq are not.
+_GLOB_SAFE = BASH_READ - {"find"}
 _GIT_READ = frozenset({"status", "diff", "log", "show", "ls-files", "rev-parse", "describe", "blame", "shortlog"})
 # git flags that write a file or run a configured program
 _GIT_BAD = ("--output", "--ext-diff", "--textconv", "-o")
@@ -79,7 +86,8 @@ _SHELL_CHARS = set(">|&;<`$\n")
 # inside quotes, counted as an outside action. Commands are now split on these separators outside quotes and each part
 # is checked on its own. Anything else that is not a word (>, <, &, parentheses) still means outside.
 _CHAIN = frozenset({";", "&&", "||", "|"})
-_UNSAFE_ANYWHERE = set("`$\n\r")
+# Issue 2122: a line break is refused anywhere; `$` and backticks only where the shell would expand them (_expands).
+_LINE_BREAKS = set("\n\r")
 # Output thrown away is still read-only: `2>/dev/null`, `>/dev/null`, `2>&1`.
 _DISCARD = re.compile(r"(?:(?<=\s)|^)(?:[12]?>\s*/dev/null|2>&1)(?=\s|$|;|&|\|)")
 # sed that only prints: `-n 78,95p`, `-n 5p`, `-n '/x/p'`. Anything else (-i, w, e, s///w) can write or run.
@@ -227,10 +235,77 @@ def sed_readonly(args: list) -> bool:
     return bool(script) and not expect and all(_SED_PRINT.match(x.strip()) for x in script)
 
 
+def sort_readonly(args: list) -> bool:
+    """sort without an output file, a temporary folder or a compress program. args: the words after `sort`."""
+    for a in args:
+        if a.startswith("--"):
+            name = a.split("=", 1)[0]
+            if len(name) > 2 and any(bad.startswith(name) for bad in _SORT_BAD_LONG):
+                return False
+        elif a.startswith("-") and _SORT_BAD_SHORT & set(a[1:]):
+            return False            # -o, -T, -uo, -oFILE; also -to (separator 'o'): stricter than needed
+        elif a[:1] == "/" and "/" not in a[1:] and a[1:2].lower() in ("o", "t"):
+            return False            # Windows sort.exe /O[UTPUT] and /T[EMPORARY], should a shell reach it first
+    return True
+
+
+def uniq_readonly(args: list) -> bool:
+    """uniq with at most one file: a second one is its output file. args: the words after `uniq`."""
+    files, only_files = 0, False
+    for a in args:
+        if only_files or a == "-" or not a.startswith("-"):
+            files += 1              # a number after -f/-s/-w counts too: stricter than needed
+        elif a == "--":
+            only_files = True
+    return files <= 1
+
+
+def _scan(cmd: str):
+    """Read cmd the way bash quotes it. Return (expands, globs): expands is True for a backtick, a `$` outside single
+    quotes or an unquoted `{` (brace expansion turns one word into options such as `{-o,x}`); globs is True for an
+    unquoted `*`, `?` or `[`. The one `$` accepted outside single quotes is a `$` right before the closing double quote
+    (`grep "^$" f`), which bash keeps as is. A backslash outside single quotes escapes the next character, so `\\'`
+    does not open single quotes (shlex drops quotes, and bash, not shlex, runs the command)."""
+    quote, i, n, globs = "", 0, len(cmd), False
+    while i < n:
+        ch = cmd[i]
+        if quote == "'":
+            if ch == "'":
+                quote = ""
+        elif ch == "\\":
+            i += 1
+            if i < n and cmd[i] in "$`":
+                return True, globs  # an escaped `$` is literal in bash; refused anyway to keep this simple
+        elif ch == "`":
+            return True, globs
+        elif ch == "$":
+            if not (quote == '"' and cmd[i + 1:i + 2] == '"'):
+                return True, globs
+        elif ch == '"':
+            quote = "" if quote else '"'
+        elif not quote:
+            if ch == "'":
+                quote = "'"
+            elif ch == "{":
+                return True, globs
+            elif ch in "*?[":
+                globs = True
+        i += 1
+    return False, globs
+
+
+def _expands(cmd: str) -> bool:
+    return _scan(cmd)[0]
+
+
 def _one_readonly(argv: list) -> bool:
     prog = os.path.basename(argv[0]).lower()
     if prog == "sed":
         return sed_readonly(argv[1:])
+    if prog == "sort":
+        return sort_readonly(argv[1:])
+    if prog == "uniq":
+        return uniq_readonly(argv[1:])
     if prog not in BASH_READ and prog != "git":
         return False
     if prog == "git":
@@ -243,12 +318,16 @@ def _one_readonly(argv: list) -> bool:
 
 def bash_readonly(command: str) -> bool:
     cmd = str(command or "").strip()
-    if not cmd or any(ch in _UNSAFE_ANYWHERE for ch in cmd):
+    if not cmd or any(ch in _LINE_BREAKS for ch in cmd):
+        return False
+    expands, globs = _scan(cmd)
+    if expands:
         return False
     cmd = _DISCARD.sub(" ", cmd)
     try:
         lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
         lex.whitespace_split = True
+        lex.commenters = ""         # `cat x# ; touch y`: bash runs the part shlex would drop as a comment
         words = list(lex)
     except ValueError:
         return False
@@ -262,6 +341,8 @@ def bash_readonly(command: str) -> bool:
         else:
             cur.append(w)
     parts.append(cur)
+    if globs and not all(p and os.path.basename(p[0]).lower() in _GLOB_SAFE for p in parts):
+        return False                # a file named `-i`, `-delete` or `--output=x` would become an option
     return all(p and _one_readonly(p) for p in parts)
 
 

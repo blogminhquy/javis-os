@@ -83,6 +83,7 @@ def drive_update(health, restores):
                         service_mode=lambda: "nohup",
                         stop_server=lambda *a: None,
                         start_server=lambda *a: None,
+                        set_aside_runtime_state=lambda: {},   # never touch this repo's own files
                         stash_local_changes=lambda: ("b" * 40, ""),
                         restore_local_changes=lambda oid: next(restore_calls),
                         drop_update_stash=lambda oid, restored: dropped.append((oid, restored)) or True,
