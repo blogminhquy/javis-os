@@ -11,9 +11,9 @@ A dedicated bot can answer the people who write to your **WeChat Official Accoun
 | **Official Account** (this guide) | Every WeChat user who follows the account | A verified account, a public domain | Yes, the **WeChat** channel |
 | **WeChat ClawBot** (Tencent's iLink Bot API, 2026) | Only the person who scanned the QR code | A personal WeChat | Not yet. It is a personal assistant, not a customer channel |
 | **WeCom customer service** | WeChat users who open the company's link | A verified WeCom company | Not yet |
-| Personal account through unofficial tools | Anybody | Software that works around the protocol | No. Against WeChat's terms, and accounts get banned |
+| Personal account through unofficial tools | Anybody | Software that works around the protocol | Not in the core: against WeChat's terms, and accounts get banned. If you accept that risk, install the **WeChat personal** pack from the store (QR sign-in like personal Zalo, [guide in Vietnamese](https://git.javisos.com/javis-store/blob/huong-dan/wechat-ca-nhan.md)) |
 
-A chatbot is for CUSTOMERS to write to, so only the Official Account fits. Javis uses WeChat's official API (`api.weixin.qq.com`).
+A chatbot is for CUSTOMERS to write to, so among the official doors only the Official Account fits. Javis uses WeChat's official API (`api.weixin.qq.com`).
 
 | | WeChat Official Account |
 |---|---|
