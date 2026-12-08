@@ -7276,6 +7276,8 @@ async def _tu_cap_nhat_claude():
                     info = await asyncio.to_thread(cli_updates.codex_info, True)
                     if info.get("newer") and not _cli_update_running("codex"):
                         await _update_codex("auto", info.get("latest") or "")
+                    elif info.get("latest"):
+                        codex_update.mark_checked()   # nothing newer: look again tomorrow, not every hour
             except Exception as e:  # noqa: BLE001
                 print(f"[codex update] daily pass failed: {type(e).__name__}: {e}", file=sys.stderr)
             try:

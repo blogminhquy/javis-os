@@ -85,9 +85,18 @@ def _write_state(d: dict) -> None:
 
 
 def due(now: float | None = None) -> bool:
-    """A day since the last attempt (a failed one counts too, so a broken machine is not hammered)."""
+    """A day since the last attempt or the last daily look that found nothing newer (a failed attempt counts too, so
+    a broken machine is not hammered)."""
     now = time.time() if now is None else now
-    return (now - float(read_state().get("ts") or 0)) >= PERIOD_S
+    st = read_state()
+    return (now - max(float(st.get("ts") or 0), float(st.get("checked_ts") or 0))) >= PERIOD_S
+
+
+def mark_checked(now: float | None = None) -> None:
+    """The daily pass looked and npm had nothing newer: remember it, so the next look is a day later, not an hour."""
+    st = read_state()
+    st["checked_ts"] = time.time() if now is None else now
+    _write_state(st)
 
 
 def installed_version(cli: str | None = None) -> str:
@@ -121,12 +130,14 @@ def manual_command(cli: str | None = None) -> str:
 
 def _npm_command() -> list | None:
     """How to start npm. Windows runs npm-cli.js through node rather than npm.cmd (no cmd.exe in between)."""
-    npm = shutil.which("npm")
+    # claude_cli.tim_binary also looks in Node's usual folders: on Windows a Javis started before Node was installed
+    # (the setup wizard installs Node, then starts Javis) keeps a PATH without it.
+    npm = claude_cli.tim_binary("npm")
     if not npm:
         return None
     if os.name != "nt":
         return [npm]
-    node = shutil.which("node")
+    node = claude_cli.tim_binary("node")
     if node:
         cli = Path(node).parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
         if cli.is_file():
@@ -158,6 +169,12 @@ def _run(cmd: list) -> tuple:
 def _no_permission(out: str) -> bool:
     low = (out or "").lower()
     return any(x in low for x in ("eacces", "eperm", "permission denied", "access is denied"))
+
+
+def _busy(out: str) -> bool:
+    """Windows: the Codex files are in use (a chat turn or a voice call runs Codex right now), npm cannot replace them."""
+    low = (out or "").lower()
+    return any(x in low for x in ("ebusy", "resource busy or locked", "being used by another process"))
 
 
 def _short_error(out: str) -> str:
@@ -212,6 +229,13 @@ def update(reason: str = "manual", target: str = "") -> dict:
     if rc != 0:
         res["error"] = why or _short_error(out)
         res["manual"] = manual_command(cli)
+        if _busy(out):
+            res["error"] = localefmt.chu(
+                "Codex đang chạy (một lượt chat hoặc cuộc gọi) nên chưa thay được. Javis sẽ thử lại sau, hoặc bấm "
+                "Cập nhật khi Codex rảnh.",
+                "Codex is running right now (a chat turn or a call), so it cannot be replaced yet. Javis tries again "
+                "later, or press Update once Codex is idle.")
+            res["for_latest"] = ""   # in use is not a lasting failure: the page-open check may try this version again
     elif target and not res["changed"] and claude_update.older_than(after, target):
         # The install worked but the Codex Javis runs is still the old one: another copy comes first on this machine.
         res["ok"] = False

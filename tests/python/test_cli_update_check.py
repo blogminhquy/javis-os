@@ -135,6 +135,17 @@ try:
     check("installed but Javis still runs the old copy = said plainly, not 'done'",
           not res.get("ok") and "0.153.4" in res.get("error", ""), res)
 
+    fake = _Fake("0.153.4", "0.174.0", [(1, "npm error code EBUSY\nnpm error resource busy or locked, rename "
+                                            "'C:\\Users\\x\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex'")])
+    codex_update._run, claude_cli._codex_version = fake.run, fake.version
+    res = codex_update.update("page_open", "0.174.0")
+    check("Windows: Codex in use (a chat turn) = a plain sentence, not npm's EBUSY line",
+          not res.get("ok") and "EBUSY" not in res.get("error", "") and res.get("error"), res)
+    check("in use is not a lasting failure: the page-open check may try that version again",
+          not res.get("for_latest") and cli_updates.auto_due(
+              {"auto": True, "can_update": True, "newer": True, "latest": "0.174.0"},
+              codex_update.read_state(), time.time() + cli_updates.RECENT_TRY_S + 1))
+
     claude_cli.find_codex_cli = lambda: "/opt/homebrew/Cellar/codex/0.150.0/bin/codex"
     codex_update.shutil.which = lambda name, *a, **k: "/opt/homebrew/bin/brew" if name == "brew" else None
     fake = _Fake("0.150.0", "0.174.0", [(0, "upgraded")])
@@ -145,6 +156,25 @@ try:
 finally:
     (codex_update._run, claude_cli._codex_version, claude_cli.find_codex_cli, deploy_info.deploy_mode,
      codex_update._npm_command, codex_update.shutil.which, _) = orig
+
+# ---- the daily pass: a look that finds nothing newer waits a day, not an hour ----
+st_path = codex_update._state_path()
+st_path.unlink(missing_ok=True)
+check("never looked = due", codex_update.due())
+codex_update.mark_checked(now=50000.0)
+check("looked, nothing newer = not due an hour later", not codex_update.due(now=50000.0 + 3600))
+check("due again a day later", codex_update.due(now=50000.0 + codex_update.PERIOD_S + 1))
+main_src0 = (SERVER / "main.py").read_text(encoding="utf-8")
+check("CANARY: the daily loop updates Codex too", '_update_codex("auto"' in main_src0
+      and "codex_update.mark_checked()" in main_src0)
+
+# ---- npm is found in Node's usual folders, not only on PATH (Windows exe install) ----
+orig_tb = claude_cli.tim_binary
+try:
+    claude_cli.tim_binary = lambda name: {"npm": "/opt/node/bin/npm"}.get(name)
+    check("npm found through claude_cli.tim_binary", os.name == "nt" or codex_update._npm_command() == ["/opt/node/bin/npm"])
+finally:
+    claude_cli.tim_binary = orig_tb
 
 # ---- the switch ----
 check("switch missing = on", codex_update.setting_on({"model": {}}))
