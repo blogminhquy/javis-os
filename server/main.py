@@ -9789,7 +9789,7 @@ async def _fetch_provider_models(provider, m):
     if provider == "antigravity-cli":
         # `agy models` là NGUỒN CHÂN LÝ, không có bảng chép tay nào để rơi về - chạy ở worker
         # vì nó đẻ tiến trình con và có thể mất vài giây.
-        return await asyncio.to_thread(antigravity_cli.list_models)
+        return await asyncio.to_thread(_agy_models, m)
     if provider == "anthropic-cli":
         # HAI nguồn, thử theo thứ tự đầy đủ dần:
         #   1. `anthropic_api_key` nếu máy có - /v1/models là danh sách CHÍNH THỨC.
@@ -9809,6 +9809,12 @@ async def _fetch_provider_models(provider, m):
         # release ships, so a new model reaches a machine whose CLI has not updated yet (Fable 5.2, 2026-11-10).
         return claude_cli.merge_models(ids, (_provider_def(provider) or {}).get("default_models"))
     return None
+
+
+def _agy_models(m: dict):
+    """`agy models` of the Antigravity account a run uses now, not always account 1 (#2193). Blocking."""
+    env = plan_accounts.run_env(m, "antigravity-cli")[1]
+    return antigravity_cli.list_models(env) if env else antigravity_cli.list_models()
 
 
 def _gop_giu_thu_tu(*ds):
@@ -9934,9 +9940,9 @@ async def provider_models_index(provider: str, refresh: bool = False) -> dict:
     fallback = _gop_giu_thu_tu(d.get("default_models", []),
                                cat.get(d.get("catalog_key", "")) or [])
     now = time.time()
-    # ChatGPT's list belongs to one plan account (2026-11-23): a list kept while another account ran is not reused
-    # once the owner switches accounts or one rests out of quota. Every other provider keeps "" here.
-    account = plan_accounts.current(m, provider) if provider == "openai-oauth" else ""
+    # ChatGPT's list belongs to one plan account (2026-11-23), Antigravity's too (#2193): a list kept while another
+    # account ran is not reused once the owner switches accounts or one rests out of quota. Others keep "" here.
+    account = plan_accounts.current(m, provider) if provider in ("openai-oauth", "antigravity-cli") else ""
     c = _PROV_MODELS_CACHE.get(provider)
     if not refresh and c and (now - c["ts"]) < 600 and c.get("ids") and c.get("account", "") == account:
         return {"models": c["ids"], "live": True, "cached": True}
@@ -21391,6 +21397,12 @@ async def _tts_edge(text: str, voice: str, rate: str) -> bytes:
     return bytes(buf)
 
 
+# Pauses before Edge TTS retries 2 and 3 (#2196). Only a request that failed fast (a dropped connection) is
+# retried: one that hung for _TTS_EDGE_RETRY_FAST_S or more is not, so a dead Edge never triples the wait.
+_TTS_EDGE_RETRY_DELAYS = (0.3, 0.8)
+_TTS_EDGE_RETRY_FAST_S = 5.0
+
+
 async def _tts_edge_stream(text: str, voice: str, rate: str):
     """Edge TTS STREAMING: trả (khúc đầu, generator các khúc sau).
 
@@ -21401,15 +21413,31 @@ async def _tts_edge_stream(text: str, voice: str, rate: str):
     trước khi trả response, lỗi thì nổ ở đây, còn các khúc sau mới stream.
     """
     import edge_tts   # lazy - xem ghi chú ở đầu file
-    communicate = edge_tts.Communicate(text, voice, rate=rate)
-    it = communicate.stream()
-    first = b""
-    async for chunk in it:
-        if chunk["type"] == "audio" and chunk["data"]:
-            first = chunk["data"]
+    # Edge often drops a single request (#2196): retry the SAME voice while no audio byte has
+    # arrived yet; once the first chunk is out the response is committed and streams as is.
+    attempts = len(_TTS_EDGE_RETRY_DELAYS) + 1
+    for attempt in range(1, attempts + 1):
+        first = b""
+        started = time.monotonic()
+        it = edge_tts.Communicate(text, voice, rate=rate).stream()
+        try:
+            async for chunk in it:
+                if chunk["type"] == "audio" and chunk["data"]:
+                    first = chunk["data"]
+                    break
+            if not first:
+                raise RuntimeError("Edge TTS returned no audio.")
             break
-    if not first:
-        raise RuntimeError("Edge TTS không trả audio.")
+        except Exception as e:
+            try:
+                await it.aclose()   # free the half-open Edge socket before the next try
+            except Exception:
+                pass
+            if attempt >= attempts or time.monotonic() - started >= _TTS_EDGE_RETRY_FAST_S:
+                raise
+            print(f"[TTS edge] attempt {attempt}/{attempts} failed ({type(e).__name__}), retrying",
+                  file=sys.stderr)
+            await asyncio.sleep(_TTS_EDGE_RETRY_DELAYS[attempt - 1])
 
     async def _rest():
         yield first
@@ -21619,7 +21647,7 @@ def _voice_brain_models(pid: str, cfg: dict) -> list:
     m = (cfg or {}).get("model", {}) or {}
     try:
         if pid == "antigravity":
-            return _voice_models_items(antigravity_cli.list_models() or [])
+            return _voice_models_items(_agy_models(m) or [])
         if pid == "codex":
             return _voice_models_items((m.get("catalog", {}) or {}).get("openai-oauth") or [])
         if pid == "claude":
@@ -21657,7 +21685,7 @@ async def voice_options(brains: int = 1):
                 g = []
             return c, g
         # Luồng phụ: `agy models` có thể mất tới 30 giây, chạy trên loop là cả app đứng theo.
-        r_agy, r_cli = await asyncio.gather(asyncio.to_thread(antigravity_cli.list_models),
+        r_agy, r_cli = await asyncio.gather(asyncio.to_thread(_agy_models, m),
                                             asyncio.to_thread(_cli_models), return_exceptions=True)
         agy_models = None if isinstance(r_agy, BaseException) else r_agy
         if not isinstance(r_cli, BaseException):

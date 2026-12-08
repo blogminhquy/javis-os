@@ -406,17 +406,16 @@
       });
     }
 
-    // One recognizer run. Browsers end a continuous run on their own (silence, about a minute on Chrome, sooner on
-    // Safari); while the owner has not pressed stop, a new run starts and keeps the words heard so far.
+    // One recognizer run. Browsers end a run on their own (silence, about a minute); until stop, a new run starts
+    // and keeps the words heard so far.
     function runRecognizer(SR, kept, restarts) {
       var r = new SR();
       rec = r;
       r.lang = langTag();
-      // iOS cannot run a continuous session: it turns into an endless "recording" that never yields text (voice.js
-      // learned this in 0.59.x). One utterance per run there; onend below starts the next one.
+      // iOS cannot run a continuous session (an endless "recording", no text; 0.59.x): one utterance per run there.
       r.continuous = !isIOS();
       r.interimResults = true;
-      var fatal = false, android = isAndroid(), startedAt = Date.now(), interrupted = false;
+      var fatal = false, android = isAndroid(), startedAt = Date.now(), interrupted = false, quiet = false;
       r.onresult = function (e) {
         if (cancelled || rec !== r) return;
         if (debugOn()) {
@@ -439,11 +438,15 @@
         if (pageHidden() && !(e && e.error === "service-not-allowed")) { interrupted = true; return; }
         if (e && e.error === "service-not-allowed") { fatal = true; err("service"); }
         else if (e && e.error === "not-allowed") { fatal = true; err("denied"); }
-        else if (e && e.error !== "no-speech" && e.error !== "aborted") { fatal = true; err("failed"); }
+        else if (e && e.error !== "no-speech" && e.error !== "aborted") {
+          // A live recorder hears it all: record on, no live text (#2127).
+          fatal = true; quiet = !!(planNow && planNow.record && media); if (!quiet) err("failed");
+        }
       };
       r.onend = function () {
         if (rec !== r) return;
         rec = null;
+        if (quiet && on && !cancelled) return;
         if (on && !cancelled && !fatal) {
           // Cut off in the background, or ended at once: wait for the page to come back instead of looping.
           if (pageHidden() && (interrupted || Date.now() - startedAt < 1000)) { parked = true; return; }

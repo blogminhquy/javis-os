@@ -1011,7 +1011,7 @@ async def merge_now(row: Dict[str, Any], pr: Dict[str, Any], by_person: bool = F
     lock = _MERGE_LOCKS.setdefault(fn.lower(), asyncio.Lock())
     async with lock:
         # A person pressing Merge again after a failure is a new decision; the automatic attempt happens once per head.
-        key = f"merge:{fn}:{head}" + (f":person:{time.time():.0f}" if by_person else "")
+        key = f"merge:{fn}:{head}" + (f":person:{time.time_ns()}" if by_person else "")
         if not st().mark_step(key):
             return st().get(sid, fn) or row
         gh = github_repos.client()
@@ -1025,6 +1025,13 @@ async def merge_now(row: Dict[str, Any], pr: Dict[str, Any], by_person: bool = F
             return st().get(sid, fn) or row
         if fresh.get("mergeable") is False:
             return await _conflict(row)
+        if by_person and fresh.get("draft") and row.get("pr_node_id"):
+            # Javis opens drafts and marks them ready only on green CI (on_green). Without CI, a person's Merge on
+            # this same head is that go-ahead; otherwise GitHub refuses the merge of a draft.
+            try:
+                await asyncio.to_thread(gh.mark_ready, fn, row["pr_node_id"])
+            except (GitHubError, github_repos.RepoError):
+                pass
         rec = github_repos.find(row.get("brain") or "", fn) or {}
         last_err = ""
         for method in rec.get("merge_methods") or ["squash", "merge", "rebase"]:
@@ -1573,15 +1580,18 @@ async def review_fix(sid: str, full_name: str) -> Dict[str, Any]:
 
 
 async def review_skip(sid: str, full_name: str, merge: bool = True) -> Dict[str, Any]:
-    """"Skip and merge": the findings stop holding the PR, and it merges now when CI is green."""
+    """"Skip and merge": the findings stop holding the PR, and it merges now when CI is green.
+
+    "merge_failed" counts too: a person asking again after a refused merge (a draft since marked ready) is a new
+    decision. merge_now reads the PR again first, so a moved head goes back to CI instead of merging."""
     row = _review_row(sid, full_name)
     gate = dict(row.get("gate") or {})
     if gate.get("review_open"):
         gate["review_dismissed"] = gate.pop("review_open")
         row = st().update(sid, full_name, gate=gate)
-    await _say(sid, _c(f"**{full_name}**: đã bỏ qua các phát hiện của review chéo theo lựa chọn của bạn.",
-                       f"**{full_name}**: the cross-review findings were skipped, as you chose."), True)
-    if merge and row.get("integ") == "ready" and row.get("ci") in ("green", "no_ci"):
+        await _say(sid, _c(f"**{full_name}**: đã bỏ qua các phát hiện của review chéo theo lựa chọn của bạn.",
+                           f"**{full_name}**: the cross-review findings were skipped, as you chose."), True)
+    if merge and row.get("integ") in ("ready", "merge_failed") and row.get("ci") in ("green", "no_ci"):
         return await merge_by_person(sid, full_name)
     return {"row": _row_view(row)}
 

@@ -794,6 +794,20 @@ def _note_plan_limit(e, error) -> None:
         print(f"[aux router] plan limit: {type(exc).__name__}: {exc}", file=sys.stderr)
 
 
+def _stated_reset(error) -> float:
+    """Epoch the provider says its quota resets at ("Resets in 111h48m", "resets 1am"), 0 when it does not say."""
+    try:
+        import limit_learner
+        text = str(error or "")
+        hit = limit_learner.parse_subscription_limit(text)
+        if hit is not None and hit.reset_epoch:
+            return float(hit.reset_epoch)
+        secs = limit_learner._reset_seconds(text)
+        return time.time() + secs if secs > 0 else 0.0
+    except Exception:  # noqa: BLE001 - an unread reset time only shortens the rest
+        return 0.0
+
+
 def _resting(e, now: float) -> float:
     """Monotonic time a resting link wakes, 0 when it is not resting."""
     key = _cool_key(e)
@@ -900,8 +914,14 @@ class _FallbackChain:
                 return
             if isinstance(acc, str) and acc:
                 # Plan engines (Codex, Grok, Claude) carry `account_provider`; API engines carry `provider` (0.353.0).
-                model_routing.mark_rest(getattr(e, "account_provider", None) or getattr(e, "provider", ""), acc,
-                                        seconds=secs)
+                prov = getattr(e, "account_provider", None) or getattr(e, "provider", "")
+                # A plan account that says when it resets ("Resets in 111h48m") rests until then, kept over a restart
+                # as chat does, so later jobs start on the next account instead of retrying it every 5 minutes (#2100).
+                until = _stated_reset(error) if isinstance(plan, str) and plan else 0.0
+                if until:
+                    model_routing.mark_rest(prov, acc, until=until, persist=True)
+                else:
+                    model_routing.mark_rest(prov, acc, seconds=secs)
 
     async def query(self, prompt: str):
         fail = "chuỗi engine việc nền rỗng"
@@ -1338,8 +1358,8 @@ def _plan_accounts_for(prov: str, settings) -> list:
             import claude_auth
             if claude_auth.che_do(s) == claude_auth.API_KEY:
                 return []                   # Claude on an API key: no plan account to rotate
-        if not plan_accounts.has_extra(m, prov):
-            return []
+        if not plan_accounts.supported(prov) or not plan_accounts.has_extra(m, prov):
+            return []               # Antigravity off Linux: one login per machine, nothing to rotate
         # None usable: the first switched-on account still runs (and reports its quota), never one switched off.
         fb = plan_accounts.fallback(m, prov)
         return plan_accounts.usable(m, prov) or ([fb] if fb else [])
@@ -1394,7 +1414,10 @@ def _links_for_step(step: dict, cli, mode, tag, codex_profile, settings, claude_
             return _apply_link_effort(_per_account(GROK_CLI, _build_grok(sp, cli, mode, tag), settings,
                                                    lambda: _build_grok(sp, cli, mode, tag)), prov, level)
         if prov == ANTIGRAVITY:
-            return _apply_link_effort([_build_antigravity(sp, cli, mode, tag)], prov, level)
+            # Each extra Google account runs with its own HOME (plan_accounts.use sets agy_home); off Linux the card
+            # holds no extra account, so this stays one link on the machine's login (#2100).
+            return _apply_link_effort(_per_account(ANTIGRAVITY, _build_antigravity(sp, cli, mode, tag), settings,
+                                                   lambda: _build_antigravity(sp, cli, mode, tag)), prov, level)
         if prov in API_PROVIDERS:
             s = settings if settings is not None else cfgmod.read_settings()
             m = s.get("model", {}) or {}

@@ -1853,7 +1853,21 @@ _WINDOW = ("đã quá 24 giờ kể từ tin cuối người này nhắn cho Pag
            "Người đó nhắn lại là mở lại cửa sổ 24 giờ",
            "more than 24 hours since this person last wrote to the Page, so Messenger no longer allows a "
            "free reply. The window reopens when they write again")
+# Meta also answers code 200 when it blocked the whole app, or cut the app off from the account that connected
+# the Page. Neither is development mode, so these are matched by subcode or Meta's message before the bare code.
+_APP_BLOCKED = ("Meta đã hạn chế hoặc chặn app này, nên mọi Page dùng app đều không nhận, không gửi được tin. "
+                "Vào Meta for Developers (developers.facebook.com), mở app, xem các cảnh báo của app và làm theo "
+                "để gỡ chặn",
+                "Meta has restricted or blocked this app, so no Page on it can receive or send messages. Open the "
+                "app in Meta for Developers (developers.facebook.com), check its alerts and follow them to lift "
+                "the block")
+_APP_USER_CUT = ("Facebook không cho app này làm thay tài khoản đã kết nối Page nữa (tài khoản đó đã gỡ app, "
+                 "hoặc không còn quyền trong app). Kết nối lại Page là dùng tiếp được",
+                 "Facebook no longer lets this app act for the account that connected the Page (that account "
+                 "removed the app or lost its role on it). Connect the Page again to keep using it")
+_ERRORS_BY_TEXT = (("api access blocked", _APP_BLOCKED), ("cannot call api for app", _APP_USER_CUT))
 _ERRORS = {
+    5258005: _APP_BLOCKED,
     1545041: _WINDOW,
     2018278: _WINDOW,
     551: ("người này hiện không nhận được tin (đã chặn Page hoặc tài khoản không còn)",
@@ -1881,6 +1895,11 @@ _ERRORS = {
 
 
 def _explain_error(code, fallback="", subcode=None) -> str:
+    text = str(fallback or "").lower()
+    for needle, vi_en in _ERRORS_BY_TEXT:
+        if needle in text:
+            tag = f" ({code})" if code else ""
+            return localefmt.chu(vi_en[0] + tag, vi_en[1] + tag)
     for c in (subcode, code):
         try:
             ci = int(c)

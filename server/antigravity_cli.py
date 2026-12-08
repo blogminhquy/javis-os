@@ -933,8 +933,11 @@ def _tach_model(doc) -> list[str]:
 _MODELS_JSON_REFUSED: dict = {}
 
 
-def list_models() -> Optional[list]:
+def list_models(env: Optional[dict] = None) -> Optional[list]:
     """Danh sách model hỏi thẳng CLI. None = chưa cài CLI (phía trên còn biết mà nói lý do).
+
+    `env`: variables of the plan account to ask (`plan_accounts.run_env`), merged over the server's own; None or {}
+    asks account 1 (#2193: an extra account may be offered other models than account 1).
 
     Không giữ bảng model chép tay: Google đổi tên model liên tục, và chính người dùng mới là
     người biết tài khoản mình được cấp những gì. `agy models` trả đúng thứ hiện trong trình
@@ -943,6 +946,7 @@ def list_models() -> Optional[list]:
     cli = find_antigravity_cli()
     if not cli:
         return None
+    run_env = {**os.environ, **env} if env else None
     # Bản >= 1.1.12 có --output-format cho `models`; bản cũ thì chỉ in chữ. Thử JSON trước.
     # 1.5.15 dropped the flag from `models` again ("flags provided but not defined"), so every
     # refresh paid for a failing process first. A binary that refused it once is not asked again.
@@ -950,7 +954,7 @@ def list_models() -> Optional[list]:
         try:
             r = subprocess.run([cli, "models", "--output-format", "json"], capture_output=True,
                                text=True, encoding="utf-8", errors="replace", timeout=30,
-                               creationflags=_no_window(), stdin=subprocess.DEVNULL)
+                               creationflags=_no_window(), stdin=subprocess.DEVNULL, env=run_env)
             if r.returncode == 0 and (r.stdout or "").strip():
                 ds = _tach_model(json.loads(r.stdout))
                 if ds:
@@ -964,7 +968,7 @@ def list_models() -> Optional[list]:
         # phím; cắt stdin cho nó thoát nhanh thay vì ngồi đủ 30 giây.
         r = subprocess.run([cli, "models"], capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=30, creationflags=_no_window(),
-                           stdin=subprocess.DEVNULL)
+                           stdin=subprocess.DEVNULL, env=run_env)
     except Exception:
         return []
     if r.returncode != 0:

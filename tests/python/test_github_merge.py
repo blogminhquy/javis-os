@@ -194,6 +194,62 @@ w.NO_CI_GRACE_S = 180
 check("no CI: ready for a person, never merged by Javis", S().get("c5", "acme/noci")["integ"] == "ready"
       and not fake.pulls["acme/noci"][0]["merged"])
 
+# ---- #2143: a person's merge of a draft PR on a repo with no CI, and the retry after GitHub refused it ----
+def no_ci_row(chat, repo, text):
+    wt_ = setup(chat, repo)
+    r_ = push_change(chat, repo, wt_, "src/a.py", text)
+    w.NO_CI_GRACE_S = 0
+    run(w.tick())
+    w.NO_CI_GRACE_S = 180
+    return wt_, S().get(chat, repo)
+
+
+merge_puts = lambda repo, n: [c for c in fake.calls if c[0] == "PUT" and c[1] == f"/repos/{repo}/pulls/{n}/merge"]  # noqa: E731
+wt10, r = no_ci_row("c10", "acme/draft", "a = 10\n")
+pr10 = fake.pulls["acme/draft"][0]
+check("no CI: the PR stays a draft, ready for a person", r["integ"] == "ready" and r["ci"] == "no_ci" and pr10["draft"])
+out = run(w.merge_by_person("c10", "acme/draft"))
+check("a person's Merge marks the draft ready on the same head, then merges",
+      out["row"]["integ"] == "merged" and pr10["merged"] and not pr10["draft"])
+
+wt11, r = no_ci_row("c11", "acme/stuck", "a = 11\n")
+pr11 = fake.pulls["acme/stuck"][0]
+fake.ready_status = 403             # the token may not mark it ready: GitHub refuses to merge the draft
+out = run(w.merge_by_person("c11", "acme/stuck"))
+check("a draft GitHub refuses to merge ends in merge_failed, not merged",
+      out["row"]["integ"] == "merge_failed" and not pr11["merged"] and "draft" in out["row"]["stuck_reason"])
+calls = len(merge_puts("acme/stuck", r["pr_number"]))
+out = run(w.review_skip("c11", "acme/stuck"))
+check("a retry while the PR is still a draft does not merge it",
+      out["row"]["integ"] == "merge_failed" and not pr11["merged"] and len(merge_puts("acme/stuck", r["pr_number"])) > calls)
+fake.ready_status = None
+pr11["draft"] = False               # a person marked it ready on GitHub; the head is the same
+for _ in range(2):
+    run(w.tick())
+check("the watcher never merges it on its own: no CI stays a person's call",
+      S().get("c11", "acme/stuck")["integ"] == "merge_failed" and not pr11["merged"])
+n_posted = len(posted)
+out = run(w.review_skip("c11", "acme/stuck"))
+check("approving the merge again after merge_failed merges the PR on the same head",
+      out["row"]["integ"] == "merged" and pr11["merged"] and out["row"]["head_sha"] == r["head_sha"])
+check("a retry with no findings does not claim findings were skipped",
+      not any("phát hiện" in t or "findings" in t for _, t, _ in posted[n_posted:]))
+
+wt12, r = no_ci_row("c12", "acme/moved", "a = 12\n")
+pr12 = fake.pulls["acme/moved"][0]
+fake.ready_status = 403
+run(w.merge_by_person("c12", "acme/moved"))
+fake.ready_status = None
+check("set-up: the first merge was refused", S().get("c12", "acme/moved")["integ"] == "merge_failed")
+pr12["draft"] = False
+(wt12 / "src/a.py").write_text("a = 13\n", encoding="utf-8")
+git(["commit", "-qam", "newer"], wt12)
+git(["push", "-q", "origin", f"HEAD:{r['branch']}"], wt12)
+out = run(w.review_skip("c12", "acme/moved"))
+check("a retry after the head moved goes back to CI on the new head instead of merging",
+      out["row"]["integ"] == "pr_open" and out["row"]["ci"] == "pending" and not pr12["merged"]
+      and out["row"]["head_sha"] == fake.branch_sha("acme/moved", r["branch"]) != r["head_sha"])
+
 # ---- merge method not allowed: next allowed one ----
 wt6 = setup("c6", "acme/meth")
 fake.repos["acme/meth"]["disallowed_methods"] = ["squash"]

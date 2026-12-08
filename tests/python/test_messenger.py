@@ -78,6 +78,17 @@ check("24-hour window error reads as words (subcode wins)", "24" in e and "20182
 check("1545041 is the 24-hour window too", "24" in messenger_bot._explain_error(1545041))
 check("pages_messaging review explained on 200", "pages_messaging" in messenger_bot._explain_error(200))
 check("unknown code keeps Meta's message", messenger_bot._explain_error(999, "boom") == "boom (999)")
+# Code 200 also covers an app Meta blocked and an app cut off from the account: neither is development mode.
+e = messenger_bot._explain_error(200, "API access blocked.", 5258005)
+check("blocked app is not explained as development mode",
+      "developers.facebook.com" in e and "Live" not in e and "pages_messaging" not in e, e)
+e = messenger_bot._explain_error(200, "", 5258005)
+check("blocked app is recognised by subcode alone", "developers.facebook.com" in e and "Live" not in e, e)
+e = messenger_bot._explain_error(200, "Cannot call API for app 123 on behalf of user 456")
+check("app cut off from the account says reconnect the Page",
+      ("Kết nối lại Page" in e or "Connect the Page again" in e) and "Live" not in e, e)
+check("plain 200 still explains development mode",
+      "pages_messaging" in messenger_bot._explain_error(200, "(#200) Permissions error"))
 
 # ============================================================
 # 2. Registry: Messenger is a bot channel with a webhook

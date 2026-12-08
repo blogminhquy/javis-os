@@ -448,6 +448,15 @@ def current(m: dict, provider: str) -> str:
     return acc["id"] if acc else MAIN
 
 
+def run_env(m: dict, provider: str) -> tuple:
+    """(account id, variables) for a direct CLI run, such as a model list, on the account a run uses now (`current`).
+    The variables point the CLI at that account's folder; {} for account 1, which runs as before."""
+    aid = current(m or {}, provider)
+    folder = home(provider, aid) if aid != MAIN else None
+    prepare(provider, folder)
+    return aid, env_for(provider, folder)
+
+
 def apply(engine, provider: str, m: dict):
     """Point one engine at the account that should run now. Returns the account id (see `current`)."""
     if engine is None or not in_use(provider):
