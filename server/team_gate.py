@@ -586,7 +586,59 @@ def _protected_files(root: Path) -> list:
     for name in PROTECTED_FILES:
         if (root / name).is_file():
             out.append(root / name)
+    out.extend(_git_dirs_below(root, PROTECT_MAX_FILES))
     return out
+
+
+# A step whose writes are not hooked (Codex) can plant a git repository anywhere in its folders: a folder holding HEAD,
+# objects/ and refs/, with a config whose fsmonitor or diff driver runs a command, or a nested `.git`. A later step's
+# read-only `git status` there would run it. The whole tree is walked for those, .git folders included (a git dir can
+# hide inside refs/ or objects/, whose churn is not watched), and nothing is skipped by name, so node_modules/ or
+# Javis/ is no hiding place. A symlinked folder is watched as such: os.walk does not follow it and git does.
+# The walk stops after this many entries, which a brain or a project without its build output stays well under.
+PLANT_SCAN_MAX = 200000
+_GIT_CONTROL = ("head", "config", "commondir", "gitdir")
+
+
+def _git_dirs_below(root: Path, limit: int) -> list:
+    out, seen = [], 0
+
+    def control(here: Path, files_cf: dict, names) -> None:
+        out.extend(here / files_cf[n] for n in names if n in files_cf)
+        for sub in ("hooks", "info"):
+            for sp, _sd, sf in os.walk(here / sub):
+                out.extend(Path(sp) / f for f in sf)
+
+    for dp, dns, fns in os.walk(root):
+        seen += len(dns) + len(fns)
+        here = Path(dp)
+        rel = here.relative_to(root).parts
+        files_cf = {f.casefold(): f for f in fns}
+        dirs_cf = {d.casefold() for d in dns}
+        # A symlinked folder, or a dangling link that may become one. Links to files (node_modules/.bin) are not git's
+        # way in and change with every install.
+        out.extend(here / x for x in dns + fns
+                   if os.path.islink(here / x) and (x in dns or not os.path.exists(here / x)))
+        git_at = next((i for i, x in enumerate(rel) if x.casefold() == ".git"), None)
+        if git_at is None:
+            if "head" in files_cf:
+                # A folder git could take as a repository: watch the files it reads commands from.
+                control(here, files_cf, _GIT_CONTROL)
+            if ".git" in files_cf and here != root:
+                out.append(here / files_cf[".git"])
+        else:
+            below = rel[git_at + 1:]
+            if "head" in files_cf and ("commondir" in files_cf or {"objects", "refs"} <= dirs_cf):
+                # A git dir inside a .git: a submodule's, a worktree's, or one hidden in refs/ or objects/. Its HEAD
+                # moves with every commit, so only the files that run commands are watched.
+                control(here, files_cf, _GIT_CONTROL[1:])
+            in_noise = any(_git_noise_dir(below[:i]) for i in range(1, len(below) + 1))
+            if rel[0] != ".git" and not in_noise:
+                # A nested .git (the root one is watched by _protected_files): everything but commit churn.
+                out.extend(here / f for f in fns if _git_watched(below + (f,)))
+        if len(out) >= limit or seen >= PLANT_SCAN_MAX:
+            break
+    return out[:limit]
 
 
 def protect_snapshot(roots: list) -> dict:
@@ -595,9 +647,12 @@ def protect_snapshot(roots: list) -> dict:
         for p in _protected_files(Path(r)):
             try:
                 st = p.stat()
-                snap[str(p)] = (st.st_size, st.st_mtime_ns)
             except OSError:
-                continue
+                try:
+                    st = p.lstat()       # a symlink whose target is missing still counts as there
+                except OSError:
+                    continue
+            snap[str(p)] = (st.st_size, st.st_mtime_ns)
     return snap
 
 
