@@ -1057,7 +1057,7 @@
           " · " + esc(c.conclusion || "") + "</li>";
       }).join("");
       var canMerge = !r.merging && (r.integ === "ready" || r.integ === "merge_failed") && (r.ci === "green" || r.ci === "no_ci");
-      // A push or PR that failed after green local checks: Javis retries on its own, this is the shortcut.
+      // Push or PR failed after green local checks: Javis retries itself; this is the shortcut.
       var canPush = !!(r.gate && r.gate.ship_failed);
       // Cross review is the person's call (owner, 08/11/2026): Review now on an open PR, and Fix / Skip on its findings.
       var found = r.review_open || [];

@@ -439,7 +439,7 @@
         if (e && e.error === "service-not-allowed") { fatal = true; err("service"); }
         else if (e && e.error === "not-allowed") { fatal = true; err("denied"); }
         else if (e && e.error !== "no-speech" && e.error !== "aborted") {
-          // A live recorder hears it all: record on until stop, no live text (#2127).
+          // A live recorder hears it all: record on, no live text (#2127).
           fatal = true; quiet = !!(planNow && planNow.record && media); if (!quiet) err("failed");
         }
       };
