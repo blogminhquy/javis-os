@@ -12,7 +12,7 @@ Bots that answer **customers** are a different thing, on the **Chatbot** page. S
 | What you need | A bot token | App ID and App Secret of a custom app |
 | In groups | Javis answers when @mentioned or when you reply to the bot | Javis answers when @mentioned |
 | Files | Images and documents, both ways (10 MB max when sending) | Images and documents, both ways |
-| Voice messages | Transcribed (needs a Groq key on the Models page) | Transcribed (same) |
+| Voice messages | Transcribed (needs one ear: a ChatGPT plan, a Groq/OpenAI/Gemini key or the offline ear) | Transcribed (same) |
 | Bot commands | `!stop`, `!new`... (Discord keeps `/` for its own commands) | `/stop` or `!stop` both work |
 
 Both channels are **locked by default**: until you allow someone, nobody can use them. A stranger who messages the bot gets a 4-digit pairing code and shows up on that channel's tab; click **Allow** and you are done. No hunting for IDs by hand.

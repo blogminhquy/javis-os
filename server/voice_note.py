@@ -124,27 +124,32 @@ def is_voice_note(path) -> bool:
 
 
 def _encode_opus(src: str) -> bytes:
-    """Blocking: `src` re-encoded by ffmpeg as mono Ogg Opus, b"" when ffmpeg is missing, lacks libopus or fails."""
+    """Blocking: `src` re-encoded by ffmpeg as mono Ogg Opus, b"" when ffmpeg is missing, lacks libopus or fails.
+
+    Never raises: the temp folder can be full, read-only, or (Windows) locked by an antivirus during cleanup, and any
+    of those must leave the caller free to send the mp3 instead of losing the note."""
     import shutil
     import subprocess
     import tempfile
     import winproc
     if not shutil.which("ffmpeg"):
         return b""
-    with tempfile.TemporaryDirectory(prefix="javis-voice-") as d:
-        dst = os.path.join(d, "voice.ogg")
-        try:
+    try:
+        with tempfile.TemporaryDirectory(prefix="javis-voice-", ignore_cleanup_errors=True) as d:
+            dst = os.path.join(d, "voice.ogg")
             r = subprocess.run(
                 ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", src, "-vn", "-map_metadata", "-1", "-ac", "1",
                  "-ar", str(OPUS_RATE), "-c:a", "libopus", "-b:a", "32k", "-application", "voip", dst],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 timeout=OPUS_TIMEOUT_S, creationflags=winproc.no_window())
-        except (OSError, subprocess.SubprocessError):
-            return b""
-        if r.returncode != 0 or not os.path.exists(dst):
-            return b""
-        with open(dst, "rb") as f:
-            return f.read()
+            if r.returncode != 0 or not os.path.exists(dst):
+                return b""
+            with open(dst, "rb") as f:
+                return f.read()
+    except Exception as e:  # noqa: BLE001 - the caller falls back to the mp3
+        import sys
+        print(f"[voice note] Opus encoding failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return b""
 
 
 async def as_opus(path) -> bytes:

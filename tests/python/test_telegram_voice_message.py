@@ -66,6 +66,8 @@ def send(path, client, opus=None):
             return False
 
     async def fake_opus(_path):
+        if isinstance(opus, Exception):
+            raise opus
         return opus
 
     tb.httpx.AsyncClient = Ctx
@@ -125,6 +127,11 @@ c = FakeClient()
 ok, _ = send(note, c, opus=b"")
 check("no ffmpeg: the mp3 goes with sendAudio as before", ok and [x[0] for x in c.calls] == ["sendAudio"], c.calls)
 
+c = FakeClient()
+ok, _ = send(note, c, opus=PermissionError("[WinError 32] voice.ogg is in use"))
+check("the Opus step raising (temp folder locked or full): the mp3 still goes with sendAudio",
+      ok and [x[0] for x in c.calls] == ["sendAudio"], c.calls)
+
 c = FakeClient(refuse={"sendVoice"})
 ok, _ = send(note, c, opus=FAKE_OPUS)
 check("voice message refused (voice messages turned off): the mp3 follows with sendAudio",
@@ -138,7 +145,7 @@ check("other audio stays a music file", ok and [x[0] for x in c.calls] == ["send
 has_opus = False
 if shutil.which("ffmpeg"):
     enc = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
-    has_opus = "libopus" in enc
+    has_opus = "libopus" in enc and "libmp3lame" in enc   # lame builds the sample mp3 below
 if has_opus:
     real = brain / "attachments" / "voice" / "voice-real.mp3"
     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2.5",
@@ -150,7 +157,24 @@ if has_opus:
     check("an unreadable file gives no Opus, so the mp3 path takes over",
           asyncio.run(voice_note.as_opus(note)) == b"")
 else:
-    print("skip ffmpeg with libopus not installed: the real conversion is not exercised here")
+    print("skip ffmpeg with libopus and libmp3lame not installed: the real conversion is not exercised here")
+
+import tempfile as _tf  # noqa: E402
+_real_td = _tf.TemporaryDirectory
+
+
+def _locked(*a, **k):
+    raise PermissionError("[WinError 32] the temp folder is locked")
+
+
+_tf.TemporaryDirectory = _locked
+try:
+    check("the encoder itself never raises when the temp folder fails", voice_note._encode_opus(str(note)) == b""
+          or not shutil.which("ffmpeg"))
+finally:
+    _tf.TemporaryDirectory = _real_td
+
+shutil.rmtree(brain, ignore_errors=True)
 
 # ---- source rules ----
 for name in ("server/voice_note.py", "server/telegram_bot.py", "tests/python/test_telegram_voice_message.py"):

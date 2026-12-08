@@ -12,7 +12,7 @@ Since 0.71.0 Javis talks on Slack and WhatsApp, in the same two ways as Telegram
 | How Javis connects | Socket Mode: Javis opens the connection, **no domain needed** | Webhook: Meta calls Javis, **needs an HTTPS domain** |
 | Groups | Channels (Javis answers when mentioned, in the thread) | Private chats only |
 | Files | Images and documents, both ways | Images and documents, both ways |
-| Voice messages | Transcribed (needs a Groq key on the Models page) | Transcribed (same) |
+| Voice messages | Transcribed (needs one ear: a ChatGPT plan, a Groq/OpenAI/Gemini key or the offline ear) | Transcribed (same) |
 | Writing first | Anytime | Only within 24 hours of the person's last message |
 
 ---

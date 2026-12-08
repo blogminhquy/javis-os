@@ -66,15 +66,15 @@ Results of background work and reminders set from Zalo **come back to that same 
 
 Hold the microphone in Zalo, speak, release. Javis turns that into text and acts exactly as if you had typed it.
 
-**A Groq API key is required**, which is where Javis borrows speech-to-text (the Whisper model). In the dashboard, go to the **Models** page, the **Groq (API)** section, paste the key from [console.groq.com](https://console.groq.com) and save. Without it, sending a voice message makes Javis state plainly that the key is needed rather than going silent. Once pasted it works immediately, with no need to restart the bot.
+**One ear is required** (the part that turns speech into text): a ChatGPT plan connected on the **Models** page, a Groq API key ([console.groq.com](https://console.groq.com), free tier), an OpenAI or a Gemini key pasted on the **Models** page, or the **Offline ear** installed on the **Tools** page. Without any, sending a voice message makes Javis state plainly that an ear is needed rather than going silent. Once one is there it works immediately, with no need to restart the bot.
 
-It is **the same key as the Telegram channel**: attach it once and both channels can listen.
+These are **the same ears as the Telegram channel**: set one up once and both channels can listen.
 
 A few things to know:
 
 - **Anything with an outside effect makes Javis confirm first.** Sending a message, publishing, booking a calendar slot, spending money, editing a file: Javis opens with a line "I heard: ..." then waits for your confirmation. Asking for figures, looking things up and summarising happen straight away.
 - **The audio file is not saved into the brain.** Once heard and transcribed, it is done.
-- If it cannot be transcribed, the file is too large, or Groq returns an error, the bot states the reason. There is no silent path.
+- If it cannot be transcribed, the file is too large, or every ear fails, the bot states the reason. There is no silent path.
 - **One risk specific to Zalo:** Zalo has not published the data shape of voice messages, so Javis may fail to find the audio file's URL in the message Zalo sends. In that case the bot says outright that it could not download the file, and the server logs a line `[zalo voice] could not find the voice file path in the payload` with a data sample. Sending that line to the developer gets it fixed quickly. Telegram has no such risk because its data shape is clearly published.
 
 ### Sending a file to the bot (PDF, Word, Excel, video)

@@ -151,7 +151,7 @@ Kênh Zalo cũng nghe được tin thoại, dùng **chung các bộ nghe** này:
 Bảo Javis "đọc cho anh nghe", "gửi tin thoại", hoặc bật ô **Đọc thành tiếng** khi tạo nhắc hẹn (nói trong chat cũng được: "7h sáng nhắc anh dậy, đọc thành tiếng"). Bot gửi câu trả lời bằng chữ, kèm một **tin nhắn thoại** đúng như người ghi âm gửi: có sóng âm, có nút tua 1,5x hay 2x, thông báo trên điện thoại ghi "Tin nhắn thoại".
 
 - Tin thoại dài tối đa 1000 ký tự, giọng là giọng đã chọn ở **Cài đặt → Giọng nói**.
-- Máy chủ Javis cần ffmpeg (bản Docker và lệnh cài đã có sẵn). Thiếu ffmpeg, hoặc bạn đã tắt nhận tin nhắn thoại trong cài đặt riêng tư của Telegram, thì bot gửi file mp3 thay thế.
+- Máy chủ Javis cần ffmpeg: bản Docker và lệnh cài trên Linux, macOS đã có sẵn; bản cài Windows thì chưa, cài thêm ffmpeg là được. Thiếu ffmpeg, hoặc bạn đã tắt nhận tin nhắn thoại trong cài đặt riêng tư của Telegram, thì bot gửi file mp3 thay thế.
 - Telegram không tự phát tin thoại khi tới, và bot Telegram không gọi điện được (giới hạn của Telegram). Muốn bị gọi dậy thật thì dùng báo thức của điện thoại, hoặc ô **Gọi điện cho tôi** khi đang mở trang Javis.
 
 ### Bot gửi file về cho bạn

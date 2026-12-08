@@ -151,7 +151,7 @@ The Zalo channel understands voice messages too, using the **same ears**: set on
 Ask Javis to "read it to me" or "send a voice note", or tick **Read it aloud** when creating a reminder (saying it in chat works too: "wake me at 7am and read it aloud"). The bot sends the answer as text plus a **voice message** exactly like a recorded one: a waveform, the 1.5x or 2x speed button, and "Voice message" in the phone notification.
 
 - A voice message holds up to 1000 characters, spoken in the voice picked under **Settings → Voice**.
-- The Javis server needs ffmpeg (the Docker image and the installer already have it). Without ffmpeg, or when you turned off voice messages in Telegram's privacy settings, the bot sends an mp3 file instead.
+- The Javis server needs ffmpeg: the Docker image and the Linux and macOS installer already have it; the Windows install does not, so add ffmpeg there. Without ffmpeg, or when you turned off voice messages in Telegram's privacy settings, the bot sends an mp3 file instead.
 - Telegram does not play a voice message on arrival, and Telegram bots cannot place calls (a Telegram limit). To be woken by a real ring, use the phone's alarm, or **Call me** while a Javis page is open.
 
 ### The bot sends files back to you

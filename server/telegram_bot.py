@@ -543,7 +543,11 @@ class TelegramBot(HangLuot):
         Telegram draws the waveform and the playback speed button only for Ogg Opus sent through sendVoice; an mp3
         arrives as a music track. False (the caller then sends the mp3 with sendAudio, as before) when ffmpeg cannot
         make the Opus file, or Telegram refuses it, for example a Premium user who turned voice messages off."""
-        opus = await voice_note.as_opus(path)
+        try:
+            opus = await voice_note.as_opus(path)
+        except Exception as e:  # noqa: BLE001 - never lose the note over the Opus copy
+            print(f"[telegram] voice message not made, sending the mp3: {type(e).__name__}: {e}", file=sys.stderr)
+            return False
         if not opus:
             return False
         form = dict(data)
