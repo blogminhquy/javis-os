@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.706.3] - 2026-12-08
+### Fixed
+- **Assistants can no longer plant a git repository to run commands.** In a team that needs approval, writing a file named HEAD now asks for approval, because git treats a folder holding it as a repository and can run commands from its config. A command that starts with a variable assignment or names its program by path no longer counts as read-only either.
+
 ## [0.706.2] - 2026-12-08
 ### Fixed
 - **Updates no longer trip on state files the app writes itself.** Updating Javis no longer fails to restore local changes because of a few runtime state files, and those files are kept as they were after the update.

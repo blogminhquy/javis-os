@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.706.3] - 2026-12-08
+### Sửa lỗi
+- **Chặn trợ lý tự dựng kho git để chạy lệnh.** Trong nhóm cần duyệt, trợ lý muốn ghi file tên HEAD thì phải xin duyệt, vì git coi thư mục có file này là một kho và có thể chạy lệnh từ cấu hình của nó. Lệnh có gán biến ở đầu hay gọi chương trình bằng đường dẫn cũng không còn được tính là chỉ đọc.
+
 ## [0.706.2] - 2026-12-08
 ### Sửa lỗi
 - **Cập nhật không còn vướng file trạng thái máy tự ghi.** Cập nhật Javis không còn báo lỗi khôi phục sửa đổi chỉ vì vài file trạng thái máy tự ghi, và các file đó được giữ nguyên sau khi cập nhật.
