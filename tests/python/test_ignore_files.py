@@ -167,6 +167,14 @@ xau = [f for f in theo_doi.split("\n")
        or f in ("server/mcp_servers.json", ".env")]
 check("không file bí mật nào đang bị git theo dõi" + (f" ({xau})" if xau else ""), not xau)
 
+# Runtime state the server rewrites in STATE_DIR (server/ by default). While tracked, every release shipped a new copy
+# and the updater's stash conflicted with it (#2090). Same list as updater.RUNTIME_STATE_FILES.
+state_files = ["server/engine_down_notified.json", "server/mcp-stdio-pids.json", "server/push_policy.json"]
+tracked_state = [p for p in state_files if p in theo_doi.split("\n")]
+check("runtime state files are not tracked" + (f" ({tracked_state})" if tracked_state else ""), not tracked_state)
+loose_state = [p for p in state_files if not git_ignore(p)]
+check("git ignores every runtime state file" + (f" (MISSING: {loose_state})" if loose_state else ""), not loose_state)
+
 # ---------------------------------------------------------------- 6. Mã nguồn cần thiết KHÔNG bị loại
 CAN_CO = [
     "server/main.py", "server/fastyaml.py", "dashboard/index.html", "dashboard/console.js",
