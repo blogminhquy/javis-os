@@ -303,7 +303,11 @@ def _expands(cmd: str) -> bool:
 
 
 def _one_readonly(argv: list) -> bool:
-    prog = os.path.basename(argv[0]).lower()
+    # The program must be a bare name. `A=/cat touch x` is an assignment then `touch` for bash, and `./cat` or
+    # `x/cat` may be a file the step wrote itself; basename turned both into `cat`.
+    if any(ch in argv[0] for ch in "/\\="):
+        return False
+    prog = argv[0].lower()
     if prog == "sed":
         return sed_readonly(argv[1:])
     if prog == "sort":

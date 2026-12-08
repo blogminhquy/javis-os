@@ -264,6 +264,9 @@ OUTSIDE = [
     "uniq *", "sort -S1 *", "sort *.txt", "find *", "git diff *", "sed -n 1p *", "ls | sort *",
     # shlex reads `#` inside a word as a comment; bash runs what follows
     "cat x# ; touch /tmp/pwn", "cat x#;rm y", "ls a#|tee out",
+    # the program word must be a bare name: an assignment in front or a path could be anything
+    "A=/cat touch x", "X=/usr/bin/grep rm -rf d", "PAGER=/cat git log", "./cat f", "evil/cat f", "/bin/cat f",
+    "ls | B=/wc sh -c id", "C:\\x\\cat.exe f",
 ]
 wrong = [c for c in READ_ONLY if not team_gate.bash_readonly(c)]
 check("2122: sort, uniq and a quoted `$` in a read-only command no longer stop the step", not wrong, wrong)
