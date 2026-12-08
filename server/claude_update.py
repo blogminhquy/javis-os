@@ -31,8 +31,10 @@ import claude_cli
 import config as cfgmod
 import deploy_info
 import localefmt
+import npm_latest
 
 CHU_KY = 24 * 3600
+NPM_PACKAGE = "@anthropic-ai/claude-code"   # where the "a new version is out" check looks (npm_latest)
 _TRANG_THAI = "claude-update.json"
 _RX_BAN = re.compile(r"(\d+\.\d+\.\d+)")
 
@@ -110,10 +112,11 @@ def phien_ban(cli: str, timeout: int = 30) -> str:
         return ""
 
 
-def cap_nhat(ly_do: str = "tay") -> dict:
+def cap_nhat(ly_do: str = "tay", target: str = "") -> dict:
     """Chạy `claude update`. Không bao giờ ném lỗi: mọi hỏng hóc trả về trong `error`.
 
-    `doi` = phiên bản thật sự đổi, tức caller nên đọc lại danh sách model.
+    `doi` = phiên bản thật sự đổi, tức caller nên đọc lại danh sách model. `target` (2026-12-08): the npm version the
+    update aimed at, kept as `for_latest` so the check when the Models page opens does not retry that same version.
     """
     now = time.time()
     if deploy_info.deploy_mode() == "docker":
@@ -137,8 +140,9 @@ def cap_nhat(ly_do: str = "tay") -> dict:
             rc, ra = -1, f"{type(e).__name__}: {e}"
         sau = phien_ban(cli) or truoc
     _VERSION_CACHE.update(key=None, ver="", ts=0.0)   # the binary may have changed: read its version again
+    npm_latest.forget(NPM_PACKAGE)
     kq = {"ok": rc == 0, "truoc": truoc, "sau": sau, "doi": bool(sau and sau != truoc),
-          "ts": now, "ly_do": ly_do}
+          "ts": now, "ly_do": ly_do, "for_latest": target}
     if rc != 0:
         # Dòng cuối là câu CLI tự giải thích (vd "managed by Homebrew"), đủ cho người đọc.
         dong = [x for x in ra.splitlines() if x.strip()]
