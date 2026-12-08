@@ -6,6 +6,16 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.706.1] - 2026-12-08
+### Sửa lỗi
+- **Messenger báo đúng lỗi khi Meta chặn app.** Khi Meta chặn cả app Messenger, hay tài khoản đã kết nối Page không còn quyền với app, Javis nói đúng chuyện đó và chỉ cách gỡ, không còn bảo nhầm là app đang ở chế độ phát triển.
+- **Giọng đọc Edge ít bị im hơn.** Giọng Edge bị rớt kết nối thì Javis tự thử lại đúng giọng đó thêm hai lần.
+- **Đọc chữ không tự tắt giữa chừng.** Trình duyệt lỡ mất kết nối nhận giọng thì bản ghi âm vẫn chạy tiếp tới khi bạn bấm dừng.
+- **Cuộc gọi giữ đúng cách xưng hô và ngôn ngữ.** Cuộc gọi giọng nói giữ cách xưng hô và ngôn ngữ bạn đã lưu, không tự đổi sang tiếng Anh chỉ vì bạn chào "Hello".
+- **Antigravity xoay vòng tài khoản cho việc nền.** Việc nền chạy qua các tài khoản Google bạn đã thêm, tài khoản hết lượt thì nghỉ tới đúng giờ reset.
+- **Ô chọn model Antigravity đúng tài khoản.** Có nhiều tài khoản thì ô chọn model hiện model của tài khoản đang trả lời, không chỉ tài khoản 1.
+- **Merge GitHub lại được sau lỗi bản nháp.** Bấm merge lại sau khi GitHub từ chối vì PR còn là bản nháp giờ đã merge được, và repo không có CI cũng merge được ngay lần đầu.
+
 ## [0.706.0] - 2026-12-08
 ### Thêm mới
 - **Đổi trợ lý phụ trách cho lịch có sẵn ngay trong chat.** Nói "chuyển các lịch này sang trợ lý X" là Javis đổi được, cả nhắc hẹn lẫn việc lặp, không phải xoá đi tạo lại. Từ lần chạy tới, việc chạy bằng vai trợ lý mới; nói "trả về Javis" để gỡ.
