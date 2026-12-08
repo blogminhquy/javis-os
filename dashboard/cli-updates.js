@@ -121,9 +121,9 @@
       btn.disabled = false;
       if (!r.ok) { msg.innerHTML = warn(t("models.cc_upd_fail") + " " + (r.error || "")) + manual(r.manual); return; }
       if (!r.changed && !r.models) { msg.textContent = t("models.cc_upd_same", { v: r.to || "" }); return; }
-      var moi = (r.new_models || []).join(", ");
+      var newModels = (r.new_models || []).join(", ");
       msg.innerHTML = check() + " " + esc((r.changed ? t("models.cc_upd_done", { truoc: r.from || "?", sau: r.to })
-        : t("models.cc_upd_same", { v: r.to || "" })) + (moi ? " " + t("models.cc_upd_new", { ds: moi }) : ""));
+        : t("models.cc_upd_same", { v: r.to || "" })) + (newModels ? " " + t("models.cc_upd_new", { ds: newModels }) : ""));
       c.installed = r.to; c.newer = false;
       // The model list was read again on the server: draw the tab anew so "0 model" becomes the real count.
       setTimeout(function () { if (el.isConnected) redraw(); }, 2500);
