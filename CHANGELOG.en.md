@@ -8,6 +8,16 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.706.1] - 2026-12-08
+### Fixed
+- **Messenger names the real error when Meta blocks the app.** When Meta blocks the whole Messenger app, or the account that connected the Page loses access to it, Javis says so and how to fix it instead of blaming development mode.
+- **Edge voice goes silent less often.** When Edge drops a speech request, Javis retries the same voice up to two more times.
+- **Dictation no longer stops early.** When the browser's speech recognition fails, the recording keeps going until you press Stop.
+- **Live calls keep your address form and language.** Live voice calls keep what your memory saved and no longer switch to English just because you greet with "Hello".
+- **Antigravity rotates accounts for background work.** Background work runs across every Google account you added, and an account out of quota rests until its reset time.
+- **Antigravity model picker follows the account.** With several accounts, the model picker shows the models of the account that answers, not only account 1's.
+- **GitHub merge works again after a draft refusal.** Pressing Merge after GitHub refused a draft pull request now merges it, and repositories without CI merge on the first press.
+
 ## [0.706.0] - 2026-12-08
 ### Added
 - **Hand an existing scheduled job to another assistant from chat.** Ask Javis to move jobs to an assistant and it does, for reminders and loops alike, with no delete and recreate. From the next run the job runs as that assistant; ask to give it back to Javis to undo.
