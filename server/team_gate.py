@@ -66,6 +66,8 @@ BASH_READ = frozenset({"ls", "cat", "head", "tail", "wc", "find", "grep", "stat"
 _SORT_BAD_LONG = ("--output", "--compress-program", "--temporary-directory")
 # sort short options that do the same: -o FILE, -T DIR (also inside a cluster such as -uo).
 _SORT_BAD_SHORT = frozenset("oT")
+# Programs that stay read-only whatever file names a glob turns into options. sed, find, git, sort and uniq are not.
+_GLOB_SAFE = BASH_READ - {"find"}
 _GIT_READ = frozenset({"status", "diff", "log", "show", "ls-files", "rev-parse", "describe", "blame", "shortlog"})
 # git flags that write a file or run a configured program
 _GIT_BAD = ("--output", "--ext-diff", "--textconv", "-o")
@@ -258,12 +260,13 @@ def uniq_readonly(args: list) -> bool:
     return files <= 1
 
 
-def _expands(cmd: str) -> bool:
-    """True when bash could expand something in cmd: a backtick or a `$` outside single quotes. The one `$` accepted
-    outside them is a `$` right before the closing double quote (`grep "^$" f`), which bash keeps as is. Quotes are
-    followed the way bash reads them (shlex drops them, and bash, not shlex, runs the command): a backslash outside
-    single quotes escapes the next character, so `\\'` does not open single quotes."""
-    quote, i, n = "", 0, len(cmd)
+def _scan(cmd: str):
+    """Read cmd the way bash quotes it. Return (expands, globs): expands is True for a backtick, a `$` outside single
+    quotes or an unquoted `{` (brace expansion turns one word into options such as `{-o,x}`); globs is True for an
+    unquoted `*`, `?` or `[`. The one `$` accepted outside single quotes is a `$` right before the closing double quote
+    (`grep "^$" f`), which bash keeps as is. A backslash outside single quotes escapes the next character, so `\\'`
+    does not open single quotes (shlex drops quotes, and bash, not shlex, runs the command)."""
+    quote, i, n, globs = "", 0, len(cmd), False
     while i < n:
         ch = cmd[i]
         if quote == "'":
@@ -272,18 +275,27 @@ def _expands(cmd: str) -> bool:
         elif ch == "\\":
             i += 1
             if i < n and cmd[i] in "$`":
-                return True         # an escaped `$` is literal in bash; refused anyway to keep this simple
+                return True, globs  # an escaped `$` is literal in bash; refused anyway to keep this simple
         elif ch == "`":
-            return True
+            return True, globs
         elif ch == "$":
             if not (quote == '"' and cmd[i + 1:i + 2] == '"'):
-                return True
+                return True, globs
         elif ch == '"':
             quote = "" if quote else '"'
-        elif ch == "'" and not quote:
-            quote = "'"
+        elif not quote:
+            if ch == "'":
+                quote = "'"
+            elif ch == "{":
+                return True, globs
+            elif ch in "*?[":
+                globs = True
         i += 1
-    return False
+    return False, globs
+
+
+def _expands(cmd: str) -> bool:
+    return _scan(cmd)[0]
 
 
 def _one_readonly(argv: list) -> bool:
@@ -306,12 +318,16 @@ def _one_readonly(argv: list) -> bool:
 
 def bash_readonly(command: str) -> bool:
     cmd = str(command or "").strip()
-    if not cmd or any(ch in _LINE_BREAKS for ch in cmd) or _expands(cmd):
+    if not cmd or any(ch in _LINE_BREAKS for ch in cmd):
+        return False
+    expands, globs = _scan(cmd)
+    if expands:
         return False
     cmd = _DISCARD.sub(" ", cmd)
     try:
         lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
         lex.whitespace_split = True
+        lex.commenters = ""         # `cat x# ; touch y`: bash runs the part shlex would drop as a comment
         words = list(lex)
     except ValueError:
         return False
@@ -325,6 +341,8 @@ def bash_readonly(command: str) -> bool:
         else:
             cur.append(w)
     parts.append(cur)
+    if globs and not all(p and os.path.basename(p[0]).lower() in _GLOB_SAFE for p in parts):
+        return False                # a file named `-i`, `-delete` or `--output=x` would become an option
     return all(p and _one_readonly(p) for p in parts)
 
 

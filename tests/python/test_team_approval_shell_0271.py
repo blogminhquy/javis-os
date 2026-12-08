@@ -231,6 +231,9 @@ READ_ONLY = [
     "sort /tmp/a.txt", "find . -type f | sort | uniq", "uniq f", "uniq -c f", "uniq -", "cat f | uniq -d",
     "grep '$x' f", "grep '^$' f", 'grep "^$" f', 'grep "a$" f', 'grep -c "$" f', "grep 'a$(id)`b`' f",
     'echo "it\'s"', "grep \"x\" f | sort -u | uniq -c | sort -rn",
+    # globs on programs that only read, braces and globs inside quotes, a quoted or escaped `#`
+    "ls *.md", "cat notes/*.md | wc -l", "grep -n x *.py", "head -n 5 a?.txt", "find . -name '*.md' | sort",
+    "jq '{a: .b}' f.json", "grep '[0-9]' f | sort -n", 'grep "x#y" f', "grep 'a{2}' f | uniq -c",
 ]
 OUTSIDE = [
     # sort writing a file, using a temporary folder or running a program, in every spelling
@@ -253,6 +256,14 @@ OUTSIDE = [
     "rg --pre ./x.sh foo", "sort -o /etc/x a", "uniq a /root/.bashrc", "date -s 2030", "git diff --output=/tmp/x",
     "cat a; rm b", "cat a >> b", "echo hi | tee out", "sed -i s/a/b/ f", "sed 's/a/b/w out' f", "echo $(rm x)",
     "ls &", "(rm x)", "tree -o out",
+    # brace expansion turns one word into options or files (review of 2122)
+    "sort -S1 {--compress-program=python3,payload}", "sort {-o,/tmp/x} src", "uniq {src,/tmp/x}",
+    "find . -maxdepth 0 {-exec,python3,payload,\\;}", "find . {-delete,}", "git diff {--output=/tmp/o,}",
+    "cat {a,b}", "ls x{1..3}",
+    # a glob can expand to a file named like an option for programs that act on options
+    "uniq *", "sort -S1 *", "sort *.txt", "find *", "git diff *", "sed -n 1p *", "ls | sort *",
+    # shlex reads `#` inside a word as a comment; bash runs what follows
+    "cat x# ; touch /tmp/pwn", "cat x#;rm y", "ls a#|tee out",
 ]
 wrong = [c for c in READ_ONLY if not team_gate.bash_readonly(c)]
 check("2122: sort, uniq and a quoted `$` in a read-only command no longer stop the step", not wrong, wrong)
