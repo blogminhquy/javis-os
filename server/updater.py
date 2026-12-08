@@ -349,6 +349,62 @@ def restore_local_changes(stash_oid):
     return False, detail
 
 
+# Runtime state the server writes into STATE_DIR (server/ by default) but that older releases tracked in git (#2090).
+# Releases kept committing new copies, so the stash of a running install conflicted with the release on every update.
+# Only these exact paths are handled; a conflict on any other file keeps the stash behaviour above.
+RUNTIME_STATE_FILES = (
+    "server/engine_down_notified.json",
+    "server/mcp-stdio-pids.json",
+    "server/push_policy.json",
+)
+
+
+def set_aside_runtime_state():
+    """Keep this machine's copy of each tracked runtime state file out of the stash and the merge.
+
+    Return {path: bytes} for each listed file that is tracked in HEAD and changed locally, after putting the HEAD copy
+    back on disk. put_back_runtime_state writes the saved bytes back once the merge or rollback is done."""
+    saved = {}
+    for rel in RUNTIME_STATE_FILES:
+        path = ROOT / rel
+        if path.is_symlink() or not path.is_file():
+            continue
+        if run(["git", "cat-file", "-e", f"HEAD:{rel}"]).returncode != 0:
+            continue   # not tracked: the stash and the merge leave it alone already
+        if run(["git", "diff", "--quiet", "HEAD", "--", rel]).returncode != 1:
+            continue   # same as HEAD (or git could not tell): nothing of this machine's to keep
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        saved[rel] = data
+        if run(["git", "checkout", "HEAD", "--", rel]).returncode != 0:
+            log(f"Could not set {rel} aside; it goes into the stash as before.")
+            _write_runtime_file(rel, data)
+            saved.pop(rel)
+    return saved
+
+
+def _write_runtime_file(rel, data):
+    path = ROOT / rel
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)   # git drops a folder the merge left empty
+        path.write_bytes(data)
+        return True
+    except OSError as e:
+        log(f"Could not write {rel} back: {e}")
+        return False
+
+
+def put_back_runtime_state(saved):
+    """Write the bytes set_aside_runtime_state kept back to disk, whether the file is still tracked or not."""
+    for rel, data in (saved or {}).items():
+        if (run(["git", "ls-files", "-u", "--", rel]).stdout or "").strip():
+            log(f"{rel} is in a git conflict; not overwritten.")
+            continue
+        _write_runtime_file(rel, data)
+
+
 def drop_update_stash(stash_oid, restored):
     """Delete only a successfully applied backup, if it is still the top stash."""
     if not restored or _stash_head() != stash_oid:
@@ -778,9 +834,11 @@ def main():
     time.sleep(2)
 
     us.write_state({"phase": "pulling"})
+    runtime_saved = set_aside_runtime_state()
     stash_oid, stash_error = stash_local_changes()
     if stash_error:
         log(stash_error)
+        put_back_runtime_state(runtime_saved)
         start_server(mode, a.port)
         them = "" if poll_health(a.port, 60) else _chu(" Server cũ chưa lên lại.",
                                                         " The old server has not come back up.")
@@ -805,6 +863,7 @@ def main():
                          "trước khi khởi động lại.",
                          "Could not confirm the Git tree is safe. Check git status and update.log "
                          "before restarting."))
+            put_back_runtime_state(runtime_saved)
             us.write_state({"phase": "error", "result": "pull_failed", "error": note,
                             "finished_at": _now()})
             return 1
@@ -821,6 +880,7 @@ def main():
                                   f"trong git stash: {restore_error}",
                                   f" Could not restore your changes; the copy {stash_oid[:12]} is still "
                                   f"in git stash: {restore_error}")
+        put_back_runtime_state(runtime_saved)
         # Merge đã hủy hoặc fetch thất bại; xác nhận server cũ thật sự lên lại.
         start_server(mode, a.port)
         them = "" if poll_health(a.port, 60) else _chu(
@@ -848,6 +908,7 @@ def main():
                               f"Local changes could not be restored on the new version; the copy "
                               f"{stash_oid[:12]} is still in git stash: {restore_error}")
             log(stash_note)
+    put_back_runtime_state(runtime_saved)
 
     us.write_state({"phase": "installing"})
     log("Cài thư viện…")
@@ -940,6 +1001,7 @@ def main():
         else:
             stash_note = _chu(f"Bản sao sửa đổi {stash_oid[:12]} vẫn trong git stash.",
                               f"The copy of your changes {stash_oid[:12]} is still in git stash.")
+    put_back_runtime_state(runtime_saved)
 
     if pip_install().returncode != 0:
         hong.append(_chu("cài lại thư viện cho bản cũ thất bại - kiểm tra mạng rồi chạy lại: "
