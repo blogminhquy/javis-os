@@ -346,6 +346,63 @@ finally:
     sched._update_reminder = _real_update_reminder
 
 
+# ---- 13. op=update hands an existing job to another assistant (or back to Javis) ----
+# Before, the update had no field for the assistant, so a chat asked to move jobs to another assistant could only say
+# it could not. `agent` now reaches both stores, checked against the brain's assistant files first.
+_vault_ag = tempfile.mkdtemp(prefix="javis-vault-agent-")
+_agents = Path(_vault_ag) / "agents"
+_agents.mkdir()
+(_agents / "sales-helper.md").write_text("---\nname: Mai\n---\nSales.\n", encoding="utf-8")
+(_agents / "twin-a.md").write_text("---\nname: Lan\n---\nA.\n", encoding="utf-8")
+(_agents / "twin-b.md").write_text("---\nname: Lan\n---\nB.\n", encoding="utf-8")
+(_agents / "javis-core.md").write_text("---\nname: Javis Core\n---\nCore.\n", encoding="utf-8")
+check("agent: a slug resolves to itself", sched._resolve_agent(_vault_ag, "sales-helper") == ("sales-helper", ""))
+check("agent: a unique display name resolves to its slug", sched._resolve_agent(_vault_ag, "mai")[0] == "sales-helper")
+_slug, _err = sched._resolve_agent(_vault_ag, "Lan")
+check("agent: two assistants with one name -> error naming both slugs, no guess",
+      not _slug and _err.startswith("ERROR") and "twin-a" in _err and "twin-b" in _err)
+_slug, _err = sched._resolve_agent(_vault_ag, "khong-co")
+check("agent: an unknown assistant -> error listing the real ones", not _slug and "sales-helper" in _err)
+(_agents / "Sales Mai.md").write_text("---\nname: Sales Mai\n---\nX.\n", encoding="utf-8")
+(_agents / "none.md").write_text("---\nname: Nobody\n---\nX.\n", encoding="utf-8")
+check("agent: a file stem the runners would drop is not offered (no silent fall back to Javis)",
+      not sched._resolve_agent(_vault_ag, "Sales Mai")[0])
+check("agent: an assistant whose slug is 'none' can still be assigned",
+      sched._resolve_agent(_vault_ag, "none") == ("none", "") and sched._AGENT_CLEAR != "none")
+check("agent: the result note is English and says a notify job only moves on the Tasks page",
+      "Tasks page" in sched._agent_note("sales-helper", "notify")
+      and "prompt, memory" in sched._agent_note("sales-helper", "task")
+      and "Javis itself" in sched._agent_note(sched._AGENT_CLEAR))
+check("agent: 'javis' and Javis Core's own file give the job back to Javis",
+      sched._resolve_agent(_vault_ag, "javis")[0] == sched._AGENT_CLEAR
+      and sched._resolve_agent(_vault_ag, "javis-core")[0] == sched._AGENT_CLEAR)
+
+sched._update_reminder = _fake_update_reminder
+try:
+    _r = asyncio.run(sched._do_update(_vault_ag, {"id": "r9", "agent": "Mai"}))
+    check("agent: agent alone reaches the reminder store as the slug",
+          _upd_sent == {"agent": "sales-helper"} and _r.startswith("Đã sửa"))
+    _upd_sent.clear()
+    _r = asyncio.run(sched._do_update(_vault_ag, {"id": "r9", "agent": "Lan"}))
+    check("agent: an ambiguous name sends nothing", _r.startswith("ERROR") and not _upd_sent)
+    asyncio.run(sched._do_update(_vault_ag, {"id": "r9", "agent": "javis"}))
+    check("agent: 'javis' sends the clear value", _upd_sent == {"agent": sched._AGENT_CLEAR})
+finally:
+    sched._update_reminder = _real_update_reminder
+
+sched._create_loop_file(_vault_ag, name="Vong cham soc", prompt="x", schedule="120m", owner_chat="1")
+_lp = next((Path(_vault_ag) / "Javis" / "loops").glob("*.md"))
+_r = asyncio.run(sched._do_update(_vault_ag, {"id": _lp.stem, "agent": "sales-helper"}))
+_fm = yaml.safe_load(_lp.read_text(encoding="utf-8").split("---")[1])
+check("agent: a loop gets `agent` in its frontmatter", _fm.get("agent") == "sales-helper" and _r.startswith("Đã sửa"))
+check("agent: op=list names who runs the loop",
+      "assistant sales-helper" in "\n".join(f"{lp['id']} assistant {lp['agent']}" for lp in sched._list_loops(_vault_ag)))
+asyncio.run(sched._do_update(_vault_ag, {"id": _lp.stem, "agent": "javis"}))
+_fm = yaml.safe_load(_lp.read_text(encoding="utf-8").split("---")[1])
+check("agent: 'javis' takes `agent` off the loop", "agent" not in _fm and _fm.get("enabled") is False)
+check("agent: the clear value is the one the reminder store reads", sched._AGENT_CLEAR == __import__("reminders").AGENT_CLEAR)
+
+
 if _fails:
     print(f"\nFAIL - test_javis_schedule: {len(_fails)} lỗi: {_fails}")
     sys.exit(1)
