@@ -15,7 +15,7 @@ This channel is different from the two Zalo channels Javis already had:
 | How Javis connects | Webhook: Zalo calls Javis, **needs an HTTPS domain** |
 | Groups | No, private chats with the OA only |
 | Files | Receives images, files, voice. Sends JPG/PNG/GIF images (up to 1MB) and PDF, DOC, DOCX (up to 5MB) |
-| Voice messages | Transcribed (needs a Groq key on the Models page) |
+| Voice messages | Transcribed (needs one ear: a ChatGPT plan, a Groq/OpenAI/Gemini key or the offline ear) |
 | Replies | As "consultation messages", only within the window Zalo allows after the customer's last message |
 | Formatting | Plain text: Zalo shows no Markdown, Javis strips the symbols |
 

@@ -15,7 +15,7 @@ Kênh này khác hai kênh Zalo có sẵn:
 | Javis kết nối thế nào | Webhook: Zalo gọi vào Javis, **cần tên miền HTTPS** |
 | Nhóm | Không, chỉ chat riêng với OA |
 | File | Nhận ảnh, file, tin thoại. Gửi ảnh JPG/PNG/GIF (tối đa 1MB) và PDF, DOC, DOCX (tối đa 5MB) |
-| Tin thoại | Chép thành chữ (cần key Groq ở trang Models) |
+| Tin thoại | Chép thành chữ (cần một bộ nghe: gói ChatGPT, key Groq/OpenAI/Gemini hoặc bộ nghe offline) |
 | Trả lời | Bằng "tin tư vấn", chỉ trong khung thời gian Zalo cho phép sau tin cuối của khách |
 | Định dạng | Chữ thường: Zalo không hiện Markdown, Javis tự bỏ ký hiệu |
 

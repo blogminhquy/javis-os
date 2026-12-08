@@ -12,7 +12,7 @@ Bot trả lời **khách hàng** là chuyện khác, nằm ở trang **Chatbot**
 | Cần gì | Một bot token | App ID và App Secret của một app tự dùng |
 | Trong nhóm | Javis trả lời khi được @nhắc hoặc khi bạn trả lời tin của bot | Javis trả lời khi được @nhắc |
 | File | Ảnh và tài liệu, cả hai chiều (tối đa 10 MB khi gửi đi) | Ảnh và tài liệu, cả hai chiều |
-| Tin thoại | Chép thành chữ (cần key Groq ở trang Models) | Chép thành chữ (như trên) |
+| Tin thoại | Chép thành chữ (cần một bộ nghe: gói ChatGPT, key Groq/OpenAI/Gemini hoặc bộ nghe offline) | Chép thành chữ (như trên) |
 | Lệnh bot | `!stop`, `!new`... (Discord giữ dấu `/` cho lệnh riêng của nó) | `/stop` hoặc `!stop` đều được |
 
 Cả hai kênh **khoá mặc định**: chưa cho phép ai thì không ai dùng được. Người lạ nhắn cho bot sẽ nhận một mã ghép nối 4 số và hiện ở tab của kênh đó, bạn bấm **Cho phép** là xong. Không phải đi tra ID bằng tay.

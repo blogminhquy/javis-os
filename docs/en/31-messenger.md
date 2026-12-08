@@ -9,7 +9,7 @@ From 0.134.0 a dedicated bot can answer a Facebook Page's inbox, the same way a 
 | How Javis connects | Webhook: Meta calls Javis, **needs an HTTPS domain** |
 | Groups | No, private chats with the Page only |
 | Files | Images and documents, both ways |
-| Voice notes | Transcribed (needs a Groq key on the Models page) |
+| Voice notes | Transcribed (needs one ear: a ChatGPT plan, a Groq/OpenAI/Gemini key or the offline ear) |
 | Replies | Only within 24 hours of the customer's last message |
 | Formatting | Plain text: Messenger shows no Markdown, Javis strips the symbols |
 | Page comments | Yes (from 0.434.0): every top-level comment is a conversation in the inbox |

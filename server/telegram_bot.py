@@ -30,6 +30,8 @@ Audit of 2026-11-20 (parity with Slack, WhatsApp and Messenger):
     through `meta["video_path"]` (frames, plus speech with a key), like Zalo and Messenger videos.
   - HTTP 429 waits the `retry_after` Telegram asks for and sends again; long answers split at paragraph breaks;
     an .mp4 goes out as a playable video.
+  - A Javis voice note (attachments/voice/*.mp3) goes out as a real voice message: re-encoded to Ogg Opus
+    and sent with sendVoice, so Telegram draws the waveform and the speed button (2026-12-08).
 """
 import asyncio
 import re
@@ -42,6 +44,7 @@ import httpx
 import bot_split
 import stt
 import localefmt
+import voice_note
 from bot_gateway import HangLuot, dong_vet, ten_tool, trace_wanted
 
 
@@ -86,7 +89,8 @@ BOT_COMMANDS = [
 ]
 
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
-# 0.202.0: audio (voice notes) goes as sendAudio so Telegram shows a player instead of a file.
+# 0.202.0: audio goes as sendAudio so Telegram shows a player instead of a file. Javis's own voice notes go as
+# voice messages first (sendVoice, see TelegramBot._send_voice) and fall back to sendAudio.
 AUDIO_EXTS = {".mp3", ".m4a"}
 MAX_DOC_MB = 50     # trần sendDocument của bot API
 MAX_PHOTO_MB = 10   # trần sendPhoto
@@ -466,9 +470,10 @@ class TelegramBot(HangLuot):
         return True, ""
 
     async def send_file(self, path, caption="", chat=None, thread_id=None):
-        """Gửi 1 file tới chat (mặc định ID ĐẦU TIÊN trong whitelist - chủ bot).
-        Ảnh nhỏ → sendPhoto (có preview), còn lại / ảnh bị từ chối → sendDocument.
-        Trả (ok, error)."""
+        """Send one file to the chat (default: the FIRST id of the whitelist, the bot's owner). Returns (ok, error).
+
+        A small image goes with sendPhoto, a video with sendVideo, a Javis voice note as a voice message (sendVoice),
+        other audio with sendAudio; anything else, or anything Telegram refused above, with sendDocument."""
         chat = chat or (self.chat_ids[0] if self.chat_ids else "")
         if not chat:
             return False, "Chưa cấu hình chat_id"
@@ -511,6 +516,8 @@ class TelegramBot(HangLuot):
                     except Exception:
                         pass
                 elif p.suffix.lower() in AUDIO_EXTS:
+                    if voice_note.is_voice_note(p) and await self._send_voice(client, data, p):
+                        return True, ""
                     r = await client.post(self._url("sendAudio"), data=data, files={"audio": (p.name, content)})
                     try:
                         if r.json().get("ok"):
@@ -529,6 +536,33 @@ class TelegramBot(HangLuot):
                 return False, str(d.get("description") or f"sendDocument HTTP {r.status_code}")
             except Exception as e:
                 return False, f"{type(e).__name__}: {e}"
+
+    async def _send_voice(self, client, data, path) -> bool:
+        """Send a Javis voice note as a Telegram voice message. True when Telegram took it.
+
+        Telegram draws the waveform and the playback speed button only for Ogg Opus sent through sendVoice; an mp3
+        arrives as a music track. False (the caller then sends the mp3 with sendAudio, as before) when ffmpeg cannot
+        make the Opus file, or Telegram refuses it, for example a Premium user who turned voice messages off."""
+        try:
+            opus = await voice_note.as_opus(path)
+        except Exception as e:  # noqa: BLE001 - never lose the note over the Opus copy
+            print(f"[telegram] voice message not made, sending the mp3: {type(e).__name__}: {e}", file=sys.stderr)
+            return False
+        if not opus:
+            return False
+        form = dict(data)
+        seconds = voice_note.opus_seconds(opus)
+        if seconds:
+            form["duration"] = str(seconds)
+        try:
+            r = await self._post(client, "sendVoice", data=form,
+                                 files={"voice": (Path(path).with_suffix(".ogg").name, opus, "audio/ogg")})
+            if r.json().get("ok"):
+                return True
+            print(f"[telegram] voice message refused, sending the mp3: {r.json().get('description')}", file=sys.stderr)
+        except Exception as e:  # noqa: BLE001 - the mp3 still goes out
+            print(f"[telegram] voice message failed, sending the mp3: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
 
     async def _typing(self, client, chat, thread_id=None):
         try:
