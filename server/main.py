@@ -21391,8 +21391,10 @@ async def _tts_edge(text: str, voice: str, rate: str) -> bytes:
     return bytes(buf)
 
 
-# Pauses before Edge TTS retries 2 and 3 (#2196).
+# Pauses before Edge TTS retries 2 and 3 (#2196). Only a request that failed fast (a dropped connection) is
+# retried: one that hung for _TTS_EDGE_RETRY_FAST_S or more is not, so a dead Edge never triples the wait.
 _TTS_EDGE_RETRY_DELAYS = (0.3, 0.8)
+_TTS_EDGE_RETRY_FAST_S = 5.0
 
 
 async def _tts_edge_stream(text: str, voice: str, rate: str):
@@ -21410,6 +21412,7 @@ async def _tts_edge_stream(text: str, voice: str, rate: str):
     attempts = len(_TTS_EDGE_RETRY_DELAYS) + 1
     for attempt in range(1, attempts + 1):
         first = b""
+        started = time.monotonic()
         it = edge_tts.Communicate(text, voice, rate=rate).stream()
         try:
             async for chunk in it:
@@ -21424,7 +21427,7 @@ async def _tts_edge_stream(text: str, voice: str, rate: str):
                 await it.aclose()   # free the half-open Edge socket before the next try
             except Exception:
                 pass
-            if attempt >= attempts:
+            if attempt >= attempts or time.monotonic() - started >= _TTS_EDGE_RETRY_FAST_S:
                 raise
             print(f"[TTS edge] attempt {attempt}/{attempts} failed ({type(e).__name__}), retrying",
                   file=sys.stderr)

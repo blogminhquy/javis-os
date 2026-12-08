@@ -89,6 +89,13 @@ _FakeCommunicate.fail = True
 r = client.get("/tts", params={"text": "xin chào"})
 check("edge lỗi ngay: 502 thật chứ không phải stream rỗng", r.status_code == 502)
 check("edge always failing: gives up after 3 attempts", _FakeCommunicate.attempts == 3)
+# A request that hung before failing is not retried: a dead Edge must not triple the wait before the 502.
+saved_fast = main._TTS_EDGE_RETRY_FAST_S
+main._TTS_EDGE_RETRY_FAST_S = 0   # every failure now counts as slow
+_FakeCommunicate.attempts = 0
+r = client.get("/tts", params={"text": "xin chào"})
+check("edge slow failure: 502 after a single attempt, no retry", r.status_code == 502 and _FakeCommunicate.attempts == 1)
+main._TTS_EDGE_RETRY_FAST_S = saved_fast
 _FakeCommunicate.fail = False
 
 # Provider trả phí lỗi phải báo lỗi, không âm thầm đổi sang Edge
