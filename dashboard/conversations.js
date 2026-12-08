@@ -2217,7 +2217,9 @@
 
   var YIELD_MIN = [0, 5, 10, 30, 60];
   var WHEN = ["mention", "auto", "always"];
-  function whenOf(v) { return WHEN.indexOf(v) < 0 ? "mention" : v; }
+  function whenLabel(v) {
+    return window.t(v === "auto" ? "ib.i_when_auto" : v === "always" ? "ib.i_when_always" : "ib.i_when_mention");
+  }
   function paintInfo() {
     var p = _host && _host.querySelector(".ht-info");
     if (!p) return;
@@ -2247,8 +2249,8 @@
             c.ai_allowed ? modeOf(c) : "off") +
         // "Speak when" belongs to this group alone (2026-12-08): the first choice follows the bot, naming what it is.
         (c.chat_type === "group" && c.ai_allowed ? sel("when", t("ib.i_when"),
-            [["", t("ib.i_when_bot", { mode: t("ib.i_when_" + whenOf(c.reply_when_bot || c.reply_when)) })]].concat(WHEN.map(function (w) {
-              return [w, t("ib.i_when_" + w)];
+            [["", t("ib.i_when_bot", { mode: whenLabel(c.reply_when_bot || c.reply_when) })]].concat(WHEN.map(function (w) {
+              return [w, whenLabel(w)];
             })), c.reply_when_own || "") : "") +
         (c.ai_allowed ? sel("yield", t("ib.i_yield"), yOpts, c.yield_min == null ? "" : String(c.yield_min)) +
           '<p class="ib-hint">' + esc(t("ib.i_botwide", { bot: bot })) + '</p>' : "") +
