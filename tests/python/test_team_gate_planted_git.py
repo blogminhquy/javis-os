@@ -95,6 +95,8 @@ if hasattr(os, "symlink"):
         check("a symlinked folder created by the step is reported", "work" in got, got)
         got = changes(b, lambda: os.symlink(b / "missing", b / "dangling", target_is_directory=True))
         check("even when its target does not exist yet", "dangling" in got, got)
+        got = changes(b, lambda: os.symlink(b / "notes" / "a.md", b / "notes" / "link.md"))
+        check("a link to a file (node_modules/.bin) stops nothing", not got, got)
     except OSError:
         print("skip symlink checks: this system does not allow symlinks here")
 

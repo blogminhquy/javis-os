@@ -615,7 +615,10 @@ def _git_dirs_below(root: Path, limit: int) -> list:
         rel = here.relative_to(root).parts
         files_cf = {f.casefold(): f for f in fns}
         dirs_cf = {d.casefold() for d in dns}
-        out.extend(here / x for x in dns + fns if os.path.islink(here / x))   # a dangling one is listed as a file
+        # A symlinked folder, or a dangling link that may become one. Links to files (node_modules/.bin) are not git's
+        # way in and change with every install.
+        out.extend(here / x for x in dns + fns
+                   if os.path.islink(here / x) and (x in dns or not os.path.exists(here / x)))
         git_at = next((i for i, x in enumerate(rel) if x.casefold() == ".git"), None)
         if git_at is None:
             if "head" in files_cf:
