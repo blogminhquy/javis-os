@@ -1885,7 +1885,7 @@ def _rp_profile(cfg: dict, meta: dict = None, with_role: bool = True):
 # next message in that chat is a follow-up. Kept in the judge's store, so it survives a restart. Only groups in
 # "Tự đánh giá" mode: everywhere else nothing is judged, every message the bot may answer is answered.
 def _tracks_questions(cfg: dict, meta: dict) -> bool:
-    return (cfg or {}).get("reply_when") == "auto" and _rp_is_group(meta)
+    return _rp_is_group(meta) and (apply_chat_reply_when(cfg, meta) or {}).get("reply_when") == "auto"
 
 
 def note_open_question(cfg: dict, meta: dict, text: str, asked_by: str = "bot", addressee: str = "",
@@ -2096,7 +2096,7 @@ class PolicyHooks:
             _nho_neu_khong_goi(self.bot_id, cfg, meta, "")
 
     def prepare(self, text: str, meta: dict, owner_typing: bool = False):
-        cfg = chatbot_store.get_bot(self.bot_id)
+        cfg = apply_chat_reply_when(chatbot_store.get_bot(self.bot_id), meta)
         if not cfg or not _rp_is_group(meta) or not _nhom_duoc_phep(cfg, (meta or {}).get("chat_id"), meta):
             return None
         rpc = chatbot_reply_policy.normalize_config(cfg.get("reply_policy"))
@@ -2175,7 +2175,7 @@ class PolicyHooks:
 
     def replied(self, meta: dict, text: str) -> None:
         """Bot vừa nói trong nhóm: nhớ để nhận ra tin nối tiếp của đúng người được trả lời."""
-        cfg = chatbot_store.get_bot(self.bot_id)
+        cfg = apply_chat_reply_when(chatbot_store.get_bot(self.bot_id), meta)
         if not cfg or cfg.get("reply_when") != "auto":
             return
         chatbot_reply_policy.note_bot_reply(self.bot_id, str((meta or {}).get("chat_id") or ""),
@@ -2201,7 +2201,7 @@ def _make_precheck_fn(bot_id: str):
     biết phải làm gì - thay vì để họ kết luận bot hỏng.
     """
     def _chan(text, meta=None):
-        cfg = chatbot_store.get_bot(bot_id)
+        cfg = apply_chat_reply_when(chatbot_store.get_bot(bot_id), meta)     # this group's own "speak when"
         if not cfg:
             return {}
         meta = _rp_named_meta(cfg, text, meta)      # gọi tên trơn ("nhi mai ơi") cũng là gọi bot
@@ -2950,6 +2950,41 @@ def apply_chat_partner(cfg: dict, meta: Optional[dict] = None, conv: Optional[di
     return with_partner(cfg, chat_partner_slug(cfg, conv, meta))
 
 
+def chat_reply_when(cfg: dict, meta: Optional[dict] = None, conv: Optional[dict] = None) -> str:
+    """When the A.I. speaks in THIS group, as the owner picked it in the inbox Info panel (2026-12-08): "mention",
+    "auto" or "always"; "" when the group follows the bot's own `reply_when`, is not a group, or the pick was made
+    under another bot. Read from the conversation row `conv` when the caller has it, else by the turn's channel key."""
+    if conv is not None:
+        if str(conv.get("chat_type") or "") != "group":
+            return ""
+        p = conversations.chat_reply_when(conv)
+    else:
+        m = meta or {}
+        if chatbot_store.turn_kind(m) != "group" or not m.get("chat_id"):
+            return ""
+        try:
+            aid, kenh = _tai_khoan_cua(cfg or {}, m)
+            p = conversations.chat_reply_when_of_chat(kenh, aid, str(m["chat_id"]))
+        except Exception:      # noqa: BLE001 - no pick readable: the bot's own setting applies
+            p = {}
+    if not p or str(p.get("bot_id") or "") != str((cfg or {}).get("id") or ""):
+        return ""
+    v = str(p.get("value") or "")
+    return v if v in chatbot_store.REPLY_WHEN else ""
+
+
+def apply_chat_reply_when(cfg: dict, meta: Optional[dict] = None, conv: Optional[dict] = None) -> dict:
+    """A COPY of the bot record with this group's own `reply_when` (the bot's own kept in `_bot_reply_when`), or `cfg`
+    itself when the group has no pick of its own. Every place that decides whether the bot speaks in a group goes
+    through this: the channel's precheck, the judge hooks, the live turn and the inbox "Reply for me"."""
+    if not cfg or "_bot_reply_when" in cfg:
+        return cfg          # already applied for this turn
+    v = chat_reply_when(cfg, meta, conv)
+    if not v or v == cfg.get("reply_when"):
+        return cfg
+    return dict(cfg, reply_when=v, _bot_reply_when=cfg.get("reply_when"))
+
+
 def _make_answer_fn(bot_id: str, reply_delay: bool = False):
     """The answer function of one bot. `reply_delay`: wait the bot's random reply time before a reply is sent. Only
     the live transports (`start_bot`) ask for it; tests and other callers answer at once."""
@@ -2969,6 +3004,8 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # The partner the owner picked in the inbox for this one chat (2026-12-04): applied as early, so the prompt,
         # model, documents, taught rules and the name on the bot's replies all follow that partner for the whole turn.
         cfg = apply_chat_partner(cfg, meta)
+        # This group's own "speak when" from the inbox (2026-12-08), before anything below reads `reply_when`.
+        cfg = apply_chat_reply_when(cfg, meta)
         tran = channel_ceiling(cfg, meta)
         if tran:
             # Above the channel's ceiling (internal API, 0.459.0): no turn at all, not even the inbox write.
@@ -3570,6 +3607,7 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
     # SAME level as the live bot would, never at the bot-wide one. A chat lowered out of distrust stays lowered here too.
     cfg = chatbot_store.ap_ngoai_le(cfg, meta)
     cfg = apply_chat_partner(cfg, meta)     # the same partner the live bot speaks as in this chat
+    cfg = apply_chat_reply_when(cfg, meta)  # and the same "speak when" of this group
     key = f"bot:{bot_id}:{meta['chat_id']}"
     probe, undo = _deps.get("session_probe"), _deps.get("session_undo")
     sid, keep = "", 0
@@ -3754,6 +3792,7 @@ def manual_done(conv: dict, msgs: list, text: str, meta: dict) -> dict:
     if not cfg:
         return out
     cfg = apply_chat_partner(cfg, meta, conv=conv)     # the reply was written as this chat's partner: name it so
+    cfg = apply_chat_reply_when(cfg, meta, conv=conv)
     record_bot_message(cfg, meta, text)
     note_open_question(cfg, meta, text)
     try:

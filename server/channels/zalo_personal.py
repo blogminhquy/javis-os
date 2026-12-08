@@ -774,9 +774,15 @@ class Transport:
             await asyncio.sleep(10)
 
     # ---- một tin khách ---------------------------------------------------------------
-    def _che_do_nhom(self) -> str:
+    def _che_do_nhom(self, thread: str = "") -> str:
+        """When the bot speaks in group `thread`: that group's own pick from the inbox (2026-12-08), else the bot's."""
         try:
-            return str((self.cfg_fn() if self.cfg_fn else {}).get("reply_when") or "")
+            cfg = (self.cfg_fn() if self.cfg_fn else {}) or {}
+            if thread:
+                import chatbot_runtime
+                cfg = chatbot_runtime.apply_chat_reply_when(
+                    cfg, {"chat_id": str(thread), "chat_type": "group", "account_id": self.conn_id})
+            return str(cfg.get("reply_when") or "")
         except Exception:
             return ""
 
@@ -974,7 +980,7 @@ class Transport:
                 if not n_photos:
                     # Issue #2072: "Mọi tin" means every message, photos with no words included; other modes keep
                     # the photo for the person's next turn only.
-                    if self._nho_anh_tron(ev, thread) and self._che_do_nhom() == "always":
+                    if self._nho_anh_tron(ev, thread) and self._che_do_nhom(thread) == "always":
                         self._gather_photo(ev, thread)
                     return
                 text = (f"[{n_photos} ảnh, không kèm lời nhắn]" if n_photos > 1 else "[Một ảnh, không kèm lời nhắn]")
@@ -1111,7 +1117,7 @@ class Transport:
             # Files in a group (0.336.0, see `zc.remember_bare_file`): a file nobody addressed to the bot waits for its
             # sender's next call; a call that quotes a file, or comes right after the sender's bare file, gets it.
             nguoi = str(ev.get("sender_id") or "")
-            if chi_file and files and not duoc_goi and self._che_do_nhom() != "always":
+            if chi_file and files and not duoc_goi and self._che_do_nhom(thread) != "always":
                 zc.remember_bare_file(self.conn_id, thread, nguoi, files[0], float(ev.get("created_at") or 0))
             elif (duoc_goi and not files and nguoi and ev.get("sender_type") == "customer" and self.precheck_fn
                   and str(ev.get("account_id") or "") == self.conn_id):
@@ -1126,9 +1132,9 @@ class Transport:
                     if cau and not nhom:
                         await self._gui(thread, cau, "private")
                     return
-            if chi_file and nhom and not duoc_goi and self._che_do_nhom() != "always":
+            if chi_file and nhom and not duoc_goi and self._che_do_nhom(thread) != "always":
                 return  # file thả vào nhóm mà không ai gọi bot: không tải, không đưa qua bộ phán xử
-            if nhom and not duoc_goi and self._che_do_nhom() == "auto":
+            if nhom and not duoc_goi and self._che_do_nhom(thread) == "auto":
                 if pol and pol.get("mode") == "on":
                     # Bộ phán xử thay cửa từ khoá: tin hiển nhiên không đáng đã được ghi vết và bỏ ở `prepare`.
                     if pol.get("action") == "drop":
