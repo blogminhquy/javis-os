@@ -1056,7 +1056,7 @@
         return '<li class="gh-chk gh-chk-' + esc(c.conclusion || "") + '">' + (c.url ? '<a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.name) + "</a>" : esc(c.name)) +
           " · " + esc(c.conclusion || "") + "</li>";
       }).join("");
-      var canMerge = !r.merging && (r.integ === "ready") && (r.ci === "green" || r.ci === "no_ci");
+      var canMerge = !r.merging && (r.integ === "ready" || r.integ === "merge_failed") && (r.ci === "green" || r.ci === "no_ci");
       // A push or PR that failed after green local checks: Javis retries on its own, this is the shortcut.
       var canPush = !!(r.gate && r.gate.ship_failed);
       // Cross review is the person's call (owner, 08/11/2026): Review now on an open PR, and Fix / Skip on its findings.

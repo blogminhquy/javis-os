@@ -40,6 +40,7 @@ class FakeGitHub:
         self.reruns = []          # job ids
         self.log_status = {}      # job id -> HTTP status of its log (403 no Actions access, 404 the job never ran)
         self.rerun_status = None  # HTTP status every rerun answers with, None = 201
+        self.ready_status = None  # HTTP status the "mark ready" mutation answers with, None = 200 (the draft flag drops)
         self.calls = []           # (method, path)
         self.comments = []        # (full_name, number, body)
         self.scopes = scopes
@@ -345,6 +346,12 @@ class FakeGitHub:
                     items = list(fake.repos.values()) if page == 1 else []
                     return self._send(200, items)
                 if path == "/graphql":
+                    if "markPullRequestReadyForReview" in str(body.get("query") or ""):
+                        if fake.ready_status:
+                            return self._send(fake.ready_status, {"message": "Resource not accessible by integration"})
+                        node = (body.get("variables") or {}).get("id")
+                        for p in (p for prs in fake.pulls.values() for p in prs if p["node_id"] == node):
+                            p["draft"] = False
                     return self._send(200, {"data": {}})
                 m = re.match(r"^/repos/([^/]+/[^/]+)(/.*)?$", path)
                 if not m:
@@ -398,6 +405,8 @@ class FakeGitHub:
                     if m2.group(2) and method == "PUT":
                         if pr["merged"]:
                             return self._send(405, {"message": "Pull Request is not mergeable"})
+                        if pr.get("draft"):         # GitHub refuses to merge a draft PR
+                            return self._send(405, {"message": "Pull Request is still a draft"})
                         cur = fake.branch_sha(fn, pr["head"]["ref"])
                         if body.get("sha") and body["sha"] != cur:
                             return self._send(409, {"message": "Head branch was modified"})
