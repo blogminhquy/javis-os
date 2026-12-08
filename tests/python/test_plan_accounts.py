@@ -185,6 +185,40 @@ one = aux_engine._per_account("grok-cli", FakeCodex(), {"model": {}}, FakeCodex)
 check("a plan card with one account runs as before (one link, no account set)",
       len(one) == 1 and not hasattr(one[0], "account_id"))
 
+# #2100: the Antigravity step of the background order rotates accounts too (each extra one with its own HOME).
+_real_avail, _real_agy = aux_engine.availability, aux_engine._build_antigravity
+aux_engine.availability = lambda sp, settings=None: (True, "")
+aux_engine._build_antigravity = lambda sp, cli, mode, tag: FakeCodex()
+_agy_step = {"provider": "antigravity-cli", "model": "gemini-3-pro"}
+_agy_single = aux_engine._links_for_step(_agy_step, FakeCodex(), "full", "aux", None, {"model": {}}, [])
+check("Antigravity with one account: one link on the machine's login, as before",
+      len(_agy_single) == 1 and not getattr(_agy_single[0], "agy_home", None))
+s = cfgmod.read_settings()
+s["model"]["accounts"] = {"antigravity-cli": [{"id": "acc_g2", "label": "", "enabled": True},
+                                              {"id": "main", "label": "", "enabled": True}]}
+for _aid in ("acc_g2",):
+    _hg = P.home("antigravity-cli", _aid)
+    if _hg is not None:
+        (_hg / ".gemini" / "antigravity-cli").mkdir(parents=True, exist_ok=True)
+        (_hg / ".gemini" / "antigravity-cli" / "oauth_token.json").write_text("{}", encoding="utf-8")
+_agy = aux_engine._links_for_step(_agy_step, FakeCodex(), "full", "aux", None, s, [])
+if P.supported("antigravity-cli"):
+    check("Antigravity with two signed-in accounts: two background links, in the owner's order, each with its HOME",
+          [getattr(x, "account_id", "") for x in _agy] == ["acc_g2", "main"]
+          and _agy[0].agy_home == str(P.home("antigravity-cli", "acc_g2")) and _agy[1].agy_home is None, _agy)
+    aux_engine._FallbackChain._rest(_agy[0], "429 Individual quota reached for this account. Resets in 111h48m46s.")
+    check("an Antigravity account out of quota rests until the reset it names, not for 5 minutes",
+          R.resting_until("antigravity-cli", "acc_g2") > __import__("time").time() + 100 * 3600)
+    _next = aux_engine._links_for_step(_agy_step, FakeCodex(), "full", "aux", None, s, [])
+    check("the next job starts on the account that still has quota",
+          [getattr(x, "account_id", "") for x in _next] == ["main"])
+    R.clear_rest("antigravity-cli", "acc_g2")
+else:
+    check("off Linux Antigravity stays one link on the machine's login",
+          len(_agy) == 1 and not getattr(_agy[0], "agy_home", None))
+aux_engine.availability, aux_engine._build_antigravity = _real_avail, _real_agy
+aux_engine._COOLDOWN.clear()
+
 # ---- 6. chat: the plan is out of quota only when no account is left -----------------------------------------
 import main  # noqa: E402
 s = cfgmod.read_settings()
