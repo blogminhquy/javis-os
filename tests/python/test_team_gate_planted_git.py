@@ -84,6 +84,20 @@ check("a change to the config of a repository already in the brain is reported",
 got = changes(b, lambda: touch(b / "wt" / ".git", "gitdir: /tmp/x\n"))
 check("a .git file (a linked worktree) is reported", os.path.join("wt", ".git") in got, got)
 
+# A git dir hidden inside a .git's refs/ or objects/ (churn that is not watched), reached through a symlinked folder,
+# which os.walk does not enter but git does.
+for hide in (".git/refs/hid", "projects/app/.git/objects/ab/hid", "projects/app/.git/logs/hid"):
+    got = changes(b, plant(b / hide))
+    check(f"a git dir hidden in {hide} is reported", os.path.normpath(os.path.join(hide, "config")) in got, got)
+if hasattr(os, "symlink"):
+    try:
+        got = changes(b, lambda: os.symlink(b / ".git" / "refs" / "hid", b / "work", target_is_directory=True))
+        check("a symlinked folder created by the step is reported", "work" in got, got)
+        got = changes(b, lambda: os.symlink(b / "missing", b / "dangling", target_is_directory=True))
+        check("even when its target does not exist yet", "dangling" in got, got)
+    except OSError:
+        print("skip symlink checks: this system does not allow symlinks here")
+
 
 def commit_noise():
     touch(b / "projects" / "app" / ".git" / "index", "idx2")
@@ -91,6 +105,9 @@ def commit_noise():
     touch(b / "projects" / "app" / ".git" / "refs" / "heads" / "dev", "bbb\n")
     touch(b / "projects" / "app" / ".git" / "objects" / "ab" / "cdef", "obj")
     touch(b / "projects" / "app" / "src.py", "x = 2\n")
+    touch(b / ".git" / "logs" / "HEAD", "log\n")
+    touch(b / ".git" / "refs" / "remotes" / "origin" / "HEAD", "ref: refs/remotes/origin/main\n")
+    touch(b / ".git" / "objects" / "12" / "3456", "obj")
 
 
 got = changes(b, commit_noise)
