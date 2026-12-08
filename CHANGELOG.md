@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.706.0] - 2026-12-08
+### Thêm mới
+- **Đổi trợ lý phụ trách cho lịch có sẵn ngay trong chat.** Nói "chuyển các lịch này sang trợ lý X" là Javis đổi được, cả nhắc hẹn lẫn việc lặp, không phải xoá đi tạo lại. Từ lần chạy tới, việc chạy bằng vai trợ lý mới; nói "trả về Javis" để gỡ.
+- **Danh sách lịch trong chat ghi rõ ai đang chạy từng việc.** Hai trợ lý trùng tên thì Javis hỏi lại, không đoán.
+
 ## [0.705.3] - 2026-12-07
 ### Sửa lỗi
 - **Trả lời bình luận dưới bài đăng ảnh không còn thành bình luận mới.** Trên Messenger, bài đăng chỉ có một tấm ảnh làm câu trả lời của bot hoặc của bạn hiện thành một bình luận riêng dưới bài, thay vì nằm dưới bình luận của khách. Giờ câu trả lời nằm đúng chỗ.
