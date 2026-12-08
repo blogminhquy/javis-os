@@ -512,6 +512,18 @@ class ApiVoiceBrain(VoiceBrain):
                     raise RuntimeError(str(ev.get("content") or localefmt.chu("lỗi provider", "provider error")))
 
 
+def _agy_account_env():
+    """The environment of a voice `agy` on the Antigravity account a run uses now, the one /voice/options lists the
+    models of (#2193). None (the server's own) for account 1, as before."""
+    try:
+        import config as _cfg
+        import plan_accounts
+        env = plan_accounts.run_env(_cfg.read_settings().get("model") or {}, "antigravity-cli")[1]
+    except Exception:  # noqa: BLE001
+        return None
+    return {**os.environ, **env} if env else None
+
+
 class AntigravityVoiceBrain(VoiceBrain):
     """Một tiến trình `agy` sống lâu, nhận từng lượt qua stdin NDJSON.
 
@@ -551,7 +563,7 @@ class AntigravityVoiceBrain(VoiceBrain):
         else:
             self.proc = await asyncio.create_subprocess_exec(
                 *self._args(), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL, **winproc.kwargs_no_window())
+                stderr=asyncio.subprocess.DEVNULL, env=_agy_account_env(), **winproc.kwargs_no_window())
         self._seeded = False
         self.turns = 0
 

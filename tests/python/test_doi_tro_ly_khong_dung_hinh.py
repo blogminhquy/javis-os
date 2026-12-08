@@ -80,7 +80,8 @@ check("trình sửa trợ lý thử lại một lần khi lượt đầu hết g
 check("và nói Đang tải thay vì để khung trống", 't("common.loading")' in _st.split("async function editAgent", 1)[1][:1500])
 _vo = inspect.getsource(main.voice_options)
 check("/voice/options hỏi `agy models` ở luồng phụ",
-      "asyncio.to_thread(antigravity_cli.list_models)" in _vo)
+      "asyncio.to_thread(_agy_models, m)" in _vo
+      and "antigravity_cli.list_models" in inspect.getsource(main._agy_models))
 
 # ---- 3. hub dò MCP: phần đồng bộ ra luồng phụ ----
 import mcp_hub  # noqa: E402
