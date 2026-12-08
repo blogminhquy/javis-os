@@ -93,6 +93,9 @@ import openai_oauth
 import signin_loss   # a plan card that lost its sign-in moves the turn on, like one out of quota (2026-11-12)
 import glitch_tokens   # junk Chinese spam tokens a model can emit are removed from bot answers (2026-11-30)
 import claude_update   # tự chạy `claude update` hằng ngày để model mới hiện ra
+import codex_update   # the same for Codex CLI, the ChatGPT plan's model list (2026-12-08)
+import npm_latest   # newest version of an npm package, for the CLI cards
+import cli_updates   # Models page: installed vs newest on npm for both, update on page open
 import sdk_update      # same daily tick: the claude-agent-sdk package moves to newer releases of its series
 import agy_update      # cùng việc đó cho Antigravity CLI: `agy update` hằng ngày (0.137.0)
 import claude_models   # model Claude LIVE cho provider anthropic-cli (hỏi bằng API key, nếu có)
@@ -7025,13 +7028,13 @@ def claude_status(refresh: bool = False):
     return d
 
 
-async def _cap_nhat_claude(ly_do: str) -> dict:
+async def _cap_nhat_claude(ly_do: str, target: str = "") -> dict:
     """Chạy `claude update` ở worker, rồi báo model nào MỚI hiện ra nhờ bản vừa lên.
 
     Performance (2026-11-08): `list_models` regex-scans the whole `claude` binary (about 200 MB) the first time and
     after every update. On the event loop that froze the server for 3 s (measured), so it runs in a worker thread."""
     cu = set(await asyncio.to_thread(claude_cli.list_models) or [])
-    kq = await asyncio.to_thread(claude_update.cap_nhat, ly_do)
+    kq = await asyncio.to_thread(claude_update.cap_nhat, ly_do, target)
     if kq.get("doi"):
         _PROV_MODELS_CACHE.pop("anthropic-cli", None)
         try:
@@ -7046,13 +7049,90 @@ async def _cap_nhat_claude(ly_do: str) -> dict:
     return kq
 
 
+async def _update_codex(reason: str, target: str = "") -> dict:
+    """Update Codex on a worker thread, then read the ChatGPT plan's model list again and name the models that are new.
+
+    The list is Codex's own answer (codex_models), so a Codex that moved can show models the card did not have, or a
+    list where there was none ("0 model")."""
+    before = set((_PROV_MODELS_CACHE.get("openai-oauth") or {}).get("ids") or [])
+    res = await asyncio.to_thread(codex_update.update, reason, target)
+    if res.get("changed") or (res.get("ok") and not before):
+        _PROV_MODELS_CACHE.pop("openai-oauth", None)
+        try:
+            ids = (await provider_models_index("openai-oauth", refresh=True)).get("models") or []
+        except Exception as e:  # noqa: BLE001 - the update itself still counts; the card reads the list again
+            print(f"[codex update] model list after the update: {type(e).__name__}: {e}", file=sys.stderr)
+            ids = []
+        res["new_models"] = [x for x in ids if x not in before] if before else []
+        res["models"] = len(ids)
+    print(f"[codex update] {res.get('from') or '?'} -> {res.get('to') or '?'} ({reason})"
+          + (f": {res.get('error')}" if res.get("error") else ""), file=sys.stderr)
+    return res
+
+
+# The update the Models page started by itself when it opened (2026-12-08): one task per CLI, so a page opened twice
+# (two tabs, a refresh) does not start a second `npm install` on top of the first.
+_CLI_UPDATE_TASKS: dict = {}
+
+
+def _cli_update_running(name: str) -> bool:
+    task = _CLI_UPDATE_TASKS.get(name)
+    return bool(task and not task.done())
+
+
+def _start_cli_update(name: str, target: str) -> None:
+    if _cli_update_running(name):
+        return
+    coro = _cap_nhat_claude("page_open", target) if name == "claude" else _update_codex("page_open", target)
+    _CLI_UPDATE_TASKS[name] = asyncio.create_task(coro)
+
+
+@app.get("/cli/updates")
+async def cli_updates_status(auto: bool = Query(False), fresh: bool = Query(False)):
+    """Claude Code and Codex for the Models page: installed version, newest on npm, the switch, the last try.
+
+    `auto=1` (the page opening) also starts the update of a CLI whose switch is on when npm has a newer version
+    (cli_updates.auto_due). The answer then says `running`, and the page asks again every few seconds until it is
+    done. `fresh=1` asks npm again instead of the answer remembered for ten minutes."""
+    infos = {}
+    for name, read in (("claude", cli_updates.claude_info), ("codex", cli_updates.codex_info)):
+        try:
+            info = await asyncio.to_thread(read, fresh)
+        except Exception as e:  # noqa: BLE001 - one CLI that cannot be read does not hide the other
+            print(f"[cli updates] {name}: {type(e).__name__}: {e}", file=sys.stderr)
+            info = {"found": False}
+        if auto and not _cli_update_running(name) and cli_updates.auto_due(info, info.get("last") or {}):
+            _start_cli_update(name, info.get("latest") or "")
+        info["running"] = _cli_update_running(name)
+        infos[name] = info
+    return infos
+
+
+@app.post("/codex/update")
+async def codex_update_now():
+    """The update button on the ChatGPT card: update Codex now and read the model list again."""
+    info = await asyncio.to_thread(cli_updates.codex_info, True)
+    if not info.get("found"):
+        return {"ok": False, "error": localefmt.chu("Chưa thấy Codex CLI trên máy.",
+                                                    "Codex CLI was not found on this machine.")}
+    task = _CLI_UPDATE_TASKS.get("codex")
+    if task and not task.done():
+        return await asyncio.shield(task)   # the page-open update is already on it: its answer is this press's answer
+    return await _update_codex("manual", info.get("latest") or "")
+
+
 @app.post("/claude/update")
 async def claude_update_now():
     """Nút "Cập nhật Claude Code" trên trang Models: chạy ngay, không chờ vòng hằng ngày.
 
     2026-11-10: the same press also looks for a newer Claude Agent SDK (sdk_update.py); its result rides along under
     `sdk` and never changes whether the Claude Code update itself counts as done."""
-    kq = await _cap_nhat_claude("tay")
+    task = _CLI_UPDATE_TASKS.get("claude")
+    if task and not task.done():
+        kq = await asyncio.shield(task)   # the page-open update is already running
+    else:
+        kq = await _cap_nhat_claude("tay", await asyncio.to_thread(
+            npm_latest.latest, claude_update.NPM_PACKAGE))
     kq = dict(kq or {})
     kq["sdk"] = await _update_sdk("manual")
     return kq
@@ -7177,20 +7257,29 @@ async def _tu_cap_nhat_claude():
     # The on/off switch (settings model.claude_auto_update, env override) is read on every pass
     # below, not here: turning it off on the Models page must stop the next run without a restart,
     # and turning it back on must not need one either.
-    if deploy_info.deploy_mode() == "docker":
-        return
+    # Docker (2026-12-08): Claude Code and the SDK come with the image, but Codex can update into ~/.local
+    # (codex_update), so the loop runs there too and skips the first two.
+    docker = deploy_info.deploy_mode() == "docker"
 
     async def _vong():
         await asyncio.sleep(120)
         while True:
             try:
-                if claude_update.bat() and claude_update.den_han() and claude_cli.find_claude_cli():
+                if not docker and claude_update.bat() and claude_update.den_han() and claude_cli.find_claude_cli():
                     await _cap_nhat_claude("tu_dong")
             except Exception as e:
                 print(f"[claude update] vòng tự cập nhật lỗi: {type(e).__name__}: {e}",
                       file=sys.stderr)
             try:
-                if sdk_update.enabled() and sdk_update.due():
+                # Codex too (2026-12-08), on the same pass: only when npm has a newer version, else just note the look.
+                if codex_update.enabled() and codex_update.due() and claude_cli.find_codex_cli():
+                    info = await asyncio.to_thread(cli_updates.codex_info, True)
+                    if info.get("newer") and not _cli_update_running("codex"):
+                        await _update_codex("auto", info.get("latest") or "")
+            except Exception as e:  # noqa: BLE001
+                print(f"[codex update] daily pass failed: {type(e).__name__}: {e}", file=sys.stderr)
+            try:
+                if not docker and sdk_update.enabled() and sdk_update.due():
                     await _update_sdk("auto")
             except Exception as e:  # noqa: BLE001
                 print(f"[sdk update] daily pass failed: {type(e).__name__}: {e}", file=sys.stderr)
@@ -9060,6 +9149,8 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
         # Daily Claude Code update switch (Models page). Same reason for its own branch as above.
         if claude_update.SETTING_KEY in patch:
             m[claude_update.SETTING_KEY] = patch[claude_update.SETTING_KEY] is True
+        if codex_update.SETTING_KEY in patch:   # the same switch on the ChatGPT card, for Codex (2026-12-08)
+            m[codex_update.SETTING_KEY] = patch[codex_update.SETTING_KEY] is True
         # Legacy trực tiếp (tương thích ngược)
         for k in ("engine", "claude_model", "openrouter_model"):
             if k in patch:
@@ -9269,7 +9360,8 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
         return JSONResponse({"ok": False, "error": localefmt.chu("section không hợp lệ", "invalid section")}, status_code=400)
 
     cfgmod.write_settings(cfg)
-    if section == "model" and set(patch) != {claude_update.SETTING_KEY}:
+    _only_switches = bool(patch) and set(patch) <= {claude_update.SETTING_KEY, codex_update.SETTING_KEY}
+    if section == "model" and not _only_switches:
         # 2026-12-03: a saved order, a new key or a new auth mode can leave MAIN on a Claude Code that is not signed in.
         # The CLI's cached word only (the Models page asked it while drawing): a save never waits on the CLI.
         await asyncio.to_thread(_routing_main_fix)
@@ -9281,8 +9373,8 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
         try:
             if "claude_auth" in patch:
                 connect_health.engine_reconnected("claude")
-            elif set(patch) == {claude_update.SETTING_KEY}:
-                pass   # the update switch changes no engine, so there is nothing to re-probe
+            elif _only_switches:
+                pass   # an update switch changes no engine, so there is nothing to re-probe
             else:
                 connect_health.probe_engines()
         except Exception as e:
@@ -9884,11 +9976,12 @@ def _why_no_models(provider: str, m: dict, cause: str = "") -> str:
                 "from Codex itself. Install it with `npm i -g @openai/codex` (on macOS you can use "
                 "`brew install codex`), then click again. If it is installed somewhere unusual, point "
                 "to it with the JAVIS_CODEX_BIN environment variable.")
+        # 2026-12-08: the card now has its own update button (codex_update), so the sentence points at it.
         return localefmt.chu(
-            "Có Codex CLI nhưng nó chưa trả được danh sách model. Thường là bản Codex quá "
-            "cũ (`npm i -g @openai/codex@latest`), hoặc máy chưa chạy `codex login` lần nào.",
-            "Codex CLI is present but has not returned a model list yet. Usually Codex is too "
-            "old (`npm i -g @openai/codex@latest`), or `codex login` has never been run on this machine.")
+            "Có Codex CLI nhưng nó chưa trả được danh sách model. Thường là bản Codex quá cũ: bấm "
+            "Cập nhật Codex ngay trên thẻ này.",
+            "Codex CLI is present but has not returned a model list yet. Usually Codex is too old: press "
+            "Update Codex on this card.")
     if provider == "ollama":
         return localefmt.chu("Không gọi được Ollama. Kiểm tra máy chủ Ollama còn chạy và key còn hạn.",
                              "Could not reach Ollama. Check that the Ollama server is running and the key is still valid.")
