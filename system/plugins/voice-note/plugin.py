@@ -2,7 +2,7 @@
 
 Idea from OpenMausBot's voice notes. The audio is made by server/voice_note.py (Edge TTS) and saved in
 the brain's attachments/voice/; the answer embeds it as a markdown link, which the dashboard draws as
-an audio player and Telegram sends as an audio file. min_mode=safe: it writes a file.
+an audio player and Telegram sends as a voice message (telegram_bot._send_voice). min_mode=safe: it writes a file.
 """
 from __future__ import annotations
 
