@@ -120,6 +120,17 @@ async def main():
           rs.get("initialItems") == [{"role": "user", "text": "Doanh thu hôm qua bao nhiêu?"},
                                      {"role": "assistant", "text": "Hôm qua 11 triệu."}])
     check("realtime/start: bộ nhớ vào prompt", "xưng anh" in rs.get("prompt", ""))
+    # #2180: the saved address form and language bind the call, they are not "context only".
+    rs_prompt = rs.get("prompt", "")
+    check("realtime/start: memory label makes address form and language binding",
+          "binding for the whole call" in rs_prompt and "chỉ làm ngữ cảnh" not in rs_prompt
+          and rs_prompt.index("binding for the whole call") < rs_prompt.index("xưng anh"))
+    check("realtime/start: fixed locale does not switch language on a greeting",
+          "never switch because of a greeting" in rs_prompt and "clearly speaks another language" not in rs_prompt)
+    auto_prov = voice_live.ChatGPTLive(recognition_lang="auto", app_server_getter=getter)
+    check("auto locale keeps detecting the spoken language",
+          "Detect the user's spoken language and reply in that language." in auto_prov.system
+          and "never switch because of a greeting" not in auto_prov.system)
 
     # dịch thông báo
     fake.push("thread/realtime/transcript/delta", role="user", delta="Doanh thu")

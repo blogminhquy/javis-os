@@ -33,6 +33,21 @@ class LiveLanguageTests(unittest.TestCase):
                 self.assertNotIn("tiếng Việt", auto.system)
                 self.assertIn("Detect", auto.system)
 
+    def test_fixed_locale_ignores_greetings_and_auto_is_unchanged(self):
+        # #2180: a greeting like "Hello" flipped a vi-VN call into English.
+        for provider in ("gemini", "openai", "gpt-live"):
+            with self.subTest(provider=provider):
+                explicit = self.provider(provider, "vi-VN").system
+                auto = self.provider(provider, "auto").system
+                self.assertIn("Listen and reply in vi-VN for the whole call", explicit)
+                self.assertIn("explicitly asks for another language or speaks several full sentences", explicit)
+                self.assertIn("never switch because of a greeting, a single word", explicit)
+                self.assertNotIn("clearly speaks another language", explicit)
+                self.assertNotIn("never switch because of a greeting", auto)
+        self.assertEqual(vl._language_instruction("auto"),
+                         "Detect the user's spoken language and reply in that language. If audio is unclear, "
+                         "ask for repetition in the current language; do not infer a language switch from noise.")
+
     def test_gemini_language_stays_in_prompt_not_unsupported_schema(self):
         setup = self.provider("gemini", "ja-JP").setup_message()["setup"]
         self.assertEqual(setup["inputAudioTranscription"], {})
