@@ -11,9 +11,9 @@ Một Bot chuyên trách trả lời được khách nhắn vào **WeChat Offici
 | **Official Account** (tài liệu này) | Mọi người dùng WeChat đã theo dõi tài khoản | Tài khoản đã xác minh, tên miền công khai | Có, kênh **WeChat** |
 | **WeChat ClawBot** (iLink Bot API của Tencent, 2026) | Chỉ đúng người quét mã QR | Một nick WeChat cá nhân | Chưa. Đây là trợ lý riêng, không phải kênh khách hàng |
 | **WeCom, Chăm sóc khách hàng** | Người dùng WeChat bấm vào link của doanh nghiệp | Doanh nghiệp WeCom đã xác minh | Chưa |
-| Nick cá nhân qua công cụ không chính thức | Ai cũng nhắn được | Phần mềm lách giao thức | Không. Trái điều khoản WeChat, nick dễ bị khoá |
+| Nick cá nhân qua công cụ không chính thức | Ai cũng nhắn được | Phần mềm lách giao thức | Không có trong lõi: trái điều khoản WeChat, nick dễ bị khoá. Ai chấp nhận rủi ro thì cài gói **WeChat cá nhân** ở Kho cài đặt (quét QR như Zalo cá nhân, [hướng dẫn](https://git.javisos.com/javis-store/blob/huong-dan/wechat-ca-nhan.md)) |
 
-Chatbot là để KHÁCH nhắn vào, nên chỉ Official Account hợp việc. Javis đi qua API chính thức của WeChat (`api.weixin.qq.com`).
+Chatbot là để KHÁCH nhắn vào, nên trong các đường chính thức chỉ Official Account hợp việc. Javis đi qua API chính thức của WeChat (`api.weixin.qq.com`).
 
 | | WeChat Official Account |
 |---|---|
