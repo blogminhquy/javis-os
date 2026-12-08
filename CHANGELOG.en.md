@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.707.1] - 2026-12-08
+### Fixed
+- **Approval teams catch a planted git repository anywhere.** When an assistant running on Codex creates a git repository or changes git config in any subfolder, its step stops for approval, as it already did for code files at the root.
+
 ## [0.707.0] - 2026-12-08
 ### Improved
 - **Javis voice notes reach Telegram as real voice messages.** Ask Javis to "read it to me" or turn on **Read it aloud** for a reminder, and the bot sends a voice message with a waveform and the 1.5x, 2x speed button, like a recorded one, instead of an mp3 music file. Without ffmpeg on the server, or with voice messages turned off, you still get the mp3 as before.

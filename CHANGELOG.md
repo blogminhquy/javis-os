@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.707.1] - 2026-12-08
+### Sửa lỗi
+- **Nhóm cần duyệt phát hiện kho git giả ở mọi chỗ.** Trợ lý chạy bằng Codex dựng một kho git hay sửa cấu hình git ở bất kỳ thư mục con nào thì bước đó dừng lại chờ duyệt, như khi sửa file chạy mã ở thư mục gốc.
+
 ## [0.707.0] - 2026-12-08
 ### Cải thiện
 - **Tin thoại của Javis tới Telegram đúng dạng tin nhắn thoại.** Bảo Javis "đọc cho anh nghe" hay bật **Đọc thành tiếng** cho nhắc hẹn, bot gửi tin nhắn thoại có sóng âm và nút tua 1,5x, 2x như người ghi âm, không còn là file nhạc mp3. Máy chủ thiếu ffmpeg hay bạn đã tắt nhận tin nhắn thoại thì vẫn nhận file mp3 như trước.
