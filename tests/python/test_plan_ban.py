@@ -542,6 +542,10 @@ try:
           and not plan_ban.paused(GPT))
     plan_ban.trip(GPT, "a2", GPT_LOCK, tell=False)
     check("a lock on an account that is still on pauses the card as before", plan_ban.paused(GPT))
+    reset()
+    plan_accounts.save(m_off, GPT, [{"id": "main", "enabled": False}], removed=["a2"])
+    check("a card left with only a switched-off account 1 still pauses on its lock and tells the owner",
+          plan_ban.note_error(GPT, GPT_LOCK) and plan_ban.paused(GPT) and len(told) == 1, told)
 finally:
     cfgmod.read_settings = _rs
 reset()

@@ -145,16 +145,17 @@ def trip(provider: str, account: str, text, now: float = None, tell: bool = True
 
 
 def _switched_off(provider: str, account: str) -> bool:
-    """Whether the owner turned this account of the card off on the Models page. False when unknown."""
+    """Whether the owner turned this account of the card off on the Models page while another account of the card stays
+    on (the card then runs without it). False when unknown, and when no other account is on: a card left with only a
+    switched-off account still runs on it (plan_accounts.current), so its lock must still pause the card and be told."""
     try:
         import config as cfgmod
         import plan_accounts
-        for a in plan_accounts.accounts(cfgmod.read_settings().get("model") or {}, provider):
-            if a["id"] == account:
-                return not a["enabled"]
+        lst = plan_accounts.accounts(cfgmod.read_settings().get("model") or {}, provider)
+        return any(a["id"] == account and not a["enabled"] for a in lst) and any(
+            a["enabled"] for a in lst if a["id"] != account)
     except Exception:  # noqa: BLE001 - unknown is "on": a lock is still recorded
-        pass
-    return False
+        return False
 
 
 def note_error(provider: str, text, account: str = "main") -> bool:
