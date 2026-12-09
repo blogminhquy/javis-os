@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.709.1] - 2026-12-09
+### Fixed
+- **A ChatGPT card paused after a lock now also stops the paths that call the ChatGPT plan directly.** Dictation, image vision, image generation and ChatGPT Live calls used to keep calling account 1 or the locked account itself. While the card is paused these paths now call no account of it: dictation moves to another ear, a call takes another path, and image vision and image generation say plainly that the card is paused. The call settings card also gives the real reason instead of saying the plan is out of quota.
+- **A locked ChatGPT account is recognised on every path.** A lock met during dictation, image vision, image generation or a call now pauses the card and rings the bell once, as it does in chat.
+
 ## [0.709.0] - 2026-12-09
 ### Added
 - **A breaker for locked plan accounts.** When the provider says it locked an account (Google, for example: "disabled in this account for violation of Terms of Service"), Javis pauses that whole card and does not carry on with its next account. Chat, chatbots, workflows, teams and background work move to the next card of the Usage order, and the bell tells you once with what to do. Before, Javis read it as an ordinary error: it ran the same job again at once on the next Google account, then tried the locked one again 6 hours later.

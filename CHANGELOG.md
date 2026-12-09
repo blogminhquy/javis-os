@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.709.1] - 2026-12-09
+### Sửa lỗi
+- **Thẻ ChatGPT bị tạm ngắt vì khoá thì các đường gọi thẳng gói ChatGPT cũng dừng.** Đọc chữ từ giọng nói, xem ảnh, tạo ảnh và cuộc gọi ChatGPT Live trước đây vẫn gọi tài khoản 1 hoặc chính tài khoản bị khoá. Nay khi thẻ đang ngắt, các đường này không gọi tài khoản nào của thẻ: giọng nói chuyển sang tai nghe khác, cuộc gọi chuyển sang đường khác, còn xem ảnh và tạo ảnh báo rõ thẻ đang tạm ngắt. Thẻ cài đặt cuộc gọi cũng nói đúng lý do thay vì báo gói hết lượt.
+- **Tài khoản ChatGPT bị khoá được nhận ra ở mọi đường.** Lỗi khoá gặp khi đọc chữ từ giọng nói, xem ảnh, tạo ảnh hay trong cuộc gọi cũng ngắt thẻ và báo chuông một lần, như khi gặp trong chat.
+
 ## [0.709.0] - 2026-12-09
 ### Thêm mới
 - **Cầu dao khi tài khoản gói bị khoá.** Nhà cung cấp báo đã khoá một tài khoản (ví dụ Google: "disabled in this account for violation of Terms of Service") thì Javis ngắt cả thẻ đó, không chạy tiếp bằng tài khoản kế của thẻ. Chat, chatbot, workflow, nhóm và việc nền chuyển sang thẻ kế trong Thứ tự dùng, chuông báo một lần kèm việc cần làm. Trước đây Javis coi đó là lỗi thường: chạy lại ngay việc đó bằng tài khoản Google kế, rồi 6 tiếng sau thử lại tài khoản đã bị khoá.
