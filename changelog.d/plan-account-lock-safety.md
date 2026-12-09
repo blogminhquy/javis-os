@@ -14,7 +14,7 @@ title: A locked plan account pauses its card; Antigravity cards warn about the l
 
 ### Bảo mật
 - **Thư mục đăng nhập của tài khoản gói phụ chỉ chủ máy mở được.** Trên Linux và macOS, thư mục giữ token của các tài khoản ChatGPT, Grok, Claude và Google phụ được đặt quyền 700, kể cả thư mục tạo từ trước.
-- **Chatbot khách không gửi câu báo khoá của nhà cung cấp cho khách.** Câu đó đi vào chuông của chủ máy, lượt trả lời chuyển sang thẻ kế.
+- **Khách không làm ngắt được thẻ của bạn.** Javis chỉ tin câu báo khoá khi nó nằm trong lỗi của chính engine, không bao giờ trong câu trả lời, nên khách dụ chatbot nhắc lại câu đó cũng không ngắt được gì. AI bên ngoài nối qua Javis Gate cũng không mở lại được thẻ đang ngắt.
 - **Token của tài khoản gói phụ không lọt vào git.** Trên bản cài Linux, thư mục đăng nhập của các tài khoản ChatGPT, Grok, Claude và Google phụ nằm trong thư mục mã nguồn; nay git bỏ qua nó, nên một lệnh commit nhầm không mang token theo.
 
 ## en
@@ -29,5 +29,5 @@ title: A locked plan account pauses its card; Antigravity cards warn about the l
 
 ### Security
 - **Extra plan account sign-in folders open for their owner only.** On Linux and macOS, the folders holding the tokens of extra ChatGPT, Grok, Claude and Google accounts get mode 700, folders made earlier included.
-- **Customer chatbots never send the provider's lock sentence to a customer.** It goes to the owner's bell, and the turn moves to the next card.
+- **A customer cannot pause your card.** Javis trusts the lock sentence only in an engine's own error, never in an answer, so a customer who gets a chatbot to repeat it pauses nothing. An outside AI connected through Javis Gate cannot reopen a paused card either.
 - **Extra plan account tokens stay out of git.** On a Linux install, the sign-in folders of extra ChatGPT, Grok, Claude and Google accounts sit inside the code folder; git now ignores them, so a stray commit cannot carry the tokens along.
