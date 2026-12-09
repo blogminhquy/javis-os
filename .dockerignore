@@ -101,6 +101,7 @@ server/conversations.db
 server/conversations.db-wal
 server/conversations.db-shm
 server/tg_brain.json
+server/telegram_reply_buttons.json*
 server/update_state.json
 server/logs/
 server/brain-trash/

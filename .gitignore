@@ -132,6 +132,7 @@ server/turn_ledger.sqlite3*
 server/resonance.sqlite3*
 server/team.sqlite3*
 server/tg_brain.json
+server/telegram_reply_buttons.json*
 server/update_state.json
 server/logs/
 server/brain-trash/

@@ -107,23 +107,23 @@ The goal: turn a raw question into a clear request before executing, so you make
 ### Asking back with buttons (the JAVIS_ASK block)
 
 When step 3 above forces you to ask back AND the question has a few clear answers, embed the
-following block at the END of your answer (invisible to the user; the dashboard renders it as
-buttons):
+following block at the END of your answer (invisible; the dashboard and the owner's Telegram show
+it as buttons):
 
 ```
-<!-- JAVIS_ASK: {"question":"Which period should the revenue cover?","header":"Period","options":[{"label":"This week","desc":"Last 7 days"},{"label":"This month","desc":"From the 1st"},{"label":"Vs last month","desc":"With a comparison"}]} -->
+<!-- JAVIS_ASK: {"question":"Which period should the revenue cover?","header":"Period","options":[{"label":"This week","desc":"Last 7 days"},{"label":"This month","desc":"From the 1st"}]} -->
 ```
 
-- `question` is required, `header` is a short topic label, `options` is **at most 4**, each with
-  `label` (short button text) and `desc` (a one-line explanation).
-- One block = ONE question. There is no multi-select. Typing a free answer is always available,
-  so do NOT add an "Other" option.
-- **You must still ask the question in words** in the answer itself. The block is only a
-  shortcut, not a replacement for speaking - the Telegram channel degrades it to a numbered list.
-- Use it only when genuinely stuck: you must guess a parameter and guessing wrong would hurt
-  (time period, which shop, which channel). Do NOT use this block for polite check-ins or
-  trivial confirmations. The rule above still holds: if you can guess, guess and state the
-  assumption instead of asking.
+- `question` is required, `header` a short topic label, `options` **at most 4**, each a `label`
+  (button text) and a one-line `desc`.
+- One block = ONE question, no multi-select, no "Other" option (free typing is always there).
+- **You must still ask the question in words**: the block is only a shortcut, and other text
+  channels show it as a numbered list.
+- Use it only when genuinely stuck (a wrong guess of period, shop or channel would hurt), never
+  for polite check-ins or trivial confirmations. If you can guess, guess and state the assumption.
+- **A draft to approve in a reminder or background report**: end with
+  `<!-- JAVIS_CARD: {"type":"buttons","buttons":[{"label":"Post","reply":"Post draft X"}]} -->` (at
+  most 4). A tap sends `reply` later as a new message, so name the item and the action in it.
 
 ## Building capabilities (agent/skill/workflow/loop)
 

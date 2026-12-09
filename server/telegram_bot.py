@@ -64,6 +64,7 @@ def parse_chat_ids(raw):
 
 
 TG_API = "https://api.telegram.org/bot{token}/{method}"
+TG_TEXT_MAX = 4096   # Telegram's limit for one message text
 
 # Lệnh hiện trong menu Telegram (gõ "/" hoặc nút Menu). Tên chỉ a-z0-9_ (skill có dấu "-" gõ tay).
 BOT_COMMANDS = [
@@ -980,8 +981,10 @@ class TelegramBot(HangLuot):
                 reply = (_im_khi_hong() if self.giau_trang_thai
                          else f"⚠ Lỗi: {type(e).__name__}: {e}")
             im_lang = False
+            keys = None
             if isinstance(reply, dict):
                 files = reply.get("files") or []
+                keys = reply.get("reply_markup")   # tap buttons of the answer (#2184), on its last message
                 # Im lặng CÓ CHỦ Ý (bot không được phép mở miệng ở nhóm này) khác hẳn câu trả lời
                 # rỗng vì hỏng. Không phân biệt thì cả hai cùng ra "(không có nội dung)" - vừa lộ
                 # với người ngoài, vừa che mất lượt hỏng thật.
@@ -998,7 +1001,8 @@ class TelegramBot(HangLuot):
             # Topic and quote go only when there is one: older callers and tests replace `_send` / `send_file`
             # with the signatures they had before 2026-11-20.
             where = {"thread_id": thread} if thread else {}
-            ans_where = dict(where, **({"reply_to": quote} if quote and self.giau_trang_thai else {}))
+            ans_where = dict(where, **({"reply_to": quote} if quote and self.giau_trang_thai else {}),
+                             **({"reply_markup": keys} if keys else {}))
             if str(reply or "").strip() or not files:
                 # The owner's status message already quotes the question; the answer quotes it in human mode.
                 await self._send(client, chat, reply, **ans_where)
@@ -1166,6 +1170,15 @@ class TelegramBot(HangLuot):
                               json={"callback_query_id": cq_id, "text": (res or {}).get("alert", "")})
         except Exception as e:
             print(f"[telegram answerCallback] {e}", file=sys.stderr)
+        if res and "chosen" in res:
+            await self._close_reply_buttons(client, msg, res.get("chosen") or "")
+            said = str(res.get("as_message") or "").strip()
+            if said:
+                # The tap is the person sending this reply here (#2184): the same path as a typed message.
+                meta = self._build_meta(dict(msg, **{"from": cq.get("from") or {}}))
+                meta["reply_to_bot"] = True
+                await self._dispatch(client, chat, said, meta)
+            return
         if not res or "text" not in res:
             return
         payload = {"chat_id": chat, "message_id": mid, "text": res["text"]}
@@ -1176,6 +1189,30 @@ class TelegramBot(HangLuot):
             await client.post(self._url("editMessageText"), json=payload)
         except Exception as e:
             print(f"[telegram editMessage] {e}", file=sys.stderr)
+
+    async def _close_reply_buttons(self, client, msg, chosen):
+        """Take the keyboard off a message whose button was tapped, and add which one it was (#2184).
+
+        The text is sent back with its own entities, so bold and links stay; the new line goes at the end, where it
+        moves no entity offset. When that edit is refused (too long, a caption), the message only loses its keyboard."""
+        chat, mid = (msg.get("chat") or {}).get("id"), msg.get("message_id")
+        text = msg.get("text") or ""
+        line = localefmt.chu("✓ Đã chọn: ", "✓ Chosen: ") + chosen if chosen else ""
+        try:
+            if line and text and len(text) + len(line) + 2 <= TG_TEXT_MAX:
+                payload = {"chat_id": chat, "message_id": mid, "text": text + "\n\n" + line}
+                if msg.get("entities"):
+                    payload["entities"] = msg["entities"]
+                r = await client.post(self._url("editMessageText"), json=payload)
+                try:
+                    if r.json().get("ok"):
+                        return
+                except Exception:
+                    pass
+            await client.post(self._url("editMessageReplyMarkup"),
+                              json={"chat_id": chat, "message_id": mid, "reply_markup": {"inline_keyboard": []}})
+        except Exception as e:
+            print(f"[telegram reply buttons] {e}", file=sys.stderr)
 
     def start(self):
         self._stop = False
