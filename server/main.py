@@ -32903,6 +32903,13 @@ async def messenger_check(request: Request):
             info = await messenger_setup.debug_token(c, cr["access_token"], app_id, cr["app_secret"])
             wh = await messenger_setup.instagram_webhook(c, app_id, cr["app_secret"])
             chk.setdefault("items", []).append(messenger_setup.instagram_item(ig, info.get("scopes", []), wh))
+        # Issue #2172: settings can all be right while customers' messages still never arrive. Compare the Page's own
+        # inbox with Javis's; Repair files the missed ones in the inbox.
+        inb = await messenger_setup.inbound_check(c, aid, cr["page_id"], cr["access_token"], cr["app_secret"],
+                                                  repair=bool(body.get("repair")))
+        chk.setdefault("items", []).append(inb["item"])
+        if inb["item"]["ok"] is False:
+            chk["ok"] = False
     return {"ok": True, "account": _ms_account_view(channel_accounts.get_account(aid) or a),
             "check": chk, "repair_errors": errs}
 
