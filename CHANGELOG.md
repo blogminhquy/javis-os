@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.710.0] - 2026-12-09
+### Cải thiện
+- **Ô chọn ngoại lệ của chatbot hiện ID dưới tên.** Hai người trùng tên hiển thị giờ phân biệt được bằng ID, cả trong kết quả tìm lẫn ngoại lệ đã lưu.
+- **Tìm được bằng ID.** Gõ cả dãy hoặc vài số của ID vào ô tìm là ra đúng người hay nhóm đó. Ô chọn người và nhóm bot trả lời cũng hiện ID và tìm bằng ID như vậy.
+### Sửa lỗi
+- **Tên quá dài trong ngoại lệ đã lưu không còn đẩy khung cài đặt bot tràn khỏi màn điện thoại.**
+
 ## [0.709.1] - 2026-12-09
 ### Sửa lỗi
 - **Thẻ ChatGPT bị tạm ngắt vì khoá thì các đường gọi thẳng gói ChatGPT cũng dừng.** Đọc chữ từ giọng nói, xem ảnh, tạo ảnh và cuộc gọi ChatGPT Live trước đây vẫn gọi tài khoản 1 hoặc chính tài khoản bị khoá. Nay khi thẻ đang ngắt, các đường này không gọi tài khoản nào của thẻ: giọng nói chuyển sang tai nghe khác, cuộc gọi chuyển sang đường khác, còn xem ảnh và tạo ảnh báo rõ thẻ đang tạm ngắt. Thẻ cài đặt cuộc gọi cũng nói đúng lý do thay vì báo gói hết lượt.
