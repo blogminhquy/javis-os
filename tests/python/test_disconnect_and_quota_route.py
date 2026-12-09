@@ -115,7 +115,8 @@ src = (Path(SERVER) / "main.py").read_text(encoding="utf-8")
 check("the disconnect and retry endpoints exist", '@app.post("/antigravity/logout")' in src
       and '@app.post("/antigravity/reconnect")' in src and '@app.post("/routing/retry")' in src)
 check("pinning a chat, making a card MAIN and reordering lift the chosen card's mark",
-      src.count("_clear_pin_limit(prov)") >= 2 and "_clear_pin_limit(ids[0])" in src)
+      "_clear_pin_limit(prov)" in src and "_clear_pin_limit(prov, lift_lock=lift_lock)" in src
+      and "_clear_pin_limit(ids[0])" in src)
 
 print()
 if fails:
