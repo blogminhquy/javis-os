@@ -16,7 +16,10 @@ Covered here:
      a healthy one; the Models page marks the locked account; account folders are readable by the owner only;
   4. background work: the chain never runs another account of the locked card, but still runs the next card;
   5. chat, bots, workflow steps and team turns: the card reads as unable to run, the refusal is named for what it is,
-     Javis Gate (an outside AI) cannot lift the pause, and the ChatGPT chatbot path stops rotating on a lock.
+     Javis Gate (an outside AI) cannot lift the pause, and the ChatGPT chatbot path stops rotating on a lock;
+  6. the ChatGPT paths that call the plan's HTTP door themselves (owner text-only turns and image look-ups through
+     bot_oauth_rotation, dictation, image vision, image generation, ChatGPT Live): a lock they meet pauses the card,
+     and while it is paused they refuse without calling any account of it.
 """
 from _paths import ROOT, SERVER  # noqa: F401
 import asyncio
@@ -311,6 +314,248 @@ check("every sign-in mark hands over the refusal, so a lock is told apart",
       and '_limit_frame(_ModelText(final_text), "claude-code",' in src)
 reset()
 
+
+# ---- 6. ChatGPT paths that call the plan's HTTP door themselves ----
+import signin_loss  # noqa: E402
+import stt  # noqa: E402
+import image_gen  # noqa: E402
+import image_vision  # noqa: E402
+import codex_realtime  # noqa: E402
+import voice_live  # noqa: E402
+
+GPT_LOCK = "ChatGPT 401: Your OpenAI account has been deactivated, please check your email for more information."
+
+
+async def _owner_turn(factory):
+    return [ev async for ev in bot_oauth_rotation.stream(factory, "tok", "acc")]
+
+owner_calls = []
+
+
+async def _gpt_locked(token, aid):
+    owner_calls.append(token)
+    yield {"type": "error", "content": GPT_LOCK}
+
+
+async def _one_error(text):
+    yield {"type": "error", "content": text}
+
+
+async def _gpt_ok(token, aid):
+    owner_calls.append(token)
+    yield {"type": "text", "content": "hi"}
+    yield {"type": "final", "content": "hi"}
+
+reset()
+got = asyncio.run(_owner_turn(_gpt_locked))
+check("an owner text-only turn or image look-up on account 1 pauses the card when the provider locks it",
+      plan_ban.paused(GPT) and "main" in plan_ban.locked(GPT) and got[-1].get("content") == GPT_LOCK)
+check("the owner is told once", len([t for t in told if "plan-ban:openai-oauth" in t[1].get("dedup", "")]) == 1, told)
+owner_calls.clear()
+got = asyncio.run(_owner_turn(_gpt_ok))
+stop = plan_ban.refusal(GPT)
+check("while paused, the shared ChatGPT door refuses before any request (owner turns)",
+      owner_calls == [] and got == [{"type": "error", "content": stop}], got)
+got = asyncio.run(_bot_turn(_gpt_ok))
+check("... and bot turns, on a one-account install too", owner_calls == [] and got[-1].get("content") == stop)
+check("the refusal names the card and is neither a lock nor a lost sign-in, so it marks nothing",
+      "ChatGPT" in stop and not plan_ban.is_ban_error(stop) and not signin_loss.is_signin_error(stop), stop)
+reset()
+check("a running card gives no refusal", plan_ban.refusal(GPT) == "")
+got = asyncio.run(_owner_turn(lambda t, a: _one_error("ChatGPT 429: " + LIMIT)))
+check("a quota refusal on account 1 never pauses the card", not plan_ban.paused(GPT))
+
+
+# Dictation: the ChatGPT ear posts to the plan's transcribe endpoint itself.
+class _FakeHTTP:
+    calls = []
+    answer = (200, {"text": "xin chào"})
+
+    def __init__(self, *a, **k):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def post(self, url, **k):
+        _FakeHTTP.calls.append((url, k.get("headers", {}).get("Authorization")))
+        code, body = _FakeHTTP.answer
+
+        class R:
+            status_code = code
+
+            def json(self):
+                return body
+        return R()
+
+_real_client, _real_ready = stt.httpx.AsyncClient, stt._api_ready
+stt.httpx.AsyncClient = _FakeHTTP
+
+
+async def _same(data, name):
+    return data, name
+
+stt._api_ready = _same
+try:
+    reset()
+    _FakeHTTP.answer = (401, {"error": {"message": "Your OpenAI account has been deactivated, please check your email.",
+                                        "code": "account_deactivated"}})
+    r = asyncio.run(stt.chatgpt_nghe(b"abc", "v.webm", "tok-1"))
+    check("dictation on account 1 pauses the card when the provider locks it",
+          not r["ok"] and plan_ban.paused(GPT) and "main" in plan_ban.locked(GPT), r)
+    _FakeHTTP.calls.clear()
+    _FakeHTTP.answer = (200, {"text": "xin chào"})
+    r = asyncio.run(stt.chatgpt_nghe(b"abc", "v.webm", "tok-1"))
+    check("while paused, dictation hands the sentence to the next ear without calling ChatGPT",
+          not r["ok"] and r["ly_do"] == "loi" and _FakeHTTP.calls == [], (r, _FakeHTTP.calls))
+    reset()
+    _FakeHTTP.answer = (429, {"error": {"message": LIMIT}})
+    asyncio.run(stt.chatgpt_nghe(b"abc", "v.webm", "tok-1"))
+    check("a dictation quota refusal never pauses the card", not plan_ban.paused(GPT))
+finally:
+    stt.httpx.AsyncClient, stt._api_ready = _real_client, _real_ready
+reset()
+
+# Image vision (the brain's image look tool).
+_real_vc, _real_look, _real_ref = openai_oauth.valid_creds, image_vision._look_once, image_gen.read_reference_image
+looks = []
+openai_oauth.valid_creds = lambda: {"access_token": "tok-1", "account_id": "acc-1"}
+image_gen.read_reference_image = lambda p, root=None: {"ok": True, "data_url": "data:image/png;base64,AA=="}
+
+
+async def _look_locked(payload, headers, timeout_s):
+    looks.append(headers.get("Authorization"))
+    return [], "", "ChatGPT 401: " + GPT_LOCK.split(": ", 1)[1], 401
+
+
+async def _look_answer(payload, headers, timeout_s):
+    looks.append(headers.get("Authorization"))
+    return ["Your OpenAI account has been deactivated"], "", "", 0   # the MODEL describing a screenshot
+
+image_vision._look_once = _look_answer
+try:
+    r = asyncio.run(image_vision.describe_images(["a.png"]))
+    check("an image whose description quotes the lock sentence never pauses the card",
+          r["ok"] and not plan_ban.paused(GPT), r)
+    image_vision._look_once = _look_locked
+    r = asyncio.run(image_vision.describe_images(["a.png"]))
+    check("image vision on account 1 pauses the card when the provider locks it",
+          not r["ok"] and plan_ban.paused(GPT) and "main" in plan_ban.locked(GPT), r)
+    looks.clear()
+    r = asyncio.run(image_vision.describe_images(["a.png"]))
+    check("while paused, image vision refuses without calling ChatGPT",
+          not r["ok"] and r["error"] == plan_ban.refusal(GPT) and looks == [], (r, looks))
+    reset()
+
+    async def _look_stream_locked(payload, headers, timeout_s):
+        return [], "", GPT_LOCK.split(": ", 1)[1], 0      # the provider's error inside the stream
+
+    image_vision._look_once = _look_stream_locked
+    r = asyncio.run(image_vision.describe_images(["a.png"]))
+    check("a lock reported inside the image vision stream pauses the card too", not r["ok"] and plan_ban.paused(GPT), r)
+finally:
+    image_vision._look_once = _real_look
+reset()
+
+# Image generation: rotates accounts on quota, so a lock must stop it on the spot.
+_real_order, _real_vcf, _real_once = image_gen._image_account_order, openai_oauth.valid_creds_for, image_gen._mot_luot
+image_gen._image_account_order = lambda: ["main", "a2"]
+openai_oauth.valid_creds_for = lambda aid: {"access_token": "tok-" + aid, "account_id": "acc-" + aid}
+made = []
+
+
+async def _draw_locked(payload, headers, timeout_s):
+    made.append(headers.get("Authorization"))
+    return None, GPT_LOCK, 401
+
+image_gen._mot_luot = _draw_locked
+try:
+    r = asyncio.run(image_gen.generate_chatgpt("a red bottle"))
+    check("image generation stops on a lock and never tries the card's next account",
+          not r["ok"] and len(made) == 1 and plan_ban.paused(GPT) and "main" in plan_ban.locked(GPT), (r, made))
+    made.clear()
+    r = asyncio.run(image_gen.generate_chatgpt("a red bottle"))
+    check("while paused, image generation refuses without calling any account",
+          not r["ok"] and r["error"] == plan_ban.refusal(GPT) and made == [], (r, made))
+    reset()
+    made.clear()
+
+    async def _draw_locked_429(payload, headers, timeout_s):
+        made.append(headers.get("Authorization"))
+        return None, GPT_LOCK, 429      # a status that alone would move image generation to the next account
+
+    image_gen._mot_luot = _draw_locked_429
+    r = asyncio.run(image_gen.generate_chatgpt("a red bottle"))
+    check("a lock stops image generation even when its status reads as a quota refusal",
+          not r["ok"] and len(made) == 1 and plan_ban.paused(GPT), made)
+finally:
+    image_gen._image_account_order, openai_oauth.valid_creds_for, image_gen._mot_luot = _real_order, _real_vcf, _real_once
+    openai_oauth.valid_creds, image_gen.read_reference_image = _real_vc, _real_ref
+reset()
+
+# ChatGPT Live (voice calls): it picks the card's next account on quota, so a paused card must not open a call at all.
+_real_find = codex_realtime._find_cli
+codex_realtime._find_cli = lambda: "/usr/bin/codex"
+try:
+    cfg_live = {"model": {"openai_oauth": {"access_token": "t"}}}
+    check("ChatGPT Live runs on a running card", codex_realtime.realtime_available(cfg_live) == (True, ""))
+    live = voice_live.ChatGPTLive(account="a2", app_server_getter=lambda *a: None)
+    live.translate({"method": "thread/realtime/error", "params": {"message": GPT_LOCK}})
+    check("a lock met in a call pauses the card on the account the call ran on",
+          plan_ban.paused(GPT) and "a2" in plan_ban.locked(GPT), plan_ban.locked(GPT))
+    check("while paused, a call does not open ChatGPT Live and says why",
+          codex_realtime.realtime_available(cfg_live) == (False, "locked") and "locked" in voice_live.CHATGPT_UNAVAILABLE)
+    reset()
+    live.translate({"method": "thread/realtime/error", "params": {"message": LIMIT}})
+    check("a quota error in a call never pauses the card", not plan_ban.paused(GPT))
+finally:
+    codex_realtime._find_cli = _real_find
+reset()
+import voice_brain  # noqa: E402
+cfg_brain = {"model": {"openai_oauth": {"access_token": "t"}}}
+check("the call's quick-reply brain may use ChatGPT on a running card", voice_brain.plan_brain_available("codex", cfg_brain))
+plan_ban.trip(GPT, "main", GPT_LOCK, tell=False)
+check("... but not while the card is paused (every spoken turn would be refused)",
+      not voice_brain.plan_brain_available("codex", cfg_brain))
+reset()
+
+# Account 1 locked, then turned off by the owner (what the notice asks): the card runs on account 2, and the paths that
+# always use account 1's token (dictation, image vision, text-only turns) must not pause it again.
+m_off = {}
+plan_accounts.add(m_off, GPT, "a2", "Plus 2")
+(plan_accounts.home(GPT, "a2") / "auth.json").write_text(json.dumps({"tokens": {"access_token": "x"}}), "utf-8")
+_rs = cfgmod.read_settings
+cfgmod.read_settings = lambda: {"model": m_off}
+try:
+    plan_ban.trip(GPT, "main", GPT_LOCK)
+    plan_accounts.save(m_off, GPT, [{"id": "main", "enabled": False}, {"id": "a2", "enabled": True}])
+    check("turning the locked account 1 off lets the card run on account 2",
+          not plan_ban.paused(GPT) and [a["id"] for a in plan_accounts.usable(m_off, GPT)] == ["a2"])
+    owner_calls.clear()
+    asyncio.run(_owner_turn(_gpt_locked))
+    check("a text-only turn that still meets account 1's lock does not pause the card again",
+          not plan_ban.paused(GPT) and owner_calls == ["tok"])
+    check("nor does dictation or image vision (any account-1 path)", not plan_ban.note_error(GPT, GPT_LOCK)
+          and not plan_ban.paused(GPT))
+    plan_ban.trip(GPT, "a2", GPT_LOCK, tell=False)
+    check("a lock on an account that is still on pauses the card as before", plan_ban.paused(GPT))
+    reset()
+    plan_accounts.save(m_off, GPT, [{"id": "main", "enabled": False}], removed=["a2"])
+    check("a card left with only a switched-off account 1 still pauses on its lock and tells the owner",
+          plan_ban.note_error(GPT, GPT_LOCK) and plan_ban.paused(GPT) and len(told) == 1, told)
+finally:
+    cfgmod.read_settings = _rs
+reset()
+con = (Path(ROOT) / "dashboard" / "console.js").read_text(encoding="utf-8")
+vi = json.loads((Path(ROOT) / "dashboard" / "i18n" / "vi.json").read_text(encoding="utf-8"))
+en = json.loads((Path(ROOT) / "dashboard" / "i18n" / "en.json").read_text(encoding="utf-8"))
+check("the voice settings card explains a paused card in both languages",
+      'locked: "settings.vc_detail_locked"' in con and vi.get("settings.vc_detail_locked")
+      and en.get("settings.vc_detail_locked"))
+reset()
 print()
 if fails:
     print(f"ĐỎ {len(fails)} mục")

@@ -4570,6 +4570,7 @@
   "settings.vc_detail_no_login": "Muốn dùng ChatGPT Live: nối ChatGPT ở trang Models.",
   "settings.vc_detail_old_cli": "Muốn dùng ChatGPT Live: cập nhật Codex CLI lên bản 0.153 trở lên.",
   "settings.vc_detail_quota": "Muốn dùng ChatGPT Live: gói ChatGPT đang hết lượt, chờ tới giờ mở lại hoặc thêm tài khoản ChatGPT thứ hai ở trang Models.",
+  "settings.vc_detail_locked": "Muốn dùng ChatGPT Live: thẻ ChatGPT đang tạm ngắt vì nhà cung cấp đã khoá một tài khoản của thẻ. Xem thông báo ở chuông để mở lại.",
   "settings.vc_saved": "Đã lưu.",
   "settings.vc_group_edge": "Edge (miễn phí)",
   "settings.vc_eleven_opt": "Giọng ElevenLabs",

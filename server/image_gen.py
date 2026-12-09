@@ -437,6 +437,11 @@ async def generate_chatgpt(prompt: str, aspect_ratio: str = "square", quality: s
             return {"ok": False, "error": r.get("error") or localefmt.chu(f"Không đọc được ảnh '{x}'.", f"Could not read image '{x}'.")}
         data_urls.append(r["data_url"])
 
+    import plan_ban
+    stop = plan_ban.refusal("openai-oauth")
+    if stop:
+        # 2026-12-09: the card is paused after a lock; no account of it is asked, the locked one included.
+        return {"ok": False, "error": stop}
     size = resolve_size(aspect)
     b64: Optional[str] = None
     err: Optional[str] = None
@@ -478,6 +483,9 @@ async def generate_chatgpt(prompt: str, aspect_ratio: str = "square", quality: s
                 _host_ok[0] = ""
         if b64:
             break
+        if plan_ban.is_ban_error(err):
+            plan_ban.trip("openai-oauth", account_key, err)
+            break   # the provider locked this account: the card pauses, never the next account
         if _image_quota_error(status, err):
             # An exhausted account must not strand other signed-in plans.
             # No image was returned, so retrying on the next account is safe.
