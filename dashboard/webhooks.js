@@ -667,7 +667,7 @@
       + esc(args) + "</textarea>"
       + '<label for="whSampleT">' + esc(tw("wh.tool_sample")) + "</label>"
       + '<textarea id="whSampleT" class="wh-code" spellcheck="false" placeholder="' + esc(tw("wh.tool_sample_ph")) + '"></textarea>'
-      + '<div class="wf-actions"><button type="button" class="wh-btn wh-tryb" id="whTry">' + ic("flask-conical") + " " + esc(tw("wh.tool_try"))
+      + '<div class="wf-actions"><button type="button" class="wh-btn wh-tryb" id="whTry">' + ic("eye") + " " + esc(tw("wh.tool_try"))
       + '</button><button type="button" class="wh-btn pri wh-tryb" id="whTryRun" hidden>' + ic("play") + " " + esc(tw("wh.tool_run"))
       + '</button></div><div id="whTryOut" aria-live="polite"></div></div>';
   }
