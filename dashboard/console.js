@@ -3893,10 +3893,10 @@
             : t("models.tok_until", { ngay: new Date(a.token_expires_at * 1000).toLocaleDateString(LOC(), { dateStyle: "medium" }),
                                       n: Math.max(0, a.token_days_left || 0) }))
           : "";
-        const st = (!a.enabled ? t("models.acct_off") : !a.signed_in ? t("models.pacct_out") : a.resting_until > nowS
+        const st = (!a.enabled ? t("models.acct_off") : a.locked ? t("models.pacct_lock") : !a.signed_in ? t("models.pacct_out") : a.resting_until > nowS
           ? t("models.acct_rest", { gio: new Date(a.resting_until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })
           : t("models.pacct_ok")) + tokEnd;
-        const cls = !a.enabled ? "off" : !a.signed_in ? "off" : a.resting_until > nowS ? "rest" : "ready";
+        const cls = !a.enabled || a.locked || !a.signed_in ? "off" : a.resting_until > nowS ? "rest" : "ready";
         const pills = (isCur && useChat ? `<span class="ord-pill chat">${esc(t("models.acct_chat"))}</span>` : "")
           + (isCur && useBg ? `<span class="ord-pill bg">${esc(t("models.acct_bg"))}</span>` : "");
         return `<li class="ord-acct${a.enabled ? "" : " off"}${isCur && useChat ? " inuse" : isCur && useBg ? " inuse-bg" : ""}" data-dnd="pacct:${esc(p.id)}" data-id="${esc(a.id)}">

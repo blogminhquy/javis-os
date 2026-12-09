@@ -42,6 +42,7 @@ from typing import Optional
 
 import config as cfgmod
 import model_routing
+import plan_ban
 
 CLAUDE = "anthropic-cli"
 CODEX = "openai-oauth"
@@ -923,6 +924,18 @@ class _FallbackChain:
                 else:
                     model_routing.mark_rest(prov, acc, seconds=secs)
 
+    @classmethod
+    def _ban(cls, e, error) -> None:
+        """The provider locked this link's plan account: the card's breaker trips (plan_ban), so the links of the
+        card's other accounts are skipped below and the job moves to the next card. Never raises."""
+        try:
+            prov = cls._link_spec(e)[0]
+            if prov in _PLAN_CLASS_PROVIDER.values() and plan_ban.is_ban_error(error):
+                acc = getattr(e, "account_id", "")
+                plan_ban.trip(prov, acc if isinstance(acc, str) and acc else "main", error)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[aux router] plan ban: {type(exc).__name__}: {exc}", file=sys.stderr)
+
     async def query(self, prompt: str):
         fail = "chuỗi engine việc nền rỗng"
         dau = ""      # lỗi của mắt xích ĐẦU TIÊN thật sự chạy - thường là lỗi có nghĩa nhất
@@ -939,6 +952,12 @@ class _FallbackChain:
         object.__setattr__(self, "_last_run", {})
         for e in self._order():
             try:
+                if plan_ban.paused(self._link_spec(e)[0]):
+                    # 2026-12-09: an account of this plan card was locked by its provider. No other account of the
+                    # card runs until the owner has looked (plan_ban); the next card of the chain still does.
+                    fail = f"{self._name(e)}: {self._link_spec(e)[0]} tạm ngắt vì một tài khoản bị khoá"
+                    skip_reason = skip_reason or fail
+                    continue
                 if not e.is_available():
                     fail = f"{self._name(e)} không sẵn sàng"
                     skip_reason = skip_reason or fail
@@ -979,6 +998,9 @@ class _FallbackChain:
                         got_error = (f"{self._name(e)} trùng lúc làm mới phiên đăng nhập "
                                      "(hai lượt cùng dùng một tài khoản)")
                         break
+                    if t == "final" and plan_ban.is_ban_error(ev.get("content"), answer=True):
+                        got_error = (ev.get("content") or "").strip()[:300]   # a lock printed as the answer
+                        break
                     if t == "final" and final_loi_dang_nhap(ev.get("content")):
                         got_error = (f"{self._name(e)} mất đăng nhập: "
                                      + (ev.get("content") or "").strip()[:200])
@@ -1010,6 +1032,7 @@ class _FallbackChain:
                     primary_err = str(fail)
                 _score_link(e, fail)
                 self._rest(e, fail)
+                self._ban(e, fail)
                 if acted:
                     # 0.350.0 (spec 2.7): this link already called a tool before it broke. Running the prompt again on
                     # another engine could send the message or post the article twice, so the chain stops here and
@@ -1027,6 +1050,7 @@ class _FallbackChain:
                     primary_err = str(fail)
                 _score_link(e, fail)
                 self._rest(e, fail)
+                self._ban(e, fail)
             print(f"[aux router] {self._name(e)} lỗi → thử mắt xích kế tiếp. Lý do: {str(fail)[:300]}",
                   file=sys.stderr)
             dau = dau or str(fail)

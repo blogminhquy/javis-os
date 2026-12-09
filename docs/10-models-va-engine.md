@@ -328,7 +328,7 @@ Thẻ của ba nhà chạy bằng gói **ChatGPT (Codex)**, **Grok Build** và *
 
 **Danh sách Tài khoản.** Có từ 2 tài khoản trở lên thì thẻ hiện khối **Tài khoản** kèm nút (i):
 
-- Mỗi dòng đánh số 1, 2, 3... kèm trạng thái: **Đã đăng nhập**, **Chưa đăng nhập**, **Đã tắt** hoặc **Hết lượt, mở lại HH:MM**. Tài khoản Claude chạy bằng token có thêm ngày hết hạn và số ngày còn lại; trước một tuần, chuông nhắc mỗi ngày một lần, kèm tên tài khoản.
+- Mỗi dòng đánh số 1, 2, 3... kèm trạng thái: **Đã đăng nhập**, **Chưa đăng nhập**, **Đã tắt**, **Hết lượt, mở lại HH:MM** hoặc **Bị khoá, đã tạm ngắt thẻ**. Tài khoản Claude chạy bằng token có thêm ngày hết hạn và số ngày còn lại; trước một tuần, chuông nhắc mỗi ngày một lần, kèm tên tài khoản.
 - Tài khoản đang gánh việc có nhãn xanh **Chat đang dùng** hoặc nhãn tím **Việc nền đang dùng**.
 - Đổi thứ tự bằng mũi tên lên / xuống, hoặc kéo dòng.
 - Nút **⋯** cuối dòng: **Tắt** / **Bật**; với các tài khoản khác tài khoản 1 có thêm **Đăng nhập lại** và **Gỡ**. Gỡ là xoá thư mục đăng nhập của tài khoản đó trên máy này. Tài khoản 1 không gỡ ở đây được.
@@ -339,8 +339,9 @@ Thẻ của ba nhà chạy bằng gói **ChatGPT (Codex)**, **Grok Build** và *
 - Từ trên xuống: tài khoản báo hết lượt thì nghỉ tới giờ mở lại và tài khoản kế chạy thay; hồi lượt thì nó lại được dùng trước.
 - Dùng hết các tài khoản của một thẻ rồi mới sang thẻ kế trong Thứ tự dùng. Thẻ chỉ tính là hết lượt khi không còn tài khoản nào của nó chạy được.
 - Áp như nhau cho chat (web và Telegram) và việc nền (mỗi tài khoản là một mắt dự phòng riêng).
+- **Tài khoản bị khoá thì không xoay tiếp** (từ 09/12/2026). Khi nhà cung cấp báo đã khoá một tài khoản (câu kiểu "disabled in this account for violation of Terms of Service" hay `account_deactivated`), Javis ngắt **cả thẻ**: không chạy tiếp bằng tài khoản kế của thẻ đó. Chat, chatbot, workflow và việc nền chuyển sang thẻ kế trong Thứ tự dùng, chuông báo một lần. Thẻ chạy lại khi bạn **Tắt** hoặc **Gỡ** tài khoản bị khoá (nút **⋯**), hoặc chọn lại thẻ làm model chính. Việc ngắt được nhớ qua lần khởi động lại.
 
-**Bên dưới.** Mỗi tài khoản thêm có thư mục đăng nhập riêng trên máy (trong thư mục trạng thái của Javis, `accounts/<id>/codex`, `accounts/<id>/grok` hoặc `accounts/<id>/claude`), và CLI chạy trỏ vào đó (`CODEX_HOME`, `GROK_HOME`, `CLAUDE_CONFIG_DIR`). Javis chép cài đặt của tài khoản 1 sang (cấu hình Codex và hồ sơ hub của Javis, `config.toml` của Grok, `settings.json` của Claude); đăng nhập thì không bao giờ được chép.
+**Bên dưới.** Mỗi tài khoản thêm có thư mục đăng nhập riêng trên máy (trong thư mục trạng thái của Javis, `accounts/<id>/codex`, `accounts/<id>/grok` hoặc `accounts/<id>/claude`), và CLI chạy trỏ vào đó (`CODEX_HOME`, `GROK_HOME`, `CLAUDE_CONFIG_DIR`). Javis chép cài đặt của tài khoản 1 sang (cấu hình Codex và hồ sơ hub của Javis, `config.toml` của Grok, `settings.json` của Claude); đăng nhập thì không bao giờ được chép. Từ 09/12/2026 các thư mục này chỉ người dùng đang chạy Javis mở được (quyền 700 trên Linux và macOS), và `server/accounts/` không bao giờ vào git.
 
 **Giới hạn cần biết:**
 
@@ -356,7 +357,7 @@ Thẻ của ba nhà chạy bằng gói **ChatGPT (Codex)**, **Grok Build** và *
 - FAQ của Google cho gói cá nhân ghi rằng tự động xoay vòng tài khoản không được hỗ trợ. Javis vẫn cho xoay vòng, nhưng đó là rủi ro bạn tự chọn.
 - Các tài khoản cùng chạy từ một máy, nên một tài khoản bị khoá thì các tài khoản còn lại dễ bị khoá theo. Vi phạm lần hai thì bị khoá hẳn.
 - Chỉ thêm tài khoản Google bạn chấp nhận mất quyền dùng Antigravity. Đừng thêm tài khoản chính đang giữ Gmail, Drive, ảnh.
-- Thấy một tài khoản báo bị khoá (câu kiểu "disabled in this account for violation of Terms of Service"): tắt ngay mọi tài khoản Google trên thẻ (nút **⋯**, **Tắt**), gửi kháng nghị theo email của Google, và chuyển việc nền sang thẻ API key. Đừng để Javis chạy tiếp bằng tài khoản kế.
+- Một tài khoản bị khoá thì Javis tự ngắt cả thẻ Antigravity (cầu dao ở trên), không chạy tiếp bằng tài khoản Google kế. Việc của bạn: gửi kháng nghị theo email của Google, rồi **Tắt** hoặc **Gỡ** tài khoản bị khoá. Muốn chắc ăn hơn, tắt luôn các tài khoản Google còn lại và chuyển việc nền sang thẻ API key trước khi mở lại thẻ.
 
 ### D2. Hết lượt giữa một lượt chat (từ 0.354.0)
 

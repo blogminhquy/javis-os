@@ -328,7 +328,7 @@ The cards of three plan providers, **ChatGPT (Codex)**, **Grok Build** and **Cla
 
 **The Accounts list.** With 2 or more accounts the card shows an **Accounts** block with an (i) button:
 
-- Each row is numbered 1, 2, 3... with its state: **Signed in**, **Not signed in**, **Off** or **Out of quota, back at HH:MM**. A Claude account on a token also shows its expiry date and the days left; a week before, the bell reminds you once a day, naming the account.
+- Each row is numbered 1, 2, 3... with its state: **Signed in**, **Not signed in**, **Off**, **Out of quota, back at HH:MM** or **Locked, card paused**. A Claude account on a token also shows its expiry date and the days left; a week before, the bell reminds you once a day, naming the account.
 - The account carrying the work has a green **Chat uses this** or a purple **Background uses this** label.
 - Reorder with the up / down arrows, or drag the row.
 - The **⋯** button at the end of a row: **Turn off** / **Turn on**; accounts other than account 1 also get **Sign in again** and **Remove**. Removing deletes that account's sign-in folder on this machine. Account 1 cannot be removed here.
@@ -339,8 +339,9 @@ The cards of three plan providers, **ChatGPT (Codex)**, **Grok Build** and **Cla
 - Top to bottom: an account that reports out of quota rests until its reset time and the next one runs; once it is back it is used first again.
 - All accounts of a card are used before the next card of the Usage order. The card only counts as out of quota when none of its accounts can run.
 - The same goes for chat (web and Telegram) and background work (each account is its own fallback link).
+- **A locked account stops the rotation** (from 09/12/2026). When the provider says it locked an account (a line like "disabled in this account for violation of Terms of Service" or `account_deactivated`), Javis pauses **the whole card**: it does not carry on with the card's next account. Chat, chatbots, workflows and background work move to the next card of the Usage order, and the bell tells you once. The card runs again when you **Turn off** or **Remove** the locked account (the **⋯** button), or choose the card as the main model again. The pause is kept over a restart.
 
-**Underneath.** Each extra account has its own sign-in folder on the machine (under the Javis state folder, `accounts/<id>/codex`, `accounts/<id>/grok` or `accounts/<id>/claude`), and the CLI runs pointed at it (`CODEX_HOME`, `GROK_HOME`, `CLAUDE_CONFIG_DIR`). Javis copies account 1's settings into it (the Codex config and the Javis hub profile, Grok's `config.toml`, Claude's `settings.json`); sign-ins are never copied.
+**Underneath.** Each extra account has its own sign-in folder on the machine (under the Javis state folder, `accounts/<id>/codex`, `accounts/<id>/grok` or `accounts/<id>/claude`), and the CLI runs pointed at it (`CODEX_HOME`, `GROK_HOME`, `CLAUDE_CONFIG_DIR`). Javis copies account 1's settings into it (the Codex config and the Javis hub profile, Grok's `config.toml`, Claude's `settings.json`); sign-ins are never copied. From 09/12/2026 these folders can only be opened by the user running Javis (mode 700 on Linux and macOS), and `server/accounts/` never goes into git.
 
 **Limits to know:**
 
@@ -355,7 +356,7 @@ The cards of three plan providers, **ChatGPT (Codex)**, **Grok Build** and **Cla
 - Google's consumer-plan FAQ says automatic account rotation is not supported. Javis still lets you rotate, but that risk is yours to take.
 - The accounts all run from one machine, so when one is locked the others can easily follow. A second violation locks for good.
 - Only add Google accounts you can afford to lose Antigravity on. Never add your main account with your Gmail, Drive and photos.
-- If an account reports a lock (a line like "disabled in this account for violation of Terms of Service"): switch off every Google account on the card at once (the **⋯** button, **Turn off**), appeal through Google's email, and move background work to an API key card. Do not let Javis carry on with the next account.
+- When an account is locked, Javis pauses the whole Antigravity card by itself (the breaker above) and does not carry on with the next Google account. Your part: appeal through Google's email, then **Turn off** or **Remove** the locked account. To be safer, also turn off the other Google accounts and move background work to an API key card before you reopen the card.
 
 ### D2. Running out of quota during a chat turn (from 0.354.0)
 

@@ -965,6 +965,7 @@
   "models.pacct_n": "Account {n}",
   "models.pacct_ok": "Signed in",
   "models.pacct_out": "Not signed in",
+  "models.pacct_lock": "Locked, card paused",
   "models.pacct_relogin": "Sign in again",
   "models.pacct_label_ph": "Account name (e.g. Pro plan 2, Ultra plan)",
   "models.pacct_warn": "Several accounts on one plan carry a lock risk. A Javis user was locked over background work.",
