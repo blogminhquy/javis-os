@@ -663,7 +663,7 @@
       + '<select id="whTool" data-chosen="' + esc(h.tool || "") + '"></select><span id="whToolDesc" class="wh-wfcount"></span></div>'
       + '<div class="wh-fld" id="whArgsWrap"><div class="wh-lblrow"><label for="whArgs">' + esc(tw("wh.tool_args")) + "</label>" + infoBtn()
       + "</div>" + infoBody(esc(tw("wh.tool_args_info")))
-      + '<textarea id="whArgs" class="wh-code" spellcheck="false" placeholder="{&quot;text&quot;: &quot;{{payload.msg}}&quot;}">'
+      + '<textarea id="whArgs" class="wh-code" spellcheck="false" placeholder="' + esc(tw("wh.tool_args_ph")) + '">'
       + esc(args) + "</textarea>"
       + '<label for="whSampleT">' + esc(tw("wh.tool_sample")) + "</label>"
       + '<textarea id="whSampleT" class="wh-code" spellcheck="false" placeholder="' + esc(tw("wh.tool_sample_ph")) + '"></textarea>'

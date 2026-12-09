@@ -222,7 +222,7 @@ h3.wh-subh { margin-top: 4px; }
 /* a button hidden until the preview has run stays hidden (.wh-btn sets display); hints read in the page font,
    since a monospace font breaks Vietnamese tone marks */
 .wh-btn[hidden] { display: none; }
-.wh-fld textarea.wh-code::placeholder { font-family: inherit; }
+.wh-fld textarea.wh-code::placeholder { font-family: var(--font); }
 #whTryOut:not(:empty) { margin-top: 12px; }
 
 @media (max-width: 760px) {

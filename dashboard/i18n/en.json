@@ -6259,6 +6259,7 @@
   "wh.tool_args_info": "Write the arguments as JSON. {{payload}} is the whole event that came in, {{payload.a.b}} one field of it. Javis fills in each value in its own place, so text in the event can never break the JSON. The tool runs at once, with no AI, does not count against the AI runs per hour, and runs at the permission level below: at Read only it cannot send or write anything.",
   "wh.tool_sample": "Sample data",
   "wh.tool_sample_ph": "Leave empty to use the last event received",
+  "wh.tool_args_ph": "Example: {\"text\": \"{{payload.msg}}\"}",
   "wh.tool_try": "Try with sample data",
   "wh.tool_run": "Run it for real",
   "wh.tool_filled": "Arguments it will send",
