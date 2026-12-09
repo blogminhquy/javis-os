@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.712.0] - 2026-12-09
+### Cải thiện
+- **Thẻ "Cần bạn" ở tab Công việc của cộng sự nói rõ việc cần làm và làm được ngay trên thẻ.** Dòng đầu gọi tên quyết định (trả lời để chạy tiếp, nhận kết quả hay sửa lại, duyệt, cho phép làm thật) kèm đã chờ bao lâu. Thân thẻ ghi ai nói gì: câu hỏi đầy đủ của cộng sự (không còn bị cắt khi nằm cuối kết quả dài), hay từng chỗ máy tự kiểm thấy chưa đạt. Phần "Đã làm" cho thấy kết quả để quyết mà không cần mở việc.
+- **Nút đúng việc ngay trên thẻ:** ô trả lời, Sửa lại (kèm một dòng ghi chú cần sửa gì), Nhận như vậy, Duyệt, Yêu cầu sửa, Cho phép, Thử lại. Mở và Huỷ việc lùi xuống chân thẻ, Huỷ đứng cuối, màu đỏ. Bỏ nhãn "Cần bạn" lặp lại, bỏ chip vai "Thực hiện", bỏ tên cộng sự trong tiêu đề, đường dẫn file rút thành tên file. Trên điện thoại chữ 16px, nút chính rộng hết thẻ.
+- **Thẻ "Đang chờ" nói chờ cái gì và gỡ được ngay.** Bỏ nhãn vàng "Đang chờ" lặp lại tiêu đề khu, viền thẻ chuyển xám vì không cần bạn làm gì. Dòng lý do nói rõ chờ việc nào ("Chờ làm xong "..." rồi tới lượt") hay chờ tới lượt chung, chân thẻ ghi đã vào hàng bao lâu. Khi AI tự vận hành đang tắt, việc sẽ không bao giờ tự chạy: thẻ chuyển viền cam, ghi rõ điều đó và có nút "Bật AI tự vận hành" cùng "Chạy riêng việc này" ngay trên thẻ.
+
 ## [0.711.0] - 2026-12-09
 ### Thêm mới
 - **Webhook chạy thẳng công cụ.** Webhook giờ có thêm lựa chọn Chạy thẳng công cụ: gọi ngay một công cụ với dữ liệu sự kiện, không qua AI nên nhanh, không tốn token và không tính vào lượt AI mỗi giờ. Có nút thử với dữ liệu mẫu trước khi lưu.
