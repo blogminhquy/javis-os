@@ -91,6 +91,8 @@ NHAY_CAM = [
     "server/.api_tokens.json", "server/auth_audit.jsonl", "server/.sessions_meta.json",
     "server/.auth_stamp.json", "server/security_log.jsonl", "server/security_log.1.jsonl",
     "server/.login_networks.json",
+    # Extra plan accounts keep their own login here (plan_accounts.py, 2026-12-09)
+    "server/accounts/a1b2/codex/auth.json", "server/accounts/a1b2/agy/.gemini/antigravity-cli/token.json",
 ]
 CHAY = [
     "server/conversations.db", "server/usage_index.db", "server/session_brain.db",
@@ -98,6 +100,7 @@ CHAY = [
     "server/logs/x.jsonl", "server/brain-trash/x/y.md", "server/plugins/p/plugin.py",
     "server/connector-home/x", "server/usage.json", "server/javis.log",
     "server/tools/javis-zalo/node_modules/javis-zalo/src/index.js",
+    "server/plan_bans.json",
 ]
 NANG = [
     "server/brains-backup/.git/objects/x", "server/.staging/sach.txt", ".staging/x",
