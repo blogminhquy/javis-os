@@ -125,6 +125,8 @@ def chay_mot(cmd, env, cwd=ROOT, han_giay=None):
     "QUÁ GIỜ". Không có hạn thì một file treo giữ máy CI tới trần 6 tiếng mà log không nói file nào.
     """
     tam = tempfile.mkdtemp(prefix=f"jt-{os.getpid()}-")
+    if sys.platform == "darwin":  # skip the /var link: see the temp folder block in tests/python/_paths.py
+        tam = os.path.realpath(tam)
     env = dict(env, TMP=tam, TEMP=tam, TMPDIR=tam, JAVIS_TEST_TMP=tam)
     nhom = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
     try:

@@ -711,7 +711,9 @@ def gan_nhan_anh(text_engine: str, meta: dict) -> str:
 ANH_TOI_DA_GIAY = 90         # a slow photo download must not hold a customer's reply for minutes
 ANH_CHO_GIAY = 180           # a photo sent untagged is kept this long for the same person's next message that calls the bot
 CHI_CO_ANH = "(khách gửi ảnh, không kèm lời nhắn)"
-_ANH_CHO: Dict[tuple, tuple] = {}     # (bot_id, chat_id, user_id) -> (paths, ts): photo that did not call the bot
+# (bot_id, chat_id, user_id) -> [{paths, url, msg, ts}], oldest first: photos that did not call the bot. A list, not one
+# photo: an album of several plain photos then a tag must show the bot every photo, not only the last (issue #2215).
+_ANH_CHO: Dict[tuple, list] = {}
 
 
 async def anh_cho_bot(text_engine: str, meta: dict, cfg: dict) -> tuple:
@@ -751,29 +753,18 @@ async def anh_cho_bot(text_engine: str, meta: dict, cfg: dict) -> tuple:
                 paths.append(str(rp))
         except OSError:
             pass
-    url = str(meta.get("image_url") or (meta.get("_anh_cho_url") if not meta.get("co_anh") else "") or "")
-    if (meta.get("co_anh") or meta.get("_anh_cho_url")) and url and not paths:
-        try:
-            import image_vision
-            chat = image_vision.SAFE_PART.sub("_", str(meta.get("chat_id") or "chat"))[:64] or "chat"
-            msg_id = meta.get("_anh_cho_msg") if url == meta.get("_anh_cho_url") else meta.get("message_id")
-            msg = image_vision.SAFE_PART.sub("_", str(msg_id or ""))[:40] or str(int(time.time()))
-            attach = image_vision.image_gen._attachments_dir(root)
-            saved, why = await asyncio.wait_for(image_vision.fetch_image(url, attach / "zalo" / chat, msg), ANH_TOI_DA_GIAY)
-            if not saved and _tai_lai_duoc(why):
-                # Ảnh vừa gửi đôi khi chưa sẵn trên máy chủ ảnh của Zalo, hoặc mạng chập một nhịp: thử lại một lần.
-                await asyncio.sleep(2)
-                saved, why = await asyncio.wait_for(image_vision.fetch_image(url, attach / "zalo" / chat, msg),
-                                                    ANH_TOI_DA_GIAY)
-            if saved:
-                paths.append(str(Path(saved).resolve()))
-            else:
-                print(f"[chatbot] không tải được ảnh khách gửi: {why}", file=sys.stderr)
-                _ghi_ly_do_anh(cfg, f"không tải được ảnh: {why}")
-        except Exception as e:      # noqa: BLE001 - a photo we cannot get must never cost the customer the reply
-            print(f"[chatbot] tải ảnh lỗi: {type(e).__name__}: {e}", file=sys.stderr)
-            _ghi_ly_do_anh(cfg, f"tải ảnh lỗi: {type(e).__name__}: {e}")
-    elif meta.get("co_anh") and not url and not paths:
+    # Photo links of this turn, oldest first (issue #2215): the turn's own photo after the earlier ones of the same
+    # album (`more_images`), or, for a turn without one, the plain photos this person sent just before (`gan_anh_cho`).
+    if meta.get("co_anh"):
+        links = list(meta.get("more_images") or []) + [{"url": meta.get("image_url"), "msg": meta.get("message_id")}]
+    else:
+        links = list(meta.get("_anh_cho_urls") or [])
+    links = [x for x in links if isinstance(x, dict) and x.get("url")][-vision_input.MAX_IMAGES:]
+    if links and not paths:
+        got = await asyncio.gather(*(_fetch_turn_photo(str(x["url"]), x.get("msg"), i, root, meta, cfg)
+                                     for i, x in enumerate(links)))
+        paths.extend(p for p in got if p)
+    elif meta.get("co_anh") and not links and not paths:
         _ghi_ly_do_anh(cfg, "tin ảnh tới mà không kèm link ảnh nào (bản Zalo đang chạy không gửi link)")
     video_note = ""
     if meta.get("video_url") or meta.get("video_path"):
@@ -898,6 +889,29 @@ async def nghe_cho_bot(meta: dict, cfg: dict) -> str:
     return "".join(out)
 
 
+async def _fetch_turn_photo(url: str, msg_id, index: int, root: Path, meta: dict, cfg: dict) -> str:
+    """Download one Zalo photo of a turn into attachments/zalo/<chat>/; its resolved path, or "" (reason noted)."""
+    try:
+        import image_vision
+        chat = image_vision.SAFE_PART.sub("_", str(meta.get("chat_id") or "chat"))[:64] or "chat"
+        # A photo with no id gets a stem of its own: `fetch_image` reuses a file saved under the same stem.
+        msg = image_vision.SAFE_PART.sub("_", str(msg_id or ""))[:40] or f"{int(time.time())}_{index}"
+        folder = image_vision.image_gen._attachments_dir(root) / "zalo" / chat
+        saved, why = await asyncio.wait_for(image_vision.fetch_image(url, folder, msg), ANH_TOI_DA_GIAY)
+        if not saved and _tai_lai_duoc(why):
+            # Ảnh vừa gửi đôi khi chưa sẵn trên máy chủ ảnh của Zalo, hoặc mạng chập một nhịp: thử lại một lần.
+            await asyncio.sleep(2)
+            saved, why = await asyncio.wait_for(image_vision.fetch_image(url, folder, msg), ANH_TOI_DA_GIAY)
+        if saved:
+            return str(Path(saved).resolve())
+        print(f"[chatbot] không tải được ảnh khách gửi: {why}", file=sys.stderr)
+        _ghi_ly_do_anh(cfg, f"không tải được ảnh: {why}")
+    except Exception as e:      # noqa: BLE001 - a photo we cannot get must never cost the customer the reply
+        print(f"[chatbot] tải ảnh lỗi: {type(e).__name__}: {e}", file=sys.stderr)
+        _ghi_ly_do_anh(cfg, f"tải ảnh lỗi: {type(e).__name__}: {e}")
+    return ""
+
+
 def _ghi_ly_do_anh(cfg: dict, ly_do: str) -> None:
     """Vì sao lượt này bot không xem được ảnh khách gửi, để nhật ký bot nói ra (0.89.2). Trước đó lý do chỉ in ra stderr của
     server: chủ thấy bot trả lời "không xem được ảnh" mà không có cách nào biết tại sao, nhất là khi bot chạy trên VPS."""
@@ -924,19 +938,19 @@ def nho_anh_khong_goi(bot_id: str, meta: dict, text: str, root) -> None:
         return
     now = time.time()
     if len(_ANH_CHO) > 500:
-        for k in [k for k, v in _ANH_CHO.items() if now - v["ts"] > ANH_CHO_GIAY]:
+        for k in [k for k, v in _ANH_CHO.items() if not v or now - v[-1]["ts"] > ANH_CHO_GIAY]:
             _ANH_CHO.pop(k, None)
-    _ANH_CHO[(str(bot_id), str(meta.get("chat_id") or ""), str(meta.get("user_id") or ""))] = {
-        "paths": paths, "url": url, "msg": str(meta.get("message_id") or ""), "ts": now}
+    key = (str(bot_id), str(meta.get("chat_id") or ""), str(meta.get("user_id") or ""))
+    items = [x for x in _ANH_CHO.get(key) or [] if now - x["ts"] <= ANH_CHO_GIAY]
+    items.append({"paths": paths, "url": url, "msg": str(meta.get("message_id") or ""), "ts": now})
+    _ANH_CHO[key] = items[-vision_input.MAX_IMAGES:]
 
 
-def lay_anh_cho(bot_id: str, meta: dict) -> dict:
-    """The photo `nho_anh_khong_goi` kept for this person in this chat, if still fresh; taken once. {} otherwise."""
+def lay_anh_cho(bot_id: str, meta: dict) -> list:
+    """The photos `nho_anh_khong_goi` kept for this person in this chat that are still fresh, oldest first; taken once."""
     k = (str(bot_id), str((meta or {}).get("chat_id") or ""), str((meta or {}).get("user_id") or ""))
-    v = _ANH_CHO.pop(k, None)
-    if not v or time.time() - v["ts"] > ANH_CHO_GIAY:
-        return {}
-    return v
+    now = time.time()
+    return [x for x in _ANH_CHO.pop(k, None) or [] if now - x["ts"] <= ANH_CHO_GIAY]
 
 
 def gan_anh_cho(bot_id: str, meta: dict, text: str) -> dict:
@@ -947,14 +961,17 @@ def gan_anh_cho(bot_id: str, meta: dict, text: str) -> dict:
     photo just above it was never shown."""
     m = dict(meta or {})
     if m.get("co_anh") or m.get("image_path"):
+        if m.get("more_images"):
+            lay_anh_cho(bot_id, m)      # a gathered photo turn already carries those photos: not shown again later
         return m
     if vision_input.take_image_markers(text)[1]:
         return m
-    v = lay_anh_cho(bot_id, m)
-    if v.get("paths"):
-        m["_anh_cho"] = list(v["paths"])
-    elif v.get("url"):
-        m["_anh_cho_url"], m["_anh_cho_msg"] = v["url"], v["msg"]
+    items = lay_anh_cho(bot_id, m)
+    paths = [p for x in items for p in x.get("paths") or []]
+    if paths:
+        m["_anh_cho"] = paths
+    elif any(x.get("url") for x in items):
+        m["_anh_cho_urls"] = [{"url": x["url"], "msg": x["msg"]} for x in items if x.get("url")]
     return m
 
 

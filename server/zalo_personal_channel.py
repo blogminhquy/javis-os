@@ -399,6 +399,60 @@ def link_card_text(card: dict) -> str:
     return "\n".join(lines)
 
 
+# A shared location (Zalo `chat.location.new`) is read as a text message carrying its coordinates, the same line the
+# Telegram, WhatsApp and Zalo OA channels write, plus `metadata.location`. Issue #2216: it was filed as "other", which
+# the bot never answers, so a customer asked to pin their address got no reply. javis-zalo hands over only the text it
+# flattened from Zalo's `content` (its title or description, else the short JSON) and `attachment` (href, title); an
+# older MCP may pass the raw `content` with its `params` JSON. Coordinates are looked for in all of them.
+# A number must end where the value ends ((?![\d.])): a scaled 10776900 is refused, not cut to 10. A bare pair needs
+# 4+ decimals so a price in a place title ("Kho 12.500, 30.000d") is not read as coordinates; a map link may use fewer.
+_LAT_KEY = re.compile(r'\blat(?:itude)?\\*"?\s*[:=]\s*\\*"?(-?\d{1,2}(?:\.\d+)?)(?![\d.])', re.I)
+_LNG_KEY = re.compile(r'\b(?:lng|lon|long|longitude)\\*"?\s*[:=]\s*\\*"?(-?\d{1,3}(?:\.\d+)?)(?![\d.])', re.I)
+_COORD_PAIR = re.compile(r"(?:(?:[?&](?:q|query|ll|daddr|center)=|@)(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)"
+                         r"|(?:^|[\s(\[:])(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,}))(?![\d.])")
+
+
+def _coordinates(values: List[str]) -> Optional[tuple]:
+    for v in values:
+        lat, lng = _LAT_KEY.search(v), _LNG_KEY.search(v)
+        pair = (lat.group(1), lng.group(1)) if lat and lng else None
+        m = None if pair else _COORD_PAIR.search(v)
+        pair = pair or ((m.group(1) or m.group(3), m.group(2) or m.group(4)) if m else None)
+        if pair:
+            la, ln = float(pair[0]), float(pair[1])
+            if abs(la) <= 90 and abs(ln) <= 180 and (la, ln) != (0, 0):
+                return la, ln
+    return None
+
+
+def location_of(msg: dict) -> Optional[dict]:
+    """`{"lat", "lng", "address"}` of a shared-location message (lat/lng None when not found), else None."""
+    if not isinstance(msg, dict):
+        return None
+    att = msg.get("attachment") if isinstance(msg.get("attachment"), dict) else {}
+    kind = str(_lay(msg, "type", "msgType", "message_type", mac_dinh="") or "").lower()
+    if "location" not in kind and "location" not in str(att.get("type") or "").lower():
+        return None
+    content = next((c for c in (msg.get("content"), msg.get("text")) if isinstance(c, dict)), {})
+    params = content.get("params")
+    plain = msg.get("text") if isinstance(msg.get("text"), str) else ""
+    values = [json.dumps(params, ensure_ascii=False) if isinstance(params, dict) else str(params or ""),
+              json.dumps({k: v for k, v in content.items() if k != "params"}, ensure_ascii=False),
+              plain, str(att.get("url") or ""), str(att.get("description") or "")]
+    coords = _coordinates([v for v in values if v])
+    address = next((s for s in (str(x or "").strip() for x in (content.get("title"), content.get("description"),
+                                                                 att.get("description"), plain))
+                    if s and not s.startswith("[") and not _http_link(s) and not _coordinates([s])), "")
+    return {"lat": coords[0] if coords else None, "lng": coords[1] if coords else None, "address": address}
+
+
+def location_text(loc: dict) -> str:
+    """The line the inbox and the bot read: `[location: <lat>, <lng> - <address>]`, whatever of it is known."""
+    parts = [f"{loc['lat']}, {loc['lng']}" if loc.get("lat") is not None else "", str(loc.get("address") or "")]
+    body = " - ".join(p for p in parts if p)
+    return f"[location: {body}]" if body else "[location]"
+
+
 def _link_anh(msg: dict) -> str:
     """Link of the photo in an image message (0.74.1), or "".
 
@@ -526,11 +580,14 @@ def chuan_hoa_tin(conn: dict, msg: dict, ten: Dict[str, dict]) -> Optional[dict]
     if not sender_name and not nhom:
         sender_name = str(th.get("name") or "")
     card = link_card(msg)
-    loai = "text" if card else _loai_tin(msg)
+    location = None if card else location_of(msg)
+    loai = "text" if card or location else _loai_tin(msg)
     from zalo_attachments import normalize as normalize_attachment
     text = _lay(msg, "text", "content", "msg", "message", mac_dinh="")
     if card:
         text = link_card_text(card)
+    elif location:
+        text = location_text(location)
     elif isinstance(text, dict):
         text = _lay(text, "text", "title", "description", "href", mac_dinh="")
     text = strip_mention_markup(str(text or ""))
@@ -577,6 +634,7 @@ def chuan_hoa_tin(conn: dict, msg: dict, ten: Dict[str, dict]) -> Optional[dict]
                           if msg.get(k) not in (None, "")},
                          **({"reaction": reaction} if reaction is not None else {}),
                          **({"link_card": card} if card else {}),
+                         **({"location": location} if location else {}),
                          **({"e2ee": True} if e2ee else {}),
                          **({"chua_ro_loai": True} if _chua_ro_loai(msg, ten) else {}),
                          **({"member_join": vao_nhom} if vao_nhom is not None else {}),
@@ -1960,6 +2018,53 @@ def take_bare_files(conn_id: str, thread: str, sender: str, now: Optional[float]
     return [att for t, att in items if now - t < BARE_FILE_TTL]
 
 
+# Issue #2094: a file sent to the group before the bot was called still reaches the call when it came from someone else,
+# after BARE_FILE_TTL, or before a restart: the bot already sees its name in the group context, so the newest files of
+# the group's stored messages (the same window as that context) are fetched. Each file is handed to the bot once.
+HISTORY_FILE_MESSAGES = 30      # messages looked back through: the group context the bot is shown (`ngu_canh_nhom`)
+HISTORY_FILE_TTL = 3600         # seconds; an older file is only read when a message quotes it
+_FILES_GIVEN: Dict[tuple, list] = {}     # (account, chat) -> links of files already handed to the bot
+
+
+def mark_files_given(conn_id: str, thread: str, files: list) -> None:
+    key = (str(conn_id), str(thread))
+    links = _FILES_GIVEN.get(key, []) + [str(a.get("url") or "") for a in files if isinstance(a, dict)]
+    _FILES_GIVEN[key] = links[-100:]
+    if len(_FILES_GIVEN) > 500:
+        for k in list(_FILES_GIVEN)[:250]:
+            _FILES_GIVEN.pop(k, None)
+
+
+# A call reaches back into the group's history for files only when it talks about one: an unrelated "@bot what time do
+# you open?" should not download other members' files into its turn (cost, a skewed answer, a planted file).
+_ASKS_FILE = re.compile(r"(?<!\w)(file|tệp|tep|tài liệu|tai lieu|pdf|docx?|word|excel|xlsx?|csv|pptx?|slide|"
+                        r"hợp đồng|hop dong|báo giá|bao gia|văn bản|van ban|đính kèm|dinh kem|attachment|document)(?!\w)",
+                        re.I)
+
+
+def asks_for_file(text: str) -> bool:
+    """True when a call's words point at a file or document (see `_ASKS_FILE`)."""
+    return bool(_ASKS_FILE.search(str(text or "")))
+
+
+def recent_group_files(conn_id: str, thread: str, message_id: str = "", now: Optional[float] = None) -> list:
+    """Files people sent to this group shortly before message `message_id`, oldest first, not handed to the bot yet."""
+    now = time.time() if now is None else now
+    given = set(_FILES_GIVEN.get((str(conn_id), str(thread)), []))
+    out = []
+    for r in conversations.tin_gan_day(KENH, str(conn_id), str(thread), HISTORY_FILE_MESSAGES + 1):
+        if (r.get("message_type") != "file" or r.get("sender_type") not in ("customer", "human")
+                or (message_id and str(r.get("external_message_id") or "") == str(message_id))
+                or now - float(r.get("created_at") or 0) > HISTORY_FILE_TTL):
+            continue
+        att = conversations._loads(r.get("metadata_json"), {}).get("attachment")
+        url = str((att or {}).get("url") or "") if isinstance(att, dict) else ""
+        if url.startswith("https://") and url not in given:
+            given.add(url)
+            out.append(dict(att))
+    return out[-BARE_FILE_MAX:]
+
+
 def quoted_file(conn_id: str, thread: str, md: dict) -> list:
     """The file a message QUOTES (replies to), from the inbox row of that message: `[attachment]` or []."""
     rt = (md or {}).get("replyTo")
@@ -2434,14 +2539,15 @@ def gop_tin(evs: List[dict]) -> dict:
     ảnh rồi nhắn 'xem giúp em'" tới bot thành một câu hỏi kèm ảnh. File đi theo lượt trong
     `metadata.attachments` (tối đa `MAX_FILE_GOP` file mới nhất), nên "gửi file rồi nhắn 'xem giúp
     em'" cũng thành một câu hỏi kèm file; lượt chỉ có file là tin file. Tiếng, sticker chỉ tính là
-    khách còn đang nhắn, không góp chữ. Cảm xúc khách thả (0.334.0) góp dòng mô tả của nó; lượt chỉ có cảm
-    xúc là tin `reaction`.
+    khách còn đang nhắn, không góp chữ; lượt chỉ có sticker là tin `sticker`. Cảm xúc khách thả (0.334.0)
+    góp dòng mô tả của nó; lượt chỉ có cảm xúc là tin `reaction`.
     `metadata.gop` = số tin đã gộp: `xu_ly` lấy chữ nguyên như đã gộp, không bóc chú thích lại.
     `metadata.react_to` = mã tin khách cuối có nội dung, tin bot được thả cảm xúc vào ("" khi lượt chỉ có cảm xúc)."""
     import bot_gateway
     cuoi = evs[-1]
     phan: List[str] = []
     co_anh, link = False, ""
+    photos: List[dict] = []
     video, video_msg = "", ""
     audios: List[str] = []
     files: List[dict] = []
@@ -2475,6 +2581,8 @@ def gop_tin(evs: List[dict]) -> dict:
         elif loai == "image":
             co_anh = True
             link = str((e.get("metadata") or {}).get("image_url") or "") or link
+            if (e.get("metadata") or {}).get("image_url"):
+                photos.append({"url": link, "msg": str(e.get("external_message_id") or "")})
             t = conversations.chu_thich_anh(e.get("text"))
         else:
             continue
@@ -2484,6 +2592,8 @@ def gop_tin(evs: List[dict]) -> dict:
           if k not in ("image_url", "attachment", "video_url", "audio_url")}
     if link:
         md["image_url"] = link
+        # Issue #2215: several photos in one merged turn (an album) are all shown, not only the last.
+        md["more_images"] = photos[:-1]
     if video:
         md["video_url"], md["video_msg"] = video, video_msg
     if audios:
@@ -2494,7 +2604,10 @@ def gop_tin(evs: List[dict]) -> dict:
     md.pop("reaction", None)
     md["react_to"], md["react_to_cli"] = react_to, react_to_cli
     only_reactions = all(e.get("message_type") == "reaction" for e in evs)
-    kieu = ("image" if co_anh else "reaction" if only_reactions else "video" if video and not phan and not files
+    # Issue #2216: a turn of stickers only is a 'sticker' turn, which `xu_ly` answers in a private chat.
+    only_stickers = all(e.get("message_type") == "sticker" for e in evs)
+    kieu = ("image" if co_anh else "reaction" if only_reactions else "sticker" if only_stickers
+            else "video" if video and not phan and not files
             else "audio" if audios and not phan and not files
             else "text" if phan or not files else "file")
     return dict(cuoi, message_type=kieu, text=bot_gateway.noi_tin(phan), metadata=md)

@@ -76,7 +76,7 @@ Javis siết thêm hai điều: yêu cầu nào có thời điểm cũ hơn 15 p
 - **5 giây:** WeChat đòi máy chủ trả lời trong 5 giây, mà một lượt của Agent thường lâu hơn. Nên Javis báo "đã nhận" ngay rồi gửi câu trả lời sau qua API tin chăm sóc khách hàng. Khách vẫn thấy câu trả lời như thường.
 - **48 giờ:** quá 48 giờ kể từ tin cuối của khách thì không gửi được nữa. Khách nhắn lại là mở lại.
 - **Số tin sau mỗi tin của khách có hạn.** Javis gộp câu trả lời vào ít tin nhất có thể; trả lời rất dài bị chia nhiều tin thì có thể chạm trần.
-- **Sự kiện** theo dõi, bấm menu, quét mã không mở lượt trả lời. Bot chỉ trả lời khi khách nhắn.
+- **Nút menu:** khách bấm một nút menu loại "click" thì bot nhận như một tin nhắn, kèm mã của nút (ví dụ `[The user tapped the WeChat menu button: NY_PRICE]`). Nên đặt mã dễ hiểu, hoặc ghi trong hướng dẫn của bot mỗi mã nghĩa là gì. Các sự kiện khác (theo dõi, nút menu mở đường link, quét mã) không mở lượt trả lời. Tin chăm sóc khách hàng không gửi được ghim vị trí, nên nút "địa chỉ" chỉ trả lời được bằng chữ kèm link bản đồ.
 
 ## 7. Khi bot im lặng
 

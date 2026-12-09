@@ -36,7 +36,9 @@ Giới hạn có chủ ý
 - Không biết mã thoát của tiến trình nhận nuôi (nó không phải con của máy chủ). Thay vào đó
   liệt kê file mới sinh trong thư mục làm việc, là thứ người dùng thật sự cần thấy.
 - Theo dõi tối đa `TRAN_THEO_DOI` giây. Quá đó thì báo "vẫn chạy, ngừng theo dõi" chứ không
-  treo mãi (một dev server bị bỏ lại sẽ không bao giờ tự thoát).
+  treo mãi (một dev server bị bỏ lại sẽ không bao giờ tự thoát). Việc đó vẫn dừng được (issue
+  2139): lúc ngừng theo dõi, sổ ghi dấu các tiến trình của nhóm (pid kèm thời điểm khởi động),
+  nên sau này chỉ dừng đúng nhóm đó, không dừng nhầm nhóm khác mượn lại mã nhóm cũ.
 - Lượt nối tiếp có trần độ sâu `TRAN_NOI_TIEP`: lượt nối tiếp lại bỏ việc nền mới là bình thường
   (render xong thì ghép tiếng), nhưng không được thành vòng lặp vô tận.
 
@@ -142,7 +144,7 @@ def _thanh_vien(pgid: int) -> List[dict]:
                 except Exception:
                     cwd = ""
                 out.append({"pid": int(d.name), "cmd": cmd, "cwd": cwd, "state": sau[0],
-                            "ppid": int(sau[1])})
+                            "ppid": int(sau[1]), "start": sau[19]})
             except Exception:
                 continue
         return out
@@ -634,24 +636,73 @@ def dang_chay(chat_id: str = "", brain_root: str = "") -> List[dict]:
 
 def gan_day(chat_id: str = "", tran: int = 10) -> List[dict]:
     with _KHOA:
-        ds = [dict(v) for v in _VIEC.values()]
-    if chat_id:
-        ds = [v for v in ds if v.get("chat_id") == chat_id]
-    return sorted(ds, key=lambda v: -float(v.get("bat_dau") or 0))[:tran]
+        ds = [v for v in _VIEC.values() if not chat_id or v.get("chat_id") == chat_id]
+        ds = sorted(ds, key=lambda v: -float(v.get("bat_dau") or 0))[:tran]
+        changed = _settle_unwatched(ds)
+        ds = [dict(v) for v in ds]
+    if changed:
+        _luu()
+    return ds
+
+
+def _member_ids(members: List[dict]) -> List[str]:
+    """Fingerprint of a group: "pid:start time" of its live members (start time is empty without /proc)."""
+    return sorted({f"{m.get('pid')}:{m.get('start') or ''}" for m in members if m.get("state") != "Z"})
+
+
+def _unwatched_state(v: dict) -> str:
+    """A job past its watch time: "ours" while its group is still the one Javis watched, "gone" once it is not,
+    "unknown" for a live group with no fingerprint (unwatched before the fingerprint existed). Once unwatched, a
+    pgid can die and be reused by an unrelated group (a container restart resets pids), so a live pgid is not
+    enough: a member fingerprinted when watching stopped must still be there. Refreshes the fingerprint."""
+    pgid = int(v.get("pgid") or 0)
+    if not nhom_con_song(pgid):
+        return "gone"
+    if not any(not i.endswith(":") for i in v.get("ids") or ()):
+        # No start time (no /proc, as on macOS) means "pid:" only, and a reused pgid's own leader would match it.
+        return "unknown"
+    now_ids = _member_ids(_thanh_vien(pgid))
+    if not set(v["ids"]) & set(now_ids):
+        return "gone"
+    v["ids"] = now_ids
+    return "ours"
+
+
+def _settle_unwatched(ds: List[dict]) -> bool:
+    """Jobs past their watch time whose group is gone are marked "gone", so a list never says they still run."""
+    changed = False
+    for v in ds:
+        if v.get("trang_thai") == "bo_theo_doi" and _unwatched_state(v) == "gone":
+            v["trang_thai"] = "gone"
+            changed = True
+    return changed
 
 
 def huy(job_id: str) -> Optional[dict]:
-    """Dừng một việc: TERM cả nhóm. Vòng theo dõi sẽ thấy nhóm chết và báo như thường."""
+    """Dừng một việc: TERM cả nhóm. Vòng theo dõi sẽ thấy nhóm chết và báo như thường.
+
+    A job past its watch time (bo_theo_doi) can still be stopped while its own group is alive: it is watched
+    again from now, so the stop is reported like any other."""
     with _KHOA:
         v = _VIEC.get(str(job_id or ""))
-        if not v or v.get("trang_thai") != "run":
+        if not v or v.get("trang_thai") not in ("run", "bo_theo_doi"):
             return None
+        if v["trang_thai"] == "bo_theo_doi":
+            state = _unwatched_state(v)
+            if state != "ours":
+                if state == "gone":
+                    v["trang_thai"] = "gone"
+                    _luu()
+                return None
+            v.update(trang_thai="run", watch_from=time.time())
+            v.pop("ket_thuc", None)
         v["huy"] = True
     try:
         os.killpg(int(v["pgid"]), signal.SIGTERM)
     except Exception:
         pass
     _luu()
+    _dam_bao_vong()
     return dict(v)
 
 
@@ -690,9 +741,10 @@ def kiem_mot_luot(now: float = 0.0) -> List[dict]:
                     cwd = next((m["cwd"] for m in tv if m.get("cwd")), "")
                     if cwd:
                         v["cwd"] = cwd
-            if moc - float(v.get("bat_dau") or moc) > TRAN_THEO_DOI:
+            if moc - float(v.get("watch_from") or v.get("bat_dau") or moc) > TRAN_THEO_DOI:
                 v["trang_thai"] = "bo_theo_doi"
                 v["ket_thuc"] = moc
+                v["ids"] = _member_ids(_thanh_vien(v.get("pgid") or 0))   # so it can still be stopped later
                 xong.append(v)
             continue
         v["trang_thai"] = "huy" if v.get("huy") else "xong"

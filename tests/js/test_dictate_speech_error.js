@@ -7,18 +7,24 @@
    which stopped and uploaded the recorder before the owner pressed stop. Pins:
    - "network" then onend with a live recorder: no error, still listening, the recorder still running, nothing sent;
    - stop then sends the recording once, goes transcribing, lands the ear's text and ends idle;
+   - that recording goes without the browser's draft: the draft stopped at the error, and the server rejected an ear
+     text that went on past it as "not matching the draft", keeping the cut sentence instead (#2195);
+   - a run with no error still sends its draft;
    - with no recorder (Web Speech only) the same error still ends the run with "failed";
    - "not-allowed" still ends the run with "denied", even with a recorder. */
 const path = require("path");
 const ROOT = path.join(__dirname, "../..");
 const fails = [];
-function check(name, cond) { console.log((cond ? "ok   " : "FAIL ") + name); if (!cond) fails.push(name); }
+function check(name, cond, got) {
+  console.log((cond ? "ok   " : "FAIL ") + name + (cond || got === undefined ? "" : "  -> " + JSON.stringify(got)));
+  if (!cond) fails.push(name);
+}
 const tick = () => new Promise(r => setTimeout(r, 0));
 const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
 
 const PC = { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36" };
 
-let runs = [], recorders = [], calls = [], ear = "upload";
+let runs = [], recorders = [], calls = [], drafts = [], ear = "upload";
 class FakeSR {
   constructor() { runs.push(this); }
   start() {}
@@ -39,8 +45,9 @@ Object.defineProperty(globalThis, "navigator", {
 global.window = { SpeechRecognition: FakeSR };
 global.MediaRecorder = Rec;
 const json = v => Promise.resolve({ json: () => Promise.resolve(v) });
-global.fetch = (url) => {
+global.fetch = (url, init) => {
   url = String(url);
+  if (/\/stt$/.test(url)) drafts.push(init.body.get("draft"));
   if (url.indexOf("/voice/ear") !== -1) return json({ kind: ear });
   if (url.indexOf("/stt/fix") !== -1) { calls.push("fix"); return json({ ok: true, text: "Javis đã nghe hết rồi." }); }
   if (url.indexOf("/stt") !== -1) { calls.push("stt"); return json({ ok: true, text: "javis đã nghe hết rồi" }); }
@@ -51,7 +58,7 @@ function fresh() {
   return require(path.join(ROOT, "dashboard/dictate.js"));
 }
 async function begin(kind) {
-  runs = []; recorders = []; calls = []; ear = kind;
+  runs = []; recorders = []; calls = []; drafts = []; ear = kind;
   const D = fresh(), out = { states: [], texts: [], errors: [] };
   await D.warm();
   out.d = D.create({ onText: (t, f) => out.texts.push([t, !!f]), onState: s => out.states.push(s),
@@ -78,6 +85,13 @@ const last = a => a[a.length - 1];
     t.states.filter(s => s === "transcribing").length === 1 && last(t.states) === "idle");
   check("the ear's text lands as the final text", last(t.texts)[1] && last(t.texts)[0] === "Javis đã nghe hết rồi.");
   check("still no error after stop", t.errors.length === 0);
+  check("the partial draft is not sent with the recording (#2195)", drafts.length === 1 && drafts[0] === "", drafts);
+
+  // 1b. No error: the draft goes with the recording, as before.
+  t = await begin("upload");
+  runs[0].say("javis đã nghe hết rồi");
+  t.d.stop(); await settle();
+  check("no error: the draft is sent with the recording", drafts.length === 1 && drafts[0] === "javis đã nghe hết rồi", drafts);
 
   // 2. Web Speech only (no ear): the same error still ends the run with "failed".
   t = await begin("");
