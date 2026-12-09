@@ -661,10 +661,12 @@ def codex_default_model() -> str:
 
 def _chatgpt_main_resting() -> bool:
     """ChatGPT account 1 is out of quota (resting, model_routing). The quick-reply brain runs on account 1's token only,
-    so while it rests the call's Basic path must not pick ChatGPT again (owner's report 06/11/2026)."""
+    so while it rests the call's Basic path must not pick ChatGPT again (owner's report 06/11/2026). Since 2026-12-09
+    also while the ChatGPT card is paused after a lock (plan_ban): every turn would be refused locally."""
     try:
         import model_routing
-        return bool(model_routing.resting_until("openai-oauth", "main"))
+        import plan_ban
+        return bool(model_routing.resting_until("openai-oauth", "main")) or plan_ban.paused("openai-oauth")
     except Exception:   # noqa: BLE001
         return False
 

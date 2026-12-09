@@ -347,7 +347,7 @@ Thẻ của ba nhà chạy bằng gói **ChatGPT (Codex)**, **Grok Build** và *
 
 - Dòng trạng thái đầu thẻ ghi tên, email và gói của **tài khoản đang được dùng** (tài khoản đầu tiên đang bật, đã đăng nhập và không nghỉ). Tài khoản thêm mà CLI của nó chưa ghi lại email hay gói thì dòng đó chỉ hiện tên bạn đặt.
 - Đổi tài khoản giữa cuộc trò chuyện thì lượt đó mở một mạch CLI mới, Javis tự nạp lại lịch sử.
-- Đồng hồ hạn mức, tạo ảnh, giọng nói và những đường ChatGPT không đi qua Codex CLI vẫn dùng tài khoản 1.
+- Đồng hồ hạn mức, tạo ảnh, giọng nói và những đường ChatGPT không đi qua Codex CLI vẫn dùng tài khoản 1. Tài khoản 1 đã tắt vì bị khoá thì các đường này vẫn gọi nó và nhận lỗi (đọc chữ từ giọng nói chuyển sang tai nghe khác), nhưng không ngắt lại thẻ đang chạy bằng các tài khoản còn lại.
 - Antigravity chỉ nhận thêm tài khoản trên Linux: macOS và Windows giữ một đăng nhập Google duy nhất trong keyring của máy.
 - Máy nào trước đây đã đặt thẻ Claude Code chạy bằng API key Anthropic thì thẻ đó không có danh sách tài khoản. Muốn dùng nhiều key Anthropic thì thêm vào thẻ **Anthropic (API)** (mục C).
 - Trên macOS, một tài khoản Claude được tính là đã đăng nhập khi Javis thấy bước đăng nhập hoàn tất (token nằm trong Keychain).

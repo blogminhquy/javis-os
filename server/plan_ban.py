@@ -121,6 +121,12 @@ def trip(provider: str, account: str, text, now: float = None, tell: bool = True
     prov, acc = str(provider or ""), str(account or "") or "main"
     if not prov:
         return False
+    if _switched_off(prov, acc):
+        # The owner already turned this account off (the step the notice asks for after a lock), so it no longer runs
+        # the card. Paths that always use account 1's token (dictation, image vision, text-only turns) still meet its
+        # lock; recording it again would pause the healthy accounts the owner kept on, silently (the notice is
+        # deduplicated). Same rule as `forget`.
+        return False
     try:
         d = {k: dict(v) for k, v in _load().items() if isinstance(v, dict)}
         first = not d.get(prov)
@@ -136,6 +142,19 @@ def trip(provider: str, account: str, text, now: float = None, tell: bool = True
     except Exception as e:  # noqa: BLE001
         print(f"[plan ban] trip {prov}: {type(e).__name__}: {e}", file=sys.stderr)
         return False
+
+
+def _switched_off(provider: str, account: str) -> bool:
+    """Whether the owner turned this account of the card off on the Models page. False when unknown."""
+    try:
+        import config as cfgmod
+        import plan_accounts
+        for a in plan_accounts.accounts(cfgmod.read_settings().get("model") or {}, provider):
+            if a["id"] == account:
+                return not a["enabled"]
+    except Exception:  # noqa: BLE001 - unknown is "on": a lock is still recorded
+        pass
+    return False
 
 
 def note_error(provider: str, text, account: str = "main") -> bool:

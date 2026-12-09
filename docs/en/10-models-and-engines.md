@@ -346,7 +346,7 @@ The cards of three plan providers, **ChatGPT (Codex)**, **Grok Build** and **Cla
 **Limits to know:**
 
 - Switching account mid-conversation starts a fresh CLI thread for that turn, and Javis reloads the history.
-- Usage meters, image generation, voice and the ChatGPT paths that do not use the Codex CLI still use account 1.
+- Usage meters, image generation, voice and the ChatGPT paths that do not use the Codex CLI still use account 1. When account 1 is turned off because it was locked, these paths still call it and get an error (dictation moves to another ear), but they never pause again the card that now runs on the other accounts.
 - Antigravity accepts extra accounts only on Linux: macOS and Windows keep a single Google sign-in in the machine's keyring.
 - A machine that was already set to an Anthropic API key on the Claude Code card has no account list there. For several Anthropic keys, add them to the **Anthropic (API)** card (section C).
 - On macOS, a Claude account counts as signed in once Javis saw the sign-in finish (the token lives in the Keychain).
