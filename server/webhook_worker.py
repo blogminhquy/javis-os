@@ -183,7 +183,7 @@ class WebhookWorker:
     def plan_deliveries(self, eid: str, cfg: dict, doc, received_at: float, gen: int = 1) -> list:
         """The delivery rows of an event under a configuration: `when` decided now (a false condition cancels that
         action for this event, with the reason), dependencies recorded, the deadline set."""
-        actions = webhook_actions.effective(cfg.get("actions"))
+        actions = webhook_actions.effective(cfg.get("actions"), cfg)
         rcfg = cfg.get("retry") or {}
         deadline = received_at + float(rcfg.get("deadline_h") or RETRY_DEADLINE_S / 3600) * 3600
         out = []
@@ -339,7 +339,7 @@ class WebhookWorker:
         one slot always stays for code-only hooks (spec §11: a slow hook never starves the others)."""
         return [h["id"] for h in self.store().hooks_all()
                 if any(a.get("kind") == "ai" or (a.get("kind") == "plugin" and a.get("allow_ai") is True)
-                       for a in webhook_actions.effective(h.get("actions")))]
+                       for a in webhook_actions.effective(h.get("actions"), h))]
 
     async def _run_claimed(self, row: dict) -> None:
         st = self.store()
@@ -414,13 +414,13 @@ class WebhookWorker:
         # took away is gone for waiting events, and a level the owner raised to fix a blocked delivery applies).
         from webhook_triggers import VALID_LEVELS, DEFAULT_LEVEL
         hook = dict(cur)
-        for k in ("target", "workflow", "text"):
+        for k in ("target", "workflow", "text", "tool", "tool_args"):
             if snap.get(k) is not None:
                 hook[k] = snap[k]
         level = cur.get("level") if cur.get("level") in VALID_LEVELS else DEFAULT_LEVEL
         brain = cur.get("brain") or "brain"
-        actions = webhook_actions.effective(snap.get("actions"))
-        current = {a["id"]: a for a in webhook_actions.effective(cur.get("actions"))}
+        actions = webhook_actions.effective(snap.get("actions"), hook)
+        current = {a["id"]: a for a in webhook_actions.effective(cur.get("actions"), cur)}
         current_has_ai = any(a["kind"] == "ai" for a in current.values())
         merged = []
         for a in actions:
@@ -602,7 +602,9 @@ class WebhookWorker:
                     # may have acted, the owner reconciles (unknown).
                     status = "failed" if out.maybe_acted is False else "unknown"
                     out.detail = f"{out.detail} (gave up after {tries} attempts)"
-            await self._branch_finish(st, eid, fence, aid, status, out.detail, out.receipt, "", nxt,
+            # A tool's answer is the run's result in the log, like an AI run's reply (#2103).
+            said = str(out.receipt.get("result") or "") if a["kind"] == "tool" and status == "completed" else ""
+            await self._branch_finish(st, eid, fence, aid, status, out.detail, out.receipt, said, nxt,
                                       http_status=out.http_status, maybe_acted=out.maybe_acted)
             try:
                 changed = ""
@@ -731,8 +733,9 @@ class WebhookWorker:
 
     @staticmethod
     def _event_text(rows: list, actions: list, ai_out: dict) -> tuple:
-        """(result, error) of the whole event for the log and the notice. One AI delivery alone reads as before."""
-        if len(rows) == 1 and rows[0]["kind"] == "ai":
+        """(result, error) of the whole event for the log and the notice. One AI delivery alone reads as before, and so
+        does one tool that answered (#2103)."""
+        if len(rows) == 1 and (rows[0]["kind"] == "ai" or rows[0].get("result")):
             r = rows[0]
             return str(r.get("result") or ""), (str(r.get("detail") or "") if r["status"] in ("failed", "unknown",
                                                                                               "blocked") else "")

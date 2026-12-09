@@ -12,6 +12,7 @@ nào. Mỗi lớp kênh tự lo `_send`, `_handle_turn`, `_loop` và cách bóc 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import sys
 import time
@@ -156,6 +157,10 @@ def noi_tin(texts):
 # What one message's meta says about the WHOLE conversation (the ad a customer tapped, the post a comment sits under).
 # Messages gathered into one turn keep only the last one's meta, so these are carried over from the earlier ones.
 CONVERSATION_META_KEYS = ("ad", "conversation_metadata")
+# A clip one message of the turn carries (Messenger `video_url`, Telegram `video_path`). Issue #2101: a video and then
+# "what is wrong with it" in one gathered turn kept only the text's meta, so the bot never watched the clip. The newest
+# clip wins, as in a personal Zalo merged turn (`zalo_personal_channel.gop_tin`).
+TURN_MEDIA_KEYS = ("video_url", "video_path")
 
 
 RECEIVED_TIMES_MAX = 40   # arrival times a merged turn keeps (gathered and queued messages together)
@@ -192,6 +197,9 @@ def merge_meta(old, new):
     out = dict(new)
     if old.get("ad") and not out.get("ad"):
         out["ad"] = old["ad"]
+    for k in TURN_MEDIA_KEYS:
+        if old.get(k) and not out.get(k):
+            out[k] = old[k]
     if isinstance(old.get("conversation_metadata"), dict) and old["conversation_metadata"]:
         out["conversation_metadata"] = {**old["conversation_metadata"], **(out.get("conversation_metadata") or {})}
     times = sorted(set(received_times(old) + received_times(new)))
@@ -203,6 +211,26 @@ def merge_meta(old, new):
 
 GATHER_MAX_TEXTS = 20   # messages gathered while waiting for a customer to finish (noi_tin trims by characters)
 GATHER_CAP_S = 60       # never wait longer than this in total, however often the customer keeps sending
+ARRIVING_TICK_S = 0.25  # how often a due gathering looks again while a message of its chat is still arriving
+
+
+def arrival_key(meta) -> float:
+    """Sort key of one gathered message: when it reached Javis (`received_at`). A photo still downloading joins the turn
+    after the words typed behind it, but is read before them, in the order the customer sent them. A channel that does
+    not say when keeps the order of dispatch (equal keys, stable sort)."""
+    try:
+        return float((meta or {}).get("received_at"))
+    except (TypeError, ValueError):
+        return float("inf")
+
+
+def sent_earlier(meta, than) -> bool:
+    """`meta` is of a message that reached Javis before the one of `than` (both say when), though dispatched after it."""
+    a, b = (meta or {}).get("received_at"), (than or {}).get("received_at")
+    try:
+        return a is not None and b is not None and float(a) < float(b)
+    except (TypeError, ValueError):
+        return False
 
 
 class HangLuot:
@@ -224,11 +252,37 @@ class HangLuot:
 
     @property
     def _gathering(self):
-        """chat -> {texts, meta, last, start} while a customer bot waits for that chat to go quiet (issue #1873)."""
+        """chat -> {texts: [(arrival_key, text)], meta, last, start} while a customer bot waits for that chat to go quiet
+        (issue #1873)."""
         d = self.__dict__.get("_gathering_d")
         if d is None:
             d = self.__dict__["_gathering_d"] = {}
         return d
+
+    @property
+    def _arriving(self):
+        """chat -> how many of its messages were accepted but not dispatched yet (see `arriving`)."""
+        d = self.__dict__.get("_arriving_d")
+        if d is None:
+            d = self.__dict__["_arriving_d"] = {}
+        return d
+
+    @contextlib.contextmanager
+    def arriving(self, chat):
+        """Wrap one incoming message from the moment the channel accepts it until it is dispatched. Issue #2101: a photo
+        still downloading, or a voice message being heard, took longer than the quiet wait, so the words typed right
+        after it were answered alone and the photo got a second reply. A gathering turn of the same chat now waits for
+        it (never past GATHER_CAP_S), as personal Zalo, which reads the whole burst before it answers."""
+        d = self._arriving
+        d[chat] = d.get(chat, 0) + 1
+        try:
+            yield
+        finally:
+            n = d.get(chat, 0) - 1
+            if n > 0:
+                d[chat] = n
+            else:
+                d.pop(chat, None)
 
     def _quiet_wait(self, chat, meta) -> float:
         """Seconds a customer bot waits for this chat to go quiet. `quiet_wait_fn` is set by chatbot_runtime on customer
@@ -304,8 +358,9 @@ class HangLuot:
                 if g is not None:
                     # Still waiting for this customer to finish (issue #1873): the message joins the same turn.
                     if len(g["texts"]) < GATHER_MAX_TEXTS:
-                        g["texts"].append(str(text or ""))
-                    g["meta"] = merge_meta(g["meta"], meta)
+                        g["texts"].append((arrival_key(meta), str(text or "")))
+                    # The turn runs with the meta of the message sent LAST, even when a slow one is dispatched after it.
+                    g["meta"] = merge_meta(meta, g["meta"]) if sent_earlier(meta, g["meta"]) else merge_meta(g["meta"], meta)
                     g["last"] = time.monotonic()
                     return
                 # Người thật đang gõ dở mà nghe thêm một câu thì đọc nốt rồi trả lời một thể,
@@ -388,12 +443,16 @@ class HangLuot:
 
     async def _gather_then_answer(self, client, chat, text, meta, wait):
         now = time.monotonic()
-        g = {"texts": [str(text or "")], "meta": meta, "last": now, "start": now}
+        g = {"texts": [(arrival_key(meta), str(text or ""))], "meta": meta, "last": now, "start": now}
         self._gathering[chat] = g
         try:
             while True:
-                due = min(g["last"] + wait, g["start"] + GATHER_CAP_S)
-                left = due - time.monotonic()
+                now = time.monotonic()
+                cap = g["start"] + GATHER_CAP_S
+                due = min(g["last"] + wait, cap)
+                if due <= now < cap and self._arriving.get(chat):
+                    due = min(now + ARRIVING_TICK_S, cap)     # a message of this chat is still arriving (issue #2101)
+                left = due - now
                 if left <= 0:
                     break
                 await asyncio.sleep(left)
@@ -401,7 +460,8 @@ class HangLuot:
             self._gathering.pop(chat, None)
         if self._stop:
             return None
-        return await self._turn(client, chat, noi_tin(g["texts"]), g["meta"])
+        texts = [t for _, t in sorted(g["texts"], key=lambda x: x[0])]
+        return await self._turn(client, chat, noi_tin(texts), g["meta"])
 
     def _xong_luot(self, client, chat, task):
         """Dọn task đã xong (tránh phình theo thời gian) rồi chạy nốt phần đang xếp hàng."""

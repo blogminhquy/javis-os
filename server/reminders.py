@@ -1143,6 +1143,10 @@ class RemindersFeature:
                     kw["dedup"] = f"rem:{rem.get('id', '')}:{slot}" + (f":r{attempt}" if attempt else "")
                 if notice and _nhan_kw(self.deps.send_telegram, "notice"):
                     kw["notice"] = notice
+                # #2184: a JAVIS_ASK / JAVIS_CARD buttons block becomes tap buttons on the owner's Telegram.
+                btns = channel_context.reply_buttons(msg)
+                if btns and _nhan_kw(self.deps.send_telegram, "buttons"):
+                    kw["buttons"] = btns
                 # Owner, 2026-12-02: a plain reminder ("drink water") goes to the bell, the push and Telegram only.
                 # It has nothing to talk over afterwards, so a copy in the chat only made the chat longer. A job's
                 # result (task, script) stays in the chat, where the assistant can read it on the next turn. One

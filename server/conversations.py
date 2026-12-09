@@ -1092,6 +1092,40 @@ def last_customer_message_at(channel: str, account_id: str, external_chat_id: st
         return None
 
 
+def inbound_mark_at(channel: str, account_id: str, external_chat_id: str) -> Optional[float]:
+    """Up to when the inbox holds this customer's messages: the newest customer message stored, or when the owner
+    deleted the chat (what came before is gone on purpose). None when neither. Never raises (None on a read error)."""
+    try:
+        key, chat = _tai_khoan_id(channel, account_id), str(external_chat_id)
+        with _lock:
+            db = _conn()
+            r = db.execute(
+                "SELECT MAX(m.created_at) FROM messages m JOIN conversations c ON c.id=m.conversation_id"
+                " WHERE c.channel_account_id=? AND c.external_chat_id=? AND m.sender_type='customer'", (key, chat)).fetchone()
+            d = db.execute("SELECT deleted_at FROM deleted_chats WHERE channel_account_id=? AND external_chat_id=?",
+                           (key, chat)).fetchone()
+        marks = [float(x) for x in ((r[0] if r else None), (d[0] if d else None)) if x is not None]
+        return max(marks) if marks else None
+    except Exception as ex:      # noqa: BLE001
+        print(f"[conversations] inbound mark read failed: {type(ex).__name__}: {ex}", file=sys.stderr)
+        return None
+
+
+def last_customer_message_on_account(channel: str, account_id: str) -> Optional[float]:
+    """Time of the newest customer message stored for this channel account, in any chat. None when there is none.
+    Never raises."""
+    try:
+        with _lock:
+            r = _conn().execute(
+                "SELECT MAX(m.created_at) FROM messages m JOIN conversations c ON c.id=m.conversation_id"
+                " WHERE c.channel_account_id=? AND m.sender_type='customer'",
+                (_tai_khoan_id(channel, account_id),)).fetchone()
+        return float(r[0]) if r and r[0] is not None else None
+    except Exception as ex:      # noqa: BLE001
+        print(f"[conversations] last customer message read failed: {type(ex).__name__}: {ex}", file=sys.stderr)
+        return None
+
+
 def own_messages_between(channel: str, account_id: str, external_chat_id: str, start: float, end: float,
                          n: int = 50) -> list:
     """Messages this account sent in a chat (the bot, or the owner from the inbox or the phone) with `start <=

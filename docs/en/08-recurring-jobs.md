@@ -281,6 +281,7 @@ Reminders run on the clock. A webhook runs on an **event**: a customer just fill
 
 - **A workflow**: pick an existing workflow in the brain. The event data becomes the workflow's input.
 - **A written job**: write what to do, for example "Call the customer back within 5 minutes and log them in the CRM".
+- **Run a tool directly**: pick one tool Javis can call (Javis's own, a connection's, an enabled plugin's) and write its arguments as JSON. `{{payload}}` is the whole event, `{{payload.a.b}}` one field of it; Javis fills each value in its place, so text in the event cannot break the JSON. No AI is involved, so it runs in a second or two, spends no tokens and does not count against the AI runs per hour. Good for events with a fixed shape, such as an Uptime Kuma DOWN/UP alert sent to a Zalo group. Press **Try with sample data** to see the arguments filled from the last event (or from data you paste), then **Run it for real** to test the send.
 
 Pick the permission level as for a reminder (Read only, Can write files, Full access), then **Save**.
 

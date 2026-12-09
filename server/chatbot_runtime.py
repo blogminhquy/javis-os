@@ -45,6 +45,7 @@ import chat_files
 import chatbot_doc_tools
 import bot_gateway
 import bot_images
+import bot_need_human
 import bot_reaction
 import bot_private_reply
 import bot_split
@@ -60,6 +61,7 @@ import customer_avatar
 import delivery_ledger
 import limit_learner
 import localefmt
+import send_receipt
 import signin_loss
 import vision_input
 
@@ -634,6 +636,9 @@ def build_bot_prompt(bot: dict) -> str:
     nc_plugin = (bot or {}).get("_ngu_canh_plugin")
     if nc_plugin:
         phan.append(_NGU_CANH_PLUGIN.format(khoi=nc_plugin))
+    # Issue #2164: a bot that can call send tools reports a send's outcome only as the tool's DELIVERY line says.
+    if str((bot or {}).get("muc_quyen") or "").strip().lower() in chatbot_store.MUC_NANG:
+        phan.append(send_receipt.PROMPT_RULE)
     # The channel of THIS turn sends files (0.84.3): tell the Agent how to send an image, or it never knows it can.
     if bot_images.channel_sends_files((bot or {}).get("_kenh_luot")):
         phan.append(bot_images.PROMPT_HINT)
@@ -645,6 +650,8 @@ def build_bot_prompt(bot: dict) -> str:
     # The channel of THIS turn can put an emoji reaction on the customer's message (0.334.0, bot_reaction).
     if (bot or {}).get("_kenh_luot") in bot_reaction.CHANNELS:
         phan.append(bot_reaction.PROMPT_HINT)
+    # The bot says itself when a person must step in (issue #2167), on every channel.
+    phan.append(bot_need_human.PROMPT_HINT)
     # Lượt Tự đánh giá do _make_answer_fn gắn. Cờ chứ không suy từ meta: prompt được dựng ở đây,
     # nơi không có meta của lượt.
     if (bot or {}).get("_tu_dong"):
@@ -2467,6 +2474,14 @@ def _goi_chu(bot_cfg: dict, ai: str, ly_do: str, meta: dict = None) -> bool:
         return False
 
 
+def _ring_need_human(cfg: dict, meta: dict, text: str, note: str) -> bool:
+    """The bell for a turn whose model wrote `JAVIS_NEED_HUMAN` (issue #2167): the model's own message to the owner."""
+    ai = str((meta or {}).get("user_name") or (meta or {}).get("chat_id") or "")
+    body = note or localefmt.chu(f"Bot cần người vào giúp. Tin gần nhất: {str(text)[:200]}",
+                                 f"The bot asked for a person. Latest message: {str(text)[:200]}")
+    return _goi_chu(cfg, ai, body, meta)
+
+
 # ============================================================
 # Một lượt của bot
 # ============================================================
@@ -2478,6 +2493,8 @@ def _goi_chu(bot_cfg: dict, ai: str, ly_do: str, meta: dict = None) -> bool:
 # Giữ cả cách nói CŨ ("nhân viên") lẫn cách nói trung tính: câu bot thốt ra là do file Agent
 # người dùng viết, và Agent đã viết từ trước vẫn đang dùng từ cũ. Bỏ pattern cũ đi là những bot
 # đó lặng lẽ ngừng được tính là bí, tab "Bot bí" rỗng dần mà không ai hiểu vì sao.
+# Since issue #2167 the main path is the model's own `<!-- JAVIS_NEED_HUMAN: ... -->` (bot_need_human); this list is
+# only the fallback for Agents that never write it.
 _DAU_BI = ("chưa có thông tin", "không có thông tin", "chưa nắm được", "chuyển cho nhân viên",
            "chuyển nhân viên", "chuyển cho người phụ trách", "chuyển cho người thật",
            "em chưa rõ", "chưa trả lời được")
@@ -2616,12 +2633,29 @@ def _bao_hop_thu(bot_id: str, cfg: dict, meta: dict, loi: str) -> None:
         print(f"[chatbot {bot_id}] báo chuông lỗi: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+def keep_turn_sends(cfg: dict, meta: dict, sends) -> None:
+    """The send outcomes of a turn that ends without a bot message in the inbox (issue #2164): it stayed silent, handed
+    the message to the owner, left a draft or had its reply delivered by a tool already. They go on the customer's last
+    message, which the inbox draws them under, so a hand-off still shows "passed on to X". Never raises."""
+    if not sends:
+        return
+    try:
+        aid, kenh = _tai_khoan_cua(cfg, meta)
+        cid = conversations.conversation_id_of(kenh, aid, str((meta or {}).get("chat_id") or ""))
+        mid = conversations.last_customer_message_id(cid) if cid else 0
+        if mid:
+            conversations.set_message_meta(mid, {"sends": list(sends)[:send_receipt.MAX_PER_TURN]})
+    except Exception as e:      # noqa: BLE001 - the record must never cost the turn anything
+        print(f"[chatbot sends] {type(e).__name__}: {e}", file=sys.stderr)
+
+
 def record_bot_message(cfg: dict, meta: dict, text: str, error: str = "", files=None,
-                zalo_sending: bool = False) -> int:
+                zalo_sending: bool = False, sends=None) -> int:
     """Record a bot answer in the inbox; return its unique message row id.
 
     For Zalo, the answer has NOT necessarily left the machine at this point.
     Mark it pending until the transport has returned a channel send outcome.
+    `sends`: what the turn passed on to other chats with a send tool and how each went (send_receipt.take).
     """
     try:
         if not str(text or "").strip() and not files:
@@ -2634,6 +2668,8 @@ def record_bot_message(cfg: dict, meta: dict, text: str, error: str = "", files=
                            for f in list(files)[:10]]
         if zalo_sending:
             md["zalo_delivery"] = {"state": "sending"}
+        if sends:
+            md["sends"] = list(sends)[:send_receipt.MAX_PER_TURN]
         if cfg.get("icon"):
             # Which agent wrote it, as the inbox draws it: the bot's own icon next to its name (owner, 2026-11-22).
             md["bot_icon"] = str(cfg.get("icon"))[:40]
@@ -2854,6 +2890,15 @@ def _compose_started(on_compose) -> None:
         on_compose()
     except Exception as e:      # noqa: BLE001
         print(f"[chatbot] báo bắt đầu soạn lỗi: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def carried_need_human(out):
+    """The need-human message the engine carried next to the text (`need_human`, issue #2167), else None.
+
+    The engine strips every JAVIS_* block from the text before this module reads it, so the marker itself arrives here
+    only from a caller that returns raw text; the message rides as its own key instead."""
+    v = out.get("need_human") if isinstance(out, dict) else None
+    return None if v is None else " ".join(str(v).split())[:bot_need_human.NOTE_MAX]
 
 
 def drop_engine_files(out):
@@ -3200,6 +3245,22 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         out = drop_engine_files(out)
 
         dap = (out or {}).get("text") or ""
+        # What this turn passed on to other chats with a send tool (issue #2164). Taken here, once the engine is done, so
+        # a turn that ends without a bot message (silent, handed to the owner, already delivered) still shows it.
+        turn_sends = send_receipt.take(bot_id, chat_id, turn_started)
+        # The model's own "a person must step in" (issue #2167): out of the text before anything else reads it, so the
+        # marker never reaches a customer, the inbox or the log; the message goes to the owner's bell further down.
+        need_human = None
+        if not loi_ky_thuat and dap:
+            dap, need_human = bot_need_human.pick(dap)
+            out = dict(out or {})
+            out["text"] = dap
+        if isinstance(out, dict) and "need_human" in out:
+            # The engine paths take it from the raw answer (main._bot_need_human); it goes no further than here.
+            carried = carried_need_human(out)
+            out = {k: v for k, v in out.items() if k != "need_human"}
+            if not loi_ky_thuat and need_human is None:
+                need_human = carried
         # The Agent's own reaction (0.334.0, `[CAM_XUC:<name>]`): the marker always leaves the text, so it never reaches a
         # customer; the reaction is kept only where the channel can put one. Rides along with every outcome below except
         # a reply dropped as stale.
@@ -3228,6 +3289,11 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # Bot chose to stay quiet AND hand the message to the owner (0.280.0): same as [IM_LANG] towards the customer,
         # plus the Javis bell. Checked first: an answer holding both markers must still reach the owner.
         note = None if loi_ky_thuat else escalation_note(dap)
+        if need_human is not None and (note is not None or IM_LANG.lower() in dap.lower()
+                                       or not (dap.strip() or (out or {}).get("files"))):
+            # Nothing for the customer, only the marker (or with [IM_LANG]/[BAO_CHU]): the same as [BAO_CHU], with the
+            # model's message as the note, and listed under "Bot bí".
+            note = note or need_human
         if note is not None:
             _rp_retract(rp_dec, "agent_silent")
             _BI_LIEN_TIEP[(bot_id, chat_id)] = 0
@@ -3237,9 +3303,10 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                 "user_name": (meta or {}).get("user_name"), "hoi": text,
                 "dap": "(bot im và báo chủ" + (f": {note}" if note else "") + ")", "loi": "", "bo_qua": "bot_bao_chu",
                 "co_tai_lieu": bool(tl.get("co")), "nguon": tl.get("nguon"),
-                "chuyen_nguoi": rang, "bi": False,
+                "chuyen_nguoi": rang, "bi": need_human is not None,
                 "muc_quyen": cfg.get("muc_quyen") or "suggest",
             })
+            keep_turn_sends(cfg, meta or {}, turn_sends)
             return {"text": "", "files": [], "im_lang": True, "bao_chu": True, "reaction": reaction}
         if not loi_ky_thuat and IM_LANG.lower() in dap.lower():
             _rp_retract(rp_dec, "agent_silent")
@@ -3252,6 +3319,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                 "chuyen_nguoi": False, "bi": False,
                 "muc_quyen": cfg.get("muc_quyen") or "suggest",
             })
+            keep_turn_sends(cfg, meta or {}, turn_sends)
             return {"text": "", "files": [], "im_lang": True, "reaction": reaction, "private_reply": private_text}
         if not loi_ky_thuat and private_text and not dap.strip() and not (out or {}).get("files"):
             # Only the private message, nothing public: the commenter gets it in their inbox, the comment no answer.
@@ -3265,6 +3333,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                 "chuyen_nguoi": False, "bi": False,
                 "muc_quyen": cfg.get("muc_quyen") or "suggest",
             })
+            keep_turn_sends(cfg, meta or {}, turn_sends)
             return {"text": "", "files": [], "im_lang": True, "private_reply": private_text}
         if not loi_ky_thuat and reaction and not dap.strip() and not (out or {}).get("files"):
             # Only a reaction, no words (0.334.0): the customer gets the reaction, nothing else is sent.
@@ -3278,6 +3347,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                 "chuyen_nguoi": False, "bi": False,
                 "muc_quyen": cfg.get("muc_quyen") or "suggest",
             })
+            keep_turn_sends(cfg, meta or {}, turn_sends)
             return {"text": "", "files": [], "im_lang": True, "reaction": reaction}
         # Random reply time (2026-12-04): wait BEFORE the stale-turn check below, so a personal Zalo customer who writes
         # again during the wait gets one answer to everything. A person who takes the chat meanwhile (Take over, or a
@@ -3296,6 +3366,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                 "chuyen_nguoi": False, "bi": False,
                 "muc_quyen": cfg.get("muc_quyen") or "suggest",
             })
+            keep_turn_sends(cfg, meta or {}, turn_sends)
             return {"text": "", "files": [], "im_lang": True}
         # Zalo chat riêng: khách đã nhắn thêm chữ trong lúc bot soạn thì câu này là CŨ (0.172.0). Không gửi, không vào
         # Hộp thư như lời bot nói; lượt kế tiếp đọc cả tin mới lẫn tin của lượt này và trả lời một lần.
@@ -3308,6 +3379,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                 "chuyen_nguoi": False, "bi": False,
                 "muc_quyen": cfg.get("muc_quyen") or "suggest",
             })
+            keep_turn_sends(cfg, meta or {}, turn_sends)
             return {"text": "", "files": [], "im_lang": True, "khach_nhan_them": True}
         # Images the Agent asked to send (0.84.3): `![...](path)` inside the bot's own brain becomes a file the
         # channel sends after the text. Only on channels that send files; see bot_images for the gates.
@@ -3354,13 +3426,15 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                 out["text"] = ""
                 if not left:
                     _BI_LIEN_TIEP[(bot_id, chat_id)] = 0
+                    bell_rang = need_human is not None and _ring_need_human(cfg, meta or {}, text, need_human)
                     chatbot_log.ghi(bot_id, {
                         "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
                         "user_name": (meta or {}).get("user_name"), "hoi": text, "dap": delivered_text, "loi": "",
                         "co_tai_lieu": bool(tl.get("co")), "nguon": tl.get("nguon"),
-                        "chuyen_nguoi": False, "bi": False, "canh_bao": delivered_note,
+                        "chuyen_nguoi": bell_rang, "bi": need_human is not None, "canh_bao": delivered_note,
                         "muc_quyen": cfg.get("muc_quyen") or "suggest",
                     })
+                    keep_turn_sends(cfg, meta or {}, turn_sends)
                     return {"text": "", "files": [], "im_lang": True, "delivered": True, "reaction": reaction,
                             "private_reply": private_text}
         # "Bí" đo bằng chính CÂU BOT VỪA NÓI, không bằng việc có tìm ra tài liệu hay không.
@@ -3373,7 +3447,8 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # nếu không thì tab "Bot bí" đầy dòng lỗi kỹ thuật đúng chỗ chỉ nên có câu khách hỏi.
         # Mức "Đọc tài liệu": phần tra sẵn trống KHÔNG có nghĩa là bí, vì bot tự mở tài liệu sau đó. Lấy nó làm
         # dấu hiệu thì mọi câu khách gõ khác chữ đều thành "bí" dù bot đã trả lời đúng, và người trực bị gọi oan.
-        bi = bool(loi_ky_thuat) or _co_bi(dap) or (
+        # The model's own JAVIS_NEED_HUMAN comes first (issue #2167); the phrase list is the fallback.
+        bi = bool(loi_ky_thuat) or need_human is not None or _co_bi(dap) or (
             cfg.get("nguon_tra_loi") == "tai_lieu" and not tl.get("co")
             and str(cfg.get("muc_quyen") or "").strip().lower() != chatbot_doc_tools.MODE)
 
@@ -3392,6 +3467,8 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # Lượt Tự đánh giá thì "bí" KHÔNG gọi người: tin đó đâu ai nhờ bot, báo chủ vì một câu
         # người ta hỏi nhau trong nhóm là cách nhanh nhất để chuông thành tiếng ồn.
         goi_nguoi = not loi_ky_thuat and not tu_dong and lien_tiep >= BI_LIEN_TIEP_DE_GOI
+        # The model said a person must step in: the owner hears it at once, in the model's words.
+        goi_nguoi = goi_nguoi or need_human is not None
 
         chatbot_log.ghi(bot_id, {
             "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
@@ -3414,18 +3491,25 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
             cid_draft = conversations.conversation_id_of(kenh_luot, aid_luot, chat_id)
             if cid_draft:
                 conversations.save_draft(cid_draft, dap_ghi, conversations.last_customer_message_id(cid_draft))
+            keep_turn_sends(cfg, meta or {}, turn_sends)
             return {"text": "", "files": [], "im_lang": True, "draft": True}
         # Câu bot nói vào Hộp thư hội thoại, cạnh tin khách. Lượt gãy thì `dap` rỗng nên không ghi gì: khách không nhận tin nào.
         # `_defer_delivery`: the channel's transport records the reply itself, once the provider accepted it.
         receipt_row = 0 if (meta or {}).get("_defer_delivery") else record_bot_message(
             cfg, meta or {}, dap_ghi, error=loi_ky_thuat, files=(out or {}).get("files"),
-            zalo_sending=(kenh_luot == "zalo_personal" and not loi_ky_thuat))
+            zalo_sending=(kenh_luot == "zalo_personal" and not loi_ky_thuat),
+            sends=turn_sends)
+        if not receipt_row:
+            keep_turn_sends(cfg, meta or {}, turn_sends)      # no bot message carries them (a failed turn, a deferred one)
         if goi_nguoi:
             _BI_LIEN_TIEP[khoa] = 0     # đã gọi người rồi thì đếm lại, đừng gọi mỗi lượt sau đó
-            _goi_chu(cfg, str((meta or {}).get("user_name") or chat_id),
-                     localefmt.chu(f"Bot bí {lien_tiep} câu liên tiếp. Câu gần nhất: {str(text)[:200]}",
-                                   f"The bot was stuck on {lien_tiep} messages in a row. "
-                                   f"Latest: {str(text)[:200]}"), meta)
+            if need_human is not None:
+                _ring_need_human(cfg, meta or {}, text, need_human)
+            else:
+                _goi_chu(cfg, str((meta or {}).get("user_name") or chat_id),
+                         localefmt.chu(f"Bot bí {lien_tiep} câu liên tiếp. Câu gần nhất: {str(text)[:200]}",
+                                       f"The bot was stuck on {lien_tiep} messages in a row. "
+                                       f"Latest: {str(text)[:200]}"), meta)
         if loi_ky_thuat:
             # `failed`: a transport that answers a caller (internal API) must tell a failed turn from a silent one.
             return {"text": "", "files": [], "im_lang": True, "failed": True}
@@ -3686,7 +3770,7 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
         return {"ok": False, "code": "engine",
                 "error": out.strip()[:300] or localefmt.chu("Bot không soạn được câu trả lời",
                                                             "The bot could not draft a reply")}
-    dap = str((out or {}).get("text") or "").strip()
+    dap = bot_need_human.pick(str((out or {}).get("text") or "").strip())[0]      # the owner is already here
     if not dap or is_silent_answer(dap):
         return {"ok": True, "silent": True, "text": "", "meta": meta}
     return {"ok": True, "silent": False, "text": bot_split.joined(dap), "meta": meta}
@@ -3988,8 +4072,12 @@ async def try_message(bot_id: str, text: str, chat_type: str = "private", mentio
         return {"ok": False, "code": "engine", "notes": notes,
                 "error": res.strip()[:300] or localefmt.chu("Bot không soạn được câu trả lời",
                                                             "The bot could not draft a reply")}
-    dap = str((res or {}).get("text") or "").strip()
+    dap, need_human = bot_need_human.pick(str((res or {}).get("text") or "").strip())
+    if need_human is None:
+        need_human = carried_need_human(res)
     note = escalation_note(dap)
+    if need_human is not None and (note is not None or not dap or IM_LANG.lower() in dap.lower()):
+        note = note or need_human        # only the marker: the live turn would escalate it, never send it
     if note is not None:
         out.update(stage="agent_escalated", code="agent_escalated", escalate=True,
                    reason=note or localefmt.chu("Agent để chủ trả lời tin này.", "The Agent left this message to you."))

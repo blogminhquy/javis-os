@@ -3354,6 +3354,8 @@
   // reply shows no line. The reasons are the codes of `conversations.ZALO_DELIVERY_REASONS`, plus "stale".
   var ZALO_RECEIPT = { sending: "ht.zalo_sending", failed: "ht.zalo_failed", unknown: "ht.zalo_unknown",
     cancelled: "ht.zalo_cancelled" };
+  // What the bot passed on to another chat with a send tool, and how it went (issue #2164, `send_receipt.take`).
+  var SEND_OUTCOME = { sent: "ht.send_sent", failed: "ht.send_failed", unknown: "ht.send_unknown" };
   var ZALO_WHY = { superseded: "ht.zalo_why.superseded", silent: "ht.zalo_why.silent",
     image_unconfirmed: "ht.zalo_why.image_unconfirmed", bot_stopped: "ht.zalo_why.bot_stopped",
     interrupted: "ht.zalo_why.interrupted", stale: "ht.zalo_why.stale" };
@@ -3432,6 +3434,14 @@
       deliveryHtml = '<div class="' + (bad ? "ht-msg-loi" : "ht-msg-h") + '">' + (bad ? ic("triangle-alert") + ' ' : '') +
         esc(window.t(ZALO_RECEIPT[delivery.state])) + (why ? ' · ' + esc(why) : '') + '</div>';
     }
+    // On the bot's reply, or on the customer's message when the turn ended without one (a silent hand-off).
+    var sends = t.metadata && t.metadata.sends;
+    (Array.isArray(sends) ? sends : []).forEach(function (s) {
+      if (!s || !SEND_OUTCOME[s.status]) return;
+      var ok = s.status === "sent", note = ok ? s.message_id : s.reason;
+      deliveryHtml += '<div class="' + (ok ? "ht-msg-h" : "ht-msg-loi") + '">' + ic(ok ? "send" : "triangle-alert") + ' ' +
+        esc(window.t(SEND_OUTCOME[s.status], { to: s.to || s.tool || "?" })) + (note ? ' · ' + esc(note) : '') + '</div>';
+    });
     if (t.metadata && t.metadata.private_reply_to) {
       // Before 2026-11-30 a private message was also written into the comment thread: now one line that opens the
       // private chat, where the message really lives.

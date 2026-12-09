@@ -45,6 +45,7 @@ import fastyaml
 
 import mcp_catalog
 import localefmt
+import plugin_tool_calls
 import turn_context
 from config import STATE_DIR
 
@@ -560,6 +561,16 @@ class PluginContext:
         """Older name of register_event_handler (same contract)."""
         self.register_event_handler(name, handler, schema=schema, min_mode=min_mode, description=description, ai=ai,
                                     idempotent=idempotent)
+
+    async def call_tool(self, name: str, args: Optional[dict] = None) -> str:
+        """Call another tool Javis lists, by name (#2103): `await ctx.call_tool("inbox_reply", {...})`. It goes through
+        the same permission guard as an AI's call, at this run's level capped by what the running tool or handler
+        declared (`min_mode`). Returns the tool's text, or "ERROR: ..." (refused, not listed, or broken)."""
+        return await plugin_tool_calls.call(name, args, self.vault_root)
+
+    def call_tool_sync(self, name: str, args: Optional[dict] = None, timeout: float = 150.0) -> str:
+        """call_tool for a plain (sync) webhook event handler, which runs in a worker thread."""
+        return plugin_tool_calls.call_sync(name, args, self.vault_root, timeout)
 
     def register_well_known(self, name: str, handler: Callable) -> None:
         """Phục vụ `GET /.well-known/<name>` và `/.well-known/<name>/<phần sau>` (ví dụ metadata
@@ -1089,12 +1100,16 @@ def _make_call(tool: dict, ctx: PluginContext, mode: str):
             return tu_choi
 
         async def _run(a):
+            # ctx.call_tool inside this handler runs at this call's level, capped by what the tool declared (#2103).
+            tok = plugin_tool_calls.bind(mode, min_mode)
             try:
                 res = handler(a or {}, ctx)
                 res = await _maybe_await(res)
                 return res if isinstance(res, str) else json.dumps(res, ensure_ascii=False, default=str)
             except Exception as e:
                 return f"ERROR: tool plugin '{name}' lỗi: {type(e).__name__}: {e}"
+            finally:
+                plugin_tool_calls.reset(tok)
 
         run = _run
         if name.startswith("zalo_send"):
