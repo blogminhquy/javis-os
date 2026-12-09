@@ -60,6 +60,7 @@ import customer_avatar
 import delivery_ledger
 import limit_learner
 import localefmt
+import send_receipt
 import signin_loss
 import vision_input
 
@@ -634,6 +635,9 @@ def build_bot_prompt(bot: dict) -> str:
     nc_plugin = (bot or {}).get("_ngu_canh_plugin")
     if nc_plugin:
         phan.append(_NGU_CANH_PLUGIN.format(khoi=nc_plugin))
+    # Issue #2164: a bot that can call send tools reports a send's outcome only as the tool's DELIVERY line says.
+    if str((bot or {}).get("muc_quyen") or "").strip().lower() in chatbot_store.MUC_NANG:
+        phan.append(send_receipt.PROMPT_RULE)
     # The channel of THIS turn sends files (0.84.3): tell the Agent how to send an image, or it never knows it can.
     if bot_images.channel_sends_files((bot or {}).get("_kenh_luot")):
         phan.append(bot_images.PROMPT_HINT)
@@ -2617,11 +2621,12 @@ def _bao_hop_thu(bot_id: str, cfg: dict, meta: dict, loi: str) -> None:
 
 
 def record_bot_message(cfg: dict, meta: dict, text: str, error: str = "", files=None,
-                zalo_sending: bool = False) -> int:
+                zalo_sending: bool = False, sends=None) -> int:
     """Record a bot answer in the inbox; return its unique message row id.
 
     For Zalo, the answer has NOT necessarily left the machine at this point.
     Mark it pending until the transport has returned a channel send outcome.
+    `sends`: what the turn passed on to other chats with a send tool and how each went (send_receipt.take).
     """
     try:
         if not str(text or "").strip() and not files:
@@ -2634,6 +2639,8 @@ def record_bot_message(cfg: dict, meta: dict, text: str, error: str = "", files=
                            for f in list(files)[:10]]
         if zalo_sending:
             md["zalo_delivery"] = {"state": "sending"}
+        if sends:
+            md["sends"] = list(sends)[:send_receipt.MAX_PER_TURN]
         if cfg.get("icon"):
             # Which agent wrote it, as the inbox draws it: the bot's own icon next to its name (owner, 2026-11-22).
             md["bot_icon"] = str(cfg.get("icon"))[:40]
@@ -3419,7 +3426,8 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # `_defer_delivery`: the channel's transport records the reply itself, once the provider accepted it.
         receipt_row = 0 if (meta or {}).get("_defer_delivery") else record_bot_message(
             cfg, meta or {}, dap_ghi, error=loi_ky_thuat, files=(out or {}).get("files"),
-            zalo_sending=(kenh_luot == "zalo_personal" and not loi_ky_thuat))
+            zalo_sending=(kenh_luot == "zalo_personal" and not loi_ky_thuat),
+            sends=send_receipt.take(bot_id, chat_id, turn_started))
         if goi_nguoi:
             _BI_LIEN_TIEP[khoa] = 0     # đã gọi người rồi thì đếm lại, đừng gọi mỗi lượt sau đó
             _goi_chu(cfg, str((meta or {}).get("user_name") or chat_id),
