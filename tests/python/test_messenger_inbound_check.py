@@ -14,6 +14,9 @@ checklist only read settings; `DeliveryWatch` only sees the Page's own echoes. G
      message still on its way, one stored under its id, one a quiet wait filed with a later one, or a deleted chat is
      no miss. Repair files the missed ones in the inbox at their real time, unread, with no bot answer.
   4. Meta unreachable when the bot starts: it tries again instead of staying deaf until the next restart.
+  5. A server clock hours fast no longer makes every customer message "late" (filed, never answered): the arrival time
+     is moved onto Meta's clock, read from the `Date` header of Graph answers. A real redelivery hours later is still
+     filed, and an offset past 5 minutes shows on the bot card and the delivery row, asking for time sync (NTP).
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -322,6 +325,104 @@ async def start_retry():
 n_calls, listening, status = asyncio.run(start_retry())
 check("Meta unreachable at start: the bot tries again and listens", n_calls == 2 and listening and status == "polling",
       (n_calls, listening, status))
+
+# ============================================================
+# 5. The server clock against Meta's
+# ============================================================
+from email.utils import formatdate  # noqa: E402
+
+AHEAD = 2 * 3600
+
+
+def reset_clock():
+    clock = getattr(mb, "META_CLOCK", None)
+    if clock is not None:
+        clock.samples.clear()
+
+
+def dated(meta_now, body):
+    """A Graph answer stamped with Meta's clock at `meta_now`."""
+    def graph(req):
+        return httpx.Response(200, json=body, headers={"Date": formatdate(meta_now, usegmt=True)})
+    return graph
+
+
+async def skewed_case(ahead):
+    """The server clock runs `ahead` seconds fast: Meta's clock reads `time.time() - ahead`."""
+    reset_clock()
+    meta_now = time.time() - ahead
+    async with httpx.AsyncClient(transport=httpx.MockTransport(dated(meta_now, {"id": PAGE, "name": "Shop"}))) as c:
+        who = await mb.whoami(c, PAGE, TOKEN, "a" * 32)        # the bot's own call at start
+    bot, answered, dispatched, _s = make_bot()
+    await bot._on_event(msg_ev(CUST[0], f"m.skew.{ahead}", "còn size M không", ts=meta_now - 30))
+    bot._show_notes()
+    return who, answered, dispatched, bot.loi_danh_tinh
+
+who, answered, dispatched, card = asyncio.run(skewed_case(AHEAD))
+check("server clock 2 hours fast: a fresh customer message is answered, not filed late",
+      who.get("ok") and dispatched == [(CUST[0], "còn size M không")] and answered == [], (who, answered, dispatched))
+check("the bot card says the server clock is about 2 hours off and asks for time sync",
+      "NTP" in card and ("2 tiếng" in card or "2 hours" in card), card)
+check("no em dash or en dash in the clock note", not any(ch in card for ch in (chr(0x2014), chr(0x2013))), card)
+who, answered, dispatched, card = asyncio.run(skewed_case(-AHEAD))
+check("server clock 2 hours slow: a fresh message is answered, and the card says so",
+      dispatched == [(CUST[0], "còn size M không")] and "NTP" in card, (dispatched, card))
+
+
+async def true_redelivery():
+    """A correct clock (Meta's `Date` matches it) and a message Meta delivers 2 hours after it was written."""
+    reset_clock()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(dated(time.time(), {"id": PAGE, "name": "Shop"}))) as c:
+        await mb.whoami(c, PAGE, TOKEN, "a" * 32)
+    bot, answered, dispatched, _s = make_bot()
+    await bot._on_event(msg_ev(CUST[1], "m.redeliver.1", "shop ơi", ts=time.time() - AHEAD))
+    bot._show_notes()
+    return answered, dispatched, bot.loi_danh_tinh
+
+answered, dispatched, card = asyncio.run(true_redelivery())
+check("a correct clock and a real redelivery 2 hours late: still filed, not answered",
+      [a[0] for a in answered] == ["shop ơi"] and answered[0][1].get("log_only") is True and dispatched == [],
+      (answered, dispatched))
+check("a correct clock shows no clock note", "NTP" not in card, card)
+
+
+async def stale_reading():
+    """No recent reading, and the server clock was set 2 hours fast since: a message that looks late takes a reading
+    from Graph before it is judged."""
+    reset_clock()
+    meta_now = time.time() - AHEAD
+    bot, answered, dispatched, _s = make_bot()
+    reads = []
+
+    def graph(req):
+        reads.append(req.url.path)
+        return dated(meta_now, {"id": PAGE})(req)
+    bot._client = httpx.AsyncClient(transport=httpx.MockTransport(graph))
+    try:
+        await bot._on_event(msg_ev(CUST[2], "m.stale.1", "alo", ts=meta_now - 30))
+        await bot._on_event(msg_ev(CUST[2], "m.stale.2", "alo nữa", ts=meta_now - 20))
+    finally:
+        await bot._client.aclose()
+    return reads, answered, dispatched
+
+reads, answered, dispatched = asyncio.run(stale_reading())
+check("no recent reading: one Graph read sets the clock, and both messages are answered",
+      reads == [f"/{mb.GRAPH_VERSION}/{PAGE}"] and [d[1] for d in dispatched] == ["alo", "alo nữa"] and answered == [],
+      (reads, answered, dispatched))
+
+
+async def inbound_with_skew(ahead):
+    reset_clock()
+    meta_now = NOW - ahead
+    async with httpx.AsyncClient(transport=httpx.MockTransport(dated(meta_now, {"data": []}))) as c:
+        return await messenger_setup.inbound_check(c, ACC, PAGE, TOKEN, "a" * 32, now=NOW)
+
+row = asyncio.run(inbound_with_skew(AHEAD))["item"]
+check("the delivery check reads the clock from the Page inbox answer and warns about it",
+      row["ok"] is None and "NTP" in row["detail"] and "NTP" in row["fix"], row)
+row = asyncio.run(inbound_with_skew(2))["item"]
+check("a clock a few seconds off is no warning", row["ok"] is True and "NTP" not in row["detail"], row)
+reset_clock()
 
 print()
 print("ALL OK" if not _fails else f"{len(_fails)} FAILED: {_fails}")

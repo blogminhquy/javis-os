@@ -29,9 +29,9 @@ from typing import Optional
 import httpx
 
 import localefmt
-from messenger_bot import (CHANNEL, ECHO_FIELD, FEED_FIELD, REFERRAL_FIELD, GRAPH, IG_OBJECT, IG_WEBHOOK_FIELDS,
-                           STANDBY_FIELD, SUBSCRIBED_FIELDS, _explain_error, appsecret_proof, registered, subscribe_page,
-                           whoami)
+from messenger_bot import (CHANNEL, ECHO_FIELD, FEED_FIELD, META_CLOCK, REFERRAL_FIELD, GRAPH, IG_OBJECT,
+                           IG_WEBHOOK_FIELDS, STANDBY_FIELD, SUBSCRIBED_FIELDS, _explain_error, appsecret_proof,
+                           registered, subscribe_page, whoami)
 
 WEBHOOK_PATH = "/messenger/webhook"
 # What the bot needs at run time. `pages_show_list` is only needed while deriving the Page token,
@@ -67,6 +67,7 @@ def _err(d: dict, fallback: str = "") -> str:
 async def _get(client, path: str, params: dict) -> dict:
     try:
         r = await client.get(f"{GRAPH}/{path}", params=params)
+        META_CLOCK.note(r)
         return r.json() or {}
     except Exception as e:
         return {"error": {"message": f"{type(e).__name__}: {e}"}}
@@ -389,6 +390,9 @@ CAUSES_FIX = (
     "khách nhắn không.",
     "Check: does the Meta app have Advanced Access for pages_messaging; does another app or the Page inbox control the "
     "chats (Meta Business Suite, Settings, Advanced messaging); was Javis off or offline when the customers wrote.")
+CLOCK_FIX = ("Bật tự đồng bộ giờ (NTP) trên máy chủ chạy Javis, ví dụ trên Linux: sudo timedatectl set-ntp true.",
+             "Turn on automatic time sync (NTP) on the server running Javis, for example on Linux: "
+             "sudo timedatectl set-ntp true.")
 MISSED_FIX = ("Bấm Sửa tự động để đưa các tin này vào Hộp thư (bot không tự trả lời tin cũ). " + CAUSES_FIX[0],
               "Click Repair to bring these messages into the inbox (the bot does not answer old messages). "
               + CAUSES_FIX[1])
@@ -421,6 +425,9 @@ async def inbound_check(client, account_id: str, page_id: str, page_token: str, 
                 localefmt.chu("Javis chưa nhận tin khách nào", "Javis has no customer message yet")]
         if bot is None:
             tail.append(localefmt.chu("Chưa có bot nào đang nghe Trang này", "No bot is listening to this Page"))
+        clock = META_CLOCK.warning()    # read just now from the Page inbox answer's `Date`
+        if clock:
+            tail.append(clock.rstrip("."))
         if caught:
             head = localefmt.chu(f"Đã đưa {caught} tin khách bị lỡ vào Hộp thư, bot không tự trả lời các tin này",
                                  f"Brought {caught} missed customer messages into the inbox, the bot does not answer them")
@@ -435,7 +442,8 @@ async def inbound_check(client, account_id: str, page_id: str, page_token: str, 
                 f"{_clock(m['at'])}" + (f", from {m['name']}" if m.get("name") else "") + ")")
             return {"item": _item("inbound", False, label, ". ".join([head] + tail), MISSED_FIX, auto=True),
                     "missed": missed, "caught_up": 0}
-        return {"item": _item("inbound", True, label, ". ".join(tail)), "missed": [], "caught_up": 0}
+        return {"item": _item("inbound", None if clock else True, label, ". ".join(tail), CLOCK_FIX if clock else
+                              ("", "")), "missed": [], "caught_up": 0}
     except Exception as e:  # noqa: BLE001 - a check row never breaks the checklist
         print(f"[messenger inbound check] {type(e).__name__}: {e}", file=sys.stderr)
         return {"item": _item("inbound", None, label, type(e).__name__), "missed": [], "caught_up": 0}
