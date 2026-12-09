@@ -2016,6 +2016,41 @@ def take_bare_files(conn_id: str, thread: str, sender: str, now: Optional[float]
     return [att for t, att in items if now - t < BARE_FILE_TTL]
 
 
+# Issue #2094: a file sent to the group before the bot was called still reaches the call when it came from someone else,
+# after BARE_FILE_TTL, or before a restart: the bot already sees its name in the group context, so the newest files of
+# the group's stored messages (the same window as that context) are fetched. Each file is handed to the bot once.
+HISTORY_FILE_MESSAGES = 30      # messages looked back through: the group context the bot is shown (`ngu_canh_nhom`)
+HISTORY_FILE_TTL = 3600         # seconds; an older file is only read when a message quotes it
+_FILES_GIVEN: Dict[tuple, list] = {}     # (account, chat) -> links of files already handed to the bot
+
+
+def mark_files_given(conn_id: str, thread: str, files: list) -> None:
+    key = (str(conn_id), str(thread))
+    links = _FILES_GIVEN.get(key, []) + [str(a.get("url") or "") for a in files if isinstance(a, dict)]
+    _FILES_GIVEN[key] = links[-100:]
+    if len(_FILES_GIVEN) > 500:
+        for k in list(_FILES_GIVEN)[:250]:
+            _FILES_GIVEN.pop(k, None)
+
+
+def recent_group_files(conn_id: str, thread: str, message_id: str = "", now: Optional[float] = None) -> list:
+    """Files people sent to this group shortly before message `message_id`, oldest first, not handed to the bot yet."""
+    now = time.time() if now is None else now
+    given = set(_FILES_GIVEN.get((str(conn_id), str(thread)), []))
+    out = []
+    for r in conversations.tin_gan_day(KENH, str(conn_id), str(thread), HISTORY_FILE_MESSAGES + 1):
+        if (r.get("message_type") != "file" or r.get("sender_type") not in ("customer", "human")
+                or (message_id and str(r.get("external_message_id") or "") == str(message_id))
+                or now - float(r.get("created_at") or 0) > HISTORY_FILE_TTL):
+            continue
+        att = conversations._loads(r.get("metadata_json"), {}).get("attachment")
+        url = str((att or {}).get("url") or "") if isinstance(att, dict) else ""
+        if url.startswith("https://") and url not in given:
+            given.add(url)
+            out.append(dict(att))
+    return out[-BARE_FILE_MAX:]
+
+
 def quoted_file(conn_id: str, thread: str, md: dict) -> list:
     """The file a message QUOTES (replies to), from the inbox row of that message: `[attachment]` or []."""
     rt = (md or {}).get("replyTo")

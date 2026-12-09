@@ -153,9 +153,11 @@ def msg(mid, text="", kind="text", uid="7001", **extra):
     return m
 
 
-def file_msg(mid, uid="7001"):
-    return msg(mid, "bao-gia.pdf", "share.file", uid,
-               attachment={"type": "share.file", "url": ATT["url"], "description": "bao-gia.pdf"})
+def file_msg(mid, uid="7001", **extra):
+    m = msg(mid, "bao-gia.pdf", "share.file", uid,
+            attachment={"type": "share.file", "url": ATT["url"], "description": "bao-gia.pdf"})
+    m.update(extra)
+    return m
 
 
 async def read_once():
@@ -195,6 +197,36 @@ async def run():
                     replyTo={"msgId": "f4", "senderId": "7002", "text": "bao-gia.pdf"}))
     await read_once()
     check("a call that quotes a file gets that file, even from another member", len(DOWNLOADS) == 1, DOWNLOADS)
+
+    # Issue #2094: a file sent before the call, by someone else or before a restart, is read from the group's history.
+    DOWNLOADS.clear()
+    FEED.append(file_msg("f6", uid="7002", attachment={"type": "share.file", "url": ATT["url"] + "?v=6",
+                                                       "description": "bao-gia.pdf"}))
+    await read_once()
+    FEED.append(msg("m7", "shop hoa ơi tóm tắt file chị vừa gửi giúp em", uid="7003"))
+    await read_once()
+    check("issue #2094: another member's call gets the file sent just before", [d["url"] for d in DOWNLOADS]
+          == [ATT["url"] + "?v=6"], DOWNLOADS)
+    check("and the Agent reads its text", TURNS and "Bao gia hoa hong 50000" in TURNS[-1], TURNS[-1:])
+    DOWNLOADS.clear()
+    FEED.append(msg("m8", "shop hoa ơi còn gì nữa không", uid="7003"))
+    await read_once()
+    check("issue #2094: a file is read from the history once only", not DOWNLOADS, DOWNLOADS)
+    FEED.append(file_msg("f9", attachment={"type": "share.file", "url": ATT["url"] + "?v=9", "description": "bao-gia.pdf"}))
+    await read_once()
+    zc._BARE_FILES.clear()      # what a restart forgets
+    FEED.append(msg("m10", "shop hoa ơi đọc file đó giúp em"))
+    await read_once()
+    check("issue #2094: after a restart the sender's call still gets the file", [d["url"] for d in DOWNLOADS]
+          == [ATT["url"] + "?v=9"], DOWNLOADS)
+    DOWNLOADS.clear()
+    FEED.append(file_msg("f11", uid="7002", attachment={"type": "share.file", "url": ATT["url"] + "?v=11",
+                                                        "description": "bao-gia.pdf"},
+                         timestamp=int((time.time() - zc.HISTORY_FILE_TTL - 60) * 1000)))
+    await read_once()
+    FEED.append(msg("m12", "shop hoa ơi xem file giúp", uid="7003"))
+    await read_once()
+    check("issue #2094: a file older than the window is not fetched", not DOWNLOADS, DOWNLOADS)
     chatbot_runtime.stop_bot(bid)
 
 asyncio.run(run())

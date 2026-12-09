@@ -1141,7 +1141,11 @@ class Transport:
                 zc.remember_bare_file(self.conn_id, thread, nguoi, files[0], float(ev.get("created_at") or 0))
             elif (duoc_goi and not files and nguoi and ev.get("sender_type") == "customer" and self.precheck_fn
                   and str(ev.get("account_id") or "") == self.conn_id):
-                files = zc.quoted_file(self.conn_id, thread, md0) or zc.take_bare_files(self.conn_id, thread, nguoi)
+                files = (zc.quoted_file(self.conn_id, thread, md0) or zc.take_bare_files(self.conn_id, thread, nguoi)
+                         or zc.recent_group_files(self.conn_id, thread, str(ev.get("external_message_id") or "")))
+            if files and (duoc_goi or not chi_file or self._che_do_nhom(thread) == "always"):
+                # Issue #2094: what this turn reads is not fetched again from the group's history by a later call.
+                zc.mark_files_given(self.conn_id, thread, files)
         try:
             if self.precheck_fn:
                 r = self.precheck_fn(text, meta)
