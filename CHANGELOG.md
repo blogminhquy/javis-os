@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.712.2] - 2026-12-09
+### Sửa lỗi
+- **Bot Messenger không còn im lặng khi đồng hồ máy chủ chạy sai giờ.** Trước đây máy chủ nhanh hơn giờ chuẩn quá một tiếng thì bot coi mọi tin của khách là tin cũ, chỉ ghi vào Hộp thư mà không trả lời. Giờ Javis tự so với giờ của Facebook để bot vẫn trả lời, và thẻ bot cùng mục kiểm tra Messenger nhắc bạn bật tự đồng bộ giờ khi lệch quá 5 phút.
+
 ## [0.712.1] - 2026-12-09
 ### Sửa lỗi
 - **Bản phát hành không còn mang theo file trạng thái của máy.** Ba file trạng thái máy tự ghi không còn nằm trong mã nguồn, nên bản cập nhật không chở bản sao của người khác tới máy bạn. Máy bạn vẫn giữ bản của mình.
