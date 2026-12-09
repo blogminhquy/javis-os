@@ -293,6 +293,60 @@ async def plugins():
     check("a tool that calls itself stops at the depth limit", "nested" in out, out)
     sys.modules["mcp_hub"].discover_all = fake_discover
 
+    # A gated Team step keeps its gated hub level for nested calls: the step's approval gate decides each outside
+    # action. Before this the plugin's nested call ran at `auto`, where a write passed without the owner's approval.
+    for declared, want in (("full", "gated"), ("safe", "suggest"), ("readonly", "suggest")):
+        hub_calls.clear()
+        tok = plugin_tool_calls.bind("gated", declared)
+        try:
+            out = await plugin_tool_calls.call("inner_send", {"text": "g"}, "/b1")
+        finally:
+            plugin_tool_calls.reset(tok)
+        check(f"a gated step: a nested call of a plugin that declared {declared} runs at hub level {want}",
+              out == "sent g" and hub_calls[-1]["mode"] == want, (out, hub_calls))
+    hub_calls.clear()
+    out = await plugins_host._make_call(ro, ctx, "gated")({})
+    check("a gated step: a read-only plugin tool runs, its nested calls only read",
+          out == "sent hi" and hub_calls[-1]["mode"] == "suggest", (out, hub_calls))
+    hub_calls.clear()
+    tok = plugin_tool_calls.bind("gated", "full")
+    inner_tok = plugin_tool_calls.bind("full", "full")      # a plugin tool reached from inside the gated call
+    try:
+        await plugin_tool_calls.call("inner_send", {"text": "g"}, "/b1")
+    finally:
+        plugin_tool_calls.reset(inner_tok)
+        plugin_tool_calls.reset(tok)
+    check("a gated step: a call nested one level deeper stays gated", hub_calls[-1]["mode"] == "gated", hub_calls)
+
+    # Inside a model's turn (a bot's, here) the plugin still reads the tool's own result: no view made for a model, no
+    # DELIVERY line, and the nested send is not stored as the bot turn's own send.
+    import send_receipt
+    import time
+    import tool_result_shaper
+    import turn_context
+    seen = []
+
+    async def disc_send(mode, vault_root=None, **kw):
+        hub_calls.append({"mode": mode})
+
+        async def inner(args):
+            seen.append(tool_result_shaper.audience())
+            return '{"success": true, "messageId": "m-1"}'
+        return [], {"inner_send": {"call": send_receipt.wrap(inner, "inner_send")}}
+    sys.modules["mcp_hub"].discover_all = disc_send
+    t0 = time.time()
+    ttok = turn_context.bind(dict(turn_context.make("zalo_personal", "u1", "private", "c1"), bot_id="bot1"))
+    try:
+        with tool_result_shaper.for_model():
+            out = await plugins_host._make_call(safe, ctx, "full")({})
+            still_model = tool_result_shaper.audience() == "model"
+    finally:
+        turn_context.reset(ttok)
+    sys.modules["mcp_hub"].discover_all = fake_discover
+    check("in a model's turn a nested call reads the tool's own result, with no DELIVERY line",
+          out == '{"success": true, "messageId": "m-1"}' and seen == [""] and still_model, (out, seen))
+    check("a nested send is not stored as the bot turn's own send", send_receipt.take("bot1", "c1", t0) == [])
+
     # A webhook event handler: the hook's level capped by the handler's min_mode, sync handlers included.
     def sync_handler(env, c):
         return {"status": "completed", "detail": c.call_tool_sync("inner_send", {"text": "from thread"})}

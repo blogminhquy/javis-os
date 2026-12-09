@@ -3434,7 +3434,8 @@
       deliveryHtml = '<div class="' + (bad ? "ht-msg-loi" : "ht-msg-h") + '">' + (bad ? ic("triangle-alert") + ' ' : '') +
         esc(window.t(ZALO_RECEIPT[delivery.state])) + (why ? ' · ' + esc(why) : '') + '</div>';
     }
-    var sends = t.sender_type === "ai" && t.metadata && t.metadata.sends;
+    // On the bot's reply, or on the customer's message when the turn ended without one (a silent hand-off).
+    var sends = t.metadata && t.metadata.sends;
     (Array.isArray(sends) ? sends : []).forEach(function (s) {
       if (!s || !SEND_OUTCOME[s.status]) return;
       var ok = s.status === "sent", note = ok ? s.message_id : s.reason;

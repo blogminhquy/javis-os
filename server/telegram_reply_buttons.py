@@ -25,6 +25,7 @@ PREFIX = "rp:"
 TTL_S = 7 * 24 * 3600      # a draft sent in the evening is often approved the next day
 MAX_SETS = 300             # oldest sets go first past this, so the file stays small
 LABEL_MAX = 60             # Telegram cuts long button text anyway
+CHOSEN_REPLY_MAX = 100     # how much of a button's own reply the "chosen" line shows
 REPLY_MAX = 2000
 ONE_ROW_CHARS = 24         # labels this short in total fit side by side on a phone
 
@@ -72,7 +73,8 @@ def keyboard(chat, buttons: list, now: float = None):
     """Keep `buttons` ([{"label", "reply"}]) for `chat` and return the `reply_markup` to send, or None when there is
     nothing to draw or the store cannot be written (the message then goes out without buttons, never lost)."""
     chat = str(chat or "").strip()
-    btns = [{"label": str(b.get("label") or "").strip()[:LABEL_MAX], "reply": str(b.get("reply") or "").strip()[:REPLY_MAX]}
+    btns = [dict({"label": str(b.get("label") or "").strip()[:LABEL_MAX], "reply": str(b.get("reply") or "").strip()[:REPLY_MAX]},
+                 **({"ask": True} if b.get("ask") else {}))
             for b in (buttons or []) if isinstance(b, dict)]
     btns = [b for b in btns if b["label"] and b["reply"]]
     if not chat or not btns:
@@ -121,3 +123,18 @@ def take(data: str, chat, now: float = None):
     if float(ent.get("exp") or 0) <= now or not (0 <= i < len(btns)):
         return None
     return dict(btns[i])
+
+
+def chosen_text(hit: dict) -> str:
+    """What the "chosen" line under a tapped message says: the label, and the reply the tap sent when it says more.
+
+    A JAVIS_CARD button shows only its label but sends its `reply` as the owner's message, so the owner sees what ran
+    ("Post -> Post draft winter-sale.md to the Fanpage"). A JAVIS_ASK option (`ask`) sends its question and label, and
+    the question is the message just above, so the label says it all."""
+    label = str((hit or {}).get("label") or "").strip()
+    reply = " ".join(str((hit or {}).get("reply") or "").split())
+    if (hit or {}).get("ask") or not reply or reply.casefold() == label.casefold():
+        return label
+    if len(reply) > CHOSEN_REPLY_MAX:
+        reply = reply[:CHOSEN_REPLY_MAX - 1].rstrip() + "\u2026"
+    return f"{label} \u2192 {reply}"

@@ -11,7 +11,9 @@ bell silent. Now the model adds `<!-- JAVIS_NEED_HUMAN: <message to the owner> -
      the bell rings at once with the model's own message;
   4. a reply that is only the marker sends nothing and still rings;
   5. the phrase list still works as the fallback; a custom wording without the marker is not flagged;
-  6. "Thử bot" and the owner's draft never show the marker.
+  6. "Thử bot" and the owner's draft never show the marker;
+  7. the same through the engine's real packaging (`main._bot_ket`, `main._tg_buttons`), which strips every JAVIS_*
+     block from the text before the runtime reads it.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -157,6 +159,53 @@ REPLY["v"] = "<!-- JAVIS_NEED_HUMAN: khách cần giá sỉ -->"
 res = asyncio.run(chatbot_runtime.try_message(bid, "Giá sỉ bao nhiêu em?"))
 check("Thử bot: only the marker shows as left to the owner", res.get("escalate") is True
       and "giá sỉ" in str(res.get("reason")) and not res.get("would_reply"), res)
+
+# ---- 7. through the engine's own packaging -------------------------------------------------------------
+# The live engine strips every JAVIS_* block (`channel_context.strip_control_blocks`) before this runtime reads the
+# text, so the marker must ride beside it. Each engine path packs its answer with `_bot_ket` (the narrow bot paths) or
+# `_tg_buttons` (fast path, Grok, Antigravity, Codex, API and Claude Code branches); both are used here as they are.
+import main  # noqa: E402
+import channel_context  # noqa: E402
+
+PACK = {"v": "narrow"}
+
+
+async def _engine_real(text, meta, progress, *, channel="", bot=None, **kw):
+    raw = REPLY["v"]
+    if PACK["v"] == "narrow":
+        return main._bot_ket(raw, [])
+    return main._tg_buttons({"text": channel_context.strip_control_blocks(raw), "files": []}, raw, bot)
+
+
+chatbot_runtime.wire(answer=_engine_real, brain_root=lambda b: str(BRAIN),
+                     read_agent=lambda br, slug: ({"name": "Lan", "role": "Bán hàng"}, "Trả lời ngắn."),
+                     session_probe=lambda key: ("sid", 0), session_undo=lambda key, keep: None,
+                     notify=lambda text, channel="": BELL.append(text))
+for PACK["v"] in ("narrow", "engine"):
+    n = len(BELL)
+    REPLY["v"] = "Dạ mình chuyển quản lý ạ.\n<!-- JAVIS_NEED_HUMAN: Chị Lan cần xuất hóa đơn công ty -->"
+    out = asyncio.run(answer("Xuất hóa đơn công ty giúp chị", meta(f"r-{PACK['v']}", "Chị Lan")))
+    check(f"real strip ({PACK['v']}): the customer gets the reply, no marker",
+          out.get("text") == "Dạ mình chuyển quản lý ạ." and not leaks(out), out)
+    check(f"real strip ({PACK['v']}): the bell rang with the model's message",
+          len(BELL) == n + 1 and "xuất hóa đơn công ty" in BELL[-1], BELL[n:])
+    row = chatbot_log.doc(bid, 1)[-1]
+    check(f"real strip ({PACK['v']}): the turn is listed under \"Bot bí\"", row.get("bi") is True
+          and row.get("chuyen_nguoi") is True and not leaks(row.get("dap")), row)
+    check(f"real strip ({PACK['v']}): no marker in the inbox",
+          not any(leaks(x) for x in inbox(f"r-{PACK['v']}")), inbox(f"r-{PACK['v']}"))
+    n = len(BELL)
+    REPLY["v"] = "<!-- JAVIS_NEED_HUMAN: Anh Tú đòi gặp chủ shop -->"
+    out = asyncio.run(answer("Cho anh gặp chủ", meta(f"s-{PACK['v']}", "Anh Tú")))
+    check(f"real strip ({PACK['v']}), only the marker: nothing sent, the bell rang",
+          out.get("im_lang") is True and not out.get("text") and len(BELL) == n + 1 and "gặp chủ shop" in BELL[-1],
+          (out, BELL[n:]))
+    REPLY["v"] = "<!-- JAVIS_NEED_HUMAN: khách cần giá sỉ -->"
+    res = asyncio.run(chatbot_runtime.try_message(bid, "Giá sỉ bao nhiêu em?"))
+    check(f"real strip ({PACK['v']}), Thử bot: only the marker shows as left to the owner",
+          res.get("escalate") is True and "giá sỉ" in str(res.get("reason")), res)
+check("an owner turn carries no need-human key", "need_human" not in main._tg_buttons(
+    {"text": "x", "files": []}, "x <!-- JAVIS_NEED_HUMAN: y -->", None))
 
 check("no em dash in this file", chr(0x2014) not in open(__file__, encoding="utf-8").read())
 check("no em dash in the module", chr(0x2014) not in (SERVER / "bot_need_human.py").read_text(encoding="utf-8"))

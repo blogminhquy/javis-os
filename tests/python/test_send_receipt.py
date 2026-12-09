@@ -163,7 +163,10 @@ async def bot_engine(text, meta, progress, channel=None, bot=None):
             await model_call_inline({"threadId": "staff-2", "threadType": 0, "text": "Khách Lan cần gọi lại"})
     finally:
         turn_context.reset(tok)
-    return {"text": "Dạ em đã chuyển thông tin cho bộ phận chăm sóc ạ.", "files": []}
+    return {"text": BOT_REPLY["v"], "files": []}
+
+
+BOT_REPLY = {"v": "Dạ em đã chuyển thông tin cho bộ phận chăm sóc ạ."}
 
 
 chatbot_runtime.wire(answer=bot_engine, brain_root=lambda b: str(BRAIN),
@@ -193,8 +196,27 @@ check("the reply in the inbox carries what was passed on and how",
       and sends[1]["reason"] == "Zalo refused the message", sends)
 check("...and the record is used once", send_receipt.take(bid, "cust-1", before) == [])
 
+# A hand-off that ends silently (the bot passes the message on and leaves it to the owner, or stays quiet): no bot
+# message, so the outcomes go on the customer's message it answered, and the record is used up all the same.
+for chat, reply in (("cust-2", "<!-- JAVIS_NEED_HUMAN: Khách Lan cần gọi lại -->"), ("cust-3", "[IM_LANG]")):
+    BOT_REPLY["v"] = reply
+    m = dict(meta, chat_id=chat, user_id=chat, message_id="m-" + chat)
+    before = time.time()
+    r = asyncio.run(answer("Em chuyển giúp chị số này cho bên chăm sóc nhé", m))
+    msgs = conversations.tin_gan_day("zalo_personal", "zl-1", chat, 10)
+    cust = [x for x in msgs if x.get("sender_type") == "customer"]
+    sends = (json.loads(cust[-1].get("metadata_json") or "{}").get("sends") if cust else None) or []
+    check(f"silent turn ({reply[:12]}): nothing sent, no bot message",
+          r.get("im_lang") is True and not [x for x in msgs if x.get("sender_type") == "ai"], (r, msgs))
+    check(f"silent turn ({reply[:12]}): the customer's message carries what was passed on",
+          [(s["status"], s["to"]) for s in sends] == [("sent", "staff-1"), ("failed", "staff-2")], sends)
+    check(f"silent turn ({reply[:12]}): the record is used once", send_receipt.take(bid, chat, before) == [])
+BOT_REPLY["v"] = "Dạ em đã chuyển thông tin cho bộ phận chăm sóc ạ."
+
 js = (ROOT / "dashboard" / "conversations.js").read_text(encoding="utf-8")
 check("the inbox draws the outcomes", "metadata.sends" in js and "SEND_OUTCOME" in js)
+check("...on any message that carries them, not only the bot's", 'sender_type === "ai" && t.metadata && t.metadata.sends'
+      not in js)
 for lang in ("vi", "en"):
     keys = json.loads((ROOT / "dashboard" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
     check(f"the outcome texts exist in {lang}", all(k in keys for k in ("ht.send_sent", "ht.send_failed", "ht.send_unknown")))

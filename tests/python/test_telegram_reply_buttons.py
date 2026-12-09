@@ -5,7 +5,9 @@
 A draft sent to the owner's Telegram by a schedule should be approved with one tap. An answer, a reminder or a
 background report that ends with a JAVIS_ASK block or a JAVIS_CARD buttons block now goes out with an inline
 keyboard in place of the numbered list. A tap (`rp:<id>:<n>`) counts as the owner sending that button's reply in the
-chat, the message is edited to say what was chosen and loses its keyboard, and the same buttons cannot run twice.
+chat (an ASK option: its question and label, so a late tap stands alone), the message is edited to say what was chosen
+(and the reply it sent, when that says more than the label) and loses its keyboard, and the same buttons cannot run
+twice.
 Taps from a chat that is not on the allow-list do nothing. No network: HTTP clients are fakes.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
@@ -40,8 +42,18 @@ btns = channel_context.reply_buttons(CARD)
 check("card: three buttons, reply falls back to the label",
       btns == [{"label": "Post", "reply": "Post draft winter-sale.md to the Fanpage"},
                {"label": "Edit", "reply": "Edit draft winter-sale.md"}, {"label": "Drop", "reply": "Drop"}], btns)
-check("ask: an option sends its label", channel_context.reply_buttons(ASK)
-      == [{"label": "This week", "reply": "This week"}, {"label": "This month", "reply": "This month"}])
+check("ask: an option sends its question with its label, so a late tap still stands alone",
+      channel_context.reply_buttons(ASK)
+      == [{"label": "This week", "reply": "Which period?: This week", "ask": True},
+          {"label": "This month", "reply": "Which period?: This month", "ask": True}], channel_context.reply_buttons(ASK))
+check("chosen line: a card button shows the reply it sends when it differs from the label",
+      trb.chosen_text(btns[0]) == "Post \u2192 Post draft winter-sale.md to the Fanpage", trb.chosen_text(btns[0]))
+check("chosen line: a button whose reply is its label shows the label", trb.chosen_text(btns[2]) == "Drop")
+check("chosen line: an ask option shows its label (the question is the message above)",
+      trb.chosen_text(channel_context.reply_buttons(ASK)[0]) == "This week")
+long_hit = {"label": "Go", "reply": "Run " + "x" * 500}
+check("chosen line: a long reply is cut short", trb.chosen_text(long_hit).startswith("Go \u2192 Run x")
+      and len(trb.chosen_text(long_hit)) <= len("Go \u2192 ") + trb.CHOSEN_REPLY_MAX, trb.chosen_text(long_hit))
 check("no block: no buttons", channel_context.reply_buttons("Just text.") == [])
 check("a chart card has no buttons", channel_context.reply_buttons(
     '<!-- JAVIS_CARD: {"type":"chart","labels":["a"],"series":[{"data":[1]}]} -->') == [])
@@ -119,7 +131,8 @@ bot._dispatch = dispatch
 c = Client()
 asyncio.run(bot._handle_callback(c, tap))
 edits = [p for m, p in c.calls if m == "editMessageText"]
-check("tap: the message says what was chosen", edits and edits[0]["text"].endswith("Post")
+check("tap: the message says what was chosen and what it sent",
+      edits and edits[0]["text"].endswith("Post \u2192 Post draft winter-sale.md to the Fanpage")
       and edits[0]["text"].startswith("Draft for the Fanpage:\nWinter sale\n\n"), c.calls)
 check("tap: the edit keeps the formatting and drops the keyboard",
       edits and edits[0].get("entities") == tap["message"]["entities"] and "reply_markup" not in edits[0], edits)
@@ -141,6 +154,15 @@ asyncio.run(bot._handle_callback(c, stranger))
 check("a chat off the allow-list: nothing runs, nothing edited",
       not said and not [m for m, _ in c.calls if m.startswith("edit")], c.calls)
 check("... and its buttons stay unused", trb.take(stranger["data"], "77") is not None)
+
+ask_kb = trb.keyboard("42", channel_context.reply_buttons(ASK))
+said.clear()
+c = Client()
+asyncio.run(bot._handle_callback(c, dict(tap, data=ask_kb["inline_keyboard"][0][0]["callback_data"])))
+edits = [p for m, p in c.calls if m == "editMessageText"]
+check("ask tap: the owner's message carries the question, the chosen line the label",
+      said and said[0][1] == "Which period?: This week" and edits and edits[0]["text"].endswith("This week")
+      and "\u2192" not in edits[0]["text"], (said, edits))
 
 # ---- 4. The owner's answer: buttons in place of the list, only on Telegram ----
 

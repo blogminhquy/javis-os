@@ -764,7 +764,9 @@ def reply_buttons(text: str) -> list:
 
     The owner's Telegram bot draws them as tap buttons; [] when there is none. Same choice of buttons as the numbered
     list `strip_control_blocks` writes (labels not empty, at most 4), so `drop_button_list` finds that list again.
-    An ASK option sends its label, as on the dashboard; a CARD button sends its `reply`, else its label."""
+    A CARD button sends its `reply`, else its label. An ASK option sends "<question>: <label>" (marked `ask`): a tap
+    may come long after the message (a reminder, a background report, other messages in between), and a bare "Yes"
+    then answers nothing. The dashboard still sends the label alone, where the question is always the message above."""
     found = []
     for m in _CTRL_RE.finditer(text or ""):
         try:
@@ -773,16 +775,17 @@ def reply_buttons(text: str) -> list:
             continue
         if not isinstance(o, dict):
             continue
-        if m.group(1) == "ASK" and str(o.get("question") or "").strip():
-            pairs = [(x.get("label"), x.get("label")) for x in (o.get("options") or []) if isinstance(x, dict)]
+        q = str(o.get("question") or "").strip()
+        if m.group(1) == "ASK" and q:
+            btns = [{"label": str(x["label"]).strip(), "reply": f"{q}: {str(x['label']).strip()}", "ask": True}
+                    for x in (o.get("options") or []) if isinstance(x, dict) and str(x.get("label") or "").strip()]
         elif m.group(1) == "CARD" and o.get("type") == "buttons":
-            pairs = [(x.get("label"), x.get("reply")) for x in (o.get("buttons") or []) if isinstance(x, dict)]
+            btns = [{"label": str(x["label"]).strip(), "reply": str(x.get("reply") or "").strip() or str(x["label"]).strip()}
+                    for x in (o.get("buttons") or []) if isinstance(x, dict) and str(x.get("label") or "").strip()]
         else:
             continue
-        btns = [{"label": str(lab).strip(), "reply": str(rep or "").strip() or str(lab).strip()}
-                for lab, rep in pairs if str(lab or "").strip()][:_MAX_ASK_OPTS]
-        if btns:
-            found = btns
+        if btns[:_MAX_ASK_OPTS]:
+            found = btns[:_MAX_ASK_OPTS]
     return found
 
 

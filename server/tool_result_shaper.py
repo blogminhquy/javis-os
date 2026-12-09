@@ -71,6 +71,17 @@ def raw_results():
         _audience.reset(token)
 
 
+@contextmanager
+def internal_results():
+    """Inside this block the caller is internal again, even within a model's turn: a plugin's own `ctx.call_tool`
+    (#2103) gets the tool's real result, never a view for a model or a send receipt meant for one."""
+    token = _audience.set("")
+    try:
+        yield
+    finally:
+        _audience.reset(token)
+
+
 def audience() -> str:
     return _audience.get()
 
