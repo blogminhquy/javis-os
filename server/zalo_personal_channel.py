@@ -399,6 +399,58 @@ def link_card_text(card: dict) -> str:
     return "\n".join(lines)
 
 
+# A shared location (Zalo `chat.location.new`) is read as a text message carrying its coordinates, the same line the
+# Telegram, WhatsApp and Zalo OA channels write, plus `metadata.location`. Issue #2216: it was filed as "other", which
+# the bot never answers, so a customer asked to pin their address got no reply. javis-zalo hands over only the text it
+# flattened from Zalo's `content` (its title or description, else the short JSON) and `attachment` (href, title); an
+# older MCP may pass the raw `content` with its `params` JSON. Coordinates are looked for in all of them.
+_LAT_KEY = re.compile(r'\blat(?:itude)?\\*"?\s*[:=]\s*\\*"?(-?\d{1,2}(?:\.\d+)?)', re.I)
+_LNG_KEY = re.compile(r'\b(?:lng|lon|long|longitude)\\*"?\s*[:=]\s*\\*"?(-?\d{1,3}(?:\.\d+)?)', re.I)
+_COORD_PAIR = re.compile(r"(?:[?&](?:q|query|ll|daddr|center)=|@|^|[\s(\[:])"
+                         r"(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})")
+
+
+def _coordinates(values: List[str]) -> Optional[tuple]:
+    for v in values:
+        lat, lng = _LAT_KEY.search(v), _LNG_KEY.search(v)
+        pair = (lat.group(1), lng.group(1)) if lat and lng else None
+        m = None if pair else _COORD_PAIR.search(v)
+        pair = pair or ((m.group(1), m.group(2)) if m else None)
+        if pair:
+            la, ln = float(pair[0]), float(pair[1])
+            if abs(la) <= 90 and abs(ln) <= 180 and (la, ln) != (0, 0):
+                return la, ln
+    return None
+
+
+def location_of(msg: dict) -> Optional[dict]:
+    """`{"lat", "lng", "address"}` of a shared-location message (lat/lng None when not found), else None."""
+    if not isinstance(msg, dict):
+        return None
+    att = msg.get("attachment") if isinstance(msg.get("attachment"), dict) else {}
+    kind = str(_lay(msg, "type", "msgType", "message_type", mac_dinh="") or "").lower()
+    if "location" not in kind and "location" not in str(att.get("type") or "").lower():
+        return None
+    content = next((c for c in (msg.get("content"), msg.get("text")) if isinstance(c, dict)), {})
+    params = content.get("params")
+    plain = msg.get("text") if isinstance(msg.get("text"), str) else ""
+    values = [json.dumps(params, ensure_ascii=False) if isinstance(params, dict) else str(params or ""),
+              json.dumps({k: v for k, v in content.items() if k != "params"}, ensure_ascii=False),
+              plain, str(att.get("url") or ""), str(att.get("description") or "")]
+    coords = _coordinates([v for v in values if v])
+    address = next((s for s in (str(x or "").strip() for x in (content.get("title"), content.get("description"),
+                                                                 att.get("description"), plain))
+                    if s and not s.startswith("[") and not _http_link(s) and not _coordinates([s])), "")
+    return {"lat": coords[0] if coords else None, "lng": coords[1] if coords else None, "address": address}
+
+
+def location_text(loc: dict) -> str:
+    """The line the inbox and the bot read: `[location: <lat>, <lng> - <address>]`, whatever of it is known."""
+    parts = [f"{loc['lat']}, {loc['lng']}" if loc.get("lat") is not None else "", str(loc.get("address") or "")]
+    body = " - ".join(p for p in parts if p)
+    return f"[location: {body}]" if body else "[location]"
+
+
 def _link_anh(msg: dict) -> str:
     """Link of the photo in an image message (0.74.1), or "".
 
@@ -526,11 +578,14 @@ def chuan_hoa_tin(conn: dict, msg: dict, ten: Dict[str, dict]) -> Optional[dict]
     if not sender_name and not nhom:
         sender_name = str(th.get("name") or "")
     card = link_card(msg)
-    loai = "text" if card else _loai_tin(msg)
+    location = None if card else location_of(msg)
+    loai = "text" if card or location else _loai_tin(msg)
     from zalo_attachments import normalize as normalize_attachment
     text = _lay(msg, "text", "content", "msg", "message", mac_dinh="")
     if card:
         text = link_card_text(card)
+    elif location:
+        text = location_text(location)
     elif isinstance(text, dict):
         text = _lay(text, "text", "title", "description", "href", mac_dinh="")
     text = strip_mention_markup(str(text or ""))
@@ -577,6 +632,7 @@ def chuan_hoa_tin(conn: dict, msg: dict, ten: Dict[str, dict]) -> Optional[dict]
                           if msg.get(k) not in (None, "")},
                          **({"reaction": reaction} if reaction is not None else {}),
                          **({"link_card": card} if card else {}),
+                         **({"location": location} if location else {}),
                          **({"e2ee": True} if e2ee else {}),
                          **({"chua_ro_loai": True} if _chua_ro_loai(msg, ten) else {}),
                          **({"member_join": vao_nhom} if vao_nhom is not None else {}),
@@ -2434,8 +2490,8 @@ def gop_tin(evs: List[dict]) -> dict:
     ảnh rồi nhắn 'xem giúp em'" tới bot thành một câu hỏi kèm ảnh. File đi theo lượt trong
     `metadata.attachments` (tối đa `MAX_FILE_GOP` file mới nhất), nên "gửi file rồi nhắn 'xem giúp
     em'" cũng thành một câu hỏi kèm file; lượt chỉ có file là tin file. Tiếng, sticker chỉ tính là
-    khách còn đang nhắn, không góp chữ. Cảm xúc khách thả (0.334.0) góp dòng mô tả của nó; lượt chỉ có cảm
-    xúc là tin `reaction`.
+    khách còn đang nhắn, không góp chữ; lượt chỉ có sticker là tin `sticker`. Cảm xúc khách thả (0.334.0)
+    góp dòng mô tả của nó; lượt chỉ có cảm xúc là tin `reaction`.
     `metadata.gop` = số tin đã gộp: `xu_ly` lấy chữ nguyên như đã gộp, không bóc chú thích lại.
     `metadata.react_to` = mã tin khách cuối có nội dung, tin bot được thả cảm xúc vào ("" khi lượt chỉ có cảm xúc)."""
     import bot_gateway
@@ -2494,7 +2550,10 @@ def gop_tin(evs: List[dict]) -> dict:
     md.pop("reaction", None)
     md["react_to"], md["react_to_cli"] = react_to, react_to_cli
     only_reactions = all(e.get("message_type") == "reaction" for e in evs)
-    kieu = ("image" if co_anh else "reaction" if only_reactions else "video" if video and not phan and not files
+    # Issue #2216: a turn of stickers only is a 'sticker' turn, which `xu_ly` answers in a private chat.
+    only_stickers = all(e.get("message_type") == "sticker" for e in evs)
+    kieu = ("image" if co_anh else "reaction" if only_reactions else "sticker" if only_stickers
+            else "video" if video and not phan and not files
             else "audio" if audios and not phan and not files
             else "text" if phan or not files else "file")
     return dict(cuoi, message_type=kieu, text=bot_gateway.noi_tin(phan), metadata=md)

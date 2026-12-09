@@ -91,6 +91,11 @@ NGHI_GIUA_DOAN = 1.2        # giây nghỉ giữa hai đoạn của một câu t
 # Chỗ cắt tốt theo thứ tự ưu tiên: hết đoạn văn, hết dòng, hết câu, rồi mới tới khoảng trắng.
 _CHO_CAT = (re.compile(r"\n\s*\n"), re.compile(r"\n"), re.compile(r"[.!?…:;](?=\s)"), re.compile(r"\s"))
 _TAG_STATE: dict = {}       # conn_id -> {"fails": số lần hỏng liên tiếp, "until": giờ hết nghỉ}
+# Issue #2216: a sticker alone in a private chat (a "hi" to open the chat) reaches the bot, at most once per chat in
+# this many seconds, so a burst of stickers costs one turn. Groups stay silent on a bare sticker as before.
+STICKER_TURN_GAP = 600
+_STICKER_TURNS: dict = {}
+
 # "Đang soạn tin" while the bot writes a private reply (0.413.0, owner 30/10/2026: customers should not be able to tell
 # the bot from a person). Needs the MCP tool `zalo_send_typing` (javis-zalo >= 1.9.0); an older MCP answers "tool not
 # found" and the indicator is simply skipped for TYPING_OFF seconds, the reply itself never waits on it.
@@ -920,8 +925,10 @@ class Transport:
         vao_nhom = md0.get("member_join")
         if vao_nhom and loai != "group":
             return
-        if loai not in ("private", "group") or (kieu not in ("text", "image", "file", "reaction", "video", "audio")
-                                                and not vao_nhom):
+        if loai not in ("private", "group") or (kieu not in ("text", "image", "file", "reaction", "video", "audio",
+                                                             "sticker") and not vao_nhom):
+            return
+        if kieu == "sticker" and loai == "group" and not md0.get("gop"):
             return
         nhom = loai == "group"
         # A customer's emoji reaction (0.334.0) reaches the bot as its describing line. Nothing here decides whether it
@@ -962,7 +969,7 @@ class Transport:
             # Lượt gộp (0.128.0, `zalo_personal_channel.gop_tin`) đã bóc chú thích ảnh từng tin rồi nối lại: lấy nguyên.
             gop = bool(md0.get("gop"))
             text = (conversations.chu_thich_anh(ev.get("text")) if co_anh and not gop
-                    else "" if kieu in ("video", "audio") and not gop      # its text is only its link
+                    else "" if kieu in ("video", "audio", "sticker") and not gop      # its text is a link or raw data
                     else str(ev.get("text") or "").strip())
         if chi_file and not text:
             text = "(người dùng gửi file)"
@@ -992,6 +999,14 @@ class Transport:
             elif video_url and not co_anh:
                 import chatbot_runtime
                 text = chatbot_runtime.VIDEO_TRON
+            elif kieu == "sticker" and not nhom:
+                key, now = (self.conn_id, thread), time.time()
+                if now - _STICKER_TURNS.get(key, 0) < STICKER_TURN_GAP:
+                    return
+                for k in [k for k, t in _STICKER_TURNS.items() if now - t >= STICKER_TURN_GAP]:
+                    del _STICKER_TURNS[k]
+                _STICKER_TURNS[key] = now
+                text = "[The customer sent a sticker with no words]"
             elif not (co_anh and loai == "private" and (ev.get("metadata") or {}).get("image_url")):
                 return
             else:
