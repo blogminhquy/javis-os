@@ -6,6 +6,17 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.708.2] - 2026-12-09
+### Sửa lỗi
+- Khách bấm nút menu trên WeChat giờ được bot trả lời như khi nhắn tin, không còn im lặng.
+- Việc chạy nền đã quá 6 giờ theo dõi mà vẫn chạy thì vẫn nhờ Javis dừng được, và danh sách không còn báo "vẫn chạy" cho việc đã tắt.
+- Zalo cá nhân: khách gửi ghim vị trí thì bot đọc được tọa độ để trả lời, và khách mở đầu bằng một sticker ở chat riêng thì bot chào lại thay vì im lặng.
+- Javis chạy bằng Claude Code giờ dùng được tiện ích Claude in Chrome trong khung chat của chủ, khi đã bật "Enabled by default" trong lệnh /chrome của Claude Code.
+- Mic trên dashboard nghe hụt câu thì Javis tự nghe lại thêm một lần hoặc nhờ bộ nghe khác, nên không phải nói lại nữa.
+- Đường dẫn tới mã của chính Javis (như /app/server/engine.py) giờ hiện là mã kèm ghi chú, không còn giả làm file trong Brain để bấm vào rồi báo không thấy.
+- Trong nhóm Zalo, gửi một lúc nhiều ảnh rồi gọi bot thì bot giờ xem được hết các ảnh đó, không chỉ ảnh cuối.
+- Trong nhóm Zalo, ai gửi file PDF trước rồi người khác mới gọi bot (kể cả sau khi Javis khởi động lại), bot giờ vẫn đọc được nội dung file đó.
+
 ## [0.708.1] - 2026-12-09
 ### Sửa lỗi
 - **Đọc ảnh trong nhóm Zalo chạy lại.** Zalo đã gỡ cách đọc lịch sử nhóm mà Javis dùng, nên lần nào đọc ảnh nhóm cũng báo lỗi 404 và chỉ lấy được ảnh trong 2 giờ gần nhất. Javis giờ dùng javis-zalo 1.16.0, đọc tin nhóm theo cách Zalo Web đang dùng. Cập nhật xong là chạy, không cần làm gì thêm.
