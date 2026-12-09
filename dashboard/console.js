@@ -3910,7 +3910,8 @@
       }).join("");
       // Adding an account happens in a pull-up sheet (bindOrderCards); the card lists the accounts once there are two.
       return n > 1 ? `<div class="ord-pacct" data-p="${esc(p.id)}">
-          <div class="prov-auth-title">${esc(t("models.pacct_h"))}${infoBtn()}</div>${infoBody(esc(t("models.pacct_note")))}
+          <div class="prov-auth-title">${esc(t("models.pacct_h"))}${infoBtn()}</div>${infoBody(esc(t("models.pacct_note"))
+            + (p.id === "antigravity-cli" ? "<br><br>" + esc(t("models.agy_pacct_risk")) : ""))}
           <ol class="ord-accts">${rows}</ol>
         </div>` : "";
     };
@@ -4114,7 +4115,7 @@
           : (p.cli_found ? t("models.st_cli_no_login") : t("models.st_no_cli", { ten: "Antigravity CLI" }));
         return `${cardOpen(p, ord)}
           ${provHead(p, on, "MCP/skill", st, true, ord)}
-          ${infoBody(esc(t("models.agy_note")))}
+          ${infoBody(esc(t("models.agy_note")) + "<br><br>" + esc(t("models.agy_risk")))}
           ${cliSetup(p, "Antigravity CLI")}
           ${on || off ? "" : `<div class="prov-steps">
             <div><b>${esc(t("models.agy_login"))}</b> <code>${esc(dn.dang_nhap || "agy")}</code>${dn.ghi_chu || dn.cuu_ho ? infoBtn() : ""}</div>
@@ -5097,6 +5098,7 @@
       sh.pop.setAttribute("role", "dialog");
       sh.body.innerHTML = `<div class="ord-addbox ord-sform" data-pacct-box="${pid}">
           <input class="js-input" data-f="label" placeholder="${esc(t("models.agy_acc_label_ph"))}" value="${esc(reLabel || "")}">
+          <div class="ord-offnote">${ic("triangle-alert")}<span>${esc(t("models.agy_acc_warn"))} ${esc(t("models.agy_acc_warn2"))}</span></div>
           <div class="ord-mgrp ord-steps">
             <div class="ord-mi"><span class="ord-mic">${ic("terminal")}</span><span class="ord-mt">${esc(t("models.agy_step1"))}<span class="ord-ms">${esc(t("models.agy_step1_d"))}</span></span></div>
             <div class="ord-mi"><span class="ord-mic">${ic("log-in")}</span><span class="ord-mt">${esc(t("models.agy_step2"))}<span class="ord-ms">${esc(t("models.agy_step2_d"))}</span></span></div>

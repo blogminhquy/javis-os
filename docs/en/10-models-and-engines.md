@@ -186,6 +186,8 @@ This is the route **Google designated** after cutting Gemini CLI off from person
 
 The model list **asks `agy models` directly** rather than using a hand-written table, so you see exactly the models your account is granted, and Google renaming models does not make the picker stale. A new model only appears once `agy` itself is on a build that knows it, so since 0.137.0 Javis runs `agy update` once a day, Docker included (turn it off with the environment variable `JAVIS_AGY_AUTO_UPDATE=0`). If `agy` is up to date and a model is still missing, your Google account has not been granted that model.
 
+**Account risk, read before using it.** Google's consumer-plan FAQ says wrapping `agy` inside another app and rotating accounts automatically are not supported. Javis runs the genuine `agy` binary and never touches its token, but it still calls it in the background (loops, Kanban jobs, teams, customer chatbots), so this use sits in a grey area, and a Javis user has been locked. A flagged account loses Antigravity together with Gemini CLI and Gemini Code Assist, with an appeal through the form in Google's email; a second violation locks it for good. To be safe, run background work and customer chatbots on an API key (**Google Gemini (API)** or **OpenRouter**), and if you add extra Google accounts (section D1), never use your main one.
+
 A few things worth knowing up front, to avoid confusion:
 
 - **Sign-in happens in the terminal; the dashboard has no button** (since 0.32.2). Version 0.30.0 once built an in-page sign-in flow: Javis opened `agy` in a pseudo-terminal and played postman between it and your browser. It worked on Linux, but what appeared on the page was a terminal box you could not click into, so you still ended up opening a real terminal; and Windows has no pseudo-terminal, so it never worked there at all. `agy` users are developers with a terminal already open, so one command beats a half-finished UI flow. In exchange, Javis holds nobody's token: it lives in the OS keyring.
@@ -303,7 +305,7 @@ Each card remembers its own model and Effort, so reordering never loses any card
 
 **How it ties to the chat composer.** The composer works as before: picking a model on the model chip under the chat pins it for that session and also changes the main model. Picking a model from **another provider** there moves that provider's card **to the top** as MAIN; the other cards keep their order and the old MAIN becomes Fallback 1. The composer's model list now **shows connected providers only**.
 
-**Plan provider cards** (Claude Code, ChatGPT, Grok Build, Antigravity) keep their connection controls inside the card: the **Connect Claude**, **Get a new token**, **Paste a token** and **↻ Update Claude Code** buttons on the Claude card, **Re-check**, **Disconnect** and so on, as in sections A, B, B1a and B1b. Since 0.353.0 the ChatGPT, Grok Build and Claude Code cards accept several accounts (see section D1), while Antigravity stays at one account; API provider cards accept several keys (see section C).
+**Plan provider cards** (Claude Code, ChatGPT, Grok Build, Antigravity) keep their connection controls inside the card: the **Connect Claude**, **Get a new token**, **Paste a token** and **↻ Update Claude Code** buttons on the Claude card, **Re-check**, **Disconnect** and so on, as in sections A, B, B1a and B1b. Since 0.353.0 the ChatGPT, Grok Build and Claude Code cards accept several accounts (see section D1), while Antigravity accepts extra Google accounts only on Linux machines, with its own risk (section D1); API provider cards accept several keys (see section C).
 
 With no provider signed in yet, the block says "No provider is signed in yet. Press Connect another provider below."
 
@@ -311,14 +313,14 @@ Telegram follows MAIN too: changing MAIN on the web changes your Telegram conver
 
 ### D1. Several accounts on one plan (from 0.353.0)
 
-The cards of three plan providers, **ChatGPT (Codex)**, **Grok Build** and **Claude Code**, accept several accounts. When one account is out of quota, Javis carries on with the next account of the same plan before moving to a fallback card.
+The cards of three plan providers, **ChatGPT (Codex)**, **Grok Build** and **Claude Code**, accept several accounts. When one account is out of quota, Javis carries on with the next account of the same plan before moving to a fallback card. The **Antigravity** card also accepts extra Google accounts, on Linux machines only (VPS, Docker), with a higher lock risk: read **Antigravity in particular** at the end of this section before adding one.
 
 **Account 1** is the sign-in the machine already has, done with the existing controls at the top of the card as in sections A, B and B1a. Nothing about it changes.
 
 **Adding an account.** When the card is signed in and sits in the Usage order, an **＋ Add an account** button appears under the sign-in controls:
 
 1. Press **＋ Add an account** and type a name for the account (for example "Pro plan 2" or "Max 200 plan").
-2. Read the gentle warning: "Several accounts on one plan carry a lock risk. A Javis user was locked over background work. If it happens, appeal on claude.ai and tell the developer through Issues on Javis's GitHub."
+2. Read the gentle warning: "Several accounts on one plan carry a lock risk. A Javis user was locked over background work. If it happens, appeal to the plan's provider and tell the developer through Issues on Javis's GitHub."
 3. Press **Get the sign-in link**, open the link on any device, and sign in with the account you want to add.
    - **ChatGPT** and **Grok Build**: the card shows a link plus a code. Once you sign in it finishes on its own: the page checks every 3 seconds, for up to 15 minutes.
    - **Claude Code**: the card shows a link. After signing in, paste the code shown back into the box on the card and press **Confirm**. Since 22/11/2026 an extra account also gets a **long-lived token** like account 1 (Javis runs `claude setup-token` for that account alone), so it is never signed out midway. The token is kept encrypted in the account's folder; removing the account removes the token. An extra account on the old sign-in keeps working until it runs out; **Sign in again** moves it to a token. On **Windows** (since 30/11/2026) an extra account does the full claude.ai sign-in into its own folder (`claude auth login`), since `setup-token` cannot run there.
@@ -344,9 +346,16 @@ The cards of three plan providers, **ChatGPT (Codex)**, **Grok Build** and **Cla
 
 - Switching account mid-conversation starts a fresh CLI thread for that turn, and Javis reloads the history.
 - Usage meters, image generation, voice and the ChatGPT paths that do not use the Codex CLI still use account 1.
-- Antigravity stays at one account (its token is in the OS keyring).
+- Antigravity accepts extra accounts only on Linux: macOS and Windows keep a single Google sign-in in the machine's keyring.
 - A machine that was already set to an Anthropic API key on the Claude Code card has no account list there. For several Anthropic keys, add them to the **Anthropic (API)** card (section C).
 - On macOS, a Claude account counts as signed in once Javis saw the sign-in finish (the token lives in the Keychain).
+
+**Antigravity in particular (higher risk).** An extra Google account is added with its own sign-in command, run on Javis's Terminal page, and keeps its token in a file in its own folder (`accounts/<id>/agy`). Before adding one, know that:
+
+- Google's consumer-plan FAQ says automatic account rotation is not supported. Javis still lets you rotate, but that risk is yours to take.
+- The accounts all run from one machine, so when one is locked the others can easily follow. A second violation locks for good.
+- Only add Google accounts you can afford to lose Antigravity on. Never add your main account with your Gmail, Drive and photos.
+- If an account reports a lock (a line like "disabled in this account for violation of Terms of Service"): switch off every Google account on the card at once (the **⋯** button, **Turn off**), appeal through Google's email, and move background work to an API key card. Do not let Javis carry on with the next account.
 
 ### D2. Running out of quota during a chat turn (from 0.354.0)
 
