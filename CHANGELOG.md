@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.712.1] - 2026-12-09
+### Sửa lỗi
+- **Bản phát hành không còn mang theo file trạng thái của máy.** Ba file trạng thái máy tự ghi không còn nằm trong mã nguồn, nên bản cập nhật không chở bản sao của người khác tới máy bạn. Máy bạn vẫn giữ bản của mình.
+
 ## [0.712.0] - 2026-12-09
 ### Cải thiện
 - **Thẻ "Cần bạn" ở tab Công việc của cộng sự nói rõ việc cần làm và làm được ngay trên thẻ.** Dòng đầu gọi tên quyết định (trả lời để chạy tiếp, nhận kết quả hay sửa lại, duyệt, cho phép làm thật) kèm đã chờ bao lâu. Thân thẻ ghi ai nói gì: câu hỏi đầy đủ của cộng sự (không còn bị cắt khi nằm cuối kết quả dài), hay từng chỗ máy tự kiểm thấy chưa đạt. Phần "Đã làm" cho thấy kết quả để quyết mà không cần mở việc.
