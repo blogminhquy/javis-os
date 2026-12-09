@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.710.0] - 2026-12-09
+### Improved
+- **The chatbot exception picker shows the ID under each name.** Two people with the same display name can now be told apart by their ID, in the search results and in saved exceptions.
+- **Search by ID.** Type the whole ID or a few of its digits to find that person or group. The picker of people and groups the bot answers shows and searches IDs the same way.
+### Fixed
+- **A very long name in a saved exception no longer pushes the bot settings past a phone screen.**
+
 ## [0.709.1] - 2026-12-09
 ### Fixed
 - **A ChatGPT card paused after a lock now also stops the paths that call the ChatGPT plan directly.** Dictation, image vision, image generation and ChatGPT Live calls used to keep calling account 1 or the locked account itself. While the card is paused these paths now call no account of it: dictation moves to another ear, a call takes another path, and image vision and image generation say plainly that the card is paused. The call settings card also gives the real reason instead of saying the plan is out of quota.
