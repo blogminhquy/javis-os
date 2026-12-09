@@ -4793,6 +4793,65 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
 .aj-arch-toggle { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 4px 0; font: inherit;
   font-size: 13px; font-weight: 700; color: var(--text2); cursor: pointer; }
 .aj-arch-toggle svg { width: 14px; height: 14px; }
+/* Needs you card (2026-12-09): the decision first. The first line names what to do and how long it has waited, the body
+   says who says what (the question, the checker's points), "Done so far" shows the work, the buttons resolve it on the
+   card. Open and Cancel sit in a quiet footer, Cancel last and red. Bigger type on a phone, where it is mostly read. */
+.aj-job.aj-ask { gap: 8px; padding: 12px; }
+.aj-ask-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.aj-ask-kind { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; font-weight: 700; color: var(--red); }
+.aj-ask-kind svg { width: 16px; height: 16px; flex: none; }
+.aj-ask-wait { flex: none; font-size: 12px; color: var(--text3); }
+.aj-ask .aj-title { font-size: 14px; line-height: 1.4; }
+.aj-ask-body { display: flex; flex-direction: column; gap: 4px; }
+.aj-ask-who { font-size: 12.5px; color: var(--text2); }
+.aj-ask-q { font-size: 14px; line-height: 1.55; color: var(--text); overflow-wrap: anywhere; display: -webkit-box;
+  -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
+.aj-ask-pts { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; line-height: 1.5; color: var(--text);
+  overflow-wrap: anywhere; }
+.aj-ask-hint { font-size: 12.5px; line-height: 1.45; color: var(--text2); }
+.aj-ask-did { font-size: 13px; line-height: 1.5; color: var(--text2); padding: 8px 10px; border-radius: 10px;
+  background: var(--surface-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden; }
+.aj-ask-did-l { font-weight: 600; color: var(--text); }
+.aj-ask-box { display: grid; gap: 8px; }
+.aj-ask-ta { font: inherit; font-size: 14px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text); resize: vertical; min-height: 64px; width: 100%; box-sizing: border-box; }
+.aj-ask-ta:focus { outline: none; border-color: var(--accent); }
+.aj .aj-ask .ws-btn.primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
+.aj .aj-ask .ws-btn.primary:disabled { opacity: .6; }
+.aj-ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-top: 6px; border-top: 1px solid var(--border);
+  font-size: 12px; color: var(--text3); }
+.aj-ask-foot .aj-src { color: var(--text2); }
+.aj-ask-line { min-width: 0; overflow-wrap: anywhere; }
+.aj-ask-more { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
+.aj .aj-ask-more .ws-btn { min-height: 30px; padding: 0 8px; font-size: 12.5px; border-color: transparent; background: none;
+  color: var(--text2); }
+.aj .aj-ask-more .aj-cancel { margin-left: 0; color: var(--danger-ink); }
+.aj-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 860px) {
+  .aj-ask-kind { font-size: 14px; }
+  .aj-ask-wait, .aj-ask-who, .aj-ask-hint, .aj-ask-foot { font-size: 13px; }
+  .aj-ask .aj-title, .aj-ask-q, .aj-ask-pts, .aj-ask-ta { font-size: 16px; }
+  .aj-ask-did { font-size: 15px; }
+  .aj .aj-ask .aj-acts .ws-btn { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: 14px; }
+}
+@media (pointer: coarse) { .aj .aj-ask-more .ws-btn { min-height: 44px; } }
+/* Waiting card (2026-12-09): nothing is asked of the owner, so it stays calm: grey edge, no badge, one plain line on
+   what it waits for, a quiet footer. Only AI self-running switched off (the job never starts by itself) turns amber. */
+.aj-job.aj-wait { gap: 6px; padding: 12px; border-left-color: var(--text3); }
+.aj-job.aj-wait.aj-wait-stuck { border-left-color: var(--warn-ink); }
+.aj-wait .aj-title { font-size: 14px; line-height: 1.4; }
+.aj-wait-why { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--text2);
+  overflow-wrap: anywhere; }
+.aj-wait-why svg, .aj-wait-off svg { width: 15px; height: 15px; flex: none; margin-top: 2px; }
+.aj-wait-off { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--warn-ink);
+  background: var(--warn-wash); border: 1px solid var(--warn-line); border-radius: 10px; padding: 8px 10px; }
+.aj .aj-wait .ws-btn.primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
+@media (max-width: 860px) {
+  .aj-wait .aj-title { font-size: 16px; }
+  .aj-wait-why, .aj-wait-off { font-size: 15px; }
+  .aj .aj-wait .aj-acts .ws-btn { flex: 1 1 100%; justify-content: center; min-height: 44px; font-size: 14px; }
+}
 /* 0.195.0 team tags (owner, 17/10/2026: "làm dropdown giống bên cộng sự ... tái sử dụng"): the filter bar and the row-menu
    tag picker are the Partners page's own (tag-picker.js, .cs-proj-* and .ws-menu-it / .ws-tag-new). Only placing them
    here: the bar sits under the list title, the picker inside the team's row menu. */

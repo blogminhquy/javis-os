@@ -329,7 +329,8 @@ c3 = store.next_candidate(ROOT_B)
 check("việc của Hoa chạy song song với Minh", c3 and c3["id"] == other, c3 and c3["id"])
 code, j = jobs("minh")
 qj = next(x for x in j["jobs"] if x["id"] == f"kanban:{q2}")
-check("thẻ nói rõ đang chờ việc khác của chính trợ lý xong", qj["next"] == {"code": "agent_busy"} and qj["bucket"] == "waiting",
+check("thẻ nói rõ đang chờ việc khác của chính trợ lý xong", qj["next"].get("code") == "agent_busy" and qj["bucket"] == "waiting"
+      and "Việc A" in qj["next"].get("title", ""),
       qj)
 store.claim(other, "w4", 60)
 check("hết việc khác: không lấy việc thứ hai của Minh khi Minh còn chạy", store.next_candidate(ROOT_B) is None)

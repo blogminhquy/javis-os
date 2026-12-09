@@ -295,6 +295,89 @@ def report_session(agent_key: str, slug: str, brain_keys: Any, sessions, goals) 
     return pick["id"] if pick else None
 
 
+# ───────────── what a "Needs you" job asks of the owner ─────────────
+# 2026-12-09: a Needs you card used to show "Waiting for you: <the first 200 characters of the result>" with only Open
+# and Cancel. The owner could not tell a question from a failed automatic check or a result to approve, a question
+# placed at the end of a long result was cut off, and the buttons that resolve each case lived only on the Tasks page.
+# `ask` names the case and carries what the owner needs to decide; the tab draws the matching buttons.
+ACCEPTANCE_FAILED = "acceptance_failed"      # task_store.ACCEPTANCE_FAILED (this module does not import the store)
+NEEDS_INPUT = "[[NEEDS_INPUT]]"
+_NEEDS_INPUT_LINE = re.compile(r"^[\s>#*_`\-•|]*" + re.escape(NEEDS_INPUT), re.MULTILINE)
+ASK_CHARS = 600
+DID_CHARS = 240
+ACCEPTANCE_POINTS = 3
+_POINT_BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+
+
+def acceptance_points(why: Any, limit: int = ACCEPTANCE_POINTS) -> list:
+    """The checker's reason as at most `limit` short points: its own lines or bullets, else its sentences. Same rule as
+    tasks.acceptance_points (the bell message), kept equal by tests/python/test_agent_jobs_ask.py."""
+    text = str(why or "").strip()
+    if not text:
+        return []
+    lines = [_POINT_BULLET.sub("", x).strip() for x in text.splitlines()]
+    lines = [x for x in lines if x]
+    if len(lines) <= 1:
+        lines = [x.strip() for x in re.split(r"(?<=[.!?;])\s+", lines[0] if lines else text) if x.strip()]
+    return [x if len(x) <= 240 else x[:239].rstrip() + "…" for x in lines[:limit]]
+
+
+def _split_needs_input(result: Any) -> tuple:
+    """(what the job did, the question) of a result that asks for a person: the question runs from the LAST line that
+    starts with [[NEEDS_INPUT]] to the end, the work done is the text before it. ("", "") without the marker."""
+    text = str(result or "")
+    last = None
+    for last in _NEEDS_INPUT_LINE.finditer(text):
+        pass
+    if last is None:
+        return "", ""
+    question = re.sub(r"^[\s*_`:|\-]+", "", text[last.end():]).strip()
+    return text[:last.start()].strip(), question
+
+
+def ask_of(task: dict) -> dict:
+    """What a Kanban job in Needs you asks of the owner. `kind`:
+
+    - "question": the worker asked one question. `via` "answer" (blocked on needs_input, POST /kanban/task/answer) or
+      "followup" (an older job that finished with the marker, POST /kanban/task/followup).
+    - "check": the automatic check failed. `points` are the checker's remarks; keep it or send it back to fix.
+    - "review": done, waiting for approval.
+    - "permission": it needs leave to act outside for real.
+    - "stuck": blocked by something else (a plan limit, a technical hitch). `text` only for a limit, whose reason is
+      already written for people; a raw error stays out of the card.
+
+    `did` is what the worker produced, so the owner can decide without opening the job."""
+    st = str(task.get("status") or "")
+    block = str(task.get("block_kind") or "")
+    meta = task.get("metadata") or {}
+    result = str(task.get("result") or "")
+    reason = str(task.get("block_reason") or "").strip()
+    out = {"task_id": str(task.get("id") or "")}
+    if st == "blocked" and block == "needs_input":
+        qa = [x for x in (meta.get("qa") or []) if isinstance(x, dict)]
+        open_q = str(qa[-1].get("q") or "").strip() if qa and not qa[-1].get("a") else ""
+        did, from_result = _split_needs_input(result)
+        # The stored question is one line picked from the result (tasks._needs_input_reason); the result itself holds
+        # the whole question from the marker on, so the longer of the two is shown.
+        question = from_result if len(from_result) > len(open_q) else open_q
+        out.update(kind="question", via="answer", text=_excerpt(question or reason, ASK_CHARS),
+                   did=_excerpt(did, DID_CHARS))
+    elif st == "blocked" and block == ACCEPTANCE_FAILED:
+        out.update(kind="check", points=acceptance_points(reason), did=_excerpt(result, DID_CHARS),
+                   retried=int(meta.get("acceptance_fixes") or 0) > 0)
+    elif st == "blocked" and block == "capability":
+        out.update(kind="permission")
+    elif st == "review":
+        out.update(kind="review", did=_excerpt(result, DID_CHARS))
+    elif st == "done":
+        did, question = _split_needs_input(result)
+        out.update(kind="question", via="followup", text=_excerpt(question or result, ASK_CHARS),
+                   did=_excerpt(did, DID_CHARS))
+    else:
+        out.update(kind="stuck", text=_excerpt(reason, ASK_CHARS) if block == "limit" else "")
+    return out
+
+
 def _kanban_jobs(agent_key: str, slug: str, root: str, brain_keys: Any, tasks, sessions, goals,
                  history: bool = True, rows: Optional[list] = None) -> list:
     out = []
@@ -308,7 +391,9 @@ def _kanban_jobs(agent_key: str, slug: str, root: str, brain_keys: Any, tasks, s
         rows = tasks.list_tasks(root, include_archived=False, limit=KANBAN_LIMIT)
     # Mỗi trợ lý chạy MỘT việc giao trực tiếp một lúc (task_store.next_candidate): việc chờ sau một việc đang chạy của
     # cùng trợ lý thì nói rõ là đang chờ việc kia.
-    busy = bool(agent_key) and any(assigned_key(t) == agent_key and t.get("status") == "running" for t in rows)
+    running_mine = [t for t in rows if agent_key and assigned_key(t) == agent_key and t.get("status") == "running"]
+    busy = bool(running_mine)
+    busy_title = str(running_mine[0].get("title") or "") if running_mine else ""
     for task in rows:
         chat = str(task.get("chat_id") or "")
         sid = chat[4:] if chat.startswith("web:") else ""
@@ -333,11 +418,13 @@ def _kanban_jobs(agent_key: str, slug: str, root: str, brain_keys: Any, tasks, s
             if board_off:
                 nxt = {"code": "board_off"}
             elif info is not None and busy:
-                nxt = {"code": "agent_busy"}
+                # 2026-12-09: name the job it waits behind, so the card says what it waits for.
+                nxt = {"code": "agent_busy", "title": _excerpt(busy_title, 120)}
             else:
                 nxt = {"code": "queued"}
         elif bucket == "needs_you":
             nxt = {"code": "needs_you", "reason": reason}
+        ask = ask_of(task) if bucket == "needs_you" else None
         kind = info["kind"] if info else "task"
         out.append({
             "id": f"kanban:{task['id']}", "source": "chat", "source_id": sid,
@@ -345,7 +432,9 @@ def _kanban_jobs(agent_key: str, slug: str, root: str, brain_keys: Any, tasks, s
             "roles": ["verifier" if kind == "verify" else "worker"], "kind": kind,
             "link_token": (info or {}).get("link") or "", "progress": None, "my_steps": [],
             "result": _excerpt(task.get("result")) if st in ("done", "review") else "",
-            "reason": reason, "next": nxt,
+            "reason": reason, "next": nxt, "ask": ask,
+            # With AI self-running off a queued job never starts by itself: the card offers to run this one now.
+            "start": {"task_id": task["id"]} if board_off and bucket == "waiting" else None,
             "queue_pos": None, "board_off": bool(board_off and bucket == "waiting"), "cancelled": st == "cancelled",
             "updated_at": float(task.get("updated_at") or 0),
             "open": {"kind": "chat", "session_id": sid} if sid else {"kind": "work", "task_id": task["id"]},
