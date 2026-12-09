@@ -201,7 +201,14 @@ reset()
 d1, d2 = Link(AGY, "main", [{"type": "error", "content": "429 RESOURCE_EXHAUSTED quota"}]), Link(AGY, "a2", [FINAL])
 run(aux_engine._FallbackChain([d1, d2]))
 check("out of quota still rotates to the next account, as before", d2.ran == 1 and not plan_ban.paused(AGY))
+lone = Link(AGY, "a2", [FINAL])
+plan_ban.trip(AGY, "a2", BAN, tell=False)
+eng = aux_engine._chain_of([lone])
+out = run(eng)
+check("a lone background link on a paused card is refused here, never sent to the locked account",
+      isinstance(eng, aux_engine._FallbackChain) and lone.ran == 0 and out and out[-1].get("type") == "error")
 reset()
+check("a lone link on a running card stays itself", aux_engine._chain_of([lone]) is lone)
 e1 = Link("openrouter", events=[{"type": "error", "content": "Error: account_deactivated"}], plan=False)
 e2 = Link("openrouter", events=[FINAL], plan=False)
 run(aux_engine._FallbackChain([e1, e2]))
@@ -292,7 +299,8 @@ check("every sign-in mark hands over the refusal, so a lock is told apart",
       and "_note_signin_lost(prov, account=account, text=out)" in src
       and "text=error.detail)" in src
       and "_note_signin_lost, prov, acc, None, lost if isinstance(lost, str) else \"\")" in src
-      and 'lost = (raw if t == "error" else "") or True' in src)
+      and 'lost = (raw if t == "error" else "") or True' in src
+      and '_limit_frame(_ModelText(final_text), "claude-code",' in src)
 reset()
 
 print()

@@ -1465,6 +1465,17 @@ def _links_for_step(step: dict, cli, mode, tag, codex_profile, settings, claude_
     return []
 
 
+def _chain_of(links: list):
+    """The engine background work runs: one link as itself, several as a `_FallbackChain`.
+
+    2026-12-09: a lone link on a plan card paused after a lock (plan_ban) is still wrapped, so the chain refuses it here
+    instead of calling the provider: a 5-minute loop on an Antigravity-only machine would otherwise ask the locked
+    Google account 288 times a day while the owner appeals."""
+    if len(links) == 1 and not plan_ban.paused(_FallbackChain._link_spec(links[0])[0]):
+        return links[0]
+    return _FallbackChain(links)
+
+
 def swap(cli, mode: str = None, tag: str = None, spec: dict = None,
          codex_profile=None, settings: dict = None):
     """Engine Claude đã dựng -> ROUTER việc nền (0.350.0, docs/dev/2026-10-model-routing-spec.md part 2.4).
@@ -1519,7 +1530,7 @@ def swap(cli, mode: str = None, tag: str = None, spec: dict = None,
                                              cli, mode, tag, codex_profile, s, claude_used))
         if not chain:
             return cli
-        return chain[0] if len(chain) == 1 else _FallbackChain(chain)
+        return _chain_of(chain)
     except Exception as e:
         print(f"[aux swap] {e} → giữ engine Claude.", file=sys.stderr)
     return cli
