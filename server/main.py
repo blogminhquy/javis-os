@@ -6684,6 +6684,17 @@ def _cli_fast(cli):
         pass
 
 
+def _cli_chrome(cli, owner=True):
+    """#2137: Claude in Chrome tools for an owner chat turn, when the owner turned it on in Claude Code. Customer bots
+    never get them; set every turn because the engine object outlives the turn."""
+    try:
+        import claude_chrome
+        on = bool(owner) and claude_chrome.default_on()
+    except Exception:  # noqa: BLE001 - never break a turn over the browser tools
+        on = False
+    cli.chrome = on
+
+
 def _codex_fast(cli):
     """Fast mode for Codex CLI (0.164.0): `-c service_tier=...`, replacing any earlier tier entry.
 
@@ -24197,6 +24208,7 @@ async def _chat_socket(ws):
                 else:
                     _cli_prompt = _gio_luot_noi_mach(cli, _cli_do_sau(cli, reasoning, user_message), _lang_qd.lang)
                 _cli_fast(cli)
+                _cli_chrome(cli)
                 if not cli.session_id:
                     # Bỏ --resume là Claude Code mất sạch mạch cũ. Mở mạch mới mà không mang
                     # theo gì thì đó không phải tiết kiệm, đó là làm hỏng hội thoại: người
@@ -31010,6 +31022,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         _pinged = False
         _cli_prompt = _gio_luot_noi_mach(cli, _cli_do_sau(cli, reasoning, _text_engine))
         _cli_fast(cli)
+        _cli_chrome(cli, owner=not bot)
         if not getattr(cli, "session_id", None):
             # Chưa có mạch native (phiên mới, hoặc vừa restart nên object engine dựng lại từ
             # đầu) thì mồi transcript đã lưu vào ĐÚNG MỘT lượt, y như dashboard vẫn làm. Có mạch
