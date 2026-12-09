@@ -157,6 +157,14 @@ check("Fix with a note: the redo reads the checker's reason, then the owner's no
       len(qa) >= 2 and qa[-2].get("kind") == "acceptance_fix" and "Ghi rõ nguồn nến" in str(qa[-1]), qa)
 r = client.post("/kanban/task/acceptance", data={"id": tid, "decision": "accept", "brain": str(brain)})
 check("Keep as is on a job no longer waiting: refused in plain words", r.json().get("ok") is False and r.json().get("error"), r.json())
+# Retry and Allow say whether the board will pick the job up, so the card never claims it carries on when it only waits.
+store.set_orchestration(root, "off")
+r = client.post("/kanban/task/retry", data={"id": tid, "brain": str(brain)})
+check("Retry reports AI self-running off", r.json().get("ok") and r.json().get("orchestration") == "off", r.json())
+import inspect
+src = inspect.getsource(type(feature))
+grant = src[src.index('"/kanban/task/grant"'):src.index('"/kanban/task/retry"')]
+check("Allow reports the board mode too", '"orchestration"' in grant, grant[-300:])
 store.close()
 
 print(f"\n{'ĐỎ ' + str(len(fails)) + ' mục' if fails else 'XANH'}")

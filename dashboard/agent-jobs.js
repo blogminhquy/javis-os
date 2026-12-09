@@ -266,7 +266,7 @@
       return '<button type="button" class="ws-btn ' + cls + '" ' + attr + '="' + id + '"' + dis + ">" + (icon ? ic(icon) : "") +
         esc(tw(key)) + "</button>";
     }
-    var box = boxOf(j, ui), acts = "";
+    var box = boxOf(j, ui), acts = "", rowExtra = "";
     // The decision buttons, main one first. A question answers in its box; a job from Auto, a team or a workflow keeps
     // the buttons its source offers (change engine, resume, priority).
     if (j.ask && k === "check" && box !== "fix") {
@@ -280,7 +280,11 @@
     } else if (j.ask && k === "stuck") {
       acts = btn("primary aj-ask-retry", "data-aj-ask-retry", "rotate-cw", "ajobs.retry");
     } else if (!j.ask) {
-      acts = (parts.fix + parts.resume + parts.prio).replace('class="ws-btn ', 'class="ws-btn primary ');
+      // Only a button that clears the block is the main one; priority never is. With none (a blocked team job), Open
+      // is the way forward and keeps the row, priority beside it.
+      var main = parts.fix + parts.resume;
+      if (main) acts = main.replace('class="ws-btn ', 'class="ws-btn primary ') + parts.prio;
+      else rowExtra = parts.prio;
     }
     var boxHtml = "";
     if (box) {
@@ -293,11 +297,13 @@
           esc(tw("ajobs.ask.close")) + "</button>") + "</div></div>";
     }
     var err = ui.askErr && ui.askErr[j.id] ? '<div class="aj-err" role="alert">' + esc(ui.askErr[j.id]) + "</div>" : "";
-    var did = a.did ? '<div class="aj-ask-did"><span class="aj-ask-did-l">' + esc(tw("ajobs.ask.did")) + "</span> " +
-      esc(shortPaths(a.did)) + "</div>" : "";
+    // A workflow run waiting for review has no ask; its last step's output is what the owner approves.
+    var didText = a.did || (!j.ask && k === "review" ? String(j.result || "").slice(0, 400) : "");
+    var did = didText ? '<div class="aj-ask-did"><span class="aj-ask-did-l">' + esc(tw("ajobs.ask.did")) + "</span> " +
+      esc(shortPaths(didText)) + "</div>" : "";
     var wait = waitText(j.updated_at, ui.now);
     // With no decision button of its own, Open is the way forward, so it stays in the action row.
-    var inFoot = !!(acts || box), open = inFoot ? parts.open : "", row = acts || (inFoot ? "" : parts.open);
+    var inFoot = !!(acts || box), open = inFoot ? parts.open : "", row = acts || (inFoot ? "" : parts.open + rowExtra);
     var foot = '<div class="aj-ask-foot"><span class="aj-src">' + ic(SOURCE_ICON[j.source] || "circle") + esc(sourceText(j)) + "</span>" +
       (parts.roles || "") +
       (parts.lines.length ? '<span class="aj-ask-line">' + esc(parts.lines.join(" · ")) + "</span>" : "") +

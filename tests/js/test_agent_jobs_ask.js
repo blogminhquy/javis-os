@@ -110,6 +110,15 @@ h = AJ.jobHtml(base({ id: "team:t1", source: "team", source_label: "Ra mắt", r
 check("việc nhóm không có nút riêng: lý do là thân thẻ, Mở là nút ở hàng hành động, vai nhóm vẫn hiện",
   h.includes(">Thiếu ảnh<") && /<div class="aj-acts aj-ask-acts"><button type="button" class="ws-btn aj-open"/.test(h)
   && h.includes(T("ajobs.role.helper")), h);
+h = AJ.jobHtml(base({ id: "team:t2", source: "team", source_label: "Ra mắt", ask: undefined, reason: "Thiếu ảnh",
+  next: { code: "needs_you", reason: "Thiếu ảnh" }, cancel: null,
+  priority: { kind: "team", team_id: "tm1", task_id: "t2", on: false, version: 1 } }), UI);
+check("việc nhóm kẹt có nút Ưu tiên: Mở vẫn đứng đầu hàng, Ưu tiên không thành nút chính",
+  /<div class="aj-acts aj-ask-acts"><button type="button" class="ws-btn aj-open"/.test(h) && /data-aj-prio="team:t2"/.test(h)
+  && !/ws-btn primary[^"]*" data-aj-prio/.test(h), h);
+h = AJ.jobHtml(base({ id: "wfrun:r1", source: "workflow", ask: undefined, next: { code: "wf_review" },
+  result: "Bản nháp email khuyến mãi tháng 12" }), UI);
+check("workflow chờ duyệt: vẫn thấy kết quả bước cuối để duyệt", h.includes(T("ajobs.ask.did")) && h.includes("Bản nháp email khuyến mãi tháng 12"), h);
 h = AJ.jobHtml(base({ updated_at: now - 20, ask: { kind: "permission", task_id: "k1" } }), UI);
 check("mới chờ chưa tới một phút: không ghi 'chờ vừa xong'", !h.includes("aj-ask-wait"), h);
 

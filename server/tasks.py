@@ -2570,7 +2570,8 @@ Return ONLY one line of JSON, no markdown:
                 return {"ok": False, "error": localefmt.chu("không cấp quyền được cho task đang chạy", "cannot grant permission to a running task")}
             await self._asnapshot(root)
             self.wake()
-            return {"ok": True, "execution_mode": "full"}
+            return {"ok": True, "execution_mode": "full",
+                    "orchestration": await asyncio.to_thread(self.store.board_mode, root)}
 
         @router.post("/kanban/panel/clear")
         async def kanban_panel_clear(panel: str = Form(...), brain: str = Form("brain")):
@@ -2677,7 +2678,8 @@ Return ONLY one line of JSON, no markdown:
                 return {"ok": False, "error": localefmt.chu("task đang chạy", "task is running")}
             await self._asnapshot(root)
             self.wake()
-            return {"ok": True, "status": "ready"}
+            return {"ok": True, "status": "ready",
+                    "orchestration": await asyncio.to_thread(self.store.board_mode, root)}
 
         @router.post("/kanban/task/cancel")
         async def kanban_cancel(
