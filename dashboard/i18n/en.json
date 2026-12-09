@@ -4570,6 +4570,7 @@
   "settings.vc_detail_no_login": "For ChatGPT Live: connect ChatGPT on the Models page.",
   "settings.vc_detail_old_cli": "For ChatGPT Live: update Codex CLI to version 0.153 or later.",
   "settings.vc_detail_quota": "For ChatGPT Live: the ChatGPT plan is out of quota. Wait for it to reset, or add a second ChatGPT account on the Models page.",
+  "settings.vc_detail_locked": "For ChatGPT Live: the ChatGPT card is paused because its provider locked one of the card's accounts. See the notice in the bell to reopen it.",
   "settings.vc_saved": "Saved.",
   "settings.vc_group_edge": "Edge (free)",
   "settings.vc_eleven_opt": "ElevenLabs voice",
