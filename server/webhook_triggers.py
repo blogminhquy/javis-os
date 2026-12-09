@@ -72,7 +72,7 @@ MAX_HOOKS = 100
 # The instruction a hook runs ("task" target). 5000 since 2026-11-21 (issue #1690): 2000 cut longer instructions
 # without a word. The dashboard stops typing at the same number (`WH_TEXT_MAX` in webhooks.js).
 TEXT_MAX = 5000
-VALID_TARGETS = ("workflow", "task")
+VALID_TARGETS = ("workflow", "task", "tool")      # "tool" (#2103): one tool, run directly with no model
 VALID_LEVELS = ("suggest", "auto", "full")
 NOTIFY_MODES = ("all", "errors_only", "daily_digest", "none")
 AI_PER_HOUR_DEFAULT = webhook_worker.AI_PER_HOUR_DEFAULT
@@ -138,6 +138,9 @@ class WebhookDeps:
     call_tool: Optional[Callable] = None
     # (brain) -> bool: does the hook's brain folder still exist? None = not checked (tests)
     brain_exists: Optional[Callable] = None
+    # async list_tools(brain, level) -> [{"fn", "description", "schema"}]: the tools the hub lists for that brain at that
+    # level (#2103: the picker of a hook that runs a tool directly, and the check when it is saved). None = no check.
+    list_tools: Optional[Callable] = None
 
 
 def payload_text(body: bytes, content_type: str, compact: bool = False) -> str:
@@ -598,6 +601,7 @@ class WebhookFeature(webhook_worker.WebhookWorker):
         return {
             "id": hid, "name": h.get("name"), "brain": h.get("brain"),
             "target": h.get("target"), "workflow": h.get("workflow", ""), "text": h.get("text", ""),
+            "tool": h.get("tool", ""), "tool_args": h.get("tool_args") or {},
             "level": h.get("level", DEFAULT_LEVEL), "chat_id": h.get("chat_id", ""),
             "enabled": bool(h.get("enabled", True)), "paused": bool(h.get("paused")),
             "revision": int(h.get("revision") or 1), "legacy": bool(h.get("legacy")),
@@ -636,7 +640,7 @@ class WebhookFeature(webhook_worker.WebhookWorker):
     def _breakers_view(self, h: dict) -> list:
         out = []
         try:
-            for a in h.get("actions") or []:
+            for a in webhook_actions.effective(h.get("actions"), h):
                 if a.get("kind") == "ai":
                     continue
                 for b in self.store().breakers("*"):
@@ -718,12 +722,20 @@ class WebhookFeature(webhook_worker.WebhookWorker):
                 return localefmt.chu(f"Quy tắc lọc chưa đúng: {e}", f"Rules are not valid: {e}")
         if fields.get("level") not in VALID_LEVELS:
             return localefmt.chu("Mức quyền không hợp lệ.", "Invalid permission level.")
+        if fields.get("target") == "tool":
+            if not str(fields.get("tool") or "").strip():
+                return localefmt.chu("Chưa chọn công cụ.", "No tool chosen.")
+            try:
+                fields["tool"], fields["tool_args"] = webhook_actions.own_tool(fields.get("tool"),
+                                                                               fields.get("tool_args"))
+            except webhook_actions.ActionError as e:
+                return localefmt.chu(f"Công cụ chưa đúng: {e}", f"The tool is not valid: {e}")
         if fields.get("actions") and not any(a["kind"] == "ai" for a in fields["actions"]):
             return ""                  # only outside actions: no task or workflow to check (nothing calls a model)
         target = fields.get("target")
         if target not in VALID_TARGETS:
-            return localefmt.chu("Chọn việc cần chạy: một quy trình hoặc một việc viết tay.",
-                                 "Choose what to run: a workflow or a written job.")
+            return localefmt.chu("Chọn việc cần chạy: một quy trình, một việc viết tay hoặc một công cụ.",
+                                 "Choose what to run: a workflow, a written job or a tool.")
         if target == "workflow":
             slug = str(fields.get("workflow") or "").strip()
             if not slug:
@@ -731,26 +743,28 @@ class WebhookFeature(webhook_worker.WebhookWorker):
             if self.deps.workflow_exists and not self.deps.workflow_exists(brain, slug):
                 return localefmt.chu(f"Không thấy quy trình '{slug}' trong brain này.",
                                      f"Workflow '{slug}' was not found in this brain.")
-        elif not str(fields.get("text") or "").strip():
+        elif target == "task" and not str(fields.get("text") or "").strip():
             return localefmt.chu("Viết việc cần làm khi sự kiện tới.", "Write what to do when the event arrives.")
         return ""
 
     # ── configuration ──
     def create(self, brain: str, *, name: str, target: str = "", workflow: str = "", text: str = "",
                level: str = DEFAULT_LEVEL, chat_id: str = "", rules: Any = None, actions: Any = None,
-               verify: Any = None, **settings) -> tuple:
+               verify: Any = None, tool: str = "", tool_args: Any = None, **settings) -> tuple:
         """Returns (hook, token, error). The token is returned only here and by rotate()."""
         fields = {"target": str(target or "").strip().lower(), "workflow": str(workflow or "").strip(),
                   "text": str(text or "").strip()[:TEXT_MAX],
                   "level": str(level or DEFAULT_LEVEL).strip().lower(), "rules": rules, "actions": actions,
                   "verify": verify, **{k: settings[k] for k in SETTINGS if settings.get(k) is not None}}
+        if fields["target"] == "tool":
+            fields.update(tool=str(tool or "").strip(), tool_args=tool_args)
         err = self._validate(fields, brain)
         if err:
             return None, "", err
         if not fields.get("notify"):
             # Spec §12: a hook with no AI action starts in errors_only (an older hook keeps `all`).
-            fields["notify"] = "errors_only" if fields.get("actions") and not any(
-                a["kind"] == "ai" for a in fields["actions"]) else "all"
+            fields["notify"] = "all" if any(a["kind"] == "ai" for a in webhook_actions.effective(
+                fields.get("actions"), fields)) else "errors_only"
         token = new_token()
         hook = {"id": "wh_" + uuid.uuid4().hex[:12], "name": str(name or "").strip()[:120] or "Webhook",
                 "brain": str(brain or ""), "chat_id": str(chat_id or ""), "enabled": True,
@@ -905,6 +919,10 @@ class WebhookFeature(webhook_worker.WebhookWorker):
         for k in ("target", "level"):
             if changes.get(k) not in (None, ""):
                 merged[k] = str(changes[k]).strip().lower()
+        if changes.get("tool") is not None:
+            merged["tool"] = str(changes["tool"]).strip()[:200]
+        if "tool_args" in changes:
+            merged["tool_args"] = changes.get("tool_args")
         if "rules" in changes:
             merged["rules"] = changes.get("rules")
         for k in SETTINGS:
@@ -978,8 +996,8 @@ class WebhookFeature(webhook_worker.WebhookWorker):
             return None, localefmt.chu(f"Webhook vừa được sửa ở nơi khác (bản {c.revision}). Tải lại rồi sửa tiếp.",
                                        f"The webhook was changed elsewhere (revision {c.revision}). Reload, then edit "
                                        "again."), 409
-        old_actions = {a["id"]: a for a in h.get("actions") or []}
-        new_actions = {a["id"]: a for a in merged.get("actions") or []}
+        old_actions = {a["id"]: a for a in webhook_actions.effective(h.get("actions"), h)}
+        new_actions = {a["id"]: a for a in webhook_actions.effective(merged.get("actions"), merged)}
         for aid, oa in old_actions.items():
             if oa.get("kind") != "ai" and not webhook_actions.same_target(oa, new_actions.get(aid)):
                 try:
@@ -1038,7 +1056,7 @@ class WebhookFeature(webhook_worker.WebhookWorker):
         if isinstance(doc, dict) and ev:
             doc = dict(doc, _event=webhook_auth.run_event(ev, doc))
         plan = self.plan_deliveries(eid, cfg, doc, time.time())
-        acts = {a["id"]: a for a in webhook_actions.effective(cfg.get("actions"))}
+        acts = {a["id"]: a for a in webhook_actions.effective(cfg.get("actions"), cfg)}
         out = []
         for d in plan:
             a = acts.get(d["action_id"]) or {}
@@ -1109,7 +1127,7 @@ class WebhookFeature(webhook_worker.WebhookWorker):
                            reason=f"duplicate_of:{seen['event_id']}", reasons=["duplicate"])
         if out["would_run"]:
             out["deliveries"] = self._plan_view(h, cfg, res, body, ct)
-            if any(a["kind"] == "ai" for a in webhook_actions.effective(cfg.get("actions"))):
+            if any(a["kind"] == "ai" for a in webhook_actions.effective(cfg.get("actions"), cfg)):
                 out["prompt"] = event_prompt(h, payload_text(body, ct, compact=True), time.time(), res["fields"])
         if p.get("event"):
             # A LOGGED event holds customer data: masked like its detail view unless the owner asks for the raw view,
@@ -1129,6 +1147,109 @@ class WebhookFeature(webhook_worker.WebhookWorker):
                     out["prompt_hidden"] = True
                 out["masked"] = True
         return 200, out
+
+    # ── a tool run directly (#2103) ──
+    async def _tool_listed(self, brain: str, level: str, name: str) -> str:
+        """'' when the hub lists `name` for this brain at this level, else why not (said to the owner)."""
+        if not self.deps.list_tools:
+            return ""
+        try:
+            specs = await self.deps.list_tools(brain, level)
+        except Exception as e:
+            return localefmt.chu(f"Chưa đọc được danh sách công cụ ({type(e).__name__}), thử lại sau.",
+                                 f"Could not read the tool list ({type(e).__name__}), try again later.")
+        if any(t.get("fn") == name for t in specs or []):
+            return ""
+        return localefmt.chu(f"Không có công cụ '{name}' ở mức quyền này của brain (công cụ chỉ đọc không gửi được "
+                             "tin, plugin phải đang bật).", f"There is no tool '{name}' at this permission level in "
+                             "this brain (a read-only level cannot send, and a plugin must be on).")
+
+    async def tool_menu(self, brain: str, level: str) -> list:
+        """The picker: every tool the hub lists, with a short description and its top-level parameters."""
+        if not self.deps.list_tools:
+            return []
+        out = []
+        for t in await self.deps.list_tools(brain, level) or []:
+            sch = t.get("schema") or {}
+            req = set(sch.get("required") or [])
+            params = [{"name": k, "type": str((v or {}).get("type") or ""), "required": k in req}
+                      for k, v in list((sch.get("properties") or {}).items())[:20] if isinstance(v, dict)]
+            desc = " ".join(str(t.get("description") or "").split())
+            out.append({"name": t["fn"], "description": desc[:200], "params": params})
+        return sorted(out, key=lambda x: x["name"])
+
+    def _last_body(self, hid: str) -> Optional[tuple]:
+        """(body, content type, event id) of the newest stored event of a hook that still has its body."""
+        for r in self.store().page(hook_id=hid, limit=10)["items"]:
+            ev = self.store().get(r["id"], True)
+            if ev and ev.get("body"):
+                return bytes(ev["body"]), ev.get("content_type") or "application/json", r["id"]
+        return None
+
+    async def tool_try(self, p: dict) -> tuple:
+        """The "Try with sample data" button: the arguments filled from a sample event (the one pasted, else the hook's
+        last stored event); with `run: true` the tool really runs at the level chosen, through the hub. Returns
+        (status code, response)."""
+        h = None
+        if p.get("id"):
+            h = await asyncio.to_thread(self._find_hook, str(p["id"]))
+            if h is None:
+                return 404, {"ok": False, "error": localefmt.chu("Không thấy webhook này.", "Webhook not found.")}
+        brain = str((h or {}).get("brain") or p.get("brain") or "brain")
+        level = str(p.get("level") or (h or {}).get("level") or DEFAULT_LEVEL).strip().lower()
+        if level not in VALID_LEVELS:
+            return 400, {"ok": False, "error": localefmt.chu("Mức quyền không hợp lệ.", "Invalid permission level.")}
+        try:
+            tool, args = webhook_actions.own_tool(p.get("tool"), p.get("tool_args"))
+        except webhook_actions.ActionError as e:
+            return 400, {"ok": False, "error": localefmt.chu(f"Công cụ chưa đúng: {e}", f"The tool is not valid: {e}")}
+        raw, source, eid = p.get("payload"), "pasted", ""
+        if isinstance(raw, (dict, list)) or (isinstance(raw, str) and raw.strip()):
+            body = (raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)).encode("utf-8")
+            ct = "application/json"
+        else:
+            last = await asyncio.to_thread(self._last_body, h["id"]) if h else None
+            if not last:
+                return 200, {"ok": False, "error": "no_sample"}
+            body, ct, eid = last
+            source = "last"
+        if len(body) > BODY_CEILING:
+            return 413, {"ok": False, "error": f"body larger than {BODY_CEILING} bytes"}
+        res = evaluate_closed((h or {}).get("rules") or {}, body, ct, None, reveal=True)
+        action = {"id": "main", "kind": "tool", "tool": tool, "args": args, "retry_safety": "manual_on_ambiguous"}
+        ctx = {"payload": webhook_rules.parse_payload(body, ct)[0], "fields": res.get("fields") or {},
+               "event_id": eid or "ev_try", "hook_id": (h or {}).get("id", ""), "received_at": time.time(),
+               "delivery_id": "dlv_try", "action_id": "main", "brain": brain, "source": "test"}
+        if eid:
+            # A stored event holds customer data: reading it back filled in is recorded, like the raw view.
+            await asyncio.to_thread(self.store().audit, "tool_try", h["id"], eid)
+        try:
+            filled = webhook_actions.tool_args(action, ctx)
+        except webhook_rules.TemplateError as e:
+            return 200, {"ok": False, "source": source, "error": str(e)}
+        out = {"ok": True, "source": source, "args": filled}
+        if not p.get("run"):
+            return 200, out
+        why = await self._tool_listed(brain, level, tool)
+        if why:
+            out.update(status="blocked", detail=why, result="")
+            return 200, out
+        o = await webhook_actions.run_tool(action, ctx, self.deps.call_tool, level, filled)
+        await asyncio.to_thread(self.store().audit, "tool_try_run", (h or {}).get("id", ""), eid, tool)
+        out.update(status=o.status, detail=o.detail, result=str(o.receipt.get("result") or ""))
+        return 200, out
+
+    async def _save_tool_check(self, p: dict, h: Optional[dict]) -> str:
+        """Before a save: a hook that runs a tool directly names a tool the hub lists at its level."""
+        h = h or {}
+        target = str(p.get("target") or h.get("target") or "").strip().lower()
+        if target != "tool" or not any(k in p for k in ("target", "tool", "level")):
+            return ""
+        name = str(p.get("tool") if p.get("tool") is not None else h.get("tool") or "").strip()
+        if not name:
+            return ""                    # _validate says "No tool chosen"
+        level = str(p.get("level") or h.get("level") or DEFAULT_LEVEL).strip().lower()
+        return await self._tool_listed(str(h.get("brain") or p.get("brain") or "brain"), level, name)
 
     async def test_send(self, p: dict) -> tuple:
         """Spec §12 "real test send": the owner's own payload; without `confirm` only the preview (what each action
@@ -1450,12 +1571,16 @@ class WebhookFeature(webhook_worker.WebhookWorker):
         async def webhooks_create(request: Request):
             payload = await _json_body(request)
             p = payload or {}
+            err = await self._save_tool_check(p, None)
+            if err:
+                return JSONResponse({"ok": False, "error": err}, status_code=400)
             async with self._io:
                 h, token, err = await asyncio.to_thread(lambda: self.create(
                     str(p.get("brain") or "brain"), name=p.get("name", ""), target=p.get("target", ""),
                     workflow=p.get("workflow", ""), text=p.get("text", ""),
                     level=p.get("level") or DEFAULT_LEVEL, chat_id=p.get("chat_id", ""), rules=p.get("rules"),
-                    actions=p.get("actions"), verify=p.get("verify"), **{k: p.get(k) for k in SETTINGS}))
+                    actions=p.get("actions"), verify=p.get("verify"), tool=p.get("tool", ""),
+                    tool_args=p.get("tool_args"), **{k: p.get(k) for k in SETTINGS}))
             if err:
                 return JSONResponse({"ok": False, "error": err}, status_code=400)
             return {"ok": True, "hook": self.view(h, self.deps.base_url(request)), "token": token}
@@ -1464,6 +1589,9 @@ class WebhookFeature(webhook_worker.WebhookWorker):
         async def webhooks_update(request: Request):
             payload = await _json_body(request)
             p = payload or {}
+            err = await self._save_tool_check(p, await asyncio.to_thread(self._find_hook, str(p.get("id") or "")))
+            if err:
+                return JSONResponse({"ok": False, "error": err}, status_code=400)
             async with self._io:
                 h, err, code = await asyncio.to_thread(self.update, str(p.get("id") or ""), p)
             if err:
@@ -1735,6 +1863,27 @@ class WebhookFeature(webhook_worker.WebhookWorker):
                 return JSONResponse({"ok": False, "error": why}, status_code=409)
             self._kick()
             return {"ok": True}
+
+        @router.get("/webhooks/tools")
+        async def webhooks_tools(request: Request):
+            """The tools a hook can run directly (#2103): what the hub lists for that brain at that level."""
+            q = request.query_params
+            level = str(q.get("level") or DEFAULT_LEVEL).strip().lower()
+            if level not in VALID_LEVELS:
+                return JSONResponse({"ok": False, "error": "level"}, status_code=400)
+            h = await asyncio.to_thread(self._find_hook, q.get("id", "")) if q.get("id") else None
+            try:
+                tools = await self.tool_menu(str((h or {}).get("brain") or q.get("brain") or "brain"), level)
+            except Exception as e:
+                return JSONResponse({"ok": False, "error": f"{type(e).__name__}"}, status_code=503)
+            return {"ok": True, "tools": tools}
+
+        @router.post("/webhooks/tool_try")
+        async def webhooks_tool_try(request: Request):
+            """Fill the arguments from a sample event; `run: true` also runs the tool, at the level chosen."""
+            payload = await _json_body(request)
+            code, resp = await self.tool_try(payload or {})
+            return JSONResponse(resp, status_code=code)
 
         return router
 
