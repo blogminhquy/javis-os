@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.712.1] - 2026-12-09
+### Fixed
+- **Releases no longer carry machine state files.** Three state files the app writes itself are no longer part of the source, so an update no longer brings someone else's copy to your machine. Your machine keeps its own.
+
 ## [0.712.0] - 2026-12-09
 ### Improved
 - **Needs you cards on an assistant's Jobs tab say what to do and let you do it on the card.** The first line names the decision (answer to carry on, keep the result or fix it, review, allow it to act) and how long it has waited. The body says who says what: the assistant's whole question (no longer cut off at the end of a long result) or each point the automatic check found. "Done so far" shows the work, so you can decide without opening the job.
