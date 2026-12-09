@@ -58,7 +58,7 @@ inbox.add = lambda text, **k: told.append((text, k)) or {}
 
 
 def reset():
-    for p in (AGY, GPT):
+    for p in (AGY, GPT, aux_engine.CLAUDE):
         plan_ban.clear(p)
     told.clear()
     aux_engine._COOLDOWN.clear()
@@ -209,6 +209,14 @@ check("a lone background link on a paused card is refused here, never sent to th
       isinstance(eng, aux_engine._FallbackChain) and lone.ran == 0 and out and out[-1].get("type") == "error")
 reset()
 check("a lone link on a running card stays itself", aux_engine._chain_of([lone]) is lone)
+base = Link(aux_engine.CLAUDE, "main", [FINAL])
+check("a text-only turn on a running card still gets its lone link back", aux_engine.strip_tools(base, base) is base)
+plan_ban.trip(aux_engine.CLAUDE, "main", BAN, tell=False)
+eng = aux_engine.strip_tools(aux_engine._chain_of([base]), base)
+out = run(eng)
+check("a text-only turn (group judge, next-prompt hint) keeps the refusal, never calls the locked account",
+      isinstance(eng, aux_engine._FallbackChain) and base.ran == 0 and out and out[-1].get("type") == "error")
+reset()
 e1 = Link("openrouter", events=[{"type": "error", "content": "Error: account_deactivated"}], plan=False)
 e2 = Link("openrouter", events=[FINAL], plan=False)
 run(aux_engine._FallbackChain([e1, e2]))

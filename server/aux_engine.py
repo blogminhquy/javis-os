@@ -1332,6 +1332,8 @@ def strip_tools(engine, base):
       also serves the owner's own chats, so there is no way to take the hub away for one turn.
 
     Nothing left: fall back to `base` (a dead Claude login then fails the turn, which the judge treats as silence).
+    The result goes back through `_chain_of`, so a lone link on a card paused after a lock (plan_ban) stays refused
+    here instead of reaching the locked account once per group message.
     """
     try:
         links = list(engine._all()) if isinstance(engine, _FallbackChain) else [engine]
@@ -1361,9 +1363,7 @@ def strip_tools(engine, base):
             print(f"[aux strip_tools] bỏ {type(e).__name__}: {type(ex).__name__}: {ex}", file=sys.stderr)
             continue
         print(f"[aux strip_tools] bỏ {type(e).__name__}: không tắt được công cụ cho riêng lượt này", file=sys.stderr)
-    if not keep:
-        return base
-    return keep[0] if len(keep) == 1 else _FallbackChain(keep)
+    return _chain_of(keep or [base])
 
 
 def _cli_effort(level: str):
