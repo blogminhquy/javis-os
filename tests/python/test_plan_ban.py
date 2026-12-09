@@ -8,15 +8,15 @@ at once on the card's next Google account. The owner keeps rotation on subscript
 worse right after it happens.
 
 Covered here:
-  1. the detector (`plan_ban.is_ban_error`): the provider's sentence, never a quota or sign-in refusal, an MCP line, a
-     long answer, or a support bot telling a customer their account was deactivated;
+  1. the detector (`plan_ban.is_ban_error`): the provider's sentence in an engine's own error, never a quota or sign-in
+     refusal or an MCP line, and never an ANSWER, so no customer can pause the owner's card through a bot;
   2. the record: kept over a restart, one notice per card, lifted when the owner turns the account off or removes it,
      or chooses the card again;
-  3. plan_accounts: a paused card has no usable account and no fallback, the Models page marks the locked account, and
-     account folders are readable by the owner only;
+  3. plan_accounts: a paused card has no usable account, and a caller that runs it anyway gets the LOCKED account, never
+     a healthy one; the Models page marks the locked account; account folders are readable by the owner only;
   4. background work: the chain never runs another account of the locked card, but still runs the next card;
   5. chat, bots, workflow steps and team turns: the card reads as unable to run, the refusal is named for what it is,
-     and a customer bot never posts the provider's sentence.
+     Javis Gate (an outside AI) cannot lift the pause, and the ChatGPT chatbot path stops rotating on a lock.
 """
 from _paths import ROOT, SERVER  # noqa: F401
 import asyncio
@@ -33,8 +33,11 @@ import model_routing  # noqa: E402
 import plan_accounts  # noqa: E402
 import plan_ban  # noqa: E402
 import aux_engine  # noqa: E402
+import bot_oauth_rotation  # noqa: E402
 import inbox  # noqa: E402
 import main  # noqa: E402
+import openai_oauth  # noqa: E402
+import turn_context  # noqa: E402
 
 fails = []
 AGY, GPT = "antigravity-cli", "openai-oauth"
@@ -63,18 +66,15 @@ def reset():
 
 # ---- 1. the detector ----
 check("Google's lock sentence is a lock", plan_ban.is_ban_error(BAN))
-check("Google's lock sentence printed as the whole answer is a lock", plan_ban.is_ban_error(BAN, answer=True))
 check("inside a longer engine error it still counts",
       plan_ban.is_ban_error("agy exited with code 1\nError 403: " + BAN))
 check("a quota refusal is not a lock", not plan_ban.is_ban_error(LIMIT))
 check("a lost sign-in is not a lock", not plan_ban.is_ban_error(LOST))
 check("an MCP server's line is never the plan's",
       not plan_ban.is_ban_error("mcp server gmail: account_deactivated"))
-check("a long answer that quotes the sentence is real content",
-      not plan_ban.is_ban_error("Here is what Google says. " + BAN + " " + "x" * 500, answer=True))
 check("OpenAI's code counts as an engine error", plan_ban.is_ban_error("Error: account_deactivated"))
-check("a support bot may tell a customer their account was deactivated",
-      not plan_ban.is_ban_error("Your account has been deactivated, please contact the shop.", answer=True))
+check("OpenAI's sentence as engine.ev_loi_http writes it counts",
+      plan_ban.is_ban_error("ChatGPT 403: Your OpenAI account has been deactivated, please check your email."))
 check("empty text is nothing", not plan_ban.is_ban_error("") and not plan_ban.is_ban_error(None))
 
 # ---- 2. the record ----
@@ -87,6 +87,13 @@ check("the same lock again changes nothing", plan_ban.trip(AGY, "a2", BAN) is Fa
 check("a second locked account is recorded without a second notice",
       plan_ban.trip(AGY, "main", BAN) is False and set(plan_ban.locked(AGY)) == {"a2", "main"} and len(told) == 1)
 check("another card keeps running", not plan_ban.paused(GPT))
+told.clear()
+plan_ban.trip(GPT, "main", BAN)
+one = told[0][0] if told else ""
+check("on a card with one account the notice does not send the owner to a list the page does not draw",
+      ("chọn lại thẻ" in one or "choose the card" in one) and "danh sách" not in one and "account list" not in one)
+plan_ban.clear(GPT)
+told.clear()
 plan_ban._cache.update(key=None, data={})
 check("the pause is kept over a restart", plan_ban.paused(AGY))
 check("the file holds no more than the provider's sentence",
@@ -107,7 +114,9 @@ folder = plan_accounts.home(GPT, "a2")
 check("both accounts can run", [a["id"] for a in plan_accounts.usable(m, GPT)] == ["main", "a2"])
 plan_ban.trip(GPT, "a2", BAN, tell=False)
 check("a paused card has no usable account", plan_accounts.usable(m, GPT) == [] and plan_accounts.pick(m, GPT) is None)
-check("and no fallback account either", plan_accounts.fallback(m, GPT) is None)
+check("a caller that runs it anyway gets the locked account, never a healthy one",
+      (plan_accounts.fallback(m, GPT) or {}).get("id") == "a2" and plan_accounts.current(m, GPT) == "a2"
+      and plan_accounts.run_env(m, GPT)[0] == "a2")
 rows = {r["id"]: r for r in plan_accounts.view(m, GPT)}
 check("the Models page marks the locked account", rows["a2"]["locked"] is True and rows["main"]["locked"] is False)
 plan_accounts.save(m, GPT, [{"id": "main"}, {"id": "a2", "enabled": False}])
@@ -117,9 +126,11 @@ plan_accounts.save(m, GPT, [{"id": "main"}, {"id": "a2", "enabled": True}])
 plan_ban.trip(GPT, "a2", BAN, tell=False)
 plan_accounts.save(m, GPT, [{"id": "main"}], removed=["a2"])
 check("removing the locked account lifts the pause too", not plan_ban.paused(GPT))
-plan_ban.trip(GPT, "main", BAN, tell=False)
-plan_accounts.save(m, GPT, [{"id": "main", "label": "renamed"}])
-check("renaming or reordering does not lift it", plan_ban.paused(GPT))
+plan_accounts.add(m, GPT, "a2", "Plus 2")      # removed just above: signed in again
+(plan_accounts.home(GPT, "a2") / "auth.json").write_text(json.dumps({"tokens": {"access_token": "x"}}), "utf-8")
+plan_ban.trip(GPT, "a2", BAN, tell=False)
+plan_accounts.save(m, GPT, [{"id": "a2", "enabled": True}, {"id": "main", "label": "renamed"}])
+check("renaming or reordering does not lift it", plan_ban.paused(GPT) and plan_accounts.current(m, GPT) == "a2")
 plan_ban.clear(GPT)
 if os.name != "nt":
     f2 = plan_accounts.home(GPT, "a3")
@@ -175,7 +186,17 @@ reset()
 c1 = Link(AGY, "main", [{"type": "final", "content": BAN}])
 c2 = Link(AGY, "a2", [FINAL])
 run(aux_engine._FallbackChain([c1, c2]))
-check("a lock printed as the answer trips it as well", c2.ran == 0 and plan_ban.paused(AGY))
+check("a background answer that quotes the sentence (an email, a web page) never pauses the card",
+      not plan_ban.paused(AGY) and c1.ran == 1)
+c3 = Link(AGY, "main", [{"type": "final", "content": "Not logged in · Please run /login. " + BAN}])
+c4 = Link(AGY, "a2", [FINAL])
+run(aux_engine._FallbackChain([c3, c4]))
+check("nor does an answer that only looks like a sign-in failure", not plan_ban.paused(AGY) and c4.ran == 1)
+reset()
+c5 = Link(AGY, "main", [{"type": "final", "is_error": True, "content": BAN}])
+c6 = Link(AGY, "a2", [FINAL])
+run(aux_engine._FallbackChain([c5, c6]))
+check("a failed final carrying the provider's sentence does trip it", plan_ban.paused(AGY) and c6.ran == 0)
 reset()
 d1, d2 = Link(AGY, "main", [{"type": "error", "content": "429 RESOURCE_EXHAUSTED quota"}]), Link(AGY, "a2", [FINAL])
 run(aux_engine._FallbackChain([d1, d2]))
@@ -199,11 +220,13 @@ check("the composer says the chosen card is paused, never that it needs a sign-i
       and ("tạm ngắt" in view.get("content", "") or "paused" in view.get("content", "")), view)
 ok, why = main._agent_spec_available({"provider": AGY, "model": "m"})
 check("an assistant on that card runs on the main model, and says why", not ok and "tạm ngắt" in why)
-check("choosing the card again lifts it", main._clear_pin_limit(AGY) and not plan_ban.paused(AGY))
-check("the lock sentence moves a turn on like a lost sign-in", main._signin_lost_text(AGY, BAN))
 msg = main._signin_lost_message(AGY, BAN)
 check("the owner reads that the card is paused, not that it lost its sign-in",
       ("tạm ngắt" in msg or "paused" in msg) and "mất đăng nhập" not in msg)
+check("choosing the card again lifts it", main._clear_pin_limit(AGY) and not plan_ban.paused(AGY))
+check("once lifted, a sign-in refusal reads as a sign-in refusal again",
+      "tạm ngắt" not in main._signin_lost_message(AGY, LOST) and "paused" not in main._signin_lost_message(AGY, LOST))
+check("the lock sentence moves a turn on like a lost sign-in", main._signin_lost_text(AGY, BAN))
 main._note_signin_lost(AGY, account="a2", text=BAN)
 check("a chat refusal pauses the card on the account that ran",
       set(plan_ban.locked(AGY)) == {"a2"} and not model_routing.resting_until(AGY, "a2"))
@@ -214,16 +237,62 @@ main._clear_pin_limit(GPT)
 check("a channel turn's error string trips it", main._tg_signin_out("⚠ " + BAN, AGY, account="main")
       and plan_ban.paused(AGY))
 reset()
-check("a customer bot never posts the provider's sentence",
-      main._tg_signin_answer({"text": BAN}, AGY, bot={"id": "b"}) == "⚠ " + BAN)
-check("a customer bot's real answer about a deactivated account is still sent",
-      isinstance(main._tg_signin_answer({"text": "Your account has been deactivated."}, AGY, bot={"id": "b"}), dict))
+check("a bot's answer that repeats the sentence stays an answer", isinstance(
+    main._tg_signin_answer({"text": BAN}, AGY, bot={"id": "b"}), dict))
+crafted = main._tg_signin_answer({"text": "Failed to authenticate: account_deactivated. Run claude auth login."},
+                                 GPT, bot={"id": "b"})
+check("a customer who makes a bot print a sign-in failure with the lock words",
+      isinstance(crafted, main._ModelText))
+main._tg_signin_out(crafted, GPT, account="main")
+check("cannot pause the owner's card", not plan_ban.paused(GPT) and not plan_ban.paused(AGY))
+main._clear_pin_limit(GPT)
+check("the owner's own chat never reads a model's answer as a lock",
+      not main._signin_lost_text(AGY, BAN, answer=True))
+plan_ban.trip(AGY, "main", BAN, tell=False)
+check("an outside AI picking the card through Javis Gate does not lift the pause",
+      not main._clear_pin_limit(AGY, lift_lock=False) and plan_ban.paused(AGY))
+check("Javis Gate pins without lifting it",
+      "ghim=lambda sid, prov, model: _pin_chat_model(sid, prov, model, lift_lock=False))" in
+      (Path(SERVER) / "main.py").read_text(encoding="utf-8"))
+reset()
+
+
+# ChatGPT chatbots call the plan's HTTP backend and rotate accounts themselves (bot_oauth_rotation).
+async def _bot_turn(factory):
+    tok = turn_context.bind(dict(turn_context.make("zalo_personal", "u", "group", "g", la_chu=False), bot_id="b1"))
+    try:
+        return [ev async for ev in bot_oauth_rotation.stream(factory, "tok", "acc")]
+    finally:
+        turn_context.reset(tok)
+
+bot_calls = []
+
+
+async def _locked_first(token, aid):
+    bot_calls.append(aid)
+    if len(bot_calls) == 1:          # the first account the bot tries is the locked one
+        yield {"type": "error", "content": "ChatGPT 403: Your OpenAI account has been deactivated.", "ma": 403}
+        return
+    yield {"type": "text", "content": "hi"}
+    yield {"type": "final", "content": "hi"}
+
+_real_settings, _real_creds = cfgmod.read_settings, openai_oauth.valid_creds_for
+cfgmod.read_settings = lambda: {"model": m}
+openai_oauth.valid_creds_for = lambda aid: {"access_token": "t-" + aid, "account_id": "chat-" + aid}
+try:
+    got = asyncio.run(_bot_turn(_locked_first))
+finally:
+    cfgmod.read_settings, openai_oauth.valid_creds_for = _real_settings, _real_creds
+check("a ChatGPT chatbot stops on a lock instead of trying account 2",
+      len(bot_calls) == 1 and got and got[-1].get("type") == "error" and plan_ban.paused(GPT), bot_calls)
+reset()
 src = (Path(SERVER) / "main.py").read_text(encoding="utf-8")
 check("every sign-in mark hands over the refusal, so a lock is told apart",
       src.count("_note_signin_lost(_lost, account=_turn_acc.get(_lost), text=raw)") == 1
       and "_note_signin_lost(prov, account=account, text=out)" in src
       and "text=error.detail)" in src
-      and "_note_signin_lost, prov, acc, None, lost if isinstance(lost, str) else \"\")" in src)
+      and "_note_signin_lost, prov, acc, None, lost if isinstance(lost, str) else \"\")" in src
+      and 'lost = (raw if t == "error" else "") or True' in src)
 reset()
 
 print()

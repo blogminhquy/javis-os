@@ -13,8 +13,12 @@ the locked card. The owner is told once, with what to do. The pause is kept over
 turns off or removes the locked account on the Models page (plan_accounts.save) or chooses the card on purpose
 (main._clear_pin_limit), so the remaining accounts only run again after a person has looked.
 
-Only text the PROVIDER prints for a locked account trips it; a quota refusal or a lost sign-in never does. The app is
-imported lazily (config, inbox, plan_accounts), so the detector can be tested alone.
+Only text the PROVIDER prints for a locked account trips it, and only in an engine's own error (an `error` event, a
+failed final, an HTTP error): never in an answer, which can carry text a customer, an email or a web page wrote, so no
+customer can pause the owner's card by making a bot repeat the sentence. A quota refusal or a lost sign-in never trips
+it. While a card is paused, a caller that runs it anyway gets the LOCKED account (plan_accounts.fallback), which the
+provider refuses again, never a healthy one. The app is imported lazily (config, inbox, plan_accounts), so the
+detector can be tested alone.
 """
 from __future__ import annotations
 
@@ -33,12 +37,8 @@ _PATTERNS = (
     "account_deactivated", "account has been deactivated",
     "organization has been disabled",
 )
-# Printed as the ANSWER (a CLI that writes its refusal as the reply), only the sentences nobody would write to a
-# customer: a support bot may well tell one that "your account has been deactivated".
-_ANSWER_PATTERNS = _PATTERNS[:3]
 # A line about an MCP server is that server's account, never the plan's (as signin_loss._NOT_THE_PLAN).
 _NOT_THE_PLAN = ("mcp",)
-ANSWER_MAX_CHARS = 400
 ERROR_SCAN_CHARS = 2000
 
 _FILE = "plan_bans.json"
@@ -47,21 +47,15 @@ _NAMES = {"antigravity-cli": "Antigravity CLI", "openai-oauth": "ChatGPT", "grok
 _cache = {"key": None, "data": {}}
 
 
-def is_ban_error(text, answer: bool = False) -> bool:
-    """Whether `text` says the provider locked the plan account.
-
-    `answer=False`: an engine's own error, any line of it may say so. `answer=True`: the text came out as the reply; it
-    only counts when it is one short refusal, so an answer that talks about locked accounts is left alone."""
+def is_ban_error(text) -> bool:
+    """Whether an engine's own ERROR says the provider locked the plan account. Never pass it an answer (see above)."""
     raw = str(text or "").strip()
     if not raw:
         return False
-    if answer and (len(raw) > ANSWER_MAX_CHARS or raw.count("\n") > 2):
-        return False
-    pats = _ANSWER_PATTERNS if answer else _PATTERNS
     for line in raw[:ERROR_SCAN_CHARS].lower().splitlines():
         if any(skip in line for skip in _NOT_THE_PLAN):
             continue
-        if any(p in line for p in pats):
+        if any(p in line for p in _PATTERNS):
             return True
     return False
 
@@ -165,8 +159,9 @@ def clear(provider: str) -> bool:
     return True
 
 
-def _account_name(provider: str, account: str) -> tuple:
-    """(vi, en) name of an account as the Models page shows it: its label, or its place in the card's list."""
+def _account_info(provider: str, account: str) -> tuple:
+    """(vi name, en name, several) of an account as the Models page shows it: its label, or its place in the card's
+    list. `several`: the card holds more than one account, so the page draws the list with its Off and Remove."""
     try:
         import config as cfgmod
         import plan_accounts
@@ -174,30 +169,35 @@ def _account_name(provider: str, account: str) -> tuple:
         for i, a in enumerate(lst):
             if a["id"] == account:
                 if a["label"]:
-                    return a["label"], a["label"]
-                return f"tài khoản {i + 1}", f"account {i + 1}"
+                    return a["label"], a["label"], len(lst) > 1
+                return f"tài khoản {i + 1}", f"account {i + 1}", len(lst) > 1
     except Exception:  # noqa: BLE001 - a plain name only
         pass
-    return ("tài khoản 1", "account 1") if account == "main" else ("một tài khoản", "one account")
+    return ("tài khoản 1", "account 1", False) if account == "main" else ("một tài khoản", "one account", True)
 
 
 def _tell(provider: str, account: str, detail: str) -> None:
     name = _NAMES.get(provider, provider)
-    vi_acc, en_acc = _account_name(provider, account)
+    vi_acc, en_acc, several = _account_info(provider, account)
+    if several:
+        vi_do = (f"Ở trang Models, Tắt hoặc Gỡ {vi_acc} trong danh sách tài khoản của thẻ thì thẻ chạy lại bằng các "
+                 "tài khoản còn lại; chọn lại thẻ làm model chính cũng mở lại.")
+        en_do = (f"On the Models page, turn off or remove {en_acc} in the card's account list and the card runs again "
+                 "on the other accounts; choosing the card as the main model again also reopens it.")
+    else:
+        vi_do = "Khi tài khoản đã được mở lại, chọn lại thẻ làm model chính ở trang Models để dùng tiếp."
+        en_do = "Once the account is reopened, choose the card as the main model again on the Models page to use it."
     try:
         import inbox
         import localefmt
         inbox.add(localefmt.chu(
             f"{name}: {vi_acc} vừa bị nhà cung cấp khoá (báo vi phạm điều khoản). Javis đã tạm ngắt cả thẻ {name} và "
             "KHÔNG tự chuyển sang tài khoản khác của thẻ này; việc mới chạy bằng model kế tiếp trong thứ tự (nếu có). "
-            f"Nên làm: kháng nghị theo email của nhà cung cấp. Ở trang Models, Tắt hoặc Xoá {vi_acc} trong danh sách "
-            "tài khoản của thẻ thì thẻ chạy lại bằng các tài khoản còn lại; chọn lại thẻ làm model chính cũng mở lại."
-            + (f" Chi tiết: {detail}" if detail else ""),
+            f"Nên làm: kháng nghị theo email của nhà cung cấp. {vi_do}" + (f" Chi tiết: {detail}" if detail else ""),
             f"{name}: {en_acc} was just locked by its provider (a terms of service violation). Javis paused the whole "
             f"{name} card and will NOT move to another account of it; new work runs on the next model in the order "
-            f"(if any). What to do: appeal through the provider's email. On the Models page, turn off or remove "
-            f"{en_acc} in the card's account list and the card runs again on the other accounts; choosing the card "
-            "as the main model again also reopens it." + (f" Details: {detail}" if detail else "")),
+            f"(if any). What to do: appeal through the provider's email. {en_do}"
+            + (f" Details: {detail}" if detail else "")),
             kind="system", dedup=f"plan-ban:{provider}:{account}")
     except Exception as e:  # noqa: BLE001 - a missed notice never fails the turn
         print(f"[plan ban] notice {provider}: {type(e).__name__}: {e}", file=sys.stderr)

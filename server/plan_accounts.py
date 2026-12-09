@@ -316,10 +316,14 @@ def pick(m: dict, provider: str):
 
 def fallback(m: dict, provider: str):
     """The account to run when none is usable: the first switched-on, signed-in one even if resting (the provider then
-    says it is out of quota), never an account the owner switched off. None when every account is off, or while the
-    card is paused because one of its accounts was locked (plan_ban)."""
-    if plan_ban.paused(provider):
-        return None
+    says it is out of quota), never an account the owner switched off. None when every account is off.
+
+    While the card is paused because its provider locked an account (plan_ban, 2026-12-09), the LOCKED account: a
+    caller that runs the card anyway (the only card left for a chat turn, a lone background link, a voice call) is
+    refused by the provider again and never reaches a healthy account of the card, such as the owner's main one."""
+    lock = plan_ban.locked(provider)
+    if lock:
+        return next((a for a in accounts(m, provider) if a["id"] in lock), None)
     return next((a for a in accounts(m, provider) if a["enabled"] and signed_in(provider, a["id"])), None)
 
 

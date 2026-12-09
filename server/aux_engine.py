@@ -964,12 +964,14 @@ class _FallbackChain:
                     continue
                 last_ran_engine = e
                 got_final, got_error, acted = False, None, False
+                lock_src = ""     # the engine's own error, the only text that may say the account was locked
                 async for ev in _query_retrying_hub(e, prompt, self._name(e)):
                     t = (ev or {}).get("type")
                     if t == "tool_call":
                         acted = True
                     if t == "error":
                         got_error = ev.get("content") or f"{self._name(e)} trả error"
+                        lock_src = str(got_error)
                         # Hub bắt buộc không lên: mọi mắt sau lấy tool qua đúng hub đó, chạy tiếp
                         # là chạy mù rồi báo xong giả. Dừng cả chuỗi, trả nguyên lỗi
                         # (claude_cli.codex_error_text đã đặt lý do lên đầu).
@@ -998,9 +1000,6 @@ class _FallbackChain:
                         got_error = (f"{self._name(e)} trùng lúc làm mới phiên đăng nhập "
                                      "(hai lượt cùng dùng một tài khoản)")
                         break
-                    if t == "final" and plan_ban.is_ban_error(ev.get("content"), answer=True):
-                        got_error = (ev.get("content") or "").strip()[:300]   # a lock printed as the answer
-                        break
                     if t == "final" and final_loi_dang_nhap(ev.get("content")):
                         got_error = (f"{self._name(e)} mất đăng nhập: "
                                      + (ev.get("content") or "").strip()[:200])
@@ -1012,6 +1011,7 @@ class _FallbackChain:
                     if t == "final" and ev.get("is_error"):
                         got_error = ((ev.get("content") or "").strip()[:300]
                                      or f"{self._name(e)} kết thúc lỗi ({ev.get('subtype') or 'final'})")
+                        lock_src = str(got_error)
                         break
                     _score_tokens(ev)
                     yield ev
@@ -1032,7 +1032,7 @@ class _FallbackChain:
                     primary_err = str(fail)
                 _score_link(e, fail)
                 self._rest(e, fail)
-                self._ban(e, fail)
+                self._ban(e, lock_src)
                 if acted:
                     # 0.350.0 (spec 2.7): this link already called a tool before it broke. Running the prompt again on
                     # another engine could send the message or post the article twice, so the chain stops here and
