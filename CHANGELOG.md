@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.708.1] - 2026-12-09
+### Sửa lỗi
+- **Đọc ảnh trong nhóm Zalo chạy lại.** Zalo đã gỡ cách đọc lịch sử nhóm mà Javis dùng, nên lần nào đọc ảnh nhóm cũng báo lỗi 404 và chỉ lấy được ảnh trong 2 giờ gần nhất. Javis giờ dùng javis-zalo 1.16.0, đọc tin nhóm theo cách Zalo Web đang dùng. Cập nhật xong là chạy, không cần làm gì thêm.
+
 ## [0.708.0] - 2026-12-08
 ### Thêm mới
 - **Mỗi nhóm chọn riêng lúc A.I. lên tiếng.** Ở bảng Thông tin của trang Hội thoại, ô "Ở nhóm này, A.I. lên tiếng khi" giờ chỉ đổi cho nhóm đang mở: nhóm này "Mọi tin", nhóm kia "Được gọi tên" đều được. Lựa chọn đầu "Theo cài đặt bot" để nhóm đi theo cài đặt chung như trước. Trước đây đổi ô này là đổi cho mọi nhóm của bot.

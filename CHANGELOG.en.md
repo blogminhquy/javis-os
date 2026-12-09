@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.708.1] - 2026-12-09
+### Fixed
+- **Reading photos posted in Zalo groups works again.** Zalo removed the group history read Javis relied on, so every group photo read failed with a 404 and only photos from the last two hours came back. Javis now runs javis-zalo 1.16.0, which reads group messages the way Zalo Web does. Nothing else to do after updating.
+
 ## [0.708.0] - 2026-12-08
 ### Added
 - **Each group picks when the AI speaks up.** In the Info panel of the Conversations page, "In this group, the AI speaks up when" now changes only the open group: one group can be on "Every message" while another stays on "Called by name". The first choice, "Bot setting", keeps the group on the bot-wide setting as before. Changing it used to change every group of the bot.
