@@ -200,10 +200,15 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Ô chọn không bao giờ chọn sẵn một người hay một mục** (28/11, Ngoại lệ theo cuộc chat của form bot: không
   được chọn nhầm, ô tìm phải dễ dùng). Bỏ kiểu hộp thả xuống
   luôn hiện sẵn dòng đầu cạnh nút Thêm: nhìn như đã chọn rồi, bấm Thêm là thêm nhầm. Thay bằng nút "+ Thêm ..." mở ô
-  tìm (chữ 16px, có icon kính lúp, nút X đóng, Esc đóng) và danh sách kết quả: mỗi dòng có chữ cái đầu, tên, một dòng
-  phụ (tài khoản khi có nhiều, lần nhắn gần nhất) và dấu cộng; chạm một lần là thêm rồi ô tìm tự đóng, dòng mới hiện ở
-  trên với viền màu nhấn. Ô tìm dùng `type="text"`, không `type="search"`: trình duyệt tự vẽ thêm một dấu X thứ hai.
-  Mẫu ở `chatbots.js`, `drawExcResults`.
+  tìm (chữ 16px, có icon kính lúp, nút X đóng, Esc đóng) và danh sách kết quả: mỗi dòng có chữ cái đầu, tên, dòng ID,
+  một dòng phụ (tài khoản khi có nhiều, lần nhắn gần nhất) và dấu cộng; chạm một lần là thêm rồi ô tìm tự đóng, dòng
+  mới hiện ở trên với viền màu nhấn. Ô tìm dùng `type="text"`, không `type="search"`: trình duyệt tự vẽ thêm một dấu X
+  thứ hai. Mẫu ở `chatbots.js`, `drawExcResults`.
+- **Chọn người hay nhóm thì hiện ID dưới tên, và tìm được bằng ID** (09/12, ô chọn ngoại lệ và ô chọn người, nhóm của
+  form bot). Tên hiển thị trùng nhau được, ID thì không, nên ID nằm một dòng riêng ngay dưới tên, ở cả kết quả tìm lẫn
+  dòng đã chọn, và không bao giờ bị cắt (xuống dòng chứ không thành dấu ba chấm). Tên đã là ID thì không lặp lại.
+  Ô tìm ghi rõ "tên hoặc ID". Nhãn đọc màn hình của nút thêm, bỏ cũng kèm ID để hai người trùng tên không đọc
+  giống nhau.
 - **Thanh công cụ của trình sửa file (.md, .html, .txt), 30/11:** thanh cũ quá nhiều nút, trên điện thoại rất rối, nên
   rút gọn và dùng dropdown nhiều hơn. Cả hai
   khung sửa (mở từ cây file và bật lên từ link trong chat) dùng chung `dashboard/editor-bar.js`:

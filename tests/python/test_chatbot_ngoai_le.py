@@ -402,6 +402,34 @@ finally:
 check("a known group carries the account it lives on, for the Group tab of the picker",
       [(d["id"], d["loai"], d["tk"]) for d in dong] == [("6774746859990905024", "group", ACC)], dong)
 
+# ============================================================
+# 9. Search by id (2026-12-09), on the real inbox store: two people share a display name, the picker shows each
+#    id under the name, and typing an id (or part of it) finds that one chat. A group is found by its id the same way.
+# ============================================================
+SAME_A, SAME_B, GRP_ID = "5550001112223334441", "5550001112223334442", "5550009998887776661"
+for cid, ctype, sender in ((SAME_A, "private", SAME_A), (SAME_B, "private", SAME_B), (GRP_ID, "group", SAME_A)):
+    ev = {"channel": "zalo_personal", "account_id": "zp-search", "account_name": "Nick", "external_chat_id": cid,
+          "chat_type": ctype, "sender_type": "customer", "sender_id": sender, "sender_name": "Lan Anh",
+          "text": "chào"}
+    if ctype == "group":
+        ev["chat_title"] = "Nhóm quảng cáo"
+    check(f"(setup) inbox message {cid}", conversations.ghi_su_kien(ev).get("ok"))
+ZP = [{"id": "zp-search", "channel": "zalo_personal"}]
+
+
+def _found(q, kind="private"):
+    return sorted(d["id"] for d in chatbot_cuoc_chat.danh_sach(ZP, q, 80, chat_type=kind))
+
+
+check("by name both people named Lan Anh come back (the id under each name tells them apart)",
+      _found("Lan Anh") == sorted([SAME_A, SAME_B]), _found("Lan Anh"))
+check("CANARY by the full id only that person comes back", _found(SAME_A) == [SAME_A], _found(SAME_A))
+check("part of the id is enough", _found(SAME_A[-7:]) == [SAME_A] and _found(SAME_B[-9:]) == [SAME_B],
+      (_found(SAME_A[-7:]), _found(SAME_B[-9:])))
+check("a group is found by its id on the Group tab", _found(GRP_ID, "group") == [GRP_ID], _found(GRP_ID, "group"))
+check("a person's id never lists a group on the Person tab, nor the reverse",
+      GRP_ID not in _found(GRP_ID) and SAME_B not in _found(SAME_B, "group"))
+
 print()
 if _fails:
     print(f"{len(_fails)} FAIL")
