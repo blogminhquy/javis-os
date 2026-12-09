@@ -2443,8 +2443,10 @@ Return ONLY one line of JSON, no markdown:
             return await self.followup(id, text, brain=brain)
 
         @router.post("/kanban/task/acceptance")
-        async def kanban_acceptance(id: str = Form(...), decision: str = Form(""), brain: str = Form("brain")):
-            return await self.resolve_acceptance(id, decision, brain=brain)
+        async def kanban_acceptance(id: str = Form(...), decision: str = Form(""), brain: str = Form("brain"),
+                                    note: str = Form("")):
+            # `note` (fix only): one line on what to change, from the Needs you card of an assistant's Jobs tab.
+            return await self.resolve_acceptance(id, decision, brain=brain, note=note[:2000])
 
         @router.post("/kanban/task/verify")
         async def kanban_verify(id: str = Form(...), brain: str = Form("brain")):

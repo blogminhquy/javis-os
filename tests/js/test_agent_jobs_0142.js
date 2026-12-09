@@ -74,8 +74,9 @@ const nexts = [
 check("bước kế tiếp đọc bằng lời cho mọi mã server trả", nexts.every(([n, txt]) => AJ.nextText({ next: n }) === txt && !/ajobs\./.test(txt)),
   JSON.stringify(nexts.map(([n]) => AJ.nextText({ next: n }))));
 h = AJ.jobHtml(job({ bucket: "needs_you", reason: "Thiếu <b>", next: { code: "needs_you", reason: "Thiếu <b>" } }), {});
-check("Cần bạn: 'Chờ bạn: lý do' (escape), không lặp dòng lý do", h.includes("aj-next") && h.includes("Thiếu &lt;b&gt;")
-  && !h.includes("aj-reason"), h);
+// 2026-12-09: a Needs you card leads with what to do; the reason is its body (no "Waiting for you:" prefix, said once).
+check("Cần bạn: lý do là thân thẻ (escape), nói một lần, không còn tiền tố 'Chờ bạn:'", h.includes("aj-ask-q") && h.includes("Thiếu &lt;b&gt;")
+  && !h.includes("aj-reason") && !h.includes("aj-next") && h.split("Thiếu &lt;b&gt;").length === 2, h);
 h = ["coordinator", "worker", "helper", "verifier", "verifier_legacy", "assignee", "owner", "reviewer"]
   .map((r) => AJ.jobHtml(job({ roles: [r] }), {})).join("");
 // 17/11/2026 (owner): the assistant who leads a team is the deputy lead ("phó nhóm"), no longer "điều phối".
