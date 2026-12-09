@@ -125,6 +125,27 @@ check("Jobs tab: the failed check lands in Needs you with its ask", j and j["buc
       and j["ask"]["points"] == ["Đoán thứ tự chạm stop", "Thiếu nguồn"] and j["ask"]["task_id"] == tid, j)
 check("Jobs tab: jobs not waiting on the owner carry no ask", all(x.get("ask") is None for x in jobs if x["bucket"] != "needs_you"))
 
+# The Waiting card: a job queued behind another of the same assistant names that job; with AI self-running off it
+# offers to start this one.
+run_id = store.enqueue(root, "Tổng hợp lệnh tuần · Miêu Miêu", "x", capability="files", status="ready",
+                       idempotency_key=agent_jobs.assign_key("ak_1", "meo", "n2"))
+assert store.claim(run_id, "w2")
+store.set_orchestration(root, "auto")      # a new brain starts with it off
+wait_id = store.enqueue(root, "Ghi nhật ký lệnh mới · Miêu Miêu", "x", capability="files", status="ready",
+                        idempotency_key=agent_jobs.assign_key("ak_1", "meo", "n3"))
+jobs = agent_jobs._kanban_jobs("ak_1", "meo", root, None, _Board(store), None, None)
+w = next((x for x in jobs if x["id"] == f"kanban:{wait_id}"), None)
+check("Waiting: behind the assistant's running job, named", w and w["bucket"] == "waiting"
+      and w["next"] == {"code": "agent_busy", "title": "Tổng hợp lệnh tuần · Miêu Miêu"}, w and w["next"])
+check("Waiting with AI self-running on: no start offer", w and w["start"] is None, w)
+store.set_orchestration(root, "off")
+jobs = agent_jobs._kanban_jobs("ak_1", "meo", root, None, _Board(store), None, None)
+w = next((x for x in jobs if x["id"] == f"kanban:{wait_id}"), None)
+check("Waiting with AI self-running off: says so and offers to start this one",
+      w and w["next"] == {"code": "board_off"} and w["board_off"] and w["start"] == {"task_id": wait_id}, w)
+check("only queued jobs get the start offer", all(x["start"] is None for x in jobs if x["bucket"] != "waiting"))
+store.set_orchestration(root, "auto")
+
 app = FastAPI()
 app.include_router(feature.router)
 client = TestClient(app)

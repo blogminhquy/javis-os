@@ -113,6 +113,33 @@ check("việc nhóm không có nút riêng: lý do là thân thẻ, Mở là nú
 h = AJ.jobHtml(base({ updated_at: now - 20, ask: { kind: "permission", task_id: "k1" } }), UI);
 check("mới chờ chưa tới một phút: không ghi 'chờ vừa xong'", !h.includes("aj-ask-wait"), h);
 
+// ───────────── the Waiting card ─────────────
+const wait = (o) => base(Object.assign({ id: "kanban:w1", title: "Ghi nhật ký lệnh mới", bucket: "waiting", next: { code: "queued" },
+  reason: "", ask: undefined, cancel: { kind: "kanban", task_id: "w1" }, updated_at: now - 300 }, o));
+h = AJ.jobHtml(wait({}), UI);
+check("việc chờ: không nhãn vàng lặp tiêu đề khu, không chip Thực hiện, câu chờ không in đậm",
+  !h.includes("aj-state") && !h.includes(">" + T("ajobs.role.worker") + "<") && h.includes('class="aj-wait-why"')
+  && h.includes(T("ajobs.wait.queued")) && !h.includes("aj-next"), h);
+check("việc chờ: chân thẻ có vào hàng bao lâu, Mở rồi Huỷ việc; không hàng nút to", h.includes(T("ajobs.wait.since", { when: T("noti.ago_min", { count: 5 }) }))
+  && /aj-ask-more"><button type="button" class="ws-btn aj-open"[^]*data-aj-cancel="kanban:w1"/.test(h) && !h.includes("aj-ask-acts")
+  && !h.includes("aj-wait-stuck"), h);
+h = AJ.jobHtml(wait({ next: { code: "agent_busy", title: "Tổng hợp <lệnh> tuần" } }), UI);
+check("chờ việc khác của cộng sự: gọi tên việc đang chặn (escape)", h.includes(T("ajobs.wait.after", { title: "Tổng hợp &lt;lệnh&gt; tuần" }).replace(/"/g, "&quot;")), h);
+h = AJ.jobHtml(wait({ next: { code: "board_off" }, board_off: true, start: { task_id: "w1" } }), UI);
+check("AI tự vận hành tắt: thẻ chuyển vàng, nói việc không tự chạy, nút Bật là nút chính và nút Chạy riêng việc này",
+  h.includes("aj-wait-stuck") && h.includes(T("ajobs.board_off")) && /class="ws-btn primary aj-orch-on" data-aj-orch-on="kanban:w1"/.test(h)
+  && /data-aj-start="kanban:w1"/.test(h) && !h.includes(T("ajobs.wait.queued")), h);
+h = AJ.jobHtml(wait({ id: "goal:g1", source: "auto", next: null, resume: { goal_id: "g1", revision: 3 },
+  cancel: { kind: "goal", goal_id: "g1", revision: 3 } }), UI);
+check("mục tiêu Auto đang dừng: giữ nút Tiếp tục làm nút chính, nói cập nhật lúc nào (không phải vào hàng)",
+  /class="ws-btn primary aj-resume" data-aj-resume="goal:g1"/.test(h) && h.includes(T("ajobs.updated", { when: T("noti.ago_min", { count: 5 }) })), h);
+h = AJ.jobHtml(wait({ id: "team:t3", source: "team", source_label: "Ra mắt", roles: ["helper"], next: { code: "queue", n: 2, team: "Ra mắt" },
+  priority: { kind: "team", team_id: "tm1", task_id: "t3", on: false, version: 1 } }), UI);
+check("hàng của team: đứng thứ mấy, nút Ưu tiên, vai nhóm vẫn hiện", h.includes(T("ajobs.next.queue", { n: 2, team: "Ra mắt" }))
+  && /data-aj-prio="team:t3"/.test(h) && h.includes(T("ajobs.role.helper")), h);
+h = AJ.jobHtml(wait({ source: "schedule", id: "sched:r1", next: { code: "sched_next", at: now + 3600, now } }), UI);
+check("nhắc hẹn và vòng lặp giữ thẻ riêng của chúng", !/aj-wait[" -]/.test(h) && h.includes("aj-state-waiting"), h);
+
 // ───────────── helpers ─────────────
 check("cleanTitle: bỏ tên ở đầu và đuôi ' · tên', viết hoa chữ đầu", AJ.cleanTitle("Miêu Miêu review lệnh", "Miêu Miêu") === "Review lệnh"
   && AJ.cleanTitle("Viết bài · Miêu Miêu", "Miêu Miêu") === "Viết bài" && AJ.cleanTitle("Miêu Miêu", "Miêu Miêu") === "Miêu Miêu"
@@ -243,6 +270,20 @@ function ta(id, value) { return { dataset: { ajAskTa: id }, value, classList: { 
   p = posts()[0] || {};
   check("Thử lại: POST /kanban/task/retry", p.url === "/kanban/task/retry" && p.form.id === "s", JSON.stringify(p));
   check("AI tự vận hành tắt: báo việc chỉ nằm chờ trong hàng, không nói là đang chạy", m.state().ui.note.includes(T("ajobs.ask.ok_board_off")), m.state().ui.note);
+
+  // The Waiting card with AI self-running off: turn it on for the brain, or run this one job.
+  jobs.push(base({ id: "kanban:w", bucket: "waiting", ask: undefined, board_off: true, next: { code: "board_off" }, start: { task_id: "w" } }));
+  calls = [];
+  host.fire("click", btn({ ajOrchOn: "kanban:w" }));
+  await flush(); await flush();
+  p = posts()[0] || {};
+  check("Bật AI tự vận hành: đúng công tắc của trang Nhiệm vụ cho brain này", p.url === "/kanban/orchestration" && p.form.mode === "auto"
+    && p.form.brain === "brain-2" && m.state().ui.note === T("ajobs.wait.ok_on"), JSON.stringify(p.form));
+  calls = [];
+  host.fire("click", btn({ ajStart: "kanban:w" }));
+  await flush(); await flush();
+  p = posts()[0] || {};
+  check("Chạy riêng việc này: POST /kanban/run với mã việc", p.url === "/kanban/run" && p.form.id === "w", JSON.stringify(p.form));
 
   respond = (url, o) => (o.method === "POST" ? { ok: false, error: "Việc này không còn chờ câu trả lời" }
     : { ok: true, jobs, counts: {}, source_counts: {}, next: null });

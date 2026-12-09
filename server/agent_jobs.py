@@ -391,7 +391,9 @@ def _kanban_jobs(agent_key: str, slug: str, root: str, brain_keys: Any, tasks, s
         rows = tasks.list_tasks(root, include_archived=False, limit=KANBAN_LIMIT)
     # Mỗi trợ lý chạy MỘT việc giao trực tiếp một lúc (task_store.next_candidate): việc chờ sau một việc đang chạy của
     # cùng trợ lý thì nói rõ là đang chờ việc kia.
-    busy = bool(agent_key) and any(assigned_key(t) == agent_key and t.get("status") == "running" for t in rows)
+    running_mine = [t for t in rows if agent_key and assigned_key(t) == agent_key and t.get("status") == "running"]
+    busy = bool(running_mine)
+    busy_title = str(running_mine[0].get("title") or "") if running_mine else ""
     for task in rows:
         chat = str(task.get("chat_id") or "")
         sid = chat[4:] if chat.startswith("web:") else ""
@@ -416,7 +418,8 @@ def _kanban_jobs(agent_key: str, slug: str, root: str, brain_keys: Any, tasks, s
             if board_off:
                 nxt = {"code": "board_off"}
             elif info is not None and busy:
-                nxt = {"code": "agent_busy"}
+                # 2026-12-09: name the job it waits behind, so the card says what it waits for.
+                nxt = {"code": "agent_busy", "title": _excerpt(busy_title, 120)}
             else:
                 nxt = {"code": "queued"}
         elif bucket == "needs_you":
@@ -430,6 +433,8 @@ def _kanban_jobs(agent_key: str, slug: str, root: str, brain_keys: Any, tasks, s
             "link_token": (info or {}).get("link") or "", "progress": None, "my_steps": [],
             "result": _excerpt(task.get("result")) if st in ("done", "review") else "",
             "reason": reason, "next": nxt, "ask": ask,
+            # With AI self-running off a queued job never starts by itself: the card offers to run this one now.
+            "start": {"task_id": task["id"]} if board_off and bucket == "waiting" else None,
             "queue_pos": None, "board_off": bool(board_off and bucket == "waiting"), "cancelled": st == "cancelled",
             "updated_at": float(task.get("updated_at") or 0),
             "open": {"kind": "chat", "session_id": sid} if sid else {"kind": "work", "task_id": task["id"]},

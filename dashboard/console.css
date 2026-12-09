@@ -4836,6 +4836,22 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   .aj .aj-ask .aj-acts .ws-btn { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: 14px; }
 }
 @media (pointer: coarse) { .aj .aj-ask-more .ws-btn { min-height: 44px; } }
+/* Waiting card (2026-12-09): nothing is asked of the owner, so it stays calm: grey edge, no badge, one plain line on
+   what it waits for, a quiet footer. Only AI self-running switched off (the job never starts by itself) turns amber. */
+.aj-job.aj-wait { gap: 6px; padding: 12px; border-left-color: var(--text3); }
+.aj-job.aj-wait.aj-wait-stuck { border-left-color: var(--warn-ink); }
+.aj-wait .aj-title { font-size: 14px; line-height: 1.4; }
+.aj-wait-why { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--text2);
+  overflow-wrap: anywhere; }
+.aj-wait-why svg, .aj-wait-off svg { width: 15px; height: 15px; flex: none; margin-top: 2px; }
+.aj-wait-off { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--warn-ink);
+  background: var(--warn-wash); border: 1px solid var(--warn-line); border-radius: 10px; padding: 8px 10px; }
+.aj .aj-wait .ws-btn.primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
+@media (max-width: 860px) {
+  .aj-wait .aj-title { font-size: 16px; }
+  .aj-wait-why, .aj-wait-off { font-size: 15px; }
+  .aj .aj-wait .aj-acts .ws-btn { flex: 1 1 100%; justify-content: center; min-height: 44px; font-size: 14px; }
+}
 /* 0.195.0 team tags (owner, 17/10/2026: "làm dropdown giống bên cộng sự ... tái sử dụng"): the filter bar and the row-menu
    tag picker are the Partners page's own (tag-picker.js, .cs-proj-* and .ws-menu-it / .ws-tag-new). Only placing them
    here: the bar sits under the list title, the picker inside the team's row menu. */

@@ -310,6 +310,50 @@
       (row ? '<div class="aj-acts aj-ask-acts">' + row + "</div>" : "") + foot + "</li>";
   }
 
+  // ───────────── the Waiting card (2026-12-09) ─────────────
+  // It wore an amber "Waiting" badge under a "Waiting" heading, a bold "Waiting for a turn in the background queue" and
+  // two big buttons, Open and Cancel, though nothing was asked of the owner. It now stays calm (grey edge, no badge):
+  // the title, one plain line on what it waits for (the job it waits behind, by name), and a quiet footer with when
+  // it joined the queue, Open and Cancel. The one wait the owner must clear, AI self-running switched off, turns
+  // amber and offers to turn it on or run this job alone.
+  function waitWhy(j) {
+    var n = (j && j.next) || {};
+    if (n.code === "agent_busy" && n.title) return { icon: "hourglass", text: tw("ajobs.wait.after", { title: n.title }) };
+    if (n.code === "agent_busy") return { icon: "hourglass", text: tw("ajobs.next.agent_busy") };
+    if (n.code === "queued") return { icon: "clock", text: tw("ajobs.wait.queued") };
+    var t = nextText(j);
+    return t ? { icon: n.code === "queue" ? "list-ordered" : "clock", text: t } : null;
+  }
+
+  function waitHtml(j, ui, parts) {
+    ui = ui || {};
+    var id = esc(j.id), off = !!(j.board_off || (j.next && j.next.code === "board_off"));
+    var dis = ui.busy && (ui.busy[j.id] || ui.busy.orch) ? " disabled" : "";
+    var why = off ? null : waitWhy(j);
+    var body = off ? '<div class="aj-wait-off">' + ic("power") + "<span>" + esc(tw("ajobs.board_off")) + "</span></div>"
+      : why ? '<div class="aj-wait-why">' + ic(why.icon) + "<span>" + esc(why.text) + "</span></div>" : "";
+    var acts = (off ? '<button type="button" class="ws-btn primary aj-orch-on" data-aj-orch-on="' + id + '"' + dis + ">" + ic("power") +
+        esc(tw("ajobs.wait.turn_on")) + "</button>" : "") +
+      (off && j.start ? '<button type="button" class="ws-btn aj-start" data-aj-start="' + id + '"' + dis + ">" + ic("play") +
+        esc(tw("ajobs.wait.run_one")) + "</button>" : "");
+    // A paused Auto goal keeps its Resume (main button) and Change engine; a team queue keeps Priority.
+    var own = parts.fix + parts.resume + parts.prio;
+    if (own && !acts) own = own.replace('class="ws-btn ', 'class="ws-btn primary ');
+    acts += own;
+    // A Kanban or team job sits in a queue: "queued 5 min ago". Anything else says when it last changed.
+    var queued = j.source === "chat" || j.source === "team";
+    var ago = relTime(j.updated_at, ui.now);
+    var since = !ago ? "" : !queued ? tw("ajobs.updated", { when: ago })
+      : ago === tw("noti.ago_now") ? tw("ajobs.wait.since_now") : tw("ajobs.wait.since", { when: ago });
+    var info = parts.lines.concat(since ? [since] : []);
+    var foot = '<div class="aj-ask-foot"><span class="aj-src">' + ic(SOURCE_ICON[j.source] || "circle") + esc(sourceText(j)) + "</span>" +
+      (parts.roles || "") + (info.length ? '<span class="aj-ask-line">' + esc(info.join(" · ")) + "</span>" : "") +
+      (parts.open || parts.cancel ? '<span class="aj-ask-more">' + parts.open + parts.cancel + "</span>" : "") + "</div>";
+    return '<li class="aj-job aj-waiting aj-wait' + (off ? " aj-wait-stuck" : "") + '" data-aj-id="' + id + '">' +
+      '<div class="aj-title" title="' + esc(parts.title) + '">' + esc(cleanTitle(parts.title, ui.name)) + "</div>" +
+      body + parts.link + (acts ? '<div class="aj-acts aj-ask-acts">' + acts + "</div>" : "") + foot + "</li>";
+  }
+
   function jobHtml(j, ui) {
     ui = ui || {};
     var roles = (j.roles || []).filter(function (r, i, a) { return a.indexOf(r) === i; }).map(function (r) {
@@ -362,9 +406,13 @@
       esc(tw(j.priority.on ? "ajobs.prio_on" : "ajobs.prio_off")) + "</button>" : "";
     var cancelBtn = j.cancel ? '<button type="button" class="ws-btn aj-cancel" data-aj-cancel="' + esc(j.id) + '"' + (busy ? " disabled" : "") + ">" +
       esc(tw(busy ? "ajobs.cancelling" : "ajobs.cancel")) + "</button>" : "";
+    // The plain "Doing" role says nothing on a card of the assistant's own tab; a team role (lead, helper) still does.
+    var askRoles = (j.roles || []).some(function (r) { return r !== "worker" && r !== "assignee" && r !== "owner"; }) ? roles : "";
+    if (j.bucket === "waiting" && j.source !== "schedule" && j.source !== "workflow") {
+      return waitHtml(j, ui, { title: title, lines: askLines.filter(function (x) { return x !== tw("ajobs.board_off"); }), link: link,
+        roles: askRoles, fix: fixBtn, resume: resumeBtn, open: openBtn, prio: prioBtn, cancel: cancelBtn });
+    }
     if (j.bucket === "needs_you") {
-      // The plain "Doing" role says nothing on a card of the assistant's own tab; a team role (lead, helper) still does.
-      var askRoles = (j.roles || []).some(function (r) { return r !== "worker" && r !== "assignee" && r !== "owner"; }) ? roles : "";
       return askHtml(j, ui, { title: title, lines: askLines, why: why, link: link, roles: askRoles, fix: fixBtn, resume: resumeBtn,
         open: openBtn, prio: prioBtn, cancel: cancelBtn });
     }
@@ -794,6 +842,26 @@
         changed(); load(true);
       }, function () { delete st.ui.busy[j.id]; st.ui.askErr[j.id] = tw("ajobs.net_err"); draw(); });
     }
+    // AI self-running off: turn it on for the brain (the Tasks page's own switch), or run this one job now.
+    function turnOn() {
+      st.ui.busy.orch = true; draw();
+      postForm("/kanban/orchestration", { mode: "auto", brain: opts.brain() }).then(function (res) {
+        delete st.ui.busy.orch;
+        st.ui.note = res.ok ? tw("ajobs.wait.ok_on") : tw("ajobs.action_err", { e: (res.j && res.j.error) || "" });
+        changed(); load(true);
+      }, function () { delete st.ui.busy.orch; st.ui.note = tw("ajobs.net_err"); draw(); });
+    }
+    function startJob(j) {
+      var id = j.start && j.start.task_id;
+      if (!id || st.ui.busy[j.id]) return;
+      st.ui.busy[j.id] = true; draw();
+      postForm("/kanban/run", { id: id, brain: opts.brain() }).then(function (res) {
+        delete st.ui.busy[j.id];
+        st.ui.note = res.ok ? tw("ajobs.wait.ok_run", { title: cleanTitle(titleText(j), opts.name) })
+          : tw("ajobs.action_err", { e: (res.j && res.j.error) || "" });
+        changed(); load(true);
+      }, function () { delete st.ui.busy[j.id]; st.ui.note = tw("ajobs.net_err"); draw(); });
+    }
     function onKey(e) {
       var t = e.target;
       if (!t || !t.classList || !t.classList.contains("aj-ask-ta")) return;
@@ -930,6 +998,8 @@
         }
         return;
       }
+      if (d.ajOrchOn) { if (!st.ui.busy.orch) turnOn(); return; }
+      if (d.ajStart) { var js = byId(d.ajStart); if (js) startJob(js); return; }
       var ja = byId(d.ajAskSend || d.ajAskAccept || d.ajAskApprove || d.ajAskGrant || d.ajAskRetry || d.ajAskBox || d.ajAskClose || "");
       if (ja) {
         if (d.ajAskBox) {
@@ -1010,7 +1080,7 @@
       .then(function (j) { return j && j.ok ? (j.counts || {}) : null; }, function () { return null; });
   }
 
-  var api = { html: html, liveHtml: liveHtml, jobHtml: jobHtml, askHtml: askHtml, askKind: askKind, cleanTitle: cleanTitle,
+  var api = { html: html, liveHtml: liveHtml, jobHtml: jobHtml, askHtml: askHtml, askKind: askKind, waitHtml: waitHtml, cleanTitle: cleanTitle,
     shortPaths: shortPaths, waitText: waitText, toolbarHtml: toolbarHtml, assignHtml: assignHtml,
     confirmHtml: confirmHtml, titleText: titleText, outcomeText: outcomeText, resultText: resultText, badgeHtml: badgeHtml, archiveHtml: archiveHtml, doneHtml: doneHtml, whenText: whenText, repeatText: repeatText, statusOf: statusOf, statusText: statusText, nextText: nextText, reasonText: reasonText, relTime: relTime, mount: mount, loadCounts: loadCounts,
     RELOAD_MS: RELOAD_MS, setStrings: function (o) { STR = o || {}; } };
