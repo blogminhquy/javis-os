@@ -217,6 +217,10 @@ async def describe_images(paths: List[str], question: str = "", vault_root: Opti
     if len(paths) > MAX_IMAGES:
         return {"ok": False, "error": localefmt.chu(f"Xem tối đa {MAX_IMAGES} ảnh một lượt (đang gửi {len(paths)}).",
                                                 f"At most {MAX_IMAGES} images per look (sending {len(paths)}).")}
+    import plan_ban
+    stop = plan_ban.refusal("openai-oauth")
+    if stop:
+        return {"ok": False, "error": stop}   # 2026-12-09: the card is paused after a lock; account 1 is not asked
     creds = openai_oauth.valid_creds()
     if not creds or not creds.get("access_token"):
         return {"ok": False, "error": not_connected_reason()}
@@ -242,9 +246,11 @@ async def describe_images(paths: List[str], question: str = "", vault_root: Opti
         if (parts or final) or not image_gen.model_rejected(status, err):
             break
     if status not in (0, -1) and not (parts or final):
+        plan_ban.note_error("openai-oauth", err)   # the provider's refusal of account 1, never the model's words
         return {"ok": False, "error": err}
     text = ("".join(parts) or final).strip()
     if err and not text:
+        plan_ban.note_error("openai-oauth", err)
         return {"ok": False, "error": f"ChatGPT: {err}"}
     if not text:
         return {"ok": False, "error": localefmt.chu("ChatGPT không trả lời gì về ảnh này.", "ChatGPT said nothing about this image.")}

@@ -401,8 +401,13 @@ async def chatgpt_nghe(data, ten_file, access_token, account_id="", ngon_ngu=Non
     `hotwords` is accepted for the common signature but not sent: the endpoint takes no prompt. The assistant's name
     is still fixed afterwards by nghe_sua.sua, like every other ear."""
     import os
+    import plan_ban
     if not access_token:
         return {"ok": False, "ly_do": "thieu_key", "noi_voi_javis": loi_thanh_dong("thieu_key")}
+    stop = plan_ban.refusal("openai-oauth")
+    if stop:
+        # 2026-12-09: the card is paused after a lock; the next ear hears this sentence instead.
+        return {"ok": False, "ly_do": "loi", "noi_voi_javis": loi_thanh_dong("loi", stop[:200])}
     if not data:
         return {"ok": False, "ly_do": "rong", "noi_voi_javis": loi_thanh_dong("loi", "file rỗng")}
     if len(data) > MAX_STT_MB * 1024 * 1024:
@@ -434,6 +439,7 @@ async def chatgpt_nghe(data, ten_file, access_token, account_id="", ngon_ngu=Non
             ly = ((err.get("message") if isinstance(err, dict) else err)
                   or (d.get("detail") if isinstance(d, dict) else "") or f"chatgpt HTTP {r.status_code}")
             print(f"[stt chatgpt] {ly}", file=sys.stderr)
+            plan_ban.note_error("openai-oauth", str(ly))   # callers pass account 1's token (openai_oauth.valid_creds)
             return {"ok": False, "ly_do": "loi", "noi_voi_javis": loi_thanh_dong("loi", str(ly)[:200])}
         text = loc_ao_giac(d.get("text") if isinstance(d, dict) else "")
         if not text:

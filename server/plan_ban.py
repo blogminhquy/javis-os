@@ -19,6 +19,12 @@ customer can pause the owner's card by making a bot repeat the sentence. A quota
 it. While a card is paused, a caller that runs it anyway gets the LOCKED account (plan_accounts.fallback), which the
 provider refuses again, never a healthy one. The app is imported lazily (config, inbox, plan_accounts), so the
 detector can be tested alone.
+
+Paths that call a plan's HTTP door themselves (ChatGPT: the Responses calls of bots, the owner's text-only turns and
+image look-ups in engine via bot_oauth_rotation, dictation in stt, image vision, image generation, ChatGPT Live) use
+the same breaker since 2026-12-09: a lock they meet trips it (`note_error`), and while the card is paused they refuse
+here with `refusal` instead of calling the account, so a voice call or a dictated sentence never reaches a healthy
+account of a paused card either.
 """
 from __future__ import annotations
 
@@ -115,6 +121,12 @@ def trip(provider: str, account: str, text, now: float = None, tell: bool = True
     prov, acc = str(provider or ""), str(account or "") or "main"
     if not prov:
         return False
+    if _switched_off(prov, acc):
+        # The owner already turned this account off (the step the notice asks for after a lock), so it no longer runs
+        # the card. Paths that always use account 1's token (dictation, image vision, text-only turns) still meet its
+        # lock; recording it again would pause the healthy accounts the owner kept on, silently (the notice is
+        # deduplicated). Same rule as `forget`.
+        return False
     try:
         d = {k: dict(v) for k, v in _load().items() if isinstance(v, dict)}
         first = not d.get(prov)
@@ -130,6 +142,42 @@ def trip(provider: str, account: str, text, now: float = None, tell: bool = True
     except Exception as e:  # noqa: BLE001
         print(f"[plan ban] trip {prov}: {type(e).__name__}: {e}", file=sys.stderr)
         return False
+
+
+def _switched_off(provider: str, account: str) -> bool:
+    """Whether the owner turned this account of the card off on the Models page while another account of the card stays
+    on (the card then runs without it). False when unknown, and when no other account is on: a card left with only a
+    switched-off account still runs on it (plan_accounts.current), so its lock must still pause the card and be told."""
+    try:
+        import config as cfgmod
+        import plan_accounts
+        lst = plan_accounts.accounts(cfgmod.read_settings().get("model") or {}, provider)
+        return any(a["id"] == account and not a["enabled"] for a in lst) and any(
+            a["enabled"] for a in lst if a["id"] != account)
+    except Exception:  # noqa: BLE001 - unknown is "on": a lock is still recorded
+        return False
+
+
+def note_error(provider: str, text, account: str = "main") -> bool:
+    """An engine's own error on a path that calls the plan directly: trip the breaker when it is the provider's lock.
+    True when this paused the card. Never pass it an answer (see the module note)."""
+    return trip(provider, account, text) if is_ban_error(text) else False
+
+
+def refusal(provider: str) -> str:
+    """The error a path that calls the plan directly gives instead of calling it while the card is paused; "" when the
+    card runs. Worded so it matches neither the lock sentence nor a lost sign-in (it must not trip or mark anything)."""
+    if not paused(provider):
+        return ""
+    name = _NAMES.get(provider, provider)
+    try:
+        import localefmt
+        return localefmt.chu(
+            f"{name} đang tạm ngắt vì nhà cung cấp đã khoá một tài khoản của thẻ. Xem thông báo ở chuông để mở lại.",
+            f"{name} is paused because its provider locked one of the card's accounts. See the notice in the bell "
+            "to reopen it.")
+    except Exception:  # noqa: BLE001 - the plain English line
+        return f"{name} is paused because its provider locked one of the card's accounts."
 
 
 def forget(provider: str, account_ids) -> bool:

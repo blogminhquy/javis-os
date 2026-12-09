@@ -4303,7 +4303,8 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
 .cb-gio-truc label { flex: 1; min-width: 0; }
 /* Per-chat exceptions (rebuilt 2026-11-28): saved rows on top (only the X removes), then "Add a chat" opening a search
    with a result list where one tap on a row adds it. Read and tapped on a phone: 16px text, 44px targets. */
-.cb-nl-list { display: grid; gap: 8px; margin-bottom: 10px; }
+.cb-nl-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 10px; }
+/* minmax(0, 1fr): a long name in a saved row ends in an ellipsis instead of widening the form past a phone screen. */
 .cb-nl-row { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); padding: 10px 12px; }
 .cb-nl-row.is-new { border-color: var(--accent); background: var(--info-wash); }
 .cb-nl-top { display: flex; align-items: center; gap: 10px; }
@@ -4311,6 +4312,9 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
 .cb-nl-name { font-size: 16px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; }
 .cb-nl-who small { font-size: 13px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The chat's id under its name (2026-12-09): never cut, so two people with the same display name can be told apart.
+   13px keeps a 19-digit Zalo id on one line in a 390px phone row; a narrower screen wraps it rather than cut it. */
+.cb-nl-who .cb-nl-id { font-size: 13px; color: var(--text2); white-space: normal; overflow-wrap: anywhere; }
 .cb-nl-x, .cb-nl-close { flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 44px; height: 44px; margin: -6px -8px -6px 0; border: 0; border-radius: 50%; background: none;
   color: var(--text3); cursor: pointer; }
@@ -4410,7 +4414,13 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
   cursor: pointer; }
 .cb-pk-li:first-child { border-top: 0; }
 .cb-pk-li:hover { background: var(--surface-3); }
+.cb-pk-who { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .cb-pk-n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cb-pk-id { font-size: 13px; color: var(--text2); overflow-wrap: anywhere; }
+/* On a phone the "waiting for you" badge wraps onto two short lines, leaving the id room to stay on one line. */
+@media (max-width: 420px) {
+  .cb-pk-li .cb-bd { white-space: normal; max-width: 72px; text-align: center; line-height: 1.3; }
+}
 .cb-pk-li small { color: var(--text3); font-size: 12px; flex: none; }
 .cb-bd { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--warn-wash);
   color: var(--warn-ink); border: 1px solid var(--warn-line); flex: none; }

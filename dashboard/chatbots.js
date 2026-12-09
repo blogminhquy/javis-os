@@ -813,6 +813,12 @@
     return s;
   }
 
+  // "ID 5550001112223334441" as escaped HTML, with a no-break space so the label never sits alone on a line above
+  // its number (2026-12-09).
+  function idText(id) {
+    return esc(window.t("cb.nl_id", { id: id })).replace(/ /g, "&nbsp;");
+  }
+
   function gioNgan(ts) {
     if (!ts) return "";
     try {
@@ -1379,8 +1385,13 @@
         return;
       }
       body.innerHTML = ds.map(function (c) {
+        var name = c.ten || c.id;
+        // The id under the name (2026-12-09), as in the exception search: same-name people stay apart, and the
+        // search box finds a chat by its id.
         return '<label class="cb-pk-li"><input type="checkbox" data-id="' + esc(c.id) + '"' +
-          (chon[pkTab][c.id] ? " checked" : "") + '><span class="cb-pk-n">' + esc(c.ten || c.id) + '</span>' +
+          (chon[pkTab][c.id] ? " checked" : "") + '><span class="cb-pk-who"><span class="cb-pk-n">' + esc(name) +
+          '</span>' + (String(name) !== String(c.id)
+            ? '<span class="cb-pk-id">' + idText(c.id) + '</span>' : '') + '</span>' +
           (c.cho ? '<span class="cb-bd">' + esc(window.t("cb2.pk_cho")) + '</span>'
                  : '<small>' + esc(gioNgan(c.luc)) + '</small>') + '</label>';
       }).join("");
@@ -1443,6 +1454,18 @@
       var a = tkDangChon().filter(function (x) { return x.id === aid; })[0];
       return a ? (a.ten || a.id) : aid;
     }
+    // 2026-12-09: the chat's id on its own line under the name. Two people can share a display name, the id never
+    // repeats, and the exception matches by id; the search box finds a chat by its id too. Nothing when the name
+    // already is the id.
+    function excIdLine(name, id) {
+      return id && String(id) !== String(name)
+        ? '<small class="cb-nl-id">' + idText(id) + '</small>' : '';
+    }
+    // The same name as plain text for a button's label: an aria-label replaces what the button shows, so without the
+    // id a screen reader would read two same-name rows alike. Escaped by the caller.
+    function excLabelName(name, id) {
+      return id && String(id) !== String(name) ? name + " (" + window.t("cb.nl_id", { id: id }) + ")" : name;
+    }
     // The saved exceptions. The row itself does nothing: only its X removes, so a stray tap never drops one.
     function drawExceptions() {
       var list = box.querySelector("#cbNlList");
@@ -1455,9 +1478,10 @@
         return '<div class="cb-nl-row' + (grp ? " is-group" : "") + (excKey(e) === excFlash ? " is-new" : "") +
           '" data-i="' + i + '">' +
           '<div class="cb-nl-top"><span class="cb-nl-who"><span class="cb-nl-name">' + esc(name) + '</span>' +
-            '<small>' + esc(sub) + '</small></span>' +
-            '<button type="button" class="cb-nl-x" title="' + esc(window.t("cb.nl_bo_ten", { name: name })) +
-              '" aria-label="' + esc(window.t("cb.nl_bo_ten", { name: name })) + '">' + ic("x") + '</button></div>' +
+            excIdLine(name, e.chat_id) + '<small>' + esc(sub) + '</small></span>' +
+            '<button type="button" class="cb-nl-x" title="' +
+              esc(window.t("cb.nl_bo_ten", { name: excLabelName(name, e.chat_id) })) + '" aria-label="' +
+              esc(window.t("cb.nl_bo_ten", { name: excLabelName(name, e.chat_id) })) + '">' + ic("x") + '</button></div>' +
           '<div class="cb-nl-ctl">' +
             '<label class="cb-nl-f"><span>' + esc(window.t("cb.nl_muc")) + '</span><select class="cb-nl-muc">' +
               muc.map(function (m) {
@@ -1505,11 +1529,11 @@
         var name = c.ten || c.id;
         var sub = [manyAccounts ? accountName(c.tk) : "", c.luc ? gioNgan(c.luc) : ""].filter(Boolean).join(" · ");
         return '<div role="listitem"><button type="button" class="cb-nl-hit" data-k="' + esc(chatKey(c)) +
-          '" aria-label="' + esc(window.t("cb.nl_add_ten", { name: name })) + '">' +
+          '" aria-label="' + esc(window.t("cb.nl_add_ten", { name: excLabelName(name, c.id) })) + '">' +
           // A group shows the group icon instead of an initial, so the two kinds never look alike.
           '<span class="cb-nl-av">' + (c.loai === "group" ? ic("users") : esc((name.trim()[0] || "?").toUpperCase())) +
           '</span>' +
-          '<span class="cb-nl-who"><span class="cb-nl-name">' + esc(name) + '</span>' +
+          '<span class="cb-nl-who"><span class="cb-nl-name">' + esc(name) + '</span>' + excIdLine(name, c.id) +
             (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span>' +
           '<span class="cb-nl-plus">' + ic("plus") + '</span></button></div>';
       }).join("");

@@ -335,7 +335,7 @@ def _codex_logged_in() -> bool:
 
 
 def realtime_available(cfg: dict) -> Tuple[bool, str]:
-    """ChatGPT Live dùng được chưa: (True, "") hoặc (False, "no_cli" | "no_login").
+    """ChatGPT Live dùng được chưa: (True, "") hoặc (False, "no_cli" | "no_login" | "locked").
 
     Không hỏi mạng: chỉ xem có Codex CLI và có đăng nhập ChatGPT (token Javis đã nối ở trang Models,
     hoặc phiên `codex login` sẵn trên máy). Codex quá cũ hay gói không cho realtime thì lỗi hiện ra
@@ -343,6 +343,11 @@ def realtime_available(cfg: dict) -> Tuple[bool, str]:
     """
     if not _find_cli():
         return False, _LAST_CLI_REASON or "no_cli"
+    import plan_ban
+    if plan_ban.paused("openai-oauth"):
+        # 2026-12-09: the ChatGPT card is paused after a lock. A call must not open on any account of it (Live picks
+        # the card's next account), so it takes the next path and the settings card says why.
+        return False, "locked"
     o = ((cfg or {}).get("model") or {}).get("openai_oauth") or {}
     if o.get("access_token") or o.get("refresh_token") or _codex_logged_in():
         return True, ""
