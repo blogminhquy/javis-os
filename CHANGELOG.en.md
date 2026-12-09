@@ -8,6 +8,17 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.708.2] - 2026-12-09
+### Fixed
+- Tapping a custom-menu button on WeChat now gets a bot reply, just like a typed message.
+- A background job that is still running after its 6-hour watch time can still be stopped, and the job list no longer says it is running once it has ended.
+- Personal Zalo: the bot now reads a shared location's coordinates and answers it, and greets a customer who opens a private chat with just a sticker instead of staying silent.
+- Javis on the Claude Code engine can now use the Claude in Chrome extension in owner chats, if "Enabled by default" is turned on in Claude Code's /chrome.
+- When the dashboard mic misses part of what you said, Javis now listens to the recording again or uses another speech engine, so you no longer have to repeat yourself.
+- Paths to Javis's own code (like /app/server/engine.py) now show as code with a note, instead of looking like Brain files that open a "not found" box.
+- In a Zalo group, when someone sends several photos at once and then calls the bot, the bot now sees all of them, not only the last one.
+- In a Zalo group, the bot can now read a PDF someone sent before it was called, even when another member calls it or Javis has restarted.
+
 ## [0.708.1] - 2026-12-09
 ### Fixed
 - **Reading photos posted in Zalo groups works again.** Zalo removed the group history read Javis relied on, so every group photo read failed with a 404 and only photos from the last two hours came back. Javis now runs javis-zalo 1.16.0, which reads group messages the way Zalo Web does. Nothing else to do after updating.
