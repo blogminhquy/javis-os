@@ -3876,7 +3876,7 @@
       return " · " + t("models.ord_keys", { ok: list.filter(acctReady).length, n: list.length });
     };
 
-    // ---- 0.353.0: several accounts on a plan card (ChatGPT, Grok, Claude Code). Account 1 is the login above. ----
+    // ---- Several accounts on a plan card (0.353.0). Account 1 is the login above. ----
     const planAccts = (p, ord) => {
       if (!ord || multiPlan.indexOf(p.id) < 0) return "";
       if (p.id === "anthropic-cli" && p.auth_mode === "api_key") return "";   // Claude on an API key: no plan accounts
@@ -3910,8 +3910,7 @@
       }).join("");
       // Adding an account happens in a pull-up sheet (bindOrderCards); the card lists the accounts once there are two.
       return n > 1 ? `<div class="ord-pacct" data-p="${esc(p.id)}">
-          <div class="prov-auth-title">${esc(t("models.pacct_h"))}${infoBtn()}</div>${infoBody(esc(t("models.pacct_note"))
-            + (p.id === "antigravity-cli" ? "<br><br>" + esc(t("models.agy_pacct_risk")) : ""))}
+          <div class="prov-auth-title">${esc(t("models.pacct_h"))}${infoBtn()}</div>${infoBody(esc(t(p.id === "antigravity-cli" ? "models.agy_pacct_note" : "models.pacct_note")))}
           <ol class="ord-accts">${rows}</ol>
         </div>` : "";
     };
@@ -4115,7 +4114,7 @@
           : (p.cli_found ? t("models.st_cli_no_login") : t("models.st_no_cli", { ten: "Antigravity CLI" }));
         return `${cardOpen(p, ord)}
           ${provHead(p, on, "MCP/skill", st, true, ord)}
-          ${infoBody(esc(t("models.agy_note")) + "<br><br>" + esc(t("models.agy_risk")))}
+          ${infoBody(esc(t("models.agy_note")))}
           ${cliSetup(p, "Antigravity CLI")}
           ${on || off ? "" : `<div class="prov-steps">
             <div><b>${esc(t("models.agy_login"))}</b> <code>${esc(dn.dang_nhap || "agy")}</code>${dn.ghi_chu || dn.cuu_ho ? infoBtn() : ""}</div>
@@ -5089,8 +5088,7 @@
       if (reId) planLogin(pid, box);
     };
     // An extra Google account for Antigravity (Linux only, plan_accounts). agy signs in on a keyboard screen, so the
-    // sheet copies a sign-in command made for this account and opens Javis's Terminal page (same user as Javis);
-    // the page then waits for the account's token file and adds the account.
+    // sheet copies this account's sign-in command for Javis's Terminal page, then waits for its token file.
     const agySheet = (btn, reId, reLabel) => {
       const pid = "antigravity-cli";
       closePop();
@@ -5098,7 +5096,7 @@
       sh.pop.setAttribute("role", "dialog");
       sh.body.innerHTML = `<div class="ord-addbox ord-sform" data-pacct-box="${pid}">
           <input class="js-input" data-f="label" placeholder="${esc(t("models.agy_acc_label_ph"))}" value="${esc(reLabel || "")}">
-          <div class="ord-offnote">${ic("triangle-alert")}<span>${esc(t("models.agy_acc_warn"))} ${esc(t("models.agy_acc_warn2"))}</span></div>
+          <div class="ord-offnote">${ic("triangle-alert")}<span>${esc(t("models.agy_acc_warn"))}</span></div>
           <div class="ord-mgrp ord-steps">
             <div class="ord-mi"><span class="ord-mic">${ic("terminal")}</span><span class="ord-mt">${esc(t("models.agy_step1"))}<span class="ord-ms">${esc(t("models.agy_step1_d"))}</span></span></div>
             <div class="ord-mi"><span class="ord-mic">${ic("log-in")}</span><span class="ord-mt">${esc(t("models.agy_step2"))}<span class="ord-ms">${esc(t("models.agy_step2_d"))}</span></span></div>
@@ -5130,7 +5128,6 @@
         try { await navigator.clipboard.writeText(r.terminal); copied = true; } catch (e) {}
         step.innerHTML = `<div>${esc(t(copied ? "models.agy_copied" : "models.agy_copy_this"))}</div><code class="ord-cmd">${esc(r.terminal)}</code>`;
         go.hidden = true;
-        // Wait for the account's token file for up to 15 minutes; the sheet stays open meanwhile.
         // Wait for the account's token file for up to 15 minutes, also while the owner is on the Terminal page.
         const job = { live: true };
         const han = Date.now() + 15 * 60 * 1000;
