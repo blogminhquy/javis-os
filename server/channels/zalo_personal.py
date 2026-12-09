@@ -824,11 +824,14 @@ class Transport:
 
     def _gather_photo(self, ev: dict, thread: str) -> None:
         """Issue #2072: with "Mọi tin" a plain group photo gets a turn of its own. Photos one person sends in a row
-        are gathered: the turn runs once they stop for PHOTO_GATHER_S, as "[N ảnh, không kèm lời nhắn]" with the last
-        photo. A text from that person meanwhile takes the photos with it (`_drop_photo_batch`)."""
+        are gathered: the turn runs once they stop for PHOTO_GATHER_S, as "[N ảnh, không kèm lời nhắn]" with every
+        photo (issue #2215). A text from that person meanwhile takes the photos with it (`_drop_photo_batch`)."""
         key = (thread, str(ev.get("sender_id") or ""))
-        b = self._photo_batch.setdefault(key, {"n": 0, "ev": None, "task": None})
+        b = self._photo_batch.setdefault(key, {"n": 0, "ev": None, "task": None, "photos": []})
         b["n"] += 1
+        if b["ev"] is not None:
+            md = b["ev"].get("metadata") or {}
+            b["photos"].append({"url": str(md.get("image_url") or ""), "msg": str(b["ev"].get("external_message_id") or "")})
         b["ev"] = ev
         if b["task"] is not None:
             b["task"].cancel()
@@ -845,7 +848,7 @@ class Transport:
         if not b or not b.get("ev"):
             return
         ev = dict(b["ev"])
-        ev["metadata"] = dict(ev.get("metadata") or {}, photo_batch=int(b["n"]))
+        ev["metadata"] = dict(ev.get("metadata") or {}, photo_batch=int(b["n"]), more_images=b.get("photos") or [])
         await self.xu_ly(ev)
 
     async def _tai_file(self, files: list, text: str, meta: dict, thread: str, chi_file: bool) -> tuple:
@@ -1071,6 +1074,8 @@ class Transport:
             meta["co_anh"] = True
             # 0.74.1: the photo's link, so the bot can actually look at it (see `chatbot_runtime.anh_cho_bot`).
             meta["image_url"] = str((ev.get("metadata") or {}).get("image_url") or "")
+            if md0.get("more_images"):
+                meta["more_images"] = list(md0["more_images"])      # the album's earlier photos (issue #2215)
             if not nhom:
                 zc.nho_anh_rieng(self.conn_id, thread, meta["image_url"])
         elif not vao_nhom and not is_reaction:

@@ -2498,6 +2498,7 @@ def gop_tin(evs: List[dict]) -> dict:
     cuoi = evs[-1]
     phan: List[str] = []
     co_anh, link = False, ""
+    photos: List[dict] = []
     video, video_msg = "", ""
     audios: List[str] = []
     files: List[dict] = []
@@ -2531,6 +2532,8 @@ def gop_tin(evs: List[dict]) -> dict:
         elif loai == "image":
             co_anh = True
             link = str((e.get("metadata") or {}).get("image_url") or "") or link
+            if (e.get("metadata") or {}).get("image_url"):
+                photos.append({"url": link, "msg": str(e.get("external_message_id") or "")})
             t = conversations.chu_thich_anh(e.get("text"))
         else:
             continue
@@ -2540,6 +2543,8 @@ def gop_tin(evs: List[dict]) -> dict:
           if k not in ("image_url", "attachment", "video_url", "audio_url")}
     if link:
         md["image_url"] = link
+        # Issue #2215: several photos in one merged turn (an album) are all shown, not only the last.
+        md["more_images"] = photos[:-1]
     if video:
         md["video_url"], md["video_msg"] = video, video_msg
     if audios:
