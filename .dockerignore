@@ -70,6 +70,10 @@ server/connector-home/
 server/connector-files/
 server/connector-cred/
 server/purge-trash/
+# Sign-in folders of extra plan accounts (Codex auth.json, Grok and Claude logins, a Google token file), and the
+# record of accounts their provider locked. Same entries as .gitignore.
+server/accounts/
+server/plan_bans.json*
 # Công cụ Javis tự cài ngầm lúc chạy (bản ghim của CLI Zalo javis-zalo, chạy thẳng bằng Node). Sinh ra lúc chạy, có node_modules nặng.
 server/tools/
 # Lựa chọn GỠ năng lực mặc định (connector lõi...). Dữ liệu người dùng, mỗi máy một kiểu.

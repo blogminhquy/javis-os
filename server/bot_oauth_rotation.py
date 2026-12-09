@@ -19,6 +19,7 @@ import localefmt
 import model_routing
 import openai_oauth
 import plan_accounts
+import plan_ban
 import turn_context
 
 PROVIDER = "openai-oauth"
@@ -104,6 +105,13 @@ async def stream(factory, access_token: str, account_id: str):
                     model_routing.mark_rest(PROVIDER, aid, seconds=sec)
                     print(f"[bot oauth routing] account {aid} quota exhausted; rotating", file=sys.stderr)
                     break
+                if not committed and typ == "error" and plan_ban.is_ban_error(ev.get("content")):
+                    # 2026-12-09: the provider LOCKED this account. Never try the next one: the card pauses
+                    # (plan_ban) and the owner is told; the error ends this turn as it is.
+                    plan_ban.trip(PROVIDER, aid, ev.get("content"))
+                    print(f"[bot oauth routing] account {aid} was locked by its provider; not rotating", file=sys.stderr)
+                    yield ev
+                    return
                 if not committed and _auth_failure(ev):
                     # Different credential, same model; do not retry the bad
                     # token three times. Never expose the access token.

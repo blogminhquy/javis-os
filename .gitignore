@@ -59,6 +59,11 @@ server/connector-home/
 server/connector-files/
 server/connector-cred/
 server/purge-trash/
+# Sign-in folders of extra plan accounts (plan_accounts.py): Codex auth.json, Grok and Claude logins, and the Google
+# token file of an extra Antigravity account. install.sh points JAVIS_STATE_DIR at server/, so they sit in the checkout.
+server/accounts/
+# Plan accounts their provider locked (plan_ban.py): runtime state of this machine.
+server/plan_bans.json*
 # Công cụ Javis tự cài ngầm lúc chạy (bản ghim của CLI Zalo javis-zalo, chạy thẳng bằng Node). Sinh ra lúc chạy, có node_modules nặng.
 server/tools/
 # cloudflared that Remote access downloads on first use (remote_tunnel.py, 0.242.0): a 40 MB binary per machine.
