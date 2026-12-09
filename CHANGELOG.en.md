@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.712.0] - 2026-12-09
+### Improved
+- **Needs you cards on an assistant's Jobs tab say what to do and let you do it on the card.** The first line names the decision (answer to carry on, keep the result or fix it, review, allow it to act) and how long it has waited. The body says who says what: the assistant's whole question (no longer cut off at the end of a long result) or each point the automatic check found. "Done so far" shows the work, so you can decide without opening the job.
+- **The right buttons on the card:** an answer box, Fix it (with an optional line on what to change), Keep as is, Approve, Ask for changes, Allow, Retry. Open and Cancel move to a quiet footer, Cancel last and red. The repeated "Needs you" label, the "Doing" role chip and the assistant's own name in the title are gone, and file paths read as file names. On a phone the text is 16px and the main button spans the card.
+- **Waiting cards say what they wait for and let you unblock them.** The yellow "Waiting" badge that repeated the section header is gone and the edge turns grey, since nothing is needed from you. The reason line names the job it waits behind ("Waiting for "..." to finish") or says it waits its turn, and the footer says how long it has queued. When AI self-driving is off the job would never start, so the card turns amber, says so, and offers "Turn on AI self-driving" and "Run just this one" on the card.
+
 ## [0.711.0] - 2026-12-09
 ### Added
 - **Webhooks run a tool directly.** Webhooks can now run a tool directly with the event's data, with no AI, so alerts go out in seconds without spending tokens or AI runs. A try button fills the arguments from sample data before you save.
