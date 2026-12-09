@@ -4417,6 +4417,10 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
 .cb-pk-who { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .cb-pk-n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cb-pk-id { font-size: 13px; color: var(--text2); overflow-wrap: anywhere; }
+/* On a phone the "waiting for you" badge wraps onto two short lines, leaving the id room to stay on one line. */
+@media (max-width: 420px) {
+  .cb-pk-li .cb-bd { white-space: normal; max-width: 72px; text-align: center; line-height: 1.3; }
+}
 .cb-pk-li small { color: var(--text3); font-size: 12px; flex: none; }
 .cb-bd { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--warn-wash);
   color: var(--warn-ink); border: 1px solid var(--warn-line); flex: none; }

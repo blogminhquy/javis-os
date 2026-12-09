@@ -117,6 +117,13 @@ check("the search boxes and the empty results say a name or an ID",
 check("the id is never cut (it wraps instead of ending in an ellipsis)",
   /\.cb-nl-who \.cb-nl-id \{[^}]*white-space: normal[^}]*overflow-wrap: anywhere/.test(CSS) &&
   /\.cb-pk-id \{[^}]*overflow-wrap: anywhere/.test(CSS));
+const LABEL = between(JS, "function excLabelName(", "function drawExceptions(");
+check("button labels carry the id too, so a screen reader tells same-name rows apart",
+  /String\(id\) !== String\(name\) \? name \+ " \(" \+ window\.t\("cb\.nl_id", \{ id: id \}\) \+ "\)" : name/.test(LABEL) &&
+  /window\.t\("cb\.nl_add_ten", \{ name: excLabelName\(name, c\.id\) \}\)/.test(JS) &&
+  (DRAW.match(/window\.t\("cb\.nl_bo_ten", \{ name: excLabelName\(name, e\.chat_id\) \}\)/g) || []).length === 2);
+check("on a phone the waiting badge of the people picker wraps, leaving the id its line",
+  /@media \(max-width: 420px\) \{\s*\.cb-pk-li \.cb-bd \{[^}]*white-space: normal/.test(CSS));
 check("a long name in a saved row never widens the form past a phone screen",
   /\.cb-nl-list \{[^}]*grid-template-columns: minmax\(0, 1fr\)/.test(CSS));
 
