@@ -6,6 +6,16 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.711.0] - 2026-12-09
+### Thêm mới
+- **Webhook chạy thẳng công cụ.** Webhook giờ có thêm lựa chọn Chạy thẳng công cụ: gọi ngay một công cụ với dữ liệu sự kiện, không qua AI nên nhanh, không tốn token và không tính vào lượt AI mỗi giờ. Có nút thử với dữ liệu mẫu trước khi lưu.
+- **Nút bấm trên Telegram.** Bản nháp hay câu hỏi Javis gửi qua Telegram, dù từ lịch, việc nền hay câu trả lời, giờ có nút bấm ngay dưới tin (ví dụ Đăng, Sửa, Bỏ), bấm một cái là Javis làm luôn, khỏi phải gõ lại.
+### Sửa lỗi
+- **Messenger không còn lỡ tin khách.** Javis giờ đối chiếu hộp thư Trang Facebook với Hộp thư của mình, báo đỏ khi có tin khách bị lỡ, và nút Sửa tự động đưa các tin đó vào Hộp thư mà bot không trả lời tin cũ.
+- **Messenger trả lời một lần cho cả loạt tin.** Khách gửi ảnh, tin thoại hay video rồi nhắn thêm vài dòng thì bot đợi nhận đủ rồi trả lời một lần, không còn tách ra hai câu.
+- **Bot chỉ báo chuyển tin lỗi khi lỗi thật.** Bot chỉ báo khách là chuyển tin không được khi việc gửi thật sự lỗi, và Hộp thư hiện ngay bot đã chuyển tin cho ai, được hay không.
+- **Báo "cần người" không còn phụ thuộc câu chữ.** Bot tự biết lúc nào cần người vào giúp và tự viết lời nhắn báo cho bạn, nên dù bạn đổi cách bot nói với khách, tab Bot bí và chuông "cần người" vẫn báo đúng.
+
 ## [0.710.0] - 2026-12-09
 ### Cải thiện
 - **Ô chọn ngoại lệ của chatbot hiện ID dưới tên.** Hai người trùng tên hiển thị giờ phân biệt được bằng ID, cả trong kết quả tìm lẫn ngoại lệ đã lưu.

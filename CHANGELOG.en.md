@@ -8,6 +8,16 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.711.0] - 2026-12-09
+### Added
+- **Webhooks run a tool directly.** Webhooks can now run a tool directly with the event's data, with no AI, so alerts go out in seconds without spending tokens or AI runs. A try button fills the arguments from sample data before you save.
+- **Tap buttons on Telegram.** Drafts and questions Javis sends to your Telegram from a schedule, a background job or a chat answer now come with tap buttons such as Post, Edit and Drop, and one tap does it.
+### Fixed
+- **Messenger no longer misses customer messages.** Javis now compares the Facebook Page inbox with its own, flags customer messages that never arrived, and Repair brings them into the inbox without the bot answering old messages.
+- **Messenger answers a burst once.** When a customer sends a photo, voice message or video and then a few more lines, the bot now waits for all of it and answers once instead of twice.
+- **A failed hand-off is reported only when it failed.** A bot now tells a customer a message could not be passed on only when the send really failed, and the inbox shows under each reply who the bot passed a message on to and whether it arrived.
+- **"Needs a human" no longer depends on wording.** The bot now decides by itself when a person must step in and writes the alert to you in its own words, so the Stuck tab and the "needs a human" bell keep working whatever wording your agent uses with customers.
+
 ## [0.710.0] - 2026-12-09
 ### Improved
 - **The chatbot exception picker shows the ID under each name.** Two people with the same display name can now be told apart by their ID, in the search results and in saved exceptions.
