@@ -63,6 +63,7 @@ import re
 import sys
 import time
 from collections import deque
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import httpx
@@ -131,9 +132,62 @@ STANDBY_FIELD = "standby"
 LATE_REPLY_S = 3600
 LATE_MAX_S = 7 * 86400        # an older `timestamp` is no real delivery time (a broken clock or value): judged fresh
 START_RETRY_S = (30, 60, 120, 300, 600)   # Meta unreachable at start: try again, never stay deaf until a restart
+# How far this server's clock is from Meta's (follow-up to issue #2172), read from the `Date` header of Graph answers.
+CLOCK_SAMPLES = 5             # the median of the latest answers: one slow answer does not move it
+CLOCK_FRESH_S = 900           # an older reading is taken again before a message is judged late
+CLOCK_WARN_S = 300            # the bot card asks the owner to turn on time sync past this
 
 # page_id -> MessengerBot currently running for it.
 _REGISTRY: dict = {}
+
+
+class MetaClock:
+    """This server's clock minus Meta's, measured from the `Date` header of the bot's own Graph answers. One for the
+    process: every Page shares this server's clock and Meta's. A Meta event's `timestamp` is on Meta's clock, so a
+    server clock an hour fast made every customer message look an hour late and the bot stopped answering. Readings
+    are timed with `time.monotonic`, which a clock being set does not move. Never raises."""
+
+    def __init__(self):
+        self.samples = deque(maxlen=CLOCK_SAMPLES)     # (monotonic time, offset in seconds)
+
+    def note(self, response, now=None) -> None:
+        """Record one Graph answer. One with no readable `Date` changes nothing."""
+        try:
+            meta = parsedate_to_datetime(str(response.headers.get("date") or "")).timestamp()
+            now = time.time() if now is None else float(now)
+            self.samples.append((time.monotonic(), now - meta))
+        except Exception:  # noqa: BLE001 - no header, a fake answer in a test, an unreadable date
+            pass
+
+    def offset(self) -> float:
+        """Seconds this server's clock runs ahead of Meta's (negative: behind), 0 before any reading."""
+        if not self.samples:
+            return 0.0
+        vals = sorted(v for _t, v in self.samples)
+        mid = len(vals) // 2
+        return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+
+    def fresh(self) -> bool:
+        return bool(self.samples) and time.monotonic() - self.samples[-1][0] < CLOCK_FRESH_S
+
+    def warning(self) -> str:
+        """The bot card's note when the server clock is off by more than CLOCK_WARN_S, else ""."""
+        off = self.offset()
+        if abs(off) <= CLOCK_WARN_S:
+            return ""
+        mins = round(abs(off) / 60)
+        vi_n, en_n = (f"{mins} phút", f"{mins} minutes") if mins < 120 else (f"{round(mins / 60)} tiếng",
+                                                                             f"{round(mins / 60)} hours")
+        return localefmt.chu(
+            f"Đồng hồ máy chủ đang {'nhanh' if off > 0 else 'chậm'} hơn giờ của Meta khoảng {vi_n}. Javis đã tự bù "
+            "để bot vẫn trả lời khách, nhưng giờ trong Hộp thư và lịch nhắc có thể lệch: hãy bật tự đồng bộ giờ "
+            "(NTP) trên máy chủ.",
+            f"The server clock is about {en_n} {'ahead of' if off > 0 else 'behind'} Meta's. Javis makes up for it "
+            "so the bot still answers customers, but times in the inbox and reminders may be off: turn on automatic "
+            "time sync (NTP) on the server.")
+
+
+META_CLOCK = MetaClock()
 
 
 class DeliveryWatch:
@@ -730,8 +784,10 @@ class MessengerBot(HangLuot):
 
     # ---- Customers' messages that never arrive (25/11/2026), see `DeliveryWatch` --------
     def _show_notes(self) -> None:
-        """The card's warning line (`loi_danh_tinh`): the webhook subscribe note, the delivery and standby warnings."""
-        self.loi_danh_tinh = " ".join(x for x in (self._subscribe_note, self.delivery_warning, self.standby_warning) if x)
+        """The card's warning line (`loi_danh_tinh`): the webhook subscribe note, the delivery, standby and clock
+        warnings."""
+        notes = (self._subscribe_note, self.delivery_warning, self.standby_warning, META_CLOCK.warning())
+        self.loi_danh_tinh = " ".join(x for x in notes if x)
 
     def _note_sent(self, psid) -> None:
         """The Page wrote to `psid` (an echo, a staff answer, a bot send). Starts the inbox check when it is due.
@@ -815,6 +871,7 @@ class MessengerBot(HangLuot):
                 r = await client.post(f"{GRAPH}/{path}", json=payload, params=self._params())
             except Exception as e:
                 return {"ok": False, "error": f"{type(e).__name__}: {e}", "net_error": True}
+            META_CLOCK.note(r)
             try:
                 d = r.json() or {}
             except Exception:
@@ -1049,6 +1106,7 @@ class MessengerBot(HangLuot):
             r = await client.get(f"{GRAPH}/{path}", params=self._read_params(params))
         except Exception as e:
             return {}, type(e).__name__
+        META_CLOCK.note(r)
         try:
             d = r.json() or {}
         except Exception:
@@ -1265,24 +1323,37 @@ class MessengerBot(HangLuot):
         with self.arriving(chat):
             await self._receive(ev, msg, mid, sender, chat, instagram, standby)
 
-    async def _receive(self, ev, msg, mid, sender, chat, instagram, standby=False):
-        """One accepted customer message: who sent it, its text (attachments downloaded or heard), then the turn."""
-        received_at = self.last_inbound = time.time()
+    async def _is_late(self, client, ev, received_at: float) -> bool:
+        """The webhook came LATE_REPLY_S after the customer wrote: Meta retrying after Javis was down. Only a dedicated
+        bot's customers: the owner's own channel still answers its owner late. The event's `timestamp` is on Meta's
+        clock, so the arrival time is moved onto it with `META_CLOCK` (a server clock an hour fast made every message
+        late). A late verdict on no recent reading takes one first: the clock may have been set since."""
+        if not self.account_id:
+            return False
         try:
             sent_at = float(ev.get("timestamp") or 0) / 1000
         except (TypeError, ValueError):
             sent_at = 0.0
-        # Only a dedicated bot's customers: the owner's own channel still answers its owner late.
-        late = bool(self.account_id) and LATE_REPLY_S < received_at - sent_at < LATE_MAX_S
+
+        def late() -> bool:
+            return LATE_REPLY_S < received_at - META_CLOCK.offset() - sent_at < LATE_MAX_S
+        if late() and not META_CLOCK.fresh():
+            await self._graph_read(client, self.page_id, {"fields": "id"})
+        return late()
+
+    async def _receive(self, ev, msg, mid, sender, chat, instagram, standby=False):
+        """One accepted customer message: who sent it, its text (attachments downloaded or heard), then the turn."""
+        received_at = self.last_inbound = time.time()
+        client = self._client or httpx.AsyncClient(timeout=httpx.Timeout(60.0))
+        self._client = client
+        late = await self._is_late(client, ev, received_at)
         if standby:
             if not self.account_id:
                 return      # the owner's own channel has no inbox to file it in
             self._note_standby(received_at)
         elif self.standby_warning and received_at - self.standby_at > DELIVERY_WINDOW_S:
             self.standby_warning = ""       # a day without a held chat: the routing was changed back
-            self._show_notes()
-        client = self._client or httpx.AsyncClient(timeout=httpx.Timeout(60.0))
-        self._client = client
+        self._show_notes()      # also follows the clock warning as readings come in
         name = await (self._name_of(client, sender, True) if instagram else self._name_of(client, sender))
         meta = {
             "platform": "messenger", "chat_id": chat, "chat_type": "private", "chat_title": "",
@@ -1855,6 +1926,7 @@ async def whoami(client, page_id, token, app_secret: str = "") -> dict:
         params["appsecret_proof"] = appsecret_proof(token, app_secret)
     try:
         r = await client.get(f"{GRAPH}/{page_id}", params=params)
+        META_CLOCK.note(r)
         d = r.json() or {}
     except Exception as e:
         return {"ok": False, "net": True,
