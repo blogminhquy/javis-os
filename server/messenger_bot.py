@@ -1222,6 +1222,13 @@ class MessengerBot(HangLuot):
         if instagram and not instagram_of(self.account_id).get("on"):
             return
         chat = (IG_PREFIX + sender) if instagram else sender
+        # Issue #2101: until the message is dispatched, a turn gathering this chat waits for it (its photo may still be
+        # downloading, its voice being heard), so a burst of messages gets one reply.
+        with self.arriving(chat):
+            await self._receive(ev, msg, mid, sender, chat, instagram)
+
+    async def _receive(self, ev, msg, mid, sender, chat, instagram):
+        """One accepted customer message: who sent it, its text (attachments downloaded or heard), then the turn."""
         received_at = self.last_inbound = time.time()
         client = self._client or httpx.AsyncClient(timeout=httpx.Timeout(60.0))
         self._client = client
