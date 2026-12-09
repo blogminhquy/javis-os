@@ -2620,6 +2620,7 @@
   "crender.opened_local": "Opened {name} on this computer",
   "crender.revealed_local": "Showed {name} in its folder",
   "crender.open_local_fail": "Could not open the file on this computer",
+  "crender.app_code": "Javis app code on the server. It is not a file in your Brain, so it does not open here.",
   "crender.open_note": "Open note: {ten}",
   "crender.mine_check": "Mark done",
   "crender.mine_uncheck": "Mark not done",

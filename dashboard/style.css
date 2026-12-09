@@ -3289,6 +3289,7 @@ a.jv-fcode { text-decoration: none; }
 a.jv-flocal:not(.jv-fcode) { cursor: pointer; }
 a.jv-fcode code { cursor: pointer; transition: color .12s; }
 a.jv-fcode:hover code { color: var(--accent); text-decoration: underline; }
+code.jv-appcode { cursor: help; }   /* Javis app code (/app/...): not a Brain file, the note sits in the tooltip */
 
 /* The artifact trong luong chat */
 .jv-art { display: flex; align-items: center; gap: 10px; margin: 8px 0; padding: 10px 12px;

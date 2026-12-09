@@ -2620,6 +2620,7 @@
   "crender.opened_local": "Đã mở {name} trên máy",
   "crender.revealed_local": "Đã mở thư mục chứa {name}",
   "crender.open_local_fail": "Không mở được file trên máy",
+  "crender.app_code": "Mã ứng dụng Javis trên máy chủ, không phải file trong Brain nên không mở ở đây.",
   "crender.open_note": "Mở note: {ten}",
   "crender.mine_check": "Đánh dấu xong",
   "crender.mine_uncheck": "Bỏ đánh dấu xong",
