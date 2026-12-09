@@ -404,10 +404,12 @@ def link_card_text(card: dict) -> str:
 # the bot never answers, so a customer asked to pin their address got no reply. javis-zalo hands over only the text it
 # flattened from Zalo's `content` (its title or description, else the short JSON) and `attachment` (href, title); an
 # older MCP may pass the raw `content` with its `params` JSON. Coordinates are looked for in all of them.
-_LAT_KEY = re.compile(r'\blat(?:itude)?\\*"?\s*[:=]\s*\\*"?(-?\d{1,2}(?:\.\d+)?)', re.I)
-_LNG_KEY = re.compile(r'\b(?:lng|lon|long|longitude)\\*"?\s*[:=]\s*\\*"?(-?\d{1,3}(?:\.\d+)?)', re.I)
-_COORD_PAIR = re.compile(r"(?:[?&](?:q|query|ll|daddr|center)=|@|^|[\s(\[:])"
-                         r"(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})")
+# A number must end where the value ends ((?![\d.])): a scaled 10776900 is refused, not cut to 10. A bare pair needs
+# 4+ decimals so a price in a place title ("Kho 12.500, 30.000d") is not read as coordinates; a map link may use fewer.
+_LAT_KEY = re.compile(r'\blat(?:itude)?\\*"?\s*[:=]\s*\\*"?(-?\d{1,2}(?:\.\d+)?)(?![\d.])', re.I)
+_LNG_KEY = re.compile(r'\b(?:lng|lon|long|longitude)\\*"?\s*[:=]\s*\\*"?(-?\d{1,3}(?:\.\d+)?)(?![\d.])', re.I)
+_COORD_PAIR = re.compile(r"(?:(?:[?&](?:q|query|ll|daddr|center)=|@)(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)"
+                         r"|(?:^|[\s(\[:])(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,}))(?![\d.])")
 
 
 def _coordinates(values: List[str]) -> Optional[tuple]:
@@ -415,7 +417,7 @@ def _coordinates(values: List[str]) -> Optional[tuple]:
         lat, lng = _LAT_KEY.search(v), _LNG_KEY.search(v)
         pair = (lat.group(1), lng.group(1)) if lat and lng else None
         m = None if pair else _COORD_PAIR.search(v)
-        pair = pair or ((m.group(1), m.group(2)) if m else None)
+        pair = pair or ((m.group(1) or m.group(3), m.group(2) or m.group(4)) if m else None)
         if pair:
             la, ln = float(pair[0]), float(pair[1])
             if abs(la) <= 90 and abs(ln) <= 180 and (la, ln) != (0, 0):
@@ -2031,6 +2033,18 @@ def mark_files_given(conn_id: str, thread: str, files: list) -> None:
     if len(_FILES_GIVEN) > 500:
         for k in list(_FILES_GIVEN)[:250]:
             _FILES_GIVEN.pop(k, None)
+
+
+# A call reaches back into the group's history for files only when it talks about one: an unrelated "@bot what time do
+# you open?" should not download other members' files into its turn (cost, a skewed answer, a planted file).
+_ASKS_FILE = re.compile(r"(?<!\w)(file|tệp|tep|tài liệu|tai lieu|pdf|docx?|word|excel|xlsx?|csv|pptx?|slide|"
+                        r"hợp đồng|hop dong|báo giá|bao gia|văn bản|van ban|đính kèm|dinh kem|attachment|document)(?!\w)",
+                        re.I)
+
+
+def asks_for_file(text: str) -> bool:
+    """True when a call's words point at a file or document (see `_ASKS_FILE`)."""
+    return bool(_ASKS_FILE.search(str(text or "")))
 
 
 def recent_group_files(conn_id: str, thread: str, message_id: str = "", now: Optional[float] = None) -> list:

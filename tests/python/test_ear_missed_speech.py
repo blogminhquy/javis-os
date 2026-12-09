@@ -117,13 +117,17 @@ try:
     res = hear(draft="", chatgpt=[ok(CUT)])
     check("no draft: nothing to compare, one call", res["ok"] and CALLS == ["chatgpt"], CALLS)
 
-    # 6. The offline Whisper is the last ear when installed.
+    # 6. The offline Whisper is the last ear when installed, and only when the browser has no draft to fall back on
+    # (its recognizer died): it can hold its global lock for minutes, long after the browser stops waiting.
     local_stt.installed = lambda: True
-    res = hear(chatgpt=[DOWN], local=[ok(FULL)])
-    check("ChatGPT down, offline Whisper installed: it hears the sentence",
+    res = hear(draft="", chatgpt=[DOWN], local=[ok(FULL)])
+    check("no draft, ChatGPT down, offline Whisper installed: it hears the sentence",
           res["ok"] and res["text"] == FULL and CALLS == ["chatgpt", "local"], (CALLS, res))
-    res = hear(fallbacks=["groq"], chatgpt=[ok(OTHER)], groq=[ok(OTHER)], local=[ok(FULL)])
+    res = hear(draft="", fallbacks=["groq"], chatgpt=[DOWN], groq=[DOWN], local=[ok(FULL)])
     check("offline Whisper comes after every network ear", CALLS == ["chatgpt", "groq", "local"] and res["ok"], CALLS)
+    res = hear(fallbacks=["groq"], chatgpt=[ok(OTHER)], groq=[ok(OTHER)], local=[ok(FULL)])
+    check("with a draft the offline Whisper is not asked: the draft is kept",
+          CALLS == ["chatgpt", "groq"] and not res["ok"], (CALLS, res))
     local_stt.installed = lambda: False
     res = hear(chatgpt=[DOWN])
     check("not installed: never asked", CALLS == ["chatgpt"] and not res["ok"], CALLS)

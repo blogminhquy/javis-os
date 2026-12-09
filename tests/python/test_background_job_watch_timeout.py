@@ -92,6 +92,19 @@ check("a group that is not ours is not stopped", T.huy(v["id"]) is None)
 check("that group keeps running", T.nhom_con_song(v["pgid"]))
 os.killpg(v["pgid"], 9)
 
+# ---- 3b. Without /proc (macOS) the fingerprint has no start time, so a reused pgid's leader would match: never stop ----
+v = adopt("chat:mac:1", "web:mac", "sleep 60")
+time_out(v)
+_real_members = T._thanh_vien
+T._thanh_vien = lambda pgid: [dict(m, start="") for m in _real_members(pgid)]   # what the ps fallback returns
+T._VIEC[v["id"]]["ids"] = T._member_ids(T._thanh_vien(v["pgid"]))
+try:
+    check("a pid-only fingerprint is not enough to stop", T.huy(v["id"]) is None and T.nhom_con_song(v["pgid"]))
+finally:
+    T._thanh_vien = _real_members
+os.killpg(v["pgid"], 9)
+wait_dead(v["pgid"])
+
 # ---- 4. A job unwatched before the fingerprint existed: never stopped blindly, never called gone while alive ----
 v = adopt("chat:old:1", "web:old", "sleep 60")
 time_out(v)

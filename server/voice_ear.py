@@ -238,7 +238,8 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
 
     ok=False thì trình duyệt giữ chữ của Web Speech, không mất lượt.
 
-    `fallbacks` (select_ear): the ears tried next, in order, then the offline Whisper when installed. An ear goes to the
+    `fallbacks` (select_ear): the ears tried next, in order, then the offline Whisper when installed and there is no
+    draft. An ear goes to the
     next one when it fails in a way another ear may fix (no login, the vendor down, a refused file), and since #2195
     also when its text disagrees with the browser's draft, or it heard nothing while the draft has words. An ear whose
     text is much shorter than the draft is asked once more first. Silence with no draft stays silence.
@@ -248,7 +249,11 @@ async def transcribe_upload(cfg: dict, data: bytes, filename: str = "voice.webm"
     draft = str(draft or "").strip()
     fname, wlang = filename or "voice.webm", whisper_lang(lang)
     names = [provider] + [f for f in (fallbacks or ()) if f != provider]
-    names += [f for f in _local_ear() if f not in names]
+    if not draft:
+        # The offline Whisper can run for minutes under one global lock, long after the browser stops waiting (45 s)
+        # and would have kept its draft anyway. So it only steps in when there is no draft to fall back on: the
+        # browser's recognizer died (#2195) and only the recording holds the sentence.
+        names += [f for f in _local_ear() if f not in names]
     res, retried, mismatch = {}, False, False
     for name in names:
         res = await _hear(cfg, name, data, fname, wlang, hotwords)

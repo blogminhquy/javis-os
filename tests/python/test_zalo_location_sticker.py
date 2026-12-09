@@ -79,6 +79,11 @@ check("no coordinates at all: still a text the bot sees", e and e["message_type"
 
 e = zc.chuan_hoa_tin(CONN, raw(5, type="chat.sticker", text='[chat.sticker: {"id":23037,"catId":10398,"type":7}]'),
                      NAMES)
+# Review of PR 2223: a number is read whole, and a price in a place title is not a coordinate pair.
+check("a scaled latitude is refused, not cut short",
+      zc._coordinates(['{"latitude":10776900,"longitude":106700900}']) is None)
+check("prices in a title are not coordinates", zc._coordinates(["Kho 12.500, 30.000d"]) is None)
+check("a map link with few decimals still works", zc._coordinates(["@10.77,106.70,15z"]) == (10.77, 106.7))
 check("a sticker is still a sticker event", e and e["message_type"] == "sticker", e)
 e = zc.chuan_hoa_tin(CONN, raw(6, type="text", text="Giao tới 10.5, 106.5 nha"), NAMES)
 check("an ordinary text with numbers is untouched", e and e["text"] == "Giao tới 10.5, 106.5 nha"

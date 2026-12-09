@@ -36,8 +36,10 @@ def default_on() -> bool:
 
 
 def add_to_options(eng, opts):
-    """Put `--chrome` into the built options when `eng.chrome` is set and the run is not gated. Returns `opts`."""
-    if not getattr(eng, "chrome", False) or getattr(eng, "allowed_tools", None) or not hasattr(opts, "extra_args"):
+    """Put `--chrome` into the built options when `eng.chrome` is set, the turn runs at full access and the run is
+    not gated. The browser tools are not hub tools, so a "suggest" or "auto" turn must not get them. Returns `opts`."""
+    if (not getattr(eng, "chrome", False) or getattr(eng, "allowed_tools", None) or not hasattr(opts, "extra_args")
+            or (getattr(eng, "javis_mode", None) or "full") != "full"):
         return opts
     opts.extra_args = {**(getattr(opts, "extra_args", None) or {}), "chrome": None}
     return opts

@@ -658,7 +658,8 @@ def _unwatched_state(v: dict) -> str:
     pgid = int(v.get("pgid") or 0)
     if not nhom_con_song(pgid):
         return "gone"
-    if not v.get("ids"):
+    if not any(not i.endswith(":") for i in v.get("ids") or ()):
+        # No start time (no /proc, as on macOS) means "pid:" only, and a reused pgid's own leader would match it.
         return "unknown"
     now_ids = _member_ids(_thanh_vien(pgid))
     if not set(v["ids"]) & set(now_ids):

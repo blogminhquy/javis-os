@@ -209,7 +209,7 @@ async def run():
           == [ATT["url"] + "?v=6"], DOWNLOADS)
     check("and the Agent reads its text", TURNS and "Bao gia hoa hong 50000" in TURNS[-1], TURNS[-1:])
     DOWNLOADS.clear()
-    FEED.append(msg("m8", "shop hoa ơi còn gì nữa không", uid="7003"))
+    FEED.append(msg("m8", "shop hoa ơi file đó còn gì nữa không", uid="7003"))
     await read_once()
     check("issue #2094: a file is read from the history once only", not DOWNLOADS, DOWNLOADS)
     FEED.append(file_msg("f9", attachment={"type": "share.file", "url": ATT["url"] + "?v=9", "description": "bao-gia.pdf"}))
@@ -219,6 +219,18 @@ async def run():
     await read_once()
     check("issue #2094: after a restart the sender's call still gets the file", [d["url"] for d in DOWNLOADS]
           == [ATT["url"] + "?v=9"], DOWNLOADS)
+    DOWNLOADS.clear()
+    # Review of PR 2223: a call that does not talk about a file does not pull other members' files into its turn.
+    FEED.append(file_msg("f13", uid="7002", attachment={"type": "share.file", "url": ATT["url"] + "?v=13",
+                                                        "description": "bao-gia.pdf"}))
+    await read_once()
+    FEED.append(msg("m14", "shop hoa ơi mấy giờ mở cửa", uid="7003"))
+    await read_once()
+    check("an unrelated call does not fetch files from the history", not DOWNLOADS, DOWNLOADS)
+    FEED.append(msg("m15", "shop hoa ơi xem file giúp em", uid="7003"))
+    await read_once()
+    check("a later call about the file still gets it", [d["url"] for d in DOWNLOADS] == [ATT["url"] + "?v=13"],
+          DOWNLOADS)
     DOWNLOADS.clear()
     FEED.append(file_msg("f11", uid="7002", attachment={"type": "share.file", "url": ATT["url"] + "?v=11",
                                                         "description": "bao-gia.pdf"},

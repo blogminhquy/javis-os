@@ -919,6 +919,7 @@ class Transport:
         Trong NHÓM bot KHÔNG bao giờ nói một câu cố định nào (như "em chưa được bật cho nhóm
         này" của Telegram): nick này là người thật, câu đó khai với cả nhóm rằng đây là máy.
         """
+        sticker_key = None
         import chatbot_tu_dong
         import conversations      # nhập trễ: conversations nạp sổ kênh lúc import, nhập ở đầu file là vòng import
         import zalo_personal_channel as zc
@@ -1008,7 +1009,7 @@ class Transport:
                     return
                 for k in [k for k, t in _STICKER_TURNS.items() if now - t >= STICKER_TURN_GAP]:
                     del _STICKER_TURNS[k]
-                _STICKER_TURNS[key] = now
+                sticker_key = key     # counted once the turn really reaches the bot, not before the gates below
                 text = "[The customer sent a sticker with no words]"
             elif not (co_anh and loai == "private" and (ev.get("metadata") or {}).get("image_url")):
                 return
@@ -1142,10 +1143,9 @@ class Transport:
             elif (duoc_goi and not files and nguoi and ev.get("sender_type") == "customer" and self.precheck_fn
                   and str(ev.get("account_id") or "") == self.conn_id):
                 files = (zc.quoted_file(self.conn_id, thread, md0) or zc.take_bare_files(self.conn_id, thread, nguoi)
-                         or zc.recent_group_files(self.conn_id, thread, str(ev.get("external_message_id") or "")))
-            if files and (duoc_goi or not chi_file or self._che_do_nhom(thread) == "always"):
-                # Issue #2094: what this turn reads is not fetched again from the group's history by a later call.
-                zc.mark_files_given(self.conn_id, thread, files)
+                         or (zc.asks_for_file(text)
+                             and zc.recent_group_files(self.conn_id, thread, str(ev.get("external_message_id") or "")))
+                         or [])
         try:
             if self.precheck_fn:
                 r = self.precheck_fn(text, meta)
@@ -1181,6 +1181,10 @@ class Transport:
                     text, da_tai, dung = await self._tai_file(files, text, meta, thread, chi_file)
                     if not dung:
                         return
+                    if nhom:
+                        # Issue #2094: once this turn has read them, a later call does not fetch them again from the
+                        # group's history. Marked only now, so a turn stopped earlier (precheck, takeover) uses none.
+                        zc.mark_files_given(self.conn_id, thread, files)
                 # Câu trả lời đã cũ (0.172.0, `zc.bo_do_gui`): lượt chat riêng này tới sau một lượt bị bỏ vì khách nhắn thêm.
                 cu = {}
                 if not nhom and md0.get("seq_cuoi") is not None:
@@ -1202,6 +1206,8 @@ class Transport:
                     go.start()
                 elif self.group_typing():
                     meta["_on_compose"] = lambda: go.start(0)
+                if sticker_key:
+                    _STICKER_TURNS[sticker_key] = time.time()
                 try:
                     try:
                         out = await self.answer_fn(text, meta, None)

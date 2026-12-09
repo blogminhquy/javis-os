@@ -86,6 +86,18 @@ check("a run nobody marked never passes --chrome",
 g = claude_cli.claude_engine(tag="loop:x", allowed_tools=["Read"])
 g.chrome = True
 check("a gated run never passes --chrome", "chrome" not in (getattr(g._options(), "extra_args", None) or {}))
+for mode in ("suggest", "auto"):
+    m = claude_cli.claude_engine(tag="chat")
+    m.chrome = True
+    m.javis_mode = mode
+    check(f"a {mode} turn never passes --chrome (browser tools are not hub tools)",
+          "chrome" not in (getattr(m._options(), "extra_args", None) or {}))
+    m._cleanup_tmp()
+f = claude_cli.claude_engine(tag="chat")
+f.chrome = True
+f.javis_mode = "full"
+check("a full-access turn passes --chrome", "chrome" in (getattr(f._options(), "extra_args", None) or {}))
+f._cleanup_tmp()
 t = claude_cli.claude_engine(tag="chat")
 t.chrome = True
 t.trial_profile = type("P", (), {"options": staticmethod(lambda eng: type("O", (), {"extra_args": {}})())})()
