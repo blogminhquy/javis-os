@@ -6,6 +6,19 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.709.0] - 2026-12-09
+### Thêm mới
+- **Cầu dao khi tài khoản gói bị khoá.** Nhà cung cấp báo đã khoá một tài khoản (ví dụ Google: "disabled in this account for violation of Terms of Service") thì Javis ngắt cả thẻ đó, không chạy tiếp bằng tài khoản kế của thẻ. Chat, chatbot, workflow, nhóm và việc nền chuyển sang thẻ kế trong Thứ tự dùng, chuông báo một lần kèm việc cần làm. Trước đây Javis coi đó là lỗi thường: chạy lại ngay việc đó bằng tài khoản Google kế, rồi 6 tiếng sau thử lại tài khoản đã bị khoá.
+- **Mở lại thẻ do bạn quyết.** Tắt hoặc Gỡ tài khoản bị khoá trong danh sách tài khoản của thẻ thì thẻ chạy lại bằng các tài khoản còn lại; chọn lại thẻ làm model chính cũng mở lại. Việc ngắt được nhớ qua lần khởi động lại. Tài khoản bị khoá hiện "Bị khoá, đã tạm ngắt thẻ".
+### Cải thiện
+- **Thẻ Antigravity nói rõ rủi ro bị khoá.** Nút (i) của thẻ và của danh sách tài khoản giải thích Google không hỗ trợ xoay vòng tài khoản trên gói cá nhân, mức phạt và cách kháng nghị. Bảng thêm tài khoản Google có thêm một dòng cảnh báo: đừng thêm tài khoản chính.
+- **Javis trả lời đúng khi được hỏi về Antigravity.** Hỏi về chạy nền hay nhiều tài khoản Google, Javis nói rõ rủi ro và khuyên dùng tài khoản phụ cộng API key cho chatbot khách.
+- **Cảnh báo nhiều tài khoản của ChatGPT và Grok hết nhắc claude.ai.** Dòng cảnh báo giờ bảo kháng nghị với chính nhà cung cấp gói.
+### Bảo mật
+- **Thư mục đăng nhập của tài khoản gói phụ chỉ chủ máy mở được.** Trên Linux và macOS, thư mục giữ token của các tài khoản ChatGPT, Grok, Claude và Google phụ được đặt quyền 700, kể cả thư mục tạo từ trước.
+- **Khách không làm ngắt được thẻ của bạn.** Javis chỉ tin câu báo khoá khi nó nằm trong lỗi của chính engine, không bao giờ trong câu trả lời, nên khách dụ chatbot nhắc lại câu đó cũng không ngắt được gì. AI bên ngoài nối qua Javis Gate cũng không mở lại được thẻ đang ngắt.
+- **Token của tài khoản gói phụ không lọt vào git.** Trên bản cài Linux, thư mục đăng nhập của các tài khoản ChatGPT, Grok, Claude và Google phụ nằm trong thư mục mã nguồn; nay git bỏ qua nó, nên một lệnh commit nhầm không mang token theo.
+
 ## [0.708.2] - 2026-12-09
 ### Sửa lỗi
 - Khách bấm nút menu trên WeChat giờ được bot trả lời như khi nhắn tin, không còn im lặng.
