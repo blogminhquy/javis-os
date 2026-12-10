@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.712.4] - 2026-12-10
+### Sửa lỗi
+- **Gõ trong "Bàn với Agent" trên điện thoại không còn mất con trỏ.** Lúc bàn phím bật, khung chỉ giữ tên agent, tin nhắn và ô nhập, nên ô nhập không bị cắt dưới bàn phím. Viết dài thì ô tự cuộn bên trong, dòng đang gõ luôn hiện.
+- **Danh sách tin bám theo tin mới nhất** khi bàn phím bật hoặc ô nhập cao thêm, không còn tụt mất tin cuối.
+- **Không còn đơ khi viết dài.** Trang không bị trượt lên để tìm con trỏ nữa, nên bấm nút trúng chỗ. Ô trả lời khách cũng được giới hạn chiều cao lúc bàn phím bật.
+
 ## [0.712.3] - 2026-12-10
 ### Sửa lỗi
 - **Cài gói trên Windows không còn báo FileNotFoundError.** Gói có thư mục lồng sâu (ví dụ skill nhiều tầng) từng vượt giới hạn 260 ký tự đường dẫn của Windows lúc soi gói. Thư mục tạm giờ ngắn hơn 48 ký tự, áp dụng cho cả cài gói lẫn cài plugin từ tệp zip.
