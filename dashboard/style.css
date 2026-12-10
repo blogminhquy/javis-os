@@ -3133,6 +3133,8 @@ textarea.sug-ghosted::placeholder { color: transparent; }
 .msg-javis .bubble .task-item { list-style: none; margin-left: -16px; }
 .msg-javis .bubble .task-item input { margin-right: 6px; vertical-align: middle; }
 .chat-img { max-width: min(100%, 440px); border-radius: 8px; display: block; margin: 6px 0; cursor: zoom-in; }
+/* A video file linked in chat plays in place (#2241): never wider than the bubble, a portrait one never taller than the screen. */
+.jv-video { display: block; max-width: min(100%, 440px); max-height: 70vh; border-radius: 8px; margin: 6px 0; background: #000; }
 /* Anh da bi don khoi vung cache (media_gc) hoac bi xoa tay. Vien dut de nhin ra ngay day la
    cho trong chu khong phai mot the anh that. */
 .chat-img-gone { display: inline-block; margin: 6px 0; padding: 10px 14px; border-radius: 8px;
