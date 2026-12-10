@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.712.4] - 2026-12-10
+### Fixed
+- **Typing in "Ask the agent" on a phone keeps the caret on screen.** With the keyboard up the panel keeps only the agent's name, the messages and the box, so the box is no longer clipped under the keyboard. A long text scrolls inside the box and the line being typed stays visible.
+- **The message list follows the newest message** when the keyboard comes up or the box grows, instead of losing the last message.
+- **No more freeze while writing long text.** The page no longer slides up looking for the caret, so taps land on their buttons. The customer reply box is capped the same way while the keyboard is up.
+
 ## [0.712.3] - 2026-12-10
 ### Fixed
 - **Installing a pack on Windows no longer fails with FileNotFoundError.** A pack with deeply nested folders (such as a multi-level skill) went past the Windows 260-character path limit during preview. The temporary folder is now 48 characters shorter, for both pack installs and plugin zip installs.
