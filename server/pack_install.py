@@ -261,6 +261,25 @@ def extract_checked(du_lieu: bytes, kho: Path, tam_zip: Path) -> dict:
     return {"ok": True, "root": goc}
 
 
+# Staging folders are named by the first 16 hex characters of the zip's sha256, not all 64.
+# Windows caps a path at 260 characters unless long paths are switched on, and a pack with a
+# deeply nested skill already came to about 262 under a 93-character data folder: the full sha
+# alone spent 48 of them and extraction failed with FileNotFoundError. 16 hex digits (64 bits)
+# still never collide in practice; staging_id and sha256 stay the full hash, so the consent check
+# in cai() and plugin_install.install() is unchanged.
+STAGING_NAME_LEN = 16
+
+
+def is_sha256(value: str) -> bool:
+    """A full lowercase sha256 hex digest, the only staging_id cai() accepts."""
+    return len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def staging_dir(root: Path, sha: str) -> Path:
+    """The wrapper folder a staged zip with this sha256 lives in, under `root`."""
+    return root / sha[:STAGING_NAME_LEN]
+
+
 def don_staging(ttl: int = STAGING_TTL, root: Path = None) -> int:
     """Dọn thứ đã soi mà không cài. Trả về số mục đã dọn.
 
@@ -292,17 +311,17 @@ def soi(du_lieu: bytes, ten_tep: str = "") -> dict:
     if qua:
         return qua
     sha = hashlib.sha256(du_lieu).hexdigest()
-    # Bố cục staging: STAGING/<sha>/<pid>/. Lớp <sha> là thư mục BỌC, còn <pid> mới là thư mục
+    # Bố cục staging: STAGING/<sha16>/<pid>/. Lớp <sha16> là thư mục BỌC, còn <pid> mới là thư mục
     # gói - `packs._nap_mot` lấy TÊN THƯ MỤC làm id, nên nó phải đúng bằng id trong manifest,
     # y hệt lúc đã cài thật. Thiếu lớp bọc thì tên thư mục thành `<sha>` và mọi gói đều bị báo
-    # "tên thư mục không hợp lệ làm id".
-    boc = STAGING / sha
+    # "tên thư mục không hợp lệ làm id". The wrapper takes a short sha prefix: see staging_dir().
+    boc = staging_dir(STAGING, sha)
     kho = boc / "_giai-nen"
     STAGING.mkdir(parents=True, exist_ok=True)
     if boc.is_dir():
         shutil.rmtree(boc, ignore_errors=True)
 
-    ra = extract_checked(du_lieu, kho, STAGING / f"{sha}.zip")
+    ra = extract_checked(du_lieu, kho, STAGING / f"{boc.name}.zip")
     if not ra.get("ok"):
         return ra
 
@@ -409,8 +428,8 @@ def cai(staging_id: str, consent_sha256: str, *, enable: bool = False,
         nguon: dict = None, brain_root: str = "") -> dict:
     """Đặt gói đã soi vào kho. Nguyên tử, hỏng ở bước nào cũng trả lại nguyên trạng."""
     sha = str(staging_id or "").strip()
-    boc = STAGING / sha
-    if not sha or not boc.is_dir() or STAGING.resolve() not in boc.resolve().parents:
+    boc = staging_dir(STAGING, sha)
+    if not is_sha256(sha) or not boc.is_dir() or STAGING.resolve() not in boc.resolve().parents:
         return {"ok": False, "stage": "commit", "error": localefmt.chu("bản soi đã hết hạn, hãy chọn lại tệp", "the preview has expired, please choose the file again")}
     if not consent_sha256 or consent_sha256 != sha:
         # Ràng buộc cốt lõi của luồng hai bước: cái đã hiện ra phải chính là cái được cài.
