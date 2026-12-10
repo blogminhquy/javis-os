@@ -69,9 +69,11 @@ check("có trần thời gian, không tải treo vô hạn", ct.TAI_TIMEOUT > 0)
 # Đặt sai chỗ này là connector đi tìm Google Chrome trên một container Debian rồi chết với câu
 # lỗi không ai đoán ra.
 md = ct.trinh_duyet_mac_dinh()
-check("giá trị mặc định là chrome hoặc chromium", md in ("chrome", "chromium"), md)
+check("giá trị mặc định là chrome, msedge hoặc chromium", md in ("chrome", "msedge", "chromium"), md)
 if he_thong:
-    check("máy có Chrome -> mặc định dùng chrome (khỏi tải gì)", md == "chrome")
+    _ten_he_thong = os.path.basename(he_thong).lower()
+    _ky_vong = "msedge" if "edge" in _ten_he_thong else ("chromium" if "chromium" in _ten_he_thong else "chrome")
+    check("máy có trình duyệt hệ thống -> chọn đúng kênh tương ứng (khỏi tải gì)", md == _ky_vong, (he_thong, md))
 else:
     check("máy không có gì -> mặc định chromium (bản Javis tải)", md == "chromium")
 env = ct.env_playwright()
