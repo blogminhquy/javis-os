@@ -222,6 +222,10 @@ def _base_parts(cli, opts) -> dict:
         # process would ever be reused (0.387.0). A sign-in or sign-out through Javis drops the Claude slots instead
         # (warm_pool.drop_kind in main's /claude/login* and /claude/logout).
         "strict_mcp": bool(getattr(opts, "strict_mcp_config", False)),
+        # #2252: CLI flags are read at start-up only, so turning Claude in Chrome on (`--chrome`) needs a new process.
+        # The prompt file's path changes every turn and is left out, like the prompt text.
+        "cli_flags": {k: v for k, v in (getattr(opts, "extra_args", None) or {}).items()
+                      if k != "append-system-prompt-file"},
     }
 
 
