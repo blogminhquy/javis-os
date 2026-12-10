@@ -945,6 +945,14 @@
       if (go) { e.preventDefault(); send(c, ta.value); }
     };
     ta.oninput = function () { s.typed = ta.value; growTyping(ta); if (s.busy) paintSend(c.id); };
+    // Typing on a phone (2026-12-10): with the keyboard up the panel keeps only the agent's name, the messages and this
+    // box (inbox-v5.css `.is-typing`). The flag leaves a moment after the focus does, so the rows that come back never
+    // move Send from under the finger that is tapping it.
+    ta.addEventListener("focus", function () { clearTimeout(box._typingOff); box.classList.add("is-typing"); });
+    ta.addEventListener("blur", function () {
+      clearTimeout(box._typingOff);
+      box._typingOff = setTimeout(function () { box.classList.remove("is-typing"); }, 300);
+    });
     // A picture pasted into the box joins the files, as in the main chat; pasted text stays plain text.
     ta.onpaste = function (e) {
       var items = (e.clipboardData && e.clipboardData.files) || [];
@@ -978,6 +986,20 @@
       };
     });
     var msgs = box.querySelector(".ag-msgs");
+    // The list follows the newest message when it gets shorter (2026-12-10): the keyboard coming up, the box growing a
+    // line. Read at the end means stay at the end; a list scrolled up to read stays where it is, and so does a reply
+    // card being edited (Issue 2049 below brings that card into view itself).
+    msgs._atEnd = true;
+    msgs.addEventListener("scroll", function () {
+      msgs._atEnd = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+    }, { passive: true });
+    if (window.ResizeObserver) {
+      new ResizeObserver(function () {
+        var a = document.activeElement;
+        if (!msgs._atEnd || (a && a.classList && a.classList.contains("ag-edit") && msgs.contains(a))) return;
+        msgs.scrollTop = msgs.scrollHeight;
+      }).observe(msgs);
+    }
     // Issue 2049: once the phone keyboard is up, bring the edited draft's buttons into view (Send, Copy).
     msgs.addEventListener("focusin", function (e) {
       var ed = e.target;

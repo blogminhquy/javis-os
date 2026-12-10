@@ -513,6 +513,24 @@
   body.kb-open .ht-info.ag-on:has(.ag-edit:focus) .ag-compose,
   body.kb-open .ht-info.ag-on:has(.ag-edit:focus) .ag-foot { display: none; }
   body.kb-open .ht-info.ag-on:has(.ag-edit:focus) .ag-head { padding-top: 6px; padding-bottom: 6px; }
+  /* Typing in the agent's box with the keyboard up (2026-12-10): the panel kept every row, so the box was pushed under
+     the keyboard and clipped, the caret sat in the clipped part, and iOS slid the whole page to find it (taps then land
+     beside their buttons). While the box has the focus (.is-typing, inbox-agent-chat.js) only the agent's name, the
+     messages and the box stay; the rest comes back when the keyboard goes down. */
+  body.kb-open .ht-info.ag-on:has(> .ag-pane.is-typing) > .ib-ih-tabs,
+  body.kb-open .ag-pane.is-typing .ag-ctx,
+  body.kb-open .ag-pane.is-typing .ag-chips,
+  body.kb-open .ag-pane.is-typing .ag-modes,
+  body.kb-open .ag-pane.is-typing .ag-foot,
+  body.kb-open .ag-pane.is-typing .ag-head small,
+  body.kb-open .ag-pane.is-typing .ag-head .ag-swap,
+  body.kb-open .ag-pane.is-typing .ag-head .ag-ws,
+  body.kb-open .ag-pane.is-typing .ag-head .info-i { display: none; }
+  body.kb-open .ag-pane.is-typing .ag-head { padding-top: 6px; padding-bottom: 6px; }
+  body.kb-open .ag-pane.is-typing .ag-compose { padding-bottom: 8px; }
+  /* Every reply box of the page (the agent's and the customer's) stays a few lines high above the keyboard and scrolls
+     inside itself, so the caret is always on screen: 200px did not fit the part of the screen left over. */
+  body.kb-open .ib-v5 .ib-cin textarea { max-height: max(72px, calc(var(--vv-h, 100dvh) * 0.28)); }
 }
 @media (prefers-reduced-motion: reduce) { .ag-dots i { animation: none; opacity: 0.7; } }
 
