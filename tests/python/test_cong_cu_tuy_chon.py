@@ -76,6 +76,25 @@ if he_thong:
     check("máy có trình duyệt hệ thống -> chọn đúng kênh tương ứng (khỏi tải gì)", md == _ky_vong, (he_thong, md))
 else:
     check("máy không có gì -> mặc định chromium (bản Javis tải)", md == "chromium")
+# Máy Windows chỉ có Edge (PR 2254): trước đây trả cứng `chrome`, Playwright MCP báo thiếu Chrome.
+# Giả lập từng loại trình duyệt hệ thống, chưa tải gì, để không phụ thuộc máy chạy test.
+_goc_he_thong, _goc_da_tai = ct._chrome_he_thong, ct._da_tai
+try:
+    ct._da_tai = lambda: ""
+    for _duong, _kenh in (
+        (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "msedge"),
+        ("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "msedge"),
+        ("/usr/bin/microsoft-edge", "msedge"),
+        (r"C:\Program Files\Google\Chrome\Application\chrome.exe", "chrome"),
+        ("/usr/bin/chromium-browser", "chromium"),
+        ("", "chromium"),
+    ):
+        ct._chrome_he_thong = lambda d=_duong: d
+        _ten = _duong.replace("\\", "/").rsplit("/", 1)[-1] or "(không có)"
+        check(f"{_ten} -> kênh {_kenh}", ct.trinh_duyet_mac_dinh() == _kenh, ct.trinh_duyet_mac_dinh())
+finally:
+    ct._chrome_he_thong, ct._da_tai = _goc_he_thong, _goc_da_tai
+
 env = ct.env_playwright()
 check("env luôn nói rõ dùng trình duyệt nào", env.get("PLAYWRIGHT_MCP_BROWSER") == md)
 check("chưa tải thì KHÔNG đặt đường dẫn kho trình duyệt (để Playwright tự lo)",
