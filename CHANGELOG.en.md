@@ -8,6 +8,20 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.712.5] - 2026-12-10
+### Fixed
+- **The Docker container no longer crash-loops when the build host clones with umask 077.** The source tree in the image is always readable for the user Javis runs as (#2251).
+- **Customer bots no longer send the "let me check..." line the model writes before using a tool.** The customer gets only the real answer (#2255).
+- **Bots on a Pancake channel (TikTok, Facebook and others) can now be switched on for a single chat** and answer the people you picked (#2256).
+- **Telegram chats on Antigravity or Grok now receive the voice notes and images Javis makes**, and voice notes follow the speaking rate saved in settings (#2220).
+- **Turning on Claude in Chrome now takes effect from the next message of an open Claude Code chat**, without starting a new conversation (#2252).
+- **Signing in to Zalo by QR code no longer hangs on "starting".** The code shows as soon as it is ready, reopening the dialog no longer starts another sign-in, and Javis says clearly why when no code arrives (#2238).
+- **A machine with only Edge installed now gets a working browser for Playwright** instead of a missing-Chrome error. Thanks @tranminhmanh (PR 2254).
+### Improved
+- **Clicking a chat-history search result now opens the chat at the message that matched**, with the searched word highlighted, instead of at the newest message (#2231).
+- **A link to a video file in the brain now plays right in the chat**, with the download link still next to it (#2241).
+- **Bots now read linked Google Sheets and Docs up to 500,000 characters**, and the bot card warns you when a document is still too long and gets cut (#2250).
+
 ## [0.712.4] - 2026-12-10
 ### Fixed
 - **Typing in "Ask the agent" on a phone keeps the caret on screen.** With the keyboard up the panel keeps only the agent's name, the messages and the box, so the box is no longer clipped under the keyboard. A long text scrolls inside the box and the line being typed stays visible.

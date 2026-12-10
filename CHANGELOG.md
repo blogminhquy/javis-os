@@ -6,6 +6,20 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.712.5] - 2026-12-10
+### Sửa lỗi
+- **Container Docker không còn khởi động lại mãi khi máy dựng clone mã với umask 077.** Mã nguồn trong image giờ luôn đọc được cho người dùng chạy Javis (#2251).
+- **Bot trả lời khách không còn gửi kèm câu kiểu "Để em kiểm tra..." mà model viết trước khi tra cứu.** Khách chỉ nhận câu trả lời thật (#2255).
+- **Bot gắn kênh Pancake (TikTok, Facebook...) giờ bật được "A.I. ở đây" cho từng cuộc chat** và trả lời đúng người đã chọn (#2256).
+- **Trò chuyện qua Telegram bằng Antigravity hay Grok giờ nhận được tin thoại và ảnh Javis tạo ra**, và tin thoại đọc theo tốc độ đã lưu trong cài đặt (#2220).
+- **Bật Claude in Chrome giữa chừng thì cuộc trò chuyện đang mở trên Claude Code dùng được trình duyệt ngay ở tin nhắn sau**, không phải mở cuộc mới (#2252).
+- **Kết nối Zalo bằng mã QR không còn kẹt ở "Đang khởi động".** Mã QR hiện ngay khi đã tạo xong, mở lại hộp thoại không sinh thêm lượt đăng nhập mới, và nếu Zalo không gửi mã thì Javis nói rõ lý do (#2238).
+- **Máy chỉ cài Edge giờ dùng được trình duyệt cho Playwright**, không còn báo thiếu Chrome. Cảm ơn @tranminhmanh (PR 2254).
+### Cải thiện
+- **Bấm vào một kết quả tìm trong lịch sử chat là mở đúng tin nhắn có chữ đó** và tô sáng chữ ấy, không còn phải cuộn tìm từ cuối cuộc chat (#2231).
+- **Link tới video trong brain giờ phát được ngay trong khung chat**, vẫn còn nút tải về bên cạnh (#2241).
+- **Bot đọc được Google Sheet, Google Doc dài tới 500.000 ký tự**, và thẻ bot báo khi một tài liệu vẫn dài quá bị cắt bớt (#2250).
+
 ## [0.712.4] - 2026-12-10
 ### Sửa lỗi
 - **Gõ trong "Bàn với Agent" trên điện thoại không còn mất con trỏ.** Lúc bàn phím bật, khung chỉ giữ tên agent, tin nhắn và ô nhập, nên ô nhập không bị cắt dưới bàn phím. Viết dài thì ô tự cuộn bên trong, dòng đang gõ luôn hiện.
