@@ -4,6 +4,8 @@ Flow: POST /connect/zalo/start → spawn `npx -y --prefer-offline <gói> login -
 cô lập riêng cho tài khoản → bắt event {"event":"qr", dataUrl} đưa lên modal →
 user quét bằng app Zalo → thành công thì TỰ TẠO connection (config.home_dir trỏ
 home cô lập đó, mcp_store.resolved tự set env HOME/USERPROFILE khi chạy MCP).
+The session folder is read as well (`_watch_folder`): the QR picture and the account the CLI saves there stand in for
+JSON lines that never arrive (issue #2238).
 
 Đã verify (zalo-agent-cli 1.6.2, giữ nguyên ở javis-zalo 1.0.0): account active là TOÀN CỤC theo home dir
 (thư mục phiên vẫn tên ~/.zalo-agent-cli để tài khoản đã đăng nhập không bị đăng xuất)
@@ -26,7 +28,12 @@ from config import STATE_DIR
 
 _TIMEOUT = 180        # QR Zalo sống ngắn - quá 3 phút coi như hết hạn
 _SESS_TTL = 900
+_POLL_S = 1.0         # how often the session folder is read for the QR picture and a saved account
+_SAVED_GRACE_S = 3.0  # how long the CLI's own success line may follow the account it saved before the folder decides
 _sessions = {}        # sid -> {state, qr, label, conn_id, error, proc, home, ts}
+# Every move to "done" or "error" goes through this lock, so the stdout reader, the folder watcher, the timeout and a
+# cancel never finish one sign-in twice (two connections) or remove a folder a connection was just saved with.
+_lock = threading.RLock()
 
 _SUCCESS_EVENTS = {"login", "login_success", "success", "ready", "logged_in", "authenticated"}
 _ERROR_EVENTS = {"error", "failed", "login_error"}   # CLI in {"event":"login_error","message":...} khi QR hỏng
@@ -50,6 +57,24 @@ def _npx_argv():
     return argv
 
 
+def _qr_path(home):
+    return os.path.join(str(home or ""), ".zalo-agent-cli", "qr.png")
+
+
+def _png_data_url(path) -> str:
+    """A PNG file as a data URL, or "" while it is missing, too big, not a PNG or still being written (no IEND yet)."""
+    try:
+        if os.path.getsize(path) > 2_000_000:
+            return ""
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return ""
+    if not data.startswith(b"\x89PNG\r\n\x1a\n") or b"IEND" not in data[-12:]:
+        return ""
+    return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+
+
 def _qr_from_event(obj, home):
     """Lấy dataUrl QR từ event: ưu tiên dataUrl > image > đọc file png."""
     for k in ("dataUrl", "data_url", "image"):
@@ -58,34 +83,30 @@ def _qr_from_event(obj, home):
             return v
     f = obj.get("file")
     if isinstance(f, str) and os.path.isfile(f):
-        try:
-            return "data:image/png;base64," + base64.b64encode(open(f, "rb").read()).decode("ascii")
-        except OSError:
-            pass
-    # fallback: file mặc định của CLI trong home cô lập
-    p = os.path.join(home, ".zalo-agent-cli", "qr.png")
-    if os.path.isfile(p):
-        try:
-            return "data:image/png;base64," + base64.b64encode(open(p, "rb").read()).decode("ascii")
-        except OSError:
-            pass
-    return ""
+        qr = _png_data_url(f)
+        if qr:
+            return qr
+    return _png_data_url(_qr_path(home))   # fallback: file mặc định của CLI trong home cô lập
+
+
+def _registry(home) -> dict:
+    """ownId -> display name from the CLI's `accounts.json` in one session folder; {} when absent or half written."""
+    try:
+        with open(os.path.join(str(home or ""), ".zalo-agent-cli", "accounts.json"), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    rows = data.get("accounts") if isinstance(data, dict) else data
+    return {str(a["ownId"]).strip(): str(a.get("name") or "").strip()
+            for a in (rows if isinstance(rows, list) else [])
+            if isinstance(a, dict) and str(a.get("ownId") or "").strip()}
 
 
 def account_ids(home) -> set:
     """Zalo account ids (ownId) signed in under one session folder: the CLI's `accounts.json` registry plus its
     `credentials/cred_<ownId>.json` files. Empty when the folder holds neither."""
     base = os.path.join(str(home or ""), ".zalo-agent-cli")
-    ids = set()
-    try:
-        with open(os.path.join(base, "accounts.json"), encoding="utf-8") as f:
-            data = json.load(f)
-        rows = data.get("accounts") if isinstance(data, dict) else data
-        for a in rows if isinstance(rows, list) else []:
-            if isinstance(a, dict) and str(a.get("ownId") or "").strip():
-                ids.add(str(a["ownId"]).strip())
-    except (OSError, ValueError):
-        pass
+    ids = set(_registry(home))
     try:
         for name in os.listdir(os.path.join(base, "credentials")):
             if name.startswith("cred_") and name.endswith(".json") and len(name) > 10:
@@ -148,21 +169,85 @@ def _finish_ok(sess, obj):
         pass
 
 
+def _finish_once(sess, obj):
+    """`_finish_ok` for a sign-in that is not over yet, at most once (the reader and the folder watcher both may)."""
+    with _lock:
+        if sess.get("finishing") or sess.get("state") in ("done", "error"):
+            return
+        sess["finishing"] = True
+        _finish_ok(sess, obj)
+
+
+def _fail(sess, msg):
+    with _lock:
+        if sess.get("state") not in ("done", "error"):
+            sess.update(state="error", error=msg)
+
+
+def _stderr_tail(sess) -> str:
+    return str(sess.get("stderr_tail") or "")[-300:].strip()
+
+
+def _drain_stderr(sess):
+    """Reads the CLI's stderr while it runs: a full pipe would stall it, and the last lines explain a failure."""
+    try:
+        for line in iter(sess["proc"].stderr.readline, ""):
+            sess["stderr_tail"] = (str(sess.get("stderr_tail") or "") + line)[-1000:]
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _watch_folder(sid):
+    """What the CLI leaves in the session folder, for when its JSON lines never reach Javis (issue #2238: the dialog
+    stayed on "starting" while qr.png sat in the folder). The saved QR picture shows as soon as it is complete, and an
+    account the CLI saved finishes the sign-in."""
+    saved_at = 0.0
+    while True:
+        time.sleep(_POLL_S)
+        sess = _sessions.get(sid)
+        if not sess or sess.get("state") not in ("starting", "qr"):
+            return
+        path = _qr_path(sess["home"])
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            mtime = 0
+        if mtime and mtime != sess.get("qr_mtime"):
+            qr = _png_data_url(path)
+            if qr:
+                with _lock:
+                    if sess.get("state") in ("starting", "qr"):
+                        sess.update(state="qr", qr=qr, qr_mtime=mtime)
+        accounts = _registry(sess["home"])
+        if not accounts:
+            continue
+        saved_at = saved_at or time.time()
+        if time.time() - saved_at < _SAVED_GRACE_S:
+            continue
+        own, name = next(iter(accounts.items()))
+        _finish_once(sess, {"ownId": own, "displayName": name})
+        # The CLI has nothing left to do. Give it a moment to exit, then stop it, which also ends the reader.
+        deadline = time.time() + 10
+        while sess["proc"].poll() is None and time.time() < deadline:
+            time.sleep(0.2)
+        cancel(sid, keep=True)
+        return
+
+
 def _reader(sid):
     sess = _sessions.get(sid)
     if not sess:
         return
     proc = sess["proc"]
-    got_qr = False
     try:
         for raw in iter(proc.stdout.readline, ""):
             if sess.get("state") in ("done", "error"):
                 break
             raw = (raw or "").strip()
-            if not raw:
+            if "{" not in raw:
                 continue
             try:
-                obj = json.loads(raw)
+                obj = json.loads(raw[raw.index("{"):])   # npx progress or a terminal code may sit before the JSON
             except json.JSONDecodeError:
                 continue   # noise npx/log thường → bỏ qua
             if not isinstance(obj, dict):
@@ -171,59 +256,73 @@ def _reader(sid):
             if ev == "qr":
                 qr = _qr_from_event(obj, sess["home"])
                 if qr:
-                    got_qr = True
-                    sess.update(state="qr", qr=qr)
+                    with _lock:
+                        if sess.get("state") in ("starting", "qr"):
+                            sess.update(state="qr", qr=qr)
                 continue
             if ev in _SUCCESS_EVENTS or (not ev and (obj.get("ownId") or obj.get("own_id"))):
-                _finish_ok(sess, obj)
+                _finish_once(sess, obj)
                 break
             if ev in _ERROR_EVENTS:
-                sess.update(state="error", error=str(obj.get("message") or obj.get("error")
-                                                     or localefmt.chu("Đăng nhập thất bại", "Sign-in failed")))
+                _fail(sess, str(obj.get("message") or obj.get("error")
+                                or localefmt.chu("Đăng nhập thất bại", "Sign-in failed")))
                 break
     except Exception as e:
-        if sess.get("state") not in ("done", "error"):
-            sess.update(state="error", error=f"{type(e).__name__}: {e}")
+        _fail(sess, f"{type(e).__name__}: {e}")
     finally:
         try:
             rc = proc.wait(timeout=5)
         except Exception:
-            rc = None
-        if sess.get("duplicate"):
-            # The same account signed in a second time: end the sign-in process and drop its fresh session folder,
-            # which holds a working login of that account nobody would ever close.
+            # Still running after its last line: stop the whole tree before its session folder may be removed below.
             cancel(sid, keep=True)
             try:
                 proc.wait(timeout=5)
             except Exception:
                 pass
+            rc = None
+        with _lock:
+            # CLI thoát êm sau khi đã hiện QR mà chưa bắt được event success → coi là thành công
+            if sess.get("state") not in ("done", "error") and rc == 0 and sess.get("qr"):
+                _finish_once(sess, {})
+            tail = _stderr_tail(sess)
+            _fail(sess, localefmt.chu("Đăng nhập chưa hoàn tất", "Sign-in did not complete")
+                  + (f" (exit {rc})" if rc else "") + (f": {tail}" if tail else ""))
+        if sess.get("state") != "done":
+            # A failed, cancelled, expired or duplicate sign-in leaves a session folder nobody will use; a duplicate one
+            # even holds a working login of an account that is already connected. Before #2238 every try left one.
             shutil.rmtree(sess["home"], ignore_errors=True)
-        # CLI thoát êm sau khi đã hiện QR mà chưa bắt được event success → coi là thành công
-        if sess.get("state") not in ("done", "error"):
-            if rc == 0 and got_qr:
-                _finish_ok(sess, {})
-            else:
-                err_tail = ""
-                try:
-                    err_tail = (proc.stderr.read() or "")[-300:]
-                except Exception:
-                    pass
-                sess.update(state="error",
-                            error=localefmt.chu("Đăng nhập chưa hoàn tất", "Sign-in did not complete")
-                            + (f" (exit {rc}): {err_tail}" if rc else ""))
 
 
 def _watchdog(sid):
     time.sleep(_TIMEOUT)
     sess = _sessions.get(sid)
-    if sess and sess.get("state") in ("starting", "qr"):
-        sess.update(state="error", error=localefmt.chu("Mã QR hết hạn, bấm thử lại", "The QR code expired, press try again"))
+    if not sess or sess.get("state") not in ("starting", "qr"):
+        return
+    if sess.get("state") == "qr":
+        msg = localefmt.chu("Mã QR hết hạn, bấm thử lại", "The QR code expired, press try again")
+    else:
+        mins, tail = max(1, _TIMEOUT // 60), _stderr_tail(sess)
+        msg = localefmt.chu(
+            f"Sau {mins} phút Zalo vẫn chưa gửi mã QR. Xem máy chạy Javis có vào được mạng không, rồi bấm thử lại.",
+            f"Zalo sent no QR code within {mins} minutes. Check that the machine running Javis is online, then press "
+            "try again.") + (f" ({tail})" if tail else "")
+    _fail(sess, msg)
+    if sess.get("state") == "error":
         cancel(sid, keep=True)
 
 
 def start(label=None):
-    """Bắt đầu 1 phiên đăng nhập QR. Trả {ok, sid} hoặc {ok:False, error}."""
+    """Bắt đầu 1 phiên đăng nhập QR. Trả {ok, sid} hoặc {ok:False, error}.
+
+    A sign-in still waiting for its scan is handed back instead of a new one (issue #2238: reopening the dialog, or the
+    page after F5, started one more CLI and one more session folder each time, all showing different QR codes)."""
     _sweep()
+    with _lock:
+        for other_sid, other in list(_sessions.items()):
+            if other.get("state") in ("starting", "qr") and other["proc"].poll() is None:
+                if (label or "").strip():
+                    other["label"] = label.strip()
+                return {"ok": True, "sid": other_sid}
     argv = _npx_argv()
     if not argv:
         return {"ok": False, "error": localefmt.chu("Cần cài Node.js 20+ (lệnh npx) trên máy chạy Javis - tải tại nodejs.org",
@@ -249,11 +348,14 @@ def start(label=None):
                                 stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
                                 errors="replace", env=env, **kwargs)
     except OSError as e:
+        shutil.rmtree(home, ignore_errors=True)
         return {"ok": False, "error": localefmt.chu(f"Không chạy được npx: {e}", f"Could not run npx: {e}")}
-    _sessions[sid] = {"state": "starting", "qr": "", "label": (label or "").strip(),
-                      "conn_id": "", "error": "", "proc": proc, "home": home, "ts": time.time()}
-    threading.Thread(target=_reader, args=(sid,), daemon=True).start()
-    threading.Thread(target=_watchdog, args=(sid,), daemon=True).start()
+    sess = {"state": "starting", "qr": "", "label": (label or "").strip(),
+            "conn_id": "", "error": "", "proc": proc, "home": home, "ts": time.time()}
+    with _lock:
+        _sessions[sid] = sess
+    for target, arg in ((_reader, sid), (_watch_folder, sid), (_watchdog, sid), (_drain_stderr, sess)):
+        threading.Thread(target=target, args=(arg,), daemon=True).start()
     return {"ok": True, "sid": sid}
 
 
@@ -270,6 +372,8 @@ def cancel(sid, keep=False):
     sess = _sessions.get(sid)
     if not sess:
         return {"ok": True}
+    if not keep:
+        _fail(sess, localefmt.chu("Đã huỷ", "Cancelled"))
     try:
         if sess["proc"].poll() is None:
             # Giết CẢ CÂY, không riêng launcher. Trên Windows npx chạy qua `cmd.exe /c`, nên
@@ -279,8 +383,4 @@ def cancel(sid, keep=False):
                 sess["proc"].kill()
     except Exception:
         pass
-    if not keep:
-        if sess.get("state") not in ("done",):
-            sess["state"] = "error"
-            sess.setdefault("error", localefmt.chu("Đã huỷ", "Cancelled"))
     return {"ok": True}

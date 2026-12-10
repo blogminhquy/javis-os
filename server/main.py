@@ -92,6 +92,7 @@ import image_vision
 import openai_oauth
 import signin_loss   # a plan card that lost its sign-in moves the turn on, like one out of quota (2026-11-12)
 import glitch_tokens   # junk Chinese spam tokens a model can emit are removed from bot answers (2026-11-30)
+import turn_lead_in   # a customer bot's reply leaves out the line written before a tool call (issue #2255)
 import claude_update   # tự chạy `claude update` hằng ngày để model mới hiện ra
 import sdk_update      # same daily tick: the claude-agent-sdk package moves to newer releases of its series
 import agy_update      # cùng việc đó cho Antigravity CLI: `agy update` hằng ngày (0.137.0)
@@ -29962,7 +29963,8 @@ async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
     Lỗi giữa lượt KHÔNG dừng vòng lặp: một tool hỏng không có nghĩa là cả lượt hỏng, và luồng
     thường vẫn chạy tiếp ra câu trả lời. Đúng cách đường chat của chủ vẫn xử lý.
     """
-    out, loi, actual_model = "", [], api_model or "?"
+    loi, actual_model = [], api_model or "?"
+    turn = turn_lead_in.TurnText()   # issue #2255: the customer never gets the line written before a tool call
     _pinged = False
     try:
         async for ev in stream:
@@ -29971,10 +29973,11 @@ async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
                 if not _pinged:
                     _pinged = True
                     await progress("✍ Đang soạn câu trả lời…")
-                out += ev.get("content") or ""
+                turn.add(ev.get("content") or "")
             elif t == "meta":
                 actual_model = ev.get("model") or actual_model
             elif t == "tool_call":
+                turn.step()
                 await progress(f"⚙ Đang dùng công cụ: {ev.get('name', '')}")
             elif t == "usage":
                 usage_store.record(prov, actual_model, ev.get("input", 0), ev.get("output", 0))
@@ -29984,6 +29987,7 @@ async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
     except Exception as e:
         print(f"[bot {prov}] {type(e).__name__}: {e}", file=__import__('sys').stderr)
         loi.append(str(e))
+    out = turn.answer()
     junk = glitch_tokens.found(out)
     if junk:
         # 2026-11-30: a Zalo group bot ended a short answer with "彩神争霸电脑版", the name of a Chinese gambling app that
@@ -30798,14 +30802,25 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             _raw_cu, _tom_cu = _tg_lich_su_kho(store, conv_sid, text)
             _hoi = compaction.bootstrap_prompt(_raw_cu, _hoi, summary=_tom_cu)
         out, loi = "", []
+        _turn = turn_lead_in.TurnText()   # issue #2255: `final` joins every text of the turn, lead-ins too
+        t0, written = time.time(), []   # #2220: files the turn made go out with the reply, as for Codex and Claude
         async for ev in kcli.query(_hoi):
             et = ev.get("type")
             if et == "tool_call":
+                _turn.step()
+                try:
+                    written.extend(channel_context.candidate_paths_from_tool(ev.get("input") or {}))
+                except Exception:
+                    pass
                 await _p(f"⚙ Đang gọi: {ev.get('name', '')}")
+            elif et == "delta":
+                _turn.add(ev.get("content") or "")
             elif et == "final":
                 out = ev.get("content") or ""
             elif et == "error":
                 loi.append(str(ev.get("content") or ""))
+        if out and _bot_full:
+            out = _turn.answer(out)
         if not out and loi:
             _noi = _subscription_limit_message(loi[0], "grok-cli")
             return _noi or ("⚠ Grok Build CLI lỗi: " + loi[0][:400])
@@ -30814,7 +30829,12 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # như một câu lỗi: không vào nhật ký bộ nhớ, không vào vòng tự học.
         if not out:
             return "(không có nội dung)"
-        return _tg_buttons({"text": channel_context.strip_control_blocks(out), "files": []}, out, bot)
+        # A voice note's mp3, an image: sent after the reply. None for a dedicated bot at "full" (issue #1785).
+        files = [] if _bot_full else channel_context.collect_turn_files(
+            out, written, t0, cwd=_brain_root(brain), exclude=sess["sent"], vault_root=_brain_root(brain))
+        clean_out = channel_context.strip_attached_media(
+            channel_context.strip_control_blocks(out), files, _brain_root(brain))
+        return _tg_buttons(_tg_ket(clean_out, files, khach=_bot_full), out, bot)
 
     if prov == "antigravity-cli":
         # Cùng khuôn nhánh Grok Build ngay trên: giữ object engine trong `sess` để mạch hội
@@ -30844,14 +30864,25 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             _raw_cu, _tom_cu = _tg_lich_su_kho(store, conv_sid, text)
             _hoi = compaction.bootstrap_prompt(_raw_cu, _hoi, summary=_tom_cu)
         out, loi = "", []
+        _turn = turn_lead_in.TurnText()   # issue #2255: `final` joins every text of the turn, lead-ins too
+        t0, written = time.time(), []   # #2220: files the turn made go out with the reply, as for Codex and Claude
         async for ev in acli.query(_hoi):
             et = ev.get("type")
             if et == "tool_call":
+                _turn.step()
+                try:
+                    written.extend(channel_context.candidate_paths_from_tool(ev.get("input") or {}))
+                except Exception:
+                    pass
                 await _p(f"⚙ Đang gọi: {ev.get('name', '')}")
+            elif et == "delta":
+                _turn.add(ev.get("content") or "")
             elif et == "final":
                 out = ev.get("content") or ""
             elif et == "error":
                 loi.append(str(ev.get("content") or ""))
+        if out and _bot_full:
+            out = _turn.answer(out)
         if not out and loi:
             _noi = _subscription_limit_message(loi[0], "antigravity-cli")
             return _noi or ("⚠ Antigravity CLI lỗi: " + loi[0][:400])
@@ -30860,7 +30891,12 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # như một câu lỗi: không vào nhật ký bộ nhớ, không vào vòng tự học.
         if not out:
             return "(không có nội dung)"
-        return _tg_buttons({"text": channel_context.strip_control_blocks(out), "files": []}, out, bot)
+        # A voice note's mp3, an image: sent after the reply. None for a dedicated bot at "full" (issue #1785).
+        files = [] if _bot_full else channel_context.collect_turn_files(
+            out, written, t0, cwd=_brain_root(brain), exclude=sess["sent"], vault_root=_brain_root(brain))
+        clean_out = channel_context.strip_attached_media(
+            channel_context.strip_control_blocks(out), files, _brain_root(brain))
+        return _tg_buttons(_tg_ket(clean_out, files, khach=_bot_full), out, bot)
 
     if prov == "openai-oauth":
         # Telegram dùng cùng Codex CLI + MCP native như dashboard. Trước đây nhánh OAuth
@@ -31107,6 +31143,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         written = []   # file agent ghi bằng tool Write trong lượt này (ứng viên auto-gửi)
         out = ""
         _streamed = ""   # phần đã stream - phương án dự phòng khi luồng đứt trước 'final'
+        _turn = turn_lead_in.TurnText()   # the same text cut at tool calls, for a customer bot (issue #2255)
         loi = []
         _pinged = False
         _cli_prompt = _gio_luot_noi_mach(cli, _cli_do_sau(cli, reasoning, _text_engine))
@@ -31152,11 +31189,13 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                         written.extend(channel_context.candidate_paths_from_tool(ev.get("input") or {}))
                     except Exception:
                         pass
+                    _turn.step()
                     await _p(f"⚙ Đang gọi: {nm}")
                 elif et == "tool_result":
                     await _p("✓ Nhận kết quả - đang phân tích…")
                 elif et == "text":
                     _streamed += ev.get("content") or ""
+                    _turn.add(ev.get("content") or "")
                     if not _pinged:
                         _pinged = True; await _p("✍ Đang soạn câu trả lời…")
                 elif et == "error":
@@ -31177,7 +31216,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             cli.session_id = None
             _raw_cu2, _tom_cu2 = _tg_lich_su_kho(store, conv_sid, text)
             await _chay_claude(compaction.bootstrap_prompt(_raw_cu2, _cli_prompt, summary=_tom_cu2))
-        out = out or _streamed
+        # Claude Code's `final` holds its last message only; the streamed fallback holds every text of the turn.
+        out = _turn.answer(out or None) if _bot_full else (out or _streamed)
         if not out:
             return "⚠ " + (loi[0] if loi else "Engine không trả về nội dung nào.")
         # Link file → dạng khung chat/Telegram mở được, ưu tiên file vừa ghi trong lượt này.

@@ -540,6 +540,24 @@ rp = chatbot_store.get_bot(nb).get("reply_policy") or {}
 check("...and a call name already there is not added twice",
       [a.casefold() for a in rp.get("aliases") or []].count("shop an") == 1)
 
+# ---- Pancake chat ids (#2256) ------------------------------------------------------------------------------------------
+# A Pancake chat id is "<page id>_<customer id>". The chosen-people list dropped them (TikTok carries base64 with
+# "+ / =", Facebook joins two numbers), so "A.I. here" never held for a Pancake chat and the bot never answered.
+TT_CHAT = "ttm_7301234567890123456_MS4wLjABAAAAx+Yq/9kTz3hQ0w1pVbN8rL2eF4gH6jK0aB1cD2eF3g="
+FB_CHAT = "112233445566778_24987361234567890"
+check("a Pancake TikTok chat id is kept on the people list", chatbot_store._clean_groups([TT_CHAT]) == [TT_CHAT])
+check("a Pancake Facebook chat id is kept on the people list", chatbot_store._clean_groups(FB_CHAT) == [FB_CHAT])
+check("CANARY a pasted name still is not a chat id",
+      chatbot_store._clean_groups(["shop_ha_noi_xinh", "Shop Hà Nội", "ttm_x", "ttm_page_a b c d"]) == [])
+check("a Pancake-shaped id with \"..\" is dropped (it could climb out of a folder)",
+      chatbot_store._clean_groups(["ttm_a_../../etc/passwd", "ttm_.._abcdef/x", "web_shop..com_abcdef"]) == [])
+pb, _ = chatbot_store.create_bot({"name": "Shop TikTok", "agent_slug": "lan", "brain": "brain", "audience": "chon"})
+chatbot_store.update_bot(pb, chatbot_store.allow_patch(chatbot_store.get_bot(pb), "private", TT_CHAT, True))
+check("switching the A.I. on for a Pancake TikTok chat holds",
+      chatbot_store.chat_allowed(chatbot_store.get_bot(pb), "private", TT_CHAT))
+lst, loi = chatbot_store.parse_ngoai_le([{"chat_id": TT_CHAT, "account_id": "acc-pancake-1", "muc_quyen": "suggest"}])
+check("a per-chat exception takes a Pancake TikTok chat id", bool(lst) and lst[0]["chat_id"] == TT_CHAT and not loi)
+
 print()
 if _fails:
     print(f"ĐỎ {len(_fails)} mục: " + ", ".join(_fails))

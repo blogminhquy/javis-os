@@ -26,6 +26,8 @@ VI_VOICE = "vi-VN-HoaiMyNeural"
 DEFAULT_VOICE = "en-US-EmmaMultilingualNeural"
 _VI_CHARS = re.compile(r"[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", re.I)
 _VOICE_RE = re.compile(r"^[a-z]{2,3}-[A-Z]{2}-[A-Za-z]+Neural$")
+_RATE_RE = re.compile(r"^[+-]\d{1,3}%$")
+DEFAULT_RATE = "+0%"
 
 
 def valid_edge_voice(voice) -> bool:
@@ -182,6 +184,17 @@ def _chosen_edge_voice() -> str:
         return ""
 
 
+def chosen_rate() -> str:
+    """The Edge speaking rate in settings `voice.rate` ("+50%"), DEFAULT_RATE when unset or not in Edge's
+    "+N%" / "-N%" form (#2220): a bad value would make Edge refuse the note."""
+    try:
+        import config as cfgmod
+        rate = str(((cfgmod.read_settings() or {}).get("voice") or {}).get("rate") or "").strip()
+    except Exception:  # noqa: BLE001
+        return DEFAULT_RATE
+    return rate if _RATE_RE.match(rate) else DEFAULT_RATE
+
+
 def _chosen_synth():
     """ElevenLabs when it is the chosen voice and has a key, else Edge."""
     try:
@@ -212,7 +225,7 @@ async def _edge(text: str, voice: str) -> bytes:
     except Exception:
         pass
     out = b""
-    async for chunk in edge_tts.Communicate(text, voice, rate="+0%").stream():
+    async for chunk in edge_tts.Communicate(text, voice, rate=chosen_rate()).stream():
         if chunk.get("type") == "audio":
             out += chunk.get("data") or b""
     return out

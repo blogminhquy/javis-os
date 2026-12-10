@@ -2518,22 +2518,19 @@ function _safeDraw(draw, m, brain) {
   }
 }
 
-// Dựng lại MỘT tin đã lưu thành bong bóng, trả về mục tương ứng cho convo (null nếu bỏ qua).
-// Dùng chung cho lượt mở hội thoại và lượt chèn ngược, để hai đường không trôi lệch nhau.
+// Draws ONE stored message, returns its convo entry (null when skipped). Shared by opening a chat and loading older
+// pages. convo is saved for the next F5, so it gets the CLEAN text, never the one with hidden blocks.
 function veTinDaLuu(m, brainCua, sidCua) {
-  const ts = m.ts ? Math.round(m.ts * 1000) : 0;   // server lưu epoch giây (sessions.py)
-  // convo là thứ được ghi xuống localStorage rồi dựng lại ở lần F5 sau. Nhét bản CÒN khối
-  // vào đây là lỗi sống dai qua mọi lần tải lại, dù bong bóng lượt này đã sạch.
+  const ts = m.ts ? Math.round(m.ts * 1000) : 0;   // the server stores epoch seconds (sessions.py)
   if (m.role === "user") {
-    // Server chỉ lưu CHỮ đã gửi (kèm khối ngữ cảnh), không lưu riêng danh sách đính kèm.
-    // Đọc lại từ chính khối đó, không thì mở lại hội thoại là ảnh và file biến mất khỏi
-    // bong bóng, người dùng không xem lại được mình đã gửi gì (chủ repo báo 2026-09-10).
+    // Attachments are read back from the stored text's context block (the server keeps no separate list).
     const _sach = chuNguoiGo(m.content || "");
     const _vongCu = window.JavisLenh && window.JavisLenh.docVong ? window.JavisLenh.docVong(m.content || "") : null;
     if (_vongCu) { appendGoalRound(_vongCu, false); return { role: "user", text: _sach, atts: [], ts, goalRound: _vongCu }; }
     const _atts = docDinhKem(m.content || "");
     // 0.440.0: the Javis Gate sender ("from ChatGPT") is read from the stored text, which still has its block.
     const el = appendUserMessage(_sach, _atts, ts, nguonGate(m.content || ""));
+    stampTs(el, m);
     if(m.voice_metadata && m.voice_metadata.response_policy==='ack_only' && !m.voice_metadata.answer_requested) renderVoiceReceipt(el,{...m.voice_metadata,session_id:savedSessionId});
     // 2026-11-30: the emoji the chat's assistant put on this message (read-only chips under the bubble).
     const _ar = (m.agent_reactions || []).length ? m.agent_reactions : null;
@@ -2545,11 +2542,10 @@ function veTinDaLuu(m, brainCua, sidCua) {
     return { role: "user", text: _sach, atts: _atts, ts, voice_metadata:m.voice_metadata, mid: m.id,
              agentReactions: _ar || undefined };
   }
-  // brainCua: server LƯU SẴN brain của phiên (cột brain trong bảng sessions). Trước đây
-  // vứt đi nên ảnh trong hội thoại cũ luôn ghép với brain đang chọn - mở hội thoại của
-  // brain khác là ảnh hỏng hết. Giữ luôn vào convo để lần khôi phục sau còn dùng.
+  // brainCua: the chat's own brain, so pictures in a chat of another brain still resolve; kept in convo too.
   if (m.role === "assistant") {
     const el = appendJavisMessage(m.content || "", ts, brainCua);
+    stampTs(el, m);
     // T2 (0.154.0): mã tin, content_sha và reaction đi theo bong bóng lẫn convo, để thả cảm xúc được và F5 vẫn còn.
     const entry = { role: "javis", text: m.content || "", atts: [], ts, brain: brainCua,
                     mid: m.id, sha: m.content_sha || "", reaction: m.reaction || null };
@@ -2564,14 +2560,13 @@ function veTinDaLuu(m, brainCua, sidCua) {
   return null;
 }
 
-// Ghim khung ở ĐÁY trong một quãng ngắn sau lượt mở hội thoại.
-//
-// Đặt scrollTop đúng một lần là không đủ: khung còn cao thêm vài nhịp nữa sau đó. Thanh mốc
-// hội thoại tự chèn nó vào rồi bật lề phải làm bong bóng xuống dòng, ảnh trong tin
-// cũ tải xong mới đẩy chiều cao ra. Đo thật trên cuộc 120 tin: mở xong đứng cách đáy 174px,
-// tức câu trả lời gần nhất - đúng thứ người ta vào để đọc - bị cắt mất một đoạn.
-//
-// Nhả NGAY khi người dùng tự cuộn, để cái ghim này không giành tay lái với họ.
+// The stored time (epoch seconds) on a drawn message: a history search hit opens the chat at it (chat-search-jump.js).
+function stampTs(el, m) { if (el && m.ts) el.dataset.ts = String(m.ts); }
+
+// Pins the view to the BOTTOM for a moment after a chat opens: the list keeps growing for a few frames (the marks rail,
+// old pictures loading), and one scrollTop left a 120-message chat 174px short of its last answer. Lets go the moment
+// the owner scrolls, or when a search hit took this open to its message (_pinStop).
+let _pinStop = -1;
 function ghimDay(ticket, ms) {
   const het = Date.now() + (ms || 700);
   let thoi = false;
@@ -2583,6 +2578,7 @@ function ghimDay(ticket, ms) {
     chatArea.removeEventListener("touchmove", nhaTay);
   };
   const nhip = () => {
+    if (ticket === _pinStop) { go(); return; }
     if (thoi || ticket !== sessionOpenSeq) { go(); return; }
     scrollBottom(true);
     if (Date.now() < het) requestAnimationFrame(nhip); else go();
@@ -2957,8 +2953,10 @@ function newChat() {
   resetChatView();
   try { chatInput.focus(); } catch (e) {}
 }
+// older, hold: for chat-search-jump.js. hold() stops the open's pin to the bottom and the follow of the end.
 window.JavisSessions = { open: openStoredSession, new: newChat, blank: blankChat, brain: () => currentBrainPath(),
-                         current: () => savedSessionId, prefetch: prefetchSession, prefetchMany: prefetchMany };
+                         current: () => savedSessionId, prefetch: prefetchSession, prefetchMany: prefetchMany,
+                         older: loadOlderPage, hold: () => { _pinStop = sessionOpenSeq; chatScroll.setStuck(false); } };
 // Báo các UI khác (sidebar Lịch sử trong chat workspace) biết phiên/danh sách vừa đổi
 // Performance (2026-11-05): `reason` "open" = only WHICH chat is on screen changed (a switch), no message was added.
 // Listeners that count or list messages (history list, unread and job counts) skip their network round on it.
@@ -3718,17 +3716,19 @@ function jumpToQuoted(qEl) {
     skip: ".uquote",
     scroller: chatArea,
     beforeScroll: () => chatScroll.setStuck(false),
-    loadOlder: async () => {
-      const st = _tinCu;
-      if (!st || !st.con || st.sid !== savedSessionId) return false;
-      // A page already on its way (the list reached the top by itself): give it a moment, then look again.
-      if (st.dangTai) { await new Promise(r => setTimeout(r, 500)); return true; }
-      const n = chatArea.querySelectorAll(".msg").length;
-      await taiTinCu();
-      return chatArea.querySelectorAll(".msg").length > n;
-    },
+    loadOlder: loadOlderPage,
     flashClass: "quote-flash",
   });
+}
+// One more page of older messages: true when some were added. A page already on its way (the list reached the top by
+// itself): give it a moment, then look again.
+async function loadOlderPage() {
+  const st = _tinCu;
+  if (!st || !st.con || st.sid !== savedSessionId) return false;
+  if (st.dangTai) { await new Promise(r => setTimeout(r, 500)); return true; }
+  const n = chatArea.querySelectorAll(".msg").length;
+  await taiTinCu();
+  return chatArea.querySelectorAll(".msg").length > n;
 }
 // The quote is a span with role="button": Enter and Space work on it like on a real button.
 chatArea.addEventListener("keydown", (e) => {

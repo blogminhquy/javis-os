@@ -6501,7 +6501,7 @@
       const label = m.querySelector("#qLabel").value.trim();
       const r = await postJson(base + "/start", generic ? { connector_id: con.id, label } : { label });
       if (!r.ok) { err.textContent = r.error || window.t("app.err_cap"); return; }
-      if (generic) _qrCancel = () => postJson(base + "/cancel", { sid: r.sid });
+      _qrCancel = () => postJson(base + "/cancel", { sid: r.sid });
       m.querySelector("#qGo").style.display = "none";
       const zone = m.querySelector("#qrZone");
       zone.innerHTML = '<div class="mp-note" style="margin-top:8px">' + esc(window.t("cs.cn_qr_booting")) + '</div>';

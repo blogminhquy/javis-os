@@ -48,7 +48,10 @@ TIMEOUT_S = 12.0
 MAX_LINKS = 10              # per Agent, so one Agent cannot make every turn fetch dozens of files
 MAX_DOWNLOAD = 8_000_000    # bytes of one export
 MAX_XML = 40_000_000        # bytes of an ODS content.xml once unzipped (zip bomb guard)
-MAX_TEXT = 120_000          # characters kept per document, same cap as a brain file
+# Characters kept per document. A brain file stops at 120,000, but a price list sheet of ~700 rows is ~270,000 once
+# each row carries its column names, and half of it was cut without a word (#2250). Only the keyword index holds this
+# text (about 0.1 s to index 500,000 characters); what goes into one prompt is still chatbot_grounding.NGAN_SACH.
+MAX_TEXT = 500_000
 MAX_ROWS = 3_000            # rows read per sheet tab
 MAX_CELL = 2_000            # characters kept per sheet cell
 
@@ -202,8 +205,9 @@ def _cell_text(cell: ET.Element) -> str:
     return re.sub(r"\s+", " ", " ".join(parts)).strip()[:MAX_CELL]
 
 
-def _ods_tables(data: bytes) -> Tuple[str, List[Tuple[str, List[List[str]]]]]:
-    """(spreadsheet title, [(tab name, rows)]) from an ODS export, every tab, empty rows dropped."""
+def _ods_tables(data: bytes) -> Tuple[str, List[Tuple[str, List[List[str]]]], bool]:
+    """(spreadsheet title, [(tab name, rows)], whether rows past MAX_ROWS were dropped) from an ODS export, every tab,
+    empty rows dropped."""
     try:
         z = zipfile.ZipFile(io.BytesIO(data))
         info = z.getinfo("content.xml")
@@ -221,12 +225,17 @@ def _ods_tables(data: bytes) -> Tuple[str, List[Tuple[str, List[List[str]]]]]:
         pass
     root = ET.fromstring(z.read("content.xml"))
     tabs = []
+    cut = False
     for table in root.iter(_T + "table"):
         name = table.get(_T + "name") or ""
         rows: List[List[str]] = []
         for row in table.iter(_T + "table-row"):
             if len(rows) >= MAX_ROWS:
-                break
+                # Google pads every tab with empty rows: only a row with words past the cap is a cut.
+                if any(_cell_text(c) for c in row):
+                    cut = True
+                    break
+                continue
             cells: List[str] = []
             for cell in row:
                 if cell.tag not in (_T + "table-cell", _T + "covered-table-cell"):
@@ -244,10 +253,11 @@ def _ods_tables(data: bytes) -> Tuple[str, List[Tuple[str, List[List[str]]]]]:
                 rows.append(cells)
         if rows:
             tabs.append((name, rows))
-    return title, tabs
+    return title, tabs, cut
 
 
-def _csv_rows(data: bytes) -> List[List[str]]:
+def _csv_rows(data: bytes) -> Tuple[List[List[str]], bool]:
+    """(rows, whether rows past MAX_ROWS were dropped)."""
     import csv
     text = data.decode("utf-8", errors="replace").lstrip("﻿")
     rows = []
@@ -256,10 +266,10 @@ def _csv_rows(data: bytes) -> List[List[str]]:
         while r and not r[-1]:
             r.pop()
         if any(r):
+            if len(rows) >= MAX_ROWS:
+                return rows, True
             rows.append(r)
-        if len(rows) >= MAX_ROWS:
-            break
-    return rows
+    return rows, False
 
 
 def rows_to_markdown(tab: str, rows: List[List[str]]) -> str:
@@ -286,8 +296,13 @@ def rows_to_markdown(tab: str, rows: List[List[str]]) -> str:
     return "\n".join(lines)
 
 
+def _kept(kind: str, title: str, text: str, cut: bool = False) -> dict:
+    """The document as cached. `truncated`: part of it was dropped (past MAX_TEXT or MAX_ROWS), so the owner is told."""
+    return {"kind": kind, "title": title[:120], "text": text[:MAX_TEXT], "truncated": cut or len(text) > MAX_TEXT}
+
+
 def fetch(url: str) -> dict:
-    """{"title", "text", "kind"} of one link, or LinkError. Blocking: call it from a thread."""
+    """{"title", "text", "kind", "truncated"} of one link, or LinkError. Blocking: call it from a thread."""
     p = parse(url)
     if not p:
         raise LinkError(chu(
@@ -298,16 +313,15 @@ def fetch(url: str) -> dict:
         data, _ = _get(_export_url(p, "md"))
         text = _clean_markdown(data.decode("utf-8", errors="replace"))
         first = next((ln.strip("# ").strip() for ln in text.splitlines() if ln.strip()), "")
-        return {"kind": "doc", "title": first[:120], "text": text[:MAX_TEXT]}
+        return _kept("doc", first, text)
     # A link that points at one tab (#gid=...) means that tab; otherwise read every tab.
     if p["gid"]:
         data, _ = _get(_export_url(p, "csv"))
-        text = rows_to_markdown("", _csv_rows(data))
-        return {"kind": "sheet", "title": "", "text": text[:MAX_TEXT]}
+        rows, cut = _csv_rows(data)
+        return _kept("sheet", "", rows_to_markdown("", rows), cut)
     data, _ = _get(_export_url(p, "ods"))
-    title, tabs = _ods_tables(data)
-    text = "\n\n".join(rows_to_markdown(name, rows) for name, rows in tabs)
-    return {"kind": "sheet", "title": title[:120], "text": text[:MAX_TEXT]}
+    title, tabs, cut = _ods_tables(data)
+    return _kept("sheet", title, "\n\n".join(rows_to_markdown(name, rows) for name, rows in tabs), cut)
 
 
 # ============================================================
@@ -392,6 +406,13 @@ def collect(links: List[dict]) -> dict:
             continue
         kind = "Google Sheets" if doc.get("kind") == "sheet" else "Google Docs"
         title = label or doc.get("title") or kind
+        if doc.get("truncated"):
+            n = len(doc["text"])
+            warnings.append(chu("Link Google '{name}' dài quá, bot chỉ đọc {n} ký tự đầu. Chia thành nhiều link "
+                                "nhỏ hơn (mỗi trang tính một link) để bot đọc hết.",
+                                "Google link '{name}' is too long, the bot reads only its first {m} characters. "
+                                "Split it into smaller links (one per sheet tab) so the bot reads all of it.",
+                                name=title[:80], n=f"{n:,}".replace(",", "."), m=f"{n:,}"))
         docs.append({"path": f"{kind}: {title}", "title": title, "text": doc["text"]})
     return {"docs": docs, "warnings": warnings}
 
