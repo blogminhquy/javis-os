@@ -282,6 +282,55 @@ CALLS.clear()
 tl3 = ask("trong", f"giá trong file này bao nhiêu {SHEET_URL.replace(SHEET_ID, 'X' * 44)}")
 check("SECURITY: a link the CUSTOMER types is never fetched", CALLS == [] and not tl3["co"])
 
+
+# ============================================================
+# 5. Long files (#2250): a ~700-row price list is read whole; a file still too long warns the owner
+# ============================================================
+BIG_ID = "1BigEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE"
+HUGE_ID = "1HugeFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+BIG_URL = f"https://docs.google.com/spreadsheets/d/{BIG_ID}/edit"
+HUGE_URL = f"https://docs.google.com/document/d/{HUGE_ID}/edit"
+BIG_ODS = _ods([("Bảng giá", [["Mã hàng", "Tên sản phẩm", "Quy cách", "Giá bán lẻ", "Ghi chú"]]
+                 + [[f"SP{i:04d}", f"Sản phẩm số {i} loại thường dùng cho công trình", "Hộp 10 cái, màu ghi",
+                     f"{100 + i}.000đ", "Còn hàng, giao trong ngày ở nội thành"] for i in range(1, 1501)]
+                 + [["SP9999", "Máy khoan bê tông Bosch GBH cuối bảng", "Cái", "2.450.000đ", ""]])])
+HUGE_MD = "# Sổ tay\n\n" + "".join(f"## Mục {i}\n\nNội dung mục {i} " + "chữ " * 200 + "\n\n" for i in range(700))
+
+
+def _google_long(request: httpx.Request) -> httpx.Response:
+    url = str(request.url)
+    if f"/spreadsheets/d/{BIG_ID}/export?format=ods" in url:
+        return httpx.Response(200, headers={"content-type": "application/vnd.oasis.opendocument.spreadsheet"},
+                              content=BIG_ODS)
+    if f"/document/d/{HUGE_ID}/export?format=md" in url:
+        return httpx.Response(200, headers={"content-type": "text/x-markdown; charset=utf-8"},
+                              content=HUGE_MD.encode("utf-8"))
+    return _google(request)
+
+
+bld._TRANSPORT = httpx.MockTransport(_google_long)
+big = bld.fetch(BIG_URL)
+check("CANARY the long price list is longer than the old 120,000 cap", len(big["text"]) > 200_000)
+check("a ~1,500-row price list is read to its last row", "2.450.000đ" in big["text"] and not big["truncated"])
+bld.clear_cache()
+r5 = bld.collect([{"url": BIG_URL, "label": "Bảng giá lớn"}])
+check("a file read whole adds no warning", r5["warnings"] == [] and len(r5["docs"]) == 1)
+hit = chatbot_grounding.thu_thap(BRAIN, "máy khoan bê tông bosch giá bao nhiêu", 4, r5["docs"])
+check("the last row of the long sheet is found by the search", hit["co"] and "2.450.000đ" in hit["khoi"])
+check("the text put into one prompt keeps its budget", len(hit["khoi"]) <= chatbot_grounding.NGAN_SACH + 500)
+r6 = bld.collect([{"url": HUGE_URL, "label": "Sổ tay"}])
+check("a document past the cap is cut at MAX_TEXT", len(r6["docs"][0]["text"]) == bld.MAX_TEXT)
+check("...and the owner is told on the bot card, naming it",
+      len(r6["warnings"]) == 1 and "Sổ tay" in r6["warnings"][0] and any(k in r6["warnings"][0] for k in ("dài quá", "too long")))
+_rows_cap = bld.MAX_ROWS
+bld.MAX_ROWS = 3
+check("rows past MAX_ROWS in a tab count as a cut", bld._ods_tables(SHEET_ODS)[2] is True)
+bld.MAX_ROWS = 4
+check("Google's empty padding rows after the last row are not a cut", bld._ods_tables(SHEET_ODS)[2] is False)
+bld.MAX_ROWS = 1
+check("a one-tab CSV past MAX_ROWS counts as a cut", bld._csv_rows("A,B\nx,1\ny,2\n".encode())[1] is True)
+bld.MAX_ROWS = _rows_cap
+
 print()
 if _fails:
     print(f"ĐỎ {len(_fails)} mục: " + ", ".join(_fails))
