@@ -1,6 +1,6 @@
 ---
 bump: patch
-title: Docker umask, bot lead-in lines, Zalo QR, Pancake chats, long Google files and channel files fixed
+title: Chat search opens at the match, videos play inline, and fixes for Docker, bots, Zalo QR and Pancake
 ---
 ## vi
 ### Sửa lỗi
@@ -13,6 +13,8 @@ title: Docker umask, bot lead-in lines, Zalo QR, Pancake chats, long Google file
 - **Máy chỉ cài Edge giờ dùng được trình duyệt cho Playwright**, không còn báo thiếu Chrome. Cảm ơn @tranminhmanh (PR 2254).
 
 ### Cải thiện
+- **Bấm vào một kết quả tìm trong lịch sử chat là mở đúng tin nhắn có chữ đó** và tô sáng chữ ấy, không còn phải cuộn tìm từ cuối cuộc chat (#2231).
+- **Link tới video trong brain giờ phát được ngay trong khung chat**, vẫn còn nút tải về bên cạnh (#2241).
 - **Bot đọc được Google Sheet, Google Doc dài tới 500.000 ký tự**, và thẻ bot báo khi một tài liệu vẫn dài quá bị cắt bớt (#2250).
 
 ## en
@@ -26,4 +28,6 @@ title: Docker umask, bot lead-in lines, Zalo QR, Pancake chats, long Google file
 - **A machine with only Edge installed now gets a working browser for Playwright** instead of a missing-Chrome error. Thanks @tranminhmanh (PR 2254).
 
 ### Improved
+- **Clicking a chat-history search result now opens the chat at the message that matched**, with the searched word highlighted, instead of at the newest message (#2231).
+- **A link to a video file in the brain now plays right in the chat**, with the download link still next to it (#2241).
 - **Bots now read linked Google Sheets and Docs up to 500,000 characters**, and the bot card warns you when a document is still too long and gets cut (#2250).
