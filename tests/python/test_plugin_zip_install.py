@@ -82,6 +82,12 @@ check("inspect: says the zip asked for enabled", r.get("enabled_in_zip") is True
 check("inspect: nothing in the plugins folder yet", not (plugins_host.GLOBAL_DIR / "zip-demo").exists())
 check("inspect: staging outside the plugins folder", plugins_host.GLOBAL_DIR not in plugin_install.STAGING.parents)
 
+wrap = pack_install.staging_dir(plugin_install.STAGING, r["sha256"])
+check("inspect: short staging folder (Windows 260-char path limit)",
+      wrap.is_dir() and wrap.name == r["sha256"][:16] and not (plugin_install.STAGING / r["sha256"]).exists())
+short = plugin_install.install(r["sha256"][:16], r["sha256"][:16])
+check("install: a staging_id that is not a full sha256 is refused", not short.get("ok"))
+
 bad = plugin_install.install(r["staging_id"], "0" * 64)
 check("install: sha256 mismatch refused", not bad.get("ok"))
 check("install: still nothing installed", not (plugins_host.GLOBAL_DIR / "zip-demo").exists())
@@ -92,7 +98,7 @@ check("install: ok", ok.get("ok") and ok.get("enabled") is False, ok)
 check("install: lands in STATE_DIR/plugins/<slug>", (dest / "plugin.py").is_file() and (dest / "plugin.yaml").is_file())
 m = fastyaml.safe_load((dest / "plugin.yaml").read_text(encoding="utf-8"))
 check("install: forced enabled: false although the zip said true", m.get("enabled") is False, m)
-check("install: staging cleaned", not (plugin_install.STAGING / r["sha256"]).exists())
+check("install: staging cleaned", not pack_install.staging_dir(plugin_install.STAGING, r["sha256"]).exists())
 mode = stat.S_IMODE((dest / "plugin.py").stat().st_mode)
 check("install: archive modes ignored (0644)", mode == 0o644, oct(mode))
 
@@ -179,7 +185,7 @@ with zipfile.ZipFile(b, "w") as z:
 rk = plugin_install.inspect(b.getvalue(), "pack.zip")
 check("pack zip reported as kind=pack", rk == {"ok": True, "kind": "pack"}, rk)
 import hashlib  # noqa: E402
-check("pack zip leaves no plugin staging", not (plugin_install.STAGING / hashlib.sha256(b.getvalue()).hexdigest()).exists())
+check("pack zip leaves no plugin staging", not pack_install.staging_dir(plugin_install.STAGING, hashlib.sha256(b.getvalue()).hexdigest()).exists())
 
 # ---------- 6. JAVIS_ENABLE_USER_PLUGINS=false is reported ----------
 os.environ["JAVIS_ENABLE_USER_PLUGINS"] = "false"
