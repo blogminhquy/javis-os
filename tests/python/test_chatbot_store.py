@@ -549,6 +549,8 @@ check("a Pancake TikTok chat id is kept on the people list", chatbot_store._clea
 check("a Pancake Facebook chat id is kept on the people list", chatbot_store._clean_groups(FB_CHAT) == [FB_CHAT])
 check("CANARY a pasted name still is not a chat id",
       chatbot_store._clean_groups(["shop_ha_noi_xinh", "Shop Hà Nội", "ttm_x", "ttm_page_a b c d"]) == [])
+check("a Pancake-shaped id with \"..\" is dropped (it could climb out of a folder)",
+      chatbot_store._clean_groups(["ttm_a_../../etc/passwd", "ttm_.._abcdef/x", "web_shop..com_abcdef"]) == [])
 pb, _ = chatbot_store.create_bot({"name": "Shop TikTok", "agent_slug": "lan", "brain": "brain", "audience": "chon"})
 chatbot_store.update_bot(pb, chatbot_store.allow_patch(chatbot_store.get_bot(pb), "private", TT_CHAT, True))
 check("switching the A.I. on for a Pancake TikTok chat holds",
