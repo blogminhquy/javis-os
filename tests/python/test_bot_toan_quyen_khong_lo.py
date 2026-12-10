@@ -46,8 +46,9 @@ check("customer bot, clean turn: no canh_bao at all", "canh_bao" not in main._tg
 # ---- 2. wiring in the engine core ----
 src = (SERVER / "main.py").read_text(encoding="utf-8")
 core = src[src.index("async def _tg_answer_engine("):src.index("async def _tg_help_text(")]
+# Five replies since #2220 (Antigravity CLI and Grok Build joined Codex, Claude Code and the API engines).
 check("every reply of the engine core marks a full-access bot as a customer turn",
-      core.count("_tg_ket(") == 3 and core.count("khach=_bot_full)") == 3, core.count("khach=_bot_full)"))
+      core.count("_tg_ket(") == 5 and core.count("khach=_bot_full)") == 5, core.count("khach=_bot_full)"))
 i = core.index('_set_main_model(_fix, "openai-oauth", actual_model)')
 check("the Codex model self-heal never writes the owner's main model for a bot (nor an agent turn)",
       "if not _bot_full and not agent:" in core[i - 400:i], core[i - 400:i])
