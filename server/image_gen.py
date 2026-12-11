@@ -15,10 +15,14 @@ save_png_b64 là THUẦN → test được không cần mạng.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
 import re
+import shutil
+import subprocess
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -49,6 +53,8 @@ INSTRUCTIONS = ("You are an assistant that must fulfill image generation and ima
                 "requests by using the image_generation tool when provided.")
 
 _SIZES = {"landscape": "1536x1024", "square": "1024x1024", "portrait": "1024x1536"}
+_GEMINI_RATIOS = {"square": "1:1", "landscape": "16:9", "portrait": "9:16"}
+_GEMINI_EXT = (".png", ".jpg", ".jpeg", ".webp")
 _QUALITIES = {"low", "medium", "high"}
 _ATTACH_RE = r"^(\d+\s*[-_.]\s*)?attachments$"
 
@@ -581,3 +587,137 @@ async def _mot_luot(payload: dict, headers: dict, timeout_s: float):
         return None, localefmt.chu(f"Gọi ChatGPT lỗi: {type(e).__name__}: {e}",
                                    f"Calling ChatGPT failed: {type(e).__name__}: {e}"), -1
     return b64, err, 0
+
+
+# ---------------------------------------------------------------------------
+# Fallback: generate images with Gemini via Antigravity CLI (agy) when ChatGPT is unavailable
+# ---------------------------------------------------------------------------
+def find_agy() -> Optional[str]:
+    """Locate the Antigravity CLI (agy) executable on this machine, or return None."""
+    p = shutil.which("agy")
+    if p:
+        return p
+    for c in (Path(os.environ.get("LOCALAPPDATA", "")) / "agy" / "bin" / "agy.exe",
+              Path.home() / ".local" / "bin" / "agy"):
+        if c.exists():
+            return str(c)
+    return None
+
+
+async def generate_gemini(prompt: str, aspect_ratio: str = "square",
+                          vault_root: Optional[str] = None, timeout_s: float = 240.0,
+                          images: Optional[list] = None) -> dict:
+    """Generate one image using the signed-in Gemini plan via Antigravity CLI (agy), no API key.
+
+    Runs `agy -p` inside an empty temporary directory, copies any brain reference images there,
+    and saves the generated image into `<vault>/attachments/`.
+    """
+    prompt = (prompt or "").strip()
+    if not prompt:
+        return {"ok": False, "error": localefmt.chu("Thiếu mô tả ảnh (prompt).", "Missing image description (prompt).")}
+    exe = find_agy()
+    if not exe:
+        return {"ok": False, "error": localefmt.chu(
+            "Chưa cài Antigravity CLI (agy). Cài ở trang Model, chạy agy một lần để đăng nhập rồi thử lại.",
+            "Antigravity CLI (agy) is not installed. Install it from the Models page, run agy once to sign in, then try again.")}
+
+    aspect = (aspect_ratio or "square").strip().lower()
+    if aspect not in _GEMINI_RATIOS:
+        aspect = "square"
+    ratio = _GEMINI_RATIOS[aspect]
+
+    ref_images = [str(x).strip() for x in (images or []) if str(x or "").strip()]
+    if len(ref_images) > MAX_REF_IMAGES:
+        return {"ok": False, "error": localefmt.chu(
+            f"Gửi tối đa {MAX_REF_IMAGES} ảnh mẫu một lượt (đang gửi {len(ref_images)}).",
+            f"Send at most {MAX_REF_IMAGES} reference images per request (sending {len(ref_images)}).")}
+
+    vault = _resolve_vault(vault_root)
+    vault_res = vault.resolve()
+    ref_paths: list[Path] = []
+    for raw_path in ref_images:
+        p = Path(raw_path).expanduser()
+        p = (p if p.is_absolute() else (vault_res / p)).resolve()
+        try:
+            p.relative_to(vault_res)
+        except ValueError:
+            return {"ok": False, "error": localefmt.chu(
+                f"Ảnh '{raw_path}' nằm ngoài brain - chỉ gửi được ảnh trong brain.",
+                f"Image '{raw_path}' is outside the brain - only images inside the brain can be sent.")}
+        if not p.is_file():
+            return {"ok": False, "error": localefmt.chu(
+                f"Không thấy ảnh '{raw_path}' trong brain.",
+                f"Image '{raw_path}' not found in the brain.")}
+        if p.suffix.lower() not in _IMG_MIME:
+            return {"ok": False, "error": localefmt.chu(
+                f"'{p.name}' không phải ảnh (chỉ nhận png/jpg/webp/gif).",
+                f"'{p.name}' is not an image (only png/jpg/webp/gif).")}
+        size_bytes = p.stat().st_size
+        if size_bytes <= 0:
+            return {"ok": False, "error": localefmt.chu(
+                f"Ảnh '{p.name}' rỗng (0 byte).", f"Image '{p.name}' is empty (0 bytes).")}
+        if size_bytes > MAX_REF_BYTES:
+            return {"ok": False, "error": localefmt.chu(
+                f"Ảnh '{p.name}' nặng {size_bytes // (1024 * 1024)}MB, quá trần {MAX_REF_BYTES // (1024 * 1024)}MB.",
+                f"Image '{p.name}' is {size_bytes // (1024 * 1024)}MB, over the {MAX_REF_BYTES // (1024 * 1024)}MB limit.")}
+        ref_paths.append(p)
+
+    tmp = Path(tempfile.mkdtemp(prefix="javis-agy-"))
+    try:
+        refs = []
+        for idx, src in enumerate(ref_paths, 1):
+            dst = tmp / f"ref{idx}{src.suffix.lower()}"
+            shutil.copy2(src, dst)
+            refs.append(dst.name)
+        ref_txt = (f" Use the reference images in the current directory as visual references: {', '.join(refs)}." if refs else "")
+        full = (f"Use your image generation tool to create ONE image matching this description, aspect ratio {ratio}.{ref_txt} "
+                "Save it as out.png in the current directory. Do not edit or create any other files, "
+                f"and do not run any other commands. Description: {prompt}")
+        # On Windows the server runs without a console; without CREATE_NO_WINDOW, agy pops up a PowerShell window.
+        nowin = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        proc = await asyncio.create_subprocess_exec(
+            exe, "-p", full, "--dangerously-skip-permissions",
+            cwd=str(tmp), stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, **nowin)
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return {"ok": False, "error": localefmt.chu(
+                f"agy chạy quá {int(timeout_s)} giây, đã dừng.",
+                f"agy timed out after {int(timeout_s)} seconds and was stopped.")}
+
+        made = [p for p in tmp.iterdir()
+                if p.is_file() and p.suffix.lower() in _GEMINI_EXT and not p.name.startswith("ref")]
+        if not made:
+            tail = (out or b"").decode("utf-8", "replace")[-400:].strip()
+            return {"ok": False, "error": localefmt.chu(
+                f"agy không tạo ra ảnh. Phản hồi: {tail}",
+                f"agy did not create an image. Output: {tail}")}
+        made.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        src_img = made[0]
+        raw = src_img.read_bytes()
+        if not raw:
+            return {"ok": False, "error": localefmt.chu("Ảnh tạo ra bị rỗng.", "Generated image is empty.")}
+        ext = src_img.suffix.lower()
+        if ext == ".png":
+            if _strip_c2pa_on():
+                raw = strip_c2pa_png(raw)
+            raw = brand_png(raw)
+        adir = _attachments_dir(vault)
+        fname = f"gemini-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}{ext}"
+        fpath = adir / fname
+        fpath.write_bytes(raw)
+        rel = os.path.relpath(fpath, vault).replace(os.sep, "/")
+        return {"ok": True, "rel_path": rel, "abs_path": str(fpath), "file": fname,
+                "size": ratio, "quality": "gemini", "aspect": aspect,
+                "provider": "gemini-antigravity", "prompt": prompt, "refs": len(refs)}
+    except Exception as e:
+        return {"ok": False, "error": localefmt.chu(
+            f"Gọi Gemini (agy) lỗi: {type(e).__name__}: {e}",
+            f"Calling Gemini (agy) failed: {type(e).__name__}: {e}")}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
