@@ -336,6 +336,11 @@ GitHub Actions không còn là chốt bắt buộc: bản mới được kiểm 
 7. File cài đặt chỉ build lại khi `packaging/` đổi, rồi đẩy bằng `python tools/image/publish_download.py <file> desktop/<tên>`.
    GitHub không còn build hay đăng image và file cài khi merge (`release.yml` chỉ đánh số, `docker-publish.yml` và
    `desktop-installers.yml` trên `main` chỉ chạy tay).
+   **Riêng `JavisOS-Setup.exe` không build trên máy cloud (từ 2026-12-06):** file này ký số qua SignPath, mà SignPath chỉ
+   ký file do workflow trên GitHub build. Bộ cài Windows đổi thì bấm **Run workflow** ở *Desktop installers* trên `main`,
+   chủ repo duyệt yêu cầu ký ở SignPath trong hai tiếng, rồi chép đúng file đã ký trên release `desktop` sang link tải.
+   Lệnh ở mục "Publishing a signed installer" của `docs/code-signing-policy.md`. Đẩy một `.exe` build chỗ khác lên
+   `dl/desktop/` là thay file đã ký bằng file chưa ký.
 8. Bản dự phòng tự theo GitHub (từ 2026-12-02). `git.javisos.com` hỏi GitHub trước; GitHub không trả lời thì đọc bản sao
    trên Cloudflare R2, cuối cùng mới tới bản cũ trên GitLab. Workflow **Mirror to R2** (`.github/workflows/mirror-r2.yml`)
    chạy `tools/mirror/sync_r2.py` sau mỗi lần đẩy lên `main` và 10 phút một lần: chép javis-os, javis-store, javis-zalo

@@ -19,7 +19,7 @@ Cài Javis như một ứng dụng bình thường: tải một file, bấm mở
 
 Bấm vào biểu tượng là Javis mở thành cửa sổ riêng (không thanh địa chỉ), Javis tự chạy cùng máy, nút **Cập nhật** trong app dùng được như thường. Dữ liệu nằm ở thư mục `JavisOS` trong thư mục người dùng; gỡ app không xoá thư mục này.
 
-**Windows: cách cài không bị màn hình cảnh báo (khuyên dùng).** Bộ cài Windows chưa ký số, nên tải bằng trình duyệt thì lần đầu máy sẽ chặn lại. Dán một dòng lệnh thì không bị chặn, vẫn ra đúng bộ cài có logo Javis: bấm Start, gõ `PowerShell`, mở lên, dán dòng này rồi Enter:
+**Windows: cách cài không bị màn hình cảnh báo (khuyên dùng).** Bộ cài Windows đã ký số (nhà phát hành: SignPath Foundation), nhưng file mới phát hành còn ít lượt tải, nên tải bằng trình duyệt thì lần đầu máy vẫn có thể chặn lại. Dán một dòng lệnh thì không bị chặn, vẫn ra đúng bộ cài có logo Javis: bấm Start, gõ `PowerShell`, mở lên, dán dòng này rồi Enter:
 ```
 irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
 ```
