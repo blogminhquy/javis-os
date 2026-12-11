@@ -18863,13 +18863,24 @@ def _link_file_khong_thay(brain_root: str, text: str) -> list:
     return thieu
 
 
-def _cau_link_khong_thay(thieu: list) -> str:
+def _cau_link_khong_thay(thieu: list, *, dashboard_lang: str | None = None) -> str:
     """Dòng sự thật khi câu trả lời dẫn link tới file không có trong brain. Không đổ lỗi, không
     đoán nguyên nhân; chỉ nói mình không thấy và chỉ chỗ tự kiểm."""
     ds = ", ".join(f"`{x}`" for x in thieu[:5])
-    return ("⚠ Câu trả lời có dẫn link tới file không tìm thấy trong brain: " + ds +
-            ". Có thể file được ghi ở chỗ khác hoặc chưa được ghi thật. Kiểm tra ở trang Tệp tin "
-            "trước khi tin vào link đó.")
+    vi = ("⚠ Câu trả lời có dẫn link tới file không tìm thấy trong brain: " + ds +
+          ". Có thể file được ghi ở chỗ khác hoặc chưa được ghi thật. Kiểm tra ở trang Tệp tin "
+          "trước khi tin vào link đó.")
+    if dashboard_lang is None:
+        return vi
+    en = ("⚠ The response links to files not found in the brain: " + ds +
+          ". They may have been saved elsewhere or not saved at all. Check the Files page "
+          "before relying on the links.")
+    # HTTP locale middleware does not run for WebSocket messages.
+    token = localefmt.dat_ngon_ngu_yeu_cau(dashboard_lang)
+    try:
+        return localefmt.chu(vi, en)
+    finally:
+        localefmt.bo_ngon_ngu_yeu_cau(token)
 
 
 @app.get("/lint")
@@ -24625,7 +24636,8 @@ async def _chat_socket(ws):
                 try:
                     _thieu = _link_file_khong_thay(_brain_root(brain), final_text)
                     if _thieu:
-                        await push_to_chat(conv_sid, _cau_link_khong_thay(_thieu))
+                        await push_to_chat(conv_sid, _cau_link_khong_thay(
+                            _thieu, dashboard_lang=_real_ws.cookies.get("javis_lang", "")))
                 except Exception as _e:
                     print(f"[link file] {type(_e).__name__}: {_e}", file=sys.stderr)
                 # Nén NỀN phần lịch sử cũ sắp rơi khỏi cửa sổ (chỉ engine API - CLI tự quản

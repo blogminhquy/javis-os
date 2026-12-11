@@ -25,6 +25,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ["JAVIS_STATE_DIR"] = tempfile.mkdtemp(prefix="javis-taofile-")
 
@@ -155,6 +156,34 @@ _cau = main._cau_link_khong_thay(["bai-viet/khong-co.txt"])
 check("câu báo kể tên file, chỉ chỗ tự kiểm, không dùng em dash",
       "bai-viet/khong-co.txt" in _cau and "Tệp tin" in _cau and "—" not in _cau)
 
+def warning_in_dashboard(locale):
+    return main._cau_link_khong_thay(["bai-viet/khong-co.txt"], dashboard_lang=locale)
+
+
+with patch.object(main.localefmt, "_cau_hinh", return_value={"ui_lang": "vi"}):
+    _en = warning_in_dashboard("en-US")
+    check("dashboard: English device gets English, with the file and Files guidance",
+          "not found in the brain" in _en and "`bai-viet/khong-co.txt`" in _en
+          and "Files page" in _en and "Tệp tin" not in _en)
+    check("dashboard: Vietnamese device keeps the original text", warning_in_dashboard("vi") == _cau)
+    check("dashboard: no device locale uses the configured language", warning_in_dashboard("") == _cau)
+    check("dashboard: invalid device locale uses the configured language",
+          warning_in_dashboard("invalid") == _cau)
+with patch.object(main.localefmt, "_cau_hinh", return_value={"ui_lang": "en"}):
+    check("dashboard: no device locale also works with an English installation",
+          "Files page" in warning_in_dashboard(""))
+    check("dashboard: an explicit Vietnamese device overrides an English installation",
+          warning_in_dashboard("vi") == _cau)
+    check("non-dashboard: existing warning remains unchanged",
+          main._cau_link_khong_thay(["bai-viet/khong-co.txt"]) == _cau)
+
+token = main.localefmt.dat_ngon_ngu_yeu_cau("en")
+try:
+    check("dashboard: rendering another device does not leak its locale",
+          warning_in_dashboard("vi") == _cau and main.localefmt.ngon_ngu_giao_dien() == "en")
+finally:
+    main.localefmt.bo_ngon_ngu_yeu_cau(token)
+
 # ============================================================
 # 4. File "vừa ghi trong lượt": có thật, trong brain, mtime mới
 # ============================================================
@@ -213,7 +242,8 @@ check("LỚP AGENTIC dặn đếm/liệt kê file bằng tool ngay lúc đó (kh
 check("luật ghi file mang ĐÚNG gốc brain đã render, không phải chữ chung chung",
       f"ABSOLUTE path `{brain}/<folder>/<file name>`" in _agentic)
 check("dashboard: link trỏ vào hư không → đẩy một dòng riêng (cùng cách lời hứa suông)",
-      "await push_to_chat(conv_sid, _cau_link_khong_thay(_thieu))" in MAIN)
+      'await push_to_chat(conv_sid, _cau_link_khong_thay(' in MAIN
+      and 'dashboard_lang=_real_ws.cookies.get("javis_lang", "")' in MAIN)
 check("telegram: nối dòng đó vào cuối tin", '+ "\\n\\n" + _cau_link_khong_thay(_thieu)' in MAIN)
 # Mọi khung `response` của engine chat đều đi qua bước chuẩn hoá link.
 _so_cho = len(re.findall(r"_chuan_hoa_link_file\(\s*_brain_root\(brain\),\s*final_text", MAIN))
