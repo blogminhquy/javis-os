@@ -1,75 +1,123 @@
-"""Plugin bundled: tạo ảnh bằng gói ChatGPT (OAuth) cho MỌI engine.
+"""Bundled plugin: generate images with ChatGPT (OAuth) or fallback to Gemini (Antigravity CLI).
 
-Đăng ký tool javis_generate_image, gọi image_gen.generate_chatgpt
-(Codex Responses + tool image_generation) bằng chính gói ChatGPT đã đăng nhập.
-Bất kỳ engine nào (Claude Code/Codex/API) khi user bảo "tạo ảnh ..." đều gọi được tool này.
+Registers javis_generate_image:
+- Uses image_gen.generate_chatgpt when ChatGPT (OAuth) is connected.
+- Falls back to image_gen.generate_gemini (Antigravity CLI `agy`, no API key) when ChatGPT is
+  not connected or unavailable (no active account, paused, or quota exhausted).
+- min_mode=safe: writes files and consumes quota, blocked in suggest mode.
+- check_fn: blocks only when neither ChatGPT nor agy is available.
 
-- min_mode=safe: coi như thao tác GHI (tạo file + dùng quota) → chặn ở chế độ suggest.
-- check_fn: chưa kết nối ChatGPT → tool báo rõ cách bật, không lỗi khó hiểu.
-
-Tool thứ hai javis_describe_image (0.73.0) là đôi MẮT cho engine không tự xem được ảnh: hub chỉ
-chuyển chữ và sáu engine API không gửi ảnh, nên ChatGPT nhìn ảnh trong brain rồi tả lại bằng chữ
-(xem server/image_vision.py). Chỉ đọc nên min_mode=readonly.
+Also registers javis_describe_image (min_mode=readonly) using ChatGPT vision.
 """
 from __future__ import annotations
 
 import image_gen
 import image_vision
+import localefmt
 import openai_oauth
 
 
+_CHATGPT_UNAVAILABLE_HINTS = (
+    "chưa kết nối chatgpt",
+    "chatgpt (oauth) is not connected",
+    "không có tài khoản chatgpt nào sẵn sàng",
+    "no signed-in chatgpt account",
+    "usage_limit_reached",
+    "quota_exceeded",
+    "tạm dừng",
+    "paused",
+)
+
+
+def _chatgpt_connected() -> bool:
+    try:
+        return bool(openai_oauth.status().get("connected"))
+    except Exception:
+        return False
+
+
+def _should_fallback_gemini(err: str) -> bool:
+    low = str(err or "").lower()
+    return any(h in low for h in _CHATGPT_UNAVAILABLE_HINTS)
+
+
 def register(ctx):
-    def _check():
+    def _check_chatgpt():
         try:
             if not openai_oauth.status().get("connected"):
-                return ("Chưa kết nối ChatGPT (OAuth). Vào trang Model đăng nhập ChatGPT rồi thử lại - "
-                        "tạo ảnh dùng chính gói ChatGPT, không cần API key.")
+                return localefmt.chu(
+                    "Chưa kết nối ChatGPT (OAuth). Vào trang Model đăng nhập ChatGPT rồi thử lại - "
+                    "tính năng này dùng chính gói ChatGPT, không cần API key.",
+                    "ChatGPT (OAuth) is not connected. Sign in to ChatGPT on the Models page and try again - "
+                    "this uses your ChatGPT plan, no API key needed.")
         except Exception as e:
-            return f"Không kiểm tra được kết nối ChatGPT: {e}"
+            return localefmt.chu(
+                f"Không kiểm tra được kết nối ChatGPT: {e}",
+                f"Could not check ChatGPT connection: {e}")
         return None
+
+    def _check_generate():
+        if _chatgpt_connected() or image_gen.find_agy():
+            return None
+        return localefmt.chu(
+            "Chưa kết nối ChatGPT (OAuth) và chưa cài Antigravity CLI (agy) để vẽ bằng Gemini. "
+            "Vào trang Model đăng nhập ChatGPT hoặc cài và đăng nhập agy rồi thử lại.",
+            "Neither ChatGPT (OAuth) nor Antigravity CLI (agy) is available for image generation. "
+            "Sign in to ChatGPT on the Models page or install and sign in to agy, then try again.")
 
     async def _gen(args, cctx):
         args = args or {}
         prompt = str(args.get("prompt") or "").strip()
         if not prompt:
-            return "ERROR: thiếu 'prompt' (mô tả ảnh cần tạo)."
+            return "ERROR: missing 'prompt' (description of the image to generate)."
         aspect = str(args.get("aspect_ratio") or "square")
         quality = str(args.get("quality") or "medium")
-        # `images`: đường dẫn ảnh MẪU trong brain. Nhận cả chuỗi một ảnh lẫn mảng nhiều ảnh -
-        # engine nào cũng có lúc gửi kiểu này kiểu kia, ép một kiểu là thỉnh thoảng lại hỏng.
         raw = args.get("images") or args.get("image") or []
         if isinstance(raw, str):
             raw = [raw]
-        anh = [str(x).strip() for x in raw if str(x or "").strip()]
-        res = await image_gen.generate_chatgpt(prompt, aspect, quality,
-                                               vault_root=cctx.vault_root, images=anh)
+        ref_images = [str(x).strip() for x in raw if str(x or "").strip()]
+
+        if _chatgpt_connected():
+            res = await image_gen.generate_chatgpt(prompt, aspect, quality,
+                                                   vault_root=cctx.vault_root, images=ref_images)
+            if not res.get("ok") and _should_fallback_gemini(res.get("error")) and image_gen.find_agy():
+                res = await image_gen.generate_gemini(prompt, aspect,
+                                                      vault_root=cctx.vault_root, images=ref_images)
+        elif image_gen.find_agy():
+            res = await image_gen.generate_gemini(prompt, aspect,
+                                                  vault_root=cctx.vault_root, images=ref_images)
+        else:
+            return "ERROR: " + (_check_generate() or "no image provider available")
+
         if not res.get("ok"):
-            return "ERROR: " + str(res.get("error") or "tạo ảnh thất bại")
+            return "ERROR: " + str(res.get("error") or "image generation failed")
         rel = res["rel_path"]
-        theo = f" (dựng theo {res.get('refs') or 0} ảnh mẫu bạn gửi)" if res.get("refs") else ""
-        return (f"Đã tạo ảnh ({res['size']}, chất lượng {res['quality']}){theo}, lưu tại {rel}. "
-                f"HÃY NHÚNG ngay vào câu trả lời cho người dùng bằng cú pháp markdown: "
-                f"![{prompt[:40]}]({rel})")
+        ref_note = f" (using {res.get('refs') or 0} reference image(s))" if res.get("refs") else ""
+        alt = prompt[:40].replace("]", "")
+        if res.get("provider") == "gemini-antigravity":
+            return (f"Generated image with Gemini (aspect {res['size']}){ref_note}, saved at {rel}. "
+                    f"Embed it directly in your reply with markdown: ![{alt}]({rel})")
+        return (f"Generated image ({res['size']}, quality {res['quality']}){ref_note}, saved at {rel}. "
+                f"Embed it directly in your reply with markdown: ![{alt}]({rel})")
 
     ctx.register_tool(
         name="javis_generate_image",
-        description=("Tạo hoặc SỬA ẢNH bằng gói ChatGPT đang đăng nhập (không cần API key). Tham số: "
-                     "prompt (mô tả, bắt buộc), images (danh sách đường dẫn ảnh MẪU trong brain - "
-                     "ChatGPT sẽ NHÌN THẤY ảnh thật để sửa/dựng theo, dùng khi cần giữ đúng sản phẩm, "
-                     "nhãn, khuôn mặt, bố cục), aspect_ratio (square|landscape|portrait), "
-                     "quality (low|medium|high). Người dùng đưa ảnh và bảo 'dựng theo ảnh này' thì "
-                     "PHẢI truyền đường dẫn ảnh đó vào images, đừng tả lại ảnh bằng lời. "
-                     "Sau khi gọi, NHÚNG ![](đường-dẫn) trả về vào câu trả lời."),
-        handler=_gen, min_mode="safe", check_fn=_check,
+        description=("Generate or edit an image using the signed-in ChatGPT plan; if ChatGPT is not connected "
+                     "or unavailable, automatically falls back to Gemini via Antigravity CLI (agy), no API key needed. "
+                     "Parameters: prompt (required description), images (optional list of reference image paths inside "
+                     "the brain to preserve product, label, face, or layout), aspect_ratio (square|landscape|portrait), "
+                     "quality (low|medium|high, used by ChatGPT). Always pass user-supplied reference image paths in "
+                     "images instead of describing them in text. Embed the returned ![](path) in your reply."),
+        handler=_gen, min_mode="safe", check_fn=_check_generate,
         schema={"type": "object", "properties": {
-            "prompt": {"type": "string", "description": "Mô tả ảnh cần tạo (càng rõ càng tốt)"},
+            "prompt": {"type": "string", "description": "Detailed description of the image to generate"},
             "aspect_ratio": {"type": "string", "enum": ["square", "landscape", "portrait"],
-                             "description": "Tỉ lệ khung ảnh, mặc định square"},
+                             "description": "Aspect ratio, default square"},
             "quality": {"type": "string", "enum": ["low", "medium", "high"],
-                        "description": "Chất lượng/độ chi tiết, mặc định medium"},
+                        "description": "Detail/quality level (ChatGPT), default medium"},
             "images": {"type": "array", "items": {"type": "string"},
-                       "description": ("Đường dẫn ảnh MẪU trong brain (vd attachments/chai.jpg) để "
-                                       "ChatGPT nhìn và dựng theo. Tối đa 4 ảnh, mỗi ảnh dưới 12MB.")}},
+                       "description": ("Reference image paths inside the brain (e.g. attachments/item.jpg). "
+                                       "Up to 4 images, each under 12MB.")}},
             "required": ["prompt"]},
     )
 
@@ -92,7 +140,7 @@ def register(ctx):
         description=("XEM ẢNH trong brain: ChatGPT (gói đang đăng nhập) nhìn ảnh thật rồi tả lại bằng chữ, chép nguyên văn "
                      "chữ/số trong ảnh. Dùng khi bạn KHÔNG tự mở được file ảnh (tool đọc file chỉ đọc chữ, không cho thấy "
                      "ảnh). Tham số: images (đường dẫn ảnh trong brain, tối đa 4), question (cần tìm gì trong ảnh, tuỳ chọn)."),
-        handler=_describe, min_mode="readonly", check_fn=_check,
+        handler=_describe, min_mode="readonly", check_fn=_check_chatgpt,
         schema={"type": "object", "properties": {
             "images": {"type": "array", "items": {"type": "string"},
                        "description": "Đường dẫn ảnh trong brain (vd attachments/zalo/abc.jpg). Tối đa 4 ảnh."},

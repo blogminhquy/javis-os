@@ -438,6 +438,103 @@ openai_oauth.list_models = _goc_live
 image_gen._catalog_models = _goc_cat
 image_gen._host_ok[0] = ""
 
+# ---- 8. Gemini fallback (Antigravity CLI agy) when ChatGPT is unavailable ----
+import importlib.util  # noqa: E402
+import types           # noqa: E402
+from pathlib import Path  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location(
+    "image_chatgpt_plugin_fallback_test", ROOT / "system" / "plugins" / "image-chatgpt" / "plugin.py")
+_ic_mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_ic_mod)
+
+
+class _DummyCtx:
+    def __init__(self):
+        self.tools = {}
+
+    def register_tool(self, **kw):
+        self.tools[kw["name"]] = kw
+
+
+_dctx = _DummyCtx()
+_ic_mod.register(_dctx)
+_gen_tool = _dctx.tools["javis_generate_image"]
+_desc_tool = _dctx.tools["javis_describe_image"]
+
+_orig_status = openai_oauth.status
+_orig_find_agy = image_gen.find_agy
+_orig_gen_chat = image_gen.generate_chatgpt
+_orig_gen_gem = image_gen.generate_gemini
+_orig_subproc = image_gen.asyncio.create_subprocess_exec
+try:
+    openai_oauth.status = lambda: {"connected": False}
+    image_gen.find_agy = lambda: "C:/fake/agy.exe"
+    check("javis_generate_image check_fn passes when ChatGPT is disconnected but agy exists",
+          _gen_tool["check_fn"]() is None)
+    check("javis_describe_image check_fn still blocks when ChatGPT is disconnected",
+          _desc_tool["check_fn"]() is not None)
+
+    image_gen.find_agy = lambda: None
+    check("javis_generate_image check_fn blocks when both ChatGPT and agy are missing",
+          _gen_tool["check_fn"]() is not None)
+
+    # Handler uses Gemini when ChatGPT is not connected
+    _gem_calls = []
+
+    async def _fake_gem(prompt, aspect_ratio="square", vault_root=None, timeout_s=240.0, images=None):
+        _gem_calls.append((prompt, aspect_ratio, vault_root, images))
+        return {"ok": True, "rel_path": "attachments/gemini-test.png", "size": "16:9",
+                "quality": "gemini", "provider": "gemini-antigravity", "refs": len(images or [])}
+
+    image_gen.find_agy = lambda: "C:/fake/agy.exe"
+    image_gen.generate_gemini = _fake_gem
+    _out_gem = asyncio.run(_gen_tool["handler"](
+        {"prompt": "golden cat", "aspect_ratio": "landscape"},
+        types.SimpleNamespace(vault_root=vault)))
+    check("javis_generate_image falls back to Gemini when ChatGPT is disconnected",
+          len(_gem_calls) == 1 and "attachments/gemini-test.png" in _out_gem and "Gemini" in _out_gem)
+
+    # ChatGPT connected but quota exhausted -> falls back to Gemini
+    openai_oauth.status = lambda: {"connected": True}
+    _gem_calls.clear()
+
+    async def _fake_chat_quota(*a, **k):
+        return {"ok": False, "error": "ChatGPT 429: usage_limit_reached"}
+
+    image_gen.generate_chatgpt = _fake_chat_quota
+    _out_fb = asyncio.run(_gen_tool["handler"](
+        {"prompt": "cup of coffee"}, types.SimpleNamespace(vault_root=vault)))
+    check("javis_generate_image falls back to Gemini when ChatGPT hits quota limit",
+          len(_gem_calls) == 1 and "attachments/gemini-test.png" in _out_fb)
+
+    # generate_gemini saves PNG into attachments/ and brands with Javis OS
+    image_gen.generate_gemini = _orig_gen_gem
+
+    class _FakeProc:
+        async def communicate(self):
+            return b"done", b""
+
+        def kill(self):
+            pass
+
+    async def _fake_exec(*cmd, **kw):
+        Path(kw["cwd"], "out.png").write_bytes(base64.b64decode(_PNG_B64))
+        return _FakeProc()
+
+    image_gen.asyncio.create_subprocess_exec = _fake_exec
+    _r_gem = asyncio.run(image_gen.generate_gemini("a dog", "portrait", vault_root=vault))
+    check("generate_gemini saves image into attachments/ and brands PNG with Javis OS",
+          _r_gem.get("ok") is True and _r_gem.get("provider") == "gemini-antigravity"
+          and _r_gem.get("size") == "9:16" and _r_gem["rel_path"].startswith("attachments/")
+          and b"Javis OS" in Path(_r_gem["abs_path"]).read_bytes())
+finally:
+    openai_oauth.status = _orig_status
+    image_gen.find_agy = _orig_find_agy
+    image_gen.generate_chatgpt = _orig_gen_chat
+    image_gen.generate_gemini = _orig_gen_gem
+    image_gen.asyncio.create_subprocess_exec = _orig_subproc
+
 print()
 if _fails:
     print(f"THẤT BẠI {len(_fails)}: {_fails}")
