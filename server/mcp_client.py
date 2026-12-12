@@ -889,12 +889,14 @@ class SessionPool:
         own = str(getattr((self._sessions.get(key) or {}).get("obj"), "last_init_error", "") or "")
         return own or str(self._init_errors.get(key) or "")
 
-    def invalidate(self, key, defer_if_starting=False):
+    def invalidate(self, key, defer_if_starting=False, defer_if_busy=False):
         """Close the session under `key`. With `defer_if_starting`, a session still in its
         handshake (often a first package download) is only marked stale: killing it would leave
         a half-installed npx folder, and starting a second one now would race it in the same
-        folder. `_get` and `_sweep` close it as soon as the handshake is over."""
-        if defer_if_starting and self.is_starting_key(key):
+        folder. `_get` and `_sweep` close it as soon as the handshake is over.
+        With `defer_if_busy`, a session in the middle of a tool call is only marked stale too, and closed once the
+        call is over: closing kills the whole process tree, and with it a message half sent."""
+        if (defer_if_starting and self.is_starting_key(key)) or (defer_if_busy and self.dang_ban_theo_key(key)):
             self._sessions[key]["stale"] = True
             return
         ent = self._sessions.pop(key, None)
