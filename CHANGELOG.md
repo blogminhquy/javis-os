@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.713.0] - 2026-12-12
+### Cải thiện
+- **Trợ lý chỉ ghi nhớ bài học có bằng chứng.** Mỗi bài học giờ nói rõ ba thứ: gặp tình huống nào, làm gì, và lượt chạy vừa rồi thấy gì chứng minh điều đó. Bài học kiểu đoán mò, không có bằng chứng thì bị bỏ, không lọt vào bộ nhớ.
+- **Bài học đúng nhiều lần không bị nhân bản.** Cùng tình huống và cách làm thì tính là một bài học, dù bằng chứng mỗi lần khác nhau. Trong file bộ nhớ của trợ lý (workflow, việc chạy nền), bài học gặp lại còn được đưa lên đầu kèm bằng chứng mới, nên không bị bài học mới đẩy ra khỏi danh sách.
+### Bảo mật
+- **Mật khẩu admin và token của Javis không còn lọt sang công cụ bên ngoài.** MCP chạy trên máy, Claude Code, Codex, Grok và Antigravity không còn thấy các biến bí mật của Javis, nên không vô tình in chúng ra khi gỡ lỗi. MCP bên thứ ba cũng không nhận khoá API nào từ máy chủ, trừ khoá bạn đặt riêng cho kết nối đó.
+
 ## [0.712.7] - 2026-12-12
 ### Cải thiện
 - Astra 6.3 dùng đúng mức suy luận đã chọn khi gọi OpenAI API. Chi phí quy đổi của Astra 6.3 và 6.2 được cập nhật theo giá công bố; danh sách model ChatGPT vẫn lấy trực tiếp từ Codex theo tài khoản.
