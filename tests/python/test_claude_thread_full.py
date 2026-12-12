@@ -65,6 +65,16 @@ def test_no_rerun_from_scratch_after_a_tool_ran():
         "a tool may have sent something: the caller must not run the whole request again"
     lost = {"type": "error", "resume_failed": True}
     assert claude_thread_full.after_tools(lost, ran_tool=True)["resume_failed"] is True
+    said = claude_thread_full.after_tools(ev, ran_tool=True)["content"]
+    assert said != "x" and ("next message" in said or "Tin nhắn kế tiếp" in said), \
+        "with no rerun, the notice must not promise one"
+
+
+def test_the_dashboard_drops_the_stored_thread_on_a_full_one():
+    # A turn that is not rerun (a tool ran) would leave SQLite holding the full thread for the next message to resume.
+    main_src = (SERVER / "main.py").read_text(encoding="utf-8")
+    assert ('if event.get("thread_full"):' in main_src
+            and "await asyncio.to_thread(store.clear_cli_session_id, conv_sid)" in main_src)
 
 
 def test_the_notice_never_reaches_a_customer():

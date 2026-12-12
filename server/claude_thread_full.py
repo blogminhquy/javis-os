@@ -30,9 +30,19 @@ def is_thread_full(msg) -> bool:
 
 
 def after_tools(ev: dict, ran_tool: bool) -> dict:
-    """`ev` as the caller should see it: a full thread after a tool already ran is not marked for a rerun."""
+    """`ev` as the caller should see it: a full thread after a tool already ran is not marked for a rerun, and its
+    notice says so. Callers that store the thread id drop it on `thread_full` (the dashboard does), so the next
+    message starts a new thread."""
     if ran_tool and isinstance(ev, dict) and ev.get("thread_full") and ev.get("resume_failed"):
-        return {**ev, "resume_failed": False}
+        out = {**ev, "resume_failed": False}
+        if ev.get("type") == "error":
+            out["content"] = localefmt.chu(
+                "Mạch hội thoại phía Claude Code đã đầy sau khi một công cụ đã chạy, nên Javis không chạy lại yêu cầu "
+                "(công cụ có thể đã làm xong việc của nó). Tin nhắn kế tiếp sẽ mở mạch mới từ lịch sử đã lưu.",
+                "The Claude Code conversation thread filled up after a tool had already run, so Javis did not run the "
+                "request again (the tool may have done its part). Your next message starts a new thread from the "
+                "saved history.")
+        return out
     return ev
 
 

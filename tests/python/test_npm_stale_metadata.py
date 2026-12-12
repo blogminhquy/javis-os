@@ -44,6 +44,8 @@ def test_detects_npm_stale_metadata_only():
     assert npx_cache.stale_metadata("npm ERR! code ETARGET")
     assert not npx_cache.stale_metadata("Error: Cannot find module 'ajv'")
     assert not npx_cache.stale_metadata("")
+    assert not npx_cache.stale_metadata("TypeError: x is undefined\n    at deleteTarget (msg.js:12)"), \
+        "a word that only contains 'etarget' must not rerun a CLI send"
 
 
 def test_online_args_swaps_only_prefer_offline():
@@ -92,6 +94,9 @@ def test_check_names_the_stale_cache_for_an_npx_connector():
     assert kind == "install" and "npm" in msg
     kind, _ = connect_health.classify_error(ETARGET, {"command": "uvx", "args": ["x"]})
     assert kind != "install", "only an npx connection can be repaired this way"
+    _kind, msg = connect_health.classify_error(ETARGET, {"command": "npx", "args": ["-y", "some-mcp@9.9.9"]})
+    assert "danh sách phiên bản cũ" not in msg, \
+        "without --prefer-offline a fresh start changes nothing: the version is really missing"
 
 
 def test_zalo_cli_retries_once_online(monkeypatch):

@@ -158,12 +158,12 @@ check("câu báo kể tên file, chỉ chỗ tự kiểm, không dùng em dash",
       "bai-viet/khong-co.txt" in _cau and "Tệp tin" in _cau and "—" not in _cau)
 _tok = main.localefmt.dat_ngon_ngu_yeu_cau("en")
 try:
-    _cau_en = main._missing_file_links_note(["bai-viet/khong-co.txt"])
+    note_en = main._missing_file_links_note(["bai-viet/khong-co.txt"])
 finally:
     main.localefmt.bo_ngon_ngu_yeu_cau(_tok)
 check("#2265: an English page gets the note in English, with the file and the Files page",
-      "`bai-viet/khong-co.txt`" in _cau_en and "Files page" in _cau_en and "Tệp tin" not in _cau_en
-      and "—" not in _cau_en, _cau_en)
+      "`bai-viet/khong-co.txt`" in note_en and "Files page" in note_en and "Tệp tin" not in note_en
+      and "\u2014" not in note_en, note_en)
 
 # ============================================================
 # 4. File "vừa ghi trong lượt": có thật, trong brain, mtime mới

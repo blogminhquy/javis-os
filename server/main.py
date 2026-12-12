@@ -24372,6 +24372,10 @@ async def _chat_socket(ws):
                             _CONTEXT_RUNTIME.record_usage(
                                 runtime_trace, event.get("tokens_in", 0), event.get("tokens_out", 0))
                         elif etype == "error":
+                            if event.get("thread_full"):
+                                # #2272: the stored id is the full thread's; a turn not rerun below must not leave it
+                                # for the next message to resume (claude_thread_full.after_tools).
+                                await asyncio.to_thread(store.clear_cli_session_id, conv_sid)
                             if event.get("resume_failed"):
                                 resume_failed = True
                                 if suppress_resume_error:
@@ -31244,7 +31248,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # Mạch cũ không còn (đổi thư mục làm việc ở 0.55.58, hoặc transcript bị dọn): mồi lại
             # từ kho phiên rồi chạy lại - cùng cách nhánh dashboard và Codex.
             # #2272: also a thread Claude Code calls full ("Autocompact is thrashing"), see claude_thread_full.py.
-            await _p("↻ Phiên Claude cũ không dùng tiếp được (mất hoặc đã đầy) - đang khôi phục ngữ cảnh từ lịch sử đã lưu…")
+            await _p(localefmt.chu(
+                "↻ Phiên Claude cũ không dùng tiếp được (mất hoặc đã đầy) - đang khôi phục ngữ cảnh từ lịch sử đã lưu…",
+                "↻ The old Claude session cannot go on (lost or full) - restoring the context from saved history…"))
             cli.session_id = None
             _raw_cu2, _tom_cu2 = _tg_lich_su_kho(store, conv_sid, text)
             await _chay_claude(compaction.bootstrap_prompt(_raw_cu2, _cli_prompt, summary=_tom_cu2))

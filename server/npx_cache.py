@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -332,15 +333,15 @@ def prepare(command: str, args, env: dict | None = None, quiet_seconds: float = 
 # zca-js@^2.4.0, the cached list of an older connector home stops at 2.3.x), npm answers ETARGET "No matching version
 # found" on every start, and Check only respawns the same command. One start with `--prefer-online` refreshes the
 # cached list; later starts go back to `--prefer-offline`.
-_STALE_METADATA = ("etarget", "notarget", "no matching version found")
+# Whole words only: a stack trace naming `deleteTarget` must not look like ETARGET, since zalo_cli reruns the command.
+_STALE_METADATA = re.compile(r"\b(?:etarget|notarget)\b|no matching version found", re.IGNORECASE)
 _ONLINE_NEXT: set[str] = set()
 _online_lock = threading.Lock()
 
 
 def stale_metadata(text) -> bool:
     """npm failed because its cached package list has no version that satisfies a range."""
-    low = str(text or "").lower()
-    return any(s in low for s in _STALE_METADATA)
+    return bool(_STALE_METADATA.search(str(text or "")))
 
 
 def online_args(args) -> list:

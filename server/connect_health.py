@@ -154,7 +154,8 @@ def classify_error(err: str, conn=None) -> tuple[str, str]:
     # npm trusted an old cached package list (`--prefer-offline`) and found no version for a range the package now
     # asks for (#2273). The failed start already made the next one fetch fresh metadata (npx_cache.want_online).
     import npx_cache
-    if npx_cache.stale_metadata(low) and _is_npx(conn):
+    # Only a connection started with `--prefer-offline` gets the fresh start; elsewhere ETARGET means the version is gone.
+    if npx_cache.stale_metadata(low) and _is_npx(conn) and "--prefer-offline" in ((conn or {}).get("args") or []):
         return "install", ("Bộ nhớ đệm npm của trình kết nối còn danh sách phiên bản cũ. Bấm Kiểm tra để Javis tải "
                            "lại danh sách mới.")
     if any(s in low for s in _SPAWN_HINTS):
