@@ -83,19 +83,24 @@ def _cut(text: str, size: int) -> str:
 def canonical(parts: dict, limit: int = TEXT_MAX) -> str:
     """The stored form `when: … | do: … | evidence: …`, at most `limit` characters.
 
-    Too long: the evidence is shortened first, then the situation, then the action, never below `_MIN_KEEP` each, so
-    what to do survives the longest."""
+    Too long: the situation and the action share a room that leaves `_MIN_KEEP` characters of evidence whatever the
+    evidence is, so the same lesson seen again with other evidence keeps the same situation and action (its dedupe
+    key, `dedup_text`). Inside that room the situation is shortened first, so what to do survives the longest; the
+    evidence then takes what is left. No part is cut below `_MIN_KEEP`."""
     out = dict(parts)
 
     def build() -> str:
         return f"when: {out['cue']} | do: {out['action']} | evidence: {out['evidence']}"
 
-    for name in ("evidence", "cue", "action"):
-        over = len(build()) - limit
+    room = limit - len("when:  | do:  | evidence: ") - _MIN_KEEP
+    for name in ("cue", "action"):
+        over = len(out["cue"]) + len(out["action"]) - room
         if over <= 0:
             break
-        keep = max(len(out[name]) - over, _MIN_KEEP)
-        out[name] = _cut(out[name], keep)
+        out[name] = _cut(out[name], max(len(out[name]) - over, _MIN_KEEP))
+    over = len(build()) - limit
+    if over > 0:
+        out["evidence"] = _cut(out["evidence"], max(len(out["evidence"]) - over, _MIN_KEEP))
     return build()[:limit]
 
 

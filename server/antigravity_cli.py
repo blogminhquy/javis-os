@@ -2370,7 +2370,7 @@ def kiem_tra_nhanh(timeout: float = 60.0) -> dict:
         # (xem chú thích dưới) - cắt stdin để nó thoát ngay với mã lỗi thay vì treo đủ timeout.
         r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout, creationflags=_no_window(),
-                           stdin=subprocess.DEVNULL)
+                           stdin=subprocess.DEVNULL, env=child_env.for_engine())   # a real agent turn
     except subprocess.TimeoutExpired as e:
         # Hết giờ ở đây gần như LUÔN là "chưa đăng nhập" chứ không phải máy chậm: chưa có phiên
         # thì `agy` mở menu "Select login method" rồi ngồi chờ bàn phím, mà ở đây không có ai

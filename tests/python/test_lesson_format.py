@@ -7,6 +7,7 @@ pin the parser, the stored form, the dedupe key, and the memory-file merge that 
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 
+import agent_lessons as AL  # noqa: E402
 import agent_rules  # noqa: E402
 import lesson_format as LF  # noqa: E402
 
@@ -59,6 +60,16 @@ def test_dedupe_key_ignores_evidence_and_leaves_other_text_whole():
     b = LF.dedup_text("when: chủ hỏi doanh thu | do: lấy số từ POS | evidence: lần hai POS trả số khác")
     assert a == b == "when: chủ hỏi doanh thu | do: lấy số từ POS"
     assert LF.dedup_text("Bài học cũ một dòng.") == "Bài học cũ một dòng."
+
+
+def test_a_long_lesson_keeps_one_dedupe_key_whatever_its_evidence():
+    cue, action = "s" * 160, "a" * 163
+    short = LF.accept([f"when: {cue} | do: {action} | evidence: the owner corrected it"])[0]
+    long = LF.accept([f"when: {cue} | do: {action} | evidence: " + "the POS export showed Net below Gross " * 2])[0]
+    assert len(short) <= LF.TEXT_MAX and len(long) <= LF.TEXT_MAX
+    assert LF.dedup_text(short) == LF.dedup_text(long)
+    assert AL.text_key(short) == AL.text_key(long)
+    assert "evidence: the owner corrected it" in short
 
 
 def test_memory_section_moves_a_confirmed_lesson_up_and_keeps_new_evidence():

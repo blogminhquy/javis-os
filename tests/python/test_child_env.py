@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import tempfile
+import subprocess
 import time
 from pathlib import Path
 
@@ -54,8 +55,10 @@ def check(name, cond, detail=""):
         fails.append(name)
 
 
-OWN = ("JAVIS_ADMIN_PASSWORD", "WATCHTOWER_TOKEN", "ELEVENLABS_API_KEY", "JAVIS_WH_MASTER_KEY")
+OWN = ("JAVIS_ADMIN_PASSWORD", "WATCHTOWER_TOKEN", "JAVIS_WH_MASTER_KEY")
 PROVIDER = ("OPENAI_API_KEY", "XAI_API_KEY", "ANTHROPIC_API_KEY")
+# config.apply_tool_env puts the Settings > Voice key here on purpose, for the engines' shell children (video-use).
+TOOL_KEY = "ELEVENLABS_API_KEY"
 
 
 def no_own_secret(env):
@@ -77,6 +80,8 @@ check("credentials: ordinary names are not",
 check("engine env: no own secret, provider keys and PATH kept",
       no_own_secret(CE.for_engine()) and all(CE.for_engine().get(k) for k in PROVIDER)
       and CE.for_engine().get("PATH") == os.environ.get("PATH") and CE.for_engine().get("JAVIS_STATE_DIR_CHECK") == "kept")
+check("engine env: the ElevenLabs key Javis shares with tools still reaches the engines",
+      not CE.is_own_secret(TOOL_KEY) and CE.for_engine().get(TOOL_KEY) == "eleven-secret-3")
 check("mcp env: no credential at all, the rest kept",
       not any(CE.is_credential(k) for k in CE.for_mcp()) and CE.for_mcp().get("PATH") == os.environ.get("PATH")
       and CE.for_mcp().get("JAVIS_STATE_DIR_CHECK") == "kept")
@@ -112,7 +117,7 @@ async def _stdio_env():
 seen = asyncio.run(_stdio_env())
 check("stdio MCP: no Javis secret reaches the server", no_own_secret(seen), sorted(k for k in OWN if k in seen))
 check("stdio MCP: no other credential from the server's environment either",
-      "GITHUB_TOKEN" not in seen and not any(k in seen for k in PROVIDER))
+      "GITHUB_TOKEN" not in seen and TOOL_KEY not in seen and not any(k in seen for k in PROVIDER))
 check("stdio MCP: a key the connection sets itself still arrives",
       seen.get("MY_API_KEY") == "configured-for-this-connection")
 check("stdio MCP: the rest of the environment is kept", seen.get("PATH") == os.environ.get("PATH")
@@ -144,6 +149,48 @@ _Agy.agy_home = "/tmp/agy-two"
 a2 = antigravity_cli.AntigravityCLI.engine_env(_Agy())
 check("Antigravity: an extra account still gets its HOME", a2.get("HOME") == "/tmp/agy-two" and no_own_secret(a2))
 
+# The voice `agy` (a long-lived agent) and the Models page re-check (a real `agy -p` turn) start the same way.
+import voice_brain   # noqa: E402
+
+_spawned = {}
+
+
+async def _fake_exec(*argv, **kw):
+    _spawned["env"] = kw.get("env")
+
+    class _P:
+        returncode = None
+    return _P()
+
+_real_exec = voice_brain.asyncio.create_subprocess_exec
+voice_brain.asyncio.create_subprocess_exec = _fake_exec
+try:
+    asyncio.run(voice_brain.AntigravityVoiceBrain(cli_path="/bin/agy-fake")._ensure())
+finally:
+    voice_brain.asyncio.create_subprocess_exec = _real_exec
+v = _spawned.get("env")
+check("Antigravity voice: no Javis secret, the rest kept", isinstance(v, dict) and no_own_secret(v)
+      and v.get("PATH") == os.environ.get("PATH"), sorted(k for k in OWN if (v or {}).get(k)))
+
+_ran = {}
+
+
+def _fake_run(argv, **kw):
+    _ran["env"] = kw.get("env")
+    return subprocess.CompletedProcess(argv, 0, "ok", "")
+
+_saved = (antigravity_cli.find_antigravity_cli, antigravity_cli.subprocess.run, antigravity_cli.co_co)
+antigravity_cli.find_antigravity_cli = lambda: "/bin/agy-fake"
+antigravity_cli.subprocess.run = _fake_run
+antigravity_cli.co_co = lambda flag: False
+try:
+    antigravity_cli.kiem_tra_nhanh(timeout=5)
+finally:
+    antigravity_cli.find_antigravity_cli, antigravity_cli.subprocess.run, antigravity_cli.co_co = _saved
+r = _ran.get("env")
+check("Antigravity re-check turn: no Javis secret, the rest kept", isinstance(r, dict) and no_own_secret(r)
+      and r.get("PATH") == os.environ.get("PATH"))
+
 # ---- 4. Claude SDK options: the SDK copies os.environ itself, so the secrets go down empty ----
 # claude_sdk_engine.py is pinned byte for byte (test_claude_cho_viec_nen_0453.py), so the blanking wraps
 # ClaudeSDK._options from outside (claude_env_scrub), installed by the one factory every Claude engine comes from.
@@ -157,6 +204,7 @@ opts = eng._options()
 env = getattr(opts, "env", None) or {}
 check("Claude SDK: each Javis secret is overridden with an empty string",
       all(env.get(k) == "" for k in OWN), {k: env.get(k) for k in OWN})
+check("Claude SDK: the ElevenLabs key Javis shares with tools is not blanked", TOOL_KEY not in env)
 check("Claude SDK: the owner's Anthropic key is not touched", "ANTHROPIC_API_KEY" not in env
       or env.get("ANTHROPIC_API_KEY") == "owner-anthropic-8")
 check("Claude SDK: the merged child environment the SDK builds has no secret",

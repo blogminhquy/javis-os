@@ -27,8 +27,10 @@ OWN_SECRETS = frozenset({
     "JAVIS_ADMIN_PASSWORD",       # docker-compose: the dashboard's admin password
     "WATCHTOWER_TOKEN",           # docker-compose: what the Update button sends to Watchtower
     "WATCHTOWER_HTTP_API_TOKEN",
-    "ELEVENLABS_API_KEY",         # config.py puts the saved ElevenLabs key here for the TTS client
 })
+# Not here on purpose: ELEVENLABS_API_KEY. config.apply_tool_env puts the key saved in Settings > Voice into the
+# environment so the engines' shell children (video-use transcription) get it; for_mcp still withholds it from
+# third-party MCP servers as a credential.
 _CREDENTIAL = re.compile(r"(?:^|_)(?:API_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|COOKIE|"
                          r"PRIVATE_KEY|ACCESS_KEY|AUTH)(?:_|$)")
 # Names that look like credentials but are not, and that tools started as children rely on.
