@@ -16,7 +16,9 @@ rolling out its beta, for a Webcake card. Checks:
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
+import json
 import os
+import re
 import sys
 import tempfile
 import urllib.parse
@@ -146,6 +148,11 @@ async def flow():
         r3 = await oauth_mcp.start_auth(cid, "http://localhost:7788/connect/oauth/callback")
     check("a browser on the Javis machine itself needs no paste (the callback reaches Javis)",
           r3.get("ok") and not r3.get("paste") and q_of(r3["url"]).get("redirect_uri") == LOOP, r3)
+    with patch.object(oauth_mcp, "_discover", no_md), \
+            patch.object(oauth_mcp.httpx, "AsyncClient", server(oauth_mcp.is_loopback)):
+        r4 = await oauth_mcp.start_auth(cid, "http://localhost:8080/connect/oauth/callback")
+    check("a dashboard tunnelled to another local port still gets the paste box (nothing answers on 7788 there)",
+          r4.get("ok") and r4.get("paste") is True and q_of(r4["url"]).get("redirect_uri") == LOOP, r4)
 
     # ---- 3/4. the pasted address finishes it
     check("a pending loopback sign-in awaits a paste", oauth_mcp.awaits_paste(q2["state"]))
@@ -220,6 +227,21 @@ js = open(os.path.join(ROOT, "dashboard", "console.js"), encoding="utf-8").read(
 calls = js.count("openOauthPaste(el, r)") - js.count("function openOauthPaste(el, r)")
 check("every dashboard sign-in start offers the paste box", js.count('postJson("/connect/oauth/start"') == calls,
       (js.count('postJson("/connect/oauth/start"'), calls))
+box = open(os.path.join(ROOT, "dashboard", "oauth-paste.js"), encoding="utf-8").read()
+html = open(os.path.join(ROOT, "dashboard", "index.html"), encoding="utf-8").read()
+lazy = json.loads(re.search(r'<script id="javis-lazy" type="application/json">(.*?)</script>', html, re.S).group(1))
+check("the paste box loads on demand (lazy group oauthpaste), not at start-up",
+      any(u.startswith("/static/oauth-paste.js?v=") for u in lazy.get("oauthpaste", []))
+      and "oauth-paste.js" not in re.sub(r'<script id="javis-lazy".*?</script>', "", html, flags=re.S)
+      and 'window.JavisNapCham.goi("oauthpaste", () => window.JavisOauthPaste.open(' in js)
+check("the paste box posts the pasted address and keeps the long explanation behind (i)",
+      'post("/connect/oauth/paste", { url: url })' in box
+      and 'window.JavisInfo.pair(esc(tw("cs.cn_paste_why"))' in box)
+for lang in ("vi", "en"):
+    d = json.load(open(os.path.join(ROOT, "dashboard", "i18n", lang + ".json"), encoding="utf-8"))
+    keys = set(re.findall(r'tw\("(cs\.cn_paste_\w+)"\)', box))
+    check(f"every paste box string exists in {lang}.json", keys and all(d.get(k) for k in keys),
+          sorted(k for k in keys if not d.get(k)))
 
 print()
 if _fails:

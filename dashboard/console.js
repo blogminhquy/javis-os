@@ -6079,35 +6079,10 @@
   function mHead(title) {
     return '<div class="mp-head"><div class="mp-title">' + title + '</div><button class="mp-x" data-act="close">' + X_ICON + '</button></div>';
   }
-  // Issue #2289: a sign-in server that refuses Javis's public address (Webcake Landing web) still takes the loopback one,
-  // so the provider sends the browser back to http://127.0.0.1/... (`r.paste` from /connect/oauth/start). Off the
-  // machine running Javis that page does not load, and its address is the only way back: the owner pastes it here.
+  // #2289: the provider returns to http://127.0.0.1 only (`r.paste`); the box for that page's address loads on demand.
   function openOauthPaste(el, r) {
     if (!r || !r.paste) return false;
-    const m = connModal(mHead(esc(window.t("cs.cn_paste_head")))
-      + '<div class="conn-form"><div class="mp-note">' + esc(window.t("cs.cn_paste_note")) + '</div>'
-      + '<label class="mcp-lb">' + esc(window.t("cs.cn_paste_lbl"))
-      + '<input class="js-input" id="opUrl" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:7777/connect/oauth/callback?code=...&state=..."></label>'
-      + '<button class="mp-btn primary" id="opGo">' + esc(window.t("cs.cn_paste_go")) + '</button></div>'
-      + '<div class="mp-foot"><span class="mp-note" id="opErr"></span><button class="mp-btn" data-act="close">' + esc(window.t("common.close")) + '</button></div>');
-    const go = m.querySelector("#opGo"), err = m.querySelector("#opErr");
-    go.onclick = async () => {
-      const url = m.querySelector("#opUrl").value.trim();
-      if (!url) { err.textContent = window.t("cs.cn_paste_empty"); return; }
-      go.disabled = true; err.textContent = window.t("settings.checking");
-      const res = await postJson("/connect/oauth/paste", { url });
-      go.disabled = false;
-      if (res && res.retry_url) {
-        // The provider turned a permission down and Javis asks again without it: a new sign-in, pasted the same way.
-        window.open(res.retry_url, "_blank");
-        m.querySelector("#opUrl").value = "";
-        err.textContent = window.t("cs.cn_paste_again");
-        return;
-      }
-      if (!res || !res.ok) { err.innerHTML = Icons.warn((res && res.error) || window.t("app.err_cap")); return; }
-      err.innerHTML = CHECK_ICON + " " + esc(window.t("cs.cn_paste_done"));
-      setTimeout(() => { closeConnModal(); if (el) renderConnect(el); }, 1200);
-    };
+    window.JavisNapCham.goi("oauthpaste", () => window.JavisOauthPaste.open(() => { if (el) renderConnect(el); }));
     return true;
   }
   // Shared from the start, not only once the Connections page has been opened: the brain backup box on the
@@ -6219,8 +6194,7 @@
     // Kết nối TỰ THÊM không có ô key khai trong catalog để "thay key", nên kết nối lại chính là
     // mở lại form của nó ở chế độ Sửa (đổi URL, header, lệnh, env).
     if ((c.connector_id || "custom") === "custom" && c.auth !== "oauth") { closeConnModal(); return openMcpForm(el, c); }
-    // Personal Zalo signs in with a QR code and has no key to change: signing in again is a new scan, which renews
-    // this connection's session in place (zalo_login). The key form it used to open had no field to fill.
+    // Zalo: no key to change; a new QR scan renews this connection in place (zalo_login).
     if (con && con.auth_type === "qr" && !con.qr_login) { closeConnModal(); return openQrFlow(el, con, false, c); }
     if (ctx && con && con.auth_type === "oauth" && hasClientFields(con)) return openOauthReKey(el, c, con, ctx);
     if ((c.auth || "") === "oauth" || (con && con.auth_type === "oauth")) {
@@ -6506,8 +6480,7 @@
   // QR sign-in. Zalo keeps its own endpoints. A connector that declares its own sign-in command (`qr_login`, 0.680.0,
   // e.g. the WhatsApp Store pack) goes through /connect/qr/*: its `warnings` sit behind (i) next to the short risk
   // line, and the QR button stays off until the owner ticks that they read them.
-  // `again`: a saved Zalo connection to sign in again (Reconnect on its card). The scan renews that connection's session
-  // in place, so its brains and bots stay; without it the scan adds a connection.
+  // `again`: a saved Zalo connection whose session the scan renews (Reconnect).
   function openQrFlow(el, con, isFirst, again) {
     const generic = !!con.qr_login;
     const base = generic ? "/connect/qr" : "/connect/zalo";
@@ -6557,8 +6530,6 @@
           zone.innerHTML = '<div class="mp-note" style="margin-top:8px">' + esc(window.t("cs.cn_qr_scanned")) + '</div>';
         } else if (st.state === "done") {
           clearInterval(_connPoll); _connPoll = null; _qrCancel = null;
-          // `renewed`: the scan was a new sign-in of a connection already saved (Reconnect, or the same account
-          // scanned again from Add), not a new connection.
           zone.innerHTML = '<div class="conn-ok">' + CHECK_ICON + ' ' + esc(window.t(st.renewed ? "cs.cn_renewed" : "cs.cn_signed_in")) + ' <b>' + esc(st.label || con.name || "") + '</b>'
             + (isFirst && !st.renewed ? '<div class="conn-hint">' + esc(generic ? window.t("cs.cn_hint_qr", { name: con.name || "" }) : window.t("cs.cn_hint_zalo")) + '</div>' : "") + '</div>';
           setTimeout(() => {

@@ -438,6 +438,19 @@ def is_loopback(uri) -> bool:
     return host in ("localhost", "127.0.0.1", "::1")
 
 
+def _lands_here(redirect_uri, loop) -> bool:
+    """A browser whose own callback is `redirect_uri` also reaches the loopback callback `loop`: it runs on the Javis
+    machine at the same port. A dashboard reached through a tunnel on another port (ssh -L 8080:localhost:7777) is
+    loopback too, but nothing answers on 127.0.0.1:7777 there, so it still needs the paste box."""
+    if not (is_loopback(redirect_uri) and is_loopback(loop)):
+        return False
+    try:
+        a, b = urllib.parse.urlsplit(str(redirect_uri)), urllib.parse.urlsplit(str(loop))
+        return (a.port or 80) == (b.port or 80)
+    except ValueError:
+        return False
+
+
 def loopback_redirect() -> str:
     """The callback on this machine's own loopback address, for a server that refuses Javis's public one.
 
@@ -603,7 +616,7 @@ async def start_auth(conn_id, redirect_uri, _retry=0, after=None):
         redirect_refused = False
         if client_id and ent.get("loopback_redirect"):
             # A client registered for the loopback callback (#2289) only ever gets its code there.
-            paste = not is_loopback(redirect_uri)
+            paste = not _lands_here(redirect_uri, ent["loopback_redirect"])
             redirect_uri = ent["loopback_redirect"]
         if not client_id and md.get("registration_endpoint"):
             client_id, dcr_error, dcr_detail, dcr_mismatch = await _register(md["registration_endpoint"], redirect_uri)

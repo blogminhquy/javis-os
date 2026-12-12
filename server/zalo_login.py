@@ -174,15 +174,24 @@ def _read_registry_raw(home):
 
 
 def _write_private(path: str, text: str) -> None:
-    """Write a file only its owner can read, whole: written next to it, then moved over it."""
+    """Write a file only its owner can read, whole: written next to it, created owner-only from the start (the session
+    cookie is never readable by others, not even for a moment), then moved over it. A failed write leaves no copy."""
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
     try:
-        os.chmod(tmp, 0o600)
-    except OSError:
-        pass
-    os.replace(tmp, path)
+        fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        try:
+            os.chmod(tmp, 0o600)     # a .tmp left by an older run keeps its mode through O_CREAT
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 def copy_sign_in(src_home: str, dst_home: str, own_ids: set) -> bool:
@@ -225,14 +234,14 @@ def copy_sign_in(src_home: str, dst_home: str, own_ids: set) -> bool:
 def _renew(sess, conn, own_ids):
     """Finish a sign-in as a NEW SESSION of the saved connection `conn`: its id, name, brains and bots stay, only the
     Zalo session is replaced, and javis-zalo restarts on it."""
-    ten = str(conn.get("label") or "Zalo")
+    name = str(conn.get("label") or "Zalo")
     home = conn_home(conn)
     try:
         ok = bool(home) and copy_sign_in(sess["home"], home, own_ids)
     except OSError as e:
         sess.update(state="error", error=localefmt.chu(
-            f"Đăng nhập được nhưng không chép được phiên vào kết nối \"{ten}\": {e}",
-            f"Signed in, but the session could not be copied into the connection \"{ten}\": {e}"))
+            f"Đăng nhập được nhưng không chép được phiên vào kết nối \"{name}\": {e}",
+            f"Signed in, but the session could not be copied into the connection \"{name}\": {e}"))
         return
     if not ok:
         sess.update(state="error", error=localefmt.chu(
@@ -252,7 +261,7 @@ def _renew(sess, conn, own_ids):
     except Exception:       # noqa: BLE001
         pass
     # The sign-in folder only carried the session over: removed when the CLI has exited (`_reader`).
-    sess.update(state="done", label=ten[:60], conn_id=conn["id"], renewed=True, drop_home=True)
+    sess.update(state="done", label=name[:60], conn_id=conn["id"], renewed=True, drop_home=True)
     try:
         import mcp_hub
         mcp_hub.invalidate_cache()
@@ -275,11 +284,11 @@ def _finish_ok(sess, obj):
             return
         had = account_ids(conn_home(target))
         if had and own and not (own & had):
-            ten = str(target.get("label") or "Zalo")
+            name = str(target.get("label") or "Zalo")
             sess.update(state="error", wrong_account=True, error=localefmt.chu(
-                f"Nick vừa quét không phải nick của kết nối \"{ten}\", nên Javis không đổi gì. Mở app Zalo bằng đúng "
+                f"Nick vừa quét không phải nick của kết nối \"{name}\", nên Javis không đổi gì. Mở app Zalo bằng đúng "
                 "nick đó rồi quét lại. Muốn nối nick khác thì dùng nút thêm kết nối Zalo.",
-                f"The account you scanned is not the account of the connection \"{ten}\", so Javis changed nothing. "
+                f"The account you scanned is not the account of the connection \"{name}\", so Javis changed nothing. "
                 "Open the Zalo app signed in as that account and scan again. To connect another account, add a new "
                 "Zalo connection."))
             return
@@ -290,13 +299,13 @@ def _finish_ok(sess, obj):
         # card could not show a QR, and the new scan was turned away as "already connected".
         target = dup
     elif dup is not None:
-        ten = str(dup.get("label") or "Zalo")
+        name = str(dup.get("label") or "Zalo")
         sess.update(state="error", duplicate=True, error=localefmt.chu(
-            f"Nick Zalo vừa quét đã kết nối sẵn ở \"{ten}\". Hai kết nối cùng một nick sẽ giành nhau và bot lỡ tin, nên "
-            f"Javis không đổi gì. Muốn đăng nhập lại nick này thì bấm Kết nối lại trên thẻ \"{ten}\".",
-            f"The Zalo account you scanned is already connected as \"{ten}\". Two connections of one account take the "
+            f"Nick Zalo vừa quét đã kết nối sẵn ở \"{name}\". Hai kết nối cùng một nick sẽ giành nhau và bot lỡ tin, nên "
+            f"Javis không đổi gì. Muốn đăng nhập lại nick này thì bấm Kết nối lại trên thẻ \"{name}\".",
+            f"The Zalo account you scanned is already connected as \"{name}\". Two connections of one account take the "
             f"connection from each other and the bots miss messages, so Javis changed nothing. To sign this account in "
-            f"again, press Reconnect on the \"{ten}\" card."))
+            f"again, press Reconnect on the \"{name}\" card."))
         return
     if target is not None:
         _renew(sess, target, own)

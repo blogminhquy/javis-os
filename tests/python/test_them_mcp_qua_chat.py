@@ -204,6 +204,19 @@ _started.clear()
 r = chay(op="add", name="Nguồn có key sai", url="https://badkey.example/mcp", headers="Authorization: Bearer x")
 check("401 with a key already given: no sign-in link, generic error", not _started and "401" in r)
 
+async def _fake_begin_paste(cid, redirect_uri, after=None):
+    _started.update(cid=cid, redirect=redirect_uri, after=after)
+    return {"ok": True, "url": "https://auth.example/authorize?state=loop", "paste": True}
+
+
+# #2289: a server that only returns to 127.0.0.1 needs the card's paste box; a chat link would end on a dead page.
+oauth_mcp.begin_custom_sign_in = _fake_begin_paste
+r = chay(op="add", name="Loopback only", url="https://loop.example/mcp")
+check("loopback-only sign-in: no link in chat, points to the card's Sign in and the paste box",
+      "authorize" not in r and "Sign in" in r and "paste" in r)
+oauth_mcp.begin_custom_sign_in = _fake_begin
+_started.clear()
+
 domain_routes.public_base_url = lambda: ""
 r = chay(op="add", name="Không tên miền", url="https://nodomain.example/mcp")
 check("no public address: points to the card's Sign in button", "nút Đăng nhập" in r and "authorize" not in r)
