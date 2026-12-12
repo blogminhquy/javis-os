@@ -43,6 +43,7 @@ import uuid
 from pathlib import Path
 from typing import AsyncIterator, Optional
 
+import child_env
 import localefmt
 import own_writes
 from claude_cli import _ACTIVE_PROCS, _PROC_LOCK, _home_dir, _kill_tree, _no_window, tim_binary
@@ -946,7 +947,7 @@ def list_models(env: Optional[dict] = None) -> Optional[list]:
     cli = find_antigravity_cli()
     if not cli:
         return None
-    run_env = {**os.environ, **env} if env else None
+    run_env = {**child_env.for_engine(), **env} if env else None   # `agy models` only lists, no agent turn
     # Bản >= 1.1.12 có --output-format cho `models`; bản cũ thì chỉ in chữ. Thử JSON trước.
     # 1.5.15 dropped the flag from `models` again ("flags provided but not defined"), so every
     # refresh paid for a failing process first. A binary that refused it once is not asked again.
@@ -1524,16 +1525,18 @@ class AntigravityCLI:
         return self.cli_path is not None
 
     def engine_env(self):
-        """The environment agy starts with (None = the server's own)."""
+        """The environment agy starts with: the server's own without Javis's secrets (child_env, after
+        Harness2#37), so an `env` agy's shell prints never shows the admin password or a Javis token."""
+        base = child_env.for_engine()
         try:   # what agy's shell leaves running is adopted after the turn (tien_trinh_nen.ENV_MARK)
             import tien_trinh_nen
-            env = tien_trinh_nen.mark_env(None, self.tag)
+            env = tien_trinh_nen.mark_env(base, self.tag)
         except Exception:  # noqa: BLE001
-            env = None
+            env = base
         # An extra Google account (plan_accounts, Linux only): agy runs with that account's own HOME and keeps
         # its token in a file there instead of the machine's one keyring login.
         if getattr(self, "agy_home", None):
-            env = dict(env if env is not None else os.environ)
+            env = dict(env)
             env["HOME"] = self.agy_home
             env["GEMINI_FORCE_FILE_STORAGE"] = "true"
         return env

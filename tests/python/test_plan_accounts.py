@@ -125,8 +125,8 @@ check("a Codex engine on account 1 keeps the default folder", e1.codex_home is N
 import claude_cli  # noqa: E402
 check("codex_env takes an account folder", claude_cli.codex_env(str(fb))["CODEX_HOME"] == str(fb))
 import grok_cli  # noqa: E402
-check("Grok runs with GROK_HOME of its account", grok_cli._moi_truong("/tmp/g")["GROK_HOME"] == "/tmp/g")
-check("Grok on account 1 keeps the default", "GROK_HOME" not in grok_cli._moi_truong())
+check("Grok runs with GROK_HOME of its account", grok_cli._grok_env("/tmp/g")["GROK_HOME"] == "/tmp/g")
+check("Grok on account 1 keeps the default", "GROK_HOME" not in grok_cli._grok_env())
 c = FakeClaude()
 P.use(c, "anthropic-cli", "acc_k")
 check("a Claude engine on account 2 hands CLAUDE_CONFIG_DIR to the claude process",

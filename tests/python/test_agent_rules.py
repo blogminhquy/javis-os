@@ -94,7 +94,8 @@ def test_owner_rule_survives_many_lessons():
         assert "JAVIS_RULE" not in out and "Dạ em nhớ rồi." in out
         for i in range(30):
             main._ket_luot_agent(brain, "cham-khach", f"việc {i}",
-                                 f"xong {i}\nJAVIS_LESSON: Bài học số {i}\n")
+                                 f"xong {i}\nJAVIS_LESSON: when: việc số {i} | do: Bài học số {i} | "
+                                 f"evidence: kết quả lượt {i}\n")
         text = _mem(brain).read_text(encoding="utf-8")
         assert f"- {ZALO_RULE}" in text, text
         # T3 phần L (thiết kế 8.1): JAVIS_LESSON của chat riêng nay vào kho bài học phạm vi `dm:<agent_key>`, không vào
@@ -102,7 +103,7 @@ def test_owner_rule_survives_many_lessons():
         assert "Bài học số" not in text, "dm lessons no longer go to MEMORY.md"
         key = main._dm_agent_key(brain, "cham-khach")
         got = [r["text"] for r in agent_lessons.lessons(main._resonance_store(), key, scope=f"dm:{key}")]
-        assert "Bài học số 29" in got and len(got) == 30, got
+        assert any("Bài học số 29" in g for g in got) and len(got) == 30, got
         # And it reaches the agent's prompt on the next run.
         _mk, sysprompt, _log, _learn = main._workflow_agent_helpers(brain, tools=None)
         assert ZALO_RULE in sysprompt("cham-khach")[1]
@@ -130,7 +131,7 @@ def test_memory_write_refuses_to_drop_owner_lines():
         # Simulate a future bug in the merge step that loses the owner's section.
         orig = agent_rules.merge_bullets
         try:
-            agent_rules.merge_bullets = lambda text, header, items, cap=None: \
+            agent_rules.merge_bullets = lambda text, header, items, cap=None, **_kw: \
                 f"{header}\n- " + "\n- ".join(items)
             main._ghi_bai_hoc(brain, "cham-khach", ["bài học mới"])
         finally:

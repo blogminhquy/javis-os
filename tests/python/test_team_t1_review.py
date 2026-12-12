@@ -295,7 +295,7 @@ def section_r2():
 
 # ═════════════ R3: đầu ra không hợp lệ không ghi bộ nhớ bền ═════════════
 def section_r3():
-    LESSON = "\nJAVIS_LESSON: {}"
+    LESSON = "\nJAVIS_LESSON: when: {} | do: write the result down | evidence: this r3 test run"
 
 
     def lesson_events(mark):
@@ -306,7 +306,7 @@ def section_r3():
     check("R3 đối chứng: đầu ra hợp lệ ghi bài học vào bộ nhớ agent, tin sạch marker",
           "GOOD_LESSON_101" in memory_text(w["d"]) and w["task"]["status"] == "done"
           and "JAVIS_LESSON" not in w["msgs"][0]["content"])
-    good = [x for x in scoped_lessons() if x["text"] == "GOOD_LESSON_101"]
+    good = [x for x in scoped_lessons() if "GOOD_LESSON_101" in x["text"]]
     check("R3 + T3: bài học của lượt nhóm vào phạm vi team:<id> (nguồn self, gắn lượt), không vào MEMORY.md",
           len(good) == 1 and good[0]["scope"] == f"team:{w['t']['team_id']}" and good[0]["source"] == "self"
           and '"turn:' in good[0]["source_refs_json"] and "GOOD_LESSON_101" not in memory_files_text(w["d"]), good)

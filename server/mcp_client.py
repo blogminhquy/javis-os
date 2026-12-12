@@ -28,6 +28,7 @@ from pathlib import Path
 
 import httpx
 
+import child_env
 import mcp_orphans
 import tool_images
 import winproc
@@ -440,9 +441,15 @@ class McpStdioSession:
                 await asyncio.to_thread(mcp_orphans.reap_same_home, self.single_socket_home())
             except Exception as e:      # noqa: BLE001
                 print(f"[mcp orphans] {type(e).__name__}: {e}", file=sys.stderr)
-        env = dict(os.environ)
+        # No credential from the server's environment reaches a third-party server (child_env, after Harness2#37);
+        # a key this connection needs is in its own env, added back here.
+        env = child_env.for_mcp()
         env.update(_owner_tz_env(self.env))
         env.update(self.env)
+        _withheld = child_env.withheld_from_mcp(given=self.env)
+        if _withheld:
+            print(f"[mcp] {self.label}: not passing {', '.join(_withheld[:8])} from the server's environment; set it "
+                  "in this connection's env if the server needs it", file=sys.stderr)
         kwargs = {}
         if os.name == "nt":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -580,7 +587,7 @@ class McpStdioSession:
         installs again. Also clears the stderr tail of an earlier failed run of this session."""
         import npx_cache
         self._stderr.clear()
-        env = dict(os.environ)
+        env = child_env.for_mcp()
         env.update(self.env)
         try:
             self.npx_check = await asyncio.to_thread(npx_cache.prepare, self.command, self.args, env)

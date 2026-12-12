@@ -806,6 +806,10 @@ class ClaudeVoiceBrain(VoiceBrain):
                     kw["env"] = _acc
         except Exception:
             pass
+        if "env" in fields:
+            # Javis's own secrets reach `claude` empty: the SDK copies the server's environment itself (child_env).
+            import child_env
+            kw["env"] = {**(kw.get("env") or {}), **child_env.blanked()}
         return ClaudeAgentOptions(**kw)
 
     async def _ensure(self):
