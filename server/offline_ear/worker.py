@@ -14,6 +14,12 @@ import subprocess
 import sys
 
 PACKAGE = "faster-whisper>=1.1,<2"
+# faster-whisper asks for "av>=11" with no ceiling, so pip takes the newest PyAV. av 15 dropped the
+# "metadata_errors" argument that faster_whisper/audio.py still passes, and since then every fresh
+# install failed on the first voice message with a TypeError instead of transcribing it. Pin the last
+# version that both works and ships a wheel everywhere we install: av 14.4.0 has no Windows wheel, so
+# "av<15" would send pip off to build PyAV from source and ask for a C++ compiler.
+AV_PIN = "av==13.1.0"
 
 
 def say(**kw):
@@ -31,7 +37,7 @@ def install(lib, model, model_dir):
     os.makedirs(model_dir, exist_ok=True)
     print("Installing " + PACKAGE + " ...", flush=True)
     code = subprocess.call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check",
-                            "--upgrade", "--target", lib, PACKAGE])
+                            "--upgrade", "--target", lib, PACKAGE, AV_PIN])
     if code != 0:
         say(ok=False, error=f"pip exited with code {code}")
         return 1
