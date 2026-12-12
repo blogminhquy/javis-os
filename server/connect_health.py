@@ -65,6 +65,10 @@ _EN = {
     "để Javis dọn bản hỏng và cài lại.":
         "The connector's installed package is missing files (an interrupted install). Wait about "
         "two minutes, then click Check and Javis removes the broken copy and installs it again.",
+    "Bộ nhớ đệm npm của trình kết nối còn danh sách phiên bản cũ. Bấm Kiểm tra để Javis tải "
+    "lại danh sách mới.":
+        "The connector's npm cache holds an old list of package versions. Click Check and Javis "
+        "fetches a fresh one.",
     "Composio từ chối consumer key mà Javis đang dùng. Vào Composio "
     "For You → Connect my agent, lấy key ck_*, nhập vào thẻ Composio "
     "trong Javis rồi bấm Kết nối hoặc Kết nối lại. Kết nối lại riêng "
@@ -147,6 +151,13 @@ def classify_error(err: str, conn=None) -> tuple[str, str]:
         # alone (it may still be mid-install), so a Check right away would repair nothing.
         return "install", ("Gói cài đặt của trình kết nối bị thiếu file (cài dở). Chờ khoảng hai "
                            "phút rồi bấm Kiểm tra để Javis dọn bản hỏng và cài lại.")
+    # npm trusted an old cached package list (`--prefer-offline`) and found no version for a range the package now
+    # asks for (#2273). The failed start already made the next one fetch fresh metadata (npx_cache.want_online).
+    import npx_cache
+    # Only a connection started with `--prefer-offline` gets the fresh start; elsewhere ETARGET means the version is gone.
+    if npx_cache.stale_metadata(low) and _is_npx(conn) and "--prefer-offline" in ((conn or {}).get("args") or []):
+        return "install", ("Bộ nhớ đệm npm của trình kết nối còn danh sách phiên bản cũ. Bấm Kiểm tra để Javis tải "
+                           "lại danh sách mới.")
     if any(s in low for s in _SPAWN_HINTS):
         return "spawn", "Không khởi động được trình kết nối trên máy chạy Javis."
     if _has_status(low, *_NET_STATUS) or any(s in low for s in _NET_HINTS):

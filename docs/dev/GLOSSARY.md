@@ -292,7 +292,7 @@ frequent first; the meaning column gives the compound in which a word usually ap
 | `phep` | phép | permission (`cho phép` = allow) | `_nhom_duoc_phep` |
 | `phien` | phiên | session; version (`phiên bản`); transcription (`phiên âm`) | `co_phien`, `phien_am` |
 | `phong` | phòng | fallback, spare (`dự phòng`) | `MODELS_DU_PHONG` |
-| `phu` | phụ, phủ | auxiliary, secondary; overlay | `la_phu_engine`, `lop_phu` |
+| `phu` | phụ, phủ | auxiliary, secondary; overlay | `lop_phu` |
 | `phuc` | phục | restore, recover (`khôi phục`) | `sinh_ma_khoi_phuc` |
 | `qua` | qua, quá, quả | via, past; too much; result (`kết quả`) | `qua_tran_argv`, `bo_qua` |
 | `quan` | quan | take over (`tiếp quản`); observe (`quan sát`); overview (`tổng quan`) | `tiep_quan`, `usage_tong_quan` |
@@ -318,7 +318,7 @@ frequent first; the meaning column gives the compound in which a word usually ap
 | `thang` | tháng, thẳng | month; straight, direct | `_THANG`, `DUOI_XEM_THANG` |
 | `thanh` | thanh, thành | bar; become; member (`thành viên`) | `capNhatThanhGoi`, `_thanh_vien` |
 | `that` | thật | real, actual | `co_that` |
-| `thay` | thay, thấy | replace; see, find (`tìm thấy`) | `_link_file_khong_thay` |
+| `thay` | thay, thấy | replace; see, find (`tìm thấy`) | `_da_bi_thay` |
 | `them` | thêm | add, more | `taiThem` |
 | `theo` | theo | following, according to, by | `theo_ngay` |
 | `thich` | thích | explain (`giải thích`); caption (`chú thích`); compatible (`tương thích`) | `chu_thich_anh` |

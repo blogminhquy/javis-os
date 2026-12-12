@@ -391,14 +391,19 @@ def resume_lost_event() -> dict:
 
 
 async def cold_query(cli, prompt) -> AsyncIterator[dict]:
-    """`cli.query`, with a lost thread reported by an exit code turned into the `resume_failed` event."""
+    """`cli.query`, with a lost thread reported by an exit code turned into the `resume_failed` event, and a full
+    thread after a tool ran not marked for a rerun (#2272, claude_thread_full.after_tools)."""
+    import claude_thread_full
     had = bool(getattr(cli, "session_id", None))
+    ran_tool = False
     async for ev in cli.query(prompt):
+        if ev.get("type") == "tool_call":
+            ran_tool = True
         if (had and ev.get("type") == "error" and not ev.get("resume_failed")
                 and resume_lost(ev.get("content"), getattr(cli, "_stderr_tail", ()))):
             cli.session_id = None
             ev = resume_lost_event()
-        yield ev
+        yield claude_thread_full.after_tools(ev, ran_tool)
 
 
 async def query(cli, prompt, key: str) -> AsyncIterator[dict]:
@@ -477,6 +482,7 @@ def _options_and_fingerprint(cli, own_prompt: bool = False):
 async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]:
     import claude_bg_wait
     import claude_sdk_engine as eng
+    import claude_thread_full
     import localefmt
     import turn_context
     from claude_agent_sdk import ResultMessage
@@ -517,6 +523,7 @@ async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]
     completion = eng._CompletionWatch(RESULT_IDLE if getattr(opts, "include_hook_events", False) else None)
     started = time.time()
     tools_running = 0
+    ran_tool = False
     got_any = False
     auth_race = False
     clean = False              # the turn reached its ResultMessage: the client is in a known state
@@ -636,11 +643,12 @@ async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]
                     auth_race = True   # another process spent the refresh token: a new process reads the fresh file
                 if ev["type"] == "tool_call":
                     tools_running += 1
+                    ran_tool = True
                 elif ev["type"] == "tool_result":
                     tools_running = max(0, tools_running - 1)
                 elif ev.get("resume_failed"):
                     cli.session_id = None
-                yield bg.merge(ev)
+                yield bg.merge(claude_thread_full.after_tools(ev, ran_tool))   # #2272
             completion.observe(msg, tools_running, loop.time())
             if isinstance(msg, ResultMessage) and bg.keep_going(msg, completion, loop.time()):
                 agen = client.receive_response().__aiter__()

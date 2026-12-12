@@ -97,9 +97,9 @@ check("markdown link /C:/... inside the brain becomes relative",
       main._link_muc_tieu_moi(BRAIN, "/C:/brain/wiki/bao-cao.md"))
 check("same result as the C:/ form", main._link_muc_tieu_moi(BRAIN, "C:/brain/wiki/bao-cao.md") == "wiki/bao-cao.md")
 check("a real /C:/ link is not reported missing",
-      main._link_file_khong_thay(BRAIN, "Xem [báo cáo](/C:/brain/wiki/bao-cao.md).") == [])
+      main._missing_file_links(BRAIN, "Xem [báo cáo](/C:/brain/wiki/bao-cao.md).") == [])
 check("a /C:/ link to a file that does not exist is still reported",
-      main._link_file_khong_thay(BRAIN, "Xem [x](/C:/brain/wiki/khong-co.md).") == ["/C:/brain/wiki/khong-co.md"])
+      main._missing_file_links(BRAIN, "Xem [x](/C:/brain/wiki/khong-co.md).") == ["/C:/brain/wiki/khong-co.md"])
 
 out = main._chuan_hoa_link_file(BRAIN, "File ở /C:/brain/wiki/bao-cao.md nhé.")
 check("bare /C:/ path in the brain becomes a clickable relative path", out == "File ở `wiki/bao-cao.md` nhé.", out)

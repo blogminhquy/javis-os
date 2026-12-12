@@ -495,11 +495,13 @@ def nhan_nuoi_theo_tag(tag: str, brain_root: str, chat_id: str, *, hua: bool = F
         if not nhom_con_song(pgid):
             continue
         tv = _thanh_vien(pgid)
-        if la_phu_engine(tv):
+        if is_engine_helper(tv):
             continue
         if not mo_ta_lenh(tv) or all(_VO_VI.match(str(m.get("cmd") or "x").split()[0]) for m in tv):
             time.sleep(0.15)          # vừa fork chưa kịp exec: đợi một nhịp ngắn rồi đọc lại
             tv = _thanh_vien(pgid) or tv
+            if is_engine_helper(tv):  # what it exec'd into may be a helper too
+                continue
         cwd = next((m["cwd"] for m in tv if m.get("cwd")), "") or str(brain_root or "")
         v = {
             "id": "j" + uuid.uuid4().hex[:8],
@@ -564,18 +566,36 @@ def ngung_theo_doi(job_id: str) -> None:
 # Tiến trình phụ của chính engine (máy chủ MCP chạy stdio) có khi nán lại một nhịp sau khi
 # engine thoát. Đó không phải "việc chạy nền" của người dùng: nhận nuôi là báo nhầm một cái
 # "việc đã xong sau 3 giây: node mcp-server...". Nhóm chỉ gồm những tiến trình kiểu này thì bỏ.
-_PHU_ENGINE = re.compile(r"(\bmcp\b|mcp-server|modelcontextprotocol|mcp_hub|codex mcp)", re.I)
+_ENGINE_HELPER = re.compile(r"(\bmcp\b|mcp-server|modelcontextprotocol|mcp_hub|codex mcp)", re.I)
+
+# Helpers a TOOL leaves running for itself once its own command is done (#2279): HyperFrames keeps the browser warm
+# for 5 minutes (`node .../hyperframes/dist/warmCheck.js 300000`), and build tools keep a daemon for the next build
+# (esbuild's service, the Gradle and Kotlin daemons, MSBuild's reusable nodes). They are not the owner's work: adopting
+# one opened a follow-up turn about nothing ("[Background job finished] warmCheck.js 300000") or kept a job "running"
+# until the watch limit. Matched on a ROOT process only (see is_engine_helper), so `gradle build` itself is still work.
+_TOOL_HELPER = re.compile(
+    r"(hyperframes[/\\]dist[/\\]warmCheck\.js"
+    r"|\besbuild\b.*\s--service="
+    r"|org\.gradle\.launcher\.daemon\.bootstrap\.GradleDaemon"
+    r"|KotlinCompileDaemon"
+    r"|MSBuild\.dll\b.*[/-]nodemode:)", re.I)
 
 
-def la_phu_engine(tv: List[dict]) -> bool:
-    """Nhóm là tiến trình phụ của engine: mọi tiến trình GỐC (cha không nằm trong nhóm, tức là
-    đứa bị bỏ lại khi engine thoát) đều là máy chủ MCP. Con cháu của chúng thì tên gì cũng được."""
-    song = [m for m in tv if m.get("state") != "Z"]
-    if not song:
+def is_tool_helper(command: str) -> bool:
+    """A command line that is a tool's own helper (_TOOL_HELPER), never the owner's work."""
+    return bool(_TOOL_HELPER.search(str(command or "")))
+
+
+def is_engine_helper(members: List[dict]) -> bool:
+    """The group is helpers only: every ROOT process (its parent is not in the group, i.e. what was left behind when
+    the engine or the tool exited) is an MCP server or a tool's own helper. Their children may be named anything."""
+    alive = [m for m in members if m.get("state") != "Z"]
+    if not alive:
         return False
-    pids = {m.get("pid") for m in song}
-    goc = [m for m in song if m.get("ppid") not in pids]
-    return bool(goc) and all(_PHU_ENGINE.search(str(m.get("cmd") or "")) for m in goc)
+    pids = {m.get("pid") for m in alive}
+    roots = [m for m in alive if m.get("ppid") not in pids]
+    return bool(roots) and all(_ENGINE_HELPER.search(str(m.get("cmd") or ""))
+                               or is_tool_helper(str(m.get("cmd") or "")) for m in roots)
 
 
 def co_nhom_song(tag: str) -> bool:
@@ -729,12 +749,25 @@ def kiem_mot_luot(now: float = 0.0) -> List[dict]:
     xong: List[dict] = []
     with _KHOA:
         chay = [v for v in _VIEC.values() if v.get("trang_thai") == "run"]
+    dropped = False
     for v in chay:
+        if is_tool_helper(v.get("mo_ta")):
+            # A tool's own helper (#2279), adopted before it exec'd or by a version without this check: stop watching
+            # it without a word, whether it still runs or not. Reporting it would open a follow-up turn about nothing.
+            with _KHOA:
+                _VIEC.pop(v.get("id"), None)
+            dropped = True
+            continue
         if nhom_con_song(v.get("pgid") or 0):
             # Lúc nhận nuôi, lệnh ngầm có khi mới fork xong (chỉ thấy vỏ "sh"). Nhịp sau đã exec
             # thành lệnh thật: cập nhật mô tả và thư mục làm việc cho báo cáo cuối dễ đọc.
             if v.get("mo_ta") in ("", "tiến trình nền") or _VO_VI.match(str(v.get("mo_ta") or "").split(" ")[0]):
                 tv = _thanh_vien(v.get("pgid") or 0)
+                if is_engine_helper(tv):
+                    with _KHOA:
+                        _VIEC.pop(v.get("id"), None)
+                    dropped = True
+                    continue
                 moi = mo_ta_lenh(tv)
                 if moi and moi != v.get("mo_ta"):
                     v["mo_ta"] = moi
@@ -751,7 +784,7 @@ def kiem_mot_luot(now: float = 0.0) -> List[dict]:
         v["ket_thuc"] = moc
         v["file_moi"] = file_moi(v.get("cwd") or v.get("brain_root") or "", float(v.get("bat_dau") or moc))
         xong.append(v)
-    if xong:
+    if xong or dropped:
         _luu()
     return [dict(v) for v in xong]
 

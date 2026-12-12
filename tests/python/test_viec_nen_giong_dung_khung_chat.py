@@ -134,7 +134,7 @@ def lap_gia():
     async def _khong_canh_bao(brain, chat, text, trace):
         return ""
     main._canh_bao_hua_suong = _khong_canh_bao
-    main._link_file_khong_thay = lambda root, text: []
+    main._missing_file_links = lambda root, text: []
 
     main._TG_SESS.clear()
     main._TG_SID_MAP.clear()

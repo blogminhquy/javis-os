@@ -380,13 +380,23 @@ class McpStdioSession:
         venv_bin = str(Path(sys.executable).parent)
         search = venv_bin + os.pathsep + os.environ.get("PATH", "")
         resolved = shutil.which(self.command, path=search) or self.command
+        args = self.args
+        import npx_cache
+        if npx_cache.online_pending(self._online_key()):
+            # The last start failed on npm's stale cached package list (#2273): this one asks the registry again.
+            args = npx_cache.online_args(args)
         # CreateProcess không chạy .cmd/.bat trực tiếp (npx trên Windows là npx.cmd)
         if str(resolved).lower().endswith((".cmd", ".bat")):
             direct = npx_node_argv(resolved)
             if direct:
-                return direct + self.args
-            return ["cmd.exe", "/c", resolved] + self.args
-        return [resolved] + self.args
+                return direct + args
+            return ["cmd.exe", "/c", resolved] + args
+        return [resolved] + args
+
+    def _online_key(self) -> str:
+        """Who `npx_cache.want_online` remembers: the connection, or the command line when there is none. Kept on the
+        module, not on this object: the pool replaces a session whose handshake failed."""
+        return getattr(self, "key", "") or (str(self.command) + " " + " ".join(str(a) for a in self.args))
 
     async def _drain_stderr(self):
         try:
@@ -570,6 +580,7 @@ class McpStdioSession:
                 await self._rpc("notifications/initialized", notify=True)
                 self._init_done = True
                 self.last_init_error = ""
+                npx_cache.online_done(self._online_key())
             except Exception as e:
                 # Never reuse a process whose handshake failed. A second `initialize` sent to the
                 # same pid would keep a server that hangs at startup alive for good, reading as
@@ -577,6 +588,8 @@ class McpStdioSession:
                 # fresh process through start(), which also checks the npx folder again.
                 self.last_init_error = f"{type(e).__name__}: {e}"[:300]
                 await self._discard_process()
+                if npx_cache.stale_metadata(" ".join(self._stderr) + " " + str(e)):
+                    npx_cache.want_online(self._online_key())
                 raise
             finally:
                 npx_cache.release(folder)
