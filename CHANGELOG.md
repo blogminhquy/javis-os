@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.713.1] - 2026-12-12
+### Sửa lỗi
+- **Bot chăm khách giữ đúng vai ngay tin đầu.** Bot Toàn quyền không còn chào khách bằng giọng Javis khi khách chỉ gửi "Xin chào" hay sticker.
+- **Trang Messenger không còn điếc sau một lỗi của Meta.** Bot tự thử lại cho tới khi nghe được, và tin khách nhắn trong lúc chờ vẫn vào Hộp thư.
+- **Phiên Claude đầy tự khôi phục.** Câu "Autocompact is thrashing" không còn gửi tới khách, Javis mở phiên mới từ lịch sử đã lưu.
+- **Vài lỗi nhỏ khác.** Zalo và trình kết nối npm tự hết lỗi ETARGET, cảnh báo link file chỉ báo khi file thật sự không có và nói đúng ngôn ngữ giao diện, Antigravity biết lượt nào là của chủ.
+
 ## [0.713.0] - 2026-12-12
 ### Cải thiện
 - **Trợ lý chỉ ghi nhớ bài học có bằng chứng.** Mỗi bài học giờ nói rõ ba thứ: gặp tình huống nào, làm gì, và lượt chạy vừa rồi thấy gì chứng minh điều đó. Bài học kiểu đoán mò, không có bằng chứng thì bị bỏ, không lọt vào bộ nhớ.
