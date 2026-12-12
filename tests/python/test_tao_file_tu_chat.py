@@ -200,7 +200,7 @@ _evs3, _sid3 = claude_sdk_engine.map_message(_rm3)
 check("lượt thường giữ nguyên hợp đồng cũ",
       _sid3 == "s3" and any(e["type"] == "final" and e["content"] == "ok" for e in _evs3))
 check("engine: id chết bị bỏ ngay trong vòng đọc sự kiện",
-      'elif ev.get("resume_failed") or ev.get("thread_full"):\n                        self.session_id = None' in
+      'elif ev.get("resume_failed"):\n                        self.session_id = None' in
       (ROOT / "server" / "claude_sdk_engine.py").read_text(encoding="utf-8"))
 check("dashboard: mất mạch thì mồi lại từ kho phiên (cùng cách Codex)",
       "_resume_failed = await _consume_claude(" in MAIN

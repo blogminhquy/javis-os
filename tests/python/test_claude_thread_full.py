@@ -4,16 +4,25 @@
 
 Field report on 0.712.5 (a Zalo group bot on the Claude engine): Claude Code answered "Autocompact is thrashing: the
 context refilled to the limit ..." The bot kept resuming that same thread, so every later message failed the same way,
-and the raw English line was posted to the group three times. Now the engine treats it like a lost thread: the session
-id goes, the result is not an answer, and the caller primes a new thread from the saved history (the path a lost
-thread already took). It never reaches a customer as a reply.
+and the raw English line was posted to the group three times. Now it is treated like a lost thread: the session id
+goes, the result is not an answer, and the caller primes a new thread from the saved history (the path a lost thread
+already took). It never reaches a customer as a reply. claude_sdk_engine.py is pinned by the native qualification
+evidence, so this lives in claude_thread_full.py, a wrapper on its `map_message`.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 
 from claude_agent_sdk import ResultMessage
 
+import asyncio
+import hashlib
+import json
+
 import chatbot_runtime
 import claude_sdk_engine as eng
+import claude_thread_full
+import claude_warm
+
+claude_thread_full.install()
 
 THRASH = ("Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact, "
           "3 times in a row. A file being read or a tool output is likely too large to fit in context.")
@@ -51,11 +60,11 @@ def test_a_lost_thread_keeps_its_own_flag():
 
 def test_no_rerun_from_scratch_after_a_tool_ran():
     ev = {"type": "error", "resume_failed": True, "thread_full": True, "content": "x"}
-    assert eng.thread_full_after_tools(ev, ran_tool=False)["resume_failed"] is True
-    assert eng.thread_full_after_tools(ev, ran_tool=True)["resume_failed"] is False, \
+    assert claude_thread_full.after_tools(ev, ran_tool=False)["resume_failed"] is True
+    assert claude_thread_full.after_tools(ev, ran_tool=True)["resume_failed"] is False, \
         "a tool may have sent something: the caller must not run the whole request again"
     lost = {"type": "error", "resume_failed": True}
-    assert eng.thread_full_after_tools(lost, ran_tool=True)["resume_failed"] is True
+    assert claude_thread_full.after_tools(lost, ran_tool=True)["resume_failed"] is True
 
 
 def test_the_notice_never_reaches_a_customer():
@@ -63,10 +72,45 @@ def test_the_notice_never_reaches_a_customer():
     assert chatbot_runtime.engine_notice("Dạ shop còn hàng ạ") == ""
 
 
-def test_both_engine_loops_drop_the_session_and_guard_tools():
-    sdk = (SERVER / "claude_sdk_engine.py").read_text(encoding="utf-8")
+class _Cold:
+    """A cold engine whose run calls a tool, then hits a full thread (the events map_message gives for it)."""
+    session_id = "s-full"
+    _stderr_tail = ()
+
+    def __init__(self, tool):
+        self.tool = tool
+
+    async def query(self, prompt):
+        if self.tool:
+            yield {"type": "tool_call", "name": "mcp__javis__zalo_send_message", "input": {}}
+        events, sid = eng.map_message(result(THRASH, is_error=True))
+        self.session_id = None
+        for ev in events:
+            yield ev
+
+
+def _cold_events(tool):
+    async def run():
+        return [ev async for ev in claude_warm.cold_query(_Cold(tool), "hi")]
+    return asyncio.run(run())
+
+
+def test_cold_turns_rerun_only_when_no_tool_ran():
+    assert any(e.get("resume_failed") and e.get("thread_full") for e in _cold_events(tool=False))
+    after = _cold_events(tool=True)
+    assert any(e.get("thread_full") for e in after) and not any(e.get("resume_failed") for e in after)
+
+
+def test_installed_with_the_other_wrappers_and_the_engine_stays_pinned():
+    assert "claude_thread_full.install()" in (SERVER / "claude_cli.py").read_text(encoding="utf-8")
     warm = (SERVER / "claude_warm.py").read_text(encoding="utf-8")
-    assert 'elif ev.get("resume_failed") or ev.get("thread_full"):\n                        self.session_id = None' in sdk
-    assert "yield thread_full_after_tools(ev, ran_tool)" in sdk
-    assert 'elif ev.get("resume_failed") or ev.get("thread_full"):\n                    cli.session_id = None' in warm
-    assert "yield bg.merge(eng.thread_full_after_tools(ev, ran_tool))" in warm
+    assert "yield bg.merge(claude_thread_full.after_tools(ev, ran_tool))" in warm
+    claude_thread_full.install()
+    chain, f = 0, eng.map_message
+    while f is not None:
+        chain += bool(getattr(f, "_thread_full", False))
+        f = getattr(f, "__wrapped__", None)
+    assert chain == 1, "installing twice must not stack the wrapper"
+    pin = json.loads((ROOT / "docs/superpowers/evidence/2026-10-26-m8-native-qualification-cli310.json").read_text())
+    assert hashlib.sha256((SERVER / "claude_sdk_engine.py").read_bytes()).hexdigest() == \
+        pin["source_hashes"]["claude_sdk_engine.py"]

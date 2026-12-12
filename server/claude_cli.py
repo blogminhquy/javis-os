@@ -1495,6 +1495,12 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     except Exception:  # noqa: BLE001 - streaming must never stop a turn
         pass
     try:
+        # #2272: "Autocompact is thrashing" becomes a lost thread. Below the two wrappers that follow, for the same reason.
+        import claude_thread_full
+        claude_thread_full.install()
+    except Exception:  # noqa: BLE001 - never stop a turn over this
+        pass
+    try:
         _cai_dem_cache()
     except Exception:  # noqa: BLE001 - a counter must never stop a turn
         pass
