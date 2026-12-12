@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.712.7] - 2026-12-12
+### Cải thiện
+- Astra 6.3 dùng đúng mức suy luận đã chọn khi gọi OpenAI API. Chi phí quy đổi của Astra 6.3 và 6.2 được cập nhật theo giá công bố; danh sách model ChatGPT vẫn lấy trực tiếp từ Codex theo tài khoản.
+
 ## [0.712.6] - 2026-12-10
 ### Sửa lỗi
 - **Khách thả cảm xúc vào một tin có nhắc tên bot thì bot không còn trả lời ngay mà không hỏi bộ phán xử.** Tên bot nằm trong đoạn trích tin được thả cảm xúc không còn bị coi là khách gọi bot; bộ phán xử vẫn quyết mọi lượt thả cảm xúc như trước (#2249).
