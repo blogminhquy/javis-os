@@ -250,6 +250,22 @@ record("f1", "ai", "Dạ pin chưa về trạm ạ.")
 record("f1", "customer", "Cảm ơn", mid="f1-e")
 q = chatbot_runtime.full_turn_catch_up(fsess, BOT, meta("f1", "f1-e"), "Cảm ơn", 30)
 check("#2073 once a reply went out, nothing is repeated", q == "Cảm ơn", q)
+# Issue #2264: the label sits right before the question, after the note, in a group and with nothing new too.
+record("f1", "ai", "Dạ không có gì ạ.")
+record("f1", "human", "Khách quen, tặng thêm quà")
+record("f1", "customer", "Xin chào", mid="f1-f")
+LBL = chatbot_runtime.customer_label()
+q = chatbot_runtime.full_turn_catch_up(fsess, BOT, meta("f1", "f1-f"), "Xin chào", 30, label=LBL)
+check("#2264 the customer label goes between the note and the question",
+      q.endswith(LBL + "\nXin chào") and q.index("tặng thêm quà") < q.index(LBL), q)
+record("f1", "ai", "Dạ em chào anh ạ.")
+record("f1", "customer", "C ui", mid="f1-g")
+q = chatbot_runtime.full_turn_catch_up(fsess, BOT, meta("f1", "f1-g"), "C ui", 30, label=LBL)
+check("#2264 nothing new: the labelled question", q == LBL + "\nC ui", q)
+q = chatbot_runtime.full_turn_catch_up({}, BOT, meta("g1", "m2", "group"), "[An] Xin chào", 30, label=LBL)
+check("#2264 a group question is labelled too", q == LBL + "\n[An] Xin chào", q)
+check("#2264 the labelled question still counts as the stored one in the engine bootstrap",
+      main._is_turn_question("Xin chào", LBL + "\nXin chào"))
 check("A6 the stored question still counts as this turn's question in the engine bootstrap",
       main._is_turn_question("Mua 2 cái", "[Said in this private chat ...]\nMua 2 cái")
       and not main._is_turn_question("", "x"))

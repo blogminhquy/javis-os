@@ -237,9 +237,10 @@ _TU_MO_CHAT = " Đã tìm kỹ mà vẫn không có thì nói bạn chưa có th
 # saw them. Field report 2026-10-13: a Zalo group got "@Minh Quý You've hit your session limit · resets 4:40am (UTC)"
 # from the bot, tagged to the person who asked. Matched only when the notice IS the whole short reply
 # (limit_learner.subscription_dominates), never when a real answer quotes it.
+# "Autocompact is thrashing" (#2272): Claude Code giving up on an over-full thread, posted raw to a Zalo group.
 _CAU_ENGINE_RE = re.compile(
     r"^\s*(API Error\b|Credit balance is too low|Invalid API key|API key not found|Please run /login|Not logged in"
-    r"|Prompt is too long|Execution error\b)", re.IGNORECASE)
+    r"|Prompt is too long|Execution error\b|Autocompact is thrashing\b)", re.IGNORECASE)
 
 
 def customer_label() -> str:
@@ -1360,20 +1361,24 @@ def forget_private_history(sess: dict) -> None:
         sess.pop(HISTORY_MARK, None)
 
 
-def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: int) -> str:
+def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: int, label: str = "") -> str:
     """The question for a bot at full access in a PRIVATE chat, with a note of what was said there since the bot last
     looked (issue #1839).
 
     Such a bot runs the owner's engine paths, whose history is their own engine thread: what a staff member, the owner
     or the Page wrote in the chat, and the customer's messages nobody answered, never reach it. They ride in front of
     the question instead: on the first turn since a restart, what came after the bot's last reply; then what was
-    written since the previous turn. Capped like the group context. Never raises."""
+    written since the previous turn. Capped like the group context. Never raises.
+
+    `label` (issue #2264, `customer_label`) goes right in front of the question, after the note, in a group too: the
+    owner's prompt such a bot carries reads a bare "Xin chào" as the owner talking to Javis."""
     m = meta or {}
     q = str(question or "")
+    lq = (label + "\n" + q) if label else q
     try:
         n = int(limit or 0)
         if n <= 0 or _rp_is_group(m) or not m.get("chat_id"):
-            return q
+            return lq
         aid, kenh = _tai_khoan_cua(cfg or {}, m)
         rows, newest = conversations.history_window(kenh, aid, str(m["chat_id"]), n + 1)
         mark = sess.get(FULL_MARK)
@@ -1399,11 +1404,11 @@ def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: 
         while lines and total > NGU_CANH_TONG:
             total -= len(lines.pop(0)) + 1
         if not lines:
-            return q
-        return _CATCH_UP_NOTE.format(lines="\n".join(lines)) + "\n" + q
+            return lq
+        return _CATCH_UP_NOTE.format(lines="\n".join(lines)) + "\n" + lq
     except Exception as e:      # noqa: BLE001 - the turn answers without the note
         print(f"[chatbot full catch up] {type(e).__name__}: {e}", file=sys.stderr)
-        return q
+        return lq
 
 
 _DOWNLOAD_LINE = re.compile(r"\[[^\]\n]*?(?:đã tải về|downloaded to):\s*[^\]\n]+\]")

@@ -139,6 +139,9 @@ CLOCK_WARN_S = 300            # the bot card asks the owner to turn on time sync
 
 # page_id -> MessengerBot currently running for it.
 _REGISTRY: dict = {}
+# page_id -> MessengerBot switched on but not running yet: its start check failed and it is trying again (issue #2268).
+# Meta keeps delivering that Page's webhooks meanwhile; they are filed in the inbox instead of dropped.
+_WAITING: dict = {}
 
 
 class MetaClock:
@@ -672,6 +675,11 @@ async def handle_webhook(payload: dict) -> int:
         events = entry.get("messaging") or []
         standby = entry.get("standby") or []       # chats another app or the Page inbox holds (STANDBY_FIELD)
         changes = [c for c in (entry.get("changes") or []) if (c or {}).get("field") == FEED_FIELD]
+        if not bot and _WAITING.get(pid) is not None:
+            # Issue #2268: the Page's bot is on but its start check keeps failing. Its customers' messages go to the
+            # inbox, unanswered, instead of being lost until the check passes.
+            n += _file_while_waiting(_WAITING[pid], events + standby)
+            continue
         if not bot:
             if events or standby:
                 print(f"[messenger] event for Page {pid} but no bot runs for it", file=sys.stderr)
@@ -694,6 +702,22 @@ async def handle_webhook(payload: dict) -> int:
                 continue
             asyncio.create_task(bot._safe_event(ev, standby=True) if held else bot._safe_event(ev))
             n += 1
+    return n
+
+
+def _file_while_waiting(bot, events) -> int:
+    """Hand a not-yet-running bot (`_WAITING`) its Page's messages to file without an answer, and the Page's own sends
+    (a staff member in the Page inbox). Returns how many were handed over."""
+    n = 0
+    for ev in events:
+        msg = ev.get("message") or {}
+        if msg.get("is_echo"):
+            asyncio.create_task(bot._safe_staff(ev))
+        elif msg or ev.get("postback"):
+            asyncio.create_task(bot._safe_event(ev, filed_only=True))
+        else:
+            continue
+        n += 1
     return n
 
 
@@ -1274,9 +1298,9 @@ class MessengerBot(HangLuot):
             parts.append(str(qr))
         return "\n".join(parts).strip()
 
-    async def _safe_event(self, ev, instagram: bool = False, standby: bool = False):
+    async def _safe_event(self, ev, instagram: bool = False, standby: bool = False, filed_only: bool = False):
         try:
-            await self._on_event(ev, instagram=instagram, standby=standby)
+            await self._on_event(ev, instagram=instagram, standby=standby, filed_only=filed_only)
         except Exception as e:
             print(f"[messenger event] {type(e).__name__}: {e}", file=sys.stderr)
 
@@ -1303,7 +1327,7 @@ class MessengerBot(HangLuot):
             "Advanced messaging, make the Javis app the one that receives messages.")
         self._show_notes()
 
-    async def _on_event(self, ev, instagram: bool = False, standby: bool = False):
+    async def _on_event(self, ev, instagram: bool = False, standby: bool = False, filed_only: bool = False):
         msg = ev.get("message") or {}
         mid = msg.get("mid") or (ev.get("postback") or {}).get("mid") or ""
         if self._stop or self._seen_before(mid):
@@ -1321,7 +1345,7 @@ class MessengerBot(HangLuot):
         # Issue #2101: until the message is dispatched, a turn gathering this chat waits for it (its photo may still be
         # downloading, its voice being heard), so a burst of messages gets one reply.
         with self.arriving(chat):
-            await self._receive(ev, msg, mid, sender, chat, instagram, standby)
+            await self._receive(ev, msg, mid, sender, chat, instagram, standby, filed_only)
 
     async def _is_late(self, client, ev, received_at: float) -> bool:
         """The webhook came LATE_REPLY_S after the customer wrote: Meta retrying after Javis was down. Only a dedicated
@@ -1341,12 +1365,15 @@ class MessengerBot(HangLuot):
             await self._graph_read(client, self.page_id, {"fields": "id"})
         return late()
 
-    async def _receive(self, ev, msg, mid, sender, chat, instagram, standby=False):
-        """One accepted customer message: who sent it, its text (attachments downloaded or heard), then the turn."""
+    async def _receive(self, ev, msg, mid, sender, chat, instagram, standby=False, filed_only=False):
+        """One accepted customer message: who sent it, its text (attachments downloaded or heard), then the turn.
+        `filed_only`: the bot is not running yet (`_WAITING`), so the message goes to the inbox with no turn."""
         received_at = self.last_inbound = time.time()
         client = self._client or httpx.AsyncClient(timeout=httpx.Timeout(60.0))
         self._client = client
         late = await self._is_late(client, ev, received_at)
+        if filed_only and not self.account_id:
+            return      # the owner's own channel has no inbox to file it in
         if standby:
             if not self.account_id:
                 return      # the owner's own channel has no inbox to file it in
@@ -1368,7 +1395,7 @@ class MessengerBot(HangLuot):
         }
         if instagram:
             meta["instagram"] = True
-        if self.chat_ids and chat not in self.chat_ids and not (standby or late):
+        if self.chat_ids and chat not in self.chat_ids and not (standby or late or filed_only):
             await self._send(client, chat, localefmt.chu(
                 "Bạn không có quyền dùng bot Javis này.", "You are not allowed to use this Javis bot."))
             return
@@ -1387,10 +1414,12 @@ class MessengerBot(HangLuot):
             # Kept on the conversation: the inbox draws it at the top of the chat, the bot reads it on every turn.
             meta["ad"] = found["ad"]
             meta["conversation_metadata"] = {"ad": found["ad"]}
-        if standby or late:
-            # Filed in the inbox, no bot turn (issue #2172): another app holds the chat, or the message is hours old.
-            print(f"[messenger] Page {self.page_id}: {'standby' if standby else 'late'} message from {sender} filed "
-                  "without a bot answer", file=sys.stderr)
+        if standby or late or filed_only:
+            # Filed in the inbox, no bot turn (issue #2172): another app holds the chat, or the message is hours old,
+            # or the bot is not running yet (issue #2268).
+            why = "standby" if standby else "late" if late else "not started"
+            print(f"[messenger] Page {self.page_id}: {why} message from {sender} filed without a bot answer",
+                  file=sys.stderr)
             meta["log_only"] = True
             await self.answer_fn(text, meta, None)
             return
@@ -1783,7 +1812,8 @@ class MessengerBot(HangLuot):
             self.last_error = localefmt.chu("Thiếu Page id, Page access token hoặc App secret.",
                                             "Missing the Page id, Page access token or App secret.")
             return
-        for wait in START_RETRY_S + (None,):
+        tries = 0
+        while True:
             sub = {"ok": True}
             async with httpx.AsyncClient(timeout=httpx.Timeout(20.0)) as c:
                 info = await whoami(c, self.page_id, self.token, self.app_secret)
@@ -1794,15 +1824,22 @@ class MessengerBot(HangLuot):
             self.status = "error"
             self.last_error = info.get("error", "")
             self.loi_danh_tinh = self.last_error
-            if not info.get("net") or wait is None:
-                return
+            if info.get("config"):
+                return      # an App secret from another app: only the owner can fix it, and saving restarts the bot
             # Issue #2172: Meta unreachable for a moment at start (a reboot before the network is up) left the Page
             # with no bot registered until the next restart, every customer's message dropped while the bot showed on.
-            print(f"[messenger] Page {self.page_id}: Meta not reachable at start, trying again in {wait}s",
+            # Issue #2268: the same after a Meta error (a rate limit, a passing restriction), and after the last step:
+            # the bot keeps trying at the longest step, and its Page's messages are filed meanwhile (`_WAITING`).
+            wait = START_RETRY_S[min(tries, len(START_RETRY_S) - 1)]
+            tries += 1
+            _WAITING[self.page_id] = self
+            print(f"[messenger] Page {self.page_id}: start check failed ({self.last_error}), trying again in {wait}s",
                   file=sys.stderr)
             await asyncio.sleep(wait)
             if self._stop:
                 return
+        if _WAITING.get(self.page_id) is self:
+            _WAITING.pop(self.page_id, None)
         # Subscribing needs pages_manage_metadata, which many Page tokens lack. A Page subscribed by
         # hand in the Meta app still delivers, so a failed subscribe is a warning, not a dead bot.
         self._subscribe_note = "" if sub.get("ok") else localefmt.chu(
@@ -1892,6 +1929,8 @@ class MessengerBot(HangLuot):
         self.status = "stopped"
         if _REGISTRY.get(self.page_id) is self:
             _REGISTRY.pop(self.page_id, None)
+        if _WAITING.get(self.page_id) is self:
+            _WAITING.pop(self.page_id, None)
         if self.ig_id and _IG_REGISTRY.get(self.ig_id) is self:
             _IG_REGISTRY.pop(self.ig_id, None)
         for t in list(self._current.values()):
@@ -1934,7 +1973,7 @@ async def whoami(client, page_id, token, app_secret: str = "") -> dict:
     if d.get("error") or str(d.get("id") or "") != str(page_id):
         e = d.get("error") or {}
         if "appsecret_proof" in str(e.get("message") or ""):
-            return {"ok": False, "error": localefmt.chu(
+            return {"ok": False, "config": True, "error": localefmt.chu(
                 "App secret không khớp với app đã tạo Page access token này. Lấy lại App secret ở "
                 "App settings, Basic của ĐÚNG app đó.",
                 "The App secret does not belong to the app this Page access token was made in. Copy the "

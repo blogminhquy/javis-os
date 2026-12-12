@@ -18817,26 +18817,30 @@ def _chuan_hoa_link_file(brain_root: str, text: str, files_written=None) -> str:
     return ra
 
 
-def _link_file_khong_thay(brain_root: str, text: str) -> list:
-    """Những target link/ảnh markdown trong câu trả lời mà KHÔNG có file trong brain (tối đa 5).
-    Bỏ qua URL, anchor, link /files/raw. Tuyệt đối ngoài brain cũng tính là không mở được."""
+def _missing_file_links(brain_root: str, text: str) -> list:
+    """Markdown link and image targets in an answer that point at no file (at most 5). URLs, anchors and /files/raw
+    links are skipped. A relative target is looked up from the brain root.
+
+    An absolute path outside the brain that exists is NOT missing (#2276): an engine reviewing a project on the machine
+    links its real files (Antigravity is told to write `file:///` links), and the note said they "may not have been
+    written", which read as Javis having made the paths up. Such a link is left as written (`_link_muc_tieu_moi`)."""
     if not text or not brain_root:
         return []
     try:
         broot = Path(brain_root).resolve()
     except Exception:
         return []
-    thieu, seen = [], set()
-    for muc in channel_context.markdown_targets(text):
-        raw = str(muc.get("raw") or "").strip().strip("<>")
+    missing, seen = [], set()
+    for target in channel_context.markdown_targets(text):
+        raw = str(target.get("raw") or "").strip().strip("<>")
         file_uri = _go_file_uri(raw)
         if file_uri is not None:
             raw = file_uri
         elif not raw or "://" in raw or raw.lower().startswith(_LINK_BO_QUA):
             continue
         path_only = _LINE_SUFFIX_RE.sub("", raw)
-        # Chỉ xét thứ TRÔNG NHƯ đường dẫn file (có thư mục hoặc có đuôi). `[Models](models)` hay
-        # `[xem](muc-2)` là chữ, không phải file - báo "không thấy" cho chúng là báo động giả.
+        # Only what LOOKS like a file path (a folder or an extension). `[Models](models)` or `[see](part-2)` is a
+        # word, not a file: calling it missing is a false alarm.
         if "/" not in path_only and "\\" not in path_only and not re.search(r"\.[A-Za-z0-9]{1,6}$", path_only):
             continue
         t = path_only
@@ -18848,28 +18852,29 @@ def _link_file_khong_thay(brain_root: str, text: str) -> list:
         t = _bo_gach_truoc_o_dia(t)
         try:
             if t.startswith("/") or t.startswith("~") or re.match(r"^[A-Za-z]:[\\/]", t):
-                cand = Path(t.replace("\\", "/")).expanduser().resolve()
-                cand.relative_to(broot)
+                candidate = Path(t.replace("\\", "/")).expanduser().resolve()
             else:
-                cand = (broot / re.sub(r"^(\./)+", "", t.replace("\\", "/")).lstrip("/")).resolve()
-            co = cand.exists()
+                candidate = (broot / re.sub(r"^(\./)+", "", t.replace("\\", "/")).lstrip("/")).resolve()
+            exists = candidate.exists()
         except Exception:
-            co = False
-        if not co and raw not in seen:
+            exists = False
+        if not exists and raw not in seen:
             seen.add(raw)
-            thieu.append(raw)
-        if len(thieu) >= 5:
+            missing.append(raw)
+        if len(missing) >= 5:
             break
-    return thieu
+    return missing
 
 
-def _cau_link_khong_thay(thieu: list) -> str:
-    """Dòng sự thật khi câu trả lời dẫn link tới file không có trong brain. Không đổ lỗi, không
-    đoán nguyên nhân; chỉ nói mình không thấy và chỉ chỗ tự kiểm."""
-    ds = ", ".join(f"`{x}`" for x in thieu[:5])
-    return ("⚠ Câu trả lời có dẫn link tới file không tìm thấy trong brain: " + ds +
-            ". Có thể file được ghi ở chỗ khác hoặc chưa được ghi thật. Kiểm tra ở trang Tệp tin "
-            "trước khi tin vào link đó.")
+def _missing_file_links_note(missing: list) -> str:
+    """The line of fact when an answer links to files that are not there. No blame, no guessed cause: it says what was
+    not found and where to check, in the language of whoever reads it (the chat page's, see websocket_endpoint)."""
+    names = ", ".join(f"`{x}`" for x in missing[:5])
+    return localefmt.chu(
+        "⚠ Câu trả lời có dẫn link tới file không tìm thấy: " + names + ". Có thể file được ghi ở chỗ khác hoặc chưa "
+        "được ghi thật. Kiểm tra ở trang Tệp tin trước khi tin vào link đó.",
+        "⚠ The answer links to files that were not found: " + names + ". They may have been saved somewhere else, "
+        "or not saved at all. Check the Files page before relying on those links.")
 
 
 @app.get("/lint")
@@ -22866,7 +22871,15 @@ async def websocket_endpoint(ws: WebSocket):
         await ws.close(code=1008)
         return
     await ws.accept()
-    await _chat_socket(ws)
+    # The page's interface language (cookie `javis_lang`), as `_ngon_ngu_thiet_bi` sets it for every HTTP request: an
+    # HTTP middleware never runs for a WebSocket, so every line the chat socket wrote (the missing-file and empty-promise
+    # notes, "Stopped this turn", errors) followed the machine's ui_lang, Vietnamese for an English page (#2265). Turns
+    # started here are tasks that copy this context, so they keep the language of the page that sent them.
+    lang_token = localefmt.dat_ngon_ngu_yeu_cau(ws.cookies.get("javis_lang", ""))
+    try:
+        await _chat_socket(ws)
+    finally:
+        localefmt.bo_ngon_ngu_yeu_cau(lang_token)
 
 
 async def _chat_socket(ws):
@@ -24381,8 +24394,9 @@ async def _chat_socket(ws):
                     await ws.send_text(json.dumps({
                         "type": "system",
                         "content": localefmt.chu(
-                            "Phiên Claude cũ không còn trên máy - Javis đang khôi phục ngữ cảnh từ lịch sử đã lưu.",
-                            "The old Claude session is no longer on this machine - Javis is restoring "
+                            "Phiên Claude cũ không dùng tiếp được (mất hoặc đã đầy) - Javis đang khôi phục ngữ cảnh "
+                            "từ lịch sử đã lưu.",
+                            "The old Claude session cannot go on (lost or full) - Javis is restoring "
                             "the context from saved history.")
                     }))
                     cli.session_id = None
@@ -24623,9 +24637,9 @@ async def _chat_socket(ws):
                 # Link file trỏ vào hư không → nói ra bằng một dòng riêng, cùng cách với lời hứa
                 # suông: không sửa câu của model, chỉ thêm sự thật ở dưới.
                 try:
-                    _thieu = _link_file_khong_thay(_brain_root(brain), final_text)
-                    if _thieu:
-                        await push_to_chat(conv_sid, _cau_link_khong_thay(_thieu))
+                    _missing = _missing_file_links(_brain_root(brain), final_text)
+                    if _missing:
+                        await push_to_chat(conv_sid, _missing_file_links_note(_missing))
                 except Exception as _e:
                     print(f"[link file] {type(_e).__name__}: {_e}", file=sys.stderr)
                 # Nén NỀN phần lịch sử cũ sắp rơi khỏi cửa sổ (chỉ engine API - CLI tự quản
@@ -29757,9 +29771,9 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
                 print(f"[hua suong telegram] {type(e).__name__}: {e}", file=__import__('sys').stderr)
             # Cùng luật với dashboard: link trỏ vào hư không thì nói ra, nối vào cuối tin.
             try:
-                _thieu = _link_file_khong_thay(_brain_root(brain), out.get("text") or "")
-                if _thieu:
-                    out["text"] = (out.get("text") or "") + "\n\n" + _cau_link_khong_thay(_thieu)
+                _missing = _missing_file_links(_brain_root(brain), out.get("text") or "")
+                if _missing:
+                    out["text"] = (out.get("text") or "") + "\n\n" + _missing_file_links_note(_missing)
             except Exception as e:
                 print(f"[link file telegram] {type(e).__name__}: {e}", file=__import__('sys').stderr)
         if conv_sid and ghi_kho and isinstance(out, dict):
@@ -30316,19 +30330,32 @@ class _BoQua(Exception):
 _MO_ANH_BANG_CONG_CU = ("anthropic-cli", "openai-oauth")
 
 
-def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
-    """Prompt của bot mức Toàn quyền (0.85.3): ĐỦ prompt của kênh admin (CLAUDE.md, bộ nhớ, kỹ năng,
-    hướng dẫn điều phối) cho brain của bot, rồi VAI của Agent đè lên.
+# Opens a full-access bot's prompt (issue #2264). The owner's prompt below it starts "You are Javis" and carries the
+# owner's memory, and with the bot's role only at the end a first "Xin chào" or a sticker got Javis's greeting to the
+# owner ("Mình là Javis", "Anh cần em giúp gì cho hệ thống Javis?"). Now the identity comes first and again last.
+BOT_FULL_HEAD = (
+    "# === DEDICATED BOT: WHO YOU ARE IN THIS CHAT ===\n"
+    "You are not Javis here. You answer as the dedicated chatbot whose role is written at the END of this prompt, "
+    "which the owner set to FULL ACCESS. The person writing is one of the owner's customers or contacts, not the "
+    "owner: never greet them as the owner, never call yourself Javis, and never offer Javis's own features (the "
+    "dashboard, skills, tools, the brain). Their first message may be only a greeting, a sticker or a few letters: "
+    "answer it in that role too. The Javis instructions below only tell you which tools you have and how to use "
+    "them; wherever they differ from the role at the end, the role wins.\n\n")
 
-    Đủ prompt admin vì chủ muốn bot Toàn quyền làm được đúng những gì kênh admin làm, và phần hướng
-    dẫn công cụ, kỹ năng, giao việc nằm ở đó. Vai Agent đứng SAU và nói rõ nó thắng phần giới thiệu
-    Javis ở trên, để bot vẫn là con bot chủ dựng chứ không tự xưng Javis với khách."""
+
+def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
+    """The prompt of a bot at full access (0.85.3): the bot's identity first (`BOT_FULL_HEAD`, issue #2264), then the
+    WHOLE owner's prompt (CLAUDE.md, memory, skills, orchestration) for the bot's brain, then the Agent's role over it.
+
+    The whole owner's prompt because the owner wants a full-access bot to do what the owner's chat does, and the tool,
+    skill and delegation guidance lives there. The role comes last and says it wins over the Javis introduction, so the
+    bot stays the bot the owner built and never calls itself Javis to a customer."""
     base = build_system_prompt(brain, lang=lang, session_id=conv_sid or "")
-    return (base + "\n\n# === BOT TOÀN QUYỀN: VAI CỦA BẠN TRONG CUỘC CHAT NÀY ===\n"
-            "Bạn đang trả lời qua một bot chuyên trách mà chủ đã đặt ở mức TOÀN QUYỀN: bạn có đủ công "
-            "cụ, kết nối, kỹ năng và quyền thao tác như khi chủ chat trực tiếp với Javis. Người đang "
-            "nhắn có thể KHÔNG phải chủ. Nói chuyện theo đúng vai và quy định dưới đây; chỗ nào khác "
-            "phần giới thiệu Javis ở trên thì làm theo phần dưới.\n\n" + str(sys_bot or ""))
+    return (BOT_FULL_HEAD + base + "\n\n# === FULL-ACCESS BOT: YOUR ROLE IN THIS CHAT ===\n"
+            "You are answering through a dedicated bot the owner set to FULL ACCESS: you have the same tools, "
+            "connections, skills and rights as when the owner chats with Javis directly. The person writing is not "
+            "the owner. Speak in the role and follow the rules below; wherever they differ from the Javis "
+            "introduction above, follow the part below.\n\n" + str(sys_bot or ""))
 
 
 async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_model, reasoning,
@@ -30597,7 +30624,10 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # message only (`clock`); Full-access bots take the owner's branches, which carry it already.
         _clock = ""
         if _muc == "full":
-            text = chatbot_runtime.full_turn_catch_up(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
+            # Issue #2264: labelled like the narrow paths (#2071), so a first "Xin chào" or a sticker is read as a
+            # customer's message, not as the owner talking to Javis.
+            text = chatbot_runtime.full_turn_catch_up(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES,
+                                                      label=chatbot_runtime.customer_label())
         else:
             text = chatbot_runtime.sync_private_history(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
             # Issue #2071: the customer's words come labelled, so a bare "onew" or ".." is read as a customer's message,
@@ -31213,7 +31243,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         if _co_mach and _rf and not (out or _streamed):
             # Mạch cũ không còn (đổi thư mục làm việc ở 0.55.58, hoặc transcript bị dọn): mồi lại
             # từ kho phiên rồi chạy lại - cùng cách nhánh dashboard và Codex.
-            await _p("↻ Phiên Claude cũ không còn trên máy - đang khôi phục ngữ cảnh từ lịch sử đã lưu…")
+            # #2272: also a thread Claude Code calls full ("Autocompact is thrashing"), see claude_sdk_engine.is_thread_full.
+            await _p("↻ Phiên Claude cũ không dùng tiếp được (mất hoặc đã đầy) - đang khôi phục ngữ cảnh từ lịch sử đã lưu…")
             cli.session_id = None
             _raw_cu2, _tom_cu2 = _tg_lich_su_kho(store, conv_sid, text)
             await _chay_claude(compaction.bootstrap_prompt(_raw_cu2, _cli_prompt, summary=_tom_cu2))

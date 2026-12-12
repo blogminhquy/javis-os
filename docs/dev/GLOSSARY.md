@@ -318,7 +318,7 @@ frequent first; the meaning column gives the compound in which a word usually ap
 | `thang` | tháng, thẳng | month; straight, direct | `_THANG`, `DUOI_XEM_THANG` |
 | `thanh` | thanh, thành | bar; become; member (`thành viên`) | `capNhatThanhGoi`, `_thanh_vien` |
 | `that` | thật | real, actual | `co_that` |
-| `thay` | thay, thấy | replace; see, find (`tìm thấy`) | `_link_file_khong_thay` |
+| `thay` | thay, thấy | replace; see, find (`tìm thấy`) | `_da_bi_thay` |
 | `them` | thêm | add, more | `taiThem` |
 | `theo` | theo | following, according to, by | `theo_ngay` |
 | `thich` | thích | explain (`giải thích`); caption (`chú thích`); compatible (`tương thích`) | `chu_thich_anh` |

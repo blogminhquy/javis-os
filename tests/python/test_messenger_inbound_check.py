@@ -13,7 +13,8 @@ checklist only read settings; `DeliveryWatch` only sees the Page's own echoes. G
   3. `inbound_check` reads the Page's own inbox and turns red when it holds customer messages Javis never got; a
      message still on its way, one stored under its id, one a quiet wait filed with a later one, or a deleted chat is
      no miss. Repair files the missed ones in the inbox at their real time, unread, with no bot answer.
-  4. Meta unreachable when the bot starts: it tries again instead of staying deaf until the next restart.
+  4. Meta unreachable when the bot starts: it tries again instead of staying deaf until the next restart. Issue #2268:
+     the same after a Meta error, for as long as the bot is on, and its Page's messages are filed in the meantime.
   5. A server clock hours fast no longer makes every customer message "late" (filed, never answered): the arrival time
      is moved onto Meta's clock, read from the `Date` header of Graph answers. A real redelivery hours later is still
      filed, and an offset past 5 minutes shows on the bot card and the delivery row, asking for time sync (NTP).
@@ -325,6 +326,107 @@ async def start_retry():
 n_calls, listening, status = asyncio.run(start_retry())
 check("Meta unreachable at start: the bot tries again and listens", n_calls == 2 and listening and status == "polling",
       (n_calls, listening, status))
+
+# ============================================================
+# 4b. Issue #2268: a Meta error at start no longer leaves the Page deaf
+# ============================================================
+# Field report: three Pages stopped getting customer messages from 01:20 one night while two others kept working, and
+# the repair kept pulling the missed ones in. A start check that failed on a Meta error (not the network) used to end
+# the bot for good: nothing registered for the Page, every webhook dropped with one log line, until the next restart.
+
+
+async def start_after_meta_error():
+    calls, waits = [], []
+
+    async def whoami(c, page_id, token, secret=""):
+        calls.append(1)
+        if len(calls) <= 3:
+            return {"ok": False, "error": "(4) Application request limit reached"}
+        return {"ok": True, "username": PAGE, "bot_name": "Shop"}
+
+    async def subscribe(c, page_id, token):
+        return {"ok": True, "feed": True}
+
+    real_sleep = asyncio.sleep
+
+    async def no_wait(t):
+        if t:
+            waits.append(t)
+        await real_sleep(0)
+
+    real = mb.whoami, mb.subscribe_page, mb.START_RETRY_S, mb.asyncio.sleep
+    mb.whoami, mb.subscribe_page, mb.START_RETRY_S = whoami, subscribe, (5, 7)
+    bot, answered, dispatched, _staff = make_bot()
+    waiting_seen = []
+    try:
+        mb.asyncio.sleep = no_wait
+        bot.start()
+        await settle(lambda: PAGE in mb.registered() or (waiting_seen.append(mb._WAITING.get(PAGE) is bot) and False))
+        return len(calls), waits, PAGE in mb.registered(), bot.status, any(waiting_seen), PAGE in mb._WAITING
+    finally:
+        mb.asyncio.sleep = real[3]
+        bot.stop()
+        mb.whoami, mb.subscribe_page, mb.START_RETRY_S = real[:3]
+
+n_calls, waits, listening, status, was_waiting, still_waiting = asyncio.run(start_after_meta_error())
+check("#2268 a Meta error at start: the bot tries again and listens",
+      n_calls == 4 and listening and status == "polling", (n_calls, listening, status))
+check("#2268 past the last step it keeps trying at the longest one", [w for w in waits if w in (5, 7)] == [5, 7, 7],
+      waits)
+check("#2268 waiting while it tries, no longer waiting once it listens", was_waiting and not still_waiting,
+      (was_waiting, still_waiting))
+
+
+async def filed_while_waiting():
+    bot, answered, dispatched, staff = make_bot()
+    mb._WAITING[PAGE] = bot
+    try:
+        echo = {"sender": {"id": PAGE}, "recipient": {"id": CUST[4]}, "timestamp": int(time.time() * 1000),
+                "message": {"mid": "m.wait.echo", "is_echo": True, "text": "Dạ shop nghe ạ"}}
+        n = await mb.handle_webhook({"object": "page", "entry": [{"id": PAGE, "messaging": [
+            msg_ev(CUST[4], "m.wait.1", "shop còn hàng không"), echo,
+            {"sender": {"id": CUST[4]}, "recipient": {"id": PAGE}, "read": {"watermark": 1}}]}]})
+        await settle(lambda: answered and staff)
+        await asyncio.sleep(0.02)
+    finally:
+        mb._WAITING.pop(PAGE, None)
+    return n, answered, dispatched, staff, bot.loi_danh_tinh
+
+n, answered, dispatched, staff, card = asyncio.run(filed_while_waiting())
+check("#2268 a message for a Page whose bot is still starting is handed over, not dropped", n == 2, n)
+check("#2268 it is filed in the inbox with no bot turn",
+      len(answered) == 1 and answered[0][1].get("log_only") is True and answered[0][0] == "shop còn hàng không"
+      and dispatched == [], (answered, dispatched))
+check("#2268 the Page's own send is still recorded as staff", [k for k, _t in staff] == ["staff_sent"], staff)
+check("#2268 no 'another app holds the chat' note for it", "Advanced messaging" not in card and "nâng cao" not in card,
+      card)
+
+
+async def wrong_secret_does_not_loop():
+    calls = []
+
+    async def whoami(c, page_id, token, secret=""):
+        calls.append(1)
+        return {"ok": False, "config": True, "error": "App secret"}
+
+    real = mb.whoami, mb.START_RETRY_S
+    mb.whoami, mb.START_RETRY_S = whoami, (0,)
+    bot, *_ = make_bot()
+    try:
+        bot.start()
+        await settle(lambda: bot._task.done())
+        return len(calls), bot._task.done(), PAGE in mb._WAITING
+    finally:
+        bot.stop()
+        mb.whoami, mb.START_RETRY_S = real
+
+n_calls, done, waiting = asyncio.run(wrong_secret_does_not_loop())
+check("#2268 an App secret from another app stops at once (only the owner can fix it)",
+      n_calls == 1 and done and not waiting, (n_calls, done, waiting))
+stopped_bot, *_ = make_bot()
+mb._WAITING[PAGE] = stopped_bot
+stopped_bot.stop()
+check("#2268 switching the bot off ends the wait", PAGE not in mb._WAITING)
 
 # ============================================================
 # 5. The server clock against Meta's

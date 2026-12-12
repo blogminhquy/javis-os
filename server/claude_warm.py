@@ -517,6 +517,7 @@ async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]
     completion = eng._CompletionWatch(RESULT_IDLE if getattr(opts, "include_hook_events", False) else None)
     started = time.time()
     tools_running = 0
+    ran_tool = False
     got_any = False
     auth_race = False
     clean = False              # the turn reached its ResultMessage: the client is in a known state
@@ -636,11 +637,12 @@ async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]
                     auth_race = True   # another process spent the refresh token: a new process reads the fresh file
                 if ev["type"] == "tool_call":
                     tools_running += 1
+                    ran_tool = True
                 elif ev["type"] == "tool_result":
                     tools_running = max(0, tools_running - 1)
-                elif ev.get("resume_failed"):
+                elif ev.get("resume_failed") or ev.get("thread_full"):
                     cli.session_id = None
-                yield bg.merge(ev)
+                yield bg.merge(eng.thread_full_after_tools(ev, ran_tool))
             completion.observe(msg, tools_running, loop.time())
             if isinstance(msg, ResultMessage) and bg.keep_going(msg, completion, loop.time()):
                 agen = client.receive_response().__aiter__()

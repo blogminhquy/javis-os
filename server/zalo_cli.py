@@ -37,6 +37,7 @@ import uuid
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
+import npx_cache
 import winproc
 
 CONNECTOR_ID = "zalo"
@@ -387,6 +388,10 @@ async def run_cli(conn: dict, command: List[str], positionals: Optional[List[str
     if why:
         return False, None, why
     rc, out, err = await run(argv, home, timeout)
+    if rc not in (0, None) and "--prefer-offline" in argv and npx_cache.stale_metadata(err):
+        # npm trusted the package list cached in this Zalo home, which predates a dependency version the CLI now
+        # needs (ETARGET, #2273). Asking the registry once refreshes that cache for every later run.
+        rc, out, err = await run(npx_cache.online_args(argv), home, timeout)
     return interpret(rc, out, err)
 
 

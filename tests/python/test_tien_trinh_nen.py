@@ -141,6 +141,30 @@ check("co_nhom_song thấy nhóm còn sống mà không lấy khỏi sổ", T.co
 check("nhóm chỉ gồm tiến trình MCP thì không nhận nuôi",
       T.nhan_nuoi_theo_tag("chat:mcp:1", WD, "web:mcp") == [])
 
+# ---- 9c. #2279: a helper a TOOL keeps for itself (HyperFrames' warmCheck.js) is not the owner's work ----
+_hf = os.path.join(WD, "node_modules", "hyperframes", "dist")
+os.makedirs(_hf, exist_ok=True)
+with open(os.path.join(_hf, "warmCheck.js"), "w") as f:
+    f.write("#!/bin/sh\nsleep 3\n")
+os.chmod(os.path.join(_hf, "warmCheck.js"), 0o755)
+pid = engine_bo_lai("./node_modules/hyperframes/dist/warmCheck.js 300000")
+T.ghi_nhom("chat:hf:1", pid)
+check("#2279: the warm-keeping helper HyperFrames leaves behind is not adopted, even after a promise",
+      T.nhan_nuoi_theo_tag("chat:hf:1", WD, "web:hf", hua=True) == [])
+check("helper patterns: tool daemons yes, the owner's own build no",
+      T.is_tool_helper("node /x/node_modules/hyperframes/dist/warmCheck.js 300000")
+      and T.is_tool_helper("/x/esbuild --service=0.21.5 --ping")
+      and T.is_tool_helper("java -cp g.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.7")
+      and not T.is_tool_helper("npx hyperframes render out.mp4")
+      and not T.is_tool_helper("./gradlew build")
+      and not T.is_tool_helper("node render.js"))
+# A record a version without this check adopted (the reporter's tien_trinh_nen.json held many): dropped in silence.
+T._VIEC["jold2279"] = {"id": "jold2279", "pgid": 999999, "mo_ta": "node /x/hyperframes/dist/warmCheck.js 300000",
+                       "cwd": WD, "brain_root": WD, "chat_id": "web:hf", "bat_dau": time.time() - 400,
+                       "trang_thai": "run", "sau_khi_xong": "", "noi_tiep": True, "do_sau": 0}
+check("an old warmCheck record ends without a report or a follow-up turn",
+      all(v.get("id") != "jold2279" for v in T.kiem_mot_luot()) and "jold2279" not in T._VIEC)
+
 # ---- 10. Engine có shell đều ghi nhóm tiến trình ----
 for f in ("claude_cli.py", "grok_cli.py", "antigravity_cli.py"):
     src = (SERVER / f).read_text(encoding="utf-8")

@@ -279,6 +279,32 @@ def la_loi_mat_mach(msg) -> bool:
         return False
 
 
+# Claude Code gives up on a thread whose context refills to the limit right after each auto-compact ("Autocompact is
+# thrashing: the context refilled to the limit ..."). Resuming that thread fails the same way on every later message, so
+# a Zalo group bot stayed stuck on it and posted the raw English line to the group (#2272). Treated like a lost thread:
+# the session id is dropped and the caller primes a new thread from the saved history.
+_THREAD_FULL_MARK = "autocompact is thrashing"
+
+
+def is_thread_full(msg) -> bool:
+    """This ResultMessage is Claude Code refusing to go on with an over-full thread. The text must START with the
+    notice (or come flagged is_error), so an answer that quotes the notice is not taken for it."""
+    try:
+        text = " ".join(str(x) for x in (getattr(msg, "errors", None) or []))
+        text = (text + " " + str(getattr(msg, "result", "") or "")).strip().lower()
+        return text.startswith(_THREAD_FULL_MARK) or (bool(getattr(msg, "is_error", False)) and _THREAD_FULL_MARK in text)
+    except Exception:
+        return False
+
+
+def thread_full_after_tools(ev: dict, ran_tool: bool) -> dict:
+    """A full thread reported after this run already called a tool is NOT rerun from scratch by the caller: the tool may
+    have sent or written something. The session id still goes (see the engine loops); the owner sends again."""
+    if ran_tool and ev.get("thread_full") and ev.get("resume_failed"):
+        return {**ev, "resume_failed": False}
+    return ev
+
+
 def _la_dua_token(text: str, is_error: bool) -> bool:
     """Lượt kết thúc vì cuộc đua làm mới token (review sửa pilot 4, P2-1). Tín hiệu chính là is_error có cấu trúc của
     CLI kèm câu lỗi đua token; khi CLI không cắm is_error thì CHỈ nhận khi toàn bộ kết quả là thông báo lỗi thô (neo ở
@@ -362,8 +388,17 @@ def map_message(msg):
         # main.py lưu lại id đó và lượt sau lại resume đúng cái id chết - hội thoại kẹt vĩnh
         # viễn với câu "Claude kết thúc lỗi (error_during_execution)". Nay cắm cờ máy đọc được
         # và trả session_id None để người gọi mồi lại từ kho phiên (cùng cách nhánh Codex).
-        resume_failed = la_loi_mat_mach(msg)
-        if resume_failed:
+        lost = la_loi_mat_mach(msg)
+        thread_full = not lost and is_thread_full(msg)
+        resume_failed = lost or thread_full
+        if thread_full:
+            events.append({"type": "error", "resume_failed": True, "thread_full": True,
+                           "content": localefmt.chu(
+                               "Mạch hội thoại phía Claude Code đã đầy (tự nén liên tục mà không xuể). Javis mở "
+                               "mạch mới và mồi lại từ lịch sử đã lưu.",
+                               "The Claude Code conversation thread is full (it kept compacting without room to "
+                               "spare). Javis opens a new thread and primes it from the saved history.")})
+        elif lost:
             events.append({"type": "error", "resume_failed": True,
                            "content": localefmt.chu(
                                "Phiên Claude cũ không còn trên máy (mạch hội thoại phía "
@@ -381,7 +416,8 @@ def map_message(msg):
                                f"Claude ended with an error ({msg.subtype}) - nothing was returned. "
                                "Send the message again; if it keeps happening, start a new conversation "
                                "(the old session may have broken after being interrupted).")})
-        ket = msg.result or ""
+        # The notice is not an answer: with nothing in `final`, the caller sees an empty turn and primes a new thread.
+        ket = "" if thread_full else (msg.result or "")
         if dua_token:
             ket = localefmt.chu(
                 "Lượt này rơi đúng lúc phiên đăng nhập Claude đang được làm mới nên bị chặn "
@@ -398,6 +434,7 @@ def map_message(msg):
             # lại được - nó phải biết mà nhảy sang bộ não kế tiếp.
             "dua_token": dua_token,
             "resume_failed": resume_failed,
+            "thread_full": thread_full,
             # Claude kết thúc LỖI nhưng vẫn có chữ (hết lượt, lỗi giữa chừng) vẫn ra `final`, nên phải mang cờ theo:
             # nơi nào cần biết lượt có thành công thật không (receipt của Resonance) đọc cờ này, không đoán qua chữ.
             # Thêm khoá, không đổi hành vi của nơi gọi cũ.
@@ -1053,6 +1090,7 @@ class ClaudeSDK:
         client = client_factory(options) if client_factory is not None else ClaudeSDKClient(options=options)
         started = time.time()
         tools_running = 0   # số tool đã gọi mà CHƯA thấy kết quả về
+        ran_tool = False    # a tool was called in this run (thread_full_after_tools)
         da_co_chu = False   # đã nhận được sự kiện đầu tiên chưa (quyết định dùng trần nào)
         try:
             # Xếp hàng ĐÚNG lúc token sắp hết hạn: hai lượt cùng làm mới thì lượt sau ăn
@@ -1167,11 +1205,12 @@ class ClaudeSDK:
                 for ev in events:
                     if ev["type"] == "tool_call":
                         tools_running += 1
+                        ran_tool = True
                     elif ev["type"] == "tool_result":
                         tools_running = max(0, tools_running - 1)
-                    elif ev.get("resume_failed"):
+                    elif ev.get("resume_failed") or ev.get("thread_full"):
                         self.session_id = None   # id chết; giữ lại là lượt sau kẹt tiếp
-                    yield ev
+                    yield thread_full_after_tools(ev, ran_tool)
                 completion.observe(msg, tools_running, loop.time())
                 if isinstance(msg, ResultMessage):
                     break
