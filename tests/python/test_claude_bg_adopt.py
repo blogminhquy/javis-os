@@ -170,7 +170,7 @@ if T.POSIX:
     T.bo_tag("x:1")
 for f, needle in (("claude_cli.py", "env=_mark_env(codex_env("), ("codex_steer.py", "env = cc._mark_env(env, tag)"),
                   ("codex_steer.py", "tien_trinh_nen.note_mark(cli.tag, tien_trinh_nen.mark_for(cli.tag))"),
-                  ("grok_cli.py", "env=_mark_env(_moi_truong("), ("antigravity_cli.py", "tien_trinh_nen.mark_env(None, self.tag)")):
+                  ("grok_cli.py", "env=_mark_env(_grok_env("), ("antigravity_cli.py", "tien_trinh_nen.mark_env(base, self.tag)")):
     check(f"{f} starts its engine with the mark", needle in (SERVER / f).read_text(encoding="utf-8"))
 
 if not T.POSIX:

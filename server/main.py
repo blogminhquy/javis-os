@@ -159,6 +159,7 @@ import qr_login       # QR sign-in for connectors with their own sign-in command
 import oauth_mcp
 import system_sync   # tầng năng lực HỆ THỐNG (skill/loop mặc định) - update theo phiên bản app
 import agent_rules   # mục Luật chủ dặn / Bổ sung (tự học) + chốt chặn giữ dòng của chủ
+import lesson_format  # a JAVIS_LESSON is stored only with its situation, action and evidence
 import skill_router   # nguồn chân lý khám phá skill (canonical <brain>/skills) dùng chung mọi engine
 import skill_finder   # 2026-11-27: the skills that fit this turn, found by their whole text (suggestions, learning)
 import skill_usage     # telemetry: đếm skill nào THẬT SỰ được dùng qua javis_use_skill (tín hiệu DƯƠNG một chiều)
@@ -11668,14 +11669,18 @@ _BAI_HOC_RE = re.compile(r"^[ \t]*JAVIS_LESSON:[ \t]*(.+?)[ \t]*$", re.MULTILINE
 
 def _boc_bai_hoc(out):
     """Tách các dòng JAVIS_LESSON khỏi output agent. Trả (bài học, output đã sạch) -
-    phải bóc khỏi output vì `out` chảy tiếp vào {{prev}} của bước sau và lên UI."""
+    phải bóc khỏi output vì `out` chảy tiếp vào {{prev}} của bước sau và lên UI.
+
+    Every marker line leaves the output, but only a lesson with its situation, action and evidence comes back, in its
+    stored form (lesson_format, after Harness2): a lesson with nothing observed behind it is a guess, and a stored guess
+    misleads every later run."""
     if not out or "JAVIS_LESSON" not in out:
         return [], out
-    lessons = [m.group(1).strip()[:300] for m in _BAI_HOC_RE.finditer(out)][:3]
+    raw = [m.group(1).strip() for m in _BAI_HOC_RE.finditer(out)][:3]
     sach = re.sub(r"\n{3,}", "\n\n", _BAI_HOC_RE.sub("", out)).strip()
-    return [l for l in lessons if l], sach
+    return lesson_format.accept(l for l in raw if l), sach
 
-def _ghi_muc_bo_nho_agent(brain, slug, header, items, cap):
+def _ghi_muc_bo_nho_agent(brain, slug, header, items, cap, key=None, refresh=False):
     """Ghi bullet vào MỘT mục của memory/agents/<slug>/MEMORY.md (agent_rules.merge_bullets).
 
     Chốt chặn chung cho mọi lần ghi (sự cố 13/10, luật Zalo không markdown biến mất): mọi dòng
@@ -11687,7 +11692,7 @@ def _ghi_muc_bo_nho_agent(brain, slug, header, items, cap):
         f = _brain_memory_dir(brain) / "agents" / slug / "MEMORY.md"
         f.parent.mkdir(parents=True, exist_ok=True)
         text = f.read_text(encoding="utf-8") if f.exists() else ""
-        moi = agent_rules.merge_bullets(text, header, items, cap=cap)
+        moi = agent_rules.merge_bullets(text, header, items, cap=cap, key=key, refresh=refresh)
         mat = agent_rules.missing_owner_lines(text, moi, [_BAI_HOC_HEADER])
         if mat:
             print(f"[agent-memory] chặn ghi {header} ({slug}): làm rơi {len(mat)} dòng của chủ",
@@ -11701,8 +11706,12 @@ def _ghi_muc_bo_nho_agent(brain, slug, header, items, cap):
 def _ghi_bai_hoc(brain, slug, lessons):
     """Ghi bài học vào mục tự học của MEMORY.md. Vùng NGOÀI mục là của chủ - giữ nguyên
     từng ký tự. Trong mục: loại trùng (chuẩn hoá bỏ dấu câu/hoa thường) rồi cắt về
-    _BAI_HOC_TRAN dòng mới nhất."""
-    _ghi_muc_bo_nho_agent(brain, slug, _BAI_HOC_HEADER, lessons, _BAI_HOC_TRAN)
+    _BAI_HOC_TRAN dòng mới nhất.
+
+    The same situation and action seen again is one lesson: it moves to the newest place with the new evidence, so a
+    lesson that keeps proving true is not pushed out of the window by newer ones."""
+    _ghi_muc_bo_nho_agent(brain, slug, _BAI_HOC_HEADER, lessons, _BAI_HOC_TRAN,
+                          key=lesson_format.dedup_text, refresh=True)
 
 
 def _ghi_luat_chu(brain, slug, rules):
@@ -15493,14 +15502,7 @@ def _workflow_agent_helpers(brain, tools, mode=None):
             + _agent_assets_block(brain, ameta)
             + f"\n# Bộ nhớ của bạn (file: {mem_path}):\n{amem or '(chưa có ký ức nào)'}\n"
             + (_AGENT_RECALL_NOTE.replace("{slug}", aslug) if (_recall is not None and _recall.indexed) else "")
-            + "\n# Tự bồi đắp lúc dùng: nếu cuối nhiệm vụ rút ra được bài học TÁI DÙNG cho vai này "
-              "(cách làm tốt hơn, lỗi cần tránh, ngữ cảnh riêng đã học được), KẾT THÚC câu trả lời "
-              "bằng tối đa 2 dòng riêng, mỗi dòng đúng dạng `JAVIS_LESSON: <bài học một câu>`. "
-              "Javis tự ghi vào mục `## Bài học (tự học)` của file bộ nhớ trên (tự loại trùng, giữ "
-              f"{_BAI_HOC_TRAN} dòng mới nhất). KHÔNG tự sửa file bộ nhớ trực tiếp - phần ngoài mục "
-              "đó là của chủ (chủ bảo sửa thì dùng `javis_improve` op=save). "
-              "Lượt chạy không có gì đáng nhớ thì ĐỪNG phát JAVIS_LESSON, và đừng "
-              "lặp lại bài học đã có trong bộ nhớ.\n"
+            + _AGENT_LESSON_RULE.replace("{cap}", str(_BAI_HOC_TRAN))
             + "\n# Luật chủ dặn: khi CHỦ nói rõ một luật lâu dài cho vai này (\"từ giờ\", \"luôn\", "
               "\"đừng bao giờ\", vd \"nhắn Zalo thì không dùng markdown\"), làm theo ngay VÀ kết thúc "
               "câu trả lời bằng một dòng riêng `JAVIS_RULE: <luật một câu, giữ nguyên ý chủ>`. Javis ghi "
@@ -15546,6 +15548,29 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         return sach
 
     return _mk, _agent_sysprompt, _log_run, _learn
+
+
+# How an agent learns while it works (after Harness2, github.com/google-research/harness2): a lesson names the situation
+# it applies to, the operation to perform, and what THIS run showed. `lesson_format` drops a line without evidence, so
+# the rule says so: a guess the model is told will be discarded is a guess it stops writing.
+_AGENT_LESSON_RULE = (
+    "\n# Learning while you work\n"
+    "When this task taught you something REUSABLE for this role (a better way to work, a mistake to avoid, a fact about "
+    "the owner's setup you checked), end your answer with at most 2 separate lines, each exactly:\n"
+    "`JAVIS_LESSON: when: <the kind of situation it applies to> | do: <what to do, concrete enough to apply and check> "
+    "| evidence: <what you saw in THIS run that shows it: a tool result, an error, the owner's correction, a check "
+    "that failed or passed>`\n"
+    "- A line without real evidence from this run is discarded, so never guess. A verified fact beats a procedure "
+    "for finding it again: `when: reading this shop's POS export | do: use column Net, Gross is before discount | "
+    "evidence: Gross minus Net equalled the discount total`.\n"
+    "- Aim between too general (`do: be careful`) and too narrow (`do: the fee is 250 since Jan 1`). Write the "
+    "situation as a pattern that can come back on another task, not as this task's facts.\n"
+    "- Javis stores the line in the `## Bài học (tự học)` section of the memory file above: the same situation and "
+    "action count as one lesson, and only the newest {cap} are kept. Nothing reusable learned: write no JAVIS_LESSON, "
+    "and never repeat a lesson already in memory.\n"
+    "- Do NOT edit the memory file yourself: outside that section it is the owner's (when the owner asks for an edit, "
+    "use `javis_improve` op=save).\n"
+)
 
 
 # Khối chèn vào prompt của MỌI agent (chat trực tiếp lẫn bước workflow). Sinh ra từ một cuộc
@@ -15961,8 +15986,10 @@ def _ket_luot_agent(brain, slug, user_message, final_text, conv_sid="", react_ou
     if rules and (user_message or "").strip():
         _ghi_luat_chu(brain, slug, rules)
         rules = []
-    # Không có câu của chủ trong lượt thì JAVIS_RULE không có căn cứ: hạ xuống bài học.
-    lessons, sach = _boc_bai_hoc(text + "".join(f"\nJAVIS_LESSON: {r}" for r in rules))
+    # Không có câu của chủ trong lượt thì JAVIS_RULE không có căn cứ: hạ xuống bài học. Added after the evidence check,
+    # as the workflow and team paths do: a rule line is not written in the lesson shape.
+    lessons, sach = _boc_bai_hoc(text)
+    lessons = list(lessons) + list(rules)
     if lessons and not memory_control.learning_enabled(_brain_memory_dir(brain)):
         lessons = []   # 0.188.0: learning is off for this brain; the lines are still stripped from the answer
     if lessons:

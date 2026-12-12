@@ -514,14 +514,23 @@ class ApiVoiceBrain(VoiceBrain):
 
 def _agy_account_env():
     """The environment of a voice `agy` on the Antigravity account a run uses now, the one /voice/options lists the
-    models of (#2193). None (the server's own) for account 1, as before."""
+    models of (#2193). None for account 1, as before: the spawn then uses `child_env.for_engine()`, the server's own
+    environment without Javis's secrets, like every other `agy` turn."""
     try:
         import config as _cfg
         import plan_accounts
         env = plan_accounts.run_env(_cfg.read_settings().get("model") or {}, "antigravity-cli")[1]
     except Exception:  # noqa: BLE001
         return None
-    return {**os.environ, **env} if env else None
+    if not env:
+        return None
+    import child_env
+    return {**child_env.for_engine(), **env}
+
+
+def _engine_env():
+    import child_env
+    return child_env.for_engine()
 
 
 class AntigravityVoiceBrain(VoiceBrain):
@@ -563,7 +572,8 @@ class AntigravityVoiceBrain(VoiceBrain):
         else:
             self.proc = await asyncio.create_subprocess_exec(
                 *self._args(), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL, env=_agy_account_env(), **winproc.kwargs_no_window())
+                stderr=asyncio.subprocess.DEVNULL, env=_agy_account_env() or _engine_env(),
+                **winproc.kwargs_no_window())
         self._seeded = False
         self.turns = 0
 
@@ -806,6 +816,10 @@ class ClaudeVoiceBrain(VoiceBrain):
                     kw["env"] = _acc
         except Exception:
             pass
+        if "env" in fields:
+            # Javis's own secrets reach `claude` empty: the SDK copies the server's environment itself (child_env).
+            import child_env
+            kw["env"] = {**(kw.get("env") or {}), **child_env.blanked()}
         return ClaudeAgentOptions(**kw)
 
     async def _ensure(self):
