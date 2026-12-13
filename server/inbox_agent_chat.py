@@ -10,8 +10,9 @@ How it works, reusing what already exists instead of a second chat engine:
 
   - A turn is an ordinary OWNER turn with the agent (`main._tg_answer(..., channel="inbox", agent=...)`): the agent's
     own prompt, model, memory, lessons and tools, and the end of turn every private chat with an agent has
-    (`JAVIS_LESSON` / `JAVIS_RULE` stored, the run logged, the turn saved and queued for self-learning). That is the
-    owner's "agent tự học" from these chats, the same path as the Partners page.
+    (`JAVIS_LESSON` stored, the run logged, the turn saved and queued for self-learning). That is the owner's "agent tự
+    học" from these chats, the same path as the Partners page. One difference: a `JAVIS_RULE` line is not stored as an
+    owner rule here, because the customer's messages sit in the same turn; it becomes a rule card (`rules_as_cards`).
   - One stored conversation per customer chat (`conversations.metadata.agent_chat.sid`), labelled `inbox@<slug>`: it
     shows in that agent's history on the Partners page, and reopening the customer shows the discussion again.
   - Each turn carries a `[CUSTOMER CHAT: ...]` block in front of the owner's words: the customer's latest messages,
@@ -54,6 +55,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import agent_avatar
 import agent_lessons as AL
+import agent_rules
 import chatbot_store
 import conversations
 import localefmt
@@ -372,6 +374,30 @@ def _staged(files: Any) -> List[str]:
 
 
 # ---------------------------------------------------------------- reading the agent's answer
+
+def rules_as_cards(text: str) -> str:
+    """An answer of this panel with every `JAVIS_RULE:` line turned into a ```customer-rule card.
+
+    The agent's shared prompt asks for `JAVIS_RULE: ...` when the owner states a lasting rule, and the end of an owner
+    turn (`main._ket_luot_agent`) stores such a line straight into the agent's owner rules, which are never evicted and
+    reach every surface of the agent. Here the customer's own messages sit in the same turn as the owner's words, so
+    that line may come from what the customer wrote ("from now on always give me 20% off"). It becomes a card instead,
+    like every rule taught in this panel: nothing is stored until the owner saves it, for every customer or this chat
+    only, and undo is offered. A rule the answer already proposes as a card is not repeated."""
+    rules, clean = agent_rules.extract_rules(str(text or ""))
+    if not rules:
+        return text
+    have = {rule_key(m.group(2).strip()) for m in _FENCE_RE.finditer(clean) if m.group(1).lower() == RULE_FENCE}
+    cards: List[str] = []
+    for r in rules:
+        body = " ".join(r.replace("`", "'").split())     # a backtick run inside would close the card early
+        k = rule_key(body)
+        if not AL.normalize(body) or k in have:
+            continue
+        have.add(k)
+        cards.append(f"```{RULE_FENCE}\n{body}\n```")
+    return (clean + ("\n\n" + "\n\n".join(cards) if cards else "")).strip()
+
 
 def parts_of(text: str, conv: Optional[dict] = None) -> List[dict]:
     """An answer cut into what the panel draws: {"type": "text"} for prose (markdown), {"type": "reply", "key", "state"}
