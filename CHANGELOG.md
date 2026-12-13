@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.723.3] - 2026-12-14
+### Cải thiện
+- **Mở app nhẹ hơn.** Mã của trang Cài đặt (các tab Chung, Giọng nói, Linh vật, Mức dùng, Cập nhật) trước đây được tải và đọc ngay lúc mở app dù phần lớn lượt mở không vào đó. Giờ phần này nằm ở file riêng, chỉ tải khi bạn mở Cài đặt, hoặc tải ngầm sau khi app đã lên xong. Mã phải đọc lúc mở app giảm 83 KB (từ 3182 xuống 3099 KB); file lớn nhất của giao diện nhẹ đi 11% sau nén.
+- Trang Cài đặt và các tab của nó hiện và hoạt động như cũ. Lần đầu mở Cài đặt ngay sau khi app vừa lên, trên mạng chậm, có thể thấy dòng "Đang tải..." trong chốc lát.
+
 ## [0.723.2] - 2026-12-14
 ### Sửa lỗi
 - Ở giao diện tiếng Anh, mục "Neural network" trên menu trái dài quá nên bị cắt thành "Neural netw...". Tên tiếng Anh giờ là "Neurons", khớp với tên tiếng Việt "Nơ-ron" và hiện đủ chữ.
