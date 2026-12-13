@@ -24,6 +24,9 @@ minutes, in a worker thread) writes one small JSON file when something changed. 
 
 Owner chat and background work of a brain share one list (a loop starts cold every time, so it gains the most);
 a customer-facing bot of the same brain keeps its own, so what customers trigger does not fill the owner's list.
+The Javis Gate (an outside AI such as ChatGPT or claude.ai, 2026-12-13) has none: its list shows no pins and its calls
+are not counted (mcp_hub `use_pins=False`). Pins name single accounts, one Zalo account out of three, and a door for
+the whole system must not present one of them as its own tool.
 """
 from __future__ import annotations
 

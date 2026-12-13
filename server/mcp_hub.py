@@ -2283,19 +2283,23 @@ def _scope_tools(tools, route, allowlist):
 
 async def discover_all(mode="full", vault_root=None, include_plugins=True, include_ambient=False,
                        force_refresh=False, force_lazy=False, staging=False, workspace_root=None,
-                       coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None):
+                       coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None, use_pins=True):
     """(tools_spec, route) for one mode: the shared, cached list (`_discover_all_cached`). See there for the
     arguments."""
     return await _discover_all_cached(
         mode, vault_root, include_plugins, include_ambient, force_refresh=force_refresh, force_lazy=force_lazy,
         staging=staging, workspace_root=workspace_root, coding_ctx_cua_phien=coding_ctx_cua_phien, for_bot=for_bot,
-        tool_allowlist=tool_allowlist)
+        tool_allowlist=tool_allowlist, use_pins=use_pins)
 
 
 async def _discover_all_cached(mode="full", vault_root=None, include_plugins=True, include_ambient=False,
                                force_refresh=False, force_lazy=False, staging=False, workspace_root=None,
-                               coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None):
+                               coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None, use_pins=True):
     """(tools_spec, route) đầy đủ cho 1 mode. route entries ĐÃ bọc quyền + audit.
+    use_pins=False (Javis Gate, 2026-12-13): no pinned tools (tool_pins) in this list, and no call through it is
+    counted. Pins follow what the brain itself calls, so they name single accounts (one Zalo account out of three)
+    and do not belong in the list a system-wide door gives to an outside AI. Every tool is still reached through the
+    tool search, as before.
     include_plugins=False: bỏ nhóm tool plugin - dùng khi engine SDK đã đấu plugin
     IN-PROCESS (header X-Javis-No-Plugins) để model không thấy tool trùng chức năng.
     include_ambient=True (đường engine Claude, header X-Javis-Engine=claude): javis_connections +
@@ -2333,8 +2337,10 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # The brain's pinned tools (tool_pins) are part of the list, so they are part of the key: when the pins change
     # (at most once a day) the next turn builds a new list and the old entry ages out. The session id stays LAST,
     # `bo_cache_phien` reads it there.
-    pins_key = tool_pins.key(vault_root, bot=for_bot)
-    pins = tool_pins.pinned(pins_key)
+    # use_pins=False: an empty counter key, so nothing is counted, and None in the pins slot, so this list never
+    # shares a cache entry with a brain that simply has no pins yet (that entry's route still counts calls).
+    pins_key = tool_pins.key(vault_root, bot=for_bot) if use_pins else ""
+    pins = tool_pins.pinned(pins_key) if use_pins else None
     key = (mode, str(vault_root or ""), bool(include_plugins), _ambient_kind(include_ambient),
            bool(force_lazy), lang, bool(staging), _ten_goc(workspace_root), _quyen_ctx, bool(for_bot),
            pins, str(_sid_ctx or ""))
@@ -2363,7 +2369,7 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
                                                force_refresh=True, force_lazy=force_lazy, staging=staging,
                                                workspace_root=workspace_root,
                                                coding_ctx_cua_phien=coding_ctx_cua_phien, for_bot=for_bot,
-                                               tool_allowlist=tool_allowlist)
+                                               tool_allowlist=tool_allowlist, use_pins=use_pins)
                 except Exception as e:  # noqa: BLE001 - the next caller simply dials again
                     print(f"[hub] background refresh failed: {type(e).__name__}: {e}", file=sys.stderr)
                 finally:
@@ -2935,10 +2941,13 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
                 "prompts/list": "prompts"}[method]
         return {"jsonrpc": "2.0", "id": mid, "result": {khoa: []}}
     if method == "tools/list":
+        # Javis Gate (2026-12-13): no pinned tools. They follow what the brain calls most, so an outside AI saw one
+        # Zalo account's tools (zalo-<account>__...) listed as if they were the system's own. See `_discover_all_cached`.
         tools, listed_route = await discover_all(mode, vault_root=vault_root, include_plugins=include_plugins,
                                                  include_ambient=include_ambient,
-                                                 for_bot=for_bot, **({"tool_allowlist": tool_allowlist}
-                                                                    if tool_allowlist is not None else {}))
+                                                 for_bot=for_bot, use_pins=gate is None,
+                                                 **({"tool_allowlist": tool_allowlist}
+                                                    if tool_allowlist is not None else {}))
         if gate is not None:
             # Javis Gate (0.440.0): bốn tool chat CHỈ có ở cửa cho AI bên ngoài (chat_bridge.py).
             # #1726: every brain-bound tool also shows the optional `brain` argument there (gate_brain.py).
@@ -2968,7 +2977,9 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
                     "content": [{"type": "text", "text": result}],
                     "isError": result.startswith("ERROR:"),
                 }}
+        # The same list tools/list gave: through the Gate no pins, and its calls do not feed the brain's pin counter.
         discover_kw = dict(include_plugins=include_plugins, include_ambient=include_ambient, for_bot=for_bot,
+                           use_pins=gate is None,
                            **({"tool_allowlist": tool_allowlist} if tool_allowlist is not None else {}))
         arguments = params.get("arguments") or {}
         tools, route = await discover_all(mode, vault_root=vault_root, **discover_kw)
