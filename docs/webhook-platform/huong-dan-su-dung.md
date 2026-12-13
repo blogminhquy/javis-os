@@ -1,7 +1,7 @@
 # Webhook trong Javis: hướng dẫn dùng (0.274.0)
 
 Webhook là một địa chỉ riêng. Hệ thống bên ngoài (phần mềm bán hàng, Systeme.io, Stripe, Google Form...) gửi sự kiện
-tới đó, Javis ghi lại an toàn rồi làm việc bạn đã dặn. Mở mục **Webhook** trong nhóm Việc.
+tới đó, Javis ghi lại an toàn rồi làm việc bạn đã dặn. Mở mục **Tích hợp** trong nhóm Kết nối.
 
 Mỗi webhook có ba phần: **Cấu hình**, **Sự kiện**, **Tình trạng**.
 

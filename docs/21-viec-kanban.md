@@ -30,7 +30,7 @@ Worker dùng chung **engine nền** với các tính năng chạy ngầm khác, 
 
 ## Mở ở đâu trong Javis
 
-Ở thanh điều hướng bên trái, mở nhóm **Việc** rồi bấm mục **Việc**. Tiêu đề trang là **Việc (Kanban)** với dòng phụ "AI tự đặc tả, điều phối và chạy task nền".
+Ở thanh điều hướng bên trái, mở nhóm **Làm việc** rồi bấm mục **Việc**. Tiêu đề trang là **Việc (Kanban)** với dòng phụ "AI tự đặc tả, điều phối và chạy task nền".
 
 Bảng gắn với **brain đang chọn** ở đầu dashboard. Đổi brain là đổi luôn bảng việc, mỗi brain một hàng đợi riêng.
 

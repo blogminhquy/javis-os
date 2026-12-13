@@ -48,6 +48,10 @@ body.in-console .hud-actions { display: none; }
 /* Rail 2 tầng: tầng 1 = nhãn nhóm bấm gập/mở; tầng 2 = mục con xổ ra dưới. Nhóm .foot ghim đáy. */
 .rail-group { display: flex; flex-direction: column; }
 .rail-group.foot { margin-top: auto; }                /* đẩy Hệ thống xuống đáy rail */
+/* A long menu scrolls under System and never pushes it off a short screen (2026-12-13). The phone drawer scrolls whole. */
+@media (min-width: 861px) {
+  .rail-group.foot { position: sticky; bottom: -6px; z-index: 1; background: linear-gradient(var(--rail-bg), var(--rail-bg)), var(--bg); }
+}
 .rail-grp-lbl {                                        /* tầng 1: nút nhãn nhóm, bấm để gập/mở */
   display: flex; align-items: center; width: 100%;
   background: transparent; border: 0; cursor: pointer;
