@@ -38,8 +38,11 @@ check("GitHub repos link to their page", bl.repoWeb("https://github.com/acme/x.g
 check("other hosts get no link", bl.repoWeb("https://git.example.com/team/brain") === "");
 
 // ---- wiring ----
-check("index.html loads backup-link.js after github-connect.js",
-  html.indexOf("/static/backup-link.js") > html.indexOf("/static/github-connect.js") && html.indexOf("/static/backup-link.js") < html.indexOf("/static/console.js"));
+// 2026-12-13: backup-link.js left the start-up code. Only the Self-learning page draws it, so it loads with the lazy
+// group "learn" and that page waits for the group (the place of the tag used to be pinned here).
+check("backup-link.js loads with the Self-learning page, not when the app opens",
+  /"learn": \[\s*"\/static\/backup-link\.js\?v=\d+"\s*\]/.test(html) && !/<script src="\/static\/backup-link\.js/.test(html)
+  && /learn: \["learn"\]/.test(consoleJs));
 check("the Connect button opens the same dialog as the Connections page", /JavisGithubRepos\.connect\(\)/.test(js) && /connect: connect/.test(ghJs));
 check("a sign-in anywhere tells the backup box", (ghJs.match(/announceConnected\(\)/g) || []).length >= 3 && /javis:github-connected/.test(consoleJs));
 check("console.js mounts the box", /JavisBackupLink\.mount\(/.test(consoleJs) && /id="bkLink"/.test(consoleJs));

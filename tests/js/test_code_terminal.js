@@ -68,9 +68,11 @@ check("có hàm renderCode uỷ quyền cho code-term.js",
 // ============================================================
 // 2. Nạp lười: xterm KHÔNG được nằm trong đường khởi động
 // ============================================================
-check("index.html nạp code-term.js (phần khung, nhẹ)", /\/static\/code-term\.js/.test(HTML));
-check("code-term.js nạp TRƯỚC console.js (renderCode cần uỷ quyền được)",
-      HTML.indexOf("/static/code-term.js") < HTML.indexOf("/static/console.js"));
+// 2026-12-13: code-term.js left the start-up code. Only the Terminal page draws it, so it loads with the lazy group
+// "terminal" and renderPage waits for that group before renderCode hands over (its tag used to be pinned here).
+check("code-term.js loads with the Terminal page, not when the app opens",
+      /"terminal": \[\s*"\/static\/code-term\.js\?v=\d+"\s*\]/.test(HTML) && !/<script src="\/static\/code-term\.js/.test(HTML));
+check("the Terminal page waits for code-term.js before it draws", /terminal: \["terminal"\]/.test(CON_CODE));
 // Bỏ comment HTML trước khi soi: chính chỗ khai code-term.js có câu giải thích "xterm.js nạp
 // lười", quét cả comment là bắt nhầm lời giải thích đó.
 check("CANARY: index.html KHÔNG nạp sẵn xterm (285KB phải nạp lười)",

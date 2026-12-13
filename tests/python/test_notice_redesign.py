@@ -255,7 +255,9 @@ check("the rail draws a red dot per entry and per folded group",
       'x-show="$store.nav.unread[it.id]"' in html and "$store.nav.groupUnread(g)" in html)
 check("rail-unread.js is loaded", "/static/rail-unread.js" in html)
 ru = (D / "rail-unread.js").read_text(encoding="utf-8")
-check("rail-unread.js reads both counts", "/sessions/unread-summary" in ru and "/teams/unread" in ru)
+# 2026-12-13: the rail asks ONE place (GET /rail/summary, tests/python/test_rail_summary.py); the two routes above stay.
+check("rail-unread.js reads its counts in one request", "/rail/summary?brain=" in ru
+      and "/sessions/unread-summary" not in ru.split("(function () {", 1)[1] and "/teams/unread" not in ru)
 check("rail-unread.js listens to chat, partner and team events",
       all(e in ru for e in ("javis:session-read", "javis:agent-read", "javis:team-event", "javis:chat-activity")))
 app = (D / "app.js").read_text(encoding="utf-8")

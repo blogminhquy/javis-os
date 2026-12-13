@@ -408,6 +408,7 @@
     var own = {};
     for (var k in (init || {})) if (k !== "signal") own[k] = init[k];
     var p = net(input, own).then(function (r) { return keep(key, r); });
+    p.at = Date.now();
     inflight[key] = p;
     var done = function () { if (inflight[key] === p) delete inflight[key]; };
     p.then(done, done);
@@ -424,8 +425,31 @@
       return Promise.resolve(fromCopy(c));
     }
     // No usable copy: a caller with its own timeout keeps its own request; the others share one.
-    if (init && init.signal) return net(input, init).then(function (r) { return keep(key, r); }).then(function (r) { return r.clone(); });
+    if (init && init.signal) {
+      // 2026-12-13: unless the very same read left a moment ago and is still on its way. At start-up /settings went out
+      // twice, 0.1 s apart, because the second caller carried a timeout. It now waits for the first one's answer; its
+      // signal still ends ITS wait and never cancels the shared request. An older request (GIU_MS) may be stuck, so a
+      // caller with a timeout asks on its own again.
+      var going = inflight[key];
+      if (going && now - going.at <= GIU_MS) return untilAborted(going.then(function (r) { return r.clone(); }), init.signal);
+      return net(input, init).then(function (r) { return keep(key, r); }).then(function (r) { return r.clone(); });
+    }
     return refetch(key, input, init).then(function (r) { return r.clone(); });
+  }
+
+  // `p`, given up the moment `signal` aborts, with the error fetch itself would give.
+  function untilAborted(p, signal) {
+    return new Promise(function (ok, fail) {
+      var stop = function () {
+        var why = signal.reason;
+        if (!why) { try { why = new DOMException("The operation was aborted.", "AbortError"); } catch (e) { why = new Error("AbortError"); why.name = "AbortError"; } }
+        fail(why);
+      };
+      if (signal.aborted) { stop(); return; }
+      signal.addEventListener("abort", stop, { once: true });
+      var off = function () { try { signal.removeEventListener("abort", stop); } catch (e) {} };
+      p.then(function (r) { off(); ok(r); }, function (e) { off(); fail(e); });
+    });
   }
 
   // console.js: a page starts drawing (a visit, or a redraw). Its first read of each key may use a kept copy again.

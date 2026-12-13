@@ -27,7 +27,8 @@ function check(name, cond, extra) {
 }
 
 // Lay dung than ham refreshEngineBanner de khong bat nham chuoi o cho khac.
-const start = SRC.indexOf("async function refreshEngineBanner()");
+// 2026-12-13: the function takes `shared` (the read at start-up shares the + menu's request).
+const start = SRC.indexOf("async function refreshEngineBanner(shared)");
 const end = SRC.indexOf("\n  function boot()", start);
 check("tim thay refreshEngineBanner", start !== -1 && end > start);
 const FN = SRC.slice(start, end);
