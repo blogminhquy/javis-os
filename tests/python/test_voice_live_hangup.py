@@ -218,6 +218,8 @@ class SharedCircuitTests(unittest.IsolatedAsyncioTestCase):
         ask = _compile("_voice_ask_javis", _VOICE_SHARED_RUNS=runs, uuid=uuid, os=__import__("os"), _TG_SESS={},
                        _voice_agent=lambda s, b: None, _tg_session=lambda k: {}, _agent_sess_key=lambda k, a: k,
                        _brain_root=lambda b: "/nonexistent-brain", _tg_answer=tg_answer,
+                       get_store=lambda: types.SimpleNamespace(get_session=lambda sid: {"channel": "web"}),
+                       _inbox_discussion=lambda row: False,   # a plain chat (inbox ones: test_inbox_discussion_partners)
                        channel_context=types.SimpleNamespace(strip_control_blocks=lambda t: t))
         left = asyncio.ensure_future(ask("old", "S1", "brain"))      # kept after the previous call ended
         await asyncio.sleep(0)

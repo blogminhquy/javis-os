@@ -124,7 +124,7 @@ Hai điều nên biết:
 
 **Bot học gì từ cuộc bàn**: chỉ những gì bạn bấm. Bài học bạn **Lưu** và câu bạn gửi khi để tick **Bot học câu này**. Những dòng Agent tự ghi chú để nhớ trong lượt bàn không được lưu ở khung này.
 
-Agent trả lời bằng model của chính nó. Muốn Agent làm việc với đủ công cụ (giao việc, ghi file, đặt lịch) thì mở một cuộc chat mới với nó ở trang Cộng sự. Nút **Mở đầy đủ ở trang Cộng sự** mở tiếp đúng cuộc bàn này với đủ công cụ, tức tin của khách vẫn nằm trong đó: chỉ dùng khi bạn đã đọc kỹ những tin ấy. Trên điện thoại khung này phủ kín màn hình, nút X đưa bạn về cuộc chat.
+Agent trả lời bằng model của chính nó. Muốn Agent làm việc với đủ công cụ (giao việc, ghi file, đặt lịch) thì mở một cuộc chat mới với nó ở trang Cộng sự. Nút **Mở ở trang Cộng sự** mở tiếp đúng cuộc bàn này trong khung chat lớn, nhưng vì tin của khách vẫn nằm trong đó nên Agent vẫn chỉ đọc y như ở khung này, với mọi engine, kể cả khi bạn gọi thoại trong cuộc bàn ấy (từ 13/12/2026). Trên điện thoại khung này phủ kín màn hình, nút X đưa bạn về cuộc chat.
 
 ## Tab Kênh
 
