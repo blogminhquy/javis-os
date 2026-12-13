@@ -5357,9 +5357,14 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
 .chat-hello img { width: 66px; height: 66px; margin-bottom: 8px; }
 .chat-hello b { font-size: clamp(27px, 2.7vw, 36px); font-weight: 600; letter-spacing: -.02em; line-height: 1.2; color: var(--text); }
 .chat-hello span { font-size: 17px; color: var(--text2); }
+/* The pictures are variables, so the other empty screens (block below) reuse them without a second copy of the sun.
+   A picture named by a variable is fetched only where a rule that matches something paints it. */
+:root { --scene-hills: url(/static/chat-scene-dark.svg?v=1); --scene-stars: url(/static/chat-stars.svg?v=1);
+  --scene-sun: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3CradialGradient id='b'%3E%3Cstop offset='.42' stop-color='%23fab476' stop-opacity='.36'/%3E%3Cstop offset='1' stop-color='%23fab476' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='50' fill='url(%23b)'/%3E%3Ccircle cx='50' cy='50' r='21' fill='%23ffe7b0'/%3E%3C/svg%3E"); }
+:root[data-theme="light"] { --scene-hills: url(/static/chat-scene-light.svg?v=1); --scene-stars: none;
+  --scene-sun: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='a' x2='0' y2='1'%3E%3Cstop stop-color='%23ffad5e'/%3E%3Cstop offset='1' stop-color='%23ffdf86'/%3E%3C/linearGradient%3E%3CradialGradient id='b'%3E%3Cstop offset='.42' stop-color='%23ffce83' stop-opacity='.42'/%3E%3Cstop offset='1' stop-color='%23ffce83' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='50' fill='url(%23b)'/%3E%3Ccircle cx='50' cy='50' r='21' fill='url(%23a)'/%3E%3C/svg%3E"); }
 .chat-hello::after { content: ""; position: absolute; inset: auto 0 0; height: 40%; pointer-events: none;
-  background: url(/static/chat-scene-dark.svg?v=1) 0 100% / 100% 100% no-repeat,
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3CradialGradient id='b'%3E%3Cstop offset='.42' stop-color='%23fab476' stop-opacity='.36'/%3E%3Cstop offset='1' stop-color='%23fab476' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='50' fill='url(%23b)'/%3E%3Ccircle cx='50' cy='50' r='21' fill='%23ffe7b0'/%3E%3C/svg%3E") right 11% top -8% / auto 84% no-repeat,
+  background: var(--scene-hills) 0 100% / 100% 100% no-repeat, var(--scene-sun) right 11% top -8% / auto 84% no-repeat,
     linear-gradient(transparent, var(--scene-glow) 74%);
   -webkit-mask-image: linear-gradient(transparent, #000 13%); mask-image: linear-gradient(transparent, #000 13%); }
 /* Night sky (dark theme only; owner, 2026-12-13: the stars should show more): a 2 KB file of dots over the whole page
@@ -5368,10 +5373,6 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   background: url(/static/chat-stars.svg?v=1) 50% 50% / cover no-repeat;
   -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent); mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent); }
 :root[data-theme="light"] .chat-hello::before { display: none; }
-:root[data-theme="light"] .chat-hello::after {
-  background-image: url(/static/chat-scene-light.svg?v=1),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='a' x2='0' y2='1'%3E%3Cstop stop-color='%23ffad5e'/%3E%3Cstop offset='1' stop-color='%23ffdf86'/%3E%3C/linearGradient%3E%3CradialGradient id='b'%3E%3Cstop offset='.42' stop-color='%23ffce83' stop-opacity='.42'/%3E%3Cstop offset='1' stop-color='%23ffce83' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='50' fill='url(%23b)'/%3E%3Ccircle cx='50' cy='50' r='21' fill='url(%23a)'/%3E%3C/svg%3E"),
-    linear-gradient(transparent, var(--scene-glow) 74%); }
 @media (max-width: 860px) {
   .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { padding-bottom: clamp(110px, 28vh, 260px); }
   .chat-hello img { width: 58px; height: 58px; }
@@ -5386,4 +5387,47 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
 @media (max-height: 560px) {
   .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { padding-bottom: 0; }
   .chat-hello::before, .chat-hello::after, .chat-hello img { display: none; }
+}
+
+/* ===== The same scene behind the other empty starting screens (2026-12-13) =====
+   Owner: every empty starting screen gets the backdrop, not only a new chat. Where:
+   - Partners: the chat with a partner or a workflow before its first message;
+   - Team: no team yet, no team picked, or a team chat with no message;
+   - Chatbot: no conversation open.
+   Not the Javis screen: the neural network stays as it is (owner, same day).
+   A backdrop only: nothing moves, the composer stays where it was. It is painted as plain background layers of the pane
+   (none of them had a background picture), so no element is added, repositioned or restacked and no menu of the
+   composer can end up under it. Where a composer sits at the bottom, the dark front ridge is cropped away and the
+   hills fade into the page colour, so the model row under the composer stays readable.
+   `.ht-wrap` in front of the Chatbot selector outweighs inbox-v5.css, which clears that pane's background.
+   Layers, top first: fade to the page, hills, sun or moon, haze, stars (dark theme only: --scene-stars). */
+.ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
+.tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat) {
+  background: linear-gradient(transparent 40%, var(--bg) 82%) 0 100% / 100% 40% no-repeat,
+    var(--scene-hills) 65% 115% / max(100%, 1100px) 46% no-repeat,
+    var(--scene-sun) right 11% top 81% / auto 22% no-repeat,
+    linear-gradient(transparent, var(--scene-glow) 62%, transparent) 0 100% / 100% 44% no-repeat,
+    var(--scene-stars) 50% 30% / 100% 52% no-repeat; }
+.tm-page:has(> .tm-list .tm-guide) > .tm-chat:not(.edit-on),
+.ht-wrap .ht-thread:has(> .ht-thread-empty) {
+  background: var(--scene-hills) 65% 100% / max(100%, 1100px) 38% no-repeat,
+    var(--scene-sun) right 11% top 82% / auto 26% no-repeat,
+    linear-gradient(transparent, var(--scene-glow) 74%) 0 100% / 100% 40% no-repeat,
+    var(--scene-stars) 50% 20% / 100% 60% no-repeat; }
+/* Typing on a phone, or a short window: the room is for the work, the picture goes. Same selectors as above (with the
+   body class in front, or later in the file), so these win. */
+@media (max-width: 860px) {
+  /* A phone's composer is taller (two rows and the model row), so the hills sit higher and fade sooner. */
+  .ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
+  .tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat) {
+    background-size: 100% 52%, max(100%, 1100px) 36%, auto 20%, 100% 56%, 100% 52%;
+    background-position: 0 100%, 65% 78%, right 8% top 67%, 0 100%, 50% 30%; }
+  body.kb-open .ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
+  body.kb-open .tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat) { background: none; }
+}
+@media (max-height: 560px) {
+  .ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
+  .tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat),
+  .tm-page:has(> .tm-list .tm-guide) > .tm-chat:not(.edit-on),
+  .ht-wrap .ht-thread:has(> .ht-thread-empty) { background: none; }
 }
