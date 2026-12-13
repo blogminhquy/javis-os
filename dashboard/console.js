@@ -10310,7 +10310,10 @@
             // ngay bên dưới, nên nó chỉ ăn chỗ. Chip project lùi về mép phải, chiếm chỗ đó.
             '<span class="proj-chip-host"></span>' +
           '</div>' +
-          '<div class="chatpage-slot" id="chatPageSlot"></div>' +
+          // The greeting of a new, still empty chat (console.css "Empty chat greeting" shows it and draws the scene).
+          '<div class="chatpage-slot" id="chatPageSlot"><div class="chat-hello" id="chatHello"><img src="/static/logo.svg" alt="">' +
+            '<b data-i18n="chat.hello_title">' + esc(window.t("chat.hello_title")) + '</b>' +
+            '<span data-i18n="chat.hello_sub">' + esc(window.t("chat.hello_sub")) + '</span></div></div>' +
           // Chỗ đứng cho TRÌNH SỬA khi mở file từ tab Thư mục. Rỗng và ẩn cho tới lúc đó.
           '<div class="chatpage-edit" id="chatPageEdit" data-ne-host></div>' +
         '</div>' +

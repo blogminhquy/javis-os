@@ -26,6 +26,7 @@
   --text: #f3f3fb;
   --text2: #c0c0da;
   --text3: #9a9ab6;
+  --scene-glow: #503752;   /* the haze under the empty-chat scene (console.css), one per theme */
   --green: #34d36b;
   --red: #f4565a;
   --yellow: #f0c020;
@@ -154,6 +155,7 @@
   --text: #1c1a24;
   --text2: #55505f;
   --text3: #6e6878;
+  --scene-glow: #ffe3bf;
   --green: #15803d;
   --red: #d11f1f;
   --yellow: #96590a;
