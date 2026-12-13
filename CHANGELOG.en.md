@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.714.1] - 2026-12-13
+### Fixed
+- **Javis Gate no longer shows an outside AI the tools of a single account.** ChatGPT or Claude connected through the Gate used to see the tools Javis calls most, such as the send tool of one Zalo account. The Gate now lists only Javis's shared tools; every source's tools are still found and run through the tool search.
+- **What an outside AI does through the Gate no longer changes the tools Javis pins for itself.**
+
 ## [0.714.0] - 2026-12-13
 ### Improved
 - **Checks now look at the numbers too.** The three places that check finished work (the acceptance check of a background job, the verify agent of a workflow step, the verify run of a loop) share one set of six criteria: delivered, as asked, true to the source, consistent, ready to use, finished. A report whose numbers differ from the source data, whose total is not the sum of its parts, or whose percentages are wrong is sent back to be fixed before it reaches you.
