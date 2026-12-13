@@ -99,7 +99,9 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    a lazy group (the block <script id="javis-lazy"> in index.html).
 //    3261 (2026-12-12, +0.9 KB): Reconnect on a Zalo card opens the QR sign-in of that connection, woven into
 //    openQrFlow; the OAuth paste box that came with it went to the lazy group "oauthpaste" instead.
-const CEILING = 3261 * 1024;
+//    3262 (2026-12-13, +0.5 KB): the text size setting. Its Settings box went to the lazy group "textsize"; what stays
+//    at start-up is the one call that draws it and mobile-chat.js telling the chosen scale from a pinch zoom.
+const CEILING = 3262 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");
