@@ -2641,8 +2641,11 @@ def invalidate_cache():
                 continue
             # A session still in its first package download is closed as soon as its handshake
             # is over, not now: killing it mid-install leaves a half-installed npx folder that npx
-            # reuses forever. The new credentials or the disabled state apply right after.
-            mcp_client.pool.invalidate(c["id"], defer_if_starting=True)
+            # reuses forever. One in the middle of a tool call is closed when the call is over:
+            # closing kills its process tree, and with it a message half sent (a Zalo connection
+            # signed in again while its bot sends). The new credentials or the disabled state
+            # apply right after.
+            mcp_client.pool.invalidate(c["id"], defer_if_starting=True, defer_if_busy=True)
     except Exception:
         pass
 

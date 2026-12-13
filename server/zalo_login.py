@@ -178,13 +178,13 @@ def _write_private(path: str, text: str) -> None:
     cookie is never readable by others, not even for a moment), then moved over it. A failed write leaves no copy."""
     tmp = path + ".tmp"
     try:
-        fd = os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        try:
+            os.remove(tmp)           # a .tmp left by an older run would keep its own mode through O_CREAT
+        except FileNotFoundError:
+            pass
+        fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
-        try:
-            os.chmod(tmp, 0o600)     # a .tmp left by an older run keeps its mode through O_CREAT
-        except OSError:
-            pass
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):

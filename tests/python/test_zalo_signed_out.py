@@ -128,6 +128,39 @@ pool._sessions["busy2"] = {"obj": Obj(), "hash": 1, "last": 0, "ban": 1}
 pool.invalidate("busy2")
 check("without the flag invalidate behaves as before", "busy2" not in pool._sessions)
 
+# The renewal and the status poll both refresh the hub afterwards (`invalidate_cache`). A stale session is not "the
+# same spec" any more, so the hub used to close it there, mid call, undoing the deferral above.
+real_pool, closed = mcp_client.pool, []
+saved_store = (mcp_store.list_connections, mcp_store.resolved)
+mcp_client.pool = hub_pool = mcp_client.SessionPool()
+hub_pool._close_later = lambda obj: closed.append(obj)
+mcp_store.list_connections = lambda *a, **k: [{"id": "z1"}, {"id": "z2"}]
+mcp_store.resolved = lambda *a, **k: []
+try:
+    hub_pool._sessions["z1"] = {"obj": Obj(), "hash": 1, "last": 0, "ban": 1, "stale": True}
+    hub_pool._sessions["z2"] = {"obj": Obj(), "hash": 1, "last": 0}
+    mcp_hub.invalidate_cache()
+    check("the hub refresh leaves a session mid tool call running (marked)",
+          "z1" in hub_pool._sessions and hub_pool._sessions["z1"].get("stale") and len(closed) == 1, closed)
+    check("the hub refresh still closes an idle session", "z2" not in hub_pool._sessions)
+    hub_pool._sessions["z1"]["ban"] = 0
+    hub_pool._sweep()
+    check("the marked session closes once its call is over", "z1" not in hub_pool._sessions and len(closed) == 2)
+finally:
+    mcp_client.pool = real_pool
+    mcp_store.list_connections, mcp_store.resolved = saved_store
+
+# The session file is owner-only even when a crashed earlier run left a readable .tmp next to it.
+if os.name == "posix":
+    d = tempfile.mkdtemp(prefix="javis-zalo-tmp-")
+    cred = os.path.join(d, "cred_1.json")
+    with open(cred + ".tmp", "w") as f:
+        f.write("old")
+    os.chmod(cred + ".tmp", 0o644)
+    zalo_login._write_private(cred, '{"cookie": "x"}')
+    check("a leftover .tmp does not make the session file readable by others",
+          (os.stat(cred).st_mode & 0o777) == 0o600 and not os.path.exists(cred + ".tmp"), oct(os.stat(cred).st_mode))
+
 # ---- 5. the card -----------------------------------------------------------------------------------------
 js = open(os.path.join(ROOT, "dashboard", "console.js"), encoding="utf-8").read()
 fn = js[js.index("function reconnectAccount("):]
