@@ -457,11 +457,6 @@
 .ag-level input[value="full"] { accent-color: var(--warn-ink); }
 .ag-act-warn { padding: 7px 9px; border-radius: 9px; background: var(--warn-wash); color: var(--warn-ink); }
 .ag-act-hint { margin: 0; color: var(--warn-ink); font-size: 16px; }
-.ag-chips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0; }
-.ag-qc { padding: 4px 11px; min-height: 32px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ib-ai) 40%, transparent);
-  background: var(--bg2); color: var(--ib-ai-ink); font: inherit; font-size: 16px; cursor: pointer; white-space: nowrap; }
-.ag-qc:hover { background: var(--ib-ai-wash); }
-.ag-qc:disabled { opacity: 0.5; cursor: default; }
 .ag-compose { flex: none; padding: 8px 14px 6px; }
 .ag-compose .ib-cbox { box-shadow: none; }
 /* The box grows with its text in CSS where the browser can (growTyping in inbox-agent-chat.js measures elsewhere). */
@@ -524,13 +519,9 @@
 @media (max-width: 1200px) { .ib-v5 .ht-info.ag-on { width: min(440px, 100%); } }
 @media (max-width: 900px) {
   .ib-v5 .ht-info.ag-on { width: 100%; }
-  .ag-qc { min-height: 38px; }
-  .ag-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .ag-chips::-webkit-scrollbar { display: none; }
   /* Issue 2049 (2026-12-02): on a phone with the keyboard up, editing a draft left it a few lines high and hid its
-     Send and Copy buttons, because only the message list could shrink. While a draft is being edited the quick
-     chips, the composer and the footer step aside; they come back when the keyboard goes down. */
-  body.kb-open .ht-info.ag-on:has(.ag-edit:focus) .ag-chips,
+     Send and Copy buttons, because only the message list could shrink. While a draft is being edited the
+     composer and the footer step aside; they come back when the keyboard goes down. */
   body.kb-open .ht-info.ag-on:has(.ag-edit:focus) .ag-compose,
   body.kb-open .ht-info.ag-on:has(.ag-edit:focus) .ag-foot { display: none; }
   body.kb-open .ht-info.ag-on:has(.ag-edit:focus) .ag-head { padding-top: 6px; padding-bottom: 6px; }
@@ -540,7 +531,6 @@
      messages and the box stay; the rest comes back when the keyboard goes down. */
   body.kb-open .ht-info.ag-on:has(> .ag-pane.is-typing) > .ib-ih-tabs,
   body.kb-open .ag-pane.is-typing .ag-ctx,
-  body.kb-open .ag-pane.is-typing .ag-chips,
   body.kb-open .ag-pane.is-typing .ag-modes,
   body.kb-open .ag-pane.is-typing .ag-foot,
   body.kb-open .ag-pane.is-typing .ag-head small,
