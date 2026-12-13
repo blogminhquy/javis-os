@@ -10459,7 +10459,8 @@ def _inbox_discussion(row) -> bool:
     """A discussion the inbox agent panel opened (`inbox@<slug>`, inbox_agent_chat.py). A customer's messages ride in
     its stored turns, so wherever it is continued (the panel's "Mở ở trang Cộng sự" button opens it in the dashboard
     chat) it keeps the panel's limits: hub at `suggest` with a customer bot's filter, each engine's own read-only setup
-    (`_claude_read_only`, `_codex_read_only`), as `_tg_answer_engine` runs a panel turn."""
+    (`_claude_read_only`, `_codex_read_only`), as `_tg_answer_engine` runs a panel turn. A voice call in it hands its
+    work off the same way (`_voice_ask_javis`, `read_only`)."""
     return str((row or {}).get("channel") or "").startswith(sessions.INBOX_AGENT_CHANNELS)
 
 
@@ -22170,9 +22171,13 @@ async def _voice_ask_javis(request: str, conv_sid: str, brain: str, key: str = "
         except Exception:
             pass
         try:
+            # A call in a discussion of the inbox agent panel reads the customer's messages stored in it, so the work it
+            # hands off keeps the panel's limits, as the dashboard chat does for that discussion (`_inbox_discussion`).
+            # Looked up inside this try: a store that cannot answer ends in the error sentence, not in a full turn.
+            read_only = bool(conv_sid) and _inbox_discussion(get_store().get_session(str(conv_sid)))
             out = await _tg_answer(request, meta={"chat_id": key, "call_lang": call_lang},
                                    progress=progress, channel="cli",
-                                   phien_kho=str(conv_sid or ""), ghi_kho=False, agent=agent)
+                                   phien_kho=str(conv_sid or ""), ghi_kho=False, agent=agent, read_only=read_only)
         except Exception as e:
             return f"Bộ não chính lỗi: {type(e).__name__}: {e}"
         finally:
@@ -24020,7 +24025,9 @@ async def _chat_socket(ws):
                 # elif kind == "api" and api_key: bên dưới) ép toàn cụm rơi thẳng xuống nhánh
                 # Phase 8 API/OAuth cuối cùng, nơi đã đọc `_persona` để dùng `_legacy_system_prompt()`
                 # (chính là `_agent_chat_prompt`). Mất mấy đường tắt rẻ tiền, đổi lại đúng vai.
-                if kind == "api" and api_key and not _persona:
+                # A discussion of the inbox agent panel skips them too: its turn runs only in that last branch, at
+                # `suggest` with a customer bot's filter (`_inbox_discussion`), never through a write proposal.
+                if kind == "api" and api_key and not _persona and not _inbox_discussion(_row0):
                     # Phase 9 xét TRƯỚC: lượt này có thể là câu xác nhận cho một hành
                     # động ghi đã đề xuất ở lượt trước, không phải một yêu cầu mới.
                     try:
@@ -24071,7 +24078,7 @@ async def _chat_socket(ws):
                         "session_id": conv_sid,
                         **_ctx_frame(runtime_trace, _ctx_in, _ctx_cache),
                     }))
-                elif kind == "api" and api_key and not _persona:
+                elif kind == "api" and api_key and not _persona and not _inbox_discussion(_row0):
                     # Mọi exception trong prepare của canary phải rơi tiếp xuống nhánh
                     # sau (cuối cùng là legacy), không được phá lượt chat (spec mục 23).
                     try:
@@ -29722,7 +29729,7 @@ def _tg_turn_account(sess, prov: str):
 
 
 async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=None,
-                     phien_kho="", ghi_kho=True, agent=None, project_id=""):
+                     phien_kho="", ghi_kho=True, agent=None, project_id="", read_only=False):
     """Vỏ ngoài một lượt KHÔNG-WEBSOCKET: khớp phiên trong kho -> chạy engine -> LƯU lượt.
 
     `channel` mở hàm này cho kênh thứ ba là CLI (xem docs/dev/2026-08-cli-spec.md). Cố ý
@@ -29756,6 +29763,9 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
     `project_id`: an ALREADY CHECKED project (see `_cli_project`) to attach the conversation to
     before the prompt is built, as the dashboard's project panel does. Kept on the conversation, so
     later turns without it stay in that project.
+
+    `read_only`: run the turn with the limits of an inbox agent panel turn (channel "inbox") on any channel, for a
+    turn that reads such a discussion's stored transcript elsewhere (a voice call in it, `_voice_ask_javis`).
     """
     # Gỡ ký tự vô hình (tag U+E0000, ghi đè hướng chữ, zero-width...) ngay ở cửa chung của mọi kênh: người lạ
     # giấu lệnh vào đó, model đọc được còn chủ thì không thấy. Gỡ TRƯỚC khi ghi kho vì vòng tự học đọc lại kho (0.83.2).
@@ -29869,7 +29879,7 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
         out = await _tg_answer_engine(
             text, meta, _hop_progress, chat_id=chat_id, sess=sess, brain=brain,
             mcfg=mcfg, prov=prov, kind=kind, api_key=api_key, api_model=api_model,
-            store=store, conv_sid=conv_sid, channel=channel, bot=bot, agent=agent)
+            store=store, conv_sid=conv_sid, channel=channel, bot=bot, agent=agent, read_only=read_only)
         out = _tg_signin_answer(out, _tg_signin_card(prov, kind, api_key), bot=bot, acted=_hop_acted[0])
         # 0.354.0 (spec 6.4): out of quota before any tool ran -> the same message again on the next route, with
         # one progress line saying why. A customer bot hops on quota only when the owner switched that on for it
@@ -29905,7 +29915,7 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
             out = await _tg_answer_engine(
                 text, meta, _hop_progress, chat_id=chat_id, sess=sess, brain=brain, mcfg=mcfg,
                 prov=prov, kind=kind, api_key=api_key, api_model=api_model,
-                store=store, conv_sid=conv_sid, channel=channel, bot=bot, agent=agent)
+                store=store, conv_sid=conv_sid, channel=channel, bot=bot, agent=agent, read_only=read_only)
             out = _tg_signin_answer(out, _tg_signin_card(prov, kind, api_key), bot=bot, acted=_hop_acted[0])
         if not bot and isinstance(out, str) and _signin_lost_text(_tg_signin_card(prov, kind, api_key), out):
             # No route took the turn: the owner reads what happened and what to do, as on the web chat, not the CLI's
@@ -30727,7 +30737,7 @@ def _bot_turn_reasoning(mcfg, prov, bot=None, agent=None) -> str:
 
 async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                             prov, kind, api_key, api_model, store=None, conv_sid="",
-                            channel="telegram", bot=None, agent=None):
+                            channel="telegram", bot=None, agent=None, read_only=False):
     """Lõi 4 nhánh engine của một lượt Telegram. Trả dict khi có câu trả lời thật,
     trả CHUỖI khi là thông báo lỗi (vỏ `_tg_answer` dựa vào đó để biết lượt nào đáng lưu)."""
     sess["last"] = text
@@ -30735,7 +30745,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     # Bàn với Agent (channel "inbox"): a customer's messages ride in this turn in front of the owner's words, so the
     # turn only reads, on every engine: the hub at `suggest` (no file write, no outside action, no terminal, no job
     # queued) plus each engine's own limit in its branch below. What the owner wants done comes back as a card.
-    read_only = channel == "inbox"
+    # `read_only` from the caller: the same limits for a turn on such a discussion from elsewhere (`_tg_answer`).
+    read_only = channel == "inbox" or bool(read_only)
     turn_mode = "suggest" if read_only else "full"
     reasoning = _bot_turn_reasoning(mcfg, prov, bot, agent)
     # The bolt is the owner's: customer chatbots answering strangers never inherit it.

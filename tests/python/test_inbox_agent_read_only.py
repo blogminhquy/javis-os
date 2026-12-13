@@ -97,13 +97,13 @@ class _FakeCli:
         yield {"type": "final", "content": "Dạ."}
 
 
-def turn(prov, kind, sess, channel):
+def turn(prov, kind, sess, channel, read_only=False):
     base = {"last": None, "sent": set(), "or": None, "cli": None}
     base.update(sess)
     return asyncio.run(main._tg_answer_engine(
         ASK, {"chat_id": "inbox:1", "chat_type": "private"}, None, chat_id="inbox:1", sess=base, brain="brain",
         mcfg={}, prov=prov, kind=kind, api_key="k", api_model="", channel=channel,
-        agent=AGENT if channel == "inbox" else None))
+        agent=AGENT if channel == "inbox" else None, read_only=read_only))
 
 
 # ---- 1. Grok Build and Antigravity ----
@@ -236,10 +236,10 @@ async def fake_cold(cli, prompt):
 main.claude_warm.cold_query = fake_cold
 
 
-def claude_turn(channel):
+def claude_turn(channel, read_only=False):
     cli = main.claude_engine(system_prompt="x", cwd=main._brain_root("brain"), tag="telegram:inbox:1")
     CL.clear()
-    out = turn("anthropic-cli", "cli", {"cli": cli}, channel)
+    out = turn("anthropic-cli", "cli", {"cli": cli}, channel, read_only=read_only)
     return cli, out
 
 
@@ -288,6 +288,24 @@ tg_cfg = Path(seen.get("config") or "/nonexistent")
 check("claude on telegram: the owner's hub entry (no bot filter)", tg_cfg.is_file()
       and "X-Javis-Bot" not in json.loads(tg_cfg.read_text(encoding="utf-8"))["mcpServers"]["javis"]["headers"],
       seen.get("config"))
+
+# A voice call in a panel discussion hands its work off on channel "cli" with `read_only` (`_voice_ask_javis`): the
+# same limits as a panel turn, while the same channel without the flag keeps the owner's tools.
+cli, out = claude_turn("cli", read_only=True)
+seen = CL[0] if CL else {}
+check("claude on cli with read_only: read tools plus the hub at suggest, the bot filter, no Chrome tools",
+      set(seen.get("allowed") or []) == set(main.READONLY_TOOLS) | set(mcp_hub.allow_patterns())
+      and seen.get("mode") == "suggest" and seen.get("chrome") is False
+      and "mcp__javis__javis_web_fetch" in seen.get("denied", []), seen)
+cli, out = claude_turn("cli")
+seen = CL[0] if CL else {}
+check("claude on cli without it: full access and Chrome tools, as before",
+      not seen.get("allowed") and seen.get("mode") == "full" and seen.get("chrome") is True, seen)
+for prov, key, name in (("grok-cli", "grok", "grok"), ("antigravity-cli", "antigravity", "agy")):
+    HUB.clear(); SEEN.clear()
+    out = turn(prov, "cli", {key: _FakeCli(name)}, "cli", read_only=True)
+    check(f"{name} on cli with read_only: runs at suggest, hub entry with the bot filter",
+          SEEN == [(name, "suggest")] and HUB == [(name, "suggest", True)], (SEEN, HUB, out))
 
 # The per-turn Antigravity config file (agy builds that take one) carries the filter as well, in a file of its own.
 p_bot = Path(mcp_hub.antigravity_config_path("suggest", str(ROOT_B), bot=True))

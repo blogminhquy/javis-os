@@ -11,8 +11,9 @@ dashboard chat on such a discussion now runs as a panel turn does, on every engi
      (X-Javis-Bot), the owner-only tools refused by name too, no Chrome tools.
   2. Codex: hub at `suggest`, read-only sandbox, ChatGPT apps, web search and plugins off, the bot filter.
   3. Grok Build and Antigravity: run at `suggest`, their hub entry at `suggest` with the bot filter.
-  4. API engines: hub tools at `suggest` with the bot filter.
+  4. API engines: hub tools at `suggest` with the bot filter, none of the branch's shortcuts (write proposal canary).
   5. A plain dashboard chat keeps full access and the owner's tools on every engine.
+  6. A voice call in the discussion (Live call or the voice fast lane) hands its work off read-only too.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
@@ -215,18 +216,71 @@ for prov, name in (("grok-cli", "grok"), ("antigravity-cli", "agy")):
           and hub.get("bot") is False, seen)
 
 # ---- 4. API engines ----
+# The cheap shortcuts of the API branch (the write proposal canary, the read-only orchestrator and path) plan from the
+# turn outside the hub's bot filter: an inbox discussion never enters them, a plain chat still does.
+CANARY = []
+
+
+class _Canary:
+    def __init__(self, name):
+        self.name = name
+
+    def pending_for(self, sid, msg):
+        CANARY.append(self.name + ".pending_for")
+        return None
+
+    async def prepare(self, *a, **k):
+        CANARY.append(self.name + ".prepare")
+        return None
+
+
+main._get_write_path = lambda: _Canary("write")
+main._get_readonly_orchestrator = lambda: _Canary("orchestrator")
+main._get_readonly_path = lambda: _Canary("readonly")
+CANARY.clear()
 seen, _ = turn(INBOX, ("openrouter", "api", "k", "m"))
 a = next((s for s in seen if s["engine"] == "api"), {})
 check("api, inbox discussion: hub tools at suggest with the bot filter", a.get("mode") == "suggest"
       and a.get("bot") is True, seen)
+check("api, inbox discussion: no write proposal or read-only shortcut", CANARY == [], CANARY)
+CANARY.clear()
 seen, _ = turn(WEB, ("openrouter", "api", "k", "m"))
 a = next((s for s in seen if s["engine"] == "api"), {})
 check("api, plain chat: full, no bot filter", a.get("mode") == "full" and a.get("bot") is False, seen)
+check("api, plain chat: the shortcuts are still tried, as before",
+      "write.prepare" in CANARY and "orchestrator.prepare" in CANARY, CANARY)
 
 # ---- 5. The level itself ----
 check("the level of an inbox discussion is suggest, also for a message that is not /plan",
       main._muc_quyen_luot_chat({"id": "s1", "channel": "inbox@sale"}, "gửi tin cho khách") == "suggest"
       and main._muc_quyen_luot_chat({"id": "s2", "channel": "web"}, "gửi tin cho khách") == "full")
+
+# ---- 6. A voice call in the discussion ----
+# The Live call and the voice fast lane hand their work to the main brain through `_voice_ask_javis`, which runs the
+# stored transcript of the open chat (`phien_kho`). The flag it passes is what makes `_tg_answer_engine` run the panel's
+# limits; test_inbox_agent_read_only checks that the flag does that on a non-inbox channel.
+import asyncio  # noqa: E402
+
+VOICE = []
+
+
+async def fake_tg_answer(text, meta=None, progress=None, channel="telegram", **kw):
+    VOICE.append({"channel": channel, "read_only": kw.get("read_only"), "phien": kw.get("phien_kho")})
+    return {"text": "Dạ."}
+
+
+_tg_answer = main._tg_answer
+main._tg_answer = fake_tg_answer
+try:
+    for label, channel, want in (("inbox discussion", "inbox@sale", True), ("plain chat", WEB, False)):
+        VOICE.clear()
+        vsid = store.create_session(brain="brain", channel=channel)
+        out = asyncio.run(main._voice_ask_javis("Gửi tin cho khách đi em", vsid, "brain"))
+        v = VOICE[0] if VOICE else {}
+        check(f"voice, {label}: the handoff runs in that chat with read_only={want}",
+              out == "Dạ." and v.get("phien") == vsid and v.get("read_only") is want, (out, VOICE))
+finally:
+    main._tg_answer = _tg_answer
 
 check("no em or en dash in this file", not any(chr(c) in open(__file__, encoding="utf-8").read()
                                                for c in (0x2014, 0x2013)))
