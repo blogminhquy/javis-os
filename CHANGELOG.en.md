@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.716.0] - 2026-12-13
+### Added
+- **The ChatGPT card has an Update Codex button.** A card that said "0 model, Codex is too old" now updates Codex in one press and reads the model list again, no command to type.
+- **Opening the Models page checks Claude Code and Codex for a newer version.** The card says "Version X is out" with an Update to X button; with the Update automatically switch on, Javis updates right away and the new models show by themselves.
+### Improved
+- **Codex updates even without write access to the shared npm folder** (Linux, macOS with Node installed as root, the Docker build): Javis installs the new version in the user's own folder and runs the newest one it finds. Codex is also checked once a day, like Claude Code.
+
 ## [0.715.1] - 2026-12-13
 ### Security
 - The Ha Long setup wizard verifies local browsers automatically. Remote account creation needs a one-time server code. After setting a password, personalize Javis, connect AI or skip ahead and open two-factor setup.
