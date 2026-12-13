@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.717.1] - 2026-12-13
+### Fixed
+- **A new file with a name already in use no longer wipes the old file.** "New file" followed by the name of an existing file used to empty that file without asking. Javis now says the name is taken, right in the name box, and leaves the old file alone.
+- **Renaming onto another file's name no longer destroys that file.** Javis refuses and asks for another name, on the Files page and in the notes tree.
+- **New folder, new file and rename now say what went wrong.** The name box is Javis's own dialog instead of the browser prompt; an error shows in place and keeps what was typed.
+
 ## [0.717.0] - 2026-12-13
 ### Added
 - **Action cards in the inbox agent panel.** The agent there still only reads, but now proposes work as cards for you to approve: a **Job for the agent** card hands the agent a background job, now or at a set time, at the permission you pick on the card (read and report, draft files, or full access); a **Reminder** card reminds you at the time you pick; an **Add to customer profile** card adds one dated line to the profile. Edit the words, time and permission on the card, then press it; each card runs once, and the result comes back to the panel and the bell.

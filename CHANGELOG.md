@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.717.1] - 2026-12-13
+### Sửa lỗi
+- **Tạo tệp mới trùng tên không còn xoá trắng tệp cũ.** Trước đây bấm "Tệp mới" rồi gõ đúng tên một tệp đang có thì tệp đó mất hết nội dung mà không hỏi lại. Giờ Javis báo tên đã có ngay trong ô đặt tên và giữ nguyên tệp cũ.
+- **Đổi tên trùng tên tệp khác không còn làm mất tệp kia.** Javis từ chối và mời đặt tên khác, cả ở trang Tệp lẫn cây ghi chú.
+- **Tạo thư mục, tạo tệp, đổi tên báo lỗi rõ ràng.** Ô đặt tên là hộp của Javis thay cho hộp hỏi của trình duyệt, lỗi hiện ngay tại chỗ và giữ lại tên đang gõ.
+
 ## [0.717.0] - 2026-12-13
 ### Thêm mới
 - **Thẻ việc cần làm trong khung Bàn với Agent.** Agent ở khung này vẫn chỉ đọc, nhưng giờ đề xuất việc thành thẻ để bạn duyệt: thẻ **Việc cho Agent** giao một việc chạy nền cho Agent, chạy ngay hoặc hẹn giờ, với mức quyền bạn chọn trên thẻ (chỉ đọc rồi báo, được ghi nháp, hoặc đủ quyền); thẻ **Lời nhắc** đặt nhắc bạn đúng giờ; thẻ **Ghi vào hồ sơ khách** thêm một dòng có ngày vào hồ sơ. Sửa chữ, giờ và quyền ngay trên thẻ rồi bấm; mỗi thẻ chạy một lần, kết quả về lại khung này và chuông.
