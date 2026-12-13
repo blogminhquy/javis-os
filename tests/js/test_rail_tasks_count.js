@@ -44,10 +44,12 @@ function boot(answers) {
 }
 
 (async () => {
-  const A = { "/sessions/unread-summary": { chat: 0, workspace: 0 }, "/teams/unread": { teams: 0 }, "/kanban/waiting": { ok: true, n: 3 } };
+  // 2026-12-13: the rail's marks travel in ONE request (GET /rail/summary), no longer three.
+  const A = { "/rail/summary": { ok: true, chat: 0, workspace: 0, teams: 0, tasks: 3 } };
   const b = boot(A);
   await b.refresh();
-  check("the count is asked for the open brain", b.urls.includes("/kanban/waiting?brain=my%20brain"));
+  check("the count is asked for the open brain, in the rail's one request",
+    b.urls.length === 1 && b.urls[0] === "/rail/summary?brain=my%20brain");
   check("three jobs waiting: Tasks shows 3", b.store.counts.tasks === 3);
   check("no other entry gets a number", Object.keys(b.store.counts).join() === "tasks");
   check("a number is not an unread dot", !b.store.unread.tasks);
@@ -56,15 +58,19 @@ function boot(answers) {
   await b.refresh();
   check("an unchanged count does not redraw the rail", b.store.counts === same);
 
-  A["/kanban/waiting"] = null;
+  A["/rail/summary"] = null;
   await b.refresh();
   check("a failed request keeps the last number", b.store.counts.tasks === 3);
 
-  A["/kanban/waiting"] = { ok: true, n: 0 };
+  A["/rail/summary"] = { ok: true, chat: 0, workspace: 0, teams: 0 };
+  await b.refresh();
+  check("an answer without the count (the server could not count) keeps the last number", b.store.counts.tasks === 3);
+
+  A["/rail/summary"] = { ok: true, chat: 0, workspace: 0, teams: 0, tasks: 0 };
   await b.refresh();
   check("nothing waiting: the number goes away", !b.store.counts.tasks);
 
-  A["/kanban/waiting"] = { ok: true, n: "abc" };
+  A["/rail/summary"] = { ok: true, chat: 0, workspace: 0, teams: 0, tasks: "abc" };
   await b.refresh();
   check("a broken answer counts as zero", !b.store.counts.tasks);
 

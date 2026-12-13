@@ -98,8 +98,13 @@ check("sửa gửi prune để xoá được header đã bỏ", /body\.prune = t
 check("menu kết nối tự thêm có mục Sửa cấu hình", /data-m="edit"/.test(JS) && /act === "edit"[\s\S]{0,80}openMcpForm\(el, c\)/.test(JS));
 check("Kết nối lại trên kết nối tự thêm mở form Sửa",
   /function reconnectAccount[\s\S]{0,400}=== "custom"[\s\S]{0,120}openMcpForm\(el, c\)/.test(JS));
-check("mcp-form-parse.js nạp TRƯỚC console.js",
-  HTML.indexOf("mcp-form-parse.js") > 0 && HTML.indexOf("mcp-form-parse.js") < HTML.indexOf("/static/console.js"));
+// 2026-12-13: mcp-form-parse.js left the start-up code. Only the Connections page opens the form, and that page already
+// waits for the lazy group "packs", so the parser loads there (its tag before console.js used to be pinned here).
+check("mcp-form-parse.js loads with the Connections page, not when the app opens",
+  /"packs": \[[^\]]*"\/static\/mcp-form-parse\.js\?v=\d+"/.test(HTML) && !/<script src="\/static\/mcp-form-parse\.js/.test(HTML)
+  && /mcp: \["packs"\]/.test(JS));
+check("the form waits for the parser when it is opened before the group has loaded",
+  /function openMcpForm\(el, server\) \{[\s\S]{0,400}JavisNapCham\.cho\("packs"\)\.then\(\(\) => \{ if \(window\.JavisMcpParse\) openMcpForm\(el, server\); \}\)/.test(JS));
 
 check("khung dòng ẩn thật sự ẩn (display:flex không đè hidden)", /\.mcpf-ds\[hidden\] \{ display: none; \}/.test(CSS));
 

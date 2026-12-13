@@ -1176,6 +1176,7 @@
   "/static/teams.js?v=37"
  ],
  "packs": [
+  "/static/mcp-form-parse.js?v=1",
   "/static/messenger-connect.js?v=4",
   "/static/api-map-menu.js?v=1",
   "/static/gate-brain.js?v=1",
@@ -1223,6 +1224,15 @@
   "/static/date-range.js?v=1",
   "/static/tasks-stats.js?v=1",
   "/static/tasks.js?v=12"
+ ],
+ "logins": [
+  "/static/login-vault.js?v=3"
+ ],
+ "terminal": [
+  "/static/code-term.js?v=3"
+ ],
+ "learn": [
+  "/static/backup-link.js?v=1"
  ]
 }</script>
   <script src="/static/nap-cham.js?v=1"></script>
@@ -1346,8 +1356,8 @@
   <script src="/static/composer-plus.js?v=4"></script>
   <script src="/static/composer-folder.js?v=4"></script>
   <script src="/static/github-connect.js?v=7"></script>
-  <!-- Brain backup on the signed-in GitHub account (20/11/2026): the top of the sync box on the Self-learning page. -->
-  <script src="/static/backup-link.js?v=1"></script>
+  <!-- backup-link.js (the top of the sync box on the Self-learning page) loads with the lazy group "learn"
+       (2026-12-13): only that page draws it. -->
   <script src="/static/branding.js?v=11"></script>
   <script src="/static/quick-settings.js?v=11"></script>
   <script src="/static/remote-access.js?v=2"></script>
@@ -1381,23 +1391,22 @@
   <!-- Pinned messages bar (pin-bar.js, 2026-11-24): Chatbot customer chats and the main chat (Partners, Chat). -->
   <script src="/static/pin-bar.js?v=1"></script>
   <!-- Dashboard Token (trang Mức dùng nâng cấp): nạp TRƯỚC console.js để renderUsage ủy quyền được. -->
-  <!-- Trang Code (terminal): nạp TRƯỚC console.js để renderCode ủy quyền được. File này CHỈ có
-       phần khung - xterm.js (285KB) nạp lười ở lần đầu mở tab, không nằm trong đường khởi động. -->
-  <script src="/static/code-term.js?v=3"></script>
+  <!-- code-term.js (the Terminal page) loads with the lazy group "terminal" (2026-12-13): only that page draws it.
+       xterm.js (285KB) is still loaded by code-term.js itself, the first time a tab opens. -->
   <!-- Hộp chọn thư mục dùng chung (JavisFolderPicker). Nạp TRƯỚC file nào gọi nó. -->
   <script src="/static/folder-picker.js?v=2"></script>
   <!-- Trang Coding (nhóm Code): mượn khung chat của app, nên nạp TRƯỚC console.js y như
        workspace.js để renderCoding uỷ quyền được. -->
   <script src="/static/coding.js?v=13"></script>
   <!-- Console layer: console.js đăng ký store TRƯỚC khi Alpine khởi động (defer) -->
-  <!-- Phần đọc cấu hình của form "Tự thêm MCP" (thuần, có test node). Nạp TRƯỚC console.js. -->
-  <script src="/static/mcp-form-parse.js?v=1"></script>
+  <!-- mcp-form-parse.js (reads a pasted MCP config for the "add your own MCP" form) loads with the lazy group "packs"
+       (2026-12-13): only the Connections page opens that form. -->
   <!-- Webhooks section of the Work page (0.198.0): load BEFORE console.js, which mounts window.JavisWebhooks. -->
   <!-- Health section of the Work page (0.199.0): incidents Javis Core handles and the read-only scan. -->
   <script src="/static/health-panel.js?v=1"></script>
   <!-- Watch tab of the Recurring work page (0.239.0): token-free web page watching (server/web_watch.py). -->
   <script src="/static/web-watch.js?v=3"></script>
-  <script src="/static/login-vault.js?v=3"></script>
+  <!-- login-vault.js (the Cookies page) loads with the lazy group "logins" (2026-12-13). -->
   <!-- messenger-connect.js loads with the lazy group "packs" (2026-11-23): only the Connections page draws it. -->
   <script src="/static/voice-catalog.js?v=1"></script>
   <script src="/static/console.js?v=220"></script>

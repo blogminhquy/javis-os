@@ -26496,12 +26496,16 @@ def sessions_unread_summary(brain: str = Query(None), skip: str = Query("")):
     2026-11-27: `workspace` counts only the chats the Partners page can show a dot for (_partner_unread): the chats of
     an assistant or a workflow that still exists in this brain. A dot left by a deleted assistant or an old Coding chat
     lit the rail with nothing on the page to click."""
-    def _do():
-        out = get_store().unread_summary(_brain_keys(brain), skip=_unread_skip(skip))
-        pu = _partner_unread(brain, _unread_skip(skip))
-        out["workspace"] = sum(v["chats"] for kind in ("agents", "workflows") for v in pu[kind].values())
-        return out
-    return {"ok": True, **_do()}
+    return {"ok": True, **_sessions_unread(brain, skip)}
+
+
+def _sessions_unread(brain, skip: str = "") -> dict:
+    """The counts of GET /sessions/unread-summary, also one part of GET /rail/summary."""
+    skips = _unread_skip(skip)
+    out = get_store().unread_summary(_brain_keys(brain), skip=skips)
+    pu = _partner_unread(brain, skips)
+    out["workspace"] = sum(v["chats"] for kind in ("agents", "workflows") for v in pu[kind].values())
+    return out
 
 
 def _partner_unread(brain, skip=None) -> dict:
@@ -36778,6 +36782,36 @@ _TEAM_API = team_api.register(app, team_api.TeamApiDeps(
     brain_root=lambda team: Path(_brain_root(team["brain_id"])),
     work_dir=lambda team: coding_store.cwd_cua_phien(team.get("session_id") or "") if team.get("session_id") else "",
     report=_notify_owner, job_done=_team_job_done, skill_block=_team_skill_block))
+
+
+@app.get("/rail/summary")
+def rail_summary(brain: str = Query("brain"), skip: str = Query("")):
+    """Everything the side rail marks next to its entries, in ONE answer (2026-12-13). The rail asked three places every
+    time it refreshed (unread chats, unread teams, jobs waiting for the owner), on load, on every chat or team event,
+    on tab focus and once a minute from every open tab. Each part is counted by the code its own route uses, so the
+    numbers cannot drift apart:
+
+      chat, workspace  GET /sessions/unread-summary (`skip`: chats still running or open on screen, _unread_skip)
+      teams            GET /teams/unread
+      tasks            GET /kanban/waiting
+
+    A part that fails is left out of the answer and the rail keeps what it showed for it. A plain `def`: the reads are
+    short SQLite queries and run in FastAPI's thread pool, off the event loop."""
+    out = {"ok": True}
+
+    def part(name, fn):
+        try:
+            out.update(fn())
+        except Exception as ex:   # one broken store must not blank the other marks
+            print(f"[rail summary] {name}: {type(ex).__name__}: {ex}", file=sys.stderr)
+
+    def chats():
+        got = _sessions_unread(brain, skip)
+        return {"chat": int(got.get("chat") or 0), "workspace": int(got.get("workspace") or 0)}
+    part("chats", chats)
+    part("teams", lambda: {"teams": int(_TEAM_API.unread_teams(brain))})
+    part("tasks", lambda: {"tasks": int(tasks_feature.store.count_waiting_owner(tasks_feature._root(brain)))})
+    return out
 
 
 # ============================================================

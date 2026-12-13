@@ -408,6 +408,14 @@ class TeamApi:
         many of them call the owner (`at`), for the badge and the @ mark on the team list."""
         return self.deps.session_store().team_unread(team["session_id"], team.get("read_at") or 0)
 
+    def unread_teams(self, brain: str) -> int:
+        """How many teams of the brain have messages the owner has not read (owner, 2026-11-19): the red dot on the
+        Team entry of the rail. 0 for a brain that is not there, and before any team exists (no store is opened)."""
+        root = self.deps.brain_key(brain or "")
+        if not root or not Path(root).is_dir() or not self.exists():
+            return 0
+        return sum(1 for t in self.teams().list_teams(root, limit=200) if (self.unread(t) or {}).get("n"))
+
     def view(self, team: dict) -> dict:
         q = self.deps.task_store().team_queue(team["team_id"])
         meta = self.deps.agents_meta(team["brain_id"]) or []
@@ -813,14 +821,9 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
     @app.get("/teams/unread")
     async def teams_unread(brain: str = "brain"):
         """How many teams of the brain have messages the owner has not read (owner, 2026-11-19): the red dot on the
-        Team entry of the rail, in place of a bell notification for every team answer."""
-        def _do():
-            root = _root(brain)
-            if root is None or not api.exists():
-                return {"ok": True, "teams": 0}
-            teams = api.teams().list_teams(root, limit=200)
-            return {"ok": True, "teams": sum(1 for t in teams if (api.unread(t) or {}).get("n"))}
-        return await api.io(_do)
+        Team entry of the rail, in place of a bell notification for every team answer. The rail itself reads this
+        count through GET /rail/summary since 2026-12-13."""
+        return await api.io(lambda: {"ok": True, "teams": api.unread_teams(brain)})
 
     @app.post("/teams")
     async def teams_create(request: Request, brain: str = "brain"):

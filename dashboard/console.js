@@ -649,6 +649,10 @@
     // 2026-11-23: studio.js and workspace.js load with "congviec", so every page in STUDIO_PAGES waits for it too.
     skills: ["congviec"],
     browser: ["browser"],
+    // 2026-12-13: three more files that only their own page draws left the start-up code: login-vault.js (Cookies),
+    // code-term.js (Terminal) and backup-link.js (the sync box of the Self-learning page). mcp-form-parse.js joined
+    // "packs", which the Connections page already waits for.
+    logins: ["logins"], terminal: ["terminal"], learn: ["learn"],
   };
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
   // time the click lands it is usually there. Costs nothing on a group that is already loaded.
@@ -7409,6 +7413,12 @@
   // `npx ...`) là tự điền; key nhập theo từng dòng tên + giá trị; lưu xong kiểm tra luôn.
   // Phần đọc cấu hình nằm ở mcp-form-parse.js (thuần, có test node).
   function openMcpForm(el, server) {
+    // mcp-form-parse.js loads with the lazy group "packs" (2026-12-13). The Connections page has waited for it before
+    // any button here exists; this is the net for a call that comes another way.
+    if (!window.JavisMcpParse && window.JavisNapCham && !window.JavisNapCham.daXong("packs")) {
+      window.JavisNapCham.cho("packs").then(() => { if (window.JavisMcpParse) openMcpForm(el, server); });
+      return;
+    }
     const P = window.JavisMcpParse;
     let editId = server ? server.id : "";
     let savedEndpointUrl = server ? (server.url || "") : "";
@@ -11857,12 +11867,14 @@
   // dùng được Javis, và một việc phải làm là vào Models.
   // The dead engines of the last health answer, kept so the banner can be redrawn without asking the server again.
   let _engineDead = [];
-  async function refreshEngineBanner() {
+  // `shared` (2026-12-13) is the read at start-up only: the composer's + menu asks /connect/health at the same moment,
+  // and the two then share one request (fetch-gop.js). Every later poll asks for the newest answer on its own.
+  async function refreshEngineBanner(shared) {
     const b = document.getElementById("engineBanner");
     if (!b) return;
     let d;
     try {
-      const r = await fetch("/connect/health", { cache: "no-store" });
+      const r = await fetch("/connect/health", shared === true ? undefined : { cache: "no-store" });
       if (!r.ok) return;   // chưa đăng nhập dashboard thì thôi, đừng nháy lỗi
       d = await r.json();
     } catch (e) { return; }
@@ -11903,7 +11915,7 @@
     if (cct) cct.onclick = () => datChatColThu(true);
     if (ccm) ccm.onclick = () => datChatColThu(false);
     try { if (localStorage.getItem("javis_chatcol_thu") === "1") document.body.classList.add("chatcol-thu"); } catch (e) {}
-    refreshEngineBanner();
+    refreshEngineBanner(true);
     setInterval(refreshEngineBanner, 90000);
     // Báo "chưa kết nối" mà không đưa được người ta tới chỗ kết nối thì chỉ là than phiền.
     const _eb = document.getElementById("engineBanner");

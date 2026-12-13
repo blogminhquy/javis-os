@@ -95,7 +95,10 @@ check("page is called Cookies in both languages", VI["page.logins.label"] === "C
 check("cookie and file-up icons are vendored", /"cookie":/.test(D("vendor/lucide-icons.js")) && /"file-up":/.test(D("vendor/lucide-icons.js")));
 check("page delegates to login-vault.js", /id === "logins"[\s\S]{0,200}JavisLoginVault\.mount\(el\)/.test(cons));
 check("voice commands know the page", /"logins", "pet", "share"\]/.test(D("ui-actions.js")) && /"logins", "pet", "share",/.test(R("server/ui_targets.py")));
-check("index.html loads the module", /login-vault\.js\?v=\d+/.test(D("index.html")));
+// 2026-12-13: login-vault.js left the start-up code: it loads with the lazy group "logins", which the page waits for.
+check("the module loads with the Cookies page, not when the app opens",
+  /"logins": \[\s*"\/static\/login-vault\.js\?v=\d+"\s*\]/.test(D("index.html")) && !/<script src="\/static\/login-vault\.js/.test(D("index.html"))
+  && /logins: \["logins"\]/.test(cons));
 const ww = D("web-watch.js");
 check("watch form offers a sign-in", ww.includes('id="wwLogin"') && ww.includes("login_id:"));
 check("watch form lists only sign-ins Javis may use", /filter\(function \(x\) \{ return x\.allow_ai; \}\)/.test(ww));
