@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.717.2] - 2026-12-13
+### Cải thiện
+- **Chuyển trang nhanh hơn hẳn, nhất là trên điện thoại.** Bỏ hiệu ứng mờ dần khi đổi trang: trang mới hiện ngay thay vì chờ trình duyệt chụp lại cả màn hình. Đo trên điện thoại giả lập: từ khoảng nửa giây xuống dưới một phần mười giây mỗi lần chuyển.
+- **Nền sao nghỉ hẳn khi không ai nhìn.** Đang ở trang quản lý thì màn chính không còn tự kiểm tra lại vài lần mỗi giây; quay về màn chính là nền vẽ lại ngay.
+
 ## [0.717.1] - 2026-12-13
 ### Sửa lỗi
 - **Tạo tệp mới trùng tên không còn xoá trắng tệp cũ.** Trước đây bấm "Tệp mới" rồi gõ đúng tên một tệp đang có thì tệp đó mất hết nội dung mà không hỏi lại. Giờ Javis báo tên đã có ngay trong ô đặt tên và giữ nguyên tệp cũ.
