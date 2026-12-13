@@ -6,8 +6,8 @@ The inbox agent panel puts a customer's messages in the same turn as the owner's
 acts. `main._tg_answer_engine` runs for real here; only the engine objects and the hub writers are faked.
 
   1. Grok Build and Antigravity run at `suggest` (their own native limits) and their hub entry carries `suggest`.
-  2. Codex: hub level `suggest`, read-only sandbox, ChatGPT apps off, the user's own Codex MCP servers switched off;
-     a server name an override cannot express makes the turn text-only.
+  2. Codex: hub level `suggest`, read-only sandbox, ChatGPT apps off, web search, plugins and browsers off, the user's
+     own Codex MCP servers switched off; a server name an override cannot express makes the turn text-only.
   3. API engines get their hub tools at `suggest` (no terminal, no file write, no outside action).
   4. Claude Code: an allowlist of its own read tools plus the hub, the hub at `suggest`. Bash, Write, Edit, WebFetch
      and the account's connectors are refused call by call by the engine's gate.
@@ -115,12 +115,17 @@ check("codex on inbox: read-only sandbox (no file edit, no shell network)", cc.s
 check("codex on inbox: ChatGPT apps off", any(str(x).startswith(mcp_hub.CODEX_APPS_KEY + "=false") for x in cfg), cfg)
 check("codex on inbox: the user's own Codex MCP server is off for this process",
       "mcp_servers.node_repl.enabled=false" in cfg, cfg)
+check("codex on inbox: web search off (Claude Code there has no WebSearch or WebFetch either)",
+      'web_search="disabled"' in cfg, cfg)
+check("codex on inbox: plugins (their own MCP servers), browsers and computer use off",
+      all(f"features.{f}=false" in cfg for f in ("plugins", "browser_use", "browser_use_external", "computer_use",
+                                                   "in_app_browser")), cfg)
 check("codex on inbox: the hub stays (not text-only)", not getattr(cc, "text_only", False))
 cc, _ = codex_turn("telegram")
 cfg = list(cc.extra_config or [])
 check("codex on telegram: no level override and no sandbox, as before",
       not any(str(x).startswith(MODE_KEY) for x in cfg) and cc.sandbox is None
-      and "mcp_servers.node_repl.enabled=false" not in cfg, (cfg, cc.sandbox))
+      and "mcp_servers.node_repl.enabled=false" not in cfg and "features.plugins=false" not in cfg, (cfg, cc.sandbox))
 USER_SERVERS[:] = ["my.server"]
 cc, _ = codex_turn("inbox")
 check("codex on inbox with a server an override cannot switch off: text-only (no tool at all)",

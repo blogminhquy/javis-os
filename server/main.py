@@ -6965,25 +6965,10 @@ def _claude_read_only(cli, brain):
 
 
 def _codex_read_only(cli):
-    """A Codex turn that only reads (Bàn với Agent, `_tg_answer_engine`): hub tools at `suggest`, no ChatGPT apps, and
-    Codex's read-only sandbox, so its own file edits are refused and its shell has no network. The sandbox is set even
-    when JAVIS_CODEX_SANDBOX=off, as `claude_cli.codex_text_only` does: where it cannot start (Docker) a shell command
-    fails, while hub reads and the refusal of file edits still work. The user's own top-level Codex MCP servers would
-    run outside the hub, so they are switched off for this process (their config.toml is untouched); when one has a
-    name an override cannot express, the turn runs text-only instead."""
-    mcp_hub.dat_codex_mode(cli.extra_config, "suggest")
-    mcp_hub.dat_codex_tat_app(cli.extra_config)
-    cli.sandbox = "read-only"
-    names = _codex_user_mcp_servers()
-    if any(not re.fullmatch(r"[A-Za-z0-9_-]+", str(n)) for n in names):
-        print("[codex read-only] an MCP server of the Codex config cannot be switched off: text-only turn",
-              file=sys.stderr)
-        return claude_cli.codex_text_only(cli)
-    for name in names:
-        key = f"mcp_servers.{name}.enabled="
-        cli.extra_config[:] = [x for x in cli.extra_config if not str(x).startswith(key)]
-        cli.extra_config.append(key + "false")
-    return cli
+    """A Codex turn that only reads (Bàn với Agent, `_tg_answer_engine`). The restricted Codex builders live in
+    `workflow_codex`, so the owner's other chats here never lose ChatGPT apps: see `workflow_codex.read_only_turn`."""
+    import workflow_codex
+    return workflow_codex.read_only_turn(cli, _codex_user_mcp_servers())
 
 
 # ============================================================
