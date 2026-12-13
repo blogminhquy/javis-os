@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.716.0] - 2026-12-13
+### Thêm mới
+- **Thẻ ChatGPT có nút Cập nhật Codex.** Thẻ báo "0 model, Codex quá cũ" giờ bấm một lần là Javis tự cập nhật Codex rồi đọc lại danh sách model, không phải gõ lệnh.
+- **Mở trang Models là Javis xem Claude Code và Codex có bản mới chưa.** Có bản mới thì thẻ hiện "Có bản mới X" kèm nút Cập nhật lên X; bật công tắc Tự cập nhật thì Javis tự lên bản mới luôn, xong thẻ tự hiện model mới.
+### Cải thiện
+- **Codex vẫn cập nhật được khi không có quyền ghi thư mục npm chung** (Linux, macOS cài Node bằng root, bản Docker): Javis cài bản mới vào thư mục của người dùng và dùng bản mới nhất nó thấy. Codex cũng được xem mỗi ngày một lần như Claude Code.
+
 ## [0.715.1] - 2026-12-13
 ### Bảo mật
 - Bộ thiết lập Hạ Long xác nhận tự động trên máy chạy Javis. Tạo tài khoản từ xa cần mã một lần từ máy chủ. Sau khi đặt mật khẩu, bạn có thể cá nhân hóa, kết nối AI hoặc bỏ qua và mở trang bật xác thực hai lớp.
