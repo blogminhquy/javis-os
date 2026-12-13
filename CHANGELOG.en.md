@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.717.0] - 2026-12-13
+### Added
+- **Action cards in the inbox agent panel.** The agent there still only reads, but now proposes work as cards for you to approve: a **Job for the agent** card hands the agent a background job, now or at a set time, at the permission you pick on the card (read and report, draft files, or full access); a **Reminder** card reminds you at the time you pick; an **Add to customer profile** card adds one dated line to the profile. Edit the words, time and permission on the card, then press it; each card runs once, and the result comes back to the panel and the bell.
+- A job carries only the words you approved, never the customer's own messages. **Full access** is never preselected. When AI self-driving is off, the card says the job only waits.
+
 ## [0.716.1] - 2026-12-13
 ### Security
 - An inbox agent discussion continued on the Partners page (the button at the top of the panel) now keeps the panel's read-only limits on every engine: the agent reads documents and data but sends no message, writes no file, reads no web page and queues no work or reminder, because the customer's messages are still in that discussion. The button is now called Open on the Partners page (still read-only). For an agent with every tool, start a new chat with it on the Partners page.

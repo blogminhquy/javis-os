@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.717.0] - 2026-12-13
+### Thêm mới
+- **Thẻ việc cần làm trong khung Bàn với Agent.** Agent ở khung này vẫn chỉ đọc, nhưng giờ đề xuất việc thành thẻ để bạn duyệt: thẻ **Việc cho Agent** giao một việc chạy nền cho Agent, chạy ngay hoặc hẹn giờ, với mức quyền bạn chọn trên thẻ (chỉ đọc rồi báo, được ghi nháp, hoặc đủ quyền); thẻ **Lời nhắc** đặt nhắc bạn đúng giờ; thẻ **Ghi vào hồ sơ khách** thêm một dòng có ngày vào hồ sơ. Sửa chữ, giờ và quyền ngay trên thẻ rồi bấm; mỗi thẻ chạy một lần, kết quả về lại khung này và chuông.
+- Việc giao đi chỉ mang lời bạn đã duyệt, không kèm nguyên văn tin của khách. **Đủ quyền** không bao giờ được chọn sẵn. Khi A.I. tự vận hành đang tắt, thẻ nói rõ việc chỉ nằm chờ.
+
 ## [0.716.1] - 2026-12-13
 ### Bảo mật
 - Cuộc Bàn với Agent mở tiếp ở trang Cộng sự (nút ở đầu khung) giờ giữ nguyên giới hạn chỉ đọc của khung, với mọi engine: Agent đọc được tài liệu và dữ liệu nhưng không gửi tin, không ghi file, không đọc web, không giao việc hay đặt lịch, vì tin của khách vẫn nằm trong cuộc bàn. Nút đổi tên thành Mở ở trang Cộng sự (vẫn chỉ đọc). Muốn Agent làm việc với đủ công cụ, mở một cuộc chat mới với nó ở trang Cộng sự.
