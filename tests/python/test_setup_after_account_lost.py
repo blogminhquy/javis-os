@@ -123,10 +123,14 @@ check("tests/run.py gives tests no live state folder and no admin password",
 
 # ============================================================
 # 2. A fresh install still opens the account form, from anywhere
+import admin_setup
 # ============================================================
 st = status()
 check("fresh install: needs setup, not locked", st.get("needs_setup") is True and st.get("setup_locked") is False, st)
 r = remote.post("/auth/setup", data={"username": "chu", "password": PW}, headers=via_cloudflare("198.51.100.7"))
+check("remote creation needs the server code even after reset", r.status_code == 403 and r.json().get("activation_required"))
+r = remote.post("/auth/setup", data={"username": "chu", "password": PW, "setup_token": admin_setup.issue()},
+                headers=via_cloudflare("198.51.100.7"))
 check("fresh install: the first account is created from a browser through Cloudflare", r.json().get("ok") is True,
       r.text)
 ev = events("setup")
@@ -233,6 +237,9 @@ st = status()
 check("after the reset tool: needs setup and NOT locked", st.get("needs_setup") is True
       and st.get("setup_locked") is False, st)
 r = remote.post("/auth/setup", data={"username": "chu", "password": PW}, headers=via_cloudflare("198.51.100.7"))
+check("remote creation needs the server code even after reset", r.status_code == 403 and r.json().get("activation_required"))
+r = remote.post("/auth/setup", data={"username": "chu", "password": PW, "setup_token": admin_setup.issue()},
+                headers=via_cloudflare("198.51.100.7"))
 check("after the reset tool the owner can set a new password from their phone", r.json().get("ok") is True, r.text)
 check("the reopen mark is used up", not (STATE / ".setup_reopen").exists())
 wipe_from_outside()

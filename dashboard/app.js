@@ -5493,18 +5493,16 @@ async function _fetchAuthStatus(retries = 3, delayMs = 500) {
   return null;
 }
 
-// Cổng đăng nhập THỐNG NHẤT (thay initSetup+initAuth ở boot):
-// - đã đăng nhập (hoặc local không bắt buộc) → onboarding tùy chọn.
-// - public/đã đặt mật khẩu mà CHƯA có tài khoản → ÉP wizard tạo tài khoản (mật khẩu bắt buộc).
-// - đã có tài khoản mà chưa đăng nhập → màn đăng nhập.
-let _wizardMandatory = false;
 async function initAuthGate() {
   const s = await _fetchAuthStatus();
   // null = hỏi server thất bại hẳn (mất mạng thật) - ĐỪNG ép màn đăng nhập lên trong lúc
   // cookie phiên rất có thể vẫn còn hợp lệ, chỉ là chưa hỏi được. Cứ để nguyên UI, mọi lệnh
   // gọi API thật sự (chat, file...) tự lộ ra nếu phiên đã hết hạn thật.
   if (!s) return;
-  if (s.authed) { _authedThisPage = true; initSetup(); return; }
+  if (s.authed) { _authedThisPage = true;
+    if (s.setup_step || (s.needs_setup && !s.setup_done)) window.JavisSetup.open(s);
+    return;
+  }
   if (s.needs_setup && s.setup_locked) {
     // The owner's password went missing (owner incident 2026-11-22): the server refuses a new account from here, so
     // show the sign-in page with the way back instead of a form anyone could have filled in. One short line stays out;
@@ -5519,28 +5517,9 @@ async function initAuthGate() {
     return;
   }
   if (s.needs_setup) {
-    _wizardMandatory = !!s.require_login;
-    const wz = document.getElementById("setupWizard");
-    if (!wz) { authOverlay.classList.add("open"); return; }
-    if (_wizardMandatory) {
-      // A public server REQUIRES the admin account. Say so where the fields are, in normal ink,
-      // instead of "(recommended) ... leave blank" at the top and a red line below the button
-      // that reads like an error and is only seen after scrolling. Swapping the i18n key, not
-      // just the text, keeps the right wording when the language changes.
-      const swap = (el, attr, key) => {
-        if (!el) return;
-        el.setAttribute(attr, key);
-        if (attr === "data-i18n-ph") el.placeholder = window.t(key); else el.textContent = window.t(key);
-      };
-      swap(wz.querySelector('[data-i18n="wz.s2_rec"]'), "data-i18n", "wz.s2_req");
-      swap(wz.querySelector('[data-i18n="wz.pass_note"]'), "data-i18n", "app.wz_mandatory");
-      const pass = document.getElementById("wzPass");
-      if (pass) { pass.required = true; swap(pass, "data-i18n-ph", "wz.pass_ph_req"); }
-      const pass2 = document.getElementById("wzPass2");
-      if (pass2) pass2.required = true;
-    }
-    wz.classList.add("open");
+    window.JavisSetup.open(s);
   } else {
+    window.JavisSetup.close();
     authOverlay.classList.add("open");
   }
 }
@@ -5872,64 +5851,47 @@ async function loadOrModels(saved, force) {
 
 // ---- Bộ cài đặt lần đầu ----
 function _fd(obj) { const f = new FormData(); Object.entries(obj).forEach(([k, v]) => f.append(k, v)); return f; }
-async function initSetup() {
-  try {
-    const s = await (await fetch("/settings")).json();
-    // Đã setup, đã có tài khoản, hoặc bị chặn auth (đang ở màn đăng nhập) → không hiện wizard
-    if (s.setup_done || (s.auth && s.auth.has_password) || s.auth_required) return false;
-    document.getElementById("wzWsName").value = s.workspace_name || "";
-    document.getElementById("setupWizard").classList.add("open");
-    return true;
-  } catch (e) { return false; }
+async function saveSetupLocale(lang) {
+  const tz = document.getElementById("wzTz").value;
+  const data = JSON.stringify({ tz, ui_lang: lang });
+  const reply = await (await fetch("/settings", { method: "POST", body: _fd({ section: "locale", data }) })).json();
+  if (!reply.ok) throw new Error(reply.error || window.t("app.err_net"));
+  await window.JavisI18n.setLang(lang);
 }
+
 if (document.getElementById("wzFinish")) {
+  const pass2 = document.getElementById("wzPass2");
+  if (pass2) pass2.required = true;
   document.getElementById("wzFinish").addEventListener("click", async () => {
-    const err = document.getElementById("wzErr"); err.textContent = "";
-    const ws = document.getElementById("wzWsName").value.trim();
-    const user = document.getElementById("wzUser").value.trim();
-    const pass = document.getElementById("wzPass").value;
-    const prov = (document.querySelector('input[name="wzprov"]:checked') || {}).value || "anthropic-cli";
-    const btn = document.getElementById("wzFinish"); btn.disabled = true; btn.textContent = window.t("settings.saving");
-    // Ô mã thiết lập nằm ở mục 2, còn nút bấm và dòng báo lỗi nằm tít dưới đáy. Bỏ trống rồi
-    // bấm thì người dùng chỉ thấy một dòng đỏ ở đáy, không thấy ô nào đang trống - có người
-    // còn không biết là CÓ một ô như vậy. Nên khi lỗi phải KÉO MÀN HÌNH tới đúng ô đó.
-    const _soiOTrong = (o, cau) => {
-      err.textContent = cau;
-      btn.disabled = false; btn.textContent = window.t("app.wz_start");
-      if (o) { try { o.scrollIntoView({ block: "center", behavior: "smooth" }); o.focus(); } catch (e) {} }
+    const btn = document.getElementById("wzFinish");
+    const err = document.getElementById("wzErr");
+    const password = document.getElementById("wzPass");
+    const pass = password.value;
+    const user = document.getElementById("wzUser").value.trim() || "admin";
+    const token = document.getElementById("wzToken");
+    const code = token.value.replace(/\s/g, "");
+    err.textContent = "";
+    const _soiOTrong = (input, message) => {
+      err.textContent = message;
+      input.focus();
     };
-    if (_wizardMandatory && !pass) {
-      return _soiOTrong(document.getElementById("wzPass"),
-                        window.t("app.wz_pw_required"));
-    }
-    // 2026-11-11 (owner): the password is typed twice. Checked before anything is sent, so a typo never becomes the
-    // password of a fresh install. A password left empty on purpose (personal machine) needs both boxes empty.
+    if (token.required && !/^\d{9}$/.test(code)) return _soiOTrong(token, window.t("setup.bad_code"));
+    if (Array.from(pass.trim()).length < 8) return _soiOTrong(password, window.t("setup.hint"));
     const pass2El = document.getElementById("wzPass2");
+    document.getElementById("wzRepeat").hidden = false;
     if (pass2El && pass !== pass2El.value) {
       return _soiOTrong(pass ? pass2El : document.getElementById("wzPass"), window.t("app.pw_mismatch"));
     }
+    btn.disabled = true;
     try {
-      if (pass) {
-        const d = await (await fetch("/auth/setup", { method: "POST", body: _fd({ username: user || "admin", password: pass }) })).json();
-        // Mã thiết lập đã bỏ (0.64.47): lần đầu chỉ cần tên + mật khẩu. Lỗi còn lại là mật
-        // khẩu (quá ngắn...) nên kéo về đúng ô mật khẩu.
-        if (!d.ok) { return _soiOTrong(document.getElementById("wzPass"), d.error || window.t("app.wz_pw_err")); }
-      }
-      // Timezone: what "today" means for every report and reminder from the first chat on. Saved after the account so the
-      // call is authorised. Not a stop: the account already exists by now, and a refusal (a name the server's tz database
-      // lacks, which the browser list makes very unlikely) leaves the default, still changeable in Settings.
-      const tzSel = document.getElementById("wzTz");
-      if (tzSel && tzSel.value) {
-        await fetch("/settings", { method: "POST", body: _fd({ section: "locale", data: JSON.stringify({ tz: tzSel.value }) }) });
-      }
-      await fetch("/settings", { method: "POST", body: _fd({ section: "general", data: JSON.stringify({ workspace_name: ws, setup_done: true }) }) });
-      const _PM = { "anthropic-cli": "sonnet", "openai-oauth": "gpt-5.5", "openrouter": "openai/gpt-4o-mini" };
-      const _mp = { main: { provider: prov, model: _PM[prov] || "sonnet" } };
-      const _ork = (document.getElementById("wzOrKeyInput") || {}).value;
-      if (prov === "openrouter" && _ork && _ork.trim()) _mp.openrouter_key = _ork.trim();
-      await fetch("/settings", { method: "POST", body: _fd({ section: "model", data: JSON.stringify(_mp) }) });
+      const body = _fd({ username: user, password: pass, setup_token: code, onboarding: "1" });
+      const d = await (await fetch("/auth/setup", { method: "POST", body })).json();
+      if (!d.ok) return _soiOTrong(d.activation_required ? token : password, d.error || window.t("app.wz_pw_err"));
+      password.value = pass2El.value = token.value = "";
+      // Start the dashboard with its new cookie, including the socket and all authenticated stores.
       location.reload();
-    } catch (e) { err.textContent = window.t("app.err_net"); btn.disabled = false; btn.textContent = window.t("app.wz_start"); }
+    } catch (e) { err.textContent = window.t("app.err_net"); }
+    finally { btn.disabled = false; }
   });
 }
 
@@ -5961,31 +5923,6 @@ if (document.getElementById("wzFinish")) {
     new MutationObserver(() => { if (!filled) fillIfShown(); }).observe(wz, { attributes: true, attributeFilter: ["class"] });
   }
   window.addEventListener("javis:i18n", () => { if (filled) fill(); });
-})();
-
-// Wizard - chọn nhà cung cấp (card radio) + hiện ô key OpenRouter + gợi ý cách kết nối
-(function () {
-  const cards = document.querySelectorAll("#wzProv .wz-card");
-  if (!cards.length) return;
-  const orKey = document.getElementById("wzOrKey");
-  const hint = document.getElementById("wzProvHint");
-  const HINTS = {
-    "anthropic-cli": () => window.t("app.wz_hint_cli_1") + "<code>claude auth login --claudeai</code>" + window.t("app.wz_hint_cli_2"),
-    "openai-oauth": () => window.t("app.wz_hint_gpt_1") + "<b>Models</b>" + window.t("app.wz_hint_gpt_2") + "<code>codex login</code>" + window.t("app.wz_hint_gpt_3"),
-    "openrouter": () => window.t("app.wz_hint_or_1") + "<a href='https://openrouter.ai/keys' target='_blank' style='color:var(--link-ink)'>openrouter.ai/keys</a>" + window.t("app.wz_hint_or_2"),
-  };
-  function pick(prov) {
-    cards.forEach(c => c.classList.toggle("sel", c.dataset.prov === prov));
-    const r = document.querySelector('input[name="wzprov"][value="' + prov + '"]'); if (r) r.checked = true;
-    if (orKey) orKey.style.display = prov === "openrouter" ? "" : "none";
-    if (hint) hint.innerHTML = HINTS[prov] ? HINTS[prov]() : "";
-  }
-  cards.forEach(c => c.addEventListener("click", () => pick(c.dataset.prov)));
-  pick("anthropic-cli");
-  window.addEventListener("javis:i18n", () => {
-    const da = document.querySelector('input[name="wzprov"]:checked');
-    pick((da && da.value) || "anthropic-cli");
-  });
 })();
 
 // ============================================

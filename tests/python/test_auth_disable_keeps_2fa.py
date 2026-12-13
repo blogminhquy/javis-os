@@ -124,6 +124,8 @@ check("old sessions are dropped", not c.valid_session(dict(cl.cookies).get("javi
 # Setting a password again brings 2FA back in force.
 r = cl.post("/auth/setup", data={"username": "admin", "password": PW})
 check("setup again -> ok", r.json().get("ok") is True)
+check("setting a new password does not bypass the retained second factor",
+      r.json().get("needs_2fa") and "javis_session" not in r.cookies)
 check("CANARY: 2FA is still on after setup", c.totp_enabled() and c.totp_secret() == SEC)
 cl.cookies.clear()
 r = cl.post("/auth/login", data={"username": "admin", "password": PW})

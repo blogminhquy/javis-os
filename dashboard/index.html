@@ -838,86 +838,113 @@
 
   <!-- Bộ cài đặt lần đầu (hiện khi chưa setup_done) -->
   <div class="modal-overlay" id="setupWizard">
-    <div class="settings-modal" style="max-width:460px">
-      <div class="fm-head"><img src="/brand-logo" alt="" style="width:24px;height:24px;border-radius:6px;vertical-align:middle;margin-right:6px;object-fit:cover"><span data-i18n="wz.welcome">Chào mừng tới Javis</span></div>
-      <div class="settings-body">
-        <style>
-        .wz-prov{display:flex;flex-direction:column;gap:8px;margin-top:6px}
-        /* Theme tokens only: these colours used to be hard-coded for the dark theme, so on the
-           light theme the provider names were near-white on cream and the login command in
-           the hint was dark-on-dark (customer report 2026-10-11). */
-        .wz-card{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border);background:var(--bg2);border-radius:10px;cursor:pointer;transition:.15s}
-        .wz-card:hover{border-color:var(--accent-line)} .wz-card.sel{border-color:var(--accent);background:var(--accent-wash-2)}
-        /* The global form-input rule stretches inputs to full width; a radio must stay its own size. */
-        .wz-card input{width:auto;flex:none;margin:3px 0 0;accent-color:var(--accent)} .wz-card b{font-size:15px;color:var(--text)}
-        .wz-rec{font-size:12px;background:var(--accent-solid);color:var(--bg);border-radius:6px;padding:1px 6px;margin-left:6px;font-weight:700}
-        .wz-pdesc{font-size:15px;color:var(--text2);margin-top:3px;line-height:1.45}
-        #wzProvHint code{background:var(--surface-3);color:var(--text);padding:1px 5px;border-radius:4px;font-size:13px;word-break:break-all}
-        #wzProvHint{margin-top:8px;font-size:15px;color:var(--text2);line-height:1.5}
-        </style>
-        <div class="set-note"><span data-i18n="wz.intro">Vài bước nhanh để bắt đầu. Mọi thứ đổi lại được sau trong</span> <i data-ic="settings"></i> <span data-i18n="page.settings.label">Cài đặt</span>.</div>
-        <div class="set-sec">
-          <h4 data-i18n="wz.s1">1. Workspace</h4>
-          <label data-i18n="wz.ws_name">Tên hiển thị</label><input id="wzWsName" placeholder="Javis OS">
-        </div>
-        <div class="set-sec">
-          <h4><span data-i18n="wz.s2">2. Tài khoản admin</span> <span class="dim" data-i18n="wz.s2_rec">(khuyến nghị)</span></h4>
-          <div class="set-note" data-i18n="wz.pass_note">Đặt mật khẩu để chặn người lạ - quan trọng nếu đưa lên VPS. Bỏ trống nếu chỉ chạy máy cá nhân.</div>
-          <form class="cred-form" onsubmit="return false">
-          <label for="wzUser" data-i18n="common.account">Tài khoản</label><input id="wzUser" placeholder="Ví dụ: admin" data-i18n-ph="wz.user_ph" autocomplete="username">
-          <!-- 2026-11-11 (owner): the password is typed twice and each box has an eye to read it back, so a typo on a
-               phone keyboard cannot lock the owner out of a fresh install. Same eye as the sign-in box (.auth-pw). -->
-          <label for="wzPass" data-i18n="common.password">Mật khẩu</label>
-          <div class="auth-pw">
-            <input id="wzPass" type="password" placeholder="Để trống nếu không đặt mật khẩu" data-i18n-ph="wz.pass_ph" autocomplete="new-password">
+  <div class="welcome">
+    <header>
+      <div class="brand"><img src="/brand-logo" alt="">Javis OS</div>
+      <button class="help" id="wzHelp" data-i18n-aria="setup.help"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4.5 2.6Q12 12.5 12 14M12 17h.01"/></svg><span data-i18n="setup.help">Trợ giúp</span></button>
+    </header>
+    <main>
+      <div class="wizard">
+        <aside aria-hidden="true">
+          <img class="scene" fetchpriority="high" data-src="/static/setup-bay.svg?v=1" alt="">
+          <h2 id="wzGreeting"></h2>
+        </aside>
+        <div class="content">
+          <nav><ol class="steps">
+            <li><button data-step="1"><b>1</b><span data-i18n="setup.account">Tài khoản</span></button></li>
+<li><button data-step="2"><b>2</b><span data-i18n="setup.profile">Cá nhân hóa</span></button></li>
+<li><button data-step="3"><b>3</b><span data-i18n="setup.ai">Kết nối AI</span></button></li>
+<li><button data-step="4"><b>4</b><span data-i18n="setup.finish">Hoàn tất</span></button></li>
+          </ol></nav>
+          <section>
+            <h1 tabindex="-1"><span data-i18n="setup.create">Tạo tài khoản</span></h1>
+            <p class="intro"><span data-i18n="setup.intro">Bạn sẽ dùng tài khoản này để đăng nhập và quản lý Javis.</span></p>
+            <div class="verify" id="wzLocal"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M12 2Q8 5 4 5v7q0 6 8 10 8-4 8-10V5q-4 0-8-3ZM8.5 12l2.5 2.5L16 9.5"/></svg><span data-i18n="setup.verified">Đã xác nhận thiết bị này</span></div>
+            <form class="cred-form" onsubmit="return false">
+              <div class="field" id="wzTokenWrap" hidden>
+                <div class="row"><label for="wzToken"><span data-i18n="setup.activation">Mã kích hoạt</span></label>
+                <button type="button" class="link" id="wzGetCode"><span data-i18n="setup.get_code">Lấy mã ở đâu?</span></button></div>
+                <input id="wzToken" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="11" placeholder="000 000 000">
+              </div>
+              <div class="field"><label for="wzUser"><span data-i18n="setup.user">Tên đăng nhập</span></label>
+                <div class="input"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4.5 21v-1.5A5.5 5.5 0 0 1 10 14h4a5.5 5.5 0 0 1 5.5 5.5V21"/></svg><input id="wzUser" value="admin" maxlength="48" autocapitalize="none" spellcheck="false" autocomplete="username"></div>
+              </div>
+              <div class="field">
+                <div class="row"><label for="wzPass" data-i18n="common.password">Mật khẩu</label>
+                <button type="button" class="link" id="wzSuggest"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M9 4Q10 12 17 13Q10 14 9 22Q8 14 1 13Q8 12 9 4ZM18 2v6m-3-3h6M19 16v5m-2.5-2.5h5"/></svg><span data-i18n="setup.suggest">Tạo mật khẩu mạnh</span></button></div>
+                <div class="input"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2M7 10V7a5 5 0 1 1 10 0v3M12 15v2"/></svg><div class="auth-pw">
+            <input id="wzPass" type="password" placeholder="Ít nhất 8 ký tự" data-i18n-ph="setup.password" autocomplete="new-password">
             <button type="button" class="auth-pw-eye wz-pw-eye" aria-pressed="false"
                     title="Hiện/ẩn mật khẩu" data-i18n-title="auth.show_pw" aria-label="Hiện/ẩn mật khẩu" data-i18n-aria="auth.show_pw"><i data-ic="eye"></i></button>
-          </div>
-          <label for="wzPass2" data-i18n="setm.pass2">Nhập lại mật khẩu</label>
+          </div></div>
+                <p class="small" id="wzHint" data-i18n="setup.hint">Dùng ít nhất 8 ký tự.</p>
+              </div>
+              <div class="field" id="wzRepeat" hidden><label for="wzPass2" data-i18n="setm.pass2">Nhập lại mật khẩu</label>
           <div class="auth-pw">
             <input id="wzPass2" type="password" placeholder="Gõ lại đúng mật khẩu ở trên" data-i18n-ph="wz.pass2_ph" autocomplete="new-password">
             <button type="button" class="auth-pw-eye wz-pw-eye" aria-pressed="false"
                     title="Hiện/ẩn mật khẩu" data-i18n-title="auth.show_pw" aria-label="Hiện/ẩn mật khẩu" data-i18n-aria="auth.show_pw"><i data-ic="eye"></i></button>
-          </div>
-          </form>
+          </div></div>
+              <p class="error" id="wzErr" role="alert"></p>
+              <div class="actions"><button id="wzFinish" type="submit" class="primary full"><span data-i18n="setup.next">Tiếp tục</span><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div>
+            </form>
+          </section>
+          <section hidden>
+            <h1 tabindex="-1"><span data-i18n="setup.profile">Cá nhân hóa</span></h1>
+            <p class="intro"><span data-i18n="setup.prefs">Chọn cách xưng hô, ngôn ngữ giao diện và múi giờ.</span></p>
+            <div class="field"><label for="wzNick"><span data-i18n="setup.nick">Javis nên gọi bạn là gì?</span></label><input id="wzNick" maxlength="32" autocomplete="nickname" data-i18n-ph="setup.example"></div>
+            <div class="field"><label for="wzAssistant"><span data-i18n="setup.assistant">Tên trợ lý</span></label><input id="wzAssistant" value="Javis" maxlength="32" autocomplete="off"></div>
+            <div class="double">
+              <div class="field"><label for="wzLang"><span data-i18n="setup.lang">Ngôn ngữ</span></label><div class="select"><select id="wzLang"><option value="vi" data-i18n="setup.vietnamese">Tiếng Việt</option><option value="en">English</option></select><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 9l6 6 6-6"/></svg></div></div>
+              <div class="field"><label for="wzTz"><span data-i18n="setup.tz">Múi giờ</span></label><div class="select"><select id="wzTz"></select><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 9l6 6 6-6"/></svg></div><small id="wzTzNow"></small></div>
+            </div>
+            <div class="actions"><button class="skip" id="wzSkipProfile"><span data-i18n="setup.skip">Bỏ qua</span></button><button class="primary" id="wzProfile"><span data-i18n="setup.next">Tiếp tục</span><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div>
+          </section>
+          <section hidden>
+            <h1 tabindex="-1"><span data-i18n="setup.ai">Kết nối AI</span></h1>
+            <p class="intro"><span data-i18n="setup.choose">Chọn AI cho trợ lý của bạn. Bạn có thể thiết lập sau.</span></p>
+            <div class="picks"><button class="pick" data-provider="openai-oauth" aria-pressed="false"><span><strong>ChatGPT</strong><small data-i18n="setup.chatgpt">Dùng tài khoản ChatGPT của bạn</small></span></button>
+<button class="pick" data-provider="anthropic-cli" aria-pressed="false"><span><strong>Claude</strong><small data-i18n="setup.claude">Dùng tài khoản Claude của bạn</small></span></button>
+<button class="pick" data-provider="openrouter" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M14 14a6 6 0 1 0-4-4l-8 8v4h4v-3h3v-2h2Z M16.8 7h.1"/></svg><span><strong><span data-i18n="setup.key">Khóa API</span></strong><small data-i18n="setup.openrouter">Kết nối bằng khóa OpenRouter</small></span></button>
+<button class="pick" data-provider="ollama-local" aria-pressed="false"><span><strong><span data-i18n="setup.local">AI trên máy tính</span></strong><small data-i18n="setup.ollama">Chạy mô hình cục bộ với Ollama</small></span></button>
+</div>
+            <div class="actions"><button class="back" data-step="2"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M20 12H4m7 7-7-7 7-7"/></svg><span data-i18n="setup.back">Quay lại</span></button><button class="skip" id="wzSkipAI"><span data-i18n="setup.skip">Bỏ qua</span></button>
+            <button class="primary" id="wzConnect" disabled><span data-i18n="setup.connect">Kết nối</span><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div>
+          </section>
+          <section hidden>
+            <h1 tabindex="-1"><span data-i18n="setup.done">Thiết lập hoàn tất!</span></h1>
+            <p class="intro"><span data-i18n="setup.review">Kiểm tra lại thông tin trước khi bắt đầu.</span></p>
+            <div class="summary">
+              <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4.5 21v-1.5A5.5 5.5 0 0 1 10 14h4a5.5 5.5 0 0 1 5.5 5.5V21"/></svg><span><strong data-i18n="setup.owner">Tài khoản quản trị</strong><small id="wzWho"></small></span></div>
+              <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M9 4Q10 12 17 13Q10 14 9 22Q8 14 1 13Q8 12 9 4ZM18 2v6m-3-3h6M19 16v5m-2.5-2.5h5"/></svg><span><strong id="wzName"></strong><small id="wzPrefs"></small></span><button class="link" data-step="2"><span data-i18n="setup.edit">Sửa</span></button></div>
+              <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 5h12q1 0 1 1v12q0 1-1 1H6q-1 0-1-1V6q0-1 1-1M9 9h6v6H9ZM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg><span><strong data-i18n="setup.ai">Kết nối AI</strong><small id="wzAIStatus"></small></span><button class="link" data-step="3"><span data-i18n="setup.edit">Sửa</span></button></div>
+              <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M12 2Q8 5 4 5v7q0 6 8 10 8-4 8-10V5q-4 0-8-3ZM8.5 12l2.5 2.5L16 9.5"/></svg><span><strong data-i18n="setup.two">Xác thực hai lớp</strong><small id="wzProtection"></small></span><button class="link" id="wzSecurity"><span data-i18n="setup.enable">Bật 2FA</span></button></div>
+            </div>
+            <div class="actions"><button class="primary full" id="wzStart"><span data-i18n="setup.start">Bắt đầu sử dụng</span><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div>
+          </section>
+          <p role="alert" class="error" id="wzError"></p>
         </div>
-        <div class="set-sec">
-          <h4 data-i18n="wz.s3">3. Nhà cung cấp AI (bộ não)</h4>
-          <div class="set-note"><span data-i18n="wz.prov_note">Chọn 1 nhà cung cấp chính. Đổi lại được trong</span> <i data-ic="cpu"></i> <b>Models</b>.</div>
-          <div class="wz-prov" id="wzProv">
-            <label class="wz-card" data-prov="anthropic-cli">
-              <input type="radio" name="wzprov" value="anthropic-cli" checked>
-              <div><b><i data-ic="brain"></i> Claude Code <span class="wz-rec" data-i18n="wz.rec">khuyên dùng</span></b>
-                <div class="wz-pdesc" data-i18n="wz.prov_claude">Đăng nhập subscription Claude → đủ MCP, skill, đọc/ghi file, vòng lặp tự cải thiện. Mạnh & đầy đủ nhất.</div></div>
-            </label>
-            <label class="wz-card" data-prov="openai-oauth">
-              <input type="radio" name="wzprov" value="openai-oauth">
-              <div><b><i data-ic="message-circle"></i> <span data-i18n="wz.prov_gpt_name">ChatGPT (gói subscription)</span></b>
-                <div class="wz-pdesc" data-i18n="wz.prov_gpt">Đăng nhập ChatGPT Plus/Pro (qua Codex) → vẫn dùng được MCP của Javis. Hợp nếu bạn đã có gói ChatGPT.</div></div>
-            </label>
-            <label class="wz-card" data-prov="openrouter">
-              <input type="radio" name="wzprov" value="openrouter">
-              <div><b><i data-ic="globe"></i> OpenRouter</b>
-                <div class="wz-pdesc" data-i18n="wz.prov_or">Nhiều model giá rẻ một chỗ, vẫn đủ MCP Javis + skill + đọc/ghi file brain. Chỉ cần API key - không cần đăng nhập.</div></div>
-            </label>
-          </div>
-          <div id="wzOrKey" style="display:none">
-            <label>OpenRouter API key <span class="dim" data-i18n="wz.or_key_later">(có thể dán sau ở Models)</span></label>
-            <input id="wzOrKeyInput" placeholder="Ví dụ: sk-or-v1-… (tùy chọn)" data-i18n-ph="wz.or_key_ph">
-          </div>
-          <div id="wzProvHint"></div>
-        </div>
-        <div class="set-sec">
-          <h4 data-i18n="wz.s4">4. Múi giờ</h4>
-          <div class="set-note" data-i18n="wz.tz_note">Javis dùng múi giờ này cho hôm nay, hôm qua, ngày mai, nhắc hẹn và kỳ báo cáo.</div>
-          <select id="wzTz" aria-label="Múi giờ" data-i18n-aria="wz.s4"></select>
-          <div class="set-note" id="wzTzNow"></div>
-        </div>
-        <div class="set-actions"><button class="s-btn" id="wzFinish" data-i18n="wz.start">Bắt đầu dùng Javis →</button></div>
-        <div class="auth-err" id="wzErr"></div>
       </div>
-    </div>
+    </main>
+    <footer><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2M7 10V7a5 5 0 1 1 10 0v3M12 15v2"/></svg><span data-i18n="setup.footer">Giữ kín mật khẩu và mã kích hoạt của bạn.</span></footer>
+    <dialog aria-labelledby="wzDialogTitle">
+      <button id="wzClose" data-i18n-aria="setup.close"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <h2 id="wzDialogTitle"></h2>
+      <div id="wzInstructions">
+        <p><span data-i18n="setup.tip">Hãy lưu mật khẩu vào trình quản lý mật khẩu. Bạn có thể đổi mật khẩu trong phần Tài khoản sau khi đăng nhập.</span></p>
+        <div id="wzRemote">
+          <p><span data-i18n="setup.command">Mở terminal trên máy chủ, vào thư mục Javis và chạy lệnh sau trong môi trường đang chạy Javis.</span></p>
+          <code>python server/admin_setup.py</code>
+          <p><span data-i18n="setup.docker">Nếu dùng Docker Compose, chạy lệnh này.</span></p>
+          <code>docker compose exec javis python server/admin_setup.py</code>
+          <p><span data-i18n="setup.expiry">Nhập 9 chữ số trong 15 phút. Sau 5 lần sai, hãy chạy lại lệnh để lấy mã mới.</span></p>
+        </div>
+      </div>
+      <div id="wzFlow"></div>
+      <p role="alert" class="error" id="wzDialogError"></p>
+    </dialog>
   </div>
+</div>
 
   <!-- Đăng nhập (chỉ hiện khi admin đã đặt mật khẩu & chưa đăng nhập) -->
   <div class="modal-overlay" id="authOverlay">
@@ -1244,7 +1271,9 @@
   <script src="/static/screen-awake.js?v=1"></script>
   <script src="/static/incoming-call.js?v=1"></script>
   <script src="/static/call-bar.js?v=1"></script>
-  <script src="/static/app.js?v=167"></script>
+  <link rel="stylesheet" href="/static/setup.css?v=1">
+  <script src="/static/setup.js?v=1"></script>
+  <script src="/static/app.js?v=168"></script>
   <!-- Pinned answers bar above the main chat, Partners and Chat (chat-pins.js, 2026-11-24). After app.js: it reads
        window.JavisChatPinHost. -->
   <script src="/static/chat-pins.js?v=1"></script>
@@ -1316,7 +1345,7 @@
   <script src="/static/login-vault.js?v=3"></script>
   <!-- messenger-connect.js loads with the lazy group "packs" (2026-11-23): only the Connections page draws it. -->
   <script src="/static/voice-catalog.js?v=1"></script>
-  <script src="/static/console.js?v=219"></script>
+  <script src="/static/console.js?v=220"></script>
   <script src="/static/mobile-chat.js?v=17"></script>
   <script src="/static/brain-view.js?v=1"></script>
   <script src="/static/push.js?v=5"></script>

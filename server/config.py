@@ -2055,6 +2055,8 @@ def provision_admin_from_env():
     m_salt = secrets.token_hex(16)
     marker = {"username": user, "hash": hash_password(pw, m_salt)[0], "salt": m_salt}
     if not a.get("password_hash"):
+        if not cfg.get("setup_done") and not owner_known(cfg):
+            cfg["setup_step"] = 2
         h, salt = hash_password(pw)
         cfg["auth"] = {**kept_totp(cfg), "username": user, "password_hash": h, "salt": salt,
                        "env_applied": marker}

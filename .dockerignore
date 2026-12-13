@@ -121,3 +121,4 @@ desktop.ini
 # Desktop installers (packaging/) are built on Windows/macOS runners, never inside the image.
 packaging/
 dist/
+server/.admin_setup.sqlite3*

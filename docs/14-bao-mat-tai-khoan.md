@@ -11,7 +11,7 @@ Javis chạy bộ não AI với **toàn quyền trên máy/VPS** của bạn: n�
 Javis xử lý việc này theo 7 lớp:
 
 1. **Tự bắt buộc đăng nhập khi chạy public.** Khi server nghe ra ngoài (không phải chỉ máy này), Javis chặn mọi chức năng cho tới khi bạn đăng nhập. Chạy trên máy cá nhân (localhost) thì không ép, dùng thẳng như cũ.
-2. **Đặt admin sớm, rồi bật xác thực 2 lớp.** Màn chạy lần đầu chỉ hỏi tên đăng nhập và mật khẩu, nên trên server public **ai mở link trước khi có admin sẽ tạo được admin**. Đặt sẵn admin qua biến môi trường (hoặc tạo tài khoản ngay sau khi deploy), rồi bật 2FA (TOTP) ở trang **Tài khoản**.
+2. **Xác nhận chủ máy và bật xác thực hai lớp.** Khi tạo tài khoản quản trị từ xa, bạn cần mã dùng một lần từ máy chủ. Nếu đã đặt `JAVIS_ADMIN_PASSWORD`, hãy đăng nhập bằng tài khoản có sẵn.
 3. **Chống dò mật khẩu.** Sai nhiều lần bị khoá tạm theo địa chỉ IP; mỗi lần sai bị làm chậm.
 4. **Chặn trang web lạ sai khiến Javis (CSRF) và chặn tên miền lạ trỏ về máy bạn (DNS-rebinding).** Xem mục riêng bên dưới.
 5. **Mã hoá khoá bí mật lưu trong `settings.json`.** API key, token Telegram, token GitHub... không nằm dạng chữ thô trên đĩa.
@@ -49,7 +49,7 @@ Javis quyết định có ép đăng nhập hay không dựa vào cách server �
 Có thể ép cứng bằng biến môi trường `JAVIS_REQUIRE_LOGIN`:
 
 - `JAVIS_REQUIRE_LOGIN=1` : luôn bắt buộc đăng nhập, kể cả localhost. Nên đặt khi bạn mở Javis qua tunnel (Cloudflare Tunnel, ngrok...) trên máy cá nhân.
-- `JAVIS_REQUIRE_LOGIN=0` : tắt bắt buộc đăng nhập.
+- `JAVIS_REQUIRE_LOGIN=0` chỉ cho phép dùng trực tiếp trên máy khi chưa có mật khẩu. Kết nối qua mạng hay proxy vẫn cần đăng nhập.
 
 Nguyên tắc an toàn (fail-closed): nếu server nghe địa chỉ **không phải** thuần localhost thì Javis mặc định coi là public và bật đăng nhập. Chi tiết biến môi trường xem [Cấu hình .env](16-cau-hinh-env.md).
 
@@ -57,7 +57,7 @@ Nguyên tắc an toàn (fail-closed): nếu server nghe địa chỉ **không ph
 
 ### A. Tạo tài khoản admin lần đầu trên VPS/public
 
-Khi mở dashboard lần đầu trên server công khai mà chưa có admin, Javis hiện màn **tạo tài khoản**, chỉ hỏi tên đăng nhập và mật khẩu. Ai mở link trước sẽ tạo được admin, nên đừng để khoảng trống này kéo dài. Có 2 cách:
+Khi tạo tài khoản quản trị từ xa, bạn cần mã dùng một lần từ máy chủ. Nếu đã đặt `JAVIS_ADMIN_PASSWORD`, hãy đăng nhập bằng tài khoản có sẵn.
 
 **Cách 1 - Đặt sẵn admin bằng biến môi trường (khuyến nghị):**
 
@@ -67,11 +67,11 @@ Khi mở dashboard lần đầu trên server công khai mà chưa có admin, Jav
 2. Khởi động Javis. Lúc boot, Javis tự tạo admin từ 2 biến này và **đóng luôn** màn tạo tài khoản. Bạn mở app là vào thẳng màn đăng nhập.
 3. Đăng nhập bằng đúng user/password vừa đặt.
 
-**Cách 2 - Tạo tài khoản ngay sau khi deploy:**
+**Cách 2. Dùng mã kích hoạt**
 
-1. Deploy xong là mở dashboard luôn.
-2. Ở màn tạo tài khoản nhập: tên tài khoản và mật khẩu (**tối thiểu 8 ký tự**).
-3. Bấm nút tạo tài khoản. Javis tạo admin và đăng nhập bạn luôn.
+1. Chạy `python server/admin_setup.py` trong thư mục cài Javis trên máy chủ. Với Docker Compose, chạy `docker compose exec javis python server/admin_setup.py`. Dùng cùng môi trường và thư mục trạng thái với Javis.
+2. Mở dashboard qua HTTPS, nhập mã 9 chữ số, tên đăng nhập và mật khẩu ít nhất 8 ký tự. Nhập lại mật khẩu và bấm **Tiếp tục**.
+3. Mã chỉ dùng một lần, hết hạn sau 15 phút hoặc 5 lần nhập sai. Chạy lại lệnh để thay mã. Giữ kín mã này.
 
 Dù dùng cách nào, sau lần đăng nhập đầu hãy **bật xác thực 2 lớp (2FA)** ở trang **Tài khoản**.
 
@@ -118,7 +118,7 @@ Cách thủ công (máy không dùng env):
 2. Xoá (hoặc làm rỗng) khối `"auth"` trong `settings.json` ở thư mục state (Docker: `/data/state/settings.json`).
 3. Đặt `JAVIS_ADMIN_PASSWORD` (và `JAVIS_ADMIN_USER` nếu muốn) rồi khởi động lại. Javis tạo lại admin từ biến môi trường lúc boot.
 
-Bỏ qua bước 3 thì trang tạo tài khoản **không mở cho thiết bị khác**: máy đã có chủ mà mật khẩu mất thì chỉ trình duyệt trên chính máy chạy Javis tạo được tài khoản mới, hoặc mọi thiết bị trong 24 giờ sau khi chạy `python tools/reset_auth.py` trên máy chủ. Chặn như vậy để mật khẩu lỡ bị mất cũng không ai lạ vào tạo tài khoản được (vụ 22/11/2026). Mỗi lần chặn có cảnh báo trong nhật ký bảo mật, kèm IP thật của người thử.
+Máy đã có chủ sẽ chặn việc tạo lại tài khoản từ xa nếu mật khẩu bị mất. Sau khi chủ máy chạy `python tools/reset_auth.py`, có thể đặt mật khẩu mới trong vòng 24 giờ. Thiết lập từ xa vẫn cần mã kích hoạt mới như ở cách 2.
 
 ### D. Đăng xuất
 
@@ -313,7 +313,7 @@ Về cookie `secure`: mặc định Javis **không** ép cookie `secure` để c
 - **Luôn đặt admin trước khi công khai.** Cách chắc nhất là đặt `JAVIS_ADMIN_USER` + `JAVIS_ADMIN_PASSWORD` khi deploy, để server không có lúc nào trống admin.
 - **Đặt mật khẩu đủ dài.** Tối thiểu 8 ký tự; dùng cụm dài, khó đoán.
 - **Chạy qua HTTPS khi truy cập từ xa.** Dùng tên miền riêng (ví dụ Hostinger `*.hstgr.cloud`) hoặc Cloudflare Tunnel thay vì phơi cổng 7777 thô ra Internet. Cách trỏ tên miền và bật HTTPS xem [Thương hiệu & tên miền riêng](15-thuong-hieu-ten-mien.md).
-- **Localhost + tunnel tự chạy thì bật `JAVIS_REQUIRE_LOGIN=1`.** Khi máy chỉ nghe localhost nhưng bạn tự chạy tunnel (cloudflared, ngrok...) bên ngoài Javis, Javis không tự biết là đang public, nên hãy ép login thủ công. Dùng mục **Truy cập từ xa** trong Cài đặt thì không cần: Javis biết tunnel đang bật, tự bắt đăng nhập và chỉ chạy khi đã có mật khẩu.
+- **Khi tự chạy tunnel**, giữ nguyên Host hoặc tiêu đề chuyển tiếp của proxy để Javis nhận diện truy cập từ xa. Hãy đặt sẵn mật khẩu trước khi mở tunnel, đặc biệt nếu proxy thay Host bằng localhost và xóa mọi tiêu đề chuyển tiếp.
 - **Bật xác thực 2 lớp (2FA) ngay sau lần đăng nhập đầu.** Lộ mật khẩu thì kẻ lạ vẫn thiếu mã TOTP trên điện thoại bạn.
 - **Sao lưu `.secret_key` cùng `settings.json`.** Thiếu một trong hai là phải nhập lại toàn bộ API key.
 

@@ -5733,7 +5733,7 @@
   CLAUDE_FLOWS.relogin = { ...CLAUDE_FLOWS.login, s1: "models.conn_s1_switch" };
 
   // `oldVer`: the installed Claude Code is too old to sign in; the server updates it before the link (1-2 minutes).
-  async function startClaudeToken(el, box, flow, oldVer) {
+  async function startClaudeToken(el, box, flow, oldVer, onConnected) {
     const F = CLAUDE_FLOWS[flow] || CLAUDE_FLOWS.token;
     const m0 = box.querySelector("#cliTokMsg") || box.querySelector("#cliTokMsg2");
     if (m0) m0.textContent = oldVer ? t("models.cc_upd_first", { v: oldVer }) : t("models.getting_link");
@@ -5767,7 +5767,7 @@
           + `<div class="prov-action"><button class="gcard-btn" type="button" data-tok-retry="1">${esc(t("models.tok_again"))}</button>`
           + `<button class="gcard-btn ghost" type="button" data-tok-done="1">${esc(t("models.tok_later"))}</button></div>`;
         const again = m0.querySelector("[data-tok-retry]"), done = m0.querySelector("[data-tok-done]");
-        if (again) again.onclick = () => startClaudeToken(el, box, flow);
+        if (again) again.onclick = () => startClaudeToken(el, box, flow, "", onConnected);
         if (done) done.onclick = () => renderModelsCloudTab(el);
         return;
       }
@@ -5794,7 +5794,7 @@
     const ci = box.querySelector("#cliTokCode"), cb = box.querySelector("#cliTokCodeBtn");
     let stopped = false, busy = false, timer = 0;
     const t0 = Date.now();
-    const finish = () => { if (F.next) startClaudeToken(el, box, F.next); else renderModelsCloudTab(el); };
+    const finish = () => { if (F.next) startClaudeToken(el, box, F.next); else if (onConnected) onConnected(); else renderModelsCloudTab(el); };
     // On a machine with a browser the command finishes by itself after the sign-in (the page shows no code, owner
     // report 02/11/2026), so the card asks the command itself, and asks again the moment the owner comes back here.
     const stop = () => {
@@ -5840,25 +5840,27 @@
         m2.innerHTML = Icons.warn((rr && rr.error) || t("models.code_wrong"))
           + `<div class="prov-action"><button class="gcard-btn ghost" type="button" data-tok-again="1">${esc(t("models.tok_again"))}</button></div>`;
         const again = m2.querySelector("[data-tok-again]");
-        if (again) again.onclick = () => { stop(); startClaudeToken(el, box, flow); };
+        if (again) again.onclick = () => { stop(); startClaudeToken(el, box, flow, "", onConnected); };
         skipTo(m2);
       }
     };
   }
 
   // ---- ChatGPT OAuth device-code: lấy mã → mở link → poll tới khi kết nối ----
-  async function startOauthLogin(el) {
+  async function startOauthLogin(el, onConnected) {
     const msg = el.querySelector("#oauthMsg");
     if (msg) msg.textContent = t("models.initing");
     let d;
     try { d = await (await fetch("/oauth/openai/start", { method: "POST" })).json(); }
     catch (e) { if (msg) msg.textContent = t("models.server_err"); return; }
+    if (!el.isConnected) return;
     if (d.error) { if (msg) msg.textContent = t("models.err") + " " + d.error; return; }
     try { window.open(d.verification_uri, "_blank"); } catch (e) {}
     if (msg) msg.innerHTML = `${esc(t("models.oauth_open"))} <a href="${esc(safeHref(d.verification_uri))}" target="_blank">${esc(d.verification_uri)}</a> ${esc(t("models.oauth_enter"))} <b style="font-size:1.15em;letter-spacing:1px">${esc(d.user_code)}</b> <span style="opacity:.6">${esc(t("models.oauth_wait"))}</span>`;
     const iv = Math.max(2, (d.interval || 5)) * 1000;
     const t0 = Date.now();
     const poll = async () => {
+      if (!el.isConnected) return;
       if (Date.now() - t0 > 16 * 60 * 1000) { if (msg) msg.textContent = t("models.expired"); return; }
       let p;
       try { p = await (await fetch("/oauth/openai/poll", { method: "POST" })).json(); }
@@ -5866,7 +5868,8 @@
       if (p.status === "connected") {
         if (msg) msg.innerHTML = CHECK_ICON + " " + esc(t("models.oauth_done"));
         _daHoiModel.delete("openai-oauth");   // vừa đăng nhập xong: cho phép hỏi lại danh sách
-        renderModelsCloudTab(el); return;
+        if (onConnected) onConnected(); else renderModelsCloudTab(el);
+        return;
       }
       if (p.status === "error") { if (msg) msg.textContent = t("models.err") + " " + (p.error || ""); return; }
       setTimeout(poll, iv);
@@ -10171,6 +10174,16 @@
     _vaultSlot = null;
   }
   if (typeof window !== "undefined") {
+    window.JavisSetupConnect = (provider, panel, done) => {
+      const complete = () => { if (panel.isConnected) done(); };
+      const message = panel.appendChild(document.createElement("div"));
+      if (provider === "openai-oauth") {
+        message.id = "oauthMsg";
+        return startOauthLogin(panel, complete);
+      }
+      message.id = "cliTokMsg";
+      return startClaudeToken(panel, panel, "signin", "", complete);
+    };
     window.JavisVaultPanel = { borrow: _borrowVaultPanel, giveBack: _returnVaultPanel };
     // Cửa chuyển trang cho module ngoài (vd nút "Tạo Agent" ở trang Chatbot). Phơi navigateTo
     // chứ không để module tự đặt store.active: navigateTo còn dọn trang cũ, cất #quickSet và
