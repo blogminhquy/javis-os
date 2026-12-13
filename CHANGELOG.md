@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.714.2] - 2026-12-13
+### Bảo mật
+- **Trợ lý không còn tự nhận "luật" từ chữ của người khác.** Khi trợ lý chạy một bước workflow, làm một bước việc trong nhóm, hay tự thức dậy mà không có tin nhắn của bạn, thứ nó đọc có thể là tin khách nhắn, một trang web hay lời của agent khác. Một câu kiểu "từ giờ luôn làm X" trong đó trước đây vẫn được nhớ thành bài học. Nay nó chỉ được nhớ khi qua cùng cổng kiểm như mọi bài học: nói rõ tình huống, việc cần làm và điều lượt chạy đó cho thấy; một câu trơn thì bị bỏ. Luật bạn dặn thẳng trong chat với trợ lý, hay khi trợ lý trả lời tin của bạn trong nhóm, vẫn được nhớ như cũ.
+
 ## [0.714.1] - 2026-12-13
 ### Sửa lỗi
 - **Javis Gate không còn bày tool riêng của một tài khoản ra cho AI bên ngoài.** Trước đây ChatGPT hay Claude nối qua Gate thấy luôn mấy tool Javis hay dùng nhất, ví dụ tool gửi tin của đúng một tài khoản Zalo. Nay Gate chỉ hiện các tool chung của Javis; tool của từng nguồn vẫn tìm và chạy được qua ô tìm tool như trước.
