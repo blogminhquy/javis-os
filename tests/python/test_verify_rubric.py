@@ -33,8 +33,25 @@ def test_six_criteria_and_the_rule_for_failing():
     assert VR.block("ALSO CHECK").startswith("ALSO CHECK (check each one):")
 
 
+def test_rounding_and_live_figures_are_not_failures():
+    """A checker that recomputes a sum of rounded parts, or re-reads today's sales, must not fail correct work: that
+    redoes a step (maybe one that posts) and ends in a stop for the owner."""
+    assert "rounding" in VR.SHOW_RULE and "99 or 101 percent" in VR.SHOW_RULE
+    assert "live figure" in VR.SHOW_RULE and "moved after the work read it" in VR.SHOW_RULE
+    assert "in the language of the task" in VR.SHOW_RULE
+    assert "fail only" not in VR.LOOP_FULL_NOTE.lower(), "the full-access note must not override the rubric"
+    assert "not a failure in itself" in VR.LOOP_FULL_NOTE
+
+
+def test_a_report_cut_for_length_says_so():
+    assert VR.clip("short", 10) == "short"
+    cut = VR.clip("x" * 20, 10)
+    assert cut == "x" * 10 + "\n" + VR.CUT_NOTE and "not part of the work" in VR.CUT_NOTE
+
+
 def test_every_prompt_text_is_english():
     texts = [VR.block(), VR.STEP_VERIFIER_ROLE, VR.LOOP_VERIFIER_ROLE, VR.LOOP_FULL_NOTE, VR.LOOP_READ_ONLY_NOTE,
+             VR.CUT_NOTE,
              *VR.LOOP_FOCUS.values(), *VR.step_verifier("", "", ""), VR.step_retry("", "", "", ""),
              VR.loop_verifier("", "")]
     for t in texts:
@@ -114,7 +131,14 @@ def test_the_kanban_acceptance_checker_sends_the_rubric(tmp_path):
     passed, why, how = asyncio.run(feature._check_acceptance(task, "Tổng 12, gồm 5 và 6. Đã ghi report.md."))
     assert prompts and "report.md exists" in prompts[0] and _has_rubric(prompts[0])
     assert prompts[0].index("ALSO CHECK THE WORK ITSELF") < prompts[0].index("WORKER REPORT")
+    assert "in the language of the goal" in prompts[0], "missing is shown to the owner on the card"
+    assert VR.CUT_NOTE not in prompts[0]
     assert (passed, how) == (False, "ai") and "Internal consistency" in why
+
+    prompts.clear()
+    long_report = "| kênh | doanh thu |\n" + "| online | 1.000.000 |\n" * 600
+    asyncio.run(feature._check_acceptance(task, long_report))
+    assert VR.CUT_NOTE in prompts[0], "a report over 8000 characters is marked as cut, not as unfinished"
 
 
 def test_no_criteria_still_means_no_extra_model_call(tmp_path):
