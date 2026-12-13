@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.718.1] - 2026-12-13
+### Cải thiện
+- **Nút chính của cả app giờ cùng một màu cam đậm.** Trước đây nhiều nút chính (như Thêm kênh, Gửi trong hòm thư) màu tím, trong khi các nút chính khác màu cam, nên cùng là "việc cần bấm" mà hai màu. Giờ tất cả về cam thương hiệu, chữ vẫn rõ ở cả giao diện sáng lẫn tối. Màu tím chỉ còn mang nghĩa AI trong hòm thư và tin từ Javis.
+- **Trang Chatbot trên điện thoại: tab đang mở hiện thêm tên.** Trước đây bốn tab chỉ là bốn biểu tượng nên khó biết mình đang ở đâu. Giờ tab đang mở hiện cả tên (Hội thoại, Bot, Kênh, Thống kê), ba tab còn lại vẫn gọn là biểu tượng.
+### Sửa lỗi
+- **Thanh trên cùng trên điện thoại không còn ô bị bóp méo cạnh chuông.** Khi chưa kết nối Model AI mà lại có thông báo hay việc đang chạy, dải báo đỏ chiếm hết chỗ và dòng trạng thái bị ép thành một ô trống. Giờ dải báo tự thu về biểu tượng cảnh báo (bấm vào vẫn tới trang Models) để nhường chỗ cho dòng trạng thái.
+
 ## [0.718.0] - 2026-12-13
 ### Thêm mới
 - **Chọn cỡ chữ cho cả app: Nhỏ, Vừa, Lớn, Rất lớn.** Vào Cài đặt, ngay đầu tab Chung. Bấm một mức là mọi màn đổi theo liền, không phải tải lại, và máy nào nhớ riêng máy đó nên điện thoại với máy tính bảng chọn khác nhau được. Chữ, nút và khoảng cách cùng lớn lên đều nhau nên không màn nào bị tràn ngang. Trên điện thoại màn hẹp, mức Rất lớn tự dừng ở mức an toàn để chữ không bị cắt.

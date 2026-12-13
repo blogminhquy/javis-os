@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.718.1] - 2026-12-13
+### Improved
+- **The app's main button is now one solid orange everywhere.** Many main buttons (such as Add channel and Send in the inbox) were violet while others were orange, so "the thing to press" came in two colours. They all use the brand orange now, with text that stays clear in the light and the dark theme. Violet keeps only its other meanings: AI in the inbox and news from Javis.
+- **Chatbot page on a phone: the tab in use shows its name.** The four tabs used to be four bare icons, so it was hard to tell where you were. The tab in use now shows its name (Conversations, Bot, Channels, Stats); the other three stay compact icons.
+### Fixed
+- **The phone header no longer shows a squeezed empty pill beside the bell.** With no AI model connected and a notice or a running job on the status line, the red banner took all the room and the status line was crushed. The banner now steps back to its warning icon (a press still opens Models) and the status line gets the room.
+
 ## [0.718.0] - 2026-12-13
 ### Added
 - **Pick a text size for the whole app: Small, Medium, Large, Extra large.** It is in Settings, at the top of the General tab. Every screen follows a press at once, with no reload, and each device remembers its own choice, so a phone and a tablet can differ. Text, buttons and spacing grow together, so no screen scrolls sideways. On a narrow phone Extra large stops at a safe size so nothing is cut off.
