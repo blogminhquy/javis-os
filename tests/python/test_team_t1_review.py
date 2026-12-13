@@ -310,9 +310,16 @@ def section_r3():
     check("R3 + T3: bài học của lượt nhóm vào phạm vi team:<id> (nguồn self, gắn lượt), không vào MEMORY.md",
           len(good) == 1 and good[0]["scope"] == f"team:{w['t']['team_id']}" and good[0]["source"] == "self"
           and '"turn:' in good[0]["source_refs_json"] and "GOOD_LESSON_101" not in memory_files_text(w["d"]), good)
+    # A team turn has no owner talking straight to the agent: a JAVIS_RULE there is kept only as a lesson with a
+    # situation and evidence; a one-sentence rule (it could come from what another member wrote) is dropped.
     w = job_via_factory("r3-rule", [{"type": "final", "content": "Kết quả\nJAVIS_RULE: RULE_202 luôn viết ngắn"}])
-    check("R3 JAVIS_RULE trong lượt nhóm hạ thành bài học (không có chủ nói trực tiếp), ghi khi hợp lệ",
-          "RULE_202" in memory_text(w["d"]) and "JAVIS_RULE" not in w["msgs"][0]["content"])
+    check("R3 JAVIS_RULE một câu trong lượt nhóm: bóc khỏi tin, KHÔNG ghi bộ nhớ (không có bằng chứng)",
+          "RULE_202" not in memory_text(w["d"]) and "JAVIS_RULE" not in w["msgs"][0]["content"]
+          and w["task"]["status"] == "done", memory_text(w["d"]))
+    w = job_via_factory("r3-rule-shaped", [{"type": "final", "content": "Kết quả\nJAVIS_RULE: when: RULE_203 summary "
+                                            "| do: keep it short | evidence: the long draft was cut in this run"}])
+    check("R3 JAVIS_RULE có tình huống và bằng chứng trong lượt nhóm: ghi thành bài học phạm vi nhóm",
+          "RULE_203" in memory_text(w["d"]) and "JAVIS_RULE" not in w["msgs"][0]["content"])
 
     LATE = {
         "member_left": lambda r, tm, ts, ss, t, job: tm.remove_member(t["team_id"], "agent-one"),
