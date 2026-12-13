@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.722.1] - 2026-12-13
+### Cải thiện
+- Menu bên trái (chấm đỏ chưa đọc và số cạnh Nhiệm vụ) giờ hỏi máy chủ một lần cho mỗi lần cập nhật, thay vì ba lần. Menu cập nhật mỗi khi có tin mới, khi quay lại tab và mỗi phút một lần, nên máy chủ nhẹ việc hơn rõ khi mở nhiều tab.
+- Lúc mở app bớt hai lệnh gọi trùng nhau (cài đặt và tình trạng kết nối bị hỏi hai lần cách nhau 0,1 giây). Tính cả menu, một lần mở app lần đầu bớt 4 lệnh gọi, các lần sau bớt 3.
+- Mã của bốn chỗ chỉ dùng ở một trang (Cookies, Terminal, hộp đồng bộ GitHub ở trang Tự học, phần đọc cấu hình của form thêm MCP) không còn tải lúc mở app, mà tải khi mở đúng trang đó hoặc lúc app rảnh. Mã tải lúc mở app giảm 65 KB (khoảng 2%).
+### Sửa lỗi
+- Khi máy chủ không trả lời (mất mạng, đang khởi động lại), chấm đỏ trên menu giữ nguyên thay vì tắt hết rồi bật lại.
+
 ## [0.722.0] - 2026-12-13
 ### Thêm mới
 - Nền phong cảnh núi (ban ngày có mặt trời, ban đêm có trăng sao) giờ hiện ở mọi màn hình trống lúc khởi đầu, không chỉ ở trang Trò chuyện: cuộc trò chuyện với cộng sự khi chưa có tin nhắn, trang Team khi chưa có team hoặc team chưa có tin nhắn, và trang Chatbot khi chưa mở hội thoại nào.
