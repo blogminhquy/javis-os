@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.717.3] - 2026-12-13
+### Sửa lỗi
+- **Hòm thư Chatbot lúc trống không còn bị lệch.** Biểu tượng (i) cạnh câu "Không có hội thoại nào" và biểu tượng trong nút Thêm kênh từng bị vẽ to gấp đôi và mờ đi, nên trên điện thoại chữ (i) rơi xuống dòng dưới và nút trông méo. Giờ chỉ hình minh hoạ phía trên mới to và mờ, câu và chữ (i) nằm gọn trên một dòng.
+- **Dải báo "Chưa kết nối Model AI" không còn hiện mã kỹ thuật.** Lúc vừa mở app, dải báo có khi hiện chữ `cs.eng_nomodel` suốt một phút rưỡi rồi mới đổi thành câu đọc được. Giờ câu hiện đúng ngay, và đổi ngôn ngữ thì dải báo đổi theo luôn.
+
 ## [0.717.2] - 2026-12-13
 ### Cải thiện
 - **Chuyển trang nhanh hơn hẳn, nhất là trên điện thoại.** Bỏ hiệu ứng mờ dần khi đổi trang: trang mới hiện ngay thay vì chờ trình duyệt chụp lại cả màn hình. Đo trên điện thoại giả lập: từ khoảng nửa giây xuống dưới một phần mười giây mỗi lần chuyển.
