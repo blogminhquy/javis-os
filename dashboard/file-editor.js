@@ -35,6 +35,8 @@
   }
 
   var IMG = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"];
+  // Videos play in the editor from /files/raw, like images, instead of being read as text.
+  var VIDEO = [".mp4", ".webm", ".mov", ".m4v"];
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -149,6 +151,8 @@
       ".jvfe-note a{color:var(--accent)}" +
       ".jvfe-img{padding:16px;text-align:center;overflow:auto}" +
       ".jvfe-img img{max-width:100%;height:auto;border-radius:8px}" +
+      ".jvfe-video{height:100%;display:flex;align-items:center;justify-content:center;background:#101827}" +
+      ".jvfe-video video{max-width:100%;max-height:100%}" +
       ".jvfe-frame{width:100%;height:72vh;border:0;background:#fff;display:block}" +
       ".jvfe-pdf{max-height:72vh;overflow:auto;-webkit-overflow-scrolling:touch}";
     document.head.appendChild(s);
@@ -284,6 +288,7 @@
       var ceil = ceilPath(home, brainRel);
       // Anh / PDF: xem truoc thang qua /files/raw (khong doc dang text).
       if (IMG.indexOf(ext) >= 0) { renderImage(b, ceil, brainRel); return; }
+      if (VIDEO.indexOf(ext) >= 0) { renderVideo(b, ceil, brainRel); return; }
       if (ext === ".pdf") { renderPdf(rawUrl(b, ceil), baseOf(brainRel)); return; }
       // Con lai: doc noi dung.
       fetch("/files/read?brain=" + encodeURIComponent(b) + "&path=" + encodeURIComponent(ceil))
@@ -296,6 +301,11 @@
         })
         .catch(function () { if (isOpen()) renderError(b, ceil, brainRel, null); });
     });
+  }
+
+  function renderVideo(b, ceil, brainRel) {
+    elActions.appendChild(openLink(b, ceil)); elActions.appendChild(dlLink(b, ceil)); elActions.appendChild(closeBtn());
+    elBody.innerHTML = '<div class="jvfe-video"><video controls playsinline preload="metadata" src="' + esc(rawUrl(b, ceil)) + '"></video></div>';
   }
 
   function renderImage(b, ceil, brainRel) {
