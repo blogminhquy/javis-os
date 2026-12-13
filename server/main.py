@@ -11718,8 +11718,8 @@ def _boc_bai_hoc(out):
 
 
 def _rules_without_owner(rules, where):
-    """`JAVIS_RULE` lines from a turn the owner did not speak in (a workflow step, a team turn, a private chat turn with
-    no owner message), as lessons that may be stored.
+    """`JAVIS_RULE` lines from a turn the owner did not speak in (a workflow step, a team turn that does not answer the
+    owner's message, a private chat turn with no owner message), as lessons that may be stored.
 
     Nothing in such a turn shows the rule came from the owner: what the agent read there can be a customer's message,
     a web page, an earlier step's output or another agent's reply, so a line in it that reads like a standing order is
@@ -15581,7 +15581,7 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         lessons, sach = _boc_bai_hoc(out or "")
         lessons = lessons + _rules_without_owner(rules, f"workflow {aslug}")
         if not lessons:
-            return out
+            return sach   # a lesson line the gate dropped leaves the output too, never only the stored ones
         if memory_control.learning_enabled(_brain_memory_dir(brain)):   # 0.188.0: off = strip, do not write
             _ghi_bai_hoc(brain, aslug, lessons)
         return sach
@@ -35754,11 +35754,15 @@ def _team_engine_for(team, agent_key, role):
             print(f"[plan accounts] team {tag}: {prov} account out of quota, running again on {nxt['id']}",
                   file=sys.stderr)
         slug = info.get("slug") or ""
-        # JAVIS_RULE trong lượt nhóm không có chủ nói trực tiếp với agent: chỉ giữ làm bài học khi qua cổng bằng chứng
-        # (_rules_without_owner), như bước workflow.
+        # JAVIS_RULE trong lượt nhóm không bao giờ thành luật chủ dặn: hạ thành bài học phạm vi nhóm. A reply turn answers the
+        # owner's own message in the team chat (team_runner.REPLY_ROLES), so a rule there is the owner's and is kept as
+        # before; every other team turn (a job step, a member speaking up) keeps it only through the evidence check, as
+        # a workflow step does (_rules_without_owner).
         rules, text = agent_rules.extract_rules(res["text"])
         lessons, clean = _boc_bai_hoc(text)
-        lessons = list(lessons) + _rules_without_owner(rules, f"team {slug}")
+        if req.get("role") not in team_runner.REPLY_ROLES:
+            rules = _rules_without_owner(rules, f"team {slug}")
+        lessons = list(lessons) + list(rules)
 
         def commit():
             now = _team_agent_info(root, agent_key) or {}

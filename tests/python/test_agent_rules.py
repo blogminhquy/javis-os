@@ -139,6 +139,16 @@ def test_rule_with_evidence_without_owner_message_becomes_a_lesson():
         assert main._BAI_HOC_HEADER in text and "send plain text, no markdown" in text, text
 
 
+def test_dropped_lines_never_leak_into_a_step_output():
+    """A lesson without evidence and a bare rule are both dropped: neither marker may reach {{prev}} or the UI."""
+    with tempfile.TemporaryDirectory() as td:
+        brain = _brain(td)
+        _mk, _sp, _log, learn = main._workflow_agent_helpers(brain, tools=None)
+        for tail in ("JAVIS_LESSON: always be careful\n", f"JAVIS_LESSON: always be careful\nJAVIS_RULE: {ZALO_RULE}\n"):
+            out = learn("cham-khach", "kết quả bước\n" + tail)
+            assert out == "kết quả bước", out
+
+
 def test_private_chat_turn_without_owner_message_gates_rules():
     """The private chat path: a turn with no owner message (the assistant's own wake-up) neither stores a bare rule
     as an owner rule nor as a lesson; one with a situation and evidence is kept as a lesson."""

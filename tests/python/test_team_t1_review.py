@@ -320,6 +320,16 @@ def section_r3():
                                             "| do: keep it short | evidence: the long draft was cut in this run"}])
     check("R3 JAVIS_RULE có tình huống và bằng chứng trong lượt nhóm: ghi thành bài học phạm vi nhóm",
           "RULE_203" in memory_text(w["d"]) and "JAVIS_RULE" not in w["msgs"][0]["content"])
+    # A reply turn answers the owner's own message in the team chat: a rule there is the owner's, kept as a team lesson.
+    r, tm, ts, ss, t, d = world("r3-rule-reply")
+    with patch.object(main, "_team_agent_info", side_effect=ident), \
+            patch_build(return_value=(Engine([{"type": "final", "content": "Dạ\nJAVIS_RULE: RULE_204 luôn viết ngắn"}]), {})):
+        outs = run(r.run_replies(r.submit(t["team_id"], "Từ giờ viết ngắn thôi", client_msg_id="r3-rule-reply")))
+    check("R3 JAVIS_RULE trong lượt trả lời tin của chủ nhóm: vẫn ghi thành bài học phạm vi nhóm, tin sạch marker",
+          [o["status"] for o in outs] == ["done"] and "RULE_204" in memory_text(d)
+          and any(x["scope"] == f"team:{t['team_id']}" for x in scoped_lessons() if "RULE_204" in x["text"])
+          and agent_msgs(ss, t) and "JAVIS_RULE" not in agent_msgs(ss, t)[0]["content"],
+          (outs, memory_text(d)))
 
     LATE = {
         "member_left": lambda r, tm, ts, ss, t, job: tm.remove_member(t["team_id"], "agent-one"),
