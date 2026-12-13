@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.723.1] - 2026-12-13
+### Cải thiện
+- **Hướng dẫn cài trên Windows và macOS giờ chỉ còn tải file.** Bỏ các dòng lệnh dán vào PowerShell hay Terminal khỏi Bắt đầu nhanh và README, vì người cài trên máy tính cá nhân thường không quen dòng lệnh. Phần "bị chặn" giải thích màn hình cảnh báo lần đầu là bình thường và chỉ vài cú bấm để cho qua.
+
 ## [0.723.0] - 2026-12-13
 ### Thêm mới
 - Cài đặt, tab Cập nhật có nút **Xem sức khoẻ hệ thống**: quét lỗi của việc nền trong 24 giờ qua (gom theo nguyên nhân) và xem danh sách lỗi giao diện mà trình duyệt của người dùng gửi về, kèm nút xoá danh sách. Hai phần này vốn nằm ở trang Công việc cũ, từ khi có trang Nhiệm vụ thì không còn chỗ nào mở được. Sự cố đang mở vẫn xem và đóng ở trang Nhiệm vụ.
