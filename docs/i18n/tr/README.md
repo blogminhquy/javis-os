@@ -251,11 +251,7 @@ flowchart LR
 > 💻 **Kendi Windows veya Mac bilgisayarınızda mı?** Javis herhangi bir uygulama gibi kurulur: eksik olanları (Git, Python, Node, yapay zekâ beyinleri) kontrol eder, kurar ve tıklanacak bir JAVIS OS simgesi bırakır.
 >
 > - **Windows 10/11:** [JavisOS-Setup.exe](https://git.javisos.com/dl/desktop/JavisOS-Setup.exe) dosyasını indirin ve açın.
-> - **macOS 11+:** **Terminal**'i açın (Launchpad, Terminal yazın), bu satırı yapıştırın ve Enter'a basın. Bu şekilde kurulduğunda macOS hiçbir uyarı göstermez:
->   ```
->   curl -fsSL https://git.javisos.com/javis-os/raw/packaging/macos/get-javis.sh | bash
->   ```
->   Bir dosya mı tercih ediyorsunuz? [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip) aynı uygulamayı kurar. Henüz bir Apple Geliştirici Kimliği ile imzalanmamıştır, bu nedenle macOS **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** altından izin verene kadar ilk açılışı engeller.
+> - **macOS 11+:** [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip) dosyasını indirin, açın ve **JAVIS OS** uygulamasını **Applications** klasörüne sürükleyin. Henüz bir Apple Geliştirici Kimliği ile imzalanmamıştır, bu nedenle macOS **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** altından izin verene kadar ilk açılışı engeller.
 >
 > Adımlar: [QUICKSTART.en.md](../../../QUICKSTART.en.md).
 
