@@ -77,6 +77,7 @@ import config as cfgmod
 import admin_setup
 import chat_jobs   # async /chat turns, POST /chat/jobs (#1021)
 import update_state
+import auto_update  # 2026-12-12: opt-in automatic update for git installs
 _ver_tuple = update_state.ver_tuple
 _ver_newer = update_state.ver_newer
 _read_update_state = update_state.read_state
@@ -135,6 +136,7 @@ import ops_index_watch   # keeps every brain's Javis/index.md current, cheaply
 import plugins_host   # hệ PLUGIN: thư mục Python thả vào, tự thêm tool/hook cho mọi engine qua hub
 import web_security   # chống CSRF-to-localhost + DNS-rebinding cho web API cục bộ
 import security_log   # account security log: sign-ins, account changes, outside edits (2026-11-09)
+import team_members   # member accounts with roles, signed in by the owner (2026-11-30)
 import image_gen      # tạo ảnh bằng gói ChatGPT (OAuth) - Codex Responses + tool image_generation
 import media_gc       # dọn vùng cache media (attachments/ + inbox/) theo hạn tuổi + trần dung lượng
 import browser_downloads  # the Browser page's downloads in attachments/browser/ (kept out of media_gc)
@@ -278,6 +280,7 @@ import voice_brain   # Voice V2: bộ não giọng nói riêng (Antigravity số
 import voice_live    # Voice V2: nghe nói thẳng qua Gemini Live / OpenAI Realtime
 import voice_ear     # tai nghe lại: model đa ngôn ngữ nghe âm thanh rồi mới chốt chữ (0.65.15)
 import agent_notify  # 0.205.0: unread and mute for private partner chats
+import agent_groups  # 2026-12-12: groups the owner names on the Partners page
 import steer_inbox  # 0.206.0: messages the owner sends while a turn runs
 import codex_steer  # 0.213.0: Codex chat turns on app-server take those messages mid-way
 import warm_pool  # 0.382.0: engine processes kept warm between the owner's chat turns
@@ -494,6 +497,19 @@ async def _auth_guard(request: Request, call_next):
                                      "setup_required": not cfgmod.auth_enabled()},
                                     status_code=401)
         elif not public:
+            # Team members (team_members.py, 2026-11-30): a member session opens only what its role allows.
+            _tok = request.cookies.get("javis_session", "")
+            _is_member, _member = team_members.member_for_session(_tok)
+            if _is_member:
+                if _member is None:   # account deleted or locked since this sign-in
+                    cfgmod.drop_session(_tok)
+                    return JSONResponse({"error": "unauthorized", "auth_required": True}, status_code=401)
+                if not team_members.allowed(_member["role"], request.method, path, _member.get("pages")):
+                    return JSONResponse({"error": "forbidden", "member_role": _member["role"],
+                                         "detail": localefmt.chu("Vai trò của bạn không mở được mục này.",
+                                                                 "Your role cannot open this.")},
+                                        status_code=403)
+                team_members.CURRENT.set(_member)
             try:
                 # "last active" in the device list of Account > Security
                 cfgmod.touch_session(request.cookies.get("javis_session", ""), security_log.client_ip(request))
@@ -1842,7 +1858,7 @@ def _warm_bundle() -> None:
 
 
 @app.get("/")
-async def root():
+async def root(request: Request = None):
     html = (DASHBOARD_PATH / "index.html").read_text(encoding="utf-8")
     # Ép khoá cache của MỌI file .js/.css theo phiên bản app. Trước đây mỗi file có ?v=NN
     # gõ tay, và suốt hàng chục bản không ai nhớ tăng console.js?v=72 nên trình duyệt cứ
@@ -1893,6 +1909,15 @@ async def root():
            + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED)}, ensure_ascii=False)
            + "</script>\n</head>")
     html = html.replace("</head>", moc, 1)
+    # A team member's page knows its role before any script runs (dashboard/member-mode.js): the rail shows only the
+    # pages the role opens, and the chat and graph sockets, which a member cannot open, are never tried.
+    _is_member, _member = (team_members.member_for_session(request.cookies.get("javis_session", ""))
+                           if request is not None else (False, None))
+    if _member:
+        _who = json.dumps({"role": _member["role"], "username": _member["username"], "name": _member.get("name", ""),
+                           "pages": _member.get("pages") or []},
+                          ensure_ascii=False).replace("<", "\\u003c")
+        html = html.replace("<head>", "<head>\n  <script>window.JavisMember=" + _who + ";</script>", 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
@@ -2005,7 +2030,18 @@ async def auth_status(request: Request):
     has_session = cfgmod.valid_session(request.cookies.get("javis_session", ""))
     # authed: có session thật; HOẶC bản local không bắt buộc login + chưa đặt mật khẩu (giữ UX cũ).
     authed = (enabled and has_session) or (not enabled and not require)
-    return {"needs_setup": not enabled, "auth_required": enabled or require,
+    _is_member, _member = (team_members.member_for_session(request.cookies.get("javis_session", ""))
+                           if (enabled and has_session) else (False, None))
+    if _is_member and _member is None:
+        authed = False   # the account was deleted or locked: back to the sign-in screen
+    if _member:
+        # A member sees their own name and role, nothing about the owner's 2FA or recovery codes.
+        return {"needs_setup": False, "auth_required": True, "require_login": require, "authed": True,
+                "setup_locked": False, "totp_enabled": False, "totp_broken": False, "totp_recovery_left": None,
+                "totp_suggested": False, "username": _member["username"], "display_name": _member.get("name", ""),
+                "role": _member["role"], "member_id": _member["id"], "pages": _member.get("pages") or []}
+    return {"role": team_members.OWNER if authed else "",
+            "needs_setup": not enabled, "auth_required": enabled or require,
             "require_login": require, "authed": authed,
             "activation_required": not enabled and not _on_this_machine(request),
             "setup_step": cfg.get("setup_step", 0) if authed and not cfg.get("setup_done") else 0,
@@ -2124,6 +2160,15 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
         cfg = cfgmod.read_settings()
     if not cfgmod.auth_enabled(cfg):
         return {"ok": True, "note": localefmt.chu("auth chưa bật", "auth is not enabled")}
+    if not cfgmod.username_matches(username, cfg):
+        # A team member (team_members.py). The owner's name is never a member's, so this cannot shadow the owner.
+        _member = team_members.authenticate(username, password)
+        if _member:
+            _LOGIN_FAILS.pop(ip, None)
+            keep = str(remember or "").strip().lower() not in ("0", "false", "no", "off")
+            _tok = _new_login_session(request, _member["username"], "member:" + _member["role"], keep)
+            team_members.tag_session(_tok, _member["id"])
+            return _session_cookie(JSONResponse({"ok": True, "role": _member["role"]}), _tok, request, remember=keep)
     if not cfgmod.username_matches(username, cfg) or not cfgmod.verify_password(password, cfg):
         _sec(request, "login_fail", user=username,
              detail="unknown username" if not cfgmod.username_matches(username, cfg) else "wrong password")
@@ -2415,6 +2460,86 @@ async def auth_logout(request: Request):
     resp = JSONResponse({"ok": True})
     resp.delete_cookie("javis_session", path="/")
     return resp
+
+
+# ---- Team members (team_members.py, 2026-11-30) ----
+# /auth/members* is the owner's: _auth_guard turns every member away from /auth except /auth/me and /auth/logout.
+def _member_error(e: "team_members.MemberError"):
+    return JSONResponse({"ok": False, "error": localefmt.chu(e.vi, e.en)}, status_code=400)
+
+
+@app.get("/auth/members")
+async def auth_members_list():
+    online = {}
+    for tok, meta in list(cfgmod.SESSION_META.items()):
+        mid = (meta or {}).get("member")
+        if mid and cfgmod.valid_session(tok):
+            online[mid] = max(online.get(mid, 0.0), float((meta or {}).get("last") or 0))
+    items = [{**m, "last_seen": online.get(m["id"], 0.0), "signed_in": m["id"] in online}
+             for m in team_members.list_members()]
+    return {"members": items, "roles": list(team_members.ROLES), "enabled": cfgmod.auth_enabled()}
+
+
+@app.post("/auth/members")
+async def auth_members_create(request: Request, payload: dict = Body(...)):
+    if not cfgmod.auth_enabled():
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Đặt mật khẩu cho tài khoản chủ trước khi thêm thành viên.",
+            "Set a password on the owner account before adding members.")}, status_code=400)
+    try:
+        m = team_members.create_member(payload.get("username"), payload.get("password"), payload.get("role"),
+                                       payload.get("name") or "", pages=payload.get("pages"))
+    except team_members.MemberError as e:
+        return _member_error(e)
+    _sec(request, "member_created", user=m["username"], detail=m["role"])
+    return {"ok": True, "member": m}
+
+
+@app.post("/auth/members/{member_id}")
+async def auth_members_update(request: Request, member_id: str, payload: dict = Body(...)):
+    try:
+        m = team_members.update_member(member_id, role=payload.get("role"), disabled=payload.get("disabled"),
+                                       password=payload.get("password"), name=payload.get("name"),
+                                       pages=payload.get("pages"))
+    except team_members.MemberError as e:
+        return _member_error(e)
+    changed = ",".join(k for k in ("role", "disabled", "password", "name", "pages") if payload.get(k) not in (None, ""))
+    _sec(request, "member_updated", user=m["username"], detail=changed)
+    return {"ok": True, "member": m}
+
+
+@app.delete("/auth/members/{member_id}")
+async def auth_members_delete(request: Request, member_id: str):
+    m = team_members.get(member_id)
+    if not team_members.delete_member(member_id):
+        return JSONResponse({"ok": False, "error": localefmt.chu("Không tìm thấy thành viên", "Member not found")},
+                            status_code=404)
+    _sec(request, "member_deleted", user=(m or {}).get("username", ""))
+    return {"ok": True}
+
+
+@app.get("/auth/me")
+async def auth_me():
+    m = team_members.CURRENT.get()
+    if m:
+        return {"role": m["role"], "username": m["username"], "name": m.get("name", ""), "id": m["id"]}
+    return {"role": team_members.OWNER, "username": (cfgmod.read_settings().get("auth") or {}).get("username", "")}
+
+
+@app.post("/auth/me/password")
+async def auth_me_password(request: Request, payload: dict = Body(...)):
+    """A member changes their own password. The owner keeps using Account > Security for theirs."""
+    m = team_members.CURRENT.get()
+    if not m:
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Chủ đổi mật khẩu ở Tài khoản > Bảo mật.", "The owner changes their password in Account > Security.")},
+            status_code=400)
+    try:
+        team_members.change_own_password(m["id"], payload.get("current"), payload.get("new"))
+    except team_members.MemberError as e:
+        return _member_error(e)
+    _sec(request, "member_password_changed", user=m["username"])
+    return {"ok": True}
 
 
 # One list for every local-request check (bot_shield.BotShield exempts local tools the same way).
@@ -9097,6 +9222,12 @@ def _routing_view(mcfg, providers) -> dict:
 
 @app.post("/settings")
 async def settings_set(section: str = Form(...), data: str = Form("{}")):
+    _mem = team_members.CURRENT.get()
+    if _mem is not None and section not in team_members.CHANNEL_SETTING_SECTIONS and not (
+            _mem.get("role") == "admin" and "settings" in (_mem.get("pages") or [])):
+        # A member with the Admin channels page ticked saves channel sections only.
+        return JSONResponse({"ok": False, "error": localefmt.chu("Bạn chỉ được lưu cài đặt kênh.",
+                                                                 "You may only save channel settings.")}, status_code=403)
     cfg = cfgmod.read_settings()
     try:
         patch = json.loads(data)
@@ -10452,7 +10583,20 @@ brain_ident.set_default_dir(_default_brain_dir)
 def _brain_root(brain: str) -> str:
     if not brain or brain == "brain":
         return str(_default_brain_dir())
+    if team_members.CURRENT.get() is not None and not _member_may_open_brain(brain):
+        return str(_default_brain_dir())     # a team member never points `brain` at another folder of the machine
     return brain if _BRAIN_IS_DIR.get(brain) else str(_default_brain_dir())
+
+
+def _member_may_open_brain(brain: str) -> bool:
+    """A brain of this install: a folder directly in BRAINS_DIR (the brain list) or the default brain."""
+    try:
+        p = Path(brain).resolve()
+        if p == _default_brain_dir().resolve():
+            return True
+        return p.parent == Path(BRAINS_DIR).resolve() and not p.name.startswith(".") and p.is_dir()
+    except (OSError, ValueError):
+        return False
 
 
 def _cwd_luot_chat(row, brain: str) -> str:
@@ -12048,6 +12192,9 @@ def agents_index(brain: str, *, kem_prompt: bool = True) -> list:
         a["last_chat_at"] = float(moc.get("agent:" + a["slug"], 0) or 0)
     return out
 
+# 2026-12-12: groups of assistants on the Partners page (named, renamed and filled by the owner).
+_AGENT_GROUPS = agent_groups.AgentGroups(lambda: cfgmod.STATE_DIR)
+
 # `def` thường chứ không `async def` (0.64.19): bốn route mà tab Cài đặt trợ lý cần
 # (/agents, /agents/get, /skills, /settings) chỉ đọc file và cấu hình đồng bộ. Để `async def`
 # là chúng chạy thẳng trên event loop, nên hễ một lượt chat đang chạy là chúng xếp hàng, quá
@@ -12061,9 +12208,15 @@ def list_agents(brain: str = Query("brain"), prompt: int = Query(1), system: int
     đây để đổ vào ô sửa, và trả về rỗng cho nó là bấm Lưu một cái mất trắng prompt.
     """
     ds = agents_index(brain, kem_prompt=bool(prompt))
+    # 2026-12-12: the owner's groups of the Partners page (server/agent_groups.py) ride along, so the page draws its
+    # sections from this one answer. `group_id` is "" for an assistant in no group. Not to be mixed up with `group`,
+    # which is still the first TAG for old clients.
+    grouping = _AGENT_GROUPS.snapshot(_brain_key(brain))
+    for a in ds:
+        a["group_id"] = grouping["members"].get(a["slug"], "")
     # `system=1` (the Partners page, 0.185.0): Javis Core first. Pickers that need a brain agent FILE (team members,
     # chatbots, the "/" menu) do not ask for it, so they never offer the system assistant.
-    return {"agents": ([_javis_core_entry(brain)] if system else []) + ds}
+    return {"agents": ([_javis_core_entry(brain)] if system else []) + ds, "groups": grouping["groups"]}
 
 
 def _javis_core_entry(brain: str) -> dict:
@@ -12186,7 +12339,9 @@ def agent_get(slug: str = Query(...), brain: str = Query("brain")):
             "chatgpt_voice": meta.get("chatgpt_voice", ""),
             "reasoning": _agent_reasoning(meta),
             "prompt": body, "pinned": bool(meta.get("pinned")),
-            "avatar": agent_avatar.for_agent(meta, slug)}
+            "avatar": agent_avatar.for_agent(meta, slug),
+            # Same field as the light list (GET /agents), so the editor can merge the two.
+            "group_id": _AGENT_GROUPS.snapshot(_brain_key(brain))["members"].get(slug, "")}
 
 @app.post("/agents")
 async def save_agent(name: str = Form(...), role: str = Form(""), skills: str = Form(""),
@@ -12326,6 +12481,10 @@ async def delete_agent(slug: str = Form(...), brain: str = Form("brain")):
         await asyncio.to_thread(_clear_agent_chat_pins, brain, slug)
     except Exception as e:  # noqa: BLE001 - a pin left behind only applies if the name is used again
         print(f"[agent chat pin] {type(e).__name__}: {e}", file=sys.stderr)
+    try:   # 2026-12-12: a new assistant made later under the same file name starts in no group
+        await asyncio.to_thread(_AGENT_GROUPS.forget, _brain_key(brain), slug)
+    except Exception as e:
+        print(f"[agents] group forget: {type(e).__name__}: {e}", file=sys.stderr)
     # A1: xoá qua host thì mã Cộng hưởng của agent này nghỉ hẳn. Tạo lại cùng tên là agent MỚI, phải bật lại; mục
     # tiêu và phiên cũ giữ mã cũ. Chưa có kho thì không tạo kho chỉ để ghi việc này.
     try:
@@ -12786,6 +12945,8 @@ def _files_ceiling(brain: str) -> Path:
                 ceil = cand.resolve()
     elif not cfgmod.require_login():
         ceil = Path(broot.anchor or broot)      # localhost = chủ máy → tới ổ đĩa
+    if team_members.CURRENT.get() is not None:
+        ceil = broot                            # a team member never browses past the brain (team_members.py)
     if ceil is None:
         ceil = broot                            # public / cấu hình lạ → khoá brain
     try:
@@ -20428,8 +20589,9 @@ async def do_update():
 
 
 async def _update_core():
-    """The body of POST /update, which only the Update button calls: nothing in Javis starts an update by itself
-    (owner, 23/11/2026). Returns a dict, or a JSONResponse when it refuses."""
+    """The body of POST /update. The Update button calls it, and so does the automatic update loop below once the
+    owner has turned that switch on (off by default). Nothing else in Javis starts an update (owner, 23/11/2026).
+    Returns a dict, or a JSONResponse when it refuses."""
     import sys as _sys
     import subprocess
     import datetime as _dt
@@ -20533,6 +20695,58 @@ async def _update_core():
     except Exception as e:
         _write_update_state({"phase": "error", "result": "error", "error": str(e), "finished_at": now()})
         return JSONResponse({"ok": False, "error": str(e), "manual": "./update.sh"}, status_code=500)
+
+
+@app.get("/update/auto")
+def update_auto_get():
+    """The automatic update switch of this install, and whether this kind of install can use it."""
+    st = auto_update.read(cfgmod.STATE_DIR)
+    return {"enabled": st["enabled"], "supported": _deploy_mode() in auto_update.GIT_MODES,
+            "tried": st["tried"], "tried_at": st["tried_at"]}
+
+
+@app.post("/update/auto")
+def update_auto_set(enabled: str = Form("")):
+    on = str(enabled).strip().lower() in ("1", "true", "yes", "on")
+    if on and _deploy_mode() not in auto_update.GIT_MODES:
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Bản Docker tự cập nhật bằng biến JAVIS_AUTO_UPDATE=true trong .env, không dùng công tắc này.",
+            "A Docker install updates itself with JAVIS_AUTO_UPDATE=true in .env, not with this switch.")},
+            status_code=400)
+    st = auto_update.set_enabled(cfgmod.STATE_DIR, on)
+    return {"ok": True, "enabled": st["enabled"]}
+
+
+async def _auto_update_pass() -> str:
+    """One look at the release: start the update when the switch is on and a new release is out. Returns the reason
+    code of auto_update.should_start, or "started" / "refused"."""
+    st = auto_update.read(cfgmod.STATE_DIR)
+    mode = _deploy_mode()
+    if not st["enabled"] or mode not in auto_update.GIT_MODES:
+        return "off" if not st["enabled"] else "not_git"
+    cur = _read_version()
+    latest, _err = await _latest_remote_version(cur)
+    go, why = auto_update.should_start(st, mode, _ver_newer(latest, cur), latest or "", busy=_AUTO_BG_BUSY[0])
+    if not go:
+        return why
+    # Marked before the start: the updater stops this process, so nothing after the call is sure to run.
+    auto_update.mark_tried(cfgmod.STATE_DIR, latest)
+    print(f"[auto update] v{cur} -> v{latest}", file=sys.stderr)
+    out = await _update_core()
+    return "started" if isinstance(out, dict) and out.get("ok") else "refused"
+
+
+@app.on_event("startup")
+async def _auto_update_loop():
+    async def _loop():
+        await asyncio.sleep(auto_update.FIRST_CHECK_S)
+        while True:
+            try:
+                await _auto_update_pass()
+            except Exception as e:  # noqa: BLE001 - the next pass tries again
+                print(f"[auto update] {type(e).__name__}: {e}", file=sys.stderr)
+            await asyncio.sleep(auto_update.CHECK_EVERY_S)
+    asyncio.create_task(_loop())
 
 
 async def _self_upgrade_versions() -> tuple:
@@ -22407,6 +22621,9 @@ async def voice_live_ws(ws: WebSocket, session_id: str = Query(""), brain: str =
     if cfgmod.gate_active() and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
         await ws.close(code=1008)
         return
+    if cfgmod.gate_active() and team_members.member_for_session(ws.cookies.get("javis_session", ""))[0]:
+        await ws.close(code=1008)   # owner only: members have no chat, terminal or call (team_members.py)
+        return
     await ws.accept()
     # False once the call has ended (hang-up, silence, a dropped line). From then on nothing is sent on the socket:
     # a handoff still running finishes on its own and posts its answer to the chat (issue 1315, `_voice_after_call`).
@@ -23169,6 +23386,10 @@ def _bao_lan_nhanh_bo_qua(vconf) -> bool:
 async def websocket_endpoint(ws: WebSocket):
     if cfgmod.gate_active() and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
         await ws.close(code=1008)
+        return
+    _is_mem, _mem = team_members.member_for_session(ws.cookies.get("javis_session", ""))
+    if cfgmod.gate_active() and _is_mem and not (_mem and "chat" in (_mem.get("pages") or [])):
+        await ws.close(code=1008)   # owner only, unless the owner ticked Chat for this member
         return
     await ws.accept()
     # The page's interface language (cookie `javis_lang`), as `_ngon_ngu_thiet_bi` sets it for every HTTP request: an
@@ -26234,6 +26455,9 @@ async def terminal_ws(ws: WebSocket, session: str = Query(""), brain: str = Quer
                       cols: int = Query(80), rows: int = Query(24)):
     if cfgmod.gate_active() and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
         await ws.close(code=1008)
+        return
+    if cfgmod.gate_active() and team_members.member_for_session(ws.cookies.get("javis_session", ""))[0]:
+        await ws.close(code=1008)   # owner only: members have no chat, terminal or call (team_members.py)
         return
     await ws.accept()
 
@@ -37286,6 +37510,75 @@ async def agents_mute(brain: str = Form("brain"), slug: str = Form(...), choice:
     except Exception as e:
         print(f"[agents] agent_read WebSocket: {type(e).__name__}: {e}", file=sys.stderr)
     return {"ok": True, "muted_until": until}
+
+
+# 2026-12-12: groups on the Partners page (server/agent_groups.py). Every change answers with the whole grouping
+# ({groups, members}) so the page redraws from the answer without asking for the list again.
+def _group_error(code: str):
+    text = {
+        "bad_name": ("Tên nhóm cần từ 1 đến 40 ký tự.", "A group name needs 1 to 40 characters."),
+        "name_taken": ("Đã có nhóm mang tên này.", "A group with this name already exists."),
+        "too_many": ("Mỗi bộ não có tối đa 100 nhóm.", "A brain can hold at most 100 groups."),
+        "no_group": ("Nhóm này không còn nữa. Tải lại trang rồi thử lại.",
+                     "This group no longer exists. Reload the page and try again."),
+        "no_agent": ("Không tìm thấy cộng sự này.", "This assistant was not found."),
+        "bad_order": ("Thứ tự nhóm không hợp lệ.", "The group order is not valid."),
+    }.get(code, ("Không lưu được nhóm.", "The group could not be saved."))
+    status = {"name_taken": 409, "no_group": 404, "no_agent": 404}.get(code, 400)
+    return JSONResponse({"ok": False, "code": code, "error": localefmt.chu(*text)}, status_code=status)
+
+
+async def _group_change(brain: str, change):
+    """Run one change of the group store in a worker (it waits for a lock and writes a file)."""
+    try:
+        out = await asyncio.to_thread(change, _brain_key(brain))
+    except agent_groups.GroupError as e:
+        return _group_error(e.code)
+    return {"ok": True, **out}
+
+
+@app.post("/agents/groups/create")
+async def agent_group_create(brain: str = Form("brain"), name: str = Form(...)):
+    """A new, empty group at the end of the list. Answers with it as `group`."""
+    return await _group_change(brain, lambda key: _AGENT_GROUPS.create(key, name))
+
+
+@app.post("/agents/groups/rename")
+async def agent_group_rename(brain: str = Form("brain"), group_id: str = Form(...), name: str = Form(...)):
+    """Rename a group. Its assistants stay where they are: they hold the group's id, not its name."""
+    return await _group_change(brain, lambda key: _AGENT_GROUPS.rename(key, group_id, name))
+
+
+@app.post("/agents/groups/delete")
+async def agent_group_delete(brain: str = Form("brain"), group_id: str = Form(...)):
+    """Delete a group. Its assistants go back to no group; no assistant, chat or goal is deleted."""
+    return await _group_change(brain, lambda key: _AGENT_GROUPS.delete(key, group_id))
+
+
+@app.post("/agents/groups/move")
+async def agent_group_move(brain: str = Form("brain"), slug: str = Form(...), group_id: str = Form("")):
+    """Put one assistant in a group (drag and drop, or "Move to group"); an empty `group_id` takes it out."""
+    if not skill_router.valid_file_slug(slug) or javis_core.is_core_slug(slug):
+        return _group_error("no_agent")
+
+    def change(key: str) -> dict:
+        found = _agent_file(brain, slug)
+        if not found:
+            raise agent_groups.GroupError("no_agent")
+        return _AGENT_GROUPS.move(key, found.stem, group_id)
+    return await _group_change(brain, change)
+
+
+@app.post("/agents/groups/order")
+async def agent_group_order(brain: str = Form("brain"), ids: str = Form(...)):
+    """The order of the groups, as a JSON list of group ids."""
+    try:
+        wanted = json.loads(ids)
+    except ValueError:
+        wanted = None
+    if not isinstance(wanted, list) or not all(isinstance(x, str) for x in wanted):
+        return _group_error("bad_order")
+    return await _group_change(brain, lambda key: _AGENT_GROUPS.reorder(key, wanted))
 
 
 def _partner_muted(session_row) -> bool:

@@ -2047,10 +2047,36 @@ def _result_text_for_model(result, fn, args, reuse) -> str:
     return reuse.text_for(fn, args, text) if reuse is not None else text
 
 
-def _mcp_to_openai_tools(mcp_tools):
+def _gemini_safe_schema(node):
+    """A copy of a JSON schema that Gemini accepts. Gemini answers 400 for the WHOLE turn
+    ("...items: missing field") when any array in any tool has no `items`, which many MCP servers
+    leave out (e.g. a product tool's `variants`, `images`). OpenAI tolerates it, so only the
+    Gemini path runs this. A missing `items` becomes a string item, the one item shape Gemini
+    always accepts without further fields."""
+    if isinstance(node, list):
+        return [_gemini_safe_schema(x) for x in node]
+    if not isinstance(node, dict):
+        return node
+    out = {k: _gemini_safe_schema(v) for k, v in node.items()}
+    t = out.get("type")
+    is_array = t == "array" or (isinstance(t, list) and "array" in t)
+    if is_array and not (isinstance(out.get("items"), dict) and out["items"]):
+        out["items"] = {"type": "string"}
+    return out
+
+
+def _is_gemini_target(label, model):
+    """True when the request ends up at Google's Gemini: the Gemini engine itself, or a Gemini model
+    reached through another provider (OpenRouter `google/gemini-*`, Ollama Cloud `gemini-*`). Those
+    providers pass the schema through and Google rejects it with the same 400."""
+    return label == "Gemini" or "gemini" in str(model or "").lower()
+
+
+def _mcp_to_openai_tools(mcp_tools, gemini=False):
+    fix = _gemini_safe_schema if gemini else (lambda s: s)
     return [{"type": "function", "function": {
         "name": t["fn"], "description": (t.get("description") or t["fn"])[:1024],
-        "parameters": t.get("schema") or {"type": "object", "properties": {}},
+        "parameters": fix(t.get("schema") or {"type": "object", "properties": {}}),
     }} for t in mcp_tools]
 
 
@@ -2494,7 +2520,7 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
     the reply; this loop sees an ordinary OpenAI endpoint. Such a round is never streamed (the calls are only known
     once the whole reply is in)."""
     import mcp_client
-    tools = _mcp_to_openai_tools(mcp_tools)
+    tools = _mcp_to_openai_tools(mcp_tools, gemini=_is_gemini_target(label, model))
     msgs = _or_mark_system(messages) if cache_system else list(messages)
     usage_in = usage_out = 0
     thinking_on = thinking_fallback is not None

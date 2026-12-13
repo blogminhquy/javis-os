@@ -1,0 +1,3 @@
+javis.srv1782015.hstgr.cloud, srv1782015.hstgr.cloud {
+	reverse_proxy 127.0.0.1:7777
+}

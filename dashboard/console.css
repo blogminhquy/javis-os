@@ -2584,6 +2584,11 @@ body.aa-crop-open { overflow:hidden; }
 .ws-grp-tog:hover { background: var(--surface-1); color: var(--text); }
 .ws-grp-tog svg { width: 14px; height: 14px; flex: none; transition: transform .15s; }
 .ws-grp.thu .ws-grp-tog svg { transform: rotate(-90deg); }
+/* A group the owner made reads as a folder (2026-12-12): folder icon, the name as typed, rows indented inside it. */
+.ws-grp-ico { display: inline-flex; flex: none; color: var(--accent); }
+.ws-grp-ico svg, .ws-grp.thu .ws-grp-tog .ws-grp-ico svg { width: 16px; height: 16px; transform: none; }
+.ws-grp.ws-fold .ws-grp-tog { font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text); }
+.ws-in-fold { margin-left: 13px; padding-left: 6px; border-left: 1px solid var(--glass-brd); }
 .ws-grp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-grp-n { flex: none; font-weight: 500; color: var(--text3); letter-spacing: 0; }
 .ws-grp-more { flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center;
@@ -2593,6 +2598,27 @@ body.aa-crop-open { overflow:hidden; }
 .ws-grp-more:hover { color: var(--accent); background: var(--surface-1); }
 .ws-grp-more svg { width: 14px; height: 14px; }
 @media (hover: none) { .ws-grp-more { opacity: .75; } }
+/* 2026-12-12: the owner's groups of assistants (agent-groups.js). A row is dragged onto a group: the heading of the
+   group under the pointer lights up, the row in the air dims, and a small pill with its name follows the pointer.
+   On a phone the row is picked up by press and hold, so a row never selects text or opens the phone's own menu. */
+.ws-grp.ws-drop { background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent-line); border-radius: 9px; }
+.ws-grp.ws-drop .ws-grp-tog, .ws-grp.ws-drop .ws-grp-n { color: var(--accent-ink); }
+.ws-item-wrap.ws-drag-src { opacity: .45; }
+.ws-list.ws-dragging, .ws-list.ws-dragging .ws-item, .ws-list.ws-dragging .ws-grp-tog { cursor: grabbing; }
+.ws-list .ws-item-wrap { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.ws-grp-hint { margin: 2px 0 6px; padding: 10px 12px; border: 1px dashed var(--glass-brd); border-radius: 9px;
+  color: var(--text3); font-size: 13px; line-height: 1.45; }
+.ws-drag-ghost { position: fixed; left: 0; top: 0; z-index: 4000; pointer-events: none; max-width: 240px;
+  padding: 7px 14px; border-radius: 999px; background: var(--accent-solid); color: var(--on-accent);
+  font-family: var(--font); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; box-shadow: 0 8px 24px var(--shadow-veil); will-change: transform; }
+/* The group heading on a touch screen: both of its buttons are a full finger wide. */
+@media (hover: none) {
+  .ws-grp-tog { min-height: 44px; }
+  .ws-grp-more { width: 44px; height: 44px; }
+  .ws-grp-more svg { width: 18px; height: 18px; }
+  .ws-grp-hint { font-size: 16px; }
+}
 /* "Xem thêm 20": một nút nhẹ cuối danh sách, không phải nút hành động chính. */
 .ws-more { width: 100%; margin-top: 6px; padding: 7px 8px; border-radius: 9px;
   border: 1px dashed var(--glass-brd); background: none; color: var(--text3);
@@ -4593,6 +4619,8 @@ button.tm-gh-st { border: 0; background: none; padding: 0; font: inherit; font-s
   .wspage.ws-mini .ws-filters, .wspage.ws-mini .ws-empty, .wspage.ws-mini .ws-item-text,
   .wspage.ws-mini .ws-item-end, .wspage.ws-mini .ws-item-more, .wspage.ws-mini .ws-item-info,
   .wspage.ws-mini .ws-grp-more { display: none; }
+  .wspage.ws-mini .ws-in-fold { margin-left: 0; padding-left: 0; border-left: 0; }
+  .wspage.ws-mini .ws-grp-hint { display: none; }   /* the avatar strip has no room for words */
   .wspage.ws-mini .ws-seg { flex-direction: column; gap: 4px; }
   .wspage.ws-mini .ws-seg button, .wspage.ws-mini .ws-left-foot .ws-btn { font-size: 0; gap: 0; padding: 8px 0;
     justify-content: center; }
@@ -5310,3 +5338,21 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   .tm-page.tm-mini .tm-new, .tm-page.tm-mini .tm-import { font-size: 0; gap: 0; padding: 8px; margin-left: 0; }
   .tm-page.tm-mini .tm-import svg, .tm-page.tm-mini .tm-import .ic { width: 18px; height: 18px; }
 }
+
+/* The owner's Members list (Account > Members), wide rows and page ticks as chips.
+   Own "tmm-" names: "tm-page" and "tm-list" belong to the Teams page. */
+.tmm-list { max-width: 1100px; width: 100%; display: flex; flex-direction: column; }
+.tmm-row { display: grid; grid-template-columns: minmax(240px, 1fr) auto; gap: 10px 24px; align-items: start; padding: 14px 6px;
+  border-bottom: 1px solid var(--border); }
+.tmm-row:last-child { border-bottom: none; }
+.tmm-row .tm-who b { font-size: 15px; }
+.tmm-row .tm-user { margin-left: 6px; color: var(--text2); }
+.tmm-row .tm-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+.tmm-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.tmm-page { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface-2); color: var(--text); font-size: 14px; font-weight: 400; cursor: pointer; user-select: none; }
+.tmm-page:has(input:checked) { border-color: var(--accent); background: var(--accent-wash); }
+.tmm-page input { margin: 0; }
+@media (max-width: 760px) { .tmm-row { grid-template-columns: 1fr; } .tmm-row .tm-acts { justify-content: flex-start; } }
+.ac-page { max-width: 1100px; }   /* room for the Members list */
+.tmm-pages .tmm-save { margin-left: 4px; }

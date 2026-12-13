@@ -93,7 +93,7 @@
   <link rel="stylesheet" href="/static/vendor/lucide-icons.css?v=1">
   <link rel="stylesheet" href="/static/style.css?v=186">
   <link rel="stylesheet" href="/static/pin-bar.css?v=1">
-  <link rel="stylesheet" href="/static/console.css?v=151">
+  <link rel="stylesheet" href="/static/console.css?v=152">
   <!-- Áp tông đã lưu TRƯỚC khi vẽ để không nháy tối rồi mới đổi sang sáng.
        Giá trị cũ "dim" (tông tối-nhạt, gỡ ở 0.9.250) quy về tối; theme.js sẽ ghi đè lại.
        Chưa chọn gì thì SÁNG (2026-11-05; trước đó là "auto"). Chế độ "auto" (0.74.0) tính theo khung giờ "HH:MM-HH:MM", cùng quy tắc với lightAt() trong
@@ -1167,7 +1167,8 @@
   "/static/improvement-experiments.js?v=1",
   "/static/improvement-candidates.js?v=3",
   "/static/studio.js?v=49",
-  "/static/workspace.js?v=36"
+  "/static/agent-groups.js?v=1",
+  "/static/workspace.js?v=38"
  ],
  "teams": [
   "/static/team-github.js?v=1",
@@ -1214,6 +1215,9 @@
  ],
  "avatarupload": [
   "/static/avatar-upload.js?v=1"
+ ],
+ "thanhvien": [
+  "/static/team-members.js?v=1"
  ],
  "nhiemvu": [
   "/static/date-range.css?v=1",
@@ -1326,6 +1330,8 @@
   <script src="/static/screen-awake.js?v=1"></script>
   <script src="/static/incoming-call.js?v=1"></script>
   <script src="/static/call-bar.js?v=1"></script>
+  <!-- Quick note box, opened from "Notes" in the Connections group (quick-note.js): appends to the notes file. -->
+  <script src="/static/quick-note.js?v=4"></script>
   <script src="/static/app.js?v=167"></script>
   <!-- Pinned answers bar above the main chat, Partners and Chat (chat-pins.js, 2026-11-24). After app.js: it reads
        window.JavisChatPinHost. -->
