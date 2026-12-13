@@ -55,6 +55,7 @@
   "setup.key_saved": "Key saved, unverified",
   "setup.english": "English",
   "setup.openrouter_key": "OpenRouter API key",
+  "setup.edit_address": "You can choose Skip and edit the Ollama address in Models after setup.",
   "setup.address": "Ollama address",
   "setup.vietnamese": "Vietnamese",
   "setup.hello1": "Hello,|I’m |Javis!",

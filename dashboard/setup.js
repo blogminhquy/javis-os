@@ -202,7 +202,7 @@
     if (info.reachable) return listOllamaModels(panel);
     // Keep an existing endpoint and its credentials intact if the service is temporarily down.
     if (info.endpoint) {
-      panel.textContent = info.error || window.t("ol.err_connect");
+      panel.textContent = (info.error || window.t("ol.err_connect")) + " " + t("edit_address");
       return;
     }
     panel.innerHTML = '<label for="wzEndpoint"></label><input id="wzEndpoint" type="url" autocomplete="off">'

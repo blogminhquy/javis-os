@@ -55,6 +55,7 @@
   "setup.key_saved": "Đã lưu khóa, chưa kiểm tra",
   "setup.english": "Tiếng Anh",
   "setup.openrouter_key": "Khóa API OpenRouter",
+  "setup.edit_address": "Bạn có thể chọn Bỏ qua rồi sửa địa chỉ Ollama trong mục Models.",
   "setup.address": "Địa chỉ Ollama",
   "setup.vietnamese": "Tiếng Việt",
   "setup.hello1": "Xin chào,|mình là |Javis!",
