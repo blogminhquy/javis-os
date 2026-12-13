@@ -30,9 +30,13 @@
     var skip = "";
     try { skip = (window.JavisChatSide && window.JavisChatSide.unreadSkipQuery && window.JavisChatSide.unreadSkipQuery()) || ""; }
     catch (e) { skip = ""; }
-    Promise.all([getJson("/sessions/unread-summary?brain=" + b + skip), getJson("/teams/unread?brain=" + b)]).then(function (res) {
+    Promise.all([getJson("/sessions/unread-summary?brain=" + b + skip), getJson("/teams/unread?brain=" + b),
+      getJson("/kanban/waiting?brain=" + b)]).then(function (res) {
       busy = false;
       var s = res[0] || {}, tm = res[1] || {};
+      // Tasks shows a number, not a dot (owner, 2026-12-13): the jobs that wait for the owner. A failed request keeps the old one.
+      var n = res[2] ? Math.max(0, Number(res[2].n) || 0) : (st.counts || {}).tasks || 0;
+      if (((st.counts || {}).tasks || 0) !== n) st.counts = { tasks: n };
       var next = { chat: Number(s.chat) > 0, workspace: Number(s.workspace) > 0, teams: Number(tm.teams) > 0 };
       // The page on screen is being read: no dot on the very entry the owner is looking at.
       if (document.visibilityState === "visible" && st.active && next[st.active] && st.active !== "workspace" &&

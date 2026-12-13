@@ -799,6 +799,8 @@
                       @click="$store.nav.go(it.id)" :title="($store.nav.i18nTick, it.label)" :data-page="it.id">
                 <span class="rail-ico" x-html="it.icon"></span>
                 <span class="rail-lbl" x-text="($store.nav.i18nTick, it.label)"></span>
+                <span class="rail-count" x-show="$store.nav.counts[it.id]" x-text="$store.nav.countText(it.id)" role="img"
+                      :aria-label="$store.nav.countLabel(it.id)" :title="$store.nav.countLabel(it.id)"></span>
                 <span class="rail-dot" x-show="$store.nav.unread[it.id]" role="img"
                       :aria-label="($store.nav.i18nTick, t('nav.unread'))" :title="($store.nav.i18nTick, t('nav.unread'))"></span>
               </button>

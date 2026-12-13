@@ -248,7 +248,7 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Tên gọi đã chốt:**
   - Cộng sự (không gọi trợ lý);
   - trong team: **Trưởng nhóm** là bạn, người tạo team; **Phó nhóm** là cộng sự dẫn team (không gọi "điều phối", 17/11);
-  - Mạng nơ-ron (không gọi đồ thị);
+  - Nơ-ron (không gọi đồ thị; trước 13/12 là "Mạng nơ-ron");
   - Node, Link;
   - Tags;
   - "Của Javis" và "Của tôi";

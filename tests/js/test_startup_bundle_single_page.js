@@ -104,7 +104,9 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    3263 (2026-12-13, +1.0 KB): the rail's groups fold on their own and remember it (owner: the daily pages must not
 //    sit behind a click), and the Chat page builds the greeting of an empty chat. Both are start-up code by nature:
 //    the rail is on every screen and the greeting is one line of markup; its pictures and layout are CSS.
-const CEILING = 3263 * 1024;
+//    3264 (2026-12-13, +0.8 KB): the number next to Tasks on the rail (owner: jobs that wait for the owner). The rail
+//    is on every screen, so its count is fetched and drawn by start-up code (rail-unread.js and the nav store).
+const CEILING = 3264 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

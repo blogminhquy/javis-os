@@ -10398,7 +10398,10 @@
       // Owner, 19/11/2026: a red dot on Chat, Partners and Team when something there is unread (rail-unread.js), in
       // place of a bell notification for every answer.
       unread: {},
-      groupUnread(g) { return !!(g && g.items && g.items.some(it => this.unread[it.id])); },
+      counts: {},   // { page id: number } shown next to the entry (rail-unread.js); only Tasks has one
+      countText(id) { const n = this.counts[id] || 0; return n > 99 ? "99+" : n ? String(n) : ""; },
+      countLabel(id) { void this.i18nTick; const n = this.counts[id]; return n && id === "tasks" ? t("nav.count.tasks", { n }) : ""; },
+      groupUnread(g) { return !!(g && g.items && g.items.some(it => this.unread[it.id] || this.counts[it.id])); },
       get groups() { void this.i18nTick; return railGroups(); },
       get meta() { void this.i18nTick; return VIEW_META[this.active] || VIEW_META.home; },
       isOpen(label) {
