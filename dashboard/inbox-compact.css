@@ -291,6 +291,13 @@ button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: po
   .ht-page .ht-tab svg { width: 22px; height: 22px; }
   .ht-page .ht-tab-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .ht-page .ht-tab .ht-badge { position: absolute; top: 3px; left: calc(50% + 6px); right: auto; margin: 0; }
+  /* The tab in use also shows its name (2026-12-13). The page title is hidden on a phone, so four bare icons were all
+     that said where one is. Only the tab in use spends the width; the other three stay icons of equal width. */
+  .ht-page .ht-tabs { display: flex; }
+  .ht-page .ht-tab { flex: 1 1 0; min-width: 0; }
+  .ht-page .ht-tab.on { flex: 0 0 auto; padding: 10px 14px; }
+  .ht-page .ht-tab.on .ht-tab-t { position: static; width: auto; height: auto; overflow: visible; clip: auto; font-size: 15px; font-weight: 600; }
+  .ht-page .ht-tab.on .ht-badge { position: static; margin-left: 2px; }
   .ib-v5 .ht-item { grid-template-columns: 44px minmax(0, 1fr); padding: 10px 14px 10px 11px; }
   .ib-v5 .ht-item-ava { width: 44px; height: 44px; font-size: 16px; }
   .ib-v5 .ht-item-top strong { font-size: 15px; }
