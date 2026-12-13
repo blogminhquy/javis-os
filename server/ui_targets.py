@@ -37,7 +37,7 @@ ALIASES = {
     "kenh": "channels", "telegram": "channels", "zalo": "channels",
     "muc dung": "usage", "token": "usage", "chi phi": "usage",
     "tro chuyen": "chat", "hoi thoai": "chat", "trang chu": "home", "javis": "home",
-    "do thi": "home", "graph": "home", "mang no ron": "home", "mang no-ron": "home", "neural network": "home", "khoang nao": "home", "do thi tri thuc": "home",
+    "do thi": "home", "graph": "home", "mang no ron": "home", "mang no-ron": "home", "no ron": "home", "no-ron": "home", "neural network": "home", "khoang nao": "home", "do thi tri thuc": "home",
     "linh vat": "pet", "mascot": "pet", "con pet": "pet", "pet": "pet", "thu cung": "pet",
     "chia se": "share", "share": "share", "link chia se": "share", "duong link": "share",
     "shared links": "share", "quan ly chia se": "share",
@@ -90,7 +90,7 @@ _EXACT_PAGE = {"nhom": "teams"}
 # Nhóm trên thanh bên = RAIL_GROUPS trong dashboard/console.js (khoá `id`) và GROUPS trong
 # dashboard/ui-actions.js. Mở NHÓM khác mở TRANG: người dùng hay muốn bung phần đang gập để
 # nhìn xem trong đó có gì, chứ chưa chọn trang nào.
-GROUPS = ("bo_nao", "nang_luc", "viec", "ket_noi", "he_thong")
+GROUPS = ("viec", "bo_nao", "nang_luc", "ket_noi", "he_thong")
 
 GROUP_ALIASES = {
     # Nhóm "Trợ lý" đã bỏ ở 0.58.0 (gộp vào Bộ não); giữ bí danh cũ trỏ sang Bộ não để
@@ -101,7 +101,7 @@ GROUP_ALIASES = {
     # words open that group instead of failing.
     "code": "nang_luc", "lap trinh": "nang_luc",
     "nang luc": "nang_luc", "kha nang": "nang_luc", "capability": "nang_luc",
-    "viec": "viec", "cong viec": "viec", "task": "viec",
+    "viec": "viec", "cong viec": "viec", "lam viec": "viec", "work": "viec", "task": "viec",
     "ket noi": "ket_noi", "connect": "ket_noi", "ket noi va model": "ket_noi",
     "he thong": "he_thong", "system": "he_thong", "cai dat chung": "he_thong",
 }

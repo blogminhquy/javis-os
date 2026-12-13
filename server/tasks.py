@@ -2457,6 +2457,12 @@ Return ONLY one line of JSON, no markdown:
             # that froze every other request (a chat open, a page switch) whenever a worker held the lock.
             return await asyncio.to_thread(self.board_view, brain, history_limit=history, rev=rev)
 
+        @router.get("/kanban/waiting")
+        async def kanban_waiting(brain: str = Query("brain")):
+            # The number next to Tasks on the rail (2026-12-13): jobs that wait for the owner. One COUNT, no board, and
+            # `_root` instead of `_ensure`: asked once a minute from every open tab, it must import nothing.
+            return {"ok": True, "n": await asyncio.to_thread(self.store.count_waiting_owner, self._root(brain))}
+
         @router.post("/kanban/task/followup")
         async def kanban_followup(id: str = Form(...), text: str = Form(""), brain: str = Form("")):
             return await self.followup(id, text, brain=brain)

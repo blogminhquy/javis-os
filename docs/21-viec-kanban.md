@@ -30,7 +30,7 @@ Worker dùng chung **engine nền** với các tính năng chạy ngầm khác, 
 
 ## Mở ở đâu trong Javis
 
-Ở thanh điều hướng bên trái, mở nhóm **Việc** rồi bấm mục **Việc**. Tiêu đề trang là **Việc (Kanban)** với dòng phụ "AI tự đặc tả, điều phối và chạy task nền".
+Ở thanh điều hướng bên trái, mở nhóm **Làm việc** rồi bấm mục **Việc**. Tiêu đề trang là **Việc (Kanban)** với dòng phụ "AI tự đặc tả, điều phối và chạy task nền".
 
 Bảng gắn với **brain đang chọn** ở đầu dashboard. Đổi brain là đổi luôn bảng việc, mỗi brain một hàng đợi riêng.
 
@@ -241,6 +241,8 @@ Chuông **Thông báo** trên thanh trên chỉ nổi chấm đỏ (và chỉ đ
 Việc chạy xong vẫn nằm nguyên trong danh sách chuông để bạn mở ra xem lại, chỉ là nó không gọi bạn dậy: kết quả đã rơi thẳng vào đúng khung chat đã giao việc rồi. Đổi cách này vì chủ repo báo (01/09/2026) chuông kêu liên hồi giữa lúc đang trò chuyện.
 
 Đánh đổi cần biết: lúc bạn đi vắng, một việc chạy xong sẽ **không** có gì nhắc. Muốn xem thì mở chuông, hoặc mở lại cuộc trò chuyện đã giao việc.
+
+Từ 0.721.0, mục **Nhiệm vụ** trên thanh bên có thêm một con số: số việc đang chờ bạn (chờ duyệt kết quả, thiếu thông tin, thiếu quyền, chưa đạt nghiệm thu). Xử lý xong việc nào thì số giảm đi, hết việc chờ thì con số biến mất. Việc đang xếp hàng, đang chạy hay việc Javis tự lo được thì không tính.
 
 ## Thấy việc nền đang chạy ngay trong khung chat
 

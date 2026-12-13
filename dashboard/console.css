@@ -48,6 +48,10 @@ body.in-console .hud-actions { display: none; }
 /* Rail 2 tầng: tầng 1 = nhãn nhóm bấm gập/mở; tầng 2 = mục con xổ ra dưới. Nhóm .foot ghim đáy. */
 .rail-group { display: flex; flex-direction: column; }
 .rail-group.foot { margin-top: auto; }                /* đẩy Hệ thống xuống đáy rail */
+/* A long menu scrolls under System and never pushes it off a short screen (2026-12-13). The phone drawer scrolls whole. */
+@media (min-width: 861px) {
+  .rail-group.foot { position: sticky; bottom: -6px; z-index: 1; background: linear-gradient(var(--rail-bg), var(--rail-bg)), var(--bg); }
+}
 .rail-grp-lbl {                                        /* tầng 1: nút nhãn nhóm, bấm để gập/mở */
   display: flex; align-items: center; width: 100%;
   background: transparent; border: 0; cursor: pointer;
@@ -114,6 +118,13 @@ body.in-console .hud-actions { display: none; }
    the row, the same red as the unread dot on a chat in the history; on a folded group's header too. */
 .rail-dot { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--red); }
 .rail-grp-lbl .rail-dot { margin-right: 4px; }
+/* A number next to an entry (Tasks: jobs that wait for the owner, 2026-12-13). Solid accent, same pair as the main button. */
+.rail-count {
+  flex: none; margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-solid); color: var(--on-accent); font-size: 12px; font-weight: 700; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
 .rail-item:hover { color: var(--text); background: var(--surface-2); }
 .rail-item.active { color: var(--accent); background: var(--accent-wash-2); }
 .rail-item.active::before {
@@ -631,6 +642,7 @@ button.ord-mi:hover, button.ord-mi:focus-visible { background: var(--bg3); }
   .rail.collapsed .rail-item { justify-content: center; padding: 9px 0; gap: 0; }
   .rail.collapsed .rail-item .rail-lbl { display: none; }       /* giấu chữ, chỉ còn icon */
   .rail.collapsed .rail-item .rail-dot { position: absolute; top: 6px; right: 12px; margin: 0; } /* chấm nằm ở góc icon */
+  .rail.collapsed .rail-item .rail-count { position: absolute; top: 2px; right: 6px; margin: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10.5px; }
   .rail.collapsed .rail-brand-text { display: none; }           /* thu gọn: chỉ còn dấu ấn, chữ không vừa */
   .rail.collapsed .rf-meta { display: none; }                   /* giấu version/tác giả cho vừa bề ngang hẹp, chỉ còn nút */
   .rail.collapsed .rail-lang { display: none; }                 /* ô ngôn ngữ cũng không vừa bề ngang thu gọn */
@@ -1381,6 +1393,15 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
    đèn lộ vỏ rỗng thường trực trên thanh trạng thái (bug 0.9.195). */
 .engine-banner[hidden] { display: none; }
 @media (max-width: 700px) { .engine-banner { max-width: 70vw; font-size: 11.5px; } }
+/* A phone's header has room for one message. With a notice, a running job or an appointment on the status line, the
+   banner used to keep its whole sentence and squeeze that line into an empty 24px pill beside the bell (2026-12-13).
+   Now the banner steps back to its warning icon (still a press away from Models) and the line gets the width; alone,
+   the banner shows its sentence as before. */
+@media (max-width: 700px) {
+  .hud-center-title:has(.status-line > :not([hidden])) .engine-banner { flex: none; width: 34px; height: 30px; padding: 0;
+    justify-content: center; font-size: 0; gap: 0; }
+  .hud-center-title:has(.status-line > :not([hidden])) .engine-banner svg { flex: none; width: 16px; height: 16px; }
+}
 /* Khối D: khu "kết nối sẵn của CLI" gập mặc định + mobile 1 cột */
 .amb-details summary { cursor: pointer; list-style: none; }
 .amb-details summary::-webkit-details-marker { display: none; }
@@ -5356,3 +5377,102 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
 @media (max-width: 760px) { .tmm-row { grid-template-columns: 1fr; } .tmm-row .tm-acts { justify-content: flex-start; } }
 .ac-page { max-width: 1100px; }   /* room for the Members list */
 .tmm-pages .tmm-save { margin-left: 4px; }
+/* ===== Empty chat greeting (Chat page, 2026-12-13) =====
+   Owner: the redesign sample's new-chat screen reads well (the star, a greeting, the composer right under it, a mountain
+   scene at the foot) and the app should have it "light but as good-looking". So it is CSS only, nothing runs at start-up:
+   - #chatHello (built with the Chat page, console.js renderChat) shows only while #chatArea has no message, and the
+     composer rises under it. The first message makes #chatArea non-empty and every rule here stops matching, so the chat
+     is as before.
+   - The scene is one static SVG per theme (chat-scene-light.svg, chat-scene-dark.svg, about 10 KB, 3 KB gzipped, against
+     157 KB and a noise filter in the sample). A CSS background is fetched only when its rule matches, so a brain that
+     opens on an old chat never downloads it. The sun is a tiny inline SVG so it stays round while the scene stretches.
+   - Not on the Javis screen and not while a file is being edited beside the chat (.edit-on): no room there.
+   - A browser without :has() keeps the old layout whole, because every rule below sits behind it. */
+.chat-hello { display: none; }
+.chatpage-main:not(.edit-on):has(> .chatpage-slot > #chatArea:empty) { position: relative; }
+.chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { justify-content: center; padding-bottom: clamp(100px, 21vh, 290px); }
+.chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) > #chatArea { display: none; }
+.chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) > .hud-voice { max-width: 760px; }
+.chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) > .chat-hello { display: flex; flex-direction: column;
+  align-items: center; gap: 6px; text-align: center; margin-bottom: 14px; }
+/* The two pictures are painted under the greeting and the composer: they are positioned, so without these two rules they
+   would sit on top of ordinary content. */
+.chat-hello > * { position: relative; z-index: 1; }
+.chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) > :not(.chat-hello) { position: relative; z-index: 1; }
+.chat-hello img { width: 66px; height: 66px; margin-bottom: 8px; }
+.chat-hello b { font-size: clamp(27px, 2.7vw, 36px); font-weight: 600; letter-spacing: -.02em; line-height: 1.2; color: var(--text); }
+.chat-hello span { font-size: 17px; color: var(--text2); }
+/* The pictures are variables, so the other empty screens (block below) reuse them without a second copy of the sun.
+   A picture named by a variable is fetched only where a rule that matches something paints it. */
+:root { --scene-hills: url(/static/chat-scene-dark.svg?v=1); --scene-stars: url(/static/chat-stars.svg?v=1);
+  --scene-sun: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3CradialGradient id='b'%3E%3Cstop offset='.42' stop-color='%23fab476' stop-opacity='.36'/%3E%3Cstop offset='1' stop-color='%23fab476' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='50' fill='url(%23b)'/%3E%3Ccircle cx='50' cy='50' r='21' fill='%23ffe7b0'/%3E%3C/svg%3E"); }
+:root[data-theme="light"] { --scene-hills: url(/static/chat-scene-light.svg?v=1); --scene-stars: none;
+  --scene-sun: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='a' x2='0' y2='1'%3E%3Cstop stop-color='%23ffad5e'/%3E%3Cstop offset='1' stop-color='%23ffdf86'/%3E%3C/linearGradient%3E%3CradialGradient id='b'%3E%3Cstop offset='.42' stop-color='%23ffce83' stop-opacity='.42'/%3E%3Cstop offset='1' stop-color='%23ffce83' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='50' fill='url(%23b)'/%3E%3Ccircle cx='50' cy='50' r='21' fill='url(%23a)'/%3E%3C/svg%3E"); }
+.chat-hello::after { content: ""; position: absolute; inset: auto 0 0; height: 40%; pointer-events: none;
+  background: var(--scene-hills) 0 100% / 100% 100% no-repeat, var(--scene-sun) right 11% top -8% / auto 84% no-repeat,
+    linear-gradient(transparent, var(--scene-glow) 74%);
+  -webkit-mask-image: linear-gradient(transparent, #000 13%); mask-image: linear-gradient(transparent, #000 13%); }
+/* Night sky (dark theme only; owner, 2026-12-13: the stars should show more): a 2 KB file of dots over the whole page
+   above the hills, behind everything. Its own layer, so the dots stay round while the hills stretch. */
+.chat-hello::before { content: ""; position: absolute; inset: 0 0 24%; pointer-events: none;
+  background: url(/static/chat-stars.svg?v=1) 50% 50% / cover no-repeat;
+  -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent); mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent); }
+:root[data-theme="light"] .chat-hello::before { display: none; }
+@media (max-width: 860px) {
+  .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { padding-bottom: clamp(110px, 28vh, 260px); }
+  .chat-hello img { width: 58px; height: 58px; }
+  /* A narrow screen shows the right two thirds of the scene, as the sample does, so the sun and both forests stay in. */
+  .chat-hello::after { height: 31%; background-size: 149% 100%, auto 78%, auto; background-position: 65% 100%, right -14% top -6%, 0 0; }
+  /* Keyboard up: the room is for typing. The scene and the star go, the composer sits on the keyboard as it always did. */
+  body.kb-open .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { padding-bottom: 0; justify-content: flex-start; }
+  body.kb-open .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) > .chat-hello { margin-top: auto; margin-bottom: auto; }
+  body.kb-open .chat-hello::before, body.kb-open .chat-hello::after, body.kb-open .chat-hello img { display: none; }
+}
+/* A short window (a phone on its side, a small laptop pane): the greeting keeps its two lines, the picture goes. */
+@media (max-height: 560px) {
+  .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { padding-bottom: 0; }
+  .chat-hello::before, .chat-hello::after, .chat-hello img { display: none; }
+}
+
+/* ===== The same scene behind the other empty starting screens (2026-12-13) =====
+   Owner: every empty starting screen gets the backdrop, not only a new chat. Where:
+   - Partners: the chat with a partner or a workflow before its first message;
+   - Team: no team yet, no team picked, or a team chat with no message;
+   - Chatbot: no conversation open.
+   Not the Javis screen: the neural network stays as it is (owner, same day).
+   A backdrop only: nothing moves, the composer stays where it was. It is painted as plain background layers of the pane
+   (none of them had a background picture), so no element is added, repositioned or restacked and no menu of the
+   composer can end up under it. Where a composer sits at the bottom, the dark front ridge is cropped away and the
+   hills fade into the page colour, so the model row under the composer stays readable.
+   `.ht-wrap` in front of the Chatbot selector outweighs inbox-v5.css, which clears that pane's background.
+   Layers, top first: fade to the page, hills, sun or moon, haze, stars (dark theme only: --scene-stars). */
+.ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
+.tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat) {
+  background: linear-gradient(transparent 40%, var(--bg) 82%) 0 100% / 100% 40% no-repeat,
+    var(--scene-hills) 65% 115% / max(100%, 1100px) 46% no-repeat,
+    var(--scene-sun) right 11% top 81% / auto 22% no-repeat,
+    linear-gradient(transparent, var(--scene-glow) 62%, transparent) 0 100% / 100% 44% no-repeat,
+    var(--scene-stars) 50% 30% / 100% 52% no-repeat; }
+.tm-page:has(> .tm-list .tm-guide) > .tm-chat:not(.edit-on),
+.ht-wrap .ht-thread:has(> .ht-thread-empty) {
+  background: var(--scene-hills) 65% 100% / max(100%, 1100px) 38% no-repeat,
+    var(--scene-sun) right 11% top 82% / auto 26% no-repeat,
+    linear-gradient(transparent, var(--scene-glow) 74%) 0 100% / 100% 40% no-repeat,
+    var(--scene-stars) 50% 20% / 100% 60% no-repeat; }
+/* Typing on a phone, or a short window: the room is for the work, the picture goes. Same selectors as above (with the
+   body class in front, or later in the file), so these win. */
+@media (max-width: 860px) {
+  /* A phone's composer is taller (two rows and the model row), so the hills sit higher and fade sooner. */
+  .ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
+  .tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat) {
+    background-size: 100% 52%, max(100%, 1100px) 36%, auto 20%, 100% 56%, 100% 52%;
+    background-position: 0 100%, 65% 78%, right 8% top 67%, 0 100%, 50% 30%; }
+  body.kb-open .ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
+  body.kb-open .tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat) { background: none; }
+}
+@media (max-height: 560px) {
+  .ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
+  .tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat),
+  .tm-page:has(> .tm-list .tm-guide) > .tm-chat:not(.edit-on),
+  .ht-wrap .ht-thread:has(> .ht-thread-empty) { background: none; }
+}

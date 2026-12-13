@@ -22,7 +22,7 @@ Pasang Javis seperti aplikasi biasa: unduh satu file, buka, lalu Anda punya ikon
 
 Mengklik ikon membuka Javis di jendelanya sendiri (tanpa bilah alamat), Javis berjalan bersama komputer, dan tombol **Update** di aplikasi berfungsi seperti biasa. Data Anda ada di folder `JavisOS` dalam folder pengguna; mencopot aplikasi tetap menyimpan folder itu.
 
-**Windows: pasang tanpa layar peringatan (disarankan).** Penginstal Windows belum ditandatangani kode, jadi unduhan lewat browser diblokir pada kali pertama. Tempel satu baris saja dan Anda mendapat penginstal yang sama dengan logo Javis, tanpa diblokir: tekan Start, ketik `PowerShell`, buka, tempel baris ini lalu tekan Enter:
+**Windows: pasang tanpa layar peringatan (disarankan).** Penginstal Windows sudah ditandatangani kode (penerbit: SignPath Foundation), tetapi file yang baru dirilis masih jarang diunduh, jadi unduhan lewat browser masih bisa diblokir pada kali pertama. Tempel satu baris saja dan Anda mendapat penginstal yang sama dengan logo Javis, tanpa diblokir: tekan Start, ketik `PowerShell`, buka, tempel baris ini lalu tekan Enter:
 ```
 irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
 ```

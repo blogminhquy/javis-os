@@ -26,6 +26,7 @@
   --text: #f3f3fb;
   --text2: #c0c0da;
   --text3: #9a9ab6;
+  --scene-glow: #503752;   /* the haze under the empty-chat scene (console.css), one per theme */
   --green: #34d36b;
   --red: #f4565a;
   --yellow: #f0c020;
@@ -98,9 +99,6 @@
   --btn-fill: rgba(255, 255, 255, 0.07);
   --btn-fill-hover: rgba(255, 255, 255, 0.12);
   --ctl-h: 40px;
-  /* Violet solid button (.s-btn). White on #7c3aed is 5.7:1; the old dark text on #8b5cf6 was 4.3:1. */
-  --accent2-solid: #7c3aed;
-  --on-accent2: #ffffff;
   /* Text and wash for destructive buttons. Many rules already read var(--danger-ink, #b3261e), whose
      fallback is 2.4:1 on the dark theme; declaring the token makes them readable there. */
   --danger-ink: #ff8a8a;
@@ -157,6 +155,7 @@
   --text: #1c1a24;
   --text2: #55505f;
   --text3: #6e6878;
+  --scene-glow: #ffe3bf;
   --green: #15803d;
   --red: #d11f1f;
   --yellow: #96590a;
@@ -2464,7 +2463,11 @@ textarea.sug-ghosted::placeholder { color: transparent; }
 .pb-actions { display: flex; gap: 8px; }
 /* Primary and secondary button pair. Both carry a 1px border (transparent on the solid one) and the same
    line-height, so a .s-btn and a .s-btn-ghost side by side are the same height. */
-.s-btn { background: var(--accent2-solid); color: var(--on-accent2); border: 1px solid transparent; padding: 7px 16px; border-radius: 8px; font-size: 16px; font-weight: 600; line-height: 1.25; cursor: pointer; }
+/* The app's main button is the brand's solid orange (2026-12-13, owner). It was violet, so the one button that says
+   "do this" disagreed with every other main button (the bell's Open, a task's Run, the composer). --accent-solid with
+   --on-accent passes AA in both themes: white on #c2410c is 5.2:1 (light), dark text on #ff7a3c (dark). Violet stays
+   what it already means elsewhere: AI in the inbox (--ib-ai) and news from Javis (--accent2). */
+.s-btn { background: var(--accent-solid); color: var(--on-accent); border: 1px solid transparent; padding: 7px 16px; border-radius: 8px; font-size: 16px; font-weight: 600; line-height: 1.25; cursor: pointer; }
 .s-btn:hover { opacity: 0.88; }
 .s-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Orange solid variants take the dark-on-orange ink: white on the dark theme's orange is only 2.6:1. */

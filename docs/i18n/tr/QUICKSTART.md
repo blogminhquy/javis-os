@@ -20,7 +20,7 @@ Javis'i diğer uygulamalar gibi kurun: tek bir dosya indirin, açın ve her gün
 
 Simgeye tıklamak Javis'i kendi penceresinde açar (adres çubuğu yok), Javis bilgisayarla birlikte başlar ve uygulama içindeki **Güncelle** düğmesi her zamanki gibi çalışır. Verileriniz kullanıcı klasörünüzdeki `JavisOS` klasöründe durur; uygulamayı kaldırmak bu klasörü silmez.
 
-**Windows: uyarı ekranı olmadan kurun (önerilir).** Windows yükleyicisi henüz kod imzalı değil, bu yüzden tarayıcıdan indirme ilk seferde engellenir. Bunun yerine tek bir satır yapıştırın, aynı yükleyiciyi Javis logosuyla ve engelsiz alırsınız: Başlat'a basın, `PowerShell` yazın, açın, bu satırı yapıştırın ve Enter'a basın:
+**Windows: uyarı ekranı olmadan kurun (önerilir).** Windows yükleyicisi kod imzalı (yayıncı: SignPath Foundation), ancak yeni yayımlanan dosya henüz az indirildi, bu yüzden tarayıcıdan indirme ilk seferde yine de engellenebilir. Bunun yerine tek bir satır yapıştırın, aynı yükleyiciyi Javis logosuyla ve engelsiz alırsınız: Başlat'a basın, `PowerShell` yazın, açın, bu satırı yapıştırın ve Enter'a basın:
 ```
 irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
 ```

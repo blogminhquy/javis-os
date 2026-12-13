@@ -45,7 +45,7 @@ Second Brain không nằm gọn trong một trang riêng mà rải ở vài ch�
 2. **Khung chat** (màn **Javis** hoặc trang **Trò chuyện**, nhóm **Trợ lý**): nơi thả file để INGEST và ra lệnh "nhớ điều này".
 3. **Trang Tự học** (nhóm **Bộ não**): số ký ức đã học, nút học ngay, Curator dọn dẹp, và khối đồng bộ brain lên GitHub. Xem [Tự học](22-tu-hoc.md).
 4. **Trang Tệp tin** (nhóm **Bộ não**): duyệt, sửa, tải lên/tải về mọi file trong brain. Xem [Quản lý tệp tin](05-quan-ly-tep-tin.md).
-5. **Trang Việc định kỳ** (nhóm **Việc**): đặt việc lặp để Javis tự tiêu hoá nguồn theo lịch. Xem [Việc định kỳ & Nhắc hẹn](08-viec-dinh-ky.md).
+5. **Trang Việc định kỳ** (nhóm **Làm việc**): đặt việc lặp để Javis tự tiêu hoá nguồn theo lịch. Xem [Việc định kỳ & Nhắc hẹn](08-viec-dinh-ky.md).
 6. **Trang Cài đặt** (nhóm **Hệ thống**): nhóm **Giao diện & Brain**, mục **Cấu trúc brain**, để chuẩn hoá thư mục.
 
 ## Đa-brain: nhiều bộ não trong một Javis
@@ -211,7 +211,7 @@ Nhớ luật vùng cache ở trên: ảnh gốc trong `attachments/` sẽ hết 
 
 Nếu bạn dồn nhiều nguồn chưa xử lý, có thể giao cho Javis một **việc lặp** chạy nền:
 
-1. Vào **Việc định kỳ** (nhóm **Việc** trên rail).
+1. Vào **Việc định kỳ** (nhóm **Làm việc** trên rail).
 2. Bấm **+ Thêm việc**.
 3. Ở **Loại việc**, giữ **🔁 Việc lặp**.
 4. Đặt **Tên** (ví dụ "Tiêu hoá nguồn mới").

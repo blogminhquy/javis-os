@@ -8,6 +8,30 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.721.0] - 2026-12-13
+### Added
+- The "Tasks" entry in the menu now carries a number: how many jobs are waiting for you (a result to review, missing information, a missing permission, a failed acceptance). It goes down as you handle them and disappears when nothing is waiting. With the "Work" group folded, its name shows a dot so you still know something is waiting.
+### Improved
+- In Vietnamese the "Neural network" entry of the menu has a shorter name. The English name is unchanged.
+
+## [0.720.0] - 2026-12-13
+### Improved
+- The left menu gathers the pages used every day into one "Work" group at the top: Tasks, Partners, Teams, Chatbot. "Work" and "Brain" are open from the start, with no group to open first.
+- Each group folds on its own, so opening one no longer closes another. A group you fold or open by hand stays that way the next time.
+- "Share links" moved to the "Brain" group and "Integrations" (webhooks) to "Connections". The "System" group stays at the bottom of the menu, and stays on screen there even on a short computer screen.
+
+## [0.719.0] - 2026-12-13
+### Added
+- **The Chat page greets you on a new conversation.** While there is no message yet, the Javis star, a greeting and the composer right under them sit in the middle of the screen, with a mountain scene at sunset along the foot. The dark theme shows a night scene with a moon and a starry sky. Send the first message and the chat is as it was. The Javis screen with the neural network is unchanged.
+- **The greeting is light and does not slow the app's start.** The background is three small drawings (about 10 KB for each mountain scene, 2 KB for the night sky), fetched only when the greeting really shows, and no code was added to start-up. When the phone keyboard comes up, the pictures step aside to leave room for typing.
+
+## [0.718.1] - 2026-12-13
+### Improved
+- **The app's main button is now one solid orange everywhere.** Many main buttons (such as Add channel and Send in the inbox) were violet while others were orange, so "the thing to press" came in two colours. They all use the brand orange now, with text that stays clear in the light and the dark theme. Violet keeps only its other meanings: AI in the inbox and news from Javis.
+- **Chatbot page on a phone: the tab in use shows its name.** The four tabs used to be four bare icons, so it was hard to tell where you were. The tab in use now shows its name (Conversations, Bot, Channels, Stats); the other three stay compact icons.
+### Fixed
+- **The phone header no longer shows a squeezed empty pill beside the bell.** With no AI model connected and a notice or a running job on the status line, the red banner took all the room and the status line was crushed. The banner now steps back to its warning icon (a press still opens Models) and the status line gets the room.
+
 ## [0.718.0] - 2026-12-13
 ### Added
 - **Pick a text size for the whole app: Small, Medium, Large, Extra large.** It is in Settings, at the top of the General tab. Every screen follows a press at once, with no reload, and each device remembers its own choice, so a phone and a tablet can differ. Text, buttons and spacing grow together, so no screen scrolls sideways. On a narrow phone Extra large stops at a safe size so nothing is cut off.

@@ -113,8 +113,8 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Màu chỉ lấy từ biến của `dashboard/style.css`,** không viết mã màu trần (`tests/python/test_theme_tokens.py`). Màu
   chính:
   - cam nhấn `--accent`: #e85d1f khi sáng, #ff7a3c khi tối;
-  - nền cam đặc dưới chữ trắng `--accent-solid`: #c2410c khi sáng;
-  - tím phụ `--accent2`.
+  - nền cam đặc dưới chữ trắng `--accent-solid`: #c2410c khi sáng. Đây là màu của nút chính toàn app (`.s-btn`, 13/12);
+  - tím phụ `--accent2`: không dùng cho nút chính, chỉ mang nghĩa AI trong hòm thư và tin từ Javis.
 - **Nút phải thấy rõ:** có viền, đạt chuẩn tương phản AA, không mờ (25/10). Nút đứng cạnh ô nhập cao bằng
   ô đó (`--ctl-h`).
 - **Màu theo trạng thái:**
@@ -248,7 +248,7 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Tên gọi đã chốt:**
   - Cộng sự (không gọi trợ lý);
   - trong team: **Trưởng nhóm** là bạn, người tạo team; **Phó nhóm** là cộng sự dẫn team (không gọi "điều phối", 17/11);
-  - Mạng nơ-ron (không gọi đồ thị);
+  - Nơ-ron (không gọi đồ thị; trước 13/12 là "Mạng nơ-ron");
   - Node, Link;
   - Tags;
   - "Của Javis" và "Của tôi";

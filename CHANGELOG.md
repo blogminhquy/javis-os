@@ -6,6 +6,30 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.721.0] - 2026-12-13
+### Thêm mới
+- Mục "Nhiệm vụ" trên menu có thêm con số: số việc đang chờ bạn (chờ duyệt kết quả, thiếu thông tin, thiếu quyền, chưa đạt nghiệm thu). Xử lý xong thì số giảm, hết việc chờ thì con số biến mất. Khi gập nhóm "Làm việc" lại, tên nhóm hiện một chấm để bạn vẫn biết có việc chờ.
+### Cải thiện
+- Mục "Mạng nơ-ron" trên menu đổi tên thành "Nơ-ron" cho gọn. Nói "mở nơ-ron" vẫn mở đúng trang.
+
+## [0.720.0] - 2026-12-13
+### Cải thiện
+- Menu bên trái gom các trang dùng hằng ngày vào một nhóm "Làm việc" đặt ngay trên cùng: Nhiệm vụ, Cộng sự, Team, Chatbot. Nhóm "Làm việc" và "Bộ não" mở sẵn, không phải bấm mở nhóm mỗi lần.
+- Mỗi nhóm gập mở riêng, mở nhóm này không còn đóng nhóm kia. Nhóm nào bạn tự gập hay mở thì lần sau vào vẫn giữ nguyên.
+- "Link chia sẻ" chuyển về nhóm "Bộ não", "Tích hợp" (webhook) chuyển về nhóm "Kết nối". Nhóm "Hệ thống" vẫn nằm ở đáy menu, và luôn hiện ở đó kể cả khi màn hình máy tính thấp.
+
+## [0.719.0] - 2026-12-13
+### Thêm mới
+- **Trang Trò chuyện có màn chào khi mở hội thoại mới.** Lúc chưa có tin nhắn nào, giữa màn hình là ngôi sao Javis, lời chào và ô nhập nằm ngay bên dưới, phía chân màn là cảnh núi lúc hoàng hôn. Ở giao diện tối là cảnh đêm có trăng và trời sao. Gửi tin đầu tiên là khung chat trở lại như cũ. Màn chính có mạng nơ-ron giữ nguyên, không đổi gì.
+- **Màn chào nhẹ, không làm app mở chậm hơn.** Ảnh nền là ba hình vẽ nhỏ (khoảng 10 KB mỗi cảnh núi, 2 KB trời sao), chỉ tải khi màn chào thật sự hiện ra, và không thêm đoạn mã nào chạy lúc mở app. Khi bàn phím điện thoại bật lên thì ảnh nền tự ẩn để nhường chỗ gõ.
+
+## [0.718.1] - 2026-12-13
+### Cải thiện
+- **Nút chính của cả app giờ cùng một màu cam đậm.** Trước đây nhiều nút chính (như Thêm kênh, Gửi trong hòm thư) màu tím, trong khi các nút chính khác màu cam, nên cùng là "việc cần bấm" mà hai màu. Giờ tất cả về cam thương hiệu, chữ vẫn rõ ở cả giao diện sáng lẫn tối. Màu tím chỉ còn mang nghĩa AI trong hòm thư và tin từ Javis.
+- **Trang Chatbot trên điện thoại: tab đang mở hiện thêm tên.** Trước đây bốn tab chỉ là bốn biểu tượng nên khó biết mình đang ở đâu. Giờ tab đang mở hiện cả tên (Hội thoại, Bot, Kênh, Thống kê), ba tab còn lại vẫn gọn là biểu tượng.
+### Sửa lỗi
+- **Thanh trên cùng trên điện thoại không còn ô bị bóp méo cạnh chuông.** Khi chưa kết nối Model AI mà lại có thông báo hay việc đang chạy, dải báo đỏ chiếm hết chỗ và dòng trạng thái bị ép thành một ô trống. Giờ dải báo tự thu về biểu tượng cảnh báo (bấm vào vẫn tới trang Models) để nhường chỗ cho dòng trạng thái.
+
 ## [0.718.0] - 2026-12-13
 ### Thêm mới
 - **Chọn cỡ chữ cho cả app: Nhỏ, Vừa, Lớn, Rất lớn.** Vào Cài đặt, ngay đầu tab Chung. Bấm một mức là mọi màn đổi theo liền, không phải tải lại, và máy nào nhớ riêng máy đó nên điện thoại với máy tính bảng chọn khác nhau được. Chữ, nút và khoảng cách cùng lớn lên đều nhau nên không màn nào bị tràn ngang. Trên điện thoại màn hẹp, mức Rất lớn tự dừng ở mức an toàn để chữ không bị cắt.

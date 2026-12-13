@@ -22,7 +22,7 @@
 
 点击图标后 Javis 会以独立窗口打开（没有地址栏），Javis 随电脑启动，应用内的 **Update** 按钮照常可用。数据保存在用户文件夹下的 `JavisOS` 文件夹中；卸载应用不会删除该文件夹。
 
-**Windows：不出现警告界面的安装方式（推荐）。** Windows 安装程序暂未进行代码签名，所以用浏览器下载时第一次会被拦截。改为粘贴一行命令，就能得到同一个带 Javis 标志的安装程序，不会被拦截：点击开始，输入 `PowerShell` 并打开，粘贴下面这一行并按回车：
+**Windows：不出现警告界面的安装方式（推荐）。** Windows 安装程序已进行代码签名（发布者：SignPath Foundation），但新发布的文件下载记录还少，所以用浏览器下载时第一次仍可能被拦截。改为粘贴一行命令，就能得到同一个带 Javis 标志的安装程序，不会被拦截：点击开始，输入 `PowerShell` 并打开，粘贴下面这一行并按回车：
 ```
 irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
 ```
