@@ -21,6 +21,9 @@ class PrivateStateTests(unittest.TestCase):
     def test_account_files(self):
         old_mask = os.umask(0o022)
         self.addCleanup(os.umask, old_mask)
+        import memory_control
+        memory_control.write_profile("Private profile")
+        self.assertEqual(memory_control.read_profile(), "Private profile")
         cfg.write_settings(cfg.read_settings())
         cfg.update_settings({"workspace_name": "Private"})
         cfg.new_session(ip="192.0.2.1", ua="Test")
@@ -29,7 +32,7 @@ class PrivateStateTests(unittest.TestCase):
         security_log.note_login_network("192.0.2.1")
         security_log.record("login_ok")
         cfg.note_token_failure("192.0.2.1")
-        for path in (cfg.SETTINGS_PATH, cfg._bak_path(), cfg._stamp_path(), cfg._SESS_PATH,
+        for path in (memory_control._profile_path(), cfg.SETTINGS_PATH, cfg._bak_path(), cfg._stamp_path(), cfg._SESS_PATH,
                      cfg._SESS_META_PATH, cfg._TOKENS_PATH, secrets_store._KEY_PATH, cfg._AUTH_AUDIT,
                      security_log._log_path(), security_log._networks_path()):
             with self.subTest(name=path.name):

@@ -12,8 +12,14 @@
 @media(min-width:201px) and (max-width:350px){
 .summit{transform:translate(-64px,19px)}
 }
-@media(max-width:200px){
-.nation{transform-origin:392px 336px;transform:scale(1.18)}
+/* Only the single-column header uses the shallow sunrise crop. */
+.sunrise{display:none}
+@media(max-width:240px){
+.sunrise{display:inline}
+#bay > :not(.summit),#bank{display:none}
+.summit{transform:translate(3px,-2px)}
+.nation{transform:scale(.96)}
+.float{translate:0 4px}
 }
 @media(prefers-reduced-motion:reduce){.silk,.gold{animation:none}}
 .float{animation:bob 5s ease-in-out infinite;filter:drop-shadow(0 12px 11px #bc4b1433)}
@@ -83,6 +89,12 @@
 <circle cx="239" cy="400" r="89" fill="url(#sun)"/>
 <circle cx="239" cy="400" r="112" fill="none" stroke="#fff9d8" stroke-width="1" opacity=".72"/>
 <g fill="#8b4026"><use href="#bird" transform="translate(58 255) rotate(-8) scale(.83)"/><use href="#bird" transform="translate(88 270) scale(.53)"/><use href="#bird" transform="translate(360 307) scale(.59)"/></g>
+<g class="sunrise">
+<path fill="#ffc486" d="M0 309L53 342 71 340 116 371 155 365 202 399 270 416 338 371 355 376 434 328 480 313 V510H0Z"/>
+<path fill="#ffae70" d="M0 327Q52 330 104 379L140 385 187 414 249 441 334 407 380 374 421 378 480 324V501H0Z"/>
+<path fill="#ff9c5d" d="M0 351L50 374 83 378 107 395 147 404 207 436 247 455 295 440 324 417 395 404 448 358 480 362V512H0Z"/>
+<path fill="#ffb875" d="M0 393Q110 417 216 460Q270 469 323 437Q367 424 480 403V500H0Z"/>
+</g>
 <g id="bay">
 <!-- Limestone towers in the morning haze -->
 <path fill="url(#mist)" d="M-5 306L45 336Q53 332 55 345L75 353 81 367 105 385 124 375 138 381 143 396 157 398 162 429 170 428 174 430 181 437 184 451 192 458 194 466H-5ZM251 466L260 454 270 448 289 437 292 427 296 424 303 413 305 396 316 380 325 380 328 366 343 366 350 378 371 370 377 358 383 359 389 345 404 344 406 351 432 364 461 313 482 307V468Z"/>
@@ -158,8 +170,14 @@ https://creativecommons.org/licenses/by-sa/3.0/ -->
 @media(min-width:201px) and (max-width:350px){
 .summit{transform:translate(-64px,19px)}
 }
-@media(max-width:200px){
-.nation{transform-origin:392px 336px;transform:scale(1.18)}
+/* Only the single-column header uses the shallow sunrise crop. */
+.sunrise{display:none}
+@media(max-width:240px){
+.sunrise{display:inline}
+#bay > :not(.summit),#bank{display:none}
+.summit{transform:translate(3px,-2px)}
+.nation{transform:scale(.96)}
+.float{translate:0 4px}
 }
 @media(prefers-reduced-motion:reduce){.silk,.gold{animation:none}}
 .float{animation:bob 5s ease-in-out infinite;filter:drop-shadow(0 12px 11px #bc4b1433)}
@@ -219,6 +237,10 @@ https://creativecommons.org/licenses/by-sa/3.0/ -->
 </g>
 <use href="#junk" transform="translate(316 548) scale(-.34 .34)"/>
 <use href="#junk" transform="translate(155 593) scale(.9)"/>
+</g>
+<g class="sunrise">
+  <path fill="#ffb36e" opacity=".55" d="M328 374L380 350 387 341 397 334 412 339 445 325 480 316V485H328Z"/>
+  <path fill="#ff9c5d" d="M310 428L403 385 422 366 443 362 480 324V500H310Z"/>
 </g>
 <g id="bank">
 <path d="M0 550L29 567 38 584 62 596 76 611 133 628 159 660H0ZM480 544L451 559 439 578 423 582 415 595 374 607 343 620 309 651 287 660H480Z" fill="#a85237"/>

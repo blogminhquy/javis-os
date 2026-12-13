@@ -155,6 +155,9 @@ check("the cut is a real wait_for, not httpx's timeout", "asyncio.wait_for(sub.g
 
 # ---- 6. behind a reverse proxy ---------------------------------------------------------------------------------------------
 proxy = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "javis.example.com"}
+check("forwarded batch reads require a session",
+      client.post("/batch", json={"paths": ["/settings"]}, headers=proxy).status_code == 401)
+client.cookies.set("javis_session", cfgmod.new_session())
 direct = client.get("/messenger/setup?brain=brain", headers=proxy).json()
 r = client.post("/batch", json={"paths": ["/messenger/setup?brain=brain", "/threads/setup?brain=brain"]}, headers=proxy)
 got = events(r.text)

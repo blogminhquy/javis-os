@@ -42,12 +42,12 @@ for peer, headers in [(client, {}), (local, proxy), (local, {"X-Forwarded-Proto"
     status = peer.get("/auth/status", headers=headers).json()
     check("remote always requires sign-in", status["activation_required"] and not status["authed"])
     check("remote HTTP closed", peer.get("/settings", headers=headers).status_code == 401)
-    try:
-        with peer.websocket_connect("/ws", headers=headers) as ws:
-            ws.receive_json()
-            check("remote socket closed", False)
-    except WebSocketDisconnect:
-        check("remote socket closed", True)
+    for socket in ("/ws", "/ws/graph", "/ws/terminal", "/ws/browser", "/ws/voice-live"):
+        try:
+            with peer.websocket_connect(socket, headers=headers):
+                check("remote socket refused " + socket, False)
+        except WebSocketDisconnect as exc:
+            check("remote socket refused " + socket, exc.code == 1008)
     check("remote setup requires proof even on a local bind", peer.post(route, data=form, headers=headers).status_code == 403)
 os.environ["JAVIS_REQUIRE_LOGIN"] = "1"
 

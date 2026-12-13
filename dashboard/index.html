@@ -846,7 +846,7 @@
     <main>
       <div class="wizard">
         <aside aria-hidden="true">
-          <img class="scene" fetchpriority="high" data-src="/static/setup-bay.svg?v=1" alt="">
+          <img class="scene" fetchpriority="high" data-src="/static/setup-bay.svg?v=2" alt="">
           <h2 id="wzGreeting"></h2>
         </aside>
         <div class="content">
@@ -864,7 +864,7 @@
               <div class="field" id="wzTokenWrap" hidden>
                 <div class="row"><label for="wzToken"><span data-i18n="setup.activation">Mã kích hoạt</span></label>
                 <button type="button" class="link" id="wzGetCode"><span data-i18n="setup.get_code">Lấy mã ở đâu?</span></button></div>
-                <input id="wzToken" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="11" placeholder="000 000 000">
+                <input id="wzToken" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="11" data-i18n-ph="setup.activation_ph" placeholder="Nhập mã gồm 9 chữ số">
               </div>
               <div class="field"><label for="wzUser"><span data-i18n="setup.user">Tên đăng nhập</span></label>
                 <div class="input"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4.5 21v-1.5A5.5 5.5 0 0 1 10 14h4a5.5 5.5 0 0 1 5.5 5.5V21"/></svg><input id="wzUser" value="admin" maxlength="48" autocapitalize="none" spellcheck="false" autocomplete="username"></div>
@@ -895,7 +895,7 @@
             <div class="field"><label for="wzNick"><span data-i18n="setup.nick">Javis nên gọi bạn là gì?</span></label><input id="wzNick" maxlength="32" autocomplete="nickname" data-i18n-ph="setup.example"></div>
             <div class="field"><label for="wzAssistant"><span data-i18n="setup.assistant">Tên trợ lý</span></label><input id="wzAssistant" value="Javis" maxlength="32" autocomplete="off"></div>
             <div class="double">
-              <div class="field"><label for="wzLang"><span data-i18n="setup.lang">Ngôn ngữ</span></label><div class="select"><select id="wzLang"><option value="vi" data-i18n="setup.vietnamese">Tiếng Việt</option><option value="en">English</option></select><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 9l6 6 6-6"/></svg></div></div>
+              <div class="field"><label for="wzLang"><span data-i18n="setup.lang">Ngôn ngữ</span></label><div class="select"><select id="wzLang"><option value="vi" data-i18n="setup.vietnamese">Tiếng Việt</option><option value="en" data-i18n="setup.english">English</option></select><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 9l6 6 6-6"/></svg></div></div>
               <div class="field"><label for="wzTz"><span data-i18n="setup.tz">Múi giờ</span></label><div class="select"><select id="wzTz"></select><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 9l6 6 6-6"/></svg></div><small id="wzTzNow"></small></div>
             </div>
             <div class="actions"><button class="skip" id="wzSkipProfile"><span data-i18n="setup.skip">Bỏ qua</span></button><button class="primary" id="wzProfile"><span data-i18n="setup.next">Tiếp tục</span><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div>
@@ -1088,6 +1088,10 @@
   <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
        Nhóm nào trang nào cần: console.js renderPage. Trang rảnh thì nạp nốt ở nền theo đúng thứ tự dưới đây. -->
   <script id="javis-lazy" type="application/json">{
+ "setup": [
+  "/static/setup.css?v=2",
+  "/static/setup.js?v=2"
+ ],
  "bellpanel": [
   "/static/bell-panel.js?v=3"
  ],
@@ -1271,9 +1275,7 @@
   <script src="/static/screen-awake.js?v=1"></script>
   <script src="/static/incoming-call.js?v=1"></script>
   <script src="/static/call-bar.js?v=1"></script>
-  <link rel="stylesheet" href="/static/setup.css?v=1">
-  <script src="/static/setup.js?v=1"></script>
-  <script src="/static/app.js?v=168"></script>
+  <script src="/static/app.js?v=167"></script>
   <!-- Pinned answers bar above the main chat, Partners and Chat (chat-pins.js, 2026-11-24). After app.js: it reads
        window.JavisChatPinHost. -->
   <script src="/static/chat-pins.js?v=1"></script>

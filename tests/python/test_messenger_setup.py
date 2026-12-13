@@ -233,6 +233,8 @@ messenger_setup.connect = fake_connect
 # Behind the HTTPS tunnel the server sees localhost plus the forwarded headers set by the proxy.
 client = TestClient(main.app, base_url="http://localhost",
                     headers={"x-forwarded-proto": "https", "x-forwarded-host": "javis.example.com"})
+check("a forwarded setup request requires a session", client.get("/messenger/setup").status_code == 401)
+client.cookies.set("javis_session", main.cfgmod.new_session())
 body = {"page_id": PAGE, "app_id": APP, "app_secret": SECRET, "token": USER_SHORT, "label": ""}
 r = client.post("/messenger/connect", json=body)
 d = r.json()

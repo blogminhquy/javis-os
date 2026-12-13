@@ -46,7 +46,7 @@ Chọn cách xưng hô, tên trợ lý, ngôn ngữ giao diện và múi giờ. 
 
 ### Bước 3. Kết nối AI
 
-Chọn ChatGPT hoặc Claude để đăng nhập, OpenRouter để lưu khóa API hoặc Ollama để chọn một mô hình có sẵn trên máy chạy Javis. Bạn có thể **Bỏ qua** và kết nối sau trong **Models**.
+Chọn ChatGPT hoặc Claude để đăng nhập, OpenRouter để lưu khóa API hoặc Ollama để chọn một mô hình có sẵn trên máy chạy Javis. Chọn cái nào cũng ra một Javis đủ chức năng. Bạn có thể **Bỏ qua** và kết nối sau trong **Models**.
 
 ### Bước 4. Hoàn tất
 

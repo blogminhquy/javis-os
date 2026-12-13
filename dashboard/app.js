@@ -5493,6 +5493,13 @@ async function _fetchAuthStatus(retries = 3, delayMs = 500) {
   return null;
 }
 
+async function openSetup(status) {
+  await window.JavisNapCham.cho("setup");
+  if (window.JavisSetup) return window.JavisSetup.open(status);
+  authOverlay.classList.add("open");
+  document.getElementById("authErr").textContent = window.t("app.err_net");
+}
+
 async function initAuthGate() {
   const s = await _fetchAuthStatus();
   // null = hỏi server thất bại hẳn (mất mạng thật) - ĐỪNG ép màn đăng nhập lên trong lúc
@@ -5500,7 +5507,7 @@ async function initAuthGate() {
   // gọi API thật sự (chat, file...) tự lộ ra nếu phiên đã hết hạn thật.
   if (!s) return;
   if (s.authed) { _authedThisPage = true;
-    if (s.setup_step || (s.needs_setup && !s.setup_done)) window.JavisSetup.open(s);
+    if (s.setup_step || (s.needs_setup && !s.setup_done)) await openSetup(s);
     return;
   }
   if (s.needs_setup && s.setup_locked) {
@@ -5517,9 +5524,9 @@ async function initAuthGate() {
     return;
   }
   if (s.needs_setup) {
-    window.JavisSetup.open(s);
+    await openSetup(s);
   } else {
-    window.JavisSetup.close();
+    window.JavisSetup?.close();
     authOverlay.classList.add("open");
   }
 }

@@ -91,6 +91,8 @@ NHAY_CAM = [
     "server/.api_tokens.json", "server/auth_audit.jsonl", "server/.sessions_meta.json",
     "server/.auth_stamp.json", "server/security_log.jsonl", "server/security_log.1.jsonl",
     "server/.login_networks.json",
+    "server/user_profile.md", "server/user_profile.md.tmp", "server/.user_profile.md.test.tmp",
+    "server/.admin_setup.sqlite3", "server/.admin_setup.sqlite3-journal",
     "server/settings.json.bak", "server/settings.json.bad-12345678",
     "server/.settings.json.123.45.tmp", "server/.settings.json.bak.123.45.tmp",
     "server/..auth_stamp.json.123.45.tmp",

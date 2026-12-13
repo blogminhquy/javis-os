@@ -29,7 +29,7 @@
       button.disabled = i === 0 || i + 1 >= step;
       if (i + 1 === step) button.setAttribute("aria-current", "step");
       else button.removeAttribute("aria-current");
-      button.querySelector("b").textContent = i + 1 < step ? "✓" : String(i + 1);
+      button.querySelector("b").innerHTML = i + 1 < step ? ic("check", { size: "15px" }) : String(i + 1);
     });
     if (step === 4) {
       el("Who").textContent = status.username;
@@ -159,12 +159,14 @@
       el("Connect").disabled = false;
     };
   });
-  window.addEventListener("load", () => {
+  function renderProviderIcons() {
     choices.filter(c => c.dataset.provider !== "openrouter").forEach(c => {
       const id = c.dataset.provider === "anthropic-cli" ? "anthropic-api" : c.dataset.provider;
       c.insertAdjacentHTML("afterbegin", window.JavisProviderLogos.svg(id));
     });
-  });
+  }
+  if (window.JavisProviderLogos) renderProviderIcons();
+  else window.addEventListener("load", renderProviderIcons, { once: true });
 
   function useProvider(panel, model, fields = {}) {
     if (!panel.isConnected) return;
@@ -177,6 +179,61 @@
       show(4);
     });
   }
+  async function listOllamaModels(panel) {
+    panel.textContent = window.t("models.initing");
+    const data = await (await fetch("/provider/models?provider=ollama-local&refresh=1")).json();
+    if (!data.live || !data.models?.length) {
+      panel.textContent = data.error || t("no_models");
+      return;
+    }
+    panel.innerHTML = '<label for="wzModel"></label><select id="wzModel"></select><button class="primary full"></button>';
+    panel.querySelector("label").textContent = t("model");
+    const select = panel.querySelector("select");
+    data.models.forEach(model => select.add(new Option(model, model)));
+    const button = panel.querySelector("button");
+    button.textContent = t("save");
+    button.onclick = () => useProvider(panel, select.value);
+  }
+
+  async function connectOllama(panel) {
+    panel.textContent = window.t("models.initing");
+    const info = await (await fetch("/ollama-local/status")).json();
+    if (!panel.isConnected) return;
+    if (info.reachable) return listOllamaModels(panel);
+    // Keep an existing endpoint and its credentials intact if the service is temporarily down.
+    if (info.endpoint) {
+      panel.textContent = info.error || window.t("ol.err_connect");
+      return;
+    }
+    panel.innerHTML = '<label for="wzEndpoint"></label><input id="wzEndpoint" type="url" autocomplete="off">'
+      + '<button class="primary full"></button><p role="alert" class="error"></p>';
+    panel.querySelector("label").textContent = t("address");
+    const input = panel.querySelector("input");
+    input.value = info.goi_y_endpoint || "";
+    const error = panel.querySelector("p");
+    const button = panel.querySelector("button");
+    button.textContent = t("connect");
+    button.onclick = async () => {
+      const endpoint = input.value.trim();
+      if (!endpoint) { input.focus(); return; }
+      button.disabled = true;
+      error.textContent = "";
+      try {
+        const body = new FormData();
+        body.set("endpoint", endpoint);
+        body.set("key", "");
+        const result = await (await fetch("/ollama-local/endpoint", { method: "POST", body })).json();
+        if (!panel.isConnected) return;
+        if (!result.reachable) { error.textContent = result.error || window.t("ol.err_connect"); return; }
+        if (result.canh_bao_cong_khai) alert(window.t("ol.canh_bao_cong_khai"));
+        await listOllamaModels(panel);
+      } catch (e) {
+        if (error.isConnected) error.textContent = window.t("app.err_net");
+        else panel.textContent = window.t("app.err_net");
+      } finally { button.disabled = false; }
+    };
+  }
+
   el("Connect").onclick = () => {
     el("Instructions").hidden = true;
     const panel = document.createElement("div");
@@ -184,9 +241,10 @@
     el("DialogTitle").textContent = choices.find(c => c.dataset.provider === provider).querySelector("strong").textContent;
     dialog.showModal();
     if (provider === "openrouter") {
-      panel.innerHTML = '<label for="wzOrKeyInput">OpenRouter API key</label>'
+      panel.innerHTML = '<label for="wzOrKeyInput"></label>'
         + '<input id="wzOrKeyInput" type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false">'
         + '<button class="primary full"></button>';
+      panel.querySelector("label").textContent = t("openrouter_key");
       const button = panel.querySelector("button");
       button.textContent = t("save");
       button.onclick = () => {
@@ -196,17 +254,7 @@
       };
       el("OrKeyInput").focus();
     } else if (provider === "ollama-local") {
-      panel.textContent = window.t("models.initing");
-      fetch("/provider/models?provider=ollama-local&refresh=1").then(r => r.json()).then(d => {
-        if (!d.live || !d.models?.length) { panel.textContent = d.error || t("no_models"); return; }
-        panel.innerHTML = '<label for="wzModel"></label><select id="wzModel"></select><button class="primary full"></button>';
-        panel.querySelector("label").textContent = t("model");
-        const select = panel.querySelector("select");
-        d.models.forEach(model => select.add(new Option(model, model)));
-        const button = panel.querySelector("button");
-        button.textContent = t("save");
-        button.onclick = () => useProvider(panel, select.value);
-      }).catch(() => { panel.textContent = window.t("app.err_net"); });
+      connectOllama(panel).catch(() => { panel.textContent = window.t("app.err_net"); });
     } else {
       window.JavisSetupConnect(provider, panel, () => useProvider(panel, provider === "openai-oauth" ? "gpt-5.5" : "sonnet"));
     }

@@ -12,6 +12,7 @@ if __name__ == "__main__":
     load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 import config
+import localefmt
 from private_files import private_opener
 
 LIFETIME = 15 * 60
@@ -49,7 +50,9 @@ def _digest(code, salt):
 def issue():
     with claim() as (db, cfg):
         if config.auth_enabled(cfg) or config.setup_locked(cfg) or os.getenv("JAVIS_ADMIN_PASSWORD", "").strip():
-            raise ValueError("Account already configured or locked. Use account recovery.")
+            raise ValueError(localefmt.chu(
+                "Tài khoản đã được thiết lập hoặc bị khóa. Hãy dùng chức năng khôi phục tài khoản.",
+                "Account already configured or locked. Use account recovery."))
         code = f"{secrets.randbelow(10**9):09d}"
         salt = secrets.token_bytes(16)
         db.execute("DELETE FROM activation")
@@ -78,6 +81,6 @@ def verify(db, code):
 
 if __name__ == "__main__":
     try:
-        print("Javis OS (15 min):", issue())
+        print(localefmt.chu("Mã Javis OS (15 phút)", "Javis OS code (15 min)"), issue())
     except ValueError as exc:
         raise SystemExit(str(exc)) from None

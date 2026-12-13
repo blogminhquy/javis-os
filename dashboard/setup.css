@@ -111,10 +111,16 @@
 #setupWizard header{padding:18px 5%}
 #setupWizard main{padding:0 4% 20px}
 #setupWizard .wizard{grid-template-columns:1fr;max-width:560px;min-height:0;padding:9px;border-radius:24px}
-#setupWizard aside{height:120px;border-radius:17px;background:linear-gradient(110deg,#fff0d9,#ffc17d)}
+#setupWizard aside{height:101px;border-radius:17px;background:#ffebd0}
+/* Anchor the fade to the illustration itself so it follows its edge at every width. */
+#setupWizard .scene{
+  inset:-70px -14px auto auto;height:272px;width:200px;
+  --bay-fade:linear-gradient(90deg,transparent,#0000000a 4%,#00000026 8%,#00000073 15%,
+    #000000c4 23%,#000000ee 31%,#000 40%);
+  -webkit-mask-image:var(--bay-fade);
+  mask-image:var(--bay-fade);
+}
 #setupWizard aside h2{position:relative;top:auto;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;height:100%;padding-left:7%;font-size:27px;letter-spacing:-1px;max-width:66%}
-#setupWizard .scene{height:315px;width:240px;inset:-78px -24px auto auto}
-#setupWizard aside:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#ffebd0 calc(100% - 216px),transparent calc(100% - 133px))}
 #setupWizard .content{padding:27px 6% 20px}
 #setupWizard .steps{margin:0 -8% 26px}
 #setupWizard h1{font-size:26px}
@@ -131,10 +137,7 @@
 #setupWizard .help{font-size:0;gap:0;padding:8px}
 #setupWizard .help .ico{width:19px;height:19px}
 #setupWizard .content{padding:24px 12px 13px}
-#setupWizard aside{height:101px}
 #setupWizard aside h2{font-size:24px}
-#setupWizard .scene{height:272px;width:200px;inset:-70px -14px auto auto}
-#setupWizard aside:after{background:linear-gradient(90deg,#ffebd0 calc(100% - 186px),transparent calc(100% - 115px))}
 #setupWizard .steps{margin:0 -4.5% 24px}
 #setupWizard .steps button{font-size:11px;gap:6px}
 #setupWizard .steps b{height:29px;width:29px;font-size:12px}
@@ -153,8 +156,8 @@
 #setupWizard footer{padding-bottom:16px}
 }
 @media(max-width:365px){
-#setupWizard aside h2{font-size:21px;padding-left:5%}
-#setupWizard .scene{right:-31px}
+#setupWizard aside h2{font-size:20px;padding-left:5%}
+#setupWizard .scene{width:176px;height:240px;top:-56px;right:-13px}
 #setupWizard .content{padding-inline:7px}
 #setupWizard .steps button{font-size:10px}
 #setupWizard .primary{padding-inline:12px}
@@ -171,26 +174,14 @@
 #setupWizard aside h2{top:8%;font-size:clamp(31px,2.9vw,40px)}
 }
 @media(prefers-reduced-motion:reduce){#setupWizard *{animation:none!important;transition:none!important}}
-@media(max-width:800px){
-#setupWizard aside{height:164px;background:linear-gradient(#ffe0ba,#ffedcd)}
-#setupWizard .scene{inset:auto 0 0 auto;height:230px;width:168px}
-#setupWizard aside:after{background:linear-gradient(90deg,#ffebd0 calc(100% - 168px),transparent calc(100% - 122px))}
-#setupWizard .glitter{display:none}
-}
-@media(max-width:365px){
-#setupWizard .scene{right:-4px}
-#setupWizard aside:after{background:linear-gradient(90deg,#ffebd0 49%,transparent 62%)}
-#setupWizard aside h2{font-size:20px}
-}
 @media(min-width:501px) and (max-width:800px){
-#setupWizard aside{height:188px}
-#setupWizard .scene{width:193px;height:264px}
-#setupWizard aside:after{background:linear-gradient(90deg,#ffebd0 calc(100% - 193px),transparent calc(100% - 145px))}
+#setupWizard aside{height:120px}
+#setupWizard .scene{width:240px;height:315px;top:-78px;right:-24px}
 }
 #setupWizard .auth-pw input{padding-inline:44px}
 #setupWizard .auth-pw-eye{position:absolute;right:5px;top:50%;transform:translateY(-50%);height:40px;width:40px;color:#76746f}
 #setupWizard .auth-pw-eye svg{width:18px;height:18px}
-#setupWizard .input>.auth-pw{width:100%;position:relative}
+#setupWizard .auth-pw{width:100%;position:relative}
 #setupWizard .input>.ico{z-index:1}
 #setupWizard .cred-form{display:contents}
 #setupWizard #wzToken{letter-spacing:3px}

@@ -640,7 +640,8 @@ app.add_middleware(_NenTinh, minimum_size=1024)
 # Every WebSocket handshake passes the same Origin/Host rules as HTTP writes (web_security.ws_decision).
 # The http middlewares below never see websocket scopes, and the WS routes only check a session when a
 # password is set, so without this a web page could open /ws/terminal on a default local install.
-app.add_middleware(web_security.WebSocketGuard, gate_active=lambda: cfgmod.gate_active())
+app.add_middleware(web_security.WebSocketGuard, gate_active=lambda: cfgmod.gate_active(),
+                   network_request=lambda connection: _network_request(connection))
 
 
 @app.middleware("http")
@@ -2071,7 +2072,7 @@ def _create_admin(request, username, password, setup_token, onboarding, db, cfg)
     cfgmod.clear_sessions()
     cfgmod.clear_setup_reopen()
     _sec(request, "setup", user=username.strip() or "admin")
-    if cfgmod.totp_enabled(cfg):
+    if cfgmod.totp_enabled(cfg) or cfgmod.totp_hong(cfg):
         # Restoring a password must not grant a session without the retained second factor.
         return {"ok": True, "needs_2fa": True}
     return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, username.strip() or "admin", "setup"),
@@ -22211,7 +22212,7 @@ async def voice_live_ws(ws: WebSocket, session_id: str = Query(""), brain: str =
     When the call ends (the browser sends "stop" on every hang-up, silence and path change, so it is not a cancel), a
     handoff the main brain is still working on keeps running and posts its answer to the chat (issue 1315).
     """
-    if (cfgmod.gate_active() or _network_request(ws)) and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
+    if cfgmod.gate_active() and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
         await ws.close(code=1008)
         return
     await ws.accept()
@@ -22974,7 +22975,7 @@ def _bao_lan_nhanh_bo_qua(vconf) -> bool:
 # ============================================
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
-    if (cfgmod.gate_active() or _network_request(ws)) and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
+    if cfgmod.gate_active() and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
         await ws.close(code=1008)
         return
     await ws.accept()
@@ -26025,7 +26026,7 @@ async def terminal_close(session: str = Form(...)):
 @app.websocket("/ws/terminal")
 async def terminal_ws(ws: WebSocket, session: str = Query(""), brain: str = Query("brain"),
                       cols: int = Query(80), rows: int = Query(24)):
-    if (cfgmod.gate_active() or _network_request(ws)) and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
+    if cfgmod.gate_active() and not cfgmod.valid_session(ws.cookies.get("javis_session", "")):
         await ws.close(code=1008)
         return
     await ws.accept()

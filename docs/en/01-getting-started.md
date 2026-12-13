@@ -46,7 +46,7 @@ Choose names, interface language and time zone. Javis adds your preferred names 
 
 ### Step 3. Connect AI
 
-Sign in to ChatGPT or Claude, save an OpenRouter API key or choose an installed Ollama model on the Javis host. You can **Skip** this step and connect later in **Models**.
+Sign in to ChatGPT or Claude, save an OpenRouter API key or choose an installed Ollama model on the Javis host. All four options support the full set of Javis features. You can **Skip** this step and connect later in **Models**.
 
 ### Step 4. Finish
 

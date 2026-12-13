@@ -27,6 +27,10 @@ server/session_brain.db*
 server/metrics_cache.json
 server/stt_models.json
 server/stt_gate/
+server/.admin_setup.sqlite3*
+server/user_profile.md
+server/user_profile.md.tmp
+server/.user_profile.md.*.tmp
 server/settings.json
 server/settings.json.bak*
 server/settings.json.bad-*
@@ -239,4 +243,3 @@ server/client_errors.tmp
 # Desktop installers built by packaging/ (CI publishes them on the "desktop" release)
 /dist/
 packaging/windows/Vietnamese.isl
-server/.admin_setup.sqlite3*

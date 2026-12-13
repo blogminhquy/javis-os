@@ -178,6 +178,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 http = TestClient(main.app, base_url="http://localhost",
                   headers={"x-forwarded-proto": "https", "x-forwarded-host": "javis.example.com"})
 check("the callback is a public path", "/zalo-oa/oauth/callback" in main._AUTH_PUBLIC_EXACT)
+check("webhook settings require a session behind a proxy",
+      http.get("/channels/webhook-info?channel=zalo_oa").status_code == 401)
+http.cookies.set("javis_session", main.cfgmod.new_session())
 d = http.get("/channels/webhook-info?channel=zalo_oa").json()
 check("the form gets the Callback URL to paste into the Zalo app", d.get("oauth_redirect") == REDIRECT, d)
 
