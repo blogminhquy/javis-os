@@ -8429,7 +8429,7 @@
   "ib.ag_act_task_later": "Đã hẹn chạy lúc {when}, quyền: {level}. Kết quả sẽ về khung này.",
   "ib.ag_act_remind_done": "Đã đặt nhắc lúc {when}.",
   "ib.ag_act_note_done": "Đã ghi vào hồ sơ khách.",
-  "ib.ag_act_queued": "Việc đang nằm chờ vì AI tự vận hành đang tắt. Bật ở trang Việc thì việc mới chạy.",
+  "ib.ag_act_queued": "Việc đang nằm chờ vì A.I. tự vận hành ở trang Việc đang tắt. Bật lên thì việc mới chạy.",
   "ib.ag_act_need_when": "Chọn giờ nhắc trước đã.",
   "ib.ag_act_err": "Chưa chạy được thẻ: {err}",
   "ib.ag_stop": "Dừng Agent",
