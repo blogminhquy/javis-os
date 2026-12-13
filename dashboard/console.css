@@ -423,6 +423,7 @@ button.ord-mi:hover, button.ord-mi:focus-visible { background: var(--bg3); }
 .prov-code .js-input { flex: 1 1 240px; min-width: 0; font-size: 16px; font-family: var(--mono, ui-monospace, monospace); }
 .prov-action .gcard-btn { width: auto; flex: 0 0 auto; margin-top: 0; font-size: 16px; }
 .prov-note { font-size: 16px; line-height: 1.55; color: var(--text3); margin-top: 8px; overflow-wrap: anywhere; }
+.prov-note .cli-upd-new { color: var(--accent-ink); }   /* a newer Claude Code / Codex is out (2026-12-08) */
 /* Warning box on a provider card (missing CLI, a vendor cutting off a plan). Something the user
    MUST read, so it gets its own colors and frame instead of the muted note style. */
 .prov-note.warn { color: var(--warn-ink); background: var(--warn-wash); border: 1px solid var(--warn-line);

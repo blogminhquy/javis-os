@@ -208,7 +208,7 @@ try:
     _ds = {"v": ["sonnet", "claude-sonnet-5"]}
     claude_cli.list_models = lambda: list(_ds["v"])
 
-    def _cap_nhat_gia(ly_do):
+    def _cap_nhat_gia(ly_do, target=""):
         _ds["v"] = ["sonnet", "claude-sonnet-5-5", "claude-sonnet-5"]
         return {"ok": True, "doi": True, "truoc": "2.1.232", "sau": "2.1.284"}
     cu.cap_nhat = _cap_nhat_gia
