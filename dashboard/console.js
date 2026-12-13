@@ -11826,6 +11826,8 @@
   // cụt, và nó còn chỉ sai chỗ ("mở terminal gõ /login") vì giờ kết nối ở trang Models.
   // Người dùng cũng không cần biết "bộ não claude" là gì: với họ chỉ có một sự thật là chưa
   // dùng được Javis, và một việc phải làm là vào Models.
+  // The dead engines of the last health answer, kept so the banner can be redrawn without asking the server again.
+  let _engineDead = [];
   async function refreshEngineBanner() {
     const b = document.getElementById("engineBanner");
     if (!b) return;
@@ -11835,7 +11837,17 @@
       if (!r.ok) return;   // chưa đăng nhập dashboard thì thôi, đừng nháy lỗi
       d = await r.json();
     } catch (e) { return; }
-    const dead = Object.entries(d.engines || {}).filter(([, rec]) => rec && rec.ok === false);
+    _engineDead = Object.entries(d.engines || {}).filter(([, rec]) => rec && rec.ok === false);
+    drawEngineBanner();
+  }
+
+  // Drawing is separate from fetching: the health answer often lands BEFORE the dictionary on a cold load, and the
+  // banner then showed the raw key `cs.eng_nomodel` until the next 90 second poll. The dictionary event (first load
+  // and every language change) redraws it from the kept answer.
+  function drawEngineBanner() {
+    const b = document.getElementById("engineBanner");
+    if (!b) return;
+    const dead = _engineDead;
     if (!dead.length) { b.hidden = true; return; }
     b.innerHTML = WARN_ICON + " " + esc(window.t("cs.eng_nomodel"));
     // Chi tiết kỹ thuật (engine nào, lỗi gì) chuyển vào tooltip: cần khi đi hỏi, nhưng
@@ -11845,6 +11857,7 @@
       + " " + window.t("cs.eng_gotomodels");
     b.hidden = false;
   }
+  window.addEventListener("javis:i18n", drawEngineBanner);
 
   function boot() {
     document.body.classList.add("has-rail");

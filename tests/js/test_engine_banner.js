@@ -21,8 +21,8 @@ const VI = JSON.parse(fs.readFileSync(
   path.join(__dirname, "..", "..", "dashboard", "i18n", "vi.json"), "utf8"));
 
 let fails = [];
-function check(name, cond) {
-  console.log((cond ? "ok   " : "FAIL ") + name);
+function check(name, cond, extra) {
+  console.log((cond ? "ok   " : "FAIL ") + name + (cond || extra === undefined ? "" : "  [" + extra + "]"));
   if (!cond) fails.push(name);
 }
 
@@ -76,9 +76,43 @@ check("CSS cho thay bam duoc (con tro tay)",
 // ---- 6. Bang chung day la loi THAT tung xay ra ----
 check("khong con bang tra ENGINE_FIX_UI cu", SRC.indexOf("ENGINE_FIX_UI") === -1);
 
-console.log();
-if (fails.length) {
-  console.log("THAT BAI " + fails.length + ": " + fails.join(", "));
-  process.exit(1);
-}
-console.log("OK - test_engine_banner: tat ca pass");
+// ---- 7. The banner never keeps a raw dictionary key ----
+// On a cold load the health answer often lands before the dictionary. The banner was then drawn with the raw key
+// `cs.eng_nomodel` and stayed that way until the next 90 second poll. Run the real functions: draw before the
+// dictionary, let the dictionary arrive, and the same banner must now carry the sentence, without a second request.
+(async function () {
+  const from = SRC.indexOf("  let _engineDead = [];");
+  check("the kept health answer and the draw function sit right before boot()", from !== -1 && from < end);
+  const listeners = {};
+  let fetches = 0;
+  let dict = null;   // null = the dictionary has not arrived yet
+  const banner = { hidden: true, innerHTML: "", title: "" };
+  const win = {
+    t: (k) => (dict && dict[k]) || k,
+    addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+  };
+  const doc = { getElementById: (id) => (id === "engineBanner" ? banner : null) };
+  const fetchFake = async () => {
+    fetches++;
+    return { ok: true, json: async () => ({ engines: { claude: { ok: false, message: "not signed in" } } }) };
+  };
+  const make = new Function("window", "document", "fetch", "WARN_ICON", "esc",
+    SRC.slice(from !== -1 ? from : start, end) + "\nreturn { refreshEngineBanner: refreshEngineBanner };");
+  const api = make(win, doc, fetchFake, "<i></i>", (x) => String(x));
+  await api.refreshEngineBanner();
+  check("before the dictionary the banner is up (that part was never the fault)", banner.hidden === false && fetches === 1);
+  dict = VI;
+  (listeners["javis:i18n"] || []).forEach((fn) => fn());
+  check("the dictionary event redraws the banner with the real sentence",
+    banner.innerHTML.indexOf("Chưa kết nối Model AI") !== -1 && banner.innerHTML.indexOf("cs.eng_nomodel") === -1,
+    banner.innerHTML);
+  check("the tooltip is redrawn too", banner.title.indexOf("cs.eng_") === -1 && banner.title.length > 0, banner.title);
+  check("the redraw asks the server nothing", fetches === 1);
+
+  console.log();
+  if (fails.length) {
+    console.log("THAT BAI " + fails.length + ": " + fails.join(", "));
+    process.exit(1);
+  }
+  console.log("OK - test_engine_banner: tat ca pass");
+})();
