@@ -5574,7 +5574,7 @@ def _coding_ctx_luot(row, brain=None, sid="", chat_id=""):
 
 
 async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=None,
-                          force_lazy=False, mode="full", coding_row=None, owner_sid="", owner_chat=""):
+                          force_lazy=False, mode="full", coding_row=None, owner_sid="", owner_chat="", for_bot=False):
     """Model API/OAuth dùng MCP của Javis qua HUB: đa tài khoản + quyền + audit + builtin tools
     (file vault, use_skill) → engine API cũng là agent thực thụ. anthropic-api giờ CÓ tool loop.
     ChatGPT OAuth ở các kênh tương tác đi qua Codex CLI native MCP, không dùng fallback này.
@@ -5582,7 +5582,10 @@ async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=Non
     `coding_row` (0.256.0), `owner_sid` / `owner_chat` (0.259.0): lượt chat CỦA CHỦ. Hub nhận thư
     mục làm việc và mức quyền (xem `_coding_ctx_luot`): tool file chạm được vào thư mục đó, mức
     Toàn quyền có terminal thật, có mốc khôi phục, và vòng tool có trần riêng. Lượt không truyền
-    gì (bot của khách, việc nền) giữ nguyên hộp công cụ cũ."""
+    gì (bot của khách, việc nền) giữ nguyên hộp công cụ cũ.
+
+    `for_bot` (2026-12-13, Bàn với Agent): a customer's words ride in the owner's turn, so the hub drops
+    OWNER_ONLY_TOOLS as for a customer bot, and with the hub off no connection is offered at all."""
     tools, route = [], {}
     inventory_tools, inventory_route = [], {}
     _cctx = (_coding_ctx_luot(coding_row, brain, owner_sid, owner_chat)
@@ -5606,13 +5609,14 @@ async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=Non
                 tools, route = await mcp_hub.discover_all(
                     mode, vault_root=vault_root, force_lazy=force_lazy, staging=True,
                     workspace_root=list(_cctx.workspace_roots) if _cctx is not None else None,
-                    coding_ctx_cua_phien=_cctx,
+                    coding_ctx_cua_phien=_cctx, for_bot=for_bot,
                 )
-                inventory_tools, inventory_route = mcp_hub.registry_inventory(
+                # The registry snapshot has no bot variant: a bot turn's inventory is the list it was given.
+                inventory_tools, inventory_route = (tools, route) if for_bot else mcp_hub.registry_inventory(
                     mode, vault_root=vault_root, force_lazy=force_lazy, staging=True,
                     workspace_root=list(_cctx.workspace_roots) if _cctx is not None else None,
                     coding_ctx_cua_phien=_cctx)
-            else:
+            elif not for_bot:
                 servers = mcp_store.servers_for_client()
                 if servers:
                     tools, route = await mcp_client.discover(servers)
@@ -6843,7 +6847,7 @@ def _write_codex_profile():
     return None
 
 
-def _apply_grok_hub(cli, vault_root=None, mode="full"):
+def _apply_grok_hub(cli, vault_root=None, mode="full", bot=False):
     """Gắn MCP hub của Javis vào tiến trình `grok`, khoá theo đúng brain đang mở.
 
     Cùng khuôn `_apply_gemini_hub` ngay trên, và cùng lý do: Grok đọc `[mcp_servers.*]` từ
@@ -6867,12 +6871,14 @@ def _apply_grok_hub(cli, vault_root=None, mode="full"):
         headers = {"Authorization": f"Bearer {mcp_hub.hub_token()}", "X-Javis-Mode": mode,
                    "X-Javis-Engine": "grok"}
         headers["X-Javis-Vault"] = mcp_hub.vault_header_value(root)
+        if bot:   # a customer's words ride in this turn (Bàn với Agent): the hub drops OWNER_ONLY_TOOLS
+            headers["X-Javis-Bot"] = "1"
         hub = grok_cli.hub_entry(mcp_hub.hub_url(), headers)
     grok_cli.ghi_mcp_settings(root, hub)
     return cli
 
 
-def _apply_antigravity_hub(cli, vault_root=None, mode="full"):
+def _apply_antigravity_hub(cli, vault_root=None, mode="full", bot=False):
     """Gắn MCP hub của Javis vào tiến trình `agy`.
 
     Header y hệt ba engine kia (`Bearer hub_token` + X-Javis-Mode + X-Javis-Vault) nên hub áp
@@ -6896,11 +6902,13 @@ def _apply_antigravity_hub(cli, vault_root=None, mode="full"):
         headers = {"Authorization": f"Bearer {mcp_hub.hub_token()}", "X-Javis-Mode": mode,
                    "X-Javis-Engine": "antigravity"}
         headers["X-Javis-Vault"] = mcp_hub.vault_header_value(root)
+        if bot:   # a customer's words ride in this turn (Bàn với Agent): the hub drops OWNER_ONLY_TOOLS
+            headers["X-Javis-Bot"] = "1"
         hub = antigravity_cli.hub_entry(mcp_hub.hub_url(), headers)
     antigravity_cli.ghi_mcp_settings(root, hub)
     cli.hub_entry = hub      # agy acp gets it on the session, not from the shared HOME file (agy_acp.mcp_servers)
     try:
-        cli.mcp_config = mcp_hub.antigravity_config_path(mode, root) if hub else None
+        cli.mcp_config = mcp_hub.antigravity_config_path(mode, root, bot=bot) if hub else None
     except Exception as e:
         print(f"[antigravity hub] config riêng: {e}", file=__import__('sys').stderr)
     return cli
@@ -6956,12 +6964,25 @@ def _apply_mcp(cli, mode="full", brain=None):
 
 def _claude_read_only(cli, brain):
     """A Claude Code turn that only reads (Bàn với Agent, `_tg_answer_engine`): its own read tools plus the Javis hub at
-    `suggest`, like a reminder at that level. The allowlist makes the engine's gate refuse every other tool call by
-    call: Bash, Write, Edit, WebFetch, the claude.ai account's connectors and the machine's own MCP servers, which the
-    hub level alone does not reach."""
-    cli.allowed_tools = list(READONLY_TOOLS) + (list(mcp_hub.allow_patterns()) if _hub_enabled()
-                                                else list(_loop_mcp_allow() or []))
-    return _apply_mcp(cli, mode="suggest", brain=brain)
+    `suggest`. The allowlist makes the engine's gate refuse every other tool call by call: Bash, Write, Edit, WebFetch,
+    WebSearch, the claude.ai account's connectors and the machine's own MCP servers, which the hub level alone does not
+    reach. A customer's words ride in this turn, so the hub entry is a customer bot's (`claude_config_path(bot=True)`):
+    the hub hides OWNER_ONLY_TOOLS (web search and fetch, pages opened signed in as the owner, every other customer's
+    chat), and they are refused here as well, as on a bot's own Claude path. With the hub off only the read tools stay:
+    the connections would be called straight, at no level."""
+    hub = _hub_enabled()
+    cli.allowed_tools = list(READONLY_TOOLS) + (list(mcp_hub.allow_patterns()) if hub else [])
+    _apply_mcp(cli, mode="suggest", brain=brain)
+    if hub:
+        try:
+            cli.mcp_config = mcp_hub.claude_config_path("suggest", vault_root=cli.javis_vault, bot=True)
+        except Exception as e:  # noqa: BLE001 - no hub entry: the gate still refuses everything but the read tools
+            print(f"[claude read-only] {type(e).__name__}: {e}", file=sys.stderr)
+            cli.mcp_config = None
+        cli.mcp_strict = bool(cfgmod.read_settings().get("mcp", {}).get("strict")) and cli.mcp_config is not None
+    cli.disallowed_tools = (list(cli.disallowed_tools or [])
+                            + [f"mcp__javis__{t}" for t in sorted(mcp_hub.OWNER_ONLY_TOOLS)])
+    return cli
 
 
 def _codex_read_only(cli):
@@ -30906,7 +30927,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             kcli.model = actual_model
             kcli.instructions = sysprompt
         kcli.mode = turn_mode   # `suggest` also denies Grok's own Bash/Write/Edit (grok_cli.permission_cho_mode)
-        _apply_grok_hub(kcli, _brain_root(brain), mode=turn_mode)
+        _apply_grok_hub(kcli, _brain_root(brain), mode=turn_mode, bot=read_only)
         _plan_account_apply(kcli, "grok-cli")   # 0.353.0: the Grok account that should run now
         if not kcli.is_available():
             return ("⚠ Chưa cài Grok Build CLI trên máy chạy Javis. Cài một lần:\n"
@@ -30969,7 +30990,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             acli.model = actual_model
             acli.instructions = sysprompt
         acli.mode = turn_mode   # `suggest`: agy's sandbox, no auto-approved tool (antigravity_cli.co_quyen_cho_mode)
-        _apply_antigravity_hub(acli, _brain_root(brain), mode=turn_mode)
+        _apply_antigravity_hub(acli, _brain_root(brain), mode=turn_mode, bot=read_only)
         if not acli.is_available():
             return ("⚠ Chưa cài Antigravity CLI trên máy chạy Javis. Cài một lần:\n"
                     f"`{antigravity_cli.lenh_cai()}`\n"
@@ -31203,7 +31224,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 prov, api_key, api_model, sess["or"], reasoning, brain=brain,
                 mode=(turn_mode if read_only else _muc_quyen_luot_chat(None, text)) if _chu_tg else "full",
                 owner_sid=(str(conv_sid or f"{channel}-{chat_id}") if _chu_tg else ""),
-                owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""))):
+                owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""), for_bot=read_only)):
             if ev["type"] == "text":
                 if not _pinged:
                     _pinged = True; await _p("✍ Đang soạn câu trả lời…")

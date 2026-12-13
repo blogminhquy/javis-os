@@ -3863,9 +3863,14 @@ def learn_from_owner(conv: dict, msgs: list, sent: str, instruction: str = "", d
             cu = f.read_text(encoding="utf-8") if f.is_file() else ""
             parts = re.split(r"(?m)^(?=## )", cu)
             entries = [x.rstrip() + "\n" for x in parts[1:] if x.strip()]
-            # The same order said again replaces its older entry: the file keeps one answer per decision.
+            # The same order said again for the same customer question replaces its older entry: the file keeps one
+            # answer per decision. The same words for another question stay (2026-12-13): a quick ask of the inbox
+            # agent chat ("draft a closing message for this customer") is sent for many customers, and each one's
+            # reply would otherwise wipe the one before.
             if lenh:
-                entries = [x for x in entries if f"- Chủ xác nhận: {lenh}\n" not in x]
+                asked = f"- Khách hỏi: {hoi}\n" if hoi else ""
+                entries = [x for x in entries if not (f"- Chủ xác nhận: {lenh}\n" in x and (
+                    asked in x if asked else "- Khách hỏi: " not in x))]
             entries = [entry] + entries[:LEARN_MAX_ENTRIES - 1]
             head = parts[0] if parts and parts[0].strip() else _LEARN_HEAD.format(slug=_learn_slug(a.get("slug")))
             f.parent.mkdir(parents=True, exist_ok=True)

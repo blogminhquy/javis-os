@@ -871,6 +871,9 @@ async def send_reply(conv_id: int, text: str, key: str, learn: bool = False) -> 
         if (replies.get(k) or {}).get("status") == "sent":
             return {"ok": False, "code": "already_sent", "error": localefmt.chu("Tin này đã gửi khách rồi",
                                                                                 "This message was already sent")}
+        # The customer's question as it stands BEFORE the reply goes out, as the inbox's own draft Send reads it:
+        # read after, it could be a message the customer sent meanwhile.
+        asked = await _messages_before_send(int(conv_id)) if learn else []
         r = await _DEPS.send(int(conv_id), t)
         if not (r or {}).get("ok"):
             return {"ok": False, "code": (r or {}).get("code") or "send_failed",
@@ -887,25 +890,38 @@ async def send_reply(conv_id: int, text: str, key: str, learn: bool = False) -> 
     out = {"ok": True, "key": k, "state": "sent", "sent_text": t, "sent_at": at, "tiep_quan": bool(r.get("tiep_quan")),
            "conversation": r.get("conversation")}
     if learn:
-        out.update(await _learn_sent(int(conv_id), k, t))
+        out.update(await _learn_sent(int(conv_id), k, t, asked))
     return out
 
 
-async def _learn_sent(conv_id: int, key: str, sent: str) -> dict:
+async def _messages_before_send(conv_id: int) -> list:
+    """The chat's latest messages, for the learn hook's "Khách hỏi" line; [] when they cannot be read."""
+    try:
+        return await asyncio.to_thread(conversations.tin_nhan, conv_id, 30) or []
+    except Exception as e:      # noqa: BLE001 - learning then goes without the question
+        print(f"[inbox agent chat] learn: {type(e).__name__}: {e}", file=sys.stderr)
+        return []
+
+
+async def _learn_sent(conv_id: int, key: str, sent: str, msgs: list) -> dict:
     """{"learned": bool, "learn_reason": code}: the sent reply of card `key` taught to the bot (`Deps.learn_owner`).
-    Never raises: the message already went out, learning is extra."""
+    `msgs` are the chat's messages read before the send. Never raises: the message already went out, learning is
+    extra. Its reads and the file write run off the event loop."""
+    try:
+        return await asyncio.to_thread(_learn_sent_now, conv_id, key, sent, msgs)
+    except Exception as e:      # noqa: BLE001
+        print(f"[inbox agent chat] learn: {type(e).__name__}: {e}", file=sys.stderr)
+        return {"learned": False, "learn_reason": "write_failed"}
+
+
+def _learn_sent_now(conv_id: int, key: str, sent: str, msgs: list) -> dict:
     conv = conversations.chi_tiet(conv_id) or {}
     if _DEPS is None or _DEPS.learn_owner is None or not conv.get("bot_id"):
         return {"learned": False, "learn_reason": "no_agent"}
     proposal, said = card_origin(conv, key)
     if not proposal:
         return {"learned": False, "learn_reason": "no_card"}
-    try:
-        msgs = conversations.tin_nhan(conv_id, limit=30)
-        res = await asyncio.to_thread(_DEPS.learn_owner, conv, msgs, sent, said, proposal)
-    except Exception as e:      # noqa: BLE001
-        print(f"[inbox agent chat] learn: {type(e).__name__}: {e}", file=sys.stderr)
-        return {"learned": False, "learn_reason": "write_failed"}
+    res = _DEPS.learn_owner(conv, msgs, sent, said, proposal)
     if (res or {}).get("learned"):
         return {"learned": True}
     return {"learned": False, "learn_reason": str((res or {}).get("reason") or "not_learned")}

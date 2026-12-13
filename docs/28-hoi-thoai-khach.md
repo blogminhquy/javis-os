@@ -120,11 +120,11 @@ Hai điều nên biết:
 - **Hỏi nhanh**: Nên xử lý sao, Vì sao bot nói vậy, Soạn tin chốt, và Dạy bot (điền sẵn chữ "Từ giờ," để bạn gõ tiếp quy tắc).
 - **Mỗi khách một cuộc bàn**: mở lại khách là thấy lại đoạn đã bàn. Đổi Agent cho bot thì Agent mới bắt đầu cuộc bàn mới, cuộc bàn cũ vẫn nằm trong lịch sử của Agent cũ. Cuộc bàn cũng nằm trong lịch sử của Agent ở trang Cộng sự (nút mở rộng ở đầu khung).
 
-**Agent chỉ đọc** (từ 13/12/2026): cuộc bàn có tin của khách nằm ngay trong đó, mà tin khách là chữ của người lạ, nên ở khung này Agent chỉ được đọc: tài liệu, file trong brain, dữ liệu qua các kết nối ở mức chỉ đọc. Nó không gửi tin cho ai, không ghi hay sửa file, không chạy lệnh máy, không giao việc, không đặt lịch, kể cả khi được bảo. Mọi việc cần làm đi qua hai loại thẻ ở trên, do bạn bấm. Với Grok Build và Antigravity, phần chặn công cụ riêng của chúng là cờ của chính CLI đó, nên chắc nhất vẫn là Claude Code, ChatGPT hoặc engine API.
+**Agent chỉ đọc** (từ 13/12/2026): cuộc bàn có tin của khách nằm ngay trong đó, mà tin khách là chữ của người lạ, nên ở khung này Agent chỉ được đọc: tài liệu, file trong brain, dữ liệu qua các kết nối ở mức chỉ đọc. Nó không gửi tin cho ai, không ghi hay sửa file, không chạy lệnh máy, không giao việc, không đặt lịch, kể cả khi được bảo. Như bot trả lời khách, nó cũng không đọc web, không mở trang bằng tài khoản đã đăng nhập của bạn và không xem chat của khách khác. Mọi việc cần làm đi qua hai loại thẻ ở trên, do bạn bấm. Với Grok Build và Antigravity, phần chặn công cụ riêng của chúng là cờ của chính CLI đó, nên chắc nhất vẫn là Claude Code, ChatGPT hoặc engine API. Nếu bạn tắt MCP Hub, ChatGPT ở khung này chỉ trả lời bằng chữ, còn Claude Code và engine API không dùng kết nối nào.
 
 **Bot học gì từ cuộc bàn**: chỉ những gì bạn bấm. Bài học bạn **Lưu** và câu bạn gửi khi để tick **Bot học câu này**. Những dòng Agent tự ghi chú để nhớ trong lượt bàn không được lưu ở khung này.
 
-Agent trả lời bằng model của chính nó. Muốn Agent làm việc với đủ công cụ (giao việc, ghi file, đặt lịch) thì chat với nó ở trang Cộng sự. Trên điện thoại khung này phủ kín màn hình, nút X đưa bạn về cuộc chat.
+Agent trả lời bằng model của chính nó. Muốn Agent làm việc với đủ công cụ (giao việc, ghi file, đặt lịch) thì mở một cuộc chat mới với nó ở trang Cộng sự. Nút **Mở đầy đủ ở trang Cộng sự** mở tiếp đúng cuộc bàn này với đủ công cụ, tức tin của khách vẫn nằm trong đó: chỉ dùng khi bạn đã đọc kỹ những tin ấy. Trên điện thoại khung này phủ kín màn hình, nút X đưa bạn về cuộc chat.
 
 ## Tab Kênh
 

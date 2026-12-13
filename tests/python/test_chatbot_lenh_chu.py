@@ -144,6 +144,18 @@ check("the same order again keeps one entry, the newest", body.count(f"- Chủ x
 r = chatbot_runtime.learn_from_owner(conv, msgs, "Dạ học phí K8 là 2 triệu ạ.", "học phí K8 2 triệu", "")
 body = f.read_text(encoding="utf-8")
 check("newest entry on top", body.index("học phí K8 2 triệu") < body.index(LENH), body)
+# The same words for another customer question (an inbox agent chat quick ask sent for many customers) keep both.
+OTHER_Q = [{"sender_type": "customer", "text": "Lớp K9 khi nào khai giảng vậy", "sender_id": SENDER, "created_at": 5}]
+r = chatbot_runtime.learn_from_owner(conv, OTHER_Q, "Dạ K9 khai giảng 1/2 ạ.", LENH, "")
+body = f.read_text(encoding="utf-8")
+check("the same order for another question keeps both entries",
+      body.count(f"- Chủ xác nhận: {LENH}") == 2 and "K9 khai giảng 1/2" in body
+      and "20h ngày 21 và 22 bác nhé" in body, body)
+r = chatbot_runtime.learn_from_owner(conv, OTHER_Q, "Dạ K9 khai giảng 3/2 ạ.", LENH, "")
+body = f.read_text(encoding="utf-8")
+check("then the same order for that question again keeps only its newest",
+      body.count(f"- Chủ xác nhận: {LENH}") == 2 and "K9 khai giảng 3/2" in body and "K9 khai giảng 1/2" not in body
+      and "20h ngày 21 và 22 bác nhé" in body, body)
 r = chatbot_runtime.learn_from_owner(conv, msgs, "Dạ\n## không phải tiêu đề\n- x", "", "Dạ ạ")
 check("a multi-line rewrite is learned and stays inside its entry", r.get("learned")
       and "\n## không phải" not in f.read_text(encoding="utf-8") and "Dạ ## không phải tiêu đề - x" in f.read_text(encoding="utf-8"), r)

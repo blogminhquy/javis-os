@@ -281,6 +281,43 @@ r = cl.post(f"/conversations/{conv}/agent-chat/send", data={"text": _lp2["text"]
 check("unticked, the reply is sent and nothing is learned",
       r.status_code == 200 and "learned" not in r.json()
       and "bảng giá" not in (_know.read_text(encoding="utf-8") if _know.exists() else ""), r.json())
+# The customer's question is read before the reply goes out: a message the customer sends meanwhile is not it.
+customer("Shop ơi size M bao giờ có lại", "m-before")
+ANSWER["text"] = "```customer-reply\nDạ size M tuần sau có lại ạ.\n```"
+r = cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Báo khách size M tuần sau về"})
+_lp3 = [p for p in ((r.json().get("message") or {}).get("parts") or []) if p["type"] == "reply"][0]
+
+
+async def send_while_customer_writes(conv_id, text):
+    customer("Thôi để mình tìm chỗ khác", "m-during")
+    return await plain_send(conv_id, text)
+
+
+iac._DEPS.send = send_while_customer_writes
+r = cl.post(f"/conversations/{conv}/agent-chat/send", data={"text": _lp3["text"], "key": _lp3["key"], "learn": "1"})
+_kt = _know.read_text(encoding="utf-8")
+_entry = _kt.split("## ")[1] if "## " in _kt else ""
+check("the learned entry's question is the customer's message before the send, not one sent meanwhile",
+      r.json().get("learned") is True and "- Khách hỏi: Shop ơi size M bao giờ có lại" in _entry
+      and "tìm chỗ khác" not in _entry, _entry)
+iac._DEPS.send = plain_send
+# Learning never fails a send that went out: an error while reading the card is a "not learned", not a 500.
+_card_origin = iac.card_origin
+
+
+def _broken_card_origin(conv_row, key):
+    raise RuntimeError("store gone")
+
+
+ANSWER["text"] = "```customer-reply\nDạ em gửi mẫu ạ.\n```"
+r = cl.post(f"/conversations/{conv}/agent-chat", data={"text": "Gửi mẫu cho khách"})
+_lp4 = [p for p in ((r.json().get("message") or {}).get("parts") or []) if p["type"] == "reply"][0]
+iac.card_origin = _broken_card_origin
+r = cl.post(f"/conversations/{conv}/agent-chat/send", data={"text": _lp4["text"], "key": _lp4["key"], "learn": "1"})
+iac.card_origin = _card_origin
+check("an error while learning keeps the send a success and says it was not learned",
+      r.status_code == 200 and r.json().get("ok") and r.json().get("learned") is False
+      and SENT[-1] == (conv, _lp4["text"]), (r.status_code, r.text[:300]))
 _fake_key = iac.reply_key("Một câu không có trong cuộc bàn")
 r = cl.post(f"/conversations/{conv}/agent-chat/send",
             data={"text": "Một câu không có trong cuộc bàn", "key": _fake_key, "learn": "1"})
@@ -426,7 +463,7 @@ check("its first turn opens a new discussion, labelled for that agent",
       new_sid and new_sid != sid and (main.get_store().get_session(new_sid) or {}).get("channel") == "inbox@cskh-moi"
       and CALLS[-1].get("conv_sid") == new_sid, (new_sid, sid, CALLS[-1].get("conv_sid")))
 check("the old agent's discussion is left as it was",
-      [m["role"] for m in main.get_store().get_messages(sid)].count("user") == 9, len(main.get_store().get_messages(sid)))
+      [m["role"] for m in main.get_store().get_messages(sid)].count("user") == 11, len(main.get_store().get_messages(sid)))
 
 # ============================================================
 # 8. Files attached from the panel's +
