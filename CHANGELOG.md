@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.722.0] - 2026-12-13
+### Thêm mới
+- Nền phong cảnh núi (ban ngày có mặt trời, ban đêm có trăng sao) giờ hiện ở mọi màn hình trống lúc khởi đầu, không chỉ ở trang Trò chuyện: cuộc trò chuyện với cộng sự khi chưa có tin nhắn, trang Team khi chưa có team hoặc team chưa có tin nhắn, và trang Chatbot khi chưa mở hội thoại nào.
+- Nền chỉ có ở màn đầu tiên. Có tin nhắn đầu tiên là nền tự mất để chữ dễ đọc. Ô nhập và mọi nút vẫn ở nguyên chỗ cũ, phần núi mờ dần về màu nền ngay trên ô nhập. Màn hình Javis với mạng nơ-ron giữ nguyên như trước.
+
 ## [0.721.0] - 2026-12-13
 ### Thêm mới
 - Mục "Nhiệm vụ" trên menu có thêm con số: số việc đang chờ bạn (chờ duyệt kết quả, thiếu thông tin, thiếu quyền, chưa đạt nghiệm thu). Xử lý xong thì số giảm, hết việc chờ thì con số biến mất. Khi gập nhóm "Làm việc" lại, tên nhóm hiện một chấm để bạn vẫn biết có việc chờ.
