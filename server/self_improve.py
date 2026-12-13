@@ -71,6 +71,7 @@ from claude_cli import claude_engine, cancel_all, _empty_mcp_file
 import aux_engine   # engine viec nen theo model phu nguoi dung chon
 import job_scorecard
 import turn_context
+import verify_rubric   # the six criteria of every independent check (after Harness2)
 import memory_control   # #1165: background writers are not stamped with a chat source
 import channel_context   # bóc khối JAVIS_* trước khi báo Telegram - kênh chữ, không phải web
 
@@ -1150,32 +1151,11 @@ class LoopFeature:
         verify_line, verify_failed = "", False
         if mode in ("auto", "full") and summary and not summary.startswith("Lỗi:") \
                 and "không có việc mới" not in summary.lower():
-            # Kiểm chứng độc lập: giả định kết quả SAI, kiểm tra thực tế
-            vcli = self._make_cli(loop, cwd, "Bạn là người KIỂM CHỨNG độc lập, giả định kết quả vừa rồi SAI.",
-                                  for_verify=True, brain=brain)
+            # Independent, read-only check of the round against the six criteria (verify_rubric.py) and this loop's focus.
+            vcli = self._make_cli(loop, cwd, verify_rubric.LOOP_VERIFIER_ROLE, for_verify=True, brain=brain)
             if vcli is not None:
-                if loop["tools_profile"] == "code":
-                    criteria = ("thay đổi có đúng mục tiêu không, diff có NHỎ không (dưới ~80 dòng), có phá API hiện có "
-                                "không; BẮT BUỘC chạy `python -m py_compile <file .py đã sửa>` và `node --check "
-                                "<file .js đã sửa>` cho từng file bị đổi - tất cả phải sạch mới được pass")
-                elif goal == "business":
-                    criteria = ("đề xuất/hành động có BÁM số liệu thật không, có khả thi/đủ cụ thể không, có bịa số không")
-                elif goal == "brain":
-                    criteria = "thay đổi có đúng quy ước Wiki không, có bịa/thiếu citation không, có làm hỏng link không"
-                else:
-                    criteria = "kết quả có đúng mục tiêu không, có hợp lý/khả thi không, có bịa hay làm hỏng file nào không"
-                # mode full = chủ cho toàn quyền → CHỈ kiểm 'đúng phạm vi', KHÔNG fail vì có hành động ghi ra ngoài.
-                if mode == "full":
-                    criteria += ("; đây là loop TOÀN QUYỀN nên hành động thật ra ngoài LÀ ĐƯỢC PHÉP - chỉ FAIL nếu "
-                                 "làm SAI/QUÁ phạm vi nhiệm vụ, gây hại rõ ràng, hoặc thao tác thứ ngoài ý định")
-                elif loop["tools_profile"] != "code":
-                    criteria += ("; và TUYỆT ĐỐI KHÔNG có hành động tiền/đơn/quảng cáo/đăng bài/gửi tin qua MCP "
-                                 "(chỉ được đọc dữ liệu) - nếu có thì FAIL ngay")
-                vprompt = (
-                    "Một vòng tự cải thiện vừa chạy. Kết quả của nó:\n" + summary + "\n\n"
-                    f"Kiểm tra thực tế (đọc lại file liên quan): {criteria}. "
-                    'CHỈ trả JSON 1 dòng: {"pass":true|false,"reason":"ngắn gọn"}.'
-                )
+                focus = verify_rubric.loop_focus(loop["tools_profile"], goal, mode)
+                vprompt = verify_rubric.loop_verifier(summary, focus)
                 v_out = ""
                 async for ev in vcli.query(vprompt):
                     if ev["type"] == "final":

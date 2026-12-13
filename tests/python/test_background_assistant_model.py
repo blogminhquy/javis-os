@@ -20,6 +20,7 @@ import pytest  # noqa: E402
 
 import reminders  # noqa: E402
 import self_improve  # noqa: E402
+import verify_rubric  # noqa: E402
 
 MINH = {"provider": "openai-oauth", "model": "gpt-5.5", "reasoning": "low"}
 
@@ -36,7 +37,7 @@ class FakeCli:
         return True
 
     async def query(self, prompt):
-        if "KIỂM CHỨNG" in (self.system_prompt or ""):
+        if verify_rubric.LOOP_VERIFIER_ROLE in (self.system_prompt or ""):   # the loop's verify run
             yield {"type": "final", "content": '{"pass": true, "reason": "ok"}'}
             return
         yield {"type": "final", "content": "Đã đăng 1 video."}
@@ -148,6 +149,7 @@ def test_loop_round_runs_on_the_assistants_model_and_verification_stays_on_backg
     _loop_file(tmp_path, "video", mode, "minh")
     r = asyncio.run(lf.run_cycle("brain", "video", "manual"))
     assert r.get("ok"), r
+    assert (r.get("verify") or "").startswith("✓"), "the verify run was recognised and its verdict read"
     assert rec.spec == [(mode, "loop", MINH)], rec.spec
     assert rec.plain == [("suggest", "loop")], "the verification run is on the background model, read-only"
 

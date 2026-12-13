@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 import plugins_host
+import verify_rubric
 import workflow_graph as wg
 from task_store import TaskStore
 from tasks import TasksDeps, TasksFeature
@@ -364,7 +365,7 @@ def _brain(tmp_path, monkeypatch, verify_answers, status="active", step_extra=""
 
         async def query(self, prompt):
             calls.append(prompt)
-            if "KẾT QUẢ CẦN KIỂM CHỨNG" in prompt:
+            if verify_rubric.STEP_RESULT_HEADING in prompt:   # the verifier's run
                 a = answers.pop(0) if answers else ""
                 if a == "__ERROR__":
                     yield {"type": "error", "content": "engine chết"}
