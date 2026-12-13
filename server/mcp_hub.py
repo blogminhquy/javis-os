@@ -3212,7 +3212,7 @@ def claude_config_path(mode="full", vault_root=None, bot=False):
     return str(p)
 
 
-def antigravity_config_path(mode="full", vault_root=None):
+def antigravity_config_path(mode="full", vault_root=None, bot=False):
     """File mcp_config RIÊNG cho một lượt `agy`, tách theo brain (hậu tố băm như Claude).
 
     Chỉ có tác dụng nếu bản `agy` trên máy khai một cờ nhận file cấu hình - `AntigravityCLI.
@@ -3222,6 +3222,9 @@ def antigravity_config_path(mode="full", vault_root=None):
     thứ tương đương, và nó nằm sẵn đó cho ngày cờ kia có thật.
 
     Hình dạng entry lấy từ `antigravity_cli.hub_entry` - KHÔNG viết tay `httpUrl` như bên Gemini.
+
+    `bot=True` (2026-12-13, Bàn với Agent) adds X-Javis-Bot: 1, as `claude_config_path(bot=True)` does, in a file of
+    its own (suffix `_bot`).
     """
     mode = (mode or "full").strip().lower()
     headers = {"Authorization": f"Bearer {hub_token()}", "X-Javis-Mode": mode,
@@ -3231,6 +3234,9 @@ def antigravity_config_path(mode="full", vault_root=None):
         vault = resolved_vault_path(vault_root)
         headers["X-Javis-Vault"] = encode_vault_header(vault)
         hau_to = "_" + hashlib.sha1(vault.encode("utf-8")).hexdigest()[:10]
+    if bot:
+        headers["X-Javis-Bot"] = "1"
+        hau_to += "_bot"
     try:
         import antigravity_cli
         entry = antigravity_cli.hub_entry(hub_url(), headers)

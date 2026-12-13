@@ -50,7 +50,7 @@
     return '<span class="ag-ava' + sm + '" aria-hidden="true">' +
       D.ic(n && (!window.Icons || !window.Icons.has || window.Icons.has(n)) ? n : "sparkles") + '</span>';
   }
-  function st(id) { return S[id] || (S[id] = { id: id, loaded: false, loading: false, messages: [], busy: false, typed: "", edits: {}, sending: "", atts: [], later: [] }); }
+  function st(id) { return S[id] || (S[id] = { id: id, loaded: false, loading: false, messages: [], busy: false, typed: "", edits: {}, noLearn: {}, sending: "", atts: [], later: [] }); }
   function el() { return D && D.host ? D.host() : null; }
   function pane(id) { var h = el(); return h ? h.querySelector('.ag-pane[data-conv="' + id + '"]') : null; }
 
@@ -273,9 +273,14 @@
       }
       var words = k && s0.edits && s0.edits[k] != null ? s0.edits[k] : part.text;
       var going = !!(k && s0.sending === k);
+      // "Bot học câu này" (2026-12-13), as on the inbox's own draft: ticked by default, the sent reply joins the
+      // Agent's documents. Unticking is kept per card, like the edited words.
+      var learnOff = !!(k && s0.noLearn && s0.noLearn[k]);
       return '<div class="ag-card ag-reply" data-mi="' + mi + '" data-pi="' + i + '">' + head +
         '<textarea class="ag-q ag-edit" rows="2" aria-label="' + D.esc(t("ib.ag_edit")) + '"' + (going ? " disabled" : "") + '>' +
           D.esc(words) + '</textarea>' +
+        '<label class="ag-learn" title="' + D.esc(t("ib.dr_learn_t")) + '"><input type="checkbox" class="ag-learn-c"' +
+          (learnOff ? "" : " checked") + (going ? " disabled" : "") + '><span>' + D.esc(t("ib.dr_learn")) + '</span></label>' +
         '<div class="ag-acts"><button type="button" class="s-btn ag-sendc"' + (going || !k ? " disabled" : "") + '>' +
           (going ? D.ic("loader", { cls: "ic-spin" }) : D.ic("send")) + '<span>' + D.esc(t(going ? "ib.ag_sending" : pub ? "ib.ag_send_pub" : "ib.ag_send")) + '</span></button>' +
         '<button type="button" class="s-btn-ghost ag-copy">' + D.ic("copy") + '<span>' + D.esc(t("ib.ag_copy")) + '</span></button></div></div>';
@@ -856,7 +861,7 @@
 
   // A reply card's Send: the words in the card go to the customer through the inbox's own Send; every card of the same
   // proposal turns into its sent form. A refusal (already sent elsewhere) reloads the discussion to show the truth.
-  async function sendCard(c, mi, pi, text) {
+  async function sendCard(c, mi, pi, text, learn) {
     var s = st(c.id), part = ((s.messages[mi] || {}).parts || [])[pi];
     var words = String(text || "").trim();
     if (!part || !part.key || !words || s.sending) return;
@@ -864,7 +869,8 @@
     paintMsgs(c.id);
     var d;
     try {
-      d = await D.api("/conversations/" + c.id + "/agent-chat/send", { method: "POST", body: D.fd({ text: words, key: part.key }) });
+      d = await D.api("/conversations/" + c.id + "/agent-chat/send",
+        { method: "POST", body: D.fd({ text: words, key: part.key, learn: learn ? "1" : "" }) });
     } catch (e) {
       s.sending = "";
       paintMsgs(c.id);
@@ -879,9 +885,12 @@
       });
     });
     delete s.edits[d.key];
+    delete s.noLearn[d.key];
     paintMsgs(c.id);
     var pub = !!(D.isPublic && D.isPublic(D.conv(c.id) || c));
-    D.toast(t(pub ? "ib.ag_sent_pub" : d.tiep_quan ? "ib.ag_sent_took" : "ib.ag_sent"));
+    var said = t(pub ? "ib.ag_sent_pub" : d.tiep_quan ? "ib.ag_sent_took" : "ib.ag_sent");
+    if (learn) said += " " + t(d.learned ? "ib.ag_learned" : "ib.ag_not_learned");
+    D.toast(said);
     if (D.onSent) D.onSent(c);
   }
 
@@ -1019,6 +1028,16 @@
       if (part && part.key) st(c.id).edits[part.key] = ed.value;
       grow(ed);
     };
+    // A reply card's "Bot học câu này": the choice is kept per card, so a redraw never ticks it again.
+    msgs.onchange = function (e) {
+      var box = e.target;
+      if (!box || !box.classList || !box.classList.contains("ag-learn-c")) return;
+      var card = box.closest(".ag-card");
+      var part = card && ((st(c.id).messages[Number(card.getAttribute("data-mi"))] || {}).parts || [])[Number(card.getAttribute("data-pi"))];
+      if (!part || !part.key) return;
+      if (box.checked) delete st(c.id).noLearn[part.key];
+      else st(c.id).noLearn[part.key] = true;
+    };
     msgs.onclick = function (e) {
       var b = e.target && e.target.closest && e.target.closest("button");
       var card = b && b.closest(".ag-card");
@@ -1028,7 +1047,8 @@
       if (!part) return;
       var ed = card.querySelector(".ag-edit");
       var words = ed ? ed.value : part.text;
-      if (b.classList.contains("ag-sendc")) sendCard(c, mi, pi, words);
+      var lc = card.querySelector(".ag-learn-c");
+      if (b.classList.contains("ag-sendc")) sendCard(c, mi, pi, words, !!(lc && lc.checked));
       else if (b.classList.contains("ag-copy")) copy(words);
       else if (b.classList.contains("ag-save")) {
         var pick = card.querySelector("input[type=radio]:checked");
