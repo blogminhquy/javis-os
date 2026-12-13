@@ -44,9 +44,16 @@ check("a time the agent wrote fills the picker", ctx.whenValue("2026-12-20 9:05"
 let h = draw({ kind: "task", title: "Kiểm kho", do: "Kiểm tồn kho cho khách <b>Tâm</b>", level: "full" });
 check("a task card: its words in an editable box, escaped", /<textarea class="ag-q ag-edit"[^>]*>Kiểm tồn kho cho khách &lt;b&gt;Tâm&lt;\/b&gt;<\/textarea>/.test(h), h);
 check("its time, empty meaning now", /<input type="datetime-local" class="ag-act-when" value="">/.test(h) && h.includes(vi["ib.ag_act_when_now"]));
-check("the three levels, the agent's pick checked, each saying what it allows",
-  (h.match(/class="ag-level-r"/g) || []).length === 3 && /value="full" checked/.test(h) && !/value="suggest" checked/.test(h) &&
+check("the three levels, each saying what it allows", (h.match(/class="ag-level-r"/g) || []).length === 3 &&
   h.includes(vi["ib.ag_lv_full_d"]) && h.includes(vi["ib.ag_lv_suggest_d"]) && h.includes(vi["ib.ag_lv_auto_d"]), h);
+check("full access proposed by the agent is never preselected: the lightest is, with a note",
+  /value="suggest" checked/.test(h) && !/value="full" checked/.test(h) && h.includes(vi["ib.ag_act_full_hint"]), h);
+let h2 = draw({ kind: "task", do: "x", level: "auto" });
+check("a lighter level proposed by the agent is preselected", /value="auto" checked/.test(h2) && !h2.includes(vi["ib.ag_act_full_hint"]), h2);
+S.actLevel["0123456789abcdef"] = "full";
+h2 = draw({ kind: "task", do: "x", level: "full" });
+check("full access once the owner picks it, and the note goes", /value="full" checked/.test(h2) && !h2.includes(vi["ib.ag_act_full_hint"]), h2);
+S.actLevel = {};
 check("radio groups are per card", /name="ag-lv-7-2-1"/.test(h));
 check("its button hands the job over, Skip beside it", h.includes(vi["ib.ag_act_run_task"]) && /class="s-btn ag-run"/.test(h) &&
   /class="s-btn-ghost ag-adrop"/.test(h));
@@ -97,13 +104,20 @@ check("a note refreshes the profile shown beside the chat", /if \(part\.kind ===
 check("clicks: run with the card's time and checked level, skip, undo",
   /else if \(b\.classList\.contains\("ag-run"\)\) \{\s*var wi = card\.querySelector\("\.ag-act-when"\), lr = card\.querySelector\("\.ag-level-r:checked"\);\s*runAction\(c, mi, pi, words, wi \? wi\.value : "", lr \? lr\.value : ""\);/.test(AG) &&
   /ag-adrop"\)\) dropAction\(c, mi, pi, false\)/.test(AG) && /ag-aundo"\)\) dropAction\(c, mi, pi, true\)/.test(AG));
+const rf = fn(AG, "  function refresh(c) {");
+check("a job running now: the open panel reads the discussion again every 20 seconds for 30 minutes, not while busy or editing",
+  /if \(part\.kind === "task" && d\.done && !d\.done\.due_human && d\.done\.orchestration === "auto"\) s\.jobWait = Date\.now\(\);/.test(ra) &&
+  /Date\.now\(\) - s\.jobWait > 1800000 \|\| Date\.now\(\) - \(s\.jobPoll \|\| 0\) < 20000\) return;/.test(rf) &&
+  /if \(s\.busy \|\| s\.sending \|\| s\.loading \|\| s\.running\) return;/.test(rf) && /a\.closest\("\.ag-card"\)\) return;/.test(rf) &&
+  /load\(c\);/.test(rf), rf);
 check("the time and level the owner picks are kept per card",
   /contains\("ag-act-when"\)\) \{ actField\(ed, "actWhen", ed\.value\); return; \}/.test(AG) &&
   /contains\("ag-level-r"\)\) \{ actField\(box, "actLevel", box\.value\); return; \}/.test(AG) && /actWhen: \{\}, actLevel: \{\}, running: ""/.test(AG));
 
 // ---- looks and words ----
 check("16px and a 44px time picker on a phone, compact on a computer",
-  /\.ag-act-when \{[^}]*min-height: 44px;[^}]*font-size: 16px;/.test(CSS) && /\.ag-act-title, \.ag-when, \.ag-act-when \{ font-size: 14px; \}/.test(COMPACT));
+  /\.ag-act-when \{[^}]*min-height: 44px;[^}]*font-size: 16px;/.test(CSS) && /\.ag-act-title, \.ag-when, \.ag-act-when, \.ag-act-hint \{ font-size: 14px; \}/.test(COMPACT) &&
+  /\.ag-act-hint \{[^}]*font-size: 16px;/.test(CSS));
 check("full access is marked as a warning", /\.ag-level label:has\(input\[value="full"\]:checked\) \{ border-color: var\(--warn-line\);/.test(CSS));
 const keys = Object.keys(vi).filter((k) => k.startsWith("ib.ag_act_") || k.startsWith("ib.ag_lv_"));
 check("every card word in both languages", keys.length >= 26 && keys.every((k) => en[k]), keys.filter((k) => !en[k]).join(","));

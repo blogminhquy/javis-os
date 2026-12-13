@@ -518,7 +518,7 @@ button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: po
   .ag-learn { min-height: 32px; }
   .ag-learn input { width: 16px; height: 16px; }
   .ag-m time, .ag-working small, .ag-scope small, .ag-foot { font-size: 12.5px; }
-  .ag-act-title, .ag-when, .ag-act-when { font-size: 14px; }
+  .ag-act-title, .ag-when, .ag-act-when, .ag-act-hint { font-size: 14px; }
   .ag-when small { font-size: 12.5px; }
   .ag-act-when { min-height: 34px; }
 }

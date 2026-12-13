@@ -366,13 +366,17 @@
     }
     var label = kind === "note" ? "ib.ag_act_run_note" : kind === "remind" ? "ib.ag_act_run_remind" : "ib.ag_act_run_task";
     if (kind === "task") {
-      var lv = k && s0.actLevel[k] ? s0.actLevel[k] : (part.level || "suggest");
+      // Full access is never the default: the agent's pick may come from the customer's words, so a proposed "full"
+      // starts at the lightest level, with a note, until the owner picks it (review, 2026-12-13).
+      var picked = k && s0.actLevel[k];
+      var lv = picked || (part.level && part.level !== "full" ? part.level : "suggest");
       var name = "ag-lv-" + c.id + "-" + mi + "-" + i;
       body += '<fieldset class="ag-scope ag-level"><legend>' + D.esc(t("ib.ag_act_level")) + '</legend>' +
         ACT_LEVELS.map(function (v) {
           return '<label><input type="radio" class="ag-level-r" name="' + name + '" value="' + v + '"' + (v === lv ? " checked" : "") + dis + '>' +
             '<span><b>' + D.esc(levelName(v)) + '</b><small>' + D.esc(t(LV_DESC[v])) + '</small></span></label>';
-        }).join("") + '</fieldset>';
+        }).join("") + '</fieldset>' +
+        (!picked && part.level === "full" ? '<p class="ag-act-hint">' + D.esc(t("ib.ag_act_full_hint")) + '</p>' : "");
     }
     return open + head + body +
       '<div class="ag-acts"><button type="button" class="s-btn ag-run"' + (going || !k ? " disabled" : "") + '>' +
@@ -1003,6 +1007,8 @@
     s.messages.forEach(function (x) {
       (x.parts || []).forEach(function (q) { if (q.type === "action" && q.key === d.key) { q.state = "done"; q.done = d.done; } });
     });
+    // A job running now reports back into this discussion: `refresh` reads it again for a while (no push reaches the panel).
+    if (part.kind === "task" && d.done && !d.done.due_human && d.done.orchestration === "auto") s.jobWait = Date.now();
     delete s.edits[d.key];
     delete s.actWhen[d.key];
     delete s.actLevel[d.key];
@@ -1430,8 +1436,17 @@
 
   // The customer chat moved on (a new message): the count in the head follows, nothing else is redrawn.
   function refresh(c) {
-    var p = pane(c.id);
-    if (p && st(c.id).loaded) paintHead(c);
+    var p = pane(c.id), s = st(c.id);
+    if (p && s.loaded) paintHead(c);
+    // A job handed over from a card answers into this discussion, and no push reaches the panel: while one may still be
+    // running (30 minutes) the discussion is read again every 20 seconds or so, never while the agent answers, a card
+    // runs or the owner is editing a card.
+    if (!p || !s.jobWait || Date.now() - s.jobWait > 1800000 || Date.now() - (s.jobPoll || 0) < 20000) return;
+    if (s.busy || s.sending || s.loading || s.running) return;
+    var a = document.activeElement;
+    if (a && p.contains(a) && a.closest && a.closest(".ag-card")) return;
+    s.jobPoll = Date.now();
+    load(c);
   }
 
   window.JavisInboxAgent = { mount: mount, refresh: refresh, has: function (id) { return !!pane(id); },

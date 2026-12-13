@@ -456,6 +456,7 @@
 .ag-level label:has(input[value="full"]:checked) { border-color: var(--warn-line); background: var(--warn-wash); }
 .ag-level input[value="full"] { accent-color: var(--warn-ink); }
 .ag-act-warn { padding: 7px 9px; border-radius: 9px; background: var(--warn-wash); color: var(--warn-ink); }
+.ag-act-hint { margin: 0; color: var(--warn-ink); font-size: 16px; }
 .ag-chips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0; }
 .ag-qc { padding: 4px 11px; min-height: 32px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ib-ai) 40%, transparent);
   background: var(--bg2); color: var(--ib-ai-ink); font: inherit; font-size: 16px; cursor: pointer; white-space: nowrap; }
