@@ -69,7 +69,9 @@ function bocHam(src, khai) {
   return src.slice(dau + 1, j);
 }
 
-const consoleSrc = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+const consoleSrc = fs.readFileSync(path.join(ROOT, "dashboard", "console-settings.js"), "utf8");
 const than = bocHam(consoleSrc, "function renderPetCard(host, tuMayChu) {");
 check("bóc được hàm renderPetCard khỏi console.js", !!than && than.length > 2000,
   than ? than.length + " ký tự" : "không thấy");

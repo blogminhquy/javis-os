@@ -549,7 +549,10 @@ try:
 finally:
     cfgmod.read_settings = _rs
 reset()
-con = (Path(ROOT) / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+# "settings"); what this test pins about them is read from both files together.
+con = (Path(ROOT) / "dashboard" / "console.js").read_text(encoding="utf-8") + "\n" + (
+    Path(ROOT) / "dashboard" / "console-settings.js").read_text(encoding="utf-8")
 vi = json.loads((Path(ROOT) / "dashboard" / "i18n" / "vi.json").read_text(encoding="utf-8"))
 en = json.loads((Path(ROOT) / "dashboard" / "i18n" / "en.json").read_text(encoding="utf-8"))
 check("the voice settings card explains a paused card in both languages",

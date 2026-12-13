@@ -8,7 +8,10 @@ from pathlib import Path
 import re
 
 
-CONSOLE = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+# "settings"); what this test pins about them is read from both files together.
+CONSOLE = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8") + "\n" + (
+    ROOT / "dashboard" / "console-settings.js").read_text(encoding="utf-8")
 CONSOLE_CSS = (ROOT / "dashboard" / "console.css").read_text(encoding="utf-8")
 STYLE = (ROOT / "dashboard" / "style.css").read_text(encoding="utf-8")
 MOBILE = (ROOT / "dashboard" / "mobile-chat.js").read_text(encoding="utf-8")

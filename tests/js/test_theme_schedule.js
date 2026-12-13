@@ -219,7 +219,9 @@ function bodyOf(src, decl) {
   }
   return src.slice(start + 1, j);
 }
-const consoleSrc = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+const consoleSrc = fs.readFileSync(path.join(ROOT, "dashboard", "console-settings.js"), "utf8");
 const renderBody = bodyOf(consoleSrc, "function renderThemeBox(box) {");
 const nowBody = bodyOf(consoleSrc, "function themeNowText(T) {");
 check("found renderThemeBox and themeNowText in console.js", !!renderBody && !!nowBody);

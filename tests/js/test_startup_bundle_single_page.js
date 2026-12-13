@@ -34,6 +34,8 @@ const MOVED = {
   logins: ["login-vault.js"], terminal: ["code-term.js"], learn: ["backup-link.js"],
   // 2026-12-13: the health scan and interface errors, opened from Settings > Updates.
   health: ["health-panel.js"],
+  // 2026-12-13: the Settings, Mascot, Usage and Updates pages, split out of console.js.
+  settings: ["console-settings.js"],
 };
 Object.keys(MOVED).forEach(group => MOVED[group].forEach(f => {
   check(f + " loads with the group \"" + group + "\"", files(group).includes(f), files(group));
@@ -118,7 +120,9 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    (the Cookies, Terminal, Self-learning and Connections pages). The ceiling follows the code down.
 //    3184 (2026-12-13, -16 KB): health-panel.js went to the lazy group "health" (nothing had mounted it since the
 //    Tasks page replaced the Work page; Settings > Updates opens it now) and web-watch.js, also unmounted, was removed.
-const CEILING = 3184 * 1024;
+//    3101 (2026-12-13, -83 KB): the Settings, Mascot, Usage and Updates pages left console.js for console-settings.js
+//    (lazy group "settings"). console.js keeps the router and a small kit of shared helpers for page files.
+const CEILING = 3101 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

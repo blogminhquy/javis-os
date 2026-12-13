@@ -23,7 +23,9 @@ const pet = read("dashboard/pet.js");
 const app = read("dashboard/app.js");
 const html = read("dashboard/index.html");
 const css = read("dashboard/style.css");
-const console_js = read("dashboard/console.js");
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+const console_js = read("dashboard/console.js") + "\n" + read("dashboard/console-settings.js");
 const uiActions = read("dashboard/ui-actions.js");
 const uiTargets = read("server/ui_targets.py");
 const branding = read("dashboard/branding.js");
@@ -146,7 +148,7 @@ check("console.js: pet trong RAIL_ITEMS",
 // Navigation to the mascot tab is exercised in test_settings_tabs.js.
 check("console.js: pet có trong VIEW_META",
   trongDanhSach(console_js, "const VIEW_META", "pet"));
-check("console.js: renderPage định tuyến pet", /if \(id === "pet"\) return renderPetPage\(el\);/.test(console_js));
+check("console.js: renderPage định tuyến pet", /if \(id === "pet"\) return CS\.renderPetPage\(el\);/.test(console_js));   // 2026-12-13: through console-settings.js
 check("ui-actions.js: pet trong PAGES", trongDanhSach(uiActions, "PAGES", "pet"));
 check("ui_targets.py: pet trong PAGES", trongDanhSach(uiTargets, "PAGES", "pet"));
 check("ui_targets.py: bí danh 'linh vat' trỏ về pet", /"linh vat": "pet"/.test(uiTargets));
@@ -278,7 +280,8 @@ check("ws.onclose gọi baoDutMang", /ws\.onclose = \(e?\) => \{[\s\S]{0,320}bao
     && !/settings-two-col" id="petPageBody"/.test(console_js));
   check("css: một cột ở mọi khổ màn", /\.pet-page-body \{ display: flex; flex-direction: column;/.test(railCss));
   // Thứ tự đọc: thẻ HÌNH DÁNG phải đứng TRƯỚC thẻ có nút Lưu.
-  const than = console_js.slice(console_js.indexOf("const ve = () => {", console_js.indexOf("function renderPetCard")));
+  // 2026-12-13: the drawing function was named `ve` in console.js; it took an English name in console-settings.js.
+  const than = console_js.slice(console_js.indexOf("const draw = () => {", console_js.indexOf("function renderPetCard")));
   check("hình dáng lên trước, khối nút Lưu xuống cuối",
     than.indexOf("editorHtml") > 0
     && than.indexOf("editorHtml") < than.indexOf("setPetSave"));

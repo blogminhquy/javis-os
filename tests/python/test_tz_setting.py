@@ -95,7 +95,10 @@ if os.name != "nt":
 # ---- 5. The dashboard has the pickers ----
 html = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
 app = (ROOT / "dashboard" / "app.js").read_text(encoding="utf-8")
-con = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+# "settings"); what this test pins about them is read from both files together.
+con = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8") + "\n" + (
+    ROOT / "dashboard" / "console-settings.js").read_text(encoding="utf-8")
 check("index.html loads tz-picker.js before app.js",
       0 < html.find("/static/tz-picker.js") < html.find("/static/app.js"))
 check("the first-run setup has a timezone picker", 'id="wzTz"' in html)

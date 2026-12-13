@@ -102,11 +102,14 @@ check("bộ não lạ không ghi model", doc().get("brain_models") == {"antigrav
       and doc().get("brain_model") == "m1")
 
 # ---- 5. Chốt chặn: key nào console.js gửi thì main.py phải nhận ----
-# 0.65.19: thẻ Giọng nói TỰ LƯU từng ô qua luuGiong({...}), không còn một khối data của nút Lưu.
-# Gom key từ MỌI lời gọi luuGiong trong console.js rồi soi nhánh voice của main.py.
-js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8", errors="replace")
+# 0.65.19: thẻ Giọng nói TỰ LƯU từng ô qua saveVoice({...}), không còn một khối data của nút Lưu.
+# Gom key từ MỌI lời gọi saveVoice trong console-settings.js rồi soi nhánh voice của main.py. (2026-12-13: the function
+# was named luuGiong while it lived in console.js; it took an English name when it moved.)
+# 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+# "settings"); what this test pins about them is read from both files together.
+js = (ROOT / "dashboard" / "console-settings.js").read_text(encoding="utf-8", errors="replace")
 keys_js = set()
-for m in re.finditer(r"luuGiong\(\{([^}]*)\}\)", js):
+for m in re.finditer(r"saveVoice\(\{([^}]*)\}\)", js):
     keys_js |= set(re.findall(r"(\w+):", m.group(1)))
 check("đọc được các ô tự lưu của thẻ Giọng nói trong console.js: " + ", ".join(sorted(keys_js)), len(keys_js) >= 7)
 src = (SERVER / "main.py").read_text(encoding="utf-8", errors="replace")

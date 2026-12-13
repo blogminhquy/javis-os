@@ -95,7 +95,10 @@ check("có lỗi: last_error mang provider, label, error, at",
 vb.xoa_loi_lan_nhanh()
 
 # ---- 3b. thẻ Cài đặt và i18n ----
-cjs = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+# "settings"); what this test pins about them is read from both files together.
+cjs = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8") + "\n" + (
+    ROOT / "dashboard" / "console-settings.js").read_text(encoding="utf-8")
 check("console.js vẽ last_error vào thẻ Giọng nói", "o.last_error" in cjs and "v2LastErr" in cjs)
 for lang in ("vi", "en"):
     d = json.loads((ROOT / "dashboard" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))

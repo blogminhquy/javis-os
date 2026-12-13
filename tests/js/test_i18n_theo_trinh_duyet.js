@@ -152,9 +152,11 @@ const cho = (ms = 30) => new Promise((r) => setTimeout(r, ms));
         helpers.uiLangForServer("vi", S) === "vi" && helpers.uiLangForServer("en", S) === "en");
   check("uiLangChoices: ô chọn có cả tiếng Đức; server cũ chưa trả ui_lang_list thì dùng lang_list",
         helpers.uiLangChoices(S).some((l) => l.ma === "de") && helpers.uiLangChoices({ lang_list: S.lang_list }).length === 2);
+  // 2026-12-13: the Settings page moved to console-settings.js, taking one of the three writes with it.
+  const conAll = con + "\n" + fs.readFileSync(path.join(ROOT, "dashboard/console-settings.js"), "utf8");
   check("console.js: không còn chỗ nào ghi thẳng ui_lang chưa qua uiLangForServer",
-        !/ui_lang: (sel|selUi)\.value/.test(con) && !/ui_lang: I\.lang\(\)/.test(con)
-        && (con.match(/ui_lang: uiLangForServer\(/g) || []).length === 3);
+        !/ui_lang: (sel|selUi)\.value/.test(conAll) && !/ui_lang: I\.lang\(\)/.test(conAll)
+        && (conAll.match(/ui_lang: uiLangForServer\(/g) || []).length === 3);
   check("console.js: cả hai ô chọn ngôn ngữ giao diện lấy danh sách từ uiLangChoices",
         (con.match(/uiLangChoices\(s\)/g) || []).length >= 3);
   const cfg = fs.readFileSync(path.join(ROOT, "server/config.py"), "utf8");

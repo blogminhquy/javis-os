@@ -106,7 +106,10 @@ main._watchtower_ly_do = _lydo_cu
 # 3. Dashboard phải nói ra LỆNH BẬT, không chỉ nói "thiếu Watchtower"
 # ============================================================
 # Biết mình thiếu gì mà không biết gõ gì thì vẫn tắc. Lệnh này là toàn bộ giá trị của bản vá.
-CON = io.open(os.path.join(ROOT, "dashboard", "console.js"), encoding="utf-8").read()
+# 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+# "settings"); what this test pins about them is read from both files together.
+CON = io.open(os.path.join(ROOT, "dashboard", "console.js"), encoding="utf-8").read() + "\n" + io.open(
+    os.path.join(ROOT, "dashboard", "console-settings.js"), encoding="utf-8").read()
 check("dashboard đọc mã lý do từ server", "self_update_off" in CON)
 check("CANARY: nhánh watchtower_off chỉ ra ĐÚNG lệnh bật",
       "docker compose --profile update up -d" in CON)

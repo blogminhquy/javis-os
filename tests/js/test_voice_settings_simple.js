@@ -18,7 +18,9 @@ const vm = require("vm");
 const root = path.join(__dirname, "..", "..");
 const doc = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const html = doc("dashboard/index.html");
-const cs = doc("dashboard/console.js");
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+const cs = doc("dashboard/console.js") + "\n" + doc("dashboard/console-settings.js");
 const app = doc("dashboard/app.js");
 const vi = JSON.parse(doc("dashboard/i18n/vi.json"));
 const en = JSON.parse(doc("dashboard/i18n/en.json"));
@@ -97,6 +99,8 @@ async function run(options, edgeVoice = "vi-VN-HoaiMyNeural", models = null) {
   edge.value = edgeVoice;
   const saves = [], refreshes = [];
   const ctx = {
+    // 2026-12-13: in console-settings.js the page generation and the settings copy come through the kit (K).
+    K: { renderGen: () => 0, setSettings() {} },
     document: { getElementById: $ }, _renderGen: 0, _settings: {}, WARN_ICON: "!",
     esc: (s) => String(s), t: (k, p) => (p ? k + JSON.stringify(p) : k),
     // /voice/brain-models trả danh sách model của một bộ não (0.65.26), mọi URL khác là /voice/options.

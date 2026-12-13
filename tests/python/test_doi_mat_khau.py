@@ -153,7 +153,10 @@ check("CANARY: /auth/password KHÔNG nằm trong danh sách miễn đăng nhập
 # ============================================================
 # 6. Dashboard đã nối đúng đường (cả HAI bề mặt tài khoản)
 # ============================================================
-_console = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+# "settings"); what this test pins about them is read from both files together.
+_console = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8") + "\n" + (
+    ROOT / "dashboard" / "console-settings.js").read_text(encoding="utf-8")
 _app = (ROOT / "dashboard" / "app.js").read_text(encoding="utf-8")
 _html = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
 

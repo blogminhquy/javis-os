@@ -41,10 +41,12 @@ const map = (con.match(/const NHOM_TRANG = \{([\s\S]*?)\};/) || [])[1] || "";
 check("every page that needs lazy code is mapped in NHOM_TRANG",
   /workspace: \["congviec"\]/.test(map) && /teams: \["congviec", "teams"\]/.test(map) && /conversations: \["hoithoai"\]/.test(map)
   && /chatbots: \["hoithoai"\]/.test(map) && /packs: \["packs"\]/.test(map) && /plugins: \["packs"\]/.test(map) && /mcp: \["packs"\]/.test(map)
-  && /usage: \["usage"\]/.test(map) && /webhooks: \["webhooks"\]/.test(map));
+  // 2026-12-13: the Usage page is drawn by console-settings.js, so it waits for that group too.
+  && /usage: \["usage", "settings"\]/.test(map) && /webhooks: \["webhooks"\]/.test(map));
 check("renderPage waits for the page's group, and stops if the user moved on meanwhile",
   /await window\.JavisNapCham\.cho\(nhomCan\);\n\s+if \(gen !== _renderGen\) return;/.test(con));
-check("the Settings usage tab waits for usage.js itself", /if \(!window\.JavisUsage && window\.JavisNapCham\) await window\.JavisNapCham\.cho\("usage"\);/.test(con));
+// 2026-12-13: the Settings page lives in console-settings.js.
+check("the Settings usage tab waits for usage.js itself", /if \(!window\.JavisUsage && window\.JavisNapCham\) await window\.JavisNapCham\.cho\("usage"\);/.test(read("dashboard/console-settings.js")));
 check("the zip plugin button is not deferred (the file picker only opens inside the click)",
   /if \(d\.zip !== undefined\) \{ closeLayer\(true\); pickZip\(\); return; \}/.test(con)
   && /function pickZip\(\) \{\n(\s+\/\/[^\n]*\n)*\s+if \(!window\.JavisPacks/.test(con));

@@ -167,7 +167,10 @@ check("a chained traceback reports the last exception",
 check("plain INFO lines are not an error", updater.startup_error("INFO:     Started\nINFO:     Waiting\n") == "")
 
 # ---- 7. The update screen shows it ----
-js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+# "settings"); what this test pins about them is read from both files together.
+js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8") + "\n" + (
+    ROOT / "dashboard" / "console-settings.js").read_text(encoding="utf-8")
 check("both update screens append the cause to the rolled-back line",
       js.count("_updCause(state.state)") == 1 and js.count("_updCause(s.state)") == 1)
 for lang in ("vi", "en"):
