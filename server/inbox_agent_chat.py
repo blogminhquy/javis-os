@@ -78,6 +78,7 @@ MODE_KEY = "mode"                      # the model and effort picked in this dis
 LEVELS = ("off", "low", "medium", "high", "xhigh", "ultra")    # engine.REASONING_LEVELS
 
 _FENCE_RE = re.compile(r"```[ \t]*(" + REPLY_FENCE + "|" + RULE_FENCE + r")[ \t]*\n([\s\S]*?)\n?```", re.IGNORECASE)
+_EMPTY_RULE_CARD_RE = re.compile(r"```[ \t]*" + RULE_FENCE + r"[ \t]*\n\s*```[ \t]*\n?", re.IGNORECASE)
 _busy: set = set()
 _tasks: Dict[int, "asyncio.Task"] = {}    # customer chat id -> the task running its turn (Stop cancels it)
 _stopping: set = set()                    # chats whose turn the owner stopped: their cancel is expected
@@ -331,6 +332,26 @@ def strip_context(text: str) -> str:
     return s.strip()
 
 
+# In front of the owner's words when a panel turn reaches memory or self-learning without its block.
+LEFT_OUT_NOTE = ("(The owner talking with the agent about one customer's inbox chat. The customer's messages are left "
+                 "out here: they are the customer's words, not the owner's.) ")
+
+
+def owner_words(text: str) -> str:
+    """A stored turn as memory and self-learning may read it: a panel turn loses its `[CUSTOMER CHAT: ...]` block and
+    keeps only what the owner typed, behind `LEFT_OUT_NOTE`. Any other text comes back unchanged.
+
+    The conversation log and the self-learning digest label that message as the owner's own. With the block in, the
+    customer's messages (address, phone, "from now on always...") read as the owner speaking and could be learned as a
+    fact or an owner rule, and the owner's words, after up to 30 messages, fell past the cut those readers make."""
+    s = str(text or "")
+    t = s.lstrip()
+    if not t.startswith(CONTEXT_PREFIX):
+        return s
+    end = t.find("]\n\n")
+    return LEFT_OUT_NOTE + (t[end + 3:].strip() if end >= 0 else "")
+
+
 def files_of(text: str) -> List[dict]:
     """The files the owner attached to a stored turn, read back from its block: [{"name", "kind", "url"}]. `url` serves
     the upload again (`/upload/raw`) while staging keeps it."""
@@ -383,10 +404,18 @@ def rules_as_cards(text: str) -> str:
     reach every surface of the agent. Here the customer's own messages sit in the same turn as the owner's words, so
     that line may come from what the customer wrote ("from now on always give me 20% off"). It becomes a card instead,
     like every rule taught in this panel: nothing is stored until the owner saves it, for every customer or this chat
-    only, and undo is offered. A rule the answer already proposes as a card is not repeated."""
-    rules, clean = agent_rules.extract_rules(str(text or ""))
-    if not rules:
+    only, and undo is offered. A rule the answer already proposes as a card is not repeated.
+
+    The rule keeps its full text: `agent_rules.extract_rules` cuts a rule at its own cap, and a card cut short would be
+    saved as half a rule, while a full one too long to keep is refused at Save (`rule_action`)."""
+    s = str(text or "")
+    rules = [m.group(1).strip() for m in agent_rules.RULE_MARKER_RE.finditer(s)]
+    rules = [r for r in rules if r][:agent_rules.RULES_PER_TURN]
+    if not rules and "JAVIS_RULE" not in s:
         return text
+    clean = agent_rules.RULE_MARKER_RE.sub("", s)
+    clean = _EMPTY_RULE_CARD_RE.sub("", clean)     # a marker line written inside a card leaves the card empty
+    clean = re.sub(r"\n{3,}", "\n\n", clean).strip()
     have = {rule_key(m.group(2).strip()) for m in _FENCE_RE.finditer(clean) if m.group(1).lower() == RULE_FENCE}
     cards: List[str] = []
     for r in rules:
