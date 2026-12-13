@@ -5319,3 +5319,59 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   .tm-page.tm-mini .tm-new, .tm-page.tm-mini .tm-import { font-size: 0; gap: 0; padding: 8px; margin-left: 0; }
   .tm-page.tm-mini .tm-import svg, .tm-page.tm-mini .tm-import .ic { width: 18px; height: 18px; }
 }
+
+/* ===== Empty chat greeting (Chat page, 2026-12-13) =====
+   Owner: the redesign sample's new-chat screen reads well (the star, a greeting, the composer right under it, a mountain
+   scene at the foot) and the app should have it "light but as good-looking". So it is CSS only, nothing runs at start-up:
+   - #chatHello (built with the Chat page, console.js renderChat) shows only while #chatArea has no message, and the
+     composer rises under it. The first message makes #chatArea non-empty and every rule here stops matching, so the chat
+     is as before.
+   - The scene is one static SVG per theme (chat-scene-light.svg, chat-scene-dark.svg, about 10 KB, 3 KB gzipped, against
+     157 KB and a noise filter in the sample). A CSS background is fetched only when its rule matches, so a brain that
+     opens on an old chat never downloads it. The sun is a tiny inline SVG so it stays round while the scene stretches.
+   - Not on the Javis screen and not while a file is being edited beside the chat (.edit-on): no room there.
+   - A browser without :has() keeps the old layout whole, because every rule below sits behind it. */
+.chat-hello { display: none; }
+.chatpage-main:not(.edit-on):has(> .chatpage-slot > #chatArea:empty) { position: relative; }
+.chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { justify-content: center; padding-bottom: clamp(100px, 21vh, 290px); }
+.chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) > #chatArea { display: none; }
+.chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) > .hud-voice { max-width: 760px; }
+.chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) > .chat-hello { display: flex; flex-direction: column;
+  align-items: center; gap: 6px; text-align: center; margin-bottom: 14px; }
+/* The two pictures are painted under the greeting and the composer: they are positioned, so without these two rules they
+   would sit on top of ordinary content. */
+.chat-hello > * { position: relative; z-index: 1; }
+.chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) > :not(.chat-hello) { position: relative; z-index: 1; }
+.chat-hello img { width: 66px; height: 66px; margin-bottom: 8px; }
+.chat-hello b { font-size: clamp(27px, 2.7vw, 36px); font-weight: 600; letter-spacing: -.02em; line-height: 1.2; color: var(--text); }
+.chat-hello span { font-size: 17px; color: var(--text2); }
+.chat-hello::after { content: ""; position: absolute; inset: auto 0 0; height: 40%; pointer-events: none;
+  background: url(/static/chat-scene-dark.svg?v=1) 0 100% / 100% 100% no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3CradialGradient id='b'%3E%3Cstop offset='.42' stop-color='%23fab476' stop-opacity='.36'/%3E%3Cstop offset='1' stop-color='%23fab476' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='50' fill='url(%23b)'/%3E%3Ccircle cx='50' cy='50' r='21' fill='%23ffe7b0'/%3E%3C/svg%3E") right 11% top -8% / auto 84% no-repeat,
+    linear-gradient(transparent, var(--scene-glow) 74%);
+  -webkit-mask-image: linear-gradient(transparent, #000 13%); mask-image: linear-gradient(transparent, #000 13%); }
+/* Night sky (dark theme only; owner, 2026-12-13: the stars should show more): a 2 KB file of dots over the whole page
+   above the hills, behind everything. Its own layer, so the dots stay round while the hills stretch. */
+.chat-hello::before { content: ""; position: absolute; inset: 0 0 24%; pointer-events: none;
+  background: url(/static/chat-stars.svg?v=1) 50% 50% / cover no-repeat;
+  -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent); mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent); }
+:root[data-theme="light"] .chat-hello::before { display: none; }
+:root[data-theme="light"] .chat-hello::after {
+  background-image: url(/static/chat-scene-light.svg?v=1),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='a' x2='0' y2='1'%3E%3Cstop stop-color='%23ffad5e'/%3E%3Cstop offset='1' stop-color='%23ffdf86'/%3E%3C/linearGradient%3E%3CradialGradient id='b'%3E%3Cstop offset='.42' stop-color='%23ffce83' stop-opacity='.42'/%3E%3Cstop offset='1' stop-color='%23ffce83' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='50' cy='50' r='50' fill='url(%23b)'/%3E%3Ccircle cx='50' cy='50' r='21' fill='url(%23a)'/%3E%3C/svg%3E"),
+    linear-gradient(transparent, var(--scene-glow) 74%); }
+@media (max-width: 860px) {
+  .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { padding-bottom: clamp(110px, 28vh, 260px); }
+  .chat-hello img { width: 58px; height: 58px; }
+  /* A narrow screen shows the right two thirds of the scene, as the sample does, so the sun and both forests stay in. */
+  .chat-hello::after { height: 31%; background-size: 149% 100%, auto 78%, auto; background-position: 65% 100%, right -14% top -6%, 0 0; }
+  /* Keyboard up: the room is for typing. The scene and the star go, the composer sits on the keyboard as it always did. */
+  body.kb-open .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { padding-bottom: 0; justify-content: flex-start; }
+  body.kb-open .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) > .chat-hello { margin-top: auto; margin-bottom: auto; }
+  body.kb-open .chat-hello::before, body.kb-open .chat-hello::after, body.kb-open .chat-hello img { display: none; }
+}
+/* A short window (a phone on its side, a small laptop pane): the greeting keeps its two lines, the picture goes. */
+@media (max-height: 560px) {
+  .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { padding-bottom: 0; }
+  .chat-hello::before, .chat-hello::after, .chat-hello img { display: none; }
+}
