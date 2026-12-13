@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.714.1] - 2026-12-13
+### Sửa lỗi
+- **Javis Gate không còn bày tool riêng của một tài khoản ra cho AI bên ngoài.** Trước đây ChatGPT hay Claude nối qua Gate thấy luôn mấy tool Javis hay dùng nhất, ví dụ tool gửi tin của đúng một tài khoản Zalo. Nay Gate chỉ hiện các tool chung của Javis; tool của từng nguồn vẫn tìm và chạy được qua ô tìm tool như trước.
+- **Việc AI bên ngoài làm qua Gate không còn làm đổi danh sách tool Javis ghim sẵn cho chính mình.**
+
 ## [0.714.0] - 2026-12-13
 ### Cải thiện
 - **Bước kiểm chứng giờ soát cả con số.** Ba chỗ tự kiểm việc đã làm xong (nghiệm thu việc chạy nền, agent kiểm chứng của từng bước workflow, vòng kiểm chứng của Loop) dùng chung một bộ 6 tiêu chí: giao đủ sản phẩm, làm đúng yêu cầu, số khớp nguồn, số khớp nhau, dùng được ngay, làm xong hết. Báo cáo có số lệch với dữ liệu gốc, tổng không bằng các phần, hay % tính sai sẽ bị trả lại để sửa trước khi tới tay bạn.
