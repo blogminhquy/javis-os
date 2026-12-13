@@ -16,14 +16,11 @@ Use it when the job is just keeping an eye on a page: a competitor's price, a ne
 
 Tell Javis something like "watch this page and tell me when the shirt drops below $20", with the link. Javis uses the `javis_watch` tool and replies with the watch id. Every engine can do this.
 
-## Create it on the Recurring work page
+In the same sentence, say when to alert (any change, a phrase appearing, a price below a threshold) and how often to check (5 minutes to 7 days, 60 minutes by default). The first check runs within 30 seconds. The hand-made form of the old Recurring work page is gone since 0.723.0: a watch is now created by asking in chat only.
 
-1. Open **Recurring work**, then the **Page watch** tab.
-2. Paste the **Page address**, pick **Alert when**, and fill in the text or price threshold if needed.
-3. Set **Check every** (5 minutes to 7 days, 60 minutes by default) and a name.
-4. Press **Start watching**. The first check runs within 30 seconds.
+## See and manage it on the Tasks page
 
-Each watch has **Check now**, **Pause** / **Resume** and **Delete**. Its card shows how many checks ran, the last alert and the last error if any.
+Watches sit with the recurring work on the **Tasks** page. Each one has **Check now**, **Pause** / **Resume** and **Delete**.
 
 ## Prices Javis understands
 

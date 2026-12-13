@@ -1233,6 +1233,9 @@
  ],
  "learn": [
   "/static/backup-link.js?v=1"
+ ],
+ "health": [
+  "/static/health-panel.js?v=1"
  ]
 }</script>
   <script src="/static/nap-cham.js?v=1"></script>
@@ -1402,10 +1405,8 @@
   <!-- mcp-form-parse.js (reads a pasted MCP config for the "add your own MCP" form) loads with the lazy group "packs"
        (2026-12-13): only the Connections page opens that form. -->
   <!-- Webhooks section of the Work page (0.198.0): load BEFORE console.js, which mounts window.JavisWebhooks. -->
-  <!-- Health section of the Work page (0.199.0): incidents Javis Core handles and the read-only scan. -->
-  <script src="/static/health-panel.js?v=1"></script>
-  <!-- Watch tab of the Recurring work page (0.239.0): token-free web page watching (server/web_watch.py). -->
-  <script src="/static/web-watch.js?v=3"></script>
+  <!-- health-panel.js (the health scan and the interface errors) loads with the lazy group "health" (2026-12-13):
+       Settings > Updates mounts it when the owner opens it. -->
   <!-- login-vault.js (the Cookies page) loads with the lazy group "logins" (2026-12-13). -->
   <!-- messenger-connect.js loads with the lazy group "packs" (2026-11-23): only the Connections page draws it. -->
   <script src="/static/voice-catalog.js?v=1"></script>

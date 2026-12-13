@@ -99,9 +99,11 @@ check("voice commands know the page", /"logins", "pet", "share"\]/.test(D("ui-ac
 check("the module loads with the Cookies page, not when the app opens",
   /"logins": \[\s*"\/static\/login-vault\.js\?v=\d+"\s*\]/.test(D("index.html")) && !/<script src="\/static\/login-vault\.js/.test(D("index.html"))
   && /logins: \["logins"\]/.test(cons));
-const ww = D("web-watch.js");
-check("watch form offers a sign-in", ww.includes('id="wwLogin"') && ww.includes("login_id:"));
-check("watch form lists only sign-ins Javis may use", /filter\(function \(x\) \{ return x\.allow_ai; \}\)/.test(ww));
+// 2026-12-13 (owner): the hand-made watch form (web-watch.js) is gone. Nothing had mounted it since the Tasks page
+// replaced the Recurring work page; a watch that needs a sign-in is made in chat (tool javis_watch, argument `login`).
+check("the watch form file is gone and no longer loads", !fs.existsSync(path.join(__dirname, "../../dashboard/web-watch.js"))
+  && !D("index.html").includes("web-watch.js"));
+check("a watch made in chat can still name a sign-in", /"login": \{"type": "string"/.test(R("system/plugins/javis-watch/plugin.py")));
 
 const keys = Object.keys(VI).filter((k) => k.startsWith("lv.") || k.startsWith("page.logins."));
 check("every lv key exists in English", keys.length > 30 && keys.every((k) => EN[k]));
