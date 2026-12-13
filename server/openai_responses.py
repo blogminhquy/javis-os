@@ -587,7 +587,12 @@ class _Bytes(httpx.AsyncByteStream):
             yield b
 
     async def aclose(self):
-        await self._closer()
+        # Close the converting generator first: a consumer that stops early (a round broken off mid-stream) must
+        # not leave it suspended over a closed response.
+        try:
+            await self._gen.aclose()
+        finally:
+            await self._closer()
 
 
 _FORWARD = ("authorization", "openai-organization", "openai-project", "user-agent")
@@ -645,7 +650,7 @@ class ResponsesTransport(httpx.AsyncBaseTransport):
         stream = bool(payload.get("stream"))
         body = to_responses_request(payload, self.memory)
         headers = self._headers(request, stream)
-        client = httpx.AsyncClient(timeout=_TIMEOUT, transport=self.upstream)
+        client = httpx.AsyncClient(timeout=_caller_timeout(request), transport=self.upstream)
         started = time.monotonic()
         try:
             r = await self._send(client, body, headers, stream)
@@ -685,6 +690,18 @@ class ResponsesTransport(httpx.AsyncBaseTransport):
             input=u.get("prompt_tokens"), output=u.get("completion_tokens"))
         return httpx.Response(200, headers={"content-type": "application/json"}, request=request,
                               content=json.dumps(chat, ensure_ascii=False).encode("utf-8"))
+
+
+def _caller_timeout(request: httpx.Request) -> httpx.Timeout:
+    """The timeout the caller set on its own client (120 s for a plain turn, 180 s for a tool round), so the Responses
+    path waits exactly as long as the Chat Completions path would."""
+    t = (request.extensions or {}).get("timeout")
+    if isinstance(t, dict):
+        try:
+            return httpx.Timeout(**{k: t.get(k) for k in ("connect", "read", "write", "pool")})
+        except Exception:  # noqa: BLE001 - a strange value keeps the default
+            pass
+    return _TIMEOUT
 
 
 def _backoff(attempt: int) -> float:

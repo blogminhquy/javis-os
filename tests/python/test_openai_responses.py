@@ -335,6 +335,24 @@ check("codex plain turn on responses, streamed", SEEN[0][0] == "/v1/responses"
       and [e["content"] for e in by_type(ev, "text")] == ["codex ", "trả lời"]
       and by_type(ev, "usage")[0] == {"type": "usage", "input": 150, "output": 10})
 reset()
+PLAN += [lambda h, p, b: sse(h, [{"type": "response.created", "response": {"id": "r", "model": "gpt-5.1-codex"}},
+                                 {"type": "response.output_text.delta", "delta": "nửa câu "},
+                                 {"type": "response.failed", "response": {"error": {"code": "server_error",
+                                                                                    "message": "boom giữa chừng"}}}])]
+ev = run(engine.openai_stream(KEY, "gpt-5.1-codex", ASK, "off"))
+errs = by_type(ev, "error")
+check("plain turn: failure after text is reported, not shown as finished",
+      [e["content"] for e in by_type(ev, "text")] == ["nửa câu "] and errs and "boom giữa chừng" in errs[0]["content"], ev)
+reset()
+PLAN += [lambda h, p, b: sse(h, [{"type": "response.created", "response": {"id": "r", "model": "gpt-5.1-codex"}},
+                                 {"type": "response.output_text.delta", "delta": "bị cắt"}])]
+ev = run(engine.openai_stream(KEY, "gpt-5.1-codex", ASK, "off"))
+check("plain turn: cut stream is an error", by_type(ev, "error") and by_type(ev, "error")[0].get("tam_thoi"), ev)
+_req = engine.httpx.Request("POST", "http://x", extensions={"timeout": {"connect": 15.0, "read": 120.0,
+                                                                      "write": 120.0, "pool": 120.0}})
+check("transport keeps the caller's timeout", oar._caller_timeout(_req).read == 120.0
+      and oar._caller_timeout(engine.httpx.Request("POST", "http://x")).read == 180.0)
+reset()
 PLAN += [lambda h, p, b: js(h, 400, {"error": {"message": "This model is only supported in v1/responses and not in "
                                                           "v1/chat/completions."}}),
          lambda h, p, b: sse(h, stream_of(resp_text("ok"), ["ok"]))]

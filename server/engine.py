@@ -1313,6 +1313,18 @@ async def _openai_compat_stream(url, label, api_key, model, messages, reasoning,
                         obj = json.loads(data)
                     except json.JSONDecodeError:
                         continue
+                    if not isinstance(obj, dict):
+                        continue
+                    if obj.get("error") and not obj.get("choices"):
+                        # An error sent inside the stream (status already 200): a cut or failed answer must be
+                        # reported, never shown as finished. The Responses transport sends exactly this shape.
+                        err = obj["error"] if isinstance(obj["error"], dict) else {"message": str(obj["error"])}
+                        code = _ma_loi_stream(err)
+                        ev = {"type": "error", "content": f"{label} {code}: {err.get('message') or _c('lỗi', 'error')}"}
+                        if code in _RETRY_STATUS:
+                            ev["tam_thoi"], ev["ma"] = True, code
+                        yield ev
+                        return
                     if obj.get("usage"):
                         usage = obj["usage"]
                         _observe_team_request(_request_usage(obj, usage_event_id))
@@ -1661,8 +1673,13 @@ async def _anthropic_stream_once(api_key, model, messages, reasoning="off", fast
 async def single_tool_plan(provider, api_key, model, messages, reasoning, tool_spec):
     """Phase 6 planner: đúng một non-stream model call và đúng một tool call.
 
-    Hàm chỉ trả arguments. Nó không dispatch tool, không retry, không chấp nhận câu trả lời text
-    thay thế và không đưa nội dung lỗi provider vào runtime log.
+    Hàm chỉ trả arguments. Nó không dispatch tool, không chấp nhận câu trả lời text thay thế và không
+    đưa nội dung lỗi provider vào kết quả trả về.
+
+    Provider 'openai' (2026-12-13) is the one exception to "no retry": the request may move between Chat
+    Completions and the Responses API (`openai_responses.Switch`, at most 3 moves), the transport retries a 5xx or
+    a dropped connection up to 3 times, and `openai_responses.log` writes a redacted provider error excerpt to
+    stderr. The returned result still carries only error codes.
     """
     fn = str(((tool_spec or {}).get("function") or {}).get("name") or "")
     params = ((tool_spec or {}).get("function") or {}).get("parameters")
