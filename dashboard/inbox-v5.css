@@ -440,6 +440,22 @@
   text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .ag-err { display: flex; gap: 7px; align-items: flex-start; color: var(--red); font-size: 16px; }
 .ag-err svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+/* Action cards (2026-12-13): a job for the agent, a reminder or a profile line, run only by the owner's click. */
+.ag-act { border-color: var(--info-line); }
+.ag-act .ag-card-h { color: var(--info-ink); }
+.ag-act .ag-q { background: var(--info-wash); }
+.ag-act .ag-edit:focus { border-color: var(--info-line); }
+.ag-act-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.ag-act .ag-run { background: var(--accent-solid); border-color: var(--accent-solid); color: #fff; }
+.ag-act.done { box-shadow: none; }
+.ag-when { display: flex; flex-direction: column; gap: 4px; font-size: 16px; color: var(--text2); font-weight: 600; }
+.ag-when small { color: var(--text3); font-weight: 400; font-size: 16px; }
+.ag-act-when { box-sizing: border-box; width: 100%; max-width: 280px; min-height: 44px; padding: 6px 10px; border-radius: 9px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; font-weight: 400; }
+.ag-act-when:focus { outline: none; border-color: var(--accent); }
+.ag-level label:has(input[value="full"]:checked) { border-color: var(--warn-line); background: var(--warn-wash); }
+.ag-level input[value="full"] { accent-color: var(--warn-ink); }
+.ag-act-warn { padding: 7px 9px; border-radius: 9px; background: var(--warn-wash); color: var(--warn-ink); }
 .ag-chips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0; }
 .ag-qc { padding: 4px 11px; min-height: 32px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ib-ai) 40%, transparent);
   background: var(--bg2); color: var(--ib-ai-ink); font: inherit; font-size: 16px; cursor: pointer; white-space: nowrap; }

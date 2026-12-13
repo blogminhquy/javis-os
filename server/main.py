@@ -38252,6 +38252,40 @@ agent_learned.register_routes(app, agent_learned.Deps(
 import inbox_agent_chat   # noqa: E402
 
 
+def _inbox_action_job(root, slug, title, intent, chat_id, level, nonce):
+    """An action card's task (inbox_agent_chat.run_action): a background job handed to the chat's agent, as the
+    Partners page's Assign hands one (`agent_jobs.assign_key`, so the job runs as that agent on its own model), at the
+    level the owner picked on the card. `nonce` names the chat and the card, so a second click finds the same job."""
+    key = _agent_jobs_key(root, slug, register=True)
+    if not key:
+        return {"ok": False, "code": "no_agent", "error": localefmt.chu("Không tìm thấy Agent này", "Agent not found")}
+    tid = tasks_feature.enqueue(root, title, intent, created_by="user", chat_id=chat_id, execution_mode=level,
+                                idempotency_key=agent_jobs.assign_key(key, slug, "ia" + str(nonce)),
+                                dedupe_title=False)
+    try:
+        orch = str(tasks_feature.board_view(root).get("orchestration") or "off")
+    except Exception:  # noqa: BLE001 - the job is queued; the card then just says nothing about the queue
+        orch = ""
+    return {"ok": True, "task_id": tid, "orchestration": orch}
+
+
+async def _inbox_action_remind(root, text, label, at, chat_id, mode, level, agent):
+    """An action card's reminder, or its job set for a later time (inbox_agent_chat.run_action): the reminder store's
+    own create, as `javis_schedule` reaches it, with the result sent to `chat_id`. A time already past is refused: the
+    card was written earlier and the owner picks a new time rather than have it fire at once."""
+    try:
+        if reminders_mod.resolve_due(at=at) < time.time() - 60:
+            return {"ok": False, "code": "past", "error": localefmt.chu(
+                "Giờ này đã qua. Chọn giờ khác trên thẻ.", "That time has passed. Pick another time on the card.")}
+        rem = await reminders_feature.create(root, text, at=at, chat_id=chat_id, mode=mode, label=label,
+                                             created_by="user", muc_quyen=level or None, agent=agent or "")
+    except ValueError as e:
+        return {"ok": False, "code": "bad_time", "error": str(e)}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "code": "failed", "error": f"{type(e).__name__}: {e}"}
+    return {"ok": True, "id": rem.get("id"), "due_human": reminders_mod._fmt_vn(rem.get("due_at"))}
+
+
 async def _inbox_agent_answer(text, meta, progress, agent, sid):
     return await _tg_answer(text, meta=meta, progress=progress, channel="inbox", agent=agent, phien_kho=sid or "")
 
@@ -38304,7 +38338,12 @@ inbox_agent_chat.register_routes(app, inbox_agent_chat.Deps(
     cancel=lambda chat_key: cancel_all(f"telegram:{chat_key}"),
     # The panel's model and effort chips (2026-12-06): what the agent runs on by default, and the cards it may pick.
     agent_mode=_inbox_agent_mode,
-    provider_ok=lambda pid: pid in AGENT_PROVIDERS and _provider_def(pid) is not None))
+    provider_ok=lambda pid: pid in AGENT_PROVIDERS and _provider_def(pid) is not None,
+    # Action cards (2026-12-13): what the owner runs from a card, on the same paths as the Partners page's Assign
+    # and `javis_schedule`, at the level the owner left in the card.
+    enqueue_job=lambda *a: _inbox_action_job(*a),
+    remind=lambda *a: _inbox_action_remind(*a),
+    now_text=lambda: reminders_mod._vnow().strftime("%Y-%m-%d %H:%M")))
 chatbot_runtime.wire_customer_rules(inbox_agent_chat.customer_rules_for_bot)
 
 @app.get("/model/fast-state")
