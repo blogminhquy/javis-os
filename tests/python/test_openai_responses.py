@@ -1,0 +1,376 @@
+"""OpenAI: Responses API beside Chat Completions, chosen per model (2026-12-13).
+
+    python tests/run.py openai_responses     (no network: a fake server runs on localhost)
+
+Owner report: "OpenAI 400: Function tools with reasoning_effort are not supported for gpt-6.2-astra in
+/v1/chat/completions". Javis's default thinking level is "high", so every owner turn with tools broke on that model.
+This test keeps:
+- conversion: Chat Completions request -> Responses request (instructions, images, tool calls and results, strict
+  false, tool_choice, reasoning + encrypted reasoning, max tokens) and Responses reply/stream -> Chat Completions;
+- the endpoint choice before sending (reasoning + tools -> Responses; plain turns stay on Chat; settings and learned
+  models win; non-chat models refused without a request);
+- the multi-step tool loop on Responses, streamed and not, with the model's reasoning items sent back each round;
+- fallbacks: Chat refusing -> Responses (and remembered), Responses missing -> Chat, `reasoning_effort: "none"`
+  only when the owner allowed it;
+- usage summed over rounds, 5xx retried, stream errors reported, no key in any log line;
+- Gemini, Groq and plain OpenAI turns without tools unchanged.
+"""
+from _paths import ROOT, SERVER  # noqa: E402,F401
+import asyncio
+import contextlib
+import io
+import json
+import os
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+os.environ["JAVIS_STATE_DIR"] = tempfile.mkdtemp(prefix="javis-oar-")
+for _k in ("JAVIS_API_STREAM_TOOLS", "JAVIS_OPENAI_ENDPOINT", "JAVIS_OPENAI_EFFORT_NONE_FALLBACK"):
+    os.environ.pop(_k, None)
+
+import engine  # noqa: E402
+import openai_responses as oar  # noqa: E402
+
+fails = []
+KEY = "sk-test-SECRETKEY1234567890"
+
+
+def check(name, ok, extra=None):
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok or extra is None else f"  [{extra}]"))
+    if not ok:
+        fails.append(name)
+
+
+SEEN = []     # (path, body, headers)
+PLAN = []     # one handler per request: fn(handler, path, body)
+
+
+def sse(h, events, done=False):
+    h.send_response(200)
+    h.send_header("Content-Type", "text/event-stream")
+    h.end_headers()
+    for ev in events:
+        h.wfile.write(f"event: {ev.get('type')}\n".encode())
+        h.wfile.write(b"data: " + json.dumps(ev, ensure_ascii=False).encode() + b"\n\n")
+    if done:
+        h.wfile.write(b"data: [DONE]\n\n")
+
+
+def js(h, code, obj):
+    raw = json.dumps(obj, ensure_ascii=False).encode()
+    h.send_response(code)
+    h.send_header("Content-Type", "application/json")
+    h.send_header("Content-Length", str(len(raw)))
+    h.end_headers()
+    h.wfile.write(raw)
+
+
+class _Fake(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        SEEN.append((self.path, body, dict(self.headers)))
+        PLAN.pop(0)(self, self.path, body)
+
+
+_srv = ThreadingHTTPServer(("127.0.0.1", 0), _Fake)
+threading.Thread(target=_srv.serve_forever, daemon=True).start()
+BASE = f"http://127.0.0.1:{_srv.server_address[1]}"
+engine.OPENAI_URL = BASE + "/v1/chat/completions"
+engine.GEMINI_URL = BASE + "/gemini/chat/completions"
+engine.GROQ_URL = BASE + "/groq/chat/completions"
+
+TOOLS = [{"fn": "tra_doanh_thu", "server": "javis", "name": "tra_doanh_thu", "description": "tra doanh thu",
+          "schema": {"type": "object", "properties": {"ky": {"type": "string"}}}}]
+CALLS = []
+
+
+async def _call(args):
+    CALLS.append(args)
+    return "Doanh thu tuần: 12 triệu"
+
+
+ROUTE = {"tra_doanh_thu": {"call": _call}}
+ASK = [{"role": "system", "content": "Bạn là Javis."}, {"role": "user", "content": "tuần này bán sao rồi"}]
+REJECT = {"error": {"message": "Function tools with reasoning_effort are not supported for gpt-6.2-astra in "
+                               "/v1/chat/completions. Please use /v1/responses instead.",
+                    "type": "invalid_request_error", "param": "reasoning_effort", "code": None}}
+
+
+def run(gen):
+    async def go():
+        return [ev async for ev in gen]
+    return asyncio.run(go())
+
+
+def reset():
+    SEEN.clear()
+    PLAN.clear()
+    CALLS.clear()
+    oar.forget_all()
+
+
+def resp_call(call_id="call_1", enc="ENC-1"):
+    return {"id": "resp_1", "model": "gpt-6.2-astra", "status": "completed",
+            "output": [{"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": enc},
+                       {"type": "function_call", "id": "fc_1", "call_id": call_id, "name": "tra_doanh_thu",
+                        "arguments": "{\"ky\": \"tuan\"}", "status": "completed"}],
+            "usage": {"input_tokens": 100, "output_tokens": 20,
+                      "input_tokens_details": {"cached_tokens": 40}, "output_tokens_details": {"reasoning_tokens": 15}}}
+
+
+def resp_text(text="Tuần này 12 triệu."):
+    return {"id": "resp_2", "model": "gpt-6.2-astra", "status": "completed",
+            "output": [{"type": "message", "id": "msg_2", "role": "assistant", "status": "completed",
+                        "content": [{"type": "output_text", "text": text, "annotations": []}]}],
+            "usage": {"input_tokens": 150, "output_tokens": 10}}
+
+
+def stream_of(resp, pieces=None):
+    evs = [{"type": "response.created", "response": {"id": resp["id"], "model": resp["model"]}}]
+    for p in pieces or []:
+        evs.append({"type": "response.output_text.delta", "delta": p})
+    evs.append({"type": "response.completed", "response": resp})
+    return evs
+
+
+def by_type(evs, t):
+    return [e for e in evs if e.get("type") == t]
+
+
+# ── 1. conversion ───────────────────────────────────────────────────────────────────────────────────────────────────
+mem = oar.RoundMemory()
+mem.keep(resp_call()["output"])
+req = oar.to_responses_request({
+    "model": "gpt-6.2-astra", "stream": True, "stream_options": {"include_usage": True},
+    "messages": [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": [{"type": "text", "text": "xem ảnh"},
+                                     {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAA"}}]},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function",
+                                                             "function": {"name": "tra_doanh_thu", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "call_1", "content": "12 triệu"},
+        {"role": "system", "content": "NHẮC"},
+        {"role": "assistant", "content": "cũ", "tool_calls": [{"id": "call_x", "type": "function",
+                                                               "function": {"name": "a", "arguments": {"b": 1}}}]},
+    ],
+    "tools": engine._mcp_to_openai_tools(TOOLS),
+    "tool_choice": {"type": "function", "function": {"name": "tra_doanh_thu"}},
+    "reasoning_effort": "high", "max_tokens": 900, "service_tier": "priority", "parallel_tool_calls": False,
+}, mem)
+check("system -> instructions", req.get("instructions") == "SYS")
+check("user image -> input_image", req["input"][0]["content"][1] == {"type": "input_image",
+                                                                     "image_url": "data:image/png;base64,AAA"})
+check("earlier round replays reasoning + call", [i["type"] for i in req["input"][1:3]] == ["reasoning", "function_call"]
+      and req["input"][1]["encrypted_content"] == "ENC-1" and "status" not in req["input"][2])
+check("tool result -> function_call_output", req["input"][3] == {"type": "function_call_output", "call_id": "call_1",
+                                                                 "output": "12 triệu"})
+check("mid-turn note -> developer message", req["input"][4]["role"] == "developer")
+check("unknown call is rebuilt", req["input"][5]["content"][0]["text"] == "cũ"
+      and req["input"][6] == {"type": "function_call", "call_id": "call_x", "name": "a", "arguments": "{\"b\": 1}"})
+check("tool strict false, flat shape", req["tools"][0] == {"type": "function", "name": "tra_doanh_thu",
+                                                           "description": "tra doanh thu", "strict": False,
+                                                           "parameters": TOOLS[0]["schema"]})
+check("named tool_choice", req["tool_choice"] == {"type": "function", "name": "tra_doanh_thu"})
+check("reasoning + encrypted include", req["reasoning"] == {"effort": "high"}
+      and req["include"] == ["reasoning.encrypted_content"])
+check("max tokens, tier, parallel, stream, store", req["max_output_tokens"] == 900 and req["service_tier"] == "priority"
+      and req["parallel_tool_calls"] is False and req["stream"] is True and req["store"] is False)
+check("no chat-only fields leak", not ({"messages", "stream_options", "reasoning_effort", "max_tokens"} & set(req)))
+req2 = oar.to_responses_request({"model": "m", "messages": [{"role": "user", "content": "hi"}],
+                                 "reasoning_effort": "none", "tool_choice": "required"})
+check("effort none: no encrypted include", req2["reasoning"] == {"effort": "none"} and "include" not in req2
+      and req2["tool_choice"] == "required")
+# A reasoning item without encrypted content cannot go back with store=false: drop it and the paired ids.
+mem2 = oar.RoundMemory()
+mem2.keep([{"type": "reasoning", "id": "rs_9", "summary": []},
+           {"type": "function_call", "id": "fc_9", "call_id": "c9", "name": "a", "arguments": "{}"}])
+r3 = oar.to_responses_request({"model": "m", "messages": [
+    {"role": "assistant", "tool_calls": [{"id": "c9", "type": "function", "function": {"name": "a", "arguments": "{}"}}]},
+    {"role": "tool", "tool_call_id": "c9", "content": "x"}]}, mem2)
+check("unreplayable reasoning dropped, ids stripped", [i["type"] for i in r3["input"]] == ["function_call",
+                                                                                          "function_call_output"]
+      and "id" not in r3["input"][0])
+
+chat = oar.to_chat_response(resp_call(), oar.RoundMemory())
+m = chat["choices"][0]["message"]
+check("function_call -> tool_calls", m["tool_calls"][0] == {"id": "call_1", "type": "function", "function": {
+    "name": "tra_doanh_thu", "arguments": "{\"ky\": \"tuan\"}"}} and chat["choices"][0]["finish_reason"] == "tool_calls")
+check("usage mapped with cache and reasoning", chat["usage"] == {
+    "prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120,
+    "prompt_tokens_details": {"cached_tokens": 40}, "completion_tokens_details": {"reasoning_tokens": 15}})
+t = oar.to_chat_response(resp_text("xin chào"))
+check("message -> content, stop", t["choices"][0]["message"]["content"] == "xin chào"
+      and t["choices"][0]["finish_reason"] == "stop")
+inc = oar.to_chat_response({"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"},
+                            "output": [{"type": "reasoning", "id": "r"}]})
+check("incomplete -> length, thought-only marked", inc["choices"][0]["finish_reason"] == "length"
+      and inc["choices"][0]["message"].get("reasoning"))
+check("responses url", oar.responses_url("https://api.openai.com/v1/chat/completions")
+      == "https://api.openai.com/v1/responses")
+check("redact keys", "SECRETKEY" not in oar.redact(f"Authorization: Bearer {KEY} and {KEY}"))
+
+# ── 2. endpoint choice before sending ───────────────────────────────────────────────────────────────────────────────
+reset()
+check("astra + tools + reasoning -> responses", oar.plan("gpt-6.2-astra", tools=True, reasoning_on=True)[0] == "responses")
+check("astra no tools -> chat", oar.plan("gpt-6.2-astra", tools=False, reasoning_on=True)[0] == "chat")
+check("astra reasoning off -> chat", oar.plan("gpt-6.2-astra", tools=True, reasoning_on=False)[0] == "chat")
+check("later generations count as reasoning", oar.is_reasoning_model("gpt-7-nova") and oar.is_reasoning_model("gpt-12")
+      and oar.is_reasoning_model("o4-mini") and not oar.is_reasoning_model("gpt-4.1") and not oar.is_reasoning_model("gpt-4o")
+      and engine._openai_is_reasoning("gpt-7-nova") and not engine._openai_is_reasoning("gpt-4o-mini"))
+check("gpt-4o-mini tools -> chat",oar.plan("gpt-4o-mini", tools=True, reasoning_on=False)[0] == "chat")
+check("codex / pro -> responses", oar.plan("gpt-5.1-codex", tools=False, reasoning_on=False)[0] == "responses"
+      and oar.plan("o3-pro", tools=False, reasoning_on=False)[0] == "responses")
+os.environ["JAVIS_OPENAI_ENDPOINT"] = "chat"
+check("setting forces chat", oar.plan("gpt-6.2-astra", tools=True, reasoning_on=True) == ("chat", "setting"))
+os.environ["JAVIS_OPENAI_ENDPOINT"] = "responses"
+check("setting forces responses", oar.plan("gpt-4o-mini", tools=False, reasoning_on=False)[0] == "responses")
+os.environ.pop("JAVIS_OPENAI_ENDPOINT")
+check("non-chat models spotted", oar.not_a_chat_model("text-embedding-3-small") and oar.not_a_chat_model("gpt-image-1")
+      and not oar.not_a_chat_model("gpt-6.2-astra"))
+ev = run(engine.openai_chat_with_mcp(KEY, "tts-1", ASK, "high", TOOLS, ROUTE))
+check("non-chat model refused without a request", by_type(ev, "error") and not SEEN)
+
+# ── 3. the tool loop on Responses, streamed ─────────────────────────────────────────────────────────────────────────
+reset()
+PLAN += [lambda h, p, b: sse(h, stream_of(resp_call())),
+         lambda h, p, b: sse(h, stream_of(resp_text("Tuần này 12 triệu."), ["Tuần này ", "12 triệu."]))]
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    ev = run(engine.openai_chat_with_mcp(KEY, "gpt-6.2-astra", ASK, "high", TOOLS, ROUTE))
+paths = [s[0] for s in SEEN]
+check("both rounds on /v1/responses", paths == ["/v1/responses", "/v1/responses"], paths)
+b1 = SEEN[0][1]
+check("round 1: reasoning + tools together", b1.get("reasoning") == {"effort": "high"} and b1["tools"][0]["strict"] is False
+      and b1.get("stream") is True and b1.get("instructions") == "Bạn là Javis.")
+check("bearer forwarded", {k.lower(): v for k, v in SEEN[0][2].items()}.get("authorization") == f"Bearer {KEY}")
+check("tool ran with model args", CALLS == [{"ky": "tuan"}])
+b2 = SEEN[1][1]
+types2 = [i.get("type") for i in b2["input"]]
+check("round 2 sends reasoning, call, result back", types2[-3:] == ["reasoning", "function_call", "function_call_output"]
+      and b2["input"][-3]["encrypted_content"] == "ENC-1" and b2["input"][-1]["call_id"] == "call_1"
+      and "12 triệu" in b2["input"][-1]["output"], types2)
+check("answer streamed as deltas", [e["content"] for e in by_type(ev, "delta")] == ["Tuần này ", "12 triệu."])
+txt = by_type(ev, "text")
+check("final text marked streamed", txt and txt[-1]["content"] == "Tuần này 12 triệu." and txt[-1].get("streamed"))
+check("tool_call event shown", [e.get("name") for e in by_type(ev, "tool_call")] == ["tra_doanh_thu"])
+use = by_type(ev, "usage")
+check("usage summed over rounds", use and use[-1] == {"type": "usage", "input": 250, "output": 30}, use)
+check("no error", not by_type(ev, "error"), by_type(ev, "error"))
+check("no key in logs", KEY not in err.getvalue() and "SECRETKEY" not in err.getvalue())
+check("decision logged", "[openai] endpoint model=gpt-6.2-astra endpoint=responses" in err.getvalue())
+
+# ── 4. same loop, non-streamed rounds ───────────────────────────────────────────────────────────────────────────────
+reset()
+os.environ["JAVIS_API_STREAM_TOOLS"] = "0"
+PLAN += [lambda h, p, b: js(h, 200, resp_call("call_A")), lambda h, p, b: js(h, 200, resp_text("Xong."))]
+ev = run(engine.openai_chat_with_mcp(KEY, "gpt-6.2-astra", ASK, "medium", TOOLS, ROUTE))
+check("non-stream rounds on responses", [s[0] for s in SEEN] == ["/v1/responses"] * 2 and "stream" not in SEEN[0][1])
+check("non-stream answer", [e["content"] for e in by_type(ev, "text")] == ["Xong."] and CALLS == [{"ky": "tuan"}])
+os.environ.pop("JAVIS_API_STREAM_TOOLS")
+
+# ── 5. Chat refuses -> Responses, and remembered ────────────────────────────────────────────────────────────────────
+reset()
+os.environ["JAVIS_API_STREAM_TOOLS"] = "0"
+# Reasoning off: the plan keeps Chat, but this model refuses tools there anyway.
+PLAN += [lambda h, p, b: js(h, 400, REJECT), lambda h, p, b: js(h, 200, resp_text("Ok từ Responses."))]
+ev = run(engine.openai_chat_with_mcp(KEY, "gpt-6.2-astra", ASK, "off", TOOLS, ROUTE))
+check("chat refusal moves the round to responses", [s[0] for s in SEEN] == ["/v1/chat/completions", "/v1/responses"])
+check("answer after the move, no error", [e["content"] for e in by_type(ev, "text")] == ["Ok từ Responses."]
+      and not by_type(ev, "error"))
+check("model remembered", oar.learned("gpt-6.2-astra") == "responses"
+      and oar.plan("gpt-6.2-astra", tools=True, reasoning_on=False)[0] == "responses")
+check("remembered on disk", os.path.exists(os.path.join(os.environ["JAVIS_STATE_DIR"], "openai_endpoints.json")))
+
+# ── 6. Responses missing -> Chat; effort "none" only when allowed ───────────────────────────────────────────────────
+reset()
+PLAN += [lambda h, p, b: js(h, 404, {"error": {"message": "Unknown URL /v1/responses"}}),
+         lambda h, p, b: js(h, 400, REJECT)]
+ev = run(engine.openai_chat_with_mcp(KEY, "gpt-6.2-astra", ASK, "high", TOOLS, ROUTE))
+check("responses missing -> chat as is", [s[0] for s in SEEN] == ["/v1/responses", "/v1/chat/completions"]
+      and SEEN[1][1].get("reasoning_effort") == "high")
+check("no silent effort none without permission", len(SEEN) == 2 and by_type(ev, "error")
+      and "reasoning_effort" in by_type(ev, "error")[0]["content"])
+reset()
+os.environ["JAVIS_OPENAI_EFFORT_NONE_FALLBACK"] = "1"
+PLAN += [lambda h, p, b: js(h, 404, {"error": {"message": "Unknown URL /v1/responses"}}),
+         lambda h, p, b: js(h, 200, {"choices": [{"message": {"role": "assistant", "content": "Trả lời nhanh."},
+                                                  "finish_reason": "stop"}], "usage": {}})]
+ev = run(engine.openai_chat_with_mcp(KEY, "gpt-6.2-astra", ASK, "high", TOOLS, ROUTE))
+check("allowed: effort none on chat", [s[0] for s in SEEN] == ["/v1/responses", "/v1/chat/completions"]
+      and SEEN[1][1].get("reasoning_effort") == "none" and by_type(ev, "text")[0]["content"] == "Trả lời nhanh.")
+os.environ.pop("JAVIS_OPENAI_EFFORT_NONE_FALLBACK")
+os.environ.pop("JAVIS_API_STREAM_TOOLS")
+check("responses marked down for a while", oar.responses_down())
+reset()
+
+# ── 7. stream error, 5xx retry ──────────────────────────────────────────────────────────────────────────────────────
+reset()
+PLAN += [lambda h, p, b: sse(h, [{"type": "response.created", "response": {"id": "r", "model": "m"}},
+                                 {"type": "response.failed", "response": {"error": {
+                                     "code": "server_error", "message": "boom"}}}])]
+ev = run(engine.openai_chat_with_mcp(KEY, "gpt-6.2-astra", ASK, "high", TOOLS, ROUTE))
+errs = by_type(ev, "error")
+check("response.failed -> error event", errs and "boom" in errs[0]["content"], errs)
+reset()
+PLAN += [lambda h, p, b: js(h, 503, {"error": {"message": "overloaded"}}),
+         lambda h, p, b: sse(h, stream_of(resp_text("Đã ổn."), ["Đã ổn."]))]
+ev = run(engine.openai_chat_with_mcp(KEY, "gpt-6.2-astra", ASK, "high", TOOLS, ROUTE))
+check("503 retried inside the transport", len(SEEN) == 2 and by_type(ev, "text")[-1]["content"] == "Đã ổn.")
+
+# ── 8. no tools: plain OpenAI turns ─────────────────────────────────────────────────────────────────────────────────
+reset()
+PLAN += [lambda h, p, b: sse(h, [{"choices": [{"index": 0, "delta": {"content": "chào"}}]},
+                                 {"choices": [], "usage": {"prompt_tokens": 3, "completion_tokens": 1}}], done=True)]
+ev = run(engine.openai_stream(KEY, "gpt-6.2-astra", ASK, "low"))
+check("plain astra turn stays on chat with effort", SEEN[0][0] == "/v1/chat/completions"
+      and SEEN[0][1].get("reasoning_effort") == "low" and by_type(ev, "text")[0]["content"] == "chào")
+reset()
+PLAN += [lambda h, p, b: sse(h, stream_of(resp_text("codex trả lời"), ["codex ", "trả lời"]))]
+ev = run(engine.openai_stream(KEY, "gpt-5.1-codex", ASK, "high"))
+check("codex plain turn on responses, streamed", SEEN[0][0] == "/v1/responses"
+      and [e["content"] for e in by_type(ev, "text")] == ["codex ", "trả lời"]
+      and by_type(ev, "usage")[0] == {"type": "usage", "input": 150, "output": 10})
+reset()
+PLAN += [lambda h, p, b: js(h, 400, {"error": {"message": "This model is only supported in v1/responses and not in "
+                                                          "v1/chat/completions."}}),
+         lambda h, p, b: sse(h, stream_of(resp_text("ok"), ["ok"]))]
+ev = run(engine.openai_stream(KEY, "gpt-9-newthing", ASK, "off"))
+check("plain turn moves after refusal", [s[0] for s in SEEN] == ["/v1/chat/completions", "/v1/responses"]
+      and [e["content"] for e in by_type(ev, "text")] == ["ok"] and not by_type(ev, "error"))
+
+# ── 9. single forced tool call (planner) ────────────────────────────────────────────────────────────────────────────
+reset()
+spec = engine._mcp_to_openai_tools(TOOLS)[0]
+PLAN += [lambda h, p, b: js(h, 200, resp_call("call_P"))]
+res = asyncio.run(engine.single_tool_plan("openai", KEY, "gpt-6.2-astra", ASK, "high", spec))
+check("planner on responses with forced tool", SEEN[0][0] == "/v1/responses"
+      and SEEN[0][1]["tool_choice"] == {"type": "function", "name": "tra_doanh_thu"}
+      and SEEN[0][1]["parallel_tool_calls"] is False and SEEN[0][1]["reasoning"] == {"effort": "high"})
+check("planner arguments", res.get("status") == "ok" and res["arguments"] == {"ky": "tuan"}
+      and res["input"] == 100 and res["output"] == 20, res)
+
+# ── 10. other providers untouched ───────────────────────────────────────────────────────────────────────────────────
+reset()
+os.environ["JAVIS_API_STREAM_TOOLS"] = "0"
+ok_chat = lambda h, p, b: js(h, 200, {"choices": [{"message": {"role": "assistant", "content": "ok"},
+                                                   "finish_reason": "stop"}], "usage": {}})
+PLAN += [ok_chat, ok_chat, ok_chat]
+run(engine.gemini_chat_with_mcp(KEY, "gemini-2.5-flash", ASK, "high", TOOLS, ROUTE))
+run(engine.groq_chat_with_mcp(KEY, "openai/gpt-oss-120b", ASK, "high", TOOLS, ROUTE))
+run(engine.openai_chat_with_mcp(KEY, "gpt-4o-mini", ASK, "high", TOOLS, ROUTE))
+check("gemini still chat + reasoning_effort", SEEN[0][0] == "/gemini/chat/completions"
+      and SEEN[0][1].get("reasoning_effort") == "high" and "tools" in SEEN[0][1])
+check("groq still chat", SEEN[1][0] == "/groq/chat/completions" and SEEN[1][1].get("reasoning_effort") == "high")
+check("gpt-4o-mini still chat, no effort", SEEN[2][0] == "/v1/chat/completions" and "reasoning_effort" not in SEEN[2][1])
+os.environ.pop("JAVIS_API_STREAM_TOOLS")
+check("no learning from other providers", oar.learned("gemini-2.5-flash") == "")
+
+_srv.shutdown()
+if fails:
+    print(f"\n{len(fails)} FAIL: {fails}")
+    raise SystemExit(1)
+print("\nPASS: OpenAI Responses API, endpoint choice, conversion, tool loop and fallbacks")
