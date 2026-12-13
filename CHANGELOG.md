@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.714.0] - 2026-12-13
+### Cải thiện
+- **Bước kiểm chứng giờ soát cả con số.** Ba chỗ tự kiểm việc đã làm xong (nghiệm thu việc chạy nền, agent kiểm chứng của từng bước workflow, vòng kiểm chứng của Loop) dùng chung một bộ 6 tiêu chí: giao đủ sản phẩm, làm đúng yêu cầu, số khớp nguồn, số khớp nhau, dùng được ngay, làm xong hết. Báo cáo có số lệch với dữ liệu gốc, tổng không bằng các phần, hay % tính sai sẽ bị trả lại để sửa trước khi tới tay bạn.
+- **Chỉ đánh trượt khi chỉ ra được lỗi.** Bước kiểm phải trích được con số sai và nguồn nó lệch, phép cộng đã tính lại, hay chỗ bỏ dở; điều không kiểm được, chênh lệch do làm tròn, hay số đang chạy (doanh thu hôm nay) đổi sau lúc làm thì không tính là lỗi, nên việc làm đúng không bị chạy lại oan. Lý do trượt ghi bằng ngôn ngữ của việc. Không tốn thêm lượt gọi model nào.
+
 ## [0.713.2] - 2026-12-13
 ### Sửa lỗi
 - **Zalo bị đăng xuất giờ đăng nhập lại được ngay trên thẻ.** Trước đây thẻ chỉ báo "Kiểm tra lại key/URL", nút Kết nối lại mở một form không có ô nào, còn quét QR lại bằng đúng nick đó thì bị từ chối vì "nick đã kết nối sẵn". Giờ thẻ nói rõ Zalo đã đăng xuất phiên, nút Kết nối lại mở mã QR, và quét xong là làm mới phiên cho chính kết nối cũ: brain, bot và lịch sử tin nhắn giữ nguyên. Tin bot đang gửi dở lúc đó vẫn gửi xong rồi kết nối mới khởi động lại, kể cả khi bạn sửa một kết nối khác trên trang Kết nối.
