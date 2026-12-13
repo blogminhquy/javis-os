@@ -7,6 +7,16 @@ Agent được phân loại bằng **nhiều tag** thay cho một nhóm. Quyết
 - **Nhóm chat** là nơi người dùng và nhiều agent trò chuyện. Gắn tag không thêm ai vào nhóm chat.
 - **Đội thực hiện** (Cộng hưởng A5, đang thiết kế) là maker và reviewer của một mục tiêu. Tag không chọn reviewer, không cấp quyền, không bật Cộng hưởng, không đổi hạn mức, không mở lượt model.
 
+## Owner groups are not tags (2026-12-12)
+
+The Partners page also has **groups the owner names** ("chia theo nhóm, đặt tên và sửa tên, kéo thả cộng sự vô nhóm"). They are a fourth concept, separate from tags:
+- A group only arranges the list on the Partners page. It is never written into `agents/<slug>.md`, never changes `tags` or the `group` mirror, and has no effect on routing, permissions, team chats or Resonance.
+- An assistant carries many tags but sits in at most one group. Javis Core is never in a group.
+- Store: `<STATE_DIR>/agent_groups.json`, per brain `{groups: [{id, name}], members: {slug: group_id}}` (`server/agent_groups.py`). Group ids are `g_` plus 8 hex digits; names are at most 40 characters and unique without regard to case; at most 100 groups per brain.
+- `GET /agents` adds `group_id` to each row and a top-level `groups` list in the owner's order. Changes go through `POST /agents/groups/create|rename|delete|move|order`, each answering the whole grouping (`groups`, `members`). Deleting a group releases its assistants; deleting an assistant drops it from its group.
+- Page code: `dashboard/agent-groups.js` (pure helpers and the drag), wired in `dashboard/workspace.js`. With no group the list is drawn exactly as before.
+- Tests: `tests/python/test_agent_groups.py`, `tests/js/test_agent_groups.js`, `tests/js/test_workspace.js`.
+
 ## Hợp đồng dữ liệu
 
 ### Frontmatter của `agents/<slug>.md`

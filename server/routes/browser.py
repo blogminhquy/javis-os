@@ -86,6 +86,11 @@ def _make_router() -> APIRouter:
         if not _DEPS.has_session(ws):
             await ws.close(code=1008)
             return
+        import config as cfgmod
+        import team_members
+        if cfgmod.gate_active() and team_members.member_for_session(ws.cookies.get("javis_session", ""))[0]:
+            await ws.close(code=1008)   # owner only: the browser carries the owner's saved sign-ins
+            return
         await ws.accept()
         panel = _panel()
         viewer = browser_panel.Viewer(brain_root=str(_DEPS.brain_root(brain) or ""))

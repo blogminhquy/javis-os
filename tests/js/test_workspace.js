@@ -79,6 +79,35 @@ check("loc theo nhom", W.loc(ds, "", "Finance").map(x => x.slug).join() === "b")
   check("tieu de nhom: co nut thu gon, ten, so nguoi, nut quan ly, va co thu khi dang thu",
     h.includes("ws-grp-tog") && h.includes("Marketing") && h.includes('ws-grp-n">2<')
     && h.includes("data-gmore") && h.includes("ws-grp thu") && h.includes('aria-expanded="false"'));
+  // 2026-12-12: assistants drawn in the owner's groups (agent-groups.js). gomNhom takes a key function and the
+  // owner's order: pinned first, then every group in that order (an empty one keeps its heading), the assistants in
+  // no group last, each assistant exactly once.
+  const AG = require(path.join(__dirname, "..", "..", "dashboard", "agent-groups.js"));
+  const groups = [{ id: "g_sales", name: "Sales" }, { id: "g_empty", name: "Nobody yet" }, { id: "g_mkt", name: "Marketing" }];
+  const people = [
+    { slug: "p", name: "P", group_id: "g_mkt", tags: ["Viết"] },
+    { slug: "q", name: "Q" },
+    { slug: "r", name: "R", group_id: "g_sales" },
+    { slug: "s", name: "S", group_id: "g_gone" },
+    { slug: "u", name: "U", group_id: "g_sales", pinned: true },
+  ];
+  const drawn = W.gomNhom(people, null, groups.map(g => g.id), undefined, null, null, AG.keyOf(groups), AG.order(groups));
+  check("groups: pinned first, then the owner's order with the empty group, no group last",
+    drawn.map(k => (k.ghim ? "*" : k.nhom)).join("|") === ["*", "g_sales", "g_empty", "g_mkt", AG.NONE].join("|"),
+    drawn.map(k => (k.ghim ? "*" : k.nhom)).join("|"));
+  check("groups: every assistant is drawn exactly once",
+    drawn.reduce((n, k) => n + k.items.length, 0) === 5 && drawn.find(k => k.nhom === "g_sales").items.map(x => x.slug).join() === "r");
+  check("groups: an assistant whose group is gone falls back to no group",
+    drawn.find(k => k.nhom === AG.NONE).items.map(x => x.slug).join() === "q,s");
+  check("groups: while searching, a group with no match has no heading",
+    !W.gomNhom(people, null, [], undefined, null, null, AG.keyOf(groups), AG.order(groups)).some(k => k.nhom === "g_empty"));
+  check("workflow groups: a group named __proto__ is its own block",
+    W.gomNhom([{ slug: "w", group: "__proto__" }, { slug: "v", group: "A" }], null, []).map(k => k.nhom).sort().join("|") === "A|__proto__");
+  const named = W.nhomHtml("g_sales", 1, false, { name: "Sales" });
+  check("group heading: shows the name, keeps the id as its key, has the manage button",
+    named.includes('<span class="ws-grp-name">Sales</span>') && named.includes('data-nhom="g_sales"') && named.includes('data-gmore="g_sales"'));
+  check("group heading: `more: false` leaves the manage button out",
+    !W.nhomHtml(AG.NONE, 2, false, { name: "No group", more: false }).includes("data-gmore"));
 }
 
 // Tiến độ quy trình từ wf_event
@@ -232,6 +261,8 @@ check("phan tram", W.phanTram(W.tienDoMoi(4)) === 0 && W.phanTram(st) === 100);
     document: { getElementById: () => null },
     // 0.195.0: the tag bar and picker markup are shared with the Teams page (tag-picker.js).
     window: { JavisTagPicker: require(path.join(root, "dashboard", "tag-picker.js")),
+              // 2026-12-12: the owner's groups of assistants (pure helpers; no drag in a test without a document).
+              JavisAgentGroups: require(path.join(root, "dashboard", "agent-groups.js")),
               JavisVaultPanel: { borrow(h) { goi.push("borrow"); ctx._into = h; return true; },
                                  giveBack() { goi.push("giveBack"); } },
               // Tab Công việc (0.142.0): ghi lại lần gắn để đo đúng trợ lý.
@@ -279,8 +310,9 @@ check("phan tram", W.phanTram(W.tienDoMoi(4)) === 0 && W.phanTram(st) === 100);
 
   // ---- TAG của agent (0.100.0, docs/dev/agent-tags.md) ----
   const tagBar = nodes["#wsGroup"].innerHTML, tagDs = nodes["#wsList"].innerHTML;
-  check("agent: thanh loc hien Tat ca agent, khong co nut tao nhom/tag rieng",
-    tagBar.includes("ws.tag_all") && !tagBar.includes("cs-proj-add") && !tagBar.includes("cs-proj-x"));
+  // 2026-12-12: the bar gained one button, New group (the owner's groups of assistants); there is still no tag button.
+  check("agent bar: All agents, a New group button, nothing to clear",
+    tagBar.includes("ws.tag_all") && tagBar.includes("cs-proj-add") && tagBar.includes("ws.group_add_title") && !tagBar.includes("cs-proj-x"));
   check("agent: khong chia tieu de theo tag (agent nhieu tag khong hien hai lan)", !tagDs.includes("data-nhom="));
   // 2026-11-08 (owner): tags are back on the card, as chips on the one line under the name (cardSubHtml), and the full
   // list still reads in the card's tooltip.
@@ -305,6 +337,39 @@ check("phan tram", W.phanTram(W.tienDoMoi(4)) === 0 && W.phanTram(st) === 100);
   ctx.chonNhom("Viết nội dung");
   check("agent nhieu tag xuat hien duoi MOI tag phu hop",
     nodes["#wsList"].innerHTML.includes("Người viết") && !nodes["#wsList"].innerHTML.includes("Chạy ads"));
+  // 2026-12-12, named groups of assistants: once the owner has a group, the list is drawn in the owner's groups. An empty group keeps its heading and says how to fill it; the assistants
+  // in no group come last under a heading with nothing to manage; a tag filter hides the groups with no match.
+  ctx.chonNhom("");
+  ctx.S.groups = [{ id: "g_two", name: "Second" }, { id: "g_one", name: "First" }, { id: "g_none", name: "Nobody yet" }];
+  ds[0].group_id = "g_one"; ds[1].group_id = "g_two";
+  ctx.veDanhSach();
+  const inGroups = nodes["#wsList"].innerHTML;
+  const at = (text) => inGroups.indexOf(text);
+  check("groups: one heading per group, in the owner's order, named by the group",
+    at('data-nhom="g_two"') >= 0 && at('data-nhom="g_two"') < at('data-nhom="g_one"') && at('data-nhom="g_one"') < at('data-nhom="g_none"')
+    && inGroups.includes('<span class="ws-grp-name">First</span>'), inGroups.slice(0, 300));
+  check("groups: each assistant sits under its own group, once",
+    at('data-nhom="g_one"') < at("<strong>Người viết</strong>") && at("<strong>Người viết</strong>") < at('data-nhom="g_none"')
+    && (inGroups.match(/<strong>Người viết<\/strong>/g) || []).length === 1);
+  check("groups: an owner group reads as a folder with its rows inside, the no-group section does not",
+    (inGroups.match(/ws-grp ws-fold/g) || []).length === 3 && inGroups.includes('class="ws-grp-ico"')
+    && (inGroups.match(/ws-item-wrap ws-in-fold/g) || []).length === 2 && inGroups.includes('ws-grp-hint ws-in-fold')
+    && !/ws-fold[^>]*data-nhom="~none"/.test(inGroups));
+  check("groups: an empty group keeps its heading and says how to fill it",
+    at('data-nhom="g_none"') < at("ws.agroup_drop_hint") && (inGroups.match(/ws-grp-hint/g) || []).length === 1);
+  const noneAt = at('data-nhom="' + ctx.window.JavisAgentGroups.NONE + '"');
+  check("groups: assistants in no group come last, under a heading with no manage button",
+    noneAt > at('data-nhom="g_none"') && noneAt < at("<strong>Chạy ads</strong>") && inGroups.includes("ws.group_none")
+    && !inGroups.includes('data-gmore="' + ctx.window.JavisAgentGroups.NONE + '"') && inGroups.includes('data-gmore="g_one"'));
+  ctx.chonNhom("Viết nội dung");
+  const filtered = nodes["#wsList"].innerHTML;
+  check("groups: a tag filter keeps only the groups with a match",
+    filtered.includes('data-nhom="g_one"') && !filtered.includes('data-nhom="g_two"') && !filtered.includes('data-nhom="g_none"')
+    && !filtered.includes("ws-grp-hint"), filtered.slice(0, 300));
+  ctx.S.loai = "workflow"; ctx.veDanhSach();
+  check("groups: the workflow tab never draws the assistants' groups", !nodes["#wsList"].innerHTML.includes('data-nhom="g_'));
+  ctx.S.loai = "agent";
+  ctx.S.groups = []; delete ds[0].group_id; delete ds[1].group_id;
   ctx.chonNhom(W.TAG_NONE);
   check("loc Chua gan tag chi lay agent khong co tag",
     nodes["#wsList"].innerHTML.includes("Kế toán") && !nodes["#wsList"].innerHTML.includes("Người viết")

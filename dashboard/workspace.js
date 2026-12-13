@@ -128,7 +128,10 @@
   // `isRunning` (2026-12-02, assistants only): the ones with a chat turn being answered right now (blue ring; a
   // background job does not count, 2026-12-03) get a "Running" block right under Javis Core, above "needs you", so whoever is busy is never down the
   // list while the owner chats.
-  function gomNhom(ds, nhomLoc, nhomTrong, can, isUnread, isRunning) {
+  // `keyOf` (2026-12-12, assistants drawn in the owner's groups, agent-groups.js): gives the section key of one row;
+  // left out, the key is the row's `group` field. `order`: the section keys in the owner's order; a key that is not
+  // in it goes last.
+  function gomNhom(ds, nhomLoc, nhomTrong, can, isUnread, isRunning, keyOf, order) {
     var ra = [];
     // Javis Core (0.185.0): its own first block, above "needs you" and the pinned ones, with no heading (the row
     // carries the System badge).
@@ -157,13 +160,21 @@
       if (thuong.length) ra.push({ ghim: false, nhom: nhomLoc, items: thuong, theoNhom: false, tieuDe: ra.length > 0 });
       return ra;
     }
-    var theo = {};
-    thuong.forEach(function (x) { var g = nhomCua(x); (theo[g] = theo[g] || []).push(x); });
-    (nhomTrong || []).forEach(function (g) { g = String(g || "").trim(); if (g && g !== NHOM_MD && !theo[g]) theo[g] = []; });
-    Object.keys(theo).sort(function (a, b) {
-      if (a === NHOM_MD) return 1; if (b === NHOM_MD) return -1;
-      return a.localeCompare(b, "vi");
-    }).forEach(function (g) { ra.push({ ghim: false, nhom: g, items: theo[g], theoNhom: true, tieuDe: true }); });
+    // A Map, not a plain object: a group name is text the owner typed, and "__proto__" is a valid one.
+    var theo = new Map(), keyFn = keyOf || nhomCua;
+    thuong.forEach(function (x) { var g = keyFn(x); if (!theo.has(g)) theo.set(g, []); theo.get(g).push(x); });
+    (nhomTrong || []).forEach(function (g) { g = String(g || "").trim(); if (g && g !== NHOM_MD && !theo.has(g)) theo.set(g, []); });
+    var keys = Array.from(theo.keys());
+    if (order) {
+      var rank = function (k) { var i = order.indexOf(k); return i < 0 ? order.length : i; };
+      keys.sort(function (a, b) { return rank(a) - rank(b); });
+    } else {
+      keys.sort(function (a, b) {
+        if (a === NHOM_MD) return 1; if (b === NHOM_MD) return -1;
+        return a.localeCompare(b, "vi");
+      });
+    }
+    keys.forEach(function (g) { ra.push({ ghim: false, nhom: g, items: theo.get(g), theoNhom: true, tieuDe: true }); });
     return ra;
   }
 
@@ -336,6 +347,8 @@
             el: null, tienDo: {}, sessionCuaPhien: {}, tabPhai: "lichsu",
             // T0 nhóm chat team: trạng thái Cộng hưởng theo slug, và các dòng đang chờ server trả lời.
             rs: {}, rsSaving: {}, packSaving: {},
+            // 2026-12-12: the owner's groups of assistants, [{id, name}] in the owner's order (agent-groups.js).
+            groups: [],
             // Huy hiệu việc theo slug (Đang làm, Cần bạn), tách khỏi công tắc Auto: Auto tắt vẫn có thể có việc Đang làm.
             jc: {},
             // 0.205.0: unread count, newest message time and mute per partner (GET /agents/unread).
@@ -618,6 +631,8 @@
     loadJobCounts().then(function (ok) { if (ok && active && S.loai === "agent") listSoon(); });
     loadUnread().then(function (ok) { if (ok && active) { if (S.el) drawTabUnread(S.el); listSoon(); } });
     S.agents = sapXep(r[0].agents, "last_chat_at");
+    // 2026-12-12: the owner's groups of assistants ride along with the list (an older server sends none).
+    S.groups = (Array.isArray(r[0].groups) ? r[0].groups : []).filter(function (g) { return g && g.id && g.name; });
     S.workflows = sapXep(r[1].workflows.filter(function (w) { return w.status === "active"; }), "last_run_at");
     daTai = true;
     return true;
@@ -645,7 +660,7 @@
     dongMenu();            // menu nổi của lần dựng trước neo vào <body>, không chết theo DOM cũ
     _phienTruoc = null;
     S.sessionCuaPhien = {}; S.tienDo = {}; S.lanChay = {};
-    S.agents = []; S.workflows = []; daTai = false;
+    S.agents = []; S.workflows = []; S.groups = []; daTai = false;
     el.innerHTML =
       '<div class="wspage" id="wsPage">' +
         '<aside class="ws-left" id="wsLeft">' +
@@ -1067,6 +1082,9 @@
     bar.innerHTML =
       window.JavisTagPicker.barHtml({ label: nhanTag(S.nhom), icon: ic0, canClear: !!S.nhom,
                                       pickTitle: t("ws.tag_pick_title"), clearTitle: t("ws.tag_clear_title") }) +
+      // 2026-12-12: a group of assistants is made here, the same button as on the workflow tab.
+      '<button type="button" class="cs-proj-add" title="' + esc(t("ws.group_add_title")) + '" aria-label="' +
+        esc(t("ws.group_add_title")) + '">' + ic("folder-plus") + '</button>' +
       // Kết quả thao tác tag (gộp tag, lỗi một phần) nằm ngay dưới thanh, sống tới lần thao tác kế.
       (S.tagNote ? '<div class="ws-tag-note' + (S.tagNote.loi ? " loi" : "") + '" role="status">' +
         esc(S.tagNote.msg) + '<button type="button" class="ws-tag-note-x" title="' + esc(t("common.close")) + '">' +
@@ -1076,6 +1094,7 @@
       packConfirmHtml();
     var cur = bar.querySelector(".cs-proj-cur"); if (cur) cur.onclick = function (e) { moBangTag(e.currentTarget); };
     var x = bar.querySelector(".cs-proj-x"); if (x) x.onclick = function () { chonNhom(""); };
+    var add = bar.querySelector(".cs-proj-add"); if (add) add.onclick = function () { askGroupName(null); };
     var nx = bar.querySelector(".ws-tag-note-x"); if (nx) nx.onclick = function () { S.tagNote = null; veThanhTag(bar); };
     bar.querySelectorAll("[data-pack-confirm]").forEach(function (b) {
       b.onclick = function () { confirmPackAuto(b.getAttribute("data-pack-confirm"), bar); };
@@ -1256,18 +1275,38 @@
     var AJ = typeof window !== "undefined" ? window.JavisAgentJobs : null;
     var isRunning = laTag && S.jc && AJ && AJ.statusOf
       ? function (x) { return AJ.statusOf(S.jc[x.slug]) === "run"; } : null;
-    gomNhom(ds, laTag ? (S.nhom || "*") : S.nhom, trong, can, isUnread, isRunning).forEach(function (n) {
+    // 2026-12-12, named groups of assistants: once the owner has made a group, the assistants are drawn in the owner's groups (agent-groups.js), the ones in no group last. A group with
+    // nobody in it keeps its heading, so there is something to drop on; while searching or filtering by tag only the
+    // groups with a match show. With no group at all the list is one block, as before.
+    var AG = window.JavisAgentGroups;
+    var groups = (laTag && AG && S.groups) || [];
+    var grouped = groups.length > 0;
+    var blocks = grouped
+      ? gomNhom(ds, null, (S.q || S.nhom) ? [] : groups.map(function (g) { return g.id; }), can, isUnread, isRunning, AG.keyOf(groups), AG.order(groups))
+      : gomNhom(ds, laTag ? (S.nhom || "*") : S.nhom, trong, can, isUnread, isRunning);
+    blocks.forEach(function (n) {
       var thu = n.theoNhom && daThu(n.nhom);
       if (n.he) { /* no heading: the System badge on the row says it */ }
       else if (n.running) html += '<div class="ws-glabel ws-glabel-run">' + esc(t("ws.grp_running")) + '</div>';
       else if (n.can) html += '<div class="ws-glabel ws-glabel-need">' + esc(t("ws.grp_needs")) + '</div>';
       else if (n.ghim) html += '<div class="ws-glabel">' + esc(t("ws.grp_pinned")) + '</div>';
       else if (n.unread) html += '<div class="ws-glabel">' + esc(t("sess.unread")) + '</div>';
-      else if (n.theoNhom) html += nhomHtml(n.nhom, n.items.length, thu);
+      else if (n.theoNhom) html += grouped
+        ? nhomHtml(n.nhom, n.items.length, thu, { name: AG.nameOf(groups, n.nhom, t("ws.group_none")), more: n.nhom !== AG.NONE,
+                                                  folder: n.nhom !== AG.NONE })
+        : nhomHtml(n.nhom, n.items.length, thu);
       else if (n.tieuDe) html += '<div class="ws-glabel">' + esc(t("ws.grp_rest")) + '</div>';
       if (thu) return;
+      // An empty group says how to fill it, right where the assistant is dropped.
+      var inFolder = grouped && n.theoNhom && n.nhom !== AG.NONE;
+      if (grouped && n.theoNhom && !n.items.length) html += '<div class="ws-grp-hint' + (inFolder ? " ws-in-fold" : "") + '">' + esc(t("ws.agroup_drop_hint")) + '</div>';
       tong += n.items.length;
-      n.items.forEach(function (x) { if (daVe < S.hien) { html += mucHtml(x, chon); daVe++; } });
+      n.items.forEach(function (x) {
+        if (daVe >= S.hien) return;
+        var row = mucHtml(x, chon);
+        html += inFolder ? row.replace('class="ws-item-wrap', 'class="ws-item-wrap ws-in-fold') : row;
+        daVe++;
+      });
     });
     html += tong > S.hien
       ? '<button type="button" class="ws-more" id="wsMore">' +
@@ -1296,13 +1335,18 @@
   }
   // Hàng tiêu đề của MỘT nhóm: nút thu gọn/mở (tên + số người) và nút "..." quản lý.
   // Hai nút ngang hàng trong một khối, không lồng nhau (button trong button là HTML sai).
-  function nhomHtml(g, n, thu) {
-    return '<div class="ws-glabel ws-grp' + (thu ? " thu" : "") + '" data-nhom="' + esc(g) + '">' +
+  // `opt` (optional, the owner's groups of assistants): `name` is the heading text when the key `g` is an id, not
+  // words to read; `more: false` leaves the "..." button out (the assistants in no group have nothing to manage).
+  function nhomHtml(g, n, thu, opt) {
+    var o = opt || {};
+    // `folder` (2026-12-12): a group heading reads as a folder, open or closed, and its rows sit indented inside it (see .ws-in-fold).
+    return '<div class="ws-glabel ws-grp' + (o.folder ? " ws-fold" : "") + (thu ? " thu" : "") + '" data-nhom="' + esc(g) + '">' +
       '<button type="button" class="ws-grp-tog" aria-expanded="' + (thu ? "false" : "true") +
         '" title="' + esc(t("ws.group_toggle")) + '">' + ic("chevron-down") +
-        '<span class="ws-grp-name">' + esc(g) + '</span><span class="ws-grp-n">' + n + '</span></button>' +
-      '<button type="button" class="ws-grp-more" data-gmore="' + esc(g) + '" title="' + esc(t("ws.group_manage")) +
-        '" aria-label="' + esc(t("ws.group_manage")) + '">' + ic("ellipsis-vertical") + '</button>' +
+        (o.folder ? '<span class="ws-grp-ico">' + ic(thu ? "folder" : "folder-open") + '</span>' : "") +
+        '<span class="ws-grp-name">' + esc(o.name || g) + '</span><span class="ws-grp-n">' + n + '</span></button>' +
+      (o.more === false ? "" : '<button type="button" class="ws-grp-more" data-gmore="' + esc(g) + '" title="' + esc(t("ws.group_manage")) +
+        '" aria-label="' + esc(t("ws.group_manage")) + '">' + ic("ellipsis-vertical") + '</button>') +
       '</div>';
   }
   // Chip tag của một agent: tối đa 3 chip, còn lại gộp "+n" (đủ tên ở title). Chip xuống dòng trong
@@ -1474,7 +1518,7 @@
   function noiDanhSach(host) {
     host.querySelectorAll("[data-slug]").forEach(function (b) {
       b.addEventListener("mouseenter", function () {
-        hienTheMini(b);
+        if (!host.classList.contains("ws-dragging")) hienTheMini(b);   // no hover card over a row in the air
         // 2026-11-05: warm the chat this partner last opened in, so the click finds it ready.
         var x = danhSach().find(function (m) { return m.slug === b.dataset.slug; });
         var sid = x && _phienGanNhat[khoaGanNhat(x)];
@@ -1505,7 +1549,24 @@
       };
     });
     host.querySelectorAll("[data-gmore]").forEach(function (b) {
-      b.onclick = function (e) { e.stopPropagation(); moMenuCuaNhom(b.dataset.gmore, b); };
+      b.onclick = function (e) {
+        e.stopPropagation();
+        if (S.loai === "agent") openGroupMenu(b.dataset.gmore, b); else moMenuCuaNhom(b.dataset.gmore, b);
+      };
+    });
+    // 2026-12-12: an assistant is dragged onto a group (its heading or anywhere inside it) to move it there. Bound
+    // once per list element; nothing can be dragged until the owner has made a group.
+    var AG = window.JavisAgentGroups;
+    if (AG && AG.bindDrag) AG.bindDrag(host, {
+      rows: ".ws-item-wrap", ignore: ".ws-item-more, .ws-item-end, .ws-item-info",
+      payload: function (row) {
+        if (S.loai !== "agent" || !(S.groups || []).length) return null;
+        var b = row.querySelector("[data-slug]");
+        var item = b && S.agents.find(function (a) { return a.slug === b.dataset.slug; });
+        return item && !item.system ? { id: item.slug, label: item.name, from: AG.sectionKey(row) } : null;
+      },
+      start: anTheMini,
+      drop: function (data, key) { moveToGroup(data.id, key === AG.NONE ? "" : key); },
     });
     // T0 nhóm chat team: công tắc Cộng hưởng trên dòng. Khoá trong lúc chờ server (bấm hai lần không gửi hai lệnh);
     // chỉ server xác nhận mới đổi; lỗi thì nói lý do và vẽ lại theo trạng thái thật (toggleAgent luôn phát sự kiện).
@@ -1575,6 +1636,123 @@
       m.querySelector('[data-act="xoa"]').onclick = function () { dongMenu(); xoaNhom(g); };
     });
   }
+  // ---------- the owner's groups of assistants (2026-12-12; agent-groups.js, server/agent_groups.py) ----------
+  // Every change goes to the server, which answers with the whole grouping. The page redraws from that answer, so a
+  // row is in its new place the moment the answer lands, without asking for the list again.
+  async function groupRequest(path, fields) {
+    var from = brain(), body = { brain: from };
+    Object.keys(fields || {}).forEach(function (k) { body[k] = fields[k]; });
+    var r;
+    try { r = await api("/agents/groups/" + path, { method: "POST", body: fd(body) }); }
+    catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    r = r || { ok: false };
+    if (r.ok && from === brain()) {
+      S.groups = window.JavisAgentGroups.list(r.groups);
+      window.JavisAgentGroups.apply(S.agents, r.members);
+    }
+    return r;
+  }
+  // The line under the filter bar (shared with the tag results): why a change was refused, or where a moved row is.
+  function groupNote(msg, failed) { S.tagNote = msg ? { msg: msg, loi: !!failed } : null; }
+  function redrawGroups() { if (active && S.el) veTrai(); }
+  // Name a new group (`group` left out) or rename one. One line, Enter saves; what the server refuses (a name already
+  // in use) is said under the field and the box stays open.
+  function askGroupName(group, done) {
+    var AG = window.JavisAgentGroups, E = window.JavisTextEdit;
+    async function send(text) {
+      var why = AG.nameError(text, S.groups, group ? group.id : "");
+      if (why) return why === "taken" ? t("ws.agroup_err_taken") : why === "long" ? t("ws.agroup_err_long") : t("ws.agroup_err_empty");
+      var r = group ? await groupRequest("rename", { group_id: group.id, name: text })
+                    : await groupRequest("create", { name: text });
+      if (!r.ok) return r.error || t("ws.err_meta");
+      groupNote("", false); redrawGroups();
+      if (done) done(r.group);
+      return "";
+    }
+    if (E && E.open) {
+      E.open({ title: t(group ? "ws.group_rename" : "ws.group_add_title"), value: group ? group.name : "",
+               max: AG.MAX_NAME, singleLine: true, placeholder: t("ws.agroup_name_ph"),
+               saveLabel: group ? "" : t("ws.agroup_create"), save: send });
+      return;
+    }
+    var typed = window.prompt(t("ws.group_ask"), group ? group.name : "");
+    if (typed == null || !String(typed).trim()) return;
+    send(String(typed)).then(function (msg) { if (msg) { groupNote(msg, true); redrawGroups(); } });
+  }
+  async function deleteGroup(id) {
+    var group = (S.groups || []).find(function (g) { return g.id === id; });
+    if (!group) return;
+    var n = window.JavisAgentGroups.countIn(S.agents, id);
+    if (n && !window.confirm(t("ws.group_delete_ask", { ten: group.name, n: n }))) return;
+    var r = await groupRequest("delete", { group_id: id });
+    groupNote(r.ok ? "" : (r.error || t("ws.err_meta")), !r.ok);
+    redrawGroups();
+  }
+  // The order of the groups, in the shared reorder box (drag a row by its handle).
+  function reorderGroups() {
+    var R = window.JavisReorder;
+    if (!R || !R.open) return;
+    R.open({ title: t("ws.agroup_reorder"),
+             items: S.groups.map(function (g) { return { id: g.id, label: g.name, icon: "folder" }; }),
+             save: async function (ids) {
+               var r = await groupRequest("order", { ids: JSON.stringify(ids) });
+               if (!r.ok) return r.error || t("ws.err_meta");
+               redrawGroups();
+               return "";
+             } });
+  }
+  // Put one assistant in a group; an empty `id` takes it out of its group. Reached by a drop and by "Move to group".
+  async function moveToGroup(slug, id) {
+    var item = S.agents.find(function (a) { return a.slug === slug; });
+    if (!item || item.system || (item.group_id || "") === (id || "")) return;
+    var r = await groupRequest("move", { slug: slug, group_id: id || "" });
+    if (!r.ok) { groupNote(r.error || t("ws.err_meta"), true); redrawGroups(); return; }
+    // A pinned assistant, or one waiting on the owner, stays in its block at the top of the list: say that the move
+    // did happen, or the row that did not budge reads as a failed drop.
+    var top = item.pinned || !!(S.jc && S.jc[slug] && S.jc[slug].needs_you);
+    groupNote(top && id ? t("ws.agroup_moved_top", { ten: item.name, nhom: window.JavisAgentGroups.nameOf(S.groups, id, "") }) : "", false);
+    redrawGroups();
+  }
+  // The "..." of one group heading: rename, reorder, delete (the dangerous one last, in red).
+  function openGroupMenu(id, anchor) {
+    var group = (S.groups || []).find(function (g) { return g.id === id; });
+    if (!group) return;   // deleted in another tab: the next load of the list drops its heading
+    moMenuKhung(anchor, function (m) {
+      m.innerHTML = '<div class="ws-menu-head">' + esc(group.name) + ' · ' + window.JavisAgentGroups.countIn(S.agents, id) + '</div>' +
+        nutMenu("pencil", t("ws.group_rename"), "ten") +
+        (S.groups.length > 1 ? nutMenu("arrow-up-down", t("ws.agroup_reorder"), "order") : "") +
+        nutMenu("trash-2", t("ws.group_delete"), "xoa");
+      m.querySelector('[data-act="ten"]').onclick = function () { dongMenu(); askGroupName(group); };
+      var sort = m.querySelector('[data-act="order"]');
+      if (sort) sort.onclick = function () { dongMenu(); reorderGroups(); };
+      m.querySelector('[data-act="xoa"]').onclick = function () { dongMenu(); deleteGroup(id); };
+    });
+  }
+  // "Move to group" inside a row's menu (two levels in place, like the tag picker): the same as a drop, for keyboards,
+  // screen readers and anyone who would rather not drag. "New group" makes one and puts this assistant in it.
+  function drawGroupPicker(item, m) {
+    var AG = window.JavisAgentGroups, now = AG.keyOf(S.groups)(item);
+    m.innerHTML =
+      '<button type="button" class="ws-menu-it quay" data-act="quay">' + ic("chevron-left") +
+        '<span>' + esc(t("ws.move_group")) + '</span></button>' +
+      S.groups.map(function (g) {
+        var on = g.id === now;
+        return '<button type="button" role="menuitemradio" aria-checked="' + on + '" class="ws-menu-it' + (on ? " on" : "") +
+          '" data-gid="' + esc(g.id) + '">' + ic(on ? "folder-open" : "folder") + '<span>' + esc(g.name) + '</span></button>';
+      }).join("") +
+      (now !== AG.NONE ? nutMenu("x", t("ws.agroup_leave"), "leave") : "") +
+      nutMenu("folder-plus", t("ws.group_new"), "moi");
+    m.querySelector('[data-act="quay"]').onclick = function () { veMenuGoc(item, m); };
+    m.querySelectorAll("[data-gid]").forEach(function (b) {
+      b.onclick = function () { dongMenu(); moveToGroup(item.slug, b.dataset.gid); };
+    });
+    var leave = m.querySelector('[data-act="leave"]');
+    if (leave) leave.onclick = function () { dongMenu(); moveToGroup(item.slug, ""); };
+    m.querySelector('[data-act="moi"]').onclick = function () {
+      dongMenu();
+      askGroupName(null, function (group) { if (group) moveToGroup(item.slug, group.id); });
+    };
+  }
   // Đổi tên nhóm = đổi `group` của TỪNG cộng sự trong đó qua /capability/meta (cùng đường
   // với "Chuyển sang nhóm"), rồi tải lại một lần. Trạng thái thu gọn và ô lọc đi theo tên mới.
   async function doiTenNhom(g) {
@@ -1641,7 +1819,8 @@
       (laTag ? (tatDen(S.un[item.slug])
         ? nutMenu("bell", t("ws.unmute") + (tatDen(S.un[item.slug]) > 0 ? " · " + t("ws.muted_until", { luc: gioTat(tatDen(S.un[item.slug])) }) : ""), "tb")
         : nutMenu("bell-off", t("ws.mute"), "tb")) : "") +
-      (laTag ? nutMenu("tag", t("ws.tag_menu"), "nhom") : nutMenu("folder", t("ws.move_group"), "nhom")) +
+      (laTag ? nutMenu("folder", t("ws.move_group"), "grp") + nutMenu("tag", t("ws.tag_menu"), "nhom")
+             : nutMenu("folder", t("ws.move_group"), "nhom")) +
       nutMenu("pencil", t("ws.edit"), "sua") +
       nutMenu("trash-2", t("common.delete"), "xoa");
     m.querySelector('[data-act="ghim"]').onclick = function () {
@@ -1659,6 +1838,8 @@
       if (tatDen(S.un[item.slug])) { dongMenu(); datTat(item, "off"); } else veMenuTat(item, m);
     };
     m.querySelector('[data-act="nhom"]').onclick = function () { if (laTag) veMenuTag(item, m); else veMenuNhom(item, m); };
+    var toGroup = m.querySelector('[data-act="grp"]');
+    if (toGroup) toGroup.onclick = function () { drawGroupPicker(item, m); };
     m.querySelector('[data-act="sua"]').onclick = function () { dongMenu(); suaMuc(item); };
     m.querySelector('[data-act="xoa"]').onclick = function () { dongMenu(); xoaMuc(item); };
   }

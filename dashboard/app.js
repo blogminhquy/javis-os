@@ -1051,6 +1051,9 @@ function connect() {
   // bộ hồi sức sau khi app màn hình chính bị iOS đóng băng nền). Hai đường cùng chạy mà
   // không có chốt này là hai socket song song, mọi tin nhắn về gấp đôi.
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  // A team member has no Javis chat (server/team_members.py): the server closes this socket for them, and retrying it
+  // every 3 seconds would only fill the page with "reconnecting".
+  if (window.JavisMember && !(window.JavisMember.pages || []).includes("chat")) return;   // Chat ticked
   ws = new WebSocket(WS_URL);
   _wsLastFrameAt = Date.now(); _wsPingAt = 0;
   // 0.194.0: a handshake that hangs (server busy, a proxy holding the request) used to leave the page "reconnecting"
@@ -4012,6 +4015,7 @@ graphSource.addEventListener("change", () => {
 let graphWs = null;
 let graphWatchReconnect = null;
 function connectGraphWatch() {
+  if (window.JavisMember) return;   // owner only, like the chat socket
   if (graphWs) { try { graphWs.onclose = null; graphWs.close(); } catch (e) {} graphWs = null; }
   clearTimeout(graphWatchReconnect);
   const val = graphSource.value;
@@ -5524,7 +5528,7 @@ async function initAuthGate() {
   // gọi API thật sự (chat, file...) tự lộ ra nếu phiên đã hết hạn thật.
   if (!s) return;
   if (s.authed) { _authedThisPage = true;
-    if (s.setup_step || (s.needs_setup && !s.setup_done)) await openSetup(s);
+    if (!s.member_id && (s.setup_step || (s.needs_setup && !s.setup_done))) await openSetup(s);
     return;
   }
   if (s.needs_setup && s.setup_locked) {

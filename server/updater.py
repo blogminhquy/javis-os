@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "server"))
 import update_state as us  # noqa: E402
+import update_merge  # noqa: E402
 import winproc  # noqa: E402
 
 # Updater được server spawn DETACHED, tức nó chạy KHÔNG CÓ console. Trên Windows, một tiến trình
@@ -444,6 +445,42 @@ def _clean_tracked_tree():
     return status.returncode == 0 and not (status.stdout or "").strip()
 
 
+# Files _move_blockers_and_retry moved out of a merge that then went through. A rollback to the old commit removes the
+# release's copies again, so these go back to where they were (see main()).
+_MOVED_ASIDE = []
+
+
+def _backup_dir():
+    return us.STATE_DIR / "update-backup" / datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
+
+
+def _move_blockers_and_retry(merged):
+    """An untracked file sits where the release adds one (an old local draft of a feature the release now ships):
+    move it under update-backup/ and merge again. Returns (git result, [(original, backup)])."""
+    text = (merged.stderr or "") + "\n" + (merged.stdout or "")
+    paths = update_merge.untracked_blockers(text)
+    if not paths or run(["git", "rev-parse", "--verify", "-q", "MERGE_HEAD"]).returncode == 0:
+        return merged, []
+    where = _backup_dir()
+    moved = update_merge.move_aside(ROOT, paths, where, flags=_CAM)
+    if not moved:
+        return merged, []
+    log(f"Moved {len(moved)} local file(s) the release adds to {where}: " + ", ".join(paths[:10]))
+    return run(["git", "merge", "--no-edit", "FETCH_HEAD"]), moved
+
+
+def _settle_merge(merged):
+    """Resolve the conflicts that need no judgement (update_merge.py). Returns a success result when every conflict
+    was settled and the merge committed, else the original failure for the abort below."""
+    settled, left = update_merge.settle_conflicts(ROOT, python=venv_python(), flags=_CAM, log=log)
+    if left:
+        log("Conflicts that need a person: " + ", ".join(left[:10]))
+        return merged
+    log("Settled the merge conflicts by themselves: " + ", ".join(settled))
+    return subprocess.CompletedProcess(merged.args, 0, (merged.stdout or "") + "\nSettled: " + ", ".join(settled),
+                                       "")
+
+
 def merge_release():
     """Fetch and merge the release while preserving local commits.
 
@@ -469,13 +506,19 @@ def merge_release():
     if fetched.returncode != 0:
         return fetched, True
     merged = run(["git", "merge", "--no-edit", "FETCH_HEAD"])
+    moved = []
+    if merged.returncode != 0:
+        merged, moved = _move_blockers_and_retry(merged)
     if merged.returncode != 0 and "unrelated histories" in ((merged.stderr or "") + (merged.stdout or "")).lower():
         switched = _switch_to_rebuilt_history((current_branch.stdout or "").strip())
         if switched is not None:
             if switched.returncode != 0:
                 return switched, _head_hien_tai() == before and _clean_tracked_tree()
             merged = switched
+    if merged.returncode != 0 and run(["git", "rev-parse", "--verify", "-q", "MERGE_HEAD"]).returncode == 0:
+        merged = _settle_merge(merged)
     if merged.returncode == 0:
+        _MOVED_ASIDE[:] = moved
         if _clean_tracked_tree():
             return merged, True
         error = _chu("Đã hợp nhất nhưng cây git còn sửa đổi ngoài dự kiến; dừng cập nhật.",
@@ -484,8 +527,10 @@ def merge_release():
     in_merge = run(["git", "rev-parse", "--verify", "-q", "MERGE_HEAD"]).returncode == 0
     if in_merge:
         aborted = run(["git", "merge", "--abort"])
+        update_merge.put_back(moved)   # after the abort, which removes what the release had added
         return merged, (aborted.returncode == 0 and _head_hien_tai() == before
                         and _clean_tracked_tree())
+    update_merge.put_back(moved)
     return merged, _head_hien_tai() == before and _clean_tracked_tree()
 
 
@@ -1002,6 +1047,9 @@ def main():
             stash_note = _chu(f"Bản sao sửa đổi {stash_oid[:12]} vẫn trong git stash.",
                               f"The copy of your changes {stash_oid[:12]} is still in git stash.")
     put_back_runtime_state(runtime_saved)
+    if _MOVED_ASIDE and rs.returncode == 0 and head.startswith(a.old_sha[:7]):
+        update_merge.put_back(_MOVED_ASIDE)   # the old commit lacks the release's copies: the local files return
+        _MOVED_ASIDE.clear()
 
     if pip_install().returncode != 0:
         hong.append(_chu("cài lại thư viện cho bản cũ thất bại - kiểm tra mạng rồi chạy lại: "

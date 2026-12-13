@@ -305,7 +305,8 @@ check("tool: op=source trên máy không ghi được: dặn không sửa code, 
 src = (ROOT / "server" / "main.py").read_text(encoding="utf-8")
 check("main: chỉ nối phiên bản, không nối đường chạy cập nhật; /update chỉ nút bấm gọi",
       "self_upgrade.wire(versions=_self_upgrade_versions)" in src and "_self_upgrade_start" not in src
-      and src.count("await _update_core()") == 1)
+      # Two callers: the Update button, and the opt-in automatic update loop (off by default, 2026-12-12).
+      and src.count("await _update_core()") == 2 and "async def _auto_update_pass" in src)
 check("prompt trợ lý: chủ bảo cải tiến thì dùng javis_improve, không ai bảo thì chỉ đề xuất",
       "CHỦ bảo cải tiến" in src and "`javis_improve`" in src)
 check("prompt trợ lý: không tự cập nhật, chỉ sang trang Cập nhật", "Javis KHÔNG tự cập nhật" in src

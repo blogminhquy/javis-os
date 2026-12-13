@@ -141,6 +141,29 @@ Note: if the server is still running public (or you set `JAVIS_REQUIRE_LOGIN=1`)
 2. In the **Workspace** block, edit the **Workspace name**.
 3. Click **Save**. The new name appears at the top of the dashboard immediately.
 
+### G. Accounts for team members
+
+The owner gives each person on the team their own account and a role. Nobody has to share the owner's password.
+
+1. Open **Account**, then the **Members** tab. The owner account needs a password first.
+2. Under **Add a member**, type a **Username** (plain letters, digits, `.` `_` `-`), a **Display name**, a **Temporary password** (at least 8 characters) and pick a **Role**.
+3. Press **Add member**, then send the username and temporary password to that person. They sign in on the same screen as the owner and change their password on their own **Account** page.
+
+| Role | Sees and does |
+|---|---|
+| **Admin** | The owner's stand-in: opens every page the owner ticks, Models, Settings, Connections and Share links included. Not the owner's account, the member list, API tokens or the Terminal |
+| **Manager** | Reads the whole brain (Tasks, customer chats, assistants, workflows, skills, files) and answers customers |
+| **Staff** | Answers customers in Conversations, reads Tasks and the brain's files |
+| **Viewer** | Reads Conversations, Tasks and the brain's files, changes nothing |
+
+Each person has their own list of pages: tick the pages that person may open and press **Update permissions**; the server applies it at once, and the person reloads to see the new rail. The Javis chat and the owner's pages (assistants, teams, plugins, connections, channels) open only when the owner ticks them, and the app asks again before handing them over: Javis's AI runs with the owner's full rights, so whoever can give it orders can do anything the owner can.
+
+In Conversations, managers and staff only reply, add notes and tags, pin, mark read and edit the customer's details inside a chat. Delete, leave, block, the bot's AI, the shared tag list and the owner's private discussion with the assistant stay the owner's. A member's file browser always stops at the brain, never the rest of the disk, and the built-in browser is the owner's alone.
+
+In the member list the owner changes a role, or uses **Lock**, **Set new password** or **Delete** on each person. A role change, a lock or a new password signs that person out on every device at once. Adding, changing and deleting members all go into the security log; adding one is an alert, like creating an API token.
+
+Member accounts have no two-factor sign-in yet. Pick a long temporary password and ask them to change it on first sign-in.
+
 ## Security log and alerts
 
 Javis writes each security event as one line of `security_log.jsonl` in the state folder (Docker: `/data/state`), so the log **survives updates and redeploys**, unlike container logs. Each line has the time, IP, browser, the username typed and details. Passwords, 2FA codes and tokens are never written. Behind Caddy or Traefik the IP is the visitor's real address, not the proxy's.

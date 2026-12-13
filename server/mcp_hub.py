@@ -2913,6 +2913,23 @@ def _chan_doan_thieu_brain(header_hong):
             "server javis trong cấu hình MCP.)")
 
 
+def _safe_tool_schema(node):
+    """Chuẩn hoá JSON schema trước khi trả ra tools/list để Gemini (kể cả qua Antigravity CLI)
+    không báo 400 '...items: missing field' khi MCP server khai báo mảng thiếu `items`."""
+    if isinstance(node, list):
+        return [_safe_tool_schema(x) for x in node]
+    if not isinstance(node, dict):
+        return node
+    out = {k: _safe_tool_schema(v) for k, v in node.items()}
+    t = out.get("type")
+    is_array = (isinstance(t, str) and t.lower() == "array") or (
+        isinstance(t, list) and any(isinstance(x, str) and x.lower() == "array" for x in t)
+    )
+    if is_array and (not isinstance(out.get("items"), dict) or not out.get("items")):
+        out["items"] = {"type": "string"}
+    return out
+
+
 async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, vault_root=None,
                       vault_nguon="", vault_header_hong="", for_bot=False, gate=None, tool_allowlist=None):
     mid = msg.get("id")
@@ -2957,7 +2974,7 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
             tools, _ = _scope_tools(tools, {t["fn"]: {} for t in tools}, tool_allowlist)
         return {"jsonrpc": "2.0", "id": mid, "result": {"tools": [
             {"name": t["fn"], "description": (t.get("description") or t["fn"]),
-             "inputSchema": t.get("schema") or {"type": "object", "properties": {}}}
+             "inputSchema": _safe_tool_schema(t.get("schema") or {"type": "object", "properties": {}})}
             for t in tools]}}
     if method == "tools/call":
         name = params.get("name") or ""
