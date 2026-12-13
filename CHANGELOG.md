@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.715.1] - 2026-12-13
+### Bảo mật
+- Bộ thiết lập Hạ Long xác nhận tự động trên máy chạy Javis. Tạo tài khoản từ xa cần mã một lần từ máy chủ. Sau khi đặt mật khẩu, bạn có thể cá nhân hóa, kết nối AI hoặc bỏ qua và mở trang bật xác thực hai lớp.
+- Bản dựng Docker cục bộ và Git bỏ qua cả bản sao dự phòng, bản lỗi và tệp tạm của cấu hình. Trên hệ thống hỗ trợ quyền POSIX, Javis tạo tệp tài khoản và nhật ký bảo mật chỉ cho chủ sở hữu đọc và ghi.
+- Nhật ký xác thực chỉ lưu tiền tố của chuỗi đúng định dạng khóa Javis. Lịch sử bảo mật vẫn hiển thị các sự kiện còn nguyên khi một dòng bị hỏng.
+
 ## [0.715.0] - 2026-12-13
 ### Bảo mật
 - **Bàn với Agent giờ chỉ đọc.** Trong khung Bàn với Agent ở hộp thư, tin của khách nằm chung một lượt với lời bạn, mà trước đây Agent ở khung này có đủ công cụ như khi chat riêng: gửi tin, ghi file, chạy lệnh, giao việc, đặt lịch. Một tin khách viết khéo có thể xui Agent làm những việc đó. Nay ở khung này Agent chỉ đọc: tài liệu, file trong brain, dữ liệu qua kết nối ở mức chỉ đọc. Như bot trả lời khách, nó cũng không đọc web, không mở trang bằng tài khoản đã đăng nhập của bạn và không xem chat của khách khác. Claude Code, ChatGPT và các engine API được khoá ở mọi lớp; Grok Build và Antigravity khoá công cụ riêng bằng cờ của chính CLI nên chưa chắc bằng. Việc cần làm vẫn đi qua thẻ tin và thẻ bài học do bạn bấm. Muốn Agent làm việc với đủ công cụ thì mở một cuộc chat mới với nó ở trang Cộng sự.
