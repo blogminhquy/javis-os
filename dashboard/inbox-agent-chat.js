@@ -50,7 +50,7 @@
     return '<span class="ag-ava' + sm + '" aria-hidden="true">' +
       D.ic(n && (!window.Icons || !window.Icons.has || window.Icons.has(n)) ? n : "sparkles") + '</span>';
   }
-  function st(id) { return S[id] || (S[id] = { id: id, loaded: false, loading: false, messages: [], busy: false, typed: "", edits: {}, noLearn: {}, sending: "", atts: [], later: [] }); }
+  function st(id) { return S[id] || (S[id] = { id: id, loaded: false, loading: false, messages: [], busy: false, typed: "", edits: {}, noLearn: {}, sending: "", atts: [], later: [], actWhen: {}, actLevel: {}, running: "" }); }
   function el() { return D && D.host ? D.host() : null; }
   function pane(id) { var h = el(); return h ? h.querySelector('.ag-pane[data-conv="' + id + '"]') : null; }
 
@@ -308,9 +308,80 @@
         '<div class="ag-card-h">' + D.ic("lightbulb") + '<span>' + D.esc(t("ib.ag_rule_h")) + '</span></div>' +
         '<p class="ag-q">' + D.esc(part.text) + '</p>' + body + '</div>';
     }
+    if (part.type === "action") return actionHtml(part, i, mi, c);
     var html;
     try { html = window.mdToHtml ? window.mdToHtml(part.text || "", "") : D.esc(part.text || ""); } catch (e) { html = D.esc(part.text || ""); }
     return '<div class="ag-text">' + html + '</div>';
+  }
+
+  // ---------------------------------------------------------------- action cards (2026-12-13)
+  // The panel only reads; what should be done comes as a card the owner reads, edits and runs: a job for the agent at
+  // the level the owner picks, a reminder at a time, or a line in the customer profile. Nothing runs until the click.
+  var ACT_ICON = { task: "list-todo", remind: "alarm-clock", note: "notebook" };
+  var ACT_LEVELS = ["suggest", "auto", "full"];
+  var ACT_HEAD = { task: "ib.ag_act_task_h", remind: "ib.ag_act_remind_h", note: "ib.ag_act_note_h" };
+  var LV_NAME = { suggest: "ib.ag_lv_suggest", auto: "ib.ag_lv_auto", full: "ib.ag_lv_full" };
+  var LV_DESC = { suggest: "ib.ag_lv_suggest_d", auto: "ib.ag_lv_auto_d", full: "ib.ag_lv_full_d" };
+  function whenValue(w) {
+    var m = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2})[:h](\d{2})$/i.exec(String(w || "").trim());
+    if (!m) return "";
+    var two = function (x) { return (x.length < 2 ? "0" : "") + x; };
+    return m[1] + "-" + two(m[2]) + "-" + two(m[3]) + "T" + two(m[4]) + ":" + m[5];
+  }
+  function levelName(v) { return t(LV_NAME[v] || LV_NAME.suggest); }
+  function actDoneText(kind, d) {
+    d = d || {};
+    if (kind === "note") return t("ib.ag_act_note_done");
+    if (kind === "remind") return t("ib.ag_act_remind_done", { when: d.due_human || "" });
+    if (d.due_human) return t("ib.ag_act_task_later", { when: d.due_human, level: levelName(d.level) });
+    return t("ib.ag_act_task_done", { level: levelName(d.level) });
+  }
+  function actionHtml(part, i, mi, c) {
+    var s0 = st(c.id), k = part.key || "", kind = part.kind;
+    var head = '<div class="ag-card-h">' + D.ic(ACT_ICON[kind] || "list-todo") + '<span>' + D.esc(t(ACT_HEAD[kind] || ACT_HEAD.task)) + '</span></div>' +
+      (part.title ? '<p class="ag-act-title">' + D.esc(part.title) + '</p>' : "");
+    var open = '<div class="ag-card ag-act ag-act-' + D.esc(kind) + (part.state === "done" ? " done" : "") + '" data-mi="' + mi + '" data-pi="' + i + '">';
+    if (part.state === "done") {
+      var d = part.done || {};
+      var queued = kind === "task" && !d.due_human && d.orchestration && d.orchestration !== "auto";
+      return open + head + '<p class="ag-q">' + D.esc(d.text || part.do) + '</p>' +
+        '<div class="ag-saved">' + D.ic("circle-check") + '<span>' + D.esc(actDoneText(kind, d)) + '</span></div>' +
+        (queued ? '<div class="ag-err ag-act-warn">' + D.ic("triangle-alert") + '<span>' + D.esc(t("ib.ag_act_queued")) + '</span></div>' : "") +
+        '</div>';
+    }
+    if (part.state === "dropped") {
+      return open + head + '<p class="ag-q">' + D.esc(part.do) + '</p>' +
+        '<div class="ag-saved off"><span>' + D.esc(t("ib.ag_act_dropped")) + '</span>' +
+        '<button type="button" class="ag-link ag-aundo">' + D.esc(t("ib.ag_undo")) + '</button></div></div>';
+    }
+    var going = !!(k && s0.running === k);
+    var dis = going ? " disabled" : "";
+    var words = k && s0.edits && s0.edits[k] != null ? s0.edits[k] : part.do;
+    var body = '<textarea class="ag-q ag-edit" rows="2" aria-label="' + D.esc(t("ib.ag_act_edit")) + '"' + dis + '>' + D.esc(words) + '</textarea>';
+    if (kind !== "note") {
+      var when = k && s0.actWhen[k] != null ? s0.actWhen[k] : whenValue(part.when);
+      body += '<label class="ag-when"><span>' + D.esc(t("ib.ag_act_when")) + '</span>' +
+        '<input type="datetime-local" class="ag-act-when" value="' + D.esc(when) + '"' + dis + '>' +
+        (kind === "task" ? '<small>' + D.esc(t("ib.ag_act_when_now")) + '</small>' : "") + '</label>';
+    }
+    var label = kind === "note" ? "ib.ag_act_run_note" : kind === "remind" ? "ib.ag_act_run_remind" : "ib.ag_act_run_task";
+    if (kind === "task") {
+      // Full access is never the default: the agent's pick may come from the customer's words, so a proposed "full"
+      // starts at the lightest level, with a note, until the owner picks it (review, 2026-12-13).
+      var picked = k && s0.actLevel[k];
+      var lv = picked || (part.level && part.level !== "full" ? part.level : "suggest");
+      var name = "ag-lv-" + c.id + "-" + mi + "-" + i;
+      body += '<fieldset class="ag-scope ag-level"><legend>' + D.esc(t("ib.ag_act_level")) + '</legend>' +
+        ACT_LEVELS.map(function (v) {
+          return '<label><input type="radio" class="ag-level-r" name="' + name + '" value="' + v + '"' + (v === lv ? " checked" : "") + dis + '>' +
+            '<span><b>' + D.esc(levelName(v)) + '</b><small>' + D.esc(t(LV_DESC[v])) + '</small></span></label>';
+        }).join("") + '</fieldset>' +
+        (!picked && part.level === "full" ? '<p class="ag-act-hint">' + D.esc(t("ib.ag_act_full_hint")) + '</p>' : "");
+    }
+    return open + head + body +
+      '<div class="ag-acts"><button type="button" class="s-btn ag-run"' + (going || !k ? " disabled" : "") + '>' +
+        (going ? D.ic("loader", { cls: "ic-spin" }) : D.ic(ACT_ICON[kind] || "list-todo")) + '<span>' + D.esc(t(going ? "ib.ag_act_running" : label)) + '</span></button>' +
+      '<button type="button" class="s-btn-ghost ag-adrop"' + dis + '><span>' + D.esc(t("ib.ag_act_drop")) + '</span></button></div></div>';
   }
 
   function msgHtml(m, mi, c) {
@@ -911,6 +982,55 @@
     if (where === "one" || action === "undo") D.onProfile(c);
   }
 
+  // An action card's button: what the owner left in the card (words, time, level) runs as the owner's own act. A refusal
+  // (it already ran in another tab) reloads the discussion to show the truth.
+  async function runAction(c, mi, pi, text, when, level) {
+    var s = st(c.id), part = ((s.messages[mi] || {}).parts || [])[pi];
+    var words = String(text || "").trim();
+    if (!part || !part.key || !words || s.running) return;
+    if (part.kind === "remind" && !when) { D.toast(t("ib.ag_act_need_when")); return; }
+    s.running = part.key;
+    paintMsgs(c.id);
+    var d;
+    try {
+      d = await D.api("/conversations/" + c.id + "/agent-chat/action", { method: "POST", body: D.fd({
+        key: part.key, action: "run", kind: part.kind, text: words, title: part.title || "",
+        when: part.kind === "note" ? "" : (when || ""), level: part.kind === "task" ? (level || "suggest") : "" }) });
+    } catch (e) {
+      s.running = "";
+      paintMsgs(c.id);
+      D.toast(t("ib.ag_act_err", { err: e.message }));
+      load(c);
+      return;
+    }
+    s.running = "";
+    s.messages.forEach(function (x) {
+      (x.parts || []).forEach(function (q) { if (q.type === "action" && q.key === d.key) { q.state = "done"; q.done = d.done; } });
+    });
+    // A job running now reports back into this discussion: `refresh` reads it again for a while (no push reaches the panel).
+    if (part.kind === "task" && d.done && !d.done.due_human && d.done.orchestration === "auto") s.jobWait = Date.now();
+    delete s.edits[d.key];
+    delete s.actWhen[d.key];
+    delete s.actLevel[d.key];
+    paintMsgs(c.id);
+    D.toast(actDoneText(part.kind, d.done));
+    if (part.kind === "note" && D.onProfile) D.onProfile(c);
+  }
+
+  async function dropAction(c, mi, pi, undo) {
+    var s = st(c.id), part = ((s.messages[mi] || {}).parts || [])[pi];
+    if (!part || !part.key) return;
+    var d;
+    try {
+      d = await D.api("/conversations/" + c.id + "/agent-chat/action",
+        { method: "POST", body: D.fd({ key: part.key, action: undo ? "undo" : "drop" }) });
+    } catch (e) { D.toast(t("ib.ag_act_err", { err: e.message })); return; }
+    s.messages.forEach(function (x) {
+      (x.parts || []).forEach(function (q) { if (q.type === "action" && q.key === d.key && q.state !== "done") q.state = d.state; });
+    });
+    paintMsgs(c.id);
+  }
+
   function openPartners(slug, sid) {
     var go = function () {
       if (window.JavisWorkspace && window.JavisWorkspace.openCommand) { window.JavisWorkspace.openCommand("agent", slug, sid); return true; }
@@ -1015,13 +1135,14 @@
       if (!ed || !ed.classList || !ed.classList.contains("ag-edit")) return;
       setTimeout(function () {
         var card = ed.closest && ed.closest(".ag-card");
-        var acts = card && card.querySelector(".ag-sendc, .ag-copy");
+        var acts = card && card.querySelector(".ag-sendc, .ag-copy, .ag-run");
         try { (acts || ed).scrollIntoView({ block: "nearest" }); } catch (err) { /* old browser */ }
       }, 350);
     });
     // What the owner types in a reply card is kept per card, so a redraw (a new answer, a reload) never loses it.
     msgs.oninput = function (e) {
       var ed = e.target;
+      if (ed && ed.classList && ed.classList.contains("ag-act-when")) { actField(ed, "actWhen", ed.value); return; }
       if (!ed || !ed.classList || !ed.classList.contains("ag-edit")) return;
       var card = ed.closest(".ag-card");
       var part = card && ((st(c.id).messages[Number(card.getAttribute("data-mi"))] || {}).parts || [])[Number(card.getAttribute("data-pi"))];
@@ -1029,8 +1150,16 @@
       grow(ed);
     };
     // A reply card's "Bot học câu này": the choice is kept per card, so a redraw never ticks it again.
+    // An action card's time and level are kept per card too.
+    function actField(input, key, value) {
+      var card = input.closest(".ag-card");
+      var part = card && ((st(c.id).messages[Number(card.getAttribute("data-mi"))] || {}).parts || [])[Number(card.getAttribute("data-pi"))];
+      if (part && part.key) st(c.id)[key][part.key] = value;
+    }
     msgs.onchange = function (e) {
       var box = e.target;
+      if (box && box.classList && box.classList.contains("ag-act-when")) { actField(box, "actWhen", box.value); return; }
+      if (box && box.classList && box.classList.contains("ag-level-r")) { actField(box, "actLevel", box.value); return; }
       if (!box || !box.classList || !box.classList.contains("ag-learn-c")) return;
       var card = box.closest(".ag-card");
       var part = card && ((st(c.id).messages[Number(card.getAttribute("data-mi"))] || {}).parts || [])[Number(card.getAttribute("data-pi"))];
@@ -1055,6 +1184,11 @@
         ruleAct(c, mi, pi, "save", pick ? pick.value : "all");
       } else if (b.classList.contains("ag-drop")) ruleAct(c, mi, pi, "drop");
       else if (b.classList.contains("ag-undo")) ruleAct(c, mi, pi, "undo");
+      else if (b.classList.contains("ag-run")) {
+        var wi = card.querySelector(".ag-act-when"), lr = card.querySelector(".ag-level-r:checked");
+        runAction(c, mi, pi, words, wi ? wi.value : "", lr ? lr.value : "");
+      } else if (b.classList.contains("ag-adrop")) dropAction(c, mi, pi, false);
+      else if (b.classList.contains("ag-aundo")) dropAction(c, mi, pi, true);
     };
   }
 
@@ -1195,6 +1329,7 @@
     if (!msg) return "";
     var parts = msg.parts && msg.parts.length ? msg.parts : [{ type: "text", text: msg.text }];
     return parts.map(function (p) {
+      if (p.type === "action") return p.state === "new" ? t("ib.ag_call_action") + " " + String(p.title || p.do || "").trim() : "";
       var words = String(p.text || "").trim();
       if (!words) return "";
       if (p.type === "reply") return t("ib.ag_call_reply") + " " + words;
@@ -1301,8 +1436,17 @@
 
   // The customer chat moved on (a new message): the count in the head follows, nothing else is redrawn.
   function refresh(c) {
-    var p = pane(c.id);
-    if (p && st(c.id).loaded) paintHead(c);
+    var p = pane(c.id), s = st(c.id);
+    if (p && s.loaded) paintHead(c);
+    // A job handed over from a card answers into this discussion, and no push reaches the panel: while one may still be
+    // running (30 minutes) the discussion is read again every 20 seconds or so, never while the agent answers, a card
+    // runs or the owner is editing a card.
+    if (!p || !s.jobWait || Date.now() - s.jobWait > 1800000 || Date.now() - (s.jobPoll || 0) < 20000) return;
+    if (s.busy || s.sending || s.loading || s.running) return;
+    var a = document.activeElement;
+    if (a && p.contains(a) && a.closest && a.closest(".ag-card")) return;
+    s.jobPoll = Date.now();
+    load(c);
   }
 
   window.JavisInboxAgent = { mount: mount, refresh: refresh, has: function (id) { return !!pane(id); },

@@ -546,6 +546,12 @@ class RemindersFeature:
         except Exception:
             return True, ""
 
+    async def create(self, brain: str, text: str, **kw) -> dict:
+        """`_create` under the store's write lock, for a caller in the same process (the inbox panel's action cards,
+        2026-12-13), as `POST /reminders` runs it. Raises what `_create` raises (ValueError, NotifyNotReady)."""
+        async with self._io:
+            return self._create(brain, text, **kw)
+
     # ── tạo (sync; caller async giữ self._io) ──
     # (hàm module-level `muc_quyen_cua` ở cuối file - dùng chung cho _view và _run_task)
     def _create(self, brain: str, text: str, *, delay_min=None, at=None, due_at=None,
