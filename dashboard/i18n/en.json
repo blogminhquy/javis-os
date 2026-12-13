@@ -138,6 +138,7 @@
   "ws.docs_learned": "Documents & Learned",
   "_meta.name": "English",
   "_meta.number_locale": "en-US",
+  "nav.count.tasks": "{n} jobs waiting for you",
   "nav.group.bo_nao": "Brain",
   "nav.group.nang_luc": "Capabilities",
   "nav.group.viec": "Work",

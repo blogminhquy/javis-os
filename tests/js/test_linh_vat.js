@@ -161,8 +161,9 @@ check("console.js: Chat đứng riêng ở đầu thanh bên, Bộ não còn hom
   /const RAIL_TOP = \["chat"\];/.test(console_js) && /ids: \["home", "files", "learn", "share"\]/.test(console_js));
 check("i18n: không còn khoá nhóm tro_ly", vi["nav.group.tro_ly"] === undefined && en["nav.group.tro_ly"] === undefined);
 // 2026-11-05 (owner): "thay chữ đồ thị và biểu tượng đồ thị thành neural network (Mạng nơ-ron)".
-check("i18n: trang home tên là Mạng nơ-ron / Neural network",
-  vi["page.home.label"] === "Mạng nơ-ron" && en["page.home.label"] === "Neural network");
+// 2026-12-13 (owner): the Vietnamese name is shortened to "Nơ-ron"; English keeps "Neural network".
+check("i18n: trang home tên là Nơ-ron / Neural network",
+  vi["page.home.label"] === "Nơ-ron" && en["page.home.label"] === "Neural network");
 check("console.js: Tự học có icon riêng (brain-cog), không trùng bộ não của nhóm", /learn: "brain-cog",/.test(console_js));
 check("console.js: icon trang home là neural-net riêng của Javis", /home: "neural-net",/.test(console_js) && /"neural-net":/.test(read("dashboard/icons.js")));
 

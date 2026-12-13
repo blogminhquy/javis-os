@@ -230,6 +230,8 @@ A cleanly finished job still sits in the bell list for you to review, it just do
 
 The trade-off to know: while you are away, a finished job has **nothing** reminding you. To see it, open the bell, or reopen the conversation that handed the work over.
 
+From 0.721.0 the **Tasks** entry in the sidebar also carries a number: how many jobs are waiting for you (a result to review, missing information, a missing permission, a failed acceptance). It goes down as you handle them and disappears when nothing is waiting. Queued or running jobs, and jobs Javis handles itself, are not counted.
+
 ## Seeing background work right in the chat box
 
 Since 0.25.2, right above the chat input there is a **background work strip**. It only appears when something is genuinely alive, and it says exactly one thing: is anything running for you right now.
