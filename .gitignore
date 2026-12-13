@@ -27,7 +27,15 @@ server/session_brain.db*
 server/metrics_cache.json
 server/stt_models.json
 server/stt_gate/
+server/.admin_setup.sqlite3*
+server/user_profile.md
+server/user_profile.md.tmp
+server/.user_profile.md.*.tmp
 server/settings.json
+server/settings.json.bak*
+server/settings.json.bad-*
+server/.settings.json.*.tmp
+server/..auth_stamp.json.*.tmp
 server/plugins.json
 server/plugins/
 server/plugin-data/
@@ -211,7 +219,6 @@ server/stop-last.log
 # Playwright MCP ghi snapshot/console vào cwd khi kiểm tra dashboard
 .playwright-mcp/
 server/.mcp_agy_*.json
-server/settings.json.bak*
 # File ngữ cảnh Antigravity CLI sinh ra mỗi lượt chạy (rác của máy đang chạy, không phải mã)
 server/.javis-agy/
 # Bộ phán xử hội thoại nhóm (0.65.0): kho quyết định + ca đã học chứa CHỮ CHAT CỦA KHÁCH, không bao giờ lên git.

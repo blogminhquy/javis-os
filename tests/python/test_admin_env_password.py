@@ -60,8 +60,15 @@ set_env("first-pass-123", "admin")
 check("no admin + env: reports created", c.provision_admin_from_env() == "created")
 check("no admin + env: can sign in with the env password", can_login("admin", "first-pass-123"))
 
+check("new env admin starts at personalization after login", c.read_settings().get("setup_step") == 2)
+cfg = c.read_settings()
+cfg.pop("setup_step", None)
+cfg["setup_done"] = True
+c.write_settings(cfg)
+
 # ---- 2. Same env on the next boot -> no-op ----
 check("same env next boot: no change", not c.provision_admin_from_env())
+check("existing install stays out of setup", not c.read_settings().get("setup_step"))
 
 # ---- 3. Owner changes the password in the dashboard, env stays -> dashboard wins ----
 cfg = c.read_settings()

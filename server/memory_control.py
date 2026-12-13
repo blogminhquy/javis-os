@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional
 
 import fastyaml
 import main_prompt_rendering
+from private_files import staged_bytes
 import yaml
 
 _LOCK = threading.RLock()
@@ -329,9 +330,8 @@ def write_profile(text: str) -> str:
     text = str(text or "").strip()[:PROFILE_MAX]
     p = _profile_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(text + ("\n" if text else ""), encoding="utf-8")
-    tmp.replace(p)
+    with staged_bytes(p, (text + ("\n" if text else "")).encode("utf-8")) as tmp:
+        tmp.replace(p)
     return text
 
 

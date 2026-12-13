@@ -74,6 +74,7 @@ import claude_cli   # binary `claude`: tìm đường, auth, và danh mục mode
 import codex_models   # thang effort mà CHÍNH Codex khai cho từng model (model/list)
 import fast_mode   # composer Fast mode bolt: per-turn choice and per-brain parameters (0.164.0)
 import config as cfgmod
+import admin_setup
 import chat_jobs   # async /chat turns, POST /chat/jobs (#1021)
 import update_state
 _ver_tuple = update_state.ver_tuple
@@ -452,7 +453,7 @@ async def _csrf_guard(request: Request, call_next):
             and plugins_host.http_khong_cookie(_dr, request.method)):
         return await call_next(request)
     d = web_security.csrf_decision(request.method, request.headers.get("host", ""),
-                                   request.headers.get("origin"), cfgmod.gate_active())
+                                   request.headers.get("origin"), cfgmod.gate_active() or _network_request(request))
     if d:
         return JSONResponse({"error": d[1], "blocked": "web_security"}, status_code=d[0])
     # GET có tác dụng phụ (chạy workflow, duyệt node ghi): Origin không đủ, xem SIDE_EFFECT_GET.
@@ -469,7 +470,7 @@ async def _auth_guard(request: Request, call_next):
     Khi chạy public (0.0.0.0) lần đầu chưa có mật khẩu → vẫn chặn để ÉP tạo tài khoản trước
     (setup_required), tránh hở dashboard điều khiển Claude full quyền ra Internet."""
     renewed = ""
-    if cfgmod.gate_active():
+    if cfgmod.gate_active() or _network_request(request):
         path = duong_dan_router(request)   # KHÔNG phải request.url.path - xem duong_dan_router
         public = (path in _AUTH_PUBLIC_EXACT
                   or any(path.startswith(p) for p in _AUTH_PUBLIC_PREFIX)
@@ -531,7 +532,7 @@ def _token_ok(request, path: str) -> bool:
         # Who called, for routes that keep per-caller state (POST /chat/jobs, #1021).
         request.state.api_token_id = str(entry.get("id") or "")
         return True
-    cfgmod.note_token_failure(ip, raw[:12])
+    cfgmod.note_token_failure(ip, raw)
     return False
 
 DASHBOARD_PATH = Path(__file__).parent.parent / "dashboard"
@@ -639,7 +640,8 @@ app.add_middleware(_NenTinh, minimum_size=1024)
 # Every WebSocket handshake passes the same Origin/Host rules as HTTP writes (web_security.ws_decision).
 # The http middlewares below never see websocket scopes, and the WS routes only check a session when a
 # password is set, so without this a web page could open /ws/terminal on a default local install.
-app.add_middleware(web_security.WebSocketGuard, gate_active=lambda: cfgmod.gate_active())
+app.add_middleware(web_security.WebSocketGuard, gate_active=lambda: cfgmod.gate_active(),
+                   network_request=lambda connection: _network_request(connection))
 
 
 @app.middleware("http")
@@ -1996,12 +1998,15 @@ async def auth_status(request: Request):
     if not cfgmod.auth_enabled(cfg) and cfgmod.restore_admin_from_env():
         cfg = cfgmod.read_settings()
     enabled = cfgmod.auth_enabled(cfg)
-    require = cfgmod.require_login()
+    require = cfgmod.require_login() or _network_request(request)
     has_session = cfgmod.valid_session(request.cookies.get("javis_session", ""))
     # authed: có session thật; HOẶC bản local không bắt buộc login + chưa đặt mật khẩu (giữ UX cũ).
-    authed = has_session or (not enabled and not require)
+    authed = (enabled and has_session) or (not enabled and not require)
     return {"needs_setup": not enabled, "auth_required": enabled or require,
             "require_login": require, "authed": authed,
+            "activation_required": not enabled and not _on_this_machine(request),
+            "setup_step": cfg.get("setup_step", 0) if authed and not cfg.get("setup_done") else 0,
+            "setup_done": bool(authed and cfg.get("setup_done")),
             # The password is gone but an owner had one: the account form is shut here (see auth_setup), so the
             # dashboard shows the sign-in page with the way back instead of a form that would only refuse.
             "setup_locked": (not enabled) and cfgmod.setup_locked(cfg) and not _on_this_machine(request),
@@ -2021,9 +2026,13 @@ async def auth_status(request: Request):
 
 
 @app.post("/auth/setup")
-async def auth_setup(request: Request, username: str = Form(...), password: str = Form(...),
-                     setup_token: str = Form("")):
-    cfg = cfgmod.read_settings()
+def auth_setup(request: Request, username: str = Form(...), password: str = Form(...),
+               setup_token: str = Form(""), onboarding: str = Form("")):
+    with admin_setup.claim() as (db, cfg):
+        return _create_admin(request, username, password, setup_token, onboarding, db, cfg)
+
+
+def _create_admin(request, username, password, setup_token, onboarding, db, cfg):
     if not cfgmod.auth_enabled(cfg) and cfgmod.restore_admin_from_env():
         cfg = cfgmod.read_settings()
     if cfgmod.auth_enabled(cfg):
@@ -2045,19 +2054,27 @@ async def auth_setup(request: Request, username: str = Form(...), password: str 
             "here. The owner gets back in either way: set JAVIS_ADMIN_PASSWORD (the VPS Environment or the .env "
             "file) and restart Javis, or run python tools/reset_auth.py on the server and set a new password "
             "within 24 hours.")}, status_code=403)
-    # MÃ THIẾT LẬP đã bỏ (0.64.47, chủ dự án chốt 24/09): lần đầu chỉ cần tên + mật khẩu, bảo
-    # vệ tiếp theo là 2FA. `setup_token` vẫn nhận nhưng bỏ qua, để client cũ còn gửi không lỗi.
-    # Máy cài bằng install.sh có admin sẵn từ .env nên màn này không bao giờ hiện ra ở đó.
     password = cfgmod.clean_password(password)
     if len(password) < 8:
         return JSONResponse({"ok": False, "error": localefmt.chu("Mật khẩu tối thiểu 8 ký tự", "Password must be at least 8 characters")}, status_code=400)
+    if not _on_this_machine(request) and not admin_setup.verify(db, setup_token):
+        return JSONResponse({"ok": False, "activation_required": True, "error": localefmt.chu(
+            "Mã không đúng hoặc đã hết hạn. Hãy lấy mã mới trên máy chủ.",
+            "Incorrect or expired code. Get a new code on the server.")}, status_code=403)
+    db.execute("DELETE FROM activation")
+    if onboarding == "1" and not cfg.get("setup_done") and not cfgmod.owner_known(cfg):
+        cfg["setup_step"] = 2
     h, salt = cfgmod.hash_password(password)
     # Keep a 2FA config left by /auth/disable (0.224.0): it comes back in force with the new password.
     cfg["auth"] = {**cfgmod.kept_totp(cfg), "username": username.strip() or "admin",
                    "password_hash": h, "salt": salt}
     cfgmod.write_settings(cfg)
+    cfgmod.clear_sessions()
     cfgmod.clear_setup_reopen()
     _sec(request, "setup", user=username.strip() or "admin")
+    if cfgmod.totp_enabled(cfg) or cfgmod.totp_hong(cfg):
+        # Restoring a password must not grant a session without the retained second factor.
+        return {"ok": True, "needs_2fa": True}
     return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, username.strip() or "admin", "setup"),
                            request)
 
@@ -2410,7 +2427,7 @@ def _direct_local_request(request: Request) -> bool:
     host = request.client.host if request.client else ""
     if host not in ("127.0.0.1", "::1"):
         return False
-    return not any(request.headers.get(h) for h in _FORWARD_HEADERS)
+    return not any(h in request.headers for h in _FORWARD_HEADERS)
 
 
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -2426,6 +2443,20 @@ def _on_this_machine(request: Request) -> bool:
     except Exception:  # noqa: BLE001
         return False
     return host.strip("[]") in _LOOPBACK_HOSTS
+
+
+def _network_request(request) -> bool:
+    """Protect a local install served through a proxy even when its bind address is loopback."""
+    if any(h in request.headers for h in _FORWARD_HEADERS):
+        return True
+    if not request.client:
+        return True
+    try:
+        ipaddress.ip_address(request.client.host)
+    except ValueError:
+        # In-process ASGI transports can have a named peer instead of a TCP address.
+        return False
+    return not _on_this_machine(request)
 
 
 def _local_tool_call(request: Request) -> bool:
@@ -9026,8 +9057,30 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
     elif section == "general":
         if "workspace_name" in patch:
             cfg["workspace_name"] = patch["workspace_name"] or "Javis OS"
+        if cfg.get("setup_step") and patch.get("setup_step") in (2, 3, 4):
+            cfg["setup_step"] = patch["setup_step"]
+            if isinstance(patch.get("setup_names"), dict):
+                cfg["setup_names"] = {k: str(patch["setup_names"].get(k, "")).strip()[:32]
+                                      for k in ("user", "assistant")}
+            if patch.get("setup_provider") in ("openai-oauth", "anthropic-cli", "openrouter", "ollama-local"):
+                cfg["setup_provider"] = patch["setup_provider"]
         if "setup_done" in patch:
             cfg["setup_done"] = bool(patch["setup_done"])
+            if cfg["setup_done"]:
+                cfg.pop("setup_step", None)
+                cfg.pop("setup_provider", None)
+                names = cfg.pop("setup_names", {})
+                if names.get("user") or names.get("assistant"):
+                    current = memory_control.read_profile()
+                    labels = (localefmt.chu("Gọi tôi là", "Call me"), localefmt.chu("Tên trợ lý", "Assistant name"))
+                    lines = [f"{label}: {names[k]}" for k, label in zip(("user", "assistant"), labels)
+                             if names.get(k)]
+                    updated = "\n".join([current] + [line for line in lines if line not in current.splitlines()]).strip()
+                    if len(updated) > memory_control.PROFILE_MAX:
+                        return JSONResponse({"ok": False, "error": localefmt.chu(
+                            "Hồ sơ đã đầy. Quay lại Cá nhân hóa và xóa hai tên để tiếp tục.",
+                            "Profile full. Go back to Personalize and clear both names to continue.")}, status_code=400)
+                    memory_control.write_profile(updated)
     elif section == "model":
         m = cfg["model"]
         # Đặt model chính theo provider (UI mới)

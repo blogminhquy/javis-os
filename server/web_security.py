@@ -235,7 +235,8 @@ class WebSocketGuard:
     """ASGI middleware applying `ws_decision` to every WebSocket before any route sees it,
     including routes added later. `gate_active` is a callable read per connection."""
 
-    def __init__(self, app, gate_active):
+    def __init__(self, app, gate_active, network_request=None):
+        self.network_request = network_request
         self.app = app
         self.gate_active = gate_active
 
@@ -247,6 +248,13 @@ class WebSocketGuard:
                 gate = bool(self.gate_active())
             except Exception:      # noqa: BLE001 - unknown gate state: treat as open, the stricter case
                 gate = False
+            # In passwordless mode only a local connection may reach any dashboard socket.
+            # With a password, routes enforce the normal session checks.
+            if not gate and self.network_request:
+                from starlette.requests import HTTPConnection
+                if self.network_request(HTTPConnection(scope)):
+                    await send({"type": "websocket.close", "code": 1008})
+                    return
             if ws_decision(headers.get("host", ""), headers.get("origin"), gate):
                 # Closing before accept makes the server answer the handshake with HTTP 403.
                 await send({"type": "websocket.close", "code": 1008})
