@@ -415,6 +415,10 @@
   color: var(--text); font: inherit; font-size: 16px; }
 .ag-edit:focus { outline: none; border-color: color-mix(in srgb, var(--ib-ai) 55%, transparent); }
 .ag-edit:disabled { opacity: .7; }
+/* "Bot học câu này" on a reply card (2026-12-13), as on the inbox's own draft. */
+.ag-learn { display: inline-flex; align-items: center; gap: 6px; font-size: 16px; color: var(--ib-ai-ink); cursor: pointer;
+  min-height: 44px; }
+.ag-learn input { width: 18px; height: 18px; margin: 0; accent-color: var(--ib-ai); cursor: pointer; }
 .ag-reply.sent { opacity: .62; box-shadow: none; }
 .ag-sent { display: flex; align-items: center; gap: 6px; color: var(--text2); font-size: 16px; font-weight: 600; }
 .ag-sent svg { width: 16px; height: 16px; flex: none; color: var(--green); }

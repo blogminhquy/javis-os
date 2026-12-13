@@ -6954,6 +6954,38 @@ def _apply_mcp(cli, mode="full", brain=None):
     return cli
 
 
+def _claude_read_only(cli, brain):
+    """A Claude Code turn that only reads (Bàn với Agent, `_tg_answer_engine`): its own read tools plus the Javis hub at
+    `suggest`, like a reminder at that level. The allowlist makes the engine's gate refuse every other tool call by
+    call: Bash, Write, Edit, WebFetch, the claude.ai account's connectors and the machine's own MCP servers, which the
+    hub level alone does not reach."""
+    cli.allowed_tools = list(READONLY_TOOLS) + (list(mcp_hub.allow_patterns()) if _hub_enabled()
+                                                else list(_loop_mcp_allow() or []))
+    return _apply_mcp(cli, mode="suggest", brain=brain)
+
+
+def _codex_read_only(cli):
+    """A Codex turn that only reads (Bàn với Agent, `_tg_answer_engine`): hub tools at `suggest`, no ChatGPT apps, and
+    Codex's read-only sandbox, so its own file edits are refused and its shell has no network. The sandbox is set even
+    when JAVIS_CODEX_SANDBOX=off, as `claude_cli.codex_text_only` does: where it cannot start (Docker) a shell command
+    fails, while hub reads and the refusal of file edits still work. The user's own top-level Codex MCP servers would
+    run outside the hub, so they are switched off for this process (their config.toml is untouched); when one has a
+    name an override cannot express, the turn runs text-only instead."""
+    mcp_hub.dat_codex_mode(cli.extra_config, "suggest")
+    mcp_hub.dat_codex_tat_app(cli.extra_config)
+    cli.sandbox = "read-only"
+    names = _codex_user_mcp_servers()
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]+", str(n)) for n in names):
+        print("[codex read-only] an MCP server of the Codex config cannot be switched off: text-only turn",
+              file=sys.stderr)
+        return claude_cli.codex_text_only(cli)
+    for name in names:
+        key = f"mcp_servers.{name}.enabled="
+        cli.extra_config[:] = [x for x in cli.extra_config if not str(x).startswith(key)]
+        cli.extra_config.append(key + "false")
+    return cli
+
+
 # ============================================================
 # Settings - đọc/ghi cấu hình (secret bị che khi đọc)
 # ============================================================
@@ -29805,8 +29837,10 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
             reply = out.get("text") or ""
             if channel == "inbox":
                 # Bàn với Agent: the customer's messages sit in this turn next to the owner's words, so a JAVIS_RULE
-                # here is not stored as an owner rule; it becomes a rule card the owner saves or drops.
-                reply = inbox_agent_chat.rules_as_cards(reply)
+                # here is not stored as an owner rule; it becomes a rule card the owner saves or drops. The turn only
+                # reads, so a JAVIS_LESSON line is dropped too instead of stored: what the bot keeps from this panel is
+                # what the owner saves from a card.
+                reply = _boc_bai_hoc(inbox_agent_chat.rules_as_cards(reply))[1]
             out["text"] = _ket_luot_agent(brain, agent["slug"], text, reply, conv_sid=conv_sid)
 
         # Cùng luật với dashboard: hứa "xong em báo" mà không có việc nền nào thì nói thẳng.
@@ -30615,6 +30649,11 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     trả CHUỖI khi là thông báo lỗi (vỏ `_tg_answer` dựa vào đó để biết lượt nào đáng lưu)."""
     sess["last"] = text
     sess["sent"] = set()    # lượt mới → reset dedupe (endpoint /telegram/send-file add vào đây)
+    # Bàn với Agent (channel "inbox"): a customer's messages ride in this turn in front of the owner's words, so the
+    # turn only reads, on every engine: the hub at `suggest` (no file write, no outside action, no terminal, no job
+    # queued) plus each engine's own limit in its branch below. What the owner wants done comes back as a card.
+    read_only = channel == "inbox"
+    turn_mode = "suggest" if read_only else "full"
     reasoning = _bot_turn_reasoning(mcfg, prov, bot, agent)
     # The bolt is the owner's: customer chatbots answering strangers never inherit it.
     fast_mode.use(mcfg.get("fast") is True and not bot)
@@ -30881,8 +30920,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             kcli.cwd = _brain_root(brain)
             kcli.model = actual_model
             kcli.instructions = sysprompt
-        kcli.mode = "full"
-        _apply_grok_hub(kcli, _brain_root(brain))
+        kcli.mode = turn_mode   # `suggest` also denies Grok's own Bash/Write/Edit (grok_cli.permission_cho_mode)
+        _apply_grok_hub(kcli, _brain_root(brain), mode=turn_mode)
         _plan_account_apply(kcli, "grok-cli")   # 0.353.0: the Grok account that should run now
         if not kcli.is_available():
             return ("⚠ Chưa cài Grok Build CLI trên máy chạy Javis. Cài một lần:\n"
@@ -30944,8 +30983,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             acli.cwd = _brain_root(brain)
             acli.model = actual_model
             acli.instructions = sysprompt
-        acli.mode = "full"
-        _apply_antigravity_hub(acli, _brain_root(brain))
+        acli.mode = turn_mode   # `suggest`: agy's sandbox, no auto-approved tool (antigravity_cli.co_quyen_cho_mode)
+        _apply_antigravity_hub(acli, _brain_root(brain), mode=turn_mode)
         if not acli.is_available():
             return ("⚠ Chưa cài Antigravity CLI trên máy chạy Javis. Cài một lần:\n"
                     f"`{antigravity_cli.lenh_cai()}`\n"
@@ -31041,6 +31080,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             ccli.model = actual_model
             ccli.instructions = sysprompt
         _apply_codex_hub(ccli, _brain_root(brain))
+        if read_only:
+            _codex_read_only(ccli)
         _plan_account_apply(ccli, "openai-oauth")   # 0.353.0: the ChatGPT account that should run now
         ccli.steer = True   # 0.213.0: a channel turn takes messages mid-way when its gateway opened an inbox (codex_steer.py)
         if not ccli.is_available():
@@ -31175,7 +31216,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         _chu_tg = not bot
         async for ev in (await _api_stream_mcp(
                 prov, api_key, api_model, sess["or"], reasoning, brain=brain,
-                mode=_muc_quyen_luot_chat(None, text) if _chu_tg else "full",
+                mode=(turn_mode if read_only else _muc_quyen_luot_chat(None, text)) if _chu_tg else "full",
                 owner_sid=(str(conv_sid or f"{channel}-{chat_id}") if _chu_tg else ""),
                 owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""))):
             if ev["type"] == "text":
@@ -31231,7 +31272,10 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # Cùng luật với nhánh CLI của web: tên model nhà khác không đưa cho `claude`.
         cli.model = ((api_model if prov == "anthropic-cli" else "")
                      or mcfg.get("claude_model") or None)
-        _apply_mcp(cli, brain=brain)
+        if read_only:
+            _claude_read_only(cli, brain)
+        else:
+            _apply_mcp(cli, brain=brain)
         _plan_account_apply(cli, "anthropic-cli", mcfg)   # 0.353.0: the Claude account that should run now
         t0 = time.time()
         written = []   # file agent ghi bằng tool Write trong lượt này (ứng viên auto-gửi)
@@ -38064,6 +38108,8 @@ inbox_agent_chat.register_routes(app, inbox_agent_chat.Deps(
     refuse=lambda text: project_context.blocked_reason(text),
     # A reply card's Send: the inbox's own Send, so the message goes out and is recorded as when typed in the box.
     send=lambda conv_id, text: conversations_routes.owner_reply(conv_id, text),
+    # Its "Bot học câu này": the same hook as the inbox's own draft Send.
+    learn_owner=chatbot_runtime.learn_from_owner,
     staged_file=_inbox_staged_file,
     # Stop: the engine processes of the turn carry the tag Telegram's /stop kills (`telegram:<chat_id>`).
     cancel=lambda chat_key: cancel_all(f"telegram:{chat_key}"),
