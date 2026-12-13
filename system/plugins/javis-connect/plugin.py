@@ -208,6 +208,13 @@ async def _sign_in_link(cid, name, url, perm, error, ctx, has_key=False) -> str:
         after={"enable": True, "chat": _turn_chat(), "brain": str(getattr(ctx, "vault_root", "") or "")})
     if not res.get("ok") or not res.get("url"):
         return ""
+    if res.get("paste"):
+        # #2289: this server only sends the browser back to 127.0.0.1, which does not load off this machine. The card
+        # opens a box for the address of that page; a chat link would end on it with nothing to paste into.
+        return (f"Added '{name}' to the Connections page, OFF until signed in: this server uses OAuth but only returns "
+                "to the machine's own address (127.0.0.1), so a link here would end on a page that does not load. Tell "
+                "the user to open the Connections page and press Sign in on its card; after signing in, they paste "
+                "the address of the page that did not load into the box Javis opens. " + _xem_o_dau(cid))
     return (f"Đã thêm '{name}' vào trang Kết nối, đang TẮT chờ đăng nhập: máy chủ này dùng OAuth. Đưa NGUYÊN link "
             f"này cho người dùng bấm để đăng nhập (dùng một lần, hết hạn sau 10 phút):\n{res['url']}\n"
             f"Đăng nhập xong kết nối TỰ BẬT ở mức quyền {perm} và Javis tự báo lại vào chat này, không cần làm gì "

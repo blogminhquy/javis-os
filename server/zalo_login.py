@@ -30,7 +30,7 @@ _TIMEOUT = 180        # QR Zalo sống ngắn - quá 3 phút coi như hết hạ
 _SESS_TTL = 900
 _POLL_S = 1.0         # how often the session folder is read for the QR picture and a saved account
 _SAVED_GRACE_S = 3.0  # how long the CLI's own success line may follow the account it saved before the folder decides
-_sessions = {}        # sid -> {state, qr, label, conn_id, error, proc, home, ts}
+_sessions = {}        # sid -> {state, qr, label, target, conn_id, error, proc, home, ts}
 # Every move to "done" or "error" goes through this lock, so the stdout reader, the folder watcher, the timeout and a
 # cancel never finish one sign-in twice (two connections) or remove a folder a connection was just saved with.
 _lock = threading.RLock()
@@ -116,8 +116,19 @@ def account_ids(home) -> set:
     return ids
 
 
-def _same_account(own_ids: set, home: str):
-    """The saved Zalo connection already signed in as one of `own_ids`, in another folder than `home`, or None.
+def conn_home(c) -> str:
+    """The session folder (HOME) a saved Zalo connection runs javis-zalo with, "" when it has none."""
+    c = c or {}
+    return str(((c.get("env") or {}).get("HOME")) or ((c.get("config") or {}).get("home_dir")) or "")
+
+
+def _same_folder(a: str, b: str) -> bool:
+    return bool(a and b) and os.path.realpath(a) == os.path.realpath(b)
+
+
+def _same_account(own_ids: set, home: str, skip: str = ""):
+    """The saved Zalo connection already signed in as one of `own_ids`, in another folder than `home` (and `skip`),
+    or None.
 
     Field reports 19-20/11/2026: a second Zalo connection is only safe when it is another account. Zalo keeps one live
     socket per account, so two connections of the same nick evict each other and both bots miss most messages. The
@@ -131,25 +142,173 @@ def _same_account(own_ids: set, home: str):
     for c in conns:
         if c.get("connector_id") != "zalo":
             continue
-        h = str(((c.get("env") or {}).get("HOME")) or ((c.get("config") or {}).get("home_dir")) or "")
-        if not h or os.path.realpath(h) == os.path.realpath(home):
+        h = conn_home(c)
+        if not h or _same_folder(h, home) or _same_folder(h, skip):
             continue
         if own_ids & account_ids(h):
             return c
     return None
 
 
+def _connection(conn_id: str):
+    """The saved Zalo connection `conn_id` as `mcp_store.resolved` gives it, or None."""
+    try:
+        return next((c for c in mcp_store.resolved(enabled_only=False)
+                     if c.get("id") == conn_id and c.get("connector_id") == "zalo"), None)
+    except Exception:       # noqa: BLE001
+        return None
+
+
+def _read_registry_raw(home):
+    """The CLI's `accounts.json` in one folder as (rows, wrapped): its account list, and whether the file keeps it under
+    an "accounts" key. ([], False) when absent or unreadable."""
+    try:
+        with open(os.path.join(str(home or ""), ".zalo-agent-cli", "accounts.json"), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return [], False
+    if isinstance(data, dict):
+        rows = data.get("accounts")
+        return ([r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []), True
+    return ([r for r in data if isinstance(r, dict)] if isinstance(data, list) else []), False
+
+
+def _write_private(path: str, text: str) -> None:
+    """Write a file only its owner can read, whole: written next to it, created owner-only from the start (the session
+    cookie is never readable by others, not even for a moment), then moved over it. A failed write leaves no copy."""
+    tmp = path + ".tmp"
+    try:
+        try:
+            os.remove(tmp)           # a .tmp left by an older run would keep its own mode through O_CREAT
+        except FileNotFoundError:
+            pass
+        fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def copy_sign_in(src_home: str, dst_home: str, own_ids: set) -> bool:
+    """Put the sign-in the QR just made (in the sign-in folder `src_home`) into a connection's own folder `dst_home`,
+    and make that account the active one there. Returns False when the sign-in folder holds no saved session.
+
+    Only the session files move: the folder keeps its message history, group joins and settings, which javis-zalo
+    stores next to them and which a fresh folder would lose."""
+    src = os.path.join(src_home, ".zalo-agent-cli")
+    dst = os.path.join(dst_home, ".zalo-agent-cli")
+    ids = sorted(i for i in (set(own_ids or ()) | account_ids(src_home))
+                 if os.path.isfile(os.path.join(src, "credentials", f"cred_{i}.json")))
+    if not ids:
+        return False
+    os.makedirs(os.path.join(dst, "credentials"), exist_ok=True)
+    for i in ids:
+        with open(os.path.join(src, "credentials", f"cred_{i}.json"), encoding="utf-8") as f:
+            _write_private(os.path.join(dst, "credentials", f"cred_{i}.json"), f.read())
+    fresh, _ = _read_registry_raw(src_home)
+    rows, wrapped = _read_registry_raw(dst_home)
+    by_id = {str(r.get("ownId") or "").strip(): r for r in fresh}
+    active = next((i for i in ids if (by_id.get(i) or {}).get("active")), ids[0])
+    known = set()
+    for r in rows:
+        oid = str(r.get("ownId") or "").strip()
+        known.add(oid)
+        if oid in by_id and by_id[oid].get("name"):
+            r["name"] = by_id[oid]["name"]
+        r["active"] = oid == active
+    for i in ids:
+        if i not in known:
+            row = dict(by_id.get(i) or {"ownId": i, "name": "", "proxy": None})
+            row["active"] = i == active
+            rows.append(row)
+    _write_private(os.path.join(dst, "accounts.json"),
+                   json.dumps({"accounts": rows} if wrapped else rows, ensure_ascii=False, indent=2))
+    return True
+
+
+def _renew(sess, conn, own_ids):
+    """Finish a sign-in as a NEW SESSION of the saved connection `conn`: its id, name, brains and bots stay, only the
+    Zalo session is replaced, and javis-zalo restarts on it."""
+    name = str(conn.get("label") or "Zalo")
+    home = conn_home(conn)
+    try:
+        ok = bool(home) and copy_sign_in(sess["home"], home, own_ids)
+    except OSError as e:
+        sess.update(state="error", error=localefmt.chu(
+            f"Đăng nhập được nhưng không chép được phiên vào kết nối \"{name}\": {e}",
+            f"Signed in, but the session could not be copied into the connection \"{name}\": {e}"))
+        return
+    if not ok:
+        sess.update(state="error", error=localefmt.chu(
+            "Đăng nhập được nhưng Zalo chưa lưu phiên nào, nên kết nối chưa được làm mới. Bấm thử lại.",
+            "Signed in, but Zalo saved no session, so the connection was not renewed. Press try again."))
+        return
+    try:
+        import mcp_client
+        # The running javis-zalo still holds the old session in memory. One in the middle of a send is closed when
+        # the send is over; the next call starts it again on the new session.
+        mcp_client.pool.invalidate(conn["id"], defer_if_starting=True, defer_if_busy=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"[zalo_login] restart {conn['id']}: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
+        import connect_health
+        connect_health.forget(conn["id"])
+    except Exception:       # noqa: BLE001
+        pass
+    # The sign-in folder only carried the session over: removed when the CLI has exited (`_reader`).
+    sess.update(state="done", label=name[:60], conn_id=conn["id"], renewed=True, drop_home=True)
+    try:
+        import mcp_hub
+        mcp_hub.invalidate_cache()
+    except Exception:
+        pass
+
+
 def _finish_ok(sess, obj):
     own = {str(obj.get(k)).strip() for k in ("ownId", "own_id") if str(obj.get(k) or "").strip()}
-    dup = _same_account(own | account_ids(sess["home"]), sess["home"])
-    if dup:
-        ten = str(dup.get("label") or "Zalo")
+    own |= account_ids(sess["home"])
+    target = None
+    if sess.get("target"):
+        # "Reconnect" on a Zalo card: this sign-in renews that connection instead of adding one.
+        target = _connection(sess["target"])
+        if target is None:
+            sess.update(state="error", error=localefmt.chu(
+                "Kết nối Zalo cần đăng nhập lại không còn nữa (vừa bị xoá?). Mở trang Kết nối rồi thử lại.",
+                "The Zalo connection to sign in again is gone (just deleted?). Open the Connections page and try "
+                "again."))
+            return
+        had = account_ids(conn_home(target))
+        if had and own and not (own & had):
+            name = str(target.get("label") or "Zalo")
+            sess.update(state="error", wrong_account=True, error=localefmt.chu(
+                f"Nick vừa quét không phải nick của kết nối \"{name}\", nên Javis không đổi gì. Mở app Zalo bằng đúng "
+                "nick đó rồi quét lại. Muốn nối nick khác thì dùng nút thêm kết nối Zalo.",
+                f"The account you scanned is not the account of the connection \"{name}\", so Javis changed nothing. "
+                "Open the Zalo app signed in as that account and scan again. To connect another account, add a new "
+                "Zalo connection."))
+            return
+    dup = _same_account(own, sess["home"], skip=conn_home(target) if target else "")
+    if dup is not None and target is None:
+        # The account is already connected: scanning it again is a new sign-in of that connection (its session ran
+        # out, or the phone signed it out), not a second connection. Refusing it used to leave the owner stuck: the
+        # card could not show a QR, and the new scan was turned away as "already connected".
+        target = dup
+    elif dup is not None:
+        name = str(dup.get("label") or "Zalo")
         sess.update(state="error", duplicate=True, error=localefmt.chu(
-            f"Nick Zalo vừa quét đã kết nối sẵn ở \"{ten}\". Hai kết nối cùng một nick sẽ giành nhau và bot lỡ tin, nên "
-            "Javis không thêm kết nối này. Muốn nối nick khác: mở app Zalo bằng nick đó rồi quét lại.",
-            f"The Zalo account you scanned is already connected as \"{ten}\". Two connections of one account take the "
-            "connection from each other and the bots miss messages, so Javis did not add this one. To connect another "
-            "account, open the Zalo app signed in as that account and scan again."))
+            f"Nick Zalo vừa quét đã kết nối sẵn ở \"{name}\". Hai kết nối cùng một nick sẽ giành nhau và bot lỡ tin, nên "
+            f"Javis không đổi gì. Muốn đăng nhập lại nick này thì bấm Kết nối lại trên thẻ \"{name}\".",
+            f"The Zalo account you scanned is already connected as \"{name}\". Two connections of one account take the "
+            f"connection from each other and the bots miss messages, so Javis changed nothing. To sign this account in "
+            f"again, press Reconnect on the \"{name}\" card."))
+        return
+    if target is not None:
+        _renew(sess, target, own)
         return
     label = (obj.get("displayName") or obj.get("display_name") or obj.get("name")
              or obj.get("ownId") or obj.get("own_id") or sess["label"] or "Zalo")
@@ -287,9 +446,10 @@ def _reader(sid):
             tail = _stderr_tail(sess)
             _fail(sess, localefmt.chu("Đăng nhập chưa hoàn tất", "Sign-in did not complete")
                   + (f" (exit {rc})" if rc else "") + (f": {tail}" if tail else ""))
-        if sess.get("state") != "done":
+        if sess.get("state") != "done" or sess.get("drop_home"):
             # A failed, cancelled, expired or duplicate sign-in leaves a session folder nobody will use; a duplicate one
             # even holds a working login of an account that is already connected. Before #2238 every try left one.
+            # A sign-in that renewed a saved connection copied its session over (`_renew`): its folder is spent too.
             shutil.rmtree(sess["home"], ignore_errors=True)
 
 
@@ -311,17 +471,25 @@ def _watchdog(sid):
         cancel(sid, keep=True)
 
 
-def start(label=None):
+def start(label=None, conn_id=None):
     """Bắt đầu 1 phiên đăng nhập QR. Trả {ok, sid} hoặc {ok:False, error}.
+
+    `conn_id`: a saved Zalo connection to sign in again ("Reconnect" on its card). The scan then renews that
+    connection's session instead of adding a connection (`_finish_ok`).
 
     A sign-in still waiting for its scan is handed back instead of a new one (issue #2238: reopening the dialog, or the
     page after F5, started one more CLI and one more session folder each time, all showing different QR codes)."""
     _sweep()
+    conn_id = (conn_id or "").strip()
+    if conn_id and _connection(conn_id) is None:
+        return {"ok": False, "error": localefmt.chu("Không tìm thấy kết nối Zalo này", "This Zalo connection was not found")}
     with _lock:
         for other_sid, other in list(_sessions.items()):
             if other.get("state") in ("starting", "qr") and other["proc"].poll() is None:
                 if (label or "").strip():
                     other["label"] = label.strip()
+                # The dialog opened last says what the scan is for.
+                other["target"] = conn_id
                 return {"ok": True, "sid": other_sid}
     argv = _npx_argv()
     if not argv:
@@ -350,7 +518,7 @@ def start(label=None):
     except OSError as e:
         shutil.rmtree(home, ignore_errors=True)
         return {"ok": False, "error": localefmt.chu(f"Không chạy được npx: {e}", f"Could not run npx: {e}")}
-    sess = {"state": "starting", "qr": "", "label": (label or "").strip(),
+    sess = {"state": "starting", "qr": "", "label": (label or "").strip(), "target": conn_id,
             "conn_id": "", "error": "", "proc": proc, "home": home, "ts": time.time()}
     with _lock:
         _sessions[sid] = sess
@@ -365,7 +533,8 @@ def status(sid):
         return {"state": "error", "error": localefmt.chu("Phiên đăng nhập không tồn tại (hết hạn?)",
                                                        "The sign-in session does not exist (expired?)")}
     return {"state": sess["state"], "qr": sess.get("qr", ""), "label": sess.get("label", ""),
-            "conn_id": sess.get("conn_id", ""), "error": sess.get("error", "")}
+            "conn_id": sess.get("conn_id", ""), "error": sess.get("error", ""),
+            "renewed": bool(sess.get("renewed"))}
 
 
 def cancel(sid, keep=False):

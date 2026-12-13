@@ -2641,8 +2641,11 @@ def invalidate_cache():
                 continue
             # A session still in its first package download is closed as soon as its handshake
             # is over, not now: killing it mid-install leaves a half-installed npx folder that npx
-            # reuses forever. The new credentials or the disabled state apply right after.
-            mcp_client.pool.invalidate(c["id"], defer_if_starting=True)
+            # reuses forever. One in the middle of a tool call is closed when the call is over:
+            # closing kills its process tree, and with it a message half sent (a Zalo connection
+            # signed in again while its bot sends). The new credentials or the disabled state
+            # apply right after.
+            mcp_client.pool.invalidate(c["id"], defer_if_starting=True, defer_if_busy=True)
     except Exception:
         pass
 
@@ -3646,11 +3649,12 @@ async def validate_connection(conn_id):
         spec["headers"].update(await mcp_client._oauth_headers(conn))
         tools = await mcp_client.pool.list_tools(spec, fresh=True)   # the Test button reaches the server
     except Exception as e:
-        if conn.get("connector_id") == "composio":
+        if conn.get("connector_id") in ("composio", "zalo"):
             import connect_health
             kind, msg = connect_health.classify_error(f"{type(e).__name__}: {e}", conn)
             if kind == "auth":
-                return {"ok": False, "label": "", "tools": 0, "error": msg}
+                # A personal Zalo account signed out: the fix is a new QR scan, never a key or URL to check.
+                return {"ok": False, "label": "", "tools": 0, "error": connect_health.shown(msg)}
         # Kèm nội dung lỗi thật: chỉ tên loại (vd "ValueError") thì không lần ra manh mối.
         # Giữ ĐUÔI chứ không giữ đầu: traceback Python để nguyên nhân ở dòng CUỐI, mà một
         # dòng "File .../.cache/uv/..." đã ~135 ký tự nên cắt [:160] từ đầu là NUỐT đúng

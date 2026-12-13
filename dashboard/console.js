@@ -6079,6 +6079,12 @@
   function mHead(title) {
     return '<div class="mp-head"><div class="mp-title">' + title + '</div><button class="mp-x" data-act="close">' + X_ICON + '</button></div>';
   }
+  // #2289: the provider returns to http://127.0.0.1 only (`r.paste`); the box for that page's address loads on demand.
+  function openOauthPaste(el, r) {
+    if (!r || !r.paste) return false;
+    window.JavisNapCham.goi("oauthpaste", () => window.JavisOauthPaste.open(() => { if (el) renderConnect(el); }));
+    return true;
+  }
   // Shared from the start, not only once the Connections page has been opened: the brain backup box on the
   // Self-learning page (backup-link.js) opens the GitHub sign-in and its repo picker in this same dialog.
   window.JavisConnModal = { open: connModal, head: mHead, close: closeConnModal };
@@ -6173,7 +6179,7 @@
     } catch (e) { r = null; }
     if (r && r.ok && r.url) {
       if (w) w.location = r.url; else window.open(r.url, "_blank");
-      window.addEventListener("focus", () => renderConnect(el), { once: true });
+      if (!openOauthPaste(el, r)) window.addEventListener("focus", () => renderConnect(el), { once: true });
       return;
     }
     if (w) w.close();
@@ -6188,11 +6194,14 @@
     // Kết nối TỰ THÊM không có ô key khai trong catalog để "thay key", nên kết nối lại chính là
     // mở lại form của nó ở chế độ Sửa (đổi URL, header, lệnh, env).
     if ((c.connector_id || "custom") === "custom" && c.auth !== "oauth") { closeConnModal(); return openMcpForm(el, c); }
+    // Zalo: no key to change; a new QR scan renews this connection in place (zalo_login).
+    if (con && con.auth_type === "qr" && !con.qr_login) { closeConnModal(); return openQrFlow(el, con, false, c); }
     if (ctx && con && con.auth_type === "oauth" && hasClientFields(con)) return openOauthReKey(el, c, con, ctx);
     if ((c.auth || "") === "oauth" || (con && con.auth_type === "oauth")) {
       postJson("/connect/oauth/start", { id: c.id }).then(r => {
         if (!r || r.ok === false) { alert(window.t("cs.cn_signin_fail") + " " + ((r && r.error) || window.t("cs.cn_error_low"))); return; }
         window.open(r.url, "_blank");
+        if (openOauthPaste(el, r)) return;
         // Đăng nhập xong quay lại tab này: vẽ lại để đèn và nút "Kết nối lại" cập nhật ngay.
         window.addEventListener("focus", () => renderConnect(el), { once: true });
       });
@@ -6258,6 +6267,7 @@
       go.disabled = false;
       if (!r || r.ok === false) { err.textContent = (r && r.error) || window.t("app.err_cap"); return; }
       window.open(r.url, "_blank");
+      if (openOauthPaste(el, r)) return;
       err.textContent = window.t("cs.cn_oauth_after");
       window.addEventListener("focus", () => renderConnect(el), { once: true });
     };
@@ -6470,9 +6480,11 @@
   // QR sign-in. Zalo keeps its own endpoints. A connector that declares its own sign-in command (`qr_login`, 0.680.0,
   // e.g. the WhatsApp Store pack) goes through /connect/qr/*: its `warnings` sit behind (i) next to the short risk
   // line, and the QR button stays off until the owner ticks that they read them.
-  function openQrFlow(el, con, isFirst) {
+  // `again`: a saved Zalo connection whose session the scan renews (Reconnect).
+  function openQrFlow(el, con, isFirst, again) {
     const generic = !!con.qr_login;
     const base = generic ? "/connect/qr" : "/connect/zalo";
+    if (generic) again = null;
     const warns = generic && Array.isArray(con.warnings) ? con.warnings.filter(Boolean) : [];
     const warnList = warns.length ? '<ol class="conn-warn-list">' + warns.map(w => "<li>" + esc(w) + "</li>").join("") + "</ol>" : "";
     const warnInfo = warnList && window.JavisInfo ? window.JavisInfo.pair(warnList, window.t("cs.cn_qr_warnings")) : warnList;
@@ -6486,9 +6498,11 @@
       : "";
     const ack = warns.length
       ? '<label class="conn-ack"><input type="checkbox" id="qAck"> ' + esc(window.t("cs.cn_qr_ack")) + "</label>" : "";
-    const m = connModal(mHead(esc(window.t("cs.cn_connect_head")) + " " + esc((con.name || "").toUpperCase()))
+    const m = connModal(mHead(again ? esc(window.t("cs.cn_qr_relogin_head")) + " " + esc(again.label || con.name || "")
+        : esc(window.t("cs.cn_connect_head")) + " " + esc((con.name || "").toUpperCase()))
       + '<div class="conn-form">' + risk + guide
-      + '<label class="mcp-lb">' + esc(window.t("cs.cn_label_short")) + '<input class="js-input" id="qLabel"></label>'
+      + (again ? '<div class="mp-note">' + esc(window.t("cs.cn_qr_relogin_note")) + '</div>'
+        : '<label class="mcp-lb">' + esc(window.t("cs.cn_label_short")) + '<input class="js-input" id="qLabel"></label>')
       + ack
       + '<button class="mp-btn primary" id="qGo"' + (warns.length ? " disabled" : "") + '>' + esc(window.t(con.risk ? "cs.cn_qr_risk" : "cs.cn_qr_show")) + '</button>'
       + '<div id="qrZone"></div></div>'
@@ -6498,8 +6512,9 @@
     m.querySelector("#qGo").onclick = async () => {
       const err = m.querySelector("#qErr");
       err.textContent = "";
-      const label = m.querySelector("#qLabel").value.trim();
-      const r = await postJson(base + "/start", generic ? { connector_id: con.id, label } : { label });
+      const label = again ? "" : m.querySelector("#qLabel").value.trim();
+      const r = await postJson(base + "/start", generic ? { connector_id: con.id, label }
+        : (again ? { conn_id: again.id } : { label }));
       if (!r.ok) { err.textContent = r.error || window.t("app.err_cap"); return; }
       _qrCancel = () => postJson(base + "/cancel", { sid: r.sid });
       m.querySelector("#qGo").style.display = "none";
@@ -6515,14 +6530,14 @@
           zone.innerHTML = '<div class="mp-note" style="margin-top:8px">' + esc(window.t("cs.cn_qr_scanned")) + '</div>';
         } else if (st.state === "done") {
           clearInterval(_connPoll); _connPoll = null; _qrCancel = null;
-          zone.innerHTML = '<div class="conn-ok">' + CHECK_ICON + ' ' + esc(window.t("cs.cn_signed_in")) + ' <b>' + esc(st.label || con.name || "") + '</b>'
-            + (isFirst ? '<div class="conn-hint">' + esc(generic ? window.t("cs.cn_hint_qr", { name: con.name || "" }) : window.t("cs.cn_hint_zalo")) + '</div>' : "") + '</div>';
+          zone.innerHTML = '<div class="conn-ok">' + CHECK_ICON + ' ' + esc(window.t(st.renewed ? "cs.cn_renewed" : "cs.cn_signed_in")) + ' <b>' + esc(st.label || con.name || "") + '</b>'
+            + (isFirst && !st.renewed ? '<div class="conn-hint">' + esc(generic ? window.t("cs.cn_hint_qr", { name: con.name || "" }) : window.t("cs.cn_hint_zalo")) + '</div>' : "") + '</div>';
           setTimeout(() => {
             closeConnModal(); renderConnect(el);
             // 0.73.0: the extra tools of this service (Zalo: send images, tag people, read group images)
             // live in a store pack. Offer it right away, through the pack's own consent screen, with
             // "run now" pre-set: the user just connected this very service on purpose.
-            moiGoiDiKem(el, con.companion_pack);
+            if (!st.renewed) moiGoiDiKem(el, con.companion_pack);
           }, 1800);
         } else if (st.state === "error") {
           clearInterval(_connPoll); _connPoll = null; _qrCancel = null;
@@ -6731,6 +6746,7 @@
       go.disabled = false;
       if (!r.ok) { err.textContent = r.error || window.t("app.err_cap"); return; }
       window.open(r.url, "_blank");
+      if (openOauthPaste(el, r)) return;
       err.textContent = window.t("cs.cn_oauth_after");
     };
   }
@@ -7559,6 +7575,7 @@
           return;
         }
         if (w) w.location = r.url; else window.open(r.url, "_blank");
+        if (openOauthPaste(el, r)) return;
         baoKq("tin", window.t("cs.cn_oauth_after"), "");
         // Quay lại tab này sau khi đăng nhập xong thì tự kiểm tra lại, khỏi bắt bấm Lưu lần nữa.
         window.addEventListener("focus", async () => {

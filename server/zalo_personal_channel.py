@@ -1353,10 +1353,11 @@ _LOI_ZALO = (
      "browser (chat.zalo.me) or another Javis machine signed in to the same account. An account keeps only "
      "one such session. Close the other one; Javis reconnects by itself in about 2 minutes."),
     (re.compile(r"auto-login failed|re-login retry failed|re-login failed|not logged in", re.I),
-     "Phiên đăng nhập Zalo của tài khoản này đã hết hạn hoặc bị đăng xuất. Vào trang Kết nối, đăng nhập "
-     "lại Zalo bằng mã QR.",
-     "This account's Zalo sign-in has expired or was signed out. Go to the Connections page and sign in "
-     "to Zalo again with the QR code."),
+     "Phiên đăng nhập Zalo của tài khoản này đã hết hạn hoặc bị đăng xuất, cần đăng nhập lại. Vào trang Kết nối, "
+     "bấm Kết nối lại trên thẻ Zalo này rồi quét mã QR bằng đúng nick đó: kết nối và bot được giữ nguyên.",
+     "This account's Zalo sign-in has expired or was signed out, so it needs signing in again. On the Connections "
+     "page, click Reconnect on this Zalo card and scan the QR code with the same account: the connection and its bot "
+     "stay as they are."),
 )
 _DONG_CAU_HINH = re.compile(r"\[mcp\] Config loaded: \{.*?\}\s*(\|\s*)?")
 
