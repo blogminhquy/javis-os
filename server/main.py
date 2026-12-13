@@ -10455,6 +10455,14 @@ def _khoi_coding(row, brain: str = "") -> str:
         return ""
 
 
+def _inbox_discussion(row) -> bool:
+    """A discussion the inbox agent panel opened (`inbox@<slug>`, inbox_agent_chat.py). A customer's messages ride in
+    its stored turns, so wherever it is continued (the panel's "Mở ở trang Cộng sự" button opens it in the dashboard
+    chat) it keeps the panel's limits: hub at `suggest` with a customer bot's filter, each engine's own read-only setup
+    (`_claude_read_only`, `_codex_read_only`), as `_tg_answer_engine` runs a panel turn."""
+    return str((row or {}).get("channel") or "").startswith(sessions.INBOX_AGENT_CHANNELS)
+
+
 def _muc_quyen_luot_chat(row, user_message="") -> str:
     """Mức quyền của lượt: phiên coding lấy theo chip trên trang, còn lại giữ `full` như cũ.
 
@@ -10464,8 +10472,12 @@ def _muc_quyen_luot_chat(row, user_message="") -> str:
     Ngoại lệ DUY NHẤT theo từng lượt: tin mở đầu bằng khối `/plan` thì lượt đó chỉ được đọc và
     đề xuất (`suggest`), hub chặn mọi hành động ra ngoài. `suggest` là mức chặt nhất trong ba mức
     (suggest < auto < full) nên `/plan` chỉ có thể SIẾT một lượt, không bao giờ nới quyền.
+
+    A discussion of the inbox agent panel (`_inbox_discussion`) is always `suggest`, wherever it is continued.
     """
     if lenh_he_thong.la_luot_ke_hoach(user_message):
+        return "suggest"
+    if _inbox_discussion(row):
         return "suggest"
     try:
         sid = (row or {}).get("id") or ""
@@ -23531,7 +23543,10 @@ async def _chat_socket(ws):
                 kcli.mode = _muc_quyen_luot_chat(_row0, user_message)
                 # Hub trỏ BRAIN kể cả khi cwd là repo: MCP, cron và nhắc hẹn thuộc bộ não của
                 # người dùng, không thuộc cây mã nguồn đang mở.
-                _apply_grok_hub(kcli, _brain_root(brain))
+                if _inbox_discussion(_row0):   # the inbox panel's discussion keeps its limits here too
+                    _apply_grok_hub(kcli, _brain_root(brain), mode=kcli.mode, bot=True)
+                else:
+                    _apply_grok_hub(kcli, _brain_root(brain))
                 _turn_acc["grok-cli"] = _plan_account_apply(kcli, "grok-cli", mcfg)   # 0.353.0: the Grok account to run
                 if not kcli.is_available():
                     final_text = ("⚠ Chưa cài Grok Build CLI trên máy này. Cài một lần:\n\n"
@@ -23637,7 +23652,10 @@ async def _chat_socket(ws):
                                                       tag=turn_tag, instructions=sysprompt)
                 acli.mode = _muc_quyen_luot_chat(_row0, user_message)
                 # Hub trỏ BRAIN kể cả khi cwd là repo - xem chú thích ở nhánh Grok.
-                _apply_antigravity_hub(acli, _brain_root(brain))
+                if _inbox_discussion(_row0):   # the inbox panel's discussion keeps its limits here too
+                    _apply_antigravity_hub(acli, _brain_root(brain), mode=acli.mode, bot=True)
+                else:
+                    _apply_antigravity_hub(acli, _brain_root(brain))
                 # The Google account to run (extra accounts: Linux only, plan_accounts). After the hub, so an extra
                 # account's HOME gets the hub config just written.
                 _turn_acc["antigravity-cli"] = _plan_account_apply(acli, "antigravity-cli", mcfg)
@@ -23797,6 +23815,8 @@ async def _chat_socket(ws):
                 # Hub vẫn trỏ BRAIN kể cả khi cwd là repo: MCP, cron và nhắc hẹn thuộc về bộ
                 # não của người dùng, không thuộc về cây mã nguồn đang mở.
                 _apply_codex_hub(ccli, _brain_root(brain))   # MCP + đúng brain cho cron/nhắc hẹn
+                if _inbox_discussion(_row0):   # the inbox panel's discussion keeps its limits here too
+                    _codex_read_only(ccli)
                 _turn_acc["openai-oauth"] = _plan_account_apply(ccli, "openai-oauth", mcfg)   # after the hub profile
                 stored_codex_thread = (_row0.get("codex_thread_id") or "").strip()
                 # Mạch Codex đã phình quá ngưỡng thì THÔI resume: mở mạch mới rồi mồi lại
@@ -24261,6 +24281,7 @@ async def _chat_socket(ws):
                                 # thư mục làm việc và terminal; /plan hạ lượt xuống suggest.
                                 mode=_muc_quyen_luot_chat(_row0, user_message),
                                 coding_row=_row0, owner_sid=conv_sid,
+                                for_bot=_inbox_discussion(_row0),   # the inbox panel's discussion keeps its limits
                             )
                             async for ev in gen:
                                 if ev["type"] == "meta":
@@ -24411,7 +24432,10 @@ async def _chat_socket(ws):
                 cli.system_prompt = sysprompt
                 # mode: `full` cho mọi phiên như xưa nay; riêng phiên coding lấy theo chip Mức
                 # quyền của trang đó, vì ở trang ấy người dùng CHỌN mức chứ không thừa kế.
-                _apply_mcp(cli, mode=_muc_quyen_luot_chat(_row0, user_message), brain=brain)   # gắn MCP do Javis quản lý (nhiều shop POSCake...)
+                if _inbox_discussion(_row0):   # the inbox panel's discussion keeps its limits here too
+                    _claude_read_only(cli, brain)
+                else:
+                    _apply_mcp(cli, mode=_muc_quyen_luot_chat(_row0, user_message), brain=brain)   # gắn MCP do Javis quản lý (nhiều shop POSCake...)
                 _streamed = ""      # phần đã stream - phương án dự phòng khi luồng đứt trước 'final'
                 _cli_sid = None
                 _cost = None
@@ -24427,7 +24451,7 @@ async def _chat_socket(ws):
                 else:
                     _cli_prompt = _gio_luot_noi_mach(cli, _cli_do_sau(cli, reasoning, user_message), _lang_qd.lang)
                 _cli_fast(cli)
-                _cli_chrome(cli)
+                _cli_chrome(cli, owner=not _inbox_discussion(_row0))   # a customer's words ride in that one
                 if not cli.session_id:
                     # Bỏ --resume là Claude Code mất sạch mạch cũ. Mở mạch mới mà không mang
                     # theo gì thì đó không phải tiết kiệm, đó là làm hỏng hội thoại: người
@@ -31345,7 +31369,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         _pinged = False
         _cli_prompt = _gio_luot_noi_mach(cli, _cli_do_sau(cli, reasoning, _text_engine))
         _cli_fast(cli)
-        _cli_chrome(cli, owner=not bot)
+        _cli_chrome(cli, owner=not (bot or read_only))   # a panel turn carries a customer's words
         if not getattr(cli, "session_id", None):
             # Chưa có mạch native (phiên mới, hoặc vừa restart nên object engine dựng lại từ
             # đầu) thì mồi transcript đã lưu vào ĐÚNG MỘT lượt, y như dashboard vẫn làm. Có mạch

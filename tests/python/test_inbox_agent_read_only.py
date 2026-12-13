@@ -77,6 +77,8 @@ def fake_codex_hub(cli, vault_root=None):
 
 main._apply_codex_hub = fake_codex_hub
 mcp_hub._has_connections = lambda: True     # one connection on: Claude Code then gets a hub entry
+import claude_chrome  # noqa: E402
+claude_chrome.default_on = lambda: True     # the owner turned Claude in Chrome on
 main._codex_user_mcp_servers = lambda: list(USER_SERVERS)
 main.openai_oauth.write_codex_auth = lambda *a, **k: None
 
@@ -226,7 +228,8 @@ async def fake_cold(cli, prompt):
     opts = cli._options()
     CL.append({"allowed": list(cli.allowed_tools or []), "mode": cli.javis_mode,
                "perm": getattr(opts, "permission_mode", None), "gate": getattr(opts, "can_use_tool", None),
-               "denied": list(getattr(opts, "disallowed_tools", None) or []), "config": cli.mcp_config})
+               "denied": list(getattr(opts, "disallowed_tools", None) or []), "config": cli.mcp_config,
+               "chrome": getattr(cli, "chrome", None)})
     yield {"type": "final", "content": "Dạ."}
 
 
@@ -263,6 +266,8 @@ hub_headers = (json.loads(hub_cfg.read_text(encoding="utf-8"))["mcpServers"]["ja
                if hub_cfg.is_file() else {})
 check("claude on inbox: its hub entry is a customer bot's (X-Javis-Bot) at suggest",
       hub_headers.get("X-Javis-Bot") == "1" and hub_headers.get("X-Javis-Mode") == "suggest", hub_headers)
+check("claude on inbox: no Claude in Chrome tools (a customer's words ride in the turn)", seen.get("chrome") is False,
+      seen.get("chrome"))
 check("claude on inbox: the owner-only tools are refused by name too (web fetch, login, other customers' chats)",
       all(f"mcp__javis__{t}" in seen.get("denied", []) for t in ("javis_web_fetch", "javis_web_search",
                                                                    "javis_login", "inbox_find")), seen.get("denied"))
@@ -276,8 +281,9 @@ check("claude on inbox with the hub off: only its read tools (the connections wo
 main._hub_enabled, main._loop_mcp_allow = _hub_on, _loop_allow
 cli, out = claude_turn("telegram")
 seen = CL[0] if CL else {}
-check("claude on telegram: no allowlist, full access, as before",
-      not seen.get("allowed") and seen.get("mode") == "full" and seen.get("perm") == "bypassPermissions", seen)
+check("claude on telegram: no allowlist, full access, Chrome tools, as before",
+      not seen.get("allowed") and seen.get("mode") == "full" and seen.get("perm") == "bypassPermissions"
+      and seen.get("chrome") is True, seen)
 tg_cfg = Path(seen.get("config") or "/nonexistent")
 check("claude on telegram: the owner's hub entry (no bot filter)", tg_cfg.is_file()
       and "X-Javis-Bot" not in json.loads(tg_cfg.read_text(encoding="utf-8"))["mcpServers"]["javis"]["headers"],
