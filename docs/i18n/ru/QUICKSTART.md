@@ -1,4 +1,4 @@
-<!-- translated-from: QUICKSTART.en.md sha256:338011fb77ad -->
+<!-- translated-from: QUICKSTART.en.md sha256:785c8eed7bc0 -->
 # Javis OS - Быстрый старт
 
 *[English](../../../QUICKSTART.en.md) · [Tiếng Việt](../../../QUICKSTART.md) · [简体中文](../zh/QUICKSTART.md) · [Español](../es/QUICKSTART.md) · [日本語](../ja/QUICKSTART.md) · [हिन्दी](../hi/QUICKSTART.md) · [Português](../pt-BR/QUICKSTART.md) · [한국어](../ko/QUICKSTART.md) · **Русский** · [Deutsch](../de/QUICKSTART.md) · [Français](../fr/QUICKSTART.md) · [Bahasa Indonesia](../id/QUICKSTART.md) · [Türkçe](../tr/QUICKSTART.md)*
@@ -12,30 +12,18 @@
 Установите Javis как обычное приложение: скачайте один файл, откройте его, и у вас появится значок JAVIS OS для ежедневного запуска. Установщик проверяет, чего не хватает на компьютере (Git, Python, Node, ИИ-движки), и ставит только это.
 
 - **Windows 10/11:** скачайте [JavisOS-Setup.exe](https://git.javisos.com/dl/desktop/JavisOS-Setup.exe), дважды щёлкните и нажимайте Next до конца. Ход установки показывается прямо в окне Setup, шаг за шагом (несколько минут), без отдельного чёрного окна. После этого на рабочем столе и в меню «Пуск» появится значок JAVIS OS.
-- **macOS 11 и новее:** откройте **Терминал** (Launchpad, введите Terminal), вставьте эту строку и нажмите Enter. При такой установке macOS не показывает предупреждений:
-  ```
-  curl -fsSL https://git.javisos.com/javis-os/raw/packaging/macos/get-javis.sh | bash
-  ```
-  Команда скачивает Javis, копирует **JAVIS OS** в **Applications** и устанавливает его прямо в этом окне Терминала (она может один раз попросить создать учётную запись администратора Javis и ввести пароль Mac). После этого откройте JAVIS OS из Launchpad.
-
-  Удобнее файл? Скачайте [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip), откройте, перетащите **JAVIS OS** в **Applications** и запустите из Launchpad. Файл пока не подписан Apple Developer ID, поэтому macOS заблокирует первый запуск: как его разрешить, написано ниже, в разделе о заблокированных загрузках.
+- **macOS 11 и новее:** скачайте [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip), откройте, перетащите **JAVIS OS** в **Applications** и запустите из Launchpad. Приложение пока не подписано Apple Developer ID, поэтому macOS заблокирует первый запуск: как его разрешить, написано ниже, в разделе о заблокированных загрузках. При первом запуске JAVIS OS показывает окно, которое устанавливает всё недостающее (несколько минут; может один раз попросить создать учётную запись администратора Javis и ввести пароль Mac).
 
 По щелчку на значке Javis открывается в отдельном окне (без адресной строки), запускается вместе с компьютером, а кнопка **Update** в приложении работает как обычно. Данные хранятся в папке `JavisOS` в папке пользователя; удаление приложения эту папку не трогает.
 
-**Windows: установка без экрана предупреждения (рекомендуется).** Установщик для Windows подписан (издатель: SignPath Foundation), но у только что опубликованного файла пока мало загрузок, поэтому загрузку через браузер в первый раз всё ещё могут заблокировать. Вместо этого вставьте одну строку, и вы получите тот же установщик с логотипом Javis, без блокировки: нажмите «Пуск», введите `PowerShell`, откройте его, вставьте эту строку и нажмите Enter:
-```
-irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
-```
+**Экран предупреждения в первый раз - обычное дело.** Установщик для Windows подписан (издатель: SignPath Foundation), но у только что опубликованного файла пока мало загрузок, поэтому в первый раз браузер или Windows всё ещё могут его остановить. Шаги ниже позволяют пропустить его за несколько щелчков.
 
 Что установщики меняют на компьютере, кто их подписывает и что Javis отправляет и куда: [Code signing policy](../../../docs/code-signing-policy.md) · [Privacy policy](../../../PRIVACY.md) (на английском).
 
-Если вы уже скачали файл браузером и его заблокировали:
+Если загрузку или первый запуск заблокировали:
 - Edge или Chrome пишет "JavisOS-Setup.exe isn't commonly downloaded" и не сохраняет файл: в окне Downloads наведите курсор на эту строку, нажмите на три точки, выберите **Keep**, затем **Show more** и **Keep anyway**.
-- Windows пишет "Windows protected your PC": нажмите **More info**, затем **Run anyway**.
-- Антивирус удаляет файл, или Windows блокирует его без кнопки **Run anyway** (включён Smart App Control): установите без .exe. Установите [Git](https://git-scm.com/download/win), откройте PowerShell, вставьте эту строку и нажмите Enter. По окончании Javis откроется по адресу http://localhost:7777 и будет запускаться вместе с компьютером:
-  ```
-  git clone https://git.javisos.com/javis-os.git "$env:USERPROFILE\JavisOS"; cd "$env:USERPROFILE\JavisOS"; powershell -ExecutionPolicy Bypass -File install.ps1
-  ```
+- Windows пишет "Windows protected your PC": нажмите **More info**, проверьте, что издателем указан **SignPath Foundation**, затем нажмите **Run anyway**.
+- Антивирус удаляет файл: восстановите его из карантина антивируса (или разрешите его там) и откройте снова.
 - macOS сообщает, что не может открыть приложение: откройте **System Settings → Privacy & Security**, прокрутите вниз, нажмите **Open Anyway** и снова откройте JAVIS OS.
 
 ## Вариант 1 - VPS на Hostinger (Docker Manager, в один клик)

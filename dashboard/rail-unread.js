@@ -2,8 +2,9 @@
 // the menu is enough, like the dot already on chat folders". Chat, Partners and Team each get a dot while something
 // there is unread; the bell keeps only what needs the owner.
 //
-// Counts come from the server, which already knows what is unread: GET /sessions/unread-summary (chats of the Chat page,
-// partner and workflow chats) and GET /teams/unread (teams with messages since the owner last read them). Refreshed
+// Counts come from the server, which already knows what is unread. Since 2026-12-13 they travel in ONE request,
+// GET /rail/summary: unread chats of the Chat page, unread partner and workflow chats, teams with messages since the
+// owner last read them, and the jobs that wait for the owner. Before, every refresh made three requests. Refreshed
 // when the page loads, when a chat or a team changes (events app.js dispatches), when the tab comes back, and once a
 // minute as a safety net.
 (function () {
@@ -30,19 +31,23 @@
     var skip = "";
     try { skip = (window.JavisChatSide && window.JavisChatSide.unreadSkipQuery && window.JavisChatSide.unreadSkipQuery()) || ""; }
     catch (e) { skip = ""; }
-    Promise.all([getJson("/sessions/unread-summary?brain=" + b + skip), getJson("/teams/unread?brain=" + b),
-      getJson("/kanban/waiting?brain=" + b)]).then(function (res) {
+    getJson("/rail/summary?brain=" + b + skip).then(function (d) {
       busy = false;
-      var s = res[0] || {}, tm = res[1] || {};
-      // Tasks shows a number, not a dot (owner, 2026-12-13): the jobs that wait for the owner. A failed request keeps the old one.
-      var n = res[2] ? Math.max(0, Number(res[2].n) || 0) : (st.counts || {}).tasks || 0;
+      // No answer at all (offline, the server restarting): every mark stays as it is. The server also leaves out a
+      // part it could not count, and that part keeps its last value here.
+      if (!d) return;
+      var has = function (k) { return d[k] !== undefined && d[k] !== null; };
+      // Tasks shows a number, not a dot (owner, 2026-12-13): the jobs that wait for the owner.
+      var n = has("tasks") ? Math.max(0, Number(d.tasks) || 0) : (st.counts || {}).tasks || 0;
       if (((st.counts || {}).tasks || 0) !== n) st.counts = { tasks: n };
-      var next = { chat: Number(s.chat) > 0, workspace: Number(s.workspace) > 0, teams: Number(tm.teams) > 0 };
+      var cur = st.unread || {};
+      var next = { chat: has("chat") ? Number(d.chat) > 0 : !!cur.chat,
+        workspace: has("workspace") ? Number(d.workspace) > 0 : !!cur.workspace,
+        teams: has("teams") ? Number(d.teams) > 0 : !!cur.teams };
       // The page on screen is being read: no dot on the very entry the owner is looking at.
       if (document.visibilityState === "visible" && st.active && next[st.active] && st.active !== "workspace" &&
           st.active !== "teams") next[st.active] = false;
-      var cur = st.unread || {};
-      if (cur.chat !== next.chat || cur.workspace !== next.workspace || cur.teams !== next.teams) st.unread = next;
+      if (!!cur.chat !== next.chat || !!cur.workspace !== next.workspace || !!cur.teams !== next.teams) st.unread = next;
     });
   }
 

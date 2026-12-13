@@ -38,7 +38,7 @@ Nút **Kiểm tra** mở **trang kiểm tra** bằng đăng nhập đó. Mặc �
 ## Javis dùng đăng nhập ở đâu
 
 - **Trong chat:** mọi engine có tool `javis_login`. Nói "xem giúp anh trang đơn hàng Shopee" kèm link, Javis mở trang bằng đăng nhập đã cất và đọc nội dung. Đăng nhập hết hạn thì Javis nói thẳng và nhờ bạn cập nhật, không thử lại mãi.
-- **Theo dõi trang:** form ở tab Theo dõi trang (trang Việc định kỳ) có ô **Đăng nhập**. Chọn một đăng nhập là Javis canh được trang cần đăng nhập. Phiên hết hạn thì mục theo dõi tự tạm dừng và báo bạn một lần.
+- **Theo dõi trang:** khi nhờ Javis canh một trang cần đăng nhập, nói tên đăng nhập đã cất (ví dụ "canh trang đơn hàng này bằng đăng nhập Shopee") là Javis canh được trang đó. Phiên hết hạn thì mục theo dõi tự tạm dừng và báo bạn một lần.
 - **Bấm nút và điền form:** nói "vào kênh người bán Shopee, điền form trả lời đánh giá này giúp anh". Javis nạp đăng nhập vào trình duyệt, mở trang rồi thao tác như một người dùng.
 
 Đọc trang (hai mục đầu) chỉ tải trang về và lấy chữ, nên trang dựng hoàn toàn bằng JavaScript có thể ra ít chữ. Cần bấm, cần gõ, hoặc trang nặng JavaScript thì Javis dùng trình duyệt.

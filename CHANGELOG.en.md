@@ -8,6 +8,30 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.723.1] - 2026-12-13
+### Improved
+- **The Windows and macOS install guides now use the download file only.** The lines to paste into PowerShell or Terminal are gone from the quick start and README, since people installing on a personal computer rarely use a command line. The "blocked" part explains that a warning screen the first time is normal and shows the few clicks that get past it.
+
+## [0.723.0] - 2026-12-13
+### Added
+- Settings, the Updates tab, has a **Show system health** button: it scans the background failures of the last 24 hours (grouped by cause) and lists the interface errors that users' browsers sent back, with a button to clear the list. Both used to live on the old Work page, and nothing could open them since the Tasks page replaced it. Open incidents are still listed and closed on the Tasks page.
+### Improved
+- Two files that no page used any more no longer load every time the app opens, so start-up code is 16 KB lighter. System health loads, and asks the server, only when you open it.
+- The hand-made page watch form of the old Recurring work page is removed (it could not be opened for a long time). A page watch is still created by asking in chat, also for a page that needs a sign-in, and is still checked, paused and deleted on the Tasks page.
+
+## [0.722.1] - 2026-12-13
+### Improved
+- The left menu (unread dots and the number next to Tasks) now asks the server once per refresh instead of three times. It refreshes on every new message, when you come back to the tab and once a minute, so the server has clearly less to do with several tabs open.
+- Two duplicate requests are gone from the start (settings and connection health were each asked twice, 0.1 s apart). Counting the menu, a first start makes 4 fewer requests and later starts 3 fewer.
+- The code of four things that only one page uses (Cookies, Terminal, the GitHub sync box of the Self-learning page, the config reader of the add-MCP form) no longer loads when the app opens. It loads when that page opens, or while the app is idle. Start-up code is 65 KB smaller (about 2%).
+### Fixed
+- When the server does not answer (offline, restarting), the red dots on the menu stay as they are instead of all going out and coming back.
+
+## [0.722.0] - 2026-12-13
+### Added
+- The mountain scene (a sun by day, a moon and stars by night) now sits behind every empty starting screen, not only the Chat page: a chat with a partner before its first message, the Team page with no team or a team with no message yet, and the Chatbot page with no conversation open.
+- The scene is for the first screen only. It goes away with the first message, so text stays easy to read. The composer and every button stay where they were, and the hills fade into the page colour just above the composer. The Javis screen with its neural network is unchanged.
+
 ## [0.721.0] - 2026-12-13
 ### Added
 - The "Tasks" entry in the menu now carries a number: how many jobs are waiting for you (a result to review, missing information, a missing permission, a failed acceptance). It goes down as you handle them and disappears when nothing is waiting. With the "Work" group folded, its name shows a dot so you still know something is waiting.

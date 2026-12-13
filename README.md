@@ -250,11 +250,7 @@ flowchart LR
 > 💻 **On your own Windows or Mac computer?** Javis installs like any app: it checks what is missing (Git, Python, Node, AI brains), installs it, and leaves a JAVIS OS icon to click.
 >
 > - **Windows 10/11:** download [JavisOS-Setup.exe](https://git.javisos.com/dl/desktop/JavisOS-Setup.exe) and open it.
-> - **macOS 11+:** open **Terminal** (Launchpad, type Terminal), paste this line and press Enter. Installed this way, macOS shows no warning:
->   ```
->   curl -fsSL https://git.javisos.com/javis-os/raw/packaging/macos/get-javis.sh | bash
->   ```
->   Prefer a file? [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip) installs the same app. It is not signed with an Apple Developer ID yet, so macOS blocks the first open until you allow it under **System Settings → Privacy & Security → Open Anyway**.
+> - **macOS 11+:** download [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip), open it and drag **JAVIS OS** into **Applications**. It is not signed with an Apple Developer ID yet, so macOS blocks the first open until you allow it under **System Settings → Privacy & Security → Open Anyway**.
 >
 > Steps: [QUICKSTART.en.md](QUICKSTART.en.md).
 

@@ -79,7 +79,7 @@ def main(argv=None) -> int:
             "/settings", "/config", "/brains", f"/agents?brain={b}", f"/skills?brain={b}", f"/workflows?brain={b}",
             f"/sessions?brain={b}&limit=21", f"/projects?brain={b}", f"/files/list?brain={b}",
             f"/graph?source={b}&orphans=1", "/inbox?limit=40", "/notifications", "/ui/order", "/pet/menu",
-            "/background", "/chat/route", f"/sessions/unread-summary?brain={b}", f"/teams/unread?brain={b}",
+            "/background", "/chat/route", f"/rail/summary?brain={b}",   # 2026-12-13: the rail's three reads in one
         ]),
         ("tasks page", [
             f"/kanban?brain={b}&history=40", "/viec/all", f"/reminders?brain={b}", f"/watch?brain={b}",

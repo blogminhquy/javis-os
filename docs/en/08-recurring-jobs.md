@@ -308,7 +308,7 @@ When a background run breaks (a Kanban job, a loop that paused itself, a Do it a
 
 The background model decides in text-only mode (no tools), but Javis keeps the hard rules: a sign-in or key error is never re-run, each incident is re-run at most once, and a retry that fails again sends exactly one message. With no model ready, Javis classifies by the error text.
 
-The **Incidents** tab of the Recurring jobs page lists open incidents (press **Done** to close one) and the last 24 hours of failures grouped by cause. To stop reporting to Javis Core, set `incidents.enabled` to `false` in the settings.
+The **Tasks** page lists open incidents and lets you close each one. The last 24 hours of failures grouped by cause, and the list of interface errors that browsers sent back, are in **Settings**, the **Updates** tab, under **Show system health** (from 0.723.0). To stop reporting to Javis Core, set `incidents.enabled` to `false` in the settings.
 
 **When Javis will not open:** run `python tools/sentinel.py` on the server. It only reads data, calls no model, and prints the failures grouped by cause; add `--json` for a machine-readable copy and `--out <folder>` to save a report (the folder must be outside Javis's data folder).
 

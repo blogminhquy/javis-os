@@ -1,8 +1,12 @@
-/* Health section of the Work page (0.199.0): incidents Javis Core is handling, and the read-only health scan.
+/* System health (Settings > Updates): the read-only health scan and the interface errors browsers sent back.
  *
- * Incidents (server/incident_desk.py): a background run broke, Javis Core retried it once or said what only you can
- * fix. Each row has "Done" to close it. Health scan (server/sentinel.py): failures of the last 24 hours from every
- * store, grouped by cause and sorted by count. Nothing here starts or changes a job.
+ * Health scan (server/sentinel.py): failures of the last 24 hours from every store, grouped by cause and sorted by
+ * count. Interface errors (loi-may-khach.js, server/loi_may_khach.py): JavaScript errors that happened in the browser
+ * of anyone using this Javis, grouped by message, file and line. Nothing here starts or changes a job.
+ *
+ * 2026-12-13: this was the Health section of the old Work page (0.199.0). The Tasks page that replaced it lists the
+ * open incidents itself, so the incident list left this file, and for a while nothing mounted the rest. It now loads
+ * with the lazy group "health", when the owner opens it from the Updates tab.
  *
  * Render helpers are pure (tested under node); `mount` wires the API calls.
  */
@@ -31,7 +35,6 @@
     return J ? J.body(html) : '<div class="info-body">' + html + "</div>";
   }
 
-  var STATUS_KEY = { open: "hp.st_open", retrying: "hp.st_retrying", needs_you: "hp.st_needs_you", resolved: "hp.st_resolved" };
   var SOURCE_KEY = { kanban: "hp.src_kanban", loop: "hp.src_loop", reminder: "hp.src_reminder", webhook: "hp.src_webhook",
     workflow: "hp.src_workflow" };
 
@@ -40,19 +43,6 @@
     var d = new Date(ts * 1000);
     var p = function (n) { return String(n).padStart(2, "0"); };
     return p(d.getHours()) + ":" + p(d.getMinutes()) + " " + p(d.getDate()) + "/" + p(d.getMonth() + 1);
-  }
-
-  function incidentHtml(i) {
-    var open = i.status !== "resolved";
-    return '<div class="wf-card" data-id="' + esc(i.id) + '"><b>' + ic(i.status === "needs_you" ? "triangle-alert" : "rotate-cw")
-      + " " + esc(i.title || i.source) + "</b>"
-      + '<div class="dim" style="font-size:12px;color:var(--text3)">' + esc(tw(SOURCE_KEY[i.source] || "hp.src_kanban"))
-      + " · " + esc(tw(STATUS_KEY[i.status] || "hp.st_open")) + " · " + esc(fmtTime(i.last_at || i.at))
-      + (i.count > 1 ? " · " + esc(tw("hp.times", { n: i.count })) : "") + "</div>"
-      + (i.message ? '<div style="font-size:13px;margin-top:4px">' + esc(i.message) + "</div>" : "")
-      + (i.error ? '<div class="dim" style="font-size:12px;color:var(--warn-ink);margin-top:4px">' + esc(String(i.error).slice(0, 220)) + "</div>" : "")
-      + (open ? '<div class="wf-actions" style="margin-top:8px"><button class="s-btn-ghost hpDone">' + esc(tw("hp.done")) + "</button></div>" : "")
-      + "</div>";
   }
 
   function issueHtml(g) {
@@ -97,7 +87,7 @@
       + "<span>" + ic("shield") + " " + esc(tw("hp.head")) + infoBtn() + "</span>"
       + '<button class="s-btn-ghost" id="hpScan" style="margin-left:auto;font-size:13px">' + esc(tw("hp.scan")) + "</button></div>"
       + infoBody(esc(tw("hp.intro")))
-      + '<div id="hpInc"></div><div id="hpIssues" class="si-log"></div>'
+      + '<div id="hpIssues" class="si-log"></div>'
       + '<div style="display:flex;align-items:center;gap:8px;margin:18px 0 6px"><h3 style="font-size:14px;color:var(--text);margin:0">'
       + esc(tw("hp.cerr_head")) + "</h3>" + infoBtn()
       + '<button class="s-btn-ghost" id="hpCerrClear" style="margin-left:auto;font-size:13px" hidden>' + esc(tw("hp.cerr_clear")) + "</button></div>"
@@ -105,21 +95,6 @@
       + '<div id="hpCerr" class="si-log"></div></div>';
     var q = function (s) { return box.querySelector(s); };
 
-    async function loadIncidents() {
-      var d = await getJson("/incidents");
-      var list = (d.incidents || []).filter(function (i) { return i.status !== "resolved"; });
-      var host = q("#hpInc");
-      if (!host) return;
-      host.innerHTML = list.length ? list.map(incidentHtml).join("")
-        : '<div class="empty">' + esc(tw("hp.no_incidents")) + "</div>";
-      host.querySelectorAll(".hpDone").forEach(function (b) {
-        b.onclick = async function () {
-          var id = b.closest("[data-id]").dataset.id;
-          await getJson("/incidents/resolve", { id: id });
-          loadIncidents();
-        };
-      });
-    }
     async function scan() {
       var host = q("#hpIssues");
       if (!host) return;
@@ -141,12 +116,11 @@
     q("#hpScan").onclick = scan;
     var clr = q("#hpCerrClear");
     if (clr) clr.onclick = async function () { await getJson("/client-errors/clear", {}); loadClientErrors(); };
-    loadIncidents();
     scan();
     loadClientErrors();
   }
 
-  var api_ = { mount: mount, incidentHtml: incidentHtml, issueHtml: issueHtml, clientErrorHtml: clientErrorHtml, shortUa: shortUa };
+  var api_ = { mount: mount, issueHtml: issueHtml, clientErrorHtml: clientErrorHtml, shortUa: shortUa };
   if (typeof window !== "undefined") window.JavisHealthPanel = api_;
   if (typeof module !== "undefined" && module.exports) module.exports = api_;
 })();

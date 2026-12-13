@@ -688,6 +688,10 @@
     // 2026-11-23: studio.js and workspace.js load with "congviec", so every page in STUDIO_PAGES waits for it too.
     skills: ["congviec"],
     browser: ["browser"],
+    // 2026-12-13: three more files that only their own page draws left the start-up code: login-vault.js (Cookies),
+    // code-term.js (Terminal) and backup-link.js (the sync box of the Self-learning page). mcp-form-parse.js joined
+    // "packs", which the Connections page already waits for.
+    logins: ["logins"], terminal: ["terminal"], learn: ["learn"],
   };
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
   // time the click lands it is usually there. Costs nothing on a group that is already loaded.
@@ -1122,6 +1126,7 @@
     .cl-wrap{max-width:820px;margin:0 auto}
     .upd-card{margin-bottom:24px;padding:18px;border:1px solid rgba(255,107,43,.28);border-radius:16px;background:linear-gradient(135deg,rgba(255,107,43,.08),rgba(124,58,237,.05))}
     .upd-card .gcard-btn{width:auto}
+    .upd-health{margin:0 0 24px}.upd-health .gcard-btn{width:auto;display:inline-flex;align-items:center;gap:6px}
     .upd-title{display:flex;align-items:center;justify-content:space-between;gap:12px}
     .upd-name{font-family:var(--font);font-size:17px;font-weight:700;color:var(--text)}
     .upd-changes{display:none;margin:10px 0;padding:10px 12px;border-left:3px solid var(--accent);background:rgba(120,140,160,.08);border-radius:7px;font-size:13px;line-height:1.55}
@@ -1330,11 +1335,24 @@
         <div class="upd-rollback" id="updVerRollback"></div>
         ${window.JavisStar ? window.JavisStar.theUngHo() : ""}
       </section>
+      <div class="upd-health" id="updHealth"><button type="button" class="gcard-btn ghost" id="updHealthOpen">${ic("shield")} ${esc(window.t("hp.open"))}</button></div>
       <div id="clTimeline"><div class="cl-note">${window.t("cs.cl_loading")}</div></div>
     </div>`;
     // Thẻ "Ủng hộ Javis" (star-nudge.js): ai muốn tặng sao lúc nào cũng tìm được ở đây.
     const _snGo = el.querySelector(".sn-ho .sn-go");
     if (_snGo) _snGo.onclick = () => window.JavisStar.open();
+    // System health (2026-12-13): the health scan and the interface errors browsers sent back. health-panel.js loads
+    // with the lazy group "health" and asks the server only once the owner opens it here.
+    const _hpOpen = el.querySelector("#updHealthOpen");
+    if (_hpOpen) _hpOpen.onclick = () => {
+      _hpOpen.disabled = true;
+      _goiNhom("health", () => {
+        const host = el.querySelector("#updHealth");
+        if (!host || !window.JavisHealthPanel) { _hpOpen.disabled = false; return; }
+        _injectExtraCss();   // .si-log rows
+        window.JavisHealthPanel.mount(host);
+      });
+    };
     // Nút "Kiểm tra lại" PHẢI làm mới cả danh sách bên dưới, không chỉ khung trên.
     wireUpdateManager(el, napTimeline);
     await napTimeline();
@@ -7448,6 +7466,12 @@
   // `npx ...`) là tự điền; key nhập theo từng dòng tên + giá trị; lưu xong kiểm tra luôn.
   // Phần đọc cấu hình nằm ở mcp-form-parse.js (thuần, có test node).
   function openMcpForm(el, server) {
+    // mcp-form-parse.js loads with the lazy group "packs" (2026-12-13). The Connections page has waited for it before
+    // any button here exists; this is the net for a call that comes another way.
+    if (!window.JavisMcpParse && window.JavisNapCham && !window.JavisNapCham.daXong("packs")) {
+      window.JavisNapCham.cho("packs").then(() => { if (window.JavisMcpParse) openMcpForm(el, server); });
+      return;
+    }
     const P = window.JavisMcpParse;
     let editId = server ? server.id : "";
     let savedEndpointUrl = server ? (server.url || "") : "";
@@ -11903,12 +11927,14 @@
   // dùng được Javis, và một việc phải làm là vào Models.
   // The dead engines of the last health answer, kept so the banner can be redrawn without asking the server again.
   let _engineDead = [];
-  async function refreshEngineBanner() {
+  // `shared` (2026-12-13) is the read at start-up only: the composer's + menu asks /connect/health at the same moment,
+  // and the two then share one request (fetch-gop.js). Every later poll asks for the newest answer on its own.
+  async function refreshEngineBanner(shared) {
     const b = document.getElementById("engineBanner");
     if (!b) return;
     let d;
     try {
-      const r = await fetch("/connect/health", { cache: "no-store" });
+      const r = await fetch("/connect/health", shared === true ? undefined : { cache: "no-store" });
       if (!r.ok) return;   // chưa đăng nhập dashboard thì thôi, đừng nháy lỗi
       d = await r.json();
     } catch (e) { return; }
@@ -11949,7 +11975,7 @@
     if (cct) cct.onclick = () => datChatColThu(true);
     if (ccm) ccm.onclick = () => datChatColThu(false);
     try { if (localStorage.getItem("javis_chatcol_thu") === "1") document.body.classList.add("chatcol-thu"); } catch (e) {}
-    refreshEngineBanner();
+    refreshEngineBanner(true);
     setInterval(refreshEngineBanner, 90000);
     // Báo "chưa kết nối" mà không đưa được người ta tới chỗ kết nối thì chỉ là than phiền.
     const _eb = document.getElementById("engineBanner");

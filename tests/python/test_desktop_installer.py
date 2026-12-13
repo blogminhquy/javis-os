@@ -217,7 +217,7 @@ build_dmg = BUILD_DMG.read_text(encoding="utf-8")
 check(".dmg mounts with the Javis icon (.VolumeIcon.icns + custom-icon flag)",
       ".VolumeIcon.icns" in build_dmg and "-a C" in build_dmg and "UDRW" in build_dmg)
 
-# ---- one-line installs, no SmartScreen / Gatekeeper block (0.439.1) ----
+# ---- one-line install scripts (0.439.1), kept for old links, no longer in the docs ----
 REL = "https://git.javisos.com/dl/desktop/"
 GET_PS1 = PK / "windows" / "get-javis.ps1"
 GET_SH = PK / "macos" / "get-javis.sh"
@@ -235,11 +235,21 @@ check("get-javis.sh only replaces the app bundle, never ~/JavisOS (the brain)",
       'rm -rf "${DEST}/JAVIS OS.app"' in gsh and not any("rm -rf" in ln and "JavisOS" in ln and ".app" not in ln
                                                          for ln in gsh.splitlines()))
 check("get-javis.sh is executable", os.access(GET_SH, os.X_OK))
-raw = "https://git.javisos.com/javis-os/raw/"
-for doc in ("QUICKSTART.md", "QUICKSTART.en.md"):
+# The scripts stay served for links already shared, but the docs no longer offer them: the
+# desktop install is aimed at people who never open a terminal, so the personal computer
+# section of every quick start is download-the-file only (owner decision, 2026-12-13).
+for doc in ["QUICKSTART.md", "QUICKSTART.en.md", "README.md", "docs/i18n/vi/README.md",
+            *sorted(str(p.relative_to(ROOT)) for p in (ROOT / "docs" / "i18n").glob("*/QUICKSTART.md"))]:
     d = (ROOT / doc).read_text(encoding="utf-8")
-    check(f"{doc} gives the Windows one-liner", f"irm {raw}packaging/windows/get-javis.ps1 | iex" in d)
-    check(f"{doc} gives the macOS one-liner", f"curl -fsSL {raw}packaging/macos/get-javis.sh | bash" in d)
+    check(f"{doc} offers no command-line desktop install", "get-javis" not in d)
+    if "QUICKSTART" in doc:
+        desk = d.split("\n## ", 2)[1]
+        check(f"{doc}: the personal computer section links both files and has no command to paste",
+              REL + "JavisOS-Setup.exe" in desk and REL + "JavisOS-macOS.zip" in desk
+              and "```" not in desk, desk[:200])
+        if doc in ("QUICKSTART.md", "QUICKSTART.en.md"):  # translations may name the buttons in their own UI language
+            check(f"{doc}: the personal computer section says how to get past a block",
+                  "Run anyway" in desk and "Open Anyway" in desk and "SignPath Foundation" in desk)
 
 # ---- the .app bundle actually assembles ----
 dist = ROOT / "dist" / "dmg-stage"
