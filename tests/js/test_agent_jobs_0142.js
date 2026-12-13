@@ -60,8 +60,11 @@ AJ.setStrings(S);
 const now = 2_000_000_000;
 const job = (o) => Object.assign({ id: "kanban:k1", source: "chat", title: "Email", bucket: "waiting", roles: ["worker"],
   open: { kind: "chat", session_id: "s1" }, updated_at: now - 300 }, o);
-let h = AJ.jobHtml(job({}), { now });
+let h = AJ.jobHtml(job({ bucket: "running" }), { now });
 check("thẻ có thời gian cập nhật tương đối (5 phút trước)", h.includes(T("ajobs.updated", { when: T("noti.ago_min", { count: 5 }) })), h);
+// 2026-12-09: a queued job says when it joined the queue.
+h = AJ.jobHtml(job({}), { now });
+check("việc đang chờ: nói vào hàng bao lâu", h.includes(T("ajobs.wait.since", { when: T("noti.ago_min", { count: 5 }) })), h);
 check("relTime: vừa xong, giờ, ngày", AJ.relTime(now - 10, now) === T("noti.ago_now")
   && AJ.relTime(now - 7200, now) === T("noti.ago_hour", { count: 2 }) && AJ.relTime(now - 86400 * 3, now) === T("noti.ago_day", { count: 3 }));
 const nexts = [
@@ -74,10 +77,11 @@ const nexts = [
 check("bước kế tiếp đọc bằng lời cho mọi mã server trả", nexts.every(([n, txt]) => AJ.nextText({ next: n }) === txt && !/ajobs\./.test(txt)),
   JSON.stringify(nexts.map(([n]) => AJ.nextText({ next: n }))));
 h = AJ.jobHtml(job({ bucket: "needs_you", reason: "Thiếu <b>", next: { code: "needs_you", reason: "Thiếu <b>" } }), {});
-check("Cần bạn: 'Chờ bạn: lý do' (escape), không lặp dòng lý do", h.includes("aj-next") && h.includes("Thiếu &lt;b&gt;")
-  && !h.includes("aj-reason"), h);
+// 2026-12-09: a Needs you card leads with what to do; the reason is its body (no "Waiting for you:" prefix, said once).
+check("Cần bạn: lý do là thân thẻ (escape), nói một lần, không còn tiền tố 'Chờ bạn:'", h.includes("aj-ask-q") && h.includes("Thiếu &lt;b&gt;")
+  && !h.includes("aj-reason") && !h.includes("aj-next") && h.split("Thiếu &lt;b&gt;").length === 2, h);
 h = ["coordinator", "worker", "helper", "verifier", "verifier_legacy", "assignee", "owner", "reviewer"]
-  .map((r) => AJ.jobHtml(job({ roles: [r] }), {})).join("");
+  .map((r) => AJ.jobHtml(job({ roles: [r], bucket: "running" }), {})).join("");
 // 17/11/2026 (owner): the assistant who leads a team is the deputy lead ("phó nhóm"), no longer "điều phối".
 check("vai: Phó nhóm, Thực hiện, Hỗ trợ, Kiểm chứng; mã cũ cũng ra nhãn mới",
   ["Phó nhóm", "Thực hiện", "Hỗ trợ", "Kiểm chứng", "Kiểm chứng (kiểu cũ)"].every((x) => h.includes(">" + x + "<"))

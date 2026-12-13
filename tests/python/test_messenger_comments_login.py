@@ -246,12 +246,12 @@ async def _subscribe(refuse_feed):
         return await messenger_bot.subscribe_page(c, PAGE, TOKEN), asked
 
 r, asked = run(_subscribe(False))
-check("subscribe asks for messages, postbacks, echoes, referrals and feed", r == {"ok": True, "feed": True}
-      and asked == ["messages,messaging_postbacks,message_echoes,messaging_referrals,feed"], (r, asked))
+check("subscribe asks for messages, postbacks, echoes, referrals, standby and feed", r == {"ok": True, "feed": True}
+      and asked == ["messages,messaging_postbacks,message_echoes,messaging_referrals,standby,feed"], (r, asked))
 r, asked = run(_subscribe(True))
 check("feed refused: the Page is still subscribed for messages",
       r.get("ok") and r.get("feed") is False
-      and asked[-1] == "messages,messaging_postbacks,message_echoes,messaging_referrals", (r, asked))
+      and asked[-1] == "messages,messaging_postbacks,message_echoes,messaging_referrals,standby", (r, asked))
 
 import messenger_setup  # noqa: E402
 item = messenger_setup.comments_item(["pages_messaging"], ["messages"])
@@ -433,6 +433,8 @@ check("callback and privacy page are public paths",
       "/messenger/oauth/callback" in main._AUTH_PUBLIC_EXACT and "/messenger/privacy" in main._AUTH_PUBLIC_EXACT)
 r = client.get("/messenger/privacy")
 check("privacy page served as HTML", r.status_code == 200 and "Privacy policy" in r.text, r.status_code)
+check("setup behind a proxy requires a session", client.get("/messenger/setup").status_code == 401)
+client.cookies.set("javis_session", main.cfgmod.new_session())
 r = client.get("/messenger/setup")
 d = r.json()
 check("setup gives the redirect address and the privacy address to paste into Meta",

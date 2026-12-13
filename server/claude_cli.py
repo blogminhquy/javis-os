@@ -18,6 +18,7 @@ import traceback
 from pathlib import Path
 from typing import AsyncIterator, Optional
 
+import child_env
 # Chỉ để dùng strip_provider_markers. engine KHÔNG import ngược claude_cli nên không có vòng.
 import engine
 import localefmt
@@ -1495,6 +1496,12 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     except Exception:  # noqa: BLE001 - streaming must never stop a turn
         pass
     try:
+        # #2272: "Autocompact is thrashing" becomes a lost thread. Below the two wrappers that follow, for the same reason.
+        import claude_thread_full
+        claude_thread_full.install()
+    except Exception:  # noqa: BLE001 - never stop a turn over this
+        pass
+    try:
         _cai_dem_cache()
     except Exception:  # noqa: BLE001 - a counter must never stop a turn
         pass
@@ -1517,6 +1524,18 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
         claude_result_reuse.install()
     except Exception as e:  # noqa: BLE001 - reported, never a broken turn
         print(f"[result reuse] Claude hook not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
+        # #2137: --chrome for an owner chat that turned on Claude in Chrome. Before the secret hook (outermost wrapper).
+        import claude_chrome
+        claude_chrome.install()
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[chrome] Claude wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
+        # Javis's own secrets (admin password, its tokens) reach `claude` empty (child_env). Before the secret hook.
+        import claude_env_scrub
+        claude_env_scrub.install()
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[env scrub] Claude wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
     try:
         # 2026-11-09 (owner incident): every Claude turn refuses tool calls on Javis' secret files (secret_guard.py).
         import claude_secret_hook
@@ -2056,8 +2075,10 @@ def _mark_env(env, tag):
 def codex_env(codex_home: Optional[str] = None) -> dict:
     """Biến môi trường cho MỌI tiến trình Codex mà Javis bật.
 
-    `codex_home`: the folder of an extra ChatGPT account (plan_accounts, 0.353.0). None = account 1, as before."""
-    env = dict(os.environ)
+    `codex_home`: the folder of an extra ChatGPT account (plan_accounts, 0.353.0). None = account 1, as before.
+    The server's environment without Javis's own secrets (child_env, after Harness2#37): Codex runs model-chosen
+    commands, and an `env` it prints lands in the transcript."""
+    env = child_env.for_engine()
     if codex_home:
         env["CODEX_HOME"] = str(codex_home)
         return env

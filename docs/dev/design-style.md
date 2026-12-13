@@ -200,10 +200,15 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Ô chọn không bao giờ chọn sẵn một người hay một mục** (28/11, Ngoại lệ theo cuộc chat của form bot: không
   được chọn nhầm, ô tìm phải dễ dùng). Bỏ kiểu hộp thả xuống
   luôn hiện sẵn dòng đầu cạnh nút Thêm: nhìn như đã chọn rồi, bấm Thêm là thêm nhầm. Thay bằng nút "+ Thêm ..." mở ô
-  tìm (chữ 16px, có icon kính lúp, nút X đóng, Esc đóng) và danh sách kết quả: mỗi dòng có chữ cái đầu, tên, một dòng
-  phụ (tài khoản khi có nhiều, lần nhắn gần nhất) và dấu cộng; chạm một lần là thêm rồi ô tìm tự đóng, dòng mới hiện ở
-  trên với viền màu nhấn. Ô tìm dùng `type="text"`, không `type="search"`: trình duyệt tự vẽ thêm một dấu X thứ hai.
-  Mẫu ở `chatbots.js`, `drawExcResults`.
+  tìm (chữ 16px, có icon kính lúp, nút X đóng, Esc đóng) và danh sách kết quả: mỗi dòng có chữ cái đầu, tên, dòng ID,
+  một dòng phụ (tài khoản khi có nhiều, lần nhắn gần nhất) và dấu cộng; chạm một lần là thêm rồi ô tìm tự đóng, dòng
+  mới hiện ở trên với viền màu nhấn. Ô tìm dùng `type="text"`, không `type="search"`: trình duyệt tự vẽ thêm một dấu X
+  thứ hai. Mẫu ở `chatbots.js`, `drawExcResults`.
+- **Chọn người hay nhóm thì hiện ID dưới tên, và tìm được bằng ID** (09/12, ô chọn ngoại lệ và ô chọn người, nhóm của
+  form bot). Tên hiển thị trùng nhau được, ID thì không, nên ID nằm một dòng riêng ngay dưới tên, ở cả kết quả tìm lẫn
+  dòng đã chọn, và không bao giờ bị cắt (xuống dòng chứ không thành dấu ba chấm). Tên đã là ID thì không lặp lại.
+  Ô tìm ghi rõ "tên hoặc ID". Nhãn đọc màn hình của nút thêm, bỏ cũng kèm ID để hai người trùng tên không đọc
+  giống nhau.
 - **Thanh công cụ của trình sửa file (.md, .html, .txt), 30/11:** thanh cũ quá nhiều nút, trên điện thoại rất rối, nên
   rút gọn và dùng dropdown nhiều hơn. Cả hai
   khung sửa (mở từ cây file và bật lên từ link trong chat) dùng chung `dashboard/editor-bar.js`:
@@ -263,6 +268,16 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   nút mở đúng chỗ sửa và nút Thử lại chạy thật. Nút chỉ hiện khi bấm có nghĩa, gọi tên theo việc người dùng nhờ ("Nhờ
   kiểm tra lại", chỉ trên việc đã xong). Việc kẹt ở chỗ Javis không tự gỡ được thì tự đóng sau vài ngày kèm tin báo,
   không nằm mãi trên màn hình.
+- **Thẻ "Cần bạn" mở đầu bằng quyết định** (09/12/2026, tab Công việc của cộng sự). Dòng đầu gọi tên việc phải làm
+  ("Trả lời để chạy tiếp", "Nhận kết quả hay sửa lại", "Duyệt kết quả", "Cho phép làm thật") kèm đã chờ bao lâu; thân thẻ
+  nói ai nói gì (câu hỏi đầy đủ của cộng sự, từng chỗ máy tự kiểm thấy chưa đạt), rồi "Đã làm" để quyết mà không mở
+  việc. Nút giải quyết nằm ngay trên thẻ, một nút chính nền cam đặc; Mở và Huỷ việc ở chân thẻ, Huỷ cuối và màu đỏ.
+  Không lặp nhãn trạng thái mà tiêu đề khu đã nói, không chip vai mặc định, không tên cộng sự trong tab của chính cộng
+  sự, đường dẫn file rút thành tên file. Mẫu ở `dashboard/agent-jobs.js`, `askHtml`.
+- **Thẻ "Đang chờ" nói chờ cái gì** (09/12/2026, tab Công việc của cộng sự). Không nhãn trạng thái màu (tiêu đề khu đã
+  nói), viền xám vì chưa cần người dùng. Dòng lý do gọi tên việc đang chắn trước nếu có, chân thẻ ghi đã vào hàng bao lâu.
+  Việc sẽ không tự chạy (AI tự vận hành tắt) thì không được trông như chờ thường: viền cam, nói rõ lý do, nút gỡ ngay
+  trên thẻ. Mẫu ở `dashboard/agent-jobs.js`, `waitHtml`.
 - **Không lộ máy móc cho khách:** ẩn dấu vết máy móc để khách thấy như người thật đang trả lời.
 
 ## 8. Giải thích, hướng dẫn, trạng thái trống
@@ -450,6 +465,7 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 - **22/11:** khung Effort thẳng hàng; điện thoại có 3 nút riêng như máy tính.
 - **22/11:** thư mục và repo GitHub lên khay phía trên khung chat.
 - **27/11:** nút "Javis soạn" và "Gửi" ở khung chat Chatbot chỉ còn icon, tên hiện khi rê chuột.
+- **09/12:** thẻ "Cần bạn" mở đầu bằng quyết định, giải quyết ngay trên thẻ; thẻ "Đang chờ" nói chờ cái gì, gỡ được khi AI tự vận hành tắt.
 - **30/11 (trình sửa file):**
   - thanh menu gọn lại, dùng dropdown nhiều hơn;
   - gạch đầu dòng, danh sách số, checkbox gộp thành một dropdown;

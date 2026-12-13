@@ -2891,7 +2891,11 @@
           var hit = e.target && e.target.closest ? e.target.closest(".ci-more") : null;
           if (hit) { e.stopPropagation(); toggleMenuDong(item, s, false); return; }
           if (item._nhanGiu) { item._nhanGiu = false; return; }
-          openSession(s.id);
+          // #2231: open the chat at the message that matched (chat-search-jump.js, loaded on demand).
+          var N = window.JavisNapCham;
+          if (!N || !h.ts) return openSession(s.id);
+          N.goi("chatjump", function () { return window.JavisChatJump ? window.JavisChatJump.openAt(s.id, h, q) : openSession(s.id); });
+          closeDrawerIfNarrow();
         };
         ganMenuDong(item, s);
         item.setAttribute("data-sid", h.session_id);

@@ -42,6 +42,7 @@ from typing import Optional
 
 import config as cfgmod
 import model_routing
+import plan_ban
 
 CLAUDE = "anthropic-cli"
 CODEX = "openai-oauth"
@@ -923,6 +924,18 @@ class _FallbackChain:
                 else:
                     model_routing.mark_rest(prov, acc, seconds=secs)
 
+    @classmethod
+    def _ban(cls, e, error) -> None:
+        """The provider locked this link's plan account: the card's breaker trips (plan_ban), so the links of the
+        card's other accounts are skipped below and the job moves to the next card. Never raises."""
+        try:
+            prov = cls._link_spec(e)[0]
+            if prov in _PLAN_CLASS_PROVIDER.values() and plan_ban.is_ban_error(error):
+                acc = getattr(e, "account_id", "")
+                plan_ban.trip(prov, acc if isinstance(acc, str) and acc else "main", error)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[aux router] plan ban: {type(exc).__name__}: {exc}", file=sys.stderr)
+
     async def query(self, prompt: str):
         fail = "chuỗi engine việc nền rỗng"
         dau = ""      # lỗi của mắt xích ĐẦU TIÊN thật sự chạy - thường là lỗi có nghĩa nhất
@@ -939,18 +952,26 @@ class _FallbackChain:
         object.__setattr__(self, "_last_run", {})
         for e in self._order():
             try:
+                if plan_ban.paused(self._link_spec(e)[0]):
+                    # 2026-12-09: an account of this plan card was locked by its provider. No other account of the
+                    # card runs until the owner has looked (plan_ban); the next card of the chain still does.
+                    fail = f"{self._name(e)}: {self._link_spec(e)[0]} tạm ngắt vì một tài khoản bị khoá"
+                    skip_reason = skip_reason or fail
+                    continue
                 if not e.is_available():
                     fail = f"{self._name(e)} không sẵn sàng"
                     skip_reason = skip_reason or fail
                     continue
                 last_ran_engine = e
                 got_final, got_error, acted = False, None, False
+                lock_src = ""     # the engine's own error, the only text that may say the account was locked
                 async for ev in _query_retrying_hub(e, prompt, self._name(e)):
                     t = (ev or {}).get("type")
                     if t == "tool_call":
                         acted = True
                     if t == "error":
                         got_error = ev.get("content") or f"{self._name(e)} trả error"
+                        lock_src = str(got_error)
                         # Hub bắt buộc không lên: mọi mắt sau lấy tool qua đúng hub đó, chạy tiếp
                         # là chạy mù rồi báo xong giả. Dừng cả chuỗi, trả nguyên lỗi
                         # (claude_cli.codex_error_text đã đặt lý do lên đầu).
@@ -990,6 +1011,7 @@ class _FallbackChain:
                     if t == "final" and ev.get("is_error"):
                         got_error = ((ev.get("content") or "").strip()[:300]
                                      or f"{self._name(e)} kết thúc lỗi ({ev.get('subtype') or 'final'})")
+                        lock_src = str(got_error)
                         break
                     _score_tokens(ev)
                     yield ev
@@ -1010,6 +1032,7 @@ class _FallbackChain:
                     primary_err = str(fail)
                 _score_link(e, fail)
                 self._rest(e, fail)
+                self._ban(e, lock_src)
                 if acted:
                     # 0.350.0 (spec 2.7): this link already called a tool before it broke. Running the prompt again on
                     # another engine could send the message or post the article twice, so the chain stops here and
@@ -1027,6 +1050,7 @@ class _FallbackChain:
                     primary_err = str(fail)
                 _score_link(e, fail)
                 self._rest(e, fail)
+                self._ban(e, fail)
             print(f"[aux router] {self._name(e)} lỗi → thử mắt xích kế tiếp. Lý do: {str(fail)[:300]}",
                   file=sys.stderr)
             dau = dau or str(fail)
@@ -1308,6 +1332,8 @@ def strip_tools(engine, base):
       also serves the owner's own chats, so there is no way to take the hub away for one turn.
 
     Nothing left: fall back to `base` (a dead Claude login then fails the turn, which the judge treats as silence).
+    The result goes back through `_chain_of`, so a lone link on a card paused after a lock (plan_ban) stays refused
+    here instead of reaching the locked account once per group message.
     """
     try:
         links = list(engine._all()) if isinstance(engine, _FallbackChain) else [engine]
@@ -1337,9 +1363,7 @@ def strip_tools(engine, base):
             print(f"[aux strip_tools] bỏ {type(e).__name__}: {type(ex).__name__}: {ex}", file=sys.stderr)
             continue
         print(f"[aux strip_tools] bỏ {type(e).__name__}: không tắt được công cụ cho riêng lượt này", file=sys.stderr)
-    if not keep:
-        return base
-    return keep[0] if len(keep) == 1 else _FallbackChain(keep)
+    return _chain_of(keep or [base])
 
 
 def _cli_effort(level: str):
@@ -1441,6 +1465,17 @@ def _links_for_step(step: dict, cli, mode, tag, codex_profile, settings, claude_
     return []
 
 
+def _chain_of(links: list):
+    """The engine background work runs: one link as itself, several as a `_FallbackChain`.
+
+    2026-12-09: a lone link on a plan card paused after a lock (plan_ban) is still wrapped, so the chain refuses it here
+    instead of calling the provider: a 5-minute loop on an Antigravity-only machine would otherwise ask the locked
+    Google account 288 times a day while the owner appeals."""
+    if len(links) == 1 and not plan_ban.paused(_FallbackChain._link_spec(links[0])[0]):
+        return links[0]
+    return _FallbackChain(links)
+
+
 def swap(cli, mode: str = None, tag: str = None, spec: dict = None,
          codex_profile=None, settings: dict = None):
     """Engine Claude đã dựng -> ROUTER việc nền (0.350.0, docs/dev/2026-10-model-routing-spec.md part 2.4).
@@ -1495,7 +1530,7 @@ def swap(cli, mode: str = None, tag: str = None, spec: dict = None,
                                              cli, mode, tag, codex_profile, s, claude_used))
         if not chain:
             return cli
-        return chain[0] if len(chain) == 1 else _FallbackChain(chain)
+        return _chain_of(chain)
     except Exception as e:
         print(f"[aux swap] {e} → giữ engine Claude.", file=sys.stderr)
     return cli

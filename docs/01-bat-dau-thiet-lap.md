@@ -6,7 +6,7 @@ Trang này hướng dẫn bạn từ lúc mở Javis lần đầu tiên cho tớ
 
 ## Tính năng này là gì
 
-Javis OS là một lớp điều hành AI chạy trên máy hoặc VPS của bạn. Bộ não là nhà cung cấp AI mà bạn đấu vào: Claude Code, ChatGPT (qua Codex), Antigravity CLI, OpenRouter, OpenAI API, Anthropic API, Google Gemini, Groq hoặc Ollama Cloud. Bộ cài đặt lần đầu **chọn sẵn** Claude Code vì đó là lựa chọn được khuyên dùng, chứ Javis không bị khoá vào một nhà cung cấp nào.
+Javis OS chạy trên máy cá nhân hoặc VPS. Bạn có thể kết nối AI ngay khi thiết lập hoặc chọn nhà cung cấp sau trong **Models**.
 
 Trước khi dùng được, Javis cần 3 thứ:
 
@@ -14,7 +14,7 @@ Trước khi dùng được, Javis cần 3 thứ:
 2. Một nhà cung cấp AI đã đăng nhập hoặc đã dán API key.
 3. Một model chính để trả lời hội thoại.
 
-Lần đầu mở app, một bộ cài đặt (wizard) sẽ hiện ra và dẫn bạn qua đúng 3 việc này. Mọi thứ đặt ở đây đều đổi lại được sau trong các trang quản lý.
+Bộ thiết lập gồm bốn bước. Sau khi tạo tài khoản, bạn có thể tải lại trang và tiếp tục bước còn dang dở.
 
 ## Mở ở đâu trong Javis
 
@@ -32,47 +32,29 @@ Sau khi thiết lập xong, các mục liên quan nằm trên rail điều hư�
 
 ## Cách dùng (từng bước)
 
-### Bước 1: Mở app và gặp bộ cài đặt
+### Bước 1. Tài khoản
 
-Mở `http://localhost:7777` (hoặc địa chỉ VPS của bạn). Nếu đây là lần đầu và chưa có tài khoản, Javis hiện cửa sổ **Chào mừng tới Javis** với 3 mục đánh số sẵn.
+Trên máy chạy Javis, mở `http://localhost:7777` để xác nhận tự động. Khi tạo tài khoản quản trị từ xa, bạn cần mã dùng một lần từ máy chủ. Nếu đã đặt `JAVIS_ADMIN_PASSWORD`, hãy đăng nhập bằng tài khoản có sẵn.
 
-Nếu bạn chạy trên máy cá nhân (localhost), mục mật khẩu là tùy chọn, có thể bỏ trống. Nếu bạn chạy công khai (VPS/Docker), Javis bắt buộc bạn đặt tên đăng nhập và mật khẩu mới cho qua; lúc đó dòng nhắc "Đặt tên đăng nhập và mật khẩu (tối thiểu 8 ký tự) để bảo vệ Javis trên server công khai. Sau khi vào, nên bật thêm 2FA." hiện ngay dưới nút.
+Nếu màn hình yêu cầu mã kích hoạt, chọn **Lấy mã ở đâu?**. Chạy `python server/admin_setup.py` trong thư mục cài Javis trên máy chủ. Với Docker Compose, chạy `docker compose exec javis python server/admin_setup.py`. Nhập 9 chữ số trong vòng 15 phút. Mã mới thay thế mã cũ. Sau 5 lần nhập sai, hãy lấy mã mới.
 
-### Bước 2: Đặt tên Workspace
+Chọn tên đăng nhập, nhập mật khẩu ít nhất 8 ký tự rồi nhập lại. Bạn cũng có thể chọn **Tạo mật khẩu mạnh** và lưu mật khẩu vào trình quản lý mật khẩu trước khi bấm **Tiếp tục**.
 
-Ở mục **1. Workspace**, gõ tên hiển thị vào ô **Tên hiển thị** (ví dụ tên cửa hàng hoặc tên bạn). Bỏ trống thì Javis dùng mặc định là "Javis OS". Đây chỉ là nhãn hiển thị, đổi lại bất cứ lúc nào.
+### Bước 2. Cá nhân hóa
 
-### Bước 3: Tạo tài khoản admin
+Chọn cách xưng hô, tên trợ lý, ngôn ngữ giao diện và múi giờ. Khi hoàn tất, Javis thêm cách xưng hô vào hồ sơ. Chọn **Bỏ qua** để giữ cài đặt hiện tại.
 
-Ở mục **2. Tài khoản admin**:
+### Bước 3. Kết nối AI
 
-1. Gõ tên tài khoản vào ô **Tài khoản** (mặc định gợi ý là `admin`).
-2. Gõ mật khẩu vào ô **Mật khẩu**. Mật khẩu phải dài tối thiểu 8 ký tự.
-3. Nếu Javis chạy công khai, làm bước này **ngay sau khi deploy** rồi bật xác thực 2 lớp (2FA) ở trang **Tài khoản** (xem mục "Server công khai: tạo admin sớm và bật 2FA" bên dưới).
+Chọn ChatGPT hoặc Claude để đăng nhập, OpenRouter để lưu khóa API hoặc Ollama để chọn một mô hình có sẵn trên máy chạy Javis. Chọn cái nào cũng ra một Javis đủ chức năng. Bạn có thể **Bỏ qua** và kết nối sau trong **Models**.
 
-Trên máy cá nhân, nếu bạn để trống mật khẩu thì Javis không đặt tài khoản và ai mở link máy này cũng dùng được. Chỉ nên bỏ trống khi máy chỉ mình bạn dùng.
+### Bước 4. Hoàn tất
 
-### Bước 4: Chọn nhà cung cấp AI (bộ não)
-
-Ở mục **3. Nhà cung cấp AI (bộ não)**, chọn 1 trong 3 thẻ:
-
-| Lựa chọn | Chữ trên thẻ | Cần gì để dùng |
-|---|---|---|
-| **🧠 Claude Code** (chọn sẵn) | "Đăng nhập subscription Claude → đủ MCP, skill, đọc/ghi file, vòng lặp tự cải thiện. Mạnh & đầy đủ nhất." | Đăng nhập subscription Claude 1 lần (không cần API key) |
-| **💬 ChatGPT (gói subscription)** | "Đăng nhập ChatGPT Plus/Pro (qua Codex) → vẫn dùng được MCP của Javis." | Đăng nhập ChatGPT ở trang Models |
-| **🌐 OpenRouter** | "Nhiều model giá rẻ một chỗ, vẫn đủ MCP Javis + skill + đọc/ghi file brain. Chỉ cần API key - không cần đăng nhập." | Dán API key OpenRouter (dán ngay hoặc để sau ở Models) |
-
-Chọn cái nào cũng ra một Javis đủ chức năng: cả ba đều gọi được kho Kết nối (MCP), đọc/ghi file trong brain, chạy skill, giao việc và tạo loop. Khác biệt duy nhất là **chạy lệnh máy**, thứ chỉ các engine CLI (Claude Code, Codex, Antigravity CLI) làm được. Wizard chỉ hiện 3 thẻ cho gọn; vào trang **Models** còn Antigravity CLI, OpenAI API, Google Gemini, Anthropic API, Groq và Ollama, đổi lúc nào cũng được.
-
-Nếu chọn **OpenRouter**, một ô nhập **OpenRouter API key** sẽ hiện ra, bạn có thể dán key ngay hoặc để trống rồi dán sau ở trang Models. Dưới danh sách còn một dòng gợi ý thay đổi theo thẻ bạn chọn, ví dụ chọn ChatGPT thì gợi ý "Sau khi vào: mục **Models** → đăng nhập ChatGPT".
-
-Mục cuối là **4. Múi giờ**, chọn sẵn theo múi giờ của máy bạn đang mở (từ 0.443.0). Javis dùng nó để hiểu hôm nay, hôm qua, ngày mai, đặt giờ nhắc hẹn và chốt khoảng ngày khi kéo số liệu báo cáo. Chạy trên VPS thì đồng hồ máy chủ thường là UTC, nên kiểm tra lại ô này cho đúng nơi bạn sống. Dòng bên dưới cho biết giờ ở đó lúc này để bạn đối chiếu.
-
-Bấm **Bắt đầu dùng Javis →** để lưu và vào app. Wizard đồng thời đặt luôn một model mặc định cho nhà cung cấp bạn chọn: `sonnet` cho Claude Code, `gpt-5.5` cho ChatGPT, `openai/gpt-4o-mini` cho OpenRouter. Đổi lại ở trang Models bất cứ lúc nào.
+Kiểm tra lại thông tin. Chọn **Bắt đầu sử dụng** để vào Javis hoặc **Bật 2FA** để kết thúc thiết lập và mở trang **Tài khoản → Bảo mật**. Làm theo hướng dẫn trên trang đó để bật xác thực hai lớp.
 
 ### Bước 5: Kết nối Claude làm bộ não
 
-Đây là bước quan trọng nhất nếu bạn chọn Claude Code. Wizard chỉ lưu lựa chọn nhà cung cấp, việc kết nối Claude thực hiện ở trang **Models** (nhóm **Kết nối**):
+Nếu chưa kết nối Claude ở bước 3, bạn có thể làm sau trong **Models**.
 
 1. Vào mục **Models** trên rail bên trái.
 2. Tìm thẻ **Claude Code**. Trạng thái ban đầu là "○ Chưa đăng nhập".
@@ -114,7 +96,7 @@ Phụ đề: "Trạng thái hiện tại và lối tắt tới các nhóm chuyê
 |---|---|
 | **Engine** | Nhãn nhà cung cấp đang làm model chính, ví dụ "Claude Code", "OpenRouter", "Google Gemini (API)" |
 | **Model** | Model chính đang dùng, hoặc "Mặc định" |
-| **Workspace** | Tên workspace bạn đặt ở wizard |
+| **Workspace** | Tên không gian làm việc hiện tại |
 | **Telegram** | "Đang bật" hoặc "Đang tắt" (xem [Kênh Telegram](11-telegram.md)) |
 
 Bên dưới có hai lối tắt: **Models** và **Kênh**.
@@ -228,17 +210,17 @@ Bên dưới khung cập nhật là nhật ký phiên bản: từng bản có g�
 
 ## Server công khai: tạo admin sớm và bật 2FA
 
-Khi Javis chạy công khai (nghe trên `0.0.0.0`, tức VPS/Docker/Hostinger) mà chưa có tài khoản admin, màn chạy lần đầu chỉ hỏi tên đăng nhập và mật khẩu. Nghĩa là **ai mở link trước khi có admin sẽ tạo được admin**, mà bộ não lại chạy với toàn quyền trên máy. Vì vậy:
+Khi tạo tài khoản quản trị từ xa, bạn cần mã dùng một lần từ máy chủ. Nếu đã đặt `JAVIS_ADMIN_PASSWORD`, hãy đăng nhập bằng tài khoản có sẵn.
 
 - **Cách khuyến nghị:** khi deploy, đặt sẵn hai biến môi trường `JAVIS_ADMIN_USER` và `JAVIS_ADMIN_PASSWORD` (`install.sh` đã hỏi sẵn hai giá trị này). Javis tự tạo tài khoản admin lúc khởi động, mở app ra là màn đăng nhập luôn, không có khoảng trống nào. Chi tiết biến môi trường xem [Cấu hình .env](16-cau-hinh-env.md).
-- **Nếu không đặt env:** mở app và tạo tài khoản ngay sau khi deploy, đừng để server public trống admin.
+- Chạy `python server/admin_setup.py` trong thư mục cài Javis trên máy chủ. Với Docker Compose, chạy `docker compose exec javis python server/admin_setup.py`.
 - **Sau lần đăng nhập đầu:** bật xác thực 2 lớp (2FA) ở trang **Tài khoản**. Xem [Bảo mật & tài khoản](14-bao-mat-tai-khoan.md).
 
 ## Bảng tra nhanh nút và trạng thái
 
 | Nút / dòng chữ | Ở đâu | Làm gì |
 |---|---|---|
-| **Bắt đầu dùng Javis →** | Wizard | Lưu workspace, tài khoản, nhà cung cấp rồi vào app |
+| **Bắt đầu sử dụng** | Bộ thiết lập | Hoàn tất thiết lập và mở Javis |
 | **Kết nối Claude** | Models, thẻ Claude Code | Javis chạy `claude setup-token`, hiện link claude.ai để lấy token dài hạn |
 | **Xác nhận mã** | Models, sau khi bấm Kết nối Claude | Gửi mã code lấy từ trang claude.ai |
 | **Dán token** | Models, thẻ Claude Code | Dán token làm ở nơi khác bằng `claude setup-token` |
@@ -257,7 +239,7 @@ Khi Javis chạy công khai (nghe trên `0.0.0.0`, tức VPS/Docker/Hostinger) m
 
 ## Mẹo
 
-- Nếu chỉ chạy máy cá nhân và không sợ người lạ, cứ để trống mật khẩu ở wizard để vào nhanh. Bạn có thể đặt mật khẩu sau ở trang **Tài khoản**.
+- Lưu mật khẩu admin trong trình quản lý mật khẩu.
 - Sau khi vào app, nếu thấy báo chưa đăng nhập Claude, quay lại **Models** bấm **Kết nối Claude** một lần là xong.
 - Đổi avatar và tên miền ở **Cài đặt → Chung**; giọng nói và tốc độ ở **Cài đặt → Giọng nói**.
 - Sau khi cập nhật phiên bản, nếu giao diện không đổi, nhấn Ctrl+Shift+R để tải lại trang sạch.

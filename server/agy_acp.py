@@ -19,7 +19,9 @@ The protocol (JSON-RPC 2.0, one JSON object per line on stdin and stdout), as ag
   always the hub entry Javis wrote for THIS turn (cli.hub_entry): the HOME file is shared by every brain, and two
   brains starting at once could otherwise read each other's X-Javis-Vault. Both http and stdio entries work, and a
   passed "javis" is the one used when HOME has one too. An MCP tool then runs as `mcp_<server>_<tool>` (not the
-  `call_mcp_tool` of stream-json), and its step carries no output.
+  `call_mcp_tool` of stream-json), and its step carries no output. The hub entry also carries the process's lane key
+  as `X-Javis-Turn` (turn_lane.py), pointed at the running turn, so hub tools know who is talking (#2275: without it
+  every owner turn read as nobody and javis_improve refused to save).
 - session/resume {sessionId, cwd, mcpServers: []} -> {} continues a stored conversation without replaying it. The
   store is shared with stream-json BOTH ways, so the ids in sessions.AGY_THREAD_COLUMN keep working and the stream
   fallback resumes a thread this path opened. An unknown id is an ERROR here (-32603 "Failed to read session"),
@@ -50,6 +52,7 @@ from pathlib import Path
 from typing import AsyncIterator, Optional
 
 import agy_warm
+import turn_lane
 import warm_pool
 from agy_warm import Fallback
 
@@ -91,11 +94,13 @@ class AcpHandle(warm_pool.Handle):
     """A running `agy acp` with its session open, kept between turns of one chat."""
     kind = KIND
 
-    def __init__(self, proc, lines, session_id: str, last_id: int):
+    def __init__(self, proc, lines, session_id: str, last_id: int, lane: Optional[turn_lane.Lane] = None):
         self.proc = proc
         self.lines = lines
         self.session_id = session_id
         self._last_id = last_id        # JSON-RPC ids are unique per connection, so the count lives with it
+        # The hub's X-Javis-Turn of this process (with_turn_key), fixed at session start; None without a hub entry.
+        self.lane = lane
 
     def new_id(self) -> int:
         self._last_id += 1
@@ -105,6 +110,8 @@ class AcpHandle(warm_pool.Handle):
         return self.proc.poll() is None
 
     async def close(self) -> None:
+        if self.lane is not None:
+            self.lane.close()
         agy_warm.hand_back(self.proc)
 
 
@@ -186,6 +193,22 @@ def mcp_servers(cli) -> list:
         if s:
             out["javis"] = s
     return list(out.values())
+
+
+def with_turn_key(servers: list, key: str) -> list:
+    """`servers` with `key` as the X-Javis-Turn header of the hub entry ("javis", http), the way the Claude and Codex
+    engines send it. agy takes MCP servers once per session, so the key is a lane key (turn_lane.Lane): fixed for the
+    process, pointed at each turn while it runs and at nobody between turns. Left out of the fingerprint, which is
+    computed on `servers` without it."""
+    import turn_context
+    out = []
+    for s in servers:
+        if isinstance(s, dict) and s.get("name") == "javis" and s.get("type") == "http":
+            heads = [h for h in (s.get("headers") or []) if not (isinstance(h, dict)
+                                                                 and h.get("name") == turn_context.HEADER)]
+            s = {**s, "headers": heads + [{"name": turn_context.HEADER, "value": key}]}
+        out.append(s)
+    return out
 
 
 def server_names(cli, servers: list) -> list:
@@ -271,11 +294,13 @@ async def _call(proc, lines, rid: int, method: str, params: dict, mode, timeout:
 
 
 async def open_session(argv: list, env, cwd: str, want: str, model, effort, mode, servers: Optional[list] = None,
-                       timeout: float = SETUP_TIMEOUT_S):
+                       timeout: float = SETUP_TIMEOUT_S, lane: Optional[turn_lane.Lane] = None):
     """Start `agy acp` and make its session ready: resume `want` (or open a new one when it does not come back) with
     `servers` as its MCP servers, then set the model and effort. Returns (proc, lines, session_id, lost, last_id).
-    Raises Fallback."""
+    `lane`: its key rides on the hub entry as X-Javis-Turn (with_turn_key). Raises Fallback."""
     servers = list(servers or [])
+    if lane is not None:
+        servers = with_turn_key(servers, lane.key)
     try:
         proc = await asyncio.to_thread(agy_warm._spawn, argv, cwd, env)
     except Exception as e:  # noqa: BLE001
@@ -332,16 +357,19 @@ async def open_session(argv: list, env, cwd: str, want: str, model, effort, mode
         raise
 
 
-def _recipe(argv: list, env, cwd: str, session_id: str, model, effort, mode, servers: list):
-    """How to reopen this conversation's process ahead of its next turn (warm_pool.prewarm)."""
+def _recipe(argv: list, env, cwd: str, session_id: str, model, effort, mode, servers: list, keyed: bool = False):
+    """How to reopen this conversation's process ahead of its next turn (warm_pool.prewarm). `keyed`: the hub entry
+    carries a lane key (with_turn_key), a new one for the new process."""
 
     async def _open() -> AcpHandle:
-        proc, lines, got, lost, last = await open_session(argv, env, cwd, session_id, model, effort, mode, servers)
+        lane = turn_lane.Lane() if keyed else None
+        proc, lines, got, lost, last = await open_session(argv, env, cwd, session_id, model, effort, mode, servers,
+                                                          lane=lane)
         lines.detach()
         if lost or got != session_id:
             agy_warm.hand_back(proc)
             raise RuntimeError("the conversation did not come back")
-        return AcpHandle(proc, lines, got, last)
+        return AcpHandle(proc, lines, got, last, lane)
     return _open
 
 
@@ -444,6 +472,8 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
     env = cli.engine_env()
     cwd = str(cli.cwd)
     servers = mcp_servers(cli)
+    # Only the hub entry Javis wrote for this turn gets the turn key: a workspace "javis" may point anywhere.
+    keyed = isinstance(getattr(cli, "hub_entry", None), dict)
     why: dict = {}
     slot = (warm_pool.POOL.take(warm_key, KIND, fingerprint(cli, argv, want, servers), why)
             if (warm_key and want) else None)
@@ -461,10 +491,11 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             proc, lines, sid = handle.proc, handle.lines, handle.session_id
             lines.attach(loop, drop_stale=True)
         else:
+            lane = turn_lane.Lane() if keyed else None
             proc, lines, sid, lost, last = await open_session(argv, env, cwd, want, cli.model,
                                                               getattr(cli, "effort", None), cli.mode,
-                                                              servers)  # raises Fallback
-            handle = AcpHandle(proc, lines, sid, last)
+                                                              servers, lane=lane)  # raises Fallback
+            handle = AcpHandle(proc, lines, sid, last, lane)
             if lost:
                 why["cold"] = "thread_lost"
         continuing = bool(want) and not lost
@@ -475,6 +506,8 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
         else:
             text = agy.first_message(cli.instructions, prompt)
         rid = handle.new_id()
+        if handle.lane is not None:
+            handle.lane.attach()      # the hub reads this turn behind the process's key until the turn ends
         try:
             await asyncio.to_thread(agy_warm._write, proc, request_line(
                 rid, "session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": text}]}))
@@ -482,6 +515,8 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             break
         except (OSError, ValueError) as e:
             lines.detach()
+            if handle.lane is not None:
+                handle.lane.detach()
             if slot is not None:
                 # The warm process died between turns: open a new one on the same thread.
                 warm_pool.POOL.release(slot, keep=False)
@@ -618,6 +653,8 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
         with cc._PROC_LOCK:
             cc._ACTIVE_PROCS.pop(proc, None)
         lines.detach()
+        if handle is not None and handle.lane is not None:
+            handle.lane.detach()      # between turns the key names nobody
         cli.session_id = sid or None
         # A thread is worth resuming when it answered; one that only failed is opened anew next time.
         cli.resumable = bool(sid) and finished and ok
@@ -633,7 +670,8 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 warm_pool.POOL.release(slot, fingerprint=fp_now)
             else:
                 new = warm_pool.POOL.admit(warm_key, KIND, fp_now, handle,
-                                           recipe=_recipe(argv, env, cwd, sid, cli.model, effort, cli.mode, servers))
+                                           recipe=_recipe(argv, env, cwd, sid, cli.model, effort, cli.mode, servers,
+                                                          keyed))
                 if new is not None:
                     warm_pool.POOL.release(new)
                 else:
@@ -645,5 +683,5 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 # The thread is fine, only this process had to go: the owner typing the next message still
                 # reopens one ahead of it (warm_pool.prewarm).
                 warm_pool.POOL.remember(warm_key, KIND, fingerprint(cli, argv, sid, servers),
-                                        _recipe(argv, env, cwd, sid, cli.model, effort, cli.mode, servers))
+                                        _recipe(argv, env, cwd, sid, cli.model, effort, cli.mode, servers, keyed))
             agy_warm._hand_back_after_turn(cli, proc)

@@ -29,6 +29,16 @@ _state: dict = {}         # conn_id -> {ok, kind, message, checked_at, tools}
 _task = None
 _main_loop = None       # the event loop `start()` ran on; a worker thread hands the owner notice to it (`_send`)
 
+# javis-zalo starts by signing in with the session saved in its folder, and when Zalo turns that session down it says
+# nothing about why: the server only stops with "Not logged in. Run: javis-zalo login". Javis can still tell whether a
+# session was saved at all, and both cases have one fix, a new QR scan from the card's Reconnect (zalo_login renews the
+# connection in place).
+ZALO_SIGNED_OUT = ("Zalo đã đăng xuất phiên của tài khoản này (phiên hết hạn, đăng xuất trên điện thoại, hoặc vừa đăng "
+                   "nhập Zalo Web/PC ở nơi khác). Bấm Kết nối lại rồi quét mã QR bằng đúng nick này: kết nối và các bot "
+                   "đang gắn được giữ nguyên. Máy chạy Javis vừa mất mạng thì bấm Kiểm tra trước.")
+ZALO_NO_SESSION = ("Kết nối Zalo này chưa có phiên đăng nhập trên máy chạy Javis (thư mục phiên trống). Bấm Kết nối lại "
+                   "rồi quét mã QR: kết nối và các bot đang gắn được giữ nguyên.")
+
 # Bản tiếng Anh của các câu cố định bên dưới. `_state` và `_engines` vẫn GIỮ câu tiếng Việt
 # (`javis_connections` của bộ não đọc chúng), chỉ lúc trả ra màn hình (`snapshot`,
 # `engines_snapshot`, `check_by_id`) mới chọn theo ngôn ngữ giao diện. Câu có phần động
@@ -65,6 +75,17 @@ _EN = {
     "để Javis dọn bản hỏng và cài lại.":
         "The connector's installed package is missing files (an interrupted install). Wait about "
         "two minutes, then click Check and Javis removes the broken copy and installs it again.",
+    "Bộ nhớ đệm npm của trình kết nối còn danh sách phiên bản cũ. Bấm Kiểm tra để Javis tải "
+    "lại danh sách mới.":
+        "The connector's npm cache holds an old list of package versions. Click Check and Javis "
+        "fetches a fresh one.",
+    ZALO_SIGNED_OUT:
+        "Zalo signed this account's session out (it ran out, the phone signed it out, or Zalo Web/PC was just signed "
+        "in somewhere else). Click Reconnect and scan the QR code with this same account: the connection and the bots "
+        "on it stay as they are. If the machine running Javis just lost its network, click Check first.",
+    ZALO_NO_SESSION:
+        "This Zalo connection has no saved sign-in on the machine running Javis (its session folder is empty). Click "
+        "Reconnect and scan the QR code: the connection and the bots on it stay as they are.",
     "Composio từ chối consumer key mà Javis đang dùng. Vào Composio "
     "For You → Connect my agent, lấy key ck_*, nhập vào thẻ Composio "
     "trong Javis rồi bấm Kết nối hoặc Kết nối lại. Kết nối lại riêng "
@@ -105,6 +126,21 @@ _NET_HINTS = ("timeout", "timed out", "getaddrinfo", "connection refused",
 _NET_STATUS = ("502", "503", "504")
 
 
+def shown(vi: str) -> str:
+    """One of the fixed sentences below in the interface language."""
+    import localefmt
+    return localefmt.chu(vi, _EN.get(vi) or vi)
+
+
+def zalo_signed_out(err: str, conn=None) -> str:
+    """The sentence for a personal Zalo connection whose javis-zalo stopped because it is not signed in, else ""."""
+    c = conn or {}
+    if c.get("connector_id") != "zalo" or "not logged in" not in (err or "").lower():
+        return ""
+    import zalo_login
+    return ZALO_SIGNED_OUT if zalo_login.account_ids(zalo_login.conn_home(c)) else ZALO_NO_SESSION
+
+
 def _has_status(low: str, *codes: str) -> bool:
     """One of these HTTP status codes stands in the error text AS a code, not as digits inside something else.
 
@@ -137,6 +173,9 @@ def classify_error(err: str, conn=None) -> tuple[str, str]:
                    "trong Javis rồi bấm Kết nối hoặc Kết nối lại. Kết nối lại riêng "
                    "Calendar không thay đổi key này.")
         return "auth", message
+    zalo = zalo_signed_out(err, conn)
+    if zalo:
+        return "auth", zalo
     if _has_status(low, "401") or any(s in low for s in _AUTH_HINTS):
         return "auth", "Hết phiên đăng nhập - bấm Kết nối lại để đăng nhập lại."
     # Node cannot load a module of the connector's own package: an install that was cut short
@@ -147,6 +186,13 @@ def classify_error(err: str, conn=None) -> tuple[str, str]:
         # alone (it may still be mid-install), so a Check right away would repair nothing.
         return "install", ("Gói cài đặt của trình kết nối bị thiếu file (cài dở). Chờ khoảng hai "
                            "phút rồi bấm Kiểm tra để Javis dọn bản hỏng và cài lại.")
+    # npm trusted an old cached package list (`--prefer-offline`) and found no version for a range the package now
+    # asks for (#2273). The failed start already made the next one fetch fresh metadata (npx_cache.want_online).
+    import npx_cache
+    # Only a connection started with `--prefer-offline` gets the fresh start; elsewhere ETARGET means the version is gone.
+    if npx_cache.stale_metadata(low) and _is_npx(conn) and "--prefer-offline" in ((conn or {}).get("args") or []):
+        return "install", ("Bộ nhớ đệm npm của trình kết nối còn danh sách phiên bản cũ. Bấm Kiểm tra để Javis tải "
+                           "lại danh sách mới.")
     if any(s in low for s in _SPAWN_HINTS):
         return "spawn", "Không khởi động được trình kết nối trên máy chạy Javis."
     if _has_status(low, *_NET_STATUS) or any(s in low for s in _NET_HINTS):

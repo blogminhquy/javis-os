@@ -610,6 +610,23 @@ check("#1286 observe: a label inferred from the owner's answer is an automatic c
       [(x[1], x[2]) for x in _out86] == [("missed", 0.5)] and _st86.count_cases("bot_86", "owner") == 0
       and _st86.count_cases("bot_86", "auto") == 1, (_out86, _st86.list_cases("bot_86")))
 
+# ---- #2249: the bot's name inside a reaction's quote is not a call ------------------------------------------------------
+# A reaction's text quotes the message it was put on. A quote naming the bot was read as a certain call and answered
+# with no judge at all. The judge decides every reaction (owner rule, test_zalo_reactions.py point 3), this one too.
+_p49 = mk_profile(bot_id="bot_49")
+_j49 = Judge("silent", 0.2)
+_d49 = run(rp.decide(ev('[Nam thả cảm xúc ❤️ vào tin của Lan: "Javis Vũ ơi cổng 7777 đang bị dùng thì làm sao ạ?"]',
+                        bot_id="bot_49", chat="g49", ts=NOW + 10, is_reaction=True),
+                     _p49, store=st, ask=_j49, doc_search=docs_yes, now=NOW + 10))
+check("CANARY #2249 a reaction whose quote names the bot is not answered without the judge",
+      not (_d49.verdict == "reply" and _j49.prompts == []) and _d49.address_level != "certain",
+      (_d49.verdict, _d49.silence_code, _d49.address_level, len(_j49.prompts)))
+_j49b = Judge("reply", 0.9)
+_d49b = run(rp.decide(ev("Javis Vũ ơi cổng 7777 đang bị dùng thì làm sao ạ?", bot_id="bot_49", chat="g49",
+                         ts=NOW + 20), _p49, store=st, ask=_j49b, doc_search=docs_yes, now=NOW + 20))
+check("#2249 a real message naming the bot is still a certain call",
+      _d49b.address_level == "certain" and _d49b.verdict == "reply", (_d49b.verdict, _d49b.address_level))
+
 print()
 if _fails:
     print(f"{len(_fails)} FAIL")

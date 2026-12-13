@@ -186,6 +186,8 @@ Vài chỗ đáng biết:
 
 Danh sách model **hỏi thẳng `agy models`** chứ Javis không giữ bảng chép tay, nên tài khoản bạn được cấp model nào là thấy đúng model đó, và Google đổi tên model cũng không làm picker lạc hậu. Model mới chỉ hiện khi chính `agy` đã lên bản biết model đó, nên từ 0.137.0 Javis tự chạy `agy update` mỗi ngày một lần, cả trong bản Docker (tắt bằng biến môi trường `JAVIS_AGY_AUTO_UPDATE=0`). `agy` đã mới nhất mà vẫn không thấy một model thì tài khoản Google của bạn chưa được cấp model đó.
 
+**Rủi ro tài khoản, đọc trước khi dùng.** FAQ của Google cho gói cá nhân ghi rằng bọc `agy` trong ứng dụng khác và tự động xoay vòng tài khoản là không được hỗ trợ. Javis chạy đúng binary `agy` chính chủ và không đụng vào token, nhưng vẫn gọi nó ngầm (loop, việc Kanban, nhóm, chatbot khách), nên cách dùng này nằm ở vùng chưa rõ ràng, và đã có người dùng Javis bị khoá. Tài khoản bị gắn cờ mất quyền dùng Antigravity cùng Gemini CLI và Gemini Code Assist, kháng nghị qua form trong email Google gửi; vi phạm lần hai thì bị khoá hẳn. Muốn chắc ăn: để việc nền và chatbot khách chạy bằng API key (**Google Gemini (API)** hoặc **OpenRouter**), và nếu thêm tài khoản Google phụ (mục D1) thì đừng dùng tài khoản chính.
+
 Vài chỗ đáng biết, nói trước cho khỏi hiểu nhầm:
 
 - **Đăng nhập làm trong terminal, dashboard không có nút** (từ 0.32.2). Bản 0.30.0 từng dựng một luồng đăng nhập ngay trên trang: Javis mở `agy` trong một terminal giả rồi làm người đưa thư giữa nó và trình duyệt của bạn. Nó chạy được trên Linux, nhưng cái hiện ra trên trang là một ô terminal bấm vào không ăn nên rốt cuộc vẫn phải mở terminal thật, còn Windows thì không có pseudo-terminal nên chưa bao giờ dùng được. Người dùng `agy` đều là dân code sẵn terminal trong tay, nên gõ một lệnh gọn hơn hẳn một luồng UI nửa vời. Đổi lại, Javis không cầm token của ai - nó nằm trong keyring hệ điều hành.
@@ -303,7 +305,7 @@ Mỗi thẻ nhớ model và Effort riêng, nên đổi thứ tự không làm m�
 
 **Liên hệ với khung chat.** Khung chat vẫn chạy như cũ: chọn model ở chip model dưới khung chat là ghim cho phiên đó và đổi luôn model chính. Chọn model của **một nhà khác** ở đó thì thẻ nhà ấy **tự lên đầu** thành MAIN, các thẻ còn lại giữ thứ tự, MAIN cũ thành Dự phòng 1. Danh sách model ở khung chat nay **chỉ liệt kê nhà đã kết nối**.
 
-**Thẻ nhà chạy bằng gói** (Claude Code, ChatGPT, Grok Build, Antigravity) giữ nguyên phần kết nối ngay trong thẻ: các nút **Kết nối Claude**, **Lấy token mới**, **Dán token** và **↻ Cập nhật Claude Code** của thẻ Claude, nút **Kiểm tra lại**, **Ngắt**... như các mục A, B, B1a, B1b. Từ 0.353.0, thẻ ChatGPT, Grok Build và Claude Code nhận được nhiều tài khoản (xem mục D1), còn Antigravity vẫn một tài khoản; thẻ nhà API thì nhận được nhiều key (xem mục C).
+**Thẻ nhà chạy bằng gói** (Claude Code, ChatGPT, Grok Build, Antigravity) giữ nguyên phần kết nối ngay trong thẻ: các nút **Kết nối Claude**, **Lấy token mới**, **Dán token** và **↻ Cập nhật Claude Code** của thẻ Claude, nút **Kiểm tra lại**, **Ngắt**... như các mục A, B, B1a, B1b. Từ 0.353.0, thẻ ChatGPT, Grok Build và Claude Code nhận được nhiều tài khoản (xem mục D1), còn Antigravity chỉ nhận thêm tài khoản Google trên máy Linux và có rủi ro riêng (mục D1); thẻ nhà API thì nhận được nhiều key (xem mục C).
 
 Chưa có nhà nào đăng nhập thì khối này báo "Chưa có nhà nào đăng nhập. Bấm Kết nối thêm nhà cung cấp bên dưới."
 
@@ -311,14 +313,14 @@ Telegram cũng đi theo MAIN: đổi MAIN trên web là các cuộc trò chuyệ
 
 ### D1. Nhiều tài khoản cho một gói (từ 0.353.0)
 
-Thẻ của ba nhà chạy bằng gói **ChatGPT (Codex)**, **Grok Build** và **Claude Code** nhận được nhiều tài khoản. Tài khoản này hết lượt thì Javis chạy tiếp bằng tài khoản kế của cùng gói, rồi mới sang thẻ dự phòng.
+Thẻ của ba nhà chạy bằng gói **ChatGPT (Codex)**, **Grok Build** và **Claude Code** nhận được nhiều tài khoản. Tài khoản này hết lượt thì Javis chạy tiếp bằng tài khoản kế của cùng gói, rồi mới sang thẻ dự phòng. Thẻ **Antigravity** cũng nhận thêm tài khoản Google, chỉ trên máy Linux (VPS, Docker), và rủi ro bị khoá cao hơn: đọc mục **Riêng Antigravity** ở cuối phần này trước khi thêm.
 
 **Tài khoản 1** là đăng nhập sẵn có trên máy, đăng nhập bằng chính các nút ở phần trên của thẻ như mục A, B, B1a. Không có gì thay đổi với nó.
 
 **Thêm tài khoản.** Khi thẻ đã đăng nhập và nằm trong Thứ tự dùng, dưới phần đăng nhập có nút **＋ Thêm tài khoản**:
 
 1. Bấm **＋ Thêm tài khoản** và gõ tên cho tài khoản (ví dụ "Gói Pro 2" hay "Gói Max 200").
-2. Đọc dòng cảnh báo nhẹ: "Nhiều tài khoản cho một gói có nguy cơ bị khoá, đã có người dùng Javis bị khoá vì chạy nền. Nếu gặp, hãy gửi kháng nghị trên claude.ai và báo nhà phát triển qua Issues trên GitHub của Javis."
+2. Đọc dòng cảnh báo nhẹ: "Nhiều tài khoản cho một gói có nguy cơ bị khoá, đã có người dùng Javis bị khoá vì chạy nền. Nếu gặp, hãy kháng nghị với nhà cung cấp gói và báo nhà phát triển qua Issues trên GitHub Javis."
 3. Bấm **Lấy link đăng nhập**, mở link trên máy nào cũng được, rồi đăng nhập đúng tài khoản cần thêm.
    - **ChatGPT** và **Grok Build**: thẻ hiện link kèm một mã. Đăng nhập xong là tự hoàn tất: trang kiểm tra mỗi 3 giây, chờ tối đa 15 phút.
    - **Claude Code**: thẻ hiện link. Đăng nhập xong, dán mã hiện ra vào ô trên thẻ rồi bấm **Xác nhận**. Từ 22/11/2026 tài khoản phụ cũng nhận **token dài hạn** như tài khoản 1 (Javis chạy `claude setup-token` cho riêng tài khoản đó), nên không bị đăng xuất giữa chừng. Token lưu mã hoá trong thư mục của tài khoản; Gỡ tài khoản là xoá luôn token. Tài khoản phụ đăng nhập kiểu cũ vẫn chạy tới khi phiên hết hạn; bấm **Đăng nhập lại** là chuyển sang token. Trên **Windows** (từ 30/11/2026) tài khoản phụ đăng nhập claude.ai đầy đủ vào thư mục riêng của nó (`claude auth login`), vì Windows không tự chạy được `setup-token`.
@@ -326,7 +328,7 @@ Thẻ của ba nhà chạy bằng gói **ChatGPT (Codex)**, **Grok Build** và *
 
 **Danh sách Tài khoản.** Có từ 2 tài khoản trở lên thì thẻ hiện khối **Tài khoản** kèm nút (i):
 
-- Mỗi dòng đánh số 1, 2, 3... kèm trạng thái: **Đã đăng nhập**, **Chưa đăng nhập**, **Đã tắt** hoặc **Hết lượt, mở lại HH:MM**. Tài khoản Claude chạy bằng token có thêm ngày hết hạn và số ngày còn lại; trước một tuần, chuông nhắc mỗi ngày một lần, kèm tên tài khoản.
+- Mỗi dòng đánh số 1, 2, 3... kèm trạng thái: **Đã đăng nhập**, **Chưa đăng nhập**, **Đã tắt**, **Hết lượt, mở lại HH:MM** hoặc **Bị khoá, đã tạm ngắt thẻ**. Tài khoản Claude chạy bằng token có thêm ngày hết hạn và số ngày còn lại; trước một tuần, chuông nhắc mỗi ngày một lần, kèm tên tài khoản.
 - Tài khoản đang gánh việc có nhãn xanh **Chat đang dùng** hoặc nhãn tím **Việc nền đang dùng**.
 - Đổi thứ tự bằng mũi tên lên / xuống, hoặc kéo dòng.
 - Nút **⋯** cuối dòng: **Tắt** / **Bật**; với các tài khoản khác tài khoản 1 có thêm **Đăng nhập lại** và **Gỡ**. Gỡ là xoá thư mục đăng nhập của tài khoản đó trên máy này. Tài khoản 1 không gỡ ở đây được.
@@ -337,17 +339,25 @@ Thẻ của ba nhà chạy bằng gói **ChatGPT (Codex)**, **Grok Build** và *
 - Từ trên xuống: tài khoản báo hết lượt thì nghỉ tới giờ mở lại và tài khoản kế chạy thay; hồi lượt thì nó lại được dùng trước.
 - Dùng hết các tài khoản của một thẻ rồi mới sang thẻ kế trong Thứ tự dùng. Thẻ chỉ tính là hết lượt khi không còn tài khoản nào của nó chạy được.
 - Áp như nhau cho chat (web và Telegram) và việc nền (mỗi tài khoản là một mắt dự phòng riêng).
+- **Tài khoản bị khoá thì không xoay tiếp** (từ 09/12/2026). Khi nhà cung cấp báo đã khoá một tài khoản (câu kiểu "disabled in this account for violation of Terms of Service" hay `account_deactivated`), Javis ngắt **cả thẻ**: không chạy tiếp bằng tài khoản kế của thẻ đó. Chat, chatbot, workflow và việc nền chuyển sang thẻ kế trong Thứ tự dùng, chuông báo một lần. Thẻ chạy lại khi bạn **Tắt** hoặc **Gỡ** tài khoản bị khoá (nút **⋯**), hoặc chọn lại thẻ làm model chính. Việc ngắt được nhớ qua lần khởi động lại. Với ChatGPT, cầu dao này giữ cả các đường gọi thẳng gói ChatGPT ngoài chat: đọc chữ từ giọng nói, xem ảnh, tạo ảnh và cuộc gọi ChatGPT Live. Khi thẻ đang ngắt, các đường đó không gọi tài khoản nào của thẻ mà chuyển sang cách kế tiếp (tai nghe khác, đường gọi khác) hoặc báo rõ thẻ đang tạm ngắt.
 
-**Bên dưới.** Mỗi tài khoản thêm có thư mục đăng nhập riêng trên máy (trong thư mục trạng thái của Javis, `accounts/<id>/codex`, `accounts/<id>/grok` hoặc `accounts/<id>/claude`), và CLI chạy trỏ vào đó (`CODEX_HOME`, `GROK_HOME`, `CLAUDE_CONFIG_DIR`). Javis chép cài đặt của tài khoản 1 sang (cấu hình Codex và hồ sơ hub của Javis, `config.toml` của Grok, `settings.json` của Claude); đăng nhập thì không bao giờ được chép.
+**Bên dưới.** Mỗi tài khoản thêm có thư mục đăng nhập riêng trên máy (trong thư mục trạng thái của Javis, `accounts/<id>/codex`, `accounts/<id>/grok` hoặc `accounts/<id>/claude`), và CLI chạy trỏ vào đó (`CODEX_HOME`, `GROK_HOME`, `CLAUDE_CONFIG_DIR`). Javis chép cài đặt của tài khoản 1 sang (cấu hình Codex và hồ sơ hub của Javis, `config.toml` của Grok, `settings.json` của Claude); đăng nhập thì không bao giờ được chép. Từ 09/12/2026 các thư mục này chỉ người dùng đang chạy Javis mở được (quyền 700 trên Linux và macOS), và `server/accounts/` không bao giờ vào git.
 
 **Giới hạn cần biết:**
 
 - Dòng trạng thái đầu thẻ ghi tên, email và gói của **tài khoản đang được dùng** (tài khoản đầu tiên đang bật, đã đăng nhập và không nghỉ). Tài khoản thêm mà CLI của nó chưa ghi lại email hay gói thì dòng đó chỉ hiện tên bạn đặt.
 - Đổi tài khoản giữa cuộc trò chuyện thì lượt đó mở một mạch CLI mới, Javis tự nạp lại lịch sử.
-- Đồng hồ hạn mức, tạo ảnh, giọng nói và những đường ChatGPT không đi qua Codex CLI vẫn dùng tài khoản 1.
-- Antigravity vẫn chỉ một tài khoản (token nằm trong keyring của hệ điều hành).
+- Đồng hồ hạn mức, tạo ảnh, giọng nói và những đường ChatGPT không đi qua Codex CLI vẫn dùng tài khoản 1. Tài khoản 1 đã tắt vì bị khoá thì các đường này vẫn gọi nó và nhận lỗi (đọc chữ từ giọng nói chuyển sang tai nghe khác), nhưng không ngắt lại thẻ đang chạy bằng các tài khoản còn lại.
+- Antigravity chỉ nhận thêm tài khoản trên Linux: macOS và Windows giữ một đăng nhập Google duy nhất trong keyring của máy.
 - Máy nào trước đây đã đặt thẻ Claude Code chạy bằng API key Anthropic thì thẻ đó không có danh sách tài khoản. Muốn dùng nhiều key Anthropic thì thêm vào thẻ **Anthropic (API)** (mục C).
 - Trên macOS, một tài khoản Claude được tính là đã đăng nhập khi Javis thấy bước đăng nhập hoàn tất (token nằm trong Keychain).
+
+**Riêng Antigravity (rủi ro cao hơn).** Tài khoản Google phụ được thêm bằng một lệnh đăng nhập riêng, chạy trong trang Terminal của Javis, và giữ token trong file ở thư mục riêng (`accounts/<id>/agy`). Trước khi thêm, nên biết:
+
+- FAQ của Google cho gói cá nhân ghi rằng tự động xoay vòng tài khoản không được hỗ trợ. Javis vẫn cho xoay vòng, nhưng đó là rủi ro bạn tự chọn.
+- Các tài khoản cùng chạy từ một máy, nên một tài khoản bị khoá thì các tài khoản còn lại dễ bị khoá theo. Vi phạm lần hai thì bị khoá hẳn.
+- Chỉ thêm tài khoản Google bạn chấp nhận mất quyền dùng Antigravity. Đừng thêm tài khoản chính đang giữ Gmail, Drive, ảnh.
+- Một tài khoản bị khoá thì Javis tự ngắt cả thẻ Antigravity (cầu dao ở trên), không chạy tiếp bằng tài khoản Google kế. Việc của bạn: gửi kháng nghị theo email của Google, rồi **Tắt** hoặc **Gỡ** tài khoản bị khoá. Muốn chắc ăn hơn, tắt luôn các tài khoản Google còn lại và chuyển việc nền sang thẻ API key trước khi mở lại thẻ.
 
 ### D2. Hết lượt giữa một lượt chat (từ 0.354.0)
 

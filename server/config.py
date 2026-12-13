@@ -6,11 +6,14 @@ Auth CHỈ bật khi đã đặt mật khẩu → bản local chưa đặt vẫn
 import json
 import kept
 import os
+import re
 import threading
 import time
 import hashlib
 import secrets
 from pathlib import Path
+
+from private_files import private_opener, staged_bytes, write_private_text
 
 # Mọi state Javis tự ghi (settings, auth sessions, loop config) nằm ở JAVIS_STATE_DIR.
 # Mặc định = server/ (không đổi trên máy cũ). Docker/VPS đặt = /data/state (volume ghi được,
@@ -678,7 +681,8 @@ def _doc_file_settings() -> dict:
             raw = SETTINGS_PATH.read_bytes()
             hong = SETTINGS_PATH.with_name(f"{SETTINGS_PATH.name}.bad-{hashlib.sha1(raw).hexdigest()[:8]}")
             if not hong.exists():   # cùng một bản hỏng thì chỉ giữ một lần
-                hong.write_bytes(raw)
+                with open(hong, "xb", opener=private_opener) as copy:
+                    copy.write(raw)
         except Exception:
             pass
         print(f"[config] settings.json ĐỌC HỎNG ({type(e).__name__}: {e}). Đã giữ bản hỏng ở {hong.name}; "
@@ -715,31 +719,13 @@ def _ghi_nguyen_tu(text: str) -> None:
     Ghi thẳng (write_text) mà tiến trình chết giữa chừng (container bị dừng lúc cập nhật, máy mất
     điện) là để lại file JSON cụt, và đọc cụt thì trước đây ra cấu hình mặc định. Trước khi thay,
     chép bản đang tốt sang `.bak` để còn đường lùi nếu bản mới có vấn đề."""
-    tmp = SETTINGS_PATH.with_name(f".{SETTINGS_PATH.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    try:
-        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-            f.flush()
-            try:
-                os.fsync(f.fileno())
-            except OSError:
-                pass
+    with staged_bytes(SETTINGS_PATH, text.encode("utf-8"), sync=True) as tmp:
         if SETTINGS_PATH.exists():
             try:
                 cu = SETTINGS_PATH.read_bytes()
                 if isinstance(json.loads(cu.decode("utf-8")), dict):   # chỉ lưu bản TỐT làm dự phòng
-                    # Ghi .bak cũng NGUYÊN TỬ: nó là đường lùi khi settings.json đọc hỏng, mà ghi thẳng
-                    # thì người đọc đúng lúc này thấy một .bak cụt, đúng lúc nó cần .bak nhất.
-                    bak_tmp = _bak_path().with_name(f".{_bak_path().name}.{os.getpid()}.{threading.get_ident()}.tmp")
-                    bak_tmp.write_bytes(cu)
-                    try:
+                    with staged_bytes(_bak_path(), cu) as bak_tmp:
                         os.replace(bak_tmp, _bak_path())
-                    except OSError:
-                        try:
-                            bak_tmp.unlink()
-                        except OSError:
-                            pass
-                os.chmod(tmp, SETTINGS_PATH.stat().st_mode & 0o777)
             except Exception:
                 pass
         # Windows: file đang bị một tiến trình khác mở đọc thì replace có thể bị từ chối thoáng qua.
@@ -752,12 +738,6 @@ def _ghi_nguyen_tu(text: str) -> None:
                     raise
                 time.sleep(0.05 * (lan + 1))
         _SETTINGS_SIG.drop()      # the next read looks at the new file, whichever thread makes it
-    finally:
-        try:
-            if tmp.exists():
-                tmp.unlink()
-        except Exception:
-            pass
 
 
 def _deep_merge(base: dict, patch: dict) -> dict:
@@ -1254,14 +1234,9 @@ def _write_stamp(parts: dict, *, owner=None) -> None:
         owner = bool(prev.get("owner")) if "owner" in prev else _owner_evidence(prev)
         owner = owner or parts.get("password") != _empty_part("password")
     p = _stamp_path()
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps({"fp": _parts_fp(parts), "parts": parts, "owner": bool(owner), "ts": time.time()}),
-                   encoding="utf-8")
-    os.replace(tmp, p)
-    try:
-        os.chmod(p, 0o600)
-    except OSError:
-        pass
+    data = {"fp": _parts_fp(parts), "parts": parts, "owner": bool(owner), "ts": time.time()}
+    with staged_bytes(p, json.dumps(data).encode("utf-8")) as tmp:
+        os.replace(tmp, p)
 
 
 def _stamp_auth(raw_auth) -> None:
@@ -1713,12 +1688,7 @@ SESSIONS = _load_sessions()
 
 def _save_sessions():
     try:
-        _SESS_PATH.write_text(json.dumps(SESSIONS), encoding="utf-8")
-    except Exception:
-        return
-    try:
-        # Raw login session tokens: owner-only, like .secret_key and .hub_token (no-op on Windows).
-        os.chmod(_SESS_PATH, 0o600)
+        write_private_text(_SESS_PATH, json.dumps(SESSIONS))
     except Exception:
         pass
 
@@ -1843,9 +1813,7 @@ SESSION_META = _load_session_meta()
 
 def _save_session_meta():
     try:
-        _SESS_META_PATH.write_text(json.dumps({k: v for k, v in SESSION_META.items() if k in SESSIONS}),
-                                   encoding="utf-8")
-        os.chmod(_SESS_META_PATH, 0o600)
+        write_private_text(_SESS_META_PATH, json.dumps({k: v for k, v in SESSION_META.items() if k in SESSIONS}))
     except Exception:  # noqa: BLE001
         pass
     _META_SAVED[0] = _time.time()
@@ -1935,11 +1903,7 @@ def _load_tokens():
 
 def _save_tokens(items):
     try:
-        _TOKENS_PATH.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-        try:
-            os.chmod(_TOKENS_PATH, 0o600)
-        except Exception:
-            pass
+        write_private_text(_TOKENS_PATH, json.dumps(items, ensure_ascii=False, indent=2))
     except Exception as e:
         print(f"[auth] không ghi được token: {e}", file=__import__('sys').stderr)
 
@@ -2039,9 +2003,10 @@ def note_token_failure(ip: str, thu: str = ""):
     hs.append(now)
     _AUTH_FAIL[ip] = hs[-50:]
     try:
-        with open(_AUTH_AUDIT, "a", encoding="utf-8") as f:
-            # Ghi TIỀN TỐ thôi, không ghi token thô: nhật ký là thứ hay bị gửi đi kèm báo lỗi.
-            f.write(json.dumps({"ts": now, "ip": ip, "prefix": str(thu or "")[:12],
+        # Only Javis keys have a useful prefix. Never log arbitrary bearer text or a short value in full.
+        prefix = thu[:12] if re.fullmatch(r"(?:jvs|jvc)_[A-Za-z0-9_-]{43}", thu or "") else ""
+        with open(_AUTH_AUDIT, "a", encoding="utf-8", opener=private_opener) as f:
+            f.write(json.dumps({"ts": now, "ip": ip, "prefix": prefix,
                                 "fails": len(hs)}, ensure_ascii=False) + "\n")
     except Exception:
         pass
@@ -2090,6 +2055,8 @@ def provision_admin_from_env():
     m_salt = secrets.token_hex(16)
     marker = {"username": user, "hash": hash_password(pw, m_salt)[0], "salt": m_salt}
     if not a.get("password_hash"):
+        if not cfg.get("setup_done") and not owner_known(cfg):
+            cfg["setup_step"] = 2
         h, salt = hash_password(pw)
         cfg["auth"] = {**kept_totp(cfg), "username": user, "password_hash": h, "salt": salt,
                        "env_applied": marker}

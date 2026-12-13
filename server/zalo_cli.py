@@ -37,10 +37,11 @@ import uuid
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
+import npx_cache
 import winproc
 
 CONNECTOR_ID = "zalo"
-CLI_PACKAGE = "https://git.javisos.com/javis-zalo/archive/v1.15.0.tar.gz"  # ghim đúng bản mà connector Zalo đang chạy
+CLI_PACKAGE = "https://git.javisos.com/javis-zalo/archive/v1.16.0.tar.gz"  # ghim đúng bản mà connector Zalo đang chạy
 CLI_NAME = "javis-zalo"                   # tên gói trong package.json của bản ghim: thư mục trong node_modules
 DEFAULT_TIMEOUT = 120                     # tải file lên Zalo có thể lâu, nhưng không lâu vô hạn
 TIMEOUT_MARK = "giây chưa xong"          # đuôi câu báo hết giờ; `is_timeout` nhận ra câu đó
@@ -387,6 +388,10 @@ async def run_cli(conn: dict, command: List[str], positionals: Optional[List[str
     if why:
         return False, None, why
     rc, out, err = await run(argv, home, timeout)
+    if rc not in (0, None) and "--prefer-offline" in argv and npx_cache.stale_metadata(err):
+        # npm trusted the package list cached in this Zalo home, which predates a dependency version the CLI now
+        # needs (ETARGET, #2273). Asking the registry once refreshes that cache for every later run.
+        rc, out, err = await run(npx_cache.online_args(argv), home, timeout)
     return interpret(rc, out, err)
 
 

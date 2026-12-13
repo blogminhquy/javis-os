@@ -58,7 +58,14 @@ _SLUG_CAM = re.compile(r"[/\\\x00-\x1f\x7f]")           # tách đường dẫn 
 # Zalo Bot group ids carry a "zgr-" prefix (e.g. "zgr-72749471121efb40a20f", #875, 0.379.0).
 # Without it here "Allow this group" returned OK while the id was silently dropped.
 # A WeChat follower is an OpenID: "o" then 27 letters, digits, "-" or "_" (e.g. "o6_bmjrPTlm6_2sgVt7hMZOPfL2M").
-_CHAT_ID_RE = re.compile(r"^(-?\d{1,20}|(?:zgr-)?[0-9a-fA-F]{8,40}|[CGDUW][A-Z0-9]{6,20}|o[0-9A-Za-z_-]{20,40})$")
+# A Pancake chat (Store pack javis.pancake-chat, #2256) is "<page id>_<customer id>": a Facebook page is digits
+# ("1234567890_24987361234567890"); other networks put a prefix from Pancake's page id table before the page
+# ("ttm_<page>_<base64 with + / =>" for TikTok). Only those prefixes pass, so a pasted name like "shop_ha_noi" does not,
+# and ".." never does, so an id can never climb out of a folder if one is ever used in a path.
+_PANCAKE_PREFIX = "waba|igo|tlb|ttm|tts|spo|lzd|pzl|web|ggl|th|wa|zl|tl|ln|yt|tt|tk|ml|ab|bk|em"
+_CHAT_ID_RE = re.compile(r"^(-?\d{1,20}|(?:zgr-)?[0-9a-fA-F]{8,40}|[CGDUW][A-Z0-9]{6,20}|o[0-9A-Za-z_-]{20,40}"
+                         r"|\d{5,25}_\d{5,25}"
+                         r"|(?!.*\.\.)(?:" + _PANCAKE_PREFIX + r")_[0-9A-Za-z.-][0-9A-Za-z_.-]{0,79}_[0-9A-Za-z+/=_.-]{6,110})$")
 
 # Kênh nhắn tin của bot. Trường này có từ 0.20.0 nhưng ghim cứng "telegram"; 0.26.5 cho nó
 # thành lựa chọn thật; 0.61.0 đọc từ SỔ ĐĂNG KÝ KÊNH (`channels`) thay vì chép ở đây: kênh nào
@@ -435,10 +442,14 @@ def turn_kind(meta: Optional[dict]) -> str:
     return "private" if ct == "private" else "group" if ct in GROUP_CHAT_TYPES else ""
 
 
+# Longest platform id an exception keeps. 64 was too short for a Pancake TikTok chat (about 80 chars, #2256).
+CHAT_ID_MAX = 200
+
+
 def _clean_ma(v: Any) -> str:
-    """A platform id (chat or channel account): trimmed, no whitespace, at most 64 chars; "" when unusable."""
+    """A platform id (chat or channel account): trimmed, no whitespace, at most CHAT_ID_MAX chars; "" when unusable."""
     s = str(v or "").strip()
-    return s if s and len(s) <= 64 and not any(c.isspace() for c in s) else ""
+    return s if s and len(s) <= CHAT_ID_MAX and not any(c.isspace() for c in s) else ""
 
 
 def parse_ngoai_le(v: Any) -> tuple[Optional[list], str]:

@@ -166,6 +166,10 @@ def _dat_thu_muc_tam():
         goc = tempfile.gettempdir()
         _quet_rac_cu(goc)
         p = tempfile.mkdtemp(prefix=f"{_TAM_TIEN_TO}{os.getpid()}-", dir=goc)
+    if sys.platform == "darwin":
+        # macOS keeps the temp folder behind the system /var -> /private/var link, and the self-improvement
+        # link checks refuse any linked path component, so hand every test the resolved folder instead.
+        p = os.path.realpath(p)
     for k in ("TMP", "TEMP", "TMPDIR", "JAVIS_TEST_TMP"):
         os.environ[k] = p
     tempfile.tempdir = p

@@ -174,6 +174,21 @@ check("CANARY: cài codex KHÔNG còn nuốt lỗi (thiếu codex là build đ�
 check("codex --version vẫn là cổng kiểm sau cài", "codex --version" in df)
 check("ENTRYPOINT chạy qua entrypoint.sh", "/app/docker/entrypoint.sh" in df)
 
+# #2251: máy dựng clone với umask 077 thì COPY giữ quyền chỉ-root, `USER javis` không exec nổi
+# entrypoint.sh và container khởi động lại mãi. Dòng chmod phải nằm SAU `COPY . .`, TRƯỚC
+# compileall (để .pyc cũng đọc được) và trước `USER javis`.
+_dong_df = [l.strip() for l in df.splitlines()]
+def _vi_tri(dk):
+    return next((i for i, l in enumerate(_dong_df) if dk(l)), -1)
+_i_copy = _vi_tri(lambda l: l == "COPY . .")
+_i_chmod = _vi_tri(lambda l: l.startswith("RUN chmod -R a+rX /app"))
+_i_compile = _vi_tri(lambda l: l.startswith("RUN python -m compileall"))
+_i_user = _vi_tri(lambda l: l == "USER javis")
+check("CANARY: Dockerfile mở quyền đọc cho mã nguồn sau COPY (umask 077 không làm chết container)",
+      _i_chmod != -1 and "chmod 755 /app/docker/entrypoint.sh" in _dong_df[_i_chmod])
+check("dòng chmod nằm sau COPY . ., trước compileall và trước USER javis",
+      -1 < _i_copy < _i_chmod < _i_compile < _i_user)
+
 # Danh sách thư mục nằm trong MỘT dòng `for` của entrypoint. Canh thẳng vào đó: thêm một
 # engine CLI mới mà quên dòng này là người dùng bị đăng xuất mỗi lần cập nhật, im lặng, và
 # triệu chứng trông giống hệt lỗi đăng nhập nên đi lần nhầm hướng (đã xảy ra hai lần).

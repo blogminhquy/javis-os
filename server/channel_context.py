@@ -187,6 +187,8 @@ def build_channel_block(source: str, meta: dict = None, telegram_running: bool =
             "- Still lay it out for easy reading within that: 3 or more items get `- ` bullets, bold the "
             "numbers and the conclusion, break long passages into lines. The gateway turns a `###` heading "
             "into one bold line, so headings are allowed, but a short message needs none.",
+            "- A JAVIS_ASK block or a `<!-- JAVIS_CARD: {\"type\":\"buttons\",\"buttons\":[{\"label\",\"reply\"}]} -->` "
+            "block (at most 4) at the end shows here as tap buttons; a tap sends that `reply` as the user's message.",
             "",
             "## Sending files to the user via Telegram (2 ways)",
             "1. AUTOMATIC (preferred - always reaches the RIGHT person asking): a file you create with the "
@@ -755,6 +757,49 @@ def _ask_to_text(payload: str) -> str:
     for i, x in enumerate(opts[:_MAX_ASK_OPTS], 1):
         lines.append(f"{i}. {str(x['label']).strip()}")
     return "\n".join(lines)
+
+
+def reply_buttons(text: str) -> list:
+    """Buttons of the LAST JAVIS_ASK block or JAVIS_CARD buttons block in `text`, as [{"label", "reply"}] (#2184).
+
+    The owner's Telegram bot draws them as tap buttons; [] when there is none. Same choice of buttons as the numbered
+    list `strip_control_blocks` writes (labels not empty, at most 4), so `drop_button_list` finds that list again.
+    A CARD button sends its `reply`, else its label. An ASK option sends "<question>: <label>" (marked `ask`): a tap
+    may come long after the message (a reminder, a background report, other messages in between), and a bare "Yes"
+    then answers nothing. The dashboard still sends the label alone, where the question is always the message above."""
+    found = []
+    for m in _CTRL_RE.finditer(text or ""):
+        try:
+            o = json.loads(m.group(2))
+        except Exception:
+            continue
+        if not isinstance(o, dict):
+            continue
+        q = str(o.get("question") or "").strip()
+        if m.group(1) == "ASK" and q:
+            btns = [{"label": str(x["label"]).strip(), "reply": f"{q}: {str(x['label']).strip()}", "ask": True}
+                    for x in (o.get("options") or []) if isinstance(x, dict) and str(x.get("label") or "").strip()]
+        elif m.group(1) == "CARD" and o.get("type") == "buttons":
+            btns = [{"label": str(x["label"]).strip(), "reply": str(x.get("reply") or "").strip() or str(x["label"]).strip()}
+                    for x in (o.get("buttons") or []) if isinstance(x, dict) and str(x.get("label") or "").strip()]
+        else:
+            continue
+        if btns[:_MAX_ASK_OPTS]:
+            found = btns[:_MAX_ASK_OPTS]
+    return found
+
+
+def drop_button_list(text: str, buttons: list) -> str:
+    """`text` without the numbered list written for `buttons` (its last copy): the buttons stand in for it (#2184)."""
+    if not buttons:
+        return text or ""
+    lst = "\n".join(f"{i}. {b['label']}" for i, b in enumerate(buttons, 1))
+    hits = list(re.finditer(r"(?m)^" + re.escape(lst) + r"$", text or ""))
+    if not hits:
+        return text or ""
+    m = hits[-1]
+    head, tail = text[:m.start()].rstrip(), text[m.end():].strip()
+    return "\n\n".join(x for x in (head, tail) if x)
 
 
 SILENT_MARK = "[SILENT]"

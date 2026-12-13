@@ -124,6 +124,8 @@ def main(argv=None) -> int:
         "Done, the old password is gone. Every signed-in device is signed out.")
     say("Mở lại Javis rồi đặt mật khẩu mới trong vòng 24 giờ.",
         "Open Javis again and set a new password within 24 hours.")
+    say("Nếu thiết lập từ xa, chạy python server/admin_setup.py trên máy chủ để lấy mã dùng một lần.",
+        "For remote setup, run python server/admin_setup.py on the server for a one-time code.")
     return 0
 
 

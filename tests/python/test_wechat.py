@@ -405,6 +405,44 @@ check("the JSON goes out as raw UTF-8, never as \\u escapes",
 check("the learned Original ID is written to the account store",
       wc.split_credentials(channel_accounts.get_token(aid))["original_id"] == GH, channel_accounts.get_token(aid))
 
+# A tap on a "click" menu button starts a turn like a typed message (#2181); other events do not.
+def event_xml(event, key="", ts=1700000005):
+    return (f"<xml><ToUserName><![CDATA[{GH}]]></ToUserName><FromUserName><![CDATA[{OPENID}]]></FromUserName>"
+            f"<CreateTime>{ts}</CreateTime><MsgType><![CDATA[event]]></MsgType>"
+            f"<Event><![CDATA[{event}]]></Event><EventKey><![CDATA[{key}]]></EventKey></xml>")
+
+
+async def _menu_taps():
+    asked = []
+    state["sent"].clear()
+
+    async def answer(text, meta, progress):
+        asked.append(text)
+        return {"text": "Dạ bảng giá ạ"}
+
+    bot = wc.WeChatBot(f"{APP_ID} {APP_SECRET}", "", answer, giau_trang_thai=True, account_id=aid)
+    _reset(bot)
+    for xml in (event_xml("CLICK", "NY_PRICE"), event_xml("CLICK", "NY_PRICE"),   # WeChat's retry
+                event_xml("CLICK", "NY_ADDRESS"),                                 # another button, same second
+                event_xml("VIEW", "https://shop.example/menu"), event_xml("subscribe"), event_xml("CLICK", "")):
+        await wc.handle_webhook(*plain_request(xml), TOKEN)
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+        if len(state["sent"]) >= 2:
+            break
+    for t in list(bot._current.values()):
+        await t
+    if bot._client:
+        await bot._client.aclose()
+    _reset()
+    return asked
+
+asked = run(_menu_taps())
+check("a menu click starts one turn per button, naming its key; retries, link menus, follows and empty keys start none",
+      sorted(asked) == ["[The user tapped the WeChat menu button: NY_ADDRESS]",
+                        "[The user tapped the WeChat menu button: NY_PRICE]"]
+      and len(state["sent"]) == 2 and state["sent"][0]["touser"] == OPENID, (asked, state["sent"]))
+
 # A token WeChat suddenly calls invalid is fetched again once and the send repeated.
 state["bad"].add(state["access"])
 n0, f0 = state["n"], state["forced"]

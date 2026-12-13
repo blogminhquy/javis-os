@@ -20,14 +20,18 @@ Nothing here prints or returns a token. Results carry ids, names, scopes and dat
 """
 from __future__ import annotations
 
+import asyncio
+import sys
 import time
+from datetime import datetime
 from typing import Optional
 
 import httpx
 
 import localefmt
-from messenger_bot import (ECHO_FIELD, FEED_FIELD, REFERRAL_FIELD, GRAPH, IG_OBJECT, IG_WEBHOOK_FIELDS, SUBSCRIBED_FIELDS, _explain_error,
-                           appsecret_proof, subscribe_page, whoami)
+from messenger_bot import (CHANNEL, ECHO_FIELD, FEED_FIELD, META_CLOCK, REFERRAL_FIELD, GRAPH, IG_OBJECT,
+                           IG_WEBHOOK_FIELDS, STANDBY_FIELD, SUBSCRIBED_FIELDS, _explain_error, appsecret_proof,
+                           registered, subscribe_page, whoami)
 
 WEBHOOK_PATH = "/messenger/webhook"
 # What the bot needs at run time. `pages_show_list` is only needed while deriving the Page token,
@@ -42,6 +46,13 @@ POST_SCOPES = ("pages_manage_posts",)
 IG_SCOPES = ("instagram_basic", "instagram_manage_messages", "instagram_manage_comments")
 # Post and Page insights (reach, saves, clicks; issue 1439), asked on every login since 29/11/2026.
 INSIGHTS_SCOPES = ("read_insights",)
+# Do customers' messages reach Javis (issue #2172): the Page's own inbox, read back and compared with Javis's.
+INBOUND_WINDOW_S = 24 * 3600
+INBOUND_GRACE_S = 600         # a message this fresh may still sit in a bot's quiet wait or turn queue
+INBOUND_SKEW_S = 60           # clock difference between Meta and this server
+INBOUND_CONVERSATIONS = 25
+INBOUND_MESSAGES = 10
+INBOUND_FIELDS = f"updated_time,messages.limit({INBOUND_MESSAGES}){{id,created_time,from,message}}"
 
 
 def _app_token(app_id: str, app_secret: str) -> str:
@@ -56,6 +67,7 @@ def _err(d: dict, fallback: str = "") -> str:
 async def _get(client, path: str, params: dict) -> dict:
     try:
         r = await client.get(f"{GRAPH}/{path}", params=params)
+        META_CLOCK.note(r)
         return r.json() or {}
     except Exception as e:
         return {"error": {"message": f"{type(e).__name__}: {e}"}}
@@ -156,23 +168,21 @@ async def set_app_webhook(client, app_id: str, app_secret: str, callback_url: st
     """Register (or overwrite) the app's `page` webhook with the fields the bot needs. Meta calls
     `callback_url` with the verify token while this request is open, so Javis must be reachable
     at that address for it to succeed."""
+    base = SUBSCRIBED_FIELDS + "," + ECHO_FIELD + "," + REFERRAL_FIELD
     params = {"object": "page", "callback_url": callback_url,
-              "fields": SUBSCRIBED_FIELDS + "," + ECHO_FIELD + "," + REFERRAL_FIELD + "," + FEED_FIELD,
+              "fields": base + "," + STANDBY_FIELD + "," + FEED_FIELD,
               "include_values": "true", "verify_token": verify_token,
               "access_token": _app_token(app_id, app_secret)}
     d = await _post(client, f"{app_id}/subscriptions", params)
     if not d.get("error") and d.get("success"):
         return {"ok": True, "feed": True}
-    # `feed` (comments) and `messaging_referrals` (ad clicks) are optional: never lose the message webhook over them.
-    d = await _post(client, f"{app_id}/subscriptions",
-                    {**params, "fields": SUBSCRIBED_FIELDS + "," + ECHO_FIELD + "," + REFERRAL_FIELD})
-    if d.get("error") or not d.get("success"):
-        d = await _post(client, f"{app_id}/subscriptions", {**params, "fields": SUBSCRIBED_FIELDS + "," + ECHO_FIELD})
-    if d.get("error") or not d.get("success"):
-        d = await _post(client, f"{app_id}/subscriptions", {**params, "fields": SUBSCRIBED_FIELDS})
-    if d.get("error") or not d.get("success"):
-        return {"ok": False, "error": _err(d, "webhook setup failed")}
-    return {"ok": True, "feed": False}
+    # `feed` (comments), `standby` (chats another app holds) and `messaging_referrals` (ad clicks) are optional: never
+    # lose the message webhook over them.
+    for fields in (base + "," + STANDBY_FIELD, base, SUBSCRIBED_FIELDS + "," + ECHO_FIELD, SUBSCRIBED_FIELDS):
+        d = await _post(client, f"{app_id}/subscriptions", {**params, "fields": fields})
+        if not d.get("error") and d.get("success"):
+            return {"ok": True, "feed": False}
+    return {"ok": False, "error": _err(d, "webhook setup failed")}
 
 
 async def page_subscription(client, page_id: str, page_token: str, app_id: str) -> dict:
@@ -296,6 +306,147 @@ def insights_item(scopes) -> dict:
                   "đăng nhập Facebook lại ở thẻ Kết nối Meta.",
                   "Add the read_insights permission to the Meta app (Use cases, Manage everything on your Page, "
                   "Customize), then log in with Facebook again on the Meta card."))
+
+
+def _graph_time(v) -> float:
+    """Graph's "2026-12-09T03:21:11+0000" as epoch seconds, 0 when unreadable."""
+    try:
+        return datetime.strptime(str(v or ""), "%Y-%m-%dT%H:%M:%S%z").timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _clock(ts) -> str:
+    try:
+        return time.strftime("%H:%M %d/%m", time.localtime(float(ts)))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
+async def page_customer_messages(client, page_id: str, page_token: str, app_secret: str = "",
+                                 since: float = 0.0) -> dict:
+    """The customers' messages since `since` in the Page's own Messenger inbox (Conversations API, the Page's latest
+    chats): {"ok", "messages": [{"id", "psid", "name", "text", "at"}]} or {"ok": False, "error"}."""
+    params = {"platform": "messenger", "fields": INBOUND_FIELDS, "limit": INBOUND_CONVERSATIONS,
+              "access_token": page_token}
+    if app_secret:
+        params["appsecret_proof"] = appsecret_proof(page_token, app_secret)
+    d = await _get(client, f"{page_id}/conversations", params)
+    if d.get("error"):
+        return {"ok": False, "error": _err(d, "conversations read failed")}
+    out = []
+    for conv in d.get("data") or []:
+        if not isinstance(conv, dict) or 0 < _graph_time(conv.get("updated_time")) < since:
+            continue
+        for m in (conv.get("messages") or {}).get("data") or []:
+            frm = (m or {}).get("from") or {}
+            who, at = str(frm.get("id") or ""), _graph_time(m.get("created_time"))
+            if who and who != str(page_id) and m.get("id") and at >= since:
+                out.append({"id": str(m["id"]), "psid": who, "name": str(frm.get("name") or ""),
+                            "text": str(m.get("message") or ""), "at": at})
+    return {"ok": True, "messages": out}
+
+
+def missed_messages(account_id: str, page_msgs, received=(), now: Optional[float] = None) -> list:
+    """Of the Page's customer messages, those that never reached Javis, oldest first: not seen by the running bot,
+    not in the inbox by id, and newer than all the inbox holds from that person (a bot's quiet wait files several
+    messages as one, under the last one's id). Messages younger than INBOUND_GRACE_S may still be on their way."""
+    import conversations
+    now = time.time() if now is None else float(now)
+    by_chat: dict = {}
+    for m in page_msgs or []:
+        if m["at"] <= now - INBOUND_GRACE_S and m["id"] not in received:
+            by_chat.setdefault(m["psid"], []).append(m)
+    out = []
+    for psid, msgs in by_chat.items():
+        known = conversations.known_message_ids(CHANNEL, account_id, psid, [m["id"] for m in msgs]) or set()
+        mark = conversations.inbound_mark_at(CHANNEL, account_id, psid)
+        out += [m for m in msgs if m["id"] not in known and (mark is None or mark < m["at"] - INBOUND_SKEW_S)]
+    return sorted(out, key=lambda m: m["at"])
+
+
+def catch_up(account_id: str, missed) -> int:
+    """File missed customer messages in the inbox at the time they were written, unread, with no bot turn: an answer
+    hours late, to a chat staff may have handled, is worse than none. The owner answers them from the inbox. Returns
+    how many were written."""
+    import conversations
+    n = 0
+    for m in missed or []:
+        text = m.get("text") or localefmt.chu("[Tin có ảnh hoặc tệp, xem trên Trang Facebook]",
+                                              "[A message with a photo or file, see it on the Facebook Page]")
+        r = conversations.ghi_su_kien({
+            "channel": CHANNEL, "account_id": account_id, "external_chat_id": m["psid"], "chat_type": "private",
+            "sender_type": "customer", "sender_id": m["psid"], "sender_name": m.get("name", ""),
+            "message_type": conversations.loai_tin_tu_chu(text), "text": text, "external_message_id": m["id"],
+            "created_at": m["at"], "metadata": {"caught_up": True}}, late=True)
+        if r.get("ok") and not r.get("trung"):
+            n += 1
+    return n
+
+
+CAUSES_FIX = (
+    "Kiểm tra: app Meta đã có quyền nâng cao (Advanced Access) cho pages_messaging chưa; có app khác hoặc Hộp thư Trang "
+    "đang giữ quyền trả lời không (Meta Business Suite, Cài đặt, Tin nhắn nâng cao); Javis có bị tắt hay mất mạng lúc "
+    "khách nhắn không.",
+    "Check: does the Meta app have Advanced Access for pages_messaging; does another app or the Page inbox control the "
+    "chats (Meta Business Suite, Settings, Advanced messaging); was Javis off or offline when the customers wrote.")
+CLOCK_FIX = ("Bật tự đồng bộ giờ (NTP) trên máy chủ chạy Javis, ví dụ trên Linux: sudo timedatectl set-ntp true.",
+             "Turn on automatic time sync (NTP) on the server running Javis, for example on Linux: "
+             "sudo timedatectl set-ntp true.")
+MISSED_FIX = ("Bấm Sửa tự động để đưa các tin này vào Hộp thư (bot không tự trả lời tin cũ). " + CAUSES_FIX[0],
+              "Click Repair to bring these messages into the inbox (the bot does not answer old messages). "
+              + CAUSES_FIX[1])
+
+
+async def inbound_check(client, account_id: str, page_id: str, page_token: str, app_secret: str = "",
+                        repair: bool = False, now: Optional[float] = None) -> dict:
+    """The checklist row that tests real delivery (issue #2172), not just the settings: the customers' messages of
+    the last 24 hours in the Page's own inbox, compared with what Javis received. `repair` files the missed ones in
+    the inbox (`catch_up`). Returns {"item", "missed", "caught_up"}. Never raises."""
+    import channel_accounts
+    import conversations
+    label = ("Tin khách vào tới Javis", "Customer messages reach Javis")
+    try:
+        now = time.time() if now is None else float(now)
+        since = max(now - INBOUND_WINDOW_S, float((channel_accounts.get_account(account_id) or {}).get("created_at") or 0))
+        bot = registered().get(str(page_id))
+        page = await page_customer_messages(client, page_id, page_token, app_secret, since)
+        if not page.get("ok"):
+            return {"item": _item("inbound", None, label, page.get("error", ""), (
+                "Javis chưa đọc được hộp thư của Trang để đối chiếu. Đăng nhập Facebook lại ở thẻ Kết nối Meta và cấp "
+                "đủ quyền.", "Javis could not read the Page's inbox to compare. Log in with Facebook again on the "
+                "Meta card and grant every permission.")), "missed": [], "caught_up": 0}
+        missed = await asyncio.to_thread(missed_messages, account_id, page["messages"],
+                                         set(getattr(bot, "_seen", None) or ()), now)
+        last = await asyncio.to_thread(conversations.last_customer_message_on_account, CHANNEL, account_id)
+        caught = await asyncio.to_thread(catch_up, account_id, missed) if repair and missed else 0
+        tail = [localefmt.chu(f"Tin khách gần nhất Javis nhận: {_clock(last)}",
+                              f"Latest customer message Javis got: {_clock(last)}") if last else
+                localefmt.chu("Javis chưa nhận tin khách nào", "Javis has no customer message yet")]
+        if bot is None:
+            tail.append(localefmt.chu("Chưa có bot nào đang nghe Trang này", "No bot is listening to this Page"))
+        clock = META_CLOCK.warning()    # read just now from the Page inbox answer's `Date`
+        if clock:
+            tail.append(clock.rstrip("."))
+        if caught:
+            head = localefmt.chu(f"Đã đưa {caught} tin khách bị lỡ vào Hộp thư, bot không tự trả lời các tin này",
+                                 f"Brought {caught} missed customer messages into the inbox, the bot does not answer them")
+            return {"item": _item("inbound", None, label, ". ".join([head] + tail), CAUSES_FIX),
+                    "missed": missed, "caught_up": caught}
+        if missed:
+            n, m = len(missed), missed[-1]
+            head = localefmt.chu(
+                f"{n} tin khách trong 24 giờ qua có trên Trang mà Javis chưa nhận (gần nhất {_clock(m['at'])}"
+                + (f", của {m['name']}" if m.get("name") else "") + ")",
+                f"{n} customer messages of the last 24 hours are on the Page but never reached Javis (latest "
+                f"{_clock(m['at'])}" + (f", from {m['name']}" if m.get("name") else "") + ")")
+            return {"item": _item("inbound", False, label, ". ".join([head] + tail), MISSED_FIX, auto=True),
+                    "missed": missed, "caught_up": 0}
+        return {"item": _item("inbound", None if clock else True, label, ". ".join(tail), CLOCK_FIX if clock else
+                              ("", "")), "missed": [], "caught_up": 0}
+    except Exception as e:  # noqa: BLE001 - a check row never breaks the checklist
+        print(f"[messenger inbound check] {type(e).__name__}: {e}", file=sys.stderr)
+        return {"item": _item("inbound", None, label, type(e).__name__), "missed": [], "caught_up": 0}
 
 
 async def run_checks(client, page_id: str, page_token: str, app_secret: str, app_id: str = "",

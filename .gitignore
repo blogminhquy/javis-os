@@ -27,7 +27,15 @@ server/session_brain.db*
 server/metrics_cache.json
 server/stt_models.json
 server/stt_gate/
+server/.admin_setup.sqlite3*
+server/user_profile.md
+server/user_profile.md.tmp
+server/.user_profile.md.*.tmp
 server/settings.json
+server/settings.json.bak*
+server/settings.json.bad-*
+server/.settings.json.*.tmp
+server/..auth_stamp.json.*.tmp
 server/plugins.json
 server/plugins/
 server/plugin-data/
@@ -59,6 +67,11 @@ server/connector-home/
 server/connector-files/
 server/connector-cred/
 server/purge-trash/
+# Sign-in folders of extra plan accounts (plan_accounts.py): Codex auth.json, Grok and Claude logins, and the Google
+# token file of an extra Antigravity account. install.sh points JAVIS_STATE_DIR at server/, so they sit in the checkout.
+server/accounts/
+# Plan accounts their provider locked (plan_ban.py): runtime state of this machine.
+server/plan_bans.json*
 # Công cụ Javis tự cài ngầm lúc chạy (bản ghim của CLI Zalo javis-zalo, chạy thẳng bằng Node). Sinh ra lúc chạy, có node_modules nặng.
 server/tools/
 # cloudflared that Remote access downloads on first use (remote_tunnel.py, 0.242.0): a 40 MB binary per machine.
@@ -127,6 +140,7 @@ server/turn_ledger.sqlite3*
 server/resonance.sqlite3*
 server/team.sqlite3*
 server/tg_brain.json
+server/telegram_reply_buttons.json*
 server/update_state.json
 server/logs/
 server/brain-trash/
@@ -205,7 +219,6 @@ server/stop-last.log
 # Playwright MCP ghi snapshot/console vào cwd khi kiểm tra dashboard
 .playwright-mcp/
 server/.mcp_agy_*.json
-server/settings.json.bak*
 # File ngữ cảnh Antigravity CLI sinh ra mỗi lượt chạy (rác của máy đang chạy, không phải mã)
 server/.javis-agy/
 # Bộ phán xử hội thoại nhóm (0.65.0): kho quyết định + ca đã học chứa CHỮ CHAT CỦA KHÁCH, không bao giờ lên git.
@@ -222,6 +235,8 @@ server/loop_restarts.json
 # 0.402.0 / 0.403.0: Javis Core's notice rules and the engine-down notice state (STATE_DIR defaults to server/).
 server/notify_policy.json
 server/engine_down_notified.json
+# Push notice learning, daily budget and digest queue (push_policy.py): runtime state, tracked by mistake until #2090.
+server/push_policy.json
 server/client_errors.json
 server/client_errors.tmp
 

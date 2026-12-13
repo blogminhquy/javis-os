@@ -91,6 +91,15 @@ with tempfile.TemporaryDirectory() as td:
         check("SOI KHÔNG đặt gì vào kho", not any(packs.PACKS_DIR.iterdir()))
         check("và catalog chưa đổi", len(mcp_catalog.load()) == so_goc)
 
+        # Windows 260-character path limit: the staging wrapper is a 16-character sha prefix, not
+        # the full 64, and a short or partial staging_id is refused rather than matched by prefix.
+        boc = pack_install.staging_dir(pack_install.STAGING, r["sha256"])
+        check("staging dùng tên thư mục ngắn 16 ký tự",
+              boc.is_dir() and boc.name == r["sha256"][:16]
+              and not (pack_install.STAGING / r["sha256"]).exists())
+        ngan = pack_install.cai(r["sha256"][:16], r["sha256"][:16])
+        check("staging_id không phải sha đầy đủ thì bị từ chối", not ngan["ok"])
+
         xau = pack_install.cai(r["staging_id"], "0" * 64)
         check("cài với dấu vân tay SAI thì bị từ chối", not xau["ok"] and "đã đổi" in xau["error"])
         check("và vẫn chưa đặt gì vào kho", not any(packs.PACKS_DIR.iterdir()))
@@ -104,7 +113,7 @@ with tempfile.TemporaryDirectory() as td:
         check("sổ ghi dấu vân tay đã cài", hang["sha256"] == r["sha256"])
         check("gói không có mã thì chữ ký mã rỗng", hang["code_digest"] == "")
         check("staging được dọn sau khi cài",
-              not (pack_install.STAGING / r["sha256"]).exists())
+              not pack_install.staging_dir(pack_install.STAGING, r["sha256"]).exists())
 
         # Tắt rồi bật.
         pack_install.dat_bat_tat("acme.thu", False)
@@ -219,9 +228,9 @@ with tempfile.TemporaryDirectory() as td:
         # ─────────────── 5. Dọn staging ───────────────
         r = pack_install.soi(zip_goi(), "bo-do.zip")
         check("soi mà không cài thì còn lại trong staging",
-              (pack_install.STAGING / r["sha256"]).is_dir())
+              pack_install.staging_dir(pack_install.STAGING, r["sha256"]).is_dir())
         check("dọn staging quá hạn", pack_install.don_staging(ttl=0) >= 1)
-        check("và thư mục đó biến mất", not (pack_install.STAGING / r["sha256"]).exists())
+        check("và thư mục đó biến mất", not pack_install.staging_dir(pack_install.STAGING, r["sha256"]).exists())
     finally:
         packs.PACKS_DIR, packs.LEDGER, pack_install.STAGING = goc[0], goc[1], goc[2]
         pack_install.LEDGER = goc[1]

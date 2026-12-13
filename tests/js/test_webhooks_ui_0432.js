@@ -67,7 +67,7 @@ check("leaving the page closes the popup", js.includes("function unmount()") && 
 
 // The page draws no title of its own: the page header already says Webhook.
 check("no in-page title", !js.includes('"wh.head"') && !("wh.head" in vi) && !("wh.head" in en));
-check("the stylesheet loads with the page", html.includes('"/static/webhooks.css?v=') && html.includes('"/static/webhooks.js?v=8"'));
+check("the stylesheet loads with the page", html.includes('"/static/webhooks.css?v=') && html.includes('"/static/webhooks.js?v=9"'));
 check("nothing in the stylesheet is under 16px", !/font-size:\s*1[0-5](\.\d+)?px/.test(css));
 const used = new Set((js.match(/"wh\.[a-z0-9_]+"/g) || []).map((k) => k.slice(1, -1)));
 const missing = [...used].filter((k) => !(k in vi) || !(k in en));

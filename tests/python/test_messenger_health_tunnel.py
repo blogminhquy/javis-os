@@ -90,12 +90,16 @@ class TunnelHealthTests(unittest.TestCase):
         async def repair_fn(client,page,token,app,secret,url,verify):
             repairs.append(url)
             return {'errors':[]}
+        async def inbound_check(client,account,page,token,secret,repair=False):
+            self.inbound_calls.append((account,repair))
+            return {'item':{'label':'Inbound','ok':True,'detail':'','fix':''},'missed':[],'caught_up':0}
+        self.inbound_calls=[]
         fakes={
             'channel_accounts':types.SimpleNamespace(list_accounts=lambda **k:accounts,get_token=lambda x:x,update_account=save),
             'chatbot_store':types.SimpleNamespace(bots_using_account=lambda x:[]),
             'config':types.SimpleNamespace(read_settings=lambda:{'messenger':{'verify_token':'PRIVATE_SENTINEL'}}),
             'messenger_bot':types.SimpleNamespace(split_credentials=lambda x:{'page_id':x,'access_token':'PRIVATE_SENTINEL','app_secret':'PRIVATE_SENTINEL'},registered=lambda:{}),
-            'messenger_setup':types.SimpleNamespace(run_checks=run_checks,repair=repair_fn),
+            'messenger_setup':types.SimpleNamespace(run_checks=run_checks,repair=repair_fn,inbound_check=inbound_check),
         }
         client=self.client(status)
         with patch.dict(sys.modules,fakes),patch.object(httpx,'AsyncClient',lambda **k:client):
@@ -103,6 +107,8 @@ class TunnelHealthTests(unittest.TestCase):
         self.assertNotIn('PRIVATE_SENTINEL',json.dumps(result))
         self.assertEqual(checks,[NEW,NEW])
         self.assertEqual(len(client.calls),1,'Shared app callback should be probed once per check')
+        # Issue #2172: every Page also gets the real-delivery row; only Repair files what was missed.
+        self.assertEqual(self.inbound_calls,[('a',repair),('b',repair)])
         return result,writes,repairs
 
     def test_readonly_check_detects_stale_callback_without_mutation(self):

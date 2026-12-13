@@ -220,6 +220,7 @@ Vài điều cần nhớ khi viết:
 - `description` là thứ engine đọc để quyết định **khi nào** gọi tool, nên viết rõ tình huống và tham số. Mô tả mờ thì tool nằm im không ai gọi.
 - Handler có thể là hàm thường hoặc `async`. Trả về chuỗi là gọn nhất; trả về dict thì Javis tự chuyển thành JSON.
 - `ctx` có sẵn `ctx.slug`, `ctx.vault_root` (brain đang làm việc) và `ctx.data_dir` (thư mục riêng để plugin lưu state, **không** nằm trong brain nên không làm bẩn ghi chú của bạn).
+- Gọi một tool khác của Javis (công cụ của Javis, của kết nối, của plugin khác) bằng `await ctx.call_tool("inbox_reply", {"conversation_id": 1, "text": "..."})`, trong handler `async`; handler sự kiện webhook viết hàm thường thì dùng `ctx.call_tool_sync(...)`. Lời gọi đi qua đúng cổng quyền như khi AI gọi, ở mức của lượt đang chạy nhưng không cao hơn `min_mode` của tool hay handler đang chạy: tool khai `readonly` thì không gửi tin được qua tool khác. Tên tool lạ bị từ chối; kết quả là chuỗi, lỗi bắt đầu bằng `ERROR:`.
 - Muốn tool tự từ chối khi chưa đủ điều kiện (chưa đăng nhập, thiếu khoá), truyền thêm `check_fn=` là một hàm trả về `None` khi sẵn sàng hoặc một câu tiếng Việt giải thích khi chưa.
 - Một plugin lỗi **không làm sập** Javis: mọi bước nạp, mọi lần gọi tool và hook đều được bọc lại, lỗi chỉ hiện trên thẻ plugin đó.
 

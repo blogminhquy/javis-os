@@ -188,6 +188,15 @@ check("anh noi bo: bam la XEM phong to, khong tai ve",
   has(h, 'class="jv-img-link"') && !has(h, "dl=1") && !has(h, 'class="jv-fdownload"'));
 h = mdToHtml("[video](attachments/demo.mp4)");
 check("video noi bo: bam la tai ve", has(h, 'class="jv-fdownload"') && has(h, "download"));
+// #2241: a video in the brain also plays in place, its download link kept; only metadata loads before Play.
+check("brain video: an inline player", has(h, '<video class="jv-video" controls playsinline preload="metadata" src="') &&
+  /<video [^>]*src="[^"]*demo\.mp4[^"]*"/.test(h) && !/<video [^>]*src="[^"]*dl=1/.test(h));
+["webm", "mov", "m4v", "MP4"].forEach(function (ext) {
+  check("brain video ." + ext + ": a player", has(mdToHtml("[v](clips/a." + ext + ")"), "<video "));
+});
+check("brain audio: still an audio player, no video", has(mdToHtml("[nghe](notes/a.mp3)"), "<audio ") && !has(mdToHtml("[nghe](notes/a.mp3)"), "<video"));
+check("web video URL: a link only, no player", !has(mdToHtml("[v](https://example.com/a.mp4)"), "<video"));
+check("other download file: no player", !has(mdToHtml("[v](clips/a.mkv)"), "<video") && !has(mdToHtml("[d](docs/a.pdf)"), "<video"));
 h = mdToHtml("[note](notes/ke-hoach.md)");
 check("note md: van mo editor noi bo", has(h, 'class="jv-floc"') && !has(h, "jv-fdownload"));
 h = mdToHtml("[website](https://example.com/demo.html)");

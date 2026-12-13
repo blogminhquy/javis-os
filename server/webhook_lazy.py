@@ -36,6 +36,8 @@ ROUTES = (
     ("/webhooks/events/approve", "POST", "webhooks_event_approve"),
     ("/webhooks/secrets/rotate", "POST", "webhooks_secrets_rotate"),
     ("/webhooks/events/resolve", "POST", "webhooks_event_resolve"),
+    ("/webhooks/tools", "GET", "webhooks_tools"),
+    ("/webhooks/tool_try", "POST", "webhooks_tool_try"),
 )
 
 

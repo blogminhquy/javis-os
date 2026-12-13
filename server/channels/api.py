@@ -84,7 +84,7 @@ TEXT_MAX = 4_000
 CONTEXT_MAX = 8_000
 BODY_MAX = 64_000
 TURN_TIMEOUT_S = 90
-CONVERSATION_ID_MAX = 60       # "api:" + this stays within the 64 characters a chat id may have (chatbot_store._clean_ma)
+CONVERSATION_ID_MAX = 60       # "api:" + this stays within the chat id length chatbot_store._clean_ma keeps
 SCOPES_MAX = 20
 DEDUPE_MAX = 5_000
 DEDUPE_TTL_S = 24 * 3600
@@ -441,7 +441,7 @@ def gate(auth_header: str, client_ip: str, headers: Optional[dict]) -> tuple:
     account = account_for_key(raw) if raw else None
     if not account:
         if raw:
-            cfgmod.note_token_failure(client_ip, raw[:12])
+            cfgmod.note_token_failure(client_ip, raw)
         return None, _err(401, "unauthorized", "Khoá sai hoặc đã được xoay.", "Wrong or rotated key.")
     return account, None
 

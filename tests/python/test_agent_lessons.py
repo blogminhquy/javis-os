@@ -125,7 +125,18 @@ mem = ("# Ghi chú của chủ\n- Khách quen tên Ba.\n\n## Luật chủ dặn\
        "## Bài học (tự học)\n- Bài học cũ một.\n- Bài học cũ hai.\n")
 check("bài học cũ trong MEMORY.md đọc được (chỉ mục tự học, không luật chủ)",
       AL.legacy_lessons(mem) == ["Bài học cũ một.", "Bài học cũ hai."])
-check("tách JAVIS_LESSON khỏi văn bản", AL.split_lessons("Xong.\nJAVIS_LESSON: A\nJAVIS_LESSON: B\n") == (["A", "B"], "Xong."))
+check("tách JAVIS_LESSON khỏi văn bản",
+      AL.split_lessons("Xong.\nJAVIS_LESSON: when: gọi API kho | do: đọc mã lỗi trước | evidence: tool trả lỗi 404\n"
+                       "JAVIS_LESSON: B\n")
+      == (["when: gọi API kho | do: đọc mã lỗi trước | evidence: tool trả lỗi 404"], "Xong."))
+# Same situation and action with new evidence: one lesson in the store, the new run only adds its source.
+d1 = AL.add(st, agent_key=K, scope="team:D", kind="method", source="self", source_refs=["turn:1"],
+            text="when: chủ hỏi doanh thu | do: lấy số từ POS | evidence: chủ sửa số tự đoán", at=T0)
+d2 = AL.add(st, agent_key=K, scope="team:D", kind="method", source="self", source_refs=["turn:2"],
+            text="when: Chủ hỏi doanh thu. | do: lấy số từ POS | evidence: POS trả số khác bản nháp", at=T0)
+check("store: the same lesson with new evidence is a duplicate, its new source is kept",
+      d1 == d2 and len(AL.lessons(st, K, scope="team:D")) == 1
+      and set(AL.get(st, d1)["source_refs"]) == {"turn:1", "turn:2"})
 
 # ═════ góp ý của đồng đội: giao một lần, bằng chứng không bao giờ hiện ═════
 f1 = AL.record_peer_feedback(st, team_id="A", receiver_key=K, author_key=K2, author_role="teammate", message_id=5,
@@ -163,12 +174,14 @@ memf = Path(brain, "memory", "agents", "viet", "MEMORY.md")
 memf.parent.mkdir(parents=True)
 memf.write_text("## Bài học (tự học)\n- Bài học cũ trộn nhóm.\n", encoding="utf-8")
 out = main._ket_luot_agent(brain, "viet", "Viết giúp anh đoạn mở bài",
-                           "Đây là đoạn mở.\nJAVIS_LESSON: Chủ thích mở bài bằng câu hỏi.\n", conv_sid="")
+                           "Đây là đoạn mở.\nJAVIS_LESSON: when: viết đoạn mở bài | do: mở bằng một câu hỏi | "
+                           "evidence: chủ chọn bản mở bằng câu hỏi\nJAVIS_LESSON: Chủ thích câu ngắn.\n", conv_sid="")
+DM_LESSON = "when: viết đoạn mở bài | do: mở bằng một câu hỏi | evidence: chủ chọn bản mở bằng câu hỏi"
 gs = main._resonance_store()
 key = main._dm_agent_key(brain, "viet")
 check("chat riêng: output đã bóc JAVIS_LESSON", "JAVIS_LESSON" not in out and "Đây là đoạn mở." in out)
 check("chat riêng: JAVIS_LESSON vào agent_lessons phạm vi dm:<agent_key> (đổi so với MEMORY.md)",
-      [r["text"] for r in AL.lessons(gs, key, scope=f"dm:{key}")] == ["Chủ thích mở bài bằng câu hỏi."]
+      [r["text"] for r in AL.lessons(gs, key, scope=f"dm:{key}")] == [DM_LESSON]
       and AL.lessons(gs, key, scope=f"dm:{key}")[0]["source"] == "self")
 check("chat riêng: MEMORY.md không nhận bài học mới, bài học cũ giữ nguyên",
       memf.read_text(encoding="utf-8") == "## Bài học (tự học)\n- Bài học cũ trộn nhóm.\n")
@@ -180,16 +193,18 @@ AL.add(gs, agent_key=key, scope="team:Z", kind="method", text="Bài học riêng
 AL.add(gs, agent_key=key, scope="*", kind="method", text="Bài học chung đã nâng.", source="owner")
 sp = main._agent_turn_system_prompt(brain, "viet", "")
 check("lời nhắc chat riêng nạp dm + * (có mã nguồn), không nạp bài học nhóm",
-      "Chủ thích mở bài bằng câu hỏi." in sp and "Bài học chung đã nâng." in sp and "Bài học riêng nhóm Z." not in sp
+      DM_LESSON in sp and "Bài học chung đã nâng." in sp and "Bài học riêng nhóm Z." not in sp
       and "[L" in sp and "kho bài học của CHAT RIÊNG" in sp, sp[-800:])
 
 team = {"brain_id": main._brain_key(brain), "team_id": "Z", "session_id": "s-z"}
+TEAM_LESSON = "when: báo kết quả cho nhóm Z | do: kèm bảng tóm tắt | evidence: trưởng nhóm hỏi lại số tổng"
 
 
 class FakeEng:
     def query(self, prompt):
         async def gen():
-            yield {"type": "final", "content": "Kết quả nhóm.\nJAVIS_LESSON: Nhóm Z cần bảng tóm tắt.\n"}
+            yield {"type": "final", "content": "Kết quả nhóm.\nJAVIS_LESSON: when: báo kết quả cho nhóm Z | do: kèm "
+                                               "bảng tóm tắt | evidence: trưởng nhóm hỏi lại số tổng\n"}
         return gen()
 
 
@@ -203,16 +218,16 @@ async def _started():
 res = asyncio.run(run({"team_id": "Z", "turn_id": "turn-77", "system": "s", "prompt": "p", "engine_started": _started,
                        "task_id": "t_9", "step_id": "st_1"}))
 team_engine.build = _no_real_engine
-check("lượt nhóm: bài học chỉ được BÓC ở đây, chưa ghi gì (R3)", res["lessons"] == ["Nhóm Z cần bảng tóm tắt."]
-      and "Nhóm Z cần bảng tóm tắt." not in [r["text"] for r in AL.lessons(gs, key)])
+check("lượt nhóm: bài học chỉ được BÓC ở đây, chưa ghi gì (R3)", res["lessons"] == [TEAM_LESSON]
+      and TEAM_LESSON not in [r["text"] for r in AL.lessons(gs, key)])
 res["commit"]()
-zl = [r for r in AL.lessons(gs, key, scope="team:Z") if r["text"] == "Nhóm Z cần bảng tóm tắt."]
+zl = [r for r in AL.lessons(gs, key, scope="team:Z") if r["text"] == TEAM_LESSON]
 check("lượt nhóm: commit ghi team:<id>, nguồn self, gắn lượt/việc/bước",
       len(zl) == 1 and zl[0]["source"] == "self" and set(zl[0]["source_refs"]) >= {"turn:turn-77", "task:t_9",
                                                                                      "step:st_1"}, zl)
-check("lượt nhóm: MEMORY.md không nhận bài học nhóm", "Nhóm Z cần bảng" not in memf.read_text(encoding="utf-8"))
+check("lượt nhóm: MEMORY.md không nhận bài học nhóm", "nhóm Z" not in memf.read_text(encoding="utf-8"))
 check("lượt nhóm sau không đổi chat riêng: lời nhắc chat riêng không có bài học nhóm Z",
-      "Nhóm Z cần bảng tóm tắt." not in main._agent_turn_system_prompt(brain, "viet", ""))
+      TEAM_LESSON not in main._agent_turn_system_prompt(brain, "viet", ""))
 team_engine.build = lambda spec, base, tag, settings=None: FakeEng()
 _p, _m, run2 = main._pulse_engine_for(key, f"dm:{key}", "scan")
 res2 = asyncio.run(run2({"team_id": f"dm:{key}", "turn_id": "scan-1", "system": "s", "prompt": "p",

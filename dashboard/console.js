@@ -3876,7 +3876,7 @@
       return " · " + t("models.ord_keys", { ok: list.filter(acctReady).length, n: list.length });
     };
 
-    // ---- 0.353.0: several accounts on a plan card (ChatGPT, Grok, Claude Code). Account 1 is the login above. ----
+    // ---- Several accounts on a plan card (0.353.0). Account 1 is the login above. ----
     const planAccts = (p, ord) => {
       if (!ord || multiPlan.indexOf(p.id) < 0) return "";
       if (p.id === "anthropic-cli" && p.auth_mode === "api_key") return "";   // Claude on an API key: no plan accounts
@@ -3893,10 +3893,10 @@
             : t("models.tok_until", { ngay: new Date(a.token_expires_at * 1000).toLocaleDateString(LOC(), { dateStyle: "medium" }),
                                       n: Math.max(0, a.token_days_left || 0) }))
           : "";
-        const st = (!a.enabled ? t("models.acct_off") : !a.signed_in ? t("models.pacct_out") : a.resting_until > nowS
+        const st = (!a.enabled ? t("models.acct_off") : a.locked ? t("models.pacct_lock") : !a.signed_in ? t("models.pacct_out") : a.resting_until > nowS
           ? t("models.acct_rest", { gio: new Date(a.resting_until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })
           : t("models.pacct_ok")) + tokEnd;
-        const cls = !a.enabled ? "off" : !a.signed_in ? "off" : a.resting_until > nowS ? "rest" : "ready";
+        const cls = !a.enabled || a.locked || !a.signed_in ? "off" : a.resting_until > nowS ? "rest" : "ready";
         const pills = (isCur && useChat ? `<span class="ord-pill chat">${esc(t("models.acct_chat"))}</span>` : "")
           + (isCur && useBg ? `<span class="ord-pill bg">${esc(t("models.acct_bg"))}</span>` : "");
         return `<li class="ord-acct${a.enabled ? "" : " off"}${isCur && useChat ? " inuse" : isCur && useBg ? " inuse-bg" : ""}" data-dnd="pacct:${esc(p.id)}" data-id="${esc(a.id)}">
@@ -3910,7 +3910,7 @@
       }).join("");
       // Adding an account happens in a pull-up sheet (bindOrderCards); the card lists the accounts once there are two.
       return n > 1 ? `<div class="ord-pacct" data-p="${esc(p.id)}">
-          <div class="prov-auth-title">${esc(t("models.pacct_h"))}${infoBtn()}</div>${infoBody(esc(t("models.pacct_note")))}
+          <div class="prov-auth-title">${esc(t("models.pacct_h"))}${infoBtn()}</div>${infoBody(esc(t(p.id === "antigravity-cli" ? "models.agy_pacct_note" : "models.pacct_note")))}
           <ol class="ord-accts">${rows}</ol>
         </div>` : "";
     };
@@ -5090,8 +5090,7 @@
       if (reId) planLogin(pid, box);
     };
     // An extra Google account for Antigravity (Linux only, plan_accounts). agy signs in on a keyboard screen, so the
-    // sheet copies a sign-in command made for this account and opens Javis's Terminal page (same user as Javis);
-    // the page then waits for the account's token file and adds the account.
+    // sheet copies this account's sign-in command for Javis's Terminal page, then waits for its token file.
     const agySheet = (btn, reId, reLabel) => {
       const pid = "antigravity-cli";
       closePop();
@@ -5099,6 +5098,7 @@
       sh.pop.setAttribute("role", "dialog");
       sh.body.innerHTML = `<div class="ord-addbox ord-sform" data-pacct-box="${pid}">
           <input class="js-input" data-f="label" placeholder="${esc(t("models.agy_acc_label_ph"))}" value="${esc(reLabel || "")}">
+          <div class="ord-offnote">${ic("triangle-alert")}<span>${esc(t("models.agy_acc_warn"))}</span></div>
           <div class="ord-mgrp ord-steps">
             <div class="ord-mi"><span class="ord-mic">${ic("terminal")}</span><span class="ord-mt">${esc(t("models.agy_step1"))}<span class="ord-ms">${esc(t("models.agy_step1_d"))}</span></span></div>
             <div class="ord-mi"><span class="ord-mic">${ic("log-in")}</span><span class="ord-mt">${esc(t("models.agy_step2"))}<span class="ord-ms">${esc(t("models.agy_step2_d"))}</span></span></div>
@@ -5130,7 +5130,6 @@
         try { await navigator.clipboard.writeText(r.terminal); copied = true; } catch (e) {}
         step.innerHTML = `<div>${esc(t(copied ? "models.agy_copied" : "models.agy_copy_this"))}</div><code class="ord-cmd">${esc(r.terminal)}</code>`;
         go.hidden = true;
-        // Wait for the account's token file for up to 15 minutes; the sheet stays open meanwhile.
         // Wait for the account's token file for up to 15 minutes, also while the owner is on the Terminal page.
         const job = { live: true };
         const han = Date.now() + 15 * 60 * 1000;
@@ -5734,7 +5733,7 @@
   CLAUDE_FLOWS.relogin = { ...CLAUDE_FLOWS.login, s1: "models.conn_s1_switch" };
 
   // `oldVer`: the installed Claude Code is too old to sign in; the server updates it before the link (1-2 minutes).
-  async function startClaudeToken(el, box, flow, oldVer) {
+  async function startClaudeToken(el, box, flow, oldVer, onConnected) {
     const F = CLAUDE_FLOWS[flow] || CLAUDE_FLOWS.token;
     const m0 = box.querySelector("#cliTokMsg") || box.querySelector("#cliTokMsg2");
     if (m0) m0.textContent = oldVer ? t("models.cc_upd_first", { v: oldVer }) : t("models.getting_link");
@@ -5768,7 +5767,7 @@
           + `<div class="prov-action"><button class="gcard-btn" type="button" data-tok-retry="1">${esc(t("models.tok_again"))}</button>`
           + `<button class="gcard-btn ghost" type="button" data-tok-done="1">${esc(t("models.tok_later"))}</button></div>`;
         const again = m0.querySelector("[data-tok-retry]"), done = m0.querySelector("[data-tok-done]");
-        if (again) again.onclick = () => startClaudeToken(el, box, flow);
+        if (again) again.onclick = () => startClaudeToken(el, box, flow, "", onConnected);
         if (done) done.onclick = () => renderModelsCloudTab(el);
         return;
       }
@@ -5795,7 +5794,7 @@
     const ci = box.querySelector("#cliTokCode"), cb = box.querySelector("#cliTokCodeBtn");
     let stopped = false, busy = false, timer = 0;
     const t0 = Date.now();
-    const finish = () => { if (F.next) startClaudeToken(el, box, F.next); else renderModelsCloudTab(el); };
+    const finish = () => { if (F.next) startClaudeToken(el, box, F.next); else if (onConnected) onConnected(); else renderModelsCloudTab(el); };
     // On a machine with a browser the command finishes by itself after the sign-in (the page shows no code, owner
     // report 02/11/2026), so the card asks the command itself, and asks again the moment the owner comes back here.
     const stop = () => {
@@ -5841,25 +5840,27 @@
         m2.innerHTML = Icons.warn((rr && rr.error) || t("models.code_wrong"))
           + `<div class="prov-action"><button class="gcard-btn ghost" type="button" data-tok-again="1">${esc(t("models.tok_again"))}</button></div>`;
         const again = m2.querySelector("[data-tok-again]");
-        if (again) again.onclick = () => { stop(); startClaudeToken(el, box, flow); };
+        if (again) again.onclick = () => { stop(); startClaudeToken(el, box, flow, "", onConnected); };
         skipTo(m2);
       }
     };
   }
 
   // ---- ChatGPT OAuth device-code: lấy mã → mở link → poll tới khi kết nối ----
-  async function startOauthLogin(el) {
+  async function startOauthLogin(el, onConnected) {
     const msg = el.querySelector("#oauthMsg");
     if (msg) msg.textContent = t("models.initing");
     let d;
     try { d = await (await fetch("/oauth/openai/start", { method: "POST" })).json(); }
     catch (e) { if (msg) msg.textContent = t("models.server_err"); return; }
+    if (!el.isConnected) return;
     if (d.error) { if (msg) msg.textContent = t("models.err") + " " + d.error; return; }
     try { window.open(d.verification_uri, "_blank"); } catch (e) {}
     if (msg) msg.innerHTML = `${esc(t("models.oauth_open"))} <a href="${esc(safeHref(d.verification_uri))}" target="_blank">${esc(d.verification_uri)}</a> ${esc(t("models.oauth_enter"))} <b style="font-size:1.15em;letter-spacing:1px">${esc(d.user_code)}</b> <span style="opacity:.6">${esc(t("models.oauth_wait"))}</span>`;
     const iv = Math.max(2, (d.interval || 5)) * 1000;
     const t0 = Date.now();
     const poll = async () => {
+      if (!el.isConnected) return;
       if (Date.now() - t0 > 16 * 60 * 1000) { if (msg) msg.textContent = t("models.expired"); return; }
       let p;
       try { p = await (await fetch("/oauth/openai/poll", { method: "POST" })).json(); }
@@ -5867,7 +5868,8 @@
       if (p.status === "connected") {
         if (msg) msg.innerHTML = CHECK_ICON + " " + esc(t("models.oauth_done"));
         _daHoiModel.delete("openai-oauth");   // vừa đăng nhập xong: cho phép hỏi lại danh sách
-        renderModelsCloudTab(el); return;
+        if (onConnected) onConnected(); else renderModelsCloudTab(el);
+        return;
       }
       if (p.status === "error") { if (msg) msg.textContent = t("models.err") + " " + (p.error || ""); return; }
       setTimeout(poll, iv);
@@ -6080,6 +6082,12 @@
   function mHead(title) {
     return '<div class="mp-head"><div class="mp-title">' + title + '</div><button class="mp-x" data-act="close">' + X_ICON + '</button></div>';
   }
+  // #2289: the provider returns to http://127.0.0.1 only (`r.paste`); the box for that page's address loads on demand.
+  function openOauthPaste(el, r) {
+    if (!r || !r.paste) return false;
+    window.JavisNapCham.goi("oauthpaste", () => window.JavisOauthPaste.open(() => { if (el) renderConnect(el); }));
+    return true;
+  }
   // Shared from the start, not only once the Connections page has been opened: the brain backup box on the
   // Self-learning page (backup-link.js) opens the GitHub sign-in and its repo picker in this same dialog.
   window.JavisConnModal = { open: connModal, head: mHead, close: closeConnModal };
@@ -6174,7 +6182,7 @@
     } catch (e) { r = null; }
     if (r && r.ok && r.url) {
       if (w) w.location = r.url; else window.open(r.url, "_blank");
-      window.addEventListener("focus", () => renderConnect(el), { once: true });
+      if (!openOauthPaste(el, r)) window.addEventListener("focus", () => renderConnect(el), { once: true });
       return;
     }
     if (w) w.close();
@@ -6189,11 +6197,14 @@
     // Kết nối TỰ THÊM không có ô key khai trong catalog để "thay key", nên kết nối lại chính là
     // mở lại form của nó ở chế độ Sửa (đổi URL, header, lệnh, env).
     if ((c.connector_id || "custom") === "custom" && c.auth !== "oauth") { closeConnModal(); return openMcpForm(el, c); }
+    // Zalo: no key to change; a new QR scan renews this connection in place (zalo_login).
+    if (con && con.auth_type === "qr" && !con.qr_login) { closeConnModal(); return openQrFlow(el, con, false, c); }
     if (ctx && con && con.auth_type === "oauth" && hasClientFields(con)) return openOauthReKey(el, c, con, ctx);
     if ((c.auth || "") === "oauth" || (con && con.auth_type === "oauth")) {
       postJson("/connect/oauth/start", { id: c.id }).then(r => {
         if (!r || r.ok === false) { alert(window.t("cs.cn_signin_fail") + " " + ((r && r.error) || window.t("cs.cn_error_low"))); return; }
         window.open(r.url, "_blank");
+        if (openOauthPaste(el, r)) return;
         // Đăng nhập xong quay lại tab này: vẽ lại để đèn và nút "Kết nối lại" cập nhật ngay.
         window.addEventListener("focus", () => renderConnect(el), { once: true });
       });
@@ -6259,6 +6270,7 @@
       go.disabled = false;
       if (!r || r.ok === false) { err.textContent = (r && r.error) || window.t("app.err_cap"); return; }
       window.open(r.url, "_blank");
+      if (openOauthPaste(el, r)) return;
       err.textContent = window.t("cs.cn_oauth_after");
       window.addEventListener("focus", () => renderConnect(el), { once: true });
     };
@@ -6471,9 +6483,11 @@
   // QR sign-in. Zalo keeps its own endpoints. A connector that declares its own sign-in command (`qr_login`, 0.680.0,
   // e.g. the WhatsApp Store pack) goes through /connect/qr/*: its `warnings` sit behind (i) next to the short risk
   // line, and the QR button stays off until the owner ticks that they read them.
-  function openQrFlow(el, con, isFirst) {
+  // `again`: a saved Zalo connection whose session the scan renews (Reconnect).
+  function openQrFlow(el, con, isFirst, again) {
     const generic = !!con.qr_login;
     const base = generic ? "/connect/qr" : "/connect/zalo";
+    if (generic) again = null;
     const warns = generic && Array.isArray(con.warnings) ? con.warnings.filter(Boolean) : [];
     const warnList = warns.length ? '<ol class="conn-warn-list">' + warns.map(w => "<li>" + esc(w) + "</li>").join("") + "</ol>" : "";
     const warnInfo = warnList && window.JavisInfo ? window.JavisInfo.pair(warnList, window.t("cs.cn_qr_warnings")) : warnList;
@@ -6487,9 +6501,11 @@
       : "";
     const ack = warns.length
       ? '<label class="conn-ack"><input type="checkbox" id="qAck"> ' + esc(window.t("cs.cn_qr_ack")) + "</label>" : "";
-    const m = connModal(mHead(esc(window.t("cs.cn_connect_head")) + " " + esc((con.name || "").toUpperCase()))
+    const m = connModal(mHead(again ? esc(window.t("cs.cn_qr_relogin_head")) + " " + esc(again.label || con.name || "")
+        : esc(window.t("cs.cn_connect_head")) + " " + esc((con.name || "").toUpperCase()))
       + '<div class="conn-form">' + risk + guide
-      + '<label class="mcp-lb">' + esc(window.t("cs.cn_label_short")) + '<input class="js-input" id="qLabel"></label>'
+      + (again ? '<div class="mp-note">' + esc(window.t("cs.cn_qr_relogin_note")) + '</div>'
+        : '<label class="mcp-lb">' + esc(window.t("cs.cn_label_short")) + '<input class="js-input" id="qLabel"></label>')
       + ack
       + '<button class="mp-btn primary" id="qGo"' + (warns.length ? " disabled" : "") + '>' + esc(window.t(con.risk ? "cs.cn_qr_risk" : "cs.cn_qr_show")) + '</button>'
       + '<div id="qrZone"></div></div>'
@@ -6499,10 +6515,11 @@
     m.querySelector("#qGo").onclick = async () => {
       const err = m.querySelector("#qErr");
       err.textContent = "";
-      const label = m.querySelector("#qLabel").value.trim();
-      const r = await postJson(base + "/start", generic ? { connector_id: con.id, label } : { label });
+      const label = again ? "" : m.querySelector("#qLabel").value.trim();
+      const r = await postJson(base + "/start", generic ? { connector_id: con.id, label }
+        : (again ? { conn_id: again.id } : { label }));
       if (!r.ok) { err.textContent = r.error || window.t("app.err_cap"); return; }
-      if (generic) _qrCancel = () => postJson(base + "/cancel", { sid: r.sid });
+      _qrCancel = () => postJson(base + "/cancel", { sid: r.sid });
       m.querySelector("#qGo").style.display = "none";
       const zone = m.querySelector("#qrZone");
       zone.innerHTML = '<div class="mp-note" style="margin-top:8px">' + esc(window.t("cs.cn_qr_booting")) + '</div>';
@@ -6516,14 +6533,14 @@
           zone.innerHTML = '<div class="mp-note" style="margin-top:8px">' + esc(window.t("cs.cn_qr_scanned")) + '</div>';
         } else if (st.state === "done") {
           clearInterval(_connPoll); _connPoll = null; _qrCancel = null;
-          zone.innerHTML = '<div class="conn-ok">' + CHECK_ICON + ' ' + esc(window.t("cs.cn_signed_in")) + ' <b>' + esc(st.label || con.name || "") + '</b>'
-            + (isFirst ? '<div class="conn-hint">' + esc(generic ? window.t("cs.cn_hint_qr", { name: con.name || "" }) : window.t("cs.cn_hint_zalo")) + '</div>' : "") + '</div>';
+          zone.innerHTML = '<div class="conn-ok">' + CHECK_ICON + ' ' + esc(window.t(st.renewed ? "cs.cn_renewed" : "cs.cn_signed_in")) + ' <b>' + esc(st.label || con.name || "") + '</b>'
+            + (isFirst && !st.renewed ? '<div class="conn-hint">' + esc(generic ? window.t("cs.cn_hint_qr", { name: con.name || "" }) : window.t("cs.cn_hint_zalo")) + '</div>' : "") + '</div>';
           setTimeout(() => {
             closeConnModal(); renderConnect(el);
             // 0.73.0: the extra tools of this service (Zalo: send images, tag people, read group images)
             // live in a store pack. Offer it right away, through the pack's own consent screen, with
             // "run now" pre-set: the user just connected this very service on purpose.
-            moiGoiDiKem(el, con.companion_pack);
+            if (!st.renewed) moiGoiDiKem(el, con.companion_pack);
           }, 1800);
         } else if (st.state === "error") {
           clearInterval(_connPoll); _connPoll = null; _qrCancel = null;
@@ -6732,6 +6749,7 @@
       go.disabled = false;
       if (!r.ok) { err.textContent = r.error || window.t("app.err_cap"); return; }
       window.open(r.url, "_blank");
+      if (openOauthPaste(el, r)) return;
       err.textContent = window.t("cs.cn_oauth_after");
     };
   }
@@ -7560,6 +7578,7 @@
           return;
         }
         if (w) w.location = r.url; else window.open(r.url, "_blank");
+        if (openOauthPaste(el, r)) return;
         baoKq("tin", window.t("cs.cn_oauth_after"), "");
         // Quay lại tab này sau khi đăng nhập xong thì tự kiểm tra lại, khỏi bắt bấm Lưu lần nữa.
         window.addEventListener("focus", async () => {
@@ -8721,7 +8740,7 @@
   };
   const CHATGPT_DETAIL = {
     no_cli: "settings.vc_detail_no_cli", no_login: "settings.vc_detail_no_login", old_cli: "settings.vc_detail_old_cli",
-    quota: "settings.vc_detail_quota",
+    quota: "settings.vc_detail_quota", locked: "settings.vc_detail_locked",
   };
 
   async function renderVoiceCard() {
@@ -10155,6 +10174,16 @@
     _vaultSlot = null;
   }
   if (typeof window !== "undefined") {
+    window.JavisSetupConnect = (provider, panel, done) => {
+      const complete = () => { if (panel.isConnected) done(); };
+      const message = panel.appendChild(document.createElement("div"));
+      if (provider === "openai-oauth") {
+        message.id = "oauthMsg";
+        return startOauthLogin(panel, complete);
+      }
+      message.id = "cliTokMsg";
+      return startClaudeToken(panel, panel, "signin", "", complete);
+    };
     window.JavisVaultPanel = { borrow: _borrowVaultPanel, giveBack: _returnVaultPanel };
     // Cửa chuyển trang cho module ngoài (vd nút "Tạo Agent" ở trang Chatbot). Phơi navigateTo
     // chứ không để module tự đặt store.active: navigateTo còn dọn trang cũ, cất #quickSet và

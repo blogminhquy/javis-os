@@ -76,7 +76,7 @@ Javis adds two rules: a request whose time is more than 15 minutes old is refuse
 - **Five seconds:** WeChat wants the server to answer within 5 seconds, and an Agent turn usually takes longer. So Javis acknowledges at once and sends the answer afterwards through the customer service message API. The follower sees the answer as usual.
 - **48 hours:** once 48 hours have passed since the follower's last message, nothing can be sent. The window reopens when they write again.
 - **A limited number of replies per incoming message.** Javis packs an answer into as few messages as it can; a very long answer split into many messages can hit the cap.
-- **Events** such as follow, menu click and QR scan start no turn. The bot answers only when a follower writes.
+- **Menu buttons:** a tap on a custom-menu button of type "click" reaches the bot like a typed message, carrying the button's key (for example `[The user tapped the WeChat menu button: NY_PRICE]`), so name keys so the bot can tell what is asked, or say in the bot's instructions what each key means. Other events (follow, a menu button that opens a link, QR scan) start no turn. A customer service message cannot carry a location pin, so an "address" button gets text and a map link.
 
 ## 7. When the bot is silent
 

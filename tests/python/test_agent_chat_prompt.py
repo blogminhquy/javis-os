@@ -49,12 +49,13 @@ try:
 except FileNotFoundError:
     check("tro ly khong co -> FileNotFoundError", True)
 
-sach = main._ket_luot_agent("brain", "nguoi-viet", "viết giúp", "Bài đây.\nJAVIS_LESSON: chủ thích câu ngắn")
+sach = main._ket_luot_agent("brain", "nguoi-viet", "viết giúp", "Bài đây.\nJAVIS_LESSON: when: viết bài cho chủ | do: giữ câu ngắn | evidence: chủ cắt câu dài thành hai")
 check("ket luot boc JAVIS_LESSON", sach.strip() == "Bài đây.")
 # T3 phần L (thiết kế 8.1): bài học chat riêng vào kho bài học phạm vi dm:<agent_key>, không còn vào MEMORY.md.
 import agent_lessons  # noqa: E402
 _key = main._dm_agent_key("brain", "nguoi-viet")
-check("bai hoc vao kho bai hoc pham vi chat rieng cua tro ly", bool(_key) and "chủ thích câu ngắn" in [
+check("bai hoc vao kho bai hoc pham vi chat rieng cua tro ly", bool(_key) and
+      "when: viết bài cho chủ | do: giữ câu ngắn | evidence: chủ cắt câu dài thành hai" in [
     r["text"] for r in agent_lessons.lessons(main._resonance_store(), _key, scope=f"dm:{_key}")])
 runs = list((main._brain_memory_dir("brain") / "agents" / "nguoi-viet" / "runs").glob("*.md"))
 check("nhat ky run cua agent co dong", runs and "viết giúp" in runs[0].read_text(encoding="utf-8"))

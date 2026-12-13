@@ -510,7 +510,7 @@ def _import_agent(agent: dict, teams: _TeamMap, pub: Optional[dict], priv: Optio
                 for x in lessons:
                     scope = teams.scope_in(x.get("scope"), key)
                     body = AL.clean_text(x.get("text"))
-                    norm = AL.normalize(body)
+                    norm = AL.text_key(body)
                     if scope is None or not norm or x.get("kind") not in AL.KINDS or x.get("source") not in AL.SOURCES:
                         continue
                     row = (scope, x["kind"], body, norm, x["source"], _f(x.get("created_at"), now), x)

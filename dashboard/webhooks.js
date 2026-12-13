@@ -391,6 +391,7 @@
   }
 
   function targetLine(h) {
+    if (h.target === "tool") return tw("wh.target_tool_line", { name: h.tool || "" });
     // A hook with only outside actions has no task or workflow of its own: name its actions instead.
     var outside = (h.actions || []).filter(function (a) { return a.kind !== "ai"; });
     if (outside.length && h.target !== "workflow" && !String(h.text || "").trim()) {
@@ -606,11 +607,76 @@
     }).join("");
   }
 
-  // The fields the create form and the edit panel share: name, what runs (workflow or a written job), its text, level.
-  // `h` prefills them when editing; the create form starts on a workflow at full level.
+  // #2103: a hook can run ONE tool directly, no AI. The picker lists what the server lists for the brain and level; the
+  // arguments are a JSON template ({{payload}}, {{payload.a.b}}) the server fills value by value, never as raw text.
+  function filterTools(tools, query) {
+    var words = fold(query).split(/\s+/).filter(Boolean);
+    return (tools || []).filter(function (x) {
+      var hay = fold(x.name + " " + String(x.name).replace(/[-_.]+/g, " ") + " " + (x.description || ""));
+      return words.every(function (w) { return hay.indexOf(w) !== -1; });
+    });
+  }
+  function toolOptionsHtml(tools, query, chosen) {
+    var list = (tools || []).slice();
+    // A saved tool the list no longer has stays shown, so saving other fields does not quietly drop it.
+    if (chosen && !list.some(function (x) { return x.name === chosen; })) list.unshift({ name: chosen, description: "" });
+    var hits = filterTools(list, query);
+    if (!list.length) return '<option value="">' + esc(tw("wh.tool_none")) + "</option>";
+    if (!hits.length) return '<option value="" disabled selected>' + esc(tw("wh.tool_no_match")) + "</option>";
+    return (chosen ? "" : '<option value="" selected disabled>' + esc(tw("wh.tool_pick")) + "</option>") + hits.map(function (x) {
+      return '<option value="' + esc(x.name) + '"' + (x.name === chosen ? " selected" : "") + ">" + esc(x.name) + "</option>";
+    }).join("");
+  }
+  // A starting template from the tool's parameters: the required ones (or all, when none is required), empty.
+  function argsSkeleton(tool) {
+    var ps = (tool && tool.params) || [], req = ps.filter(function (p) { return p.required; });
+    var o = {};
+    (req.length ? req : ps).forEach(function (p) { o[p.name] = ""; });
+    return Object.keys(o).length ? JSON.stringify(o, null, 2) : "{}";
+  }
+  // The arguments box as an object: "" means none; anything but a JSON object is null (not sent).
+  function readArgs(text) {
+    var t = String(text || "").trim();
+    if (!t) return {};
+    try { var o = JSON.parse(t); return o && typeof o === "object" && !Array.isArray(o) ? o : null; } catch (e) { return null; }
+  }
+  // What "Try" shows: the arguments filled from the sample, then (after "Run it") the tool's own answer.
+  function tryHtml(r) {
+    if (!r || !r.ok) {
+      var e = r && r.error === "no_sample" ? tw("wh.tool_no_sample") : (r && r.error) || tw("wh.save_err");
+      return '<div class="wh-warn">' + esc(e) + "</div>";
+    }
+    var out = '<div class="wh-lbl">' + esc(tw(r.source === "last" ? "wh.tool_filled_last" : "wh.tool_filled")) + "</div>"
+      + '<pre class="wh-code wh-tryargs">' + esc(JSON.stringify(r.args, null, 2)) + "</pre>";
+    if (r.status) {
+      var good = r.status === "completed";
+      out += '<div class="wh-lbl">' + ic(good ? "check" : "triangle-alert") + " " + esc(tw(BRANCH_KEY[r.status] || "wh.br_failed")) + "</div>"
+        + (r.result || r.detail ? '<pre class="wh-code wh-tryargs">' + esc(r.result || r.detail) + "</pre>" : "");
+    }
+    return out;
+  }
+  function toolFieldsHtml(h) {
+    var args = h.tool_args && Object.keys(h.tool_args).length ? JSON.stringify(h.tool_args, null, 2) : "";
+    return '<div class="wh-fld" id="whToolWrap"><label for="whTool">' + esc(tw("wh.tool")) + "</label>"
+      + '<input type="search" id="whToolQ" class="wh-wfq" autocomplete="off" spellcheck="false" placeholder="' + esc(tw("wh.tool_search_ph"))
+      + '" aria-label="' + esc(tw("wh.tool_search_ph")) + '" aria-controls="whTool">'
+      + '<select id="whTool" data-chosen="' + esc(h.tool || "") + '"></select><span id="whToolDesc" class="wh-wfcount"></span></div>'
+      + '<div class="wh-fld" id="whArgsWrap"><div class="wh-lblrow"><label for="whArgs">' + esc(tw("wh.tool_args")) + "</label>" + infoBtn()
+      + "</div>" + infoBody(esc(tw("wh.tool_args_info")))
+      + '<textarea id="whArgs" class="wh-code" spellcheck="false" placeholder="' + esc(tw("wh.tool_args_ph")) + '">'
+      + esc(args) + "</textarea>"
+      + '<label for="whSampleT">' + esc(tw("wh.tool_sample")) + "</label>"
+      + '<textarea id="whSampleT" class="wh-code" spellcheck="false" placeholder="' + esc(tw("wh.tool_sample_ph")) + '"></textarea>'
+      + '<div class="wf-actions"><button type="button" class="wh-btn wh-tryb" id="whTry">' + ic("eye") + " " + esc(tw("wh.tool_try"))
+      + '</button><button type="button" class="wh-btn pri wh-tryb" id="whTryRun" hidden>' + ic("play") + " " + esc(tw("wh.tool_run"))
+      + '</button></div><div id="whTryOut" aria-live="polite"></div></div>';
+  }
+
+  // The fields the create form and the edit panel share: name, what runs (workflow, a written job or a tool), its text,
+  // level. `h` prefills them when editing; the create form starts on a workflow at full level.
   function fieldsHtml(h, brainHtml) {
     h = h || {};
-    var target = h.target === "task" ? "task" : "workflow", level = LEVEL_KEY[h.level] ? h.level : "full";
+    var target = h.target === "task" || h.target === "tool" ? h.target : "workflow", level = LEVEL_KEY[h.level] ? h.level : "full";
     var seg = function (attr, v, key, on) {
       return '<button type="button" class="wh-segb' + (on ? " on" : "") + '" data-' + attr + '="' + v + '">' + esc(tw(key)) + "</button>";
     };
@@ -618,12 +684,14 @@
       + '" value="' + esc(h.name || "") + '"></div>'
       + (brainHtml || "")
       + '<div class="wh-fld"><label>' + esc(tw("wh.target")) + '</label><div class="wh-seg" id="whTarget">'
-      + seg("t", "workflow", "wh.target_wf", target === "workflow") + seg("t", "task", "wh.target_task", target === "task") + "</div></div>"
+      + seg("t", "workflow", "wh.target_wf", target === "workflow") + seg("t", "task", "wh.target_task", target === "task")
+      + seg("t", "tool", "wh.target_tool", target === "tool") + "</div></div>"
       + '<div class="wh-fld" id="whWfWrap"><label for="whWorkflow">' + esc(tw("wh.workflow")) + '</label>'
       + '<input type="search" id="whWfQ" class="wh-wfq" autocomplete="off" spellcheck="false" placeholder="' + esc(tw("wh.wf_search_ph"))
       + '" aria-label="' + esc(tw("wh.wf_search_ph")) + '" aria-controls="whWorkflow" hidden>'
       + '<select id="whWorkflow"></select><span id="whWfCount" class="wh-wfcount" aria-live="polite"></span></div>'
-      + '<div class="wh-fld"><label id="whTextLabel" for="whText">' + esc(tw(target === "task" ? "wh.text_task" : "wh.text_wf"))
+      + toolFieldsHtml(h)
+      + '<div class="wh-fld" id="whTextWrap"><label id="whTextLabel" for="whText">' + esc(tw(target === "task" ? "wh.text_task" : "wh.text_wf"))
       + '</label><textarea id="whText" maxlength="' + WH_TEXT_MAX + '" placeholder="' + esc(tw("wh.text_ph")) + '">' + esc(h.text || "") + "</textarea></div>"
       + '<div class="wh-fld"><label>' + esc(tw("wh.level")) + '</label><div class="wh-seg" id="whLevel">'
       + seg("l", "suggest", "wh.level_suggest", level === "suggest") + seg("l", "auto", "wh.level_auto", level === "auto")
@@ -740,7 +808,7 @@
     function hook(id) { return hooks.filter(function (x) { return x.id === id; })[0]; }
 
     // ---- the add form ----
-    var target = "workflow", level = "full", wfList = [];
+    var target = "workflow", level = "full", wfList = [], toolList = [], toolsKey = "", formHook = null;
     // Redraw the picker from the search box; the count says how many of how many match while a search is typed.
     function drawWorkflows() {
       var sel = modal.querySelector("#whWorkflow"), qb = modal.querySelector("#whWfQ"), cnt = modal.querySelector("#whWfCount");
@@ -769,10 +837,77 @@
       drawWorkflows();
       if (typeof chosen === "string" && chosen) sel.value = chosen;
     }
+    // #2103: the tool picker of a hook that runs a tool directly. The list depends on the brain and the level.
+    function formBrain() { var bs = modal.querySelector("#whBrain"); return formHook ? formHook.brain : (bs && bs.value) || current(); }
+    function drawTools() {
+      var sel = modal.querySelector("#whTool"), qb = modal.querySelector("#whToolQ");
+      if (!sel) return;
+      sel.innerHTML = toolOptionsHtml(toolList, qb ? qb.value : "", sel.value || sel.dataset.chosen || "");
+      showToolDesc();
+    }
+    function showToolDesc() {
+      var sel = modal.querySelector("#whTool"), d = modal.querySelector("#whToolDesc");
+      var x = toolList.filter(function (t) { return t.name === sel.value; })[0];
+      if (d) d.textContent = x ? x.description : "";
+    }
+    async function loadTools() {
+      var key = formBrain() + "|" + level;
+      if (target !== "tool" || key === toolsKey) return;
+      toolsKey = key;
+      var sel = modal.querySelector("#whTool");
+      var d = await api("/webhooks/tools?brain=" + encodeURIComponent(formBrain()) + "&level=" + level);
+      if (!sel || !sel.isConnected) return;
+      toolList = (d && d.tools) || [];
+      drawTools();
+    }
+    function tryBody(f) {
+      return { id: formHook ? formHook.id : "", brain: formBrain(), level: level, tool: f("#whTool").value,
+        tool_args: readArgs(f("#whArgs").value), payload: f("#whSampleT").value };
+    }
+    function wireTool(scope) {
+      var f = function (s) { return scope.querySelector(s); };
+      var out = f("#whTryOut"), run = f("#whTryRun");
+      var stale = function () { run.hidden = true; };
+      f("#whToolQ").oninput = drawTools;
+      f("#whToolQ").onkeydown = function (ev) { if (ev.key === "Enter") { ev.preventDefault(); f("#whTool").focus(); } };
+      f("#whTool").onchange = function () {
+        f("#whTool").dataset.chosen = f("#whTool").value;
+        showToolDesc();
+        stale();
+        if (!f("#whArgs").value.trim()) f("#whArgs").value = argsSkeleton(toolList.filter(function (t) { return t.name === f("#whTool").value; })[0]);
+      };
+      f("#whArgs").oninput = stale;
+      f("#whSampleT").oninput = stale;
+      f("#whTry").onclick = async function () {
+        var b = tryBody(f);
+        if (!b.tool) { out.innerHTML = tryHtml({ error: tw("wh.need_tool") }); return; }
+        if (!b.tool_args) { out.innerHTML = tryHtml({ error: tw("wh.tool_bad_json") }); return; }
+        var r = await api("/webhooks/tool_try", b);
+        out.innerHTML = tryHtml(r);
+        run.hidden = !(r && r.ok);
+      };
+      run.onclick = async function () {
+        run.disabled = true;
+        var r = await api("/webhooks/tool_try", Object.assign(tryBody(f), { run: true }));
+        run.disabled = false;
+        run.hidden = true;
+        out.innerHTML = tryHtml(r);
+      };
+    }
+    // The tool and its arguments into a save body; "" when fine, else the message to show.
+    function addTool(body, f) {
+      if (target !== "tool") return "";
+      body.tool = f("#whTool").value;
+      body.tool_args = readArgs(f("#whArgs").value);
+      if (!body.tool) return tw("wh.need_tool");
+      return body.tool_args ? "" : tw("wh.tool_bad_json");
+    }
     // The target and level buttons and the workflow search, in the create form or the edit panel.
     function wireFields(scope) {
       scope.querySelectorAll("#whTarget .wh-segb").forEach(function (c) { c.onclick = function () { target = c.dataset.t; syncForm(); }; });
       scope.querySelectorAll("#whLevel .wh-segb").forEach(function (c) { c.onclick = function () { level = c.dataset.l; syncForm(); }; });
+      toolsKey = "";
+      wireTool(scope);
       scope.querySelector("#whWfQ").oninput = drawWorkflows;
       // Enter in the search box keeps the first match chosen instead of submitting anything.
       scope.querySelector("#whWfQ").onkeydown = function (ev) {
@@ -783,20 +918,25 @@
       modal.querySelectorAll("#whTarget .wh-segb").forEach(function (c) { c.classList.toggle("on", c.dataset.t === target); });
       modal.querySelectorAll("#whLevel .wh-segb").forEach(function (c) { c.classList.toggle("on", c.dataset.l === level); });
       modal.querySelector("#whWfWrap").style.display = target === "workflow" ? "" : "none";
+      modal.querySelector("#whToolWrap").style.display = modal.querySelector("#whArgsWrap").style.display = target === "tool" ? "" : "none";
+      modal.querySelector("#whTextWrap").style.display = target === "tool" ? "none" : "";
       modal.querySelector("#whTextLabel").textContent = tw(target === "workflow" ? "wh.text_wf" : "wh.text_task");
+      loadTools();
     }
     function openForm() {
       var dlg = openShell();
       M.form = true;
       dlg.innerHTML = formHtml(brains(), current());
-      target = "workflow"; level = "full";
+      target = "workflow"; level = "full"; formHook = null;
       var f = function (s) { return dlg.querySelector(s); };
       wireFields(dlg);
-      f("#whBrain").onchange = function () { loadWorkflows(); };
+      f("#whBrain").onchange = function () { loadWorkflows(); loadTools(); };
       f("#whSave").onclick = async function () {
         var body = { name: f("#whName").value.trim(), brain: f("#whBrain").value, target: target, level: level,
           workflow: target === "workflow" ? f("#whWorkflow").value : "", text: f("#whText").value.trim() };
         if (!body.name) { f("#whMsg").textContent = tw("wh.need_name"); return; }
+        var te = addTool(body, f);
+        if (te) { f("#whMsg").textContent = te; return; }
         if (target === "workflow" && wfList.length && !body.workflow) { f("#whMsg").textContent = tw("wh.need_workflow"); return; }
         var r = await api("/webhooks", body);
         if (!r.ok) { f("#whMsg").textContent = r.error || tw("wh.save_err"); return; }
@@ -903,8 +1043,9 @@
       b(".whEdit").onclick = function () {
         var host = showSub(editHtml(h));
         host.querySelectorAll(".whBack").forEach(function (x) { x.onclick = hideSub; });
-        target = h.target === "task" ? "task" : "workflow";
+        target = h.target === "task" || h.target === "tool" ? h.target : "workflow";
         level = LEVEL_KEY[h.level] ? h.level : "full";
+        formHook = h;
         var f = function (s) { return host.querySelector(s); };
         wireFields(host);
         syncForm();
@@ -913,6 +1054,8 @@
           var body = { id: h.id, revision: h.revision, name: f("#whName").value.trim(), target: target, level: level,
             workflow: target === "workflow" ? f("#whWorkflow").value : "", text: f("#whText").value.trim() };
           if (!body.name) { f("#whMsg").textContent = tw("wh.need_name"); return; }
+          var te = addTool(body, f);
+          if (te) { f("#whMsg").textContent = te; return; }
           if (target === "workflow" && wfList.length && !body.workflow) { f("#whMsg").textContent = tw("wh.need_workflow"); return; }
           var btn = f("#whSave");
           btn.disabled = true;
@@ -1168,7 +1311,8 @@
     simHtml: simHtml, rulesPanelHtml: rulesPanelHtml, readRules: readRules, readActions: readActions, detailHtml: detailHtml, settingsHtml: settingsHtml,
     testText: testText, readSettings: readSettings, stateWord: stateWord, timelineHtml: timelineHtml, payloadHtml: payloadHtml,
     replayHtml: replayHtml, planHtml: planHtml, healthHtml: healthHtml, testPanelHtml: testPanelHtml, formHtml: formHtml, editHtml: editHtml,
-    filterWorkflows: filterWorkflows, workflowOptionsHtml: workflowOptionsHtml };
+    filterWorkflows: filterWorkflows, workflowOptionsHtml: workflowOptionsHtml, filterTools: filterTools, toolOptionsHtml: toolOptionsHtml,
+    argsSkeleton: argsSkeleton, readArgs: readArgs, tryHtml: tryHtml };
   if (typeof window !== "undefined") window.JavisWebhooks = api_;
   if (typeof module !== "undefined" && module.exports) module.exports = api_;
 })();

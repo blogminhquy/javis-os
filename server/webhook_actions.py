@@ -56,6 +56,7 @@ ACTIONS_MAX = 10              # spec §8.5
 KINDS = ("http", "apps_script", "plugin", "tool", "ai")
 TOOL_TIMEOUT_S = 150.0       # above the MCP transport's own 120 s, so its timeout surfaces (as unknown) first
 ARGS_MAX = 30
+ARGS_JSON_MAX = 8000         # characters of a tool's whole argument template
 OUTSIDE = ("http", "apps_script")          # kinds that act outside: need the hook at `full`
 MAX_BRANCH_TRIES = 4                       # spec §7: 4 calls in all, the first included
 TIMEOUT_DEFAULT_S = 15.0
@@ -230,13 +231,9 @@ def validate(actions: Any) -> list:
             for k, v in args.items():
                 if not re.match(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$", str(k)):
                     raise ActionError(f"action {aid}: argument name {k!r}")
-                if isinstance(v, (dict, list)) or (isinstance(v, str) and len(v) > 2000):
-                    raise ActionError(f"action {aid}: argument {k} must be plain (a whole {{{{payload.x}}}} keeps "
-                                      "its type)")
-                try:
-                    webhook_rules.validate_template(v, f"action {aid}: argument {k}")
-                except webhook_rules.RuleError as e:
-                    raise ActionError(str(e))
+                _check_arg(v, f"action {aid}: argument {k}")
+            if len(json.dumps(args, ensure_ascii=False, default=str)) > ARGS_JSON_MAX:
+                raise ActionError(f"action {aid}: the arguments are longer than {ARGS_JSON_MAX} characters")
             o.update(tool=tool, args=dict(args), retry_safety=rs or "manual_on_ambiguous")
         if "approve" in a or kind == "tool":
             o["approve"] = bool(a.get("approve", kind == "tool"))
@@ -272,6 +269,45 @@ def validate(actions: Any) -> list:
     return out
 
 
+def _check_arg(v: Any, where: str, depth: int = 0) -> None:
+    """One argument value: text (templates checked), a number, true/false/null, or a JSON object or list of those
+    (#2103: a JSON template)."""
+    import webhook_rules
+    if depth > webhook_rules.DEPTH_TEMPLATE_MAX:
+        raise ActionError(f"{where}: nested too deep")
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if not isinstance(k, str) or not 0 < len(k) <= 64:
+                raise ActionError(f"{where}: key {k!r}")
+            _check_arg(x, where, depth + 1)
+    elif isinstance(v, list):
+        for x in v:
+            _check_arg(x, where, depth + 1)
+    elif isinstance(v, str):
+        if len(v) > 2000:
+            raise ActionError(f"{where}: text longer than 2000 characters")
+        try:
+            webhook_rules.validate_template(v, where)
+        except webhook_rules.RuleError as e:
+            raise ActionError(str(e))
+    elif v is not None and not isinstance(v, (bool, int, float)):
+        raise ActionError(f"{where}: must be text, a number, true/false or JSON")
+
+
+def own_tool(tool: Any, args: Any) -> tuple:
+    """The hook's own job run as one tool, no model (target "tool", #2103): (tool, args) checked like a tool action,
+    or ActionError."""
+    if isinstance(args, str):
+        try:
+            args = json.loads(args) if args.strip() else {}
+        except ValueError as e:
+            raise ActionError(f"the arguments are not valid JSON: {e}")
+    if args not in (None, "", {}) and not isinstance(args, dict):
+        raise ActionError("the arguments must be a JSON object")
+    a = validate([{"id": "main", "kind": "tool", "tool": tool, "args": args or {}}])[0]
+    return a["tool"], a["args"]
+
+
 def _acyclic(actions: list) -> None:
     deps = {a["id"]: [d["id"] for d in a.get("depends_on") or []] for a in actions}
     state: dict = {}
@@ -289,8 +325,16 @@ def _acyclic(actions: list) -> None:
         visit(n, [])
 
 
-def effective(actions: Optional[list]) -> list:
-    return list(actions) if actions else [{"id": "main", "kind": "ai"}]
+def effective(actions: Optional[list], cfg: Optional[dict] = None) -> list:
+    """The deliveries of a hook (or of a stored revision `cfg`). Its own job is the `ai` action; a hook whose target is
+    "tool" (#2103) runs that job as a direct tool call instead: no model, no approval wait, no AI budget."""
+    out = list(actions) if actions else [{"id": "main", "kind": "ai"}]
+    if not cfg or cfg.get("target") != "tool" or not cfg.get("tool"):
+        return out
+    own = {"kind": "tool", "tool": cfg["tool"], "args": cfg.get("tool_args") or {}, "approve": False,
+           "retry_safety": "manual_on_ambiguous"}
+    return [dict(own, **{k: a[k] for k in ("id", "when", "depends_on") if k in a}) if a.get("kind") == "ai" else a
+            for a in out]
 
 
 def view(actions: Optional[list]) -> list:
@@ -821,6 +865,11 @@ async def run_plugin(action: dict, ctx: dict, found: Optional[dict], level: str,
         raise
     did = ctx["delivery_id"]
     h = found["handler"]
+    import contextvars
+    import plugin_tool_calls
+    # ctx.call_tool inside the handler runs at the hook's level, capped by the handler's min_mode (#2103).
+    tok = plugin_tool_calls.bind(level, found.get("min_mode", "full"))
+    run_ctx = contextvars.copy_context()          # a sync handler's thread gets the same level
     try:
         if inspect.iscoroutinefunction(h):
             _INFLIGHT.add(did)
@@ -836,7 +885,7 @@ async def run_plugin(action: dict, ctx: dict, found: Optional[dict], level: str,
                                        maybe_acted=False)
                     _SLUG_INFLIGHT[slug] = _SLUG_INFLIGHT.get(slug, 0) + 1
             _INFLIGHT.add(did)
-            fut = asyncio.get_running_loop().run_in_executor(_plugin_pool(), _call_release, h, delivery,
+            fut = asyncio.get_running_loop().run_in_executor(_plugin_pool(), run_ctx.run, _call_release, h, delivery,
                                                               found.get("ctx"), did, slug)
             res = await asyncio.wait_for(asyncio.shield(fut), PLUGIN_TIMEOUT_S)
             if inspect.isawaitable(res):
@@ -849,6 +898,8 @@ async def run_plugin(action: dict, ctx: dict, found: Optional[dict], level: str,
         # can take it again.
         st = "retry" if found.get("idempotent") else "unknown"
         return Outcome(st, f"plugin error: {type(e).__name__}: {e}"[:300], maybe_acted=True)
+    finally:
+        plugin_tool_calls.reset(tok)
     if not isinstance(res, dict) or res.get("status") not in PLUGIN_RESULTS:
         return Outcome("unknown", "plugin answered without a known status (completed, accepted, retryable_error, "
                        "permanent_error, unknown, waiting_approval)", maybe_acted=True)
@@ -866,7 +917,7 @@ def tool_args(action: dict, ctx: dict) -> dict:
     tctx = {"payload": ctx.get("payload"), "fields": ctx.get("fields") or {},
             "event": {"id": ctx["event_id"], "hook_id": ctx["hook_id"], "received_at": ctx["received_at"]},
             "delivery": {"id": ctx["delivery_id"], "action_id": ctx["action_id"]}}
-    return {k: webhook_rules.render_value(v, tctx) for k, v in (action.get("args") or {}).items()}
+    return webhook_rules.render_tree(dict(action.get("args") or {}), tctx)
 
 
 async def run_tool(action: dict, ctx: dict, call_tool: Optional[Callable], level: str,

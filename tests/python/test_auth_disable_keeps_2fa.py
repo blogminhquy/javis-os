@@ -124,6 +124,8 @@ check("old sessions are dropped", not c.valid_session(dict(cl.cookies).get("javi
 # Setting a password again brings 2FA back in force.
 r = cl.post("/auth/setup", data={"username": "admin", "password": PW})
 check("setup again -> ok", r.json().get("ok") is True)
+check("setting a new password does not bypass the retained second factor",
+      r.json().get("needs_2fa") and "javis_session" not in r.cookies)
 check("CANARY: 2FA is still on after setup", c.totp_enabled() and c.totp_secret() == SEC)
 cl.cookies.clear()
 r = cl.post("/auth/login", data={"username": "admin", "password": PW})
@@ -148,6 +150,19 @@ c.totp_tat()
 check("totp_tat still turns 2FA off", not c.totp_enabled() and c.kept_totp() == {})
 
 # ============================================================
+# A missing key after a restore still requires a recovery code before issuing a session.
+import secrets_store
+set_account_with_2fa()
+check("disable before restoring without key", disable(password=PW, code=next_code()).json().get("ok"))
+cl.cookies.clear()
+(c.STATE_DIR / ".secret_key").unlink()
+secrets_store._fernet = None
+c._SETTINGS_CACHE["sig"] = None
+check("retained second factor cannot be decrypted", c.totp_hong())
+r = cl.post("/auth/setup", data={"username": "admin", "password": PW})
+check("password restoration requires recovery when key is missing",
+      r.json().get("needs_2fa") and "javis_session" not in r.cookies and c.totp_hong())
+
 # 4. Source canaries
 # ============================================================
 _src = (SERVER / "main.py").read_text(encoding="utf-8")

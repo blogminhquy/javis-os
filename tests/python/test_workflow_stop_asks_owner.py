@@ -23,6 +23,7 @@ os.environ.setdefault("JAVIS_STATE_DIR", tempfile.mkdtemp(prefix="javis-wf-stop-
 import pytest  # noqa: E402
 
 from tasks import TasksDeps, TasksFeature, workflow_stops_for_owner  # noqa: E402
+import verify_rubric  # noqa: E402
 
 # The verifier's reason carries "timeout": the old worker took the step error for a network blip and retried at once.
 FAIL = '{"pass": false, "reason": "trang giá bị timeout nên bài thiếu giá", "fixes": "thêm giá"}'
@@ -59,7 +60,7 @@ def _workflow_brain(tmp_path, monkeypatch, verify_answers, graph=False):
 
         async def query(self, prompt):
             calls.append(prompt)
-            if "KẾT QUẢ CẦN KIỂM CHỨNG" in prompt:
+            if verify_rubric.STEP_RESULT_HEADING in prompt:   # the verifier's run
                 yield {"type": "final", "content": answers.pop(0) if answers else ""}
                 return
             yield {"type": "final", "content": f"draft {len(calls)}"}

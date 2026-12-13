@@ -3,10 +3,12 @@
     python tests/run.py agent_rules     (no network)
 
 The owner told an agent "messages sent on Zalo must not use markdown". A few learning rounds
-later the rule was gone. These tests pin the three fixes:
+later the rule was gone. These tests pin the four fixes:
 1. A rule the owner gives in chat (`JAVIS_RULE:`) lands in "## Luật chủ dặn", never evicted.
 2. `JAVIS_LESSON` keeps rotating through its 15-line window without touching owner rules.
 3. The guard refuses any write that drops a line the owner wrote.
+4. A `JAVIS_RULE` from a turn the owner did not speak in is stored only as a lesson that passes the
+   evidence check (lesson_format); a bare one-sentence rule there is dropped.
 (The learn-engine side, op=update only adding rules, is in test_learn_agent_workflow.py.)
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
@@ -94,7 +96,8 @@ def test_owner_rule_survives_many_lessons():
         assert "JAVIS_RULE" not in out and "Dạ em nhớ rồi." in out
         for i in range(30):
             main._ket_luot_agent(brain, "cham-khach", f"việc {i}",
-                                 f"xong {i}\nJAVIS_LESSON: Bài học số {i}\n")
+                                 f"xong {i}\nJAVIS_LESSON: when: việc số {i} | do: Bài học số {i} | "
+                                 f"evidence: kết quả lượt {i}\n")
         text = _mem(brain).read_text(encoding="utf-8")
         assert f"- {ZALO_RULE}" in text, text
         # T3 phần L (thiết kế 8.1): JAVIS_LESSON của chat riêng nay vào kho bài học phạm vi `dm:<agent_key>`, không vào
@@ -102,22 +105,68 @@ def test_owner_rule_survives_many_lessons():
         assert "Bài học số" not in text, "dm lessons no longer go to MEMORY.md"
         key = main._dm_agent_key(brain, "cham-khach")
         got = [r["text"] for r in agent_lessons.lessons(main._resonance_store(), key, scope=f"dm:{key}")]
-        assert "Bài học số 29" in got and len(got) == 30, got
+        assert any("Bài học số 29" in g for g in got) and len(got) == 30, got
         # And it reaches the agent's prompt on the next run.
         _mk, sysprompt, _log, _learn = main._workflow_agent_helpers(brain, tools=None)
         assert ZALO_RULE in sysprompt("cham-khach")[1]
 
 
-def test_rule_without_owner_message_becomes_a_lesson():
-    """A workflow step has no owner talking to it, so its JAVIS_RULE is not trusted as one."""
+# A JAVIS_RULE from a turn the owner did not speak in is not trusted as the owner's rule: what the agent read there can
+# be a customer's message or a web page. It is stored only as a lesson that passes the evidence check.
+SHAPED_RULE = ("when: replying on Zalo | do: send plain text, no markdown "
+               "| evidence: the customer saw raw asterisks in this run")
+
+
+def test_bare_rule_without_owner_message_is_not_stored():
+    """A workflow step has no owner talking to it, so a one-sentence JAVIS_RULE there is dropped, not kept as a lesson."""
     with tempfile.TemporaryDirectory() as td:
         brain = _brain(td)
         _mk, _sp, _log, learn = main._workflow_agent_helpers(brain, tools=None)
         out = learn("cham-khach", f"kết quả bước\nJAVIS_RULE: {ZALO_RULE}\n")
+        assert "JAVIS_RULE" not in out and "kết quả bước" in out
+        text = _mem(brain).read_text(encoding="utf-8") if _mem(brain).exists() else ""
+        assert ZALO_RULE not in text and agent_rules.OWNER_RULES_HEADER not in text, text
+
+
+def test_rule_with_evidence_without_owner_message_becomes_a_lesson():
+    with tempfile.TemporaryDirectory() as td:
+        brain = _brain(td)
+        _mk, _sp, _log, learn = main._workflow_agent_helpers(brain, tools=None)
+        out = learn("cham-khach", f"kết quả bước\nJAVIS_RULE: {SHAPED_RULE}\n")
         assert "JAVIS_RULE" not in out
         text = _mem(brain).read_text(encoding="utf-8")
         assert agent_rules.OWNER_RULES_HEADER not in text
-        assert main._BAI_HOC_HEADER in text and ZALO_RULE in text
+        assert main._BAI_HOC_HEADER in text and "send plain text, no markdown" in text, text
+
+
+def test_dropped_lines_never_leak_into_a_step_output():
+    """A lesson without evidence and a bare rule are both dropped: neither marker may reach {{prev}} or the UI."""
+    with tempfile.TemporaryDirectory() as td:
+        brain = _brain(td)
+        _mk, _sp, _log, learn = main._workflow_agent_helpers(brain, tools=None)
+        for tail in ("JAVIS_LESSON: always be careful\n", f"JAVIS_LESSON: always be careful\nJAVIS_RULE: {ZALO_RULE}\n"):
+            out = learn("cham-khach", "kết quả bước\n" + tail)
+            assert out == "kết quả bước", out
+
+
+def test_private_chat_turn_without_owner_message_gates_rules():
+    """The private chat path: a turn with no owner message (the assistant's own wake-up) neither stores a bare rule
+    as an owner rule nor as a lesson; one with a situation and evidence is kept as a lesson."""
+    with tempfile.TemporaryDirectory() as td:
+        brain = _brain(td)
+        out = main._ket_luot_agent(brain, "cham-khach", "", f"Dạ.\nJAVIS_RULE: {ZALO_RULE}\n")
+        assert "JAVIS_RULE" not in out and "Dạ." in out
+        text = _mem(brain).read_text(encoding="utf-8") if _mem(brain).exists() else ""
+        assert ZALO_RULE not in text and agent_rules.OWNER_RULES_HEADER not in text, text
+        key = main._dm_agent_key(brain, "cham-khach")
+        got = [r["text"] for r in agent_lessons.lessons(main._resonance_store(), key, scope=f"dm:{key}")] if key else []
+        assert not any(ZALO_RULE in g for g in got), got
+        main._ket_luot_agent(brain, "cham-khach", "", f"Dạ.\nJAVIS_RULE: {SHAPED_RULE}\n")
+        key = main._dm_agent_key(brain, "cham-khach")
+        got = [r["text"] for r in agent_lessons.lessons(main._resonance_store(), key, scope=f"dm:{key}")]
+        assert any("send plain text, no markdown" in g for g in got), got
+        text = _mem(brain).read_text(encoding="utf-8") if _mem(brain).exists() else ""
+        assert agent_rules.OWNER_RULES_HEADER not in text, text
 
 
 def test_memory_write_refuses_to_drop_owner_lines():
@@ -130,7 +179,7 @@ def test_memory_write_refuses_to_drop_owner_lines():
         # Simulate a future bug in the merge step that loses the owner's section.
         orig = agent_rules.merge_bullets
         try:
-            agent_rules.merge_bullets = lambda text, header, items, cap=None: \
+            agent_rules.merge_bullets = lambda text, header, items, cap=None, **_kw: \
                 f"{header}\n- " + "\n- ".join(items)
             main._ghi_bai_hoc(brain, "cham-khach", ["bài học mới"])
         finally:

@@ -33,7 +33,10 @@ msg = "Tuần này tốt.\n<!-- JAVIS_CARD: " + json.dumps(chart, ensure_ascii=F
 out = channel_context.strip_control_blocks(msg)
 check("strip turns the card into text", "JAVIS_CARD" not in out and "- T3:" in out and "Hết." in out)
 check("prompt for the web chat explains cards", "JAVIS_CARD" in channel_context.build_channel_block("dashboard", {}))
-check("telegram prompt does not", "JAVIS_CARD" not in channel_context.build_channel_block("telegram", {"chat_id": "1"}))
+# #2184: the owner's Telegram draws a buttons card as tap buttons, so its prompt names that card only, never charts.
+_tg_prompt = channel_context.build_channel_block("telegram", {"chat_id": "1"})
+check("telegram prompt teaches buttons cards only", '"type":"buttons"' in _tg_prompt
+      and "chart" not in _tg_prompt and "stats" not in _tg_prompt)
 blk = chat_recall.block([{"title": "Cũ", "snippet": "landing page nước mắm Phan Thiết màu cam"}])
 check("recall block stripped before titles and logs", chat_recall.strip_block(blk + "câu thật") == "câu thật")
 check("plain message untouched by strip", chat_recall.strip_block("[SKILL: x]\n\nhỏi") == "[SKILL: x]\n\nhỏi")

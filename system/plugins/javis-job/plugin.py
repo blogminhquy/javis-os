@@ -31,7 +31,8 @@ except Exception:
     luot_dang_chay = None
 
 _TEN_TRANG_THAI = {"run": "đang chạy", "xong": "xong", "huy": "đã dừng",
-                   "bo_theo_doi": "ngừng theo dõi (vẫn chạy)"}
+                   "bo_theo_doi": "ngừng theo dõi (vẫn chạy, vẫn dừng được)",
+                   "gone": "đã tắt sau khi ngừng theo dõi"}
 
 
 def _chat(args, ctx) -> str:

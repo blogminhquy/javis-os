@@ -1261,6 +1261,10 @@ class ChatGPTLive(LiveProvider):
             return []
         if method == "thread/realtime/error":
             text = str(p.get("message") or "lỗi không rõ")
+            import plan_ban
+            # 2026-12-09: the provider locked the account this call runs on: the ChatGPT card pauses (plan_ban), so
+            # the next call takes another path instead of the card's next account.
+            plan_ban.note_error("openai-oauth", text, self.account)
             lim = quota_error(text)
             if lim is not None:
                 self.quota = lim
@@ -1462,6 +1466,8 @@ CHATGPT_UNAVAILABLE = {
     "no_cli": "Chưa cài Codex CLI nên chưa dùng được ChatGPT Live. Cài Codex rồi nối ChatGPT ở trang Models.",
     "no_login": "Chưa nối ChatGPT ở trang Models nên chưa dùng được ChatGPT Live.",
     "old_cli": "Codex CLI trên máy đã cũ (cần bản 0.153 trở lên) nên chưa dùng được ChatGPT Live. Cập nhật Codex rồi thử lại.",
+    "locked": "Thẻ ChatGPT đang tạm ngắt vì nhà cung cấp đã khoá một tài khoản của thẻ, nên chưa dùng được ChatGPT Live. "
+              "Xem thông báo ở chuông để mở lại.",
 }
 
 

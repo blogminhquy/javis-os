@@ -74,6 +74,7 @@ import claude_cli   # binary `claude`: tìm đường, auth, và danh mục mode
 import codex_models   # thang effort mà CHÍNH Codex khai cho từng model (model/list)
 import fast_mode   # composer Fast mode bolt: per-turn choice and per-brain parameters (0.164.0)
 import config as cfgmod
+import admin_setup
 import chat_jobs   # async /chat turns, POST /chat/jobs (#1021)
 import update_state
 _ver_tuple = update_state.ver_tuple
@@ -92,6 +93,7 @@ import image_vision
 import openai_oauth
 import signin_loss   # a plan card that lost its sign-in moves the turn on, like one out of quota (2026-11-12)
 import glitch_tokens   # junk Chinese spam tokens a model can emit are removed from bot answers (2026-11-30)
+import turn_lead_in   # a customer bot's reply leaves out the line written before a tool call (issue #2255)
 import claude_update   # tự chạy `claude update` hằng ngày để model mới hiện ra
 import codex_update   # the same for Codex CLI, the ChatGPT plan's model list (2026-12-08)
 import npm_latest   # newest version of an npm package, for the CLI cards
@@ -114,6 +116,7 @@ import model_routing   # 0.350.0: provider order, per-card model/effort, several
 import agent_model_pick   # 27/11/2026: a new assistant gets a model that fits, from the cards this machine runs
 import plan_limits     # the plan's 5-hour and weekly meters (side work pauses near the limit)
 import plan_accounts   # 0.353.0: several accounts on one subscription plan card (Codex, Grok, Claude Code)
+import plan_ban   # 2026-12-09: a plan account its provider locked pauses the card instead of rotating on
 import adv_keys   # gateway lists: Advanced API key (OpenAI route) and Claude Compatible (Anthropic route)
 import muse       # Muse (Meta, muse.ai) through Muse Gateway, tools through text (owner 26/11/2026)
 import provider_presets   # one-tap sellers (Kimi Code, GLM, MiniMax...) for the two gateway cards (29/11/2026)
@@ -160,6 +163,8 @@ import qr_login       # QR sign-in for connectors with their own sign-in command
 import oauth_mcp
 import system_sync   # tầng năng lực HỆ THỐNG (skill/loop mặc định) - update theo phiên bản app
 import agent_rules   # mục Luật chủ dặn / Bổ sung (tự học) + chốt chặn giữ dòng của chủ
+import lesson_format  # a JAVIS_LESSON is stored only with its situation, action and evidence
+import verify_rubric  # the six criteria every independent check of finished work applies
 import skill_router   # nguồn chân lý khám phá skill (canonical <brain>/skills) dùng chung mọi engine
 import skill_finder   # 2026-11-27: the skills that fit this turn, found by their whole text (suggestions, learning)
 import skill_usage     # telemetry: đếm skill nào THẬT SỰ được dùng qua javis_use_skill (tín hiệu DƯƠNG một chiều)
@@ -200,6 +205,7 @@ import workflow_graph          # Phase 10: workflow -> capability graph (thuần
 import workflow_runtime        # Phase 10: chạy graph có checkpoint/resume
 import write_path_runtime    # Phase 9: write có xác nhận, idempotency và reconcile
 from telegram_bot import TelegramBot, parse_chat_ids as tg_parse_ids
+import telegram_reply_buttons   # tap buttons under the owner's Telegram messages (#2184)
 import zalo_bot   # kênh Zalo Bot của chủ (API chính thức) - cùng khế ước với TelegramBot
 import owner_channels   # owner's control channels on Slack and WhatsApp (0.71.0)
 import whatsapp_bot     # WhatsApp transport + webhook router (0.71.0)
@@ -219,6 +225,7 @@ import push_presence      # which chat the owner is reading on any device: no pu
 import push_policy        # what earns a buzz: learning, daily budget, digest, urgent check (2026-11-23)
 import turn_done_notice   # a long chat turn that finishes rings the bell (the owner has left the screen)
 import chatbot_log       # nhật ký hội thoại khách + thống kê câu bot trả lời không nổi
+import bot_need_human    # the bot model asks for a person (#2167)
 import chatbot_runtime   # bộ giám sát Bot chuyên trách (mỗi bot một poller Telegram)
 import agent_avatar
 import avatar_upload   # ảnh đại diện tự tải lên của trợ lý và nhóm (0.176.0)
@@ -449,7 +456,7 @@ async def _csrf_guard(request: Request, call_next):
             and plugins_host.http_khong_cookie(_dr, request.method)):
         return await call_next(request)
     d = web_security.csrf_decision(request.method, request.headers.get("host", ""),
-                                   request.headers.get("origin"), cfgmod.gate_active())
+                                   request.headers.get("origin"), cfgmod.gate_active() or _network_request(request))
     if d:
         return JSONResponse({"error": d[1], "blocked": "web_security"}, status_code=d[0])
     # GET có tác dụng phụ (chạy workflow, duyệt node ghi): Origin không đủ, xem SIDE_EFFECT_GET.
@@ -466,7 +473,7 @@ async def _auth_guard(request: Request, call_next):
     Khi chạy public (0.0.0.0) lần đầu chưa có mật khẩu → vẫn chặn để ÉP tạo tài khoản trước
     (setup_required), tránh hở dashboard điều khiển Claude full quyền ra Internet."""
     renewed = ""
-    if cfgmod.gate_active():
+    if cfgmod.gate_active() or _network_request(request):
         path = duong_dan_router(request)   # KHÔNG phải request.url.path - xem duong_dan_router
         public = (path in _AUTH_PUBLIC_EXACT
                   or any(path.startswith(p) for p in _AUTH_PUBLIC_PREFIX)
@@ -528,7 +535,7 @@ def _token_ok(request, path: str) -> bool:
         # Who called, for routes that keep per-caller state (POST /chat/jobs, #1021).
         request.state.api_token_id = str(entry.get("id") or "")
         return True
-    cfgmod.note_token_failure(ip, raw[:12])
+    cfgmod.note_token_failure(ip, raw)
     return False
 
 DASHBOARD_PATH = Path(__file__).parent.parent / "dashboard"
@@ -636,7 +643,8 @@ app.add_middleware(_NenTinh, minimum_size=1024)
 # Every WebSocket handshake passes the same Origin/Host rules as HTTP writes (web_security.ws_decision).
 # The http middlewares below never see websocket scopes, and the WS routes only check a session when a
 # password is set, so without this a web page could open /ws/terminal on a default local install.
-app.add_middleware(web_security.WebSocketGuard, gate_active=lambda: cfgmod.gate_active())
+app.add_middleware(web_security.WebSocketGuard, gate_active=lambda: cfgmod.gate_active(),
+                   network_request=lambda connection: _network_request(connection))
 
 
 @app.middleware("http")
@@ -1993,12 +2001,15 @@ async def auth_status(request: Request):
     if not cfgmod.auth_enabled(cfg) and cfgmod.restore_admin_from_env():
         cfg = cfgmod.read_settings()
     enabled = cfgmod.auth_enabled(cfg)
-    require = cfgmod.require_login()
+    require = cfgmod.require_login() or _network_request(request)
     has_session = cfgmod.valid_session(request.cookies.get("javis_session", ""))
     # authed: có session thật; HOẶC bản local không bắt buộc login + chưa đặt mật khẩu (giữ UX cũ).
-    authed = has_session or (not enabled and not require)
+    authed = (enabled and has_session) or (not enabled and not require)
     return {"needs_setup": not enabled, "auth_required": enabled or require,
             "require_login": require, "authed": authed,
+            "activation_required": not enabled and not _on_this_machine(request),
+            "setup_step": cfg.get("setup_step", 0) if authed and not cfg.get("setup_done") else 0,
+            "setup_done": bool(authed and cfg.get("setup_done")),
             # The password is gone but an owner had one: the account form is shut here (see auth_setup), so the
             # dashboard shows the sign-in page with the way back instead of a form that would only refuse.
             "setup_locked": (not enabled) and cfgmod.setup_locked(cfg) and not _on_this_machine(request),
@@ -2018,9 +2029,13 @@ async def auth_status(request: Request):
 
 
 @app.post("/auth/setup")
-async def auth_setup(request: Request, username: str = Form(...), password: str = Form(...),
-                     setup_token: str = Form("")):
-    cfg = cfgmod.read_settings()
+def auth_setup(request: Request, username: str = Form(...), password: str = Form(...),
+               setup_token: str = Form(""), onboarding: str = Form("")):
+    with admin_setup.claim() as (db, cfg):
+        return _create_admin(request, username, password, setup_token, onboarding, db, cfg)
+
+
+def _create_admin(request, username, password, setup_token, onboarding, db, cfg):
     if not cfgmod.auth_enabled(cfg) and cfgmod.restore_admin_from_env():
         cfg = cfgmod.read_settings()
     if cfgmod.auth_enabled(cfg):
@@ -2042,19 +2057,27 @@ async def auth_setup(request: Request, username: str = Form(...), password: str 
             "here. The owner gets back in either way: set JAVIS_ADMIN_PASSWORD (the VPS Environment or the .env "
             "file) and restart Javis, or run python tools/reset_auth.py on the server and set a new password "
             "within 24 hours.")}, status_code=403)
-    # MÃ THIẾT LẬP đã bỏ (0.64.47, chủ dự án chốt 24/09): lần đầu chỉ cần tên + mật khẩu, bảo
-    # vệ tiếp theo là 2FA. `setup_token` vẫn nhận nhưng bỏ qua, để client cũ còn gửi không lỗi.
-    # Máy cài bằng install.sh có admin sẵn từ .env nên màn này không bao giờ hiện ra ở đó.
     password = cfgmod.clean_password(password)
     if len(password) < 8:
         return JSONResponse({"ok": False, "error": localefmt.chu("Mật khẩu tối thiểu 8 ký tự", "Password must be at least 8 characters")}, status_code=400)
+    if not _on_this_machine(request) and not admin_setup.verify(db, setup_token):
+        return JSONResponse({"ok": False, "activation_required": True, "error": localefmt.chu(
+            "Mã không đúng hoặc đã hết hạn. Hãy lấy mã mới trên máy chủ.",
+            "Incorrect or expired code. Get a new code on the server.")}, status_code=403)
+    db.execute("DELETE FROM activation")
+    if onboarding == "1" and not cfg.get("setup_done") and not cfgmod.owner_known(cfg):
+        cfg["setup_step"] = 2
     h, salt = cfgmod.hash_password(password)
     # Keep a 2FA config left by /auth/disable (0.224.0): it comes back in force with the new password.
     cfg["auth"] = {**cfgmod.kept_totp(cfg), "username": username.strip() or "admin",
                    "password_hash": h, "salt": salt}
     cfgmod.write_settings(cfg)
+    cfgmod.clear_sessions()
     cfgmod.clear_setup_reopen()
     _sec(request, "setup", user=username.strip() or "admin")
+    if cfgmod.totp_enabled(cfg) or cfgmod.totp_hong(cfg):
+        # Restoring a password must not grant a session without the retained second factor.
+        return {"ok": True, "needs_2fa": True}
     return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, username.strip() or "admin", "setup"),
                            request)
 
@@ -2407,7 +2430,7 @@ def _direct_local_request(request: Request) -> bool:
     host = request.client.host if request.client else ""
     if host not in ("127.0.0.1", "::1"):
         return False
-    return not any(request.headers.get(h) for h in _FORWARD_HEADERS)
+    return not any(h in request.headers for h in _FORWARD_HEADERS)
 
 
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -2423,6 +2446,20 @@ def _on_this_machine(request: Request) -> bool:
     except Exception:  # noqa: BLE001
         return False
     return host.strip("[]") in _LOOPBACK_HOSTS
+
+
+def _network_request(request) -> bool:
+    """Protect a local install served through a proxy even when its bind address is loopback."""
+    if any(h in request.headers for h in _FORWARD_HEADERS):
+        return True
+    if not request.client:
+        return True
+    try:
+        ipaddress.ip_address(request.client.host)
+    except ValueError:
+        # In-process ASGI transports can have a named peer instead of a TCP address.
+        return False
+    return not _on_this_machine(request)
 
 
 def _local_tool_call(request: Request) -> bool:
@@ -4206,7 +4243,7 @@ def _plan_main_signed_in(provider: str) -> None:
     _routing_main_fix(signed_in=(provider == "anthropic-cli"))
 
 
-def _clear_pin_limit(provider: str) -> bool:
+def _clear_pin_limit(provider: str, lift_lock: bool = True) -> bool:
     """The owner chose this card on purpose (made it MAIN, pinned a chat to it, or tapped "Use again now"), so its
     out-of-quota mark goes and the next turn tries it. A plan that really is still empty refuses before writing a word
     and the turn moves on to the next card (spec 6.4), so trying costs one quick refusal at most.
@@ -4229,6 +4266,8 @@ def _clear_pin_limit(provider: str) -> bool:
             model_routing.clear_rest(prov, plan_accounts.MAIN)   # one account: its rest IS the card's rest
     except Exception as e:  # noqa: BLE001 - lifting a mark must never fail the owner's click
         print(f"[routing] clear limit {prov}: {type(e).__name__}: {e}", file=sys.stderr)
+    if lift_lock:
+        had = plan_ban.clear(prov) or had   # 2026-12-09: the owner has seen the lock notice and chose the card again
     return _SIGNED_OUT.pop(prov, None) is not None or had
 
 
@@ -4251,6 +4290,10 @@ def _signed_out_until(provider: str, now: float = None) -> float:
     (`_claude_not_signed_in`), so turns, pinned assistants, workflow steps and team turns skip it before running it."""
     prov = str(provider or "")
     now = time.time() if now is None else now
+    if plan_ban.paused(prov):
+        # 2026-12-09: an account of the card was locked by its provider. Every path that skips a signed-out card skips
+        # it too, until the owner turns that account off or chooses the card again (plan_ban).
+        return now + signin_loss.RETRY_S
     until = float(_SIGNED_OUT.get(prov, 0) or 0)
     if until <= now:
         _SIGNED_OUT.pop(prov, None)
@@ -4410,12 +4453,24 @@ def _routing_main_fix(ask_claude: bool = False, signed_in: bool = False) -> bool
         return False
 
 
+class _ModelText(str):
+    """A refusal the MODEL printed as its answer, passed on as an error string (`_tg_signin_answer`). Its words may come
+    from a customer, so it never counts as the provider locking the account (plan_ban)."""
+
+
+def _lock_text(text) -> bool:
+    """Whether an engine's own error says its provider locked the plan account (plan_ban, 2026-12-09)."""
+    return not isinstance(text, _ModelText) and plan_ban.is_ban_error(text)
+
+
 def _signin_lost_text(provider: str, text, answer: bool = False) -> bool:
     """Whether an engine's error (or, with `answer`, its whole answer) says the plan card `provider` lost its sign-in.
     Only the four plan cards have a sign-in to lose; a quota sentence is never one."""
     prov = str(provider or "")
     if prov not in _ROUTING_PLAN_PROVIDERS or not str(text or "").strip():
         return False
+    if not answer and _lock_text(text):
+        return True     # 2026-12-09: the account was locked; `_note_signin_lost` then pauses the card (plan_ban)
     try:
         if _subscription_limit_event(str(text), _NHA_SANG_ENGINE.get(prov, ""))[0]:
             return False
@@ -4428,6 +4483,12 @@ def _signin_lost_message(provider: str, raw="") -> str:
     """What the owner reads when a plan card lost its sign-in and no other route took the turn."""
     name = _route_name(provider)
     detail = " ".join(str(raw or "").split())[:200]
+    if plan_ban.paused(provider):
+        return localefmt.chu(
+            f"⚠ {name}: tài khoản đang dùng bị nhà cung cấp khoá nên lượt này chưa chạy. Javis đã tạm ngắt {name}, "
+            f"không tự chuyển sang tài khoản khác; xem thông báo ở chuông để biết cách làm tiếp. (Chi tiết: {detail})",
+            f"⚠ {name}: the account in use was locked by its provider, so this turn did not run. Javis paused {name} "
+            f"and will not move to another account of it; the bell notice says what to do next. (Details: {detail})")
     return localefmt.chu(
         f"⚠ {name} mất đăng nhập nên lượt này chưa chạy. Vào trang Models đăng nhập lại {name}, hoặc chọn model khác."
         + (f" (Chi tiết: {detail})" if detail else ""),
@@ -4470,16 +4531,22 @@ def _claude_login_to_token(account: str = None, now: float = None) -> bool:
     return True
 
 
-def _note_signin_lost(provider: str, account: str = None, now: float = None) -> None:
+def _note_signin_lost(provider: str, account: str = None, now: float = None, text: str = "") -> None:
     """A turn on plan card `provider` was refused for a lost sign-in: turns skip the card for `signin_loss.RETRY_S`.
 
     On a card with several accounts the account that was refused rests, and the card itself is only marked when no
     other account can run (as `_note_pin_limit` does for quota). The owner is told once through the inbox. Never
-    raises: a mark must not turn one failure into two."""
+    raises: a mark must not turn one failure into two.
+
+    2026-12-09: when `text`, the refusal, says the provider LOCKED the account, the whole card pauses instead and no
+    other account of it is tried (plan_ban)."""
     prov = str(provider or "")
     if prov not in _ROUTING_PLAN_PROVIDERS:
         return
     now = time.time() if now is None else now
+    if text and _lock_text(text):
+        plan_ban.trip(prov, account or _PLAN_ACCOUNT_LAST.get(prov, plan_accounts.MAIN), text, now=now)
+        return
     if prov == "anthropic-cli" and _claude_login_to_token(account, now):
         return
     until = now + signin_loss.RETRY_S
@@ -4905,8 +4972,11 @@ def _route_view(mcfg, row, run=None, now: float = None) -> dict:
            # Effort of the card running (owner, 05/11/2026: the Effort chip follows a fallback card too). An assistant's
            # or Javis Core's chat thinks at its own level whatever the card; the composer shows that level there.
            "reasoning": _session_reasoning(mcfg or {}, row, prov) if prov else "off"}
-    limited, signed_out = {}, []
+    limited, signed_out, locked = {}, [], []
     for p in _uniq_ids([sel["provider"], *model_routing.order(mcfg or {})]):
+        if plan_ban.paused(p):
+            locked.append(p)         # 2026-12-09: paused after a lock (plan_ban); a sign-in would not bring it back
+            continue
         if _signed_out_until(p, now):
             signed_out.append(p)     # 2026-11-12: needs a sign-in, not a wait; never shown as "out of quota until"
             continue
@@ -4915,16 +4985,21 @@ def _route_view(mcfg, row, run=None, now: float = None) -> dict:
             limited[p] = until
     out["limited"] = limited
     out["signed_out"] = signed_out
+    out["locked"] = locked
     if out["fallback"]:
         lost = sel["provider"] in signed_out
-        until = 0 if lost else (limited.get(sel["provider"]) or _pin_limited_until(sel["provider"], now))
-        out["reason"] = "signin" if lost else "quota" if until else "unavailable"
+        paused = sel["provider"] in locked
+        until = 0 if lost or paused else (limited.get(sel["provider"]) or _pin_limited_until(sel["provider"], now))
+        out["reason"] = "locked" if paused else "signin" if lost else "quota" if until else "unavailable"
         out["until"] = float(until or 0)
         if lost and sel["provider"] == "anthropic-cli" and _claude_not_signed_in(mcfg) \
                 and not float(_SIGNED_OUT.get("anthropic-cli", 0) or 0) > now:
             # 2026-12-03: the CLI says it is not signed in, which may well be never: "lost" would be a guess.
             vi = f"{out['selected_name']} chưa đăng nhập → đang dùng {out['name']}."
             en = f"{out['selected_name']} is not signed in → using {out['name']}."
+        elif paused:
+            vi = f"{out['selected_name']} tạm ngắt vì một tài khoản bị khoá → đang dùng {out['name']}."
+            en = f"{out['selected_name']} is paused because an account was locked → using {out['name']}."
         elif lost:
             vi = f"{out['selected_name']} mất đăng nhập → đang dùng {out['name']}."
             en = f"{out['selected_name']} lost its sign-in → using {out['name']}."
@@ -5533,7 +5608,7 @@ def _coding_ctx_luot(row, brain=None, sid="", chat_id=""):
 
 
 async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=None,
-                          force_lazy=False, mode="full", coding_row=None, owner_sid="", owner_chat=""):
+                          force_lazy=False, mode="full", coding_row=None, owner_sid="", owner_chat="", for_bot=False):
     """Model API/OAuth dùng MCP của Javis qua HUB: đa tài khoản + quyền + audit + builtin tools
     (file vault, use_skill) → engine API cũng là agent thực thụ. anthropic-api giờ CÓ tool loop.
     ChatGPT OAuth ở các kênh tương tác đi qua Codex CLI native MCP, không dùng fallback này.
@@ -5541,7 +5616,10 @@ async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=Non
     `coding_row` (0.256.0), `owner_sid` / `owner_chat` (0.259.0): lượt chat CỦA CHỦ. Hub nhận thư
     mục làm việc và mức quyền (xem `_coding_ctx_luot`): tool file chạm được vào thư mục đó, mức
     Toàn quyền có terminal thật, có mốc khôi phục, và vòng tool có trần riêng. Lượt không truyền
-    gì (bot của khách, việc nền) giữ nguyên hộp công cụ cũ."""
+    gì (bot của khách, việc nền) giữ nguyên hộp công cụ cũ.
+
+    `for_bot` (2026-12-13, Bàn với Agent): a customer's words ride in the owner's turn, so the hub drops
+    OWNER_ONLY_TOOLS as for a customer bot, and with the hub off no connection is offered at all."""
     tools, route = [], {}
     inventory_tools, inventory_route = [], {}
     _cctx = (_coding_ctx_luot(coding_row, brain, owner_sid, owner_chat)
@@ -5565,13 +5643,14 @@ async def _api_stream_mcp(prov, key, model, messages, reasoning="off", brain=Non
                 tools, route = await mcp_hub.discover_all(
                     mode, vault_root=vault_root, force_lazy=force_lazy, staging=True,
                     workspace_root=list(_cctx.workspace_roots) if _cctx is not None else None,
-                    coding_ctx_cua_phien=_cctx,
+                    coding_ctx_cua_phien=_cctx, for_bot=for_bot,
                 )
-                inventory_tools, inventory_route = mcp_hub.registry_inventory(
+                # The registry snapshot has no bot variant: a bot turn's inventory is the list it was given.
+                inventory_tools, inventory_route = (tools, route) if for_bot else mcp_hub.registry_inventory(
                     mode, vault_root=vault_root, force_lazy=force_lazy, staging=True,
                     workspace_root=list(_cctx.workspace_roots) if _cctx is not None else None,
                     coding_ctx_cua_phien=_cctx)
-            else:
+            elif not for_bot:
                 servers = mcp_store.servers_for_client()
                 if servers:
                     tools, route = await mcp_client.discover(servers)
@@ -6687,6 +6766,17 @@ def _cli_fast(cli):
         pass
 
 
+def _cli_chrome(cli, owner=True):
+    """#2137: Claude in Chrome tools for an owner chat turn, when the owner turned it on in Claude Code. Customer bots
+    never get them; set every turn because the engine object outlives the turn."""
+    try:
+        import claude_chrome
+        on = bool(owner) and claude_chrome.default_on()
+    except Exception:  # noqa: BLE001 - never break a turn over the browser tools
+        on = False
+    cli.chrome = on
+
+
 def _codex_fast(cli):
     """Fast mode for Codex CLI (0.164.0): `-c service_tier=...`, replacing any earlier tier entry.
 
@@ -6791,7 +6881,7 @@ def _write_codex_profile():
     return None
 
 
-def _apply_grok_hub(cli, vault_root=None, mode="full"):
+def _apply_grok_hub(cli, vault_root=None, mode="full", bot=False):
     """Gắn MCP hub của Javis vào tiến trình `grok`, khoá theo đúng brain đang mở.
 
     Cùng khuôn `_apply_gemini_hub` ngay trên, và cùng lý do: Grok đọc `[mcp_servers.*]` từ
@@ -6815,12 +6905,14 @@ def _apply_grok_hub(cli, vault_root=None, mode="full"):
         headers = {"Authorization": f"Bearer {mcp_hub.hub_token()}", "X-Javis-Mode": mode,
                    "X-Javis-Engine": "grok"}
         headers["X-Javis-Vault"] = mcp_hub.vault_header_value(root)
+        if bot:   # a customer's words ride in this turn (Bàn với Agent): the hub drops OWNER_ONLY_TOOLS
+            headers["X-Javis-Bot"] = "1"
         hub = grok_cli.hub_entry(mcp_hub.hub_url(), headers)
     grok_cli.ghi_mcp_settings(root, hub)
     return cli
 
 
-def _apply_antigravity_hub(cli, vault_root=None, mode="full"):
+def _apply_antigravity_hub(cli, vault_root=None, mode="full", bot=False):
     """Gắn MCP hub của Javis vào tiến trình `agy`.
 
     Header y hệt ba engine kia (`Bearer hub_token` + X-Javis-Mode + X-Javis-Vault) nên hub áp
@@ -6844,11 +6936,13 @@ def _apply_antigravity_hub(cli, vault_root=None, mode="full"):
         headers = {"Authorization": f"Bearer {mcp_hub.hub_token()}", "X-Javis-Mode": mode,
                    "X-Javis-Engine": "antigravity"}
         headers["X-Javis-Vault"] = mcp_hub.vault_header_value(root)
+        if bot:   # a customer's words ride in this turn (Bàn với Agent): the hub drops OWNER_ONLY_TOOLS
+            headers["X-Javis-Bot"] = "1"
         hub = antigravity_cli.hub_entry(mcp_hub.hub_url(), headers)
     antigravity_cli.ghi_mcp_settings(root, hub)
     cli.hub_entry = hub      # agy acp gets it on the session, not from the shared HOME file (agy_acp.mcp_servers)
     try:
-        cli.mcp_config = mcp_hub.antigravity_config_path(mode, root) if hub else None
+        cli.mcp_config = mcp_hub.antigravity_config_path(mode, root, bot=bot) if hub else None
     except Exception as e:
         print(f"[antigravity hub] config riêng: {e}", file=__import__('sys').stderr)
     return cli
@@ -6900,6 +6994,36 @@ def _apply_mcp(cli, mode="full", brain=None):
     except Exception as e:
         print(f"[mcp apply] {e}", file=__import__('sys').stderr)
     return cli
+
+
+def _claude_read_only(cli, brain):
+    """A Claude Code turn that only reads (Bàn với Agent, `_tg_answer_engine`): its own read tools plus the Javis hub at
+    `suggest`. The allowlist makes the engine's gate refuse every other tool call by call: Bash, Write, Edit, WebFetch,
+    WebSearch, the claude.ai account's connectors and the machine's own MCP servers, which the hub level alone does not
+    reach. A customer's words ride in this turn, so the hub entry is a customer bot's (`claude_config_path(bot=True)`):
+    the hub hides OWNER_ONLY_TOOLS (web search and fetch, pages opened signed in as the owner, every other customer's
+    chat), and they are refused here as well, as on a bot's own Claude path. With the hub off only the read tools stay:
+    the connections would be called straight, at no level."""
+    hub = _hub_enabled()
+    cli.allowed_tools = list(READONLY_TOOLS) + (list(mcp_hub.allow_patterns()) if hub else [])
+    _apply_mcp(cli, mode="suggest", brain=brain)
+    if hub:
+        try:
+            cli.mcp_config = mcp_hub.claude_config_path("suggest", vault_root=cli.javis_vault, bot=True)
+        except Exception as e:  # noqa: BLE001 - no hub entry: the gate still refuses everything but the read tools
+            print(f"[claude read-only] {type(e).__name__}: {e}", file=sys.stderr)
+            cli.mcp_config = None
+        cli.mcp_strict = bool(cfgmod.read_settings().get("mcp", {}).get("strict")) and cli.mcp_config is not None
+    cli.disallowed_tools = (list(cli.disallowed_tools or [])
+                            + [f"mcp__javis__{t}" for t in sorted(mcp_hub.OWNER_ONLY_TOOLS)])
+    return cli
+
+
+def _codex_read_only(cli):
+    """A Codex turn that only reads (Bàn với Agent, `_tg_answer_engine`). The restricted Codex builders live in
+    `workflow_codex`, so the owner's other chats here never lose ChatGPT apps: see `workflow_codex.read_only_turn`."""
+    import workflow_codex
+    return workflow_codex.read_only_turn(cli, _codex_user_mcp_servers())
 
 
 # ============================================================
@@ -8630,7 +8754,8 @@ async def connect_result_stats(days: int = Query(7)):
 @app.post("/connect/zalo/start")
 async def connect_zalo_start(request: Request):
     data = await request.json()
-    return zalo_login.start(label=(data.get("label") or "").strip() or None)
+    return zalo_login.start(label=(data.get("label") or "").strip() or None,
+                            conn_id=(data.get("conn_id") or "").strip() or None)
 
 
 @app.get("/connect/zalo/status")
@@ -8754,15 +8879,15 @@ async def _report_sign_in(conn_id, after):
         print(f"[oauth report] {type(e).__name__}: {e}", file=sys.stderr)
 
 
-@app.get("/connect/oauth/callback")
-async def connect_oauth_callback(state: str = Query(""), code: str = Query(""), error: str = Query(""),
-                                 error_description: str = Query("")):
+async def _finish_oauth(state, code, error="", error_description=""):
+    """Turn a provider's answer into a saved sign-in, and everything that follows it (switch on, health light, name,
+    the chat that asked). Shared by the browser callback and the pasted address of a loopback sign-in (#2289)."""
     # 0.175.1: nhà cung cấp báo lỗi ở bước xin quyền (vd invalid_scope của Higgsfield/Clerk) thì không có code; đọc lỗi thật.
     # invalid_scope có cách gỡ: oauth_mcp bỏ phạm vi bị từ chối và trả trang đăng nhập mới, chuyển thẳng sang đó.
     res = await oauth_mcp.handle_callback(state, code, error, error_description)
     mcp_hub.invalidate_cache()
     if res.get("retry_url"):
-        return RedirectResponse(url=res["retry_url"], status_code=302)
+        return res
     after = res.get("after") or {}
     if res.get("ok") and after.get("enable") and res.get("conn_id"):
         # A sign-in link sent in chat (javis_add_mcp) left the connection off until the token arrived: switch it on.
@@ -8795,6 +8920,16 @@ async def connect_oauth_callback(state: str = Query(""), code: str = Query(""), 
             print(f"[oauth label] {e}")
         if after.get("chat"):
             await _report_sign_in(res.get("conn_id"), after)
+    return res
+
+
+@app.get("/connect/oauth/callback")
+async def connect_oauth_callback(state: str = Query(""), code: str = Query(""), error: str = Query(""),
+                                 error_description: str = Query("")):
+    res = await _finish_oauth(state, code, error, error_description)
+    if res.get("retry_url"):
+        return RedirectResponse(url=res["retry_url"], status_code=302)
+    if res.get("ok"):
         html = ("<html><body style='font-family:sans-serif;background:#111;color:#eee;text-align:center;padding-top:80px'>"
                 + localefmt.chu("<h2>✓ Đã kết nối thành công</h2><p>Đóng tab này và quay lại Javis, bấm Làm mới ở trang Kết nối.</p>",
                                 "<h2>✓ Connected successfully</h2><p>Close this tab, go back to Javis and click Refresh on the Connections page.</p>")
@@ -8805,6 +8940,30 @@ async def connect_oauth_callback(state: str = Query(""), code: str = Query(""), 
                 # Lời báo có thể mang error_description do nhà cung cấp (qua URL) gửi về: escape, không chèn HTML thô.
                 + f"<p>{html_mod.escape(str(res.get('error', '')))}</p></body></html>")
     return HTMLResponse(html)
+
+
+@app.post("/connect/oauth/paste")
+async def connect_oauth_paste(request: Request):
+    """Finish a sign-in whose provider returned to the loopback address (oauth_mcp.loopback_redirect, #2289): the
+    browser shows a page that does not load, and the owner pastes its address here. Only a pending sign-in started
+    from this Javis is accepted, matched by its unguessable `state`."""
+    data = await request.json()
+    state, code, error, desc = oauth_mcp.parse_return_address(data.get("url"))
+    if not state or not (code or error):
+        return {"ok": False, "error": localefmt.chu(
+            "Địa chỉ vừa dán không có mã đăng nhập. Sao chép TOÀN BỘ địa chỉ trên thanh địa chỉ của trang bắt đầu bằng "
+            "http://127.0.0.1 (có đoạn code=... và state=...) rồi dán lại.",
+            "The pasted address holds no sign-in code. Copy the WHOLE address from the address bar of the page that "
+            "starts with http://127.0.0.1 (it has code=... and state=...) and paste it again.")}
+    if not oauth_mcp.awaits_paste(state):
+        return {"ok": False, "error": localefmt.chu(
+            "Lượt đăng nhập này không còn chờ (hết hạn sau 10 phút, đã xong, hoặc là của lần bấm khác). Bấm Đăng nhập "
+            "lại để bắt đầu lượt mới.",
+            "This sign-in is no longer waiting (it expires after 10 minutes, already finished, or belongs to another "
+            "try). Press Sign in again to start a new one.")}
+    res = await _finish_oauth(state, code, error, desc)
+    return {"ok": bool(res.get("ok")), "conn_id": res.get("conn_id") or "", "retry_url": res.get("retry_url") or "",
+            "error": str(res.get("error") or "")}
 
 
 @app.get("/settings")  # def thường, xem ghi chú ở list_agents
@@ -8989,8 +9148,30 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
     elif section == "general":
         if "workspace_name" in patch:
             cfg["workspace_name"] = patch["workspace_name"] or "Javis OS"
+        if cfg.get("setup_step") and patch.get("setup_step") in (2, 3, 4):
+            cfg["setup_step"] = patch["setup_step"]
+            if isinstance(patch.get("setup_names"), dict):
+                cfg["setup_names"] = {k: str(patch["setup_names"].get(k, "")).strip()[:32]
+                                      for k in ("user", "assistant")}
+            if patch.get("setup_provider") in ("openai-oauth", "anthropic-cli", "openrouter", "ollama-local"):
+                cfg["setup_provider"] = patch["setup_provider"]
         if "setup_done" in patch:
             cfg["setup_done"] = bool(patch["setup_done"])
+            if cfg["setup_done"]:
+                cfg.pop("setup_step", None)
+                cfg.pop("setup_provider", None)
+                names = cfg.pop("setup_names", {})
+                if names.get("user") or names.get("assistant"):
+                    current = memory_control.read_profile()
+                    labels = (localefmt.chu("Gọi tôi là", "Call me"), localefmt.chu("Tên trợ lý", "Assistant name"))
+                    lines = [f"{label}: {names[k]}" for k, label in zip(("user", "assistant"), labels)
+                             if names.get(k)]
+                    updated = "\n".join([current] + [line for line in lines if line not in current.splitlines()]).strip()
+                    if len(updated) > memory_control.PROFILE_MAX:
+                        return JSONResponse({"ok": False, "error": localefmt.chu(
+                            "Hồ sơ đã đầy. Quay lại Cá nhân hóa và xóa hai tên để tiếp tục.",
+                            "Profile full. Go back to Personalize and clear both names to continue.")}, status_code=400)
+                    memory_control.write_profile(updated)
     elif section == "model":
         m = cfg["model"]
         # Đặt model chính theo provider (UI mới)
@@ -11710,14 +11891,35 @@ _BAI_HOC_RE = re.compile(r"^[ \t]*JAVIS_LESSON:[ \t]*(.+?)[ \t]*$", re.MULTILINE
 
 def _boc_bai_hoc(out):
     """Tách các dòng JAVIS_LESSON khỏi output agent. Trả (bài học, output đã sạch) -
-    phải bóc khỏi output vì `out` chảy tiếp vào {{prev}} của bước sau và lên UI."""
+    phải bóc khỏi output vì `out` chảy tiếp vào {{prev}} của bước sau và lên UI.
+
+    Every marker line leaves the output, but only a lesson with its situation, action and evidence comes back, in its
+    stored form (lesson_format, after Harness2): a lesson with nothing observed behind it is a guess, and a stored guess
+    misleads every later run."""
     if not out or "JAVIS_LESSON" not in out:
         return [], out
-    lessons = [m.group(1).strip()[:300] for m in _BAI_HOC_RE.finditer(out)][:3]
+    raw = [m.group(1).strip() for m in _BAI_HOC_RE.finditer(out)][:3]
     sach = re.sub(r"\n{3,}", "\n\n", _BAI_HOC_RE.sub("", out)).strip()
-    return [l for l in lessons if l], sach
+    return lesson_format.accept(l for l in raw if l), sach
 
-def _ghi_muc_bo_nho_agent(brain, slug, header, items, cap):
+
+def _rules_without_owner(rules, where):
+    """`JAVIS_RULE` lines from a turn the owner did not speak in (a workflow step, a team turn that does not answer the
+    owner's message, a private chat turn with no owner message), as lessons that may be stored.
+
+    Nothing in such a turn shows the rule came from the owner: what the agent read there can be a customer's message,
+    a web page, an earlier step's output or another agent's reply, so a line in it that reads like a standing order is
+    not one. Such a rule becomes a lesson only through the same evidence check as a `JAVIS_LESSON` line
+    (lesson_format.accept); a one-sentence rule has no situation and no evidence, so it is dropped. A rule the owner
+    gives in their own message is not this path: `_ket_luot_agent` stores it under the owner rules first."""
+    kept = lesson_format.accept(r for r in rules or [] if r)
+    dropped = len([r for r in rules or [] if r]) - len(kept)
+    if dropped:
+        print(f"[agent-memory] {where}: dropped {dropped} JAVIS_RULE line(s) from a turn without the owner "
+              "(no situation and evidence)", file=sys.stderr)
+    return kept
+
+def _ghi_muc_bo_nho_agent(brain, slug, header, items, cap, key=None, refresh=False):
     """Ghi bullet vào MỘT mục của memory/agents/<slug>/MEMORY.md (agent_rules.merge_bullets).
 
     Chốt chặn chung cho mọi lần ghi (sự cố 13/10, luật Zalo không markdown biến mất): mọi dòng
@@ -11729,7 +11931,7 @@ def _ghi_muc_bo_nho_agent(brain, slug, header, items, cap):
         f = _brain_memory_dir(brain) / "agents" / slug / "MEMORY.md"
         f.parent.mkdir(parents=True, exist_ok=True)
         text = f.read_text(encoding="utf-8") if f.exists() else ""
-        moi = agent_rules.merge_bullets(text, header, items, cap=cap)
+        moi = agent_rules.merge_bullets(text, header, items, cap=cap, key=key, refresh=refresh)
         mat = agent_rules.missing_owner_lines(text, moi, [_BAI_HOC_HEADER])
         if mat:
             print(f"[agent-memory] chặn ghi {header} ({slug}): làm rơi {len(mat)} dòng của chủ",
@@ -11743,8 +11945,12 @@ def _ghi_muc_bo_nho_agent(brain, slug, header, items, cap):
 def _ghi_bai_hoc(brain, slug, lessons):
     """Ghi bài học vào mục tự học của MEMORY.md. Vùng NGOÀI mục là của chủ - giữ nguyên
     từng ký tự. Trong mục: loại trùng (chuẩn hoá bỏ dấu câu/hoa thường) rồi cắt về
-    _BAI_HOC_TRAN dòng mới nhất."""
-    _ghi_muc_bo_nho_agent(brain, slug, _BAI_HOC_HEADER, lessons, _BAI_HOC_TRAN)
+    _BAI_HOC_TRAN dòng mới nhất.
+
+    The same situation and action seen again is one lesson: it moves to the newest place with the new evidence, so a
+    lesson that keeps proving true is not pushed out of the window by newer ones."""
+    _ghi_muc_bo_nho_agent(brain, slug, _BAI_HOC_HEADER, lessons, _BAI_HOC_TRAN,
+                          key=lesson_format.dedup_text, refresh=True)
 
 
 def _ghi_luat_chu(brain, slug, rules):
@@ -15283,17 +15489,7 @@ async def _run_workflow_step(node, prompt, mk, agent_sysprompt, sink, router=Non
         v_name, v_body, v_model, v_prov = agent_sysprompt(node.verify_agent, "workflow")
         await sink({"type": "step_verify", "i": index, "node": node.id,
                     "agent": v_name, "attempt": attempt})
-        v_sys = (
-            v_body + "\n\nVAI TRÒ KIỂM CHỨNG: Bạn là người ĐÁNH GIÁ độc lập. "
-            "Mặc định GIẢ ĐỊNH kết quả dưới đây ĐANG SAI và phải tự chứng minh. "
-            "Kiểm tra thực tế (đọc file/chạy thử nếu cần), KHÔNG chỉ đọc lướt. "
-            'CHỈ trả JSON 1 dòng: {"pass":true|false,"reason":"ngắn gọn vì sao","fixes":"cần sửa gì nếu fail"}.'
-        )
-        v_prompt = (
-            f"NHIỆM VỤ GỐC:\n{prompt}\n\n"
-            f"KẾT QUẢ CẦN KIỂM CHỨNG:\n{out}\n\n"
-            "Đánh giá kết quả có ĐẠT nhiệm vụ không. Trả JSON như hướng dẫn."
-        )
+        v_sys, v_prompt = verify_rubric.step_verifier(v_body, prompt, out)   # the six criteria (verify_rubric.py)
         vcli = mk(v_sys, v_model, v_prov, **_step_reasoning_kw(agent_sysprompt, node.verify_agent))
         v_out = ""
         v_err = ""
@@ -15314,11 +15510,7 @@ async def _run_workflow_step(node, prompt, mk, agent_sysprompt, sink, router=Non
             break
         attempt += 1
         await sink({"type": "step_retry", "i": index, "node": node.id, "attempt": attempt})
-        cur_prompt = (
-            f"{prompt}\n\n# KẾT QUẢ LẦN TRƯỚC (bị kiểm chứng đánh giá CHƯA ĐẠT):\n{out[:8000]}\n\n"
-            f"# PHẢN HỒI KIỂM CHỨNG:\n- Vấn đề: {reason}\n- Cần sửa: {fixes}\n"
-            "CẢI THIỆN kết quả lần trước theo phản hồi: giữ phần đã tốt, sửa đúng chỗ bị chê. Làm cho ĐẠT."
-        )
+        cur_prompt = verify_rubric.step_retry(prompt, out, reason, fixes)
     if learn:
         out = learn(node.agent, out)   # bóc JAVIS_LESSON + ghi bộ nhớ TRƯỚC khi out chảy tiếp
     if log_run:
@@ -15535,14 +15727,7 @@ def _workflow_agent_helpers(brain, tools, mode=None):
             + _agent_assets_block(brain, ameta)
             + f"\n# Bộ nhớ của bạn (file: {mem_path}):\n{amem or '(chưa có ký ức nào)'}\n"
             + (_AGENT_RECALL_NOTE.replace("{slug}", aslug) if (_recall is not None and _recall.indexed) else "")
-            + "\n# Tự bồi đắp lúc dùng: nếu cuối nhiệm vụ rút ra được bài học TÁI DÙNG cho vai này "
-              "(cách làm tốt hơn, lỗi cần tránh, ngữ cảnh riêng đã học được), KẾT THÚC câu trả lời "
-              "bằng tối đa 2 dòng riêng, mỗi dòng đúng dạng `JAVIS_LESSON: <bài học một câu>`. "
-              "Javis tự ghi vào mục `## Bài học (tự học)` của file bộ nhớ trên (tự loại trùng, giữ "
-              f"{_BAI_HOC_TRAN} dòng mới nhất). KHÔNG tự sửa file bộ nhớ trực tiếp - phần ngoài mục "
-              "đó là của chủ (chủ bảo sửa thì dùng `javis_improve` op=save). "
-              "Lượt chạy không có gì đáng nhớ thì ĐỪNG phát JAVIS_LESSON, và đừng "
-              "lặp lại bài học đã có trong bộ nhớ.\n"
+            + _AGENT_LESSON_RULE.replace("{cap}", str(_BAI_HOC_TRAN))
             + "\n# Luật chủ dặn: khi CHỦ nói rõ một luật lâu dài cho vai này (\"từ giờ\", \"luôn\", "
               "\"đừng bao giờ\", vd \"nhắn Zalo thì không dùng markdown\"), làm theo ngay VÀ kết thúc "
               "câu trả lời bằng một dòng riêng `JAVIS_RULE: <luật một câu, giữ nguyên ý chủ>`. Javis ghi "
@@ -15576,18 +15761,41 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         """Bóc JAVIS_LESSON khỏi output, ghi vào bộ nhớ agent, trả output ĐÃ SẠCH
         (marker không được chảy vào {{prev}} của bước sau hay lên UI)."""
         # JAVIS_RULE ở đây (bước workflow, việc nền) KHÔNG có chủ đang nói chuyện trực tiếp nên
-        # không đủ căn cứ là luật chủ dặn: bóc khỏi output và hạ xuống thành bài học. Đường chat
-        # với chủ (_ket_luot_agent) bóc JAVIS_RULE TRƯỚC khi gọi tới đây.
+        # không đủ căn cứ là luật chủ dặn: bóc khỏi output, chỉ giữ làm bài học khi qua cổng bằng chứng
+        # (_rules_without_owner). Đường chat với chủ (_ket_luot_agent) bóc JAVIS_RULE TRƯỚC khi gọi tới đây.
         rules, out = agent_rules.extract_rules(out or "")
         lessons, sach = _boc_bai_hoc(out or "")
-        lessons = lessons + rules
+        lessons = lessons + _rules_without_owner(rules, f"workflow {aslug}")
         if not lessons:
-            return out
+            return sach   # a lesson line the gate dropped leaves the output too, never only the stored ones
         if memory_control.learning_enabled(_brain_memory_dir(brain)):   # 0.188.0: off = strip, do not write
             _ghi_bai_hoc(brain, aslug, lessons)
         return sach
 
     return _mk, _agent_sysprompt, _log_run, _learn
+
+
+# How an agent learns while it works (after Harness2, github.com/google-research/harness2): a lesson names the situation
+# it applies to, the operation to perform, and what THIS run showed. `lesson_format` drops a line without evidence, so
+# the rule says so: a guess the model is told will be discarded is a guess it stops writing.
+_AGENT_LESSON_RULE = (
+    "\n# Learning while you work\n"
+    "When this task taught you something REUSABLE for this role (a better way to work, a mistake to avoid, a fact about "
+    "the owner's setup you checked), end your answer with at most 2 separate lines, each exactly:\n"
+    "`JAVIS_LESSON: when: <the kind of situation it applies to> | do: <what to do, concrete enough to apply and check> "
+    "| evidence: <what you saw in THIS run that shows it: a tool result, an error, the owner's correction, a check "
+    "that failed or passed>`\n"
+    "- A line without real evidence from this run is discarded, so never guess. A verified fact beats a procedure "
+    "for finding it again: `when: reading this shop's POS export | do: use column Net, Gross is before discount | "
+    "evidence: Gross minus Net equalled the discount total`.\n"
+    "- Aim between too general (`do: be careful`) and too narrow (`do: the fee is 250 since Jan 1`). Write the "
+    "situation as a pattern that can come back on another task, not as this task's facts.\n"
+    "- Javis stores the line in the `## Bài học (tự học)` section of the memory file above: the same situation and "
+    "action count as one lesson, and only the newest {cap} are kept. Nothing reusable learned: write no JAVIS_LESSON, "
+    "and never repeat a lesson already in memory.\n"
+    "- Do NOT edit the memory file yourself: outside that section it is the owner's (when the owner asks for an edit, "
+    "use `javis_improve` op=save).\n"
+)
 
 
 # Khối chèn vào prompt của MỌI agent (chat trực tiếp lẫn bước workflow). Sinh ra từ một cuộc
@@ -16003,8 +16211,10 @@ def _ket_luot_agent(brain, slug, user_message, final_text, conv_sid="", react_ou
     if rules and (user_message or "").strip():
         _ghi_luat_chu(brain, slug, rules)
         rules = []
-    # Không có câu của chủ trong lượt thì JAVIS_RULE không có căn cứ: hạ xuống bài học.
-    lessons, sach = _boc_bai_hoc(text + "".join(f"\nJAVIS_LESSON: {r}" for r in rules))
+    # No owner message in the turn: the JAVIS_RULE has nothing behind it, so it is kept only as a lesson that passes the
+    # evidence check, as on the workflow and team paths (_rules_without_owner).
+    lessons, sach = _boc_bai_hoc(text)
+    lessons = list(lessons) + _rules_without_owner(rules, f"dm {slug}")
     if lessons and not memory_control.learning_enabled(_brain_memory_dir(brain)):
         lessons = []   # 0.188.0: learning is off for this brain; the lines are still stripped from the answer
     if lessons:
@@ -16339,17 +16549,7 @@ async def _execute_workflow_raw(brain, slug, input="", tools=None, session_id=""
             # --- KIỂM CHỨNG bằng agent KHÁC (giả định kết quả SAI) ---
             v_name, v_body, v_model, v_prov = _agent_sysprompt(verify_slug, "workflow")
             yield {"type": "step_verify", "i": i, "agent": v_name, "attempt": attempt}
-            v_sys = (
-                v_body + "\n\nVAI TRÒ KIỂM CHỨNG: Bạn là người ĐÁNH GIÁ độc lập. "
-                "Mặc định GIẢ ĐỊNH kết quả dưới đây ĐANG SAI và phải tự chứng minh. "
-                "Kiểm tra thực tế (đọc file/chạy thử nếu cần), KHÔNG chỉ đọc lướt. "
-                'CHỈ trả JSON 1 dòng: {"pass":true|false,"reason":"ngắn gọn vì sao","fixes":"cần sửa gì nếu fail"}.'
-            )
-            v_prompt = (
-                f"NHIỆM VỤ GỐC:\n{task_f}\n\n"
-                f"KẾT QUẢ CẦN KIỂM CHỨNG:\n{out}\n\n"
-                "Đánh giá kết quả có ĐẠT nhiệm vụ không. Trả JSON như hướng dẫn."
-            )
+            v_sys, v_prompt = verify_rubric.step_verifier(v_body, task_f, out)   # same text as the graph path
             vcli = _mk(v_sys, v_model, v_prov,   # agent kiểm chứng cũng dùng model của nó
                        **_step_reasoning_kw(_agent_sysprompt, verify_slug))
             v_out = ""
@@ -16369,11 +16569,7 @@ async def _execute_workflow_raw(brain, slug, input="", tools=None, session_id=""
             yield {"type": "step_retry", "i": i, "attempt": attempt}
             # Evaluator-optimizer (cookbook Anthropic): lượt sau THẤY kết quả cũ + phản hồi
             # để CẢI THIỆN tiếp, không làm lại từ đầu (làm lại mù dễ lặp đúng lỗi cũ).
-            cur_prompt = (
-                f"{task_f}\n\n# KẾT QUẢ LẦN TRƯỚC (bị kiểm chứng đánh giá CHƯA ĐẠT):\n{out[:8000]}\n\n"
-                f"# PHẢN HỒI KIỂM CHỨNG:\n- Vấn đề: {reason}\n- Cần sửa: {fixes}\n"
-                "CẢI THIỆN kết quả lần trước theo phản hồi: giữ phần đã tốt, sửa đúng chỗ bị chê. Làm cho ĐẠT."
-            )
+            cur_prompt = verify_rubric.step_retry(task_f, out, reason, fixes)
 
         # Bước hỏng thì DỪNG CẢ LẦN CHẠY ở đây: không `step_done` (bước hỏng không phải bước
         # xong), không `done` (kết quả hỏng không phải kết quả), và không đẩy `out` sang
@@ -17311,7 +17507,7 @@ def _report_route(owner_chat, brain, kind, quiet=False, filtered=False) -> dict:
 
 async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
                         quiet=False, ngan="", viec=None, web="", card="", brain="", dedup="",
-                        level="", group="", title="", summary="", in_chat=True) -> tuple:
+                        level="", group="", title="", summary="", in_chat=True, buttons=None) -> tuple:
     """Báo cáo cho NGƯỜI YÊU CẦU loop/task (mặc định của Javis). Quy tắc:
       - owner_chat dạng "web:<sid>" → đẩy thẳng vào ĐÚNG khung chat web đã giao việc.
       - owner_chat dạng "zalo:<id>" → gửi qua bot Zalo cho ĐÚNG người đó.
@@ -17342,6 +17538,9 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
 
     `in_chat=False` (2026-12-02): the bell, the push and the outside channels only, no copy in the web chat. For a
     plain reminder ("drink water"), which has nothing to talk over afterwards and only made the chat longer.
+
+    `buttons` (#2184): the tap buttons of the report (`channel_context.reply_buttons` of its raw text). Only an
+    outside channel that can draw them uses them (the owner's Telegram); everywhere else the numbered list stays.
 
     Trả (ok, error). `ok` là ĐÃ TỚI ĐƯỢC NGƯỜI DÙNG, và hòm thư tính là tới: nó nằm ở
     server, còn sau F5, thấy được từ máy khác. Nhờ vậy một cái nhắc hẹn trên máy chưa đấu
@@ -17395,7 +17594,7 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     ext = route.get("external") or ""
     if ext:
         # Each channel on its own: one that fails does not stop the other or lose the report.
-        ok2, err2 = await _gui_qua_kenh(ext, text, ngan=ngan, viec=viec, web=web, card=card)
+        ok2, err2 = await _gui_qua_kenh(ext, text, ngan=ngan, viec=viec, web=web, card=card, buttons=buttons)
         ok, err = (ok or ok2), (err if ok2 else (err2 or err))
     if ok or not vao_hom:
         return ok, ("" if ok else err)
@@ -17424,7 +17623,7 @@ def _cat_cho_tg(text: str) -> str:
     return t[:_TRAN_TIN_TG].rstrip() + "\n\n… (còn nữa - xem đầy đủ trong hòm thư của Javis)"
 
 
-async def _gui_qua_kenh(owner_chat, text, *, ngan="", viec=None, web="", card="") -> tuple:
+async def _gui_qua_kenh(owner_chat, text, *, ngan="", viec=None, web="", card="", buttons=None) -> tuple:
     """Gửi qua ĐÚNG kênh đã giao việc. Tách khỏi `_notify_owner` để chỗ đó chỉ còn lo việc
     ghép hai đường (hòm thư + kênh), không lẫn với chi tiết của từng nhà.
 
@@ -17464,11 +17663,15 @@ async def _gui_qua_kenh(owner_chat, text, *, ngan="", viec=None, web="", card=""
     if not cid or cid not in ids:
         return False, ("Không rõ người nhận Telegram" if not cid else "Chat Telegram này không nằm trong danh sách được phép")
     target = cid
+    payload = {"chat_id": target, "text": _cat_cho_tg(text)}
+    keys = telegram_reply_buttons.keyboard(target, buttons) if buttons else None
+    if keys:
+        # #2184: a draft to approve gets tap buttons in place of its numbered list.
+        payload.update(text=_cat_cho_tg(channel_context.drop_button_list(text, buttons)), reply_markup=keys)
     import httpx
     try:
         async with httpx.AsyncClient(timeout=15) as c:
-            r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                             json={"chat_id": target, "text": _cat_cho_tg(text)})
+            r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload)
             d = r.json() if r.content else {}
             if d.get("ok"):
                 return True, ""
@@ -17719,7 +17922,8 @@ def _notify_live_warn() -> str:
         return ""
 
 
-async def _bao_nhac_hen(chat_id, text, viec=None, web="", brain="", dedup="", notice=None, in_chat=True) -> tuple:
+async def _bao_nhac_hen(chat_id, text, viec=None, web="", brain="", dedup="", notice=None, in_chat=True,
+                        buttons=None) -> tuple:
     """Đường BÁO của nhắc hẹn. Cùng chữ ký (chat_id, text) -> (ok, err) như `_tg_send_to` cũ,
     nhưng đi qua `_notify_owner` nên nhắc hẹn được đúng ba thứ mà trước đây nó không có:
     hòm thư ở server, đẩy về khung chat web khi chat_id là "web:<sid>", và thông báo đẩy.
@@ -17731,7 +17935,7 @@ async def _bao_nhac_hen(chat_id, text, viec=None, web="", brain="", dedup="", no
                                viec=viec, web=web, brain=brain, dedup=dedup,
                                level=str(n.get("level") or ""), group=str(n.get("group") or ""),
                                title=str(n.get("title") or ""), summary=str(n.get("summary") or ""),
-                               in_chat=in_chat)
+                               in_chat=in_chat, buttons=buttons)
 
 
 async def _voice_note_rel(brain, text) -> str:
@@ -17912,6 +18116,15 @@ async def _webhook_call_tool(brain, level, name, args):
     return str(await mcp_client.call_route(route, name, args or {}))
 
 
+async def _webhook_list_tools(brain, level):
+    """#2103: the tools a webhook may run directly, the hub's full list at the hook's level (no lazy tier)."""
+    if brain and brain != "brain" and not os.path.isdir(brain):
+        return []
+    specs, _ = await mcp_hub.discover_all(level, vault_root=str(_brain_root(brain)), include_plugins=True,
+                                          tool_allowlist=("*",))
+    return specs
+
+
 async def _webhook_send(chat_id, text, viec=None, web="", brain="", dedup=""):
     return await _notify_owner(chat_id, text, kind="report", source="webhook",
                                viec=viec, web=web, brain=brain, dedup=dedup)
@@ -17933,6 +18146,7 @@ webhook_feature = webhook_lazy.register(app, dict(
     plugin_handler=lambda brain, slug, name: plugins_host.find_webhook_handler(
         (str(_brain_root(brain)) if (not brain or brain == "brain" or os.path.isdir(brain)) else None), slug, name),
     call_tool=_webhook_call_tool,
+    list_tools=_webhook_list_tools,
     brain_exists=lambda brain: (not brain or brain == "brain" or os.path.isdir(brain)),
 ))
 
@@ -18841,26 +19055,30 @@ def _chuan_hoa_link_file(brain_root: str, text: str, files_written=None) -> str:
     return ra
 
 
-def _link_file_khong_thay(brain_root: str, text: str) -> list:
-    """Những target link/ảnh markdown trong câu trả lời mà KHÔNG có file trong brain (tối đa 5).
-    Bỏ qua URL, anchor, link /files/raw. Tuyệt đối ngoài brain cũng tính là không mở được."""
+def _missing_file_links(brain_root: str, text: str) -> list:
+    """Markdown link and image targets in an answer that point at no file (at most 5). URLs, anchors and /files/raw
+    links are skipped. A relative target is looked up from the brain root.
+
+    An absolute path outside the brain that exists is NOT missing (#2276): an engine reviewing a project on the machine
+    links its real files (Antigravity is told to write `file:///` links), and the note said they "may not have been
+    written", which read as Javis having made the paths up. Such a link is left as written (`_link_muc_tieu_moi`)."""
     if not text or not brain_root:
         return []
     try:
         broot = Path(brain_root).resolve()
     except Exception:
         return []
-    thieu, seen = [], set()
-    for muc in channel_context.markdown_targets(text):
-        raw = str(muc.get("raw") or "").strip().strip("<>")
+    missing, seen = [], set()
+    for target in channel_context.markdown_targets(text):
+        raw = str(target.get("raw") or "").strip().strip("<>")
         file_uri = _go_file_uri(raw)
         if file_uri is not None:
             raw = file_uri
         elif not raw or "://" in raw or raw.lower().startswith(_LINK_BO_QUA):
             continue
         path_only = _LINE_SUFFIX_RE.sub("", raw)
-        # Chỉ xét thứ TRÔNG NHƯ đường dẫn file (có thư mục hoặc có đuôi). `[Models](models)` hay
-        # `[xem](muc-2)` là chữ, không phải file - báo "không thấy" cho chúng là báo động giả.
+        # Only what LOOKS like a file path (a folder or an extension). `[Models](models)` or `[see](part-2)` is a
+        # word, not a file: calling it missing is a false alarm.
         if "/" not in path_only and "\\" not in path_only and not re.search(r"\.[A-Za-z0-9]{1,6}$", path_only):
             continue
         t = path_only
@@ -18872,28 +19090,29 @@ def _link_file_khong_thay(brain_root: str, text: str) -> list:
         t = _bo_gach_truoc_o_dia(t)
         try:
             if t.startswith("/") or t.startswith("~") or re.match(r"^[A-Za-z]:[\\/]", t):
-                cand = Path(t.replace("\\", "/")).expanduser().resolve()
-                cand.relative_to(broot)
+                candidate = Path(t.replace("\\", "/")).expanduser().resolve()
             else:
-                cand = (broot / re.sub(r"^(\./)+", "", t.replace("\\", "/")).lstrip("/")).resolve()
-            co = cand.exists()
+                candidate = (broot / re.sub(r"^(\./)+", "", t.replace("\\", "/")).lstrip("/")).resolve()
+            exists = candidate.exists()
         except Exception:
-            co = False
-        if not co and raw not in seen:
+            exists = False
+        if not exists and raw not in seen:
             seen.add(raw)
-            thieu.append(raw)
-        if len(thieu) >= 5:
+            missing.append(raw)
+        if len(missing) >= 5:
             break
-    return thieu
+    return missing
 
 
-def _cau_link_khong_thay(thieu: list) -> str:
-    """Dòng sự thật khi câu trả lời dẫn link tới file không có trong brain. Không đổ lỗi, không
-    đoán nguyên nhân; chỉ nói mình không thấy và chỉ chỗ tự kiểm."""
-    ds = ", ".join(f"`{x}`" for x in thieu[:5])
-    return ("⚠ Câu trả lời có dẫn link tới file không tìm thấy trong brain: " + ds +
-            ". Có thể file được ghi ở chỗ khác hoặc chưa được ghi thật. Kiểm tra ở trang Tệp tin "
-            "trước khi tin vào link đó.")
+def _missing_file_links_note(missing: list) -> str:
+    """The line of fact when an answer links to files that are not there. No blame, no guessed cause: it says what was
+    not found and where to check, in the language of whoever reads it (the chat page's, see websocket_endpoint)."""
+    names = ", ".join(f"`{x}`" for x in missing[:5])
+    return localefmt.chu(
+        "⚠ Câu trả lời có dẫn link tới file không tìm thấy: " + names + ". Có thể file được ghi ở chỗ khác hoặc chưa "
+        "được ghi thật. Kiểm tra ở trang Tệp tin trước khi tin vào link đó.",
+        "⚠ The answer links to files that were not found: " + names + ". They may have been saved somewhere else, "
+        "or not saved at all. Check the Files page before relying on those links.")
 
 
 @app.get("/lint")
@@ -22806,6 +23025,9 @@ async def _persist_turn(store, conv_sid, brain, user_message, final_text, turn_s
         print(f"[turn_saved] {type(_e).__name__}: {_e}", file=sys.stderr)
     user_message = chat_recall.strip_block(user_message)
     await asyncio.to_thread(store.auto_title, conv_sid, user_message)
+    # A Bàn với Agent turn: the conversation log and self-learning read this as the owner's own words, so the
+    # customer's messages in its block stay out of them (inbox_agent_chat.owner_words).
+    user_message = inbox_agent_chat.owner_words(user_message)
     log_conversation(brain, user_message, clean)
     # 0.188.0 (spec 12.3): a memory the model wrote during this turn without a source gets one: this chat, today.
     try:
@@ -22890,7 +23112,15 @@ async def websocket_endpoint(ws: WebSocket):
         await ws.close(code=1008)
         return
     await ws.accept()
-    await _chat_socket(ws)
+    # The page's interface language (cookie `javis_lang`), as `_ngon_ngu_thiet_bi` sets it for every HTTP request: an
+    # HTTP middleware never runs for a WebSocket, so every line the chat socket wrote (the missing-file and empty-promise
+    # notes, "Stopped this turn", errors) followed the machine's ui_lang, Vietnamese for an English page (#2265). Turns
+    # started here are tasks that copy this context, so they keep the language of the page that sent them.
+    lang_token = localefmt.dat_ngon_ngu_yeu_cau(ws.cookies.get("javis_lang", ""))
+    try:
+        await _chat_socket(ws)
+    finally:
+        localefmt.bo_ngon_ngu_yeu_cau(lang_token)
 
 
 async def _chat_socket(ws):
@@ -23108,7 +23338,7 @@ async def _chat_socket(ws):
                 _lost = _LIMIT_ENGINE_PROVIDER.get(str(engine_hint or ""), "")
                 if not noi and not _limit_state.get("quota") and _signin_lost_text(_lost, raw):
                     _limit_state["signin"] = True
-                    _note_signin_lost(_lost, account=_turn_acc.get(_lost))
+                    _note_signin_lost(_lost, account=_turn_acc.get(_lost), text=raw)
                     _CONTEXT_RUNTIME.record_runtime_event(
                         runtime_trace, "subscription.signed_out", {"engine": engine_hint, "model": model or ""})
                     frame["content"] = _signin_lost_message(_lost, raw)
@@ -24292,6 +24522,7 @@ async def _chat_socket(ws):
                 else:
                     _cli_prompt = _gio_luot_noi_mach(cli, _cli_do_sau(cli, reasoning, user_message), _lang_qd.lang)
                 _cli_fast(cli)
+                _cli_chrome(cli)
                 if not cli.session_id:
                     # Bỏ --resume là Claude Code mất sạch mạch cũ. Mở mạch mới mà không mang
                     # theo gì thì đó không phải tiết kiệm, đó là làm hỏng hội thoại: người
@@ -24382,6 +24613,10 @@ async def _chat_socket(ws):
                             _CONTEXT_RUNTIME.record_usage(
                                 runtime_trace, event.get("tokens_in", 0), event.get("tokens_out", 0))
                         elif etype == "error":
+                            if event.get("thread_full"):
+                                # #2272: the stored id is the full thread's; a turn not rerun below must not leave it
+                                # for the next message to resume (claude_thread_full.after_tools).
+                                await asyncio.to_thread(store.clear_cli_session_id, conv_sid)
                             if event.get("resume_failed"):
                                 resume_failed = True
                                 if suppress_resume_error:
@@ -24404,8 +24639,9 @@ async def _chat_socket(ws):
                     await ws.send_text(json.dumps({
                         "type": "system",
                         "content": localefmt.chu(
-                            "Phiên Claude cũ không còn trên máy - Javis đang khôi phục ngữ cảnh từ lịch sử đã lưu.",
-                            "The old Claude session is no longer on this machine - Javis is restoring "
+                            "Phiên Claude cũ không dùng tiếp được (mất hoặc đã đầy) - Javis đang khôi phục ngữ cảnh "
+                            "từ lịch sử đã lưu.",
+                            "The old Claude session cannot go on (lost or full) - Javis is restoring "
                             "the context from saved history.")
                     }))
                     cli.session_id = None
@@ -24442,8 +24678,9 @@ async def _chat_socket(ws):
                     final_text = ""      # khối _limit_state bên dưới lưu câu báo + hẹn chạy lại
                 elif final_text and not ws.acted and _signin_lost_text("anthropic-cli", final_text, answer=True):
                     # 2026-11-12: Claude Code prints "Not logged in · Please run /login" as the ANSWER too. It is
-                    # not one: the card is marked signed out and the turn may run on the next route.
-                    await ws.send_text(_limit_frame(final_text, "claude-code",
+                    # not one: the card is marked signed out and the turn may run on the next route. Marked as the
+                    # model's words (`_ModelText`): an answer never says the provider locked the account (plan_ban).
+                    await ws.send_text(_limit_frame(_ModelText(final_text), "claude-code",
                                                     cli.model or mcfg.get("claude_model") or ""))
                     final_text = ""
                 # Link file → dạng khung chat mở được, ưu tiên file vừa ghi trong lượt này.
@@ -24645,9 +24882,9 @@ async def _chat_socket(ws):
                 # Link file trỏ vào hư không → nói ra bằng một dòng riêng, cùng cách với lời hứa
                 # suông: không sửa câu của model, chỉ thêm sự thật ở dưới.
                 try:
-                    _thieu = _link_file_khong_thay(_brain_root(brain), final_text)
-                    if _thieu:
-                        await push_to_chat(conv_sid, _cau_link_khong_thay(_thieu))
+                    _missing = _missing_file_links(_brain_root(brain), final_text)
+                    if _missing:
+                        await push_to_chat(conv_sid, _missing_file_links_note(_missing))
                 except Exception as _e:
                     print(f"[link file] {type(_e).__name__}: {_e}", file=sys.stderr)
                 # Nén NỀN phần lịch sử cũ sắp rơi khỏi cửa sổ (chỉ engine API - CLI tự quản
@@ -25870,7 +26107,7 @@ chat_bridge.gan(lambda ws: _chat_socket(ws), lambda: _CHAT_RUNTIME, _gate_luu_lu
                 models=_gate_models, model_cua=_gate_chat_model, bao=_gate_bao, base_url=_gate_base_url,
                 pin_effort=_gate_pin_effort,
                 # `_pin_chat_model` sits with the /sessions routes further down: looked up when called.
-                ghim=lambda sid, prov, model: _pin_chat_model(sid, prov, model))
+                ghim=lambda sid, prov, model: _pin_chat_model(sid, prov, model, lift_lock=False))
 
 
 # ============================================================
@@ -26928,7 +27165,8 @@ async def agent_set_reasoning(slug: str, level: str = Form(...), brain: str = Fo
     return await asyncio.to_thread(_luu)
 
 
-async def _pin_chat_model(session_id: str, provider: str, model: str, brain=None, agent_pin: bool = False) -> dict:
+async def _pin_chat_model(session_id: str, provider: str, model: str, brain=None, agent_pin: bool = False,
+                          lift_lock: bool = True) -> dict:
     """Pin one chat's model, what the chat's model bar does (empty provider = follow the main model again). Shared by
     POST /sessions/{id}/model and Javis Gate (chat_bridge: the outside AI picks the model for the chat it writes in).
     A failure comes back as {"ok": False, "status", "error"}.
@@ -26942,7 +27180,9 @@ async def _pin_chat_model(session_id: str, provider: str, model: str, brain=None
         return {"ok": False, "status": 400, "error": localefmt.chu(f"provider không tồn tại: {prov}",
                                                                    f"provider does not exist: {prov}")}
     if prov:
-        _clear_pin_limit(prov)   # picking a model in the chat bar means "use this one": its old quota mark goes
+        # Picking a model in the chat bar means "use this one": its old quota mark goes. An outside AI picking it through
+        # Javis Gate (`lift_lock=False`) never lifts a pause the provider's lock set (plan_ban): only the owner does.
+        _clear_pin_limit(prov, lift_lock=lift_lock)
     _row = get_store().get_session(session_id)
     if _row and javis_core.is_core_channel(_row.get("channel")):
         _cp = await _set_core_pin(prov, model)
@@ -28131,6 +28371,7 @@ _GIA_INPUT_1M = {
     "fable": 10.0, "mythos": 10.0,
     "opus-5": 5.0, "opus-4-8": 5.0, "opus-4-7": 5.0, "opus-4-6": 5.0, "opus-4-5": 5.0,
     "opus": 15.0, "sonnet-5": 2.0, "sonnet": 3.0, "haiku": 1.0,
+    "gpt-6.3-astra": 8.0, "gpt-6.2-astra": 8.0,
     "gpt-5-mini": 0.25, "gpt-5": 1.25, "gpt-4o-mini": 0.15, "gpt-4o": 2.5, "o3": 2.0,
     "gemini-2.5-pro": 1.25, "gemini-2.5-flash": 0.30, "gemini": 0.30,
     # Same numbers and sources as usage_pricing.json (its "_gemini" note). Without these rows Gemini 3 and 4 fell to the
@@ -29515,7 +29756,7 @@ def _tg_signin_out(out: str, prov: str, account: str = None) -> bool:
     is marked signed out, so the next route and the next turns skip it (`_note_signin_lost`)."""
     if not _signin_lost_text(prov, out):
         return False
-    _note_signin_lost(prov, account=account)
+    _note_signin_lost(prov, account=account, text=out)
     return True
 
 
@@ -29534,7 +29775,7 @@ def _tg_signin_answer(out, prov: str, bot=None, acted: bool = False):
     if not txt:
         return out
     hit = signin_loss.is_signin_answer(txt) if bot else _signin_lost_text(prov, txt, answer=True)
-    return ("⚠ " + txt) if hit else out
+    return _ModelText("⚠ " + txt) if hit else out
 
 
 def _tg_signin_card(prov: str, kind: str, api_key) -> str:
@@ -29747,8 +29988,14 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
             # /chat caller is the authenticated owner, as on the dashboard, so end the turn through
             # the same handler as an agent chat there: owner rules and lessons are recorded, the run
             # is logged, and the lines are stripped before the turn is stored or returned.
-            out["text"] = _ket_luot_agent(brain, agent["slug"], text, out.get("text") or "",
-                                          conv_sid=conv_sid)
+            reply = out.get("text") or ""
+            if channel == "inbox":
+                # Bàn với Agent: the customer's messages sit in this turn next to the owner's words, so a JAVIS_RULE
+                # here is not stored as an owner rule; it becomes a rule card the owner saves or drops. The turn only
+                # reads, so a JAVIS_LESSON line is dropped too instead of stored: what the bot keeps from this panel is
+                # what the owner saves from a card.
+                reply = _boc_bai_hoc(inbox_agent_chat.rules_as_cards(reply))[1]
+            out["text"] = _ket_luot_agent(brain, agent["slug"], text, reply, conv_sid=conv_sid)
 
         # Cùng luật với dashboard: hứa "xong em báo" mà không có việc nền nào thì nói thẳng.
         # Ở kênh này tin nhắn CHƯA gửi đi nên nối luôn vào cuối, khỏi phải bắn thêm một tin.
@@ -29775,9 +30022,9 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
                 print(f"[hua suong telegram] {type(e).__name__}: {e}", file=__import__('sys').stderr)
             # Cùng luật với dashboard: link trỏ vào hư không thì nói ra, nối vào cuối tin.
             try:
-                _thieu = _link_file_khong_thay(_brain_root(brain), out.get("text") or "")
-                if _thieu:
-                    out["text"] = (out.get("text") or "") + "\n\n" + _cau_link_khong_thay(_thieu)
+                _missing = _missing_file_links(_brain_root(brain), out.get("text") or "")
+                if _missing:
+                    out["text"] = (out.get("text") or "") + "\n\n" + _missing_file_links_note(_missing)
             except Exception as e:
                 print(f"[link file telegram] {type(e).__name__}: {e}", file=__import__('sys').stderr)
         if conv_sid and ghi_kho and isinstance(out, dict):
@@ -29889,6 +30136,32 @@ def _tg_ket(clean_out, files, canh_bao="", loi=(), khach=False):
     return {"text": txt, "files": files or []}
 
 
+def _tg_buttons(ket, raw, bot=None):
+    """Carry the tap buttons of the raw answer (its JAVIS_ASK or JAVIS_CARD buttons block) next to its text (#2184).
+
+    Only `_tg_owner_answer` draws them, on the owner's own Telegram; other channels ignore the key and keep the
+    numbered list. A dedicated bot never gets them: customer chats are not part of this. A bot turn carries the
+    model's need-human message instead (`_bot_need_human`)."""
+    if bot:
+        return _bot_need_human(ket, raw)
+    btns = channel_context.reply_buttons(raw)
+    if btns and isinstance(ket, dict):
+        ket["buttons"] = btns
+    return ket
+
+
+def _bot_need_human(ket, raw):
+    """Carry the bot model's `<!-- JAVIS_NEED_HUMAN: ... -->` message from the RAW answer as `ket["need_human"]` (#2167).
+
+    `channel_context.strip_control_blocks` drops every JAVIS_* block from the text, this one too, so the chatbot runtime
+    never saw it there: the turn was not flagged and the bell stayed silent. The text keeps no marker either way."""
+    if isinstance(ket, dict):
+        note = bot_need_human.pick(raw)[1]
+        if note is not None:
+            ket["need_human"] = note
+    return ket
+
+
 # How many MESSAGES (customer and bot counted separately) a bot keeps of its chat with one person. A hard cut, not
 # a summary as on the owner's chat: a summary is one more model call, and a bot answering strangers has to stay
 # fast and cheap.
@@ -29956,7 +30229,8 @@ async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
     Lỗi giữa lượt KHÔNG dừng vòng lặp: một tool hỏng không có nghĩa là cả lượt hỏng, và luồng
     thường vẫn chạy tiếp ra câu trả lời. Đúng cách đường chat của chủ vẫn xử lý.
     """
-    out, loi, actual_model = "", [], api_model or "?"
+    loi, actual_model = [], api_model or "?"
+    turn = turn_lead_in.TurnText()   # issue #2255: the customer never gets the line written before a tool call
     _pinged = False
     try:
         async for ev in stream:
@@ -29965,10 +30239,11 @@ async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
                 if not _pinged:
                     _pinged = True
                     await progress("✍ Đang soạn câu trả lời…")
-                out += ev.get("content") or ""
+                turn.add(ev.get("content") or "")
             elif t == "meta":
                 actual_model = ev.get("model") or actual_model
             elif t == "tool_call":
+                turn.step()
                 await progress(f"⚙ Đang dùng công cụ: {ev.get('name', '')}")
             elif t == "usage":
                 usage_store.record(prov, actual_model, ev.get("input", 0), ev.get("output", 0))
@@ -29978,6 +30253,7 @@ async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
     except Exception as e:
         print(f"[bot {prov}] {type(e).__name__}: {e}", file=__import__('sys').stderr)
         loi.append(str(e))
+    out = turn.answer()
     junk = glitch_tokens.found(out)
     if junk:
         # 2026-11-30: a Zalo group bot ended a short answer with "彩神争霸电脑版", the name of a Chinese gambling app that
@@ -30000,7 +30276,7 @@ def _bot_ket(out, lich_su):
     """Đóng gói câu trả lời của một lượt bot đã chạy được."""
     lich_su.append({"role": "assistant", "content": out})
     _trim_bot_history(lich_su)   # cắt SAU khi thêm, không thì trần bị vượt đúng một lượt mỗi vòng
-    return {"text": channel_context.strip_control_blocks(out), "files": []}
+    return _bot_need_human({"text": channel_context.strip_control_blocks(out), "files": []}, out)
 
 
 # `_bot_cli_du_phong` đã gỡ ở 0.26.17. Nó là đường LUI cho ca "đọc không ra token OAuth nên
@@ -30305,19 +30581,32 @@ class _BoQua(Exception):
 _MO_ANH_BANG_CONG_CU = ("anthropic-cli", "openai-oauth")
 
 
-def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
-    """Prompt của bot mức Toàn quyền (0.85.3): ĐỦ prompt của kênh admin (CLAUDE.md, bộ nhớ, kỹ năng,
-    hướng dẫn điều phối) cho brain của bot, rồi VAI của Agent đè lên.
+# Opens a full-access bot's prompt (issue #2264). The owner's prompt below it starts "You are Javis" and carries the
+# owner's memory, and with the bot's role only at the end a first "Xin chào" or a sticker got Javis's greeting to the
+# owner ("Mình là Javis", "Anh cần em giúp gì cho hệ thống Javis?"). Now the identity comes first and again last.
+BOT_FULL_HEAD = (
+    "# === DEDICATED BOT: WHO YOU ARE IN THIS CHAT ===\n"
+    "You are not Javis here. You answer as the dedicated chatbot whose role is written at the END of this prompt, "
+    "which the owner set to FULL ACCESS. The person writing is one of the owner's customers or contacts, not the "
+    "owner: never greet them as the owner, never call yourself Javis, and never offer Javis's own features (the "
+    "dashboard, skills, tools, the brain). Their first message may be only a greeting, a sticker or a few letters: "
+    "answer it in that role too. The Javis instructions below only tell you which tools you have and how to use "
+    "them; wherever they differ from the role at the end, the role wins.\n\n")
 
-    Đủ prompt admin vì chủ muốn bot Toàn quyền làm được đúng những gì kênh admin làm, và phần hướng
-    dẫn công cụ, kỹ năng, giao việc nằm ở đó. Vai Agent đứng SAU và nói rõ nó thắng phần giới thiệu
-    Javis ở trên, để bot vẫn là con bot chủ dựng chứ không tự xưng Javis với khách."""
+
+def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
+    """The prompt of a bot at full access (0.85.3): the bot's identity first (`BOT_FULL_HEAD`, issue #2264), then the
+    WHOLE owner's prompt (CLAUDE.md, memory, skills, orchestration) for the bot's brain, then the Agent's role over it.
+
+    The whole owner's prompt because the owner wants a full-access bot to do what the owner's chat does, and the tool,
+    skill and delegation guidance lives there. The role comes last and says it wins over the Javis introduction, so the
+    bot stays the bot the owner built and never calls itself Javis to a customer."""
     base = build_system_prompt(brain, lang=lang, session_id=conv_sid or "")
-    return (base + "\n\n# === BOT TOÀN QUYỀN: VAI CỦA BẠN TRONG CUỘC CHAT NÀY ===\n"
-            "Bạn đang trả lời qua một bot chuyên trách mà chủ đã đặt ở mức TOÀN QUYỀN: bạn có đủ công "
-            "cụ, kết nối, kỹ năng và quyền thao tác như khi chủ chat trực tiếp với Javis. Người đang "
-            "nhắn có thể KHÔNG phải chủ. Nói chuyện theo đúng vai và quy định dưới đây; chỗ nào khác "
-            "phần giới thiệu Javis ở trên thì làm theo phần dưới.\n\n" + str(sys_bot or ""))
+    return (BOT_FULL_HEAD + base + "\n\n# === FULL-ACCESS BOT: YOUR ROLE IN THIS CHAT ===\n"
+            "You are answering through a dedicated bot the owner set to FULL ACCESS: you have the same tools, "
+            "connections, skills and rights as when the owner chats with Javis directly. The person writing is not "
+            "the owner. Speak in the role and follow the rules below; wherever they differ from the Javis "
+            "introduction above, follow the part below.\n\n" + str(sys_bot or ""))
 
 
 async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_model, reasoning,
@@ -30514,6 +30803,11 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     trả CHUỖI khi là thông báo lỗi (vỏ `_tg_answer` dựa vào đó để biết lượt nào đáng lưu)."""
     sess["last"] = text
     sess["sent"] = set()    # lượt mới → reset dedupe (endpoint /telegram/send-file add vào đây)
+    # Bàn với Agent (channel "inbox"): a customer's messages ride in this turn in front of the owner's words, so the
+    # turn only reads, on every engine: the hub at `suggest` (no file write, no outside action, no terminal, no job
+    # queued) plus each engine's own limit in its branch below. What the owner wants done comes back as a card.
+    read_only = channel == "inbox"
+    turn_mode = "suggest" if read_only else "full"
     reasoning = _bot_turn_reasoning(mcfg, prov, bot, agent)
     # The bolt is the owner's: customer chatbots answering strangers never inherit it.
     fast_mode.use(mcfg.get("fast") is True and not bot)
@@ -30586,7 +30880,10 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # message only (`clock`); Full-access bots take the owner's branches, which carry it already.
         _clock = ""
         if _muc == "full":
-            text = chatbot_runtime.full_turn_catch_up(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
+            # Issue #2264: labelled like the narrow paths (#2071), so a first "Xin chào" or a sticker is read as a
+            # customer's message, not as the owner talking to Javis.
+            text = chatbot_runtime.full_turn_catch_up(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES,
+                                                      label=chatbot_runtime.customer_label())
         else:
             text = chatbot_runtime.sync_private_history(sess, bot, meta, text, BOT_HISTORY_MAX_MESSAGES)
             # Issue #2071: the customer's words come labelled, so a bare "onew" or ".." is read as a customer's message,
@@ -30758,7 +31055,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             # Rỗng = đường tắt hụt (token gói thuê bao hết hạn, model không trả gì). Rơi
             # xuống engine đầy đủ bên dưới, người dùng vẫn có câu trả lời.
             if _txt.strip():
-                return {"text": channel_context.strip_control_blocks(_txt), "files": []}
+                return _tg_buttons({"text": channel_context.strip_control_blocks(_txt), "files": []}, _txt, bot)
 
     if prov in ("grok-cli", "antigravity-cli") or (prov == "openai-oauth" and not codex_steer.enabled()):
         # 0.213.0: one-shot engines take nothing mid-turn; what the owner sends meanwhile runs as the next turn.
@@ -30777,8 +31074,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             kcli.cwd = _brain_root(brain)
             kcli.model = actual_model
             kcli.instructions = sysprompt
-        kcli.mode = "full"
-        _apply_grok_hub(kcli, _brain_root(brain))
+        kcli.mode = turn_mode   # `suggest` also denies Grok's own Bash/Write/Edit (grok_cli.permission_cho_mode)
+        _apply_grok_hub(kcli, _brain_root(brain), mode=turn_mode, bot=read_only)
         _plan_account_apply(kcli, "grok-cli")   # 0.353.0: the Grok account that should run now
         if not kcli.is_available():
             return ("⚠ Chưa cài Grok Build CLI trên máy chạy Javis. Cài một lần:\n"
@@ -30792,14 +31089,25 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             _raw_cu, _tom_cu = _tg_lich_su_kho(store, conv_sid, text)
             _hoi = compaction.bootstrap_prompt(_raw_cu, _hoi, summary=_tom_cu)
         out, loi = "", []
+        _turn = turn_lead_in.TurnText()   # issue #2255: `final` joins every text of the turn, lead-ins too
+        t0, written = time.time(), []   # #2220: files the turn made go out with the reply, as for Codex and Claude
         async for ev in kcli.query(_hoi):
             et = ev.get("type")
             if et == "tool_call":
+                _turn.step()
+                try:
+                    written.extend(channel_context.candidate_paths_from_tool(ev.get("input") or {}))
+                except Exception:
+                    pass
                 await _p(f"⚙ Đang gọi: {ev.get('name', '')}")
+            elif et == "delta":
+                _turn.add(ev.get("content") or "")
             elif et == "final":
                 out = ev.get("content") or ""
             elif et == "error":
                 loi.append(str(ev.get("content") or ""))
+        if out and _bot_full:
+            out = _turn.answer(out)
         if not out and loi:
             _noi = _subscription_limit_message(loi[0], "grok-cli")
             return _noi or ("⚠ Grok Build CLI lỗi: " + loi[0][:400])
@@ -30808,7 +31116,12 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # như một câu lỗi: không vào nhật ký bộ nhớ, không vào vòng tự học.
         if not out:
             return "(không có nội dung)"
-        return {"text": channel_context.strip_control_blocks(out), "files": []}
+        # A voice note's mp3, an image: sent after the reply. None for a dedicated bot at "full" (issue #1785).
+        files = [] if _bot_full else channel_context.collect_turn_files(
+            out, written, t0, cwd=_brain_root(brain), exclude=sess["sent"], vault_root=_brain_root(brain))
+        clean_out = channel_context.strip_attached_media(
+            channel_context.strip_control_blocks(out), files, _brain_root(brain))
+        return _tg_buttons(_tg_ket(clean_out, files, khach=_bot_full), out, bot)
 
     if prov == "antigravity-cli":
         # Cùng khuôn nhánh Grok Build ngay trên: giữ object engine trong `sess` để mạch hội
@@ -30824,8 +31137,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             acli.cwd = _brain_root(brain)
             acli.model = actual_model
             acli.instructions = sysprompt
-        acli.mode = "full"
-        _apply_antigravity_hub(acli, _brain_root(brain))
+        acli.mode = turn_mode   # `suggest`: agy's sandbox, no auto-approved tool (antigravity_cli.co_quyen_cho_mode)
+        _apply_antigravity_hub(acli, _brain_root(brain), mode=turn_mode, bot=read_only)
         if not acli.is_available():
             return ("⚠ Chưa cài Antigravity CLI trên máy chạy Javis. Cài một lần:\n"
                     f"`{antigravity_cli.lenh_cai()}`\n"
@@ -30838,14 +31151,25 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             _raw_cu, _tom_cu = _tg_lich_su_kho(store, conv_sid, text)
             _hoi = compaction.bootstrap_prompt(_raw_cu, _hoi, summary=_tom_cu)
         out, loi = "", []
+        _turn = turn_lead_in.TurnText()   # issue #2255: `final` joins every text of the turn, lead-ins too
+        t0, written = time.time(), []   # #2220: files the turn made go out with the reply, as for Codex and Claude
         async for ev in acli.query(_hoi):
             et = ev.get("type")
             if et == "tool_call":
+                _turn.step()
+                try:
+                    written.extend(channel_context.candidate_paths_from_tool(ev.get("input") or {}))
+                except Exception:
+                    pass
                 await _p(f"⚙ Đang gọi: {ev.get('name', '')}")
+            elif et == "delta":
+                _turn.add(ev.get("content") or "")
             elif et == "final":
                 out = ev.get("content") or ""
             elif et == "error":
                 loi.append(str(ev.get("content") or ""))
+        if out and _bot_full:
+            out = _turn.answer(out)
         if not out and loi:
             _noi = _subscription_limit_message(loi[0], "antigravity-cli")
             return _noi or ("⚠ Antigravity CLI lỗi: " + loi[0][:400])
@@ -30854,7 +31178,12 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # như một câu lỗi: không vào nhật ký bộ nhớ, không vào vòng tự học.
         if not out:
             return "(không có nội dung)"
-        return {"text": channel_context.strip_control_blocks(out), "files": []}
+        # A voice note's mp3, an image: sent after the reply. None for a dedicated bot at "full" (issue #1785).
+        files = [] if _bot_full else channel_context.collect_turn_files(
+            out, written, t0, cwd=_brain_root(brain), exclude=sess["sent"], vault_root=_brain_root(brain))
+        clean_out = channel_context.strip_attached_media(
+            channel_context.strip_control_blocks(out), files, _brain_root(brain))
+        return _tg_buttons(_tg_ket(clean_out, files, khach=_bot_full), out, bot)
 
     if prov == "openai-oauth":
         # Telegram dùng cùng Codex CLI + MCP native như dashboard. Trước đây nhánh OAuth
@@ -30905,6 +31234,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             ccli.model = actual_model
             ccli.instructions = sysprompt
         _apply_codex_hub(ccli, _brain_root(brain))
+        if read_only:
+            _codex_read_only(ccli)
         _plan_account_apply(ccli, "openai-oauth")   # 0.353.0: the ChatGPT account that should run now
         ccli.steer = True   # 0.213.0: a channel turn takes messages mid-way when its gateway opened an inbox (codex_steer.py)
         if not ccli.is_available():
@@ -31000,7 +31331,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         clean_out = channel_context.strip_attached_media(
             channel_context.strip_control_blocks(out), files, _brain_root(brain)
         )
-        return _tg_ket(clean_out, files, canh_bao, loi, khach=_bot_full)
+        return _tg_buttons(_tg_ket(clean_out, files, canh_bao, loi, khach=_bot_full), out, bot)
     if (kind == "api" and api_key) or kind == "oauth":
         label = _api_label(prov)
         ident = (f"\n\n[Sự thật hệ thống: bạn chạy qua {label}, model '{api_model}'. "
@@ -31039,9 +31370,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         _chu_tg = not bot
         async for ev in (await _api_stream_mcp(
                 prov, api_key, api_model, sess["or"], reasoning, brain=brain,
-                mode=_muc_quyen_luot_chat(None, text) if _chu_tg else "full",
+                mode=(turn_mode if read_only else _muc_quyen_luot_chat(None, text)) if _chu_tg else "full",
                 owner_sid=(str(conv_sid or f"{channel}-{chat_id}") if _chu_tg else ""),
-                owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""))):
+                owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""), for_bot=read_only)):
             if ev["type"] == "text":
                 if not _pinged:
                     _pinged = True; await _p("✍ Đang soạn câu trả lời…")
@@ -31081,7 +31412,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         clean_out = channel_context.strip_attached_media(
             channel_context.strip_control_blocks(out), files, _brain_root(brain)
         )
-        return _tg_ket(clean_out, files, "", loi, khach=_bot_full)
+        return _tg_buttons(_tg_ket(clean_out, files, "", loi, khach=_bot_full), out, bot)
     else:
         _goc = _brain_root(brain)
         if sess["cli"] is None or getattr(sess["cli"], "cwd", None) != _goc:
@@ -31095,16 +31426,21 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # Cùng luật với nhánh CLI của web: tên model nhà khác không đưa cho `claude`.
         cli.model = ((api_model if prov == "anthropic-cli" else "")
                      or mcfg.get("claude_model") or None)
-        _apply_mcp(cli, brain=brain)
+        if read_only:
+            _claude_read_only(cli, brain)
+        else:
+            _apply_mcp(cli, brain=brain)
         _plan_account_apply(cli, "anthropic-cli", mcfg)   # 0.353.0: the Claude account that should run now
         t0 = time.time()
         written = []   # file agent ghi bằng tool Write trong lượt này (ứng viên auto-gửi)
         out = ""
         _streamed = ""   # phần đã stream - phương án dự phòng khi luồng đứt trước 'final'
+        _turn = turn_lead_in.TurnText()   # the same text cut at tool calls, for a customer bot (issue #2255)
         loi = []
         _pinged = False
         _cli_prompt = _gio_luot_noi_mach(cli, _cli_do_sau(cli, reasoning, _text_engine))
         _cli_fast(cli)
+        _cli_chrome(cli, owner=not bot)
         if not getattr(cli, "session_id", None):
             # Chưa có mạch native (phiên mới, hoặc vừa restart nên object engine dựng lại từ
             # đầu) thì mồi transcript đã lưu vào ĐÚNG MỘT lượt, y như dashboard vẫn làm. Có mạch
@@ -31145,11 +31481,13 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                         written.extend(channel_context.candidate_paths_from_tool(ev.get("input") or {}))
                     except Exception:
                         pass
+                    _turn.step()
                     await _p(f"⚙ Đang gọi: {nm}")
                 elif et == "tool_result":
                     await _p("✓ Nhận kết quả - đang phân tích…")
                 elif et == "text":
                     _streamed += ev.get("content") or ""
+                    _turn.add(ev.get("content") or "")
                     if not _pinged:
                         _pinged = True; await _p("✍ Đang soạn câu trả lời…")
                 elif et == "error":
@@ -31166,11 +31504,15 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         if _co_mach and _rf and not (out or _streamed):
             # Mạch cũ không còn (đổi thư mục làm việc ở 0.55.58, hoặc transcript bị dọn): mồi lại
             # từ kho phiên rồi chạy lại - cùng cách nhánh dashboard và Codex.
-            await _p("↻ Phiên Claude cũ không còn trên máy - đang khôi phục ngữ cảnh từ lịch sử đã lưu…")
+            # #2272: also a thread Claude Code calls full ("Autocompact is thrashing"), see claude_thread_full.py.
+            await _p(localefmt.chu(
+                "↻ Phiên Claude cũ không dùng tiếp được (mất hoặc đã đầy) - đang khôi phục ngữ cảnh từ lịch sử đã lưu…",
+                "↻ The old Claude session cannot go on (lost or full) - restoring the context from saved history…"))
             cli.session_id = None
             _raw_cu2, _tom_cu2 = _tg_lich_su_kho(store, conv_sid, text)
             await _chay_claude(compaction.bootstrap_prompt(_raw_cu2, _cli_prompt, summary=_tom_cu2))
-        out = out or _streamed
+        # Claude Code's `final` holds its last message only; the streamed fallback holds every text of the turn.
+        out = _turn.answer(out or None) if _bot_full else (out or _streamed)
         if not out:
             return "⚠ " + (loi[0] if loi else "Engine không trả về nội dung nào.")
         # Link file → dạng khung chat/Telegram mở được, ưu tiên file vừa ghi trong lượt này.
@@ -31189,7 +31531,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         clean_out = channel_context.strip_attached_media(
             channel_context.strip_control_blocks(out), files, _brain_root(brain)
         )
-        return _tg_ket(clean_out, files, "", loi, khach=_bot_full)
+        return _tg_buttons(_tg_ket(clean_out, files, "", loi, khach=_bot_full), out, bot)
 
 
 async def _tg_help_text(brain):
@@ -31443,6 +31785,13 @@ async def _tg_callback(data, chat=None):
     chat = chat_id người bấm → nút brain chỉ đổi cho PHIÊN của họ (model vẫn đổi toàn cục)."""
     data = data or ""
     chat_key = str(chat or "default")
+    if data.startswith(telegram_reply_buttons.PREFIX):
+        # A tap button under an answer or a report (#2184): the owner "sends" its reply. Only the chat it was sent to.
+        hit = telegram_reply_buttons.take(data, chat)
+        if not hit:
+            return {"alert": localefmt.chu("Nút này đã dùng hoặc hết hạn", "This button was used or has expired"),
+                    "chosen": ""}
+        return {"alert": "", "chosen": telegram_reply_buttons.chosen_text(hit), "as_message": hit["reply"]}
     if data == "mx":
         return {"text": "Đã đóng bảng chọn model.", "alert": "Đã đóng"}
     # ---- nút chọn brain (bs:<idx> | bx) - tác động PHIÊN của người bấm ----
@@ -31902,6 +32251,12 @@ async def _tg_owner_answer(text, meta=None, progress=None, channel="telegram"):
         head = "\n\n".join(x for x in (r["notice"], f"🤝 {ag['name']}" if ag else "") if x)
         if head:
             out["text"] = head + "\n\n" + (out.get("text") or "")
+        btns = out.pop("buttons", None)
+        keys = telegram_reply_buttons.keyboard(chat, btns) if (btns and channel == "telegram") else None
+        if keys:
+            # #2184: tap buttons in place of the numbered list; the stored turn keeps the list as the record.
+            out["text"] = channel_context.drop_button_list(out.get("text") or "", btns)
+            out["reply_markup"] = keys
     elif r["notice"]:
         out = r["notice"] + "\n\n" + str(out or "")
     return out
@@ -32942,6 +33297,13 @@ async def messenger_check(request: Request):
             info = await messenger_setup.debug_token(c, cr["access_token"], app_id, cr["app_secret"])
             wh = await messenger_setup.instagram_webhook(c, app_id, cr["app_secret"])
             chk.setdefault("items", []).append(messenger_setup.instagram_item(ig, info.get("scopes", []), wh))
+        # Issue #2172: settings can all be right while customers' messages still never arrive. Compare the Page's own
+        # inbox with Javis's; Repair files the missed ones in the inbox.
+        inb = await messenger_setup.inbound_check(c, aid, cr["page_id"], cr["access_token"], cr["app_secret"],
+                                                  repair=bool(body.get("repair")))
+        chk.setdefault("items", []).append(inb["item"])
+        if inb["item"]["ok"] is False:
+            chk["ok"] = False
     return {"ok": True, "account": _ms_account_view(channel_accounts.get_account(aid) or a),
             "check": chk, "repair_errors": errs}
 
@@ -35197,6 +35559,8 @@ def _agent_spec_available(spec: dict, settings: dict = None) -> tuple:
     on the message, as it already does for a card with no key or no CLI. The reason is part of that Vietnamese note."""
     prov = str((spec or {}).get("provider") or "")
     if _signed_out_until(prov):
+        if plan_ban.paused(prov):
+            return False, f"{_route_name(prov)} tạm ngắt vì một tài khoản bị nhà cung cấp khoá, xem trang Models"
         if prov == "anthropic-cli" and not float(_SIGNED_OUT.get(prov, 0) or 0) > time.time():
             # 2026-12-03: the CLI says it is not signed in, which may well be never (see _route_view).
             return False, f"{_route_name(prov)} chưa đăng nhập, cần đăng nhập ở trang Models"
@@ -35253,7 +35617,7 @@ def _team_quota_next(provider: str, eng, error) -> dict:
         return {}
     if _signin_lost_text(provider, error.detail):
         acc = getattr(eng, "account_id", None)
-        _note_signin_lost(provider, account=acc if isinstance(acc, str) and acc else None)
+        _note_signin_lost(provider, account=acc if isinstance(acc, str) and acc else None, text=error.detail)
         return {}
     return _step_quota_next(provider, eng, error.detail)
 
@@ -35362,7 +35726,7 @@ async def _step_run(build, prompt):
         held.append(ev)
         if ((t == "error" and not ev.get("resume_failed") and _signin_lost_text(prov, raw))
                 or (t == "final" and _signin_lost_text(prov, raw, answer=True))):
-            lost = True
+            lost = (raw if t == "error" else "") or True     # only an engine error may say the account was locked
             break
         if t == "text":
             written += raw
@@ -35382,7 +35746,7 @@ async def _step_run(build, prompt):
             pass
         acc = getattr(eng, "account_id", None)
         acc = acc if isinstance(acc, str) and acc else None
-        await asyncio.to_thread(_note_signin_lost, prov, acc)
+        await asyncio.to_thread(_note_signin_lost, prov, acc, None, lost if isinstance(lost, str) else "")
         try:
             nxt = build()
             nxt_acc = getattr(nxt, "account_id", None)
@@ -35595,9 +35959,14 @@ def _team_engine_for(team, agent_key, role):
             print(f"[plan accounts] team {tag}: {prov} account out of quota, running again on {nxt['id']}",
                   file=sys.stderr)
         slug = info.get("slug") or ""
-        # JAVIS_RULE trong lượt nhóm không có chủ nói trực tiếp với agent: hạ thành bài học (như bước workflow).
+        # JAVIS_RULE trong lượt nhóm không bao giờ thành luật chủ dặn: hạ thành bài học phạm vi nhóm. A reply turn answers the
+        # owner's own message in the team chat (team_runner.REPLY_ROLES), so a rule there is the owner's and is kept as
+        # before; every other team turn (a job step, a member speaking up) keeps it only through the evidence check, as
+        # a workflow step does (_rules_without_owner).
         rules, text = agent_rules.extract_rules(res["text"])
         lessons, clean = _boc_bai_hoc(text)
+        if req.get("role") not in team_runner.REPLY_ROLES:
+            rules = _rules_without_owner(rules, f"team {slug}")
         lessons = list(lessons) + list(rules)
 
         def commit():
@@ -37893,6 +38262,8 @@ inbox_agent_chat.register_routes(app, inbox_agent_chat.Deps(
     refuse=lambda text: project_context.blocked_reason(text),
     # A reply card's Send: the inbox's own Send, so the message goes out and is recorded as when typed in the box.
     send=lambda conv_id, text: conversations_routes.owner_reply(conv_id, text),
+    # Its "Bot học câu này": the same hook as the inbox's own draft Send.
+    learn_owner=chatbot_runtime.learn_from_owner,
     staged_file=_inbox_staged_file,
     # Stop: the engine processes of the turn carry the tag Telegram's /stop kills (`telegram:<chat_id>`).
     cancel=lambda chat_key: cancel_all(f"telegram:{chat_key}"),

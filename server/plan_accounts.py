@@ -30,6 +30,7 @@ from pathlib import Path
 
 import config as cfgmod
 import model_routing
+import plan_ban
 
 MAIN = "main"
 KIND = {"openai-oauth": "codex", "grok-cli": "grok", "anthropic-cli": "claude", "antigravity-cli": "agy"}
@@ -101,7 +102,23 @@ def home(provider: str, account_id: str, create: bool = True):
             p.mkdir(parents=True, exist_ok=True)
         except OSError:
             return None
+        _owner_only(p)
     return p
+
+
+def _owner_only(folder: Path) -> None:
+    """Only the user running Javis may open an account's folder (2026-12-09): it holds that account's login (a Codex
+    `auth.json`, a Google token file), and `mkdir` leaves it readable by every user of the machine. Also the folders
+    above it, up to `root()`. A no-op on Windows, which has no such bits. Best effort."""
+    if os.name == "nt":
+        return
+    top = root()
+    for d in (folder, folder.parent, top):
+        try:
+            if d == top or top in d.parents:
+                os.chmod(d, 0o700)
+        except OSError:
+            pass
 
 
 def env_for(provider: str, folder) -> dict:
@@ -280,6 +297,8 @@ def accounts(m: dict, provider: str) -> list:
 
 
 def usable(m: dict, provider: str, now: float = None) -> list:
+    if plan_ban.paused(provider):
+        return []           # 2026-12-09: one account was locked, the card waits for the owner (plan_ban)
     return [a for a in accounts(m, provider)
             if a["enabled"] and not model_routing.resting_until(provider, a["id"], now)
             and signed_in(provider, a["id"])]
@@ -297,7 +316,14 @@ def pick(m: dict, provider: str):
 
 def fallback(m: dict, provider: str):
     """The account to run when none is usable: the first switched-on, signed-in one even if resting (the provider then
-    says it is out of quota), never an account the owner switched off. None when every account is off."""
+    says it is out of quota), never an account the owner switched off. None when every account is off.
+
+    While the card is paused because its provider locked an account (plan_ban, 2026-12-09), the LOCKED account: a
+    caller that runs the card anyway (the only card left for a chat turn, a lone background link, a voice call) is
+    refused by the provider again and never reaches a healthy account of the card, such as the owner's main one."""
+    lock = plan_ban.locked(provider)
+    if lock:
+        return next((a for a in accounts(m, provider) if a["id"] in lock), None)
     return next((a for a in accounts(m, provider) if a["enabled"] and signed_in(provider, a["id"])), None)
 
 
@@ -327,6 +353,8 @@ def save(m: dict, provider: str, items: list, removed=None) -> None:
     for gone in gone_ids:
         remove_folder(provider, gone)
         model_routing.clear_rest(provider, gone)
+    # A locked account the owner turned off or removed no longer holds the card (plan_ban, 2026-12-09).
+    plan_ban.forget(provider, [a["id"] for a in clean if not a["enabled"]] + sorted(gone_ids))
 
 
 def add(m: dict, provider: str, account_id: str, label: str = "") -> None:
@@ -392,12 +420,13 @@ def identity(provider: str, account_id: str) -> dict:
 
 
 def view(m: dict, provider: str) -> list:
-    """What the Models page draws for a plan card's account list."""
-    out = []
+    """What the Models page draws for a plan card's account list. `locked`: the provider locked it (plan_ban)."""
+    out, lock = [], plan_ban.locked(provider)
     for a in accounts(m, provider):
         row = {"id": a["id"], "label": a["label"], "enabled": a["enabled"], "main": a["id"] == MAIN,
                "signed_in": signed_in(provider, a["id"]),
-               "resting_until": model_routing.resting_until(provider, a["id"])}
+               "resting_until": model_routing.resting_until(provider, a["id"]),
+               "locked": a["id"] in lock}
         if row["signed_in"]:
             row.update(identity(provider, a["id"]))
         if KIND.get(provider) == "claude":

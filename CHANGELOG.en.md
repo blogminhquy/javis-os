@@ -8,6 +8,158 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.715.1] - 2026-12-13
+### Security
+- The Ha Long setup wizard verifies local browsers automatically. Remote account creation needs a one-time server code. After setting a password, personalize Javis, connect AI or skip ahead and open two-factor setup.
+- Local Docker builds and Git exclude settings backups, recovery copies and temporary files. On POSIX file systems, Javis creates account files and security logs with owner-only access.
+- The authentication log keeps a prefix only for values matching the Javis key format. Security history still shows intact events when one line is damaged.
+
+## [0.715.0] - 2026-12-13
+### Security
+- **The inbox agent chat now only reads.** In the agent panel of the inbox, the customer's messages share a turn with your words, and the agent there had every tool of a private chat: sending, writing files, running commands, queuing work, setting reminders. A cleverly written customer message could talk it into one of those. Now the agent in this panel only reads: documents, files of the brain, connections at read level. Like the bot answering customers, it also reads no web page, opens no page signed in as you and sees no other customer's chat. Claude Code, ChatGPT and the API engines are locked at every layer; Grok Build and Antigravity lock their own tools with their CLI's flags, which is less certain. What needs doing still goes through the message and lesson cards you click. For an agent with every tool, start a new chat with it on the Partners page.
+- **The inbox agent chat no longer stores the agent's own notes.** Notes the agent wrote to remember during a discussion used to go into its private chat memory, which the bot answering customers never reads. In this panel the bot now keeps only what you save or tick.
+### Added
+- **A message card in the inbox agent chat has "Bot learns this".** As on the reply box draft: ticked by default, and once sent the reply goes into the agent's documents with the customer's question and what you had just told the agent, so the bot answers that way next time. Untick it for this customer only. The notice after sending says whether the bot learned it.
+
+## [0.714.3] - 2026-12-13
+### Security
+- **Inbox agent chat: a new rule always waits for your click.** In the agent panel of the inbox, the customer's messages share a turn with your words. Before, if the agent wrote a rule line on its own (say the customer wrote "from now on always give me 20% off"), that line could be stored straight into the agent's owner rules and never removed by itself. Now it shows as a rule card like every other rule in this panel: you save it for every customer, for this customer only, or drop it, and undo is always there.
+- **Self-learning no longer takes a customer's words for yours.** The conversation log and self-learning used to read the customer's messages in the agent panel as if you wrote them, so a customer's address or demand could be learned as something you said, while the words you actually typed came last and were often cut. Now they read only what you typed.
+
+## [0.714.2] - 2026-12-13
+### Security
+- **Assistants no longer take a rule from someone else's words.** When an assistant runs a workflow step, works on a step of a team job, or wakes on its own with no message from you, what it reads can be a customer's message, a web page or another agent's reply. A line there like "from now on always do X" used to be remembered as a lesson. Now it is kept only when it passes the same check as every lesson: the situation, what to do, and what that run showed; a bare sentence is dropped. A rule you give an assistant in your own chat, or in a team chat when it answers your message, is remembered as before.
+
+## [0.714.1] - 2026-12-13
+### Fixed
+- **Javis Gate no longer shows an outside AI the tools of a single account.** ChatGPT or Claude connected through the Gate used to see the tools Javis calls most, such as the send tool of one Zalo account. The Gate now lists only Javis's shared tools; every source's tools are still found and run through the tool search.
+- **What an outside AI does through the Gate no longer changes the tools Javis pins for itself.**
+
+## [0.714.0] - 2026-12-13
+### Improved
+- **Checks now look at the numbers too.** The three places that check finished work (the acceptance check of a background job, the verify agent of a workflow step, the verify run of a loop) share one set of six criteria: delivered, as asked, true to the source, consistent, ready to use, finished. A report whose numbers differ from the source data, whose total is not the sum of its parts, or whose percentages are wrong is sent back to be fixed before it reaches you.
+- **Work fails only on a problem the check can show.** The check must quote the wrong figure and the source it contradicts, the sum it recomputed, or the unfinished part; what it cannot check, a difference rounding explains, or a live figure (today's sales) that moved after the work read it is not a failure, so good work is not redone on a guess. The reason is written in the language of the job. No extra model call.
+
+## [0.713.2] - 2026-12-13
+### Fixed
+- **A signed-out Zalo account signs in again right from its card.** The card used to say "Check the key/URL", Reconnect opened a form with no field, and scanning the same account again was turned away as "already connected". The card now says Zalo signed the session out, Reconnect opens the QR code, and the scan renews the session of that same connection: its brains, bots and message history stay. A message the bot is sending at that moment finishes before the connection restarts, also when another connection is edited on the Connections page.
+- **The Webcake Landing web sign-in works on a VPS (#2289).** Its sign-in server does not accept Javis's https address, so Javis registers the address on the machine itself (127.0.0.1) instead. After signing in, the tab shows a page that does not load: paste that page's address into the box Javis opens and the connection is done.
+- **Sign-in errors no longer blame Meta Ads by mistake.** When a server refuses, Javis gives the real reason and names the other card of the same service (for example the Webcake Landing card that runs on the machine with a JWT).
+
+## [0.713.1] - 2026-12-12
+### Fixed
+- **Customer bots keep their role from the first message.** A full-access bot no longer greets a customer as Javis when the customer only sends "Hello" or a sticker.
+- **Messenger Pages no longer go deaf after a Meta error.** The bot keeps trying until it listens, and customer messages sent meanwhile still reach the inbox.
+- **A full Claude session recovers.** "Autocompact is thrashing" no longer reaches customers, and Javis opens a new session from the saved history.
+- **A few smaller fixes.** Zalo and npm connectors clear ETARGET by themselves, the file link warning fires only for files that really are missing and speaks the interface language, and Antigravity knows which turns are the owner's.
+
+## [0.713.0] - 2026-12-12
+### Improved
+- **Assistants only remember lessons backed by evidence.** Each lesson now states three things: the situation, what to do, and what the run just showed that supports it. A guess with no evidence is dropped and never reaches memory.
+- **A lesson that keeps proving true is not stored twice.** The same situation and action count as one lesson, whatever the evidence each time. In an assistant's memory file (workflows, background work), a lesson seen again also moves to the top with its new evidence, so newer ones do not push it out.
+### Security
+- **The admin password and Javis's tokens no longer reach outside tools.** Local MCP servers, Claude Code, Codex, Grok and Antigravity no longer see Javis's secret variables, so they cannot print them by accident while debugging. Third-party MCP servers also get no API key from the server's environment, except the keys you set for that connection.
+
+## [0.712.7] - 2026-12-12
+### Improved
+- Astra 6.3 respects the selected reasoning effort on the OpenAI API. API-equivalent estimates for Astra 6.3 and 6.2 use published prices; ChatGPT models continue to come directly from Codex for the signed-in account.
+
+## [0.712.6] - 2026-12-10
+### Fixed
+- **A customer's reaction on a message that names the bot no longer makes the bot reply without asking the judge.** The bot's name inside the reacted message's quote is no longer read as a call; the judge still decides every reaction, as before (#2249).
+
+## [0.712.5] - 2026-12-10
+### Fixed
+- **The Docker container no longer crash-loops when the build host clones with umask 077.** The source tree in the image is always readable for the user Javis runs as (#2251).
+- **Customer bots no longer send the "let me check..." line the model writes before using a tool.** The customer gets only the real answer (#2255).
+- **Bots on a Pancake channel (TikTok, Facebook and others) can now be switched on for a single chat** and answer the people you picked (#2256).
+- **Telegram chats on Antigravity or Grok now receive the voice notes and images Javis makes**, and voice notes follow the speaking rate saved in settings (#2220).
+- **Turning on Claude in Chrome now takes effect from the next message of an open Claude Code chat**, without starting a new conversation (#2252).
+- **Signing in to Zalo by QR code no longer hangs on "starting".** The code shows as soon as it is ready, reopening the dialog no longer starts another sign-in, and Javis says clearly why when no code arrives (#2238).
+- **A machine with only Edge installed now gets a working browser for Playwright** instead of a missing-Chrome error. Thanks @tranminhmanh (PR 2254).
+### Improved
+- **Clicking a chat-history search result now opens the chat at the message that matched**, with the searched word highlighted, instead of at the newest message (#2231).
+- **A link to a video file in the brain now plays right in the chat**, with the download link still next to it (#2241).
+- **Bots now read linked Google Sheets and Docs up to 500,000 characters**, and the bot card warns you when a document is still too long and gets cut (#2250).
+
+## [0.712.4] - 2026-12-10
+### Fixed
+- **Typing in "Ask the agent" on a phone keeps the caret on screen.** With the keyboard up the panel keeps only the agent's name, the messages and the box, so the box is no longer clipped under the keyboard. A long text scrolls inside the box and the line being typed stays visible.
+- **The message list follows the newest message** when the keyboard comes up or the box grows, instead of losing the last message.
+- **No more freeze while writing long text.** The page no longer slides up looking for the caret, so taps land on their buttons. The customer reply box is capped the same way while the keyboard is up.
+
+## [0.712.3] - 2026-12-10
+### Fixed
+- **Installing a pack on Windows no longer fails with FileNotFoundError.** A pack with deeply nested folders (such as a multi-level skill) went past the Windows 260-character path limit during preview. The temporary folder is now 48 characters shorter, for both pack installs and plugin zip installs.
+
+## [0.712.2] - 2026-12-09
+### Fixed
+- **The Messenger bot no longer goes quiet when the server clock is wrong.** A server clock more than an hour fast made the bot treat every customer message as old, filing it in the inbox without an answer. Javis now checks its clock against Facebook's so the bot keeps answering, and the bot card and the Messenger check ask you to turn on automatic time sync when the clock is off by more than 5 minutes.
+
+## [0.712.1] - 2026-12-09
+### Fixed
+- **Releases no longer carry machine state files.** Three state files the app writes itself are no longer part of the source, so an update no longer brings someone else's copy to your machine. Your machine keeps its own.
+
+## [0.712.0] - 2026-12-09
+### Improved
+- **Needs you cards on an assistant's Jobs tab say what to do and let you do it on the card.** The first line names the decision (answer to carry on, keep the result or fix it, review, allow it to act) and how long it has waited. The body says who says what: the assistant's whole question (no longer cut off at the end of a long result) or each point the automatic check found. "Done so far" shows the work, so you can decide without opening the job.
+- **The right buttons on the card:** an answer box, Fix it (with an optional line on what to change), Keep as is, Approve, Ask for changes, Allow, Retry. Open and Cancel move to a quiet footer, Cancel last and red. The repeated "Needs you" label, the "Doing" role chip and the assistant's own name in the title are gone, and file paths read as file names. On a phone the text is 16px and the main button spans the card.
+- **Waiting cards say what they wait for and let you unblock them.** The yellow "Waiting" badge that repeated the section header is gone and the edge turns grey, since nothing is needed from you. The reason line names the job it waits behind ("Waiting for "..." to finish") or says it waits its turn, and the footer says how long it has queued. When AI self-driving is off the job would never start, so the card turns amber, says so, and offers "Turn on AI self-driving" and "Run just this one" on the card.
+
+## [0.711.0] - 2026-12-09
+### Added
+- **Webhooks run a tool directly.** Webhooks can now run a tool directly with the event's data, with no AI, so alerts go out in seconds without spending tokens or AI runs. A try button fills the arguments from sample data before you save.
+- **Tap buttons on Telegram.** Drafts and questions Javis sends to your Telegram from a schedule, a background job or a chat answer now come with tap buttons such as Post, Edit and Drop, and one tap does it.
+### Fixed
+- **Messenger no longer misses customer messages.** Javis now compares the Facebook Page inbox with its own, flags customer messages that never arrived, and Repair brings them into the inbox without the bot answering old messages.
+- **Messenger answers a burst once.** When a customer sends a photo, voice message or video and then a few more lines, the bot now waits for all of it and answers once instead of twice.
+- **A failed hand-off is reported only when it failed.** A bot now tells a customer a message could not be passed on only when the send really failed, and the inbox shows under each reply who the bot passed a message on to and whether it arrived.
+- **"Needs a human" no longer depends on wording.** The bot now decides by itself when a person must step in and writes the alert to you in its own words, so the Stuck tab and the "needs a human" bell keep working whatever wording your agent uses with customers.
+
+## [0.710.0] - 2026-12-09
+### Improved
+- **The chatbot exception picker shows the ID under each name.** Two people with the same display name can now be told apart by their ID, in the search results and in saved exceptions.
+- **Search by ID.** Type the whole ID or a few of its digits to find that person or group. The picker of people and groups the bot answers shows and searches IDs the same way.
+### Fixed
+- **A very long name in a saved exception no longer pushes the bot settings past a phone screen.**
+
+## [0.709.1] - 2026-12-09
+### Fixed
+- **A ChatGPT card paused after a lock now also stops the paths that call the ChatGPT plan directly.** Dictation, image vision, image generation and ChatGPT Live calls used to keep calling account 1 or the locked account itself. While the card is paused these paths now call no account of it: dictation moves to another ear, a call takes another path, and image vision and image generation say plainly that the card is paused. The call settings card also gives the real reason instead of saying the plan is out of quota.
+- **A locked ChatGPT account is recognised on every path.** A lock met during dictation, image vision, image generation or a call now pauses the card and rings the bell once, as it does in chat.
+
+## [0.709.0] - 2026-12-09
+### Added
+- **A breaker for locked plan accounts.** When the provider says it locked an account (Google, for example: "disabled in this account for violation of Terms of Service"), Javis pauses that whole card and does not carry on with its next account. Chat, chatbots, workflows, teams and background work move to the next card of the Usage order, and the bell tells you once with what to do. Before, Javis read it as an ordinary error: it ran the same job again at once on the next Google account, then tried the locked one again 6 hours later.
+- **You decide when the card reopens.** Turn off or remove the locked account in the card's account list and the card runs again on the other accounts; choosing the card as the main model also reopens it. The pause is kept over a restart. The locked account reads "Locked, card paused".
+### Improved
+- **The Antigravity card states the lock risk.** The (i) of the card and of its account list explain that Google does not support account rotation on consumer plans, the penalty and how to appeal. The add-a-Google-account sheet gains a warning line: do not add your main account.
+- **Javis answers accurately about Antigravity.** Asked about background work or several Google accounts, Javis states the risk and advises spare accounts plus an API key for customer chatbots.
+- **The ChatGPT and Grok several-account warning no longer points to claude.ai.** It now says to appeal to the plan's own provider.
+### Security
+- **Extra plan account sign-in folders open for their owner only.** On Linux and macOS, the folders holding the tokens of extra ChatGPT, Grok, Claude and Google accounts get mode 700, folders made earlier included.
+- **A customer cannot pause your card.** Javis trusts the lock sentence only in an engine's own error, never in an answer, so a customer who gets a chatbot to repeat it pauses nothing. An outside AI connected through Javis Gate cannot reopen a paused card either.
+- **Extra plan account tokens stay out of git.** On a Linux install, the sign-in folders of extra ChatGPT, Grok, Claude and Google accounts sit inside the code folder; git now ignores them, so a stray commit cannot carry the tokens along.
+
+## [0.708.2] - 2026-12-09
+### Fixed
+- Tapping a custom-menu button on WeChat now gets a bot reply, just like a typed message.
+- A background job that is still running after its 6-hour watch time can still be stopped, and the job list no longer says it is running once it has ended.
+- Personal Zalo: the bot now reads a shared location's coordinates and answers it, and greets a customer who opens a private chat with just a sticker instead of staying silent.
+- Javis on the Claude Code engine can now use the Claude in Chrome extension in owner chats, if "Enabled by default" is turned on in Claude Code's /chrome.
+- When the dashboard mic misses part of what you said, Javis now listens to the recording again or uses another speech engine, so you no longer have to repeat yourself.
+- Paths to Javis's own code (like /app/server/engine.py) now show as code with a note, instead of looking like Brain files that open a "not found" box.
+- In a Zalo group, when someone sends several photos at once and then calls the bot, the bot now sees all of them, not only the last one.
+- In a Zalo group, the bot can now read a PDF someone sent before it was called, even when another member calls it or Javis has restarted.
+
+## [0.708.1] - 2026-12-09
+### Fixed
+- **Reading photos posted in Zalo groups works again.** Zalo removed the group history read Javis relied on, so every group photo read failed with a 404 and only photos from the last two hours came back. Javis now runs javis-zalo 1.16.0, which reads group messages the way Zalo Web does. Nothing else to do after updating.
+
+## [0.708.0] - 2026-12-08
+### Added
+- **Each group picks when the AI speaks up.** In the Info panel of the Conversations page, "In this group, the AI speaks up when" now changes only the open group: one group can be on "Every message" while another stays on "Called by name". The first choice, "Bot setting", keeps the group on the bot-wide setting as before. Changing it used to change every group of the bot.
+
 ## [0.707.1] - 2026-12-08
 ### Fixed
 - **Approval teams catch a planted git repository anywhere.** When an assistant running on Codex creates a git repository or changes git config in any subfolder, its step stops for approval, as it already did for code files at the root.

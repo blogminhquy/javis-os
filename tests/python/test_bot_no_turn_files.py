@@ -88,10 +88,11 @@ check("an answer without files passes unchanged", chatbot_runtime.drop_engine_fi
 # ============================================================
 src = (SERVER / "main.py").read_text(encoding="utf-8")
 core = src[src.index("async def _tg_answer_engine("):src.index("async def _tg_help_text(")]
-check("the engine core gathers turn files in three branches", core.count("collect_turn_files(") == 3,
+# Five branches since #2220: Codex, Claude Code, the API engines, Antigravity CLI and Grok Build.
+check("the engine core gathers turn files in five branches", core.count("collect_turn_files(") == 5,
       core.count("collect_turn_files("))
 check("CANARY: none of them runs for a full-access bot",
-      core.count("files = [] if _bot_full else channel_context.collect_turn_files(") == 3)
+      core.count("files = [] if _bot_full else channel_context.collect_turn_files(") == 5)
 
 import main  # noqa: E402
 

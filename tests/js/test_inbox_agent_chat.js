@@ -99,13 +99,26 @@ check("Info lists this chat's own rules, each removed with its X",
   /'<div class="ib-sec ib-rules">/.test(CV) && /agent-chat\/rule", \{ method: "POST", body: fd\(\{ text: r\.text, action: "undo" \}\) \}\)/.test(CV));
 // The reply card (2026-11-30, second pass): edited in place, sent from the card, then kept faded with a Sent mark.
 const ph = fn(AG, "  function partHtml(part, i, mi, c) {");
-const sc = fn(AG, "  async function sendCard(c, mi, pi, text) {");
+const sc = fn(AG, "  async function sendCard(c, mi, pi, text, learn) {");
 check("the reply card is edited in place, what is typed kept per card across redraws",
   /<textarea class="ag-q ag-edit"/.test(ph) && /s0\.edits\[k\] != null \? s0\.edits\[k\] : part\.text/.test(ph) &&
   /st\(c\.id\)\.edits\[part\.key\] = ed\.value;/.test(AG));
 check("Send sends the words in the card with the card's key, not the agent's first version",
-  /var words = ed \? ed\.value : part\.text;/.test(AG) && /if \(b\.classList\.contains\("ag-sendc"\)\) sendCard\(c, mi, pi, words\);/.test(AG) &&
-  /D\.fd\(\{ text: words, key: part\.key \}\)/.test(sc));
+  /var words = ed \? ed\.value : part\.text;/.test(AG) &&
+  /if \(b\.classList\.contains\("ag-sendc"\)\) sendCard\(c, mi, pi, words, !!\(lc && lc\.checked\)\);/.test(AG) &&
+  /D\.fd\(\{ text: words, key: part\.key, learn: learn \? "1" : "" \}\)/.test(sc));
+// "Bot học câu này" on the card (2026-12-13), as on the inbox's own draft.
+check("the card has Bot học câu này, ticked by default, unticking kept per card across redraws",
+  /'<label class="ag-learn" title="' \+ D\.esc\(t\("ib\.dr_learn_t"\)\)/.test(ph) && /\(learnOff \? "" : " checked"\)/.test(ph) &&
+  /var learnOff = !!\(k && s0\.noLearn && s0\.noLearn\[k\]\);/.test(ph) && /st\(c\.id\)\.noLearn\[part\.key\] = true;/.test(AG) &&
+  /\.ag-learn \{ display: inline-flex;[^}]*min-height: 44px; \}/.test(CSS));
+check("after the send the notice says whether the bot learned it",
+  /if \(learn\) said \+= " " \+ t\(d\.learned \? "ib\.ag_learned" : "ib\.ag_not_learned"\);/.test(sc) &&
+  !!vi["ib.ag_learned"] && !!vi["ib.ag_not_learned"] && !!en["ib.ag_learned"] && !!en["ib.ag_not_learned"]);
+check("the panel's (i) says the agent only reads and the bot learns only what is saved or ticked",
+  vi["ib.ag_info"].includes("Agent chỉ đọc") && vi["ib.ag_info"].includes("Bot học câu này") &&
+  vi["ib.ag_info"].includes("bot không tự học gì") && !vi["ib.ag_info"].includes("tự học từ những cuộc bàn") &&
+  en["ib.ag_info"].includes("only reads") && en["ib.ag_info"].includes("Bot learns this"));
 check("one send at a time; a refusal reloads the discussion",
   /if \(!part \|\| !part\.key \|\| !words \|\| s\.sending\) return;/.test(sc) && /load\(c\);/.test(sc));
 check("once sent the card stays, faded, with the words that went out and a Sent mark",

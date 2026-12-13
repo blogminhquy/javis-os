@@ -98,6 +98,11 @@ remote = TestClient(main.app, base_url="http://127.0.0.1:7777", client=("203.0.1
 r = local.get("/auth/reset-help")
 check("this computer: the button is offered", r.status_code == 200 and r.json().get("can_open") is True
       and r.json().get("file") == "reset-auth.bat", r.text)
+check("remote help requires a session", remote.get("/auth/reset-help").status_code == 401)
+check("proxy help requires a session", local.get("/auth/reset-help", headers={"x-forwarded-for": "192.0.2.1"}).status_code == 401)
+session = c.new_session()
+remote.cookies.set("javis_session", session)
+local.cookies.set("javis_session", session)
 r = remote.get("/auth/reset-help")
 check("another machine: steps only", r.status_code == 200 and r.json().get("can_open") is False, r.text)
 r = local.get("/auth/reset-help", headers={"cf-connecting-ip": "198.51.100.7"})

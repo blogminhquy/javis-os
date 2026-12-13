@@ -23,7 +23,7 @@ models, not identifiers.
 from __future__ import annotations
 
 import re
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 
 # Owner rules: never evicted, never rewritten by self-learning. Lives in the agent's
 # memory file (memory/agents/<slug>/MEMORY.md), which is loaded into every run of the agent.
@@ -84,23 +84,37 @@ def split_section(text: str, header: str) -> Tuple[List[str], List[str], List[st
 
 
 def merge_bullets(text: str, header: str, items: Iterable[str],
-                  cap: Optional[int] = None) -> str:
+                  cap: Optional[int] = None, key: Optional[Callable[[str], str]] = None,
+                  refresh: bool = False) -> str:
     """Append `items` as bullets to the `header` section, creating it at the end if absent.
 
     Duplicates (by `normalize`) are skipped. `cap=None` keeps every bullet; a number keeps
     only the newest that many. Lines outside the section come back exactly as they were.
+
+    `key` maps a bullet's text to what makes two bullets the same (default: the whole text). With
+    `refresh`, an item already there moves to the newest place and takes the new wording instead of
+    being skipped, so a lesson confirmed again by a later run outlives the cap rather than being
+    pushed out by newer, unconfirmed ones.
     """
     before, bullets, after = split_section(text, header)
-    seen = {normalize(b) for b in bullets}
+
+    def same(line: str) -> str:
+        body = line[2:] if line.startswith("- ") else line
+        return normalize(key(body) if key else body)
+
+    seen = {same(b) for b in bullets}
     for item in items:
         item = (item or "").strip()
         if not item:
             continue
         b = "- " + item
-        if normalize(b) in seen:
-            continue
+        k = same(b)
+        if k in seen:
+            if not refresh:
+                continue
+            bullets = [x for x in bullets if same(x) != k]
         bullets.append(b)
-        seen.add(normalize(b))
+        seen.add(k)
     if cap is not None:
         bullets = bullets[-cap:]
     while before and not before[-1].strip():

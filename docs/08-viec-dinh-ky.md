@@ -281,6 +281,7 @@ Nhắc hẹn chạy theo giờ. Webhook chạy theo **sự kiện**: khách vừ
 
 - **Một quy trình**: chọn quy trình có sẵn trong brain. Dữ liệu sự kiện thành đầu vào của quy trình.
 - **Một việc viết tay**: viết việc cần làm, ví dụ "Gọi lại cho khách trong 5 phút, ghi vào sổ khách hàng".
+- **Chạy thẳng công cụ**: chọn một công cụ Javis gọi được (công cụ của Javis, của kết nối, của plugin đang bật) và viết tham số dạng JSON. `{{payload}}` là cả sự kiện, `{{payload.a.b}}` là một trường trong đó; Javis điền từng giá trị vào đúng chỗ nên chữ trong sự kiện không làm hỏng JSON. Không qua AI nên chạy trong một hai giây, không tốn token và không tính vào số lượt AI mỗi giờ. Hợp với sự kiện có dạng cố định, ví dụ cảnh báo DOWN/UP của Uptime Kuma gửi vào nhóm Zalo. Bấm **Thử với dữ liệu mẫu** để xem tham số được điền từ sự kiện gần nhất (hoặc dữ liệu bạn dán vào), rồi **Chạy thật** nếu muốn thử gửi.
 
 Chọn mức quyền như nhắc hẹn (Chỉ đọc, Được ghi file, Toàn quyền), rồi **Lưu**.
 

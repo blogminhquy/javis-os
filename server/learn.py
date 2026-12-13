@@ -902,7 +902,13 @@ class LearnFeature:
             tail = [m for m in msgs if m.get("role") in ("user", "assistant") and m.get("content")][-2 * n_turns:]
             for i, m in enumerate(tail):
                 who = "NGƯỜI DÙNG" if m["role"] == "user" else "JAVIS(assistant)"
-                txt = str(m["content"])[:3000]
+                txt = str(m["content"])
+                if m["role"] == "user":
+                    # A Bàn với Agent turn carries the customer's messages in front of the owner's words; only the
+                    # owner's words are the user's here, or a customer's line could be learned as an owner rule.
+                    import inbox_agent_chat
+                    txt = inbox_agent_chat.owner_words(txt)
+                txt = txt[:3000]
                 parts.append(f"[{who}] {txt}")
                 seen += len(txt)
                 if seen > budget:

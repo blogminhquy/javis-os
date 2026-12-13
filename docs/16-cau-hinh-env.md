@@ -88,7 +88,7 @@ Chi tiết quan trọng về `JAVIS_HOST`: Javis dùng cơ chế "an toàn mặc
 | `JAVIS_BROWSER_MAX_DOWNLOAD_MB` | Cỡ tối đa một file tải về từ trang Trình duyệt (MB) | `200` | Cần tải file lớn hơn vào brain. |
 | `JAVIS_BROWSER_SEARCH` | Địa chỉ tìm kiếm của ô địa chỉ, `%s` là chỗ điền chữ | Google | Muốn tìm bằng công cụ khác, ví dụ `https://duckduckgo.com/?q=%s`. |
 
-Về tài khoản admin lần đầu: khi chạy public mà chưa có admin, lần đầu mở app chỉ hỏi tên đăng nhập và mật khẩu, nên **ai mở link trước sẽ tạo được admin**. Vì vậy nên đặt sẵn `JAVIS_ADMIN_USER` + `JAVIS_ADMIN_PASSWORD` (`install.sh` đã hỏi sẵn) để server boot lên là có admin, hoặc tạo tài khoản ngay sau khi deploy. Đăng nhập xong thì bật xác thực 2 lớp (2FA). Xem thêm ở [Bảo mật & tài khoản](14-bao-mat-tai-khoan.md).
+Khi tạo tài khoản quản trị từ xa, bạn cần mã dùng một lần từ máy chủ. Nếu đã đặt `JAVIS_ADMIN_PASSWORD`, hãy đăng nhập bằng tài khoản có sẵn. Chạy `python server/admin_setup.py` trong thư mục cài Javis trên máy chủ. Với Docker Compose, chạy `docker compose exec javis python server/admin_setup.py`. Đặt `JAVIS_REQUIRE_LOGIN=0` vẫn yêu cầu đăng nhập từ xa.
 
 Về tên miền riêng và HTTPS: VPS dùng Caddy nhập tên miền ngay trong **Cài đặt → Chung → Tên miền & SSL** rồi bấm **Bật SSL**. Riêng Hostinger, wizard tạo sẵn biến `DOMAIN_NAME` để sao chép sang Docker Manager rồi Redeploy. Khi truy cập đúng tên miền qua HTTPS, server tự bật cookie Secure nên không cần đặt `JAVIS_SECURE_COOKIE` thủ công. Chi tiết ở [Thương hiệu & tên miền](15-thuong-hieu-ten-mien.md).
 

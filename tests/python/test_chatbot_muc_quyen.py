@@ -322,7 +322,7 @@ for prov, kind in [(d["id"], d["kind"]) for d in main.PROVIDER_DEFS]:
     g = _goi[-1] if _goi else {}
     if not (g.get("duong") == "admin" and isinstance(r, dict) and r.get("text")):
         _le.append(prov)
-    elif "VAI CỦA BẠN TRONG CUỘC CHAT NÀY" not in (g.get("prompt") or ""):
+    elif not (g.get("prompt") or "").startswith(main.BOT_FULL_HEAD) or "YOUR ROLE IN THIS CHAT" not in (g.get("prompt") or ""):
         _le.append(prov + " (thiếu vai Agent)")
     elif str(g.get("brain") or "") not in ("brain-bot", str(main._brain_root("brain-bot"))):
         _le.append(prov + f" (sai brain: {g.get('brain')})")
@@ -334,6 +334,15 @@ _goi.clear()
 r = chay("openrouter", "api", {**BOT, "muc_quyen": "full", "_anh": ["/tmp/anh-khach.jpg"]})
 check("Toàn quyền: ảnh khách gửi tới engine dưới dạng đường dẫn để mở bằng công cụ",
       "/tmp/anh-khach.jpg" in str((_goi[-1] if _goi else {}).get("hoi")))
+# Issue #2264: a full-access bot's first "Xin chào" was answered as Javis greeting the owner. Its prompt now opens with
+# the bot's identity, and the message carries the customer label the narrow paths have had since #2071.
+_goi.clear()
+chay("openrouter", "api", {**BOT, "muc_quyen": "full"}, hoi="Xin chào")
+_g = _goi[-1] if _goi else {}
+check("#2264 Toàn quyền: tin của khách mang nhãn tin khách",
+      (main.chatbot_runtime.customer_label() + "\nXin chào") in str(_g.get("hoi")))
+check("#2264 Toàn quyền: prompt mở đầu bằng danh tính của bot, không phải Javis",
+      str(_g.get("prompt") or "").startswith(main.BOT_FULL_HEAD) and "You are not Javis here" in main.BOT_FULL_HEAD)
 
 # ============================================================
 # 5. Mức Được ghi: mọi bộ não có đường công cụ hẹp đều dùng được, hai CLI còn lại nói thật

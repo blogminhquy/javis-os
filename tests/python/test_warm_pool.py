@@ -269,6 +269,13 @@ check("another model is", claude_warm.fingerprint(eng, opts(model="opus")) != fp
 check("another session is", claude_warm.fingerprint(eng, opts(resume="S2")) != fp)
 check("another effort is", claude_warm.fingerprint(eng, opts(effort="high")) != fp)
 check("another hub URL is", claude_warm.fingerprint(eng, opts(mcp_servers={"javis": {"url": "http://other"}})) != fp)
+# #2252: a warm process started without `--chrome` kept serving the chat after the owner turned Claude in Chrome on.
+check("the per-turn prompt file path is not",
+      claude_warm.fingerprint(eng, opts(extra_args={"append-system-prompt-file": "/tmp/a"}))
+      == claude_warm.fingerprint(eng, opts(extra_args={"append-system-prompt-file": "/tmp/b"})))
+check("turning Claude in Chrome on is (CLI flags are read at start-up only)",
+      claude_warm.fingerprint(eng, opts(extra_args={"append-system-prompt-file": "/tmp/a", "chrome": None}))
+      != claude_warm.fingerprint(eng, opts(extra_args={"append-system-prompt-file": "/tmp/a"})))
 with open(os.path.join(eng.cwd, "CLAUDE.md"), "w") as f:
     f.write("edited")
 check("an edited CLAUDE.md is (Claude Code reads it at start-up only)", claude_warm.fingerprint(eng, opts()) != fp)

@@ -80,6 +80,8 @@ check("always: three plain photos make exactly one turn", len(turns) == 1, turns
 md = (turns[0].get("metadata") or {}) if turns else {}
 check("always: the turn carries the count and the last photo",
       md.get("photo_batch") == 3 and md.get("image_url", "").endswith("p3.jpg"), md)
+check("always: the turn carries the earlier photos too (issue #2215)",
+      [(x["url"][-6:], x["msg"]) for x in md.get("more_images", [])] == [("p1.jpg", "m1"), ("p2.jpg", "m2")], md)
 check("always: each photo is still remembered for a text that follows", len(pol.kept) == 3, pol.kept)
 check("always: nothing is left waiting", t._photo_batch == {}, t._photo_batch)
 

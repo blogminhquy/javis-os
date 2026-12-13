@@ -128,7 +128,7 @@ check("lượt đầu KHÔNG tự cấp id mạch (Grok sinh UUIDv7, Javis chỉ
 # lượt là in thêm chữ vào stdout (hỏng dòng NDJSON đang đọc) hoặc ghi vào chỗ chỉ đọc.
 check("có --no-auto-update (bộ tự cập nhật xen vào giữa lượt là hỏng dòng NDJSON)",
       "--no-auto-update" in _argv)
-_env = grok_cli._moi_truong()
+_env = grok_cli._grok_env()
 check("và ĐỒNG THỜI đặt biến GROK_DISABLE_AUTOUPDATER - hai lớp phủ cho nhau",
       _env.get("GROK_DISABLE_AUTOUPDATER") == "1")
 check("CANARY: môi trường vẫn KẾ THỪA của server (mất PATH là không tìm nổi binary nào)",
@@ -136,7 +136,7 @@ check("CANARY: môi trường vẫn KẾ THỪA của server (mất PATH là kh�
 _cu_env = os.environ.get("GROK_DISABLE_AUTOUPDATER")
 os.environ["GROK_DISABLE_AUTOUPDATER"] = "0"
 check("người dùng tự đặt khác thì TÔN TRỌNG, không đè (setdefault chứ không phải gán)",
-      grok_cli._moi_truong().get("GROK_DISABLE_AUTOUPDATER") == "0")
+      grok_cli._grok_env().get("GROK_DISABLE_AUTOUPDATER") == "0")
 if _cu_env is None:
     os.environ.pop("GROK_DISABLE_AUTOUPDATER", None)
 else:

@@ -75,7 +75,8 @@ write_agent(DEFAULT, "quick-check", "DEFAULT BRAIN IMPOSTOR BODY", model="haiku"
 
 # ---------------------------------------------------------------- fakes
 # The lesson and the rule the fake engine emits at the end of every answer.
-LESSON = "cite the merchant domain in every report"
+LESSON = ("when: writing a merchant report | do: cite the merchant domain | evidence: the owner asked "
+          "which site the figures came from")
 RULE = "always answer in short bullet points"
 
 
@@ -340,7 +341,8 @@ check("isolation (API): each agent's history holds only its own turn",
 # The CLI agent turn must get what an agent chat on the Partners page gets: the builder block
 # (where to write agents/workflows/skills), the lesson rule and the agent's learned lessons.
 main._ket_luot_agent(BRAIN, "api-one", "earlier dashboard question",
-                     "ok\nJAVIS_LESSON: PARITY LESSON MARKER", conv_sid="")
+                     "ok\nJAVIS_LESSON: when: PARITY LESSON MARKER | do: answer | evidence: parity test run",
+                     conv_sid="")
 _dash = main._agent_turn_system_prompt(BRAIN, "api-one", "")
 with api_engine():
     chat(brain=BRAIN, session="parity", agent="api-one", message="parity question")

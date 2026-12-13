@@ -27,6 +27,8 @@ import unicodedata
 from contextlib import closing
 from typing import Any, Callable, Iterable, Optional
 
+import lesson_format
+
 KINDS = ("speak", "method", "presentation", "collab")
 SOURCES = ("owner", "teammate", "leader", "self", "review")
 STATUSES = ("active", "revoked", "superseded")
@@ -117,6 +119,12 @@ def normalize(text: Any) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def text_key(text: Any) -> str:
+    """The dedupe key of a lesson (`text_norm`): an evidence-backed lesson is keyed on its situation and action only,
+    so the same lesson seen again with new evidence is a duplicate, not a second row (lesson_format.dedup_text)."""
+    return normalize(lesson_format.dedup_text(str(text or "")))
+
+
 def clean_text(text: Any, limit: int = TEXT_MAX) -> str:
     s = re.sub(r"\s+", " ", str(text or "")).strip()
     return s[:limit].rstrip()
@@ -173,7 +181,7 @@ def add(store, *, agent_key: str, scope: str, kind: str, text: str, source: str,
     if source not in SOURCES:
         raise ValueError("nguồn bài học không hợp lệ")
     body = clean_text(text)
-    norm = normalize(body)
+    norm = text_key(body)
     if not norm:
         raise ValueError("bài học rỗng")
     refs = [str(x) for x in (source_refs or []) if str(x or "").strip()][:20]
@@ -245,7 +253,7 @@ def edit(store, lesson_id: int, text: str, *, agent_key: Optional[str] = None, b
     (`merged`) and the other is returned, so the scope never holds the same lesson twice. Not active, not this
     assistant's (`agent_key`), or empty text: None."""
     body = clean_text(text)
-    norm = normalize(body)
+    norm = text_key(body)
     if not norm:
         return None
     ensure(store)
@@ -426,14 +434,16 @@ def legacy_lessons(memory_text: str) -> list:
 
 
 def split_lessons(text: str) -> tuple:
-    """Tách dòng `JAVIS_LESSON: ...` khỏi văn bản (cùng luật với main._boc_bai_hoc). Trả (bài học, văn bản sạch)."""
+    """Tách dòng `JAVIS_LESSON: ...` khỏi văn bản (cùng luật với main._boc_bai_hoc). Trả (bài học, văn bản sạch).
+
+    Every marker line leaves the text; only lessons with situation, action and evidence come back (lesson_format)."""
     pat = re.compile(r"^[ \t]*JAVIS_LESSON:[ \t]*(.+?)[ \t]*$", re.MULTILINE)
     s = str(text or "")
     if "JAVIS_LESSON" not in s:
         return [], s
-    found = [m.group(1).strip()[:TEXT_MAX] for m in pat.finditer(s)][:3]
+    found = [m.group(1).strip() for m in pat.finditer(s)][:3]
     clean = re.sub(r"\n{3,}", "\n\n", pat.sub("", s)).strip()
-    return [x for x in found if x], clean
+    return lesson_format.accept(x for x in found if x), clean
 
 
 def record_self_lessons(store, *, agent_key: str, context_ref: str, lessons_: Iterable[str],

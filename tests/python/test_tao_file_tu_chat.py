@@ -140,20 +140,30 @@ check("backtick chứa lệnh/tên tool không bị đụng", H("gọi `javis_wr
 # 3. Link trỏ vào hư không → nói ra, không im
 # ============================================================
 def K(t):
-    return main._link_file_khong_thay(str(brain), t)
+    return main._missing_file_links(str(brain), t)
 
 
 check("link tới file không có trong brain → báo", K("[x](bai-viet/khong-co.txt)") == ["bai-viet/khong-co.txt"])
 check("link đúng → không báo", K("[x](bai-viet/bai-1.txt)") == [])
-check("tuyệt đối ngoài brain → báo (khung chat không mở được)",
-      K(f"[x]({ngoai}/lac.md)") == [f"{ngoai}/lac.md"])
+check("#2276: a real file outside the brain is not reported missing (it exists, the engine did not make it up)",
+      K(f"[x]({ngoai}/lac.md)") == [], K(f"[x]({ngoai}/lac.md)"))
+check("an absolute path outside the brain that does not exist is still reported",
+      K(f"[x]({ngoai}/khong-co.md)") == [f"{ngoai}/khong-co.md"])
 check("URL, anchor, link chữ (không phải đường dẫn file) không tính",
       K("[x](https://a.vn/b.md) [y](#muc) [z](models)") == [])
 check("báo tối đa 5 và không lặp",
       len(K(" ".join(f"[{i}](k/{i % 3}.md)" for i in range(12)))) == 3)
-_cau = main._cau_link_khong_thay(["bai-viet/khong-co.txt"])
+_cau = main._missing_file_links_note(["bai-viet/khong-co.txt"])
 check("câu báo kể tên file, chỉ chỗ tự kiểm, không dùng em dash",
       "bai-viet/khong-co.txt" in _cau and "Tệp tin" in _cau and "—" not in _cau)
+_tok = main.localefmt.dat_ngon_ngu_yeu_cau("en")
+try:
+    note_en = main._missing_file_links_note(["bai-viet/khong-co.txt"])
+finally:
+    main.localefmt.bo_ngon_ngu_yeu_cau(_tok)
+check("#2265: an English page gets the note in English, with the file and the Files page",
+      "`bai-viet/khong-co.txt`" in note_en and "Files page" in note_en and "Tệp tin" not in note_en
+      and "\u2014" not in note_en, note_en)
 
 # ============================================================
 # 4. File "vừa ghi trong lượt": có thật, trong brain, mtime mới
@@ -194,7 +204,7 @@ check("engine: id chết bị bỏ ngay trong vòng đọc sự kiện",
       (ROOT / "server" / "claude_sdk_engine.py").read_text(encoding="utf-8"))
 check("dashboard: mất mạch thì mồi lại từ kho phiên (cùng cách Codex)",
       "_resume_failed = await _consume_claude(" in MAIN
-      and "Javis đang khôi phục ngữ cảnh từ lịch sử đã lưu" in MAIN)
+      and "Javis đang khôi phục ngữ cảnh" in MAIN)
 check("telegram: mất mạch thì mồi lại", "_rf = await _chay_claude(_cli_prompt)" in MAIN)
 
 # ============================================================
@@ -213,8 +223,8 @@ check("LỚP AGENTIC dặn đếm/liệt kê file bằng tool ngay lúc đó (kh
 check("luật ghi file mang ĐÚNG gốc brain đã render, không phải chữ chung chung",
       f"ABSOLUTE path `{brain}/<folder>/<file name>`" in _agentic)
 check("dashboard: link trỏ vào hư không → đẩy một dòng riêng (cùng cách lời hứa suông)",
-      "await push_to_chat(conv_sid, _cau_link_khong_thay(_thieu))" in MAIN)
-check("telegram: nối dòng đó vào cuối tin", '+ "\\n\\n" + _cau_link_khong_thay(_thieu)' in MAIN)
+      "await push_to_chat(conv_sid, _missing_file_links_note(_missing))" in MAIN)
+check("telegram: nối dòng đó vào cuối tin", '+ "\\n\\n" + _missing_file_links_note(_missing)' in MAIN)
 # Mọi khung `response` của engine chat đều đi qua bước chuẩn hoá link.
 _so_cho = len(re.findall(r"_chuan_hoa_link_file\(\s*_brain_root\(brain\),\s*final_text", MAIN))
 check("bốn engine CLI + engine API đều chuẩn hoá link trước khung response", _so_cho >= 5, _so_cho)

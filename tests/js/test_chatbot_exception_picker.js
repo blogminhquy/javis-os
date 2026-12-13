@@ -2,13 +2,15 @@
 
        node tests/js/test_chatbot_exception_picker.js
 
-   Owner, 28/11/2026: "cơ cấu lại ngoại lệ để không chọn nhầm, và khung tìm kiếm cũng phải thiết kế lại để dễ làm việc
-   hơn". The old section was a <select> that always showed its first chat next to an Add button: it read as already
+   Owner decided 28/11/2026: rebuild the exceptions so nobody is picked by mistake, with an easier search. The old
+   section was a <select> that always showed its first chat next to an Add button: it read as already
    picked, so one press of Add added the wrong person. Now (the 21/11 anti-misclick pattern of the repo picker):
      - "Add a chat" opens a search; nothing is listed or picked before that;
      - each result is a button with a +, one tap adds it and the search closes;
      - a saved row does nothing on tap, only its X removes it;
-     - the search box is type="text" (type="search" draws a second X next to ours). */
+     - the search box is type="text" (type="search" draws a second X next to ours);
+     - (2026-12-09) each row shows the chat's id under the name and the search finds a chat by its id, since
+       two people can share a display name while the exception matches the id. */
 const fs = require("fs");
 const path = require("path");
 
@@ -92,6 +94,38 @@ check("search box and row fields are 16px and 44px tall",
 check("the X buttons are 44px", /\.cb-nl-x, \.cb-nl-close \{[^}]*width: 44px; height: 44px/.test(CSS));
 check("the Person / Group tabs are 44px tall with 16px text",
   /button\.cb-nl-tab \{[^}]*min-height: 44px[^}]*font: 500 16px/.test(CSS));
+
+// 7. The id under the name (2026-12-09): same-name people stay apart, and the search finds a chat by its id.
+const IDLINE = between(JS, "function excIdLine(", "function drawExceptions(");
+const IDTEXT = between(CB, "function idText(", "function gioNgan(");
+check("the id text goes through cb.nl_id, escaped, with a no-break space so the label stays with its number",
+  /esc\(window\.t\("cb\.nl_id", \{ id: id \}\)\)\.replace\(\/ \/g, "&nbsp;"\)/.test(IDTEXT));
+check("the id line uses that text, and draws nothing when the name already is the id",
+  /String\(id\) !== String\(name\)/.test(IDLINE) && /class="cb-nl-id">' \+ idText\(id\)/.test(IDLINE));
+check("a search result shows its id under the name", /esc\(name\) \+ '<\/span>' \+ excIdLine\(name, c\.id\)/.test(JS));
+check("a saved exception shows its id under the name", /excIdLine\(name, e\.chat_id\)/.test(DRAW));
+const PK = between(CB, "function vePk()", "async function taiChats()");
+check("the people and groups picker shows the id under the name too",
+  /class="cb-pk-id">' \+ idText\(c\.id\)/.test(PK) &&
+  /String\(name\) !== String\(c\.id\)/.test(PK));
+check("cb.nl_id is in both languages with its {id}", /\{id\}/.test(VI["cb.nl_id"] || "") && /\{id\}/.test(EN["cb.nl_id"] || ""));
+check("the search boxes and the empty results say a name or an ID",
+  /ID/.test(VI["cb.nl_find_ph"]) && /ID/.test(EN["cb.nl_find_ph"]) && /ID/.test(VI["cb.nl_find_group_ph"]) &&
+  /ID/.test(EN["cb.nl_find_group_ph"]) && /ID/.test(VI["cb.nl_none_q"]) && /ID/.test(EN["cb.nl_none_q"]) &&
+  /ID/.test(VI["cb.nl_none_group_q"]) && /ID/.test(EN["cb.nl_none_group_q"]) &&
+  /ID/.test(VI["cb2.pk_tim"]) && /ID/.test(EN["cb2.pk_tim"]));
+check("the id is never cut (it wraps instead of ending in an ellipsis)",
+  /\.cb-nl-who \.cb-nl-id \{[^}]*white-space: normal[^}]*overflow-wrap: anywhere/.test(CSS) &&
+  /\.cb-pk-id \{[^}]*overflow-wrap: anywhere/.test(CSS));
+const LABEL = between(JS, "function excLabelName(", "function drawExceptions(");
+check("button labels carry the id too, so a screen reader tells same-name rows apart",
+  /String\(id\) !== String\(name\) \? name \+ " \(" \+ window\.t\("cb\.nl_id", \{ id: id \}\) \+ "\)" : name/.test(LABEL) &&
+  /window\.t\("cb\.nl_add_ten", \{ name: excLabelName\(name, c\.id\) \}\)/.test(JS) &&
+  (DRAW.match(/window\.t\("cb\.nl_bo_ten", \{ name: excLabelName\(name, e\.chat_id\) \}\)/g) || []).length === 2);
+check("on a phone the waiting badge of the people picker wraps, leaving the id its line",
+  /@media \(max-width: 420px\) \{\s*\.cb-pk-li \.cb-bd \{[^}]*white-space: normal/.test(CSS));
+check("a long name in a saved row never widens the form past a phone screen",
+  /\.cb-nl-list \{[^}]*grid-template-columns: minmax\(0, 1fr\)/.test(CSS));
 
 if (fails.length) { console.log(`\nFAIL ${fails.length}: ${fails.join(", ")}`); process.exit(1); }
 console.log("\nOK - test_chatbot_exception_picker: all pass");

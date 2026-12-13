@@ -101,7 +101,7 @@ def select_call_engine(cfg: dict) -> dict:
 
     voice_mode là thứ trình duyệt dùng: "live" cho chatgpt/api, "fast"/"standard" cho basic.
     reason: auto | auto_api | auto_basic | chosen | chosen_unavailable. detail: vì sao ChatGPT
-    Live chưa dùng được (no_cli | no_login | old_cli | quota) khi điều đó làm đường gọi rơi xuống.
+    Live chưa dùng được (no_cli | no_login | old_cli | quota | locked) khi điều đó làm đường gọi rơi xuống.
     """
     choice = setting(cfg)
     chat_ok, why = codex_realtime.realtime_available(cfg)

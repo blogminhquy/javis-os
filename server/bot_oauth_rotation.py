@@ -19,6 +19,7 @@ import localefmt
 import model_routing
 import openai_oauth
 import plan_accounts
+import plan_ban
 import turn_context
 
 PROVIDER = "openai-oauth"
@@ -52,6 +53,15 @@ def _auth_failure(ev: dict) -> bool:
     return ev.get("ma") in (401, 403) or any(x in msg for x in _AUTH)
 
 
+async def _watch_main(events):
+    """Pass a one-account stream through unchanged, tripping the breaker when the provider says account 1 is locked.
+    Every caller of the one-account branches hands in account 1's token (openai_oauth.valid_creds)."""
+    async for ev in events:
+        if (ev or {}).get("type") == "error":
+            plan_ban.note_error(PROVIDER, ev.get("content"), plan_accounts.MAIN)
+        yield ev
+
+
 async def stream(factory, access_token: str, account_id: str):
     """Stream one chatbot turn on each usable account until one answers.
 
@@ -59,15 +69,21 @@ async def stream(factory, access_token: str, account_id: str):
     Non-chatbot callers, including the authenticated owner's chat, remain
     exactly as before. The order follows Models' saved account list.
     """
+    # 2026-12-09: every ChatGPT HTTP call passes here, so the lock breaker (plan_ban) holds them all. A paused card is
+    # refused before any request; a lock met on account 1 (owner turns, image look-ups, one-account installs) trips it.
+    stop = plan_ban.refusal(PROVIDER)
+    if stop:
+        yield {"type": "error", "content": stop}
+        return
     turn = turn_context.current() or {}
     if not turn.get("bot_id") or turn.get("la_chu"):
-        async for ev in factory(access_token, account_id):
+        async for ev in _watch_main(factory(access_token, account_id)):
             yield ev
         return
 
     m = (cfgmod.read_settings().get("model") or {})
     if not plan_accounts.has_extra(m, PROVIDER):
-        async for ev in factory(access_token, account_id):
+        async for ev in _watch_main(factory(access_token, account_id)):
             yield ev
         return
 
@@ -104,6 +120,13 @@ async def stream(factory, access_token: str, account_id: str):
                     model_routing.mark_rest(PROVIDER, aid, seconds=sec)
                     print(f"[bot oauth routing] account {aid} quota exhausted; rotating", file=sys.stderr)
                     break
+                if not committed and typ == "error" and plan_ban.is_ban_error(ev.get("content")):
+                    # 2026-12-09: the provider LOCKED this account. Never try the next one: the card pauses
+                    # (plan_ban) and the owner is told; the error ends this turn as it is.
+                    plan_ban.trip(PROVIDER, aid, ev.get("content"))
+                    print(f"[bot oauth routing] account {aid} was locked by its provider; not rotating", file=sys.stderr)
+                    yield ev
+                    return
                 if not committed and _auth_failure(ev):
                     # Different credential, same model; do not retry the bad
                     # token three times. Never expose the access token.

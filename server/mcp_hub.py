@@ -47,6 +47,7 @@ import wiki_recall    # javis_wiki: the brain's wiki/ and sources/ searched inst
 import code_mode
 import delivery_ledger   # issues #1846, #1851: what a tool delivered is not sent again
 import secret_guard
+import send_receipt     # issue #2164: a send tool tells the model sent, failed or unknown
 import main_prompt_rendering   # the router's fixed skill order, shared with the system prompt
 import skill_finder      # 2026-11-27: find a skill by its whole description (search, suggestions, learning)
 import skill_router
@@ -506,6 +507,18 @@ def _shaped_call(call, ent, fn, scope):
         return shaped.text if shaped.kind in tool_result_shaper.CHANGED_KINDS else result
 
     return _call
+
+
+def add_send_receipts(route):
+    """Issue #2164: a connection or plugin tool that sends a message ends a model's result with a DELIVERY line (sent,
+    failed or unknown, send_receipt.py), so a bot never guesses whether its message went out. Outside the shaping, the
+    guard and plugin hooks, which keep seeing the tool's own result."""
+    for fn, ent in route.items():
+        name = ent.get("tool") or fn
+        if (ent.get("call") and (ent.get("conn") or ent.get("source_type") == "plugin")
+                and ent.get("effect") != "read" and send_receipt.is_send_tool(name)):
+            ent["call"] = send_receipt.wrap(ent["call"], name)
+    return route
 
 
 def _guard(ent, fn, mode):
@@ -2270,19 +2283,23 @@ def _scope_tools(tools, route, allowlist):
 
 async def discover_all(mode="full", vault_root=None, include_plugins=True, include_ambient=False,
                        force_refresh=False, force_lazy=False, staging=False, workspace_root=None,
-                       coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None):
+                       coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None, use_pins=True):
     """(tools_spec, route) for one mode: the shared, cached list (`_discover_all_cached`). See there for the
     arguments."""
     return await _discover_all_cached(
         mode, vault_root, include_plugins, include_ambient, force_refresh=force_refresh, force_lazy=force_lazy,
         staging=staging, workspace_root=workspace_root, coding_ctx_cua_phien=coding_ctx_cua_phien, for_bot=for_bot,
-        tool_allowlist=tool_allowlist)
+        tool_allowlist=tool_allowlist, use_pins=use_pins)
 
 
 async def _discover_all_cached(mode="full", vault_root=None, include_plugins=True, include_ambient=False,
                                force_refresh=False, force_lazy=False, staging=False, workspace_root=None,
-                               coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None):
+                               coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None, use_pins=True):
     """(tools_spec, route) đầy đủ cho 1 mode. route entries ĐÃ bọc quyền + audit.
+    use_pins=False (Javis Gate, 2026-12-13): no pinned tools (tool_pins) in this list, and no call through it is
+    counted. Pins follow what the brain itself calls, so they name single accounts (one Zalo account out of three)
+    and do not belong in the list a system-wide door gives to an outside AI. Every tool is still reached through the
+    tool search, as before.
     include_plugins=False: bỏ nhóm tool plugin - dùng khi engine SDK đã đấu plugin
     IN-PROCESS (header X-Javis-No-Plugins) để model không thấy tool trùng chức năng.
     include_ambient=True (đường engine Claude, header X-Javis-Engine=claude): javis_connections +
@@ -2320,8 +2337,10 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # The brain's pinned tools (tool_pins) are part of the list, so they are part of the key: when the pins change
     # (at most once a day) the next turn builds a new list and the old entry ages out. The session id stays LAST,
     # `bo_cache_phien` reads it there.
-    pins_key = tool_pins.key(vault_root, bot=for_bot)
-    pins = tool_pins.pinned(pins_key)
+    # use_pins=False: an empty counter key, so nothing is counted, and None in the pins slot, so this list never
+    # shares a cache entry with a brain that simply has no pins yet (that entry's route still counts calls).
+    pins_key = tool_pins.key(vault_root, bot=for_bot) if use_pins else ""
+    pins = tool_pins.pinned(pins_key) if use_pins else None
     key = (mode, str(vault_root or ""), bool(include_plugins), _ambient_kind(include_ambient),
            bool(force_lazy), lang, bool(staging), _ten_goc(workspace_root), _quyen_ctx, bool(for_bot),
            pins, str(_sid_ctx or ""))
@@ -2350,7 +2369,7 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
                                                force_refresh=True, force_lazy=force_lazy, staging=staging,
                                                workspace_root=workspace_root,
                                                coding_ctx_cua_phien=coding_ctx_cua_phien, for_bot=for_bot,
-                                               tool_allowlist=tool_allowlist)
+                                               tool_allowlist=tool_allowlist, use_pins=use_pins)
                 except Exception as e:  # noqa: BLE001 - the next caller simply dials again
                     print(f"[hub] background refresh failed: {type(e).__name__}: {e}", file=sys.stderr)
                 finally:
@@ -2494,6 +2513,7 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     for fn, ent in route.items():
         if ent.get("conn") and ent.get("tool") and ent.get("call"):
             ent["call"] = _shaped_call(ent["call"], ent, fn, str(vault_root or ""))
+    add_send_receipts(route)
     inventory_tools = list(tools_spec)
     inventory_route = dict(route)
     query_route.update(route)
@@ -2627,8 +2647,11 @@ def invalidate_cache():
                 continue
             # A session still in its first package download is closed as soon as its handshake
             # is over, not now: killing it mid-install leaves a half-installed npx folder that npx
-            # reuses forever. The new credentials or the disabled state apply right after.
-            mcp_client.pool.invalidate(c["id"], defer_if_starting=True)
+            # reuses forever. One in the middle of a tool call is closed when the call is over:
+            # closing kills its process tree, and with it a message half sent (a Zalo connection
+            # signed in again while its bot sends). The new credentials or the disabled state
+            # apply right after.
+            mcp_client.pool.invalidate(c["id"], defer_if_starting=True, defer_if_busy=True)
     except Exception:
         pass
 
@@ -2918,10 +2941,13 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
                 "prompts/list": "prompts"}[method]
         return {"jsonrpc": "2.0", "id": mid, "result": {khoa: []}}
     if method == "tools/list":
+        # Javis Gate (2026-12-13): no pinned tools. They follow what the brain calls most, so an outside AI saw one
+        # Zalo account's tools (zalo-<account>__...) listed as if they were the system's own. See `_discover_all_cached`.
         tools, listed_route = await discover_all(mode, vault_root=vault_root, include_plugins=include_plugins,
                                                  include_ambient=include_ambient,
-                                                 for_bot=for_bot, **({"tool_allowlist": tool_allowlist}
-                                                                    if tool_allowlist is not None else {}))
+                                                 for_bot=for_bot, use_pins=gate is None,
+                                                 **({"tool_allowlist": tool_allowlist}
+                                                    if tool_allowlist is not None else {}))
         if gate is not None:
             # Javis Gate (0.440.0): bốn tool chat CHỈ có ở cửa cho AI bên ngoài (chat_bridge.py).
             # #1726: every brain-bound tool also shows the optional `brain` argument there (gate_brain.py).
@@ -2951,7 +2977,9 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
                     "content": [{"type": "text", "text": result}],
                     "isError": result.startswith("ERROR:"),
                 }}
+        # The same list tools/list gave: through the Gate no pins, and its calls do not feed the brain's pin counter.
         discover_kw = dict(include_plugins=include_plugins, include_ambient=include_ambient, for_bot=for_bot,
+                           use_pins=gate is None,
                            **({"tool_allowlist": tool_allowlist} if tool_allowlist is not None else {}))
         arguments = params.get("arguments") or {}
         tools, route = await discover_all(mode, vault_root=vault_root, **discover_kw)
@@ -3184,7 +3212,7 @@ def claude_config_path(mode="full", vault_root=None, bot=False):
     return str(p)
 
 
-def antigravity_config_path(mode="full", vault_root=None):
+def antigravity_config_path(mode="full", vault_root=None, bot=False):
     """File mcp_config RIÊNG cho một lượt `agy`, tách theo brain (hậu tố băm như Claude).
 
     Chỉ có tác dụng nếu bản `agy` trên máy khai một cờ nhận file cấu hình - `AntigravityCLI.
@@ -3194,6 +3222,9 @@ def antigravity_config_path(mode="full", vault_root=None):
     thứ tương đương, và nó nằm sẵn đó cho ngày cờ kia có thật.
 
     Hình dạng entry lấy từ `antigravity_cli.hub_entry` - KHÔNG viết tay `httpUrl` như bên Gemini.
+
+    `bot=True` (2026-12-13, Bàn với Agent) adds X-Javis-Bot: 1, as `claude_config_path(bot=True)` does, in a file of
+    its own (suffix `_bot`).
     """
     mode = (mode or "full").strip().lower()
     headers = {"Authorization": f"Bearer {hub_token()}", "X-Javis-Mode": mode,
@@ -3203,6 +3234,9 @@ def antigravity_config_path(mode="full", vault_root=None):
         vault = resolved_vault_path(vault_root)
         headers["X-Javis-Vault"] = encode_vault_header(vault)
         hau_to = "_" + hashlib.sha1(vault.encode("utf-8")).hexdigest()[:10]
+    if bot:
+        headers["X-Javis-Bot"] = "1"
+        hau_to += "_bot"
     try:
         import antigravity_cli
         entry = antigravity_cli.hub_entry(hub_url(), headers)
@@ -3632,11 +3666,12 @@ async def validate_connection(conn_id):
         spec["headers"].update(await mcp_client._oauth_headers(conn))
         tools = await mcp_client.pool.list_tools(spec, fresh=True)   # the Test button reaches the server
     except Exception as e:
-        if conn.get("connector_id") == "composio":
+        if conn.get("connector_id") in ("composio", "zalo"):
             import connect_health
             kind, msg = connect_health.classify_error(f"{type(e).__name__}: {e}", conn)
             if kind == "auth":
-                return {"ok": False, "label": "", "tools": 0, "error": msg}
+                # A personal Zalo account signed out: the fix is a new QR scan, never a key or URL to check.
+                return {"ok": False, "label": "", "tools": 0, "error": connect_health.shown(msg)}
         # Kèm nội dung lỗi thật: chỉ tên loại (vd "ValueError") thì không lần ra manh mối.
         # Giữ ĐUÔI chứ không giữ đầu: traceback Python để nguyên nhân ở dòng CUỐI, mà một
         # dòng "File .../.cache/uv/..." đã ~135 ký tự nên cắt [:160] từ đầu là NUỐT đúng

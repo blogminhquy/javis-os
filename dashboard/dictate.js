@@ -19,11 +19,9 @@
    with an upload ear, record only (the text arrives on stop, the meter works); without one, Web Speech only (no
    meter, no recorder). iOS also gets non-continuous runs, the restart loop strings them together.
 
-   0.409.0: stop and X always close the bar (owner report 2026-10-30, iPhone: the timer ran on and neither button did
-   anything). A browser that never answers rec.stop() with onend, a MediaRecorder that never fires onstop, or a /stt
-   call that hangs used to leave the run waiting forever with nothing left to press: stop only worked while `on`, and
-   X during "transcribing" waited for the upload. Each wait now has a watchdog, a second stop forces the end, and X
-   closes the bar at once.
+   0.409.0: stop and X always close the bar. A browser that never answers rec.stop() with onend, a MediaRecorder that
+   never fires onstop, or a /stt call that hangs used to leave the run waiting forever: each wait now has a watchdog,
+   a second stop forces the end, and X closes the bar at once.
 
    0.419.0: the mic opens INSIDE the tap on an iPhone (owner report 2026-10-30, iPhone 15 Pro Max: press the mic, the
    bar flashes and closes). Safari only lets a page start the mic or its speech recognizer during the brief moment that
@@ -257,6 +255,7 @@
     var segments = [], parked = false, SRnow = null, planNow = null, mime = "audio/webm";
     var state = function (s) { if (opts.onState) opts.onState(s); };
     var reported = false;   // an error was already shown for this press: "nothing" would only hide it
+    var deaf = false;   // recognizer died, recorder on: a partial draft is not sent (#2195)
     var err = function (c) {
       if (c === "nothing" && reported) return;
       reported = true;
@@ -285,7 +284,7 @@
       var ext = /mp4/.test(blob.type) ? "m4a" : /ogg/.test(blob.type) ? "ogg" : "webm";
       fd.append("file", blob, "voice." + ext);
       fd.append("lang", "auto");
-      fd.append("draft", spoken);
+      fd.append("draft", deaf ? "" : spoken);
       // The chat being dictated into (2026-11-08): a partner's chat hears with the ear of that partner's own model.
       var sid = "";
       try { sid = typeof opts.session === "function" ? String(opts.session() || "") : ""; } catch (e) { sid = ""; }
@@ -439,8 +438,8 @@
         if (e && e.error === "service-not-allowed") { fatal = true; err("service"); }
         else if (e && e.error === "not-allowed") { fatal = true; err("denied"); }
         else if (e && e.error !== "no-speech" && e.error !== "aborted") {
-          // A live recorder hears it all: record on, no live text (#2127).
-          fatal = true; quiet = !!(planNow && planNow.record && media); if (!quiet) err("failed");
+          // A live recorder hears it all: record on, no live text (#2127), no draft (#2195).
+          fatal = true; quiet = deaf = !!(planNow && planNow.record && media); if (!quiet) err("failed");
         }
       };
       r.onend = function () {
@@ -462,7 +461,7 @@
 
     function start() {
       if (on || finishing || closing) return;
-      on = true; spoken = ""; cancelled = false; reported = false;
+      on = true; spoken = ""; cancelled = false; reported = false; deaf = false;
       segments = []; parked = false; planNow = null;
       early = null; busyShown = false; stopAt = 0; closing = false;
       var SR = recognizer();

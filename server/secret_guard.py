@@ -31,7 +31,7 @@ _ALWAYS = (
 # Name PREFIXES refused the same way. Kept apart from _ALWAYS, which lists whole file names (tests/python/
 # test_ignore_files.py checks each of those against .gitignore). 2026-11-10: the per-run MCP configs Javis writes for
 # Claude Code (`.mcp_hub_<mode>[_<hash>][_bot].json`) hold the hub bearer, like .hub_token itself.
-_ALWAYS_PREFIXES = (".mcp_hub_",)
+_ALWAYS_PREFIXES = (".mcp_hub_", ".admin_setup.sqlite3")
 # ~/.codex/auth.json holds the ChatGPT plan login.
 _HOME_FILES = ((".codex", "auth.json"), (".claude", ".credentials.json"))
 # Tools whose inputs name paths (Claude Code). Bash is checked as a command.
@@ -78,7 +78,7 @@ def check_text(text: str) -> str:
             return f"~/{home}/{name}"
     # settings.json only next to the state directory: alone it is also a project's .vscode/settings.json.
     mentions_state = any(d.lower() in low for d in _state_dirs()) or "javis_state_dir" in low
-    if mentions_state and re.search(r"(^|[/\s=*?])settings(\.json|\*|\b)", low):
+    if mentions_state and re.search(r"(^|[/\s=*?])\.?settings(\.json|\*|\b)", low):
         return "settings.json"
     return ""
 

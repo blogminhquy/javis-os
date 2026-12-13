@@ -112,10 +112,12 @@ check("thread id lạ (trèo thư mục) bị bỏ qua", anh_codex.anh_moi_cua_t
 
 # Lớp soát link của main không còn báo thiếu.
 import main  # noqa: E402
-# File lạ cố tình nằm ngoài brain nên vẫn phải bị báo; chỉ ảnh Codex là hết bị báo.
-_bao = main._link_file_khong_thay(str(vault), moi)
-check("main không còn báo 'không tìm thấy trong brain' cho ảnh Codex",
-      _bao == [bi_mat.as_posix()], _bao)
+# The odd file stays outside the brain, but it exists, so it is not reported either (#2276): only a link to no file is.
+_bao = main._missing_file_links(str(vault), moi)
+check("main không còn báo 'không tìm thấy trong brain' cho ảnh Codex", _bao == [], _bao)
+check("a link to a file that does not exist is still reported",
+      main._missing_file_links(str(vault), f"[x]({(TMP / 'khong-co.png').as_posix()})")
+      == [(TMP / "khong-co.png").as_posix()])
 
 # Đi trọn qua CodexCLI.query với một Codex CLI giả, cwd là repo (phiên trang Coding).
 repo = TMP / "repo"

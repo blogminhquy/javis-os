@@ -12,6 +12,7 @@ import base64
 import hashlib
 import ipaddress
 import json
+import os
 import re
 import secrets as _secrets
 import sys
@@ -428,6 +429,121 @@ def _dcr_redirect_mismatch(reg, redirect_uri):
     return str(redirect_uri) not in {str(u) for u in uris}
 
 
+def is_loopback(uri) -> bool:
+    """The redirect address points at the machine the browser runs on (http://localhost, 127.0.0.1 or [::1])."""
+    try:
+        host = (urllib.parse.urlsplit(str(uri or "")).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in ("localhost", "127.0.0.1", "::1")
+
+
+def _lands_here(redirect_uri, loop) -> bool:
+    """A browser whose own callback is `redirect_uri` also reaches the loopback callback `loop`: it runs on the Javis
+    machine at the same port. A dashboard reached through a tunnel on another port (ssh -L 8080:localhost:7777) is
+    loopback too, but nothing answers on 127.0.0.1:7777 there, so it still needs the paste box."""
+    if not (is_loopback(redirect_uri) and is_loopback(loop)):
+        return False
+    try:
+        a, b = urllib.parse.urlsplit(str(redirect_uri)), urllib.parse.urlsplit(str(loop))
+        return (a.port or 80) == (b.port or 80)
+    except ValueError:
+        return False
+
+
+def loopback_redirect() -> str:
+    """The callback on this machine's own loopback address, for a server that refuses Javis's public one.
+
+    Issue #2289: the Webcake Landing web sign-in (a third-party MCP server) answers DCR with invalid_redirect_uri for
+    https://<the VPS domain>/connect/oauth/callback: "redirect_uris must be a known MCP client callback (claude.ai,
+    chatgpt.com, gemini.google.com, ...) or an http loopback URI". Every OAuth server for native apps has to take a
+    loopback address (RFC 8252 section 7.3), so Javis registers that one instead. In a browser on the machine running
+    Javis the provider sends it straight back here; anywhere else the page fails to load and the owner pastes its
+    address into Javis (`finish_from_url`)."""
+    port = str(os.getenv("JAVIS_PORT", "7777") or "7777").strip()
+    return f"http://127.0.0.1:{port}/connect/oauth/callback"
+
+
+def _redirect_refused(error: str, detail: str) -> bool:
+    """A DCR refusal about the callback address itself, not about Javis registering at all."""
+    return str(error or "").lower() == "invalid_redirect_uri" or "redirect" in str(detail or "").lower()
+
+
+async def _register(endpoint, redirect_uri):
+    """One dynamic client registration (RFC 7591) for `redirect_uri`.
+    Returns (client_id, error, error_description, mismatch); client_id is "" when refused."""
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.post(endpoint, json={
+                "client_name": "Javis OS", "redirect_uris": [redirect_uri],
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"], "token_endpoint_auth_method": "none",
+            })
+    except Exception as e:
+        print(f"[oauth dcr] {e}", file=sys.stderr)
+        return "", "", "", False
+    try:
+        body = r.json()
+    except Exception:
+        body = None
+    body = body if isinstance(body, dict) else {}
+    if r.status_code in (200, 201):
+        if _dcr_redirect_mismatch(body, redirect_uri):
+            return "", "", "", True
+        return str(body.get("client_id") or ""), "", "", False
+    return "", str(body.get("error") or ""), str(body.get("error_description") or ""), False
+
+
+def _other_ways(conn) -> list:
+    """Names of the other cards of the same service that sign in without a browser (a key or JWT pasted in), from
+    the catalog `group` both cards share (the two Webcake Landing cards: "webcake")."""
+    con = (conn or {}).get("connector") or {}
+    group = str(con.get("group") or "").strip()
+    if not group:
+        return []
+    try:
+        import mcp_catalog
+        cards = mcp_catalog.load().values()
+    except Exception:
+        return []
+    return [str(c.get("name") or c.get("id")) for c in cards
+            if c.get("group") == group and c.get("id") != con.get("id")
+            and str((c.get("auth") or {}).get("type") or "").lower() != "oauth"]
+
+
+def _sign_in_refused(conn, redirect_uri, redirect_refused, detail):
+    """What to tell the owner when the server registers no client for Javis. Meta Ads is named only for Meta Ads:
+    before #2289 every connector was told Meta was rolling out its beta, Webcake included."""
+    if redirect_refused:
+        msg = localefmt.chu(
+            "Máy chủ đăng nhập này không nhận địa chỉ quay về của Javis (" + redirect_uri + "), kể cả địa chỉ trên "
+            "chính máy: nó chỉ nhận ứng dụng của một số hãng đã được duyệt. Đây là giới hạn phía nhà cung cấp, không "
+            "phải lỗi máy bạn.",
+            "This sign-in server does not accept Javis's return address (" + redirect_uri + "), not even one on the "
+            "machine itself: it only accepts the apps of a few approved vendors. This is a provider-side limit, not a "
+            "problem with your machine.")
+    else:
+        msg = localefmt.chu(
+            "Máy chủ này chưa cho phép kết nối tự phục vụ: nó chỉ chấp nhận các ứng dụng được nhà cung cấp cấp phép "
+            "sẵn và đã TẮT tự đăng ký ứng dụng (DCR). Đây là giới hạn phía nhà cung cấp, không phải lỗi máy bạn.",
+            "This server does not allow self-service connections yet: it only accepts apps pre-approved by the "
+            "provider and has TURNED OFF dynamic client registration (DCR). This is a provider-side limit, not a "
+            "problem with your machine.")
+        if "meta" in str((conn or {}).get("connector_id") or "").lower():
+            msg += localefmt.chu(" Meta Ads đang mở beta dần theo tài khoản: thử lại sau khi tài khoản được mở.",
+                                 " Meta Ads is rolling out its beta account by account: try again once your account "
+                                 "is enabled.")
+    ways = _other_ways(conn)
+    if ways:
+        names = ", ".join(ways)
+        msg += localefmt.chu(f" Dùng thẻ {names} thay thế: cách đó chạy trên máy và dán key, không cần bước này.",
+                             f" Use the {names} card instead: it runs on the machine with a pasted key and does not "
+                             "need this step.")
+    if detail:
+        msg += localefmt.chu(f" (máy chủ báo: {detail})", f" (server says: {detail})")
+    return msg
+
+
 def _scope_bi_tu_choi(desc):
     """Tên phạm vi trong lời báo invalid_scope, vd Clerk: "... not allowed to request scope 'private_metadata'"."""
     return [x for x in re.findall(r"""['"`]([A-Za-z0-9_.:/-]+)['"`]""", str(desc or "")) if x.lower() != "scope"]
@@ -453,6 +569,9 @@ async def start_auth(conn_id, redirect_uri, _retry=0, after=None):
     store = _load()
     ent = store.get(conn_id) or {}
     explicit = bool(auth.get("authorize_url") and auth.get("token_url"))
+    # The provider sends the browser back to a loopback address Javis does not serve here: the owner pastes the
+    # address of that page into Javis to finish (see loopback_redirect).
+    paste = False
 
     if explicit:
         creds = mcp_store.connection_secrets(conn_id)
@@ -494,27 +613,23 @@ async def start_auth(conn_id, redirect_uri, _retry=0, after=None):
         client_secret = ""
         dcr_detail = ""      # error_description máy chủ trả về khi DCR bị từ chối (để báo minh bạch)
         dcr_mismatch = False
+        redirect_refused = False
+        if client_id and ent.get("loopback_redirect"):
+            # A client registered for the loopback callback (#2289) only ever gets its code there.
+            paste = not _lands_here(redirect_uri, ent["loopback_redirect"])
+            redirect_uri = ent["loopback_redirect"]
         if not client_id and md.get("registration_endpoint"):
-            try:
-                async with httpx.AsyncClient(timeout=20) as client:
-                    r = await client.post(md["registration_endpoint"], json={
-                        "client_name": "Javis OS", "redirect_uris": [redirect_uri],
-                        "grant_types": ["authorization_code", "refresh_token"],
-                        "response_types": ["code"], "token_endpoint_auth_method": "none",
-                    })
-                    if r.status_code in (200, 201):
-                        reg = r.json() or {}
-                        if _dcr_redirect_mismatch(reg, redirect_uri):
-                            dcr_mismatch = True
-                        else:
-                            client_id = reg.get("client_id", "")
-                    else:
-                        try:
-                            dcr_detail = (r.json() or {}).get("error_description", "") or ""
-                        except Exception:
-                            dcr_detail = ""
-            except Exception as e:
-                print(f"[oauth dcr] {e}", file=sys.stderr)
+            client_id, dcr_error, dcr_detail, dcr_mismatch = await _register(md["registration_endpoint"], redirect_uri)
+            ent.pop("loopback_redirect", None)
+            redirect_refused = not client_id and not dcr_mismatch and _redirect_refused(dcr_error, dcr_detail)
+            if redirect_refused and not is_loopback(redirect_uri):
+                loop = loopback_redirect()
+                loop_id, _, loop_detail, _ = await _register(md["registration_endpoint"], loop)
+                if loop_id:
+                    client_id, redirect_uri, paste, redirect_refused = loop_id, loop, True, False
+                    ent["loopback_redirect"] = loop
+                else:
+                    dcr_detail = loop_detail or dcr_detail
         if dcr_mismatch:
             return {"ok": False, "error": localefmt.chu(
                 "Nhà cung cấp trả về một ứng dụng đăng nhập dùng chung không chấp nhận địa chỉ quay về của Javis ("
@@ -529,18 +644,7 @@ async def start_auth(conn_id, redirect_uri, _retry=0, after=None):
             # Máy chủ MCP chỉ nhận ứng dụng được cấp phép sẵn + tắt tự đăng ký (DCR). Với Meta Ads
             # đây là beta giới hạn (allowlist client như ChatGPT/Claude/Perplexity) - không phải lỗi
             # máy user, và dán client_id thủ công cũng không qua được resource server. Báo trung thực.
-            msg = localefmt.chu(
-                "Máy chủ này chưa cho phép kết nối tự phục vụ: nó chỉ chấp nhận các ứng dụng "
-                "được nhà cung cấp cấp phép sẵn và đã TẮT tự đăng ký ứng dụng (DCR). Đây là giới "
-                "hạn phía nhà cung cấp (Meta Ads đang mở beta dần theo tài khoản), không phải lỗi "
-                "máy bạn - thử lại sau khi tài khoản được mở.",
-                "This server does not allow self-service connections yet: it only accepts apps "
-                "pre-approved by the provider and has TURNED OFF dynamic client registration (DCR). "
-                "This is a provider-side limit (Meta Ads is rolling out its beta account by account), "
-                "not a problem with your machine - try again once your account is enabled.")
-            if dcr_detail:
-                msg += localefmt.chu(f" (máy chủ báo: {dcr_detail})", f" (server says: {dcr_detail})")
-            return {"ok": False, "error": msg}
+            return {"ok": False, "error": _sign_in_refused(conn, redirect_uri, redirect_refused, dcr_detail)}
         scopes = _pick_scopes(md, ent, conn.get("perm"))
         scope_param, scope_sep = "scope", " "
         extra_params = {}
@@ -584,7 +688,10 @@ async def start_auth(conn_id, redirect_uri, _retry=0, after=None):
         ent.pop("resource", None)
     store[conn_id] = ent
     _save(store)
-    return {"ok": True, "url": authorize_endpoint + "?" + urllib.parse.urlencode(q)}
+    out = {"ok": True, "url": authorize_endpoint + "?" + urllib.parse.urlencode(q)}
+    if paste:
+        out["paste"] = True
+    return out
 
 
 # A self-added (custom) connection that answers 401 is usually an OAuth server: the form and the chat tool both used to
@@ -631,6 +738,26 @@ def _email_from_id_token(idt):
         return data.get("email") or ""
     except Exception:
         return ""
+
+
+def parse_return_address(text):
+    """(state, code, error, error_description) from the address the owner pasted after a loopback sign-in: the whole
+    URL from the address bar, or only its query string."""
+    t = str(text or "").strip()
+    if "://" in t or t.startswith("/"):
+        t = urllib.parse.urlsplit(t).query
+    params = urllib.parse.parse_qs(t.lstrip("?"))
+
+    def one(k):
+        return str((params.get(k) or [""])[0]).strip()
+    return one("state"), one("code"), one("error"), one("error_description")
+
+
+def awaits_paste(state) -> bool:
+    """A sign-in started here whose provider returns to the loopback address (`loopback_redirect`) and has not
+    finished. Only such a sign-in can be finished from a pasted address."""
+    p = _pending.get(str(state or ""))
+    return bool(p and is_loopback(p.get("redirect_uri")))
 
 
 async def handle_callback(state, code, error="", error_description=""):

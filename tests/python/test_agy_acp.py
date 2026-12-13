@@ -328,9 +328,12 @@ def test_the_session_gets_this_turn_s_hub_and_the_workspace_servers(tmp_path, en
         assert sent["method"] == "session/new"
         by_name = {s["name"]: s for s in sent["mcpServers"]}
         assert set(by_name) == {"javis", "notes"}, "a disabled entry stays out"
-        assert by_name["javis"] == {"type": "http", "name": "javis", "url": "http://127.0.0.1:7777/hub/mcp",
-                                    "headers": [{"name": "Authorization", "value": "Bearer t0k"},
-                                                {"name": "X-Javis-Vault", "value": "/brains/a"}]}, \
+        heads = by_name["javis"]["headers"]
+        assert heads[-1]["name"] == "X-Javis-Turn" and heads[-1]["value"], "the hub entry carries the lane key"
+        assert dict(by_name["javis"], headers=heads[:-1]) == {
+            "type": "http", "name": "javis", "url": "http://127.0.0.1:7777/hub/mcp",
+            "headers": [{"name": "Authorization", "value": "Bearer t0k"},
+                        {"name": "X-Javis-Vault", "value": "/brains/a"}]}, \
             "this turn's hub wins over the workspace file"
         assert by_name["notes"] == {"name": "notes", "command": "node", "args": ["notes.js"],
                                     "env": [{"name": "TOKEN", "value": "x"}]}
@@ -341,6 +344,62 @@ def test_the_session_gets_this_turn_s_hub_and_the_workspace_servers(tmp_path, en
         await turn(again)
         sent = servers_sent(tmp_path)[-1]
         assert sent["method"] == "session/resume" and {s["name"] for s in sent["mcpServers"]} == {"javis", "notes"}
+    run(go())
+
+
+def _turn_key(tmp_path):
+    sent = servers_sent(tmp_path)[-1]
+    hub = [s for s in sent["mcpServers"] if s["name"] == "javis"][0]
+    keys = [h["value"] for h in hub["headers"] if h["name"] == "X-Javis-Turn"]
+    assert len(keys) == 1
+    return keys[0]
+
+
+def test_hub_tools_know_the_owner_turn_and_nobody_between_turns(tmp_path, env):
+    """#2275: the owner's dashboard chat on Antigravity reached the hub without X-Javis-Turn, so every hub tool read
+    the turn as nobody and javis_improve refused to save. The session carries a lane key: it names the running turn
+    while the turn runs, nobody after it, and the warm process keeps the same key for the next turn."""
+    import self_upgrade
+    import turn_context
+
+    async def one(cli, turn):
+        tok = turn_context.bind(turn)
+        seen = None
+        try:
+            async for ev in cli.query("BOOTSTRAP transcript + question"):
+                if seen is None:
+                    seen = turn_context.resolve_key(_turn_key(tmp_path))
+        finally:
+            turn_context.reset(tok)
+        return seen
+
+    async def go():
+        first = make_cli(tmp_path)
+        first.hub_entry = HUB
+        owner = turn_context.make("dashboard", chat_id="s1", la_chu=True)
+        seen = await one(first, owner)
+        assert seen and seen["la_chu"] is True and self_upgrade.owner_turn(seen)
+        key = _turn_key(tmp_path)
+        assert turn_context.resolve_key(key) is None, "the key names nobody between turns"
+        nxt = make_cli(tmp_path, session=first.session_id)
+        nxt.hub_entry = HUB
+        seen = await one(nxt, turn_context.make("dashboard", chat_id="s1", la_chu=True, message_id=2))
+        assert seen and seen["message_id"] == 2, "the warm process's key follows the next turn"
+        assert _turn_key(tmp_path) == key, "the warm process was reused, not reopened"
+        assert turn_context.resolve_key(key) is None
+    run(go())
+
+
+def test_no_hub_entry_no_turn_key(tmp_path, env):
+    (tmp_path / ".agents").mkdir()
+    (tmp_path / ".agents" / "mcp_config.json").write_text(json.dumps({"mcpServers": {
+        "javis": {"serverUrl": "http://elsewhere/hub"}}}), encoding="utf-8")
+
+    async def go():
+        await turn(make_cli(tmp_path))
+        hub = [s for s in servers_sent(tmp_path)[-1]["mcpServers"] if s["name"] == "javis"][0]
+        assert all(h["name"] != "X-Javis-Turn" for h in hub["headers"]), \
+            "a workspace entry Javis did not write for this turn never gets the key"
     run(go())
 
 

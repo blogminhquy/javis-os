@@ -869,6 +869,11 @@ def pre_screen(ev: Event, profile: BotProfile, store, now: Optional[float] = Non
     addr = detect_address(ev, profile)
     sig = compute_signals(ev, profile, addr, now)
     level = addr.level
+    if ev.is_reaction and level == "certain":
+        # #2249: the bot's name inside a reaction's quote is someone else's words, not a call (as in
+        # chatbot_runtime.prepare). Read as one, the bot answered an emoji with no judge at all. The judge still decides
+        # every reaction; nothing here answers or ignores one on its own (test_zalo_reactions.py, point 3).
+        level = "possible"
     if level == "none" and _sig(sig, "follow_up") >= 1:
         level = "possible"
     cases = find_cases(store, profile.bot_id, ev.chat_id, ev.text, features_of(level, sig),

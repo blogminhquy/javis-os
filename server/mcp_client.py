@@ -28,6 +28,7 @@ from pathlib import Path
 
 import httpx
 
+import child_env
 import mcp_orphans
 import tool_images
 import winproc
@@ -379,13 +380,23 @@ class McpStdioSession:
         venv_bin = str(Path(sys.executable).parent)
         search = venv_bin + os.pathsep + os.environ.get("PATH", "")
         resolved = shutil.which(self.command, path=search) or self.command
+        args = self.args
+        import npx_cache
+        if npx_cache.online_pending(self._online_key()):
+            # The last start failed on npm's stale cached package list (#2273): this one asks the registry again.
+            args = npx_cache.online_args(args)
         # CreateProcess không chạy .cmd/.bat trực tiếp (npx trên Windows là npx.cmd)
         if str(resolved).lower().endswith((".cmd", ".bat")):
             direct = npx_node_argv(resolved)
             if direct:
-                return direct + self.args
-            return ["cmd.exe", "/c", resolved] + self.args
-        return [resolved] + self.args
+                return direct + args
+            return ["cmd.exe", "/c", resolved] + args
+        return [resolved] + args
+
+    def _online_key(self) -> str:
+        """Who `npx_cache.want_online` remembers: the connection, or the command line when there is none. Kept on the
+        module, not on this object: the pool replaces a session whose handshake failed."""
+        return getattr(self, "key", "") or (str(self.command) + " " + " ".join(str(a) for a in self.args))
 
     async def _drain_stderr(self):
         try:
@@ -440,9 +451,15 @@ class McpStdioSession:
                 await asyncio.to_thread(mcp_orphans.reap_same_home, self.single_socket_home())
             except Exception as e:      # noqa: BLE001
                 print(f"[mcp orphans] {type(e).__name__}: {e}", file=sys.stderr)
-        env = dict(os.environ)
+        # No credential from the server's environment reaches a third-party server (child_env, after Harness2#37);
+        # a key this connection needs is in its own env, added back here.
+        env = child_env.for_mcp()
         env.update(_owner_tz_env(self.env))
         env.update(self.env)
+        _withheld = child_env.withheld_from_mcp(given=self.env)
+        if _withheld:
+            print(f"[mcp] {self.label}: not passing {', '.join(_withheld[:8])} from the server's environment; set it "
+                  "in this connection's env if the server needs it", file=sys.stderr)
         kwargs = {}
         if os.name == "nt":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -563,6 +580,7 @@ class McpStdioSession:
                 await self._rpc("notifications/initialized", notify=True)
                 self._init_done = True
                 self.last_init_error = ""
+                npx_cache.online_done(self._online_key())
             except Exception as e:
                 # Never reuse a process whose handshake failed. A second `initialize` sent to the
                 # same pid would keep a server that hangs at startup alive for good, reading as
@@ -570,6 +588,8 @@ class McpStdioSession:
                 # fresh process through start(), which also checks the npx folder again.
                 self.last_init_error = f"{type(e).__name__}: {e}"[:300]
                 await self._discard_process()
+                if npx_cache.stale_metadata(" ".join(self._stderr) + " " + str(e)):
+                    npx_cache.want_online(self._online_key())
                 raise
             finally:
                 npx_cache.release(folder)
@@ -580,7 +600,7 @@ class McpStdioSession:
         installs again. Also clears the stderr tail of an earlier failed run of this session."""
         import npx_cache
         self._stderr.clear()
-        env = dict(os.environ)
+        env = child_env.for_mcp()
         env.update(self.env)
         try:
             self.npx_check = await asyncio.to_thread(npx_cache.prepare, self.command, self.args, env)
@@ -869,12 +889,14 @@ class SessionPool:
         own = str(getattr((self._sessions.get(key) or {}).get("obj"), "last_init_error", "") or "")
         return own or str(self._init_errors.get(key) or "")
 
-    def invalidate(self, key, defer_if_starting=False):
+    def invalidate(self, key, defer_if_starting=False, defer_if_busy=False):
         """Close the session under `key`. With `defer_if_starting`, a session still in its
         handshake (often a first package download) is only marked stale: killing it would leave
         a half-installed npx folder, and starting a second one now would race it in the same
-        folder. `_get` and `_sweep` close it as soon as the handshake is over."""
-        if defer_if_starting and self.is_starting_key(key):
+        folder. `_get` and `_sweep` close it as soon as the handshake is over.
+        With `defer_if_busy`, a session in the middle of a tool call is only marked stale too, and closed once the
+        call is over: closing kills the whole process tree, and with it a message half sent."""
+        if (defer_if_starting and self.is_starting_key(key)) or (defer_if_busy and self.dang_ban_theo_key(key)):
             self._sessions[key]["stale"] = True
             return
         ent = self._sessions.pop(key, None)

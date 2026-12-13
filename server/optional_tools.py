@@ -667,10 +667,19 @@ def executable_env(env: dict, args=()) -> dict:
 def trinh_duyet_mac_dinh() -> str:
     """Giá trị `browser` hợp lý cho connector Playwright trên máy này.
 
-    Máy cá nhân có Chrome thì dùng luôn Chrome (không phải tải gì). Máy chủ Linux thì phải là
-    `chromium` - bản Javis tải về. Đặt sai chỗ này là connector đi tìm Google Chrome trên một
-    container Debian và chết với câu lỗi không ai đoán ra.
+    Máy cá nhân có Chrome hoặc Edge thì dùng đúng kênh tương ứng (`chrome` hoặc `msedge`, không
+    phải tải gì). Máy chủ Linux hoặc bản Chromium hệ thống thì dùng `chromium`. Nếu chỉ kiểm tra
+    `_chrome_he_thong()` khác rỗng rồi trả cứng `chrome` thì máy Windows chỉ cài Edge bị Playwright
+    MCP báo thiếu Chrome.
     """
     if _da_tai():
         return "chromium"
-    return "chrome" if _chrome_he_thong() else "chromium"
+    sys_browser = _chrome_he_thong()
+    if not sys_browser:
+        return "chromium"
+    name = Path(sys_browser).name.lower()
+    if "edge" in name:
+        return "msedge"
+    if "chromium" in name:
+        return "chromium"
+    return "chrome"

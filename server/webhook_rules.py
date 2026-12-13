@@ -907,6 +907,7 @@ def render_template(tpl: str, fields: dict) -> str:
 
 _EXPR_RE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]{0,39})((?:\.[A-Za-z0-9_\-]+|\[(?:\d{1,4}|\*)\])*)\s*\}\}")
 TEMPLATE_ROOTS = ("payload", "fields", "event", "delivery")
+DEPTH_TEMPLATE_MAX = 6
 
 
 def template_refs(value: Any) -> list:
@@ -926,8 +927,8 @@ def validate_template(value: Any, where: str) -> None:
 
 def render_value(value: Any, ctx: dict) -> Any:
     """Fill a tool argument (spec §8.3). `{{payload.bill_full_name}}` is a data path, nothing else: no function, no
-    import, no secret. A value that is ONE expression keeps its type (a list stays a list); expressions inside text
-    must be text, numbers or booleans. A missing field raises TemplateError: never an empty recipient, amount or id.
+    import, no secret. A value that is ONE expression keeps its type (a list stays a list); an object or a list inside
+    text is written as compact JSON. A missing field raises TemplateError: never an empty recipient, amount or id.
     The older `{name}` form reads a mapped field; `{_delivery_id}`, `{_event_id}`, `{_hook_id}` the run's ids."""
     if not isinstance(value, str):
         return value
@@ -948,9 +949,8 @@ def render_value(value: Any, ctx: dict) -> Any:
     def rep(m):
         v = lookup(m.group(1), m.group(2))
         if isinstance(v, (dict, list)):
-            raise TemplateError(f"{{{{{m.group(1)}{m.group(2)}}}}} is an object or a list: use it as the whole value")
+            return json.dumps(_plain(v), ensure_ascii=False, separators=(",", ":"))
         return _scalar_text(v)
-    out = _EXPR_RE.sub(rep, value)
     fields = ctx.get("fields") or {}
     legacy = {"_delivery_id": (ctx.get("delivery") or {}).get("id"), "_event_id": (ctx.get("event") or {}).get("id"),
               "_hook_id": (ctx.get("event") or {}).get("hook_id")}
@@ -967,7 +967,29 @@ def render_value(value: Any, ctx: dict) -> Any:
                 raise TemplateError(f"{{{k}}} is an object or a list")
             return _scalar_text(v)
         return m.group(0)                        # not a field: literal text
-    return re.sub(r"(?<!\{)\{([A-Za-z_][A-Za-z0-9_]{0,39})\}(?!\})", rep_old, out)[:VALUE_MAX]
+
+    def literal(text: str) -> str:
+        return re.sub(r"(?<!\{)\{([A-Za-z_][A-Za-z0-9_]{0,39})\}(?!\})", rep_old, text)
+    # The older `{name}` form is read in the template's own text only, never in a value just filled in (#2103): a
+    # field holding "{phone}" stays that text.
+    out, pos = [], 0
+    for m in _EXPR_RE.finditer(value):
+        out += [literal(value[pos:m.start()]), rep(m)]
+        pos = m.end()
+    out.append(literal(value[pos:]))
+    return "".join(out)[:VALUE_MAX]
+
+
+def render_tree(value: Any, ctx: dict, depth: int = 0) -> Any:
+    """render_value over a JSON template (objects and lists of values, #2103). The template is parsed JSON before any
+    value is filled in, so event text is only ever a value: it can never add a key or close a string."""
+    if depth > DEPTH_TEMPLATE_MAX:
+        raise TemplateError("the arguments are nested too deep")
+    if isinstance(value, dict):
+        return {k: render_tree(v, ctx, depth + 1) for k, v in value.items()}
+    if isinstance(value, list):
+        return [render_tree(v, ctx, depth + 1) for v in value]
+    return render_value(value, ctx)
 
 
 def _map(mapping: dict, doc: Any, trace: list, reveal: bool) -> tuple:

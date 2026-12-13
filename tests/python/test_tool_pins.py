@@ -9,7 +9,8 @@ What is locked here:
 3. A brain's list changes at most once a day and keeps its order, so the front of the prompt stays stable.
 4. In the hub a pinned tool is shown directly and is called without a search; the permission layer still wraps it;
    a pin the current level does not hold is simply not shown; an owner's brain and its customer bot keep
-   separate lists; the cache key follows the pins.
+   separate lists; the cache key follows the pins. The Javis Gate (an outside AI) gets no pins and its calls are
+   not counted, while every tool still runs through the search.
 5. The limit is one knob of Javis Core's loop: the rule gives one more place when a tool waits, the owner switches
    pinning off with 0 and no rule switches it back on.
 
@@ -266,6 +267,43 @@ check("a tool the brain keeps calling is listed directly on the next turn, witho
 check("the core tools still come first and the meta tools last",
       f2[:len(f1) - 2] == f1[:-2] and f2[-2:] == [mcp_hub._LAZY_SEARCH, mcp_hub._LAZY_RUN], f2)
 check("the customer bot of that brain keeps its own list", "javis_connections" not in f3, f3)
+
+# The Javis Gate (2026-12-13): an outside AI got the brain's pins in its tool list, so claude.ai showed one Zalo
+# account's tools (zalo-<account>__zalo_send_message...) next to the system's own. The Gate has no pins and its calls
+# do not move the brain's counter; every tool is still found and run through the search.
+_PK = tp.key(_vault)
+_GATE = {"source": "Claude", "base_url": "https://javis.example"}
+
+
+def _runs():
+    return float(((tp._state["brains"].get(_PK) or {}).get("runs") or {}).get("javis_connections", 0.0))
+
+
+async def _gate_path():
+    tg, rg = await mcp_hub.discover_all("full", vault_root=_vault, use_pins=False)
+    listed = await mcp_hub._handle_one({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, "full",
+                                       vault_root=_vault, gate=_GATE)
+    owner = await mcp_hub._handle_one({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, "full", vault_root=_vault)
+    before = _runs()
+    ran = await mcp_hub._handle_one({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+        "name": mcp_hub._LAZY_RUN, "arguments": {"name": "javis_connections", "args": {}}}}, "full",
+        vault_root=_vault, gate=_GATE)
+    after_gate = _runs()
+    await r2[mcp_hub._LAZY_RUN]["call"]({"name": "javis_connections", "args": {}})
+    return ([t["fn"] for t in tg], rg, [t["name"] for t in listed["result"]["tools"]],
+            [t["name"] for t in owner["result"]["tools"]], ran, before, after_gate, _runs())
+
+fg, rg, gate_names, owner_names, ran, n0, n1, n2 = asyncio.run(_gate_path())
+check("without pins the list is the plain lazy tier: core tools, then the two meta tools",
+      "javis_connections" not in fg and "javis_connections" not in rg and fg == f1, (fg, f1))
+check("the Gate lists none of the brain's pinned tools, its own chat tools and the search are there",
+      "javis_connections" not in gate_names and "javis_chat_send" in gate_names
+      and mcp_hub._LAZY_SEARCH in gate_names and mcp_hub._LAZY_RUN in gate_names, gate_names)
+check("the owner's own list still shows the pin", "javis_connections" in owner_names, owner_names)
+check("through the Gate the tool still runs by search and run",
+      ran["result"].get("isError") is False and "ERROR" not in ran["result"]["content"][0]["text"][:40], ran)
+check("a Gate call does not count toward the brain's pins, the owner's call still does",
+      n1 == n0 and n2 == n0 + 1, (n0, n1, n2))
 
 src = (SERVER / "mcp_hub.py").read_text(encoding="utf-8")
 disc = src.split("async def discover_all(", 1)[1].split("\ndef _stale_servable(", 1)[0]

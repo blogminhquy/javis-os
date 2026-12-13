@@ -229,12 +229,13 @@ m = cr.gan_anh_cho("bot9", dict(G, mentioned=True), "@bot còn ảnh đó không
 check("the remembered photo is used once", "_anh_cho" not in m)
 cr.nho_anh_khong_goi("bot9", G, f"[Người dùng gửi ảnh qua Telegram, gateway đã tải về: {SMALL}]", BRAIN)
 k = ("bot9", "-100", "u1")
-cr._ANH_CHO[k]["ts"] -= cr.ANH_CHO_GIAY + 1
+for x in cr._ANH_CHO[k]:
+    x["ts"] -= cr.ANH_CHO_GIAY + 1
 check("a photo older than the window is not attached", "_anh_cho" not in cr.gan_anh_cho("bot9", dict(G, mentioned=True), "@bot ?"))
 cr.nho_anh_khong_goi("bot9", dict(G, co_anh=True, image_url="https://f1.zdn.vn/a.jpg", message_id="z1"), "ảnh nè", BRAIN)
 m = cr.gan_anh_cho("bot9", dict(G, mentioned=True), "@bot xem")
 check("Zalo: the remembered photo is its link, downloaded only when the bot is called",
-      m.get("_anh_cho_url") == "https://f1.zdn.vn/a.jpg" and m.get("_anh_cho_msg") == "z1")
+      m.get("_anh_cho_urls") == [{"url": "https://f1.zdn.vn/a.jpg", "msg": "z1"}], m)
 rsrc = (SERVER / "chatbot_runtime.py").read_text(encoding="utf-8")
 check("both the precheck (silent, untagged) and the answer path remember untagged group photos",
       rsrc.count("_nho_neu_khong_goi(bot_id, cfg, meta, text)") == 2)

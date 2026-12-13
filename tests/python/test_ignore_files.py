@@ -91,6 +91,13 @@ NHAY_CAM = [
     "server/.api_tokens.json", "server/auth_audit.jsonl", "server/.sessions_meta.json",
     "server/.auth_stamp.json", "server/security_log.jsonl", "server/security_log.1.jsonl",
     "server/.login_networks.json",
+    "server/user_profile.md", "server/user_profile.md.tmp", "server/.user_profile.md.test.tmp",
+    "server/.admin_setup.sqlite3", "server/.admin_setup.sqlite3-journal",
+    "server/settings.json.bak", "server/settings.json.bad-12345678",
+    "server/.settings.json.123.45.tmp", "server/.settings.json.bak.123.45.tmp",
+    "server/..auth_stamp.json.123.45.tmp",
+    # Extra plan accounts keep their own login here (plan_accounts.py, 2026-12-09)
+    "server/accounts/a1b2/codex/auth.json", "server/accounts/a1b2/agy/.gemini/antigravity-cli/token.json",
 ]
 CHAY = [
     "server/conversations.db", "server/usage_index.db", "server/session_brain.db",
@@ -98,6 +105,7 @@ CHAY = [
     "server/logs/x.jsonl", "server/brain-trash/x/y.md", "server/plugins/p/plugin.py",
     "server/connector-home/x", "server/usage.json", "server/javis.log",
     "server/tools/javis-zalo/node_modules/javis-zalo/src/index.js",
+    "server/plan_bans.json",
 ]
 NANG = [
     "server/brains-backup/.git/objects/x", "server/.staging/sach.txt", ".staging/x",
@@ -163,6 +171,14 @@ xau = [f for f in theo_doi.split("\n")
        if f.endswith((".secret_key", ".hub_token", "conversations.db", "settings.json"))
        or f in ("server/mcp_servers.json", ".env")]
 check("không file bí mật nào đang bị git theo dõi" + (f" ({xau})" if xau else ""), not xau)
+
+# Runtime state the server rewrites in STATE_DIR (server/ by default). While tracked, every release shipped a new copy
+# and the updater's stash conflicted with it (#2090). Same list as updater.RUNTIME_STATE_FILES.
+state_files = ["server/engine_down_notified.json", "server/mcp-stdio-pids.json", "server/push_policy.json"]
+tracked_state = [p for p in state_files if p in theo_doi.split("\n")]
+check("runtime state files are not tracked" + (f" ({tracked_state})" if tracked_state else ""), not tracked_state)
+loose_state = [p for p in state_files if not git_ignore(p)]
+check("git ignores every runtime state file" + (f" (MISSING: {loose_state})" if loose_state else ""), not loose_state)
 
 # ---------------------------------------------------------------- 6. Mã nguồn cần thiết KHÔNG bị loại
 CAN_CO = [

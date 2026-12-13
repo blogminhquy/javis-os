@@ -109,7 +109,8 @@ MACHINE_EXACT = frozenset({
 
 # A proxy or tunnel on this machine connects from 127.0.0.1 too and adds one of these; a local tool does not.
 # main._direct_local_request uses the same tuple.
-FORWARD_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded", "cf-connecting-ip")
+FORWARD_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded", "cf-connecting-ip",
+                   "x-forwarded-host", "x-forwarded-proto", "via", "cf-ray")
 
 _OFF = ("0", "false", "no", "off")
 _BLOCK_BODY = b"Javis OS is private. Automated access is not allowed.\n"
@@ -170,7 +171,7 @@ def _is_direct_local(scope, headers: dict) -> bool:
     host = client[0] if client else ""
     if host not in ("127.0.0.1", "::1"):
         return False
-    return not any(headers.get(h) for h in FORWARD_HEADERS)
+    return not any(h in headers for h in FORWARD_HEADERS)
 
 
 class BotShield:

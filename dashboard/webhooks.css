@@ -214,6 +214,16 @@ h3.wh-subh { margin-top: 4px; }
 .wh-fld .wh-wfq { font-size: 16px; }
 .wh-wfcount { color: var(--text3); font-size: 16px; }
 .wh-wfcount:empty { display: none; }
+/* #2103: run a tool directly. The arguments are JSON, so they read in a monospace font; the try buttons are 48px tall */
+.wh-lblrow { display: flex; align-items: center; gap: 6px; }
+.wh-fld textarea.wh-code { font-family: ui-monospace, Menlo, Consolas, monospace; }
+.wh-tryb { min-height: 48px; }
+.wh-tryargs { min-height: 0; margin: 6px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* a button hidden until the preview has run stays hidden (.wh-btn sets display); hints read in the page font,
+   since a monospace font breaks Vietnamese tone marks */
+.wh-btn[hidden] { display: none; }
+.wh-fld textarea.wh-code::placeholder { font-family: var(--font); }
+#whTryOut:not(:empty) { margin-top: 12px; }
 
 @media (max-width: 760px) {
   .wh-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -225,6 +235,9 @@ h3.wh-subh { margin-top: 4px; }
   .wh-bar #whNew .ic { width: 26px; height: 26px; }
   .wh-newl { display: none; }
   .wh-segb { padding: 0 10px; }
+  /* three targets do not fit one row at phone width: one choice per row, full width */
+  #whTarget { display: grid; grid-template-columns: 1fr; width: 100%; }
+  #whTarget .wh-segb { min-height: 44px; }
   #whList { padding-bottom: 72px; }
   .wh-row { padding: 12px; }
   .wh-dot { align-self: start; margin-top: 7px; }
