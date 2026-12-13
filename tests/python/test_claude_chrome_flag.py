@@ -103,10 +103,14 @@ t.chrome = True
 t.trial_profile = type("P", (), {"options": staticmethod(lambda eng: type("O", (), {"extra_args": {}})())})()
 check("a qualification trial keeps its exact options", "chrome" not in (t._options().extra_args or {}))
 
-# Both owner chat paths set it every turn; the channel path only for the owner, never for a customer bot.
+# Both owner chat paths set it every turn; the channel path only for the owner, never for a customer bot. A discussion
+# of the inbox agent panel carries a customer's words, so neither path gives it the tools (2026-12-13, the turn itself
+# is covered by test_inbox_agent_read_only and test_inbox_discussion_partners).
 src = (ROOT / "server" / "main.py").read_text(encoding="utf-8")
-check("dashboard chat turn calls _cli_chrome", "_cli_fast(cli)\n                _cli_chrome(cli)\n" in src)
-check("channel turn calls _cli_chrome only for the owner", "_cli_chrome(cli, owner=not bot)" in src)
+check("dashboard chat turn calls _cli_chrome, off for an inbox panel discussion",
+      "_cli_fast(cli)\n                _cli_chrome(cli, owner=not _inbox_discussion(_row0))" in src)
+check("channel turn calls _cli_chrome only for the owner, off for a customer bot and a panel turn",
+      "_cli_chrome(cli, owner=not (bot or read_only))" in src)
 
 print(f"\n{'ALL OK' if not fails else str(len(fails)) + ' FAIL'}")
 sys.exit(1 if fails else 0)
