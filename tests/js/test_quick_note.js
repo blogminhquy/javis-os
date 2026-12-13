@@ -37,7 +37,8 @@ check("no Vietnamese text is written into the code", !/[À-ỹđĐ]/.test(code.r
 check("the rail entry takes its label from qnote.rail",
   /id: "quick_note"[^\n]*get label\(\) \{ return t\("qnote\.rail"\); \}/.test(CON));
 check("the rail entry is a launcher that toggles the box", /launch\(\) \{ if \(window\.JavisQuickNote\) window\.JavisQuickNote\.toggle\(\); \}/.test(CON));
-check("it sits in the Connections group", /id: "ket_noi"[^\n]*ids: \[[^\]]*"quick_note"/.test(CON));
+check("it joins the Connections group from its own line", /RAIL_GROUPS\.find\(g => g\.id === "ket_noi"\)[^\n]*\.ids\.push\("quick_note"\)/.test(CON));
+check("the group lines themselves stay as the release ships them", !/id: "ket_noi"[^\n]*ids: \[[^\]]*"quick_note"/.test(CON));
 check("a launcher is never opened as a page", /RAIL_BY_ID\[id\]\.launch\) return ""/.test(CON));
 
 check("only a 404 counts as no file yet", /r\.status === 404\) current = header\(\)/.test(code));

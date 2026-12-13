@@ -6,7 +6,8 @@ the Update button stopped each time with "merge by hand":
 - an untracked file on this machine has the path of a file the release adds (an old draft of the same feature);
 - tests/python/route_table.json, a snapshot generated from main.py, conflicts whenever both sides add a route;
 - a JSON dictionary (dashboard/i18n/*.json) conflicts when both sides append keys at the end;
-- code where both sides only ADDED lines at the same spot (a new route next to a new route).
+- code where both sides only ADDED lines at the same spot (a new route next to a new route);
+- a line where one side only bumped a cache-busting `?v=` number (index.html), since every release bumps them.
 
 This module settles exactly those. A conflict where both sides changed the SAME existing lines still stops the
 update as before: that needs a person. Python is compiled and JavaScript checked with `node --check` before a union
@@ -163,7 +164,14 @@ def union_insertions(text):
             i += 1
         else:
             return None          # a marker without its end: leave it to a person
-        if base or not ours or not theirs:
+        if base:
+            bumped = version_only(ours, base, theirs)
+            if bumped is None:
+                return None      # both sides changed the same existing lines: a person decides
+            out.extend(bumped)
+            i += 1
+            continue
+        if not ours or not theirs:
             return None
         if _same_definitions(ours, theirs):
             return None          # both sides added the same function, class or route: one would replace the other
@@ -172,6 +180,46 @@ def union_insertions(text):
         out.extend(ours + theirs)
         i += 1
     return "".join(out)
+
+
+_VERSION = re.compile(r"([?&]v=)(\d+)")
+_VERSIONED = re.compile(r"([\w./-]+)([?&]v=)(\d+)")
+
+
+def _shape(line):
+    return _VERSION.sub(r"\1#", line.rstrip("\r\n"))
+
+
+def version_only(ours, base, theirs):
+    """A hunk where one side changed the base only in cache-busting numbers (`?v=12` in index.html): keep the other
+    side's lines and give every `?v=` both sides touched a number above both, so browsers fetch the merged file
+    afresh. Every release bumps those numbers and an install with its own UI commits bumps them too, which stopped
+    the Update button on lines nobody had really changed. Returns None when neither side is a pure number bump."""
+    if [_shape(x) for x in theirs] == [_shape(x) for x in base]:
+        keep, other = ours, theirs
+    elif [_shape(x) for x in ours] == [_shape(x) for x in base]:
+        keep, other = theirs, ours
+    else:
+        return None
+    # A bumped file the kept side no longer loads (the release swapped a.css for b.css) means the bump would be lost:
+    # a person decides.
+    if not {m.group(1) for x in other for m in _VERSIONED.finditer(x)} <= {m.group(1) for x in keep
+                                                                         for m in _VERSIONED.finditer(x)}:
+        return None
+    # Keyed by the file the number belongs to, so a line that also gained a comma or moved still matches.
+    numbers = {}
+    for line in other + base:
+        for m in _VERSIONED.finditer(line):
+            numbers[m.group(1)] = max(numbers.get(m.group(1), 0), int(m.group(3)))
+    out = []
+    for line in keep:
+        def bump(m):
+            mine, seen = int(m.group(3)), numbers.get(m.group(1))
+            return m.group(1) + m.group(2) + str(mine if seen is None or seen == mine else max(mine, seen) + 1)
+        out.append(_VERSIONED.sub(bump, line))
+    if out and not out[-1].endswith("\n"):
+        out[-1] += "\n"
+    return out
 
 
 _DEFINITION = re.compile(r"^\s*(?:async\s+def|def|class|function|const|let|var)\s+([A-Za-z_$][\w$]*)")

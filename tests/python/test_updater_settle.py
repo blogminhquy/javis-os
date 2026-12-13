@@ -90,6 +90,17 @@ check("union: both sides add the same function stops", update_merge.union_insert
 same_route = ('<<<<<<< ours\n@app.get("/x")\ndef mine():\n    pass\n||||||| base\n=======\n@app.get("/x")\n'
               'def theirs():\n    pass\n>>>>>>> theirs\n')
 check("union: both sides add the same route stops", update_merge.union_insertions(same_route) is None)
+bump = ('<<<<<<< ours\n  <link href="/static/console.css?v=152">\n||||||| base\n'
+        '  <link href="/static/console.css?v=151">\n=======\n  <link href="/static/console.css?v=153">\n>>>>>>> theirs\n')
+check("version: both bumped ?v= goes above both", update_merge.union_insertions(bump)
+      == '  <link href="/static/console.css?v=154">\n')
+bump_add = ('<<<<<<< ours\n  "/static/agent-groups.js?v=1",\n  "/static/workspace.js?v=38"\n||||||| base\n'
+            '  "/static/workspace.js?v=36"\n=======\n  "/static/workspace.js?v=37"\n>>>>>>> theirs\n')
+check("version: a local line added next to a bump is kept", update_merge.union_insertions(bump_add)
+      == '  "/static/agent-groups.js?v=1",\n  "/static/workspace.js?v=39"\n')
+real_edit = ('<<<<<<< ours\n  <link href="/static/a.css?v=2">\n||||||| base\n  <link href="/static/a.css?v=1">\n=======\n'
+             '  <link href="/static/b.css?v=1">\n>>>>>>> theirs\n')
+check("version: a real edit beside a bump still stops", update_merge.union_insertions(real_edit) is None)
 check("blockers parsed from git's message", update_merge.untracked_blockers(
     "error: The following untracked working tree files would be overwritten by merge:\n\ta.bat\n\tsub/b.ps1\n"
     "Please move or remove them before you merge.\nAborting\n") == ["a.bat", "sub/b.ps1"])
@@ -134,6 +145,27 @@ try:
         check("blocker: remembered for a rollback", [str(src.name) for src, _ in updater._MOVED_ASIDE] == ["watchdog.bat"])
         check("blocker: local draft kept in update-backup",
               len(backups) == 1 and backups[0].read_text(encoding="utf-8") == "old local draft\n", backups)
+
+    # ---------- both sides bump the same cache number in index.html ----------
+    with tempfile.TemporaryDirectory(prefix="javis-settle-") as tmp:
+        remote, install = setup(tmp)
+        page = '<head>\n  <link rel="stylesheet" href="/static/console.css?v={}">\n</head>\n'
+        write(remote, "dashboard/index.html", page.format(151))
+        commit(remote, "page")
+        git(install, "pull", "-q", "origin", "main")
+        write(install, "dashboard/index.html", page.format(152))
+        commit(install, "local css")
+        write(remote, "dashboard/index.html", page.format(152))
+        write(remote, "VERSION", "2.0.0\n")
+        write(remote, "shared.txt", "base\nrelease line\n")
+        commit(remote, "release css")
+        write(remote, "dashboard/index.html", page.format(153))
+        commit(remote, "release css again")
+        use(install)
+        merged, safe = updater.merge_release()
+        check("version bump: merge settled", merged.returncode == 0 and safe, (merged.stdout, merged.stderr))
+        check("version bump: number above both sides",
+              (install / "dashboard/index.html").read_text(encoding="utf-8") == page.format(154))
 
     # ---------- a real conflict still stops, and moved files come back ----------
     with tempfile.TemporaryDirectory(prefix="javis-settle-") as tmp:
