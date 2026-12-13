@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.723.0] - 2026-12-13
+### Thêm mới
+- Cài đặt, tab Cập nhật có nút **Xem sức khoẻ hệ thống**: quét lỗi của việc nền trong 24 giờ qua (gom theo nguyên nhân) và xem danh sách lỗi giao diện mà trình duyệt của người dùng gửi về, kèm nút xoá danh sách. Hai phần này vốn nằm ở trang Công việc cũ, từ khi có trang Nhiệm vụ thì không còn chỗ nào mở được. Sự cố đang mở vẫn xem và đóng ở trang Nhiệm vụ.
+### Cải thiện
+- Hai file không còn trang nào dùng thôi tải mỗi lần mở app, mã lúc mở app nhẹ thêm 16 KB. Phần sức khoẻ hệ thống chỉ tải và chỉ hỏi máy chủ khi bạn bấm mở.
+- Bỏ form tự thêm theo dõi trang bằng tay của trang Việc định kỳ cũ (đã không mở được từ lâu). Theo dõi trang vẫn tạo bằng lời trong chat, kể cả trang cần đăng nhập, và vẫn canh ngay, tạm dừng, xoá ở trang Nhiệm vụ.
+
 ## [0.722.1] - 2026-12-13
 ### Cải thiện
 - Menu bên trái (chấm đỏ chưa đọc và số cạnh Nhiệm vụ) giờ hỏi máy chủ một lần cho mỗi lần cập nhật, thay vì ba lần. Menu cập nhật mỗi khi có tin mới, khi quay lại tab và mỗi phút một lần, nên máy chủ nhẹ việc hơn rõ khi mở nhiều tab.
