@@ -308,7 +308,7 @@ Việc nền nào hỏng (việc Kanban, việc lặp tự tạm dừng, nhắc 
 
 Quyết định do model việc nền đưa ra ở chế độ chỉ chữ (không công cụ nào), nhưng luật cứng do Javis giữ: lỗi về đăng nhập hay khoá không bao giờ được chạy lại, mỗi sự cố chạy lại tối đa một lần, và chạy lại vẫn hỏng thì chỉ báo đúng một tin. Không có model sẵn sàng thì Javis tự phân loại theo chữ lỗi.
 
-Tab **Sự cố** của trang Việc định kỳ hiện các sự cố đang mở (bấm **Đã xử lý** để đóng) và các lỗi 24 giờ qua gom theo nguyên nhân. Muốn tắt hẳn việc báo cho Javis Core thì đặt `incidents.enabled` thành `false` trong cài đặt.
+Trang **Nhiệm vụ** hiện các sự cố đang mở và cho đóng từng cái. Các lỗi 24 giờ qua gom theo nguyên nhân, cùng danh sách lỗi giao diện mà trình duyệt gửi về, nằm ở **Cài đặt**, tab **Cập nhật**, nút **Xem sức khoẻ hệ thống** (từ 0.723.0). Muốn tắt hẳn việc báo cho Javis Core thì đặt `incidents.enabled` thành `false` trong cài đặt.
 
 **Khi Javis không mở được:** chạy `python tools/sentinel.py` trên máy chủ. Lệnh này chỉ đọc dữ liệu, không gọi model, in danh sách lỗi gom theo nguyên nhân; thêm `--json` để lấy bản máy đọc, `--out <thư mục>` để lưu báo cáo (thư mục phải nằm ngoài thư mục dữ liệu của Javis).
 
