@@ -50,7 +50,8 @@ check("the incident list is not part of this panel any more (the Tasks page owns
 
   // ---- wiring ----
   const html = read("dashboard/index.html");
-  const con = read("dashboard/console.js");
+  // 2026-12-13: the Updates tab is drawn by console-settings.js; console.js is still checked for not asking the server.
+  const con = read("dashboard/console-settings.js");
   check("the panel loads with the lazy group \"health\", not when the app opens",
     /"health": \[\s*"\/static\/health-panel\.js\?v=\d+"\s*\]/.test(html) && !/<script src="\/static\/health-panel\.js/.test(html));
   const a = con.indexOf("async function renderLogs(el)"), z = con.indexOf("async function napTimeline()", a);
@@ -59,7 +60,8 @@ check("the incident list is not part of this panel any more (the Tasks page owns
     && logs.indexOf('id="updHealth"') > logs.indexOf("</section>") && logs.indexOf('id="updHealth"') < logs.indexOf('id="clTimeline"'));
   check("pressing it loads the group, then mounts the panel in place",
     /_goiNhom\("health", \(\) => \{[\s\S]{0,300}window\.JavisHealthPanel\.mount\(host\);/.test(logs));
-  check("nothing is asked of the server until then", !/sentinel\/scan|client-errors/.test(con));
+  check("nothing is asked of the server until then", !/sentinel\/scan|client-errors/.test(con)
+    && !/sentinel\/scan|client-errors/.test(read("dashboard/console.js")));
   const vi = JSON.parse(read("dashboard/i18n/vi.json")), en = JSON.parse(read("dashboard/i18n/en.json"));
   const used = Array.from(new Set(read("dashboard/health-panel.js").match(/"hp\.[a-z_]+"/g) || [])).map((k) => k.slice(1, -1)).concat(["hp.open"]);
   check("every wording it uses is in both languages", used.length > 8 && used.every((k) => vi[k] && en[k]));

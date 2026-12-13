@@ -26,7 +26,9 @@ const cam = /cam:\s+\{ key: "pet\.color\.cam",\s+sun: \["(#\w{6})", "(#\w{6})"/.
 check("linh vật mặc định là NGÔI SAO", /var MAC_DINH = \{[^}]*shape: "star"/.test(pet));
 check("linh vật mặc định màu CAM", /var MAC_DINH = \{[^}]*palette: "cam"/.test(pet));
 check("nút Đặt lại trả về đúng ngôi sao cam",
-  /P\.setCfg\(\{ shape: "star", palette: "cam",/.test(read("dashboard/console.js")));
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+  /P\.setCfg\(\{ shape: "star", palette: "cam",/.test(read("dashboard/console-settings.js")));
 check("logo.svg vẽ ĐÚNG đường ngôi sao của linh vật", dSao.length > 50 && svg.split(dSao).length - 1 === 2,
   "số lần xuất hiện: " + (svg.split(dSao).length - 1));
 check("thân logo cùng màu thân bảng Cam", !!cam[1] && svg.includes('fill="' + cam[1] + '"'), cam[1]);

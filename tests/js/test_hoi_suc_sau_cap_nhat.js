@@ -86,7 +86,9 @@ function page({ downCalls, typed }) {
   check("it needs /app-version and vi.json as JSON twice in a row, 90 seconds at most",
     /json\("\/app-version"\), json\("\/static\/i18n\/vi\.json"\)/.test(fresh) && /dat >= 2 \|\| Date\.now\(\) - batDau > 90000/.test(fresh));
   check("a version change seen while updating goes through it", /if \(window\.__javisUpdating\) \{ choSanRoiTaiLai\(\); return; \}/.test(fresh));
-  const consoleJs = read("dashboard/console.js");
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+  const consoleJs = read("dashboard/console.js") + "\n" + read("dashboard/console-settings.js");
   check("every update success in console.js reloads through it",
     (consoleJs.match(/setTimeout\(_taiLaiKhiSan, 1500\)/g) || []).length === 4 && !/setTimeout\(\(\) => location\.reload\(\), 1500\)/.test(consoleJs));
   check("the rail version falls back to the always fresh javis-fresh block, not v0.4.3",

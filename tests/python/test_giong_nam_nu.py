@@ -85,7 +85,10 @@ missing = sorted(v for v in offered if v not in known)
 check("every live voice the server offers has a gender in voice-catalog.js", not missing, missing)
 neutral = sorted(v for v in offered if known.get(v) == "n")
 check("only alloy is neutral", neutral == ["alloy"], neutral)
-cs = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+# "settings"); what this test pins about them is read from both files together.
+cs = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8") + "\n" + (
+    ROOT / "dashboard" / "console-settings.js").read_text(encoding="utf-8")
 tts_voices = re.search(r"OPENAI_TTS_VOICES = \[([^\]]*)\]", cs).group(1)
 miss_tts = [v for v in re.findall(r'"([a-z]+)"', tts_voices) if v not in known]
 check("every OpenAI reading voice has a gender", not miss_tts, miss_tts)

@@ -27,7 +27,9 @@ check("no mismatch for the same gender or an unknown voice",
 check("first voice of a gender", VC.giongCungGioi(["cove", "spruce", "juniper"], "f") === "juniper" && VC.giongCungGioi(["cove"], "f") === "");
 
 // ---- 2. wiring ----
-const html = read("dashboard/index.html"), app = read("dashboard/app.js"), cs = read("dashboard/console.js");
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+const html = read("dashboard/index.html"), app = read("dashboard/app.js"), cs = read("dashboard/console.js") + "\n" + read("dashboard/console-settings.js");
 check("index.html loads voice-catalog.js before console.js",
   html.indexOf("/static/voice-catalog.js") > 0 && html.indexOf("/static/voice-catalog.js") < html.indexOf("/static/console.js"));
 check("the voice card has the mismatch box and a saved mark beside each list",

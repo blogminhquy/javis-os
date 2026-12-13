@@ -131,7 +131,10 @@ check("trạng thái trả về kèm đường dẫn log để còn chỗ mà so
 # ============================================================
 # Trang Tổng quan và trang Cài đặt cùng đọc một endpoint. Bản trước trang Cài đặt bỏ qua hẳn cờ
 # `stale`, nên cùng một máy hỏng mà mở hai trang thì đọc được hai câu trả lời khác nhau.
-_JS = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+# "settings"); what this test pins about them is read from both files together.
+_JS = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8") + "\n" + (
+    ROOT / "dashboard" / "console-settings.js").read_text(encoding="utf-8")
 check("CANARY: cả hai trang đều hiện `ly_do`", _JS.count("j.ly_do") >= 2)
 # Nhãn đã vào từ điển i18n (0.55.14). Kiểm hai vế: console.js gọi khoá ở CẢ HAI trang (Tổng
 # quan và Hệ thống), và cả hai khoá đều còn nói đúng sự thật "bật nhưng không chạy".

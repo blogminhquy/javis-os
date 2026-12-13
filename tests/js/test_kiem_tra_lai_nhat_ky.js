@@ -29,7 +29,10 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.join(__dirname, "..", "..");
-const CON = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+const CON = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8") + "\n" +
+  fs.readFileSync(path.join(ROOT, "dashboard", "console-settings.js"), "utf8");
 
 const fails = [];
 const check = (name, cond) => { console.log((cond ? "ok   " : "FAIL ") + name); if (!cond) fails.push(name); };

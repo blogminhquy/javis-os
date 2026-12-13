@@ -106,7 +106,10 @@ check("CANARY: cổng đăng nhập fail-closed (hỏi mã cả khi khoá hỏng
 check("/auth/status lộ totp_broken cho UI", '"totp_broken"' in src)
 check("khởi động hô to danh sách secret hỏng", "secret_paths_hong()" in src)
 
-cjs = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+# "settings"); what this test pins about them is read from both files together.
+cjs = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8") + "\n" + (
+    ROOT / "dashboard" / "console-settings.js").read_text(encoding="utf-8")
 # Chữ đã dời vào từ điển i18n (0.55.14) nên không còn nằm thẳng trong console.js. Bằng chứng
 # bây giờ phải đi HAI VẾ: console.js gọi đúng khoá, VÀ khoá đó mang đúng câu tiếng Việt. Chỉ
 # kiểm một vế là hở: kiểm mỗi khoá thì đổi nội dung khoá thành "Chưa bật" vẫn xanh, còn kiểm

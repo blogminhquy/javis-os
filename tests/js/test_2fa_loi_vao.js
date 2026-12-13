@@ -25,7 +25,10 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const html = fs.readFileSync(path.join(ROOT, "dashboard", "index.html"), "utf8");
-const js = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+const js = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8") + "\n" +
+  fs.readFileSync(path.join(ROOT, "dashboard", "console-settings.js"), "utf8");
 const css = fs.readFileSync(path.join(ROOT, "dashboard", "console.css"), "utf8");
 // Chữ tiếng Việt đã dời vào từ điển i18n ở 0.55.14, nên phép thử phải bắc cả hai vế:
 // giao diện gọi ĐÚNG khoá, và khoá đó trong vi.json mang ĐÚNG câu cần có.

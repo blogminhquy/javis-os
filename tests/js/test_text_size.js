@@ -18,7 +18,9 @@ const path = require("path");
 const root = path.join(__dirname, "..", "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const HTML = read("dashboard/index.html");
-const CON = read("dashboard/console.js");
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+const CON = read("dashboard/console.js") + "\n" + read("dashboard/console-settings.js");
 const MC = read("dashboard/mobile-chat.js");
 const VI = JSON.parse(read("dashboard/i18n/vi.json"));
 const EN = JSON.parse(read("dashboard/i18n/en.json"));

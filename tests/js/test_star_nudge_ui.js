@@ -15,7 +15,9 @@ const SN = rd("dashboard/star-nudge.js");
 const CSS = rd("dashboard/star-nudge.css");
 const CR = rd("dashboard/chat-reactions.js");
 const APP = fs.readFileSync(path.join(ROOT, "dashboard/app.js")).toString("utf8");
-const CON = rd("dashboard/console.js");
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+const CON = rd("dashboard/console.js") + "\n" + rd("dashboard/console-settings.js");
 const IDX = rd("dashboard/index.html");
 const LOGO = rd("dashboard/logo.svg");
 const VI = JSON.parse(rd("dashboard/i18n/vi.json"));

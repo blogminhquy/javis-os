@@ -217,7 +217,9 @@ check("the module exposes JavisPetMenu", !!(PM && PM.renderSettings && PM.menuEn
   check("damaged: the pet uses the default six meanwhile", PM.current().join() === H.DEFAULT_ITEMS.join());
 
   // ---- wiring ----
-  const pet = read("dashboard/pet.js"), con = read("dashboard/console.js"), html = read("dashboard/index.html");
+// 2026-12-13: the Settings, Mascot, Usage and Updates pages moved from console.js to console-settings.js (lazy group
+// "settings"); what this test pins about them is read from both files together.
+  const pet = read("dashboard/pet.js"), con = read("dashboard/console.js") + "\n" + read("dashboard/console-settings.js"), html = read("dashboard/index.html");
   const pmSrc = read("dashboard/pet-menu.js");
   check("phone: press and hold on a row picks it up, a quick swipe stays a scroll",
     /var LONG_PRESS = 3\d\d/.test(pmSrc) && /"touchmove"[\s\S]{0,400}e\.preventDefault\(\)/.test(pmSrc) && /\{ passive: false \}/.test(pmSrc)
