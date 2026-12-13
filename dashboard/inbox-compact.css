@@ -511,7 +511,7 @@ button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: po
 @media (min-width: 901px) {
   .ib-v5 .ib-ptab { font-size: 14px; min-height: 32px; }
   .ag-tt b { font-size: 15px; }
-  .ag-tt small, .ag-ctx, .ag-who b, .ag-card-h, .ag-scope span, .ag-saved, .ag-err, .ag-working, .ag-qc,
+  .ag-tt small, .ag-ctx, .ag-who b, .ag-card-h, .ag-scope span, .ag-saved, .ag-err, .ag-working,
   .ag-acts .s-btn, .ag-acts .s-btn-ghost, .ag-scope legend { font-size: 14px; }
   .ag-text, .ag-bub, .ag-q, .ag-edit { font-size: 15px; }
   .ag-sent, .ag-stopped, .ag-mfile, .ag-learn { font-size: 14px; }

@@ -29,7 +29,6 @@
   var MAX_FILES = 10;                   // inbox_agent_chat.MAX_FILES
   var MAX_FILE = 25 * 1024 * 1024;      // as the customer reply box
   var STAGES = { read: "ib.aiw_read", think: "ib.aiw_think", tool: "ib.aiw_tool", write: "ib.aiw_write" };
-  var QUICK = [["ib.ag_q1", "ib.ag_q1_t"], ["ib.ag_q2", "ib.ag_q2_t"], ["ib.ag_q3", "ib.ag_q3_t"], ["ib.ag_q4", "", "ib.ag_q4_fill"]];
   var D = null;              // the deps of the last mount (helpers from conversations.js)
   var tick = null;
 
@@ -65,9 +64,6 @@
       // a search the owner is typing in must not be wiped by it.
       '<div class="ag-pick" hidden></div>' +
       '<div class="ag-msgs" aria-live="polite"></div>' +
-      '<div class="ag-chips" role="group" aria-label="' + D.esc(t("ib.ag_quick")) + '">' + QUICK.map(function (q, i) {
-        return '<button type="button" class="ag-qc" data-q="' + i + '">' + D.esc(t(q[0])) + '</button>';
-      }).join("") + '</div>' +
       // A call with the agent (2026-12-06): the main chat's call bar look, drawn here by paintCall.
       '<div class="call-bar ag-callbar" hidden></div><div class="ag-call-heard" hidden></div>' +
       '<div class="ag-compose"><div class="ib-cbox"><div class="ib-files ag-files" hidden></div><div class="ib-cin">' +
@@ -447,7 +443,7 @@
     if (back) { try { back.focus({ preventScroll: true }); back.setSelectionRange(edAt[0], edAt[1]); } catch (e) { /* ignore */ } }
     if (atEnd || s.busy) box.scrollTop = box.scrollHeight;
     var off = !!s.reason || !s.loaded;
-    p.querySelectorAll(".ag-qc, .ag-mic, .ag-plus").forEach(function (b) { b.disabled = off || (s.busy && b.classList.contains("ag-qc")); });
+    p.querySelectorAll(".ag-mic, .ag-plus").forEach(function (b) { b.disabled = off; });
     var ta = p.querySelector(".ib-cin textarea");
     if (ta) ta.disabled = off;
     paintSend(id);
@@ -1103,17 +1099,6 @@
     box.querySelector(".ag-mmodel").onclick = function () { openModel(c); };
     box.querySelector(".ag-meff").onclick = function () { openEffort(c); };
     box.querySelector(".ag-call").onclick = function () { if (CALL && CALL.id === c.id) callEnd(); else callStart(c); };
-    box.querySelectorAll(".ag-qc").forEach(function (b) {
-      b.onclick = function () {
-        var q = QUICK[Number(b.getAttribute("data-q")) || 0];
-        if (q[2]) {
-          ta.value = t(q[2]); s.typed = ta.value; growTyping(ta); ta.focus();
-          try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* ignore */ }
-          return;
-        }
-        send(c, t(q[1]));
-      };
-    });
     var msgs = box.querySelector(".ag-msgs");
     // The list follows the newest message when it gets shorter (2026-12-10): the keyboard coming up, the box growing a
     // line. Read at the end means stay at the end; a list scrolled up to read stays where it is, and so does a reply

@@ -26,7 +26,8 @@ const phone = (() => {
 check("the agent panel has its phone block", phone.length > 0);
 
 // ---- typing: only the name, the messages and the box stay ----
-for (const sel of [".ag-ctx", ".ag-chips", ".ag-modes", ".ag-foot", ".ag-head small", ".ag-head .ag-swap"]) {
+// The quick-question row (.ag-chips) is gone from the panel (2026-12-13), so there is nothing of it left to hide.
+for (const sel of [".ag-ctx", ".ag-modes", ".ag-foot", ".ag-head small", ".ag-head .ag-swap"]) {
   check("typing with the keyboard up hides " + sel, phone.includes("body.kb-open .ag-pane.is-typing " + sel));
 }
 check("typing with the keyboard up hides the panel's tab row",
