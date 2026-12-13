@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.721.0] - 2026-12-13
+### Thêm mới
+- Mục "Nhiệm vụ" trên menu có thêm con số: số việc đang chờ bạn (chờ duyệt kết quả, thiếu thông tin, thiếu quyền, chưa đạt nghiệm thu). Xử lý xong thì số giảm, hết việc chờ thì con số biến mất. Khi gập nhóm "Làm việc" lại, tên nhóm hiện một chấm để bạn vẫn biết có việc chờ.
+### Cải thiện
+- Mục "Mạng nơ-ron" trên menu đổi tên thành "Nơ-ron" cho gọn. Nói "mở nơ-ron" vẫn mở đúng trang.
+
 ## [0.720.0] - 2026-12-13
 ### Cải thiện
 - Menu bên trái gom các trang dùng hằng ngày vào một nhóm "Làm việc" đặt ngay trên cùng: Nhiệm vụ, Cộng sự, Team, Chatbot. Nhóm "Làm việc" và "Bộ não" mở sẵn, không phải bấm mở nhóm mỗi lần.
