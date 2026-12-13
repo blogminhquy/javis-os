@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.717.4] - 2026-12-13
+### Cải thiện
+- **Khung Bàn với Agent gọn hơn.** Bỏ hàng bốn nút gợi ý (Nên xử lý sao, Vì sao bot nói vậy, Soạn tin chốt, Dạy bot) phía trên ô nhập, nên phần tin nhắn có thêm chỗ, nhất là trên điện thoại. Muốn hỏi gì anh chị cứ gõ thẳng vào ô, dòng chữ trong khung trống vẫn nhắc Agent làm được những gì.
+
 ## [0.717.3] - 2026-12-13
 ### Sửa lỗi
 - **Hòm thư Chatbot lúc trống không còn bị lệch.** Biểu tượng (i) cạnh câu "Không có hội thoại nào" và biểu tượng trong nút Thêm kênh từng bị vẽ to gấp đôi và mờ đi, nên trên điện thoại chữ (i) rơi xuống dòng dưới và nút trông méo. Giờ chỉ hình minh hoạ phía trên mới to và mờ, câu và chữ (i) nằm gọn trên một dòng.
