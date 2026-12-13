@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.723.2] - 2026-12-14
+### Fixed
+- In the English interface, the "Neural network" item of the left menu was too long and was cut off as "Neural netw...". Its English name is now "Neurons", as short as the Vietnamese one, and it shows in full.
+
 ## [0.723.1] - 2026-12-13
 ### Improved
 - **The Windows and macOS install guides now use the download file only.** The lines to paste into PowerShell or Terminal are gone from the quick start and README, since people installing on a personal computer rarely use a command line. The "blocked" part explains that a warning screen the first time is normal and shows the few clicks that get past it.

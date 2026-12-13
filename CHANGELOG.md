@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.723.2] - 2026-12-14
+### Sửa lỗi
+- Ở giao diện tiếng Anh, mục "Neural network" trên menu trái dài quá nên bị cắt thành "Neural netw...". Tên tiếng Anh giờ là "Neurons", khớp với tên tiếng Việt "Nơ-ron" và hiện đủ chữ.
+
 ## [0.723.1] - 2026-12-13
 ### Cải thiện
 - **Hướng dẫn cài trên Windows và macOS giờ chỉ còn tải file.** Bỏ các dòng lệnh dán vào PowerShell hay Terminal khỏi Bắt đầu nhanh và README, vì người cài trên máy tính cá nhân thường không quen dòng lệnh. Phần "bị chặn" giải thích màn hình cảnh báo lần đầu là bình thường và chỉ vài cú bấm để cho qua.
