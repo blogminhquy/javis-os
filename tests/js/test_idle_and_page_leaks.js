@@ -54,9 +54,20 @@ check("the stop button keeps its six updates a second in both rhythms",
   /const PUMP_IDLE_MS = 160;/.test(app) && /if \(!live \|\| \(_stopBtnTick % 10\) === 0\) \{\n\s*updateStopBtn\(\);/.test(pump));
 const star = app.slice(app.indexOf("function initStarfield()"), app.indexOf("// Bộ nhớ dài hạn / Tự học"));
 check("the starfield asks for a frame directly only with a voice or thinking",
-  /if \(active\) requestAnimationFrame\(draw\);\n\s*else setTimeout\(wake, /.test(star)
-  && (star.match(/requestAnimationFrame\(draw\)/g) || []).length === 2    // the direct one and the one inside wake()
-  && /const wake = \(\) => \{ if \(isParked\(\)\) setTimeout\(wake, STAR_PARKED_MS\); else requestAnimationFrame\(draw\); \};/.test(star));
+  /if \(active\) requestAnimationFrame\(draw\);\n\s*else if \(parked\) wake\(\);\n\s*else setTimeout\(wake, /.test(star)
+  // the direct one, the one inside wake() and the one that ends a park
+  && (star.match(/requestAnimationFrame\(draw\)/g) || []).length === 3
+  && /const wake = \(\) => \{\n\s*if \(!isParked\(\)\) \{ requestAnimationFrame\(draw\); return; \}/.test(star));
+// 2026-12-13: a parked starfield (a management page in front, or a hidden tab) used to look again every 400 ms for as
+// long as it stayed parked. It now schedules nothing and is woken by the two things that can end a park.
+check("a parked starfield schedules nothing where it can be woken; the look-again timer is only the fallback",
+  /if \(watchingPark\) parkedAsleep = true;\n\s*else setTimeout\(wake, STAR_PARKED_MS\);/.test(star)
+  && (star.match(/setTimeout\(wake, STAR_PARKED_MS\)/g) || []).length === 1);
+check("the tab coming back and in-console leaving <body> both end a park",
+  /document\.addEventListener\("visibilitychange", unpark\);/.test(star)
+  && /new MutationObserver\(unpark\)\.observe\(document\.body, \{ attributes: true, attributeFilter: \["class"\] \}\);\n\s*watchingPark = true;/.test(star));
+check("ending a park starts exactly one loop, and only when the canvas is really back in view",
+  /const unpark = \(\) => \{ if \(parkedAsleep && !isParked\(\)\) \{ parkedAsleep = false; requestAnimationFrame\(draw\); \} \};/.test(star));
 
 // ───────── the brain graph waits for the home screen ─────────
 const boot = app.slice(app.lastIndexOf("// Boot\n"));

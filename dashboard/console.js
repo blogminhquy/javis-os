@@ -424,7 +424,7 @@
     } catch (e) {}
     const store = Alpine.store("nav");
     store.openGroup = groupLabelOf(id) || groupLabelOf("home");   // Chat stands alone: keep the Brain group open
-    navigateTo(id, true);
+    navigateTo(id);
   }
   function navigateTo(id) {
     // Trang Chatbot là TAB của trang Hội thoại từ 0.61.0: nhớ tab rồi đi tới trang đó.
@@ -465,11 +465,12 @@
       if (id !== "home") renderPage(id);
       recomputeGraph();
     };
-    // Dính tab Trò chuyện thì bỏ View Transition: nó chụp snapshot đồ thị của home rồi
-    // cross-fade → loé orb ~1s (bitmap chụp trước cả khi ẩn graph). Swap thẳng cho sạch, tức thì.
-    const skipVT = arguments[1] === true || id === "chat" || store.active === "chat";
-    if (document.startViewTransition && !skipVT) document.startViewTransition(swap);
-    else swap();
+    // The page changes at once, with no cross-fade (2026-12-13). A View Transition on the document made the browser
+    // restyle every element of the app twice and hold the new page back until its snapshots were taken. Measured on a
+    // simulated phone (CPU slowed 4 times, 16 page changes): 490 ms until the new page was settled with the
+    // transition, 76 ms without, and three times fewer long tasks. Making the fade shorter changed nothing (505 ms at
+    // 0.1 s): the cost is the snapshot, not the fade. tests/js/test_page_switch_instant.js keeps it out.
+    swap();
   }
 
   // `#L66`, `#L66-L75`, `#L66-75`, `#L66C3-L70C1` at the end of a file link (issue 1390). Not a heading anchor.
