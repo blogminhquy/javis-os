@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.720.0] - 2026-12-13
+### Cải thiện
+- Menu bên trái gom các trang dùng hằng ngày vào một nhóm "Làm việc" đặt ngay trên cùng: Nhiệm vụ, Cộng sự, Team, Chatbot. Nhóm "Làm việc" và "Bộ não" mở sẵn, không phải bấm mở nhóm mỗi lần.
+- Mỗi nhóm gập mở riêng, mở nhóm này không còn đóng nhóm kia. Nhóm nào bạn tự gập hay mở thì lần sau vào vẫn giữ nguyên.
+- "Link chia sẻ" chuyển về nhóm "Bộ não", "Tích hợp" (webhook) chuyển về nhóm "Kết nối". Nhóm "Hệ thống" vẫn nằm ở đáy menu, và luôn hiện ở đó kể cả khi màn hình máy tính thấp.
+
 ## [0.719.0] - 2026-12-13
 ### Thêm mới
 - **Trang Trò chuyện có màn chào khi mở hội thoại mới.** Lúc chưa có tin nhắn nào, giữa màn hình là ngôi sao Javis, lời chào và ô nhập nằm ngay bên dưới, phía chân màn là cảnh núi lúc hoàng hôn. Ở giao diện tối là cảnh đêm có trăng và trời sao. Gửi tin đầu tiên là khung chat trở lại như cũ. Màn chính có mạng nơ-ron giữ nguyên, không đổi gì.
