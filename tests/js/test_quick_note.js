@@ -8,7 +8,7 @@
      not a page;
    - a save reads the notes file first and writes nothing when the read fails for any reason but a 404, so earlier
      notes are never wiped;
-   - index.html loads the box before app.js. */
+   - the box is the lazy group "quicknote" (not start-up code) and the first click loads it. */
 const fs = require("fs");
 const path = require("path");
 
@@ -36,7 +36,7 @@ check("no Vietnamese text is written into the code", !/[À-ỹđĐ]/.test(code.r
 
 check("the rail entry takes its label from qnote.rail",
   /id: "quick_note"[^\n]*get label\(\) \{ return t\("qnote\.rail"\); \}/.test(CON));
-check("the rail entry is a launcher that toggles the box", /launch\(\) \{ if \(window\.JavisQuickNote\) window\.JavisQuickNote\.toggle\(\); \}/.test(CON));
+check("the rail entry is a launcher that toggles the box", /launch\(\) \{\s*if \(window\.JavisQuickNote\) window\.JavisQuickNote\.toggle\(\);/.test(CON));
 check("it joins the Connections group from its own line", /RAIL_GROUPS\.find\(g => g\.id === "ket_noi"\)[^\n]*\.ids\.push\("quick_note"\)/.test(CON));
 check("the group lines themselves stay as the release ships them", !/id: "ket_noi"[^\n]*ids: \[[^\]]*"quick_note"/.test(CON));
 check("a launcher is never opened as a page", /RAIL_BY_ID\[id\]\.launch\) return ""/.test(CON));
@@ -45,8 +45,11 @@ check("only a 404 counts as no file yet", /r\.status === 404\) current = header\
 check("any other failed read stops before writing", /if \(!r\.ok \|\| d\.error \|\| d\.content == null\) throw new Error\("read"\)/.test(code)
   && code.indexOf('throw new Error("read")') < code.indexOf('"/files/write"'));
 
-const qi = HTML.indexOf("/static/quick-note.js"), ai = HTML.indexOf("/static/app.js");
-check("index.html loads the box before app.js", qi > 0 && ai > qi);
+const lazy = JSON.parse((HTML.match(/<script id="javis-lazy" type="application\/json">([\s\S]*?)<\/script>/) || [])[1] || "{}");
+check("the box is the lazy group quicknote", (lazy.quicknote || []).some((u) => u.startsWith("/static/quick-note.js")));
+check("the box is not start-up code", !/<script src="\/static\/quick-note\.js/.test(HTML));
+check("the first click loads the group, then opens the box",
+  /JavisNapCham\.goi\("quicknote", \(\) => window\.JavisQuickNote && window\.JavisQuickNote\.toggle\(\)\)/.test(CON));
 
 if (fails) { console.error(fails + " check(s) failed"); process.exit(1); }
 console.log("ALL PASS");

@@ -5366,12 +5366,12 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
 .tmm-row { display: grid; grid-template-columns: minmax(240px, 1fr) auto; gap: 10px 24px; align-items: start; padding: 14px 6px;
   border-bottom: 1px solid var(--border); }
 .tmm-row:last-child { border-bottom: none; }
-.tmm-row .tm-who b { font-size: 15px; }
+.tmm-row .tm-who b { font-size: 16px; }
 .tmm-row .tm-user { margin-left: 6px; color: var(--text2); }
 .tmm-row .tm-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
 .tmm-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .tmm-page { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px;
-  background: var(--surface-2); color: var(--text); font-size: 14px; font-weight: 400; cursor: pointer; user-select: none; }
+  background: var(--surface-2); color: var(--text); font-size: 16px; font-weight: 400; cursor: pointer; user-select: none; }
 .tmm-page:has(input:checked) { border-color: var(--accent); background: var(--accent-wash); }
 .tmm-page input { margin: 0; }
 @media (max-width: 760px) { .tmm-row { grid-template-columns: 1fr; } .tmm-row .tm-acts { justify-content: flex-start; } }

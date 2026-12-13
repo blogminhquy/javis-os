@@ -34,7 +34,7 @@
   }
   function pageBoxes(cur, role) {
     return PAGE_CHOICES.filter((id) => role === "admin" || !ADMIN_ONLY_PAGES.includes(id))
-      .map((id) => `<label class="tmm-page"><input type="checkbox" value="${id}"${(cur || []).includes(id) ? " checked" : ""}> ${esc(pageLabel(id))}${RISKY_PAGES.includes(id) ? " ⚠" : ""}</label>`).join(" ");
+      .map((id) => `<label class="tmm-page"><input type="checkbox" value="${id}"${(cur || []).includes(id) ? " checked" : ""}> ${esc(pageLabel(id))}${RISKY_PAGES.includes(id) ? " " + ic("triangle-alert") : ""}</label>`).join(" ");
   }
 
   // Written out key by key: tests/js/test_i18n.mjs finds every key a script asks for, and a glued key hides from it.
@@ -99,7 +99,7 @@
           <label class="js-lbl" for="tmName">${esc(tw("tm.name"))}</label>
           <input class="js-input" id="tmName" autocomplete="off" placeholder="${esc(tw("tm.name_ph"))}">
           <label class="js-lbl" for="tmPass">${esc(tw("tm.password"))}</label>
-          <input class="js-input" id="tmPass" type="password" autocomplete="new-password" placeholder="${esc(tw("tm.password_ph"))}">
+          <input class="js-input" id="tmPass" type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(tw("tm.password_ph"))}">
           <label class="js-lbl" for="tmRole">${esc(tw("tm.role_label"))}</label>
           <select class="js-input" id="tmRole">${roleOpts("staff")}</select>
           <div class="js-actions"><button type="button" class="gcard-btn" id="tmAdd"${d.enabled ? "" : " disabled"}>${esc(tw("tm.add"))}</button></div>
@@ -193,11 +193,11 @@
           <h3>${esc(tw("tm.change_pw_head"))}</h3>
           <div class="gcard" style="max-width:560px">
             <label class="js-lbl" for="tmCur">${esc(tw("tm.current_pw"))}</label>
-            <input class="js-input" id="tmCur" type="password" autocomplete="current-password">
+            <input class="js-input" id="tmCur" type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false">
             <label class="js-lbl" for="tmNew">${esc(tw("tm.new_pw"))}</label>
-            <input class="js-input" id="tmNew" type="password" autocomplete="new-password" placeholder="${esc(tw("tm.password_ph"))}">
+            <input class="js-input" id="tmNew" type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(tw("tm.password_ph"))}">
             <label class="js-lbl" for="tmNew2">${esc(tw("tm.new_pw2"))}</label>
-            <input class="js-input" id="tmNew2" type="password" autocomplete="new-password">
+            <input class="js-input" id="tmNew2" type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false">
             <div class="js-actions">
               <button type="button" class="gcard-btn" id="tmPwSave">${esc(tw("tm.change_pw"))}</button>
               <button type="button" class="gcard-btn ghost" id="tmLogout">${esc(tw("tm.logout"))}</button>

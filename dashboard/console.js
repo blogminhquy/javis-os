@@ -69,6 +69,8 @@
     share: "share-2",
     // 0.251.0: login vault, the owner's stored sign-ins (login-vault.js). 0.261.0: renamed Cookies, cookie icon.
     logins: "cookie",
+    // The quick note box (quick-note.js), a launcher in Connections.
+    quick_note: "square-pen",
   };
   // Cỡ icon rail do CSS lo (.rail-ico svg { width: 19px }), độ ưu tiên chọn tử
   // cao hơn .ic nên không cần truyền cỡ ở đây.
@@ -116,9 +118,12 @@
     "packs", "logs", "account", "usage", "logins", "pet", "share",
   ].map(id => ({ id, icon: ICON[id], get label() { return t(`page.${id}.label`); } }));
   // "Notes" in the Connections group is not a page: a click opens the quick note box of quick-note.js (a launcher;
-  // go() sees `launch` and keeps the current view).
-  RAIL_ITEMS.push({ id: "quick_note", icon: ic("square-pen"), get label() { return t("qnote.rail"); },
-    launch() { if (window.JavisQuickNote) window.JavisQuickNote.toggle(); } });
+  // go() sees `launch` and keeps the current view). The box is the lazy group "quicknote": the first click loads it.
+  RAIL_ITEMS.push({ id: "quick_note", icon: ICON.quick_note, get label() { return t("qnote.rail"); },
+    launch() {
+      if (window.JavisQuickNote) window.JavisQuickNote.toggle();
+      else if (window.JavisNapCham) window.JavisNapCham.goi("quicknote", () => window.JavisQuickNote && window.JavisQuickNote.toggle());
+    } });
 
   // ---- Gom rail thành nhóm theo chức năng (dễ tìm hơn danh sách phẳng 18 mục) ----
   // Nhóm cuối (foot:true) được ghim xuống ĐÁY rail; các nhóm còn lại cuộn ở giữa.

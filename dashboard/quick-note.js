@@ -55,7 +55,7 @@
   var box = doc.createElement("div");
   box.id = "jqnBox";
   box.setAttribute("role", "dialog");
-  box.innerHTML = '<div class="jqn-h"><span class="jqn-title"></span><button class="jqn-x" type="button">✕</button></div>'
+  box.innerHTML = '<div class="jqn-h"><span class="jqn-title"></span><button class="jqn-x" type="button">' + (typeof root.ic === "function" ? root.ic("x") : "") + '</button></div>'
     + '<textarea data-esc></textarea>'
     + '<div class="jqn-f"><span class="jqn-msg"></span><span><button class="jqn-view" type="button"></button> '
     + '<button class="jqn-save" type="button"></button></span></div>';
