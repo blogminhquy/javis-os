@@ -214,7 +214,9 @@
         rootStyle.removeProperty("--vv-top");
         rootStyle.removeProperty("--vv-ptop");
       }
-      if (mq.matches && !go && Math.abs((vv.scale || 1) - 1) < 0.01 && vv.height > 200) {
+      // The resting scale is the text size setting's (index.html), not always 1; any other scale is a pinch zoom.
+      var sc = vv.scale || 1, coChu = (window.JavisTextSize && JavisTextSize.scale()) || 1;
+      if (mq.matches && !go && (Math.abs(sc - 1) < 0.01 || Math.abs(sc - coChu) < 0.01) && vv.height > 200) {
         rootStyle.setProperty("--app-h", Math.round(vv.height) + "px");
         // Bàn phím vừa hạ: trang (vốn không cuộn được) bị iOS để trượt lên, đầu khung chat nằm khuất trên mép màn.
         if (vuaGo && (window.scrollY || document.documentElement.scrollTop)) window.scrollTo(0, 0);

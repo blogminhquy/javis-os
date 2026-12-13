@@ -7,6 +7,53 @@
        dưới); ở tab Safari thường iOS 10+ vẫn cho zoom bằng tay vì lý do accessibility, nên còn
        chặn thêm bằng touch-action trong style.css làm lớp thứ hai. -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+  <!-- Text size, four levels (2026-12-13). Zoom stays locked above, so a reader who needs larger text gets a setting
+       instead. A phone or tablet scales the WHOLE app through the viewport: with no width given, the browser lays the
+       page out at (device width / initial-scale) and shows it at that scale, so every screen simply believes it runs on
+       a slightly narrower phone and nothing is cut off. "Medium" leaves the tag above untouched. A desktop browser
+       ignores this tag and has its own zoom (Ctrl +), so Settings shows that hint there (JavisTextSize.touch()).
+       Runs here, before the first paint, so the page never jumps from one size to another. The choice is kept per
+       device in localStorage "javis.textSize". On a small phone the two large levels are capped so the layout never
+       gets narrower than MIN_W. mobile-chat.js reads scale() to tell this scale from a pinch zoom. -->
+  <script id="textSizeBoot">(function () {
+    var KEY = "javis.textSize", LEVELS = { s: 0.9, m: 1, l: 1.12, xl: 1.25 }, MIN_W = 300;
+    var meta = document.querySelector('meta[name="viewport"]');
+    var base = meta ? meta.getAttribute("content") : "";
+    function get() {
+      try { var v = localStorage.getItem(KEY); return LEVELS[v] ? v : "m"; } catch (e) { return "m"; }
+    }
+    function scale(level) {
+      var s = LEVELS[level || get()] || 1;
+      var w = Math.min(screen.width || 0, screen.height || 0);   // the portrait width, whichever way the device is held
+      if (s > 1 && w > 0) s = Math.max(1, Math.min(s, w / MIN_W));
+      return Math.round(s * 1000) / 1000;
+    }
+    function touch() {
+      var ua = navigator.userAgent || "";
+      return /Android|iP(hone|ad|od)/i.test(ua) || (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1);
+    }
+    function apply() {
+      var s = touch() ? scale() : 1;
+      if (meta) {
+        meta.setAttribute("content", s === 1 ? base : "initial-scale=" + s + ", minimum-scale=" + s + ", maximum-scale=" + s
+          + ", user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content");
+      }
+      return s;
+    }
+    function set(level) {
+      if (!LEVELS[level]) return;
+      try { localStorage.setItem(KEY, level); } catch (e) { /* private mode: the size still applies until the app closes */ }
+      apply();
+      try { window.dispatchEvent(new CustomEvent("javis-text-size-change", { detail: { level: level } })); } catch (e) { /* noop */ }
+    }
+    var applied = apply();
+    window.JavisTextSize = { levels: ["s", "m", "l", "xl"], get: get, set: set, touch: touch,
+      scale: function (level) { return level ? scale(level) : applied; } };
+    function reapply() { applied = apply(); }
+    window.addEventListener("javis-text-size-change", reapply);
+    // Another tab of this browser changed the size: follow it, so two tabs never disagree.
+    window.addEventListener("storage", function (e) { if (e.key === KEY) reapply(); });
+  })();</script>
   <title>Javis OS</title>
   <!-- Private dashboard: keep it out of search results and AI even if the link leaks. The server also sends
        X-Robots-Tag on every answer and /robots.txt (server/bot_shield.py); this tag covers a saved copy. -->
@@ -1149,6 +1196,9 @@
  ],
  "usage": [
   "/static/usage.js?v=3"
+ ],
+ "textsize": [
+  "/static/text-size-box.js?v=1"
  ],
  "webhooks": [
   "/static/webhooks.css?v=2",

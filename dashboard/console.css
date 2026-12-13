@@ -777,6 +777,18 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
   padding: 16px 18px; cursor: pointer; list-style: none; user-select: none;
 }
 .settings-group > summary::-webkit-details-marker { display: none; }
+/* Text size box, first thing on the Settings page: a plain (not collapsible) group. Each button carries an "A" drawn at
+   its own size, so the four levels read as one scale before any label is read. */
+.ts-box { padding: 14px 18px 16px; }
+.ts-head { display: flex; flex-direction: column; gap: 3px; }
+.ts-head b { font-size: 15px; color: var(--text); }
+.ts-head small { font-size: 12.5px; color: var(--text3); }
+.ts-seg { flex-wrap: nowrap; }
+.ts-seg .seg-btn { flex: 1 1 0; min-width: 0; min-height: 60px; padding: 8px 2px; justify-content: flex-end; }
+.ts-seg .seg-lb { font-size: 13px; white-space: nowrap; }
+.ts-a { font-weight: 600; line-height: 1; color: inherit; }
+.ts-a-s { font-size: 14px; } .ts-a-m { font-size: 17px; } .ts-a-l { font-size: 21px; } .ts-a-xl { font-size: 25px; }
+.ts-hint { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--text3); }
 .settings-group > summary span:first-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .settings-group > summary b { font-family: var(--font); font-size: 15px; color: var(--text); }
 .settings-group > summary small { font-size: 12.5px; color: var(--text3); font-weight: 400; }
