@@ -91,6 +91,9 @@ NHAY_CAM = [
     "server/.api_tokens.json", "server/auth_audit.jsonl", "server/.sessions_meta.json",
     "server/.auth_stamp.json", "server/security_log.jsonl", "server/security_log.1.jsonl",
     "server/.login_networks.json",
+    "server/settings.json.bak", "server/settings.json.bad-12345678",
+    "server/.settings.json.123.45.tmp", "server/.settings.json.bak.123.45.tmp",
+    "server/..auth_stamp.json.123.45.tmp",
     # Extra plan accounts keep their own login here (plan_accounts.py, 2026-12-09)
     "server/accounts/a1b2/codex/auth.json", "server/accounts/a1b2/agy/.gemini/antigravity-cli/token.json",
 ]

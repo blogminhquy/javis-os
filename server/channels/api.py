@@ -441,7 +441,7 @@ def gate(auth_header: str, client_ip: str, headers: Optional[dict]) -> tuple:
     account = account_for_key(raw) if raw else None
     if not account:
         if raw:
-            cfgmod.note_token_failure(client_ip, raw[:12])
+            cfgmod.note_token_failure(client_ip, raw)
         return None, _err(401, "unauthorized", "Khoá sai hoặc đã được xoay.", "Wrong or rotated key.")
     return account, None
 

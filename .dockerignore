@@ -41,6 +41,10 @@ vault/
 # cục bộ đều nướng khoá bí mật của chính mình vào image. Build trên GHCR chạy từ checkout
 # sạch nên không dính, đó là lý do lỗi này sống lâu mà không ai thấy.
 server/settings.json
+server/settings.json.bak*
+server/settings.json.bad-*
+server/.settings.json.*.tmp
+server/..auth_stamp.json.*.tmp
 server/.sessions.json
 server/.secret_key
 server/.hub_token

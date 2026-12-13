@@ -9,6 +9,7 @@ import os
 import sys
 
 from config import STATE_DIR
+from private_files import private_opener
 
 _KEY_PATH = STATE_DIR / ".secret_key"
 _fernet = None          # None = chưa init; False = thiếu lib/lỗi; object = sẵn sàng
@@ -30,11 +31,8 @@ def _get_fernet():
             key = _KEY_PATH.read_bytes().strip()
         else:
             key = Fernet.generate_key()
-            _KEY_PATH.write_bytes(key)
-            try:
-                os.chmod(_KEY_PATH, 0o600)
-            except Exception:
-                pass
+            with open(_KEY_PATH, "wb", opener=private_opener) as stream:
+                stream.write(key)
         _fernet = Fernet(key)
     except Exception as e:
         print(f"[secrets] không init được key: {e}", file=sys.stderr)

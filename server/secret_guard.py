@@ -78,7 +78,7 @@ def check_text(text: str) -> str:
             return f"~/{home}/{name}"
     # settings.json only next to the state directory: alone it is also a project's .vscode/settings.json.
     mentions_state = any(d.lower() in low for d in _state_dirs()) or "javis_state_dir" in low
-    if mentions_state and re.search(r"(^|[/\s=*?])settings(\.json|\*|\b)", low):
+    if mentions_state and re.search(r"(^|[/\s=*?])\.?settings(\.json|\*|\b)", low):
         return "settings.json"
     return ""
 
