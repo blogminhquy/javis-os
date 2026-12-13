@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.718.0] - 2026-12-13
+### Thêm mới
+- **Chọn cỡ chữ cho cả app: Nhỏ, Vừa, Lớn, Rất lớn.** Vào Cài đặt, ngay đầu tab Chung. Bấm một mức là mọi màn đổi theo liền, không phải tải lại, và máy nào nhớ riêng máy đó nên điện thoại với máy tính bảng chọn khác nhau được. Chữ, nút và khoảng cách cùng lớn lên đều nhau nên không màn nào bị tràn ngang. Trên điện thoại màn hẹp, mức Rất lớn tự dừng ở mức an toàn để chữ không bị cắt.
+- **Trên máy tính, mục này chỉ cách phóng to bằng Ctrl và dấu + (máy Mac: Cmd và dấu +)**, vì trình duyệt máy tính đã có sẵn và tự nhớ.
+
 ## [0.717.4] - 2026-12-13
 ### Cải thiện
 - **Khung Bàn với Agent gọn hơn.** Bỏ hàng bốn nút gợi ý (Nên xử lý sao, Vì sao bot nói vậy, Soạn tin chốt, Dạy bot) phía trên ô nhập, nên phần tin nhắn có thêm chỗ, nhất là trên điện thoại. Muốn hỏi gì anh chị cứ gõ thẳng vào ô, dòng chữ trong khung trống vẫn nhắc Agent làm được những gì.
