@@ -1,4 +1,4 @@
-<!-- translated-from: QUICKSTART.en.md sha256:338011fb77ad -->
+<!-- translated-from: QUICKSTART.en.md sha256:785c8eed7bc0 -->
 # Javis OS - Hızlı başlangıç
 
 *[English](../../../QUICKSTART.en.md) · [Tiếng Việt](../../../QUICKSTART.md) · [简体中文](../zh/QUICKSTART.md) · [Español](../es/QUICKSTART.md) · [日本語](../ja/QUICKSTART.md) · [हिन्दी](../hi/QUICKSTART.md) · [Português](../pt-BR/QUICKSTART.md) · [한국어](../ko/QUICKSTART.md) · [Русский](../ru/QUICKSTART.md) · [Deutsch](../de/QUICKSTART.md) · [Français](../fr/QUICKSTART.md) · [Bahasa Indonesia](../id/QUICKSTART.md) · **Türkçe***
@@ -10,30 +10,18 @@ Javis OS'u birkaç dakikada çalıştırın. Ayrıntılı kılavuzlar: [docs/en/
 Javis'i diğer uygulamalar gibi kurun: tek bir dosya indirin, açın ve her gün tıklayacağınız bir JAVIS OS simgesi edinin. Yükleyici bilgisayarda neyin eksik olduğunu (Git, Python, Node, yapay zekâ beyinleri) kontrol eder ve yalnızca onları kurar.
 
 - **Windows 10/11:** [JavisOS-Setup.exe](https://git.javisos.com/dl/desktop/JavisOS-Setup.exe) dosyasını indirin, çift tıklayın ve sonuna kadar İleri'ye basın. Kurulum ilerlemesi adım adım Setup penceresinin içinde görünür (birkaç dakika), ayrı bir siyah pencere açılmaz. Bittiğinde Masaüstünde ve Başlat menüsünde bir JAVIS OS simgesi olur.
-- **macOS 11 veya üzeri:** **Terminal**'i açın (Launchpad, Terminal yazın), bu satırı yapıştırın ve Enter'a basın. Bu şekilde kurulduğunda macOS uyarı göstermez:
-  ```
-  curl -fsSL https://git.javisos.com/javis-os/raw/packaging/macos/get-javis.sh | bash
-  ```
-  Javis'i indirir, **JAVIS OS**'u **Uygulamalar** klasörüne kopyalar ve doğrudan Terminal penceresinde kurar (bir Javis yönetici hesabı belirlemenizi ve Mac parolanızı bir kez sorabilir). Ardından JAVIS OS'u Launchpad'den açın.
-
-  Dosya mı tercih edersiniz? [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip) dosyasını indirin, açın, **JAVIS OS**'u **Uygulamalar** klasörüne sürükleyin ve Launchpad'den açın. Henüz bir Apple Developer ID ile imzalanmadığı için macOS ilk açılışı engeller: nasıl izin verileceği aşağıdaki "engellendi" bölümünde.
+- **macOS 11 veya üzeri:** [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip) dosyasını indirin, açın, **JAVIS OS**'u **Uygulamalar** klasörüne sürükleyin ve Launchpad'den açın. Uygulama henüz bir Apple Developer ID ile imzalanmadığı için macOS ilk açılışı engeller: nasıl izin verileceği aşağıdaki "engellendi" bölümünde. İlk açılışta JAVIS OS, eksik olanları kuran bir pencere gösterir (birkaç dakika; bir Javis yönetici hesabı belirlemenizi ve Mac parolanızı bir kez sorabilir).
 
 Simgeye tıklamak Javis'i kendi penceresinde açar (adres çubuğu yok), Javis bilgisayarla birlikte başlar ve uygulama içindeki **Güncelle** düğmesi her zamanki gibi çalışır. Verileriniz kullanıcı klasörünüzdeki `JavisOS` klasöründe durur; uygulamayı kaldırmak bu klasörü silmez.
 
-**Windows: uyarı ekranı olmadan kurun (önerilir).** Windows yükleyicisi kod imzalı (yayıncı: SignPath Foundation), ancak yeni yayımlanan dosya henüz az indirildi, bu yüzden tarayıcıdan indirme ilk seferde yine de engellenebilir. Bunun yerine tek bir satır yapıştırın, aynı yükleyiciyi Javis logosuyla ve engelsiz alırsınız: Başlat'a basın, `PowerShell` yazın, açın, bu satırı yapıştırın ve Enter'a basın:
-```
-irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
-```
+**İlk seferde bir uyarı ekranı görmek normaldir.** Windows yükleyicisi kod imzalı (yayıncı: SignPath Foundation), ancak yeni yayımlanan dosya henüz az indirildi, bu yüzden tarayıcı veya Windows onu ilk seferde yine de durdurabilir. Aşağıdaki adımlar birkaç tıklamayla geçmesini sağlar.
 
 Yükleyicilerin bilgisayarınızda neyi değiştirdiği, onları kimin imzaladığı ve Javis'in neyi nereye gönderdiği: [Kod imzalama politikası](../../../docs/code-signing-policy.md) · [Gizlilik politikası](../../../PRIVACY.md).
 
-Dosyayı tarayıcıyla zaten indirdiyseniz ve engellendiyse:
+İndirme veya ilk açılış engellenirse:
 - Edge veya Chrome "JavisOS-Setup.exe yaygın olarak indirilmiyor" der ve dosyayı kaydetmez: İndirilenler kutusunda o satırın üzerine gelin, üç noktaya tıklayın, **Sakla**'yı, ardından **Daha fazla göster** ve **Yine de sakla**'yı seçin.
-- Windows "Windows bilgisayarınızı korudu" gösterir: **Daha fazla bilgi**'ye, ardından **Yine de çalıştır**'a tıklayın.
-- Antivirüsünüz dosyayı siler veya Windows onu **Yine de çalıştır** düğmesi olmadan engeller (Akıllı Uygulama Denetimi açık): .exe olmadan kurun. [Git](https://git-scm.com/download/win)'i kurun, PowerShell'i açın, bu satırı yapıştırın ve Enter'a basın. Bittiğinde Javis http://localhost:7777 adresinde açılır ve bilgisayarla birlikte başlar:
-  ```
-  git clone https://git.javisos.com/javis-os.git "$env:USERPROFILE\JavisOS"; cd "$env:USERPROFILE\JavisOS"; powershell -ExecutionPolicy Bypass -File install.ps1
-  ```
+- Windows "Windows bilgisayarınızı korudu" gösterir: **Daha fazla bilgi**'ye tıklayın, yayıncının **SignPath Foundation** olarak göründüğünü kontrol edin, ardından **Yine de çalıştır**'a tıklayın.
+- Antivirüsünüz dosyayı siler: dosyayı antivirüsün karantinasından geri yükleyin (veya orada izin verin), ardından yeniden açın.
 - macOS uygulamayı açamadığını söyler: **Sistem Ayarları → Gizlilik ve Güvenlik**'e gidin, aşağı kaydırın, **Yine de Aç**'a tıklayın, ardından JAVIS OS'u yeniden açın.
 
 ## Seçenek 1 - Hostinger VPS (Docker Manager, tek tıkla)

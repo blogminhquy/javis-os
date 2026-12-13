@@ -1,4 +1,4 @@
-<!-- translated-from: QUICKSTART.en.md sha256:338011fb77ad -->
+<!-- translated-from: QUICKSTART.en.md sha256:785c8eed7bc0 -->
 # Javis OS - Démarrage rapide
 
 *[English](../../../QUICKSTART.en.md) · [Tiếng Việt](../../../QUICKSTART.md) · [简体中文](../zh/QUICKSTART.md) · [Español](../es/QUICKSTART.md) · [日本語](../ja/QUICKSTART.md) · [हिन्दी](../hi/QUICKSTART.md) · [Português](../pt-BR/QUICKSTART.md) · [한국어](../ko/QUICKSTART.md) · [Русский](../ru/QUICKSTART.md) · [Deutsch](../de/QUICKSTART.md) · **Français** · [Bahasa Indonesia](../id/QUICKSTART.md) · [Türkçe](../tr/QUICKSTART.md)*
@@ -12,30 +12,18 @@ Faites tourner Javis OS en quelques minutes. Guides complets : [docs/en/](../../
 Installez Javis comme n'importe quelle application : téléchargez un fichier, ouvrez-le, et vous avez une icône JAVIS OS à cliquer chaque jour. L'installeur vérifie ce qui manque à l'ordinateur (Git, Python, Node, les cerveaux IA) et n'installe que cela.
 
 - **Windows 10/11 :** téléchargez [JavisOS-Setup.exe](https://git.javisos.com/dl/desktop/JavisOS-Setup.exe), double-cliquez et appuyez sur Next jusqu'au bout. La progression s'affiche dans la fenêtre Setup elle-même, étape par étape (quelques minutes), sans fenêtre noire séparée. À la fin, une icône JAVIS OS apparaît sur le Bureau et dans le menu Démarrer.
-- **macOS 11 ou plus récent :** ouvrez le **Terminal** (Launchpad, tapez Terminal), collez cette ligne et appuyez sur Entrée. Installé ainsi, macOS n'affiche aucun avertissement :
-  ```
-  curl -fsSL https://git.javisos.com/javis-os/raw/packaging/macos/get-javis.sh | bash
-  ```
-  La commande télécharge Javis, copie **JAVIS OS** dans **Applications** et l'installe directement dans cette fenêtre du Terminal (elle peut demander une fois de créer un compte administrateur Javis et le mot de passe du Mac). Ensuite, ouvrez JAVIS OS depuis le Launchpad.
-
-  Vous préférez un fichier ? Téléchargez [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip), ouvrez-le, glissez **JAVIS OS** dans **Applications**, puis ouvrez-le depuis le Launchpad. Il n'est pas encore signé avec un Apple Developer ID, macOS bloque donc la première ouverture : la marche à suivre se trouve plus bas, dans la partie sur les téléchargements bloqués.
+- **macOS 11 ou plus récent :** téléchargez [JavisOS-macOS.zip](https://git.javisos.com/dl/desktop/JavisOS-macOS.zip), ouvrez-le, glissez **JAVIS OS** dans **Applications**, puis ouvrez-le depuis le Launchpad. L'application n'est pas encore signée avec un Apple Developer ID, macOS bloque donc la première ouverture : la marche à suivre se trouve plus bas, dans la partie sur les téléchargements bloqués. À la première ouverture, JAVIS OS affiche une fenêtre qui installe ce qui manque (quelques minutes ; il peut demander une fois de créer un compte administrateur Javis et le mot de passe du Mac).
 
 Un clic sur l'icône ouvre Javis dans sa propre fenêtre (sans barre d'adresse), Javis démarre avec l'ordinateur et le bouton **Update** de l'application fonctionne comme d'habitude. Vos données sont dans le dossier `JavisOS` de votre dossier utilisateur ; désinstaller l'application conserve ce dossier.
 
-**Windows : installer sans l'écran d'avertissement (recommandé).** L'installeur Windows est signé (éditeur : SignPath Foundation), mais un fichier tout juste publié a encore peu de téléchargements, un téléchargement par le navigateur peut donc encore être bloqué la première fois. Collez plutôt une ligne et vous obtenez le même installeur avec le logo Javis, sans blocage : appuyez sur Démarrer, tapez `PowerShell`, ouvrez-le, collez cette ligne et appuyez sur Entrée :
-```
-irm https://git.javisos.com/javis-os/raw/packaging/windows/get-javis.ps1 | iex
-```
+**Voir un écran d'avertissement la première fois est normal.** L'installeur Windows est signé (éditeur : SignPath Foundation), mais un fichier tout juste publié a encore peu de téléchargements, le navigateur ou Windows peuvent donc encore l'arrêter la première fois. Les étapes ci-dessous le laissent passer en quelques clics.
 
 Ce que les installeurs modifient sur votre ordinateur, qui les signe et ce que Javis envoie et où : [Code signing policy](../../../docs/code-signing-policy.md) · [Privacy policy](../../../PRIVACY.md) (en anglais).
 
-Si vous avez déjà téléchargé le fichier avec le navigateur et qu'il a été bloqué :
+Si le téléchargement ou la première ouverture est bloqué :
 - Edge ou Chrome indique "JavisOS-Setup.exe isn't commonly downloaded" et n'enregistre pas le fichier : dans la zone Téléchargements, survolez cette ligne, cliquez sur les trois points, choisissez **Keep**, puis **Show more** et **Keep anyway**.
-- Windows affiche "Windows protected your PC" : cliquez sur **More info**, puis sur **Run anyway**.
-- Votre antivirus supprime le fichier, ou Windows le bloque sans bouton **Run anyway** (Smart App Control est activé) : installez sans le .exe. Installez [Git](https://git-scm.com/download/win), ouvrez PowerShell, collez cette ligne et appuyez sur Entrée. À la fin, Javis s'ouvre sur http://localhost:7777 et démarre avec l'ordinateur :
-  ```
-  git clone https://git.javisos.com/javis-os.git "$env:USERPROFILE\JavisOS"; cd "$env:USERPROFILE\JavisOS"; powershell -ExecutionPolicy Bypass -File install.ps1
-  ```
+- Windows affiche "Windows protected your PC" : cliquez sur **More info**, vérifiez que l'éditeur indiqué est **SignPath Foundation**, puis cliquez sur **Run anyway**.
+- Votre antivirus supprime le fichier : restaurez-le depuis la quarantaine de l'antivirus (ou autorisez-le à cet endroit), puis ouvrez-le à nouveau.
 - macOS indique qu'il ne peut pas ouvrir l'application : allez dans **System Settings → Privacy & Security**, faites défiler, cliquez sur **Open Anyway**, puis rouvrez JAVIS OS.
 
 ## Option 1 - VPS Hostinger (Docker Manager, en un clic)

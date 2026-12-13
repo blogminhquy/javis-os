@@ -2,7 +2,7 @@
 
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-> **Status (2026-12-06):** signing is on. `JavisOS-Setup.exe` is signed with the SignPath Foundation certificate, and Windows names **SignPath Foundation** as the publisher. A newly published file has little download history, so a browser or SmartScreen can still warn the first few times; [QUICKSTART](../QUICKSTART.en.md) shows how to install without that warning.
+> **Status (2026-12-06):** signing is on. `JavisOS-Setup.exe` is signed with the SignPath Foundation certificate, and Windows names **SignPath Foundation** as the publisher. A newly published file has little download history, so a browser or SmartScreen can still warn the first few times; [QUICKSTART](../QUICKSTART.en.md) shows the few clicks that get past it.
 
 ## What is signed
 
