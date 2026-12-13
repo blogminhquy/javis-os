@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.715.1] - 2026-12-13
+### Security
+- The Ha Long setup wizard verifies local browsers automatically. Remote account creation needs a one-time server code. After setting a password, personalize Javis, connect AI or skip ahead and open two-factor setup.
+- Local Docker builds and Git exclude settings backups, recovery copies and temporary files. On POSIX file systems, Javis creates account files and security logs with owner-only access.
+- The authentication log keeps a prefix only for values matching the Javis key format. Security history still shows intact events when one line is damaged.
+
 ## [0.715.0] - 2026-12-13
 ### Security
 - **The inbox agent chat now only reads.** In the agent panel of the inbox, the customer's messages share a turn with your words, and the agent there had every tool of a private chat: sending, writing files, running commands, queuing work, setting reminders. A cleverly written customer message could talk it into one of those. Now the agent in this panel only reads: documents, files of the brain, connections at read level. Like the bot answering customers, it also reads no web page, opens no page signed in as you and sees no other customer's chat. Claude Code, ChatGPT and the API engines are locked at every layer; Grok Build and Antigravity lock their own tools with their CLI's flags, which is less certain. What needs doing still goes through the message and lesson cards you click. For an agent with every tool, start a new chat with it on the Partners page.
