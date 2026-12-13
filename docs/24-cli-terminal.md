@@ -35,7 +35,7 @@ Xong thì có lệnh `javis`. Kiểm tra: `javis --help`.
 
 Máy chủ Javis không nhận lệnh từ bên ngoài nếu chưa có token. **Không có token nào sẵn** - chưa tự tay tạo thì cửa này đóng.
 
-1. Mở dashboard Javis, vào **Tích hợp** (nhóm **Việc** trên thanh bên trái) rồi chọn tab **Token API (cho CLI)**. Cùng trang với webhook, vì cả hai đều là cửa để chương trình khác gọi vào Javis.
+1. Mở dashboard Javis, vào **Tích hợp** (nhóm **Kết nối** trên thanh bên trái) rồi chọn tab **Token API (cho CLI)**. Cùng trang với webhook, vì cả hai đều là cửa để chương trình khác gọi vào Javis.
 2. Đặt tên dễ nhớ, ví dụ "laptop của anh" - sau này thu hồi thì biết đang thu hồi cái nào.
 3. Chọn phạm vi:
    - **Chỉ chat** - vào được `/chat`, `/version`, `/health`, `/sessions`. Đủ để hỏi đáp và xem lịch sử. Chọn cái này nếu chỉ định hỏi han.
@@ -156,7 +156,7 @@ Không tìm thấy bản cài thì nó nói thẳng: **`javis up` không chứa 
 
 ## Quản lý token
 
-Vào **Tích hợp > Token API** trong dashboard (nhóm Việc). Danh sách hiện tên, 12 ký tự đầu, phạm vi, và **lần dùng cuối** - nếu thấy một token bạn không nhớ đang được dùng đều đặn thì đó là dấu hiệu cần thu hồi ngay.
+Vào **Tích hợp > Token API** trong dashboard (nhóm Kết nối). Danh sách hiện tên, 12 ký tự đầu, phạm vi, và **lần dùng cuối** - nếu thấy một token bạn không nhớ đang được dùng đều đặn thì đó là dấu hiệu cần thu hồi ngay.
 
 Bấm **Thu hồi** là token chết lập tức, máy nào đang dùng nó mất kết nối ngay và không hoàn tác được.
 

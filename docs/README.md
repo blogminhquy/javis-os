@@ -37,7 +37,7 @@ Thanh điều hướng của dashboard gom **19 trang** thành **5 nhóm**: Bộ
 - [33 - Cookies](33-kho-dang-nhap.md) - cất phiên đăng nhập riêng (cookie) để Javis đọc trang cần đăng nhập và canh trang đó.
 - [38 - Trình duyệt](38-trinh-duyet.md) - lướt web bằng Chromium thật trên máy chạy Javis ngay trong dashboard, đăng nhập rồi lưu phiên vào Cookies, file tải về nằm trong brain.
 
-### Việc chạy nền (nhóm Việc & Bộ não)
+### Việc chạy nền (nhóm Làm việc & Bộ não)
 - [08 - Việc định kỳ & Nhắc hẹn](08-viec-dinh-ky.md) - nhiều vòng lặp chạy nền + nhắc hẹn theo giờ hoặc cron.
 - [21 - Việc (Kanban)](21-viec-kanban.md) - giao goal bằng lời, AI tự đặc tả và chạy task nền.
 - [22 - Tự học](22-tu-hoc.md) - Javis tự rút ký ức, đúc Wiki và kỹ năng sau mỗi hội thoại, hoàn tác được.

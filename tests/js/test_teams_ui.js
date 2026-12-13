@@ -171,7 +171,8 @@ check("băng rôn thành viên bận ở nhóm khác", TM.bannersHtml(Object.ass
 // ───────────── chỗ nối ─────────────
 const rail = (consoleJs.match(/const RAIL_ITEMS = \[\s*([\s\S]*?)\]\.map/) || [])[1] || "";
 check("thanh bên có mục teams ngay sau workspace", /"workspace", "teams"/.test(rail), rail);
-check("nhóm Năng lực chứa teams", /ids: \["workspace", "teams"/.test(consoleJs));
+// 2026-12-13 (owner): Partners and Team moved from Capabilities to the Work group, still side by side.
+check("nhóm Làm việc chứa teams ngay sau workspace", /id: "viec",[^\n]*ids: \["tasks", "workspace", "teams"/.test(consoleJs));
 check("icon và tiêu đề trang teams", /teams: "users"/.test(consoleJs) && consoleJs.includes('"teams"') && /id === "teams"/.test(consoleJs));
 // 0.417.0: teams.js nạp chậm qua nap-cham.js (khối javis-lazy), không còn là thẻ <script>.
 check("index.html nạp teams.js", coNap("teams.js", indexHtml));

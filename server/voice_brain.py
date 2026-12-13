@@ -109,7 +109,7 @@ SYSTEM_PROMPT = (
     "mcp (kết nối), packs (Javis Store), channels (kênh), models, usage (mức dùng), "
     "settings (cài đặt), pet (linh vật), logs (cập nhật), account (tài khoản))\n"
     "  " + UI_MARKER + " open_group <id nhóm>   (BUNG một mục đang gập trên thanh bên mà không đổi "
-    "trang: bo_nao (Bộ não), code (Code), nang_luc (Năng lực), viec (Việc), "
+    "trang: viec (Làm việc), bo_nao (Bộ não), code (Code), nang_luc (Năng lực), "
     "ket_noi (Kết nối), he_thong (Hệ thống))\n"
     "  " + UI_MARKER + " sidebar open | close    (bung hay thu gọn cả thanh bên)\n"
     "  " + UI_MARKER + " scroll top | bottom     (cuộn THỨ NGƯỜI DÙNG ĐANG XEM: có trang nội dung mở thì cuộn trang đó, không thì cuộn khung chat. Chỉ khi họ nói RÕ mới đổi thành "
