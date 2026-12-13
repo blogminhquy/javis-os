@@ -1381,6 +1381,15 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
    đèn lộ vỏ rỗng thường trực trên thanh trạng thái (bug 0.9.195). */
 .engine-banner[hidden] { display: none; }
 @media (max-width: 700px) { .engine-banner { max-width: 70vw; font-size: 11.5px; } }
+/* A phone's header has room for one message. With a notice, a running job or an appointment on the status line, the
+   banner used to keep its whole sentence and squeeze that line into an empty 24px pill beside the bell (2026-12-13).
+   Now the banner steps back to its warning icon (still a press away from Models) and the line gets the width; alone,
+   the banner shows its sentence as before. */
+@media (max-width: 700px) {
+  .hud-center-title:has(.status-line > :not([hidden])) .engine-banner { flex: none; width: 34px; height: 30px; padding: 0;
+    justify-content: center; font-size: 0; gap: 0; }
+  .hud-center-title:has(.status-line > :not([hidden])) .engine-banner svg { flex: none; width: 16px; height: 16px; }
+}
 /* Khối D: khu "kết nối sẵn của CLI" gập mặc định + mobile 1 cột */
 .amb-details summary { cursor: pointer; list-style: none; }
 .amb-details summary::-webkit-details-marker { display: none; }
