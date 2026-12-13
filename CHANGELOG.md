@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.719.0] - 2026-12-13
+### Thêm mới
+- **Trang Trò chuyện có màn chào khi mở hội thoại mới.** Lúc chưa có tin nhắn nào, giữa màn hình là ngôi sao Javis, lời chào và ô nhập nằm ngay bên dưới, phía chân màn là cảnh núi lúc hoàng hôn. Ở giao diện tối là cảnh đêm có trăng và trời sao. Gửi tin đầu tiên là khung chat trở lại như cũ. Màn chính có mạng nơ-ron giữ nguyên, không đổi gì.
+- **Màn chào nhẹ, không làm app mở chậm hơn.** Ảnh nền là ba hình vẽ nhỏ (khoảng 10 KB mỗi cảnh núi, 2 KB trời sao), chỉ tải khi màn chào thật sự hiện ra, và không thêm đoạn mã nào chạy lúc mở app. Khi bàn phím điện thoại bật lên thì ảnh nền tự ẩn để nhường chỗ gõ.
+
 ## [0.718.1] - 2026-12-13
 ### Cải thiện
 - **Nút chính của cả app giờ cùng một màu cam đậm.** Trước đây nhiều nút chính (như Thêm kênh, Gửi trong hòm thư) màu tím, trong khi các nút chính khác màu cam, nên cùng là "việc cần bấm" mà hai màu. Giờ tất cả về cam thương hiệu, chữ vẫn rõ ở cả giao diện sáng lẫn tối. Màu tím chỉ còn mang nghĩa AI trong hòm thư và tin từ Javis.
