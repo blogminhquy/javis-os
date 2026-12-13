@@ -4362,7 +4362,7 @@ function initStarfield() {
   let sky = SKY_DARK;
   let cssW = 0, cssH = 0, dpr = 1, lastDraw = 0;
   const STAR_IDLE_MS = 250;
-  const STAR_PARKED_MS = 400;   // how often the loop looks again while nobody can see the canvas
+  const STAR_PARKED_MS = 400;   // look-again rhythm while parked, only where nothing can wake the loop (see wake)
   let watchingSize = false;  // a ResizeObserver tells us when the panel changes size
   let sizeDirty = true;      // the panel's size may have changed: measure once at the next draw
   const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
@@ -4410,8 +4410,24 @@ function initStarfield() {
 
   // Nobody can see the canvas: a hidden tab, or a management page in front of the home screen.
   const isParked = () => document.hidden || document.body.classList.contains("in-console");
-  // While parked the timer only looks again; it asks for a frame once there is something to draw.
-  const wake = () => { if (isParked()) setTimeout(wake, STAR_PARKED_MS); else requestAnimationFrame(draw); };
+  // While parked nothing is scheduled at all (2026-12-13). The loop used to look again every STAR_PARKED_MS for as long
+  // as a management page stayed in front: a timer every 400 ms, for hours, to find the same answer. The only two things
+  // that can bring the canvas back into view now wake it: the tab becoming visible, and `in-console` leaving <body>.
+  // Without a MutationObserver the old look-again timer stays, so the canvas can never stay frozen.
+  let parkedAsleep = false, watchingPark = false;
+  const unpark = () => { if (parkedAsleep && !isParked()) { parkedAsleep = false; requestAnimationFrame(draw); } };
+  document.addEventListener("visibilitychange", unpark);
+  if (typeof MutationObserver === "function") {
+    try {
+      new MutationObserver(unpark).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+      watchingPark = true;
+    } catch (e) { /* look again on a timer */ }
+  }
+  const wake = () => {
+    if (!isParked()) { requestAnimationFrame(draw); return; }
+    if (watchingPark) parkedAsleep = true;
+    else setTimeout(wake, STAR_PARKED_MS);
+  };
   function draw(now) {
     // 0.415.0: một trang quản lý (Cộng sự, Cài đặt...) đang che màn chính thì nền sao không ai nhìn thấy; vẽ tiếp chỉ đốt
     // CPU, và đo kích thước ở dưới còn ép trình duyệt tính lại bố cục mỗi lần. Khung cuối vẫn nằm trên canvas khi quay về.
@@ -4430,9 +4446,10 @@ function initStarfield() {
     // a frame on every frame only to return at once (hidden tab, a management page in front, a draw not due yet): 60
     // callbacks a second for at most four draws, and every one of those frames made the browser tick all the CSS
     // animations on the page too. A timer may fire a little late; the twinkle advances by elapsed time, so it shows no
-    // difference. Coming back to the home screen draws within STAR_PARKED_MS; the last frame stays on the canvas.
+    // difference. Coming back to the home screen draws on the next frame; the last frame stays on the canvas.
     if (active) requestAnimationFrame(draw);
-    else setTimeout(wake, parked ? STAR_PARKED_MS : Math.max(16, wait > 0 ? wait : interval));
+    else if (parked) wake();
+    else setTimeout(wake, Math.max(16, wait > 0 ? wait : interval));
     if (parked || wait > 0) return;
     const dt = (now && lastDraw) ? Math.min(now - lastDraw, 1000) : (active ? 33 : 66);
     lastDraw = now || 0;

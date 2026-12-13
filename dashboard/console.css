@@ -917,10 +917,6 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 }
 .cview-placeholder .ph-ico { font-size: 44px; opacity: 0.5; }
 
-/* ===== View transition (mượt khi đổi trang) ===== */
-@media (prefers-reduced-motion: no-preference) {
-  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.26s; }
-}
 .cview[hidden] { display: none !important; }
 [x-cloak] { display: none !important; }
 
