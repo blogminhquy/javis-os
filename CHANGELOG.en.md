@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.722.0] - 2026-12-13
+### Added
+- The mountain scene (a sun by day, a moon and stars by night) now sits behind every empty starting screen, not only the Chat page: a chat with a partner before its first message, the Team page with no team or a team with no message yet, and the Chatbot page with no conversation open.
+- The scene is for the first screen only. It goes away with the first message, so text stays easy to read. The composer and every button stay where they were, and the hills fade into the page colour just above the composer. The Javis screen with its neural network is unchanged.
+
 ## [0.721.0] - 2026-12-13
 ### Added
 - The "Tasks" entry in the menu now carries a number: how many jobs are waiting for you (a result to review, missing information, a missing permission, a failed acceptance). It goes down as you handle them and disappears when nothing is waiting. With the "Work" group folded, its name shows a dot so you still know something is waiting.
