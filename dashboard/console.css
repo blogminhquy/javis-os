@@ -2873,10 +2873,13 @@ body.aa-crop-open { overflow:hidden; }
 .ht-foot { padding: 8px 12px; border-top: 1px solid var(--hairline); font-size: 12.5px; color: var(--text3); }
 .ht-empty { text-align: center; color: var(--text3); padding: 40px 16px; display: flex; flex-direction: column;
   align-items: center; gap: 8px; font-size: 14px; }
-.ht-empty b { color: var(--text); font-size: 15px; }
+.ht-empty b { color: var(--text); font-size: 15px; display: inline-flex; align-items: center; justify-content: center;
+  flex-wrap: wrap; gap: 4px 6px; }
 .ht-empty.small { padding: 12px; font-size: 13px; }
 .ht-thread-empty { margin: auto; }
-.ht-empty svg { width: 34px; height: 34px; opacity: .5; }
+/* Only the illustration on top is large and faded. This rule used to catch every icon inside the block, so the (i)
+   next to the sentence and the icon inside the button were drawn at 34px and half transparent (2026-12-13). */
+.ht-empty > svg { width: 34px; height: 34px; opacity: .5; }
 /* 3210, cao hơn .cb-modal (3200) một bậc: từ 0.61.1 form tạo bot mở CHỒNG lên form này
    khi người dùng bấm "Kết nối kênh mới". Bằng nhau thì thứ tự chỉ do cái nào gắn vào
    body sau - đúng hôm nay, nhưng là thứ hỏng lặng lẽ khi ai đó đổi thứ tự dựng. */
