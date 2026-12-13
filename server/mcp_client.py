@@ -474,7 +474,7 @@ class McpStdioSession:
         if self._closed:
             # Closed WHILE the process was being created: `close()` saw no process to kill, and
             # the pool has already dropped this object, so nobody would ever close it again.
-            self._kill_tree()
+            await asyncio.to_thread(self._kill_tree)
             raise ConnectionError("phiên đã đóng")
         mcp_orphans.record(self.key, self.proc.pid, self.args)
 
@@ -613,7 +613,9 @@ class McpStdioSession:
         if not self.proc:
             return
         try:
-            self._kill_tree()
+            # In a worker thread: on Windows this kills the whole process tree, which took 26.7 s on the event loop
+            # of a machine under load (2026-12-06) and froze every request meanwhile.
+            await asyncio.to_thread(self._kill_tree)
             await asyncio.wait_for(self.proc.wait(), timeout=5)
         except Exception:      # noqa: BLE001 - best effort, close() repeats it
             pass
@@ -653,7 +655,7 @@ class McpStdioSession:
         self._closed = True
         try:
             if self.proc:
-                self._kill_tree()
+                await asyncio.to_thread(self._kill_tree)   # tree kill off the event loop, see _discard_process
                 await self.proc.wait()
         except Exception:
             pass
