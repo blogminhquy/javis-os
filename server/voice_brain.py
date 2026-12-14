@@ -1185,15 +1185,52 @@ def brain_available(pid: str, cfg: dict) -> bool:
     return plan_brain_available(pid, cfg)
 
 
+# A call follows the MAIN brain (owner's decision 2026-12-14): with Claude as MAIN the call is answered by Claude, with
+# ChatGPT as MAIN by ChatGPT. Before this, Automatic picked the first plan brain on the machine (or ChatGPT Live), so
+# every MAIN brain ended up talking through ChatGPT. Anthropic has no realtime voice for other apps, so a Claude call
+# runs the Basic path: the browser hears, Claude answers, a TTS voice reads it.
+MAIN_PLAN_BRAIN = {"anthropic-cli": "claude", "anthropic-api": "claude", "openai-oauth": "codex",
+                   "grok-cli": "grok", "antigravity-cli": "antigravity"}
+CLAUDE_MAINS = ("anthropic-cli", "anthropic-api")
+
+
+def chosen_main(cfg: dict) -> str:
+    """The MAIN card the owner actually set (first of the usage order, else `main`), "" when the settings hold none.
+
+    Not model_routing.main_provider: that falls back to Claude Code on empty settings, and a machine where nobody chose
+    a brain yet must keep the old Automatic order instead of being routed to Claude."""
+    m = (cfg or {}).get("model") or {}
+    try:
+        import model_routing
+        o = model_routing.stored_order(m)
+    except Exception:   # noqa: BLE001 - picking a voice path must never stop a call
+        o = []
+    if o:
+        return str(o[0])
+    main = m.get("main") or {}
+    if main.get("provider"):
+        return str(main["provider"])
+    return "anthropic-api" if m.get("engine") == "anthropic-api" else ""
+
+
 def auto_brain(cfg: dict) -> str:
-    """Bộ não giọng đầu tiên đang sẵn trong PLAN_BRAINS, "" khi không có. Nhớ 60 giây: hàm chạy mỗi
-    câu nói, còn dò binary là đi quét PATH."""
+    """Bộ não giọng tự chọn, "" khi không có (tin từ mic đi bộ não chính). Bộ não khớp MAIN đứng trước
+    (MAIN_PLAN_BRAIN); MAIN là Claude mà không có Claude Code thì "" để bộ não chính (Claude) trả lời,
+    không mượn bộ não hãng khác. Còn lại là bộ não đầu tiên đang sẵn trong PLAN_BRAINS. Nhớ 60 giây:
+    hàm chạy mỗi câu nói, còn dò binary là đi quét PATH."""
     o = ((cfg or {}).get("model") or {}).get("openai_oauth") or {}
-    key = (bool(o.get("access_token") or o.get("refresh_token")), _chatgpt_main_resting())
+    main = chosen_main(cfg)
+    key = (bool(o.get("access_token") or o.get("refresh_token")), _chatgpt_main_resting(), main)
     now = time.monotonic()
     if _AUTO_CACHE["key"] == key and now - float(_AUTO_CACHE["at"]) < _AUTO_TTL:
         return str(_AUTO_CACHE["value"])
-    value = next((p for p in PLAN_BRAINS if plan_brain_available(p, cfg)), "")
+    pref = MAIN_PLAN_BRAIN.get(main, "")
+    if pref and plan_brain_available(pref, cfg):
+        value = pref
+    elif main in CLAUDE_MAINS:
+        value = ""
+    else:
+        value = next((p for p in PLAN_BRAINS if plan_brain_available(p, cfg)), "")
     _AUTO_CACHE.update(at=now, key=key, value=value)
     return value
 

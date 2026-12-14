@@ -53,7 +53,16 @@ thông tin, nên sửa chữ sau khi nghe không phải đường chính.
 
 ### 3.1 Chọn đường gọi
 
-Khoá `voice.call_engine` = `auto` (mặc định) | `chatgpt` | `api` | `basic`. `auto` chọn theo thứ tự:
+Khoá `voice.call_engine` = `auto` (mặc định) | `chatgpt` | `api` | `basic`.
+
+**Tự động đi theo bộ não chính (chủ repo chốt 2026-12-14).** Bộ não chính đã đặt (đầu Thứ tự dùng, không
+thì `model.main`) là Claude (`anthropic-cli` hoặc `anthropic-api`) thì cuộc gọi chạy đường **basic** với
+lý do `auto_claude`: không mở ChatGPT Live hay Live qua API key, dù chúng sẵn sàng. Anthropic chưa có giọng
+nói thời gian thực cho app ngoài (giọng nói của Claude chỉ có trong app Claude), nên "gọi bằng Claude" là
+đường Cơ bản với bộ não trả lời nhanh `claude` (Claude Code); không có Claude Code thì tin từ mic đi bộ não
+chính, vẫn là Claude. Bộ não trả lời nhanh Tự động cũng ưu tiên bộ não khớp bộ não chính
+(`voice_brain.MAIN_PLAN_BRAIN`). Settings chưa đặt bộ não chính nào thì giữ thứ tự cũ, không mặc định
+Claude. Đường chọn tay vẫn thắng. Bộ não chính khác Claude thì `auto` chọn theo thứ tự:
 
 1. **chatgpt**: đã nối ChatGPT (trang Models) và Codex chạy được realtime (dò một lần rồi nhớ).
    "Đã nối" nghĩa là ChatGPT là bộ não chính hoặc đã đăng nhập ở trang Models, tức là nằm trong Thứ tự
@@ -273,7 +282,7 @@ GIỌNG NÓI
   đã khai ở hotwords vẫn vào từ mồi); chỉ ô nhập biến mất. Khoá mới không đè khoá cũ.
 - Cập nhật allowlist `POST /settings` (nhánh `voice`) và `test_luu_cai_dat_giong.py` cùng lúc.
 - **Bộ não giọng tự chọn** (`voice_brain.auto_brain`): Làn nhanh mà khoá `brain_provider` rỗng thì
-  dùng bộ não đầu tiên sẵn trên gói theo thứ tự antigravity, codex, claude, grok (dò binary và
+  dùng bộ não khớp bộ não chính nếu sẵn (từ 2026-12-14, xem 3.1), không thì bộ não đầu tiên sẵn trên gói theo thứ tự antigravity, codex, claude, grok (dò binary và
   token đã lưu, không hỏi mạng, nhớ 60 giây). Không có cái nào thì tin từ mic đi bộ não chính.
   Khoá cũ `mode = live` tính như Làn nhanh vì Live nay là đường gọi riêng.
 - Thẻ đọc `GET /voice/options?brains=0`: bỏ danh sách bộ não nên không chạy `agy models` (có khi

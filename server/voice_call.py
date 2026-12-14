@@ -1,6 +1,7 @@
 """Chọn ĐƯỜNG GỌI cho nút mic (docs/dev/2026-10-voice-call-spec.md mục 3.1, 0.65.18).
 
-Bấm mic là gọi Javis. Cuộc gọi chạy bằng một trong ba đường, máy tự chọn theo thứ tự:
+Bấm mic là gọi Javis. Cuộc gọi chạy bằng một trong ba đường. Tự động đi theo bộ não chính: MAIN là
+Claude thì đường Cơ bản với Claude trả lời (auto_claude, 2026-12-14); bộ não khác thì theo thứ tự:
   chatgpt - ChatGPT Live qua gói ChatGPT (Codex app-server, không cần key);
   api     - Live qua API key (Gemini Live, OpenAI Realtime, GPT-Live);
   basic   - Cơ bản: Web Speech + tai nghe lại + Làn nhanh hay bộ não chính + giọng Edge.
@@ -100,7 +101,7 @@ def select_call_engine(cfg: dict) -> dict:
     """{"engine", "live_provider", "voice_mode", "basic_mode", "setting", "reason", "detail"}.
 
     voice_mode là thứ trình duyệt dùng: "live" cho chatgpt/api, "fast"/"standard" cho basic.
-    reason: auto | auto_api | auto_basic | chosen | chosen_unavailable. detail: vì sao ChatGPT
+    reason: auto | auto_api | auto_basic | auto_claude | chosen | chosen_unavailable. detail: vì sao ChatGPT
     Live chưa dùng được (no_cli | no_login | old_cli | quota | locked) khi điều đó làm đường gọi rơi xuống.
     """
     choice = setting(cfg)
@@ -129,6 +130,11 @@ def select_call_engine(cfg: dict) -> dict:
         return out("api", "chosen_unavailable", api) if api else out("basic", "chosen_unavailable")
     if choice == "api":
         return out("api", "chosen", api) if api else out("basic", "chosen_unavailable")
+    if voice_brain.chosen_main(cfg) in voice_brain.CLAUDE_MAINS:
+        # Owner's decision 2026-12-14: Automatic follows the MAIN brain, so a Claude MAIN talks through Claude, never
+        # ChatGPT Live or a Gemini/OpenAI Live key. Anthropic offers no realtime voice to other apps, so this is the
+        # Basic path with Claude as the quick-reply brain (voice_brain.auto_brain). No ChatGPT hint: nothing is missing.
+        return dict(out("basic", "auto_claude"), detail="")
     if chat_ok:
         return out("chatgpt", "auto", "chatgpt")
     if api:

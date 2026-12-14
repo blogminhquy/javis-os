@@ -9,6 +9,8 @@ Không mạng. Khoá (docs/dev/2026-10-voice-call-spec.md mục 3.1):
   - Cơ bản dùng Làn nhanh khi có bộ não giọng, không thì Chuẩn;
   - /voice/call trả đúng lựa chọn; POST /settings lưu được call_engine;
   - /ws/voice-live dựng nhà cung cấp theo đường đã chọn, không theo khoá live_provider cũ;
+  - 2026-12-14: Automatic follows the MAIN brain. Claude MAIN (Claude Code or the Anthropic API) runs the Basic path
+    with Claude answering, never ChatGPT Live or a Live API key; a path chosen by hand still wins;
   - issue 1315: Automatic opens ChatGPT Live only when ChatGPT is MAIN or signed in on the Models page (so in the
     usage order); a Codex sign-in that lives only on the machine keeps the previous path, a hand-picked ChatGPT Live
     still runs on it.
@@ -74,10 +76,10 @@ check("khoá cũ Live Gemini vẫn là Gemini dù ChatGPT sẵn", r["engine"] ==
 
 # ---- issue 1315: Automatic picks ChatGPT Live only when ChatGPT is one of the owner's brains ----
 # Codex works on this machine (`codex login`), but Javis holds no ChatGPT sign-in.
-r = voice_call.select_call_engine({"model": {"order": ["anthropic-cli"]}, "voice": {}})
+r = voice_call.select_call_engine({"model": {"order": ["openrouter"]}, "voice": {}})
 check("auto, Codex signed in on the machine only, ChatGPT not in the order -> previous path, connect hint",
       r["engine"] == "basic" and r["reason"] == "auto_basic" and r["detail"] == "no_login")
-r = voice_call.select_call_engine({"model": {"order": ["anthropic-cli"], "gemini_api_key": "g"}, "voice": {}})
+r = voice_call.select_call_engine({"model": {"order": ["openrouter"], "gemini_api_key": "g"}, "voice": {}})
 check("same with a Gemini key -> Live with the API key", r["engine"] == "api" and r["live_provider"] == "gemini")
 r = voice_call.select_call_engine({"model": {"order": ["openai-oauth", "anthropic-cli"]}, "voice": {}})
 check("auto, ChatGPT is MAIN -> ChatGPT Live", r["engine"] == "chatgpt" and r["reason"] == "auto")
@@ -85,12 +87,33 @@ r = voice_call.select_call_engine({"model": {"main": {"provider": "openai-oauth"
 check("settings without an order, ChatGPT is MAIN -> ChatGPT Live", r["engine"] == "chatgpt")
 r = voice_call.select_call_engine({"model": {}, "voice": {}})
 check("settings without an order, Claude Code is MAIN, machine-only Codex -> not ChatGPT Live", r["engine"] == "basic")
-r = voice_call.select_call_engine({"model": dict(CHAT_OK, order=["anthropic-cli", "openai-oauth"]), "voice": {}})
+r = voice_call.select_call_engine({"model": dict(CHAT_OK, order=["openrouter", "openai-oauth"]), "voice": {}})
 check("auto, ChatGPT signed in on the Models page as a fallback card -> ChatGPT Live (spec 3.1)",
       r["engine"] == "chatgpt")
-r = voice_call.select_call_engine({"model": dict(CHAT_OK, order=["anthropic-cli"]), "voice": {}})
+r = voice_call.select_call_engine({"model": dict(CHAT_OK, order=["openrouter"]), "voice": {}})
 check("signed in on the Models page but not yet in the saved order (the page lists it last) -> ChatGPT Live",
       r["engine"] == "chatgpt")
+
+# ---- 2026-12-14: Automatic follows the MAIN brain; a Claude MAIN talks through Claude, never ChatGPT ----
+for _main in ("anthropic-cli", "anthropic-api"):
+    r = voice_call.select_call_engine({"model": dict(CHAT_OK, order=[_main, "openai-oauth"], gemini_api_key="g"),
+                                       "voice": {}})
+    check(f"auto, MAIN {_main} with ChatGPT and a Gemini key ready -> Basic path on Claude, no ChatGPT hint",
+          r["engine"] == "basic" and r["reason"] == "auto_claude" and r["detail"] == "" and r["live_provider"] == "")
+r = voice_call.select_call_engine({"model": dict(CHAT_OK, main={"provider": "anthropic-cli"}), "voice": {}})
+check("settings without an order, `main` is Claude Code -> Claude path", r["reason"] == "auto_claude")
+r = voice_call.select_call_engine({"model": {"engine": "anthropic-api"}, "voice": {}})
+check("pre-`main` settings on the Anthropic API -> Claude path", r["reason"] == "auto_claude")
+r = voice_call.select_call_engine({"model": dict(CHAT_OK, order=["anthropic-cli"]), "voice": {"call_engine": "chatgpt"}})
+check("Claude MAIN, ChatGPT Live chosen by hand -> ChatGPT Live", r["engine"] == "chatgpt" and r["reason"] == "chosen")
+r = voice_call.select_call_engine({"model": {"order": ["anthropic-cli"], "gemini_api_key": "g"},
+                                   "voice": {"call_engine": "api"}})
+check("Claude MAIN, Live API chosen by hand -> Live API", r["engine"] == "api" and r["live_provider"] == "gemini")
+r = voice_call.select_call_engine({"model": {"order": ["anthropic-cli"], "gemini_api_key": "g"},
+                                   "voice": {"mode": "live", "live_provider": "gemini"}})
+check("Claude MAIN, old key mode=live + gemini still counts as chosen", r["engine"] == "api")
+r = voice_call.select_call_engine({"model": {"gemini_api_key": "g"}, "voice": {}})
+check("no MAIN set in the settings -> the old Automatic order", r["engine"] == "api")
 r = voice_call.select_call_engine({"model": {"order": ["anthropic-cli"]}, "voice": {"call_engine": "chatgpt"}})
 check("ChatGPT Live chosen by hand still runs on the machine's Codex sign-in",
       r["engine"] == "chatgpt" and r["reason"] == "chosen")

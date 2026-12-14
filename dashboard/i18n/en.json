@@ -4655,6 +4655,7 @@
   "settings.vc_now_brain": "Quick replies by {brain}.",
   "settings.vc_reason_auto_api": "ChatGPT Live is not ready, so calls use your API key.",
   "settings.vc_reason_auto_basic": "Neither ChatGPT Live nor Live with an API key is ready, so calls use the Basic path.",
+  "settings.vc_reason_auto_claude": "Your main brain is Claude, so Claude answers your calls.",
   "settings.vc_reason_chosen_unavailable": "The chosen path is not ready, so the next one is used.",
   "settings.vc_detail_no_cli": "For ChatGPT Live: install Codex CLI, then connect ChatGPT on the Models page.",
   "settings.vc_detail_no_login": "For ChatGPT Live: connect ChatGPT on the Models page.",

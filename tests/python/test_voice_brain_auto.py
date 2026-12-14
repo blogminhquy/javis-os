@@ -60,6 +60,26 @@ check("thứ tự gói: antigravity đứng đầu", vb.auto_brain({}) == "antig
 moi()
 check("không gói nào sẵn -> rỗng (bộ não chính)", vb.auto_brain({}) == "")
 
+# ---- 2026-12-14: the brain that matches MAIN comes first ----
+moi("antigravity", "codex", "claude")
+check("MAIN Claude Code -> claude ahead of the plan order",
+      vb.auto_brain({"model": {"order": ["anthropic-cli", "openai-oauth"]}}) == "claude")
+moi("antigravity", "codex", "claude")
+check("MAIN ChatGPT -> codex", vb.auto_brain({"model": {"order": ["openai-oauth"]}}) == "codex")
+moi("antigravity", "codex", "claude")
+check("MAIN Grok Build -> grok missing, plan order", vb.auto_brain({"model": {"order": ["grok-cli"]}}) == "antigravity")
+moi("antigravity", "codex")
+check("MAIN Anthropic API, no Claude Code -> '' (the main brain, Claude, answers; no other vendor)",
+      vb.auto_brain({"model": {"order": ["anthropic-api"]}}) == "")
+moi("codex")
+check("MAIN from `main` when no order is stored", vb.auto_brain({"model": {"main": {"provider": "anthropic-cli"}}}) == "")
+check("chosen_main: empty settings -> '' (old order, no Claude default)", vb.chosen_main({}) == "")
+moi("codex")
+vb.auto_brain({"model": {"order": ["openai-oauth"]}})
+_hoi.clear()
+vb.auto_brain({"model": {"order": ["anthropic-cli"]}})
+check("changing MAIN checks again at once", _hoi != [])
+
 # ---- nhớ 60 giây ----
 moi("codex")
 vb.auto_brain({})

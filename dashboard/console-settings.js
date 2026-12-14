@@ -578,6 +578,7 @@
   // Mã lý do -> khoá i18n viết ĐỦ (test_i18n quét khoá tĩnh, không đọc được khoá ghép chuỗi).
   const CALL_REASON = {
     auto_api: "settings.vc_reason_auto_api", auto_basic: "settings.vc_reason_auto_basic",
+    auto_claude: "settings.vc_reason_auto_claude",
     chosen_unavailable: "settings.vc_reason_chosen_unavailable",
   };
   const CHATGPT_DETAIL = {
