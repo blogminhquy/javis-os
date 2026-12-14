@@ -17320,6 +17320,10 @@ def huy_viec_nen_giong(conv_sid: str) -> int:
     return n
 
 
+def _session_brain(sid: str) -> str:
+    return str((get_store().get_session(sid) or {}).get("brain") or "")
+
+
 async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="",
                           quiet=False, brain="", dedup="", routing="", level="", group="", decision=None, viec=None,
                           push_if_away=False, title="", summary="", push_body=None, channel=""):
@@ -17366,6 +17370,8 @@ async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="
         if sid:
             try:
                 kenh = str((get_store().get_session(sid) or {}).get("channel") or "")
+                if not brain:
+                    brain = await asyncio.to_thread(_session_brain, sid)
                 # 0.205.0: a muted partner's report still lands in its chat and the bell, just quietly.
                 if kenh.startswith("agent:") and _partner_muted(get_store().get_session(sid) or {}):
                     quiet = True
@@ -21248,10 +21254,22 @@ async def javis_core_cite(payload: dict = Body(None)):
 @app.get("/inbox")
 def inbox_list(limit: int = 50):
     items = inbox.danh_sach(limit)
+    sess_brains: dict[str, str] = {}
     for it in items:
         # 0.188.0: opening an item first switches the dashboard to the brain it belongs to.
-        if it.get("brain"):
-            it["brain_ui"] = _brain_ui_value(it["brain"])
+        # Team notices saved with an empty brain still carry session_id: resolve from the session store
+        # so clicking them switches brain instead of opening the team in the wrong brain ("Team gone").
+        b = str(it.get("brain") or "")
+        if not b and it.get("session_id"):
+            sid = str(it["session_id"])
+            if sid not in sess_brains:
+                try:
+                    sess_brains[sid] = str((get_store().get_session(sid) or {}).get("brain") or "")
+                except Exception:
+                    sess_brains[sid] = ""
+            b = sess_brains[sid]
+        if b:
+            it["brain_ui"] = _brain_ui_value(b)
     return {"items": items, "unread": inbox.so_chua_doc(),
             "push": {"supported": True, "subs": webpush.so_sub()}}
 
