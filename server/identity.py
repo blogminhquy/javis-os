@@ -1,0 +1,126 @@
+"""Who is behind a request or a chat turn.
+
+Javis has one account, the owner. This module gives every request and every dashboard turn a named
+principal, so code that needs to know who is acting asks one place instead of assuming the owner.
+Today every signed-in principal is the owner, so nothing behaves differently; a later account
+store only has to hand out other ids.
+
+Rules this module holds:
+- An unknown caller is NOBODY, never the owner. Code that forgets to set a principal fails closed.
+- `acting_as` is for a supervised view (the owner looking at the app as someone else). The real
+  actor stays in `user_id`; permission checks must use `user_id`, display may use `acting_as`.
+- The turn dict of `turn_context` is not changed here. `stamp_turn` adds extra keys at the call
+  site, the same way the assistant and lane keys are added, and `turn_context._copy` keeps them.
+"""
+import re
+from contextvars import ContextVar
+from dataclasses import dataclass
+
+OWNER_ID = "owner"
+
+# How the principal was established. "session" a browser cookie, "token" an API token, "local" a
+# request from this machine while no sign-in is required, "system" the server itself (background
+# work, the in-process chat socket of the chat API).
+VIA = ("session", "token", "local", "system")
+
+_USER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+
+
+def clean_user_id(value) -> str:
+    """A stored user id, or "" when the value is not one. Lowercase ASCII, at most 40 characters."""
+    value = str(value or "").strip().lower()
+    return value if _USER_ID_RE.match(value) else ""
+
+
+@dataclass(frozen=True)
+class Principal:
+    user_id: str = ""
+    via: str = ""
+    acting_as: str = ""
+
+    @property
+    def known(self) -> bool:
+        return bool(self.user_id)
+
+    @property
+    def is_owner(self) -> bool:
+        return self.user_id == OWNER_ID
+
+    def as_dict(self) -> dict:
+        return {"user_id": self.user_id, "via": self.via, "acting_as": self.acting_as}
+
+
+NOBODY = Principal()
+
+
+def owner(via: str = "") -> Principal:
+    return Principal(OWNER_ID, via if via in VIA else "")
+
+
+def user(user_id, via: str = "") -> Principal:
+    """The principal of a stored user id. An id that is not valid gives NOBODY."""
+    uid = clean_user_id(user_id)
+    return Principal(uid, via if via in VIA else "") if uid else NOBODY
+
+
+def of(request) -> Principal:
+    """The principal the auth guard put on this request. NOBODY when there is none."""
+    p = getattr(getattr(request, "state", None), "principal", None)
+    return p if isinstance(p, Principal) else NOBODY
+
+
+def put(request, principal: Principal) -> Principal:
+    request.state.principal = principal if isinstance(principal, Principal) else NOBODY
+    return request.state.principal
+
+
+# The principal of the WebSocket connection being served. An HTTP middleware never runs for a WebSocket, so the
+# endpoint binds it here for the code it calls. None means no connection bound it: see connection().
+_CONNECTION: ContextVar = ContextVar("javis_connection_principal", default=None)
+
+
+def bind_connection(principal: Principal):
+    return _CONNECTION.set(principal if isinstance(principal, Principal) else NOBODY)
+
+
+def reset_connection(token) -> None:
+    try:
+        _CONNECTION.reset(token)
+    except (ValueError, LookupError):
+        pass
+
+
+def connection():
+    """The principal a WebSocket endpoint bound for this connection, or None when none did."""
+    p = _CONNECTION.get()
+    return p if isinstance(p, Principal) else None
+
+
+def stamp_turn(turn: dict, principal: Principal, brain: str = "") -> dict:
+    """Record who a turn runs for, and in which brain, on the turn dict itself. A turn stamped with anyone but the
+    owner loses the owner flag: stamping can take that flag away, never give it."""
+    if not isinstance(turn, dict):
+        return turn
+    p = principal if isinstance(principal, Principal) else NOBODY
+    if not p.is_owner and turn.get("la_chu"):
+        turn["la_chu"] = False
+    turn["user_id"] = p.user_id
+    turn["acting_as"] = p.acting_as
+    if brain:
+        turn["brain"] = str(brain)
+    return turn
+
+
+def turn_user(turn) -> str:
+    """The user id a turn runs for. A turn made before this field existed, or by code that does not
+    stamp yet, falls back to the owner flag: such a turn is the owner's or nobody's."""
+    if not isinstance(turn, dict):
+        return ""
+    if "user_id" in turn:
+        return clean_user_id(turn.get("user_id"))
+    return OWNER_ID if turn.get("la_chu") else ""
+
+
+def turn_is_owner(turn) -> bool:
+    """The owner's turn: the owner's id, and an owner flag that does not say otherwise."""
+    return turn_user(turn) == OWNER_ID and bool(turn.get("la_chu", True))

@@ -116,7 +116,7 @@ def _turn_namespace(rt, engine_calls, gates):
 
     ns = dict(
         asyncio=asyncio, sys=sys, time=time, uuid=uuid, nghe_sua=nghe_sua, localefmt=localefmt,
-        turn_context=turn_context, luot_dang_chay=luot_dang_chay, steer_inbox=steer_inbox, WEB_CHAT_PREFIX="web:",
+        turn_context=turn_context, identity=__import__("identity"), _principal=__import__("identity").owner("system"), luot_dang_chay=luot_dang_chay, steer_inbox=steer_inbox, WEB_CHAT_PREFIX="web:",
         _brain_root=lambda b: b, cfgmod=types.SimpleNamespace(read_settings=lambda: {"recall": {"enabled": False}}),
         store=types.SimpleNamespace(get_session=lambda _s: None), send_raw=_send_raw, _do_turn=_do_turn,
         _bao_luot_dai_xong=_anoop, _resonance_turn_agent=_noop, _session_assistant=lambda *_a: "",

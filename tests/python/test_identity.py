@@ -1,0 +1,201 @@
+"""Every request and every dashboard turn names the account it belongs to.
+
+    python tests/run.py identity      (no network)
+
+Javis has one account, the owner. `server/identity.py` gives requests and dashboard turns a principal so later
+code can ask who is acting instead of assuming the owner. This change must not alter what a single-user install
+does; it only makes the answer available.
+
+Contract:
+1. An unknown caller is nobody, never the owner: a request without a principal, a bad user id, a turn that was
+   stamped with nobody.
+2. A session or an API token made without a user is the owner's, and nothing new is written to disk for it. One
+   made for another account keeps that account's id, across the device record and across a reload.
+3. The auth guard puts the principal on the request: the session's account for a cookie, the token's account for
+   a bearer token, nobody for a caller that was let through a public path without signing in.
+4. An install with no sign-in treats a local request as the owner.
+5. The chat socket: a real connection carries the principal of its session; a socket the server opens itself is
+   the owner through the system; a connection bound as nobody does not become the owner.
+6. `turn_context.py` is not touched: the turn gets its account as extra keys that survive bind and copy, and a
+   turn made by code that does not stamp yet still reads as the owner's when it carries the owner flag.
+"""
+from _paths import ROOT, SERVER  # noqa: E402,F401
+import json
+import os
+import tempfile
+import types
+from pathlib import Path
+
+_STATE = Path(tempfile.mkdtemp(prefix="javis-identity-"))
+os.environ["JAVIS_STATE_DIR"] = str(_STATE)
+os.environ["JAVIS_REQUIRE_LOGIN"] = "1"
+
+from fastapi import Request                   # noqa: E402
+from fastapi.testclient import TestClient     # noqa: E402
+import config as c          # noqa: E402
+import identity             # noqa: E402
+import turn_context         # noqa: E402
+import main                 # noqa: E402
+
+_fails = []
+
+
+def check(name, cond, detail=""):
+    print(("ok   " if cond else "FAIL ") + name + (f"  {detail}" if detail and not cond else ""))
+    if not cond:
+        _fails.append(name)
+
+
+# 1. Unknown is nobody
+check("a bare request has no principal -> nobody",
+      identity.of(types.SimpleNamespace(state=types.SimpleNamespace())) is identity.NOBODY)
+check("an object without state -> nobody", identity.of(object()) is identity.NOBODY)
+check("nobody is not the owner and not known", not identity.NOBODY.is_owner and not identity.NOBODY.known)
+check("owner principal", identity.owner("session").is_owner and identity.owner("session").via == "session")
+check("an unknown 'via' is dropped", identity.owner("magic").via == "")
+for bad in ("", None, "Owner Name", "../etc", "a" * 41, "-lead", "tên", 7.5):
+    check(f"bad user id {bad!r} -> nobody", identity.user(bad) is identity.NOBODY)
+check("a valid user id is kept, lowercased", identity.user("Lan-01", "token").user_id == "lan-01")
+check("a staff id is not the owner", not identity.user("lan").is_owner and identity.user("lan").known)
+check("the id 'owner' is the owner", identity.user("owner").is_owner)
+check("a principal cannot be edited", identity.Principal.__dataclass_params__.frozen)
+
+# 2. Sessions and tokens
+tok = c.new_session("203.0.113.7", "Mozilla/5.0")
+check("a session without a user is the owner's", c.session_user(tok) == "owner")
+check("nothing about the user is stored for the owner", "user" not in c.SESSION_META[c._session_key(tok)])
+check("an unknown session has no user", c.session_user("not-a-session") == "" and c.session_user("") == "")
+staff = c.new_session("203.0.113.8", "Mozilla/5.0", remember=False, user="lan")
+check("a session made for another account keeps it", c.session_user(staff) == "lan")
+check("the device record survives next to it", c.SESSION_META[c._session_key(staff)].get("ip") == "203.0.113.8")
+check("and so does the short-session flag", not c.session_remembered(staff))
+check("user='owner' stores nothing",
+      "user" not in (c.SESSION_META.get(c._session_key(c.new_session("", "", user="owner"))) or {}))
+check("a bad user id falls back to the owner's own session, never to that id",
+      c.session_user(c.new_session("", "", user="../x")) == "owner")
+c.touch_session(staff, "203.0.113.9")
+check("activity does not drop the user", c.session_user(staff) == "lan")
+check("the user is on disk with the session",
+      json.loads((_STATE / ".sessions_meta.json").read_text(encoding="utf-8"))[c._session_key(staff)].get("user") == "lan")
+check("and reloads from disk", (c._load_session_meta().get(c._session_key(staff)) or {}).get("user") == "lan")
+c.drop_session(staff)
+check("an ended session has no user", c.session_user(staff) == "")
+
+made = c.create_api_token("cli", "full")
+check("a token without a user is the owner's", c.token_user(c.verify_api_token(made["token"], "/status")) == "owner")
+check("nothing about the user is stored for it", "user" not in made)
+made_staff = c.create_api_token("lan-cli", "chat", user="lan")
+check("a token made for another account keeps it",
+      c.token_user(c.verify_api_token(made_staff["token"], "/chat/jobs")) == "lan")
+check("no token -> no user", c.token_user(None) == "")
+
+# 3. The auth guard
+cfg = c.read_settings()
+cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), c.hash_password("matkhau123")))}
+c.write_settings(cfg)
+
+
+@main.app.get("/_test/whoami")
+async def _whoami(request: Request):
+    return identity.of(request).as_dict()
+
+
+seen = {}
+
+
+@main.app.middleware("http")
+async def _peek(request: Request, call_next):
+    resp = await call_next(request)
+    seen[request.url.path] = identity.of(request)
+    return resp
+
+
+cl = TestClient(main.app)
+check("no cookie, no token -> 401", cl.get("/_test/whoami").status_code == 401)
+r = cl.post("/auth/login", data={"username": "admin", "password": "matkhau123"})
+check("sign-in works", r.status_code == 200 and c.valid_session(cl.cookies.get("javis_session", "")))
+check("a signed-in request is the owner through a session",
+      cl.get("/_test/whoami").json() == {"user_id": "owner", "via": "session", "acting_as": ""})
+cl.cookies.clear()
+check("a bearer token is the owner through a token",
+      cl.get("/_test/whoami", headers={"Authorization": "Bearer " + made["token"]}).json()
+      == {"user_id": "owner", "via": "token", "acting_as": ""})
+check("a wrong bearer token -> 401",
+      cl.get("/_test/whoami", headers={"Authorization": "Bearer jvs_wrong"}).status_code == 401)
+cl.cookies.set("javis_session", c.new_session("", "", user="lan"))
+check("a session of another account is that account, not the owner",
+      cl.get("/_test/whoami").json() == {"user_id": "lan", "via": "session", "acting_as": ""})
+cl.cookies.clear()
+
+cl.get("/auth/status")
+check("a public path without sign-in is nobody", seen.get("/auth/status") is identity.NOBODY)
+
+# 4. No sign-in required: a local request is the owner
+_gate, _net = c.gate_active, main._network_request
+_local = {"host": "localhost"}   # with no sign-in the host check only lets a local name through
+try:
+    c.gate_active = lambda *a, **k: False
+    main._network_request = lambda request: False
+    check("no sign-in, local request -> owner through local",
+          cl.get("/_test/whoami", headers=_local).json() == {"user_id": "owner", "via": "local", "acting_as": ""})
+    main._network_request = lambda request: True
+    check("no sign-in, request from the network -> not let in",
+          cl.get("/_test/whoami", headers=_local).status_code == 401)
+finally:
+    c.gate_active, main._network_request = _gate, _net
+
+# 5. The chat socket
+owner_tok = c.new_session("", "")
+sock = types.SimpleNamespace(cookies={"javis_session": owner_tok}, state=types.SimpleNamespace())
+check("a socket with the owner's session", main._socket_principal(sock) == identity.owner("session"))
+sock.cookies = {"javis_session": c.new_session("", "", user="lan")}
+check("a socket with another account's session", main._socket_principal(sock) == identity.user("lan", "session"))
+sock.cookies = {}
+check("sign-in required and no session -> nobody", main._socket_principal(sock) is identity.NOBODY)
+try:
+    c.gate_active = lambda *a, **k: False
+    check("no sign-in -> owner through local", main._socket_principal(sock) == identity.owner("local"))
+finally:
+    c.gate_active = _gate
+check("a socket the server opens itself is the owner through the system",
+      identity.connection() is None and main._chat_principal() == identity.owner("system"))
+_bound = identity.bind_connection(identity.user("lan", "session"))
+check("a real connection keeps its own principal", main._chat_principal() == identity.user("lan", "session"))
+identity.reset_connection(_bound)
+_bound = identity.bind_connection(identity.NOBODY)
+check("a connection bound as nobody does not become the owner", main._chat_principal() is identity.NOBODY)
+identity.reset_connection(_bound)
+check("after the connection ends nothing stays bound", identity.connection() is None)
+
+# 6. The turn
+turn = identity.stamp_turn(turn_context.make("dashboard", chat_id="s1", la_chu=True), identity.owner("session"), "Work")
+check("a stamped turn names its user and brain", (turn["user_id"], turn["acting_as"], turn["brain"]) == ("owner", "", "Work"))
+token = turn_context.bind(turn)
+try:
+    now = turn_context.current() or {}
+    check("the extra keys survive bind", identity.turn_user(now) == "owner" and now.get("brain") == "Work")
+    check("and the keys turn_context owns are intact", now.get("la_chu") is True and now.get("chat_id") == "s1")
+finally:
+    turn_context.reset(token)
+check("a turn that is not stamped but carries the owner flag is the owner's",
+      identity.turn_is_owner(turn_context.make("background", la_chu=True)))
+check("a turn that is not stamped and not the owner's is nobody's",
+      identity.turn_user(turn_context.make("telegram", sender_id="1", la_chu=False)) == "")
+nobody = identity.stamp_turn(turn_context.make("dashboard", la_chu=True), identity.NOBODY)
+check("a turn stamped with nobody is not the owner's, whatever its owner flag says",
+      identity.turn_user(nobody) == "" and not identity.turn_is_owner(nobody))
+viewing = identity.stamp_turn({}, identity.Principal("owner", "session", acting_as="lan"))
+staff_turn = identity.stamp_turn(turn_context.make("dashboard", la_chu=True), identity.user("lan", "session"))
+check("stamping with another account takes the owner flag away",
+      staff_turn["la_chu"] is False and identity.turn_user(staff_turn) == "lan")
+odd = identity.stamp_turn(turn_context.make("dashboard", la_chu=False), identity.owner("session"))
+check("stamping never gives the owner flag", odd["la_chu"] is False and not identity.turn_is_owner(odd))
+check("viewing as someone keeps the real actor", identity.turn_user(viewing) == "owner" and viewing["acting_as"] == "lan")
+src = (Path(SERVER) / "main.py").read_text(encoding="utf-8")
+check("the dashboard turn no longer hard-codes the owner",
+      'turn_context.make("dashboard", chat_id=conv_sid, la_chu=True' not in src
+      and src.count("la_chu=_principal.is_owner") == 2)
+
+if _fails:
+    raise SystemExit(f"FAILED: {_fails}")
+print("ALL OK")
