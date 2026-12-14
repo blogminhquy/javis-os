@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.730.2] - 2026-12-14
+### Improved
+- **An error notice is easier on the eye.** An error used to be a large red block with centred text that covered the chat box. It is now a compact dark card: a warning mark on the left, the sentence read from the left, a close button on the right. When the chat box sits at the foot of the screen the notice sits just above it instead of covering what you type.
+- **A plain notice is as wide as its words.** When a sentence wraps, the box shrinks to its longest line instead of staying a wide bar with a few words in the middle.
+
 ## [0.730.1] - 2026-12-14
 ### Improved
 - **Javis knows who is behind every request and chat turn.** Each sign-in session, each token and each dashboard chat turn now carries the name of its account. Javis still has one account today, yours, so nothing looks different; this is the base for adding more users later without mixing up permissions.

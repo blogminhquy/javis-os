@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.730.2] - 2026-12-14
+### Cải thiện
+- **Thông báo lỗi dễ nhìn hơn.** Trước đây lỗi hiện thành một khối đỏ to, chữ canh giữa, đè lên ô chat. Giờ nó là một thẻ tối gọn: biểu tượng cảnh báo bên trái, câu chữ đọc từ trái sang, nút đóng bên phải. Khi ô chat nằm ở chân màn hình, thông báo nằm ngay phía trên chứ không che chỗ bạn đang gõ.
+- **Thông báo thường gọn theo chữ.** Câu dài phải xuống dòng thì khung co lại vừa bằng dòng dài nhất, không còn là một thanh rộng với mấy chữ lọt thỏm ở giữa.
+
 ## [0.730.1] - 2026-12-14
 ### Cải thiện
 - **Javis biết rõ ai đứng sau mỗi yêu cầu và mỗi lượt chat.** Mỗi phiên đăng nhập, mỗi token và mỗi lượt chat trên dashboard giờ mang tên tài khoản của nó. Hôm nay Javis vẫn chỉ có một tài khoản là bạn nên bạn không thấy gì khác, đây là nền để sau này thêm người dùng mà không lẫn quyền.
