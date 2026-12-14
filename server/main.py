@@ -3588,11 +3588,11 @@ def _resonance_turn_agent(conv_sid, brain, get_session):
 # hợp P1-1: trước đó chỉ build_system_prompt có dòng này, mà phiên trợ lý lại không dùng hàm đó.
 _RESONANCE_GOAL_HINT = (
     "GOALS (Resonance is on): a job done within the turn, just do it; one-off background work, javis_task; a "
-    "reminder at a fixed time, javis_schedule. When the user hands you a result to pursue AFTER the chat turn "
+    "reminder at a fixed time, javis_schedule. When the user hands you a result to pursue AFTER the turn "
     "(doing, self-checking, fixing from feedback, maintaining, waiting for an event, keeping it open until met), "
-    "call tool javis_goal op=create; to add to an open goal, op=update. Tool not loaded: Claude Code uses ToolSearch "
-    "(mcp__javis-plugins__javis_goal), other engines javis_search_tools. Questions and advice: set NO goal. "
-    "Deliverables: submit the full text through javis_submit_deliverable."
+    "call javis_goal op=create; to add to an open goal, op=update; user says stop, pause, continue: op=cancel, "
+    "pause, resume. Tool not loaded: Claude Code uses ToolSearch (mcp__javis-plugins__javis_goal), others "
+    "javis_search_tools. Questions, advice: NO goal. Deliverables: full text via javis_submit_deliverable."
 )
 
 
@@ -3749,9 +3749,11 @@ async def _resonance_push_card(conv_sid, brain_root, decision) -> bool:
     key = f"turn:{decision.message_ref}"
     if _resonance_reported(g, key):
         return False
-    text = (localefmt.chu("Javis đã lập mục tiêu từ việc này.", "Javis set a goal from this request.")
+    # One short line (owner decision 2026-12-14): the card under it is a single status line, nothing to approve.
+    text = (localefmt.chu("Javis đã nhận việc này và làm tiếp ở nền.",
+                          "Javis took this on and keeps working in the background.")
             if decision.kind == "create_goal" else
-            localefmt.chu("Javis đã cập nhật cách hiểu mục tiêu.", "Javis updated its understanding of the goal."))
+            localefmt.chu("Javis đã cập nhật việc nền này.", "Javis updated this background work."))
     return await push_to_chat(conv_sid, text, card=resonance.goal_block(g.id, g.revision, report=key))
 
 
@@ -3908,11 +3910,17 @@ async def _resonance_tick():
     _RESONANCE_TICK_BUSY[0] = True
     try:
         store = _resonance_store()
-        await resonance.tick(store, time.time(), _resonance_deps)
-        # Dead-end blocks (background engine, budget) close by themselves after a few days, with a notice; checked at
-        # most every 10 minutes. The notice goes out through the outbox drain right below.
-        if time.time() - _RESONANCE_STUCK_CHECK[0] >= 600:
+        # Goals left waiting by the old ask-first flow (Allow click, refused product path, product approval) are
+        # reopened so this very tick handles them by itself; checked at most every 10 minutes, like the dead-end sweep.
+        sweep = time.time() - _RESONANCE_STUCK_CHECK[0] >= 600
+        if sweep:
             _RESONANCE_STUCK_CHECK[0] = time.time()
+            await asyncio.to_thread(resonance.reopen_scope_blocks, store, _resonance_deps)
+            await asyncio.to_thread(resonance.reopen_approval_waits, store, _resonance_deps)
+        await resonance.tick(store, time.time(), _resonance_deps)
+        # Dead-end blocks (background engine, budget) close by themselves after a few days, with a notice. The notice
+        # goes out through the outbox drain right below.
+        if sweep:
             await asyncio.to_thread(store.close_stuck)
         await resonance.drain_outbox(store, _resonance_notify, already=_resonance_reported)
     except Exception as e:  # noqa: BLE001

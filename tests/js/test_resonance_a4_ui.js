@@ -134,13 +134,13 @@ setTimeout(() => {
     global.document = { querySelectorAll: () => [oldChat, chatEl, panelEl] };
     RS.render(chatEl, afterGoal, vi["resonance.a4_approved_draft"]);
     global.document = savedDoc;
-    const see = vi["resonance.see_latest"];
-    check("Cộng sự: Cho phép trên thẻ chat, thẻ chat cuối vẫn đầy đủ và mang câu báo đã đăng",
-      chatEl.innerHTML.includes(vi["resonance.a4_approved_draft"]) && !chatEl.innerHTML.includes(see)
-      && !chatEl.has("rs-old"), chatEl.innerHTML.slice(0, 200));
-    check("Cộng sự: thẻ ngăn trợ lý luôn đầy đủ; thẻ chat cũ hơn vẫn gọn",
-      !panelEl.innerHTML.includes(see) && !panelEl.has("rs-old") && oldChat.innerHTML.includes(see)
-      && oldChat.has("rs-old"));
+    // From 2026-12-14: the chat card is one status line, an older chat card of the same goal is hidden (empty).
+    check("Cộng sự: Cho phép trên thẻ chat, thẻ chat cuối vẫn hiện và mang câu báo đã đăng",
+      chatEl.innerHTML.includes(vi["resonance.a4_approved_draft"]) && chatEl.innerHTML.includes("rs-row")
+      && chatEl.has("rs-one") && !chatEl.has("rs-old"), chatEl.innerHTML.slice(0, 200));
+    check("Cộng sự: thẻ ngăn trợ lý vẫn là bản của ngăn; thẻ chat cũ hơn ẩn hẳn",
+      panelEl.innerHTML.includes("rs-head") && !panelEl.has("rs-old") && !panelEl.has("rs-one")
+      && oldChat.innerHTML === "" && oldChat.has("rs-old"));
     if (fails) {
       console.log("\n" + fails + " FAIL");
       process.exit(1);

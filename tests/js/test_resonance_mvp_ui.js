@@ -47,8 +47,9 @@ check("thẻ: có tiêu đề, tình trạng chờ duyệt, cách hiểu", h.inc
 check("thẻ: chống chèn HTML từ dữ liệu (cách hiểu do model viết)", !h.includes("<b>kế hoạch</b>") && h.includes("&lt;b&gt;"));
 check("thẻ: nút Đạt yêu cầu / Cần chỉnh CHỈ cho tiêu chí người dùng duyệt (c2), không cho tiêu chí host kiểm (c1)",
       /data-act="out_ok" data-crit="c2"/.test(h) && /data-act="out_no" data-crit="c2"/.test(h) && !/data-crit="c1"/.test(h));
-check("thẻ: nút Đúng ý / Chưa đúng ý tách riêng với nút sản phẩm",
-      h.includes('data-act="fit_ok"') && h.includes('data-act="fit_no"'));
+// 2026-12-14 (owner decision): nobody approves the understanding any more, so the card has no such buttons.
+check("thẻ: không còn nút Đúng ý / Chưa đúng ý",
+      !h.includes('data-act="fit_ok"') && !h.includes('data-act="fit_no"'));
 check("thẻ: có Tạm dừng và Huỷ, có sản phẩm, có lịch sử", h.includes('data-act="pause"') && h.includes('data-act="cancel"')
       && h.includes("Inbox/ke-hoach.md") && h.includes("rs-timeline"));
 check("thẻ: không có phần trăm tiến độ giả", !/%/.test(h.replace(/&#\d+;/g, "")));
@@ -61,9 +62,7 @@ check("đang tạm dừng: nút Tiếp tục thay cho Tạm dừng", paused.incl
 const guard = RS.viewHtml(Object.assign({}, waiting, { block_reason: "guard" }));
 check("dừng vì guard: có nút Đã sửa, chạy lại", guard.includes(vi["resonance.btn_reopen"]) && guard.includes(vi["resonance.st_guard"]));
 
-const compact = RS.compactHtml(waiting);
-check("thẻ cũ của cùng mục tiêu: chỉ một dòng tình trạng, không có nút (không mâu thuẫn thẻ mới nhất)",
-      !/class="rs-act/.test(compact) && compact.includes(vi["resonance.st_human_confirmation"]) && compact.includes(vi["resonance.see_latest"]));
+// The one-line chat card and the hidden older cards are covered by test_resonance_line_ui.js.
 
 const withDir = RS.viewHtml(Object.assign({}, waiting, { directives: [
   { field: "deadline", key: "", text: "đến ngày 20/10" }, { field: "target", key: "5 việc", text: "5 việc" },
@@ -136,8 +135,9 @@ check("style.css có kiểu cho thẻ và dùng biến màu có thật", css.inc
 const gBase = { goal_id: "g1", status: "active", fit: "confirmed", understanding: "Chăm sóc cô Thảo", revision: 4,
   assumptions: ["Giả định dài số một"], directives: [{ field: "constraint", key: "k", text: "không nhắn sau 21h" }],
   criteria: [{ id: "c1", evaluator: "human_confirmation", verdict: "unknown", description: "Cô xác nhận" }], budget_calls: 6 };
-check("CANARY: chưa xác nhận cách hiểu thì thẻ mở đủ, có nút Đúng ý", RS.canChu(Object.assign({}, gBase, { fit: "" }))
-  && RS.viewHtml(Object.assign({}, gBase, { fit: "" })).includes('data-act="fit_ok"'));
+check("CANARY: cách hiểu chưa xác nhận KHÔNG còn là việc chờ chủ, thẻ không mời bấm Đúng ý (14/12/2026)",
+  !RS.canChu(Object.assign({}, gBase, { fit: "" }))
+  && !RS.viewHtml(Object.assign({}, gBase, { fit: "" }), "", { open: true }).includes('data-act="fit_ok"'));
 const gBlocked = Object.assign({}, gBase, { run_state: "blocked", block_reason: "engine_blocked" });
 const hb = RS.viewHtml(gBlocked);
 check("đã Đúng ý mà bộ não việc nền bị chặn: thẻ gọn, không còn danh sách ràng buộc, có nút Xem chi tiết",
@@ -148,8 +148,11 @@ check("chờ duyệt sản phẩm hay xin quyền ghi file thì vẫn mở đủ
   RS.canChu(Object.assign({}, gBase, { artifact_ref: "a.md" }))
   && RS.canChu(Object.assign({}, gBase, { scope: { state: "pending", request: { path: "x.md" } } })));
 const ho = RS.viewHtml(gBlocked, "", { open: true });
-check("mở đủ: không mời bấm Đúng ý lần nữa, có nút Thu gọn",
-  !ho.includes('data-act="fit_ok"') && ho.includes('data-act="fit_no"') && ho.includes('data-tog="collapse"'), ho);
+check("mở đủ: không có nút Đúng ý hay Chưa đúng ý, có nút Thu gọn",
+  !ho.includes('data-act="fit_ok"') && !ho.includes('data-act="fit_no"') && ho.includes('data-tog="collapse"'), ho);
+const hr = RS.viewHtml(Object.assign({}, gBlocked, { fit: "rejected", block_reason: "fit_rejected" }), "", { open: true });
+check("mục tiêu từng bị đánh dấu chưa đúng ý: thẻ vẫn nói rõ và chỉ đường ra (nói lại trong chat)",
+  hr.includes(vi["resonance.fit_rejected"]) && hr.includes(vi["resonance.fit_no_hint"]));
 
 console.log(fails ? `\n${fails} FAIL` : "\nOK");
 process.exit(fails ? 1 : 0);

@@ -50,8 +50,9 @@ const G = (id, rev) => ({ goal_id: id, status: "active", revision: rev || 1, cri
   await w.flush();
   check("50 thẻ cùng mục tiêu: đúng MỘT GET", w.requests.length === 1, w.requests.length);
   check("50 thẻ: số lần vẽ tuyến tính (50 lần khi có kết quả, không phải 2.500)", w.writes - loading === 50, w.writes - loading);
-  const full = w.els.filter((e) => !/see_latest/.test(e.innerHTML));
-  check("chỉ thẻ CUỐI vẽ đầy đủ, các thẻ trước gọn", full.length === 1 && full[0] === w.els[49]);
+  // From 2026-12-14 an older card of the same goal is hidden (empty), not drawn as a short pointer.
+  const full = w.els.filter((e) => e.innerHTML !== "");
+  check("chỉ thẻ CUỐI được vẽ, các thẻ trước ẩn", full.length === 1 && full[0] === w.els[49]);
 
   // Hai mục tiêu khác nhau: mỗi mục tiêu một GET, không lẫn.
   const w2 = world({ a: G("a"), b: G("b") });

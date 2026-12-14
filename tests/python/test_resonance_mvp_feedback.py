@@ -19,6 +19,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 import main  # noqa: E402
 import resonance as R  # noqa: E402
 import resonance_store as RS  # noqa: E402
+# This file covers the flow from before 2026-12-14, kept behind store switches for goals formed then: the owner
+# confirms the product on the card. The default flow (no click) is covered by test_resonance_auto_policy.py.
+RS.GoalStore.auto_accept = False
 
 _fails = []
 

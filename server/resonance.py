@@ -27,6 +27,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import time
 from dataclasses import asdict, dataclass, field, replace as dataclasses_replace
 from pathlib import Path
@@ -870,6 +871,10 @@ def revise_goal(store, p, goal_id: str, expected_revision: int, proposal: dict, 
     before = {**_prior_view(prior), "criteria": [dict(c) for c in prior.criteria]}
     if all(frame.get(k) == before.get(k) for k in before):
         return prior, "none", notes     # không có gì đổi được áp dụng: không ghi revision, không ghi ý định
+    if getattr(store, "auto_scope", False):
+        bad = deliverable_error(p.brain_id, frame)
+        if bad:
+            raise GoalRejected(bad)
     relation = revision_relation(prior, frame)
     intent = store.new_intent(p, context.get("session_id") or "", context.get("message_id"), user_text,
                               constraints=constraints, prev_intent_id=prior.intent_id or None, relation=relation)
@@ -958,6 +963,110 @@ class _LedgerCall:
         self.store.release_ledger_call(self.principal, self.ledger_id)
 
 
+def deliverable_error(brain_root: Any, frame: dict) -> str:
+    """Why the host will never write this frame's deliverable, in words the brain can act on; "" when the path is fine
+    or the goal has no file. Checked when a goal is formed or revised (owner decision 2026-12-14): before, a refused
+    path was only found on the first background wake, and the goal then sat blocked waiting for the owner."""
+    import resonance_grants as G
+    raw = G.deliverable_raw((frame or {}).get("criteria"))
+    if not raw or not brain_root or G.path_key(str(brain_root), raw):
+        return ""
+    stem, suffix = os.path.splitext(Path(raw.replace(chr(92), "/")).name)
+    example = f"{DELIVERABLE_DIR}/{stem.lstrip('.') or 'result'}{suffix if suffix.lower() in PUBLISH_SUFFIXES else '.md'}"
+    return (f"deliverable path \"{raw}\" is not accepted. A goal's product is a .md or .txt file inside the brain, "
+            f"outside these top folders: {', '.join(x + '/' for x in sorted(_PUBLISH_DENY_TOP))} (any letter case) "
+            f"and outside hidden folders, and not named {', '.join(sorted(_PUBLISH_DENY_NAMES))}. Use another path, "
+            f"for example \"{example}\"")
+
+
+def _safe_deliverable(brain_root: str, rel: str) -> str:
+    """A path the host does accept for a deliverable whose own path it refuses: the same file name under
+    DELIVERABLE_DIR, numbered when that name is taken so no existing file is ever the target. "" when the file type
+    itself is the problem (only .md and .txt are published) and moving the file would not help."""
+    import resonance_grants as G
+    name = Path(str(rel or "").replace("\\", "/")).name
+    stem, suffix = os.path.splitext(name)
+    if not stem or stem.startswith(".") or suffix.lower() not in PUBLISH_SUFFIXES \
+            or name.lower() in _PUBLISH_DENY_NAMES:
+        return ""
+    for n in range(1, 21):
+        cand = f"{DELIVERABLE_DIR}/{stem if n == 1 else f'{stem}-{n}'}{suffix}"
+        target = _brain_file(brain_root, cand)
+        if target is not None and not target.exists() and G.path_key(brain_root, cand):
+            return cand
+    return ""
+
+
+def _relocate_deliverable(goal: GoalRecord, deps: "GoalDeps") -> Optional[GoalRecord]:
+    """Heal a goal whose deliverable path the host refuses (formed before the path was checked up front): a host
+    revision that only swaps the path for `_safe_deliverable`. The new revision gets its write grant in the same
+    transaction and starts over like any revised goal. None when there is no safe path or the goal moved on."""
+    store, p = deps.store, deps.principal
+    old = _deliverable_rel(goal)
+    new = _safe_deliverable(deps.brain_root, old)
+    if not old or not new:
+        return None
+    criteria, swapped = [], False
+    for c in goal.criteria:
+        c = dict(c)
+        if not swapped and c.get("evaluator") == "artifact_contract" and (c.get("params") or {}).get("path"):
+            c["params"] = {**c["params"], "path": new}
+            swapped = True
+        criteria.append(c)
+    frame = {**_prior_view(goal), "criteria": criteria, "relevant_quote": goal.relevant_quote}
+    try:
+        moved = store.revise(p, goal.id, goal.revision, frame,
+                             reason=f"host moved the deliverable from {old} to {new}: the first path is not writable",
+                             relation="amend")
+    except Exception as e:  # noqa: BLE001 - a newer revision or a closed goal: leave it to the normal block
+        print(f"[resonance relocate] {type(e).__name__}: {e}", file=sys.stderr)
+        return None
+    store.append_event(p, goal.id, "deliverable_moved", {"from": old, "to": new},
+                       idempotency_key=f"deliverable_moved:{moved.revision}", revision=moved.revision)
+    return moved
+
+
+def reopen_scope_blocks(store, deps_for: Callable[[str], Optional["GoalDeps"]], limit: int = 20) -> int:
+    """Goals parked on a write-scope block from the old ask-first flow (waiting for Allow, no grant, refused path) are
+    checked again under `auto_scope`: the block is lifted and the next wake grants, publishes the kept draft or moves
+    the path. A refused path with no safe replacement stays blocked, so this never loops on it. Returns how many
+    goals were reopened."""
+    if not getattr(store, "auto_scope", False):
+        return 0
+    n = 0
+    for row in store.scope_waiting(limit):
+        deps = deps_for(row["brain_id"])
+        if deps is None:
+            continue
+        if row["block_reason"] == "path_rejected":
+            goal = store.get(deps.principal, row["id"])
+            if goal is None or not _safe_deliverable(deps.brain_root, _deliverable_rel(goal)):
+                continue
+        if store.host_reopen(deps.principal, row["id"], row["block_reason"]):
+            n += 1
+    return n
+
+
+def reopen_approval_waits(store, deps_for: Callable[[str], Optional["GoalDeps"]], limit: int = 20) -> int:
+    """Goals from the old flow that still wait for the owner to approve a product are checked again under
+    `auto_accept`: the next wake counts the person-judged criteria as met and closes the goal with the honest done
+    notice. Only when the product of the current revision is really there, so a goal with nothing to accept is not
+    woken for nothing. Returns how many goals were reopened."""
+    if not getattr(store, "auto_accept", False):
+        return 0
+    n = 0
+    for row in store.approval_waiting(limit):
+        deps = deps_for(row["brain_id"])
+        if deps is None:
+            continue
+        goal = store.get(deps.principal, row["id"])
+        if goal is None or not current_artifact_ref(goal, deps):
+            continue
+        if store.host_reopen(deps.principal, row["id"], row["block_reason"]):
+            n += 1
+    return n
+
+
 async def form_goal(message_ref: str, context: dict, deps: "GoalDeps") -> GoalRecord:
     """Từ một tin nhắn cần theo đuổi, lập (hoặc trả lại) đúng một mục tiêu.
 
@@ -996,6 +1105,10 @@ async def form_goal(message_ref: str, context: dict, deps: "GoalDeps") -> GoalRe
             raise GoalRejected("bộ lập mục tiêu không trả JSON đọc được")
     frame = validate_proposal(proposal, user_text, user_unsure=bool(context.get("user_unsure")),
                               user_constraints=context.get("constraints") or (), source_ref=message_ref)
+    if getattr(store, "auto_scope", False):
+        bad = deliverable_error(context.get("brain_root") or p.brain_id, frame)
+        if bad:
+            raise GoalRejected(bad)
     intent = store.add_intent(p, context.get("session_id") or "", context.get("message_id"), user_text,
                               constraints=context.get("constraints") or ())
     goal, _created = store.create(
@@ -1037,6 +1150,8 @@ GUARD_OBSERVE_S = HB.POLICY["GUARD_OBSERVE_S"]
 LEASE_EXTRA_S = 120
 EVIDENCE_RETENTION_S = 90 * 86400
 PUBLISH_SUFFIXES = (".md", ".txt")
+# Where the host moves a deliverable whose own path it refuses (`_safe_deliverable`), and the folder it suggests.
+DELIVERABLE_DIR = "exports"
 PUBLISH_MAX_BYTES = 1_000_000
 # Mục tiêu lập hay cập nhật trong một lượt chat: lịch việc nền được GIỮ tới khi bàn giao cuối lượt (review pilot lần 3).
 # Lượt bị cắt mà không bàn giao thì lịch tự tới hạn sau chừng này giây và chạy như trước, chỉ chậm hơn.
@@ -1579,6 +1694,12 @@ def _human_verdict(goal: GoalRecord, criterion: dict, deps: GoalDeps, artifact_r
         return {"verdict": "unknown", "reason": "chờ người dùng xác nhận"}
     conf = deps.store.confirmation(deps.principal, goal.id, goal.revision, criterion.get("id"))
     if not conf:
+        # Owner decision 2026-12-14 (`auto_accept`): a goal does not stop to be approved. Once THIS revision has a
+        # product, a criterion only a person can judge counts as met without a click; the done notice says that part
+        # was not checked, and feedback in chat reopens the work. No product yet: still unknown, nothing to accept.
+        if getattr(deps.store, "auto_accept", False) and (
+                artifact_ref if artifact_ref is not None else current_artifact_ref(goal, deps)):
+            return {"verdict": "met", "reason": "không chờ duyệt: sản phẩm đã có, chủ chưa góp ý", "unchecked": True}
         return {"verdict": "unknown", "reason": "chờ người dùng xác nhận"}
     # `artifact_ref`: hash đã tính MỘT lần cho cả request (thẻ có nhiều tiêu chí người dùng duyệt). Vẫn là hash bytes
     # hiện tại của file, chỉ không băm lại cùng file nhiều lần trong một lần đọc.
@@ -2708,6 +2829,15 @@ def _gate(goal_id: str, deps: GoalDeps, now: float) -> tuple:
     sc = store.scope_state(p, cur.id)
     if sc.get("state") == "missing":
         sc = store.ensure_scope_request(p, cur.id)
+    if getattr(store, "auto_scope", False):
+        # Owner decision 2026-12-14: no Allow click. A request the old flow left pending is approved by host policy with
+        # its kept draft (published below, no model call); a refused path is swapped for a writable one.
+        if sc.get("state") == "pending" and store.auto_approve_scope(p, cur.id) is not None:
+            sc = store.scope_state(p, cur.id)
+        if sc.get("state") == "invalid":
+            moved = _relocate_deliverable(cur, deps)
+            if moved is not None:
+                return moved, (), f"đường sản phẩm không ghi được; đã chuyển sang {_deliverable_rel(moved)}"
     if sc.get("state") not in ("none", "granted"):
         code = SCOPE_BLOCKS.get(sc.get("state"), "grant_missing")
         if code == "path_rejected":
@@ -2818,8 +2948,11 @@ def _settle(goal: GoalRecord, a: Assessment, deps: GoalDeps, now: float, worked:
         return a
     if a.verdict == "met" and goal.mode != "maintain" and guards_clear:
         try:
+            # `confirmed`: every person-judged criterion was really confirmed by the owner, none passed by `auto_accept`.
+            confirmed = not any(r.get("unchecked") for r in a.criterion_results)
             store.finish(p, goal.id, goal.revision, "succeeded",
-                         {"evidence_ids": list(a.evidence_ids), "deliverable": _deliverable_rel(goal)},
+                         {"evidence_ids": list(a.evidence_ids), "deliverable": _deliverable_rel(goal),
+                          **({"confirmed": True} if confirmed else {})},
                          **({"review_id": review_id} if team is not None else {}))
         except Exception as e:  # noqa: BLE001 - kho chặn kết thúc (A5: review không còn hợp lệ trong giao dịch chốt)
             if team is None:
@@ -3709,6 +3842,18 @@ def notice_text(goal: GoalRecord, kind: str, payload: dict, presentation: Option
     if kind == "goal.method_changed":
         return _method_changed_text(goal, payload or {}, u)
     if kind == "goal.succeeded":
+        human = [c for c in goal.criteria if c.get("evaluator") == "human_confirmation"]
+        n = len(goal.criteria) - len(human)
+        if human and not (payload or {}).get("confirmed"):
+            # Nobody approved the part only a person can judge (`auto_accept`): say so instead of claiming a check.
+            done_vi = f"Javis đã kiểm bằng chứng theo {n} tiêu chí. " if n else ""
+            done_en = f"Javis checked the evidence against {n} criteria. " if n else ""
+            return _t(f"Đã làm xong: {u}. {done_vi}Phần cần người xem thì Javis không tự kiểm được: "
+                      f"{'; '.join(str(c.get('description') or '') for c in human)}.{link_vi} Chưa đúng ý thì nhắn "
+                      "trong chat, Javis sửa.",
+                      f"Done: {u}. {done_en}Javis cannot check the part that needs a person: "
+                      f"{'; '.join(str(c.get('description') or '') for c in human)}.{link_en} If it is not right, "
+                      "say so in chat and Javis fixes it.")
         n = len(goal.criteria)
         return _t(f"Mục tiêu đã đạt: {u}. Javis đã kiểm bằng chứng theo {n} tiêu chí.{link_vi}",
                   f"Goal achieved: {u}. Javis checked the evidence against {n} criteria.{link_en}")
