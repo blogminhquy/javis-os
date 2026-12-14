@@ -3847,15 +3847,39 @@
     const old = document.getElementById("csToast");
     if (old) old.remove();
     clearTimeout(_toastTimer);
-    const n = document.createElement("div");
+    const n = document.createElement("div"), words = String(text || "");
     n.id = "csToast";
-    n.className = "mp-toast";
+    n.className = "mp-toast" + (isError ? " is-error" : "");
     n.setAttribute("role", isError ? "alert" : "status");
-    if (isError) n.style.background = "var(--danger, #b42318)";
-    n.textContent = String(text || "");
+    if (isError) {
+      // 2026-12-14 (owner: the solid red block was hard on the eye): an error is the same dark notice with a warning
+      // mark, the sentence read from the left, and a button to close it.
+      const part = (tag, cls, html) => { const e = document.createElement(tag); e.className = cls; if (html) e.innerHTML = html; return n.appendChild(e); };
+      part("span", "mp-toast-ico", WARN_ICON);
+      part("span", "mp-toast-text").textContent = words;
+      const x = part("button", "mp-toast-x", X_ICON);
+      x.type = "button";
+      x.setAttribute("aria-label", window.t("common.close"));
+      x.onclick = () => n.remove();
+    } else n.textContent = words;
+    // Just above the chat box, and centred on it, while it sits at the foot of the screen: the notice never covers what
+    // is being typed.
+    const box = document.getElementById("hudVoice"), r = box && box.getClientRects().length ? box.getBoundingClientRect() : null;
+    if (r && r.top > window.innerHeight / 2 && r.bottom > window.innerHeight - 160) {
+      n.style.bottom = Math.round(window.innerHeight - r.top + 10) + "px";
+      n.style.left = Math.round(r.left + r.width / 2) + "px";
+    }
     document.body.appendChild(n);
+    // A plain notice that wraps is made as wide as its longest line: a wrapped box otherwise keeps its full width and
+    // the centred words float in a bar far wider than they are.
+    if (!isError && document.createRange) {
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      const lines = Array.from(range.getClientRects());
+      if (lines.length > 1) n.style.width = Math.ceil(Math.max.apply(null, lines.map(q => q.width))) + 36 + "px";
+    }
     // A sentence stays long enough to be read: 60 ms a character, 9 s at most.
-    _toastTimer = setTimeout(() => n.remove(), Math.min(9000, Math.max(isError ? 5000 : 2500, n.textContent.length * 60)));
+    _toastTimer = setTimeout(() => n.remove(), Math.min(9000, Math.max(isError ? 5000 : 2500, words.length * 60)));
   }
   // 2026-12-14: files outside this one (sessions-ui.js, file-editor.js) called window.JavisToast, which nothing had ever
   // set, so their notices never showed. It is this toast.
