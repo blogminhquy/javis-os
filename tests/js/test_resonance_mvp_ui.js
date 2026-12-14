@@ -83,24 +83,22 @@ const rOk = RS.requestFor("out_ok", waiting, "c2");
 check("Đạt yêu cầu: gửi đúng revision, criterion, artifact_ref của bản ĐANG HIỆN",
       rOk.url === "/goals/g_abc/feedback" && rOk.body.kind === "outcome_accepted" && rOk.body.expected_revision === 2
       && rOk.body.criterion_id === "c2" && rOk.body.artifact_ref === "a".repeat(64) && rOk.body.idempotency_key);
-const rFit = RS.requestFor("fit_no", waiting);
-check("Chưa đúng ý: goal_fit_rejected với revision đang hiện, không mang criterion",
-      rFit.body.kind === "goal_fit_rejected" && rFit.body.expected_revision === 2 && !("criterion_id" in rFit.body));
-const rOld = RS.requestFor("fit_ok", Object.assign({}, waiting, { revision: 1 }));
+// 2026-12-14: no button sends "understanding is right / not right" any more, so the card builds no such request.
+const rOld = RS.requestFor("out_ok", Object.assign({}, waiting, { revision: 1 }), "c2");
 check("thẻ cũ gửi đúng revision CŨ của nó (server sẽ trả 409), không tự nâng lên revision mới",
       rOld.body.expected_revision === 1);
 const rCmd = RS.requestFor("pause", waiting);
 check("Tạm dừng: gửi lệnh vào /commands", rCmd.url === "/goals/g_abc/commands" && rCmd.body.command === "pause");
 // Review M4, P1-2: khoá định danh MỘT lần bấm. Gửi lại đúng lần bấm đó (cùng nonce) giữ khoá; lần bấm mới
-// (kể cả Chưa đúng ý -> Đúng ý -> Chưa đúng ý) có khoá mới nên không bị server coi là trùng.
+// (kể cả Cần chỉnh -> Đạt yêu cầu -> Cần chỉnh) có khoá mới nên không bị server coi là trùng.
 check("khoá chống bấm trùng: cùng một lần bấm gửi lại giữ nguyên khoá",
-      RS.requestFor("fit_no", waiting, null, null, "n1").body.idempotency_key
-      === RS.requestFor("fit_no", waiting, null, null, "n1").body.idempotency_key);
+      RS.requestFor("out_no", waiting, "c2", null, "n1").body.idempotency_key
+      === RS.requestFor("out_no", waiting, "c2", null, "n1").body.idempotency_key);
 check("khoá chống bấm trùng: hai lần bấm khác nhau cùng nút có khoá khác nhau",
-      RS.requestFor("fit_no", waiting, null, null, "n1").body.idempotency_key
-      !== RS.requestFor("fit_no", waiting, null, null, "n2").body.idempotency_key);
+      RS.requestFor("out_no", waiting, "c2", null, "n1").body.idempotency_key
+      !== RS.requestFor("out_no", waiting, "c2", null, "n2").body.idempotency_key);
 check("không truyền nonce: mỗi request dựng ra là một lần bấm riêng, khoá khác nhau",
-      RS.requestFor("fit_no", waiting).body.idempotency_key !== RS.requestFor("fit_no", waiting).body.idempotency_key);
+      RS.requestFor("out_no", waiting, "c2").body.idempotency_key !== RS.requestFor("out_no", waiting, "c2").body.idempotency_key);
 check("send() sinh nonce mới cho mỗi lần bấm", /var req = requestFor\(act, g, critId, dir, newNonce\(\)\);/.test(SRC));
 
 // ───────────── từ điển: mọi khoá trạng thái đều có ở cả vi và en ─────────────

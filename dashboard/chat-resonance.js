@@ -369,7 +369,7 @@
      TRẢ LỜI. Thẻ chỉ mở đủ khi chủ phải đọc kỹ rồi quyết: chưa xác nhận cách hiểu, chờ duyệt sản phẩm, xin quyền ghi file, file
      bị sửa ngoài Javis. Trục trặc vận hành (đang dừng, bị chặn, bộ não việc nền hỏng, mất theo dõi) KHÔNG cần đọc lại cả danh
      sách ràng buộc: bản gọn tự nói trạng thái bằng một dòng cảnh báo và để sẵn đúng nút cần bấm. Thuần để test.
-     2026-12-14: an unconfirmed understanding no longer counts; this split only decides the assistant panel's view. */
+     2026-12-14: an unconfirmed understanding no longer counts. */
   var LY_DO_EM = ["", "healthy", "scheduled", "discovery_done"];
   function canChu(g) {
     g = g || {};
@@ -538,10 +538,6 @@
     var id = encodeURIComponent(g.goal_id);
     var rev = Number(g.revision) || 0;
     var key = g.goal_id + ":" + rev + ":" + act + (critId ? ":" + critId : "") + ":" + String(nonce);
-    if (act === "fit_ok" || act === "fit_no") {
-      return { url: "/goals/" + id + "/feedback", body: { kind: act === "fit_ok" ? "goal_fit_confirmed" : "goal_fit_rejected",
-        expected_revision: rev, idempotency_key: key } };
-    }
     if (act === "out_ok" || act === "out_no") {
       return { url: "/goals/" + id + "/feedback", body: { kind: act === "out_ok" ? "outcome_accepted" : "outcome_rejected",
         expected_revision: rev, criterion_id: String(critId || ""), artifact_ref: String(g.artifact_ref || ""),
@@ -764,7 +760,7 @@
 
   /* Công tắc theo BRAIN cũ đã bỏ (A1): công tắc nay theo từng trợ lý, ở resonance-agent.js. */
 
-  var api = { tach: tach, viewHtml: viewHtml, lineHtml: lineHtml, canChu: canChu, trucTrac: trucTrac, gonHtml: gonHtml, requestFor: requestFor, stateKey: stateKey, wakeLabel: wakeLabel,
+  var api = { tach: tach, viewHtml: viewHtml, lineHtml: lineHtml, canChu: canChu, gonHtml: gonHtml, requestFor: requestFor, stateKey: stateKey, wakeLabel: wakeLabel,
     ve: ve, render: render, A3_REACT_ROW: A3_REACT_ROW, reactHtml: reactHtml, reactBody: reactBody, learnHtml: learnHtml, isNotice: isNotice,
     scopeHtml: scopeHtml, teamHtml: teamHtml, noteFor: noteFor, _send: send };
   if (typeof window !== "undefined") window.JavisResonance = api;
