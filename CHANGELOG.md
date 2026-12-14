@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.727.2] - 2026-12-14
+### Sửa lỗi
+- **Trợ lý bật Auto không còn làm việc ngoài vai.** Trước đây mỗi lần tự thức, trợ lý nào cũng quét mọi nguồn đã kết nối và đọc chung chuyện bạn vừa bàn với Javis, nên trợ lý vai hẹp hay nhặt việc của trợ lý khác rồi báo cáo ngày này qua ngày khác. Giờ vai của trợ lý là ranh giới của lượt tự thức.
+- **Việc ngoài vai chỉ được nhắc một câu khi sắp gây hại.** Trợ lý không tự làm, không tự hẹn giờ kiểm lại cho việc đó. Muốn trợ lý lo thêm việc gì, ghi vào dòng Vai trò của nó.
+
 ## [0.727.1] - 2026-12-14
 ### Sửa lỗi
 - **Lượt trả lời đầu tiên của bot sau khi khởi động không còn làm khựng các bot và kênh khác.** Việc nạp plugin (khoảng 0,3 giây) trước đây chạy chặn cả Javis, nay chạy ở nền.
