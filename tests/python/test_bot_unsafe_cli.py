@@ -47,11 +47,28 @@ check("the notice starts with the warning mark the bot runtime treats as a techn
 check("Grok Build is not refused (hub in the working folder, tools denied by flag)",
       "grok-cli" not in main.BOT_UNSAFE_CLI)
 
+# The refusal must never read as a quota, overload or sign-in error: the reroute loop would rest the owner's
+# Antigravity account(s) for an hour and hop with the wrong reason (review of the first draft of this fix).
+import aux_engine  # noqa: E402
+import localefmt  # noqa: E402
+for lang in ("vi", "en"):
+    tok = localefmt._UI_YEU_CAU.set(lang)
+    try:
+        n = main._bot_unsafe_cli_notice("antigravity-cli")
+        check(f"[{lang}] the refusal is not a quota error", not aux_engine.cooldown_for(n), n)
+        check(f"[{lang}] the refusal is not an overload error", not main._tg_busy_out(n), n)
+        check(f"[{lang}] the refusal is not a sign-in error",
+              not main._tg_signin_out(n, main._tg_signin_card("antigravity-cli", "cli", "")), n)
+    finally:
+        localefmt._UI_YEU_CAU.reset(tok)
+
 src = (SERVER / "main.py").read_text(encoding="utf-8")
 loop = src[src.index("_tried = []\n        while isinstance(out, str)"):]
 loop = loop[:loop.index("_nxt = _chat_next_route(")]
 check("the refusal hops only when the owner allowed the next model for this bot",
       "_why = \"unsupported\"" in loop and "BOT_UNSAFE_CLI" in loop and "quota_fallback_on(bot)" in loop)
+check("the refusal is matched before the quota and sign-in checks",
+      loop.index("BOT_UNSAFE_CLI") < loop.index("_tg_quota_out(") < loop.index("_tg_signin_out("))
 route = src[src.index("def _chat_next_route("):src.index("def _chat_next_route(") + 9000]
 check("the hop goes to the next card, never another Google account of the same CLI",
       'reason in ("overload", "unsupported")' in route)

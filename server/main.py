@@ -30234,14 +30234,17 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
         _tried = []
         while isinstance(out, str) and not _hop_acted[0] and len(_tried) < REROUTE_MAX_HOPS:
             _acc = _tg_turn_account(sess, prov)
-            if (not bot or chatbot_store.quota_fallback_on(bot)) and _tg_quota_out(out, prov, kind, api_key, mcfg,
-                                                                                  account=_acc):
+            if bot and prov in BOT_UNSAFE_CLI and out == _bot_unsafe_cli_notice(prov):
+                # Issue #2314: this CLI cannot answer customers and nothing ran. Checked first, so the refusal is never
+                # read as a quota or sign-in error that would rest the owner's account.
+                if not chatbot_store.quota_fallback_on(bot):
+                    break
+                _why = "unsupported"
+            elif (not bot or chatbot_store.quota_fallback_on(bot)) and _tg_quota_out(out, prov, kind, api_key, mcfg,
+                                                                                    account=_acc):
                 _why = "quota"
             elif _tg_signin_out(out, _tg_signin_card(prov, kind, api_key), account=_acc):
                 _why = "signin"
-            elif bot and prov in BOT_UNSAFE_CLI and out == _bot_unsafe_cli_notice(prov) \
-                    and chatbot_store.quota_fallback_on(bot):
-                _why = "unsupported"   # issue #2314: this CLI cannot answer customers; nothing ran, so the next route may
             elif (not bot or chatbot_store.quota_fallback_on(bot)) and _tg_busy_out(out):
                 # 2026-12-14: the provider stayed overloaded through every retry (`thu_lai_khi_tam_thoi`). Same rule
                 # as quota: a customer bot moves on only when the owner allowed it to answer on the next model.
@@ -30731,12 +30734,12 @@ def _bot_unsafe_cli_notice(prov: str) -> str:
     return "⚠ " + localefmt.chu(
         f"{_route_name(prov)} chưa dùng được cho bot trả lời khách: CLI này luôn nạp cấu hình MCP dùng chung của "
         "máy (có hub của chủ) và công cụ đọc file, chạy lệnh riêng của nó, không tắt riêng cho một lượt được. "
-        "Đổi model của bot sang Claude Code, ChatGPT, Grok Build hay một model API, hoặc bật ô \"Model hết lượt hoặc quá "
-        "tải: trả lời bằng model kế tiếp\" của bot.",
+        "Đổi model của bot sang Claude Code, ChatGPT, Grok Build hay một model API, hoặc cho bot trả lời bằng model kế "
+        "tiếp trong ô cài đặt của bot.",
         f"{_route_name(prov)} cannot answer customers yet: this CLI always loads the machine's shared MCP config "
         "(with the owner's hub) and keeps its own file and terminal tools, with no way to switch them off for one "
-        "turn. Switch the bot's model to Claude Code, ChatGPT, Grok Build or an API model, or tick \"Model out of "
-        "quota or overloaded: answer on the next model\" on the bot.")
+        "turn. Switch the bot's model to Claude Code, ChatGPT, Grok Build or an API model, or let the bot answer on "
+        "the next model in its settings.")
 
 
 async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reasoning,
