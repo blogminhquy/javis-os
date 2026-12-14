@@ -467,6 +467,158 @@
     return "mo";
   }
 
+  // ---- Update every installed pack in one go (2026-12-14) ----
+  //
+  // The banner lists what can be updated; before this each pack had to be opened, read and confirmed on its own,
+  // so five updates were five rounds of the same screen. "Update all" asks ONCE, on a list of every pack with its
+  // old and new version and a "Runs code" mark, then runs the same two server steps as a single update for each
+  // pack, in order: `/packs/install-url` (download, inspect, fingerprint checked against the catalog) and
+  // `/packs/install` (commit with that fingerprint as the consent). No new server route and no shorter path.
+  //
+  // What the one confirm covers is exactly what the list showed. `updateGuard` stops a pack whose download is not
+  // what the catalog described (another id, another fingerprint, code where the catalog said data only, another
+  // pack replaced): that one is left alone and the owner updates it from its own card, where the full screen shows
+  // what it runs. A pack keeps its on/off state.
+  function updatePlan(packs) {
+    return (packs || []).filter(coBanMoi).map(g => {
+      const dl = g.download || {};
+      return { id: String(g.id || ""), name: nn(g.name, g.id), from: String(g.installed_version || ""),
+               to: String(g.version || ""), code: g.tier === "code", url: String(dl.url || ""),
+               sha256: String(dl.sha256 || ""), enabled: g.enabled !== false,
+               replaces: String(g.replaces_installed || ""), pack: g };
+    });
+  }
+
+  // "" when the inspected download `d` is the pack the list showed, otherwise why not (a short code).
+  function updateGuard(item, d) {
+    if (!item.url || !item.sha256) return "no_fingerprint";
+    if (!d) return "";
+    if (String(d.id || "") !== item.id) return "other_id";
+    if (String(d.sha256 || "") !== item.sha256) return "other_file";
+    if (d.tier === "code" && !item.code) return "runs_code";
+    if ((d.replaces || []).some(x => x !== item.replaces)) return "replaces_other";
+    return "";
+  }
+
+  // Runs the plan one pack at a time. `onStep(i, state, info)` with state "run" | "done" | "fail"; `post` is
+  // `postJson` (a test passes its own). One failed pack does not stop the others. Returns one row per pack.
+  async function runUpdateAll(plan, onStep, post, brain) {
+    const send = post || postJson;
+    const step = onStep || function () {};
+    const out = [];
+    for (let i = 0; i < plan.length; i++) {
+      const it = plan[i];
+      const fail = (error, review) => {
+        const row = { id: it.id, ok: false, error: error, review: !!review };
+        out.push(row); step(i, "fail", row);
+      };
+      step(i, "run", null);
+      if (updateGuard(it, null)) { fail(tw("store.update_all.needs_review"), true); continue; }
+      const d = await send("/packs/install-url", { url: it.url, expect_sha256: it.sha256 });
+      if (!d || !d.ok) { fail((d && d.error) || tw("store.download_failed")); continue; }
+      if (updateGuard(it, d)) { fail(tw("store.update_all.needs_review"), true); continue; }
+      const r = await send("/packs/install", {
+        staging_id: d.staging_id, consent_sha256: d.sha256, enable: it.enabled,
+        source: d.source || { kind: "zip" }, brain: brain || "brain",
+      });
+      if (!r || !r.ok) { fail((r && r.error) || tw("store.install_failed")); continue; }
+      const row = { id: it.id, ok: true, renamed: ((r.vault || {}).doi_ten || []) };
+      out.push(row); step(i, "done", row);
+    }
+    return out;
+  }
+
+  // The mark at the end of a row. An icon alone says nothing to a screen reader, so each carries its words.
+  const UPDATE_STATE_KEY = { run: "store.update_all.st.run", done: "store.update_all.st.done",
+                             fail: "store.update_all.st.fail" };
+  function updateRowState(state) {
+    const mark = (cls, inner) => '<span class="' + cls + '" role="img" aria-label="'
+      + esc(tw(UPDATE_STATE_KEY[state])) + '">' + inner + '</span>';
+    if (state === "run") return mark("pkm-quay", "");
+    if (state === "done") return mark("pkm-upd-ok", ic("check"));
+    if (state === "fail") return mark("pkm-upd-bad", ic("triangle-alert"));
+    return "";
+  }
+
+  function showUpdateAll(el, host, packs) {
+    const plan = updatePlan(packs);
+    if (!plan.length) return;
+    const nCode = plan.filter(x => x.code).length;
+    let running = false, finished = false;
+    const m = modal(pkmDau(null, esc(tw("store.update_all.btn")),
+        esc(tw("store.updates_count", { count: plan.length }) + " " + tw("store.updates_tail")))
+      + '<div class="pkm-than">'
+      + '<ul class="pkm-upd-list">' + plan.map((x, i) =>
+          '<li class="pkm-upd-row" data-upd-row="' + i + '">' + veAvatar(x.pack)
+          + '<div class="pkm-upd-chu"><div class="pkm-upd-ten">' + esc(x.name) + '</div>'
+          // The "Runs code" mark sits on the version line: a long name then wraps without pushing it around.
+          + '<div class="pkm-upd-ver">' + esc(x.from) + ' ' + ic("arrow-right") + ' <b>' + esc(x.to) + '</b>'
+          + (x.code ? ' <span class="kho-chip-ma">' + tw("store.tier.code") + '</span>' : "") + '</div>'
+          + '<div class="pkm-upd-note" data-upd-note></div></div>'
+          + '<div class="pkm-upd-st" data-upd-st></div></li>').join("") + '</ul>'
+      + (nCode
+          ? '<div class="pkm-canh vang"><div class="pkm-canh-tieu">' + ic("triangle-alert")
+            + esc(tw("store.update_all.code.title", { count: nCode })) + infoBtn() + '</div>'
+            + infoBody(esc(tw("store.update_all.code.body"))) + '</div>'
+          : "")
+      + '<div class="pkm-upd-keep">' + esc(tw("store.update_all.keep_state")) + '</div>'
+      + '</div>'
+      + '<div class="pkm-chan"><span class="mp-note" id="pkUpdNote"></span>'
+      + '<button class="mp-btn" id="pkUpdAllCancel">' + tw("common.cancel") + '</button>'
+      + '<button class="mp-btn primary" id="pkUpdAllGo">'
+      + esc(tw("store.update_all.go", { count: plan.length })) + '</button></div>', true);
+
+    const note = document.getElementById("pkUpdNote");
+    const go = document.getElementById("pkUpdAllGo");
+    const cancel = document.getElementById("pkUpdAllCancel");
+    // While packs are being installed the dialog cannot be closed: the run goes on either way, and a closed
+    // dialog would hide which pack failed. After the run closing redraws the Store from fresh data.
+    const close = () => {
+      if (running) return;
+      dong();
+      if (finished) veKho(el, host, false, _kho.loai);
+    };
+    m.querySelectorAll('[data-act="close"]').forEach(b => b.onclick = close);
+    m.onclick = (e) => { if (e.target === m) close(); };
+    cancel.onclick = close;
+    cancel.focus();     // Enter out of habit must not be "yes, install"
+
+    go.onclick = async () => {
+      if (running || finished) return;
+      running = true;
+      go.disabled = true; cancel.disabled = true;
+      m.querySelectorAll('[data-act="close"]').forEach(b => { b.disabled = true; });
+      const row = i => m.querySelector('[data-upd-row="' + i + '"]');
+      const rows = await runUpdateAll(plan, (i, state, info) => {
+        const li = row(i);
+        if (!li) return;
+        li.className = "pkm-upd-row " + state;
+        li.querySelector("[data-upd-st]").innerHTML = updateRowState(state);
+        const nt = li.querySelector("[data-upd-note]");
+        if (state === "run") {
+          note.textContent = tw("store.update_all.running", { i: i + 1, n: plan.length });
+          if (li.scrollIntoView) li.scrollIntoView({ block: "nearest" });
+        } else if (state === "fail") nt.textContent = info.error;
+        else if (state === "done" && info.renamed.length) {
+          nt.innerHTML = info.renamed.map(x => tw("store.installed_renamed.row",
+            { goc: '<code>' + esc(x.goc || "") + '</code>', moi: '<code>' + esc(x.slug || "") + '</code>' })).join(", ");
+        }
+      }, null, (typeof currentBrainPath === "function" ? currentBrainPath() : "") || "brain");
+      running = false; finished = true;
+      const ok = rows.filter(x => x.ok).length;
+      note.textContent = ok === rows.length
+        ? tw("store.update_all.result_ok", { count: ok })
+        : tw("store.update_all.result_mixed", { ok: ok, total: rows.length });
+      note.className = "mp-note pkm-upd-done" + (ok === rows.length ? "" : " mixed");
+      m.querySelectorAll('[data-act="close"]').forEach(b => { b.disabled = false; });
+      go.style.display = "none";
+      cancel.disabled = false;
+      cancel.textContent = tw("common.close");
+      cancel.className = "mp-btn primary";
+      cancel.focus();
+    };
+  }
+
   // ---- Gỡ một connector ĐI KÈM APP khỏi kho Kết nối ----
   //
   // Ba bước, và bước nào cũng cần thiết: hỏi server xem cái gì sắp dừng (`plan`), hỏi NGƯỜI
@@ -886,6 +1038,12 @@
             .map(k => '<button class="kho-chip" data-kho-moi="' + k + '">'
               + esc(tw(LOAI[k].nhan)) + ' ('
               + capNhat.filter(g => (g.kind || "bundle") === k).length + ')</button>').join("")
+        // 2026-12-14: one button for every pack in the banner. From two packs up; a single one has its own
+        // button on its card, with the full confirm screen.
+        + (capNhat.length > 1
+            ? '<button class="kho-btn kho-btn-chinh kho-update-all" data-kho-update-all>'
+              + ic("download") + esc(tw("store.update_all.btn")) + '</button>'
+            : "")
         + '</div>'
       : "";
 
@@ -1000,6 +1158,7 @@
       _kho.loai = b.dataset.khoMoi; _kho.nhom = "Có bản mới";
       _kho.trang = 1; _kho.tim = ""; lai();
     });
+    host.querySelectorAll("[data-kho-update-all]").forEach(b => b.onclick = () => showUpdateAll(el, host, capNhat));
     // Same typed words, on the All tab.
     host.querySelectorAll("[data-kho-search-all]").forEach(b => b.onclick = () => doiLoai("all", true));
     host.querySelectorAll("[data-kho-trang]").forEach(b => b.onclick = () => {
@@ -1489,5 +1648,7 @@
                         ghiConTro: ghiConTro, traConTro: traConTro, veKho: veKho,
                         caiGoiKho: caiGoiKho, caiPluginZip: caiPluginZip,
                         showNeedPassword: showNeedPassword,
-                        pluginZipView: pluginZipView };
+                        pluginZipView: pluginZipView,
+                        updatePlan: updatePlan, updateGuard: updateGuard, runUpdateAll: runUpdateAll,
+                        showUpdateAll: showUpdateAll };
 })();
