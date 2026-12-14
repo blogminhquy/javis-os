@@ -37389,8 +37389,9 @@ def _agent_jobs_teams(key, root):
     if not key or not _TEAM_API.exists():
         return []
     teams = _TEAM_API.teams()
+    active = teams.active_team_ids(key)     # one read, not one per team the assistant was ever in
     return [{"team_id": t["team_id"], "name": t.get("name") or ""} for t in teams.teams_of_agent(key)
-            if t.get("brain_id") == root and t.get("status") == "active" and teams.is_active_member(t["team_id"], key)]
+            if t.get("brain_id") == root and t.get("status") == "active" and t["team_id"] in active]
 
 
 def _agent_jobs_sources(root, key):

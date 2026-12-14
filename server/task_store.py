@@ -345,6 +345,13 @@ class TaskStore:
                     ON tasks(brain_root, created_at, created_by) WHERE lane<>'team';
                 """
             )
+            # The same for the team lane: a team's newest finished jobs and the jobs finished since a given time, by
+            # one walk. Without it each of those read every job the team ever finished and sorted them. It holds
+            # finished jobs only, so no read of a team's open queue (idx_tasks_team_queue) can be planned onto it; a
+            # query uses it only when it spells out the same two conditions.
+            self._db.execute(
+                """CREATE INDEX IF NOT EXISTS idx_tasks_team_done
+                       ON tasks(team_id, updated_at) WHERE lane='team' AND status IN ('done','cancelled')""")
             self._board_count_schema()
             # Before the acceptance_failed state, a failed check parked the job as a question with no question in it.
             # Move those cards to the new state so they get the two buttons instead of an empty reply box.
@@ -604,6 +611,60 @@ class TaskStore:
                 deps[d["task_id"]].append(str(d["depends_on_id"]))
         return deps
 
+    def live_tasks(self, brain_root: str, done_since: float, marker: str, limit: int = 5000) -> list[dict]:
+        """The jobs of `list_tasks(brain_root, False, limit)` that still matter to a count of work in hand: the ones
+        not finished, the finished ones whose result holds `marker` (a question left for the owner), and the ones done
+        since `done_since`. Same jobs, same order, same fields as filtering that list.
+
+        2026-12-14: the badge on every assistant's card built the whole list (thousands of jobs, each with its JSON
+        parsed) to keep a handful. A board with more than `limit` jobs not archived is still read through the list,
+        so the cut at `limit` falls on the same jobs as before."""
+        root, lim = str(brain_root), max(1, min(5000, int(limit)))
+        with self._lock:
+            counts = {r[0]: int(r[1]) for r in self._db.execute(
+                "SELECT status, n FROM board_counts WHERE brain_root=?", (root,)).fetchall()}
+            statuses = [s for s in counts if s != "archived"]
+            rows = None
+            if sum(counts[s] for s in statuses) <= lim:
+                rows = self._db.execute(
+                    f"""SELECT * FROM tasks INDEXED BY idx_tasks_board_status
+                        WHERE brain_root=? AND lane<>'team' AND status IN ({','.join('?' for _ in statuses)})
+                          AND (status NOT IN ('done', 'cancelled') OR instr(COALESCE(result, ''), ?) > 0
+                               OR (status='done' AND updated_at >= ?))
+                        ORDER BY priority, created_at""",
+                    (root, *statuses, str(marker), float(done_since))).fetchall() if statuses else []
+                deps = self._deps_of([r["id"] for r in rows])
+        if rows is not None:
+            return [self._task_from_row(r, deps[r["id"]]) for r in rows]
+        return [t for t in self.list_tasks(root, include_archived=False, limit=lim)
+                if t.get("status") not in ("done", "cancelled", "archived") or marker in str(t.get("result") or "")
+                or (t.get("status") == "done" and float(t.get("updated_at") or 0) >= done_since)]
+
+    def mirror_tasks(self, brain_root: str, limit: int = 5000) -> list[dict]:
+        """The jobs the JSON mirror of a board holds, by priority then age, at most `limit`: every job while the board
+        has no more than that, as `list_tasks(brain_root, True, limit)` gives them.
+
+        2026-12-14: past `limit` that list is the OLDEST jobs of the board, so a brain with a long history mirrored
+        thousands of archived jobs and none of the work in hand. A board that large now mirrors the jobs not archived
+        first and fills what is left with the most recently archived ones."""
+        root, lim = str(brain_root), max(1, min(5000, int(limit)))
+        with self._lock:
+            total = int(self._db.execute(
+                "SELECT COALESCE(SUM(n), 0) FROM board_counts WHERE brain_root=?", (root,)).fetchone()[0] or 0)
+        if total <= lim:
+            return self.list_tasks(root, include_archived=True, limit=lim)
+        tasks = self.list_tasks(root, include_archived=False, limit=lim)
+        if len(tasks) < lim:
+            with self._lock:
+                rows = self._db.execute(
+                    """SELECT * FROM tasks INDEXED BY idx_tasks_board_updated
+                       WHERE brain_root=? AND status='archived' AND lane<>'team' ORDER BY updated_at DESC LIMIT ?""",
+                    (root, lim - len(tasks))).fetchall()
+                deps = self._deps_of([r["id"] for r in rows])
+            tasks += [self._task_from_row(r, deps[r["id"]]) for r in rows]
+            tasks.sort(key=lambda t: (t["priority"], t["created_at"]))
+        return tasks
+
     def board_lists(self, brain_root: str, history_limit: int = 20, cap: int = 500) -> dict:
         """What the Work page shows, in a handful of queries (0.411.0).
 
@@ -667,6 +728,30 @@ class TaskStore:
             value = dict(row)
             value["metadata"] = _loads(value.pop("metadata_json", "{}"), {})
             out.append(value)
+        return out
+
+    def event_lines_bulk(self, task_ids: list[str], limit: int = 20) -> dict[str, list[tuple]]:
+        """{task_id: [(created_at, message, event_type), ...]}: the newest `limit` events of each job, oldest first,
+        as `list_events_bulk` orders them, without the rest of the row. 2026-12-14: the JSON mirror prints one line
+        per event from these three fields, and parsing the metadata of every event of 5,000 jobs was a third of the
+        time of each write."""
+        out: dict[str, list[tuple]] = {tid: [] for tid in task_ids}
+        if not task_ids:
+            return out
+        lim = max(1, min(500, int(limit)))
+        with self._lock:
+            for i in range(0, len(task_ids), 500):
+                lo = task_ids[i:i + 500]
+                for row in self._db.execute(
+                    f"""SELECT task_id, created_at, message, event_type FROM (
+                            SELECT task_id, created_at, message, event_type, id,
+                                   ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY id DESC) AS _rn
+                            FROM task_events WHERE task_id IN ({",".join("?" * len(lo))})
+                        ) WHERE _rn <= ?
+                        ORDER BY task_id, id ASC""",
+                    (*lo, lim),
+                ).fetchall():
+                    out.setdefault(row[0], []).append((row[1], row[2], row[3]))
         return out
 
     def list_events_bulk(self, task_ids: list[str], limit: int = 20) -> dict[str, list[dict]]:
@@ -2331,12 +2416,62 @@ class TaskStore:
 
     def team_history(self, team_id: str, limit: int = 50) -> list[dict]:
         with self._lock:
-            rows = self._db.execute(
-                """SELECT * FROM tasks WHERE lane='team' AND team_id=? AND status IN ('done','cancelled')
-                   ORDER BY updated_at DESC LIMIT ?""",
-                (str(team_id), max(1, min(500, int(limit)))),
-            ).fetchall()
+            rows = self._team_history_rows(str(team_id), max(1, min(500, int(limit))))
         return [self._task_from_row(r) for r in rows]
+
+    def _team_history_rows(self, team_id: str, limit: int, since: Optional[float] = None) -> list:
+        """A team's newest finished jobs, newest first, at most `limit`; with `since`, only the ones finished from that
+        time on. 2026-12-14: read straight off `idx_tasks_team_done`, newest first; without that index the query read
+        and sorted every job the team ever finished. The caller holds the lock."""
+        when, args = (" AND updated_at >= ?", (float(since),)) if since is not None else ("", ())
+        return self._db.execute(
+            f"""SELECT * FROM tasks INDEXED BY idx_tasks_team_done
+                WHERE lane='team' AND team_id=? AND status IN ('done','cancelled'){when}
+                ORDER BY updated_at DESC LIMIT ?""", (team_id, *args, limit)).fetchall()
+
+    def team_live_rows(self, team_ids: list, done_since: float, per_team: int) -> dict:
+        """{team_id: {"queue": <as team_queue>, "history": [job, ...]}} for the teams among `team_ids` that have a job
+        still open or one finished since `done_since`; a team with neither is left out. "history" is the team's
+        newest `per_team` finished jobs, cut to the ones finished since `done_since`, as `team_history` gives them.
+
+        2026-12-14: for a count of the work in hand across many teams (the badges on the assistants' cards), which
+        drops older finished jobs anyway. Reading every team's queue and history one team at a time grew with the
+        number of teams, most of which have nothing going on."""
+        ids = list(dict.fromkeys(str(t) for t in team_ids if t))
+        out: dict[str, dict] = {}
+        lim = max(1, min(500, int(per_team)))
+        bucket = {"team_running": "running", "team_queued": "waiting", "team_blocked": "blocked"}
+
+        def entry(team_id: str) -> dict:
+            return out.setdefault(team_id, {"queue": {"team_id": team_id, "version": 0, "running": [], "waiting": [],
+                                                      "blocked": []}, "history": []})
+        with self._lock:
+            for i in range(0, len(ids), 300):
+                part = ids[i:i + 300]
+                marks = ",".join("?" * len(part))
+                for row in self._db.execute(
+                    f"""SELECT * FROM tasks INDEXED BY idx_tasks_team_queue WHERE lane='team' AND team_id IN ({marks})
+                          AND status IN ('team_queued','team_running','team_blocked')
+                        ORDER BY {_TEAM_ORDER}""", part).fetchall():
+                    task = dict(row)
+                    task["metadata"] = _loads(task.pop("metadata_json", "{}"), {})
+                    task["artifacts"] = _loads(task.pop("artifacts_json", "[]"), [])
+                    entry(str(row["team_id"]))["queue"][bucket[str(row["status"])]].append(task)
+                fresh = [r[0] for r in self._db.execute(
+                    f"""SELECT DISTINCT team_id FROM tasks INDEXED BY idx_tasks_team_done
+                        WHERE lane='team' AND team_id IN ({marks}) AND status IN ('done','cancelled')
+                          AND updated_at >= ?""", (*part, float(done_since))).fetchall()]
+                for team_id in fresh:
+                    entry(str(team_id))["history"] = [
+                        self._task_from_row(r) for r in self._team_history_rows(str(team_id), lim, done_since)]
+            found = list(out)
+            for i in range(0, len(found), 300):
+                part = found[i:i + 300]
+                for row in self._db.execute(
+                    f"SELECT team_id, version FROM team_queues WHERE team_id IN ({','.join('?' * len(part))})",
+                    part).fetchall():
+                    out[str(row["team_id"])]["queue"]["version"] = int(row["version"])
+        return out
 
     def team_open_brief(self, team_id: str, limit: int = 8) -> list[dict]:
         """Việc đang mở của một nhóm cho khối lịch sử dài (T4, 0.170.0): chỉ các cột cần, một truy vấn theo chỉ mục

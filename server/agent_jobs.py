@@ -73,7 +73,9 @@ STALE_RUN = 6 * 3600
 
 
 def _excerpt(text: Any, n: int = RESULT_CHARS) -> str:
-    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    # 2026-12-14: split and join squeeze whitespace exactly as the pattern `\s+` did (the same set of characters),
+    # about twenty times faster. On a page of jobs the pattern was a sixth of the time.
+    t = " ".join(str(text or "").split())
     return t if len(t) <= n else t[: n - 1].rstrip() + "…"
 
 
@@ -173,32 +175,65 @@ def _blocked_on(agent_key: str, task: dict, steps: list) -> bool:
     return not owner or owner == agent_key
 
 
-def _team_rows(team_id: str, teams, tasks, window: int, memo: Optional[dict]) -> tuple:
-    """(queue, jobs to show, whether more finished jobs exist, {job id: steps}) of one team.
+def _team_rows(team_ids: list, teams, tasks, window: int, memo: Optional[dict]) -> dict:
+    """{team_id: (queue, jobs to show, whether more finished jobs exist, {job id: steps})} of the given teams.
 
     `memo` (2026-12-14) is shared by one request that asks about several assistants: each team is read once instead
-    of once per member, and the steps of its jobs in one query instead of one store open per job. Counting the jobs of
-    12 assistants in 300 teams took 6 s; a team has the same queue whichever member asks."""
-    key = (team_id, window)
-    if memo is not None and key in memo:
-        return memo[key]
-    q = tasks.team_queue(team_id)
-    hist, more = [], False
-    if window > 0:
-        hist = list(tasks.team_history(team_id, window + 1))
-        if len(hist) > window or len(hist) >= 500:
-            hist, more = hist[:window], True
-    rows = list(q.get("running") or []) + list(q.get("waiting") or []) + list(q.get("blocked") or []) + hist
+    of once per member. Counting the jobs of 12 assistants in 300 teams took 6 s; a team has the same queue whichever
+    member asks. The steps of every job of every team asked for come in ONE read of the team store: one read per
+    team opened that store a hundred times for an assistant in a hundred teams."""
+    out, fresh = {}, []
+    for team_id in team_ids:
+        key = (team_id, window)
+        if memo is not None and key in memo:
+            out[team_id] = memo[key]
+            continue
+        q = tasks.team_queue(team_id)
+        hist, more = [], False
+        if window > 0:
+            hist = list(tasks.team_history(team_id, window + 1))
+            if len(hist) > window or len(hist) >= 500:
+                hist, more = hist[:window], True
+        rows = list(q.get("running") or []) + list(q.get("waiting") or []) + list(q.get("blocked") or []) + hist
+        fresh.append((team_id, q, rows, more))
+    ids = [t["id"] for _tid, _q, rows, _more in fresh for t in rows]
     many = getattr(teams, "steps_of", None)
-    steps = many([t["id"] for t in rows]) if callable(many) else {t["id"]: teams.steps(t["id"]) for t in rows}
-    got = (q, rows, more, steps)
-    if memo is not None:
-        memo[key] = got
-    return got
+    steps = (many(ids) if callable(many) else {i: teams.steps(i) for i in ids}) if ids else {}
+    for team_id, q, rows, more in fresh:
+        got = (q, rows, more, {t["id"]: steps.get(t["id"]) or [] for t in rows})
+        out[team_id] = got
+        if memo is not None:
+            memo[(team_id, window)] = got
+    return out
+
+
+def team_live(agents: dict, root: str, teams, tasks, since: float) -> Optional[dict]:
+    """What `_team_jobs` needs to count the work in hand of every assistant of a brain, read in a few queries:
+    {"teams": {agent_key: its teams}, "rows": {team_id: (queue, jobs, steps of those jobs)}}. "rows" holds only the
+    teams with a job still open or one finished since `since`: the others add nothing to a count that drops older
+    finished jobs (collect with history=False and done_since). None when the stores cannot answer in bulk.
+
+    2026-12-14: counting the jobs of every assistant read each team's queue, history and steps one team at a time,
+    so the badges on the assistants' cards slowed down with every team made, busy or not."""
+    read = getattr(tasks, "team_live_rows", None)
+    if teams is None or not callable(read):
+        return None
+    keys = list(dict.fromkeys(k for k in agents.values() if k))
+    many_teams = getattr(teams, "teams_of_agents", None)
+    listed = many_teams(keys) if callable(many_teams) else {key: teams.teams_of_agent(key) for key in keys}
+    mine = {key: [t for t in listed.get(key) or [] if t.get("brain_id") == root] for key in keys}
+    got = read([t["team_id"] for ts in mine.values() for t in ts], since, FRESH_WINDOW)
+    rows = {tid: (g["queue"], list(g["queue"].get("running") or []) + list(g["queue"].get("waiting") or [])
+                  + list(g["queue"].get("blocked") or []) + list(g["history"])) for tid, g in got.items()}
+    ids = [t["id"] for _q, jobs in rows.values() for t in jobs]
+    many = getattr(teams, "steps_of", None)
+    steps = many(ids) if callable(many) else {i: teams.steps(i) for i in ids}
+    return {"teams": mine, "rows": {tid: (q, jobs, {t["id"]: steps.get(t["id"]) or [] for t in jobs})
+                                    for tid, (q, jobs) in rows.items()}}
 
 
 def _team_jobs(agent_key: str, root: str, teams, tasks, window: int = TEAM_HISTORY, flags: Optional[dict] = None,
-               memo: Optional[dict] = None) -> list:
+               memo: Optional[dict] = None, ahead: Optional[dict] = None) -> list:
     out = []
     if teams is None:
         return out
@@ -211,10 +246,16 @@ def _team_jobs(agent_key: str, root: str, teams, tasks, window: int = TEAM_HISTO
     if busy:
         bt = teams.get(busy.get("team_id")) or {}
         busy_name = bt.get("name") or ""
-    for team in teams.teams_of_agent(agent_key):
-        if team.get("brain_id") != root:
-            continue
-        q, rows, more, steps_by = _team_rows(team["team_id"], teams, tasks, window, memo)
+    known = ahead["teams"].get(agent_key) if ahead is not None else None
+    mine = [t for t in (known if known is not None else teams.teams_of_agent(agent_key)) if t.get("brain_id") == root]
+    read = {} if ahead is not None else _team_rows([t["team_id"] for t in mine], teams, tasks, window, memo)
+    for team in mine:
+        if ahead is not None:
+            if team["team_id"] not in ahead["rows"]:
+                continue        # nothing open, nothing just finished: no job of this team is counted
+            (q, rows, steps_by), more = ahead["rows"][team["team_id"]], False
+        else:
+            q, rows, more, steps_by = read[team["team_id"]]
         waiting_pos = {t["id"]: i + 1 for i, t in enumerate(q.get("waiting") or [])}
         if more and flags is not None:
             flags["done_more"] = True
@@ -789,7 +830,8 @@ def collect(agent_key: str, slug: str, root: str, *, brain_keys: Any = None, tea
             goals=None, principal=None, now: Optional[float] = None, source: str = "all", bucket: str = "",
             cursor: Any = None, limit: int = PAGE, history: bool = True, kanban_rows: Optional[list] = None,
             resolve: bool = True, done_since: float = 0, marks: Optional[dict] = None, runs=None,
-            steps_of=None, schedules: Any = None, team_memo: Optional[dict] = None) -> dict:
+            steps_of=None, schedules: Any = None, team_memo: Optional[dict] = None,
+            team_live: Optional[dict] = None) -> dict:
     """Một trang việc của một trợ lý.
 
     Trả {"jobs": trang, "counts": {ngăn: số} theo nguồn đang lọc, "source_counts": {nguồn: số}, "total", "next": cursor
@@ -797,7 +839,10 @@ def collect(agent_key: str, slug: str, root: str, *, brain_keys: Any = None, tea
     được ghi trong `errors` để giao diện nói rõ thiếu phần nào thay vì im lặng.
 
     `history=False`: bỏ việc đã xong (đếm nhẹ cho huy hiệu trên thẻ trợ lý). Thêm `done_since` thì giữ lại việc xong từ
-    mốc đó (chỉ đọc vài việc xong mới nhất mỗi nguồn), cho chấm xanh "vừa xong"."""
+    mốc đó (chỉ đọc vài việc xong mới nhất mỗi nguồn), cho chấm xanh "vừa xong".
+
+    `team_live`: the team jobs read ahead for every assistant (`team_live`); used only for the count it was read for,
+    `history=False` with `done_since`."""
     src = source if source in SOURCES else "all"
     want = bucket if bucket in BUCKETS else ""
     offset = _cursor(cursor)
@@ -808,8 +853,10 @@ def collect(agent_key: str, slug: str, root: str, *, brain_keys: Any = None, tea
     fresh = FRESH_WINDOW if (done_since and not history) else 0
     flags: dict = {}
     jobs, errors = [], []
+    live_teams = team_live if (fresh and not history) else None
     for name, fn in (("team", lambda: _team_jobs(agent_key, root, teams, tasks, max(window, TEAM_HISTORY if history
-                                                                                     else fresh), flags, team_memo)),
+                                                                                     else fresh), flags, team_memo,
+                                                 live_teams)),
                      ("chat", lambda: _kanban_jobs(agent_key, slug, root, brain_keys, tasks, sessions, goals,
                                                    history or bool(fresh), kanban_rows)),
                      ("auto", lambda: _auto_jobs(agent_key, goals, principal, max(window, GOAL_LIMIT if history
@@ -915,10 +962,14 @@ def active_counts(agents: dict, root: str, *, brain_keys: Any = None, teams=None
     `live_sessions` (2026-12-02): ids of chat sessions with a turn running now. An assistant answering in its private
     chat gets `chatting` (the number of such turns), so its card shows it at work although no job was queued."""
     since = (now if now is not None else time.time()) - DONE_FRESH
-    rows = tasks.list_tasks(root, include_archived=False, limit=KANBAN_LIMIT) if tasks is not None else []
-    live = [t for t in rows if t.get("status") not in ("done", "cancelled", "archived")
-            or "[[NEEDS_INPUT]]" in str(t.get("result") or "")
-            or (t.get("status") == "done" and float(t.get("updated_at") or 0) >= since)]
+    if callable(getattr(tasks, "live_tasks", None)):
+        # 2026-12-14: the store keeps only the jobs the filter below keeps, instead of building the whole board.
+        live = tasks.live_tasks(root, since, "[[NEEDS_INPUT]]", KANBAN_LIMIT)
+    else:
+        rows = tasks.list_tasks(root, include_archived=False, limit=KANBAN_LIMIT) if tasks is not None else []
+        live = [t for t in rows if t.get("status") not in ("done", "cancelled", "archived")
+                or "[[NEEDS_INPUT]]" in str(t.get("result") or "")
+                or (t.get("status") == "done" and float(t.get("updated_at") or 0) >= since)]
     out = {}
     chatting = _live_chats(agents, live_sessions, brain_keys, sessions, goals)
     if callable(schedules):
@@ -927,11 +978,15 @@ def active_counts(agents: dict, root: str, *, brain_keys: Any = None, teams=None
         except Exception:  # noqa: BLE001
             schedules = None
     team_memo: dict = {}    # a team's queue and steps are read once for all of its members (_team_rows)
+    try:
+        ahead = team_live(agents, root, teams, tasks, since)    # every busy team in a few queries
+    except Exception:  # noqa: BLE001 - the per-team reads below still answer, and report their own errors
+        ahead = None
     for slug, key in agents.items():
         got = collect(key or "", slug, root, brain_keys=brain_keys, teams=teams if key else None, tasks=tasks,
                       sessions=sessions, goals=goals if key else None, principal=principal, history=False,
                       kanban_rows=live, limit=1, resolve=False, done_since=since, marks=marks, runs=runs,
-                      schedules=schedules, team_memo=team_memo)
+                      schedules=schedules, team_memo=team_memo, team_live=ahead)
         c, failed = got["counts"], int(got.get("failed_recent") or 0)
         if c["running"] or c["needs_you"] or c["waiting"] or c["done"]:
             out[slug] = {"running": c["running"], "needs_you": c["needs_you"], "waiting": c["waiting"],

@@ -660,6 +660,8 @@ AGY_THREAD_COLUMN = "gemini_session_id"
 
 # Pattern of the combining marks dropped when folding text for a search (SessionStore.fold_text), built on first use.
 _MARKS: Optional["re.Pattern"] = None
+# The combining marks of written Vietnamese: grave, acute, tilde, hook above, dot below, circumflex, breve, horn.
+_VI_MARKS = ("\u0300", "\u0301", "\u0303", "\u0309", "\u0323", "\u0302", "\u0306", "\u031b")
 
 class SessionStore:
     """Kho hội thoại SQLite thread-safe (1 connection + app-lock, WAL)."""
@@ -808,6 +810,11 @@ class SessionStore:
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_messages_team_decision "
                 f"ON messages(session_id, id) WHERE meta_json LIKE '{TEAM_DECISION_LIKE}'")
+            # 2026-12-14: the messages of one team job (the job's detail, the chat filtered to a job) by a seek.
+            # Without it they were found by reading the whole team chat. Partial: only messages tied to a job.
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_messages_team_task "
+                "ON messages(session_id, task_id, id) WHERE task_id IS NOT NULL")
             # Hướng dẫn riêng của project, ghép vào system prompt mỗi lượt chat trong đó.
             cols_p = {r[1] for r in self._conn.execute(
                 "PRAGMA table_info(projects)").fetchall()}
@@ -1113,14 +1120,24 @@ class SessionStore:
         # category of every character. A search of a long team chat folds every message it walks. The pattern holds
         # the marks of the Basic Multilingual Plane only (one fast lookup table); a text with characters past it (an
         # emoji, a rare script) goes through the character loop as before, so the result is the same for any text.
+        s = unicodedata.normalize("NFD", s)
+        # 2026-12-14: Vietnamese first. Its eight marks (five tones, circumflex, breve, horn) and its đ go by plain
+        # replaces, which run about ten times faster than the pattern; a text that is plain ASCII after that has no
+        # mark left of any kind and is done. Any other text goes on through the pattern, which drops every mark.
+        for mark in _VI_MARKS:
+            if mark in s:
+                s = s.replace(mark, "")
+        s = s.replace("đ", "d").replace("Đ", "D")
+        if s.isascii():
+            return s.casefold()
         global _MARKS
         if _MARKS is None:
             _MARKS = re.compile("[" + "".join(
                 chr(i) for i in range(0x10000) if unicodedata.category(chr(i)) == "Mn") + "]+")
-        s = _MARKS.sub("", unicodedata.normalize("NFD", s))
+        s = _MARKS.sub("", s)
         if len(s.encode("utf-16-le", "surrogatepass")) != 2 * len(s):
             s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
-        return s.replace("đ", "d").replace("Đ", "D").casefold()
+        return s.casefold()
 
     def team_search(self, session_id: str, query: str, limit: int = 50, scan_max: int = 20000,
                     batch: int = 2000) -> List[Dict[str, Any]]:
