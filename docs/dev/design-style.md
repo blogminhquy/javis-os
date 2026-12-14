@@ -175,6 +175,16 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Bàn với cộng sự ngay cạnh việc đang làm** (30/11, trang Hội thoại: chuyển sang chat với cộng sự
   ngay trong trang). Cột phải có hai tab ở chỗ tiêu đề cũ (Thông tin, Bàn với Agent) và một nút mở nhanh ở đầu cuộc chat; tab
   chat rộng hơn tab thông tin. Thứ Agent đề xuất (tin gửi khách, bài học) là thẻ có nút, người bấm vẫn là chủ.
+- **Danh sách tài khoản dùng MỘT khuôn dòng cho mọi số lượng** (14/12, trang Kết nối: một dịch vụ nối vài chục
+  tài khoản thì đám chip tràn cả màn hình). 3, 12 hay 42 tài khoản đều là cùng một kiểu dòng: chấm trạng thái, tên,
+  quyền, nút "...". Không đổi bố cục theo ngưỡng số lượng. Thẻ hiện 5 dòng đầu và một nút "Xem tất cả"; dòng cần
+  xử lý luôn lên đầu và không bao giờ bị gập. Không chia nhóm tài khoản, không ô tìm riêng trong thẻ, không phân
+  trang, không popup quản lý riêng: ô tìm của trang lo việc tìm. Mẫu ở `console.js`, `accPlan` và `accRow`.
+- **Ô tích hiện sẵn từ hai mục trở lên** (14/12, cùng trang). Không có nút bật chế độ "chọn nhiều": một mục thì
+  không có ô tích, từ hai mục thì mỗi dòng có ô tích ngay. Tích xong mới hiện thanh thao tác chung (đổi quyền,
+  tạm dừng, xoá) ở chân thẻ; trên điện thoại thanh này chia hai dòng, nút có chữ.
+- **Trên điện thoại, thông tin phụ của một dòng nằm dưới tên** (14/12), không chen thêm cột. Dòng danh sách chỉ
+  còn ô tích, chấm, tên và nút "..."; quyền và trạng thái là dòng chữ nhỏ bên dưới.
 - **Đặt chỗ theo việc:** thứ bấm nhiều ở trên, thứ nguy hiểm ở cuối. Khung viết bài, khung bình luận ghim ở chỗ dễ với.
 
 ## 6. Nút, icon, điều khiển
@@ -193,6 +203,12 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   - kéo để đổi chỗ;
   - không có mũi tên lên xuống;
   - không có nút mắt ẩn hiện.
+- **Quyền ghi rõ trên từng dòng, bằng chữ có màu cảnh báo, không đóng khung** (14/12, trang Kết nối). Mỗi tài khoản
+  hiện mức quyền của nó là chữ kèm icon khiên, không phải một viên có viền. Màu theo mức rủi ro: Toàn quyền đỏ,
+  Ghi nháp cam, Chỉ đọc xanh dương. Không giấu quyền vào menu, kể cả trên điện thoại.
+- **Việc cần sửa của một dòng là link chữ, không phải nút có khung** (14/12). "Kết nối lại" hay "Đăng nhập" đứng
+  ngay cạnh lý do ("Hết phiên đăng nhập"), chữ gạch chân màu cảnh báo. Nút có viền đỏ lặp lại ở nhiều dòng làm
+  danh sách nặng và thô.
 - **Danh sách chọn nhiều mục, chống bấm nhầm (21/11, bảng chọn repo):** thao tác phải khó chọn nhầm.
   Mục đã chọn là một dòng KHÔNG bấm được, chỉ nút X ở cuối dòng mới bỏ; mục chưa chọn có dấu cộng, chạm một lần
   là thêm. Không dùng kiểu "chạm cả dòng để bật tắt dấu tích": dấu tích trông như chọn một, và một lần chạm lạc là mất
@@ -405,6 +421,7 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 | Trạng thái cộng sự ở trang Cộng sự | chấm 4 màu (thêm cam đang chờ) chỉ ở dải ảnh thu gọn, chữ khi rê (16/10) | **vòng 3 màu quanh ảnh ở mọi chế độ, chỉ báo khung chat đang chạy, cộng sự đang trả lời lên đầu danh sách** (02/12, 03/12) |
 | Thanh công cụ trình sửa file | hai hàng, 28 nút, nút Lưu; điện thoại rớt thành sáu hàng | **một hàng và nút ⋯, định dạng bằng dropdown, dòng trạng thái thay nút Lưu, điện thoại có thanh định dạng trên bàn phím và nút OK** (30/11) |
 | Việc team chờ bạn trong khung chat | thẻ dài ở đầu khung chat | **viên thuốc một dòng trên khung nhập** như việc nền ở chat chính, tự ẩn khi bạn đã nhắn sau lúc việc dừng (17/11) |
+| Tài khoản đã nối ở trang Kết nối | mỗi tài khoản một chip kèm nhãn quyền, xếp tràn theo hàng | **danh sách dòng một khuôn, 5 dòng đầu rồi "Xem tất cả", ô tích từ hai tài khoản, quyền là chữ màu cảnh báo** (14/12) |
 
 ## 12. Luật thiết kế theo ngày
 
@@ -472,3 +489,9 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
   - đậm, nghiêng trên điện thoại gộp vào dropdown T; nút Xong thành nút OK;
   - Chia sẻ để ngoài;
   - bôi đen chữ thì hiện thanh định dạng nhỏ sát chỗ bôi (đậm, nghiêng, H1, H2, trích dẫn, hai kiểu danh sách).
+- **14/12 (trang Kết nối):**
+  - danh sách tài khoản một khuôn cho mọi số lượng, hiện 5 dòng đầu;
+  - ô tích luôn có từ hai tài khoản, không có nút bật chọn nhiều;
+  - không chia nhóm tài khoản;
+  - nút sửa lỗi và nhãn quyền trên điện thoại phải nhẹ, không đóng khung;
+  - quyền phải thấy rõ trên từng dòng, màu chữ theo đúng mức cảnh báo.

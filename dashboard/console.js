@@ -5669,10 +5669,123 @@
     }
     return Icons.has(src) ? ic(src) : esc(src);
   }
-  function connChip(c) {
-    return '<button class="conn-chip' + (c.enabled ? "" : " off") + '" data-conn="' + c.id + '">'
-      + '<span class="cdot' + (c.enabled ? " on" : "") + '">●</span> ' + esc(c.label || c.name || "?")
-      + (c.is_default ? ' <span class="cstar">' + ic("star", { cls: "ic-fill" }) + '</span>' : "") + " " + permChip(c.perm) + '</button>';
+  // ── Connected accounts as rows (2026-12-14). One row template for every service and every count, so one account
+  //    and forty read the same and the list is built once. Accounts that need a fix sort first and paused ones last;
+  //    past ACC_LIMIT rows a card folds and opens in place. The view state lives here because the list is redrawn
+  //    after each health check, each search keystroke and each tick. ──
+  const ACC_LIMIT = 5;
+  const _accView = { open: {}, picked: {}, health: {}, loaded: false, q: "" };
+
+  function accFold(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u0110\u0111]/g, "d").toLowerCase();
+  }
+  // What /connect/health says about one account. `fix`: one tap repairs it (the sign-in expired, or is about to).
+  // `bad`: counted as needing attention and sorted first. A first start (kind "starting", often an npx download) is
+  // not an error yet: amber dot, never `bad`.
+  function accState(c, rec, loaded) {
+    // A link connection the owner added and that answers 401 gets Sign in, also while it is off: chat leaves it off
+    // until the first sign-in (javis_add_mcp), and an expired chat link must not strand it there.
+    const own = (c.connector_id || "custom") === "custom" && !!c.url && !!rec && !rec.ok && rec.kind === "auth";
+    const fix = !!rec && (!!c.enabled || own) && ((!rec.ok && rec.kind === "auth") || !!rec.expires_soon);
+    let dot = "herr";
+    if (!c.enabled) dot = "off";
+    else if (!loaded) dot = "on";
+    else if (!rec) dot = "hunk";
+    else if (rec.ok) dot = "hok";
+    else if (rec.kind === "starting") dot = "hunk";
+    return { dot: dot, fix: fix, own: own, soon: fix && !!rec.ok, bad: fix || dot === "herr" };
+  }
+  // The full status sentence: the row's tooltip, and the first line of the account menu (a phone has no tooltip).
+  function accTitle(c, rec, loaded) {
+    if (!c.enabled) return window.t("cs.cn_h_off");
+    if (!loaded) return "";
+    if (!rec) return window.t("cs.cn_h_unchecked");
+    let when = rec.checked_at ? " · " + window.t("cs.cn_h_checked") + " " + _lucNao(rec.checked_at) : "";
+    if (rec.expiry_note) when += " · " + rec.expiry_note;   // a sign-in Javis cannot renew (#1926, oauth_expiry.py)
+    if (rec.ok) return window.t("cs.cn_h_ok", { so: rec.tools || 0 }) + when;
+    if (rec.kind === "starting") return (rec.message || window.t("cs.cn_h_unchecked")) + when;
+    return (rec.message || window.t("app.err_cap")) + when;
+  }
+  function accSort(list, health, loaded) {
+    const rank = (x) => x.st.bad ? 0 : !x.c.enabled ? 3 : x.c.is_default ? 1 : 2;
+    const name = (x) => String(x.c.label || x.c.name || "");
+    return list.map(c => ({ c: c, rec: health[c.id], st: accState(c, health[c.id], loaded) }))
+      .sort((a, b) => (rank(a) - rank(b))
+        || name(a).localeCompare(name(b), undefined, { numeric: true, sensitivity: "base" })
+        || String(a.c.id).localeCompare(String(b.c.id)));
+  }
+  // Which accounts of one service to draw. A query that matches the service itself leaves the card as it is; any
+  // other query lists every matching account and folds nothing. null: the card has nothing to show for this query.
+  function accPlan(con, list, view) {
+    const all = accSort(list, view.health || {}, !!view.loaded);
+    const q = accFold(view.q).trim();
+    let pool = all, find = false;
+    if (q && !accFold((con.name || con.id) + " " + (con.description || "")).includes(q)) {
+      pool = all.filter(x => accFold(x.c.label || x.c.name).includes(q));
+      find = true;
+      if (!pool.length) return null;
+    }
+    // Accounts that need a fix are never folded away, however many there are.
+    const limit = Math.max(ACC_LIMIT, pool.filter(x => x.st.bad).length);
+    const fold = !find && pool.length > limit;
+    const open = fold && !!(view.open || {})[con.id];
+    return { all: all, pool: pool, rows: fold && !open ? pool.slice(0, limit) : pool, fold: fold, open: open };
+  }
+  function accRow(x, solo, picked, loaded) {
+    const c = x.c, st = x.st, name = c.label || c.name || "?";
+    // The permission is written on every row in its warning colour, as text with a shield and no box. It is drawn
+    // twice: the right-hand column on a wide screen, the line under the name on a phone (CSS shows one of them).
+    const level = PERM_META[c.perm] ? c.perm : "full";
+    const perm = '<span class="acc-perm ' + level + '">' + ic("shield") + esc(window.t(PERM_META[level].key)) + '</span>';
+    let state = "";
+    if (st.fix) {
+      state = '<span class="acc-st err"><span class="acc-wide">' + esc(window.t(st.soon ? "cs.cn_st_expiring" : "cs.cn_st_expired"))
+        + '<span class="acc-sep">·</span></span><button type="button" class="acc-fix" data-fix="' + esc(c.id) + '">'
+        + esc(window.t(st.own ? "cs.cn_sign_in" : "cs.cn_reconnect")) + '</button></span>';
+    } else if (st.dot === "herr") {
+      state = '<span class="acc-st err">' + esc(window.t("cs.cn_st_failed")) + '</span>';
+    } else if (!c.enabled) {
+      state = '<span class="acc-st">' + esc(window.t("cs.cn_h_off")) + '</span>';
+    }
+    // The tick box is there as soon as a service has two accounts. With one account the cell stays empty, so every
+    // row of the page keeps the same left edge.
+    return '<div class="acc-row' + (c.enabled ? "" : " off") + (picked ? " sel" : "") + '" data-acc="' + esc(c.id)
+      + '" title="' + esc(accTitle(c, x.rec, loaded)) + '">'
+      + (solo ? '<span class="acc-ck"></span>'
+        : '<label class="acc-ck"><input type="checkbox" data-ck="' + esc(c.id) + '"' + (picked ? " checked" : "")
+          + ' aria-label="' + esc(window.t("cs.cn_pick", { ten: name })) + '"></label>')
+      + '<span class="cdot acc-dot ' + st.dot + '"></span>'
+      + '<div class="acc-main"><div class="acc-name"><span>' + esc(name) + '</span>'
+      + (c.is_default && !solo ? '<span class="acc-star" title="' + esc(window.t("common.default")) + '">'
+          + ic("star", { cls: "ic-fill" }) + '<span class="acc-wide">' + esc(window.t("common.default")) + '</span></span>' : "")
+      + '</div><div class="acc-sub' + (state ? "" : " lone") + '">' + perm + state + '</div></div>'
+      + '<div class="acc-perm-col">' + perm + '</div>'
+      + '<button type="button" class="acc-more" data-conn="' + esc(c.id) + '" aria-haspopup="dialog" aria-label="'
+      + esc(window.t("cs.cn_acc_menu", { ten: name })) + '">' + ic("ellipsis") + '</button></div>';
+  }
+  function accSummary(all) {
+    const bad = all.filter(x => x.st.bad).length;
+    const off = all.filter(x => !x.c.enabled && !x.st.bad).length;
+    return '<span>' + esc(window.t("cs.cn_acc_count", { count: all.length })) + '</span>'
+      + (bad ? '<span class="acc-sum-i bad">' + esc(window.t("cs.cn_sum_fix", { so: bad })) + '</span>' : "")
+      + (off ? '<span class="acc-sum-i">' + esc(window.t("cs.cn_sum_off", { so: off })) + '</span>' : "");
+  }
+  // The bar that appears once a row is ticked. Its three actions are the ones the account menu has, for many at once.
+  function accBulkBar(plan, picked) {
+    const mine = plan.all.filter(x => picked[x.c.id]);
+    if (!mine.length) return "";
+    const rest = plan.pool.some(x => !picked[x.c.id]);
+    const anyOn = mine.some(x => x.c.enabled);
+    return '<div class="acc-bulk"><button type="button" class="acc-more" data-bulk="clear" aria-label="'
+      + esc(window.t("cs.cn_bulk_clear")) + '">' + X_ICON + '</button>'
+      + '<span class="acc-bulk-n">' + esc(window.t("cs.cn_bulk_n", { so: mine.length })) + '</span>'
+      + (rest ? '<button type="button" class="acc-bulk-all" data-bulk="all">'
+          + esc(window.t("cs.cn_bulk_all", { so: plan.pool.length })) + '</button>' : "")
+      + '<span class="acc-bulk-sp"></span>'
+      + '<button type="button" class="mp-btn" data-bulk="perm">' + ic("shield") + '<span>' + esc(window.t("cs.cn_bulk_perm")) + '</span></button>'
+      + '<button type="button" class="mp-btn" data-bulk="pause">' + ic(anyOn ? "pause" : "play") + '<span>'
+      + esc(window.t(anyOn ? "cs.cn_menu_pause" : "cs.cn_menu_resume")) + '</span></button>'
+      + '<button type="button" class="mp-btn danger" data-bulk="del">' + ic("trash-2") + '<span>' + esc(window.t("common.delete")) + '</span></button></div>';
   }
 
   // ── Connection health: chip dots from /connect/health + Reconnect button. `checked_at` is Unix seconds. ──
@@ -5685,48 +5798,15 @@
   }
 
   let _healthTimer = null;
-  async function refreshConnHealth(el, conns, byId) {
+  // Fetches /connect/health into the row view, then lets the page redraw its account rows: dots, the accounts to fix
+  // (sorted first, with Reconnect on the row) and each card's count line all come from accState().
+  async function refreshConnHealth(el, redraw) {
     if (!document.body.contains(el)) { clearInterval(_healthTimer); _healthTimer = null; return; }
     let h = {};
     try { h = (await (await fetch("/connect/health")).json()).health || {}; } catch (e) { return; }
-    el.querySelectorAll(".conn-chip[data-conn]").forEach(chip => {
-      const dot = chip.querySelector(".cdot");
-      if (!dot) return;
-      if (chip.classList.contains("off")) { chip.title = window.t("cs.cn_h_off"); return; }
-      const rec = h[chip.dataset.conn];
-      dot.classList.remove("hok", "herr", "hunk");
-      if (!rec) { dot.classList.add("hunk"); chip.title = window.t("cs.cn_h_unchecked"); return; }
-      let when = rec.checked_at ? " · " + window.t("cs.cn_h_checked") + " " + _lucNao(rec.checked_at) : "";
-      if (rec.expiry_note) when += " · " + rec.expiry_note;   // a sign-in Javis cannot renew (#1926, oauth_expiry.py)
-      if (rec.ok) {
-        dot.classList.add("hok");
-        chip.title = window.t("cs.cn_h_ok", { so: rec.tools || 0 }) + when;
-      } else if (rec.kind === "starting") {
-        // Still in its first start (often an npx download): not an error yet, so amber, not red.
-        dot.classList.add("hunk");
-        chip.title = (rec.message || window.t("cs.cn_h_unchecked")) + when;
-      } else {
-        dot.classList.add("herr");
-        chip.title = (rec.message || window.t("app.err_cap")) + when;
-      }
-    });
-    // Connection chết vì HẾT PHIÊN ĐĂNG NHẬP → nút sửa ngay trên card, khỏi mò vào menu
-    el.querySelectorAll(".conn-fix").forEach(b => b.remove());
-    (conns || []).forEach(c => {
-      const rec = h[c.id];
-      // A link connection the owner added and that answers 401 gets Sign in, also while it is off: chat leaves it off
-      // until the first sign-in (javis_add_mcp), and an expired chat link must not strand it there.
-      const own = (c.connector_id || "custom") === "custom" && !!c.url && rec && !rec.ok && rec.kind === "auth";
-      if (!rec || !(c.enabled || own) || !((!rec.ok && rec.kind === "auth") || rec.expires_soon)) return;
-      const chip = el.querySelector('.conn-chip[data-conn="' + c.id + '"]');
-      if (!chip) return;
-      const fix = document.createElement("button");
-      fix.className = "conn-chip conn-fix";
-      fix.innerHTML = own ? ic("log-in") + " " + esc(window.t("cs.cn_sign_in")) + " " + esc(c.label || "")
-        : ic("repeat") + " " + esc(window.t("cs.cn_reconnect")) + " " + esc(c.label || "");
-      fix.onclick = () => own ? signInOwn(el, c) : reconnectAccount(el, c, byId[c.connector_id]);
-      chip.after(fix);
-    });
+    _accView.health = h;
+    _accView.loaded = true;
+    if (redraw) redraw();
   }
 
   // Sign in on a link connection the owner added (card button): browser sign-in when the server offers MCP OAuth, its
@@ -5836,20 +5916,34 @@
       window.addEventListener("focus", () => renderConnect(el), { once: true });
     };
   }
-  function connectorCard(con, conns) {
-    const chips = conns.map(connChip).join("")
-      + '<button class="conn-chip add" data-addacc="' + esc(con.id) + '">＋ ' + esc(window.t("cs.cn_add_account")) + '</button>';
-    // Catalog descriptions run up to ~320 chars: two clamped lines, the full text in (i) (0.214.0).
-    const dai = (con.description || "").length > 100;
-    return '<div class="prov-card conn-card">'
+  // One connected service: head (logo, name, count line, Add account), its account rows, and a foot that holds the
+  // bulk bar and the show-all toggle. "" when the search query matches neither the service nor any account.
+  function connectorCard(con, conns, view) {
+    view = view || {};
+    const plan = accPlan(con, conns, view);
+    if (!plan) return "";
+    const picked = view.picked || {};
+    const solo = plan.all.length < 2;
+    // The description (up to ~320 chars) and the guide link sit behind (i): the head keeps what is looked at and tapped.
+    const info = esc(con.description || "")
+      + (con.guide_url ? '<div class="acc-guide"><a href="' + esc(safeHref(con.guide_url))
+          + '" target="_blank" rel="noopener">' + esc(window.t("cs.cn_guide_github")) + ' ↗</a></div>' : "");
+    const bulk = solo ? "" : accBulkBar(plan, picked);
+    const more = plan.fold
+      ? '<button type="button" class="acc-all" data-acc-toggle="1" aria-expanded="' + plan.open + '">'
+        + (plan.open ? esc(window.t("app.show_less")) + ic("chevron-up")
+          : esc(window.t("cs.cn_show_all", { so: plan.pool.length })) + ic("chevron-down")) + '</button>'
+      : "";
+    return '<div class="prov-card conn-card acc-card" data-con="' + esc(con.id) + '">'
       + '<div class="prov-head"><span class="conn-ico">' + iconInner(con) + '</span>'
-      + '<div class="prov-info"><div class="prov-name">' + esc(con.name || con.id) + (dai ? infoBtn() : "") + '</div>'
-      + '<div class="prov-status j-clamp2">' + esc(con.description || "") + '</div>'
-      + (dai ? infoBody(esc(con.description)) : "")
-      + (con.guide_url ? '<a class="cat-doc" href="' + esc(safeHref(con.guide_url))
-          + '" target="_blank" rel="noopener">' + esc(window.t("cs.cn_guide_github")) + ' ↗</a>' : "")
-      + '</div></div>'
-      + '<div class="conn-accounts">' + chips + '</div>'
+      + '<div class="prov-info"><div class="prov-name">' + esc(con.name || con.id) + (info ? infoBtn() : "") + '</div>'
+      + '<div class="acc-sum">' + accSummary(plan.all) + '</div>'
+      + (info ? infoBody(info) : "") + '</div>'
+      + '<button type="button" class="mp-btn acc-add" data-addacc="' + esc(con.id) + '" aria-label="'
+      + esc(window.t("cs.cn_add_account")) + '">' + ic("plus") + '<span>' + esc(window.t("cs.cn_add_account")) + '</span></button></div>'
+      + '<div class="acc-rows">' + plan.rows.map(x => accRow(x, solo, !solo && !!picked[x.c.id], !!view.loaded)).join("") + '</div>'
+      // The foot sticks to the bottom of the screen only while it is needed: a long list is open, or rows are ticked.
+      + (bulk || more ? '<div class="acc-foot' + (bulk || plan.open ? " stick" : "") + '">' + bulk + more + '</div>' : "")
       + '</div>';
   }
 
@@ -6315,20 +6409,25 @@
     };
   }
 
+  // `c` is one account, or the list ticked on a card (the bulk bar): the same box, each account saved in turn.
   function openPermPicker(el, c, con) {
+    const list = Array.isArray(c) ? c : [c];
+    const who = list.length > 1 ? window.t("cs.cn_account_n", { so: list.length }) : (list[0].label || "");
     const DESC = { readonly: "cs.cn_pd_readonly", safe: "cs.cn_pd_safe", full: "cs.cn_pd_full" };
     const opts = ["readonly", "safe", "full"].map(p =>
       '<button class="conn-menu-btn" data-p="' + p + '">' + permChip(p) + ' <span class="mp-note">' + esc(window.t(DESC[p])) + '</span></button>').join("");
-    const m = connModal(mHead(esc(window.t("cs.cn_perm_head")) + " " + esc(c.label || "")) + '<div class="conn-menu">' + opts + '</div>'
+    const m = connModal(mHead(esc(window.t("cs.cn_perm_head")) + " " + esc(who)) + '<div class="conn-menu">' + opts + '</div>'
       + '<div class="mp-foot"><button class="mp-btn" data-act="close">' + esc(window.t("common.cancel")) + '</button></div>');
     m.querySelectorAll("[data-p]").forEach(b => b.onclick = async () => {
       const p = b.dataset.p;
-      if (p === "full") return openFullAck(el, c, con);
-      await postJson("/connect/update", { id: c.id, perm: p });
+      if (p === "full") return openFullAck(el, list, con);
+      for (const x of list) await postJson("/connect/update", { id: x.id, perm: p });
+      if (list.length > 1) list.forEach(x => delete _accView.picked[x.id]);
       closeConnModal(); renderConnect(el);
     });
   }
   function openFullAck(el, c, con) {
+    const list = Array.isArray(c) ? c : [c];
     const text = (con && con.risk) ? con.risk : window.t("cs.cn_full_risk");
     const m = connModal(mHead(WARN_ICON + " " + esc(window.t("cs.cn_full_head")))
       + '<div class="conn-form"><div class="conn-risk">' + esc(text) + '</div>'
@@ -6336,8 +6435,40 @@
       + '<div class="mp-foot"><button class="mp-btn" data-act="close">' + esc(window.t("common.cancel")) + '</button><button class="mp-btn primary" id="ackGo" disabled>' + esc(window.t("cs.cn_full_btn")) + '</button></div>');
     m.querySelector("#ackChk").onchange = (e) => { m.querySelector("#ackGo").disabled = !e.target.checked; };
     m.querySelector("#ackGo").onclick = async () => {
-      await postJson("/connect/update", { id: c.id, perm: "full" });
+      for (const x of list) await postJson("/connect/update", { id: x.id, perm: "full" });
+      if (list.length > 1) list.forEach(x => delete _accView.picked[x.id]);
       closeConnModal(); renderConnect(el);
+    };
+  }
+  // Deleting the ticked accounts of a card: named in the box and asked once, then each goes through /connect/delete
+  // in trash mode (its sign-in data waits 30 days in the purge trash), the default the single-account box offers too.
+  function openBulkDelete(el, list) {
+    const SHOWN = 8;
+    const names = list.slice(0, SHOWN).map(c => '<li>' + esc(c.label || c.name || "?") + '</li>').join("")
+      + (list.length > SHOWN ? '<li>' + esc(window.t("cs.cn_bulk_more", { so: list.length - SHOWN })) + '</li>' : "");
+    const m = connModal(mHead(esc(window.t("cs.cn_bulk_del_head", { count: list.length })))
+      + '<div class="conn-form"><ul class="acc-del-list">' + names + '</ul>'
+      + '<div class="mp-note">' + esc(window.t("cs.cn_bulk_del_note")) + '</div></div>'
+      + '<div class="mp-foot"><span class="mp-note" id="bdNote"></span>'
+      + '<button class="mp-btn" data-act="close" id="bdKeep">' + esc(window.t("cs.cn_bulk_keep")) + '</button>'
+      + '<button class="mp-btn danger" id="bdGo">' + esc(window.t("cs.cn_bulk_del_go")) + '</button></div>');
+    m.querySelector("#bdGo").onclick = async () => {
+      const go = m.querySelector("#bdGo"), keep = m.querySelector("#bdKeep"), note = m.querySelector("#bdNote");
+      go.disabled = keep.disabled = true;
+      note.textContent = window.t("cs.cn_deleting");
+      const failed = [];
+      for (const c of list) {
+        const r = await postJson("/connect/delete", { id: c.id, hard: false, purge_audit: false });
+        if (r && r.ok) delete _accView.picked[c.id];
+        else failed.push(c.label || c.name || c.id);
+      }
+      if (!failed.length) { closeConnModal(); renderConnect(el); return; }
+      // Some could not be deleted (in the middle of a job, most often): the box stays to name them, while the
+      // page behind already shows the others gone.
+      note.innerHTML = WARN_ICON + " " + esc(window.t("cs.cn_bulk_del_failed", { so: failed.length })) + " " + esc(failed.join(", "));
+      go.remove();
+      keep.disabled = false; keep.textContent = window.t("common.close");
+      renderConnect(el);
     };
   }
 
@@ -6345,8 +6476,10 @@
     // A custom API connection (catalog `internal` http_api) shows its API map first: api-map-menu.js, loaded with
     // this page's lazy group "packs".
     const apiMap = window.JavisApiMap ? window.JavisApiMap.html(con) : "";
+    // The row's status sentence (what the health check said, and when). A phone has no tooltip to read it from.
+    const status = accTitle(c, _accView.health[c.id], _accView.loaded);
     const m = connModal(mHead(esc(c.label || window.t("cs.cn_account_fallback")))
-      + '<div class="conn-menu">' + apiMap
+      + '<div class="conn-menu">' + (status ? '<div class="mp-note acc-menu-st">' + esc(status) + '</div>' : "") + apiMap
       + ((c.connector_id || "custom") === "custom"
           ? '<button class="conn-menu-btn" data-m="edit">' + ic("settings") + ' ' + esc(window.t("cs.mf_menu_edit")) + '</button>' : "")
       + '<button class="conn-menu-btn" data-m="test">' + ic("rotate-cw") + ' ' + esc(window.t("cs.cn_menu_test")) + '</button>'
@@ -6629,8 +6762,13 @@
     }
     const groups = {};
     conns.forEach(c => { const k = c.connector_id || "custom"; (groups[k] = groups[k] || []).push(c); });
-    const connectedHtml = Object.keys(groups).map(cid =>
-      connectorCard(byId[cid] || { id: cid, name: cid, icon: "plug" }, groups[cid])).join("");
+    // Ticks of accounts that no longer exist go; the query starts empty with the search box.
+    const view = _accView;
+    Object.keys(view.picked).forEach(id => { if (!conns.some(c => c.id === id)) delete view.picked[id]; });
+    view.q = "";
+    const conOf = (cid) => byId[cid] || { id: cid, name: cid, icon: "plug" };
+    const cardsHtml = () => Object.keys(groups).map(cid => connectorCard(conOf(cid), groups[cid], view)).join("");
+    const connectedHtml = cardsHtml();
     const cats = Array.from(new Set(cat.map(c => c.category || "Khác")));
     const removed = d.removed || [];
     const orphans = d.orphans || [];
@@ -6812,19 +6950,98 @@
       else alert((r && r.error) || window.t("cs.cn_reinstall_err"));
     });
     // Sức khoẻ kết nối: tô ngay khi mở trang + làm tươi mỗi 60s (tự dừng khi rời trang)
-    clearInterval(_healthTimer);
-    refreshConnHealth(el, conns, byId);
-    _healthTimer = setInterval(() => refreshConnHealth(el, conns, byId), 60000);
     const isFirst = conns.length === 0;
     const ctx = { conns: conns, byId: byId };   // cho flow biết tài khoản sẵn có (dùng lại key, đếm đã nối)
+    // The account rows are redrawn from `view` (health, query, ticks, open cards), so their buttons are wired once on
+    // the list, not on each node. Returns how many cards are left for the current query.
+    const connList = document.getElementById("connList");
+    const healthKey = () => conns.map(c => {
+      const st = accState(c, view.health[c.id], view.loaded);
+      return c.id + ":" + st.dot + (st.fix ? "f" : "") + (st.soon ? "s" : "");
+    }).join("|");
+    let drawnKey = healthKey();
+    function drawAccounts() {
+      if (!conns.length) return 0;   // the empty-state line stays
+      // Keyboard focus survives the redraw: the same control is found again by its data attribute.
+      const act = document.activeElement;
+      let again = "";
+      if (act && connList.contains(act) && act.dataset) {
+        const card = act.closest("[data-con]");
+        const scope = card ? '[data-con=' + JSON.stringify(card.dataset.con) + '] ' : "";
+        const key = ["ck", "conn", "fix", "bulk", "accToggle", "addacc"].find(k => act.dataset[k] !== undefined);
+        if (key) again = scope + "[data-" + key.replace(/[A-Z]/g, ch => "-" + ch.toLowerCase()) + "=" + JSON.stringify(act.dataset[key]) + "]";
+      }
+      connList.innerHTML = cardsHtml();
+      drawnKey = healthKey();
+      const back = again ? connList.querySelector(again) : null;
+      if (back) back.focus();
+      return connList.querySelectorAll(".conn-card").length;
+    }
+    connList.onchange = (e) => {
+      const ck = e.target.closest ? e.target.closest("input[data-ck]") : null;
+      if (!ck) return;
+      if (ck.checked) view.picked[ck.dataset.ck] = true; else delete view.picked[ck.dataset.ck];
+      drawAccounts();
+    };
+    connList.onclick = async (e) => {
+      const b = e.target.closest ? e.target.closest("[data-addacc],[data-conn],[data-fix],[data-acc-toggle],[data-bulk]") : null;
+      if (!b || !connList.contains(b)) return;
+      const card = b.closest("[data-con]");
+      const cid = card ? card.dataset.con : "";
+      const acc = (id) => conns.find(x => x.id === id);
+      if (b.dataset.addacc !== undefined) return openAddFlow(el, byId[b.dataset.addacc], false, ctx);
+      if (b.dataset.conn !== undefined) {
+        const c = acc(b.dataset.conn);
+        if (c) openAccountMenu(el, c, byId[c.connector_id], ctx);
+        return;
+      }
+      if (b.dataset.fix !== undefined) {
+        const c = acc(b.dataset.fix);
+        if (!c) return;
+        return accState(c, view.health[c.id], view.loaded).own ? signInOwn(el, c) : reconnectAccount(el, c, byId[c.connector_id]);
+      }
+      if (b.dataset.accToggle !== undefined) {
+        view.open[cid] = !view.open[cid];
+        drawAccounts();
+        // Folding a long list back leaves the screen far below the card: bring the card back into view.
+        const now = connList.querySelector('[data-con=' + JSON.stringify(cid) + ']');
+        if (!view.open[cid] && now && now.scrollIntoView) now.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      const mine = (groups[cid] || []).filter(c => view.picked[c.id]);
+      const kind = b.dataset.bulk;
+      if (kind === "clear") { mine.forEach(c => delete view.picked[c.id]); drawAccounts(); }
+      else if (kind === "all") {
+        const plan = accPlan(conOf(cid), groups[cid] || [], view);
+        if (plan) plan.pool.forEach(x => { view.picked[x.c.id] = true; });
+        drawAccounts();
+      } else if (!mine.length) return;
+      else if (kind === "perm") openPermPicker(el, mine, byId[cid]);
+      else if (kind === "del") openBulkDelete(el, mine);
+      else if (kind === "pause") {
+        // Pause the ones that are on; when every ticked account is already paused, the button resumes them.
+        const on = mine.filter(c => c.enabled);
+        b.disabled = true;
+        for (const c of (on.length ? on : mine)) await postJson("/connect/toggle", { id: c.id });
+        mine.forEach(c => delete view.picked[c.id]);
+        renderConnect(el);
+      }
+    };
+    // Sức khoẻ kết nối: tô ngay khi mở trang + làm tươi mỗi 60s (tự dừng khi rời trang). A check that changes no
+    // dot and no fix only refreshes the tooltips, so the list does not flicker every minute.
+    const onHealth = () => {
+      if (healthKey() !== drawnKey) { drawAccounts(); return; }
+      connList.querySelectorAll(".acc-row[data-acc]").forEach(row => {
+        const c = conns.find(x => x.id === row.dataset.acc);
+        if (c) row.title = accTitle(c, view.health[c.id], view.loaded);
+      });
+    };
+    clearInterval(_healthTimer);
+    refreshConnHealth(el, onHealth);
+    _healthTimer = setInterval(() => refreshConnHealth(el, onHealth), 60000);
     el.querySelectorAll("[data-connect]").forEach(b => b.onclick = () => openAddFlow(el, byId[b.dataset.connect], isFirst, ctx));
-    el.querySelectorAll("[data-addacc]").forEach(b => b.onclick = () => openAddFlow(el, byId[b.dataset.addacc], false, ctx));
     el.querySelectorAll("[data-groupopen]").forEach(b => b.onclick = () =>
       openGroupPicker(el, b.dataset.groupopen, cat.filter(c => c.group === b.dataset.groupopen), ctx, isFirst));
-    el.querySelectorAll("[data-conn]").forEach(b => b.onclick = () => {
-      const c = conns.find(x => x.id === b.dataset.conn);
-      if (c) openAccountMenu(el, c, byId[c.connector_id], ctx);
-    });
     const applyFilter = () => {
       const q = (document.getElementById("catQ").value || "").toLowerCase();
       const onChip = el.querySelector(".cat-chip.on");
@@ -6838,15 +7055,15 @@
     document.getElementById("catQ").oninput = applyFilter;
     // Search on the Connected tab: service name, account labels and the built-in sources that
     // are loaded. Typing opens the built-in section so a match there is not hidden in a fold.
+    // The service cards (#connList .conn-card) are redrawn for the query: a service that matches stays whole, any
+    // other shows only its matching accounts, with or without accents. Ticks do not outlive the query they were
+    // made under, so a bulk action never reaches a row that is no longer on screen.
     function filterConnected() {
       const qEl = document.getElementById("connQ");
       const q = qEl ? qEl.value.trim().toLowerCase() : "";
-      let hits = 0;
-      el.querySelectorAll("#connList .conn-card").forEach(card => {
-        const okQ = !q || card.textContent.toLowerCase().includes(q);
-        card.style.display = okQ ? "" : "none";
-        if (okQ) hits++;
-      });
+      if (accFold(q) !== accFold(view.q)) view.picked = {};
+      view.q = q;
+      let hits = drawAccounts();
       el.querySelectorAll("#ambWrap .amb-card").forEach(card => {
         const okQ = !q || (card.textContent + " " + (card.title || "")).toLowerCase().includes(q);
         card.style.display = okQ ? "" : "none";
