@@ -1429,7 +1429,6 @@
   "cs.pager_next": "Sau",
   "cs.pager_info": "Trang {trang}/{tong} · {so} mục",
   "cs.note_mobile_off": "Sửa note trên điện thoại đã tắt - mở trên máy tính để chỉnh sửa.",
-  "cs.note_mobile_off_alert": "Sửa note trên điện thoại đã tắt. Mở trên máy tính để chỉnh sửa.",
   "cs.err_load": "Lỗi nạp: ",
   "cs.mod_not_ready": "{ten} chưa sẵn sàng.",
   "cs.ph_dev": "đang phát triển",

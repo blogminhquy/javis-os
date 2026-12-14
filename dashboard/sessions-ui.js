@@ -359,7 +359,7 @@
         autoProject = want;
         if (window.JavisToast) window.JavisToast(window.t(want ? "sess.auto_project_on" : "sess.auto_project_off"));
       }).catch(function () {
-        if (window.JavisToast) window.JavisToast(window.t("sess.auto_project_fail"));
+        if (window.JavisToast) window.JavisToast(window.t("sess.auto_project_fail"), true);
       });
   }
 

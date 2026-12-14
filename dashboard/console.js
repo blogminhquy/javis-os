@@ -597,8 +597,7 @@
     // trúng nhầm note, và trình sửa mở ra rồi thì thanh nút tràn khỏi màn hẹp nên khó thoát.
     // Mở nhầm một note rồi mắc kẹt trong đó tệ hơn hẳn là không mở.
     if (isNarrow()) {
-      if (window.JavisToast) window.JavisToast(window.t("cs.note_mobile_off"));
-      else alert(window.t("cs.note_mobile_off_alert"));
+      toast(window.t("cs.note_mobile_off"));
       return;
     }
     const ceilingRel = _vtHome ? _vtHome + "/" + brainRel : brainRel;   // ghép tiền tố trần như cây
@@ -3855,8 +3854,12 @@
     if (isError) n.style.background = "var(--danger, #b42318)";
     n.textContent = String(text || "");
     document.body.appendChild(n);
-    _toastTimer = setTimeout(() => n.remove(), isError ? 5000 : 2500);
+    // A sentence stays long enough to be read: 60 ms a character, 9 s at most.
+    _toastTimer = setTimeout(() => n.remove(), Math.min(9000, Math.max(isError ? 5000 : 2500, n.textContent.length * 60)));
   }
+  // 2026-12-14: files outside this one (sessions-ui.js, file-editor.js) called window.JavisToast, which nothing had ever
+  // set, so their notices never showed. It is this toast.
+  window.JavisToast = toast;
 
   async function saveSetting(section, dataObj) {
     const fd = new FormData();
@@ -5495,7 +5498,7 @@
     // A refused rename (the name belongs to another file) stops here: going on would open that other file as if it
     // were this one. The old name is still on the title bar, and the reason is said.
     const renameError = await _fileOpError("/files/rename", fd);
-    if (renameError) { if (window.JavisToast) window.JavisToast(renameError); else alert(renameError); return; }
+    if (renameError) { toast(renameError, true); return; }
     await _vtRebuildReExpand(null);
     const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
     const newRel = dir ? dir + "/" + nn : nn;

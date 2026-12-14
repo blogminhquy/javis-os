@@ -13,7 +13,7 @@
   const K = window.JavisConsoleKit;
   const {
     esc, infoBtn, infoBody, WARN_ICON, OK_ICON, CHECK_ICON, X_ICON, LOC, SECRET_ATTRS,
-    saveSetting, freshSettings, forgetModelLists, safeHref, postJson,
+    saveSetting, freshSettings, forgetModelLists, safeHref, postJson, toast,
   } = K;
 
   // ---- Trang Models: (A) Main Model + (B) Providers ----
@@ -1179,7 +1179,7 @@
       mcn.disabled = false; mcn.textContent = cu;
       if (!r || !r.ok) { if (msg) msg.innerHTML = Icons.warn((r && r.error) || t("app.err_cap")); return; }
       _askedModels.delete("muse");
-      if (r.warn && window.JavisToast) window.JavisToast(r.warn);
+      if (r.warn) toast(r.warn, true);
       renderModelsCloudTab(el);
     };
     // No cached gateway view yet: ask once for a fresh one, then draw again.
@@ -1599,7 +1599,7 @@
       const name = a.label || t("models.muse_acct_n");
       const act = async (body) => {
         const r = await musePost("/provider/muse/account", Object.assign({ id: a.id }, body));
-        if ((!r || !r.ok) && window.JavisToast) window.JavisToast((r && r.error) || t("app.err_cap"));
+        if (!r || !r.ok) toast((r && r.error) || t("app.err_cap"), true);
         c.again();
       };
       menuSheet(b, name, [[
