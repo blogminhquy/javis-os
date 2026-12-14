@@ -2911,7 +2911,8 @@
     // nhét max-width nội tuyến đè lên: style nội tuyến thắng cả media query, và hộp sẽ kẹt ở
     // bề ngang máy tính ngay trên màn hình điện thoại.
     m.innerHTML = '<div class="mp-box' + (pkm ? " pkm" : "")
-      + (pkm ? '"' : '" style="max-width:' + (maxw || 520) + 'px"') + '>'
+      // min() with 94vw: a plain inline max-width replaced the stylesheet's 94vw, so on a phone the box grew past the screen.
+      + (pkm ? '"' : '" style="max-width:min(' + (maxw || 520) + 'px, 94vw)"') + '>'
       + (pkm ? '<div class="pkm-nam"></div>' : "") + html + '</div>';
     m.querySelectorAll('[data-act="close"]').forEach(b => b.onclick = closeConnModal);
     // Bấm ra NGOÀI hộp là đóng - nhưng CHỈ ở biến thể pkm. Đóng luôn an toàn về mặt hậu quả

@@ -128,8 +128,12 @@ check("the cache fingerprint sees the assistant's emoji", /m\.agent_reactions \?
   const said = fn("Dạ em cảm ơn anh.\nJAVIS_REACT: love\nJAVIS_LESSON: x\n<!-- JAVIS_REACT: wow -->\nHết <!-- JAVIS_AS");
   check("voice: no marker read aloud", !/JAVIS|love|wow/.test(said) && /cảm ơn anh/.test(said) && /Hết/.test(said), said);
 }
-check("index.html: new cache versions", /chat-reactions\.js\?v=8/.test(indexHtml) && /app\.js\?v=167/.test(indexHtml)
-  && /style\.css\?v=186/.test(indexHtml) && /voice\.js\?v=30/.test(indexHtml));
+// At least these versions, not exactly: a later change to any of these files bumps its version again (like style.css
+// in the connected Pages search), and that must not turn this check red.
+const ver = (name) => Number((indexHtml.match(new RegExp(name.replace(".", "\\.") + "\\?v=(\\d+)")) || [])[1] || 0);
+check("index.html: new cache versions", ver("chat-reactions.js") >= 8 && ver("app.js") >= 167
+  && ver("style.css") >= 186 && ver("voice.js") >= 30,
+  JSON.stringify({ reactions: ver("chat-reactions.js"), app: ver("app.js"), style: ver("style.css"), voice: ver("voice.js") }));
 
 console.log(fails ? `\n${fails} FAIL` : "\nOK");
 process.exit(fails ? 1 : 0);
