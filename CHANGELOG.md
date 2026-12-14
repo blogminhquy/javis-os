@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.729.0] - 2026-12-14
+### Thêm mới
+- **Giờ trực của bot có ô Múi giờ.** Mặc định là Theo hệ thống, tức múi giờ trong Cài đặt, và tự đổi theo khi bạn đổi ở đó. Bot bán cho khách ở nơi khác thì chọn múi giờ của khách, vd Asia/Tokyo, để 08:00 là 08:00 giờ bên đó.
+
 ## [0.728.1] - 2026-12-14
 ### Cải thiện
 - **Mở app nhẹ hơn: trang Mô hình và trang Ứng dụng chỉ nạp khi cần.** Trước đây mã của hai trang này luôn được tải và đọc ngay lúc mở app, dù phần lớn lần mở bạn không vào đó. Giờ chúng nằm ở file riêng, được nạp khi bạn mở trang, hoặc nạp ngầm sau khi app đã mở xong. Phần mã phải đọc lúc mở app giảm khoảng 274 KB (9%). Hai trang vẫn hoạt động y như cũ.
