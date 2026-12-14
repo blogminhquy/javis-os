@@ -73,6 +73,9 @@ Rules that are usually **nit** unless the result is clearly broken for users:
 - A page body does not repeat the page title.
 - A change to the chat composer is applied to every chat screen (`app.js`, `teams.js`, `conversations.js`).
 - Core features serve most users; one customer's special case belongs in a store pack, skill or plugin.
+- A permission or isolation problem in one brain (engine or model) is fixed by limiting that brain's own access on
+  that path. Refusing the brain the owner chose, or moving its turns to another model to dodge the problem, is
+  `important` (owner rule 2026-12-14, `docs/quy-uoc-dev.md`). An owner-enabled quota or overload fallback is not this.
 - Behavior changes come with a test that fails without the change.
 
 ## Do not report

@@ -271,7 +271,8 @@ _goi = []
 
 
 def _stream_gia(prov, key, model, messages, reasoning="off"):
-    _goi.append({"prov": prov, "messages": [dict(m) for m in messages], "reasoning": reasoning})
+    _goi.append({"prov": prov, "messages": [dict(m) for m in messages], "reasoning": reasoning,
+                 "bot_turn": main._AGY_BOT_TURN.get()})
 
     async def _gen():
         yield {"type": "text", "content": "Chào anh chị."}
@@ -294,21 +295,16 @@ def chay(prov, kind, sess=None, hoi="giá bao nhiêu"):
 
 _goi.clear()
 ket = {}
-# Issue #2314: Antigravity CLI (`BOT_UNSAFE_CLI`) never answers customers: it loads the shared HOME MCP config, with
-# the owner's hub, and keeps its own tools. Every other brain takes the one tool-free path below.
-_bot_provs = [(d["id"], d["kind"]) for d in main.PROVIDER_DEFS if d["id"] not in main.BOT_UNSAFE_CLI]
-for prov, kind in _bot_provs:
+for prov, kind in [(d["id"], d["kind"]) for d in main.PROVIDER_DEFS]:
     ket[prov] = chay(prov, kind)
 
 check("cả tám bộ não đều trả lời được", all(isinstance(v, dict) and v["text"] for v in ket.values()))
-check("cả tám đều đi qua đúng một đường", len(_goi) == len(_bot_provs))
-_goi_bot = list(_goi)
-for prov in main.BOT_UNSAFE_CLI:
-    _goi.clear()
-    r = chay(prov, "cli")
-    check(f"{prov} không trả lời khách: báo chủ, không dựng engine (issue #2314)",
-          r == main._bot_unsafe_cli_notice(prov) and not _goi)
-_goi[:] = _goi_bot
+check("cả tám đều đi qua đúng một đường", len(_goi) == len(main.PROVIDER_DEFS))
+# Issue #2314: the turn runs inside the bot's scope, so Antigravity answers in its isolated ACP session
+# (`_antigravity_bot_stream`, test_agy_bot_isolated.py), and the scope ends with the turn.
+check("mọi lượt bot chạy trong phạm vi bot (Antigravity đi phiên cách ly)",
+      all(g["bot_turn"] == {"brain": "brain-bot", "tag": "bot:1"} for g in _goi))
+check("và phạm vi đó hết khi lượt bot xong", main._AGY_BOT_TURN.get() is None)
 check("KHÔNG con nào bị từ chối vì engine",
       not any("chưa chạy được" in v.get("text", "") for v in ket.values() if isinstance(v, dict)))
 
