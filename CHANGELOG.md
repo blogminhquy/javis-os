@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.7] - 2026-12-14
+### Bảo mật
+- **Bot trả lời khách ở mức Chỉ đọc, Đọc tài liệu hay Được ghi không còn chạy trên Antigravity CLI.** CLI này luôn nạp cấu hình MCP dùng chung của máy (có hub của chủ) và công cụ đọc file, chạy lệnh riêng, nên khách lạ có thể chạm tới hub của chủ, còn câu trả lời thì hay rỗng. Bot ở các mức này dùng model Antigravity giờ báo rõ cho chủ cách đổi model; bot đã bật "trả lời bằng model kế tiếp" thì tự chuyển sang model đó.
+### Sửa lỗi
+- **Bot Zalo nhận ra mình bị tag ngay cả sau khi khởi động lại.** Trước đây bot mới, hoặc bot vừa khởi động lại mà chưa nói gì trong nhóm, coi một tin tag chính nó là tin gửi người khác rồi im. Giờ bot đọc tài khoản Zalo của chính nó từ thư mục phiên đăng nhập.
+- **Lượt Antigravity rỗng báo đúng nguyên nhân.** Khi CLI đã dùng công cụ mà không viết câu trả lời, Javis nói đúng như vậy thay vì bảo nâng cấp CLI.
+
 ## [0.731.6] - 2026-12-14
 ### Cải thiện
 - Mỗi tài khoản có hộp chuông riêng. Thông báo, số chưa đọc, đánh dấu đã đọc và xoá chỉ tác động lên thông báo của chính tài khoản đang đăng nhập. Máy chỉ có một chủ thì mọi thứ vẫn như cũ.
