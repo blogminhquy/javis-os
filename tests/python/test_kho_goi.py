@@ -116,6 +116,22 @@ odd = packs_store._lam_sach({"id": "a", "upstream": {"repo": "a/b", "commit": "<
                                                     "ref": "x y"}})["upstream"]
 check("odd commit, date and ref are blanked, the repo stays", odd == {"repo": "a/b", "ref": "", "commit": "", "synced": ""})
 check("a pack without upstream has an empty one", packs_store._lam_sach({"id": "a"})["upstream"] == {})
+# 2026-12-14: the inbox channels an entry lists reach the page. "Update all" shows them on the pack's row and refuses
+# a download with a channel that is not listed, so dropping the field here made it refuse every channel pack.
+chan = packs_store._lam_sach({"id": "a", "provides": {"connectors": ["zernio"], "channels": ["zernio"],
+                                                     "plugins": ["x"]}})["provides"]
+check("provides keeps the connectors and the listed channels, nothing else",
+      chan == {"connectors": ["zernio"], "channels": ["zernio"]})
+check("an entry that lists no channel says so with an empty list",
+      packs_store._lam_sach({"id": "a"})["provides"]["channels"] == [])
+check("channel names are plain names only, capped in count",
+      packs_store._lam_sach({"id": "a", "provides": {"channels": ["ok_1", "../x", "a b", 7, "<b>"] + ["c"] * 40}}
+                            )["provides"]["channels"] == ["ok_1"] + ["c"] * 15)
+check("a name with a trailing newline or written as a path is not a channel name",
+      packs_store._lam_sach({"id": "a", "provides": {"channels": ["zernio\n", "channels/zernio.py", "zernio"]}}
+                            )["provides"]["channels"] == ["zernio"])
+check("channels that are not a list are dropped",
+      packs_store._lam_sach({"id": "a", "provides": {"channels": "zernio"}})["provides"]["channels"] == [])
 
 # ─────────────── 4. Kho: đọc, cache, và suy biến ───────────────
 INDEX_TOT = json.dumps({

@@ -1,27 +1,32 @@
 """Tell the owner in the bell when an installed Store pack has a newer version (0.335.0).
 
-Owner request 2026-10-26: "những bản plugin có phiên bản mới trong store thì phải báo về thông báo nhé". The Store page
-already shows a banner with the packs that can be updated, but only to someone who opens it. This module checks in the
-background and puts ONE notice in the bell (the inbox) listing what can be updated; pressing it opens the Store, where
-the banner and the "Có bản mới" filter take it from there.
+The Store page already shows a banner with the packs that can be updated, but only to someone who opens it. This
+module puts ONE notice in the bell (the inbox) listing what can be updated; pressing it opens the Store, where the
+banner, the "Có bản mới" filter and the "Update all" button take it from there.
 
-No background scan (0.340.0, owner 2026-10-26: "khi có bản mới thì mới báo chứ lại tự quét như này anh thấy không
-ổn, tốn tài nguyên"). 0.335.0 ran a timer on the 30-second scheduler loop that fetched the catalog every six hours
-whether anyone used Javis or not. Now nothing runs on its own: the check rides on the dashboard opening (the
-`/version` call it already makes for the version label), at most once per `INTERVAL`, and reads the catalog through
-`packs_store.lay`, whose cache answers without any network for six hours. A Javis nobody opens does no work at all.
+No background scan (0.340.0, decided 2026-10-26: a timer that fetched the catalog every six hours whether anyone used
+Javis or not cost resources for nothing). Nothing runs on its own: the check rides on the dashboard, at most once per
+`INTERVAL`, and reads the catalog through `packs_store.lay`, whose cache answers without any network for six hours. A
+Javis nobody has open does no work at all. Two calls carry it:
+  - the dashboard opening (`/version`, the call it already makes for the version label), `on_open`;
+  - the side rail's once-a-minute poll while a tab is on screen (`/rail/summary`), `on_poll`. Without it a dashboard
+    left open for days never checked again, because `/version` is only asked when the page loads (2026-12-14).
 
 Rules:
   - Only packs installed from the Store or a zip (they have a row in the install ledger, `pack_install.doc_so`); the
     connectors that ship with the app update with the app.
   - Each version is announced once: `STATE` remembers the last version told per pack, so the bell does not ring every
     six hours for the same update, and the next version rings again.
-  - Javis never updates anything on its own: an update installs new code and goes through the same confirm screen as
-    a first install.
+  - The notice is "important" (2026-12-14). As "info" it was filed under Filtered, already read, on every Javis whose
+    "Updates" group was set to "Important and up", so the owner never saw it. It is still silent when that group is
+    on "Urgent only" or off.
+  - Javis never updates anything on its own: an update installs new code and goes through a confirm screen, one pack
+    at a time or all of them in one go.
   - A stale catalog (the last fetch failed) is not used: better one notice late than a notice built from old data.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 import time
@@ -34,6 +39,10 @@ STATE = STATE_DIR / "pack-update-notices.json"
 INTERVAL = 6 * 3600         # at most one check per six hours, the same as the catalog cache (`packs_store.TTL`)
 CHANNEL = "store:updates"   # the dashboard opens the Store for a bell item on this channel (notifications.js)
 MAX_LINES = 8
+LEVEL = "important"         # see the module rules: "info" was filtered away under "Important and up"
+DEDUP = "pack-updates:" + LEVEL + ":"
+OLD_DEDUP = "pack-updates:"  # the key of the notices sent as "info" (before 2026-12-14)
+RULE_KEY, RULE = "_rule", "2"   # marks a STATE file written since the notice became "important"
 
 _LAST = [0.0]
 _BUSY = [False]
@@ -87,11 +96,39 @@ def _save(d: Dict[str, str]) -> None:
         print(f"[pack updates] could not save {STATE}: {e}", file=sys.stderr)
 
 
+def _forget_filtered(told: Dict[str, str]) -> Dict[str, str]:
+    """One time, for a STATE file written while the notice was "info": a version whose notice was filed under Filtered
+    (already read, never seen) is not counted as told, so it is announced once at the new level. With the group on
+    "all" a version whose notice did ring stays told. On "Important and up" nothing does: a version that rang while
+    the group was still on "all" is then announced once more, the price of not missing the filtered ones."""
+    import inbox
+    import notify_policy
+    # With the group on "Important and up" every "info" notice was filtered, and the old notice itself may be gone
+    # from the inbox by now (it keeps a fixed number of items and trims read ones first): nothing counts as told.
+    if notify_policy.mode_of("update")["mode"] == "important":
+        return {}
+    out = dict(told)
+    for it in inbox.danh_sach(limit=500, include_hidden=True):
+        key = str(it.get("dedup") or "")
+        if (it.get("channel") != CHANNEL or not it.get("filtered") or not key.startswith(OLD_DEDUP)
+                or key.startswith(DEDUP)):
+            continue
+        for part in key[len(OLD_DEDUP):].split(","):
+            pid, _, ver = part.rpartition("@")
+            if pid and out.get(pid) == ver:
+                del out[pid]
+    return out
+
+
 def notify(updates: List[dict]) -> Optional[dict]:
     """Put one bell notice for the updates not announced yet. Returns the inbox item, or None when nothing is new."""
     told = _load()
+    if told.pop(RULE_KEY, "") != RULE:
+        told = _forget_filtered(told)
+    told[RULE_KEY] = RULE
     fresh = [u for u in updates or [] if told.get(u["id"]) != u["to"]]
     if not fresh:
+        _save(told)
         return None
     import inbox
     n = len(fresh)
@@ -102,18 +139,19 @@ def notify(updates: List[dict]) -> Optional[dict]:
     if n > MAX_LINES:
         lines.append(localefmt.chu(f"- và {n - MAX_LINES} gói khác", f"- and {n - MAX_LINES} more"))
     body = "\n".join(lines) + "\n\n" + localefmt.chu(
-        "Bấm để mở Javis Store và cập nhật. Javis không tự cập nhật: mỗi bản mới vẫn qua màn hình xác nhận.",
-        "Press to open the Javis Store and update. Javis never updates on its own: each new version still goes "
-        "through the confirm screen.")
-    # 0.403.0: an update is an "info" notice of the group "update"; Javis Core's rules decide if it rings.
+        "Bấm để mở Javis Store, cập nhật từng gói hoặc tất cả một lần. Javis không tự cập nhật: bạn vẫn là người "
+        "bấm xác nhận.",
+        "Press to open the Javis Store and update one pack or all of them at once. Javis never updates on its own: "
+        "you still press confirm.")
+    # 0.403.0: a notice of the group "update"; Javis Core's rules decide if it rings (see LEVEL).
     import notify_policy
-    dec = notify_policy.decide("update", "info", title)
+    dec = notify_policy.decide("update", LEVEL, title)
     if dec["verdict"] == "drop":
         told.update({u["id"]: u["to"] for u in fresh})
         _save(told)
         return None
     item = inbox.add(body, kind="system", title=title, label="Javis Store", source="store", channel=CHANNEL,
-                     dedup="pack-updates:" + ",".join(sorted(f"{u['id']}@{u['to']}" for u in fresh)),
+                     dedup=DEDUP + ",".join(sorted(f"{u['id']}@{u['to']}" for u in fresh)),
                      group=dec["group"], level=dec["level"], sig=dec["sig"], filtered=dec["verdict"] != "loud",
                      why=dec["why"])
     told.update({u["id"]: u["to"] for u in fresh})
@@ -131,11 +169,17 @@ async def check() -> Optional[dict]:
     return notify(find_updates(d.get("packs") or [], pack_install.doc_so()))
 
 
+def due(now: Optional[float] = None) -> bool:
+    """True when a check may run: none is running and the last one is at least `INTERVAL` old."""
+    now = time.time() if now is None else now
+    return not _BUSY[0] and not (_LAST[0] and now - _LAST[0] < INTERVAL)
+
+
 async def on_open(now: Optional[float] = None) -> None:
     """Called when the owner opens the dashboard (main's `/version`, as a background task). Checks at most once per
     `INTERVAL`; any other call returns at once. A failed check only logs: the next open after six hours tries again."""
     now = time.time() if now is None else now
-    if _BUSY[0] or (_LAST[0] and now - _LAST[0] < INTERVAL):
+    if not due(now):
         return
     _BUSY[0], _LAST[0] = True, now
     try:
@@ -144,3 +188,13 @@ async def on_open(now: Optional[float] = None) -> None:
         print(f"[pack updates] {type(e).__name__}: {e}", file=sys.stderr)
     finally:
         _BUSY[0] = False
+
+
+def on_poll(loop, now: Optional[float] = None) -> bool:
+    """Called from the side rail's poll (main's `/rail/summary`, a worker thread) while a dashboard tab is on screen.
+    Almost every call ends at `due`, two comparisons; when a check is due it is handed to the server's event loop and
+    this returns at once. True when a check was started."""
+    if loop is None or not loop.is_running() or not due(now):
+        return False
+    asyncio.run_coroutine_threadsafe(on_open(now), loop)
+    return True

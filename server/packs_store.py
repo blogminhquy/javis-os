@@ -113,6 +113,14 @@ def _upstream(v) -> dict:
             "synced": synced if re.match(r"^\d{4}-\d{2}-\d{2}$", synced) else ""}
 
 
+def _listed_channels(v) -> list:
+    """`provides.channels` of an index entry: plain names only (the stem of `channels/<name>.py`), capped in count
+    and length like every other field a stranger writes."""
+    if not isinstance(v, list):
+        return []
+    return [str(x) for x in v[:20] if isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", x)]
+
+
 def _lam_sach(m: dict) -> dict:
     """Giữ đúng những trường Javis biết dùng. Trường lạ bị bỏ, không bao giờ đi tiếp.
 
@@ -128,9 +136,13 @@ def _lam_sach(m: dict) -> dict:
         # Id connector gói này cấp. Kho dùng nó để không hiện HAI thẻ cho cùng một dịch vụ khi
         # app vẫn còn bản của mình. Cắt cả số lượng lẫn độ dài như mọi trường khác: đây vẫn là
         # dữ liệu người lạ viết.
+        # `channels` (2026-12-14): the inbox channels the entry lists, by file stem. "Update all" shows them on the
+        # pack's row and refuses a download with a channel that is not listed here (packs.js `updateGuard`). Always a
+        # list, so the page can tell "lists none" from an entry cached before this field existed.
         "provides": {"connectors": [_chuoi(x, 64) for x in
                                     ((m.get("provides") or {}).get("connectors") or [])[:50]
-                                    if _chuoi(x, 64)]},
+                                    if _chuoi(x, 64)],
+                     "channels": _listed_channels((m.get("provides") or {}).get("channels"))},
         # 0.440.0: mã cũ gói này thay (gói đổi mã). Máy đang cài mã cũ thấy gói mới như một bản cập nhật.
         "replaces": [_chuoi(x, 64) for x in (m.get("replaces") or [])[:10]
                      if isinstance(m.get("replaces"), list) and _chuoi(x, 64)],

@@ -20284,6 +20284,7 @@ async def version_info():
     # version label), at most once per six hours, in the background. No timer runs it, see pack_updates.
     try:
         import pack_updates
+        _MAIN_LOOP[0] = asyncio.get_running_loop()    # the rail's poll runs in a worker thread and needs it (on_poll)
         asyncio.create_task(pack_updates.on_open())
     except Exception as pue:
         print(f"[pack updates] {type(pue).__name__}: {pue}", file=sys.stderr)
@@ -36830,6 +36831,13 @@ def rail_summary(brain: str = Query("brain"), skip: str = Query("")):
         return {"chat": int(got.get("chat") or 0), "workspace": int(got.get("workspace") or 0)}
     part("chats", chats)
     part("teams", lambda: {"teams": int(_TEAM_API.unread_teams(brain))})
+    # Store packs with a newer version: a dashboard left open asks here once a minute, never `/version` again, so the
+    # six-hourly check also rides on this poll (pack_updates.on_poll: two comparisons unless a check is due).
+    try:
+        import pack_updates
+        pack_updates.on_poll(_MAIN_LOOP[0])
+    except Exception as pue:
+        print(f"[pack updates] {type(pue).__name__}: {pue}", file=sys.stderr)
     return out
 
 

@@ -467,6 +467,221 @@
     return "mo";
   }
 
+  // ---- Update every installed pack in one go (2026-12-14) ----
+  //
+  // The banner lists what can be updated; before this each pack had to be opened, read and confirmed on its own,
+  // so five updates were five rounds of the same screen. "Update all" asks ONCE, on a list of every pack, then runs
+  // the same two server steps as a single update for each pack, in order: `/packs/install-url` (download, inspect,
+  // fingerprint checked against the catalog) and `/packs/install` (commit with that fingerprint as the consent). No
+  // new server route and no shorter path.
+  //
+  // The one confirm covers what the list shows for each pack, taken from the catalog: old and new version, whether
+  // it runs code, whether it adds an inbox channel, and which installed pack it replaces. `updateGuard` stops a
+  // pack whose download goes beyond that (another id, another fingerprint, code where the catalog said data only, a
+  // channel the catalog did not list, another pack replaced): that one is left alone and the owner updates it from
+  // its own card, where the full screen shows what it runs.
+  //
+  // Two kinds of pack are never updated from here, and the list says so before the confirm: one with no
+  // fingerprint in the catalog, and one whose assistants and skills live in another brain than the one open
+  // (installing writes into the open brain, which the single screen spells out and a list of many cannot).
+  //
+  // On/off state: a pack keeps its own. A pack that REPLACES another one is sent with `enable: false`, so the
+  // server's rule decides (`pack_install._bat_sau_cai`: the old pack's state carries over only for the official
+  // store's own release); a store someone else configured cannot have its replacement switched on by this list.
+  function updatePlan(packs) {
+    return (packs || []).filter(coBanMoi).map(g => {
+      const dl = g.download || {};
+      return { id: String(g.id || ""), name: nn(g.name, g.id), from: String(g.installed_version || ""),
+               to: String(g.version || ""), code: g.tier === "code", url: String(dl.url || ""),
+               sha256: String(dl.sha256 || ""), enabled: g.enabled !== false,
+               replaces: String(g.replaces_installed || ""),
+               // null: a catalog entry cached before the server sent this field (see `freshForUpdateAll`).
+               channels: Array.isArray((g.provides || {}).channels) ? g.provides.channels.map(String) : null,
+               otherBrain: !!g.add_to_brain, brainName: String(g.items_brain || ""), pack: g };
+    });
+  }
+
+  // "" when the pack may be updated from the list, otherwise why not (a short code). With no `d` it answers what
+  // is known before any download; with the inspected download `d` it checks that `d` is the pack the list showed.
+  function updateGuard(item, d) {
+    if (!item.url || !item.sha256) return "no_fingerprint";
+    if (item.otherBrain) return "other_brain";
+    if (!d) return "";
+    if (String(d.id || "") !== item.id) return "other_id";
+    if (String(d.sha256 || "") !== item.sha256) return "other_file";
+    if (d.tier === "code" && !item.code) return "runs_code";
+    if ((d.replaces || []).some(x => x !== item.replaces)) return "replaces_other";
+    const stem = x => String(x).replace(/^.*\//, "").replace(/\.py$/, "");
+    const got = (d.channels || []).map(stem);
+    // The catalog in hand does not say which channels the pack has, so the list could not show them.
+    if (got.length && !item.channels) return "stale_catalog";
+    if (got.some(x => !item.channels.includes(x))) return "adds_channel";
+    return "";
+  }
+
+  // The words for a pack the list leaves alone.
+  function updateSkipText(item, why) {
+    if (why === "other_brain") return tw("store.update_all.other_brain", { brain: item.brainName || "?" });
+    if (why === "stale_catalog") return tw("store.update_all.stale_catalog");
+    return tw("store.update_all.needs_review");
+  }
+
+  // A catalog cached before the server listed each pack's inbox channels is fetched again before the list is
+  // drawn: the list has to show the channels, and the guard checks the download against them.
+  async function freshForUpdateAll(packs) {
+    if ((packs || []).every(g => Array.isArray((g.provides || {}).channels))) return packs;
+    try {
+      const d = await (await fetch("/packs/store?refresh=1" + brainQuery("&"))).json();
+      if (d && d.ok) { _kho.dl = d; return (d.packs || []).filter(coBanMoi); }
+    } catch (e) { /* no fresh catalog: the list is drawn from what is in hand, the guard stays strict */ }
+    return packs;
+  }
+
+  // Runs the plan one pack at a time. `onStep(i, state, info)` with state "run" | "done" | "fail"; `post` is
+  // `postJson` (a test passes its own). One failed pack does not stop the others. Returns one row per pack.
+  async function runUpdateAll(plan, onStep, post, brain) {
+    const send = post || postJson;
+    const step = onStep || function () {};
+    const out = [];
+    for (let i = 0; i < plan.length; i++) {
+      const it = plan[i];
+      const fail = (error, review) => {
+        const row = { id: it.id, ok: false, error: error, review: !!review };
+        out.push(row); step(i, "fail", row);
+      };
+      const before = updateGuard(it, null);
+      if (before) { fail(updateSkipText(it, before), true); continue; }
+      step(i, "run", null);
+      const d = await send("/packs/install-url", { url: it.url, expect_sha256: it.sha256 });
+      if (!d || !d.ok) { fail((d && d.error) || tw("store.download_failed")); continue; }
+      const why = updateGuard(it, d);
+      if (why) { fail(updateSkipText(it, why), true); continue; }
+      const r = await send("/packs/install", {
+        staging_id: d.staging_id, consent_sha256: d.sha256,
+        enable: it.replaces ? false : it.enabled,
+        source: d.source || { kind: "zip" }, brain: brain || "brain",
+      });
+      if (!r || !r.ok) { fail((r && r.error) || tw("store.install_failed")); continue; }
+      const row = { id: it.id, ok: true, renamed: ((r.vault || {}).doi_ten || []),
+                    // It was on and the server left the new version off (a replacement from another store).
+                    off: it.enabled && r.enabled === false, warning: String(d.warning || "") };
+      out.push(row); step(i, "done", row);
+    }
+    return out;
+  }
+
+  // The mark at the end of a row. An icon alone says nothing to a screen reader, so each carries its words.
+  const UPDATE_STATE_KEY = { run: "store.update_all.st.run", done: "store.update_all.st.done",
+                             fail: "store.update_all.st.fail" };
+  function updateRowState(state) {
+    const mark = (cls, inner) => '<span class="' + cls + '" role="img" aria-label="'
+      + esc(tw(UPDATE_STATE_KEY[state])) + '">' + inner + '</span>';
+    if (state === "run") return mark("pkm-quay", "");
+    if (state === "done") return mark("pkm-upd-ok", ic("check"));
+    if (state === "fail") return mark("pkm-upd-bad", ic("triangle-alert"));
+    return "";
+  }
+
+  function showUpdateAll(el, host, packs) {
+    const plan = updatePlan(packs);
+    if (!plan.length) return;
+    const skip = plan.map(x => updateGuard(x, null));
+    const nRun = skip.filter(x => !x).length;
+    const nCode = plan.filter((x, i) => x.code && !skip[i]).length;
+    const hasChannel = plan.some((x, i) => (x.channels || []).length && !skip[i]);
+    let running = false, finished = false;
+    const m = modal(pkmDau(null, esc(tw("store.update_all.btn")),
+        esc(tw("store.updates_count", { count: plan.length }) + " " + tw("store.updates_tail")))
+      + '<div class="pkm-than">'
+      + '<ul class="pkm-upd-list">' + plan.map((x, i) =>
+          '<li class="pkm-upd-row' + (skip[i] ? " skip" : "") + '" data-upd-row="' + i + '">' + veAvatar(x.pack)
+          + '<div class="pkm-upd-chu"><div class="pkm-upd-ten">' + esc(x.name) + '</div>'
+          // The marks sit on the version line: a long name then wraps without pushing them around.
+          + '<div class="pkm-upd-ver">' + esc(x.from) + ' ' + ic("arrow-right") + ' <b>' + esc(x.to) + '</b>'
+          + (x.code ? ' <span class="kho-chip-ma">' + tw("store.tier.code") + '</span>' : "")
+          + ((x.channels || []).length ? ' <span class="kho-chip-ma">' + tw("store.update_all.channel") + '</span>' : "")
+          + '</div>'
+          // What else the confirm covers for this pack, said before the button: the pack it replaces, or why
+          // this list leaves it alone.
+          + (x.replaces && !skip[i]
+              ? '<div class="pkm-upd-info">' + tw("store.update_all.replaces",
+                  { id: '<code>' + esc(x.replaces) + '</code>' }) + '</div>' : "")
+          + (skip[i] ? '<div class="pkm-upd-info">' + esc(updateSkipText(x, skip[i])) + '</div>' : "")
+          + '<div class="pkm-upd-note" data-upd-note></div></div>'
+          + '<div class="pkm-upd-st" data-upd-st></div></li>').join("") + '</ul>'
+      + (nCode
+          ? '<div class="pkm-canh vang"><div class="pkm-canh-tieu">' + ic("triangle-alert")
+            + esc(tw("store.update_all.code.title", { count: nCode })) + infoBtn() + '</div>'
+            + infoBody(esc(tw("store.update_all.code.body"))
+                + (hasChannel ? '<br><br>' + esc(tw("store.update_all.channel.body")) : "")) + '</div>'
+          : "")
+      + '<div class="pkm-upd-keep">' + esc(tw("store.update_all.keep_state")) + '</div>'
+      + '</div>'
+      + '<div class="pkm-chan"><span class="mp-note" id="pkUpdNote"></span>'
+      + '<button class="mp-btn" id="pkUpdAllCancel">' + tw("common.cancel") + '</button>'
+      + (nRun ? '<button class="mp-btn primary" id="pkUpdAllGo">'
+          + esc(tw("store.update_all.go", { count: nRun })) + '</button>' : "")
+      + '</div>', true);
+
+    const note = document.getElementById("pkUpdNote");
+    const go = document.getElementById("pkUpdAllGo");
+    const cancel = document.getElementById("pkUpdAllCancel");
+    // While packs are being installed the dialog cannot be closed: the run goes on either way, and a closed
+    // dialog would hide which pack failed. After the run closing redraws the Store from fresh data.
+    const close = () => {
+      if (running) return;
+      dong();
+      if (finished) veKho(el, host, false, _kho.loai);
+    };
+    m.querySelectorAll('[data-act="close"]').forEach(b => b.onclick = close);
+    m.onclick = (e) => { if (e.target === m) close(); };
+    cancel.onclick = close;
+    cancel.focus();     // Enter out of habit must not be "yes, install"
+    if (!go) return;
+
+    go.onclick = async () => {
+      if (running || finished) return;
+      running = true;
+      go.disabled = true; cancel.disabled = true;
+      m.querySelectorAll('[data-act="close"]').forEach(b => { b.disabled = true; });
+      const row = i => m.querySelector('[data-upd-row="' + i + '"]');
+      let nth = 0;
+      const rows = await runUpdateAll(plan, (i, state, info) => {
+        const li = row(i);
+        if (!li) return;
+        if (skip[i]) return;      // its row already says why it is left alone
+        li.className = "pkm-upd-row " + state;
+        li.querySelector("[data-upd-st]").innerHTML = updateRowState(state);
+        const nt = li.querySelector("[data-upd-note]");
+        if (state === "run") {
+          nth += 1;
+          note.textContent = tw("store.update_all.running", { i: nth, n: nRun });
+          if (li.scrollIntoView) li.scrollIntoView({ block: "nearest" });
+        } else if (state === "fail") nt.textContent = info.error;
+        else if (state === "done") {
+          const said = [];
+          if (info.off) said.push(esc(tw("store.update_all.now_off")));
+          if (info.warning) said.push(esc(info.warning));
+          if (info.renamed.length) said.push(info.renamed.map(x => tw("store.installed_renamed.row",
+            { goc: '<code>' + esc(x.goc || "") + '</code>', moi: '<code>' + esc(x.slug || "") + '</code>' })).join(", "));
+          nt.innerHTML = said.join("<br>");
+        }
+      }, null, (typeof currentBrainPath === "function" ? currentBrainPath() : "") || "brain");
+      running = false; finished = true;
+      const ok = rows.filter(x => x.ok).length;
+      note.textContent = ok === rows.length
+        ? tw("store.update_all.result_ok", { count: ok })
+        : tw("store.update_all.result_mixed", { ok: ok, total: rows.length });
+      note.className = "mp-note pkm-upd-done" + (ok === rows.length ? "" : " mixed");
+      m.querySelectorAll('[data-act="close"]').forEach(b => { b.disabled = false; });
+      go.style.display = "none";
+      cancel.disabled = false;
+      cancel.textContent = tw("common.close");
+      cancel.className = "mp-btn primary";
+      cancel.focus();
+    };
+  }
+
   // ---- Gỡ một connector ĐI KÈM APP khỏi kho Kết nối ----
   //
   // Ba bước, và bước nào cũng cần thiết: hỏi server xem cái gì sắp dừng (`plan`), hỏi NGƯỜI
@@ -886,6 +1101,12 @@
             .map(k => '<button class="kho-chip" data-kho-moi="' + k + '">'
               + esc(tw(LOAI[k].nhan)) + ' ('
               + capNhat.filter(g => (g.kind || "bundle") === k).length + ')</button>').join("")
+        // 2026-12-14: one button for every pack in the banner. From two packs up; a single one has its own
+        // button on its card, with the full confirm screen.
+        + (capNhat.length > 1
+            ? '<button class="kho-btn kho-btn-chinh kho-update-all" data-kho-update-all>'
+              + ic("download") + esc(tw("store.update_all.btn")) + '</button>'
+            : "")
         + '</div>'
       : "";
 
@@ -999,6 +1220,16 @@
     host.querySelectorAll("[data-kho-moi]").forEach(b => b.onclick = () => {
       _kho.loai = b.dataset.khoMoi; _kho.nhom = "Có bản mới";
       _kho.trang = 1; _kho.tim = ""; lai();
+    });
+    host.querySelectorAll("[data-kho-update-all]").forEach(b => b.onclick = () => {
+      if (b.disabled) return;
+      b.disabled = true;
+      freshForUpdateAll(capNhat).then(list => {
+        b.disabled = false;
+        if (host.isConnected === false) return;   // the Store was left while the catalog was fetched
+        if (list !== capNhat) lai();              // a fresh catalog: the banner and the cards follow it
+        showUpdateAll(el, host, list);
+      });
     });
     // Same typed words, on the All tab.
     host.querySelectorAll("[data-kho-search-all]").forEach(b => b.onclick = () => doiLoai("all", true));
@@ -1489,5 +1720,7 @@
                         ghiConTro: ghiConTro, traConTro: traConTro, veKho: veKho,
                         caiGoiKho: caiGoiKho, caiPluginZip: caiPluginZip,
                         showNeedPassword: showNeedPassword,
-                        pluginZipView: pluginZipView };
+                        pluginZipView: pluginZipView,
+                        updatePlan: updatePlan, updateGuard: updateGuard, runUpdateAll: runUpdateAll,
+                        showUpdateAll: showUpdateAll, freshForUpdateAll: freshForUpdateAll };
 })();
