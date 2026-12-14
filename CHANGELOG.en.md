@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.731.5] - 2026-12-14
+### Security
+- **With user management turned off or removed, only the owner can use Javis**: other people's accounts cannot sign in, their existing sessions and API tokens are refused, and the work they queued does not start. Nothing is deleted: turn it back on and everything carries on.
+- **Locking an account also holds that person's queued work**, while the owner's and everyone else's keeps running.
+
 ## [0.731.4] - 2026-12-14
 ### Improved
 - **Groundwork for several people sharing one Javis**: the core can now keep accounts besides the owner's, each signing in with its own name and password on the same sign-in screen. Javis has no screen that creates an account yet, that belongs to an add-on coming later, so a single-user install is unchanged.
