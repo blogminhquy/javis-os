@@ -1868,6 +1868,28 @@ def _save_self_uid(conn_id: str, uid: str) -> None:
                 pass
 
 
+def _registry_self(conn_id: str) -> tuple:
+    """(uid, display name) of the account this connection is signed in as, from the CLI's own `accounts.json` in the
+    connection's session folder; ("", "") unless that folder holds exactly one account.
+
+    Issue #2287: the identity learned from the account's own echoes is empty after a restart, and stays empty for a
+    bot that has not yet spoken in a group, so a real tag of the bot read as a tag of someone else. The session
+    folder records who signed in there, which is not a guess. A connection with no folder of its own (the user's
+    home, possibly with several accounts) is not used."""
+    try:
+        import zalo_cli
+        import zalo_login
+        home = zalo_cli.home_of(ket_noi_theo_id(conn_id))
+        reg = zalo_login._registry(home) if home else {}
+    except Exception as e:  # noqa: BLE001 - an unreadable registry only means: unknown, as before
+        print(f"[zalo-personal {conn_id}] own account registry: {type(e).__name__}: {e}", file=sys.stderr)
+        return "", ""
+    if len(reg) != 1:
+        return "", ""
+    uid, name = next(iter(reg.items()))
+    return (uid, name) if re.fullmatch(r"[0-9]{4,30}", uid) else ("", "")
+
+
 def _hoc_danh_tinh(conn_id: str, msg: dict) -> None:
     """Nhớ id + tên Zalo của CHÍNH nick này từ một tin nó gửi. Cần để biết một tin trong nhóm có
     tag mình không (`mentions` chỉ có id, tag trong chữ chỉ có tên hiển thị). Tài liệu của MCP
@@ -1923,6 +1945,17 @@ def nhan_dien_goi(conn_id: str, ev: dict, ten_khac=()) -> tuple:
             minh = _ID_MINH.setdefault(str(conn_id), {})
             minh["uid"] = cached
             minh["_da_thay"] = {cached}
+    if not minh.get("uid"):
+        # Still unknown (no echo yet, cache expired) or the echoes disagree: the session folder's own record decides,
+        # and in a disagreement only when it names one of the ids the echoes showed.
+        r_uid, r_name = _registry_self(conn_id)
+        seen = minh.get("_da_thay") or set()
+        if r_uid and (not seen or r_uid in seen):
+            minh = _ID_MINH.setdefault(str(conn_id), {})
+            minh["uid"] = r_uid
+            minh.setdefault("_da_thay", set()).add(r_uid)
+            if r_name and not minh.get("ten"):
+                minh["ten"] = r_name
     uid = str(minh.get("uid") or "").strip()
     ten = {_chuan_ten(x) for x in (list(ten_khac or ()) + [minh.get("ten")]) if x}
     ten.discard("")

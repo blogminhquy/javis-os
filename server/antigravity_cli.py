@@ -1797,6 +1797,15 @@ class AntigravityCLI:
                       file=sys.stderr)
                 text += localefmt.chu(_CANH_BAO_HONG_DAU, _CANH_BAO_HONG_DAU_EN)
             yield {"type": "final", "content": text}
+        elif not ket.get("loi") and ket.get("co_tool"):
+            # Issue #2314: the CLI ran its own tools, then ended with no answer. Its output arrived, so this is not
+            # the old lost-stdout bug below; saying "upgrade the CLI" sent owners the wrong way.
+            yield {"type": "error",
+                   "content": localefmt.chu(
+                       "Antigravity CLI đã dùng công cụ nhưng kết thúc mà không viết câu trả lời nào. Hỏi lại, "
+                       "hoặc đổi sang model khác nếu lặp lại.",
+                       "Antigravity CLI used its tools but ended without writing an answer. Ask again, or switch "
+                       "to another model if it happens again.")}
         elif not ket.get("loi"):
             # Lưới an toàn cuối. Bản 1.0.0 của agy có lỗi nuốt stdout khi chạy qua ống dẫn
             # (issue #76 của google-antigravity/antigravity-cli); im lặng ở đây thì người dùng

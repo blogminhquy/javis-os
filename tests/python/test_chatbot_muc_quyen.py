@@ -369,6 +369,11 @@ main._grok_sub_stream = main._antigravity_sub_stream = lambda *a, **kw: _stream_
 for prov in _CLI_KHONG_HEP:
     _goi.clear()
     r = chay(prov, "cli", {**BOT, "muc_quyen": "auto"})
+    if prov in main.BOT_UNSAFE_CLI:
+        # Issue #2314: Antigravity never answers customers, at any level (shared HOME MCP config, its own tools).
+        check(f"{prov} ở mức Được ghi: từ chối trước khi dựng engine, nói rõ cho chủ",
+              r == main._bot_unsafe_cli_notice(prov) and not _goi)
+        continue
     cb = (r or {}).get("canh_bao") if isinstance(r, dict) else ""
     check(f"{prov} ở mức Được ghi: vẫn trả lời, KHÔNG gọi nhầm Anthropic API",
           isinstance(r, dict) and r.get("text") and not any(g.get("co_tool") for g in _goi))
