@@ -37,6 +37,8 @@ OWNER, ADMIN, MEMBER, PLUGIN, PUBLIC = "owner", "admin", "member", "plugin", "pu
 CLASSES = (OWNER, ADMIN, MEMBER, PLUGIN, PUBLIC)
 
 TABLE_PATH = Path(__file__).with_name("route_access.json")
+# What an account may do through one connection (mcp_catalog.PERM_RANK), lightest first.
+LEVELS = ("readonly", "safe", "full")
 SOCKET, MOUNT = "WS", "MOUNT"            # the "method" of a WebSocket route and of a mounted app in a table key
 _SKIP_METHODS = ("HEAD", "OPTIONS")      # follow GET, and CORS preflight: never declared on their own
 
@@ -183,6 +185,41 @@ def allowed(principal, need: str, /, **about) -> bool:
     except Exception as e:  # noqa: BLE001 - a broken provider must not open anything
         print(f"[access] {_provider_name or 'provider'} failed, answering no: {type(e).__name__}: {e}", file=sys.stderr)
         return False
+
+
+def connection_level(user_id, connection_id, /, **about) -> str:
+    """The most an account may do through one connection: one of LEVELS, or "" when the connection is not there for
+    it at all.
+
+    The owner: "full" (the connection's own level and the mode of the turn still apply on top of this). Another
+    account: the highest level the provider says yes to. The provider is asked the same kind of question as for a
+    route, from the top level down: {"need": "member", "kind": "connection", "connection": id, "level": level}.
+    An account that is not open, no provider, a provider that raises: "". Never raises."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return LEVELS[-1]
+        connection_id = str(connection_id or "")
+        if not principal.known or not connection_id:
+            return ""
+        # The provider is looked up once for all three levels (the hub asks this for every call and every listed
+        # connection), and the same checks as `account_open` and `allowed` are made against it.
+        ask = _current_provider()
+        if ask is None:
+            return ""
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return ""
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "connection", "connection": connection_id}
+        extra = {k: v for k, v in about.items() if k not in base and k != "level"}
+        for level in reversed(LEVELS):
+            if ask({**extra, **base, "level": level}) is True:
+                return level
+        return ""
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell a connection level, answering none: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
 
 
 # ---- which route a path belongs to ----

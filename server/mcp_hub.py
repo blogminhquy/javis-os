@@ -27,6 +27,7 @@ from urllib.parse import quote, unquote
 
 from fastapi.responses import JSONResponse, Response
 
+import access
 import brain_scope
 import chatbot_doc_tools
 import coding_files
@@ -34,6 +35,7 @@ import default_brain
 import config
 import doc_text
 import hub_trace
+import identity
 import job_recipes
 import kept
 import localefmt
@@ -522,6 +524,23 @@ def add_send_receipts(route):
     return route
 
 
+def _hub_account() -> str:
+    """The account this hub call runs for when it is NOT the owner's: its id. "" for the owner, for a turn that names
+    no account (a customer bot's) and for a call no turn stands behind, which all keep the rules they always had. A
+    turn stamped with nobody gives identity.NO_ACCOUNT, which holds no connection.
+    Read from the turn the server bound (turn_context), never from a header the caller wrote."""
+    return identity.turn_account(turn_context.current())
+
+
+def _account_level(who, conn) -> str:
+    """The level `who` (from `_hub_account`) holds on a connection, "" when it holds none (access.py)."""
+    return access.connection_level(who, (conn or {}).get("id"), connector=(conn or {}).get("connector_id") or "")
+
+
+_NOT_GRANTED = ("Tài khoản của bạn chưa được cấp kết nối này. Nhờ chủ máy cấp quyền ở phần quản lý người dùng.",
+                "This connection is not granted to your account. Ask the owner to grant it in user management.")
+
+
 def _guard(ent, fn, mode):
     """Bọc 1 route entry MCP thành async call có kiểm quyền + audit."""
     conn = ent["conn"]
@@ -531,15 +550,32 @@ def _guard(ent, fn, mode):
                                                   {"url": (ent.get("spec") or {}).get("url") or conn.get("url")})
 
     async def _call(args):
-        cls = mcp_catalog.classify(connector, tool, args)
-        ok, why = mcp_catalog.allowed(connector, conn.get("perm"), mode, tool, args)
+        # An account that is not the owner is checked again on every call, not only when the list was built: a level
+        # taken back or an account locked a moment ago must already hold here. It is capped at the level it was
+        # granted, and a tool nothing declares counts as a write for it.
+        who = _hub_account()
+        # `strict` is passed on only for such an account, so the owner's calls are made exactly as before.
+        perm, strict, whose = conn.get("perm"), (), {}
+        if who:
+            whose = {"user_id": who}
+            granted = _account_level(who, conn)
+            if not granted:
+                why = localefmt.chu(*_NOT_GRANTED)
+                _audit_append({"ts": datetime.now().isoformat(timespec="seconds"), "conn_id": conn["id"],
+                               "connector": conn.get("connector_id"), "label": conn.get("label"),
+                               "tool": tool, "mode": mode, "cls": "", "ok": False, "ms": 0, "err": why[:200],
+                               "args_keys": sorted((args or {}).keys()), **whose, **team_gate.audit_fields()})
+                return "ERROR: " + why
+            perm, strict = mcp_catalog.stricter(perm, granted), ("write",)
+        cls = mcp_catalog.classify(connector, tool, args, *strict)
+        ok, why = mcp_catalog.allowed(connector, perm, mode, tool, args, *strict)
         gated_ask = False
         if mode == team_gate.HUB_MODE and cls != "read":
             # 0.207.0: a gated Team step. Anything that is not a read is an outside action (review: a custom
             # connector's `send_email` is classed `write`, which `auto` would allow). The connection itself must allow
             # it at full; then only the owner's approval of this exact call for this step lets it through
             # (team_gate.py). No live gate means refused.
-            full_ok, full_why = mcp_catalog.allowed(connector, conn.get("perm"), "full", tool, args)
+            full_ok, full_why = mcp_catalog.allowed(connector, perm, "full", tool, args, *strict)
             ok, why, gated_ask = (False, full_why, False) if not full_ok else (False, "", True)
         if (ok or gated_ask) and not _rate_ok(conn["id"], connector):
             ok, gated_ask = False, False
@@ -554,7 +590,8 @@ def _guard(ent, fn, mode):
             _audit_append({"ts": datetime.now().isoformat(timespec="seconds"), "conn_id": conn["id"],
                            "connector": conn.get("connector_id"), "label": conn.get("label"),
                            "tool": tool, "mode": mode, "cls": cls, "ok": False, "ms": 0,
-                           "err": why[:200], "args_keys": sorted((args or {}).keys()), **team_gate.audit_fields()})
+                           "err": why[:200], "args_keys": sorted((args or {}).keys()), **whose,
+                           **team_gate.audit_fields()})
             return "ERROR: " + why
         t0 = time.time()
 
@@ -584,7 +621,7 @@ def _guard(ent, fn, mode):
                        "tool": tool, "mode": mode, "cls": cls,
                        "ok": not str(result).startswith("ERROR:"), "ms": int((time.time() - t0) * 1000),
                        "err": str(result)[:200] if str(result).startswith("ERROR:") else "",
-                       "args_keys": sorted((args or {}).keys()), **team_gate.audit_fields()})
+                       "args_keys": sorted((args or {}).keys()), **whose, **team_gate.audit_fields()})
         if cls == "read" and not str(result).startswith("ERROR:"):
             # Owner, 28/11/2026: a product photo a POS search returns to a dedicated bot's turn may be sent to that chat
             # (bot_images.py). Reads only (a send echoes what it sent), never a link that was in the arguments.
@@ -1007,10 +1044,15 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
                         "này mà không thấy tool của nó thì xem trang_thai: đang TẮT (bật lại ở "
                         "trang Ứng dụng) hoặc đang HỎNG lúc dò (bảo người dùng bấm Kiểm tra ở "
                         "trang Ứng dụng). Sai ở nguồn, không phải ở brain.")}]
+    who = _hub_account()
     for c in mcp_store.list_connections():
         con = mcp_catalog.get(c.get("connector_id")) or {}
+        level = _account_level(who, c) if who else ""
+        if who and not level:
+            continue        # an account that is not the owner only learns of the connections it was granted
         rec = {"connector": con.get("name") or c.get("connector_id"), "label": c.get("label"),
-               "namespace": c.get("slug"), "perm": c.get("perm"), "enabled": c.get("enabled"),
+               "namespace": c.get("slug"), "perm": mcp_catalog.stricter(c.get("perm"), level) if who else c.get("perm"),
+               "enabled": c.get("enabled"),
                "is_default": c.get("is_default"), "transport": c.get("transport"),
                "source": "javis_hub"}
         sk = suc_khoe.get(c.get("id")) or {}
@@ -1031,16 +1073,21 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
             rec["cach_mo"] = (f"Các tool này CÓ THẬT nhưng bị ẩn vì kết nối đang ở mức "
                               f"'{h.get('perm')}'. Muốn dùng thì bảo user tự nâng mức ở trang "
                               "Ứng dụng - Javis KHÔNG tự nâng quyền.")
+            if who:
+                rec["cach_mo"] = (f"These tools EXIST but are hidden because this account was granted only "
+                                  f"'{h.get('perm')}' on this connection. To use them, ask the owner to grant a "
+                                  "higher level. Javis never raises a level by itself.")
         out.append(rec)
     # Connector đấu vào TÀI KHOẢN Claude (Drive/Gmail/lịch...): engine Claude đã có sẵn dưới dạng
     # tool native mcp__<server>__* → chỉ model gọi THẲNG, KHÔNG bọc qua javis_run_tool/hub.
-    kind = _ambient_kind(include_ambient)
+    # The connectors of the owner's Claude account are not another account's to hear about.
+    kind = "" if who else _ambient_kind(include_ambient)
     if kind:
         for s in _ambient_for(kind):
             out.append({"connector": s["name"], "label": s["name"], "source": s.get("source") or "claude_account",
                         "goi_the_nao": f"Đã có sẵn trong danh sách tool: {_amb_tools(s)} "
                                        "- GỌI THẲNG, không qua javis_run_tool."})
-    elif owner_chat:
+    elif owner_chat and not who:
         # 0.228.0: an engine with no Claude account (Anthropic API, OpenAI API...) never gets these connectors. Not
         # listing them let the model answer "there is no such tool" with no way forward (customer report 2026-10-19,
         # browser control through a Composio connector added on claude.ai). Name them and the two real fixes.
@@ -2350,12 +2397,19 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # shares a cache entry with a brain that simply has no pins yet (that entry's route still counts calls).
     pins_key = tool_pins.key(vault_root, bot=for_bot) if use_pins else ""
     pins = tool_pins.pinned(pins_key) if use_pins else None
+    # An account that is not the owner gets its own list: only the connections it was granted, each at its level.
+    # The connectors of the owner's Claude account are never part of it.
+    who = _hub_account()
+    if who:
+        include_ambient = False
     key = (mode, str(vault_root or ""), bool(include_plugins), _ambient_kind(include_ambient),
            bool(force_lazy), lang, bool(staging), _ten_goc(workspace_root), _quyen_ctx, bool(for_bot),
            pins, str(_sid_ctx or ""))
     if tool_allowlist is not None:
         tool_allowlist = tuple(sorted(set(tool_allowlist)))
         key = key[:-1] + (tool_allowlist,) + key[-1:]
+    if who:
+        key = key[:-1] + ("account:" + who,) + key[-1:]      # the owner's keys stay as they were
     from improvement_task_skill_scope import current, ScopeUnavailable
     task_scope = current(vault_root or '')
     cache = task_scope._hub_cache if task_scope is not None else _cache
@@ -2403,6 +2457,7 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # gets no tool of that browser connection at all: whoever drives it browses as the owner.
     import browser_login
     owner_browser = for_bot and browser_login.in_use()
+    levels = {}          # conn_id -> the level `who` holds on it ("" = none), asked once per connection
     for t in raw_tools:
         raw = raw_route.get(t["fn"])
         if not raw:
@@ -2410,11 +2465,18 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         if owner_browser and browser_login.is_browser_spec(raw.get("spec")):
             continue
         conn = raw["conn"]
+        if who:
+            if conn["id"] not in levels:
+                levels[conn["id"]] = _account_level(who, conn)
+            if not levels[conn["id"]]:
+                continue     # not granted: for this account the connection is not there, not even as a hidden tool
         connector = mcp_catalog.with_server_read_only(mcp_catalog.get(conn.get("connector_id")),
                                                       {"url": (raw.get("spec") or {}).get("url") or conn.get("url")})
         # A gated Team step (0.207.0) lists like full: an outside action must be callable so the gate can stop it and
         # turn it into an approval request, and run it once approved. The call itself is still capped (`_guard`).
         eff = mcp_catalog.effective_perm(conn.get("perm"), "full" if mode == team_gate.HUB_MODE else mode)
+        if who:
+            eff = mcp_catalog.stricter(eff, levels[conn["id"]])
         # Tool ĐA HÀNH ĐỘNG (schema có tham số arg_rules.param, vd action của Pancake) → coi là
         # "read" lúc LIST để còn liệt kê được; chặn thật lúc call (đã có args). Tool thường →
         # phân loại tĩnh theo tool_meta/heuristic.
@@ -2425,7 +2487,7 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         theo_lenh = mcp_catalog.call_rule(connector, raw["tool"]) is not None
         multiplexed = bool(rules.get("param") and rules["param"] in props) or theo_lenh
         cls = ("read" if multiplexed and not theo_lenh
-               else mcp_catalog.classify(connector, raw["tool"], None))
+               else mcp_catalog.classify(connector, raw["tool"], None, *(("write",) if who else ())))
         # Lọc lúc LIST: readonly ẩn tool ghi/nguy hiểm tĩnh; safe ẩn tool nguy hiểm tĩnh.
         if (eff == "readonly" and cls in ("write", "danger")) or (eff == "safe" and cls == "danger"):
             h = hidden.setdefault(conn["id"], {"perm": eff, "ns": conn.get("namespace"), "tools": []})
@@ -2490,7 +2552,10 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # Trùng tên tool đã có (MCP/builtin) → BỎ QUA (không cho plugin shadow tool lõi).
     try:
         import plugins_host
-        if include_plugins:
+        # An account that is not the owner gets no plugin tool yet: reminders, loops, team jobs and the like do not
+        # record who made them, so their later runs would act with the owner's reach. The confined chat of such an
+        # account opens the ones that are safe for it (plugins_host also refuses the call itself).
+        if include_plugins and not who:
             p_tools, p_route = await asyncio.to_thread(plugins_host.plugin_tools, mode, vault_root)
             for t in p_tools:
                 fn = t["fn"]
@@ -2510,8 +2575,9 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     except Exception as e:
         print(f"[hub] plugin host lỗi: {type(e).__name__}: {e}", file=sys.stderr)
 
-    # Owner-only tools leave a bot's list BEFORE the lazy tier, or `javis_run_tool` would still dispatch them.
-    if for_bot:
+    # Owner-only tools leave a bot's list BEFORE the lazy tier, or `javis_run_tool` would still dispatch them. The
+    # same goes for an account that is not the owner.
+    if for_bot or who:
         tools_spec = [t for t in tools_spec if t.get("fn") not in OWNER_ONLY_TOOLS]
         for fn in OWNER_ONLY_TOOLS:
             route.pop(fn, None)
@@ -3048,8 +3114,17 @@ async def handle_http(request):
     auth = request.headers.get("authorization") or ""
     # compare_digest: /hub/mcp là endpoint public (không cookie), token là lớp auth duy nhất
     # → so sánh hằng-thời-gian chống dò theo timing.
+    own_key = ""
     if not _secrets.compare_digest(auth, f"Bearer {hub_token()}"):
-        return JSONResponse({"error": "unauthorized"}, status_code=401)
+        # A turn's own key (turn_context.issue_key) also opens the hub, for that turn alone. It is what the engine of
+        # an account that is not the owner is handed in place of the install's token: every call it makes is then
+        # tied to the account the server bound to that turn, and the key dies with the turn.
+        own_key = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+        # Only the key of a turn that runs for such an account opens the hub. The owner's and a customer bot's turn
+        # keys are handed around more freely (Codex puts one in its command line) and must stay worth nothing alone.
+        _for = identity.turn_account(turn_context.resolve_key(own_key)) if own_key else ""
+        if not _for or _for == identity.NO_ACCOUNT:
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
     mode = (request.headers.get("x-javis-mode") or "full").strip().lower()
     # Engine SDK đấu plugin in-process gửi header này để hub bỏ nhóm plugin (tránh tool trùng)
     include_plugins = (request.headers.get("x-javis-no-plugins") or "").strip() != "1"
@@ -3083,7 +3158,7 @@ async def handle_http(request):
     # that turn issued; the header names nobody by itself, so a forged or stale key is just None.
     # ALWAYS bind, even to None: this request must never inherit a turn from whatever context
     # the server happens to run it in.
-    turn_key = request.headers.get(turn_context.HEADER.lower())
+    turn_key = own_key or request.headers.get(turn_context.HEADER.lower())
     tok = turn_context.bind(turn_context.resolve_key(turn_key))
     # The same key names this turn's record of repeated results (tool_result_reuse, CLI engines).
     reuse_tok = tool_result_reuse.HUB_TURN.set(tool_result_reuse.turn_id_for_key(turn_key))

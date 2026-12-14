@@ -296,6 +296,27 @@ riêng của plugin dưới `/ext`) hoặc `public` (không cần đăng nhập)
 - Không tự kiểm quyền trong từng đường. Hỏi một chỗ: `access.allowed(identity.of(request), <loại>, ...)`. Người gọi
   không rõ là ai thì `identity.of` trả `NOBODY`, không bao giờ là chủ.
 
+## Kết nối và tài khoản không phải chủ (từ 2026-12-14)
+
+Kết nối (MCP) mặc định là của chủ. Tài khoản khác chỉ dùng được kết nối đã được cấp, hỏi qua
+`access.connection_level(user_id, connection_id)`: trả `readonly`, `safe`, `full` hoặc rỗng (chưa cấp).
+
+- Trung tâm kết nối áp trần này ở hai chỗ trong `server/mcp_hub.py`: lúc dựng danh sách tool
+  (`_discover_all_cached`) và lúc gọi (`_guard`). Thêm một đường mới cho model chạm vào kết nối thì phải đi qua
+  route đã bọc `_guard`, không gọi thẳng `mcp_client`.
+- Ai đang gọi lấy từ lượt do máy chủ gắn (`_hub_account`, đọc `turn_context`), không đọc từ header.
+- Tool chưa khai loại trong catalog thì với tài khoản không phải chủ coi là ghi. Connector mới nên khai `tool_meta`
+  đầy đủ để mức Chỉ đọc còn dùng được.
+- Plugin quản lý người dùng trả lời câu hỏi `{"need": "member", "kind": "connection", "connection", "level"}` qua
+  `ctx.register_permission_provider`. Chỉ `True` mới là được.
+- Tài khoản không phải chủ chưa có công cụ plugin nào (`plugins_host._make_call` chặn lúc gọi, hub bỏ khỏi danh
+  sách) và không có `OWNER_ONLY_TOOLS`. Lý do: nhắc lịch, vòng lặp, việc nhóm chưa ghi ai tạo, lần chạy sau sẽ mang
+  quyền của chủ. Mở một công cụ plugin cho họ chỉ khi việc nó tạo ra ghi người tạo và lần chạy được đóng dấu người đó.
+- Trần này chưa đủ khi lượt của tài khoản đó có shell hoặc engine của nó cầm khoá chung của máy (`hub_token`): khoá
+  chung không kèm lượt là quyền của chủ. Đường chat bị nhốt cho tài khoản không phải chủ (D3) phải tắt shell và đưa
+  cho engine cấu hình chỉ mang khoá riêng của lượt, không mang `hub_token`. Công cụ ghi file của tài khoản đó cũng
+  không được ghi vào `Javis/loops/`: vòng lặp là file thường và chạy trong lượt không đóng dấu, tức quyền của chủ.
+
 ## Viết CHANGELOG.md
 
 Chủ repo đọc nhật ký cập nhật trên màn hình dọc (2026-08-12), nên viết CHO NGƯỜI ĐỌC TRÊN ĐIỆN

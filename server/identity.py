@@ -147,6 +147,23 @@ def turn_user(turn) -> str:
     return OWNER_ID if turn.get("la_chu") else ""
 
 
+def turn_account(turn) -> str:
+    """The account a turn runs for when that is someone other than the owner: its id. "" for the owner's turns and
+    for turns that name no account (a customer bot's, code that does not stamp yet), which keep the rules they always
+    had. A turn stamped with something that is not an account id (NOBODY) gives NO_ACCOUNT, which is never an id, so
+    every check made for it fails instead of reading it as the owner's."""
+    if not isinstance(turn, dict) or "user_id" not in turn:
+        return ""
+    uid = clean_user_id(turn.get("user_id"))
+    if not uid:
+        return NO_ACCOUNT
+    return "" if uid == OWNER_ID else uid
+
+
+# What `turn_account` gives for a turn stamped with nobody. Not an id (`clean_user_id` refuses it).
+NO_ACCOUNT = "-"
+
+
 def turn_is_owner(turn) -> bool:
     """The owner's turn: the owner's id, and an owner flag that does not say otherwise."""
     return turn_user(turn) == OWNER_ID and bool(turn.get("la_chu", True))

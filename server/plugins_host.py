@@ -1171,6 +1171,14 @@ def _make_call(tool: dict, ctx: PluginContext, mode: str):
     name = tool["name"]
 
     async def _call(args):
+        # A turn of an account that is not the owner calls no plugin tool yet: what plugins create (reminders, loops,
+        # team jobs) does not record who made it and would later run with the owner's reach. Checked at the call,
+        # because an engine can wire plugin tools in-process without the hub's list.
+        import identity
+        if identity.turn_account(turn_context.current()):
+            return "ERROR: " + localefmt.chu(
+                f"Tài khoản của bạn chưa dùng được công cụ '{name}'. Nhờ chủ máy làm việc này.",
+                f"Your account cannot use the tool '{name}' yet. Ask the owner to do this.")
         min_mode = _required_mode(tool, args)
         if str(mode or "").strip().lower() == "gated" and min_mode != "readonly":
             # 0.207.0: a gated Team step. A plugin that writes or acts (review: `javis_task` and `javis_schedule` are

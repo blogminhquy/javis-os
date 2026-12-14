@@ -698,10 +698,12 @@ def with_server_read_only(connector, conn):
     return {**(connector or {}), "sql_read_tools": ["execute_sql"]}
 
 
-def classify(connector, tool, args=None):
+def classify(connector, tool, args=None, unknown="read"):
     """'read' | 'write' | 'danger' cho MỘT lời gọi tool (tên GỐC, không namespace).
     args=None (lúc tools/list) → tool đa hành động tạm coi 'read' để còn LIỆT KÊ được;
-    chặn thật diễn ra lúc tools/call khi đã có args."""
+    chặn thật diễn ra lúc tools/call khi đã có args.
+    `unknown`: the class of a tool nothing declares and whose name holds no write verb. "read" for the owner, as
+    always; the hub passes "write" for an account that is not the owner, so an undeclared tool is never a read."""
     c = connector or {}
     meta = c.get("tool_meta") or {}
     t = (tool or "").lower()
@@ -752,7 +754,14 @@ def classify(connector, tool, args=None):
         return "read"   # đa hành động, chưa có args → xem ghi chú docstring
     if any(h in t for h in WRITE_HINTS):
         return "write"
-    return "read"
+    return unknown if unknown in ("read", "write", "danger") else "read"
+
+
+def stricter(perm, other):
+    """The lower of two connection levels. A level this version does not know counts as full, as elsewhere."""
+    perm = perm if perm in PERM_RANK else "full"
+    other = other if other in PERM_RANK else "full"
+    return perm if PERM_RANK[perm] <= PERM_RANK[other] else other
 
 
 def effective_perm(perm, mode):
@@ -762,12 +771,12 @@ def effective_perm(perm, mode):
     return perm if PERM_RANK[perm] <= PERM_RANK[cap] else cap
 
 
-def allowed(connector, perm, mode, tool, args=None):
-    """(ok, lý_do_chặn_tiếng_Việt). Lớp CỨNG - không phụ thuộc prompt."""
+def allowed(connector, perm, mode, tool, args=None, unknown="read"):
+    """(ok, lý_do_chặn_tiếng_Việt). Lớp CỨNG - không phụ thuộc prompt. `unknown`: see classify."""
     eff = effective_perm(perm, mode)
     if eff == "full":
         return True, ""
-    cls = classify(connector, tool, args)
+    cls = classify(connector, tool, args) if unknown == "read" else classify(connector, tool, args, unknown)
     if cls == "read":
         return True, ""
     if eff == "safe" and cls == "write":
