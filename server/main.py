@@ -2042,13 +2042,16 @@ async def auth_status(request: Request):
     has_session = cfgmod.valid_session(request.cookies.get("javis_session", ""))
     # authed: có session thật; HOẶC bản local không bắt buộc login + chưa đặt mật khẩu (giữ UX cũ).
     authed = (enabled and has_session) or (not enabled and not require)
+    # What only the owner needs (the wizard's step, the 2FA recovery codes left) goes to the owner's browser only. Another
+    # account's browser reads the machine as set up, so its dashboard never opens the owner's wizard.
+    owner = authed and _status_user(request, authed) == identity.OWNER_ID
     return {"needs_setup": not enabled, "auth_required": enabled or require,
             "require_login": require, "authed": authed,
             "activation_required": not enabled and not _on_this_machine(request) and admin_setup.code_required(),
             # The wizard's "This device is verified" line: only true for a browser on the machine itself.
             "this_device": _on_this_machine(request),
-            "setup_step": cfg.get("setup_step", 0) if authed and not cfg.get("setup_done") else 0,
-            "setup_done": bool(authed and cfg.get("setup_done")),
+            "setup_step": cfg.get("setup_step", 0) if owner and not cfg.get("setup_done") else 0,
+            "setup_done": bool(authed and (cfg.get("setup_done") or not owner)),
             # The password is gone but an owner had one: the account form is shut here (see auth_setup), so the
             # dashboard shows the sign-in page with the way back instead of a form that would only refuse.
             "setup_locked": (not enabled) and cfgmod.setup_locked(cfg) and not _on_this_machine(request),
@@ -2060,7 +2063,7 @@ async def auth_status(request: Request):
             # cùng lý lẽ với totp_enabled: sau lần nhập mật khẩu đầu thì kẻ tấn công cũng
             # tự biết, còn CHỦ thì cần biết NGAY để khỏi tưởng 2FA "tự tắt".
             "totp_broken": cfgmod.totp_hong(cfg),
-            "totp_recovery_left": (cfgmod.totp_recovery_left(cfg) if authed else None),
+            "totp_recovery_left": (cfgmod.totp_recovery_left(cfg) if owner else None),
             # install.sh có thể ghi JAVIS_SETUP_2FA=1 vào .env khi người cài chọn bật 2FA.
             # Đây chỉ là LỜI NHẮC cho giao diện mở sẵn màn bật, không phải một cơ chế bảo mật.
             "totp_suggested": (_env_bat("JAVIS_SETUP_2FA") and not cfgmod.totp_enabled(cfg)),
@@ -10662,9 +10665,9 @@ async def health(request: Request):
     cli = _HEALTH_CLI.get()
     out = {"status": "ok", "claude_cli_available": cli is not None}
     # 2026-11-10: the probe is public (watchdog, uptime checks, the CLI). The two absolute paths, which usually give
-    # away the OS user and the install folder, go only to a signed-in session or to this machine itself.
+    # away the OS user and the install folder, go only to the owner's signed-in session or to this machine itself.
     if (not cfgmod.gate_active() or _direct_local_request(request)
-            or cfgmod.valid_session(request.cookies.get("javis_session", ""))):
+            or cfgmod.session_user(request.cookies.get("javis_session", "")) == identity.OWNER_ID):
         out["claude_cli"] = cli or "NOT FOUND"
         out["cwd"] = CLAUDE_CWD
     return out

@@ -13,11 +13,16 @@ Contract:
    the user, and records it once however often it is used.
 4. Nothing is refused: `main._brain_root` and `mcp_hub.resolve_vault` return what they returned before.
 5. The record never grows without bound, and a record that cannot be written does not break the caller.
+6. An entry of BRAINS_DIR that is a link to a folder elsewhere is a brain of the list, by the chat and by the hub. A
+   path that climbs out through such a link with ".." is not.
+7. The record is written off the caller's thread, the hub records the user of the turn, and lines handed over while
+   the file is trimmed are all kept, whole.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
 import os
 import tempfile
+import threading
 from pathlib import Path
 
 _TMP = Path(tempfile.mkdtemp(prefix="javis-brain-scope-"))
@@ -32,6 +37,7 @@ os.environ["BRAINS_DIR"] = str(_BRAINS)
 import brain_scope as bs   # noqa: E402
 import main                # noqa: E402
 import mcp_hub             # noqa: E402
+import turn_context        # noqa: E402
 
 _fails = []
 LOG = _STATE / bs.LOG_NAME
@@ -44,6 +50,7 @@ def check(name, cond, detail=""):
 
 
 def rows():
+    bs.flush()
     return [json.loads(x) for x in LOG.read_text(encoding="utf-8").splitlines()] if LOG.exists() else []
 
 
@@ -87,16 +94,90 @@ LOG.write_text("\n".join(json.dumps({"ts": 1, "path": "/x/%d" % i, "where": "old
                          for i in range(6000)) + "\n", encoding="utf-8")
 check("the test file is past the limit", LOG.stat().st_size > bs.MAX_BYTES)
 bs.note(_TMP / "elsewhere", _BRAINS, "test:rotate")
+bs.flush()
 check("past the limit the older half is dropped", LOG.stat().st_size < bs.MAX_BYTES and rows()[-1]["where"] == "test:rotate")
 _real = bs._log_path
 try:
     bs._log_path = lambda: _TMP / "no-such-folder" / "x.jsonl"
     check("a record that cannot be written does not raise", bs.note(_TMP, _BRAINS, "test:unwritable") is True)
+    check("and the writer goes on after it", bs.flush())
 finally:
     bs._log_path = _real
 check("a value that is not a path does not raise", bs.note("\0bad", _BRAINS, "test:bad") in (True, False))
 main._brain_paths_changed()
 check("after brains change the answer is decided again", bs._listed == {})
+
+# 6. A brain of the list kept on another drive, through a link in BRAINS_DIR
+_FAR = _TMP / "other-drive" / "Shop"
+(_FAR / "notes").mkdir(parents=True)
+(_TMP / "other-drive" / "Secret").mkdir()
+try:
+    os.symlink(_FAR, _BRAINS / "Shop", target_is_directory=True)
+    _links = True
+except (OSError, NotImplementedError):
+    _links = False
+    print("skip links: this system cannot make one")
+if _links:
+    main._brain_paths_changed()
+    before = len(rows())
+    check("a linked entry of BRAINS_DIR is a brain of the list", bs.listed(_BRAINS / "Shop", _BRAINS))
+    check("the chat accepts it and records nothing",
+          main._brain_root(str(_BRAINS / "Shop")) == str(_BRAINS / "Shop") and len(rows()) == before)
+    mcp_hub.resolve_vault(str(_BRAINS / "Shop"))
+    check("the hub records nothing for it either", len(rows()) == before, str(rows()[before:]))
+    check("climbing out through the link is not a brain of the list",
+          not bs.listed(str(_BRAINS / "Shop" / ".." / "Secret"), _BRAINS))
+    check("a folder inside the linked brain is not one", not bs.listed(_BRAINS / "Shop" / "notes", _BRAINS))
+    check("the far folder named directly is still outside", not bs.listed(_FAR, _BRAINS))
+    hidden = _BRAINS / ".old"
+    os.symlink(_FAR, hidden, target_is_directory=True)
+    check("a hidden link is not a brain of the list", not bs.listed(hidden, _BRAINS))
+    # A brains folder written with ".." after a link: the real folder is where the system goes, not the text.
+    _deep = _TMP / "data" / "deep"
+    _deep.mkdir(parents=True)
+    (_TMP / "data" / "brains" / "Real").mkdir(parents=True)
+    (_TMP / "x" / "brains" / "Other").mkdir(parents=True)
+    os.symlink(_deep, _TMP / "x" / "link", target_is_directory=True)
+    _odd = str(_TMP / "x" / "link" / ".." / "brains")
+    check("with a brains folder written through a link and '..', its real entries are brains of the list",
+          bs.listed(_TMP / "data" / "brains" / "Real", _odd))
+    check("and a folder the text alone points at is not",
+          not bs.listed(_TMP / "x" / "brains" / "Other", _odd))
+    os.symlink(_BRAINS, _TMP / "brains-link", target_is_directory=True)
+    check("an entry named through a link to the brains folder is a brain of the list",
+          bs.listed(_TMP / "brains-link" / "Work", _BRAINS))
+
+# 7. Off the caller's thread, with the user, and whole across a trim
+_threads = []
+_real_append = bs._append
+bs._append = lambda line: (_threads.append(threading.current_thread()), _real_append(line))
+try:
+    bs.note(_TMP / "elsewhere" / "x1", _BRAINS, "test:thread")
+    bs.flush()
+finally:
+    bs._append = _real_append
+check("the line is written by another thread", _threads and _threads[0] is not threading.current_thread())
+_UHUB = _TMP / "hub-vault"
+_UHUB.mkdir()
+_tok = turn_context.bind({"user_id": "tam"})
+try:
+    mcp_hub.resolve_vault(str(_UHUB))
+finally:
+    turn_context.reset(_tok)
+got = [r for r in rows() if r["path"] == str(_UHUB.resolve())]
+check("the hub records the user of the turn", got and got[0]["user"] == "tam", str(got))
+LOG.write_text("\n".join(json.dumps({"ts": 1, "path": "/y/%d" % i, "where": "old", "user": ""})
+                         for i in range(6000)) + "\n", encoding="utf-8")
+_many = [_TMP / "burst" / str(i) for i in range(300)]
+_ts = [threading.Thread(target=bs.note, args=(m, _BRAINS, "test:burst")) for m in _many]
+for t in _ts:
+    t.start()
+for t in _ts:
+    t.join()
+burst = [r for r in rows() if r["where"] == "test:burst"]
+check("every line handed over during a trim is kept", len(burst) == len(_many), str(len(burst)))
+check("no stray file is left beside the record",
+      [x.name for x in _STATE.iterdir() if x.name.startswith("." + bs.LOG_NAME)] == [])
 
 if _fails:
     raise SystemExit(f"FAILED: {_fails}")

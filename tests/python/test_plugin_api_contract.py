@@ -47,6 +47,13 @@ def check(name, cond, detail=""):
 
 now = plugin_api.contract()
 if "--update" in sys.argv:
+    # --update stores what was ADDED, or a new number. It never stores a promise taken back under the same number:
+    # that would hide the break from the check below instead of fixing it.
+    old = json.loads(STORED.read_text(encoding="utf-8")) if STORED.exists() else None
+    taken = plugin_api.broken_promises(old, now) if old and old.get("version") == now["version"] else []
+    if taken:
+        raise SystemExit("not stored: under the same API number this takes back " + "; ".join(taken[:4])
+                         + ". Put it back, or raise plugin_api.VERSION first")
     STORED.write_text(json.dumps(now, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"plugin_api_contract.json: stored the surface of plugin API {now['version']}")
 stored = json.loads(STORED.read_text(encoding="utf-8"))
