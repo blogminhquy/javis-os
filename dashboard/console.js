@@ -139,11 +139,17 @@
     { id: "ket_noi", get label() { return t("nav.group.ket_noi"); },     icon: GICON.ket_noi,     ids: ["mcp", "packs", "channels", "logins", "webhooks"] },
     { id: "he_thong", get label() { return t("nav.group.he_thong"); },    icon: GICON.he_thong,    ids: ["models", "settings", "account"], foot: true },
   ];
-  // Each group folds on its own (2026-12-13; before, one at a time). A fold by hand is saved by group id.
-  const RAIL_OPEN_KEY = "javis_rail_open";
-  const RAIL_OPEN_DEFAULT = ["viec", "bo_nao"];
+  // 2026-12-14 (owner): one group open at a time. Opening a group folds the others, so the menu never grows longer than
+  // the window. The saved value is the id of the open group ("" when the owner folded them all); the key is new because
+  // the value of the day before (one true/false per group) means something else.
+  const RAIL_OPEN_KEY = "javis_rail_open_one";
+  const RAIL_OPEN_DEFAULT = "viec";
   function railOpenSaved() {
-    try { return JSON.parse(localStorage.getItem(RAIL_OPEN_KEY)) || {}; } catch (e) { return {}; }
+    try {
+      const v = localStorage.getItem(RAIL_OPEN_KEY);
+      if (v === null) return RAIL_OPEN_DEFAULT;
+      return RAIL_GROUPS.some(g => g.id === v) ? v : "";
+    } catch (e) { return RAIL_OPEN_DEFAULT; }
   }
   const railGroupByLabel = (label) => RAIL_GROUPS.find(g => g.label === label);
   const RAIL_BY_ID = Object.fromEntries(RAIL_ITEMS.map(i => [i.id, i]));
@@ -432,7 +438,8 @@
       if (resolved === "chat" || resolved === "workspace") id = resolved;
     } catch (e) {}
     const store = Alpine.store("nav");
-    store.openGroup = groupLabelOf(id) || groupLabelOf("home");   // Chat stands alone: keep the Brain group open
+    // The menu shows where the owner lands. Chat stands alone, so it keeps the group that was open last.
+    const landGroup = groupLabelOf(id); if (landGroup) store.openGroup = landGroup;
     navigateTo(id);
   }
   function navigateTo(id) {
@@ -9140,10 +9147,10 @@
     Alpine.store("nav", {
       active: "home",
       items: RAIL_ITEMS,
-      opened: railOpenSaved(),   // { group id: true|false }
-      // "openGroup = label" (a page opened) reveals its group for this visit, never against a fold made by hand.
+      opened: railOpenSaved(),   // id of the one open group, "" when every group is folded
+      // "openGroup = label" (a page opened) reveals its group, which folds the others like a tap on its header does.
       get openGroup() { return ""; },
-      set openGroup(label) { const g = railGroupByLabel(label); if (g && !(g.id in this.opened)) this.opened[g.id] = true; },
+      set openGroup(label) { const g = railGroupByLabel(label); if (g && this.opened !== g.id) this.setOpen(g.id); },
       collapsed: (() => { try { return localStorage.getItem("javis_rail_collapsed") === "1"; } catch (e) { return false; } })(),
       collapseIcon: COLLAPSE_ICON,
       // Alpine không biết từ điển i18n đổi (nó là object thuần), nên phải có một biến
@@ -9159,14 +9166,18 @@
       get meta() { void this.i18nTick; return VIEW_META[this.active] || VIEW_META.home; },
       isOpen(label) {
         const g = railGroupByLabel(label);
-        return !!g && (g.id in this.opened ? !!this.opened[g.id] : RAIL_OPEN_DEFAULT.includes(g.id));
+        return !!g && this.opened === g.id;
       },
       toggleGroup(label, force) {
         const g = railGroupByLabel(label);
         if (!g) return;
-        this.opened[g.id] = force === undefined ? !this.isOpen(label) : !!force;
-        const o = railOpenSaved(); o[g.id] = this.opened[g.id];
-        try { localStorage.setItem(RAIL_OPEN_KEY, JSON.stringify(o)); } catch (e) {}
+        const open = force === undefined ? !this.isOpen(label) : !!force;
+        if (open) { if (this.opened !== g.id) this.setOpen(g.id); }
+        else if (this.opened === g.id) this.setOpen("");
+      },
+      setOpen(id) {
+        this.opened = id;
+        try { localStorage.setItem(RAIL_OPEN_KEY, id); } catch (e) {}
       },
       toggleCollapsed() {   // thu/mở sidebar: thu → chỉ còn icon; mở → đầy chữ. Nhớ lựa chọn qua localStorage.
         this.collapsed = !this.collapsed;

@@ -2320,7 +2320,15 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 @media (max-width: 760px) { .pg-loading { font-size: 16px; } }
 /* Start-up screen (2026-11-09, boot-splash.js): covers the app from the first paint until the first page has its data. */
 .boot-splash { position: fixed; inset: 0; z-index: 100000; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 14px; padding: 24px; text-align: center; background: var(--bg, #f7f5f2); color: var(--text2);
+  justify-content: center; gap: 14px; padding: 24px; text-align: center; color: var(--text2);
+  /* 2026-12-14 (owner): the waiting screen wears the same scene as a new chat (hills, sun or moon, haze, stars in the
+     dark theme), so the app opens on one picture instead of a blank page. Plain background layers of pictures the chat
+     greeting uses anyway; each has a fallback, because a missing variable would drop the page colour with it. */
+  background: var(--scene-hills, none) 65% 100% / max(100%, 1100px) 34% no-repeat,
+    var(--scene-sun, none) right 11% top 84% / auto 24% no-repeat,
+    linear-gradient(transparent, var(--scene-glow, transparent) 74%) 0 100% / 100% 38% no-repeat,
+    var(--scene-stars, none) 50% 20% / 100% 60% no-repeat,
+    var(--bg, #f7f5f2);
   transition: opacity .15s ease; }
 .boot-splash.boot-out { opacity: 0; pointer-events: none; }
 .boot-logo { width: 64px; height: 64px; border-radius: 16px; object-fit: contain; }
@@ -5371,15 +5379,22 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   .chat-hello img { width: 58px; height: 58px; }
   /* A narrow screen shows the right two thirds of the scene, as the sample does, so the sun and both forests stay in. */
   .chat-hello::after { height: 31%; background-size: 149% 100%, auto 78%, auto; background-position: 65% 100%, right -14% top -6%, 0 0; }
-  /* Keyboard up: the room is for typing. The scene and the star go, the composer sits on the keyboard as it always did. */
-  body.kb-open .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { padding-bottom: 0; justify-content: flex-start; }
+  /* Keyboard up (2026-12-14, owner): the scene stays while the first message is typed and goes only once it is sent.
+     The room left above the keyboard (--vv-h, mobile-chat.js) decides how much of it shows: a strip of hills under the
+     composer that grows with the room, and the star once there is room for it too. On a small phone both shrink to
+     nothing and the composer sits on the keyboard, so typing never loses a line to the picture. */
+  body.kb-open .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { justify-content: flex-start;
+    padding-bottom: clamp(0px, calc(var(--vv-h, 100vh) - 352px), 96px); }
   body.kb-open .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) > .chat-hello { margin-top: auto; margin-bottom: auto; }
-  body.kb-open .chat-hello::before, body.kb-open .chat-hello::after, body.kb-open .chat-hello img { display: none; }
+  /* 1.34 times the strip: the birds at the top of the picture then stay under the model row instead of crossing it. */
+  body.kb-open .chat-hello::after { height: clamp(0px, calc((var(--vv-h, 100vh) - 352px) * 1.34), 128px); }
+  body.kb-open .chat-hello img { width: auto; margin-bottom: 0;
+    height: clamp(0px, calc((var(--vv-h, 100vh) - 500px) * 99), 52px); }
 }
 /* A short window (a phone on its side, a small laptop pane): the greeting keeps its two lines, the picture goes. */
 @media (max-height: 560px) {
-  .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { padding-bottom: 0; }
-  .chat-hello::before, .chat-hello::after, .chat-hello img { display: none; }
+  body:not(.kb-open) .chatpage-main:not(.edit-on) > .chatpage-slot:has(> #chatArea:empty) { padding-bottom: 0; }
+  body:not(.kb-open) .chat-hello::before, body:not(.kb-open) .chat-hello::after, body:not(.kb-open) .chat-hello img { display: none; }
 }
 
 /* ===== The same scene behind the other empty starting screens (2026-12-13) =====
@@ -5407,20 +5422,19 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
     var(--scene-sun) right 11% top 82% / auto 26% no-repeat,
     linear-gradient(transparent, var(--scene-glow) 74%) 0 100% / 100% 40% no-repeat,
     var(--scene-stars) 50% 20% / 100% 60% no-repeat; }
-/* Typing on a phone, or a short window: the room is for the work, the picture goes. Same selectors as above (with the
-   body class in front, or later in the file), so these win. */
+/* A short window: the room is for the work, the picture goes. 2026-12-14 (owner): typing on a phone no longer clears
+   it, the picture stays until the first message is sent; a phone's window is short while the keyboard is up, so the
+   short-window rule stands down then. Same selectors as above (later in the file), so these win. */
 @media (max-width: 860px) {
   /* A phone's composer is taller (two rows and the model row), so the hills sit higher and fade sooner. */
   .ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
   .tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat) {
     background-size: 100% 52%, max(100%, 1100px) 36%, auto 20%, 100% 56%, 100% 52%;
     background-position: 0 100%, 65% 78%, right 8% top 67%, 0 100%, 50% 30%; }
-  body.kb-open .ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
-  body.kb-open .tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat) { background: none; }
 }
 @media (max-height: 560px) {
-  .ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
-  .tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat),
+  body:not(.kb-open) .ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty),
+  body:not(.kb-open) .tm-chat:not(.edit-on):has(> .tm-msgs > .tm-empty-chat),
   .tm-page:has(> .tm-list .tm-guide) > .tm-chat:not(.edit-on),
   .ht-wrap .ht-thread:has(> .ht-thread-empty) { background: none; }
 }

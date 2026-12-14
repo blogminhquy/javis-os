@@ -23,7 +23,7 @@ check("console.css has the block", start > 0);
 const part = (start > 0 ? CSS.slice(start) : "").replace(/\/\*[\s\S]*?\*\//g, "");
 const rules = [];
 part.replace(/([^{}]+)\{([^{}]*)\}/g, (m, sel, body) => { rules.push({ sel: sel.replace(/@media[^{]*\{/, "").trim().replace(/\s+/g, " "), body: body.trim() }); return m; });
-check("there are rules to judge", rules.length >= 5, rules.length);
+check("there are rules to judge", rules.length >= 4, rules.length);   // 2026-12-14: the keyboard rule is gone, see the end
 
 // ---- where it shows ---------------------------------------------------------------------------------------------
 const PARTNER = ".ws-main:not(.edit-on):not(.onboard-on):has(> .ws-slot > #chatArea:empty)";
@@ -67,12 +67,15 @@ check("above a composer the hills fade into the page colour first", !!withCompos
 check("a narrow pane crops the scene instead of squeezing it", paints.every(r => /max\(100%, 1100px\)/.test(r.body)));
 
 // ---- it steps aside -----------------------------------------------------------------------------------------------
+// 2026-12-14 (owner): the picture stays while the first message is typed on a phone and goes only once it is sent, so
+// the keyboard no longer clears it (it did the day before). A short window without the keyboard still does.
 const none = rules.filter(r => /^background: none;$/.test(r.body));
-const kb = none.find(r => /body\.kb-open/.test(r.sel));
-check("a phone keyboard takes the picture away where one can type", !!kb && kb.sel.indexOf("body.kb-open " + PARTNER) >= 0 && kb.sel.indexOf("body.kb-open " + TEAM_CHAT) >= 0, kb && kb.sel);
-const short = none.find(r => !/body\.kb-open/.test(r.sel));
+check("the phone keyboard no longer takes the picture away", !none.some(r => /body\.kb-open /.test(r.sel)), none.map(r => r.sel));
+const short = none[0];
 check("a short window takes it away everywhere, with selectors as strong as the ones that paint",
-  !!short && [PARTNER, TEAM_CHAT, TEAM_NONE, CHATBOT].every(s => short.sel.indexOf(s) >= 0) && /@media \(max-height: 560px\)/.test(part), short && short.sel);
+  none.length === 1 && [PARTNER, TEAM_CHAT, TEAM_NONE, CHATBOT].every(s => short.sel.indexOf(s) >= 0) && /@media \(max-height: 560px\)/.test(part), short && short.sel);
+check("where one can type, the short-window rule stands down while the keyboard is up (a phone's window is short then)",
+  !!short && short.sel.indexOf("body:not(.kb-open) " + PARTNER) >= 0 && short.sel.indexOf("body:not(.kb-open) " + TEAM_CHAT) >= 0);
 
 if (fails.length) { console.log("\nFAILED: " + fails.length); process.exit(1); }
 console.log("\nALL PASS");
