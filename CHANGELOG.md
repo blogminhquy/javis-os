@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.726.2] - 2026-12-14
+### Cải thiện
+- **Tải cả thư mục: có thanh phần trăm thật trong lúc nén.** Dòng báo "Đang nén..." ở cuối màn hình giờ có thêm thanh tiến độ và số phần trăm ngay bên dưới. Con số này là số thật: Javis đếm dung lượng đã nén xong rồi so với tổng dung lượng thư mục, nên một file rất lớn thanh vẫn nhích đều chứ không đứng yên. Khi nén xong, dòng báo tự tắt và file bắt đầu tải về như trước.
+
 ## [0.726.1] - 2026-12-14
 ### Cải thiện
 - **Hòm thư bot khi đang lọc nhanh hơn.** Lọc theo bot, theo tài khoản, chưa đọc, cần trả lời hay tìm kiếm trước đây phải đọc hòm thư hai đến ba lượt cho một trang. Giờ mỗi trang chỉ đọc một lượt: với 100.000 hội thoại khách, lọc "cần trả lời" từ khoảng 200 ms còn 130 ms, lọc theo bot từ 205 ms còn 135 ms.
