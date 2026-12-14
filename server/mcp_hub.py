@@ -526,10 +526,10 @@ def add_send_receipts(route):
 
 def _hub_account() -> str:
     """The account this hub call runs for when it is NOT the owner's: its id. "" for the owner, for a turn that names
-    no account (a customer bot's) and for a call no turn stands behind, which all keep the rules they always had.
+    no account (a customer bot's) and for a call no turn stands behind, which all keep the rules they always had. A
+    turn stamped with nobody gives identity.NO_ACCOUNT, which holds no connection.
     Read from the turn the server bound (turn_context), never from a header the caller wrote."""
-    who = identity.turn_user(turn_context.current())
-    return who if who and who != identity.OWNER_ID else ""
+    return identity.turn_account(turn_context.current())
 
 
 def _account_level(who, conn) -> str:
@@ -1066,9 +1066,9 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
                               f"'{h.get('perm')}'. Muốn dùng thì bảo user tự nâng mức ở trang "
                               "Ứng dụng - Javis KHÔNG tự nâng quyền.")
             if who:
-                rec["cach_mo"] = (f"Các tool này CÓ THẬT nhưng bị ẩn vì tài khoản này chỉ được cấp mức "
-                                  f"'{h.get('perm')}' trên kết nối. Muốn dùng thì nhờ chủ máy cấp mức cao hơn "
-                                  "- Javis KHÔNG tự nâng quyền.")
+                rec["cach_mo"] = (f"These tools EXIST but are hidden because this account was granted only "
+                                  f"'{h.get('perm')}' on this connection. To use them, ask the owner to grant a "
+                                  "higher level. Javis never raises a level by itself.")
         out.append(rec)
     # Connector đấu vào TÀI KHOẢN Claude (Drive/Gmail/lịch...): engine Claude đã có sẵn dưới dạng
     # tool native mcp__<server>__* → chỉ model gọi THẲNG, KHÔNG bọc qua javis_run_tool/hub.
@@ -2544,7 +2544,10 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # Trùng tên tool đã có (MCP/builtin) → BỎ QUA (không cho plugin shadow tool lõi).
     try:
         import plugins_host
-        if include_plugins:
+        # An account that is not the owner gets no plugin tool yet: reminders, loops, team jobs and the like do not
+        # record who made them, so their later runs would act with the owner's reach. The confined chat of such an
+        # account opens the ones that are safe for it (plugins_host also refuses the call itself).
+        if include_plugins and not who:
             p_tools, p_route = await asyncio.to_thread(plugins_host.plugin_tools, mode, vault_root)
             for t in p_tools:
                 fn = t["fn"]
@@ -2564,8 +2567,9 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     except Exception as e:
         print(f"[hub] plugin host lỗi: {type(e).__name__}: {e}", file=sys.stderr)
 
-    # Owner-only tools leave a bot's list BEFORE the lazy tier, or `javis_run_tool` would still dispatch them.
-    if for_bot:
+    # Owner-only tools leave a bot's list BEFORE the lazy tier, or `javis_run_tool` would still dispatch them. The
+    # same goes for an account that is not the owner.
+    if for_bot or who:
         tools_spec = [t for t in tools_spec if t.get("fn") not in OWNER_ONLY_TOOLS]
         for fn in OWNER_ONLY_TOOLS:
             route.pop(fn, None)
@@ -3108,7 +3112,10 @@ async def handle_http(request):
         # an account that is not the owner is handed in place of the install's token: every call it makes is then
         # tied to the account the server bound to that turn, and the key dies with the turn.
         own_key = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
-        if not own_key or turn_context.resolve_key(own_key) is None:
+        # Only the key of a turn that runs for such an account opens the hub. The owner's and a customer bot's turn
+        # keys are handed around more freely (Codex puts one in its command line) and must stay worth nothing alone.
+        _for = identity.turn_account(turn_context.resolve_key(own_key)) if own_key else ""
+        if not _for or _for == identity.NO_ACCOUNT:
             return JSONResponse({"error": "unauthorized"}, status_code=401)
     mode = (request.headers.get("x-javis-mode") or "full").strip().lower()
     # Engine SDK đấu plugin in-process gửi header này để hub bỏ nhóm plugin (tránh tool trùng)

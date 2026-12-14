@@ -11,7 +11,8 @@ title: A connection is used by another account only as far as it was granted
 - **Mức cấp cho người không bao giờ vượt mức của chính kết nối.** Kết nối đặt Chỉ đọc thì cấp Toàn quyền cho ai cũng vẫn chỉ đọc.
 - **Thu hồi là có hiệu lực ngay ở lần gọi kế tiếp**, kể cả với lượt đang chạy dở: hạ mức, bỏ cấp, khoá tài khoản hay tắt phần quản lý người dùng đều chặn ngay.
 - **Công cụ chưa khai rõ là đọc hay ghi thì coi là ghi** với tài khoản không phải chủ, nên mức Chỉ đọc không chạy được nó. Với chủ máy vẫn như cũ.
-- **Ai đang gọi là do máy chủ xác định, không theo lời tự khai của bên gọi.** Mỗi lượt có một khoá riêng do máy chủ cấp, hết lượt là khoá hết hiệu lực.
+- **Trung tâm kết nối lấy người gọi từ lượt do máy chủ gắn, không theo header bên gọi tự ghi.** Khoá riêng của lượt chỉ mở được trung tâm cho lượt của tài khoản không phải chủ, và hết hiệu lực khi lượt xong.
+- **Tài khoản không phải chủ chưa dùng được công cụ plugin** (nhắc lịch, vòng lặp, nhóm...) và các công cụ chỉ dành cho chủ, vì việc nền tạo từ đó chưa ghi ai tạo và sẽ chạy bằng quyền của chủ. Lượt mang dấu "không ai" không giữ kết nối nào.
 
 ## en
 
@@ -21,4 +22,5 @@ title: A connection is used by another account only as far as it was granted
 - **A person's level never exceeds the connection's own.** A connection set to Read only stays read only whoever is granted Full access.
 - **Taking a grant back holds on the very next call**, even for a turn already running: a lower level, a removed grant, a locked account or user management turned off all stop it at once.
 - **A tool that does not say whether it reads or writes counts as a write** for an account that is not the owner, so Read only never runs it. Nothing changes for the owner.
-- **Who is calling is decided by the server, not by what the caller claims.** Each turn carries its own key issued by the server, and the key stops working when the turn ends.
+- **The hub takes the caller from the turn the server bound, not from a header the caller wrote.** A turn's own key opens the hub only for a turn of an account that is not the owner, and stops working when the turn ends.
+- **An account that is not the owner cannot use plugin tools yet** (reminders, loops, teams...) nor the owner-only tools, because background work made through them does not record who made it and would run with the owner's reach. A turn stamped with nobody holds no connection.

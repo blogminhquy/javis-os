@@ -200,11 +200,21 @@ def connection_level(user_id, connection_id, /, **about) -> str:
         if principal.is_owner:
             return LEVELS[-1]
         connection_id = str(connection_id or "")
-        if not principal.known or not connection_id or not account_open(principal.user_id):
+        if not principal.known or not connection_id:
             return ""
-        about = {k: v for k, v in about.items() if k not in ("kind", "connection", "level")}
+        # The provider is looked up once for all three levels (the hub asks this for every call and every listed
+        # connection), and the same checks as `account_open` and `allowed` are made against it.
+        ask = _current_provider()
+        if ask is None:
+            return ""
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return ""
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "connection", "connection": connection_id}
+        extra = {k: v for k, v in about.items() if k not in base and k != "level"}
         for level in reversed(LEVELS):
-            if allowed(principal, MEMBER, kind="connection", connection=connection_id, level=level, **about):
+            if ask({**extra, **base, "level": level}) is True:
                 return level
         return ""
     except Exception as e:  # noqa: BLE001

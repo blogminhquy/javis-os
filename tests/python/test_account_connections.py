@@ -15,8 +15,12 @@ Contract:
 3. A tool nothing declares counts as a write for such an account, so Read only never runs it.
 4. Every call is checked again when it runs: a level taken back, a grant removed or an account locked after the
    list was built is refused, and nothing reaches the connection.
-5. Who the call is for comes from the turn the server bound, never from a header. A turn's own key opens the hub
-   for that turn; a made-up key opens nothing.
+5. Who the call is for comes from the turn the server bound, never from a header. Only the key of a turn that runs
+   for such an account opens the hub, for that turn; a made-up key, the owner's turn key and a customer bot's open
+   nothing.
+6. Until reminders, loops and team jobs record who made them, such an account gets no plugin tool (in the list or
+   at the call) and none of the owner-only tools: what they create would later run with the owner's reach. A turn
+   stamped with nobody holds no connection.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -192,6 +196,28 @@ async def main():
     check("the owner's list is not replaced by another account's", again == every, again)
     nobody_all, _, _ = await as_user("", listing)
     check("a turn that names no account (a customer bot's) keeps the rules it had", nobody_all == every, nobody_all)
+    def plugin_names(route, full):
+        return {fn for fn, ent in {**full, **route}.items() if ent.get("source_type") == "plugin"}
+    owner_plugins = plugin_names(o_route, o_full)
+    check("the owner's list has plugin tools (javis_schedule among them)", "javis_schedule" in owner_plugins, owner_plugins)
+    check("an account's list has no plugin tool", plugin_names(l_route, l_full) == set(), plugin_names(l_route, l_full))
+    check("nor an owner-only tool", not (set(l_route) | set(l_full)) & mcp_hub.OWNER_ONLY_TOOLS)
+    sched = entry(o_route, o_full, "javis_schedule")
+    out = await as_user("lan", lambda: sched["call"]({"op": "list"}))
+    check("a plugin tool reached some other way is refused at the call for such an account",
+          str(out).startswith("ERROR") and "javis_schedule" in str(out), out)
+
+    def nobody_turn():
+        return identity.stamp_turn(turn_context.make("web", session_id="s-x", la_chu=True), identity.NOBODY)
+    check("a turn stamped with nobody is not read as the owner's", identity.turn_account(nobody_turn()) == identity.NO_ACCOUNT)
+    tok = turn_context.bind(nobody_turn())
+    try:
+        no_all, _, _ = await listing()
+        out = await entry(o_route, o_full, "shop__list_orders")["call"]({})
+    finally:
+        turn_context.reset(tok)
+    check("and holds no connection, in the list or at the call", no_all == set() and str(out).startswith("ERROR"),
+          (no_all, out))
     lan_read, _, _ = await as_user("lan", lambda: listing("suggest"))
     check("the mode of the turn still caps on top", lan_read == {"shop__list_orders"}, lan_read)
 
@@ -277,12 +303,15 @@ async def main():
     async def http_tools(headers):
         SENT.append(1)
         headers = {"X-Javis-Vault": str(BRAIN), **headers}
-        resp = await mcp_hub.handle_http(Request(headers, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                                                           "params": {"name": "javis_run_tool",
-                                                                      "arguments": {"name": "javis_connections",
-                                                                                    "args": {"n": len(SENT)}}}}))
-        if resp.status_code != 200:
-            return resp.status_code
+        # The owner's long list puts javis_connections behind javis_run_tool; an account's short one lists it.
+        for params in ({"name": "javis_run_tool", "arguments": {"name": "javis_connections", "args": {"n": len(SENT)}}},
+                       {"name": "javis_connections", "arguments": {"n": len(SENT)}}):
+            resp = await mcp_hub.handle_http(Request(headers, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                                               "params": params}))
+            if resp.status_code != 200:
+                return resp.status_code
+            if "result" in json.loads(resp.body):
+                break
         text = json.loads(resp.body)["result"]["content"][0]["text"]
         return {x.get("label") for x in json.loads(text[text.index("["):text.rindex("]") + 1]) if x.get("label")}
 
@@ -306,6 +335,11 @@ async def main():
     check("the install's token with that turn's key is still that account", got == {"Shop", "Mail"}, got)
     turn_context.reset(tok)
     check("the key dies with the turn", await http_tools({"Authorization": f"Bearer {key}"}) == 401)
+    for who, label in (("owner", "the owner's turn key"), ("", "a customer bot's turn key")):
+        tok = turn_context.bind(turn_for(who))
+        other = turn_context.issue_key()
+        check(f"{label} alone opens nothing", await http_tools({"Authorization": f"Bearer {other}"}) == 401)
+        turn_context.reset(tok)
 
 
 asyncio.run(main())
