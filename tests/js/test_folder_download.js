@@ -5,7 +5,10 @@
    The server builds the whole .zip before it sends the first byte, and until then the browser shows nothing: a big
    folder looked like a lost tap for seconds or minutes. The toolbar button did say "Zipping", but only while the
    folder was being measured, and on a phone that button sits inside a closed menu. Now one note covers the whole
-   wait, from every place that starts a folder download, and leaves when the server's marker cookie shows up. */
+   wait, from every place that starts a folder download, and leaves when the server's marker cookie shows up.
+
+   The note also carries a real percentage: the page asks the server how many bytes are zipped so far and draws that
+   against the measured size (section 7). */
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "../..");
@@ -27,7 +30,8 @@ function page(opt) {
     cookie: "",
     body: { appendChild(n) { n.parentNode = doc.body; nodes[n.id] = n; }, removeChild(n) { n.parentNode = null; delete nodes[n.id]; } },
     getElementById: (id) => nodes[id] || null,
-    createElement: () => ({ attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, textContent: "", parentNode: null }),
+    createElement: (tag) => ({ tag, attrs: {}, style: {}, kids: [], setAttribute(k, v) { this.attrs[k] = v; }, textContent: "", parentNode: null,
+      appendChild(k) { k.parentNode = this; this.kids.push(k); } }),
   };
   const cookieWrites = [];
   Object.defineProperty(doc, "cookie", { get: () => doc._cookie || "", set: (v) => { cookieWrites.push(v); if (/Max-Age=0/.test(v)) doc._cookie = ""; } });
@@ -37,13 +41,21 @@ function page(opt) {
     t: (k, v) => k + (v ? "(" + Object.keys(v).map(x => x + "=" + v[x]).join(",") + ")" : ""),
     alerts: [], alert(m) { win.alerts.push(m); },
     confirms: [], confirm(m) { win.confirms.push(m); return opt.confirm !== false; },
-    fetch: async (url) => { win.fetched.push(url); if (opt.fetchThrows) throw new Error("offline"); if (opt.hold) await opt.hold; return { json: async () => (opt.badJson ? Promise.reject(new Error("x")) : opt.probe) }; },
-    fetched: [],
+    fetch: async (url, init) => {
+      if (/[?&]progress=1/.test(url)) {
+        win.asked.push({ url, init });
+        if (opt.progressHold) await opt.progressHold;
+        if (opt.progressThrows) throw new Error("offline");
+        return { json: async () => ({ done: opt.done }) };
+      }
+      win.fetched.push(url); if (opt.fetchThrows) throw new Error("offline"); if (opt.hold) await opt.hold; return { json: async () => (opt.badJson ? Promise.reject(new Error("x")) : opt.probe) }; },
+    fetched: [], asked: [],
     setInterval(fn, ms) { timers.push({ fn, ms, on: true }); return timers.length; },
     clearInterval(id) { if (timers[id - 1]) timers[id - 1].on = false; },
   };
   const went = [];
-  return { doc, win, timers, went, cookieWrites, nodes,
+  return { doc, win, timers, went, cookieWrites, nodes, opt,
+    settle: () => new Promise(r => setImmediate(r)),
     tick() { timers.filter(t => t.on).forEach(t => t.fn()); },
     args(name) { return { url: "/files/zip?brain=b&path=x", name: name || "Tai lieu", go: (u) => went.push(u), win, doc }; } };
 }
@@ -155,6 +167,72 @@ function page(opt) {
     const s = d["cs.dl_zipping"] || "";
     check("the note's text is in the " + lang + " dictionary, with its three blanks", ["{ten}", "{so}", "{mb}"].every(k => s.includes(k)) && s.length <= 100 && !!d["cs.fm_zipping"], s);
   }
+
+  // ---- 7. a real percentage while the server zips ----
+  const parts = (n) => {
+    const line = (n.kids || [])[0];
+    return line ? { line, bar: line.kids[0], num: line.kids[1], fill: line.kids[0].kids[0] } : null;
+  };
+  p = page({ probe: { ok: true, files: 4, bytes: 200 * 1000 } });
+  await FD.start(p.args());
+  const tk = (/&t=([a-z0-9]+)$/.exec(p.went[0]) || [])[1];
+  note = p.nodes.dlNote;
+  check("before the first count the note is only its text", parts(note) === null && p.win.asked.length === 0);
+  p.opt.done = null; p.tick(); await p.settle();
+  check("each look for the marker also asks how far the zipping is, under the same token",
+    p.win.asked.length === 1 && p.win.asked[0].url === "/files/zip?brain=b&path=x&progress=1&t=" + tk, (p.win.asked[0] || {}).url);
+  check("the question is never answered from a cache", p.win.asked[0].init && p.win.asked[0].init.cache === "no-store");
+  check("no count from the server: still no bar", parts(note) === null);
+  p.opt.done = 50 * 1000; p.tick(); await p.settle();
+  let pr = parts(note);
+  check("the first count draws a bar and its number", !!pr && pr.line.className === "dl-prog" && pr.bar.className === "dl-bar" && pr.num.className === "dl-pct"
+    && pr.num.textContent === "25%" && pr.fill.style.width === "25%", pr && pr.num.textContent);
+  check("the bar says its value to a screen reader, the number is not read twice",
+    !!pr && pr.bar.attrs.role === "progressbar" && pr.bar.attrs["aria-valuenow"] === "25" && pr.bar.attrs["aria-valuemin"] === "0"
+    && pr.bar.attrs["aria-valuemax"] === "100" && pr.num.attrs["aria-hidden"] === "true");
+  check("the text stays above the bar", note.textContent === "cs.dl_zipping(ten=Tai lieu,so=4,mb=0.2)", note.textContent);
+  p.opt.done = 133333; p.tick(); await p.settle();
+  check("it follows the count, rounded down", parts(note).num.textContent === "66%" && parts(note).fill.style.width === "66%" && note.kids.length === 1, parts(note).num.textContent);
+  p.opt.done = 90 * 1000; p.tick(); await p.settle();
+  check("the number never goes back", parts(note).num.textContent === "66%");
+  p.opt.done = null; p.tick(); await p.settle();
+  check("the count gone (the .zip is ready): the last number stays", parts(note).num.textContent === "66%");
+  p.opt.done = 999 * 1000; p.tick(); await p.settle();
+  check("a folder that grew since it was measured stops at 100%", parts(note).num.textContent === "100%" && parts(note).bar.attrs["aria-valuenow"] === "100");
+  const askedBefore = p.win.asked.length;
+  p.doc._cookie = FD.cookieName(tk) + "=1"; p.tick(); await p.settle();
+  check("when the download starts the note leaves and the asking stops", !p.nodes.dlNote && p.win.asked.length === askedBefore);
+  p.tick(); await p.settle();
+  check("nothing is asked after that", p.win.asked.length === askedBefore);
+
+  p = page({ probe: { ok: true, files: 4, bytes: 200 * 1000 }, progressThrows: true });
+  await FD.start(p.args());
+  p.tick(); await p.settle(); p.tick(); await p.settle();
+  check("a failed question is silent and asked again on the next look", p.win.asked.length === 2 && !!p.nodes.dlNote && parts(p.nodes.dlNote) === null && p.win.alerts.length === 0);
+  p.nodes.dlNote.onclick();
+
+  let let2; const slow = new Promise(r => { let2 = r; });
+  p = page({ probe: { ok: true, files: 4, bytes: 200 * 1000 }, progressHold: slow });
+  await FD.start(p.args());
+  p.opt.done = 100 * 1000;
+  p.tick(); p.tick(); p.tick();
+  check("a slow answer is waited for, not asked for again", p.win.asked.length === 1);
+  const gone = p.nodes.dlNote;
+  gone.onclick();
+  let2(); await p.settle();
+  check("an answer that arrives after the note was put away draws nothing", parts(gone) === null);
+
+  p = page({ probe: { ok: true, files: 3, bytes: 0 } });
+  await FD.start(p.args());
+  p.tick(); await p.settle();
+  check("files that are all empty: nothing to measure against, so nothing is asked", p.win.asked.length === 0 && !!p.nodes.dlNote);
+  p.nodes.dlNote.onclick();
+
+  check("the bar sits under the text with the number at its end",
+    /\.mp-toast\.dl-note \{[^}]*display: grid;/.test(css) && /\.dl-note \.dl-prog \{[^}]*grid-column: 1 \/ -1;[^}]*display: flex;/.test(css)
+    && /\.dl-note \.dl-bar \{[^}]*flex: 1;/.test(css) && /\.dl-note \.dl-bar i \{[^}]*transition: width/.test(css));
+  const srv = read("server/main.py");
+  check("the server answers the question from the same route", /progress: int = Query\(0\)/.test(srv) && /return \{"done": _ZIP_DONE\.get\(t\)/.test(srv));
 
   console.log(fails ? "\n" + fails + " FAILED" : "\nALL PASS");
   process.exit(fails ? 1 : 0);

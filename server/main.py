@@ -13427,10 +13427,30 @@ class _ZipTooBig(Exception):
     """Thư mục vượt trần _ZIP_MAX_* - dừng nén, báo người dùng chọn thư mục con."""
 
 
-def _zip_scan(src: Path, zf=None):
+def _zip_add(zf, p: Path, arcname: str, tick=None):
+    """zf.write(p, arcname), read in 1 MB pieces so tick(n) hears how many raw bytes went in (2026-12-14).
+
+    The same entry zf.write makes: the file's own time and mode (ZipInfo.from_file), the archive's compression. Only
+    the copying differs, and that is what lets the dashboard show a real percentage for one big file as well."""
+    import zipfile
+    zinfo = zipfile.ZipInfo.from_file(p, arcname)
+    zinfo.compress_type = zf.compression
+    setattr(zinfo, "compress_level" if hasattr(zinfo, "compress_level") else "_compresslevel", zf.compresslevel)
+    with open(p, "rb") as fsrc, zf.open(zinfo, "w") as fdst:
+        while True:
+            buf = fsrc.read(1024 * 1024)
+            if not buf:
+                break
+            fdst.write(buf)
+            if tick is not None:
+                tick(len(buf))
+
+
+def _zip_scan(src: Path, zf=None, tick=None):
     """Duyệt src, đếm (số file, tổng byte); nếu zf khác None thì ghi luôn vào zip đó.
     Bỏ qua symlink để không đi vòng ra ngoài trần duyệt. Ném _ZipTooBig khi vượt trần.
-    Chạy trong threadpool (I/O nặng) - KHÔNG gọi thẳng trên event loop."""
+    Chạy trong threadpool (I/O nặng) - KHÔNG gọi thẳng trên event loop.
+    tick(n): called with the raw bytes of each piece written, for the progress the dashboard shows."""
     files = total = 0
     for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
         dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
@@ -13452,17 +13472,32 @@ def _zip_scan(src: Path, zf=None):
                 raise _ZipTooBig()
             if zf is not None:
                 try:
-                    zf.write(p, (Path(src.name) / p.relative_to(src)).as_posix())
+                    _zip_add(zf, p, (Path(src.name) / p.relative_to(src)).as_posix(), tick)
                 except (OSError, ValueError):
                     continue
     return files, total
 
 
-def _zip_dir_sync(src: Path, dst: str):
-    """Nén CẢ thư mục src vào file zip dst. Trả (số file, tổng byte thô)."""
+# token -> raw bytes zipped so far, while that .zip is being built (2026-12-14). The dashboard reads it twice a second
+# to draw a real percentage (/files/zip?progress=1). An entry lives only as long as its zipping does.
+_ZIP_DONE: dict = {}
+
+
+def _zip_dir_sync(src: Path, dst: str, token: str = ""):
+    """Nén CẢ thư mục src vào file zip dst. Trả (số file, tổng byte thô). With a token, counts the bytes in _ZIP_DONE."""
     import zipfile
+
+    def tick(n):
+        _ZIP_DONE[token] = _ZIP_DONE.get(token, 0) + n
+
     with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        return _zip_scan(src, zf)
+        if not token:
+            return _zip_scan(src, zf)
+        _ZIP_DONE[token] = 0
+        try:
+            return _zip_scan(src, zf, tick)
+        finally:
+            _ZIP_DONE.pop(token, None)
 
 
 def _rm_quiet(p):
@@ -13488,7 +13523,8 @@ async def zip_dir_response(brain: str, path: str, probe: bool = False, token: st
 
     token (2026-12-14): the whole .zip is built before the first byte goes out, and a page cannot see a download
     start. The dashboard sends a short token and shows a "zipping" note; the .zip answers with a cookie named after
-    that token, readable by the page, and the note leaves when the cookie shows up (dashboard/folder-download.js)."""
+    that token, readable by the page, and the note leaves when the cookie shows up (dashboard/folder-download.js).
+    While the .zip is built, the bytes done are counted under the same token for the note's percentage."""
     import tempfile
     from starlette.background import BackgroundTask
     from starlette.concurrency import run_in_threadpool
@@ -13507,10 +13543,11 @@ async def zip_dir_response(brain: str, path: str, probe: bool = False, token: st
         except Exception as e:
             return JSONResponse({"error": localefmt.chu(f"Không đọc được thư mục: {e}", f"Could not read the folder: {e}")}, status_code=500)
         return {"ok": True, "files": files, "bytes": total, "name": name}
+    token = token if isinstance(token, str) and _ZIP_TOKEN_RE.fullmatch(token) else ""
     fd, tmp = tempfile.mkstemp(prefix="javis-zip-", suffix=".zip")
     os.close(fd)
     try:
-        await run_in_threadpool(_zip_dir_sync, d, tmp)
+        await run_in_threadpool(_zip_dir_sync, d, tmp, token)
     except _ZipTooBig:
         _rm_quiet(tmp)
         return JSONResponse({"error": _zip_too_big_msg()}, status_code=413)
@@ -13519,7 +13556,7 @@ async def zip_dir_response(brain: str, path: str, probe: bool = False, token: st
         return JSONResponse({"error": localefmt.chu(f"Nén thất bại: {e}", f"Compression failed: {e}")}, status_code=500)
     resp = FileResponse(tmp, media_type="application/zip", filename=name,
                         background=BackgroundTask(_rm_quiet, tmp))
-    if isinstance(token, str) and _ZIP_TOKEN_RE.fullmatch(token):
+    if token:
         resp.set_cookie("jvdl_" + token, "1", max_age=60, path="/", samesite="lax")   # a marker only, no secret
     return resp
 
@@ -13528,11 +13565,15 @@ _ZIP_TOKEN_RE = re.compile(r"[a-z0-9]{4,16}")
 
 
 @app.get("/files/zip")
-async def files_zip(brain: str = Query("brain"), path: str = Query(""), probe: int = Query(0), t: str = Query("")):
+async def files_zip(brain: str = Query("brain"), path: str = Query(""), probe: int = Query(0), t: str = Query(""),
+                    progress: int = Query(0)):
     """Tải CẢ một thư mục về máy dưới dạng .zip (File Manager + cây file: nút ⤓).
 
     probe=1 chỉ ĐO trước (số file, dung lượng) và trả JSON - dashboard hỏi trước để báo
     lỗi tử tế / xin xác nhận khi thư mục nặng, thay vì để trình duyệt tải về một trang lỗi."""
+    if isinstance(progress, int) and progress:
+        # How far the .zip of token t is: raw bytes written so far, or null when no such zipping is running.
+        return {"done": _ZIP_DONE.get(t) if isinstance(t, str) else None}
     return await zip_dir_response(brain, path, probe=bool(probe), token=t)
 
 

@@ -237,7 +237,7 @@ Two routes, with identical results:
 
 Javis measures the folder first, then zips everything inside (keeping the subfolder tree) into a .zip named after the folder, for example `attachments.zip`. A few things to know:
 
-- While it zips, a line at the bottom of the screen says "Zipping..." with the file count and the size. A large folder can take tens of seconds to a few minutes, and the browser shows no download bar until the .zip is ready. The line goes away when the download starts; tap it to put it away sooner.
+- While it zips, a line at the bottom of the screen says "Zipping..." with the file count and the size, and under it a progress bar with the percentage zipped so far. That number is counted by Javis as it zips, not estimated. A large folder can take tens of seconds to a few minutes, and the browser shows no download bar until the .zip is ready. The line goes away when the download starts; tap it to put it away sooner.
 - For folders over 200MB, Javis asks first, showing the file count and estimated size so you do not wait for nothing.
 - The safety ceiling is 20,000 files or 2GB. Beyond that Javis says so plainly and suggests downloading subfolders one at a time; this guard exists so one misclick at the disk root does not pull the whole disk into an archive.
 - An empty folder makes Javis say there is nothing to download rather than handing you an empty .zip.
