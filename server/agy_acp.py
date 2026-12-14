@@ -244,11 +244,30 @@ def null_server(name: str) -> dict:
     return {"name": str(name), "command": sys.executable, "args": ["-I", str(NULL_SERVER)], "env": []}
 
 
-def home_server_names() -> list:
-    """The names of the MCP servers in agy's HOME config files, which agy loads on its own."""
+def home_config_paths(cli=None) -> list:
+    """Every HOME mcp_config agy may load on its own: its two files under the HOME it runs with (an extra account's,
+    then the machine's), whatever JAVIS_AGY_MCP_HOME says (that switch only stops Javis writing them), plus the file
+    JAVIS_AGY_MCP_CONFIG names."""
     import antigravity_cli
+    homes = [Path(cli.agy_home)] if cli is not None and getattr(cli, "agy_home", None) else []
+    homes.append(antigravity_cli._home_dir())
+    paths: list = []
+    for h in homes:
+        paths += [h / ".gemini" / "config" / "mcp_config.json", h / ".gemini" / "antigravity-cli" / "mcp_config.json"]
+    extra = (os.environ.get("JAVIS_AGY_MCP_CONFIG") or "").strip()
+    if extra:
+        paths.append(Path(extra).expanduser())
+    out: list = []
+    for p in paths:
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def home_server_names(cli=None) -> list:
+    """The names of the MCP servers in agy's HOME config files (home_config_paths)."""
     names: list = []
-    for p in antigravity_cli._duong_mcp_home():
+    for p in home_config_paths(cli):
         try:
             doc = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
         except Exception as e:  # noqa: BLE001 - an unreadable file names nothing; the tripwire still holds
@@ -264,7 +283,7 @@ def home_server_names() -> list:
 def bot_servers(cli) -> list:
     """A customer bot turn's MCP servers (issue #2314): an empty server under every HOME name, then "javis" as the
     bot's own hub entry, or an empty one when the bot has no tools. Never the workspace config."""
-    out = {name: null_server(name) for name in home_server_names()}
+    out = {name: null_server(name) for name in home_server_names(cli)}
     hub = getattr(cli, "hub_entry", None)
     out[HUB_NAME] = (acp_server(HUB_NAME, hub) if isinstance(hub, dict) else None) or null_server(HUB_NAME)
     return list(out.values())
@@ -310,16 +329,10 @@ def with_turn_key(servers: list, key: str) -> list:
 
 
 def server_names(cli, servers: list) -> list:
-    """Every MCP server name a tool name may start with: the ones passed, plus the HOME config's own."""
-    import antigravity_cli
+    """Every MCP server name a tool name may start with: the ones passed, plus the HOME config's own. A bot turn's
+    `hub_call` reads this list too, so a HOME server called "javis_x" is never taken for the hub."""
     names = {str(s.get("name")) for s in servers if isinstance(s, dict) and s.get("name")}
-    try:
-        for p in antigravity_cli._duong_mcp_home():
-            if p.exists():
-                names.update(str(k) for k in ((json.loads(p.read_text(encoding="utf-8")) or {})
-                                              .get("mcpServers") or {}))
-    except Exception:  # noqa: BLE001 - only labels depend on it
-        pass
+    names.update(home_server_names(cli))
     return sorted(names, key=len, reverse=True)
 
 

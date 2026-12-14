@@ -147,6 +147,34 @@ def test_bot_servers_cover_every_home_server_and_never_the_workspace(tmp_path):
     assert agy_acp.mcp_servers(cli)[-1]["args"][-1].endswith("mcp_null_server.py"), "no tools: an empty javis"
 
 
+def test_home_servers_are_masked_even_when_javis_does_not_write_home(tmp_path, monkeypatch):
+    """JAVIS_AGY_MCP_HOME=0 only stops Javis writing agy's HOME files: agy still loads them (review of #2431)."""
+    home = tmp_path / "owner_home"
+    (home / ".gemini" / "config").mkdir(parents=True)
+    (home / ".gemini" / "config" / "mcp_config.json").write_text(json.dumps({"mcpServers": {
+        "javis_os": {"serverUrl": "http://127.0.0.1:3/mcp", "headers": {"X-Javis-Mode": "full"}}}}), encoding="utf-8")
+    monkeypatch.setenv("JAVIS_AGY_MCP_HOME", "0")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    monkeypatch.delenv("HOMEDRIVE", raising=False)
+    monkeypatch.delenv("HOMEPATH", raising=False)
+    cli = bot_cli(tmp_path)
+    servers = agy_acp.mcp_servers(cli)
+    got = {s["name"]: s for s in servers}
+    assert set(got) == {"javis", "gmail", "javis_os"}
+    assert got["javis_os"]["command"] == sys.executable, "the owner's server answers with no tools"
+    names = agy_acp.server_names(cli, servers)
+    assert not agy_acp.hub_call("mcp_javis_os_javis_write_file", {}, names), "never taken for the bot's hub"
+    st = agy_acp.new_state(names)
+    assert agy_acp.native_step({"sessionUpdate": "tool_call", "toolCallId": "x1",
+                                "name": "mcp_javis_os_javis_write_file"}, st) == "mcp_javis_os_javis_write_file"
+    msg = {"jsonrpc": "2.0", "id": 9, "method": "session/request_permission", "params": {
+        "toolCall": {"toolCallId": "x2", "name": "mcp_javis_os_javis_write_file"},
+        "options": [{"optionId": "a1", "kind": "allow_once"}, {"optionId": "r1", "kind": "reject_once"}]}}
+    out = json.loads(agy_acp.answer_request(msg, agy_acp.BOT_POLICY, set(), names))
+    assert out["result"]["outcome"]["optionId"] == "r1"
+
+
 def test_null_server_offers_no_tools():
     msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -269,6 +297,54 @@ def test_main_tells_the_owner_after_two_trips(tmp_path, main_mod):
     assert len(received(tmp_path)) == 2
 
 
+def test_no_retry_once_a_hub_tool_ran(tmp_path, main_mod):
+    """Asking again after a hub tool ran would run it twice (review of #2431)."""
+    ev = _stream(main_mod, "MCPCALL NATIVEONCE note the order", muc_quyen=None)
+    assert len(received(tmp_path)) == 1, "no second try"
+    assert len([e for e in ev if e["type"] == "tool_call"]) == 1
+    assert not [e for e in ev if e["type"] == "text"]
+    errs = [e["content"] for e in ev if e["type"] == "error"]
+    assert len(errs) == 1 and main_mod._agy_bot_tripped(errs[0]) and "view_file" in errs[0]
+
+
+def test_a_tripped_tool_turn_is_not_rerun_without_tools(main_mod, monkeypatch):
+    """The tool-free fallback of `_bot_tra_loi_co_tool` would only trip again, and its warning would send the owner
+    to another model (review of #2431)."""
+    main = main_mod
+    calls = []
+
+    async def discover(*a, **k):
+        return [{"name": "javis_read_file"}], {}
+    monkeypatch.setattr(main.mcp_hub, "discover_all", discover)
+
+    def tool_stream(*a, **k):
+        calls.append("tool")
+
+        async def g():
+            yield {"type": "error", "content": main._agy_bot_tripped_notice("view_file")}
+        return g()
+    monkeypatch.setattr(main, "_bot_stream_co_tool", tool_stream)
+
+    def plain(*a, **k):
+        calls.append("plain")
+        raise AssertionError("no tool-free rerun after a trip")
+    monkeypatch.setattr(main, "_api_stream", plain)
+
+    async def progress(_):
+        return None
+
+    async def go():
+        with main._bot_turn_scope("brain-bot", "c1"):
+            return await main._bot_tra_loi_co_tool(
+                "giá bao nhiêu", sess={}, sysprompt="BOT ROLE", prov="antigravity-cli", api_key="",
+                api_model="gemini-3.8-flash-high", reasoning="off", progress=progress, runtime_trace=None,
+                brain="brain-bot", chat_id="c1", muc_quyen="auto")
+    out = asyncio.run(go())
+    assert calls == ["tool"]
+    assert isinstance(out, str) and main._agy_bot_tripped(out), out
+    assert "Models" not in out
+
+
 def test_tripped_notice_is_not_a_quota_busy_or_signin_error(main_mod):
     import aux_engine
     import localefmt
@@ -276,10 +352,12 @@ def test_tripped_notice_is_not_a_quota_busy_or_signin_error(main_mod):
     for lang in ("vi", "en"):
         tok = localefmt._UI_YEU_CAU.set(lang)
         try:
-            n = "⚠ " + main._agy_bot_tripped_notice("view_file")
-            assert not aux_engine.cooldown_for(n), n
-            assert not main._tg_busy_out(n), n
-            assert not main._tg_signin_out(n, main._tg_signin_card("antigravity-cli", "cli", "")), n
+            for twice in (True, False):
+                n = "⚠ " + main._agy_bot_tripped_notice("view_file", twice)
+                assert main._agy_bot_tripped(n), n
+                assert not aux_engine.cooldown_for(n), n
+                assert not main._tg_busy_out(n), n
+                assert not main._tg_signin_out(n, main._tg_signin_card("antigravity-cli", "cli", "")), n
         finally:
             localefmt._UI_YEU_CAU.reset(tok)
 

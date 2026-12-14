@@ -5551,15 +5551,34 @@ def _agy_bot_rule(tools: bool, again: bool) -> str:
             "ends the turn without an answer. " + have + " Answer from the documents and the conversation above.")
 
 
-def _agy_bot_tripped_notice(step: str) -> str:
-    """The owner's line when both tries of a bot turn on Antigravity reached for the CLI's own tools."""
+# How the owner's notice of a tripped Antigravity bot turn starts (`_agy_bot_tripped`), in both languages.
+_AGY_TRIP_HEAD = ("Antigravity CLI dừng lượt này", "Antigravity CLI stopped this turn")
+
+
+def _agy_bot_tripped_notice(step: str, twice: bool = True) -> str:
+    """The owner's line when a bot turn on Antigravity reached for the CLI's own tools: on both tries, or on the only
+    one when the bot's own tools had already run (asking again would run them twice)."""
+    if twice:
+        return localefmt.chu(
+            f"{_AGY_TRIP_HEAD[0]} hai lần vì model cố dùng công cụ riêng của CLI ({step[:60]}), thứ bot không được "
+            "dùng. Khách chưa nhận câu trả lời nào. Ghi rõ trong vai trò của Agent là chỉ trả lời từ tài liệu, rồi "
+            "nhắn thử lại.",
+            f"{_AGY_TRIP_HEAD[1]} twice because the model reached for the CLI's own tools ({step[:60]}), which the "
+            "bot may not use. The customer got no answer. Say in the Agent's role to answer only from its documents, "
+            "then try again.")
     return localefmt.chu(
-        f"Antigravity CLI dừng lượt này hai lần vì model cố dùng công cụ riêng của CLI ({step[:60]}), thứ bot không "
-        "được dùng. Khách chưa nhận câu trả lời nào. Ghi rõ trong vai trò của Agent là chỉ trả lời từ tài liệu, rồi "
-        "nhắn thử lại.",
-        f"Antigravity CLI stopped this turn twice because the model reached for the CLI's own tools ({step[:60]}), "
-        "which the bot may not use. The customer got no answer. Say in the Agent's role to answer only from its "
-        "documents, then try again.")
+        f"{_AGY_TRIP_HEAD[0]} vì model cố dùng công cụ riêng của CLI ({step[:60]}), thứ bot không được dùng, sau khi "
+        "đã dùng công cụ của bot. Javis không hỏi lại để công cụ đó không chạy hai lần. Khách chưa nhận câu trả lời "
+        "nào. Ghi rõ trong vai trò của Agent là chỉ trả lời từ tài liệu, rồi nhắn thử lại.",
+        f"{_AGY_TRIP_HEAD[1]} because the model reached for the CLI's own tools ({step[:60]}), which the bot may not "
+        "use, after the bot's own tools had run. Javis does not ask again, so those tools do not run twice. The "
+        "customer got no answer. Say in the Agent's role to answer only from its documents, then try again.")
+
+
+def _agy_bot_tripped(err) -> bool:
+    """`err` is the owner's notice of a tripped Antigravity bot turn (`_agy_bot_tripped_notice`)."""
+    t = str(err or "").lstrip("⚠ ").strip()
+    return t.startswith(_AGY_TRIP_HEAD)
 
 
 async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=None, tag="bot", muc_quyen=None):
@@ -5567,7 +5586,8 @@ async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=Non
 
     Same model the owner picked, held to the bot's access (`_AGY_BOT_TURN`). `muc_quyen` set: the bot's hub tools at
     that level; None: no tools. The answer is held until the turn ends: a turn the tripwire stopped is dropped, text
-    and all, and asked again once on the same model with a firmer line. Stopped again: the owner's notice, no answer.
+    and all, and asked again once on the same model with a firmer line. Stopped again, or stopped after a hub tool
+    already ran (asking again would run it twice, the rule of `engine.thu_lai_khi_tam_thoi`): the owner's notice.
     """
     sys_txt, prompt = _claude_sub_tach(messages)
     hub = _agy_bot_hub_entry(brain, muc_quyen)
@@ -5579,8 +5599,10 @@ async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=Non
         g.bot_turn = True
         g.hub_entry = hub
         held = []
+        ran_tool = False
         async for ev in _cli_sub_doc(g, _cli_do_sau_khac(g, antigravity_cli, reasoning, prompt), model):
             if ev.get("type") in ("tool_call", "usage", "meta"):
+                ran_tool = ran_tool or ev.get("type") == "tool_call"
                 yield ev
             else:
                 held.append(ev)
@@ -5588,6 +5610,9 @@ async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=Non
         if not tripped:
             for ev in held:
                 yield ev
+            return
+        if ran_tool:
+            yield {"type": "error", "content": _agy_bot_tripped_notice(tripped, twice=False)}
             return
     yield {"type": "error", "content": _agy_bot_tripped_notice(tripped)}
 
@@ -31234,6 +31259,10 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
             progress=progress, runtime_trace=runtime_trace, prov=prov, api_model=api_model)
         if out_ or not tools:
             return out_, loi_, False
+        if any(_agy_bot_tripped(x) for x in loi_):
+            # The model reached for Antigravity's own tools: a run without the hub would not change that, and the
+            # warning below would send the owner to another model (issue #2314).
+            return "", loi_, False
         print(f"[bot {prov} chat {chat_id}] vòng tool rỗng ({loi_[0] if loi_ else '?'}), "
               f"trả lời lại KHÔNG tool", file=__import__('sys').stderr)
         out2, loi2 = await _bot_doc_stream(
