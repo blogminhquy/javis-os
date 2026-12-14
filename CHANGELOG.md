@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.12] - 2026-12-14
+### Sửa lỗi
+- **Kết nối từ plugin của Claude Code hiện đủ trên trang Ứng dụng.** Nguồn chạy bằng lệnh trên máy (thường do plugin cài) trước bị bỏ sót ở mục "Kết nối sẵn của Claude Code", và Javis cũng không biết để dùng. Giờ chúng hiện kèm lệnh chạy và trạng thái, và Javis gọi đúng tên công cụ của plugin có dấu gạch nối trong tên.
+### Cải thiện
+- **Javis Gate ghi vào brain có ngôi sao.** Bỏ ô "Brain mặc định cho Javis Gate": khi ChatGPT hay Claude không nêu tên brain, Gate dùng brain mặc định của bạn. Thẻ Javis Gate chỉ ghi "Ghi vào ★ tên brain", muốn đổi thì đánh sao brain khác.
+- **AI bên ngoài không hỏi chọn brain mỗi lần ghi nữa.** Nó ghi vào brain mặc định và nói rõ đã ghi vào đâu; muốn brain khác thì cứ nói tên.
+
 ## [0.731.11] - 2026-12-14
 ### Sửa lỗi
 - Ngay sau khi khởi động lại hay cập nhật, tài khoản phụ đăng nhập đúng mật khẩu không còn bị báo "đang tạm dừng": Javis nạp plugin quản lý người dùng trước khi kết luận là chưa có.
