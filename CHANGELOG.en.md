@@ -8,6 +8,15 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.729.3] - 2026-12-14
+### Improved
+- **Task stats open about 4 times faster for a 7-day range.** Tested with 200,000 jobs: from about 0.5 seconds to about 0.1. A 30-day range is about 1.5 times faster; 90 days and longer is nearly unchanged.
+- **Job counts on each assistant's card load about 3 times faster** with many teams (tested with 300 teams: from over 1 second to about 0.35). Teams with no open job no longer slow this down.
+- **Each assistant's Jobs tab opens about 2 times faster** for an assistant in more than 100 teams.
+- **A team chat search with no result is about 2 times faster** (a team with 100,000 messages: from 0.7 seconds to about 0.35).
+- **A team's queue and job detail open 3-5 times faster** in a team with a long history.
+- **The file `Javis/kanban.json` now always holds the work in hand.** On a board with more than 5,000 jobs it used to keep only the oldest ones; it now keeps every job not archived first, then the most recently archived ones. Each write is also about 30% lighter.
+
 ## [0.729.2] - 2026-12-14
 ### Fixed
 - **Some short notices never appeared, and now do.** Seven places in the app called a notice helper that did not exist, so nothing showed after the tap: turning "auto-file chats into projects" on or off, the warning when a model account was added but does not run yet, the error when a file is renamed to a name already taken, and the "editing notes on a phone is off" reminder. They now use the notice the app already had.
