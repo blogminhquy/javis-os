@@ -15,9 +15,14 @@ const css = fs.readFileSync(path.join(ROOT, "dashboard/style.css"), "utf8");
 let fails = [];
 function check(name, cond) { console.log((cond ? "ok   " : "FAIL ") + name); if (!cond) fails.push(name); }
 
-const pdf = (con.match(/if \(VT_FRAME_EXTS\.includes\(ext\)\) \{[\s\S]*?return;\n    \}/) || [""])[0];
+// 2026-12-14: the pinned editor's PDF frame moved, unchanged, into doc-view.js (lazy group "docview") together with the
+// new Excel and Word viewer; console.js hands it the editor's own close function and close icon.
+const dv = fs.readFileSync(path.join(ROOT, "dashboard/doc-view.js"), "utf8");
+const pdf = (dv.match(/  function open\(c\) \{[\s\S]*?\n  \}\n/) || [""])[0];
+const hand = (con.match(/if \(VT_DOC_EXTS\.includes\(ext\) \|\| VT_FRAME_EXTS\.includes\(ext\)\) \{[\s\S]*?draw\(""\); return;\n    \}/) || [""])[0];
 check("pinned editor: the PDF iframe sits in its own scrolling box", /<div class="ne-pdf"><iframe class="ne-frame"/.test(pdf));
-check("pinned editor: a floating close button that closes the editor", /pdf-float-close/.test(pdf) && /\.onclick = closeNote/.test(pdf));
+check("pinned editor: a floating close button that closes the editor", /pdf-float-close/.test(pdf) && /\.onclick = c\.close/.test(pdf)
+  && /close: closeNote, closeIcon: X_ICON/.test(hand));
 const rp = (fe.match(/function renderPdf\([\s\S]*?\n  \}/) || [""])[0];
 check("modal: the PDF iframe sits in its own scrolling box", /class="jvfe-pdf"><iframe class="jvfe-frame"/.test(rp));
 check("modal: a floating close button (the modal's own close)", /x = closeBtn\(\)/.test(rp) && /pdf-float-close/.test(rp));

@@ -13210,6 +13210,23 @@ def files_read(brain: str = Query("brain"), path: str = Query(...)):
             "editable": f.suffix.lower() in _TEXT_EXTS, "ext": f.suffix.lower()}
 
 
+@app.get("/files/view")
+def files_view(brain: str = Query("brain"), path: str = Query(...), sheet: int = Query(-1), offset: int = Query(0),
+               limit: int = Query(0), lang: str = Query("")):
+    """A read-only view of an Excel, Word or PDF file as JSON the dashboard draws (doc_view.py, 2026-12-14): one sheet a
+    page of rows at a time, a document as headings, paragraphs, lists and tables, a PDF as the text of its pages. The
+    path goes through the same guard as /files/raw. A file that exists but cannot be shown answers 200 with a short
+    code under "error", so the dashboard falls back to the download card with the reason."""
+    try:
+        f = _safe_serve_path(brain, path)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    if not f.is_file():
+        return JSONResponse({"error": localefmt.chu("Không tìm thấy file", "File not found")}, status_code=404)
+    import doc_view
+    return doc_view.view(f, sheet=sheet, offset=offset, limit=limit, lang=lang)
+
+
 def _name_taken_response():
     """409 for a create or a rename whose target name already belongs to another file. `code` lets the dashboard tell
     this apart from any other failure and ask for another name."""

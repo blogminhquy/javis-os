@@ -131,8 +131,12 @@ check("CSS: trình sửa chiếm chỗ danh sách, không nổi lên như popup"
       and ".fm-edit>.note-editor:not(.ne-full)" in CONSOLE)
 check("trang Tệp tin dùng CHUNG danh sách đuôi sửa được với trình sửa",
       "const TEXT_EDIT_EXTS = VT_TEXT_EXTS;" in CONSOLE)
+# 2026-12-14: the frame itself moved into the lazy doc-view.js (start-up bundle budget); console.js still
+# decides WHICH extensions open in place and hands them to JavisDocView.open.
+DOC_VIEW = (ROOT / "dashboard" / "doc-view.js").read_text(encoding="utf-8")
 check(".pdf vẫn xem tại chỗ (popup cũ có, bỏ popup không được mất)",
-      "VT_FRAME_EXTS" in CONSOLE and 'class="ne-frame"' in CONSOLE and ".ne-frame" in STYLE)
+      "VT_FRAME_EXTS.includes(ext)" in CONSOLE and "window.JavisDocView.open(" in CONSOLE
+      and 'class="ne-frame"' in DOC_VIEW and ".ne-frame" in STYLE)
 
 # =====================================================================
 # 3. Link trỏ hụt: gợi ý file tên gần giống thay vì ngõ cụt

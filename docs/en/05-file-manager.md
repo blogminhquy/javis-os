@@ -10,7 +10,7 @@ Each Javis brain is really a folder on your machine or VPS holding all of its kn
 
 - Search the whole brain by **name** or by **content**.
 - Browse the folder tree (click a folder to go in, use the breadcrumb to come back).
-- Open a file to read: the editor opens **inside the page**, taking the place of the file list (not a popup window). It is the same editor you use from the chat, so `.md` gets visual editing, a formatting bar and Back/Forward between notes; images and PDFs are viewed in place.
+- Open a file to read: the editor opens **inside the page**, taking the place of the file list (not a popup window). It is the same editor you use from the chat, so `.md` gets visual editing, a formatting bar and Back/Forward between notes; images, PDFs, Excel and Word files are viewed in place.
 - Edit text files (.md, .txt, .json...) and click save.
 - Upload files from your computer into the brain, or download files from the brain (any type, not just .md).
 - Download a whole folder: Javis zips it first, then sends it.
@@ -111,7 +111,7 @@ A few things to know about search:
 
 1. Click a **folder name** (the row with the 📁 icon) to go in.
 2. Use the breadcrumb, **↑ Up** or **⌂ Brain** to come back out.
-3. Clicking a **file name** (or its icon) opens the file too: text files, images and PDFs open in the editor on the page, and everything else opens in a new tab.
+3. Clicking a **file name** (or its icon) opens the file too: text files, images, PDFs, Excel (.xlsx, .xlsm) and Word (.docx) files open in the editor on the page, and everything else opens in a new tab.
 4. An empty folder shows "Empty folder."
 
 ### Opening and editing text files
@@ -180,6 +180,16 @@ Paths in the chat sometimes differ from the file name on disk, most often when t
 3. The bar also has **↗** to open the file in its own tab and **⤓ Download**. Click **✕** (or `Esc`) to return to the list.
 
 Other file types (video, archives, data files...) have no Edit and no View button, but an **Open** button (tooltip: "Open in a new tab"). In other words, every file row always has exactly one view/open button; only its name changes with the type.
+
+### A basic view of Excel, Word and PDF files
+
+Javis opens these three kinds of file to **look at**, not to edit. Press **View** on the file's row, or a file link in the chat.
+
+- **Excel (.xlsx, .xlsm):** shown as a grid. The column letters and the row numbers stay in view while you scroll, and so does a header row the file froze. The sheets are a row of buttons at the bottom; swipe sideways to pick one. Tap a cell to read all of its content in the bar above the grid. Numbers, percentages, money and dates follow the file's formats. Rows load 200 at a time as you scroll, up to 5,000 rows and 200 columns per sheet.
+- **Word (.docx):** headings, paragraphs, bold and italic, numbered lists and tables, with the text wrapping to the width of the screen. A picture in the file shows as a small "Picture" marker.
+- **PDF:** on a computer and on an iPhone it is still the browser's own viewer, now with an **Original / Reading** switch (on a phone the switch is in the **...** menu). A phone on Android cannot show a PDF inside a page, so Javis opens **Reading** straight away: the text of each page, easy to read on a narrow screen. A page that is only a picture says it has no text; **Open the original** hands the file to the phone's PDF app.
+
+Not shown yet: old formats (.xls, .doc), files with a password, and charts, pictures, cell colours and merged cells in Excel. In those cases Javis says why and offers the download.
 
 ### Creating a file
 
@@ -266,7 +276,7 @@ The practical conclusion: move anything you want to keep long term into the brai
 | Back to the brain root | ⌂ Brain | Needed when you wander outside the brain |
 | Refresh the list | ↻ | Switching brains refreshes automatically |
 | Read/edit a text file | Edit → 💾 Save | Text files under 2MB only |
-| View an image / PDF | View | With ↗ New tab and ⤓ Download |
+| View an image / PDF / Excel / Word | View | With ↗ New tab and ⤓ Download |
 | Open other file types | Open | Opens in a new tab |
 | Create an empty file | + File | Remember the extension, e.g. `.md` |
 | Create a folder | + Folder | |

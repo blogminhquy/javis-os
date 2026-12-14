@@ -284,6 +284,11 @@
       var ceil = ceilPath(home, brainRel);
       // Anh / PDF: xem truoc thang qua /files/raw (khong doc dang text).
       if (IMG.indexOf(ext) >= 0) { renderImage(b, ceil, brainRel); return; }
+      // 2026-12-14: Excel and Word get the basic viewer (doc-view.js); so does a PDF in a browser with no PDF viewer
+      // inside a page (a phone on Android), where the frame stays blank.
+      if (DOC_VIEW.indexOf(ext) >= 0 || (ext === ".pdf" && navigator.pdfViewerEnabled === false)) {
+        renderDocView(b, ceil, brainRel, ext); return;
+      }
       if (ext === ".pdf") { renderPdf(rawUrl(b, ceil), baseOf(brainRel)); return; }
       // Con lai: doc noi dung.
       fetch("/files/read?brain=" + encodeURIComponent(b) + "&path=" + encodeURIComponent(ceil))
@@ -320,6 +325,33 @@
     x.className = "pdf-float-close";
     x.setAttribute("aria-label", tw("fedit.close_esc"));
     elBody.appendChild(x);
+  }
+  // Excel, Word, and the text-only reading view of a PDF, drawn by doc-view.js (lazy group "docview"). The viewer draws
+  // its own card when the file cannot be shown; this function only steps in when the viewer itself did not load, or when
+  // there is no file at that path.
+  var DOC_VIEW = [".xlsx", ".xlsm", ".docx"];
+  function renderDocView(b, ceil, brainRel, ext) {
+    var url = rawUrl(b, ceil), ten = baseOf(brainRel);
+    if (laIOS()) elActions.appendChild(taiVeIOS(url, ten));
+    else { elActions.appendChild(openLink(b, ceil)); elActions.appendChild(dlLink(b, ceil)); }
+    elActions.appendChild(closeBtn());
+    elBody.innerHTML = '<div class="dv"></div>';
+    var host = elBody.firstChild;
+    var fallback = function (msg) {
+      if (!host.isConnected) return;
+      elActions.innerHTML = "";
+      if (ext === ".pdf") renderPdf(url, ten);
+      else renderError(b, ceil, brainRel, typeof msg === "string" ? msg : null);
+    };
+    if (!window.JavisNapCham) { fallback(); return; }
+    window.JavisNapCham.goi("docview", function () {
+      if (!host.isConnected) return null;
+      if (!window.JavisDocView) { fallback(); return null; }
+      return window.JavisDocView.mount(host, { brain: b, rel: ceil, ext: ext, name: ten, rawUrl: url,
+        dlUrl: rawUrl(b, ceil, 1) }).then(function (res) {
+        if (res === "missing" && host.isConnected) { elActions.innerHTML = ""; renderError(b, ceil, brainRel, tw("cs.ne_notfound")); }
+      });
+    }).catch(fallback);
   }
   function renderReadonly(b, ceil, brainRel, d) {
     elActions.appendChild(openLink(b, ceil)); elActions.appendChild(dlLink(b, ceil)); elActions.appendChild(closeBtn());
