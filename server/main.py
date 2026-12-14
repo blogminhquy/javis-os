@@ -17303,6 +17303,10 @@ def huy_viec_nen_giong(conv_sid: str) -> int:
     return n
 
 
+def _session_brain(sid: str) -> str:
+    return str((get_store().get_session(sid) or {}).get("brain") or "")
+
+
 async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="",
                           quiet=False, brain="", dedup="", routing="", level="", group="", decision=None, viec=None,
                           push_if_away=False, title="", summary="", push_body=None, channel=""):
@@ -17350,7 +17354,7 @@ async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="
             try:
                 kenh = str((get_store().get_session(sid) or {}).get("channel") or "")
                 if not brain:
-                    brain = str((get_store().get_session(sid) or {}).get("brain") or "")
+                    brain = await asyncio.to_thread(_session_brain, sid)
                 # 0.205.0: a muted partner's report still lands in its chat and the bell, just quietly.
                 if kenh.startswith("agent:") and _partner_muted(get_store().get_session(sid) or {}):
                     quiet = True
