@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.730.1] - 2026-12-14
+### Improved
+- **Javis knows who is behind every request and chat turn.** Each sign-in session, each token and each dashboard chat turn now carries the name of its account. Javis still has one account today, yours, so nothing looks different; this is the base for adding more users later without mixing up permissions.
+- **An unknown caller is never treated as the owner.** Where Javis cannot tell who is calling, it treats the caller as not signed in instead of assuming it is you.
+
 ## [0.730.0] - 2026-12-14
 ### Added
 - **Search in the connected Pages dialog.** With 5 or more Pages the dialog has a search box at the top: type a Page name (Vietnamese marks optional), Page ID, Instagram username or bot name to filter at once.
