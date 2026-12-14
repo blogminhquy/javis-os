@@ -69,6 +69,9 @@ def contract() -> dict:
             "question_keys": ["need", "user_id", "version", "via"],
             "classes": list(access.CLASSES),
             "allowed": _parameters(access.allowed),
+            # The question about one connection: the keys it adds, and the levels it is asked for.
+            "connection_question_keys": ["connection", "kind", "level"],
+            "connection_levels": list(access.LEVELS),
         },
         "principal_fields": [f.name for f in dataclasses.fields(identity.Principal)],
         "accounts": {name: _parameters(getattr(accounts, name)) for name in ACCOUNT_FUNCTIONS},
@@ -106,6 +109,8 @@ def broken_promises(stored: dict, now: dict) -> list:
     a, b = stored.get("access") or {}, now.get("access") or {}
     gone("access question key", a.get("question_keys"), b.get("question_keys"))
     gone("access class", a.get("classes"), b.get("classes"))
+    gone("access connection question key", a.get("connection_question_keys"), b.get("connection_question_keys"))
+    gone("access connection level", a.get("connection_levels"), b.get("connection_levels"))
     if a.get("question_version") != b.get("question_version"):
         out.append(f"the access question version changed from {a.get('question_version')} to {b.get('question_version')}")
     before, after = a.get("allowed") or [], b.get("allowed") or []
