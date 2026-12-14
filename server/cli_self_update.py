@@ -32,6 +32,7 @@ from pathlib import Path
 import child_env
 import config as cfgmod
 import localefmt
+import winproc
 
 NAMES = ("grok", "agy")
 PERIOD_S = 24 * 3600
@@ -92,13 +93,8 @@ def version(cli: str) -> str:
     if hit and mtime is not None and hit[0] == mtime and hit[1]:
         return hit[1]
     try:
-        try:
-            import winproc
-            extra = winproc.kwargs_no_window()
-        except Exception:  # noqa: BLE001
-            extra = {}
         r = subprocess.run([cli, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=30, env=_cli_env(), stdin=subprocess.DEVNULL, **extra)
+                           timeout=30, env=_cli_env(), stdin=subprocess.DEVNULL, creationflags=winproc.no_window())
         m = claude_update._RX_BAN.search((r.stdout or "") + (r.stderr or ""))
         ver = m.group(1) if m else ""
     except Exception:  # noqa: BLE001
@@ -169,13 +165,8 @@ def _run_grok_update(cli: str) -> tuple:
     env = _cli_env()
     env.pop("GROK_DISABLE_AUTOUPDATER", None)
     try:
-        import winproc
-        extra = winproc.kwargs_no_window()
-    except Exception:  # noqa: BLE001
-        extra = {}
-    try:
         r = subprocess.run([cli, "update"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=TIMEOUT_S, env=env, stdin=subprocess.DEVNULL, **extra)
+                           timeout=TIMEOUT_S, env=env, stdin=subprocess.DEVNULL, creationflags=winproc.no_window())
         return r.returncode, ((r.stdout or "") + "\n" + (r.stderr or "")).strip()
     except subprocess.TimeoutExpired:
         return -1, localefmt.chu("quá 5 phút chưa xong", "not done after 5 minutes")
