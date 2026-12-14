@@ -44,6 +44,9 @@ _OLE_MAGIC = b"\xd0\xcf\x11\xe0"       # an old binary Office file, or one locke
 
 # Languages whose numbers read 1.234,5 (dot for thousands, comma for decimals).
 _COMMA_DECIMAL = frozenset({"vi", "de", "fr", "es", "pt", "it", "id", "ru", "nl", "tr", "pl"})
+# Languages that write a date as day/month/year with slashes; every other one gets the ISO form, which
+# nobody misreads. A table, not a branch on one code (tests/python/test_lang_bat_bien.py).
+_DAY_FIRST = frozenset({"vi", "fr", "es", "pt", "it", "id"})
 _SWAP_SEPARATORS = str.maketrans({",": ".", ".": ","})
 
 _cache: "OrderedDict[tuple, dict]" = OrderedDict()
@@ -286,7 +289,7 @@ def _show_date(raw: str, fmt: tuple, date1904: bool, lang: str) -> str:
     has_date, has_time = fmt[1], fmt[2]
     parts = []
     if has_date:
-        parts.append(d.strftime("%d/%m/%Y" if lang == "vi" else "%Y-%m-%d"))
+        parts.append(d.strftime("%d/%m/%Y" if lang in _DAY_FIRST else "%Y-%m-%d"))
     if has_time:
         parts.append(d.strftime("%H:%M:%S" if d.second else "%H:%M"))
     return " ".join(parts)

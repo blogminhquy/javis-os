@@ -121,6 +121,9 @@ check("sheet: a frozen first row is reported", d["frozen"] == 1, d["frozen"])
 d_en = doc_view.view(TMP / "bao-cao.xlsx", lang="en")
 r2 = {r["r"]: r for r in d_en["rows"]}[2]
 check("sheet: English keeps the ISO date and a decimal point", r2["c"][:3] == ["2024-10-15", "1,250,000.50", "12.34%"], r2)
+r2_de = {r["r"]: r for r in doc_view.view(TMP / "bao-cao.xlsx", lang="de")["rows"]}[2]
+check("sheet: the date order and the decimal mark are two separate tables (German: ISO date, comma)",
+      r2_de["c"][:2] == ["2024-10-15", "1.250.000,50"], r2_de)
 
 d2 = doc_view.view(TMP / "bao-cao.xlsx", sheet=1, lang="vi")
 check("sheet: another tab is read by its id", d2["sheet"] == 1 and d2["rows"][0]["c"] == ["Thuê nhà", "15000000"], d2)
