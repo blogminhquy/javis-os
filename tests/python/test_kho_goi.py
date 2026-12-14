@@ -127,6 +127,9 @@ check("an entry that lists no channel says so with an empty list",
 check("channel names are plain names only, capped in count",
       packs_store._lam_sach({"id": "a", "provides": {"channels": ["ok_1", "../x", "a b", 7, "<b>"] + ["c"] * 40}}
                             )["provides"]["channels"] == ["ok_1"] + ["c"] * 15)
+check("a name with a trailing newline or written as a path is not a channel name",
+      packs_store._lam_sach({"id": "a", "provides": {"channels": ["zernio\n", "channels/zernio.py", "zernio"]}}
+                            )["provides"]["channels"] == ["zernio"])
 check("channels that are not a list are dropped",
       packs_store._lam_sach({"id": "a", "provides": {"channels": "zernio"}})["provides"]["channels"] == [])
 

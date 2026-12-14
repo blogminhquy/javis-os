@@ -165,7 +165,8 @@ Không có route mới và không có đường tắt. Danh sách lấy từ ind
 nào tải về vượt quá điều index khai (mã gói khác, tệp khác, có mã trong khi index ghi chỉ dữ liệu, thêm kênh index
 không khai, thay một gói khác) thì bị bỏ qua riêng, người dùng cập nhật nó từ thẻ của nó để xem màn hình xác nhận
 đầy đủ (`updateGuard` trong `dashboard/packs.js`). Vì vậy mục index phải khai đúng `tier`, `sha256` và
-`provides.channels`: thiếu `sha256` là gói đó không bao giờ vào được luồng cập nhật gộp. Gói thay cho gói khác được
+`provides.channels`: thiếu `sha256` là gói đó không bao giờ vào được luồng cập nhật gộp. `provides.channels` ghi
+tên kênh trần (phần tên của `channels/<tên>.py`, ví dụ `zernio`), không ghi đường dẫn: tên không đúng dạng bị bỏ. Gói thay cho gói khác được
 gửi với `enable: false`, để luật của máy chủ quyết định (chỉ bản của kho chính thức mới giữ trạng thái bật của gói
 cũ). Gói có trợ lý, kỹ năng nằm ở bộ não khác bộ não đang mở cũng không cập nhật gộp.
 

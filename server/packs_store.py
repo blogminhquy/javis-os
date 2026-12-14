@@ -118,7 +118,7 @@ def _listed_channels(v) -> list:
     and length like every other field a stranger writes."""
     if not isinstance(v, list):
         return []
-    return [str(x) for x in v[:20] if isinstance(x, str) and re.match(r"^[A-Za-z0-9_-]{1,64}$", x)]
+    return [str(x) for x in v[:20] if isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", x)]
 
 
 def _lam_sach(m: dict) -> dict:

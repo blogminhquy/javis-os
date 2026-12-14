@@ -1224,7 +1224,12 @@
     host.querySelectorAll("[data-kho-update-all]").forEach(b => b.onclick = () => {
       if (b.disabled) return;
       b.disabled = true;
-      freshForUpdateAll(capNhat).then(list => { b.disabled = false; showUpdateAll(el, host, list); });
+      freshForUpdateAll(capNhat).then(list => {
+        b.disabled = false;
+        if (host.isConnected === false) return;   // the Store was left while the catalog was fetched
+        if (list !== capNhat) lai();              // a fresh catalog: the banner and the cards follow it
+        showUpdateAll(el, host, list);
+      });
     });
     // Same typed words, on the All tab.
     host.querySelectorAll("[data-kho-search-all]").forEach(b => b.onclick = () => doiLoai("all", true));

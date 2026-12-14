@@ -177,6 +177,9 @@ function fakeServer(over) {
   check("pressing it opens the dialog on the packs with an update, through the catalog freshness step",
     /data-kho-update-all\]"\)\.forEach\(b => b\.onclick = \(\) => \{[\s\S]{0,200}freshForUpdateAll\(capNhat\)\.then\(list => \{[^}]*showUpdateAll\(el, host, list\)/.test(src));
 
+  check("a refreshed catalog redraws the Store before the dialog, and a Store left meanwhile opens nothing",
+    /freshForUpdateAll\(capNhat\)\.then\(list => \{[^}]*host\.isConnected === false\) return;[^}]*if \(list !== capNhat\) lai\(\);[^}]*showUpdateAll\(el, host, list\)/.test(src));
+
   // ---- The dialog, run for real on a small fake page ----
   // No jsdom in the repo. The fake does not parse HTML: it keeps the string given to innerHTML, hands out one stub
   // per id found in it and one stub per selector asked for, and records focus and closing.
