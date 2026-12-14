@@ -203,6 +203,7 @@ def _conn() -> sqlite3.Connection:
         _nang_cap(db)
         db.commit()
         _db, _db_path = db, path
+        _KEPT_READS.clear()
         return db
 
 
@@ -525,6 +526,39 @@ def close() -> None:
             except Exception:
                 pass
         _db, _db_path = None, None
+        _KEPT_READS.clear()
+
+
+# Reads kept while the store does not change (performance, 2026-12-14). An open inbox asks for its first page every
+# five seconds, and that page reads up to MAX_STATE_ROWS rows to say who handles each chat: on a quiet inbox the same
+# rows, tick after tick. The rows of such a read are kept and handed back for as long as nothing was written.
+# "Nothing was written" is exact, not a timer: `total_changes` counts every row this connection inserted, updated or
+# deleted (this module writes through one connection), and `PRAGMA data_version` moves when any other connection
+# commits. Only what SQLite returned is kept; everything worked out from it (the bot on duty, who handles the chat)
+# is worked out again on every request, because that also depends on things outside this store.
+_KEPT_READS: Dict[tuple, tuple] = {}
+_KEPT_READS_MAX = 12
+
+
+def _store_version(db: sqlite3.Connection) -> tuple:
+    return db.total_changes, db.execute("PRAGMA data_version").fetchone()[0]
+
+
+def _kept_read(db: sqlite3.Connection, sql: str, args) -> list:
+    """`db.execute(sql, args).fetchall()` for a read-only statement, answered from the kept copy while the store is
+    unchanged. Call it under `_lock`. The rows are sqlite3.Row objects (read-only): build what you need from them."""
+    version = _store_version(db)
+    key = (sql, tuple(args))
+    hit = _KEPT_READS.get(key)
+    if hit is not None and hit[0] == version:
+        _KEPT_READS[key] = _KEPT_READS.pop(key)        # newest last
+        return hit[1]
+    rows = db.execute(sql, args).fetchall()
+    _KEPT_READS.pop(key, None)
+    _KEPT_READS[key] = (version, rows)
+    while len(_KEPT_READS) > _KEPT_READS_MAX:
+        _KEPT_READS.pop(next(iter(_KEPT_READS)))
+    return rows
 
 
 _ULTIMO_NOW = 0.0
@@ -1564,7 +1598,7 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
               hidden: str = "", account_ids=None, ids=None, tags_any=None, tags_none=None,
               since: float = 0, until: float = 0, last_by: str = "", pinned: bool = False,
               _light: bool = False, exclude_account_ids=None, kind: str = "", has_phone: bool = False,
-              network: str = "") -> List[dict]:
+              network: str = "", _maybe_you=None) -> List[dict]:
     """Danh sách hội thoại, ĐÃ GHIM rồi tới MỚI NHẤT TRƯỚC, kèm tên khách và kênh.
 
     `q` tìm theo tên khách, tiêu đề, id chat, tin cuối (LIKE, không phân biệt hoa thường).
@@ -1615,8 +1649,16 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
         + " LIMIT ? OFFSET ?"
     )
     args += [n, o]
+    if _light and _maybe_you is not None:
+        # `state_rows(maybe_you=...)`: the same rows, cut by SQLite to those that can be under "Needs you" before
+        # Python builds one dict per row. The cut is applied AFTER the limit, so it is the same window of rows.
+        called = [str(x) for x in _maybe_you][:MAX_CALLED_CHATS]
+        sql = ("SELECT * FROM (" + sql + ") WHERE " + _MAYBE_YOU_SQL
+               + (" OR external_chat_id IN (" + ",".join("?" * len(called)) + ")" if called else ""))
+        args += called
     with _lock:
-        rows = _conn().execute(sql, args).fetchall()
+        # The state read is the heavy one (thousands of rows) and the one a quiet inbox repeats: kept. A page is small.
+        rows = _kept_read(_conn(), sql, args) if _light else _conn().execute(sql, args).fetchall()
     if _light:
         out = []
         for r in rows:
@@ -1879,23 +1921,39 @@ def _base_where(account_ids=None, ids=None, tags_any=None, tags_none=None, since
 
 
 MAX_STATE_ROWS = 5000     # most conversations the "who is handling it" filter looks at in one request
+# `state_rows(maybe_you=...)`: the rows that can be under "Needs you", over the light columns. Keep in step with
+# `inbox_state.state`: every way it answers "you" must be let through here (tests/python/test_inbox_filter_speed.py).
+_MAYBE_YOU_SQL = "unread_count>0 OR metadata_json LIKE '%draft%'"
+MAX_CALLED_CHATS = 500    # most called chat ids one such read takes; past it the caller reads every row
 
 
 def state_rows(channel: str = "", bot_id: str = "", q: str = "", status: str = "", chat_type: str = "",
                hesitant=None, tag: int = 0, has_contact: bool = False, hidden: str = "", account_ids=None,
                tags_any=None, tags_none=None, sort: str = "", since: float = 0, until: float = 0, last_by: str = "",
                pinned: bool = False, exclude_account_ids=None, kind: str = "", has_phone: bool = False,
-               network: str = "") -> List[dict]:
+               network: str = "", maybe_you=None) -> List[dict]:
     """Every conversation matching the inbox filters (newest first, at most MAX_STATE_ROWS), with only the columns the
     "who is handling it" state needs: id, bot_id, chat_type, external_chat_id, channel_account_id, channel, mode,
     last_sender_type, unread_count, last_message, metadata, plus `contact` for the quick row's counts. Same filters as
-    `danh_sach`, no paging."""
+    `danh_sach`, no paging.
+
+    `maybe_you` (performance, 2026-12-14): a list of chat ids (possibly empty) keeps, out of those same rows, only the
+    ones that CAN be under "Needs you", for a caller that counts nothing else. `inbox_state.state` answers "you" in
+    three ways only: a customer waits (`khach_dang_cho`, which needs an unread chat), a draft waits in the metadata,
+    or someone called the bot in a chat it is not allowed in (`maybe_you` lists the chats with such a call). A row
+    outside all three is never "you", so it is dropped in SQL instead of read. None reads every row, as before."""
     rows = danh_sach(channel=channel, bot_id=bot_id, q=q, status=status, chat_type=chat_type, hesitant=hesitant,
                      tag=tag, has_contact=has_contact, hidden=hidden, account_ids=account_ids, tags_any=tags_any,
                      tags_none=tags_none, sort=sort, since=since, until=until, last_by=last_by, pinned=pinned,
                      limit=MAX_STATE_ROWS, _light=True, exclude_account_ids=exclude_account_ids, kind=kind,
-                     has_phone=has_phone, network=network)
+                     has_phone=has_phone, network=network, _maybe_you=maybe_you)
     return rows
+
+
+def inbox_bot_ids() -> List[str]:
+    """Every bot on duty in at least one conversation (read off `inbox_counts`, a handful of rows)."""
+    with _lock:
+        return [str(r[0]) for r in _conn().execute("SELECT DISTINCT bot_id FROM inbox_counts WHERE bot_id!=''")]
 
 
 def cuoc_chat_cua_tai_khoan(channel: str, account_id: str, q: str = "", limit: int = 80, *,
@@ -2763,20 +2821,22 @@ def thong_ke(bot_id: str = "", channel: str = "", account_id: str = "", exclude_
             "SELECT SUM(c.n) AS tong, SUM(CASE WHEN c.hidden=0 THEN c.unread ELSE 0 END) AS chua_doc,"
             " SUM(c.person) AS can_nguoi, SUM(c.messages) AS tin"
             f" FROM inbox_counts c JOIN channel_accounts a ON a.id=c.channel_account_id WHERE {w}", args).fetchone()
-        hom_nay = db.execute(
-            "SELECT COUNT(*) FROM conversations c INDEXED BY ix_conv_last"
+        # Both of today's numbers follow one day's volume, and the inbox asks for them on every tick: kept while the
+        # store is unchanged (`_kept_read`; the start of the day is one of the arguments, so midnight asks again).
+        hom_nay = _kept_read(
+            db, "SELECT COUNT(*) FROM conversations c INDEXED BY ix_conv_last"
             f" CROSS JOIN channel_accounts a ON a.id=c.channel_account_id WHERE c.last_message_at>=? AND {w}",
-            [dau] + args).fetchone()[0]
+            [dau] + args)[0][0]
         # Today's customer messages, counted per conversation first: the filters then look up each active chat once,
         # not once per message.
-        tin_hom_nay = db.execute(
-            "SELECT COALESCE(SUM(x.n), 0) FROM (SELECT m.conversation_id AS cid, COUNT(*) AS n"
+        tin_hom_nay = _kept_read(
+            db, "SELECT COALESCE(SUM(x.n), 0) FROM (SELECT m.conversation_id AS cid, COUNT(*) AS n"
             " FROM messages m INDEXED BY ix_msg_time WHERE m.created_at>=? AND m.sender_type='customer'"
             " GROUP BY m.conversation_id) x"
             " CROSS JOIN conversations c ON c.id=x.cid"
             " CROSS JOIN channel_accounts a ON a.id=c.channel_account_id"
             f" WHERE {w}",
-            [dau] + args).fetchone()[0]
+            [dau] + args)[0][0]
         theo_kenh = db.execute(
             "SELECT a.channel AS channel, SUM(c.n) AS n FROM inbox_counts c"
             f" JOIN channel_accounts a ON a.id=c.channel_account_id WHERE {w} AND c.hidden=0 GROUP BY a.channel",
