@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.729.1] - 2026-12-14
+### Security
+- **Sign-in tokens no longer sit on disk as they are.** Javis now stores only a hash of each session token, so reading the session file is not enough to sign in as you.
+- **Updating does not sign you out.** The old session file is converted as soon as Javis starts. Going back to an older version signs every device out once.
+
 ## [0.729.0] - 2026-12-14
 ### Added
 - **Bot active hours have a Timezone box.** It defaults to Follow the system, the timezone in Settings, and follows it when you change it there. A bot whose customers live elsewhere can use their timezone, e.g. Asia/Tokyo, so 08:00 means 08:00 there.
