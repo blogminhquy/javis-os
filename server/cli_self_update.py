@@ -15,7 +15,7 @@ Both CLIs update themselves with one command, `<cli> update`, and neither has a 
 version (Claude Code and Codex are on npm). So the card shows the installed version and the last try, the switch turns
 the daily try on or off, and the button runs it now. The update is its own process, not part of a turn's answer stream,
 so the reason the Grok updater is off during turns does not apply to it. A turn running at the same moment keeps the old
-binary it started with; on Windows the replace can then fail, and the card shows that try as failed with the command.
+binary it started with; on Windows the replace can then fail, and the card shows that try as failed.
 
 Antigravity keeps agy_update.py for the run itself and its state file (agy-update.json, Vietnamese keys); this module
 reads it in the same English shape as Grok's own state (grok-update.json).

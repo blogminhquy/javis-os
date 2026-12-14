@@ -30,8 +30,13 @@
     clearTimeout(el._cliUpdTimer);
     var r;
     try { r = await (await fetch("/cli/updates" + (auto ? "?auto=1" : ""))).json(); }
-    catch (e) { return; }
-    if (!r || typeof r !== "object" || !el.isConnected) return;
+    catch (e) { r = null; }
+    if (!r || typeof r !== "object") {
+      // No answer: still draw the Claude Code box (its status came from /claude/status), just without the npm news.
+      if (el.isConnected && el._ccDraw) el._ccDraw();
+      return;
+    }
+    if (!el.isConnected) return;
     var was = el._cliUpd || {};
     el._cliUpd = r;
     if ((busy(was.claude) && !busy(r.claude)) || (busy(was.codex) && !busy(r.codex))) {
@@ -64,13 +69,19 @@
     catch (e) { return { ok: false }; }
   }
 
-  // The last try in one line: when, and what it did. `last` is {ok, from, to, changed, ts}.
+  // The last try in one line: when, and what it did. `last` is {ok, from, to, changed, ts, checked_ts?}: Codex's daily
+  // look that finds nothing newer only writes `checked_ts`, which is then the latest "already the newest" moment.
   function lastLine(last) {
-    if (!last || !last.ts) return "";
-    var d = new Date(last.ts * 1000), loc = (window.JavisI18n && window.JavisI18n.locale()) || "vi-VN";
+    if (!last || !(last.ts || last.checked_ts)) return "";
+    var quiet = last.ok !== false && !last.changed;
+    var ts = quiet ? Math.max(last.ts || 0, last.checked_ts || 0) : last.ts;
+    if (last.ok !== false && last.changed && (last.checked_ts || 0) > (last.ts || 0) + 60) {
+      quiet = true; ts = last.checked_ts;   // a quiet daily look came after the update: that is the news now
+    }
+    var d = new Date((ts || last.checked_ts) * 1000), loc = (window.JavisI18n && window.JavisI18n.locale()) || "vi-VN";
     var when = d.toLocaleString(loc, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
     if (last.ok === false) return "<div>" + warn(t("models.su_last_fail", { luc: when, loi: last.error || "" })) + "</div>";
-    if (last.changed) return '<div class="gcard-meta">' + check() + " " + esc(t("models.su_last_changed", { luc: when, truoc: last.from || "?", sau: last.to || "" })) + "</div>";
+    if (!quiet) return '<div class="gcard-meta">' + check() + " " + esc(t("models.su_last_changed", { luc: when, truoc: last.from || "?", sau: last.to || "" })) + "</div>";
     return '<div class="gcard-meta">' + esc(t("models.su_last_same", { luc: when })) + "</div>";
   }
 

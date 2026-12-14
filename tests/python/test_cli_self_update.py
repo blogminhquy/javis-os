@@ -246,6 +246,9 @@ check("route access: both update routes are owner only",
 js = (ROOT / "dashboard" / "cli-updates.js").read_text(encoding="utf-8")
 check("card JS: draws a box for grok and agy", 'drawSelf(el, "grok"' in js and 'drawSelf(el, "agy"' in js)
 check("card JS: the buttons call the new routes", '"/grok/update"' in js and '"/antigravity/update"' in js)
+check("card JS: Codex's quiet daily look (checked_ts) counts as the last check", "last.checked_ts" in js)
+check("card JS: no answer from /cli/updates still draws the Claude Code box",
+      "if (el.isConnected && el._ccDraw) el._ccDraw();" in js)
 check("card JS: no command to type on the update boxes (owner's ask)", "function manual(" not in js and "cx_upd_manual" not in js)
 cfg_src = (SERVER / "config.py").read_text(encoding="utf-8")
 check("daily update on by default for all four plan CLIs",
