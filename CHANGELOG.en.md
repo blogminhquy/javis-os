@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.726.3] - 2026-12-14
+### Fixed
+- **The A.I. reply button no longer fails at once when ChatGPT is busy.** "Our servers are currently overloaded" is now retried a few times before it shows as an error, for bots answering customers too.
+- **A bot with "Model out of quota or overloaded" on moves to the next model** when ChatGPT stays busy after the retries, instead of stopping.
+### Improved
+- **A.I. reply drafts faster.** The profile-picture hint, the documents, the customer's photo and plugins now run at the same time, so a new customer's draft no longer waits up to 12 extra seconds before the bot starts writing.
+
 ## [0.726.2] - 2026-12-14
 ### Improved
 - **Downloading a folder: a real percentage bar while it zips.** The "Zipping..." line at the bottom of the screen now has a progress bar and a percentage under it. The number is real: Javis counts how much has been zipped against the folder's total size, so the bar keeps moving inside one very large file too. When the zipping is done the line goes away and the download starts as before.

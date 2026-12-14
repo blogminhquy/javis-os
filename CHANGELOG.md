@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.726.3] - 2026-12-14
+### Sửa lỗi
+- **Nút A.I. trả lời không còn báo lỗi ngay khi ChatGPT quá tải.** Câu "Our servers are currently overloaded" giờ được tự thử lại vài lần trước khi báo lỗi, cả ở bot tự trả lời khách.
+- **Bot bật "Model hết lượt hoặc quá tải" thì chuyển sang model kế tiếp** khi ChatGPT vẫn quá tải sau các lần thử, thay vì dừng hẳn.
+### Cải thiện
+- **A.I. trả lời soạn nhanh hơn.** Phần đoán cách xưng hô theo ảnh đại diện, tài liệu, ảnh khách gửi và plugin giờ chạy cùng lúc, khách mới không còn phải chờ thêm tới 12 giây trước khi bot bắt đầu viết.
+
 ## [0.726.2] - 2026-12-14
 ### Cải thiện
 - **Tải cả thư mục: có thanh phần trăm thật trong lúc nén.** Dòng báo "Đang nén..." ở cuối màn hình giờ có thêm thanh tiến độ và số phần trăm ngay bên dưới. Con số này là số thật: Javis đếm dung lượng đã nén xong rồi so với tổng dung lượng thư mục, nên một file rất lớn thanh vẫn nhích đều chứ không đứng yên. Khi nén xong, dòng báo tự tắt và file bắt đầu tải về như trước.
