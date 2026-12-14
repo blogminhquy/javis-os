@@ -200,6 +200,68 @@ try:
     probed = asyncio.run(main.files_zip(brain="brain", path=brain_rel, probe=1, t="abc12345"))
     check("zip probe: lần đo không đặt cookie (chưa có gì để tải)", isinstance(probed, dict) and probed.get("ok") is True)
 
+    # 2026-12-14: the note shows a real percentage. While a .zip is built the server counts the raw bytes it has put
+    # in under the download's token, and the page reads that count (/files/zip?progress=1).
+    idle = asyncio.run(main.files_zip(brain="brain", path=brain_rel, progress=1, t="abc12345"))
+    check("zip progress: không có lượt nén nào mang token đó thì done là null", idle == {"done": None})
+    _real_add, _seen = main._zip_add, []
+
+    def _spy_add(zf, p, arcname, tick=None):
+        _real_add(zf, p, arcname, tick)
+        _seen.append(asyncio.run(main.files_zip(brain="brain", path=brain_rel, progress=1, t="abc12345"))["done"])
+
+    main._zip_add = _spy_add
+    try:
+        counted = asyncio.run(main.files_zip(brain="brain", path=brain_rel, probe=0, t="abc12345"))
+        _n_with = len(_seen)
+        plain = asyncio.run(main.files_zip(brain="brain", path=brain_rel, probe=0))
+    finally:
+        main._zip_add = _real_add
+    check("zip progress: đang nén thì số byte tăng dần theo từng file và kết thúc đúng bằng tổng đã đo",
+          _n_with == probe["files"] and _seen[:_n_with] == sorted(_seen[:_n_with]) and _seen[0] > 0
+          and _seen[_n_with - 1] == probe["bytes"])
+    check("zip progress: lượt nén không có token thì không đếm gì", _seen[_n_with:] == [None] * probe["files"])
+    check("zip progress: nén xong thì xoá số đếm, không để rác trong bộ nhớ", main._ZIP_DONE == {})
+    with _zipfile.ZipFile(counted.path) as _z:
+        check("zip: gói có đếm tiến độ vẫn đủ file, đúng nội dung",
+              _z.testzip() is None and _z.namelist() == names
+              and _z.read("My Vault/attachments/anh.png") == (BRAIN / "attachments" / "anh.png").read_bytes()
+              and _z.read("My Vault/01 - Daily/2026-07-30.md").decode("utf-8") == "nhật ký hôm nay")
+
+    def _boom(zf, p, arcname, tick=None):
+        tick(1)
+        raise RuntimeError("disk gone")          # an OSError only skips that one file, this stops the whole zip
+
+    main._zip_add = _boom
+    try:
+        broken = asyncio.run(main.files_zip(brain="brain", path=brain_rel, probe=0, t="abc12345"))
+    finally:
+        main._zip_add = _real_add
+    check("zip progress: nén hỏng giữa chừng thì báo lỗi và cũng xoá số đếm",
+          getattr(broken, "status_code", 0) == 500 and main._ZIP_DONE == {})
+    odd_ask = asyncio.run(main.files_zip(brain="brain", path="../../etc", progress=1, t="../../etc"))
+    check("zip progress: hỏi bằng token lạ chỉ nhận null, không đụng tới thư mục nào", odd_ask == {"done": None})
+    # One big file is read in 1 MB pieces, so the percentage moves inside it too. The entry is the one zf.write makes.
+    with tempfile.TemporaryDirectory() as _td:
+        _big = Path(_td) / "big.bin"
+        _big.write_bytes(os.urandom(1024) * 2560)                       # 2.5 MB
+        _ticks = []
+        with _zipfile.ZipFile(Path(_td) / "a.zip", "w", _zipfile.ZIP_DEFLATED, compresslevel=6) as _za:
+            main._zip_add(_za, _big, "d/big.bin", _ticks.append)
+        with _zipfile.ZipFile(Path(_td) / "b.zip", "w", _zipfile.ZIP_DEFLATED, compresslevel=6) as _zb:
+            _zb.write(_big, "d/big.bin")
+        check("zip: file lớn được đọc từng khúc 1 MB, cộng lại đúng kích thước file",
+              _ticks == [1048576, 1048576, 2560 * 1024 - 2 * 1048576])
+        with _zipfile.ZipFile(Path(_td) / "a.zip") as _za, _zipfile.ZipFile(Path(_td) / "b.zip") as _zb:
+            _ia, _ib = _za.getinfo("d/big.bin"), _zb.getinfo("d/big.bin")
+            check("zip: mục ghi theo khúc giống hệt mục zf.write tạo ra (nội dung, giờ, quyền, kiểu nén, cỡ nén)",
+                  _za.read("d/big.bin") == _big.read_bytes()
+                  and (_ia.date_time, _ia.external_attr, _ia.compress_type, _ia.file_size, _ia.CRC, _ia.compress_size)
+                  == (_ib.date_time, _ib.external_attr, _ib.compress_type, _ib.file_size, _ib.CRC, _ib.compress_size))
+        with _zipfile.ZipFile(Path(_td) / "c.zip", "w", _zipfile.ZIP_DEFLATED, compresslevel=6) as _zc:
+            main._zip_add(_zc, _big, "big.bin")
+            check("zip: không có ai nghe tiến độ thì vẫn ghi bình thường", _zc.namelist() == ["big.bin"])
+
     dl_dir = asyncio.run(main.files_download(brain="brain", path=brain_rel))
     check("download trỏ vào thư mục → tự nén .zip (không 404 nữa)",
           getattr(dl_dir, "filename", "") == "My Vault.zip")
@@ -229,7 +291,7 @@ try:
     check("link /brains không được rơi nhầm sang brain mặc định",
           hasattr(missing_brain, "status_code") and missing_brain.status_code == 404)
 
-    for _tmp_resp in (zip_resp, dl_dir):
+    for _tmp_resp in (zip_resp, dl_dir, counted, plain):
         try:
             os.unlink(_tmp_resp.path)
         except OSError:

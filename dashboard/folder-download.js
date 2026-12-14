@@ -12,6 +12,11 @@
    It also leaves on a tap, and after ten minutes at the latest. On an iPhone the .zip opens in a new window over the
    app (chat-render.js), which shows its own loading, so the note there stays a few seconds only.
 
+   The note also shows how far the zipping is, as a real number (owner, 2026-12-14): the server counts the bytes it
+   has put into the .zip under the same token, the page asks for that count twice a second (/files/zip?progress=1) and
+   draws it against the size the measuring gave, as a bar with the percentage at its end, under the text. Until the first count arrives, or when the
+   server has none to give, the note stays as it was: the text and a turning ring.
+
    Lazy group "folderdl": console.js calls start() from _dlFolder. */
 (function () {
   "use strict";
@@ -68,6 +73,43 @@
     measuring = false;
     n.textContent = t("cs.dl_zipping", { ten: o.name, so: d.files, mb: mb });
     var token = newToken(), since = Date.now(), cap = isIOS(win.navigator) ? IOS_MS : CAP_MS, timer = 0;
+    var total = Number(d.bytes) || 0, shown = -1, asking = false, num = null, bar = null, fill = null;
+    // The bar and its number are made when the first count arrives. The number never goes back.
+    var show = function (done) {
+      var pct = Math.max(shown, Math.min(100, Math.floor(done * 100 / total)));
+      if (pct === shown) return;
+      shown = pct;
+      if (!bar) {
+        var line = doc.createElement("span");
+        line.className = "dl-prog";
+        num = doc.createElement("b");
+        num.className = "dl-pct";
+        num.setAttribute("aria-hidden", "true");
+        bar = doc.createElement("span");
+        bar.className = "dl-bar";
+        bar.setAttribute("role", "progressbar");
+        bar.setAttribute("aria-valuemin", "0");
+        bar.setAttribute("aria-valuemax", "100");
+        fill = doc.createElement("i");
+        bar.appendChild(fill);
+        line.appendChild(bar);
+        line.appendChild(num);
+        n.appendChild(line);
+      }
+      num.textContent = pct + "%";
+      bar.setAttribute("aria-valuenow", String(pct));
+      fill.style.width = pct + "%";
+    };
+    var ask = function () {
+      if (asking || !total) return;
+      asking = true;
+      // no-store: fetch-gop.js then leaves the request alone, one that fails is simply asked again on the next tick.
+      win.fetch(o.url + "&progress=1&t=" + token, { cache: "no-store" })
+        .then(function (r) { return r.json(); })
+        .then(function (p) { if (watch === stop && p && typeof p.done === "number") show(p.done); })
+        .catch(function () {})
+        .then(function () { asking = false; });
+    };
     var stop = function () {
       if (watch !== stop) return;
       watch = null;
@@ -80,6 +122,7 @@
     o.go(o.url + "&t=" + token);
     timer = win.setInterval(function () {
       if (hasCookie(doc.cookie, token) || Date.now() - since > cap) stop();
+      else ask();
     }, POLL_MS);
     return "started";
   }
