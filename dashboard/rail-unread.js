@@ -3,10 +3,10 @@
 // there is unread; the bell keeps only what needs the owner.
 //
 // Counts come from the server, which already knows what is unread. Since 2026-12-13 they travel in ONE request,
-// GET /rail/summary: unread chats of the Chat page, unread partner and workflow chats, teams with messages since the
-// owner last read them, and the jobs that wait for the owner. Before, every refresh made three requests. Refreshed
-// when the page loads, when a chat or a team changes (events app.js dispatches), when the tab comes back, and once a
-// minute as a safety net.
+// GET /rail/summary: unread chats of the Chat page, unread partner and workflow chats, and teams with messages since
+// the owner last read them. Before, every refresh made one request per part. Refreshed when the page loads, when a
+// chat or a team changes (events app.js dispatches), when the tab comes back, and once a minute as a safety net.
+// Tasks has no mark (owner, 2026-12-14: a number there, or any signal, only added noise).
 (function () {
   var timer = null;
   var busy = false;
@@ -37,9 +37,6 @@
       // part it could not count, and that part keeps its last value here.
       if (!d) return;
       var has = function (k) { return d[k] !== undefined && d[k] !== null; };
-      // Tasks shows a number, not a dot (owner, 2026-12-13): the jobs that wait for the owner.
-      var n = has("tasks") ? Math.max(0, Number(d.tasks) || 0) : (st.counts || {}).tasks || 0;
-      if (((st.counts || {}).tasks || 0) !== n) st.counts = { tasks: n };
       var cur = st.unread || {};
       var next = { chat: has("chat") ? Number(d.chat) > 0 : !!cur.chat,
         workspace: has("workspace") ? Number(d.workspace) > 0 : !!cur.workspace,

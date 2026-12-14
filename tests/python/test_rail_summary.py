@@ -49,8 +49,10 @@ def summary(**extra):
 
 
 r = summary()
-check("an empty brain answers every mark with 0",
-      r == {"ok": True, "chat": 0, "workspace": 0, "teams": 0, "tasks": 0}, r)
+# 2026-12-14 (owner): the rail marks chats, partners and teams only. The `tasks` part (the number next to Tasks, one day
+# old) is gone from the answer, and so are its route and its counter.
+check("an empty brain answers every mark with 0, and Tasks has no part",
+      r == {"ok": True, "chat": 0, "workspace": 0, "teams": 0}, r)
 
 # Chats: one unread chat of the Chat page, one unread chat with a partner.
 store = main.get_store()
@@ -69,14 +71,15 @@ r = summary(skip=c1 + "," + a1)
 old = client.get("/sessions/unread-summary", params=dict(P, skip=c1 + "," + a1)).json()
 check("chats open on screen are not counted", r.get("chat") == old.get("chat") == 0 and r.get("workspace") == 0, (r, old))
 
-# Tasks: a job the owner must approve.
+# Tasks: a job the owner must approve changes nothing on the rail.
 feat = main.tasks_feature
 root = feat._root(str(BR))
 tid = feat.store.enqueue(root, "approve me", "x", capability="files", status="ready", dedupe_title=False)
 check("the job is in review", bool(feat.store.move(tid, "review")))
 r = summary()
-old = client.get("/kanban/waiting", params=P).json()
-check("jobs waiting for the owner: the number of GET /kanban/waiting", r.get("tasks") == old.get("n") == 1, (r, old))
+check("a job waiting for the owner adds nothing to the answer", "tasks" not in r, r)
+check("the count's own route is gone", client.get("/kanban/waiting", params=P).status_code == 404
+      and not hasattr(feat.store, "count_waiting_owner"))
 
 # Teams: the same counter as GET /teams/unread.
 api = main._TEAM_API
@@ -93,7 +96,7 @@ try:
     res = client.get("/rail/summary", params=P)
     r = res.json()
     check("a part that cannot be counted is left out, the rest still answers",
-          res.status_code == 200 and "teams" not in r and r.get("tasks") == 1 and r.get("workspace") == 1
+          res.status_code == 200 and "teams" not in r and r.get("workspace") == 1
           and r.get("ok") is True, r)
 finally:
     api.unread_teams = real
@@ -106,7 +109,8 @@ check("rail-unread.js makes one request per refresh",
       code.count("getJson(") == 2 and '"/rail/summary?brain=" + b + skip' in code   # the helper and its one call
       and "/sessions/unread-summary" not in code and "/teams/unread" not in code and "/kanban/waiting" not in code)
 check("a missing answer or a missing part keeps what the rail shows",
-      "if (!d) return;" in code and 'has("tasks") ?' in code and 'has("chat") ?' in code and 'has("teams") ?' in code)
+      "if (!d) return;" in code and 'has("chat") ?' in code and 'has("workspace") ?' in code and 'has("teams") ?' in code)
+check("rail-unread.js reads nothing about Tasks", "tasks" not in code and "st.counts" not in code)
 
 print()
 print("FAIL" if fails else "PASS", f"({len(fails)} failed)")

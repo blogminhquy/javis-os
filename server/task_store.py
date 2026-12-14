@@ -814,17 +814,6 @@ class TaskStore:
         st = str(task.get("status") or "")
         return st == "review" or (st == "blocked" and str(task.get("block_kind") or "") in cls.OWNER_BLOCK_KINDS)
 
-    def count_waiting_owner(self, brain_root: str) -> int:
-        """How many jobs of a brain wait for the owner (the rule of `waits_for_owner`), in one COUNT: the number next
-        to Tasks on the rail (2026-12-13). Team jobs are left out, like on the Tasks page."""
-        kinds = self.OWNER_BLOCK_KINDS
-        with self._lock:
-            row = self._db.execute(
-                f"""SELECT COUNT(*) AS n FROM tasks WHERE brain_root=? AND lane<>'team'
-                    AND (status='review' OR (status='blocked' AND block_kind IN ({','.join('?' for _ in kinds)})))""",
-                (str(brain_root), *kinds)).fetchone()
-        return int(row["n"] if row else 0)
-
     def archive_attention(self, brain_root: str, owner: bool) -> int:
         """Wipe one of the two stopped-job areas: `owner=True` the "Javis is asking you" area (review + owner
         kinds), False the "Javis is handling it" area (every other blocked job). Same rules as archive_by_status."""
