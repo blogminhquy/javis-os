@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.728.1] - 2026-12-14
+### Cải thiện
+- **Mở app nhẹ hơn: trang Mô hình và trang Ứng dụng chỉ nạp khi cần.** Trước đây mã của hai trang này luôn được tải và đọc ngay lúc mở app, dù phần lớn lần mở bạn không vào đó. Giờ chúng nằm ở file riêng, được nạp khi bạn mở trang, hoặc nạp ngầm sau khi app đã mở xong. Phần mã phải đọc lúc mở app giảm khoảng 274 KB (9%). Hai trang vẫn hoạt động y như cũ.
+
 ## [0.728.0] - 2026-12-14
 ### Cải thiện
 - **Bước đầu tiên của màn cài đặt giờ là chọn ngôn ngữ và múi giờ.** Chọn xong là cả màn đổi ngay sang ngôn ngữ đó, kể cả bước tạo tài khoản.
