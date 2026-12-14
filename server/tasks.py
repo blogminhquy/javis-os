@@ -32,6 +32,7 @@ from fastapi import APIRouter, Form, Query
 
 from claude_cli import claude_engine, cancel_all, _empty_mcp_file
 import aux_engine
+import identity
 import job_scorecard
 import channel_context
 import localefmt          # giờ hiển thị theo múi giờ người dùng, không phải giờ máy chủ
@@ -751,8 +752,11 @@ class TasksFeature:
                 final_task = await asyncio.to_thread(self.store.ask, tid, worker_id, self._cau_hoi_ghi_ngoai(treo),
                                             extra_meta={"once_pending": True})
                 return
-            tok = turn_context.bind(turn_context.make(
-                "kanban", chat_id=str(task.get("chat_id") or ""), job=job))
+            # The job runs as the account that queued it (identity.py): what it creates and the notice of its
+            # result belong to that account.
+            tok = turn_context.bind(identity.stamp_turn(
+                turn_context.make("kanban", chat_id=str(task.get("chat_id") or ""), job=job),
+                identity.user(identity.created_by(task.get("user_id")), "system"), str(task.get("brain_root") or "")))
             t_run = time.monotonic()
             try:
                 # #1165: a memory this job writes while a chat turn runs is not stamped with that chat as its source.

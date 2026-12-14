@@ -35,6 +35,7 @@ import hashlib
 import heapq
 import weakref
 
+import identity
 import reaction_values as RV
 import team_migration
 import subscription_context_store
@@ -286,6 +287,16 @@ CREATE TABLE IF NOT EXISTS session_prefs (
     pinned_reasoning TEXT,
     pinned_by_owner  INTEGER
 );
+"""
+
+# The account a chat belongs to, when it is not the owner's (identity.py). A side table for the same reason as
+# session_read below; a chat without a row is the owner's, which is every chat made before this table existed.
+_USERS_SQL = """
+CREATE TABLE IF NOT EXISTS session_users (
+    session_id TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_session_users_user ON session_users(user_id);
 """
 
 # same reason as pin_order above: a `read_at` column on `sessions` would stop the qualified native trial context.
@@ -831,6 +842,7 @@ class SessionStore:
             had_read = self._conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_read'").fetchone()
             self._conn.executescript(_READ_SQL)
+            self._conn.executescript(_USERS_SQL)
             self._conn.executescript(_PREFS_SQL)
             if not had_read:
                 # Chats from before the upgrade count as read, so the history does not light up all at once.
@@ -958,9 +970,11 @@ class SessionStore:
                         session_id: Optional[str] = None,
                         cli_session_id: Optional[str] = None,
                         codex_thread_id: Optional[str] = None,
-                        channel: str = "web") -> str:
+                        channel: str = "web", user_id: Optional[str] = None) -> str:
+        """`user_id` is the account the chat belongs to; left out, it is whoever is acting now (identity.py)."""
         sid = session_id or uuid.uuid4().hex
         now = time.time()
+        owner_of_chat = identity.creator(user_id)
 
         def _do(conn):
             conn.execute(
@@ -972,8 +986,25 @@ class SessionStore:
                 (sid, title, brain, engine, model, channel or "web", cli_session_id,
                  codex_thread_id, now, now),
             )
+            if owner_of_chat:
+                # Only when this call made the chat: an existing chat keeps the account it has.
+                if conn.execute("SELECT changes()").fetchone()[0]:
+                    conn.execute("INSERT OR IGNORE INTO session_users (session_id, user_id) VALUES (?, ?)",
+                                 (sid, owner_of_chat))
         self._write(_do)
         return sid
+
+    def session_user(self, session_id: str) -> str:
+        """The account a chat belongs to: the owner unless it was made by another account."""
+        rows = self._read("SELECT user_id FROM session_users WHERE session_id = ?", (str(session_id or ""),))
+        return identity.created_by(rows[0][0] if rows else "")
+
+    def session_ids_of_user(self, user_id: str) -> list:
+        """Chats that belong to an account other than the owner. The owner's chats are the ones without a row."""
+        uid = identity.creator(user_id)
+        if not uid:
+            return []
+        return [r[0] for r in self._read("SELECT session_id FROM session_users WHERE user_id = ?", (uid,))]
 
     def get_or_create(self, session_id: Optional[str], *, brain: str,
                       engine: str, model: Optional[str]) -> str:
@@ -2773,6 +2804,7 @@ class SessionStore:
             c.execute("DELETE FROM pin_order WHERE session_id = ?", (session_id,))   # 0.454.0
             c.execute("DELETE FROM session_read WHERE session_id = ?", (session_id,))
             c.execute("DELETE FROM session_prefs WHERE session_id = ?", (session_id,))
+            c.execute("DELETE FROM session_users WHERE session_id = ?", (session_id,))
             c.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
         self._write(_del)
 

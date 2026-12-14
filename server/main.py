@@ -521,7 +521,13 @@ async def _auth_guard(request: Request, call_next):
                     renewed = request.cookies.get("javis_session", "")
             except Exception:  # noqa: BLE001
                 pass
-    resp = await call_next(request)
+    # For the code this request runs, which has no `request` at hand: the stores record who made a row from it
+    # (identity.acting_user). The endpoint runs in a task started here, so it sees the value.
+    _who_token = identity.bind_connection(identity.of(request))
+    try:
+        resp = await call_next(request)
+    finally:
+        identity.reset_connection(_who_token)
     # Re-issue the 30-day cookie for a renewed session. Checked after call_next: this request may be /auth/logout,
     # which ends the session, and the cookie must not come back then.
     if renewed and cfgmod.valid_session(renewed):

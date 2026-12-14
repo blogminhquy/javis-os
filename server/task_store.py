@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+import identity
 import team_migration
 
 
@@ -53,6 +54,9 @@ _TEAM_COLUMNS = (
     ('acceptance_ready', 'INTEGER NOT NULL DEFAULT 0'),
     ('acceptance_revision', 'INTEGER NOT NULL DEFAULT 0'),
     ('acceptance_contract_version', 'INTEGER NOT NULL DEFAULT 0'),
+    # The account a job belongs to when it is not the owner's (identity.py). Not `created_by`: that column says
+    # whether a person or an agent queued the job. Empty is the owner, which is every job made before this column.
+    ("user_id", "TEXT NOT NULL DEFAULT ''"),
 )
 _TEAM_ORDER = "(team_prio IS NULL), team_prio, team_seq"
 
@@ -468,7 +472,9 @@ class TaskStore:
         task_id: str = "",
         dedupe_title: bool = True,
         metadata: Optional[dict] = None,
+        user_id: Optional[str] = None,
     ) -> str:
+        """`user_id` is the account the job belongs to; left out, it is whoever is acting now (identity.py)."""
         root = str(brain_root)
         self.ensure_board(root)
         title = (title or intent or "Task")[:160]
@@ -507,15 +513,15 @@ class TaskStore:
                         id, brain_root, title, normalized_title, intent, route,
                         capability, execution_mode, priority, status, needs_approval,
                         created_by, chat_id, idempotency_key, max_attempts,
-                        created_at, updated_at, metadata_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        created_at, updated_at, metadata_json, user_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         tid, root, title, normalized, intent or title, route or "auto",
                         capability or "auto", execution_mode or "auto",
                         max(1, min(3, int(priority or 2))), safe_status,
                         int(bool(needs_approval)), created_by or "user", str(chat_id or ""),
                         idempotency_key or "", max(1, int(max_attempts or 3)), ts, ts,
-                        _json(metadata or {}),
+                        _json(metadata or {}), identity.creator(user_id),
                     ),
                 )
                 for dep in dict.fromkeys(str(d) for d in (deps or []) if str(d)):
