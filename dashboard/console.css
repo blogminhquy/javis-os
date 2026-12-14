@@ -656,13 +656,8 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
     var(--bg);
   overflow: hidden;
 }
-.cview-head {
-  display: flex; align-items: center; gap: 12px;
-  padding: 16px 26px; border-bottom: 1px solid var(--glass-brd);
-}
-.cview-title { font-family: var(--font); font-size: 18px; font-weight: 700; letter-spacing: 1px; }
-.cview-title .ico { color: var(--accent); margin-right: 8px; }
-.cview-sub { font-size: 14px; color: var(--text2); }
+/* 2026-12-14 (owner): no page heading on any page. The title and its one-line description took a row and said nothing
+   the menu had not already said, so .cview-head left index.html and a page opens straight on its content. */
 .cview-body { flex: 1; overflow-y: auto; padding: 24px 26px; }
 
 /* ===== Cards chung ===== */
@@ -954,8 +949,6 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 /* Trang duy nhất chiếm TRỌN khung: terminal đo chiều cao thật để tính ra số dòng, nên khung
    phải cao cố định và tự cuộn bên trong chứ không để cả trang trôi. console.js gắn/gỡ lớp này. */
 .cview-body.cview-flush { padding: 0; overflow: hidden; }
-/* The Browser page has no page header (owner, 2026-12-05): its height goes to the web page. */
-.cview.cview-brw .cview-head { display: none; }
 .code-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .code-panel { flex: 1; min-height: 0; display: flex; }
 .code-empty {
@@ -1319,8 +1312,6 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
   body.kb-open .hud-voice { margin-bottom: calc(6px + var(--cp-under-h, 0px)); }
   body.kb-open .cview .hud-voice { margin-bottom: var(--cp-under-h, 0px); }
   body.kb-open .cview .chatpage-main, body.kb-open .cview .ws-main { padding-bottom: 6px; }
-  .cview-head { padding: 14px 16px; }
-  .cview-title { font-size: 16px; }
 }
 
 @media (max-width: 860px) and (max-height: 620px) {
@@ -2985,8 +2976,7 @@ body.aa-crop-open { overflow:hidden; }
   font-weight: 700; letter-spacing: 1px; color: var(--text); }
 .ht-title svg { color: var(--accent); }
 .ht-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-/* Trang Chatbot tự lo đầu trang và chiều cao: ẩn đầu trang chung, thân không cuộn (từng tab tự cuộn), đệm gọn hơn. */
-.cview.cview-hoi-thoai .cview-head { display: none; }
+/* Trang Chatbot tự lo đầu trang và chiều cao: thân không cuộn (từng tab tự cuộn), đệm gọn hơn. */
 .cview.cview-hoi-thoai .cview-body { padding: 10px 20px 14px; overflow: hidden; display: flex; flex-direction: column; }
 .cview.cview-hoi-thoai .ht-page { flex: 1 1 auto; height: auto; margin-bottom: 0; }
 .ht-tab { background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; padding: 8px 12px;
@@ -3300,10 +3290,7 @@ body.aa-crop-open { overflow:hidden; }
 
 /* ---- Account > Security tab (2026-11-09). Rows read on a phone: label left, value right, wrapping under. ---- */
 .ac-page { max-width: 760px; }
-/* The Account page has no page header (owner, 2026-11-09): its Account | Security tabs take that place, flush at the top. */
-.cview.cview-tk .cview-head { display: none; }
-/* Plugins page (2026-11-20): its own title sits at the top of its left column, like the Tasks page. */
-.cview.cview-pl .cview-head { display: none; }
+/* The Account page: its Account | Security tabs sit flush at the top (owner, 2026-11-09). */
 .cview.cview-tk .cview-body { padding-top: 0; }
 .cview.cview-tk .ach-tabs.tabs-top { padding-top: 12px; }
 .tk-intro { margin: 0 0 10px; }
@@ -3417,9 +3404,7 @@ body.aa-crop-open { overflow:hidden; }
 .tm-bar[hidden] { display: none; }
 .tm-list-bar { padding: 2px 4px 6px; }
 .tm-list-title { font-size: 16px; }
-/* 0.176.0: no page header any more (owner, 2026-10-16: the rail already says "Nhóm", the room goes to the chat), and the
-   list keeps only its Create button on a computer. Chưa có nhóm: thẻ hướng dẫn đã có nút Tạo nhóm. */
-body.on-teams .cview-head { display: none; }
+/* 0.176.0: the list keeps only its Create button on a computer. Chưa có nhóm: thẻ hướng dẫn đã có nút Tạo nhóm. */
 @media (min-width: 761px) { .tm-list-title { display: none; } .tm-list-bar .tm-new { margin-left: auto; } }
 .tm-list-bar-empty .tm-new { display: none; }
 

@@ -6,6 +6,19 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.724.1] - 2026-12-14
+### Cải thiện
+- **Bỏ hàng tiêu đề ở đầu mỗi trang.** Trang Tệp tin, Cài đặt, Model, Ứng dụng, Kỹ năng và các trang còn lại không còn hàng ghi biểu tượng, tên trang và một dòng mô tả nữa: mở trang là thấy ngay nội dung. Trên điện thoại hàng đó chiếm khoảng một phần bảy màn hình. Tên trang vẫn xem được ở menu.
+
+## [0.724.0] - 2026-12-14
+### Thêm mới
+- **Xem file Excel ngay trong Javis.** File .xlsx và .xlsm mở thành bảng: chữ cái cột, số hàng và hàng tiêu đề đã cố định luôn đứng yên khi cuộn, các sheet nằm ở hàng nút phía dưới, chạm vào một ô là đọc được hết nội dung ô đó. Số, phần trăm, tiền và ngày hiện theo định dạng của file. Trước đây chỉ có nút tải về.
+- **Xem file Word ngay trong Javis.** File .docx hiện tiêu đề, đoạn văn, chữ đậm nghiêng, danh sách và bảng, chữ tự xuống dòng theo bề ngang màn hình.
+- **PDF có thêm Bản đọc.** Bản đọc chỉ gồm chữ của từng trang, dễ đọc trên màn hình hẹp. Điện thoại Android không xem được PDF trong trang nên mở thẳng Bản đọc thay vì khung trống; máy tính và iPhone vẫn mở bản gốc như trước và có nút chuyển Bản gốc / Bản đọc.
+- Cả ba đều chỉ để xem, mở được từ trang Tệp tin lẫn từ link file trong khung chat. File đời cũ (.xls, .doc) hoặc có mật khẩu thì Javis nói rõ lý do và để sẵn nút tải về.
+### Cải thiện
+- Phần xem file chỉ tải về khi bạn mở một file như vậy, nên tốc độ mở ứng dụng không đổi.
+
 ## [0.723.6] - 2026-12-14
 ### Cải thiện
 - **Menu chỉ mở một nhóm mỗi lúc.** Bấm mở một nhóm thì các nhóm khác tự thu lại, nên menu không còn dài quá màn hình. Bấm lại vào nhóm đang mở để thu nốt. Javis nhớ nhóm bạn mở lần cuối; mở một trang bằng giọng nói hay đường link thì nhóm chứa trang đó tự bung ra.

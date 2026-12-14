@@ -21,7 +21,7 @@ Finally, Javis only allows writes into the brain's `memory/`, `Memory/`, `Wiki/`
 
 ## Where to open it in Javis
 
-On the left navigation rail, open the **Brain** group then click **Self-learning** (the 🧠 icon). The page header reads **Self-learning** with the subtitle "Rewire Memory · Wiki · Skill (safe, undoable)".
+On the left navigation rail, open the **Brain** group then click **Self-learning** (the 🧠 icon). The page opens straight on the **Enable self-learning** switch.
 
 The page works on the **selected brain**. Switch brains at the top of the screen and come back, and every metric, commit and log follows the new brain.
 

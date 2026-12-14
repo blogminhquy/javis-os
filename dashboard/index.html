@@ -828,14 +828,8 @@
   </nav>
 
   <section class="cview" id="cview" x-data x-cloak x-show="$store.nav.active !== 'home'" x-transition.opacity.duration.200ms>
-    <div class="cview-head">
-      <div>
-        <!-- meta.icon là TÊN icon Lucide (VIEW_ICON trong console.js) nên phải render
-             qua ic() bằng x-html; x-text sẽ in nguyên tên ("brain", "bot"...) ra màn hình. -->
-        <div class="cview-title"><span class="ico" x-html="ic($store.nav.meta.icon || 'sparkles')"></span> <span x-text="$store.nav.meta.label"></span></div>
-        <div class="cview-sub" x-text="$store.nav.meta.sub"></div>
-      </div>
-    </div>
+    <!-- 2026-12-14 (owner): no page heading. The title and its one-line description took a row on every page and said
+         nothing the menu had not already said; a page opens straight on its content. -->
     <div class="cview-body" id="cviewBody"></div>
   </section>
 
@@ -1153,7 +1147,7 @@
  ],
  "editor": [
   "/static/editor-bar.js?v=2",
-  "/static/file-editor.js?v=18"
+  "/static/file-editor.js?v=19"
  ],
  "statusline": [
   "/static/status-line.js?v=2"
@@ -1234,6 +1228,10 @@
  ],
  "health": [
   "/static/health-panel.js?v=1"
+ ],
+ "docview": [
+  "/static/doc-view.css?v=1",
+  "/static/doc-view.js?v=1"
  ],
  "settings": [
   "/static/console-settings.js?v=1"

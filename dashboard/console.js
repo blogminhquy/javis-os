@@ -219,10 +219,6 @@
       const rieng = t(`page.${id}.title`);
       return rieng === `page.${id}.title` ? t(`page.${id}.label`) : rieng;
     },
-    get sub() {
-      const v = t(`page.${id}.sub`);
-      return v === `page.${id}.sub` ? "" : v;
-    },
   }]));
 
   // Trang tách từ Studio cũ - render container rồi gọi loader trong studio.js (window.JavisStudio).
@@ -1429,7 +1425,7 @@
       const div = document.createElement("div"); div.className = "fm-row fm-search-row";
       const target = { name: it.name, ext: it.ext || "", type: "file", size: 0 };
       const editable = TEXT_EDIT_EXTS.includes(target.ext);
-      const viewable = IMG_EXTS.includes(target.ext) || target.ext === ".pdf";
+      const viewable = IMG_EXTS.includes(target.ext) || target.ext === ".pdf" || VT_DOC_EXTS.includes(target.ext);
       const match = it.match === "content"
         ? `${window.t("cs.fm_in_content")}${it.line ? " · " + window.t("cs.fm_line", { so: it.line }) : ""}`
         : window.t("cs.fm_match_name");
@@ -1462,7 +1458,7 @@
       const div = document.createElement("div"); div.className = "fm-row" + (it.type === "dir" ? " is-dir" : "");
       const rel = cur ? cur + "/" + it.name : it.name;
       const editable = it.type === "file" && TEXT_EDIT_EXTS.includes(it.ext);
-      const viewable = it.type === "file" && (IMG_EXTS.includes(it.ext) || it.ext === ".pdf");
+      const viewable = it.type === "file" && (IMG_EXTS.includes(it.ext) || it.ext === ".pdf" || VT_DOC_EXTS.includes(it.ext));
       let acts = "";
       if (editable) acts += `<button data-act="edit" title="${window.t("cs.fm_edit_title")}">${window.t("common.edit")}</button>`;
       else if (viewable) acts += `<button data-act="view" title="${window.t("cs.fm_view_title")}">${window.t("cs.fm_view")}</button>`;
@@ -8614,7 +8610,6 @@
   function _injectChatCss() {
     if (document.getElementById("cp-css")) return;
     const css = `
-    body.on-chat .cview-head{ display:none; }
     body.on-chat .cview-body{ padding:0; overflow:hidden; }
     /* Ẩn hẳn THÂN HUD (metrics/graph/panels) khi ở tab chat. cview fade-in 200ms của Alpine
        + canvas WebGL bị đẩy lớp compositing có thể để lộ HUD phía sau (loé orb) lúc mở tab. Giữ
@@ -9199,6 +9194,8 @@
   // ============================================================
   const VT_IMG_EXTS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"];
   const VT_FRAME_EXTS = [".pdf"];   // trình duyệt tự hiện được -> xem tại chỗ, không mời tải về
+  // 2026-12-14: viewed inside Javis (doc-view.js), no longer a download card.
+  const VT_DOC_EXTS = [".xlsx", ".xlsm", ".docx"];
   const VT_TEXT_EXTS = [".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".js", ".ts", ".py",
     ".html", ".css", ".toml", ".ini", ".log", ".sh", ".bat", ".xml", ".svg", ".env"];
   let _vtHome = "";            // đường dẫn (theo trần duyệt) của gốc brain
@@ -10350,11 +10347,20 @@
     // 0.332.0 (owner, phone): Safari on an iPhone grows a PDF iframe to the whole document, so scrolling
     // through it carried the toolbar (and its close button) off the top with no way back. The PDF now
     // scrolls inside its own box, and on a phone a round close button floats over it (.pdf-float-close).
-    if (VT_FRAME_EXTS.includes(ext)) {
-      body.innerHTML = `<div class="ne-pdf"><iframe class="ne-frame" src="${_vtRaw(rel)}"></iframe></div>` +
-        `<button type="button" class="pdf-float-close" title="${esc(window.t("cs.ne_close"))}" aria-label="${esc(window.t("cs.ne_close"))}">${X_ICON}</button>`;
-      body.querySelector(".pdf-float-close").onclick = closeNote;
-      _neCommonBtns(actions, rel, it); _vtMarkActive(null); return;
+    // 2026-12-14 (owner): Excel, Word and PDF are drawn by doc-view.js (lazy group "docview"): a grid, a reading page,
+    // and for a PDF the browser's own viewer in its scrolling box (0.332.0) or, where a browser has none, its text.
+    if (VT_DOC_EXTS.includes(ext) || VT_FRAME_EXTS.includes(ext)) {
+      const draw = (mode) => {
+        actions.innerHTML = ""; body.className = "ne-body";
+        body.innerHTML = `<div class="dv"><div class="vt-info" style="padding:16px">${esc(window.t("cs.ne_opening"))}</div></div>`;
+        const host = body.firstChild;
+        _neCommonBtns(actions, rel, it); _vtMarkActive(null);
+        _goiNhom("docview", () => host.isConnected && window.JavisDocView.open({ host, body, actions, mode, draw, rel, ext,
+          brain: fbrain(), name: it.name || rel, icon: _fileIcon(ext), rawUrl: _vtRaw(rel), dlUrl: _vtRaw(rel, 1),
+          close: closeNote, closeIcon: X_ICON, missing: () => _neRenderMissing(body, actions, rel, it) }))
+          .catch(() => { if (host.isConnected) { actions.innerHTML = ""; _neRenderDownload(body, actions, rel, it); } });
+      };
+      draw(""); return;
     }
     if (VT_TEXT_EXTS.includes(ext)) {
       body.innerHTML = `<div class="vt-info" style="padding:16px">${esc(window.t("cs.ne_opening"))}</div>`;

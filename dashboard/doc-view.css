@@ -1,0 +1,97 @@
+/* Basic viewer for Excel, Word and PDF files (doc-view.js, 2026-12-14). Loaded with the lazy group "docview".
+   The viewer fills the editor's body and scrolls inside its own box, so the toolbar above it never leaves the screen. */
+.dv { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; width: 100%; height: 100%;
+  color: var(--text); font-family: var(--font); background: var(--panel-solid); }
+.dv-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  outline: none; }
+.dv-empty { padding: 28px 18px; color: var(--text2); font-size: 16px; text-align: center; }
+.dv-warn { color: var(--text2); font-size: 14px; }
+.dv-foot { position: sticky; left: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding: 14px 14px 22px; color: var(--text3); font-size: 14px; box-sizing: border-box; max-width: 100vw; }
+.dv-more, .dv-orig { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--bg2); color: var(--text); font: 500 15px var(--font); cursor: pointer; }
+.dv-more:hover, .dv-orig:hover { border-color: var(--accent); color: var(--accent); }
+
+/* The file could not be shown: the reason, then the two ways to still get at it. */
+.dv-fail { align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center;
+  color: var(--text2); font-size: 16px; line-height: 1.55; }
+.dv-fail-ico { font-size: 46px; }
+.dv-fail-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 20px; }
+.dv-fail-links a { color: var(--text); min-height: 44px; display: inline-flex; align-items: center; }
+
+/* ---- Excel ---- */
+.dv-sheet { --dv-head: 28px; --dv-row: 36px; --dv-line: var(--border); }
+/* The whole content of the tapped cell, the way a formula bar shows it. */
+.dv-cellbar { flex: 0 0 auto; display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px;
+  border-bottom: 1px solid var(--dv-line); background: var(--bg2); font-size: 15px; line-height: 1.45; }
+.dv-cellbar[hidden] { display: none; }
+.dv-ref { flex: 0 0 auto; min-width: 38px; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dv-val { flex: 1 1 auto; min-width: 0; max-height: 5.8em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  -webkit-user-select: text; user-select: text; }
+.dv-grid { border-collapse: separate; border-spacing: 0; font-size: 15px; line-height: 1.3; }
+.dv-grid th, .dv-grid td { box-sizing: border-box; height: var(--dv-row); padding: 0 10px; white-space: nowrap;
+  border-right: 1px solid var(--dv-line); border-bottom: 1px solid var(--dv-line); }
+.dv-grid td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; text-align: left; background: var(--panel-solid);
+  cursor: default; }
+.dv-grid td.dv-num { text-align: right; font-variant-numeric: tabular-nums; }
+.dv-grid td.dv-sel { box-shadow: inset 0 0 0 2px var(--accent); }
+/* Sticky cells sit one pixel past the edge of the box: on a screen whose pixel ratio is not whole, a cell pinned at
+   exactly 0 leaves a hairline through which the rows scrolling under it show. */
+.dv-grid thead th { position: sticky; top: -1px; z-index: 3; height: var(--dv-head); background: var(--bg2);
+  color: var(--text3); font-size: 12px; font-weight: 500; text-align: center; }
+.dv-grid .dv-rn { position: sticky; left: -1px; z-index: 2; min-width: 38px; padding: 0 6px; background: var(--bg2);
+  color: var(--text3); font-size: 12px; font-weight: 500; text-align: center; font-variant-numeric: tabular-nums; }
+.dv-grid thead .dv-corner { left: -1px; z-index: 5; min-width: 38px; }
+/* Rows the sheet froze (its header) stay under the column letters. */
+.dv-grid tr.dv-fz > td, .dv-grid tr.dv-fz > th { position: sticky; z-index: 2; font-weight: 600;
+  top: calc(var(--dv-head) - 1px + var(--dv-i) * var(--dv-row)); box-shadow: 0 1px 0 var(--dv-line); }
+.dv-grid tr.dv-fz > td { background: var(--bg2); }
+.dv-grid tr.dv-fz > .dv-rn { z-index: 4; }
+.dv-tabs { flex: 0 0 auto; display: flex; gap: 6px; padding: 6px 8px calc(env(safe-area-inset-bottom, 0px) + 6px);
+  overflow-x: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--dv-line); background: var(--bg2);
+  scrollbar-width: none; }
+.dv-tabs::-webkit-scrollbar { display: none; }
+.dv-tab { flex: 0 0 auto; min-height: 40px; max-width: 220px; padding: 0 14px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; border-radius: 9px; border: 1px solid transparent; background: none; color: var(--text2);
+  font: 500 15px var(--font); cursor: pointer; }
+.dv-tab:hover { color: var(--text); }
+.dv-tab.on { background: var(--panel-solid); color: var(--accent); border-color: var(--accent-line); }
+
+/* ---- Word and the PDF reading view ---- */
+.dv-page { box-sizing: border-box; max-width: 780px; margin: 0 auto; padding: 22px 22px 40px; font-size: 17px;
+  line-height: 1.7; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.dv-page p { margin: 0 0 .85em; white-space: pre-wrap; }
+.dv-page .dv-h { margin: 1.2em 0 .5em; line-height: 1.3; font-weight: 700; color: var(--text); white-space: pre-wrap; }
+.dv-page .dv-h:first-child { margin-top: 0; }
+.dv-page h1.dv-h { font-size: 1.55em; }
+.dv-page h2.dv-h { font-size: 1.3em; }
+.dv-page h3.dv-h { font-size: 1.14em; }
+.dv-page h4.dv-h { font-size: 1em; }
+.dv-page a { color: var(--accent); }
+.dv-li { display: flex; gap: 8px; margin: 0 0 .45em; padding-left: calc(var(--dv-lv, 0) * 22px); white-space: pre-wrap; }
+.dv-mark { flex: 0 0 auto; min-width: 20px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.dv-li > div { flex: 1 1 auto; min-width: 0; }
+.dv-img { display: inline-block; padding: 2px 10px; border-radius: 8px; border: 1px dashed var(--border);
+  color: var(--text3); font-size: 14px; }
+.dv-tblwrap { margin: 0 0 1em; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.dv-tbl { border-collapse: collapse; font-size: 16px; line-height: 1.5; }
+/* A cell keeps a readable width; a table wider than the screen scrolls sideways inside its own box. */
+.dv-tbl td { padding: 7px 11px; border: 1px solid var(--border); vertical-align: top; white-space: pre-wrap;
+  min-width: 116px; max-width: 340px; overflow-wrap: break-word; }
+.dv-tbl td.dv-th { font-weight: 600; background: var(--bg2); }
+.dv-pdfnote { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px;
+  margin: 0 0 18px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg2);
+  color: var(--text2); font-size: 15px; line-height: 1.45; }
+.dv-pdfnote span { flex: 1 1 200px; }
+.dv-pg { margin: 0 0 22px; padding: 0 0 20px; border-bottom: 1px solid var(--border); }
+.dv-pg:last-child { border-bottom: 0; }
+.dv-pgn { margin: 0 0 8px; color: var(--text3); font-size: 13px; font-weight: 600; letter-spacing: .02em; }
+.dv-pgt { white-space: pre-wrap; }
+.dv-pgimg { color: var(--text3); font-size: 15px; font-style: italic; }
+.dv-page .dv-foot { position: static; padding: 4px 0 0; max-width: none; }
+
+@media (max-width: 860px) {
+  .dv-page { padding: 16px 16px 36px; }
+  .dv-grid td { max-width: 200px; }
+  .dv-sheet { --dv-row: 38px; }
+}
