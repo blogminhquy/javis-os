@@ -1472,6 +1472,10 @@ def require_login():
             return True
     except Exception:
         pass
+    # An install with an account besides the owner's always asks for sign-in, also from the machine itself and also
+    # with JAVIS_REQUIRE_LOGIN=0: a caller that is let in unasked is let in as the owner (accounts.py).
+    if other_accounts_exist():
+        return True
     v = os.getenv("JAVIS_REQUIRE_LOGIN", "").strip().lower()
     if v in ("1", "true", "yes", "on"):
         return True
@@ -1507,7 +1511,9 @@ def verify_password(password, cfg=None):
     a = cfg.get("auth", {})
     if not a.get("password_hash") or not clean_password(password):
         return False
-    for cand in dict.fromkeys((str(password), clean_password(password))):
+    # Always two runs on a miss, even when both forms are the same: a wrong password for another account costs two
+    # (accounts.sign_in), so the owner's name must not answer faster and give itself away.
+    for cand in (str(password), clean_password(password)):
         h, _ = hash_password(cand, a.get("salt"))
         if secrets.compare_digest(h, a["password_hash"]):
             return True
@@ -1694,6 +1700,17 @@ def _as_session_key(stored) -> str:
 
 _SESSIONS_CONVERTED = [False]   # the files held raw tokens when loaded: rewrite them once both stores are in memory
 
+# The account a session or an API token belongs to. Javis has one account, the owner, and a record without a user is
+# the owner's: that is every session and token made before the field existed. The id is kept only for another
+# account, so nothing on disk changes for a single-user install. See server/identity.py.
+OWNER_USER = "owner"
+_USER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+
+# key -> account id, for the sessions of accounts that are not the owner's. It is kept in `.sessions.json` next to the
+# time that makes the session valid (`[time, id]` where the owner's session has just the time), and nowhere else: a
+# session whose account could be lost while the session itself survived would read as the owner's.
+SESSION_USERS = {}
+
 
 def _load_sessions():
     try:
@@ -1702,17 +1719,27 @@ def _load_sessions():
             if isinstance(data, list):   # the oldest format, a bare list of tokens: treat each as just created
                 data = {k: _time.time() for k in data}
             if isinstance(data, dict):
-                out = {}
+                out, users = {}, {}
                 for k, v in data.items():
                     key = _as_session_key(k)
                     if not key:
                         continue
                     if key != k:
                         _SESSIONS_CONVERTED[0] = True
+                    if isinstance(v, (list, tuple)):
+                        # A session of another account. One whose account cannot be read is nobody's: leave it out.
+                        user = str(v[1]) if len(v) == 2 and isinstance(v[1], str) else ""
+                        if user == OWNER_USER or not _USER_ID_RE.match(user):
+                            continue
+                        users[key] = user
+                        v = v[0]
                     out[key] = float(v)
+                SESSION_USERS.clear()
+                SESSION_USERS.update(users)
                 return out
     except Exception:
         pass
+    SESSION_USERS.clear()
     return {}
 
 
@@ -1720,42 +1747,87 @@ SESSIONS = _load_sessions()
 
 
 def _save_sessions():
+    for k in list(SESSION_USERS):
+        if k not in SESSIONS:
+            SESSION_USERS.pop(k, None)
     try:
-        write_private_text(_SESS_PATH, json.dumps(SESSIONS))
+        write_private_text(_SESS_PATH, json.dumps(
+            {k: ([v, SESSION_USERS[k]] if k in SESSION_USERS else v) for k, v in SESSIONS.items()}))
     except Exception:
         pass
 
 
-# The account a session or an API token belongs to. Javis has one account, the owner, and a record without a "user"
-# field is the owner's: that is every session and token made before the field existed. The id is kept only for another
-# account, so nothing on disk changes for a single-user install. See server/identity.py.
-OWNER_USER = "owner"
-_USER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
-
-
 def _other_user(user) -> str:
-    """The id to store for `user`: "" for the owner or for a value that is not an id."""
+    """`user` as the id of an account that is not the owner's, for comparing and filtering: "" for the owner or for
+    a value that is not an id. Never use the "" as "so it is the owner": see `_given_user` and `_stored_user`."""
     user = str(user or "").strip().lower()
     return user if user != OWNER_USER and _USER_ID_RE.match(user) else ""
+
+
+def _given_user(user) -> str:
+    """The id to store for the `user` a caller names for a new session or token: "" for the owner (or no name).
+    A name that is given but is not an id raises: such a caller meant somebody, and that somebody is not the owner."""
+    name = str(user or "").strip().lower()
+    if not name or name == OWNER_USER:
+        return ""
+    if not _USER_ID_RE.match(name):
+        raise ValueError(f"not an account id: {str(user)[:60]!r}")
+    return name
+
+
+def _stored_user(value) -> str:
+    """The account a stored `user` value names: the owner when nothing was stored, the id when it is one, and ""
+    (nobody) when something was stored that is not an id. Whoever wrote that meant an account, not the owner."""
+    if value is None or value == "" or value == OWNER_USER:
+        return OWNER_USER
+    return value if isinstance(value, str) and _USER_ID_RE.match(value) else ""
+
+
+def other_accounts_exist() -> bool:
+    """True when the install has an account besides the owner's. A store that cannot be asked counts as having one:
+    the safe mistake is to ask for sign-in."""
+    try:
+        import accounts
+        return accounts.exist()
+    except Exception as e:  # noqa: BLE001
+        print(f"[accounts] cannot ask the account store: {type(e).__name__}: {e}", file=__import__("sys").stderr)
+        return True
+
+
+def account_usable(user) -> bool:
+    """May the account of a session or a token act right now: the owner always, another account only while it exists
+    and is active. A store that cannot be asked answers no for anyone but the owner."""
+    if not _other_user(user):
+        return str(user or "") in ("", OWNER_USER)
+    try:
+        import accounts
+        return accounts.usable(user)
+    except Exception as e:  # noqa: BLE001
+        print(f"[accounts] cannot ask the account store: {type(e).__name__}: {e}", file=__import__("sys").stderr)
+        return False
+
+
+def _key_user(key) -> str:
+    """The account of a stored session: its user, else the owner."""
+    return SESSION_USERS.get(key) or OWNER_USER
 
 
 def new_session(ip: str = "", ua: str = "", remember: bool = True, user: str = ""):
     """A new sign-in session. Returns the token for the cookie; only its hash is stored.
     remember=False is "Keep me signed in" left unticked (see _SHORT_SESSION_IDLE).
-    user names the account when it is not the owner's (see session_user)."""
+    user names the account when it is not the owner's (see session_user). A name that is not an account id raises
+    ValueError: it never becomes the owner's session."""
+    user = _given_user(user)        # raises for a name that is not an id, before anything is stored
     t = secrets.token_urlsafe(32)
     SESSIONS[_session_key(t)] = _time.time()
+    if user:
+        SESSION_USERS[_session_key(t)] = user
     _save_sessions()
     if ip or ua:
         note_session_device(t, ip, ua)
     # After note_session_device, which replaces the whole record.
-    extra = {}
     if not remember:
-        extra["remember"] = False
-    if _other_user(user):
-        extra["user"] = _other_user(user)
-    if extra:
-        SESSION_META.setdefault(_session_key(t), {}).update(extra)
+        SESSION_META.setdefault(_session_key(t), {})["remember"] = False
         _save_session_meta()
     return t
 
@@ -1764,7 +1836,7 @@ def session_user(token) -> str:
     """The account of a live session: its stored user, else the owner. "" for a session that is not valid."""
     if not valid_session(token):
         return ""
-    return _other_user((SESSION_META.get(_session_key(token)) or {}).get("user")) or OWNER_USER
+    return _key_user(_session_key(token))
 
 
 # "Keep me signed in" left unticked (2026-11-14), for signing in on a device that is not one's own: the cookie then
@@ -1814,7 +1886,9 @@ def valid_session(token):
         _save_sessions()
         _save_session_meta()
         return False
-    return True
+    # A session of an account that was locked or removed is not a session. It is not deleted here: locking already
+    # ends the sessions (accounts.set_status), and this line is what holds if the store was changed some other way.
+    return account_usable(_key_user(key))
 
 
 # Sliding expiry (2026-11-10). A session used to die exactly 30 days after login however often it was used, and the
@@ -1851,35 +1925,57 @@ def drop_session(token):
     _drop_key(_session_key(token))
 
 
-def clear_sessions(keep: str = ""):
-    """End every session, or every one but `keep` (the token of the device asking "sign out my other devices")."""
+def clear_sessions(keep: str = "", user=None):
+    """End every session, or every one but `keep` (the token of the device asking "sign out my other devices").
+    With `user`, only the sessions of that account end: one account signing out its other devices must not sign
+    anyone else out."""
     key = _session_key(keep)
-    kept = SESSIONS.get(key) if key else None
-    meta = SESSION_META.get(key) if key else None
-    SESSIONS.clear()
-    SESSION_META.clear()
-    if kept is not None:
-        SESSIONS[key] = kept
-        if meta:
-            SESSION_META[key] = meta
+    for k in list(SESSIONS):
+        if k == key or (user is not None and _key_user(k) != (_other_user(user) or OWNER_USER)):
+            continue
+        SESSIONS.pop(k, None)
+        SESSION_META.pop(k, None)
+    for k in list(SESSION_META):
+        if k not in SESSIONS:
+            SESSION_META.pop(k, None)
     _save_sessions()
     _save_session_meta()
 
 
-def other_session_count(token) -> int:
-    """How many sessions the store holds besides the one of `token` (what "sign out my other devices" would end)."""
-    return max(0, len(SESSIONS) - (1 if _session_key(token) in SESSIONS else 0))
+def drop_user_sessions(user) -> int:
+    """End every session of one account that is not the owner's (it was locked, removed, or its password changed).
+    Returns how many ended."""
+    user = _other_user(user)
+    keys = [k for k in list(SESSIONS) if user and _key_user(k) == user]
+    for k in keys:
+        SESSIONS.pop(k, None)
+        SESSION_META.pop(k, None)
+    if keys:
+        _save_sessions()
+        _save_session_meta()
+    return len(keys)
 
 
-def live_session_keys() -> list:
+def other_session_count(token, user=None) -> int:
+    """How many sessions the store holds besides the one of `token` (what "sign out my other devices" would end).
+    With `user`, only the sessions of that account are counted."""
+    key = _session_key(token)
+    want = None if user is None else (_other_user(user) or OWNER_USER)
+    return sum(1 for k in list(SESSIONS) if k != key and (want is None or _key_user(k) == want))
+
+
+def live_session_keys(user=None) -> list:
     """The store keys (SHA-256 of the token) of every session still valid. For callers that hold a hash of a sign-in
-    rather than the token, such as a push subscription: a key cannot be used to sign in."""
+    rather than the token, such as a push subscription: a key cannot be used to sign in. With `user`, only the
+    sessions of that account, and none when the account cannot act (locked or gone)."""
     try:
         auth_guard_check()
     except Exception:  # noqa: BLE001
         pass
     now = _time.time()
-    return [k for k in list(SESSIONS) if not _key_expired(k, now)]
+    want = None if user is None else (_other_user(user) or OWNER_USER)
+    return [k for k in list(SESSIONS) if not _key_expired(k, now)
+            and (want is None or _key_user(k) == want) and account_usable(_key_user(k))]
 
 
 # ---- Which device each session belongs to (2026-11-09) ----
@@ -1908,6 +2004,31 @@ def _load_session_meta():
 
 
 SESSION_META = _load_session_meta()
+
+
+def _adopt_meta_users() -> bool:
+    """Sessions made by 0.731.4 and 0.731.5 kept their account in the device details. Copy it next to the session.
+    One whose stored account is not an id is nobody's and ends here. True when something changed.
+
+    The copy in the device details stays: if writing the sessions file fails, the next start adopts it again
+    instead of reading the session as the owner's. It is never read for anything else."""
+    changed = False
+    for key, meta in list(SESSION_META.items()):
+        if "user" not in meta:
+            continue
+        user = _stored_user(meta.get("user"))
+        if not user:
+            SESSIONS.pop(key, None)
+            SESSION_META.pop(key, None)
+            changed = True
+        elif user != OWNER_USER and key in SESSIONS and key not in SESSION_USERS:
+            SESSION_USERS[key] = user
+            changed = True
+    return changed
+
+
+if _adopt_meta_users():
+    _SESSIONS_CONVERTED[0] = True
 
 
 def _save_session_meta():
@@ -1959,12 +2080,16 @@ def touch_session(token, ip: str = ""):
         _save_session_meta()
 
 
-def list_sessions(current: str = "") -> list:
+def list_sessions(current: str = "", user=None) -> list:
+    """The devices signed in. With `user`, only those of that account."""
     out = []
     now = _time.time()
     cur = _session_key(current)
+    want = None if user is None else (_other_user(user) or OWNER_USER)
     for key, created in SESSIONS.items():
         if now - float(created or 0) > _SESSION_TTL or _short_session_over(key, now):
+            continue
+        if want is not None and _key_user(key) != want:
             continue
         m = SESSION_META.get(key) or {}
         out.append({"id": _key_id(key), "created": float(m.get("created") or created or 0), "last": float(m.get("last") or created or 0),
@@ -1974,9 +2099,11 @@ def list_sessions(current: str = "") -> list:
     return out
 
 
-def drop_session_by_id(sid: str) -> bool:
+def drop_session_by_id(sid: str, user=None) -> bool:
+    """End the session with this dashboard id. With `user`, only when it is a session of that account."""
+    want = None if user is None else (_other_user(user) or OWNER_USER)
     for key in list(SESSIONS):
-        if _key_id(key) == str(sid or ""):
+        if _key_id(key) == str(sid or "") and (want is None or _key_user(key) == want):
             _drop_key(key)
             return True
     return False
@@ -2027,15 +2154,18 @@ def _token_hash(token: str) -> str:
 
 
 def token_user(entry) -> str:
-    """The account an API token acts for: its stored user, else the owner. "" when there is no token."""
+    """The account an API token acts for: its stored user, else the owner. "" when there is no token, or when the
+    stored user is not an account id (such a token is nobody's and is not valid)."""
     if not isinstance(entry, dict):
         return ""
-    return _other_user(entry.get("user")) or OWNER_USER
+    return _stored_user(entry.get("user"))
 
 
 def create_api_token(name: str, scope: str = "full", user: str = "") -> dict:
     """Sinh token mới. Trả BẢN THÔ đúng một lần - về sau trên đĩa chỉ còn bản băm.
-    user names the account the token acts for when it is not the owner's (see token_user)."""
+    user names the account the token acts for when it is not the owner's (see token_user). A name that is not an
+    account id raises ValueError: it never becomes the owner's token."""
+    user = _given_user(user)
     raw = TOKEN_PREFIX + secrets.token_urlsafe(32)
     item = {
         "id": "tok_" + secrets.token_hex(6),
@@ -2046,8 +2176,8 @@ def create_api_token(name: str, scope: str = "full", user: str = "") -> dict:
         "created_at": _time.time(),
         "last_used_at": 0.0,
     }
-    if _other_user(user):
-        item["user"] = _other_user(user)
+    if user:
+        item["user"] = user
     items = _load_tokens()
     items.append(item)
     _save_tokens(items)
@@ -2059,6 +2189,16 @@ def create_api_token(name: str, scope: str = "full", user: str = "") -> dict:
 def list_api_tokens():
     """Danh sách token, KHÔNG kèm bản băm - không có lý do nào để nó ra khỏi đĩa."""
     return [{k: v for k, v in x.items() if k != "hash"} for x in _load_tokens()]
+
+
+def revoke_user_tokens(user) -> int:
+    """Delete every API token of one account that is not the owner's (the account was removed). Returns how many."""
+    user = _other_user(user)
+    items = _load_tokens()
+    left = [x for x in items if not user or _other_user(x.get("user")) != user]
+    if len(left) != len(items):
+        _save_tokens(left)
+    return len(items) - len(left)
 
 
 def revoke_api_token(token_id: str) -> bool:
@@ -2082,6 +2222,11 @@ def verify_api_token(raw: str, path: str = ""):
     h = _token_hash(raw)
     for x in _load_tokens():
         if secrets.compare_digest(str(x.get("hash") or ""), h):
+            who = token_user(x)
+            if not who or not account_usable(who):
+                # The token of an account that is locked or gone (it works again if the account reopens), or one
+                # whose stored account is not an id, which is nobody's.
+                return None
             if str(x.get("scope")) == "sync" and str(path) not in TOKEN_SCOPE_SYNC:
                 return None
             if str(x.get("scope")) == "chat" and path:

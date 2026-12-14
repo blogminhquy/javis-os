@@ -32,6 +32,7 @@ os.environ["JAVIS_REQUIRE_LOGIN"] = "1"
 
 from fastapi import Request                   # noqa: E402
 from fastapi.testclient import TestClient     # noqa: E402
+import accounts             # noqa: E402
 import config as c          # noqa: E402
 import identity             # noqa: E402
 import turn_context         # noqa: E402
@@ -61,6 +62,11 @@ check("the id 'owner' is the owner", identity.user("owner").is_owner)
 check("a principal cannot be edited", identity.Principal.__dataclass_params__.frozen)
 
 # 2. Sessions and tokens
+# The owner has a password and "lan" is an account: a session or a token of an id with no account is refused.
+cfg = c.read_settings()
+cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), c.hash_password("matkhau123")))}
+c.write_settings(cfg)
+accounts.create("lan", "Lan")
 tok = c.new_session("203.0.113.7", "Mozilla/5.0")
 check("a session without a user is the owner's", c.session_user(tok) == "owner")
 check("nothing about the user is stored for the owner", "user" not in c.SESSION_META[c._session_key(tok)])
@@ -69,15 +75,64 @@ staff = c.new_session("203.0.113.8", "Mozilla/5.0", remember=False, user="lan")
 check("a session made for another account keeps it", c.session_user(staff) == "lan")
 check("the device record survives next to it", c.SESSION_META[c._session_key(staff)].get("ip") == "203.0.113.8")
 check("and so does the short-session flag", not c.session_remembered(staff))
-check("user='owner' stores nothing",
-      "user" not in (c.SESSION_META.get(c._session_key(c.new_session("", "", user="owner"))) or {}))
-check("a bad user id falls back to the owner's own session, never to that id",
-      c.session_user(c.new_session("", "", user="../x")) == "owner")
+_owner_named = c._session_key(c.new_session("", "", user="owner"))
+check("user='owner' stores nothing", _owner_named not in c.SESSION_USERS and "user" not in (c.SESSION_META.get(_owner_named) or {}))
+
+
+def _refused(make) -> bool:
+    try:
+        make()
+    except ValueError:
+        return True
+    return False
+
+
+_before = len(c.SESSIONS)
+for bad in ("../x", "lan.nguyen", "Nguy\u1ec5n", "a" * 41, " ", "-lan"):
+    if bad.strip():
+        check(f"a session for the bad user id {bad!r} is refused, not made the owner's",
+              _refused(lambda: c.new_session("", "", user=bad)) and len(c.SESSIONS) == _before)
 c.touch_session(staff, "203.0.113.9")
 check("activity does not drop the user", c.session_user(staff) == "lan")
-check("the user is on disk with the session",
-      json.loads((_STATE / ".sessions_meta.json").read_text(encoding="utf-8"))[c._session_key(staff)].get("user") == "lan")
-check("and reloads from disk", (c._load_session_meta().get(c._session_key(staff)) or {}).get("user") == "lan")
+_on_disk = json.loads((_STATE / ".sessions.json").read_text(encoding="utf-8"))
+check("the user is on disk in the record that makes the session valid",
+      isinstance(_on_disk[c._session_key(staff)], list) and _on_disk[c._session_key(staff)][1] == "lan")
+check("the owner's session is stored as before, a bare time", isinstance(_on_disk[c._session_key(tok)], float))
+check("the device details do not carry the user", "user" not in c.SESSION_META[c._session_key(staff)])
+# Losing the device details must not change whose session it is: it used to make every session the owner's.
+_meta_text = (_STATE / ".sessions_meta.json").read_text(encoding="utf-8")
+(_STATE / ".sessions_meta.json").write_text("", encoding="utf-8")
+c.SESSIONS = c._load_sessions()
+c.SESSION_META = c._load_session_meta()
+check("with the device details lost the session is still the account's", c.session_user(staff) == "lan")
+check("and the owner's is still the owner's", c.session_user(tok) == "owner")
+(_STATE / ".sessions_meta.json").write_text(_meta_text, encoding="utf-8")
+c.SESSION_META = c._load_session_meta()
+# A record whose account cannot be read is nobody's session, never the owner's.
+_kept = (_STATE / ".sessions.json").read_text(encoding="utf-8")
+for _bad in ("../x", "", "owner", 7, None):
+    _broken = json.loads(_kept)
+    _broken[c._session_key(staff)] = [_broken[c._session_key(staff)][0], _bad]
+    (_STATE / ".sessions.json").write_text(json.dumps(_broken), encoding="utf-8")
+    c.SESSIONS = c._load_sessions()
+    check(f"a stored session with the unreadable account {_bad!r} is not a session",
+          c.session_user(staff) == "" and not c.valid_session(staff) and c.session_user(tok) == "owner")
+(_STATE / ".sessions.json").write_text(_kept, encoding="utf-8")
+c.SESSIONS = c._load_sessions()
+check("the store reloads from disk with its users", c.session_user(staff) == "lan")
+# Sessions of 0.731.4 and 0.731.5 kept the account in the device details: it moves next to the session.
+_old_key = c._session_key(c.new_session("203.0.113.5", "old"))
+c.SESSION_META[_old_key]["user"] = "lan"
+check("an account kept in the device details is adopted", c._adopt_meta_users() and c.SESSION_USERS.get(_old_key) == "lan")
+check("and its copy there stays, so a sessions file that failed to save is adopted again",
+      c.SESSION_META[_old_key].get("user") == "lan")
+c.SESSION_USERS.pop(_old_key)
+check("adopted again after a start where the sessions file was not written",
+      c._adopt_meta_users() and c.SESSION_USERS.get(_old_key) == "lan")
+_odd_key = c._session_key(c.new_session("203.0.113.6", "old"))
+c.SESSION_META[_odd_key]["user"] = "../x"
+check("one that is not an id ends the session", c._adopt_meta_users() and _odd_key not in c.SESSIONS)
+check("and a second pass changes nothing", not c._adopt_meta_users())
 c.drop_session(staff)
 check("an ended session has no user", c.session_user(staff) == "")
 
@@ -88,11 +143,24 @@ made_staff = c.create_api_token("lan-cli", "chat", user="lan")
 check("a token made for another account keeps it",
       c.token_user(c.verify_api_token(made_staff["token"], "/chat/jobs")) == "lan")
 check("no token -> no user", c.token_user(None) == "")
+check("a token for a bad user id is refused, not made the owner's",
+      _refused(lambda: c.create_api_token("x", "full", user="lan.nguyen")))
+check("a stored token whose user is not an id is nobody's", c.token_user({"user": "../x"}) == ""
+      and c.token_user({"user": 7}) == "" and c.token_user({}) == "owner" and c.token_user({"user": "owner"}) == "owner")
+_items = c._load_tokens()
+for _it in _items:
+    if _it.get("id") == made_staff["id"]:
+        _it["user"] = "../x"
+c._save_tokens(_items)
+check("and such a token is not valid", c.verify_api_token(made_staff["token"], "/chat/jobs") is None)
+for _it in _items:
+    if _it.get("id") == made_staff["id"]:
+        _it["user"] = "lan"
+c._save_tokens(_items)
+check("the same token with its account back is valid again",
+      c.token_user(c.verify_api_token(made_staff["token"], "/chat/jobs")) == "lan")
 
 # 3. The auth guard
-cfg = c.read_settings()
-cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), c.hash_password("matkhau123")))}
-c.write_settings(cfg)
 
 
 @main.app.get("/_test/whoami")

@@ -856,18 +856,18 @@ def _latest_brain(st) -> str:
 
 
 def _fixed_brain() -> str:
-    """Path of the default brain the owner picked for Javis Gate (gate_brain.py), "" for "Brain used last"."""
+    """Path of the owner's default (starred) brain (gate_brain.py), "" when its folder is missing."""
     try:
         import gate_brain
         b = gate_brain.default_brain()
-    except Exception:  # noqa: BLE001 - an unreadable choice keeps the behaviour before the selector
+    except Exception:  # noqa: BLE001 - an unreadable brain list falls back to the brain used last
         return ""
     return (b or {}).get("path") or ""
 
 
 def _gate_brain(st) -> str:
-    """Where a Gate note or transcript opens a NEW conversation when the call names no brain: the default brain the
-    owner picked for Javis Gate, else the brain used last (the behaviour before #1726's selector)."""
+    """Where a Gate note or transcript opens a NEW conversation when the call names no brain: the owner's default
+    (starred) brain, else the brain used last."""
     return _fixed_brain() or _latest_brain(st)
 
 
@@ -891,10 +891,10 @@ def _phien_ghi_chep(st, nguon: str, ten: str, brain: str = "") -> str:
     """Hội thoại "Từ <nguồn>: <tên>" của một cuộc chat bên ngoài: dùng lại nếu đã có (sổ `SO_GHI_CHEP`), mở mới
     nếu chưa có hoặc chủ đã xoá. Mở trong brain của hội thoại gần nhất, như mọi công cụ Gate khác.
 
-    #1726: `brain` (a resolved brain path) is the brain the note must land in: named by the AI, or the Gate's default
-    brain. Then a conversation of this title in ANOTHER brain is not reused: the note opens one in that brain, booked
-    under "<source>|<title>|<brain>". Without one (no default picked), any conversation of that title is reused as
-    before, wherever it is."""
+    #1726: `brain` (a resolved brain path) is the brain the note must land in: named by the AI, or the owner's default
+    (starred) brain. Then a conversation of this title in ANOTHER brain is not reused: the note opens one in that brain,
+    booked under "<source>|<title>|<brain>". Without one (the starred brain's folder is missing), any conversation of
+    that title is reused as before, wherever it is."""
     nguon = ten_nguon(nguon)
     khoa = f"{nguon}|{_gap(ten)}"
     brain = brain or _fixed_brain()
@@ -1147,12 +1147,12 @@ GATE_INSTRUCTIONS = (
     "ask again in this session if they decline. Without Javis Sync, call javis_chat_note when the owner settles "
     "something worth remembering. When a tool result carries unread_results, Javis finished work you sent earlier: "
     "tell the owner about it before anything else. "
-    # #1726: claude.ai cannot pick a brain with a header, so the choice is made in the tools, and asked for first.
+    # #1726: claude.ai cannot pick a brain with a header, so the choice is made in the tools. 2026-12-14: the default
+    # is the owner's starred brain, a fixed choice, so the client no longer asks before every first write.
     "Javis can hold several brains (separate knowledge bases, for example work and personal). Every tool that reads or "
-    "writes a brain takes an optional brain argument (a name from javis_brains); without it Javis uses the default "
-    "brain that javis_brains shows. Before you write anything (a file, a note, a task, a reminder, a message into a "
-    "chat), call javis_brains once: if it lists more than one brain and the owner has not said which one, ask the "
-    "owner which brain to use, in their language, then pass it as brain. Every write result names the brain it used.")
+    "writes a brain takes an optional brain argument (a name from javis_brains); without it Javis uses the owner's "
+    "default brain. Pass brain only when the owner names another brain. Every write result names the brain it used: "
+    "when you tell the owner something was saved, say which brain.")
 
 
 def sync_setup(source: str, javis_url: str = "", system: str = "", gate_url: str = "") -> dict:

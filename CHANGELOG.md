@@ -6,6 +6,81 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.13] - 2026-12-14
+### Bảo mật
+- **Kết nối đang có mặc định chỉ chủ máy dùng.** Tài khoản khác chỉ thấy và gọi được kết nối đã được cấp, ở đúng mức được cấp: Chỉ đọc, Ghi nháp, hoặc Toàn quyền. Kết nối chưa cấp thì với người đó coi như không tồn tại. Máy chỉ có một chủ thì không đổi gì.
+- **Mức cấp cho người không bao giờ vượt mức của chính kết nối.** Kết nối đặt Chỉ đọc thì cấp Toàn quyền cho ai cũng vẫn chỉ đọc.
+- **Thu hồi là có hiệu lực ngay ở lần gọi kế tiếp**, kể cả với lượt đang chạy dở: hạ mức, bỏ cấp, khoá tài khoản hay tắt phần quản lý người dùng đều chặn ngay.
+- **Công cụ chưa khai rõ là đọc hay ghi thì coi là ghi** với tài khoản không phải chủ, nên mức Chỉ đọc không chạy được nó. Với chủ máy vẫn như cũ.
+- **Trung tâm kết nối lấy người gọi từ lượt do máy chủ gắn, không theo header bên gọi tự ghi.** Khoá riêng của lượt chỉ mở được trung tâm cho lượt của tài khoản không phải chủ, và hết hiệu lực khi lượt xong.
+- **Tài khoản không phải chủ chưa dùng được công cụ plugin** (nhắc lịch, vòng lặp, nhóm...) và các công cụ chỉ dành cho chủ, vì việc nền tạo từ đó chưa ghi ai tạo và sẽ chạy bằng quyền của chủ. Lượt mang dấu "không ai" không giữ kết nối nào.
+
+## [0.731.12] - 2026-12-14
+### Sửa lỗi
+- **Kết nối từ plugin của Claude Code hiện đủ trên trang Ứng dụng.** Nguồn chạy bằng lệnh trên máy (thường do plugin cài) trước bị bỏ sót ở mục "Kết nối sẵn của Claude Code", và Javis cũng không biết để dùng. Giờ chúng hiện kèm lệnh chạy và trạng thái, và Javis gọi đúng tên công cụ của plugin có dấu gạch nối trong tên.
+### Cải thiện
+- **Javis Gate ghi vào brain có ngôi sao.** Bỏ ô "Brain mặc định cho Javis Gate": khi ChatGPT hay Claude không nêu tên brain, Gate dùng brain mặc định của bạn. Thẻ Javis Gate chỉ ghi "Ghi vào ★ tên brain", muốn đổi thì đánh sao brain khác.
+- **AI bên ngoài không hỏi chọn brain mỗi lần ghi nữa.** Nó ghi vào brain mặc định và nói rõ đã ghi vào đâu; muốn brain khác thì cứ nói tên.
+
+## [0.731.11] - 2026-12-14
+### Sửa lỗi
+- Ngay sau khi khởi động lại hay cập nhật, tài khoản phụ đăng nhập đúng mật khẩu không còn bị báo "đang tạm dừng": Javis nạp plugin quản lý người dùng trước khi kết luận là chưa có.
+- Tắt, gỡ hay cập nhật gói quản lý người dùng sang bản bị từ chối thì gói đó thôi trả lời câu hỏi quyền ngay lần hỏi kế tiếp, không đợi khởi động lại.
+- Một plugin ghi `requires_api: .inf` không còn làm hỏng trang Plugin và việc nạp plugin.
+- Plugin cần Javis mới hơn không còn hiện là "đang nạp" trên thẻ.
+- Nút "Chạy ngay" trên việc của tài khoản đang tạm dừng nói đúng lý do thay vì "hàng việc đang đầy", và nút đẩy hàng việc bỏ qua việc đó để chạy việc kế tiếp.
+- Việc mới của chủ không còn bị gộp vào việc cùng tên của một tài khoản đang tạm dừng.
+
+## [0.731.10] - 2026-12-14
+### Sửa lỗi
+- **Bot trả lời khách lại chạy được trên Antigravity CLI, trong một phiên riêng chỉ có quyền của bot.** Bản trước chặn hẳn Antigravity cho bot ở mức Chỉ đọc, Đọc tài liệu và Được ghi rồi chuyển sang model khác. Nay bot giữ đúng model chủ đã chọn, chỉ bị siết quyền ngay trên model đó: chỉ thấy công cụ hub của chính nó (đúng brain, đúng mức), MCP dùng chung của máy được thay bằng máy chủ rỗng, công cụ đọc file và chạy lệnh riêng của CLI bị từ chối. Nếu model vẫn với tới công cụ riêng đó, lượt bị cắt trước khi khách nhận được gì, rồi hỏi lại một lần trên cùng model. Bot cần bản `agy` có lệnh `acp`, thiếu thì thẻ bot nói rõ cần cập nhật. Bot Toàn quyền vẫn chạy như kênh của chủ.
+
+## [0.731.9] - 2026-12-14
+### Bảo mật
+- Đếm lần đăng nhập sai theo từng tên gõ vào: một tài khoản đăng nhập đúng chỉ xoá phần sai của chính nó, không xoá lần đoán mật khẩu của người khác từ cùng địa chỉ.
+- Phiên của tài khoản khác lưu luôn tên tài khoản cùng phiên, nên đổi hay mất tệp phụ không biến phiên đó thành phiên của chủ.
+- Tên tài khoản không hợp lệ bị từ chối khi tạo phiên hay khoá API, và một phiên hay khoá đã lưu với tên hỏng không còn dùng được.
+- Kho tài khoản đổi tên thành `.accounts.json`, nằm trong danh sách tệp mà các bộ máy không được đụng tới và không đi vào git hay ảnh Docker.
+- Kho tài khoản ghi trọn một lần; khi tệp hỏng không đọc được thì không ai đăng nhập được bằng tài khoản phụ và mọi thay đổi bị chặn, thay vì mở cửa.
+- Đăng nhập sai tên hay sai mật khẩu mất cùng một khoảng thời gian.
+
+## [0.731.8] - 2026-12-14
+### Sửa lỗi
+- **Tin gửi qua Javis Gate lại chạy với quyền của chủ.** Từ bản 0.731.3, trên máy có đặt mật khẩu hoặc mở qua tên miền, lượt chat mà ChatGPT hay Claude gửi vào Javis qua Javis Gate bị coi là của người lạ, nên các công cụ chỉ dành cho chủ (thêm việc của mình, giao việc cho Team, tự nâng cấp) bị từ chối trong lượt đó. Nay các lượt này lại là của chủ như trước.
+
+## [0.731.7] - 2026-12-14
+### Bảo mật
+- **Bot trả lời khách ở mức Chỉ đọc, Đọc tài liệu hay Được ghi không còn chạy trên Antigravity CLI.** CLI này luôn nạp cấu hình MCP dùng chung của máy (có hub của chủ) và công cụ đọc file, chạy lệnh riêng, nên khách lạ có thể chạm tới hub của chủ, còn câu trả lời thì hay rỗng. Bot ở các mức này dùng model Antigravity giờ báo rõ cho chủ cách đổi model; bot đã bật "trả lời bằng model kế tiếp" thì tự chuyển sang model đó.
+### Sửa lỗi
+- **Bot Zalo nhận ra mình bị tag ngay cả sau khi khởi động lại.** Trước đây bot mới, hoặc bot vừa khởi động lại mà chưa nói gì trong nhóm, coi một tin tag chính nó là tin gửi người khác rồi im. Giờ bot đọc tài khoản Zalo của chính nó từ thư mục phiên đăng nhập.
+- **Lượt Antigravity rỗng báo đúng nguyên nhân.** Khi CLI đã dùng công cụ mà không viết câu trả lời, Javis nói đúng như vậy thay vì bảo nâng cấp CLI.
+
+## [0.731.6] - 2026-12-14
+### Cải thiện
+- Mỗi tài khoản có hộp chuông riêng. Thông báo, số chưa đọc, đánh dấu đã đọc và xoá chỉ tác động lên thông báo của chính tài khoản đang đăng nhập. Máy chỉ có một chủ thì mọi thứ vẫn như cũ.
+- Thông báo đẩy về điện thoại chỉ reo trên thiết bị của đúng tài khoản nhận. Thiết bị đăng ký lúc chưa bật đăng nhập vẫn là của chủ.
+- Kết quả việc chạy nền của một tài khoản khác chủ chỉ về lại đúng người đó: khung chat của họ, kênh ngoài họ đã hỏi, và hộp chuông của họ. Không vào Javis Core, không gửi sang Telegram của chủ.
+### Bảo mật
+- Một tài khoản không đọc, không đánh dấu, không xoá được thông báo của tài khoản khác, kể cả khi biết mã của thông báo đó. Cũng không gỡ được thiết bị nhận thông báo của người khác.
+
+## [0.731.5] - 2026-12-14
+### Bảo mật
+- **Tắt hoặc gỡ phần quản lý người dùng thì chỉ còn chủ máy dùng được Javis**: tài khoản của người khác không đăng nhập được, phiên và mã truy cập API đang có của họ bị từ chối, việc họ đã xếp hàng không chạy. Không có gì bị xoá: bật lại thì mọi thứ chạy tiếp như cũ.
+- **Khoá một tài khoản thì việc đang xếp hàng của người đó cũng đứng lại**, việc của chủ máy và của người khác vẫn chạy.
+
+## [0.731.4] - 2026-12-14
+### Cải thiện
+- **Nền cho việc nhiều người dùng chung một máy Javis**: lõi giờ lưu được tài khoản của người khác ngoài chủ máy, mỗi người đăng nhập bằng tên và mật khẩu riêng trên cùng màn đăng nhập. Javis chưa có màn tạo tài khoản, phần đó thuộc gói cài thêm ra sau, nên máy một người không thay đổi gì.
+### Bảo mật
+- **Máy có người thứ hai thì luôn bắt đăng nhập**: kể cả khi mở ngay trên chính máy đó, và chủ máy không tắt đăng nhập được cho tới khi xoá các tài khoản kia.
+- **Khoá hoặc xoá một tài khoản là có hiệu lực ngay**: các thiết bị đang đăng nhập của người đó bị đăng xuất, mã truy cập API của họ bị từ chối. Dữ liệu họ tạo vẫn còn.
+- **Thiết bị của ai người đó quản**: thẻ Bảo mật chỉ liệt kê và đăng xuất thiết bị của chính tài khoản đang xem. Chủ máy đổi mật khẩu chỉ đăng xuất thiết bị của chủ máy.
+
+## [0.731.3] - 2026-12-14
+### Cải thiện
+- **Mỗi cuộc trò chuyện, việc Kanban, thông báo và link chia sẻ giờ ghi rõ tài khoản nào tạo ra nó.** Dữ liệu bạn đang có vẫn nguyên như cũ và vẫn là của bạn. Javis hôm nay chỉ có một tài khoản nên bạn không thấy gì khác, đây là nền để sau này dữ liệu của người nào về đúng người đó.
+- **Việc chạy nền chạy dưới tên người đã giao nó.** Kết quả và thông báo của việc đó thuộc về đúng người giao.
+
 ## [0.731.2] - 2026-12-14
 ### Cải thiện
 - **Phần lõi mà plugin dựa vào giờ có một con số riêng.** Plugin ghi được trong `plugin.yaml` là nó cần số nào (`requires_api`). Plugin viết cho bản Javis mới hơn sẽ không được nạp, và thẻ của nó nói rõ là cần cập nhật Javis, thay vì nạp lên rồi lỗi giữa chừng.

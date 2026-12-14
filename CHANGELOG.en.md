@@ -8,6 +8,81 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.731.13] - 2026-12-14
+### Security
+- **Existing connections are the owner's by default.** Another account sees and calls only the connections it was granted, at the granted level: Read only, Draft writes, or Full access. A connection that was not granted does not exist for that account. An install with one owner is unchanged.
+- **A person's level never exceeds the connection's own.** A connection set to Read only stays read only whoever is granted Full access.
+- **Taking a grant back holds on the very next call**, even for a turn already running: a lower level, a removed grant, a locked account or user management turned off all stop it at once.
+- **A tool that does not say whether it reads or writes counts as a write** for an account that is not the owner, so Read only never runs it. Nothing changes for the owner.
+- **The hub takes the caller from the turn the server bound, not from a header the caller wrote.** A turn's own key opens the hub only for a turn of an account that is not the owner, and stops working when the turn ends.
+- **An account that is not the owner cannot use plugin tools yet** (reminders, loops, teams...) nor the owner-only tools, because background work made through them does not record who made it and would run with the owner's reach. A turn stamped with nobody holds no connection.
+
+## [0.731.12] - 2026-12-14
+### Fixed
+- **Connections from Claude Code plugins show on the Apps page.** Sources that run as a local command (usually installed by a plugin) were missing from "Built-in connections of Claude Code", and Javis did not know it could use them. They now show with their command and status, and Javis names the tools of plugins with a hyphen in their name correctly.
+### Improved
+- **Javis Gate writes to your starred brain.** The "Default brain for Javis Gate" select is gone: when ChatGPT or Claude names no brain, the Gate uses your default brain. The Javis Gate card just says "Writes to ★ brain", and starring another brain changes it.
+- **Outside AIs no longer ask which brain before every write.** They write to the default brain and say where; name another brain to use it.
+
+## [0.731.11] - 2026-12-14
+### Fixed
+- Right after a restart or an update, a secondary account signing in with the right password is no longer told it is "paused": Javis loads the user management plugin before deciding there is none.
+- Turning off, removing or updating the user management pack to a refused version makes it stop answering permission questions at the next question, without waiting for a restart.
+- A plugin stating `requires_api: .inf` no longer breaks the Plugins page and plugin loading.
+- A plugin that needs a newer Javis no longer shows as loaded on its card.
+- "Run now" on a job of an account on hold gives the real reason instead of "the queue is full", and the queue nudge skips that job to start the next one.
+- A new job of the owner is no longer merged into a job with the same title of an account on hold.
+
+## [0.731.10] - 2026-12-14
+### Fixed
+- **Customer bots answer on Antigravity CLI again, in a session of their own with only the bot's rights.** The previous release kept Antigravity away from Read-only, Read-documents and Can-write bots and moved them to another model. A bot now keeps the model the owner picked and is held to its own rights on it: it sees only its own hub tools (its brain, its level), the machine's shared MCP servers are replaced by empty ones, and the CLI's own file and terminal tools are refused. If the model still reaches for one, the turn is cut before the customer gets anything and asked again once on the same model. Bots need an `agy` with the `acp` command; without it the bot card says to update. Full-access bots run on the owner's path as before.
+
+## [0.731.9] - 2026-12-14
+### Security
+- Failed sign-ins are counted per typed name: an account that signs in correctly only clears its own mistakes, not someone else's password guesses from the same address.
+- A session of another account stores its account with it, so a changed or lost side file cannot turn it into an owner session.
+- An invalid account id is refused when creating a session or API token, and a session or token stored with a broken id no longer works.
+- The account store is renamed to `.accounts.json`, is on the list of files the engines may not touch, and stays out of git and the Docker image.
+- The account store is written in one step; when the file cannot be read, nobody can sign in with a secondary account and every change is refused, instead of failing open.
+- A wrong name and a wrong password take the same time to answer.
+
+## [0.731.8] - 2026-12-14
+### Fixed
+- **Chats sent through Javis Gate run as the owner's again.** Since 0.731.3, on an install with a password or reached through a domain, a chat turn that ChatGPT or Claude sent into Javis through Javis Gate was treated as a stranger's, so owner-only tools (your own tasks, handing a Team a job, self-improvement) were refused in that turn. These turns are the owner's again, as before.
+
+## [0.731.7] - 2026-12-14
+### Security
+- **Read-only, Read-docs and Can-write customer bots no longer run on Antigravity CLI.** This CLI always loads the machine's shared MCP config (with the owner's hub) and its own file and terminal tools, so a stranger could reach the owner's hub, and answers often came back empty. Such a bot on an Antigravity model now tells the owner how to switch models; a bot allowed to "answer on the next model" moves to that model by itself.
+### Fixed
+- **Zalo bots recognise their own tag after a restart.** A new bot, or one just restarted that had not spoken in the group yet, took a tag of itself for a tag of someone else and stayed silent. The bot now reads its own Zalo account from its sign-in folder.
+- **An empty Antigravity turn names the right cause.** When the CLI used tools but wrote no answer, Javis says so instead of asking to upgrade the CLI.
+
+## [0.731.6] - 2026-12-14
+### Improved
+- Each account has its own bell. Notices, the unread count, mark as read and delete only touch the notices of the account that is signed in. An install with one owner behaves exactly as before.
+- A push notification rings only on the devices of the account it is for. A device registered before sign-in was turned on stays the owner's.
+- The result of background work for an account other than the owner goes back to that person only: their chat, the outside channel they asked from, and their bell. Never into Javis Core, never to the owner's Telegram.
+### Security
+- One account cannot read, mark or delete another account's notices, even with the id of the notice. Nor can it remove another person's notification device.
+
+## [0.731.5] - 2026-12-14
+### Security
+- **With user management turned off or removed, only the owner can use Javis**: other people's accounts cannot sign in, their existing sessions and API tokens are refused, and the work they queued does not start. Nothing is deleted: turn it back on and everything carries on.
+- **Locking an account also holds that person's queued work**, while the owner's and everyone else's keeps running.
+
+## [0.731.4] - 2026-12-14
+### Improved
+- **Groundwork for several people sharing one Javis**: the core can now keep accounts besides the owner's, each signing in with its own name and password on the same sign-in screen. Javis has no screen that creates an account yet, that belongs to an add-on coming later, so a single-user install is unchanged.
+### Security
+- **An install with a second person always asks for sign-in**: also when opened on the machine itself, and the owner cannot turn sign-in off until those accounts are removed.
+- **Locking or removing an account takes effect at once**: that person's signed-in devices are signed out and their API tokens are refused. What they created stays.
+- **Each account manages its own devices**: the Security tab lists and signs out only the devices of the account looking at it. The owner changing their password signs out the owner's devices only.
+
+## [0.731.3] - 2026-12-14
+### Improved
+- **Every chat, Kanban job, notice and share link now records which account made it.** The data you already have is untouched and still yours. Javis has one account today, so nothing looks different; this is the base for each person's data going to that person later.
+- **Background work runs under the account that queued it.** Its result and its notice belong to the account that asked.
+
 ## [0.731.2] - 2026-12-14
 ### Improved
 - **The part of Javis that plugins rely on now has its own number.** A plugin can state in `plugin.yaml` which number it needs (`requires_api`). A plugin written for a newer Javis is not loaded, and its card says Javis needs an update, instead of loading and failing halfway.

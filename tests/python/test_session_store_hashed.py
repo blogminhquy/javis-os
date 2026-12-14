@@ -109,7 +109,7 @@ check("a session ends by its token", not c.valid_session(t) and not c.SESSIONS)
 # 6. main.py goes through config, never into the store with a token
 src = open(os.path.join(SERVER, "main.py"), encoding="utf-8").read()
 check("main.py does not index the session store itself", "cfgmod.SESSIONS" not in src and "cfgmod.SESSION_META" not in src)
-check("the push filter matches sessions by key prefix", "cfgmod.live_session_keys()" in src)
+check("the push filter matches sessions by key prefix", "cfgmod.live_session_keys(user)" in src)
 push = src[src.index("def _phien_bam("):src.index("def _phien_con_hieu_luc(")]
 check("and that prefix is the hash a push subscription keeps",
       "hashlib.sha256(str(token).encode()).hexdigest()[:_PUSH_SESSION_HASH_LEN]" in push)

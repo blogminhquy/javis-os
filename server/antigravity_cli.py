@@ -1507,6 +1507,10 @@ class AntigravityCLI:
         self.resume_prompt: Optional[str] = None
         self.resumable = False
         self.retry_one_shot = False
+        # A customer bot's turn (issue #2314, main._antigravity_bot_stream): `agy acp` only, held to the bot's own
+        # access (agy_acp's docstring). `bot_tripped` names the native step that ended the turn, "" when none did.
+        self.bot_turn = False
+        self.bot_tripped = ""
         # Time cap for one turn in seconds, 0 = none (the default since 2026-11-07, see `turn_cap_seconds`). The old
         # 900s default stopped heavy tool work half way. Read it through `turn_cap()`, which adds the suggest-mode net.
         self.timeout = turn_cap_seconds()
@@ -1568,6 +1572,9 @@ class AntigravityCLI:
     def acp_args(self) -> list[str]:
         """argv of `agy acp`, the Agent Client Protocol server (agy_acp.py). It takes no --model or --effort: those
         are set on the session. The permission and folder flags are the same as on the other paths."""
+        if self.bot_turn:
+            # Never --dangerously-skip-permissions for a customer: every permission request reaches agy_acp's BOT_POLICY.
+            return [self.cli_path, "acp"] + co_quyen_cho_mode("suggest")
         args = [self.cli_path, "acp"] + co_quyen_cho_mode(self.mode)
         if co_co("--add-dir"):
             for d in self.include_dirs:
@@ -1628,6 +1635,29 @@ class AntigravityCLI:
             return "argv"     # vừa dòng lệnh thì cứ đường cũ, đã chạy tốt trên Linux/macOS
         return duong_prompt_dai(self.cli_path)
 
+    async def _bot_query(self, prompt: str) -> AsyncIterator[dict]:
+        """A customer bot's turn (issue #2314): `agy acp` only, held to the bot's own access (agy_acp's docstring).
+        No stream-json or one-shot way, even with JAVIS_AGY_ACP=0: both load agy's HOME MCP servers as they are."""
+        import agy_acp
+        import agy_warm
+        self.bot_tripped = ""
+        if not agy_acp.available():
+            yield {"type": "error", "content": localefmt.chu(
+                "Bản Antigravity CLI trên máy chưa có lệnh `agy acp`, thứ Javis cần để cho bot trả lời khách mà "
+                "không chạm vào công cụ và cấu hình MCP của máy. Cập nhật agy (cài lại bằng lệnh trên trang Models) "
+                "rồi nhắn lại.",
+                "This Antigravity CLI has no `agy acp` command, which Javis needs so a bot can answer customers "
+                "without touching the machine's own tools and MCP config. Update agy (reinstall with the command on "
+                "the Models page), then send the message again.")}
+            return
+        try:
+            async for ev in agy_acp.run(self, prompt):
+                yield ev
+        except agy_warm.Fallback as e:
+            yield {"type": "error", "content": localefmt.chu(
+                f"Antigravity CLI không mở được phiên riêng cho bot ({str(e)[:200]}).",
+                f"Antigravity CLI could not open the bot's own session ({str(e)[:200]}).")}
+
     async def query(self, prompt: str) -> AsyncIterator[dict]:
         """Một lượt chat. Tự chọn đường đưa prompt, và tự thử lại nếu đường đó không tới nơi."""
         if not self.cli_path:
@@ -1641,6 +1671,10 @@ class AntigravityCLI:
                        f"in to Google.")}
             return
         self.resumable = False
+        if self.bot_turn:
+            async for ev in self._bot_query(prompt):
+                yield ev
+            return
         import agy_warm
         if self.stream_turns and agy_warm.enabled():
             # A warm process that resumes the conversation: `agy acp` first (it streams the model's thinking,
@@ -1797,6 +1831,15 @@ class AntigravityCLI:
                       file=sys.stderr)
                 text += localefmt.chu(_CANH_BAO_HONG_DAU, _CANH_BAO_HONG_DAU_EN)
             yield {"type": "final", "content": text}
+        elif not ket.get("loi") and ket.get("co_tool"):
+            # Issue #2314: the CLI ran its own tools, then ended with no answer. Its output arrived, so this is not
+            # the old lost-stdout bug below; saying "upgrade the CLI" sent owners the wrong way.
+            yield {"type": "error",
+                   "content": localefmt.chu(
+                       "Antigravity CLI đã dùng công cụ nhưng kết thúc mà không viết câu trả lời nào. Hỏi lại; "
+                       "nếu lặp lại, báo nhà phát triển qua GitHub Issues.",
+                       "Antigravity CLI used its tools but ended without writing an answer. Ask again; if it "
+                       "happens again, tell the developer via GitHub Issues.")}
         elif not ket.get("loi"):
             # Lưới an toàn cuối. Bản 1.0.0 của agy có lỗi nuốt stdout khi chạy qua ống dẫn
             # (issue #76 của google-antigravity/antigravity-cli); im lặng ở đây thì người dùng

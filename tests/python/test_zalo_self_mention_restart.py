@@ -84,6 +84,47 @@ check("expired self ID is ignored", zc._cached_self_uid(conn) == "")
 zc._SELF_ID_PATH.write_text("not-json", encoding="utf-8")
 check("invalid cache is ignored", zc._cached_self_uid(conn) == "")
 
+# Issue #2287: no echo yet and no cache. The connection's session folder records the one account signed in there.
+home = root / "session-home"
+(home / ".zalo-agent-cli").mkdir(parents=True)
+(home / ".zalo-agent-cli" / "accounts.json").write_text(
+    json.dumps({"accounts": [{"ownId": own, "name": "Mika Shop"}]}), encoding="utf-8")
+_real_conn = zc.ket_noi_theo_id
+zc.ket_noi_theo_id = lambda cid: {"id": cid, "env": {"HOME": str(home)}} if cid == conn else None
+zc._ID_MINH.clear()
+zc._SELF_ID_PATH.unlink(missing_ok=True)
+check("a structured tag of the bot is recognized from the session registry before any echo",
+      zc.nhan_dien_goi(conn, {"text": "@Mika Shop giá bao nhiêu", "metadata": {"mentions": [own]}},
+                       ("Lynx",))[0])
+zc._ID_MINH.clear()
+check("the registry's display name recognizes a text tag of the bot",
+      zc.nhan_dien_goi(conn, {"text": "@Mika Shop giá bao nhiêu", "metadata": {}}, ("Lynx",))[0])
+zc._ID_MINH.clear()
+check("a tag of another person is still not the bot",
+      zc.nhan_dien_goi(conn, {"text": "@Đạt ơi", "metadata": {"mentions": [other]}}, ("Lynx",)) == (False, False))
+# Echoes that disagree: the registry settles it only with an id the echoes showed.
+zc._ID_MINH.clear()
+zc._hoc_danh_tinh(conn, {"from": own, "threadId": group, "threadType": 1, "senderName": "Mika Shop"})
+zc._hoc_danh_tinh(conn, {"from": other, "threadId": group, "threadType": 1, "senderName": "Other"})
+check("disagreeing echoes are settled by the registry's own id",
+      zc.nhan_dien_goi(conn, event, ("Lynx",))[0] and zc._ID_MINH[conn]["uid"] == own)
+zc._ID_MINH.clear()
+zc._hoc_danh_tinh(conn, {"from": other, "threadId": group, "threadType": 1, "senderName": "Other"})
+zc._hoc_danh_tinh(conn, {"from": "834567890123456789", "threadId": group, "threadType": 1, "senderName": "X"})
+zc.nhan_dien_goi(conn, event, ("Lynx",))
+check("a registry id the echoes never showed does not override a disagreement", not zc._ID_MINH[conn]["uid"])
+# Two accounts in one folder, or no folder: unknown, as before.
+(home / ".zalo-agent-cli" / "accounts.json").write_text(json.dumps({"accounts": [
+    {"ownId": own, "name": "Mika Shop"}, {"ownId": other, "name": "Other"}]}), encoding="utf-8")
+zc._ID_MINH.clear()
+check("a folder with two accounts names no one",
+      zc.nhan_dien_goi(conn, event, ("Lynx",)) == (False, False))
+zc.ket_noi_theo_id = lambda cid: {"id": cid, "env": {}}
+zc._ID_MINH.clear()
+check("a connection without its own session folder names no one",
+      zc.nhan_dien_goi(conn, event, ("Lynx",)) == (False, False))
+zc.ket_noi_theo_id = _real_conn
+
 print()
 if _fails:
     print(f"{len(_fails)} FAIL")

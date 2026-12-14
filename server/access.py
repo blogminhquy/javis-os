@@ -37,6 +37,8 @@ OWNER, ADMIN, MEMBER, PLUGIN, PUBLIC = "owner", "admin", "member", "plugin", "pu
 CLASSES = (OWNER, ADMIN, MEMBER, PLUGIN, PUBLIC)
 
 TABLE_PATH = Path(__file__).with_name("route_access.json")
+# What an account may do through one connection (mcp_catalog.PERM_RANK), lightest first.
+LEVELS = ("readonly", "safe", "full")
 SOCKET, MOUNT = "WS", "MOUNT"            # the "method" of a WebSocket route and of a mounted app in a table key
 _SKIP_METHODS = ("HEAD", "OPTIONS")      # follow GET, and CORS preflight: never declared on their own
 
@@ -44,6 +46,8 @@ _lock = threading.Lock()
 _table: Optional[dict] = None
 _provider: Optional[Callable[[dict], bool]] = None
 _provider_name = ""
+_loader: Optional[Callable[[], None]] = None   # loads the plugins that may fill the slot (plugins_host)
+_loading = threading.local()
 
 
 def route_key(method, template) -> str:
@@ -111,6 +115,53 @@ def provider_name() -> str:
     return _provider_name
 
 
+def set_loader(fn: Optional[Callable[[], None]]) -> None:
+    """Install what loads the plugins before an empty slot is believed. plugins_host installs it on import."""
+    global _loader
+    _loader = fn
+
+
+def _current_provider() -> Optional[Callable[[dict], bool]]:
+    """The provider, after making sure the plugins that could install one have been loaded.
+
+    Plugins load lazily, so right after a start or a pack update the slot is empty although a provider is installed:
+    an empty slot read too early would answer "paused" to a correct sign-in. Loading also drops a provider whose
+    plugin is no longer loaded (turned off, removed, refused). A load already running on this thread (a plugin's
+    `register` asking a question) is not started again; the slot is read as it is."""
+    fn = _loader
+    if fn is not None and not getattr(_loading, "busy", False):
+        _loading.busy = True
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001 - a failed load leaves the slot as it is
+            print(f"[access] loading plugins failed: {type(e).__name__}: {e}", file=sys.stderr)
+        finally:
+            _loading.busy = False
+    return _provider
+
+
+def account_open(user_id) -> bool:
+    """May this account act at all right now: sign in, or have its queued work started.
+
+    The owner always. Another account only while it exists, is active (accounts.py), and a permission provider is
+    installed: with the provider gone nobody can say what the account may do, so it does nothing until the provider
+    is back. Nothing is deleted meanwhile; the account, its sessions and its work wait.
+
+    `user_id` is an account id, as `identity.created_by` returns it for a stored row. An empty or malformed id is
+    nobody's and is refused. Never raises."""
+    try:
+        user_id = identity.clean_user_id(user_id)
+        if user_id == identity.OWNER_ID:
+            return True
+        if not user_id or _current_provider() is None:
+            return False
+        import accounts
+        return accounts.usable(user_id)
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether an account is open, answering no: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+
+
 def allowed(principal, need: str, /, **about) -> bool:
     """May `principal` do something of class `need`. `about` describes it for the provider: kind ("route",
     "socket"...), method, path, template, brain.
@@ -125,7 +176,7 @@ def allowed(principal, need: str, /, **about) -> bool:
             return True
         if need not in (ADMIN, MEMBER, PLUGIN):       # "owner", or a class this version does not know
             return False
-        ask = _provider
+        ask = _current_provider()
         if ask is None:
             return False
         question = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": need}
@@ -134,6 +185,41 @@ def allowed(principal, need: str, /, **about) -> bool:
     except Exception as e:  # noqa: BLE001 - a broken provider must not open anything
         print(f"[access] {_provider_name or 'provider'} failed, answering no: {type(e).__name__}: {e}", file=sys.stderr)
         return False
+
+
+def connection_level(user_id, connection_id, /, **about) -> str:
+    """The most an account may do through one connection: one of LEVELS, or "" when the connection is not there for
+    it at all.
+
+    The owner: "full" (the connection's own level and the mode of the turn still apply on top of this). Another
+    account: the highest level the provider says yes to. The provider is asked the same kind of question as for a
+    route, from the top level down: {"need": "member", "kind": "connection", "connection": id, "level": level}.
+    An account that is not open, no provider, a provider that raises: "". Never raises."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return LEVELS[-1]
+        connection_id = str(connection_id or "")
+        if not principal.known or not connection_id:
+            return ""
+        # The provider is looked up once for all three levels (the hub asks this for every call and every listed
+        # connection), and the same checks as `account_open` and `allowed` are made against it.
+        ask = _current_provider()
+        if ask is None:
+            return ""
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return ""
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "connection", "connection": connection_id}
+        extra = {k: v for k, v in about.items() if k not in base and k != "level"}
+        for level in reversed(LEVELS):
+            if ask({**extra, **base, "level": level}) is True:
+                return level
+        return ""
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell a connection level, answering none: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
 
 
 # ---- which route a path belongs to ----

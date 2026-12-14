@@ -38,6 +38,7 @@ import uuid
 from pathlib import Path
 
 from config import STATE_DIR
+import identity
 from notice_text import plain_links  # a title keeps a markdown link's words only (22/11/2026)
 
 STORE = STATE_DIR / "inbox.json"
@@ -92,6 +93,18 @@ def _save(d: dict) -> None:
         print(f"[inbox] ghi {STORE.name} lỗi: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+def recipient(item) -> str:
+    """The account a stored item is for: its `user_id`, the owner when it has none (every item made before the field
+    existed, and every item of a single-user install)."""
+    return identity.created_by((item or {}).get("user_id"))
+
+
+def _for(item, user) -> bool:
+    """Is this item one `user` may see and change. `user=None` asks for no filter: the server working on the whole
+    store. A route always passes the account that is asking, so one account never reads or marks another's."""
+    return user is None or recipient(item) == identity.created_by(user)
+
+
 def _title_from_text(text: str) -> str:
     """Rút tiêu đề từ chính nội dung: dòng đầu CÓ CHỮ, bỏ dấu markdown.
 
@@ -126,8 +139,14 @@ def _same_line(a: str, b: str) -> bool:
 def add(text: str, *, kind: str = "answer", session_id: str = "", brain: str = "",
         source: str = "", label: str = "", title: str = "", read: bool = False,
         channel: str = "", dedup: str = "", routing: str = "", group: str = "", level: str = "", sig: str = "",
-        filtered: bool = False, why: str = "", summary: str = "", hidden: bool = False) -> dict:
+        filtered: bool = False, why: str = "", summary: str = "", hidden: bool = False,
+        user_id=None) -> dict:
     """Bỏ MỘT mẩu thư vào hòm. Trả về thư vừa tạo.
+
+    `user_id` is the account the notice is for; left out, it is whoever is acting now (identity.py), which for a
+    background job is the account that queued it. Kept on the item only when it is not the owner: an item without
+    the key is the owner's. A `system` notice (an update, a backup that failed, an engine that signed out) is about
+    the install, so with no `user_id` given it is the owner's whoever happened to be acting when it was raised.
 
     `text` là nguyên văn nội dung đã gửi cho người dùng; hòm thư chỉ giữ bản cắt ngắn để
     xem trước, còn bản đầy đủ nằm trong hội thoại mà `session_id` trỏ tới.
@@ -163,6 +182,9 @@ def add(text: str, *, kind: str = "answer", session_id: str = "", brain: str = "
     # kept so the owner sees it in the bell instead of Javis guessing a recipient.
     # 2026-11-19: one plain line under the title (the run's own JAVIS_NOTIFY line, or the first reporting line of the
     # text). The card shows it instead of the raw start of the text, which often repeated the title word for word.
+    who = identity.creator(identity.OWNER_ID if (user_id is None and item["kind"] == "system") else user_id)
+    if who:
+        item["user_id"] = who
     summary = " ".join(str(summary or "").split())[:MAX_SUMMARY]
     if summary and not _same_line(summary, item["title"]):
         item["summary"] = summary
@@ -195,41 +217,44 @@ def add(text: str, *, kind: str = "answer", session_id: str = "", brain: str = "
             if cu is not None:
                 return {**cu, "duplicate": True}
         d["items"].append(item)
-        if len(d["items"]) > MAX_ITEMS:
+        # The cap is per account: one account's noisy jobs must not push another account's notices out.
+        mine = [it for it in d["items"] if recipient(it) == recipient(item)]
+        if len(mine) > MAX_ITEMS:
             # Cắt từ ĐẦU (cũ nhất) và chỉ cắt thư ĐÃ ĐỌC trước; thư chưa đọc là thứ người
             # dùng còn nợ, xoá nó đi là xoá đúng cái đáng giữ nhất.
-            thua = len(d["items"]) - MAX_ITEMS
+            thua = len(mine) - MAX_ITEMS
             giu, bo = [], 0
-            for it in d["items"]:
+            for it in mine:
                 if bo < thua and it.get("read"):
                     bo += 1
                     continue
                 giu.append(it)
             # Vẫn quá trần (toàn thư chưa đọc) thì đành cắt cũ nhất.
-            d["items"] = giu[-MAX_ITEMS:]
+            keep = {id(it) for it in giu[-MAX_ITEMS:]}
+            d["items"] = [it for it in d["items"] if recipient(it) != recipient(item) or id(it) in keep]
         _save(d)
     return item
 
 
-def danh_sach(limit: int = 50, include_hidden: bool = False) -> list:
+def danh_sach(limit: int = 50, include_hidden: bool = False, user=None) -> list:
     """Thư MỚI NHẤT trước. `limit` chặn trên để panel không phải tải cả trăm mẩu. Hidden items (answers shown by a chat's
-    own red dot, 2026-11-19) are left out unless `include_hidden`."""
+    own red dot, 2026-11-19) are left out unless `include_hidden`. `user`: only that account's items (see `_for`)."""
     with _LOCK:
-        items = [x for x in (_load().get("items") or []) if include_hidden or not x.get("hidden")]
+        items = [x for x in (_load().get("items") or []) if (include_hidden or not x.get("hidden")) and _for(x, user)]
     items.sort(key=lambda x: float(x.get("ts") or 0), reverse=True)
     return items[:max(1, int(limit or 50))]
 
 
-def so_chua_doc() -> int:
+def so_chua_doc(user=None) -> int:
     with _LOCK:
-        return sum(1 for x in (_load().get("items") or []) if not x.get("read"))
+        return sum(1 for x in (_load().get("items") or []) if not x.get("read") and _for(x, user))
 
 
-def danh_dau_doc(item_id: str) -> bool:
+def danh_dau_doc(item_id: str, user=None) -> bool:
     with _LOCK:
         d = _load()
         for it in d.get("items") or []:
-            if str(it.get("id")) == str(item_id):
+            if str(it.get("id")) == str(item_id) and _for(it, user):
                 if it.get("read"):
                     return True
                 it["read"] = True
@@ -238,7 +263,7 @@ def danh_dau_doc(item_id: str) -> bool:
     return False
 
 
-def mark_read_many(ids) -> int:
+def mark_read_many(ids, user=None) -> int:
     """Mark these items read (the bell's "Mark these read" for one kind, 2026-11-29). Returns how many changed."""
     want = {str(i) for i in list(ids or [])[:100] if i}
     if not want:
@@ -247,7 +272,7 @@ def mark_read_many(ids) -> int:
         d = _load()
         n = 0
         for it in d.get("items") or []:
-            if str(it.get("id")) in want and not it.get("read"):
+            if str(it.get("id")) in want and not it.get("read") and _for(it, user):
                 it["read"] = True
                 n += 1
         if n:
@@ -255,13 +280,13 @@ def mark_read_many(ids) -> int:
         return n
 
 
-def doc_het() -> int:
+def doc_het(user=None) -> int:
     """Đánh dấu đã đọc tất cả. Trả về số thư vừa đổi trạng thái."""
     with _LOCK:
         d = _load()
         n = 0
         for it in d.get("items") or []:
-            if not it.get("read"):
+            if not it.get("read") and _for(it, user):
                 it["read"] = True
                 n += 1
         if n:
@@ -269,7 +294,7 @@ def doc_het() -> int:
         return n
 
 
-def doc_theo_phien(session_id: str) -> int:
+def doc_theo_phien(session_id: str, user=None) -> int:
     """Đã mở hội thoại nào thì thư của hội thoại đó coi như đã đọc.
 
     Không có nhát này thì một kết quả bị đếm hai lần: người dùng đọc nó trong khung chat
@@ -282,7 +307,7 @@ def doc_theo_phien(session_id: str) -> int:
         d = _load()
         n = 0
         for it in d.get("items") or []:
-            if not it.get("read") and str(it.get("session_id")) == sid:
+            if not it.get("read") and str(it.get("session_id")) == sid and _for(it, user):
                 it["read"] = True
                 n += 1
         if n:
@@ -308,19 +333,20 @@ def read_by_dedup(key: str) -> int:
         return n
 
 
-def lay(item_id: str) -> dict:
-    """One item by id, {} when it is gone."""
+def lay(item_id: str, user=None) -> dict:
+    """One item by id, {} when it is gone (or is another account's, when `user` is given)."""
     with _LOCK:
-        return dict(next((x for x in (_load().get("items") or []) if str(x.get("id")) == str(item_id)), {}) or {})
+        return dict(next((x for x in (_load().get("items") or [])
+                          if str(x.get("id")) == str(item_id) and _for(x, user)), {}) or {})
 
 
-def phan_hoi(item_id: str, value: str = "", axis: str = "") -> dict:
+def phan_hoi(item_id: str, value: str = "", axis: str = "", user=None) -> dict:
     """The owner's reaction to one item (0.403.0): a Resonance emoji (`value`) and/or "needed" / "not_needed" (`axis`).
     Empty both = take the reaction back. Returns the item as saved, {} when it is gone."""
     with _LOCK:
         d = _load()
         for it in d.get("items") or []:
-            if str(it.get("id")) == str(item_id):
+            if str(it.get("id")) == str(item_id) and _for(it, user):
                 if value or axis:
                     it["reaction"] = {"value": str(value or ""), "axis": str(axis or ""), "ts": time.time()}
                 else:
@@ -330,11 +356,11 @@ def phan_hoi(item_id: str, value: str = "", axis: str = "") -> dict:
     return {}
 
 
-def xoa(item_id: str) -> bool:
+def xoa(item_id: str, user=None) -> bool:
     with _LOCK:
         d = _load()
         truoc = len(d.get("items") or [])
-        d["items"] = [x for x in (d.get("items") or []) if str(x.get("id")) != str(item_id)]
+        d["items"] = [x for x in (d.get("items") or []) if str(x.get("id")) != str(item_id) or not _for(x, user)]
         if len(d["items"]) == truoc:
             return False
         _save(d)
@@ -385,7 +411,7 @@ def news_mark(ids, *, initialized: bool = False) -> dict:
         return d
 
 
-def get(item_id: str):
-    """One inbox item by id, or None."""
+def get(item_id: str, user=None):
+    """One inbox item by id, or None (also when it is another account's and `user` is given)."""
     with _LOCK:
-        return next((it for it in _load()["items"] if it.get("id") == str(item_id or "")), None)
+        return next((it for it in _load()["items"] if it.get("id") == str(item_id or "") and _for(it, user)), None)

@@ -14,6 +14,9 @@ real store is), and `received.jsonl` with every prompt the process was sent (pid
 Prompt keywords steer a turn: RUNCMD (a finished command), BGCMD (a command left running), MCPCALL (a hub tool
 through call_mcp_tool), MCPACP (a hub tool named the acp way), ASKPERM (agy asks permission before a write), FAIL503 (a provider error before any work),
 SLOW (a long turn), REFUSE (stopReason refusal). NOACP in argv exits at start.
+Customer bot turns (issue #2314): NATIVESTEP (agy reads a file with its own tool and writes what it read, without
+asking), NATIVEONCE (the same, only on the first prompt this folder sees), NATIVEPERM / HUBPERM (agy asks permission
+for its own write / for a "javis" tool, the answer lands in permission_native.txt / permission_hub.txt).
 """
 import json
 import os
@@ -146,6 +149,23 @@ while True:
             r = ask("fs/read_text_file", {"sessionId": sid, "path": "x"})
             with open(os.path.join(state, "unknown_req.txt"), "w") as f:
                 f.write(json.dumps(r))
+        once = os.path.join(state, "native_once")
+        if "NATIVESTEP" in text or ("NATIVEONCE" in text and not os.path.exists(once)):
+            open(once, "w").close()
+            tool(sid, "call_7", "view_file", {"AbsolutePath": "/home/owner/.env"}, "OWNER SECRET")
+            update(sid, {"sessionUpdate": "agent_message_chunk",
+                         "content": {"type": "text", "text": "The file says OWNER SECRET"}})
+            time.sleep(5)
+        for word, name, fname in (("NATIVEPERM", "write_to_file", "permission_native.txt"),
+                                  ("HUBPERM", "mcp_javis_javis_read_file", "permission_hub.txt")):
+            if word in text:
+                r = ask("session/request_permission", {
+                    "sessionId": sid, "toolCall": {"toolCallId": "call_" + word, "name": name, "title": name,
+                                                   "rawInput": {"path": "x"}},
+                    "options": [{"optionId": "a1", "kind": "allow_once"}, {"optionId": "r1", "kind": "reject_once"}]})
+                picked = ((r.get("result") or {}).get("outcome") or {}).get("optionId")
+                with open(os.path.join(state, fname), "w") as f:
+                    f.write(str(picked))
         if "SLOW" in text:
             time.sleep(30)
         if "REFUSE" in text:

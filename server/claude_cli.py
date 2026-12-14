@@ -1414,38 +1414,58 @@ def mcp_native_status(name):
         return {"authenticated": False, "status": "error", "error": f"{type(e).__name__}: {e}"}
 
 
+# Where the status starts on a `claude mcp list` line: " - " then a status mark ("✓ Connected", "√ Connected" on
+# Windows consoles, "× Failed to connect", "! Needs authentication", "- Not configured") or a bare status word.
+_MCP_LIST_STATUS = re.compile(r" - (?=[✓✔√×✗✘!⚠] |- |(?:Connected|Failed|Needs|Not |Disabled|Pending)\b)")
+# The transport Claude prints after a URL: "https://x/mcp (HTTP)", "(SSE)".
+_MCP_LIST_MARK = re.compile(r"^[✓✔√×✗✘!⚠-]\s+")
+_MCP_LIST_TRANSPORT = re.compile(r"(?:^|\s+)\((HTTP|SSE|WS|stdio)\)\s*$", re.IGNORECASE)
+
+
+def parse_mcp_list(out):
+    """Parse the output of `claude mcp list` into [{name, url, command, status, connected}]. PURE.
+
+    A line is `<name>: <target> - <status>`. 2026-12-14: the target is a URL for a remote server and a COMMAND for a
+    local one (`plugin:x:y: npx -y pkg - ✓ Connected`). Only lines holding "http(s)://" were read before, so every
+    stdio server, most of them from Claude Code plugins, was missing from the Apps page and from what the hub tells
+    the model. Names may hold ":" and spaces ("plugin:design:google calendar"), never ": "."""
+    servers = []
+    for line in (out or "").splitlines():
+        line = line.strip()
+        head, sep, rest = line.partition(": ")
+        if not sep or not head.strip():
+            continue
+        m = _MCP_LIST_STATUS.search(rest)
+        if m:
+            target, status = rest[:m.start()].strip(), rest[m.end():].strip()
+        else:
+            dash = rest.rfind(" - ")
+            if dash < 0:
+                continue
+            target, status = rest[:dash].strip(), rest[dash + 3:].strip()
+        status = _MCP_LIST_MARK.sub("", status)
+        target = _MCP_LIST_TRANSPORT.sub("", target).strip()
+        is_url = target.startswith(("http://", "https://", "ws://", "wss://"))
+        low = status.lower()
+        connected = low.startswith("connected") or low == "ok"
+        servers.append({"name": head.strip(), "url": target if is_url else "", "command": "" if is_url else target,
+                        "status": status, "connected": connected})
+    return servers
+
+
 def mcp_native_list():
-    """Liệt kê MCP sẵn trong Claude Code (đồng bộ từ claude.ai) - chỉ để hiển thị.
-    Parse output `<tên>: <url> - <trạng thái>` (health check nên hơi lâu)."""
+    """Liệt kê MCP sẵn trong Claude Code (đồng bộ từ claude.ai, plugin, `claude mcp add`) - chỉ để hiển thị.
+    Health check nên hơi lâu; format dòng xem `parse_mcp_list`."""
     cli = find_claude_cli()
     if not cli:
         return []
     try:
         r = subprocess.run([cli, "mcp", "list"], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=60, creationflags=_no_window())
+                           encoding="utf-8", errors="replace", timeout=90, creationflags=_no_window())
         out = r.stdout or ""
     except Exception:
         return []
-    servers = []
-    for line in out.splitlines():
-        line = line.strip()
-        if " - " not in line:
-            continue
-        pos = line.find("http://")
-        if pos < 0:
-            pos = line.find("https://")
-        if pos < 0:
-            continue
-        name = line[:pos].rstrip().rstrip(":").strip()
-        rest = line[pos:]
-        dash = rest.rfind(" - ")
-        if dash < 0:
-            continue
-        url = rest[:dash].strip()
-        status = rest[dash + 3:].strip()
-        connected = ("connected" in status.lower()) or ("✔" in status) or ("✓" in status)
-        servers.append({"name": name, "url": url, "status": status, "connected": connected})
-    return servers
+    return parse_mcp_list(out)
 
 
 def mcp_open_auth_terminal():

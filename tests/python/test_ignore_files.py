@@ -90,7 +90,9 @@ NHAY_CAM = [
     "server/.mcp_hub_auto.json", "server/mcp_audit.jsonl", ".env",
     "server/.api_tokens.json", "server/auth_audit.jsonl", "server/.sessions_meta.json",
     "server/.auth_stamp.json", "server/security_log.jsonl", "server/security_log.1.jsonl",
-    "server/.login_networks.json",
+    "server/.login_networks.json", "server/brain_outside.jsonl",
+    # Accounts besides the owner's, with its staged copy (accounts.py, 2026-12-14)
+    "server/.accounts.json", "server/..accounts.json.abcd1234.tmp",
     "server/user_profile.md", "server/user_profile.md.tmp", "server/.user_profile.md.test.tmp",
     "server/.admin_setup.sqlite3", "server/.admin_setup.sqlite3-journal",
     "server/settings.json.bak", "server/settings.json.bad-12345678",

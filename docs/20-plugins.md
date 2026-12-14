@@ -347,9 +347,10 @@ cụ Javis đã có, cửa này có thêm năm công cụ chỉ AI bên ngoài t
 - **Chọn brain (#1726):** claude.ai không gửi được header nên không tự chọn được brain. Mọi công cụ đọc hay ghi
   brain ở cửa Gate (file, ghi chép, việc, nhắc hẹn...) nhận thêm `brain` tuỳ chọn: tên brain (không phân biệt hoa
   thường, dấu) hoặc đường dẫn, chỉ khớp với các brain có thật trên máy; tên lạ thì bị từ chối kèm danh sách tên đúng.
-  Không đưa `brain` thì dùng **Brain mặc định cho Javis Gate** chủ chọn ở thẻ Javis Gate trang Ứng dụng; để "Brain
-  dùng gần nhất" thì như cũ (brain của cuộc chat vừa đụng tới). Mọi kết quả ghi nói đã ghi vào brain nào, và lời dặn
-  của cửa Gate bảo AI hỏi chủ chọn brain trước khi ghi khi có nhiều brain. Luật nằm ở `server/gate_brain.py`.
+  Không đưa `brain` thì dùng **brain mặc định**, brain có ngôi sao trong bộ chọn brain (từ 14/12/2026, bỏ ô chọn
+  riêng cho Gate). Thẻ Javis Gate ở trang Ứng dụng chỉ ghi "Ghi vào ★ tên brain"; muốn đổi thì đánh sao brain khác.
+  Thư mục brain có sao mất thì Gate quay về brain của cuộc chat vừa đụng tới. Mọi kết quả ghi nói đã ghi vào brain
+  nào, và lời dặn của cửa Gate bảo AI chỉ đưa `brain` khi chủ nêu brain khác. Luật nằm ở `server/gate_brain.py`.
 - **Tin nhắn chạy đúng như chủ gõ:** đi qua chính vòng chat của dashboard, nên chữ chạy trên mọi tab
   đang mở, có nút Dừng, lưu vào Lịch sử, ghi `memory/conversations` và vào vòng tự học. Bong bóng
   tin mang nhãn **từ ChatGPT** hay **từ Claude**.

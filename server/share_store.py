@@ -28,6 +28,7 @@ import unicodedata
 from pathlib import Path
 
 from config import STATE_DIR
+import identity
 import localefmt
 
 _LOCK = threading.RLock()
@@ -62,7 +63,21 @@ def _norm_path(p: str) -> str:
     return str(p or "").strip().replace("\\", "/").lstrip("/")
 
 
-def create(brain: str, path: str, nhan: str = "") -> dict:
+def _with_creator(record: dict, user_id) -> dict:
+    """Put the account that made a link on its record, when it is not the owner (identity.py). A record without
+    the key is the owner's."""
+    who = identity.creator(user_id)
+    if who:
+        record["user_id"] = who
+    return record
+
+
+def created_by(record) -> str:
+    """The account that made a link: the owner unless the record names another."""
+    return identity.created_by((record or {}).get("user_id") if isinstance(record, dict) else "")
+
+
+def create(brain: str, path: str, nhan: str = "", user_id=None) -> dict:
     """Tạo (hoặc lấy lại) link của một file. Trả bản ghi kèm `token`."""
     brain = str(brain or "brain")
     path = _norm_path(path)
@@ -78,7 +93,8 @@ def create(brain: str, path: str, nhan: str = "") -> dict:
             raise ValueError(localefmt.chu(f"Đã đạt trần {MAX_LINKS} link chia sẻ, gỡ bớt link cũ trước",
                                            f"Reached the limit of {MAX_LINKS} share links, remove some old links first"))
         tok = secrets.token_urlsafe(18)
-        d[tok] = {"brain": brain, "path": path, "nhan": str(nhan or ""), "tao_luc": time.time()}
+        d[tok] = _with_creator({"brain": brain, "path": path, "nhan": str(nhan or ""), "tao_luc": time.time()},
+                               user_id)
         _write_raw(d)
         return dict(d[tok], token=tok)
 
@@ -234,7 +250,7 @@ def is_conversation(ban) -> bool:
     return isinstance(ban, dict) and ban.get("loai") == KIND_CONVERSATION
 
 
-def create_conversation(session_id: str, brain: str = "", nhan: str = "", moc=None) -> dict:
+def create_conversation(session_id: str, brain: str = "", nhan: str = "", moc=None, user_id=None) -> dict:
     """Tạo link cho một hội thoại, hoặc DỜI MỐC của link đã có tới `moc` (giữ token)."""
     sid = str(session_id or "").strip()
     if not sid:
@@ -252,8 +268,9 @@ def create_conversation(session_id: str, brain: str = "", nhan: str = "", moc=No
             raise ValueError(localefmt.chu(f"Đã đạt trần {MAX_LINKS} link chia sẻ, gỡ bớt link cũ trước",
                                            f"Reached the limit of {MAX_LINKS} share links, remove some old links first"))
         tok = secrets.token_urlsafe(18)
-        d[tok] = {"loai": KIND_CONVERSATION, "session_id": sid, "brain": str(brain or ""), "path": "",
-                  "nhan": " ".join(str(nhan or "").split())[:120], "moc": moc, "tao_luc": time.time()}
+        d[tok] = _with_creator(
+            {"loai": KIND_CONVERSATION, "session_id": sid, "brain": str(brain or ""), "path": "",
+             "nhan": " ".join(str(nhan or "").split())[:120], "moc": moc, "tao_luc": time.time()}, user_id)
         _write_raw(d)
         return dict(d[tok], token=tok)
 

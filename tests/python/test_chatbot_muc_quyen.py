@@ -219,6 +219,9 @@ main.openai_oauth.valid_creds = lambda: {"access_token": "tok", "account_id": "a
 # thật (đường mượn token OAuth đã gỡ - xem server/claude_auth.py). Giả ở đúng tầng đó. Rào an
 # toàn của nhánh này được canh riêng ở test_chatbot_cach_ly.py mục "bốn lớp".
 main._claude_sub_stream_tools = _lam_stream_co_tool("_claude_sub_stream_tools")
+# Antigravity (issue #2314): the bot's hub tools in an isolated `agy acp` session. Its layers are tested in
+# test_agy_bot_isolated.py; faked here at the same level as Claude Code's.
+main._antigravity_bot_stream = _lam_stream_co_tool("_antigravity_bot_stream")
 
 
 # Mức Toàn quyền đi ĐƯỜNG CỦA KÊNH ADMIN (0.85.3). Giả đúng các tầng của đường đó: engine API qua
@@ -350,10 +353,11 @@ check("#2264 Toàn quyền: prompt mở đầu bằng danh tính của bot, khô
 # Đây là lời hứa gốc của Javis, và là chỗ dễ hụt nhất: `_api_stream_mcp` chỉ phục vụ sáu engine
 # API, nên copy nguyên nó sang là hai gói thuê bao lặng lẽ chạy không tool. Chủ đặt Toàn quyền,
 # bot vẫn lễ phép trả lời, và không làm gì cả.
-# Grok Build và Antigravity không có đường hẹp an toàn (CLI có lệnh máy riêng). Trước 0.85.3 chúng rơi
-# vào `anthropic_chat_with_mcp` với khoá sai, và section này vẫn XANH vì hàm đó bị giả thành công ở trên
-# - đúng cách lỗi chủ báo đã lọt qua. Giờ chúng được tách riêng và phải nói thật với chủ.
-_CLI_KHONG_HEP = ("grok-cli", "antigravity-cli")
+# Grok Build không có đường hẹp an toàn (CLI có lệnh máy riêng). Trước 0.85.3 nó rơi vào
+# `anthropic_chat_with_mcp` với khoá sai, và section này vẫn XANH vì hàm đó bị giả thành công ở trên
+# - đúng cách lỗi chủ báo đã lọt qua. Giờ nó được tách riêng và phải nói thật với chủ. Antigravity has a narrow
+# path since issue #2314 (`_antigravity_bot_stream`), so it joins the loop above.
+_CLI_KHONG_HEP = ("grok-cli",)
 _thieu = []
 for prov, kind in [(d["id"], d["kind"]) for d in main.PROVIDER_DEFS if d["id"] not in _CLI_KHONG_HEP]:
     _goi.clear()

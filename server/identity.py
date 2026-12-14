@@ -16,6 +16,8 @@ import re
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+import turn_context
+
 OWNER_ID = "owner"
 
 # How the principal was established. "session" a browser cookie, "token" an API token, "local" a
@@ -74,8 +76,9 @@ def put(request, principal: Principal) -> Principal:
     return request.state.principal
 
 
-# The principal of the WebSocket connection being served. An HTTP middleware never runs for a WebSocket, so the
-# endpoint binds it here for the code it calls. None means no connection bound it: see connection().
+# The principal of the request or WebSocket connection being served, for the code it calls. The auth guard binds
+# it for an HTTP request; an HTTP middleware never runs for a WebSocket, so that endpoint binds its own. None means
+# nothing bound it: see connection().
 _CONNECTION: ContextVar = ContextVar("javis_connection_principal", default=None)
 
 
@@ -94,6 +97,29 @@ def connection():
     """The principal a WebSocket endpoint bound for this connection, or None when none did."""
     p = _CONNECTION.get()
     return p if isinstance(p, Principal) else None
+
+
+def acting_user() -> str:
+    """The account behind the code running now: the user of the turn in progress, else of the request or connection
+    being served. "" when neither says, which is the server working on its own (start-up, a timer)."""
+    turn = turn_context.current()
+    if isinstance(turn, dict):
+        return turn_user(turn)
+    p = connection()
+    return p.user_id if p is not None else ""
+
+
+def creator(user_id=None) -> str:
+    """What a store keeps as the creator of a new row: "" for the owner, the id for anyone else. `None` asks who is
+    acting now. A row with no creator is the owner's, so a single-user install stores nothing new and every row made
+    before this field existed already reads correctly."""
+    uid = clean_user_id(acting_user() if user_id is None else user_id)
+    return "" if uid == OWNER_ID else uid
+
+
+def created_by(stored) -> str:
+    """The account a stored creator value names: the owner when it is empty."""
+    return clean_user_id(stored) or OWNER_ID
 
 
 def stamp_turn(turn: dict, principal: Principal, brain: str = "") -> dict:
@@ -119,6 +145,23 @@ def turn_user(turn) -> str:
     if "user_id" in turn:
         return clean_user_id(turn.get("user_id"))
     return OWNER_ID if turn.get("la_chu") else ""
+
+
+def turn_account(turn) -> str:
+    """The account a turn runs for when that is someone other than the owner: its id. "" for the owner's turns and
+    for turns that name no account (a customer bot's, code that does not stamp yet), which keep the rules they always
+    had. A turn stamped with something that is not an account id (NOBODY) gives NO_ACCOUNT, which is never an id, so
+    every check made for it fails instead of reading it as the owner's."""
+    if not isinstance(turn, dict) or "user_id" not in turn:
+        return ""
+    uid = clean_user_id(turn.get("user_id"))
+    if not uid:
+        return NO_ACCOUNT
+    return "" if uid == OWNER_ID else uid
+
+
+# What `turn_account` gives for a turn stamped with nobody. Not an id (`clean_user_id` refuses it).
+NO_ACCOUNT = "-"
 
 
 def turn_is_owner(turn) -> bool:

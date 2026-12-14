@@ -1,6 +1,7 @@
 {
  "version": 1,
  "context_methods": {
+  "accounts": [],
   "call_tool": [
    "name",
    "args="
@@ -99,11 +100,47 @@
    "principal",
    "need",
    "**about"
+  ],
+  "connection_question_keys": [
+   "connection",
+   "kind",
+   "level"
+  ],
+  "connection_levels": [
+   "readonly",
+   "safe",
+   "full"
   ]
  },
  "principal_fields": [
   "user_id",
   "via",
   "acting_as"
- ]
+ ],
+ "accounts": {
+  "listed": [],
+  "get": [
+   "user_id"
+  ],
+  "create": [
+   "user_id",
+   "name=",
+   "password="
+  ],
+  "rename": [
+   "user_id",
+   "name"
+  ],
+  "set_password": [
+   "user_id",
+   "password"
+  ],
+  "set_status": [
+   "user_id",
+   "status"
+  ],
+  "remove": [
+   "user_id"
+  ]
+ }
 }

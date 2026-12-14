@@ -195,11 +195,12 @@ try:
     main._api_stream, main._bot_xem_ho = make_api_stream(False), fake_xem_ho("Ảnh: hoá đơn số 123")
     SENT.clear(); LOOKS.clear()
     sess = {}
-    out = asyncio.run(main._bot_tra_loi("@bot đây em", sess=sess, sysprompt="SYS", prov="antigravity-cli", api_key="",
-                                        api_model="gemini-3", reasoning="off", progress=noop, runtime_trace=None,
+    # Grok Build: no image channel (Antigravity, the other one, never answers customers, issue #2314).
+    out = asyncio.run(main._bot_tra_loi("@bot đây em", sess=sess, sysprompt="SYS", prov="grok-cli", api_key="",
+                                        api_model="grok-4", reasoning="off", progress=noop, runtime_trace=None,
                                         chat_id="g1", images=[str(IMG)]))
     last = SENT[-1][-1]["content"]
-    check("no image channel: another brain looked, once", len(LOOKS) == 1 and LOOKS[0][1] == "antigravity-cli", LOOKS)
+    check("no image channel: another brain looked, once", len(LOOKS) == 1 and LOOKS[0][1] == "grok-cli", LOOKS)
     check("no image channel: the bot's own model gets the description as text",
           isinstance(last, str) and "hoá đơn số 123" in last and "@bot đây em" in last, last)
     check("no image channel, eyes found: no warning, a normal answer",

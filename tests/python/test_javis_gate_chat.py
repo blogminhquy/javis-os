@@ -205,8 +205,9 @@ kq = chay(CB.ket_qua(r["id"], r["after_id"], 10)) if r.get("ok") else {}
 check("hội thoại mới chạy lượt thật và trả lời", kq.get("status") == "done" and "swap" in kq.get("answer", ""), kq)
 check("hội thoại đang mở không bị chen tin", len(ss.get_messages(WEB)) == truoc_web)
 moi = ss.get_session(r["id"]) or {}
-check("hội thoại mới là khung Trò chuyện của chủ, cùng brain", moi.get("channel") == "web"
-      and main._brain_key(moi.get("brain")) == BRAIN, moi)
+# 2026-12-14: a new Gate chat opens in the owner's starred brain; the brain used last only when that folder is missing.
+check("the new chat is the owner's Chat frame, in the starred brain", moi.get("channel") == "web"
+      and main._brain_key(moi.get("brain")) == main._brain_key(CB._fixed_brain() or BRAIN), moi)
 r = chay(CB.gui("", "Việc thứ hai không tên.", "Claude"))
 if r.get("ok"):
     chay(CB.ket_qua(r["id"], r["after_id"], 10))
