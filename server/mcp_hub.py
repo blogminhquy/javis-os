@@ -640,8 +640,12 @@ def _ambient_enabled():
 
 
 def _ambient_prefix(name):
-    """Tiền tố tool native Claude sinh cho 1 MCP server (vd 'Google Drive' → 'Google_Drive')."""
-    return re.sub(r"[^0-9A-Za-z]+", "_", str(name or "")).strip("_") or "mcp"
+    """Tiền tố tool native Claude sinh cho 1 MCP server (vd 'Google Drive' → 'Google_Drive').
+
+    Claude Code keeps "-" in tool names (`mcp__claude-code-remote__*`), so a plugin server
+    `plugin:small-business:hubspot` is `mcp__plugin_small-business_hubspot__*`. Turning "-" into "_" as well named
+    a tool that does not exist (2026-12-14)."""
+    return re.sub(r"[^0-9A-Za-z_-]+", "_", str(name or "")).strip("_") or "mcp"
 
 
 def _ambient_refresh():
@@ -821,6 +825,10 @@ def _match_ambient(ambient, query):
     named_apps = tool_finder.apps_in(q)
     for s in ambient:
         name = str(s.get("name") or "")
+        # A plugin server is matched by its own last part ("plugin:small-business:hubspot" -> "hubspot"): the plugin
+        # and category words ("plugin", "small", "business", "design"...) would match half of all requests.
+        if name.startswith("plugin:"):
+            name = name.rsplit(":", 1)[-1]
         nwords = set(_WORD_RE.findall(name.lower()))
         if (name.lower() and name.lower() in q) or (nwords & terms) or _amb_prefix(s).lower() in q:
             out.append(s)
@@ -3120,8 +3128,8 @@ async def tra_loi_jsonrpc(request, mode, include_plugins=True, include_ambient=F
     """
     vault_root, vault_nguon, vault_header_hong = resolve_vault(raw_vault)
     if gate is not None and vault_nguon != "header":
-        # Javis Gate (#1726): the default brain the owner picked for the Gate beats "the brain used last". None picked
-        # (or the picked brain is gone): today's fallback stays as it was.
+        # Javis Gate (#1726): the owner's default (starred) brain beats "the brain used last". The starred brain's
+        # folder missing: the brain used last stays the fallback.
         import gate_brain
         fixed = await asyncio.to_thread(gate_brain.default_brain)
         if fixed:
