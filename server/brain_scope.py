@@ -42,15 +42,16 @@ def _resolved(path) -> Path:
         return p
 
 
-def _entry_of(folder, bases) -> bool:
-    """True when `folder`, read as written, names an entry directly in one of `bases`. An entry may be a link to a
-    folder kept elsewhere (the owner put it there), so this is decided before links are followed. A path that climbs
-    with ".." is left to the resolved check: through a linked brain, "list/link/../x" reads as "list/x" but is not."""
+def _entry_of(folder, base: Path) -> bool:
+    """True when `folder`, read as written, names an entry directly in the resolved brains folder `base`. An entry may
+    be a link to a folder kept elsewhere (the owner put it there), so the entry itself is not followed, only the folder
+    it sits in. A path that climbs with ".." is left to the resolved check: through a linked brain, "list/link/../x"
+    reads as "list/x" but is not."""
     raw = Path(str(folder)).expanduser()
     if ".." in raw.parts:
         return False
     p = Path(os.path.abspath(raw))
-    return p.parent in bases and not p.name.startswith(".")
+    return not p.name.startswith(".") and _resolved(p.parent) == base
 
 
 def _placed(folder, brains_dir) -> tuple:
@@ -62,7 +63,7 @@ def _placed(folder, brains_dir) -> tuple:
     p, base = _resolved(folder), _resolved(brains_dir)
     inside = p.parent == base and not p.name.startswith(".")
     if not inside:
-        inside = _entry_of(folder, {base, Path(os.path.abspath(Path(str(brains_dir)).expanduser()))})
+        inside = _entry_of(folder, base)
     answer = (inside, str(p))
     with _lock:
         if len(_listed) >= _MAX_KEPT:

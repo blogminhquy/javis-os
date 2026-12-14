@@ -132,6 +132,20 @@ if _links:
     hidden = _BRAINS / ".old"
     os.symlink(_FAR, hidden, target_is_directory=True)
     check("a hidden link is not a brain of the list", not bs.listed(hidden, _BRAINS))
+    # A brains folder written with ".." after a link: the real folder is where the system goes, not the text.
+    _deep = _TMP / "data" / "deep"
+    _deep.mkdir(parents=True)
+    (_TMP / "data" / "brains" / "Real").mkdir(parents=True)
+    (_TMP / "x" / "brains" / "Other").mkdir(parents=True)
+    os.symlink(_deep, _TMP / "x" / "link", target_is_directory=True)
+    _odd = str(_TMP / "x" / "link" / ".." / "brains")
+    check("with a brains folder written through a link and '..', its real entries are brains of the list",
+          bs.listed(_TMP / "data" / "brains" / "Real", _odd))
+    check("and a folder the text alone points at is not",
+          not bs.listed(_TMP / "x" / "brains" / "Other", _odd))
+    os.symlink(_BRAINS, _TMP / "brains-link", target_is_directory=True)
+    check("an entry named through a link to the brains folder is a brain of the list",
+          bs.listed(_TMP / "brains-link" / "Work", _BRAINS))
 
 # 7. Off the caller's thread, with the user, and whole across a trim
 _threads = []
