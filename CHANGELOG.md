@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.732.0] - 2026-12-14
+### Thêm mới
+- **Thẻ gói ở trang Models hiện luôn hạn mức.** Claude Code và ChatGPT (Codex) có hai thanh: phiên 5 giờ và tuần, kèm % đã dùng và giờ làm mới, chuyển vàng rồi đỏ khi gần hết.
+- Grok Build và Antigravity không báo số %, thẻ ghi rõ điều đó và chuyển đỏ khi gói từ chối một lượt vì hết hạn mức.
+- **Thẻ gọn hơn trên điện thoại:** bỏ nút kéo (nhấn giữ đầu thẻ để kéo), logo nằm cạnh tên, dòng trạng thái không lặp lại email hay tên gói.
+- **Grok Build và Antigravity có nút Cập nhật như Claude Code và Codex.** Thẻ hiện phiên bản đang chạy, lần cập nhật gần nhất, công tắc tự cập nhật mỗi ngày và nút cập nhật ngay; cập nhật xong Javis đọc lại danh sách model và báo model mới.
+- **Bốn ô cập nhật (Claude Code, Codex, Grok Build, Antigravity) chung một thiết kế:** tên và phiên bản in đậm, lần cập nhật gần nhất, công tắc "Tự cập nhật mỗi ngày" bật sẵn, nút cập nhật. Bỏ dòng hướng dẫn gõ lệnh khi cập nhật lỗi.
+- Trước đây Grok Build không bao giờ tự lên bản mới, nên model Grok mới không hiện trong Javis. Giờ Javis tự chạy `grok update` mỗi ngày (tắt được trên thẻ hoặc bằng `JAVIS_GROK_AUTO_UPDATE=0`).
+
 ## [0.731.13] - 2026-12-14
 ### Bảo mật
 - **Kết nối đang có mặc định chỉ chủ máy dùng.** Tài khoản khác chỉ thấy và gọi được kết nối đã được cấp, ở đúng mức được cấp: Chỉ đọc, Ghi nháp, hoặc Toàn quyền. Kết nối chưa cấp thì với người đó coi như không tồn tại. Máy chỉ có một chủ thì không đổi gì.
