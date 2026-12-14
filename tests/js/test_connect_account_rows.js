@@ -121,6 +121,12 @@ check("a health check that reorders the rows cannot push a ticked row out of sig
 const hiddenTick = ctx.connectorCard(con, many, { health: {}, loaded: true, open: {}, picked: { m9: true, m11: true }, q: "" });
 check("the card never shows a count of ticked rows it does not draw",
   hiddenTick.includes("cs.cn_bulk_n:2") && (hiddenTick.match(/type="checkbox" data-ck="[^"]*" checked/g) || []).length === 2, hiddenTick.slice(-600));
+const everyTick = {};
+many.forEach(c => { everyTick[c.id] = true; });
+plan = ctx.accPlan(con, many, { health: {}, loaded: true, open: {}, picked: everyTick, q: "" });
+check("select all on a folded card draws every row and drops the toggle that had nothing left to show",
+  plan.rows.length === 12 && !plan.fold && !plan.open
+  && !ctx.connectorCard(con, many, { health: {}, loaded: true, open: {}, picked: everyTick, q: "" }).includes("data-acc-toggle"));
 plan = ctx.accPlan(con, many, { health: {}, loaded: true, open: {}, q: "bep moc" });
 check("a query lists the matching accounts, typed without accents, and folds nothing",
   plan.rows.length === 3 && !plan.fold && plan.rows.every(x => /Bếp Mộc/.test(x.c.label)), plan.rows.length);
@@ -261,11 +267,27 @@ check("draw paints the cards and counts them", (wired.draw(), list.innerHTML.inc
 
   // The X of the box pressed while the deletes run: the page reloads, and whatever dialog is open now is left alone.
   posted.length = 0; modal.nodes = {}; modal.closed = false; calls.length = 0;
+  // Every box shares one overlay node that never leaves the document, so "still my box" is read from the overlay's
+  // open class and from this box's own button still being in it.
   await A.openBulkDelete([acc("g1", "G1")], pageView, () => calls.push(["reload"]));
-  modal.isConnected = false;
+  const goA = modal.nodes["#bdGo"];
+  goA.isConnected = false;                      // another box replaced the overlay's content
+  await goA.onclick();
+  check("a box replaced mid-delete does not close the dialog that replaced it", posted.length === 1 && modal.closed === false && calls.length === 1);
+  posted.length = 0; modal.nodes = {}; modal.closed = false; calls.length = 0;
+  await A.openBulkDelete([acc("g1", "G1")], pageView, () => calls.push(["reload"]));
+  modal.classList = { contains: () => false };  // closed with its X
   await modal.nodes["#bdGo"].onclick();
-  check("a box closed mid-delete does not close another dialog", posted.length === 1 && modal.closed === false && calls.length === 1);
-  delete modal.isConnected;
+  check("a box closed mid-delete reloads the page and closes nothing", posted.length === 1 && modal.closed === false && calls.length === 1);
+  modal.classList = { contains: () => true };   // open and untouched: the normal end closes it
+  posted.length = 0; modal.nodes = {}; modal.closed = false; calls.length = 0;
+  await A.openBulkDelete([acc("g1", "G1")], pageView, () => calls.push(["reload"]));
+  await modal.nodes["#bdGo"].onclick();
+  check("the normal end closes the box and reloads", modal.closed === true && calls.length === 1);
+  modal.nodes = {}; modal.classList = { contains: () => false };
+  await A.openBulkDelete([acc("g1", "G1")], pageView, () => calls.push(["reload"]));
+  check("a box closed while it reads the plans writes nothing more", !modal.nodes["#bdPlan"].innerHTML && modal.nodes["#bdGo"].disabled !== false);
+  delete modal.classList;
   finish();
 })();
 

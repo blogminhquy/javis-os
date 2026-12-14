@@ -78,8 +78,10 @@
     const fold = !find && pool.length > limit;
     const open = fold && !!(view.open || {})[con.id];
     const picked = view.picked || {};
-    return { all: all, pool: pool, rows: fold && !open ? pool.filter((x, i) => i < limit || picked[x.c.id]) : pool,
-      fold: fold, open: open };
+    const rows = fold && !open ? pool.filter((x, i) => i < limit || picked[x.c.id]) : pool;
+    // When the ticks alone already put every row on screen there is nothing left to show or to fold: no toggle.
+    const toggle = fold && (open || rows.length < pool.length);
+    return { all: all, pool: pool, rows: rows, fold: toggle, open: toggle && open };
   }
   function accRow(x, solo, picked, loaded) {
     const c = x.c, st = x.st, name = c.label || c.name || "?";
@@ -197,6 +199,9 @@
       + '<button class="mp-btn danger" id="bdGo" disabled>' + esc(window.t("cs.cn_bulk_del_go")) + '</button></div>');
     const go = m.querySelector("#bdGo"), keep = m.querySelector("#bdKeep"), note = m.querySelector("#bdNote");
     const box = m.querySelector("#bdPlan");
+    // Every box of the page shares one overlay node, which stays in the document: this box is still the one on
+    // screen only while the overlay is open and still holds this box's own button.
+    const shown = () => go.isConnected !== false && !(m.classList && !m.classList.contains("open"));
     const ids = list.map(c => c.id);
     const plans = [];
     for (const c of list) {   // one at a time: a plan walks the connection's folders and its log
@@ -207,7 +212,7 @@
       } catch (e) {}
       plans.push(p);
     }
-    if (m.isConnected === false) return;   // closed while reading
+    if (!shown()) return;   // closed, or replaced by another box, while reading
     const warn = (html) => '<div class="mp-note acc-del-warn">' + WARN_ICON + " " + html + '</div>';
     if (plans.some(p => !p || !p.ok)) {
       // What would be lost could not be read: no delete from a box that cannot say it.
@@ -233,7 +238,7 @@
         else failed.push(c.label || c.name || c.id);
       }
       // The box may have been closed with its X meanwhile: then another dialog could be open, and is left alone.
-      const here = m.isConnected !== false;
+      const here = shown();
       if (!failed.length || !here) { if (here) closeConnModal(); reload(); return; }
       // Some could not be deleted (in the middle of a job, most often): the box stays to name them, while the
       // page behind already shows the others gone.
