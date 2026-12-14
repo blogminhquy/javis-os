@@ -123,6 +123,18 @@ check("tài khoản đã có bot thì không còn trong danh sách rảnh",
       bool(chatbot_store.bots_using_account("zalo-1")))
 
 
+async def wait_sent(sent: list, n: int, limit: float = 3.0):
+    """Wait until the fake Zalo has `n` sent messages, at most `limit` seconds, then a beat for a stray duplicate.
+
+    A fixed 0.3 s failed from 2026-12-14: the first bot turn after start also loads the plugins (about 0.3 s, now on a
+    worker thread), so the reply landed after the check and in the next step's. Only for steps that expect a reply;
+    steps that expect silence still wait a fixed time."""
+    end = asyncio.get_running_loop().time() + limit
+    while len(sent) < n and asyncio.get_running_loop().time() < end:
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.1)
+
+
 async def chay():
     ok, err = chatbot_runtime.start_bot(bid)
     check("bật bot chạy được và đăng ký với vòng đọc", ok and zc.co_bot("zalo-1"), err)
@@ -133,7 +145,7 @@ async def chay():
     KHO_TIN.append({"threadId": "u1", "from": "u1", "senderName": "Khách A", "type": "text",
                     "text": "Bên em còn hàng không?", "id": "m1", "ts": _ms(5), "threadType": 0})
     await zc.doc_mot_lan(dict(CONN))
-    await asyncio.sleep(0.3)
+    await wait_sent(GUI, 1)
     check("khách nhắn riêng thì bot trả lời đúng một lần", len(GUI) == 1, GUI)
     check("gửi tới đúng người, là chat riêng, đúng chữ",
           GUI and GUI[0]["threadId"] == "u1" and GUI[0]["type"] == 0
