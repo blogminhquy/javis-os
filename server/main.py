@@ -17510,8 +17510,11 @@ def huy_viec_nen_giong(conv_sid: str) -> int:
 
 async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="",
                           quiet=False, brain="", dedup="", routing="", level="", group="", decision=None, viec=None,
-                          push_if_away=False, title="", summary="", push_body=None, channel=""):
+                          push_if_away=False, title="", summary="", push_body=None, channel="", user_id=None):
     """Để lại MỘT mẩu thư cho mọi kết quả chạy nền, rồi rung chuông đẩy nếu có đăng ký.
+
+    `user_id`: the account the notice is for. Left out, `inbox.add` takes whoever is acting (the owner for a system
+    notice). The item lands in that account's bell and the push rings that account's devices, nobody else's.
 
     Vì sao đặt ở đây chứ không ở từng nơi sinh việc: `_notify_owner` là CỬA DUY NHẤT mà
     loop, việc Kanban và nhắc hẹn đều đi qua để nói chuyện lại với người dùng. Móc một chỗ
@@ -17573,13 +17576,15 @@ async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="
                          summary=summary or notice_text.summary(text, title or inbox._title_from_text(text)),
                          read=bool(quiet), channel=kenh, brain=brain, dedup=dedup, routing=routing,
                          group=dec.get("group") or "", level=dec.get("level") or "", sig=dec.get("sig") or "",
-                         filtered=filtered, why=dec.get("why") or "", hidden=hidden)
+                         filtered=filtered, why=dec.get("why") or "", hidden=hidden, user_id=user_id)
     except Exception as e:
         print(f"[inbox] bỏ thư lỗi: {type(e).__name__}: {e}", file=sys.stderr)
         return None
     if item.get("duplicate"):
         return item   # the same report was already filed: no second bell, no second push
-    if (filtered and not hidden and not muted and dec.get("level") == "important"
+    to_owner = inbox.recipient(item) == identity.OWNER_ID
+    # The digest is the owner's (push_policy.py): a notice for another account is not counted in it.
+    if (to_owner and filtered and not hidden and not muted and dec.get("level") == "important"
             and dec.get("why") in ("mode", "repeat", "budget") and dec.get("group") != "answer"):
         # Worth a look but not a buzz (owner, 2026-11-23): counted in the next digest push (push_policy.py).
         try:
@@ -17629,11 +17634,12 @@ async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="
         # không được phép giữ chân cái đã xong. Hòm thư đã ghi rồi - push chỉ là chuông cửa.
         # Giữ tham chiếu tới task, không thì bộ dọn rác có thể nuốt nó giữa chừng.
         nid = ""
-        if webpush.so_sub() and not (push_if_away and push_presence.watching(sid)):
+        # What the owner opens or ignores teaches the owner's filter (push_policy.py); another account's taps do not.
+        if to_owner and webpush.so_sub() and not (push_if_away and push_presence.watching(sid)):
             nid = push_policy.record_push(f"{dec.get('group') or 'other'}|{dec.get('sig') or ''}", "bell",
                                           label=item["title"], level=dec.get("level") or "")
         t = asyncio.create_task(
-            webpush.gui_het(title, body, url, tag=f"javis-{item['id']}", phien_hop_le=_phien_con_hieu_luc(), nid=nid,
+            webpush.gui_het(title, body, url, tag=f"javis-{item['id']}", nid=nid, **_push_to(inbox.recipient(item)),
                             **({"quiet_if_visible": True, "session_id": sid} if push_if_away else {})))
         _PUSH_TASKS.add(t)
         t.add_done_callback(_PUSH_TASKS.discard)
@@ -17765,10 +17771,52 @@ def _report_route(owner_chat, brain, kind, quiet=False, filtered=False) -> dict:
     return {"chat": "", "external": "", "brain": "", "routing": "no_target"}
 
 
+def _notice_recipient(user_id, kind) -> str:
+    """The account one report is for. Named explicitly, else whoever is acting now; the owner when nobody is (the
+    server on its own: a reminder, a loop, start-up) and always for a system notice, which is about the install."""
+    if user_id is not None:
+        return identity.created_by(user_id)
+    if kind == "system":
+        return identity.OWNER_ID
+    return identity.created_by(identity.acting_user())
+
+
+def _account_report_route(owner_chat, brain, user) -> dict:
+    """Where a report for an account that is not the owner goes. The same shape as `_report_route`, with one rule:
+    nothing of it reaches the owner.
+
+    - `web:<sid>` of a chat that still exists and belongs to that account: that chat.
+    - an outside channel that asked (a Telegram id, `zalo:`...): that channel.
+    - anything else, a chat of someone else included: the account's bell only. No Javis Core copy and no Telegram
+      of the owner, which is where an untargeted report of the owner's own work goes.
+    """
+    cid = str(owner_chat or "").strip()
+    bk = ""
+    if brain:
+        try:
+            bk = _brain_key(brain)
+        except Exception:
+            bk = ""
+    if cid.startswith(WEB_CHAT_PREFIX):
+        sid = cid[len(WEB_CHAT_PREFIX):]
+        try:
+            row = get_store().get_session(sid) if sid else None
+            mine = bool(row) and get_store().session_user(sid) == user
+        except Exception:
+            row, mine = None, False
+        return {"chat": sid if mine else "", "external": "", "brain": bk or str((row or {}).get("brain") or "")}
+    return {"chat": "", "external": cid, "brain": bk}
+
+
 async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
                         quiet=False, ngan="", viec=None, web="", card="", brain="", dedup="",
-                        level="", group="", title="", summary="", in_chat=True, buttons=None) -> tuple:
+                        level="", group="", title="", summary="", in_chat=True, buttons=None,
+                        user_id=None) -> tuple:
     """Báo cáo cho NGƯỜI YÊU CẦU loop/task (mặc định của Javis). Quy tắc:
+      - `user_id`: the account the report is for; left out, whoever is acting (a background job reports as the
+        account that queued it, see TaskRunner._report). A report for an account that is not the owner goes to
+        that account only: its own chat, the outside channel that asked, and its bell. It is never copied into
+        Javis Core or sent to the owner's Telegram (`_account_report_route`). A system notice is the owner's.
       - owner_chat dạng "web:<sid>" → đẩy thẳng vào ĐÚNG khung chat web đã giao việc.
       - owner_chat dạng "zalo:<id>" → gửi qua bot Zalo cho ĐÚNG người đó.
       - owner_chat là chat_id Telegram trong whitelist → gửi ĐÚNG người đó.
@@ -17823,13 +17871,17 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     # go whatever the bell decides; the filter only decides whether the bell rings. Before, a scheduled job's report was
     # "urgent" in the bell on every run, so an hourly job rang 24 times a day.
     scheduled = source in _OWNER_SCHEDULED
-    route = _report_route(owner_chat, brain, kind, quiet=quiet if scheduled else (quiet or filtered),
-                          filtered=False if scheduled else filtered)
+    to = _notice_recipient(user_id, kind)
+    if to == identity.OWNER_ID:
+        route = _report_route(owner_chat, brain, kind, quiet=quiet if scheduled else (quiet or filtered),
+                              filtered=False if scheduled else filtered)
+    else:
+        route = _account_report_route(owner_chat, brain, to)
     chat = route.get("chat") or ""
     vao_hom = await _bo_vao_hom_thu(f"{WEB_CHAT_PREFIX}{chat}" if chat else "", text, kind=kind, label=label,
                                     source=source, quiet=quiet, brain=route.get("brain") or "", dedup=dedup,
                                     routing=route.get("routing") or "", decision=dec, title=title, summary=summary,
-                                    push_body=push_body)
+                                    push_body=push_body, user_id=to)
     if vao_hom and vao_hom.get("duplicate"):
         return True, ""   # filed before: a retry must not post or ring a second time
     if vao_hom and vao_hom.get("dropped") and not chat and not route.get("external"):
@@ -19075,7 +19127,7 @@ def _push_chat_answer(conv_sid: str, final_text: str) -> bool:
         # answer replaces the older one (tag).
         t = asyncio.create_task(webpush.gui_het(
             title, body, f"/?mo_phien={conv_sid}", tag=f"javis-turn-{conv_sid[:24]}",
-            phien_hop_le=_phien_con_hieu_luc(), quiet_if_visible=True, session_id=conv_sid, nid=nid))
+            quiet_if_visible=True, session_id=conv_sid, nid=nid, **_push_to(get_store().session_user(conv_sid))))
         _PUSH_TASKS.add(t)
         t.add_done_callback(_PUSH_TASKS.discard)
         return True
@@ -21401,7 +21453,7 @@ def _cite_text(src: str, item: dict, brain: str) -> str:
 
 
 @app.post("/javis-core/cite")
-async def javis_core_cite(payload: dict = Body(None)):
+async def javis_core_cite(request: Request, payload: dict = Body(None)):
     """Open a notice or report in this brain's Javis Core to ask about it (0.187.0).
 
     `source`: "inbox" (an item of the bell) or "news" (a release or announcement); `id`; `brain`: the brain open now,
@@ -21411,7 +21463,7 @@ async def javis_core_cite(payload: dict = Body(None)):
     src = "news" if p.get("source") == "news" else "inbox"
     iid = str(p.get("id") or "")
     if src == "inbox":
-        item = inbox.get(iid)
+        item = inbox.get(iid, user=_account_of(request))
     else:
         data = await _notifications_data()
         item = next((it for it in (data.get("items") or []) if str(it.get("id")) == iid), None)
@@ -21443,36 +21495,40 @@ async def javis_core_cite(payload: dict = Body(None)):
 # đếm giống nhau giữa điện thoại và máy tính, và không được bay mất khi xoá dữ liệu duyệt web.
 # ============================================
 @app.get("/inbox")
-def inbox_list(limit: int = 50):
-    items = inbox.danh_sach(limit)
+def inbox_list(request: Request, limit: int = 50):
+    who = _account_of(request)   # each account has its own bell: its items, its unread count, its devices
+    items = inbox.danh_sach(limit, user=who)
     for it in items:
         # 0.188.0: opening an item first switches the dashboard to the brain it belongs to.
         if it.get("brain"):
             it["brain_ui"] = _brain_ui_value(it["brain"])
-    return {"items": items, "unread": inbox.so_chua_doc(),
-            "push": {"supported": True, "subs": webpush.so_sub()}}
+    return {"items": items, "unread": inbox.so_chua_doc(who),
+            "push": {"supported": True, "subs": len(_push_devices(who))}}
 
 
 @app.post("/inbox/read")
-async def inbox_read(payload: dict = Body(None)):
-    """Đánh dấu đã đọc. `id` một mẩu, `ids` một danh sách, `session_id` cả hội thoại, `all` toàn bộ."""
+async def inbox_read(request: Request, payload: dict = Body(None)):
+    """Đánh dấu đã đọc. `id` một mẩu, `ids` một danh sách, `session_id` cả hội thoại, `all` toàn bộ.
+    Only the items of the account asking: "all" never marks another account's bell read."""
     p = payload or {}
+    who = _account_of(request)
     if p.get("all"):
-        return {"ok": True, "changed": inbox.doc_het(), "unread": inbox.so_chua_doc()}
+        return {"ok": True, "changed": inbox.doc_het(who), "unread": inbox.so_chua_doc(who)}
     if p.get("session_id"):
-        return {"ok": True, "changed": inbox.doc_theo_phien(str(p["session_id"])),
-                "unread": inbox.so_chua_doc()}
+        return {"ok": True, "changed": inbox.doc_theo_phien(str(p["session_id"]), who),
+                "unread": inbox.so_chua_doc(who)}
     if isinstance(p.get("ids"), list):
         # 2026-11-29: "Read all" of one kind in the bell's filter (at most the 40 items the bell holds).
-        return {"ok": True, "changed": inbox.mark_read_many(p["ids"]), "unread": inbox.so_chua_doc()}
-    ok = inbox.danh_dau_doc(str(p.get("id") or ""))
-    return {"ok": ok, "unread": inbox.so_chua_doc()}
+        return {"ok": True, "changed": inbox.mark_read_many(p["ids"], who), "unread": inbox.so_chua_doc(who)}
+    ok = inbox.danh_dau_doc(str(p.get("id") or ""), who)
+    return {"ok": ok, "unread": inbox.so_chua_doc(who)}
 
 
 @app.post("/inbox/delete")
-async def inbox_delete(payload: dict = Body(None)):
-    ok = inbox.xoa(str((payload or {}).get("id") or ""))
-    return {"ok": ok, "unread": inbox.so_chua_doc()}
+async def inbox_delete(request: Request, payload: dict = Body(None)):
+    who = _account_of(request)
+    ok = inbox.xoa(str((payload or {}).get("id") or ""), who)
+    return {"ok": ok, "unread": inbox.so_chua_doc(who)}
 
 
 # ── 0.403.0: Javis Core, the notification commander (docs/dev/2026-10-javis-core-chi-huy-thong-bao.md) ────────────
@@ -21488,7 +21544,7 @@ async def _core_say(brain: str, text: str) -> None:
 
 
 @app.post("/inbox/react")
-async def inbox_react(payload: dict = Body(None)):
+async def inbox_react(request: Request, payload: dict = Body(None)):
     """The owner's feedback on one bell item: a Resonance emoji (`value`) and/or "needed" / "not_needed" (`axis`).
     Javis Core's judge learns from it (`notify_policy.react`) and says in its chat what it changed."""
     p = payload or {}
@@ -21499,7 +21555,7 @@ async def inbox_react(payload: dict = Body(None)):
         return JSONResponse({"ok": False, "error": localefmt.chu("Cảm xúc không hợp lệ", "Invalid reaction")}, status_code=400)
     if axis and axis not in notify_policy.AXES:
         return JSONResponse({"ok": False, "error": localefmt.chu("Lựa chọn không hợp lệ", "Invalid choice")}, status_code=400)
-    item = inbox.phan_hoi(iid, value, axis)
+    item = inbox.phan_hoi(iid, value, axis, user=_account_of(request))
     if not item:
         return JSONResponse({"ok": False, "error": localefmt.chu("Không còn thông báo này", "This notice is gone")},
                             status_code=404)
@@ -21550,7 +21606,7 @@ async def notify_policy_undo(payload: dict = Body(None)):
 
 
 @app.get("/push/key")
-async def push_key():
+async def push_key(request: Request):
     """Khoá công khai VAPID + danh sách thiết bị đã đăng ký.
 
     Kèm thiết bị vì "bật hay chưa" là câu hỏi của TỪNG máy, còn "ai đang nhận" là câu hỏi
@@ -21560,7 +21616,7 @@ async def push_key():
     tb = [{"dich_vu": webpush.ten_dich_vu(x.get("endpoint", "")),
            "nhan": x.get("nhan", ""), "lan_cuoi": x.get("lan_cuoi", 0),
            "ok_lan_cuoi": bool(x.get("ok_lan_cuoi")), "loi_lan_cuoi": x.get("loi_lan_cuoi", "")}
-          for x in webpush.danh_sach_sub()]
+          for x in _push_devices(_account_of(request))]   # the devices of the account asking, never another's
     return {"key": webpush.khoa_cong_khai(), "subs": len(tb), "devices": tb}
 
 
@@ -21573,16 +21629,33 @@ def _phien_bam(token: str) -> str:
     return hashlib.sha256(str(token).encode()).hexdigest()[:_PUSH_SESSION_HASH_LEN] if token else ""
 
 
-def _phien_con_hieu_luc():
-    """Hashes of the logins still valid, or None when login is not required (local use, no password)."""
+def _phien_con_hieu_luc(user=None):
+    """Hashes of the logins still valid, or None when login is not required (local use, no password). With `user`,
+    only the logins of that account: a notice rings the devices of the account it is for."""
     try:
         if not cfgmod.gate_active():
             return None
         # The session store keeps the SHA-256 of each token (config.live_session_keys), which `_phien_bam` is a
         # prefix of, so the two match without the token ever being held here.
-        return {k[:_PUSH_SESSION_HASH_LEN] for k in cfgmod.live_session_keys()}
+        return {k[:_PUSH_SESSION_HASH_LEN] for k in cfgmod.live_session_keys(user)}
     except Exception:
-        return None
+        return None if user is None else set()
+
+
+def _push_to(user) -> dict:
+    """The arguments that aim one push at the devices of `user` (webpush.gui_het). The owner also keeps the devices
+    registered with no login; any other account gets only devices signed in as that account."""
+    user = identity.created_by(user)
+    return {"phien_hop_le": _phien_con_hieu_luc(user), "bound_only": user != identity.OWNER_ID}
+
+
+def _push_devices(user) -> list:
+    """The push subscriptions of one account, as `_push_to` would reach them."""
+    aim = _push_to(user)
+    live, bound = aim["phien_hop_le"], aim["bound_only"]
+    if live is None:
+        return [] if bound else webpush.danh_sach_sub()
+    return [x for x in webpush.danh_sach_sub() if (not x.get("phien") and not bound) or x.get("phien") in live]
 
 
 @app.post("/push/subscribe")
@@ -21590,7 +21663,7 @@ async def push_subscribe(request: Request, payload: dict = Body(None)):
     p = payload or {}
     ok, err = webpush.dang_ky(p.get("subscription") or p, str(p.get("nhan") or ""),
                               phien=_phien_bam(request.cookies.get("javis_session", "")))
-    return {"ok": ok, "error": err, "subs": webpush.so_sub()}
+    return {"ok": ok, "error": err, "subs": len(_push_devices(_account_of(request)))}
 
 
 @app.post("/push/engage")
@@ -21646,7 +21719,7 @@ async def _push_digest_tick() -> bool:
     if (settings.get("push") or {}).get("preview") == "hidden":
         title, body = "Javis", localefmt.chu("Bạn có tin mới trong Javis.", "You have a new message in Javis.")
     nid = push_policy.record_push(push_policy.DIGEST_KEY, "digest", label=title)
-    await webpush.gui_het(title, body, "/?mo_thu=digest", tag="javis-digest", phien_hop_le=_phien_con_hieu_luc(),
+    await webpush.gui_het(title, body, "/?mo_thu=digest", tag="javis-digest", **_push_to(identity.OWNER_ID),
                           nid=nid)
     return True
 
@@ -21679,13 +21752,16 @@ async def push_presence_report(payload: dict = Body(None)):
 
 
 @app.post("/push/unsubscribe")
-async def push_unsubscribe(payload: dict = Body(None)):
+async def push_unsubscribe(request: Request, payload: dict = Body(None)):
     ep = str((payload or {}).get("endpoint") or "")
-    return {"ok": webpush.huy_dang_ky(ep), "subs": webpush.so_sub()}
+    who = _account_of(request)
+    # Only a device of the account asking: an endpoint of someone else's device is answered like one that is unknown.
+    mine = any(x.get("endpoint") == ep for x in _push_devices(who))
+    return {"ok": bool(mine) and webpush.huy_dang_ky(ep), "subs": len(_push_devices(who))}
 
 
 @app.post("/push/test")
-async def push_test():
+async def push_test(request: Request):
     """Gửi thử một thông báo. Không có nút này thì người dùng bật quyền xong vẫn không biết
     nó có chạy thật hay không, mà lần "thật" đầu tiên có khi phải đợi tới sáng hôm sau."""
     ok, don, chi_tiet = await webpush.gui_het(
@@ -21693,11 +21769,11 @@ async def push_test():
                                "không mở dashboard.",
                                "Push notifications work. From now on Javis tells you as soon as there "
                                "is a result, even when the dashboard is closed."),
-        "/?mo_thu=test", tag="javis-test")
+        "/?mo_thu=test", tag="javis-test", **_push_to(_account_of(request)))
     # Trả CHI TIẾT theo từng thiết bị, không chỉ một con số. Bản đầu trả ok=true khi có BẤT KỲ
     # thiết bị nào nhận được, nên máy tính nhận còn điện thoại hỏng thì màn hình vẫn báo
     # "đã gửi" - người dùng không có đường nào lần ra. Đây đúng là lỗi chủ repo gặp 27/08.
-    return {"ok": ok > 0, "sent": ok, "cleaned": don, "subs": webpush.so_sub(),
+    return {"ok": ok > 0, "sent": ok, "cleaned": don, "subs": len(_push_devices(_account_of(request))),
             "all_ok": ok == len(chi_tiet) and ok > 0, "devices": chi_tiet}
 
 

@@ -62,7 +62,7 @@ check("mở một hội thoại thì thư của nó tự đánh dấu đã đọ
   /docThu\(\{ session_id: sid \}\)/.test(noti)
   && /window\.JavisInbox\.docPhien\(id\)/.test(app));
 check("server có đủ ba lối đánh dấu (một mẩu / cả hội thoại / tất cả)",
-  main.indexOf("inbox.doc_het()") !== -1 && main.indexOf("inbox.doc_theo_phien(") !== -1
+  main.indexOf("inbox.doc_het(who)") !== -1 && main.indexOf("inbox.doc_theo_phien(") !== -1
   && main.indexOf("inbox.danh_dau_doc(") !== -1);
 
 // ---- 4. Chấm đỏ cập nhật sống qua WebSocket ----

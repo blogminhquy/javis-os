@@ -342,7 +342,8 @@ def huy_theo_phien(phien: str) -> int:
 
 
 async def gui_het(tieu_de: str, than: str, url: str = "/", tag: str = "javis", phien_hop_le=None,
-                  quiet_if_visible: bool = False, session_id: str = "", nid: str = "") -> tuple:
+                  quiet_if_visible: bool = False, session_id: str = "", nid: str = "",
+                  bound_only: bool = False) -> tuple:
     """Đẩy MỘT thông báo tới MỌI trình duyệt đã đăng ký. Trả (số_gửi_được, số_bị_dọn, chi_tiết).
 
     Gửi cho tất cả là cố ý: bật/tắt là việc của từng thiết bị, nên đã bật ở đâu thì ở đó phải
@@ -361,8 +362,13 @@ async def gui_het(tieu_de: str, than: str, url: str = "/", tag: str = "javis", p
     subs = danh_sach_sub()
     # `phien_hop_le` (0.187.0): the set of logins still valid, or None when login is not required. A device bound to
     # a login that ended (logout elsewhere, expiry) is skipped: it may now be someone else's browser.
+    # `bound_only`: the notice is for an account that is not the owner. `phien_hop_le` then holds that account's
+    # logins, and a device registered with no login at all (before 0.187.0, or while no sign-in was required) is
+    # the owner's, so it is left out.
     if phien_hop_le is not None:
-        subs = [x for x in subs if not x.get("phien") or x.get("phien") in phien_hop_le]
+        subs = [x for x in subs if (not x.get("phien") and not bound_only) or x.get("phien") in phien_hop_le]
+    elif bound_only:
+        subs = []
     if not subs:
         return 0, 0, []
     msg = {"title": tieu_de, "body": than, "url": url, "tag": tag}
