@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.730.5] - 2026-12-14
+### Cải thiện
+- **Nối Cloudflare gọn trong một khối.** Bấm Kết nối là thấy ngay nút Đăng nhập Cloudflare, đủ cho hầu hết mọi việc. API key thành một dòng phụ bên dưới, ghi rõ chỉ cần khi deploy bằng Wrangler.
+### Sửa lỗi
+- **Nhãn "đã nối 1" không còn bị ngắt làm hai dòng** trong bảng nối.
+
 ## [0.730.4] - 2026-12-14
 ### Cải thiện
 - **Javis ghi lại khi một thư mục ngoài danh sách Brain được dùng làm Brain.** Bình thường Brain là thư mục nằm ngay trong thư mục chứa các Brain, nhưng Javis vẫn nhận cả thư mục ở chỗ khác. Giờ mỗi lần như vậy được ghi một dòng vào file `brain_outside.jsonl` trong thư mục dữ liệu của Javis (chỉ có đường dẫn, không có nội dung file). Chưa có gì bị chặn, mọi thứ chạy như cũ.
