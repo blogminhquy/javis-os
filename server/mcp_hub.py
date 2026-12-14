@@ -27,6 +27,7 @@ from urllib.parse import quote, unquote
 
 from fastapi.responses import JSONResponse, Response
 
+import brain_scope
 import chatbot_doc_tools
 import coding_files
 import default_brain
@@ -2810,6 +2811,8 @@ def resolve_vault(raw_vault):
             try:
                 p = Path(thu).expanduser().resolve()
                 if p.is_dir() and not vault_header_refused(p):
+                    # Step 1 of 2 (brain_scope.py): a folder outside the brain list is still accepted, and recorded.
+                    brain_scope.note(p, _brains_dir(), "hub:vault-header")
                     return str(p), "header", ""
             except Exception:
                 pass

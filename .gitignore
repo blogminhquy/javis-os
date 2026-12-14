@@ -57,6 +57,7 @@ server/auth_audit.jsonl*
 server/.sessions_meta.json
 server/.auth_stamp.json
 server/security_log*.jsonl
+server/brain_outside.jsonl
 server/.login_networks.json
 server/.oauth_mcp.json
 server/mcp_audit.jsonl*
