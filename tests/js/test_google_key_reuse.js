@@ -11,6 +11,7 @@ const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "../..");
 const src = fs.readFileSync(path.join(ROOT, "dashboard/console.js"), "utf8");
+const accSrc = fs.readFileSync(path.join(ROOT, "dashboard/connect-accounts.js"), "utf8");
 const vi = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard/i18n/vi.json"), "utf8"));
 const en = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard/i18n/en.json"), "utf8"));
 let fails = [];
@@ -128,9 +129,12 @@ const recon = cut("  function reconnectAccount(", "\n  }\n");
 check("from the account menu, a Google OAuth account opens the change-key form",
   recon.includes("if (ctx && con && con.auth_type === \"oauth\" && hasClientFields(con)) return openOauthReKey(el, c, con, ctx);"));
 check("the account menu passes the page context to it", src.includes("closeConnModal(); reconnectAccount(el, c, con, ctx);")
-  && src.includes("if (c) openAccountMenu(el, c, byId[c.connector_id], ctx);"));
-check("the red Reconnect chip keeps its one-tap sign-in (no context passed)",
-  src.includes("fix.onclick = () => own ? signInOwn(el, c) : reconnectAccount(el, c, byId[c.connector_id]);"));
+  && accSrc.includes("if (c) d.menu(el, c, byId[c.connector_id], d.ctx);") && src.includes("menu: openAccountMenu,"));
+// 2026-12-14: the accounts are rows drawn by connect-accounts.js, which is lent the page's actions. Reconnect on a row
+// still calls reconnectAccount with the account and its service only (tests/js/test_connect_account_rows.js runs it).
+check("Reconnect on a row keeps its one-tap sign-in (no context passed)",
+  accSrc.includes(".own ? d.signIn(el, c) : d.reconnect(el, c, byId[c.connector_id]);")
+  && src.includes("signIn: signInOwn, reconnect: reconnectAccount,"));
 check("borrowing greys out the change-key inputs too", src.includes("'[data-f=\"' + k + '\"], [data-rk=\"' + k + '\"]'"));
 const others = new Function(cut("  function otherAccounts(", "\n  }\n") + "\n  }\nreturn otherAccounts;")();
 check("otherAccounts leaves the account itself out",

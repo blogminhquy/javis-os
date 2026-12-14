@@ -5653,64 +5653,21 @@
     }
     return Icons.has(src) ? ic(src) : esc(src);
   }
-  function connChip(c) {
-    return '<button class="conn-chip' + (c.enabled ? "" : " off") + '" data-conn="' + c.id + '">'
-      + '<span class="cdot' + (c.enabled ? " on" : "") + '">●</span> ' + esc(c.label || c.name || "?")
-      + (c.is_default ? ' <span class="cstar">' + ic("star", { cls: "ic-fill" }) + '</span>' : "") + " " + permChip(c.perm) + '</button>';
-  }
+  // The view state of the account rows of the Apps page (connect-accounts.js draws them). It lives here
+  // because the list is redrawn after each health check, each search keystroke and each tick.
+  const _accView = { open: {}, picked: {}, health: {}, loaded: false, q: "" };
 
-  // ── Connection health: chip dots from /connect/health + Reconnect button. `checked_at` is Unix seconds. ──
-  function _lucNao(ts) {
-    const s = Math.max(0, Math.floor(Date.now() / 1000 - Number(ts || 0)));
-    if (s < 60) return window.t("noti.ago_now");
-    if (s < 3600) return window.t("noti.ago_min", { count: Math.floor(s / 60) });
-    if (s < 86400) return window.t("noti.ago_hour", { count: Math.floor(s / 3600) });
-    return window.t("noti.ago_day", { count: Math.floor(s / 86400) });
-  }
-
+  // ── Connection health: /connect/health feeds the account rows (dots, Reconnect). ──
   let _healthTimer = null;
-  async function refreshConnHealth(el, conns, byId) {
+  // Fetches /connect/health into the row view, then lets the page redraw its account rows: dots, the accounts to fix
+  // (sorted first, with Reconnect on the row) and each card's count line all come from the state reading in connect-accounts.js.
+  async function refreshConnHealth(el, redraw) {
     if (!document.body.contains(el)) { clearInterval(_healthTimer); _healthTimer = null; return; }
     let h = {};
     try { h = (await (await fetch("/connect/health")).json()).health || {}; } catch (e) { return; }
-    el.querySelectorAll(".conn-chip[data-conn]").forEach(chip => {
-      const dot = chip.querySelector(".cdot");
-      if (!dot) return;
-      if (chip.classList.contains("off")) { chip.title = window.t("cs.cn_h_off"); return; }
-      const rec = h[chip.dataset.conn];
-      dot.classList.remove("hok", "herr", "hunk");
-      if (!rec) { dot.classList.add("hunk"); chip.title = window.t("cs.cn_h_unchecked"); return; }
-      let when = rec.checked_at ? " · " + window.t("cs.cn_h_checked") + " " + _lucNao(rec.checked_at) : "";
-      if (rec.expiry_note) when += " · " + rec.expiry_note;   // a sign-in Javis cannot renew (#1926, oauth_expiry.py)
-      if (rec.ok) {
-        dot.classList.add("hok");
-        chip.title = window.t("cs.cn_h_ok", { so: rec.tools || 0 }) + when;
-      } else if (rec.kind === "starting") {
-        // Still in its first start (often an npx download): not an error yet, so amber, not red.
-        dot.classList.add("hunk");
-        chip.title = (rec.message || window.t("cs.cn_h_unchecked")) + when;
-      } else {
-        dot.classList.add("herr");
-        chip.title = (rec.message || window.t("app.err_cap")) + when;
-      }
-    });
-    // Connection chết vì HẾT PHIÊN ĐĂNG NHẬP → nút sửa ngay trên card, khỏi mò vào menu
-    el.querySelectorAll(".conn-fix").forEach(b => b.remove());
-    (conns || []).forEach(c => {
-      const rec = h[c.id];
-      // A link connection the owner added and that answers 401 gets Sign in, also while it is off: chat leaves it off
-      // until the first sign-in (javis_add_mcp), and an expired chat link must not strand it there.
-      const own = (c.connector_id || "custom") === "custom" && !!c.url && rec && !rec.ok && rec.kind === "auth";
-      if (!rec || !(c.enabled || own) || !((!rec.ok && rec.kind === "auth") || rec.expires_soon)) return;
-      const chip = el.querySelector('.conn-chip[data-conn="' + c.id + '"]');
-      if (!chip) return;
-      const fix = document.createElement("button");
-      fix.className = "conn-chip conn-fix";
-      fix.innerHTML = own ? ic("log-in") + " " + esc(window.t("cs.cn_sign_in")) + " " + esc(c.label || "")
-        : ic("repeat") + " " + esc(window.t("cs.cn_reconnect")) + " " + esc(c.label || "");
-      fix.onclick = () => own ? signInOwn(el, c) : reconnectAccount(el, c, byId[c.connector_id]);
-      chip.after(fix);
-    });
+    _accView.health = h;
+    _accView.loaded = true;
+    if (redraw) redraw();
   }
 
   // Sign in on a link connection the owner added (card button): browser sign-in when the server offers MCP OAuth, its
@@ -5820,23 +5777,6 @@
       window.addEventListener("focus", () => renderConnect(el), { once: true });
     };
   }
-  function connectorCard(con, conns) {
-    const chips = conns.map(connChip).join("")
-      + '<button class="conn-chip add" data-addacc="' + esc(con.id) + '">＋ ' + esc(window.t("cs.cn_add_account")) + '</button>';
-    // Catalog descriptions run up to ~320 chars: two clamped lines, the full text in (i) (0.214.0).
-    const dai = (con.description || "").length > 100;
-    return '<div class="prov-card conn-card">'
-      + '<div class="prov-head"><span class="conn-ico">' + iconInner(con) + '</span>'
-      + '<div class="prov-info"><div class="prov-name">' + esc(con.name || con.id) + (dai ? infoBtn() : "") + '</div>'
-      + '<div class="prov-status j-clamp2">' + esc(con.description || "") + '</div>'
-      + (dai ? infoBody(esc(con.description)) : "")
-      + (con.guide_url ? '<a class="cat-doc" href="' + esc(safeHref(con.guide_url))
-          + '" target="_blank" rel="noopener">' + esc(window.t("cs.cn_guide_github")) + ' ↗</a>' : "")
-      + '</div></div>'
-      + '<div class="conn-accounts">' + chips + '</div>'
-      + '</div>';
-  }
-
   // Tên danh mục trong catalog là tiếng Việt và là KHOÁ lọc (`data-cat`), nên chỉ dịch lúc vẽ
   // chip/nhãn; xem `JavisI18n.catLabel`. Không có bộ dịch (test chạy tách file) thì giữ nguyên.
   function nhanDanhMuc(x) {
@@ -6299,20 +6239,25 @@
     };
   }
 
+  // `c` is one account, or the list ticked on a card (the bulk bar): the same box, each account saved in turn.
   function openPermPicker(el, c, con) {
+    const list = Array.isArray(c) ? c : [c];
+    const who = list.length > 1 ? window.t("cs.cn_account_n", { so: list.length }) : (list[0].label || "");
     const DESC = { readonly: "cs.cn_pd_readonly", safe: "cs.cn_pd_safe", full: "cs.cn_pd_full" };
     const opts = ["readonly", "safe", "full"].map(p =>
       '<button class="conn-menu-btn" data-p="' + p + '">' + permChip(p) + ' <span class="mp-note">' + esc(window.t(DESC[p])) + '</span></button>').join("");
-    const m = connModal(mHead(esc(window.t("cs.cn_perm_head")) + " " + esc(c.label || "")) + '<div class="conn-menu">' + opts + '</div>'
+    const m = connModal(mHead(esc(window.t("cs.cn_perm_head")) + " " + esc(who)) + '<div class="conn-menu">' + opts + '</div>'
       + '<div class="mp-foot"><button class="mp-btn" data-act="close">' + esc(window.t("common.cancel")) + '</button></div>');
     m.querySelectorAll("[data-p]").forEach(b => b.onclick = async () => {
       const p = b.dataset.p;
-      if (p === "full") return openFullAck(el, c, con);
-      await postJson("/connect/update", { id: c.id, perm: p });
+      if (p === "full") return openFullAck(el, list, con);
+      for (const x of list) await postJson("/connect/update", { id: x.id, perm: p });
+      if (Array.isArray(c)) list.forEach(x => delete _accView.picked[x.id]);   // came from the bulk bar
       closeConnModal(); renderConnect(el);
     });
   }
   function openFullAck(el, c, con) {
+    const list = Array.isArray(c) ? c : [c];
     const text = (con && con.risk) ? con.risk : window.t("cs.cn_full_risk");
     const m = connModal(mHead(WARN_ICON + " " + esc(window.t("cs.cn_full_head")))
       + '<div class="conn-form"><div class="conn-risk">' + esc(text) + '</div>'
@@ -6320,17 +6265,19 @@
       + '<div class="mp-foot"><button class="mp-btn" data-act="close">' + esc(window.t("common.cancel")) + '</button><button class="mp-btn primary" id="ackGo" disabled>' + esc(window.t("cs.cn_full_btn")) + '</button></div>');
     m.querySelector("#ackChk").onchange = (e) => { m.querySelector("#ackGo").disabled = !e.target.checked; };
     m.querySelector("#ackGo").onclick = async () => {
-      await postJson("/connect/update", { id: c.id, perm: "full" });
+      for (const x of list) await postJson("/connect/update", { id: x.id, perm: "full" });
+      if (Array.isArray(c)) list.forEach(x => delete _accView.picked[x.id]);   // came from the bulk bar
       closeConnModal(); renderConnect(el);
     };
   }
-
   function openAccountMenu(el, c, con, ctx) {
     // A custom API connection (catalog `internal` http_api) shows its API map first: api-map-menu.js, loaded with
     // this page's lazy group "packs".
     const apiMap = window.JavisApiMap ? window.JavisApiMap.html(con) : "";
+    // The row's status sentence (what the health check said, and when). A phone has no tooltip to read it from.
+    const status = window.JavisConnAccounts.title(c, _accView.health[c.id], _accView.loaded);
     const m = connModal(mHead(esc(c.label || window.t("cs.cn_account_fallback")))
-      + '<div class="conn-menu">' + apiMap
+      + '<div class="conn-menu">' + (status ? '<div class="mp-note acc-menu-st">' + esc(status) + '</div>' : "") + apiMap
       + ((c.connector_id || "custom") === "custom"
           ? '<button class="conn-menu-btn" data-m="edit">' + ic("settings") + ' ' + esc(window.t("cs.mf_menu_edit")) + '</button>' : "")
       + '<button class="conn-menu-btn" data-m="test">' + ic("rotate-cw") + ' ' + esc(window.t("cs.cn_menu_test")) + '</button>'
@@ -6585,6 +6532,12 @@
 
   async function renderConnect(el) {
     el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
+    // 2026-12-14: the account rows are drawn by connect-accounts.js (lazy group "packs"). The page has waited for
+    // that group before it is drawn; a redraw from elsewhere (the window gets focus after a sign-in) waits here.
+    if (!window.JavisConnAccounts && window.JavisNapCham) await window.JavisNapCham.cho("packs");
+    const A = window.JavisConnAccounts;
+    // The file did not arrive (nap-cham.js reports a failed file as done): say so, like the other lazy pages.
+    if (!A) { el.innerHTML = placeholder("mcp", window.t("cs.mod_not_ready", { ten: "connect-accounts.js" })); return; }
     let d;
     try { d = await (await fetch("/connect/catalog")).json(); } catch (e) { el.innerHTML = placeholder("mcp", window.t("cs.cn_load_err")); return; }
     const conns = d.connections || [];
@@ -6613,8 +6566,12 @@
     }
     const groups = {};
     conns.forEach(c => { const k = c.connector_id || "custom"; (groups[k] = groups[k] || []).push(c); });
-    const connectedHtml = Object.keys(groups).map(cid =>
-      connectorCard(byId[cid] || { id: cid, name: cid, icon: "plug" }, groups[cid])).join("");
+    // Ticks of accounts that no longer exist go; the query starts empty with the search box.
+    const view = _accView;
+    Object.keys(view.picked).forEach(id => { if (!conns.some(c => c.id === id)) delete view.picked[id]; });
+    view.q = "";
+    const conOf = (cid) => byId[cid] || { id: cid, name: cid, icon: "plug" };
+    const connectedHtml = A.cards(groups, conOf, view);
     const cats = Array.from(new Set(cat.map(c => c.category || "Khác")));
     const removed = d.removed || [];
     const orphans = d.orphans || [];
@@ -6796,19 +6753,22 @@
       else alert((r && r.error) || window.t("cs.cn_reinstall_err"));
     });
     // Sức khoẻ kết nối: tô ngay khi mở trang + làm tươi mỗi 60s (tự dừng khi rời trang)
-    clearInterval(_healthTimer);
-    refreshConnHealth(el, conns, byId);
-    _healthTimer = setInterval(() => refreshConnHealth(el, conns, byId), 60000);
     const isFirst = conns.length === 0;
     const ctx = { conns: conns, byId: byId };   // cho flow biết tài khoản sẵn có (dùng lại key, đếm đã nối)
+    // The account rows (connect-accounts.js) are wired once on the list; the page lends its own actions.
+    const rows = A.wire(document.getElementById("connList"), {
+      el: el, view: view, conns: conns, groups: groups, byId: byId, conOf: conOf, ctx: ctx,
+      add: openAddFlow, menu: openAccountMenu, signIn: signInOwn, reconnect: reconnectAccount, perm: openPermPicker,
+      reload: () => renderConnect(el),
+    });
+    const drawAccounts = rows.draw;
+    // Health: painted when the page opens, refreshed every 60s (stops when the page is left).
+    clearInterval(_healthTimer);
+    refreshConnHealth(el, rows.onHealth);
+    _healthTimer = setInterval(() => refreshConnHealth(el, rows.onHealth), 60000);
     el.querySelectorAll("[data-connect]").forEach(b => b.onclick = () => openAddFlow(el, byId[b.dataset.connect], isFirst, ctx));
-    el.querySelectorAll("[data-addacc]").forEach(b => b.onclick = () => openAddFlow(el, byId[b.dataset.addacc], false, ctx));
     el.querySelectorAll("[data-groupopen]").forEach(b => b.onclick = () =>
       openGroupPicker(el, b.dataset.groupopen, cat.filter(c => c.group === b.dataset.groupopen), ctx, isFirst));
-    el.querySelectorAll("[data-conn]").forEach(b => b.onclick = () => {
-      const c = conns.find(x => x.id === b.dataset.conn);
-      if (c) openAccountMenu(el, c, byId[c.connector_id], ctx);
-    });
     const applyFilter = () => {
       const q = (document.getElementById("catQ").value || "").toLowerCase();
       const onChip = el.querySelector(".cat-chip.on");
@@ -6822,15 +6782,16 @@
     document.getElementById("catQ").oninput = applyFilter;
     // Search on the Connected tab: service name, account labels and the built-in sources that
     // are loaded. Typing opens the built-in section so a match there is not hidden in a fold.
+    // The service cards (#connList .conn-card) are redrawn for the query: a service that matches stays whole, any
+    // other shows only its matching accounts, with or without accents. Ticks do not outlive the query they were
+    // made under, and a ticked row is always drawn (accPlan), so a bulk action never reaches a row that is not
+    // on screen.
     function filterConnected() {
       const qEl = document.getElementById("connQ");
       const q = qEl ? qEl.value.trim().toLowerCase() : "";
-      let hits = 0;
-      el.querySelectorAll("#connList .conn-card").forEach(card => {
-        const okQ = !q || card.textContent.toLowerCase().includes(q);
-        card.style.display = okQ ? "" : "none";
-        if (okQ) hits++;
-      });
+      if (A.fold(q) !== A.fold(view.q)) view.picked = {};
+      view.q = q;
+      let hits = drawAccounts();
       el.querySelectorAll("#ambWrap .amb-card").forEach(card => {
         const okQ = !q || (card.textContent + " " + (card.title || "")).toLowerCase().includes(q);
         card.style.display = okQ ? "" : "none";
@@ -10786,6 +10747,8 @@
     esc, infoBtn, infoBody, WARN_ICON, OK_ICON, SAVE_ICON, UPD_WAIT_MS, UPD_LONG_MS, AC_TAB_KEY,
     toast, saveSetting, navigateTo, freshSettings, parkQuickSet, recomputeGraph, renderPage, fbrain,
     uiLangChoices, uiLangForServer, _taiLaiKhiSan, _updCause, _goiNhom, _injectExtraCss,
+    // 2026-12-14: what connect-accounts.js (the account rows of the Apps page) borrows.
+    X_ICON, PERM_META, iconInner, safeHref, connModal, mHead, closeConnModal, postJson,
     renderGen: () => _renderGen,
     setSettings: (v) => { _settings = v; },
     setGraphEnabled: (v) => { graphEnabled = v; },

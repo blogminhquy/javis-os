@@ -1,0 +1,28 @@
+---
+bump: minor
+title: Apps page lists connected accounts as tidy rows
+---
+
+## vi
+
+### Cải thiện
+
+- **Trang Ứng dụng gọn hơn khi nối nhiều tài khoản.** Mỗi dịch vụ giờ là một danh sách dòng: chấm trạng thái, tên, quyền và nút "...". Thẻ hiện 5 tài khoản đầu, bấm "Xem tất cả" để mở hết.
+- **Tài khoản cần xử lý luôn nằm trên cùng.** Tài khoản hết phiên đăng nhập có link "Kết nối lại" ngay trên dòng, không phải dò tìm.
+- **Thấy rõ quyền của từng tài khoản.** Toàn quyền màu đỏ, Ghi nháp màu cam, Chỉ đọc màu xanh.
+
+### Thêm mới
+
+- **Chọn nhiều tài khoản để làm một lần.** Từ hai tài khoản trở lên, mỗi dòng có ô tích: tích xong thì đổi quyền, tạm dừng hoặc xoá cả loạt. Trước khi xoá, Javis nói rõ những gì sẽ mất.
+
+## en
+
+### Improved
+
+- **The Apps page stays tidy with many accounts.** Each service is now a list of rows: status dot, name, permission and a "..." button. A card shows the first 5 accounts, and "Show all" opens the rest.
+- **Accounts that need attention sit at the top.** An account whose sign-in expired has a "Reconnect" link right on its row.
+- **Each account shows its permission clearly.** Full access is red, Draft writes is amber, Read only is blue.
+
+### Added
+
+- **Select several accounts and act once.** From two accounts up, every row has a tick box: tick some, then change permission, pause or delete them together. Before a delete, Javis says what will be lost.

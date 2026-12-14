@@ -78,6 +78,17 @@ check("deleting Analytics lists 'last copy of this Google key'", "last_key" in k
 check("the line sits right under the connection itself", kinds(ga)[:2] == ["connection", "last_key"])
 check("deleting Calendar does not", "last_key" not in kinds(cal))
 item = next(i for i in purge.plan_connection(ga)["items"] if i["kind"] == "last_key")
+# Several accounts ticked and deleted together (2026-12-14): holders that leave in the same action do not count.
+check("Calendar and Ads deleted together: each is told key A goes with them",
+      mcp_store.holds_last_key(cal, leaving=[ads]) is True and mcp_store.holds_last_key(ads, leaving=[cal]) is True)
+check("an unrelated account leaving changes nothing", mcp_store.holds_last_key(cal, leaving=[ga, keep]) is False)
+check("the plan of a joint delete lists the last-copy line", "last_key" in
+      [i["kind"] for i in (purge.plan_connection(cal, [ads]).get("items") or [])])
+_joint = asyncio.run(main.connect_purge_plan(id=cal, together=ads + ", " + keep))
+check("/connect/purge-plan takes the other ids of the same delete",
+      "last_key" in [i["kind"] for i in (_joint.get("items") or [])] and "GOCSPX" not in str(_joint))
+check("and without them it answers as before",
+      "last_key" not in [i["kind"] for i in (asyncio.run(main.connect_purge_plan(id=cal, together="")).get("items") or [])])
 check("the line says why and what to do", bool(item.get("note")) and "GOCSPX" not in str(item))
 check("no key value leaks into the plan", "GOCSPX-B" not in str(purge.plan_connection(ga)))
 
