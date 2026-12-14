@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.731.0] - 2026-12-14
+### Added
+- **System → Resources** shows CPU, memory, disk, network activity and processes on the Javis host with up to 30 days of history. Owners can set alert thresholds and preview and remove graph or dashboard caches older than seven days.
+
 ## [0.730.5] - 2026-12-14
 ### Improved
 - **Cloudflare connects from one block.** Press Connect and the Sign in with Cloudflare button is right there, enough for almost everything. The API key is now one line below it, saying it is only needed to deploy with Wrangler.

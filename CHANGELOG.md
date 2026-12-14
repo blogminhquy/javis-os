@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.0] - 2026-12-14
+### Thêm mới
+- **Hệ thống → Tài nguyên máy** hiển thị tải máy chạy Javis, tiến trình và biểu đồ trong tối đa 30 ngày. Chủ máy có thể đặt ngưỡng cảnh báo và chọn dọn cache đồ thị hoặc giao diện cũ hơn 7 ngày sau khi xem dung lượng.
+
 ## [0.730.5] - 2026-12-14
 ### Cải thiện
 - **Nối Cloudflare gọn trong một khối.** Bấm Kết nối là thấy ngay nút Đăng nhập Cloudflare, đủ cho hầu hết mọi việc. API key thành một dòng phụ bên dưới, ghi rõ chỉ cần khi deploy bằng Wrangler.
