@@ -6,6 +6,20 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.2] - 2026-12-14
+### Cải thiện
+- **Phần lõi mà plugin dựa vào giờ có một con số riêng.** Plugin ghi được trong `plugin.yaml` là nó cần số nào (`requires_api`). Plugin viết cho bản Javis mới hơn sẽ không được nạp, và thẻ của nó nói rõ là cần cập nhật Javis, thay vì nạp lên rồi lỗi giữa chừng.
+- **Sửa lõi không còn lặng lẽ làm hỏng gói đã cài.** Javis có bộ kiểm tra tự báo khi một thứ plugin đang dùng bị bỏ hoặc đổi tên.
+
+## [0.731.1] - 2026-12-14
+### Bảo mật
+- **Mỗi đường API giờ khai rõ ai được dùng.** Javis có một bảng ghi từng đường là chỉ dành cho chủ, cho thành viên, hay công khai. Đường nào chưa khai thì mặc định chỉ chủ dùng được.
+- **Một chỗ duy nhất trả lời câu hỏi "người này có được làm việc này không".** Chủ thì luôn được. Người chưa đăng nhập chỉ vào được đường công khai. Hôm nay Javis vẫn chỉ có một tài khoản là bạn nên bạn không thấy gì khác, đây là nền để sau này thêm người dùng mà không ai vượt quyền.
+
+## [0.731.0] - 2026-12-14
+### Thêm mới
+- **Hệ thống → Tài nguyên máy** hiển thị tải máy chạy Javis, tiến trình và biểu đồ trong tối đa 30 ngày. Chủ máy có thể đặt ngưỡng cảnh báo và chọn dọn cache đồ thị hoặc giao diện cũ hơn 7 ngày sau khi xem dung lượng.
+
 ## [0.730.5] - 2026-12-14
 ### Cải thiện
 - **Nối Cloudflare gọn trong một khối.** Bấm Kết nối là thấy ngay nút Đăng nhập Cloudflare, đủ cho hầu hết mọi việc. API key thành một dòng phụ bên dưới, ghi rõ chỉ cần khi deploy bằng Wrangler.

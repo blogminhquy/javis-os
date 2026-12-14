@@ -195,6 +195,8 @@ hooks: []                 # ví dụ: [post_tool_call]
 
 Hai trường `tools` và `hooks` ở đây chỉ để **hiển thị chip trên thẻ**. Cái thực sự tạo ra tool là mã trong `plugin.py`, nên hãy giữ hai danh sách này khớp với mã cho khỏi rối.
 
+Nếu plugin dùng một thứ chỉ bản Javis mới hơn mới có, thêm dòng `requires_api: <số>`. Javis chỉ nạp plugin khi nó có đủ số đó; không đủ thì thẻ plugin báo cần cập nhật Javis. Số hiện tại nằm ở `ctx.api_version` (đang là 1). Không ghi dòng này thì plugin chạy với mọi bản.
+
 ### Bước 3: Viết plugin.py
 
 ```python

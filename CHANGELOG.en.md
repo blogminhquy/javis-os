@@ -8,6 +8,20 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.731.2] - 2026-12-14
+### Improved
+- **The part of Javis that plugins rely on now has its own number.** A plugin can state in `plugin.yaml` which number it needs (`requires_api`). A plugin written for a newer Javis is not loaded, and its card says Javis needs an update, instead of loading and failing halfway.
+- **A change to Javis can no longer quietly break an installed pack.** A check now reports when something a plugin uses is removed or renamed.
+
+## [0.731.1] - 2026-12-14
+### Security
+- **Every route now declares who may use it.** Javis keeps a table that marks each route as owner only, for members, or public. A route that is not declared is owner only by default.
+- **One place answers "may this account do this".** The owner always may. A caller who is not signed in reaches only public routes. Javis still has one account today, yours, so nothing looks different; this is the base for adding more users later without anyone getting past their permissions.
+
+## [0.731.0] - 2026-12-14
+### Added
+- **System → Resources** shows CPU, memory, disk, network activity and processes on the Javis host with up to 30 days of history. Owners can set alert thresholds and preview and remove graph or dashboard caches older than seven days.
+
 ## [0.730.5] - 2026-12-14
 ### Improved
 - **Cloudflare connects from one block.** Press Connect and the Sign in with Cloudflare button is right there, enough for almost everything. The API key is now one line below it, saying it is only needed to deploy with Wrangler.

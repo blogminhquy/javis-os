@@ -193,6 +193,8 @@ hooks: []                 # for example: [post_tool_call]
 
 The `tools` and `hooks` fields here only exist **to display the chips on the card**. What actually creates the tool is the code in `plugin.py`, so keep these two lists matching the code to avoid confusion.
 
+If the plugin uses something only a newer Javis has, add a line `requires_api: <number>`. Javis loads the plugin only when it offers that number; otherwise the plugin card says Javis needs an update. The current number is in `ctx.api_version` (1 today). Leave the line out and the plugin runs on every version.
+
 ### Step 3: Write plugin.py
 
 ```python
