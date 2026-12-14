@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.730.0] - 2026-12-14
+### Thêm mới
+- **Tìm Fanpage trong hộp Fanpage đã kết nối.** Có từ 5 trang trở lên thì hộp có ô tìm kiếm ở trên cùng, gõ tên trang (không dấu cũng được), Page ID, tên Instagram hoặc tên bot là lọc ra ngay.
+### Cải thiện
+- **Nút trên mỗi Fanpage thành biểu tượng.** Kiểm tra, Sửa tự động, Đổi token và Gỡ kết nối giờ là bốn nút biểu tượng gọn trên một hàng; rê chuột (hoặc trình đọc màn hình) vẫn đọc được tên từng nút.
+### Sửa lỗi
+- **Các hộp ở trang Ứng dụng không còn tràn ra ngoài màn hình điện thoại.** Trước đây hộp rộng hơn màn hình nên bị cắt mất mép trái và phải.
+
 ## [0.729.3] - 2026-12-14
 ### Cải thiện
 - **Thống kê việc mở nhanh hơn khoảng 4 lần ở khoảng 7 ngày.** Thử với 200.000 việc: từ khoảng 0,5 giây còn khoảng 0,1 giây. Khoảng 30 ngày nhanh hơn khoảng 1,5 lần; khoảng 90 ngày trở lên gần như chưa đổi.
