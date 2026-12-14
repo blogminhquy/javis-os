@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.730.4] - 2026-12-14
+### Improved
+- **Javis records when a folder outside the brain list is used as a brain.** A brain normally sits directly inside the brains folder, but Javis also accepts a folder kept elsewhere. Each such use now writes one line to `brain_outside.jsonl` in Javis's data folder (paths only, never file contents). Nothing is blocked yet and everything runs as before.
+
 ## [0.730.3] - 2026-12-14
 ### Fixed
 - **Internal: the test of who a bot may answer no longer fails at random on a busy machine.** It waited a fixed time and then checked, so on a slow machine the bot's reply arrived late and failed the next step too. It now waits until the bot has finished each message. The bot in the app is unchanged.
