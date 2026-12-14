@@ -103,6 +103,26 @@ def granted_plugin_tools(allowed) -> set:
 
 
 _lock = threading.Lock()
+_holding = threading.local()     # set on the thread that holds _lock (see ensure_shared_loaded)
+
+
+class _locked:
+    """`with _locked():` takes `_lock` and marks this thread as holding it. A plugin's `register` or `on_unload`
+    runs under the lock and may ask access.py a question; the mark tells the loader not to take the lock again on
+    the same thread, which would wait forever."""
+
+    def __enter__(self):
+        _lock.acquire()
+        self._was = getattr(_holding, "on", False)
+        _holding.on = True
+        return self
+
+    def __exit__(self, *exc):
+        _holding.on = self._was
+        _lock.release()
+        return False
+
+
 _PROVIDER_PLUGINS: set = set()   # slugs that installed a permission provider through their ctx (see _settle_provider)
 # cache theo vault_root: {sig, plugins:[LoadedPlugin], hooks:{event:[cb]}, errors:{slug:msg}}
 _cache: Dict[str, dict] = {}
@@ -778,7 +798,7 @@ def _load_all(vault_root: Optional[str], scope_vault: bool = True) -> dict:
     tách hai nghĩa của tham số vault_root cũ (xem plugin_tools)."""
     k = _key(vault_root, scope_vault)
     sig = _signature(vault_root, scope_vault)
-    with _lock:
+    with _locked():
         ent = _cache.get(k)
         if ent and ent.get("sig") == sig:
             return ent
@@ -787,8 +807,11 @@ def _load_all(vault_root: Optional[str], scope_vault: bool = True) -> dict:
         errors: Dict[str, str] = {}
         env_ok = _env_user_enabled()
         dirs_vault_root = vault_root if scope_vault else None
+        shadowed = set()     # slugs whose folder here is a user or brain plugin, over any bundled or pack one
         for source, pdir in _iter_plugin_dirs(dirs_vault_root):
             slug = pdir.name
+            if source in ("user", "vault"):
+                shadowed.add(slug)
             manifest, merr = _read_manifest(pdir)
             if merr:
                 errors[slug] = merr
@@ -837,22 +860,25 @@ def _load_all(vault_root: Optional[str], scope_vault: bool = True) -> dict:
                 print(f"[plugins] nạp '{slug}' lỗi: {e}", file=sys.stderr)
         ent = {"sig": sig, "plugins": plugins, "hooks": hooks, "errors": errors}
         _cache[k] = ent
-        _settle_provider(plugins)
+        if dirs_vault_root is None:
+            _settle_provider(plugins, shadowed)
         return ent
 
 
-def _settle_provider(plugins: List["LoadedPlugin"]) -> None:
+def _settle_provider(plugins: List["LoadedPlugin"], shadowed: set) -> None:
     """Empty the permission provider slot when the plugin holding it was not loaded this time.
 
-    Only a bundled or pack plugin may hold the slot, and those are loaded for every brain alike, so one fresh load
-    without the holder means it was turned off, removed, refused (a changed digest, a too-new `requires_api`) or its
-    `register` failed. Its `on_unload` never ran on those paths, and a provider left behind would keep answering
-    for a pack the owner switched off. A provider installed straight through `access.set_provider`, not by a
-    plugin, is left alone. Called under `_lock`, right after a fresh load."""
+    Run after a fresh load of the plugins every brain shares (bundled, packs, global user plugins), never after a
+    brain's own load: a folder inside one brain may hide a plugin there and must not decide for the whole install.
+    Not loaded there means the plugin was turned off, removed, refused (a changed digest, a too-new
+    `requires_api`) or its `register` failed. Its `on_unload` never ran on those paths, and a provider left behind
+    would keep answering for a pack the owner switched off. A slug hidden by a global user plugin folder is left as
+    it is, so a written folder cannot empty the slot; so is a provider installed straight through
+    `access.set_provider`, not by a plugin. Called under `_lock`, right after the load."""
     try:
         import access
         holder = access.provider_name()
-        if holder in _PROVIDER_PLUGINS and not any(lp.slug == holder for lp in plugins):
+        if holder in _PROVIDER_PLUGINS and holder not in shadowed and not any(lp.slug == holder for lp in plugins):
             access.clear_provider(holder)
             print(f"[plugins] '{holder}' is no longer loaded; its permission provider was removed", file=sys.stderr)
     except Exception as e:  # noqa: BLE001
@@ -862,7 +888,12 @@ def _settle_provider(plugins: List["LoadedPlugin"]) -> None:
 def ensure_shared_loaded() -> None:
     """Load the plugins every brain shares, if they are not loaded yet or changed since. access.py asks for this
     before it reads an empty provider slot as "no provider": plugins load lazily (first hub discovery, first /ext
-    request, first chat turn), and until then the slot is empty even with a provider installed."""
+    request, first chat turn), and until then the slot is empty even with a provider installed.
+
+    On a thread that already holds the plugin lock (a plugin's `register` or `on_unload` asking a question) it does
+    nothing: the slot is read as it is."""
+    if getattr(_holding, "on", False):
+        return
     _load_all(None, scope_vault=False)
 
 
@@ -1003,7 +1034,7 @@ def invalidate() -> None:
     nhưng mtime trên vài hệ tệp chỉ chính xác tới giây, mà bật rồi tắt liền nhau trong cùng
     một giây lại đúng là thao tác user hay làm nhất trên trang Plugin.
     """
-    with _lock:
+    with _locked():
         _cache.clear()
     _SIGS.drop()
     _STATE_CACHE["sig"] = None
@@ -1223,7 +1254,7 @@ def unload(slug: str) -> dict:
     ra = {"ok": True, "callbacks": 0, "modules": 0}
     if not slug:
         return ra
-    with _lock:
+    with _locked():
         for k, ent in list(_cache.items()):
             for lp in list(ent.get("plugins") or []):
                 if lp.ctx.slug != slug:

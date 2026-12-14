@@ -199,7 +199,34 @@ plugins_host.invalidate()
 check("a correct sign-in right after a start is not answered 'paused'",
       access.account_open("lan") and access.provider_name() == "team-real")
 accounts.usable = _usable
-plugins_host.set_enabled("team-real", False)        # like a pack toggle: no unload runs
+# A folder of the same name inside one brain, or in the global user folder, that does not load must not empty the
+# slot for the whole install (a plugin made from chat starts turned off).
+_brain = _STATE / "brain-a"
+_vdir = plugins_host.vault_plugins_dir(str(_brain))
+(_vdir / "team-real").mkdir(parents=True, exist_ok=True)
+(_vdir / "team-real" / "plugin.yaml").write_text("name: team-real\nslug: team-real\nenabled: false\n", encoding="utf-8")
+(_vdir / "team-real" / "plugin.py").write_text("def register(ctx):\n    pass\n", encoding="utf-8")
+plugins_host.invalidate()
+plugins_host._load_all(str(_brain))
+check("a turned-off folder of the same name in one brain leaves the slot alone",
+      access.provider_name() == "team-real" and access.allowed(LAN, access.MEMBER))
+import shutil  # noqa: E402
+shutil.rmtree(_vdir / "team-real")
+_gdir = plugins_host.GLOBAL_DIR / "team-real"
+_gdir.mkdir(parents=True, exist_ok=True)
+(_gdir / "plugin.yaml").write_text("name: team-real\nslug: team-real\nenabled: false\n", encoding="utf-8")
+(_gdir / "plugin.py").write_text("def register(ctx):\n    pass\n", encoding="utf-8")
+plugins_host.invalidate()
+check("so does one in the global user folder",
+      access.allowed(LAN, access.MEMBER) and access.provider_name() == "team-real")
+shutil.rmtree(_gdir)
+plugins_host.invalidate()
+_st_path = plugins_host._STATE_PATH
+_st = json.loads(_st_path.read_text(encoding="utf-8")) if _st_path.exists() else {}
+_st["disabled"] = sorted(set(_st.get("disabled") or []) | {"team-real"})
+_st["enabled"] = [x for x in (_st.get("enabled") or []) if x != "team-real"]
+_st_path.write_text(json.dumps(_st), encoding="utf-8")
+plugins_host.invalidate()                            # turned off behind the plugin's back: no unload runs
 check("a plugin turned off without its unload loses the slot at the next question",
       not access.allowed(LAN, access.MEMBER) and access.provider_name() == "")
 plugins_host.set_enabled("team-real", True)
@@ -224,6 +251,22 @@ make_plugin("team-real", "import access\n"
 plugins_host.invalidate()
 check("a question asked from inside a plugin's register does not load again (no deadlock)",
       access.allowed(LAN, access.MEMBER) and access.provider_name() == "team-real")
+import threading  # noqa: E402
+for _start, _how in ((lambda: plugins_host.plugin_tools("full", str(_brain)), "a brain's tool list"),
+                     (lambda: plugins_host.unload("team-real"), "an unload")):
+    if _how == "an unload":
+        make_plugin("team-real", "import access\n"
+                    "def register(ctx):\n"
+                    "    ctx.register_permission_provider(lambda q: True)\n"
+                    "    ctx.on_unload(lambda: access.allowed(access.identity.user('lan', 'session'), 'member'))\n")
+        plugins_host.invalidate()
+        plugins_host._load_all(str(_brain))
+    else:
+        plugins_host.invalidate()
+    _t = threading.Thread(target=_start, daemon=True)
+    _t.start()
+    _t.join(30)
+    check(f"a question asked under the plugin lock, from {_how}, does not wait forever", not _t.is_alive())
 access.clear_provider()
 
 if _fails:
