@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.724.3] - 2026-12-14
+### Cải thiện
+- **Cột Lịch sử mở nhanh dù kho chat lớn cỡ nào.** Trước đây mỗi lần mở, máy phải rà toàn bộ cuộc trò chuyện (kể cả chat của khách với bot) nên càng dùng lâu càng chậm. Giờ máy chỉ đọc đúng số dòng đang hiện: kho 100.000 cuộc chat, cột Lịch sử của một cộng sự từ khoảng 255 ms còn dưới 10 ms.
+- **Chuyển qua lại giữa các cộng sự không còn chữ "Đang tải".** Danh sách đã xem được giữ lại và hiện ngay, rồi tự làm mới ở phía sau.
+- **Trang Cộng sự mở nhanh hơn.** Danh sách cộng sự, chấm chưa đọc và số việc của từng cộng sự trước đây đều rà cả kho chat mỗi lần mở trang. Với kho 100.000 cuộc chat, mỗi lượt từ 100-330 ms còn khoảng 6-13 ms.
+- **Hòm thư bot (trang Chatbot) mở nhanh dù có bao nhiêu khách.** Trước đây mỗi lần mở, máy đếm lại toàn bộ hội thoại ba lượt và xếp lại tất cả chỉ để hiện 40 dòng. Giờ các con số được giữ sẵn và danh sách đọc theo đúng thứ tự: kho 100.000 hội thoại khách, lần mở đầu từ khoảng 420 ms còn khoảng 90 ms, kéo xuống trang kế khoảng 13 ms, danh sách tài khoản bot từ 80 ms còn 8 ms.
+- **Chấm chưa đọc và số đếm ở thanh bên cũng nhanh theo.** Số chat chưa đọc, số chat trong từng dự án và mục Lưu trữ không còn phụ thuộc tổng số chat.
+- **Lần khởi động đầu sau khi cập nhật có thể lâu hơn vài giây** với kho rất lớn, vì máy dựng chỉ mục một lần. Các lần sau như bình thường.
+
 ## [0.724.2] - 2026-12-14
 ### Sửa lỗi
 - **Trang Tệp tin trên điện thoại hiện lại tên file.** Trước đây bốn nút ở mỗi hàng (Xem, Đổi tên, Tải, Xoá) chiếm hết chiều ngang nên tên file không còn chỗ, chỉ thấy dung lượng và nút. Giờ mỗi hàng là tên file (dài thì xuống tối đa hai dòng), dung lượng ghi nhỏ bên dưới, và một nút **⋯** ở cuối hàng để mở menu các thao tác.
