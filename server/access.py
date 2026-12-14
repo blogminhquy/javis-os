@@ -1,0 +1,204 @@
+"""One place that answers "may this account do this".
+
+Javis has one account, the owner, who may do everything. This module is where a second kind of account gets its
+answer, so no route, socket or tool has to carry its own idea of who is allowed.
+
+Three parts:
+
+1. Every route has a class, declared in `route_access.json` next to this file: "owner", "admin", "member",
+   "plugin" or "public". A route that is not declared is "owner": forgetting to declare can lock someone out, it can
+   never let someone in. `tests/python/test_route_access.py` goes red for a route with no declaration.
+2. `allowed(principal, need, ...)` is the single question. The owner is always allowed. Nobody is allowed only what
+   is public. Anyone else is allowed only what a permission provider says yes to.
+3. The provider is a slot, empty in Javis itself. A plugin fills it with `set_provider`. With no provider, or one
+   that raises or answers anything but True, the answer is no. Javis knows only "owner or not"; roles and grants are
+   the provider's own data.
+
+The classes:
+- owner   only the owner.
+- admin   the owner, and accounts the provider lets manage the install.
+- member  the owner, and accounts the provider lets use this route.
+- plugin  a plugin's own HTTP route under /ext. The plugin decides whether it is public; for a signed-in account
+          that is not the owner the provider is asked about that exact path, never covered by a blanket grant.
+- public  no sign-in needed. Must agree with the paths the auth guard lets through.
+"""
+import json
+import sys
+import threading
+from pathlib import Path
+from typing import Callable, Optional
+
+import identity
+
+# The shape of the question handed to a provider. Raised when a key is removed or changes meaning.
+QUESTION_VERSION = 1
+
+OWNER, ADMIN, MEMBER, PLUGIN, PUBLIC = "owner", "admin", "member", "plugin", "public"
+CLASSES = (OWNER, ADMIN, MEMBER, PLUGIN, PUBLIC)
+
+TABLE_PATH = Path(__file__).with_name("route_access.json")
+SOCKET, MOUNT = "WS", "MOUNT"            # the "method" of a WebSocket route and of a mounted app in a table key
+_SKIP_METHODS = ("HEAD", "OPTIONS")      # follow GET, and CORS preflight: never declared on their own
+
+_lock = threading.Lock()
+_table: Optional[dict] = None
+_provider: Optional[Callable[[dict], bool]] = None
+_provider_name = ""
+
+
+def route_key(method, template) -> str:
+    return f"{str(method or '').upper()} {template}"
+
+
+def load_table(path=None) -> dict:
+    """{route key: class} as declared. A file that is missing or unreadable gives {}, so every route is "owner"."""
+    try:
+        data = json.loads(Path(path or TABLE_PATH).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"[access] cannot read {Path(path or TABLE_PATH).name}: {e}", file=sys.stderr)
+        return {}
+    return {str(k): str(v) for k, v in data.items() if str(v) in CLASSES} if isinstance(data, dict) else {}
+
+
+def table() -> dict:
+    global _table
+    if _table is None:
+        with _lock:
+            if _table is None:
+                _table = load_table()
+    return _table
+
+
+def forget_table() -> None:
+    global _table
+    with _lock:
+        _table = None
+
+
+def route_class(method, template) -> str:
+    """The declared class of a route, "owner" when it has none."""
+    m = str(method or "").upper()
+    if m == "HEAD":
+        m = "GET"
+    return table().get(route_key(m, template), OWNER)
+
+
+# ---- the provider slot ----
+
+def set_provider(fn: Callable[[dict], bool], name: str = "") -> None:
+    """Install the permission provider. One at a time: a second call replaces the first."""
+    global _provider, _provider_name
+    if not callable(fn):
+        raise TypeError("a permission provider must be callable")
+    _provider, _provider_name = fn, str(name or getattr(fn, "__module__", "") or "provider")
+
+
+def clear_provider() -> None:
+    global _provider, _provider_name
+    _provider, _provider_name = None, ""
+
+
+def provider_name() -> str:
+    return _provider_name
+
+
+def allowed(principal, need: str, /, **about) -> bool:
+    """May `principal` do something of class `need`. `about` describes it for the provider: kind ("route",
+    "socket"...), method, path, template, brain.
+
+    Never raises. Anything unexpected is a no."""
+    try:
+        if need == PUBLIC:
+            return True
+        if not isinstance(principal, identity.Principal) or not principal.known:
+            return False
+        if principal.is_owner:
+            return True
+        if need not in (ADMIN, MEMBER, PLUGIN):       # "owner", or a class this version does not know
+            return False
+        ask = _provider
+        if ask is None:
+            return False
+        question = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": need}
+        question.update({k: v for k, v in about.items() if k not in question})
+        return ask(question) is True
+    except Exception as e:  # noqa: BLE001 - a broken provider must not open anything
+        print(f"[access] {_provider_name or 'provider'} failed, answering no: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+
+
+# ---- which route a path belongs to ----
+# The auth guard runs before the router has picked a route, so for an account that is not the owner the template is
+# found here, the way the router finds it: in registration order, first match wins. Built once per route list.
+
+_index_for: Optional[int] = None
+_index: list = []
+
+
+def _walk(routes, out, seen):
+    for r in routes:
+        kind = type(r).__name__
+        path = getattr(r, "path", None)
+        if path is not None:
+            if "WebSocket" in kind:
+                out.append((SOCKET, None, getattr(r, "path_regex", None), path))
+            elif kind == "Mount":
+                out.append((MOUNT, None, None, path))
+            else:
+                methods = frozenset(getattr(r, "methods", None) or ())
+                out.append(("HTTP", methods, getattr(r, "path_regex", None), path))
+        inner = getattr(r, "routes", None) or getattr(getattr(r, "original_router", None), "routes", None)
+        if inner and id(r) not in seen:
+            seen.add(id(r))
+            _walk(inner, out, seen)
+
+
+def routes_of(app) -> list:
+    """Every route of the app as (kind, methods, regex, template), nested routers included, in router order."""
+    out: list = []
+    _walk(app.routes, out, set())
+    return out
+
+
+def declared_keys(app) -> list:
+    """The table keys this app needs: one per route and method, per socket and per mount."""
+    keys = []
+    for kind, methods, _regex, template in routes_of(app):
+        if kind == "HTTP":
+            keys += [route_key(m, template) for m in sorted(methods) if m not in _SKIP_METHODS]
+        else:
+            keys.append(route_key(kind, template))
+    return list(dict.fromkeys(keys))
+
+
+def match(app, method, path):
+    """(table method, template) of the route that serves `path`, or None when no route does."""
+    global _index_for, _index
+    stamp = len(app.routes)
+    if _index_for != stamp or not _index:
+        with _lock:
+            _index, _index_for = routes_of(app), stamp
+    want = str(method or "").upper()
+    if want == "HEAD":
+        want = "GET"
+    for kind, methods, regex, template in _index:
+        if kind == MOUNT:
+            if want != SOCKET and (path == template or str(path).startswith(template.rstrip("/") + "/")):
+                return MOUNT, template
+        elif kind == SOCKET:
+            if want == SOCKET and regex is not None and regex.match(path):
+                return SOCKET, template
+        elif want != SOCKET and want in methods and regex is not None and regex.match(path):
+            return want, template
+    return None
+
+
+def request_class(app, method, path) -> str:
+    """The class of the route that would serve this request. A path no route serves is "owner"."""
+    hit = match(app, method, path)
+    return route_class(hit[0], hit[1]) if hit else OWNER
+
+
+def public_templates() -> set:
+    """Templates declared public for at least one method. For the check against the auth guard's own list."""
+    return {k.split(" ", 1)[1] for k, v in table().items() if v == PUBLIC and " " in k}

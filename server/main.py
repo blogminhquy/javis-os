@@ -183,6 +183,7 @@ import context_runtime   # Phase 0-8: trace + Registry/Resolver/Compiler + canar
 import turn_context      # who is talking in this turn, for tool hooks (`turn` in pre/post_tool_call)
 import identity          # which account a request or a dashboard turn belongs to
 import brain_scope       # records a folder outside the brain list being used as a brain
+import access            # the one question "may this account do this", and the class of every route
 import capability_registry   # Phase 2: registry dẫn xuất, không phải nguồn sự thật
 import capability_resolver   # Phase 3: resolver deterministic chỉ chạy shadow
 import context_compiler      # Phase 4: capsule + quota preflight + quality gate shadow
@@ -504,7 +505,14 @@ async def _auth_guard(request: Request, call_next):
                 return JSONResponse({"error": "unauthorized", "auth_required": True,
                                      "setup_required": not cfgmod.auth_enabled()},
                                     status_code=401)
-        elif not public:
+        # An account that is not the owner gets only what the class of this route allows (access.py). The owner
+        # never reaches this, and a path the guard lets through without sign-in is not asked about either.
+        _who = identity.of(request)
+        if not public and _who.known and not _who.is_owner:
+            _need = access.request_class(app, request.method, path)
+            if not access.allowed(_who, _need, kind="route", method=request.method.upper(), path=path):
+                return JSONResponse({"error": "forbidden", "blocked": "access", "need": _need}, status_code=403)
+        if not public and _session_user:
             try:
                 # "last active" in the device list of Account > Security
                 cfgmod.touch_session(request.cookies.get("javis_session", ""), security_log.client_ip(request))
@@ -656,7 +664,8 @@ app.add_middleware(_NenTinh, minimum_size=1024)
 # The http middlewares below never see websocket scopes, and the WS routes only check a session when a
 # password is set, so without this a web page could open /ws/terminal on a default local install.
 app.add_middleware(web_security.WebSocketGuard, gate_active=lambda: cfgmod.gate_active(),
-                   network_request=lambda connection: _network_request(connection))
+                   network_request=lambda connection: _network_request(connection),
+                   permit=lambda connection: _socket_permitted(connection))
 
 
 @app.middleware("http")
@@ -23338,6 +23347,18 @@ def _socket_principal(ws) -> "identity.Principal":
     if who:
         return identity.user(who, "session")
     return identity.NOBODY if cfgmod.gate_active() else identity.owner("local")
+
+
+def _socket_permitted(connection) -> bool:
+    """May this WebSocket handshake go on to its route. Every socket route checks only that a session is valid, so
+    an account that is not the owner is stopped here, by the class of the socket's route (access.py). The owner goes
+    through, and so does a connection with no account: each route's own sign-in check still decides that one."""
+    who = _socket_principal(connection)
+    if who.is_owner or not who.known:
+        return True
+    path = connection.scope.get("path") or ""
+    return access.allowed(who, access.request_class(app, access.SOCKET, path), kind="socket", method=access.SOCKET,
+                          path=path)
 
 
 def _chat_principal() -> "identity.Principal":

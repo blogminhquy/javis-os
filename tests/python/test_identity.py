@@ -123,8 +123,9 @@ check("a bearer token is the owner through a token",
 check("a wrong bearer token -> 401",
       cl.get("/_test/whoami", headers={"Authorization": "Bearer jvs_wrong"}).status_code == 401)
 cl.cookies.set("javis_session", c.new_session("", "", user="lan"))
+cl.get("/auth/status")      # a public path: an account that is not the owner is refused the rest (test_route_access)
 check("a session of another account is that account, not the owner",
-      cl.get("/_test/whoami").json() == {"user_id": "lan", "via": "session", "acting_as": ""})
+      seen.get("/auth/status") == identity.user("lan", "session"), str(seen.get("/auth/status")))
 cl.cookies.clear()
 
 cl.get("/auth/status")
