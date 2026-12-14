@@ -122,7 +122,7 @@ check("a subscription keeps a hash of its login, never the token",
 check("an ended login receives nothing (filtered before any network call)",
       run(webpush.gui_het("t", "b", phien_hop_le=set())) == (0, 0, []))
 check("no login required (local use): nothing filtered", main._phien_con_hieu_luc() is None)
-main.cfgmod.SESSIONS["tok-2"] = 9e12
+main.cfgmod.SESSIONS[main.cfgmod._session_key("tok-2")] = 9e12
 client.cookies.set("javis_session", "tok-2")
 client.post("/auth/logout")
 client.cookies.clear()

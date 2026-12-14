@@ -1663,21 +1663,49 @@ def totp_dung_ma_khoi_phuc(ma):
     return False
 
 
-# ---- Session (lưu ra file → restart KHÔNG bị đăng xuất) ----
-# Lưu {token: created_ts} để session CÓ HẠN (chống token bất tử nếu lỡ rò).
+# ---- Sign-in sessions (kept on disk, so a restart does not sign anyone out) ----
+# The store maps a session KEY to the time the session was last renewed, so a session expires (a leaked token is not
+# valid forever). The key is the SHA-256 of the token in the cookie (2026-12-14). Before that the file held the tokens
+# themselves, so anything able to read `.sessions.json` (an engine with file access, a backup, a copied state folder)
+# could put one in a cookie and be signed in as the owner. Now the file only proves that a token is valid once
+# someone presents it; it cannot be turned back into one. A file written by an older version is converted on load.
+# Downgrading to a version from before this change signs every device out once: it looks for the raw token.
 import time as _time
 _SESS_PATH = STATE_DIR / ".sessions.json"
-_SESSION_TTL = 30 * 86400   # 30 ngày
+_SESSION_TTL = 30 * 86400   # 30 days
+_SESSION_KEY_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _session_key(token) -> str:
+    """What the store keeps for a sign-in token: its SHA-256, never the token. "" for an empty token."""
+    return hashlib.sha256(str(token).encode("utf-8")).hexdigest() if token else ""
+
+
+def _as_session_key(stored) -> str:
+    """A key read from disk. One written before 2026-12-14 is a raw token and is hashed here."""
+    stored = str(stored or "")
+    return stored if _SESSION_KEY_RE.match(stored) else _session_key(stored)
+
+
+_SESSIONS_CONVERTED = [False]   # the files held raw tokens when loaded: rewrite them once both stores are in memory
 
 
 def _load_sessions():
     try:
         if _SESS_PATH.exists():
             data = json.loads(_SESS_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, list):   # the oldest format, a bare list of tokens: treat each as just created
+                data = {k: _time.time() for k in data}
             if isinstance(data, dict):
-                return {k: float(v) for k, v in data.items()}
-            if isinstance(data, list):   # tương thích định dạng cũ → coi như vừa tạo
-                return {k: _time.time() for k in data}
+                out = {}
+                for k, v in data.items():
+                    key = _as_session_key(k)
+                    if not key:
+                        continue
+                    if key != k:
+                        _SESSIONS_CONVERTED[0] = True
+                    out[key] = float(v)
+                return out
     except Exception:
         pass
     return {}
@@ -1694,39 +1722,48 @@ def _save_sessions():
 
 
 def new_session(ip: str = "", ua: str = "", remember: bool = True):
-    """A new sign-in session. remember=False is "Keep me signed in" left unticked (see _SHORT_SESSION_IDLE)."""
+    """A new sign-in session. Returns the token for the cookie; only its hash is stored.
+    remember=False is "Keep me signed in" left unticked (see _SHORT_SESSION_IDLE)."""
     t = secrets.token_urlsafe(32)
-    SESSIONS[t] = _time.time()
+    SESSIONS[_session_key(t)] = _time.time()
     _save_sessions()
     if ip or ua:
         note_session_device(t, ip, ua)
     if not remember:
-        SESSION_META.setdefault(t, {})["remember"] = False
+        SESSION_META.setdefault(_session_key(t), {})["remember"] = False
         _save_session_meta()
     return t
 
 
-# "Keep me signed in" left unticked (2026-11-14). The owner asked for it to sign in on someone else's device: the
-# cookie then has no max_age, so the browser drops it when it closes. A browser that restores its last session, or a
-# phone browser that never really closes, would keep it anyway, so the server also ends such a session after a few
-# hours with no request from it, and a day after sign-in at the latest. An open dashboard tab polls every few seconds,
-# so the idle limit never hits someone who is using it. The flag lives in SESSION_META (.sessions.json stays
-# {token: ts} for older versions); a session without it is a remembered one, which is every session made before this.
+# "Keep me signed in" left unticked (2026-11-14), for signing in on a device that is not one's own: the cookie then
+# has no max_age, so the browser drops it when it closes. A browser that restores its last session, or a phone browser
+# that never really closes, would keep it anyway, so the server also ends such a session after a few hours with no
+# request from it, and a day after sign-in at the latest. An open dashboard tab polls every few seconds, so the idle
+# limit never hits someone who is using it. The flag lives in SESSION_META; a session without it is a remembered one,
+# which is every session made before this.
 _SHORT_SESSION_IDLE = 4 * 3600
 _SHORT_SESSION_MAX = 24 * 3600
 
 
+def _key_remembered(key) -> bool:
+    return (SESSION_META.get(key) or {}).get("remember") is not False
+
+
 def session_remembered(token) -> bool:
-    return (SESSION_META.get(token) or {}).get("remember") is not False
+    return _key_remembered(_session_key(token))
 
 
-def _short_session_over(token, now: float) -> bool:
-    m = SESSION_META.get(token) or {}
+def _short_session_over(key, now: float) -> bool:
+    m = SESSION_META.get(key) or {}
     if m.get("remember") is not False:
         return False
-    started = float(m.get("created") or SESSIONS.get(token) or 0)
+    started = float(m.get("created") or SESSIONS.get(key) or 0)
     last = float(m.get("last") or started)
     return now - started > _SHORT_SESSION_MAX or now - last > _SHORT_SESSION_IDLE
+
+
+def _key_expired(key, now: float) -> bool:
+    return now - SESSIONS.get(key, 0) > _SESSION_TTL or _short_session_over(key, now)
 
 
 def valid_session(token):
@@ -1736,11 +1773,12 @@ def valid_session(token):
         auth_guard_check()   # an account block edited outside Javis ends every session (see auth_guard_check)
     except Exception:  # noqa: BLE001
         pass
-    if token not in SESSIONS:
+    key = _session_key(token)
+    if key not in SESSIONS:
         return False
-    if _time.time() - SESSIONS.get(token, 0) > _SESSION_TTL or _short_session_over(token, _time.time()):
-        SESSIONS.pop(token, None)
-        SESSION_META.pop(token, None)
+    if _key_expired(key, _time.time()):
+        SESSIONS.pop(key, None)
+        SESSION_META.pop(key, None)
         _save_sessions()
         _save_session_meta()
         return False
@@ -1751,48 +1789,70 @@ def valid_session(token):
 # browser dropped the cookie at the same moment (max_age 30 days). An open tab kept chatting over its WebSocket while
 # every HTTP call, chat images included, got 401 with no visible sign. Now a session in use stays alive: at most once
 # a day _auth_guard moves its timestamp forward and re-issues the cookie. One left unused for 30 days still expires.
-# .sessions.json stays {token: ts}, so older versions read it unchanged; the login time moves to SESSION_META.
+# The sign-in time moves to SESSION_META, so the device list keeps showing when the device first signed in.
 _SESSION_RENEW_AFTER = 86400
 
 
 def renew_session(token) -> bool:
     """Extend a live session whose timestamp is over a day old. True = renewed, the caller re-issues the cookie."""
-    ts = SESSIONS.get(token) if token else None
+    key = _session_key(token)
+    ts = SESSIONS.get(key) if key else None
     if ts is None or _time.time() - ts < _SESSION_RENEW_AFTER or _time.time() - ts > _SESSION_TTL:
         return False
-    if not session_remembered(token):
+    if not _key_remembered(key):
         return False   # never re-issued: that would hand an unticked sign-in a 30-day cookie
-    SESSION_META.setdefault(token, {}).setdefault("created", ts)
-    SESSIONS[token] = _time.time()
+    SESSION_META.setdefault(key, {}).setdefault("created", ts)
+    SESSIONS[key] = _time.time()
     _save_sessions()
     _save_session_meta()
     return True
 
 
-def drop_session(token):
-    SESSIONS.pop(token, None)
-    SESSION_META.pop(token, None)
+def _drop_key(key):
+    SESSIONS.pop(key, None)
+    SESSION_META.pop(key, None)
     _save_sessions()
     _save_session_meta()
+
+
+def drop_session(token):
+    _drop_key(_session_key(token))
 
 
 def clear_sessions(keep: str = ""):
-    """End every session, or every one but `keep` (the device asking "sign out my other devices")."""
-    kept = SESSIONS.get(keep) if keep else None
-    meta = SESSION_META.get(keep) if keep else None
+    """End every session, or every one but `keep` (the token of the device asking "sign out my other devices")."""
+    key = _session_key(keep)
+    kept = SESSIONS.get(key) if key else None
+    meta = SESSION_META.get(key) if key else None
     SESSIONS.clear()
     SESSION_META.clear()
     if kept is not None:
-        SESSIONS[keep] = kept
+        SESSIONS[key] = kept
         if meta:
-            SESSION_META[keep] = meta
+            SESSION_META[key] = meta
     _save_sessions()
     _save_session_meta()
 
 
+def other_session_count(token) -> int:
+    """How many sessions the store holds besides the one of `token` (what "sign out my other devices" would end)."""
+    return max(0, len(SESSIONS) - (1 if _session_key(token) in SESSIONS else 0))
+
+
+def live_session_keys() -> list:
+    """The store keys (SHA-256 of the token) of every session still valid. For callers that hold a hash of a sign-in
+    rather than the token, such as a push subscription: a key cannot be used to sign in."""
+    try:
+        auth_guard_check()
+    except Exception:  # noqa: BLE001
+        pass
+    now = _time.time()
+    return [k for k in list(SESSIONS) if not _key_expired(k, now)]
+
+
 # ---- Which device each session belongs to (2026-11-09) ----
-# Kept apart from .sessions.json on purpose: that file is {token: created_ts} and older versions read it as such, so a
-# downgrade must not log everyone out. Raw tokens never leave this module: the dashboard sees session_id(token).
+# Kept in its own file, keyed like .sessions.json. Neither a token nor a full key leaves this module towards the
+# dashboard: it sees session_id(token), the first 16 characters of the key.
 _SESS_META_PATH = STATE_DIR / ".sessions_meta.json"
 _META_SAVE_EVERY = 300.0
 _META_SAVED = [0.0]
@@ -1802,7 +1862,14 @@ def _load_session_meta():
     try:
         data = json.loads(_SESS_META_PATH.read_text(encoding="utf-8"))
         if isinstance(data, dict):
-            return {k: v for k, v in data.items() if isinstance(v, dict) and k in SESSIONS}
+            out = {}
+            for k, v in data.items():
+                key = _as_session_key(k)
+                if key != k:
+                    _SESSIONS_CONVERTED[0] = True
+                if isinstance(v, dict) and key in SESSIONS:
+                    out[key] = v
+            return out
     except Exception:  # noqa: BLE001
         pass
     return {}
@@ -1819,26 +1886,40 @@ def _save_session_meta():
     _META_SAVED[0] = _time.time()
 
 
+if _SESSIONS_CONVERTED[0]:
+    # Files from before 2026-12-14 held raw tokens: write the hashed form back now, not at the next sign-in, so the
+    # tokens stop sitting on disk as soon as this version starts.
+    _save_sessions()
+    _save_session_meta()
+
+
+def _key_id(key) -> str:
+    return str(key or "")[:16]
+
+
 def session_id(token) -> str:
-    return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()[:16]
+    """The id of a session as the dashboard sees it."""
+    return _key_id(hashlib.sha256(str(token or "").encode("utf-8")).hexdigest())
 
 
 def note_session_device(token, ip: str = "", ua: str = ""):
-    if not token or token not in SESSIONS:
+    key = _session_key(token)
+    if not key or key not in SESSIONS:
         return
     now = _time.time()
-    SESSION_META[token] = {"ip": str(ip or "")[:64], "ua": str(ua or "")[:200], "last": now,
-                           "last_ip": str(ip or "")[:64]}
+    SESSION_META[key] = {"ip": str(ip or "")[:64], "ua": str(ua or "")[:200], "last": now,
+                         "last_ip": str(ip or "")[:64]}
     _save_session_meta()
 
 
 def touch_session(token, ip: str = ""):
     """Last activity of a session. In memory on every request, on disk at most every few minutes."""
-    m = SESSION_META.get(token)
+    key = _session_key(token)
+    m = SESSION_META.get(key)
     if m is None:
-        if token not in SESSIONS:
+        if key not in SESSIONS:
             return
-        m = SESSION_META.setdefault(token, {})
+        m = SESSION_META.setdefault(key, {})
     m["last"] = _time.time()
     if ip:
         m["last_ip"] = str(ip)[:64]
@@ -1849,21 +1930,22 @@ def touch_session(token, ip: str = ""):
 def list_sessions(current: str = "") -> list:
     out = []
     now = _time.time()
-    for tok, created in SESSIONS.items():
-        if now - float(created or 0) > _SESSION_TTL or _short_session_over(tok, now):
+    cur = _session_key(current)
+    for key, created in SESSIONS.items():
+        if now - float(created or 0) > _SESSION_TTL or _short_session_over(key, now):
             continue
-        m = SESSION_META.get(tok) or {}
-        out.append({"id": session_id(tok), "created": float(m.get("created") or created or 0), "last": float(m.get("last") or created or 0),
+        m = SESSION_META.get(key) or {}
+        out.append({"id": _key_id(key), "created": float(m.get("created") or created or 0), "last": float(m.get("last") or created or 0),
                     "ip": m.get("ip", ""), "last_ip": m.get("last_ip") or m.get("ip", ""), "ua": m.get("ua", ""),
-                    "remember": session_remembered(tok), "current": bool(current) and tok == current})
+                    "remember": _key_remembered(key), "current": bool(cur) and key == cur})
     out.sort(key=lambda x: (not x["current"], -x["last"]))
     return out
 
 
 def drop_session_by_id(sid: str) -> bool:
-    for tok in list(SESSIONS):
-        if session_id(tok) == str(sid or ""):
-            drop_session(tok)
+    for key in list(SESSIONS):
+        if _key_id(key) == str(sid or ""):
+            _drop_key(key)
             return True
     return False
 

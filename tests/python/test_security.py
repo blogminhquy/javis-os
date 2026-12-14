@@ -60,9 +60,9 @@ finally:
 # ---- 3. Session có HẠN ----
 tok = cfg.new_session()
 check("session mới hợp lệ", cfg.valid_session(tok))
-cfg.SESSIONS[tok] = cfg._time.time() - (cfg._SESSION_TTL + 10)   # ép quá hạn
+cfg.SESSIONS[cfg._session_key(tok)] = cfg._time.time() - (cfg._SESSION_TTL + 10)   # ép quá hạn
 check("session quá hạn bị loại", not cfg.valid_session(tok))
-check("session quá hạn bị xoá khỏi store", tok not in cfg.SESSIONS)
+check("session quá hạn bị xoá khỏi store", cfg._session_key(tok) not in cfg.SESSIONS)
 
 # ---- 4. Server public vẫn BẮT BUỘC đăng nhập ----
 # Mã thiết lập đã bỏ (0.64.47, xem test_ma_thiet_lap.py), nhưng chạy public thì vẫn phải có
