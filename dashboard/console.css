@@ -746,6 +746,61 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .ne-location-side { display: flex; flex-direction: column; flex: 0 0 280px; min-height: 0; max-width: 75vw; border-right: 1px solid var(--border); padding-right: 10px; }
 .ne-location-side > button { align-self: flex-end; }
 @media (max-width: 700px) { .fm-edit > .ne-location-side { position: absolute; inset: 0 auto 0 0; z-index: 5; width: 280px; background: var(--bg); } }
+/* Files page: the path line and a row's buttons (moved here from console.js's injected styles on 2026-12-14). */
+.fm-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.fm-crumb { flex: 1; min-width: 160px; font-size: 15px; color: var(--text3); }
+.fm-crumb a { color: var(--link-ink); cursor: pointer; text-decoration: none; }
+.fm-crumb a:hover { text-decoration: underline; }
+.fm-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.fm-search-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.fm-search { flex: 1 1 360px; max-width: 700px; margin: 0; padding: 8px 11px; border-radius: 10px; }
+.fm-search input { font-size: 14px; }
+.fm-search-modes { margin: 0; flex: none; }
+.fm-search-meta { min-width: 130px; color: var(--text3); font-size: 12px; }
+.fm-search-row { cursor: pointer; }
+.fm-search-main { flex: 1; min-width: 0; }
+.fm-search-name { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 15px; }
+.fm-search-path, .fm-search-snip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-search-path { margin-top: 2px; color: var(--text3); font-size: 12px; }
+.fm-search-snip { margin-top: 3px; color: var(--text3); font-size: 12px; }
+.fm-search-kind { flex: none; color: var(--text3); font-size: 11px; border: 1px solid var(--hairline); border-radius: 99px; padding: 2px 7px; }
+.fm-search-row .fm-row-act { opacity: 1; }
+.fm-row-act { display: flex; gap: 5px; opacity: .6; transition: .15s; }
+.fm-row:hover .fm-row-act, .fm-row:focus-within .fm-row-act { opacity: 1; }
+@media (hover: none) { .fm-row-act { opacity: 1; } }
+.fm-row-act button { background: var(--surface-2); border: 1px solid var(--hairline); color: var(--text3); cursor: pointer; font-size: 13px; padding: 3px 9px; border-radius: 6px; white-space: nowrap; }
+.fm-row-act button:hover { color: var(--text-hi); border-color: rgba(120,180,255,.5); }
+.fm-row-act button.danger:hover { color: var(--red); border-color: rgba(255,120,120,.5); }
+.fm-more, .fm-page #fmRefresh i { display: none; }
+.fm-page #fmRefresh i { font-style: normal; }
+/* The toolbar's two groups are plain wrappers on a computer: the seven buttons sit in their old order. */
+.fm-grp { display: contents; }
+.fm-page #fmUp { order: -2; }
+.fm-page #fmHome { order: -1; }
+/* Phone (owner, 2026-12-14). Before: seven toolbar buttons wrapped over three ragged lines, and the four buttons of a
+   row left the file's name 0 px wide. Now the toolbar is one line (Up, the path, "+" for new things, "more" for the
+   rest) and a row is its name with the size under it and one "more" button. Both open the Vault tree's own menu. */
+@media (max-width: 700px) {
+  .fm-page .fm-search-tools { margin-bottom: 10px; }
+  .fm-page .fm-search-meta { width: auto; flex: 1; text-align: right; }
+  .fm-page .fm-bar { flex-wrap: nowrap; gap: 6px; }
+  .fm-page .fm-actions { display: contents; }
+  .fm-page .fm-grp, .fm-page .fm-row-act, .fm-page .fm-search-kind { display: none; }
+  .fm-page #fmUp { flex: none; min-height: 44px; }
+  .fm-page .fm-crumb { min-width: 0; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .fm-page .fm-crumb::-webkit-scrollbar { display: none; }
+  .fm-page .fm-crumb.cut { -webkit-mask-image: linear-gradient(to right, transparent, #000 22px); mask-image: linear-gradient(to right, transparent, #000 22px); }
+  .fm-page .fm-more { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 44px; min-height: 44px; padding: 0; font-size: 20px; line-height: 1; }
+  .fm-page .fm-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 44px; gap: 1px 10px; align-items: center; padding: 4px 4px 4px 12px; }
+  .fm-page .fm-row .fm-more { grid-column: 3; grid-row: 1 / span 2; background: transparent; border-color: transparent; color: var(--text3); }
+  .fm-page .fm-ico { grid-row: 1 / span 2; }
+  .fm-page .fm-name { grid-column: 2; align-self: end; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.35; cursor: pointer; }
+  .fm-page .fm-size { grid-column: 2; grid-row: 2; align-self: start; min-width: 0; text-align: left; font-size: 12.5px; }
+  .fm-page .fm-row.is-dir .fm-name { grid-row: 1 / span 2; align-self: center; }
+  .fm-page .fm-row.is-dir .fm-size { display: none; }
+  .fm-page .fm-search-main { grid-row: 1 / span 2; cursor: pointer; }
+  .vt-create-menu button { min-height: 44px; }
+}
 .settings-tab-content > .settings-page,
 .settings-tab-content > .cl-wrap { margin-left: 0; margin-right: 0; }
 .settings-tabs {

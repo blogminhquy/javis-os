@@ -83,7 +83,15 @@ Do not confuse this button with the per-row "Delete" button inside the Files pag
 - **⤓ Download folder**: zip the current folder and download it.
 - **↻**: reload the current list.
 
-Below sits the list. Each row shows a file type icon, the name, the size (for files) and a group of action buttons. That group is always present (slightly dimmed) and becomes fully visible when you hover the row; on phones and tablets it is visible by default because touchscreens have no hover.
+Below sits the list. Each row shows a file type icon, the name, the size (for files) and a group of action buttons. That group is always present (slightly dimmed) and becomes fully visible when you hover the row; on tablets it is visible by default because touchscreens have no hover.
+
+**On a phone** the screen is narrow, so the page is arranged more tightly:
+
+- The bar at the top is one line: the **Up** button, the path (swipe sideways to see the hidden part), a **+** button and a **⋯** button. Tap **+** to pick Folder, File or Upload. Tap **⋯** to go to the Brain folder, download the whole folder or refresh the list.
+- Each row is the file name (a long one wraps to two lines at most), the size in small text right under it, and a **⋯** button at the end. Tap the name to open the file or enter the folder. Tap **⋯** for a menu: Edit or View, Rename, Download, Delete.
+- Search results work the same way.
+
+These are the same buttons as on a computer, gathered into menus to save room.
 
 ## How to use it (step by step)
 
