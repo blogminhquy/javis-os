@@ -145,6 +145,11 @@ def tz() -> tzinfo:
     return _tu_ten(ten_tz())
 
 
+def tz_of(name: str = "") -> tzinfo:
+    """The timezone `name` (IANA), or the configured one when `name` is empty. Never raises, like `tz()`."""
+    return _tu_ten(name) if str(name or "").strip() else tz()
+
+
 def now() -> datetime:
     """"Bây giờ" theo múi giờ người dùng đã chọn. Thay cho mọi
     `datetime.now(timezone(timedelta(hours=7)))` rải rác."""
