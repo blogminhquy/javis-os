@@ -2312,7 +2312,9 @@
     box("gate");
   }
 
-  // Version, daily-update switch, Update button: an old `claude` lists no new models (claude_update.py).
+  // Version, daily-update switch, Update button: an old `claude` lists no new models (claude_update.py). Drawn with
+  // the frame the Codex, Grok Build and Antigravity boxes use (cli-updates.js), so the four look the same; until that
+  // file is loaded the box waits, and its load() draws it through el._ccDraw.
   function drawClaudeUpdate(el, d) {
     const box = el.querySelector("#cliUpd");
     if (!box) return;
@@ -2320,47 +2322,28 @@
     // No CLI here: nothing to version or update (the last update's record outlives an uninstall).
     box.style.display = d.cli_missing ? "none" : "";
     if (d.cli_missing) { box.innerHTML = ""; return; }
-    // Docker: the explanation folds into (i) next to the product name (0.214.0).
-    if (d.cap_nhat_docker) { box.innerHTML = `<div>Claude Code${infoBtn()}</div>${infoBody(esc(t("models.cc_upd_docker")))}`; return; }
+    const U = globalThis.JavisCliUpdates;
+    if (!U) return;
     const cn = d.cap_nhat || {};
+    const up = (el._cliUpd || {}).claude || {};
+    const ver = up.installed || cn.sau;
+    const K = { ver: "models.cc_upd_ver", btn: "models.cc_upd_btn", label: "models.cc_auto_label",
+                info: "models.cc_auto_info", envOff: "models.cc_auto_env_off" };
+    // Docker: the image brings Claude Code; the version stays, the explanation folds into (i) (0.214.0).
+    if (d.cap_nhat_docker) { box.innerHTML = U.frame({ k: K, ver, docker: "models.cc_upd_docker" }); return; }
     // JAVIS_CLAUDE_AUTO_UPDATE=0 on the server: the switch shows off and locked.
     const envOff = !!d.auto_update_env_off, autoOn = d.auto_update !== false && !envOff;
-    const parts = [];
-    const ver = ((el._cliUpd || {}).claude || {}).installed || cn.sau;
-    if (ver) parts.push(t("models.cc_upd_ver", { v: ver }));
-    if (cn.ts) parts.push(t("models.cc_upd_last", { luc: new Date(cn.ts * 1000).toLocaleString(LOC(), { dateStyle: "short", timeStyle: "short" }) }));
     // The Claude Agent SDK package follows the same switch (server/sdk_update.py). The running server keeps the
     // version it started with, so a newer one on disk is announced as waiting for a restart.
     const sdk = d.sdk || {};
     const sdkRun = sdk.loaded || sdk.installed;
-    if (sdkRun) parts.push(t("models.cc_sdk_ver", { v: sdkRun }));
-    const sdkWait = sdk.restart_needed && sdk.installed ? `<div>${esc(t("models.cc_sdk_restart", { v: sdk.installed }))}</div>` : "";
-    box.innerHTML = `${parts.length ? `<div>${esc(parts.join(" · "))}</div>` : ""}${sdkWait}
-      <div class="cc-auto-row" style="display:flex;align-items:center;gap:10px;margin-top:8px;font-size:16px">
-        <label for="cliAutoUpd" style="flex:1;cursor:pointer">${esc(t("models.cc_auto_label"))}${infoBtn()}</label>
-        <label class="toggle"><input type="checkbox" id="cliAutoUpd"${autoOn ? " checked" : ""}${envOff ? " disabled" : ""}><span></span></label>
-      </div>
-      ${infoBody(esc(t("models.cc_auto_info")))}
-      ${envOff ? `<div>${esc(t("models.cc_auto_env_off"))}</div>` : ""}
-      <div class="prov-action">
-        <button class="gcard-btn ghost" id="cliUpdBtn">${esc(t("models.cc_upd_btn"))}</button>
-      </div>
-      <div id="cliUpdMsg" class="prov-msg"></div>`;
-    if (globalThis.JavisCliUpdates) JavisCliUpdates.claude(el, box, cn);
+    const extra = (sdkRun ? `<div class="gcard-meta">${esc(t("models.cc_sdk_ver", { v: sdkRun }))}</div>` : "")
+      + (sdk.restart_needed && sdk.installed ? `<div>${esc(t("models.cc_sdk_restart", { v: sdk.installed }))}</div>` : "");
+    const last = cn.ts ? { ok: cn.ok !== false, from: cn.truoc, to: cn.sau, changed: !!cn.doi, ts: cn.ts, error: cn.error } : null;
+    box.innerHTML = U.frame({ k: K, ver, last, up, extra, swId: "cliAutoUpd", autoOn, envOff,
+                              btnId: "cliUpdBtn", msgId: "cliUpdMsg" });
     const btn = box.querySelector("#cliUpdBtn"), msg = box.querySelector("#cliUpdMsg");
-    const sw = box.querySelector("#cliAutoUpd");
-    if (sw) sw.onchange = async () => {
-      const want = !!sw.checked;
-      sw.disabled = true;
-      const r = await saveSetting("model", { claude_auto_update: want });
-      sw.disabled = false;
-      if (!r || r.ok === false) {
-        sw.checked = !want;   // not saved: put the switch back so it shows the real state
-        msg.innerHTML = Icons.warn(t("models.cc_auto_save_fail"));
-        return;
-      }
-      msg.textContent = t(want ? "models.cc_auto_on_done" : "models.cc_auto_off_done");
-    };
+    U.wireSwitch(box.querySelector("#cliAutoUpd"), msg, want => saveSetting("model", { claude_auto_update: want }));
     btn.onclick = async () => {
       btn.disabled = true;
       msg.textContent = t("models.cc_upd_running");

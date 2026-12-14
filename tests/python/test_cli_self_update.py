@@ -251,6 +251,11 @@ cfg_src = (SERVER / "config.py").read_text(encoding="utf-8")
 check("daily update on by default for all four plan CLIs",
       all(f'"{k}": True' in cfg_src for k in ("claude_auto_update", "codex_auto_update", "grok_auto_update", "agy_auto_update")))
 cm = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
+claude_box = cm[cm.index("function drawClaudeUpdate("):cm.index("function drawClaudeUpdate(") + 2600]
+check("one design: the Claude Code box is drawn with the shared frame", "U.frame({" in claude_box)
+check("one design: Codex, Grok Build and Antigravity share one drawer",
+      "function drawCli(" in js and 'drawCli(el, "codex"' in js and "box.innerHTML = frame({" in js)
+check("one design: every box shows the version, Docker included", "o.ver" in js and 'U.frame({ k: K, ver, docker:' in claude_box)
 check("cards: a box for each update", 'id="grokUpd"' in cm and 'id="agyUpd"' in cm)
 for lang in ("vi", "en"):
     d = json.loads((ROOT / "dashboard" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
