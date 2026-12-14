@@ -811,6 +811,7 @@
           ${infoBody(esc(t("models.grok_note")))}
           ${cliSetup(p, "Grok Build")}
           <div id="grokBox" class="prov-steps" style="display:none"></div>
+          ${on && p.cli_found ? `<div class="prov-note" id="grokUpd" style="display:none"></div>` : ""}
           ${on ? planAccts(p, ord) : ""}
           ${ordActs(p, ord, { check: "data-grokcheck", add: on && multiPlan.indexOf(p.id) >= 0 ? "plan" : "" })}
           <div class="prov-action" style="flex-wrap:wrap">
@@ -849,6 +850,7 @@
             <div>${esc(t("models.agy_done"))}</div>
           </div>`}
           ${off ? `<div class="ord-offnote">${ic("info")}<span>${esc(t("models.agy_off_note"))}</span></div>` : ""}
+          ${on && p.cli_found ? `<div class="prov-note" id="agyUpd" style="display:none"></div>` : ""}
           ${on ? planAccts(p, ord) : ""}
           ${ordActs(p, ord, { check: "data-agycheck", add: on && multiPlan.indexOf(p.id) >= 0 ? "plan" : "" })}
           <div class="prov-action" style="flex-wrap:wrap">
@@ -1320,7 +1322,10 @@
     refreshClaudeCard(el);   // nạp trạng thái đăng nhập Claude Code (bất đồng bộ)
     paintPlanMeters(el);   // hạn mức gói dưới mỗi thẻ gói (bất đồng bộ)
     askMissingModels(el, provList);   // thẻ "0 model" của provider đã kết nối: hỏi danh sách thật
-    JavisNapCham.goi("models", () => JavisCliUpdates.load(el, true, () => { _askedModels.delete("openai-oauth"); renderModelsCloudTab(el); }));
+    JavisNapCham.goi("models", () => JavisCliUpdates.load(el, true, () => {
+      ["openai-oauth", "grok-cli", "antigravity-cli"].forEach(pid => _askedModels.delete(pid));   // an update may bring models
+      renderModelsCloudTab(el);
+    }));
   }
 
   // ---- Plan usage meters on the plan cards (2026-12-14) ----

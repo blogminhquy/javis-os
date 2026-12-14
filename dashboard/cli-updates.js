@@ -1,4 +1,4 @@
-/* Newer Claude Code and Codex on the Models page (2026-12-08).
+/* Newer Claude Code and Codex on the Models page (2026-12-08); Grok Build and Antigravity's update box (2026-12-14).
 
    The Models page asks GET /cli/updates each time it opens. With a CLI's switch on and a newer version on npm, the
    server starts the update itself and answers `running`; this file then asks again every few seconds and has the
@@ -41,6 +41,8 @@
       return;
     }
     drawCodex(el, redraw);
+    drawSelf(el, "grok", redraw);
+    drawSelf(el, "agy", redraw);
     if (el._ccDraw) el._ccDraw();
     if (busy(r.claude) || busy(r.codex)) el._cliUpdTimer = setTimeout(function () { load(el, false, redraw); }, 4000);
   }
@@ -67,10 +69,11 @@
     return cmd ? "<div>" + esc(t("models.cx_upd_manual")) + '</div><div class="prov-cmd"><code>' + esc(cmd) + "</code></div>" : "";
   }
 
-  async function saveSwitch(on) {
-    var fd = new FormData();
+  async function saveSwitch(on, key) {
+    var fd = new FormData(), patch = {};
+    patch[key || "codex_auto_update"] = on;
     fd.append("section", "model");
-    fd.append("data", JSON.stringify({ codex_auto_update: on }));
+    fd.append("data", JSON.stringify(patch));
     try { return await (await fetch("/settings", { method: "POST", body: fd })).json(); }
     catch (e) { return { ok: false }; }
   }
@@ -130,6 +133,69 @@
     };
   }
 
+  // Grok Build and Antigravity (2026-12-14, server/cli_self_update.py). Both update themselves with `<cli> update` and
+  // neither has a registry to compare with, so the box shows the version, the last try, the daily switch and a button
+  // that runs the update now. Full dictionary keys per CLI (the i18n test scans literal keys).
+  var SELF = {
+    grok: { box: "#grokUpd", url: "/grok/update", setting: "grok_auto_update", ver: "models.gk_upd_ver",
+            btn: "models.gk_upd_btn", label: "models.gk_auto_label", info: "models.gk_auto_info", envOff: "models.gk_auto_env_off" },
+    agy: { box: "#agyUpd", url: "/antigravity/update", setting: "agy_auto_update", ver: "models.ag_upd_ver",
+           btn: "models.ag_upd_btn", label: "models.ag_auto_label", info: "models.ag_auto_info", envOff: "models.ag_auto_env_off" }
+  };
+  // The last try in one line: when, and what it did.
+  function lastLine(last) {
+    if (!last || !last.ts) return "";
+    var d = new Date(last.ts * 1000), loc = (window.JavisI18n && window.JavisI18n.locale()) || "vi-VN";
+    var when = d.toLocaleString(loc, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+    if (last.ok === false) return "<div>" + warn(t("models.su_last_fail", { luc: when, loi: last.error || "" })) + "</div>" + manual(last.manual);
+    if (last.changed) return "<div>" + check() + " " + esc(t("models.su_last_changed", { luc: when, truoc: last.from || "?", sau: last.to || "" })) + "</div>";
+    return '<div class="gcard-meta">' + esc(t("models.su_last_same", { luc: when })) + "</div>";
+  }
+  function drawSelf(el, name, redraw) {
+    var k = SELF[name], box = el.querySelector(k.box);
+    if (!box) return;
+    var c = (el._cliUpd && el._cliUpd[name]) || {};
+    if (!c.found) { box.style.display = "none"; box.innerHTML = ""; return; }
+    box.style.display = "";
+    var envOff = !!c.auto_env_off, autoOn = c.auto !== false && !envOff, swId = name + "AutoUpd";
+    box.innerHTML = (c.installed ? "<div>" + esc(t(k.ver, { v: c.installed })) + "</div>" : "")
+      + lastLine(c.last)
+      + '<div class="cc-auto-row" style="display:flex;align-items:center;gap:10px;margin-top:8px;font-size:16px">'
+      + '<label for="' + swId + '" style="flex:1;cursor:pointer">' + esc(t(k.label)) + infoBtn() + "</label>"
+      + '<label class="toggle"><input type="checkbox" id="' + swId + '"' + (autoOn ? " checked" : "") + (envOff ? " disabled" : "")
+      + "><span></span></label></div>"
+      + infoBody(esc(t(k.info)))
+      + (envOff ? "<div>" + esc(t(k.envOff)) + "</div>" : "")
+      + '<div class="prov-action"><button class="gcard-btn ghost" data-self-upd="' + name + '">' + esc(t(k.btn)) + "</button></div>"
+      + '<div class="prov-msg" data-self-msg="' + name + '"></div>';
+    var btn = box.querySelector("[data-self-upd]"), msg = box.querySelector("[data-self-msg]"), sw = box.querySelector("#" + swId);
+    if (sw) sw.onchange = async function () {
+      var want = !!sw.checked;
+      sw.disabled = true;
+      var r = await saveSwitch(want, k.setting);
+      sw.disabled = false;
+      if (!r || r.ok === false) { sw.checked = !want; msg.innerHTML = warn(t("models.cc_auto_save_fail")); return; }
+      c.auto = want;
+      msg.textContent = t(want ? "models.cc_auto_on_done" : "models.cc_auto_off_done");
+    };
+    btn.onclick = async function () {
+      btn.disabled = true;
+      msg.textContent = t("models.cc_upd_running");
+      var r;
+      try { r = await (await fetch(k.url, { method: "POST" })).json(); }
+      catch (e) { btn.disabled = false; msg.textContent = t("common.net_err"); return; }
+      btn.disabled = false;
+      if (!r || !r.ok) { msg.innerHTML = warn(t("models.cc_upd_fail") + " " + ((r && r.error) || "")) + manual(r && r.manual); return; }
+      if (!r.changed) { msg.textContent = t("models.cc_upd_same", { v: r.to || "" }); return; }
+      var newModels = (r.new_models || []).join(", ");
+      msg.innerHTML = check() + " " + esc(t("models.cc_upd_done", { truoc: r.from || "?", sau: r.to })
+        + (newModels ? " " + t("models.cc_upd_new", { ds: newModels }) : ""));
+      c.installed = r.to;
+      // The model list was read again on the server: draw the tab anew so the new models and count show.
+      setTimeout(function () { if (el.isConnected) redraw(); }, 2500);
+    };
+  }
+
   // The Claude Code card (console-models.js, drawClaudeUpdate) draws its own box, then hands it here: the new-version line goes
   // above its switch and its update button becomes the main one, before console.js wires that button.
   function claude(el, box, cn) {
@@ -142,5 +208,5 @@
     b.disabled = !!up.running;
   }
 
-  window.JavisCliUpdates = { load: load, news: news, button: button, drawCodex: drawCodex, claude: claude };
+  window.JavisCliUpdates = { load: load, news: news, button: button, drawCodex: drawCodex, drawSelf: drawSelf, claude: claude };
 })();

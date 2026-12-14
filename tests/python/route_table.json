@@ -9130,6 +9130,26 @@
  },
  {
   "order": 916,
+  "type": "APIRoute",
+  "path": "/grok/update",
+  "name": "grok_update_now",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 917,
+  "type": "APIRoute",
+  "path": "/antigravity/update",
+  "name": "antigravity_update_now",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 918,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -9137,57 +9157,57 @@
   "trong": null
  },
  {
-  "order": 917,
+  "order": 919,
   "type": "APIRoute",
   "path": "/resources/cache",
   "name": "preview",
   "methods": [
    "GET"
   ],
-  "trong": 916
+  "trong": 918
  },
  {
-  "order": 918,
+  "order": 920,
   "type": "APIRoute",
   "path": "/resources/cleanup",
   "name": "cleanup",
   "methods": [
    "POST"
   ],
-  "trong": 916
+  "trong": 918
  },
  {
-  "order": 919,
+  "order": 921,
   "type": "APIRoute",
   "path": "/resources/limits",
   "name": "save_limits",
   "methods": [
    "POST"
   ],
-  "trong": 916
+  "trong": 918
  },
  {
-  "order": 920,
+  "order": 922,
   "type": "APIRoute",
   "path": "/resources/live",
   "name": "live",
   "methods": [
    "GET"
   ],
-  "trong": 916
+  "trong": 918
  },
  {
-  "order": 921,
+  "order": 923,
   "type": "APIRoute",
   "path": "/resources/history",
   "name": "history",
   "methods": [
    "GET"
   ],
-  "trong": 916
+  "trong": 918
  },
  {
-  "order": 922,
+  "order": 924,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -9195,95 +9215,95 @@
   "trong": null
  },
  {
-  "order": 923,
+  "order": 925,
   "type": "APIWebSocketRoute",
   "path": "/ws/browser",
   "name": "browser_ws",
   "methods": [],
-  "trong": 922
+  "trong": 924
  },
  {
-  "order": 924,
+  "order": 926,
   "type": "APIRoute",
   "path": "/browser/status",
   "name": "browser_status",
   "methods": [
    "GET"
   ],
-  "trong": 922
+  "trong": 924
  },
  {
-  "order": 925,
+  "order": 927,
   "type": "APIRoute",
   "path": "/browser/close",
   "name": "browser_close",
   "methods": [
    "POST"
   ],
-  "trong": 922
+  "trong": 924
  },
  {
-  "order": 926,
+  "order": 928,
   "type": "APIRoute",
   "path": "/browser/save-login/preview",
   "name": "save_preview",
   "methods": [
    "GET"
   ],
-  "trong": 922
+  "trong": 924
  },
  {
-  "order": 927,
+  "order": 929,
   "type": "APIRoute",
   "path": "/browser/save-login",
   "name": "save_login",
   "methods": [
    "POST"
   ],
-  "trong": 922
+  "trong": 924
  },
  {
-  "order": 928,
+  "order": 930,
   "type": "APIRoute",
   "path": "/browser/downloads",
   "name": "downloads_list",
   "methods": [
    "GET"
   ],
-  "trong": 922
+  "trong": 924
  },
  {
-  "order": 929,
+  "order": 931,
   "type": "APIRoute",
   "path": "/browser/downloads/delete",
   "name": "downloads_delete",
   "methods": [
    "POST"
   ],
-  "trong": 922
+  "trong": 924
  },
  {
-  "order": 930,
+  "order": 932,
   "type": "APIRoute",
   "path": "/browser/downloads/cleanup",
   "name": "downloads_cleanup",
   "methods": [
    "POST"
   ],
-  "trong": 922
+  "trong": 924
  },
  {
-  "order": 931,
+  "order": 933,
   "type": "APIRoute",
   "path": "/browser/downloads/auto-clean",
   "name": "downloads_auto_clean",
   "methods": [
    "POST"
   ],
-  "trong": 922
+  "trong": 924
  },
  {
-  "order": 932,
+  "order": 934,
   "type": "APIRoute",
   "path": "/batch",
   "name": "batch_reads",
