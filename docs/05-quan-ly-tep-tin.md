@@ -83,7 +83,9 @@ Về nút 🗑, có ba điều cần nhớ:
 - Nút **⤓ Tải thư mục**: nén cả thư mục đang mở thành .zip rồi tải về máy.
 - Nút **↻**: tải lại danh sách hiện tại.
 
-Bên dưới là danh sách. Mỗi dòng gồm biểu tượng loại file, tên, dung lượng (với file), và một nhóm nút thao tác. Nhóm nút này luôn hiện (hơi mờ) và rõ hẳn khi bạn rê chuột vào dòng; trên điện thoại và máy tính bảng nó hiện rõ sẵn vì màn hình cảm ứng không có thao tác rê chuột.
+Bên dưới là danh sách. Mỗi dòng gồm biểu tượng loại file, tên, dung lượng (với file), và một nhóm nút thao tác. Nhóm nút này luôn hiện (hơi mờ) và rõ hẳn khi bạn rê chuột vào dòng; trên máy tính bảng nó hiện rõ sẵn vì màn hình cảm ứng không có thao tác rê chuột.
+
+**Trên điện thoại** màn hình hẹp nên tên file được dành trọn hàng (dài thì xuống tối đa hai dòng). Chạm vào tên là mở file hoặc vào thư mục. Nhóm nút thao tác nằm sau nút **⋯** ở cuối hàng: chạm vào thì các nút (Sửa hoặc Xem, Đổi tên, Tải, Xoá) hiện ra ngay dưới hàng đó, chạm lần nữa thì gập lại. Kết quả tìm kiếm cũng theo cách này.
 
 ## Cách dùng (từng bước)
 

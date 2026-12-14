@@ -83,7 +83,9 @@ Do not confuse this button with the per-row "Delete" button inside the Files pag
 - **⤓ Download folder**: zip the current folder and download it.
 - **↻**: reload the current list.
 
-Below sits the list. Each row shows a file type icon, the name, the size (for files) and a group of action buttons. That group is always present (slightly dimmed) and becomes fully visible when you hover the row; on phones and tablets it is visible by default because touchscreens have no hover.
+Below sits the list. Each row shows a file type icon, the name, the size (for files) and a group of action buttons. That group is always present (slightly dimmed) and becomes fully visible when you hover the row; on tablets it is visible by default because touchscreens have no hover.
+
+**On a phone** the screen is narrow, so the file name gets the row (a long one wraps to two lines at most). Tap the name to open the file or enter the folder. The action buttons sit behind the **⋯** button at the end of the row: tap it and the buttons (Edit or View, Rename, Download, Delete) appear right under that row, tap again to fold them. Search results work the same way.
 
 ## How to use it (step by step)
 

@@ -1082,10 +1082,6 @@
     .fm-row.fm-target{box-shadow:inset 3px 0 0 var(--link-ink);background:rgba(120,180,255,.10);animation:fmFlash 1.7s ease}
     @keyframes fmFlash{0%,45%{background:rgba(120,180,255,.42)}100%{background:rgba(120,180,255,.10)}}
     .fm-size{color:var(--text3);font-size:13px;min-width:60px;text-align:right}
-    .fm-row-act{display:flex;gap:5px;opacity:.6;transition:.15s} .fm-row:hover .fm-row-act,.fm-row:focus-within .fm-row-act{opacity:1}
-    @media(hover:none){.fm-row-act{opacity:1}}
-    .fm-row-act button{background:var(--surface-2);border:1px solid var(--hairline);color:var(--text3);cursor:pointer;font-size:13px;padding:3px 9px;border-radius:6px;white-space:nowrap} .fm-row-act button:hover{color:var(--text-hi);border-color:rgba(120,180,255,.5)}
-    .fm-row-act button.danger:hover{color:var(--red);border-color:rgba(255,120,120,.5)}
     /* Mở file trong trang Tệp tin: trình sửa DÍNH vào đúng khung của trang, không popup nữa.
        Cùng một node #noteEditor mà trang Trò chuyện vẫn mượn - một trình sửa, một trải nghiệm. */
     .fm-edit{display:none;position:relative;min-height:0}
@@ -1218,6 +1214,9 @@
       <div class="fm-edit" id="fmEdit"></div>
     </div>`;
     const listEl = el.querySelector("#fmList"), crumbEl = el.querySelector("#fmCrumb");
+    // 2026-12-14: on a phone a row's buttons sit behind this one, so the file's name has the row (console.css).
+    const more = () => `<button class="fm-more" aria-expanded="false" aria-label="${window.t("cs.vt_more")}">⋯</button>`;
+    listEl.onclick = (e) => { const b = e.target.closest(".fm-more"); if (b) b.setAttribute("aria-expanded", b.parentNode.classList.toggle("acts-on")); };
     const searchInput = el.querySelector("#fmSearch"), searchClear = el.querySelector("#fmSearchClear");
     const searchMeta = el.querySelector("#fmSearchMeta"), missEl = el.querySelector("#fmMiss");
     const fixEl = el.querySelector("#fmFix");
@@ -1435,7 +1434,7 @@
           <span class="fm-search-path">${esc(it.path || "")}</span>
           ${it.snippet ? `<span class="fm-search-snip">${esc(it.snippet)}</span>` : ""}
         </span>
-        <span class="fm-search-kind">${esc(match)}</span>
+        <span class="fm-search-kind">${esc(match)}</span>${more()}
         <span class="fm-row-act"><button data-act="open">${window.t("cs.fm_open")}</button><button data-act="dl" title="${window.t("cs.fm_dl_title")}">⤓ ${window.t("cs.fm_dl")}</button><button data-act="loc">${window.t("cs.fm_loc")}</button></span>`;
       const openHit = () => {
         if (editable || viewable) moTrongTrang(it.path, target);
@@ -1471,7 +1470,7 @@
       acts += `<button data-act="del" class="danger" title="${window.t("common.delete")}">${window.t("common.delete")}</button>`;
       div.innerHTML = `<span class="fm-ico">${it.type === "dir" ? ic("folder") : _fileIcon(it.ext)}</span>
         <span class="fm-name">${esc(it.name)}</span>
-        <span class="fm-size">${it.type === "dir" ? "" : _humanSize(it.size)}</span>
+        <span class="fm-size">${it.type === "dir" ? "" : _humanSize(it.size)}</span>${more()}
         <span class="fm-row-act">${acts}</span>`;
       // Click TÊN: thư mục → mở vào; ảnh/pdf/text → xem trước; file khác → mở tab mới.
       const nameGo = it.type === "dir" ? () => load(rel)
