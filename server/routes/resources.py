@@ -15,7 +15,6 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 from typing import Literal
 
-import psutil
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
@@ -168,6 +167,8 @@ def save_limits(data: Limits):
 
 
 def counters():
+    import psutil
+
     # CPU times across all cores. Exclude guest time, already included in user/nice.
     c = psutil.cpu_times()._asdict()
     total = sum(v for k, v in c.items() if k not in ("guest", "guest_nice"))
@@ -188,6 +189,8 @@ def delta(a, b):
 
 
 def processes():
+    import psutil
+
     rows = {}
     for p in psutil.process_iter():
         try:
@@ -202,6 +205,8 @@ def processes():
 
 
 def measure():
+    import psutil
+
     first = processes()
     a = counters()
     time.sleep(.25)
@@ -267,6 +272,8 @@ def history(hours: Literal["1", "24", "168", "720"] = "1"):
 
 
 def record(cpu):
+    import psutil
+
     minute = int(time.time() // 60)
     disk = psutil.disk_usage(str(config.STATE_DIR))
     with closing(db()) as conn, conn:
