@@ -107,6 +107,25 @@ def kanban_events(store, root: str, since: float, until: float) -> list:
     return out
 
 
+def kanban_done_count(store, root: str, since: float, until: float) -> int:
+    """How many Kanban jobs of one brain finished between two times: the number of `ok` events `kanban_events` would
+    build for that span, counted by the store.
+
+    2026-12-14: the eight weekly bars only count finished jobs, yet every event of the twelve weeks before the chosen
+    range came through `kanban_events` with its title, its job and its metadata parsed, to be counted."""
+    if store is None or until <= since:
+        return 0
+    try:
+        with store._lock:
+            return int(store._db.execute(
+                """SELECT COUNT(*) FROM task_events e JOIN tasks t ON t.id = e.task_id
+                   WHERE t.brain_root = ? AND COALESCE(t.lane, '') <> 'team' AND e.event_type = 'completed'
+                     AND e.created_at >= ? AND e.created_at < ?""", (root, since, until)).fetchone()[0] or 0)
+    except Exception as e:  # noqa: BLE001
+        print(f"[task-stats] kanban events unreadable: {type(e).__name__}: {e}")
+        return 0
+
+
 def loop_events(brain_root: str, since: float, until: float, tz) -> list:
     out = []
     d0, d1 = _local(since, tz).date(), _local(until, tz).date()
@@ -221,12 +240,17 @@ class TaskStats:
     def _tz(self):
         return self.deps.tz() if self.deps.tz else None
 
-    def ai_events(self, brain: str, since: float, until: float, kanban: bool = True) -> list:
+    def ai_events(self, brain: str, since: float, until: float, kanban: bool = True,
+                  kanban_from: Optional[float] = None) -> list:
         """What Javis did between two times. `kanban=False` leaves the Kanban jobs out, for a caller that counts them
-        another way (saved_total)."""
+        another way (saved_total). `kanban_from`: the Kanban jobs are read from that time on only, for a caller that
+        counts the earlier ones itself (the weekly bars of `compute`, kanban_done_count)."""
         root = str(Path(self.deps.brain_root(brain)).resolve())
         store = self.deps.task_store() if self.deps.task_store else None
-        ev = (kanban_events(store, root, since, until) if kanban else []) + loop_events(root, since, until, self._tz())
+        ev = []
+        if kanban:
+            ev = kanban_events(store, root, max(since, kanban_from) if kanban_from is not None else since, until)
+        ev += loop_events(root, since, until, self._tz())
         logged = logged_events(root, since, until)
         seen = {(e["ref"], int(e["ts"])) for e in logged if e["kind"] in ("reminder", "notify")}
         # A run logged a moment after fired_at was stored: match on the reminder id within the same minute.
@@ -279,7 +303,11 @@ class TaskStats:
         hstart = _ts(t - timedelta(days=83), tz)          # 12 weeks for the map
         lo = min(pstart, wstart, hstart)
         mins = self.minutes(brain)
-        ai_all = self.ai_events(brain, lo, end)
+        # Before `pstart` only the weekly bars read what Javis did, and they only count finished jobs: the Kanban
+        # jobs of those weeks are counted by the store (kanban_done_count) instead of being read one by one.
+        ai_all = self.ai_events(brain, lo, end, kanban_from=pstart)
+        kb_store = self.deps.task_store() if self.deps.task_store else None
+        kb_root = str(Path(self.deps.brain_root(brain)).resolve())
         store = self.deps.my_tasks().load(brain)
         me_all = mine_events(store, lo, end, tz, now)
 
@@ -321,8 +349,10 @@ class TaskStats:
             a = _ts(t - timedelta(days=55 - 7 * i), tz)
             b = a + 7 * 86400
             wa = [e for e in ai_all if inr(e, a, b)]
+            early = kanban_done_count(kb_store, kb_root, a, min(b, pstart))     # the part of the week before `pstart`
             weeks.append({"from": _local(a, tz).date().isoformat(), "to": _local(b - 1, tz).date().isoformat(),
-                          "me": sum(1 for e in me_all if inr(e, a, b)), "ai": len(ok(wa)), "saved": saved(wa)})
+                          "me": sum(1 for e in me_all if inr(e, a, b)), "ai": len(ok(wa)) + early,
+                          "saved": saved(wa) + mins.get("kanban", 0) * early})
 
         by_kind = {k: {"n": 0, "minutes": 0} for k in KINDS}
         for e in ok(ai):
