@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.727.3] - 2026-12-14
+### Cải thiện
+- **Trang Việc mở nhanh dù đã có rất nhiều việc cũ.** Thử với 200.000 việc: mở bảng từ khoảng 1,9 giây còn dưới 0,1 giây, lần kiểm tra thay đổi mỗi 3 giây từ 0,4 giây còn vài phần nghìn giây. Tốc độ giờ không còn phụ thuộc vào số việc đã lưu trữ.
+- **Thống kê "thời gian tiết kiệm" tải nhanh hơn khoảng 10 lần** (3,8 giây còn 0,4 giây ở mức thử trên).
+- **Số việc đang chạy của từng trợ lý tải nhanh hơn khoảng 6 lần** khi có nhiều nhóm (thử với 300 nhóm: 6,9 giây còn 1,1 giây).
+- **Tìm trong chat nhóm nhanh hơn khoảng 10 lần** ở nhóm có 100.000 tin: tìm không ra từ 6,8 giây còn 0,7 giây, tìm có kết quả còn vài chục phần nghìn giây.
+- **Mỗi lần một việc đổi trạng thái nhẹ hơn** khi bảng có hàng nghìn việc: file `Javis/kanban.json` vẫn cùng nội dung, giờ mỗi việc nằm trên một dòng.
+
 ## [0.727.2] - 2026-12-14
 ### Sửa lỗi
 - **Trợ lý bật Auto không còn làm việc ngoài vai.** Trước đây mỗi lần tự thức, trợ lý nào cũng quét mọi nguồn đã kết nối và đọc chung chuyện bạn vừa bàn với Javis, nên trợ lý vai hẹp hay nhặt việc của trợ lý khác rồi báo cáo ngày này qua ngày khác. Giờ vai của trợ lý là ranh giới của lượt tự thức.
