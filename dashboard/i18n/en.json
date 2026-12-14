@@ -1519,6 +1519,7 @@
   "cs.dl_read_err": "Could not read the folder: ",
   "cs.dl_empty": "Folder \"{ten}\" has no files to download.",
   "cs.dl_confirm": "\"{ten}\" has {so} files, about {mb} MB.\nZip it and download?",
+  "cs.dl_zipping": "Zipping \"{ten}\": {so} files, about {mb} MB. The download starts when it is done.",
   "cs.fm_search_ph": "Search files across the whole brain...",
   "cs.fm_search_clear": "Clear search",
   "cs.fm_search_scope": "Search scope",

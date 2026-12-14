@@ -1021,20 +1021,9 @@
   const _dlFileUrl = (rel) => `/files/raw?brain=${encodeURIComponent(fbrain())}&path=${encodeURIComponent(rel)}&dl=1`;
   const _dlZipUrl = (rel) => `/files/zip?brain=${encodeURIComponent(fbrain())}&path=${encodeURIComponent(rel)}`;
   const _dlFile = (rel) => _dlGo(_dlFileUrl(rel));
-  // Tải CẢ thư mục: hỏi /files/zip?probe=1 để ĐO trước (số file + dung lượng) rồi mới nén.
-  // Nhờ vậy thư mục quá lớn báo được bằng lời, và thư mục nặng thì xin xác nhận trước khi chờ.
-  async function _dlFolder(rel, name) {
-    let d = {};
-    try {
-      const r = await fetch(_dlZipUrl(rel) + "&probe=1");
-      d = await r.json().catch(() => ({}));
-    } catch (e) { alert(window.t("cs.dl_read_err") + e.message); return; }
-    if (d.error) { alert(d.error); return; }
-    if (!d.files) { alert(window.t("cs.dl_empty", { ten: name })); return; }
-    const mb = (d.bytes || 0) / 1048576;
-    if (mb > 200 && !confirm(window.t("cs.dl_confirm", { ten: name, so: d.files, mb: mb.toFixed(0) }))) return;
-    _dlGo(_dlZipUrl(rel));
-  }
+  // Download a WHOLE folder as a .zip. The measuring first (/files/zip?probe=1), the note while the server zips and the
+  // wait for the download to start live in folder-download.js (lazy group "folderdl", 2026-12-14).
+  const _dlFolder = (rel, name) => _goiNhom("folderdl", () => window.JavisFolderDownload.start({ url: _dlZipUrl(rel), name, go: _dlGo }));
 
   // ============================================
   // Trang Tệp tin (File Manager)
@@ -1529,12 +1518,7 @@
     el.querySelector("#fmUp").onclick = () => { if (upTarget !== null && upTarget !== undefined) load(upTarget); };
     el.querySelector("#fmHome").onclick = () => load(undefined);   // undefined = về brain (điểm vào mặc định)
     el.querySelector("#fmRefresh").onclick = () => load(cur);
-    el.querySelector("#fmZipCur").onclick = async (e) => {
-      const b = e.currentTarget, old = b.textContent;
-      b.textContent = window.t("cs.fm_zipping"); b.disabled = true;
-      try { await _dlFolder(cur, cur.split("/").pop() || "brain"); }
-      finally { b.textContent = old; b.disabled = false; }
-    };
+    el.querySelector("#fmZipCur").onclick = () => _dlFolder(cur, cur.split("/").pop() || "brain");
     el.querySelector("#fmNewDir").onclick = async () => {
       const done = await _askFileName({ title: window.t("cs.fm_new_dir_title"), saveLabel: window.t("cs.fm_create_do") }, (n) => {
         const fd = new FormData(); fd.append("brain", fbrain()); fd.append("path", cur); fd.append("name", n);
