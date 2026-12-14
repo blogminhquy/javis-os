@@ -130,11 +130,17 @@
       + commentSelect(a.comments || "inbox", "data-act-mode") + "</div>"
       + privateReplyHtml(a)
       + igRowHtml(a.instagram || {})
-      + '<div class="lv-actions"><button class="s-btn-ghost" type="button" data-act="check">' + esc(tw("msc.check")) + "</button>"
-      + '<button class="s-btn-ghost" type="button" data-act="repair">' + esc(tw("msc.repair")) + "</button>"
-      + '<button class="s-btn-ghost" type="button" data-act="renew">' + esc(tw("msc.renew")) + "</button>"
-      + '<button class="s-btn-ghost msc-del" type="button" data-act="remove">' + esc(tw("msc.remove")) + "</button></div>"
+      + '<div class="lv-actions msc-acts">' + actBtn("check", "msc.check", "circle-check") + actBtn("repair", "msc.repair", "wrench")
+      + actBtn("renew", "msc.renew", "key-round") + actBtn("remove", "msc.remove", "unplug", "msc-del") + "</div>"
       + '<div class="msc-slot"></div></div>';
+  }
+
+  // One card action as an icon button (owner, 2026-12-14: four worded buttons wrapped onto two rows on a phone and
+  // looked heavy). The name stays in title (hover) and aria-label (screen readers); what it did shows in the slot below.
+  function actBtn(act, key, iconName, cls) {
+    var label = esc(tw(key));
+    return '<button class="s-btn-ghost msc-ib' + (cls ? " " + cls : "") + '" type="button" data-act="' + act + '" title="'
+      + label + '" aria-label="' + label + '">' + icon(iconName) + "</button>";
   }
 
   // Whether the Page's bot may send a commenter one private message (2026-11-30, bot_private_reply on the server).
@@ -356,9 +362,8 @@
       + '<div class="lv-meta">Threads · ' + esc(tw("msc.bots")) + ": " + botTxt + "</div>"
       + '<div class="si-field msc-field"><label>' + esc(tw("th.cmt_label")) + "</label>"
       + commentSelect(a.comments || "inbox", "data-th-mode") + "</div>"
-      + '<div class="lv-actions"><button class="s-btn-ghost" type="button" data-act="th_check">' + esc(tw("msc.check")) + "</button>"
-      + '<button class="s-btn-ghost" type="button" data-act="th_renew">' + esc(tw("th.relogin")) + "</button>"
-      + '<button class="s-btn-ghost msc-del" type="button" data-act="remove">' + esc(tw("msc.remove")) + "</button></div>"
+      + '<div class="lv-actions msc-acts">' + actBtn("th_check", "msc.check", "circle-check")
+      + actBtn("th_renew", "th.relogin", "refresh-cw") + actBtn("remove", "msc.remove", "unplug", "msc-del") + "</div>"
       + '<div class="msc-slot"></div></div>';
   }
 

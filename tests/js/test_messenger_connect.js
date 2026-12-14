@@ -158,7 +158,17 @@ check("a channel with a Apps-page card hides the token part and Save", () => {
 // WhatsApp is not on it: it has its own number, token and webhook, so it stays its own channel.
 check("each Page has Disconnect, in the danger style", () => {
   const h = M.accountHtml({ id: "acc_1", page_id: "123", page_name: "Em Mi", bots: [] });
-  assert.ok(h.includes('class="s-btn-ghost msc-del" type="button" data-act="remove"'));
+  assert.ok(h.includes('class="s-btn-ghost msc-ib msc-del" type="button" data-act="remove"'));
+});
+check("card actions are icon buttons that keep their name for hover and screen readers", () => {
+  const h = M.accountHtml({ id: "acc_1", page_id: "123", page_name: "Em Mi", bots: [] });
+  [["check", "msc.check"], ["repair", "msc.repair"], ["renew", "msc.renew"], ["remove", "msc.remove"]].forEach(([act, key]) => {
+    const m = h.match(new RegExp('<button class="s-btn-ghost msc-ib[^"]*" type="button" data-act="' + act + '" title="([^"]+)" aria-label="([^"]+)">'));
+    assert.ok(m, act);
+    assert.ok(m[1] === m[2] && m[1].length > 0, act);
+  });
+  const t = M.thAccHtml({ id: "t1", username: "shop", bots: [] });
+  ["th_check", "th_renew", "remove"].forEach((a) => assert.ok(new RegExp('msc-ib[^"]*" type="button" data-act="' + a + '" title=').test(t), a));
 });
 {
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "messenger-connect.js"), "utf8");
