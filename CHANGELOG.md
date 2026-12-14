@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.730.3] - 2026-12-14
+### Sửa lỗi
+- **Nội bộ: bài test về đối tượng bot được trả lời không còn đỏ ngẫu nhiên khi máy bận.** Bài test chờ một khoảng cố định rồi kiểm tra ngay, nên lúc máy chậm câu trả lời của bot về trễ và làm đỏ cả bước sau. Giờ nó chờ đúng lúc bot xử lý xong từng tin. Bot trong ứng dụng không đổi gì.
+
 ## [0.730.2] - 2026-12-14
 ### Cải thiện
 - **Thông báo lỗi dễ nhìn hơn.** Trước đây lỗi hiện thành một khối đỏ to, chữ canh giữa, đè lên ô chat. Giờ nó là một thẻ tối gọn: biểu tượng cảnh báo bên trái, câu chữ đọc từ trái sang, nút đóng bên phải. Khi ô chat nằm ở chân màn hình, thông báo nằm ngay phía trên chứ không che chỗ bạn đang gõ.

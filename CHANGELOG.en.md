@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.730.3] - 2026-12-14
+### Fixed
+- **Internal: the test of who a bot may answer no longer fails at random on a busy machine.** It waited a fixed time and then checked, so on a slow machine the bot's reply arrived late and failed the next step too. It now waits until the bot has finished each message. The bot in the app is unchanged.
+
 ## [0.730.2] - 2026-12-14
 ### Improved
 - **An error notice is easier on the eye.** An error used to be a large red block with centred text that covered the chat box. It is now a compact dark card: a warning mark on the left, the sentence read from the left, a close button on the right. When the chat box sits at the foot of the screen the notice sits just above it instead of covering what you type.
