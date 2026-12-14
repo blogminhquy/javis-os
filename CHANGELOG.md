@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.726.1] - 2026-12-14
+### Cải thiện
+- **Hòm thư bot khi đang lọc nhanh hơn.** Lọc theo bot, theo tài khoản, chưa đọc, cần trả lời hay tìm kiếm trước đây phải đọc hòm thư hai đến ba lượt cho một trang. Giờ mỗi trang chỉ đọc một lượt: với 100.000 hội thoại khách, lọc "cần trả lời" từ khoảng 200 ms còn 130 ms, lọc theo bot từ 205 ms còn 135 ms.
+- **Hòm thư đang mở mà chưa có tin mới thì gần như không tốn sức máy.** Hòm thư tự hỏi lại mỗi 5 giây. Khi chưa có gì thay đổi, máy trả lại ngay phần đã đọc thay vì đọc lại từ đầu: mỗi lượt hỏi từ 85-220 ms còn khoảng 30-40 ms. Có tin mới hay bất kỳ thay đổi nào là đọc lại ngay, không chờ.
+
 ## [0.726.0] - 2026-12-14
 ### Thêm mới
 - **Dừng, tạm dừng, làm tiếp việc nền bằng lời nói.** Nhắn "tạm dừng việc đó", "làm tiếp đi" hay "hủy việc đó" là Javis làm theo, không cần tìm nút.
