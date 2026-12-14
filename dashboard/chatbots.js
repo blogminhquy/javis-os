@@ -62,6 +62,8 @@
   var _tkRanh = [];
   // Tài khoản kênh đang do MỘT bot trực (0.65.9): form Bot mới hiện chúng mờ kèm tên bot giữ, thay vì giấu đi.
   var _tkBan = [];
+  // The system timezone (Settings, locale.tz) from GET /chatbots: what "Follow the system" means in the active-hours picker.
+  var _systemTz = "";
 
   // Kênh KHÔNG đoán theo id: mọi thứ (nhãn, logo, năng lực) lấy từ danh sách server cấp. Kênh
   // lạ (server mới có kênh mà giao diện cũ) thì hiện tên trần, không vẽ nhầm logo kênh khác.
@@ -186,6 +188,7 @@
       if (window.Icons && Icons.learnChannels) Icons.learnChannels(_kenhDS);
       _tkRanh = d.tai_khoan || [];
       _tkBan = d.tai_khoan_ban || [];
+      _systemTz = d.system_tz || _systemTz;
       var vet = JSON.stringify(_bots);
       // Nhịp ngầm mà không có gì đổi thì ĐỪNG dựng lại DOM. Không phải để tiết kiệm: dựng lại
       // mỗi 5 giây nghĩa là cứ 5 giây một lần có một khoảnh khắc nút vừa bị thay khỏi cây, và
@@ -731,6 +734,14 @@
     return '<div class="cb-sec-h">' + ic(bieuTuong) + ' <span>' + esc(window.t(key)) + '</span></div>';
   }
   // Adds HTML (the (i) button of the section's folded explanation) at the end of a secH() title row.
+  // Options for the active-hours timezone: first "Follow the system (<zone>)" with value "" (the default), then every zone.
+  function dutyTzOptions(saved) {
+    // Only the city, so the closed picker fits a phone: "Follow the system (Ho Chi Minh)". The full list shows the offsets.
+    var sys = _systemTz ? " (" + _systemTz.split("/").pop().replace(/_/g, " ") + ")" : "";
+    var first = '<option value=""' + (saved ? "" : " selected") + ">" + esc(window.t("cb.duty_tz_system") + sys) + "</option>";
+    var rest = window.JavisTz ? JavisTz.options(saved) : (saved ? '<option value="' + esc(saved) + '" selected>' + esc(saved) + "</option>" : "");
+    return first + rest;
+  }
   function voiInfo(tieuDe, them) { return tieuDe.replace(/<\/div>$/, (them || infoBtn()) + "</div>"); }
 
   // Thẻ chọn (radio card) cho "bot trả lời ai": tiêu đề + một dòng mô tả. Ba phương án đứng cạnh
@@ -786,7 +797,7 @@
   // Một dòng "bot trả lời ai" cho thẻ: đọc là biết ngay bot đang nói chuyện với ai, không phải mở form.
   function tomTatDoiTuong(b) {
     var s = tomTatAi(b), g = b.gio_truc || {}, nl = (b.ngoai_le || []).length;
-    if (g.tu && g.den) s += " · " + window.t("cb.tt_gio_truc", { tu: g.tu, den: g.den });
+    if (g.tu && g.den) s += " · " + window.t("cb.tt_gio_truc", { tu: g.tu, den: g.den }) + (g.tz ? " (" + g.tz.replace(/_/g, " ") + ")" : "");
     // Per-chat exceptions (0.172.0) on the card: a chat running at another level must never be invisible.
     return nl ? s + " · " + window.t("cb.tt_ngoai_le", { n: nl }) : s;
   }
@@ -1039,6 +1050,12 @@
                 ' <input type="time" id="cbGioTu" value="' + esc(((b && b.gio_truc) || {}).tu || "") + '"></label>' +
               '<label>' + esc(window.t("cb.gio_den")) +
                 ' <input type="time" id="cbGioDen" value="' + esc(((b && b.gio_truc) || {}).den || "") + '"></label>' +
+            '</div>' +
+            // Timezone the hours are read in (owner, 2026-12-14). Empty = the system timezone in Settings, so a bot left on
+            // the default follows the owner when they change it there; pick one only for customers who live elsewhere.
+            '<div class="cb-gio-truc">' +
+              '<label>' + esc(window.t("cb.duty_tz")) +
+                ' <select id="cbGioTz">' + dutyTzOptions(((b && b.gio_truc) || {}).tz || "") + '</select></label>' +
             '</div>' +
             infoBody(esc(window.t("cb.hint_gio_truc"))) +
             // Owner yield (0.172.0 personal Zalo; Zalo OA and Messenger since issue #1693): minutes the bot stays out of a
@@ -1851,6 +1868,7 @@
       var gioTu = ((box.querySelector("#cbGioTu") || {}).value || "").trim();
       var gioDen = ((box.querySelector("#cbGioDen") || {}).value || "").trim();
       if (!gioTu !== !gioDen) return alert(window.t("cb.gio_thieu"));
+      var dutyTz = ((box.querySelector("#cbGioTz") || {}).value || "").trim();
       var nhuong = ((box.querySelector("#cbNhuongTay") || {}).value || "").trim();
       if (nhuong !== "" && !(/^\d+$/.test(nhuong) && +nhuong <= 240)) return alert(window.t("cb.nhuong_tay_sai"));
       var quiet = ((box.querySelector("#cbQuietWait") || {}).value || "").trim();
@@ -1890,7 +1908,7 @@
                     groups: co ? ds("group").join("\n") : "",
                     reply_when: co ? (the === "auto" ? "auto" : (giaTri("cbRw") || "mention")) : "mention",
                     account_ids: ids.join(","),
-                    gio_truc: gioTu ? JSON.stringify({ tu: gioTu, den: gioDen }) : "",
+                    gio_truc: gioTu ? JSON.stringify({ tu: gioTu, den: gioDen, tz: dutyTz }) : "",
                     nhuong_tay_phut: nhuong, bell_gap_min: bell, ngoai_le: JSON.stringify(excRows),
                     nhan_ket_ban: coZaloCaNhan() && (box.querySelector("#cbNhanKetBan") || {}).checked ? "1" : "0",
                     group_typing: (box.querySelector("#cbGroupTyping") || {}).checked === false ? "0" : "1",
