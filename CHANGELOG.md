@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.727.0] - 2026-12-14
+### Cải thiện
+- **Trang Ứng dụng gọn hơn khi nối nhiều tài khoản.** Mỗi dịch vụ giờ là một danh sách dòng: chấm trạng thái, tên, quyền và nút "...". Thẻ hiện 5 tài khoản đầu, bấm "Xem tất cả" để mở hết.
+- **Tài khoản cần xử lý luôn nằm trên cùng.** Tài khoản hết phiên đăng nhập có link "Kết nối lại" ngay trên dòng, không phải dò tìm.
+- **Thấy rõ quyền của từng tài khoản.** Toàn quyền màu đỏ, Ghi nháp màu cam, Chỉ đọc màu xanh.
+### Thêm mới
+- **Chọn nhiều tài khoản để làm một lần.** Từ hai tài khoản trở lên, mỗi dòng có ô tích: tích xong thì đổi quyền, tạm dừng hoặc xoá cả loạt. Trước khi xoá, Javis nói rõ những gì sẽ mất.
+
 ## [0.726.3] - 2026-12-14
 ### Sửa lỗi
 - **Nút A.I. trả lời không còn báo lỗi ngay khi ChatGPT quá tải.** Câu "Our servers are currently overloaded" giờ được tự thử lại vài lần trước khi báo lỗi, cả ở bot tự trả lời khách.
