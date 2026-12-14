@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.731.6] - 2026-12-14
+### Improved
+- Each account has its own bell. Notices, the unread count, mark as read and delete only touch the notices of the account that is signed in. An install with one owner behaves exactly as before.
+- A push notification rings only on the devices of the account it is for. A device registered before sign-in was turned on stays the owner's.
+- The result of background work for an account other than the owner goes back to that person only: their chat, the outside channel they asked from, and their bell. Never into Javis Core, never to the owner's Telegram.
+### Security
+- One account cannot read, mark or delete another account's notices, even with the id of the notice. Nor can it remove another person's notification device.
+
 ## [0.731.5] - 2026-12-14
 ### Security
 - **With user management turned off or removed, only the owner can use Javis**: other people's accounts cannot sign in, their existing sessions and API tokens are refused, and the work they queued does not start. Nothing is deleted: turn it back on and everything carries on.
