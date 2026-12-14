@@ -80,6 +80,20 @@ class ToolStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(calls)
         self.assertEqual(events[-1]['type'], 'error')
 
+    async def test_overloaded_stream_is_retryable(self):
+        # 2026-12-14: ChatGPT's "servers are currently overloaded" arrives inside a 200 stream; it is temporary.
+        busy = {"type": "response.failed", "response": {"error": {
+            "code": "server_error", "message": "Our servers are currently overloaded. Please try again later."}}}
+        events, calls, _ = await self.run_stream([[busy]])
+        self.assertFalse(calls)
+        self.assertEqual(events[-1]['type'], 'error')
+        self.assertTrue(events[-1].get('tam_thoi'))
+        self.assertIn('overloaded', events[-1]['content'])
+
+    async def test_plain_failure_is_not_retryable(self):
+        events, _, _ = await self.run_stream([[{"type": "response.failed", "error": {"message": "failed"}}]])
+        self.assertFalse(events[-1].get('tam_thoi'))
+
     async def test_multiple_read_rounds(self):
         history = dict(CALL, id='fc2', call_id='call2', name='history')
         events, calls, _ = await self.run_stream([

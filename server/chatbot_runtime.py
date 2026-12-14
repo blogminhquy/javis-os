@@ -3155,15 +3155,6 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                   file=sys.stderr)
             return {"text": "", "files": [], "im_lang": True}
         _compose_started(on_compose)
-        # The look at the customer's profile picture (customer_avatar.py) runs while the documents are searched, so a
-        # new customer's first reply rarely waits for it.
-        avatar_task = asyncio.ensure_future(avatar_hint(cfg, meta))
-
-        # Tra tài liệu TRƯỚC rồi nhét vào prompt, thay vì trông vào việc model tự chịu mở file.
-        # Lượt Tự đánh giá đã tra ở trên rồi, dùng lại kết quả đó chứ không quét đĩa lần hai.
-        if tl is None:
-            tl = await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
-        cfg["_tai_lieu"] = tl
         cfg["_kenh_luot"] = kenh_luot
         # Several short messages (issue #1833): the capability table of bot_split decides, for the hint and the join below.
         split_here = bot_split.splits(kenh_luot, chat_id)
@@ -3173,10 +3164,8 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         cfg["_zalo_labels"] = list((meta or {}).get("zalo_labels") or [])
         cfg["_ngu_canh_nhom"] = ngu_canh_nhom(meta, kenh_luot, aid_luot)
         cfg["_customer_profile"] = customer_profile(cfg, meta)
-        cfg["_avatar_hint"] = await avatar_task
         cfg["_chat_rules"] = chat_rules(cfg, meta)
         cfg["_ad_context"] = ad_context(cfg, meta)
-        cfg["_ngu_canh_plugin"] = await plugin_context(cfg, meta or {}, kenh_luot, aid_luot)
         # Trong nhóm Zalo cá nhân cả nhóm dùng CHUNG một mạch hội thoại (khoá theo nhóm), nên
         # model phải biết ai đang nói. Telegram giữ nguyên như cũ.
         text_engine = text
@@ -3185,7 +3174,18 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
             if ten_nguoi:
                 text_engine = f"[{ten_nguoi}] {text}"
         cfg.pop("_anh_loi", None)
-        text_engine, cfg["_anh"] = await anh_cho_bot(text_engine, gan_anh_cho(bot_id, meta, text), cfg)
+
+        async def docs_found():
+            # Tra tài liệu TRƯỚC rồi nhét vào prompt, thay vì trông vào việc model tự chịu mở file.
+            # Lượt Tự đánh giá đã tra ở trên rồi, dùng lại kết quả đó chứ không quét đĩa lần hai.
+            return tl if tl is not None else await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
+        # The documents, the profile-picture hint (customer_avatar.py), the plugins' lines and the customer's photo or
+        # voice do not depend on one another: run them together, so the customer waits for the slowest instead of the
+        # sum (2026-12-14; before, only the picture hint overlapped the documents and the rest ran one after another).
+        tl, cfg["_avatar_hint"], cfg["_ngu_canh_plugin"], (text_engine, cfg["_anh"]) = await asyncio.gather(
+            docs_found(), avatar_hint(cfg, meta), plugin_context(cfg, meta or {}, kenh_luot, aid_luot),
+            anh_cho_bot(text_engine, gan_anh_cho(bot_id, meta, text), cfg))
+        cfg["_tai_lieu"] = tl
         if (meta or {}).get("ghi_chu_dau"):
             # Lượt nối tiếp một câu trả lời đã bỏ (0.172.0): ghi chú chỉ cho model, không vào Hộp thư hay nhật ký.
             text_engine = str(meta["ghi_chu_dau"]) + "\n" + text_engine
@@ -3729,7 +3729,6 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
         cfg["_kenh_luot"], cfg["_tu_dong"] = kenh, False
         cfg["_ngu_canh_nhom"] = ngu_canh_nhom(meta, kenh, _aid)
         cfg["_customer_profile"] = customer_profile(cfg, meta)
-        cfg["_avatar_hint"] = await avatar_hint(cfg, meta)
         cfg["_chat_rules"] = chat_rules(cfg, meta)
         cfg["_ad_context"] = ad_context(cfg, meta)
         text_engine = text
@@ -3742,11 +3741,13 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
 
         async def no_media():
             return text_engine, []
-        # The documents, the plugins' lines and the look at the customer's photo do not depend on one another: run
-        # them together, the owner waits for the slowest instead of the sum (owner 2026-11-18: "A.I. viết" felt slow).
-        tl, cfg["_ngu_canh_plugin"], (text_engine, cfg["_anh"]) = await asyncio.gather(
+        # The documents, the plugins' lines, the look at the customer's photo and the profile-picture hint do not
+        # depend on one another: run them together, the owner waits for the slowest instead of the sum (owner
+        # 2026-11-18: "A.I. viết" felt slow). The picture hint ran alone before them until 2026-12-14 and could hold a
+        # new customer's draft for up to `customer_avatar.WAIT_S` before the documents were even searched.
+        tl, cfg["_ngu_canh_plugin"], (text_engine, cfg["_anh"]), cfg["_avatar_hint"] = await asyncio.gather(
             _tra_tai_lieu(bot_id, cfg, text, meta["chat_id"]), plugin_context(cfg, meta, kenh, _aid),
-            anh_cho_bot(text_engine, meta, cfg) if chu_khach else no_media())
+            anh_cho_bot(text_engine, meta, cfg) if chu_khach else no_media(), avatar_hint(cfg, meta))
         cfg["_tai_lieu"] = tl
         if lenh:
             # In the system prompt (strongest place) AND after the customer's words (the last thing read).

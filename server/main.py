@@ -4656,7 +4656,8 @@ def _chat_next_route(mcfg, failed: str, failed_key: str = "", tried=(), failed_a
     """Where a chat turn that ran out of quota goes next (0.354.0), or {} when nothing is left.
 
     `reason="signin"` (2026-11-12): the card lost its sign-in instead (`_note_signin_lost` already marked it); the
-    route is chosen the same way and only the status line says why.
+    route is chosen the same way and only the status line says why. `reason="overload"` (2026-12-14): the provider
+    stayed busy through the engine's own retries; the next CARD is tried, never another account of the same one.
 
     The failing account is already resting (`_note_pin_limit`, `_note_api_limit`), so `_route_ready` and the
     account pickers skip it. Same card first while it still has an account that can run, then the usage order,
@@ -4680,7 +4681,9 @@ def _chat_next_route(mcfg, failed: str, failed_key: str = "", tried=(), failed_a
         print(f"[routing] claude token takeover: {type(e).__name__}: {e}", file=sys.stderr)
     same = None
     try:
-        if plan_accounts.in_use(failed) and plan_accounts.has_extra(mcfg, failed) and _route_ready(mcfg, failed):
+        if reason == "overload":
+            pass      # every account of a card reaches the same busy servers: go straight to the next card
+        elif plan_accounts.in_use(failed) and plan_accounts.has_extra(mcfg, failed) and _route_ready(mcfg, failed):
             acc = plan_accounts.pick(mcfg, failed)
             ran = failed_account or _PLAN_ACCOUNT_LAST.get(failed, plan_accounts.MAIN)
             if acc and acc["id"] != ran:
@@ -4736,6 +4739,9 @@ def _chat_next_route(mcfg, failed: str, failed_key: str = "", tried=(), failed_a
         if reason == "signin":
             vi = f"Đang dùng {_route_name(cand)} vì {_route_name(failed)} mất đăng nhập."
             en = f"Using {_route_name(cand)} because {_route_name(failed)} lost its sign-in."
+        elif reason == "overload":
+            vi = f"Đang dùng {_route_name(cand)} vì {_route_name(failed)} đang quá tải."
+            en = f"Using {_route_name(cand)} because {_route_name(failed)} is overloaded."
         else:
             vi = f"Đang dùng {_route_name(cand)} vì {_route_name(failed)} hết lượt."
             en = f"Using {_route_name(cand)} because {_route_name(failed)} is out of quota."
@@ -29907,6 +29913,12 @@ def _tg_quota_out(out: str, prov: str, kind: str, api_key: str, mcfg, account: s
     return True
 
 
+def _tg_busy_out(out: str) -> bool:
+    """Whether a channel turn's error string says the provider is overloaded (2026-12-14), after the engine already
+    retried it in place. Nothing rests: an overload is the provider's, not an account's, and passes in minutes."""
+    return isinstance(out, str) and engine._qua_tai({"content": out})
+
+
 def _tg_signin_out(out: str, prov: str, account: str = None) -> bool:
     """Whether a channel turn's error string says its plan card lost its sign-in (2026-11-12). When it does, the card
     is marked signed out, so the next route and the next turns skip it (`_note_signin_lost`)."""
@@ -30116,6 +30128,10 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
                 _why = "quota"
             elif _tg_signin_out(out, _tg_signin_card(prov, kind, api_key), account=_acc):
                 _why = "signin"
+            elif (not bot or chatbot_store.quota_fallback_on(bot)) and _tg_busy_out(out):
+                # 2026-12-14: the provider stayed overloaded through every retry (`thu_lai_khi_tam_thoi`). Same rule
+                # as quota: a customer bot moves on only when the owner allowed it to answer on the next model.
+                _why = "overload"
             else:
                 break
             _nxt = _chat_next_route(mcfg, prov, api_key if kind == "api" else "", _tried,

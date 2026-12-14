@@ -284,10 +284,13 @@ check("'Try bot' turn: line reached its prompt", "computed by plugin" in prompts
 remove_plugins()
 
 src = (SERVER / "chatbot_runtime.py").read_text(encoding="utf-8")
-# The owner's "A.I. reply" turn runs it next to the document lookup and the photo (asyncio.gather, 2026-11-18).
-check("all three turn kinds attach the plugin context", src.count('cfg["_ngu_canh_plugin"] = await plugin_context(') == 2
-      and 'tl, cfg["_ngu_canh_plugin"], (text_engine, cfg["_anh"]) = await asyncio.gather(' in src
-      and "plugin_context(cfg, meta, kenh, _aid)," in src)
+# The owner's "A.I. reply" turn runs it next to the document lookup and the photo (asyncio.gather, 2026-11-18); the
+# live bot turn does the same since 2026-12-14. The "Try bot" turn still awaits it alone.
+check("all three turn kinds attach the plugin context", src.count('cfg["_ngu_canh_plugin"] = await plugin_context(') == 1
+      and 'tl, cfg["_ngu_canh_plugin"], (text_engine, cfg["_anh"]), cfg["_avatar_hint"] = await asyncio.gather(' in src
+      and "plugin_context(cfg, meta, kenh, _aid)," in src
+      and 'tl, cfg["_avatar_hint"], cfg["_ngu_canh_plugin"], (text_engine, cfg["_anh"]) = await asyncio.gather(' in src
+      and "plugin_context(cfg, meta or {}, kenh_luot, aid_luot)," in src)
 check("no em dash in this file", chr(0x2014) not in open(__file__, encoding="utf-8").read())
 
 print(f"\n{'ALL OK' if not fails else str(len(fails)) + ' FAILED'}")
