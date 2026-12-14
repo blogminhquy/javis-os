@@ -384,5 +384,89 @@ plan = " | ".join(r[3] for r in big._read("EXPLAIN QUERY PLAN " + stream_sql, st
 check("the dated part comes out of the index already in order (no sort)",
       "idx_sessions_scope" in plan and "TEMP B-TREE" not in plan, plan)
 
+# ── 5. the Partners page: newest chat and newest message of each assistant ──
+# Both were reads of the whole store (a GROUP BY over every chat, a MAX over every message of a channel), asked by
+# five requests each time the page opened. The old statements stay here as the reference.
+def old_newest_by_channel(store, brain, prefix):
+    cond, bparams = sessions.loc_brain(brain)
+    sql = "SELECT channel, MAX(updated_at) AS m FROM sessions s WHERE s.channel LIKE ? AND s.msg_count > 0"
+    params = [prefix + "%"]
+    if cond:
+        sql += " AND " + cond
+        params += bparams
+    return {r["channel"]: float(r["m"] or 0) for r in store._read(sql + " GROUP BY channel", tuple(params))
+            if r["channel"].startswith(prefix)}          # channel names are written in lowercase by the app
+
+
+def old_activity(store, brain, since, cap=99, count=True):
+    cond, bparams = sessions.loc_brain(brain)
+    extra = (" AND " + cond) if cond else ""
+    out = {}
+    for slug, ts in since.items():
+        ch = "agent:" + str(slug)
+        last_sql = f"(SELECT MAX(m.ts) FROM messages m JOIN sessions s ON s.id = m.session_id WHERE s.channel = ?{extra})"
+        if not count:
+            rows = store._read(f"SELECT 0, {last_sql}", tuple([ch] + list(bparams)))
+        else:
+            rows = store._read(
+                "SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM messages m JOIN sessions s ON s.id = m.session_id "
+                f"WHERE s.channel = ?{extra} AND m.role = 'assistant' AND m.ts > ? LIMIT ?)), {last_sql}",
+                tuple([ch] + list(bparams) + [float(ts or 0), max(1, int(cap)), ch] + list(bparams)))
+        n, last = (rows[0][0], rows[0][1]) if rows else (0, 0)
+        out[str(slug)] = {"n": int(n or 0), "last_at": float(last or 0)}
+    return out
+
+
+SCOPES = [None, "brain", ["brain", "/abs/brain"], ["/other"], ["/nowhere"]]
+bad = [(b, pre) for b in SCOPES for pre in ("agent:", "bot:", "team", "agent:m", "zz", "")
+       if st.moc_cap_nhat_theo_kenh(b, pre) != old_newest_by_channel(st, b, pre)]
+check("the newest chat of each channel under a prefix equals the old GROUP BY (random store, every scope)", not bad, bad[:3])
+check("a chat without a message is still not 'just written to'",
+      all(v > 0 for v in st.moc_cap_nhat_theo_kenh(None, "agent:").values()))
+
+# A store written the normal way: several chats per assistant, two brains, archived chats, a chat whose last write is
+# not a message (renamed after its last reply), an assistant with only an empty chat.
+pa = sessions.SessionStore(Path(_TMP) / "partners.db")
+made = {}
+for i in range(60):
+    slug = rnd.choice(["mia", "leo", "kim"])
+    sid = pa.create_session(brain=rnd.choice(["brain", "/abs/brain", "/other"]), engine="cli", channel="agent:" + slug)
+    made.setdefault(slug, []).append(sid)
+    for _k in range(rnd.randint(0, 4)):
+        pa.append_message(sid, rnd.choice(["user", "assistant"]), "words")
+    if rnd.random() < 0.2:
+        pa.archive(sid, True)
+    if rnd.random() < 0.3:
+        pa.rename(sid, "renamed %d" % i)
+pa.create_session(brain="brain", engine="cli", channel="agent:empty")
+slugs = {"mia": 0, "leo": 0, "kim": time.time() - 1, "empty": 0, "nobody": 0}
+bad = [(b, c) for b in SCOPES for c in (True, False)
+       if pa.agent_activity(b, dict(slugs), count=c) != old_activity(pa, b, dict(slugs), count=c)]
+check("each assistant's unread replies and newest message equal the old reads, every scope", not bad, bad[:3])
+check("...with a small cap too", pa.agent_activity(["brain"], dict(slugs), cap=2) == old_activity(pa, ["brain"], dict(slugs), cap=2))
+bad = [b for b in SCOPES if pa.moc_cap_nhat_theo_kenh(b, "agent:") != old_newest_by_channel(pa, b, "agent:")]
+check("...and so does the newest chat of each assistant", not bad, bad)
+was = pa.agent_activity(None, {"mia": 0}, count=False)["mia"]["last_at"]
+pa.append_message(made["mia"][0], "assistant", "a late reply in an old chat")
+now_ = pa.agent_activity(None, {"mia": 0}, count=False)
+check("a reply in an old chat moves the assistant's newest message",
+      now_ == old_activity(pa, None, {"mia": 0}, count=False) and now_["mia"]["last_at"] > was)
+pa.close()
+
+partner_reads = {
+    "newest chat per assistant": lambda: big.moc_cap_nhat_theo_kenh(BR, "agent:"),
+    "newest message per assistant": lambda: big.agent_activity(BR, {"mia": 0, "leo": 0}, count=False),
+}
+check("on the grown store both still answer as before",
+      big.moc_cap_nhat_theo_kenh(BR, "agent:") == old_newest_by_channel(big, BR, "agent:")
+      and big.agent_activity(BR, {"mia": 0, "leo": 0, "x": 0}, count=False)
+      == old_activity(big, BR, {"mia": 0, "leo": 0, "x": 0}, count=False))
+before = {k: steps(f) for k, f in partner_reads.items()}
+grow(30000, 3)
+after = {k: steps(f) for k, f in partner_reads.items()}
+for k in partner_reads:
+    check("%s: three times the chats, the same work (%d -> %d steps)" % (k, before[k], after[k]),
+          after[k] < before[k] * 1.5 + 400, (before[k], after[k]))
+
 print("\nFAIL:" if fails else "\nOK - history_scale", fails or "")
 sys.exit(1 if fails else 0)

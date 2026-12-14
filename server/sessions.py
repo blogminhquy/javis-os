@@ -2048,15 +2048,60 @@ class SessionStore:
     def moc_cap_nhat_theo_kenh(self, brain: Any, tien_to: str) -> Dict[str, float]:
         """{kênh: updated_at mới nhất} cho các kênh bắt đầu bằng `tien_to` (vd "agent:").
         Trang Cộng sự dùng để xếp trợ lý vừa chat gần nhất lên đầu và (0.142.0) hiện GIỜ NHẮN GẦN NHẤT trên thẻ. Chỉ
-        tính phiên đã có tin: bấm vào một trợ lý là trang tạo sẵn một phiên trống, phiên đó không phải "vừa nhắn"."""
-        cond, bparams = loc_brain(brain)
-        sql = "SELECT channel, MAX(updated_at) AS m FROM sessions s WHERE s.channel LIKE ? AND s.msg_count > 0"
-        params: list = [tien_to + "%"]
-        if cond:
-            sql += " AND " + cond
-            params += bparams
-        sql += " GROUP BY channel"
-        return {r["channel"]: float(r["m"] or 0) for r in self._read(sql, tuple(params))}
+        tính phiên đã có tin: bấm vào một trợ lý là trang tạo sẵn một phiên trống, phiên đó không phải "vừa nhắn".
+
+        Performance (2026-12-14): it was one GROUP BY over every chat of the store, asked by five requests of the
+        Partners page and by the app at start. Now the channels are read off the index (one seek each) and each one's
+        newest chat with a message is the first such row of its index range."""
+        _, keys = loc_brain(brain)
+        out: Dict[str, float] = {}
+        for b in (keys or self._distinct_brains()):
+            for ch in self._channels_with_prefix(b, tien_to):
+                for state in (0, 1):
+                    rows = self._read(
+                        "SELECT s.updated_at FROM sessions s INDEXED BY idx_sessions_scope WHERE s.brain = ? "
+                        "AND s.channel = ? AND s.archived = ? AND s.msg_count > 0 ORDER BY s.updated_at DESC LIMIT 1",
+                        (b, ch, state))
+                    if rows:
+                        out[ch] = max(out.get(ch, 0.0), float(rows[0][0] or 0))
+        return out
+
+    def _channels_with_prefix(self, brain_key: str, prefix: str) -> List[str]:
+        """The channels `brain_key` has chats on that start with `prefix` (as written: channel names are lowercase), by
+        seeks on idx_sessions_scope, never a walk over the chats."""
+        prefix = str(prefix or "")
+        out: List[str] = []
+        row = self._read("SELECT MIN(channel) FROM sessions INDEXED BY idx_sessions_scope WHERE brain = ? AND channel >= ?",
+                         (brain_key, prefix))
+        while row and row[0][0] is not None and len(out) < self._SCAN_MAX:
+            ch = str(row[0][0])
+            if not ch.startswith(prefix):
+                break
+            out.append(ch)
+            row = self._read("SELECT MIN(channel) FROM sessions INDEXED BY idx_sessions_scope "
+                             "WHERE brain = ? AND channel > ?", (brain_key, ch))
+        return out
+
+    def _channel_last_message(self, keys: List[str], channel: str) -> float:
+        """Time of the newest message in any chat of `channel` (0 when it has none).
+
+        A chat's newest message is never later than its `updated_at` (a message sets both to the same instant, and
+        every later write only moves `updated_at` forward), so the chats are read newest first and the walk stops at
+        the first chat whose `updated_at` is not past the newest message found. Usually that is the second chat. It
+        was a MAX over every message of every chat of the channel (performance, 2026-12-14)."""
+        streams = [("SELECT s.id, s.updated_at, s.rowid AS _rid FROM sessions s INDEXED BY idx_sessions_scope "
+                    f"WHERE s.brain = ? AND s.channel = ? AND s.archived = ? {self._NEWEST}", (b, channel, state))
+                   for b in (keys or self._distinct_brains()) for state in (0, 1)]
+        best, seen, want = 0.0, 0, 8
+        while True:
+            rows = self._newest(streams, want)
+            for r in rows[seen:]:
+                got = self._read("SELECT MAX(ts) FROM messages WHERE session_id = ?", (r["id"],))
+                best = max(best, float((got[0][0] if got else 0) or 0))
+            seen = len(rows)
+            if len(rows) < want or float(rows[-1]["updated_at"] or 0) <= best:
+                return best
+            want *= 4
 
     def agent_activity(self, brain: Any, since: Dict[str, float], cap: int = 99,
                        count: bool = True) -> Dict[str, Dict[str, float]]:
@@ -2069,16 +2114,14 @@ class SessionStore:
         out: Dict[str, Dict[str, float]] = {}
         for slug, ts in since.items():
             ch = "agent:" + str(slug)
-            last_sql = f"(SELECT MAX(m.ts) FROM messages m JOIN sessions s ON s.id = m.session_id WHERE s.channel = ?{extra})"
-            if not count:
-                rows = self._read(f"SELECT 0, {last_sql}", tuple([ch] + list(bparams)))
-            else:
+            n = 0
+            if count:
                 rows = self._read(
-                    "SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM messages m JOIN sessions s ON s.id = m.session_id "
-                    f"WHERE s.channel = ?{extra} AND m.role = 'assistant' AND m.ts > ? LIMIT ?)), {last_sql}",
-                    tuple([ch] + list(bparams) + [float(ts or 0), max(1, int(cap)), ch] + list(bparams)))
-            n, last = (rows[0][0], rows[0][1]) if rows else (0, 0)
-            out[str(slug)] = {"n": int(n or 0), "last_at": float(last or 0)}
+                    "SELECT COUNT(*) FROM (SELECT 1 FROM messages m JOIN sessions s ON s.id = m.session_id "
+                    f"WHERE s.channel = ?{extra} AND m.role = 'assistant' AND m.ts > ? LIMIT ?)",
+                    tuple([ch] + list(bparams) + [float(ts or 0), max(1, int(cap))]))
+                n = rows[0][0] if rows else 0
+            out[str(slug)] = {"n": int(n or 0), "last_at": self._channel_last_message(list(bparams), ch)}
         return out
 
     # ── ghim / icon / project của một hội thoại ──
