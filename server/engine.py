@@ -329,6 +329,33 @@ def provider_message(body_text) -> str:
     return msg.strip() + (f" ({kind})" if isinstance(kind, str) and kind.strip() else "")
 
 
+# What a provider says INSIDE a 200 stream when its servers are busy (ChatGPT's `response.failed`: "Our servers are
+# currently overloaded. Please try again later."). Narrow on purpose: a usage limit ("rate limit", "usage limit") is a
+# quota, handled by account rotation and the quota hop, and must not be retried in place.
+_STREAM_BUSY_PATTERNS = ("overloaded", "high demand", "at capacity", "over capacity", "temporarily unavailable",
+                         "server_error", "server error", "internal error", "service unavailable")
+
+
+def ev_stream_error(label: str, err) -> dict:
+    """Error event for a failure the provider reports inside an already-open stream (HTTP status was 200).
+
+    Before 2026-12-14 these were never marked temporary, so one "servers are currently overloaded" from ChatGPT ended
+    the whole turn at once, while the same message as an HTTP 503 was retried (field report: the inbox "A.I. reply"
+    button failing on a busy ChatGPT). Busy-server failures now carry `tam_thoi` like `ev_loi_http`, and
+    `thu_lai_khi_tam_thoi` runs the turn again while nothing has gone out yet."""
+    if isinstance(err, dict):
+        msg = str(err.get("message") or "").strip()
+        code = str(err.get("code") or err.get("type") or "").strip()
+    else:
+        msg, code = str(err or "").strip(), ""
+    ev = {"type": "error", "content": f"{label}: " + (msg or code or _c("lỗi", "error"))}
+    low = (msg + " " + code).lower()
+    if any(p in low for p in _STREAM_BUSY_PATTERNS):
+        ev["tam_thoi"] = True
+        ev["ma"] = 529 if any(p in low for p in ("overloaded", "high demand", "capacity")) else 503
+    return ev
+
+
 def _qua_tai(ev: dict) -> bool:
     """The provider is overloaded (503/529 or an "overloaded"/"high demand" body), not a broken request."""
     low = str(ev.get("content") or "").lower()
@@ -1970,8 +1997,7 @@ async def _openai_responses_stream_once(access_token, account_id, model, message
                         _observe_team_request(_request_usage(obj.get("response") or {}, usage_event_id))
                     elif et in ("response.failed", "error", "response.error"):
                         err = (obj.get("response") or {}).get("error") or obj.get("error") or {}
-                        msg = err.get("message") if isinstance(err, dict) else str(err)
-                        yield {"type": "error", "content": "ChatGPT: " + (msg or _c("lỗi", "error"))}
+                        yield ev_stream_error("ChatGPT", err)
                         return
                 if usage:
                     yield {"type": "usage", "input": usage.get("input_tokens", 0), "output": usage.get("output_tokens", 0)}
@@ -3144,8 +3170,7 @@ async def _responses_with_mcp_account(access_token, account_id, model, messages,
                             usage_out += _u.get("output_tokens", 0) or 0
                         elif et in ("response.failed", "error", "response.error"):
                             err = (obj.get("response") or {}).get("error") or obj.get("error") or {}
-                            msg = err.get("message") if isinstance(err, dict) else str(err)
-                            yield {"type": "error", "content": "ChatGPT: " + (msg or _c("lỗi", "error"))}
+                            yield ev_stream_error("ChatGPT", err)
                             return
             except Exception as e:
                 yield ev_loi_exc(_c("ChatGPT lỗi", "ChatGPT error"), e)
