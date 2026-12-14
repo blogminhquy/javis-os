@@ -2862,6 +2862,10 @@ def last_used_brain() -> str:
     return _brain_dang_mo()[0] or ""
 
 
+# resolve_vault's source when the header named a folder the turn's account may not use as a brain.
+REFUSED = "refused"
+
+
 def resolve_vault(raw_vault):
     """(vault_root, nguồn, header_hỏng) cho một lượt gọi hub.
 
@@ -2872,8 +2876,9 @@ def resolve_vault(raw_vault):
     """
     raw = (raw_vault or "").strip()
     header_hong = ""
-    # brain_scope.py: another account than the owner uses only a brain of the list, named in the header or not.
-    who = identity.acting_account()
+    # brain_scope.py: the turn of another account than the owner uses only a brain of the list, named in the header
+    # or not.
+    who = _hub_account()
     refused = False
     if raw:
         # Ba cách đọc, nguyên văn trước: đường dẫn ASCII như cũ; dạng mã hoá phần trăm (Codex
@@ -2892,7 +2897,7 @@ def resolve_vault(raw_vault):
                     # owner. The folder as written, so a brain of the list that is a link to another drive stays listed.
                     written = Path(thu).expanduser()
                     brain_scope.note(written, _brains_dir(), ("refused:" if who else "") + "hub:vault-header",
-                                     identity.acting_user())
+                                     identity.turn_user(turn_context.current()))
                     if not brain_scope.usable(written, _brains_dir(), who):
                         refused = True
                         continue
@@ -2902,7 +2907,7 @@ def resolve_vault(raw_vault):
         header_hong = raw
         if refused:
             # A folder named on purpose and refused: no other brain in its place, which would be a silent swap.
-            return None, "", header_hong
+            return None, REFUSED, header_hong
     root, nguon = _brain_dang_mo()
     if root and not brain_scope.usable(root, _brains_dir(), who):
         root = ""
@@ -2987,9 +2992,13 @@ def _gate_take_brain(name, arguments, spec, bound):
     return args, (wanted.strip() if bound else "")
 
 
-def _chan_doan_thieu_brain(header_hong):
+def _chan_doan_thieu_brain(header_hong, refused=False):
     """Phần đuôi gắn vào lỗi khi hub không suy ra nổi brain nào. Phải nêu ĐÍCH DANH thứ còn
     thiếu và ai gây ra nó, vì đứng từ phía client thì lỗi gốc nói y như một lỗi cấu hình máy."""
+    if refused:
+        # Another account's turn named a folder outside the brain list. Said without telling whether it exists.
+        return ("\n\n(The X-Javis-Vault header names a folder this account may not use as a brain. Only brains in the "
+                "brain list can be used. Use one of those, or ask the owner.)")
     dau = ""
     if header_hong:
         dau = (f"Header X-Javis-Vault có gửi nhưng trỏ vào \"{header_hong}\", đường dẫn này "
@@ -3115,7 +3124,7 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
         elif not vault_root and result.startswith("ERROR:"):
             # Không suy ra nổi brain: chỉ gắn chẩn đoán vào LỖI, để tool không cần brain
             # (POS, Gmail...) không phải gánh một đoạn văn không liên quan.
-            result += _chan_doan_thieu_brain(vault_header_hong)
+            result += _chan_doan_thieu_brain(vault_header_hong, vault_nguon == REFUSED)
         return {"jsonrpc": "2.0", "id": mid, "result": {
             "content": [{"type": "text", "text": result}],
             "isError": result.startswith("ERROR:"),

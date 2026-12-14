@@ -109,20 +109,6 @@ def acting_user() -> str:
     return p.user_id if p is not None else ""
 
 
-def acting_account() -> str:
-    """The account behind the code running now when it is someone other than the owner: its id, or NO_ACCOUNT for a
-    turn stamped with nobody. "" for the owner, for a turn that names no account (a customer bot's), and when no turn
-    is running and the request or connection was not signed in as another account (a public route, the server working
-    on its own): those keep the rules they always had."""
-    turn = turn_context.current()
-    if isinstance(turn, dict):
-        return turn_account(turn)
-    p = connection()
-    if p is not None and p.known and not p.is_owner:
-        return p.user_id
-    return ""
-
-
 def creator(user_id=None) -> str:
     """What a store keeps as the creator of a new row: "" for the owner, the id for anyone else. `None` asks who is
     acting now. A row with no creator is the owner's, so a single-user install stores nothing new and every row made

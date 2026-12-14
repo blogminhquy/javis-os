@@ -913,7 +913,8 @@ def _brain_memory_dir(brain: str) -> Path:
     if not brain or brain == "brain":
         root = _default_brain_dir()
     else:
-        root = Path(brain) if os.path.isdir(brain) else _default_brain_dir()
+        # Through the one resolver, so a folder another account may not use is not read or written here either.
+        root = Path(_brain_root(brain))
     mem = _thu_muc_bo_nho(root)
     try:
         _gop_memory_lac_chu_hoa(root, mem)
@@ -10751,12 +10752,14 @@ brain_ident.set_default_dir(_default_brain_dir)
 def _brain_root(brain: str) -> str:
     if not brain or brain == "brain":
         return str(_default_brain_dir())
-    # brain_scope.py: a folder outside the brain list is recorded. The owner may still use it; another account may not,
-    # and gets the default brain, as for a folder that is gone.
+    # brain_scope.py: a folder outside the brain list is recorded. The owner's turn may still use it; the turn of another
+    # account may not, and gets the default brain, as for a folder that is gone. Only the turn decides: a request with
+    # no turn is gated by its route class, and a public route serves records the owner made.
     if _BRAIN_IS_DIR.get(brain) and not brain_scope.listed(brain, BRAINS_DIR):
-        who = identity.acting_account()
+        turn = turn_context.current()
+        who = identity.turn_account(turn)
         brain_scope.note(brain, BRAINS_DIR, ("refused:" if who else "") + "chat:" + sys._getframe(1).f_code.co_name,
-                         identity.acting_user())
+                         identity.turn_user(turn))
         if not brain_scope.usable(brain, BRAINS_DIR, who):
             return str(_default_brain_dir())
     return brain if _BRAIN_IS_DIR.get(brain) else str(_default_brain_dir())

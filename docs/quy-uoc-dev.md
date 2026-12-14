@@ -319,16 +319,21 @@ Kết nối (MCP) mặc định là của chủ. Tài khoản khác chỉ dùng 
 
 ## Thư mục làm brain (từ 2026-12-14)
 
-Brain là thư mục nằm thẳng trong `BRAINS_DIR`, kể cả một liên kết (symlink) đặt ở đó. `server/brain_scope.py` giữ
-luật này ở hai cửa: `main._brain_root` (lượt chat và mọi route nhận tên brain) và `mcp_hub.resolve_vault` (header
-`X-Javis-Vault`).
+Brain là thư mục nằm thẳng trong `BRAINS_DIR`, kể cả một liên kết (symlink, junction) đặt ở đó. Brain liên kết được
+nhận ở cả hai dạng: tên liên kết và thư mục nó trỏ tới (Javis chuyển brain đi ở dạng đã phân giải: header hub tự ghi,
+brain của phiên, của việc Kanban). `server/brain_scope.py` giữ luật này ở hai cửa: `main._brain_root` (lượt chat, bộ
+nhớ `_brain_memory_dir` và mọi route nhận tên brain) và `mcp_hub.resolve_vault` (header `X-Javis-Vault`).
 
 - Chủ máy vẫn dùng được mọi thư mục, chỉ bị ghi vào `brain_outside.jsonl`. Máy một chủ không đổi gì.
-- Tài khoản khác (`identity.acting_account()` khác rỗng) chỉ dùng brain trong danh sách. Hỏi thư mục ngoài thì
-  `_brain_root` trả brain mặc định, hub trả không brain nào (không lặng lẽ đổi sang brain khác).
-- Thêm một cửa mới nhận đường dẫn làm brain thì hỏi `brain_scope.usable(folder, BRAINS_DIR, identity.acting_account())`.
-- Chưa có quyền theo từng brain: tài khoản khác vẫn tới được brain mặc định. Chặng D3 và F1 phải lo việc gắn lượt của
-  họ vào đúng brain được cấp.
+- Lượt của tài khoản khác (`identity.turn_account(turn)` khác rỗng) chỉ dùng brain trong danh sách. Hỏi thư mục ngoài
+  thì `_brain_root` trả brain mặc định, hub trả không brain nào (nguồn `REFUSED`, không lặng lẽ đổi sang brain khác).
+- Chỉ lượt quyết định. Yêu cầu HTTP không có lượt thì do lớp của route lo: route công khai (file chia sẻ) phục vụ thứ
+  chủ đã làm, nên không được đọc theo người đang đăng nhập.
+- Thêm một cửa mới nhận đường dẫn làm brain thì đi qua `_brain_root`, hoặc hỏi
+  `brain_scope.usable(folder, BRAINS_DIR, identity.turn_account(turn_context.current()))`.
+- Việc còn lại cho D3, khi lượt của tài khoản khác mở ra: chưa có quyền theo từng brain (họ vẫn tới được brain mặc
+  định); route mở cho tài khoản khác phải tự kiểm brain bằng `usable`; nhắc lịch và vòng lặp nhận trường `brain` tuỳ ý
+  và chạy không đóng dấu (quyền của chủ); `image_gen._resolve_vault` lấy brain mặc định khi hub không trao brain.
 
 ## Viết CHANGELOG.md
 

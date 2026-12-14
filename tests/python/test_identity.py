@@ -18,9 +18,6 @@ Contract:
    the owner through the system; a connection bound as nobody does not become the owner.
 6. `turn_context.py` is not touched: the turn gets its account as extra keys that survive bind and copy, and a
    turn made by code that does not stamp yet still reads as the owner's when it carries the owner flag.
-7. `acting_account` names the account other than the owner behind the code running now: the turn's when a turn
-   runs, else the signed-in request's. The owner, a customer bot's turn, an unsigned request and the server on its
-   own give "", and a turn stamped with nobody gives NO_ACCOUNT.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
@@ -267,30 +264,6 @@ src = (Path(SERVER) / "main.py").read_text(encoding="utf-8")
 check("the dashboard turn no longer hard-codes the owner",
       'turn_context.make("dashboard", chat_id=conv_sid, la_chu=True' not in src
       and src.count("la_chu=_principal.is_owner") == 2)
-
-# 7. acting_account
-def _acting(turn=None, conn=None):
-    ctok = identity.bind_connection(conn) if conn is not None else None
-    ttok = turn_context.bind(turn) if turn is not None else None
-    try:
-        return identity.acting_account()
-    finally:
-        if ttok is not None:
-            turn_context.reset(ttok)
-        if ctok is not None:
-            identity.reset_connection(ctok)
-
-
-check("acting_account: the server on its own is nobody else", _acting() == "")
-check("acting_account: another account's turn", _acting({"user_id": "lan"}) == "lan")
-check("acting_account: the owner's turn", _acting({"user_id": "owner"}) == "")
-check("acting_account: a turn stamped with nobody", _acting({"user_id": ""}) == identity.NO_ACCOUNT)
-check("acting_account: a customer bot's turn names no account", _acting({"la_chu": False}) == "")
-check("acting_account: a request signed in as another account", _acting(conn=identity.user("lan")) == "lan")
-check("acting_account: the owner's request", _acting(conn=identity.owner()) == "")
-check("acting_account: an unsigned public request keeps the old rules", _acting(conn=identity.NOBODY) == "")
-check("acting_account: the turn wins over the request it runs in",
-      _acting({"user_id": "owner"}, identity.user("lan")) == "")
 
 if _fails:
     raise SystemExit(f"FAILED: {_fails}")
