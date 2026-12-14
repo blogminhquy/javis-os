@@ -21,6 +21,9 @@ def test_resources():
         with patch.object(r.config, "STATE_DIR", root), TestClient(app) as client:
             for path in ("live", "cache", "history"):
                 assert client.get("/resources/" + path).status_code == 403
+            client.cookies.set("javis_session", r.config.new_session(user="guest"))
+            assert client.get("/resources/live").status_code == 403
+            assert client.post("/resources/cleanup", json={"groups":["graph"], "revision":"x"}, headers=headers).status_code == 403
             client.cookies.set("javis_session", r.config.new_session())
             assert client.post("/resources/limits", json={}).status_code == 403
             assert client.post("/resources/limits", json={"cpu": 101}, headers=headers).status_code == 422

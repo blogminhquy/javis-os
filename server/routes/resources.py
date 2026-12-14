@@ -23,7 +23,7 @@ import localefmt
 
 
 def owner(request: Request, response: Response):
-    if not config.valid_session(request.cookies.get("javis_session", "")):
+    if config.session_user(request.cookies.get("javis_session", "")) != config.OWNER_USER:
         raise HTTPException(403)
     if request.method == "POST" and request.headers.get("x-javis-resources") != "1":
         raise HTTPException(403)
