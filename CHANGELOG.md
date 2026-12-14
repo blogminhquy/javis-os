@@ -6,6 +6,37 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.730.3] - 2026-12-14
+### Sửa lỗi
+- **Nội bộ: bài test về đối tượng bot được trả lời không còn đỏ ngẫu nhiên khi máy bận.** Bài test chờ một khoảng cố định rồi kiểm tra ngay, nên lúc máy chậm câu trả lời của bot về trễ và làm đỏ cả bước sau. Giờ nó chờ đúng lúc bot xử lý xong từng tin. Bot trong ứng dụng không đổi gì.
+
+## [0.730.2] - 2026-12-14
+### Cải thiện
+- **Thông báo lỗi dễ nhìn hơn.** Trước đây lỗi hiện thành một khối đỏ to, chữ canh giữa, đè lên ô chat. Giờ nó là một thẻ tối gọn: biểu tượng cảnh báo bên trái, câu chữ đọc từ trái sang, nút đóng bên phải. Khi ô chat nằm ở chân màn hình, thông báo nằm ngay phía trên chứ không che chỗ bạn đang gõ.
+- **Thông báo thường gọn theo chữ.** Câu dài phải xuống dòng thì khung co lại vừa bằng dòng dài nhất, không còn là một thanh rộng với mấy chữ lọt thỏm ở giữa.
+
+## [0.730.1] - 2026-12-14
+### Cải thiện
+- **Javis biết rõ ai đứng sau mỗi yêu cầu và mỗi lượt chat.** Mỗi phiên đăng nhập, mỗi token và mỗi lượt chat trên dashboard giờ mang tên tài khoản của nó. Hôm nay Javis vẫn chỉ có một tài khoản là bạn nên bạn không thấy gì khác, đây là nền để sau này thêm người dùng mà không lẫn quyền.
+- **Không rõ là ai thì không được coi là chủ.** Chỗ nào chưa xác định được người gọi, Javis coi là chưa đăng nhập thay vì mặc định là bạn.
+
+## [0.730.0] - 2026-12-14
+### Thêm mới
+- **Tìm Fanpage trong hộp Fanpage đã kết nối.** Có từ 5 trang trở lên thì hộp có ô tìm kiếm ở trên cùng, gõ tên trang (không dấu cũng được), Page ID, tên Instagram hoặc tên bot là lọc ra ngay.
+### Cải thiện
+- **Nút trên mỗi Fanpage thành biểu tượng.** Kiểm tra, Sửa tự động, Đổi token và Gỡ kết nối giờ là bốn nút biểu tượng gọn trên một hàng; rê chuột (hoặc trình đọc màn hình) vẫn đọc được tên từng nút.
+### Sửa lỗi
+- **Các hộp ở trang Ứng dụng không còn tràn ra ngoài màn hình điện thoại.** Trước đây hộp rộng hơn màn hình nên bị cắt mất mép trái và phải.
+
+## [0.729.3] - 2026-12-14
+### Cải thiện
+- **Thống kê việc mở nhanh hơn khoảng 4 lần ở khoảng 7 ngày.** Thử với 200.000 việc: từ khoảng 0,5 giây còn khoảng 0,1 giây. Khoảng 30 ngày nhanh hơn khoảng 1,5 lần; khoảng 90 ngày trở lên gần như chưa đổi.
+- **Số việc trên thẻ từng trợ lý tải nhanh hơn khoảng 3 lần** khi có nhiều nhóm (thử với 300 nhóm: từ hơn 1 giây còn khoảng 0,35 giây). Nhóm không có việc đang mở không còn làm chậm phần này.
+- **Tab Việc của từng trợ lý mở nhanh hơn khoảng 2 lần** ở trợ lý tham gia hơn 100 nhóm.
+- **Tìm trong chat nhóm không ra kết quả nhanh hơn khoảng 2 lần** (nhóm 100.000 tin: từ 0,7 giây còn khoảng 0,35 giây).
+- **Hàng đợi và chi tiết việc của nhóm mở nhanh hơn 3-5 lần** ở nhóm có lịch sử dài.
+- **File `Javis/kanban.json` giờ luôn chứa việc đang làm.** Khi bảng có hơn 5.000 việc, file này trước đây chỉ giữ các việc cũ nhất; giờ giữ mọi việc chưa lưu trữ trước, phần còn lại là việc lưu trữ gần nhất. Mỗi lần ghi cũng nhẹ hơn khoảng 30%.
+
 ## [0.729.2] - 2026-12-14
 ### Sửa lỗi
 - **Một số thông báo ngắn trước đây không bao giờ hiện, giờ đã hiện.** Có bảy chỗ trong app gọi một hàm thông báo chưa từng tồn tại, nên bạn bấm xong mà không thấy gì: bật hoặc tắt "tự xếp chat vào dự án", cảnh báo khi thêm tài khoản model mà tài khoản chưa chạy được, lỗi khi đổi tên file trùng tên, lời nhắc "sửa note trên điện thoại đã tắt". Giờ các chỗ đó dùng chung thông báo sẵn có của app.

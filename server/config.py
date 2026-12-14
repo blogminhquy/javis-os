@@ -1721,18 +1721,45 @@ def _save_sessions():
         pass
 
 
-def new_session(ip: str = "", ua: str = "", remember: bool = True):
+# The account a session or an API token belongs to. Javis has one account, the owner, and a record without a "user"
+# field is the owner's: that is every session and token made before the field existed. The id is kept only for another
+# account, so nothing on disk changes for a single-user install. See server/identity.py.
+OWNER_USER = "owner"
+_USER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+
+
+def _other_user(user) -> str:
+    """The id to store for `user`: "" for the owner or for a value that is not an id."""
+    user = str(user or "").strip().lower()
+    return user if user != OWNER_USER and _USER_ID_RE.match(user) else ""
+
+
+def new_session(ip: str = "", ua: str = "", remember: bool = True, user: str = ""):
     """A new sign-in session. Returns the token for the cookie; only its hash is stored.
-    remember=False is "Keep me signed in" left unticked (see _SHORT_SESSION_IDLE)."""
+    remember=False is "Keep me signed in" left unticked (see _SHORT_SESSION_IDLE).
+    user names the account when it is not the owner's (see session_user)."""
     t = secrets.token_urlsafe(32)
     SESSIONS[_session_key(t)] = _time.time()
     _save_sessions()
     if ip or ua:
         note_session_device(t, ip, ua)
+    # After note_session_device, which replaces the whole record.
+    extra = {}
     if not remember:
-        SESSION_META.setdefault(_session_key(t), {})["remember"] = False
+        extra["remember"] = False
+    if _other_user(user):
+        extra["user"] = _other_user(user)
+    if extra:
+        SESSION_META.setdefault(_session_key(t), {}).update(extra)
         _save_session_meta()
     return t
+
+
+def session_user(token) -> str:
+    """The account of a live session: its stored user, else the owner. "" for a session that is not valid."""
+    if not valid_session(token):
+        return ""
+    return _other_user((SESSION_META.get(_session_key(token)) or {}).get("user")) or OWNER_USER
 
 
 # "Keep me signed in" left unticked (2026-11-14), for signing in on a device that is not one's own: the cookie then
@@ -1994,8 +2021,16 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
 
 
-def create_api_token(name: str, scope: str = "full") -> dict:
-    """Sinh token mới. Trả BẢN THÔ đúng một lần - về sau trên đĩa chỉ còn bản băm."""
+def token_user(entry) -> str:
+    """The account an API token acts for: its stored user, else the owner. "" when there is no token."""
+    if not isinstance(entry, dict):
+        return ""
+    return _other_user(entry.get("user")) or OWNER_USER
+
+
+def create_api_token(name: str, scope: str = "full", user: str = "") -> dict:
+    """Sinh token mới. Trả BẢN THÔ đúng một lần - về sau trên đĩa chỉ còn bản băm.
+    user names the account the token acts for when it is not the owner's (see token_user)."""
     raw = TOKEN_PREFIX + secrets.token_urlsafe(32)
     item = {
         "id": "tok_" + secrets.token_hex(6),
@@ -2006,6 +2041,8 @@ def create_api_token(name: str, scope: str = "full") -> dict:
         "created_at": _time.time(),
         "last_used_at": 0.0,
     }
+    if _other_user(user):
+        item["user"] = _other_user(user)
     items = _load_tokens()
     items.append(item)
     _save_tokens(items)

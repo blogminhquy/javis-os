@@ -150,7 +150,7 @@ async def fake_do_turn(conv_sid, message, *a, user_mid=0, **kw):
 
 
 _ns = dict(asyncio=asyncio, sys=sys, time=time, uuid=uuid, nghe_sua=nghe_sua, localefmt=localefmt,
-           turn_context=turn_context, store=session_store, send_raw=_noop, _persist_turn=_noop,
+           turn_context=turn_context, identity=__import__("identity"), _principal=__import__("identity").owner("system"), store=session_store, send_raw=_noop, _persist_turn=_noop,
            _CHAT_RUNTIME=types.SimpleNamespace(finish_job=lambda *a: None),
            context_runtime=types.SimpleNamespace(bind_trace=lambda *a: None, reset_trace=lambda *a: None,
                                                  event_fields=lambda *a: {}),

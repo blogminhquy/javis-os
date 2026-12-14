@@ -5677,8 +5677,20 @@ div.info-body > * { margin: 0; font-size: inherit; }
 .mp-toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
   z-index: 3300; box-sizing: border-box; width: max-content; max-width: min(calc(100vw - 32px), 560px); padding: 8px 16px;
   border-radius: 20px; background: rgba(20, 20, 20, .92); color: #fff; font-size: 15px; line-height: 1.4; text-align: center;
-  text-wrap: balance;
+  text-wrap: balance; border: 1px solid rgba(255, 255, 255, .12);   /* the hairline keeps its edge on a dark page */
   pointer-events: none; animation: mp-fade .15s ease; }
+/* 2026-12-14 (owner: the solid red block was hard on the eye): an error keeps the dark notice and says "error" with a
+   warning mark. The sentence reads from the left, and the notice can be closed. */
+.mp-toast.is-error { display: flex; align-items: center; gap: 10px; max-width: min(calc(100vw - 32px), 460px); min-height: 48px;
+  padding: 4px 4px 4px 14px; border-radius: 14px; background: rgba(28, 26, 24, .96); text-align: left; text-wrap: pretty;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .28); pointer-events: auto; }
+.mp-toast-ico { flex: none; display: grid; place-items: center; color: #ffb169; }
+.mp-toast-ico .ic { width: 20px; height: 20px; color: inherit; }
+.mp-toast-text { flex: 1; min-width: 0; padding: 8px 0; overflow-wrap: anywhere; }
+.mp-toast-x { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 10px;
+  background: none; color: #fff; opacity: .7; cursor: pointer; }
+.mp-toast-x:hover { opacity: 1; background: rgba(255, 255, 255, .12); }
+.mp-toast-x .ic { width: 18px; height: 18px; }
 @keyframes mp-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes mp-pop { from { opacity: 0; transform: translateY(8px) scale(.9); } to { opacity: 1; transform: none; } }
 @keyframes mp-up { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
@@ -5702,6 +5714,9 @@ select option, select optgroup { background-color: var(--bg2); color: var(--text
 /* Facebook Messenger card on the Apps page (0.311.0) */
 .msc .msc-list { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 12px; max-width: 760px; }
 .msc .msc-new { max-width: 760px; margin-bottom: 12px; }
+/* Search in the connected Pages dialog: fixed above the scrolling list; 16px so a phone does not zoom in. */
+.msc-q { flex: none; font-size: 16px; min-width: 0; box-sizing: border-box; }
+.msc-acc[hidden], .msc-none[hidden] { display: none; }
 .msc-form-head { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 8px; }
 .msc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .msc-field label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text2); margin-bottom: 4px; }
@@ -6166,6 +6181,9 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 .msc-app { display: inline-flex; line-height: 0; }
 .msc-app.soon { opacity: .38; filter: grayscale(.6); }
 .msc-acc .lv-actions .msc-del { color: var(--danger-ink, #b3261e); border-color: color-mix(in srgb, var(--danger-ink, #b3261e) 40%, transparent); }
+/* Card actions as icon buttons: 44px squares, the name in the tooltip. */
+.msc-acts .msc-ib { width: 44px; height: 44px; padding: 0; justify-content: center; font-size: 20px; }
+.msc-acts .msc-ib .ic { width: 20px; height: 20px; }
 /* Instagram on the Meta card (0.447.0) */
 /* Owner 29/11/2026: the Instagram and insights ticks became one line saying both ride on every login. */
 .msc-scopes-note { margin: 4px 0 12px; font-size: 15px; }

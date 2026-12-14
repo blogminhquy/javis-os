@@ -344,6 +344,9 @@ class TasksDeps:
 
 
 class TasksFeature:
+    # How many jobs the JSON mirror of a board holds at most (TaskStore.mirror_tasks).
+    MIRROR_LIMIT = 5000
+
     def __init__(self, deps: TasksDeps):
         self.deps = deps
         state_dir = Path(deps.state_dir or Path(__file__).parent)
@@ -418,20 +421,18 @@ class TasksFeature:
 
     def _snapshot_locked(self, root: str) -> None:
         try:
-            tasks = self.store.list_tasks(root, include_archived=True, limit=5000)
+            tasks = self.store.mirror_tasks(root, self.MIRROR_LIMIT)
             # MỘT truy vấn cho mọi task thay vì một truy vấn mỗi task (N+1). Với bảng đầy
             # tới trần 5000 thì đây là 5000 lượt round-trip sqlite biến thành 10 lượt.
-            events = self.store.list_events_bulk([t["id"] for t in tasks], 20)
+            # 2026-12-14: only the three fields a log line prints are read (event_lines_bulk).
+            events = self.store.event_lines_bulk([t["id"] for t in tasks], 20)
             for task in tasks:
                 task["log"] = [
                     {
-                        "ts": time.strftime(
-                            "%Y-%m-%d %H:%M",
-                            time.localtime(float(event.get("created_at") or 0)),
-                        ),
-                        "msg": event.get("message") or event.get("event_type") or "",
+                        "ts": time.strftime("%Y-%m-%d %H:%M", time.localtime(float(created_at or 0))),
+                        "msg": message or event_type or "",
                     }
-                    for event in events.get(task["id"], [])
+                    for created_at, message, event_type in events.get(task["id"], [])
                 ]
                 task.pop("normalized_title", None)
             # 2026-12-14: one job per line, each through the C encoder. `indent=2` sends the whole board through the

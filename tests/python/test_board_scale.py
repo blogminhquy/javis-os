@@ -379,17 +379,60 @@ class _Deps:
 feat = tasks_mod.TasksFeature.__new__(tasks_mod.TasksFeature)
 feat.store, feat.deps = store, _Deps()
 feat._legacy_path = lambda root: Path(root) / "Javis" / "kanban.json"
-feat._snapshot_locked(D)
-text = (Path(D) / "Javis" / "kanban.json").read_text(encoding="utf-8")
+
+
+def old_log(task_ids):
+    """The log lines of the mirror as they were built from whole events (list_events_bulk)."""
+    events = store.list_events_bulk(task_ids, 20)
+    return {tid: [{"ts": time.strftime("%Y-%m-%d %H:%M", time.localtime(float(e.get("created_at") or 0))),
+                   "msg": e.get("message") or e.get("event_type") or ""} for e in events.get(tid, [])]
+            for tid in task_ids}
+
+
+# A board under the mirror's limit: every job, as list_tasks gives them.
+feat._snapshot_locked(A)
+text = (Path(A) / "Javis" / "kanban.json").read_text(encoding="utf-8")
 doc = json.loads(text)
 check("the mirror parses, with the same keys in the same order",
       list(doc) == ["schema", "source", "orchestration", "tasks", "updated"] and doc["schema"] == 2
       and doc["source"] == "kanban.sqlite3" and isinstance(doc["updated"], float))
-want = store.list_tasks(D, include_archived=True, limit=5000)
+want = store.list_tasks(A, include_archived=True, limit=5000)
 check("it holds the jobs list_tasks returns, in that order, each with its log",
-      [t["id"] for t in doc["tasks"]] == [t["id"] for t in want] and all("log" in t and "normalized_title" not in t
-                                                                          for t in doc["tasks"]))
+      [t["id"] for t in doc["tasks"]] == [t["id"] for t in want] and len(want) > 500
+      and all("log" in t and "normalized_title" not in t for t in doc["tasks"]))
 check("one job per line", len(text.splitlines()) == len(doc["tasks"]) + 2)
+logs = old_log([t["id"] for t in want])
+check("each job's log lines are the ones built from whole events",
+      all(t["log"] == logs[t["id"]] for t in doc["tasks"]) and sum(len(t["log"]) for t in doc["tasks"]) > len(want))
+check("apart from the log, each job is the job list_tasks returns",
+      [{k: v for k, v in t.items() if k != "log"} for t in doc["tasks"]]
+      == json.loads(json.dumps([{k: v for k, v in t.items() if k != "normalized_title"} for t in want])))
+
+# 2026-12-14 (second round): a board with more jobs than the mirror holds. The list by priority then age is then the
+# OLDEST jobs, so the mirror of a brain with a long history held thousands of archived jobs and none of the work in
+# hand. It now holds every job not archived, and fills what is left with the most recently archived ones.
+feat.MIRROR_LIMIT = 300
+feat._snapshot_locked(D)
+big_doc = json.loads((Path(D) / "Javis" / "kanban.json").read_text(encoding="utf-8"))
+got_ids = [t["id"] for t in big_doc["tasks"]]
+shown = [t["id"] for t in store.list_tasks(D, include_archived=False, limit=300)]
+newest_archived = [r[0] for r in db.execute(
+    "SELECT id FROM tasks WHERE brain_root=? AND status='archived' AND lane<>'team' ORDER BY updated_at DESC LIMIT ?",
+    (D, 300 - len(shown))).fetchall()]
+check("a board past the limit: the mirror is full, and no larger", len(got_ids) == 300 == len(set(got_ids)))
+check("it holds every job not archived", 0 < len(shown) < 300 and set(shown) <= set(got_ids))
+check("and fills the rest with the most recently archived jobs", set(got_ids) - set(shown) == set(newest_archived))
+check("still by priority, then age",
+      [(t["priority"], t["created_at"]) for t in big_doc["tasks"]]
+      == sorted((t["priority"], t["created_at"]) for t in big_doc["tasks"]))
+check("the oldest jobs of the board, which the list by age starts with, are not what it holds",
+      got_ids != [t["id"] for t in store.list_tasks(D, include_archived=True, limit=300)])
+feat.MIRROR_LIMIT = 2
+feat._snapshot_locked(D)
+check("a limit below the jobs not archived keeps the first of those, as the board orders them",
+      [t["id"] for t in json.loads((Path(D) / "Javis" / "kanban.json").read_text(encoding="utf-8"))["tasks"]]
+      == shown[:2])
+del feat.MIRROR_LIMIT
 
 # ───────────── 5. a team is read once for all of its members ─────────────
 print("\n5. the jobs of every assistant: one read per team")
@@ -439,8 +482,8 @@ check("the jobs of each assistant are the same with the shared read",
       plain == shared and sum(p["total"] for p in plain.values()) > 20, {s: (plain[s]["total"], shared[s]["total"]) for s in agents})
 check("each team's queue and history were read once, not once per member",
       cs.calls.get("team_queue") == len(made) and cs.calls.get("team_history") == len(made), cs.calls)
-check("its steps came in one read per team, not one per job",
-      ct.calls.get("steps_of") == len(made) and "steps" not in ct.calls, ct.calls)
+check("the steps of every job of every team came in one read, not one per team or per job",
+      ct.calls.get("steps_of") == 1 and "steps" not in ct.calls, ct.calls)
 counts = agent_jobs.active_counts(agents, ROOT, teams=teams, tasks=store, now=NOW)
 want_counts = {}
 for slug, key in agents.items():

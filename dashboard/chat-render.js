@@ -1406,21 +1406,9 @@
   var DUOI_ANH_RE = /\.(?:png|jpe?g|gif|webp|bmp|svg|heic)$/i;
   var DUOI_PDF_RE = /\.pdf$/i;
   var DUOI_XEM_RE = /\.(?:png|jpe?g|gif|webp|bmp|svg|heic|pdf|mp4|mov|m4v|webm|mp3|m4a|wav|aac|txt)$/i;
-  // Short notice at the bottom of the screen, same look as the Settings toast (.mp-toast).
-  var _localToastTimer = 0;
+  // Short notice at the bottom of the screen: the app's one toast (window.JavisToast, console.js), since 2026-12-14.
   function localToast(text, isError) {
-    if (typeof document === "undefined") return;
-    var old = document.getElementById("jvLocalToast");
-    if (old) old.remove();
-    clearTimeout(_localToastTimer);
-    var n = document.createElement("div");
-    n.id = "jvLocalToast";
-    n.className = "mp-toast";
-    n.setAttribute("role", isError ? "alert" : "status");
-    if (isError) n.style.background = "var(--danger, #b42318)";
-    n.textContent = String(text || "");
-    document.body.appendChild(n);
-    _localToastTimer = setTimeout(function () { n.remove(); }, isError ? 5000 : 2500);
+    if (typeof window !== "undefined" && window.JavisToast) window.JavisToast(text, isError);
   }
   // Ask the server to open a file outside the brain with the owner's own app (see localTarget).
   function openLocalFile(p) {
