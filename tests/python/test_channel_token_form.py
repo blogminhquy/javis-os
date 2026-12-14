@@ -12,8 +12,8 @@ Guarded here:
 4. A broken TOKEN_FORM never takes the channel list down.
 5. The dashboard draws the declared form on both the Add and Edit forms and posts ONE JSON token.
 6. `generate` is kept only as exactly true on a text or password field.
-8. `open_connections` (a select listing Connections-page accounts) is kept only as exactly true, and the dashboard
-   draws an Open Connections button for it, like the personal Zalo card.
+8. `open_connections` (a select listing Apps-page accounts) is kept only as exactly true, and the dashboard
+   draws an Open Apps button for it, like the personal Zalo card.
 9. The plain token row hides when a declared form replaces it: `.cb-row` is a flex row, so `[hidden]` alone lost.
 10. A declared form's select looks like the fields around it (no raw browser box), its row lines up at 44px, and on a
     phone the select takes the whole row with the list-filling button above it; the channel's how-to sits behind an
@@ -129,9 +129,9 @@ ok = {x["key"]: x for x in oc["fields"]}
 check("8. open_connections kept when exactly true", ok["connection"]["options"]["open_connections"] is True)
 check("8. open_connections must be exactly true", ok["other"]["options"]["open_connections"] is False)
 check("8. a form without it says false", f["fields"][0]["options"]["open_connections"] is False)
-check("8. dashboard draws the Open Connections button", "f.options.open_connections" in js
+check("8. dashboard draws the Open Apps button", "f.options.open_connections" in js
       and "data-conn=" in js and 'window.t("ht.mo_ket_noi")' in js)
-check("8. the button closes the form and opens the Connections page",
+check("8. the button closes the form and opens the Apps page",
       'host.closest(".ht-modal")' in js and 'window.JavisNav.go("mcp")' in js)
 
 css = (DASHBOARD / "console.css").read_text(encoding="utf-8")

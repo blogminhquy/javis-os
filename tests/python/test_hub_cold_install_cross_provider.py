@@ -9,7 +9,7 @@ Every brain reaches MCP connectors through the same hub, by different doors:
 Each door has its own tool-list cache entry, so right after a restart they all trigger discovery
 of the same cold source, through ONE pooled session. On 2026-10-13 that is how an `npx -y`
 connector was killed in the middle of its first install (see test_mcp_cold_install_not_killed).
-A connection edit on the Connections page (`invalidate_cache`) used to close it as well.
+A connection edit on the Apps page (`invalidate_cache`) used to close it as well.
 
 Locked here, with the real hub handler and a real stdio process: while the source is still
 starting, every engine gets a working tool list without it and nothing kills it; once it is up,
@@ -153,7 +153,7 @@ async def main():
         await asyncio.sleep(0.5)             # the pool closes sessions in the background
         check("cold start: the source process is alive after every engine gave up on it",
               len(spawns()) == 1 and alive(pid_of(spawns()[0])), spawns())
-        # A connection edit elsewhere while the source is still downloading (Connections page,
+        # A connection edit elsewhere while the source is still downloading (Apps page,
         # pack install): the download must survive it. Closing it once its handshake is over is
         # intended (the edit may concern it) and covered by test_mcp_cold_install_not_killed.
         # Read with getattr so this file still runs (and turns red) on a tree without the fix.

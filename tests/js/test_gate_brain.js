@@ -1,4 +1,4 @@
-// The Javis Gate card of the Connections page (#1726, owner 2026-11-24: "ô chọn brain cho Javis Gate anh đồng ý").
+// The Javis Gate card of the Apps page (#1726, owner 2026-11-24: "ô chọn brain cho Javis Gate anh đồng ý").
 // Pure helpers of dashboard/gate-brain.js, plus where the card is mounted, loaded, styled and translated.
 //   node tests/js/test_gate_brain.js
 const fs = require("fs");
@@ -45,7 +45,7 @@ check("a saved default whose brain is gone stays listed, selected and marked del
 });
 
 const html = G.cardHtml({ ok: true, installed: true, page: "/ext/javis-gate/", brains: brains, default: "ca-nhan" }, H);
-check("the card is a Connections page card named Javis Gate", () => {
+check("the card is a Apps page card named Javis Gate", () => {
   assert.ok(html.includes('class="prov-card conn-card gate-card"'));
   assert.ok(html.includes(">Javis Gate<"));
 });
@@ -74,14 +74,14 @@ const CON = read("dashboard/console.js");
 const IDX = read("dashboard/index.html");
 const CSS = read("dashboard/console.css");
 const SRC = read("dashboard/gate-brain.js");
-check("the Connections page has a spot for the card and mounts it", () => {
+check("the Apps page has a spot for the card and mounts it", () => {
   assert.ok(CON.includes('id="mcpGate"'));
   assert.ok(CON.includes('window.JavisGateBrain.mount(document.getElementById("mcpGate"))'));
 });
 check("the Connected tab search hides the card unless it matches", () => {
   assert.ok(/getElementById\("mcpGate"\)[\s\S]{0,200}gate\.textContent\.toLowerCase\(\)\.includes\(q\)/.test(CON));
 });
-check("loaded with the Connections page's lazy group", () => {
+check("loaded with the Apps page's lazy group", () => {
   const blk = /<script id="javis-lazy" type="application\/json">([\s\S]*?)<\/script>/.exec(IDX);
   const lazy = JSON.parse(blk[1]);
   assert.ok((lazy.packs || []).some(u => u.startsWith("/static/gate-brain.js?v=")));

@@ -33,6 +33,8 @@ ALIASES = {
     "cai dat": "settings", "setting": "settings", "thiet lap": "settings",
     "mo hinh": "models", "model": "models", "bo nao": "models", "engine": "models",
     "ket noi": "mcp", "nguon": "mcp", "connect": "mcp", "nguon du lieu": "mcp",
+    # 2026-12-14 (owner): the page is labelled "Ứng dụng" (Apps); the old name keeps working.
+    "ung dung": "mcp", "apps": "mcp", "app": "mcp",
     "goi": "packs", "kho": "packs", "store": "packs", "pack": "packs", "javis store": "packs",
     "kenh": "channels", "telegram": "channels", "zalo": "channels",
     "muc dung": "usage", "token": "usage", "chi phi": "usage",
@@ -44,9 +46,10 @@ ALIASES = {
     "tu hoc": "tasks", "self improve": "tasks", "hoc": "learn",
     "viec dinh ky": "tasks", "nhac hen": "tasks",
     "webhook": "webhooks", "webhooks": "webhooks", "hook": "webhooks",
-    # 2026-11-09: the page is labelled "Tích hợp" (Integrations) and also holds the API tokens of the CLI.
+    # 2026-11-09: the page also holds the API tokens of the CLI. 2026-12-14 (owner): labelled "Webhook & API";
+    # the old name "Tích hợp" (Integrations) keeps working.
     "tich hop": "webhooks", "integration": "webhooks", "integrations": "webhooks", "token api": "webhooks",
-    "api token": "webhooks", "api": "webhooks",
+    "api token": "webhooks", "api": "webhooks", "webhook & api": "webhooks", "webhook api": "webhooks",
     "kho dang nhap": "logins", "dang nhap": "logins", "cookie": "logins", "cookies": "logins",
     "logins": "logins", "login vault": "logins", "tai khoan dang nhap": "logins",
     "trinh duyet": "browser", "browser": "browser", "chrome": "browser", "chromium": "browser",

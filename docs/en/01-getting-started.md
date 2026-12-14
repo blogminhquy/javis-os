@@ -264,7 +264,7 @@ Still stuck? See [Troubleshooting & FAQ](../17-khac-phuc-su-co.md).
 
 - [Chat & voice](../02-tro-chuyen-va-giong-noi.md) - the first thing to do once setup is done.
 - [Models & engines](../10-models-va-engine.md) - every provider in detail and how to change model.
-- [Connections & business data](../09-mcp-va-so-lieu.md) - wire data sources into the **Connections** page.
+- [Connections & business data](../09-mcp-va-so-lieu.md) - wire data sources into the **Apps** page.
 - [Plugins](../20-plugins.md) - add native tools for every engine.
 - [Work / Kanban](../21-viec-kanban.md) - hand over one-off background work.
 - [Recurring jobs & reminders](../08-viec-dinh-ky.md) - repeating work and clock-time reminders.

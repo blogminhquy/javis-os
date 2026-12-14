@@ -43,7 +43,7 @@ check("other hosts get no link", bl.repoWeb("https://git.example.com/team/brain"
 check("backup-link.js loads with the Self-learning page, not when the app opens",
   /"learn": \[\s*"\/static\/backup-link\.js\?v=\d+"\s*\]/.test(html) && !/<script src="\/static\/backup-link\.js/.test(html)
   && /learn: \["learn"\]/.test(consoleJs));
-check("the Connect button opens the same dialog as the Connections page", /JavisGithubRepos\.connect\(\)/.test(js) && /connect: connect/.test(ghJs));
+check("the Connect button opens the same dialog as the Apps page", /JavisGithubRepos\.connect\(\)/.test(js) && /connect: connect/.test(ghJs));
 check("a sign-in anywhere tells the backup box", (ghJs.match(/announceConnected\(\)/g) || []).length >= 3 && /javis:github-connected/.test(consoleJs));
 check("console.js mounts the box", /JavisBackupLink\.mount\(/.test(consoleJs) && /id="bkLink"/.test(consoleJs));
 check("a fresh link syncs right away", /onLinked:[^\n]*bkSyncNow/.test(consoleJs));

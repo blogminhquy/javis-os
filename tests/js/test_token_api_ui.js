@@ -1,5 +1,5 @@
-/* Trang Tích hợp > Token API: chỗ DUY NHẤT tạo được credential cho Javis CLI.
-   (Từ 2026-11-09 nằm ở trang Tích hợp, tab Token API; trước đó ở trang Tài khoản.)
+/* Trang Webhook & API > Token API: chỗ DUY NHẤT tạo được credential cho Javis CLI.
+   (Từ 2026-11-09 nằm ở trang Webhook & API, tab Token API; trước đó ở trang Tài khoản.)
 
        node tests/js/test_token_api_ui.js
 
@@ -29,9 +29,9 @@ const fails = [];
 const check = (name, cond) => { console.log((cond ? "ok   " : "FAIL ") + name); if (!cond) fails.push(name); };
 
 // ============================================================
-// 1. Có mặt trong trang Tích hợp, tab Token API
+// 1. Có mặt trong trang Webhook & API, tab Token API
 // ============================================================
-check("trang Tích hợp có tab Token API",
+check("trang Webhook & API có tab Token API",
   /data-wh-tab="tokens"[^>]*>\$\{ic\("key-round"\)\}<span>\$\{esc\(t\("cs\.ac_tk_head"\)\)\}<\/span>/.test(CON)
   && /Token API/.test(VI["cs.ac_tk_head"] || ""));
 check("có ô đặt tên token", /id="tkName"/.test(CON));
@@ -105,18 +105,20 @@ check("danh sách token có kiểu", /\.tk-row \{/.test(CSS));
 // "Cài đặt > Token API", trong khi mục đó do renderAccount() vẽ, tức là trang **Tài khoản**.
 // Người dùng vào Cài đặt, không thấy gì, và kết luận tính năng chưa có. Không một dòng lỗi nào
 // xuất hiện - đây đúng loại sai mà chỉ test mới bắt được, còn người thì đọc mãi vẫn trượt.
-// 2026-11-09 (owner): the token card moved to the Integrations ("Tích hợp") page. renderTokenPanel draws it, renderWebhooks mounts
+// 2026-11-09 (owner): the token card moved to the page now named "Webhook & API". renderTokenPanel draws it, renderWebhooks mounts
 // it in the Token API tab, and the Account page no longer carries it.
 const khoiAcc = CON.slice(CON.indexOf("async function renderAccount("), CON.indexOf("async function renderTfa("));
 const khoiWh = CON.slice(CON.indexOf("async function renderWebhooks("), CON.indexOf("// Trang Tự học"));
 check("mục Token API do renderTokenPanel vẽ", /function renderTokenPanel\(box\)/.test(CON) && /id="tkCreate"/.test(
   CON.slice(CON.indexOf("function renderTokenPanel("), CON.indexOf("async function renderTokens()"))));
-check("trang Tích hợp gắn mục đó vào tab Token API", /renderTokenPanel\(el\.querySelector\("#whPanelTokens"\)\)/.test(khoiWh));
+check("trang Webhook & API gắn mục đó vào tab Token API", /renderTokenPanel\(el\.querySelector\("#whPanelTokens"\)\)/.test(khoiWh));
 check("trang Tài khoản không còn mục Token API", khoiAcc.length > 500 && !/tkCreate|cs\.ac_tk_head/.test(khoiAcc));
-// The rail gives a label about 90px: "API & Webhook" was cut to "API & Webh...", so the page is called "Tích hợp"
-// (Integrations) and its sub line names both doors.
-check("tên trang ngắn, phụ đề nói rõ webhook và token API",
-  VI["page.webhooks.label"] === "Tích hợp" && /webhook/i.test(VI["page.webhooks.sub"] || "") && /token API/.test(VI["page.webhooks.sub"] || ""));
+// The rail gave a label about 90px: "API & Webhook" was cut to "API & Webh...", so the page was called "Tích hợp"
+// (Integrations). 2026-12-14 (owner): the page is named "Webhook & API" in both languages, and the rail grew from 160
+// to 176px so that label fits; its sub line still names both doors.
+const EN = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "en.json"), "utf8"));
+check("tên trang nói rõ hai cửa, rail đủ rộng cho nhãn đó",
+  VI["page.webhooks.label"] === "Webhook & API" && EN["page.webhooks.label"] === "Webhook & API" && /--rail-w: 176px;/.test(CSS) && /webhook/i.test(VI["page.webhooks.sub"] || "") && /token API/.test(VI["page.webhooks.sub"] || ""));
 
 const NOI = [
   ["cli/javis_cli/client.py", "thông báo 401 của CLI"],
@@ -133,7 +135,7 @@ for (const [f, ten] of NOI) {
 }
 // Và phải chỉ ĐÚNG chỗ, chứ không phải chỉ "không sai".
 const DOC = fs.readFileSync(path.join(ROOT, "docs", "24-cli-terminal.md"), "utf8");
-check("tài liệu CLI chỉ đúng trang Tích hợp", /Tích hợp\*?\*?\s*(>|&gt;)\s*Token API/.test(DOC));
+check("tài liệu CLI chỉ đúng trang Webhook & API", /Webhook & API\*?\*?\s*(>|&gt;)\s*Token API/.test(DOC));
 
 // ============================================================
 // 7. Có đường sang tài liệu, và đường đó phải còn thật

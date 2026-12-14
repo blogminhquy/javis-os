@@ -243,7 +243,7 @@ def _kiem_connector(con, thu_muc, id_da_co) -> tuple[bool, str]:
         return False, f"cách đăng nhập '{auth_type}' không khai bằng gói được"
     icon = str(con.get("icon") or "")
     if icon.startswith(("http://", "https://", "//")):
-        # Icon ở xa là một beacon nổ mỗi lần vẽ trang Kết nối, tức lộ IP và nhịp dùng của người
+        # Icon ở xa là một beacon nổ mỗi lần vẽ trang Ứng dụng, tức lộ IP và nhịp dùng của người
         # dùng cho bên phát hành gói. Icon phải nằm trong gói.
         return False, "icon phải là đường dẫn trong gói, không phải URL ngoài"
     if icon and (icon.startswith("/") or ".." in icon.replace("\\", "/").split("/")):
@@ -399,7 +399,7 @@ def _nap_mot(thu_muc, id_da_co, vao_loi=None) -> dict:
         con["_pack"] = pid
         con["_pack_name"] = _chon(ban["name"], "vi") or pid
         # Connector từ gói LUÔN bắt đầu ở mức chỉ đọc, bất kể manifest khai gì. Người dùng tự
-        # nâng từng kết nối qua trang Kết nối, nơi cảnh báo rủi ro đã có sẵn - đó là chỗ đúng
+        # nâng từng kết nối qua trang Ứng dụng, nơi cảnh báo rủi ro đã có sẵn - đó là chỗ đúng
         # để quyết định, vì nó theo TÀI KHOẢN chứ không theo tác giả gói.
         con["default_perm"] = "readonly"
         cons.append(con)

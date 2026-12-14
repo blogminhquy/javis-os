@@ -1,4 +1,4 @@
-/* Facebook Messenger card on the Connections page (0.311.0).
+/* Facebook Messenger card on the Apps page (0.311.0).
  *
  * The Messenger channel already answered a Page inbox; what owners got stuck on was the setup on Meta's side (user token
  * instead of Page token, short-lived token, webhook without the `messages` field, missing permissions). This card takes the
@@ -425,7 +425,7 @@
       + '<div class="prov-status j-clamp2">' + esc(tw("msc.card_desc")) + "</div>"
       + infoBody(esc(tw("msc.intro"))) + "</div></div>"
       // The Pages open in a popup (owner, 28/10/2026, same as the bot cards on the Chatbot page): a shop can connect many
-      // Pages, and one full card each stretched the Connections page. The card keeps one compact row with the count.
+      // Pages, and one full card each stretched the Apps page. The card keeps one compact row with the count.
       + '<button type="button" class="cb-st msc-more" data-msc-pages aria-haspopup="dialog"><span class="cb-st-chips">'
       + chips + "</span>"
       + '<span class="cb-st-more">' + esc(tw("msc.view")) + " " + icon("chevron-right") + "</span></button>"

@@ -1,4 +1,4 @@
-/* gate-brain.js - the Javis Gate card of the Connections page (#1726, owner 2026-11-24: "ô chọn brain cho Javis Gate
+/* gate-brain.js - the Javis Gate card of the Apps page (#1726, owner 2026-11-24: "ô chọn brain cho Javis Gate
  * anh đồng ý").
  *
  * claude.ai and ChatGPT cannot say which brain they mean, so a call through Javis Gate that names no brain used the

@@ -47,7 +47,7 @@ Reading (the first two) only downloads the page and takes its text, so a page bu
 
 Three things are needed:
 
-1. The **Playwright connection** on the Connections page (the browser Javis drives). Without it Javis says plainly that it is missing.
+1. The **Playwright connection** on the Apps page (the browser Javis drives). Without it Javis says plainly that it is missing.
 2. The **Let Javis click and fill forms** switch on that sign-in's card. A newly added sign-in has it on. A sign-in stored before this feature has it **off**, because Javis could only read when you stored it: Javis asks you once when you turn it on.
 3. A run at the **Full access** level. Background work set to a lighter level (read only, drafts only) cannot open the signed-in browser.
 

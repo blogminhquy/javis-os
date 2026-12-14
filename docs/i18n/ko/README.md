@@ -350,7 +350,7 @@ Javis를 열면 설정 마법사가 브라우저 언어로 차근차근 안내�
 1. **관리자 계정**: 공개 환경에서 실행할 때 필수이며, 낯선 사람의 접근을 막습니다.
 2. **브레인 선택**: 구독 요금제로 한 번 로그인하거나 API 키를 붙여 넣습니다. Claude Code 카드에는 로그인한 요금제와 Anthropic API 키 사이를 전환하는 **"Runs on"** 스위치가 있습니다.
 3. **모델 선택**: 나중에 제공자를 바꿔도 기능을 잃지 않습니다(CLI 엔진에만 있는 셸 명령은 예외).
-4. **연결 설정**(선택): **Connections** 를 열고 서비스를 골라 키를 붙여 넣거나 QR 코드를 스캔합니다. 그러면 Javis가 그 서비스의 실제 수치로 보고합니다.
+4. **연결 설정**(선택): **Apps** 를 열고 서비스를 골라 키를 붙여 넣거나 QR 코드를 스캔합니다. 그러면 Javis가 그 서비스의 실제 수치로 보고합니다.
 
 ---
 
@@ -364,7 +364,7 @@ Javis를 열면 설정 마법사가 브라우저 언어로 차근차근 안내�
 | **Code** | Terminal, Coding | [코드 터미널](../../../docs/en/27-code-terminal.md) |
 | **Capabilities** | Partners (Agent와 Workflow), Chatbot, Skills, Plugins | [Agent와 Workflow](../../../docs/en/07-agents-and-workflows.md) · [챗봇](../../../docs/en/25-chatbots.md) · [고객 대화](../../../docs/en/28-customer-conversations.md) · [Skill](../../../docs/en/06-skills.md) · [Plugin](../../../docs/en/20-plugins.md) |
 | **Work** | Tasks, Scheduled | [Tasks (Kanban)](../../../docs/en/21-kanban-work.md) · [반복 작업과 리마인더](../../../docs/en/08-recurring-jobs.md) |
-| **Connections** | Connections, Javis Store, Channels, Models | [연결과 비즈니스 데이터](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [모델과 엔진](../../../docs/en/10-models-and-engines.md) |
+| **Connections** | Apps, Javis Store, Channels, Models | [연결과 비즈니스 데이터](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [모델과 엔진](../../../docs/en/10-models-and-engines.md) |
 | **System** | Settings, Share links, Account | [시작하기](../../../docs/en/01-getting-started.md) · [보안과 계정](../../../docs/en/14-security-and-accounts.md) · [사용량과 비용](../../../docs/en/23-usage-and-cost.md) · [Javis CLI](../../../docs/en/24-cli.md) |
 
 더 보기: [Second Brain: 메모리, Wiki, INGEST](../../../docs/en/13-second-brain.md) · [GitHub 백업](../../../docs/en/18-github-backup.md) · [노트 속 Tasks와 Dataview](../../../docs/en/19-tasks-and-dataview.md) · [브랜딩과 사용자 지정 도메인](../../../docs/en/15-branding-and-domains.md) · [문제 해결](../../../docs/en/17-troubleshooting.md)

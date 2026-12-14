@@ -64,7 +64,7 @@ docker compose -f docker-compose.yml up -d
 ## Когда всё запущено
 
 - **Выберите движок/модель**: страница **Models** (Claude Code, ChatGPT/Codex, Antigravity CLI, OpenRouter, OpenAI, Google Gemini, Anthropic API, Groq, Ollama).
-- **Настройте подключения** (POS, реклама, календарь, Zalo...), чтобы отчёты строились на реальных цифрах: страница **Connections**, см. [docs/09](../../../docs/en/09-connections-and-business-data.md).
+- **Настройте подключения** (POS, реклама, календарь, Zalo...), чтобы отчёты строились на реальных цифрах: страница **Apps**, см. [docs/09](../../../docs/en/09-connections-and-business-data.md).
 - **Сделайте резервную копию Brain на GitHub**, чтобы не потерять данные: страница **Self-learning**, см. [docs/18](../../../docs/en/18-github-backup.md).
 - **Следите за расходом токенов**: страница **Usage**, см. [docs/23](../../../docs/en/23-usage-and-cost.md).
 

@@ -3,7 +3,7 @@
     python tests/run.py mcp_phien_het_han      (KHÔNG mạng - giả lập httpx)
 
 Lỗi thật, chủ repo báo 03/09/2026 với Pancake POS "Làng Chài Xưa", và đã tái diễn nhiều lần
-trước đó (05/07, 26/08, 02/09): trang Kết nối chấm XANH, quyền đủ, `javis_connections` báo
+trước đó (05/07, 26/08, 02/09): trang Ứng dụng chấm XANH, quyền đủ, `javis_connections` báo
 "ổn", mà không bộ não nào tìm ra một tool POS nào. Người dùng đi tìm lỗi ở token, ở quyền, ở
 brain - trong khi cả ba đều đúng.
 

@@ -1,7 +1,7 @@
 """GitHub connection and the repos a brain works on (spec docs/dev/2026-10-github-trong-chat-spec.md, phase G1).
 
 What lives here:
-  1. The ONE GitHub connection of this Javis (section 5.1). It is built into the core: the Connections page always
+  1. The ONE GitHub connection of this Javis (section 5.1). It is built into the core: the Apps page always
      shows it, no Store pack, no MCP. The token is stored encrypted (`secrets_store`), or the connection points at the
      brain-backup token (`settings.backup.token`) after a check, so a person who already set up backup has nothing to
      paste twice. One connection per install rather than per brain: the backup token is per install too, and a second
@@ -271,7 +271,7 @@ def connect_app(fields: Dict[str, Any], who: Optional[Dict[str, str]] = None) ->
 
 
 # How many accounts the Javis app is installed on, as the signed-in person sees it. Zero means signed in but no repo
-# picked yet, the one step people miss. Cached briefly: the Connections page reads status on every visit.
+# picked yet, the one step people miss. Cached briefly: the Apps page reads status on every visit.
 _INSTALL_CACHE: Dict[str, Any] = {"at": 0.0, "n": -1}
 INSTALL_CACHE_S = 30.0
 
@@ -285,7 +285,7 @@ def _installs(tok: str) -> int:
         n = int((d or {}).get("total_count") or 0) if isinstance(d, dict) else 0
     except GitHubError:
         # unknown: say nothing rather than nag. 0.444.4: remembered too, so a GitHub outage or a dead network does
-        # not cost a fresh request (and its timeout) on every Connections visit.
+        # not cost a fresh request (and its timeout) on every Apps page visit.
         _INSTALL_CACHE.update(at=now, n=-1)
         return -1
     _INSTALL_CACHE.update(at=now, n=n)
@@ -337,8 +337,8 @@ def _oauth_install_url() -> str:
 def client() -> GitHub:
     tok = token()
     if not tok:
-        raise RepoError(_c("Chưa kết nối GitHub. Vào trang Kết nối để kết nối.",
-                           "GitHub is not connected. Connect it on the Connections page."))
+        raise RepoError(_c("Chưa kết nối GitHub. Vào trang Ứng dụng để kết nối.",
+                           "GitHub is not connected. Connect it on the Apps page."))
     return GitHub(tok)
 
 

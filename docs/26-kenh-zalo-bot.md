@@ -14,7 +14,7 @@ Javis có ba chỗ dính tới Zalo. Đọc bảng này một lần rồi khỏi
 |---|---|---|---|
 | **Kênh Zalo Bot** (trang này) | Kênh | Một bot riêng | **Bạn** nhắn cho Javis |
 | [Chatbot](25-chatbot.md) | Chatbot | Một bot riêng, đứng tên Agent | **Khách** nhắn cho Javis |
-| [Zalo Agent MCP](12-zalo.md) | Kết nối | Chính tài khoản Zalo của bạn | Javis **thao tác thay bạn** |
+| [Zalo Agent MCP](12-zalo.md) | Ứng dụng | Chính tài khoản Zalo của bạn | Javis **thao tác thay bạn** |
 
 Hai cái đầu dùng API chính thức, an toàn, nhưng chỉ thấy được thứ người ta nhắn thẳng cho bot. Cái thứ ba đăng nhập tài khoản thật của bạn nên đọc được hội thoại và nhắn cho bất kỳ ai, đổi lại tài khoản có thể bị hạn chế hoặc khoá.
 

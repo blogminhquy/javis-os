@@ -3,7 +3,7 @@
     python tests/run.py connect_startup_smoke      (no network; spawns small Python servers)
 
 Field report 2026-10-13 to 10-16: a connector broke during a container rebuild and nobody knew for
-three and a half days. The periodic health sweep only colours the Connections page, which nobody
+three and a half days. The periodic health sweep only colours the Apps page, which nobody
 opens right after an update.
 
 Locked here: one notice listing only the sources that still fail after a second chance; a source
@@ -76,7 +76,7 @@ async def main():
     text = notices[0] if notices else ""
     check("the notice names the broken source and the version",
           "Broken source" in text and "9.9.9" in text and "Slow first start" not in text, text)
-    check("last_smoke() keeps the report for the Connections page",
+    check("last_smoke() keeps the report for the Apps page",
           connect_health.last_smoke().get("failed") == report.get("failed"))
     await mcp_client.pool.close_all()
 

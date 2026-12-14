@@ -25,7 +25,7 @@
   }
   // Signed in with the Javis OS app, a repo is listed only once the app may see it: the "+" row opens the app's page on
   // GitHub to tick more (the same row as the main composer, github-connect.js). A pasted token already sees every repo,
-  // so it gets no link and the row leads to Connections instead.
+  // so it gets no link and the row leads to the Apps page instead.
   function addReposUrl(st) { return st && st.source === "app" && st.install_url ? String(st.install_url) : ""; }
   var pure = { shortName: shortName, chipText: chipText, addReposUrl: addReposUrl };
   if (typeof module !== "undefined" && module.exports) module.exports = pure;

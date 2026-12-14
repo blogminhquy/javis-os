@@ -319,7 +319,7 @@
   }
 
   // The account card of the picked nick or Page in a popup: the same card the pane used to show above the chats, plus
-  // "Bot settings". A button on the card that leads elsewhere (view chats, Connections, edit) closes the popup first.
+  // "Bot settings". A button on the card that leads elsewhere (view chats, Apps, edit) closes the popup first.
   function openInfo(a, from) {
     var box = document.createElement("div");
     box.className = "ht-modal";

@@ -1,6 +1,6 @@
 """Find git on this machine, and install it when it is missing (owner, 09/11/2026).
 
-The GitHub card on the Connections page used to say "git is not installed on this machine" and stop there, which left
+The GitHub card on the Apps page used to say "git is not installed on this machine" and stop there, which left
 a Windows owner with a card that could connect but never clone a repo. The owner asked: check for git before
 connecting GitHub, and install it first when the machine has none. So "Connect" now goes through here.
 

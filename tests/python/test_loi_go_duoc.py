@@ -210,9 +210,9 @@ check("CANARY: không còn xui người dùng xoá kết nối để chữa mồ
       "cập nhật app, hoặc xoá kết nối" not in src_js)
 check("thẻ 'Tự thêm' không có nút gỡ", 'con.id === "custom" ? ""' in src_js)
 
-# Trang Kết nối tách hai tab từ 0.55.32. Nó vốn gộp "thứ đang chạy" và "thứ đấu thêm được" vào
+# Trang Ứng dụng tách hai tab từ 0.55.32. Nó vốn gộp "thứ đang chạy" và "thứ đấu thêm được" vào
 # một mạch cuộn, nên người đã đấu vài chục tài khoản phải cuộn hết đống đó mới tới chỗ đấu mới.
-check("trang Kết nối có hai khối tách rời",
+check("trang Ứng dụng có hai khối tách rời",
       'id="mcpTabDaNoi"' in src_js and 'id="mcpTabSanCo"' in src_js)
 # Ẩn chứ KHÔNG bỏ khỏi DOM: phần dây nối bên dưới tìm theo id và chạy MỘT lần cho cả hai khối.
 # Vẽ lẻ từng khối là mọi nút của khối kia mất handler mà không ai thấy cho tới lúc bấm.

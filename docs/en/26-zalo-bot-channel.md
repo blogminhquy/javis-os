@@ -14,7 +14,7 @@ Javis touches Zalo in three places. Read this table once and you never have to g
 |---|---|---|---|
 | **The Zalo Bot channel** (this page) | Channels | A dedicated bot | **You** messaging Javis |
 | [Chatbot](25-chatbots.md) | Chatbot | A dedicated bot, under an Agent's name | **Customers** messaging Javis |
-| [Zalo Agent MCP](12-zalo-agent-mcp.md) | Connections | Your own Zalo account | Javis **acting on your behalf** |
+| [Zalo Agent MCP](12-zalo-agent-mcp.md) | Apps | Your own Zalo account | Javis **acting on your behalf** |
 
 The first two use the official API and are safe, but they only see what people send directly to the bot. The third signs into your real account so it can read conversations and message anyone, at the cost of the account possibly being restricted or locked.
 

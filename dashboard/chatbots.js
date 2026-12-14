@@ -100,7 +100,7 @@
     // Id vẫn tra được: rê chuột vào chip là thấy, khi chip đang hiện tên.
     var phuId = a.external_id && hien.indexOf(a.external_id) < 0 ? " (ID " + a.external_id + ")" : "";
     // Kênh kiểu "bot" (Telegram, Zalo Bot) sửa được ngay tại đây: bấm chip mở bảng sửa kênh (nhãn, token, brain, xoá). Kênh kiểu
-    // "account" (Zalo cá nhân) là một kết nối ở trang Kết nối nên chip chỉ để đọc. Từ 0.65.9 không còn tab riêng cho kênh.
+    // "account" (Zalo cá nhân) là một kết nối ở trang Ứng dụng nên chip chỉ để đọc. Từ 0.65.9 không còn tab riêng cho kênh.
     if (k.kind === "bot") {
       return '<button type="button" class="cb-kenh-chip cb-kenh-sua" data-tk="' + esc(a.id) + '" title="' +
              esc(window.t("cb.sua_kenh_title", { kenh: k.nhan }) + phuId) + '">' + ten + "</button>";
@@ -346,7 +346,7 @@
           ((b.accounts || []).length
             ? (b.accounts || []).map(function (a) { return chipTK(a, b); }).join("")
             : '<span class="cb-warn">' + ic("triangle-alert") + ' ' + esc(window.t("cb.chua_token")) + '</span>') +
-          // Thêm kênh ngay trên thẻ: mở form Sửa ở bước chọn kênh (kênh rảnh, kênh mới, hoặc sang trang Kết nối cho Zalo cá nhân).
+          // Thêm kênh ngay trên thẻ: mở form Sửa ở bước chọn kênh (kênh rảnh, kênh mới, hoặc sang trang Ứng dụng cho Zalo cá nhân).
           '<button type="button" class="cb-kenh-chip cb-kenh-them">' + ic("plus") + ' ' + esc(window.t("ht.them_tk")) + '</button>' +
           '<span>' + ic("user-round") + ' ' + esc(b.agent_name || (b.agent || {}).slug || "?") + '</span>' +
           // Model bot chạy ra ngoài. Nó là model của trợ lý (0.62.3), nên phải hiện ở đây - nếu không

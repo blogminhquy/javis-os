@@ -54,7 +54,8 @@
     coding: "code-xml",
     models: "cpu",
     channels: "send",
-    mcp: "plug",
+    // 2026-12-14 (owner): the page is named Apps, so it wears the app grid, not the plug.
+    mcp: "layout-grid",
     plugins: "toolbox",
     packs: "package",
     logs: "scroll-text",
@@ -651,7 +652,7 @@
     browser: ["browser"],
     // 2026-12-13: three more files that only their own page draws left the start-up code: login-vault.js (Cookies),
     // code-term.js (Terminal) and backup-link.js (the sync box of the Self-learning page). mcp-form-parse.js joined
-    // "packs", which the Connections page already waits for.
+    // "packs", which the Apps page already waits for.
     logins: ["logins"], terminal: ["terminal"], learn: ["learn"],
     // 2026-12-13: the Settings page, the Mascot page and the Usage and Updates pages are drawn by console-settings.js.
     settings: ["settings"], pet: ["settings"], logs: ["settings"],
@@ -883,7 +884,7 @@
       : [{ nhan: TEN_CUA_BAN[id] || window.t("store.tab_mine"), chon: true }];
     // Lớp RIÊNG `tab-kho`, KHÔNG dùng lại `.cat-chip`.
     //
-    // Trang Kết nối gán lại `onclick` cho MỌI `.cat-chip` trong trang để lọc danh mục dịch vụ
+    // Trang Ứng dụng gán lại `onclick` cho MỌI `.cat-chip` trong trang để lọc danh mục dịch vụ
     // (`el.querySelectorAll(".cat-chip")`). Hàng tab này nằm cùng trong `el`, nên dùng chung
     // lớp là handler của tab bị đè mất sạch: bấm tab chỉ thấy viên thuốc sáng lên rồi lưới
     // danh mục lọc lại, còn khối hiển thị thì không đổi. Mất nửa tiếng mới lần ra, vì trông
@@ -1602,7 +1603,7 @@
   // button also stays on its own beside it (owner: "bị thiếu nút cài file zip rồi"). Phone: the left column becomes a
   // row of chips, "+" floats in the corner and the drawer slides up from the bottom.
   // ============================================
-  // The left-column choice survives leaving the page and coming back. The Connections page sets it to "machine" when it
+  // The left-column choice survives leaving the page and coming back. The Apps page sets it to "machine" when it
   // sends someone here because Playwright has no browser (nhacCongCuThieu).
   let _plView = "all";
   // Polls /tools/optional only while a download runs, so the progress line moves.
@@ -5593,7 +5594,7 @@
         : String(e) };
     } finally { if (timer) clearTimeout(timer); }
   }
-  // ==== Trang Kết nối: kho connector + đa tài khoản (qua MCP hub) ====
+  // ==== Trang Ứng dụng: kho connector + đa tài khoản (qua MCP hub) ====
   const PERM_META = {
     readonly: { key: "cs.cn_perm_readonly", color: "var(--link-ink)" },
     safe: { key: "cs.cn_perm_safe", color: "var(--warn-ink)" },
@@ -5649,7 +5650,7 @@
     window.JavisNapCham.goi("oauthpaste", () => window.JavisOauthPaste.open(() => { if (el) renderConnect(el); }));
     return true;
   }
-  // Shared from the start, not only once the Connections page has been opened: the brain backup box on the
+  // Shared from the start, not only once the Apps page has been opened: the brain backup box on the
   // Self-learning page (backup-link.js) opens the GitHub sign-in and its repo picker in this same dialog.
   window.JavisConnModal = { open: connModal, head: mHead, close: closeConnModal };
   function permChip(p) {
@@ -6595,7 +6596,7 @@
             + '<div class="amb-off-list" hidden>' + off.map(s => ambientCard(s, kind)).join("") + '</div>'
           : "");
   }
-  // Tab đang mở của trang Kết nối. Để NGOÀI renderConnect vì trang tự vẽ lại sau mỗi lần
+  // Tab đang mở của trang Ứng dụng. Để NGOÀI renderConnect vì trang tự vẽ lại sau mỗi lần
   // đấu, ngắt hay gỡ dịch vụ - giữ trong hàm thì mỗi thao tác lại quăng người dùng về tab đầu.
   let _mcpTab = "danoi";
 
@@ -6925,7 +6926,7 @@
   // `npx ...`) là tự điền; key nhập theo từng dòng tên + giá trị; lưu xong kiểm tra luôn.
   // Phần đọc cấu hình nằm ở mcp-form-parse.js (thuần, có test node).
   function openMcpForm(el, server) {
-    // mcp-form-parse.js loads with the lazy group "packs" (2026-12-13). The Connections page has waited for it before
+    // mcp-form-parse.js loads with the lazy group "packs" (2026-12-13). The Apps page has waited for it before
     // any button here exists; this is the net for a call that comes another way.
     if (!window.JavisMcpParse && window.JavisNapCham && !window.JavisNapCham.daXong("packs")) {
       window.JavisNapCham.cho("packs").then(() => { if (window.JavisMcpParse) openMcpForm(el, server); });
@@ -8095,7 +8096,7 @@
   }
 
   // ---- Token API (CLI, scripts) ----
-  // 2026-11-09 (owner): moved from the Account page to the Integrations page ("Tích hợp"), tab Token API. A token is a door for
+  // 2026-11-09 (owner): moved from the Account page to the Webhook & API page, tab Token API. A token is a door for
   // another program (the `javis` CLI, a script, cron) to call Javis, like a webhook, not part of the owner's own sign-in.
   function renderTokenPanel(box) {
     if (!box) return;

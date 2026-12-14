@@ -182,7 +182,7 @@ def _nap() -> Dict[str, KenhSpec]:
         # Kênh nào có lớp vận chuyển thì gắn được bot. Từ 0.64.80 gồm cả kind "account" (Zalo cá
         # nhân): nó không có token nhưng tin đi vào qua vòng đọc của chính module, và bot trả lời
         # bằng `gui`. Cái khác nhau giữa hai loại là NGUỒN tài khoản (token ở kho tài khoản, hay
-        # kết nối ở trang Kết nối), xem `bot_token_ids`.
+        # kết nối ở trang Ứng dụng), xem `bot_token_ids`.
         nl["bot"] = spec.kind in ("bot", "account") and getattr(m, "Transport", None) is not None
         nl["ghi_theo_cong_tac"] = spec.kind == "account" and callable(getattr(m, "bat", None))
         nl["nhap_lich_su"] = callable(getattr(m, "nhap_lich_su", None))
@@ -345,7 +345,7 @@ def bot_ids() -> tuple:
 def bot_token_ids() -> tuple:
     """Kênh gắn được bot VÀ tài khoản là một token lưu ở kho tài khoản (Telegram, Zalo Bot).
 
-    Khác `bot_ids` ở đúng Zalo cá nhân: tài khoản của nó là kết nối ở trang Kết nối, không có
+    Khác `bot_ids` ở đúng Zalo cá nhân: tài khoản của nó là kết nối ở trang Ứng dụng, không có
     token để tạo/lưu, nên mọi đường "tạo tài khoản token" phải dùng danh sách này.
     """
     return tuple(k for k, s in _nap().items() if s.nl("bot") and s.kind == "bot")
@@ -419,7 +419,7 @@ def cho_giao_dien() -> List[dict]:
             # Step-by-step guide (0.436.1): {"vi": "<file in docs/>", "en": "<file in docs/en/>"}. The add-account
             # form links to it next to the token hint; a channel without one shows no link.
             "huong_dan": dict(getattr(_MOD.get(s.id), "GUIDE", None) or {}),
-            # The channel has its own card on the Connections page (Messenger, 0.436.2).
+            # The channel has its own card on the Apps page (Messenger, 0.436.2).
             "the_ket_noi": bool(getattr(_MOD.get(s.id), "CONNECT_CARD", False)),
             # Javis generates the account key and shows it once (internal API, 0.459.0): no token field, a Rotate button.
             "khoa_tu_sinh": bool(getattr(_MOD.get(s.id), "GENERATED_KEY", False)),
@@ -484,8 +484,8 @@ def _network_logos(m) -> List[dict]:
 # a GET. Option URLs must stay under /ext/ (plugin routes), so a declared form can never call a core route.
 # `options.network` names the item key holding the item's social network: an item on a network a core channel already
 # answers (`covered_networks`) is never picked by itself and asks for an acknowledgement when the owner picks it.
-# `options.open_connections` (2026-11-30): the select lists accounts already connected on the Connections page (a QR
-# sign-in, a saved API key), so the dashboard puts an Open Connections button beside it, the way the personal Zalo card
+# `options.open_connections` (2026-11-30): the select lists accounts already connected on the Apps page (a QR
+# sign-in, a saved API key), so the dashboard puts an Open Apps button beside it, the way the personal Zalo card
 # does: the owner adds or fixes the connection there instead of pasting its secret a second time.
 _FORM_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _FORM_URL = re.compile(r"^/ext/[a-z0-9][a-z0-9._-]{0,63}(/[A-Za-z0-9._-]+){1,4}$")

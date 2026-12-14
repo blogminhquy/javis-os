@@ -2,7 +2,7 @@
 
 The owner: "Javis can sign in to GitHub directly now, but the two-way sync on the Self-learning page is still manual. Once
 GitHub is connected, linking the backup should be easy too." Before this module the backup card wanted a repository URL
-and a fine-grained token made by hand on github.com, even on a machine whose Connections page already showed @login.
+and a fine-grained token made by hand on github.com, even on a machine whose Apps page already showed @login.
 
 What it adds:
   - `effective_token(backup)`: the token the brain sync uses. A backup linked through the GitHub connection

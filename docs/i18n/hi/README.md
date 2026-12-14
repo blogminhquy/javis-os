@@ -350,7 +350,7 @@ Javis खोलिए और setup wizard आपको आपके browser क�
 1. **Admin account**: public रूप से चलाते समय ज़रूरी है, ताकि अजनबी अंदर न आ सकें।
 2. **एक ब्रेन चुनिए**: किसी subscription से एक बार sign in कीजिए, या एक API key paste कीजिए। Claude Code card पर एक **"Runs on"** switch है, जो आपके signed-in plan और एक Anthropic API key के बीच चुनता है।
 3. **एक model चुनिए**: बाद में provider बदलने पर कोई फ़ीचर नहीं खोता (shell commands को छोड़कर, जो सिर्फ़ CLI engines के पास हैं)।
-4. **Connections जोड़िए** (वैकल्पिक): **Connections** खोलिए, कोई service चुनिए और एक key paste कीजिए या QR code scan कीजिए। उसके बाद Javis उसके असली आंकड़ों पर report करता है।
+4. **Connections जोड़िए** (वैकल्पिक): **Apps** खोलिए, कोई service चुनिए और एक key paste कीजिए या QR code scan कीजिए। उसके बाद Javis उसके असली आंकड़ों पर report करता है।
 
 ---
 
@@ -364,7 +364,7 @@ Javis खोलिए और setup wizard आपको आपके browser क�
 | **Code** | Terminal, Coding | [Code terminal](../../../docs/en/27-code-terminal.md) |
 | **Capabilities** | Partners (agents और workflows), Chatbot, Skills, Plugins | [Agents and workflows](../../../docs/en/07-agents-and-workflows.md) · [Chatbots](../../../docs/en/25-chatbots.md) · [Customer conversations](../../../docs/en/28-customer-conversations.md) · [Skills](../../../docs/en/06-skills.md) · [Plugins](../../../docs/en/20-plugins.md) |
 | **Work** | Tasks, Scheduled | [Tasks (Kanban)](../../../docs/en/21-kanban-work.md) · [Recurring jobs and reminders](../../../docs/en/08-recurring-jobs.md) |
-| **Connections** | Connections, Javis Store, Channels, Models | [Connections and business data](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [Models and engines](../../../docs/en/10-models-and-engines.md) |
+| **Connections** | Apps, Javis Store, Channels, Models | [Connections and business data](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [Models and engines](../../../docs/en/10-models-and-engines.md) |
 | **System** | Settings, Share links, Account | [Getting started](../../../docs/en/01-getting-started.md) · [Security and accounts](../../../docs/en/14-security-and-accounts.md) · [Usage and cost](../../../docs/en/23-usage-and-cost.md) · [Javis CLI](../../../docs/en/24-cli.md) |
 
 और भी: [Second Brain: memory, Wiki and INGEST](../../../docs/en/13-second-brain.md) · [GitHub backup](../../../docs/en/18-github-backup.md) · [Tasks and Dataview in notes](../../../docs/en/19-tasks-and-dataview.md) · [Branding and custom domains](../../../docs/en/15-branding-and-domains.md) · [Troubleshooting](../../../docs/en/17-troubleshooting.md)

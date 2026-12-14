@@ -350,7 +350,7 @@ Abre Javis y el asistente de configuración te guía, en el idioma de tu navegad
 1. **Cuenta de administrador**: obligatoria cuando se ejecuta de forma pública, para mantener fuera a los desconocidos.
 2. **Elige un cerebro**: inicia sesión una vez con una suscripción o pega una API key. La tarjeta de Claude Code tiene un interruptor **"Runs on"** para elegir entre tu plan con sesión iniciada y una API key de Anthropic.
 3. **Elige un modelo**: cambiar de proveedor más adelante no te hace perder funciones (salvo los comandos de shell, que solo tienen los motores CLI).
-4. **Configura las conexiones** (opcional): abre **Connections** (Conexiones), elige un servicio y pega una clave o escanea un código QR. A partir de ahí Javis informa con cifras reales de ese servicio.
+4. **Configura las conexiones** (opcional): abre **Apps**, elige un servicio y pega una clave o escanea un código QR. A partir de ahí Javis informa con cifras reales de ese servicio.
 
 ---
 
@@ -364,7 +364,7 @@ La barra lateral izquierda agrupa las páginas en **6 grupos**. Cada página tie
 | **Code** | Terminal, Coding | [Terminal de código](../../../docs/en/27-code-terminal.md) |
 | **Capabilities** | Partners (agents y workflows), Chatbot, Skills, Plugins | [Agents y workflows](../../../docs/en/07-agents-and-workflows.md) · [Chatbots](../../../docs/en/25-chatbots.md) · [Conversaciones con clientes](../../../docs/en/28-customer-conversations.md) · [Skills](../../../docs/en/06-skills.md) · [Plugins](../../../docs/en/20-plugins.md) |
 | **Work** | Tasks, Scheduled | [Tareas (Kanban)](../../../docs/en/21-kanban-work.md) · [Trabajos periódicos y recordatorios](../../../docs/en/08-recurring-jobs.md) |
-| **Connections** | Connections, Javis Store, Channels, Models | [Conexiones y datos del negocio](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [Modelos y motores](../../../docs/en/10-models-and-engines.md) |
+| **Connections** | Apps, Javis Store, Channels, Models | [Conexiones y datos del negocio](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [Modelos y motores](../../../docs/en/10-models-and-engines.md) |
 | **System** | Settings, Share links, Account | [Primeros pasos](../../../docs/en/01-getting-started.md) · [Seguridad y cuentas](../../../docs/en/14-security-and-accounts.md) · [Uso y coste](../../../docs/en/23-usage-and-cost.md) · [Javis CLI](../../../docs/en/24-cli.md) |
 
 Más: [Second Brain: memoria, Wiki e INGEST](../../../docs/en/13-second-brain.md) · [Copia de seguridad en GitHub](../../../docs/en/18-github-backup.md) · [Tareas y Dataview en las notas](../../../docs/en/19-tasks-and-dataview.md) · [Marca y dominios propios](../../../docs/en/15-branding-and-domains.md) · [Solución de problemas](../../../docs/en/17-troubleshooting.md)

@@ -517,7 +517,7 @@ d = client.get("/messenger/setup").json()
 check("setup lists the saved app with its Pages and never the secret",
       [a["app_id"] for a in d.get("apps", [])] == [APP] and "Shop Áo" in d["apps"][0]["pages"]
       and APP_SECRET not in json.dumps(d), d.get("apps"))
-# A Page or Threads account is one connection of this Javis, not of one brain: the Connections card of EVERY brain lists
+# A Page or Threads account is one connection of this Javis, not of one brain: the Apps-page card of EVERY brain lists
 # it and offers its app (owner, 27/11/2026: "tất cả bộ não sẽ phải nhìn thấy tất cả các kết nối").
 other_app = "777888999000"
 oid, _ = channel_accounts.create_account({"channel": "messenger", "external_id": "888999000111", "brain": "brain-a",
@@ -530,7 +530,7 @@ for b in ("brain-b", "brain-a", ""):
     q = {"brain": b} if b else {}
     ms = client.get("/messenger/setup", params=q).json()
     th = client.get("/threads/setup", params=q).json()
-    check(f"the Connections card of brain '{b or '(none)'}' lists the Pages and Threads accounts of every brain",
+    check(f"the Apps-page card of brain '{b or '(none)'}' lists the Pages and Threads accounts of every brain",
           {"888999000111", PAGE} <= {a["page_id"] for a in ms.get("accounts", [])}
           and "424242" in {a["user_id"] for a in th.get("accounts", [])}
           and other_app in {a["app_id"] for a in ms.get("apps", [])}, (b, ms.get("accounts"), th.get("accounts")))

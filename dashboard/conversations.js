@@ -3600,7 +3600,7 @@
           (a.kind === "bot"
             ? '<button type="button" class="s-btn-ghost ht-acc-xoa">' + esc(window.t("common.delete")) + '</button>'
             // Kênh kiểu "account" (Zalo cá nhân) không xoá ở đây được: nó là một kết nối bên
-            // trang Kết nối. Chỉ đường sang đó, đừng để thẻ câm.
+            // trang Ứng dụng. Chỉ đường sang đó, đừng để thẻ câm.
             : '<button type="button" class="s-btn-ghost ht-acc-ket-noi">' + ic("plug") + ' ' +
               esc(window.t("ht.mo_ket_noi")) + '</button>') +
         '</div>' +
@@ -3697,7 +3697,7 @@
         o += '<div class="cb-row"><select id="' + id + '"></select>' + (f.options.from.length
           ? '<button type="button" class="s-btn-ghost" data-load="' + esc(f.key) + '">' +
             esc(f.options.button || window.t("ht.form_load")) + '</button>' : "") +
-          // A list of accounts connected on the Connections page (QR sign-in, saved API key): the way there, as on the
+          // A list of accounts connected on the Apps page (QR sign-in, saved API key): the way there, as on the
           // personal Zalo card, so a missing account is added once and reused instead of pasting its secret again.
           (f.options.open_connections
             ? '<button type="button" class="s-btn-ghost" data-conn="' + esc(f.key) + '">' + ic("plug") + ' ' +
@@ -3984,7 +3984,7 @@
         noteInfo = lab.nextElementSibling;
       }
       box.querySelector("#htTokenNote").textContent = tokenForm ? "" : howTo;
-      // A channel with its own card on the Connections page (Messenger, 0.436.2): connecting there is quicker and a Page
+      // A channel with its own card on the Apps page (Messenger, 0.436.2): connecting there is quicker and a Page
       // connected there is already in the channel list, so nobody should connect the same Page twice.
       // 0.438.3 (owner, 01/11/2026): for such a channel the form stops here. No token field, webhook or Save, only the
       // way to its card, which also keeps the paste-a-token fallback.
@@ -3998,7 +3998,7 @@
       if (mo) mo.onclick = function () {
         dong();
         try { window.JavisNav.go("mcp"); } catch (e) {}
-        // 2026-11-23: messenger-connect.js loads with the lazy group "packs" (the Connections page waits for it too).
+        // 2026-11-23: messenger-connect.js loads with the lazy group "packs" (the Apps page waits for it too).
         setTimeout(function () {
           var openForm = function () { try { window.JavisMessenger && window.JavisMessenger.openForm(null); } catch (e) {} };
           try { if (window.JavisNapCham) window.JavisNapCham.goi("packs", openForm); else openForm(); } catch (e) {}

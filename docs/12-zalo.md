@@ -38,7 +38,7 @@ kết nối đã đăng nhập từ trước tự chuyển sang mà không phả
 
 ## Kết nối bằng QR
 
-1. Mở **Kết nối** → tìm **Zalo Agent MCP** → bấm **Kết nối**.
+1. Mở **Ứng dụng** → tìm **Zalo Agent MCP** → bấm **Kết nối**.
 2. Đọc cảnh báo rủi ro, nhập tên gợi nhớ nếu cần rồi bấm **Hiện mã QR**.
 3. Trong app Zalo trên điện thoại, mở trình quét QR và quét mã trên dashboard.
 4. Khi thẻ tài khoản xuất hiện trong phần **Đã kết nối**, kết nối đã sẵn sàng.
@@ -110,7 +110,7 @@ khi có tin (hoặc khi kết nối Zalo rớt, nối lại), và Javis chỉ đ
 - Khi mọi tài khoản đều tự báo và không có tin nào đang giữ, vòng đọc ngủ hẳn, không chạy theo nhịp
   nào. Nó chỉ thức khi có việc: `javis-zalo` báo có tin, tiến trình `javis-zalo` thoát (Javis đọc ngay
   một lượt, lượt đó dựng lại tiến trình), một bot nhận hay rời vị trí, một tài khoản được bật, hoặc một
-  kết nối được lưu ở trang Kết nối.
+  kết nối được lưu ở trang Ứng dụng.
 - Trong lúc có tin đang giữ (chờ khách nhắn xong, chờ chủ trả lời tay), vòng đọc chạy nhịp ngắn để
   nhả đúng giờ rồi ngủ lại. Việc đó không gọi `javis-zalo`.
 - Tắt cho cả máy: đặt biến môi trường `JAVIS_ZALO_PUSH=0` rồi khởi động lại Javis.
@@ -153,7 +153,7 @@ chỗ MCP chuẩn còn thiếu. Từ 0.73.0 chúng nằm trong gói **`javis.zal
 
 - **Quét QR Zalo xong là Javis mời cài gói**, qua đúng màn hình đồng ý của kho: liệt kê từng tệp
   mã, công tắc "chạy ngay" bật sẵn vì bạn vừa tự đấu Zalo. Bấm Cài là có đủ tool.
-- **Máy đã đấu Zalo từ trước** thì trang Kết nối hiện dải nhắc kèm nút **Cài gói đi kèm**.
+- **Máy đã đấu Zalo từ trước** thì trang Ứng dụng hiện dải nhắc kèm nút **Cài gói đi kèm**.
   Javis không bao giờ tự cài gói có mã mà không hỏi.
 - Kết nối Zalo, Hộp thư và chatbot Zalo vẫn ở trong app, chạy bình thường dù chưa cài gói. Thiếu
   gói thì chỉ thiếu các tool mở rộng.
@@ -289,7 +289,7 @@ Kết nối mới mặc định ở mức **Toàn quyền** để có thể dùn
 - **Ghi nháp**: thêm `zalo_mark_read`, vẫn chặn gửi tin.
 - **Toàn quyền**: cho phép gửi tin (`zalo_send_message`, `zalo_send_image`) và các tool tag người, ghi chú, nhắc hẹn, poll.
 
-Bạn đổi quyền trong menu của chip tài khoản ở trang **Kết nối**. Việc nền chạy ở chế độ
+Bạn đổi quyền trong menu của chip tài khoản ở trang **Ứng dụng**. Việc nền chạy ở chế độ
 giới hạn vẫn bị MCP Hub chặn gửi tin, dù tài khoản đang đặt Toàn quyền.
 
 ## Khác với tích hợp Zalo cũ

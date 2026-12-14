@@ -85,7 +85,7 @@ def _tai_khoan_thong_nhat(brain: str = "") -> list:
 
     `brain` rỗng = mọi brain. Có brain thì chỉ trả tài khoản BOT của brain đó (cộng tài khoản
     chưa gán chủ). Tài khoản `kind == "account"` (Zalo cá nhân) KHÔNG lọc: chúng là kết nối ở
-    trang Kết nối, không thuộc brain nào, nên lọc chúng đi là làm mất một kênh có thật.
+    trang Ứng dụng, không thuộc brain nào, nên lọc chúng đi là làm mất một kênh có thật.
     """
     da_co = {a["id"]: a for a in conversations.tai_khoan()}
     bots = chatbot_store.list_bots()
@@ -158,7 +158,7 @@ def _tai_khoan_thong_nhat(brain: str = "") -> list:
                     "bot_id": b.get("id") or "", "bot_name": b.get("name") or "",
                     "bot_icon": b.get("icon") or "", "bot_enabled": bool(b.get("enabled")),
                     "bot_brain": b.get("brain") or "",
-                    "brain": "",   # kết nối ở trang Kết nối, không thuộc brain nào
+                    "brain": "",   # kết nối ở trang Ứng dụng, không thuộc brain nào
                     "state": ("error" if a.get("loi") else "running" if theo_doi else "off"),
                     "loi": a.get("loi") or "", "lan_cuoi": a.get("lan_cuoi") or 0,
                     "watch": bool(a.get("theo_doi")), "ghi": theo_doi,
@@ -344,8 +344,8 @@ def register(app, deps: ChannelsDeps):
         if channel_accounts.get_account(account_id):
             return _400(localefmt.chu("Tài khoản bot ghi vào hộp thư khi bot đang bật; không có công tắc riêng.",
                                        "A bot account writes to the inbox while its bot is on; it has no separate switch."))
-        return _404(localefmt.chu("không có tài khoản kênh nào id đó (hoặc đang tắt ở trang Kết nối)",
-                                  "no channel account with that id (or it is off on the Connections page)"))
+        return _404(localefmt.chu("không có tài khoản kênh nào id đó (hoặc đang tắt ở trang Ứng dụng)",
+                                  "no channel account with that id (or it is off on the Apps page)"))
 
     @router.post("/channels/accounts/{account_id}/import-history")
     async def channels_account_import_history(account_id: str, channel: str = Form("")):

@@ -142,7 +142,7 @@ _LOADED = kept.Value(lambda: _load_now(), fresh_s=lambda: CHECK_S, key=lambda: s
 
 
 def tat_ca():
-    """Catalog ĐẦY ĐỦ, KHÔNG trừ cái đã gỡ. Chỉ dùng cho trang Kết nối để vẽ khu "Đã gỡ".
+    """Catalog ĐẦY ĐỦ, KHÔNG trừ cái đã gỡ. Chỉ dùng cho trang Ứng dụng để vẽ khu "Đã gỡ".
 
     Tách hẳn khỏi `load()` để không ai vô tình dùng nó ở đường chạy: mọi chỗ quyết định tool
     nào ra tới engine phải đi qua `load()`."""
@@ -255,7 +255,7 @@ def public_catalog():
             "cred_dir": bool(c.get("cred_dir")),
             # Nguồn: connector do GÓI cấp không bao giờ được trông y hệt hàng chính chủ.
             "pack": c.get("_pack", ""), "pack_name": c.get("_pack_name", ""),
-            # A card another card replaces (2026-11-27, the Google cards -> google-workspace-official): the Connections
+            # A card another card replaces (2026-11-27, the Google cards -> google-workspace-official): the Apps
             # page stops offering it for new connections; connections already made still show and keep running.
             "replaced_by": str(c.get("replaced_by") or ""),
             # The custom API card (http_api_mcp.py): its account menu shows the API map and a refresh button.
@@ -791,6 +791,6 @@ def allowed(connector, perm, mode, tool, args=None):
                 con_chay = "Lệnh đọc (LIST, GET, FETCH, SEARCH...) vẫn chạy được ở mức này"
             return False, (f"Lệnh {', '.join(ten[:8])} qua '{tool}' bị chặn: thao tác {loai} trong khi "
                            f"{vi_sao} (mức hiệu lực: {eff}). {con_chay}. Muốn sửa/gửi/xoá thì bảo "
-                           f"người dùng nâng quyền ở trang Kết nối.")
+                           f"người dùng nâng quyền ở trang Ứng dụng.")
     return False, (f"Tool '{tool}' bị chặn: thao tác {loai} trong khi {vi_sao} (mức hiệu lực: {eff}). "
-                   f"Nâng quyền ở trang Kết nối nếu thật sự cần.")
+                   f"Nâng quyền ở trang Ứng dụng nếu thật sự cần.")

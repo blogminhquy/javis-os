@@ -17,7 +17,7 @@ Ba luật mà test này canh, và cả ba đều là luật an toàn chứ khôn
    `override` trong spec 1.
 
 2. **Connector từ gói luôn bắt đầu ở mức chỉ đọc**, bất kể manifest khai gì. Nâng quyền là
-   việc của người dùng, theo TỪNG TÀI KHOẢN, ở trang Kết nối nơi cảnh báo rủi ro đã có sẵn.
+   việc của người dùng, theo TỪNG TÀI KHOẢN, ở trang Ứng dụng nơi cảnh báo rủi ro đã có sẵn.
 
 3. **Hỏng thì thiếu, không bao giờ thừa.** Mọi lỗi dẫn tới "gói đó không nạp" kèm lý do đọc
    được, chứ không bao giờ dẫn tới nạp một phần hay làm kho gốc xấu đi.

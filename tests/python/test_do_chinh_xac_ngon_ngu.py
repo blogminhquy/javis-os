@@ -202,7 +202,7 @@ for _c in ("I have already sent the report to your email.",
 for _c in ("I can send the report if you want.",
            "I will send it once you approve.",
            "You have already sent that report yourself.",
-           "To send the report, open the Connections page.",
+           "To send the report, open the Apps page.",
            "Revenue today is 4.2M, up 12%."):
     check(f"KHÔNG bắt oan: {_c[:44]}", not _khai_man(_c))
 

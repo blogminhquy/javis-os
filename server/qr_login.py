@@ -122,9 +122,9 @@ def _finish_ok(sess, obj):
         name = str(dup.get("label") or account)
         sess.update(state="error", duplicate=True, error=localefmt.chu(
             f"Tài khoản vừa quét đã kết nối sẵn ở \"{name}\", nên Javis không thêm lần nữa. Nếu kết nối đó đã bị "
-            "đăng xuất (không còn chạy), xoá nó ở trang Kết nối rồi quét lại.",
+            "đăng xuất (không còn chạy), xoá nó ở trang Ứng dụng rồi quét lại.",
             f"The account you scanned is already connected as \"{name}\", so Javis did not add it again. If that "
-            "connection was logged out (it no longer works), delete it on the Connections page and scan again."))
+            "connection was logged out (it no longer works), delete it on the Apps page and scan again."))
         return
     label = str(obj.get("name") or account or sess["label"] or sess["connector_id"]).strip()[:60]
     if sess["label"]:

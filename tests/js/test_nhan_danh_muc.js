@@ -3,7 +3,7 @@
        node tests/js/test_nhan_danh_muc.js
 
    Rà giao diện 20/09 thấy ba chỗ vẫn hiện tiếng Việt khi đã chọn tiếng Anh: chip lọc danh mục
-   ở trang Kết nối ("Văn phòng", "Nhắn tin"...), cột nhóm bên trái Javis Store, và nhóm "Khác"
+   ở trang Ứng dụng ("Văn phòng", "Nhắn tin"...), cột nhóm bên trái Javis Store, và nhóm "Khác"
    trên thanh bên. Cả ba đều lấy chữ TỪ DỮ LIỆU (catalog, kho gói) chứ không qua từ điển, và
    chữ đó đồng thời là KHOÁ lọc nên không đổi ở nguồn được.
 

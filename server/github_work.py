@@ -312,20 +312,20 @@ _PERM_RE = re.compile(r"(returned error: 403|returned error: 404|Permission to \
 
 def auth_message() -> str:
     return _c("GitHub không nhận đăng nhập của Javis khi đẩy code: chưa kết nối, hoặc token đã hết hạn hay bị thu hồi. "
-              "Vào trang Kết nối, đăng nhập lại GitHub. Kết nối xong Javis tự đẩy lại ngay, không cần nhắn gì, code "
+              "Vào trang Ứng dụng, đăng nhập lại GitHub. Kết nối xong Javis tự đẩy lại ngay, không cần nhắn gì, code "
               "đã commit trên máy không mất.",
               "GitHub did not accept Javis's sign-in when pushing: not connected, or the token expired or was revoked. "
-              "Sign in to GitHub again on the Connections page. Once connected Javis pushes again on its own, no "
+              "Sign in to GitHub again on the Apps page. Once connected Javis pushes again on its own, no "
               "message needed; the committed code on this machine is safe.")
 
 
 def _perm_message(full_name: str) -> str:
     login = (github_repos.status().get("login") or "?") if github_repos.token() else "?"
     return _c(f"Tài khoản GitHub {login} không có quyền ghi vào {full_name}. Đăng nhập bằng nút Đăng nhập với GitHub thì "
-              "cài app Javis cho repository này (trang Kết nối, phần chọn repository); dùng token thì token cần quyền ghi Contents "
+              "cài app Javis cho repository này (trang Ứng dụng, phần chọn repository); dùng token thì token cần quyền ghi Contents "
               "(token cổ điển: quyền repository). Sửa xong Javis tự đẩy lại.",
               f"GitHub account {login} cannot write to {full_name}. With Sign in with GitHub, install the Javis app on "
-              "this repository (Connections page, repository picker); with a token, it needs Contents write (classic token: the "
+              "this repository (Apps page, repository picker); with a token, it needs Contents write (classic token: the "
               "repository scope). Once fixed Javis pushes again on its own.")
 
 
@@ -829,7 +829,7 @@ def _ci_snapshot(row: Dict[str, Any]) -> Dict[str, Any]:
 # Why a red job came with no log. The fix turn used to get only a link, and the engine went looking for a bug in code
 # that builds fine (owner, 23/11/2026: javisos-blog PR #58, a private repo whose job left no log at all).
 NO_LOG_DENIED = ("GitHub từ chối cho đọc log của job này (GitHub {status}): token GitHub của Javis thiếu quyền Actions "
-                 "(Read). Người dùng cấp thêm ở thẻ GitHub trên trang Kết nối. Không có log thì đừng đoán lỗi trong code.")
+                 "(Read). Người dùng cấp thêm ở thẻ GitHub trên trang Ứng dụng. Không có log thì đừng đoán lỗi trong code.")
 NO_LOG_NEVER_RAN = ("GitHub không có log cho job này: job gần như chắc chưa hề chạy (repo private hết phút GitHub "
                     "Actions, chạm hạn mức chi tiêu, hoặc máy chạy CI lỗi). Nếu đúng commit này "
                     "chạy xanh ở máy thì lỗi không nằm ở code: nói rõ vậy, không sửa gì, và chỉ người dùng "
@@ -1598,9 +1598,9 @@ async def review_skip(sid: str, full_name: str, merge: bool = True) -> Dict[str,
 
 def _rerun_denied(status: int) -> str:
     return _c(f"GitHub không cho chạy lại (GitHub {status}): token GitHub của Javis cần quyền Actions là Read and "
-              "write. Cấp thêm ở thẻ GitHub trên trang Kết nối rồi thử lại.",
+              "write. Cấp thêm ở thẻ GitHub trên trang Ứng dụng rồi thử lại.",
               f"GitHub refused the rerun (GitHub {status}): Javis's GitHub token needs Actions set to Read and write. "
-              "Grant it on the GitHub card of the Connections page, then try again.")
+              "Grant it on the GitHub card of the Apps page, then try again.")
 
 
 async def rerun_ci(sid: str, full_name: str) -> Dict[str, Any]:

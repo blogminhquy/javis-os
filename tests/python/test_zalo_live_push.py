@@ -183,7 +183,7 @@ async def loop_tests():
         # Other things that give the loop work wake it at once.
         for name, fn in (("a bot taking its post", lambda: zc.dang_ky_bot("zalo-9", object())),
                          ("a bot leaving its post", lambda: zc.huy_dang_ky_bot("zalo-9")),
-                         ("a connection saved on the Connections page", lambda: [f() for f in list(mcp_store.ON_SAVE)])):
+                         ("a connection saved on the Apps page", lambda: [f() for f in list(mcp_store.ON_SAVE)])):
             await asyncio.sleep(0.05)
             p0 = passes[0]
             fn()

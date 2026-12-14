@@ -167,9 +167,9 @@ async def find() -> Browser:
                             f"the connection '{conn.get('label')}' has no tool that can add cookies")
     if not seen:
         raise BrowserError(localefmt.chu(
-            "Chưa có kết nối trình duyệt (Playwright). Chủ thêm kết nối Playwright ở trang Kết nối rồi thử lại.",
+            "Chưa có kết nối trình duyệt (Playwright). Chủ thêm kết nối Playwright ở trang Ứng dụng rồi thử lại.",
             "There is no browser connection (Playwright). The owner adds the Playwright connection on the "
-            "Connections page, then tries again."), missing=True)
+            "Apps page, then tries again."), missing=True)
     raise BrowserError(localefmt.chu(f"Chưa dùng được kết nối trình duyệt: {why}",
                                      f"The browser connection is not usable: {why}"))
 

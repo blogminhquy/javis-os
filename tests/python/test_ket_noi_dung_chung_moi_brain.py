@@ -46,7 +46,7 @@ check("CANARY: hub lấy MỌI kết nối đang bật cho mọi vault (không l
       and "brain" not in _disc.split("conns = ")[1].split("\n")[0])
 check("CANARY: kho kết nối không có cột brain",
       "brain" not in (SERVER / "mcp_store.py").read_text(encoding="utf-8").split("def add_connection", 1)[1].split("def update_connection", 1)[0])
-check("CANARY: trang Kết nối không có mục 'gắn nguồn cho brain' (mục đó không tồn tại)",
+check("CANARY: trang Ứng dụng không có mục 'gắn nguồn cho brain' (mục đó không tồn tại)",
       "gắn nguồn" not in (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8"))
 
 # ---- 2. javis_connections nói đúng bệnh ----------------------------------------
@@ -63,7 +63,7 @@ check("kết nối đang bật, chưa có lỗi thì không bị dán trạng th
 ra2 = json.loads(mcp_hub._connections_json(bo_qua={cid}))
 rec2 = next(r for r in ra2 if r.get("label") == "POS Thử")
 check("CANARY: nguồn dò hụt thì trạng thái nói nguồn đang hỏng, không phải chưa gắn brain",
-      "KHÔNG DÒ ĐƯỢC" in rec2.get("trang_thai", "") and "Kết nối" in rec2.get("trang_thai", ""),
+      "KHÔNG DÒ ĐƯỢC" in rec2.get("trang_thai", "") and "Ứng dụng" in rec2.get("trang_thai", ""),   # 2026-12-14: the page is named Apps
       rec2.get("trang_thai"))
 mcp_store.toggle_connection(cid)
 ra3 = json.loads(mcp_hub._connections_json())

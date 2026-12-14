@@ -39,7 +39,7 @@ def _doc_lop_phu(ma: str) -> dict:
     try:
         data = (json.loads(p.read_text(encoding="utf-8")) or {}).get("connectors") or {}
     except Exception:
-        data = {}   # file dịch hỏng thì hiện chữ gốc, không làm sập trang Kết nối
+        data = {}   # file dịch hỏng thì hiện chữ gốc, không làm sập trang Ứng dụng
     _CACHE[ma] = (mt, data)
     return data
 

@@ -350,7 +350,7 @@ Buka Javis dan setup wizard akan memandu Anda, dalam bahasa browser Anda:
 1. **Akun admin**: wajib saat berjalan secara publik, agar orang asing tidak bisa masuk.
 2. **Pilih otak**: login sekali dengan langganan, atau tempel API key. Kartu Claude Code punya switch **"Runs on"** untuk memilih antara paket yang Anda login-kan dan API key Anthropic.
 3. **Pilih model**: berganti provider nanti tidak menghilangkan fitur apa pun (kecuali perintah shell, yang hanya dimiliki engine CLI).
-4. **Pasang koneksi** (opsional): buka **Connections**, pilih layanan, lalu tempel key atau scan kode QR. Setelah itu Javis melapor berdasarkan angka nyata dari sana.
+4. **Pasang koneksi** (opsional): buka **Apps**, pilih layanan, lalu tempel key atau scan kode QR. Setelah itu Javis melapor berdasarkan angka nyata dari sana.
 
 ---
 
@@ -364,7 +364,7 @@ Rail kiri mengelompokkan halaman menjadi **6 grup**. Setiap halaman punya pandua
 | **Code** | Terminal, Coding | [Terminal kode](../../../docs/en/27-code-terminal.md) |
 | **Capabilities** | Partners (agent dan workflow), Chatbot, Skills, Plugins | [Agent dan workflow](../../../docs/en/07-agents-and-workflows.md) · [Chatbot](../../../docs/en/25-chatbots.md) · [Percakapan pelanggan](../../../docs/en/28-customer-conversations.md) · [Skill](../../../docs/en/06-skills.md) · [Plugin](../../../docs/en/20-plugins.md) |
 | **Work** | Tasks, Scheduled | [Tugas (Kanban)](../../../docs/en/21-kanban-work.md) · [Job berulang dan pengingat](../../../docs/en/08-recurring-jobs.md) |
-| **Connections** | Connections, Javis Store, Channels, Models | [Koneksi dan data bisnis](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [Model dan engine](../../../docs/en/10-models-and-engines.md) |
+| **Connections** | Apps, Javis Store, Channels, Models | [Koneksi dan data bisnis](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [Model dan engine](../../../docs/en/10-models-and-engines.md) |
 | **System** | Settings, Share links, Account | [Memulai](../../../docs/en/01-getting-started.md) · [Keamanan dan akun](../../../docs/en/14-security-and-accounts.md) · [Penggunaan dan biaya](../../../docs/en/23-usage-and-cost.md) · [Javis CLI](../../../docs/en/24-cli.md) |
 
 Selengkapnya: [Second Brain: memori, Wiki, dan INGEST](../../../docs/en/13-second-brain.md) · [Backup GitHub](../../../docs/en/18-github-backup.md) · [Tasks dan Dataview di catatan](../../../docs/en/19-tasks-and-dataview.md) · [Branding dan domain kustom](../../../docs/en/15-branding-and-domains.md) · [Pemecahan masalah](../../../docs/en/17-troubleshooting.md)

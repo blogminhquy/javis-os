@@ -2,7 +2,7 @@
  *
  * The owner: "Javis signs in to GitHub directly now, but the two-way sync on the Self-learning page is still manual.
  * Once GitHub is connected, linking should be easy too." This draws the top of the "Sync brain with GitHub" box:
- *   connect  no GitHub, no repo: one "Connect GitHub" button (the same sign-in as the Connections page)
+ *   connect  no GitHub, no repo: one "Connect GitHub" button (the same sign-in as the Apps page)
  *   pick     GitHub connected, no repo: "Create a private repo" or "Pick an existing one", one tap each
  *   linked   the repo, the account it syncs with, "Change" and "Stop syncing"
  *   lost     linked through GitHub but GitHub was disconnected: say so and offer to reconnect

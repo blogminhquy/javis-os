@@ -357,7 +357,7 @@ Open Javis and the setup wizard walks you through it, in your browser's language
 1. **Admin account**: required when running publicly, to keep strangers out.
 2. **Pick a brain**: sign in once with a subscription, or paste an API key. The Claude Code card has a **"Runs on"** switch between your signed-in plan and an Anthropic API key.
 3. **Pick a model**: switching providers later loses no features (except shell commands, which only the CLI engines have).
-4. **Wire up connections** (optional): open **Connections**, pick a service and paste a key or scan a QR code. Javis then reports on real numbers from it.
+4. **Wire up connections** (optional): open **Apps**, pick a service and paste a key or scan a QR code. Javis then reports on real numbers from it.
 
 ---
 

@@ -62,7 +62,7 @@ check("the backup box keeps the same rule as the GitHub card", typeof bl.statusS
 check("the backup box draws the unknown state with a retry", /ph === "unknown"/.test(blJs) && /data-bl="retry"/.test(blJs));
 
 // ---- every screen goes through the rule ----
-check("the Connections card goes through the rule", /statusState\(st\) === "unknown"/.test(ghJs.slice(ghJs.indexOf("async function loadCard"))));
+check("the Apps-page card goes through the rule", /statusState\(st\) === "unknown"/.test(ghJs.slice(ghJs.indexOf("async function loadCard"))));
 check("the composer panel goes through the rule",
   /statusState\(st\)/.test(ghJs.slice(ghJs.indexOf("function panel(box, menuApi)"), ghJs.indexOf("var ghStatus = null"))));
 check("the team panel goes through the same rule", /statusState\(st\)/.test(tgJs) && /G\.statusState|JavisGithubRepos\.statusState/.test(tgJs));

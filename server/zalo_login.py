@@ -278,8 +278,8 @@ def _finish_ok(sess, obj):
         target = _connection(sess["target"])
         if target is None:
             sess.update(state="error", error=localefmt.chu(
-                "Kết nối Zalo cần đăng nhập lại không còn nữa (vừa bị xoá?). Mở trang Kết nối rồi thử lại.",
-                "The Zalo connection to sign in again is gone (just deleted?). Open the Connections page and try "
+                "Kết nối Zalo cần đăng nhập lại không còn nữa (vừa bị xoá?). Mở trang Ứng dụng rồi thử lại.",
+                "The Zalo connection to sign in again is gone (just deleted?). Open the Apps page and try "
                 "again."))
             return
         had = account_ids(conn_home(target))

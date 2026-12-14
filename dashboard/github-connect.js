@@ -1,7 +1,7 @@
 /* github-connect.js - GitHub inside chat, phase G1 (0.362.0, docs/dev/2026-10-github-trong-chat-spec.md).
  *
  * Three pieces, one module:
- *   1. The GitHub card on the Connections page. It is built into Javis (owner, 2026-10-27): always shown, connected
+ *   1. The GitHub card on the Apps page. It is built into Javis (owner, 2026-10-27): always shown, connected
  *      or not, no Store pack. Connect with a token, or reuse the brain-backup token after the server checks it.
  *      The card also lists the repos cloned in this brain, each with "Remove from brain" (the clone only; GitHub
  *      is never touched, and the server refuses while work would be lost).
@@ -132,7 +132,7 @@
   var XIC = '<svg class="cp-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
   // ============================================================
-  // 1. Connections page card
+  // 1. Apps page card
   // ============================================================
   var cardHost = null;
   function cardHtml(st, local) {
@@ -146,7 +146,7 @@
     // No git: Connect installs it first (setupGit), so the note only says so; a card already connected gets a button.
     var noGit = st.has_git === false ? '<div class="lv-note">' + esc(tw(st.connected ? "gh.no_git" : "gh.no_git_auto")) + "</div>" : "";
     // The repo list opens in a popup (owner, 28/10/2026, same as the bot cards on the Chatbot page): a brain can hold many
-    // repos, and listing them inline stretched the Connections page. The card keeps one compact row with the counts.
+    // repos, and listing them inline stretched the Apps page. The card keeps one compact row with the counts.
     var repos = "";
     if (st.connected) {
       var chats = local.reduce(function (n, r) { return n + (r.chats || 0); }, 0);
@@ -537,7 +537,7 @@
   function announceConnected() {
     try { window.dispatchEvent(new CustomEvent("javis:github-connected")); } catch (e) {}
   }
-  // The same Connect dialog as the Connections page card, opened from elsewhere (backup-link.js).
+  // The same Connect dialog as the Apps page card, opened from elsewhere (backup-link.js).
   async function connect() {
     var st = await api("/github/status");
     openForm(st && st.ok !== false ? st : {});

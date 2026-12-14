@@ -358,7 +358,7 @@ Javis'i açın; kurulum sihirbazı tarayıcınızın dilinde size rehberlik edec
 1. **Yönetici hesabı**: yabancıları dışarıda tutmak için herkese açık çalıştırıldığında gereklidir.
 2. **Bir beyin seçin**: bir abonelikle bir kez oturum açın veya bir API anahtarı yapıştırın. Claude Code kartında oturum açılmış planınız ile bir Anthropic API anahtarı arasında **"Runs on"** anahtarı bulunur.
 3. **Bir model seçin**: daha sonra sağlayıcı değiştirmek hiçbir özelliği kaybettirmez (yalnızca CLI motorlarının sahip olduğu kabuk komutları hariç).
-4. **Bağlantıları bağlayın** (isteğe bağlı): **Connections** bölümünü açın, bir servis seçin ve bir anahtar yapıştırın veya QR kodu tarayın. Javis ardından ondan gelen gerçek sayılarla rapor verir.
+4. **Bağlantıları bağlayın** (isteğe bağlı): **Apps** bölümünü açın, bir servis seçin ve bir anahtar yapıştırın veya QR kodu tarayın. Javis ardından ondan gelen gerçek sayılarla rapor verir.
 
 ---
 
@@ -371,7 +371,7 @@ Sol şerit sayfaları **5 grupta** toplar. Her sayfanın [docs/en/](../../../doc
 | **Brain** | Graph, Chat, Files, Self-learning | [Sohbet ve ses](../../../docs/en/02-chat-and-voice.md) · [Bilgi grafiği](../../../docs/en/03-knowledge-graph.md) · [Oturumlar](../../../docs/en/04-sessions.md) · [Dosya yöneticisi](../../../docs/en/05-file-manager.md) · [Kendi kendine öğrenme](../../../docs/en/22-self-learning.md) |
 | **Capabilities** | Partners (ajanlar ve iş akışları), Chatbot, Skills, Plugins, Terminal | [Ajanlar ve iş akışları](../../../docs/en/07-agents-and-workflows.md) · [Sohbet botları](../../../docs/en/25-chatbots.md) · [Müşteri sohbetleri](../../../docs/en/28-customer-conversations.md) · [Beceriler](../../../docs/en/06-skills.md) · [Eklentiler](../../../docs/en/20-plugins.md) · [Terminal](../../../docs/en/27-code-terminal.md) |
 | **Work** | Tasks, Scheduled | [Görevler (Kanban)](../../../docs/en/21-kanban-work.md) · [Yinelenen işler ve hatırlatıcılar](../../../docs/en/08-recurring-jobs.md) |
-| **Connections** | Connections, Javis Store, Channels, Models | [Bağlantılar ve iş verileri](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [Modeller ve motorlar](../../../docs/en/10-models-and-engines.md) |
+| **Connections** | Apps, Javis Store, Channels, Models | [Bağlantılar ve iş verileri](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [Modeller ve motorlar](../../../docs/en/10-models-and-engines.md) |
 | **System** | Settings, Share links, Account | [Başlarken](../../../docs/en/01-getting-started.md) · [Güvenlik ve hesaplar](../../../docs/en/14-security-and-accounts.md) · [Kullanım ve maliyet](../../../docs/en/23-usage-and-cost.md) · [Javis CLI](../../../docs/en/24-cli.md) |
 
 Daha fazlası: [İkinci Beyin: bellek, Wiki ve INGEST](../../../docs/en/13-second-brain.md) · [GitHub yedekleme](../../../docs/en/18-github-backup.md) · [Notlarda görevler ve Dataview](../../../docs/en/19-tasks-and-dataview.md) · [Markalama ve özel alan adları](../../../docs/en/15-branding-and-domains.md) · [Sorun giderme](../../../docs/en/17-troubleshooting.md)

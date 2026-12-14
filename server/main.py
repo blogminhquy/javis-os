@@ -8246,7 +8246,7 @@ def connect_catalog():
     khu "Đã gỡ" có nút Cài lại - nên nó phải đọc từ `tat_ca()` chứ không phải `load()`.
 
     A plain `def` since 2026-11-13: it reads the catalog file twice, the connection store three times and the pack
-    ledger, which as `async def` all ran on the event loop each time the Connections page opened."""
+    ledger, which as `async def` all ran on the event loop each time the Apps page opened."""
     tat_ca = mcp_catalog.tat_ca()
     da_go = core_off.da_go("connectors")
     return {"catalog": mcp_catalog.public_catalog(), "connections": mcp_store.list_connections(),
@@ -8270,7 +8270,7 @@ def _companion_packs() -> list:
         return []
 
 
-# The Javis Gate card of the Connections page (#1726, owner 2026-11-24): the brain the Gate uses when an outside AI
+# The Javis Gate card of the Apps page (#1726, owner 2026-11-24): the brain the Gate uses when an outside AI
 # names none (claude.ai cannot send a header). The rules live in gate_brain.py; the card is dashboard/gate-brain.js.
 @app.get("/gate/brains")
 def gate_brains_get():
@@ -8833,7 +8833,7 @@ async def connect_oauth_start(request: Request):
     # `enable`: the card's Sign in button on a connection left off while it waited for a sign-in (javis_add_mcp).
     res = await oauth_mcp.start_auth(conn_id, redirect, after={"enable": True} if data.get("enable") else None)
     # start_auth FAIL (vd Meta MCP beta allowlist từ chối DCR) mà connection chưa từng có
-    # token → XOÁ ngay, đừng để "xác chưa đăng nhập" nằm lại trên trang Kết nối như tài
+    # token → XOÁ ngay, đừng để "xác chưa đăng nhập" nằm lại trên trang Ứng dụng như tài
     # khoản thật (vụ Meta Ads xoá rồi cứ mọc lại mỗi lần bấm thử nút Kết nối).
     if not res.get("ok") and conn_id and not oauth_mcp.status(conn_id).get("connected"):
         # Kết nối TỰ THÊM (form URL) do người dùng gõ tay: xoá là mất luôn thứ họ vừa nhập.
@@ -8864,15 +8864,15 @@ async def _report_sign_in(conn_id, after):
         if val.get("ok"):
             text = localefmt.chu(
                 f"Đã đăng nhập xong '{name}': kết nối đang bật, thấy {val.get('tools', 0)} tool, "
-                f"mức quyền {c.get('perm') or 'readonly'}. Xem ở trang Kết nối.",
+                f"mức quyền {c.get('perm') or 'readonly'}. Xem ở trang Ứng dụng.",
                 f"Signed in to '{name}': the connection is on with {val.get('tools', 0)} tools, "
-                f"permission level {c.get('perm') or 'readonly'}. See the Connections page.")
+                f"permission level {c.get('perm') or 'readonly'}. See the Apps page.")
         else:
             text = localefmt.chu(
                 f"Đã đăng nhập '{name}' nhưng thử kết nối vẫn lỗi: {val.get('error') or 'không rõ lý do'}. "
-                "Xem ở trang Kết nối.",
+                "Xem ở trang Ứng dụng.",
                 f"Signed in to '{name}' but the connection test still fails: {val.get('error') or 'unknown reason'}. "
-                "See the Connections page.")
+                "See the Apps page.")
         await _notify_owner(after["chat"], text, kind="answer", label=localefmt.chu("Kết nối", "Connections"),
                             source="connect", brain=str(after.get("brain") or ""))
     except Exception as e:
@@ -8931,8 +8931,8 @@ async def connect_oauth_callback(state: str = Query(""), code: str = Query(""), 
         return RedirectResponse(url=res["retry_url"], status_code=302)
     if res.get("ok"):
         html = ("<html><body style='font-family:sans-serif;background:#111;color:#eee;text-align:center;padding-top:80px'>"
-                + localefmt.chu("<h2>✓ Đã kết nối thành công</h2><p>Đóng tab này và quay lại Javis, bấm Làm mới ở trang Kết nối.</p>",
-                                "<h2>✓ Connected successfully</h2><p>Close this tab, go back to Javis and click Refresh on the Connections page.</p>")
+                + localefmt.chu("<h2>✓ Đã kết nối thành công</h2><p>Đóng tab này và quay lại Javis, bấm Làm mới ở trang Ứng dụng.</p>",
+                                "<h2>✓ Connected successfully</h2><p>Close this tab, go back to Javis and click Refresh on the Apps page.</p>")
                 + "</body></html>")
     else:
         html = (f"<html><body style='font-family:sans-serif;background:#111;color:#eee;text-align:center;padding-top:80px'>"
@@ -9649,7 +9649,7 @@ def backup_status(brain: str = Query("brain")):
         "interval_hours": b.get("interval_hours", 6),
         "sync_images": bool(b.get("sync_images")),
         "token_set": bool(b.get("token")),
-        # Where the sync token comes from: "github" (the Connections page sign-in), "token" (pasted here) or "".
+        # Where the sync token comes from: "github" (the Apps page sign-in), "token" (pasted here) or "".
         "use_github": bool(b.get("use_github")),
         "token_source": backup_github.token_source(b),
         "ready": backup_github.ready(b),
@@ -30832,7 +30832,7 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
         else:
             canh_bao = (f"Bot đang ở mức {chatbot_store.MUC_NHAN.get(muc_quyen, muc_quyen)} nhưng "
                         f"chưa có nguồn dữ liệu nào đấu vào, nên không có công cụ nào để dùng. "
-                        f"Đấu thêm ở trang Kết nối, hoặc hạ mức bot xuống Chỉ đọc.")
+                        f"Đấu thêm ở trang Ứng dụng, hoặc hạ mức bot xuống Chỉ đọc.")
         print(f"[bot {prov} chat {chat_id}] mức '{muc_quyen}' nhưng hub không trả tool nào - "
               f"lượt này chỉ chat", file=__import__('sys').stderr)
     ket = _bot_ket(out, lich_su)
@@ -32978,7 +32978,7 @@ async def messenger_webhook(request: Request):
 
 
 # ---- Messenger setup wizard and health check (0.311.0) ----
-# The Connections page card drives these. `messenger_setup` does the Graph calls; this layer
+# The Apps page card drives these. `messenger_setup` does the Graph calls; this layer
 # stores the account and restarts the bots that use it. No response ever carries a token.
 def _ms_webhook_url(request: Request) -> str:
     base = web_security.external_base(
@@ -33971,10 +33971,10 @@ def chatbots_list(brain: str = ""):
     ], "tai_khoan": [
         # Tài khoản kênh chưa bot nào trực (0.61.0): form tạo bot cho CHỌN thay vì bắt dán token.
         # Mọi brain thấy MỌI kênh đã nối (chủ repo 27/11/2026: "phần sửa bot thêm kênh mới trong chatbot vẫn đang không
-        # nhìn thấy tất cả các kênh đã kết nối"), cùng luật với thẻ Messenger ở trang Kết nối. Tick kênh của brain khác
+        # nhìn thấy tất cả các kênh đã kết nối"), cùng luật với thẻ Messenger ở trang Ứng dụng. Tick kênh của brain khác
         # vào bot thì kênh sang brain của bot (chatbot_store._nhan_brain_cho_tk), nên hộp thư vẫn đi theo bot trả lời.
         #
-        # Cộng thêm Zalo cá nhân (0.64.80): kết nối ở trang Kết nối, không thuộc brain nào nên
+        # Cộng thêm Zalo cá nhân (0.64.80): kết nối ở trang Ứng dụng, không thuộc brain nào nên
         # brain nào cũng thấy. Thiếu dòng này thì người dùng nối Zalo xong mở "Bot mới" và
         # không thấy kênh nào để chọn (chủ repo báo 29/09).
         a for a in (channel_accounts.list_accounts() + channel_accounts.tai_khoan_ao())

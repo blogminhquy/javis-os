@@ -3,7 +3,7 @@
        node tests/js/test_startup_bundle_single_page.js
 
    Measured 2026-11-23: the dashboard loaded 3,572 KB of JS before its first paint, and 364 KB of that was the Studio
-   editors, the partners page and the Messenger card of the Connections page, none of which the chat screen runs. They
+   editors, the partners page and the Messenger card of the Apps page, none of which the chat screen runs. They
    now sit in the lazy groups that their pages already waited for (nap-cham.js). What this pins:
 
      - those files are in a lazy group and are no longer <script> tags;
@@ -57,7 +57,7 @@ const map = (con.match(/const NHOM_TRANG = \{([\s\S]*?)\};/) || [])[1] || "";
 check("the Skills page waits for studio.js", /skills: \["congviec"\]/.test(map), map);
 check("the partners page and the Teams page still wait for the same group",
   /workspace: \["congviec"\]/.test(map) && /teams: \["congviec", "teams"\]/.test(map), map);
-check("the Connections page waits for the Messenger card", /mcp: \["packs"\]/.test(map), map);
+check("the Apps page waits for the Messenger card", /mcp: \["packs"\]/.test(map), map);
 check("the Cookies, Terminal and Self-learning pages wait for their own file",
   /logins: \["logins"\]/.test(map) && /terminal: \["terminal"\]/.test(map) && /learn: \["learn"\]/.test(map), map);
 check("the parser of a pasted MCP config runs before the page that uses it is drawn",
@@ -117,7 +117,7 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    3264 (2026-12-13, +0.8 KB): the number next to Tasks on the rail (owner: jobs that wait for the owner). The rail
 //    is on every screen, so its count is fetched and drawn by start-up code (rail-unread.js and the nav store).
 //    3200 (2026-12-13, -64 KB): login-vault.js, code-term.js, backup-link.js and mcp-form-parse.js went to lazy groups
-//    (the Cookies, Terminal, Self-learning and Connections pages). The ceiling follows the code down.
+//    (the Cookies, Terminal, Self-learning and Apps pages). The ceiling follows the code down.
 //    3184 (2026-12-13, -16 KB): health-panel.js went to the lazy group "health" (nothing had mounted it since the
 //    Tasks page replaced the Work page; Settings > Updates opens it now) and web-watch.js, also unmounted, was removed.
 //    3101 (2026-12-13, -83 KB): the Settings, Mascot, Usage and Updates pages left console.js for console-settings.js

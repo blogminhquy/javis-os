@@ -201,7 +201,7 @@ These clearing rules **have no field in Settings**. To change them, open `settin
 | `max_mb` | The size ceiling of each brain's media area, in MB. `0` or negative = the size rule is off | `300` |
 | `staging_days` | The separate limit for the temporary stage folder in the state folder | `3` |
 
-Restart Javis after editing. An image that was cleared but is still referenced in an old conversation shows as a grey box saying the image expired, not a broken icon. To keep images long term, attach an external store (Drive, for instance) through the **Connections** page rather than letting Javis hold them.
+Restart Javis after editing. An image that was cleared but is still referenced in an old conversation shows as a grey box saying the image expired, not a broken icon. To keep images long term, attach an external store (Drive, for instance) through the **Apps** page rather than letting Javis hold them.
 
 ## What to remember about ANTHROPIC_API_KEY
 

@@ -996,8 +996,8 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
     out = [{"ghi_chu": ("Kết nối là của CẢ Javis, dùng chung cho MỌI brain. Không có chuyện "
                         "'gắn nguồn vào brain' - đừng bao giờ nói vậy. Nguồn có mặt ở danh sách "
                         "này mà không thấy tool của nó thì xem trang_thai: đang TẮT (bật lại ở "
-                        "trang Kết nối) hoặc đang HỎNG lúc dò (bảo người dùng bấm Kiểm tra ở "
-                        "trang Kết nối). Sai ở nguồn, không phải ở brain.")}]
+                        "trang Ứng dụng) hoặc đang HỎNG lúc dò (bảo người dùng bấm Kiểm tra ở "
+                        "trang Ứng dụng). Sai ở nguồn, không phải ở brain.")}]
     for c in mcp_store.list_connections():
         con = mcp_catalog.get(c.get("connector_id")) or {}
         rec = {"connector": con.get("name") or c.get("connector_id"), "label": c.get("label"),
@@ -1006,11 +1006,11 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
                "source": "javis_hub"}
         sk = suc_khoe.get(c.get("id")) or {}
         if not c.get("enabled"):
-            rec["trang_thai"] = "ĐANG TẮT - bật lại ở trang Kết nối là mọi brain dùng được ngay."
+            rec["trang_thai"] = "ĐANG TẮT - bật lại ở trang Ứng dụng là mọi brain dùng được ngay."
         elif c.get("id") in bo_qua:
             rec["trang_thai"] = ("KHÔNG DÒ ĐƯỢC lúc này nên tool của nguồn này đang vắng. Nói "
                                  "thẳng là nguồn đang hỏng/không nối được, bảo người dùng bấm "
-                                 "Kiểm tra ở trang Kết nối. " + (sk.get("message") or ""))
+                                 "Kiểm tra ở trang Ứng dụng. " + (sk.get("message") or ""))
         elif sk:
             rec["trang_thai"] = "ổn" if sk.get("ok") else f"lỗi: {sk.get('message') or sk.get('kind')}"
         # Tool bị mức quyền GIẤU khỏi danh sách. Không kể ra thì model tưởng nguồn này không
@@ -1021,7 +1021,7 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
             rec["tool_bi_an_do_quyen"] = sorted(h["tools"])[:15]
             rec["cach_mo"] = (f"Các tool này CÓ THẬT nhưng bị ẩn vì kết nối đang ở mức "
                               f"'{h.get('perm')}'. Muốn dùng thì bảo user tự nâng mức ở trang "
-                              "Kết nối - Javis KHÔNG tự nâng quyền.")
+                              "Ứng dụng - Javis KHÔNG tự nâng quyền.")
         out.append(rec)
     # Connector đấu vào TÀI KHOẢN Claude (Drive/Gmail/lịch...): engine Claude đã có sẵn dưới dạng
     # tool native mcp__<server>__* → chỉ model gọi THẲNG, KHÔNG bọc qua javis_run_tool/hub.
@@ -1041,7 +1041,7 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
                         "dung_duoc_o_luot_nay": False,
                         "ly_do": ("Kết nối này gắn với TÀI KHOẢN Claude của chủ, chỉ có khi model chat là Claude "
                                   "Code. Model đang chạy bằng API key nên không gọi được. Nói đúng lý do đó, rồi "
-                                  "chỉ hai cách: nối nguồn này ở trang Kết nối của Javis (mọi model đều dùng "
+                                  "chỉ hai cách: nối nguồn này ở trang Ứng dụng của Javis (mọi model đều dùng "
                                   "được), hoặc đổi model chat sang Claude Code.")})
     # Compact: a model reads this list on every engine; indent=1 made a sample list of six connections 17% longer.
     return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
@@ -1898,7 +1898,7 @@ def _hidden_hint(hidden, only_ns=None):
     if not parts:
         return ""
     return ("Đang bị mức quyền của kết nối ẩn khỏi danh sách - " + "; ".join(parts)
-            + ". Các tool này CÓ THẬT: bảo user nâng mức quyền ở trang Kết nối rồi làm lại, "
+            + ". Các tool này CÓ THẬT: bảo user nâng mức quyền ở trang Ứng dụng rồi làm lại, "
               "ĐỪNG kết luận là nguồn không làm được hay kết nối hỏng.")
 
 
@@ -3634,14 +3634,14 @@ async def validate_connection(conn_id):
     #
     # Connector `internal` (Substack, Botcake) KHÔNG đi lối này dù cũng không có url/command:
     # nó có module Python thật để gọi, nên phải DIAL THẬT. Trả "ổn" theo tool_meta cho nó là
-    # nút Test nói dối - đúng cái đã xảy ra: trang Kết nối xanh, mà hộp công cụ trống rỗng.
+    # nút Test nói dối - đúng cái đã xảy ra: trang Ứng dụng xanh, mà hộp công cụ trống rỗng.
     if not mcp_client.co_server_de_dial(conn):
         tm = (conn.get("connector") or {}).get("tool_meta") or {}
         n = len((tm.get("read") or []) + (tm.get("write") or []) + (tm.get("danger") or []))
         return {"ok": True, "label": "", "tools": n, "error": ""}
     # Soát scope TRƯỚC khi dial: tool validate chỉ chạm một góc nhỏ của dịch vụ (Lịch dùng
     # list_calendars, chỉ cần scope danh sách lịch) nên token thiếu quyền vẫn cho Test màu xanh,
-    # rồi user mới vỡ ra lúc nhờ tìm giờ trống. Kiểm tại đây thì báo đúng bệnh ngay từ trang Kết nối.
+    # rồi user mới vỡ ra lúc nhờ tìm giờ trống. Kiểm tại đây thì báo đúng bệnh ngay từ trang Ứng dụng.
     if conn.get("auth") == "oauth":
         try:
             import oauth_mcp

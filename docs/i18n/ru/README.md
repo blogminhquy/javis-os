@@ -350,7 +350,7 @@ Dashboard:                             http://localhost:7777
 1. **Аккаунт администратора**: обязателен при публичном запуске, чтобы посторонние не получили доступ.
 2. **Выберите мозг**: один раз войдите по подписке или вставьте API-ключ. На карточке Claude Code есть переключатель **«Runs on»** между вашим планом, в который выполнен вход, и API-ключом Anthropic.
 3. **Выберите модель**: при последующей смене провайдера вы не теряете никаких функций (кроме команд shell, которые есть только у CLI-движков).
-4. **Настройте подключения** (необязательно): откройте **Connections**, выберите сервис и вставьте ключ или отсканируйте QR-код. После этого Javis будет отчитываться по реальным цифрам из него.
+4. **Настройте подключения** (необязательно): откройте **Apps**, выберите сервис и вставьте ключ или отсканируйте QR-код. После этого Javis будет отчитываться по реальным цифрам из него.
 
 ---
 
@@ -364,7 +364,7 @@ Dashboard:                             http://localhost:7777
 | **Code** | Terminal, Coding | [Терминал для кода](../../../docs/en/27-code-terminal.md) |
 | **Capabilities** | Partners (агенты и workflows), Chatbot, Skills, Plugins | [Агенты и workflows](../../../docs/en/07-agents-and-workflows.md) · [Чат-боты](../../../docs/en/25-chatbots.md) · [Разговоры с клиентами](../../../docs/en/28-customer-conversations.md) · [Skills](../../../docs/en/06-skills.md) · [Plugins](../../../docs/en/20-plugins.md) |
 | **Work** | Tasks, Scheduled | [Задачи (Kanban)](../../../docs/en/21-kanban-work.md) · [Повторяющиеся задания и напоминания](../../../docs/en/08-recurring-jobs.md) |
-| **Connections** | Connections, Javis Store, Channels, Models | [Подключения и бизнес-данные](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [Модели и движки](../../../docs/en/10-models-and-engines.md) |
+| **Connections** | Apps, Javis Store, Channels, Models | [Подключения и бизнес-данные](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [Модели и движки](../../../docs/en/10-models-and-engines.md) |
 | **System** | Settings, Share links, Account | [Начало работы](../../../docs/en/01-getting-started.md) · [Безопасность и аккаунты](../../../docs/en/14-security-and-accounts.md) · [Использование и расходы](../../../docs/en/23-usage-and-cost.md) · [Javis CLI](../../../docs/en/24-cli.md) |
 
 Ещё: [Second Brain: память, Wiki и INGEST](../../../docs/en/13-second-brain.md) · [Резервное копирование на GitHub](../../../docs/en/18-github-backup.md) · [Задачи и Dataview в заметках](../../../docs/en/19-tasks-and-dataview.md) · [Брендинг и собственные домены](../../../docs/en/15-branding-and-domains.md) · [Решение проблем](../../../docs/en/17-troubleshooting.md)
