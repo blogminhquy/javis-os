@@ -132,12 +132,13 @@ check("CANARY: KHÔNG tải trình duyệt vào ảnh (đó là việc của nú
       not re.search(r"playwright.*install\s+(--only-shell\s+)?chromium(?!\s*-deps)", df.replace("install-deps", "install_deps")))
 
 # ---- 9. Giao diện: nút ở trang Công cụ, nhắc ở form Kết nối, hỏi ở trình hướng dẫn ----
-cs = open(os.path.join(ROOT, "dashboard", "console.js"), encoding="utf-8").read()
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+cs = "\n".join([open(os.path.join(ROOT, "dashboard", "console.js"), encoding="utf-8").read(), open(os.path.join(ROOT, "dashboard", "console-models.js"), encoding="utf-8").read(), open(os.path.join(ROOT, "dashboard", "console-apps.js"), encoding="utf-8").read()])
 # 2026-11-20: the block became the "Software on this machine" view of the Plugins page.
 check("trang Công cụ có mục phần mềm trên máy", 'k: "machine"' in cs and "function drawMachine(host)" in cs)
-check("form đấu Playwright nhắc khi máy còn thiếu", "nhacCongCuThieu" in cs and 'id="ctNhac"' in cs)
+check("form đấu Playwright nhắc khi máy còn thiếu", "warnMissingTool" in cs and 'id="ctNhac"' in cs)
 check("nhắc cũng nhận biết theo LỆNH, khớp với phía server",
-      'dau.indexOf("playwright")' in cs)
+      'cmdText.indexOf("playwright")' in cs)
 check("chỉ hỏi lại tiến độ khi ĐANG tải, không quay vòng vô ích",
       re.search(r"if \(installing\) _ctTimer = setTimeout", cs) is not None)
 

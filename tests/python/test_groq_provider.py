@@ -30,7 +30,8 @@ import config as cfgmod  # noqa: E402
 import engine  # noqa: E402
 import main  # noqa: E402
 
-CONSOLE_JS = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+CONSOLE_JS = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 
 fails = []
 

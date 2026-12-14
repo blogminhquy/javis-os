@@ -115,7 +115,8 @@ check("the official card is not itself replaced", not card.get("replaced_by"))
 pub = {c["id"]: c for c in mcp_catalog.public_catalog()}
 check("the page is told which cards are replaced", pub.get("gmail", {}).get("replaced_by") == "google-workspace-official"
       and pub.get("google-workspace-official", {}).get("replaced_by") == "")
-js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = (ROOT / "dashboard" / "console-apps.js").read_text(encoding="utf-8")
 check("the page offers a replaced card only to someone who has one",
       "!c.replaced_by || conns.some(x => x.connector_id === c.id)" in js)
 check("Tasks page reads the calendar of the official card",

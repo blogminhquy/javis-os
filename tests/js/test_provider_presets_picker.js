@@ -5,7 +5,7 @@
    The picker lives in its own file in the lazy group "models", so the code loaded when the app opens stays under its
    ceiling (test_startup_bundle_single_page.js). What this pins:
      - the group exists and holds the file, and the file is not a start-up <script>;
-     - console.js mounts it through JavisNapCham.goi once the cloud tab is drawn (the page never waits for it);
+     - console-models.js mounts it through JavisNapCham.goi once the cloud tab is drawn (the page never waits for it);
      - the select it builds groups monthly plans apart from pay as you go, escapes server text, and every key it
        shows exists in both dictionaries. */
 const fs = require("fs");
@@ -26,8 +26,9 @@ const group = (lazy.models || []).map(u => u.slice(8).split("?")[0]);
 check("the lazy group \"models\" holds provider-presets.js", group.includes("provider-presets.js"), group);
 check("provider-presets.js is not loaded when the app opens", !/<script[^>]+provider-presets\.js/.test(html));
 
-const con = D("console.js");
-check("console.js mounts the picker after drawing the cloud tab",
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const con = D("console-models.js");
+check("console-models.js mounts the picker after drawing the cloud tab",
   /JavisNapCham\.goi\("models", \(\) => JavisPresets\.mount\(el, providers\)\);/.test(con));
 
 const src = D("provider-presets.js");

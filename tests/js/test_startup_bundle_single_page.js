@@ -41,6 +41,8 @@ const MOVED = {
   docview: ["doc-view.css", "doc-view.js"],
   // 2026-12-14: a folder download's measuring and its "zipping" note, fetched when a folder is downloaded.
   folderdl: ["folder-download.js"],
+  // 2026-12-14: the Models page and the Apps page, split out of console.js.
+  models: ["console-models.js"], apps: ["console-apps.js"],
 };
 Object.keys(MOVED).forEach(group => MOVED[group].forEach(f => {
   check(f + " loads with the group \"" + group + "\"", files(group).includes(f), files(group));
@@ -62,7 +64,8 @@ const map = (con.match(/const NHOM_TRANG = \{([\s\S]*?)\};/) || [])[1] || "";
 check("the Skills page waits for studio.js", /skills: \["congviec"\]/.test(map), map);
 check("the partners page and the Teams page still wait for the same group",
   /workspace: \["congviec"\]/.test(map) && /teams: \["congviec", "teams"\]/.test(map), map);
-check("the Apps page waits for the Messenger card", /mcp: \["packs"\]/.test(map), map);
+check("the Apps page waits for the Messenger card, and for its own code", /mcp: \["packs", "apps"\]/.test(map), map);
+check("the Models page waits for its own code", /models: \["models"\]/.test(map), map);
 check("the Cookies, Terminal and Self-learning pages wait for their own file",
   /logins: \["logins"\]/.test(map) && /terminal: \["terminal"\]/.test(map) && /learn: \["learn"\]/.test(map), map);
 check("the parser of a pasted MCP config runs before the page that uses it is drawn",
@@ -133,7 +136,10 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    is on the Chat page, the first screen, so this is start-up code by nature.
 //    3101 (2026-12-14, -2 KB): the accounts of the Apps page became rows. All of that code, and the chip code it
 //    replaced in console.js, is in connect-accounts.js (lazy group "packs").
-const CEILING = 3101 * 1024;
+//    2826 (2026-12-14, -274 KB): the Models page and the Apps page left console.js for console-models.js and
+//    console-apps.js (lazy groups "models" and "apps"). console.js went from 695 KB to 421 KB; the connection dialog,
+//    postJson and the two helpers connect-accounts.js borrows stay in it because other files use them.
+const CEILING = 2826 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

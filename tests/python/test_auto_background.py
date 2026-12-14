@@ -653,7 +653,8 @@ check("an agent-style turn keeps the preset", "*" not in full.disallowed_tools a
 # ============================================================
 # 7. The Models page shows Automatic and offers the way back to it
 # ============================================================
-_js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+_js = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 check("the background block names Automatic and both models", 'models.bg_auto_sub' in _js and 'bgCfg.light' in _js)
 check("the picker has an Automatic row that saves {auto: true}",
       'data-bgauto' in _js and 'save({ auxiliary: { auto: true } })' in _js)

@@ -203,7 +203,8 @@ check("CANARY: thẻ Codex lộ cli_found (OAuth xanh không còn che được m
       'item["cli_found"] = bool(find_codex_cli())' in src)
 check("thẻ Claude Code cũng kiểm binary", 'item["cli_found"] = bool(find_claude_cli())' in src)
 
-cjs = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+cjs = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 check("UI có cảnh báo thiếu CLI ngay trên thẻ provider",
       "cliWarn" in cjs and 'cliWarn("codex")' in cjs and 'cliWarn("claude")' in cjs)
 check("cảnh báo chỉ nổ khi cli_found === false (thẻ không thuộc diện thì im)",

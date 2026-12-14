@@ -135,7 +135,8 @@ check("relogin KHÔNG xoá connection (chỉ vứt token)",
       "delete_connection" not in than_relogin)
 
 # ---- 6. UI: nút chỉ hiện cho connector có kho token riêng ----
-js = (DASHBOARD / "console.js").read_text(encoding="utf-8", errors="replace")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = (DASHBOARD / "console-apps.js").read_text(encoding="utf-8", errors="replace")
 check("dashboard có nút Đăng nhập lại", 'data-m="relogin"' in js)
 check("nút gắn cờ cred_dir nên nguồn khác không mọc nút thừa", "con.cred_dir ?" in js)
 check("nút gọi đúng endpoint", '"/connect/relogin"' in js)

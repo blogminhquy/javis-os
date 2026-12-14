@@ -10,6 +10,9 @@ const vm = require("vm");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const SRC = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
+// 2026-12-14: the Apps page moved from console.js to console-apps.js (lazy group "apps"). console.js keeps the router,
+// the permission table and the connector icon the rows borrow.
+const APPS = fs.readFileSync(path.join(ROOT, "dashboard", "console-apps.js"), "utf8");
 const ACC = fs.readFileSync(path.join(ROOT, "dashboard", "connect-accounts.js"), "utf8");
 const HTML = fs.readFileSync(path.join(ROOT, "dashboard", "index.html"), "utf8");
 const CSS = fs.readFileSync(path.join(ROOT, "dashboard", "console.css"), "utf8");
@@ -295,23 +298,24 @@ function finish() {
 // ── where the code lives, styles, strings ──
 check("connect-accounts.js loads with the Apps page, not when the app opens",
   /"packs": \[[^\]]*"\/static\/connect-accounts\.js\?v=\d+"/.test(HTML) && !/<script (?:defer )?src="\/static\/connect-accounts\.js/.test(HTML)
-  && /mcp: \["packs"\]/.test(SRC));
+  && /mcp: \["packs", "apps"\]/.test(SRC));
 check("a redraw from outside the page waits for the file too",
-  /async function renderConnect\(el\) \{[\s\S]{0,700}if \(!window\.JavisConnAccounts && window\.JavisNapCham\) await window\.JavisNapCham\.cho\("packs"\);/.test(SRC));
+  /async function renderConnect\(el\) \{[\s\S]{0,700}if \(!window\.JavisConnAccounts && window\.JavisNapCham\) await window\.JavisNapCham\.cho\("packs"\);/.test(APPS));
 check("a file that never arrived shows the not-ready notice instead of a page stuck on Loading",
-  /const A = window\.JavisConnAccounts;\n[^\n]*\n    if \(!A\) \{ el\.innerHTML = placeholder\("mcp", window\.t\("cs\.mod_not_ready"/.test(SRC));
+  /const A = window\.JavisConnAccounts;\n[^\n]*\n    if \(!A\) \{ el\.innerHTML = placeholder\("mcp", window\.t\("cs\.mod_not_ready"/.test(APPS));
 check("a permission change from the bulk bar clears the ticks, also with one account ticked",
-  (SRC.match(/if \(Array\.isArray\(c\)\) list\.forEach\(x => delete _accView\.picked\[x\.id\]\);/g) || []).length === 2);
-check("console.js lends its actions to the rows and keeps none of their code",
-  SRC.includes("add: openAddFlow, menu: openAccountMenu, signIn: signInOwn, reconnect: reconnectAccount, perm: openPermPicker,")
+  (APPS.match(/if \(Array\.isArray\(c\)\) list\.forEach\(x => delete _accView\.picked\[x\.id\]\);/g) || []).length === 2);
+check("console-apps.js lends its actions to the rows and keeps none of their code",
+  APPS.includes("add: openAddFlow, menu: openAccountMenu, signIn: signInOwn, reconnect: reconnectAccount, perm: openPermPicker,")
+  && !APPS.includes("function accRow(") && !APPS.includes("function connectorCard(")
   && !SRC.includes("function accRow(") && !SRC.includes("function connectorCard("));
 check("the rows are wired once on the list, so a redraw keeps them working",
   ACC.includes("connList.onclick = ") && ACC.includes("connList.onchange = ")
   && ACC.includes('closest("[data-addacc],[data-conn],[data-fix],[data-acc-toggle],[data-bulk]")'));
 check("a search counts the cards left after the redraw", ACC.includes('connList.querySelectorAll(".conn-card").length'));
-check("ticks do not outlive the query they were made under", /A\.fold\(q\) !== A\.fold\(view\.q\)\) view\.picked = \{\}/.test(SRC));
+check("ticks do not outlive the query they were made under", /A\.fold\(q\) !== A\.fold\(view\.q\)\) view\.picked = \{\}/.test(APPS));
 check("full access for several accounts still goes through the risk box",
-  /function openPermPicker\([\s\S]{0,1200}if \(p === "full"\) return openFullAck\(el, list, con\)/.test(SRC));
+  /function openPermPicker\([\s\S]{0,1200}if \(p === "full"\) return openFullAck\(el, list, con\)/.test(APPS));
 const phone = CSS.slice(CSS.indexOf(".acc-add { width: 44px"));
 check("rows: reading text at 15px or more, name at 16px",
   /\.acc-name \{[^}]*font-size: 16px/.test(CSS) && /\.acc-sub \{[^}]*font-size: 15px/.test(CSS) && /\.acc-perm \{[^}]*font-size: 15px/.test(CSS));

@@ -166,7 +166,8 @@ main_src = (ROOT / "server" / "main.py").read_text(encoding="utf-8")
 check("the daily loop calls it under its switch", "sdk_update.enabled() and sdk_update.due()" in main_src)
 check("it runs on a worker thread", "asyncio.to_thread(sdk_update.update" in main_src)
 check("the Models card gets its status", 'd["sdk"] = sdk_update.status()' in main_src)
-js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 vi = json.loads((ROOT / "dashboard" / "i18n" / "vi.json").read_text(encoding="utf-8"))
 en = json.loads((ROOT / "dashboard" / "i18n" / "en.json").read_text(encoding="utf-8"))
 for k in ("models.cc_sdk_ver", "models.cc_sdk_restart", "models.cc_sdk_done", "models.cc_sdk_fail"):

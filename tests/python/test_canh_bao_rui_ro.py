@@ -26,7 +26,8 @@ def check(name, cond):
         _fails.append(name)
 
 
-js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = (ROOT / "dashboard" / "console-apps.js").read_text(encoding="utf-8")
 
 
 def than_ham(ten):

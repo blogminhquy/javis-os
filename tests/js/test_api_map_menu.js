@@ -148,8 +148,10 @@ async function main() {
         (lazy.packs || []).some((u) => u.split("?")[0] === "/static/api-map-menu.js"), JSON.stringify(lazy.packs));
   check("and not at start-up", !/<script (?:defer )?src="\/static\/api-map-menu\.js/.test(html));
   const cjs = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
-  check("the account menu uses it", cjs.includes("JavisApiMap.html(") && cjs.includes("JavisApiMap.wire("));
-  check("the Apps page waits for that group", /mcp: \["packs"\]/.test(cjs));
+  // 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+  const apps = fs.readFileSync(path.join(ROOT, "dashboard", "console-apps.js"), "utf8");
+  check("the account menu uses it", apps.includes("JavisApiMap.html(") && apps.includes("JavisApiMap.wire("));
+  check("the Apps page waits for that group", /mcp: \["packs", "apps"\]/.test(cjs));
 }
 
 main().then(() => {

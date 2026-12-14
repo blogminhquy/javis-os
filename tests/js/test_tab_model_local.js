@@ -12,7 +12,8 @@ const path = require("path");
 
 const ROOT = path.join(__dirname, "..", "..");
 const D = (f) => fs.readFileSync(path.join(ROOT, "dashboard", f), "utf8");
-const JS = D("console.js");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const JS = D("console-models.js");
 const CSS = D("console.css");
 const VI = JSON.parse(D(path.join("i18n", "vi.json")));
 const EN = JSON.parse(D(path.join("i18n", "en.json")));
@@ -55,7 +56,7 @@ check("chỉ HIỆN lệnh cài để người dùng tự chạy, kèm nút ché
 check("có lệnh cho cả ba nền tảng", /linux:/.test(OL) && /mac:/.test(OL) && /windows:/.test(OL));
 // Bản demo có ba trạng thái vì có bước "đang cài". Bỏ nút cài thì bước đó cũng không còn.
 check("chỉ còn HAI trạng thái, không còn 'đang cài'",
-  /olVeChuaNoi/.test(OL) && /olVeDaNoi/.test(OL) && !/installing|dangCai/.test(OL));
+  /olDrawNotConnected/.test(OL) && /olDrawConnected/.test(OL) && !/installing|dangCai/.test(OL));
 // Đây là câu quan trọng nhất cả tab: trong Docker, "máy này" là container chứ không phải máy
 // người dùng. Nói sai câu này là người dùng cài Ollama vào đúng chỗ vô dụng.
 check("Docker được nói RIÊNG, không dùng chung câu với native",
@@ -75,7 +76,7 @@ check("và nói rõ cài vào container thì mất sạch khi cập nhật",
 // đó ufw đang tắt, bật mù là tự khoá SSH. Gắn vào đúng địa chỉ cầu nối thì chỉ container
 // trên máy này gọi được, khỏi cần tường lửa; 0.0.0.0 chỉ còn là đường lui khi dò không ra.
 check("có bước cho Ollama nghe ra ngoài loopback",
-  /function olLenhNghe\(st\)/.test(OL) && /OLLAMA_HOST=/.test(OL) && !!VI["ol.dk_b3"]);
+  /function olListenCommand\(st\)/.test(OL) && /OLLAMA_HOST=/.test(OL) && !!VI["ol.dk_b3"]);
 check("CANARY: lệnh nghe gắn vào địa chỉ cầu nối dò được, 0.0.0.0 chỉ là đường lui",
   /st\.docker_gateway \? st\.docker_gateway : "0\.0\.0\.0"/.test(OL));
 check("và không còn bảo dùng systemctl edit (mở trình soạn thảo, không dán lệnh được)",
@@ -119,7 +120,7 @@ check("danh sách đã cài có nút đặt làm model chính",
   /ol-main/.test(OL) && /provider: "ollama-local", model: b\.dataset\.model/.test(OL)
   && !!VI["ol.use_main"] && !!EN["ol.use_main"]);
 check("model embedding không có nút đó (không chat được)", /\/embed\/i\.test/.test(OL));
-check("và đánh dấu model nào đang là chính", /ol\.is_main/.test(OL) && /laChinh\(/.test(OL));
+check("và đánh dấu model nào đang là chính", /ol\.is_main/.test(OL) && /isMainModel\(/.test(OL));
 check("tab gọi là Local Model, không còn 'máy nhà' / 'chạy trên máy'",
   VI["models.tab_local"] === "Local Model" && EN["models.tab_local"] === "Local Model");
 // VPS phổ thông không GPU, ít RAM. Không nói trước là để người ta tải 5GB rồi mới thất vọng.
@@ -150,7 +151,7 @@ for (const ep of ["/ollama-local/status", "/ollama-local/endpoint", "/ollama-loc
 // Ollama không có API huỷ; huỷ = đóng luồng, và lần tải sau tự tiếp tục từ chỗ dở.
 check("huỷ tải bằng cách đóng luồng, không gọi endpoint huỷ",
   /AbortController/.test(OL) && !OL.includes("/pull/cancel"));
-check("huỷ xong trả thẻ về nút Tải để bấm lại được", /olNoiNutTai\(act, xong\)/.test(OL));
+check("huỷ xong trả thẻ về nút Tải để bấm lại được", /olWirePullButtons\(act, xong\)/.test(OL));
 check("tiến độ đọc từ SSE và bỏ qua mốc đóng luồng",
   /startsWith\("data: "\)/.test(OL) && /"__done__"/.test(OL));
 
@@ -159,7 +160,7 @@ check("tiến độ đọc từ SSE và bỏ qua mốc đóng luồng",
 // ============================================================
 // Gợi ý ăn theo specs. Lưu specs xong mà không vẽ lại gợi ý thì màn hình đang nói dối.
 check("lưu cấu hình xong vẽ lại CẢ phần gợi ý",
-  /await olVeSpecs\(el\);\s*\n\s*await olVeGoiY\(el\);/.test(OL));
+  /await olDrawSpecs\(el\);\s*\n\s*await olDrawSuggestions\(el\);/.test(OL));
 check("khai tay được nói rõ là thắng số tự đọc",
   /ưu tiên hơn/.test(VI["ol.specs_hint"] || ""));
 check("chưa biết cấu hình thì nói thẳng, không đoán bừa",

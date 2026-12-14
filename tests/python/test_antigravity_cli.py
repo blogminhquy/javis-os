@@ -500,7 +500,8 @@ check("hub trả danh sách rỗng cho resources/prompts thay vì -32601 (client
 check("trang Models hỏi được danh sách model", "antigravity_cli.list_models" in _main_src)
 check("có endpoint kiểm tra", "/antigravity/check" in _main_src)
 
-_console = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+_console = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 check("thẻ Models có card riêng", 'p.id === "antigravity-cli"' in _console)
 check("card chỉ đúng lệnh cài", "data-agycheck" in _console)
 

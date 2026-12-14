@@ -197,7 +197,8 @@ check("và làm mới cache hub sau khi đổi", "mcp_hub.invalidate_cache()" in
 check("/connect/catalog trả cả danh sách đã gỡ và mồ côi",
       '"removed"' in src_main and '"orphans": mcp_store.orphans()' in src_main)
 
-src_js = (DASHBOARD / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+src_js = "\n".join([(DASHBOARD / "console.js").read_text(encoding="utf-8"), (DASHBOARD / "console-models.js").read_text(encoding="utf-8"), (DASHBOARD / "console-apps.js").read_text(encoding="utf-8")])
 check("giao diện có nút gỡ và nút cài lại",
       "data-coreoff" in src_js and "data-coreon" in src_js)
 check("và có băng báo kết nối đang dừng vì thiếu dịch vụ", "banMoCoi" in src_js)

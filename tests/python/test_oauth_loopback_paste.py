@@ -223,7 +223,8 @@ check("the paste endpoint only accepts a pending loopback sign-in", "oauth_mcp.a
 check("the paste endpoint shares the callback's follow-up", "await _finish_oauth(state, code, error, desc)" in ep)
 check("the paste endpoint is not open without a password (not in the public list)",
       '"/connect/oauth/paste"' not in src[:src.index("@app.")])
-js = open(os.path.join(ROOT, "dashboard", "console.js"), encoding="utf-8").read()
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = open(os.path.join(ROOT, "dashboard", "console-apps.js"), encoding="utf-8").read()
 calls = js.count("openOauthPaste(el, r)") - js.count("function openOauthPaste(el, r)")
 check("every dashboard sign-in start offers the paste box", js.count('postJson("/connect/oauth/start"') == calls,
       (js.count('postJson("/connect/oauth/start"'), calls))

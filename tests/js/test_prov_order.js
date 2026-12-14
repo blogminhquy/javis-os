@@ -1,11 +1,12 @@
 // Thu tu card provider o trang Models: DA KET NOI len dau, chua ket noi xuong duoi.
-// Trich dung bieu thuc sort tu console.js de test khong troi khi code doi (neu ai sua
-// console.js ma quen file nay, doan grep ben duoi do ngay).
+// Trich dung bieu thuc sort tu console-models.js de test khong troi khi code doi (neu ai sua
+// console-models.js ma quen file nay, doan grep ben duoi do ngay).
 const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const CONSOLE_JS = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const CONSOLE_JS = fs.readFileSync(path.join(ROOT, "dashboard", "console-models.js"), "utf8");
 
 const fails = [];
 function check(name, cond) {
@@ -13,7 +14,7 @@ function check(name, cond) {
   if (!cond) fails.push(name);
 }
 
-// ---- console.js phai co dung co che nay ----
+// ---- console-models.js phai co dung co che nay ----
 check("renderModels hoi /claude/status de biet Claude co dang nhap that khong",
   /claudeSt = await \(await fetch\("\/claude\/status", \{ signal: ac\.signal \}\)\)\.json\(\)/.test(CONSOLE_JS)
   && CONSOLE_JS.includes("const claudeOn = !!(claudeSt && claudeSt.connected);"));

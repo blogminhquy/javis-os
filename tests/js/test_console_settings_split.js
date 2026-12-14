@@ -35,7 +35,8 @@ check("console-settings.js defines every one of them", gone.every((n) => defines
 // ---- the kit ----
 const taken = ((set.match(/const \{([\s\S]*?)\} = K;/) || [])[1] || "").split(",").map((x) => x.trim()).filter(Boolean);
 const kitBody = (con.match(/window\.JavisConsoleKit = \{([\s\S]*?)\n  \};/) || [])[1] || "";
-const given = kitBody.split("\n").map((l) => l.replace(/\/\/.*$/, "")).join(" ")
+// 2026-12-14: the kit also carries accessors (get x() / set x(v)) for the Models and Apps files; they are not helper names.
+const given = kitBody.split("\n").map((l) => l.replace(/\/\/.*$/, "")).join(" ").replace(/(?:get|set) \w+\([^)]*\) \{[^}]*\}/g, "")
   .replace(/\([^)]*\) => \{[^}]*\}|\([^)]*\) => [A-Za-z_]+/g, "").split(",").map((x) => x.trim().replace(/:.*$/, "")).filter(Boolean);
 check("the file takes its helpers from the kit, and the kit hands over every one", taken.length >= 20 && taken.every((n) => given.includes(n)),
   taken.filter((n) => !given.includes(n)).join(", "));

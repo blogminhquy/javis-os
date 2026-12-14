@@ -185,7 +185,8 @@ check("main tiem aux_swap cho moi tinh nang nen", main_src.count("aux_swap=_aux_
 check("main: ingest cung dung engine nen", '_aux_swap(cli, mode="auto", tag="ingest")' in main_src)
 check("main: luu ca provider cho auxiliary", 'aux["provider"]' in main_src)
 
-console = (root.parent / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+console = (root.parent / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 check("UI: khong con khoa cung vao anthropic-cli",
       'providers.find(p => p.id === "anthropic-cli") || {}).models' not in console)
 check("UI: luu kem ca provider", "auxiliary: { provider: prov, model: mod }" in console)

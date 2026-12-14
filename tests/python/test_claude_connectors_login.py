@@ -169,7 +169,8 @@ write_login()
 src = (Path(SERVER) / "main.py").read_text(encoding="utf-8")
 check("the status the card reads says which one runs",
       'd["auth_runs_on"] = claude_auth.runs_on()' in src and 'd["auth_connectors"]' in src)
-js = (Path(ROOT) / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = (Path(ROOT) / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 check("the card has a button that signs in for the connectors, on the existing login flow",
       "data-conn-login" in js and '"/claude/login-start"' in js and '"/claude/login-poll"' in js)
 for lang in ("vi", "en"):

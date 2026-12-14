@@ -11,7 +11,8 @@ const ROOT = path.join(__dirname, "../..");
 const fails = [];
 function check(name, cond) { console.log((cond ? "ok   " : "FAIL ") + name); if (!cond) fails.push(name); }
 
-const src = fs.readFileSync(path.join(ROOT, "dashboard/console.js"), "utf8");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const src = fs.readFileSync(path.join(ROOT, "dashboard/console-apps.js"), "utf8");
 const menu = src.slice(src.indexOf("function openAccountMenu("), src.indexOf("function openAccountMenu(") + 900);
 check("the account menu offers Edit to every custom connection, OAuth included",
   /\(c\.connector_id \|\| "custom"\) === "custom"\s*\n\s*\? '<button class="conn-menu-btn" data-m="edit">'/.test(menu));
@@ -19,10 +20,10 @@ check("Reconnect on an OAuth connection is still a new sign-in, not the edit for
   /\(c\.connector_id \|\| "custom"\) === "custom" && c\.auth !== "oauth"\) \{ closeConnModal\(\); return openMcpForm\(el, c\); \}/.test(src));
 
 const form = src.slice(src.indexOf("function openMcpForm("));
-check("an OAuth connection cannot be switched to a local command", /if \(dangOauth && kieu !== "url"\)/.test(form));
+check("an OAuth connection cannot be switched to a local command", /if \(oauthMode && kieu !== "url"\)/.test(form));
 check("the form compares the saved origin with the edited one",
   /currentEndpoint\.origin === updatedEndpoint\.origin/.test(form) && /!updatedEndpoint\.username && !updatedEndpoint\.password/.test(form));
-check("a save keeps auth=oauth", /body\.auth = dangOauth \? "oauth" : "header"/.test(form));
+check("a save keeps auth=oauth", /body\.auth = oauthMode \? "oauth" : "header"/.test(form));
 check("the saved URL moves only after a successful save",
   form.indexOf('savedEndpointUrl = body.url || "";') > form.indexOf("if (!r || !r.ok) {"));
 

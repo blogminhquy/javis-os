@@ -84,7 +84,8 @@ for name, doc in (("vi", vi), ("en", en)):
     check(f"guide ({name}) says how to move off a busy port", "muse serve --port 8090" in doc)
     check(f"guide ({name}) runs the gateway next to Javis in Docker", "image: git.javisos.com/muse-gateway:latest" in doc
           and "http://muse:8080" in doc)
-js = (ROOT / "dashboard/console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = (ROOT / "dashboard/console-models.js").read_text(encoding="utf-8")
 check("the Muse card links to the guide in the reader's language",
       "37-muse.md" in js and 't("models.muse_guide")' in js and js.count("museGuide()") >= 3)
 for lang in ("vi", "en"):

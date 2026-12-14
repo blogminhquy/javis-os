@@ -100,7 +100,8 @@ d = claude_cli.auth_login_ui_poll()
 check("no sign-in: not waiting, not connected", not d.get("waiting") and not d.get("connected"))
 
 # ---- 4. The card asks the sign-in process, not the cached status, and asks again when the user comes back ----
-js = (Path(ROOT) / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = (Path(ROOT) / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 # 2026-11-22: the card's one way in is a long-lived token (`claude setup-token`); a browser on the same machine
 # finishes it without a code too, so it keeps the same rule: ask the command itself, and again on coming back.
 # 2026-11-26: the same card also runs `claude auth login` (claude.ai connectors next to the token); both flows' addresses

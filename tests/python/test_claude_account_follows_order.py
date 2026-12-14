@@ -99,7 +99,8 @@ check("the ring names the Max account (its plan, else the name given to it)", pl
       plan_accounts_label)
 
 # 6. The card: the claude.ai login is named, and can be switched.
-js = (ROOT / "dashboard/console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = (ROOT / "dashboard/console-models.js").read_text(encoding="utf-8")
 check("token mode names the sign-in's e-mail and plan while it runs",
       'acctLine("anthropic-cli", d.auth_runs_on === "login" ? [d.email, d.plan] : [])' in js)
 check("the token row says which claude.ai account is in use", 'models.conn_who' in js and "whoRow" in js)

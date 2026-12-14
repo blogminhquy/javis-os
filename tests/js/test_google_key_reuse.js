@@ -10,7 +10,8 @@
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "../..");
-const src = fs.readFileSync(path.join(ROOT, "dashboard/console.js"), "utf8");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const src = fs.readFileSync(path.join(ROOT, "dashboard/console-apps.js"), "utf8");
 const accSrc = fs.readFileSync(path.join(ROOT, "dashboard/connect-accounts.js"), "utf8");
 const vi = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard/i18n/vi.json"), "utf8"));
 const en = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard/i18n/en.json"), "utf8"));

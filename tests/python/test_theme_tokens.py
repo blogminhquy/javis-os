@@ -19,7 +19,8 @@ import re
 
 from _paths import ROOT, SERVER  # noqa: E402,F401  - nạp server/ vào sys.path
 
-CONSOLE_JS = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+CONSOLE_JS = "\n".join([(ROOT / "dashboard" / "console.js").read_text(encoding="utf-8"), (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8"), (ROOT / "dashboard" / "console-apps.js").read_text(encoding="utf-8")])
 CONSOLE_CSS = (ROOT / "dashboard" / "console.css").read_text(encoding="utf-8")
 STYLE = (ROOT / "dashboard" / "style.css").read_text(encoding="utf-8")
 

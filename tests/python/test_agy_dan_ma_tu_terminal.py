@@ -111,7 +111,8 @@ check("vẫn giữ lời cảnh báo đăng nhập đúng user (trang Code trong
 check("có đường cứu hộ bằng curl cho bản agy cũ",
       "curl" in (hd.get("cuu_ho") or ""))
 
-js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 check("thẻ Antigravity có vẽ dòng cứu hộ ra màn hình", "dn.cuu_ho" in js)
 
 if _fails:

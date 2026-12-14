@@ -188,7 +188,8 @@ r3 = asyncio.run(main.provider_models_index(GPT))
 check("...and the Plus list is kept for the Plus account", r3.get("models") == PLUS and r3.get("cached"), r3)
 
 # ---- 10. the Models page picker asks again on every open ----
-console = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+console = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 picker = console[console.index("const ML = window.JavisModelList;"):console.index("Background model: the composer-style")]
 check("the Models page picker asks the server on every open (refresh), not only when nothing is cached",
       "ML.refresh(pid)" in picker and "ids == null && ML" not in picker)

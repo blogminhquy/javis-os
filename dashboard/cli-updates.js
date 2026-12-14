@@ -130,7 +130,7 @@
     };
   }
 
-  // The Claude Code card (console.js, veCapNhatClaude) draws its own box, then hands it here: the new-version line goes
+  // The Claude Code card (console-models.js, drawClaudeUpdate) draws its own box, then hands it here: the new-version line goes
   // above its switch and its update button becomes the main one, before console.js wires that button.
   function claude(el, box, cn) {
     var up = (el._cliUpd && el._cliUpd.claude) || {};
