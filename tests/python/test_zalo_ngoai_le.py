@@ -74,9 +74,14 @@ def tin(thread, text, giay_truoc):
             "ts": int((time.time() - giay_truoc) * 1000), "threadType": 0}
 
 
-async def doc(*ds):
+async def doc(*ds, turns=0):
+    """Read the messages. `turns`: wait until the bot has run that many turns in all (at most 3 s), not a fixed 0.3 s:
+    the first turn after start also loads the plugins (about 0.3 s on a worker thread since 2026-12-14)."""
     KHO_TIN.extend(ds)
     await zc.doc_mot_lan(dict(CONN))
+    end = asyncio.get_running_loop().time() + 3.0
+    while len(LUOT) < turns and asyncio.get_running_loop().time() < end:
+        await asyncio.sleep(0.05)
     await asyncio.sleep(0.3)
 
 
@@ -99,7 +104,7 @@ async def chay():
     check("default wait is the channel's", zc.CHO_KHACH_IM == 5)
 
     # A parent and the mother write at the same time; the parent was quiet 6 s, the mother too.
-    await doc(tin("u_ph1", "Cho em hỏi lịch học", 6), tin("u_me", "Con ơi sửa giúp mẹ file này", 6))
+    await doc(tin("u_ph1", "Cho em hỏi lịch học", 6), tin("u_me", "Con ơi sửa giúp mẹ file này", 6), turns=1)
     check("the parent (default 5 s wait, quiet 6 s) is answered right after the read",
           [x["chat"] for x in LUOT] == ["u_ph1"], LUOT)
     check("the mother (own 10 s wait, quiet 6 s) is still waiting", ("zalo-1", "u_me") in zc._GOM)

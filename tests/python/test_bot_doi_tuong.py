@@ -251,6 +251,18 @@ def _tin(chat, ai, text, mid, loai, **them):
     return m
 
 
+async def wait_sent(sent: list, n: int, limit: float = 3.0):
+    """Wait until the fake Zalo has `n` sent messages, at most `limit` seconds, then a beat for a stray duplicate.
+
+    A fixed 0.3 s failed from 2026-12-14: the first bot turn after start also loads the plugins (about 0.3 s, now on a
+    worker thread), so the reply landed after the check and in the next step's. Only for steps that expect a reply;
+    steps that expect silence still wait a fixed time."""
+    end = asyncio.get_running_loop().time() + limit
+    while len(sent) < n and asyncio.get_running_loop().time() < end:
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.1)
+
+
 async def dau_cuoi():
     e2e, loi = chatbot_store.create_bot({"name": "E2E", "agent_slug": "e2e", "brain": "b",
                                          "account_ids": ["dt-1"], "audience": "chon",
@@ -272,7 +284,8 @@ async def dau_cuoi():
           chatbot_runtime.nhom_cho(e2e))
 
     KHO.append(_tin(P, P, "Em chào anh", "e2", 0))
-    await doc()
+    await doc(0)
+    await wait_sent(GUI, 1)
     check("người TRONG danh sách nhắn riêng thì được trả lời, đúng chat riêng",
           len(GUI) == 1 and GUI[0]["threadId"] == P and GUI[0]["threadType"] == 0, GUI)
 
