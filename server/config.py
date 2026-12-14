@@ -1920,15 +1920,18 @@ def other_session_count(token, user=None) -> int:
     return sum(1 for k in list(SESSIONS) if k != key and (want is None or _key_user(k) == want))
 
 
-def live_session_keys() -> list:
+def live_session_keys(user=None) -> list:
     """The store keys (SHA-256 of the token) of every session still valid. For callers that hold a hash of a sign-in
-    rather than the token, such as a push subscription: a key cannot be used to sign in."""
+    rather than the token, such as a push subscription: a key cannot be used to sign in. With `user`, only the
+    sessions of that account, and none when the account cannot act (locked or gone)."""
     try:
         auth_guard_check()
     except Exception:  # noqa: BLE001
         pass
     now = _time.time()
-    return [k for k in list(SESSIONS) if not _key_expired(k, now)]
+    want = None if user is None else (_other_user(user) or OWNER_USER)
+    return [k for k in list(SESSIONS) if not _key_expired(k, now)
+            and (want is None or _key_user(k) == want) and account_usable(_key_user(k))]
 
 
 # ---- Which device each session belongs to (2026-11-09) ----

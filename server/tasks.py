@@ -282,18 +282,24 @@ def _report_buttons(fn, raw: str) -> dict:
     return {"buttons": btns}
 
 
-def _report_extra(fn, brain, dedup, level: str = "") -> dict:
+def _report_extra(fn, brain, dedup, level: str = "", user=None) -> dict:
     """`brain` and `dedup` for the report hook when it takes them (0.186.0); test fakes that only take the old
     arguments keep working. `level` "urgent" (2026-11-19) marks a report that waits on the owner (approval, review,
-    blocked), the only kind that still reaches the bell once plain answers became a red dot on the chat."""
+    blocked), the only kind that still reaches the bell once plain answers became a red dot on the chat.
+
+    `user` is the job's stored `user_id` column ("" for the owner). A hook that has a `user_id` parameter gets the
+    account the job belongs to, so the report goes to whoever queued the job. It is passed by name, not left to
+    "whoever is acting now": the worker that reports may have been started from someone else's request."""
     import inspect
     try:
-        ps = inspect.signature(fn).parameters.values()
+        ps = list(inspect.signature(fn).parameters.values())
     except (TypeError, ValueError):
         return {}
     if not any(p.name == "brain" or p.kind is p.VAR_KEYWORD for p in ps):
         return {}
     out = {"brain": str(brain or "")}
+    if user is not None and any(p.name == "user_id" for p in ps):
+        out["user_id"] = identity.created_by(user)
     if dedup:
         out["dedup"] = dedup
     if level:
@@ -1807,7 +1813,11 @@ Return ONLY one line of JSON, no markdown:
         """
         # One bucket per recipient AND source brain (0.186.0): an empty chat id means "this brain's Javis Core", and
         # two brains' blocked jobs must not merge into one message.
+        # And per account: a blocked job of another account is told to that account, never merged into the owner's.
+        # The owner's bucket keeps its two-part key.
         chat_id = str(task.get("chat_id") or "") + _BUCKET_SEP + str(task.get("brain_root") or "")
+        if str(task.get("user_id") or ""):
+            chat_id += _BUCKET_SEP + str(task.get("user_id"))
         try:
             cho = [t["title"] for t in await asyncio.to_thread(self.store.waiting_on, str(task.get("id") or ""))]
         except Exception:
@@ -1846,6 +1856,7 @@ Return ONLY one line of JSON, no markdown:
         xin = [it for it in items if it.get("kind") == "capability"]
         ky_thuat = [it for it in items if it.get("kind") != "capability"]
         cid, _, root = chat_id.partition(_BUCKET_SEP)
+        root, _, who = root.partition(_BUCKET_SEP)
         for nhom, kieu in ((xin, "permission"), (ky_thuat, "technical")):
             if not nhom:
                 continue
@@ -1853,7 +1864,7 @@ Return ONLY one line of JSON, no markdown:
             try:
                 await self.deps.report(
                     cid, channel_context.strip_control_blocks("\n\n".join(parts)), quiet=(kieu == "technical"),
-                    **_report_extra(self.deps.report, root, "", "urgent" if kieu == "permission" else ""))
+                    **_report_extra(self.deps.report, root, "", "urgent" if kieu == "permission" else "", user=who))
             except Exception as e:
                 print(f"[kanban] báo gộp việc kẹt lỗi: {type(e).__name__}: {e}", file=sys.stderr)
 
@@ -2004,7 +2015,8 @@ Return ONLY one line of JSON, no markdown:
                     f"Type your answer in the box just below, or reply in chat (job id {tid}).")])),
                 **_report_extra(self.deps.report, task.get("brain_root"),
                                 f"ask:{tid}:{len((task.get('metadata') or {}).get('qa') or [])}:"
-                                f"{hashlib.sha1(hoi.encode('utf-8')).hexdigest()[:12]}"),
+                                f"{hashlib.sha1(hoi.encode('utf-8')).hexdigest()[:12]}",
+                                user=task.get("user_id")),
             )
         except Exception as e:
             print(f"[kanban] báo câu hỏi của việc {tid} lỗi: {type(e).__name__}: {e}", file=sys.stderr)
@@ -2057,7 +2069,8 @@ Return ONLY one line of JSON, no markdown:
                 viec={"kind": "task", "status": "kiem", "title": title, "id": tid},
                 web=channel_context.strip_control_blocks("\n\n".join(x for x in full[1:] if x)),
                 **_report_extra(self.deps.report, task.get("brain_root"),
-                                f"acceptance:{tid}:{task.get('updated_at') or ''}", "urgent"),
+                                f"acceptance:{tid}:{task.get('updated_at') or ''}", "urgent",
+                                user=task.get("user_id")),
             )
         except Exception as e:
             print(f"[kanban] báo nghiệm thu trượt của việc {tid} lỗi: {type(e).__name__}: {e}", file=sys.stderr)
@@ -2189,7 +2202,8 @@ Return ONLY one line of JSON, no markdown:
                 **_report_buttons(self.deps.report, "\n\n".join(parts)),
                 **_report_extra(self.deps.report, task.get("brain_root"),
                                 f"task:{task.get('id', '')}:{status}:{task.get('current_run_id') or task.get('updated_at') or ''}",
-                                "urgent" if status in ("review", "blocked") else ""),
+                                "urgent" if status in ("review", "blocked") else "",
+                                user=task.get("user_id")),
             )
         except Exception as e:
             # KHÔNG nuốt im: đây là đường DUY NHẤT để kết quả việc nền quay về với người dùng,
