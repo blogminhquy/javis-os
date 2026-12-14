@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.1] - 2026-12-14
+### Bảo mật
+- **Mỗi đường API giờ khai rõ ai được dùng.** Javis có một bảng ghi từng đường là chỉ dành cho chủ, cho thành viên, hay công khai. Đường nào chưa khai thì mặc định chỉ chủ dùng được.
+- **Một chỗ duy nhất trả lời câu hỏi "người này có được làm việc này không".** Chủ thì luôn được. Người chưa đăng nhập chỉ vào được đường công khai. Hôm nay Javis vẫn chỉ có một tài khoản là bạn nên bạn không thấy gì khác, đây là nền để sau này thêm người dùng mà không ai vượt quyền.
+
 ## [0.731.0] - 2026-12-14
 ### Thêm mới
 - **Hệ thống → Tài nguyên máy** hiển thị tải máy chạy Javis, tiến trình và biểu đồ trong tối đa 30 ngày. Chủ máy có thể đặt ngưỡng cảnh báo và chọn dọn cache đồ thị hoặc giao diện cũ hơn 7 ngày sau khi xem dung lượng.
