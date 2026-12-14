@@ -8,16 +8,17 @@ const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "../..");
 const consoleSrc = fs.readFileSync(path.join(ROOT, "dashboard/console.js"), "utf8");
+const accSrc = fs.readFileSync(path.join(ROOT, "dashboard/connect-accounts.js"), "utf8");
 const plusSrc = fs.readFileSync(path.join(ROOT, "dashboard/composer-plus.js"), "utf8");
 const css = fs.readFileSync(path.join(ROOT, "dashboard/console.css"), "utf8");
 let fails = [];
 function check(name, cond) { console.log((cond ? "ok   " : "FAIL ") + name); if (!cond) fails.push(name); }
 
 // Since the accounts became rows (2026-12-14) the dot of one account is decided in accState(), which the health
-// refresh feeds: the same rule, read from the function that now owns it.
-const start = consoleSrc.indexOf("  function accState(");
-const body = start === -1 ? "" : consoleSrc.slice(start, consoleSrc.indexOf("\n  }\n", start));
-check("accState exists in console.js and refreshConnHealth still feeds the rows",
+// refresh feeds: the same rule, read from the function that now owns it (connect-accounts.js, loaded with the page).
+const start = accSrc.indexOf("  function accState(");
+const body = start === -1 ? "" : accSrc.slice(start, accSrc.indexOf("\n  }\n", start));
+check("accState exists in connect-accounts.js and refreshConnHealth still feeds the rows",
   start !== -1 && consoleSrc.includes("async function refreshConnHealth("));
 check("a starting connection gets the amber dot (hunk) and never falls through to the red one",
   /kind === "starting"\) dot = "hunk"/.test(body) && /let dot = "herr";/.test(body)

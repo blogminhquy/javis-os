@@ -256,8 +256,11 @@ check("lớp tab-kho có kiểu dáng riêng trong css",
 # ReferenceError giữa vòng tô chấm sức khoẻ, mà forEach không bắt lỗi, nên mọi kết nối sau cái
 # đầu tiên có `checked_at` đều không được tô - và vòng làm mới 60 giây lại ném thêm một lần.
 check("không còn gọi hàm zlAgo đã biến mất", "+ zlAgo(" not in src_js)
+# 2026-12-14: the status sentence of an account moved with the account rows to connect-accounts.js (lazy group
+# "packs"), and the helper that says how long ago a check ran is named accAgo there.
+_acc_js = (DASHBOARD / "connect-accounts.js").read_text(encoding="utf-8")
 check("và có hàm thay thế được định nghĩa thật",
-      "function _lucNao" in src_js and "_lucNao(rec.checked_at)" in src_js)
+      "function accAgo" in _acc_js and "accAgo(rec.checked_at)" in _acc_js and "zlAgo(" not in _acc_js)
 
 # ============================================================
 # Connector của app hiện TRONG kho, và gỡ rồi thì phải thấy là đã gỡ
