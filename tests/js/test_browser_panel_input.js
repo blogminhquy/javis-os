@@ -132,7 +132,8 @@ check("its text is 17px, so a phone does not zoom in", /\.bw-home-box input \{[^
 // ---- wiring
 const cs = D("console.js");
 check("the page has no page header: its height goes to the web page",
-  /cv\.classList\.toggle\("cview-brw", id === "browser"\)/.test(cs) && /\.cview\.cview-brw \.cview-head \{ display: none; \}/.test(D("console.css")));
+  // 2026-12-14 (owner): no page has the shared heading any more, the element left index.html.
+  /cv\.classList\.toggle\("cview-brw", id === "browser"\)/.test(cs) && !/class="cview-head"/.test(D("index.html")));
 check("the page sits under Capabilities, after Coding", /"terminal", "coding", "browser"/.test(cs));
 check("every page list knows it", /"coding", "browser"/.test(D("ui-actions.js")) && /"coding", "browser"/.test(R("server/ui_targets.py")));
 check("index.html lazy-loads the script and its CSS", /"browser": \[\s*"\/static\/browser-panel\.css\?v=\d+",\s*"\/static\/browser-panel\.js\?v=\d+"\s*\]/.test(D("index.html")));

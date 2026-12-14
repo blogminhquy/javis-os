@@ -50,7 +50,8 @@ check("the same views draw the phone chips", /chips\.innerHTML = views\.map/.tes
 check("the left column shows on desktop, the chips on a phone",
   /@media \(max-width: 860px\)\{[\s\S]*?\.pl-side\{display:none\}[\s\S]*?\.pl-chips\{display:flex/.test(page));
 check("the page hides the shared header, its title sits in the left column",
-  /cv\.classList\.toggle\("cview-pl", id === "plugins"\)/.test(JS) && /\.cview\.cview-pl \.cview-head \{ display: none; \}/.test(CSS)
+  // 2026-12-14 (owner): no page has the shared heading any more, the element left index.html.
+  /cv\.classList\.toggle\("cview-pl", id === "plugins"\)/.test(JS) && !/class="cview-head"/.test(D("index.html"))
   && /pl-title">\$\{esc\(tt\("page\.plugins\.label"\)\)\}/.test(page));
 check("the view survives leaving and coming back", /let _plView = "all";/.test(JS));
 check("the Apps page lands on Software on this machine", /_plView = "machine";[^\n]*\n\s*try \{ Alpine\.store\("nav"\)\.go\("plugins"\)/.test(JS));

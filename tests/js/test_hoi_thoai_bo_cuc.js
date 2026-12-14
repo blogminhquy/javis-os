@@ -45,7 +45,9 @@ check("số liệu vẫn được nạp (who_counts cho lọc nhanh và huy hi�
 check("tiêu đề và tab cùng một hàng .ht-top", /<div class="ht-top">/.test(CV) && /<div class="ht-title">/.test(CV) &&
   CV.indexOf('class="ht-title"') < CV.indexOf('class="ht-tabs"'));
 check("tiêu đề lấy từ từ điển của trang (page.conversations.label)", /window\.t\("page\.conversations\.label"\)/.test(CV) && VI["page.conversations.label"] === "Chatbot");
-check("đầu trang chung bị ẩn cho trang này", /\.cview\.cview-hoi-thoai \.cview-head \{ display: none; \}/.test(CSS));
+// 2026-12-14 (owner): no page has the shared heading any more, the element left index.html.
+check("đầu trang chung bị ẩn cho trang này",
+  !/class="cview-head"/.test(fs.readFileSync(path.join(__dirname, "../../dashboard/index.html"), "utf8")));
 check("CANARY: lớp cview-hoi-thoai được bật/tắt ở MỌI lần renderPage, trước khi rẽ nhánh theo trang",
   /cv\.classList\.toggle\("cview-hoi-thoai", id === "conversations" \|\| id === "chatbots"\)/.test(CON) &&
   CON.indexOf('cv.classList.toggle("cview-hoi-thoai"') < CON.indexOf('if (id === "chat")     return renderChat(el);'));
