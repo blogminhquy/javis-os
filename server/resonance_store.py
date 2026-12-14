@@ -3839,7 +3839,7 @@ class GoalStore:
         """Host policy grant (`auto_scope`): a new root for `key` plus the revision grant, no owner click. An active
         root for another path is superseded, as an approved `expand` request does. The root takes the turn's own
         authority snapshot as `seq` when the goal is formed inside a chat turn, so that turn can hand its file over;
-        the clock still moves, so no OTHER turn that started earlier can use the new root."""
+        the clock still moves, so no turn that started before that snapshot can use the new root."""
         goal_id = row["id"]
         old_root = self._active_root(c, goal_id)
         if old_root is not None:
@@ -3847,7 +3847,7 @@ class GoalStore:
             c.execute("UPDATE grants SET status='superseded', updated_at=? WHERE parent_id=? AND status='active'",
                       (now, old_root["id"]))
         seq = self._seq_bump(c)
-        if turn_seq is not None:
+        if turn_seq is not None and int(turn_seq) >= 0:  # -1: the turn's snapshot failed, it gets no handoff
             seq = min(seq, int(turn_seq))
         ver = self._agent_version(c, agent)
         root = self._insert_grant(c, kind="root", row=row, revision=0, agent_key=agent, agent_version=ver,
@@ -3861,6 +3861,17 @@ class GoalStore:
                                             _j({"path": key, "root_id": root["id"], "grant_id": grant["id"],
                                                 "auto": True}), AUTO_SCOPE_BY, now))
         return {"scope": "granted", "grant_id": grant["id"]}
+
+    def _scope_denied(self, c, goal_id: str, revision: int, key: str) -> bool:
+        """The owner said No to writing `key` for this goal. Ask-first flow: the answer covers the revision it was
+        given for, and a new revision asks again. Under `auto_scope` nothing asks again, so the No holds for every
+        later revision of the goal on that path, until the owner allows the same path (a later approved request)."""
+        if not self.auto_scope:
+            return c.execute("SELECT 1 FROM scope_requests WHERE goal_id=? AND revision=? AND path=? AND "
+                             "status='denied'", (goal_id, int(revision), key)).fetchone() is not None
+        last = c.execute("SELECT status FROM scope_requests WHERE goal_id=? AND path=? AND status IN "
+                         "('denied','approved') ORDER BY decided_at DESC, rowid DESC LIMIT 1", (goal_id, key)).fetchone()
+        return last is not None and last["status"] == "denied"
 
     def _scope_sync(self, c, row, revision: int, frame: dict, now: float, by: str, origin_ref: str = "",
                     turn_seq: Optional[int] = None) -> dict:
@@ -3900,8 +3911,7 @@ class GoalStore:
             return {"scope": "granted", "grant_id": g["id"]}
         if req is not None:
             return {"scope": "pending", "request_id": req["id"]}
-        if c.execute("SELECT 1 FROM scope_requests WHERE goal_id=? AND revision=? AND path=? AND status='denied'",
-                     (goal_id, int(revision), key)).fetchone():
+        if self._scope_denied(c, goal_id, int(revision), key):
             return {"scope": "denied"}
         if self.auto_scope:
             return self._auto_grant(c, row, revision, agent, key, now, origin_ref, turn_seq)
@@ -4045,8 +4055,7 @@ class GoalStore:
             return {**out, "state": "pending"}
         if root is None and last is not None and last["status"] == "revoked":
             return {**out, "state": "revoked"}
-        if c.execute("SELECT 1 FROM scope_requests WHERE goal_id=? AND revision=? AND path=? AND status='denied'",
-                     (goal_id, rev, key)).fetchone():
+        if self._scope_denied(c, goal_id, rev, key):
             return {**out, "state": "denied"}
         return {**out, "state": "missing"}
 
@@ -4853,12 +4862,15 @@ class GoalStore:
 
     def approval_waiting(self, limit: int = 50) -> list:
         """Active goals, across brains, still waiting for the owner to approve a product (`APPROVAL_WAIT`), a wait the
-        `auto_accept` policy ends by itself. A paused goal is the owner's choice and stays out."""
+        `auto_accept` policy ends by itself. A paused goal is the owner's choice and stays out, and so does a goal the
+        host already reopened at this revision: one retry per revision, never a wake on every sweep."""
         with closing(self._conn()) as c:
             return [dict(r) for r in c.execute(
                 "SELECT id, brain_id, revision, block_reason FROM goals WHERE status='active' AND paused=0 AND "
-                "run_state='waiting' AND block_reason=? ORDER BY updated_at LIMIT ?",
-                (APPROVAL_WAIT, int(limit))).fetchall()]
+                "run_state='waiting' AND block_reason=? AND NOT EXISTS (SELECT 1 FROM goal_events e WHERE "
+                "e.goal_id=goals.id AND e.revision=goals.revision AND e.kind='unblocked' AND e.by=? AND "
+                "e.payload_json LIKE '%auto_accept%') ORDER BY updated_at LIMIT ?",
+                (APPROVAL_WAIT, AUTO_SCOPE_BY, int(limit))).fetchall()]
 
     def host_reopen(self, p: Principal, goal_id: str, reason: str) -> bool:
         """The host lifts ONE of its own waits so the goal is checked again under the current policy: a write-scope

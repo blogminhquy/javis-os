@@ -15,6 +15,7 @@ No model and no network: SQLite is real, the engine is a fake.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
+from contextlib import closing
 import hashlib
 import os
 import tempfile
@@ -358,6 +359,108 @@ with RA.turn(B, "s9", mid(), "Hủy việc kia.", BRAIN, slug="tro-ly-khac", sto
     other = asyncio.run(GOAL({"op": "cancel", "goal_id": g8.id}))
 check("5 stop in words: only the goal's own assistant can stop it from chat",
       other.startswith("ERROR") and store.get(AGENT, g8.id).status == "active", other)
+
+# ═══════════ 7. What an independent review found on 2026-12-14 ═══════════
+# 7a. The owner said "needs changes" on version 1; the rework publishes version 2 in the SAME revision. The old verdict
+# is about a file that no longer exists in that form, so it must not hold the goal open for a click nobody is asked for.
+NEW5 = GOOD + "- Ví dụ: đơn 123\n"
+eng5b, clk5 = FakeEngine(NEW5), Clock()
+for _ in range(6):
+    if store.get(AGENT, g5.id).status != "active":
+        break
+    asyncio.run(R.advance(g5.id, {"kind": "wake"}, deps(eng5b, clk5)))
+    clk5.t += 4000
+check("7a stale objection: once the reworked version is out, the goal closes instead of waiting for a click",
+      store.get(AGENT, g5.id).status == "succeeded" and (Path(BRAIN) / D5).read_text(encoding="utf-8") == NEW5,
+      (store.get(AGENT, g5.id).status, run_state(g5.id)))
+check("7a stale objection: nothing is left for the approval sweep", store.approval_waiting() == [])
+# The sweep retries a waiting goal ONCE per revision: one that parks again is not woken every ten minutes for ever.
+RS.GoalStore.auto_accept = False
+D9 = "Docs/mot-lan.md"
+m9 = mid()
+with RA.turn(A, "s9", m9, USER, BRAIN, slug="viet-bai", store=store):
+    o9 = asyncio.run(GOAL({"op": "create", **proposal(D9, human=True)}))
+    asyncio.run(SUBMIT({"path": D9, "content": GOOD, "handoff": handoff_of(o9)}))
+g9 = store.find_by_key(OWNER, R.message_ref("s9", m9))
+R.handoff_after_turn(g9.id, R.message_ref("s9", m9), deps())
+asyncio.run(R.advance(g9.id, {"kind": "wake"}, deps()))
+RS.GoalStore.auto_accept = True
+first9 = R.reopen_approval_waits(store, deps_for)
+with closing(store._conn()) as c9:
+    c9.execute("UPDATE goals SET run_state='waiting', block_reason='human_confirmation' WHERE id=?", (g9.id,))
+    c9.commit()
+check("7a one retry: a goal that parks on approval again at the same revision is not reopened a second time",
+      first9 == 1 and R.reopen_approval_waits(store, deps_for) == 0 and len(events(g9.id, "unblocked")) == 1,
+      (first9, len(events(g9.id, "unblocked"))))
+store.cancel(OWNER, g9.id, g9.revision)
+
+# 7b. Two criteria check the SAME refused file. The heal must move both, or the second can never be met and the goal
+# burns model calls on a path the host will never write.
+RS.GoalStore.auto_scope = False
+P10 = "Javis/hai-tieu-chi.md"
+two = proposal(P10)
+two["criteria"].append({"description": "Đủ dài", "evaluator": "artifact_contract",
+                        "params": {"path": P10, "min_chars": 20}})
+m10 = mid()
+with RA.turn(A, "s10", m10, USER, BRAIN, slug="viet-bai", store=store):
+    asyncio.run(GOAL({"op": "create", **two}))
+g10 = store.find_by_key(OWNER, R.message_ref("s10", m10))
+asyncio.run(R.advance(g10.id, {"kind": "wake"}, deps()))
+RS.GoalStore.auto_scope = True
+R.reopen_scope_blocks(store, deps_for)
+eng10, clk10 = FakeEngine(GOOD), Clock()
+for _ in range(6):
+    if store.get(AGENT, g10.id).status != "active":
+        break
+    asyncio.run(R.advance(g10.id, {"kind": "wake"}, deps(eng10, clk10)))
+    clk10.t += 90000
+done10 = store.get(AGENT, g10.id)
+paths10 = [(c.get("params") or {}).get("path") for c in done10.criteria]
+check("7b move: every criterion on the refused file follows it to exports/",
+      paths10 == ["exports/hai-tieu-chi.md", "exports/hai-tieu-chi.md"], paths10)
+check("7b move: the healed goal then finishes with one model call", done10.status == "succeeded" and eng10.queries == 1,
+      (done10.status, eng10.queries, run_state(g10.id)))
+check("7b move: a criterion about a DIFFERENT file is not touched",
+      R._same_rel("Javis/a.md", ".\\javis//a.md") and not R._same_rel("Javis/a.md", "Javis/b.md")
+      and not R._same_rel("", ""))
+
+# 7c. The owner pressed No on a path under the old flow. A later revision of the goal (the brain adds a remark) must not
+# turn that No into a grant; a different file is a different question and is granted as usual.
+RS.GoalStore.auto_scope = False
+D11 = "Docs/tu-choi.md"
+m11 = mid()
+with RA.turn(A, "s11", m11, USER, BRAIN, slug="viet-bai", store=store):
+    asyncio.run(GOAL({"op": "create", **proposal(D11)}))
+g11 = store.find_by_key(OWNER, R.message_ref("s11", m11))
+R.apply_command(store, OWNER, g11.id, "deny_scope",
+                {"request_id": store.scope_state(OWNER, g11.id)["request"]["id"]}, BRAIN)
+RS.GoalStore.auto_scope = True
+swept11 = R.reopen_scope_blocks(store, deps_for)
+asyncio.run(R.advance(g11.id, {"kind": "wake"}, deps()))
+check("7c deny: the sweep and a wake leave a refused goal refused",
+      swept11 == 0 and store.scope_state(OWNER, g11.id)["state"] == "denied"
+      and run_state(g11.id).get("block_reason") == "scope_denied", (swept11, run_state(g11.id)))
+with RA.turn(A, "s11", mid(), "Thêm ý: viết ngắn gọn thôi nhé.", BRAIN, slug="viet-bai", store=store):
+    u11 = asyncio.run(GOAL({"op": "update", "goal_id": g11.id, "expected_revision": g11.revision,
+                            "relevant_quote": "viết ngắn gọn thôi", "assumptions": ["ngắn gọn"]}))
+rev11 = store.get(OWNER, g11.id)
+asyncio.run(R.advance(g11.id, {"kind": "wake"}, deps()))
+check("7c deny: a new revision on the same path stays refused and nothing is written",
+      rev11.revision == g11.revision + 1 and store.scope_state(OWNER, g11.id)["state"] == "denied"
+      and "by itself" not in u11 and not (Path(BRAIN) / D11).exists(),
+      (rev11.revision, store.scope_state(OWNER, g11.id)["state"], u11[-200:]))
+with RA.turn(A, "s11", mid(), "Ghi sang file khác đi em.", BRAIN, slug="viet-bai", store=store):
+    u11b = asyncio.run(GOAL({"op": "update", "goal_id": g11.id, "expected_revision": rev11.revision,
+                             "relevant_quote": "Ghi sang file khác đi em",
+                             "criteria": proposal("Docs/tu-choi-khac.md")["criteria"]}))
+check("7c deny: a different file is granted as usual",
+      store.scope_state(OWNER, g11.id)["state"] == "granted" and "Docs/tu-choi-khac.md by itself" in u11b, u11b[-300:])
+
+# 7d. The short form of the done notice keeps the same promise as the long one.
+short4 = R.notice_text(done4, "goal.succeeded", {"deliverable": D4}, {"detail": "brief"})
+short4c = R.notice_text(done4, "goal.succeeded", {"deliverable": D4, "confirmed": True}, {"detail": "brief"})
+check("7d short notice: says the person-judged part was not checked, unless the owner really confirmed",
+      "chưa kiểm được" in short4 and "chưa kiểm được" not in short4c, (short4, short4c))
 
 # ═══════════ 6. What the brain and the chat are told ═══════════
 desc = plugins_host.plugin_tools("full", BRAIN, scope_vault=False)[0]

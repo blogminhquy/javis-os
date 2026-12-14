@@ -12,13 +12,16 @@ below still describes the machinery (path rules, bindings, submissions, the four
   (`host:auto_scope`, source `auto_approved`), under the same path rules and the same no-overwrite checks. A path the
   rules refuse (`Javis/`, `agents/`, `workflows/`, `skills/`, `plugins/`, `memory/`, a hidden folder, a reserved
   file name, a file type other than .md or .txt) is rejected at create and update, so the brain picks another one in
-  the same turn (`resonance.deliverable_error`). Revoke and an explicit Deny from the owner still hold.
+  the same turn (`resonance.deliverable_error`). Revoke and an explicit Deny from the owner still hold: a Deny
+  covers that path for every later revision of the goal (`_scope_denied`), a different file is a new question.
 - `GoalStore.auto_accept`: a `human_confirmation` criterion counts as met once the current revision has a product.
-  The done notice says that part was not checked; an explicit "needs changes" from the owner still keeps the goal open.
+  The done notice says that part was not checked; an explicit "needs changes" on the CURRENT product still keeps
+  the goal open, and a verdict on an older version of the product counts as no verdict.
 
 Goals left waiting by the old flow heal on the tick (`reopen_scope_blocks`, `reopen_approval_waits` in
 `server/resonance.py`): a pending request is approved with its kept draft, a refused path moves to `exports/` under
-the same file name (`_relocate_deliverable`), a product waiting for approval is closed. The owner controls a goal in
+the same file name with every criterion on that file (`_relocate_deliverable`), a product waiting for approval is
+closed (one retry per revision, so a goal that parks again is not woken on every sweep). The owner controls a goal in
 words through `javis_goal` (`op=pause`, `resume`, `cancel`) or from the details of the one-line card in chat.
 Tests: `tests/python/test_resonance_auto_policy.py`, `tests/js/test_resonance_line_ui.js`. Tests of the old flow set
 the switches to False at the top of the file.

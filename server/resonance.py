@@ -997,6 +997,14 @@ def _safe_deliverable(brain_root: str, rel: str) -> str:
     return ""
 
 
+def _same_rel(a, b) -> bool:
+    """Two brain-relative paths naming one file, however the model spelled them (slashes, `./`, letter case)."""
+    def norm(x) -> str:
+        parts = [t for t in str(x or "").replace("\\", "/").strip().split("/") if t and t != "."]
+        return "/".join(parts).casefold()
+    return bool(norm(a)) and norm(a) == norm(b)
+
+
 def _relocate_deliverable(goal: GoalRecord, deps: "GoalDeps") -> Optional[GoalRecord]:
     """Heal a goal whose deliverable path the host refuses (formed before the path was checked up front): a host
     revision that only swaps the path for `_safe_deliverable`. The new revision gets its write grant in the same
@@ -1006,12 +1014,13 @@ def _relocate_deliverable(goal: GoalRecord, deps: "GoalDeps") -> Optional[GoalRe
     new = _safe_deliverable(deps.brain_root, old)
     if not old or not new:
         return None
-    criteria, swapped = [], False
+    # Every criterion that checks the SAME file moves with it (one "must contain" and one "min length" on one file is
+    # common); a criterion left on the refused path could never be met.
+    criteria = []
     for c in goal.criteria:
         c = dict(c)
-        if not swapped and c.get("evaluator") == "artifact_contract" and (c.get("params") or {}).get("path"):
+        if c.get("evaluator") == "artifact_contract" and _same_rel((c.get("params") or {}).get("path"), old):
             c["params"] = {**c["params"], "path": new}
-            swapped = True
         criteria.append(c)
     frame = {**_prior_view(goal), "criteria": criteria, "relevant_quote": goal.relevant_quote}
     try:
@@ -1026,7 +1035,7 @@ def _relocate_deliverable(goal: GoalRecord, deps: "GoalDeps") -> Optional[GoalRe
     return moved
 
 
-def reopen_scope_blocks(store, deps_for: Callable[[str], Optional["GoalDeps"]], limit: int = 20) -> int:
+def reopen_scope_blocks(store, deps_for: Callable[[str], Optional["GoalDeps"]], limit: int = 200) -> int:
     """Goals parked on a write-scope block from the old ask-first flow (waiting for Allow, no grant, refused path) are
     checked again under `auto_scope`: the block is lifted and the next wake grants, publishes the kept draft or moves
     the path. A refused path with no safe replacement stays blocked, so this never loops on it. Returns how many
@@ -1035,35 +1044,42 @@ def reopen_scope_blocks(store, deps_for: Callable[[str], Optional["GoalDeps"]], 
         return 0
     n = 0
     for row in store.scope_waiting(limit):
-        deps = deps_for(row["brain_id"])
-        if deps is None:
-            continue
-        if row["block_reason"] == "path_rejected":
-            goal = store.get(deps.principal, row["id"])
-            if goal is None or not _safe_deliverable(deps.brain_root, _deliverable_rel(goal)):
+        try:
+            deps = deps_for(row["brain_id"])
+            if deps is None:
                 continue
-        if store.host_reopen(deps.principal, row["id"], row["block_reason"]):
-            n += 1
+            if row["block_reason"] == "path_rejected":
+                goal = store.get(deps.principal, row["id"])
+                if goal is None or not _safe_deliverable(deps.brain_root, _deliverable_rel(goal)):
+                    continue
+            if store.host_reopen(deps.principal, row["id"], row["block_reason"]):
+                n += 1
+        except Exception as e:  # noqa: BLE001 - one bad row must not stop the others or the tick that follows
+            print(f"[resonance reopen scope] {row.get('id')}: {type(e).__name__}: {e}", file=sys.stderr)
     return n
 
 
-def reopen_approval_waits(store, deps_for: Callable[[str], Optional["GoalDeps"]], limit: int = 20) -> int:
+def reopen_approval_waits(store, deps_for: Callable[[str], Optional["GoalDeps"]], limit: int = 200) -> int:
     """Goals from the old flow that still wait for the owner to approve a product are checked again under
     `auto_accept`: the next wake counts the person-judged criteria as met and closes the goal with the honest done
     notice. Only when the product of the current revision is really there, so a goal with nothing to accept is not
-    woken for nothing. Returns how many goals were reopened."""
+    woken for nothing, and only once per revision (`approval_waiting`), so a goal that parks again is not woken every
+    sweep. Returns how many goals were reopened."""
     if not getattr(store, "auto_accept", False):
         return 0
     n = 0
     for row in store.approval_waiting(limit):
-        deps = deps_for(row["brain_id"])
-        if deps is None:
-            continue
-        goal = store.get(deps.principal, row["id"])
-        if goal is None or not current_artifact_ref(goal, deps):
-            continue
-        if store.host_reopen(deps.principal, row["id"], row["block_reason"]):
-            n += 1
+        try:
+            deps = deps_for(row["brain_id"])
+            if deps is None:
+                continue
+            goal = store.get(deps.principal, row["id"])
+            if goal is None or not current_artifact_ref(goal, deps):
+                continue
+            if store.host_reopen(deps.principal, row["id"], row["block_reason"]):
+                n += 1
+        except Exception as e:  # noqa: BLE001 - one bad row must not stop the others or the tick that follows
+            print(f"[resonance reopen approval] {row.get('id')}: {type(e).__name__}: {e}", file=sys.stderr)
     return n
 
 
@@ -1693,18 +1709,23 @@ def _human_verdict(goal: GoalRecord, criterion: dict, deps: GoalDeps, artifact_r
     if deps.store is None or deps.principal is None:
         return {"verdict": "unknown", "reason": "chờ người dùng xác nhận"}
     conf = deps.store.confirmation(deps.principal, goal.id, goal.revision, criterion.get("id"))
-    if not conf:
-        # Owner decision 2026-12-14 (`auto_accept`): a goal does not stop to be approved. Once THIS revision has a
-        # product, a criterion only a person can judge counts as met without a click; the done notice says that part
-        # was not checked, and feedback in chat reopens the work. No product yet: still unknown, nothing to accept.
-        if getattr(deps.store, "auto_accept", False) and (
-                artifact_ref if artifact_ref is not None else current_artifact_ref(goal, deps)):
-            return {"verdict": "met", "reason": "không chờ duyệt: sản phẩm đã có, chủ chưa góp ý", "unchecked": True}
-        return {"verdict": "unknown", "reason": "chờ người dùng xác nhận"}
+    auto = bool(getattr(deps.store, "auto_accept", False))
     # `artifact_ref`: hash đã tính MỘT lần cho cả request (thẻ có nhiều tiêu chí người dùng duyệt). Vẫn là hash bytes
     # hiện tại của file, chỉ không băm lại cùng file nhiều lần trong một lần đọc.
-    if conf.get("artifact_ref") != (artifact_ref if artifact_ref is not None else current_artifact_ref(goal, deps)):
-        return {"verdict": "unknown", "reason": "xác nhận trước đó là cho bản sản phẩm cũ; chờ xác nhận bản mới"}
+    ref = artifact_ref
+    if ref is None and (conf or auto):
+        ref = current_artifact_ref(goal, deps)
+    if not conf or conf.get("artifact_ref") != ref:
+        # Owner decision 2026-12-14 (`auto_accept`): a goal does not stop to be approved. Once THIS revision has a
+        # product, a criterion only a person can judge counts as met without a click; the done notice says that part
+        # was not checked, and feedback in chat reopens the work. A verdict the owner gave on an OLDER version of the
+        # product says nothing about this one, so it is treated like no verdict (otherwise the goal waits forever
+        # for a click nobody is asked for). No product yet: still unknown, nothing to accept.
+        if auto and ref:
+            return {"verdict": "met", "reason": "không chờ duyệt: sản phẩm đã có, chủ chưa góp ý", "unchecked": True}
+        if conf:
+            return {"verdict": "unknown", "reason": "xác nhận trước đó là cho bản sản phẩm cũ; chờ xác nhận bản mới"}
+        return {"verdict": "unknown", "reason": "chờ người dùng xác nhận"}
     if conf.get("verdict") == "met":
         return {"verdict": "met", "reason": "người dùng xác nhận đạt", "confirmed_by": conf.get("by")}
     note = str(conf.get("comment") or "").strip()
@@ -3836,6 +3857,11 @@ def notice_text(goal: GoalRecord, kind: str, payload: dict, presentation: Option
     link_en = f" Output: [{rel}]({rel})." if rel else ""
     brief = (presentation or {}).get("detail") == "brief" and kind in L.PRESENTATION["notice_detail"]["kinds"]
     if brief and kind == "goal.succeeded":
+        if not (payload or {}).get("confirmed") and any(c.get("evaluator") == "human_confirmation"
+                                                        for c in goal.criteria):
+            # The short notice stays honest too: part of this goal is for a person to judge and nobody did.
+            return _t(f"Đã làm xong: {u}.{link_vi} Phần cần người xem thì Javis chưa kiểm được.",
+                      f"Done: {u}.{link_en} Javis could not check the part that needs a person.")
         return _t(f"Đã đạt: {u}.{link_vi}", f"Done: {u}.{link_en}")
     if brief and kind == "goal.maintained":
         return _t(f"Đã cập nhật: {u}.{link_vi}", f"Updated: {u}.{link_en}")
