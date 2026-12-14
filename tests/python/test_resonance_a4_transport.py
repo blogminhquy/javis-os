@@ -26,6 +26,9 @@ import mcp_hub  # noqa: E402
 import plugins_host  # noqa: E402
 import resonance as R  # noqa: E402
 import resonance_store as RS  # noqa: E402
+# This file covers the flow from before 2026-12-14, kept behind store switches for goals formed then: the owner
+# allows the write scope on the card. The default flow (no click) is covered by test_resonance_auto_policy.py.
+RS.GoalStore.auto_scope = False
 import turn_context  # noqa: E402
 import _resonance_agent as RA  # noqa: E402
 import claude_sdk_engine  # noqa: E402
@@ -88,7 +91,7 @@ with RA.turn(A, "eA", 1, USER, BRAIN, slug="viet-bai", store=store):
     sub1 = asyncio.run(SUBMIT({"path": DELIV, "content": GOOD, "handoff": h1}))
 g1 = store.find_by_key(OWNER, R.message_ref("eA", 1))
 check("1 engine API: javis_goal nói rõ phạm vi CHƯA được cho phép và trả mã bàn giao",
-      "CHƯA được cho phép" in out and h1.startswith("bd_"), out[-400:])
+      "NOT allowed yet" in out and h1.startswith("bd_"), out[-400:])
 check("1 engine API: nộp giữ làm nháp, chưa ghi file đích", "NHÁP" in sub1 and not (Path(BRAIN) / DELIV).exists()
       and [s["status"] for s in store.submissions(OWNER, g1.id)] == ["awaiting_scope"], sub1)
 out_plain = asyncio.run(SUBMIT({"path": DELIV, "content": GOOD}))

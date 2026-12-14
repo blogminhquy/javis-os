@@ -217,6 +217,9 @@ import os  # noqa: E402
 os.environ.setdefault("JAVIS_STATE_DIR", tempfile.mkdtemp(prefix="ach-h-state-"))
 import resonance as R  # noqa: E402
 import resonance_store as RS  # noqa: E402
+# This file covers the flow from before 2026-12-14, kept behind store switches for goals formed then: the owner
+# confirms the product on the card. The default flow (no click) is covered by test_resonance_auto_policy.py.
+RS.GoalStore.auto_accept = False
 
 _B = Path(tempfile.mkdtemp(prefix="ach-h-brain-")).resolve()
 (_B / "Javis").mkdir()

@@ -405,6 +405,7 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 | Trạng thái cộng sự ở trang Cộng sự | chấm 4 màu (thêm cam đang chờ) chỉ ở dải ảnh thu gọn, chữ khi rê (16/10) | **vòng 3 màu quanh ảnh ở mọi chế độ, chỉ báo khung chat đang chạy, cộng sự đang trả lời lên đầu danh sách** (02/12, 03/12) |
 | Thanh công cụ trình sửa file | hai hàng, 28 nút, nút Lưu; điện thoại rớt thành sáu hàng | **một hàng và nút ⋯, định dạng bằng dropdown, dòng trạng thái thay nút Lưu, điện thoại có thanh định dạng trên bàn phím và nút OK** (30/11) |
 | Việc team chờ bạn trong khung chat | thẻ dài ở đầu khung chat | **viên thuốc một dòng trên khung nhập** như việc nền ở chat chính, tự ẩn khi bạn đã nhắn sau lúc việc dừng (17/11) |
+| Thẻ mục tiêu trong khung chat | thẻ dài: cách hiểu, tiêu chí, giả định, nút "Đúng ý / Chưa đúng ý", xin phép ghi file (0.175.0 tự thu gọn sau khi xác nhận) | **một dòng trạng thái, mũi tên mở chi tiết, không còn nút duyệt nào**; thẻ cũ của cùng việc ẩn hẳn (14/12) |
 
 ## 12. Luật thiết kế theo ngày
 
@@ -466,6 +467,11 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 - **22/11:** thư mục và repo GitHub lên khay phía trên khung chat.
 - **27/11:** nút "Javis soạn" và "Gửi" ở khung chat Chatbot chỉ còn icon, tên hiện khi rê chuột.
 - **09/12:** thẻ "Cần bạn" mở đầu bằng quyết định, giải quyết ngay trên thẻ; thẻ "Đang chờ" nói chờ cái gì, gỡ được khi AI tự vận hành tắt.
+- **14/12 (việc Javis tự theo đuổi ở nền):**
+  - trong khung chat chỉ hiện một dòng: việc gì, đang ở trạng thái nào; chi tiết mở tại chỗ bằng mũi tên;
+  - không bắt chủ duyệt: không nút xác nhận cách hiểu, không xin phép ghi file, không chờ nghiệm thu; chủ hủy sau nếu chưa đúng ý;
+  - lỗi do máy gây ra thì máy tự sửa, không đẩy sang "Cần bạn";
+  - việc gì bấm nút được thì cũng ra lệnh được bằng lời trong chat (dừng, tạm dừng, làm tiếp).
 - **30/11 (trình sửa file):**
   - thanh menu gọn lại, dùng dropdown nhiều hơn;
   - gạch đầu dòng, danh sách số, checkbox gộp thành một dropdown;

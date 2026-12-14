@@ -23,6 +23,9 @@ os.environ.pop("JAVIS_RESONANCE_CALL_CEILING", None)
 import resonance as R  # noqa: E402
 import resonance_grants as G  # noqa: E402
 import resonance_store as RS  # noqa: E402
+# This file covers the flow from before 2026-12-14, kept behind store switches for goals formed then: the owner
+# allows the write scope on the card. The default flow (no click) is covered by test_resonance_auto_policy.py.
+RS.GoalStore.auto_scope = False
 import turn_context  # noqa: E402
 import _resonance_agent as RA  # noqa: E402
 

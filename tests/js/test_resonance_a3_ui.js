@@ -9,6 +9,9 @@ const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "..", "..");
 const RS = require(path.join(ROOT, "dashboard", "chat-resonance.js"));
+// From 2026-12-14 the chat card is one status line and the details show only when opened; these checks read the
+// details, so they open them.
+const full = (g) => RS.viewHtml(g, "", { open: true });
 const RA = require(path.join(ROOT, "dashboard", "resonance-agent.js"));
 const vi = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "vi.json"), "utf8"));
 const en = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "en.json"), "utf8"));
@@ -55,18 +58,18 @@ check("hàng phản hồi: hai nút, lý do chỉ hiện khi đang Chưa ổn",
 
 // ── dòng cách làm đã học trên thẻ ──
 const base = { goal_id: "g", revision: 2, status: "active", criteria: [], calls_used: 8, budget_calls: 9, timeline: [] };
-const act = RS.viewHtml(Object.assign({}, base, { learning: { lesson_id: "ls_1", status: "active", to_label: "Rà đủ ý" } }));
+const act = full(Object.assign({}, base, { learning: { lesson_id: "ls_1", status: "active", to_label: "Rà đủ ý" } }));
 check("bài học đang dùng: dòng cách làm và nút Quay lại cách cũ (lệnh revert_method)",
   act.includes("Rà đủ ý") && act.includes('data-act="revert_method"') && act.includes(vi["resonance.btn_revert_method"]));
-const pend = RS.viewHtml(Object.assign({}, base, { learning: { lesson_id: "ls_2", status: "trialing", to_label: "X" } }));
+const pend = full(Object.assign({}, base, { learning: { lesson_id: "ls_2", status: "trialing", to_label: "X" } }));
 check("đang thử: có nút Bỏ qua lần thử mang mã bài học",
   pend.includes('data-act="lesson_dismiss"') && pend.includes('data-lesson="ls_2"'));
-const sk = RS.viewHtml(Object.assign({}, base, { learning: { status: "skipped", reason: "budget", to_label: "X" } }));
+const sk = full(Object.assign({}, base, { learning: { status: "skipped", reason: "budget", to_label: "X" } }));
 check("không thử vì hạn mức: nói đúng lý do", sk.includes(vi["resonance.a3_skip_budget"]));
-const sk2 = RS.viewHtml(Object.assign({}, base, { learning: { status: "skipped", reason: "ma_la", to_label: "X" } }));
+const sk2 = full(Object.assign({}, base, { learning: { status: "skipped", reason: "ma_la", to_label: "X" } }));
 check("lý do lạ không lộ mã thô", sk2.includes(vi["resonance.a3_skip_other"]) && !sk2.includes("ma_la"));
 check("hết phạm vi thì không hiện dòng cách làm",
-  !RS.viewHtml(Object.assign({}, base, { learning: { status: "out_of_scope", to_label: "Rà đủ ý" } })).includes("Rà đủ ý"));
+  !full(Object.assign({}, base, { learning: { status: "out_of_scope", to_label: "Rà đủ ý" } })).includes("Rà đủ ý"));
 const req = RS.requestFor("lesson_dismiss", base, null, { lesson: "ls_2" }, "n");
 check("nút Bỏ qua lần thử gọi route quyết định bài học",
   req.url === "/resonance/lessons/ls_2/decision" && req.body.action === "dismiss");

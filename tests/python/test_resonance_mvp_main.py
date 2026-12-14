@@ -19,6 +19,9 @@ import luot_dang_chay  # noqa: E402
 import plugins_host  # noqa: E402
 import resonance as R  # noqa: E402
 import resonance_store as RS  # noqa: E402
+# This file covers the flow from before 2026-12-14, kept behind store switches for goals formed then: the owner
+# allows the write scope on the card. The default flow (no click) is covered by test_resonance_auto_policy.py.
+RS.GoalStore.auto_scope = False
 import asyncio  # noqa: E402
 
 _fails = []
@@ -141,7 +144,7 @@ _out3 = in_turn(301, _USER3, lambda: asyncio.run(route["javis_goal"]["call"]({
                   "params": {"path": "Inbox/tom-tat.md", "must_contain": ["máy lạnh", "báo cáo quý", "quà"]}}],
     "relevant_quote": "Viết giúp anh ghi chú Inbox/tom-tat.md",
     "horizon": {"kind": "review", "at_iso": "2027-01-01T09:00:00+07:00"}, "mode": "achieve"})))
-check("M3 lời dặn của tool: nói rõ làm tiếp ở nền và kết quả tự về khung chat", "làm tiếp ở NỀN" in _out3)
+check("M3 lời dặn của tool: nói rõ làm tiếp ở nền và kết quả tự về khung chat", "in the BACKGROUND" in _out3)
 _g3 = main._resonance_store().find_by_key(RS.Principal("agent", "javis", main._brain_key(BRAIN)),
                                          R.message_ref(SID, 301))
 # Như run_turn: hết lượt thì bàn giao (lịch việc nền được giữ từ lúc tool lập mục tiêu tới đây).

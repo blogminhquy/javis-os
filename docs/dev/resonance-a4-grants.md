@@ -2,6 +2,33 @@
 
 Hướng dẫn cho người sửa mã. Thiết kế chốt: [2026-10-10-resonance-a4-handoff-grants-design.md](../superpowers/specs/2026-10-10-resonance-a4-handoff-grants-design.md) (D1: **không cấp quyền ghi từ lời chat**). Biên bản kiểm: [resonance-a4-verification.md](resonance-a4-verification.md).
 
+## Policy since 2026-12-14: the host grants, nobody clicks
+
+Owner decision 2026-12-14: a goal runs by itself and the owner cancels afterwards if it is not right. Everything
+below still describes the machinery (path rules, bindings, submissions, the four publish steps, revoke), but D1's
+"the owner presses Allow" is now the legacy branch behind two store switches, both on by default:
+
+- `GoalStore.auto_scope`: forming or revising a goal grants its deliverable path at once, as the host
+  (`host:auto_scope`, source `auto_approved`), under the same path rules and the same no-overwrite checks. A path the
+  rules refuse (`Javis/`, `agents/`, `workflows/`, `skills/`, `plugins/`, `memory/`, a hidden folder, a reserved
+  file name, a file type other than .md or .txt) is rejected at create and update, so the brain picks another one in
+  the same turn (`resonance.deliverable_error`). Revoke and an explicit Deny from the owner still hold: a Deny
+  covers that path for the goal from then on (`_scope_denied`), also when the old flow had asked again and that
+  request was still pending at the update. Only a later Allow by the owner outranks it; the ways on are a
+  different file or a new goal.
+- `GoalStore.auto_accept`: a `human_confirmation` criterion counts as met once the current revision has a product.
+  The done notice says that part was not checked; an explicit "needs changes" on the CURRENT product still keeps
+  the goal open. A verdict on an older version counts as no verdict, except that a "needs changes" is only
+  answered by a version the host published afterwards (`_reworked_since`), not by an edit made outside Javis.
+
+Goals left waiting by the old flow heal on the tick (`reopen_scope_blocks`, `reopen_approval_waits` in
+`server/resonance.py`): a pending request is approved with its kept draft, a refused path moves to `exports/` under
+the same file name with every criterion on that file (`_relocate_deliverable`), a product waiting for approval is
+closed (one retry per revision, so a goal that parks again is not woken on every sweep). The owner controls a goal in
+words through `javis_goal` (`op=pause`, `resume`, `cancel`) or from the details of the one-line card in chat.
+Tests: `tests/python/test_resonance_auto_policy.py`, `tests/js/test_resonance_line_ui.js`. Tests of the old flow set
+the switches to False at the top of the file.
+
 ## Một câu
 
 Mọi engine nộp sản phẩm qua cùng một cửa: host xác định lượt, ghim quyền vào lượt, tự đọc và băm bytes, lưu bản nộp có biên nhận, rồi tự đăng vào file đích theo bốn bước có mốc commit tuần tự với thu hồi. Đích chỉ có quyền khi chủ dự án bấm Cho phép trên thẻ (hay đóng băng legacy lúc nâng kho).

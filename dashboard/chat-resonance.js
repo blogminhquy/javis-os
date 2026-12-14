@@ -5,9 +5,8 @@
    Khối chỉ mang id mục tiêu; trạng thái SỐNG luôn đọc lại qua GET /goals/{id}, nên F5, mở lại hội thoại hay
    nhận lại tin cũ đều vẽ đúng tình trạng hiện tại, không phải ảnh chụp lúc gửi.
 
-   Hai câu hỏi TÁCH RIÊNG (spec 4.5, 4.7):
-     - Đúng ý / Chưa đúng ý: xác nhận CÁCH HIỂU của đúng revision đang hiện.
-     - Đạt yêu cầu / Cần chỉnh: xác nhận SẢN PHẨM cho đúng tiêu chí người dùng tự duyệt và đúng bản đang hiện.
+   2026-12-14 (owner decision): in chat the card is ONE status line with a chevron that opens the details in place.
+   Nothing asks for approval; only the newest card of a goal shows.
    Mọi nút gửi kèm revision (và artifact_ref) lấy từ trạng thái đã TẢI về, không tự điền; thẻ cũ bấm vào
    revision mới thì server trả 409 và thẻ vẽ lại theo trạng thái mới. Im lặng không phải xác nhận.
 
@@ -369,12 +368,13 @@
   /* 0.175.0 (chủ repo 16/10/2026: "đã ấn Đúng ý rồi mà thẻ cứ hiện hoài"): thẻ tự THU GỌN khi không còn câu hỏi nào chờ chủ
      TRẢ LỜI. Thẻ chỉ mở đủ khi chủ phải đọc kỹ rồi quyết: chưa xác nhận cách hiểu, chờ duyệt sản phẩm, xin quyền ghi file, file
      bị sửa ngoài Javis. Trục trặc vận hành (đang dừng, bị chặn, bộ não việc nền hỏng, mất theo dõi) KHÔNG cần đọc lại cả danh
-     sách ràng buộc: bản gọn tự nói trạng thái bằng một dòng cảnh báo và để sẵn đúng nút cần bấm. Thuần để test. */
+     sách ràng buộc: bản gọn tự nói trạng thái bằng một dòng cảnh báo và để sẵn đúng nút cần bấm. Thuần để test.
+     2026-12-14: an unconfirmed understanding no longer counts. */
   var LY_DO_EM = ["", "healthy", "scheduled", "discovery_done"];
   function canChu(g) {
     g = g || {};
     if (g.status !== "active") return false;
-    if (g.fit !== "confirmed" || g.source_drift) return true;
+    if (g.source_drift) return true;
     if (g.scope && g.scope.state === "pending" && g.scope.request) return true;
     return (g.criteria || []).some(function (c) {
       return c && c.evaluator === "human_confirmation" && g.artifact_ref && c.verdict === "unknown";
@@ -397,13 +397,33 @@
     var canhBao = !loi ? "" : (g.observe && g.observe.state === "lost") ? tw("resonance.observe_lost") : tw(stateKey(g));
     return '<div class="rs-head"><span class="rs-title">' + esc(tw("resonance.card_title")) + "</span>" +
       '<span class="rs-state rs-' + esc(String(g.status || "")) + (loi ? " rs-state-warn" : "") + '">' + esc(tw(stateKey(g))) + "</span>" +
-      (g.fit === "confirmed" && g.status === "active" ? '<span class="rs-fit-ok">' + esc(tw("resonance.fit_confirmed")) + "</span>" : "") +
       "</div>" +
       '<div class="rs-understanding rs-clamp">' + esc(g.understanding || tw("resonance.no_understanding")) + "</div>" +
       (canhBao && canhBao !== tw(stateKey(g)) ? '<div class="rs-warn">' + esc(canhBao) + "</div>" : "") +
       '<div class="rs-gon-foot">' + (dong.length ? '<span class="rs-muted">' + esc(dong.join(" · ")) + "</span>" : "") + nut +
       '<button type="button" class="rs-tog" data-tog="expand" aria-expanded="false">' + esc(tw("resonance.btn_expand")) +
       "</button></div>" + (note ? '<div class="rs-note">' + esc(note) + "</div>" : "");
+  }
+
+  function icon(name) {
+    return (typeof window !== "undefined" && typeof window.ic === "function") ? window.ic(name) : "";
+  }
+
+  /* The card in chat: ONE line (mark, what the work is, state, chevron). Warning colour when the work is stuck. Pure. */
+  function lineHtml(g, note) {
+    g = g || {};
+    var warn = canChu(g) || trucTrac(g);
+    var mark = g.status === "succeeded" ? "circle-check" : warn ? "circle-alert" : "list-checks";
+    return '<div class="rs-row' + (warn ? " rs-row-warn" : "") + '"><span class="rs-row-body"><span class="rs-row-main">' +
+      '<span class="rs-row-ic" aria-hidden="true">' + icon(mark) + "</span>" +
+      '<span class="rs-row-name">' + esc(tw("resonance.line_title")) + '</span><span class="rs-row-text">' +
+      esc(g.understanding || tw("resonance.no_understanding")) + "</span></span>" +
+      '<span class="rs-state rs-' + esc(String(g.status || "")) + (warn ? " rs-state-warn" : "") + '">' +
+      esc(tw(stateKey(g))) + "</span></span>" +
+      '<button type="button" class="rs-tog rs-row-tog" data-tog="expand" aria-expanded="false" aria-label="' +
+      esc(tw("resonance.btn_expand")) + '" title="' + esc(tw("resonance.btn_expand")) + '">' +
+      (icon("chevron-down") || esc(tw("resonance.btn_expand"))) + "</button></div>" +
+      (note ? '<div class="rs-note">' + esc(note) + "</div>" : "");
   }
 
   function viewHtml(g, note, opts) {
@@ -469,13 +489,10 @@
     h += '<div class="rs-line rs-muted">' + esc(tw("resonance.budget", { used: g.calls_used || 0,
       total: g.budget_calls || 0 })) + "</div>";
     if (active) {
-      var fit = g.fit === "confirmed" ? tw("resonance.fit_confirmed")
-        : g.fit === "rejected" ? tw("resonance.fit_rejected") : "";
-      // Đã xác nhận rồi thì không mời bấm "Đúng ý" lần nữa; còn "Chưa đúng ý" để đổi ý (0.175.0).
+      // No "right / not right" buttons (2026-12-14). A goal marked "not right" before that still says so.
       h += '<div class="rs-actions">' +
-        (fit ? '<span class="rs-fit">' + esc(fit) + "</span>" : "") +
-        (g.fit === "confirmed" ? "" : '<button type="button" class="rs-act rs-primary" data-act="fit_ok">' + esc(tw("resonance.btn_fit_ok")) + "</button>") +
-        '<button type="button" class="rs-act" data-act="fit_no">' + esc(tw("resonance.btn_fit_no")) + "</button>" +
+        (g.fit === "rejected" ? '<span class="rs-fit">' + esc(tw("resonance.fit_rejected")) + " " +
+          esc(tw("resonance.fit_no_hint")) + "</span>" : "") +
         (g.paused
           ? '<button type="button" class="rs-act" data-act="resume">' + esc(tw("resonance.btn_resume")) + "</button>"
           : '<button type="button" class="rs-act" data-act="pause">' + esc(tw("resonance.btn_pause")) + "</button>") +
@@ -484,7 +501,7 @@
           : "") +
         '<button type="button" class="rs-act rs-danger" data-act="cancel">' + esc(tw("resonance.btn_cancel")) +
         "</button>" +
-        (can ? "" : '<button type="button" class="rs-tog" data-tog="collapse" aria-expanded="true">' +
+        (can && !o.chat ? "" : '<button type="button" class="rs-tog" data-tog="collapse" aria-expanded="true">' +
           esc(tw("resonance.btn_collapse")) + "</button>") + "</div>";
     } else if (o.open) {
       h += '<div class="rs-actions"><button type="button" class="rs-tog" data-tog="collapse" aria-expanded="true">' +
@@ -521,10 +538,6 @@
     var id = encodeURIComponent(g.goal_id);
     var rev = Number(g.revision) || 0;
     var key = g.goal_id + ":" + rev + ":" + act + (critId ? ":" + critId : "") + ":" + String(nonce);
-    if (act === "fit_ok" || act === "fit_no") {
-      return { url: "/goals/" + id + "/feedback", body: { kind: act === "fit_ok" ? "goal_fit_confirmed" : "goal_fit_rejected",
-        expected_revision: rev, idempotency_key: key } };
-    }
     if (act === "out_ok" || act === "out_no") {
       return { url: "/goals/" + id + "/feedback", body: { kind: act === "out_ok" ? "outcome_accepted" : "outcome_rejected",
         expected_revision: rev, criterion_id: String(critId || ""), artifact_ref: String(g.artifact_ref || ""),
@@ -563,22 +576,22 @@
     catch (e) { return "brain"; }
   }
 
-  /* HTML gọn cho thẻ CŨ của cùng mục tiêu: một mục tiêu có thể xuất hiện ở nhiều tin (lúc lập, lúc báo tiến
-     triển). Chỉ thẻ mới nhất hiện đầy đủ và có nút; thẻ cũ chỉ còn một dòng tình trạng, không mâu thuẫn nhau. */
-  function compactHtml(g) {
-    return '<div class="rs-head"><span class="rs-title">' + esc(tw("resonance.card_title")) + "</span>" +
-      '<span class="rs-state rs-' + esc(String(g.status || "")) + '">' + esc(tw(stateKey(g))) + "</span></div>" +
-      '<div class="rs-muted">' + esc(g.understanding || "") + " · " + esc(tw("resonance.see_latest")) + "</div>";
-  }
-
   /* Thẻ trong ngăn trợ lý (trang Cộng sự, `rsa-card`) là một chỗ xem riêng, không thuộc dòng tin. */
   function panelCard(x) {
     return /(^|\s)rsa-card(\s|$)/.test(String((x && x.className) || ""));
   }
 
-  /* Vẽ MỌI thẻ của cùng mục tiêu theo cùng một trạng thái: trong dòng tin, thẻ cuối đầy đủ, thẻ trước gọn; thẻ ngăn trợ
-     lý luôn đầy đủ. Thẻ ngăn trợ lý có thể đang ẩn (tab khác), nên KHÔNG được tính là "thẻ cuối": nếu tính, thẻ chat
-     đang nhìn thấy bị thu gọn và câu báo kết quả (ví dụ "Đã cho phép và đăng") rơi vào thẻ ẩn (soi giao diện A4). */
+  /* Draws ONE visible card: in chat the status line, or the details when opened (`_open`); in the panel its own view. */
+  function draw(x, g, note) {
+    var panel = panelCard(x);
+    var line = !panel && !x._open;
+    x.classList.toggle("rs-one", line);
+    x.innerHTML = panel ? viewHtml(g, note, { open: !!x._open })
+      : line ? lineHtml(g, note) : viewHtml(g, note, { open: true, chat: true });
+  }
+
+  /* Vẽ MỌI thẻ của cùng mục tiêu theo cùng một trạng thái. In chat only the LAST card of the goal shows, earlier ones
+     are hidden. Thẻ ngăn trợ lý có thể đang ẩn (tab khác), nên KHÔNG được tính là "thẻ cuối" (soi giao diện A4). */
   function render(el, g, note) {
     var all = (typeof document !== "undefined" && document.querySelectorAll)
       ? Array.prototype.slice.call(document.querySelectorAll('.rs-card[data-goal="' + g.goal_id + '"]')) : [el];
@@ -586,11 +599,12 @@
     var chat = all.filter(function (x) { return !panelCard(x); });
     var last = chat[chat.length - 1];
     all.forEach(function (x) {
-      var full = x === last || panelCard(x);
+      var shown = x === last || panelCard(x);
       x._goal = g;
       x.classList.toggle("rs-done", g.status !== "active");
-      x.classList.toggle("rs-old", !full);
-      x.innerHTML = full ? viewHtml(g, note, { open: !!x._open }) : compactHtml(g);
+      x.classList.toggle("rs-old", !shown);
+      if (shown) draw(x, g, note);
+      else { x.classList.toggle("rs-one", false); x.innerHTML = ""; }
     });
   }
 
@@ -657,7 +671,6 @@
     if (res.code === 409) return tw("resonance.changed");
     if (res.code !== 200) return j.error || tw("resonance.failed");
     if (j.ok === false && j.reason) return j.reason;
-    if (act === "fit_no") return tw("resonance.fit_no_hint");
     if (act === "out_no") return tw("resonance.out_no_hint");
     if (act === "out_ok") return tw("resonance.out_ok_hint");
     if (act === "approve_scope") {
@@ -733,7 +746,7 @@
       if (!el || !el._goal) return;
       ev.preventDefault();
       el._open = b.getAttribute("data-tog") === "expand";
-      el.innerHTML = viewHtml(el._goal, "", { open: el._open });
+      draw(el, el._goal, "");
     });
     document.addEventListener("click", function (ev) {
       var b = ev.target && ev.target.closest && ev.target.closest("button.rs-react-b");
@@ -747,7 +760,7 @@
 
   /* Công tắc theo BRAIN cũ đã bỏ (A1): công tắc nay theo từng trợ lý, ở resonance-agent.js. */
 
-  var api = { tach: tach, viewHtml: viewHtml, canChu: canChu, gonHtml: gonHtml, compactHtml: compactHtml, requestFor: requestFor, stateKey: stateKey, wakeLabel: wakeLabel,
+  var api = { tach: tach, viewHtml: viewHtml, lineHtml: lineHtml, canChu: canChu, gonHtml: gonHtml, requestFor: requestFor, stateKey: stateKey, wakeLabel: wakeLabel,
     ve: ve, render: render, A3_REACT_ROW: A3_REACT_ROW, reactHtml: reactHtml, reactBody: reactBody, learnHtml: learnHtml, isNotice: isNotice,
     scopeHtml: scopeHtml, teamHtml: teamHtml, noteFor: noteFor, _send: send };
   if (typeof window !== "undefined") window.JavisResonance = api;
