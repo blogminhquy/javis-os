@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.3] - 2026-12-14
+### Cải thiện
+- **Mỗi cuộc trò chuyện, việc Kanban, thông báo và link chia sẻ giờ ghi rõ tài khoản nào tạo ra nó.** Dữ liệu bạn đang có vẫn nguyên như cũ và vẫn là của bạn. Javis hôm nay chỉ có một tài khoản nên bạn không thấy gì khác, đây là nền để sau này dữ liệu của người nào về đúng người đó.
+- **Việc chạy nền chạy dưới tên người đã giao nó.** Kết quả và thông báo của việc đó thuộc về đúng người giao.
+
 ## [0.731.2] - 2026-12-14
 ### Cải thiện
 - **Phần lõi mà plugin dựa vào giờ có một con số riêng.** Plugin ghi được trong `plugin.yaml` là nó cần số nào (`requires_api`). Plugin viết cho bản Javis mới hơn sẽ không được nạp, và thẻ của nó nói rõ là cần cập nhật Javis, thay vì nạp lên rồi lỗi giữa chừng.
