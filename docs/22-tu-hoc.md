@@ -21,7 +21,7 @@ Cuối cùng, Javis chỉ cho phép ghi vào đúng các thư mục `memory/`, `
 
 ## Mở ở đâu trong Javis
 
-Ở thanh điều hướng bên trái, mở nhóm **Bộ não**, rồi bấm **Tự học** (biểu tượng 🧠). Đầu trang hiện tiêu đề **Tự học** kèm dòng phụ "Rewire Memory · Wiki · Skill (an toàn, undo được)".
+Ở thanh điều hướng bên trái, mở nhóm **Bộ não**, rồi bấm **Tự học** (biểu tượng 🧠). Trang mở thẳng vào công tắc **Bật tự học**.
 
 Trang làm việc trên **brain đang chọn**. Đổi brain ở đầu màn hình rồi quay lại đây thì mọi chỉ số, commit và nhật ký đều đổi theo brain mới.
 

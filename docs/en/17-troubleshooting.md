@@ -154,7 +154,7 @@ There are several places, depending on what you want to see:
 
 1. **The log of Javis running in the background**: open the **Work** group on the left nav rail, choose **Recurring jobs**, and scroll to **Recent log**. This is where turns of Javis waking to do a job are recorded, filterable per loop. See [Recurring jobs and reminders](08-recurring-jobs.md).
 2. **The self-learning log**: the **Self-learning** page (**Brain** group) has two separate panels, **What Javis taught itself (latest commit)** and **Learning log**. See [Self-learning](22-self-learning.md).
-3. **The Updates page** (**System** group, the page title is **Update log**): this is where you see the running version and the feature history per release. There is no separate "Logs" or "Activity log" page any more; the `logs` item on the rail is this page.
+3. **The Updates page** (**System** group): this is where you see the running version and the feature history per release. There is no separate "Logs" or "Activity log" page any more; the `logs` item on the rail is this page.
 4. **The server's technical log** (when you need to dig into an error):
    - Windows running in the background through `start-javis.vbs`: the log is at `server\javis.log`.
    - Docker / VPS: `docker compose logs javis` (add `-f` to follow: `docker compose logs -f`).

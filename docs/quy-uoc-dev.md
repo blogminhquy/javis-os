@@ -215,15 +215,18 @@ Chủ repo chốt 18/10/2026: lời giải thích gập vào nút (i), không x�
 
 ## Không lặp lại tiêu đề trang (từ 0.432.0)
 
-Chủ repo chốt 01/11/2026: không lặp lại tiêu đề trang, vì tốn chỗ mà không thêm thông tin. Đầu mỗi trang đã có thanh tiêu đề chung (`.cview-head`, chữ lấy từ `page.<id>.title` và
-`page.<id>.sub`), nên:
+Chủ repo chốt 01/11/2026: không lặp lại tiêu đề trang, vì tốn chỗ mà không thêm thông tin. Từ 14/12/2026 chủ repo bỏ luôn
+thanh tiêu đề chung (`.cview-head`: biểu tượng, tên trang, một dòng mô tả) ở MỌI trang: ai bấm vào trang từ menu đều đã biết
+mình ở đâu, và trên điện thoại thanh đó chiếm một phần bảy màn hình. Tên trang giờ chỉ nằm ở menu, nên:
 
 - **Thân trang không vẽ lại tên trang**, kể cả khi kèm một câu khẩu hiệu ("Webhook: sự kiện bên ngoài gọi Javis làm
   việc" ngay dưới tiêu đề "Webhook" là sai). Mở trang là vào thẳng thứ cần nhìn: số liệu, danh sách, nút bấm.
 - Nút (i) từng đứng cạnh cái tiêu đề thừa thì dời sang cạnh nút hành động chính, hoặc dùng `JavisInfo.pair(html, nhãn)`
   với một nhãn nói đúng nội dung bên trong ("Cách lấy cookie").
 - Tiêu đề thẻ bên trong trang phải mang thông tin mới (một con số, một trạng thái), không nhắc lại tên trang hay tên tab.
-- Trang tự ẩn `.cview-head` (Nhiệm vụ, Hội thoại, Nhóm, Chat) thì được có tiêu đề riêng, vì không còn gì để lặp.
+- Đừng thêm lại `.cview-head`, cũng đừng vẽ một dòng tiêu đề thay thế ở đầu thân trang (`tests/js/test_no_page_heading.js`).
+  Trang đã có tiêu đề riêng trong bố cục của nó (Nhiệm vụ, Hội thoại, Nhóm, Plugins) thì giữ như cũ.
+- Dòng mô tả `page.<id>.sub` vẫn ở trong từ điển vì menu của linh vật dùng nó.
 - Tiết kiệm chỗ nói chung: phần tổng quan đầu trang giữ một hàng thấp, cái gì bấm mới cần thì mở trong popup thay vì
   xổ xuống đẩy cả trang.
 

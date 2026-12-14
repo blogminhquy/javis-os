@@ -219,10 +219,6 @@
       const rieng = t(`page.${id}.title`);
       return rieng === `page.${id}.title` ? t(`page.${id}.label`) : rieng;
     },
-    get sub() {
-      const v = t(`page.${id}.sub`);
-      return v === `page.${id}.sub` ? "" : v;
-    },
   }]));
 
   // Trang tách từ Studio cũ - render container rồi gọi loader trong studio.js (window.JavisStudio).
@@ -8614,7 +8610,6 @@
   function _injectChatCss() {
     if (document.getElementById("cp-css")) return;
     const css = `
-    body.on-chat .cview-head{ display:none; }
     body.on-chat .cview-body{ padding:0; overflow:hidden; }
     /* Ẩn hẳn THÂN HUD (metrics/graph/panels) khi ở tab chat. cview fade-in 200ms của Alpine
        + canvas WebGL bị đẩy lớp compositing có thể để lộ HUD phía sau (loé orb) lúc mở tab. Giữ

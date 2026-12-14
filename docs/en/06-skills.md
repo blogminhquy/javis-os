@@ -104,7 +104,7 @@ How to choose: if you need **instructions** for working with existing tools, wri
 
 Open the dashboard (port 7777 by default), look at the left navigation, open the **Capabilities** group and click **Skills**. That group has 4 items: Agents, Skills, Workflows, Plugins.
 
-The page header reads **Skills** with a status line such as "3/5 enabled · source `skills/`". That tells you how many skills are on out of the total, and reminds you that the source is the current brain's `skills/` folder.
+The top of the page has a status line such as "7 skills · 7 on": the total and how many are switched on. Skills come from the current brain's `skills/` folder.
 
 To the right of the title are two buttons: **⤒ Import** (bring an external skill package in) and **+ Skill** (create one).
 
