@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.6] - 2026-12-14
+### Cải thiện
+- Mỗi tài khoản có hộp chuông riêng. Thông báo, số chưa đọc, đánh dấu đã đọc và xoá chỉ tác động lên thông báo của chính tài khoản đang đăng nhập. Máy chỉ có một chủ thì mọi thứ vẫn như cũ.
+- Thông báo đẩy về điện thoại chỉ reo trên thiết bị của đúng tài khoản nhận. Thiết bị đăng ký lúc chưa bật đăng nhập vẫn là của chủ.
+- Kết quả việc chạy nền của một tài khoản khác chủ chỉ về lại đúng người đó: khung chat của họ, kênh ngoài họ đã hỏi, và hộp chuông của họ. Không vào Javis Core, không gửi sang Telegram của chủ.
+### Bảo mật
+- Một tài khoản không đọc, không đánh dấu, không xoá được thông báo của tài khoản khác, kể cả khi biết mã của thông báo đó. Cũng không gỡ được thiết bị nhận thông báo của người khác.
+
 ## [0.731.5] - 2026-12-14
 ### Bảo mật
 - **Tắt hoặc gỡ phần quản lý người dùng thì chỉ còn chủ máy dùng được Javis**: tài khoản của người khác không đăng nhập được, phiên và mã truy cập API đang có của họ bị từ chối, việc họ đã xếp hàng không chạy. Không có gì bị xoá: bật lại thì mọi thứ chạy tiếp như cũ.
