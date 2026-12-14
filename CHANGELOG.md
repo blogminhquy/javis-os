@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.724.4] - 2026-12-14
+### Sửa lỗi
+- **Hết cửa sổ "Can not find script file ... javis-watchdog.vbs" bật lên mỗi phút trên Windows.** Gỡ Javis giờ xoá luôn tác vụ canh server trong Task Scheduler. Tác vụ cũ hoặc đang trỏ vào thư mục cũ được Javis tự đăng ký lại khi khởi động, và nếu tệp chạy bị mất (xoá thư mục, phần mềm diệt virus cách ly) thì Windows lặng lẽ bỏ qua thay vì hiện hộp lỗi.
+
 ## [0.724.3] - 2026-12-14
 ### Cải thiện
 - **Cột Lịch sử mở nhanh dù kho chat lớn cỡ nào.** Trước đây mỗi lần mở, máy phải rà toàn bộ cuộc trò chuyện (kể cả chat của khách với bot) nên càng dùng lâu càng chậm. Giờ máy chỉ đọc đúng số dòng đang hiện: kho 100.000 cuộc chat, cột Lịch sử của một cộng sự từ khoảng 255 ms còn dưới 10 ms.
