@@ -3864,13 +3864,16 @@ class GoalStore:
 
     def _scope_denied(self, c, goal_id: str, revision: int, key: str) -> bool:
         """The owner said No to writing `key` for this goal. Ask-first flow: the answer covers the revision it was
-        given for, and a new revision asks again. Under `auto_scope` nothing asks again, so the No holds for every
-        later revision of the goal on that path, until the owner allows the same path (a later approved request)."""
+        given for, and a new revision asks again. Under `auto_scope` nothing asks again, so the No holds for that goal
+        and path from then on: only an Allow the OWNER gave later (old flow) outranks it, never a host approval, and a
+        request the old flow left pending for the same path does not either. The ways on are another file or a new
+        goal."""
         if not self.auto_scope:
             return c.execute("SELECT 1 FROM scope_requests WHERE goal_id=? AND revision=? AND path=? AND "
                              "status='denied'", (goal_id, int(revision), key)).fetchone() is not None
-        last = c.execute("SELECT status FROM scope_requests WHERE goal_id=? AND path=? AND status IN "
-                         "('denied','approved') ORDER BY decided_at DESC, rowid DESC LIMIT 1", (goal_id, key)).fetchone()
+        last = c.execute("SELECT status FROM scope_requests WHERE goal_id=? AND path=? AND (status='denied' OR "
+                         "(status='approved' AND decided_by<>?)) ORDER BY decided_at DESC, rowid DESC LIMIT 1",
+                         (goal_id, key, AUTO_SCOPE_BY)).fetchone()
         return last is not None and last["status"] == "denied"
 
     def _scope_sync(self, c, row, revision: int, frame: dict, now: float, by: str, origin_ref: str = "",
@@ -3909,6 +3912,8 @@ class GoalStore:
             if req is not None:
                 c.execute("UPDATE scope_requests SET status='superseded', decided_at=? WHERE id=?", (now, req["id"]))
             return {"scope": "granted", "grant_id": g["id"]}
+        if self.auto_scope and self._scope_denied(c, goal_id, int(revision), key):
+            return {"scope": "denied"}  # also when the old flow left a new request pending for the refused path
         if req is not None:
             return {"scope": "pending", "request_id": req["id"]}
         if self._scope_denied(c, goal_id, int(revision), key):
@@ -4051,6 +4056,9 @@ class GoalStore:
         if grant is not None and root is not None and grant["parent_id"] == root["id"] \
                 and int(grant["parent_generation"]) == int(root["generation"]):
             return {**out, "state": "granted"}
+        if self.auto_scope and self._scope_denied(c, goal_id, rev, key):
+            # A request the old flow left pending for a path the owner had refused: the host must not approve it.
+            return {**out, "state": "denied"}
         if req is not None and int(req["revision"]) == rev:
             return {**out, "state": "pending"}
         if root is None and last is not None and last["status"] == "revoked":
@@ -4819,7 +4827,7 @@ class GoalStore:
                 return None
             req = c.execute("SELECT * FROM scope_requests WHERE goal_id=? AND status='pending' AND revision=?",
                             (goal_id, int(row["revision"]))).fetchone()
-            if req is None:
+            if req is None or self._scope_denied(c, goal_id, int(row["revision"]), req["path"]):
                 return None
             d = c.execute("SELECT s.id, s.sha256 FROM submissions s JOIN bindings b ON b.id=s.binding_id WHERE "
                           "b.scope_request_id=? AND s.status='awaiting_scope' ORDER BY s.created_at DESC, s.rowid DESC "

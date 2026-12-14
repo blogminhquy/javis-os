@@ -138,7 +138,10 @@ def _scope_note(store, p, g, mref: str) -> str:
         lines.append(f"Write scope: NOT allowed yet. The goal card asks the owner whether {path} may be written. Say "
                      "exactly that; do not say it was written or will be written. What you submit now is kept as a "
                      "draft only; once the owner allows it, Javis publishes that same draft.")
-    elif st in ("revoked", "denied", "missing"):
+    elif st == "denied":
+        lines.append(f"Write scope: the owner refused {path} for this goal, so Javis will NOT write it. Do not say it "
+                     "was or will be written. If the user wants a file after all, op=update with a different path.")
+    elif st in ("revoked", "missing"):
         lines.append("Write scope: no write permission right now (the owner revoked it or has not allowed it).")
     if b is not None and b.get("status") == "live" and path:
         lines.append(f"Handoff code of this turn: handoff={b['id']}. To hand the product over call "

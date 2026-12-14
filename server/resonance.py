@@ -1703,6 +1703,18 @@ def current_artifact_ref(goal: GoalRecord, deps: GoalDeps) -> str:
     return _artifact_ref_of(deps.store, deps.principal, goal, deps.brain_root)
 
 
+def _reworked_since(goal: GoalRecord, deps: GoalDeps, ref: str, conf: dict) -> bool:
+    """The product now on disk (`ref`) is a version the host itself published AFTER the owner's verdict `conf`: the
+    rework is out. A goal with no declared product file keeps its output in the host's own work area, where every
+    newer version is the host's."""
+    rel = _deliverable_rel(goal)
+    if not rel:
+        return True
+    pub = deps.store.published(deps.principal, goal.id, rel) or {}
+    return bool(ref) and pub.get("sha256") == ref and \
+        float(pub.get("created_at") or 0) >= float(conf.get("created_at") or 0)
+
+
 def _human_verdict(goal: GoalRecord, criterion: dict, deps: GoalDeps, artifact_ref: Optional[str] = None) -> dict:
     """Tiêu chí human_confirmation: met/not_met CHỈ khi người dùng (owner) đã xác nhận đúng tiêu chí này, đúng
     revision, đúng bản sản phẩm đang có. Im lặng, xác nhận cho bản cũ hay revision cũ đều là unknown."""
@@ -1720,8 +1732,10 @@ def _human_verdict(goal: GoalRecord, criterion: dict, deps: GoalDeps, artifact_r
         # product, a criterion only a person can judge counts as met without a click; the done notice says that part
         # was not checked, and feedback in chat reopens the work. A verdict the owner gave on an OLDER version of the
         # product says nothing about this one, so it is treated like no verdict (otherwise the goal waits forever
-        # for a click nobody is asked for). No product yet: still unknown, nothing to accept.
-        if auto and ref:
+        # for a click nobody is asked for). One exception: a "needs changes" is only answered by a version JAVIS put
+        # out afterwards (`_reworked_since`); a file that changed outside Javis has not addressed it, so the goal
+        # stays open and the drift rule decides. No product yet: still unknown, nothing to accept.
+        if auto and ref and (not conf or conf.get("verdict") == "met" or _reworked_since(goal, deps, ref, conf)):
             return {"verdict": "met", "reason": "không chờ duyệt: sản phẩm đã có, chủ chưa góp ý", "unchecked": True}
         if conf:
             return {"verdict": "unknown", "reason": "xác nhận trước đó là cho bản sản phẩm cũ; chờ xác nhận bản mới"}

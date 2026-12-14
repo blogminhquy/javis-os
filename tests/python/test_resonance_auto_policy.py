@@ -456,6 +456,62 @@ with RA.turn(A, "s11", mid(), "Ghi sang file khác đi em.", BRAIN, slug="viet-b
 check("7c deny: a different file is granted as usual",
       store.scope_state(OWNER, g11.id)["state"] == "granted" and "Docs/tu-choi-khac.md by itself" in u11b, u11b[-300:])
 
+# 7e. The old flow asked again after a No (a new revision, a new pending request on the SAME path) and the server was
+# updated while that request was still waiting. The host must not answer it with Yes.
+RS.GoalStore.auto_scope = False
+D12 = "Docs/hoi-lai.md"
+m12 = mid()
+with RA.turn(A, "s12", m12, USER, BRAIN, slug="viet-bai", store=store):
+    asyncio.run(GOAL({"op": "create", **proposal(D12)}))
+g12 = store.find_by_key(OWNER, R.message_ref("s12", m12))
+R.apply_command(store, OWNER, g12.id, "deny_scope",
+                {"request_id": store.scope_state(OWNER, g12.id)["request"]["id"]}, BRAIN)
+with RA.turn(A, "s12", mid(), "Thêm ý: viết ngắn gọn thôi nhé.", BRAIN, slug="viet-bai", store=store):
+    asyncio.run(GOAL({"op": "update", "goal_id": g12.id, "expected_revision": g12.revision,
+                      "relevant_quote": "viết ngắn gọn thôi", "assumptions": ["ngắn gọn"]}))
+asyncio.run(R.advance(g12.id, {"kind": "wake"}, deps()))
+asked12 = run_state(g12.id).get("block_reason")
+RS.GoalStore.auto_scope = True
+R.reopen_scope_blocks(store, deps_for)
+eng12 = FakeEngine(GOOD)
+for _ in range(4):
+    if store.get(AGENT, g12.id).status != "active":
+        break
+    asyncio.run(R.advance(g12.id, {"kind": "wake"}, deps(eng12)))
+check("7e deny then asked again: the host does not approve the waiting request, nothing is written, no model call",
+      asked12 == "scope_pending" and store.scope_state(OWNER, g12.id)["state"] == "denied"
+      and run_state(g12.id).get("block_reason") == "scope_denied" and not (Path(BRAIN) / D12).exists()
+      and eng12.queries == 0 and store.auto_approve_scope(AGENT, g12.id) is None,
+      (asked12, store.scope_state(OWNER, g12.id)["state"], run_state(g12.id), eng12.queries))
+check("7e deny then asked again: the goal is not picked up by the sweep again",
+      R.reopen_scope_blocks(store, deps_for) == 0)
+with RA.turn(A, "s12", mid(), "Thôi cứ ghi file đó đi em.", BRAIN, slug="viet-bai", store=store):
+    u12 = asyncio.run(GOAL({"op": "update", "goal_id": g12.id, "expected_revision": store.get(OWNER, g12.id).revision,
+                            "relevant_quote": "cứ ghi file đó đi", "assumptions": ["ghi file"]}))
+check("7e deny: the tool tells the brain the owner refused this file and that another path is the way on",
+      "owner refused Docs/hoi-lai.md" in u12 and "different path" in u12 and "by itself" not in u12, u12[-300:])
+
+# 7f. The owner said "needs changes" and then the file changed OUTSIDE Javis (a typo fixed by hand, a sync client).
+# That is not the rework: the goal must not close with the objection unanswered and no work done.
+D13 = "Docs/sua-tay.md"
+m13 = mid()
+with RA.turn(A, "s13", m13, USER, BRAIN, slug="viet-bai", store=store):
+    o13 = asyncio.run(GOAL({"op": "create", **proposal(D13, human=True)}))
+    asyncio.run(SUBMIT({"path": D13, "content": GOOD, "handoff": handoff_of(o13)}))
+g13 = store.find_by_key(OWNER, R.message_ref("s13", m13))
+R.handoff_after_turn(g13.id, R.message_ref("s13", m13), deps())
+crit13 = next(c for c in g13.criteria if c.get("evaluator") == "human_confirmation")
+R.apply_feedback(store, OWNER, g13.id, "outcome_rejected",
+                 {"expected_revision": g13.revision, "criterion_id": crit13["id"], "comment": "thiếu ví dụ",
+                  "artifact_ref": R._artifact_ref_of(store, OWNER, store.get(OWNER, g13.id), BRAIN)}, BRAIN)
+(Path(BRAIN) / D13).write_text(GOOD + "\n", encoding="utf-8")
+hand13 = R._human_verdict(store.get(AGENT, g13.id), crit13, deps())
+asyncio.run(R.advance(g13.id, {"kind": "wake"}, deps(FakeEngine(GOOD))))
+check("7f outside edit: a hand edit does not answer the owner's objection, the goal stays open",
+      hand13.get("verdict") == "unknown" and store.get(AGENT, g13.id).status == "active",
+      (hand13, store.get(AGENT, g13.id).status, run_state(g13.id)))
+store.cancel(OWNER, g13.id, g13.revision)
+
 # 7d. The short form of the done notice keeps the same promise as the long one.
 short4 = R.notice_text(done4, "goal.succeeded", {"deliverable": D4}, {"detail": "brief"})
 short4c = R.notice_text(done4, "goal.succeeded", {"deliverable": D4, "confirmed": True}, {"detail": "brief"})

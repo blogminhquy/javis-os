@@ -13,10 +13,13 @@ below still describes the machinery (path rules, bindings, submissions, the four
   rules refuse (`Javis/`, `agents/`, `workflows/`, `skills/`, `plugins/`, `memory/`, a hidden folder, a reserved
   file name, a file type other than .md or .txt) is rejected at create and update, so the brain picks another one in
   the same turn (`resonance.deliverable_error`). Revoke and an explicit Deny from the owner still hold: a Deny
-  covers that path for every later revision of the goal (`_scope_denied`), a different file is a new question.
+  covers that path for the goal from then on (`_scope_denied`), also when the old flow had asked again and that
+  request was still pending at the update. Only a later Allow by the owner outranks it; the ways on are a
+  different file or a new goal.
 - `GoalStore.auto_accept`: a `human_confirmation` criterion counts as met once the current revision has a product.
   The done notice says that part was not checked; an explicit "needs changes" on the CURRENT product still keeps
-  the goal open, and a verdict on an older version of the product counts as no verdict.
+  the goal open. A verdict on an older version counts as no verdict, except that a "needs changes" is only
+  answered by a version the host published afterwards (`_reworked_since`), not by an edit made outside Javis.
 
 Goals left waiting by the old flow heal on the tick (`reopen_scope_blocks`, `reopen_approval_waits` in
 `server/resonance.py`): a pending request is approved with its kept draft, a refused path moves to `exports/` under
