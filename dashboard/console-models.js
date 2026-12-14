@@ -555,6 +555,10 @@
       return `<div class="ord-limit">${WARN_ICON} <span>${esc(t("models.limited_until", { gio: timeText }))}</span>
           <button type="button" class="gcard-btn ghost" data-retry="${esc(p.id)}">${esc(t("models.retry_now"))}</button></div>`;
     };
+    // The plan's 5-hour and weekly meters under the chips (2026-12-14), filled by JavisPlanLimit.paintCards once
+    // /plan-limits answers. Only plan cards in the order; Claude Code on an API key bills per token, so none there.
+    const planMeter = (p, ord) => ord && PLAN_TAG[p.id] && !(p.id === "anthropic-cli" && p.auth_mode === "api_key")
+      ? `<div class="lim-card" data-plan-meter="${esc(p.id)}" hidden></div>` : "";
     const cardOpen = (p, ord) => `<div class="prov-card${(ord ? ord.idx === 0 : p.is_main) ? " main" : ""}${ord ? " ord-card" : ""}${chatLive(p, ord) ? " ord-inuse" : ""}"${ord ? ` data-dnd="prov" data-p="${esc(p.id)}"` : ` data-offp="${esc(p.id)}"`}>`;
     // The account a provider runs on now: the first one switched on and not resting (model_routing.active_account).
     const nowS = Date.now() / 1000;
@@ -679,7 +683,7 @@
             <div class="prov-status ${limitedAt[p.id] && ord ? "rest" : on ? "on" : ""}">${statusIc(p, on)}<span>${statusIc(p, on) ? String(statusText).replace(/^●\s*/, "") : statusText}${ord ? esc(ordStatus(p)) : ""}</span></div>
           </div>
           ${cardMenuBtn(p, ord)}
-        </div>${ordChips(p, ord)}${limitLine(p, ord)}`;
+        </div>${ordChips(p, ord)}${limitLine(p, ord)}${planMeter(p, ord)}`;
     // CLI chưa có trên máy (thẻ agy và grok). Bản Docker tự cài hai CLI này lúc khởi động (0.85.1),
     // nên trong lúc nó đang cài thì nói đúng như vậy, đừng đưa một dòng lệnh cho người cài qua
     // Hostinger không có chỗ nào để gõ. `tu_cai` rỗng = máy không tự cài (bản cài tay): giữ lệnh như cũ.
@@ -873,7 +877,7 @@
                 ? t("models.st_no_cli", { ten: "Claude Code" }) : t("models.checking"))}</div>
             </div>
             ${cardMenuBtn(p, ord)}
-          </div>${ordChips(p, ord)}${limitLine(p, ord)}
+          </div>${ordChips(p, ord)}${limitLine(p, ord)}${planMeter(p, ord)}
           ${cliWarn("claude")}
           <div id="cliAction"></div>
           <div class="prov-note" id="cliUpd"></div>
@@ -1312,8 +1316,62 @@
       renderModelsCloudTab(el);
     };
     refreshClaudeCard(el);   // nạp trạng thái đăng nhập Claude Code (bất đồng bộ)
+    paintPlanMeters(el);   // hạn mức gói dưới mỗi thẻ gói (bất đồng bộ)
     askMissingModels(el, provList);   // thẻ "0 model" của provider đã kết nối: hỏi danh sách thật
     JavisNapCham.goi("models", () => JavisCliUpdates.load(el, true, () => { _askedModels.delete("openai-oauth"); renderModelsCloudTab(el); }));
+  }
+
+  // ---- Plan usage meters on the plan cards (2026-12-14) ----
+  // The composer's ring shows the plan of the model in use only; here every plan card in the order shows its own 5-hour
+  // and weekly meters under its chips. Numbers, thresholds and reset wording come from plan-limit.js (GET /plan-limits),
+  // so the card and the ring never disagree. A card leaves an empty [data-plan-meter="<provider id>"] block (planMeter in
+  // renderModelsCloudTab); it stays hidden for a brain with no plan here and until /plan-limits answers.
+  function planMeterRow(label, w, n, PL) {
+    const lv = PL.level(w.pct, n && n.canh_bao, n && n.sat), rs = PL.resetText(w), used = t("lim.used", { n: w.pct });
+    return `<div class="lim-row"><div class="lim-row-h"><span class="lim-name">${esc(label)}</span>`
+      + `<span class="lim-pct lim-${lv}" title="${esc(used)}" aria-label="${esc(used)}">${w.pct}%</span></div>`
+      + `<div class="lim-bar" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${w.pct}">`
+      + `<i class="lim-${lv}" style="width:${Math.min(100, w.pct)}%"></i></div>`
+      + (rs ? `<div class="lim-reset">${esc(rs)}</div>` : "") + `</div>`;
+  }
+  // Brand names for "{brand} gives no reset time"; same as plan-limit.js BRAND.
+  const PLAN_BRAND = { claude: "Claude", codex: "ChatGPT", grok: "Grok", agy: "Antigravity" };
+  function planMeterHtml(brain, d, n, PL) {
+    const hm = (s) => new Date(s * 1000).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" });
+    const meter = d && (d.five_hour || d.seven_day), h = d && d.het;
+    if (!meter && !h) {
+      // Nothing to draw yet (no turn so far) or ever (Grok, Antigravity): one quiet line, not an empty box.
+      return `<p class="lim-none">${esc(t("lim.title") + ": "
+        + t(brain === "grok" || brain === "agy" ? "lim.no_meter" : "lim.none_short"))}</p>`;
+    }
+    const at = meter && d.at ? hm(d.at) + (Date.now() / 1000 - d.at > 86400 ? " " + new Date(d.at * 1000).toLocaleDateString(LOC()) : "") : "";
+    let out = `<div class="lim-card-h"><span class="lim-card-t">${esc(t("lim.title"))}</span>`
+      + (at ? `<span class="lim-card-at">${esc(t("lim.card_at", { time: at }))}</span>` : "") + `</div>`;
+    if (h && !h.scoped) {
+      out += `<div class="lim-het"><p class="lim-het-h">${esc(t("lim.het", { time: hm(h.at) }))}</p><p class="lim-het-r">${esc(h.reset
+        ? PL.resetText({ resets_at: h.reset }) : t("lim.het_no_reset", { brand: PLAN_BRAND[brain] }))}</p></div>`;
+    } else if (h) {
+      out += `<p class="lim-het-o">${esc(t("lim.het_other", { model: h.model, time: hm(h.at) }))}</p>`;
+    }
+    if (d.five_hour) out += planMeterRow(t("lim.session"), d.five_hour, n, PL);
+    if (d.seven_day) out += planMeterRow(t("lim.week"), d.seven_day, n, PL);
+    return out;
+  }
+  function drawPlanMeters(el) {
+    const PL = window.JavisPlanLimit, data = PL && PL.data && PL.data();
+    el.querySelectorAll("[data-plan-meter]").forEach((box) => {
+      const b = data ? PL.brainOf(box.getAttribute("data-plan-meter"), data.plan) : "";
+      box.hidden = !b;
+      if (!b) return;
+      box.innerHTML = planMeterHtml(b, data[b], data.nguong, PL);
+      box.classList.toggle("quiet", !box.querySelector(".lim-card-h"));
+    });
+  }
+  function paintPlanMeters(el) {
+    const PL = window.JavisPlanLimit;
+    if (!PL || !PL.load || !el.querySelector("[data-plan-meter]")) return;
+    drawPlanMeters(el);
+    PL.load().then(() => drawPlanMeters(el)).catch(() => {});
   }
 
   // Provider nào ĐÃ kết nối mà thẻ vẫn hiện "0 model" thì đi hỏi danh sách thật ngay tại đây.

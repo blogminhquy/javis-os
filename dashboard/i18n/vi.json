@@ -585,6 +585,7 @@
   "lim.reset_m": "Làm mới sau {m} phút",
   "lim.reset_at": "Làm mới lúc {when}",
   "lim.fresh": "Đã sang khung mới",
+  "lim.card_at": "Cập nhật {time}",
   "lim.at": "Cập nhật lúc {time}, sau lượt chat gần nhất",
   "lim.none_short": "Chưa có số, gửi một tin để cập nhật",
   "lim.none_claude": "Chưa có số. Gửi một tin bằng Claude Code là Javis đọc được hạn mức gói ngay.",

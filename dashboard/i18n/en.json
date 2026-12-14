@@ -585,6 +585,7 @@
   "lim.reset_m": "Resets in {m} min",
   "lim.reset_at": "Resets {when}",
   "lim.fresh": "A new window has started",
+  "lim.card_at": "Updated {time}",
   "lim.at": "Updated {time}, after the latest chat turn",
   "lim.none_short": "No numbers yet, send a message to update",
   "lim.none_claude": "No numbers yet. Send one message with Claude Code and Javis reads the plan limits right away.",
