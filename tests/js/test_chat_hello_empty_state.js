@@ -9,7 +9,8 @@
      - #chatHello is built with the Chat page only, ahead of the chat nodes, and is hidden unless its rule matches;
      - every rule that changes the layout sits behind ":has(> #chatArea:empty)", so the first message puts the chat back
        exactly as it was, and a browser without :has() never sees half of it;
-     - it stays off while a file is edited beside the chat, and the pictures go when the phone keyboard is up;
+     - it stays off while a file is edited beside the chat; with the phone keyboard up the scene stays (2026-12-14,
+       owner: it goes only once the first message is sent) and takes only the room the keyboard leaves;
      - the pictures are CSS backgrounds (fetched only when shown) and stay small: no filter, no script, no blend mode;
      - the two scenes are the same drawing in two palettes, so one can never be edited without the other;
      - no new script file or lazy group: one line of markup in the Chat page, the words from both dictionaries. */
@@ -60,8 +61,25 @@ const shows = rules.find((r) => /> \.chat-hello$/.test(r.sel) && /display: flex/
 check("the greeting shows only through that gate", !!shows && shows.sel.indexOf(GATE) > 0, shows && shows.sel);
 const hides = rules.find((r) => /> #chatArea$/.test(r.sel) && /display: none/.test(r.body));
 check("the empty message list steps aside so the composer rises", !!hides && hides.sel.indexOf(GATE) > 0);
-check("the phone keyboard takes the pictures away", /body\.kb-open \.chat-hello::before, body\.kb-open \.chat-hello::after, body\.kb-open \.chat-hello img \{ display: none; \}/.test(part));
-check("a short window takes them away too", /@media \(max-height: 560px\) \{[\s\S]*\.chat-hello::before, \.chat-hello::after, \.chat-hello img \{ display: none; \}/.test(part));
+// 2026-12-14 (owner): the scene stays while the first message is typed on a phone and goes only once it is sent. Before,
+// the keyboard took the pictures away. Now their size follows the room above the keyboard (--vv-h, mobile-chat.js).
+const kbRules = rules.filter((r) => /^body\.kb-open /.test(r.sel));
+check("the phone keyboard no longer hides the pictures", kbRules.length >= 4 && !kbRules.some((r) => /display: none/.test(r.body)));
+const kbSize = (re) => (kbRules.find((r) => re.test(r.sel)) || { body: "" }).body;
+check("with the keyboard up, the strip of hills, the hills and the star are sized from the room left",
+  /padding-bottom: clamp\(0px, calc\(var\(--vv-h, 100vh\) - \d+px\), \d+px\)/.test(kbSize(/:has\(> #chatArea:empty\)$/))
+  && /height: clamp\(0px, calc\(\(var\(--vv-h, 100vh\) - \d+px\) \* [\d.]+\), \d+px\)/.test(kbSize(/\.chat-hello::after$/))
+  && /height: clamp\(0px, calc\(\(var\(--vv-h, 100vh\) - \d+px\) \* \d+\), \d+px\)/.test(kbSize(/\.chat-hello img$/)));
+// The numbers, worked out: on a small phone nothing is taken from typing, on a tall one the scene and the star show.
+const num = (s, re) => { const m = s.match(re); return m ? m.slice(1).map(Number) : []; };
+const [padFrom, padMax] = num(kbSize(/:has\(> #chatArea:empty\)$/), /- (\d+)px\), (\d+)px\)/);
+const [starFrom] = num(kbSize(/\.chat-hello img$/), /- (\d+)px\)/);
+const strip = (h) => Math.max(0, Math.min(padMax, h - padFrom));
+check("a small phone (330px left above the keyboard) gives the picture no room at all", strip(330) === 0 && 330 < starFrom);
+check("a tall phone (520px left) shows the hills and the star", strip(520) >= 80 && 520 > starFrom);
+check("the star comes in only where the hills are already at full height", starFrom >= padFrom + padMax);
+check("a short window without the keyboard takes the pictures away",
+  /@media \(max-height: 560px\) \{[\s\S]*body:not\(\.kb-open\) \.chat-hello::before, body:not\(\.kb-open\) \.chat-hello::after, body:not\(\.kb-open\) \.chat-hello img \{ display: none; \}/.test(part));
 check("the pictures never catch a tap", (part.match(/pointer-events: none/g) || []).length >= 2);
 check("the night sky is for the dark theme only", /:root\[data-theme="light"\] \.chat-hello::before \{ display: none; \}/.test(part));
 check("both themes give the haze its colour", (BASE.match(/^\s*--scene-glow: #[0-9a-f]{6};/gm) || []).length === 2);

@@ -3,8 +3,8 @@
        node tests/js/test_rail_groups_daily_first.js
 
    Owner decisions pinned here: the daily pages sit in one "Work" group at the top, share links live under Brain,
-   Webhooks under Connections, System stays at the foot. Work and Brain are open on a first visit, each group folds
-   on its own, and a fold made by hand is remembered. Runs the real store code against a fake localStorage. */
+   Webhooks under Connections, System stays at the foot. 2026-12-14 (owner): one group is open at a time, opening one
+   folds the others, and the open group is remembered. Runs the real store code against a fake localStorage. */
 const fs = require("fs");
 const path = require("path");
 
@@ -60,44 +60,62 @@ function fakeStorage(init) {
 const G = groups.map(g => ({ id: g.id, label: "L:" + g.id }));
 const openIds = (s) => G.filter(g => s.isOpen(g.label)).map(g => g.id).join();
 
+// 2026-12-14 (owner): one group open at a time. Opening a group folds the others (the day before, each group folded
+// on its own and Work and Brain both started open).
 let ls = fakeStorage();
 let s = makeStore(ls, G);
-check("first visit: Work and Brain are open, the rest folded", openIds(s) === "viec,bo_nao");
-check("nothing is saved until the owner folds something", !("javis_rail_open" in ls.dump()));
+check("first visit: Work is open, the rest folded", openIds(s) === "viec");
+check("nothing is saved until a group is opened or folded", !("javis_rail_open_one" in ls.dump()));
 
 s.toggleGroup("L:bo_nao");
-check("folding Brain leaves Work open (groups fold on their own)", openIds(s) === "viec");
+check("opening Brain folds Work", openIds(s) === "bo_nao");
 s.toggleGroup("L:he_thong");
-check("opening System keeps Work open", openIds(s) === "viec,he_thong");
-check("only the folds made by hand are saved", ls.dump().javis_rail_open === '{"bo_nao":false,"he_thong":true}');
+check("opening System folds Brain: the foot group follows the same rule", openIds(s) === "he_thong");
+check("the open group is saved", ls.dump().javis_rail_open_one === "he_thong");
 
 s = makeStore(ls, G);
-check("the folds survive a reload", openIds(s) === "viec,he_thong");
+check("the open group survives a reload", openIds(s) === "he_thong");
+
+s.toggleGroup("L:he_thong");
+check("a tap on the open group folds it, leaving every group folded", openIds(s) === "");
+check("all folded is saved too", ls.dump().javis_rail_open_one === "");
+s = makeStore(ls, G);
+check("all folded survives a reload", openIds(s) === "");
 
 s.openGroup = "L:ket_noi";
-check("opening a page reveals its group", s.isOpen("L:ket_noi"));
-check("a revealed group is not saved", ls.dump().javis_rail_open === '{"bo_nao":false,"he_thong":true}');
+check("opening a page reveals its group", openIds(s) === "ket_noi");
+check("the revealed group is remembered", ls.dump().javis_rail_open_one === "ket_noi");
 s.openGroup = "L:bo_nao";
-check("opening a page never undoes a fold made by hand", !s.isOpen("L:bo_nao"));
+check("revealing another group folds the first", openIds(s) === "bo_nao");
 
-s.toggleGroup("L:bo_nao", true);
-check("a forced open (voice command) opens the group and is saved", s.isOpen("L:bo_nao") && JSON.parse(ls.dump().javis_rail_open).bo_nao === true);
-s.toggleGroup("L:bo_nao", true);
-check("forcing open twice keeps it open", s.isOpen("L:bo_nao"));
+s.toggleGroup("L:nang_luc", true);
+check("a forced open (voice command) opens the group and folds the others", openIds(s) === "nang_luc");
+s.toggleGroup("L:nang_luc", true);
+check("forcing open twice keeps it open", openIds(s) === "nang_luc");
+s.toggleGroup("L:viec", false);
+check("forcing a folded group shut leaves the open one alone", openIds(s) === "nang_luc");
 s.toggleGroup("L:nowhere");
-check("an unknown group is ignored", !s.isOpen("L:nowhere"));
+check("an unknown group is ignored", openIds(s) === "nang_luc");
 
-s = makeStore(fakeStorage({ javis_rail_open: "{broken" }), G);
-check("a damaged saved value falls back to the defaults", openIds(s) === "viec,bo_nao");
+s = makeStore(fakeStorage({ javis_rail_open_one: "gone_group" }), G);
+check("a saved group that no longer exists folds everything instead of breaking", openIds(s) === "");
+s = makeStore(fakeStorage({ javis_rail_open: '{"bo_nao":true,"he_thong":true}' }), G);
+check("the value of the old model is ignored: back to the default", openIds(s) === "viec");
 s = makeStore({ getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } }, G);
+check("blocked storage starts on the default", openIds(s) === "viec");
 s.toggleGroup("L:nang_luc");
-check("blocked storage still folds for this visit", openIds(s) === "viec,bo_nao,nang_luc");
+check("blocked storage still opens and folds for this visit", openIds(s) === "nang_luc");
+
+// The page restored at start-up shows its group; Chat has no group and keeps the one open last.
+const boot = SRC.slice(SRC.indexOf("function khoiPhucTrang()"), SRC.indexOf("function navigateTo(id)"));
+check("start-up reveals the landing page's group and has no fallback group for Chat",
+  /const landGroup = groupLabelOf\(id\); if \(landGroup\) store\.openGroup = landGroup;/.test(boot) && !/groupLabelOf\("home"\)/.test(boot));
 
 // ---- System stays on screen when the menu is longer than the window ---------------------------------------------
 const sticky = CSS.match(/@media \(min-width: 861px\) \{\s*\.rail-group\.foot \{([^}]*)\}/);
 check("on a computer the foot group sticks to the bottom of the list", !!sticky && /position: sticky/.test(sticky[1]) && /bottom:/.test(sticky[1]));
 check("the stuck group has a solid background, so the list does not show through", !!sticky && /background:[^;]*var\(--bg\)/.test(sticky[1]));
-check("the template folds by group, with no single-open state left", !/openGroup ===/.test(R("dashboard/index.html")) && !/openGroup ===/.test(SRC));
+check("the template asks the store whether a group is open", !/openGroup ===/.test(R("dashboard/index.html")) && !/openGroup ===/.test(SRC));
 
 if (fails.length) { console.log("\nFAILED: " + fails.length); process.exit(1); }
 console.log("\nALL PASS");
