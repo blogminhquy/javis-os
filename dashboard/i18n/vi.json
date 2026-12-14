@@ -3843,6 +3843,7 @@
   "store.update_all.result_ok.other": "Đã cập nhật xong {count} gói.",
   "store.update_all.result_mixed": "Xong {ok}/{total} gói. Gói còn lại bấm cập nhật trên thẻ của nó.",
   "store.update_all.needs_review": "Tệp tải về khác với thông tin kho công bố. Hãy cập nhật gói này từ thẻ của nó để xem kỹ.",
+  "store.update_all.stale_catalog": "Danh mục kho đang cũ. Bấm làm mới trang Store rồi cập nhật lại gói này.",
   "store.update_all.replaces": "Thay cho gói {id}: gói cũ được gỡ, dữ liệu của nó chuyển sang gói này.",
   "store.update_all.channel": "Thêm kênh Hộp thư",
   "store.update_all.channel.body": "Gói thêm kênh Hộp thư sẽ nhận tin nhắn của khách, gửi trả lời dưới tên shop và mở một địa chỉ webhook công khai để nền tảng gửi tin vào.",

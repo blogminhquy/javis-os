@@ -98,8 +98,9 @@ def _save(d: Dict[str, str]) -> None:
 
 def _forget_filtered(told: Dict[str, str]) -> Dict[str, str]:
     """One time, for a STATE file written while the notice was "info": a version whose notice was filed under Filtered
-    (already read, never seen) is not counted as told, so it is announced once at the new level. A version whose
-    notice did ring stays told."""
+    (already read, never seen) is not counted as told, so it is announced once at the new level. With the group on
+    "all" a version whose notice did ring stays told. On "Important and up" nothing does: a version that rang while
+    the group was still on "all" is then announced once more, the price of not missing the filtered ones."""
     import inbox
     import notify_policy
     # With the group on "Important and up" every "info" notice was filtered, and the old notice itself may be gone

@@ -81,7 +81,11 @@ check("no fingerprint in the catalog: never installed in bulk",
 check("items in another brain: never installed in bulk",
   P.updateGuard(Object.assign({}, item, { otherBrain: true }), null) === "other_brain");
 check("an inbox channel the catalog did not list is stopped",
-  P.updateGuard(item, Object.assign({}, good, { channels: ["channels/shop.py"] })) === "adds_channel");
+  P.updateGuard(Object.assign({}, item, { channels: [] }),
+                Object.assign({}, good, { channels: ["channels/shop.py"] })) === "adds_channel");
+check("a catalog entry cached before channels were listed cannot vouch for a channel pack",
+  item.channels === null
+  && P.updateGuard(item, Object.assign({}, good, { channels: ["channels/shop.py"] })) === "stale_catalog");
 check("an inbox channel the catalog lists passes",
   P.updateGuard(Object.assign({}, item, { channels: ["shop"] }),
                 Object.assign({}, good, { channels: ["channels/shop.py"] })) === "");
@@ -170,8 +174,8 @@ function fakeServer(over) {
   check("the banner draws the Update all button for two packs or more",
     /capNhat\.length > 1[\s\S]{0,200}data-kho-update-all/.test(src));
   check("the kind chips of the banner are still there", /data-kho-moi/.test(src));
-  check("pressing it opens the dialog on the packs with an update",
-    src.includes('host.querySelectorAll("[data-kho-update-all]").forEach(b => b.onclick = () => showUpdateAll(el, host, capNhat))'));
+  check("pressing it opens the dialog on the packs with an update, through the catalog freshness step",
+    /data-kho-update-all\]"\)\.forEach\(b => b\.onclick = \(\) => \{[\s\S]{0,200}freshForUpdateAll\(capNhat\)\.then\(list => \{[^}]*showUpdateAll\(el, host, list\)/.test(src));
 
   // ---- The dialog, run for real on a small fake page ----
   // No jsdom in the repo. The fake does not parse HTML: it keeps the string given to innerHTML, hands out one stub
@@ -209,7 +213,10 @@ function fakeServer(over) {
          "https://store.example/n.zip": { ok: true, id: "javis.new-id", sha256: "n1", tier: "data", replaces: ["javis.old-id"],
                                           staging_id: "sn" } })[body.url] || { ok: false, error: "no such file" }
     : url === "/packs/install" ? { ok: true, enabled: body.enable } : { ok: false };
+  const rowNote = (page, i) => page.stub('[data-upd-row="' + i + '"]').querySelector("[data-upd-note]");
   let midRun = null;
+  const vi = require(path.join(ROOT, "dashboard", "i18n", "vi.json"));
+  const en = require(path.join(ROOT, "dashboard", "i18n", "en.json"));
   const pg = fakePage((url, body, env) => {
     if (url === "/packs/install-url" && !midRun) {
       // The owner presses Cancel, the X and the confirm again while the first pack is downloading.
@@ -220,9 +227,35 @@ function fakeServer(over) {
     }
     return reply(url, body);
   });
+  // The catalog shape the server really sends: `packs_store._lam_sach` gives every entry `provides.channels` (a
+  // list, empty when the entry lists none). An entry cached before that field existed is fetched again first.
+  const fresh = [pack({ id: "javis.chan", tier: "code", provides: { connectors: [], channels: ["shop"] } }),
+                 pack({ id: "javis.plain", provides: { connectors: [], channels: [] } })];
+  const pgSame = fakePage(() => ({ ok: false }));
+  const same = await pgSame.P.freshForUpdateAll(fresh);
+  check("a catalog that lists channels is used as it is, no extra request", same === fresh && pgSame.calls.length === 0);
+  const old = [pack({ id: "javis.chan", tier: "code", provides: { connectors: [] } })];
+  const pgOld = fakePage((url) => String(url).startsWith("/packs/store?refresh=1")
+    ? { ok: true, packs: fresh.concat([pack({ id: "javis.same", installed_version: "1.1.0" })]) } : { ok: false });
+  const got = await pgOld.P.freshForUpdateAll(old);
+  check("a catalog cached before channels were listed is fetched again, and the list is the fresh packs with an update",
+    pgOld.calls.length === 1 && got.map(g => g.id).join() === "javis.chan,javis.plain", [pgOld.calls, got.map(g => g.id)]);
+  check("with the fresh catalog the channel pack shows its channel and passes the guard",
+    pgOld.P.updatePlan(got)[0].channels.join() === "shop"
+    && pgOld.P.updateGuard(pgOld.P.updatePlan(got)[0],
+         { id: "javis.chan", sha256: "aa11", tier: "code", replaces: [], channels: ["channels/shop.py"] }) === "");
+  const pgDown = fakePage(() => ({ ok: false, error: "offline" }));
+  check("when the catalog cannot be fetched again the list is drawn from what is in hand",
+    (await pgDown.P.freshForUpdateAll(old)) === old);
+
   const far = pack({ id: "javis.far", name: { vi: "Far" }, add_to_brain: true, items_brain: "Work" });
   pg.P.showUpdateAll({}, { innerHTML: "", querySelectorAll: () => [] }, STORE.concat([far]));
   const html = pg.box._html;
+  const pgChan = fakePage(() => ({ ok: false }));
+  pgChan.P.showUpdateAll({}, { innerHTML: "" }, fresh);
+  const rowsHtml = pgChan.box._html.split('data-upd-row="');
+  check("a pack that lists an inbox channel is marked on its row, the other is not",
+    rowsHtml[1].includes(vi["store.update_all.channel"]) && !rowsHtml[2].includes(vi["store.update_all.channel"]));
   check("the dialog lists every pack with an update", ["javis.data", "javis.code", "javis.new-id", "javis.far"]
     .every((id, i) => html.includes('data-upd-row="' + i + '"')) && !html.includes('data-upd-row="4"'));
   check("the list names the pack a replacement removes", html.includes("<code>javis.old-id</code>"));
@@ -240,6 +273,9 @@ function fakeServer(over) {
       + "/packs/install-url /packs/install", posts.map(c => c[0]));
   check("the dialog cannot be closed while packs are being installed",
     midRun && midRun.closed === 0 && midRun.goOff === true, midRun);
+  check("a replacement the server left off says so on its own row, the others do not",
+    rowNote(pg, 2).innerHTML.includes(vi["store.update_all.now_off"]) && rowNote(pg, 0).innerHTML === "",
+    [rowNote(pg, 2).innerHTML, rowNote(pg, 0).innerHTML]);
   check("after the run the result line reports the pack left alone", pg.stub("#pkUpdNote").className.includes("pkm-upd-done")
     && pg.stub("#pkUpdNote").className.includes("mixed") && pg.stub("#pkUpdNote").textContent.includes("3"),
     [pg.stub("#pkUpdNote").className, pg.stub("#pkUpdNote").textContent]);
@@ -252,13 +288,11 @@ function fakeServer(over) {
   const css = fs.readFileSync(path.join(ROOT, "dashboard", "console.css"), "utf8");
   check("the dialog rows and the banner button are styled",
     [".kho-update-all", ".pkm-upd-list", ".pkm-upd-row", ".pkm-upd-done"].every(k => css.includes(k)));
-  const vi = require(path.join(ROOT, "dashboard", "i18n", "vi.json"));
-  const en = require(path.join(ROOT, "dashboard", "i18n", "en.json"));
   const keys = ["store.update_all.btn", "store.update_all.go", "store.update_all.code.title", "store.update_all.code.body",
                 "store.update_all.keep_state", "store.update_all.running", "store.update_all.result_ok",
                 "store.update_all.result_mixed", "store.update_all.needs_review", "store.update_all.replaces",
                 "store.update_all.channel", "store.update_all.channel.body", "store.update_all.other_brain",
-                "store.update_all.now_off", "store.update_all.st.run", "store.update_all.st.done",
+                "store.update_all.now_off", "store.update_all.stale_catalog", "store.update_all.st.run", "store.update_all.st.done",
                 "store.update_all.st.fail"];
   check("every text of the flow is in vi.json and en.json", keys.every(k => vi[k] && en[k]),
     keys.filter(k => !vi[k] || !en[k]));

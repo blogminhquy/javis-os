@@ -495,7 +495,8 @@
                to: String(g.version || ""), code: g.tier === "code", url: String(dl.url || ""),
                sha256: String(dl.sha256 || ""), enabled: g.enabled !== false,
                replaces: String(g.replaces_installed || ""),
-               channels: (((g.provides || {}).channels) || []).map(String),
+               // null: a catalog entry cached before the server sent this field (see `freshForUpdateAll`).
+               channels: Array.isArray((g.provides || {}).channels) ? g.provides.channels.map(String) : null,
                otherBrain: !!g.add_to_brain, brainName: String(g.items_brain || ""), pack: g };
     });
   }
@@ -510,16 +511,30 @@
     if (String(d.sha256 || "") !== item.sha256) return "other_file";
     if (d.tier === "code" && !item.code) return "runs_code";
     if ((d.replaces || []).some(x => x !== item.replaces)) return "replaces_other";
-    const listed = item.channels || [];
     const stem = x => String(x).replace(/^.*\//, "").replace(/\.py$/, "");
-    if ((d.channels || []).some(x => !listed.includes(stem(x)))) return "adds_channel";
+    const got = (d.channels || []).map(stem);
+    // The catalog in hand does not say which channels the pack has, so the list could not show them.
+    if (got.length && !item.channels) return "stale_catalog";
+    if (got.some(x => !item.channels.includes(x))) return "adds_channel";
     return "";
   }
 
   // The words for a pack the list leaves alone.
   function updateSkipText(item, why) {
     if (why === "other_brain") return tw("store.update_all.other_brain", { brain: item.brainName || "?" });
+    if (why === "stale_catalog") return tw("store.update_all.stale_catalog");
     return tw("store.update_all.needs_review");
+  }
+
+  // A catalog cached before the server listed each pack's inbox channels is fetched again before the list is
+  // drawn: the list has to show the channels, and the guard checks the download against them.
+  async function freshForUpdateAll(packs) {
+    if ((packs || []).every(g => Array.isArray((g.provides || {}).channels))) return packs;
+    try {
+      const d = await (await fetch("/packs/store?refresh=1" + brainQuery("&"))).json();
+      if (d && d.ok) { _kho.dl = d; return (d.packs || []).filter(coBanMoi); }
+    } catch (e) { /* no fresh catalog: the list is drawn from what is in hand, the guard stays strict */ }
+    return packs;
   }
 
   // Runs the plan one pack at a time. `onStep(i, state, info)` with state "run" | "done" | "fail"; `post` is
@@ -573,7 +588,7 @@
     const skip = plan.map(x => updateGuard(x, null));
     const nRun = skip.filter(x => !x).length;
     const nCode = plan.filter((x, i) => x.code && !skip[i]).length;
-    const hasChannel = plan.some((x, i) => x.channels.length && !skip[i]);
+    const hasChannel = plan.some((x, i) => (x.channels || []).length && !skip[i]);
     let running = false, finished = false;
     const m = modal(pkmDau(null, esc(tw("store.update_all.btn")),
         esc(tw("store.updates_count", { count: plan.length }) + " " + tw("store.updates_tail")))
@@ -584,7 +599,7 @@
           // The marks sit on the version line: a long name then wraps without pushing them around.
           + '<div class="pkm-upd-ver">' + esc(x.from) + ' ' + ic("arrow-right") + ' <b>' + esc(x.to) + '</b>'
           + (x.code ? ' <span class="kho-chip-ma">' + tw("store.tier.code") + '</span>' : "")
-          + (x.channels.length ? ' <span class="kho-chip-ma">' + tw("store.update_all.channel") + '</span>' : "")
+          + ((x.channels || []).length ? ' <span class="kho-chip-ma">' + tw("store.update_all.channel") + '</span>' : "")
           + '</div>'
           // What else the confirm covers for this pack, said before the button: the pack it replaces, or why
           // this list leaves it alone.
@@ -1206,7 +1221,11 @@
       _kho.loai = b.dataset.khoMoi; _kho.nhom = "Có bản mới";
       _kho.trang = 1; _kho.tim = ""; lai();
     });
-    host.querySelectorAll("[data-kho-update-all]").forEach(b => b.onclick = () => showUpdateAll(el, host, capNhat));
+    host.querySelectorAll("[data-kho-update-all]").forEach(b => b.onclick = () => {
+      if (b.disabled) return;
+      b.disabled = true;
+      freshForUpdateAll(capNhat).then(list => { b.disabled = false; showUpdateAll(el, host, list); });
+    });
     // Same typed words, on the All tab.
     host.querySelectorAll("[data-kho-search-all]").forEach(b => b.onclick = () => doiLoai("all", true));
     host.querySelectorAll("[data-kho-trang]").forEach(b => b.onclick = () => {
@@ -1698,5 +1717,5 @@
                         showNeedPassword: showNeedPassword,
                         pluginZipView: pluginZipView,
                         updatePlan: updatePlan, updateGuard: updateGuard, runUpdateAll: runUpdateAll,
-                        showUpdateAll: showUpdateAll };
+                        showUpdateAll: showUpdateAll, freshForUpdateAll: freshForUpdateAll };
 })();
