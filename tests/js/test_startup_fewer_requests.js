@@ -112,9 +112,9 @@ function banner() {
 
 // ───────── rail-unread.js: one request, marks kept on failure ─────────
 async function rail() {
-  const store = { unread: {}, counts: {}, active: "home" };
+  const store = { unread: {}, active: "home" };
   const urls = [];
-  let answer = { ok: true, chat: 2, workspace: 1, teams: 0, tasks: 4 };
+  let answer = { ok: true, chat: 2, workspace: 1, teams: 0 };
   const win = { Alpine: { store: () => store }, JavisSessions: { brain: () => "b" },
     JavisChatSide: { unreadSkipQuery: () => "&skip=s1" }, addEventListener() {} };
   const doc = { visibilityState: "visible", addEventListener() {} };
@@ -127,28 +127,33 @@ async function rail() {
   await refresh();
   check("one request per refresh, with the brain and the chats on screen", urls.length === 1 && urls[0][0] === "/rail/summary?brain=b&skip=s1", urls);
   check("it always asks for the newest counts", urls[0][1] === "no-store");
-  check("dots and the number come from that one answer",
-    store.unread.chat === true && store.unread.workspace === true && store.unread.teams === false && store.counts.tasks === 4);
+  check("the dots come from that one answer",
+    store.unread.chat === true && store.unread.workspace === true && store.unread.teams === false);
 
   answer = null;
   await refresh();
-  check("a failed request keeps every mark", store.unread.chat === true && store.unread.workspace === true && store.counts.tasks === 4);
+  check("a failed request keeps every mark", store.unread.chat === true && store.unread.workspace === true);
 
-  answer = { ok: true, teams: 3, tasks: 4 };   // the server could not count the chats
+  answer = { ok: true, teams: 3 };   // the server could not count the chats
   await refresh();
   check("a part the server left out keeps its mark, the others update",
     store.unread.chat === true && store.unread.workspace === true && store.unread.teams === true);
 
-  answer = { ok: true, chat: 0, workspace: 0, teams: 0, tasks: 0 };
+  answer = { ok: true, chat: 0, workspace: 0, teams: 0 };
   await refresh();
-  check("everything read: every mark goes away", !store.unread.chat && !store.unread.workspace && !store.unread.teams && !store.counts.tasks);
+  check("everything read: every mark goes away", !store.unread.chat && !store.unread.workspace && !store.unread.teams);
+
+  // 2026-12-14 (owner): Tasks carries no mark, whatever an old server still sends.
+  answer = { ok: true, chat: 0, workspace: 0, teams: 0, tasks: 7 };
+  await refresh();
+  check("a number for Tasks is ignored: no mark and no count on the rail", store.unread.tasks === undefined && store.counts === undefined);
 
   const same = store.unread;
   await refresh();
   check("an unchanged answer does not redraw the rail", store.unread === same);
 
   store.active = "chat";
-  answer = { ok: true, chat: 1, workspace: 0, teams: 0, tasks: 0 };
+  answer = { ok: true, chat: 1, workspace: 0, teams: 0 };
   await refresh();
   check("the page on screen gets no dot", !store.unread.chat);
 }

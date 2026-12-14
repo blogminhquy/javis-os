@@ -36786,14 +36786,15 @@ _TEAM_API = team_api.register(app, team_api.TeamApiDeps(
 
 @app.get("/rail/summary")
 def rail_summary(brain: str = Query("brain"), skip: str = Query("")):
-    """Everything the side rail marks next to its entries, in ONE answer (2026-12-13). The rail asked three places every
-    time it refreshed (unread chats, unread teams, jobs waiting for the owner), on load, on every chat or team event,
-    on tab focus and once a minute from every open tab. Each part is counted by the code its own route uses, so the
-    numbers cannot drift apart:
+    """Everything the side rail marks next to its entries, in ONE answer (2026-12-13). The rail asked one place per
+    part every time it refreshed, on load, on every chat or team event, on tab focus and once a minute from every open
+    tab. Each part is counted by the code its own route uses, so the numbers cannot drift apart:
 
       chat, workspace  GET /sessions/unread-summary (`skip`: chats still running or open on screen, _unread_skip)
       teams            GET /teams/unread
-      tasks            GET /kanban/waiting
+
+    2026-12-14 (owner): no `tasks` part any more. The number next to Tasks was removed; the rail marks unread chats,
+    partners and teams with a dot and nothing else.
 
     A part that fails is left out of the answer and the rail keeps what it showed for it. A plain `def`: the reads are
     short SQLite queries and run in FastAPI's thread pool, off the event loop."""
@@ -36810,7 +36811,6 @@ def rail_summary(brain: str = Query("brain"), skip: str = Query("")):
         return {"chat": int(got.get("chat") or 0), "workspace": int(got.get("workspace") or 0)}
     part("chats", chats)
     part("teams", lambda: {"teams": int(_TEAM_API.unread_teams(brain))})
-    part("tasks", lambda: {"tasks": int(tasks_feature.store.count_waiting_owner(tasks_feature._root(brain)))})
     return out
 
 

@@ -576,8 +576,6 @@
     applyHidden();
     S.loaded = true;
     keepLast();
-    // The number next to Tasks on the rail follows what was just answered or approved here.
-    try { if (window.JavisRailUnread) window.JavisRailUnread.refresh(); } catch (e) {}
   }
   // 0.427.0: Google Calendar events (read-only) arrive after the page is up, then the Mine lists redraw.
   async function loadCal() {

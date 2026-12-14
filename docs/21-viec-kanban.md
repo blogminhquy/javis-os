@@ -242,8 +242,6 @@ Việc chạy xong vẫn nằm nguyên trong danh sách chuông để bạn mở
 
 Đánh đổi cần biết: lúc bạn đi vắng, một việc chạy xong sẽ **không** có gì nhắc. Muốn xem thì mở chuông, hoặc mở lại cuộc trò chuyện đã giao việc.
 
-Từ 0.721.0, mục **Nhiệm vụ** trên thanh bên có thêm một con số: số việc đang chờ bạn (chờ duyệt kết quả, thiếu thông tin, thiếu quyền, chưa đạt nghiệm thu). Xử lý xong việc nào thì số giảm đi, hết việc chờ thì con số biến mất. Việc đang xếp hàng, đang chạy hay việc Javis tự lo được thì không tính.
-
 ## Thấy việc nền đang chạy ngay trong khung chat
 
 Từ 0.25.2, ngay trên ô nhập của khung chat có một **dải việc nền**. Nó chỉ hiện khi thật sự có gì đó đang sống, và nói đúng một điều: ngay lúc này có cái gì đang chạy cho bạn không.

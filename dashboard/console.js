@@ -9150,12 +9150,10 @@
       // cho tới khi F5 - một kiểu hỏng nhìn như "lưu không ăn".
       i18nTick: 0,
       // Owner, 19/11/2026: a red dot on Chat, Partners and Team when something there is unread (rail-unread.js), in
-      // place of a bell notification for every answer.
+      // place of a bell notification for every answer. 2026-12-14 (owner): the dot is the only mark on the rail. The
+      // number that sat next to Tasks for one day is gone, and Tasks carries no mark at all.
       unread: {},
-      counts: {},   // { page id: number } shown next to the entry (rail-unread.js); only Tasks has one
-      countText(id) { const n = this.counts[id] || 0; return n > 99 ? "99+" : n ? String(n) : ""; },
-      countLabel(id) { void this.i18nTick; const n = this.counts[id]; return n && id === "tasks" ? t("nav.count.tasks", { n }) : ""; },
-      groupUnread(g) { return !!(g && g.items && g.items.some(it => this.unread[it.id] || this.counts[it.id])); },
+      groupUnread(g) { return !!(g && g.items && g.items.some(it => this.unread[it.id])); },
       get groups() { void this.i18nTick; return railGroups(); },
       get meta() { void this.i18nTick; return VIEW_META[this.active] || VIEW_META.home; },
       isOpen(label) {
