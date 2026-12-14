@@ -70,30 +70,30 @@ check("the dashboard works on a short session", cl.get("/auth/status").json().ge
 
 # 3. Idle and absolute limits
 r, tok = login(remember="0")
-c.SESSION_META[tok]["last"] = time.time() - c._SHORT_SESSION_IDLE - 60
+c.SESSION_META[c._session_key(tok)]["last"] = time.time() - c._SHORT_SESSION_IDLE - 60
 check("short session idle past the limit -> ended", not c.valid_session(tok))
-check("and it is gone from the store", tok not in c.SESSIONS)
+check("and it is gone from the store", c._session_key(tok) not in c.SESSIONS)
 
 r, tok = login(remember="0")
-c.SESSIONS[tok] = time.time() - c._SHORT_SESSION_MAX - 60
-c.SESSION_META[tok]["last"] = time.time()
+c.SESSIONS[c._session_key(tok)] = time.time() - c._SHORT_SESSION_MAX - 60
+c.SESSION_META[c._session_key(tok)]["last"] = time.time()
 check("short session past the day cap -> ended even while in use", not c.valid_session(tok))
 
 r, tok = login(remember="0")
-c.SESSION_META[tok]["last"] = time.time() - c._SHORT_SESSION_IDLE + 600
+c.SESSION_META[c._session_key(tok)]["last"] = time.time() - c._SHORT_SESSION_IDLE + 600
 check("short session used within the idle limit -> still valid", c.valid_session(tok))
 
 r, tok = login()
-c.SESSIONS[tok] = time.time() - 3 * 86400
-c.SESSION_META.setdefault(tok, {})["last"] = time.time() - 2 * 86400
+c.SESSIONS[c._session_key(tok)] = time.time() - 3 * 86400
+c.SESSION_META.setdefault(c._session_key(tok), {})["last"] = time.time() - 2 * 86400
 check("remembered session idle for days -> still valid", c.valid_session(tok))
 
 # 4. Never renewed
 r, tok = login(remember="0")
-c.SESSIONS[tok] = time.time() - c._SESSION_RENEW_AFTER - 60
+c.SESSIONS[c._session_key(tok)] = time.time() - c._SESSION_RENEW_AFTER - 60
 check("short session older than a day is not renewed", not c.renew_session(tok))
 check("CANARY: a remembered one of the same age is renewed", (lambda t: (c.SESSIONS.__setitem__(
-    t, time.time() - c._SESSION_RENEW_AFTER - 60), c.renew_session(t))[1])(c.new_session()))
+    c._session_key(t), time.time() - c._SESSION_RENEW_AFTER - 60), c.renew_session(t))[1])(c.new_session()))
 
 # 5. Password change keeps the choice
 r, tok = login(remember="0")
@@ -112,8 +112,8 @@ check("password change on a remembered session -> stays 30 days",
 # 6. Restart and older sessions
 r, tok = login(remember="0")
 meta = json.loads((c.STATE_DIR / ".sessions_meta.json").read_text(encoding="utf-8"))
-check("short flag written to disk", (meta.get(tok) or {}).get("remember") is False)
-check("short flag read back after a restart", c._load_session_meta().get(tok, {}).get("remember") is False)
+check("short flag written to disk", (meta.get(c._session_key(tok)) or {}).get("remember") is False)
+check("short flag read back after a restart", c._load_session_meta().get(c._session_key(tok), {}).get("remember") is False)
 old = c.new_session("1.2.3.4", "Mozilla/5.0")
 check("a session with no flag (made before this change) is remembered", c.session_remembered(old))
 
@@ -121,7 +121,7 @@ check("a session with no flag (made before this change) is remembered", c.sessio
 r, tok = login(remember="0")
 rows = {x["id"]: x for x in c.list_sessions(tok)}
 check("device list marks the short session", rows.get(c.session_id(tok), {}).get("remember") is False)
-c.SESSION_META[tok]["last"] = time.time() - c._SHORT_SESSION_IDLE - 60
+c.SESSION_META[c._session_key(tok)]["last"] = time.time() - c._SHORT_SESSION_IDLE - 60
 check("device list hides a short session past its limit",
       c.session_id(tok) not in {x["id"] for x in c.list_sessions()})
 

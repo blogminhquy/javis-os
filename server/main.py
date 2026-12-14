@@ -2611,7 +2611,7 @@ async def auth_sessions_revoke(request: Request, id: str = Form(""), others: str
         return loi
     tok = request.cookies.get("javis_session", "")
     if others:
-        n = max(0, len(cfgmod.SESSIONS) - (1 if tok in cfgmod.SESSIONS else 0))
+        n = cfgmod.other_session_count(tok)
         cfgmod.clear_sessions(keep=tok)
         _sec(request, "sessions_revoked", detail=f"all other devices ({n})")
         return {"ok": True, "ended": n}
@@ -21474,10 +21474,13 @@ async def push_key():
     return {"key": webpush.khoa_cong_khai(), "subs": len(tb), "devices": tb}
 
 
+_PUSH_SESSION_HASH_LEN = 24
+
+
 def _phien_bam(token: str) -> str:
     """A short hash of a login token: what a push subscription keeps, never the token itself (0.187.0)."""
     import hashlib
-    return hashlib.sha256(str(token).encode()).hexdigest()[:24] if token else ""
+    return hashlib.sha256(str(token).encode()).hexdigest()[:_PUSH_SESSION_HASH_LEN] if token else ""
 
 
 def _phien_con_hieu_luc():
@@ -21485,7 +21488,9 @@ def _phien_con_hieu_luc():
     try:
         if not cfgmod.gate_active():
             return None
-        return {_phien_bam(t) for t in list(cfgmod.SESSIONS) if cfgmod.valid_session(t)}
+        # The session store keeps the SHA-256 of each token (config.live_session_keys), which `_phien_bam` is a
+        # prefix of, so the two match without the token ever being held here.
+        return {k[:_PUSH_SESSION_HASH_LEN] for k in cfgmod.live_session_keys()}
     except Exception:
         return None
 
