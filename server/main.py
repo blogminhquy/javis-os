@@ -17348,12 +17348,11 @@ async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="
         muted = False
         if sid:
             try:
-                sess = get_store().get_session(sid) or {}
-                kenh = str(sess.get("channel") or "")
+                kenh = str((get_store().get_session(sid) or {}).get("channel") or "")
                 if not brain:
-                    brain = str(sess.get("brain") or "")
+                    brain = str((get_store().get_session(sid) or {}).get("brain") or "")
                 # 0.205.0: a muted partner's report still lands in its chat and the bell, just quietly.
-                if kenh.startswith("agent:") and _partner_muted(sess):
+                if kenh.startswith("agent:") and _partner_muted(get_store().get_session(sid) or {}):
                     quiet = True
                     muted = True
             except Exception as e:
