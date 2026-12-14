@@ -4772,6 +4772,8 @@ def _chat_next_route(mcfg, failed: str, failed_key: str = "", tried=(), failed_a
     `reason="signin"` (2026-11-12): the card lost its sign-in instead (`_note_signin_lost` already marked it); the
     route is chosen the same way and only the status line says why. `reason="overload"` (2026-12-14): the provider
     stayed busy through the engine's own retries; the next CARD is tried, never another account of the same one.
+    `reason="unsupported"` (issue #2314): a customer bot's model runs on a CLI that cannot answer customers
+    (`BOT_UNSAFE_CLI`); the next card, as for overload.
 
     The failing account is already resting (`_note_pin_limit`, `_note_api_limit`), so `_route_ready` and the
     account pickers skip it. Same card first while it still has an account that can run, then the usage order,
@@ -4795,8 +4797,8 @@ def _chat_next_route(mcfg, failed: str, failed_key: str = "", tried=(), failed_a
         print(f"[routing] claude token takeover: {type(e).__name__}: {e}", file=sys.stderr)
     same = None
     try:
-        if reason == "overload":
-            pass      # every account of a card reaches the same busy servers: go straight to the next card
+        if reason in ("overload", "unsupported"):
+            pass      # every account of a card reaches the same busy servers (or the same refusal): next card
         elif plan_accounts.in_use(failed) and plan_accounts.has_extra(mcfg, failed) and _route_ready(mcfg, failed):
             acc = plan_accounts.pick(mcfg, failed)
             ran = failed_account or _PLAN_ACCOUNT_LAST.get(failed, plan_accounts.MAIN)
@@ -4856,6 +4858,9 @@ def _chat_next_route(mcfg, failed: str, failed_key: str = "", tried=(), failed_a
         elif reason == "overload":
             vi = f"Đang dùng {_route_name(cand)} vì {_route_name(failed)} đang quá tải."
             en = f"Using {_route_name(cand)} because {_route_name(failed)} is overloaded."
+        elif reason == "unsupported":
+            vi = f"Đang dùng {_route_name(cand)} vì {_route_name(failed)} chưa dùng được cho bot trả lời khách."
+            en = f"Using {_route_name(cand)} because {_route_name(failed)} cannot answer customers yet."
         else:
             vi = f"Đang dùng {_route_name(cand)} vì {_route_name(failed)} hết lượt."
             en = f"Using {_route_name(cand)} because {_route_name(failed)} is out of quota."
@@ -30369,8 +30374,14 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
         _tried = []
         while isinstance(out, str) and not _hop_acted[0] and len(_tried) < REROUTE_MAX_HOPS:
             _acc = _tg_turn_account(sess, prov)
-            if (not bot or chatbot_store.quota_fallback_on(bot)) and _tg_quota_out(out, prov, kind, api_key, mcfg,
-                                                                                  account=_acc):
+            if bot and prov in BOT_UNSAFE_CLI and out == _bot_unsafe_cli_notice(prov):
+                # Issue #2314: this CLI cannot answer customers and nothing ran. Checked first, so the refusal is never
+                # read as a quota or sign-in error that would rest the owner's account.
+                if not chatbot_store.quota_fallback_on(bot):
+                    break
+                _why = "unsupported"
+            elif (not bot or chatbot_store.quota_fallback_on(bot)) and _tg_quota_out(out, prov, kind, api_key, mcfg,
+                                                                                    account=_acc):
                 _why = "quota"
             elif _tg_signin_out(out, _tg_signin_card(prov, kind, api_key), account=_acc):
                 _why = "signin"
@@ -30849,6 +30860,28 @@ def _bot_turn_messages(lich_su, text, images):
     return lich_su[:-1] + [{"role": "user", "content": _bot_lich_su_chu(text, images)}]
 
 
+# Issue #2314: a customer bot never runs on Antigravity CLI. `agy` always loads the MCP servers of the shared HOME
+# config (`antigravity_cli._duong_mcp_home`), where the `javis` entry is whatever the last Antigravity engine wrote:
+# often the owner's brain at the owner's access level, with no bot mark. It also keeps its own file and terminal
+# tools; no flag drops either for one turn. So a stranger would drive a model that can reach the owner's hub, and
+# in practice the turn calls those tools, fails, and ends empty. Grok Build writes its hub into the working folder's
+# config and denies tools by flag, so it stays. The bot answers on the next route when its owner allowed that
+# (`quota_fallback`); otherwise the owner reads this line on the bot card.
+BOT_UNSAFE_CLI = ("antigravity-cli",)
+
+
+def _bot_unsafe_cli_notice(prov: str) -> str:
+    return "⚠ " + localefmt.chu(
+        f"{_route_name(prov)} chưa dùng được cho bot trả lời khách: CLI này luôn nạp cấu hình MCP dùng chung của "
+        "máy (có hub của chủ) và công cụ đọc file, chạy lệnh riêng của nó, không tắt riêng cho một lượt được. "
+        "Đổi model của bot sang Claude Code, ChatGPT, Grok Build hay một model API, hoặc cho bot trả lời bằng model kế "
+        "tiếp trong ô cài đặt của bot.",
+        f"{_route_name(prov)} cannot answer customers yet: this CLI always loads the machine's shared MCP config "
+        "(with the owner's hub) and keeps its own file and terminal tools, with no way to switch them off for one "
+        "turn. Switch the bot's model to Claude Code, ChatGPT, Grok Build or an API model, or let the bot answer on "
+        "the next model in its settings.")
+
+
 async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reasoning,
                        progress, runtime_trace, brain=None, chat_id="", images=None, clock=""):
     """Một lượt của Bot chuyên trách. MỘT đường duy nhất cho CẢ TÁM bộ não.
@@ -30880,6 +30913,8 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
     `_bot_tra_loi_co_tool`. Hai đường tách hẳn nhau CÓ CHỦ Ý: đường này phải soi được bằng mắt
     là không có tool nào, và một test canh đúng thân hàm này (test_chatbot_cach_ly.py mục B2).
     """
+    if prov in BOT_UNSAFE_CLI:
+        return _bot_unsafe_cli_notice(prov)
     lich_su = _bot_history(sess)
     lich_su.append({"role": "user", "content": _bot_lich_su_chu(text, images)})
     _trim_bot_history(lich_su)
@@ -31063,6 +31098,8 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
     rò tài liệu: hỏi một câu vu vơ đúng lúc có file khác vừa sinh ra là nhận được nó. Bot muốn
     đưa file cho khách thì nói đường dẫn trong câu trả lời.
     """
+    if prov in BOT_UNSAFE_CLI:
+        return _bot_unsafe_cli_notice(prov)
     lich_su = _bot_history(sess)
     lich_su.append({"role": "user", "content": _bot_lich_su_chu(text, images)})
     _trim_bot_history(lich_su)
