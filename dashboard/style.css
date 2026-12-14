@@ -5697,6 +5697,9 @@ select option, select optgroup { background-color: var(--bg2); color: var(--text
 /* Facebook Messenger card on the Apps page (0.311.0) */
 .msc .msc-list { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 12px; max-width: 760px; }
 .msc .msc-new { max-width: 760px; margin-bottom: 12px; }
+/* Search in the connected Pages dialog: fixed above the scrolling list; 16px so a phone does not zoom in. */
+.msc-q { flex: none; font-size: 16px; min-width: 0; box-sizing: border-box; }
+.msc-acc[hidden], .msc-none[hidden] { display: none; }
 .msc-form-head { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 8px; }
 .msc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .msc-field label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text2); margin-bottom: 4px; }

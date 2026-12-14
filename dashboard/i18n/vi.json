@@ -7470,6 +7470,8 @@
   "msc.pages_n": "{n} Fanpage",
   "msc.view": "Xem chi tiết",
   "msc.pages_head": "Fanpage đã kết nối ({n})",
+  "msc.search_ph": "Tìm Fanpage theo tên, Page ID, Instagram hoặc bot",
+  "msc.search_none": "Không có Fanpage nào khớp.",
   "msc.ig_none": "Instagram: chưa nối",
   "msc.ig_none_how": "Gắn tài khoản Instagram chuyên nghiệp vào Trang, rồi bấm Đổi token và đăng nhập Facebook lại.",
   "msc.ig_on": "Nhận tin nhắn và bình luận Instagram",

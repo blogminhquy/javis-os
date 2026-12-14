@@ -466,8 +466,15 @@
     var accounts = (setup && setup.accounts) || [];
     var threads = (thSetup && thSetup.accounts) || [];
     if (!M || (!accounts.length && !threads.length)) return;
-    var m = M.open(M.head(esc(tw("msc.pages_head", { n: accounts.length + threads.length })))
-      + '<div class="conn-form msc-list">' + accounts.map(accountHtml).join("") + threads.map(thAccHtml).join("") + "</div>", 680);
+    var total = accounts.length + threads.length;
+    // Search box (owner, 2026-12-14): a shop with dozens of Pages could only scroll. It sits between the title and the
+    // list, outside the scrolling part, so it stays in view; a few Pages fit on screen and need none.
+    var m = M.open(M.head(esc(tw("msc.pages_head", { n: total })))
+      + (total > 4 ? '<input type="search" class="mp-filter msc-q" autocomplete="off" spellcheck="false" placeholder="'
+        + esc(tw("msc.search_ph")) + '" aria-label="' + esc(tw("msc.search_ph")) + '">' : "")
+      + '<div class="conn-form msc-list">' + accounts.map(accountHtml).join("") + threads.map(thAccHtml).join("")
+      + '<div class="lv-meta msc-none" hidden>' + esc(tw("msc.search_none")) + "</div></div>", 680);
+    wireSearch(m, accounts.concat(threads));
     m.querySelectorAll(".msc-acc").forEach(function (card) {
       card.querySelectorAll("[data-act]").forEach(function (btn) {
         btn.onclick = function () { act(card, card.dataset.id, btn.dataset.act); };
@@ -501,6 +508,41 @@
         if (r.ok) load();
       };
     });
+  }
+
+  // Lowercase without Vietnamese marks, so "do choi" finds "Đồ Chơi".
+  function fold(v) {
+    v = String(v == null ? "" : v);
+    if (v.normalize) v = v.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return v.replace(/[\u0110\u0111]/g, "d").toLowerCase();
+  }
+
+  // What a card is found by: its name, Page / app / Threads ids, Instagram username and the bots on it. Not the whole card
+  // text, or every card would match words of the comment-mode picker like "Hộp thư".
+  function searchText(a) {
+    var ig = a.instagram || {};
+    return fold([a.page_name, a.label, a.page_id, a.app_id, a.username, a.user_id, ig.username, ig.name,
+      (a.bots || []).map(function (b) { return b.name; }).join(" ")].join(" "));
+  }
+
+  function wireSearch(m, list) {
+    var q = m.querySelector(".msc-q");
+    if (!q) return;
+    var byId = {};
+    list.forEach(function (a) { byId[a.id] = searchText(a); });
+    var none = m.querySelector(".msc-none");
+    q.oninput = function () {
+      var words = fold(q.value).split(/\s+/).filter(Boolean), shown = 0;
+      m.querySelectorAll(".msc-acc").forEach(function (card) {
+        var text = byId[card.dataset.id] || "";
+        var hit = words.every(function (w) { return text.indexOf(w) >= 0; });
+        card.hidden = !hit;
+        if (hit) shown++;
+      });
+      if (none) none.hidden = shown > 0;
+    };
+    // Typing straight away on a computer; a phone keyboard would cover half the list, so it waits for a tap there.
+    if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: fine)").matches) q.focus();
   }
 
   function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
@@ -700,7 +742,8 @@
 
   var api_ = { mount: mount, openForm: openForm, catCard: catCard, groupHtml: groupHtml, checklistHtml: checklistHtml,
     summaryHtml: summaryHtml, accountHtml: accountHtml, formHtml: formHtml, addToConnCount: addToConnCount,
-    openPages: openPages, pickHtml: pickHtml, appsHtml: appsHtml, thFormHtml: thFormHtml, thAccHtml: thAccHtml, openThreadsForm: openThreadsForm, resultsHtml: resultsHtml, commentSelect: commentSelect, guideUrl: guideUrl, igRowHtml: igRowHtml };
+    openPages: openPages, pickHtml: pickHtml, appsHtml: appsHtml, thFormHtml: thFormHtml, thAccHtml: thAccHtml, openThreadsForm: openThreadsForm, resultsHtml: resultsHtml, commentSelect: commentSelect, guideUrl: guideUrl, igRowHtml: igRowHtml,
+    fold: fold, searchText: searchText, wireSearch: wireSearch };
   if (typeof window !== "undefined") window.JavisMessenger = api_;
   if (typeof module !== "undefined" && module.exports) module.exports = api_;
 })();

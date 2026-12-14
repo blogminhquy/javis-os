@@ -227,5 +227,35 @@ check("a Threads account row: @username, reply mode, Check, Log in again, Discon
   ["th_check", "th_renew", "remove"].forEach((a) => assert.ok(h.includes('data-act="' + a + '"'), a));
 });
 
+// Search in the connected Pages dialog (owner, 2026-12-14): a shop with dozens of Pages could only scroll.
+check("fold drops Vietnamese marks and case, d-stroke included", () => {
+  assert.strictEqual(M.fold("Đồ Chơi Teambuilding"), "do choi teambuilding");
+});
+check("a Page is found by name, Page ID, Instagram and bot, not by the comment picker", () => {
+  const t = M.searchText({ id: "a", page_name: "Khung Rạp T&T", page_id: "1214665835053475", app_id: "17129",
+    instagram: { username: "khungrap_tt" }, bots: [{ name: "Chat Bot" }], comments: "inbox" });
+  ["khung rap", "1214665835053475", "khungrap_tt", "chat bot"].forEach((w) => assert.ok(t.includes(w), w));
+  assert.ok(!t.includes("hop thu"));
+});
+check("a Threads account is found by its username", () => {
+  assert.ok(M.searchText({ id: "t1", username: "shop_tt" }).includes("shop_tt"));
+});
+check("typing filters the cards, every word must match, and says when none does", () => {
+  const cards = ["a", "b", "c"].map((id) => ({ dataset: { id: id }, hidden: false }));
+  const none = { hidden: true };
+  const q = { value: "", focus() {} };
+  const m = { querySelector: (s) => (s === ".msc-q" ? q : s === ".msc-none" ? none : null), querySelectorAll: () => cards };
+  M.wireSearch(m, [{ id: "a", page_name: "Khung Rạp Tây Nguyên" }, { id: "b", page_name: "Khung Sự Kiện" }, { id: "c", page_name: "Lều Bạt" }]);
+  q.value = "khung"; q.oninput();
+  assert.deepStrictEqual(cards.map((c) => c.hidden), [false, false, true]);
+  q.value = "khung tay"; q.oninput();
+  assert.deepStrictEqual(cards.map((c) => c.hidden), [false, true, true]);
+  assert.strictEqual(none.hidden, true);
+  q.value = "khong co"; q.oninput();
+  assert.ok(cards.every((c) => c.hidden) && none.hidden === false);
+  q.value = ""; q.oninput();
+  assert.ok(cards.every((c) => !c.hidden) && none.hidden === true);
+});
+
 if (fails) { console.log("\n" + fails + " FAILED"); process.exit(1); }
 console.log("\nall ok");
