@@ -53,6 +53,7 @@
     // mục, không phải chỗ mở một file. Ký hiệu </> ai nhìn cũng hiểu ngay là lập trình.
     coding: "code-xml",
     models: "cpu",
+    resources: "gauge",
     channels: "send",
     // 2026-12-14 (owner): the page is named Apps, so it wears the app grid, not the plug.
     mcp: "layout-grid",
@@ -113,7 +114,7 @@
   // tiếng Việt khi thiếu key, nên một bản dịch làm dở không bao giờ để lại key trần trên rail.
   const RAIL_ITEMS = [
     "home", "chat", "settings", "workspace", "teams", "skills", "chatbots", "conversations", "files",
-    "terminal", "coding", "browser", "tasks", "webhooks", "learn", "models", "channels", "mcp", "plugins",
+    "terminal", "coding", "browser", "tasks", "webhooks", "learn", "models", "resources", "channels", "mcp", "plugins",
     "packs", "logs", "account", "usage", "logins", "pet", "share",
   ].map(id => ({ id, icon: ICON[id], get label() { return t(`page.${id}.label`); } }));
 
@@ -137,7 +138,7 @@
     // page (old links, voice commands) but is hidden from the rail, see RAIL_AN.
     { id: "nang_luc", get label() { return t("nav.group.nang_luc"); },    icon: GICON.nang_luc,    ids: ["skills", "plugins", "terminal", "browser"] },
     { id: "ket_noi", get label() { return t("nav.group.ket_noi"); },     icon: GICON.ket_noi,     ids: ["mcp", "packs", "channels", "logins", "webhooks"] },
-    { id: "he_thong", get label() { return t("nav.group.he_thong"); },    icon: GICON.he_thong,    ids: ["models", "settings", "account"], foot: true },
+    { id: "he_thong", get label() { return t("nav.group.he_thong"); },    icon: GICON.he_thong,    ids: ["models", "resources", "settings", "account"], foot: true },
   ];
   // 2026-12-14 (owner): one group open at a time. Opening a group folds the others, so the menu never grows longer than
   // the window. The saved value is the id of the open group ("" when the owner folded them all); the key is new because
@@ -213,7 +214,7 @@
   //
   // `page.<id>.title` cho phép tiêu đề trang KHÁC nhãn trên rail khi cần (rail chật nên
   // "Việc", trang rộng nên "Việc (Kanban)"); thiếu key đó thì tự rơi về `page.<id>.label`.
-  const VIEW_META = Object.fromEntries(["home", "chat", "settings", "workspace", "teams", "skills", "files", "terminal", "coding", "browser", "tasks", "webhooks", "chatbots", "conversations", "learn", "models", "channels", "mcp", "plugins", "packs", "logs", "account", "usage", "pet", "share", "logins"].map(id => [id, {
+  const VIEW_META = Object.fromEntries(["home", "chat", "settings", "workspace", "teams", "skills", "files", "terminal", "coding", "browser", "tasks", "webhooks", "chatbots", "conversations", "learn", "models", "resources", "channels", "mcp", "plugins", "packs", "logs", "account", "usage", "pet", "share", "logins"].map(id => [id, {
     icon: VIEW_ICON[id],
     get label() {
       const rieng = t(`page.${id}.title`);
@@ -661,6 +662,7 @@
     // 2026-12-14: the Models page is drawn by console-models.js, which joined the group its two helper files (the
     // provider presets and the CLI updates) were already in; the Apps page (mcp, above) by console-apps.js.
     models: ["models"],
+    resources: ["resources"],
   };
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
   // time the click lands it is usually there. Costs nothing on a group that is already loaded.
@@ -677,7 +679,7 @@
   // 2026-11-08: pages drawn from the copy of the last visit (fetch-gop.js) are drawn again once the server's answer
   // differs, unless the owner has already clicked or typed on the page (a redraw would undo that). Only pages that are
   // plain lists and cards; chat pages, the file editor and the live Tasks board keep their own refresh.
-  const REDRAW_PAGES = new Set(["learn", "skills", "plugins", "mcp", "packs", "channels", "logins", "models", "settings",
+  const REDRAW_PAGES = new Set(["learn", "skills", "plugins", "mcp", "packs", "channels", "logins", "models", "resources", "settings",
     "usage", "share", "account", "webhooks"]);
   let _pageTouched = false, _redrawTimer = 0;
   ["click", "keydown", "input", "change"].forEach((ev) => document.addEventListener(ev, (e) => {
@@ -779,6 +781,14 @@
       _tabHoiThoaiCho = "";
     }
     if (id === "chat")     return renderChat(el);
+    if (id === "resources") {
+      if (!window.JavisResources) {
+        el.innerHTML = placeholder(id, window.t("res.error"));
+        return;
+      }
+      _pageLeave = window.JavisResources.mount(el);
+      return;
+    }
     if (id === "workspace") return renderWorkspace(el);
     if (STUDIO_PAGES.includes(id)) return renderStudioPage(el, id);
     // 2026-12-13: these four pages are drawn by console-settings.js (lazy group "settings", awaited above).

@@ -1,0 +1,252 @@
+"""Owner dashboard measurements. Never accept a filesystem path or a PID from a client."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+import platform
+import re
+import sqlite3
+import stat
+import threading
+import time
+from contextlib import closing
+from pathlib import Path
+from typing import Literal
+
+import psutil
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+
+import config
+import localefmt
+
+
+def owner(request: Request, response: Response):
+    if not config.valid_session(request.cookies.get("javis_session", "")):
+        raise HTTPException(403)
+    if request.method == "POST" and request.headers.get("x-javis-resources") != "1":
+        raise HTTPException(403)
+    response.headers["Cache-Control"] = "no-store"
+
+
+router = APIRouter(prefix="/resources", dependencies=[Depends(owner)])
+log = logging.getLogger(__name__)
+DAY = 86400
+CACHE = {"graph": r"[0-9a-f]{20}\.json", "static-min": r"[0-9a-f]{32}\.(js|css)"}
+clean_lock = threading.Lock()
+
+
+class Limits(BaseModel):
+    cpu: int = Field(default=85, ge=1, le=100)
+    ram: int = Field(default=85, ge=1, le=100)
+    disk: int = Field(default=10, ge=1, le=100)
+    notify: bool = False
+
+
+class Cleanup(BaseModel):
+    groups: list[Literal["graph", "static-min"]] = Field(min_length=1, max_length=2)
+    revision: str
+
+
+def candidates():
+    root = config.STATE_DIR / "cache"
+    if root.is_symlink() or getattr(root, "is_junction", lambda: False)():
+        return
+    cutoff = time.time() - 7 * DAY
+    for group, pattern in CACHE.items():
+        folder = root / group
+        if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
+            continue
+        try:
+            for path in folder.iterdir():
+                if not re.fullmatch(pattern, path.name):
+                    continue
+                try:
+                    info = path.lstat()
+                except OSError:
+                    continue
+                if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_mtime < cutoff:
+                    yield group, path, info
+        except FileNotFoundError:
+            continue
+
+
+def inventory(files):
+    sizes = dict.fromkeys(CACHE, 0)
+    digest = hashlib.sha256()
+    for group, path, info in sorted(files):
+        sizes[group] += info.st_size
+        digest.update(f"{group}/{path.name}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns};".encode())
+    return {"sizes": sizes, "revision": digest.hexdigest()}
+
+
+@router.get("/cache")
+def preview():
+    return inventory(candidates())
+
+
+@router.post("/cleanup")
+def cleanup(data: Cleanup):
+    with clean_lock:
+        files = list(candidates())
+        if inventory(files)["revision"] != data.revision:
+            raise HTTPException(409)
+        removed = failed = 0
+        for group, path, old in files:
+            if group not in data.groups:
+                continue
+            try:
+                if path.lstat() != old or not path.resolve().is_relative_to(config.STATE_DIR.resolve() / "cache" / group):
+                    failed += 1
+                    continue
+                path.unlink()
+                removed += old.st_size
+            except OSError:
+                failed += 1
+        return {"removed": removed, "failed": failed}
+
+
+def db():
+    conn = sqlite3.connect(config.STATE_DIR / "machine-resources.sqlite3", timeout=2)
+    conn.execute("CREATE TABLE IF NOT EXISTS samples (minute INTEGER PRIMARY KEY, cpu REAL, ram REAL, free REAL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, value TEXT)")
+    return conn
+
+
+def limits(conn):
+    row = conn.execute("SELECT value FROM preferences WHERE id=1").fetchone()
+    return Limits.model_validate_json(row[0]) if row else Limits()
+
+
+@router.post("/limits")
+def save_limits(data: Limits):
+    with closing(db()) as conn, conn:
+        conn.execute("INSERT OR REPLACE INTO preferences VALUES(1, ?)", (data.model_dump_json(),))
+    return data
+
+
+def counters():
+    # CPU times across all cores. Exclude guest time, already included in user/nice.
+    c = psutil.cpu_times()._asdict()
+    total = sum(v for k, v in c.items() if k not in ("guest", "guest_nice"))
+    net = psutil.net_io_counters()
+    return time.monotonic(), total, c["idle"] + c.get("iowait", 0), net
+
+
+def delta(a, b):
+    elapsed = max(.001, b[0] - a[0])
+    cpu = 100 * (1 - (b[2] - a[2]) / max(.001, b[1] - a[1]))
+    def rate(key):
+        if a[3] and b[3]:
+            return max(0, round((getattr(b[3], key) - getattr(a[3], key)) / elapsed))
+    return round(max(0, min(cpu, 100)), 1), rate("bytes_recv"), rate("bytes_sent")
+
+
+def processes():
+    rows = {}
+    for p in psutil.process_iter():
+        try:
+            with p.oneshot():
+                times = p.cpu_times()
+                rows[p.pid, p.create_time()] = (p.name(), p.memory_info().rss, times.user + times.system)
+        except (psutil.Error, OSError):
+            continue
+    return rows
+
+
+def measure():
+    first = processes()
+    a = counters()
+    time.sleep(.25)
+    second = processes()
+    b = counters()
+    cpu, down, up = delta(a, b)
+    cores = psutil.cpu_count() or 1
+    rows = []
+    for key, (name, rss, seconds) in second.items():
+        if key in first and key[0] and name != "System Idle Process":
+            load = (seconds - first[key][2]) * 100 / (cores * (b[0] - a[0]))
+            rows.append(dict(pid=key[0], name=name, ram=rss, cpu=round(min(100, max(0, load)), 1)))
+    ram = psutil.virtual_memory()
+    disk = psutil.disk_usage(str(config.STATE_DIR))
+    container = Path("/.dockerenv").exists() or Path("/run/.containerenv").exists() or bool(os.getenv("KUBERNETES_SERVICE_HOST"))
+    return dict(cpu=cpu, cores=cores, down=down, up=up, ram=ram.percent, available=ram.available,
+                memory=ram.total, disk=disk.total, free=disk.free, used=disk.used, processes=rows,
+                system=platform.system(), container=container, uptime=int(time.time()-psutil.boot_time()))
+
+
+_lock = threading.Lock()
+_latest = None
+_sampled = 0
+
+
+@router.get("/live")
+def live():
+    global _latest, _sampled
+    with _lock:
+        if _latest is None or time.monotonic() - _sampled >= 4:
+            _latest = measure()
+            _sampled = time.monotonic()
+        return _latest
+
+
+def alerts(conn, minute, cfg):
+    # Require consecutive samples. A short CPU spike is normal.
+    rows = conn.execute("SELECT cpu, ram, free, minute FROM samples WHERE minute BETWEEN ? AND ? ORDER BY minute DESC",
+                        (minute - 4, minute)).fetchall()
+    result = []
+    if len(rows) == 5 and all(r[0] >= cfg.cpu for r in rows):
+        result.append("cpu")
+    if len(rows) >= 2 and rows[0][3] - rows[1][3] == 1 and all(r[1] >= cfg.ram for r in rows[:2]):
+        result.append("ram")
+    if rows and rows[0][2] < cfg.disk:
+        result.append("disk")
+    return result
+
+
+@router.get("/history")
+def history(hours: Literal["1", "24", "168", "720"] = "1"):
+    minute = int(time.time() // 60)
+    step = max(1, int(hours) // 2)
+    with closing(db()) as conn:
+        cfg = limits(conn)
+        points = conn.execute("SELECT MAX(minute), AVG(cpu), AVG(ram) FROM samples "
+                              "WHERE minute BETWEEN ? AND ? GROUP BY minute / ? ORDER BY MAX(minute)",
+                              (minute - int(hours) * 60, minute, step)).fetchall()
+        return dict(points=points, limits=cfg, alerts=alerts(conn, minute, cfg), step=step)
+
+
+def record(cpu):
+    minute = int(time.time() // 60)
+    disk = psutil.disk_usage(str(config.STATE_DIR))
+    with closing(db()) as conn, conn:
+        conn.execute("INSERT OR REPLACE INTO samples VALUES(?,?,?,?)",
+                     (minute, cpu, psutil.virtual_memory().percent, disk.free * 100 / disk.total))
+        conn.execute("DELETE FROM samples WHERE minute < ?", (minute - 30 * 1440,))
+        cfg = limits(conn)
+        return alerts(conn, minute, cfg) if cfg.notify else []
+
+
+async def monitor(notify):
+    previous = None
+    sent = {}
+    while True:
+        try:
+            now = await asyncio.to_thread(counters)
+            if previous:
+                active = await asyncio.to_thread(record, delta(previous, now)[0])
+                for key in active:
+                    if time.monotonic() - sent.get(key, -DAY) < 3600:
+                        continue
+                    name = {"cpu": "CPU", "ram": "RAM", "disk": localefmt.chu("Ổ lưu trữ", "Disk")}[key]
+                    text = localefmt.chu("Cảnh báo {name}. Xem Hệ thống → Tài nguyên máy.",
+                                         "{name} alert. See System → Resources.", name=name)
+                    await notify("", text, kind="system", source="resources", group="incident",
+                                 level="important", dedup=f"resources:{key}:{int(time.time() // 3600)}")
+                    sent[key] = time.monotonic()
+            previous = now
+        except Exception:
+            log.warning("Resource monitoring unavailable", exc_info=True)
+        await asyncio.sleep(60)

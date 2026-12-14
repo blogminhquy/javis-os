@@ -34,6 +34,7 @@
 # sách riêng nên vẫn CHẠY, chỉ kêu DeprecationWarning. Chuyển sang lifespan là việc riêng:
 # nó gộp 7 hàm vào một chỗ và thứ tự chạy giữa chúng là phần dễ làm sai nhất.
 fastapi==0.141.1
+psutil==7.2.2
 uvicorn[standard]==0.51.0
 httpx==0.27.2
 # claude-agent-sdk: a floor and a ceiling instead of an exact pin (2026-11-10).

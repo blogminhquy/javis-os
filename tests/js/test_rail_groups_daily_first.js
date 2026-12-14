@@ -31,7 +31,7 @@ check("Work holds the daily pages", byId.viec.ids.join() === "tasks,workspace,te
 check("Brain holds the neural network, files, learning and share links", byId.bo_nao.ids.join() === "home,files,learn,share");
 check("Connections holds Webhooks", byId.ket_noi.ids.includes("webhooks") && !byId.viec.ids.includes("webhooks"));
 check("System is the only group at the foot", groups.filter(g => g.foot).map(g => g.id).join() === "he_thong");
-check("System keeps models, settings and account", byId.he_thong.ids.join() === "models,settings,account");
+check("System includes machine resources after models", byId.he_thong.ids.join() === "models,resources,settings,account");
 const all = groups.flatMap(g => g.ids);
 check("no page sits in two groups", new Set(all).size === all.length);
 check("the group is called Work in both languages", VI["nav.group.viec"] === "Làm việc" && EN["nav.group.viec"] === "Work");

@@ -39469,6 +39469,23 @@ async def plan_limits_get(goi: int = 0):
 # shown live on the dashboard, for signing in to sites and saving the session into the Cookies vault.
 # routes/browser.py, browser_panel.py, cdp_client.py, browser_downloads.py. Kept
 # right before /batch, which stays the last route.
+import routes.resources as resource_routes  # noqa: E402
+app.include_router(resource_routes.router)
+
+
+@app.on_event("startup")
+async def start_resource_monitor():
+    app.state.resource_monitor = asyncio.create_task(resource_routes.monitor(_notify_owner))
+
+
+@app.on_event("shutdown")
+async def stop_resource_monitor():
+    task = getattr(app.state, "resource_monitor", None)
+    if task:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 import routes.browser as browser_routes  # noqa: E402
 browser_routes.register(app, browser_routes.BrowserDeps(
     has_session=lambda r: cfgmod.valid_session(r.cookies.get("javis_session", "")),
