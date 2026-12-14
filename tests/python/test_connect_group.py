@@ -44,6 +44,23 @@ def test_moi_thanh_vien_nhom_co_group_line():
         assert "—" not in line, f"{cid}: group_line chứa em dash"
 
 
+def test_cloudflare_is_one_block_with_a_main_way_in():
+    """2026-12-14: two equal rows read as two services. The popup is one block: web sign-in is the main button, and the
+    API key is one line under it that says when it is needed (the Wrangler deploy pack)."""
+    import re
+    pc = _public()
+    js = (ROOT / "dashboard" / "console-apps.js").read_text(encoding="utf-8")
+    m = re.search(r'\bcloudflare:\s*\{.{0,300}?\bprimary:\s*"([^"]+)"', js, re.S)
+    assert m, "GROUP_META.cloudflare names no main way in"
+    main = pc[m.group(1)]
+    assert main.get("group") == "cloudflare" and main.get("auth_type") == "oauth"
+    assert "Wrangler" in pc["cloudflare"]["group_line"]
+    assert 'class="gp-one"' in js and 'class="gp-alt"' in js
+    css = (ROOT / "dashboard" / "console.css").read_text(encoding="utf-8")
+    assert ".gp-one {" in css and ".gp-alt {" in css
+    assert ".gp-name .prov-kind { white-space: nowrap; }" in css   # the "linked" badge once broke over two lines
+
+
 def test_cac_connector_bat_buoc_co_steps():
     # Trước 0.55.36 danh sách này còn meta-ads-graph và facebook-pages. Hai khuôn đó đã dọn sang
     # repo kho, nên phép kiểm "có steps" đi theo chúng sang `tools/kiem-tra.py` bên ấy - nó chạy

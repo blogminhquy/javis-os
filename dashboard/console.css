@@ -1512,6 +1512,18 @@ label.acc-ck { cursor: pointer; }
 .gp-ico .ico-img { width: 24px; height: 24px; object-fit: contain; }
 .gp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .gp-name { font-weight: 600; }
+.gp-name .prov-kind { white-space: nowrap; }   /* a badge never breaks in the middle ("linked" / "1" on two lines) */
+/* A group that is ONE service (Cloudflare): one block, the main way in with the main button, other ways as lines below. */
+.gp-one { display: flex; flex-direction: column; gap: 10px; padding: 4px 20px 14px; }
+.gp-one-head { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+.gp-one-head .gp-name { display: flex; flex-wrap: wrap; align-items: center; row-gap: 4px; }
+.gp-one-line { font-size: 16px; line-height: 1.5; color: var(--text2); }
+.gp-one-go { margin-left: 0; width: 100%; min-height: 44px; }
+.gp-alt { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding-top: 12px; margin-top: 2px;
+  border-top: 1px solid var(--glass-brd); }
+.gp-alt-line { flex: 1 1 220px; min-width: 0; font-size: 16px; line-height: 1.5; color: var(--text2); }
+.gp-alt .mp-btn { margin-left: 0; flex: none; min-height: 44px; }
+.gp-alt-line .prov-kind { white-space: nowrap; }
 .json-drop { border: 1.5px dashed var(--border); border-radius: 10px; padding: 12px 14px;
   font-size: 13px; opacity: .85; cursor: pointer; margin: 2px 0 6px; transition: border-color .15s, background .15s; }
 .json-drop:hover, .json-drop.over { border-color: var(--accent); background: var(--info-wash); opacity: 1; }

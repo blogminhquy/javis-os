@@ -170,8 +170,24 @@
   const GROUP_META = {
     // Built in since 2026-11-05 (owner: a default connection next to GitHub): two ways in, token or web sign-in.
     // No category here: the card takes its members' category from the catalog, so the filter chip matches it.
-    cloudflare: { name: "Cloudflare", icon: iconInner({ icon: "/static/logos/cloudflare.jpg" }), desc_key: "cs.cn_g_cloudflare" },
+    // `primary` (2026-12-14): the group is ONE service with a main way in. Its popup is one block with one main
+    // button; every other member is a short secondary line under it. Two equal rows read as two services.
+    cloudflare: { name: "Cloudflare", icon: iconInner({ icon: "/static/logos/cloudflare.jpg" }), desc_key: "cs.cn_g_cloudflare",
+                  primary: "cloudflare-oauth" },
   };
+  // The main way in of a group, when it has one and that member is on this machine's catalog.
+  function groupPrimary(g, items) {
+    const id = (GROUP_META[g] || {}).primary;
+    return id ? (items.find(c => c.id === id) || null) : null;
+  }
+  // Button text of one way in: "Sign in with X" for a web sign-in, else the way itself (paste a key, scan a QR).
+  function wayLabel(c, name) {
+    return c.auth_type === "oauth" ? window.t("cs.cn_signin_with", { ten: name })
+      : window.t(c.auth_type === "qr" ? "cs.cn_auth_qr" : "cs.cn_auth_apikey");
+  }
+  function linkedBadge(n) {
+    return n ? ' <span class="prov-kind" style="color:var(--green)">' + esc(window.t("cs.cn_linked_n", { so: n })) + '</span>' : "";
+  }
   function catSolo(cat) { return cat.filter(c => !c.group); }
   function groupCards(cat, conns) {
     const byGroup = {};
@@ -183,35 +199,52 @@
       const nConn = (conns || []).filter(x => ids.includes(x.connector_id)).length;
       const gDesc = meta.desc_key ? window.t(meta.desc_key) : (meta.desc || "");
       const dai = gDesc.length > 100;
+      const one = !!groupPrimary(g, byGroup[g]);
       return '<div class="cat-card" data-cat="' + esc(meta.category) + '">'
         + '<div class="cat-ico">' + meta.icon + '</div>'
-        + '<div class="cat-name">' + esc(meta.name) + ' <span class="prov-kind">' + esc(window.t("cs.cn_services", { so: byGroup[g].length })) + '</span>'
-        + (nConn ? ' <span class="prov-kind" style="color:var(--green)">' + esc(window.t("cs.cn_linked_n", { so: nConn })) + '</span>' : "") + (dai ? infoBtn() : "") + '</div>'
+        // One service with a main way in: no "2 services" count, and the button says Connect like any other card.
+        + '<div class="cat-name">' + esc(meta.name)
+        + (one ? "" : ' <span class="prov-kind">' + esc(window.t("cs.cn_services", { so: byGroup[g].length })) + '</span>')
+        + linkedBadge(nConn) + (dai ? infoBtn() : "") + '</div>'
         + '<div class="cat-desc j-clamp2">' + esc(gDesc) + '</div>'
         + (dai ? infoBody(esc(gDesc)) : "")
-        + '<button class="gcard-btn" data-groupopen="' + esc(g) + '">' + esc(window.t("cs.cn_pick_service")) + '</button>'
+        + '<button class="gcard-btn" data-groupopen="' + esc(g) + '">' + esc(window.t(one ? "models.connect" : "cs.cn_pick_service")) + '</button>'
         + '</div>';
     }).join("");
   }
   function openGroupPicker(el, g, items, ctx, isFirst) {
     const meta = GROUP_META[g] || { name: g };
-    const rows = items.map(c => {
-      const acc = (ctx.conns || []).filter(x => x.connector_id === c.id);
-      const badge = c.auth_type === "oauth" ? esc(window.t("cs.cn_signin_with", { ten: meta.name }))
-        : esc(window.t(c.auth_type === "qr" ? "cs.cn_auth_qr" : "cs.cn_auth_apikey"));
-      const short = (c.name || c.id).replace(/^Google\s+/, "");
-      return '<button class="conn-menu-btn gp-row" data-gp="' + esc(c.id) + '">'
-        + '<span class="gp-ico">' + iconInner(c) + '</span>'
-        + '<span class="gp-main"><span class="gp-name">' + esc(short)
-        + (c.status === "beta" ? ' <span class="prov-kind" style="color:var(--warn-ink)">beta</span>' : "")
-        + (acc.length ? ' <span class="prov-kind" style="color:var(--green)">' + esc(window.t("cs.cn_linked_n", { so: acc.length })) + '</span>' : "")
-        + '</span><span class="mp-note">' + esc(c.group_line || c.description || "") + '</span></span>'
-        + '<span class="prov-kind">' + badge + '</span></button>';
-    }).join("");
-    const m = connModal(mHead(esc(meta.name.toUpperCase()) + " - " + esc(window.t("cs.cn_pick_service_head")))
-      + '<div class="conn-menu">' + rows + '</div>'
-      + '<div class="mp-foot"><span class="mp-note">' + esc(window.t("cs.cn_reuse_note")) + '</span>'
-      + '<button class="mp-btn" data-act="close">' + esc(window.t("common.close")) + '</button></div>', 560);
+    const linked = c => (ctx.conns || []).filter(x => x.connector_id === c.id).length;
+    const beta = c => c.status === "beta" ? ' <span class="prov-kind" style="color:var(--warn-ink)">beta</span>' : "";
+    const main = groupPrimary(g, items);
+    let m;
+    if (main) {
+      // One block: the main way in on top with the one main button, the other ways as short lines below it.
+      const alts = items.filter(c => c !== main).map(c =>
+        '<div class="gp-alt"><span class="gp-alt-line">' + esc(c.group_line || c.description || "") + linkedBadge(linked(c)) + '</span>'
+        + '<button class="mp-btn" data-gp="' + esc(c.id) + '">' + esc(wayLabel(c, meta.name)) + '</button></div>').join("");
+      m = connModal(mHead(esc(window.t("cs.cn_connect_head")) + " " + esc(meta.name.toUpperCase()))
+        + '<div class="gp-one">'
+        + '<div class="gp-one-head"><span class="gp-ico">' + iconInner(main) + '</span>'
+        + '<span class="gp-name">' + esc(meta.name) + beta(main) + linkedBadge(linked(main)) + '</span></div>'
+        + '<div class="gp-one-line">' + esc(main.group_line || main.description || "") + '</div>'
+        + '<button class="mp-btn primary gp-one-go" data-gp="' + esc(main.id) + '">' + esc(wayLabel(main, meta.name)) + '</button>'
+        + alts + '</div>'
+        + '<div class="mp-foot"><button class="mp-btn" data-act="close">' + esc(window.t("common.close")) + '</button></div>', 520);
+    } else {
+      const rows = items.map(c => {
+        const short = (c.name || c.id).replace(/^Google\s+/, "");
+        return '<button class="conn-menu-btn gp-row" data-gp="' + esc(c.id) + '">'
+          + '<span class="gp-ico">' + iconInner(c) + '</span>'
+          + '<span class="gp-main"><span class="gp-name">' + esc(short) + beta(c) + linkedBadge(linked(c))
+          + '</span><span class="mp-note">' + esc(c.group_line || c.description || "") + '</span></span>'
+          + '<span class="prov-kind">' + esc(wayLabel(c, meta.name)) + '</span></button>';
+      }).join("");
+      m = connModal(mHead(esc(meta.name.toUpperCase()) + " - " + esc(window.t("cs.cn_pick_service_head")))
+        + '<div class="conn-menu">' + rows + '</div>'
+        + '<div class="mp-foot"><span class="mp-note">' + esc(window.t("cs.cn_reuse_note")) + '</span>'
+        + '<button class="mp-btn" data-act="close">' + esc(window.t("common.close")) + '</button></div>', 560);
+    }
     m.querySelectorAll("[data-gp]").forEach(b => b.onclick = () => {
       const con = items.find(x => x.id === b.dataset.gp);
       closeConnModal();
