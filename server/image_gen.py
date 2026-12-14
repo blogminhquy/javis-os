@@ -21,7 +21,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 import time
 import uuid
@@ -32,6 +31,7 @@ import httpx
 
 import localefmt
 import openai_oauth
+import winproc
 
 CODEX_RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses"
 # Model chat 'chủ' chỉ để gọi tool; ảnh do IMAGE_MODEL sinh. Đặt env là GHIM cứng một model
@@ -604,6 +604,46 @@ def find_agy() -> Optional[str]:
     return None
 
 
+def _prepare_gemini_workdir(ref_paths: list[Path]) -> tuple[Path, list[str]]:
+    tmp = Path(tempfile.mkdtemp(prefix="javis-agy-"))
+    refs = []
+    for idx, src in enumerate(ref_paths, 1):
+        dst = tmp / f"ref{idx}{src.suffix.lower()}"
+        shutil.copy2(src, dst)
+        refs.append(dst.name)
+    return tmp, refs
+
+
+def _collect_gemini_output(tmp: Path, vault: Path, out: bytes) -> dict[str, Any]:
+    made = [p for p in tmp.iterdir()
+            if p.is_file() and p.suffix.lower() in _GEMINI_EXT and not p.name.startswith("ref")]
+    if not made:
+        tail = (out or b"").decode("utf-8", "replace")[-400:].strip()
+        return {"ok": False, "error": localefmt.chu(
+            f"agy không tạo ra ảnh. Phản hồi: {tail}",
+            f"agy did not create an image. Output: {tail}")}
+    made.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    src_img = made[0]
+    raw = src_img.read_bytes()
+    if not raw:
+        return {"ok": False, "error": localefmt.chu("Ảnh tạo ra bị rỗng.", "Generated image is empty.")}
+    ext = src_img.suffix.lower()
+    if ext == ".png":
+        if _strip_c2pa_on():
+            raw = strip_c2pa_png(raw)
+        raw = brand_png(raw)
+    adir = _attachments_dir(vault)
+    fname = f"gemini-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}{ext}"
+    fpath = adir / fname
+    fpath.write_bytes(raw)
+    rel = os.path.relpath(fpath, vault).replace(os.sep, "/")
+    return {"ok": True, "rel_path": rel, "abs_path": str(fpath), "file": fname}
+
+
+def _cleanup_gemini_workdir(tmp: Path) -> None:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
 async def generate_gemini(prompt: str, aspect_ratio: str = "square",
                           vault_root: Optional[str] = None, timeout_s: float = 240.0,
                           images: Optional[list] = None) -> dict:
@@ -662,23 +702,17 @@ async def generate_gemini(prompt: str, aspect_ratio: str = "square",
                 f"Image '{p.name}' is {size_bytes // (1024 * 1024)}MB, over the {MAX_REF_BYTES // (1024 * 1024)}MB limit.")}
         ref_paths.append(p)
 
-    tmp = Path(tempfile.mkdtemp(prefix="javis-agy-"))
+    tmp, refs = await asyncio.to_thread(_prepare_gemini_workdir, ref_paths)
     try:
-        refs = []
-        for idx, src in enumerate(ref_paths, 1):
-            dst = tmp / f"ref{idx}{src.suffix.lower()}"
-            shutil.copy2(src, dst)
-            refs.append(dst.name)
         ref_txt = (f" Use the reference images in the current directory as visual references: {', '.join(refs)}." if refs else "")
         full = (f"Use your image generation tool to create ONE image matching this description, aspect ratio {ratio}.{ref_txt} "
                 "Save it as out.png in the current directory. Do not edit or create any other files, "
                 f"and do not run any other commands. Description: {prompt}")
-        # On Windows the server runs without a console; without CREATE_NO_WINDOW, agy pops up a PowerShell window.
-        nowin = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         proc = await asyncio.create_subprocess_exec(
             exe, "-p", full, "--dangerously-skip-permissions",
             cwd=str(tmp), stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, **nowin)
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            **winproc.kwargs_no_window())
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
         except asyncio.TimeoutError:
@@ -690,29 +724,10 @@ async def generate_gemini(prompt: str, aspect_ratio: str = "square",
                 f"agy chạy quá {int(timeout_s)} giây, đã dừng.",
                 f"agy timed out after {int(timeout_s)} seconds and was stopped.")}
 
-        made = [p for p in tmp.iterdir()
-                if p.is_file() and p.suffix.lower() in _GEMINI_EXT and not p.name.startswith("ref")]
-        if not made:
-            tail = (out or b"").decode("utf-8", "replace")[-400:].strip()
-            return {"ok": False, "error": localefmt.chu(
-                f"agy không tạo ra ảnh. Phản hồi: {tail}",
-                f"agy did not create an image. Output: {tail}")}
-        made.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-        src_img = made[0]
-        raw = src_img.read_bytes()
-        if not raw:
-            return {"ok": False, "error": localefmt.chu("Ảnh tạo ra bị rỗng.", "Generated image is empty.")}
-        ext = src_img.suffix.lower()
-        if ext == ".png":
-            if _strip_c2pa_on():
-                raw = strip_c2pa_png(raw)
-            raw = brand_png(raw)
-        adir = _attachments_dir(vault)
-        fname = f"gemini-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}{ext}"
-        fpath = adir / fname
-        fpath.write_bytes(raw)
-        rel = os.path.relpath(fpath, vault).replace(os.sep, "/")
-        return {"ok": True, "rel_path": rel, "abs_path": str(fpath), "file": fname,
+        saved = await asyncio.to_thread(_collect_gemini_output, tmp, vault, out or b"")
+        if not saved.get("ok"):
+            return saved
+        return {"ok": True, "rel_path": saved["rel_path"], "abs_path": saved["abs_path"], "file": saved["file"],
                 "size": ratio, "quality": "gemini", "aspect": aspect,
                 "provider": "gemini-antigravity", "prompt": prompt, "refs": len(refs)}
     except Exception as e:
@@ -720,4 +735,4 @@ async def generate_gemini(prompt: str, aspect_ratio: str = "square",
             f"Gọi Gemini (agy) lỗi: {type(e).__name__}: {e}",
             f"Calling Gemini (agy) failed: {type(e).__name__}: {e}")}
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        await asyncio.to_thread(_cleanup_gemini_workdir, tmp)

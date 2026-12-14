@@ -41,30 +41,32 @@ def _should_fallback_gemini(err: str) -> bool:
     return any(h in low for h in _CHATGPT_UNAVAILABLE_HINTS)
 
 
-def register(ctx):
-    def _check_chatgpt():
-        try:
-            if not openai_oauth.status().get("connected"):
-                return localefmt.chu(
-                    "Chưa kết nối ChatGPT (OAuth). Vào trang Model đăng nhập ChatGPT rồi thử lại - "
-                    "tính năng này dùng chính gói ChatGPT, không cần API key.",
-                    "ChatGPT (OAuth) is not connected. Sign in to ChatGPT on the Models page and try again - "
-                    "this uses your ChatGPT plan, no API key needed.")
-        except Exception as e:
+def _check_chatgpt():
+    try:
+        if not openai_oauth.status().get("connected"):
             return localefmt.chu(
-                f"Không kiểm tra được kết nối ChatGPT: {e}",
-                f"Could not check ChatGPT connection: {e}")
-        return None
-
-    def _check_generate():
-        if _chatgpt_connected() or image_gen.find_agy():
-            return None
+                "Chưa kết nối ChatGPT (OAuth). Vào trang Model đăng nhập ChatGPT rồi thử lại - "
+                "tính năng này dùng chính gói ChatGPT, không cần API key.",
+                "ChatGPT (OAuth) is not connected. Sign in to ChatGPT on the Models page and try again - "
+                "this uses your ChatGPT plan, no API key needed.")
+    except Exception as e:
         return localefmt.chu(
-            "Chưa kết nối ChatGPT (OAuth) và chưa cài Antigravity CLI (agy) để vẽ bằng Gemini. "
-            "Vào trang Model đăng nhập ChatGPT hoặc cài và đăng nhập agy rồi thử lại.",
-            "Neither ChatGPT (OAuth) nor Antigravity CLI (agy) is available for image generation. "
-            "Sign in to ChatGPT on the Models page or install and sign in to agy, then try again.")
+            f"Không kiểm tra được kết nối ChatGPT: {e}",
+            f"Could not check ChatGPT connection: {e}")
+    return None
 
+
+def _check_generate():
+    if _chatgpt_connected() or image_gen.find_agy():
+        return None
+    return localefmt.chu(
+        "Chưa kết nối ChatGPT (OAuth) và chưa cài Antigravity CLI (agy) để vẽ bằng Gemini. "
+        "Vào trang Model đăng nhập ChatGPT hoặc cài và đăng nhập agy rồi thử lại.",
+        "Neither ChatGPT (OAuth) nor Antigravity CLI (agy) is available for image generation. "
+        "Sign in to ChatGPT on the Models page or install and sign in to agy, then try again.")
+
+
+def register(ctx):
     async def _gen(args, cctx):
         args = args or {}
         prompt = str(args.get("prompt") or "").strip()
