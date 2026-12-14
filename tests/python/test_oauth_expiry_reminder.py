@@ -172,9 +172,12 @@ check("no token in the health record", TOKEN not in json.dumps(snap))
 oauth_expiry.review = _orig_review
 
 # ---- 5. the card ----
-js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the accounts are rows drawn by connect-accounts.js (lazy group "packs"). The row's status sentence carries
+# the server's line, and an expiring sign-in is one of the two cases that put Reconnect on the row.
+js = (ROOT / "dashboard" / "connect-accounts.js").read_text(encoding="utf-8")
 check("the card shows the server's line", "rec.expiry_note" in js)
-check("an expiring sign-in gets the Reconnect button", "rec.expires_soon)) return;" in js)
+check("an expiring sign-in gets the Reconnect button",
+      '((!rec.ok && rec.kind === "auth") || !!rec.expires_soon);' in js and "st.fix" in js and 'data-fix="' in js)
 check("the health snapshot carries a ready line with the date",
       "Signed in until" in snap.get("expiry_note", "") or "dùng được tới" in snap.get("expiry_note", ""), snap)
 check("a close end date says how many days and to reconnect",
