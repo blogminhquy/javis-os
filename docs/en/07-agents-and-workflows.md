@@ -52,7 +52,8 @@ From 0.403.0 Javis Core decides which notices ring (red dot on the bell, phone p
 
 Turning **Auto** on for an assistant gives it **full access**. Javis asks once when you turn it on.
 
-- **It looks around.** In its private chat with you, each time it wakes on its own the assistant uses every connected tool (email, calendar, sales, ads, web search...) within its role.
+- **It looks around, inside its role.** In its private chat with you, each time it wakes on its own the assistant opens only the sources its role works with (the ads assistant looks at ads, the website assistant at the website). Full access says how far it may go inside that role, not that it may do another assistant's work.
+- **Work outside its role is left alone.** What you just discussed with Javis or another assistant is background only: the assistant does not act on it, set a check-back for it or report on it. The one exception is something about to cause harm if nobody says it; then it tells you in one sentence and stops. To have an assistant look after more, write it into its **Role** line.
 - **It acts** when the job is within its role and you surely want it. Whatever it did is always reported.
 - **It sets its own check-backs.** When something has a date (a race, a meeting, a deadline) the assistant sets a time, such as the morning or evening before. At that time it checks the sources again, then decides whether to message you. Pending check-backs show under **Will check back** in the assistant's Proactive pulse section; it cancels the ones that no longer matter.
 - **It only messages when it is worth it.** New, timely and actionable. At most two short paragraphs, one concrete piece of advice, with real source links.

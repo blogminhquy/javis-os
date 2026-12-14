@@ -24,6 +24,9 @@ os.environ.pop("JAVIS_PULSE_TOOLS", None)
 BR = Path(tempfile.mkdtemp(prefix="javis-auto-main-brain-"))
 (BR / "agents").mkdir()
 (BR / "agents" / "lan.md").write_text("---\nname: Lan\nrole: Trợ lý\n---\nBạn là Lan.\n", encoding="utf-8", newline="\n")
+(BR / "agents" / "gon.md").write_text("---\nname: Gòn\nrole: |\n  Quản lý quảng cáo\n  của mọi dự án.\n---\nBạn là Gòn.\n",
+                                      encoding="utf-8", newline="\n")
+(BR / "agents" / "bare.md").write_text("---\nname: Bare\n---\nNo role line.\n", encoding="utf-8", newline="\n")
 
 import main  # noqa: E402
 import agent_pulse as AP  # noqa: E402
@@ -78,16 +81,30 @@ AP.record_proactive(rs, KEY, DM, sid, m_said)
 ss.set_dm_reaction(sid, m_said, value="love", nonce="auto-love-1", agent_key=KEY)
 AP.add_followups(rs, KEY, DM, [{"at": time.time() + 5 * 3600, "note": "Kiểm bãi gửi xe"}], at=time.time())
 block = main._pulse_scan_context(KEY, DM, time.time())
-check("ngữ cảnh: giờ của chủ có thứ, ngày và múi giờ", "## Giờ hiện tại của chủ" in block
+check("ngữ cảnh: giờ của chủ có thứ, ngày và múi giờ", "## The owner's time now" in block
       and main.localefmt.ten_tz() in block and any(w in block for w in main._PULSE_WEEKDAYS), block[:300])
-check("ngữ cảnh: bộ nhớ về chủ", "21 km ở Tràng An" in block.split("## Chủ vừa")[0], block[:800])
+check("ngữ cảnh: bộ nhớ về chủ", "21 km ở Tràng An" in block.split("## What the owner discussed")[0], block[:800])
 check("ngữ cảnh: nhật ký hội thoại hôm nay, bọc là dữ liệu", "xuất phát 5h45" in block and "<chat_data>" in block, block)
 check("ngữ cảnh: chat riêng gần đây, tin chủ động được đánh dấu", "Nhắc anh lấy BIB" in block
-      and "Bạn (tin chủ động): Anh ơi, quầy BIB" in block, block[-900:])
-check("ngữ cảnh: phản hồi của chủ trên tin chủ động", "[chủ phản hồi: love]" in block, block[-900:])
+      and "You (proactive message): Anh ơi, quầy BIB" in block and "Owner: Nhắc anh lấy BIB" in block, block[-900:])
+check("ngữ cảnh: phản hồi của chủ trên tin chủ động", "[owner reacted: love]" in block, block[-900:])
 check("ngữ cảnh: mốc đang chờ kèm mã để huỷ", "Kiểm bãi gửi xe" in block and "#1" in block, block[-300:])
 check("ngữ cảnh: không có ký tự gạch ngang dài do Javis thêm", "\u2014" not in block.replace(
     (mem / "MEMORY.md").read_text(encoding="utf-8"), ""))
+
+# ═════ 2026-12-14: the role is the boundary of a wake ═════
+talk = block.split("## What the owner discussed")[1].split("<chat_data>")[0]
+check("context: the talk with Javis is marked as background on every topic, not an assignment",
+      "Background only, NOT an assignment to you" in talk and "Every topic, with any assistant" in talk, talk)
+check("context: memory is marked as background too", "## Memory about the owner (index, background on every topic)" in block)
+check("role line: the assistant's name and role", main._pulse_role(KEY) == "Lan: Trợ lý", main._pulse_role(KEY))
+gon = rs.agent_set_enabled(RS.Principal("owner", "owner", BK), "gon", True)["agent_key"]
+check("role line: a role written over several lines becomes one line",
+      main._pulse_role(gon) == "Gòn: Quản lý quảng cáo của mọi dự án.", main._pulse_role(gon))
+bare = rs.agent_set_enabled(RS.Principal("owner", "owner", BK), "bare", True)["agent_key"]
+check("role line: no role written gives the name alone", main._pulse_role(bare) == "Bare", main._pulse_role(bare))
+check("role line: an unknown assistant gives nothing", main._pulse_role("ag_missing") == "")
+check("the wake host is given the role line", main._pulse_host().deps.role is main._pulse_role)
 
 # ═════ gửi: nhắc nhở và gợi ý vào đúng nhóm ═════
 captured = []

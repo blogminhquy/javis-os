@@ -52,7 +52,8 @@ Từ 0.403.0 Javis Core quyết định thông báo nào được báo (chấm �
 
 Bật **Auto** trên thẻ trợ lý là trao **toàn quyền** cho trợ lý đó. Javis hỏi lại một lần khi bạn bật.
 
-- **Tự nhìn quanh.** Ở chat riêng với bạn, mỗi lần tự thức trợ lý dùng mọi công cụ đã kết nối (email, lịch, bán hàng, quảng cáo, tra web...) trong vai của nó.
+- **Tự nhìn quanh, trong đúng vai.** Ở chat riêng với bạn, mỗi lần tự thức trợ lý chỉ mở các nguồn thuộc vai của nó (trợ lý quảng cáo xem quảng cáo, trợ lý website xem website). Toàn quyền là được làm tới đâu trong vai đó, không phải được làm việc của trợ lý khác.
+- **Việc ngoài vai thì bỏ qua.** Chuyện bạn vừa bàn với Javis hay trợ lý khác chỉ là bối cảnh: trợ lý không tự làm, không tự hẹn giờ kiểm lại và không báo cáo về việc đó. Ngoại lệ duy nhất là điều sắp gây hại nếu không ai nói, khi đó trợ lý nhắc một câu rồi thôi. Muốn trợ lý lo thêm việc gì thì ghi vào dòng **Vai trò** của nó.
 - **Tự làm việc thật** khi việc đó nằm trong vai và bạn chắc chắn muốn. Việc nào đã làm cũng luôn được báo lại.
 - **Tự hẹn giờ kiểm lại.** Thấy việc có ngày giờ (giải chạy, cuộc hẹn, hạn nộp) thì trợ lý tự đặt mốc, ví dụ sáng hôm trước hay tối hôm trước. Tới giờ nó kiểm lại nguồn rồi mới quyết có nhắn không. Mốc đang chờ hiện ở mục **Sẽ tự kiểm lại** trong phần Nhịp chủ động của trợ lý; mốc nào hết ý nghĩa thì trợ lý tự huỷ.
 - **Chỉ nhắn khi đáng.** Tin phải mới, đúng lúc và làm được ngay. Tối đa hai đoạn ngắn, một lời khuyên cụ thể, kèm link nguồn thật.

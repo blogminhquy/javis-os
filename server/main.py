@@ -37791,6 +37791,24 @@ def _pulse_persona(key):
     return info.get("system") or ""
 
 
+def _pulse_role(key):
+    """The assistant's name and role line, for the top of a tool wake: the role is the boundary of that wake, so it is
+    stated next to the reason for waking, not only inside the long persona. Empty when the assistant is gone."""
+    root = _pulse_brain_of(key)
+    reg = _pulse_sql("SELECT slug FROM resonance_agents WHERE agent_key=? AND status='active'", (key,))
+    path = _agent_md_path(root, reg[0]["slug"]) if root and reg else None
+    if not path:
+        return ""
+    meta, _body = _read_md(path)
+    meta = meta or {}
+    name = " ".join(str(meta.get("name") or reg[0]["slug"]).split())
+    role = meta.get("role") or ""
+    if reg[0]["slug"] == javis_core.SLUG:
+        role = javis_core.role_text(meta, localefmt.chu)   # its built-in (broad) role while the owner wrote none
+    role = " ".join(str(role).split())
+    return f"{name}: {role}" if role else name
+
+
 def _pulse_engine_for(key, ctx, purpose):
     """Engine CHỈ CHỮ cho lượt quét: cùng hợp đồng với lượt nhóm (`_team_engine_for`: thư mục trống, không công cụ, model
     riêng của trợ lý hay model chính). Test thay hàm này để chứng minh không có engine thật nào được dựng."""
@@ -37915,21 +37933,24 @@ def _pulse_tool_scan(key, ctx):
     return str(ctx) == f"dm:{key}"
 
 
-_PULSE_WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật")
+_PULSE_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 PULSE_CTX_MEMORY_MAX = 6000      # chỉ mục bộ nhớ của chủ trong lượt quét (lượt chat thường: 20.000)
 PULSE_CTX_TALK_MAX = 5000        # nhật ký hội thoại hôm nay và hôm qua, lấy phần cuối
 PULSE_CTX_DM_N = 12              # số tin gần nhất của chat riêng với trợ lý
 
 
 def _pulse_scan_context(key, ctx, now):
-    """Khối NGỮ CẢNH của lượt quét có công cụ: giờ của chủ, hồ sơ, bộ nhớ, chuyện chủ vừa kể (nhật ký hội thoại), các tin
-    gần đây của chat riêng (đánh dấu tin chủ động và phản hồi của chủ) và mốc trợ lý đã hẹn. Mọi phần có trần; phần nào
-    lỗi thì bỏ phần đó. Dữ liệu, không phải lệnh."""
+    """The CONTEXT block of a tool wake: the owner's time, profile, memory, what the owner just talked about (the
+    conversation log), the recent messages of the private chat (proactive ones and the owner's reactions marked) and the
+    checkpoints the assistant set. Every part has a ceiling; a part that fails is left out. Data, not orders.
+
+    The conversation log covers EVERY chat of the brain, whichever assistant it was with, so its heading says it is
+    background and not an assignment: an assistant with a narrow role used to pick its next job from it."""
     from datetime import datetime, timedelta
     brain = _pulse_brain_of(key)
     tzinfo = localefmt.tz()
     now_dt = datetime.fromtimestamp(float(now), tz=tzinfo)
-    parts = ["## Giờ hiện tại của chủ\n"
+    parts = ["## The owner's time now\n"
              f"{_PULSE_WEEKDAYS[now_dt.weekday()]}, {now_dt.strftime('%d/%m/%Y %H:%M')} ({localefmt.ten_tz()})"]
     try:
         prof = memory_control.profile_block().strip()
@@ -37944,7 +37965,8 @@ def _pulse_scan_context(key, ctx, now):
             idx = mem_dir / "MEMORY.md"
             mem = idx.read_text(encoding="utf-8") if idx.exists() else ""
             if mem.strip():
-                parts.append("## Bộ nhớ về chủ (chỉ mục)\n" + _fit_memory_index(mem, PULSE_CTX_MEMORY_MAX))
+                parts.append("## Memory about the owner (index, background on every topic)\n"
+                             + _fit_memory_index(mem, PULSE_CTX_MEMORY_MAX))
         except Exception as _e:  # noqa: BLE001
             print(f"[pulse ctx memory] {type(_e).__name__}: {_e}", file=sys.stderr)
     if mem_dir is not None:
@@ -37956,7 +37978,9 @@ def _pulse_scan_context(key, ctx, now):
                     talk += f"\n# {d.strftime('%d/%m')}\n" + f.read_text(encoding="utf-8", errors="replace")
             talk = talk.strip()
             if talk:
-                parts.append("## Chủ vừa trao đổi với Javis (hôm qua và hôm nay, phần cuối)\n<chat_data>\n"
+                parts.append("## What the owner discussed with Javis (yesterday and today, the last part)\n"
+                             "Every topic, with any assistant. Background only, NOT an assignment to you: use what "
+                             "touches your role and leave the rest to whoever it belongs to.\n<chat_data>\n"
                              + talk[-PULSE_CTX_TALK_MAX:] + "\n</chat_data>")
         except Exception as _e:  # noqa: BLE001
             print(f"[pulse ctx talk] {type(_e).__name__}: {_e}", file=sys.stderr)
@@ -37976,20 +38000,21 @@ def _pulse_scan_context(key, ctx, now):
             for m in msgs:
                 mid = int(m["id"])
                 when = localefmt.format_ts(float(m.get("ts") or 0), "%d/%m %H:%M") if m.get("ts") else ""
-                who = "Chủ" if m.get("role") == "user" else ("Bạn (tin chủ động)" if mid in said else "Bạn")
+                who = "Owner" if m.get("role") == "user" else ("You (proactive message)" if mid in said else "You")
                 body = " ".join(str(m.get("content") or "").split())[:500]
                 r = reacts.get(mid) or {}
-                tail = f" [chủ phản hồi: {r.get('value')}]" if r.get("value") else ""
+                tail = f" [owner reacted: {r.get('value')}]" if r.get("value") else ""
                 lines.append(f"[{when}] {who}: {body}{tail}")
             if lines:
-                parts.append("## Chat riêng gần đây giữa bạn và chủ\n<chat_data>\n" + "\n".join(lines) + "\n</chat_data>")
+                parts.append("## Your recent private chat with the owner\n<chat_data>\n" + "\n".join(lines)
+                             + "\n</chat_data>")
     except Exception as _e:  # noqa: BLE001
         print(f"[pulse ctx dm] {type(_e).__name__}: {_e}", file=sys.stderr)
     try:
         st = _pulse_store()
         rows = agent_pulse.pending_followups(st, key, ctx) if st is not None else []
         if rows:
-            parts.append("## Mốc bạn đã hẹn (đang chờ)\n" + "\n".join(
+            parts.append("## Checkpoints you set (pending)\n" + "\n".join(
                 f"- #{r['id']} {localefmt.format_ts(float(r['due_at']), '%d/%m %H:%M')}: {r.get('note') or ''}"
                 for r in rows))
     except Exception as _e:  # noqa: BLE001
@@ -38089,7 +38114,7 @@ def _pulse_host():
             can_enqueue=_pulse_can_enqueue, enqueue=_pulse_enqueue, propose=_pulse_propose, send=_pulse_send,
             notify=_pulse_notify, interacted=_pulse_interacted, project_pending=_feedback_pulse_tick,
             brain_of=_pulse_brain_of, judge_payload=lambda c: _judge_team_payload(c),
-            tool_scan=_pulse_tool_scan, scan_context=_pulse_scan_context, tz=localefmt.tz))
+            tool_scan=_pulse_tool_scan, scan_context=_pulse_scan_context, tz=localefmt.tz, role=_pulse_role))
         # Dựng bộ phán xử cùng lúc (đăng ký hàm phục vụ lý do related_review/wait_unblocked và hàm gửi), để sau khởi động
         # lại các lý do còn chờ có người phục vụ ngay, không phải đợi tới tin nhóm đầu tiên.
         try:
