@@ -38,6 +38,7 @@ import uuid
 from pathlib import Path
 
 from config import STATE_DIR
+import identity
 from notice_text import plain_links  # a title keeps a markdown link's words only (22/11/2026)
 
 STORE = STATE_DIR / "inbox.json"
@@ -126,8 +127,13 @@ def _same_line(a: str, b: str) -> bool:
 def add(text: str, *, kind: str = "answer", session_id: str = "", brain: str = "",
         source: str = "", label: str = "", title: str = "", read: bool = False,
         channel: str = "", dedup: str = "", routing: str = "", group: str = "", level: str = "", sig: str = "",
-        filtered: bool = False, why: str = "", summary: str = "", hidden: bool = False) -> dict:
+        filtered: bool = False, why: str = "", summary: str = "", hidden: bool = False,
+        user_id=None) -> dict:
     """Bỏ MỘT mẩu thư vào hòm. Trả về thư vừa tạo.
+
+    `user_id` is the account the notice is for; left out, it is whoever is acting now (identity.py), which for a
+    background job is the account that queued it. Kept on the item only when it is not the owner: an item without
+    the key is the owner's.
 
     `text` là nguyên văn nội dung đã gửi cho người dùng; hòm thư chỉ giữ bản cắt ngắn để
     xem trước, còn bản đầy đủ nằm trong hội thoại mà `session_id` trỏ tới.
@@ -163,6 +169,9 @@ def add(text: str, *, kind: str = "answer", session_id: str = "", brain: str = "
     # kept so the owner sees it in the bell instead of Javis guessing a recipient.
     # 2026-11-19: one plain line under the title (the run's own JAVIS_NOTIFY line, or the first reporting line of the
     # text). The card shows it instead of the raw start of the text, which often repeated the title word for word.
+    who = identity.creator(user_id)
+    if who:
+        item["user_id"] = who
     summary = " ".join(str(summary or "").split())[:MAX_SUMMARY]
     if summary and not _same_line(summary, item["title"]):
         item["summary"] = summary
