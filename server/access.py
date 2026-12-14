@@ -86,16 +86,25 @@ def route_class(method, template) -> str:
 # ---- the provider slot ----
 
 def set_provider(fn: Callable[[dict], bool], name: str = "") -> None:
-    """Install the permission provider. One at a time: a second call replaces the first."""
+    """Install the permission provider. There is one slot: the same name may install again (a plugin is loaded once
+    per brain), another name is refused while the slot is taken."""
     global _provider, _provider_name
     if not callable(fn):
         raise TypeError("a permission provider must be callable")
-    _provider, _provider_name = fn, str(name or getattr(fn, "__module__", "") or "provider")
+    name = str(name or getattr(fn, "__module__", "") or "provider")
+    if _provider is not None and _provider_name != name:
+        raise ValueError(f"a permission provider is already installed by {_provider_name!r}")
+    _provider, _provider_name = fn, name
 
 
-def clear_provider() -> None:
+def clear_provider(name: str = "") -> bool:
+    """Empty the slot. With a name, only when that name holds it. Returns True when the slot was emptied."""
     global _provider, _provider_name
+    if name and _provider_name != str(name):
+        return False
+    had = _provider is not None
     _provider, _provider_name = None, ""
+    return had
 
 
 def provider_name() -> str:
