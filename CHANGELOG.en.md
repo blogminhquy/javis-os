@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.727.0] - 2026-12-14
+### Improved
+- **The Apps page stays tidy with many accounts.** Each service is now a list of rows: status dot, name, permission and a "..." button. A card shows the first 5 accounts, and "Show all" opens the rest.
+- **Accounts that need attention sit at the top.** An account whose sign-in expired has a "Reconnect" link right on its row.
+- **Each account shows its permission clearly.** Full access is red, Draft writes is amber, Read only is blue.
+### Added
+- **Select several accounts and act once.** From two accounts up, every row has a tick box: tick some, then change permission, pause or delete them together. Before a delete, Javis says what will be lost.
+
 ## [0.726.3] - 2026-12-14
 ### Fixed
 - **The A.I. reply button no longer fails at once when ChatGPT is busy.** "Our servers are currently overloaded" is now retried a few times before it shows as an error, for bots answering customers too.
