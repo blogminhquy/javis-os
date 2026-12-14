@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.728.0] - 2026-12-14
+### Cải thiện
+- **Bước đầu tiên của màn cài đặt giờ là chọn ngôn ngữ và múi giờ.** Chọn xong là cả màn đổi ngay sang ngôn ngữ đó, kể cả bước tạo tài khoản.
+- **Cài mới không còn hỏi mã kích hoạt.** Mở link Javis là tạo tài khoản được ngay, từ máy nào cũng vậy. Hãy tạo tài khoản ngay sau khi cài, vì trước đó ai mở link trước sẽ thành chủ.
+- Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong Hostinger rồi Redeploy để lấy lại. Máy đã có chủ mà mất mật khẩu thì vẫn khoá như cũ.
+- Muốn giữ mã như trước: đặt `JAVIS_REQUIRE_SETUP_CODE=1`. Mã khi đó nằm sẵn trong Logs, popup hướng dẫn có nút chép lệnh.
+
 ## [0.727.3] - 2026-12-14
 ### Cải thiện
 - **Trang Việc mở nhanh dù đã có rất nhiều việc cũ.** Thử với 200.000 việc: mở bảng từ khoảng 1,9 giây còn dưới 0,1 giây, lần kiểm tra thay đổi mỗi 3 giây từ 0,4 giây còn vài phần nghìn giây. Tốc độ giờ không còn phụ thuộc vào số việc đã lưu trữ.
