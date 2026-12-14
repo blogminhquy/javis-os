@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.9] - 2026-12-14
+### Bảo mật
+- Đếm lần đăng nhập sai theo từng tên gõ vào: một tài khoản đăng nhập đúng chỉ xoá phần sai của chính nó, không xoá lần đoán mật khẩu của người khác từ cùng địa chỉ.
+- Phiên của tài khoản khác lưu luôn tên tài khoản cùng phiên, nên đổi hay mất tệp phụ không biến phiên đó thành phiên của chủ.
+- Tên tài khoản không hợp lệ bị từ chối khi tạo phiên hay khoá API, và một phiên hay khoá đã lưu với tên hỏng không còn dùng được.
+- Kho tài khoản đổi tên thành `.accounts.json`, nằm trong danh sách tệp mà các bộ máy không được đụng tới và không đi vào git hay ảnh Docker.
+- Kho tài khoản ghi trọn một lần; khi tệp hỏng không đọc được thì không ai đăng nhập được bằng tài khoản phụ và mọi thay đổi bị chặn, thay vì mở cửa.
+- Đăng nhập sai tên hay sai mật khẩu mất cùng một khoảng thời gian.
+
 ## [0.731.8] - 2026-12-14
 ### Sửa lỗi
 - **Tin gửi qua Javis Gate lại chạy với quyền của chủ.** Từ bản 0.731.3, trên máy có đặt mật khẩu hoặc mở qua tên miền, lượt chat mà ChatGPT hay Claude gửi vào Javis qua Javis Gate bị coi là của người lạ, nên các công cụ chỉ dành cho chủ (thêm việc của mình, giao việc cho Team, tự nâng cấp) bị từ chối trong lượt đó. Nay các lượt này lại là của chủ như trước.
