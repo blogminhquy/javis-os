@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.723.4] - 2026-12-14
+### Cải thiện
+- **Menu trái gọn lại như ban đầu.** Con số cạnh mục Nhiệm vụ (thêm ở 0.721.0) đã được bỏ: mục Nhiệm vụ không còn dấu báo nào. Chat, Cộng sự và Team vẫn hiện chấm đỏ khi có tin chưa đọc, như trước.
+- Mỗi lượt làm mới menu, server bớt được một phép đếm việc.
+
 ## [0.723.3] - 2026-12-14
 ### Cải thiện
 - **Mở app nhẹ hơn.** Mã của trang Cài đặt (các tab Chung, Giọng nói, Linh vật, Mức dùng, Cập nhật) trước đây được tải và đọc ngay lúc mở app dù phần lớn lượt mở không vào đó. Giờ phần này nằm ở file riêng, chỉ tải khi bạn mở Cài đặt, hoặc tải ngầm sau khi app đã lên xong. Mã phải đọc lúc mở app giảm 83 KB (từ 3182 xuống 3099 KB); file lớn nhất của giao diện nhẹ đi 11% sau nén.

@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.723.4] - 2026-12-14
+### Improved
+- **The left menu is as plain as it started.** The number next to Tasks (added in 0.721.0) is gone: the Tasks entry carries no mark at all. Chat, Partners and Teams still show a red dot when something there is unread, as before.
+- Each refresh of the menu costs the server one count fewer.
+
 ## [0.723.3] - 2026-12-14
 ### Improved
 - **The app opens with less code.** The code of the Settings page (the General, Voice, Mascot, Usage and Updates tabs) used to be downloaded and read every time the app opened, although most visits never go there. It now sits in its own file, loaded when you open Settings, or in the background once the app is up. The code read at start-up is 83 KB smaller (3182 KB down to 3099 KB); the largest file of the interface is 11% lighter after compression.
