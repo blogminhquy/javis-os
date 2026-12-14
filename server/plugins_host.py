@@ -45,6 +45,7 @@ import fastyaml
 
 import mcp_catalog
 import localefmt
+import plugin_api
 import plugin_tool_calls
 import turn_context
 from config import STATE_DIR
@@ -372,6 +373,7 @@ def describe(vault_root: Optional[str] = None) -> List[dict]:
             "tools": list(manifest.get("tools") or []),
             "hooks": list(manifest.get("hooks") or []),
             "valid_slug": valid_slug(slug), "removed": da_go(slug),
+            "requires_api": plugin_api.required_api(manifest), "api_ok": plugin_api.supports(manifest),
             # Trang riêng của plugin: chỉ đưa ra khi plugin có quyền mở đường HTTP và đang nạp
             # được, không thì nút "Mở trang" trỏ vào một đường 404.
             "page": (f"/ext/{slug}/" + (_trang_cua(manifest) or "")
@@ -395,6 +397,7 @@ class PluginContext:
         self.dir = Path(plugin_dir)
         self.vault_root = vault_root
         self.state_dir = STATE_DIR
+        self.api_version = plugin_api.VERSION     # what this Javis offers; see plugin_api.py
         self._tools: List[dict] = []
         self._hooks: Dict[str, List[Callable]] = {}
         self._on_unload: List[Callable] = []
@@ -571,6 +574,22 @@ class PluginContext:
     def call_tool_sync(self, name: str, args: Optional[dict] = None, timeout: float = 150.0) -> str:
         """call_tool for a plain (sync) webhook event handler, which runs in a worker thread."""
         return plugin_tool_calls.call_sync(name, args, self.vault_root, timeout)
+
+    def register_permission_provider(self, provider: Callable) -> None:
+        """Answer "may this account do this" for accounts that are not the owner (access.py).
+
+        provider(question: dict) -> bool. The question holds `version`, `user_id`, `via`, `need` ("admin", "member"
+        or "plugin") and what is being asked about (`kind`, `method`, `path`...). Only an answer of exactly True
+        allows; an error counts as no. The owner is never asked, and nothing public is asked about.
+
+        One plugin holds this at a time, and only a plugin that ships with Javis or came in an installed pack: a
+        plugin folder inside a brain can be written by a model, so it may not decide who is allowed. The provider is
+        removed when the plugin is turned off or uninstalled."""
+        if self.source not in ("bundled", "pack"):
+            raise PermissionError("only a bundled plugin or a plugin of an installed pack may answer permission questions")
+        import access
+        access.set_provider(provider, self.slug)
+        self.on_unload(lambda: access.clear_provider(self.slug))
 
     def register_well_known(self, name: str, handler: Callable) -> None:
         """Phục vụ `GET /.well-known/<name>` và `/.well-known/<name>/<phần sau>` (ví dụ metadata
@@ -779,6 +798,14 @@ def _load_all(vault_root: Optional[str], scope_vault: bool = True) -> dict:
             entry = _entry_file(pdir)
             if not entry:
                 errors[slug] = "thiếu plugin.py"
+                continue
+            if not plugin_api.supports(manifest):
+                # Built for a newer plugin API than this Javis offers: running it would fail somewhere inside.
+                errors[slug] = localefmt.chu(
+                    f"cần Javis mới hơn (plugin API {plugin_api.required_api(manifest)}, bản này có "
+                    f"{plugin_api.VERSION}). Hãy cập nhật Javis.",
+                    f"needs a newer Javis (plugin API {plugin_api.required_api(manifest)}, this one offers "
+                    f"{plugin_api.VERSION}). Update Javis.")
                 continue
             try:
                 ctx = PluginContext(slug, source, pdir, vault_root)

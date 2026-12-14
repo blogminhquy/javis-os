@@ -143,6 +143,7 @@ check("the provider is never asked about the owner", access.allowed(OWNER, acces
 check("the caller cannot overwrite who is asking",
       access.allowed(LAN, access.MEMBER, user_id="owner", need="public") and asked[-1]["user_id"] == "lan"
       and asked[-1]["need"] == "member")
+access.clear_provider()
 access.set_provider(lambda q: 1, "truthy")
 check("an answer that is not exactly True is a no", not access.allowed(LAN, access.MEMBER))
 
@@ -151,6 +152,7 @@ def broken(q):
     raise RuntimeError("provider down")
 
 
+access.clear_provider()
 access.set_provider(broken, "broken")
 check("a provider that raises is a no", not access.allowed(LAN, access.MEMBER))
 try:
@@ -158,6 +160,12 @@ try:
     check("a provider must be callable", False)
 except TypeError:
     check("a provider must be callable", True)
+try:
+    access.set_provider(lambda q: True, "someone-else")
+    check("the slot cannot be taken from the provider that holds it", False)
+except ValueError:
+    check("the slot cannot be taken from the provider that holds it", access.provider_name() == "broken")
+check("clearing under another name does nothing", access.clear_provider("someone-else") is False)
 access.clear_provider()
 check("after clearing there is no provider", access.provider_name() == "" and not access.allowed(LAN, access.MEMBER))
 

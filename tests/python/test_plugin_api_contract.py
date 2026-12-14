@@ -1,0 +1,159 @@
+"""The plugin API has a number, and what a plugin may rely on cannot be taken away without raising it.
+
+    python tests/run.py plugin_api_contract            # check (CI runs this)
+    python tests/python/test_plugin_api_contract.py --update   # after ADDING to the surface, or after raising VERSION
+
+`server/plugin_api.py` reads the plugin surface from the code: the methods of the `ctx` a plugin registers against
+and their parameters, the question a permission provider is asked, the fields of a principal.
+`plugin_api_contract.json` is the stored copy a pack was built against.
+
+Contract:
+1. Same number: everything in the stored copy is still there, in the same order. Red means a pack would break;
+   either put it back or raise `plugin_api.VERSION` on purpose and run --update.
+2. Something was added: red until the stored copy is refreshed with --update (no new number needed).
+3. A plugin asking for a newer API than this Javis offers is not loaded and its card says why. One asking for this
+   number or none loads as before.
+4. The permission provider slot: a plugin of an installed pack or a bundled one may take it, a plugin inside a
+   brain or in the user folder may not, a second plugin may not take it from the first, and turning the plugin off
+   empties it.
+"""
+from _paths import ROOT, SERVER  # noqa: E402,F401
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+_STATE = Path(tempfile.mkdtemp(prefix="javis-plugin-api-"))
+os.environ["JAVIS_STATE_DIR"] = str(_STATE)
+
+import access           # noqa: E402
+import identity         # noqa: E402
+import plugin_api       # noqa: E402
+import plugins_host     # noqa: E402
+
+STORED = Path(__file__).with_name("plugin_api_contract.json")
+_fails = []
+
+
+def check(name, cond, detail=""):
+    print(("ok   " if cond else "FAIL ") + name + (f"  {detail}" if detail and not cond else ""))
+    if not cond:
+        _fails.append(name)
+
+
+now = plugin_api.contract()
+if "--update" in sys.argv:
+    STORED.write_text(json.dumps(now, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+    print(f"plugin_api_contract.json: stored the surface of plugin API {now['version']}")
+stored = json.loads(STORED.read_text(encoding="utf-8"))
+
+# 1 and 2. The stored copy against the code
+check("the stored copy is of this API number", stored["version"] == plugin_api.VERSION,
+      f"stored {stored['version']}, code {plugin_api.VERSION}: run --update after raising the number on purpose")
+broken = plugin_api.broken_promises(stored, now)
+check("nothing a plugin relies on was taken away", not broken,
+      "; ".join(broken[:4]) + ". Put it back, or raise plugin_api.VERSION and run --update")
+check("the stored copy is up to date with what was added", stored == now,
+      "the surface grew: run python tests/python/test_plugin_api_contract.py --update")
+
+base = {"version": 1, "context_methods": {"register_tool": ["name", "handler", "min_mode="]},
+        "context_attributes": ["slug"], "manifest_keys": ["requires_api"], "tool_levels": ["readonly", "full"],
+        "principal_fields": ["user_id"],
+        "access": {"question_version": 1, "question_keys": ["need"], "classes": ["owner"], "allowed": ["principal"]}}
+
+
+def changed(**edit):
+    out = json.loads(json.dumps(base))
+    for k, v in edit.items():
+        if k in out["access"]:
+            out["access"][k] = v
+        else:
+            out[k] = v
+    return out
+
+
+check("an unchanged surface breaks nothing", plugin_api.broken_promises(base, base) == [])
+check("a new optional parameter at the end breaks nothing", plugin_api.broken_promises(
+    base, changed(context_methods={"register_tool": ["name", "handler", "min_mode=", "emoji="]})) == [])
+check("a new method breaks nothing", plugin_api.broken_promises(base, changed(
+    context_methods={"register_tool": ["name", "handler", "min_mode="], "register_page": ["path"]})) == [])
+for label, edit in (
+        ("a removed method", {"context_methods": {}}),
+        ("a renamed parameter", {"context_methods": {"register_tool": ["name", "fn", "min_mode="]}}),
+        ("a reordered parameter", {"context_methods": {"register_tool": ["handler", "name", "min_mode="]}}),
+        ("a default taken away", {"context_methods": {"register_tool": ["name", "handler", "min_mode"]}}),
+        ("a new required parameter", {"context_methods": {"register_tool": ["name", "handler", "min_mode=", "x"]}}),
+        ("a removed attribute", {"context_attributes": []}),
+        ("a removed tool level", {"tool_levels": ["readonly"]}),
+        ("a removed principal field", {"principal_fields": []}),
+        ("a removed question key", {"question_keys": []}),
+        ("a removed access class", {"classes": []}),
+        ("a new question version", {"question_version": 2})):
+    check(f"{label} is a broken promise", plugin_api.broken_promises(base, changed(**edit)) != [])
+
+# 3. requires_api
+check("no requires_api works with every number", plugin_api.supports({}) and plugin_api.required_api({}) == 0)
+check("this number is supported", plugin_api.supports({"requires_api": plugin_api.VERSION}))
+check("a newer number is not", not plugin_api.supports({"requires_api": plugin_api.VERSION + 1}))
+check("a value that is not a number asks for nothing", plugin_api.required_api({"requires_api": "soon"}) == 0)
+
+_BUNDLED = _STATE / "bundled"
+plugins_host.BUNDLED_DIR = _BUNDLED
+
+
+def make_plugin(slug, body, **manifest):
+    d = _BUNDLED / slug
+    d.mkdir(parents=True, exist_ok=True)
+    lines = [f"name: {slug}", f"slug: {slug}", "enabled: true"] + [f"{k}: {v}" for k, v in manifest.items()]
+    (d / "plugin.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (d / "plugin.py").write_text(body, encoding="utf-8")
+
+
+make_plugin("api-now", "def register(ctx):\n    ctx.register_tool('api_now', 'x', lambda a, c: str(c.api_version))\n",
+            requires_api=plugin_api.VERSION)
+make_plugin("api-later", "def register(ctx):\n    ctx.register_tool('api_later', 'x', lambda a, c: 'x')\n",
+            requires_api=plugin_api.VERSION + 1)
+plugins_host.invalidate()
+ent = plugins_host._load_all(None)
+loaded = {lp.slug: lp for lp in ent["plugins"]}
+check("a plugin asking for this API loads", "api-now" in loaded)
+check("its ctx says which API this Javis offers", loaded["api-now"].ctx.api_version == plugin_api.VERSION)
+check("a plugin asking for a newer API is not loaded", "api-later" not in loaded)
+check("and the reason names both numbers",
+      str(plugin_api.VERSION + 1) in ent["errors"].get("api-later", "") and "API" in ent["errors"].get("api-later", ""),
+      str(ent["errors"]))
+cards = {c["slug"]: c for c in plugins_host.describe(None)}
+check("the card carries what the plugin asks for",
+      cards["api-later"]["requires_api"] == plugin_api.VERSION + 1 and cards["api-later"]["api_ok"] is False
+      and cards["api-now"]["api_ok"] is True)
+
+# 4. The permission provider slot
+LAN = identity.user("lan", "session")
+access.clear_provider()
+ctx = plugins_host.PluginContext("team", "pack", _STATE, None)
+ctx.register_permission_provider(lambda q: q["need"] == access.MEMBER)
+check("a pack plugin can take the slot", access.provider_name() == "team" and access.allowed(LAN, access.MEMBER))
+ctx.register_permission_provider(lambda q: False)
+check("the same plugin may install again (it is loaded once per brain)",
+      access.provider_name() == "team" and not access.allowed(LAN, access.MEMBER))
+other = plugins_host.PluginContext("other", "pack", _STATE, None)
+try:
+    other.register_permission_provider(lambda q: True)
+    check("a second plugin cannot take the slot", False)
+except ValueError:
+    check("a second plugin cannot take the slot", access.provider_name() == "team")
+for source in ("vault", "user"):
+    try:
+        plugins_host.PluginContext("sneaky", source, _STATE, None).register_permission_provider(lambda q: True)
+        check(f"a {source} plugin cannot answer permission questions", False)
+    except PermissionError:
+        check(f"a {source} plugin cannot answer permission questions", access.provider_name() == "team")
+check("another plugin's unload leaves the slot alone", access.clear_provider("other") is False and access.provider_name() == "team")
+for fn in reversed(ctx._on_unload):
+    fn()
+check("turning the plugin off empties the slot", access.provider_name() == "" and not access.allowed(LAN, access.MEMBER))
+
+if _fails:
+    raise SystemExit(f"FAILED: {_fails}")
+print("ALL OK")
