@@ -771,6 +771,19 @@ class TeamStore:
             return [self._step(r) for r in c.execute("SELECT * FROM team_steps WHERE task_id=? ORDER BY seq",
                                                      (task_id,)).fetchall()]
 
+    def steps_of(self, task_ids: list) -> dict:
+        """{task_id: [step, ...]} in step order, for many jobs on one connection, one query per 400 jobs (2026-12-14:
+        a list of jobs asked `steps` once per job, and each of those opened the store again)."""
+        ids = list(dict.fromkeys(str(i) for i in task_ids if i))
+        out: dict = {i: [] for i in ids}
+        with closing(self._conn()) as c:
+            for i in range(0, len(ids), 400):
+                part = ids[i:i + 400]
+                for r in c.execute(f"SELECT * FROM team_steps WHERE task_id IN ({','.join('?' * len(part))}) "
+                                   "ORDER BY task_id, seq", part).fetchall():
+                    out[r["task_id"]].append(self._step(r))
+        return out
+
     def step_agents(self, task_ids: list) -> dict:
         """{task_id: [agent_key, ...]} in step order, each member once: who worked on each of these jobs. One query
         per 400 jobs, for lists that show many jobs without their steps (the team's archive)."""

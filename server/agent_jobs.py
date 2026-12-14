@@ -173,7 +173,32 @@ def _blocked_on(agent_key: str, task: dict, steps: list) -> bool:
     return not owner or owner == agent_key
 
 
-def _team_jobs(agent_key: str, root: str, teams, tasks, window: int = TEAM_HISTORY, flags: Optional[dict] = None) -> list:
+def _team_rows(team_id: str, teams, tasks, window: int, memo: Optional[dict]) -> tuple:
+    """(queue, jobs to show, whether more finished jobs exist, {job id: steps}) of one team.
+
+    `memo` (2026-12-14) is shared by one request that asks about several assistants: each team is read once instead
+    of once per member, and the steps of its jobs in one query instead of one store open per job. Counting the jobs of
+    12 assistants in 300 teams took 6 s; a team has the same queue whichever member asks."""
+    key = (team_id, window)
+    if memo is not None and key in memo:
+        return memo[key]
+    q = tasks.team_queue(team_id)
+    hist, more = [], False
+    if window > 0:
+        hist = list(tasks.team_history(team_id, window + 1))
+        if len(hist) > window or len(hist) >= 500:
+            hist, more = hist[:window], True
+    rows = list(q.get("running") or []) + list(q.get("waiting") or []) + list(q.get("blocked") or []) + hist
+    many = getattr(teams, "steps_of", None)
+    steps = many([t["id"] for t in rows]) if callable(many) else {t["id"]: teams.steps(t["id"]) for t in rows}
+    got = (q, rows, more, steps)
+    if memo is not None:
+        memo[key] = got
+    return got
+
+
+def _team_jobs(agent_key: str, root: str, teams, tasks, window: int = TEAM_HISTORY, flags: Optional[dict] = None,
+               memo: Optional[dict] = None) -> list:
     out = []
     if teams is None:
         return out
@@ -189,18 +214,12 @@ def _team_jobs(agent_key: str, root: str, teams, tasks, window: int = TEAM_HISTO
     for team in teams.teams_of_agent(agent_key):
         if team.get("brain_id") != root:
             continue
-        q = tasks.team_queue(team["team_id"])
+        q, rows, more, steps_by = _team_rows(team["team_id"], teams, tasks, window, memo)
         waiting_pos = {t["id"]: i + 1 for i, t in enumerate(q.get("waiting") or [])}
-        hist = []
-        if window > 0:
-            hist = list(tasks.team_history(team["team_id"], window + 1))
-            if len(hist) > window or len(hist) >= 500:
-                hist = hist[:window]
-                if flags is not None:
-                    flags["done_more"] = True
-        rows = list(q.get("running") or []) + list(q.get("waiting") or []) + list(q.get("blocked") or []) + hist
+        if more and flags is not None:
+            flags["done_more"] = True
         for task in rows:
-            steps = teams.steps(task["id"])
+            steps = steps_by.get(task["id"]) or []
             mine = [s for s in steps if s.get("agent_key") == agent_key]
             verify = parse_brief(task.get("intent")) if task.get("assignee_key") == agent_key else {"kind": "task"}
             roles = []
@@ -770,7 +789,7 @@ def collect(agent_key: str, slug: str, root: str, *, brain_keys: Any = None, tea
             goals=None, principal=None, now: Optional[float] = None, source: str = "all", bucket: str = "",
             cursor: Any = None, limit: int = PAGE, history: bool = True, kanban_rows: Optional[list] = None,
             resolve: bool = True, done_since: float = 0, marks: Optional[dict] = None, runs=None,
-            steps_of=None, schedules: Any = None) -> dict:
+            steps_of=None, schedules: Any = None, team_memo: Optional[dict] = None) -> dict:
     """Một trang việc của một trợ lý.
 
     Trả {"jobs": trang, "counts": {ngăn: số} theo nguồn đang lọc, "source_counts": {nguồn: số}, "total", "next": cursor
@@ -790,7 +809,7 @@ def collect(agent_key: str, slug: str, root: str, *, brain_keys: Any = None, tea
     flags: dict = {}
     jobs, errors = [], []
     for name, fn in (("team", lambda: _team_jobs(agent_key, root, teams, tasks, max(window, TEAM_HISTORY if history
-                                                                                     else fresh), flags)),
+                                                                                     else fresh), flags, team_memo)),
                      ("chat", lambda: _kanban_jobs(agent_key, slug, root, brain_keys, tasks, sessions, goals,
                                                    history or bool(fresh), kanban_rows)),
                      ("auto", lambda: _auto_jobs(agent_key, goals, principal, max(window, GOAL_LIMIT if history
@@ -907,11 +926,12 @@ def active_counts(agents: dict, root: str, *, brain_keys: Any = None, teams=None
             schedules = schedules()     # read once for every assistant of the brain
         except Exception:  # noqa: BLE001
             schedules = None
+    team_memo: dict = {}    # a team's queue and steps are read once for all of its members (_team_rows)
     for slug, key in agents.items():
         got = collect(key or "", slug, root, brain_keys=brain_keys, teams=teams if key else None, tasks=tasks,
                       sessions=sessions, goals=goals if key else None, principal=principal, history=False,
                       kanban_rows=live, limit=1, resolve=False, done_since=since, marks=marks, runs=runs,
-                      schedules=schedules)
+                      schedules=schedules, team_memo=team_memo)
         c, failed = got["counts"], int(got.get("failed_recent") or 0)
         if c["running"] or c["needs_you"] or c["waiting"] or c["done"]:
             out[slug] = {"running": c["running"], "needs_you": c["needs_you"], "waiting": c["waiting"],
@@ -935,12 +955,13 @@ def verify_targets(agents: dict, exclude_slug: str, root: str, *, names: Optiona
                       limit=MAX_PAGE, resolve=False)
         mine = {j["id"] for j in got["jobs"]}
     seen, out = set(), []
+    team_memo: dict = {}
     for slug, key in agents.items():
         if slug == exclude_slug:
             continue
         got = collect(key or "", slug, root, brain_keys=brain_keys, teams=teams if key else None, tasks=tasks,
                       sessions=sessions, goals=goals if key else None, principal=principal, kanban_rows=rows,
-                      limit=per_agent, resolve=False)
+                      limit=per_agent, resolve=False, team_memo=team_memo)
         for j in got["jobs"]:
             # A self-run is not a job another assistant can be asked to verify (resolve_link does not know it).
             if j["id"] in seen or j["id"] in mine or j.get("kind") in ("verify", "auto_run"):
