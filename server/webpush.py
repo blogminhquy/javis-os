@@ -337,7 +337,8 @@ def huy_theo_phien(phien: str) -> int:
         d = _load_subs()
         truoc = len(d["subs"])
         d["subs"] = [s for s in d["subs"] if s.get("phien") != phien]
-        _save_subs(d)
+        if len(d["subs"]) != truoc:     # a sign-out of a device with no subscription writes nothing
+            _save_subs(d)
         return truoc - len(d["subs"])
 
 

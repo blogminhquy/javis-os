@@ -2886,7 +2886,9 @@ def resolve_vault(raw_vault):
                 p = Path(thu).expanduser().resolve()
                 if p.is_dir() and not vault_header_refused(p):
                     # Step 1 of 2 (brain_scope.py): a folder outside the brain list is still accepted, and recorded.
-                    brain_scope.note(p, _brains_dir(), "hub:vault-header")
+                    # The folder as written, so a brain of the list that is a link to another drive stays listed.
+                    brain_scope.note(Path(thu).expanduser(), _brains_dir(), "hub:vault-header",
+                                     identity.turn_user(turn_context.current()))
                     return str(p), "header", ""
             except Exception:
                 pass

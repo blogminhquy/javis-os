@@ -1,7 +1,7 @@
 """Every route declares who may use it, and an account that is not the owner gets only what that allows.
 
     python tests/run.py route_access            # check (CI runs this)
-    python tests/run.py route_access --update   # after adding or removing a route ON PURPOSE
+    python tests/python/test_route_access.py --update   # after adding or removing a route ON PURPOSE
 
 `server/route_access.json` gives every route one class: owner, admin, member, plugin or public (server/access.py).
 This test is red when a route has no line there. A new route is "owner" unless you decide otherwise: --update adds
@@ -87,8 +87,8 @@ raw = json.loads(access.TABLE_PATH.read_text(encoding="utf-8"))
 missing = [k for k in keys if k not in raw]
 stale = [k for k in raw if k not in set(keys)]
 check("every route is declared in server/route_access.json", not missing,
-      "run: python tests/run.py route_access --update, then set the class of: " + ", ".join(missing[:8]))
-check("the table has no route that is gone", not stale, "run --update; gone: " + ", ".join(stale[:8]))
+      "run: python tests/python/test_route_access.py --update, then set the class of: " + ", ".join(missing[:8]))
+check("the table has no route that is gone", not stale, "run: python tests/python/test_route_access.py --update; gone: " + ", ".join(stale[:8]))
 check("every class is a known one", all(v in access.CLASSES for v in raw.values()),
       str([k for k, v in raw.items() if v not in access.CLASSES][:5]))
 check("the table is sorted, so two changes rarely touch the same lines", list(raw) == sorted(raw))

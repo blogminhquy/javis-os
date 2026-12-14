@@ -1910,10 +1910,12 @@ def renew_session(token) -> bool:
 
 
 def _drop_key(key):
-    SESSIONS.pop(key, None)
-    SESSION_META.pop(key, None)
-    _save_sessions()
-    _save_session_meta()
+    # Nothing to drop (a sign-out with a stale or made-up cookie, which /auth/logout takes from anyone): write nothing.
+    had_session, had_meta = SESSIONS.pop(key, None) is not None, SESSION_META.pop(key, None) is not None
+    if had_session:
+        _save_sessions()
+    if had_session or had_meta:
+        _save_session_meta()
 
 
 def drop_session(token):

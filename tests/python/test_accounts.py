@@ -13,12 +13,13 @@ Contract:
    the owner cannot turn sign-in off.
 4. The account signs in on the same form with its id and its own password, and is that account, not the owner. The
    owner's sign-in is unchanged. A wrong password, an unknown name and an account with no password are refused the
-   same way.
+   same way. Its status and health answers carry none of the owner's own details.
 5. Locking an account ends its sessions at once and its API tokens are refused; reopening brings the tokens back.
    Removing it ends both for good. A session of an id with no account is not a session.
 6. Each account sees and signs out only its own devices. The owner changing their password signs out the owner's
    devices only. A new password for an account signs out that account.
-7. The owner cannot take a sign-in name an account already has. Signing out works for every account.
+7. The owner cannot take a sign-in name an account already has. Signing out works for every account, and a sign-out
+   with a cookie that is stale or made up writes nothing to disk.
 8. Only a plugin that ships with Javis or came in an installed pack may manage accounts.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
@@ -228,6 +229,11 @@ check("the account signs in with its id and password, case and stray spaces igno
       r.status_code == 200 and c.session_user(lan_tok) == "lan", r.text[:200])
 st = staff.get("/auth/status", headers=_LOCAL).json()
 check("the status names the account, not the owner", (st.get("user"), st.get("username")) == ("lan", "lan"), str(st))
+check("the status gives it none of the owner's own details (2FA codes left, the wizard)",
+      st.get("totp_recovery_left") is None and st.get("setup_step") == 0 and st.get("setup_done") is True, str(st))
+check("the owner still gets them", cl.get("/auth/status", headers=_LOCAL).json().get("totp_recovery_left") is not None)
+check("the health probe keeps the install paths from it", "cwd" not in staff.get("/health").json())
+check("but not from the owner", "cwd" in cl.get("/health").json())
 check("an owner route refuses it", staff.get("/_test/whoami", headers=_LOCAL).status_code == 403)
 check("its session is not the owner's", c.session_user(lan_tok) == "lan" and c.session_user(owner_tok) == "owner")
 
@@ -336,6 +342,20 @@ staff.cookies.clear()
 staff.cookies.set("javis_session", tam_tok)
 r = staff.post("/auth/logout", headers=_LOCAL)
 check("an account the provider grants nothing can still sign out", r.status_code == 200 and not c.valid_session(tam_tok), r.text[:200])
+import webpush               # noqa: E402
+_writes = []
+_saved = (c._save_sessions, c._save_session_meta, webpush._save_subs)
+c._save_sessions = lambda *a, **k: _writes.append("sessions")
+c._save_session_meta = lambda *a, **k: _writes.append("meta")
+webpush._save_subs = lambda *a, **k: _writes.append("push")
+try:
+    for junk in ("made-up-cookie-value-0123456789", tam_tok):
+        staff.cookies.clear()
+        staff.cookies.set("javis_session", junk)
+        r = staff.post("/auth/logout", headers=_LOCAL)
+finally:
+    c._save_sessions, c._save_session_meta, webpush._save_subs = _saved
+check("signing out with a stale or made-up cookie writes nothing", r.status_code == 200 and _writes == [], str(_writes))
 accounts.remove("tam")
 check("with the last account gone, sign-in follows the old rules again", not accounts.exist() and not c.require_login())
 check("the owner still has a password, so the gate stays", c.gate_active())
