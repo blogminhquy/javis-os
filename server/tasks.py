@@ -434,17 +434,15 @@ class TasksFeature:
                     for event in events.get(task["id"], [])
                 ]
                 task.pop("normalized_title", None)
-            data = {
-                "schema": 2,
-                "source": "kanban.sqlite3",
-                "orchestration": self.store.board_mode(root),
-                "tasks": tasks,
-                "updated": time.time(),
-            }
-            self.deps.atomic_write_text(
-                self._legacy_path(root),
-                json.dumps(data, ensure_ascii=False, indent=2),
-            )
+            # 2026-12-14: one job per line, each through the C encoder. `indent=2` sends the whole board through the
+            # pure-Python encoder: on a board at the 5,000-job limit that held the interpreter for well over a second
+            # after every single change of a job. The file is the same JSON document, with the same keys in the same
+            # order; a reader that parses it sees no difference, and a line-based diff now shows only the jobs that changed.
+            head = {"schema": 2, "source": "kanban.sqlite3", "orchestration": self.store.board_mode(root)}
+            text = (json.dumps(head, ensure_ascii=False)[:-1] + ', "tasks": [\n'
+                    + ",\n".join(json.dumps(task, ensure_ascii=False) for task in tasks)
+                    + '\n], "updated": ' + json.dumps(time.time()) + "}\n")
+            self.deps.atomic_write_text(self._legacy_path(root), text)
         except Exception as exc:
             print(f"[kanban snapshot] {type(exc).__name__}: {exc}", file=__import__("sys").stderr)
 

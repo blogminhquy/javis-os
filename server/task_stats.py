@@ -221,10 +221,12 @@ class TaskStats:
     def _tz(self):
         return self.deps.tz() if self.deps.tz else None
 
-    def ai_events(self, brain: str, since: float, until: float) -> list:
+    def ai_events(self, brain: str, since: float, until: float, kanban: bool = True) -> list:
+        """What Javis did between two times. `kanban=False` leaves the Kanban jobs out, for a caller that counts them
+        another way (saved_total)."""
         root = str(Path(self.deps.brain_root(brain)).resolve())
         store = self.deps.task_store() if self.deps.task_store else None
-        ev = kanban_events(store, root, since, until) + loop_events(root, since, until, self._tz())
+        ev = (kanban_events(store, root, since, until) if kanban else []) + loop_events(root, since, until, self._tz())
         logged = logged_events(root, since, until)
         seen = {(e["ref"], int(e["ts"])) for e in logged if e["kind"] in ("reminder", "notify")}
         # A run logged a moment after fired_at was stored: match on the reminder id within the same minute.
@@ -427,7 +429,18 @@ class TaskStats:
     def saved_total(self, brain: str) -> int:
         """All the time given back since the first record (minutes)."""
         mins = self.minutes(brain)
-        return sum(mins.get(e["kind"], 0) for e in self.ai_events(brain, 0, time.time() + 60) if e["status"] == "ok")
+        # 2026-12-14: every finished Kanban job is one "ok" event, so the store's running count of them stands in for
+        # reading, joining and parsing every event the brain ever recorded (2.6 s on a brain with 200,000 jobs, on
+        # every open of the stats). The other sources are read as before.
+        done = 0
+        store = self.deps.task_store() if self.deps.task_store else None
+        if store is not None:
+            try:
+                done = store.done_event_count(str(Path(self.deps.brain_root(brain)).resolve()))
+            except Exception as e:  # noqa: BLE001 - as kanban_events: an unreadable store counts as no jobs
+                print(f"[task-stats] kanban count unreadable: {type(e).__name__}: {e}")
+        rest = self.ai_events(brain, 0, time.time() + 60, kanban=False)
+        return mins.get("kanban", 0) * done + sum(mins.get(e["kind"], 0) for e in rest if e["status"] == "ok")
 
     def _make_router(self) -> APIRouter:
         router = APIRouter()
