@@ -20724,6 +20724,8 @@ async def _windows_watchdog_catch_up():
                 done = await asyncio.to_thread(windows_watchdog.sync, True)
                 if done == "installed":
                     print("[watchdog] registered: Javis restarts itself if it dies or hangs", file=sys.stderr)
+                elif done == "repaired":
+                    print("[watchdog] task pointed at an old runner, registered again", file=sys.stderr)
         except Exception as e:  # noqa: BLE001 - best effort, see windows_watchdog.py
             print(f"[watchdog] catch-up: {type(e).__name__}: {e}", file=sys.stderr)
 
