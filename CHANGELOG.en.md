@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.726.2] - 2026-12-14
+### Improved
+- **Downloading a folder: a real percentage bar while it zips.** The "Zipping..." line at the bottom of the screen now has a progress bar and a percentage under it. The number is real: Javis counts how much has been zipped against the folder's total size, so the bar keeps moving inside one very large file too. When the zipping is done the line goes away and the download starts as before.
+
 ## [0.726.1] - 2026-12-14
 ### Improved
 - **The bot inbox is faster under a filter.** Filtering by bot, by account, unread, needs reply or a search used to read the inbox two or three times for one page. Each page now reads it once: with 100,000 customer conversations, "needs reply" went from about 200 ms to 130 ms and one bot's chats from 205 ms to 135 ms.
