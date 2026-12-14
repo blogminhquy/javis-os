@@ -314,7 +314,8 @@ check("0.176 deleting archives first, then deletes, after one confirmation", /te
       && /call\("PATCH", "\/teams\/" \+ q\(id\), \{ status: "archived" \}\)/.test(teamsJs) && /call\("DELETE", "\/teams\/" \+ q\(id\)\)/.test(teamsJs));
 check("0.176 header: gear icon for settings, name is a rename button", /ic\("settings"\) \+ "<\/button>";\n    \}/.test(teamsJs)
       && teamsJs.includes('data-rename-head="1"'));
-check("0.176 page header hidden on every screen", /^body\.on-teams \.cview-head \{ display: none; \}/m.test(css));
+// 2026-12-14 (owner): no page has the shared heading any more, the element left index.html.
+check("0.176 page header hidden on every screen", !/class="cview-head"/.test(indexHtml));
 check("0.176 composer: + menu holds Assign job; mic and send sit on the right", /class="tm-plus" aria-haspopup="menu"/.test(teamsJs)
       && /role="menuitemcheckbox" aria-checked="/.test(teamsJs) && teamsJs.includes('class="tm-mic') && indexHtml.includes("/static/dictate.js"));
 const D = require(path.join(ROOT, "dashboard", "dictate.js"));
@@ -526,7 +527,7 @@ check("T5 console.js: trang Nhóm dùng cview-flush, body.on-teams; rời trang 
       && /_pageLeave = \(\) => \{\s*el\.classList\.remove\("cview-flush"\);\s*document\.body\.classList\.remove\("on-teams"\);/.test(consoleJs));
 check("T5 điện thoại: ẩn linh vật trên trang Nhóm; 0.176 bỏ đầu trang chung ở MỌI cỡ màn",
       /@media \(max-width: 760px\) \{[\s\S]*body\.on-teams #javisPet \{ display: none; \}/.test(css)
-      && /^body\.on-teams \.cview-head \{ display: none; \}/m.test(css));
+      && !/class="cview-head"/.test(indexHtml));
 check("T5 khung soạn một hàng: nút +, ô chữ, mic, nút gửi; ô chữ không còn chiếm trọn hàng",
       /class="tm-plus" aria-haspopup="menu"/.test(teamsJs) && /textarea class="tm-input" rows="1"/.test(teamsJs)
       && !/\.tm-input \{ flex-basis: 100%; \}/.test(css) && /\.tm-row \{ display: flex; align-items: flex-end;/.test(css));

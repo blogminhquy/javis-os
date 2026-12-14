@@ -34,7 +34,7 @@ In short: a skill is **know-how**, a plugin is **code that really runs**, an MCP
 
 ## Where to open it in Javis
 
-Open the dashboard (default port 7777), look at the left navigation rail, click the **Capabilities** group to open it, then click **Plugins**. The page header reads **Plugins** with the subtitle "Native tools/hooks for every engine".
+Open the dashboard (default port 7777), look at the left navigation rail, click the **Capabilities** group to open it, then click **Plugins**. The page opens straight on the list of plugins.
 
 Right under the heading are three introductory blocks:
 
