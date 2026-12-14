@@ -1056,23 +1056,6 @@
   function _injectExtraCss() {
     if (_fmCss) return; _fmCss = true;
     const css = `
-    .fm-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
-    .fm-crumb{flex:1;min-width:160px;font-size:15px;color:var(--text3)}
-    .fm-crumb a{color:var(--link-ink);cursor:pointer;text-decoration:none} .fm-crumb a:hover{text-decoration:underline}
-    .fm-actions{display:flex;gap:6px;flex-wrap:wrap}
-    .fm-search-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-    .fm-search{flex:1 1 360px;max-width:700px;margin:0;padding:8px 11px;border-radius:10px}
-    .fm-search input{font-size:14px}
-    .fm-search-modes{margin:0;flex:none}
-    .fm-search-meta{min-width:130px;color:var(--text3);font-size:12px}
-    .fm-search-row{cursor:pointer}
-    .fm-search-main{flex:1;min-width:0}
-    .fm-search-name{display:flex;align-items:center;gap:8px;color:var(--text);font-size:15px}
-    .fm-search-path,.fm-search-snip{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .fm-search-path{margin-top:2px;color:var(--text3);font-size:12px}
-    .fm-search-snip{margin-top:3px;color:var(--text3);font-size:12px}
-    .fm-search-kind{flex:none;color:var(--text3);font-size:11px;border:1px solid var(--hairline);border-radius:99px;padding:2px 7px}
-    .fm-search-row .fm-row-act{opacity:1}
     .fm-uplabel{cursor:pointer}
     .fm-list{display:flex;flex-direction:column;border:1px solid var(--hairline);border-radius:10px;overflow:hidden}
     .fm-row{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--surface-2);cursor:default}
@@ -1181,6 +1164,7 @@
     if (document.getElementById("fmEdit")) _fmRoiTrang();
     document.body.classList.add("on-files");
     _pageLeave = _fmRoiTrang;
+    const more = `<button class="s-btn-ghost fm-more" aria-label="${window.t("cs.vt_more")}">⋯</button>`;
     el.innerHTML = `<div class="fm-page">
       <div class="cview-section fm-browse">
       <div class="fm-search-tools">
@@ -1199,12 +1183,16 @@
         <div class="fm-crumb" id="fmCrumb"></div>
         <div class="fm-actions">
           <button class="s-btn-ghost" id="fmUp">↑ ${window.t("cs.fm_up")}</button>
-          <button class="s-btn-ghost" id="fmHome" title="${window.t("cs.fm_home_title")}">${ic("house")} Brain</button>
+          <span class="fm-grp">
           <button class="s-btn-ghost" id="fmNewDir">+ ${window.t("cs.fm_new_dir")}</button>
           <button class="s-btn-ghost" id="fmNewFile">+ File</button>
           <label class="s-btn-ghost fm-uplabel">⤒ ${window.t("cs.fm_upload")}<input type="file" id="fmUpload" hidden multiple></label>
+          </span><button class="s-btn-ghost fm-more" aria-label="${window.t("ws.new_item")}">+</button>
+          <span class="fm-grp">
+          <button class="s-btn-ghost" id="fmHome" title="${window.t("cs.fm_home_title")}">${ic("house")} Brain</button>
           <button class="s-btn-ghost" id="fmZipCur" title="${window.t("cs.fm_zip_title")}">⤓ ${window.t("cs.fm_zip_btn")}</button>
-          <button class="s-btn-ghost" id="fmRefresh">↻</button>
+          <button class="s-btn-ghost" id="fmRefresh">↻<i> ${window.t("store.refresh")}</i></button>
+          </span>${more}
         </div>
       </div>
       <div id="fmFix"></div>
@@ -1214,9 +1202,16 @@
       <div class="fm-edit" id="fmEdit"></div>
     </div>`;
     const listEl = el.querySelector("#fmList"), crumbEl = el.querySelector("#fmCrumb");
-    // 2026-12-14: on a phone a row's buttons sit behind this one, so the file's name has the row (console.css).
-    const more = () => `<button class="fm-more" aria-expanded="false" aria-label="${window.t("cs.vt_more")}">⋯</button>`;
-    listEl.onclick = (e) => { const b = e.target.closest(".fm-more"); if (b) b.setAttribute("aria-expanded", b.parentNode.classList.toggle("acts-on")); };
+    // 2026-12-14, phone: a row's buttons, and each toolbar group, are hidden (console.css) and open as one menu from
+    // the "more" button right after them, so a file's name has the row and the toolbar is one line.
+    const FM_ICON = { fmNewDir: "folder-plus", fmNewFile: "file-text", fmHome: "house", fmZipCur: "download", fmRefresh: "refresh-cw",
+      edit: "square-pen", view: "eye", open: "external-link", ren: "pencil", dl: "download", zip: "download", del: "trash-2", loc: "folder-open" };
+    el.firstChild.onclick = (e) => {
+      const b = e.target.closest(".fm-more");
+      if (b) _vtMenu(b, [...b.previousElementSibling.querySelectorAll("button,label")].map(x => ({
+        icon: FM_ICON[x.id || x.dataset.act] || "file-up", label: x.textContent.replace(/^[^\p{L}]+/u, "").trim(),
+        danger: x.classList.contains("danger"), run: () => x.click() })));
+    };
     const searchInput = el.querySelector("#fmSearch"), searchClear = el.querySelector("#fmSearchClear");
     const searchMeta = el.querySelector("#fmSearchMeta"), missEl = el.querySelector("#fmMiss");
     const fixEl = el.querySelector("#fmFix");
@@ -1367,6 +1362,8 @@
       parts.forEach(p => { acc = acc ? acc + "/" + p : p; html += ` / <a data-p="${esc(acc)}">${esc(p)}</a>`; });
       crumbEl.innerHTML = html;
       crumbEl.querySelectorAll("a").forEach(a => a.onclick = () => load(a.dataset.p));
+      crumbEl.scrollLeft = 9e9;   // phone: one line, the folder you are in stays in view
+      crumbEl.classList.toggle("cut", crumbEl.scrollLeft > 0);
     }
     function setSearchMode(mode) {
       if (searchTimer) clearTimeout(searchTimer);
@@ -1434,8 +1431,8 @@
           <span class="fm-search-path">${esc(it.path || "")}</span>
           ${it.snippet ? `<span class="fm-search-snip">${esc(it.snippet)}</span>` : ""}
         </span>
-        <span class="fm-search-kind">${esc(match)}</span>${more()}
-        <span class="fm-row-act"><button data-act="open">${window.t("cs.fm_open")}</button><button data-act="dl" title="${window.t("cs.fm_dl_title")}">⤓ ${window.t("cs.fm_dl")}</button><button data-act="loc">${window.t("cs.fm_loc")}</button></span>`;
+        <span class="fm-search-kind">${esc(match)}</span>
+        <span class="fm-row-act"><button data-act="open">${window.t("cs.fm_open")}</button><button data-act="dl" title="${window.t("cs.fm_dl_title")}">⤓ ${window.t("cs.fm_dl")}</button><button data-act="loc">${window.t("cs.fm_loc")}</button></span>${more}`;
       const openHit = () => {
         if (editable || viewable) moTrongTrang(it.path, target);
         else window.open(rawUrl(it.path), "_blank");
@@ -1470,8 +1467,8 @@
       acts += `<button data-act="del" class="danger" title="${window.t("common.delete")}">${window.t("common.delete")}</button>`;
       div.innerHTML = `<span class="fm-ico">${it.type === "dir" ? ic("folder") : _fileIcon(it.ext)}</span>
         <span class="fm-name">${esc(it.name)}</span>
-        <span class="fm-size">${it.type === "dir" ? "" : _humanSize(it.size)}</span>${more()}
-        <span class="fm-row-act">${acts}</span>`;
+        <span class="fm-size">${it.type === "dir" ? "" : _humanSize(it.size)}</span>
+        <span class="fm-row-act">${acts}</span>${more}`;
       // Click TÊN: thư mục → mở vào; ảnh/pdf/text → xem trước; file khác → mở tab mới.
       const nameGo = it.type === "dir" ? () => load(rel)
         : (editable || viewable) ? () => moTrongTrang(rel, it)

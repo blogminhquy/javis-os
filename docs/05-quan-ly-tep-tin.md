@@ -85,7 +85,13 @@ Về nút 🗑, có ba điều cần nhớ:
 
 Bên dưới là danh sách. Mỗi dòng gồm biểu tượng loại file, tên, dung lượng (với file), và một nhóm nút thao tác. Nhóm nút này luôn hiện (hơi mờ) và rõ hẳn khi bạn rê chuột vào dòng; trên máy tính bảng nó hiện rõ sẵn vì màn hình cảm ứng không có thao tác rê chuột.
 
-**Trên điện thoại** màn hình hẹp nên tên file được dành trọn hàng (dài thì xuống tối đa hai dòng). Chạm vào tên là mở file hoặc vào thư mục. Nhóm nút thao tác nằm sau nút **⋯** ở cuối hàng: chạm vào thì các nút (Sửa hoặc Xem, Đổi tên, Tải, Xoá) hiện ra ngay dưới hàng đó, chạm lần nữa thì gập lại. Kết quả tìm kiếm cũng theo cách này.
+**Trên điện thoại** màn hình hẹp nên trang được xếp gọn lại:
+
+- Thanh phía trên chỉ còn một dòng: nút **Lên**, đường dẫn (vuốt ngang để xem phần bị khuất), nút **+** và nút **⋯**. Chạm **+** để chọn Thư mục, File hoặc Tải lên. Chạm **⋯** để về thư mục Brain, tải cả thư mục hoặc làm mới danh sách.
+- Mỗi hàng là tên file (dài thì xuống tối đa hai dòng), dung lượng ghi nhỏ ngay bên dưới, và một nút **⋯** ở cuối hàng. Chạm vào tên là mở file hoặc vào thư mục. Chạm **⋯** thì hiện menu: Sửa hoặc Xem, Đổi tên, Tải, Xoá.
+- Kết quả tìm kiếm cũng theo cách này.
+
+Các nút vẫn là những nút trên máy tính, chỉ gom vào menu cho đỡ chật.
 
 ## Cách dùng (từng bước)
 
