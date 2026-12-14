@@ -173,6 +173,44 @@ r = cl.post("/_test/make-row")
 check("inside the owner's request the row stores nothing",
       r.status_code == 200 and r.json() == {"acting": "owner", "stored": "", "link": ""}, r.text[:200])
 check("after the request nothing stays bound", identity.connection() is None)
+
+# 7. The in-process chat socket (chat_bridge: Javis Gate, Javis Sync). It is opened inside an HTTP request, and the
+# Gate's route is public to the guard (the Gate checks its own token), so the guard binds nobody there.
+_seen = []
+
+
+async def _record_principal(ws):
+    _seen.append(main._chat_principal())
+
+
+_real_socket = main._chat_socket
+main._chat_socket = _record_principal
+
+
+@main.app.post("/hooks/_test/bridge")
+async def _bridge_probe(request: Request):
+    await main._bridge_chat_socket(None)
+    return {"request": identity.connection().user_id if identity.connection() else None}
+
+
+try:
+    cl.cookies.clear()
+    r = cl.post("/hooks/_test/bridge")
+    check("the guard binds nobody for a public request with no sign-in", r.status_code == 200 and r.json() == {"request": ""},
+          r.text[:200])
+    check("yet the turn the bridge starts there is the owner's", _seen[-1:] == [identity.owner("system")], _seen[-1:])
+    cl.cookies.set("javis_session", c.new_session("", "", user="lan"))
+    r = cl.post("/hooks/_test/bridge")
+    check("a known account keeps its own principal through the bridge",
+          r.status_code == 200 and _seen[-1:] == [identity.user("lan", "session")], _seen[-1:])
+    cl.cookies.set("javis_session", c.new_session("", ""))
+    r = cl.post("/hooks/_test/bridge")
+    check("so does the owner's session", r.status_code == 200 and _seen[-1:] == [identity.owner("session")], _seen[-1:])
+    check("the bridge leaves nothing bound", identity.connection() is None)
+    check("chat_bridge is handed the bridge entry, not the bare socket loop",
+          "chat_bridge.gan(lambda ws: _bridge_chat_socket(ws)" in open(os.path.join(SERVER, "main.py"), encoding="utf-8").read())
+finally:
+    main._chat_socket = _real_socket
 access.clear_provider()
 access.forget_table()
 

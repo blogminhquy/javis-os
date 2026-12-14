@@ -23508,9 +23508,26 @@ def _socket_permitted(connection) -> bool:
 
 def _chat_principal() -> "identity.Principal":
     """Who the turns of the current chat socket run for. `websocket_endpoint` binds the principal of a real
-    connection. With none bound, the server is calling `_chat_socket` itself (chat_bridge's in-process socket), which
-    only code in this process can do, so it is the owner acting through the system."""
+    connection and `_bridge_chat_socket` that of the in-process one. With none bound, the server is calling
+    `_chat_socket` itself outside any request, which only code in this process can do, so it is the owner acting
+    through the system."""
     return identity.connection() or identity.owner("system")
+
+
+async def _bridge_chat_socket(ws):
+    """`_chat_socket` for chat_bridge's in-process socket (Javis Gate, Javis Sync, the hub's chat tools).
+
+    That socket is opened inside an HTTP request, and the auth guard has bound that request's principal. The Gate's
+    route is public to the guard, because the Gate checks its own OAuth token, so the guard bound NOBODY there and
+    the turn would run as a stranger's: no owner tools, no owner chat id. Only code in this process can reach this
+    function, after its own check of the caller, so a request with no known account is the owner acting through the
+    system, as it was before the guard bound anything. A known account keeps its own principal."""
+    who = identity.connection()
+    token = identity.bind_connection(who if who is not None and who.known else identity.owner("system"))
+    try:
+        await _chat_socket(ws)
+    finally:
+        identity.reset_connection(token)
 
 
 async def _chat_socket(ws):
@@ -26512,7 +26529,7 @@ def _gate_base_url() -> str:
     return _domain.public_base_url()
 
 
-chat_bridge.gan(lambda ws: _chat_socket(ws), lambda: _CHAT_RUNTIME, _gate_luu_luot,
+chat_bridge.gan(lambda ws: _bridge_chat_socket(ws), lambda: _CHAT_RUNTIME, _gate_luu_luot,
                 models=_gate_models, model_cua=_gate_chat_model, bao=_gate_bao, base_url=_gate_base_url,
                 pin_effort=_gate_pin_effort,
                 # `_pin_chat_model` sits with the /sessions routes further down: looked up when called.
