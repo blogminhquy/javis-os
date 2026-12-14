@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.725.1] - 2026-12-14
+### Fixed
+- **A folder download now says "Zipping" for the whole wait.** After you asked for a folder, the screen said nothing until the .zip started to download. For a large folder that wait can be tens of seconds to a few minutes, and it looked like a lost tap. A phone was worse, because the button sits inside a closed menu. A line at the bottom of the screen now gives the file count and the size, and goes away when the download starts. It covers all three places that download a folder: the Files toolbar, a folder row in the list, and the menu in the folder tree.
+
 ## [0.725.0] - 2026-12-14
 ### Added
 - **An "Update all" button in the Javis Store.** When two or more installed packs have a new version, the banner at the top of the Store gets one more button. It lists every pack with its old and new version, marks the ones that run code, and after one confirm Javis updates them one after another.
