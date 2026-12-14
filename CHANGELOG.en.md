@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.723.5] - 2026-12-14
+### Improved
+- **The Connections group no longer holds an item with the same name as the group.** The item inside it is now called **Apps** and wears a four-squares icon. The Integrations item is now called **Webhook & API**, so its name says what is inside. Only the names and the icon changed: the pages, their links and every connection you made stay as they are.
+- **Javis points to the new names.** Notices, hints and the guides that used to say "the Connections page" or "the Integrations page" now say "the Apps page" and "the Webhook & API page", so nothing sends you to a name that is no longer on the menu. Saying "open apps" lands on the right page, and the old names still work.
+- **The menu on a computer is slightly wider** (160 to 176px) so the label "Webhook & API" shows in full.
+
 ## [0.723.4] - 2026-12-14
 ### Improved
 - **The left menu is as plain as it started.** The number next to Tasks (added in 0.721.0) is gone: the Tasks entry carries no mark at all. Chat, Partners and Teams still show a red dot when something there is unread, as before.

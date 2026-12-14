@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.723.5] - 2026-12-14
+### Cải thiện
+- **Menu nhóm Kết nối không còn hai chữ "Kết nối" chồng nhau.** Mục "Kết nối" bên trong nhóm nay tên là **Ứng dụng**, mang biểu tượng bốn ô vuông. Mục "Tích hợp" nay tên là **Webhook & API**, đọc tên là biết bên trong có gì. Chỉ đổi tên và biểu tượng: trang, đường link và mọi kết nối đã đấu giữ nguyên.
+- **Javis chỉ đường theo tên mới.** Thông báo, lời nhắc và tài liệu trước đây ghi "trang Kết nối" hay "trang Tích hợp" nay ghi "trang Ứng dụng" và "trang Webhook & API", nên bạn không bị chỉ tới một cái tên không còn trên menu. Nói "mở ứng dụng" là tới đúng trang, tên cũ vẫn dùng được.
+- **Thanh menu trên máy tính rộng thêm một chút** (160 lên 176px) để chữ "Webhook & API" hiện đủ, không bị cắt.
+
 ## [0.723.4] - 2026-12-14
 ### Cải thiện
 - **Menu trái gọn lại như ban đầu.** Con số cạnh mục Nhiệm vụ (thêm ở 0.721.0) đã được bỏ: mục Nhiệm vụ không còn dấu báo nào. Chat, Cộng sự và Team vẫn hiện chấm đỏ khi có tin chưa đọc, như trước.
