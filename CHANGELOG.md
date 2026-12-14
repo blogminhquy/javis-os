@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.732.2] - 2026-12-14
+### Bảo mật
+- **Tài khoản không phải chủ chỉ dùng được brain nằm trong thư mục brains.** Hỏi một thư mục khác trên máy thì lượt chat của họ về brain mặc định, còn trung tâm kết nối không trao brain nào, kể cả khi đường dẫn được gửi qua header. Lần bị chặn được ghi vào sổ thư mục ngoài danh sách.
+- **Chủ máy không đổi gì.** Chủ vẫn mở được brain ở thư mục bất kỳ, chỉ được ghi nhận như trước. Chatbot khách hàng và thư mục ghim của trang Coding cũng chạy như cũ.
+
 ## [0.732.1] - 2026-12-14
 ### Bảo mật
 - **Trang trạng thái đăng nhập và trang kiểm tra sức khoẻ chỉ đưa chi tiết riêng của chủ máy cho chính chủ.** Tài khoản khác không còn thấy số mã khôi phục 2FA còn lại, bước cài đặt đang dở, hay đường dẫn cài đặt trên máy.
