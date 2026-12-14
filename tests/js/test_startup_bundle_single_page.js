@@ -29,7 +29,8 @@ html.replace(/<script (?:defer )?src="\/static\/([\w./-]+\.js)(?:\?v=[\w.]+)?"/g
 // 1. Where the files are.
 const MOVED = {
   congviec: ["improvement-candidates.css", "improvement-experiments.js", "improvement-candidates.js", "studio.js", "workspace.js"],
-  packs: ["messenger-connect.js", "mcp-form-parse.js"],
+  // 2026-12-14: connect-accounts.js, the account rows of the Apps page, was written as a lazy file.
+  packs: ["messenger-connect.js", "mcp-form-parse.js", "connect-accounts.js"],
   // 2026-12-13: four more files that only their own page draws.
   logins: ["login-vault.js"], terminal: ["code-term.js"], learn: ["backup-link.js"],
   // 2026-12-13: the health scan and interface errors, opened from Settings > Updates.
@@ -130,7 +131,9 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    3102 (2026-12-14, +2.0 KB): the History column keeps the list of each history it showed (sessions-ui.js), so going
 //    back to an assistant paints its chats at once, and drops an answer that lands after the owner moved on. The column
 //    is on the Chat page, the first screen, so this is start-up code by nature.
-const CEILING = 3102 * 1024;
+//    3101 (2026-12-14, -2 KB): the accounts of the Apps page became rows. All of that code, and the chip code it
+//    replaced in console.js, is in connect-accounts.js (lazy group "packs").
+const CEILING = 3101 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

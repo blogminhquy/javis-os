@@ -64,7 +64,7 @@ check("the hidden attribute really hides the list (CSS display:grid would beat i
 check("Connected tab has a search box once there are more than 3 accounts",
   SRC.includes('conns.length > 3 ? \'<input class="js-input conn-search" id="connQ"'));
 check("the search covers accounts and built-in sources",
-  SRC.includes('#connList .conn-card') && SRC.includes('#ambWrap .amb-card'));
+  SRC.includes('let hits = drawAccounts();') && SRC.includes('#ambWrap .amb-card'));
 check("green notices about the engine are gone", !SRC.includes("cs.cn_w_chatgpt") && !SRC.includes("cs.cn_w_hub"));
 check("the yellow warning for an engine without tool calls stays", SRC.includes("cs.cn_w_notool_a"));
 check("search input is at least 16px", /\.conn-search \{[^}]*font-size: 16px/.test(CSS));

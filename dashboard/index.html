@@ -1180,6 +1180,7 @@
  ],
  "packs": [
   "/static/mcp-form-parse.js?v=1",
+  "/static/connect-accounts.js?v=1",
   "/static/messenger-connect.js?v=4",
   "/static/api-map-menu.js?v=1",
   "/static/gate-brain.js?v=1",
@@ -1415,6 +1416,8 @@
        workspace.js để renderCoding uỷ quyền được. -->
   <script src="/static/coding.js?v=13"></script>
   <!-- Console layer: console.js đăng ký store TRƯỚC khi Alpine khởi động (defer) -->
+  <!-- connect-accounts.js (the account rows of the Apps page) loads with the lazy group "packs"
+       (2026-12-14): only that page draws them. -->
   <!-- mcp-form-parse.js (reads a pasted MCP config for the "add your own MCP" form) loads with the lazy group "packs"
        (2026-12-13): only the Apps page opens that form. -->
   <!-- Webhooks section of the Work page (0.198.0): load BEFORE console.js, which mounts window.JavisWebhooks. -->

@@ -1402,9 +1402,105 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .conn-chip .cdot.hok { color: var(--green); }
 .conn-chip .cdot.herr { color: var(--red); }
 .conn-chip .cdot.hunk { color: var(--warn-ink); }
-.conn-chip.conn-fix { border-color: var(--danger-line); color: var(--red); background: var(--danger-wash); }
-.conn-chip.conn-fix:hover { background: var(--danger-wash); }
-.conn-chip .cstar { color: var(--warn-ink); }
+/* Connected accounts as rows (2026-12-14): one row template for every service and every count. The chips above stay
+   for the cards that hold a single account (GitHub, Messenger). Row: tick box, status dot, name with one line under
+   it, permission, menu. On a phone the permission moves under the name so a long name is not squeezed. */
+.acc-card { padding-bottom: 0; }
+.acc-card .prov-name { display: flex; align-items: center; gap: 4px; }
+/* Count line: its parts are split by a dot drawn in the gap before each part. A part that wraps starts at the left edge,
+   where the clip hides its dot, so a line never begins with a lone dot. The line under a name does the same on a phone. */
+.acc-sum { display: flex; flex-wrap: wrap; column-gap: 16px; font-size: 16px; line-height: 1.45; color: var(--text3); margin-top: 3px;
+  clip-path: inset(0 -60px 0 0); }
+.acc-sum-i { position: relative; white-space: nowrap; }
+.acc-sum-i::before { content: "·"; position: absolute; left: -11px; color: var(--text3); font-weight: 400; }
+.acc-sum-i.bad { color: var(--danger-ink); font-weight: 600; }
+.acc-guide { margin-top: 8px; }
+.acc-add, .acc-bulk .mp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; flex: none; }
+.acc-add .ic, .acc-bulk .mp-btn .ic { width: 17px; height: 17px; flex: none; }
+.acc-rows { margin: 14px -16px 0; border-top: 1px solid var(--glass-brd); }
+.acc-row { display: grid; grid-template-columns: 40px 10px minmax(0, 1fr) 118px 40px; column-gap: 12px; align-items: center;
+  padding: 6px 10px 6px 16px; min-height: 52px; border-bottom: 1px solid var(--hairline); }
+.acc-row:hover { background: var(--surface-1); }
+.acc-row.sel { background: var(--accent-wash); }
+.acc-rows:last-child .acc-row:last-child { border-bottom: 0; border-radius: 0 0 13px 13px; }
+.acc-ck { display: flex; align-items: center; justify-content: center; align-self: stretch; }
+label.acc-ck { cursor: pointer; }
+.acc-ck input { width: 20px; height: 20px; accent-color: var(--accent-solid); cursor: pointer; margin: 0; }
+.acc-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--text3); }
+.acc-dot.on, .acc-dot.hok { background: var(--green); }
+.acc-dot.herr { background: var(--red); }
+.acc-dot.hunk { background: var(--warn-ink); }
+.acc-dot.off { background: transparent; border: 2px solid var(--text3); }
+.acc-main { min-width: 0; }
+.acc-name { font-size: 16px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.acc-row.off .acc-name > span:first-child { color: var(--text3); }
+.acc-star { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--warn-ink); font-size: 13px;
+  font-weight: 600; white-space: nowrap; vertical-align: middle; }
+.acc-star .ic { width: 13px; height: 13px; }
+.acc-sub { font-size: 15px; line-height: 1.45; color: var(--text3); margin-top: 1px; }
+.acc-sub.lone, .acc-sub .acc-perm { display: none; }
+.acc-st.err { color: var(--danger-ink); }
+.acc-sep { margin: 0 7px; color: var(--text3); }
+/* Permission level in the warning colours the rest of Javis uses: full red, draft amber, read-only blue. */
+.acc-perm { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 500; white-space: nowrap; color: var(--red); }
+.acc-perm.safe { color: var(--warn-ink); }
+.acc-perm.readonly { color: var(--link-ink); }
+.acc-perm .ic { width: 16px; height: 16px; flex: none; }
+/* Reconnect is a text link in the row, not a boxed button: the red dot already says something is wrong. */
+.acc-fix { display: inline; border: 0; background: transparent; padding: 0; font: inherit; font-weight: 600; color: var(--danger-ink);
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; white-space: nowrap; cursor: pointer; }
+.acc-fix:hover { text-decoration-thickness: 2px; }
+.acc-more { width: 40px; height: 40px; flex: none; border: 0; border-radius: 10px; background: transparent; color: var(--text2);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.acc-more:hover { background: var(--surface-3); color: var(--text); }
+.acc-more .ic { width: 18px; height: 18px; }
+/* The foot holds the bulk bar and the show-all toggle. It sticks to the bottom of the screen only while a long list is
+   open or rows are ticked (.stick), so those controls stay in reach while scrolling. */
+.acc-foot { margin: 0 -16px; background: var(--bg2); border-top: 1px solid var(--glass-brd); border-radius: 0 0 13px 13px; overflow: hidden; }
+.acc-foot.stick { position: sticky; bottom: 0; z-index: 2; }
+.acc-bulk { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 10px; background: var(--accent-wash-2); }
+.acc-bulk + .acc-all { border-top: 1px solid var(--glass-brd); }
+.acc-bulk .mp-btn { margin-left: 0; background: var(--bg2); }
+.acc-bulk .mp-btn.danger { margin-left: 8px; }
+.acc-bulk-n { font-size: 16px; font-weight: 600; white-space: nowrap; }
+.acc-bulk-all { border: 0; background: transparent; color: var(--link-ink); font: inherit; font-size: 15px; text-decoration: underline;
+  padding: 8px 4px; white-space: nowrap; cursor: pointer; }
+.acc-bulk-sp { flex: 1; }
+.acc-all { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 48px; border: 0;
+  background: transparent; font: inherit; font-size: 16px; font-weight: 600; color: var(--accent-ink); cursor: pointer; }
+.acc-all:hover { background: var(--accent-wash); }
+.acc-all .ic { width: 18px; height: 18px; }
+.acc-menu-st { font-size: 15px; line-height: 1.45; padding: 0 2px 4px; overflow-wrap: anywhere; }
+.acc-del-list { margin: 0; padding-left: 20px; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
+.acc-del-plan .mp-note { font-size: 15px; line-height: 1.45; }
+/* What the delete takes away that cannot come back (a connector's own warning, the last copy of a key). */
+.acc-del-plan .acc-del-warn { color: var(--text); margin-bottom: 8px; }
+@media (max-width: 700px) {
+  .acc-add { width: 44px; height: 44px; padding: 0; }
+  .acc-add span { display: none; }
+  .acc-card .info-i { width: 40px; height: 40px; margin: -10px 0; }
+  .acc-more { width: 44px; height: 44px; }
+  .acc-row { grid-template-columns: 44px 10px minmax(0, 1fr) 44px; column-gap: 8px; padding: 8px 4px 8px 6px; min-height: 60px; }
+  .acc-perm-col, .acc-wide { display: none; }
+  /* The line under the name: permission, then the state after a dot. When it is too narrow the state drops to its own
+     line and its dot is clipped at the left edge, so a dot never hangs alone. */
+  .acc-sub, .acc-sub.lone { display: flex; flex-wrap: wrap; align-items: center; column-gap: 13px; clip-path: inset(-14px -60px -14px 0); }
+  .acc-sub .acc-perm { display: inline-flex; gap: 5px; }
+  .acc-sub .acc-perm .ic { width: 15px; height: 15px; }
+  .acc-sub > .acc-st { position: relative; white-space: nowrap; }
+  .acc-sub > .acc-st::before { content: "·"; position: absolute; left: -9px; color: var(--text3); font-weight: 400; }
+  .acc-star .ic { width: 15px; height: 15px; }
+  .acc-fix { padding: 12px 2px; margin: -12px -2px; }
+  /* Bulk bar on two lines: the count, then three labelled buttons of equal width. */
+  .acc-bulk { flex-wrap: wrap; padding: 4px 8px 10px; }
+  .acc-bulk-n { flex: 1; min-width: 0; }
+  .acc-bulk-all { padding: 10px 6px; }
+  .acc-bulk-sp { flex: none; width: 100%; height: 0; }
+  .acc-bulk .mp-btn { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 6px; }
+  .acc-bulk .mp-btn span { overflow: hidden; text-overflow: ellipsis; }
+  .acc-bulk .mp-btn.danger { margin-left: 0; }
+  .acc-bulk .mp-btn .ic { display: none; }
+}
 /* Khối B: wizard từng bước + kéo thả JSON + dùng lại key */
 .conn-steps { margin: 4px 0 10px; padding-left: 22px; display: flex; flex-direction: column; gap: 9px;
   font-size: 13.5px; line-height: 1.5; }

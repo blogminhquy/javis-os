@@ -8,18 +8,25 @@ const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "../..");
 const consoleSrc = fs.readFileSync(path.join(ROOT, "dashboard/console.js"), "utf8");
+const accSrc = fs.readFileSync(path.join(ROOT, "dashboard/connect-accounts.js"), "utf8");
 const plusSrc = fs.readFileSync(path.join(ROOT, "dashboard/composer-plus.js"), "utf8");
 const css = fs.readFileSync(path.join(ROOT, "dashboard/console.css"), "utf8");
 let fails = [];
 function check(name, cond) { console.log((cond ? "ok   " : "FAIL ") + name); if (!cond) fails.push(name); }
 
-const start = consoleSrc.indexOf("async function refreshConnHealth(");
-const body = start === -1 ? "" : consoleSrc.slice(start, consoleSrc.indexOf("\n  }\n", start));
-check("refreshConnHealth exists in console.js", start !== -1);
-check("a starting connection gets the amber dot (hunk), checked before the red branch",
-  /kind === "starting"\)\s*\{[\s\S]{0,200}classList\.add\("hunk"\)/.test(body)
-  && body.indexOf('kind === "starting"') < body.indexOf('classList.add("herr")'));
-check("the amber dot class exists in console.css", /\.cdot\.hunk\s*\{[^}]*warn/.test(css));
+// Since the accounts became rows (2026-12-14) the dot of one account is decided in accState(), which the health
+// refresh feeds: the same rule, read from the function that now owns it (connect-accounts.js, loaded with the page).
+const start = accSrc.indexOf("  function accState(");
+const body = start === -1 ? "" : accSrc.slice(start, accSrc.indexOf("\n  }\n", start));
+check("accState exists in connect-accounts.js and refreshConnHealth still feeds the rows",
+  start !== -1 && consoleSrc.includes("async function refreshConnHealth("));
+check("a starting connection gets the amber dot (hunk) and never falls through to the red one",
+  /kind === "starting"\) dot = "hunk"/.test(body) && /let dot = "herr";/.test(body)
+  && body.indexOf('let dot = "herr"') < body.indexOf('kind === "starting"'));
+check("a starting connection is not counted as needing a fix",
+  /bad: fix \|\| dot === "herr"/.test(body) && /fix = .*rec\.kind === "auth"/.test(body));
+check("the amber dot class exists in console.css, for chips and for rows",
+  /\.cdot\.hunk\s*\{[^}]*warn/.test(css) && /\.acc-dot\.hunk\s*\{[^}]*warn/.test(css));
 check("the + menu does not count a starting connection as needing a reconnect",
   /ok === false && h\[k\]\.kind !== "starting"/.test(plusSrc));
 check("the + menu shows a starting connection with the neutral (amber) dot, not the red one",
