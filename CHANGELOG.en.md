@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.728.0] - 2026-12-14
+### Improved
+- **The first step of the welcome wizard is now language and time zone.** Picking a language turns the whole wizard to it at once, the account step included.
+- **A new install no longer asks for an activation code.** Open the Javis link and create the account right away, from any device. Create it right after installing, because until then whoever opens the link first becomes the owner.
+- If a stranger got there first, set `JAVIS_ADMIN_PASSWORD` and `JAVIS_RESET_2FA=1` on Hostinger and Redeploy to take it back. A server that had an owner and lost the password stays locked as before.
+- To keep the code as before, set `JAVIS_REQUIRE_SETUP_CODE=1`. The code then waits in the logs, and the help popup has copy buttons.
+
 ## [0.727.3] - 2026-12-14
 ### Improved
 - **The Work page opens fast however many old jobs there are.** Tested with 200,000 jobs: opening the board went from about 1.9 seconds to under 0.1, and the change check every 3 seconds from 0.4 seconds to a few milliseconds. Speed no longer depends on the number of archived jobs.
