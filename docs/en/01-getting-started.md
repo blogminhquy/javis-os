@@ -38,9 +38,9 @@ Choose the interface language, time zone, your name and the assistant's name. Pi
 
 ### Step 2. Account
 
-On the computer running Javis, open `http://localhost:7777` for automatic verification. Remote admin setup requires a one-time code from the server. If you set `JAVIS_ADMIN_PASSWORD`, sign in with the existing account.
+On the computer running Javis, open `http://localhost:7777` for automatic verification. If you set `JAVIS_ADMIN_PASSWORD`, sign in with the existing account.
 
-If asked for an activation code, select **Where do I get a code?**. The easiest way: open the Javis logs and find the line `JAVIS ACTIVATION CODE`. Each time it starts, Javis prints a code that works for 24 hours. On Hostinger: hPanel, VPS, **Docker Manager**, open Javis and select **Logs**. In a terminal: `docker compose logs javis | grep "ACTIVATION CODE"`. For a new code right away, run `docker compose exec javis python server/admin_setup.py` (without Docker: `python server/admin_setup.py`); it works for 15 minutes. A new code replaces the previous one. If the code expired or was entered wrong five times, restart Javis for a new one.
+From this version a first install needs no activation code: whoever opens the Javis link before an account exists can create the owner account, so open the link and create yours right after installing (or preset `JAVIS_ADMIN_PASSWORD`). If a stranger got there first, set `JAVIS_ADMIN_PASSWORD` and `JAVIS_RESET_2FA=1` in your deploy configuration (Hostinger: the Environment box) and Redeploy; Javis resets the account to your password and signs every session out. A plain restart is not enough. To require a code as before, set `JAVIS_REQUIRE_SETUP_CODE=1`. Javis then prints a code to its logs on the line `JAVIS ACTIVATION CODE` at each start (it works for 24 hours), or run `docker compose exec javis python server/admin_setup.py` for a 15-minute code.
 
 Choose a username and enter your password twice (at least eight characters). You can also select **Generate password**. Save it in a password manager before pressing **Continue**.
 
@@ -210,10 +210,10 @@ Below the update panel is the version changelog: what each release added, pagina
 
 ## Public server: create the admin early and turn on 2FA
 
-Remote admin setup requires a one-time code from the server. If you set `JAVIS_ADMIN_PASSWORD`, sign in with the existing account.
+From this version a first install needs no activation code: whoever opens the Javis link before an account exists can create the owner account, so open the link and create yours right after installing (or preset `JAVIS_ADMIN_PASSWORD`). If a stranger got there first, set `JAVIS_ADMIN_PASSWORD` and `JAVIS_RESET_2FA=1` in your deploy configuration (Hostinger: the Environment box) and Redeploy; Javis resets the account to your password and signs every session out. A plain restart is not enough.
 
 - **Recommended:** set the environment variables `JAVIS_ADMIN_USER` and `JAVIS_ADMIN_PASSWORD` at deploy time (`install.sh` already asks for both). Javis creates the admin at startup and opening the app gives you a sign-in screen, with no gap at all. Details: [.env configuration](../16-cau-hinh-env.md).
-- Run `python server/admin_setup.py` in the Javis directory on the server. For Docker Compose, run `docker compose exec javis python server/admin_setup.py`.
+- Without presetting, open the link and create the account right after installing. To require a code as before, set `JAVIS_REQUIRE_SETUP_CODE=1`. Javis then prints a code to its logs on the line `JAVIS ACTIVATION CODE` at each start (it works for 24 hours), or run `docker compose exec javis python server/admin_setup.py` for a 15-minute code.
 - **After the first sign-in:** turn on two-factor authentication (2FA) on the **Account** page. See [Security & accounts](../14-bao-mat-tai-khoan.md).
 
 ## Quick reference: buttons and states

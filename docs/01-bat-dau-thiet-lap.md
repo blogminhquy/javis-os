@@ -38,9 +38,9 @@ Chọn ngôn ngữ giao diện, múi giờ, cách xưng hô và tên trợ lý. 
 
 ### Bước 2. Tài khoản
 
-Trên máy chạy Javis, mở `http://localhost:7777` để xác nhận tự động. Khi tạo tài khoản quản trị từ xa, bạn cần mã dùng một lần từ máy chủ. Nếu đã đặt `JAVIS_ADMIN_PASSWORD`, hãy đăng nhập bằng tài khoản có sẵn.
+Trên máy chạy Javis, mở `http://localhost:7777` để xác nhận tự động. Nếu đã đặt `JAVIS_ADMIN_PASSWORD`, hãy đăng nhập bằng tài khoản có sẵn.
 
-Nếu màn hình yêu cầu mã kích hoạt, chọn **Lấy mã ở đâu?**. Cách dễ nhất: mở nhật ký (Logs) của Javis và tìm dòng `JAVIS ACTIVATION CODE`. Mỗi lần khởi động, Javis in một mã dùng được 24 giờ. Trên Hostinger: hPanel, VPS, **Docker Manager**, mở Javis rồi chọn **Logs**. Trong terminal: `docker compose logs javis | grep "ACTIVATION CODE"`. Muốn mã mới ngay thì chạy `docker compose exec javis python server/admin_setup.py` (không dùng Docker: `python server/admin_setup.py`), mã này dùng được 15 phút. Mã mới thay thế mã cũ. Mã hết hạn hoặc nhập sai 5 lần thì khởi động lại Javis để có mã mới.
+Từ bản này, lần cài đầu không cần mã kích hoạt: ai mở link Javis trước khi có tài khoản sẽ tạo được tài khoản chủ, nên hãy mở link và tạo tài khoản ngay sau khi cài (hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD`). Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong cấu hình deploy (Hostinger: ô Environment) rồi Redeploy, Javis đặt lại tài khoản theo mật khẩu của bạn và đăng xuất mọi phiên. Khởi động lại thôi thì chưa đủ. Muốn bắt buộc mã như trước: đặt `JAVIS_REQUIRE_SETUP_CODE=1`. Khi đó Javis in mã vào nhật ký (Logs) ở dòng `JAVIS ACTIVATION CODE` mỗi lần khởi động (dùng được 24 giờ), hoặc chạy `docker compose exec javis python server/admin_setup.py` để lấy mã 15 phút.
 
 Chọn tên đăng nhập, nhập mật khẩu ít nhất 8 ký tự rồi nhập lại. Bạn cũng có thể chọn **Tạo mật khẩu mạnh** và lưu mật khẩu vào trình quản lý mật khẩu trước khi bấm **Tiếp tục**.
 
@@ -210,10 +210,10 @@ Bên dưới khung cập nhật là nhật ký phiên bản: từng bản có g�
 
 ## Server công khai: tạo admin sớm và bật 2FA
 
-Khi tạo tài khoản quản trị từ xa, bạn cần mã dùng một lần từ máy chủ. Nếu đã đặt `JAVIS_ADMIN_PASSWORD`, hãy đăng nhập bằng tài khoản có sẵn.
+Từ bản này, lần cài đầu không cần mã kích hoạt: ai mở link Javis trước khi có tài khoản sẽ tạo được tài khoản chủ, nên hãy mở link và tạo tài khoản ngay sau khi cài (hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD`). Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong cấu hình deploy (Hostinger: ô Environment) rồi Redeploy, Javis đặt lại tài khoản theo mật khẩu của bạn và đăng xuất mọi phiên. Khởi động lại thôi thì chưa đủ.
 
 - **Cách khuyến nghị:** khi deploy, đặt sẵn hai biến môi trường `JAVIS_ADMIN_USER` và `JAVIS_ADMIN_PASSWORD` (`install.sh` đã hỏi sẵn hai giá trị này). Javis tự tạo tài khoản admin lúc khởi động, mở app ra là màn đăng nhập luôn, không có khoảng trống nào. Chi tiết biến môi trường xem [Cấu hình .env](16-cau-hinh-env.md).
-- Chạy `python server/admin_setup.py` trong thư mục cài Javis trên máy chủ. Với Docker Compose, chạy `docker compose exec javis python server/admin_setup.py`.
+- Không đặt sẵn thì mở link và tạo tài khoản ngay sau khi cài. Muốn bắt buộc mã như trước: đặt `JAVIS_REQUIRE_SETUP_CODE=1`. Khi đó Javis in mã vào nhật ký (Logs) ở dòng `JAVIS ACTIVATION CODE` mỗi lần khởi động (dùng được 24 giờ), hoặc chạy `docker compose exec javis python server/admin_setup.py` để lấy mã 15 phút.
 - **Sau lần đăng nhập đầu:** bật xác thực 2 lớp (2FA) ở trang **Tài khoản**. Xem [Bảo mật & tài khoản](14-bao-mat-tai-khoan.md).
 
 ## Bảng tra nhanh nút và trạng thái

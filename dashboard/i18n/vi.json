@@ -35,7 +35,7 @@
   "setup.two": "Xác thực hai lớp",
   "setup.enable": "Bật 2FA",
   "setup.start": "Bắt đầu sử dụng",
-  "setup.footer": "Giữ kín mật khẩu và mã kích hoạt của bạn.",
+  "setup.footer": "Giữ kín mật khẩu của bạn.",
   "setup.tip": "Hãy lưu mật khẩu vào trình quản lý mật khẩu. Bạn có thể đổi trong phần Tài khoản.",
   "setup.expiry": "Mã hết hạn hoặc nhập sai 5 lần: khởi động lại Javis (nút Restart) để có mã mới.",
   "setup.password": "Ít nhất 8 ký tự",

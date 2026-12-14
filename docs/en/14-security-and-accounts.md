@@ -57,7 +57,7 @@ The safety principle is fail-closed: if the server listens on an address that is
 
 ### A. Creating the first admin account on a VPS or public server
 
-Remote admin setup requires a one-time code from the server. If you set `JAVIS_ADMIN_PASSWORD`, sign in with the existing account.
+From this version a first install needs no activation code: whoever opens the Javis link before an account exists can create the owner account, so open the link and create yours right after installing (or preset `JAVIS_ADMIN_PASSWORD`). If a stranger got there first, set `JAVIS_ADMIN_PASSWORD` and `JAVIS_RESET_2FA=1` in your deploy configuration (Hostinger: the Environment box) and Redeploy; Javis resets the account to your password and signs every session out. A plain restart is not enough.
 
 **Way 1 - Set the admin through environment variables (recommended):**
 
@@ -67,9 +67,9 @@ Remote admin setup requires a one-time code from the server. If you set `JAVIS_A
 2. Start Javis. At boot it creates the admin from these two variables and **closes** the create-account screen entirely. Opening the app takes you straight to the sign-in screen.
 3. Sign in with the user and password you just set.
 
-**Way 2. Use an activation code**
+**Way 2. Use an activation code (only with `JAVIS_REQUIRE_SETUP_CODE=1`)**
 
-1. Run `python server/admin_setup.py` in the Javis directory on the server. For Docker Compose, run `docker compose exec javis python server/admin_setup.py`. Use the same environment and state directory as Javis.
+1. The code waits in the logs on the line `JAVIS ACTIVATION CODE`, valid for 24 hours. Or run `python server/admin_setup.py` in the Javis directory on the server. For Docker Compose, run `docker compose exec javis python server/admin_setup.py`. Use the same environment and state directory as Javis.
 2. Open the HTTPS dashboard and enter the nine digits, username and password (at least eight characters). Confirm your password and select **Continue**.
 3. A code works once and expires after 15 minutes or five failed attempts. Run the command again to replace it. Keep the code private.
 
@@ -114,7 +114,7 @@ Manual way on a server:
 2. Delete (or empty) the `"auth"` block in `settings.json` in the state folder (Docker: `/data/state/settings.json`).
 3. Set `JAVIS_ADMIN_PASSWORD` (and `JAVIS_ADMIN_USER` if you want) then restart. Javis recreates the admin from the environment variables at boot.
 
-A missing password on a machine with a previous owner blocks remote setup. Running `python tools/reset_auth.py` on the host reopens setup for 24 hours. Remote setup still requires a fresh activation code as described above.
+A missing password on a machine with a previous owner blocks remote setup. Running `python tools/reset_auth.py` on the host reopens setup for 24 hours. During those 24 hours another device can also create the account (with a code if `JAVIS_REQUIRE_SETUP_CODE` is on).
 
 ### D. Signing out
 

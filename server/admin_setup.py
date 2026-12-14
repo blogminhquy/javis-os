@@ -40,6 +40,17 @@ def claim():
             yield db, config.read_settings()
 
 
+def code_required():
+    """Whether a first account created from another device needs a code. Off by default since 2026-12-14.
+
+    The owner decided on 2026-12-14 that a new install opens straight onto the account form, from any device: the code
+    was the step new owners on a VPS could not get past. The cost is known and accepted: until the first account
+    exists, whoever opens the link first becomes the owner. Two things stay closed whatever this says: a server that
+    has had an owner and lost the password (config.setup_locked, the 2026-11-22 incident) only opens on the machine
+    itself, and JAVIS_ADMIN_PASSWORD makes the account at start. JAVIS_REQUIRE_SETUP_CODE=1 brings the code back."""
+    return (os.getenv("JAVIS_REQUIRE_SETUP_CODE", "") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _generation():
     # A code issued before a new recovery request must not authorize that request.
     try:
@@ -88,8 +99,11 @@ def announce():
     """At server start, when the first account still needs a code: put a fresh one in the server's log.
 
     A new owner on a VPS panel (Hostinger's Docker Manager, for one) opens the Logs of Javis with one click and copies
-    the code, with no terminal and no command to remember. The server already has an owner, is locked, or takes its
-    password from JAVIS_ADMIN_PASSWORD: nothing is printed. Returns the code, or None."""
+    the code, with no terminal and no command to remember. Only with JAVIS_REQUIRE_SETUP_CODE on (code_required); the
+    server already has an owner, is locked, or takes its password from JAVIS_ADMIN_PASSWORD: nothing is printed.
+    Returns the code, or None."""
+    if not code_required():
+        return None
     try:
         code = issue(START_LIFETIME)
     except ValueError:

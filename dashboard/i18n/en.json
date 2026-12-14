@@ -35,7 +35,7 @@
   "setup.two": "Two-factor authentication",
   "setup.enable": "Set up 2FA",
   "setup.start": "Start using Javis",
-  "setup.footer": "Keep your password and activation code private.",
+  "setup.footer": "Keep your password private.",
   "setup.tip": "Save your password in a password manager. You can change it under Account after signing in.",
   "setup.expiry": "Code expired or 5 wrong tries: restart Javis (the Restart button) for a new one.",
   "setup.password": "At least 8 characters",

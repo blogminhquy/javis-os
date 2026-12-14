@@ -14,6 +14,9 @@ os.environ["JAVIS_STATE_DIR"] = state
 os.environ["BRAINS_DIR"] = str(Path(state) / "brains")
 os.environ["JAVIS_SESSIONS_DB"] = str(Path(state) / "sessions.db")
 os.environ["JAVIS_REQUIRE_LOGIN"] = "1"      # giả lập deploy public
+# Sections 1-5 test the code itself, which is opt-in since 2026-12-14 (admin_setup.code_required). Section 6 tests the
+# default: a first install opens without one.
+os.environ["JAVIS_REQUIRE_SETUP_CODE"] = "1"
 
 import admin_setup  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
@@ -166,6 +169,29 @@ s = cfgmod.read_settings()
 check("a bad timezone or language does not block the account and is not stored",
       r.status_code == 200 and s["locale"].get("tz") == "Europe/Berlin" and s["locale"].get("ui_lang") == "en", r.text)
 check("the log code is announced at server start", "admin_setup.announce()" in _main)
+
+# ---- 6. Default since 2026-12-14: a first install needs no code, a lost-password server stays closed ----
+os.environ.pop("JAVIS_REQUIRE_SETUP_CODE", None)
+s = cfgmod.read_settings()
+for k in ("auth", "setup_step", "setup_done", "setup_names"):
+    s.pop(k, None)
+cfgmod.write_settings(s, clear_account=True); cfgmod.release_owner()
+fresh = TestClient(app, client=("192.0.2.9", 50009), base_url="https://example.org")
+status = fresh.get("/auth/status").json()
+check("a first install asks no code from another device", status["needs_setup"] and not status["activation_required"])
+check("another device is not called verified", status["this_device"] is False
+      and local.get("/auth/status").json()["this_device"] is True)
+_log = io.StringIO()
+with contextlib.redirect_stdout(_log):
+    check("no code printed to the log by default", admin_setup.announce() is None and "ACTIVATION" not in _log.getvalue())
+r = fresh.post(route, data=dict(form, username="moi"))
+check("the first account is made from another device without a code", r.status_code == 200 and r.json().get("ok"), r.text)
+check("and only once", fresh.post(route, data=dict(form, username="ke-la")).status_code == 400
+      and cfgmod.read_settings()["auth"]["username"] == "moi")
+s = cfgmod.read_settings(); s.pop("auth", None); cfgmod.write_settings(s, clear_account=True)
+check("lost password: the server remembers it had an owner", cfgmod.setup_locked(cfgmod.read_settings()))
+r = TestClient(app, client=("192.0.2.10", 50010), base_url="https://example.org").post(route, data=dict(form, username="ke-la"))
+check("lost password: another device still cannot make an account", r.status_code == 403 and not cfgmod.auth_enabled(), r.text)
 
 _html = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
 _app = (ROOT / "dashboard" / "app.js").read_text(encoding="utf-8")

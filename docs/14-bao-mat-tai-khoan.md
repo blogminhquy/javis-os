@@ -57,7 +57,7 @@ Nguyên tắc an toàn (fail-closed): nếu server nghe địa chỉ **không ph
 
 ### A. Tạo tài khoản admin lần đầu trên VPS/public
 
-Khi tạo tài khoản quản trị từ xa, bạn cần mã dùng một lần từ máy chủ. Nếu đã đặt `JAVIS_ADMIN_PASSWORD`, hãy đăng nhập bằng tài khoản có sẵn.
+Từ bản này, lần cài đầu không cần mã kích hoạt: ai mở link Javis trước khi có tài khoản sẽ tạo được tài khoản chủ, nên hãy mở link và tạo tài khoản ngay sau khi cài (hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD`). Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong cấu hình deploy (Hostinger: ô Environment) rồi Redeploy, Javis đặt lại tài khoản theo mật khẩu của bạn và đăng xuất mọi phiên. Khởi động lại thôi thì chưa đủ.
 
 **Cách 1 - Đặt sẵn admin bằng biến môi trường (khuyến nghị):**
 
@@ -67,9 +67,9 @@ Khi tạo tài khoản quản trị từ xa, bạn cần mã dùng một lần t
 2. Khởi động Javis. Lúc boot, Javis tự tạo admin từ 2 biến này và **đóng luôn** màn tạo tài khoản. Bạn mở app là vào thẳng màn đăng nhập.
 3. Đăng nhập bằng đúng user/password vừa đặt.
 
-**Cách 2. Dùng mã kích hoạt**
+**Cách 2. Dùng mã kích hoạt (chỉ khi đặt `JAVIS_REQUIRE_SETUP_CODE=1`)**
 
-1. Chạy `python server/admin_setup.py` trong thư mục cài Javis trên máy chủ. Với Docker Compose, chạy `docker compose exec javis python server/admin_setup.py`. Dùng cùng môi trường và thư mục trạng thái với Javis.
+1. Mã nằm sẵn trong nhật ký (Logs) ở dòng `JAVIS ACTIVATION CODE`, dùng được 24 giờ. Hoặc chạy `python server/admin_setup.py` trong thư mục cài Javis trên máy chủ. Với Docker Compose, chạy `docker compose exec javis python server/admin_setup.py`. Dùng cùng môi trường và thư mục trạng thái với Javis.
 2. Mở dashboard qua HTTPS, nhập mã 9 chữ số, tên đăng nhập và mật khẩu ít nhất 8 ký tự. Nhập lại mật khẩu và bấm **Tiếp tục**.
 3. Mã chỉ dùng một lần, hết hạn sau 15 phút hoặc 5 lần nhập sai. Chạy lại lệnh để thay mã. Giữ kín mã này.
 
@@ -118,7 +118,7 @@ Cách thủ công (máy không dùng env):
 2. Xoá (hoặc làm rỗng) khối `"auth"` trong `settings.json` ở thư mục state (Docker: `/data/state/settings.json`).
 3. Đặt `JAVIS_ADMIN_PASSWORD` (và `JAVIS_ADMIN_USER` nếu muốn) rồi khởi động lại. Javis tạo lại admin từ biến môi trường lúc boot.
 
-Máy đã có chủ sẽ chặn việc tạo lại tài khoản từ xa nếu mật khẩu bị mất. Sau khi chủ máy chạy `python tools/reset_auth.py`, có thể đặt mật khẩu mới trong vòng 24 giờ. Thiết lập từ xa vẫn cần mã kích hoạt mới như ở cách 2.
+Máy đã có chủ sẽ chặn việc tạo lại tài khoản từ xa nếu mật khẩu bị mất. Sau khi chủ máy chạy `python tools/reset_auth.py`, có thể đặt mật khẩu mới trong vòng 24 giờ. Trong 24 giờ đó, thiết bị khác cũng tạo được tài khoản (cần mã nếu đã bật `JAVIS_REQUIRE_SETUP_CODE`).
 
 ### D. Đăng xuất
 
