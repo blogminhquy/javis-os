@@ -32,6 +32,7 @@ os.environ["JAVIS_REQUIRE_LOGIN"] = "1"
 
 from fastapi import Request                   # noqa: E402
 from fastapi.testclient import TestClient     # noqa: E402
+import accounts             # noqa: E402
 import config as c          # noqa: E402
 import identity             # noqa: E402
 import turn_context         # noqa: E402
@@ -61,6 +62,11 @@ check("the id 'owner' is the owner", identity.user("owner").is_owner)
 check("a principal cannot be edited", identity.Principal.__dataclass_params__.frozen)
 
 # 2. Sessions and tokens
+# The owner has a password and "lan" is an account: a session or a token of an id with no account is refused.
+cfg = c.read_settings()
+cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), c.hash_password("matkhau123")))}
+c.write_settings(cfg)
+accounts.create("lan", "Lan")
 tok = c.new_session("203.0.113.7", "Mozilla/5.0")
 check("a session without a user is the owner's", c.session_user(tok) == "owner")
 check("nothing about the user is stored for the owner", "user" not in c.SESSION_META[c._session_key(tok)])
@@ -90,9 +96,6 @@ check("a token made for another account keeps it",
 check("no token -> no user", c.token_user(None) == "")
 
 # 3. The auth guard
-cfg = c.read_settings()
-cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), c.hash_password("matkhau123")))}
-c.write_settings(cfg)
 
 
 @main.app.get("/_test/whoami")

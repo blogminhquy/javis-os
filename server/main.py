@@ -182,6 +182,7 @@ import usage_saving   # tiết kiệm đối chứng ngược, mốc sự kiện
 import context_runtime   # Phase 0-8: trace + Registry/Resolver/Compiler + canary paths
 import turn_context      # who is talking in this turn, for tool hooks (`turn` in pre/post_tool_call)
 import identity          # which account a request or a dashboard turn belongs to
+import accounts          # the accounts of this install besides the owner's
 import brain_scope       # records a folder outside the brain list being used as a brain
 import access            # the one question "may this account do this", and the class of every route
 import capability_registry   # Phase 2: registry dẫn xuất, không phải nguồn sự thật
@@ -362,6 +363,9 @@ if (os.getenv("JAVIS_DEV_CORS", "") or "").strip().lower() in ("1", "true", "yes
 _AUTH_PUBLIC_PREFIX = ("/static/", "/s/", "/hooks/")
 # /brand-logo: hiện trên màn đăng nhập (trước session). /tls-check: Caddy gọi (không đăng nhập được).
 _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/login", "/auth/setup",
+                      # /auth/logout: ending a session only takes access away, so every account can do it, also one
+                      # the permission provider grants nothing (access.py). With no session it ends nothing.
+                      "/auth/logout",
                       # /robots.txt (2026-11-09): crawlers must read it with no session, see bot_shield.py.
                       "/robots.txt",
                       "/brand-logo", "/brand-theme.css", "/tls-check",
@@ -2005,13 +2009,16 @@ def _sec(request, event: str, **kw) -> None:
         print(f"[security_log] {event}: {type(e).__name__}: {e}", file=sys.stderr)
 
 
-def _new_login_session(request, user: str = "", how: str = "", remember: bool = True) -> str:
-    """A session for a successful sign-in, recorded with its device; a network never seen before is an alert."""
+def _new_login_session(request, user: str = "", how: str = "", remember: bool = True, account: str = "") -> str:
+    """A session for a successful sign-in, recorded with its device; a network never seen before is an alert.
+    `account` is the id of the account signing in when it is not the owner's (accounts.py). The alert about a new
+    network is the owner's: another account signing in from somewhere new is logged as an ordinary sign-in."""
     ip, ua = security_log.request_meta(request)
-    tok = cfgmod.new_session(ip, ua, remember=remember)
+    tok = cfgmod.new_session(ip, ua, remember=remember, user=account)
     try:
-        new_net = security_log.note_login_network(ip)
-        security_log.record("login_new_network" if new_net else "login_ok", ip=ip, ua=ua, user=user, detail=how)
+        new_net = (not account) and security_log.note_login_network(ip)
+        security_log.record("login_new_network" if new_net else "login_ok", ip=ip, ua=ua, user=user,
+                            detail=f"{how} account={account}" if account else how)
     except Exception as e:  # noqa: BLE001
         print(f"[security_log] login: {type(e).__name__}: {e}", file=sys.stderr)
     return tok
@@ -2054,7 +2061,24 @@ async def auth_status(request: Request):
             # install.sh có thể ghi JAVIS_SETUP_2FA=1 vào .env khi người cài chọn bật 2FA.
             # Đây chỉ là LỜI NHẮC cho giao diện mở sẵn màn bật, không phải một cơ chế bảo mật.
             "totp_suggested": (_env_bat("JAVIS_SETUP_2FA") and not cfgmod.totp_enabled(cfg)),
-            "username": (cfg.get("auth", {}).get("username", "") if authed else "")}
+            # The account of this browser: "owner", the id of another account (accounts.py), or "" when not signed
+            # in. A local install with no sign-in is the owner's.
+            "user": _status_user(request, authed),
+            "username": _status_username(request, cfg, authed)}
+
+
+def _status_user(request, authed) -> str:
+    if not authed:
+        return ""
+    return cfgmod.session_user(request.cookies.get("javis_session", "")) or identity.OWNER_ID
+
+
+def _status_username(request, cfg, authed) -> str:
+    """The sign-in name to show: the owner's, or the id of another account for its own browser."""
+    user = _status_user(request, authed)
+    if not user:
+        return ""
+    return cfg.get("auth", {}).get("username", "") if user == identity.OWNER_ID else user
 
 
 @app.post("/auth/setup")
@@ -2180,6 +2204,14 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
         cfg = cfgmod.read_settings()
     if not cfgmod.auth_enabled(cfg):
         return {"ok": True, "note": localefmt.chu("auth chưa bật", "auth is not enabled")}
+    # An account besides the owner's (accounts.py) signs in with its id and its own password. The owner's name is
+    # tried first, so the owner's sign-in, 2FA included, is exactly what it was.
+    if not cfgmod.username_matches(username, cfg) and (_account := accounts.sign_in(username, password)):
+        _LOGIN_FAILS.pop(ip, None)
+        keep = str(remember or "").strip().lower() not in ("0", "false", "no", "off")
+        return _session_cookie(JSONResponse({"ok": True}),
+                               _new_login_session(request, username.strip(), "password", keep, account=_account),
+                               request, remember=keep)
     if not cfgmod.username_matches(username, cfg) or not cfgmod.verify_password(password, cfg):
         _sec(request, "login_fail", user=username,
              detail="unknown username" if not cfgmod.username_matches(username, cfg) else "wrong password")
@@ -2393,6 +2425,11 @@ async def auth_password(request: Request, current_password: str = Form(""),
         return JSONResponse({"ok": False, "error": localefmt.chu("Mật khẩu tối thiểu 8 ký tự", "Password must be at least 8 characters")}, status_code=400)
     if not password and not ten:
         return JSONResponse({"ok": False, "error": localefmt.chu("Không có gì để đổi.", "Nothing to change.")}, status_code=400)
+    if ten and accounts.get(ten.casefold()):
+        # Sign-in tries the owner's name first, so taking this name would shut that account out.
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Tên đăng nhập này đang là của một tài khoản khác trên máy. Hãy chọn tên khác.",
+            "Another account on this Javis already uses this sign-in name. Pick a different one.")}, status_code=400)
     # GHI ĐÈ TỪNG KHOÁ, không thay cả object `auth`: 2FA cũng nằm trong đó, gán đè nguyên cục
     # là lặng lẽ tắt xác thực 2 lớp của người ta ngay lúc họ vừa đổi mật khẩu.
     a = dict(cfg.get("auth") or {})
@@ -2415,7 +2452,7 @@ async def auth_password(request: Request, current_password: str = Form(""),
     # The new session keeps this device's "Keep me signed in" choice: changing the password on a borrowed device must
     # not turn its sign-in into a 30-day one.
     keep = cfgmod.session_remembered(request.cookies.get("javis_session", ""))
-    cfgmod.clear_sessions()
+    cfgmod.clear_sessions(user=identity.OWNER_ID)   # the owner's devices; other accounts have their own passwords
     return _session_cookie(JSONResponse({"ok": True, "username": a.get("username", "")}),
                            cfgmod.new_session(*security_log.request_meta(request), remember=keep), request,
                            remember=keep)
@@ -2553,6 +2590,12 @@ async def auth_disable(request: Request, password: str = Form(""), code: str = F
     """
     if (loi := _doi_phien_that(request)) is not None:
         return loi
+    if accounts.exist():
+        # With another account on the install, a Javis without sign-in would let each of them in as the owner.
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Máy này còn tài khoản của người khác nên không tắt đăng nhập được. Xoá các tài khoản đó trước.",
+            "This Javis has accounts for other people, so login cannot be turned off. Remove those accounts "
+            "first.")}, status_code=403)
     if cfgmod.require_login() or not _direct_local_request(request):
         return JSONResponse({"ok": False, "error": localefmt.chu(
             "Không tắt được đăng nhập trên máy mở ra ngoài (VPS, Docker, tunnel). Chỉ tắt được khi "
@@ -2601,6 +2644,13 @@ async def auth_disable(request: Request, password: str = Form(""), code: str = F
 
 # ---- Security tab of the Account page (2026-11-09) ----
 # Session-only like /auth/2fa/*: a leaked API token must not list or end the owner's devices.
+def _account_of(request) -> str:
+    """The account whose devices the Security tab lists and signs out: the one asking, the owner when unknown (an
+    install with no sign-in). Devices of other accounts are never listed or ended from here."""
+    who = identity.of(request)
+    return who.user_id if who.known else identity.OWNER_ID
+
+
 @app.get("/auth/security")
 async def auth_security(request: Request, limit: int = 100):
     """Everything the Security tab shows: account state, devices signed in, and the security log."""
@@ -2623,7 +2673,7 @@ async def auth_security(request: Request, limit: int = 100):
             "env_password_set": bool(cfgmod.clean_password(os.getenv("JAVIS_ADMIN_PASSWORD", ""))),
             "reset_2fa_env_set": bool(str(os.getenv("JAVIS_RESET_2FA", "") or "").strip()),
             "tokens": len(cfgmod.list_api_tokens()),
-            "sessions": cfgmod.list_sessions(tok),
+            "sessions": cfgmod.list_sessions(tok, user=_account_of(request)),
             "last_login": last_ok,
             "fails_7d": fails_7d,
             "outside_change": outside,
@@ -2638,8 +2688,8 @@ async def auth_sessions_revoke(request: Request, id: str = Form(""), others: str
         return loi
     tok = request.cookies.get("javis_session", "")
     if others:
-        n = cfgmod.other_session_count(tok)
-        cfgmod.clear_sessions(keep=tok)
+        n = cfgmod.other_session_count(tok, user=_account_of(request))
+        cfgmod.clear_sessions(keep=tok, user=_account_of(request))
         _sec(request, "sessions_revoked", detail=f"all other devices ({n})")
         return {"ok": True, "ended": n}
     if not id:
@@ -2649,7 +2699,7 @@ async def auth_sessions_revoke(request: Request, id: str = Form(""), others: str
         return JSONResponse({"ok": False, "error": localefmt.chu("Đây là thiết bị đang dùng: bấm Đăng xuất.",
                                                                  "This is the device you are using: use Log out.")},
                             status_code=400)
-    ok = cfgmod.drop_session_by_id(id)
+    ok = cfgmod.drop_session_by_id(id, user=_account_of(request))
     if ok:
         _sec(request, "sessions_revoked", detail=f"one device ({id[:8]})")
     return {"ok": ok, "ended": 1 if ok else 0}

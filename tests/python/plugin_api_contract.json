@@ -1,6 +1,7 @@
 {
  "version": 1,
  "context_methods": {
+  "accounts": [],
   "call_tool": [
    "name",
    "args="
@@ -105,5 +106,31 @@
   "user_id",
   "via",
   "acting_as"
- ]
+ ],
+ "accounts": {
+  "listed": [],
+  "get": [
+   "user_id"
+  ],
+  "create": [
+   "user_id",
+   "name=",
+   "password="
+  ],
+  "rename": [
+   "user_id",
+   "name"
+  ],
+  "set_password": [
+   "user_id",
+   "password"
+  ],
+  "set_status": [
+   "user_id",
+   "status"
+  ],
+  "remove": [
+   "user_id"
+  ]
+ }
 }

@@ -1,0 +1,229 @@
+"""An install can hold accounts besides the owner's, and then always asks for sign-in.
+
+    python tests/run.py accounts      (no network)
+
+Javis has one account, the owner. `server/accounts.py` is the store for every other account. Javis itself offers
+no screen that creates one: a plugin does that later. An install with no such account must behave exactly as before.
+
+Contract:
+1. With no accounts file there is only the owner, nothing is written, and sign-in is required exactly when it was.
+2. An account needs a valid id that is neither "owner" nor the owner's sign-in name, and an owner who has a
+   password. The file is private and holds no password that can be read back.
+3. With one such account, sign-in is always required: also on a local machine, also with JAVIS_REQUIRE_LOGIN=0, and
+   the owner cannot turn sign-in off.
+4. The account signs in on the same form with its id and its own password, and is that account, not the owner. The
+   owner's sign-in is unchanged. A wrong password, an unknown name and an account with no password are refused the
+   same way.
+5. Locking an account ends its sessions at once and its API tokens are refused; reopening brings the tokens back.
+   Removing it ends both for good. A session of an id with no account is not a session.
+6. Each account sees and signs out only its own devices. The owner changing their password signs out the owner's
+   devices only. A new password for an account signs out that account.
+7. The owner cannot take a sign-in name an account already has. Signing out works for every account.
+8. Only a plugin that ships with Javis or came in an installed pack may manage accounts.
+"""
+from _paths import ROOT, SERVER  # noqa: E402,F401
+import json
+import os
+import stat
+import tempfile
+from pathlib import Path
+
+_STATE = Path(tempfile.mkdtemp(prefix="javis-accounts-"))
+os.environ["JAVIS_STATE_DIR"] = str(_STATE)
+os.environ["JAVIS_REQUIRE_LOGIN"] = "0"
+os.environ["JAVIS_HOST"] = "127.0.0.1"
+
+from fastapi import Request                   # noqa: E402
+from fastapi.testclient import TestClient     # noqa: E402
+import accounts             # noqa: E402
+import config as c          # noqa: E402
+import identity             # noqa: E402
+import main                 # noqa: E402
+
+_fails = []
+
+
+def check(name, cond, detail=""):
+    print(("ok   " if cond else "FAIL ") + name + (f"  {detail}" if detail and not cond else ""))
+    if not cond:
+        _fails.append(name)
+
+
+def refused(code, fn, *a, **k):
+    try:
+        fn(*a, **k)
+    except accounts.AccountError as e:
+        return e.code == code
+    return False
+
+
+@main.app.get("/_test/whoami")
+async def _whoami(request: Request):
+    return identity.of(request).as_dict()
+
+
+_LOCAL = {"host": "localhost"}
+OWNER_PW, LAN_PW = "matkhau-chu-1", "matkhau-lan-1"
+
+# 1. Only the owner
+check("no file, no accounts", not accounts.exist() and accounts.count() == 0 and accounts.listed() == [])
+check("the owner is always usable", accounts.usable("owner"))
+check("an id with no account is not usable", not accounts.usable("lan"))
+check("sign-in is not required on a local install with no password", not c.require_login() and not c.gate_active())
+cl = TestClient(main.app)
+check("so a local request is the owner, as before",
+      cl.get("/_test/whoami", headers=_LOCAL).json() == {"user_id": "owner", "via": "local", "acting_as": ""})
+check("nothing was written", not accounts.path().exists())
+
+# 2. Creating an account
+check("no account while the owner has no password", refused("owner_has_no_password", accounts.create, "lan"))
+cfg = c.read_settings()
+cfg["auth"] = {"username": "Admin", **dict(zip(("password_hash", "salt"), c.hash_password(OWNER_PW)))}
+c.write_settings(cfg)
+for bad in ("", "owner", "Tên", "../x", "a" * 41, "-lan", "lan huong"):
+    check(f"bad id {bad!r} is refused", refused("bad_id", accounts.create, bad))
+check("the owner's sign-in name is taken, whatever its case", refused("taken", accounts.create, "admin"))
+check("a short password is refused", refused("weak_password", accounts.create, "lan", "Lan", "ngan"))
+check("still nothing written after refusals", not accounts.path().exists())
+lan = accounts.create("lan", " Lan Hương ", LAN_PW)
+check("the account is returned without its hash",
+      lan == {"id": "lan", "name": "Lan Hương", "status": "active", "created": lan["created"], "has_password": True})
+check("an id is used once", refused("taken", accounts.create, "lan"))
+tam = accounts.create("tam")
+check("an account can exist before it has a password", tam["has_password"] is False and tam["name"] == "tam")
+check("both are listed, in id order", [a["id"] for a in accounts.listed()] == ["lan", "tam"] and accounts.count() == 2)
+on_disk = accounts.path().read_text(encoding="utf-8")
+check("the file holds no password", LAN_PW not in on_disk and "password_hash" in on_disk)
+if os.name != "nt":
+    check("the file is private to the server user", stat.S_IMODE(accounts.path().stat().st_mode) == 0o600)
+check("a hand-edited record with a bad id or the owner's id is ignored",
+      (accounts.path().write_text(json.dumps({"accounts": json.loads(on_disk)["accounts"] + [
+          {"id": "owner", "status": "active"}, {"id": "../x", "status": "active"}, "junk"]}), encoding="utf-8"),
+       accounts.forget(), accounts.count())[-1] == 2)
+check("a record with an unknown status reads as locked",
+      (accounts.path().write_text(json.dumps({"accounts": [dict(r, status="???") for r in json.loads(on_disk)["accounts"]]}),
+                                  encoding="utf-8"), accounts.forget(), accounts.usable("lan"))[-1] is False)
+accounts.path().write_text(on_disk, encoding="utf-8")
+accounts.forget()
+
+# 3. Sign-in is now always required
+check("an account besides the owner's forces sign-in, over JAVIS_REQUIRE_LOGIN=0", c.require_login() and c.gate_active())
+check("so a local request with no session is refused", cl.get("/_test/whoami", headers=_LOCAL).status_code == 401)
+check("the status page says sign-in is required",
+      cl.get("/auth/status", headers=_LOCAL).json().get("require_login") is True)
+
+# 4. Signing in
+r = cl.post("/auth/login", data={"username": " ADMIN ", "password": OWNER_PW}, headers=_LOCAL)
+owner_tok = cl.cookies.get("javis_session", "")
+check("the owner signs in as before", r.status_code == 200 and c.session_user(owner_tok) == "owner")
+check("and is the owner", cl.get("/_test/whoami", headers=_LOCAL).json()["user_id"] == "owner")
+st = cl.get("/auth/status", headers=_LOCAL).json()
+check("the status names the owner", (st.get("user"), st.get("username")) == ("owner", "Admin"), str(st))
+r = cl.post("/auth/disable", data={"password": OWNER_PW}, headers=_LOCAL)
+check("the owner cannot turn sign-in off while another account exists",
+      r.status_code == 403 and c.auth_enabled(), r.text[:200])
+r = cl.post("/auth/password", data={"current_password": OWNER_PW, "username": "Lan"}, headers=_LOCAL)
+check("the owner cannot take the sign-in name of an account",
+      r.status_code == 400 and c.read_settings()["auth"]["username"] == "Admin", r.text[:200])
+
+staff = TestClient(main.app)
+for name, pw, why in (("lan", "sai-mat-khau", "a wrong password"), ("nobody", LAN_PW, "an unknown name"),
+                      ("tam", "", "an account with no password"), ("tam", LAN_PW, "an account with no password, any password"),
+                      ("lan", OWNER_PW, "the owner's password on another account"),
+                      ("admin", LAN_PW, "an account's password on the owner's name")):
+    r = staff.post("/auth/login", data={"username": name, "password": pw}, headers=_LOCAL)
+    check(f"{why} is refused", r.status_code in (401, 422) and not staff.cookies.get("javis_session"), str(r.status_code))
+main._LOGIN_FAILS.clear()
+r = staff.post("/auth/login", data={"username": " Lan ", "password": LAN_PW + " "}, headers=_LOCAL)
+lan_tok = staff.cookies.get("javis_session", "")
+check("the account signs in with its id and password, case and stray spaces ignored",
+      r.status_code == 200 and c.session_user(lan_tok) == "lan", r.text[:200])
+st = staff.get("/auth/status", headers=_LOCAL).json()
+check("the status names the account, not the owner", (st.get("user"), st.get("username")) == ("lan", "lan"), str(st))
+check("an owner route refuses it", staff.get("/_test/whoami", headers=_LOCAL).status_code == 403)
+check("its session is not the owner's", c.session_user(lan_tok) == "lan" and c.session_user(owner_tok) == "owner")
+
+# 6. Devices are per account
+lan_second = c.new_session("203.0.113.9", "Phone", user="lan")
+owner_second = c.new_session("203.0.113.5", "Laptop")
+check("the owner's list shows the owner's devices only",
+      len(c.list_sessions(owner_tok, user="owner")) == 2 and len(c.list_sessions(lan_tok, user="lan")) == 2
+      and len(c.list_sessions(owner_tok)) == 4)
+sec = cl.get("/auth/security", headers=_LOCAL).json()
+check("the Security tab lists only this account's devices", len(sec.get("sessions") or []) == 2, str(len(sec.get("sessions") or [])))
+r = cl.post("/auth/sessions/revoke", data={"id": c.session_id(lan_second)}, headers=_LOCAL)
+check("a device of another account cannot be signed out from it",
+      r.json().get("ended") == 0 and c.valid_session(lan_second), r.text[:200])
+r = cl.post("/auth/sessions/revoke", data={"others": "1"}, headers=_LOCAL)
+check("signing out my other devices ends mine only",
+      r.json().get("ended") == 1 and not c.valid_session(owner_second) and c.valid_session(owner_tok)
+      and c.valid_session(lan_tok) and c.valid_session(lan_second), r.text[:200])
+r = cl.post("/auth/password", data={"current_password": OWNER_PW, "password": OWNER_PW + "x"}, headers=_LOCAL)
+check("the owner's new password signs out the owner's devices, not the account's",
+      r.status_code == 200 and not c.valid_session(owner_tok) and c.valid_session(lan_tok)
+      and c.session_user(cl.cookies.get("javis_session", "")) == "owner", r.text[:200])
+accounts.set_password("lan", LAN_PW + "2")
+check("a new password for the account signs that account out",
+      not c.valid_session(lan_tok) and not c.valid_session(lan_second)
+      and c.session_user(cl.cookies.get("javis_session", "")) == "owner")
+check("the old password no longer opens it", accounts.sign_in("lan", LAN_PW) == "" and accounts.sign_in("lan", LAN_PW + "2") == "lan")
+
+# 5. Locking and removing
+lan_tok = c.new_session("", "", user="lan")
+lan_api = c.create_api_token("lan-cli", "full", user="lan")
+owner_api = c.create_api_token("owner-cli", "full")
+check("the token of an active account is accepted", c.token_user(c.verify_api_token(lan_api["token"], "/chat")) == "lan")
+accounts.set_status("lan", accounts.LOCKED)
+check("locking ends the sessions at once", not c.valid_session(lan_tok) and c.session_user(lan_tok) == "")
+check("and its token is refused", c.verify_api_token(lan_api["token"], "/chat") is None)
+check("the owner's token is untouched", c.token_user(c.verify_api_token(owner_api["token"], "/chat")) == "owner")
+check("a locked account cannot sign in, even with the right password", accounts.sign_in("lan", LAN_PW + "2") == "")
+staff.cookies.clear()
+check("nor through the form",
+      staff.post("/auth/login", data={"username": "lan", "password": LAN_PW + "2"}, headers=_LOCAL).status_code == 401)
+main._LOGIN_FAILS.clear()
+check("a bad status is refused", refused("bad_status", accounts.set_status, "lan", "paused"))
+check("an unknown account cannot be changed", refused("unknown", accounts.set_status, "ghost", accounts.LOCKED))
+accounts.set_status("lan", accounts.ACTIVE)
+check("reopening brings the token back, the old session stays ended",
+      c.token_user(c.verify_api_token(lan_api["token"], "/chat")) == "lan" and not c.valid_session(lan_tok))
+ghost = c.new_session("", "", user="ghost")
+check("a session of an id with no account is not a session", not c.valid_session(ghost) and c.session_user(ghost) == "")
+lan_tok = c.new_session("", "", user="lan")
+check("removing an account", accounts.remove("lan") and accounts.get("lan") is None and not accounts.remove("lan"))
+check("ends its sessions and deletes its tokens",
+      not c.valid_session(lan_tok) and c.verify_api_token(lan_api["token"], "/chat") is None
+      and all(t.get("id") != lan_api["id"] for t in c.list_api_tokens())
+      and any(t.get("id") == owner_api["id"] for t in c.list_api_tokens()))
+check("renaming keeps the id", accounts.rename("tam", "Tâm")["name"] == "Tâm" and accounts.get("tam")["id"] == "tam")
+
+# 7. Signing out works for every account, and the last account leaving gives the old behaviour back
+tam_tok = c.new_session("", "", user="tam")
+staff.cookies.clear()
+staff.cookies.set("javis_session", tam_tok)
+r = staff.post("/auth/logout", headers=_LOCAL)
+check("an account the provider grants nothing can still sign out", r.status_code == 200 and not c.valid_session(tam_tok), r.text[:200])
+accounts.remove("tam")
+check("with the last account gone, sign-in follows the old rules again", not accounts.exist() and not c.require_login())
+check("the owner still has a password, so the gate stays", c.gate_active())
+
+# 8. Which plugin may manage accounts
+import plugins_host         # noqa: E402
+
+
+def _ctx_refuses(source):
+    try:
+        plugins_host.PluginContext("p", source, plugins_host.STATE_DIR, None).accounts()
+    except PermissionError:
+        return True
+    return False
+
+
+check("a plugin of an installed pack gets the account store",
+      plugins_host.PluginContext("p", "pack", plugins_host.STATE_DIR, None).accounts() is accounts
+      and plugins_host.PluginContext("p", "bundled", plugins_host.STATE_DIR, None).accounts() is accounts)
+check("a plugin a person or a model wrote does not", _ctx_refuses("user") and _ctx_refuses("vault"))
+
+if _fails:
+    raise SystemExit(f"FAILED: {_fails}")
+print("ALL OK")

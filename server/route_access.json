@@ -380,7 +380,7 @@
 "POST /auth/2fa/start": "owner",
 "POST /auth/disable": "owner",
 "POST /auth/login": "public",
-"POST /auth/logout": "owner",
+"POST /auth/logout": "public",
 "POST /auth/password": "owner",
 "POST /auth/reset-help/open": "owner",
 "POST /auth/sessions/revoke": "owner",
