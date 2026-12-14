@@ -378,6 +378,16 @@ button.ord-mi:hover, button.ord-mi:focus-visible { background: var(--bg3); }
 .ord-msec { cursor: default; border-top: 1px solid var(--border); margin-top: 6px; }
 @media (max-width: 600px) {
   .ord-head .prov-status { overflow-wrap: anywhere; }
+  /* Card head on a phone (2026-12-14): the grip took a third of the width beside the logo, so names and status lines
+     broke over three or four lines with the logo floating in the middle. A long press on the head drags the card
+     (models-order.js), so the grip goes; a smaller logo sits at the top beside the name, the tag never breaks. */
+  .ord-card .ord-head { align-items: flex-start; gap: 10px; }
+  .ord-card .ord-head .ord-grip { display: none; }
+  .ord-card .ord-head .prov-logo { width: 40px; height: 40px; border-radius: 11px; }
+  .ord-card .ord-head .prov-logo > svg { width: 24px; height: 24px; }
+  .ord-card .prov-name .prov-kind { white-space: nowrap; }
+  .ord-card .ord-head .prov-status { align-items: flex-start; }
+  .ord-card .ord-head .prov-status > .ic { margin-top: 4px; }
   .aux-now { flex-wrap: wrap; }
   .aux-now-act.ord-chips { width: 100%; justify-content: flex-end; }
   /* Section title: the (i) stays next to the name, the sub-label takes the next line whole. */

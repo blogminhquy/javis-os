@@ -4,6 +4,7 @@
  * The ring fills with the larger of the two meters (5-hour session, weekly) and turns amber, then red, when
  * either gets close to its limit. Clicking it opens the two meters with their reset times, like Claude's
  * "Plan usage limits". Numbers come from GET /plan-limits (server/plan_limits.py).
+ * The Models page draws the same meters on each plan card from api.load/data/resetText (console-models.js, 2026-12-14).
  * Pure parts (which brain, level, reset text) are tested with node.
  */
 (function () {
@@ -245,5 +246,10 @@
   api.refresh = function () { return refresh(true); };
   api.close = closePop;
   api.showInSheet = showInSheet;
+  // Models page (2026-12-14, console-models.js draws the plan cards' meters): the same numbers and reset wording.
+  api.load = function () { return refresh(false); };
+  api.data = function () { return data; };
+  api.resetText = resetText;
+  api.BRAND = BRAND;
   window.JavisPlanLimit = api;
 })();

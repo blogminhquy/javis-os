@@ -491,6 +491,8 @@
     ACCT_NAMES = {};
     ACCT_ITEMS = {};
     ACCT_KEYED = { "anthropic-cli": claudeP.auth_mode === "api_key" };
+    TAG_PLAN = {};
+    PLAN_CLI.forEach(pid => { const pp = pById(pid); if (pp && pp.plan && !ACCT_KEYED[pid]) TAG_PLAN[pid] = pp.plan; });
     PLAN_CLI.forEach(pid => {
       const l = accts[pid] || [];
       ACCT_ITEMS[pid] = l;
@@ -555,6 +557,10 @@
       return `<div class="ord-limit">${WARN_ICON} <span>${esc(t("models.limited_until", { gio: timeText }))}</span>
           <button type="button" class="gcard-btn ghost" data-retry="${esc(p.id)}">${esc(t("models.retry_now"))}</button></div>`;
     };
+    // The plan's 5-hour and weekly meters under the chips (2026-12-14), filled by JavisPlanLimit.paintCards once
+    // /plan-limits answers. Only plan cards in the order; Claude Code on an API key bills per token, so none there.
+    const planMeter = (p, ord) => ord && PLAN_TAG[p.id] && !(p.id === "anthropic-cli" && p.auth_mode === "api_key")
+      ? `<div class="lim-card" data-plan-meter="${esc(p.id)}" data-plan-model="${esc(prof(p.id).model || "")}" hidden></div>` : "";
     const cardOpen = (p, ord) => `<div class="prov-card${(ord ? ord.idx === 0 : p.is_main) ? " main" : ""}${ord ? " ord-card" : ""}${chatLive(p, ord) ? " ord-inuse" : ""}"${ord ? ` data-dnd="prov" data-p="${esc(p.id)}"` : ` data-offp="${esc(p.id)}"`}>`;
     // The account a provider runs on now: the first one switched on and not resting (model_routing.active_account).
     const nowS = Date.now() / 1000;
@@ -679,7 +685,7 @@
             <div class="prov-status ${limitedAt[p.id] && ord ? "rest" : on ? "on" : ""}">${statusIc(p, on)}<span>${statusIc(p, on) ? String(statusText).replace(/^●\s*/, "") : statusText}${ord ? esc(ordStatus(p)) : ""}</span></div>
           </div>
           ${cardMenuBtn(p, ord)}
-        </div>${ordChips(p, ord)}${limitLine(p, ord)}`;
+        </div>${ordChips(p, ord)}${limitLine(p, ord)}${planMeter(p, ord)}`;
     // CLI chưa có trên máy (thẻ agy và grok). Bản Docker tự cài hai CLI này lúc khởi động (0.85.1),
     // nên trong lúc nó đang cài thì nói đúng như vậy, đừng đưa một dòng lệnh cho người cài qua
     // Hostinger không có chỗ nào để gõ. `tu_cai` rỗng = máy không tự cài (bản cài tay): giữ lệnh như cũ.
@@ -805,6 +811,7 @@
           ${infoBody(esc(t("models.grok_note")))}
           ${cliSetup(p, "Grok Build")}
           <div id="grokBox" class="prov-steps" style="display:none"></div>
+          ${on && p.cli_found ? `<div class="prov-note" id="grokUpd" style="display:none"></div>` : ""}
           ${on ? planAccts(p, ord) : ""}
           ${ordActs(p, ord, { check: "data-grokcheck", add: on && multiPlan.indexOf(p.id) >= 0 ? "plan" : "" })}
           <div class="prov-action" style="flex-wrap:wrap">
@@ -843,6 +850,7 @@
             <div>${esc(t("models.agy_done"))}</div>
           </div>`}
           ${off ? `<div class="ord-offnote">${ic("info")}<span>${esc(t("models.agy_off_note"))}</span></div>` : ""}
+          ${on && p.cli_found ? `<div class="prov-note" id="agyUpd" style="display:none"></div>` : ""}
           ${on ? planAccts(p, ord) : ""}
           ${ordActs(p, ord, { check: "data-agycheck", add: on && multiPlan.indexOf(p.id) >= 0 ? "plan" : "" })}
           <div class="prov-action" style="flex-wrap:wrap">
@@ -873,7 +881,7 @@
                 ? t("models.st_no_cli", { ten: "Claude Code" }) : t("models.checking"))}</div>
             </div>
             ${cardMenuBtn(p, ord)}
-          </div>${ordChips(p, ord)}${limitLine(p, ord)}
+          </div>${ordChips(p, ord)}${limitLine(p, ord)}${planMeter(p, ord)}
           ${cliWarn("claude")}
           <div id="cliAction"></div>
           <div class="prov-note" id="cliUpd"></div>
@@ -1312,8 +1320,65 @@
       renderModelsCloudTab(el);
     };
     refreshClaudeCard(el);   // nạp trạng thái đăng nhập Claude Code (bất đồng bộ)
+    paintPlanMeters(el);   // hạn mức gói dưới mỗi thẻ gói (bất đồng bộ)
     askMissingModels(el, provList);   // thẻ "0 model" của provider đã kết nối: hỏi danh sách thật
-    JavisNapCham.goi("models", () => JavisCliUpdates.load(el, true, () => { _askedModels.delete("openai-oauth"); renderModelsCloudTab(el); }));
+    JavisNapCham.goi("models", () => JavisCliUpdates.load(el, true, () => {
+      ["openai-oauth", "grok-cli", "antigravity-cli"].forEach(pid => _askedModels.delete(pid));   // an update may bring models
+      renderModelsCloudTab(el);
+    }));
+  }
+
+  // ---- Plan usage meters on the plan cards (2026-12-14) ----
+  // The composer's ring shows the plan of the model in use only; here every plan card in the order shows its own 5-hour
+  // and weekly meters under its chips. Numbers, thresholds and reset wording come from plan-limit.js (GET /plan-limits),
+  // so the card and the ring never disagree. A card leaves an empty [data-plan-meter="<provider id>"] block (planMeter in
+  // renderModelsCloudTab); it stays hidden for a brain with no plan here and until /plan-limits answers.
+  function planMeterRow(label, w, n, PL) {
+    const lv = PL.level(w.pct, n && n.canh_bao, n && n.sat), rs = PL.resetText(w), used = t("lim.used", { n: w.pct });
+    return `<div class="lim-row"><div class="lim-row-h"><span class="lim-name">${esc(label)}</span>`
+      + `<span class="lim-pct lim-${lv}" title="${esc(used)}" aria-label="${esc(used)}">${w.pct}%</span></div>`
+      + `<div class="lim-bar" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${w.pct}">`
+      + `<i class="lim-${lv}" style="width:${Math.min(100, w.pct)}%"></i></div>`
+      + (rs ? `<div class="lim-reset">${esc(rs)}</div>` : "") + `</div>`;
+  }
+  // `model`: the card's chosen model ("" = the CLI's default). A refusal paints the card red by the ring's own rule
+  // (PL.hetApplies): one model's own limit stays an amber note on a card set to another model.
+  function planMeterHtml(brain, d, n, PL, model) {
+    const hm = (s) => new Date(s * 1000).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" });
+    const meter = d && (d.five_hour || d.seven_day), h = d && d.het;
+    if (!meter && !h) {
+      // Nothing to draw yet (no turn so far) or ever (Grok, Antigravity): one quiet line, not an empty box.
+      return `<p class="lim-none">${esc(t("lim.title") + ": "
+        + t(brain === "grok" || brain === "agy" ? "lim.no_meter" : "lim.none_short"))}</p>`;
+    }
+    const at = meter && d.at ? hm(d.at) + (Date.now() / 1000 - d.at > 86400 ? " " + new Date(d.at * 1000).toLocaleDateString(LOC()) : "") : "";
+    let out = `<div class="lim-card-h"><span class="lim-card-t">${esc(t("lim.title"))}</span>`
+      + (at ? `<span class="lim-card-at">${esc(t("lim.card_at", { time: at }))}</span>` : "") + `</div>`;
+    if (h && PL.hetApplies(h, model)) {
+      out += `<div class="lim-het"><p class="lim-het-h">${esc(t("lim.het", { time: hm(h.at) }))}</p><p class="lim-het-r">${esc(h.reset
+        ? PL.resetText({ resets_at: h.reset }) : t("lim.het_no_reset", { brand: (PL.BRAND || {})[brain] || "" }))}</p></div>`;
+    } else if (h) {
+      out += `<p class="lim-het-o">${esc(t("lim.het_other", { model: h.model, time: hm(h.at) }))}</p>`;
+    }
+    if (d.five_hour) out += planMeterRow(t("lim.session"), d.five_hour, n, PL);
+    if (d.seven_day) out += planMeterRow(t("lim.week"), d.seven_day, n, PL);
+    return out;
+  }
+  function drawPlanMeters(el) {
+    const PL = window.JavisPlanLimit, data = PL && PL.data && PL.data();
+    el.querySelectorAll("[data-plan-meter]").forEach((box) => {
+      const b = data ? PL.brainOf(box.getAttribute("data-plan-meter"), data.plan) : "";
+      box.hidden = !b;
+      if (!b) return;
+      box.innerHTML = planMeterHtml(b, data[b], data.nguong, PL, box.getAttribute("data-plan-model") || "");
+      box.classList.toggle("quiet", !box.querySelector(".lim-card-h"));
+    });
+  }
+  function paintPlanMeters(el) {
+    const PL = window.JavisPlanLimit;
+    if (!PL || !PL.load || !el.querySelector("[data-plan-meter]")) return;
+    drawPlanMeters(el);
+    PL.load().then(() => drawPlanMeters(el)).catch(() => {});
   }
 
   // Provider nào ĐÃ kết nối mà thẻ vẫn hiện "0 model" thì đi hỏi danh sách thật ngay tại đây.
@@ -1354,6 +1419,7 @@
   let ACCT_NAMES = {};      // plan card id -> account 1's label
   let ACCT_ITEMS = {};      // plan card id -> its account list, so saving a name keeps order and on/off
   let ACCT_KEYED = {};      // plan card id -> true while it runs on an API key (no plan account is in use)
+  let TAG_PLAN = {};        // plan card id -> the plan its tag names ("Pro plan"), so the status line does not repeat it
   const acctNameField = (pid) => `<input class="js-input prov-acname" data-acname="${esc(pid)}" maxlength="60" autocomplete="off"
     spellcheck="false" placeholder="${esc(t("models.acname_ph"))}" value="${esc(ACCT_NAMES[pid] || "")}">`;
   // The typed name, "" when the card has no name box, or null after pointing at the empty box: the sign-in waits.
@@ -1389,11 +1455,19 @@
     return cur && !(cur.main || cur.id === "main") ? cur : null;
   };
   // " · name · e-mail · plan" of the account in use. `own` is what the card's own login (account 1) reports.
+  // Each part once (2026-12-14): an account named by its e-mail read "a@b · a@b · Ultra", and a plan the card's tag
+  // already shows ("Pro plan") came back as "· Pro" on the status line, which wraps to two or three lines on a phone.
   const acctLine = (pid, own) => {
     const cur = acctInUse(pid);
-    if (!cur) return acctNameTag(pid) + (own || []).filter(Boolean).map(x => " · " + x).join("");
-    const no = (ACCT_ITEMS[pid] || []).indexOf(cur) + 1;
-    return [cur.label || t("models.pacct_n", { n: no }), cur.email, cur.plan].filter(Boolean).map(x => " · " + x).join("");
+    const parts = !cur ? [ACCT_NAMES[pid]].concat(own || [])
+      : [cur.label || t("models.pacct_n", { n: (ACCT_ITEMS[pid] || []).indexOf(cur) + 1 }), cur.email, cur.plan];
+    const seen = new Set([String(TAG_PLAN[pid] || "").trim().toLowerCase()]);
+    return parts.filter((x) => {
+      const k = String(x || "").trim().toLowerCase();
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).map(x => " · " + x).join("");
   };
   // A subscription CLI with nothing set picks its own model by plan, which Javis cannot read: say so instead of "default".
   const PLAN_CLI = ["anthropic-cli", "openai-oauth", "grok-cli", "antigravity-cli"];
@@ -2238,7 +2312,9 @@
     box("gate");
   }
 
-  // Version, daily-update switch, Update button: an old `claude` lists no new models (claude_update.py).
+  // Version, daily-update switch, Update button: an old `claude` lists no new models (claude_update.py). Drawn with
+  // the frame the Codex, Grok Build and Antigravity boxes use (cli-updates.js), so the four look the same; until that
+  // file is loaded the box waits, and its load() draws it through el._ccDraw.
   function drawClaudeUpdate(el, d) {
     const box = el.querySelector("#cliUpd");
     if (!box) return;
@@ -2246,47 +2322,28 @@
     // No CLI here: nothing to version or update (the last update's record outlives an uninstall).
     box.style.display = d.cli_missing ? "none" : "";
     if (d.cli_missing) { box.innerHTML = ""; return; }
-    // Docker: the explanation folds into (i) next to the product name (0.214.0).
-    if (d.cap_nhat_docker) { box.innerHTML = `<div>Claude Code${infoBtn()}</div>${infoBody(esc(t("models.cc_upd_docker")))}`; return; }
+    const U = globalThis.JavisCliUpdates;
+    if (!U) return;
     const cn = d.cap_nhat || {};
+    const up = (el._cliUpd || {}).claude || {};
+    const ver = up.installed || cn.sau;
+    const K = { ver: "models.cc_upd_ver", btn: "models.cc_upd_btn", label: "models.cc_auto_label",
+                info: "models.cc_auto_info", envOff: "models.cc_auto_env_off" };
+    // Docker: the image brings Claude Code; the version stays, the explanation folds into (i) (0.214.0).
+    if (d.cap_nhat_docker) { box.innerHTML = U.frame({ k: K, ver, docker: "models.cc_upd_docker" }); return; }
     // JAVIS_CLAUDE_AUTO_UPDATE=0 on the server: the switch shows off and locked.
     const envOff = !!d.auto_update_env_off, autoOn = d.auto_update !== false && !envOff;
-    const parts = [];
-    const ver = ((el._cliUpd || {}).claude || {}).installed || cn.sau;
-    if (ver) parts.push(t("models.cc_upd_ver", { v: ver }));
-    if (cn.ts) parts.push(t("models.cc_upd_last", { luc: new Date(cn.ts * 1000).toLocaleString(LOC(), { dateStyle: "short", timeStyle: "short" }) }));
     // The Claude Agent SDK package follows the same switch (server/sdk_update.py). The running server keeps the
     // version it started with, so a newer one on disk is announced as waiting for a restart.
     const sdk = d.sdk || {};
     const sdkRun = sdk.loaded || sdk.installed;
-    if (sdkRun) parts.push(t("models.cc_sdk_ver", { v: sdkRun }));
-    const sdkWait = sdk.restart_needed && sdk.installed ? `<div>${esc(t("models.cc_sdk_restart", { v: sdk.installed }))}</div>` : "";
-    box.innerHTML = `${parts.length ? `<div>${esc(parts.join(" · "))}</div>` : ""}${sdkWait}
-      <div class="cc-auto-row" style="display:flex;align-items:center;gap:10px;margin-top:8px;font-size:16px">
-        <label for="cliAutoUpd" style="flex:1;cursor:pointer">${esc(t("models.cc_auto_label"))}${infoBtn()}</label>
-        <label class="toggle"><input type="checkbox" id="cliAutoUpd"${autoOn ? " checked" : ""}${envOff ? " disabled" : ""}><span></span></label>
-      </div>
-      ${infoBody(esc(t("models.cc_auto_info")))}
-      ${envOff ? `<div>${esc(t("models.cc_auto_env_off"))}</div>` : ""}
-      <div class="prov-action">
-        <button class="gcard-btn ghost" id="cliUpdBtn">${esc(t("models.cc_upd_btn"))}</button>
-      </div>
-      <div id="cliUpdMsg" class="prov-msg"></div>`;
-    if (globalThis.JavisCliUpdates) JavisCliUpdates.claude(el, box, cn);
+    const extra = (sdkRun ? `<div class="gcard-meta">${esc(t("models.cc_sdk_ver", { v: sdkRun }))}</div>` : "")
+      + (sdk.restart_needed && sdk.installed ? `<div>${esc(t("models.cc_sdk_restart", { v: sdk.installed }))}</div>` : "");
+    const last = cn.ts ? { ok: cn.ok !== false, from: cn.truoc, to: cn.sau, changed: !!cn.doi, ts: cn.ts, error: cn.error } : null;
+    box.innerHTML = U.frame({ k: K, ver, last, up, extra, swId: "cliAutoUpd", autoOn, envOff,
+                              btnId: "cliUpdBtn", msgId: "cliUpdMsg" });
     const btn = box.querySelector("#cliUpdBtn"), msg = box.querySelector("#cliUpdMsg");
-    const sw = box.querySelector("#cliAutoUpd");
-    if (sw) sw.onchange = async () => {
-      const want = !!sw.checked;
-      sw.disabled = true;
-      const r = await saveSetting("model", { claude_auto_update: want });
-      sw.disabled = false;
-      if (!r || r.ok === false) {
-        sw.checked = !want;   // not saved: put the switch back so it shows the real state
-        msg.innerHTML = Icons.warn(t("models.cc_auto_save_fail"));
-        return;
-      }
-      msg.textContent = t(want ? "models.cc_auto_on_done" : "models.cc_auto_off_done");
-    };
+    U.wireSwitch(box.querySelector("#cliAutoUpd"), msg, want => saveSetting("model", { claude_auto_update: want }));
     btn.onclick = async () => {
       btn.disabled = true;
       msg.textContent = t("models.cc_upd_running");

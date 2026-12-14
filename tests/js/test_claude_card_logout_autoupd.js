@@ -93,6 +93,10 @@ function load(opts) {
     },
   };
   vm.createContext(ctx);
+  // The box is drawn with the shared frame of cli-updates.js (one design for the four plan CLIs, 2026-12-14).
+  ctx.window = ctx;
+  ctx.JavisInfo = { btn: ctx.infoBtn, body: ctx.infoBody };
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "dashboard", "cli-updates.js"), "utf8"), ctx);
   vm.runInContext(fnUpd + "\n" + fnBox + "\n" + fnBind + "\n" + fnCard
     + "\nthis.refreshClaudeCard = refreshClaudeCard; this.drawClaudeUpdate = drawClaudeUpdate;", ctx);
   return { ctx, calls };

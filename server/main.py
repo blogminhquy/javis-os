@@ -102,6 +102,7 @@ import npm_latest   # newest version of an npm package, for the CLI cards
 import cli_updates   # Models page: installed vs newest on npm for both, update on page open
 import sdk_update      # same daily tick: the claude-agent-sdk package moves to newer releases of its series
 import agy_update      # cùng việc đó cho Antigravity CLI: `agy update` hằng ngày (0.137.0)
+import cli_self_update  # Grok Build and Antigravity on the Models page: version, switch, Update button (2026-12-14)
 import claude_models   # model Claude LIVE cho provider anthropic-cli (hỏi bằng API key, nếu có)
 import winproc         # chạy lệnh con câm lặng trên Windows (không nháy console đen)
 import windows_watchdog  # the Windows watchdog follows the autostart switch (2026-11-27)
@@ -7505,6 +7506,14 @@ async def cli_updates_status(auto: bool = Query(False), fresh: bool = Query(Fals
             _start_cli_update(name, info.get("latest") or "")
         info["running"] = _cli_update_running(name)
         infos[name] = info
+    # Grok Build and Antigravity (2026-12-14): no registry to compare with, so no update on page open; the card shows the
+    # version, the switch and the last try, and its button runs `<cli> update` (POST /grok/update, /antigravity/update).
+    for name in cli_self_update.NAMES:
+        try:
+            infos[name] = await asyncio.to_thread(cli_self_update.info, name)
+        except Exception as e:  # noqa: BLE001
+            print(f"[cli updates] {name}: {type(e).__name__}: {e}", file=sys.stderr)
+            infos[name] = {"found": False}
     return infos
 
 
@@ -7703,7 +7712,7 @@ def antigravity_status():
 
 async def _cap_nhat_agy(ly_do: str) -> dict:
     """Chạy `agy update` ở worker; bản đổi thì bỏ danh sách model đang nhớ để model mới hiện ngay."""
-    kq = await asyncio.to_thread(agy_update.cap_nhat, ly_do)
+    kq = await asyncio.to_thread(cli_self_update.run_agy, ly_do)   # one `agy update` at a time with the card's button
     if kq.get("doi"):
         _PROV_MODELS_CACHE.pop("antigravity-cli", None)
         print(f"[agy update] {kq.get('truoc')} -> {kq.get('sau')} ({ly_do})", file=sys.stderr)
@@ -7727,12 +7736,31 @@ async def _tu_cap_nhat_agy():
         await asyncio.sleep(180)
         while True:
             try:
-                if agy_update.den_han() and antigravity_cli.find_antigravity_cli():
+                # 2026-12-14: the switch on the Antigravity card turns the daily try off too, not only the variable.
+                if cli_self_update.setting_on("agy") and agy_update.den_han() and antigravity_cli.find_antigravity_cli():
                     await _cap_nhat_agy("tu_dong")
             except Exception as e:
                 print(f"[agy update] vòng tự cập nhật lỗi: {type(e).__name__}: {e}", file=sys.stderr)
             await asyncio.sleep(3600)
     asyncio.create_task(_vong())
+
+
+@app.on_event("startup")
+async def _grok_daily_update():
+    """Run `grok update` once a day (2026-12-14), with the switch on the Grok Build card or JAVIS_GROK_AUTO_UPDATE=0 to
+    stop it. Javis turns the CLI's own updater off for every turn (grok_cli._grok_env), and nothing else updated it, so a
+    machine kept the Grok Build it was installed with and new Grok models never showed. Starts 4 minutes after start-up,
+    apart from the Claude Code and Antigravity loops."""
+    async def _loop():
+        await asyncio.sleep(240)
+        while True:
+            try:
+                if cli_self_update.enabled("grok") and cli_self_update.due("grok") and cli_self_update.find("grok"):
+                    await _update_self_cli("grok", "auto")
+            except Exception as e:  # noqa: BLE001
+                print(f"[grok update] daily loop: {type(e).__name__}: {e}", file=sys.stderr)
+            await asyncio.sleep(3600)
+    asyncio.create_task(_loop())
 
 
 @app.post("/antigravity/check")
@@ -9597,6 +9625,9 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
             m[claude_update.SETTING_KEY] = patch[claude_update.SETTING_KEY] is True
         if codex_update.SETTING_KEY in patch:   # the same switch on the ChatGPT card, for Codex (2026-12-08)
             m[codex_update.SETTING_KEY] = patch[codex_update.SETTING_KEY] is True
+        for key in cli_self_update.SETTING_KEYS.values():   # the Grok Build and Antigravity cards (2026-12-14)
+            if key in patch:
+                m[key] = patch[key] is True
         # Legacy trực tiếp (tương thích ngược)
         for k in ("engine", "claude_model", "openrouter_model"):
             if k in patch:
@@ -9806,7 +9837,8 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
         return JSONResponse({"ok": False, "error": localefmt.chu("section không hợp lệ", "invalid section")}, status_code=400)
 
     cfgmod.write_settings(cfg)
-    _only_switches = bool(patch) and set(patch) <= {claude_update.SETTING_KEY, codex_update.SETTING_KEY}
+    _only_switches = bool(patch) and set(patch) <= ({claude_update.SETTING_KEY, codex_update.SETTING_KEY}
+                                                     | set(cli_self_update.SETTING_KEYS.values()))
     if section == "model" and not _only_switches:
         # 2026-12-03: a saved order, a new key or a new auth mode can leave MAIN on a Claude Code that is not signed in.
         # The CLI's cached word only (the Models page asked it while drawing): a save never waits on the CLI.
@@ -39825,6 +39857,40 @@ async def plan_limits_get(goi: int = 0):
                "grok": plan_limits.ten_goi(grok_k.get("plan") or "", "grok"), "agy": ""}
     return {"claude": d.get("claude"), "codex": d.get("codex"), "grok": d.get("grok"), "agy": d.get("agy"),
             "plan": co_goi, "ten_goi": ten, "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
+
+
+async def _update_self_cli(name: str, reason: str) -> dict:
+    """Update Grok Build or Antigravity on a worker thread; when the version moved, read the model list again and name
+    the models that are new (cli_self_update, 2026-12-14)."""
+    pid = cli_self_update.PROVIDER[name]
+    before = set((_PROV_MODELS_CACHE.get(pid) or {}).get("ids") or [])
+    res = await asyncio.to_thread(cli_self_update.update, name, reason)
+    if res.get("changed"):
+        _PROV_MODELS_CACHE.pop(pid, None)
+        try:
+            got = await provider_models_index(pid, refresh=True)
+        except Exception as e:  # noqa: BLE001 - the update itself still counts; the card reads the list again
+            print(f"[{name} update] model list after the update: {type(e).__name__}: {e}", file=sys.stderr)
+            got = {}
+        ids = got.get("models") or []
+        # Only a list the CLI really gave counts as new: the built-in fallback is not news.
+        res["new_models"] = [x for x in ids if x not in before] if before and got.get("live") else []
+        res["models"] = len(ids)
+    print(f"[{name} update] {res.get('from') or '?'} -> {res.get('to') or '?'} ({reason})"
+          + (f": {res.get('error')}" if res.get("error") else ""), file=sys.stderr)
+    return res
+
+
+@app.post("/grok/update")
+async def grok_update_now():
+    """The Update button on the Grok Build card: run `grok update` now and read the model list again."""
+    return await _update_self_cli("grok", "manual")
+
+
+@app.post("/antigravity/update")
+async def antigravity_update_now():
+    """The Update button on the Antigravity card: run `agy update` now and read the model list again."""
+    return await _update_self_cli("agy", "manual")
 
 
 # The Browser page (2026-12, spec docs/dev/2026-12-trinh-duyet-tren-javis-spec.txt): a real Chromium on this machine,

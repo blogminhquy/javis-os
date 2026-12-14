@@ -65,9 +65,35 @@ check("another model's refusal falls back to the meters", src.indexOf("own ? d.m
 check("each finished turn re-reads the meters", app.indexOf("window.JavisPlanLimit.refresh()") !== -1);
 check("numbers come from GET /plan-limits", src.indexOf('fetch("/plan-limits"') !== -1);
 check("CSS colours the ring green, amber, red", ['[data-muc="ok"]', '[data-muc="warn"]', '[data-muc="bad"]'].every(k => css.indexOf(".cp-limit" + k) !== -1));
+// Models page (2026-12-14): each plan card in the order shows the same two meters under its chips.
+const models = fs.readFileSync(path.join(ROOT, "dashboard/console-models.js"), "utf8");
+check("plan cards in the order leave a meter block", /const planMeter = \(p, ord\) => ord && PLAN_TAG\[p\.id\]/.test(models)
+  && models.indexOf('data-plan-meter="${esc(p.id)}"') !== -1 && /data-plan-model=[^>]*hidden><\/div>/.test(models));
+check("Claude Code on an API key gets no meter block", /planMeter[^\n]*\n[^\n]*auth_mode === "api_key"/.test(models)
+  || /planMeter = [^\n]*auth_mode === "api_key"/.test(models));
+check("the shared card head and the Claude card both draw the block",
+  (models.match(/\$\{limitLine\(p, ord\)\}\$\{planMeter\(p, ord\)\}/g) || []).length === 2);
+check("the page fills the blocks after each render", models.indexOf("paintPlanMeters(el);") !== -1);
+check("plan-limit.js lends the Models page its numbers and wording",
+  ["api.load = ", "api.data = ", "api.resetText = resetText"].every(k => src.indexOf(k) !== -1));
+check("a brain with no plan here hides its block", /box\.hidden = !b;/.test(models));
+check("the card meters have their own compact layout", css.indexOf(".lim-card .lim-row {") !== -1 && css.indexOf(".lim-card[hidden]") !== -1);
+check("card meter text is escaped", models.indexOf("${esc(label)}") !== -1 && models.indexOf("${esc(rs)}") !== -1);
+check("a card turns red by the ring's own rule for the card's model", models.indexOf("PL.hetApplies(h, model)") !== -1
+  && models.indexOf('data-plan-model="${esc(prof(p.id).model || "")}"') !== -1);
+check("brand names come from plan-limit.js, not a copy", src.indexOf("api.BRAND = BRAND") !== -1 && models.indexOf("PLAN_BRAND") === -1);
+check("the card drawing stays out of the start-up bundle", src.indexOf("data-plan-meter") === -1);
+// Phone card head (2026-12-14): no grip (a long press drags), logo at the top, the status line says each part once.
+const ccss = fs.readFileSync(path.join(ROOT, "dashboard/console.css"), "utf8");
+check("phone: the card head drops the grip and tops the logo", /@media \(max-width: 600px\) \{[\s\S]*?\.ord-card \.ord-head \.ord-grip \{ display: none; \}/.test(ccss)
+  && ccss.indexOf(".ord-card .ord-head { align-items: flex-start;") !== -1);
+check("a long press on the head still drags a card", fs.readFileSync(path.join(ROOT, "dashboard/models-order.js"), "utf8")
+  .indexOf('ev.target.closest(".ord-head, .ord-acct")') !== -1);
+check("the status line skips repeats and the plan the tag shows", /const seen = new Set\(\[String\(TAG_PLAN\[pid\]/.test(models)
+  && /if \(!k \|\| seen\.has\(k\)\) return false;/.test(models));
 const keys = ["lim.title", "lim.session", "lim.week", "lim.used", "lim.reset_hm", "lim.reset_m", "lim.reset_at", "lim.fresh",
   "lim.at", "lim.none_short", "lim.none_claude", "lim.none_codex", "lim.none_grok", "lim.none_agy", "lim.het", "lim.het_short",
-  "lim.het_no_reset", "lim.no_meter", "lim.het_other"];
+  "lim.het_no_reset", "lim.no_meter", "lim.het_other", "lim.card_at"];
 keys.forEach(k => check("key " + k + " in vi and en", !!vi[k] && !!en[k]));
 check("placeholders match between vi and en", keys.every(k => JSON.stringify((vi[k].match(/\{\w+\}/g) || []).sort()) ===
   JSON.stringify((en[k].match(/\{\w+\}/g) || []).sort())));

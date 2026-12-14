@@ -24,8 +24,8 @@ const b = SRC.indexOf("  // A subscription CLI with nothing set picks its own mo
 check("the status line helpers are in console-models.js", a > 0 && b > a);
 const ctx = { t: (k, v) => (k === "models.pacct_n" ? "Account " + v.n : k), Date, out: {} };
 vm.createContext(ctx);
-vm.runInContext("let ACCT_NAMES = {}, ACCT_ITEMS = {}, ACCT_KEYED = {};\n" + SRC.slice(a, b)
-  + "\nout.line = acctLine; out.set = (n, i, k) => { ACCT_NAMES = n; ACCT_ITEMS = i; ACCT_KEYED = k || {}; };", ctx);
+vm.runInContext("let ACCT_NAMES = {}, ACCT_ITEMS = {}, ACCT_KEYED = {}, TAG_PLAN = {};\n" + SRC.slice(a, b)
+  + "\nout.line = acctLine; out.set = (n, i, k, tp) => { ACCT_NAMES = n; ACCT_ITEMS = i; ACCT_KEYED = k || {}; TAG_PLAN = tp || {}; };", ctx);
 const { line, set } = ctx.out;
 
 const P = "anthropic-cli";
@@ -67,6 +67,16 @@ check("an extra account without a name gets its number", line(P, OWN) === " · A
 set({ [P]: "Kinken-Pro" }, { [P]: [extra, main] }, { [P]: true });
 check("Claude Code on an API key: no plan account is in use, the card's own line stays",
   line(P, OWN) === " · Kinken-Pro · kinken@example.com · Pro", line(P, OWN));
+
+// 2026-12-14: each part once. An account named by its e-mail read "a@b · a@b · Ultra" on a phone, and the plan the card's
+// tag already shows ("Pro plan") came back at the end of the status line.
+set({ [P]: "kinken@example.com" }, { [P]: [main] });
+check("an account named by its e-mail shows the e-mail once", line(P, OWN) === " · kinken@example.com · Pro", line(P, OWN));
+set({ [P]: "Kinken-Pro" }, { [P]: [main] }, {}, { [P]: "Pro" });
+check("the plan the tag shows is not repeated", line(P, OWN) === " · Kinken-Pro · kinken@example.com", line(P, OWN));
+set({ [P]: "Kinken-Pro" }, { [P]: [extra, main] }, {}, { [P]: "Pro" });
+check("another account's own plan still shows when it differs from the tag",
+  line(P, OWN) === " · TuanFernel-Max100 · tuan@example.com · Max", line(P, OWN));
 
 console.log(fails.length ? "\nRED: " + fails.length : "\nGREEN");
 process.exit(fails.length ? 1 : 0);
