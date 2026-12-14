@@ -16,6 +16,9 @@ Contract:
 4. The permission provider slot: a plugin of an installed pack or a bundled one may take it, a plugin inside a
    brain or in the user folder may not, a second plugin may not take it from the first, and turning the plugin off
    empties it.
+5. The slot follows what is loaded: a plugin turned off without its unload running (a pack toggle, a refused
+   update) loses the slot at the next load, and an empty slot right after a start is filled by loading the plugins
+   before anyone is told there is no provider.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
@@ -97,6 +100,11 @@ check("no requires_api works with every number", plugin_api.supports({}) and plu
 check("this number is supported", plugin_api.supports({"requires_api": plugin_api.VERSION}))
 check("a newer number is not", not plugin_api.supports({"requires_api": plugin_api.VERSION + 1}))
 check("a value that is not a number asks for nothing", plugin_api.required_api({"requires_api": "soon"}) == 0)
+for odd in (".inf", float("inf"), float("-inf"), float("nan"), "1e400", [], {}):
+    try:
+        check(f"requires_api {odd!r} asks for nothing and does not raise", plugin_api.required_api({"requires_api": odd}) == 0)
+    except Exception as e:  # noqa: BLE001
+        check(f"requires_api {odd!r} asks for nothing and does not raise", False, repr(e))
 
 _BUNDLED = _STATE / "bundled"
 plugins_host.BUNDLED_DIR = _BUNDLED
@@ -127,9 +135,21 @@ cards = {c["slug"]: c for c in plugins_host.describe(None)}
 check("the card carries what the plugin asks for",
       cards["api-later"]["requires_api"] == plugin_api.VERSION + 1 and cards["api-later"]["api_ok"] is False
       and cards["api-now"]["api_ok"] is True)
+check("a plugin that needs a newer API is not shown as loaded",
+      cards["api-later"]["loaded"] is False and cards["api-later"]["page"] == "" and cards["api-now"]["loaded"] is True)
+make_plugin("api-inf", "def register(ctx):\n    pass\n", requires_api=".inf")
+plugins_host.invalidate()
+try:
+    ent = plugins_host._load_all(None)
+    cards = {c["slug"]: c for c in plugins_host.describe(None)}
+    check("requires_api: .inf neither breaks loading nor the cards",
+          any(lp.slug == "api-inf" for lp in ent["plugins"]) and cards["api-inf"]["requires_api"] == 0)
+except Exception as e:  # noqa: BLE001
+    check("requires_api: .inf neither breaks loading nor the cards", False, repr(e))
 
 # 4. The permission provider slot
 LAN = identity.user("lan", "session")
+plugins_host._load_all(None, scope_vault=False)   # the shared plugins are loaded, as in a running Javis
 access.clear_provider()
 ctx = plugins_host.PluginContext("team", "pack", _STATE, None)
 ctx.register_permission_provider(lambda q: q["need"] == access.MEMBER)
@@ -153,6 +173,58 @@ check("another plugin's unload leaves the slot alone", access.clear_provider("ot
 for fn in reversed(ctx._on_unload):
     fn()
 check("turning the plugin off empties the slot", access.provider_name() == "" and not access.allowed(LAN, access.MEMBER))
+
+# 5. The slot follows what is loaded
+make_plugin("team-real", "import builtins\n"
+            "def register(ctx):\n"
+            "    builtins._team_real_loads = getattr(builtins, '_team_real_loads', 0) + 1\n"
+            "    ctx.register_permission_provider(lambda q: q['need'] == 'member')\n")
+plugins_host.invalidate()
+access.clear_provider()
+import builtins  # noqa: E402
+check("an empty slot right after a start is not read as 'no provider': the plugins load first",
+      access.allowed(LAN, access.MEMBER) and access.provider_name() == "team-real"
+      and getattr(builtins, "_team_real_loads", 0) >= 1)
+loads = builtins._team_real_loads
+check("a loaded set is not loaded again for every question",
+      access.allowed(LAN, access.MEMBER) and builtins._team_real_loads == loads)
+plugins_host.invalidate()
+check("the owner's question loads nothing",
+      access.allowed(identity.owner("session"), access.OWNER) and builtins._team_real_loads == loads)
+import accounts  # noqa: E402
+_usable = accounts.usable
+accounts.usable = lambda uid: uid == "lan"
+access.clear_provider()                              # a start: the slot is empty until something loads plugins
+plugins_host.invalidate()
+check("a correct sign-in right after a start is not answered 'paused'",
+      access.account_open("lan") and access.provider_name() == "team-real")
+accounts.usable = _usable
+plugins_host.set_enabled("team-real", False)        # like a pack toggle: no unload runs
+check("a plugin turned off without its unload loses the slot at the next question",
+      not access.allowed(LAN, access.MEMBER) and access.provider_name() == "")
+plugins_host.set_enabled("team-real", True)
+check("turned on again, it answers again", access.allowed(LAN, access.MEMBER) and access.provider_name() == "team-real")
+make_plugin("team-real", "def register(ctx):\n    ctx.register_permission_provider(lambda q: True)\n",
+            requires_api=plugin_api.VERSION + 1)        # updated in place to a version this Javis refuses
+plugins_host.invalidate()
+check("updated to a refused version, it loses the slot", not access.allowed(LAN, access.MEMBER) and access.provider_name() == "")
+make_plugin("team-real", "def register(ctx):\n    ctx.register_permission_provider(lambda q: True)\n    raise RuntimeError('half done')\n")
+plugins_host.invalidate()
+check("a register that fails after taking the slot does not keep it",
+      not access.allowed(LAN, access.MEMBER) and access.provider_name() == "")
+access.set_provider(lambda q: True, "by-hand")
+plugins_host.invalidate()
+plugins_host._load_all(None, scope_vault=False)
+check("a provider installed straight through access, not by a plugin, is left alone", access.provider_name() == "by-hand")
+access.clear_provider()
+make_plugin("team-real", "import access\n"
+            "def register(ctx):\n"
+            "    ctx.register_permission_provider(lambda q: True)\n"
+            "    access.allowed(access.identity.user('lan', 'session'), 'member')\n")
+plugins_host.invalidate()
+check("a question asked from inside a plugin's register does not load again (no deadlock)",
+      access.allowed(LAN, access.MEMBER) and access.provider_name() == "team-real")
+access.clear_provider()
 
 if _fails:
     raise SystemExit(f"FAILED: {_fails}")

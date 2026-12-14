@@ -25,7 +25,7 @@ def required_api(manifest) -> int:
     """The API number a plugin manifest asks for. 0 when it asks for none or the value is not a number."""
     try:
         n = int((manifest or {}).get("requires_api") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):   # OverflowError: `requires_api: .inf`
         return 0
     return n if n > 0 else 0
 

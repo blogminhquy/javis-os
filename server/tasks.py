@@ -2683,7 +2683,7 @@ Return ONLY one line of JSON, no markdown:
             def _scan():
                 root = self._ensure(brain)
                 self._housekeep(root, active)
-                return self.store.next_candidate(root)
+                return self.store.next_candidate(root, allow=_account_may_run)
             candidate = await asyncio.to_thread(_scan)
             if not candidate:
                 return {"ok": True, "started": False, "note": localefmt.chu("không có task sẵn sàng", "no task is ready")}
@@ -2698,6 +2698,12 @@ Return ONLY one line of JSON, no markdown:
             task = await asyncio.to_thread(self.store.get_task, id)
             if not task or task.get("brain_root") != root:
                 return {"ok": False, "error": localefmt.chu("Không tìm thấy việc", "Job not found")}
+            if not await asyncio.to_thread(_account_may_run, task.get("user_id")):
+                return {"ok": False, "started": False, "id": id, "error": localefmt.chu(
+                    "Việc này của một tài khoản đang tạm dừng (bị khoá, đã xoá hoặc chưa bật quản lý người dùng), "
+                    "nên nằm chờ trong hàng",
+                    "This job belongs to an account that is on hold (locked, removed, or user management is off), "
+                    "so it waits in the queue")}
             if task.get("status") not in ("triage", "ready"):
                 if not await asyncio.to_thread(self.store.move, id, "ready", "operator run"):
                     return {"ok": False, "error": localefmt.chu("task đang chạy", "task is running")}

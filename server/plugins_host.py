@@ -103,6 +103,7 @@ def granted_plugin_tools(allowed) -> set:
 
 
 _lock = threading.Lock()
+_PROVIDER_PLUGINS: set = set()   # slugs that installed a permission provider through their ctx (see _settle_provider)
 # cache theo vault_root: {sig, plugins:[LoadedPlugin], hooks:{event:[cb]}, errors:{slug:msg}}
 _cache: Dict[str, dict] = {}
 
@@ -362,7 +363,7 @@ def describe(vault_root: Optional[str] = None) -> List[dict]:
         # Nguồn 'pack' KHÔNG chịu cổng env: nó đã đi qua trình cài, tức có người xem rồi bấm
         # đồng ý, và chữ ký mã được đối chiếu lại ở mỗi lần nạp. Thiếu vế này thì thẻ báo
         # "bật (chưa nạp)" trong khi tool của nó đã ra tới mọi engine - nói sai với người dùng.
-        loaded = want and (env_ok or source in ("bundled", "pack"))
+        loaded = want and (env_ok or source in ("bundled", "pack")) and plugin_api.supports(manifest)
         mm = manifest.get("min_mode", "readonly")
         out.append({
             "slug": slug, "name": _theo_ngon_ngu(manifest, "name", name), "source": source,
@@ -589,6 +590,7 @@ class PluginContext:
             raise PermissionError("only a bundled plugin or a plugin of an installed pack may answer permission questions")
         import access
         access.set_provider(provider, self.slug)
+        _PROVIDER_PLUGINS.add(self.slug)
         self.on_unload(lambda: access.clear_provider(self.slug))
 
     def accounts(self):
@@ -835,7 +837,33 @@ def _load_all(vault_root: Optional[str], scope_vault: bool = True) -> dict:
                 print(f"[plugins] nạp '{slug}' lỗi: {e}", file=sys.stderr)
         ent = {"sig": sig, "plugins": plugins, "hooks": hooks, "errors": errors}
         _cache[k] = ent
+        _settle_provider(plugins)
         return ent
+
+
+def _settle_provider(plugins: List["LoadedPlugin"]) -> None:
+    """Empty the permission provider slot when the plugin holding it was not loaded this time.
+
+    Only a bundled or pack plugin may hold the slot, and those are loaded for every brain alike, so one fresh load
+    without the holder means it was turned off, removed, refused (a changed digest, a too-new `requires_api`) or its
+    `register` failed. Its `on_unload` never ran on those paths, and a provider left behind would keep answering
+    for a pack the owner switched off. A provider installed straight through `access.set_provider`, not by a
+    plugin, is left alone. Called under `_lock`, right after a fresh load."""
+    try:
+        import access
+        holder = access.provider_name()
+        if holder in _PROVIDER_PLUGINS and not any(lp.slug == holder for lp in plugins):
+            access.clear_provider(holder)
+            print(f"[plugins] '{holder}' is no longer loaded; its permission provider was removed", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001
+        print(f"[plugins] cannot settle the permission provider: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def ensure_shared_loaded() -> None:
+    """Load the plugins every brain shares, if they are not loaded yet or changed since. access.py asks for this
+    before it reads an empty provider slot as "no provider": plugins load lazily (first hub discovery, first /ext
+    request, first chat turn), and until then the slot is empty even with a provider installed."""
+    _load_all(None, scope_vault=False)
 
 
 # ============================================================
@@ -1570,3 +1598,11 @@ def set_enabled(slug: str, enabled: bool, vault_root: Optional[str] = None) -> d
         "Enabled in the manifest, BUT this machine turns user-installed plugins off with "
         "JAVIS_ENABLE_USER_PLUGINS=false. Remove it (or set it to true) and restart to run it.") if gated else ""
     return {"ok": True, "source": source, "gated": gated, "note": note}
+
+
+def _install_loader() -> None:
+    import access
+    access.set_loader(ensure_shared_loaded)
+
+
+_install_loader()

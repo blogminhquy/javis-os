@@ -17,6 +17,9 @@ Contract:
 4. Queued Kanban work of an account that is not open does not start and stays queued. The owner's work is never
    held back. It starts again when the account opens.
 5. Locking one account stops that account only.
+6. The owner's buttons respect the hold: "run now" on a held job says why it waits instead of "the queue is full",
+   "nudge" starts the next job that may run instead of stopping at a held one, and a new job of the owner is never
+   merged into a held job of another account that has the same title.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import os
@@ -149,6 +152,34 @@ check("reopened: the token works and the job is next again",
 accounts.remove("lan")
 check("a removed account's job never starts, and stays on the board",
       next_id() == t_minh and store.get_task(t_lan)["status"] in ("triage", "ready"))
+
+# 6. The owner's buttons and a held job
+feature = tasks.current()
+kroot = feature._ensure("brain")
+access.clear_provider("team")
+held = feature.store.enqueue(kroot, "Weekly report", "do it", user_id="minh", priority=1)
+check("an owner's job with the same title is its own job, not merged into the held one",
+      feature.store.enqueue(kroot, "Weekly report", "do it", user_id="", priority=3) != held)
+check("the same account's same title is still merged",
+      feature.store.enqueue(kroot, "Weekly report", "again", user_id="minh") == held)
+owner_cl = TestClient(main.app)
+owner_cl.post("/auth/login", data={"username": "admin", "password": "matkhau-chu-1"}, headers=_LOCAL)
+spawned = []
+
+
+async def _fake_spawn(tid):
+    spawned.append(tid)
+    return True
+feature._claim_and_spawn = _fake_spawn
+r = owner_cl.post("/kanban/run", data={"id": held, "brain": "brain"}, headers=_LOCAL).json()
+check("'run now' on a held job says it is on hold, not that the queue is full",
+      r.get("started") is False and not spawned
+      and any(w in r.get("error", "") for w in ("tạm dừng", "on hold"))
+      and not any(w in r.get("error", "") for w in ("đầy", "full")), str(r))
+check("and the held job stays queued", feature.store.get_task(held)["status"] in ("triage", "ready"))
+r = owner_cl.post("/kanban/nudge", data={"brain": "brain"}, headers=_LOCAL).json()
+check("'nudge' passes the held job and starts the next one that may run",
+      r.get("started") and spawned and spawned[-1] != held, str(r))
 
 access.clear_provider()
 if _fails:

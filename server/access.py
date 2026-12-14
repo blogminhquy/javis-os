@@ -44,6 +44,8 @@ _lock = threading.Lock()
 _table: Optional[dict] = None
 _provider: Optional[Callable[[dict], bool]] = None
 _provider_name = ""
+_loader: Optional[Callable[[], None]] = None   # loads the plugins that may fill the slot (plugins_host)
+_loading = threading.local()
 
 
 def route_key(method, template) -> str:
@@ -111,6 +113,31 @@ def provider_name() -> str:
     return _provider_name
 
 
+def set_loader(fn: Optional[Callable[[], None]]) -> None:
+    """Install what loads the plugins before an empty slot is believed. plugins_host installs it on import."""
+    global _loader
+    _loader = fn
+
+
+def _current_provider() -> Optional[Callable[[dict], bool]]:
+    """The provider, after making sure the plugins that could install one have been loaded.
+
+    Plugins load lazily, so right after a start or a pack update the slot is empty although a provider is installed:
+    an empty slot read too early would answer "paused" to a correct sign-in. Loading also drops a provider whose
+    plugin is no longer loaded (turned off, removed, refused). A load already running on this thread (a plugin's
+    `register` asking a question) is not started again; the slot is read as it is."""
+    fn = _loader
+    if fn is not None and not getattr(_loading, "busy", False):
+        _loading.busy = True
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001 - a failed load leaves the slot as it is
+            print(f"[access] loading plugins failed: {type(e).__name__}: {e}", file=sys.stderr)
+        finally:
+            _loading.busy = False
+    return _provider
+
+
 def account_open(user_id) -> bool:
     """May this account act at all right now: sign in, or have its queued work started.
 
@@ -124,7 +151,7 @@ def account_open(user_id) -> bool:
         user_id = identity.clean_user_id(user_id)
         if user_id == identity.OWNER_ID:
             return True
-        if not user_id or _provider is None:
+        if not user_id or _current_provider() is None:
             return False
         import accounts
         return accounts.usable(user_id)
@@ -147,7 +174,7 @@ def allowed(principal, need: str, /, **about) -> bool:
             return True
         if need not in (ADMIN, MEMBER, PLUGIN):       # "owner", or a class this version does not know
             return False
-        ask = _provider
+        ask = _current_provider()
         if ask is None:
             return False
         question = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": need}
