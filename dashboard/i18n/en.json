@@ -3067,7 +3067,7 @@
   "cs.cn_still_fail": "Still cannot connect.",
   "cs.cn_add_account": "Add an account",
   "cs.cn_guide_github": "Guide on GitHub",
-  "cs.cn_g_cloudflare": "DNS, Workers, Pages, KV, R2, D1 through the official MCP. Paste an API token or sign in to Cloudflare on the web.",
+  "cs.cn_g_cloudflare": "DNS, Workers, Pages, KV, R2, D1. One tap to sign in to Cloudflare.",
   "cs.cn_services": "{so} services",
   "cs.cn_linked_n": "{so} linked",
   "cs.cn_pick_service": "Pick a service",

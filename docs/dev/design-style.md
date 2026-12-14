@@ -140,6 +140,10 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Bo góc lồng nhau phải song song:** góc trong bằng góc ngoài trừ khoảng đệm. Không bo quá tròn trên điện thoại. Khung
   chat và thẻ lớn bo 24px.
 - **Khoảng cách đều,** không có gì dính sát vào chữ (05/11).
+- **Một dịch vụ có hai cách nối thì vẫn là một khối** (14/12): bảng nối chỉ có một nút chính cho cách dùng được cho
+  hầu hết mọi việc, cách còn lại là một dòng phụ ngay dưới, ghi rõ khi nào mới cần (Cloudflare: đăng nhập web là nút
+  chính, API key chỉ cần khi deploy Wrangler). Hai hàng ngang nhau đọc thành hai dịch vụ và người dùng phải tự đoán
+  chọn cái nào. Khai cách chính ở `GROUP_META.<nhóm>.primary` trong `console-apps.js`.
 - **Hàng tóm tắt chỉ hiện con số;** chi tiết mở trong popup. Danh sách dài thì mỗi trang 20 mục, có ô tìm.
 - **Ảnh, file, link của một cuộc chat làm như Zalo** (19/11: file và link trong nhóm cần phân trang, theo kiểu
   Zalo): bảng Thông tin chỉ hiện vài mục mới nhất (6 ảnh, 3 file,
