@@ -183,6 +183,8 @@
   "page.kanban.sub": "Javis writes the spec, dispatches and runs background tasks",
   "page.resources.label": "Resources",
   "page.resources.sub": "Monitor the machine running Javis",
+  "res.unavailable": "Unavailable",
+  "res.scope": "Container scope",
   "res.overview": "Overview",
   "res.performance": "Performance",
   "res.processes": "Processes",

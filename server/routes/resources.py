@@ -11,7 +11,7 @@ import sqlite3
 import stat
 import threading
 import time
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
 from typing import Literal
 
@@ -87,6 +87,49 @@ def preview():
     return inventory(candidates())
 
 
+def pin_windows_folder(folder, stack):
+    """Prevent a directory rename during deletion. Reject all reparse points."""
+    import ctypes
+    from ctypes import wintypes as wt
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE]
+    create.restype = wt.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = [wt.HANDLE]
+    close.restype = wt.BOOL
+    # OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT, no FILE_SHARE_DELETE.
+    handle = create(str(folder), 0, 3, None, 3, 0x02200000, None)
+    if handle == wt.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    stack.callback(close, handle)
+    info = folder.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise OSError("Unsafe cache directory")
+
+
+def remove_cached_file(group, path, expected):
+    # Pin both levels, so an exchanged directory cannot redirect a subsequent unlink.
+    root = config.STATE_DIR / "cache"
+    with ExitStack() as stack:
+        if os.name == "nt":
+            pin_windows_folder(root, stack)
+            pin_windows_folder(root / group, stack)
+            if path.lstat() != expected:
+                raise OSError("Changed cache entry")
+            path.unlink()
+        else:
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            parent = os.open(root, flags)
+            stack.callback(os.close, parent)
+            folder = os.open(group, flags, dir_fd=parent)
+            stack.callback(os.close, folder)
+            if os.stat(path.name, dir_fd=folder, follow_symlinks=False) != expected:
+                raise OSError("Changed cache entry")
+            os.unlink(path.name, dir_fd=folder)
+
+
 @router.post("/cleanup")
 def cleanup(data: Cleanup):
     with clean_lock:
@@ -98,10 +141,7 @@ def cleanup(data: Cleanup):
             if group not in data.groups:
                 continue
             try:
-                if path.lstat() != old or not path.resolve().is_relative_to(config.STATE_DIR.resolve() / "cache" / group):
-                    failed += 1
-                    continue
-                path.unlink()
+                remove_cached_file(group, path, old)
                 removed += old.st_size
             except OSError:
                 failed += 1
@@ -199,15 +239,17 @@ def live():
 
 def alerts(conn, minute, cfg):
     # Require consecutive samples. A short CPU spike is normal.
-    rows = conn.execute("SELECT cpu, ram, free, minute FROM samples WHERE minute BETWEEN ? AND ? ORDER BY minute DESC",
-                        (minute - 4, minute)).fetchall()
+    rows = conn.execute("SELECT cpu, ram, free, minute FROM samples WHERE minute BETWEEN ? AND ? ORDER BY minute DESC LIMIT 5",
+                        (minute - 5, minute)).fetchall()
     result = []
-    if len(rows) == 5 and all(r[0] >= cfg.cpu for r in rows):
+    if not rows or minute - rows[0][3] > 1:
+        return result
+    if len(rows) == 5 and rows[0][3] - rows[-1][3] == 4 and all(r[0] >= cfg.cpu for r in rows):
         result.append("cpu")
-    if (len(rows) >= 2 and minute - rows[0][3] <= 1 and rows[0][3] - rows[1][3] == 1
+    if (len(rows) >= 2 and rows[0][3] - rows[1][3] == 1
             and all(r[1] >= cfg.ram for r in rows[:2])):
         result.append("ram")
-    if rows and minute - rows[0][3] <= 1 and rows[0][2] < cfg.disk:
+    if rows[0][2] < cfg.disk:
         result.append("disk")
     return result
 

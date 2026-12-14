@@ -183,6 +183,8 @@
   "page.kanban.sub": "AI tự đặc tả, điều phối và chạy task nền",
   "page.resources.label": "Tài nguyên máy",
   "page.resources.sub": "Theo dõi máy chạy Javis",
+  "res.unavailable": "Chưa có số liệu",
+  "res.scope": "Phạm vi container",
   "res.overview": "Tổng quan",
   "res.performance": "Hiệu suất",
   "res.processes": "Tiến trình",

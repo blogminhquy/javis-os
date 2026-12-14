@@ -37,6 +37,8 @@ def test_resources():
                 for i in range(5):
                     conn.execute("INSERT INTO samples VALUES(?,?,?,?)", (minute-i, 90, 95, 4))
                 assert r.alerts(conn, minute, r.Limits()) == ["cpu", "ram", "disk"]
+                assert r.alerts(conn, minute + 1, r.Limits()) == ["cpu", "ram", "disk"]
+                assert r.alerts(conn, minute + 2, r.Limits()) == []
                 conn.execute("DELETE FROM samples WHERE minute=?", (minute-1,))
                 assert r.alerts(conn, minute, r.Limits()) == ["disk"]
             assert len(client.get("/resources/history").json()["points"]) == 4
@@ -60,6 +62,17 @@ def test_resources():
             assert clean("graph", "stale").status_code == 409 and old.exists()
             assert clean("graph", scan["revision"]).json() == {"removed": 4, "failed": 0}
             assert not old.exists() and recent.exists() and other.exists()
+            if os.name != "nt":
+                # Exchange the parent for a symlink after the inventory was validated.
+                captured = recent.lstat()
+                moved = root / "moved"
+                graph.rename(moved)
+                graph.symlink_to(moved, target_is_directory=True)
+                try:
+                    r.remove_cached_file("graph", recent, captured)
+                except OSError:
+                    pass
+                assert recent.exists()
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@
   const esc = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const fmt = n => n.toLocaleString(window.JavisI18n.locale(), {maximumFractionDigits: 1});
   function bytes(value) {
-    if (value == null) return "N/A";
+    if (value == null) return tr("unavailable");
     const units = ["B", "KB", "MB", "GB", "TB", "PB"];
     let i = 0;
     while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
@@ -133,7 +133,7 @@
       const up = Math.floor(live.uptime/3600);
       const title = `<div class="mr-row"><div><b>${tr("server")} · ${esc(live.system)}</b>
         <small> · ${tr("uptime")} ${Math.floor(up/24)} ${tr("day")} ${up%24} ${tr("hour")}</small></div>
-        ${button("analyze",tr("analyze"),"sparkles")}</div>${live.container?`<div>Container · ${hint("container")}</div>`:""}`;
+        ${button("analyze",tr("analyze"),"sparkles")}</div>${live.container?`<div>${tr("scope")} · ${hint("container")}</div>`:""}`;
       const banner = hist.alerts.length ? `<div class="mr-row mr-warning">${window.ic("triangle-alert")}
         <b>${tr("alert_"+hist.alerts[0])}</b>${button("tab-4",tr("detail"))}</div>` : "";
       body.innerHTML = title + [
@@ -164,7 +164,11 @@
         if (trail.length>32) trail.shift();
         if (note.dataset.stale) { say(""); delete note.dataset.stale; }
         if (!history) { say(tr("error")); note.dataset.stale="1"; }
-        if (!body.querySelector("select:focus")) draw();
+        if (tab===2 && body.querySelector("select:focus")) {
+          const temp=document.createElement("div");
+          temp.innerHTML=table(false);
+          body.querySelector("table").replaceWith(temp.querySelector("table"));
+        } else draw();
       } catch(e) {
         if (id===generation) { failure(e); note.dataset.stale="1"; }
       } finally {
