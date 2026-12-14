@@ -528,7 +528,6 @@
 "POST /files/tree-prefs": "owner",
 "POST /files/upload": "owner",
 "POST /files/write": "owner",
-"POST /gate/default-brain": "owner",
 "POST /github/connect": "owner",
 "POST /github/disconnect": "owner",
 "POST /github/git/install": "owner",
