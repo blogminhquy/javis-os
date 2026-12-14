@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.731.3] - 2026-12-14
+### Improved
+- **Every chat, Kanban job, notice and share link now records which account made it.** The data you already have is untouched and still yours. Javis has one account today, so nothing looks different; this is the base for each person's data going to that person later.
+- **Background work runs under the account that queued it.** Its result and its notice belong to the account that asked.
+
 ## [0.731.2] - 2026-12-14
 ### Improved
 - **The part of Javis that plugins rely on now has its own number.** A plugin can state in `plugin.yaml` which number it needs (`requires_api`). A plugin written for a newer Javis is not loaded, and its card says Javis needs an update, instead of loading and failing halfway.
