@@ -105,6 +105,22 @@ try:
     check("info: installed version, switch on by default, last try", info.get("found") and info.get("installed") == "0.3.0"
           and info.get("auto") is True and info.get("last", {}).get("ok") is False, info)
 
+    # 3b. A second click while an update runs answers at once instead of queueing another `grok update`
+    csu._LOCKS["grok"].acquire()
+    try:
+        res = csu.update("grok", "manual")
+    finally:
+        csu._LOCKS["grok"].release()
+    check("grok busy: answers running at once", res.get("running") and not res.get("ok") and res.get("error"), res)
+    csu._LOCKS["agy"].acquire()
+    try:
+        res = csu.update("agy", "manual")
+        raw = csu.run_agy("tu_dong")
+    finally:
+        csu._LOCKS["agy"].release()
+    check("agy busy: answers running at once", res.get("running") and not res.get("ok"), res)
+    check("agy busy: the daily loop's call skips too", raw.get("dang_chay") and not raw.get("ok"), raw)
+
     # 4. No grok on the machine
     grok_cli.find_grok_cli = lambda: None
     res = csu.update("grok", "manual")
@@ -148,6 +164,33 @@ try:
     check("agy failure: error and the command to type", not res.get("ok") and res.get("manual") == "agy update", res)
     check("agy failure: the card's last try also names the command",
           csu.info("agy").get("last", {}).get("manual") == "agy update", csu.info("agy"))
+
+    # 5b. `--version` runs without Javis's secrets, with Grok's updater quiet, and is kept until the binary changes
+    import subprocess as _sp2
+    calls = []
+    _orig_run = _sp2.run
+
+    def _ver_run(cmd, **kw):
+        calls.append(kw.get("env") or {})
+
+        class _R:
+            returncode, stdout, stderr = 0, "grok 0.6.1\n", ""
+        return _R()
+    binp = os.path.join(os.environ["JAVIS_STATE_DIR"], "grok-bin")
+    open(binp, "w").close()
+    os.environ["JAVIS_TOKEN"] = "secret-for-test"
+    _sp2.run = _ver_run
+    try:
+        v1, v2 = _orig[0](binp), _orig[0](binp)
+        os.utime(binp, (time.time() + 50, time.time() + 50))
+        _orig[0](binp)
+    finally:
+        _sp2.run = _orig_run
+        os.environ.pop("JAVIS_TOKEN", None)
+    check("version: read once, kept while the binary is the same, read again when it changes",
+          v1 == v2 == "0.6.1" and len(calls) == 2, (v1, v2, len(calls)))
+    check("version: Grok's updater stays off for `--version`", calls and calls[0].get("GROK_DISABLE_AUTOUPDATER") == "1")
+    check("version: Javis's own secrets are not passed", calls and "JAVIS_TOKEN" not in calls[0])
 
     # 6. The switch and the environment variable
     check("switch: on when unset", csu.setting_on("grok", {"model": {}}))

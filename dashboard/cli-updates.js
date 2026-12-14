@@ -185,6 +185,7 @@
       try { r = await (await fetch(k.url, { method: "POST" })).json(); }
       catch (e) { btn.disabled = false; msg.textContent = t("common.net_err"); return; }
       btn.disabled = false;
+      if (r && r.running) { msg.textContent = r.error || ""; return; }   // the daily try or another click is on it
       if (!r || !r.ok) { msg.innerHTML = warn(t("models.cc_upd_fail") + " " + ((r && r.error) || "")) + manual(r && r.manual); return; }
       if (!r.changed) { msg.textContent = t("models.cc_upd_same", { v: r.to || "" }); return; }
       var newModels = (r.new_models || []).join(", ");
