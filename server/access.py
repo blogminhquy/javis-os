@@ -111,6 +111,28 @@ def provider_name() -> str:
     return _provider_name
 
 
+def account_open(user_id) -> bool:
+    """May this account act at all right now: sign in, or have its queued work started.
+
+    The owner always. Another account only while it exists, is active (accounts.py), and a permission provider is
+    installed: with the provider gone nobody can say what the account may do, so it does nothing until the provider
+    is back. Nothing is deleted meanwhile; the account, its sessions and its work wait.
+
+    `user_id` is an account id, as `identity.created_by` returns it for a stored row. An empty or malformed id is
+    nobody's and is refused. Never raises."""
+    try:
+        user_id = identity.clean_user_id(user_id)
+        if user_id == identity.OWNER_ID:
+            return True
+        if not user_id or _provider is None:
+            return False
+        import accounts
+        return accounts.usable(user_id)
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether an account is open, answering no: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+
+
 def allowed(principal, need: str, /, **about) -> bool:
     """May `principal` do something of class `need`. `about` describes it for the provider: kind ("route",
     "socket"...), method, path, template, brain.

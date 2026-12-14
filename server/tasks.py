@@ -31,6 +31,7 @@ from typing import Any, Callable, Iterable, List, Optional
 from fastapi import APIRouter, Form, Query
 
 from claude_cli import claude_engine, cancel_all, _empty_mcp_file
+import access
 import aux_engine
 import identity
 import job_scorecard
@@ -74,6 +75,14 @@ _TEN_GOI = {
     "antigravity-cli": "Google Antigravity",
     "gemini-cli": "Google",
 }
+
+
+def _account_may_run(stored_user) -> bool:
+    """May a queued job of this account start now. `stored_user` is the job's `user_id` column, "" for the owner.
+    A job of an account that is locked, removed, or left without a permission provider stays queued (access.py),
+    and so does one whose stored value is not an account id at all."""
+    stored_user = str(stored_user or "").strip()
+    return access.account_open(stored_user) if stored_user else True
 
 
 def _ten_goi_het_luot(engine: str) -> str:
@@ -614,7 +623,7 @@ class TasksFeature:
             self._housekeep(root, active)
             if self.store.board_mode(root) != "auto":
                 continue
-            task = self.store.next_candidate(root)
+            task = self.store.next_candidate(root, allow=_account_may_run)
             if task:
                 candidates.append(task)
         return candidates
@@ -652,7 +661,8 @@ class TasksFeature:
         worker_id = f"worker:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
         def _claim() -> Optional[dict]:
-            if not self.store.get_task(task_id):
+            task = self.store.get_task(task_id)
+            if not task or not _account_may_run(task.get("user_id")):
                 return None
             provider = str(aux_engine.read_spec().get("provider") or "")
             return self.store.claim(task_id, worker_id, LEASE_SECONDS, engine_provider=provider)

@@ -2208,6 +2208,14 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
     # tried first, so the owner's sign-in, 2FA included, is exactly what it was.
     if not cfgmod.username_matches(username, cfg) and (_account := accounts.sign_in(username, password)):
         _LOGIN_FAILS.pop(ip, None)
+        if not access.account_open(_account):
+            # The right password, but nothing can say what this account may do: the plugin that manages accounts is
+            # off or gone. It opens again by itself when the plugin is back.
+            _sec(request, "login_fail", user=username, detail="account paused: no permission provider")
+            return JSONResponse({"ok": False, "paused": True, "error": localefmt.chu(
+                "Tài khoản này đang tạm dừng. Hãy báo chủ máy Javis bật lại phần quản lý người dùng.",
+                "This account is paused. Ask the owner of this Javis to turn user management back on.")},
+                status_code=403)
         keep = str(remember or "").strip().lower() not in ("0", "false", "no", "off")
         return _session_cookie(JSONResponse({"ok": True}),
                                _new_login_session(request, username.strip(), "password", keep, account=_account),
