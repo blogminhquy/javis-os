@@ -25,6 +25,7 @@ from typing import List
 _ALWAYS = (
     ".secret_key", ".sessions.json", ".sessions_meta.json", ".api_tokens.json", ".hub_token", ".auth_stamp.json",
     "security_log.jsonl", "security_log.1.jsonl", "auth_audit.jsonl", ".login_networks.json",
+    ".accounts.json",               # accounts besides the owner's: ids and password hashes (accounts.py)
     ".credentials.json",            # ~/.claude login of the Claude Code plan
     "authorized_keys",              # SSH keys of the machine (bare-metal installs)
 )

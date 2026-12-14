@@ -107,6 +107,58 @@ check("a record with an unknown status reads as locked",
 accounts.path().write_text(on_disk, encoding="utf-8")
 accounts.forget()
 
+# 2b. The file is a credential file, and a write or a read that fails loses nothing
+import secret_guard         # noqa: E402
+check("the store has a name the secret guard can refuse by name", accounts.path().name == ".accounts.json")
+check("an engine may not read it", secret_guard.check_text(f"cat {accounts.path()}") == ".accounts.json"
+      and secret_guard.check_tool("Read", {"file_path": str(accounts.path())}) == ".accounts.json")
+check("the guard does not catch other files that only end the same way",
+      secret_guard.check_text("cat /tmp/x/.zalo-agent-cli/accounts.json") == ""
+      and secret_guard.check_text("cat server/channel_accounts.json") == "")
+_real_replace = os.replace
+
+
+def _no_replace(*a, **k):
+    raise OSError(28, "No space left on device")
+
+
+accounts.os.replace = _no_replace
+try:
+    try:
+        accounts.rename("lan", "Changed")
+        _raised = False
+    except OSError:
+        _raised = True
+finally:
+    accounts.os.replace = _real_replace
+accounts.forget()
+check("a write that cannot finish raises and leaves the old file whole",
+      _raised and accounts.path().read_text(encoding="utf-8") == on_disk and accounts.get("lan")["name"] == "Lan Hương")
+check("and leaves no staged copy behind", [f for f in os.listdir(accounts.path().parent) if f.endswith(".tmp")] == [])
+for _what, _text in (("a file cut short", on_disk[:40]), ("an empty file", ""), ("a file that is not a store", "[1, 2]"),
+                     ("a store with no list", '{"accounts": "x"}')):
+    accounts.path().write_text(_text, encoding="utf-8")
+    accounts.forget()
+    check(f"{_what}: nobody in it can sign in", accounts.sign_in("lan", LAN_PW) == "" and not accounts.usable("lan")
+          and accounts.listed() == [])
+    check(f"{_what}: the install still counts as having accounts", accounts.exist() and c.require_login())
+    check(f"{_what}: nothing is written over it", refused("unreadable", accounts.create, "moi")
+          and refused("unreadable", accounts.rename, "lan", "X") and refused("unreadable", accounts.remove, "lan")
+          and accounts.path().read_text(encoding="utf-8") == _text)
+accounts.path().write_text(on_disk, encoding="utf-8")
+accounts.forget()
+check("with the file back everything is back", accounts.count() == 2 and accounts.sign_in("lan", LAN_PW) == "lan")
+# A store the first two versions wrote under the common name moves to the guarded one, once.
+os.replace(accounts.path(), accounts.path().parent / "accounts.json")
+accounts.forget()
+check("a store under the first name is adopted", accounts.count() == 2 and accounts.path().exists()
+      and not (accounts.path().parent / "accounts.json").exists())
+(accounts.path().parent / "accounts.json").write_text('[{"ownId": "1"}]', encoding="utf-8")
+accounts.forget()
+check("a file of that name that is not a store is left alone", accounts.count() == 2
+      and (accounts.path().parent / "accounts.json").exists())
+os.remove(accounts.path().parent / "accounts.json")
+
 # 3. Sign-in is now always required
 check("an account besides the owner's forces sign-in, over JAVIS_REQUIRE_LOGIN=0", c.require_login() and c.gate_active())
 check("so a local request with no session is refused", cl.get("/_test/whoami", headers=_LOCAL).status_code == 401)
@@ -170,6 +222,29 @@ check("a new password for the account signs that account out",
       not c.valid_session(lan_tok) and not c.valid_session(lan_second)
       and c.session_user(cl.cookies.get("javis_session", "")) == "owner")
 check("the old password no longer opens it", accounts.sign_in("lan", LAN_PW) == "" and accounts.sign_in("lan", LAN_PW + "2") == "lan")
+
+# 4b. An account's own sign-in does not wipe the count of guesses at the owner's password
+main._LOGIN_FAILS.clear()
+guess = TestClient(main.app)
+for _ in range(main._LOGIN_MAX_FAILS - 2):
+    guess.post("/auth/login", data={"username": "admin", "password": "doan-mo"}, headers=_LOCAL)
+guess.post("/auth/login", data={"username": "lan", "password": "go-nham"}, headers=_LOCAL)
+r = guess.post("/auth/login", data={"username": "lan", "password": LAN_PW + "2"}, headers=_LOCAL)
+check("the account signs in between the guesses", r.status_code == 200, r.text[:200])
+_rec = next(iter(main._LOGIN_FAILS.values()), None)
+check("its own mistyped password is forgiven, the guesses at the owner are not",
+      bool(_rec) and _rec[0] == main._LOGIN_MAX_FAILS - 2, str(_rec))
+guess.cookies.clear()
+for _ in range(2):
+    guess.post("/auth/login", data={"username": "admin", "password": "doan-mo"}, headers=_LOCAL)
+r = guess.post("/auth/login", data={"username": "admin", "password": OWNER_PW + "x"}, headers=_LOCAL)
+check("so the next guess locks the address, even for the right password", r.status_code == 429, str(r.status_code))
+main._LOGIN_FAILS.clear()
+r = guess.post("/auth/login", data={"username": "admin", "password": OWNER_PW + "x"}, headers=_LOCAL)
+check("the owner's own sign-in still clears everything", r.status_code == 200 and not main._LOGIN_FAILS, r.text[:200])
+for _tok in list(c.SESSIONS):
+    if c._key_user(_tok) == "lan":
+        c._drop_key(_tok)
 
 # 5. Locking and removing
 lan_tok = c.new_session("", "", user="lan")
