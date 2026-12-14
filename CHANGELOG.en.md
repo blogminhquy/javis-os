@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.730.5] - 2026-12-14
+### Improved
+- **Cloudflare connects from one block.** Press Connect and the Sign in with Cloudflare button is right there, enough for almost everything. The API key is now one line below it, saying it is only needed to deploy with Wrangler.
+### Fixed
+- **The "1 linked" badge no longer breaks over two lines** in the connect popup.
+
 ## [0.730.4] - 2026-12-14
 ### Improved
 - **Javis records when a folder outside the brain list is used as a brain.** A brain normally sits directly inside the brains folder, but Javis also accepts a folder kept elsewhere. Each such use now writes one line to `brain_outside.jsonl` in Javis's data folder (paths only, never file contents). Nothing is blocked yet and everything runs as before.
