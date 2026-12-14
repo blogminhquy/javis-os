@@ -1,0 +1,109 @@
+{
+ "version": 1,
+ "context_methods": {
+  "call_tool": [
+   "name",
+   "args="
+  ],
+  "call_tool_sync": [
+   "name",
+   "args=",
+   "timeout="
+  ],
+  "on_unload": [
+   "fn"
+  ],
+  "register_event_handler": [
+   "name",
+   "handler",
+   "schema=",
+   "min_mode=",
+   "description=",
+   "ai=",
+   "idempotent="
+  ],
+  "register_hook": [
+   "event",
+   "callback"
+  ],
+  "register_http": [
+   "path",
+   "handler",
+   "methods=",
+   "public=",
+   "no_cookie="
+  ],
+  "register_permission_provider": [
+   "provider"
+  ],
+  "register_tool": [
+   "name",
+   "description",
+   "handler",
+   "schema=",
+   "parameters=",
+   "min_mode=",
+   "check_fn=",
+   "emoji=",
+   "visible_fn=",
+   "op_modes=",
+   "op_key="
+  ],
+  "register_webhook_handler": [
+   "name",
+   "handler",
+   "min_mode=",
+   "description=",
+   "schema=",
+   "ai=",
+   "idempotent="
+  ],
+  "register_well_known": [
+   "name",
+   "handler"
+  ]
+ },
+ "context_attributes": [
+  "api_version",
+  "data_dir",
+  "dir",
+  "slug",
+  "source",
+  "state_dir",
+  "vault_root"
+ ],
+ "manifest_keys": [
+  "requires_api"
+ ],
+ "tool_levels": [
+  "readonly",
+  "safe",
+  "full"
+ ],
+ "access": {
+  "question_version": 1,
+  "question_keys": [
+   "need",
+   "user_id",
+   "version",
+   "via"
+  ],
+  "classes": [
+   "owner",
+   "admin",
+   "member",
+   "plugin",
+   "public"
+  ],
+  "allowed": [
+   "principal",
+   "need",
+   "**about"
+  ]
+ },
+ "principal_fields": [
+  "user_id",
+  "via",
+  "acting_as"
+ ]
+}
