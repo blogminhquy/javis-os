@@ -34,7 +34,7 @@ màn **tạo tài khoản admin**.
    - **Cách A (khuyến nghị):** trong compose Hostinger, điền hai trường có sẵn
      `JAVIS_ADMIN_USER` + `JAVIS_ADMIN_PASSWORD` → admin tạo sẵn lúc khởi động,
      mở app ra **đăng nhập luôn**.
-   - **Cách B.** Trong App terminal của Javis, chạy `python server/admin_setup.py`. Nhập mã 9 chữ số trên màn hình tạo tài khoản trong vòng 15 phút.
+   - **Cách B.** Bỏ trống, mở link Javis và tạo tài khoản **ngay sau khi cài** (không cần mã). Trước khi có tài khoản, ai mở link trước sẽ thành chủ. Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` rồi Redeploy. Muốn bắt buộc mã: `JAVIS_REQUIRE_SETUP_CODE=1`, mã nằm ở Logs dòng `JAVIS ACTIVATION CODE`.
    - Vào được rồi thì **bật 2FA** (trang **Tài khoản**) để bảo vệ tài khoản.
 3. **Đăng nhập Claude (bộ não) 1 lần:** mở **App terminal** và chạy:
    `claude auth login --claudeai` → mở link, dán code. (token lưu trong volume, không mất khi update.)
@@ -97,7 +97,7 @@ link riêng chạy HTTPS mà không cần mua tên miền. **Lưu ý (đã kiể
    - `DOMAIN_NAME`: đặt `javis.<hostname-vps>.hstgr.cloud`
      (vd `javis.srv1782015.hstgr.cloud`), hoặc tên miền riêng đã trỏ DNS A về IP VPS.
    - `JAVIS_ADMIN_USER`: tên đăng nhập, mặc định `admin`.
-   - `JAVIS_ADMIN_PASSWORD` đặt mật khẩu quản trị. Nếu bỏ trống, dùng mã kích hoạt theo cách B.
+   - `JAVIS_ADMIN_PASSWORD` đặt mật khẩu quản trị. Nếu bỏ trống, tạo tài khoản ngay sau khi cài theo cách B.
    - `JAVIS_AUTO_UPDATE` (tuỳ chọn): đặt `true` thì Javis TỰ cập nhật mỗi ngày. Bỏ trống thì
      vẫn cập nhật được bằng nút **⬆ Cập nhật ngay** trong app - từ 0.55.56 stack Hostinger đã
      kèm sẵn Watchtower nên nút đó có ngay từ lần cài đầu.
@@ -220,7 +220,7 @@ Bản thứ hai làm y hệt ở `~/javis-canhan`, đổi `.env` thành `javis-c
 phát hiện bản mới qua nhãn Docker**, không phải sửa gì ở proxy, cũng không phải restart nó.
 
 > Mỗi bản là một tài khoản admin riêng, nên đặt `JAVIS_ADMIN_*` cho **từng** `.env` (mật khẩu
-> khác nhau). Nếu để trống, lấy mã kích hoạt riêng trong từng container.
+> khác nhau). Nếu để trống, tạo tài khoản ngay sau khi mỗi bản chạy.
 
 > `JAVIS_BIND=127.0.0.1` thu cổng về loopback vì đã có proxy lo HTTPS. Vẫn vào gỡ rối được bằng
 > `ssh -L 7777:localhost:7777 user@<ip-vps>` khi DNS chưa lan tới.

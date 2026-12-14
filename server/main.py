@@ -2007,7 +2007,9 @@ async def auth_status(request: Request):
     authed = (enabled and has_session) or (not enabled and not require)
     return {"needs_setup": not enabled, "auth_required": enabled or require,
             "require_login": require, "authed": authed,
-            "activation_required": not enabled and not _on_this_machine(request),
+            "activation_required": not enabled and not _on_this_machine(request) and admin_setup.code_required(),
+            # The wizard's "This device is verified" line: only true for a browser on the machine itself.
+            "this_device": _on_this_machine(request),
             "setup_step": cfg.get("setup_step", 0) if authed and not cfg.get("setup_done") else 0,
             "setup_done": bool(authed and cfg.get("setup_done")),
             # The password is gone but an owner had one: the account form is shut here (see auth_setup), so the
@@ -2030,12 +2032,36 @@ async def auth_status(request: Request):
 
 @app.post("/auth/setup")
 def auth_setup(request: Request, username: str = Form(...), password: str = Form(...),
-               setup_token: str = Form(""), onboarding: str = Form("")):
+               setup_token: str = Form(""), onboarding: str = Form(""), profile: str = Form("")):
     with admin_setup.claim() as (db, cfg):
-        return _create_admin(request, username, password, setup_token, onboarding, db, cfg)
+        return _create_admin(request, username, password, setup_token, onboarding, db, cfg, profile)
 
 
-def _create_admin(request, username, password, setup_token, onboarding, db, cfg):
+def _setup_profile(cfg, raw):
+    """The welcome wizard asks language, timezone and names BEFORE the account (2026-12-14), so the account step and its
+    help read in the language just picked. Nothing can be saved through /settings before there is an account on a
+    public server, so they come with the account form and are stored here, in the same write. True when stored."""
+    try:
+        profile = json.loads(raw) if raw else None
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(profile, dict):
+        return False
+    lc = cfg.setdefault("locale", {})
+    lang = lang_registry.chuan_hoa(str(profile.get("ui_lang") or ""))
+    if lang:
+        lc["ui_lang"], lc["ui_lang_nguon"] = lang, "chon"
+        _doi_ngon_ngu_hat_giong(lang)
+    tz = localefmt.valid_tz(str(profile.get("tz") or "").strip()[:64])
+    if tz:
+        lc["tz"] = tz
+    names = profile.get("names")
+    if isinstance(names, dict):
+        cfg["setup_names"] = {k: str(names.get(k, "")).strip()[:32] for k in ("user", "assistant")}
+    return True
+
+
+def _create_admin(request, username, password, setup_token, onboarding, db, cfg, profile=""):
     if not cfgmod.auth_enabled(cfg) and cfgmod.restore_admin_from_env():
         cfg = cfgmod.read_settings()
     if cfgmod.auth_enabled(cfg):
@@ -2060,13 +2086,16 @@ def _create_admin(request, username, password, setup_token, onboarding, db, cfg)
     password = cfgmod.clean_password(password)
     if len(password) < 8:
         return JSONResponse({"ok": False, "error": localefmt.chu("Mật khẩu tối thiểu 8 ký tự", "Password must be at least 8 characters")}, status_code=400)
-    if not _on_this_machine(request) and not admin_setup.verify(db, setup_token):
+    # A first install needs no code since 2026-12-14 (admin_setup.code_required); the locked case above stays closed.
+    if not _on_this_machine(request) and admin_setup.code_required() and not admin_setup.verify(db, setup_token):
         return JSONResponse({"ok": False, "activation_required": True, "error": localefmt.chu(
             "Mã không đúng hoặc đã hết hạn. Hãy lấy mã mới trên máy chủ.",
             "Incorrect or expired code. Get a new code on the server.")}, status_code=403)
     db.execute("DELETE FROM activation")
     if onboarding == "1" and not cfg.get("setup_done") and not cfgmod.owner_known(cfg):
-        cfg["setup_step"] = 2
+        # Step 1 of the wizard (language, timezone, names) came with the form: go on to the AI step. A page from before
+        # 2026-12-14 sends none and resumes on that step instead, now step 1.
+        cfg["setup_step"] = 3 if _setup_profile(cfg, profile) else 2
     h, salt = cfgmod.hash_password(password)
     # Keep a 2FA config left by /auth/disable (0.224.0): it comes back in force with the new password.
     cfg["auth"] = {**cfgmod.kept_totp(cfg), "username": username.strip() or "admin",
@@ -19750,6 +19779,12 @@ async def _start_scheduler():
         cfgmod.clear_setup_token()
     except Exception as e:
         print(f"[auth bootstrap] {e}", file=_sys.stderr)
+    try:
+        # A new server with no owner yet: a 24-hour activation code in the log, for the owner to copy from the Logs
+        # of a VPS panel without a terminal (admin_setup.announce). Runs after the env account above, which skips it.
+        admin_setup.announce()
+    except Exception as e:  # noqa: BLE001 - server/admin_setup.py still makes a code by hand
+        print(f"[activation code] {type(e).__name__}: {e}", file=_sys.stderr)
     async def _security_alert_loop():
         """Security events of level alert (security_log.EVENTS) to the owner: bell, web push, own Telegram.
         Also re-checks the account block every few seconds, so an outside edit is reported even when nobody

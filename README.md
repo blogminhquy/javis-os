@@ -275,7 +275,7 @@ Wait 1-3 minutes for the certificate, then open `https://<DOMAIN_NAME>`. No Trae
 
 **Three one-time steps:**
 1. **Make the GHCR image Public:** GitHub → repo → **Packages** → `javis-os` → *Package settings* → Visibility = **Public**.
-2. **Create the admin account.** Set `JAVIS_ADMIN_USER` and `JAVIS_ADMIN_PASSWORD` or run `python server/admin_setup.py` in the Javis App terminal and enter the nine digits within 15 minutes. Enable 2FA in **Account → Security**.
+2. **Create the admin account.** Set `JAVIS_ADMIN_USER` and `JAVIS_ADMIN_PASSWORD`, or open the Javis link right after installing and create it there (no code needed; until then whoever opens the link first becomes the owner). Enable 2FA in **Account → Security**.
 3. **Sign in to a brain** on the **Models** page.
 
 Details and troubleshooting: [DEPLOY.en.md](DEPLOY.en.md).

@@ -1,4 +1,8 @@
-/* First-run dashboard. Only an unfinished setup can resume after the account is created. */
+/* First-run dashboard. Only an unfinished setup can resume after the account is created.
+
+   Order since 2026-12-14: 1 profile (language, timezone, names), 2 account, 3 AI, 4 finish. The language comes first so
+   the account step and the help for the activation code read in it. Before the account exists nothing can be saved on a
+   public server, so step 1 stays in the page and goes with the account form (profile()); after that it saves itself. */
 (() => {
   "use strict";
   const root = document.getElementById("setupWizard");
@@ -8,7 +12,10 @@
   const dialog = root.querySelector("dialog");
   const t = key => window.t(`setup.${key}`);
   const background = [];
-  let step, provider, configured, status, saving = false;
+  const ACCOUNT = 2;
+  let step, provider, configured, status, saving = false, profileSkipped = false;
+  // The account exists (signed in, or the wizard resumed after it): its step is behind and cannot be opened again.
+  const accountMade = () => !!status && !status.needs_setup;
 
   function renderGreeting() {
     const [first, second, last] = t("hello" + step).split("|");
@@ -26,7 +33,7 @@
     root.querySelectorAll(".steps li").forEach((item, i) => {
       const button = item.querySelector("button");
       item.className = i + 1 < step ? "past" : i + 1 === step ? "now" : "";
-      button.disabled = i === 0 || i + 1 >= step;
+      button.disabled = i + 1 >= step || (i + 1 === ACCOUNT && accountMade());
       if (i + 1 === step) button.setAttribute("aria-current", "step");
       else button.removeAttribute("aria-current");
       button.querySelector("b").innerHTML = i + 1 < step ? ic("check", { size: "15px" }) : String(i + 1);
@@ -52,8 +59,11 @@
     status = info;
     root.querySelector(".scene").src = root.querySelector(".scene").dataset.src;
     el("TokenWrap").hidden = el("Remote").hidden = !info.activation_required;
-    el("Token").required = el("Local").hidden = !!info.activation_required;
+    el("Token").required = !!info.activation_required;
+    el("Local").hidden = !info.this_device;
     el("Lang").value = window.JavisI18n.lang();
+    // A wizard left on the profile step by a page from before 2026-12-14 (then step 2) resumes on it, now step 1.
+    const resume = info.setup_step === ACCOUNT ? 1 : info.setup_step;
     // Keep keyboard navigation inside the active wizard, including while the dashboard starts.
     for (const sibling of root.parentElement.children) {
       if (sibling === root || sibling.inert || !sibling.matches("div,main,aside,section,nav,header,footer")) continue;
@@ -61,11 +71,11 @@
       background.push(sibling);
     }
     root.classList.add("open");
-    show(info.needs_setup ? 1 : info.setup_step);
+    show(info.needs_setup ? 1 : resume);
     if (info.needs_setup) return;
     await run(async () => {
-      await loadSavedPreferences(info.setup_step > 2);
-      show(info.setup_step);
+      await loadSavedPreferences(resume > ACCOUNT);
+      show(resume);
     });
   }
 
@@ -94,12 +104,23 @@
     if (!reply.ok) throw new Error(reply.error || window.t("app.err_net"));
   }
 
-  function help() {
+  function help(codeOnly) {
     el("Instructions").hidden = false;
-    el("DialogTitle").textContent = t("help");
+    el("Tip").hidden = codeOnly === true;
+    el("DialogTitle").textContent = t(codeOnly === true ? "code_title" : "help");
     dialog.showModal();
   }
-  el("Help").onclick = el("GetCode").onclick = help;
+  el("Help").onclick = help;
+  el("GetCode").onclick = () => help(true);
+  // Copy buttons of the commands in the help. JavisActs.copy also works on plain http (a VPS opened by its IP).
+  root.querySelectorAll(".cmd .copy").forEach(button => {
+    button.onclick = async () => {
+      const text = button.parentElement.querySelector("code").textContent;
+      const done = window.JavisActs ? await window.JavisActs.copy(text) : false;
+      button.classList.toggle("done", !!done);
+      if (done) setTimeout(() => button.classList.remove("done"), 1600);
+    };
+  });
   el("Close").onclick = () => dialog.close();
   dialog.onclose = () => {
     el("Flow").replaceChildren();
@@ -123,21 +144,41 @@
   root.querySelectorAll("[data-step]").forEach(button => {
     button.onclick = () => {
       const next = Number(button.dataset.step);
-      if (next > 1 && next < step) show(next);
+      if (next < step && !(next === ACCOUNT && accountMade())) show(next);
     };
   });
-  el("Lang").onchange = () => { el("Lang").dataset.picked = "1"; };
+  // The page turns to the language picked at once, so the rest of the wizard reads in it. Only this browser until the
+  // account exists; the server gets it with the account form, or from saveSetupLocale once signed in.
+  el("Lang").onchange = () => {
+    el("Lang").dataset.picked = "1";
+    window.JavisI18n.setLang(el("Lang").value).catch(() => {});
+  };
+  const names = () => ({ user: el("Nick").value.trim(), assistant: el("Assistant").value.trim() });
   el("Profile").onclick = () => run(async () => {
+    profileSkipped = false;
+    if (!accountMade()) {
+      await window.JavisI18n.setLang(el("Lang").value);
+      show(ACCOUNT);
+      return;
+    }
     await saveSetupLocale(el("Lang").value);
-    const names = { user: el("Nick").value.trim(), assistant: el("Assistant").value.trim() };
-    await save("general", { setup_step: 3, setup_names: names });
+    await save("general", { setup_step: 3, setup_names: names() });
     show(3);
   });
   el("SkipProfile").onclick = () => run(async () => {
+    profileSkipped = true;
+    if (!accountMade()) { show(ACCOUNT); return; }
     await save("general", { setup_step: 3 });
     await loadSavedPreferences();
     show(3);
   });
+  // Step 1 as the account form sends it (app.js, /auth/setup). Language and timezone always go: the boxes start on
+  // this browser's own, which beats the server's guess. Names only when the step was not skipped.
+  function profile() {
+    const data = { ui_lang: el("Lang").value, tz: el("Tz").value };
+    if (!profileSkipped) data.names = names();
+    return data;
+  }
 
   async function loadSavedPreferences(restoreLocale = true) {
     const response = await fetch("/settings");
@@ -282,7 +323,7 @@
   window.addEventListener("javis:i18n", () => {
     if (step === 4) show(4);
     else if (step) renderGreeting();
-    if (step === 2 && !el("Lang").dataset.picked) el("Lang").value = window.JavisI18n.lang();
+    if (step === 1 && !el("Lang").dataset.picked) el("Lang").value = window.JavisI18n.lang();
   });
-  window.JavisSetup = { open, close };
+  window.JavisSetup = { open, close, profile };
 })();

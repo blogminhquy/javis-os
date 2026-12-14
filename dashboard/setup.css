@@ -194,3 +194,18 @@
 #setupWizard .steps li{margin:0;padding:0}
 #setupWizard #wzFlow:not(:empty){margin-top:18px}
 #setupWizard #wzFlow input[data-secret]{-webkit-text-security:disc}
+/* The activation code help (2026-12-14): each way a numbered card, each command with its copy button. Text 16px. */
+#setupWizard dialog p{font-size:16px;line-height:1.6;margin:8px 0}
+#setupWizard .ways{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:12px;counter-reset:way}
+#setupWizard .ways li{counter-increment:way;border:1px solid var(--line);border-radius:14px;padding:14px 14px 14px 52px;position:relative}
+#setupWizard .ways li:before{content:counter(way);position:absolute;left:14px;top:13px;width:26px;height:26px;border-radius:50%;background:#fff0e5;color:var(--deep);display:grid;place-items:center;font-weight:700;font-size:14px}
+#setupWizard .ways strong{display:block;font-size:16px;font-weight:600;line-height:1.5}
+#setupWizard .cmd{display:flex;align-items:stretch;gap:6px;margin-top:8px}
+#setupWizard .cmd code{flex:1;min-width:0;font:13.5px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:0}
+#setupWizard .cmd .copy{flex:none;width:44px;min-height:44px;border-radius:8px;background:var(--soft);color:var(--deep)}
+#setupWizard .cmd .copy.done{background:#e8f6ee;color:var(--green)}
+@media(max-width:500px){
+#setupWizard dialog{padding:22px 16px}
+#setupWizard .ways li{padding:12px 12px 12px 46px}
+#setupWizard .ways li:before{left:11px}
+}

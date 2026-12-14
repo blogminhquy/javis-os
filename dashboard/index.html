@@ -892,12 +892,23 @@
         </aside>
         <div class="content">
           <nav><ol class="steps">
-            <li><button data-step="1"><b>1</b><span data-i18n="setup.account">Tài khoản</span></button></li>
-<li><button data-step="2"><b>2</b><span data-i18n="setup.profile">Cá nhân hóa</span></button></li>
+            <li><button data-step="1"><b>1</b><span data-i18n="setup.profile">Cá nhân hóa</span></button></li>
+<li><button data-step="2"><b>2</b><span data-i18n="setup.account">Tài khoản</span></button></li>
 <li><button data-step="3"><b>3</b><span data-i18n="setup.ai">Kết nối AI</span></button></li>
 <li><button data-step="4"><b>4</b><span data-i18n="setup.finish">Hoàn tất</span></button></li>
           </ol></nav>
           <section>
+            <h1 tabindex="-1"><span data-i18n="setup.profile">Cá nhân hóa</span></h1>
+            <p class="intro"><span data-i18n="setup.prefs">Chọn cách xưng hô, ngôn ngữ giao diện và múi giờ.</span></p>
+            <div class="double">
+              <div class="field"><label for="wzLang"><span data-i18n="setup.lang">Ngôn ngữ</span></label><div class="select"><select id="wzLang"><option value="vi" data-i18n="setup.vietnamese">Tiếng Việt</option><option value="en" data-i18n="setup.english">English</option></select><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 9l6 6 6-6"/></svg></div></div>
+              <div class="field"><label for="wzTz"><span data-i18n="setup.tz">Múi giờ</span></label><div class="select"><select id="wzTz"></select><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 9l6 6 6-6"/></svg></div><small id="wzTzNow"></small></div>
+            </div>
+            <div class="field"><label for="wzNick"><span data-i18n="setup.nick">Javis nên gọi bạn là gì?</span></label><input id="wzNick" maxlength="32" autocomplete="nickname" data-i18n-ph="setup.example"></div>
+            <div class="field"><label for="wzAssistant"><span data-i18n="setup.assistant">Tên trợ lý</span></label><input id="wzAssistant" value="Javis" maxlength="32" autocomplete="off"></div>
+            <div class="actions"><button class="skip" id="wzSkipProfile"><span data-i18n="setup.skip">Bỏ qua</span></button><button class="primary" id="wzProfile"><span data-i18n="setup.next">Tiếp tục</span><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div>
+          </section>
+          <section hidden>
             <h1 tabindex="-1"><span data-i18n="setup.create">Tạo tài khoản</span></h1>
             <p class="intro"><span data-i18n="setup.intro">Bạn sẽ dùng tài khoản này để đăng nhập và quản lý Javis.</span></p>
             <div class="verify" id="wzLocal"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M12 2Q8 5 4 5v7q0 6 8 10 8-4 8-10V5q-4 0-8-3ZM8.5 12l2.5 2.5L16 9.5"/></svg><span data-i18n="setup.verified">Đã xác nhận thiết bị này</span></div>
@@ -931,17 +942,6 @@
             </form>
           </section>
           <section hidden>
-            <h1 tabindex="-1"><span data-i18n="setup.profile">Cá nhân hóa</span></h1>
-            <p class="intro"><span data-i18n="setup.prefs">Chọn cách xưng hô, ngôn ngữ giao diện và múi giờ.</span></p>
-            <div class="field"><label for="wzNick"><span data-i18n="setup.nick">Javis nên gọi bạn là gì?</span></label><input id="wzNick" maxlength="32" autocomplete="nickname" data-i18n-ph="setup.example"></div>
-            <div class="field"><label for="wzAssistant"><span data-i18n="setup.assistant">Tên trợ lý</span></label><input id="wzAssistant" value="Javis" maxlength="32" autocomplete="off"></div>
-            <div class="double">
-              <div class="field"><label for="wzLang"><span data-i18n="setup.lang">Ngôn ngữ</span></label><div class="select"><select id="wzLang"><option value="vi" data-i18n="setup.vietnamese">Tiếng Việt</option><option value="en" data-i18n="setup.english">English</option></select><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 9l6 6 6-6"/></svg></div></div>
-              <div class="field"><label for="wzTz"><span data-i18n="setup.tz">Múi giờ</span></label><div class="select"><select id="wzTz"></select><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 9l6 6 6-6"/></svg></div><small id="wzTzNow"></small></div>
-            </div>
-            <div class="actions"><button class="skip" id="wzSkipProfile"><span data-i18n="setup.skip">Bỏ qua</span></button><button class="primary" id="wzProfile"><span data-i18n="setup.next">Tiếp tục</span><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div>
-          </section>
-          <section hidden>
             <h1 tabindex="-1"><span data-i18n="setup.ai">Kết nối AI</span></h1>
             <p class="intro"><span data-i18n="setup.choose">Chọn AI cho trợ lý của bạn. Bạn có thể thiết lập sau.</span></p>
             <div class="picks"><button class="pick" data-provider="openai-oauth" aria-pressed="false"><span><strong>ChatGPT</strong><small data-i18n="setup.chatgpt">Dùng tài khoản ChatGPT của bạn</small></span></button>
@@ -949,7 +949,7 @@
 <button class="pick" data-provider="openrouter" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M14 14a6 6 0 1 0-4-4l-8 8v4h4v-3h3v-2h2Z M16.8 7h.1"/></svg><span><strong><span data-i18n="setup.key">Khóa API</span></strong><small data-i18n="setup.openrouter">Kết nối bằng khóa OpenRouter</small></span></button>
 <button class="pick" data-provider="ollama-local" aria-pressed="false"><span><strong><span data-i18n="setup.local">AI trên máy tính</span></strong><small data-i18n="setup.ollama">Chạy mô hình cục bộ với Ollama</small></span></button>
 </div>
-            <div class="actions"><button class="back" data-step="2"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M20 12H4m7 7-7-7 7-7"/></svg><span data-i18n="setup.back">Quay lại</span></button><button class="skip" id="wzSkipAI"><span data-i18n="setup.skip">Bỏ qua</span></button>
+            <div class="actions"><button class="back" data-step="1"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M20 12H4m7 7-7-7 7-7"/></svg><span data-i18n="setup.back">Quay lại</span></button><button class="skip" id="wzSkipAI"><span data-i18n="setup.skip">Bỏ qua</span></button>
             <button class="primary" id="wzConnect" disabled><span data-i18n="setup.connect">Kết nối</span><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div>
           </section>
           <section hidden>
@@ -957,7 +957,7 @@
             <p class="intro"><span data-i18n="setup.review">Kiểm tra lại thông tin trước khi bắt đầu.</span></p>
             <div class="summary">
               <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4.5 21v-1.5A5.5 5.5 0 0 1 10 14h4a5.5 5.5 0 0 1 5.5 5.5V21"/></svg><span><strong data-i18n="setup.owner">Tài khoản quản trị</strong><small id="wzWho"></small></span></div>
-              <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M9 4Q10 12 17 13Q10 14 9 22Q8 14 1 13Q8 12 9 4ZM18 2v6m-3-3h6M19 16v5m-2.5-2.5h5"/></svg><span><strong id="wzName"></strong><small id="wzPrefs"></small></span><button class="link" data-step="2"><span data-i18n="setup.edit">Sửa</span></button></div>
+              <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M9 4Q10 12 17 13Q10 14 9 22Q8 14 1 13Q8 12 9 4ZM18 2v6m-3-3h6M19 16v5m-2.5-2.5h5"/></svg><span><strong id="wzName"></strong><small id="wzPrefs"></small></span><button class="link" data-step="1"><span data-i18n="setup.edit">Sửa</span></button></div>
               <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 5h12q1 0 1 1v12q0 1-1 1H6q-1 0-1-1V6q0-1 1-1M9 9h6v6H9ZM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg><span><strong data-i18n="setup.ai">Kết nối AI</strong><small id="wzAIStatus"></small></span><button class="link" data-step="3"><span data-i18n="setup.edit">Sửa</span></button></div>
               <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M12 2Q8 5 4 5v7q0 6 8 10 8-4 8-10V5q-4 0-8-3ZM8.5 12l2.5 2.5L16 9.5"/></svg><span><strong data-i18n="setup.two">Xác thực hai lớp</strong><small id="wzProtection"></small></span><button class="link" id="wzSecurity"><span data-i18n="setup.enable">Bật 2FA</span></button></div>
             </div>
@@ -967,18 +967,29 @@
         </div>
       </div>
     </main>
-    <footer><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2M7 10V7a5 5 0 1 1 10 0v3M12 15v2"/></svg><span data-i18n="setup.footer">Giữ kín mật khẩu và mã kích hoạt của bạn.</span></footer>
+    <footer><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2M7 10V7a5 5 0 1 1 10 0v3M12 15v2"/></svg><span data-i18n="setup.footer">Giữ kín mật khẩu của bạn.</span></footer>
     <dialog aria-labelledby="wzDialogTitle">
       <button id="wzClose" data-i18n-aria="setup.close"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       <h2 id="wzDialogTitle"></h2>
       <div id="wzInstructions">
-        <p><span data-i18n="setup.tip">Hãy lưu mật khẩu vào trình quản lý mật khẩu. Bạn có thể đổi mật khẩu trong phần Tài khoản sau khi đăng nhập.</span></p>
+        <p id="wzTip"><span data-i18n="setup.tip">Hãy lưu mật khẩu vào trình quản lý mật khẩu. Bạn có thể đổi mật khẩu trong phần Tài khoản sau khi đăng nhập.</span></p>
         <div id="wzRemote">
-          <p><span data-i18n="setup.command">Mở terminal trên máy chủ, vào thư mục Javis và chạy lệnh sau trong môi trường đang chạy Javis.</span></p>
-          <code>python server/admin_setup.py</code>
-          <p><span data-i18n="setup.docker">Nếu dùng Docker Compose, chạy lệnh này.</span></p>
-          <code>docker compose exec javis python server/admin_setup.py</code>
-          <p><span data-i18n="setup.expiry">Nhập 9 chữ số trong 15 phút. Sau 5 lần sai, hãy chạy lại lệnh để lấy mã mới.</span></p>
+          <ol class="ways">
+            <li>
+              <strong data-i18n="setup.way_logs">Xem nhật ký (Logs) của Javis</strong>
+              <p data-i18n="setup.way_logs_how">Javis in sẵn mã vào nhật ký mỗi lần khởi động. Tìm dòng JAVIS ACTIVATION CODE.</p>
+              <p data-i18n="setup.way_logs_panel">Hostinger: vào hPanel, VPS, Docker Manager, mở Javis rồi chọn Logs.</p>
+              <div class="cmd"><code>docker compose logs javis | grep "ACTIVATION CODE"</code><button type="button" class="copy" data-i18n-aria="setup.copy" aria-label="Chép"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M9 9h10q1 0 1 1v10q0 1-1 1H10q-1 0-1-1ZM5 15H4q-1 0-1-1V4q0-1 1-1h10q1 0 1 1v1"/></svg></button></div>
+            </li>
+            <li>
+              <strong data-i18n="setup.way_new">Hoặc tạo mã mới bằng lệnh</strong>
+              <p data-i18n="setup.way_new_how">Chạy trong thư mục Javis trên máy chủ. Mã mới dùng được 15 phút.</p>
+              <div class="cmd"><code>docker compose exec javis python server/admin_setup.py</code><button type="button" class="copy" data-i18n-aria="setup.copy" aria-label="Chép"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M9 9h10q1 0 1 1v10q0 1-1 1H10q-1 0-1-1ZM5 15H4q-1 0-1-1V4q0-1 1-1h10q1 0 1 1v1"/></svg></button></div>
+              <p data-i18n="setup.way_no_docker">Không dùng Docker thì chạy lệnh này.</p>
+              <div class="cmd"><code>python server/admin_setup.py</code><button type="button" class="copy" data-i18n-aria="setup.copy" aria-label="Chép"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico"><path d="M9 9h10q1 0 1 1v10q0 1-1 1H10q-1 0-1-1ZM5 15H4q-1 0-1-1V4q0-1 1-1h10q1 0 1 1v1"/></svg></button></div>
+            </li>
+          </ol>
+          <p data-i18n="setup.expiry">Mã hết hạn hoặc nhập sai 5 lần: khởi động lại Javis (nút Restart) để có mã mới.</p>
         </div>
       </div>
       <div id="wzFlow"></div>
@@ -1130,8 +1141,8 @@
        Nhóm nào trang nào cần: console.js renderPage. Trang rảnh thì nạp nốt ở nền theo đúng thứ tự dưới đây. -->
   <script id="javis-lazy" type="application/json">{
  "setup": [
-  "/static/setup.css?v=2",
-  "/static/setup.js?v=2"
+  "/static/setup.css?v=3",
+  "/static/setup.js?v=3"
  ],
  "bellpanel": [
   "/static/bell-panel.js?v=3"

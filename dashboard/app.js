@@ -5908,7 +5908,9 @@ if (document.getElementById("wzFinish")) {
     }
     btn.disabled = true;
     try {
-      const body = _fd({ username: user, password: pass, setup_token: code, onboarding: "1" });
+      // Step 1 of the wizard (language, timezone, names) is stored with the account (setup.js profile()).
+      const profile = window.JavisSetup && window.JavisSetup.profile ? JSON.stringify(window.JavisSetup.profile()) : "";
+      const body = _fd({ username: user, password: pass, setup_token: code, onboarding: "1", profile });
       const d = await (await fetch("/auth/setup", { method: "POST", body })).json();
       if (!d.ok) return _soiOTrong(d.activation_required ? token : password, d.error || window.t("app.wz_pw_err"));
       password.value = pass2El.value = token.value = "";

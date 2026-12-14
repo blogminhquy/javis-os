@@ -199,7 +199,7 @@ Deploy → đợi 1-3 phút Traefik cấp SSL → mở `https://<DOMAIN_NAME>`. 
 1. **Để image GHCR ở chế độ Public:** GitHub → repo → **Packages** → `javis-os` → *Package settings* → Visibility = **Public**.
 2. **Tạo tài khoản admin** (chọn 1):
    - *Khuyến nghị:* điền sẵn `JAVIS_ADMIN_USER` + `JAVIS_ADMIN_PASSWORD` đang có trong ô Environment → mở app **đăng nhập luôn**.
-   - Nếu bỏ trống, chạy `python server/admin_setup.py` trong App terminal của Javis. Dùng mã 9 chữ số để tạo tài khoản trong vòng 15 phút.
+   - Nếu bỏ trống, mở link Javis và tạo tài khoản ngay sau khi cài (không cần mã). Trước khi có tài khoản, ai mở link trước sẽ thành chủ.
    - Vào được rồi thì **bật 2FA** (xem [Bảo mật & tài khoản](../../../docs/14-bao-mat-tai-khoan.md)).
 3. **Đăng nhập bộ não:** App terminal → `claude auth login --claudeai` → mở link, dán code. (Dùng gói ChatGPT thì đăng nhập ở trang **Models** sau khi mở app.)
 
@@ -215,7 +215,7 @@ curl -fsSLO https://git.javisos.com/javis-os/raw/docker-compose.yml
 docker compose run --rm javis claude auth login --claudeai   # đăng nhập Claude 1 lần
 docker compose up -d                                          # pull image + chạy
 ```
-Chạy `docker compose exec javis python server/admin_setup.py` trên VPS, mở dashboard qua HTTPS rồi nhập mã 9 chữ số và đặt mật khẩu mới.
+Mở dashboard qua HTTPS và tạo tài khoản ngay (không cần mã), hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD` trong `.env`.
 
 ### Cách 3 - Cài trực tiếp lên Linux/macOS (không Docker)
 
@@ -351,7 +351,7 @@ Danh sách đầy đủ mọi biến: [docs/16 - Cấu hình .env](../../../docs
 ## 🔐 Bảo mật
 
 - Khi chạy public, **bắt buộc đăng nhập** trước khi dùng bất kỳ chức năng nào (bộ não chạy full quyền trên máy).
-- Khi tạo admin từ xa, hãy đặt sẵn `JAVIS_ADMIN_PASSWORD` hoặc lấy mã dùng một lần bằng `python server/admin_setup.py` trên máy chủ. Sau đó bật xác thực hai lớp trong **Tài khoản → Bảo mật**.
+- Khi tạo admin từ xa, hãy đặt sẵn `JAVIS_ADMIN_PASSWORD` hoặc tạo tài khoản ngay sau khi cài (muốn bắt buộc mã thì đặt `JAVIS_REQUIRE_SETUP_CODE=1`). Sau đó bật xác thực hai lớp trong **Tài khoản → Bảo mật**.
 - **Rate-limit** đăng nhập (khoá tạm sau nhiều lần sai), mật khẩu ≥ 8 ký tự, cookie `secure` khi HTTPS, session hết hạn 30 ngày.
 - **Chặn CSRF và DNS-rebinding**: mọi request ghi có Origin lạ đều bị từ chối.
 - **Khoá bí mật được mã hoá** trong `settings.json` (API key, token OAuth, token bot Telegram, token backup) bằng khoá riêng của máy ở `JAVIS_STATE_DIR/.secret_key`.
