@@ -8,6 +8,27 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.726.0] - 2026-12-14
+### Added
+- **Stop, pause and continue background work in words.** Say "pause that", "carry on" or "cancel that" and Javis does it, no button to hunt for.
+### Fixed
+- **No more getting stuck on "The output file path is not valid".** When Javis picks a place it may not write, it moves the file to the `exports/` folder by itself and carries on. Older work stuck on this, or still waiting for an Allow click, starts again on its own.
+### Improved
+- **The goal card in chat is now one line.** It says what the work is and what state it is in. The arrow opens the details. Older cards of the same work hide themselves.
+- **Nothing waits for your approval any more.** The "That's right / Not quite" buttons and the "Allow writing the file" step are gone. Javis takes the work and runs it in the background, reports done once the output exists, and says plainly which part it could not check itself. If it is not right, say so in chat or cancel.
+
+## [0.725.1] - 2026-12-14
+### Fixed
+- **A folder download now says "Zipping" for the whole wait.** After you asked for a folder, the screen said nothing until the .zip started to download. For a large folder that wait can be tens of seconds to a few minutes, and it looked like a lost tap. A phone was worse, because the button sits inside a closed menu. A line at the bottom of the screen now gives the file count and the size, and goes away when the download starts. It covers all three places that download a folder: the Files toolbar, a folder row in the list, and the menu in the folder tree.
+
+## [0.725.0] - 2026-12-14
+### Added
+- **An "Update all" button in the Javis Store.** When two or more installed packs have a new version, the banner at the top of the Store gets one more button. It lists every pack with its old and new version, marks the ones that run code, and after one confirm Javis updates them one after another.
+- **Packs that are on stay on, packs that are off stay off.** A pack that replaces another one names the replaced pack in the list. A pack whose download differs from what the store lists, or whose assistants live in another brain, is skipped on its own with the reason shown in the list, and the other packs still update.
+### Fixed
+- **The "Store has updates" notice is no longer filtered away.** With the "Updates" group set to "Important and up" the notice was filed under Filtered and counted as read. It now shows in the bell as usual. A new version that was filtered before is announced once more.
+- **A dashboard left open all day still gets the update notice.** Javis only checked when the page was reloaded. It now also checks while the page is open, still at most once every 6 hours and never when nobody has Javis open.
+
 ## [0.724.4] - 2026-12-14
 ### Fixed
 - **No more "Can not find script file ... javis-watchdog.vbs" box every minute on Windows.** Uninstalling Javis now also removes its watchdog task in Task Scheduler. An old task, or one pointing at a folder Javis no longer runs from, is registered again when Javis starts, and if the runner script goes missing (folder deleted, antivirus quarantine) Windows skips it quietly instead of showing an error box.

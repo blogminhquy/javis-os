@@ -6,6 +6,27 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.726.0] - 2026-12-14
+### Thêm mới
+- **Dừng, tạm dừng, làm tiếp việc nền bằng lời nói.** Nhắn "tạm dừng việc đó", "làm tiếp đi" hay "hủy việc đó" là Javis làm theo, không cần tìm nút.
+### Sửa lỗi
+- **Hết cảnh kẹt "Đường file sản phẩm không hợp lệ".** Javis chọn sai chỗ lưu thì tự đổi sang thư mục `exports/` rồi làm tiếp. Việc cũ đang kẹt vì lỗi này, hay đang chờ bấm Cho phép, cũng tự chạy lại.
+### Cải thiện
+- **Thẻ mục tiêu trong chat chỉ còn một dòng.** Dòng đó ghi việc gì và đang ở trạng thái nào. Bấm mũi tên mới mở chi tiết. Thẻ cũ của cùng một việc tự ẩn.
+- **Không còn bước nào chờ bạn duyệt.** Bỏ nút "Đúng ý / Chưa đúng ý" và bước "Cho phép ghi file". Javis nhận việc là làm luôn ở nền, có sản phẩm là báo xong và nói rõ phần nào Javis không tự kiểm được. Chưa đúng ý thì bạn nhắn trong chat hoặc hủy.
+
+## [0.725.1] - 2026-12-14
+### Sửa lỗi
+- **Tải cả thư mục giờ có báo "Đang nén" suốt thời gian chờ.** Trước đây sau khi bấm tải thư mục, màn hình không báo gì cho tới khi file .zip bắt đầu tải về. Với thư mục lớn, quãng chờ đó có thể kéo dài vài chục giây tới vài phút, trông như bấm hụt. Trên điện thoại còn tệ hơn vì nút nằm trong menu đã đóng. Giờ cuối màn hình hiện một dòng báo có số file và dung lượng, và tự tắt khi file bắt đầu tải. Áp dụng cho cả ba chỗ tải thư mục: thanh nút trang Tệp tin, hàng thư mục trong danh sách, và menu ở cây thư mục.
+
+## [0.725.0] - 2026-12-14
+### Thêm mới
+- **Nút "Cập nhật tất cả" trong Javis Store.** Khi từ 2 gói đã cài có bản mới, băng báo ở đầu trang Store có thêm một nút. Bấm vào là thấy danh sách từng gói kèm số bản cũ và bản mới, gói nào có chạy mã đều ghi rõ, xác nhận một lần là Javis cập nhật lần lượt hết.
+- **Gói đang bật vẫn bật, gói đang tắt vẫn tắt.** Gói thay cho một gói khác thì danh sách ghi rõ tên gói bị thay. Gói nào tải về khác với thông tin kho công bố, hoặc có trợ lý nằm ở bộ não khác, thì Javis bỏ qua riêng gói đó và nói lý do ngay trong danh sách, các gói còn lại vẫn cập nhật.
+### Sửa lỗi
+- **Thông báo "Store có bản mới" không còn bị lọc mất.** Trước đây nếu nhóm "Cập nhật" đặt ở mức "Đáng chú ý trở lên" thì thông báo này bị xếp vào mục đã lọc và coi như đã đọc. Giờ nó hiện ở chuông như bình thường. Bản mới nào từng bị lọc sẽ được báo lại một lần.
+- **Để dashboard mở cả ngày vẫn nhận được thông báo bản mới.** Trước đây Javis chỉ kiểm lúc tải lại trang. Giờ nó kiểm cả khi trang đang mở, vẫn tối đa 6 giờ một lần và không chạy gì khi không ai mở Javis.
+
 ## [0.724.4] - 2026-12-14
 ### Sửa lỗi
 - **Hết cửa sổ "Can not find script file ... javis-watchdog.vbs" bật lên mỗi phút trên Windows.** Gỡ Javis giờ xoá luôn tác vụ canh server trong Task Scheduler. Tác vụ cũ hoặc đang trỏ vào thư mục cũ được Javis tự đăng ký lại khi khởi động, và nếu tệp chạy bị mất (xoá thư mục, phần mềm diệt virus cách ly) thì Windows lặng lẽ bỏ qua thay vì hiện hộp lỗi.

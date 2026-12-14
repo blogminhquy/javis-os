@@ -10,6 +10,9 @@ const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "..", "..");
 const RS = require(path.join(ROOT, "dashboard", "chat-resonance.js"));
+// From 2026-12-14 the chat card is one status line and the details show only when opened; these checks read the
+// details, so they open them.
+const full = (g) => RS.viewHtml(g, "", { open: true });
 const vi = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "vi.json"), "utf8"));
 const en = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "en.json"), "utf8"));
 const SRC = fs.readFileSync(path.join(ROOT, "dashboard", "chat-resonance.js"), "utf8");
@@ -27,25 +30,25 @@ const base = {
   observe: { state: "none", next_at: null, lost_reason: "" }, wakes_recent: [], source_drift: null,
 };
 
-const h1 = RS.viewHtml(base);
+const h1 = full(base);
 check("lần thức tới hiện nhãn theo mã, không hiện câu thô của máy chủ",
   h1.includes(vi["resonance.wake.drift_recheck"]) && !h1.includes("kiểm lại file bị sửa ngoài Javis"));
-const h2 = RS.viewHtml(Object.assign({}, base, { next_wake: { at: 1800000000, reason: "x", code: "ma_moi_chua_biet" } }));
+const h2 = full(Object.assign({}, base, { next_wake: { at: 1800000000, reason: "x", code: "ma_moi_chua_biet" } }));
 check("mã lạ hiện như xem lại định kỳ, không lộ mã thô",
   h2.includes(vi["resonance.wake.review"]) && !h2.includes("ma_moi_chua_biet"));
 
-const lost = RS.viewHtml(Object.assign({}, base, { observe: { state: "lost", next_at: null, lost_reason: "agent_off" } }));
+const lost = full(Object.assign({}, base, { observe: { state: "lost", next_at: null, lost_reason: "agent_off" } }));
 check("ngừng theo dõi guard: có dòng cảnh báo rõ", lost.includes(vi["resonance.observe_lost"]) && lost.includes("rs-warn"));
-const on = RS.viewHtml(Object.assign({}, base, { observe: { state: "on", next_at: 1800003600, lost_reason: "" } }));
+const on = full(Object.assign({}, base, { observe: { state: "on", next_at: 1800003600, lost_reason: "" } }));
 check("đang theo dõi guard: có dòng lần kiểm tới, không cảnh báo",
   on.includes(vi["resonance.observe_on"].split("{at}")[0]) && !on.includes(vi["resonance.observe_lost"]));
 
-const drift = RS.viewHtml(Object.assign({}, base, { block_reason: "source_drift",
+const drift = full(Object.assign({}, base, { block_reason: "source_drift",
   source_drift: { path: "Inbox/a.md", since: 1800000000 } }));
 check("sửa ngoài luồng: nói rõ file nào, không ghi đè, giờ tự kiểm lại",
   drift.includes("Inbox/a.md") && drift.includes(vi["resonance.st_source_drift"]));
 
-const wk = RS.viewHtml(Object.assign({}, base, { wakes_recent: [
+const wk = full(Object.assign({}, base, { wakes_recent: [
   { at: 1800000000, codes: ["feedback"], decision: "work", kind: "work", model_calls: 1 },
   { at: 1800021600, codes: ["review"], decision: "evaluate", kind: "work", model_calls: 0 },
   { at: 1800025200, codes: [], decision: "observe", kind: "observe", model_calls: 0 }] }));

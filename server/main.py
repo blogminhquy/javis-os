@@ -3588,11 +3588,11 @@ def _resonance_turn_agent(conv_sid, brain, get_session):
 # hợp P1-1: trước đó chỉ build_system_prompt có dòng này, mà phiên trợ lý lại không dùng hàm đó.
 _RESONANCE_GOAL_HINT = (
     "GOALS (Resonance is on): a job done within the turn, just do it; one-off background work, javis_task; a "
-    "reminder at a fixed time, javis_schedule. When the user hands you a result to pursue AFTER the chat turn "
+    "reminder at a fixed time, javis_schedule. When the user hands you a result to pursue AFTER the turn "
     "(doing, self-checking, fixing from feedback, maintaining, waiting for an event, keeping it open until met), "
-    "call tool javis_goal op=create; to add to an open goal, op=update. Tool not loaded: Claude Code uses ToolSearch "
-    "(mcp__javis-plugins__javis_goal), other engines javis_search_tools. Questions and advice: set NO goal. "
-    "Deliverables: submit the full text through javis_submit_deliverable."
+    "call javis_goal op=create; to add to an open goal, op=update; user says stop, pause, continue: op=cancel, "
+    "pause, resume. Tool not loaded: Claude Code uses ToolSearch (mcp__javis-plugins__javis_goal), others "
+    "javis_search_tools. Questions, advice: NO goal. Deliverables: full text via javis_submit_deliverable."
 )
 
 
@@ -3749,9 +3749,11 @@ async def _resonance_push_card(conv_sid, brain_root, decision) -> bool:
     key = f"turn:{decision.message_ref}"
     if _resonance_reported(g, key):
         return False
-    text = (localefmt.chu("Javis đã lập mục tiêu từ việc này.", "Javis set a goal from this request.")
+    # One short line (owner decision 2026-12-14): the card under it is a single status line, nothing to approve.
+    text = (localefmt.chu("Javis đã nhận việc này và làm tiếp ở nền.",
+                          "Javis took this on and keeps working in the background.")
             if decision.kind == "create_goal" else
-            localefmt.chu("Javis đã cập nhật cách hiểu mục tiêu.", "Javis updated its understanding of the goal."))
+            localefmt.chu("Javis đã cập nhật việc nền này.", "Javis updated this background work."))
     return await push_to_chat(conv_sid, text, card=resonance.goal_block(g.id, g.revision, report=key))
 
 
@@ -3908,11 +3910,17 @@ async def _resonance_tick():
     _RESONANCE_TICK_BUSY[0] = True
     try:
         store = _resonance_store()
-        await resonance.tick(store, time.time(), _resonance_deps)
-        # Dead-end blocks (background engine, budget) close by themselves after a few days, with a notice; checked at
-        # most every 10 minutes. The notice goes out through the outbox drain right below.
-        if time.time() - _RESONANCE_STUCK_CHECK[0] >= 600:
+        # Goals left waiting by the old ask-first flow (Allow click, refused product path, product approval) are
+        # reopened so this very tick handles them by itself; checked at most every 10 minutes, like the dead-end sweep.
+        sweep = time.time() - _RESONANCE_STUCK_CHECK[0] >= 600
+        if sweep:
             _RESONANCE_STUCK_CHECK[0] = time.time()
+            await asyncio.to_thread(resonance.reopen_scope_blocks, store, _resonance_deps)
+            await asyncio.to_thread(resonance.reopen_approval_waits, store, _resonance_deps)
+        await resonance.tick(store, time.time(), _resonance_deps)
+        # Dead-end blocks (background engine, budget) close by themselves after a few days, with a notice. The notice
+        # goes out through the outbox drain right below.
+        if sweep:
             await asyncio.to_thread(store.close_stuck)
         await resonance.drain_outbox(store, _resonance_notify, already=_resonance_reported)
     except Exception as e:  # noqa: BLE001
@@ -13471,12 +13479,16 @@ def _zip_too_big_msg():
                          f"{_ZIP_MAX_BYTES // (1024 ** 3)}GB). Download the subfolders one by one.")
 
 
-async def zip_dir_response(brain: str, path: str, probe: bool = False):
+async def zip_dir_response(brain: str, path: str, probe: bool = False, token: str = ""):
     """Lõi thuần của /files/zip (route handler KHÔNG được gọi nhau như hàm thường, xem
     test_handler_khong_goi_truc_tiep). Trả JSON đo khi probe=True, còn lại trả file .zip.
 
     Zip dựng ra file TẠM trong threadpool (không chặn event loop) rồi gửi; file tạm xoá
-    sau khi gửi xong qua BackgroundTask."""
+    sau khi gửi xong qua BackgroundTask.
+
+    token (2026-12-14): the whole .zip is built before the first byte goes out, and a page cannot see a download
+    start. The dashboard sends a short token and shows a "zipping" note; the .zip answers with a cookie named after
+    that token, readable by the page, and the note leaves when the cookie shows up (dashboard/folder-download.js)."""
     import tempfile
     from starlette.background import BackgroundTask
     from starlette.concurrency import run_in_threadpool
@@ -13505,17 +13517,23 @@ async def zip_dir_response(brain: str, path: str, probe: bool = False):
     except Exception as e:
         _rm_quiet(tmp)
         return JSONResponse({"error": localefmt.chu(f"Nén thất bại: {e}", f"Compression failed: {e}")}, status_code=500)
-    return FileResponse(tmp, media_type="application/zip", filename=name,
+    resp = FileResponse(tmp, media_type="application/zip", filename=name,
                         background=BackgroundTask(_rm_quiet, tmp))
+    if isinstance(token, str) and _ZIP_TOKEN_RE.fullmatch(token):
+        resp.set_cookie("jvdl_" + token, "1", max_age=60, path="/", samesite="lax")   # a marker only, no secret
+    return resp
+
+
+_ZIP_TOKEN_RE = re.compile(r"[a-z0-9]{4,16}")
 
 
 @app.get("/files/zip")
-async def files_zip(brain: str = Query("brain"), path: str = Query(""), probe: int = Query(0)):
+async def files_zip(brain: str = Query("brain"), path: str = Query(""), probe: int = Query(0), t: str = Query("")):
     """Tải CẢ một thư mục về máy dưới dạng .zip (File Manager + cây file: nút ⤓).
 
     probe=1 chỉ ĐO trước (số file, dung lượng) và trả JSON - dashboard hỏi trước để báo
     lỗi tử tế / xin xác nhận khi thư mục nặng, thay vì để trình duyệt tải về một trang lỗi."""
-    return await zip_dir_response(brain, path, probe=bool(probe))
+    return await zip_dir_response(brain, path, probe=bool(probe), token=t)
 
 
 # Types a browser runs script in when opened as a page (security fix, 2026-11-05 audit). A customer can send the shop's
@@ -20284,6 +20302,7 @@ async def version_info():
     # version label), at most once per six hours, in the background. No timer runs it, see pack_updates.
     try:
         import pack_updates
+        _MAIN_LOOP[0] = asyncio.get_running_loop()    # the rail's poll runs in a worker thread and needs it (on_poll)
         asyncio.create_task(pack_updates.on_open())
     except Exception as pue:
         print(f"[pack updates] {type(pue).__name__}: {pue}", file=sys.stderr)
@@ -36830,6 +36849,13 @@ def rail_summary(brain: str = Query("brain"), skip: str = Query("")):
         return {"chat": int(got.get("chat") or 0), "workspace": int(got.get("workspace") or 0)}
     part("chats", chats)
     part("teams", lambda: {"teams": int(_TEAM_API.unread_teams(brain))})
+    # Store packs with a newer version: a dashboard left open asks here once a minute, never `/version` again, so the
+    # six-hourly check also rides on this poll (pack_updates.on_poll: two comparisons unless a check is due).
+    try:
+        import pack_updates
+        pack_updates.on_poll(_MAIN_LOOP[0])
+    except Exception as pue:
+        print(f"[pack updates] {type(pue).__name__}: {pue}", file=sys.stderr)
     return out
 
 

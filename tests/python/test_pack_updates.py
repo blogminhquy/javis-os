@@ -2,9 +2,9 @@
 
     python tests/run.py pack_updates      (no network: fake catalog, temporary state)
 
-Owner 26/10/2026: "những bản plugin có phiên bản mới trong store thì phải báo về thông báo nhé". Guards: only installed
-packs, a real newer number (numeric compare), one notice per new version, a stale catalog never used, the scheduler
-keeps its own rhythm, and the bell item opens the Store.
+Guards: only installed packs, a real newer number (numeric compare), one notice per new version, a stale catalog never
+used, no timer of its own (the check rides on the dashboard: its opening and the rail's poll), the notice still rings
+when the "Updates" group is on "Important and up", and the bell item opens the Store.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -95,6 +95,77 @@ en = json.loads((ROOT / "dashboard" / "i18n" / "en.json").read_text(encoding="ut
 check("noti.open_store in vi and en", vi.get("noti.open_store") and en.get("noti.open_store"))
 check("no em dash in the new files", all(chr(0x2014) not in p.read_text(encoding="utf-8")
                                          for p in (ROOT / "server" / "pack_updates.py", ROOT / "tests" / "python" / "test_pack_updates.py")))
+
+# 2026-12-14: the notice is "important". As "info" it was filed under Filtered on a Javis whose "Updates" group was on
+# "Important and up", so the owner never saw a Store update.
+import inbox  # noqa: E402
+import notify_policy as NP  # noqa: E402
+
+NP.set_mode("update", "important")
+check("with the Updates group on 'Important and up' the notice still rings",
+      NP.decide("update", PU.LEVEL, "Store update", record=False)["verdict"] == "loud")
+check("an 'info' notice would have been filtered there (the bug)",
+      NP.decide("update", "info", "Store update", record=False)["verdict"] != "loud")
+loud = PU.notify([{"id": "javis.crm", "name": "Customer CRM", "from": "1.10.0", "to": "1.11.0"}])
+check("so a new version reaches the bell unread", loud and not loud.get("filtered") and not loud.get("read")
+      and loud.get("level") == "important", loud)
+check("the notice says a pack or all of them can be updated", loud and ("tất cả một lần" in loud["body"]
+                                                                    or "all of them at once" in loud["body"]))
+
+# A state file written while the notice was "info": what was filed under Filtered is announced once more, what rang
+# is not repeated. (Group back on "all": there only the inbox can tell which notices were filtered.)
+NP.set_mode("update", "all")
+inbox.add("- Old quiet: 1.0.0 → 1.1.0", kind="system", title="quiet", source="store", channel=PU.CHANNEL,
+          dedup=PU.OLD_DEDUP + "javis.quiet@1.1.0", group="update", level="info", filtered=True, why="mode")
+inbox.add("- Old loud: 2.0.0 → 2.1.0", kind="system", title="loud", source="store", channel=PU.CHANNEL,
+          dedup=PU.OLD_DEDUP + "javis.loud@2.1.0", group="update", level="info")
+PU._save({"javis.quiet": "1.1.0", "javis.loud": "2.1.0"})
+pending = [{"id": "javis.quiet", "name": "Quiet", "from": "1.0.0", "to": "1.1.0"},
+           {"id": "javis.loud", "name": "Loud", "from": "2.0.0", "to": "2.1.0"}]
+back = PU.notify(pending)
+check("a version whose old notice was filtered away is announced once at the new level",
+      back and "Quiet" in back["title"] + back["body"] and "Loud" not in back["title"] + back["body"]
+      and not back.get("filtered"), back)
+check("and only once", PU.notify(pending) is None and PU._load().get(PU.RULE_KEY) == PU.RULE, PU._load())
+
+# With the group on "Important and up" every "info" notice was filtered, and the old notice may be long gone from the
+# inbox (it trims read items first): the pending versions are announced once without needing to find it.
+NP.set_mode("update", "important")
+PU._save({"javis.trimmed": "3.1.0"})
+gone = [{"id": "javis.trimmed", "name": "Trimmed", "from": "3.0.0", "to": "3.1.0"}]
+late = PU.notify(gone)
+check("on 'Important and up' a version told only by a filtered notice is announced, even with that notice gone",
+      late and "Trimmed" in late["title"] + late["body"] and not late.get("filtered"), late)
+check("and that too only once", PU.notify(gone) is None)
+
+# A dashboard left open never asks /version again: the rail's once-a-minute poll carries the check too.
+import threading  # noqa: E402
+
+STALE[0], VER[0] = False, "1.8.0"
+PU._LAST[0], PU._BUSY[0] = 0.0, False
+
+
+async def poll_from_thread():
+    loop = asyncio.get_running_loop()
+    got = []
+    th = threading.Thread(target=lambda: got.extend([PU.on_poll(loop, t0), PU.on_poll(loop, t0 + 60)]))
+    th.start()
+    while th.is_alive():
+        await asyncio.sleep(0.01)
+    for _ in range(50):
+        if PU._load().get("javis.zalo") == "1.8.0":
+            break
+        await asyncio.sleep(0.01)
+    return got
+
+
+n_before = len(CALLS)
+got = asyncio.run(poll_from_thread())
+check("the rail poll starts a check when one is due", got[:1] == [True] and len(CALLS) == n_before + 1
+      and PU._load().get("javis.zalo") == "1.8.0", (got, len(CALLS) - n_before, PU._load()))
+check("a poll with no server loop does nothing", PU.on_poll(None, t0 + 10 * PU.INTERVAL) is False)
+rs = src[src.index('@app.get("/rail/summary")'):]
+check("the rail summary route calls it", "pack_updates.on_poll(_MAIN_LOOP[0])" in rs[:rs.index("\n@app.")])
 
 if fails:
     print(f"\nFAIL - test_pack_updates: {len(fails)}: " + "; ".join(fails))

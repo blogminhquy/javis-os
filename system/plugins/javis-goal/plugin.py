@@ -26,10 +26,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-_NOTE = ("Lưu ý: mục tiêu sẽ được Javis làm tiếp ở NỀN từng bước, trong hạn mức {budget} lượt gọi model; "
-         "kết quả, việc cần người dùng xác nhận hay lý do phải dừng tự hiện trong khung chat này. Nói đúng như vậy, "
-         "đừng hứa thời điểm cụ thể. Bộ thực thi nền chỉ có lời người dùng và khung mục tiêu, KHÔNG đọc được file "
-         "hay dữ liệu khác: phần cần dữ liệu thì làm ngay trong lượt này.")
+_NOTE = ("Note: Javis keeps working on this goal in the BACKGROUND, step by step, within {budget} model calls; the "
+         "result, or the reason it had to stop, appears in this chat on its own. Nobody has to approve anything, and "
+         "the user stops it in words (op=cancel). Say exactly that and promise no specific time. The background worker "
+         "only has the user's words and the goal frame, it CANNOT read files or other data: do the part that needs "
+         "data in this turn.")
 
 
 def _brain_id(vault_root) -> str:
@@ -118,9 +119,10 @@ _PLAIN = " Không lập mục tiêu; trả lời người dùng bình thường.
 
 
 def _scope_note(store, p, g, mref: str) -> str:
-    """A4: phạm vi ghi của revision này và mã bàn giao (`handoff`) của lượt, để bộ não nộp sản phẩm qua
-    javis_submit_deliverable và nói ĐÚNG với người dùng. Javis không cấp quyền ghi từ lời chat: đích mới luôn chờ
-    chủ dự án bấm Cho phép trên thẻ."""
+    """The write scope of this revision and the turn's handoff code, so the brain hands its product over through
+    javis_submit_deliverable and tells the user the truth. From 2026-12-14 the host grants a new deliverable path by
+    policy (`GoalStore.auto_scope`); the pending, denied and revoked lines below only show for goals of the old
+    ask-first flow or after the owner revoked the scope."""
     try:
         import resonance as R
         sc = store.scope_state(p, g.id)
@@ -131,16 +133,20 @@ def _scope_note(store, p, g, mref: str) -> str:
     st = sc.get("state")
     lines = []
     if st == "granted":
-        lines.append(f"Phạm vi ghi: đã được cho phép với {path}.")
+        lines.append(f"Write scope: Javis writes {path} by itself, nobody has to allow it.")
     elif st == "pending":
-        lines.append(f"Phạm vi ghi: CHƯA được cho phép. Thẻ mục tiêu sẽ hỏi chủ dự án có cho ghi vào {path} không. "
-                     "Nói đúng như vậy; đừng nói đã ghi hay sẽ tự ghi. Bản bạn nộp bây giờ chỉ được giữ làm nháp; "
-                     "chủ dự án bấm Cho phép thì Javis đăng đúng bản đó.")
-    elif st in ("revoked", "denied", "missing"):
-        lines.append("Phạm vi ghi: không có quyền ghi lúc này (chủ dự án đã thu hồi hay chưa cho phép).")
+        lines.append(f"Write scope: NOT allowed yet. The goal card asks the owner whether {path} may be written. Say "
+                     "exactly that; do not say it was written or will be written. What you submit now is kept as a "
+                     "draft only; once the owner allows it, Javis publishes that same draft.")
+    elif st == "denied":
+        lines.append(f"Write scope: the owner refused {path} for this goal, so Javis will NOT write it. Do not say it "
+                     "was or will be written. If the user wants a file after all, op=update with a different path.")
+    elif st in ("revoked", "missing"):
+        lines.append("Write scope: no write permission right now (the owner revoked it or has not allowed it).")
     if b is not None and b.get("status") == "live" and path:
-        lines.append(f"Mã bàn giao của lượt này: handoff={b['id']}. Muốn nộp sản phẩm thì gọi javis_submit_deliverable "
-                     f"với path={path}, content là TOÀN VĂN, và handoff này. Không Write thẳng vào file đích.")
+        lines.append(f"Handoff code of this turn: handoff={b['id']}. To hand the product over call "
+                     f"javis_submit_deliverable with path={path}, content = the FULL text, and this handoff. Do not "
+                     "Write straight into the target file.")
     return ("\n" + "\n".join(lines)) if lines else ""
 
 
@@ -176,14 +182,38 @@ def _turn(vault_root):
     return store, ag, sid, mid, text, t.get("authority_seq")
 
 
+def _command(store, p, ag: dict, vault, op: str, goal_id: str) -> str:
+    """The owner stops, pauses or continues a goal IN WORDS (2026-12-14: every goal control is reachable by chat, no
+    button needed). Same command the card buttons send (`resonance.apply_command`), run as the owner because the turn
+    is the owner's own chat with this assistant; only this assistant's goals are reachable."""
+    import resonance as R
+    import resonance_store as RS
+    cur = store.get(p, goal_id)
+    if cur is None or cur.agent_key != ag["key"]:
+        return "ERROR: No such goal among this assistant's goals. Call op=list to see them."
+    if cur.status != "active":
+        return f"ERROR: Goal {goal_id} is already {cur.status}; there is nothing to {op}."
+    owner = RS.Principal("owner", "owner", _brain_id(vault))
+    try:
+        res = R.apply_command(store, owner, goal_id, op, {"expected_revision": cur.revision}, _brain_id(vault))
+    except (R.GoalRejected, RS.ScopeError, RS.ConflictError, PermissionError) as e:
+        return f"ERROR: Could not {op} the goal: {e}."
+    if not res.get("ok"):
+        return f"ERROR: Could not {op} the goal: {res.get('reason') or res.get('status') or 'refused'}."
+    done = {"pause": "Paused goal {id}: Javis does nothing more on it until the user says to continue (op=resume).",
+            "resume": "Goal {id} continues in the background; its result appears in this chat on its own.",
+            "cancel": "Cancelled goal {id}. What Javis already did stays as it is; say that, do not call it undone."}
+    return done[op].format(id=goal_id)
+
+
 async def javis_goal(args, ctx):
     import resonance as R
     import resonance_store as RS
     args = args or {}
     vault = getattr(ctx, "vault_root", None)
     op = str(args.get("op") or "").strip().lower()
-    if op not in ("create", "update", "list"):
-        return "ERROR: op phải là create, update hoặc list."
+    if op not in ("create", "update", "list", "pause", "resume", "cancel"):
+        return "ERROR: op must be create, update, list, pause, resume or cancel."
     if not vault:
         return "ERROR: Không xác định được brain." + _PLAIN
     turn = _turn(vault)
@@ -196,6 +226,8 @@ async def javis_goal(args, ctx):
         if not goals:
             return "Trợ lý này chưa có mục tiêu nào đang mở."
         return "\n\n".join(_summary(g, "Mục tiêu") for g in goals[:10])
+    if op in ("pause", "resume", "cancel"):
+        return _command(store, p, ag, vault, op, str(args.get("goal_id") or ""))
     mref = R.message_ref(sid, mid)
     constraints = [str(x) for x in (args.get("constraints") or []) if str(x).strip()]
     unsure = bool(args.get("user_unsure"))
@@ -252,32 +284,40 @@ async def javis_goal(args, ctx):
 
 
 _DESC = (
-    "Lập hoặc cập nhật MỤC TIÊU bền (Hệ thống cộng hưởng). op=create CHỈ khi người dùng giao trách nhiệm theo "
-    "đuổi kết quả SAU lượt chat này (làm, tự kiểm, sửa theo phản hồi, duy trì, theo dõi, chờ sự kiện, giữ việc "
-    "mở tới khi đạt) và nói được cách nhận biết xong (criteria) cùng chân trời (horizon). KHÔNG gọi cho: câu "
-    "hỏi, tư vấn, lập kế hoạch, việc làm xong ngay trong lượt, hay kế hoạch do chính bạn đề xuất. Việc nền một "
-    "lần, xong là hết trách nhiệm: javis_task. Nhắc giờ cố định: "
-    "javis_schedule. relevant_quote phải trích NGUYÊN VĂN lời người dùng. Không bịa hạn chót hay chỉ tiêu: "
-    "người dùng không nêu hạn thì horizon.kind=review (mốc xem lại nội bộ). Người dùng nói chưa biết muốn gì "
-    "thì user_unsure=true, stage=discovery. Người dùng bổ sung ý cho mục tiêu đang mở: op=update với goal_id "
-    "và expected_revision (xem bằng op=list); chỉ gửi trường thay đổi, trường bỏ trống giữ như cũ. Bản này "
-    "CHƯA đổi hay bỏ được hạn chót, chỉ tiêu và ràng buộc người dùng đã nêu: host giữ nguyên và báo lại; khi "
-    "đó nói rõ với người dùng là bạn không đổi được, người dùng tự bỏ bằng nút Bỏ trên thẻ mục tiêu trong khung chat. "
-    "Thêm chỉ tiêu hay ràng buộc mới thì được."
+    "Set or update a lasting GOAL that Javis keeps working on in the background after this chat turn. op=create ONLY "
+    "when the user hands you a result to pursue AFTER the turn (do, self-check, fix from feedback, maintain, watch, "
+    "wait for an event, keep open until met) and you can say how to tell it is done (criteria) and a horizon. Do NOT "
+    "call it for: a question, advice, planning, work finished within the turn, or a plan you proposed yourself. "
+    "One-off background work that ends your responsibility: javis_task. A reminder at a fixed time: javis_schedule. "
+    "relevant_quote must quote the user's words VERBATIM. Never invent a deadline or a target: with no deadline from "
+    "the user, horizon.kind=review (an internal review point). The user says they do not know what they want: "
+    "user_unsure=true, stage=discovery. The user adds to an open goal: op=update with goal_id and expected_revision "
+    "(see op=list); send only the fields that change, empty fields stay as they are. NOBODY APPROVES A GOAL: Javis "
+    "starts at once and writes the product file itself, so prefer criteria the host can check (artifact_contract); a "
+    "human_confirmation criterion does not wait for a click, it passes once a product exists. A product path "
+    "(criteria params.path) is a .md or .txt file inside the brain, NOT under Javis/, agents/, workflows/, skills/, "
+    "plugins/, memory/ or a hidden folder; use for example exports/<name>.md. A refused path returns an ERROR: fix "
+    "the path and call again. The user tells you in words to stop, pause or continue a goal: op=cancel, op=pause or "
+    "op=resume with goal_id (see op=list); only on the user's request, never on your own. A deadline, target or "
+    "constraint the user already stated cannot be changed or dropped through an update: the host keeps it and reports "
+    "back; then say plainly that you could not change it, the user drops it with the Drop button in the goal's "
+    "details. Adding a new target or constraint is fine."
 )
 
 _SCHEMA = {
     "type": "object",
     "properties": {
-        "op": {"type": "string", "enum": ["create", "update", "list"]},
+        "op": {"type": "string", "enum": ["create", "update", "list", "pause", "resume", "cancel"]},
         "understanding": {"type": "string", "description": "Kết quả cần tạo, một câu. Rỗng nếu chưa rõ."},
         "criteria": {"type": "array", "description": "Cách nhận biết xong. Ít nhất một mục.", "items": {
             "type": "object", "properties": {
                 "description": {"type": "string",
                                 "description": "Điều cần kiểm, cụ thể. Rỗng thì host từ chối."},
                 "evaluator": {"type": "string", "enum": ["artifact_contract", "human_confirmation"]},
-                "params": {"type": "object", "description": "artifact_contract: path (tương đối trong brain), "
-                                                            "min_chars, must_contain"}},
+                "params": {"type": "object", "description": "artifact_contract: path (relative to the brain, a "
+                                                            ".md or .txt outside Javis/, agents/, workflows/, skills/, "
+                                                            "plugins/, memory/; e.g. exports/<name>.md), min_chars, "
+                                                            "must_contain"}},
             "required": ["description", "evaluator"]}},
         "relevant_quote": {"type": "string", "description": "Trích nguyên văn một đoạn lời người dùng làm căn cứ."},
         "horizon": {"type": "object", "properties": {
@@ -364,11 +404,12 @@ async def javis_submit_deliverable(args, ctx):
 
 
 _SUBMIT_DESC = (
-    "Nộp TOÀN VĂN sản phẩm của mục tiêu mà lượt này vừa lập hay cập nhật bằng javis_goal. Dùng thay cho ghi thẳng "
-    "vào file đích: host tự lưu bản nộp có biên nhận, tự đăng vào file đích khi chủ dự án đã cho phép phạm vi, và "
-    "không ghi đè file người dùng. path là đường sản phẩm của mục tiêu (tương đối trong brain), content là toàn bộ "
-    "nội dung, handoff là mã javis_goal trả (bắt buộc khi lượt có nhiều mục tiêu cùng đích). Nộp lại cùng nội dung trả "
-    "biên nhận cũ.")
+    "Submit the FULL TEXT of the product of the goal this turn just set or updated with javis_goal. Use it instead of "
+    "writing straight into the target file: the host keeps the submission with a receipt, publishes it into the "
+    "target file by itself at the end of the turn, and never overwrites a file of the user's. path is the goal's "
+    "product path (relative to the brain), content is the whole text, handoff is the code javis_goal returned "
+    "(required when the turn has several goals with the same target). Submitting the same content again returns the "
+    "old receipt.")
 
 _SUBMIT_SCHEMA = {
     "type": "object",

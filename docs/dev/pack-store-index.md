@@ -157,6 +157,19 @@ lại: tải, mở ra xem, xác nhận. **Javis không bao giờ tự cập nh�
 thể đổi mã, và mã đổi mà không ai xem thì toàn bộ chốt chữ ký nội dung ở
 `plugins_host._pack_duoc_nap` thành vô nghĩa.
 
+Từ hai gói có bản mới trở lên, băng báo ở đầu trang Kho có nút **Cập nhật tất cả** (14/12/2026). Nó hỏi MỘT lần trên
+danh sách đủ các gói (bản cũ, bản mới, gói nào có chạy mã), rồi chạy đúng hai bước của luồng cài từng gói cho từng gói
+một: `/packs/install-url` với `sha256` của index, sau đó `/packs/install` với dấu vân tay của tệp vừa soi. Không có
+route mới và không có đường tắt. Danh sách lấy từ index: gói có chạy mã, gói thêm kênh Hộp thư (`provides.channels`),
+và gói thay cho gói nào (`replaces`) đều hiện ngay trên dòng của gói trước khi xác nhận. Gói nào tải về vượt quá điều
+index khai (mã gói khác, tệp khác, có mã trong khi index ghi chỉ dữ liệu, thêm kênh index không khai, thay một gói
+khác) thì bị bỏ qua riêng, người dùng cập nhật nó từ thẻ của nó để xem màn hình xác nhận đầy đủ (`updateGuard` trong
+`dashboard/packs.js`). Vì vậy mục index phải khai đúng `tier`, `sha256` và `provides.channels`: thiếu `sha256` là gói
+đó không bao giờ vào được luồng cập nhật gộp. `provides.channels` ghi tên kênh trần (phần tên của `channels/<tên>.py`,
+ví dụ `zernio`), không ghi đường dẫn: tên không đúng dạng bị bỏ. Gói thay cho gói khác được gửi với `enable: false`,
+để luật của máy chủ quyết định (chỉ bản của kho chính thức mới giữ trạng thái bật của gói cũ). Gói có trợ lý, kỹ năng
+nằm ở bộ não khác bộ não đang mở cũng không cập nhật gộp.
+
 **MCP của bên thứ 3 thì khác** (chủ repo chốt 2026-10-05): bên đó có bản phát hành chính thức thì
 connector đi theo bản đó. Connector chạy qua `npx`/`uvx` lấy MCP từ npm/PyPI và ghi tên gói kèm
 `@latest`; để trống phiên bản là chưa đủ, vì `npx`/`uvx` dùng lại bản đã tải lần đầu. Bên thứ 3 ra

@@ -746,6 +746,11 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .ne-location-side { display: flex; flex-direction: column; flex: 0 0 280px; min-height: 0; max-width: 75vw; border-right: 1px solid var(--border); padding-right: 10px; }
 .ne-location-side > button { align-self: flex-end; }
 @media (max-width: 700px) { .fm-edit > .ne-location-side { position: absolute; inset: 0 auto 0 0; z-index: 5; width: 280px; background: var(--bg); } }
+/* The note shown while the server zips a folder (folder-download.js). The look of every short notice (.mp-toast), plus
+   a turning ring; it can be tapped away. */
+.mp-toast.dl-note { display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 32px); border-radius: 14px; pointer-events: auto; cursor: pointer; line-height: 1.35; }
+.mp-toast.dl-note::before { content: ""; flex: none; width: 16px; height: 16px; border: 2px solid rgba(255, 255, 255, .35); border-top-color: currentColor; border-radius: 50%; animation: dlSpin .8s linear infinite; }
+@keyframes dlSpin { to { transform: rotate(360deg); } }
 /* Files page: the path line and a row's buttons (moved here from console.js's injected styles on 2026-12-14). */
 .fm-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .fm-crumb { flex: 1; min-width: 160px; font-size: 15px; color: var(--text3); }
@@ -1918,6 +1923,16 @@ label.acc-ck { cursor: pointer; }
   font-weight: 600; cursor: pointer; color: var(--accent); background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 .kho-chip:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* "Update all" in the banner (2026-12-14): the one solid button there, the kind chips beside it only filter.
+   On a phone it takes its own row at full width, so it is the obvious next press under the count.
+   Two classes: it must win over `.kho-btn` (flex: 1), which is declared further down. */
+.kho-bao-moi .kho-update-all { flex: none; display: inline-flex; align-items: center; justify-content: center;
+  gap: 8px; padding: 9px 16px; font-size: 15px; }
+.kho-bao-moi .kho-update-all svg { width: 17px; height: 17px; }
+.kho-bao-moi .kho-update-all:hover { filter: brightness(1.06); }
+@media (max-width: 860px) {
+  .kho-bao-moi .kho-update-all { flex: 1 0 100%; min-height: 46px; font-size: 16px; }
+}
 /* Huy hiệu "N mới" trên tab: phải khác hẳn con số tổng bên cạnh, nếu không thì hai con số
    dính nhau đọc thành một số duy nhất vô nghĩa. */
 .kho-dem.moi { color: var(--accent);
@@ -2145,6 +2160,40 @@ label.acc-ck { cursor: pointer; }
 .pkm-mat li { position: relative; padding-left: 18px; font-size: 13.5px; line-height: 1.55; }
 .pkm-mat li::before { content: ""; position: absolute; left: 3px; top: 8px; width: 5px; height: 5px;
   border-radius: 50%; background: var(--text3); }
+
+/* "Update all" dialog (2026-12-14): one row per pack, old version to new, and where its update stands. Reading
+   size (16px) on purpose: this list is the whole thing the owner agrees to. */
+.pkm-upd-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: 12px;
+  overflow: hidden; }
+.pkm-upd-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.pkm-upd-row + .pkm-upd-row { border-top: 1px solid var(--border); }
+.pkm-upd-row .kho-ava { width: 40px; height: 40px; flex: none; }
+.pkm-upd-chu { flex: 1; min-width: 0; }
+.pkm-upd-ten { font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.pkm-upd-ver { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; font-size: 16px;
+  color: var(--text2); }
+.pkm-upd-ver .kho-chip-ma { margin-left: 6px; }
+.pkm-upd-ver svg { width: 14px; height: 14px; flex: none; }
+.pkm-upd-ver b { font-weight: 600; color: var(--accent); }
+.pkm-upd-note { margin-top: 4px; font-size: 16px; line-height: 1.45; color: var(--danger-ink); overflow-wrap: anywhere; }
+.pkm-upd-note:empty { display: none; }
+/* Said before the confirm: the pack this one replaces, or why the list leaves this pack alone. */
+.pkm-upd-info { margin-top: 4px; font-size: 16px; line-height: 1.45; color: var(--text2); overflow-wrap: anywhere; }
+.pkm-upd-info code { font-size: 15px; }
+.pkm-upd-row.skip .pkm-upd-ver b { color: var(--text2); }
+.pkm-upd-row.done .pkm-upd-note { color: var(--text2); }
+.pkm-upd-st { flex: none; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; }
+.pkm-upd-st .pkm-quay { width: 20px; height: 20px; }
+.pkm-upd-ok { display: flex; color: var(--green); }
+.pkm-upd-bad { display: flex; color: var(--danger-ink); }
+.pkm-upd-ok svg, .pkm-upd-bad svg { width: 22px; height: 22px; }
+.pkm-upd-keep { font-size: 16px; line-height: 1.5; color: var(--text2); }
+.pkm-chan .mp-note.pkm-upd-done { font-size: 16px; font-weight: 600; color: var(--green); }
+.pkm-chan .mp-note.pkm-upd-done.mixed { color: var(--warn-ink); }
+#pkUpdNote { font-size: 16px; }
+#pkUpdNote:empty { display: none; }
+/* On a phone the footer stacks bottom-up; the progress and result line reads first, above the buttons. */
+@media (max-width: 860px) { #pkUpdNote { order: 1; } }
 
 .pkm-nam { display: none; }
 
