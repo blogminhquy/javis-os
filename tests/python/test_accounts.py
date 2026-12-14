@@ -35,6 +35,7 @@ os.environ["JAVIS_HOST"] = "127.0.0.1"
 
 from fastapi import Request                   # noqa: E402
 from fastapi.testclient import TestClient     # noqa: E402
+import access               # noqa: E402
 import accounts             # noqa: E402
 import config as c          # noqa: E402
 import identity             # noqa: E402
@@ -126,6 +127,8 @@ r = cl.post("/auth/password", data={"current_password": OWNER_PW, "username": "L
 check("the owner cannot take the sign-in name of an account",
       r.status_code == 400 and c.read_settings()["auth"]["username"] == "Admin", r.text[:200])
 
+# An account signs in only while a permission provider is installed (test_account_pause). This one grants nothing.
+access.set_provider(lambda question: False, "test-team")
 staff = TestClient(main.app)
 for name, pw, why in (("lan", "sai-mat-khau", "a wrong password"), ("nobody", LAN_PW, "an unknown name"),
                       ("tam", "", "an account with no password"), ("tam", LAN_PW, "an account with no password, any password"),

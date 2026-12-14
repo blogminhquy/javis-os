@@ -1157,7 +1157,9 @@ class TaskStore:
                 self._db.rollback()
                 raise
 
-    def next_candidate(self, brain_root: str) -> Optional[dict]:
+    def next_candidate(self, brain_root: str, allow=None) -> Optional[dict]:
+        """The next job to start on this board. `allow(user_id)` can hold back the jobs of an account (the stored
+        `user_id`, "" for the owner): a job it refuses is skipped and stays queued."""
         with self._lock:
             # Trợ lý đang chạy một việc giao trực tiếp thì việc kế của CÙNG trợ lý đứng chờ; việc khác vẫn đi tiếp
             # (không bỏ đói ai), và việc của trợ lý đó vẫn theo đúng thứ tự (FIFO trong cùng ưu tiên).
@@ -1183,6 +1185,8 @@ class TaskStore:
             row = None
             for r in cur:
                 if busy and agent_prefix(r["idempotency_key"]) in busy:
+                    continue
+                if allow is not None and not allow(r["user_id"]):
                     continue
                 row = r
                 break
