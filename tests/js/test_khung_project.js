@@ -123,7 +123,7 @@ check("đổi phiên là bỏ cache rồi vẽ lại chip",
 check("chip có listener riêng, không dựa vào refresh() của cột trái",
   (SU.match(/addEventListener\("javis:sessions-changed"/g) || []).length === 2);
 check("đổi project của một cuộc cũng làm chip vẽ lại",
-  /quenPhienProj\(\);\s*\n\s*renderProjChip\(\);\s*\n\s*cached = null;/.test(SU));
+  /quenPhienProj\(\);\s*\n\s*renderProjChip\(\);\s*\n\s*dropLists\(\);/.test(SU));
 
 // ============================================================
 // 3. Hướng dẫn: debounce PHẢI có đường xả

@@ -71,7 +71,7 @@
   }
   // Drop the dot of one chat from the rows on screen and from the cached list, without reloading.
   function clearDot(sid) {
-    if (cached && cached.items) cached.items.forEach(function (x) { if (x.id === sid) x.unread = false; });
+    kept.forEach(function (c) { c.items.forEach(function (x) { if (x.id === sid) x.unread = false; }); });
     if (!listEl) return;
     var rows = listEl.querySelectorAll(".cside-item[data-sid]");
     for (var i = 0; i < rows.length; i++) {
@@ -298,7 +298,7 @@
   function chonProject(id) {
     setCurProject(id);
     shown = PAGE;
-    cached = null;          // bộ lọc đổi thì cache của bộ lọc cũ không dùng lại được
+    cached = null;          // the list of the filter just left; the one kept for the new filter paints at once (loadList)
     renderProjBar();
     renderProjChip();
     loadList();
@@ -383,7 +383,7 @@
       save: function (ids) {
         return R.post("/sessions/pin-order", { order: JSON.stringify(ids) }).then(function (res) {
           if (!res.ok) return (res.d && res.d.error) || window.t("reorder.save_err");
-          cached = null;
+          dropLists();
           return Promise.resolve(loadList()).then(function () { return ""; });
         });
       } });
@@ -2469,22 +2469,44 @@
   // Kết quả /sessions gần nhất. Prefetch lúc app load để bấm Lịch sử là danh sách hiện
   // NGAY từ cache (fetch mới vẫn chạy nền đè lên sau) - trước đây mở panel mới bắt đầu
   // debounce 150ms + fetch nên user thấy "Đang tải…" delay rõ.
-  var cached = null;   // {brain, items}
+  var cached = null;   // {brain, project, kenh, arch, items, archCount}
+  // 2026-12-14: one kept list per history (brain + channel + project + archived view), not only the last one. Going
+  // back to an assistant opened a moment ago paints its chats at once instead of "Loading…"; the fresh answer still
+  // replaces them. Any change to a chat (pin, move, rename, archive, delete) forgets them all (dropLists).
+  var kept = new Map(), KEEP_MAX = 24;
+  function listKey(b, kenh, p, arch) { return [b, kenh, p, arch ? 1 : 0].join("\u0001"); }
+  function viewKey() { return listKey(brain(), kenhLoc, listProject(), archView); }
+  function keptList() { return kept.get(viewKey()) || null; }
+  var drawnKey = "";      // the history whose rows are in the list right now ("" = none, or search results)
+  function keepList(c) {
+    var k = listKey(c.brain, c.kenh, c.project, c.arch);
+    kept.delete(k);          // newest last: the oldest history is the one dropped
+    kept.set(k, c);
+    while (kept.size > KEEP_MAX) kept.delete(kept.keys().next().value);
+  }
+  function dropLists() { cached = null; kept.clear(); }
+  // The answer belongs to the history on screen. An answer that comes back after the owner moved to another assistant
+  // (or project, or brain) must not be drawn into that one's column.
+  function onScreen(c) {
+    return !!c && c.brain === brain() && c.kenh === kenhLoc && c.project === listProject() && c.arch === archView;
+  }
   // 2026-11-09: the column shows the archived chats instead of the list (the "Archived" row at its bottom), and how many
   // there are (every /sessions answer carries `archived_count`).
   var archView = false, archCount = 0;
 
   async function fetchList() {
-    var b = brain(), p = listProject(), arch = archView;
+    var b = brain(), p = listProject(), arch = archView, kenh = kenhLoc;
     var r = await fetch("/sessions?brain=" + encodeURIComponent(b) + "&limit=" + (shown + 1) +
                         (p ? "&project=" + encodeURIComponent(p) : "") + chanQuery() +
                         (arch ? "&archived=1" : "") + "&unread_first=1");
     var data = await r.json();
-    archCount = Number(data.archived_count) || 0;
     // `kenh` nằm trong khoá cache: thiếu nó thì lần mở trang Cộng sự kế tiếp vẽ tạm bằng danh
     // sách hội thoại thường của trang Trò chuyện, rồi mới thay - một nhịp nháy nội dung sai.
-    cached = { brain: b, project: p, kenh: kenhLoc, arch: arch, items: data.sessions || [] };
-    return cached;
+    var c = { brain: b, project: p, kenh: kenh, arch: arch, items: data.sessions || [],
+              archCount: Number(data.archived_count) || 0 };
+    keepList(c);
+    if (onScreen(c)) { cached = c; archCount = c.archCount; }
+    return c;
   }
 
   /** Gắn cột lịch sử vào một khung.
@@ -2504,6 +2526,7 @@
     side = container;
     shown = PAGE;
     archView = false;
+    drawnKey = "";
     lastBrain = brain();
     kenhLoc = o.kenh || "";
     hamTaoMoi = typeof o.onNew === "function" ? o.onNew : null;
@@ -2704,23 +2727,33 @@
     closeDrawerIfNarrow();
   }
 
+  var listRequest = 0;
   async function loadList() {
     if (!listEl) return;
     // Khung đang trống: vẽ ngay từ cache prefetch (nếu đúng brain) cho hết cảm giác delay;
     // không có cache mới hiện "Đang tải…". Các lần sau giữ danh sách cũ cho khỏi nháy.
-    if (!listEl.querySelector(".cside-item")) {
-      if (cached && cached.brain === brain() && cached.kenh === kenhLoc && cached.arch === archView &&
-          cached.project === listProject() && cached.items.length) {
-        renderList(cached.items.slice(0, shown), cached.items.length > shown);
-      } else {
-        listEl.innerHTML = '<div class="cside-empty pg-loading">' + esc(window.t("sess.loading")) + '</div>';
-      }
+    // 2026-12-14: the rows on screen may also be another history's (the project filter just changed): then the list
+    // kept for THIS one paints right away too, instead of the old rows staying until the answer lands.
+    var empty = !listEl.querySelector(".cside-item");
+    var k = keptList();
+    if (k && k.items.length && (empty || drawnKey !== viewKey())) {
+      cached = k;
+      archCount = k.archCount;
+      renderList(k.items.slice(0, shown), k.items.length > shown);
+      drawnKey = viewKey();
+    } else if (empty) {
+      listEl.innerHTML = '<div class="cside-empty pg-loading">' + esc(window.t("sess.loading")) + '</div>';
     }
+    var request = ++listRequest;
     try {
       // Lấy dư 1 mục để biết còn hội thoại phía sau hay không.
       var c = await fetchList();
+      // A later load is on its way, or the column now shows another history: this answer is not the one to draw.
+      if (request !== listRequest || !onScreen(c)) return;
       renderList(c.items.slice(0, shown), c.items.length > shown);
+      drawnKey = viewKey();
     } catch (e) {
+      if (request !== listRequest) return;
       // Lỗi mạng thoáng qua: còn danh sách (từ cache) thì giữ nguyên, đừng đập đi
       if (!listEl.querySelector(".cside-item")) listEl.innerHTML = '<div class="cside-empty">' + esc(window.t("sess.load_err")) + '</div>';
     }
@@ -2866,6 +2899,7 @@
 
   async function doSearch(q) {
     if (!listEl) return;
+    drawnKey = "";
     listEl.innerHTML = '<div class="cside-empty">' + esc(window.t("sess.searching")) + '</div>';
     try {
       var r = await fetch("/sessions/search?q=" + encodeURIComponent(q) + "&brain=" + encodeURIComponent(brain()) +
@@ -2911,7 +2945,7 @@
     catch (e) { r = { error: String(e) }; }
     if (r && r.error) return r;
     if (s.id === currentId() && window.JavisSessions) window.JavisSessions.new();
-    cached = null;
+    dropLists();
     taiLaiSau(s);
     return { ok: true };
   }
@@ -2931,7 +2965,7 @@
   // `q`: ghim từ kết quả tìm thì tìm lại đúng câu đó, để danh sách đang xem không bị thay bằng danh sách thường.
   async function togglePin(s, q) {
     await post("/sessions/" + encodeURIComponent(s.id) + "/pin", { pinned: s.pinned ? "0" : "1" });
-    cached = null;   // thứ tự vừa đổi → cache cũ vẽ ra danh sách sai thứ tự
+    dropLists();   // thứ tự vừa đổi → cache cũ vẽ ra danh sách sai thứ tự
     if (q) doSearch(q); else loadList();
   }
   function taiLaiSau(s) {
@@ -2943,7 +2977,7 @@
   async function luuTru(s, on) {
     var r = await post("/sessions/" + encodeURIComponent(s.id) + "/archive", { archived: on ? "1" : "0" });
     if (r && r.error) return r;
-    cached = null;
+    dropLists();
     if (s.id === currentId()) { quenPhienProj(); renderProjChip(); }
     taiLaiSau(s);
     return { ok: true };
@@ -3181,7 +3215,7 @@
       // A read still waiting in its timer would undo this the moment it lands.
       if (readTimers[s.id]) { clearTimeout(readTimers[s.id]); delete readTimers[s.id]; }
       return ketQua(await post("/sessions/" + encodeURIComponent(s.id) + "/unread", {}).then(function (r) {
-        cached = null; taiLaiSau(s); refreshProjects();
+        dropLists(); taiLaiSau(s); refreshProjects();
         try { if (window.JavisRailUnread) window.JavisRailUnread.refresh(); } catch (e) {}
         return r;
       }));
@@ -3217,7 +3251,7 @@
       } catch (e) {}
       quenPhienProj();      // the title in the chat header reads this cache
       renderProjChip();
-      cached = null;
+      dropLists();
       taiLaiSau(s);
     };
     row.querySelector('[data-ren="ok"]').onclick = luu;
@@ -3309,7 +3343,7 @@
     await loadProjects();      // số hội thoại của project vừa đổi
     quenPhienProj();
     renderProjChip();
-    cached = null;
+    dropLists();
     loadList();
   }
 
