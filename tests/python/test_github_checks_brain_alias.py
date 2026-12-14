@@ -4,7 +4,7 @@
 
 The bug: the dashboard saved a repo record with the brain's folder ("/brains/Brain Default") while a chat turn passed
 the alias "brain" to `github_work.after_turn`. `github_repos.find` compared the strings, missed the record, and the
-gate fell back to the commands read from CI. The GitHub card on the Connections page (`local_view` -> `list_local`)
+gate fell back to the commands read from CI. The GitHub card on the Apps page (`local_view` -> `list_local`)
 listed nothing for the same reason. CI commands also ignored `working-directory`, so a repo with its app in a
 subfolder ran `npm ci` at the root and failed every time: the saved commands were the way around that.
 

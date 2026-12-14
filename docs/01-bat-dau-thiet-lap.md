@@ -264,7 +264,7 @@ Còn vướng, xem thêm [Khắc phục sự cố & FAQ](17-khac-phuc-su-co.md).
 
 - [Trò chuyện & giọng nói](02-tro-chuyen-va-giong-noi.md) - việc đầu tiên nên làm sau khi thiết lập xong.
 - [Models & engine](10-models-va-engine.md) - chi tiết từng nhà cung cấp và cách đổi model.
-- [Kết nối & số liệu kinh doanh](09-mcp-va-so-lieu.md) - đấu nguồn dữ liệu vào trang **Kết nối**.
+- [Kết nối & số liệu kinh doanh](09-mcp-va-so-lieu.md) - đấu nguồn dữ liệu vào trang **Ứng dụng**.
 - [Plugins](20-plugins.md) - thêm công cụ native cho mọi engine.
 - [Việc / Kanban](21-viec-kanban.md) - giao việc chạy nền một lần.
 - [Việc định kỳ & Nhắc hẹn](08-viec-dinh-ky.md) - việc lặp theo chu kỳ và nhắc theo giờ.

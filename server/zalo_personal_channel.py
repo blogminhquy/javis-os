@@ -2,7 +2,7 @@
 đổ vào kho `conversations`.
 
 Ở Việt Nam khách nhắn qua Zalo cá nhân nhiều hơn mọi kênh khác, và không phải ai bán hàng cũng
-có Zalo OA. Nên tài khoản Zalo đã quét QR ở trang Kết nối phải là một KÊNH của Hộp thư, không
+có Zalo OA. Nên tài khoản Zalo đã quét QR ở trang Ứng dụng phải là một KÊNH của Hộp thư, không
 phải một tool mà chỉ khi chủ hỏi Javis mới đọc.
 
 Cách làm: vòng lặp nền, mỗi `NHIP` giây gọi `zalo_get_messages` với cursor lần trước, chuẩn hoá
@@ -102,8 +102,8 @@ def bat(conn_id: str, on: bool) -> dict:
     if not cid:
         return {"ok": False, "error": localefmt.chu("thiếu id kết nối", "missing connection id")}
     if not any(c["id"] == cid for c in _ket_noi()):
-        return {"ok": False, "error": localefmt.chu("không có kết nối Zalo nào id đó (hoặc đang tắt ở trang Kết nối)",
-                                                    "no Zalo connection has that id (or it is turned off on the Connections page)")}
+        return {"ok": False, "error": localefmt.chu("không có kết nối Zalo nào id đó (hoặc đang tắt ở trang Ứng dụng)",
+                                                    "no Zalo connection has that id (or it is turned off on the Apps page)")}
     cfg = cfgmod.read_settings()
     ht = cfg.setdefault("conversations", {})
     if not isinstance(ht, dict):
@@ -128,7 +128,7 @@ def bat(conn_id: str, on: bool) -> dict:
 # Kết nối Zalo đang có
 # ============================================================
 def _ket_noi() -> List[dict]:
-    """Kết nối Zalo đang BẬT ở trang Kết nối, bản đầy đủ (có env HOME) cho dial spec."""
+    """Kết nối Zalo đang BẬT ở trang Ứng dụng, bản đầy đủ (có env HOME) cho dial spec."""
     try:
         import mcp_store
         return [c for c in mcp_store.resolved(enabled_only=True)
@@ -678,8 +678,8 @@ async def nhap_lich_su(conn_id: str, ngay: int = NHAP_NGAY) -> dict:
     cid = str(conn_id or "")
     conn = ket_noi_theo_id(cid)
     if not conn:
-        return {"ok": False, "loi": localefmt.chu("Tài khoản Zalo này không còn ở trang Kết nối (hoặc đang tắt).",
-                                                   "This Zalo account is no longer on the Connections page (or is off).")}
+        return {"ok": False, "loi": localefmt.chu("Tài khoản Zalo này không còn ở trang Ứng dụng (hoặc đang tắt).",
+                                                   "This Zalo account is no longer on the Apps page (or is off).")}
     if cid in _DANG_NHAP:
         return {"ok": False, "loi": localefmt.chu("Đang nhập tin cũ cho tài khoản này, chờ chút rồi xem lại Hộp thư.",
                                                    "Old messages are already being imported for this account.")}
@@ -1353,9 +1353,9 @@ _LOI_ZALO = (
      "browser (chat.zalo.me) or another Javis machine signed in to the same account. An account keeps only "
      "one such session. Close the other one; Javis reconnects by itself in about 2 minutes."),
     (re.compile(r"auto-login failed|re-login retry failed|re-login failed|not logged in", re.I),
-     "Phiên đăng nhập Zalo của tài khoản này đã hết hạn hoặc bị đăng xuất, cần đăng nhập lại. Vào trang Kết nối, "
+     "Phiên đăng nhập Zalo của tài khoản này đã hết hạn hoặc bị đăng xuất, cần đăng nhập lại. Vào trang Ứng dụng, "
      "bấm Kết nối lại trên thẻ Zalo này rồi quét mã QR bằng đúng nick đó: kết nối và bot được giữ nguyên.",
-     "This account's Zalo sign-in has expired or was signed out, so it needs signing in again. On the Connections "
+     "This account's Zalo sign-in has expired or was signed out, so it needs signing in again. On the Apps "
      "page, click Reconnect on this Zalo card and scan the QR code with the same account: the connection and its bot "
      "stay as they are."),
 )
@@ -1363,7 +1363,7 @@ _DONG_CAU_HINH = re.compile(r"\[mcp\] Config loaded: \{.*?\}\s*(\|\s*)?")
 
 
 def mo_ta_loi(raw: str, cap: int = 300) -> str:
-    """Câu lỗi cho thẻ bot và trang Kết nối khi đọc tin Zalo hỏng.
+    """Câu lỗi cho thẻ bot và trang Ứng dụng khi đọc tin Zalo hỏng.
 
     Trước 0.88.6 thẻ chỉ giữ 300 ký tự ĐẦU của lỗi thô, mà dòng "[mcp] Config loaded: {...}" in lúc khởi
     động đã chiếm gần hết chỗ, nên lý do thật nằm SAU nó (Zalo đá phiên, mất đăng nhập) bị cắt mất; chủ
@@ -1455,7 +1455,7 @@ def wake() -> None:
 
     With live push the loop does not tick while there is nothing to do, so everything that gives it something to do
     calls this: a wake-up from javis-zalo, a javis-zalo process that exited, a turn put on hold, a bot that took or
-    left its post, an account switched on, a connection saved on the Connections page."""
+    left its post, an account switched on, a connection saved on the Apps page."""
     ev, loop = _WAKE, _LOOP
     if ev is None or loop is None:
         return
@@ -1645,11 +1645,11 @@ def _soi_tranh_phien(conn: dict) -> None:
             f"Zalo ({tk}) đang bị một phiên khác của cùng nick giành kết nối: bot chỉ nghe được tin vài giây sau mỗi lần "
             f"nối lại, tin tag và tin nhắn riêng ở giữa bị lỡ.{don} Nếu vẫn tiếp diễn: đóng Zalo Web (chat.zalo.me) của "
             "nick này trên mọi trình duyệt, tắt Javis hoặc Claude khác đang dùng cùng nick, rồi bấm Kiểm tra ở trang "
-            "Kết nối.",
+            "Ứng dụng.",
             f"Zalo ({tk}) is being evicted by another session of the same account: the bot only hears messages for a few "
             f"seconds after each reconnect, and tags and private messages in between are missed.{don} If it goes on: "
             "close Zalo Web (chat.zalo.me) for this account in every browser, stop any other Javis or Claude client "
-            "using it, then click Check on the Connections page.")
+            "using it, then click Check on the Apps page.")
         loop = asyncio.get_running_loop()
         t = loop.create_task(NOTIFY_OWNER("", cau, kind="system", label="Zalo", source="zalo"))
         _VIEC.add(t)
@@ -1694,7 +1694,7 @@ def start() -> bool:
 
 def _listen_for_wake_sources() -> None:
     """Ask the two modules that change things behind the loop's back to call it: a stdio MCP process that ends, and a
-    connection saved on the Connections page. Registered once; each is a plain list of callables there."""
+    connection saved on the Apps page. Registered once; each is a plain list of callables there."""
     try:
         import mcp_client
         if _on_mcp_exit not in mcp_client.STDIO_EXIT_LISTENERS:

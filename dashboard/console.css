@@ -4,7 +4,8 @@
    Cockpit (.hud) giữ nguyên; layer này bọc thêm bên ngoài.
    ============================================ */
 :root {
-  --rail-w: 160px;
+  /* 2026-12-14 (owner): 160 -> 176px so the longest label, "Webhook & API", is not cut on a computer. */
+  --rail-w: 176px;
   --rail-w-collapsed: 60px;
   --font-ui: var(--font);
   --rail-bg: rgba(14, 14, 22, 0.72);
@@ -1330,7 +1331,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
   .brain-max-btn { top: 77px; }
 }
 
-/* ==== Trang Kết nối (kho connector + đa tài khoản) ==== */
+/* ==== Trang Ứng dụng (kho connector + đa tài khoản) ==== */
 .conn-card .conn-ico { font-size: 26px; width: 40px; text-align: center; flex-shrink: 0; }
 .conn-accounts { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px 14px; }
 .conn-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 16px;
@@ -1878,7 +1879,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 }
 
 /* Hàng tab dẫn sang Kho cài đặt, đặt trên đầu năm trang năng lực.
-   LỚP RIÊNG chứ không dùng lại `.cat-chip`: trang Kết nối gán lại onclick cho mọi `.cat-chip`
+   LỚP RIÊNG chứ không dùng lại `.cat-chip`: trang Ứng dụng gán lại onclick cho mọi `.cat-chip`
    trong trang để lọc danh mục, nên dùng chung lớp là handler của tab bị đè mất. */
 .tab-kho { border: 1px solid var(--border); background: transparent; color: inherit;
   border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 13px; cursor: pointer;
@@ -2928,7 +2929,7 @@ body.aa-crop-open { overflow:hidden; }
 .ht-warn { color: var(--warn-ink); }
 .ht-switch { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text2); cursor: pointer; }
 .ht-form-acts { display: flex; justify-content: flex-end; margin-top: 14px; }
-/* A channel set up on its own Connections card (Messenger, 0.438.3) hides the token part and Save. */
+/* A channel set up on its own Apps-page card (Messenger, 0.438.3) hides the token part and Save. */
 #htTokenPart[hidden], .ht-form-acts .ht-save[hidden] { display: none; }
 /* The token row is a flex `.cb-row`, so its [hidden] needs its own rule: without it a channel with a declared form or a
    generated key still showed an empty Telegram-style token box and Check button under its own fields. */
@@ -3050,7 +3051,7 @@ body.aa-crop-open { overflow:hidden; }
 .ht-form input:focus { border-color: var(--info-line); outline: none; }
 /* Selects of the account form (a declared form's Page, Account, Connection; the brain picker): the same box as the text
    fields, not the browser's raw control, with the chevron drawn in the theme's own colour. Text fields, selects and the
-   button beside them (Check page, Load accounts, Open Connections) share one 44px height so a row lines up. */
+   button beside them (Check page, Load accounts, Open Apps) share one 44px height so a row lines up. */
 .ht-form select { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 34px 8px 10px; border-radius: 9px;
   border: 1px solid var(--border); background-color: var(--bg3); color: var(--text); font: inherit; font-size: 14px;
   line-height: 1.3; -webkit-appearance: none; appearance: none; cursor: pointer; text-overflow: ellipsis;
@@ -3063,7 +3064,7 @@ body.aa-crop-open { overflow:hidden; }
 .ht-form .cb-row > button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
 /* Phone: a declared form's select takes the whole row, so the picked page or account name is shown whole instead of cut to
    a few letters beside "Check page". The button that fills the list (Check page, Load accounts) goes above it, in the
-   order the owner uses them; Open Connections stays under it. */
+   order the owner uses them; Open Apps stays under it. */
 @media (max-width: 600px) {
   .ht-ftk .cb-row { flex-wrap: wrap; }
   .ht-ftk .cb-row > select { flex: 1 1 100%; }

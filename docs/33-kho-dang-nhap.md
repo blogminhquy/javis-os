@@ -47,7 +47,7 @@ Nút **Kiểm tra** mở **trang kiểm tra** bằng đăng nhập đó. Mặc �
 
 Cần ba thứ:
 
-1. **Kết nối Playwright** ở trang Kết nối (đây là trình duyệt mà Javis lái). Chưa có thì Javis nói thẳng là thiếu.
+1. **Kết nối Playwright** ở trang Ứng dụng (đây là trình duyệt mà Javis lái). Chưa có thì Javis nói thẳng là thiếu.
 2. Công tắc **Cho bấm và điền form** ở thẻ đăng nhập đang bật. Đăng nhập thêm mới thì bật sẵn. Đăng nhập đã cất từ trước bản này thì **tắt sẵn**, vì lúc bạn cất Javis mới chỉ đọc: bật lên Javis sẽ hỏi lại bạn một lần.
 3. Lượt chạy ở mức **Toàn quyền**. Việc nền đặt mức nhẹ hơn (chỉ đọc, chỉ viết nháp) không mở được trình duyệt đã đăng nhập.
 

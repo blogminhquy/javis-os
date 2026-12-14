@@ -113,7 +113,7 @@ def login(args) -> int:
         url = "https://" + url
     token = args.token or ""
     if not token:
-        r.tieu_de("Tạo token ở dashboard: Tích hợp > Token API, rồi dán vào đây.")
+        r.tieu_de("Tạo token ở dashboard: Webhook & API > Token API, rồi dán vào đây.")
         try:
             token = input("Token: ").strip()
         except (EOFError, KeyboardInterrupt):

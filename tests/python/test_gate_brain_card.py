@@ -2,7 +2,7 @@
 
     python tests/run.py gate_brain_card -v      (no network)
 
-GET /gate/brains feeds the card on the Connections page; POST /gate/default-brain saves the owner's choice into
+GET /gate/brains feeds the card on the Apps page; POST /gate/default-brain saves the owner's choice into
 settings.json (`gate_default_brain`, a brain folder; "" = "Brain used last"). Locks the round trip, the refusal of a
 brain that is not on the machine, and that the card only shows while the Javis Gate package is installed.
 """

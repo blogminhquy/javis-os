@@ -20,7 +20,7 @@ Javis handles this in 7 layers:
 
 ## Where to open it in Javis
 
-Every account action lives under **Account** in the **System** group of the left nav rail. The **Settings** page has a condensed block covering the three most common actions (change password, sign out, turn login off) plus a two-factor status line; enabling two-factor and the sign-in history are on the **Security** tab of the **Account** page. API tokens for the CLI and scripts are on the **Integrations** page (**Work** group), tab **API token**.
+Every account action lives under **Account** in the **System** group of the left nav rail. The **Settings** page has a condensed block covering the three most common actions (change password, sign out, turn login off) plus a two-factor status line; enabling two-factor and the sign-in history are on the **Security** tab of the **Account** page. API tokens for the CLI and scripts are on the **Webhook & API** page (**Work** group), tab **API token**.
 
 The **Account** page has 2 tabs.
 
@@ -226,7 +226,7 @@ This layer only catches bots that NAME themselves. A bot posing as Chrome still 
 
 ## API tokens, the door for CLI and scripts
 
-The login cookie only suits a browser. When you want [the Javis CLI](24-cli.md) or a script to call Javis, you need a different credential: an **API token**, created at **Integrations > API token (for the CLI)** (Work group, the same page as webhooks: both are doors for another program to call Javis).
+The login cookie only suits a browser. When you want [the Javis CLI](24-cli.md) or a script to call Javis, you need a different credential: an **API token**, created at **Webhook & API > API token (for the CLI)** (Connections group, the same page as webhooks: both are doors for another program to call Javis).
 
 The most important point: **no token exists by default**. Until you click create yourself, no token exists and there is no door in except the browser. Opening another door to the Internet has to be a deliberate act.
 

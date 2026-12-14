@@ -196,7 +196,7 @@ class McpHttpSession:
             (15 phút) không bao giờ dọn tới, chừng nào người dùng còn thử lại.
           - `discover_resolved` thấy 0 tool thì `continue`, KHÔNG ghi vào `bo_qua` → hub
             tưởng vòng dò đủ, đóng băng danh sách thiếu nguồn suốt 60 giây.
-          - `connect_health` thấy không có ngoại lệ → `ok=True, tools=0` → trang Kết nối
+          - `connect_health` thấy không có ngoại lệ → `ok=True, tools=0` → trang Ứng dụng
             chấm XANH ghi "Hoạt động bình thường (0 công cụ)", `javis_connections` báo "ổn".
         Đúng cảnh chủ repo gặp nhiều lần: kết nối xanh, quyền đủ, mà không bộ não nào tìm ra
         một tool POS nào, rồi "để 15-20 phút tự hết" - chính là lúc phiên chết bị dọn.
@@ -1064,7 +1064,7 @@ class SessionPool:
         if down and down[1] == h and time.time() - down[0] < _DOWN_TTL:
             return (f"ERROR: nguồn {spec.get('label') or key} vừa không khởi động được "
                     f"({down[2]}). Javis tạm ngừng gọi nguồn này {_DOWN_TTL} giây, đừng gọi lại "
-                    "liên tục: báo người dùng bấm Kiểm tra ở trang Kết nối.")
+                    "liên tục: báo người dùng bấm Kiểm tra ở trang Ứng dụng.")
         started = [False]
 
         async def _op(s):
@@ -1115,14 +1115,14 @@ def co_server_de_dial(conn) -> bool:
 
     Ba dạng CÓ: http (`url`), stdio (`command`), và **internal** (module Python trong repo,
     xem `_INTERNAL`). Dạng KHÔNG có là connection chỉ giữ token OAuth cho một plugin dùng
-    (vd Meta Ads Graph API): trang Kết nối vẫn hiện nó, nhưng không có MCP server nào để dial.
+    (vd Meta Ads Graph API): trang Ứng dụng vẫn hiện nó, nhưng không có MCP server nào để dial.
 
     Vì sao phải là một hàm dùng chung chứ không viết tay ở từng chỗ: câu hỏi này được hỏi ở
     BA nơi (dò tool ở `discover_resolved`, nút Test ở `mcp_hub.validate_connection`, vòng kiểm
     sức khoẻ ở `connect_health`) và cả ba từng viết tay `not (url or command)`. Transport
     internal không có url cũng không có command, nên **Substack và Botcake rơi hết vào nhánh
     "không có server"**: vòng dò quét sạch chúng nên không bộ não nào gọi được tool, trong khi
-    hai chỗ kia lại trả về "ổn" mà chưa hề gọi thử. Kết quả là trang Kết nối báo xanh, hộp
+    hai chỗ kia lại trả về "ổn" mà chưa hề gọi thử. Kết quả là trang Ứng dụng báo xanh, hộp
     công cụ thì trống, và không có một dòng lỗi nào ở đâu cả.
     """
     if (conn.get("url") or "").strip() or (conn.get("command") or "").strip():

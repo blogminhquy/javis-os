@@ -183,7 +183,7 @@ r2 = qr_login.start("demo-qr", "again")
 st2 = wait(r2["sid"], ("done", "error"))
 time.sleep(0.5)
 check("the same account again is refused, saying how to sign in again", st2["state"] == "error"
-      and ("Kết nối" in st2["error"] or "Connections" in st2["error"])
+      and ("Ứng dụng" in st2["error"] or "Apps" in st2["error"])   # 2026-12-14: the page is named Apps
       and len([c for c in mcp_store.resolved(enabled_only=False) if c["connector_id"] == "demo-qr"]) == 1, st2)
 dup_homes = [p for p in (Path(STATE) / "connector-home").iterdir() if "again" in p.name]
 check("the duplicate's fresh session folder is removed", not dup_homes, dup_homes)

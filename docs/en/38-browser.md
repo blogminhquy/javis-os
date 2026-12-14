@@ -78,7 +78,7 @@ Javis's automatic media sweeper never touches this folder: downloads go away onl
 ## Safety
 
 - The Browser page needs a **real dashboard sign-in**, like the Cookies and Terminal pages. An API token, even a full one, cannot open it, see its picture or save a sign-in from it.
-- **The AI does not drive this browser.** It is yours. The AI keeps its own Playwright browser (Connections page) and gets sign-ins only through the Cookies page.
+- **The AI does not drive this browser.** It is yours. The AI keeps its own Playwright browser (Apps page) and gets sign-ins only through the Cookies page.
 - Pages opened in it cannot call Javis itself (Javis's port on the machine) or the cloud metadata service (`169.254.169.254` and the like). Other ports on your local network stay reachable.
 - No extensions, no saved passwords, no Google account sync.
 

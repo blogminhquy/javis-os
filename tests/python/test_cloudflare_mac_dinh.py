@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory() as td:
         check("connector cloudflare đang chạy là bản của lõi, không phải của gói",
               bool(con) and not con.get("_pack") and con.get("url") == "https://mcp.cloudflare.com/mcp")
         pub = {c["id"]: c for c in mcp_catalog.public_catalog()}
-        check("trang Kết nối thấy cả hai cách", {"cloudflare", "cloudflare-oauth"} <= set(pub))
+        check("trang Ứng dụng thấy cả hai cách", {"cloudflare", "cloudflare-oauth"} <= set(pub))
     finally:
         packs.PACKS_DIR = goc_dir
         if goc_env is not None:

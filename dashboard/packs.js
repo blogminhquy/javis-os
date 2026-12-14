@@ -476,7 +476,7 @@
   // dấu × bé ở góc thẻ là dịch vụ biến khỏi kho, không ai hỏi câu nào. Câu hỏi chỉ hiện đúng
   // trong ca đã có kết nối chạy, tức là ca hiếm hơn, còn ca thường thì im lặng.
   //
-  // Dùng chung cho cả thẻ trong kho lẫn dấu × trên trang Kết nối - hai lối vào một hành động
+  // Dùng chung cho cả thẻ trong kho lẫn dấu × trên trang Ứng dụng - hai lối vào một hành động
   // thì phải hỏi y hệt nhau. Vì thế nó nằm ở `window.JavisPacks`.
   async function goApp(ten, id) {
     const p = await postJson("/connect/core-toggle", { id: id, off: true, plan: true });
@@ -1468,7 +1468,7 @@
   // một kho, một chỗ sửa, và người dùng học một lần là xong.
   //
   // `tim` là từ khoá điền sẵn vào ô tìm. Dùng cho đường "kết nối này đang dừng vì dịch vụ của
-  // nó đã ra kho" trên trang Kết nối: bấm một nút là tới thẳng đúng gói cần cài, thay vì thả
+  // nó đã ra kho" trên trang Ứng dụng: bấm một nút là tới thẳng đúng gói cần cài, thay vì thả
   // người dùng vào một kho vài chục mục rồi bảo họ tự tìm cái vừa biến mất.
   // `onlyUpdates` opens on the "Có bản mới" group: only the installed packs with a newer version.
   function moKho(loai, tuTrang, nhanTrang, tim, onlyUpdates) {

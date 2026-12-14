@@ -9,7 +9,7 @@
 
    1. ID TAB CŨ vẫn dẫn về đúng chỗ: console.js, link và bookmark cũ còn gọi "kenh" và "chatbot".
    2. KHÔNG MẤT CHỨC NĂNG QUẢN LÝ KÊNH. Kênh đã có bot không còn thẻ riêng, nên chip kênh trên thẻ bot phải bấm được để sửa và xoá kênh.
-      Kênh kiểu tài khoản (Zalo cá nhân) là kết nối ở trang Kết nối nên chip chỉ để đọc.
+      Kênh kiểu tài khoản (Zalo cá nhân) là kết nối ở trang Ứng dụng nên chip chỉ để đọc.
    3. KÊNH CỦA BOT Ở BRAIN KHÁC không được biến mất. Đang xem "mọi brain" thì mục kênh phải liệt kê cả chúng (bot đó không hiện ở trang này).
    4. DÒNG KHOÁ TRONG FORM KHÔNG ĐƯỢC TÍNH LÀ ĐÃ TICK. Chỉ `.cb-tk-o` được đếm là kênh đã chọn; dòng khoá mà mang lớp đó thì bot bị gắn
       vào kênh của bot khác (server từ chối, form báo lỗi khó hiểu).

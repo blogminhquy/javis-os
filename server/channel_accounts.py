@@ -13,7 +13,7 @@ Tài khoản DI TRÚ từ bot cũ giữ NGUYÊN id của bot (`bot_xxx`) làm id
 đang khoá tài khoản theo `f"{kenh}:{bot_id}"`, giữ id là mọi hội thoại cũ vẫn thuộc đúng tài
 khoản mà không phải sửa một dòng nào trong SQLite. Tài khoản tạo mới có id `acc_xxx`.
 
-Tài khoản của kênh `kind == "account"` (Zalo cá nhân) KHÔNG ở đây: chúng sống ở trang Kết nối
+Tài khoản của kênh `kind == "account"` (Zalo cá nhân) KHÔNG ở đây: chúng sống ở trang Ứng dụng
 (`mcp_store`) và module kênh tự liệt kê. Kho này chỉ giữ thứ có token.
 
 Nhưng từ 0.64.80 một bot gắn được vào Zalo cá nhân, và bot lưu tài khoản của nó bằng id. Nên
@@ -185,7 +185,7 @@ def _ao_cua(conn_id: str, label: str = "") -> dict:
 
 
 def tai_khoan_ao() -> List[dict]:
-    """Tài khoản Zalo cá nhân đang có ở trang Kết nối, dưới dạng tài khoản kênh để CHỌN cho bot."""
+    """Tài khoản Zalo cá nhân đang có ở trang Ứng dụng, dưới dạng tài khoản kênh để CHỌN cho bot."""
     try:
         import zalo_personal_channel
         return [_ao_cua(str(a["id"]), a.get("label") or "") for a in zalo_personal_channel.tai_khoan()]

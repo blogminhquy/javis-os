@@ -1,7 +1,7 @@
 """Custom API connector: any REST API with an API key (transport "internal", catalog id `http-api`).
 
 Many tools (POS, CRM, shipping, e-invoices...) publish a REST API and a key but no MCP server. The owner fills in a
-base URL and a key on the Connections page; every engine then calls the API through ONE tool, `api_request`, and the
+base URL and a key on the Apps page; every engine then calls the API through ONE tool, `api_request`, and the
 server adds the key on the way out. Several APIs are several connections, each namespaced by the hub.
 
 A second tool, `api_search`, searches the connection's API map (api_map.py): every endpoint read from the API's own
@@ -359,9 +359,9 @@ async def _search(args, spec):
         text = "No API map for this connection yet."
         if docs:
             text += (" Read the documentation at " + docs + " with a web fetch tool, or ask the owner to refresh "
-                     "the map on the Connections page.")
+                     "the map on the Apps page.")
         else:
-            text += " Ask the owner to refresh the map on the Connections page, or to add a link to the API docs."
+            text += " Ask the owner to refresh the map on the Apps page, or to add a link to the API docs."
         return _scrub(text, values)
     kind, payload = found
     if kind == "detail":

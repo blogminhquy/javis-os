@@ -64,7 +64,7 @@ Buka http://localhost:7777. Untuk HTTPS lewat Caddy, tambahkan `-f docker-compos
 ## Setelah berjalan
 
 - **Pilih engine/model**: halaman **Models** (Claude Code, ChatGPT/Codex, Antigravity CLI, OpenRouter, OpenAI, Google Gemini, Anthropic API, Groq, Ollama).
-- **Pasang koneksi** (POS, iklan, kalender, Zalo...) agar laporan memakai angka nyata: halaman **Connections**, lihat [docs/09](../../../docs/en/09-connections-and-business-data.md).
+- **Pasang koneksi** (POS, iklan, kalender, Zalo...) agar laporan memakai angka nyata: halaman **Apps**, lihat [docs/09](../../../docs/en/09-connections-and-business-data.md).
 - **Backup Brain ke GitHub** agar data tidak hilang: halaman **Self-learning**, lihat [docs/18](../../../docs/en/18-github-backup.md).
 - **Pantau pemakaian token**: halaman **Usage**, lihat [docs/23](../../../docs/en/23-usage-and-cost.md).
 

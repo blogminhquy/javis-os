@@ -64,7 +64,7 @@ Abra http://localhost:7777. Para ter HTTPS via Caddy, adicione `-f docker-compos
 ## Depois que estiver rodando
 
 - **Escolha um motor/modelo**: a página **Models** (Modelos) (Claude Code, ChatGPT/Codex, Antigravity CLI, OpenRouter, OpenAI, Google Gemini, Anthropic API, Groq, Ollama).
-- **Configure as conexões** (PDV, anúncios, agenda, Zalo...) para que os relatórios usem números reais: a página **Connections** (Conexões), veja [docs/09](../../../docs/en/09-connections-and-business-data.md).
+- **Configure as conexões** (PDV, anúncios, agenda, Zalo...) para que os relatórios usem números reais: a página **Apps**, veja [docs/09](../../../docs/en/09-connections-and-business-data.md).
 - **Faça backup do Brain no GitHub** para não perder dados: a página **Self-learning** (Autoaprendizado), veja [docs/18](../../../docs/en/18-github-backup.md).
 - **Acompanhe o gasto de tokens**: a página **Usage** (Uso), veja [docs/23](../../../docs/en/23-usage-and-cost.md).
 

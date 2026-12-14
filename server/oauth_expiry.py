@@ -42,7 +42,7 @@ def due(info: dict, now: float = None) -> bool:
 
 
 def card_fields(info: dict, now: float = None) -> dict:
-    """What the Connections card shows: the end date of a sign-in Javis cannot renew, and whether it is close."""
+    """What the Apps-page card shows: the end date of a sign-in Javis cannot renew, and whether it is close."""
     if not info or info.get("renewable") or not info.get("expires_at"):
         return {}
     return {"expires_at": float(info["expires_at"]), "expires_soon": due(info, now)}
@@ -71,17 +71,17 @@ def notice_text(label: str, expires_at: float, now: float = None) -> tuple:
         title = localefmt.chu(f"Đăng nhập {name} đã hết hạn", f"{name} sign-in has expired")
         body = localefmt.chu(
             f"Phiên đăng nhập của {name} đã hết hạn ngày {day}, các công cụ dùng kết nối này sẽ báo lỗi. "
-            "Mở trang Kết nối, bấm Kết nối lại trên thẻ này để đăng nhập lại.",
+            "Mở trang Ứng dụng, bấm Kết nối lại trên thẻ này để đăng nhập lại.",
             f"The {name} sign-in expired on {day}, so the tools that use this connection will fail. "
-            "Open the Connections page and click Reconnect on its card to sign in again.")
+            "Open the Apps page and click Reconnect on its card to sign in again.")
     else:
         n = max(1, int(left + 0.999))
         title = localefmt.chu(f"Đăng nhập {name} sắp hết hạn", f"{name} sign-in expires soon")
         body = localefmt.chu(
             f"Phiên đăng nhập của {name} sẽ hết hạn sau {n} ngày ({day}) và Javis không tự gia hạn được. "
-            "Mở trang Kết nối, bấm Kết nối lại trên thẻ này trước ngày đó để không bị gián đoạn.",
+            "Mở trang Ứng dụng, bấm Kết nối lại trên thẻ này trước ngày đó để không bị gián đoạn.",
             f"The {name} sign-in expires in {n} days ({day}) and Javis cannot renew it on its own. "
-            "Open the Connections page and click Reconnect on its card before then to avoid a gap.")
+            "Open the Apps page and click Reconnect on its card before then to avoid a gap.")
     return title, body
 
 

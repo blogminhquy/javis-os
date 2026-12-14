@@ -160,12 +160,12 @@ def build_channel_block(source: str, meta: dict = None, telegram_running: bool =
         "Tasks page; NEVER shorten it to \"the job is running, the result will come back on its own\".",
         "- ADDING AN MCP / connecting a new source: you MUST use tool `javis_add_mcp` (op=find to look in "
         "the Connection store first, op=add to connect). Only this path puts the new source in Javis's "
-        "store, SHOWS it in the 'Connected' section of the Connections page (Kết nối) for the user to "
+        "store, SHOWS it in the 'Connected' section of the Apps page (Kết nối) for the user to "
         "see, and lets every brain share it. NEVER add one with `claude mcp add` / `codex mcp add` and "
         "never hand-edit an MCP config file: that way only one CLI sees it, and the user looks at the "
-        "Connections page and thinks nothing was added. If `javis_add_mcp` is not in your tool list, it "
+        "Apps page and thinks nothing was added. If `javis_add_mcp` is not in your tool list, it "
         "sits behind `javis_search_tools`: find it, then call it through `javis_run_tool`; do not "
-        "conclude it cannot be done. Once added, SAY CLEARLY that it is on the Connections page, whether "
+        "conclude it cannot be done. Once added, SAY CLEARLY that it is on the Apps page, whether "
         "it is on or off, and at which permission level.",
         "- A Javis tool that Codex refuses (\"requires approval\") is fixed in Javis, not by you: never write a "
         "`mcp_servers.javis` entry into `~/.codex/config.toml`; one without `url` stops Codex from loading.",

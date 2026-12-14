@@ -1,6 +1,6 @@
 """Read-only Google Calendar events for the Tasks page, tab "Mine" (0.427.0). Spec: docs/dev/2026-10-nhiem-vu-spec.md 6.
 
-The events come from a calendar MCP the owner connected on the Connections page: the Google Calendar connector
+The events come from a calendar MCP the owner connected on the Apps page: the Google Calendar connector
 (`google-calendar`), Google Workspace (`google-workspace-official`, or the older `google-workspace`), or a custom
 connection whose name says calendar. Javis never
 writes to the calendar from here; the page shows the events next to the owner's appointments and links to Google to edit.

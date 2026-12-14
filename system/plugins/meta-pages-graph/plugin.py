@@ -33,7 +33,7 @@ MESSENGER = "messenger-card"
 def _connected_ids():
     """Ids of every "facebook-pages" connection that is switched ON and signed in, in the order they were added.
 
-    A connection turned off on the Connections page is never used (2026-11-21: it was, because only the sign-in was
+    A connection turned off on the Apps page is never used (2026-11-21: it was, because only the sign-in was
     checked). Several connections are all used: `_pages` merges their Pages, see `_token`. Lazy imports so the plugin
     loads without the server modules."""
     try:
@@ -74,7 +74,7 @@ def _messenger_pages():
 
 def _check():
     if not _connected_id() and not _messenger_pages():
-        return ("Chưa nối Fanpage nào. Vào trang Kết nối, thẻ 'Facebook Messenger', bấm Kết nối rồi Đăng nhập "
+        return ("Chưa nối Fanpage nào. Vào trang Ứng dụng, thẻ 'Facebook Messenger', bấm Kết nối rồi Đăng nhập "
                 "Facebook và tick Trang (một lần dùng cho cả tin nhắn, bình luận và đăng bài). "
                 "Sau đó gọi lại tool này.")
     return None
@@ -148,7 +148,7 @@ def _fmt(d):
         out = "ERROR: Facebook API: " + str(msg)
         if "pages_manage_posts" in str(msg) or (isinstance(e, dict) and str(e.get("code")) in ("10", "200")):
             # A Page connected on the Messenger card before 0.438.0 has no posting permission yet.
-            out += (" (Gợi ý: Trang nối trước bản 0.438.0 chưa có quyền đăng bài. Vào trang Kết nối, thẻ "
+            out += (" (Gợi ý: Trang nối trước bản 0.438.0 chưa có quyền đăng bài. Vào trang Ứng dụng, thẻ "
                     "Facebook Messenger, bấm Kết nối, Đăng nhập Facebook lại và đồng ý quyền pages_manage_posts.)")
         return out
     return json.dumps(d, ensure_ascii=False, default=str)
@@ -354,7 +354,7 @@ _METRIC_RE = __import__("re").compile(r"^[a-z][a-z0-9_]{1,63}$")
 _DATE_RE = __import__("re").compile(r"^\d{4}-\d{2}-\d{2}$")
 INSIGHTS_HINT = ("Hint: the Page needs the read_insights permission. Tell the owner: add read_insights to the Meta app "
                  "(Use cases, Manage everything on your Page, Customize), then log in with Facebook again on the "
-                 "Facebook Messenger card (Connections page).")
+                 "Facebook Messenger card (Apps page).")
 
 
 def _insight_metrics(args, default):
@@ -942,7 +942,7 @@ IG_MEDIA_FIELDS = "id,caption,media_type,media_product_type,timestamp,permalink,
 IG_MEDIA_METRICS = ("saved", "shares", "reach", "views")
 IG_MAX_MEDIA = 25
 IG_INSIGHTS_HINT = ("Saves, shares and reach need the instagram_manage_insights permission: tell the owner to log in "
-                    "with Facebook again on the Facebook Messenger card (Connections page), the main button.")
+                    "with Facebook again on the Facebook Messenger card (Apps page), the main button.")
 
 
 async def _ig_account(pid, ptok):

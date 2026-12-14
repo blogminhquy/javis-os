@@ -1,4 +1,4 @@
-/* mcp-form-parse.js - phần THUẦN của form "Tự thêm MCP" trên trang Kết nối.
+/* mcp-form-parse.js - phần THUẦN của form "Tự thêm MCP" trên trang Ứng dụng.
 
    Người dùng thường không tự nghĩ ra cấu hình MCP. Họ COPY từ trang của nhà cung cấp, và mỗi
    nhà đưa một kiểu: Composio đưa một URL kèm tên header, Cursor/Claude Desktop đưa khối JSON

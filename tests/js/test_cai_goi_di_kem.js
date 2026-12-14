@@ -113,7 +113,7 @@ check("packs.js phơi ra caiGoiKho", typeof nap(KHO()).P.caiGoiKho === "function
   const cai = a.goi.find(g => g.url === "/packs/install");
   check("bấm Cài: gửi đúng vân tay của bản soi và bật luôn", cai && cai.body.consent_sha256 === "b".repeat(64)
     && cai.body.staging_id === "b".repeat(64) && cai.body.enable === true, JSON.stringify(cai && cai.body));
-  check("cài xong gọi lại người mời (vẽ lại trang Kết nối), không vẽ trang kho", xong && xong.ok === true);
+  check("cài xong gọi lại người mời (vẽ lại trang Ứng dụng), không vẽ trang kho", xong && xong.ok === true);
 
   // ---- 3b. Đường kho thường không đổi: gói có mã vẫn tắt sẵn ----
   const b = nap(KHO());

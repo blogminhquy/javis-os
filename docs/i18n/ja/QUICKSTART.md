@@ -64,7 +64,7 @@ http://localhost:7777 を開きます。Caddy 経由で HTTPS を使う場合は
 ## 起動したら
 
 - **エンジン／モデルを選ぶ**：**Models** ページ（Claude Code、ChatGPT/Codex、Antigravity CLI、OpenRouter、OpenAI、Google Gemini、Anthropic API、Groq、Ollama）。
-- **接続をつなぐ**（POS、広告、カレンダー、Zalo など）と、実際の数値にもとづいたレポートが出せます：**Connections** ページ。[docs/09](../../../docs/en/09-connections-and-business-data.md) を参照。
+- **接続をつなぐ**（POS、広告、カレンダー、Zalo など）と、実際の数値にもとづいたレポートが出せます：**Apps** ページ。[docs/09](../../../docs/en/09-connections-and-business-data.md) を参照。
 - **Brain を GitHub にバックアップ** して、データを失わないようにします：**Self-learning** ページ。[docs/18](../../../docs/en/18-github-backup.md) を参照。
 - **トークンの消費を確認する**：**Usage** ページ。[docs/23](../../../docs/en/23-usage-and-cost.md) を参照。
 

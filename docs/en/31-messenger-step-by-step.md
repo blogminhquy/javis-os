@@ -4,7 +4,7 @@
 
 This guide walks through every click, for people doing it the first time. The first setup takes about 20 minutes, mostly setting up the app on Meta's site. Each extra Page later is a few clicks.
 
-> **Connect once, use it for three jobs:** the bot answers messages, replies to comments, and Javis posts to the Page (when you ask or automatically on a schedule). Everything in Javis happens in one place: the **Facebook Messenger** card on the **Connections** page. Once connected, the Page is already in the channel list on the Chatbot page; there is nothing to add anywhere else.
+> **Connect once, use it for three jobs:** the bot answers messages, replies to comments, and Javis posts to the Page (when you ask or automatically on a schedule). Everything in Javis happens in one place: the **Facebook Messenger** card on the **Apps** page. Once connected, the Page is already in the channel list on the Chatbot page; there is nothing to add anywhere else.
 
 Before you start you need:
 
@@ -87,7 +87,7 @@ Done right: every permission shows **Ready for testing**. A missing one shows up
 
 **2.1. Take the two addresses from Javis**
 
-- Open Javis through its HTTPS domain, go to **Connections**, card **Facebook Messenger**, click **Connect**.
+- Open Javis through its HTTPS domain, go to **Apps**, card **Facebook Messenger**, click **Connect**.
 - The form shows two rows, each with a **Copy** button:
   - **Redirect address**, shaped like `https://<your-javis-domain>/messenger/oauth/callback`
   - **Privacy policy link**, shaped like `https://<your-javis-domain>/messenger/privacy`

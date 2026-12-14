@@ -1,4 +1,4 @@
-"""Sức khoẻ kết nối - vòng check nền cho trang Kết nối.
+"""Sức khoẻ kết nối - vòng check nền cho trang Ứng dụng.
 
 Mỗi HEALTH_INTERVAL giây, ping từng connection đang bật bằng tools/list qua session
 pool (rẻ, không gọi tool thật, không tốn quota dịch vụ). Kết quả giữ IN-MEMORY:
@@ -230,7 +230,7 @@ async def check_one(conn, pool=None) -> dict:
             rec.update(await oauth_expiry.review(conn["id"], conn.get("label") or "", oauth_mcp))
             # Đăng nhập rồi nhưng token THIẾU PHẠM VI QUYỀN: tools/list của Google không cần
             # token nên ping bên dưới vẫn xanh, chỉ tool thật mới chết. Không soi ở đây thì
-            # trang Kết nối nói dối là mọi thứ ổn (vụ Lịch thiếu calendar.events.freebusy).
+            # trang Ứng dụng nói dối là mọi thứ ổn (vụ Lịch thiếu calendar.events.freebusy).
             if missing:
                 rec.update(kind="auth",
                            message="Thiếu quyền: " + ", ".join(oauth_mcp.short_scopes(missing))
@@ -278,7 +278,7 @@ async def check_one(conn, pool=None) -> dict:
             rec = dict(prev, checked_at=rec["checked_at"])
     except Exception as e:
         # Quá hạn TRONG LÚC phiên đang chạy dở một tool call thật (lên đơn POS, gửi tin): ping
-        # chỉ đang xếp hàng chờ khoá chứ nguồn không hề hỏng. Báo đỏ ở đây là trang Kết nối nói
+        # chỉ đang xếp hàng chờ khoá chứ nguồn không hề hỏng. Báo đỏ ở đây là trang Ứng dụng nói
         # dối đúng lúc nguồn đang LÀM VIỆC, rồi người dùng đi sửa một thứ không hỏng.
         timed_out = isinstance(e, (asyncio.TimeoutError, TimeoutError))
         ban = timed_out and pool.dang_goi_tool(spec)
@@ -775,7 +775,7 @@ def start() -> None:
 
 
 # ─────────────── Smoke test after a restart or an update ───────────────
-# The periodic sweep only paints the Connections page, and nobody opens that page right after an
+# The periodic sweep only paints the Apps page, and nobody opens that page right after an
 # update. A connector that died at boot then stays broken without a word: 2026-10-13 to 10-16, a
 # Google Search Console connector failed on every start for three and a half days.
 
@@ -878,9 +878,9 @@ async def startup_smoke(version: str = "", pool=None, retry_after: float | None 
             try:
                 coro = notify(localefmt.chu(
                     f"⚠ Sau khi Javis khởi động lại{ban}, {len(failed)} kết nối chưa chạy: {vi}. "
-                    "Mở trang Kết nối và bấm Kiểm tra.",
+                    "Mở trang Ứng dụng và bấm Kiểm tra.",
                     f"⚠ After Javis restarted{ver}, {len(failed)} connection(s) are not working: "
-                    f"{en}. Open the Connections page and click Check."))
+                    f"{en}. Open the Apps page and click Check."))
                 if asyncio.iscoroutine(coro):
                     await coro
                 sent = True

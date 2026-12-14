@@ -64,7 +64,7 @@ http://localhost:7777 खोलिए। Caddy के ज़रिए HTTPS क�
 ## चालू होने के बाद
 
 - **एक engine/model चुनिए**: **Models** page (Claude Code, ChatGPT/Codex, Antigravity CLI, OpenRouter, OpenAI, Google Gemini, Anthropic API, Groq, Ollama)।
-- **Connections जोड़िए** (POS, ads, calendar, Zalo...) ताकि reports असली आंकड़ों पर चलें: **Connections** page, देखें [docs/09](../../../docs/en/09-connections-and-business-data.md)।
+- **Connections जोड़िए** (POS, ads, calendar, Zalo...) ताकि reports असली आंकड़ों पर चलें: **Apps** page, देखें [docs/09](../../../docs/en/09-connections-and-business-data.md)।
 - **Brain का GitHub पर backup लीजिए** ताकि डेटा न खोए: **Self-learning** page, देखें [docs/18](../../../docs/en/18-github-backup.md)।
 - **Token खर्च पर नज़र रखिए**: **Usage** page, देखें [docs/23](../../../docs/en/23-usage-and-cost.md)।
 

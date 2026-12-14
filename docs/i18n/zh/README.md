@@ -350,7 +350,7 @@ Dashboard:                             http://localhost:7777
 1. **管理员账号**：公开运行时必须设置，用来阻止陌生人进入。
 2. **选择一个大脑**：用订阅账号登录一次，或粘贴一个 API key。Claude Code 卡片上有一个 **"Runs on"** 开关，可在你已登录的订阅和 Anthropic API key 之间切换。
 3. **选择一个模型**：以后切换提供商不会损失任何功能（shell 命令除外，只有 CLI 引擎才有）。
-4. **接入连接**（可选）：打开 **Connections（连接）**，选择一个服务，粘贴 key 或扫描二维码。之后 Javis 就会基于其中的真实数据进行汇报。
+4. **接入连接**（可选）：打开 **Apps**，选择一个服务，粘贴 key 或扫描二维码。之后 Javis 就会基于其中的真实数据进行汇报。
 
 ---
 
@@ -364,7 +364,7 @@ Dashboard:                             http://localhost:7777
 | **Code** | Terminal, Coding | [代码终端](../../../docs/en/27-code-terminal.md) |
 | **Capabilities** | Partners（Agent 和 Workflow）, Chatbot, Skills, Plugins | [Agent 与 Workflow](../../../docs/en/07-agents-and-workflows.md) · [聊天机器人](../../../docs/en/25-chatbots.md) · [客户对话](../../../docs/en/28-customer-conversations.md) · [Skill](../../../docs/en/06-skills.md) · [Plugin](../../../docs/en/20-plugins.md) |
 | **Work** | Tasks, Scheduled | [任务（Kanban）](../../../docs/en/21-kanban-work.md) · [周期任务与提醒](../../../docs/en/08-recurring-jobs.md) |
-| **Connections** | Connections, Javis Store, Channels, Models | [连接与业务数据](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [模型与引擎](../../../docs/en/10-models-and-engines.md) |
+| **Connections** | Apps, Javis Store, Channels, Models | [连接与业务数据](../../../docs/en/09-connections-and-business-data.md) · [Telegram](../../../docs/en/11-telegram.md) · [Zalo](../../../docs/en/12-zalo-agent-mcp.md) · [模型与引擎](../../../docs/en/10-models-and-engines.md) |
 | **System** | Settings, Share links, Account | [入门](../../../docs/en/01-getting-started.md) · [安全与账号](../../../docs/en/14-security-and-accounts.md) · [用量与费用](../../../docs/en/23-usage-and-cost.md) · [Javis CLI](../../../docs/en/24-cli.md) |
 
 更多：[Second Brain：记忆、Wiki 和 INGEST](../../../docs/en/13-second-brain.md) · [GitHub 备份](../../../docs/en/18-github-backup.md) · [笔记中的任务与 Dataview](../../../docs/en/19-tasks-and-dataview.md) · [品牌定制与自定义域名](../../../docs/en/15-branding-and-domains.md) · [故障排查](../../../docs/en/17-troubleshooting.md)

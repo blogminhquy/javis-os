@@ -8,7 +8,7 @@ Full design: [docs/dev/2026-10-github-trong-chat-spec.md](../dev/2026-10-github-
 
 ## 1. Connect GitHub (once)
 
-Open **Connections**. The **GitHub** card is always first: it is built into Javis, nothing to install.
+Open **Apps**. The **GitHub** card is always first: it is built into Javis, nothing to install.
 
 **git comes first.** Javis downloads repos with git, so pressing **Connect** checks for git on this machine. When it is missing, Javis installs it and then opens the sign-in step, usually within 1 to 3 minutes:
 
@@ -52,7 +52,7 @@ Javis does this on its own:
    - **Who cannot review:** the ChatGPT, Grok Build and Antigravity plans run through a CLI that keeps file tools, so they never read a repo's diff. Chatting on one of them, Javis uses the next card of the Models page (Claude, or a provider on an API key). A reviewer that fails is named in the chat with the reason, then skipped for that commit.
 6. **Merge**: green CI makes Javis **merge on its own**, with a method the repo allows. It does not merge alone when the repo's switch is off, a flagged change needs a person, the repo has no CI, or the repo still requires a review.
 
-Each repo's local check commands are editable on the GitHub card of the Connections page (**Checks**). The **Auto-merge on green CI** switch is there too, on by default. **Cross review** sits in the repo's "..." menu, off by default.
+Each repo's local check commands are editable on the GitHub card of the Apps page (**Checks**). The **Auto-merge on green CI** switch is there too, on by default. **Cross review** sits in the repo's "..." menu, off by default.
 
 ## 4. Four icons next to the conversation
 
@@ -77,5 +77,5 @@ Gave several jobs at once ("when this is done, do that")? Javis queues the next 
 ## 7. Removing a repo
 
 - **Detach from a conversation** (untick it under plus → GitHub repo): the downloaded copy stays.
-- **Remove from brain** (GitHub card on the Connections page): deletes the local copy only; the repo on GitHub stays as it is. Javis refuses while there are unsaved edits, unpushed commits or a running job.
+- **Remove from brain** (GitHub card on the Apps page): deletes the local copy only; the repo on GitHub stays as it is. Javis refuses while there are unsaved edits, unpushed commits or a running job.
 - Deleting a conversation removes its clean working folders and keeps any folder with work left in it.

@@ -266,7 +266,7 @@ async def _run(spec, svc, tool: str, arguments: dict, extra: dict | None = None,
     auth = await _auth(spec)
     if not auth:
         return ("ERROR: Google Workspace is not signed in. Ask the owner to press Connect (or Reconnect) on this "
-                "connection in Javis's Connections page.")
+                "connection in Javis's Apps page.")
     async with _client() as client:
         status, obj = await _post(client, url, "tools/call", params, tool, auth)
         if status == 401:

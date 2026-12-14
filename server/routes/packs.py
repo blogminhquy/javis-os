@@ -456,7 +456,7 @@ def _make_router() -> APIRouter:
 
     @router.get("/packs/{pid}/asset/{duong:path}")
     async def packs_asset(pid: str, duong: str):
-        """Ảnh của gói. KHÔNG đòi phiên: nó đi vào thẻ <img> của trang Kết nối như mọi logo
+        """Ảnh của gói. KHÔNG đòi phiên: nó đi vào thẻ <img> của trang Ứng dụng như mọi logo
         khác, và nội dung là thứ chính người dùng vừa cài. Bù lại thì chặt về KIỂU tệp."""
         f = packs.asset_path(pid, duong)
         if f is None or f.suffix.lower() not in ANH:

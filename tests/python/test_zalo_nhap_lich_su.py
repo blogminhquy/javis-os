@@ -197,7 +197,7 @@ check("MCP không có zalo_search_history: trả lỗi rõ ràng", not r4.get("o
 HONG["v"] = False
 
 r5 = asyncio.run(zc.nhap_lich_su("khong-co"))
-check("tài khoản không còn ở trang Kết nối: báo lỗi", not r5.get("ok") and r5.get("loi"), r5)
+check("tài khoản không còn ở trang Ứng dụng: báo lỗi", not r5.get("ok") and r5.get("loi"), r5)
 
 # ---- 5. Không chạy chồng
 zc._DANG_NHAP.add("zalo-1")

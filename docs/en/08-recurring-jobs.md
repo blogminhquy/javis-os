@@ -277,7 +277,7 @@ Two hard safety rails on this path, which no parameter can change:
 
 Reminders run on the clock. A webhook runs on an **event**: a customer just filled the form on a landing page, just paid, or another app just has new data, and Javis starts at once instead of waiting for the next scheduled run.
 
-**Create a webhook:** from 0.204.0 webhooks have their own page: open the **Connections** group in the sidebar, choose **Integrations**, click **+ Add webhook**. Name it, pick a brain, then choose what runs:
+**Create a webhook:** from 0.204.0 webhooks have their own page: open the **Connections** group in the sidebar, choose **Webhook & API**, click **+ Add webhook**. Name it, pick a brain, then choose what runs:
 
 - **A workflow**: pick an existing workflow in the brain. The event data becomes the workflow's input.
 - **A written job**: write what to do, for example "Call the customer back within 5 minutes and log them in the CRM".

@@ -3,7 +3,7 @@
 Until now only the owner could do it, with "Message privately" in the inbox (Meta's Private Replies, see
 `routes/conversations.py`). Repo owner decision 2026-11-30: a Page's bot may do it too when that Page turns it on, so
 a commenter who asks for details gets them in their inbox, and a bot that says "check your messages" has really sent
-one. Off by default: a Page opts in from its card on the Connections page.
+one. Off by default: a Page opts in from its card on the Apps page.
 
 How it works:
   - the comment note (`messenger_bot.comment_note`) tells the model it may write one line `[PRIVATE_REPLY: <message>]`;

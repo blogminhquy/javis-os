@@ -11,7 +11,7 @@ secondary brain got personal notes from claude.ai written there. The owner appro
   its path. It is resolved ONLY against the registered brains (the folders of BRAINS_DIR), never as an arbitrary path,
   with names matched case- and accent-insensitively. An unknown name is refused with the list of valid names.
 - `javis_brains` lists the brains, which one is the default, and which one was used last.
-- Without `brain`, the Gate uses the default brain the owner picked on the Connections page (settings key
+- Without `brain`, the Gate uses the default brain the owner picked on the Apps page (settings key
   `gate_default_brain`, the brain's FOLDER name, which never changes on a rename). Empty means "Brain used last",
   exactly the behaviour before this module, so nothing changes for an owner who never picks one.
 - The result of every brain-bound tool names the brain it used.
@@ -215,7 +215,7 @@ def result_line(vault_root, how: str) -> str:
 def no_brain_hint() -> str:
     return ("(Javis Gate could not tell which brain to use: this Javis has more than one brain and none was named. "
             "Call javis_brains, ask the owner which brain they mean, then pass it as brain. The owner can also pick a "
-            "default brain for Javis Gate on the Connections page.)")
+            "default brain for Javis Gate on the Apps page.)")
 
 
 def listing(last_used_path: str = "") -> dict:
@@ -248,7 +248,7 @@ def listing(last_used_path: str = "") -> dict:
 
 
 def card_state() -> dict:
-    """The Javis Gate card on the Connections page: whether the Gate package is installed, its page, the brains and
+    """The Javis Gate card on the Apps page: whether the Gate package is installed, its page, the brains and
     the default the owner picked ("" = Brain used last)."""
     installed, page = gate_installed()
     brains = registered()
@@ -263,7 +263,7 @@ GATE_PLUGIN = "javis-gate"
 
 
 def gate_installed() -> Tuple[bool, str]:
-    """(installed and on, its page) for the Javis Gate package. Never raises: a hint on the Connections page."""
+    """(installed and on, its page) for the Javis Gate package. Never raises: a hint on the Apps page."""
     try:
         import packs
         dirs = packs.plugin_dirs()

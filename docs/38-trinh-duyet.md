@@ -78,7 +78,7 @@ Thư mục này không bị bộ dọn ảnh tự động của Javis đụng t�
 ## An toàn
 
 - Trang Trình duyệt đòi **đăng nhập dashboard thật**, giống trang Cookies và Terminal. Token API, kể cả token toàn quyền, không mở được, không xem được hình và không lưu được đăng nhập.
-- **AI không điều khiển trình duyệt này.** Đây là trình duyệt của riêng bạn. AI vẫn dùng trình duyệt Playwright riêng của nó (trang Kết nối) và chỉ lấy phiên đăng nhập qua trang Cookies.
+- **AI không điều khiển trình duyệt này.** Đây là trình duyệt của riêng bạn. AI vẫn dùng trình duyệt Playwright riêng của nó (trang Ứng dụng) và chỉ lấy phiên đăng nhập qua trang Cookies.
 - Trang web mở trong đó không gọi được vào chính Javis (cổng của Javis trên máy) hay dịch vụ thông tin của máy chủ đám mây (`169.254.169.254` và tương tự). Các cổng khác trong mạng nội bộ vẫn mở bình thường.
 - Không có tiện ích, không lưu mật khẩu, không đồng bộ tài khoản Google.
 

@@ -413,7 +413,7 @@ check("purge removes the map", report.get("ok") and "api_map" in report["removed
       report)
 
 # ============================================================
-# C. The Connections page: map status, refresh, import on add
+# C. The Apps page: map status, refresh, import on add
 # ============================================================
 import cred_exchange  # noqa: E402
 import main  # noqa: E402

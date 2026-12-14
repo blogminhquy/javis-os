@@ -13,8 +13,8 @@
    7. Duplicate warning: an option on a network a core channel answers is never picked by itself, is marked in the list,
       and picking it shows a warning whose box must be ticked before a token is given; the saved pick of an edit is
       not asked again.
-   8. `open_connections`: a select listing Connections-page accounts gets an Open Connections button, which closes the
-      form and opens the Connections page; a select without it gets none.
+   8. `open_connections`: a select listing Apps-page accounts gets an Open Apps button, which closes the
+      form and opens the Apps page; a select without it gets none.
    9. A list loaded by its button after typing the fields it needs (Pancake: Page ID + token, then Check page) picks its
       only item, instead of still reading "Press Check page". A list that loads by itself still never picks once the
       owner typed: a key pasted while the connection list was on its way is kept, not wiped by the auto-picked one.
@@ -229,7 +229,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   check("7. edit restores the saved covered account", h7.querySelector("#htF_account_id").value === "ig1");
   check("7. edit of the saved pick shows no warning", h7.querySelector('[data-dup="account_id"]').hidden === true && k7.ackedNetwork() === "");
 
-  // ---- Open Connections ----
+  // ---- Open Apps ----
   const CONN_FORM = { fields: [
     { key: "connection", type: "select", label: "Number", send: true, required: true,
       options: { url: "/ext/p/connections", list: "connections", value: "id", label: "{label}", from: [], fill: {},
@@ -244,7 +244,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   check("8. no button on a select without the flag", !h.querySelector('[data-conn="connection_id"]')
         && !h.querySelector('[data-conn="account"]'));
   b8.onclick();
-  check("8. it closes the form and opens the Connections page", modal.parentNode.removed[0] === modal
+  check("8. it closes the form and opens the Apps page", modal.parentNode.removed[0] === modal
         && went.join() === "mcp", went.join());
 
   // ---- Check page after typing ----

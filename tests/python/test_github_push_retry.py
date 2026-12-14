@@ -100,7 +100,7 @@ r = row()
 check("a refused push leaves the row stuck with a pending retry", r["exec"] == "stuck" and w.ship_failed(r).get("kind") == "auth")
 check("the chat gets plain words, not git's prompt error",
       posted and posted[-1][2] is False and "could not read Username" not in posted[-1][1]
-      and ("Kết nối" in posted[-1][1] or "Connections" in posted[-1][1]))
+      and ("Ứng dụng" in posted[-1][1] or "Apps" in posted[-1][1]))   # 2026-12-14: the page is named Apps
 check("nothing reached GitHub", not fake.pulls.get("acme/app") and r["branch"])
 branch = r["branch"]
 title = r["title"]

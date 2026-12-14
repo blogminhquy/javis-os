@@ -211,7 +211,7 @@ Luật dọn này **chưa có ô nào trong Cài đặt**. Muốn đổi, mở `
 | `max_mb` | Trần dung lượng vùng media của mỗi brain, tính bằng MB. Đặt `0` hoặc số âm = tắt luật dung lượng | `300` |
 | `staging_days` | Hạn riêng cho thư mục stage tạm trong thư mục state | `3` |
 
-Sửa xong phải khởi động lại Javis. Ảnh đã bị dọn mà vẫn còn được nhắc trong hội thoại cũ sẽ hiện thành một ô xám báo ảnh đã hết hạn, không phải icon vỡ. Muốn giữ ảnh lâu dài thì đấu một kho ngoài (ví dụ Drive) qua trang **Kết nối**, đừng để Javis ôm.
+Sửa xong phải khởi động lại Javis. Ảnh đã bị dọn mà vẫn còn được nhắc trong hội thoại cũ sẽ hiện thành một ô xám báo ảnh đã hết hạn, không phải icon vỡ. Muốn giữ ảnh lâu dài thì đấu một kho ngoài (ví dụ Drive) qua trang **Ứng dụng**, đừng để Javis ôm.
 
 ## Điểm cần nhớ về ANTHROPIC_API_KEY
 

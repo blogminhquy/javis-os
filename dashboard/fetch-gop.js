@@ -53,7 +53,7 @@
 
   // ── Stale-while-revalidate for the console pages (2026-11-08) ──
   // Owner, 2026-11-08: pages "load" for seconds. Measured over a 250 ms tunnel: 0.3-1.4 s per page, spent waiting for
-  // the server, every visit. The reads below feed the console pages (Skills, Connections, Channels, Settings, Models,
+  // the server, every visit. The reads below feed the console pages (Skills, Apps, Channels, Settings, Models,
   // Self-learning, Usage, Webhooks...). While a page is first drawn (EARLY_MS after its visit began) each of them is
   // answered at once from the copy the last visit left (up to SWR_MAX_AGE_MS old) while the server is asked again;
   // console.js draws the page again when the answer differs. Later reads on the same visit (polling, a refresh button)

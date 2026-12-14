@@ -64,7 +64,7 @@ docker compose -f docker-compose.yml up -d
 ## 运行起来之后
 
 - **选择引擎/模型**：在 **Models（模型）** 页面（Claude Code、ChatGPT/Codex、Antigravity CLI、OpenRouter、OpenAI、Google Gemini、Anthropic API、Groq、Ollama）。
-- **接入连接**（POS、广告、日历、Zalo...），让报告基于真实数字：在 **Connections（连接）** 页面，参见 [docs/09](../../../docs/en/09-connections-and-business-data.md)。
+- **接入连接**（POS、广告、日历、Zalo...），让报告基于真实数字：在 **Apps** 页面，参见 [docs/09](../../../docs/en/09-connections-and-business-data.md)。
 - **把 Brain 备份到 GitHub**，避免丢失数据：在 **Self-learning（自我学习）** 页面，参见 [docs/18](../../../docs/en/18-github-backup.md)。
 - **关注 token 消耗**：在 **Usage（用量）** 页面，参见 [docs/23](../../../docs/en/23-usage-and-cost.md)。
 

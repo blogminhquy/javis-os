@@ -6,7 +6,7 @@
  * POST /connect/oauth/paste finishes the sign-in. console.js `openOauthPaste` loads this file (lazy group
  * "oauthpaste") only then, so the start-up code does not carry a dialog almost nobody opens.
  *
- *   window.JavisOauthPaste.open(done)   done(): called once the connection is saved, to redraw the Connections page.
+ *   window.JavisOauthPaste.open(done)   done(): called once the connection is saved, to redraw the Apps page.
  */
 (function () {
   function esc(s) {

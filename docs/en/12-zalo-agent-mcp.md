@@ -38,7 +38,7 @@ follows its official npm releases. Since 0.83.0 Javis runs this build instead of
 
 ## Connecting by QR
 
-1. Open **Connections** → find **Zalo Agent MCP** → click **Connect**.
+1. Open **Apps** → find **Zalo Agent MCP** → click **Connect**.
 2. Read the risk warning, type a memorable name if you want, then click **Show QR code**.
 3. In the Zalo app on your phone, open the QR scanner and scan the code on the dashboard.
 4. When the account card appears under **Connected**, the connection is ready.
@@ -137,7 +137,7 @@ use Zalo do not carry them:
 - **Right after you scan the Zalo QR, Javis offers the pack** through the store's own consent
   screen: it lists every code file, with the "run now" switch on because you just connected
   Zalo yourself. Press Install and every tool is there.
-- **On a machine that connected Zalo earlier**, the Connections page shows a reminder with an
+- **On a machine that connected Zalo earlier**, the Apps page shows a reminder with an
   **Install companion pack** button. Javis never installs a code pack without asking.
 - The Zalo connection, the Inbox and the Zalo chatbot stay in the app and keep working without
   the pack. Without it you only miss the extra tools.
@@ -275,7 +275,7 @@ A new connection defaults to **Full power** so that `zalo_send_message` can be u
 - **Draft writes**: adds `zalo_mark_read`, still blocks sending.
 - **Full power**: allows sending (`zalo_send_message`, `zalo_send_image`) and the tools that tag people or create notes, reminders and polls.
 
-You change the level in the menu of the account chip on the **Connections** page. Background
+You change the level in the menu of the account chip on the **Apps** page. Background
 work running at a restricted level is still blocked from sending by the MCP Hub, even when the
 account is set to Full power.
 

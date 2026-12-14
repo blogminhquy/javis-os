@@ -53,7 +53,7 @@ check("the page hides the shared header, its title sits in the left column",
   /cv\.classList\.toggle\("cview-pl", id === "plugins"\)/.test(JS) && /\.cview\.cview-pl \.cview-head \{ display: none; \}/.test(CSS)
   && /pl-title">\$\{esc\(tt\("page\.plugins\.label"\)\)\}/.test(page));
 check("the view survives leaving and coming back", /let _plView = "all";/.test(JS));
-check("the Connections page lands on Software on this machine", /_plView = "machine";[^\n]*\n\s*try \{ Alpine\.store\("nav"\)\.go\("plugins"\)/.test(JS));
+check("the Apps page lands on Software on this machine", /_plView = "machine";[^\n]*\n\s*try \{ Alpine\.store\("nav"\)\.go\("plugins"\)/.test(JS));
 
 // ---- 4. One flat list with source tags (no groups) ----
 check("rows are sorted by name in one list", /localeCompare\(b\.name \|\| "", LOC\(\)\)/.test(page) && /host\.innerHTML = `<div class="pl-list">\$\{shown\.map\(rowHtml\)/.test(page));

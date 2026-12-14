@@ -47,7 +47,7 @@ check("form disables connect without HTTPS and masks its secret fields", () => {
   assert.ok(/data-f="app_secret" type="text" data-secret /.test(on) && /data-f="token" type="text" data-secret /.test(on));
 });
 
-// 0.332.0 (owner: "lạc quẻ"): Messenger follows the Connections page's own frame.
+// 0.332.0 (owner: "lạc quẻ"): Messenger follows the Apps page's own frame.
 const fs = require("fs");
 const con = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "console.js"), "utf8");
 check("a card in the Available grid, filed under messaging, opening the form", () => {
@@ -135,14 +135,14 @@ check("card shows the webhook address and verify token to copy", () => {
   const h = M.formHtml({ https: true, webhook_url: "https://j.example/messenger/webhook", verify_token: "vt-123" });
   assert.ok(h.includes('data-copy="https://j.example/messenger/webhook"') && h.includes('data-copy="vt-123"'));
 });
-check("the add-channel form points a channel with a Connections card to it", () => {
+check("the add-channel form points a channel with a Apps-page card to it", () => {
   const conv = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "conversations.js"), "utf8");
   assert.ok(conv.includes("hint.hidden = !k.the_ket_noi") && conv.includes('window.t("ht.the_ket_noi"'));
   assert.ok(conv.includes("window.JavisMessenger.openForm(null)"));
 });
 
 // 0.438.3 (owner, 01/11/2026): picking such a channel shows only the way to its card, no token field, webhook or Save.
-check("a channel with a Connections card hides the token part and Save", () => {
+check("a channel with a Apps-page card hides the token part and Save", () => {
   const conv = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "conversations.js"), "utf8");
   assert.ok(conv.includes("'<div id=\"htTokenPart\">' +"));
   assert.ok(conv.includes('box.querySelector("#htTokenPart").hidden = !!k.the_ket_noi;'));

@@ -4080,7 +4080,7 @@ body.ni-dragging, body.ni-dragging * { cursor: ew-resize !important; user-select
   border-radius: 50%; background: var(--bg2); box-shadow: 0 0 0 2px var(--bg2); }
 .cb-kenh-chip { display: inline-flex; align-items: center; gap: 4px; }
 /* Chip kênh trên thẻ bot (0.65.9): viên thuốc có viền. Chip Telegram/Zalo Bot bấm được (sửa hoặc xoá kênh đó), chip "Thêm kênh"
-   viền đứt và mở form Sửa ở bước chọn kênh. Chip Zalo cá nhân chỉ để đọc (nó là một kết nối ở trang Kết nối). */
+   viền đứt và mở form Sửa ở bước chọn kênh. Chip Zalo cá nhân chỉ để đọc (nó là một kết nối ở trang Ứng dụng). */
 .cb-meta .cb-kenh-chip { border: 1px solid var(--hairline); border-radius: 999px; padding: 2px 8px; background: var(--bg3); }
 .cb-meta button.cb-kenh-chip { font: inherit; color: var(--text2); cursor: pointer; }
 .cb-meta button.cb-kenh-chip:hover { border-color: var(--info-line); color: var(--text); }
@@ -5665,7 +5665,7 @@ select option, select optgroup { background-color: var(--bg2); color: var(--text
 /* 0.206.0: a message sent while Javis works shows where it is (read by the running turn, or waiting to run next). */
 .msg-user .steer-note { font-size: 12px; color: var(--text3); text-align: right; margin: 3px 4px 0; }
 
-/* Facebook Messenger card on the Connections page (0.311.0) */
+/* Facebook Messenger card on the Apps page (0.311.0) */
 .msc .msc-list { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 12px; max-width: 760px; }
 .msc .msc-new { max-width: 760px; margin-bottom: 12px; }
 .msc-form-head { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 8px; }
@@ -5764,7 +5764,7 @@ select option, select optgroup { background-color: var(--bg2); color: var(--text
 .step-row:not(.open) .step-header .agent-picker { display: none; }
 .st-verify .agent-picker { flex: 1; min-width: 160px; }
 
-/* GitHub inside chat (0.362.0, github-connect.js): the built-in card on Connections and the repo chip. */
+/* GitHub inside chat (0.362.0, github-connect.js): the built-in card on the Apps page and the repo chip. */
 .gh-card .gh-local { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 /* Same 32px as the logos of the other connection cards (.ico-img), not the 18px menu icon (0.438.1). */
 .gh-card .conn-ico.gh-logo { display: inline-flex; align-items: center; justify-content: center; }

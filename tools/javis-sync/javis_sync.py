@@ -16,7 +16,7 @@ Setup, once per machine (Python 3.8+, standard library only):
 
     python3 javis_sync.py install --url https://your-javis.example.com --token jvs_...
 
-The token comes from Javis: Integrations page, tab API tokens (scope "chat" is enough). `install` copies this file
+The token comes from Javis: Webhook & API page, tab API tokens (scope "chat" is enough). `install` copies this file
 to ~/.javis-sync/, saves the URL and token there (file mode 600), adds the Stop hook to ~/.claude/settings.json and
 the notify line to ~/.codex/config.toml (an existing Codex notify program keeps running: it is chained). Other
 commands: `status`, `uninstall`. Skip one shell: JAVIS_SYNC_OFF=1. Skip folders: "exclude" in the config file.
