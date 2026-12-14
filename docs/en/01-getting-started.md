@@ -32,17 +32,17 @@ Once setup is done, the related items sit on the navigation rail on the left. Th
 
 ## Step by step
 
-### Step 1. Account
+### Step 1. Personalize
+
+Choose the interface language, time zone, your name and the assistant's name. Picking a language turns the whole wizard to it at once. Javis adds your preferred names to your profile on completion. Select **Skip** to keep existing preferences.
+
+### Step 2. Account
 
 On the computer running Javis, open `http://localhost:7777` for automatic verification. Remote admin setup requires a one-time code from the server. If you set `JAVIS_ADMIN_PASSWORD`, sign in with the existing account.
 
-If asked for an activation code, select **Where do I get a code?**. Run `python server/admin_setup.py` in the Javis directory on the server. For Docker Compose, run `docker compose exec javis python server/admin_setup.py`. Enter the nine digits within 15 minutes. A new code replaces the previous one. After five failed attempts, get a new code.
+If asked for an activation code, select **Where do I get a code?**. The easiest way: open the Javis logs and find the line `JAVIS ACTIVATION CODE`. Each time it starts, Javis prints a code that works for 24 hours. On Hostinger: hPanel, VPS, **Docker Manager**, open Javis and select **Logs**. In a terminal: `docker compose logs javis | grep "ACTIVATION CODE"`. For a new code right away, run `docker compose exec javis python server/admin_setup.py` (without Docker: `python server/admin_setup.py`); it works for 15 minutes. A new code replaces the previous one. If the code expired or was entered wrong five times, restart Javis for a new one.
 
 Choose a username and enter your password twice (at least eight characters). You can also select **Generate password**. Save it in a password manager before pressing **Continue**.
-
-### Step 2. Personalize
-
-Choose names, interface language and time zone. Javis adds your preferred names to your profile on completion. Select **Skip** to keep existing preferences.
 
 ### Step 3. Connect AI
 

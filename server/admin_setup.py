@@ -16,7 +16,12 @@ import localefmt
 from private_files import private_opener
 
 LIFETIME = 15 * 60
+# The code a new server prints to its own log at start (announce): long enough for someone who installs now and opens
+# the page later today. Only a restart prints another one, so no visitor of the page can make the server issue codes.
+START_LIFETIME = 24 * 60 * 60
 ATTEMPTS = 5
+# A fixed English label, whatever the language, so the help in the dashboard can name the line to look for in the log.
+LOG_LABEL = "JAVIS ACTIVATION CODE"
 
 
 @contextmanager
@@ -47,7 +52,7 @@ def _digest(code, salt):
     return hashlib.pbkdf2_hmac("sha256", code.encode("ascii"), salt, 300_000)
 
 
-def issue():
+def issue(lifetime=LIFETIME):
     with claim() as (db, cfg):
         if config.auth_enabled(cfg) or config.setup_locked(cfg) or os.getenv("JAVIS_ADMIN_PASSWORD", "").strip():
             raise ValueError(localefmt.chu(
@@ -57,7 +62,7 @@ def issue():
         salt = secrets.token_bytes(16)
         db.execute("DELETE FROM activation")
         db.execute("INSERT INTO activation VALUES (?,?,?,?,?)",
-                   (salt, _digest(code, salt), time.time() + LIFETIME, ATTEMPTS, _generation()))
+                   (salt, _digest(code, salt), time.time() + lifetime, ATTEMPTS, _generation()))
         return code
 
 
@@ -77,6 +82,24 @@ def verify(db, code):
         db.execute("UPDATE activation SET remaining=remaining-1")
         return False
     return True
+
+
+def announce():
+    """At server start, when the first account still needs a code: put a fresh one in the server's log.
+
+    A new owner on a VPS panel (Hostinger's Docker Manager, for one) opens the Logs of Javis with one click and copies
+    the code, with no terminal and no command to remember. The server already has an owner, is locked, or takes its
+    password from JAVIS_ADMIN_PASSWORD: nothing is printed. Returns the code, or None."""
+    try:
+        code = issue(START_LIFETIME)
+    except ValueError:
+        return None
+    bar = "=" * 60
+    print(f"\n{bar}\n  {LOG_LABEL}: {code}\n  " + localefmt.chu(
+        "Nhập mã này ở trang Tạo tài khoản, trong 24 giờ. Khởi động lại Javis để có mã mới.",
+        "Enter it on the Create account page within 24 hours. Restart Javis for a new one.") + f"\n{bar}\n",
+        flush=True)
+    return code
 
 
 if __name__ == "__main__":

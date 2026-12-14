@@ -34,7 +34,7 @@ màn **tạo tài khoản admin**.
    - **Cách A (khuyến nghị):** trong compose Hostinger, điền hai trường có sẵn
      `JAVIS_ADMIN_USER` + `JAVIS_ADMIN_PASSWORD` → admin tạo sẵn lúc khởi động,
      mở app ra **đăng nhập luôn**.
-   - **Cách B.** Trong App terminal của Javis, chạy `python server/admin_setup.py`. Nhập mã 9 chữ số trên màn hình tạo tài khoản trong vòng 15 phút.
+   - **Cách B.** Docker Manager, mở Javis, chọn **Logs**, chép mã ở dòng `JAVIS ACTIVATION CODE` (dùng được 24 giờ, khởi động lại Javis để có mã mới). Hoặc trong App terminal của Javis, chạy `python server/admin_setup.py` để lấy mã 15 phút.
    - Vào được rồi thì **bật 2FA** (trang **Tài khoản**) để bảo vệ tài khoản.
 3. **Đăng nhập Claude (bộ não) 1 lần:** mở **App terminal** và chạy:
    `claude auth login --claudeai` → mở link, dán code. (token lưu trong volume, không mất khi update.)

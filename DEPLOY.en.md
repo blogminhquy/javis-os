@@ -37,7 +37,7 @@ hPanel → VPS) and you get the **create admin account** screen.
    - **Way A (recommended):** in the Hostinger compose, fill the two existing fields
      `JAVIS_ADMIN_USER` + `JAVIS_ADMIN_PASSWORD`, and the admin is created at startup so opening
      the app takes you **straight to sign-in**.
-   - **Way B.** In the Javis App terminal, run `python server/admin_setup.py`. Enter the nine digits on the account screen within 15 minutes.
+   - **Way B.** In Docker Manager, open Javis, select **Logs** and copy the code on the line `JAVIS ACTIVATION CODE` (it works for 24 hours; restart Javis for a new one). Or run `python server/admin_setup.py` in the Javis App terminal for a 15-minute code.
    - Once inside, **turn on 2FA** (the **Account** page) to protect the account.
 3. **Sign Claude in (the brain) once:** open the **App terminal** and run:
    `claude auth login --claudeai`, open the link, paste the code. (The token lives in a volume and

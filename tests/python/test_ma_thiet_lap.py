@@ -1,6 +1,9 @@
 """Verify the first-owner flow through the HTTP boundary and the private operator command."""
 from _paths import ROOT, SERVER  # noqa: E402,F401
+import contextlib
+import io
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 import os
 import tempfile
@@ -70,6 +73,18 @@ wrong = str((int(code) + 1) % 10**9).zfill(9)
 for _ in range(5):
     check("refuse wrong code", attempt(wrong).status_code == 403)
 check("locked after five failures", attempt(code).status_code == 403)
+
+# ---- 1b. The code a new server prints to its log at start (2026-12-14) ----
+_log = io.StringIO()
+with contextlib.redirect_stdout(_log):
+    logged = admin_setup.announce()
+check("start prints a code under the fixed label the help names",
+      bool(logged) and f"{admin_setup.LOG_LABEL}: {logged}" in _log.getvalue(), _log.getvalue())
+with admin_setup.claim() as (db, _):
+    _left = db.execute("SELECT expires FROM activation").fetchone()[0] - time.time()
+check("the logged code lasts a day, not 15 minutes", _left > 23 * 3600, _left)
+check("a wrong code is still refused while the logged one is live",
+      logged == "0" * 9 or attempt("0" * 9).status_code == 403)
 code = admin_setup.issue()
 # ---- 2. Rào mật khẩu vẫn đứng (thử TRƯỚC khi tạo admin) ----
 r = client.post("/auth/setup", data={"username": "quy", "password": "ngan"})
@@ -87,6 +102,7 @@ try:
     check("no activation on an owned server", False)
 except ValueError:
     check("no activation on an owned server", True)
+check("no code in the log of an owned server", admin_setup.announce() is None)
 
 
 def save(patch):
@@ -128,6 +144,28 @@ check("không dùng lại cơ chế lưu mã cũ",
       "def check_setup_token" not in _cfg and "def get_or_create_setup_token" not in _cfg)
 check("lúc khởi động không còn in SETUP TOKEN ra log", "SETUP TOKEN:" not in _main)
 check("lúc khởi động dọn file mã cũ", "cfgmod.clear_setup_token()" in _main)
+
+# ---- 5. The wizard's step 1 (language, timezone, names) comes with the account form (2026-12-14) ----
+s = cfgmod.read_settings()
+for k in ("auth", "setup_step", "setup_done", "setup_names"):
+    s.pop(k, None)
+cfgmod.write_settings(s, clear_account=True); cfgmod.release_owner()
+_profile = json.dumps({"ui_lang": "en", "tz": "Europe/Berlin", "names": {"user": "Lan", "assistant": "Mia"}})
+r = local.post("/auth/setup", data=dict(form, profile=_profile))
+s = cfgmod.read_settings()
+check("account with profile created", r.status_code == 200 and r.json().get("ok"), r.text)
+check("language and timezone stored with the account",
+      s.get("locale", {}).get("ui_lang") == "en" and s["locale"].get("tz") == "Europe/Berlin"
+      and s["locale"].get("ui_lang_nguon") == "chon", s.get("locale"))
+check("names stored for the finish step", s.get("setup_names") == {"user": "Lan", "assistant": "Mia"})
+check("the wizard goes on to the AI step", s.get("setup_step") == 3)
+s.pop("auth", None); s.pop("setup_step", None); s.pop("setup_names", None)
+cfgmod.write_settings(s, clear_account=True); cfgmod.release_owner()
+r = local.post("/auth/setup", data=dict(form, profile=json.dumps({"tz": "Not/AZone", "ui_lang": "xx"})))
+s = cfgmod.read_settings()
+check("a bad timezone or language does not block the account and is not stored",
+      r.status_code == 200 and s["locale"].get("tz") == "Europe/Berlin" and s["locale"].get("ui_lang") == "en", r.text)
+check("the log code is announced at server start", "admin_setup.announce()" in _main)
 
 _html = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
 _app = (ROOT / "dashboard" / "app.js").read_text(encoding="utf-8")

@@ -32,17 +32,17 @@ Sau khi thiết lập xong, các mục liên quan nằm trên rail điều hư�
 
 ## Cách dùng (từng bước)
 
-### Bước 1. Tài khoản
+### Bước 1. Cá nhân hóa
+
+Chọn ngôn ngữ giao diện, múi giờ, cách xưng hô và tên trợ lý. Chọn ngôn ngữ xong là cả màn cài đặt đổi ngay sang ngôn ngữ đó. Khi hoàn tất, Javis thêm cách xưng hô vào hồ sơ. Chọn **Bỏ qua** để giữ cài đặt hiện tại.
+
+### Bước 2. Tài khoản
 
 Trên máy chạy Javis, mở `http://localhost:7777` để xác nhận tự động. Khi tạo tài khoản quản trị từ xa, bạn cần mã dùng một lần từ máy chủ. Nếu đã đặt `JAVIS_ADMIN_PASSWORD`, hãy đăng nhập bằng tài khoản có sẵn.
 
-Nếu màn hình yêu cầu mã kích hoạt, chọn **Lấy mã ở đâu?**. Chạy `python server/admin_setup.py` trong thư mục cài Javis trên máy chủ. Với Docker Compose, chạy `docker compose exec javis python server/admin_setup.py`. Nhập 9 chữ số trong vòng 15 phút. Mã mới thay thế mã cũ. Sau 5 lần nhập sai, hãy lấy mã mới.
+Nếu màn hình yêu cầu mã kích hoạt, chọn **Lấy mã ở đâu?**. Cách dễ nhất: mở nhật ký (Logs) của Javis và tìm dòng `JAVIS ACTIVATION CODE`. Mỗi lần khởi động, Javis in một mã dùng được 24 giờ. Trên Hostinger: hPanel, VPS, **Docker Manager**, mở Javis rồi chọn **Logs**. Trong terminal: `docker compose logs javis | grep "ACTIVATION CODE"`. Muốn mã mới ngay thì chạy `docker compose exec javis python server/admin_setup.py` (không dùng Docker: `python server/admin_setup.py`), mã này dùng được 15 phút. Mã mới thay thế mã cũ. Mã hết hạn hoặc nhập sai 5 lần thì khởi động lại Javis để có mã mới.
 
 Chọn tên đăng nhập, nhập mật khẩu ít nhất 8 ký tự rồi nhập lại. Bạn cũng có thể chọn **Tạo mật khẩu mạnh** và lưu mật khẩu vào trình quản lý mật khẩu trước khi bấm **Tiếp tục**.
-
-### Bước 2. Cá nhân hóa
-
-Chọn cách xưng hô, tên trợ lý, ngôn ngữ giao diện và múi giờ. Khi hoàn tất, Javis thêm cách xưng hô vào hồ sơ. Chọn **Bỏ qua** để giữ cài đặt hiện tại.
 
 ### Bước 3. Kết nối AI
 
