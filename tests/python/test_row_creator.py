@@ -144,12 +144,14 @@ check("a record of an older version reads as the owner's", share_store.created_b
 from fastapi import Request                    # noqa: E402
 from fastapi.testclient import TestClient      # noqa: E402
 import access           # noqa: E402
+import accounts         # noqa: E402
 import config as c      # noqa: E402
 import main             # noqa: E402
 
 cfg = c.read_settings()
 cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), c.hash_password("matkhau123")))}
 c.write_settings(cfg)
+accounts.create("lan", "Lan")   # a session of an id with no account is not a session
 
 
 @main.app.post("/_test/make-row")

@@ -17,6 +17,9 @@ import inspect
 
 VERSION = 1
 
+# What a plugin may call on `ctx.accounts()`.
+ACCOUNT_FUNCTIONS = ("listed", "get", "create", "rename", "set_password", "set_status", "remove")
+
 
 def required_api(manifest) -> int:
     """The API number a plugin manifest asks for. 0 when it asks for none or the value is not a number."""
@@ -46,6 +49,7 @@ def _parameters(fn) -> list:
 def contract() -> dict:
     """The plugin surface as the code has it now."""
     import access
+    import accounts
     import identity
     import plugins_host
     ctx = plugins_host.PluginContext
@@ -67,6 +71,7 @@ def contract() -> dict:
             "allowed": _parameters(access.allowed),
         },
         "principal_fields": [f.name for f in dataclasses.fields(identity.Principal)],
+        "accounts": {name: _parameters(getattr(accounts, name)) for name in ACCOUNT_FUNCTIONS},
     }
 
 
@@ -92,6 +97,12 @@ def broken_promises(stored: dict, now: dict) -> list:
     gone("manifest key", stored.get("manifest_keys"), now.get("manifest_keys"))
     gone("tool level", stored.get("tool_levels"), now.get("tool_levels"))
     gone("principal field", stored.get("principal_fields"), now.get("principal_fields"))
+    for name, before in (stored.get("accounts") or {}).items():
+        after = (now.get("accounts") or {}).get(name)
+        if after is None:
+            out.append(f"accounts.{name} was removed")
+        elif after[:len(before)] != before:
+            out.append(f"accounts.{name}: parameters changed from {before} to {after}")
     a, b = stored.get("access") or {}, now.get("access") or {}
     gone("access question key", a.get("question_keys"), b.get("question_keys"))
     gone("access class", a.get("classes"), b.get("classes"))

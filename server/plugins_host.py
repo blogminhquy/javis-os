@@ -591,6 +591,18 @@ class PluginContext:
         access.set_provider(provider, self.slug)
         self.on_unload(lambda: access.clear_provider(self.slug))
 
+    def accounts(self):
+        """The account store (accounts.py), for the plugin that manages who else may use this Javis: `listed`, `get`,
+        `create`, `rename`, `set_password`, `set_status`, `remove`, and the names `ACTIVE`, `LOCKED`, `AccountError`.
+        Javis only keeps the accounts and signs them in; what each may do is the permission provider's answer.
+
+        Only for a plugin that ships with Javis or came in an installed pack, for the reason given in
+        `register_permission_provider`."""
+        if self.source not in ("bundled", "pack"):
+            raise PermissionError("only a bundled plugin or a plugin of an installed pack may manage accounts")
+        import accounts
+        return accounts
+
     def register_well_known(self, name: str, handler: Callable) -> None:
         """Phục vụ `GET /.well-known/<name>` và `/.well-known/<name>/<phần sau>` (ví dụ metadata
         OAuth, vốn BẮT BUỘC nằm ở gốc tên miền). Công khai và không cookie. Hai plugin cùng xin
