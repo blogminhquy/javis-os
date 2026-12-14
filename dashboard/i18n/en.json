@@ -1429,7 +1429,6 @@
   "cs.pager_next": "Next",
   "cs.pager_info": "Page {trang}/{tong} · {so} items",
   "cs.note_mobile_off": "Editing notes on a phone is off - open it on a computer to edit.",
-  "cs.note_mobile_off_alert": "Editing notes on a phone is off. Open it on a computer to edit.",
   "cs.err_load": "Load error: ",
   "cs.mod_not_ready": "{ten} is not ready yet.",
   "cs.ph_dev": "in development",

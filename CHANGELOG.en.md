@@ -8,6 +8,21 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.729.2] - 2026-12-14
+### Fixed
+- **Some short notices never appeared, and now do.** Seven places in the app called a notice helper that did not exist, so nothing showed after the tap: turning "auto-file chats into projects" on or off, the warning when a model account was added but does not run yet, the error when a file is renamed to a name already taken, and the "editing notes on a phone is off" reminder. They now use the notice the app already had.
+### Improved
+- **A long notice is readable on a phone.** The notice used to be at most half the screen wide, so a sentence wrapped into a narrow column and the round corners cut the text. It is now as wide as its words, up to nearly the full screen, and stays longer when the sentence is long.
+
+## [0.729.1] - 2026-12-14
+### Security
+- **Sign-in tokens no longer sit on disk as they are.** Javis now stores only a hash of each session token, so reading the session file is not enough to sign in as you.
+- **Updating does not sign you out.** The old session file is converted as soon as Javis starts. Going back to an older version signs every device out once.
+
+## [0.729.0] - 2026-12-14
+### Added
+- **Bot active hours have a Timezone box.** It defaults to Follow the system, the timezone in Settings, and follows it when you change it there. A bot whose customers live elsewhere can use their timezone, e.g. Asia/Tokyo, so 08:00 means 08:00 there.
+
 ## [0.728.1] - 2026-12-14
 ### Improved
 - **The app opens lighter: the Models page and the Apps page load only when needed.** Their code used to be downloaded and read every time the app opened, although most visits never go there. They now live in their own files, loaded when you open the page, or in the background once the app is up. The code read at start-up is about 274 KB (9%) smaller. Both pages work as before.

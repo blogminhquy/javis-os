@@ -6,6 +6,21 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.729.2] - 2026-12-14
+### Sửa lỗi
+- **Một số thông báo ngắn trước đây không bao giờ hiện, giờ đã hiện.** Có bảy chỗ trong app gọi một hàm thông báo chưa từng tồn tại, nên bạn bấm xong mà không thấy gì: bật hoặc tắt "tự xếp chat vào dự án", cảnh báo khi thêm tài khoản model mà tài khoản chưa chạy được, lỗi khi đổi tên file trùng tên, lời nhắc "sửa note trên điện thoại đã tắt". Giờ các chỗ đó dùng chung thông báo sẵn có của app.
+### Cải thiện
+- **Thông báo dài đọc được trên điện thoại.** Trước đây thông báo chỉ rộng nửa màn hình, câu dài bị bẻ thành cột hẹp và bị góc bo tròn cắt chữ. Giờ nó rộng theo chữ, tối đa gần hết màn hình, và ở lại lâu hơn khi câu dài để kịp đọc.
+
+## [0.729.1] - 2026-12-14
+### Bảo mật
+- **Mã phiên đăng nhập không còn nằm nguyên văn trên đĩa.** Javis giờ chỉ lưu bản băm của mã phiên, nên ai đọc được file phiên cũng không dùng nó để đăng nhập thành bạn được.
+- **Bạn không bị đăng xuất khi cập nhật.** File phiên cũ tự chuyển sang dạng mới ngay lúc Javis khởi động. Nếu hạ về một bản cũ hơn thì mọi thiết bị phải đăng nhập lại một lần.
+
+## [0.729.0] - 2026-12-14
+### Thêm mới
+- **Giờ trực của bot có ô Múi giờ.** Mặc định là Theo hệ thống, tức múi giờ trong Cài đặt, và tự đổi theo khi bạn đổi ở đó. Bot bán cho khách ở nơi khác thì chọn múi giờ của khách, vd Asia/Tokyo, để 08:00 là 08:00 giờ bên đó.
+
 ## [0.728.1] - 2026-12-14
 ### Cải thiện
 - **Mở app nhẹ hơn: trang Mô hình và trang Ứng dụng chỉ nạp khi cần.** Trước đây mã của hai trang này luôn được tải và đọc ngay lúc mở app, dù phần lớn lần mở bạn không vào đó. Giờ chúng nằm ở file riêng, được nạp khi bạn mở trang, hoặc nạp ngầm sau khi app đã mở xong. Phần mã phải đọc lúc mở app giảm khoảng 274 KB (9%). Hai trang vẫn hoạt động y như cũ.

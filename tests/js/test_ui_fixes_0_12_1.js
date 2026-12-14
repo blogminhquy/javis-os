@@ -45,7 +45,8 @@ const ON = CONSOLE.slice(onStart, onEnd);
 check("dien thoai thi KHONG mo trinh sua note", ON.indexOf("isNarrow()") !== -1);
 // Im lang khong lam gi la dung loi UX vua sua o cho khac - phai noi ly do.
 check("khong im lang: co bao ly do cho nguoi dung",
-  ON.indexOf("JavisToast") !== -1 || ON.indexOf("alert(") !== -1);
+  // 2026-12-14: the reason is said with the toast of console.js (window.JavisToast was never set, so the old call was silent).
+  ON.indexOf('toast(window.t("cs.note_mobile_off"))') !== -1);
 check("chan TRUOC khi goi openNote", ON.indexOf("isNarrow()") < ON.indexOf("openNote("));
 
 // Trinh sua van phai thoat duoc neu toi day bang duong khac (trang Tep tin).
