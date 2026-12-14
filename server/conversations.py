@@ -80,6 +80,9 @@ MAX_TIN_MOT_LAN = 500    # trần một trang tin nhắn
 # cũ" skipped every chat that already had a message, so on an account the inbox already watched it imported nothing).
 # Only ever compared inside one conversation.
 ORDER_KEY = "COALESCE(seq, id)"
+# The time the inbox list sorts by (the expression of index ix_conv_order: keep the two spelled the same).
+_LIST_TIME = "COALESCE(last_message_at, updated_at)"
+_LIST_TIME_C = "COALESCE(c.last_message_at, c.updated_at)"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS channel_accounts(
@@ -254,7 +257,16 @@ def _nang_cap(db: sqlite3.Connection) -> None:
         db.execute("ALTER TABLE conversations ADD COLUMN network TEXT NOT NULL DEFAULT ''")
         _backfill_network(db)
     db.execute("CREATE INDEX IF NOT EXISTS ix_conv_network ON conversations(network) WHERE network != ''")
+    # Performance, 2026-12-14. The inbox list in its own order (pinned first, then the newest message): one page is
+    # read off this index instead of sorting every conversation. And each account's chats by their last message, for
+    # the "last active" time on the Channels tab.
+    db.execute(f"CREATE INDEX IF NOT EXISTS ix_conv_order ON conversations(pinned, {_LIST_TIME}, id)")
+    # Partial on purpose: only the query that asks for "a message time" can use it. A plain index on the account
+    # would compete with the UNIQUE one for every list filtered by account, and lose nothing but win nothing there.
+    db.execute("CREATE INDEX IF NOT EXISTS ix_conv_acc_last ON conversations(channel_account_id, last_message_at)"
+               " WHERE last_message_at IS NOT NULL")
     _live_schema(db)
+    _count_schema(db)
 
 
 # ============================================================
@@ -336,6 +348,82 @@ def _live_schema(db: sqlite3.Connection) -> None:
         db.execute(f'DROP TRIGGER IF EXISTS "{name}"')
     for sql in _live_triggers().values():
         db.execute(sql)
+
+
+# ============================================================
+# Inbox counts: the numbers of the Chatbot page, kept by the database
+# ============================================================
+# Performance, 2026-12-14: every number on the inbox (chats per bot, unread, in a person's hands, per channel, per
+# network, per account) was counted by reading the whole `conversations` table, three times per page load, under the
+# store's lock. With 100,000 chats that took 400 ms, and it grew with every customer. `inbox_counts` holds those sums
+# per (account, bot, chat type, hidden, network), a few hundred rows at most, moved by triggers on `conversations` in
+# the same transaction as the change. A count is then a sum over that small table, whatever the size of the inbox.
+#
+# The trigger bodies use no INSERT OR ... clause: a trigger takes the conflict rule of the statement that fired it
+# (see the live inbox above), so they insert a missing row with WHERE NOT EXISTS and then add or subtract.
+_COUNT_KEY = ("channel_account_id", "bot_id", "chat_type", "hidden", "network")
+# column of inbox_counts -> its value for the conversation row `{p}` (NEW, OLD or the alias c)
+_COUNT_SUMS = {
+    "n": "1",
+    "unread": "({p}.unread_count>0)",
+    "human": "({p}.mode='human')",
+    "person": "({p}.mode IN ('human','waiting'))",
+    # A customer wrote last and nobody answered (the SQL of `_KHACH_CHUA_DAP`).
+    "unanswered": "({p}.last_sender_type='customer' AND {p}.mode IN ('ai','waiting','draft'))",
+    "contact": "({p}.contact!='')",
+    "messages": "{p}.message_count",
+}
+_COUNT_TABLE = ("CREATE TABLE inbox_counts(" + ", ".join(
+    f"{k} {'INTEGER' if k == 'hidden' else 'TEXT'} NOT NULL" for k in _COUNT_KEY) + ", " + ", ".join(
+    f"{k} INTEGER NOT NULL DEFAULT 0" for k in _COUNT_SUMS) + ", PRIMARY KEY(" + ", ".join(_COUNT_KEY)
+    + ")) WITHOUT ROWID")
+
+
+def _count_triggers() -> Dict[str, str]:
+    """name -> CREATE TRIGGER statement of the triggers that keep `inbox_counts` equal to the sums over `conversations`."""
+    def same(p: str) -> str:
+        return " AND ".join(f"{k}={p}.{k}" for k in _COUNT_KEY)
+
+    def move(p: str, sign: str) -> str:
+        return ("UPDATE inbox_counts SET " + ", ".join(f"{k}={k}{sign}{v.format(p=p)}" for k, v in _COUNT_SUMS.items())
+                + f" WHERE {same(p)};")
+
+    add = (f"INSERT INTO inbox_counts({', '.join(_COUNT_KEY)}) SELECT {', '.join('NEW.' + k for k in _COUNT_KEY)}"
+           f" WHERE NOT EXISTS (SELECT 1 FROM inbox_counts WHERE {same('NEW')}); " + move("NEW", "+"))
+    drop = move("OLD", "-") + f" DELETE FROM inbox_counts WHERE {same('OLD')} AND n<=0;"
+    read = sorted({c for v in _COUNT_SUMS.values() for c in re.findall(r"\{p\}\.(\w+)", v)} | set(_COUNT_KEY))
+    t = {
+        "inbox_counts_ins": f"AFTER INSERT ON conversations BEGIN {add} END",
+        "inbox_counts_del": f"AFTER DELETE ON conversations BEGIN {drop} END",
+        "inbox_counts_upd": (f"AFTER UPDATE OF {', '.join(read)} ON conversations WHEN {_live_changed(read)}"
+                             f" BEGIN {drop} {add} END"),
+    }
+    return {name: f"CREATE TRIGGER {name} {body}" for name, body in t.items()}
+
+
+def _count_schema(db: sqlite3.Connection) -> bool:
+    """`inbox_counts` and its triggers. Left alone when they already match this file and the table still adds up to
+    the number of conversations; otherwise (first start after the update, a definition changed here, rows written
+    while the triggers were away) dropped and filled again from `conversations`, once. True when it was rebuilt."""
+    want = _count_triggers()
+    have = {r[0]: r[1] for r in db.execute(
+        "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'inbox!_counts!_%' ESCAPE '!'").fetchall()}
+    table = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='inbox_counts'").fetchone()
+    if have == want and table and table[0] == _COUNT_TABLE:
+        held = db.execute("SELECT COALESCE(SUM(n), 0) FROM inbox_counts").fetchone()[0]
+        if int(held or 0) == int(db.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] or 0):
+            return False
+    for name in have:
+        db.execute(f'DROP TRIGGER IF EXISTS "{name}"')
+    db.execute("DROP TABLE IF EXISTS inbox_counts")
+    db.execute(_COUNT_TABLE)
+    db.execute(f"INSERT INTO inbox_counts({', '.join(_COUNT_KEY)}, {', '.join(_COUNT_SUMS)}) SELECT "
+               + ", ".join("c." + k for k in _COUNT_KEY) + ", "
+               + ", ".join(f"SUM({v.format(p='c')})" for v in _COUNT_SUMS.values())
+               + " FROM conversations c GROUP BY " + ", ".join("c." + k for k in _COUNT_KEY))
+    for sql in want.values():
+        db.execute(sql)
+    return True
 
 
 def change_rev() -> int:
@@ -465,6 +553,8 @@ def _json(v: Any) -> str:
 
 
 def _loads(s: Any, mac_dinh):
+    if s == "{}":       # most rows carry no metadata: skip the parser (the inbox reads thousands of rows per page load)
+        return {}
     try:
         return json.loads(s) if s else mac_dinh
     except Exception:
@@ -1507,14 +1597,21 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
             " c.unread_count, c.last_message, c.metadata_json, c.contact, a.channel AS channel" if _light else
             "c.*, a.channel AS channel, a.display_name AS account_name,"
             " k.name AS customer_name, k.external_user_id AS customer_external_id, k.phone AS customer_phone")
+    # Two ways to read a page in the list's order (performance, 2026-12-14). Walking index ix_conv_order reads the
+    # rows already sorted and stops when the page is full: right when the filters keep a fair share of the inbox.
+    # When they keep few rows (a search, a tag, one small account), SQLite finds those rows first and sorts them, as
+    # it always did: the "+" keeps it from walking the whole index for a handful of matches.
+    walk = sort != "waiting" and ids is None and _walk_in_order(
+        n + o, status, channel, bot_id, account_id, q, mode, status, chat_type, tag, has_contact, hidden, account_ids,
+        tags_any, tags_none, since, until, last_by, pinned, exclude_account_ids, kind, has_phone, network)
     sql = (
         "SELECT " + cols +
-        " FROM conversations c"
-        " JOIN channel_accounts a ON a.id=c.channel_account_id"
+        " FROM conversations c" + (" INDEXED BY ix_conv_order" if walk else "") +
+        (" CROSS" if walk else "") + " JOIN channel_accounts a ON a.id=c.channel_account_id"
         " LEFT JOIN customers k ON k.id=c.customer_id"
         + (" WHERE " + " AND ".join(where) if where else "")
         + (" ORDER BY " + _SORT_WAITING if sort == "waiting" else
-           " ORDER BY c.pinned DESC, COALESCE(c.last_message_at, c.updated_at) DESC, c.id DESC")
+           f" ORDER BY {'' if walk else '+'}c.pinned DESC, {_LIST_TIME_C} DESC, c.id DESC")
         + " LIMIT ? OFFSET ?"
     )
     args += [n, o]
@@ -1532,6 +1629,63 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
     for c in out:
         c["tags"] = tags.get(int(c["id"]), [])
     return out
+
+
+def _key_filters(channel, bot_id, account_id, q, mode, status, chat_type, tag, has_contact, hidden, account_ids,
+                 tags_any, tags_none, since, until, last_by, pinned, exclude_account_ids, kind, has_phone,
+                 network, sums: bool = False) -> Optional[tuple]:
+    """(WHERE parts, arguments) over `inbox_counts c` and `channel_accounts a` when every filter given is one of that
+    table's key columns (account, bot, chat type, hidden, network, and the channel through the account); None as soon
+    as any other filter is set. The same conditions `_list_where` writes for those filters.
+
+    `sums=True` also lets `status` unread or human through: the caller then sums that column (`_STATUS_SUM`) instead
+    of `n`, and the WHERE parts here do not carry the status."""
+    if (q or mode or status == "need_reply" or (status in _LOC_TINH_TRANG and not sums) or (tag and int(tag) > 0)
+            or has_contact or has_phone or kind in KINDS or since or until or last_by in LAST_BY or pinned
+            or [t for t in (tags_any or []) if str(t).isdigit()] or [t for t in (tags_none or []) if str(t).isdigit()]):
+        return None
+    where, args = _base_where(account_ids=account_ids, exclude_account_ids=exclude_account_ids, network=network)
+    if channel:
+        where.append("a.channel=?"); args.append(str(channel))
+    if bot_id == BOT_KHONG_CO:
+        where.append("c.bot_id=''")
+    elif bot_id:
+        where.append("c.bot_id=?"); args.append(str(bot_id))
+    if chat_type in ("group", "private"):
+        where.append("c.chat_type=?"); args.append(chat_type)
+    if account_id:
+        where.append("c.channel_account_id=?"); args.append(str(account_id))
+    if hidden == "exclude":
+        where.append("c.hidden=0")
+    elif hidden == "only":
+        where.append("c.hidden=1")
+    return where, args
+
+
+_COUNTS_FROM = "inbox_counts c JOIN channel_accounts a ON a.id=c.channel_account_id"
+_STATUS_SUM = {"unread": "unread", "human": "human"}      # `status` filter -> the inbox_counts column counting it
+
+
+def _walk_in_order(need: int, status: str, *filters) -> bool:
+    """Whether a page of `need` rows is cheaper read off index ix_conv_order than found first and sorted. Only when
+    every filter is a key column of `inbox_counts`, which then says exactly how many conversations match: walking
+    reads about `need` x (all / matching) index rows, finding and sorting reads the matching ones. `filters`: the
+    arguments of `_key_filters`, in its order."""
+    key = _key_filters(*filters, sums=True)
+    if key is None:
+        return False
+    where, args = key
+    col = _STATUS_SUM.get(status, "n")
+    with _lock:
+        db = _conn()
+        match = int(db.execute(f"SELECT COALESCE(SUM(c.{col}), 0) FROM {_COUNTS_FROM}"
+                               + (" WHERE " + " AND ".join(where) if where else ""), args).fetchone()[0] or 0)
+        if not match:
+            return False
+        every = int(db.execute("SELECT COALESCE(SUM(n), 0) FROM inbox_counts").fetchone()[0] or 0)
+    # Measured on 100,000 conversations (2026-12-14): walking wins up to about twice the matching rows read, then the
+    # sort of the matching rows is cheaper (a 5,000-row state read of one account among eight, for instance).
+    return need * every <= 2 * match * match
 
 
 def _list_where(channel: str = "", bot_id: str = "", account_id: str = "", q: str = "", mode: str = "",
@@ -1596,6 +1750,13 @@ def count_list(channel: str = "", bot_id: str = "", account_id: str = "", q: str
                has_phone: bool = False, network: str = "") -> int:
     """How many conversations `danh_sach` would list with these filters, counted in SQL (one number, no rows). The
     Channels tab pages an account's chats with it instead of reading every row to count them (owner, 2026-11-30)."""
+    key = _key_filters(channel, bot_id, account_id, q, mode, status, chat_type, tag, has_contact, hidden, account_ids,
+                       tags_any, tags_none, since, until, last_by, pinned, exclude_account_ids, kind, has_phone, network)
+    if key is not None:
+        # Only filters `inbox_counts` knows (one account's chats, a chat type): the number is already there.
+        with _lock:
+            return int(_conn().execute(f"SELECT COALESCE(SUM(c.n), 0) FROM {_COUNTS_FROM}"
+                                       + (" WHERE " + " AND ".join(key[0]) if key[0] else ""), key[1]).fetchone()[0] or 0)
     where, args = _list_where(channel, bot_id, account_id, q, mode, status, chat_type, hesitant, tag, has_contact,
                               hidden, account_ids, None, tags_any, tags_none, since, until, last_by, pinned,
                               exclude_account_ids, kind, has_phone, network)
@@ -1624,21 +1785,28 @@ def dem_bo_loc(hesitant=None, exclude_account_ids=None) -> dict:
     "All bots (N)" matches what the list shows and drops by one when a chat is hidden. They are counted once, in
     `status.hidden`, for the "Hidden" filter option.
     """
-    sql_nr, args_nr = _sql_can_tra_loi(hesitant)
     where_x, args_x = _exclude_accounts_sql(exclude_account_ids)
     and_x = "".join(" AND " + w for w in where_x)
+    # Read from `inbox_counts` (aliased `c`: it carries the same key columns, so the account filter applies as is).
+    # "Needs a reply" is every unanswered private chat, plus the groups among `hesitant`, looked up by their chat id.
+    pairs = [(str(a), str(b)) for a, b in (hesitant or [])][:200]
     with _lock:
         rows = _conn().execute(
-            "SELECT c.bot_id AS bot_id, COUNT(*) AS tong,"
-            " SUM(CASE WHEN c.unread_count>0 THEN 1 ELSE 0 END) AS unread,"
-            f" SUM(CASE WHEN {sql_nr} THEN 1 ELSE 0 END) AS need_reply,"
-            " SUM(CASE WHEN c.mode='human' THEN 1 ELSE 0 END) AS human,"
-            " SUM(CASE WHEN c.chat_type='group' THEN 1 ELSE 0 END) AS grp,"
-            " SUM(CASE WHEN c.contact!='' THEN 1 ELSE 0 END) AS contact"
-            " FROM conversations c WHERE c.hidden=0" + and_x + " GROUP BY c.bot_id", args_nr + args_x).fetchall()
-        n_hidden = _conn().execute("SELECT COUNT(*) FROM conversations c WHERE c.hidden=1" + and_x, args_x).fetchone()[0]
-        nets = _conn().execute("SELECT c.network AS network, COUNT(*) AS n FROM conversations c"
+            "SELECT c.bot_id AS bot_id, SUM(c.n) AS tong, SUM(c.unread) AS unread,"
+            " SUM(CASE WHEN c.chat_type='private' THEN c.unanswered ELSE 0 END) AS need_reply,"
+            " SUM(c.human) AS human, SUM(CASE WHEN c.chat_type='group' THEN c.n ELSE 0 END) AS grp,"
+            " SUM(c.contact) AS contact"
+            " FROM inbox_counts c WHERE c.hidden=0" + and_x + " GROUP BY c.bot_id", args_x).fetchall()
+        groups = _conn().execute(
+            "SELECT c.bot_id AS bot_id, COUNT(*) AS n FROM conversations c INDEXED BY ix_conv_chat"
+            f" WHERE c.external_chat_id IN ({','.join('?' * len(pairs))})"
+            f" AND (c.bot_id, c.external_chat_id) IN (VALUES {','.join(['(?,?)'] * len(pairs))})"
+            f" AND c.hidden=0 AND c.chat_type!='private' AND {_KHACH_CHUA_DAP}" + and_x + " GROUP BY c.bot_id",
+            [b for _, b in pairs] + [x for pr in pairs for x in pr] + args_x).fetchall() if pairs else []
+        n_hidden = _conn().execute("SELECT SUM(c.n) FROM inbox_counts c WHERE c.hidden=1" + and_x, args_x).fetchone()[0]
+        nets = _conn().execute("SELECT c.network AS network, SUM(c.n) AS n FROM inbox_counts c"
                                " WHERE c.hidden=0 AND c.network!=''" + and_x + " GROUP BY c.network", args_x).fetchall()
+    called = {str(r["bot_id"] or ""): int(r["n"] or 0) for r in groups}
     out = {"tong": 0, "bots": {}, "status": {"unread": 0, "need_reply": 0, "human": 0, "hidden": int(n_hidden or 0)},
            "type": {"group": 0, "private": 0}, "has_contact": 0,
            # #1633: chats per social network (the Filter menu's Network options); a chat without one is not counted.
@@ -1646,11 +1814,12 @@ def dem_bo_loc(hesitant=None, exclude_account_ids=None) -> dict:
     for r in rows:
         tong = int(r["tong"] or 0)
         out["tong"] += tong
-        out["bots"][str(r["bot_id"] or "")] = {
-            "tong": tong, "unread": int(r["unread"] or 0), "need_reply": int(r["need_reply"] or 0),
-            "human": int(r["human"] or 0)}
+        bot = {"tong": tong, "unread": int(r["unread"] or 0),
+               "need_reply": int(r["need_reply"] or 0) + called.get(str(r["bot_id"] or ""), 0),
+               "human": int(r["human"] or 0)}
+        out["bots"][str(r["bot_id"] or "")] = bot
         for k in ("unread", "need_reply", "human"):
-            out["status"][k] += int(r[k] or 0)
+            out["status"][k] += bot[k]
         out["type"]["group"] += int(r["grp"] or 0)
         out["type"]["private"] += tong - int(r["grp"] or 0)
         out["has_contact"] += int(r["contact"] or 0)
@@ -2588,25 +2757,32 @@ def thong_ke(bot_id: str = "", channel: str = "", account_id: str = "", exclude_
     dau = _dau_ngay()
     with _lock:
         db = _conn()
+        # The totals come from `inbox_counts` (aliased `c`, same key columns); only today's chats and today's
+        # messages are read from the tables, each through its time index, so nothing here follows the inbox's size.
         r = db.execute(
-            f"SELECT COUNT(*) AS tong,"
-            f" SUM(CASE WHEN COALESCE(c.last_message_at,0)>=? THEN 1 ELSE 0 END) AS hom_nay,"
-            f" SUM(CASE WHEN c.unread_count>0 AND c.hidden=0 THEN 1 ELSE 0 END) AS chua_doc,"
-            f" SUM(CASE WHEN c.mode IN ('human','waiting') THEN 1 ELSE 0 END) AS can_nguoi,"
-            f" SUM(c.message_count) AS tin"
-            f" FROM conversations c JOIN channel_accounts a ON a.id=c.channel_account_id WHERE {w}",
-            [dau] + args).fetchone()
+            "SELECT SUM(c.n) AS tong, SUM(CASE WHEN c.hidden=0 THEN c.unread ELSE 0 END) AS chua_doc,"
+            " SUM(c.person) AS can_nguoi, SUM(c.messages) AS tin"
+            f" FROM inbox_counts c JOIN channel_accounts a ON a.id=c.channel_account_id WHERE {w}", args).fetchone()
+        hom_nay = db.execute(
+            "SELECT COUNT(*) FROM conversations c INDEXED BY ix_conv_last"
+            f" CROSS JOIN channel_accounts a ON a.id=c.channel_account_id WHERE c.last_message_at>=? AND {w}",
+            [dau] + args).fetchone()[0]
+        # Today's customer messages, counted per conversation first: the filters then look up each active chat once,
+        # not once per message.
         tin_hom_nay = db.execute(
-            f"SELECT COUNT(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id"
-            f" JOIN channel_accounts a ON a.id=c.channel_account_id"
-            f" WHERE m.created_at>=? AND m.sender_type='customer' AND {w}",
+            "SELECT COALESCE(SUM(x.n), 0) FROM (SELECT m.conversation_id AS cid, COUNT(*) AS n"
+            " FROM messages m INDEXED BY ix_msg_time WHERE m.created_at>=? AND m.sender_type='customer'"
+            " GROUP BY m.conversation_id) x"
+            " CROSS JOIN conversations c ON c.id=x.cid"
+            " CROSS JOIN channel_accounts a ON a.id=c.channel_account_id"
+            f" WHERE {w}",
             [dau] + args).fetchone()[0]
         theo_kenh = db.execute(
-            f"SELECT a.channel AS channel, COUNT(*) AS n FROM conversations c"
+            "SELECT a.channel AS channel, SUM(c.n) AS n FROM inbox_counts c"
             f" JOIN channel_accounts a ON a.id=c.channel_account_id WHERE {w} AND c.hidden=0 GROUP BY a.channel",
             args).fetchall()
     return {
-        "tong": int(r["tong"] or 0), "hom_nay": int(r["hom_nay"] or 0),
+        "tong": int(r["tong"] or 0), "hom_nay": int(hom_nay or 0),
         "chua_doc": int(r["chua_doc"] or 0), "can_nguoi": int(r["can_nguoi"] or 0),
         "tin": int(r["tin"] or 0), "tin_khach_hom_nay": int(tin_hom_nay or 0),
         "theo_kenh": {str(x["channel"]): int(x["n"]) for x in theo_kenh},
@@ -2616,12 +2792,15 @@ def thong_ke(bot_id: str = "", channel: str = "", account_id: str = "", exclude_
 def tai_khoan() -> List[dict]:
     """Các tài khoản kênh đã từng có tin, kèm số hội thoại và số chưa đọc."""
     with _lock:
+        # Counts from `inbox_counts`, the last message off index ix_conv_acc_last: one seek per account (it was a
+        # GROUP BY over every conversation, asked each time the Chatbot page opens; performance, 2026-12-14).
         rows = _conn().execute(
-            "SELECT a.*, COUNT(c.id) AS so_hoi_thoai,"
-            " COALESCE(SUM(CASE WHEN c.unread_count>0 THEN 1 ELSE 0 END),0) AS chua_doc,"
-            " MAX(c.last_message_at) AS lan_cuoi"
-            " FROM channel_accounts a LEFT JOIN conversations c ON c.channel_account_id=a.id"
-            " GROUP BY a.id ORDER BY lan_cuoi DESC").fetchall()
+            "SELECT a.*,"
+            " COALESCE((SELECT SUM(k.n) FROM inbox_counts k WHERE k.channel_account_id=a.id),0) AS so_hoi_thoai,"
+            " COALESCE((SELECT SUM(k.unread) FROM inbox_counts k WHERE k.channel_account_id=a.id),0) AS chua_doc,"
+            " (SELECT MAX(c.last_message_at) FROM conversations c INDEXED BY ix_conv_acc_last"
+            "   WHERE c.channel_account_id=a.id AND c.last_message_at IS NOT NULL) AS lan_cuoi"
+            " FROM channel_accounts a ORDER BY lan_cuoi DESC").fetchall()
     out = []
     for r in rows:
         d = _row(r)

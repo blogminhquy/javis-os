@@ -147,13 +147,16 @@ check("vẫn đổi được icon của project",
 // Ghim đổi THỨ TỰ danh sách, mà cache lại giữ thứ tự cũ -> phải bỏ cache rồi tải lại,
 // không thì bấm ghim xong nhìn như không có gì xảy ra.
 check("CANARY: ghim xong thì bỏ cache danh sách (nếu không thứ tự cũ còn nguyên trên màn hình)",
-  /async function togglePin[\s\S]{0,320}cached = null;/.test(SESS));
+  /async function togglePin[\s\S]{0,320}dropLists\(\);/.test(SESS)
+  && /function dropLists\(\) \{ cached = null; kept\.clear\(\); \}/.test(SESS));
+// 2026-12-14: one kept list per history (brain + channel + project + archived view), see test_history_cache.js.
 check("cache phân biệt theo cả bộ lọc project, không chỉ brain",
-  /cached\.project === listProject\(\)/.test(SESS) && /p = listProject\(\)/.test(SESS));
+  /c\.project === listProject\(\)/.test(SESS) && /p = listProject\(\)/.test(SESS)
+  && /function listKey\(b, kenh, p, arch\)/.test(SESS));
 // Cùng lý do, và là cái bẫy mới của 0.59.4: hai chỗ gắn (cột lịch sử trang Trò chuyện và cột
 // lịch sử của một cộng sự) dùng CHUNG một biến cache, nên thiếu kênh trong khoá là mở trang
 // Cộng sự thấy nháy một nhịp danh sách hội thoại của cả brain rồi mới đúng.
-check("cache phân biệt theo cả KÊNH đang lọc", /cached\.kenh === kenhLoc/.test(SESS));
+check("cache phân biệt theo cả KÊNH đang lọc", /c\.kenh === kenhLoc/.test(SESS));
 
 // ============================================================
 // 6. Chat mới rơi vào project đang mở

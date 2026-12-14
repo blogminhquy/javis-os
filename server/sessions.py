@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import hashlib
+import heapq
 import weakref
 
 import reaction_values as RV
@@ -65,12 +66,80 @@ INBOX_AGENT_CHANNELS = ("inbox@",)
 # from Telegram, Zalo or a customer bot was read where it happened, so it never shows as unread here.
 UNREAD_CHANNELS = ("web", "dashboard", "")
 UNREAD_PREFIXES = KENH_CONG_SU
-UNREAD_SQL = (
-    "(CASE WHEN (s.channel IN ({chs}) OR {pre}) AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id "
-    "AND m.role = 'assistant' AND m.ts > COALESCE((SELECT r.read_at FROM session_read r WHERE r.session_id = s.id), 0)) "
-    "THEN 1 ELSE 0 END)"
-).format(chs=", ".join("'%s'" % c for c in UNREAD_CHANNELS),
-         pre=" OR ".join("s.channel LIKE '%s%%'" % p for p in UNREAD_PREFIXES))
+_UNREAD_CHANNEL_SQL = "(s.channel IN ({chs}) OR {pre})".format(
+    chs=", ".join("'%s'" % c for c in UNREAD_CHANNELS),
+    pre=" OR ".join("s.channel LIKE '%s%%'" % p for p in UNREAD_PREFIXES))
+# The unread rule itself, for the `sessions` row aliased `s`: a reply newer than the chat's read mark, on a channel that
+# shows a dot. It costs a probe into `messages` per chat, so no list or count evaluates it any more: only the triggers
+# that keep `session_unread` and its one-time fill do (_unread_triggers, SessionStore._install_unread_set).
+UNREAD_RULE_SQL = (
+    "(" + _UNREAD_CHANNEL_SQL + " AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id "
+    "AND m.role = 'assistant' AND m.ts > COALESCE((SELECT r.read_at FROM session_read r WHERE r.session_id = s.id), 0)))"
+)
+# Performance (2026-12-14): what every list and count reads. `session_unread` holds one row per unread chat, kept by
+# triggers, so "is this chat unread" is one primary-key probe and "which chats of this history are unread" is a seek
+# on (brain, channel). Before, every history load evaluated the rule above for EVERY chat of the brain (unread chats
+# sort first, so none could be skipped): the cost of opening a history grew with the whole store.
+UNREAD_SQL = "(EXISTS (SELECT 1 FROM session_unread u WHERE u.session_id = s.id))"
+# FROM clause of a read over the unread chats: the set first (CROSS JOIN pins that order), then each chat's own row.
+_UNREAD_FROM = "session_unread u CROSS JOIN sessions s ON s.id = u.session_id"
+_UNREAD_TABLE_SQL = (
+    "CREATE TABLE IF NOT EXISTS session_unread (session_id TEXT PRIMARY KEY, brain TEXT NOT NULL, "
+    "channel TEXT NOT NULL) WITHOUT ROWID")
+_UNREAD_COLUMNS = {"session_id", "brain", "channel"}
+_UNREAD_FILL_SQL = ("INSERT OR IGNORE INTO session_unread(session_id, brain, channel) "
+                    "SELECT s.id, s.brain, s.channel FROM sessions s")
+
+
+def _unread_where(where_sql: str) -> str:
+    """A WHERE written for `sessions s` (_list_where), turned for a read that walks `session_unread u` first. Brain and
+    channel are tested on the set's own copy, which its index answers, so the walk covers the unread chats of that
+    history only. The other filters stay plain tests on the chat's row (SQLite's unary plus): without it the planner
+    may find each chat again through an index on `sessions` instead of by its id."""
+    for col, to in (("s.brain", "u.brain"), ("s.channel", "u.channel"),
+                    ("s.archived", "+s.archived"), ("s.project_id", "+s.project_id")):
+        where_sql = where_sql.replace(col, to)
+    return where_sql
+
+
+def _unread_triggers() -> Dict[str, str]:
+    """{name: CREATE TRIGGER statement} of the triggers that keep `session_unread` equal to UNREAD_RULE_SQL.
+
+    Triggers, not Python: every write path keeps the set right, the ones written later included (a reply, a read
+    mark, "mark as unread", rewind, delete, a chat moved to another channel). The text is compared with what the
+    database holds, so a change of the rule (a new channel that shows a dot) rebuilds the set on the next start."""
+    rule = UNREAD_RULE_SQL
+
+    def drop_if_read(sid: str) -> str:
+        return (f"DELETE FROM session_unread WHERE session_id = {sid} AND NOT EXISTS "
+                f"(SELECT 1 FROM sessions s WHERE s.id = {sid} AND {rule});")
+
+    def recompute(sid: str) -> str:
+        return drop_if_read(sid) + f" {_UNREAD_FILL_SQL} WHERE s.id = {sid} AND {rule};"
+
+    bodies = {
+        # A reply arrives: unread unless it is older than the read mark. No probe into `messages` on this hot path.
+        "session_unread_msg_ins": (
+            "AFTER INSERT ON messages WHEN NEW.role = 'assistant'",
+            f"{_UNREAD_FILL_SQL} WHERE s.id = NEW.session_id AND {_UNREAD_CHANNEL_SQL} "
+            "AND NEW.ts > COALESCE((SELECT r.read_at FROM session_read r WHERE r.session_id = NEW.session_id), 0);"),
+        # A reply goes (rewind, a retried turn, the chat deleted): the chat may have no unread reply left.
+        "session_unread_msg_del": ("AFTER DELETE ON messages WHEN OLD.role = 'assistant'",
+                                   drop_if_read("OLD.session_id")),
+        "session_unread_msg_upd": ("AFTER UPDATE OF role, ts, session_id ON messages",
+                                   recompute("OLD.session_id") + " " + recompute("NEW.session_id")),
+        "session_unread_read_ins": ("AFTER INSERT ON session_read", recompute("NEW.session_id")),
+        "session_unread_read_upd": ("AFTER UPDATE ON session_read",
+                                    recompute("OLD.session_id") + " " + recompute("NEW.session_id")),
+        "session_unread_read_del": ("AFTER DELETE ON session_read", recompute("OLD.session_id")),
+        # The row carries the chat's brain and channel: written again when either changes (relabel_channel).
+        "session_unread_chat_upd": (
+            "AFTER UPDATE OF channel, brain ON sessions",
+            f"DELETE FROM session_unread WHERE session_id = NEW.id; {_UNREAD_FILL_SQL} WHERE s.id = NEW.id AND {rule};"),
+        "session_unread_chat_del": ("AFTER DELETE ON sessions",
+                                    "DELETE FROM session_unread WHERE session_id = OLD.id;"),
+    }
+    return {name: f"CREATE TRIGGER {name} {when} BEGIN {body} END" for name, (when, body) in bodies.items()}
 
 
 # 2026-11-20 (owner): "a chat still working, already read, keeps the folder dot on; it should show only once the chat has
@@ -704,6 +773,18 @@ class SessionStore:
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_sessions_project "
                 "ON sessions(project_id, updated_at DESC)")
+            # Performance (2026-12-14): the history column reads ONE page whatever the size of the store. A history is
+            # a handful of (brain, channel) pairs; this index hands each pair's chats newest first (read backwards:
+            # updated_at then rowid, the list's own order), so a page stops after the rows it shows. Pinned chats sit
+            # above the dated ones; their own small index finds them without walking the rest (_list_sessions).
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_sessions_scope "
+                "ON sessions(brain, channel, archived, updated_at)")
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_sessions_pinned ON sessions(brain, channel) WHERE pinned = 1")
+            # The chats-per-project counts of the project picker (list_projects) are answered from this index alone.
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_sessions_project_count ON sessions(project_id, channel, archived)")
             # Nhóm chat team (spec 2026-10-13 mục 5.3): tin có người gửi. Mọi cột cho phép null, nên mã cũ và chat thường
             # không đổi; chỉ phiên kênh `team:` ghi chúng. `client_msg_id` duy nhất trong phiên chống gửi trùng.
             cols_m = {r[1] for r in self._conn.execute("PRAGMA table_info(messages)").fetchall()}
@@ -745,12 +826,45 @@ class SessionStore:
                 # Chats from before the upgrade count as read, so the history does not light up all at once.
                 self._conn.execute("INSERT OR IGNORE INTO session_read(session_id, read_at) "
                                    "SELECT id, COALESCE(updated_at, 0) FROM sessions")
+            self._install_unread_set()
             if self._probe_fts5():
                 try:
                     self._conn.executescript(_FTS_SQL)
                     self._fts_enabled = True
                 except sqlite3.OperationalError:
                     self._fts_enabled = False
+
+    def _install_unread_set(self) -> None:
+        """`session_unread` and its triggers (see UNREAD_SQL). Called with the lock held, after `session_read` exists.
+
+        The set is filled once, when the table is new or the rule changed (the stored trigger text differs): one
+        pass over the chats with the old per-chat probe, the cost of a single history load before this change.
+        Every later start only compares the trigger text."""
+        c = self._conn
+        want = _unread_triggers()
+        self.unread_set_rebuilt = False
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            have = {r[0]: r[1] for r in c.execute(
+                "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'session!_unread!_%' ESCAPE '!'")}
+            cols = {r[1] for r in c.execute("PRAGMA table_info(session_unread)").fetchall()}
+            if cols != _UNREAD_COLUMNS or have != want:
+                for name in have:
+                    c.execute(f"DROP TRIGGER IF EXISTS {name}")
+                c.execute("DROP TABLE IF EXISTS session_unread")
+                c.execute(_UNREAD_TABLE_SQL)
+                c.execute("CREATE INDEX idx_session_unread_scope ON session_unread(brain, channel)")
+                for sql in want.values():
+                    c.execute(sql)
+                c.execute(f"{_UNREAD_FILL_SQL} WHERE {UNREAD_RULE_SQL}")
+                self.unread_set_rebuilt = True
+            c.execute("COMMIT")
+        except BaseException:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
 
     # ── write executor (BEGIN IMMEDIATE + jitter retry, hermes_state.py:1055) ──
 
@@ -1597,46 +1711,211 @@ class SessionStore:
 
         `archived_only` (2026-11-09): only the archived chats (the "Archived" view of the history column).
 
-        `unread_first` (2026-11-19, owner: "những tin chấm đỏ mà chưa đọc em sắp xếp kéo lên trên đầu"): unread chats
-        right after the pinned ones, so the first page of the history column holds every red dot. Only the history
-        column asks for it: "the latest chat to continue" (limit=1) and every other caller keep plain newest first.
+        `unread_first` (2026-11-19): unread chats right after the pinned ones, so the first page of the history column
+        holds every red dot. Only the history column asks for it: "the latest chat to continue" (limit=1) and every
+        other caller keep plain newest first.
+
+        Performance (2026-12-14): the cost follows `limit`, not the number of chats stored (_list_page).
         """
+        return self._hydrate(self._list_page(limit, brain, include_archived, project, channel, also_channels,
+                                             archived_only, unread_first))
+
+    # The list's own columns. `_rid` orders a merge (the rowid breaks a tie on updated_at) and never leaves the store.
+    _LIST_COLS = ("s.id, s.title, s.brain, s.engine, s.model, s.channel, s.cli_session_id, s.created_at, "
+                  "s.updated_at, s.msg_count, s.pinned, s.project_id, s.pinned_provider, s.pinned_model, s.archived, "
+                  "s.rowid AS _rid")
+    # Newest first; the rowid breaks a tie on updated_at (two writes in one time.time() tick): the row created later
+    # counts as newer, never left to SQLite's scan order.
+    _NEWEST = "ORDER BY s.updated_at DESC, s.rowid DESC"
+
+    def _list_page(self, limit, brain, include_archived, project, channel, also_channels, archived_only,
+                   unread_first) -> List[sqlite3.Row]:
+        """The rows of one page of list_sessions, in order, read in three parts so the work follows the PAGE, not the
+        store (performance, 2026-12-14; it was one ORDER BY over every chat of the brain, each with two subqueries
+        into `messages`):
+
+        1. pinned chats, in the order the owner dragged them into (0.454.0, table pin_order), unordered ones after;
+        2. with `unread_first`, the unread chats (a walk over `session_unread`, a handful of rows);
+        3. the rest newest first, read lazily from the index and stopped as soon as the page is full (_newest).
+        """
+        limit = int(limit)
+        if limit == 0:
+            return []
+        if limit < 0:               # SQLite reads a negative LIMIT as "no limit"; so did the single query this replaces
+            limit = 2 ** 62
         where_sql, params = self._list_where(brain, include_archived, project, channel, also_channels, archived_only)
-        params.append(limit)
-        chua_doc_truoc = ("CASE WHEN s.pinned = 1 THEN 0 ELSE %s END DESC," % UNREAD_SQL) if unread_first else ""
+        and_sql = (where_sql + " AND ") if where_sql else "WHERE "
         rows = self._read(
             f"""
-            SELECT s.id, s.title, s.brain, s.engine, s.model, s.channel, s.cli_session_id,
-                   s.created_at, s.updated_at, s.msg_count,
-                   s.pinned, s.project_id, s.pinned_provider, s.pinned_model, s.archived,
-                   (SELECT substr(content, 1, 80) FROM messages
-                    WHERE session_id = s.id AND role = 'user'
-                    ORDER BY ts, id LIMIT 1) AS preview,
-                   {UNREAD_SQL} AS unread
-            FROM sessions s
+            SELECT {self._LIST_COLS} FROM sessions s INDEXED BY idx_sessions_pinned
             LEFT JOIN pin_order po ON po.session_id = s.id
-            {where_sql}
-            -- rowid breaks a tie on updated_at (two writes in one time.time() tick): the
-            -- row created later counts as newer, never left to SQLite's scan order.
-            -- 0.454.0: pinned chats keep the order the owner dragged them into (table pin_order),
-            -- unordered pinned ones after them; chats that are not pinned stay newest first.
-            ORDER BY s.pinned DESC,
-                     CASE WHEN s.pinned = 1 THEN (po.pos IS NULL) ELSE 0 END,
-                     CASE WHEN s.pinned = 1 THEN po.pos ELSE 0 END,
-                     {chua_doc_truoc}
-                     s.updated_at DESC, s.rowid DESC
+            {and_sql}s.pinned = 1
+            ORDER BY (po.pos IS NULL), po.pos, s.updated_at DESC, s.rowid DESC
             LIMIT ?
             """,
-            tuple(params),
-        )
-        return [{**dict(r), "unread": bool(r["unread"]), "archived": bool(r["archived"])} for r in rows]
+            (*params, limit))
+        taken = {r["id"] for r in rows}
+        if unread_first and len(rows) < limit:
+            unread = self._read(
+                f"SELECT {self._LIST_COLS} FROM session_unread u CROSS JOIN sessions s ON s.id = u.session_id "
+                f"{_unread_where(and_sql)}s.pinned IS NOT 1 {self._NEWEST} LIMIT ?", (*params, limit - len(rows)))
+            rows += unread
+            taken.update(r["id"] for r in unread)
+        if len(rows) < limit:
+            rows += self._newest(self._streams(brain, include_archived, project, channel, also_channels, archived_only),
+                                 limit - len(rows), taken if unread_first else ())
+        return rows
+
+    def _streams(self, brain, include_archived, project, channel, also_channels, archived_only) -> List[Tuple[str, tuple]]:
+        """(sql, params) of the reads whose merge is every chat of the list that is not pinned, newest first. Each one
+        comes out of an index already in that order, so reading the first rows of each costs those rows only."""
+        if project and project != "none":
+            # One project: its own index, already by date. The other filters only drop rows of that project.
+            where_sql, params = self._list_where(brain, include_archived, project, channel, also_channels, archived_only)
+            return [(f"SELECT {self._LIST_COLS} FROM sessions s INDEXED BY idx_sessions_project {where_sql} "
+                     f"AND s.pinned IS NOT 1 {self._NEWEST}", tuple(params))]
+        states = (1,) if archived_only else ((0, 1) if include_archived else (0,))
+        ungrouped = " AND (s.project_id IS NULL OR s.project_id = '')" if project == "none" else ""
+        sql = (f"SELECT {self._LIST_COLS} FROM sessions s INDEXED BY idx_sessions_scope "
+               f"WHERE s.brain = ? AND s.channel = ? AND s.archived = ? AND s.pinned IS NOT 1{ungrouped} {self._NEWEST}")
+        return [(sql, (b, ch, a)) for b, ch in self._scopes(brain, channel, also_channels) for a in states]
+
+    def _scopes(self, brain, channel, also_channels) -> List[Tuple[str, str]]:
+        """Every (brain, channel) pair the list covers: the same chats as _list_where, written as index keys.
+
+        A named channel gives its pairs directly. The Chat page's list ("every channel but the partners', the bots',
+        the teams'...") has no fixed set, so the channels in use are read off the index, one seek per channel, and a
+        whole excluded family ("bot:" with its hundred thousand customer chats) is stepped over in one seek."""
+        _, keys = loc_brain(brain)
+        brains = keys or self._distinct_brains()
+        if channel and channel not in ("*", "owner"):
+            chs = list(dict.fromkeys([channel] + [c for c in (also_channels or []) if c]))
+            return [(b, c) for b in brains for c in chs]
+        skip = () if channel == "*" else self._list_skip_prefixes(channel)
+        return [(b, c) for b in brains for c in self._channels_of(b, skip)]
+
+    @staticmethod
+    def _list_skip_prefixes(channel) -> Tuple[str, ...]:
+        """Channel families a list without a named channel leaves out (shared by _list_where and _scopes)."""
+        if channel == "owner":
+            # Every chat the owner had: all channels but a chatbot's customer chats (self-learning, 2026-12-06).
+            return KENH_BOT
+        return KENH_CONG_SU + KENH_BOT + KENH_TEAM + INBOX_AGENT_CHANNELS
+
+    _SCAN_MAX = 20000    # distinct values one loose scan may walk; far above any real store, only stops a runaway loop
+
+    def _distinct_brains(self) -> List[str]:
+        out: List[str] = []
+        row = self._read("SELECT MIN(brain) FROM sessions")
+        while row and row[0][0] is not None and len(out) < self._SCAN_MAX:
+            out.append(row[0][0])
+            row = self._read("SELECT MIN(brain) FROM sessions WHERE brain > ?", (out[-1],))
+        return out
+
+    def _channels_of(self, brain_key: str, skip_prefixes: Tuple[str, ...]) -> List[str]:
+        """The channels `brain_key` has chats on, minus the families in `skip_prefixes`, by seeks on
+        idx_sessions_scope (never a walk over the chats). SQLite's LIKE ignores ASCII case, so does the match here."""
+        out: List[str] = []
+        row = self._read("SELECT MIN(channel) FROM sessions INDEXED BY idx_sessions_scope WHERE brain = ?", (brain_key,))
+        for _ in range(self._SCAN_MAX):
+            ch = row[0][0] if row else None
+            if ch is None:
+                break
+            ch = str(ch)
+            hit = next((p for p in skip_prefixes if ch.lower().startswith(p)), None)
+            if hit is not None and ch.startswith(hit):
+                # Step over the whole family: the smallest string after every "<prefix>...".
+                after, op = hit[:-1] + chr(ord(hit[-1]) + 1), ">="
+            else:
+                if hit is None:
+                    out.append(ch)
+                after, op = ch, ">"
+            row = self._read("SELECT MIN(channel) FROM sessions INDEXED BY idx_sessions_scope "
+                             f"WHERE brain = ? AND channel {op} ?", (brain_key, after))
+        return out
+
+    def _newest(self, streams: List[Tuple[str, tuple]], want: int, skip=()) -> List[sqlite3.Row]:
+        """The first `want` rows of the newest-first merge of `streams`, ids in `skip` left out.
+
+        Each stream is an open cursor stepped only as far as the merge needs: a page of 20 out of a history of
+        50,000 chats reads about 20 rows plus one per stream. The cursors share this thread's read connection (one
+        snapshot) and are closed before returning, so no read transaction outlives the call and holds the WAL."""
+        if want <= 0 or not streams:
+            return []
+        key = lambda r: (r["updated_at"], r["_rid"])  # noqa: E731
+        rc = self._read_conn()
+        if rc is not None:
+            cursors: List[sqlite3.Cursor] = []
+            try:
+                for sql, params in streams:
+                    cursors.append(rc.execute(sql, params))
+                out: List[sqlite3.Row] = []
+                for r in heapq.merge(*cursors, key=key, reverse=True):
+                    if r["id"] in skip:
+                        continue
+                    out.append(r)
+                    if len(out) >= want:
+                        break
+                return out
+            except sqlite3.OperationalError as exc:
+                # Same cases as _read: the shared connection below always sees the current schema.
+                if not any(w in str(exc).lower() for w in ("locked", "busy", "no such")):
+                    raise
+            finally:
+                for cur in cursors:
+                    try:
+                        cur.close()
+                    except sqlite3.Error:
+                        pass
+        # DELETE journal mode (some network disks): no cursor stays open across the shared lock, so each stream gives
+        # its first rows whole. Still bounded by the page: `want` rows per stream.
+        cap = min(want + len(skip), 2 ** 62)
+        rows: List[sqlite3.Row] = []
+        for sql, params in streams:
+            rows += self._read(sql + " LIMIT ?", (*params, cap))
+        rows.sort(key=key, reverse=True)
+        return [r for r in rows if r["id"] not in skip][:want]
+
+    def _hydrate(self, rows: List[sqlite3.Row]) -> List[Dict[str, Any]]:
+        """The rows of a page as the dicts list_sessions returns, with `preview` (the first words the person wrote)
+        and `unread`. Both are read here, for the rows of the page only: read inside the ordered query they were
+        computed for every chat it sorted."""
+        extra: Dict[str, Tuple[Any, bool]] = {}
+        ids = [r["id"] for r in rows]
+        for i in range(0, len(ids), 400):
+            part = ids[i:i + 400]
+            for r in self._read(
+                    "SELECT s.id, (SELECT substr(content, 1, 80) FROM messages WHERE session_id = s.id "
+                    f"AND role = 'user' ORDER BY ts, id LIMIT 1) AS preview, {UNREAD_SQL} AS unread "
+                    f"FROM sessions s WHERE s.id IN ({','.join('?' * len(part))})", tuple(part)):
+                extra[r["id"]] = (r["preview"], bool(r["unread"]))
+        out = []
+        for r in rows:
+            if r["id"] not in extra:        # deleted between the two reads
+                continue
+            d = dict(r)
+            d.pop("_rid", None)
+            d["archived"] = bool(d["archived"])
+            d["preview"], d["unread"] = extra[r["id"]]
+            out.append(d)
+        return out
 
     def count_archived(self, brain: Any = None, project: Optional[str] = None, channel: Optional[str] = None,
                        also_channels: Optional[List[str]] = None) -> int:
-        """How many archived chats the same list would have (the count on the history column's "Archived" row)."""
-        where_sql, params = self._list_where(brain, True, project, channel, also_channels, True)
-        rows = self._read(f"SELECT COUNT(*) AS n FROM sessions s {where_sql}", tuple(params))
-        return int(rows[0]["n"]) if rows else 0
+        """How many archived chats the same list would have (the count on the history column's "Archived" row).
+        Counted per (brain, channel) pair straight off the index, so it costs the archived chats, not the store."""
+        if project and project != "none":
+            where_sql, params = self._list_where(brain, True, project, channel, also_channels, True)
+            rows = self._read(f"SELECT COUNT(*) AS n FROM sessions s INDEXED BY idx_sessions_project {where_sql}",
+                              tuple(params))
+            return int(rows[0]["n"]) if rows else 0
+        ungrouped = " AND (s.project_id IS NULL OR s.project_id = '')" if project == "none" else ""
+        n = 0
+        for b, ch in self._scopes(brain, channel, also_channels):
+            rows = self._read("SELECT COUNT(*) FROM sessions s INDEXED BY idx_sessions_scope "
+                              "WHERE s.brain = ? AND s.channel = ? AND s.archived = 1" + ungrouped, (b, ch))
+            n += int(rows[0][0] or 0) if rows else 0
+        return n
 
     def _list_where(self, brain, include_archived, project, channel, also_channels, archived_only):
         """The WHERE of list_sessions and count_archived, so the list and its count never disagree."""
@@ -1657,12 +1936,7 @@ class SessionStore:
             params.append(project)
         if channel == "*":
             pass  # mọi kênh, không lọc gì thêm
-        elif channel == "owner":
-            # Every chat the owner had: all channels but a chatbot's customer chats (self-learning, 2026-12-06).
-            for tien_to in KENH_BOT:
-                where.append("s.channel NOT LIKE ?")
-                params.append(tien_to + "%")
-        elif channel:
+        elif channel and channel != "owner":
             chs = [channel] + [c for c in (also_channels or []) if c and c != channel]
             if len(chs) == 1:
                 where.append("s.channel = ?")
@@ -1670,7 +1944,7 @@ class SessionStore:
                 where.append("s.channel IN (%s)" % ",".join("?" * len(chs)))
             params += chs
         else:
-            for tien_to in KENH_CONG_SU + KENH_BOT + KENH_TEAM + INBOX_AGENT_CHANNELS:
+            for tien_to in self._list_skip_prefixes(channel):
                 where.append("s.channel NOT LIKE ?")
                 params.append(tien_to + "%")
         where_sql = ("WHERE " + " AND ".join(where)) if where else ""
@@ -1683,13 +1957,13 @@ class SessionStore:
         skip_sql, skip_params = _skip_sql(skip)
         # With no channel, _list_where keeps only the Chat page's chats (partner, bot and team chats left out).
         where, params = self._list_where(brain, False, None, None, None, False)
-        rows = self._read(f"SELECT COUNT(*) FROM sessions s {where} AND {UNREAD_SQL} = 1{skip_sql}",
+        rows = self._read(f"SELECT COUNT(*) FROM {_UNREAD_FROM} {_unread_where(where)}{skip_sql}",
                           list(params) + skip_params)
         chat = int(rows[0][0] or 0) if rows else 0
         cond, bparams = loc_brain(brain)
         pre = " OR ".join("s.channel LIKE ?" for _ in KENH_CONG_SU)
-        q = (f"SELECT COUNT(*) FROM sessions s WHERE s.archived = 0 AND ({pre}) AND {UNREAD_SQL} = 1"
-             + (f" AND {cond}" if cond else "") + skip_sql)
+        q = (f"SELECT COUNT(*) FROM {_UNREAD_FROM} "
+             + _unread_where(f"WHERE s.archived = 0 AND ({pre})" + (f" AND {cond}" if cond else "")) + skip_sql)
         ws = self._read(q, [p + "%" for p in KENH_CONG_SU] + list(bparams) + skip_params)
         return {"chat": chat, "workspace": int(ws[0][0] or 0) if ws else 0}
 
@@ -1708,8 +1982,8 @@ class SessionStore:
         pre = " OR ".join("s.channel LIKE ?" for _ in prefixes)
         rows = self._read(
             "SELECT s.id, s.channel, COALESCE((SELECT r.read_at FROM session_read r WHERE r.session_id = s.id), 0) AS ra "
-            f"FROM sessions s WHERE s.archived = 0 AND ({pre}) AND {UNREAD_SQL} = 1"
-            + (f" AND {cond}" if cond else "") + skip_sql,
+            f"FROM {_UNREAD_FROM} " + _unread_where(f"WHERE s.archived = 0 AND ({pre})" + (f" AND {cond}" if cond else ""))
+            + skip_sql,
             [p + "%" for p in prefixes] + list(bparams) + skip_params)
         cap = max(1, int(cap))
         out: Dict[str, Dict[str, int]] = {}
@@ -1731,7 +2005,7 @@ class SessionStore:
         `channel` / `also_channels`: the history of one assistant instead (as in list_sessions, 2026-11-30)."""
         skip_sql, skip_params = _skip_sql(skip)
         where, params = self._list_where(brain, False, project, channel, also_channels, False)
-        rows = self._read(f"SELECT COUNT(*) FROM sessions s {where} AND {UNREAD_SQL} = 1{skip_sql}",
+        rows = self._read(f"SELECT COUNT(*) FROM {_UNREAD_FROM} {_unread_where(where)}{skip_sql}",
                           list(params) + skip_params)
         return int(rows[0][0] or 0) if rows else 0
 
@@ -1774,15 +2048,60 @@ class SessionStore:
     def moc_cap_nhat_theo_kenh(self, brain: Any, tien_to: str) -> Dict[str, float]:
         """{kênh: updated_at mới nhất} cho các kênh bắt đầu bằng `tien_to` (vd "agent:").
         Trang Cộng sự dùng để xếp trợ lý vừa chat gần nhất lên đầu và (0.142.0) hiện GIỜ NHẮN GẦN NHẤT trên thẻ. Chỉ
-        tính phiên đã có tin: bấm vào một trợ lý là trang tạo sẵn một phiên trống, phiên đó không phải "vừa nhắn"."""
-        cond, bparams = loc_brain(brain)
-        sql = "SELECT channel, MAX(updated_at) AS m FROM sessions s WHERE s.channel LIKE ? AND s.msg_count > 0"
-        params: list = [tien_to + "%"]
-        if cond:
-            sql += " AND " + cond
-            params += bparams
-        sql += " GROUP BY channel"
-        return {r["channel"]: float(r["m"] or 0) for r in self._read(sql, tuple(params))}
+        tính phiên đã có tin: bấm vào một trợ lý là trang tạo sẵn một phiên trống, phiên đó không phải "vừa nhắn".
+
+        Performance (2026-12-14): it was one GROUP BY over every chat of the store, asked by five requests of the
+        Partners page and by the app at start. Now the channels are read off the index (one seek each) and each one's
+        newest chat with a message is the first such row of its index range."""
+        _, keys = loc_brain(brain)
+        out: Dict[str, float] = {}
+        for b in (keys or self._distinct_brains()):
+            for ch in self._channels_with_prefix(b, tien_to):
+                for state in (0, 1):
+                    rows = self._read(
+                        "SELECT s.updated_at FROM sessions s INDEXED BY idx_sessions_scope WHERE s.brain = ? "
+                        "AND s.channel = ? AND s.archived = ? AND s.msg_count > 0 ORDER BY s.updated_at DESC LIMIT 1",
+                        (b, ch, state))
+                    if rows:
+                        out[ch] = max(out.get(ch, 0.0), float(rows[0][0] or 0))
+        return out
+
+    def _channels_with_prefix(self, brain_key: str, prefix: str) -> List[str]:
+        """The channels `brain_key` has chats on that start with `prefix` (as written: channel names are lowercase), by
+        seeks on idx_sessions_scope, never a walk over the chats."""
+        prefix = str(prefix or "")
+        out: List[str] = []
+        row = self._read("SELECT MIN(channel) FROM sessions INDEXED BY idx_sessions_scope WHERE brain = ? AND channel >= ?",
+                         (brain_key, prefix))
+        while row and row[0][0] is not None and len(out) < self._SCAN_MAX:
+            ch = str(row[0][0])
+            if not ch.startswith(prefix):
+                break
+            out.append(ch)
+            row = self._read("SELECT MIN(channel) FROM sessions INDEXED BY idx_sessions_scope "
+                             "WHERE brain = ? AND channel > ?", (brain_key, ch))
+        return out
+
+    def _channel_last_message(self, keys: List[str], channel: str) -> float:
+        """Time of the newest message in any chat of `channel` (0 when it has none).
+
+        A chat's newest message is never later than its `updated_at` (a message sets both to the same instant, and
+        every later write only moves `updated_at` forward), so the chats are read newest first and the walk stops at
+        the first chat whose `updated_at` is not past the newest message found. Usually that is the second chat. It
+        was a MAX over every message of every chat of the channel (performance, 2026-12-14)."""
+        streams = [("SELECT s.id, s.updated_at, s.rowid AS _rid FROM sessions s INDEXED BY idx_sessions_scope "
+                    f"WHERE s.brain = ? AND s.channel = ? AND s.archived = ? {self._NEWEST}", (b, channel, state))
+                   for b in (keys or self._distinct_brains()) for state in (0, 1)]
+        best, seen, want = 0.0, 0, 8
+        while True:
+            rows = self._newest(streams, want)
+            for r in rows[seen:]:
+                got = self._read("SELECT MAX(ts) FROM messages WHERE session_id = ?", (r["id"],))
+                best = max(best, float((got[0][0] if got else 0) or 0))
+            seen = len(rows)
+            if len(rows) < want or float(rows[-1]["updated_at"] or 0) <= best:
+                return best
+            want *= 4
 
     def agent_activity(self, brain: Any, since: Dict[str, float], cap: int = 99,
                        count: bool = True) -> Dict[str, Dict[str, float]]:
@@ -1795,16 +2114,14 @@ class SessionStore:
         out: Dict[str, Dict[str, float]] = {}
         for slug, ts in since.items():
             ch = "agent:" + str(slug)
-            last_sql = f"(SELECT MAX(m.ts) FROM messages m JOIN sessions s ON s.id = m.session_id WHERE s.channel = ?{extra})"
-            if not count:
-                rows = self._read(f"SELECT 0, {last_sql}", tuple([ch] + list(bparams)))
-            else:
+            n = 0
+            if count:
                 rows = self._read(
-                    "SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM messages m JOIN sessions s ON s.id = m.session_id "
-                    f"WHERE s.channel = ?{extra} AND m.role = 'assistant' AND m.ts > ? LIMIT ?)), {last_sql}",
-                    tuple([ch] + list(bparams) + [float(ts or 0), max(1, int(cap)), ch] + list(bparams)))
-            n, last = (rows[0][0], rows[0][1]) if rows else (0, 0)
-            out[str(slug)] = {"n": int(n or 0), "last_at": float(last or 0)}
+                    "SELECT COUNT(*) FROM (SELECT 1 FROM messages m JOIN sessions s ON s.id = m.session_id "
+                    f"WHERE s.channel = ?{extra} AND m.role = 'assistant' AND m.ts > ? LIMIT ?)",
+                    tuple([ch] + list(bparams) + [float(ts or 0), max(1, int(cap))]))
+                n = rows[0][0] if rows else 0
+            out[str(slug)] = {"n": int(n or 0), "last_at": self._channel_last_message(list(bparams), ch)}
         return out
 
     # ── ghim / icon / project của một hội thoại ──
@@ -1930,11 +2247,10 @@ class SessionStore:
         rows = self._read(
             f"""
             SELECT p.id, p.name, p.icon, p.brain, p.pinned, p.created_at, p.updated_at,
-                   (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id) AS total_count,
-                   (SELECT COUNT(*) FROM sessions s {count_where}
+                   (SELECT COUNT(*) FROM sessions s INDEXED BY idx_sessions_project_count
+                    WHERE s.project_id = p.id) AS total_count,
+                   (SELECT COUNT(*) FROM sessions s INDEXED BY idx_sessions_project_count {count_where}
                     AND s.project_id = p.id) AS session_count,
-                   (SELECT COUNT(*) FROM sessions s {unread_where}
-                    AND s.project_id = p.id AND {UNREAD_SQL}{skip_sql}) AS unread_count,
                    (SELECT COUNT(*) FROM project_files f WHERE f.project_id = p.id) AS file_count,
                    (SELECT COUNT(*) FROM project_links l WHERE l.project_id = p.id) AS link_count,
                    -- Chỉ CÓ hay KHÔNG, không kéo cả 4000 ký tự về cho một danh sách bên trái.
@@ -1947,9 +2263,13 @@ class SessionStore:
             -- pinned first, then the most recent.
             ORDER BY (po.pos IS NULL), po.pos, p.pinned DESC, p.updated_at DESC, p.rowid DESC
             """,
-            (*count_params, *unread_params, *skip_params, *params),
+            (*count_params, *params),
         )
-        return [dict(r) for r in rows]
+        # Unread chats per project: one walk over the unread set of this history, shared by every project.
+        unread = {r[0]: int(r[1] or 0) for r in self._read(
+            f"SELECT s.project_id, COUNT(*) FROM {_UNREAD_FROM} {_unread_where(unread_where)}{skip_sql} "
+            "GROUP BY s.project_id", (*unread_params, *skip_params))}
+        return [{**dict(r), "unread_count": unread.get(r["id"], 0)} for r in rows]
 
     def set_project_order(self, brain: str, ids: List[str]) -> int:
         """The owner's order of the projects of `brain` (0.454.0). `ids` first to last; a project of the brain left out

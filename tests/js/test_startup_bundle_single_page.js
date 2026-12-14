@@ -125,7 +125,10 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    3101 (2026-12-13, -83 KB): the Settings, Mascot, Usage and Updates pages left console.js for console-settings.js
 //    (lazy group "settings"). console.js keeps the router and a small kit of shared helpers for page files.
 //    3100 (2026-12-14, -0.8 KB): the number next to Tasks left the rail (owner: the dot is enough, Tasks needs no mark).
-const CEILING = 3100 * 1024;
+//    3102 (2026-12-14, +2.0 KB): the History column keeps the list of each history it showed (sessions-ui.js), so going
+//    back to an assistant paints its chats at once, and drops an answer that lands after the owner moved on. The column
+//    is on the Chat page, the first screen, so this is start-up code by nature.
+const CEILING = 3102 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");
