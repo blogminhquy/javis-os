@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.11] - 2026-12-14
+### Sửa lỗi
+- Ngay sau khi khởi động lại hay cập nhật, tài khoản phụ đăng nhập đúng mật khẩu không còn bị báo "đang tạm dừng": Javis nạp plugin quản lý người dùng trước khi kết luận là chưa có.
+- Tắt, gỡ hay cập nhật gói quản lý người dùng sang bản bị từ chối thì gói đó thôi trả lời câu hỏi quyền ngay lần hỏi kế tiếp, không đợi khởi động lại.
+- Một plugin ghi `requires_api: .inf` không còn làm hỏng trang Plugin và việc nạp plugin.
+- Plugin cần Javis mới hơn không còn hiện là "đang nạp" trên thẻ.
+- Nút "Chạy ngay" trên việc của tài khoản đang tạm dừng nói đúng lý do thay vì "hàng việc đang đầy", và nút đẩy hàng việc bỏ qua việc đó để chạy việc kế tiếp.
+- Việc mới của chủ không còn bị gộp vào việc cùng tên của một tài khoản đang tạm dừng.
+
 ## [0.731.10] - 2026-12-14
 ### Sửa lỗi
 - **Bot trả lời khách lại chạy được trên Antigravity CLI, trong một phiên riêng chỉ có quyền của bot.** Bản trước chặn hẳn Antigravity cho bot ở mức Chỉ đọc, Đọc tài liệu và Được ghi rồi chuyển sang model khác. Nay bot giữ đúng model chủ đã chọn, chỉ bị siết quyền ngay trên model đó: chỉ thấy công cụ hub của chính nó (đúng brain, đúng mức), MCP dùng chung của máy được thay bằng máy chủ rỗng, công cụ đọc file và chạy lệnh riêng của CLI bị từ chối. Nếu model vẫn với tới công cụ riêng đó, lượt bị cắt trước khi khách nhận được gì, rồi hỏi lại một lần trên cùng model. Bot cần bản `agy` có lệnh `acp`, thiếu thì thẻ bot nói rõ cần cập nhật. Bot Toàn quyền vẫn chạy như kênh của chủ.
