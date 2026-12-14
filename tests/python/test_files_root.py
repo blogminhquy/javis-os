@@ -184,6 +184,21 @@ try:
           and "My Vault/attachments/anh.png" in names
           and "My Vault/01 - Daily/2026-07-30.md" in names)
     check("zip: giữ nguyên cây thư mục", "My Vault/attachments/" in names)
+    # 2026-12-14: the dashboard shows a "zipping" note until the download starts. A page cannot see that moment, so it
+    # sends a short token and the .zip answers with a cookie named after it (dashboard/folder-download.js).
+    def _cookies(resp):
+        return [v.decode() for k, v in resp.raw_headers if k == b"set-cookie"]
+    check("zip: không có token thì không đặt cookie nào", _cookies(zip_resp) == [])
+    marked = asyncio.run(main.files_zip(brain="brain", path=brain_rel, probe=0, t="abc12345"))
+    ck = _cookies(marked)
+    check("zip: có token thì trả cookie đánh dấu mang đúng tên token, trang đọc được, tự hết hạn",
+          len(ck) == 1 and ck[0].startswith("jvdl_abc12345=1;") and "Max-Age=60" in ck[0] and "Path=/" in ck[0]
+          and "httponly" not in ck[0].lower())
+    for bad in ("ab", "ABC12345", "abc;x=1", "a" * 17, "abc 123", "../../etc"):
+        odd = asyncio.run(main.files_zip(brain="brain", path=brain_rel, probe=0, t=bad))
+        check(f"zip: token lạ ({bad[:10]!r}) thì không đặt cookie", _cookies(odd) == [])
+    probed = asyncio.run(main.files_zip(brain="brain", path=brain_rel, probe=1, t="abc12345"))
+    check("zip probe: lần đo không đặt cookie (chưa có gì để tải)", isinstance(probed, dict) and probed.get("ok") is True)
 
     dl_dir = asyncio.run(main.files_download(brain="brain", path=brain_rel))
     check("download trỏ vào thư mục → tự nén .zip (không 404 nữa)",

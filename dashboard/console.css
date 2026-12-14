@@ -746,6 +746,11 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .ne-location-side { display: flex; flex-direction: column; flex: 0 0 280px; min-height: 0; max-width: 75vw; border-right: 1px solid var(--border); padding-right: 10px; }
 .ne-location-side > button { align-self: flex-end; }
 @media (max-width: 700px) { .fm-edit > .ne-location-side { position: absolute; inset: 0 auto 0 0; z-index: 5; width: 280px; background: var(--bg); } }
+/* The note shown while the server zips a folder (folder-download.js). The look of every short notice (.mp-toast), plus
+   a turning ring; it can be tapped away. */
+.mp-toast.dl-note { display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 32px); border-radius: 14px; pointer-events: auto; cursor: pointer; line-height: 1.35; }
+.mp-toast.dl-note::before { content: ""; flex: none; width: 16px; height: 16px; border: 2px solid rgba(255, 255, 255, .35); border-top-color: currentColor; border-radius: 50%; animation: dlSpin .8s linear infinite; }
+@keyframes dlSpin { to { transform: rotate(360deg); } }
 /* Files page: the path line and a row's buttons (moved here from console.js's injected styles on 2026-12-14). */
 .fm-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .fm-crumb { flex: 1; min-width: 160px; font-size: 15px; color: var(--text3); }

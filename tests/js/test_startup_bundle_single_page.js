@@ -38,6 +38,8 @@ const MOVED = {
   settings: ["console-settings.js"],
   // 2026-12-14: the Excel, Word and PDF viewer, fetched when such a file opens.
   docview: ["doc-view.css", "doc-view.js"],
+  // 2026-12-14: a folder download's measuring and its "zipping" note, fetched when a folder is downloaded.
+  folderdl: ["folder-download.js"],
 };
 Object.keys(MOVED).forEach(group => MOVED[group].forEach(f => {
   check(f + " loads with the group \"" + group + "\"", files(group).includes(f), files(group));

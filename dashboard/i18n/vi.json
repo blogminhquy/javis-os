@@ -1519,6 +1519,7 @@
   "cs.dl_read_err": "Không đọc được thư mục: ",
   "cs.dl_empty": "Thư mục \"{ten}\" không có file nào để tải.",
   "cs.dl_confirm": "\"{ten}\" có {so} file, khoảng {mb} MB.\nNén thành .zip và tải về?",
+  "cs.dl_zipping": "Đang nén \"{ten}\": {so} file, khoảng {mb} MB. Nén xong sẽ tự tải về.",
   "cs.fm_search_ph": "Tìm file trong toàn brain...",
   "cs.fm_search_clear": "Xoá tìm kiếm",
   "cs.fm_search_scope": "Phạm vi tìm kiếm",
