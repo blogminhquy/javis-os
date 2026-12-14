@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.729.2] - 2026-12-14
+### Sửa lỗi
+- **Một số thông báo ngắn trước đây không bao giờ hiện, giờ đã hiện.** Có bảy chỗ trong app gọi một hàm thông báo chưa từng tồn tại, nên bạn bấm xong mà không thấy gì: bật hoặc tắt "tự xếp chat vào dự án", cảnh báo khi thêm tài khoản model mà tài khoản chưa chạy được, lỗi khi đổi tên file trùng tên, lời nhắc "sửa note trên điện thoại đã tắt". Giờ các chỗ đó dùng chung thông báo sẵn có của app.
+### Cải thiện
+- **Thông báo dài đọc được trên điện thoại.** Trước đây thông báo chỉ rộng nửa màn hình, câu dài bị bẻ thành cột hẹp và bị góc bo tròn cắt chữ. Giờ nó rộng theo chữ, tối đa gần hết màn hình, và ở lại lâu hơn khi câu dài để kịp đọc.
+
 ## [0.729.1] - 2026-12-14
 ### Bảo mật
 - **Mã phiên đăng nhập không còn nằm nguyên văn trên đĩa.** Javis giờ chỉ lưu bản băm của mã phiên, nên ai đọc được file phiên cũng không dùng nó để đăng nhập thành bạn được.
