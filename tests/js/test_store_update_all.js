@@ -9,7 +9,12 @@
 //     fingerprint of what was inspected as the consent: no shorter path;
 //   - a pack whose download is not what the list showed (another id, another file, code where the catalog said
 //     data only, another pack replaced, no fingerprint in the catalog) is NOT installed;
-//   - a pack keeps its on/off state, one failure does not stop the others.
+//   - a pack keeps its on/off state, one failure does not stop the others;
+//   - a pack that replaces another one names it in the list and is never switched on by the list itself (the
+//     server's official-store rule decides), a pack whose items live in another brain is left alone, and a
+//     download that adds an inbox channel the catalog did not list is not installed;
+//   - the dialog itself, run on a small fake page: Cancel holds the focus, the confirm runs once, the dialog cannot
+//     be closed mid-run.
 const fs = require("fs");
 const path = require("path");
 
@@ -73,6 +78,18 @@ check("replacing the pack the list named passes",
   P.updateGuard(plan[2], { id: "javis.new-id", sha256: "n1", tier: "data", replaces: ["javis.old-id"] }) === "");
 check("no fingerprint in the catalog: never installed in bulk",
   P.updateGuard(Object.assign({}, item, { sha256: "" }), null) !== "");
+check("items in another brain: never installed in bulk",
+  P.updateGuard(Object.assign({}, item, { otherBrain: true }), null) === "other_brain");
+check("an inbox channel the catalog did not list is stopped",
+  P.updateGuard(item, Object.assign({}, good, { channels: ["channels/shop.py"] })) === "adds_channel");
+check("an inbox channel the catalog lists passes",
+  P.updateGuard(Object.assign({}, item, { channels: ["shop"] }),
+                Object.assign({}, good, { channels: ["channels/shop.py"] })) === "");
+const withBrain = P.updatePlan([pack({ id: "javis.far", add_to_brain: true, items_brain: "Work" }),
+                                pack({ id: "javis.chan", tier: "code", provides: { channels: ["shop"] } })]);
+check("the plan carries the other brain and the channels the catalog lists",
+  withBrain[0].otherBrain === true && withBrain[0].brainName === "Work"
+  && withBrain[1].otherBrain === false && withBrain[1].channels.join() === "shop", withBrain);
 
 // ---- The run: same two steps as a single update, in order, one pack at a time ----
 function fakeServer(over) {
@@ -109,6 +126,20 @@ function fakeServer(over) {
   check("a pack that is on stays on, a pack that is off stays off",
     s1.calls[1][1].enable === true && s1.calls[3][1].enable === false, [s1.calls[1][1].enable, s1.calls[3][1].enable]);
   check("each row reports running then done", steps.join(" ") === "0:run 0:done 1:run 1:done 2:run 2:done", steps);
+  // A replacement is never switched on by the list: `enable: false` leaves it to the server, which carries the old
+  // pack's state over only for the official store's own release.
+  check("a pack that replaces another one is sent with enable false, even when the old one is on",
+    plan[2].enabled === true && s1.calls[5][1].enable === false, s1.calls[5][1]);
+  const sOff = fakeServer((url, body) => (url === "/packs/install" && body.staging_id === "sn")
+    ? { ok: true, id: "javis.new-id", enabled: false } : null);
+  const rowsOff = await P.runUpdateAll(plan, null, sOff.post, "brain");
+  check("when the server leaves a replacement off, its row says so", rowsOff[2].ok === true && rowsOff[2].off === true
+    && rowsOff[0].off === false, rowsOff);
+  // Items in another brain: nothing is sent, and the row says which brain.
+  const sFar = fakeServer();
+  const rowsFar = await P.runUpdateAll(withBrain.slice(0, 1), null, sFar.post, "brain");
+  check("a pack whose items live in another brain never reaches the server",
+    rowsFar[0].ok === false && sFar.calls.length === 0 && rowsFar[0].error.includes("Work"), rowsFar[0]);
 
   // A download that is not what the list showed is never committed; the others still run.
   const s2 = fakeServer((url, body) => (url === "/packs/install-url" && body.url === "https://store.example/d.zip")
@@ -141,7 +172,83 @@ function fakeServer(over) {
   check("the kind chips of the banner are still there", /data-kho-moi/.test(src));
   check("pressing it opens the dialog on the packs with an update",
     src.includes('host.querySelectorAll("[data-kho-update-all]").forEach(b => b.onclick = () => showUpdateAll(el, host, capNhat))'));
-  check("Cancel holds the focus, so Enter out of habit installs nothing", /cancel\.focus\(\);/.test(src));
+
+  // ---- The dialog, run for real on a small fake page ----
+  // No jsdom in the repo. The fake does not parse HTML: it keeps the string given to innerHTML, hands out one stub
+  // per id found in it and one stub per selector asked for, and records focus and closing.
+  function fakePage(answer) {
+    const made = {}, focus = [], calls = [];
+    const stub = (key) => made[key] || (made[key] = {
+      key, onclick: null, disabled: false, textContent: "", className: "", innerHTML: "", style: {},
+      focus() { focus.push(key); }, scrollIntoView() {},
+      querySelector(sel) { return stub(key + " " + sel); },
+      querySelectorAll() { return []; },
+    });
+    const box = {
+      id: "packModal", className: "", onclick: null, _html: "", closed: 0,
+      set innerHTML(v) { this._html = v; }, get innerHTML() { return this._html; },
+      classList: { add() {}, remove: (c) => { if (c === "open") box.closed += 1; }, contains: () => false },
+      querySelectorAll: (sel) => [stub(sel)], querySelector: (sel) => stub(sel),
+    };
+    const page = {
+      getElementById: (id) => id === "packModal" ? box : (box._html.includes('id="' + id + '"') ? stub("#" + id) : null),
+      querySelector: () => null, querySelectorAll: () => [], createElement: () => box, body: { appendChild() {} },
+    };
+    const fetchFake = (url, opt) => {
+      const body = opt && opt.body ? JSON.parse(opt.body) : null;
+      calls.push([url, body]);
+      return Promise.resolve({ json: () => Promise.resolve(answer(url, body, { box, stub })) });
+    };
+    const w = { ic: () => "<svg></svg>", Alpine: { store: () => ({ go() {} }) } };
+    new Function("window", "document", "fetch", src)(w, page, fetchFake);
+    return { P: w.JavisPacks, box, stub, focus, calls };
+  }
+  const reply = (url, body) => url === "/packs/install-url"
+    ? ({ "https://store.example/d.zip": { ok: true, id: "javis.data", sha256: "d1", tier: "data", replaces: [], staging_id: "sd" },
+         "https://store.example/c.zip": { ok: true, id: "javis.code", sha256: "c1", tier: "code", replaces: [], staging_id: "sc" },
+         "https://store.example/n.zip": { ok: true, id: "javis.new-id", sha256: "n1", tier: "data", replaces: ["javis.old-id"],
+                                          staging_id: "sn" } })[body.url] || { ok: false, error: "no such file" }
+    : url === "/packs/install" ? { ok: true, enabled: body.enable } : { ok: false };
+  let midRun = null;
+  const pg = fakePage((url, body, env) => {
+    if (url === "/packs/install-url" && !midRun) {
+      // The owner presses Cancel, the X and the confirm again while the first pack is downloading.
+      env.stub("#pkUpdAllCancel").onclick();
+      env.stub('[data-act="close"]').onclick();
+      env.stub("#pkUpdAllGo").onclick();
+      midRun = { closed: env.box.closed, goOff: env.stub("#pkUpdAllGo").disabled };
+    }
+    return reply(url, body);
+  });
+  const far = pack({ id: "javis.far", name: { vi: "Far" }, add_to_brain: true, items_brain: "Work" });
+  pg.P.showUpdateAll({}, { innerHTML: "", querySelectorAll: () => [] }, STORE.concat([far]));
+  const html = pg.box._html;
+  check("the dialog lists every pack with an update", ["javis.data", "javis.code", "javis.new-id", "javis.far"]
+    .every((id, i) => html.includes('data-upd-row="' + i + '"')) && !html.includes('data-upd-row="4"'));
+  check("the list names the pack a replacement removes", html.includes("<code>javis.old-id</code>"));
+  check("the list says before the confirm why the other-brain pack is left alone",
+    html.includes("pkm-upd-row skip") && html.includes("Work"));
+  check("the confirm button counts only the packs it will update", />[^<]*3[^<]*<\/button>/.test(
+    html.slice(html.indexOf('id="pkUpdAllGo"'))), html.slice(html.indexOf('id="pkUpdAllGo"'), html.indexOf('id="pkUpdAllGo"') + 80));
+  check("Cancel holds the focus when the dialog opens, so Enter out of habit installs nothing",
+    pg.focus.length === 1 && pg.focus[0] === "#pkUpdAllCancel", pg.focus);
+  check("nothing is sent before the confirm", pg.calls.length === 0, pg.calls);
+  await pg.stub("#pkUpdAllGo").onclick();
+  const posts = pg.calls.filter(c => c[1]);
+  check("the confirm runs the three packs once, even when pressed again mid-run",
+    posts.map(c => c[0]).join(" ") === "/packs/install-url /packs/install /packs/install-url /packs/install "
+      + "/packs/install-url /packs/install", posts.map(c => c[0]));
+  check("the dialog cannot be closed while packs are being installed",
+    midRun && midRun.closed === 0 && midRun.goOff === true, midRun);
+  check("after the run the result line reports the pack left alone", pg.stub("#pkUpdNote").className.includes("pkm-upd-done")
+    && pg.stub("#pkUpdNote").className.includes("mixed") && pg.stub("#pkUpdNote").textContent.includes("3"),
+    [pg.stub("#pkUpdNote").className, pg.stub("#pkUpdNote").textContent]);
+  check("the confirm button is gone and Close takes the focus",
+    pg.stub("#pkUpdAllGo").style.display === "none" && pg.focus[pg.focus.length - 1] === "#pkUpdAllCancel"
+    && pg.stub("#pkUpdAllCancel").disabled === false);
+  pg.stub("#pkUpdAllCancel").onclick();
+  check("closing after the run closes the dialog and reloads the Store",
+    pg.box.closed === 1 && pg.calls.some(c => !c[1] && String(c[0]).startsWith("/packs/store")), pg.calls.slice(-1));
   const css = fs.readFileSync(path.join(ROOT, "dashboard", "console.css"), "utf8");
   check("the dialog rows and the banner button are styled",
     [".kho-update-all", ".pkm-upd-list", ".pkm-upd-row", ".pkm-upd-done"].every(k => css.includes(k)));
@@ -149,7 +256,10 @@ function fakeServer(over) {
   const en = require(path.join(ROOT, "dashboard", "i18n", "en.json"));
   const keys = ["store.update_all.btn", "store.update_all.go", "store.update_all.code.title", "store.update_all.code.body",
                 "store.update_all.keep_state", "store.update_all.running", "store.update_all.result_ok",
-                "store.update_all.result_mixed", "store.update_all.needs_review"];
+                "store.update_all.result_mixed", "store.update_all.needs_review", "store.update_all.replaces",
+                "store.update_all.channel", "store.update_all.channel.body", "store.update_all.other_brain",
+                "store.update_all.now_off", "store.update_all.st.run", "store.update_all.st.done",
+                "store.update_all.st.fail"];
   check("every text of the flow is in vi.json and en.json", keys.every(k => vi[k] && en[k]),
     keys.filter(k => !vi[k] || !en[k]));
   const dash = String.fromCharCode(0x2014), ndash = String.fromCharCode(0x2013);

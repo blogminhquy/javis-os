@@ -113,7 +113,8 @@ check("the notice says a pack or all of them can be updated", loud and ("tất c
                                                                     or "all of them at once" in loud["body"]))
 
 # A state file written while the notice was "info": what was filed under Filtered is announced once more, what rang
-# is not repeated.
+# is not repeated. (Group back on "all": there only the inbox can tell which notices were filtered.)
+NP.set_mode("update", "all")
 inbox.add("- Old quiet: 1.0.0 → 1.1.0", kind="system", title="quiet", source="store", channel=PU.CHANNEL,
           dedup=PU.OLD_DEDUP + "javis.quiet@1.1.0", group="update", level="info", filtered=True, why="mode")
 inbox.add("- Old loud: 2.0.0 → 2.1.0", kind="system", title="loud", source="store", channel=PU.CHANNEL,
@@ -126,6 +127,16 @@ check("a version whose old notice was filtered away is announced once at the new
       back and "Quiet" in back["title"] + back["body"] and "Loud" not in back["title"] + back["body"]
       and not back.get("filtered"), back)
 check("and only once", PU.notify(pending) is None and PU._load().get(PU.RULE_KEY) == PU.RULE, PU._load())
+
+# With the group on "Important and up" every "info" notice was filtered, and the old notice may be long gone from the
+# inbox (it trims read items first): the pending versions are announced once without needing to find it.
+NP.set_mode("update", "important")
+PU._save({"javis.trimmed": "3.1.0"})
+gone = [{"id": "javis.trimmed", "name": "Trimmed", "from": "3.0.0", "to": "3.1.0"}]
+late = PU.notify(gone)
+check("on 'Important and up' a version told only by a filtered notice is announced, even with that notice gone",
+      late and "Trimmed" in late["title"] + late["body"] and not late.get("filtered"), late)
+check("and that too only once", PU.notify(gone) is None)
 
 # A dashboard left open never asks /version again: the rail's once-a-minute poll carries the check too.
 import threading  # noqa: E402

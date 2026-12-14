@@ -101,6 +101,11 @@ def _forget_filtered(told: Dict[str, str]) -> Dict[str, str]:
     (already read, never seen) is not counted as told, so it is announced once at the new level. A version whose
     notice did ring stays told."""
     import inbox
+    import notify_policy
+    # With the group on "Important and up" every "info" notice was filtered, and the old notice itself may be gone
+    # from the inbox by now (it keeps a fixed number of items and trims read ones first): nothing counts as told.
+    if notify_policy.mode_of("update")["mode"] == "important":
+        return {}
     out = dict(told)
     for it in inbox.danh_sach(limit=500, include_hidden=True):
         key = str(it.get("dedup") or "")

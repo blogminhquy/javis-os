@@ -2023,6 +2023,10 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .pkm-upd-ver b { font-weight: 600; color: var(--accent); }
 .pkm-upd-note { margin-top: 4px; font-size: 16px; line-height: 1.45; color: var(--danger-ink); overflow-wrap: anywhere; }
 .pkm-upd-note:empty { display: none; }
+/* Said before the confirm: the pack this one replaces, or why the list leaves this pack alone. */
+.pkm-upd-info { margin-top: 4px; font-size: 16px; line-height: 1.45; color: var(--text2); overflow-wrap: anywhere; }
+.pkm-upd-info code { font-size: 15px; }
+.pkm-upd-row.skip .pkm-upd-ver b { color: var(--text2); }
 .pkm-upd-row.done .pkm-upd-note { color: var(--text2); }
 .pkm-upd-st { flex: none; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; }
 .pkm-upd-st .pkm-quay { width: 20px; height: 20px; }

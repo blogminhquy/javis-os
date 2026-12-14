@@ -470,34 +470,56 @@
   // ---- Update every installed pack in one go (2026-12-14) ----
   //
   // The banner lists what can be updated; before this each pack had to be opened, read and confirmed on its own,
-  // so five updates were five rounds of the same screen. "Update all" asks ONCE, on a list of every pack with its
-  // old and new version and a "Runs code" mark, then runs the same two server steps as a single update for each
-  // pack, in order: `/packs/install-url` (download, inspect, fingerprint checked against the catalog) and
-  // `/packs/install` (commit with that fingerprint as the consent). No new server route and no shorter path.
+  // so five updates were five rounds of the same screen. "Update all" asks ONCE, on a list of every pack, then runs
+  // the same two server steps as a single update for each pack, in order: `/packs/install-url` (download, inspect,
+  // fingerprint checked against the catalog) and `/packs/install` (commit with that fingerprint as the consent). No
+  // new server route and no shorter path.
   //
-  // What the one confirm covers is exactly what the list showed. `updateGuard` stops a pack whose download is not
-  // what the catalog described (another id, another fingerprint, code where the catalog said data only, another
-  // pack replaced): that one is left alone and the owner updates it from its own card, where the full screen shows
-  // what it runs. A pack keeps its on/off state.
+  // The one confirm covers what the list shows for each pack, taken from the catalog: old and new version, whether
+  // it runs code, whether it adds an inbox channel, and which installed pack it replaces. `updateGuard` stops a
+  // pack whose download goes beyond that (another id, another fingerprint, code where the catalog said data only, a
+  // channel the catalog did not list, another pack replaced): that one is left alone and the owner updates it from
+  // its own card, where the full screen shows what it runs.
+  //
+  // Two kinds of pack are never updated from here, and the list says so before the confirm: one with no
+  // fingerprint in the catalog, and one whose assistants and skills live in another brain than the one open
+  // (installing writes into the open brain, which the single screen spells out and a list of many cannot).
+  //
+  // On/off state: a pack keeps its own. A pack that REPLACES another one is sent with `enable: false`, so the
+  // server's rule decides (`pack_install._bat_sau_cai`: the old pack's state carries over only for the official
+  // store's own release); a store someone else configured cannot have its replacement switched on by this list.
   function updatePlan(packs) {
     return (packs || []).filter(coBanMoi).map(g => {
       const dl = g.download || {};
       return { id: String(g.id || ""), name: nn(g.name, g.id), from: String(g.installed_version || ""),
                to: String(g.version || ""), code: g.tier === "code", url: String(dl.url || ""),
                sha256: String(dl.sha256 || ""), enabled: g.enabled !== false,
-               replaces: String(g.replaces_installed || ""), pack: g };
+               replaces: String(g.replaces_installed || ""),
+               channels: (((g.provides || {}).channels) || []).map(String),
+               otherBrain: !!g.add_to_brain, brainName: String(g.items_brain || ""), pack: g };
     });
   }
 
-  // "" when the inspected download `d` is the pack the list showed, otherwise why not (a short code).
+  // "" when the pack may be updated from the list, otherwise why not (a short code). With no `d` it answers what
+  // is known before any download; with the inspected download `d` it checks that `d` is the pack the list showed.
   function updateGuard(item, d) {
     if (!item.url || !item.sha256) return "no_fingerprint";
+    if (item.otherBrain) return "other_brain";
     if (!d) return "";
     if (String(d.id || "") !== item.id) return "other_id";
     if (String(d.sha256 || "") !== item.sha256) return "other_file";
     if (d.tier === "code" && !item.code) return "runs_code";
     if ((d.replaces || []).some(x => x !== item.replaces)) return "replaces_other";
+    const listed = item.channels || [];
+    const stem = x => String(x).replace(/^.*\//, "").replace(/\.py$/, "");
+    if ((d.channels || []).some(x => !listed.includes(stem(x)))) return "adds_channel";
     return "";
+  }
+
+  // The words for a pack the list leaves alone.
+  function updateSkipText(item, why) {
+    if (why === "other_brain") return tw("store.update_all.other_brain", { brain: item.brainName || "?" });
+    return tw("store.update_all.needs_review");
   }
 
   // Runs the plan one pack at a time. `onStep(i, state, info)` with state "run" | "done" | "fail"; `post` is
@@ -512,17 +534,22 @@
         const row = { id: it.id, ok: false, error: error, review: !!review };
         out.push(row); step(i, "fail", row);
       };
+      const before = updateGuard(it, null);
+      if (before) { fail(updateSkipText(it, before), true); continue; }
       step(i, "run", null);
-      if (updateGuard(it, null)) { fail(tw("store.update_all.needs_review"), true); continue; }
       const d = await send("/packs/install-url", { url: it.url, expect_sha256: it.sha256 });
       if (!d || !d.ok) { fail((d && d.error) || tw("store.download_failed")); continue; }
-      if (updateGuard(it, d)) { fail(tw("store.update_all.needs_review"), true); continue; }
+      const why = updateGuard(it, d);
+      if (why) { fail(updateSkipText(it, why), true); continue; }
       const r = await send("/packs/install", {
-        staging_id: d.staging_id, consent_sha256: d.sha256, enable: it.enabled,
+        staging_id: d.staging_id, consent_sha256: d.sha256,
+        enable: it.replaces ? false : it.enabled,
         source: d.source || { kind: "zip" }, brain: brain || "brain",
       });
       if (!r || !r.ok) { fail((r && r.error) || tw("store.install_failed")); continue; }
-      const row = { id: it.id, ok: true, renamed: ((r.vault || {}).doi_ten || []) };
+      const row = { id: it.id, ok: true, renamed: ((r.vault || {}).doi_ten || []),
+                    // It was on and the server left the new version off (a replacement from another store).
+                    off: it.enabled && r.enabled === false, warning: String(d.warning || "") };
       out.push(row); step(i, "done", row);
     }
     return out;
@@ -543,30 +570,43 @@
   function showUpdateAll(el, host, packs) {
     const plan = updatePlan(packs);
     if (!plan.length) return;
-    const nCode = plan.filter(x => x.code).length;
+    const skip = plan.map(x => updateGuard(x, null));
+    const nRun = skip.filter(x => !x).length;
+    const nCode = plan.filter((x, i) => x.code && !skip[i]).length;
+    const hasChannel = plan.some((x, i) => x.channels.length && !skip[i]);
     let running = false, finished = false;
     const m = modal(pkmDau(null, esc(tw("store.update_all.btn")),
         esc(tw("store.updates_count", { count: plan.length }) + " " + tw("store.updates_tail")))
       + '<div class="pkm-than">'
       + '<ul class="pkm-upd-list">' + plan.map((x, i) =>
-          '<li class="pkm-upd-row" data-upd-row="' + i + '">' + veAvatar(x.pack)
+          '<li class="pkm-upd-row' + (skip[i] ? " skip" : "") + '" data-upd-row="' + i + '">' + veAvatar(x.pack)
           + '<div class="pkm-upd-chu"><div class="pkm-upd-ten">' + esc(x.name) + '</div>'
-          // The "Runs code" mark sits on the version line: a long name then wraps without pushing it around.
+          // The marks sit on the version line: a long name then wraps without pushing them around.
           + '<div class="pkm-upd-ver">' + esc(x.from) + ' ' + ic("arrow-right") + ' <b>' + esc(x.to) + '</b>'
-          + (x.code ? ' <span class="kho-chip-ma">' + tw("store.tier.code") + '</span>' : "") + '</div>'
+          + (x.code ? ' <span class="kho-chip-ma">' + tw("store.tier.code") + '</span>' : "")
+          + (x.channels.length ? ' <span class="kho-chip-ma">' + tw("store.update_all.channel") + '</span>' : "")
+          + '</div>'
+          // What else the confirm covers for this pack, said before the button: the pack it replaces, or why
+          // this list leaves it alone.
+          + (x.replaces && !skip[i]
+              ? '<div class="pkm-upd-info">' + tw("store.update_all.replaces",
+                  { id: '<code>' + esc(x.replaces) + '</code>' }) + '</div>' : "")
+          + (skip[i] ? '<div class="pkm-upd-info">' + esc(updateSkipText(x, skip[i])) + '</div>' : "")
           + '<div class="pkm-upd-note" data-upd-note></div></div>'
           + '<div class="pkm-upd-st" data-upd-st></div></li>').join("") + '</ul>'
       + (nCode
           ? '<div class="pkm-canh vang"><div class="pkm-canh-tieu">' + ic("triangle-alert")
             + esc(tw("store.update_all.code.title", { count: nCode })) + infoBtn() + '</div>'
-            + infoBody(esc(tw("store.update_all.code.body"))) + '</div>'
+            + infoBody(esc(tw("store.update_all.code.body"))
+                + (hasChannel ? '<br><br>' + esc(tw("store.update_all.channel.body")) : "")) + '</div>'
           : "")
       + '<div class="pkm-upd-keep">' + esc(tw("store.update_all.keep_state")) + '</div>'
       + '</div>'
       + '<div class="pkm-chan"><span class="mp-note" id="pkUpdNote"></span>'
       + '<button class="mp-btn" id="pkUpdAllCancel">' + tw("common.cancel") + '</button>'
-      + '<button class="mp-btn primary" id="pkUpdAllGo">'
-      + esc(tw("store.update_all.go", { count: plan.length })) + '</button></div>', true);
+      + (nRun ? '<button class="mp-btn primary" id="pkUpdAllGo">'
+          + esc(tw("store.update_all.go", { count: nRun })) + '</button>' : "")
+      + '</div>', true);
 
     const note = document.getElementById("pkUpdNote");
     const go = document.getElementById("pkUpdAllGo");
@@ -582,6 +622,7 @@
     m.onclick = (e) => { if (e.target === m) close(); };
     cancel.onclick = close;
     cancel.focus();     // Enter out of habit must not be "yes, install"
+    if (!go) return;
 
     go.onclick = async () => {
       if (running || finished) return;
@@ -589,19 +630,26 @@
       go.disabled = true; cancel.disabled = true;
       m.querySelectorAll('[data-act="close"]').forEach(b => { b.disabled = true; });
       const row = i => m.querySelector('[data-upd-row="' + i + '"]');
+      let nth = 0;
       const rows = await runUpdateAll(plan, (i, state, info) => {
         const li = row(i);
         if (!li) return;
+        if (skip[i]) return;      // its row already says why it is left alone
         li.className = "pkm-upd-row " + state;
         li.querySelector("[data-upd-st]").innerHTML = updateRowState(state);
         const nt = li.querySelector("[data-upd-note]");
         if (state === "run") {
-          note.textContent = tw("store.update_all.running", { i: i + 1, n: plan.length });
+          nth += 1;
+          note.textContent = tw("store.update_all.running", { i: nth, n: nRun });
           if (li.scrollIntoView) li.scrollIntoView({ block: "nearest" });
         } else if (state === "fail") nt.textContent = info.error;
-        else if (state === "done" && info.renamed.length) {
-          nt.innerHTML = info.renamed.map(x => tw("store.installed_renamed.row",
-            { goc: '<code>' + esc(x.goc || "") + '</code>', moi: '<code>' + esc(x.slug || "") + '</code>' })).join(", ");
+        else if (state === "done") {
+          const said = [];
+          if (info.off) said.push(esc(tw("store.update_all.now_off")));
+          if (info.warning) said.push(esc(info.warning));
+          if (info.renamed.length) said.push(info.renamed.map(x => tw("store.installed_renamed.row",
+            { goc: '<code>' + esc(x.goc || "") + '</code>', moi: '<code>' + esc(x.slug || "") + '</code>' })).join(", "));
+          nt.innerHTML = said.join("<br>");
         }
       }, null, (typeof currentBrainPath === "function" ? currentBrainPath() : "") || "brain");
       running = false; finished = true;
