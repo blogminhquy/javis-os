@@ -491,6 +491,8 @@
     ACCT_NAMES = {};
     ACCT_ITEMS = {};
     ACCT_KEYED = { "anthropic-cli": claudeP.auth_mode === "api_key" };
+    TAG_PLAN = {};
+    PLAN_CLI.forEach(pid => { const pp = pById(pid); if (pp && pp.plan && !ACCT_KEYED[pid]) TAG_PLAN[pid] = pp.plan; });
     PLAN_CLI.forEach(pid => {
       const l = accts[pid] || [];
       ACCT_ITEMS[pid] = l;
@@ -1412,6 +1414,7 @@
   let ACCT_NAMES = {};      // plan card id -> account 1's label
   let ACCT_ITEMS = {};      // plan card id -> its account list, so saving a name keeps order and on/off
   let ACCT_KEYED = {};      // plan card id -> true while it runs on an API key (no plan account is in use)
+  let TAG_PLAN = {};        // plan card id -> the plan its tag names ("Pro plan"), so the status line does not repeat it
   const acctNameField = (pid) => `<input class="js-input prov-acname" data-acname="${esc(pid)}" maxlength="60" autocomplete="off"
     spellcheck="false" placeholder="${esc(t("models.acname_ph"))}" value="${esc(ACCT_NAMES[pid] || "")}">`;
   // The typed name, "" when the card has no name box, or null after pointing at the empty box: the sign-in waits.
@@ -1447,11 +1450,19 @@
     return cur && !(cur.main || cur.id === "main") ? cur : null;
   };
   // " · name · e-mail · plan" of the account in use. `own` is what the card's own login (account 1) reports.
+  // Each part once (2026-12-14): an account named by its e-mail read "a@b · a@b · Ultra", and a plan the card's tag
+  // already shows ("Pro plan") came back as "· Pro" on the status line, which wraps to two or three lines on a phone.
   const acctLine = (pid, own) => {
     const cur = acctInUse(pid);
-    if (!cur) return acctNameTag(pid) + (own || []).filter(Boolean).map(x => " · " + x).join("");
-    const no = (ACCT_ITEMS[pid] || []).indexOf(cur) + 1;
-    return [cur.label || t("models.pacct_n", { n: no }), cur.email, cur.plan].filter(Boolean).map(x => " · " + x).join("");
+    const parts = !cur ? [ACCT_NAMES[pid]].concat(own || [])
+      : [cur.label || t("models.pacct_n", { n: (ACCT_ITEMS[pid] || []).indexOf(cur) + 1 }), cur.email, cur.plan];
+    const seen = new Set([String(TAG_PLAN[pid] || "").trim().toLowerCase()]);
+    return parts.filter((x) => {
+      const k = String(x || "").trim().toLowerCase();
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).map(x => " · " + x).join("");
   };
   // A subscription CLI with nothing set picks its own model by plan, which Javis cannot read: say so instead of "default".
   const PLAN_CLI = ["anthropic-cli", "openai-oauth", "grok-cli", "antigravity-cli"];

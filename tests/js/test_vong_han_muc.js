@@ -83,6 +83,14 @@ check("a card turns red by the ring's own rule for the card's model", models.ind
   && models.indexOf('data-plan-model="${esc(prof(p.id).model || "")}"') !== -1);
 check("brand names come from plan-limit.js, not a copy", src.indexOf("api.BRAND = BRAND") !== -1 && models.indexOf("PLAN_BRAND") === -1);
 check("the card drawing stays out of the start-up bundle", src.indexOf("data-plan-meter") === -1);
+// Phone card head (2026-12-14): no grip (a long press drags), logo at the top, the status line says each part once.
+const ccss = fs.readFileSync(path.join(ROOT, "dashboard/console.css"), "utf8");
+check("phone: the card head drops the grip and tops the logo", /@media \(max-width: 600px\) \{[\s\S]*?\.ord-card \.ord-head \.ord-grip \{ display: none; \}/.test(ccss)
+  && ccss.indexOf(".ord-card .ord-head { align-items: flex-start;") !== -1);
+check("a long press on the head still drags a card", fs.readFileSync(path.join(ROOT, "dashboard/models-order.js"), "utf8")
+  .indexOf('ev.target.closest(".ord-head, .ord-acct")') !== -1);
+check("the status line skips repeats and the plan the tag shows", /const seen = new Set\(\[String\(TAG_PLAN\[pid\]/.test(models)
+  && /if \(!k \|\| seen\.has\(k\)\) return false;/.test(models));
 const keys = ["lim.title", "lim.session", "lim.week", "lim.used", "lim.reset_hm", "lim.reset_m", "lim.reset_at", "lim.fresh",
   "lim.at", "lim.none_short", "lim.none_claude", "lim.none_codex", "lim.none_grok", "lim.none_agy", "lim.het", "lim.het_short",
   "lim.het_no_reset", "lim.no_meter", "lim.het_other", "lim.card_at"];

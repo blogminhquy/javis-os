@@ -140,7 +140,7 @@ check("an API card's first key is saved under the typed name",
 check("the card's status line carries the name of the account in use (account 1's while it runs)",
   (CL.match(/esc\(acctLine\(p\.id, /g) || []).length === 2 && (CL.match(/esc\(acctNameTag\(p\.id\)\)/g) || []).length === 1
   && /acctLine\("anthropic-cli", \[d\.email, d\.plan\]\)/.test(RC)
-  && /if \(!cur\) return acctNameTag\(pid\)/.test(JS));
+  && /const parts = !cur \? \[ACCT_NAMES\[pid\]\]\.concat\(own \|\| \[\]\)/.test(JS));
 check("adding another plan account needs its name; every plan account can be renamed, account 1 too",
   /if \(!box\.dataset\.re && !needLabel\(box\)\) return;/.test(B)
   && (B.match(/!needLabel\(box\)/g) || []).length === 2
