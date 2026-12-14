@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.4] - 2026-12-14
+### Cải thiện
+- **Nền cho việc nhiều người dùng chung một máy Javis**: lõi giờ lưu được tài khoản của người khác ngoài chủ máy, mỗi người đăng nhập bằng tên và mật khẩu riêng trên cùng màn đăng nhập. Javis chưa có màn tạo tài khoản, phần đó thuộc gói cài thêm ra sau, nên máy một người không thay đổi gì.
+### Bảo mật
+- **Máy có người thứ hai thì luôn bắt đăng nhập**: kể cả khi mở ngay trên chính máy đó, và chủ máy không tắt đăng nhập được cho tới khi xoá các tài khoản kia.
+- **Khoá hoặc xoá một tài khoản là có hiệu lực ngay**: các thiết bị đang đăng nhập của người đó bị đăng xuất, mã truy cập API của họ bị từ chối. Dữ liệu họ tạo vẫn còn.
+- **Thiết bị của ai người đó quản**: thẻ Bảo mật chỉ liệt kê và đăng xuất thiết bị của chính tài khoản đang xem. Chủ máy đổi mật khẩu chỉ đăng xuất thiết bị của chủ máy.
+
 ## [0.731.3] - 2026-12-14
 ### Cải thiện
 - **Mỗi cuộc trò chuyện, việc Kanban, thông báo và link chia sẻ giờ ghi rõ tài khoản nào tạo ra nó.** Dữ liệu bạn đang có vẫn nguyên như cũ và vẫn là của bạn. Javis hôm nay chỉ có một tài khoản nên bạn không thấy gì khác, đây là nền để sau này dữ liệu của người nào về đúng người đó.

@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.731.4] - 2026-12-14
+### Improved
+- **Groundwork for several people sharing one Javis**: the core can now keep accounts besides the owner's, each signing in with its own name and password on the same sign-in screen. Javis has no screen that creates an account yet, that belongs to an add-on coming later, so a single-user install is unchanged.
+### Security
+- **An install with a second person always asks for sign-in**: also when opened on the machine itself, and the owner cannot turn sign-in off until those accounts are removed.
+- **Locking or removing an account takes effect at once**: that person's signed-in devices are signed out and their API tokens are refused. What they created stays.
+- **Each account manages its own devices**: the Security tab lists and signs out only the devices of the account looking at it. The owner changing their password signs out the owner's devices only.
+
 ## [0.731.3] - 2026-12-14
 ### Improved
 - **Every chat, Kanban job, notice and share link now records which account made it.** The data you already have is untouched and still yours. Javis has one account today, so nothing looks different; this is the base for each person's data going to that person later.
