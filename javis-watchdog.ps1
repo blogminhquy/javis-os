@@ -133,7 +133,10 @@ switch ($Action.ToLower()) {
       Write-Host "javis-watchdog.vbs or start-javis.vbs is missing next to this script."
       exit 1
     }
-    $act = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "//nologo `"$RunnerVbs`""
+    # //B (batch mode): if the runner ever goes missing (folder deleted, antivirus quarantine), wscript fails
+    # quietly instead of popping "Can not find script file" every minute. server\windows_watchdog.py re-registers
+    # a task whose arguments differ from these (older task, moved folder), so keep the two in step.
+    $act = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "//B //nologo `"$RunnerVbs`""
     # Repeat every minute forever, starting now; plus once at logon so it resumes after a reboot.
     $every = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
     $logon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
