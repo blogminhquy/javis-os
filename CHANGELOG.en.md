@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.725.0] - 2026-12-14
+### Added
+- **An "Update all" button in the Javis Store.** When two or more installed packs have a new version, the banner at the top of the Store gets one more button. It lists every pack with its old and new version, marks the ones that run code, and after one confirm Javis updates them one after another.
+- **Packs that are on stay on, packs that are off stay off.** A pack that replaces another one names the replaced pack in the list. A pack whose download differs from what the store lists, or whose assistants live in another brain, is skipped on its own with the reason shown in the list, and the other packs still update.
+### Fixed
+- **The "Store has updates" notice is no longer filtered away.** With the "Updates" group set to "Important and up" the notice was filed under Filtered and counted as read. It now shows in the bell as usual. A new version that was filtered before is announced once more.
+- **A dashboard left open all day still gets the update notice.** Javis only checked when the page was reloaded. It now also checks while the page is open, still at most once every 6 hours and never when nobody has Javis open.
+
 ## [0.724.4] - 2026-12-14
 ### Fixed
 - **No more "Can not find script file ... javis-watchdog.vbs" box every minute on Windows.** Uninstalling Javis now also removes its watchdog task in Task Scheduler. An old task, or one pointing at a folder Javis no longer runs from, is registered again when Javis starts, and if the runner script goes missing (folder deleted, antivirus quarantine) Windows skips it quietly instead of showing an error box.
