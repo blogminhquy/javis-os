@@ -38,7 +38,11 @@ def state(conv: dict, bot: Optional[dict], running: bool, pending: Optional[dict
     `bot`: the record of the bot on duty in this chat (None when the chat has no bot). `running`: that bot is running.
     `pending`: {chat id: times someone called the bot there} from the bot's approval queue (only real calls count, a
     group the bot merely saw is not one). `waiting`: the customer is waiting for an answer.
-    `no_bot_wanted`: the owner marked this channel account "No bot needed" (Channels tab)."""
+    `no_bot_wanted`: the owner marked this channel account "No bot needed" (Channels tab).
+
+    "you" is answered in three ways only: a call waits (`pending`), a draft waits, or the customer waits. The inbox
+    counts "Needs you" from the rows `conversations.state_rows(maybe_you=...)` lets through on exactly those three, so a
+    new way to be "you" must be added there too (tests/python/test_inbox_filter_speed.py compares both)."""
     c = conv or {}
     chat_id = str(c.get("external_chat_id") or "")
     mode = str(c.get("mode") or "ai")
