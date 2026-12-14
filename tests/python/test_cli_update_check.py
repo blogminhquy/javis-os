@@ -217,7 +217,7 @@ check("cli-updates.js loads with the lazy group models, not at start-up",
 for lang in ("vi", "en"):
     d = json.loads((ROOT / "dashboard" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
     for key in ("models.cli_upd_newer", "models.cli_upd_to", "models.cli_upd_auto_running", "models.cli_upd_auto_done",
-                "models.cx_upd_btn", "models.cx_upd_ver", "models.cx_upd_manual", "models.cx_auto_label",
+                "models.cx_upd_btn", "models.cx_upd_ver", "models.cx_auto_label",
                 "models.cx_auto_info", "models.cx_auto_env_off"):
         check(f"{lang}: {key}", bool(d.get(key)))
 

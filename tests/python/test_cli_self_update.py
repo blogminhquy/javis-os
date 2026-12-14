@@ -162,8 +162,8 @@ try:
     claude_update._chay = _agy_fail
     res = csu.update("agy", "manual")
     check("agy failure: error and the command to type", not res.get("ok") and res.get("manual") == "agy update", res)
-    check("agy failure: the card's last try also names the command",
-          csu.info("agy").get("last", {}).get("manual") == "agy update", csu.info("agy"))
+    check("agy failure: the card's last try shows the failure",
+          csu.info("agy").get("last", {}).get("ok") is False, csu.info("agy"))
 
     # 5b. `--version` runs without Javis's secrets, with Grok's updater quiet, and is kept until the binary changes
     import subprocess as _sp2
@@ -246,6 +246,10 @@ check("route access: both update routes are owner only",
 js = (ROOT / "dashboard" / "cli-updates.js").read_text(encoding="utf-8")
 check("card JS: draws a box for grok and agy", 'drawSelf(el, "grok"' in js and 'drawSelf(el, "agy"' in js)
 check("card JS: the buttons call the new routes", '"/grok/update"' in js and '"/antigravity/update"' in js)
+check("card JS: no command to type on the update boxes (owner's ask)", "function manual(" not in js and "cx_upd_manual" not in js)
+cfg_src = (SERVER / "config.py").read_text(encoding="utf-8")
+check("daily update on by default for all four plan CLIs",
+      all(f'"{k}": True' in cfg_src for k in ("claude_auto_update", "codex_auto_update", "grok_auto_update", "agy_auto_update")))
 cm = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 check("cards: a box for each update", 'id="grokUpd"' in cm and 'id="agyUpd"' in cm)
 for lang in ("vi", "en"):

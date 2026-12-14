@@ -6939,7 +6939,6 @@
   "models.su_last_fail": "Cập nhật lúc {luc} không thành công: {loi}",
   "models.cx_upd_btn": "↻ Cập nhật Codex",
   "models.cx_upd_ver": "Codex {v}",
-  "models.cx_upd_manual": "Gõ lệnh này trên máy chạy Javis:",
   "models.cx_auto_label": "Tự cập nhật Codex mỗi ngày",
   "models.cx_auto_info": "Bật thì mỗi ngày Javis xem Codex có bản mới chưa, có là tự cập nhật, để model ChatGPT mới tự hiện trong danh sách chọn. Mỗi lần mở trang Models, Javis cũng xem luôn nên không phải chờ tới hôm sau. Tắt nếu bạn tự cập nhật Codex (npm, Homebrew) hoặc lần cập nhật cứ báo lỗi. Tắt rồi bạn vẫn bấm được nút Cập nhật bên dưới bất cứ lúc nào.",
   "models.cx_auto_env_off": "Đang bị tắt bằng biến JAVIS_CODEX_AUTO_UPDATE=0 trên máy chủ.",

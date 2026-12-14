@@ -256,7 +256,5 @@ def info(name: str) -> dict:
     """What the card shows: found, installed version, the switch, the last try and the command to type."""
     cli = find(name)
     last = read_state(name)
-    if last and last.get("ok") is False and not last.get("manual"):
-        last["manual"] = manual_command(name)   # agy_update's state keeps no command: the card shows one to type
     return {"found": bool(cli), "installed": version(cli) if cli else "", "auto": setting_on(name),
             "auto_env_off": env_off(name), "last": last, "manual": manual_command(name)}

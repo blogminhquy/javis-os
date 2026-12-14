@@ -65,10 +65,6 @@
       + ">" + esc(label) + "</button>";
   }
 
-  function manual(cmd) {
-    return cmd ? "<div>" + esc(t("models.cx_upd_manual")) + '</div><div class="prov-cmd"><code>' + esc(cmd) + "</code></div>" : "";
-  }
-
   async function saveSwitch(on, key) {
     var fd = new FormData(), patch = {};
     patch[key || "codex_auto_update"] = on;
@@ -87,9 +83,10 @@
     var envOff = !!c.auto_env_off, autoOn = c.auto !== false && !envOff;
     var last = c.last || {};
     var auto = last.reason === "page_open" || last.reason === "auto";
-    // An automatic try that failed: say so, with the one command to type, so the owner is not left waiting.
+    // An automatic try that failed: say so, so the owner is not left waiting (no command to type: the owner asked
+    // for none on the cards, 2026-12-14; the button and the next daily try are the way to retry).
     var failed = recent(last.ts) && auto && last.ok === false && !c.running
-      ? "<div>" + warn(t("models.cc_upd_fail") + " " + (last.error || "")) + "</div>" + manual(last.manual) : "";
+      ? "<div>" + warn(t("models.cc_upd_fail") + " " + (last.error || "")) + "</div>" : "";
     box.innerHTML = (c.installed ? "<div>" + esc(t("models.cx_upd_ver", { v: c.installed })) + "</div>" : "")
       + news(c, auto ? last : null) + failed
       + '<div class="cc-auto-row" style="display:flex;align-items:center;gap:10px;margin-top:8px;font-size:16px">'
@@ -122,7 +119,7 @@
       try { r = await (await fetch("/codex/update", { method: "POST" })).json(); }
       catch (e) { btn.disabled = false; msg.textContent = t("common.net_err"); return; }
       btn.disabled = false;
-      if (!r.ok) { msg.innerHTML = warn(t("models.cc_upd_fail") + " " + (r.error || "")) + manual(r.manual); return; }
+      if (!r.ok) { msg.innerHTML = warn(t("models.cc_upd_fail") + " " + (r.error || "")); return; }
       if (!r.changed && !r.models) { msg.textContent = t("models.cc_upd_same", { v: r.to || "" }); return; }
       var newModels = (r.new_models || []).join(", ");
       msg.innerHTML = check() + " " + esc((r.changed ? t("models.cc_upd_done", { truoc: r.from || "?", sau: r.to })
@@ -147,7 +144,7 @@
     if (!last || !last.ts) return "";
     var d = new Date(last.ts * 1000), loc = (window.JavisI18n && window.JavisI18n.locale()) || "vi-VN";
     var when = d.toLocaleString(loc, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
-    if (last.ok === false) return "<div>" + warn(t("models.su_last_fail", { luc: when, loi: last.error || "" })) + "</div>" + manual(last.manual);
+    if (last.ok === false) return "<div>" + warn(t("models.su_last_fail", { luc: when, loi: last.error || "" })) + "</div>";
     if (last.changed) return "<div>" + check() + " " + esc(t("models.su_last_changed", { luc: when, truoc: last.from || "?", sau: last.to || "" })) + "</div>";
     return '<div class="gcard-meta">' + esc(t("models.su_last_same", { luc: when })) + "</div>";
   }
@@ -186,7 +183,7 @@
       catch (e) { btn.disabled = false; msg.textContent = t("common.net_err"); return; }
       btn.disabled = false;
       if (r && r.running) { msg.textContent = r.error || ""; return; }   // the daily try or another click is on it
-      if (!r || !r.ok) { msg.innerHTML = warn(t("models.cc_upd_fail") + " " + ((r && r.error) || "")) + manual(r && r.manual); return; }
+      if (!r || !r.ok) { msg.innerHTML = warn(t("models.cc_upd_fail") + " " + ((r && r.error) || "")); return; }
       if (!r.changed) { msg.textContent = t("models.cc_upd_same", { v: r.to || "" }); return; }
       var newModels = (r.new_models || []).join(", ");
       msg.innerHTML = check() + " " + esc(t("models.cc_upd_done", { truoc: r.from || "?", sau: r.to })

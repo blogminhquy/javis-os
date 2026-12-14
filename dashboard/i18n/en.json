@@ -6939,7 +6939,6 @@
   "models.su_last_fail": "The update at {luc} did not work: {loi}",
   "models.cx_upd_btn": "↻ Update Codex",
   "models.cx_upd_ver": "Codex {v}",
-  "models.cx_upd_manual": "Run this on the machine running Javis:",
   "models.cx_auto_label": "Update Codex automatically every day",
   "models.cx_auto_info": "When on, Javis looks for a newer Codex once a day and updates it, so new ChatGPT models show up in the picker. Opening the Models page looks too, so there is no waiting until the next day. Turn it off if you update Codex yourself (npm, Homebrew) or the update keeps failing. The Update button below still works any time.",
   "models.cx_auto_env_off": "Turned off by JAVIS_CODEX_AUTO_UPDATE=0 on the server.",
