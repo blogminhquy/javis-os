@@ -2872,6 +2872,9 @@ def resolve_vault(raw_vault):
     """
     raw = (raw_vault or "").strip()
     header_hong = ""
+    # brain_scope.py: another account than the owner uses only a brain of the list, named in the header or not.
+    who = identity.acting_account()
+    refused = False
     if raw:
         # Ba cách đọc, nguyên văn trước: đường dẫn ASCII như cũ; dạng mã hoá phần trăm (Codex
         # gửi brain tên có dấu như vậy, xem `encode_vault_header`); và UTF-8 thô mà Starlette đã giải
@@ -2885,15 +2888,24 @@ def resolve_vault(raw_vault):
             try:
                 p = Path(thu).expanduser().resolve()
                 if p.is_dir() and not vault_header_refused(p):
-                    # Step 1 of 2 (brain_scope.py): a folder outside the brain list is still accepted, and recorded.
-                    # The folder as written, so a brain of the list that is a link to another drive stays listed.
-                    brain_scope.note(Path(thu).expanduser(), _brains_dir(), "hub:vault-header",
-                                     identity.turn_user(turn_context.current()))
+                    # brain_scope.py: a folder outside the brain list is recorded, and refused to anyone but the
+                    # owner. The folder as written, so a brain of the list that is a link to another drive stays listed.
+                    written = Path(thu).expanduser()
+                    brain_scope.note(written, _brains_dir(), ("refused:" if who else "") + "hub:vault-header",
+                                     identity.acting_user())
+                    if not brain_scope.usable(written, _brains_dir(), who):
+                        refused = True
+                        continue
                     return str(p), "header", ""
             except Exception:
                 pass
         header_hong = raw
+        if refused:
+            # A folder named on purpose and refused: no other brain in its place, which would be a silent swap.
+            return None, "", header_hong
     root, nguon = _brain_dang_mo()
+    if root and not brain_scope.usable(root, _brains_dir(), who):
+        root = ""
     return (root or None), (nguon if root else ""), header_hong
 
 

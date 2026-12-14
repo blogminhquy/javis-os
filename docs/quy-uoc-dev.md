@@ -317,6 +317,19 @@ Kết nối (MCP) mặc định là của chủ. Tài khoản khác chỉ dùng 
   cho engine cấu hình chỉ mang khoá riêng của lượt, không mang `hub_token`. Công cụ ghi file của tài khoản đó cũng
   không được ghi vào `Javis/loops/`: vòng lặp là file thường và chạy trong lượt không đóng dấu, tức quyền của chủ.
 
+## Thư mục làm brain (từ 2026-12-14)
+
+Brain là thư mục nằm thẳng trong `BRAINS_DIR`, kể cả một liên kết (symlink) đặt ở đó. `server/brain_scope.py` giữ
+luật này ở hai cửa: `main._brain_root` (lượt chat và mọi route nhận tên brain) và `mcp_hub.resolve_vault` (header
+`X-Javis-Vault`).
+
+- Chủ máy vẫn dùng được mọi thư mục, chỉ bị ghi vào `brain_outside.jsonl`. Máy một chủ không đổi gì.
+- Tài khoản khác (`identity.acting_account()` khác rỗng) chỉ dùng brain trong danh sách. Hỏi thư mục ngoài thì
+  `_brain_root` trả brain mặc định, hub trả không brain nào (không lặng lẽ đổi sang brain khác).
+- Thêm một cửa mới nhận đường dẫn làm brain thì hỏi `brain_scope.usable(folder, BRAINS_DIR, identity.acting_account())`.
+- Chưa có quyền theo từng brain: tài khoản khác vẫn tới được brain mặc định. Chặng D3 và F1 phải lo việc gắn lượt của
+  họ vào đúng brain được cấp.
+
 ## Viết CHANGELOG.md
 
 Chủ repo đọc nhật ký cập nhật trên màn hình dọc (2026-08-12), nên viết CHO NGƯỜI ĐỌC TRÊN ĐIỆN

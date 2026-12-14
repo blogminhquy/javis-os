@@ -1,13 +1,17 @@
-"""Which folders count as a brain, step 1 of 2: record, lock nothing.
+"""Which folders count as a brain: record every folder outside the list, and refuse it to anyone but the owner.
 
 A brain is a folder directly under BRAINS_DIR. Javis has also accepted any existing folder as a brain: the chat
 resolver (`main._brain_root`) and the connection hub's vault header (`mcp_hub.resolve_vault`) both take an absolute
 path. With one account that is a convenience. With several accounts it is a way around per-brain permissions, because
 a permission can only be granted on a brain that has a name in the list.
 
-Before any of that is locked, this module records every time a folder outside the list is used as a brain, so the
-lock is decided on what installs really do (a pinned folder, a brain kept on another drive, a path a client sends)
-instead of on a guess. Nothing is refused here and no caller behaves differently.
+Step 1 (B2) records every time a folder outside the list is used as a brain, so a lock can be decided on what
+installs really do (a pinned folder, a brain kept on another drive, a path a client sends) instead of on a guess.
+
+Step 2 (B3, 2026-12-14) locks it for every account but the owner: `usable` says no to a folder outside the list when
+another account is acting, and the chat resolver and the hub's vault header follow it. The owner keeps using any
+folder, still recorded, so an install with one owner behaves exactly as before. Pinned working folders of the Coding
+page are not brains and are not touched.
 
 An entry of BRAINS_DIR that is a link to a folder kept elsewhere is a brain of the list: the owner put it there.
 
@@ -75,6 +79,17 @@ def _placed(folder, brains_dir) -> tuple:
 def listed(folder, brains_dir) -> bool:
     """True when `folder` is a brain of the list: a visible folder directly under `brains_dir`, or a link there."""
     return _placed(folder, brains_dir)[0]
+
+
+def usable(folder, brains_dir, account: str) -> bool:
+    """May `account` use `folder` as a brain? The owner ("") may use any folder; any other account (NO_ACCOUNT too)
+    only a brain of the list. A folder that cannot be read is refused to another account, never let through."""
+    if not account:
+        return True
+    try:
+        return _placed(folder, brains_dir)[0]
+    except Exception:  # noqa: BLE001 - when in doubt, another account gets no folder
+        return False
 
 
 def forget() -> None:

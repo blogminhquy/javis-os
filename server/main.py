@@ -10751,10 +10751,14 @@ brain_ident.set_default_dir(_default_brain_dir)
 def _brain_root(brain: str) -> str:
     if not brain or brain == "brain":
         return str(_default_brain_dir())
-    # Step 1 of 2 (brain_scope.py): a folder outside the brain list is still accepted, and recorded.
+    # brain_scope.py: a folder outside the brain list is recorded. The owner may still use it; another account may not,
+    # and gets the default brain, as for a folder that is gone.
     if _BRAIN_IS_DIR.get(brain) and not brain_scope.listed(brain, BRAINS_DIR):
-        brain_scope.note(brain, BRAINS_DIR, "chat:" + sys._getframe(1).f_code.co_name,
-                         identity.turn_user(turn_context.current()))
+        who = identity.acting_account()
+        brain_scope.note(brain, BRAINS_DIR, ("refused:" if who else "") + "chat:" + sys._getframe(1).f_code.co_name,
+                         identity.acting_user())
+        if not brain_scope.usable(brain, BRAINS_DIR, who):
+            return str(_default_brain_dir())
     return brain if _BRAIN_IS_DIR.get(brain) else str(_default_brain_dir())
 
 
