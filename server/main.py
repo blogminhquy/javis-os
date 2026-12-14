@@ -182,6 +182,7 @@ import usage_saving   # tiết kiệm đối chứng ngược, mốc sự kiện
 import context_runtime   # Phase 0-8: trace + Registry/Resolver/Compiler + canary paths
 import turn_context      # who is talking in this turn, for tool hooks (`turn` in pre/post_tool_call)
 import identity          # which account a request or a dashboard turn belongs to
+import brain_scope       # records a folder outside the brain list being used as a brain
 import capability_registry   # Phase 2: registry dẫn xuất, không phải nguồn sự thật
 import capability_resolver   # Phase 3: resolver deterministic chỉ chạy shadow
 import context_compiler      # Phase 4: capsule + quota preflight + quality gate shadow
@@ -10502,6 +10503,7 @@ def _brain_paths_changed() -> None:
     _DEFAULT_BRAIN_DIR.drop()
     _BRAIN_IS_DIR.drop()
     kept.forget_resolved()
+    brain_scope.forget()
 
 
 brain_ident.set_default_dir(_default_brain_dir)
@@ -10510,6 +10512,10 @@ brain_ident.set_default_dir(_default_brain_dir)
 def _brain_root(brain: str) -> str:
     if not brain or brain == "brain":
         return str(_default_brain_dir())
+    # Step 1 of 2 (brain_scope.py): a folder outside the brain list is still accepted, and recorded.
+    if _BRAIN_IS_DIR.get(brain) and not brain_scope.listed(brain, BRAINS_DIR):
+        brain_scope.note(brain, BRAINS_DIR, "chat:" + sys._getframe(1).f_code.co_name,
+                         identity.turn_user(turn_context.current()))
     return brain if _BRAIN_IS_DIR.get(brain) else str(_default_brain_dir())
 
 
