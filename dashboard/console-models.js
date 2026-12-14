@@ -558,7 +558,7 @@
     // The plan's 5-hour and weekly meters under the chips (2026-12-14), filled by JavisPlanLimit.paintCards once
     // /plan-limits answers. Only plan cards in the order; Claude Code on an API key bills per token, so none there.
     const planMeter = (p, ord) => ord && PLAN_TAG[p.id] && !(p.id === "anthropic-cli" && p.auth_mode === "api_key")
-      ? `<div class="lim-card" data-plan-meter="${esc(p.id)}" hidden></div>` : "";
+      ? `<div class="lim-card" data-plan-meter="${esc(p.id)}" data-plan-model="${esc(prof(p.id).model || "")}" hidden></div>` : "";
     const cardOpen = (p, ord) => `<div class="prov-card${(ord ? ord.idx === 0 : p.is_main) ? " main" : ""}${ord ? " ord-card" : ""}${chatLive(p, ord) ? " ord-inuse" : ""}"${ord ? ` data-dnd="prov" data-p="${esc(p.id)}"` : ` data-offp="${esc(p.id)}"`}>`;
     // The account a provider runs on now: the first one switched on and not resting (model_routing.active_account).
     const nowS = Date.now() / 1000;
@@ -1334,9 +1334,9 @@
       + `<i class="lim-${lv}" style="width:${Math.min(100, w.pct)}%"></i></div>`
       + (rs ? `<div class="lim-reset">${esc(rs)}</div>` : "") + `</div>`;
   }
-  // Brand names for "{brand} gives no reset time"; same as plan-limit.js BRAND.
-  const PLAN_BRAND = { claude: "Claude", codex: "ChatGPT", grok: "Grok", agy: "Antigravity" };
-  function planMeterHtml(brain, d, n, PL) {
+  // `model`: the card's chosen model ("" = the CLI's default). A refusal paints the card red by the ring's own rule
+  // (PL.hetApplies): one model's own limit stays an amber note on a card set to another model.
+  function planMeterHtml(brain, d, n, PL, model) {
     const hm = (s) => new Date(s * 1000).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" });
     const meter = d && (d.five_hour || d.seven_day), h = d && d.het;
     if (!meter && !h) {
@@ -1347,9 +1347,9 @@
     const at = meter && d.at ? hm(d.at) + (Date.now() / 1000 - d.at > 86400 ? " " + new Date(d.at * 1000).toLocaleDateString(LOC()) : "") : "";
     let out = `<div class="lim-card-h"><span class="lim-card-t">${esc(t("lim.title"))}</span>`
       + (at ? `<span class="lim-card-at">${esc(t("lim.card_at", { time: at }))}</span>` : "") + `</div>`;
-    if (h && !h.scoped) {
+    if (h && PL.hetApplies(h, model)) {
       out += `<div class="lim-het"><p class="lim-het-h">${esc(t("lim.het", { time: hm(h.at) }))}</p><p class="lim-het-r">${esc(h.reset
-        ? PL.resetText({ resets_at: h.reset }) : t("lim.het_no_reset", { brand: PLAN_BRAND[brain] }))}</p></div>`;
+        ? PL.resetText({ resets_at: h.reset }) : t("lim.het_no_reset", { brand: (PL.BRAND || {})[brain] || "" }))}</p></div>`;
     } else if (h) {
       out += `<p class="lim-het-o">${esc(t("lim.het_other", { model: h.model, time: hm(h.at) }))}</p>`;
     }
@@ -1363,7 +1363,7 @@
       const b = data ? PL.brainOf(box.getAttribute("data-plan-meter"), data.plan) : "";
       box.hidden = !b;
       if (!b) return;
-      box.innerHTML = planMeterHtml(b, data[b], data.nguong, PL);
+      box.innerHTML = planMeterHtml(b, data[b], data.nguong, PL, box.getAttribute("data-plan-model") || "");
       box.classList.toggle("quiet", !box.querySelector(".lim-card-h"));
     });
   }

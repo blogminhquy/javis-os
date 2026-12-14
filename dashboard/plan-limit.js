@@ -250,5 +250,6 @@
   api.load = function () { return refresh(false); };
   api.data = function () { return data; };
   api.resetText = resetText;
+  api.BRAND = BRAND;
   window.JavisPlanLimit = api;
 })();
