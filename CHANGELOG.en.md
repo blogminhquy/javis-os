@@ -8,6 +8,18 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.732.1] - 2026-12-14
+### Security
+- **The sign-in status and the health probe give the owner's own details only to the owner.** Another account no longer sees how many 2FA recovery codes are left, the setup step in progress, or the install paths on the machine.
+- **Signing out with a stale or made-up cookie no longer writes to disk.** The sign-out route is open to anyone, so anyone could make the machine rewrite its session file and push file over and over.
+### Fixed
+- **A brain kept on another drive and linked into the brains folder now counts as a brain of the list**, instead of being recorded as a folder outside it. A path that climbs out through that link with ".." still counts as outside.
+- **The record of folders outside the list is written by a thread of its own**, so a request never waits on the disk, and no line is lost or torn while the record is trimmed. It also records the user of the turn when the call comes through the connection hub.
+### Improved
+- Updating the stored plugin contract refuses to store a promise taken back under the same API number.
+- The security tab test compares against the cookies the browsers really hold, not against hashed keys.
+- The route access test names the right command to update its table.
+
 ## [0.732.0] - 2026-12-14
 ### Added
 - **Plan cards on the Models page show their usage limits.** Claude Code and ChatGPT (Codex) get two bars, the 5-hour session and the week, with the percent used and the reset time, turning amber then red near the limit.

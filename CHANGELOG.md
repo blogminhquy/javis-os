@@ -6,6 +6,18 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.732.1] - 2026-12-14
+### Bảo mật
+- **Trang trạng thái đăng nhập và trang kiểm tra sức khoẻ chỉ đưa chi tiết riêng của chủ máy cho chính chủ.** Tài khoản khác không còn thấy số mã khôi phục 2FA còn lại, bước cài đặt đang dở, hay đường dẫn cài đặt trên máy.
+- **Đăng xuất bằng cookie cũ hoặc bịa ra không còn ghi gì xuống đĩa.** Đường đăng xuất mở cho mọi người, nên trước đây ai cũng có thể bắt máy ghi lại file phiên và file thông báo đẩy liên tục.
+### Sửa lỗi
+- **Brain nằm trên ổ khác, gắn vào thư mục brain bằng liên kết, giờ được tính là brain trong danh sách**, không bị ghi nhận nhầm là thư mục ở ngoài. Đường dẫn trèo ra ngoài qua liên kết đó bằng ".." vẫn bị coi là ở ngoài.
+- **Sổ ghi thư mục ngoài danh sách được ghi ở một luồng riêng**, nên yêu cầu không phải chờ ổ đĩa, và lúc sổ được cắt bớt thì không mất hay hỏng dòng nào. Sổ cũng ghi người dùng của lượt khi lời gọi đến từ trung tâm kết nối.
+### Cải thiện
+- Lệnh cập nhật bản hợp đồng plugin từ chối lưu khi cùng một số phiên bản mà lại rút bớt thứ plugin đang dựa vào.
+- Test trang bảo mật so với cookie thật mà trình duyệt giữ, thay vì so với khoá đã băm.
+- Thông báo của test bảng phân quyền đường dẫn chỉ đúng lệnh cập nhật.
+
 ## [0.732.0] - 2026-12-14
 ### Thêm mới
 - **Thẻ gói ở trang Models hiện luôn hạn mức.** Claude Code và ChatGPT (Codex) có hai thanh: phiên 5 giờ và tuần, kèm % đã dùng và giờ làm mới, chuyển vàng rồi đỏ khi gần hết.
