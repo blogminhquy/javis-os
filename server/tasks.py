@@ -85,6 +85,19 @@ def _account_may_run(stored_user) -> bool:
     return access.account_open(stored_user) if stored_user else True
 
 
+def _scan_gate():
+    """`_account_may_run` for one pass over the queue: each account is asked once, not once per queued job, since
+    the store calls it for every row while it holds its lock."""
+    answers: dict = {}
+
+    def allow(stored_user) -> bool:
+        key = str(stored_user or "").strip()
+        if key not in answers:
+            answers[key] = _account_may_run(key)
+        return answers[key]
+    return allow
+
+
 def _ten_goi_het_luot(engine: str) -> str:
     """"Claude Ultra" when Claude Code's own profile copy names the plan, else the brand alone."""
     ten = _TEN_GOI.get(engine, "") or "thuê bao đang dùng"
@@ -625,11 +638,12 @@ class TasksFeature:
     def _scan_candidates(self, active: set) -> list[dict]:
         """The blocking half of one dispatch pass: housekeeping writes and the next job of each auto board."""
         candidates: list[dict] = []
+        allow = _scan_gate()
         for root in self._brain_roots():
             self._housekeep(root, active)
             if self.store.board_mode(root) != "auto":
                 continue
-            task = self.store.next_candidate(root, allow=_account_may_run)
+            task = self.store.next_candidate(root, allow=allow)
             if task:
                 candidates.append(task)
         return candidates
@@ -2683,7 +2697,7 @@ Return ONLY one line of JSON, no markdown:
             def _scan():
                 root = self._ensure(brain)
                 self._housekeep(root, active)
-                return self.store.next_candidate(root)
+                return self.store.next_candidate(root, allow=_scan_gate())
             candidate = await asyncio.to_thread(_scan)
             if not candidate:
                 return {"ok": True, "started": False, "note": localefmt.chu("không có task sẵn sàng", "no task is ready")}
@@ -2698,6 +2712,12 @@ Return ONLY one line of JSON, no markdown:
             task = await asyncio.to_thread(self.store.get_task, id)
             if not task or task.get("brain_root") != root:
                 return {"ok": False, "error": localefmt.chu("Không tìm thấy việc", "Job not found")}
+            if not await asyncio.to_thread(_account_may_run, task.get("user_id")):
+                return {"ok": False, "started": False, "id": id, "error": localefmt.chu(
+                    "Việc này của một tài khoản đang tạm dừng (bị khoá, đã xoá hoặc chưa bật quản lý người dùng), "
+                    "nên nằm chờ trong hàng",
+                    "This job belongs to an account that is on hold (locked, removed, or user management is off), "
+                    "so it waits in the queue")}
             if task.get("status") not in ("triage", "ready"):
                 if not await asyncio.to_thread(self.store.move, id, "ready", "operator run"):
                     return {"ok": False, "error": localefmt.chu("task đang chạy", "task is running")}

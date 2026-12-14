@@ -479,6 +479,7 @@ class TaskStore:
         self.ensure_board(root)
         title = (title or intent or "Task")[:160]
         normalized = norm_title(title)
+        owner_of = identity.creator(user_id)
         ts = now()
         with self._lock:
             self._tx()
@@ -497,10 +498,12 @@ class TaskStore:
                         # The index is named: with `idx_tasks_board_created` in the store the planner walked every job
                         # of the brain in age order looking for the title, instead of the few unfinished ones.
                         f"""SELECT id FROM tasks INDEXED BY idx_tasks_board_status
-                            WHERE brain_root=? AND normalized_title=? AND lane<>'team'
+                            WHERE brain_root=? AND normalized_title=? AND lane<>'team' AND user_id=?
                               AND status IN ({','.join('?' for _ in ACTIVE_STATUS)})
                             ORDER BY created_at LIMIT 1""",
-                        (root, normalized, *sorted(ACTIVE_STATUS)),
+                        # Only the same account's job is the same job: merged across accounts, a new job of the owner
+                        # would vanish into a held job of a locked account.
+                        (root, normalized, owner_of, *sorted(ACTIVE_STATUS)),
                     ).fetchone()
                     if row:
                         self._db.commit()
@@ -521,7 +524,7 @@ class TaskStore:
                         max(1, min(3, int(priority or 2))), safe_status,
                         int(bool(needs_approval)), created_by or "user", str(chat_id or ""),
                         idempotency_key or "", max(1, int(max_attempts or 3)), ts, ts,
-                        _json(metadata or {}), identity.creator(user_id),
+                        _json(metadata or {}), owner_of,
                     ),
                 )
                 for dep in dict.fromkeys(str(d) for d in (deps or []) if str(d)):
