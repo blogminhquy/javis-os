@@ -150,7 +150,7 @@ check("chặn dò được kiểm TRƯỚC khi băm", "if cfgmod.token_ip_banned
 # Nhánh token phải nằm SAU nhánh cookie: dashboard gọi hàng chục request mỗi lần mở trang,
 # bắt nó đọc file token mỗi lần là trả giá cho một thứ nó không dùng.
 check("nhánh token đặt sau nhánh cookie",
-      _SRC.index("cfgmod.valid_session(request.cookies") < _SRC.index("if not _token_ok(request, path)"))
+      _SRC.index("cfgmod.session_user(request.cookies") < _SRC.index("if not _token_ok(request, path)"))
 
 
 # ============================================================

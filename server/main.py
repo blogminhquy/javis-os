@@ -181,6 +181,7 @@ import usage_parsers as up_parsers   # bảng giá + khớp model, dùng chung v
 import usage_saving   # tiết kiệm đối chứng ngược, mốc sự kiện, dự báo, ngân sách
 import context_runtime   # Phase 0-8: trace + Registry/Resolver/Compiler + canary paths
 import turn_context      # who is talking in this turn, for tool hooks (`turn` in pre/post_tool_call)
+import identity          # which account a request or a dashboard turn belongs to
 import capability_registry   # Phase 2: registry dẫn xuất, không phải nguồn sự thật
 import capability_resolver   # Phase 3: resolver deterministic chỉ chạy shadow
 import context_compiler      # Phase 4: capsule + quota preflight + quality gate shadow
@@ -473,7 +474,12 @@ async def _auth_guard(request: Request, call_next):
     Khi chạy public (0.0.0.0) lần đầu chưa có mật khẩu → vẫn chặn để ÉP tạo tài khoản trước
     (setup_required), tránh hở dashboard điều khiển Claude full quyền ra Internet."""
     renewed = ""
-    if cfgmod.gate_active() or _network_request(request):
+    # Who is asking, for every route (identity.of(request)). Nobody until this guard has recognised a session, a token
+    # or a local caller of an install with no sign-in; a route must never read "no principal" as the owner.
+    identity.put(request, identity.NOBODY)
+    if not (cfgmod.gate_active() or _network_request(request)):
+        identity.put(request, identity.owner("local"))
+    else:
         path = duong_dan_router(request)   # KHÔNG phải request.url.path - xem duong_dan_router
         public = (path in _AUTH_PUBLIC_EXACT
                   or any(path.startswith(p) for p in _AUTH_PUBLIC_PREFIX)
@@ -485,7 +491,11 @@ async def _auth_guard(request: Request, call_next):
                   # khi đúng tiền tố, để request thường không phải đi tra danh sách plugin.
                   or ((path.startswith("/ext/") or path.startswith("/.well-known/"))
                       and plugins_host.http_cong_khai(path, request.method)))
-        if not public and not cfgmod.valid_session(request.cookies.get("javis_session", "")):
+        _session_user = cfgmod.session_user(request.cookies.get("javis_session", ""))
+        if _session_user:
+            # Also on a public path: a signed-in browser is still that account there.
+            identity.put(request, identity.user(_session_user, "session"))
+        if not public and not _session_user:
             # Client ngoài trình duyệt (CLI, script, cron) không có cookie. Nhánh token là
             # đường DUY NHẤT của chúng - xem docs/dev/2026-08-cli-spec.md. Đặt SAU nhánh
             # cookie để dashboard không phải đọc file token mỗi request.
@@ -534,6 +544,7 @@ def _token_ok(request, path: str) -> bool:
     if entry:
         # Who called, for routes that keep per-caller state (POST /chat/jobs, #1021).
         request.state.api_token_id = str(entry.get("id") or "")
+        identity.put(request, identity.user(cfgmod.token_user(entry), "token"))
         return True
     cfgmod.note_token_failure(ip, raw)
     return False
@@ -23305,10 +23316,29 @@ async def websocket_endpoint(ws: WebSocket):
     # notes, "Stopped this turn", errors) followed the machine's ui_lang, Vietnamese for an English page (#2265). Turns
     # started here are tasks that copy this context, so they keep the language of the page that sent them.
     lang_token = localefmt.dat_ngon_ngu_yeu_cau(ws.cookies.get("javis_lang", ""))
+    # Whose connection this is, for the turns `_chat_socket` starts (bound the same way, for the same reason).
+    who_token = identity.bind_connection(_socket_principal(ws))
     try:
         await _chat_socket(ws)
     finally:
+        identity.reset_connection(who_token)
         localefmt.bo_ngon_ngu_yeu_cau(lang_token)
+
+
+def _socket_principal(ws) -> "identity.Principal":
+    """The account behind a dashboard WebSocket: its sign-in session, or the owner on an install with no sign-in
+    (web_security.WebSocketGuard lets only a local connection through there). Anything else is nobody."""
+    who = cfgmod.session_user(ws.cookies.get("javis_session", ""))
+    if who:
+        return identity.user(who, "session")
+    return identity.NOBODY if cfgmod.gate_active() else identity.owner("local")
+
+
+def _chat_principal() -> "identity.Principal":
+    """Who the turns of the current chat socket run for. `websocket_endpoint` binds the principal of a real
+    connection. With none bound, the server is calling `_chat_socket` itself (chat_bridge's in-process socket), which
+    only code in this process can do, so it is the owner acting through the system."""
+    return identity.connection() or identity.owner("system")
 
 
 async def _chat_socket(ws):
@@ -23321,6 +23351,8 @@ async def _chat_socket(ws):
     # không huỷ job; kết nối mới nhận snapshot để xem hoặc Stop tiếp.
     conn_tag = f"chat:{uuid.uuid4().hex[:8]}"
     client_id = uuid.uuid4().hex
+    # The account every turn started over this connection runs for (identity.py).
+    _principal = _chat_principal()
     _real_ws = ws                       # ws THẬT; mỗi lượt dùng proxy (bơm session_id + khoá ghi)
     store = get_store()
 
@@ -25113,9 +25145,11 @@ async def _chat_socket(ws):
             # không vào được lượt này, kể cả lần đầu lượt chạm mục tiêu). Đọc lỗi thì -1: đóng khi lỗi.
             _ag_luot = _resonance_turn_agent(conv_sid, brain, store.get_session)
             _luot_turn = turn_context.make(
-                "dashboard", chat_id=conv_sid, la_chu=True, session_id=conv_sid, message_id=user_mid,
+                "dashboard", chat_id=conv_sid, la_chu=_principal.is_owner, session_id=conv_sid, message_id=user_mid,
                 agent=_ag_luot, authority_seq=(_ag_luot or {}).get("authority_seq"),
                 provider=(_ag_luot or {}).get("provider") or "")
+            # Whose turn this is and in which brain: extra keys, for the same reason as `assistant` below.
+            identity.stamp_turn(_luot_turn, _principal, brain)
             # the Partners-page assistant of this chat ("" elsewhere), host-resolved, for javis_schedule. An
             # extra key like the chatbot turn's `bot_id`: turn_context.py is pinned by the native profile evidence.
             _luot_turn["assistant"] = _session_assistant(conv_sid, brain, store.get_session)
@@ -25249,7 +25283,8 @@ async def _chat_socket(ws):
             trang Cộng sự là chạy quy trình không bao giờ kết thúc trong im lặng."""
             ws = _SendProxy(conv_sid, runtime_trace)
             _trace_token = context_runtime.bind_trace(runtime_trace)
-            _luot_token = turn_context.bind(turn_context.make("dashboard", chat_id=conv_sid, la_chu=True))
+            _luot_token = turn_context.bind(identity.stamp_turn(
+                turn_context.make("dashboard", chat_id=conv_sid, la_chu=_principal.is_owner), _principal, brain))
 
             async def emit(frame):
                 await ws.send_text(json.dumps(frame, ensure_ascii=False))

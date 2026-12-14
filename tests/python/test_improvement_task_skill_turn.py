@@ -166,6 +166,7 @@ class TaskSkillTurnTests(unittest.IsolatedAsyncioTestCase):
                 original_reset = TC.reset
                 nothing = lambda *args, **kwargs: None
                 env = {'context_runtime': CR, 'turn_context': TC, 'asyncio': asyncio, 'time': time,
+                       'identity': __import__('identity'), '_principal': __import__('identity').owner('system'),
                     'TaskSkillTurn': self.turn_module.TaskSkillTurn, 'improvement_task_skill_turn': self.turn_module,
                     '_resonance_turn_agent': lambda *args: None, '_session_assistant': lambda *args: '', 'store': SimpleNamespace(get_session=lambda *_: {}),
                     'cfgmod': SimpleNamespace(read_settings=lambda: {'recall': {'enabled': False}}),
