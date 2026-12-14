@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.730.4] - 2026-12-14
+### Cải thiện
+- **Javis ghi lại khi một thư mục ngoài danh sách Brain được dùng làm Brain.** Bình thường Brain là thư mục nằm ngay trong thư mục chứa các Brain, nhưng Javis vẫn nhận cả thư mục ở chỗ khác. Giờ mỗi lần như vậy được ghi một dòng vào file `brain_outside.jsonl` trong thư mục dữ liệu của Javis (chỉ có đường dẫn, không có nội dung file). Chưa có gì bị chặn, mọi thứ chạy như cũ.
+
 ## [0.730.3] - 2026-12-14
 ### Sửa lỗi
 - **Nội bộ: bài test về đối tượng bot được trả lời không còn đỏ ngẫu nhiên khi máy bận.** Bài test chờ một khoảng cố định rồi kiểm tra ngay, nên lúc máy chậm câu trả lời của bot về trễ và làm đỏ cả bước sau. Giờ nó chờ đúng lúc bot xử lý xong từng tin. Bot trong ứng dụng không đổi gì.
