@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.729.3] - 2026-12-14
+### Cải thiện
+- **Thống kê việc mở nhanh hơn khoảng 4 lần ở khoảng 7 ngày.** Thử với 200.000 việc: từ khoảng 0,5 giây còn khoảng 0,1 giây. Khoảng 30 ngày nhanh hơn khoảng 1,5 lần; khoảng 90 ngày trở lên gần như chưa đổi.
+- **Số việc trên thẻ từng trợ lý tải nhanh hơn khoảng 3 lần** khi có nhiều nhóm (thử với 300 nhóm: từ hơn 1 giây còn khoảng 0,35 giây). Nhóm không có việc đang mở không còn làm chậm phần này.
+- **Tab Việc của từng trợ lý mở nhanh hơn khoảng 2 lần** ở trợ lý tham gia hơn 100 nhóm.
+- **Tìm trong chat nhóm không ra kết quả nhanh hơn khoảng 2 lần** (nhóm 100.000 tin: từ 0,7 giây còn khoảng 0,35 giây).
+- **Hàng đợi và chi tiết việc của nhóm mở nhanh hơn 3-5 lần** ở nhóm có lịch sử dài.
+- **File `Javis/kanban.json` giờ luôn chứa việc đang làm.** Khi bảng có hơn 5.000 việc, file này trước đây chỉ giữ các việc cũ nhất; giờ giữ mọi việc chưa lưu trữ trước, phần còn lại là việc lưu trữ gần nhất. Mỗi lần ghi cũng nhẹ hơn khoảng 30%.
+
 ## [0.729.2] - 2026-12-14
 ### Sửa lỗi
 - **Một số thông báo ngắn trước đây không bao giờ hiện, giờ đã hiện.** Có bảy chỗ trong app gọi một hàm thông báo chưa từng tồn tại, nên bạn bấm xong mà không thấy gì: bật hoặc tắt "tự xếp chat vào dự án", cảnh báo khi thêm tài khoản model mà tài khoản chưa chạy được, lỗi khi đổi tên file trùng tên, lời nhắc "sửa note trên điện thoại đã tắt". Giờ các chỗ đó dùng chung thông báo sẵn có của app.
