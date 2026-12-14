@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.724.2] - 2026-12-14
+### Sửa lỗi
+- **Trang Tệp tin trên điện thoại hiện lại tên file.** Trước đây bốn nút ở mỗi hàng (Xem, Đổi tên, Tải, Xoá) chiếm hết chiều ngang nên tên file không còn chỗ, chỉ thấy dung lượng và nút. Giờ mỗi hàng là tên file (dài thì xuống tối đa hai dòng), dung lượng ghi nhỏ bên dưới, và một nút **⋯** ở cuối hàng để mở menu các thao tác.
+### Cải thiện
+- **Thanh nút của trang Tệp tin trên điện thoại gọn về một dòng.** Bảy nút trước đây xếp thành ba dòng nên danh sách file bị đẩy xuống nửa màn hình. Giờ chỉ còn nút Lên, đường dẫn, nút **+** (Thư mục, File, Tải lên) và nút **⋯** (về Brain, tải cả thư mục, làm mới). Danh sách file bắt đầu cao hơn gần một nửa. Trên máy tính không đổi gì.
+
 ## [0.724.1] - 2026-12-14
 ### Cải thiện
 - **Bỏ hàng tiêu đề ở đầu mỗi trang.** Trang Tệp tin, Cài đặt, Model, Ứng dụng, Kỹ năng và các trang còn lại không còn hàng ghi biểu tượng, tên trang và một dòng mô tả nữa: mở trang là thấy ngay nội dung. Trên điện thoại hàng đó chiếm khoảng một phần bảy màn hình. Tên trang vẫn xem được ở menu.
