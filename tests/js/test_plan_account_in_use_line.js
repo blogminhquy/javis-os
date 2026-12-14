@@ -4,13 +4,14 @@
 //
 // The Claude Code card held two accounts, "TuanFernel-Max100" first (chat was using it) and account 1 "Kinken-Pro".
 // The status line kept reading "Kinken-Pro · kinken2178@... · Pro": account 1's name, e-mail and plan, whatever
-// account was in use. Loads the REAL helpers out of console.js into a vm.
+// account was in use. Loads the REAL helpers out of console-models.js into a vm.
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const SRC = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const SRC = fs.readFileSync(path.join(ROOT, "dashboard", "console-models.js"), "utf8");
 
 const fails = [];
 function check(name, cond, extra) {
@@ -20,7 +21,7 @@ function check(name, cond, extra) {
 
 const a = SRC.indexOf("  const acctNameTag = (pid) =>");
 const b = SRC.indexOf("  // A subscription CLI with nothing set picks its own model", a);
-check("the status line helpers are in console.js", a > 0 && b > a);
+check("the status line helpers are in console-models.js", a > 0 && b > a);
 const ctx = { t: (k, v) => (k === "models.pacct_n" ? "Account " + v.n : k), Date, out: {} };
 vm.createContext(ctx);
 vm.runInContext("let ACCT_NAMES = {}, ACCT_ITEMS = {}, ACCT_KEYED = {};\n" + SRC.slice(a, b)

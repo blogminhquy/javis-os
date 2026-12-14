@@ -187,9 +187,14 @@ try:
     time.sleep(1.5)
     check("success line and saved account: one connection, not two", len(saved) == 1, saved)
     # 8: the dialog stops the Zalo sign-in when it closes, as it already did for the other QR sign-ins
+    # 2026-12-14: the Apps page moved to console-apps.js. It hands the cancel to the dialog through the kit (K.qrCancel);
+    # the dialog, which stays in console.js, calls it when it closes.
+    apps_js = (ROOT / "dashboard" / "console-apps.js").read_text(encoding="utf-8")
     console_js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
     check("closing the QR dialog cancels the Zalo sign-in too",
-          '\n      _qrCancel = () => postJson(base + "/cancel", { sid: r.sid });' in console_js)
+          '\n      K.qrCancel = () => postJson(base + "/cancel", { sid: r.sid });' in apps_js
+          and "set qrCancel(v) { _qrCancel = v; }" in console_js
+          and "if (_qrCancel) { const stop = _qrCancel; _qrCancel = null; try { stop(); } catch (e) {} }" in console_js)
 finally:
     for s in list(zalo_login._sessions):
         zalo_login.cancel(s, keep=True)

@@ -78,7 +78,8 @@ check("assistants default to the same level", "AGENT_REASONING_DEFAULT = model_r
 check("every provider's starting config uses the default level",
       '"reasoning": model_routing.DEFAULT_LEVEL}' in main_src)
 for path, needle in (("dashboard/model-picker.js", 'state.reasoning = m.reasoning || "high"'),
-                     ("dashboard/console.js", 'const prof = (id) => (R.profiles || {})[id] || { model: "", reasoning: "high" };'),
+                     # 2026-12-14: the Models page moved from console.js to console-models.js (lazy group "models").
+                     ("dashboard/console-models.js", 'const prof = (id) => (R.profiles || {})[id] || { model: "", reasoning: "high" };'),
                      ("dashboard/studio.js", 'const curReason = (a && a.reasoning) || "high";')):
     check(f"{path} falls back to high", needle in (ROOT / path).read_text(encoding="utf-8"))
 

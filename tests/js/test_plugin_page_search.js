@@ -54,7 +54,9 @@ check("the page hides the shared header, its title sits in the left column",
   /cv\.classList\.toggle\("cview-pl", id === "plugins"\)/.test(JS) && !/class="cview-head"/.test(D("index.html"))
   && /pl-title">\$\{esc\(tt\("page\.plugins\.label"\)\)\}/.test(page));
 check("the view survives leaving and coming back", /let _plView = "all";/.test(JS));
-check("the Apps page lands on Software on this machine", /_plView = "machine";[^\n]*\n\s*try \{ Alpine\.store\("nav"\)\.go\("plugins"\)/.test(JS));
+// 2026-12-14: the Apps page moved to console-apps.js; it sets the view through the kit (K.plView), console.js keeps the variable.
+check("the Apps page lands on Software on this machine", /K\.plView = "machine";[^\n]*\n\s*try \{ Alpine\.store\("nav"\)\.go\("plugins"\)/.test(D("console-apps.js"))
+  && /set plView\(v\) \{ _plView = v; \}/.test(JS));
 
 // ---- 4. One flat list with source tags (no groups) ----
 check("rows are sorted by name in one list", /localeCompare\(b\.name \|\| "", LOC\(\)\)/.test(page) && /host\.innerHTML = `<div class="pl-list">\$\{shown\.map\(rowHtml\)/.test(page));

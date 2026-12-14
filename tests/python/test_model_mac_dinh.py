@@ -69,7 +69,8 @@ finally:
 
 # ---- 3. giao diện ----
 D = lambda f: (ROOT / "dashboard" / f).read_text(encoding="utf-8")  # noqa: E731
-JS, MP = D("console.js"), D("model-picker.js")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+JS, MP = D("console-models.js"), D("model-picker.js")
 VI, EN = json.loads(D("i18n/vi.json")), json.loads(D("i18n/en.json"))
 check("trang Models ghi tên model mặc định ở chip, danh sách và thẻ việc nền",
       "MODEL_DEFAULTS = R.defaults || {};" in JS and JS.count("defName(") >= 7 and 't("models.mp_default"))' not in JS.replace(

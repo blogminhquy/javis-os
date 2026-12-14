@@ -40,7 +40,7 @@ const con = read("dashboard/console.js");
 const map = (con.match(/const NHOM_TRANG = \{([\s\S]*?)\};/) || [])[1] || "";
 check("every page that needs lazy code is mapped in NHOM_TRANG",
   /workspace: \["congviec"\]/.test(map) && /teams: \["congviec", "teams"\]/.test(map) && /conversations: \["hoithoai"\]/.test(map)
-  && /chatbots: \["hoithoai"\]/.test(map) && /packs: \["packs"\]/.test(map) && /plugins: \["packs"\]/.test(map) && /mcp: \["packs"\]/.test(map)
+  && /chatbots: \["hoithoai"\]/.test(map) && /packs: \["packs"\]/.test(map) && /plugins: \["packs"\]/.test(map) && /mcp: \["packs", "apps"\]/.test(map)
   // 2026-12-13: the Usage page is drawn by console-settings.js, so it waits for that group too.
   && /usage: \["usage", "settings"\]/.test(map) && /webhooks: \["webhooks"\]/.test(map));
 check("renderPage waits for the page's group, and stops if the user moved on meanwhile",

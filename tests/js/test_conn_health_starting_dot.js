@@ -7,7 +7,8 @@
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "../..");
-const consoleSrc = fs.readFileSync(path.join(ROOT, "dashboard/console.js"), "utf8");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const consoleSrc = fs.readFileSync(path.join(ROOT, "dashboard/console-apps.js"), "utf8");
 const accSrc = fs.readFileSync(path.join(ROOT, "dashboard/connect-accounts.js"), "utf8");
 const plusSrc = fs.readFileSync(path.join(ROOT, "dashboard/composer-plus.js"), "utf8");
 const css = fs.readFileSync(path.join(ROOT, "dashboard/console.css"), "utf8");

@@ -8,7 +8,8 @@ const ROOT = path.join(__dirname, "../..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const html = read("dashboard/index.html");
 const js = read("dashboard/github-connect.js");
-const consoleJs = read("dashboard/console.js");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const consoleJs = read("dashboard/console-apps.js");
 const app = read("dashboard/app.js");
 const vi = JSON.parse(read("dashboard/i18n/vi.json"));
 const en = JSON.parse(read("dashboard/i18n/en.json"));

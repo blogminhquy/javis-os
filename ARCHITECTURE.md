@@ -316,7 +316,11 @@ No build step, no bundler: plain scripts served by FastAPI `StaticFiles` at `/st
 - `app.js` is the chat "cockpit": WebSocket, streaming, parallel sessions, attachments.
 - `console.js` is the console layer around it: the navigation rail (`RAIL_ITEMS`,
   `RAIL_GROUPS`) and the page router (`renderPage()`). Adding a page means one entry in
-  `RAIL_ITEMS` and one case in `renderPage()`.
+  `RAIL_ITEMS` and one case in `renderPage()`. Large pages it used to hold now live in their own
+  files, loaded when the page is opened (`nap-cham.js`, the `javis-lazy` block in `index.html`):
+  `console-settings.js` (Settings, Mascot, Usage, Updates), `console-models.js` (Models) and
+  `console-apps.js` (Apps). They take shared helpers from `window.JavisConsoleKit`, set at the end
+  of `console.js`.
 - Alpine is used lightly: one global store, `Alpine.store("nav")`, created on `alpine:init` in
   `console.js`, holds the active page (`go()`, `active`, `settingsTab`). Pages render with
   ordinary DOM code.

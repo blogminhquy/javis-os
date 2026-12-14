@@ -47,7 +47,8 @@ def check(name: str, condition: bool, more="") -> None:
         fails.append(name)
 
 
-CONSOLE_JS = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+CONSOLE_JS = "\n".join((ROOT / "dashboard" / f).read_text(encoding="utf-8") for f in ("console.js", "console-models.js", "console-apps.js"))
 LOGOS_JS = (ROOT / "dashboard" / "provider-logos.js").read_text(encoding="utf-8")
 VI = json.loads((ROOT / "dashboard" / "i18n" / "vi.json").read_text(encoding="utf-8"))
 EN = json.loads((ROOT / "dashboard" / "i18n" / "en.json").read_text(encoding="utf-8"))

@@ -62,7 +62,8 @@ function inCredForm(src, at) {
   const close = src.indexOf("</form>", open);
   return close > at;
 }
-const SOURCES = { "index.html": read("dashboard", "index.html"), "console.js": read("dashboard", "console.js") };
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const SOURCES = { "index.html": read("dashboard", "index.html"), "console.js": [read("dashboard", "console.js"), read("dashboard", "console-models.js"), read("dashboard", "console-apps.js")].join("\n") };
 for (const id of ALLOWED) {
   const where = Object.keys(SOURCES).find(k => SOURCES[k].includes('id="' + id + '"'));
   check(`#${id} sits in a cred-form`, !!where && inCredForm(SOURCES[where], SOURCES[where].indexOf('id="' + id + '"')));

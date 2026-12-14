@@ -162,7 +162,8 @@ if os.name == "posix":
           (os.stat(cred).st_mode & 0o777) == 0o600 and not os.path.exists(cred + ".tmp"), oct(os.stat(cred).st_mode))
 
 # ---- 5. the card -----------------------------------------------------------------------------------------
-js = open(os.path.join(ROOT, "dashboard", "console.js"), encoding="utf-8").read()
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = open(os.path.join(ROOT, "dashboard", "console-apps.js"), encoding="utf-8").read()
 fn = js[js.index("function reconnectAccount("):]
 fn = fn[:fn.index("\n  }\n")]
 check("Reconnect on a Zalo card opens the QR for that connection",
@@ -170,7 +171,7 @@ check("Reconnect on a Zalo card opens the QR for that connection",
 qr = js[js.index("function openQrFlow("):]
 qr = qr[:qr.index("\n  function ")]
 check("the QR dialog sends the connection id", "{ conn_id: again.id }" in qr)
-check("a renewed connection is not offered its store pack again", "if (!st.renewed) moiGoiDiKem" in qr)
+check("a renewed connection is not offered its store pack again", "if (!st.renewed) offerCompanionPack" in qr)
 for lang in ("vi", "en"):
     d = json.load(open(os.path.join(ROOT, "dashboard", "i18n", f"{lang}.json"), encoding="utf-8"))
     check(f"{lang}: dialog strings exist", all(d.get(k) for k in ("cs.cn_qr_relogin_head", "cs.cn_renewed",

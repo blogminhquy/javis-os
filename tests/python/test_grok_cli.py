@@ -403,7 +403,8 @@ check("đèn 'mất đăng nhập' nhận ra engine mới", "grok-cli" in _ch._P
 import usage_index as _ui         # noqa: E402
 check("báo cáo token có cột riêng", "grok-cli" in _ui._EVENT_GROK_CLI)
 
-_CONSOLE = Path(ROOT, "dashboard", "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+_CONSOLE = Path(ROOT, "dashboard", "console-models.js").read_text(encoding="utf-8")
 check("trang Models có thẻ riêng", 'p.id === "grok-cli"' in _CONSOLE)
 check("CANARY: thẻ CÓ nút Đăng nhập - đây là engine CLI duy nhất đăng nhập được trên VPS",
       "data-groklogin" in _CONSOLE and "/grok/login-start" in _CONSOLE)
@@ -522,7 +523,7 @@ check("nhật ký có TRẦN, không phình vô hạn trong RAM",
       len(grok_cli.nhat_ky_dang_nhap()) == grok_cli.NHAT_KY_TOI_DA,
       len(grok_cli.nhat_ky_dang_nhap()))
 
-_CONSOLE_LOG = Path(ROOT, "dashboard", "console.js").read_text(encoding="utf-8")
+_CONSOLE_LOG = Path(ROOT, "dashboard", "console-models.js").read_text(encoding="utf-8")
 check("CANARY: màn hình có hiện lại lời CLI khi chờ - bản cũ chỉ có một dòng 'đang chờ' quay "
       "mãi, nên không ai biết `grok login` kẹt ở đâu",
       "nhat_ky" in _CONSOLE_LOG and "grokLog" in _CONSOLE_LOG)

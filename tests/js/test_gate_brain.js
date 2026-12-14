@@ -70,7 +70,8 @@ check("a status line for the result of a change", () => {
   assert.ok(html.includes('role="status"') && html.includes("data-gate-msg"));
 });
 
-const CON = read("dashboard/console.js");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const CON = read("dashboard/console-apps.js");
 const IDX = read("dashboard/index.html");
 const CSS = read("dashboard/console.css");
 const SRC = read("dashboard/gate-brain.js");

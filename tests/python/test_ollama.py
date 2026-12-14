@@ -202,7 +202,8 @@ check("CANARY: chưa có key thì không gọi mạng", _ids is None and not _du
 
 
 # ---- 7. Giao diện: thẻ key thường, không còn ô địa chỉ ----
-_console = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+_console = "\n".join((ROOT / "dashboard" / f).read_text(encoding="utf-8") for f in ("console.js", "console-models.js", "console-apps.js"))
 check("CANARY: giao diện không còn nhánh theo địa chỉ", "needs_host" not in _console)
 check("CANARY: không còn nút Kiểm tra địa chỉ", "data-ph=" not in _console)
 # Thiếu dòng này thì thẻ Ollama hiện "Đổi key (•••)" với bốn ký tự cuối của... không gì cả.

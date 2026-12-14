@@ -19,7 +19,8 @@ def check(name, cond, them=""):
         _fails.append(name)
 
 
-js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 css = (ROOT / "dashboard" / "console.css").read_text(encoding="utf-8")
 # 2026-11-22: the card's one way in gets a long-lived token (startClaudeToken); its code box keeps these rules.
 i = js.find('id="cliTokCode"')

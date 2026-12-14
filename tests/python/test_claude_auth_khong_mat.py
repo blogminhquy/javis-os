@@ -123,7 +123,8 @@ check("endpoint có đường ép hỏi lại CLI", "bo_qua_cache=bool(refresh)"
 check("ngắt xong quên bản nhớ ngay",
       "auth_quen_cache()" in (ROOT / "server" / "claude_cli.py").read_text(encoding="utf-8"))
 
-_console = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+_console = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 _vi_i18n = (ROOT / "dashboard" / "i18n" / "vi.json").read_text(encoding="utf-8")
 check("CANARY: thẻ vẽ RIÊNG trạng thái chưa kiểm được, không gộp vào 'chưa đăng nhập'",
       "d.unknown" in _console and 't("models.st_unknown")' in _console

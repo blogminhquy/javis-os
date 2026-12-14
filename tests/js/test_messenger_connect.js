@@ -49,7 +49,8 @@ check("form disables connect without HTTPS and masks its secret fields", () => {
 
 // 0.332.0 (owner: "lạc quẻ"): Messenger follows the Apps page's own frame.
 const fs = require("fs");
-const con = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "console.js"), "utf8");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const con = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "console-apps.js"), "utf8");
 check("a card in the Available grid, filed under messaging, opening the form", () => {
   const h = M.catCard("Nhắn tin");
   assert.ok(/class="cat-card msc-cat" data-cat="Nhắn tin"/.test(h) && /data-msc-open="1"/.test(h));

@@ -249,7 +249,8 @@ for cid in ("zalo", "notebooklm"):
     check(f"{cid} có cảnh báo mất phiên đăng nhập khi xoá", len(canh) > 30)
     check(f"{cid}: cảnh báo nói rõ phải đăng nhập lại", "lại" in canh)
 # Cảnh báo phải nằm trong CATALOG chứ không viết cứng trong JS.
-src_js = (DASHBOARD / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+src_js = "\n".join([(DASHBOARD / "console.js").read_text(encoding="utf-8"), (DASHBOARD / "console-models.js").read_text(encoding="utf-8"), (DASHBOARD / "console-apps.js").read_text(encoding="utf-8")])
 check("giao diện đọc cảnh báo từ dữ liệu, không viết cứng", "d.warning" in src_js)
 check("hộp xác nhận vẽ từ /connect/purge-plan", "/connect/purge-plan" in src_js)
 

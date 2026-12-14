@@ -114,7 +114,8 @@ const count = (pid) => asked.filter((x) => x === pid).length;
   check("search still finds the other provider's model", h.includes('data-model="claude-x"'), h);
 
   // ---- 7. the Models page drops the kept lists after it changes a key or a gateway ----
-  const cs = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
+  // 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+  const cs = [fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8"), fs.readFileSync(path.join(ROOT, "dashboard", "console-models.js"), "utf8"), fs.readFileSync(path.join(ROOT, "dashboard", "console-apps.js"), "utf8")].join("\n");
   check("console.js has forgetModelLists() calling clearCache", /function forgetModelLists\(\)[\s\S]{0,160}JavisModelList\.clearCache\(\)/.test(cs));
   check("saving the model section forgets the lists", /if \(section === "model"\) \{ forgetModelLists\(\);/.test(cs));
   const connects = cs.split("forgetModelLists();").length - 1;

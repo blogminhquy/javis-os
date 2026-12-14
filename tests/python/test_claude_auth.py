@@ -88,7 +88,8 @@ check("POST /settings nhận khoá claude_auth", '"claude_auth" in patch' in _ma
 check("/providers trả chế độ + cảnh báo cho thẻ Claude Code",
       'item["auth_mode"] = claude_auth.che_do(cfg)' in _main
       and 'item["auth_warning"] = claude_auth.canh_bao_neu_can(cfg)' in _main)
-_js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+_js = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 check("trang Models có ô chọn và có gửi lên server",
       'name="claudeAuth"' in _js and 'saveSetting("model", { claude_auth: r.value })' in _js)
 

@@ -105,7 +105,8 @@ finally:
 # ─────────── 2. Không chỗ nào được nói provider API "chỉ chat, không MCP" ───────────
 
 CLAUDE_MD = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-CONSOLE_JS = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+CONSOLE_JS = "\n".join((ROOT / "dashboard" / f).read_text(encoding="utf-8") for f in ("console.js", "console-models.js", "console-apps.js"))
 INDEX = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
 MAIN_PY = (ROOT / "server" / "main.py").read_text(encoding="utf-8")
 README = (ROOT / "docs" / "i18n" / "vi" / "README.md").read_text(encoding="utf-8")

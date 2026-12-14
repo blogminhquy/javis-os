@@ -45,7 +45,8 @@ check("and which variable points at the binary", 'item["cli_env"] = "JAVIS_CLAUD
       and 'item["cli_env"] = "JAVIS_CODEX_BIN"' in main_src)
 
 # ---- 2. The card ----
-js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+js = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 start = js.index("async function refreshClaudeCard(")
 card = js[start:js.index("// ---- Long-lived Claude token", start)]
 # 2026-11-22: the buttons and the message line of every signed-out or connected state come from the one connect gate.

@@ -115,7 +115,8 @@ def test_splash_goes_soon_after_the_data_and_never_waits_long_for_a_slow_list():
 def test_waiting_screens_share_the_loading_look():
     con = _read("console.js")
     # 2026-12-13: the Settings, Usage and Updates pages moved to console-settings.js and took their waiting screens along.
-    both = con + "\n" + _read("console-settings.js")
+    # 2026-12-14: so did the Models page (console-models.js) and the Apps page (console-apps.js).
+    both = "\n".join([con, _read("console-settings.js"), _read("console-models.js"), _read("console-apps.js")])
     assert 'ic("loader", { cls: "ic-xl ic-spin" })}</div><div>${esc(t("common.loading"))}' not in both
     assert both.count('<div class="pg-loading pg-page">') >= 9
     lazy = con.split("const nhomCan = NHOM_TRANG[id];", 1)[1].split("await window.JavisNapCham.cho(nhomCan);", 1)[0]

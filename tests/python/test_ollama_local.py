@@ -322,7 +322,8 @@ import deploy_info  # noqa: E402
 import re as _re  # noqa: E402
 # Soi phần MÃ THẬT: chú thích vẫn được nhắc con số cũ để giải thích vì sao nó sai, nhưng
 # nhắc trong chú thích thì không ai điền nhầm được.
-_ma_js = _re.sub(r"^\s*//.*$", "", (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8"),
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+_ma_js = _re.sub(r"^\s*//.*$", "", (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8"),
                  flags=_re.M)
 check("CANARY: không còn viết cứng 172.17.0.1 ở giao diện", "172.17.0.1" not in _ma_js)
 check("không chạy Docker thì không có cổng cầu nối", deploy_info.docker_gateway() == "")
@@ -333,7 +334,7 @@ check("trong Docker thì dò được cổng thật từ bảng định tuyến"
 # Địa chỉ phải ĐIỀN SẴN vào ô, không nằm trong placeholder xám: chủ repo báo 02/09 là thấy
 # chữ "điền địa chỉ này" mà không biết địa chỉ nào - vì chữ xám trông như gợi ý, lại bị ô hẹp
 # cắt cụt giữa chừng.
-_js = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+_js = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 check("địa chỉ dò được điền THẲNG vào ô nhập",
       'st.goi_y_endpoint ? \' value="\' + esc(st.goi_y_endpoint)' in _js)
 # Dò hụt mà để ô trống, im lặng, là đẩy người dùng vào ngõ cụt.

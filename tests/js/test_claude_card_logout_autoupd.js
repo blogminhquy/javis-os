@@ -7,14 +7,15 @@
 // machine out of the Claude plan. Code 18: the daily `claude update` could only be turned off
 // with the env var JAVIS_CLAUDE_AUTO_UPDATE=0.
 //
-// Test style: load the REAL refreshClaudeCard / veCapNhatClaude out of console.js into a vm with
+// Test style: load the REAL refreshClaudeCard / drawClaudeUpdate out of console-models.js into a vm with
 // a stub DOM, then press the buttons, instead of only scanning strings.
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const SRC = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const SRC = fs.readFileSync(path.join(ROOT, "dashboard", "console-models.js"), "utf8");
 const VI = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "vi.json"), "utf8"));
 const EN = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "en.json"), "utf8"));
 
@@ -30,13 +31,13 @@ function grab(head) {
   return SRC.slice(i, SRC.indexOf("\n  }\n", i) + 4);
 }
 const fnCard = grab("async function refreshClaudeCard(");
-const fnUpd = grab("function veCapNhatClaude(");
+const fnUpd = grab("function drawClaudeUpdate(");
 // 2026-11-22: the card's buttons (the one connect gate, Disconnect included) come from these two.
 const fnBox = grab("function claudeTokenBox(");
 const fnBind = grab("function bindClaudeToken(");
-check("claudeTokenBox and bindClaudeToken are in console.js", !!fnBox && !!fnBind);
-check("refreshClaudeCard is in console.js", !!fnCard);
-check("veCapNhatClaude is in console.js", !!fnUpd);
+check("claudeTokenBox and bindClaudeToken are in console-models.js", !!fnBox && !!fnBind);
+check("refreshClaudeCard is in console-models.js", !!fnCard);
+check("drawClaudeUpdate is in console-models.js", !!fnUpd);
 
 // ---- stub DOM: one element per id, created on demand ----
 function makeEl() {
@@ -93,7 +94,7 @@ function load(opts) {
   };
   vm.createContext(ctx);
   vm.runInContext(fnUpd + "\n" + fnBox + "\n" + fnBind + "\n" + fnCard
-    + "\nthis.refreshClaudeCard = refreshClaudeCard; this.veCapNhatClaude = veCapNhatClaude;", ctx);
+    + "\nthis.refreshClaudeCard = refreshClaudeCard; this.drawClaudeUpdate = drawClaudeUpdate;", ctx);
   return { ctx, calls };
 }
 
@@ -123,7 +124,7 @@ function load(opts) {
   {
     const { ctx, calls } = load({ status });
     const { el, byId } = makeEl();
-    ctx.veCapNhatClaude(el, { cap_nhat: { sau: "2.1.300", ts: 1 }, auto_update: true });
+    ctx.drawClaudeUpdate(el, { cap_nhat: { sau: "2.1.300", ts: 1 }, auto_update: true });
     const sw = byId.cliAutoUpd;
     check("the card draws the auto-update switch, on by default", !!sw && sw.checked && !sw.disabled);
     check("the switch has a 16px label and its long explanation sits in the (i) block",
@@ -139,7 +140,7 @@ function load(opts) {
   {
     const { ctx } = load({ status, save: { ok: false } });
     const { el, byId } = makeEl();
-    ctx.veCapNhatClaude(el, { cap_nhat: {}, auto_update: false });
+    ctx.drawClaudeUpdate(el, { cap_nhat: {}, auto_update: false });
     const sw = byId.cliAutoUpd;
     check("saved off: the switch draws off", !!sw && !sw.checked);
     sw.checked = true;
@@ -150,7 +151,7 @@ function load(opts) {
   {
     const { ctx } = load({ status });
     const { el, byId } = makeEl();
-    ctx.veCapNhatClaude(el, { cap_nhat: {}, auto_update: false, auto_update_env_off: true });
+    ctx.drawClaudeUpdate(el, { cap_nhat: {}, auto_update: false, auto_update_env_off: true });
     const sw = byId.cliAutoUpd;
     check("env JAVIS_CLAUDE_AUTO_UPDATE=0: switch off and locked, with the reason shown",
       !!sw && !sw.checked && / id="cliAutoUpd"[^>]* disabled/.test(byId.cliUpd.innerHTML)
@@ -159,7 +160,7 @@ function load(opts) {
   {
     const { ctx } = load({ status });
     const { el, byId } = makeEl();
-    ctx.veCapNhatClaude(el, { cap_nhat_docker: true });
+    ctx.drawClaudeUpdate(el, { cap_nhat_docker: true });
     check("Docker build: no switch (the image brings Claude Code)", !byId.cliAutoUpd);
   }
 

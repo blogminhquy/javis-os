@@ -12,7 +12,8 @@ const path = require("path");
 
 const ROOT = path.join(__dirname, "..", "..");
 const P = require(path.join(ROOT, "dashboard", "mcp-form-parse.js"));
-const JS = fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const JS = fs.readFileSync(path.join(ROOT, "dashboard", "console-apps.js"), "utf8");
 const CSS = fs.readFileSync(path.join(ROOT, "dashboard", "console.css"), "utf8");
 const HTML = fs.readFileSync(path.join(ROOT, "dashboard", "index.html"), "utf8");
 const VI = JSON.parse(fs.readFileSync(path.join(ROOT, "dashboard", "i18n", "vi.json"), "utf8"));
@@ -83,7 +84,7 @@ check("không nhắc khi đã có Bearer", P.thieuBearer("authorization", "Beare
 check("không nhắc với header khác", P.thieuBearer("x-api-key", "sk") === false);
 
 // ============================================================
-// 3. Form trong console.js
+// 3. Form trong console-apps.js
 // ============================================================
 const HAM = (JS.match(/function openMcpForm\(el, server\) \{[\s\S]*?\n  \}\n/) || [""])[0];
 check("bóc được hàm openMcpForm", HAM.length > 2000, HAM.length);
@@ -102,7 +103,7 @@ check("Kết nối lại trên kết nối tự thêm mở form Sửa",
 // waits for the lazy group "packs", so the parser loads there (its tag before console.js used to be pinned here).
 check("mcp-form-parse.js loads with the Apps page, not when the app opens",
   /"packs": \[[^\]]*"\/static\/mcp-form-parse\.js\?v=\d+"/.test(HTML) && !/<script src="\/static\/mcp-form-parse\.js/.test(HTML)
-  && /mcp: \["packs"\]/.test(JS));
+  && /mcp: \["packs", "apps"\]/.test(fs.readFileSync(path.join(ROOT, "dashboard", "console.js"), "utf8")));
 check("the form waits for the parser when it is opened before the group has loaded",
   /function openMcpForm\(el, server\) \{[\s\S]{0,400}JavisNapCham\.cho\("packs"\)\.then\(\(\) => \{ if \(window\.JavisMcpParse\) openMcpForm\(el, server\); \}\)/.test(JS));
 

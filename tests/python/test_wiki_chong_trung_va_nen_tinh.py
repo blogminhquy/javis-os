@@ -242,7 +242,8 @@ check("quên cache thì quên CẢ cache âm",
 # ============================================================
 # 7. (B) Trang Models không chặn màn hình
 # ============================================================
-_con = (ROOT / "dashboard" / "console.js").read_text(encoding="utf-8")
+# 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+_con = (ROOT / "dashboard" / "console-models.js").read_text(encoding="utf-8")
 _cloud = _con[_con.index("async function renderModelsCloudTab"):]
 _cloud = _cloud[:_cloud.index("\n  async function", 10)]
 # Vẫn hỏi /claude/status (thứ tự thẻ cần nó - xem test_prov_order), nhưng phải CÓ TRẦN CHỜ.

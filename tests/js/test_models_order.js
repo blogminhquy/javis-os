@@ -2,7 +2,7 @@
 
        node tests/js/test_models_order.js
 
-   The pure parts of dashboard/models-order.js (moving a card, the Swap button), and the wiring in console.js that the
+   The pure parts of dashboard/models-order.js (moving a card, the Swap button), and the wiring in console-models.js that the
    owner settled on the approved mockup: only signed-in cards stand in the order, the top one is MAIN, each card carries
    its own model and Effort chips, API keys are a numbered list, the background model sits under the order with its
    own Effort chip, and the providers still to connect wait behind one button. */
@@ -11,7 +11,8 @@ const path = require("path");
 const ROOT = path.join(__dirname, "..", "..");
 const D = (f) => fs.readFileSync(path.join(ROOT, "dashboard", f), "utf8");
 const MO = require(path.join(ROOT, "dashboard", "models-order.js"));
-const JS = D("console.js");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const JS = D("console-models.js");
 const HTML = D("index.html");
 const VI = JSON.parse(D(path.join("i18n", "vi.json")));
 const EN = JSON.parse(D(path.join("i18n", "en.json")));
@@ -34,7 +35,7 @@ check("Swap out of range changes nothing", eq(MO.swapAt(L, 0), L) && eq(MO.swapA
 check("an account moves up one place", eq(MO.move(["a", "b", "c"], 2, 1), ["a", "c", "b"]));
 check("an account moves down one place", eq(MO.move(["a", "b", "c"], 0, 1), ["b", "a", "c"]));
 
-// ---- 2. console.js wiring ----
+// ---- 2. console-models.js wiring ----
 const i = JS.indexOf("async function renderModelsCloudTab(el)");
 const CL = JS.slice(i, JS.indexOf("\n  async function", i + 10));
 const B = JS.slice(JS.indexOf("function bindOrderCards(el, c)"), JS.indexOf("async function refreshClaudeCard"));
@@ -118,7 +119,7 @@ check("Connect another provider unfolds every card in place, no sheet",
   && /id="ordMore" aria-controls="ordOff" aria-expanded=/.test(CL) && !/id="ordMore" aria-haspopup/.test(CL)
   && /\.ord-more\[aria-expanded="true"\] \.ord-more-c \{ transform: rotate\(180deg\); \}/.test(D("console.css")));
 // Owner 07/11/2026: the first sign-in of every card asks for the account's name, so accounts never read alike.
-const RC = JS.slice(JS.indexOf("async function refreshClaudeCard"), JS.indexOf("function veCapNhatClaude"));
+const RC = JS.slice(JS.indexOf("async function refreshClaudeCard"), JS.indexOf("function drawClaudeUpdate"));
 // 2026-11-22: the Claude Code card's one way in (a long-lived token) is drawn by claudeTokenBox.
 const TB = JS.slice(JS.indexOf("function claudeTokenBox("), JS.indexOf("function bindClaudeToken("));
 check("first sign-in: a name box on ChatGPT, Grok, Antigravity, Claude Code and an API card's first key",
