@@ -139,7 +139,10 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    2826 (2026-12-14, -274 KB): the Models page and the Apps page left console.js for console-models.js and
 //    console-apps.js (lazy groups "models" and "apps"). console.js went from 695 KB to 421 KB; the connection dialog,
 //    postJson and the two helpers connect-accounts.js borrows stay in it because other files use them.
-const CEILING = 2826 * 1024;
+//    2827 (2026-12-14, +1.1 KB): the app's one notice (toast in console.js, window.JavisToast) draws an error as a card
+//    with a warning mark and a close button, sits above the chat box and shrinks to its words. Every page can show it,
+//    so it is start-up code by nature; chat-render.js gave up its own copy of the toast.
+const CEILING = 2827 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");
