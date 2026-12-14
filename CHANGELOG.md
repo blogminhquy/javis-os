@@ -6,6 +6,15 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.731.13] - 2026-12-14
+### Bảo mật
+- **Kết nối đang có mặc định chỉ chủ máy dùng.** Tài khoản khác chỉ thấy và gọi được kết nối đã được cấp, ở đúng mức được cấp: Chỉ đọc, Ghi nháp, hoặc Toàn quyền. Kết nối chưa cấp thì với người đó coi như không tồn tại. Máy chỉ có một chủ thì không đổi gì.
+- **Mức cấp cho người không bao giờ vượt mức của chính kết nối.** Kết nối đặt Chỉ đọc thì cấp Toàn quyền cho ai cũng vẫn chỉ đọc.
+- **Thu hồi là có hiệu lực ngay ở lần gọi kế tiếp**, kể cả với lượt đang chạy dở: hạ mức, bỏ cấp, khoá tài khoản hay tắt phần quản lý người dùng đều chặn ngay.
+- **Công cụ chưa khai rõ là đọc hay ghi thì coi là ghi** với tài khoản không phải chủ, nên mức Chỉ đọc không chạy được nó. Với chủ máy vẫn như cũ.
+- **Trung tâm kết nối lấy người gọi từ lượt do máy chủ gắn, không theo header bên gọi tự ghi.** Khoá riêng của lượt chỉ mở được trung tâm cho lượt của tài khoản không phải chủ, và hết hiệu lực khi lượt xong.
+- **Tài khoản không phải chủ chưa dùng được công cụ plugin** (nhắc lịch, vòng lặp, nhóm...) và các công cụ chỉ dành cho chủ, vì việc nền tạo từ đó chưa ghi ai tạo và sẽ chạy bằng quyền của chủ. Lượt mang dấu "không ai" không giữ kết nối nào.
+
 ## [0.731.12] - 2026-12-14
 ### Sửa lỗi
 - **Kết nối từ plugin của Claude Code hiện đủ trên trang Ứng dụng.** Nguồn chạy bằng lệnh trên máy (thường do plugin cài) trước bị bỏ sót ở mục "Kết nối sẵn của Claude Code", và Javis cũng không biết để dùng. Giờ chúng hiện kèm lệnh chạy và trạng thái, và Javis gọi đúng tên công cụ của plugin có dấu gạch nối trong tên.
