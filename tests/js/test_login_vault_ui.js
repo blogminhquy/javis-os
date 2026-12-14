@@ -89,7 +89,7 @@ const cons = D("console.js");
 check("sidebar: Connections group has logins", /ids: \["mcp", "packs", "channels", "logins", "webhooks"\]/.test(cons));
 // Owner, 2026-10-28: choosing the brain is Javis's own setting, not an outside connection: Models sits under System.
 // 2026-12-13: the share links left System for Brain; Models stays here and System stays pinned at the foot.
-check("sidebar: Models is in the System group", /ids: \["models", "settings", "account"\], foot: true/.test(cons));
+check("sidebar: Models is in the System group", /ids: \["models", "resources", "settings", "account"\], foot: true/.test(cons));
 check("sidebar: logins has the cookie icon", /logins: "cookie"/.test(cons));
 check("page is called Cookies in both languages", VI["page.logins.label"] === "Cookies" && EN["page.logins.label"] === "Cookies");
 check("cookie and file-up icons are vendored", /"cookie":/.test(D("vendor/lucide-icons.js")) && /"file-up":/.test(D("vendor/lucide-icons.js")));

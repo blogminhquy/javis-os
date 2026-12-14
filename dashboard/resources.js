@@ -5,13 +5,14 @@
   const esc = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const fmt = n => n.toLocaleString(window.JavisI18n.locale(), {maximumFractionDigits: 1});
   function bytes(value) {
-    if (value == null) return "—";
+    if (value == null) return "N/A";
     const units = ["B", "KB", "MB", "GB", "TB", "PB"];
     let i = 0;
     while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
     return fmt(value) + " " + units[i];
   }
 
+  const hint = key => window.JavisInfo ? window.JavisInfo.pair(esc(tr(key)), window.t("info.more")) : esc(tr(key));
   const tabs = ["overview", "performance", "processes", "disk", "alerts"];
   const periods = [1, 24, 168, 720];
   const label = k => k === "cpu" || k === "ram" ? k.toUpperCase() : tr(k);
@@ -104,7 +105,7 @@
         <table><thead><tr><th>${tr("proc")}</th><th>PID</th><th>CPU</th><th>RAM</th></tr></thead>
         <tbody>${rows.slice(0,short?4:limit).map(p=>`<tr><td>${esc(p.name)}</td><td>${p.pid}</td>
           <td>${fmt(p.cpu)}%</td><td>${bytes(p.ram)}</td></tr>`).join("")}</tbody></table>
-        ${!short&&rows.length>limit?button("more",tr("more")):""}<small>${tr("sample")}</small></section>`;
+        ${!short&&rows.length>limit?button("more",tr("more")):""}${hint("sample")}</section>`;
     }
 
     function notices() {
@@ -132,13 +133,13 @@
       const up = Math.floor(live.uptime/3600);
       const title = `<div class="mr-row"><div><b>${tr("server")} · ${esc(live.system)}</b>
         <small> · ${tr("uptime")} ${Math.floor(up/24)} ${tr("day")} ${up%24} ${tr("hour")}</small></div>
-        ${button("analyze",tr("analyze"),"sparkles")}</div>${live.container?`<small>${tr("container")}</small>`:""}`;
+        ${button("analyze",tr("analyze"),"sparkles")}</div>${live.container?`<div>Container · ${hint("container")}</div>`:""}`;
       const banner = hist.alerts.length ? `<div class="mr-row mr-warning">${window.ic("triangle-alert")}
         <b>${tr("alert_"+hist.alerts[0])}</b>${button("tab-4",tr("detail"))}</div>` : "";
       body.innerHTML = title + [
         ()=>banner+cards()+'<div class="mr-grid">'+chart()+disk()+'</div>'+table(true),
         ()=>cards()+chart(), ()=>table(false),
-        ()=>disk()+`<section><h3>${tr("cleanup")}</h3><p>${tr("safe")}</p>${button("cleanup",tr("scan"))}</section>`,
+        ()=>disk()+`<section><h3>${tr("cleanup")}</h3>${hint("safe")}${button("cleanup",tr("scan"))}</section>`,
         settings
       ][tab]();
     }
@@ -182,7 +183,8 @@
     }
     root.onchange = e=>{
       if (e.target.tagName==="SELECT") { sort=e.target.value; draw(); }
-      if (dialog.open) dialog.querySelector('[data-do="confirm"]').disabled=!dialog.querySelector("input:checked");
+      const confirm = dialog.querySelector('[data-do="confirm"]');
+      if (confirm) confirm.disabled=!dialog.querySelector("input:checked");
     };
     root.onsubmit = async e=>{
       e.preventDefault();
@@ -198,7 +200,12 @@
       const [action,arg]=b.dataset.do.split("-");
       say("");
       try {
-        if (action==="tab") { tab=+arg; draw(); el.scrollTop=0; }
+        if (action==="tab") {
+          tab=+arg;
+          draw();
+          root.querySelector('[role="tab"][aria-selected="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
+          el.scrollTop=0;
+        }
         if (action==="period") { hours=+arg; refresh(); }
         if (action==="more") { limit+=30; draw(); }
         if (action==="close") dialog.close();
@@ -225,7 +232,7 @@
     };
     body.textContent=window.t("common.loading");
     refresh();
-    request("cache").then(c=>{cache=c;}).catch(()=>{});
+    request("cache").then(c=>{ if (!cache) cache=c; }).catch(()=>{});
     return ()=>{ generation++; clearTimeout(timer); controller.abort(); dialog.close(); };
   }
   window.JavisResources={mount};

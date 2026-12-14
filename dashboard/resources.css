@@ -4,7 +4,7 @@
 .mr-page h3 { font-size:15px; margin:0; }
 .mr-page small,.mr-page p { color:var(--text2); font-size:12px; }
 .mr-page p { margin:14px 0; }
-.mr-page :is(.mr-body,dialog) button,.mr-page :is(select,input[type=number]) {
+.mr-page :is(.mr-body,dialog) button:where(:not(.info-i)),.mr-page :is(select,input[type=number]) {
   display:inline-flex; align-items:center; justify-content:center; gap:7px; cursor:pointer;
   padding:9px 12px; background:var(--accent-wash-2); color:var(--accent-ink);
   border:1px solid var(--accent-line); border-radius:9px; font:600 13px var(--font-ui);

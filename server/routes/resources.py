@@ -131,7 +131,10 @@ def counters():
     # CPU times across all cores. Exclude guest time, already included in user/nice.
     c = psutil.cpu_times()._asdict()
     total = sum(v for k, v in c.items() if k not in ("guest", "guest_nice"))
-    net = psutil.net_io_counters()
+    try:
+        net = psutil.net_io_counters()
+    except (OSError, psutil.Error):
+        net = None
     return time.monotonic(), total, c["idle"] + c.get("iowait", 0), net
 
 
@@ -150,7 +153,9 @@ def processes():
         try:
             with p.oneshot():
                 times = p.cpu_times()
-                rows[p.pid, p.create_time()] = (p.name(), p.memory_info().rss, times.user + times.system)
+                # Linux names may include bytes that cannot be serialized as UTF-8 JSON.
+                name = (p.name() or "?").encode("utf-8", "replace").decode("utf-8")
+                rows[p.pid, p.create_time()] = (name, p.memory_info().rss, times.user + times.system)
         except (psutil.Error, OSError):
             continue
     return rows
@@ -199,9 +204,10 @@ def alerts(conn, minute, cfg):
     result = []
     if len(rows) == 5 and all(r[0] >= cfg.cpu for r in rows):
         result.append("cpu")
-    if len(rows) >= 2 and rows[0][3] - rows[1][3] == 1 and all(r[1] >= cfg.ram for r in rows[:2]):
+    if (len(rows) >= 2 and minute - rows[0][3] <= 1 and rows[0][3] - rows[1][3] == 1
+            and all(r[1] >= cfg.ram for r in rows[:2])):
         result.append("ram")
-    if rows and rows[0][2] < cfg.disk:
+    if rows and minute - rows[0][3] <= 1 and rows[0][2] < cfg.disk:
         result.append("disk")
     return result
 
@@ -233,6 +239,7 @@ async def monitor(notify):
     previous = None
     sent = {}
     while True:
+        started = time.monotonic()
         try:
             now = await asyncio.to_thread(counters)
             if previous:
@@ -249,4 +256,4 @@ async def monitor(notify):
             previous = now
         except Exception:
             log.warning("Resource monitoring unavailable", exc_info=True)
-        await asyncio.sleep(60)
+        await asyncio.sleep(max(1, 60 - (time.monotonic() - started)))
