@@ -123,8 +123,12 @@ check("the store reloads from disk with its users", c.session_user(staff) == "la
 # Sessions of 0.731.4 and 0.731.5 kept the account in the device details: it moves next to the session.
 _old_key = c._session_key(c.new_session("203.0.113.5", "old"))
 c.SESSION_META[_old_key]["user"] = "lan"
-check("an account kept in the device details is adopted", c._adopt_meta_users() and c.SESSION_USERS.get(_old_key) == "lan"
-      and "user" not in c.SESSION_META[_old_key])
+check("an account kept in the device details is adopted", c._adopt_meta_users() and c.SESSION_USERS.get(_old_key) == "lan")
+check("and its copy there stays, so a sessions file that failed to save is adopted again",
+      c.SESSION_META[_old_key].get("user") == "lan")
+c.SESSION_USERS.pop(_old_key)
+check("adopted again after a start where the sessions file was not written",
+      c._adopt_meta_users() and c.SESSION_USERS.get(_old_key) == "lan")
 _odd_key = c._session_key(c.new_session("203.0.113.6", "old"))
 c.SESSION_META[_odd_key]["user"] = "../x"
 check("one that is not an id ends the session", c._adopt_meta_users() and _odd_key not in c.SESSIONS)

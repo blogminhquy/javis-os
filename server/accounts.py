@@ -56,25 +56,40 @@ def path():
     return cfgmod.STATE_DIR / ".accounts.json"
 
 
-def _adopt_first_name() -> None:
+def _looks_like_store(p) -> bool:
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and isinstance(data.get("accounts"), list)
+
+
+def _adopt_first_name() -> bool:
     """0.731.4 and 0.731.5 kept the store as `accounts.json`, a name too common to guard by name (the Zalo CLI has
-    a file called that). Move such a file to the guarded name once."""
+    a file called that). Move such a file to the guarded name once. With both files there (a downgrade and an
+    upgrade back), the newer one is the store and the other is removed, so no copy of the hashes stays behind
+    under the unguarded name. False when a store-shaped old file is still there afterwards: the store is then
+    read as unreadable, closed, rather than as empty."""
     old = cfgmod.STATE_DIR / "accounts.json"
     try:
-        if path().exists() or not old.is_file():
-            return
-        data = json.loads(old.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("accounts"), list):
+        if not old.is_file() or not _looks_like_store(old):
+            return True
+        if path().exists() and path().stat().st_mtime >= old.stat().st_mtime:
+            old.unlink()
+        else:
             os.replace(old, path())
-    except (OSError, ValueError) as e:
+        return True
+    except OSError as e:
         print(f"[accounts] cannot move {old.name} to {path().name}: {e}", file=sys.stderr)
+        return not old.is_file()
 
 
 def _load() -> tuple:
     """(records, readable). records is {user id: record}. A missing file is ({}, True): the install has only the
     owner. A file that is there but unreadable or malformed is ({}, False): no account is invented and none of them
     can sign in, but the install is not treated as having none (`exist`, and every write)."""
-    _adopt_first_name()
+    if not _adopt_first_name():
+        return {}, False
     try:
         data = json.loads(path().read_text(encoding="utf-8"))
     except FileNotFoundError:

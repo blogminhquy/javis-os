@@ -1506,7 +1506,9 @@ def verify_password(password, cfg=None):
     a = cfg.get("auth", {})
     if not a.get("password_hash") or not clean_password(password):
         return False
-    for cand in dict.fromkeys((str(password), clean_password(password))):
+    # Always two runs on a miss, even when both forms are the same: a wrong password for another account costs two
+    # (accounts.sign_in), so the owner's name must not answer faster and give itself away.
+    for cand in (str(password), clean_password(password)):
         h, _ = hash_password(cand, a.get("salt"))
         if secrets.compare_digest(h, a["password_hash"]):
             return True
@@ -2000,19 +2002,23 @@ SESSION_META = _load_session_meta()
 
 
 def _adopt_meta_users() -> bool:
-    """Sessions made by 0.731.4 and 0.731.5 kept their account in the device details. Move it next to the session.
-    One whose stored account is not an id is nobody's and ends here. True when something changed."""
+    """Sessions made by 0.731.4 and 0.731.5 kept their account in the device details. Copy it next to the session.
+    One whose stored account is not an id is nobody's and ends here. True when something changed.
+
+    The copy in the device details stays: if writing the sessions file fails, the next start adopts it again
+    instead of reading the session as the owner's. It is never read for anything else."""
     changed = False
     for key, meta in list(SESSION_META.items()):
         if "user" not in meta:
             continue
-        user = _stored_user(meta.pop("user"))
-        changed = True
+        user = _stored_user(meta.get("user"))
         if not user:
             SESSIONS.pop(key, None)
             SESSION_META.pop(key, None)
-        elif user != OWNER_USER and key in SESSIONS:
-            SESSION_USERS.setdefault(key, user)
+            changed = True
+        elif user != OWNER_USER and key in SESSIONS and key not in SESSION_USERS:
+            SESSION_USERS[key] = user
+            changed = True
     return changed
 
 
