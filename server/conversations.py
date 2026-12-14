@@ -261,7 +261,10 @@ def _nang_cap(db: sqlite3.Connection) -> None:
     # read off this index instead of sorting every conversation. And each account's chats by their last message, for
     # the "last active" time on the Channels tab.
     db.execute(f"CREATE INDEX IF NOT EXISTS ix_conv_order ON conversations(pinned, {_LIST_TIME}, id)")
-    db.execute("CREATE INDEX IF NOT EXISTS ix_conv_acc_last ON conversations(channel_account_id, last_message_at)")
+    # Partial on purpose: only the query that asks for "a message time" can use it. A plain index on the account
+    # would compete with the UNIQUE one for every list filtered by account, and lose nothing but win nothing there.
+    db.execute("CREATE INDEX IF NOT EXISTS ix_conv_acc_last ON conversations(channel_account_id, last_message_at)"
+               " WHERE last_message_at IS NOT NULL")
     _live_schema(db)
     _count_schema(db)
 
@@ -1680,7 +1683,9 @@ def _walk_in_order(need: int, status: str, *filters) -> bool:
         if not match:
             return False
         every = int(db.execute("SELECT COALESCE(SUM(n), 0) FROM inbox_counts").fetchone()[0] or 0)
-    return need * every <= 3 * match * match
+    # Measured on 100,000 conversations (2026-12-14): walking wins up to about twice the matching rows read, then the
+    # sort of the matching rows is cheaper (a 5,000-row state read of one account among eight, for instance).
+    return need * every <= 2 * match * match
 
 
 def _list_where(channel: str = "", bot_id: str = "", account_id: str = "", q: str = "", mode: str = "",
@@ -2794,7 +2799,7 @@ def tai_khoan() -> List[dict]:
             " COALESCE((SELECT SUM(k.n) FROM inbox_counts k WHERE k.channel_account_id=a.id),0) AS so_hoi_thoai,"
             " COALESCE((SELECT SUM(k.unread) FROM inbox_counts k WHERE k.channel_account_id=a.id),0) AS chua_doc,"
             " (SELECT MAX(c.last_message_at) FROM conversations c INDEXED BY ix_conv_acc_last"
-            "   WHERE c.channel_account_id=a.id) AS lan_cuoi"
+            "   WHERE c.channel_account_id=a.id AND c.last_message_at IS NOT NULL) AS lan_cuoi"
             " FROM channel_accounts a ORDER BY lan_cuoi DESC").fetchall()
     out = []
     for r in rows:

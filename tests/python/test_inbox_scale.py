@@ -349,6 +349,15 @@ few = db.execute("SELECT channel_account_id FROM inbox_counts GROUP BY 1 ORDER B
 p_few = plan_of(limit=40, account_id=few)
 check("an account with a handful of chats is found by its own index, not by walking the inbox",
       "ix_conv_order" not in p_few, (few, p_few))
+check("...and the index kept for an account's newest message stays out of the lists (it is partial for that reason)",
+      "ix_conv_acc_last" not in p_few + p_all + p_search, p_few)
+seen_sql = []
+db.set_trace_callback(seen_sql.append)
+C.tai_khoan()
+db.set_trace_callback(None)
+p_acc = " | ".join(str(r[-1]) for r in db.execute("EXPLAIN QUERY PLAN " + seen_sql[-1]).fetchall())
+check("the accounts read their counts by key and their newest message off that index, no scan of the conversations",
+      "ix_conv_acc_last" in p_acc and "SCAN c" not in p_acc and "SCAN k" not in p_acc, p_acc)
 
 # ── an old store, a store that drifted, a healthy store ──
 check("a healthy store is left alone on the next start", C._count_schema(db) is False)
