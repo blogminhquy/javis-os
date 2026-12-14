@@ -13,7 +13,7 @@ title: Apps page lists connected accounts as tidy rows
 
 ### Thêm mới
 
-- **Chọn nhiều tài khoản để làm một lần.** Từ hai tài khoản trở lên, mỗi dòng có ô tích: tích xong thì đổi quyền, tạm dừng hoặc xoá cả loạt. Thông tin đăng nhập của tài khoản bị xoá vẫn giữ 30 ngày.
+- **Chọn nhiều tài khoản để làm một lần.** Từ hai tài khoản trở lên, mỗi dòng có ô tích: tích xong thì đổi quyền, tạm dừng hoặc xoá cả loạt. Trước khi xoá, Javis nói rõ những gì sẽ mất.
 
 ## en
 
@@ -25,4 +25,4 @@ title: Apps page lists connected accounts as tidy rows
 
 ### Added
 
-- **Select several accounts and act once.** From two accounts up, every row has a tick box: tick some, then change permission, pause or delete them together. Sign-in details of a deleted account are kept for 30 days.
+- **Select several accounts and act once.** From two accounts up, every row has a tick box: tick some, then change permission, pause or delete them together. Before a delete, Javis says what will be lost.

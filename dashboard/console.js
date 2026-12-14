@@ -6252,7 +6252,7 @@
       const p = b.dataset.p;
       if (p === "full") return openFullAck(el, list, con);
       for (const x of list) await postJson("/connect/update", { id: x.id, perm: p });
-      if (list.length > 1) list.forEach(x => delete _accView.picked[x.id]);
+      if (Array.isArray(c)) list.forEach(x => delete _accView.picked[x.id]);   // came from the bulk bar
       closeConnModal(); renderConnect(el);
     });
   }
@@ -6266,7 +6266,7 @@
     m.querySelector("#ackChk").onchange = (e) => { m.querySelector("#ackGo").disabled = !e.target.checked; };
     m.querySelector("#ackGo").onclick = async () => {
       for (const x of list) await postJson("/connect/update", { id: x.id, perm: "full" });
-      if (list.length > 1) list.forEach(x => delete _accView.picked[x.id]);
+      if (Array.isArray(c)) list.forEach(x => delete _accView.picked[x.id]);   // came from the bulk bar
       closeConnModal(); renderConnect(el);
     };
   }
@@ -6536,6 +6536,8 @@
     // that group before it is drawn; a redraw from elsewhere (the window gets focus after a sign-in) waits here.
     if (!window.JavisConnAccounts && window.JavisNapCham) await window.JavisNapCham.cho("packs");
     const A = window.JavisConnAccounts;
+    // The file did not arrive (nap-cham.js reports a failed file as done): say so, like the other lazy pages.
+    if (!A) { el.innerHTML = placeholder("mcp", window.t("cs.mod_not_ready", { ten: "connect-accounts.js" })); return; }
     let d;
     try { d = await (await fetch("/connect/catalog")).json(); } catch (e) { el.innerHTML = placeholder("mcp", window.t("cs.cn_load_err")); return; }
     const conns = d.connections || [];
@@ -6782,7 +6784,8 @@
     // are loaded. Typing opens the built-in section so a match there is not hidden in a fold.
     // The service cards (#connList .conn-card) are redrawn for the query: a service that matches stays whole, any
     // other shows only its matching accounts, with or without accents. Ticks do not outlive the query they were
-    // made under, so a bulk action never reaches a row that is no longer on screen.
+    // made under, and a ticked row is always drawn (accPlan), so a bulk action never reaches a row that is not
+    // on screen.
     function filterConnected() {
       const qEl = document.getElementById("connQ");
       const q = qEl ? qEl.value.trim().toLowerCase() : "";

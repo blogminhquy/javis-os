@@ -3054,7 +3054,7 @@
   "cs.cn_acc_count": "{count} tài khoản",
   "cs.cn_acc_count.one": "{count} tài khoản",
   "cs.cn_acc_count.other": "{count} tài khoản",
-  "cs.cn_bulk_del_note": "Javis ngừng dùng các tài khoản này. Thông tin đăng nhập nằm trong thùng rác 30 ngày rồi xoá hẳn.",
+  "cs.cn_bulk_del_note": "Tài khoản và khoá đã lưu bị xoá ngay, không lấy lại được. Nhật ký gọi tool vẫn giữ.",
   "cs.cn_bulk_keep": "Giữ lại",
   "cs.cn_bulk_del_go": "Vẫn xoá",
   "cs.cn_bulk_del_failed": "Chưa xoá được {so}:",

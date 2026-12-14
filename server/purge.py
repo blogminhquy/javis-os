@@ -129,11 +129,14 @@ def _co(p: Path) -> int:
         return 0
 
 
-def plan_connection(cid: str) -> dict:
+def plan_connection(cid: str, leaving=()) -> dict:
     """Liệt kê ĐÚNG những gì `purge_connection` sẽ xoá, và không xoá gì cả.
 
     Hộp xác nhận trên giao diện vẽ từ chính kết quả này, để lời cảnh báo không bao giờ trôi
     lệch khỏi việc thật sự làm - hai thứ đó viết rời nhau là kiểu chắc chắn lệch sau vài tháng.
+
+    `leaving`: ids of other connections deleted in the same action, so the "last copy of this key" line also shows
+    when the only other holders are going too.
     """
     import mcp_catalog
     import mcp_client
@@ -152,7 +155,7 @@ def plan_connection(cid: str) -> dict:
                         "label": localefmt.chu("Kết nối và khoá đã lưu", "Connection and saved keys"), "n": 1}]
     # The last copy of a Google key: Google never shows it again, so this line says so right under the connection.
     try:
-        last_key = mcp_store.holds_last_key(cid)
+        last_key = mcp_store.holds_last_key(cid, leaving)
     except Exception:
         last_key = False
     if last_key:

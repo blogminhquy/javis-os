@@ -3054,7 +3054,7 @@
   "cs.cn_acc_count": "{count} accounts",
   "cs.cn_acc_count.one": "{count} account",
   "cs.cn_acc_count.other": "{count} accounts",
-  "cs.cn_bulk_del_note": "Javis stops using these accounts. Their sign-in data stays in the trash for 30 days, then is deleted for good.",
+  "cs.cn_bulk_del_note": "These accounts and their saved keys are deleted for good. The tool call log is kept.",
   "cs.cn_bulk_keep": "Keep them",
   "cs.cn_bulk_del_go": "Delete anyway",
   "cs.cn_bulk_del_failed": "{so} could not be deleted:",

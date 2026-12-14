@@ -71,11 +71,15 @@
       find = true;
       if (!pool.length) return null;
     }
-    // Accounts that need a fix are never folded away, however many there are.
+    // Accounts that need a fix are never folded away, however many there are. Nor is a ticked one: the bulk bar
+    // acts on every ticked account of the card, so each of them has to be on screen whatever folded the card since
+    // (Show less, a redraw after another action, a health check that reorders the rows).
     const limit = Math.max(ACC_LIMIT, pool.filter(x => x.st.bad).length);
     const fold = !find && pool.length > limit;
     const open = fold && !!(view.open || {})[con.id];
-    return { all: all, pool: pool, rows: fold && !open ? pool.slice(0, limit) : pool, fold: fold, open: open };
+    const picked = view.picked || {};
+    return { all: all, pool: pool, rows: fold && !open ? pool.filter((x, i) => i < limit || picked[x.c.id]) : pool,
+      fold: fold, open: open };
   }
   function accRow(x, solo, picked, loaded) {
     const c = x.c, st = x.st, name = c.label || c.name || "?";
@@ -124,7 +128,7 @@
     const anyOn = mine.some(x => x.c.enabled);
     return '<div class="acc-bulk"><button type="button" class="acc-more" data-bulk="clear" aria-label="'
       + esc(window.t("cs.cn_bulk_clear")) + '">' + X_ICON + '</button>'
-      + '<span class="acc-bulk-n">' + esc(window.t("cs.cn_bulk_n", { so: mine.length })) + '</span>'
+      + '<span class="acc-bulk-n" role="status">' + esc(window.t("cs.cn_bulk_n", { so: mine.length })) + '</span>'
       + (rest ? '<button type="button" class="acc-bulk-all" data-bulk="all">'
           + esc(window.t("cs.cn_bulk_all", { so: plan.pool.length })) + '</button>' : "")
       + '<span class="acc-bulk-sp"></span>'
@@ -177,20 +181,49 @@
     return Object.keys(groups).map(cid => connectorCard(conOf(cid), groups[cid], view)).join("");
   }
 
-  // Deleting the ticked accounts of a card (`reload` draws the page again): named in the box and asked once, then each goes through /connect/delete
-  // in trash mode (its sign-in data waits 30 days in the purge trash), the default the single-account box offers too.
-  function openBulkDelete(list, view, reload) {
+  // Deleting the ticked accounts of a card (`reload` draws the page again). The box names them, then reads
+  // /connect/purge-plan for each one, with the others as `together`, and says what the single-account box says: the
+  // connector's own warning and the "last copy of this key" line. It promises nothing back: a deleted connection
+  // loses its saved keys at once (the 30-day trash only holds a connection's own sign-in folders).
+  async function openBulkDelete(list, view, reload) {
     const SHOWN = 8;
     const names = list.slice(0, SHOWN).map(c => '<li>' + esc(c.label || c.name || "?") + '</li>').join("")
       + (list.length > SHOWN ? '<li>' + esc(window.t("cs.cn_bulk_more", { so: list.length - SHOWN })) + '</li>' : "");
     const m = connModal(mHead(esc(window.t("cs.cn_bulk_del_head", { count: list.length })))
       + '<div class="conn-form"><ul class="acc-del-list">' + names + '</ul>'
-      + '<div class="mp-note">' + esc(window.t("cs.cn_bulk_del_note")) + '</div></div>'
+      + '<div id="bdPlan" class="acc-del-plan"><div class="mp-note">' + esc(window.t("cs.cn_pg_checking")) + '</div></div></div>'
       + '<div class="mp-foot"><span class="mp-note" id="bdNote"></span>'
       + '<button class="mp-btn" data-act="close" id="bdKeep">' + esc(window.t("cs.cn_bulk_keep")) + '</button>'
-      + '<button class="mp-btn danger" id="bdGo">' + esc(window.t("cs.cn_bulk_del_go")) + '</button></div>');
-    m.querySelector("#bdGo").onclick = async () => {
-      const go = m.querySelector("#bdGo"), keep = m.querySelector("#bdKeep"), note = m.querySelector("#bdNote");
+      + '<button class="mp-btn danger" id="bdGo" disabled>' + esc(window.t("cs.cn_bulk_del_go")) + '</button></div>');
+    const go = m.querySelector("#bdGo"), keep = m.querySelector("#bdKeep"), note = m.querySelector("#bdNote");
+    const box = m.querySelector("#bdPlan");
+    const ids = list.map(c => c.id);
+    const plans = [];
+    for (const c of list) {   // one at a time: a plan walks the connection's folders and its log
+      let p = null;
+      try {
+        p = await (await fetch("/connect/purge-plan?id=" + encodeURIComponent(c.id)
+          + "&together=" + encodeURIComponent(ids.filter(x => x !== c.id).join(",")))).json();
+      } catch (e) {}
+      plans.push(p);
+    }
+    if (m.isConnected === false) return;   // closed while reading
+    const warn = (html) => '<div class="mp-note acc-del-warn">' + WARN_ICON + " " + html + '</div>';
+    if (plans.some(p => !p || !p.ok)) {
+      // What would be lost could not be read: no delete from a box that cannot say it.
+      box.innerHTML = warn(esc(window.t("cs.cn_pg_read_err")));
+      go.remove();
+      keep.textContent = window.t("common.close");
+      return;
+    }
+    const warns = [];
+    plans.forEach(p => { if (p.warning && !warns.includes(p.warning)) warns.push(p.warning); });
+    const last = plans.map(p => (p.items || []).find(i => i.kind === "last_key")).find(Boolean);
+    box.innerHTML = warns.map(w => warn(esc(w))).join("")
+      + (last ? warn('<b>' + esc(last.label) + '.</b> ' + esc(last.note || "")) : "")
+      + '<div class="mp-note">' + esc(window.t("cs.cn_bulk_del_note")) + '</div>';
+    go.disabled = false;
+    go.onclick = async () => {
       go.disabled = keep.disabled = true;
       note.textContent = window.t("cs.cn_deleting");
       const failed = [];
@@ -199,7 +232,9 @@
         if (r && r.ok) delete view.picked[c.id];
         else failed.push(c.label || c.name || c.id);
       }
-      if (!failed.length) { closeConnModal(); reload(); return; }
+      // The box may have been closed with its X meanwhile: then another dialog could be open, and is left alone.
+      const here = m.isConnected !== false;
+      if (!failed.length || !here) { if (here) closeConnModal(); reload(); return; }
       // Some could not be deleted (in the middle of a job, most often): the box stays to name them, while the
       // page behind already shows the others gone.
       note.innerHTML = WARN_ICON + " " + esc(window.t("cs.cn_bulk_del_failed", { so: failed.length })) + " " + esc(failed.join(", "));
@@ -220,6 +255,7 @@
       return c.id + ":" + st.dot + (st.fix ? "f" : "") + (st.soon ? "s" : "");
     }).join("|");
     let drawnKey = healthKey();
+    let pausing = false;
     function drawAccounts() {
       if (!conns.length) return 0;   // the empty-state line stays
       // Keyboard focus survives the redraw: the same control is found again by its data attribute.
@@ -270,7 +306,13 @@
       }
       const mine = (groups[cid] || []).filter(c => view.picked[c.id]);
       const kind = b.dataset.bulk;
-      if (kind === "clear") { mine.forEach(c => delete view.picked[c.id]); drawAccounts(); }
+      if (kind === "clear") {
+        mine.forEach(c => delete view.picked[c.id]);
+        drawAccounts();
+        // The bar went with its X button: the keyboard goes back to the card's first tick box, not to the page top.
+        const first = connList.querySelector('[data-con=' + JSON.stringify(cid) + '] input[data-ck]');
+        if (first) first.focus();
+      }
       else if (kind === "all") {
         const plan = accPlan(d.conOf(cid), groups[cid] || [], view);
         if (plan) plan.pool.forEach(x => { view.picked[x.c.id] = true; });
@@ -280,9 +322,14 @@
       else if (kind === "del") openBulkDelete(mine, view, d.reload);
       else if (kind === "pause") {
         // Pause the ones that are on; when every ticked account is already paused, the button resumes them.
+        // /connect/toggle flips, so a second run while the first is still going would undo it: one at a time.
+        if (pausing) return;
+        pausing = true;
         const on = mine.filter(c => c.enabled);
         b.disabled = true;
-        for (const c of (on.length ? on : mine)) await postJson("/connect/toggle", { id: c.id });
+        try {
+          for (const c of (on.length ? on : mine)) await postJson("/connect/toggle", { id: c.id });
+        } finally { pausing = false; }
         mine.forEach(c => delete view.picked[c.id]);
         d.reload();
       }

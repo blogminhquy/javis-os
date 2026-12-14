@@ -178,8 +178,9 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Danh sách tài khoản dùng MỘT khuôn dòng cho mọi số lượng** (14/12, trang Ứng dụng, phần đã kết nối: một dịch vụ nối vài chục
   tài khoản thì đám chip tràn cả màn hình). 3, 12 hay 42 tài khoản đều là cùng một kiểu dòng: chấm trạng thái, tên,
   quyền, nút "...". Không đổi bố cục theo ngưỡng số lượng. Thẻ hiện 5 dòng đầu và một nút "Xem tất cả"; dòng cần
-  xử lý luôn lên đầu và không bao giờ bị gập. Không chia nhóm tài khoản, không ô tìm riêng trong thẻ, không phân
-  trang, không popup quản lý riêng: ô tìm của trang lo việc tìm. Mẫu ở `console.js`, `accPlan` và `accRow`.
+  xử lý luôn lên đầu và không bao giờ bị gập; dòng đang tích cũng luôn hiện, để thao tác hàng loạt không chạm vào
+  dòng không nhìn thấy. Không chia nhóm tài khoản, không ô tìm riêng trong thẻ, không phân trang, không popup quản
+  lý riêng: ô tìm của trang lo việc tìm. Mẫu ở `dashboard/connect-accounts.js`, `accPlan` và `accRow`.
 - **Ô tích hiện sẵn từ hai mục trở lên** (14/12, cùng trang). Không có nút bật chế độ "chọn nhiều": một mục thì
   không có ô tích, từ hai mục thì mỗi dòng có ô tích ngay. Tích xong mới hiện thanh thao tác chung (đổi quyền,
   tạm dừng, xoá) ở chân thẻ; trên điện thoại thanh này chia hai dòng, nút có chữ.

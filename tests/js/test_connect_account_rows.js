@@ -34,7 +34,16 @@ check("the permission table is found in console.js", !!(PERM_META && PERM_META.f
 
 const used = [];
 const posted = [];
-const modal = { nodes: {}, querySelector(sel) { return (this.nodes[sel] = this.nodes[sel] || { textContent: "", remove() {} }); } };
+const modal = { nodes: {}, querySelector(sel) { return (this.nodes[sel] = this.nodes[sel] || { textContent: "", remove() { this.removed = true; } }); } };
+// What /connect/purge-plan answers, by account id (default: nothing special). `asked` keeps every URL read.
+const planOf = {};
+const asked = [];
+const fakeFetch = async (url) => {
+  asked.push(url);
+  const id = decodeURIComponent((url.match(/[?&]id=([^&]*)/) || [])[1] || "");
+  if (planOf[id] === "down") throw new Error("offline");
+  return { json: async () => Object.assign({ ok: true, id: id, warning: "", busy: false, items: [{ kind: "connection", label: "Connection", n: 1 }] }, planOf[id] || {}) };
+};
 const win = {
   t: (k, o) => { used.push(k); return k + (o ? ":" + Object.keys(o).map(x => o[x]).join(",") : ""); },
   ic: (n) => "<i " + n + ">",
@@ -48,7 +57,7 @@ const win = {
     postJson: async (url, body) => { posted.push([url, body]); return { ok: !/busy/.test(body.id) }; },
   },
 };
-vm.runInNewContext(ACC, { window: win, document: { activeElement: null } });
+vm.runInNewContext(ACC, { window: win, document: { activeElement: null }, fetch: fakeFetch });
 const A = win.JavisConnAccounts;
 check("connect-accounts.js loads alone and exports the rows", !!(A && A.card && A.wire && A.cards && A.title && A.fold));
 const ctx = { accFold: A.fold, accState: A.state, accSort: A.sort, accPlan: A.plan, accRow: A.row, connectorCard: A.card };
@@ -101,6 +110,17 @@ const sick = {};
 many.slice(0, 7).forEach(c => { sick[c.id] = { ok: false, kind: "auth" }; });
 plan = ctx.accPlan(con, many, { health: sick, loaded: true, open: {}, q: "" });
 check("accounts that need a fix are never folded away", plan.rows.length === 7 && plan.rows.every(x => x.st.bad), plan.rows.length);
+// A ticked account is never folded away either: the bulk bar acts on every tick, so every tick has to be on screen.
+plan = ctx.accPlan(con, many, { health: {}, loaded: true, open: {}, picked: { m9: true, m11: true }, q: "" });
+check("a ticked row past the fold stays drawn after Show less or a redraw",
+  plan.fold && !plan.open && plan.rows.length === 7 && ["m9", "m11"].every(id => plan.rows.some(x => x.c.id === id)), plan.rows.map(x => x.c.id));
+const pushed = { m10: { ok: false, kind: "auth" } };
+plan = ctx.accPlan(con, many, { health: pushed, loaded: true, open: {}, picked: { m4: true }, q: "" });
+check("a health check that reorders the rows cannot push a ticked row out of sight",
+  plan.rows[0].c.id === "m10" && plan.rows.some(x => x.c.id === "m4"), plan.rows.map(x => x.c.id));
+const hiddenTick = ctx.connectorCard(con, many, { health: {}, loaded: true, open: {}, picked: { m9: true, m11: true }, q: "" });
+check("the card never shows a count of ticked rows it does not draw",
+  hiddenTick.includes("cs.cn_bulk_n:2") && (hiddenTick.match(/type="checkbox" data-ck="[^"]*" checked/g) || []).length === 2, hiddenTick.slice(-600));
 plan = ctx.accPlan(con, many, { health: {}, loaded: true, open: {}, q: "bep moc" });
 check("a query lists the matching accounts, typed without accents, and folds nothing",
   plan.rows.length === 3 && !plan.fold && plan.rows.every(x => /Bếp Mộc/.test(x.c.label)), plan.rows.length);
@@ -200,18 +220,52 @@ check("draw paints the cards and counts them", (wired.draw(), list.innerHTML.inc
   await list.onclick(hit({ bulk: "clear" }));
   check("the X of the bar unticks them", !Object.keys(pageView.picked).length);
 
-  // Bulk delete: asks first, then the 30-day trash for each, and names what could not go.
+  // Bulk pause cannot run twice at once: /connect/toggle flips, so a second run would undo the first.
   posted.length = 0;
+  pageView.picked = { g1: true, g3: true };
+  const twice = [list.onclick(hit({ bulk: "pause" })), list.onclick(hit({ bulk: "pause" }))];
+  await Promise.all(twice);
+  check("two quick presses on Pause toggle each account once", posted.map(p => p[1].id).join() === "g1,g3", posted);
+  calls.length = 0;
+
+  // Bulk delete: reads what each delete takes away, asks, then deletes one by one and names what could not go.
+  posted.length = 0; asked.length = 0; modal.nodes = {};
   pageView.picked = { g1: true, busy9: true };
-  A.openBulkDelete([acc("g1", "G1"), acc("busy9", "Busy")], pageView, () => calls.push(["reload"]));
-  check("the bulk delete asks first, with a keep button and a delete button",
-    modal.html.includes("cs.cn_bulk_keep") && modal.html.includes("cs.cn_bulk_del_go") && posted.length === 0);
+  planOf.g1 = { warning: "The QR session is lost" };
+  planOf.busy9 = { warning: "The QR session is lost", items: [{ kind: "connection", label: "Connection", n: 1 },
+    { kind: "last_key", label: "The last copy of this key", n: 1, note: "It is <shown> only once" }] };
+  const opening = A.openBulkDelete([acc("g1", "G1"), acc("busy9", "Busy")], pageView, () => calls.push(["reload"]));
+  check("the bulk delete opens with the delete button off while it reads what will be lost",
+    modal.html.includes("cs.cn_bulk_keep") && /id="bdGo" disabled/.test(modal.html) && modal.html.includes("cs.cn_pg_checking") && posted.length === 0);
+  await opening;
+  check("it reads the plan of each account, with the others named as deleted together",
+    asked.length === 2 && /id=g1&together=busy9$/.test(asked[0]) && /id=busy9&together=g1$/.test(asked[1]), asked);
+  const told = modal.nodes["#bdPlan"].innerHTML;
+  check("the connector's own warning shows once, the last-copy line shows, escaped, and nothing is promised back",
+    (told.match(/The QR session is lost/g) || []).length === 1 && told.includes("The last copy of this key")
+    && told.includes("only once") && !told.includes("<shown>") && told.includes("cs.cn_bulk_del_note"), told);
+  check("only then can the delete be pressed", modal.nodes["#bdGo"].disabled === false && posted.length === 0);
   await modal.nodes["#bdGo"].onclick();
-  check("deleting several accounts uses the 30-day trash, never the permanent delete",
+  check("each account goes through /connect/delete in trash mode, never the permanent delete, log kept",
     posted.length === 2 && posted.every(p => p[0] === "/connect/delete" && p[1].hard === false && p[1].purge_audit === false), posted);
   check("an account that could not be deleted is named, keeps its tick, and the page still reloads",
     !pageView.picked.g1 && pageView.picked.busy9 && /cs\.cn_bulk_del_failed:1 Busy/.test(modal.nodes["#bdNote"].innerHTML)
     && JSON.stringify(calls.pop()) === JSON.stringify(["reload"]), modal.nodes["#bdNote"]);
+
+  posted.length = 0; modal.nodes = {}; planOf.g1 = "down";
+  await A.openBulkDelete([acc("g1", "G1"), acc("g3", "G3")], pageView, () => calls.push(["reload"]));
+  check("a plan that cannot be read leaves no delete button, only Close",
+    modal.nodes["#bdGo"].removed === true && modal.nodes["#bdPlan"].innerHTML.includes("cs.cn_pg_read_err")
+    && modal.nodes["#bdKeep"].textContent === "common.close" && posted.length === 0);
+  delete planOf.g1;
+
+  // The X of the box pressed while the deletes run: the page reloads, and whatever dialog is open now is left alone.
+  posted.length = 0; modal.nodes = {}; modal.closed = false; calls.length = 0;
+  await A.openBulkDelete([acc("g1", "G1")], pageView, () => calls.push(["reload"]));
+  modal.isConnected = false;
+  await modal.nodes["#bdGo"].onclick();
+  check("a box closed mid-delete does not close another dialog", posted.length === 1 && modal.closed === false && calls.length === 1);
+  delete modal.isConnected;
   finish();
 })();
 
@@ -222,6 +276,10 @@ check("connect-accounts.js loads with the Apps page, not when the app opens",
   && /mcp: \["packs"\]/.test(SRC));
 check("a redraw from outside the page waits for the file too",
   /async function renderConnect\(el\) \{[\s\S]{0,700}if \(!window\.JavisConnAccounts && window\.JavisNapCham\) await window\.JavisNapCham\.cho\("packs"\);/.test(SRC));
+check("a file that never arrived shows the not-ready notice instead of a page stuck on Loading",
+  /const A = window\.JavisConnAccounts;\n[^\n]*\n    if \(!A\) \{ el\.innerHTML = placeholder\("mcp", window\.t\("cs\.mod_not_ready"/.test(SRC));
+check("a permission change from the bulk bar clears the ticks, also with one account ticked",
+  (SRC.match(/if \(Array\.isArray\(c\)\) list\.forEach\(x => delete _accView\.picked\[x\.id\]\);/g) || []).length === 2);
 check("console.js lends its actions to the rows and keeps none of their code",
   SRC.includes("add: openAddFlow, menu: openAccountMenu, signIn: signInOwn, reconnect: reconnectAccount, perm: openPermPicker,")
   && !SRC.includes("function accRow(") && !SRC.includes("function connectorCard("));
@@ -242,7 +300,10 @@ check("phone: 44px touch targets and the permission under the name",
   && /\.acc-bulk \.mp-btn \{[^}]*min-height: 44px/.test(phone));
 const keys = Array.from(new Set(used.filter(k => k.startsWith("cs.cn_") || k.startsWith("common.") || k.startsWith("app."))))
   .concat(["cs.cn_st_expired", "cs.cn_st_expiring", "cs.cn_st_failed", "cs.cn_bulk_del_head", "cs.cn_bulk_del_note",
-    "cs.cn_bulk_keep", "cs.cn_bulk_del_go", "cs.cn_bulk_del_failed", "cs.cn_bulk_more", "cs.cn_bulk_perm"]);
+    "cs.cn_bulk_keep", "cs.cn_bulk_del_go", "cs.cn_bulk_del_failed", "cs.cn_bulk_more", "cs.cn_bulk_perm",
+    "cs.cn_pg_checking", "cs.cn_pg_read_err", "cs.mod_not_ready"]);
+check("the delete box does not promise a 30-day way back for saved keys",
+  !/30/.test(VI["cs.cn_bulk_del_note"]) && !/30/.test(EN["cs.cn_bulk_del_note"]));
 const missing = keys.filter(k => !VI[k] || !EN[k]);
 check("every string the rows use exists in vi and en", missing.length === 0, missing);
 check("no em or en dash in the new strings", !/[\u2013\u2014]/.test(keys.map(k => VI[k] + EN[k]).join("") + ACC));

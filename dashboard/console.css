@@ -1467,7 +1467,9 @@ label.acc-ck { cursor: pointer; }
 .acc-all .ic { width: 18px; height: 18px; }
 .acc-menu-st { font-size: 15px; line-height: 1.45; padding: 0 2px 4px; overflow-wrap: anywhere; }
 .acc-del-list { margin: 0; padding-left: 20px; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
-.conn-form .acc-del-list + .mp-note { font-size: 15px; line-height: 1.45; }
+.acc-del-plan .mp-note { font-size: 15px; line-height: 1.45; }
+/* What the delete takes away that cannot come back (a connector's own warning, the last copy of a key). */
+.acc-del-plan .acc-del-warn { color: var(--text); margin-bottom: 8px; }
 @media (max-width: 700px) {
   .acc-add { width: 44px; height: 44px; padding: 0; }
   .acc-add span { display: none; }
