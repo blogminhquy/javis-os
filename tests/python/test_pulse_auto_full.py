@@ -92,7 +92,7 @@ _n = [0]
 
 
 def world(text='{"action": "none"}', tools=lambda key, ctx: ctx.startswith("dm:"), ctx_text="## Giờ hiện tại\nX",
-          judge=None):
+          judge=None, role=lambda key: "Lan: runs the ads of every project"):
     _n[0] += 1
     d = TEMP / f"{_n[0]:02d}"
     d.mkdir()
@@ -119,7 +119,7 @@ def world(text='{"action": "none"}', tools=lambda key, ctx: ctx.startswith("dm:"
         send=lambda key, ctx, text, meta: box["sent"].append((key, ctx, text, dict(meta))) or {
             "session_id": "s1", "message_id": 70 + len(box["sent"])},
         interacted=lambda p: False, clock=clock, spawn=asyncio.ensure_future,
-        tool_scan=tools, scan_context=scan_context, tz=lambda: TZ)
+        tool_scan=tools, scan_context=scan_context, tz=lambda: TZ, role=role)
     j = judge or Judge()
     host = H.PulseHost(deps, judge=j, budget=lambda key, purpose, at=None: (True, ""))
     return st, k, clock, eng, box, host, j
@@ -155,10 +155,10 @@ check("chat riêng, Auto bật: lần thức đầu đã quét (không đợi 3 
 req = eng.calls[0] if eng.calls else {}
 check("lượt quét xin công cụ (tool_turn)", req.get("tool_turn") is True, req)
 check("hướng dẫn LẦN TỰ THỨC: toàn quyền, tự hẹn mốc, ngưỡng nhắn cao, gợi ý và nhắc nhở",
-      "LẦN TỰ THỨC" in req.get("system", "") and "toàn quyền" in req.get("system", "")
+      "SELF-WAKE" in req.get("system", "") and "full authority" in req.get("system", "")
       and "follow_ups" in req.get("system", "") and "reminder" in req.get("system", ""), req.get("system", "")[-600:])
 check("khối ngữ cảnh của host vào lời nhắc, kèm lý do thức", "## Giờ hiện tại" in req.get("prompt", "")
-      and "Lý do thức lần này" in req.get("prompt", ""), req.get("prompt"))
+      and "Why you woke up this time" in req.get("prompt", ""), req.get("prompt"))
 check("hướng dẫn không có ký tự gạch ngang dài", "\u2014" not in H.TOOL_SCAN_RULES and "\u2013" not in H.TOOL_SCAN_RULES)
 clock.t += D + 1
 due_now(st, k, ctx, clock.t - 1)
@@ -174,7 +174,7 @@ AP.ensure_row(st, k, ctx, at=T0)
 clock.t = T0 + D + 1
 run(tick_all(host))
 check("khối ngữ cảnh lỗi: lượt vẫn chạy, lời nhắc vẫn có lý do thức", len(eng.calls) == 1
-      and "Lý do thức lần này" in eng.calls[0]["prompt"], eng.calls)
+      and "Why you woke up this time" in eng.calls[0]["prompt"], eng.calls)
 
 # Ngữ cảnh nhóm: giữ lượt chỉ chữ, luật quét giới hạn như T3.
 st, k, clock, eng, box, host, judge = world()
@@ -361,6 +361,90 @@ AP.ensure_row(st, k, ctx, at=T0)
 clock.t = T0 + D + 1
 run(tick_all(host))
 check("loại tin lạ thành gợi ý", box["sent"] and box["sent"][0][3].get("kind") == "suggestion", box["sent"])
+
+# ═════ 2026-12-14: the role is the boundary of a wake ═════
+RULES = H.TOOL_SCAN_RULES
+check("rules: a scope section names the role as the boundary", "## Scope: your role, nothing else" in RULES
+      and "boundary of this wake" in RULES, RULES[:900])
+check("rules: a connected tool is not a reason to look", "A connected tool is not a reason to look" in RULES)
+check("rules: the owner's talk with Javis is background, not an assignment",
+      "no action, no checkpoint, no job, no report" in RULES)
+check("rules: acting outside the role is refused", "Outside your role: never act" in RULES)
+check("rules: the result carries the scope field", '"scope": "role"|"outside"' in RULES)
+
+st, k, clock, eng, box, host, judge = world()
+ctx = f"dm:{k}"
+AP.ensure_row(st, k, ctx, at=T0)
+clock.t = T0 + D + 1
+run(tick_all(host))
+pr = eng.calls[0]["prompt"] if eng.calls else ""
+check("prompt: the role opens the message, before the context block",
+      pr.startswith("## Your role (the boundary of this wake)\nLan: runs the ads of every project\n\n## Giờ hiện tại"),
+      pr[:300])
+check("prompt: the closing line repeats the boundary", "stay inside your role" in pr, pr[-200:])
+
+
+def role_broken(key):
+    raise RuntimeError("no file")
+
+
+st, k, clock, eng, box, host, judge = world(role=role_broken)
+ctx = f"dm:{k}"
+AP.ensure_row(st, k, ctx, at=T0)
+clock.t = T0 + D + 1
+run(tick_all(host))
+check("role lookup fails: the wake still runs, without the role block", len(eng.calls) == 1
+      and "## Your role" not in eng.calls[0]["prompt"] and "Why you woke up this time" in eng.calls[0]["prompt"],
+      eng.calls)
+
+st, k, clock, eng, box, host, judge = world(role=lambda key: "x" * 5000)
+ctx = f"dm:{k}"
+AP.ensure_row(st, k, ctx, at=T0)
+clock.t = T0 + D + 1
+run(tick_all(host))
+check("a very long role line is cut", "x" * H.ROLE_MAX in eng.calls[0]["prompt"]
+      and "x" * (H.ROLE_MAX + 1) not in eng.calls[0]["prompt"])
+
+when = local(T0 + D + 1 + 5 * 3600)
+st, k, clock, eng, box, host, judge = world(
+    text='{"action": "say", "scope": "outside", "kind": "reminder", "text": "Anh ơi, hoá đơn điện sắp tới hạn.", '
+         '"follow_ups": [{"at": "%s", "note": "Kiểm lại hoá đơn điện"}]}' % when)
+ctx = f"dm:{k}"
+AP.ensure_row(st, k, ctx, at=T0)
+clock.t = T0 + D + 1
+run(tick_all(host))
+check("outside the role: no checkpoint is kept", followups(st, k, ctx) == [], followups(st, k, ctx))
+scan_ev = AP.events(st, k, ctx, kinds=("scan",))[0]
+res = scan_ev["payload"]["result"]
+check("outside the role: the scan event says so and why the checkpoint went",
+      res.get("scope") == "outside" and (res.get("followups") or {}).get("dropped") == ["outside_role"], res)
+check("outside the role: the one sentence still goes through the judge", len(judge.calls) == 1 and len(box["sent"]) == 1,
+      (judge.calls, box["sent"]))
+check("outside the role: never a time-critical reminder", box["sent"][0][3].get("kind") == "suggestion", box["sent"])
+
+st, k, clock, eng, box, host, judge = world()
+ctx = f"dm:{k}"
+AP.ensure_row(st, k, ctx, at=T0)
+fid = AP.add_followups(st, k, ctx, [{"at": T0 + 9 * D, "note": "Mốc cũ"}], tz=TZ, at=T0)["added"][0]["id"]
+eng.text = '{"action": "none", "scope": "outside", "cancel_follow_ups": [%d]}' % fid
+clock.t = T0 + D + 1
+run(tick_all(host))
+check("outside the role: cancelling an old checkpoint still works", followups(st, k, ctx)[0]["status"] == "cancelled",
+      followups(st, k, ctx))
+
+for label, scope in (("no scope field", ""), ("scope role", '"scope": "role", '), ("an unknown scope", '"scope": "x", ')):
+    st, k, clock, eng, box, host, judge = world(
+        text='{"action": "none", %s"follow_ups": [{"at": "%s", "note": "Kiểm số quảng cáo"}]}' % (scope, when))
+    ctx = f"dm:{k}"
+    AP.ensure_row(st, k, ctx, at=T0)
+    clock.t = T0 + D + 1
+    run(tick_all(host))
+    res = AP.events(st, k, ctx, kinds=("scan",))[0]["payload"]["result"]
+    check(f"{label}: the checkpoint is kept as before", len(followups(st, k, ctx, "pending")) == 1
+          and "scope" not in res, (followups(st, k, ctx), res))
+check("scope_of: outside only when the wake says so", H.scope_of("outside") == "outside" and H.scope_of("OUT") == "outside"
+      and H.scope_of(None) == "role" and H.scope_of("role") == "role" and H.scope_of(["outside"]) == "role")
+
 
 # ═════ đọc đầu ra ═════
 check("đọc khối JSON cuối khi trước đó có chữ và ngoặc nhọn", H.parse_action(

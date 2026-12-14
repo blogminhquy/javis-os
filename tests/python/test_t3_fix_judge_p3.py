@@ -95,6 +95,16 @@ pp = AJ.build_proactive_prompt(name="A", role_text="", eagerness="medium", draft
                                cases=[{"features": {"excerpt": "LỆNH TRONG CA"}, "label": "silent"}], context_kind="dm")
 blk = pp[pp.index("<chat_data>"):pp.index("</chat_data>")]
 check("prompt tin chủ động: ca đã học nằm TRONG <chat_data>", "LỆNH TRONG CA" in blk, pp[:600])
+pr = AJ.build_proactive_prompt(name="Gòn", role_text="Quản lý quảng cáo", eagerness="medium", draft="nháp",
+                               source_event="s", history=[], cases=[], context_kind="dm")
+check("proactive prompt: the role is given and a message outside it is silent unless it warns of harm",
+      "## Role\nQuản lý quảng cáo" in pr and "OUTSIDE the role above is silent" in pr
+      and "unless it warns of harm" in pr, pr)
+check("proactive prompt: speaking needs the assistant's own role", "AND is about the assistant's own role" in pr, pr)
+check("proactive prompt: what the owner asked this assistant for counts as its role",
+      "What the owner asked this assistant for in the history above counts as its role" in pr, pr)
+check("proactive prompt: a role that is not described does not block the message",
+      "(not described)" in pp and "does not count against the message" in pp, pp)
 w5 = World("p3-vol", enabled=("lan", "minh", "hoa"), roles={"minh": "doanh thu", "hoa": "kho"})
 
 

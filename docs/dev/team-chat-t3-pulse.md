@@ -277,3 +277,24 @@ hữu ích"; tin "không phải là thông báo nữa, mà kiểu như gợi ý 
   `resonance.auto_full`.
 - **Test:** `tests/python/test_pulse_auto_full.py` (host, engine giả), `tests/python/test_pulse_auto_full_main.py` (nối ở
   main, chặn engine thật).
+
+### 10.1. Vai là ranh giới của lượt tự thức (2026-12-14)
+
+Lỗi: trợ lý bật Auto hay làm việc không thuộc vai của mình. Gốc rễ nằm ở lời nhắc, không ở quyền: `TOOL_SCAN_RULES` bảo
+mọi trợ lý quét mọi nguồn đã kết nối và tìm bất cứ điều gì đáng giúp chủ; `scan_context` đưa cho mọi trợ lý cùng một nhật
+ký hội thoại của chủ với Javis (mọi chủ đề, với bất kỳ trợ lý nào). Vai chỉ nằm trong persona như một giọng nói. Trợ lý vai
+hẹp nhặt việc của trợ lý khác, tự hẹn mốc cho việc đó, rồi mốc biến một lần nhìn lạc thành báo cáo hằng ngày.
+
+- **Luật** (`TOOL_SCAN_RULES`, viết lại bằng tiếng Anh): mục "Scope: your role, nothing else" đứng trước cách làm. Toàn
+  quyền là được làm tới đâu TRONG vai. Chỉ mở nguồn thuộc vai; bộ nhớ và nhật ký hội thoại là bối cảnh, chủ đề ngoài vai thì
+  không làm, không hẹn mốc, không tạo việc, không báo cáo. Vai rộng (trợ lý tổng, thư ký) thì phạm vi rộng theo vai.
+- **Vai đứng đầu lời nhắc:** `PulseHostDeps.role(key)` (`main._pulse_role`: tên và dòng `role` của file trợ lý, Javis Core
+  dùng vai dựng sẵn) thành khối "## Your role (the boundary of this wake)", cắt ở `ROLE_MAX`. Hàm lỗi thì lượt vẫn chạy.
+- **Khối ngữ cảnh** nói rõ nhật ký hội thoại và chỉ mục bộ nhớ là bối cảnh của mọi chủ đề, không phải việc giao.
+- **Trường `scope`** trong JSON kết quả: `role` (mặc định, thiếu cũng coi là `role`) hay `outside`. `outside` chỉ dùng cho
+  ngoại lệ "thấy điều ngoài vai sắp gây hại": host bỏ mọi mốc mới của lượt đó (`dropped: ["outside_role"]`, huỷ mốc cũ vẫn
+  chạy), ép loại tin về gợi ý, ghi `scope: "outside"` vào sự kiện quét.
+- **Bộ phán xử** (`agent_judge.build_proactive_prompt`): tin về việc ngoài vai là `silent`, trừ khi cảnh báo điều sắp gây
+  hại. Việc chủ đã nhờ trợ lý trong lịch sử chat tính là trong vai; vai chưa mô tả thì không tính là ngoài vai. Đây là chốt
+  thứ hai, do một lượt model khác đọc.
+- **Không đổi:** quyền của lượt (hub `full`), việc đã làm luôn được báo, mốc trong vai, lượt chỉ chữ của nhóm.
