@@ -1,7 +1,7 @@
 """The accounts of an install besides the owner's.
 
 Javis has one account, the owner, kept in the `auth` block of settings.json with its password and its 2FA. This
-module holds every OTHER account, in `accounts.json` next to the settings. An install with no such file has only
+module holds every OTHER account, in `.accounts.json` next to the settings. An install with no such file has only
 the owner, and nothing in it behaves differently.
 
 What Javis itself knows about an account is small on purpose: an id (also the sign-in name), a display name, a
@@ -17,9 +17,13 @@ Rules this module holds:
   on the machine in as the owner would hand them every account's data.
 - Locking or removing an account ends its sessions at once and its API tokens stop being accepted
   (`config.session_user`, `config.verify_api_token` ask `usable`). Its data stays.
-- The file is private to the server user and holds no secret that can be read back, only password hashes.
+- The file is private to the server user and holds no secret that can be read back, only password hashes. It is
+  still a credential file: `secret_guard` keeps engines away from it, and git and the Docker image leave it out.
+- A file that is there but cannot be read is not "no accounts". Nobody in it can sign in, sign-in stays required,
+  and nothing is written over it: the records still in it are the owner's to recover.
 """
 import json
+import os
 import secrets
 import sys
 import threading
@@ -28,7 +32,7 @@ import time
 import config as cfgmod
 import identity
 import kept
-from private_files import write_private_text
+from private_files import staged_bytes
 
 ACTIVE, LOCKED = "active", "locked"
 STATUSES = (ACTIVE, LOCKED)
@@ -40,7 +44,8 @@ _lock = threading.RLock()
 
 class AccountError(ValueError):
     """`code` says what was refused; the caller words it for the screen. One of: bad_id, taken, unknown,
-    owner_has_no_password, weak_password, bad_status."""
+    owner_has_no_password, weak_password, bad_status, unreadable (the store file is there but cannot be read, so
+    nothing is written over it)."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -48,21 +53,55 @@ class AccountError(ValueError):
 
 
 def path():
-    return cfgmod.STATE_DIR / "accounts.json"
+    return cfgmod.STATE_DIR / ".accounts.json"
 
 
-def _read() -> dict:
-    """{user id: record} from the file. Missing, unreadable or malformed gives {}: no account is invented, and an
-    account whose record cannot be read cannot sign in."""
+def _looks_like_store(p) -> bool:
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and isinstance(data.get("accounts"), list)
+
+
+def _adopt_first_name() -> bool:
+    """0.731.4 and 0.731.5 kept the store as `accounts.json`, a name too common to guard by name (the Zalo CLI has
+    a file called that). Move such a file to the guarded name once. With both files there (a downgrade and an
+    upgrade back), the newer one is the store and the other is removed, so no copy of the hashes stays behind
+    under the unguarded name. False when a store-shaped old file is still there afterwards: the store is then
+    read as unreadable, closed, rather than as empty."""
+    old = cfgmod.STATE_DIR / "accounts.json"
+    try:
+        if not old.is_file() or not _looks_like_store(old):
+            return True
+        if path().exists() and path().stat().st_mtime >= old.stat().st_mtime:
+            old.unlink()
+        else:
+            os.replace(old, path())
+        return True
+    except OSError as e:
+        print(f"[accounts] cannot move {old.name} to {path().name}: {e}", file=sys.stderr)
+        return not old.is_file()
+
+
+def _load() -> tuple:
+    """(records, readable). records is {user id: record}. A missing file is ({}, True): the install has only the
+    owner. A file that is there but unreadable or malformed is ({}, False): no account is invented and none of them
+    can sign in, but the install is not treated as having none (`exist`, and every write)."""
+    if not _adopt_first_name():
+        return {}, False
     try:
         data = json.loads(path().read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return {}
+        return {}, True
     except (OSError, ValueError) as e:
         print(f"[accounts] cannot read {path().name}: {e}", file=sys.stderr)
-        return {}
+        return {}, False
+    if not isinstance(data, dict) or not isinstance(data.get("accounts"), list):
+        print(f"[accounts] {path().name} is not an account store", file=sys.stderr)
+        return {}, False
     out = {}
-    for rec in (data.get("accounts") if isinstance(data, dict) else None) or []:
+    for rec in data["accounts"]:
         if not isinstance(rec, dict):
             continue
         user_id = identity.clean_user_id(rec.get("id"))
@@ -77,14 +116,27 @@ def _read() -> dict:
             "created": float(rec.get("created") or 0),
             "password_changed": float(rec.get("password_changed") or 0),
         }
-    return out
+    return out, True
 
 
-_STORE = kept.Value(lambda: _read(), key=lambda: str(path()), name="accounts.json")
+_STORE = kept.Value(lambda: _load(), key=lambda: str(path()), name=".accounts.json")
 
 
 def _all() -> dict:
-    return _STORE.get() or {}
+    return (_STORE.get() or ({}, True))[0]
+
+
+def _readable() -> bool:
+    return bool((_STORE.get() or ({}, True))[1])
+
+
+def _read_to_change() -> dict:
+    """The records straight from the file, for a write that builds on them. Refused when the file cannot be read:
+    writing then would replace whatever is still in it with one record."""
+    records, readable = _load()
+    if not readable:
+        raise AccountError("unreadable")
+    return dict(records)
 
 
 def forget() -> None:
@@ -93,8 +145,15 @@ def forget() -> None:
 
 
 def _write(records: dict) -> None:
+    """Staged next to the file and moved over it, so a full disk or a stop in the middle leaves the old file whole."""
     body = {"accounts": [records[k] for k in sorted(records)]}
-    write_private_text(path(), json.dumps(body, ensure_ascii=False, indent=1))
+    target = path()
+    with staged_bytes(target, json.dumps(body, ensure_ascii=False, indent=1).encode("utf-8"), sync=True) as tmp:
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass    # a volume without POSIX permissions
+        os.replace(tmp, target)
     forget()
 
 
@@ -119,8 +178,8 @@ def count() -> int:
 
 def exist() -> bool:
     """True when the install has an account besides the owner's. Sign-in is then always required
-    (`config.require_login`)."""
-    return bool(_all())
+    (`config.require_login`). A store that is there but cannot be read counts as having one."""
+    return bool(_all()) or not _readable()
 
 
 def usable(user_id) -> bool:
@@ -151,7 +210,7 @@ def create(user_id, name="", password="") -> dict:
             raise AccountError("bad_id")
         if not cfgmod.auth_enabled():
             raise AccountError("owner_has_no_password")
-        records = dict(_read())
+        records = _read_to_change()
         if clean in records or clean == _owner_name():
             raise AccountError("taken")
         rec = {"id": clean, "name": str(name or "").strip()[:_NAME_MAX] or clean, "status": ACTIVE,
@@ -166,7 +225,7 @@ def create(user_id, name="", password="") -> dict:
 
 def _change(user_id, edit) -> dict:
     with _lock:
-        records = dict(_read())
+        records = _read_to_change()
         rec = records.get(identity.clean_user_id(user_id))
         if not rec:
             raise AccountError("unknown")
@@ -208,7 +267,7 @@ def set_status(user_id, status) -> dict:
 def remove(user_id) -> bool:
     """Take the account away, with its sessions and API tokens. The rows it created stay, still carrying its id."""
     with _lock:
-        records = dict(_read())
+        records = _read_to_change()
         clean = identity.clean_user_id(user_id)
         if clean not in records:
             return False
@@ -229,11 +288,12 @@ def sign_in(name, password) -> str:
     surrounding spaces are ignored, as for the owner."""
     typed = str(name or "").strip().casefold()
     rec = _all().get(identity.clean_user_id(typed)) if typed else None
-    if not rec or not rec["password_hash"] or not cfgmod.clean_password(password):
-        cfgmod.hash_password(str(password or "x"), _DECOY_SALT)
-        return ""
+    known = bool(rec and rec["password_hash"] and cfgmod.clean_password(password))
+    salt, stored = (rec["salt"], rec["password_hash"]) if known else (_DECOY_SALT, "")
     ok = False
-    for cand in dict.fromkeys((str(password), cfgmod.clean_password(password))):
-        h, _ = cfgmod.hash_password(cand, rec["salt"])
-        ok = secrets.compare_digest(h, rec["password_hash"]) or ok
-    return rec["id"] if ok and rec["status"] == ACTIVE else ""
+    # Always two runs, the password as typed and as cleaned, whether or not the name is an account: the time the
+    # form takes must not say which names exist.
+    for cand in (str(password or "x"), cfgmod.clean_password(password) or "x"):
+        h, _ = cfgmod.hash_password(cand, salt)
+        ok = (known and secrets.compare_digest(h, stored)) or ok
+    return rec["id"] if known and ok and rec["status"] == ACTIVE else ""

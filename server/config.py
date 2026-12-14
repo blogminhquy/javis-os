@@ -1506,7 +1506,9 @@ def verify_password(password, cfg=None):
     a = cfg.get("auth", {})
     if not a.get("password_hash") or not clean_password(password):
         return False
-    for cand in dict.fromkeys((str(password), clean_password(password))):
+    # Always two runs on a miss, even when both forms are the same: a wrong password for another account costs two
+    # (accounts.sign_in), so the owner's name must not answer faster and give itself away.
+    for cand in (str(password), clean_password(password)):
         h, _ = hash_password(cand, a.get("salt"))
         if secrets.compare_digest(h, a["password_hash"]):
             return True
@@ -1693,6 +1695,17 @@ def _as_session_key(stored) -> str:
 
 _SESSIONS_CONVERTED = [False]   # the files held raw tokens when loaded: rewrite them once both stores are in memory
 
+# The account a session or an API token belongs to. Javis has one account, the owner, and a record without a user is
+# the owner's: that is every session and token made before the field existed. The id is kept only for another
+# account, so nothing on disk changes for a single-user install. See server/identity.py.
+OWNER_USER = "owner"
+_USER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+
+# key -> account id, for the sessions of accounts that are not the owner's. It is kept in `.sessions.json` next to the
+# time that makes the session valid (`[time, id]` where the owner's session has just the time), and nowhere else: a
+# session whose account could be lost while the session itself survived would read as the owner's.
+SESSION_USERS = {}
+
 
 def _load_sessions():
     try:
@@ -1701,17 +1714,27 @@ def _load_sessions():
             if isinstance(data, list):   # the oldest format, a bare list of tokens: treat each as just created
                 data = {k: _time.time() for k in data}
             if isinstance(data, dict):
-                out = {}
+                out, users = {}, {}
                 for k, v in data.items():
                     key = _as_session_key(k)
                     if not key:
                         continue
                     if key != k:
                         _SESSIONS_CONVERTED[0] = True
+                    if isinstance(v, (list, tuple)):
+                        # A session of another account. One whose account cannot be read is nobody's: leave it out.
+                        user = str(v[1]) if len(v) == 2 and isinstance(v[1], str) else ""
+                        if user == OWNER_USER or not _USER_ID_RE.match(user):
+                            continue
+                        users[key] = user
+                        v = v[0]
                     out[key] = float(v)
+                SESSION_USERS.clear()
+                SESSION_USERS.update(users)
                 return out
     except Exception:
         pass
+    SESSION_USERS.clear()
     return {}
 
 
@@ -1719,23 +1742,40 @@ SESSIONS = _load_sessions()
 
 
 def _save_sessions():
+    for k in list(SESSION_USERS):
+        if k not in SESSIONS:
+            SESSION_USERS.pop(k, None)
     try:
-        write_private_text(_SESS_PATH, json.dumps(SESSIONS))
+        write_private_text(_SESS_PATH, json.dumps(
+            {k: ([v, SESSION_USERS[k]] if k in SESSION_USERS else v) for k, v in SESSIONS.items()}))
     except Exception:
         pass
 
 
-# The account a session or an API token belongs to. Javis has one account, the owner, and a record without a "user"
-# field is the owner's: that is every session and token made before the field existed. The id is kept only for another
-# account, so nothing on disk changes for a single-user install. See server/identity.py.
-OWNER_USER = "owner"
-_USER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
-
-
 def _other_user(user) -> str:
-    """The id to store for `user`: "" for the owner or for a value that is not an id."""
+    """`user` as the id of an account that is not the owner's, for comparing and filtering: "" for the owner or for
+    a value that is not an id. Never use the "" as "so it is the owner": see `_given_user` and `_stored_user`."""
     user = str(user or "").strip().lower()
     return user if user != OWNER_USER and _USER_ID_RE.match(user) else ""
+
+
+def _given_user(user) -> str:
+    """The id to store for the `user` a caller names for a new session or token: "" for the owner (or no name).
+    A name that is given but is not an id raises: such a caller meant somebody, and that somebody is not the owner."""
+    name = str(user or "").strip().lower()
+    if not name or name == OWNER_USER:
+        return ""
+    if not _USER_ID_RE.match(name):
+        raise ValueError(f"not an account id: {str(user)[:60]!r}")
+    return name
+
+
+def _stored_user(value) -> str:
+    """The account a stored `user` value names: the owner when nothing was stored, the id when it is one, and ""
+    (nobody) when something was stored that is not an id. Whoever wrote that meant an account, not the owner."""
+    if value is None or value == "" or value == OWNER_USER:
+        return OWNER_USER
+    return value if isinstance(value, str) and _USER_ID_RE.match(value) else ""
 
 
 def other_accounts_exist() -> bool:
@@ -1764,26 +1804,25 @@ def account_usable(user) -> bool:
 
 def _key_user(key) -> str:
     """The account of a stored session: its user, else the owner."""
-    return _other_user((SESSION_META.get(key) or {}).get("user")) or OWNER_USER
+    return SESSION_USERS.get(key) or OWNER_USER
 
 
 def new_session(ip: str = "", ua: str = "", remember: bool = True, user: str = ""):
     """A new sign-in session. Returns the token for the cookie; only its hash is stored.
     remember=False is "Keep me signed in" left unticked (see _SHORT_SESSION_IDLE).
-    user names the account when it is not the owner's (see session_user)."""
+    user names the account when it is not the owner's (see session_user). A name that is not an account id raises
+    ValueError: it never becomes the owner's session."""
+    user = _given_user(user)        # raises for a name that is not an id, before anything is stored
     t = secrets.token_urlsafe(32)
     SESSIONS[_session_key(t)] = _time.time()
+    if user:
+        SESSION_USERS[_session_key(t)] = user
     _save_sessions()
     if ip or ua:
         note_session_device(t, ip, ua)
     # After note_session_device, which replaces the whole record.
-    extra = {}
     if not remember:
-        extra["remember"] = False
-    if _other_user(user):
-        extra["user"] = _other_user(user)
-    if extra:
-        SESSION_META.setdefault(_session_key(t), {}).update(extra)
+        SESSION_META.setdefault(_session_key(t), {})["remember"] = False
         _save_session_meta()
     return t
 
@@ -1962,6 +2001,31 @@ def _load_session_meta():
 SESSION_META = _load_session_meta()
 
 
+def _adopt_meta_users() -> bool:
+    """Sessions made by 0.731.4 and 0.731.5 kept their account in the device details. Copy it next to the session.
+    One whose stored account is not an id is nobody's and ends here. True when something changed.
+
+    The copy in the device details stays: if writing the sessions file fails, the next start adopts it again
+    instead of reading the session as the owner's. It is never read for anything else."""
+    changed = False
+    for key, meta in list(SESSION_META.items()):
+        if "user" not in meta:
+            continue
+        user = _stored_user(meta.get("user"))
+        if not user:
+            SESSIONS.pop(key, None)
+            SESSION_META.pop(key, None)
+            changed = True
+        elif user != OWNER_USER and key in SESSIONS and key not in SESSION_USERS:
+            SESSION_USERS[key] = user
+            changed = True
+    return changed
+
+
+if _adopt_meta_users():
+    _SESSIONS_CONVERTED[0] = True
+
+
 def _save_session_meta():
     try:
         write_private_text(_SESS_META_PATH, json.dumps({k: v for k, v in SESSION_META.items() if k in SESSIONS}))
@@ -2085,15 +2149,18 @@ def _token_hash(token: str) -> str:
 
 
 def token_user(entry) -> str:
-    """The account an API token acts for: its stored user, else the owner. "" when there is no token."""
+    """The account an API token acts for: its stored user, else the owner. "" when there is no token, or when the
+    stored user is not an account id (such a token is nobody's and is not valid)."""
     if not isinstance(entry, dict):
         return ""
-    return _other_user(entry.get("user")) or OWNER_USER
+    return _stored_user(entry.get("user"))
 
 
 def create_api_token(name: str, scope: str = "full", user: str = "") -> dict:
     """Sinh token mới. Trả BẢN THÔ đúng một lần - về sau trên đĩa chỉ còn bản băm.
-    user names the account the token acts for when it is not the owner's (see token_user)."""
+    user names the account the token acts for when it is not the owner's (see token_user). A name that is not an
+    account id raises ValueError: it never becomes the owner's token."""
+    user = _given_user(user)
     raw = TOKEN_PREFIX + secrets.token_urlsafe(32)
     item = {
         "id": "tok_" + secrets.token_hex(6),
@@ -2104,8 +2171,8 @@ def create_api_token(name: str, scope: str = "full", user: str = "") -> dict:
         "created_at": _time.time(),
         "last_used_at": 0.0,
     }
-    if _other_user(user):
-        item["user"] = _other_user(user)
+    if user:
+        item["user"] = user
     items = _load_tokens()
     items.append(item)
     _save_tokens(items)
@@ -2150,8 +2217,11 @@ def verify_api_token(raw: str, path: str = ""):
     h = _token_hash(raw)
     for x in _load_tokens():
         if secrets.compare_digest(str(x.get("hash") or ""), h):
-            if not account_usable(token_user(x)):
-                return None   # the token of an account that is locked or gone; it works again if the account reopens
+            who = token_user(x)
+            if not who or not account_usable(who):
+                # The token of an account that is locked or gone (it works again if the account reopens), or one
+                # whose stored account is not an id, which is nobody's.
+                return None
             if str(x.get("scope")) == "sync" and str(path) not in TOKEN_SCOPE_SYNC:
                 return None
             if str(x.get("scope")) == "chat" and path:
