@@ -1,13 +1,16 @@
-"""The Javis Gate card's brain selector, server side (#1726, owner 2026-11-24).
+"""The Javis Gate card of the Apps page, server side (#1726).
 
     python tests/run.py gate_brain_card -v      (no network)
 
-GET /gate/brains feeds the card on the Apps page; POST /gate/default-brain saves the owner's choice into
-settings.json (`gate_default_brain`, a brain folder; "" = "Brain used last"). Locks the round trip, the refusal of a
-brain that is not on the machine, and that the card only shows while the Javis Gate package is installed.
+GET /gate/brains feeds the card: whether the Javis Gate package is installed, its page, and the brain the Gate writes
+to when an outside AI names none. 2026-12-14 (owner's call): that brain is the owner's default brain, the one starred
+in the brain picker, and the Gate's own selector (POST /gate/default-brain, settings key `gate_default_brain`) is gone.
+Locks: the card follows the star, an old saved choice no longer counts, the save route is gone, and the card only shows
+while the Javis Gate package is installed.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -22,6 +25,7 @@ os.environ["BRAINS_DIR"] = str(_TMP / "brains")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import main  # noqa: E402
+import default_brain  # noqa: E402
 import gate_brain  # noqa: E402
 import packs  # noqa: E402
 import plugins_host  # noqa: E402
@@ -37,35 +41,29 @@ def check(name, cond, info=None):
 
 
 c = TestClient(main.app, base_url="http://127.0.0.1:8080")
+BRAINS = _TMP / "brains"
 
 d = c.get("/gate/brains").json()
-check("the card state lists every brain with its folder and name",
-      [b["folder"] for b in d.get("brains") or []] == ["Brain Default", "Cá Nhân"], d)
-check("nothing picked yet: 'Brain used last' (empty default)", d.get("default") == "" and not d.get("default_missing"))
+check("no star moved yet: the Gate writes to Brain Default", (d.get("brain") or {}).get("folder") == "Brain Default", d)
 check("no Javis Gate package: the card stays hidden", d.get("installed") is False)
+check("the card no longer carries a brain list for a select", "brains" not in d and "default" not in d, d)
 
-r = c.post("/gate/default-brain", json={"brain": "Cá Nhân"})
-check("saving a brain answers ok", r.status_code == 200 and r.json().get("ok"), r.text)
-check("it lands in settings.json", main.cfgmod.read_settings().get(gate_brain.SETTINGS_KEY) == "Cá Nhân")
-check("and the card reads it back", c.get("/gate/brains").json().get("default") == "Cá Nhân")
-check("the Gate now uses it", (gate_brain.default_brain() or {}).get("folder") == "Cá Nhân")
-
-r = c.post("/gate/default-brain", json={"brain": "../state"})
-check("a brain that is not on the machine is refused", r.status_code == 400 and not r.json().get("ok"), r.text)
-check("and the saved choice is untouched", main.cfgmod.read_settings().get(gate_brain.SETTINGS_KEY) == "Cá Nhân")
-r = c.post("/gate/default-brain", json={"brain": 5})
-check("a value that is not text is refused", r.status_code == 400)
-
-r = c.post("/gate/default-brain", json={"brain": ""})
-check("an empty choice goes back to 'Brain used last'",
-      r.json().get("ok") and main.cfgmod.read_settings().get(gate_brain.SETTINGS_KEY) == "" and
-      gate_brain.default_brain() is None)
-
-main.cfgmod.update_settings({gate_brain.SETTINGS_KEY: "Gone"})
+ok, _ = default_brain.set_folder(BRAINS, "Cá Nhân")
 d = c.get("/gate/brains").json()
-check("a saved brain that was deleted is reported, so the card can say so",
-      d.get("default") == "Gone" and d.get("default_missing") is True, d)
-check("and the Gate falls back to the brain used last", gate_brain.default_brain() is None)
+check("starring another brain moves the Gate with it", ok and (d.get("brain") or {}).get("name") == "Cá Nhân", d)
+check("and the Gate's rules agree", (gate_brain.default_brain() or {}).get("folder") == "Cá Nhân")
+
+main.cfgmod.update_settings({"gate_default_brain": "Brain Default"})
+check("an old choice saved by the removed selector no longer counts",
+      (gate_brain.default_brain() or {}).get("folder") == "Cá Nhân")
+
+r = c.post("/gate/default-brain", json={"brain": "Brain Default"})
+check("the selector's save route is gone", r.status_code in (404, 405), r.status_code)
+
+shutil.rmtree(BRAINS / "Cá Nhân")
+d = c.get("/gate/brains").json()
+check("the starred brain's folder is missing: no brain on the card (the Gate falls back to the brain used last)",
+      d.get("brain") is None and gate_brain.default_brain() is None, d)
 
 # The Javis Gate package installed: the card shows, with the package's page.
 fake = _TMP / "packs" / "javis.gate" / "plugins" / "javis-gate"

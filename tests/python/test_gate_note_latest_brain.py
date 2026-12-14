@@ -49,9 +49,18 @@ class FakeStore:
 CB._doc_so = lambda: {}
 CB._ghi_so = lambda d: None
 
+# Since 2026-12-14 the starred brain comes first (test_gate_brain_selector.py); the brain used last is the fallback
+# when its folder is missing, which is the case pinned here.
+_fixed = CB._fixed_brain
+CB._fixed_brain = lambda: ""
 st = FakeStore()
 CB._phien_ghi_chep(st, "claude.ai", "Plan")
 check("a Gate note opens in the brain used last, not the pinned chat's brain", st.created == ["Main Brain"], st.created)
+CB._fixed_brain = lambda: "/brains/Starred"
+st = FakeStore()
+CB._phien_ghi_chep(st, "claude.ai", "Plan 2")
+check("with a starred brain the note opens there", st.created == ["/brains/Starred"], st.created)
+CB._fixed_brain = _fixed
 
 
 class OldStore(FakeStore):
@@ -74,8 +83,8 @@ class EmptyStore(FakeStore):
 check("no conversation at all falls back to the default brain name", CB._latest_brain(EmptyStore()) == "brain")
 
 src = Path(CB.__file__).read_text(encoding="utf-8")
-# Since the Gate's brain selector (#1726, 2026-11-24) both paths go through the owner's default brain for the Gate
-# first; with none picked they still land on `_latest_brain`, checked above.
+# Both paths go through the owner's starred brain first (#1726); with its folder missing they still land on
+# `_latest_brain`, checked above.
 check("no Gate path picks a brain from the pinned-first list any more",
       src.count("brain=brain or _latest_brain(st)") == 1 and src.count("brain=_gate_brain(st)") == 1
       and "return _fixed_brain() or _latest_brain(st)" in src)

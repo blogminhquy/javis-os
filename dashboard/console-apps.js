@@ -910,7 +910,8 @@
   }
   function ambientHost(s) {
     const u = s.url || "";
-    if (!u) return s.command || "";
+    // A local server (stdio, often from a Claude Code plugin) shows its command; a long one is cut to fit a phone.
+    if (!u) { const c = String(s.command || ""); return c.length > 40 ? c.slice(0, 39) + "\u2026" : c; }
     try { return new URL(u).host; } catch (e) { return u; }
   }
   function ambientCard(s, kind) {

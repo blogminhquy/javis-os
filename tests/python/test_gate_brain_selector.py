@@ -1,4 +1,4 @@
-"""Javis Gate picks its brain on purpose (#1726, owner 2026-11-24: "ô chọn brain cho Javis Gate anh đồng ý").
+"""Javis Gate picks its brain on purpose (#1726, owner's call 2026-11-24; default = the starred brain since 2026-12-14).
 
     python tests/run.py gate_brain_selector -v      (no network)
 
@@ -10,10 +10,10 @@ temporary brains and locks:
    the registered brains: an unknown name or an outside path is refused with the valid names.
 2. `javis_brains` lists the brains, the default and the brain used last.
 3. Every brain-bound result names its brain; brain-free tools carry no brain argument.
-4. Without `brain`: the owner's default brain for the Gate; none picked (or picked and deleted): the brain used last,
-   exactly as before.
+4. Without `brain`: the owner's default brain, the one starred in the brain picker (2026-12-14: the Gate's own
+   selector is gone). The starred brain's folder missing: the brain used last.
 5. Notes (`javis_chat_note`) and transcripts follow the same rules; `javis_chat_send` refuses a chat of another brain.
-6. The Gate's `initialize` instructions tell the client to ask which brain before writing.
+6. The Gate's `initialize` instructions tell the client to use the default brain unless the owner names another.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -37,6 +37,7 @@ os.environ["BRAINS_DIR"] = str(_BRAINS)
 (_TMP / "state").mkdir(parents=True, exist_ok=True)
 
 import brain_label  # noqa: E402
+import default_brain  # noqa: E402
 import chat_bridge as CB  # noqa: E402
 import gate_brain  # noqa: E402
 import mcp_hub  # noqa: E402
@@ -120,10 +121,11 @@ async def main_flow():
           all("brain" not in ((t.get("schema") or {}).get("properties") or {})
               for t in (await mcp_hub.discover_all("full", vault_root=WORK))[0] if t["fn"] == "javis_write_file"))
 
-    # ── 4. no default picked: the brain used last, exactly as before ──
+    # ── 4. no brain named: the starred brain (Brain Default until the owner moves the star), not the brain used last ──
     txt, err = await call("javis_write_file", {"path": "notes/a.md", "content": "A"})
-    check("no default and no brain: writes into the brain used last", not err and written(WORK, "notes/a.md"), txt)
-    check("the result names that brain and why", '"Work"' in txt and "used last" in txt, txt)
+    check("no brain named: writes into the starred brain, not the brain used last",
+          not err and written(DEFAULT, "notes/a.md") and not written(WORK, "notes/a.md"), txt)
+    check("the result names that brain and why", '"Brain Default"' in txt and "default brain" in txt, txt)
     check("the Vietnamese X-Javis-Vault header note is not shown at the Gate", "X-Javis-Vault" not in txt, txt)
 
     # ── 1. by name, case and accents ignored ──
@@ -174,29 +176,29 @@ async def main_flow():
     check("each brain comes with its path", all(b.get("path") for b in lst.get("brains") or []))
     check("the renamed brain also shows its folder",
           any(b.get("folder") == "Side" for b in lst.get("brains") or []))
-    check("no default picked: says so, and marks the brain used last",
-          lst.get("default") is None and any(b.get("last_used") and b["name"] == "Work" for b in lst["brains"]), lst)
-    check("several brains: the hint says to ask before writing", "ask which brain" in (lst.get("hint") or ""))
+    check("the starred brain is the default, and the brain used last is still marked",
+          lst.get("default") == "Brain Default" and any(b.get("default") and b["name"] == "Brain Default"
+                                                         for b in lst["brains"])
+          and any(b.get("last_used") and b["name"] == "Work" for b in lst["brains"]), lst)
+    check("several brains: the hint says to write to the default unless the owner names another",
+          "unless the owner names another" in (lst.get("hint") or "") and "ask" not in (lst.get("hint") or ""), lst)
     data = await rpc("tools/call", {"name": "javis_brains", "arguments": {}}, mode="suggest")
     check("javis_brains is read-only: it works at the read-only level",
           not (data.get("result") or {}).get("isError"))
 
-    # ── 4. the owner's default brain for the Gate ──
-    ok, _ = gate_brain.set_default("Cá Nhân")
-    check("the default is saved", ok and gate_brain.configured_folder() == "Cá Nhân")
+    # ── 4. the owner moves the star: the Gate follows ──
+    ok, _ = default_brain.set_folder(_BRAINS, "Cá Nhân")
+    check("the star moves", ok and default_brain.folder(_BRAINS) == "Cá Nhân")
     txt, err = await call("javis_write_file", {"path": "notes/f.md", "content": "F"})
-    check("no brain named: the owner's default brain, not the brain used last",
-          not err and written(PERSONAL, "notes/f.md") and not written(WORK, "notes/f.md"), txt)
-    check("the result says it is the Gate's default brain", "default brain for Javis Gate" in txt, txt)
+    check("no brain named: the newly starred brain",
+          not err and written(PERSONAL, "notes/f.md") and not written(DEFAULT, "notes/f.md"), txt)
+    check("the result says it is the owner's default brain", "the owner's default brain" in txt, txt)
     txt, err = await call("javis_write_file", {"path": "notes/g.md", "content": "G", "brain": "work"})
     check("a brain named in the call beats the default", not err and written(WORK, "notes/g.md"), txt)
     txt, err = await call("javis_brains", {})
     lst = json.loads(txt)
     check("javis_brains shows the default",
           lst.get("default") == "Cá Nhân" and any(b.get("default") and b["name"] == "Cá Nhân" for b in lst["brains"]))
-    ok, msg = gate_brain.set_default("Missing")
-    check("an unknown folder cannot be saved as the default", not ok and msg and
-          gate_brain.configured_folder() == "Cá Nhân")
 
     # ── 5. notes ──
     CB._HOST["runtime"] = lambda: _RT
@@ -235,21 +237,22 @@ async def main_flow():
     found = json.loads(txt).get("results") if not err else []
     check("every result names its brain", found and all(r.get("brain") for r in found), found)
 
-    # ── 4. a default that was deleted: back to the brain used last ──
-    gate_brain.set_default("Side")
+    # ── 4. the starred brain's folder is gone: back to the brain used last ──
+    default_brain.set_folder(_BRAINS, "Side")
     shutil.rmtree(SIDE)
     store.append_message(recent, "user", "touch Work again")
     txt, err = await call("javis_write_file", {"path": "notes/h.md", "content": "H"})
-    check("a deleted default brain falls back to the brain used last", not err and written(WORK, "notes/h.md"), txt)
-    gate_brain.set_default("")
-    check("clearing the default goes back to 'Brain used last'", gate_brain.configured_folder() == "")
+    check("a starred brain whose folder is gone falls back to the brain used last",
+          not err and written(WORK, "notes/h.md"), txt)
+    check("and the result says why", "default brain was not found" in txt, txt)
 
     # ── 6. instructions ──
     data = await rpc("initialize", {"protocolVersion": "2025-06-18"})
     ins = (data.get("result") or {}).get("instructions") or ""
     check("initialize tells the client about brains and javis_brains", "javis_brains" in ins and "brain" in ins)
-    check("and to ask which brain before writing when there are several",
-          "more than one brain" in ins and "ask the owner which brain" in ins, ins)
+    check("and to use the default brain unless the owner names another, without asking first",
+          "owner's default brain" in ins and "only when the owner names another brain" in ins
+          and "ask the owner which brain" not in ins, ins)
 
 
 class _Runtime:
