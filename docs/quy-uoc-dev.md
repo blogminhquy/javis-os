@@ -317,6 +317,24 @@ Kết nối (MCP) mặc định là của chủ. Tài khoản khác chỉ dùng 
   cho engine cấu hình chỉ mang khoá riêng của lượt, không mang `hub_token`. Công cụ ghi file của tài khoản đó cũng
   không được ghi vào `Javis/loops/`: vòng lặp là file thường và chạy trong lượt không đóng dấu, tức quyền của chủ.
 
+## Thư mục làm brain (từ 2026-12-14)
+
+Brain là thư mục nằm thẳng trong `BRAINS_DIR`, kể cả một liên kết (symlink, junction) đặt ở đó. Brain liên kết được
+nhận ở cả hai dạng: tên liên kết và thư mục nó trỏ tới (Javis chuyển brain đi ở dạng đã phân giải: header hub tự ghi,
+brain của phiên, của việc Kanban). `server/brain_scope.py` giữ luật này ở hai cửa: `main._brain_root` (lượt chat, bộ
+nhớ `_brain_memory_dir` và mọi route nhận tên brain) và `mcp_hub.resolve_vault` (header `X-Javis-Vault`).
+
+- Chủ máy vẫn dùng được mọi thư mục, chỉ bị ghi vào `brain_outside.jsonl`. Máy một chủ không đổi gì.
+- Lượt của tài khoản khác (`identity.turn_account(turn)` khác rỗng) chỉ dùng brain trong danh sách. Hỏi thư mục ngoài
+  thì `_brain_root` trả brain mặc định, hub trả không brain nào (nguồn `REFUSED`, không lặng lẽ đổi sang brain khác).
+- Chỉ lượt quyết định. Yêu cầu HTTP không có lượt thì do lớp của route lo: route công khai (file chia sẻ) phục vụ thứ
+  chủ đã làm, nên không được đọc theo người đang đăng nhập.
+- Thêm một cửa mới nhận đường dẫn làm brain thì đi qua `_brain_root`, hoặc hỏi
+  `brain_scope.usable(folder, BRAINS_DIR, identity.turn_account(turn_context.current()))`.
+- Việc còn lại cho D3, khi lượt của tài khoản khác mở ra: chưa có quyền theo từng brain (họ vẫn tới được brain mặc
+  định); route mở cho tài khoản khác phải tự kiểm brain bằng `usable`; nhắc lịch và vòng lặp nhận trường `brain` tuỳ ý
+  và chạy không đóng dấu (quyền của chủ); `image_gen._resolve_vault` lấy brain mặc định khi hub không trao brain.
+
 ## Viết CHANGELOG.md
 
 Chủ repo đọc nhật ký cập nhật trên màn hình dọc (2026-08-12), nên viết CHO NGƯỜI ĐỌC TRÊN ĐIỆN

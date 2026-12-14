@@ -17,6 +17,11 @@ Contract:
    path that climbs out through such a link with ".." is not.
 7. The record is written off the caller's thread, the hub records the user of the turn, and lines handed over while
    the file is trimmed are all kept, whole.
+8. Step 2 (B3): the turn of an account other than the owner uses only brains of the list, a linked one named by
+   its link or by the folder it points to (how Javis hands it on). Asking for an outside folder gets the default
+   brain from the chat resolver, memory included, and no brain from the hub, never a silent swap to another brain;
+   the refusal is recorded, once per folder, entry point and user. A turn stamped with nobody is refused too. The
+   owner's turn, a customer bot's turn and a request with no turn (gated by its route class) keep the old rules.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
@@ -38,6 +43,7 @@ import brain_scope as bs   # noqa: E402
 import main                # noqa: E402
 import mcp_hub             # noqa: E402
 import turn_context        # noqa: E402
+import identity            # noqa: E402
 
 _fails = []
 LOG = _STATE / bs.LOG_NAME
@@ -128,10 +134,13 @@ if _links:
     check("climbing out through the link is not a brain of the list",
           not bs.listed(str(_BRAINS / "Shop" / ".." / "Secret"), _BRAINS))
     check("a folder inside the linked brain is not one", not bs.listed(_BRAINS / "Shop" / "notes", _BRAINS))
-    check("the far folder named directly is still outside", not bs.listed(_FAR, _BRAINS))
+    check("the far folder named directly is the same brain", bs.listed(_FAR, _BRAINS))
+    check("a folder beside it is not", not bs.listed(_TMP / "other-drive" / "Secret", _BRAINS))
     hidden = _BRAINS / ".old"
-    os.symlink(_FAR, hidden, target_is_directory=True)
+    os.symlink(_TMP / "other-drive" / "Secret", hidden, target_is_directory=True)
+    main._brain_paths_changed()
     check("a hidden link is not a brain of the list", not bs.listed(hidden, _BRAINS))
+    check("nor is the folder it points to", not bs.listed(_TMP / "other-drive" / "Secret", _BRAINS))
     # A brains folder written with ".." after a link: the real folder is where the system goes, not the text.
     _deep = _TMP / "data" / "deep"
     _deep.mkdir(parents=True)
@@ -178,6 +187,91 @@ burst = [r for r in rows() if r["where"] == "test:burst"]
 check("every line handed over during a trim is kept", len(burst) == len(_many), str(len(burst)))
 check("no stray file is left beside the record",
       [x.name for x in _STATE.iterdir() if x.name.startswith("." + bs.LOG_NAME)] == [])
+
+# 8. Step 2: brains of the list only, for anyone but the owner
+_B3 = _TMP / "b3-outside"
+_B3.mkdir()
+_default = str(main._default_brain_dir())
+
+
+def as_turn(turn, fn, *a):
+    tok = turn_context.bind(turn)
+    try:
+        return fn(*a)
+    finally:
+        turn_context.reset(tok)
+
+
+check("another account's turn asking for an outside folder gets the default brain",
+      as_turn({"user_id": "tam"}, main._brain_root, str(_B3)) == _default)
+got = [r for r in rows() if r["path"] == str(_B3.resolve())]
+check("and the refusal is recorded with its user",
+      got and got[-1]["where"].startswith("refused:chat:") and got[-1]["user"] == "tam", str(got))
+check("it still gets a brain of the list it names",
+      as_turn({"user_id": "tam"}, main._brain_root, str(_BRAINS / "Work")) == str(_BRAINS / "Work"))
+if _links:
+    check("a linked brain of the list too",
+          as_turn({"user_id": "tam"}, main._brain_root, str(_BRAINS / "Shop")) == str(_BRAINS / "Shop"))
+check("a turn stamped with nobody is refused as well",
+      as_turn({"user_id": ""}, main._brain_root, str(_B3)) == _default)
+check("the owner's turn keeps any folder", as_turn({"user_id": "owner"}, main._brain_root, str(_B3)) == str(_B3))
+check("so does a customer bot's turn, which names no account",
+      as_turn({"la_chu": False}, main._brain_root, str(_B3)) == str(_B3))
+_ctok = identity.bind_connection(identity.user("lan"))
+try:
+    # A public route (a shared file) serves records the owner made; a route opened to accounts checks its own brain.
+    check("a request with no turn is left to its route class, whoever is signed in",
+          main._brain_root(str(_B3)) == str(_B3))
+finally:
+    identity.reset_connection(_ctok)
+_mem = as_turn({"user_id": "tam"}, main._brain_memory_dir, str(_B3))
+check("the refused turn's memory is the default brain's, and nothing is made in the outside folder",
+      str(_mem).startswith(_default) and not (_B3 / "memory").exists(), str(_mem))
+check("the owner's turn keeps the outside folder's memory",
+      str(as_turn({"user_id": "owner"}, main._brain_memory_dir, str(_B3))).startswith(str(_B3)))
+_B3b = _TMP / "b3-twice"
+_B3b.mkdir()
+for _who in ("tam", "lan", "tam"):
+    as_turn({"user_id": _who}, main._brain_root, str(_B3b))
+got = [(r["where"], r["user"]) for r in rows() if r["path"] == str(_B3b.resolve())]
+check("a second account refused on the same folder from the same place is recorded too, each once",
+      sorted(got) == [("refused:chat:as_turn", "lan"), ("refused:chat:as_turn", "tam")], str(got))
+
+check("through the hub, another account naming an outside folder gets no brain at all",
+      as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, str(_B3)) == (None, mcp_hub.REFUSED, str(_B3)))
+_why = mcp_hub._chan_doan_thieu_brain(str(_B3), True)
+check("and is told the folder is not one it may use, not that it does not exist",
+      "may not use" in _why and "không có thật" not in _why and str(_B3) not in _why, _why)
+check("and a brain of the list it names is used",
+      as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, str(_BRAINS / "Work"))[:2]
+      == (str((_BRAINS / "Work").resolve()), "header"))
+if _links:
+    check("a linked brain of the list too, through the hub",
+          as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, str(_BRAINS / "Shop"))[1] == "header")
+    _sent = mcp_hub.vault_header_value(str(_BRAINS / "Shop"))
+    check("and in the form Javis writes into the header, which is the folder the link points to",
+          as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, _sent)[1] == "header", _sent)
+    check("the chat resolver takes that form too",
+          as_turn({"user_id": "tam"}, main._brain_root, str(_FAR)) == str(_FAR))
+    os.unlink(_BRAINS / "Shop")
+    main._brain_paths_changed()
+    check("once the link is gone, the folder it pointed to is outside again",
+          as_turn({"user_id": "tam"}, main._brain_root, str(_FAR)) == _default)
+    os.symlink(_FAR, _BRAINS / "Shop", target_is_directory=True)
+    main._brain_paths_changed()
+_real_open = mcp_hub._brain_dang_mo
+mcp_hub._brain_dang_mo = lambda: (str(_B3), "phien")
+try:
+    check("with no header, an outside brain used last is not handed to another account",
+          as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, None) == (None, "", ""))
+    check("but is to the owner, as before", as_turn({"user_id": "owner"}, mcp_hub.resolve_vault, None)[:2]
+          == (str(_B3), "phien"))
+finally:
+    mcp_hub._brain_dang_mo = _real_open
+check("the owner naming an outside folder through the hub is served as before",
+      as_turn({"user_id": "owner"}, mcp_hub.resolve_vault, str(_B3))[:2] == (str(_B3.resolve()), "header"))
+check("usable() refuses another account when the folder cannot even be read",
+      bs.usable("\0bad", _BRAINS, "tam") is False and bs.usable("\0bad", _BRAINS, "") is True)
 
 if _fails:
     raise SystemExit(f"FAILED: {_fails}")
