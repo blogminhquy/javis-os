@@ -36,6 +36,8 @@ const MOVED = {
   health: ["health-panel.js"],
   // 2026-12-13: the Settings, Mascot, Usage and Updates pages, split out of console.js.
   settings: ["console-settings.js"],
+  // 2026-12-14: the Excel, Word and PDF viewer, fetched when such a file opens.
+  docview: ["doc-view.css", "doc-view.js"],
 };
 Object.keys(MOVED).forEach(group => MOVED[group].forEach(f => {
   check(f + " loads with the group \"" + group + "\"", files(group).includes(f), files(group));
