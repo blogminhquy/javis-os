@@ -38,6 +38,7 @@ from claude_cli import claude_engine, cancel_all, _empty_mcp_file
 import system_sync   # is_system_skill: chặn tự học ghi đè skill do app ship
 import git_brain
 import turn_origin    # SELF_STARTED_TURN: who opened the turn
+import identity      # OWNER_ID: an account's chat is never learned into the owner's memory
 import aux_engine   # engine viec nen theo model phu nguoi dung chon
 import skill_router
 import agent_rules   # sửa agent chỉ THÊM luật + chốt chặn giữ dòng của chủ
@@ -634,15 +635,30 @@ class LearnFeature:
             return False
         return str(row.get("channel") or "").startswith("bot:")
 
+    def other_account_conversation(self, conv_sid: str) -> bool:
+        """A chat that belongs to an account other than the owner (2026-12-15, member chat). What such a person writes
+        must never become the owner's memory, which every owner prompt loads, so self-learning skips it. An unreadable
+        store counts as someone else's: learning a stranger's words into the owner's memory is the worse mistake."""
+        owner_of = getattr(self.deps.sessions_store, "session_user", None)
+        if not conv_sid or owner_of is None:       # a store with no accounts is the owner's alone
+            return False
+        try:
+            return owner_of(conv_sid) != identity.OWNER_ID
+        except Exception:   # noqa: BLE001
+            return True
+
     def latest_owner_conversation(self, brain: str) -> List[str]:
         """[id] of the brain's newest conversation the owner had, [] when none: what a manual run learns when
         nothing is queued. channel="owner": every channel but a chatbot's customer chats (filtered in the query, so
-        a busy chatbot cannot push the owner's chat out of the page); a chat with an agent is the owner's too."""
+        a busy chatbot cannot push the owner's chat out of the page); a chat with an agent is the owner's too.
+        A chat of another account looks like the owner's in that list (same web channel, same brain), so a page is
+        read and those are skipped."""
         try:
-            recent = self.deps.sessions_store.list_sessions(limit=1, brain=brain, channel="owner")
+            recent = self.deps.sessions_store.list_sessions(limit=50, brain=brain, channel="owner")
         except Exception:   # noqa: BLE001
             return []
-        return [r["id"] for r in recent if not str(r.get("channel") or "").startswith("bot:")][:1]
+        return [r["id"] for r in recent if not str(r.get("channel") or "").startswith("bot:")
+                and not self.other_account_conversation(r["id"])][:1]
 
     # ── enqueue (gọi sau mỗi lượt chat) ──
     async def enqueue(self, brain: str, conv_sid: str, user: str, assistant: str) -> None:
@@ -654,7 +670,7 @@ class LearnFeature:
             cfg = self.read_config()
             if not cfg.get("enabled"):
                 return
-            if self.customer_conversation(conv_sid):
+            if self.customer_conversation(conv_sid) or self.other_account_conversation(conv_sid):
                 return
             # Tự học BẬT = học MỌI brain đang trò chuyện. Brain chưa có trong danh sách →
             # tự đăng ký (persist 1 lần) để không phải vào trang Tự học bấm lưu thủ công.
@@ -2106,6 +2122,8 @@ class LearnFeature:
                 if p is not None:
                     self._save_queue()
             convs = list(p["convs"]) if p and p.get("convs") else []
+            # A queue saved before 2026-12-15, or filled by any later path, never hands an account's chat to the batch.
+            convs = [c for c in convs if not self.other_account_conversation(c)]
             # Việc nền vừa chạy xong (enqueue_job) - nguyên liệu học ngang hàng với hội thoại.
             jobs = list(p.get("jobs") or []) if p else []
             if not convs and not jobs:

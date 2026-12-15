@@ -1152,6 +1152,11 @@ def _rel_trong_goc(p, vault_root, workspace_root):
 # prompt, skills are listed there and copied for Claude Code (which has a shell), agents and workflows run as written.
 # A turn of an account that is not the owner reads them but never writes them (2026-12-15).
 _ACCOUNT_READ_ONLY = frozenset({"memory", "skills", "agents", "workflows", ".agents"})
+# Instruction files a coding engine loads from its working folder or a folder above it, at any depth: Claude Code reads
+# CLAUDE.md and CLAUDE.local.md, Codex AGENTS.md and AGENTS.override.md, Antigravity GEMINI.md, Grok GROK.md. The owner's
+# own chat runs in the brain with a shell, so an account never writes any of them (2026-12-15).
+_ACCOUNT_INSTRUCTION_FILES = frozenset({"claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md",
+                                        "grok.md"})
 
 
 def _account_write_refusal(p, vault_root, workspace_root) -> str:
@@ -1161,10 +1166,12 @@ def _account_write_refusal(p, vault_root, workspace_root) -> str:
         return ""
     rel = _rel_trong_goc(p, vault_root, workspace_root)
     parts = [x.rstrip(". ").casefold() for x in Path(str(rel)).parts if x not in ("", ".")] if rel is not None else []
-    if rel is not None and not (parts and parts[0] in _ACCOUNT_READ_ONLY) and not team_gate.protected_rel(rel):
+    if (rel is not None and not (parts and parts[0] in _ACCOUNT_READ_ONLY)
+            and not (parts and parts[-1] in _ACCOUNT_INSTRUCTION_FILES) and not team_gate.protected_rel(rel)):
         return ""
-    return (f"ERROR: this account cannot write '{rel if rel is not None else p}'. memory/, skills/, agents/, workflows/ "
-            "and the folders that hold code (plugins/, Javis/, .git, .claude) are kept by the owner: the owner's own "
+    return (f"ERROR: this account cannot write '{rel if rel is not None else p}'. memory/, skills/, agents/, workflows/, "
+            "instruction files (CLAUDE.md, CLAUDE.local.md, AGENTS.md, AGENTS.override.md, GEMINI.md, GROK.md) and the "
+            "folders that hold code (plugins/, Javis/, .git, .claude) are kept by the owner: the owner's own "
             "turns load them as facts and instructions. Write somewhere else in the brain (for example notes/ or "
             "drafts/), or put the content in your answer.")
 

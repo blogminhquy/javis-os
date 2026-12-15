@@ -347,7 +347,9 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   "Lỗi quyền của một bộ não"): 7 nguồn API gọi tool hub trong tiến trình; ChatGPT qua Responses API (không qua Codex
   CLI nên không shell); Claude Code chặn hết tool gốc, chỉ cho `mcp__javis`; Antigravity chạy phiên ACP cách ly của
   bot kèm lưới chặn; Grok Build chạy KHÔNG công cụ, thư mục trống riêng, danh sách cấm ghi và lệnh máy, và lưới chặn
-  cắt lượt ở lần gọi công cụ đầu tiên. Chưa đo trên CLI Grok thật: Grok có báo bước Read gốc trước khi chạy không.
+  cắt lượt ở lần gọi công cụ đầu tiên. Lượt đó chỉ nhận `bypassPermissions` khi bản CLI có `--deny`; bản thiếu
+  `--deny` không nhận cờ duyệt nào (`grok_cli.permission_no_tools`), nên CLI hỏi trước mỗi công cụ gốc và không
+  có gì chạy. Chưa đo trên CLI Grok thật: Grok có báo bước Read gốc trước khi chạy không.
   Cách kiểm trên máy thật: đăng nhập bằng tài khoản khác, nhờ Grok đọc một file của máy chủ, lượt phải kết thúc
   không có câu trả lời.
 - Claude Code và Antigravity của lượt đó cầm khoá riêng của lượt (`turn_context.issue_key`), không bao giờ cầm
@@ -355,12 +357,17 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   lượt xong; Antigravity nhận trong entry hub của phiên ACP (`_agy_bot_hub_entry(bearer=...)`).
 - Hub: lượt có `identity.turn_account` khác rỗng luôn nhận danh sách kiểu chatbot (`for_bot`), bất kể nơi gọi truyền
   gì: không terminal, không `run_command`, không ghi vào `plugins/`, `Javis/`, `.git`, `.claude`. Lượt đó cũng
-  không ghi vào `memory/`, `skills/`, `agents/`, `workflows/` (`mcp_hub._account_write_refusal`): lượt của chủ nạp
-  các file đó như sự thật và chỉ dẫn, nên chữ của người khác không được lọt vào.
+  không ghi vào `memory/`, `skills/`, `agents/`, `workflows/`, và mọi file chỉ dẫn ở bất kỳ tầng nào (`CLAUDE.md`,
+  `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `GROK.md`) (`mcp_hub._account_write_refusal`):
+  lượt của chủ nạp các file đó như sự thật và chỉ dẫn, có cả shell, nên chữ của người khác không được lọt vào.
+- Tự học của chủ bỏ qua cuộc trò chuyện của tài khoản khác (`learn.other_account_conversation`): không xếp hàng,
+  không chọn khi bấm học tay, lọc cả hàng chờ cũ. Không thì chữ của người khác đi vòng vào `memory/`.
 - Brain: phải nằm trong danh sách (`brain_scope.usable`) và được nhà cấp quyền cho phép
   (`access.brain_allowed`, câu hỏi `{"need": "member", "kind": "brain", "brain": <tên mục>}`), kể cả brain mặc
   định. Tên hỏi là tên mục trong danh sách (`brain_scope.name`): brain liên kết luôn được hỏi bằng tên liên kết, dù
   gọi bằng đường dẫn liên kết hay thư mục đích; hai liên kết cùng trỏ một thư mục thì không có tên nào (bị từ chối).
+  Brain mặc định nằm ngoài danh sách được hỏi bằng tên thư mục của nó, trừ khi trong danh sách có brain cùng tên
+  (khi đó bị từ chối, để quyền của brain kia không mở luôn thư mục ngoài).
   Bị từ chối thì lượt không chạy, không lùi về brain khác.
 - Cuộc trò chuyện tạo ra ghi người tạo là tài khoản đó; tài khoản chỉ ghi vào và dừng cuộc của mình. Mỗi tin hỏi lại
   `access.account_open` và lớp của `WS /ws`, nên khoá tài khoản có hiệu lực ngay ở tin kế.

@@ -17,6 +17,7 @@ the install. Another account's turn must not, so `main._chat_socket` sends such 
 
 Every refusal is a sentence for the page in the server's language (localefmt.chu), "" when allowed.
 """
+import os
 from pathlib import Path
 
 import access
@@ -81,11 +82,16 @@ def action_refusal(action) -> str:
 def brain_name(root, brains_dir, *, default=False) -> str:
     """The name the permission provider is asked about: the brain list's entry for this folder (brain_scope.name), so
     a linked brain is asked about by the link's name whichever form names it. "" when it has no single entry; the
-    default brain kept outside the list is asked about by its own folder name."""
+    default brain kept outside the list is asked about by its own folder name, unless a brain of the list has that
+    name too: a grant of that brain must not open the outside folder as well (round 2 review), so that is "" too."""
     found = brain_scope.name(root, brains_dir)
     if found or not default:
         return found
-    return Path(str(root or "")).name
+    own = Path(str(root or "")).name
+    same = Path(str(brains_dir or "")) / own
+    if not own or (os.path.lexists(same) and brain_scope.listed(same, brains_dir)):
+        return ""
+    return own
 
 
 def brain_refusal(user_id, folder, root, brains_dir, *, default=False) -> str:
