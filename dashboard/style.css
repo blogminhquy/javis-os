@@ -5780,6 +5780,13 @@ select option, select optgroup { background-color: var(--bg2); color: var(--text
 /* Search in the connected Pages dialog: fixed above the scrolling list; 16px so a phone does not zoom in. */
 .msc-q { flex: none; font-size: 16px; min-width: 0; box-sizing: border-box; }
 .msc-acc[hidden], .msc-none[hidden] { display: none; }
+/* Bulk disconnect (2026-12-15): a bar fixed above the scrolling list, and a 44px tick area at the front of each card. */
+.msc-bulk { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 20px 4px; }
+.msc-bulk-all { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 16px; cursor: pointer; }
+.msc-bulk input[type=checkbox], .msc-pick input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.msc-bulk-rm { min-height: 44px; font-size: 16px; color: var(--danger-ink, #b3261e); border-color: color-mix(in srgb, var(--danger-ink, #b3261e) 40%, transparent); }
+.msc-bulk-rm:disabled { opacity: .45; cursor: default; }
+.msc-pick { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: -12px 0 -12px -12px; cursor: pointer; }
 .msc-form-head { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 8px; }
 .msc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .msc-field label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text2); margin-bottom: 4px; }

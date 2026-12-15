@@ -267,5 +267,22 @@ check("typing filters the cards, every word must match, and says when none does"
   assert.ok(cards.every((c) => !c.hidden) && none.hidden === true);
 });
 
+check("tick boxes only when asked for, on Page and Threads cards", () => {
+  assert.ok(!M.accountHtml({ id: "a", page_id: "1", page_name: "P" }).includes("data-pick"));
+  assert.ok(M.accountHtml({ id: "a", page_id: "1", page_name: "P" }, true).includes("data-pick"));
+  assert.ok(M.thAccHtml({ id: "t", username: "shop" }, true).includes("data-pick"));
+  assert.ok(!M.thAccHtml({ id: "t", username: "shop" }).includes("data-pick"));
+});
+check("the bulk bar starts with nothing picked and its button off", () => {
+  const h = M.bulkBarHtml();
+  assert.ok(h.includes("data-bulk-all") && /data-bulk-remove disabled/.test(h));
+});
+check("the bulk summary counts, names switched-off bots and lists failures", () => {
+  const ok = M.bulkSummary(3, [], []);
+  assert.ok(!ok.includes("msc.bulk_fail") && !ok.includes("msc.bulk_bots_off"));
+  const bad = M.bulkSummary(3, ["Page A: boom"], ["Bot X"]);
+  assert.ok(bad.includes("Page A: boom") && bad.includes("msc.bulk_fail") && bad.includes("msc.bulk_bots_off"));
+});
+
 if (fails) { console.log("\n" + fails + " FAILED"); process.exit(1); }
 console.log("\nall ok");

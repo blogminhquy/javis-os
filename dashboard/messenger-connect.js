@@ -115,14 +115,16 @@
     return I && I.kenh ? I.kenh("facebook", { size: size }) : ic("message-circle");
   }
 
-  function accountHtml(a) {
+  // `pick`: draw the tick box of the bulk disconnect (only in the Pages dialog, when there are two or more).
+  function accountHtml(a, pick) {
     var bots = (a.bots || []);
     var botTxt = bots.length
       ? bots.map(function (b) { return esc(b.name) + (b.enabled ? "" : " (" + esc(tw("msc.bot_off")) + ")"); }).join(", ")
       : esc(tw("msc.no_bot"));
+    var name = a.page_name || a.label || a.page_id;
     return '<div class="lv-card msc-acc" data-id="' + esc(a.id) + '">'
-      + '<div class="lv-top"><div class="lv-name"><span class="lv-ic">' + pageLogo("20px") + "</span><b>"
-      + esc(a.page_name || a.label || a.page_id) + "</b></div></div>"
+      + '<div class="lv-top"><div class="lv-name">' + (pick ? pickBoxHtml(name) : "") + '<span class="lv-ic">' + pageLogo("20px")
+      + "</span><b>" + esc(name) + "</b></div></div>"
       + '<div class="lv-meta">Page ID ' + esc(a.page_id) + (a.app_id ? " · App ID " + esc(a.app_id) : "")
       + " · " + esc(tw("msc.bots")) + ": " + botTxt + "</div>"
       + '<div class="si-field msc-field msc-cmt-row"><label>' + esc(tw("msc.cmt_label")) + infoBtn() + "</label>"
@@ -133,6 +135,20 @@
       + '<div class="lv-actions msc-acts">' + actBtn("check", "msc.check", "circle-check") + actBtn("repair", "msc.repair", "wrench")
       + actBtn("renew", "msc.renew", "key-round") + actBtn("remove", "msc.remove", "unplug", "msc-del") + "</div>"
       + '<div class="msc-slot"></div></div>';
+  }
+
+  // Bulk disconnect (2026-12-15): a shop moving dozens of Pages to another Meta app, or starting over, had to press the
+  // red button and confirm once per Page. Each card gets a tick box; the bar above the list ticks every card the search
+  // shows and disconnects the ticked ones through the same per-account delete as the red button, one after another.
+  function pickBoxHtml(name) {
+    return '<label class="msc-pick"><input type="checkbox" data-pick aria-label="' + esc(tw("msc.bulk_pick", { page: name }))
+      + '"></label>';
+  }
+  function bulkBarHtml() {
+    return '<div class="msc-bulk"><label class="msc-bulk-all"><input type="checkbox" data-bulk-all> '
+      + esc(tw("msc.bulk_all")) + "</label>"
+      + '<button type="button" class="s-btn-ghost msc-bulk-rm" data-bulk-remove disabled>' + icon("unplug")
+      + ' <span class="msc-bulk-n">' + esc(tw("msc.bulk_remove", { n: 0 })) + "</span></button></div>";
   }
 
   // One card action as an icon button (owner, 2026-12-14: four worded buttons wrapped onto two rows on a phone and
@@ -350,15 +366,16 @@
       + '<div class="msc-slot"></div></div>';
   }
 
-  function thAccHtml(a) {
+  function thAccHtml(a, pick) {
     var bots = (a.bots || []);
     var botTxt = bots.length
       ? bots.map(function (b) { return esc(b.name) + (b.enabled ? "" : " (" + esc(tw("msc.bot_off")) + ")"); }).join(", ")
       : esc(tw("msc.no_bot"));
     var I = typeof window !== "undefined" && window.Icons;
+    var name = a.username ? "@" + a.username : (a.label || a.user_id);
     return '<div class="lv-card msc-acc th-acc" data-id="' + esc(a.id) + '">'
-      + '<div class="lv-top"><div class="lv-name"><span class="lv-ic">' + (I && I.kenh ? I.kenh("threads", { size: "20px" }) : "")
-      + "</span><b>" + esc(a.username ? "@" + a.username : (a.label || a.user_id)) + "</b></div></div>"
+      + '<div class="lv-top"><div class="lv-name">' + (pick ? pickBoxHtml(name) : "") + '<span class="lv-ic">'
+      + (I && I.kenh ? I.kenh("threads", { size: "20px" }) : "") + "</span><b>" + esc(name) + "</b></div></div>"
       + '<div class="lv-meta">Threads · ' + esc(tw("msc.bots")) + ": " + botTxt + "</div>"
       + '<div class="si-field msc-field"><label>' + esc(tw("th.cmt_label")) + "</label>"
       + commentSelect(a.comments || "inbox", "data-th-mode") + "</div>"
@@ -472,14 +489,18 @@
     var threads = (thSetup && thSetup.accounts) || [];
     if (!M || (!accounts.length && !threads.length)) return;
     var total = accounts.length + threads.length;
+    var bulk = total > 1;
     // Search box (owner, 2026-12-14): a shop with dozens of Pages could only scroll. It sits between the title and the
     // list, outside the scrolling part, so it stays in view; a few Pages fit on screen and need none.
     var m = M.open(M.head(esc(tw("msc.pages_head", { n: total })))
       + (total > 4 ? '<input type="search" class="mp-filter msc-q" autocomplete="off" spellcheck="false" placeholder="'
         + esc(tw("msc.search_ph")) + '" aria-label="' + esc(tw("msc.search_ph")) + '">' : "")
-      + '<div class="conn-form msc-list">' + accounts.map(accountHtml).join("") + threads.map(thAccHtml).join("")
+      + (bulk ? bulkBarHtml() : "")
+      + '<div class="conn-form msc-list">' + accounts.map(function (a) { return accountHtml(a, bulk); }).join("")
+      + threads.map(function (a) { return thAccHtml(a, bulk); }).join("")
       + '<div class="lv-meta msc-none" hidden>' + esc(tw("msc.search_none")) + "</div></div>", 680);
     wireSearch(m, accounts.concat(threads));
+    wireBulk(m);
     m.querySelectorAll(".msc-acc").forEach(function (card) {
       card.querySelectorAll("[data-act]").forEach(function (btn) {
         btn.onclick = function () { act(card, card.dataset.id, btn.dataset.act); };
@@ -545,6 +566,7 @@
         if (hit) shown++;
       });
       if (none) none.hidden = shown > 0;
+      if (m._mscSync) m._mscSync();
     };
     // Typing straight away on a computer; a phone keyboard would cover half the list, so it waits for a tap there.
     if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: fine)").matches) q.focus();
@@ -693,27 +715,95 @@
 
   // Disconnect a Page (0.446.0): the shared channel-account delete takes it off any bot, tells Meta to stop sending
   // its events, and removes it. Past conversations stay in the inbox.
-  async function removePage(card, id) {
+  function accountById(id) {
     var all = ((setup && setup.accounts) || []).concat((thSetup && thSetup.accounts) || []);
-    var a = all.filter(function (x) { return x.id === id; })[0] || {};
-    var name = a.page_name || (a.username ? "@" + a.username : "") || a.label || a.page_id || "";
-    var bots = (a.bots || []).map(function (b) { return b.name; }).filter(Boolean);
-    if (!window.confirm(tw(bots.length ? "msc.remove_q_bot" : "msc.remove_q", { page: name, bot: bots.join(", ") }))) return;
-    var slot = card.querySelector(".msc-slot");
-    slot.innerHTML = '<div class="lv-meta">' + esc(tw("msc.working")) + "</div>";
-    var r;
+    return all.filter(function (x) { return x.id === id; })[0] || {};
+  }
+  function accountName(a) {
+    return a.page_name || (a.username ? "@" + a.username : "") || a.label || a.page_id || a.user_id || "";
+  }
+  // The shared channel-account delete; `go_khoi_bot` takes the account off any bot first. Never throws.
+  async function deleteAccount(id) {
     try {
       var f = new FormData();
       f.append("go_khoi_bot", "1");
       var res = await fetch("/channels/accounts/" + encodeURIComponent(id) + "/delete", { method: "POST", body: f });
-      r = await res.json();
-    } catch (e) { r = { ok: false, error: tw("msc.err_net") }; }
-    if (!r || !r.ok) { slot.innerHTML = '<div class="lv-note">' + esc((r && r.error) || tw("msc.err_net")) + "</div>"; return; }
-    if (r.bot_tat) window.alert(tw("msc.removed_bot_off", { bot: r.bot_tat }));
+      return await res.json();
+    } catch (e) { return { ok: false, error: tw("msc.err_net") }; }
+  }
+  // After a removal: redraw the card, and keep the dialog open while anything is left in it.
+  async function afterRemove() {
     await load();
     var M = typeof window !== "undefined" && window.JavisConnModal;
     if (M) M.close();
     if (((setup && setup.accounts) || []).length || ((thSetup && thSetup.accounts) || []).length) openPages();
+  }
+
+  async function removePage(card, id) {
+    var a = accountById(id);
+    var name = accountName(a);
+    var bots = (a.bots || []).map(function (b) { return b.name; }).filter(Boolean);
+    if (!window.confirm(tw(bots.length ? "msc.remove_q_bot" : "msc.remove_q", { page: name, bot: bots.join(", ") }))) return;
+    var slot = card.querySelector(".msc-slot");
+    slot.innerHTML = '<div class="lv-meta">' + esc(tw("msc.working")) + "</div>";
+    var r = await deleteAccount(id);
+    if (!r || !r.ok) { slot.innerHTML = '<div class="lv-note">' + esc((r && r.error) || tw("msc.err_net")) + "</div>"; return; }
+    if (r.bot_tat) window.alert(tw("msc.removed_bot_off", { bot: r.bot_tat }));
+    await afterRemove();
+  }
+
+  // What one bulk run did, as the lines of the closing message. Pure, tested with node.
+  function bulkSummary(n, failed, botsOff) {
+    var lines = [tw("msc.bulk_done", { ok: n - failed.length, n: n })];
+    if (botsOff.length) lines.push(tw("msc.bulk_bots_off", { bots: botsOff.join(", ") }));
+    if (failed.length) lines.push(tw("msc.bulk_fail") + "\n" + failed.join("\n"));
+    return lines.join("\n\n");
+  }
+
+  // One at a time, not in parallel: each delete also tells Meta to stop sending the Page's events and restarts its bots.
+  async function removeMany(m, ids) {
+    if (!ids.length || !window.confirm(tw("msc.bulk_q", { n: ids.length }))) return;
+    m.querySelectorAll(".msc-bulk input, .msc-bulk button, [data-pick]").forEach(function (c) { c.disabled = true; });
+    var label = m.querySelector(".msc-bulk-n");
+    var failed = [], botsOff = [];
+    for (var i = 0; i < ids.length; i++) {
+      if (label) label.textContent = tw("msc.bulk_working", { i: i + 1, n: ids.length });
+      var name = accountName(accountById(ids[i])) || ids[i];
+      var r = await deleteAccount(ids[i]);
+      if (!r || !r.ok) failed.push(name + ": " + ((r && r.error) || tw("msc.err_net")));
+      else if (r.bot_tat && botsOff.indexOf(r.bot_tat) < 0) botsOff.push(r.bot_tat);
+    }
+    window.alert(bulkSummary(ids.length, failed, botsOff));
+    await afterRemove();
+  }
+
+  function wireBulk(m) {
+    var bar = m.querySelector(".msc-bulk");
+    if (!bar) return;
+    var allBox = bar.querySelector("[data-bulk-all]"), btn = bar.querySelector("[data-bulk-remove]");
+    var label = bar.querySelector(".msc-bulk-n");
+    function boxes() { return Array.prototype.slice.call(m.querySelectorAll("[data-pick]")); }
+    function shown(b) { var c = b.closest(".msc-acc"); return !!c && !c.hidden; }
+    function sync() {
+      var picked = boxes().filter(function (b) { return b.checked; }).length;
+      var vis = boxes().filter(shown);
+      allBox.checked = vis.length > 0 && vis.every(function (b) { return b.checked; });
+      allBox.indeterminate = !allBox.checked && vis.some(function (b) { return b.checked; });
+      btn.disabled = !picked;
+      label.textContent = tw("msc.bulk_remove", { n: picked });
+    }
+    // "Select all" covers what the search shows, so "search an app ID, select all" picks just that app's Pages.
+    allBox.onchange = function () {
+      var on = allBox.checked;
+      boxes().filter(shown).forEach(function (b) { b.checked = on; });
+      sync();
+    };
+    boxes().forEach(function (b) { b.onchange = sync; });
+    btn.onclick = function () {
+      removeMany(m, boxes().filter(function (b) { return b.checked; }).map(function (b) { return b.closest(".msc-acc").dataset.id; }));
+    };
+    m._mscSync = sync;
+    sync();
   }
 
   async function act(card, id, what) {
@@ -748,7 +838,7 @@
   var api_ = { mount: mount, openForm: openForm, catCard: catCard, groupHtml: groupHtml, checklistHtml: checklistHtml,
     summaryHtml: summaryHtml, accountHtml: accountHtml, formHtml: formHtml, addToConnCount: addToConnCount,
     openPages: openPages, pickHtml: pickHtml, appsHtml: appsHtml, thFormHtml: thFormHtml, thAccHtml: thAccHtml, openThreadsForm: openThreadsForm, resultsHtml: resultsHtml, commentSelect: commentSelect, guideUrl: guideUrl, igRowHtml: igRowHtml,
-    fold: fold, searchText: searchText, wireSearch: wireSearch };
+    fold: fold, searchText: searchText, wireSearch: wireSearch, bulkBarHtml: bulkBarHtml, bulkSummary: bulkSummary };
   if (typeof window !== "undefined") window.JavisMessenger = api_;
   if (typeof module !== "undefined" && module.exports) module.exports = api_;
 })();
