@@ -17541,12 +17541,7 @@ async def push_to_chat(session_id, text, viec=None, card="", nho="", buttons=Non
     card, report = _resonance_card(card)
     if card:
         clean = clean + "\n" + card
-    # `buttons` (2026-12-15): the report's tap buttons (`channel_context.reply_buttons`), drawn by the dashboard from a
-    # buttons card put back AFTER the strip, in place of the numbered list the strip wrote. A tap sends its reply as the
-    # owner's next message, as on Telegram.
-    btns = _clean_buttons(buttons)
-    if btns:
-        clean = channel_context.drop_button_list(clean, btns).strip() + "\n\n" + _buttons_block(btns)
+    clean = _with_buttons(clean, buttons)
     mid = None
     try:
         if not report:
@@ -17566,6 +17561,16 @@ async def push_to_chat(session_id, text, viec=None, card="", nho="", buttons=Non
     except Exception as e:
         print(f"[push_to_chat] bắn WebSocket lỗi: {type(e).__name__}: {e}", file=sys.stderr)
     return True
+
+
+def _with_buttons(clean: str, buttons) -> str:
+    """`buttons` of push_to_chat (2026-12-15): the report's tap buttons (`channel_context.reply_buttons`), drawn by the
+    dashboard from a buttons card put back AFTER the strip, in place of the numbered list the strip wrote. A tap sends
+    its reply as the owner's next message, as on Telegram."""
+    btns = _clean_buttons(buttons)
+    if not btns:
+        return clean
+    return channel_context.drop_button_list(clean, btns).strip() + "\n\n" + _buttons_block(btns)
 
 
 def _clean_buttons(buttons) -> list:
