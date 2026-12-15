@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.742.0] - 2026-12-15
+### Bảo mật
+- **File gửi vào khung chat giờ tách riêng theo từng người.** Mỗi tài khoản ngoài chủ máy có một ngăn riêng trong
+- **File tải lên của tài khoản khác có giới hạn.** Mỗi file tối đa 25MB, mỗi người tối đa 200MB trong mấy ngày gần
+### Cải thiện
+- **Tài khoản được cấp quyền có thể gửi file vào khung chat của mình.** Javis đọc được file đó trong cuộc trò
+
 ## [0.741.0] - 2026-12-15
 ### Bảo mật
 - Tài khoản không phải chủ giờ chỉ được đọc brain được cấp. Ghi là quyền riêng do phần quản lý người dùng cấp (ví dụ cho Admin, hoặc cho brain riêng của từng người), hỏi lại ở mỗi lần ghi nên thu hồi có hiệu lực ngay.
