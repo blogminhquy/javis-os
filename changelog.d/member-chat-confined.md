@@ -8,11 +8,12 @@ title: Accounts other than the owner chat in a confined lane
 ### Thêm mới
 
 - Tài khoản đã đăng nhập mà không phải chủ giờ chat được trên khung chat, trong một làn riêng bị nhốt: không lệnh máy, không đọc ghi file trực tiếp, chỉ công cụ qua trung tâm kết nối theo đúng quyền chủ cấp. Mỗi tài khoản chỉ thấy cuộc trò chuyện và lượt đang chạy của chính mình.
-- Chỉ mở brain nằm trong danh sách và được cấp cho tài khoản đó (kể cả brain mặc định). Chỉ chạy trên Claude Code, ChatGPT và các nguồn API; Grok Build và Antigravity chưa mở vì có lệnh máy riêng.
+- Chỉ mở brain nằm trong danh sách và được cấp cho tài khoản đó (kể cả brain mặc định). Bộ não chủ chọn nào cũng chạy được, mỗi cái bị siết trên chính đường của nó; riêng Grok Build chạy không công cụ.
 
 ### Bảo mật
 
-- Claude Code của lượt tài khoản khác chỉ cầm khoá riêng của lượt, không cầm khoá chung của máy, và file cấu hình của lượt bị xoá khi lượt xong.
+- Claude Code và Antigravity của lượt tài khoản khác chỉ cầm khoá riêng của lượt, không cầm khoá chung của máy.
+- Tài khoản khác không ghi được vào bộ nhớ, skill, agent và workflow của brain, vì lượt của chủ nạp các file đó như chỉ dẫn.
 - Lượt của tài khoản khác luôn nhận danh sách công cụ kiểu chatbot ở hub, dù nơi gọi truyền gì: không terminal, không ghi vào thư mục chứa mã chạy (plugins, vòng lặp, .git, .claude).
 - Lỗi của bộ não chính không hiện cho tài khoản khác, vì có thể nêu khoá hay gói của chủ.
 
@@ -25,11 +26,12 @@ title: Accounts other than the owner chat in a confined lane
 ### Added
 
 - A signed-in account that is not the owner can now chat in its own confined lane: no shell, no direct file access, only hub tools within the access the owner granted. Each account sees only its own chats and running turns.
-- It opens only a brain of the list that is granted to it (the default brain too). It runs on Claude Code, ChatGPT and the API models; Grok Build and Antigravity stay closed as they run their own commands.
+- It opens only a brain of the list that is granted to it (the default brain too). Every model the owner picks runs, each held on its own path; Grok Build runs with no tools.
 
 ### Security
 
-- Claude Code in such a turn holds only that turn's key, never the install's hub token, and the turn's config file is removed when the turn ends.
+- Claude Code and Antigravity in such a turn hold only that turn's key, never the install's hub token.
+- Such an account cannot write a brain's memory, skills, agents or workflows, which the owner's own turns load as instructions.
 - The hub always gives such a turn a customer bot's tool list, whatever its caller passed: no terminal, no writes into folders that hold code that runs (plugins, loops, .git, .claude).
 - The main model's own errors are not shown to such an account, as they can name the owner's keys or plans.
 

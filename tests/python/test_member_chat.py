@@ -74,8 +74,8 @@ for prov in ("openrouter", "anthropic-api", "openai", "gemini", "groq", "deepsee
     check(f"1. API engine {prov} with a key runs", mc.engine_refusal(prov, "api", "k") == "")
 check("1. ChatGPT (Responses API) runs", mc.engine_refusal("openai-oauth", "oauth", "") == "")
 check("1. Claude Code runs", mc.engine_refusal("anthropic-cli", "cli", "") == "")
-check("1. Grok Build is refused", mc.engine_refusal("grok-cli", "cli", "") != "")
-check("1. Antigravity is refused", mc.engine_refusal("antigravity-cli", "cli", "") != "")
+check("1. Grok Build runs (confined, not refused: the 2026-12-14 rule)", mc.engine_refusal("grok-cli", "cli", "") == "")
+check("1. Antigravity runs (confined)", mc.engine_refusal("antigravity-cli", "cli", "") == "")
 check("1. an unknown engine is refused", mc.engine_refusal("something-new", "cli", "") != "")
 check("1. an API engine with no key is refused", mc.engine_refusal("openai", "api", "") != "")
 for a in (None, "ping", "stop", "typing", "reset", "ui_result"):
@@ -147,6 +147,37 @@ check("2. ... and the provider was never asked", not [x for x in ASKED if x.get(
 GRANT["brains"].discard("elsewhere")
 check("2. brain_name: the folder's name under the list", mc.brain_name(_BRAINS / "Work", _BRAINS) == "Work")
 
+# A linked brain is asked about by the link's name, whichever form names it (review of 2026-12-15).
+_FAR = _TMP / "data" / "shop-2024"
+_FAR_WORK = _TMP / "data" / "Work"            # a folder named like the granted brain "Work", linked as "Finance"
+for d in (_FAR, _FAR_WORK):
+    d.mkdir(parents=True)
+try:
+    os.symlink(_FAR, _BRAINS / "Shop", target_is_directory=True)
+    os.symlink(_FAR_WORK, _BRAINS / "Finance", target_is_directory=True)
+    os.symlink(_FAR, _BRAINS / "Shop2", target_is_directory=True)
+    LINKS = True
+except (OSError, NotImplementedError) as e:
+    print(f"skip linked brains: {e}")
+    LINKS = False
+if LINKS:
+    import brain_scope  # noqa: E402
+    brain_scope.forget()
+    check("2. a link named as the link", brain_scope.name(_BRAINS / "Finance", _BRAINS) == "Finance")
+    check("2. a link named by the folder it points to", brain_scope.name(_FAR_WORK, _BRAINS) == "Finance",
+          brain_scope.name(_FAR_WORK, _BRAINS))
+    check("2. two links to one folder: no single name", brain_scope.name(_FAR, _BRAINS) == "")
+    check("2. a folder outside the list: no name", brain_scope.name(_OUTSIDE, _BRAINS) == "")
+    GRANT["brains"] = {"Work"}
+    check("2. a far folder named like a granted brain is not that brain",
+          mc.brain_refusal("lan", str(_FAR_WORK), str(_FAR_WORK), str(_BRAINS)) != "")
+    GRANT["brains"] = {"Work", "Finance"}
+    check("2. a granted link works named as the link",
+          mc.brain_refusal("lan", str(_BRAINS / "Finance"), str(_BRAINS / "Finance"), str(_BRAINS)) == "")
+    check("2. ... and named by its target, as a stored chat keeps it",
+          mc.brain_refusal("lan", str(_FAR_WORK), str(_FAR_WORK), str(_BRAINS)) == "")
+    GRANT["brains"] = {"Work"}
+
 
 # ---- 3. the hub's list for such a turn ----
 def as_turn(principal, fn, *a, **kw):
@@ -189,6 +220,15 @@ def write(rel):
 for rel in ("Javis/loops/spam.md", "plugins/x/plugin.yaml", ".claude/settings.json"):
     r = write(rel)
     check(f"3. the account cannot write {rel}", str(r).startswith("ERROR") and not (work / rel).exists(), r)
+for rel in ("memory/MEMORY.md", "memory/facts/x.md", "skills/evil/SKILL.md", "agents/a.md", "workflows/w.md",
+            "Memory/facts/y.md"):
+    r = write(rel)
+    check(f"3. the account cannot write {rel} (the owner's turns load it)", str(r).startswith("ERROR")
+          and not (work / rel).exists(), r)
+r = as_turn(identity.owner("session"), lambda: asyncio.run(
+    hub_list(identity.owner("session"))[1]["javis_write_file"]["call"]({"path": "skills/mine/SKILL.md",
+                                                                        "content": "x\n"})))
+check("3. the owner still writes a skill", not str(r).startswith("ERROR") and (work / "skills/mine/SKILL.md").is_file(), r)
 r = write("notes/lan.md")
 check("3. the account still writes an ordinary note", not str(r).startswith("ERROR") and (work / "notes/lan.md").is_file(), r)
 
@@ -244,6 +284,49 @@ finally:
     main.claude_engine, main._claude_sub_doc, main._without_claude_settings = _real
 
 
+# ---- 4b. Grok Build for such a turn: no tools, and a tripwire ----
+GROK = {"events": [], "made": []}
+
+
+class FakeGrok:
+    def __init__(self, cwd=None, tag="", model=None, instructions=None):
+        self.cwd, self.tag, self.instructions, self.stopped = cwd, tag, instructions, 0
+        GROK["made"].append(self)
+
+    def stop(self):
+        self.stopped += 1
+
+
+async def fake_cli_doc(g, prompt, model):
+    for ev in GROK["events"]:
+        yield ev
+
+_real_grok = (main.grok_cli.GrokCLI, main._cli_sub_doc, main._cli_do_sau_khac)
+main.grok_cli.GrokCLI, main._cli_sub_doc = FakeGrok, fake_cli_doc
+main._cli_do_sau_khac = lambda g, mod, reasoning, prompt: prompt
+try:
+    async def run_grok():
+        return [ev async for ev in main._grok_member_stream("", [{"role": "system", "content": "s"},
+                                                                  {"role": "user", "content": "u"}], tag="member:g")]
+    GROK["events"] = [{"type": "meta", "model": "m"}, {"type": "text", "content": "secret from /etc"},
+                      {"type": "tool_call", "name": "read_file"}, {"type": "text", "content": "more"}]
+    evs = asyncio.run(run_grok())
+    g = GROK["made"][-1]
+    check("4b. a tool call stops the Grok turn", g.stopped >= 1)
+    check("4b. and drops its text", not any(e.get("type") == "text" for e in evs), evs)
+    check("4b. the turn ends with an error", any(e.get("type") == "error" for e in evs), evs)
+    check("4b. Grok runs in an empty folder of its own, not the brain", str(g.cwd).startswith(str(_STATE))
+          and not any(Path(g.cwd).iterdir()), g.cwd)
+    check("4b. read-only deny list", getattr(g, "mode", "") == "suggest")
+    check("4b. told it has no tools", "no tools" in (g.instructions or ""))
+    GROK["events"] = [{"type": "meta", "model": "m"}, {"type": "text", "content": "Xin chào"}]
+    evs = asyncio.run(run_grok())
+    check("4b. with no tool call the answer goes through", [e.get("content") for e in evs if e.get("type") == "text"]
+          == ["Xin chào"], evs)
+finally:
+    main.grok_cli.GrokCLI, main._cli_sub_doc, main._cli_do_sau_khac = _real_grok
+
+
 # ---- 5. the socket ----
 class FakeWS:
     def __init__(self):
@@ -270,24 +353,34 @@ RUNS = []
 ENGINE = {"prov": ("openrouter", "api", "key-123", "some/model"), "events": None, "hold": None}
 
 
-def fake_stream(prov, key, model, messages, reasoning, tools, route, *, brain=None, tag_bot="", muc_quyen="",
-                turn_key=None):
-    turn = turn_context.current() or {}
-    RUNS.append({"prov": prov, "user": identity.turn_user(turn), "owner": turn.get("la_chu"), "brain": brain,
-                 "messages": messages, "tools": {t.get("fn") for t in tools}, "turn_key": turn_key, "tag": tag_bot,
-                 "key_for": identity.turn_account(turn_context.resolve_key(turn_key)) if turn_key else None})
-
-    async def gen():
-        if ENGINE["hold"] is not None:
-            yield {"type": "delta", "content": "par"}
-            await ENGINE["hold"].wait()
-        for ev in ENGINE["events"] or [{"type": "delta", "content": "Xin "}, {"type": "text", "content": "Xin chào",
-                                                                                 "streamed": True}]:
-            yield ev
-    return gen()
+def recorder(path):
+    """A stand-in for one engine path behind main._member_stream: records how it was called, then streams."""
+    def fake(*a, **kw):
+        prov = a[0] if path == "bot" else path
+        turn = turn_context.current() or {}
+        tools = a[5] if path == "bot" else []
+        turn_key = kw.get("turn_key")
+        RUNS.append({"path": path, "prov": prov, "user": identity.turn_user(turn), "owner": turn.get("la_chu"),
+                     "brain": kw.get("brain"), "messages": a[3] if path == "bot" else a[1],
+                     "tools": {t.get("fn") for t in tools}, "turn_key": turn_key, "kw": kw,
+                     "key_for": identity.turn_account(turn_context.resolve_key(turn_key)) if turn_key else None})
+        return fake_events()
+    return fake
 
 
-main._bot_stream_co_tool = fake_stream
+async def fake_events():
+    if ENGINE["hold"] is not None:
+        yield {"type": "delta", "content": "par"}
+        await ENGINE["hold"].wait()
+    for ev in ENGINE["events"] or [{"type": "delta", "content": "Xin "}, {"type": "text", "content": "Xin chào",
+                                                                             "streamed": True}]:
+        yield ev
+
+
+main._bot_stream_co_tool = recorder("bot")
+main._claude_sub_stream_tools = recorder("anthropic-cli")
+main._antigravity_bot_stream = recorder("antigravity-cli")
+main._grok_member_stream = recorder("grok-cli")
 main._chat_provider = lambda mcfg: ENGINE["prov"]
 _owner_clients = []
 _real_add = main._CHAT_RUNTIME.add_client
@@ -381,21 +474,53 @@ async def socket_scenarios():
           and store.get_session("lan-chat-3") is None)
     check("5. the owner's chat is untouched", [m["content"] for m in store.get_messages(owner_sid)] == ["owner secret"])
 
-    # a refused engine
-    for prov in (("grok-cli", "cli", "", ""), ("antigravity-cli", "cli", "", ""), ("openai", "api", "", "gpt")):
+    # engines that cannot run
+    for prov in (("openai", "api", "", "gpt"), ("some-new-engine", "cli", "", "")):
         ENGINE["prov"] = prov
         n = len(RUNS)
         ws.sent.clear()
         await ws.inbox.put({"message": "hi", "session_id": f"lan-eng-{prov[0]}", "brain": str(work)})
         await until(lambda: ws.of("turn_done"))
         check(f"5. engine {prov[0]} (key {bool(prov[2])}) never starts", ws.of("error") and len(RUNS) == n, ws.sent)
-    ENGINE["prov"] = ("anthropic-cli", "cli", "", "")
-    await ws.inbox.put({"message": "hi", "session_id": "lan-cc", "brain": str(work)})
-    await until(lambda: ws.of("turn_done", "lan-cc"))
-    check("5. Claude Code's turn holds a turn key", RUNS[-1].get("turn_key"), RUNS[-1])
-    check("5. that key names the account while the turn runs", RUNS[-1].get("key_for") == "lan", RUNS[-1])
-    check("5. and dies with the turn", not turn_context.resolve_key(RUNS[-1].get("turn_key")))
+    # each subscription engine takes its own confined path; the CLI ones never go through _api_stream
+    for prov, path in (("anthropic-cli", "anthropic-cli"), ("antigravity-cli", "antigravity-cli"),
+                       ("grok-cli", "grok-cli"), ("openai-oauth", "bot")):
+        ENGINE["prov"] = (prov, "cli" if prov != "openai-oauth" else "oauth", "", "m")
+        n = len(RUNS)
+        await ws.inbox.put({"message": "hi", "session_id": f"lan-{prov}", "brain": str(work)})
+        await until(lambda: ws.of("turn_done", f"lan-{prov}"))
+        run = RUNS[-1] if len(RUNS) > n else {}
+        check(f"5. {prov} runs on its confined path", run.get("path") == path and run.get("user") == "lan", run)
+        if prov in ("anthropic-cli", "antigravity-cli"):
+            check(f"5. {prov} holds a turn key naming the account while the turn runs", run.get("key_for") == "lan", run)
+            check(f"5. {prov}: the key dies with the turn", not turn_context.resolve_key(run.get("turn_key")))
+        if prov == "antigravity-cli":
+            check("5. antigravity gets the hub at the account's level", run["kw"].get("muc_quyen") == "full", run["kw"])
     ENGINE["prov"] = ("openrouter", "api", "key-123", "some/model")
+
+    # Claude Code names a tool call under "tool"
+    ENGINE["events"] = [{"type": "tool_call", "tool": "mcp__javis__javis_read_file"}, {"type": "text", "content": "ok"}]
+    ws.sent.clear()
+    await ws.inbox.put({"message": "đọc", "session_id": "lan-toolname", "brain": str(work)})
+    await until(lambda: ws.of("turn_done", "lan-toolname"))
+    check("5. the tool call frame names the tool", [f.get("tool") for f in ws.of("tool_call", "lan-toolname")]
+          == ["mcp__javis__javis_read_file"], ws.sent)
+    ENGINE["events"] = None
+
+    # a chat id taken by another account between the check and the create
+    _real_create = store.create_session
+
+    def racing_create(**kw):
+        _real_create(brain=kw.get("brain"), session_id=kw.get("session_id"), user_id="minh")
+        return _real_create(**kw)
+    store.create_session = racing_create
+    n = len(RUNS)
+    ws.sent.clear()
+    await ws.inbox.put({"message": "của tôi", "session_id": "race-1", "brain": str(work), "client_msg_id": "r1"})
+    await until(lambda: ws.of("turn_done"))
+    store.create_session = _real_create
+    check("5. a chat another account made meanwhile is refused", ws.of("error") and len(RUNS) == n
+          and store.get_messages("race-1") == [], ws.sent)
 
     # the engine's own error never reaches the page
     ENGINE["events"] = [{"type": "error", "content": "HTTP 401 invalid key sk-owner-secret-123"}]
@@ -429,6 +554,9 @@ async def socket_scenarios():
     await ws.inbox.put({"action": "stop", "session_id": "lan-long"})
     await until(lambda: ws.of("turn_done", "lan-long"))
     check("5. the account stops its own turn", ws.of("turn_done", "lan-long") and "lan-long" not in main._MEMBER_RUNNING)
+    await until(lambda: len(store.get_messages("lan-long")) == 2)
+    check("5. what the page already showed stays in the chat after Stop",
+          [m["content"] for m in store.get_messages("lan-long")] == ["dài", "par"], store.get_messages("lan-long"))
     check("5. the other tab is told too", ws3.of("turn_done", "lan-long"))
     ENGINE["hold"] = None
 

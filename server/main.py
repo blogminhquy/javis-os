@@ -5563,12 +5563,13 @@ def _agy_bot_cwd(tag) -> str:
     return str(p)
 
 
-def _agy_bot_hub_entry(brain, muc_quyen):
+def _agy_bot_hub_entry(brain, muc_quyen, bearer=None):
     """The bot's own hub entry for agy_acp ("javis"): the bot's brain, its access level, X-Javis-Bot. None when the
-    bot has no tools this turn (no level, no brain, or the hub is off): agy_acp then passes a server with none."""
+    bot has no tools this turn (no level, no brain, or the hub is off): agy_acp then passes a server with none.
+    `bearer`: the key of one turn of an account that is not the owner, sent in place of the hub token (2026-12-15)."""
     if not muc_quyen or muc_quyen not in chatbot_store.MUC_CO_TOOL or not brain or not _hub_enabled():
         return None
-    headers = {"Authorization": f"Bearer {mcp_hub.hub_token()}", "X-Javis-Mode": muc_quyen,
+    headers = {"Authorization": f"Bearer {bearer or mcp_hub.hub_token()}", "X-Javis-Mode": muc_quyen,
                "X-Javis-Vault": mcp_hub.vault_header_value(_brain_root(brain)), "X-Javis-Bot": "1"}
     return antigravity_cli.hub_entry(mcp_hub.hub_url(), headers)
 
@@ -5614,7 +5615,8 @@ def _agy_bot_tripped(err) -> bool:
     return t.startswith(_AGY_TRIP_HEAD)
 
 
-async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=None, tag="bot", muc_quyen=None):
+async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=None, tag="bot", muc_quyen=None,
+                                  turn_key=None):
     """A customer bot's turn on Antigravity CLI (issue #2314), the `_api_stream` contract.
 
     Same model the owner picked, held to the bot's access (`_AGY_BOT_TURN`). `muc_quyen` set: the bot's hub tools at
@@ -5623,7 +5625,7 @@ async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=Non
     already ran (asking again would run it twice, the rule of `engine.thu_lai_khi_tam_thoi`): the owner's notice.
     """
     sys_txt, prompt = _claude_sub_tach(messages)
-    hub = _agy_bot_hub_entry(brain, muc_quyen)
+    hub = _agy_bot_hub_entry(brain, muc_quyen, bearer=turn_key)
     tripped = ""
     for again in (False, True):
         g = antigravity_cli.AntigravityCLI(cwd=_agy_bot_cwd(tag), tag=tag, model=model or None,
@@ -5667,6 +5669,49 @@ def _grok_sub_stream(model, messages, reasoning="off", *, brain=None, tag="chat"
     # Dùng chung bộ dịch sự kiện với Gemini/Antigravity: ba engine đã phát cùng một hợp đồng
     # {tool_call, final, usage, error}, viết lại là ba bản dễ lệch nhau.
     return _cli_sub_doc(g, _cli_do_sau_khac(g, grok_cli, reasoning, prompt), model)
+
+
+# Appended to the instructions of a Grok Build turn of an account that is not the owner (`_grok_member_stream`).
+_GROK_MEMBER_RULE = ("\n\n# === TOOLS IN THIS CHAT ===\nYou have no tools in this chat: no file, terminal, browser, "
+                     "search or web tool. They are switched off here, and reaching for one ends the turn without an "
+                     "answer. Answer from the conversation above.")
+
+
+async def _grok_member_stream(model, messages, reasoning="off", *, tag="member"):
+    """A turn of an account that is not the owner on Grok Build (2026-12-15), the `_api_stream` contract.
+
+    Grok Build has no way yet to hand it only the hub's tools that Javis has measured on the real CLI, so this turn
+    runs the owner's chosen model with NO tools, held in three places: the read-only deny list (Write, Edit, Bash), an
+    empty folder of its own as the working folder (no brain, no `.grok` config of a brain), and a tripwire: the first
+    tool call of any kind stops the process and drops the turn's text, so nothing a native step read reaches the
+    answer. Not measured on a real CLI: whether Grok reports a native Read before it runs it, and whether it loads
+    MCP servers from the owner's ~/.grok config here (the tripwire stops those calls too). To check on a real install:
+    as such an account, ask Grok to read a file of the server; the turn must end with no answer."""
+    sys_txt, prompt = _claude_sub_tach(messages)
+    g = grok_cli.GrokCLI(cwd=_agy_bot_cwd("grok-member:" + str(tag)), tag=tag, model=model or None,
+                         instructions=str(sys_txt or "") + _GROK_MEMBER_RULE)
+    g.mode = "suggest"
+    held, tripped = [], ""
+    stream = _cli_sub_doc(g, _cli_do_sau_khac(g, grok_cli, reasoning, prompt), model)
+    try:
+        async for ev in stream:
+            et = ev.get("type")
+            if et == "tool_call":
+                tripped = str(ev.get("name") or "tool")
+                break
+            if et in ("usage", "meta"):
+                yield ev
+            else:
+                held.append(ev)
+    finally:
+        g.stop()                # tripped, stopped by the account, or done: never leave the process running
+        await stream.aclose()
+    if tripped:
+        print(f"[member chat] grok turn {tag}: reached for a tool ({tripped[:80]!r}), turn stopped", file=sys.stderr)
+        yield {"type": "error", "content": f"Grok Build reached for a tool ({tripped[:60]}); the turn was stopped."}
+        return
+    for ev in held:
+        yield ev
 
 
 async def _cli_sub_doc(g, prompt, model):
@@ -23911,6 +23956,27 @@ def _member_brain(user_id, brain) -> tuple:
     return ("", why) if why else (root, "")
 
 
+def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, root, tag):
+    """The engine stream of one turn of an account that is not the owner, each engine held to the hub's tools:
+    - the API engines and ChatGPT (Responses API): the customer bot's tool loop (`_bot_stream_co_tool`), hub tools
+      called in this process;
+    - Claude Code: native tools refused, the hub reached with this turn's key only (`_claude_sub_stream_tools`);
+    - Antigravity: the customer bot's isolated ACP session with its tripwire, the hub reached with this turn's key;
+    - Grok Build: no tools, with its own tripwire (`_grok_member_stream`).
+    The CLI engines are called directly, never through `_api_stream`: with no hub tools it would fall back to the
+    owner's own Antigravity path."""
+    if prov == "anthropic-cli":
+        return _claude_sub_stream_tools(api_model, messages, reasoning, brain=root, tag=tag, mode="full",
+                                        turn_key=turn_context.issue_key())
+    if prov == "antigravity-cli":
+        return _antigravity_bot_stream(api_model, messages, reasoning, brain=root, tag=tag,
+                                       muc_quyen="full" if tools else None, turn_key=turn_context.issue_key())
+    if prov == "grok-cli":
+        return _grok_member_stream(api_model, messages, reasoning, tag=tag)
+    return _bot_stream_co_tool(prov, api_key, api_model, messages, reasoning, tools, route, brain=root, tag_bot=tag,
+                               muc_quyen="full")
+
+
 async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg) -> None:
     """One turn of an account that is not the owner. Only hub tools, read from a turn stamped with the account: the
     hub then gives a customer bot's list capped at the account's grants (mcp_hub.discover_all), and Claude Code holds
@@ -23922,7 +23988,7 @@ async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api
                              provider=prov)
     identity.stamp_turn(turn, principal, root)
     token = turn_context.bind(turn)
-    answer, errors, actual_model, stream = "", [], "", None
+    answer, shown, errors, actual_model, stream = "", "", [], "", None
     try:
         lc = cfgmod.read_settings().get("locale") or {}
         lang = lang_mod.resolve(turn_text=_lang_turn_text(text), ui_lang=lc.get("ui_lang") or "")
@@ -23934,21 +24000,22 @@ async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api
         messages = ([{"role": "system", "content": sysprompt}] + member_chat.history(msgs)
                     + [{"role": "user", "content": text}])
         tools, route = await mcp_hub.discover_all("full", vault_root=root, for_bot=True)
-        stream = _bot_stream_co_tool(prov, api_key, api_model, messages, _chat_reasoning(mcfg, prov), tools, route,
-                                     brain=root, tag_bot=tag, muc_quyen="full",
-                                     turn_key=turn_context.issue_key() if prov == "anthropic-cli" else None)
+        stream = _member_stream(prov, api_key, api_model, messages, _chat_reasoning(mcfg, prov), tools, route,
+                                root, tag)
         async for ev in stream:
             et = ev.get("type")
             if et == "delta" and ev.get("content"):
+                shown += ev["content"]
                 await _member_send(uid, {"type": "stream", "session_id": conv_sid, "content": ev["content"],
                                          "tts": False})
             elif et == "text" and ev.get("content"):
                 answer += ev["content"]
                 if not ev.get("streamed"):
+                    shown += ev["content"]
                     await _member_send(uid, {"type": "stream", "session_id": conv_sid, "content": ev["content"],
                                              "tts": False})
             elif et == "tool_call":
-                name = str(ev.get("name") or "")
+                name = str(ev.get("name") or ev.get("tool") or "")   # Claude Code names it under "tool"
                 await _member_send(uid, {"type": "tool_call", "session_id": conv_sid, "tool": name,
                                          "content": f"⚙ {name}"})
             elif et == "meta":
@@ -23966,9 +24033,11 @@ async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api
             print(f"[member chat] {uid} {prov}: no answer: {' | '.join(errors)[:500] or 'empty'}", file=sys.stderr)
             await _member_send(uid, {"type": "error", "session_id": conv_sid, "content": member_chat.failed()})
     except asyncio.CancelledError:
-        if answer.strip():
-            # Stopped mid-answer: what was written stays in the chat, as for the owner.
-            await asyncio.to_thread(store.append_message, conv_sid, "assistant", answer.strip())
+        kept_text = (answer if len(answer) >= len(shown) else shown).strip()
+        if kept_text:
+            # Stopped mid-answer: what the page already showed stays in the chat, as for the owner. An API engine
+            # sends its round's text only at the round's end, so the streamed pieces are what was written so far.
+            await asyncio.to_thread(store.append_message, conv_sid, "assistant", kept_text)
         raise
     except Exception as e:  # noqa: BLE001 - a broken turn ends with a message, never a page left waiting
         import traceback
@@ -24028,6 +24097,9 @@ async def _member_message(principal, payload, reply) -> None:
     conv_sid = row["id"] if row else await asyncio.to_thread(
         store.create_session, brain=_brain_key(root), engine=prov, model=api_model, session_id=sid_in or None,
         user_id=uid)
+    if not row and store.session_user(conv_sid) != uid:
+        # Another account made a chat with this id between the check above and now (ON CONFLICT DO NOTHING).
+        return await refuse(conv_sid, member_chat.session_refusal(store.session_user(conv_sid), uid, True))
     # Checked again with no wait before the turn is recorded: two messages sent together both passed the first check.
     if conv_sid in _MEMBER_RUNNING or sum(1 for e in _MEMBER_RUNNING.values()
                                           if e["user"] == uid) >= member_chat.MAX_RUNNING:
@@ -31548,7 +31620,7 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
 # Bot ở mức Được ghi / Toàn quyền - CÓ tool
 # ============================================================
 def _bot_stream_co_tool(prov, key, model, messages, reasoning, tools, route,
-                        *, brain=None, tag_bot="bot", muc_quyen="full", turn_key=None):
+                        *, brain=None, tag_bot="bot", muc_quyen="full"):
     """Vòng gọi tool cho một lượt bot, đủ CẢ TÁM bộ não.
 
     Vẫn giữ nguyên lời hứa gốc: đổi bộ não thì trải nghiệm không đổi. Nên hai gói thuê bao
@@ -31596,7 +31668,7 @@ def _bot_stream_co_tool(prov, key, model, messages, reasoning, tools, route,
             # config riêng mang brain của bot, nên không phải chuyển danh sách schema sang.
             # Bốn lớp rào giữ đúng hợp đồng cách ly: xem `_claude_sub_stream_tools`.
             return _claude_sub_stream_tools(model, messages, reasoning, brain=brain,
-                                            tag=tag_bot, mode=muc_quyen, turn_key=turn_key)
+                                            tag=tag_bot, mode=muc_quyen)
         if prov == "antigravity-cli":
             # Issue #2314: the bot's own hub entry in an isolated ACP session; the CLI's own tools stay off.
             return _antigravity_bot_stream(model, messages, reasoning, brain=brain, tag=tag_bot, muc_quyen=muc_quyen)

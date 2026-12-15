@@ -1148,6 +1148,27 @@ def _rel_trong_goc(p, vault_root, workspace_root):
     return None
 
 
+# Folders of a brain whose files the owner's own turns load as facts or instructions: memory/MEMORY.md goes into every
+# prompt, skills are listed there and copied for Claude Code (which has a shell), agents and workflows run as written.
+# A turn of an account that is not the owner reads them but never writes them (2026-12-15).
+_ACCOUNT_READ_ONLY = frozenset({"memory", "skills", "agents", "workflows", ".agents"})
+
+
+def _account_write_refusal(p, vault_root, workspace_root) -> str:
+    """Refusal text when the turn of an account that is not the owner writes where the owner's turns take instructions
+    from (`_ACCOUNT_READ_ONLY`, and every protected path), "" otherwise and for every other turn."""
+    if not _hub_account():
+        return ""
+    rel = _rel_trong_goc(p, vault_root, workspace_root)
+    parts = [x.rstrip(". ").casefold() for x in Path(str(rel)).parts if x not in ("", ".")] if rel is not None else []
+    if rel is not None and not (parts and parts[0] in _ACCOUNT_READ_ONLY) and not team_gate.protected_rel(rel):
+        return ""
+    return (f"ERROR: this account cannot write '{rel if rel is not None else p}'. memory/, skills/, agents/, workflows/ "
+            "and the folders that hold code (plugins/, Javis/, .git, .claude) are kept by the owner: the owner's own "
+            "turns load them as facts and instructions. Write somewhere else in the brain (for example notes/ or "
+            "drafts/), or put the content in your answer.")
+
+
 def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     """Refusal text when a run below Full access, or any customer bot, writes a file that runs or configures code.
 
@@ -1157,6 +1178,9 @@ def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     text, could plant one of these and climb to Full access. Full-access owner runs keep writing them as before (the
     owner's own chat already has a shell). A gated Team step keeps its approval path below, so it is not refused here.
     """
+    refused = _account_write_refusal(p, vault_root, workspace_root)
+    if refused:
+        return refused
     if mode == team_gate.HUB_MODE:
         return ""
     duoi_full = mcp_catalog.effective_perm("full", mode) != "full"

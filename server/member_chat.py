@@ -4,10 +4,11 @@ The owner's chat socket hands every turn to an engine that can run commands, rea
 the install. Another account's turn must not, so `main._chat_socket` sends such an account to its own small loop
 (`main._member_chat_socket`) before anything of the owner's lane runs. That loop asks this module four things:
 
-- which engines may answer (`engine_refusal`): only those whose tools are the hub's alone. The API engines call hub
-  tools inside this process; ChatGPT runs through the Responses API, not the Codex CLI, so it has no shell; Claude
-  Code runs with every native tool refused and only the hub allowed (main._claude_sub_stream_tools). Grok Build and
-  Antigravity bring their own shell and file tools, so they are refused.
+- which engines may answer (`engine_refusal`): every engine the owner can pick, each held to the hub's tools by
+  main._member_stream (the API engines call hub tools in this process, ChatGPT runs through the Responses API and not
+  the Codex CLI, Claude Code runs with its native tools refused, Antigravity in the customer bot's isolated session,
+  Grok Build with no tools and a tripwire). Only an engine this module does not know, or an API engine with no key,
+  is refused.
 - which messages of the socket it takes (`ACTIONS`): a typed message, stop and ping. Steering, voice, resumes and the
   rest act on the owner's turns or settings.
 - which brain a turn may open (`brain_refusal`): a brain of the list (brain_scope.py) that the permission provider
@@ -26,8 +27,8 @@ import localefmt
 # Engines that call hub tools in this process (engine.*_chat_with_mcp).
 API_ENGINES = frozenset({"openrouter", "anthropic-api", "openai", "gemini", "groq", "deepseek", "ollama",
                          "ollama-local", "openai-compat", "anthropic-compat", "muse"})
-# Subscription engines with a hub-only path: ChatGPT through the Responses API, Claude Code with native tools refused.
-PLAN_ENGINES = frozenset({"openai-oauth", "anthropic-cli"})
+# Subscription engines, each with its own confined path in main._member_stream.
+PLAN_ENGINES = frozenset({"openai-oauth", "anthropic-cli", "antigravity-cli", "grok-cli"})
 ENGINES = API_ENGINES | PLAN_ENGINES
 
 # What the socket takes from such an account. None is a typed message (no "action" key).
@@ -65,10 +66,8 @@ def engine_refusal(prov, kind="", api_key="") -> str:
     if prov in ENGINES:
         return ""
     return localefmt.chu(
-        "Bộ não chính đang dùng có lệnh máy riêng nên chưa mở cho tài khoản này. Nhờ chủ máy chọn Claude Code, "
-        "ChatGPT hoặc một nguồn API ở trang Models.",
-        "The main model runs its own commands, so it is not open to this account. Ask the owner to pick Claude "
-        "Code, ChatGPT or an API model on the Models page.")
+        "Bộ não chính đang dùng chưa có đường riêng cho tài khoản này. Nhờ chủ máy báo nhà phát triển.",
+        "The main model has no confined path for this account yet. Ask the owner to tell the developer.")
 
 
 def action_refusal(action) -> str:
@@ -79,16 +78,14 @@ def action_refusal(action) -> str:
                          "This account cannot use that action in the chat yet.")
 
 
-def brain_name(root, brains_dir) -> str:
-    """The name the permission provider is asked about: the folder's name under the brain list, else its own name."""
-    p = Path(str(root or ""))
-    try:
-        rel = p.resolve().relative_to(Path(str(brains_dir)).resolve())
-        if len(rel.parts) == 1:
-            return rel.parts[0]
-    except (ValueError, OSError):
-        pass
-    return p.name
+def brain_name(root, brains_dir, *, default=False) -> str:
+    """The name the permission provider is asked about: the brain list's entry for this folder (brain_scope.name), so
+    a linked brain is asked about by the link's name whichever form names it. "" when it has no single entry; the
+    default brain kept outside the list is asked about by its own folder name."""
+    found = brain_scope.name(root, brains_dir)
+    if found or not default:
+        return found
+    return Path(str(root or "")).name
 
 
 def brain_refusal(user_id, folder, root, brains_dir, *, default=False) -> str:
@@ -100,7 +97,7 @@ def brain_refusal(user_id, folder, root, brains_dir, *, default=False) -> str:
     try:
         if not default and not brain_scope.usable(folder, brains_dir, identity.clean_user_id(user_id) or "-"):
             return no_brain()
-        if not access.brain_allowed(user_id, brain_name(root, brains_dir)):
+        if not access.brain_allowed(user_id, brain_name(root, brains_dir, default=default)):
             return no_brain()
         return ""
     except Exception:  # noqa: BLE001
