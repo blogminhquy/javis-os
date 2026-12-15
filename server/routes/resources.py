@@ -147,6 +147,14 @@ def cleanup(data: Cleanup):
         return {"removed": removed, "failed": failed}
 
 
+@router.get("/usage")
+def usage(fresh: Literal["0", "1"] = "0"):
+    """What fills the disk, by group (disk_usage.py). Measured at most every few minutes; fresh=1 measures again."""
+    import disk_usage
+
+    return disk_usage.latest(fresh == "1")
+
+
 def db():
     conn = sqlite3.connect(config.STATE_DIR / "machine-resources.sqlite3", timeout=2)
     conn.execute("CREATE TABLE IF NOT EXISTS samples (minute INTEGER PRIMARY KEY, cpu REAL, ram REAL, free REAL)")

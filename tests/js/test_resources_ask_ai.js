@@ -14,13 +14,13 @@ let fails = 0;
 function check(name, ok) { console.log((ok ? "ok   " : "FAIL ") + name); if (!ok) fails++; }
 
 const res = read("dashboard/resources.js");
-const a = res.indexOf("function cleanupPrompt("), z = res.indexOf("function mount(", a);
+const a = res.indexOf("const GROUP_EN"), z = res.indexOf("function mount(", a);
 const helpers = res.slice(a, z);
 
 check("the Storage card offers it next to Clean up", /button\("cleanup"[^\n]*\n\s*\$\{button\("askai",tr\("ask_ai"\),"sparkles"\)\}/.test(res));
 check("the Clean up dialog offers it too, with a one-line hint", /tr\("ask_ai_hint"\)[^\n]*button\("askai",tr\("ask_ai"\),"sparkles"\)/.test(res));
-check("pressing it closes the dialog and asks in chat with the live disk figures",
-  /action==="askai" && live\) \{ dialog\.close\(\); askInChat\(cleanupPrompt\(live\)\); \}/.test(res));
+check("pressing it closes the dialog and asks in chat with the live disk figures and what was measured",
+  /action==="askai" && live\) \{ dialog\.close\(\); askInChat\(cleanupPrompt\(live, usage\)\); \}/.test(res));
 
 // Run the two helpers against a fake page.
 const nav = [];
@@ -38,6 +38,11 @@ check("the prompt is English with English number format", /^The disk of the mach
   && !/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(prompt));
 check("it asks before deleting anything beyond caches, temp files and old logs", /without asking/.test(prompt) && /wait for my answer/.test(prompt));
 check("it asks for the reply in the interface language", /Reply in Vietnamese\.$/.test(prompt));
+const withUsage = api.cleanupPrompt(disk, { groups: [{ id: "docker", size: 5 * 2 ** 30, reclaimable: 2 ** 30 },
+  { id: "logs", size: 2 * 2 ** 30, old: 2 ** 30 }, { id: "brain", size: 2 ** 30 }] });
+check("with a measurement, the request lists it in English",
+  /\nJavis measured: Docker 5 GB \(1 GB unused\), Javis logs 2 GB \(1 GB older than 14 days\), Brains 1 GB\.\n1\. /.test(withUsage));
+check("without one, it does not", !/Javis measured/.test(prompt));
 check("no long dash anywhere", !/[–—]/.test(helpers));
 api.askInChat("hello");
 check("it opens the chat and types the request", nav.join() === "chat" && input.value === "hello");
