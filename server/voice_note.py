@@ -36,6 +36,11 @@ def valid_edge_voice(voice) -> bool:
     return v == "auto" or bool(_VOICE_RE.match(v))
 
 
+def valid_rate(rate) -> bool:
+    """An Edge speaking rate in its "+N%" / "-N%" form."""
+    return bool(_RATE_RE.match(str(rate or "").strip()))
+
+
 def _english(text: str) -> bool:
     """An English note that names a Vietnamese page or person is still English (2026-11-08)."""
     try:
@@ -175,8 +180,25 @@ def opus_seconds(data: bytes) -> int:
     return -(-samples // OPUS_RATE)
 
 
+def _account_voice(key: str) -> str:
+    """The acting account's own choice (user_prefs.py, 2026-12-15), "" for the owner or when it has none."""
+    try:
+        import identity
+        import user_prefs
+        uid = identity.acting_user()
+        if not uid or uid == identity.OWNER_ID:
+            return ""
+        return str((user_prefs.get(uid).get("voice") or {}).get(key) or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _chosen_edge_voice() -> str:
-    """The Edge voice picked in Settings > Voice (0.298.0), "" when none or unreadable."""
+    """The Edge voice picked in Settings > Voice (0.298.0), "" when none or unreadable. An account other than the
+    owner speaks with its own voice when it picked one."""
+    own = _account_voice("edge_voice")
+    if own:
+        return own
     try:
         import config as cfgmod
         return str(((cfgmod.read_settings() or {}).get("voice") or {}).get("edge_voice") or "")
@@ -187,6 +209,9 @@ def _chosen_edge_voice() -> str:
 def chosen_rate() -> str:
     """The Edge speaking rate in settings `voice.rate` ("+50%"), DEFAULT_RATE when unset or not in Edge's
     "+N%" / "-N%" form (#2220): a bad value would make Edge refuse the note."""
+    own = _account_voice("rate")
+    if own and _RATE_RE.match(own):
+        return own
     try:
         import config as cfgmod
         rate = str(((cfgmod.read_settings() or {}).get("voice") or {}).get("rate") or "").strip()

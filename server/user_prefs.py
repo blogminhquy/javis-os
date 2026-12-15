@@ -1,0 +1,180 @@
+"""Personal preferences of each account (2026-12-15): menu order, voice, default brain, main model.
+
+The owner's own choices stay where they always were (settings.json, the Models page, the default-brain pointer): the
+owner IS the install. An account other than the owner keeps its four choices here, one entry per account id, in
+`STATE_DIR/.user-prefs.json`. Nothing in this file grants anything: a stored brain or model is only a wish, checked
+again on every turn against what the account may open and what the install can run (server/main.py
+`_member_default_brain`, `_member_model_cfg`). A grant taken back or a key removed later makes the wish fall back to the
+install's choice, it never opens anything.
+
+Not under `STATE_DIR/accounts/`: that folder holds extra provider logins (plan_accounts.py, openai_oauth.py).
+"""
+import json
+import os
+import re
+import threading
+
+import config as cfgmod
+import identity
+import voice_note
+from private_files import staged_bytes
+
+KEYS = ("menu_order", "voice", "default_brain", "main_model")
+MENU_MAX = 60                                   # rail items, with room to grow
+_MENU_ITEM = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,39}$")
+_BRAIN_MAX = 200
+_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}$")   # passed as one argv item to the plan CLIs
+
+_lock = threading.Lock()
+
+
+class PrefsError(ValueError):
+    """A value that cannot be stored; `args[0]` is a short English reason for the API answer."""
+
+
+def path():
+    return cfgmod.STATE_DIR / ".user-prefs.json"
+
+
+def _read_all(strict=False) -> dict:
+    """Every account's choices. A missing file is {}. A file that cannot be read or parsed is {} for reading, but
+    with `strict` (before a write) it raises PrefsError: rewriting it from {} would wipe every other account's
+    choices, so it is left as it is for the owner to look at."""
+    try:
+        data = json.loads(path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        if strict:
+            raise PrefsError("the saved choices cannot be read, nothing was changed") from e
+        return {}
+    if not isinstance(data, dict):
+        if strict:
+            raise PrefsError("the saved choices cannot be read, nothing was changed")
+        return {}
+    return data
+
+
+def _write_all(data: dict) -> None:
+    target = path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    body = json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True).encode("utf-8")
+    with staged_bytes(target, body, sync=True) as tmp:
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass    # a volume without POSIX permissions
+        os.replace(tmp, target)
+
+
+def _uid(user_id) -> str:
+    uid = identity.clean_user_id(user_id)
+    if not uid or uid == identity.OWNER_ID:
+        raise PrefsError("not an account")
+    return uid
+
+
+def get(user_id) -> dict:
+    """The stored choices of one account, {} when it has none (or for the owner, whose choices live in settings)."""
+    try:
+        uid = _uid(user_id)
+    except PrefsError:
+        return {}
+    rec = _read_all().get(uid)
+    return {k: rec[k] for k in KEYS if k in rec} if isinstance(rec, dict) else {}
+
+
+def clean(patch) -> dict:
+    """The patch as it will be stored. A key set to None (or "", or []) is removed; anything malformed raises.
+
+    Only the SHAPE is checked here. Whether the account may open that brain, or run on that model, is the caller's
+    question (it needs the grants and the install's engines)."""
+    if not isinstance(patch, dict):
+        raise PrefsError("expected an object")
+    out = {}
+    for k, v in patch.items():
+        if k not in KEYS:
+            raise PrefsError(f"unknown preference: {k}")
+        if v in (None, "", [], {}):
+            out[k] = None
+            continue
+        if k == "menu_order":
+            if not isinstance(v, list) or len(v) > MENU_MAX:
+                raise PrefsError("menu_order: a list of at most 60 item ids")
+            items = []
+            for x in v:
+                x = str(x)
+                if not _MENU_ITEM.match(x):
+                    raise PrefsError("menu_order: bad item id")
+                if x not in items:
+                    items.append(x)
+            out[k] = items
+        elif k == "voice":
+            if not isinstance(v, dict) or set(v) - {"edge_voice", "rate"}:
+                raise PrefsError("voice: only edge_voice and rate")
+            voice = {}
+            ev, rate = str(v.get("edge_voice") or "").strip(), str(v.get("rate") or "").strip()
+            if ev:
+                if not voice_note.valid_edge_voice(ev):
+                    raise PrefsError("voice: bad edge_voice")
+                voice["edge_voice"] = ev
+            if rate:
+                if not voice_note.valid_rate(rate):
+                    raise PrefsError("voice: rate looks like +10% or -20%")
+                voice["rate"] = rate
+            out[k] = voice or None
+        elif k == "default_brain":
+            b = str(v).strip()
+            if len(b) > _BRAIN_MAX or "\x00" in b:
+                raise PrefsError("default_brain: bad name")
+            out[k] = b
+        elif k == "main_model":
+            if not isinstance(v, dict) or set(v) - {"provider", "model"}:
+                raise PrefsError("main_model: only provider and model")
+            prov, model = str(v.get("provider") or "").strip(), str(v.get("model") or "").strip()
+            if (not prov or len(prov) > 40 or not re.match(r"^[a-z0-9-]+$", prov)
+                    or (model and not _MODEL.match(model))):
+                raise PrefsError("main_model: bad provider or model")
+            out[k] = {"provider": prov, "model": model}
+    return out
+
+
+def update(user_id, patch) -> dict:
+    """Merge a cleaned patch into one account's choices and return them. Raises PrefsError for the owner."""
+    uid = _uid(user_id)
+    changes = clean(patch)
+    with _lock:
+        data = _read_all(strict=True)
+        rec = dict(data.get(uid) or {})
+        for k, v in changes.items():
+            if v is None:
+                rec.pop(k, None)
+            else:
+                rec[k] = v
+        if rec:
+            data[uid] = rec
+        else:
+            data.pop(uid, None)
+        _write_all(data)
+    return {k: rec[k] for k in KEYS if k in rec}
+
+
+def forget(user_id) -> None:
+    """Drop an account's choices (the account was removed; a later account with the same id starts clean)."""
+    try:
+        uid = _uid(user_id)
+    except PrefsError:
+        return
+    with _lock:
+        data = _read_all(strict=True)
+        if uid in data:
+            del data[uid]
+            _write_all(data)
+
+
+def edge_voice(user_id) -> str:
+    return str((get(user_id).get("voice") or {}).get("edge_voice") or "")
+
+
+def rate(user_id) -> str:
+    return str((get(user_id).get("voice") or {}).get("rate") or "")

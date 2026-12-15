@@ -32,6 +32,7 @@ import time
 import config as cfgmod
 import identity
 import kept
+import user_prefs
 from private_files import staged_bytes
 
 ACTIVE, LOCKED = "active", "locked"
@@ -275,6 +276,10 @@ def remove(user_id) -> bool:
         _write(records)
     cfgmod.drop_user_sessions(clean)
     cfgmod.revoke_user_tokens(clean)
+    try:
+        user_prefs.forget(clean)   # a later account given the same id starts with no choices
+    except Exception as e:  # noqa: BLE001 - the account is gone either way
+        print(f"[accounts] prefs of {clean}: {type(e).__name__}: {e}", file=sys.stderr)
     return True
 
 
