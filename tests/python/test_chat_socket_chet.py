@@ -81,11 +81,14 @@ check("hello: phiên đang xem không còn chạy thì bỏ chip còn sót",
       "!(turns[savedSessionId] && turns[savedSessionId].running)) hideActivity();" in hello
       and hello.index("(data.running || []).forEach") < hello.index("hideActivity()"))
 
-i = MAIN.index('            if action == "ping":')
+# 2026-12-15: the member chat socket (_member_chat_socket) has its own ping branch earlier in main.py, so the search
+# starts at the owner's _chat_socket.
+cs = MAIN.index("async def _chat_socket(ws):")
+i = MAIN.index('            if action == "ping":', cs)
 seg = MAIN[i:i + 400]
 check("server trả pong cho ping rồi đi tiếp vòng nhận",
       'await send_client({"type": "pong"})' in seg and "continue" in seg
-      and MAIN.index('            if action == "ping":') < MAIN.index('            if action == "stop":'))
+      and i < MAIN.index('            if action == "stop":', cs))
 
 print()
 if _fails:
