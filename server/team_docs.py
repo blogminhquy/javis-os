@@ -18,6 +18,8 @@ import shutil
 from pathlib import Path
 from typing import Callable, Iterable, List, Optional
 
+import staging_area
+
 MAX_PER_SEND = 10
 TREE_DEPTH = 2
 TREE_MAX = 120
@@ -113,7 +115,10 @@ def save(attachments: Iterable[dict], *, staging: Path, brain_root: Path, dest_d
             continue
         if not src.is_file():
             continue
-        staged, in_brain = _inside(src, staging), _inside(src, brain_root)
+        # Only the owner's own uploads count as staged: an account's part of the upload area (staging_area.py) is not
+        # the owner's to pull into a team.
+        staged = staging_area.holds(staging, "", src)
+        in_brain = _inside(src, brain_root)
         if not (staged or in_brain):
             continue                       # never pull a file from elsewhere on the machine into a team
         name = _safe_name(a.get("name") or src.name)

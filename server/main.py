@@ -238,6 +238,7 @@ import chatbot_runtime   # bộ giám sát Bot chuyên trách (mỗi bot một p
 import agent_avatar
 import avatar_upload   # ảnh đại diện tự tải lên của trợ lý và nhóm (0.176.0)
 import chat_delete_files   # the files sent in a chat are deleted with it (2026-12-05)
+import staging_area        # each account has its own part of the chat upload area (A2, 2026-12-15)
 import agent_tags   # tag của agent (0.100.0): nhiều tag, nhóm cũ thành một tag
 import cli_autoinstall   # trạng thái agy/grok do container Docker tự cài (0.85.1)
 import agent_assets      # tài liệu & link gắn vào MỘT trợ lý (lưu trong frontmatter agent)
@@ -484,6 +485,7 @@ async def _auth_guard(request: Request, call_next):
     Khi chạy public (0.0.0.0) lần đầu chưa có mật khẩu → vẫn chặn để ÉP tạo tài khoản trước
     (setup_required), tránh hở dashboard điều khiển Claude full quyền ra Internet."""
     renewed = ""
+    _upload_hold = None      # (account, bytes) held for an account's upload in flight, released below
     # Who is asking, for every route (identity.of(request)). Nobody until this guard has recognised a session, a token
     # or a local caller of an install with no sign-in; a route must never read "no principal" as the owner.
     identity.put(request, identity.NOBODY)
@@ -520,6 +522,25 @@ async def _auth_guard(request: Request, call_next):
             _need = access.request_class(app, request.method, path)
             if not access.allowed(_who, _need, kind="route", method=request.method.upper(), path=path):
                 return JSONResponse({"error": "forbidden", "blocked": "access", "need": _need}, status_code=403)
+            # A2 (2026-12-15): an account's upload is capped BEFORE its body is read (the multipart parser spools it
+            # to disk first): one file and the account's whole part of the upload area (staging_area.py).
+            # Uploads in flight are held against the total until the response is sent (staging_area.try_reserve), so
+            # many sent at once cannot each see the same free room. A Transfer-Encoding header is refused: some
+            # parsers frame the body by it and ignore Content-Length, so the declared size would not bind.
+            if path == "/upload" and request.method.upper() == "POST":
+                if request.headers.get("transfer-encoding"):
+                    _why = "length_required"
+                else:
+                    _used = await asyncio.to_thread(staging_area.used, STAGING, _who.user_id)
+                    _why = staging_area.size_refusal(request.headers.get("content-length"), _used)
+                    if not _why:
+                        _size = int(request.headers.get("content-length"))
+                        _why = staging_area.try_reserve(_who.user_id, _size, _used)
+                        if not _why:
+                            _upload_hold = (_who.user_id, _size)
+                if _why:
+                    return JSONResponse({"ok": False, "error": _upload_cap_text(_why), "blocked": _why},
+                                        status_code=411 if _why == "length_required" else 413)
         if not public and _session_user:
             try:
                 # "last active" in the device list of Account > Security
@@ -536,6 +557,8 @@ async def _auth_guard(request: Request, call_next):
         resp = await call_next(request)
     finally:
         identity.reset_connection(_who_token)
+        if _upload_hold:
+            staging_area.release(*_upload_hold)
     # Re-issue the 30-day cookie for a renewed session. Checked after call_next: this request may be /auth/logout,
     # which ends the session, and the cookie must not come back then.
     if renewed and cfgmod.valid_session(renewed):
@@ -1102,8 +1125,7 @@ def _project_team_attach(team, raw: str) -> list:
         return []
     brain = team.get("brain_id") or "brain"
     candidate = Path(text)
-    staging = Path(STAGING).resolve()
-    if candidate.is_absolute() and staging in candidate.resolve().parents:
+    if candidate.is_absolute() and staging_area.holds(STAGING, "", candidate):
         target = candidate.resolve()
     else:
         target = candidate.resolve() if candidate.is_absolute() else _safe_serve_path(brain, text)
@@ -1138,7 +1160,8 @@ def _project_attach_target(brain: str, raw: str):
     if candidate.is_absolute():
         target = candidate.resolve()
         if staging in target.parents:
-            if not target.is_file():
+            # Only the owner's own uploads (staging_area.py): an account's part of the upload area is not the owner's.
+            if not staging_area.holds(STAGING, "", target):
                 return None
             folder = Path(_resolve_subfolder(_brain_root(brain), *_THU_MUC_LOGIC["sources"]))
             same = folder / _sanitize_filename(target.name)
@@ -11206,37 +11229,87 @@ def _resolve_subfolder(root: str, name_regex: str, default_name: str) -> str:
     os.makedirs(dest, exist_ok=True)
     return dest
 
-async def _save_upload_stream(upload: UploadFile, dest: str, chunk: int = 1024 * 1024):
+async def _save_upload_stream(upload: UploadFile, dest: str, chunk: int = 1024 * 1024, limit: int = 0):
     """Ghi file upload xuống đĩa theo từng chunk 1MB - KHÔNG nạp cả file vào RAM và nhường
     event-loop giữa các chunk. Tránh worker treo khi file lớn → reverse proxy (Caddy/Hostinger)
-    reset kết nối, khiến client thấy 'lỗi mạng'."""
+    reset kết nối, khiến client thấy 'lỗi mạng'.
+
+    `limit` > 0: stop past that many bytes, delete what was written and raise ValueError (an account's upload, A2)."""
+    written = 0
     with open(dest, "wb") as f:
         while True:
             part = await upload.read(chunk)
             if not part:
                 break
+            written += len(part)
+            if limit and written > limit:
+                break
             f.write(part)
+    if limit and written > limit:
+        try:
+            os.unlink(dest)
+        except OSError:
+            pass
+        raise ValueError("file_too_large")
+
+
+def _upload_cap_text(why: str) -> str:
+    """The words for a refused upload of an account (staging_area.size_refusal)."""
+    mb = staging_area.ACCOUNT_FILE_MAX // (1024 * 1024)
+    total = staging_area.ACCOUNT_TOTAL_MAX // (1024 * 1024)
+    if why == "file_too_large":
+        return localefmt.chu(f"File quá lớn (tối đa {mb}MB)", f"File too large (at most {mb}MB)")
+    if why == "quota_full":
+        return localefmt.chu(f"Bạn đã gửi đủ {total}MB file trong mấy ngày qua. File cũ tự dọn sau vài ngày, thử lại sau nhé.",
+                             f"You have sent {total}MB of files in the last few days. Old files are cleared after a few "
+                             "days, try again later.")
+    return localefmt.chu("Không biết kích thước file", "The file size is unknown")
+
+
+def _staging_who(principal):
+    """The part of the upload area a caller uses (staging_area.py): "" for the owner, the account id for another
+    signed-in account, None for nobody."""
+    if principal.is_owner:
+        return ""
+    return principal.user_id if principal.known else None
 
 
 @app.post("/upload")
-async def upload(file: UploadFile = File(...), brain: str = Form("")):
+async def upload(request: Request, file: UploadFile = File(...), brain: str = Form("")):
     """Nhận file → stage tạm (chưa vào Sources). Bước /ingest-upload sẽ chuyển thành .md.
 
     Bọc TOÀN BỘ trong try/except: mọi lỗi (không tạo được thư mục staging, đĩa đầy,
     brain không ghi được...) trả JSON {ok:false, error} + in traceback ra log, KHÔNG để
     rơi thành HTTP 500 khó chẩn đoán. Frontend hiển thị "lỗi: <lý do>" thay vì "lỗi máy chủ (500)".
+
+    A2 (2026-12-15): each account uploads into its own part of the staging folder (staging_area.py); the owner's
+    part is the staging folder itself, as before. Only the owner is told the brain's Sources and Attachments
+    folders: saving a file there is the owner's step.
     """
     try:
-        os.makedirs(STAGING, exist_ok=True)
+        who = _staging_who(identity.of(request))
+        own = staging_area.area(STAGING, who) if who is not None else None
+        if own is None:
+            return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
+        os.makedirs(own, exist_ok=True)
         raw = file.filename or ""
         if not raw or raw in ("blob", "image.png"):
             ext = os.path.splitext(raw)[1] or ".png"
             raw = f"paste-{int(time.time())}{ext}"
         name = _sanitize_filename(raw)
-        staged = _unique_path(str(STAGING), name)
-        await _save_upload_stream(file, staged)
+        staged = _unique_path(str(own), name)
+        try:
+            await _save_upload_stream(file, staged, limit=staging_area.ACCOUNT_FILE_MAX if who else 0)
+        except ValueError:
+            return JSONResponse({"ok": False, "error": _upload_cap_text("file_too_large"), "blocked": "file_too_large"},
+                                status_code=413)
         ext = os.path.splitext(staged)[1].lower()
         kind = "image" if ext in IMG_EXTS else "file"
+        if who:
+            return {"ok": True, "staged": staged, "name": os.path.basename(staged),
+                    "kind": kind, "size": os.path.getsize(staged),
+                    "url": "/upload/raw?name=" + urlquote(os.path.basename(staged)),
+                    "sources": "", "attachments": ""}
         root = _brain_root(brain)
         sources = _resolve_subfolder(root, r"^(\d+\s*[-_.]\s*)?sources$", "Sources")
         attachments = _resolve_subfolder(root, r"^(\d+\s*[-_.]\s*)?attachments$", "Attachments")
@@ -11250,16 +11323,21 @@ async def upload(file: UploadFile = File(...), brain: str = Form("")):
         return {"ok": False, "error": localefmt.chu(f"Không lưu được file tạm: {e}", f"Could not save the temporary file: {e}")}
 
 
-def _duong_staging(name: str) -> Path:
+def _duong_staging(name: str, who: str = "") -> Path:
     """Tên file trong staging -> đường tuyệt đối. ValueError nếu tên không hợp lệ.
 
     Chỉ nhận TÊN, không nhận đường dẫn: mọi dấu phân cách đều bị chặn thẳng, rồi vẫn resolve
     và kiểm lại là còn nằm trong STAGING. Hai lớp vì lớp đầu là luật chuỗi (dễ sót một cách
-    viết lạ) còn lớp sau là sự thật của hệ thống tệp (symlink, "..", tên Windows)."""
+    viết lạ) còn lớp sau là sự thật của hệ thống tệp (symlink, "..", tên Windows).
+
+    `who` picks the caller's own part of the staging folder (staging_area.py): a name is only ever looked up there."""
     ten = str(name or "").strip()
     if not ten or ten in (".", "..") or "/" in ten or "\\" in ten or "\x00" in ten:
         raise ValueError(localefmt.chu("Tên file không hợp lệ", "Invalid file name"))
-    goc = Path(STAGING).resolve()
+    own = staging_area.area(STAGING, who)
+    if own is None:
+        raise ValueError(localefmt.chu("Tên file không hợp lệ", "Invalid file name"))
+    goc = own.resolve()
     f = (goc / ten).resolve()
     if f.parent != goc:      # symlink trỏ ra ngoài cũng rơi vào đây (resolve đã đi theo nó)
         raise ValueError(localefmt.chu("Tên file không hợp lệ", "Invalid file name"))
@@ -11267,7 +11345,7 @@ def _duong_staging(name: str) -> Path:
 
 
 @app.get("/upload/raw")
-async def upload_raw(name: str = Query(...), dl: int = Query(0)):
+async def upload_raw(request: Request, name: str = Query(...), dl: int = Query(0)):
     """Phục vụ lại file VỪA DÁN / TẢI LÊN khung chat, đọc thẳng từ thư mục stage tạm.
 
     Vì sao cần (chủ repo báo 01/09): bong bóng tin của người dùng hiện ảnh bằng
@@ -11280,8 +11358,11 @@ async def upload_raw(name: str = Query(...), dl: int = Query(0)):
     `staging_days` (mặc định 3 ngày). Lúc đó đường này trả 404 - đúng ý đồ, và dashboard vẽ
     khung "ảnh không còn xem lại được" thay cho một ô ảnh vỡ không ai hiểu.
     """
+    who = _staging_who(identity.of(request))
+    if who is None:
+        return JSONResponse({"error": "forbidden"}, status_code=403)
     try:
-        f = _duong_staging(name)
+        f = _duong_staging(name, who)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     if not f.is_file():
@@ -28157,7 +28238,12 @@ def _chat_files_before_delete(store, session_id: str) -> dict:
     """{name: (path, mtime)} of the staged files a chat's messages point at, read before the chat is deleted. {} on any
     error: the files then stay for the staging sweep, never fail the delete."""
     try:
-        return chat_delete_files.files_of(store.message_texts(session_id), STAGING)
+        # The files of a chat sit in the part of the upload area of the account the chat belongs to (staging_area.py).
+        principal = identity.user(store.session_user(session_id) or identity.OWNER_ID)
+        own = staging_area.area(STAGING, "" if principal.is_owner else principal.user_id if principal.known else "-")
+        if own is None:
+            return {}
+        return chat_delete_files.files_of(store.message_texts(session_id), own)
     except Exception as e:  # noqa: BLE001
         print(f"[chat delete] reading the sent files failed: {type(e).__name__}: {e}", file=sys.stderr)
         return {}
