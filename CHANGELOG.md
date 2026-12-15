@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.743.0] - 2026-12-15
+### Bảo mật
+- Bot Telegram của chủ máy giờ chỉ trả lời những chat có trong ô Chat ID được phép. Để trống nghĩa là chưa ai dùng được. Trước đây để trống thì ai tìm ra bot cũng dùng được Javis với đủ quyền như chủ máy (chạy lệnh, đọc ghi file, gọi MCP).
+- Javis cũng không còn gửi tin nền tới một chat Telegram nằm ngoài danh sách khi danh sách trống.
+### Cải thiện
+- Không cần tra Chat ID nữa: người lạ nhắn bot nhận một mã ghép nối, hiện trên tab Telegram ở trang Kênh kèm tên và mã, chủ bấm Cho phép hoặc Bỏ qua. Chuông báo khi có người mới chờ. Máy đang để trống danh sách nhận một thông báo chỉ cách chuyển sang.
+
 ## [0.742.0] - 2026-12-15
 ### Bảo mật
 - **File gửi vào khung chat giờ tách riêng theo từng người.** Mỗi tài khoản ngoài chủ máy có một ngăn riêng trong
