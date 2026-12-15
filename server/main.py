@@ -521,6 +521,15 @@ async def _auth_guard(request: Request, call_next):
             _need = access.request_class(app, request.method, path)
             if not access.allowed(_who, _need, kind="route", method=request.method.upper(), path=path):
                 return JSONResponse({"error": "forbidden", "blocked": "access", "need": _need}, status_code=403)
+            # A2 (2026-12-15): an account's upload is capped BEFORE its body is read (the multipart parser spools it
+            # to disk first): one file and the account's whole part of the upload area (staging_area.py).
+            if path == "/upload" and request.method.upper() == "POST":
+                _why = staging_area.size_refusal(
+                    request.headers.get("content-length"),
+                    await asyncio.to_thread(staging_area.used, STAGING, _who.user_id))
+                if _why:
+                    return JSONResponse({"ok": False, "error": _upload_cap_text(_why), "blocked": _why},
+                                        status_code=411 if _why == "length_required" else 413)
         if not public and _session_user:
             try:
                 # "last active" in the device list of Account > Security
@@ -11207,16 +11216,41 @@ def _resolve_subfolder(root: str, name_regex: str, default_name: str) -> str:
     os.makedirs(dest, exist_ok=True)
     return dest
 
-async def _save_upload_stream(upload: UploadFile, dest: str, chunk: int = 1024 * 1024):
+async def _save_upload_stream(upload: UploadFile, dest: str, chunk: int = 1024 * 1024, limit: int = 0):
     """Ghi file upload xuống đĩa theo từng chunk 1MB - KHÔNG nạp cả file vào RAM và nhường
     event-loop giữa các chunk. Tránh worker treo khi file lớn → reverse proxy (Caddy/Hostinger)
-    reset kết nối, khiến client thấy 'lỗi mạng'."""
+    reset kết nối, khiến client thấy 'lỗi mạng'.
+
+    `limit` > 0: stop past that many bytes, delete what was written and raise ValueError (an account's upload, A2)."""
+    written = 0
     with open(dest, "wb") as f:
         while True:
             part = await upload.read(chunk)
             if not part:
                 break
+            written += len(part)
+            if limit and written > limit:
+                break
             f.write(part)
+    if limit and written > limit:
+        try:
+            os.unlink(dest)
+        except OSError:
+            pass
+        raise ValueError("file_too_large")
+
+
+def _upload_cap_text(why: str) -> str:
+    """The words for a refused upload of an account (staging_area.size_refusal)."""
+    mb = staging_area.ACCOUNT_FILE_MAX // (1024 * 1024)
+    total = staging_area.ACCOUNT_TOTAL_MAX // (1024 * 1024)
+    if why == "file_too_large":
+        return localefmt.chu(f"File quá lớn (tối đa {mb}MB)", f"File too large (at most {mb}MB)")
+    if why == "quota_full":
+        return localefmt.chu(f"Bạn đã gửi đủ {total}MB file trong mấy ngày qua. File cũ tự dọn sau vài ngày, thử lại sau nhé.",
+                             f"You have sent {total}MB of files in the last few days. Old files are cleared after a few "
+                             "days, try again later.")
+    return localefmt.chu("Không biết kích thước file", "The file size is unknown")
 
 
 def _staging_who(principal):
@@ -11251,7 +11285,11 @@ async def upload(request: Request, file: UploadFile = File(...), brain: str = Fo
             raw = f"paste-{int(time.time())}{ext}"
         name = _sanitize_filename(raw)
         staged = _unique_path(str(own), name)
-        await _save_upload_stream(file, staged)
+        try:
+            await _save_upload_stream(file, staged, limit=staging_area.ACCOUNT_FILE_MAX if who else 0)
+        except ValueError:
+            return JSONResponse({"ok": False, "error": _upload_cap_text("file_too_large"), "blocked": "file_too_large"},
+                                status_code=413)
         ext = os.path.splitext(staged)[1].lower()
         kind = "image" if ext in IMG_EXTS else "file"
         if who:

@@ -7,8 +7,9 @@ With a second account it must not be shared: one person's upload must never be r
 The layout:
   - the owner keeps the staging folder itself, exactly as before (files directly in it, nothing moves);
   - an account that is not the owner gets `accounts/<user id>/` inside it.
-The owner's part is the staging folder WITHOUT `accounts/`, so the owner's chat does not read an account's uploads
-either (the owner sees an account's content only through a supervision view, not by default).
+The owner's part is the staging folder WITHOUT `accounts/`, so the hub's file tools in the owner's chat do not read an
+account's uploads either. That is the hub's boundary only: the owner runs the machine, and an engine of the owner with
+its own shell or file reading (Claude Code, Codex, Grok Build, javis_terminal at Full access) can still open them.
 
 The sweep (media_gc.sweep_staging) already walks subfolders, so the accounts' files age out on the same rule.
 
@@ -19,6 +20,7 @@ Stdlib only, never raises.
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Optional
@@ -50,9 +52,56 @@ def holds(staging, who: str, path) -> bool:
         f = Path(str(path)).resolve()
         if not (own in f.parents and f.is_file()):
             return False
-        if not who:
-            if (own / ACCOUNTS) == f or (own / ACCOUNTS) in f.parents:
-                return False
+        # casefold: on a case-insensitive disk (macOS, Windows) `Accounts/lan/x` is the same file as `accounts/lan/x`.
+        if not who and f.relative_to(own).parts[0].casefold() == ACCOUNTS:
+            return False
         return True
     except (OSError, ValueError, RuntimeError):
         return False
+
+
+# ---- how much an account may upload (2026-12-15) ----
+# The owner's uploads have no cap, as before. An account that is not the owner writes into the server's disk through
+# /upload, so it is capped: one file, and everything in its part (the sweep frees it after a few days).
+ACCOUNT_FILE_MAX = 25 * 1024 * 1024
+ACCOUNT_TOTAL_MAX = 200 * 1024 * 1024
+
+
+def used(staging, who: str) -> int:
+    """Bytes in `who`'s part of the staging folder (an account's only; the owner's part holds every other upload)."""
+    own = area(staging, who) if who else None
+    if own is None:
+        return 0
+    total = 0
+    stack = [str(own)]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for e in it:
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            stack.append(e.path)
+                        elif e.is_file(follow_symlinks=False):
+                            total += e.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
+def size_refusal(content_length, used_bytes: int = 0) -> str:
+    """Why an account's upload of this declared size is refused, "" when it may go ahead. A request with no
+    Content-Length is refused: a browser always sends one, and without it the size is unknown until the disk fills."""
+    try:
+        size = int(str(content_length or "").strip())
+    except ValueError:
+        size = -1
+    if size < 0:
+        return "length_required"
+    if size > ACCOUNT_FILE_MAX:
+        return "file_too_large"
+    if used_bytes + size > ACCOUNT_TOTAL_MAX:
+        return "quota_full"
+    return ""

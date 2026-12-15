@@ -385,8 +385,11 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   của người khác không bao giờ có plugin do họ đặt vào.
 - File gửi vào khung chat tách theo người (A2, 2026-12-15, `staging_area.py`). Chủ giữ nguyên thư mục
   `.staging`; tài khoản khác tải vào `.staging/accounts/<mã>/`. `/upload` và `/upload/raw` là route member, chỉ
-  tìm tên trong ngăn của người gọi. Hub (`mcp_hub._own_upload`) cho lượt của tài khoản đọc ngăn của nó, lượt của
-  chủ đọc `.staging` trừ `accounts/`. Xoá chat, tài liệu nhóm và file dự án cũng chỉ lấy ngăn của chủ cuộc đó.
+  tìm tên trong ngăn của người gọi. File của tài khoản có trần (`staging_area.ACCOUNT_FILE_MAX`, `ACCOUNT_TOTAL_MAX`),
+  chặn ở `_auth_guard` theo Content-Length trước khi đọc thân, và chặn lần nữa lúc ghi. File của chủ không có trần.
+  Tool file của hub (`mcp_hub._own_upload`) cho lượt của tài khoản đọc ngăn của nó, lượt của chủ đọc `.staging` trừ
+  `accounts/`. Đó chỉ là ranh giới của hub: engine của chủ có shell (Claude Code, Codex, Grok, javis_terminal) vẫn
+  mở được, vì chủ quản cả máy. Xoá chat, tài liệu nhóm và file dự án cũng chỉ lấy ngăn của chủ cuộc đó.
   Viết chỗ mới đụng `.staging` thì đi qua `staging_area.area` hoặc `staging_area.holds`, đừng tự so `parents`.
 - Cuộc trò chuyện tạo ra ghi người tạo là tài khoản đó; tài khoản chỉ ghi vào và dừng cuộc của mình. Mỗi tin hỏi lại
   `access.account_open` và lớp của `WS /ws`, nên khoá tài khoản có hiệu lực ngay ở tin kế.

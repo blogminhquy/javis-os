@@ -9,10 +9,12 @@ Contract:
 1. staging_area: the owner's part is the staging folder without `accounts/`, an account's part is
    `accounts/<id>`, anything else has none. `holds` is resolved: "..", a link or another part is refused.
 2. /upload and /upload/raw are member routes. An account uploads into its own part and is not told the brain's
-   Sources and Attachments folders; /upload/raw finds a name only in the caller's own part. The owner keeps the
-   staging folder itself, as before. Nobody signed in gets nothing.
-3. The hub: an account's turn reads its own uploads (by path or bare name), never the owner's or another account's;
-   the owner's turn never reads an account's. A customer bot's turn (no account) reads none, as before.
+   Sources and Attachments folders; /upload/raw finds a name only in the caller's own part. An account's upload is
+   capped (one file, and its whole part) before the body is read, and again while it is written. The owner keeps the
+   staging folder itself with no cap, as before. Nobody signed in gets nothing.
+3. The hub's file tools: an account's turn reads its own uploads (by path or bare name), never the owner's or another
+   account's; the owner's turn never reads an account's through them (the owner's own shell still can: the owner runs
+   the machine). A customer bot's turn (no account) reads none, as before.
 4. Deleting a chat removes the files from the part of the account the chat belongs to only.
 5. The owner's team documents and project files never pull a file from an account's part.
 """
@@ -93,6 +95,10 @@ check("1. nor another account's", not sa.holds(STAGE, "lan", minh_file))
 check("1. '..' out of the part is refused", not sa.holds(STAGE, "lan", STAGE / "accounts" / "lan" / ".." / "minh" / "minh.txt"))
 check("1. a folder is not a file", not sa.holds(STAGE, "lan", STAGE / "accounts" / "lan"))
 check("1. nobody holds anything", not sa.holds(STAGE, "-", lan_file))
+(STAGE / "Accounts").mkdir()
+(STAGE / "Accounts" / "x.txt").write_text("x\n", encoding="utf-8")
+check("1. the owner's exclusion of accounts/ ignores case (on a case-insensitive disk it is the same folder)",
+      not sa.holds(STAGE, "", STAGE / "Accounts" / "x.txt"))
 try:
     (STAGE / "accounts" / "lan" / "link.txt").symlink_to(owner_file)
     check("1. a link to the owner's file is refused", not sa.holds(STAGE, "lan", STAGE / "accounts" / "lan" / "link.txt"))
@@ -135,6 +141,50 @@ check("2. the owner uploads into the staging folder itself, as before",
       j.get("ok") and Path(j.get("staged") or "").parent.resolve() == STAGE.resolve() and j.get("sources"), r.text[:300])
 r = TestClient(main.app, headers=_LOCAL).post("/upload", files={"file": ("x.txt", b"x")})
 check("2. nobody signed in may not upload", r.status_code in (401, 403), r.status_code)
+# An account's upload is capped; the owner's is not.
+check("2. size_refusal: a file over the cap", sa.size_refusal(sa.ACCOUNT_FILE_MAX + 1) == "file_too_large")
+check("2. size_refusal: past the account's total", sa.size_refusal(10, sa.ACCOUNT_TOTAL_MAX - 5) == "quota_full")
+check("2. size_refusal: no length", sa.size_refusal(None) == "length_required" and sa.size_refusal("x") == "length_required")
+check("2. size_refusal: a small file goes", sa.size_refusal(10, 0) == "")
+_file_max, _total_max = sa.ACCOUNT_FILE_MAX, sa.ACCOUNT_TOTAL_MAX
+sa.ACCOUNT_FILE_MAX = 4000
+before = set((STAGE / "accounts" / "lan").iterdir())
+r = lan_cl.post("/upload", files={"file": ("big.bin", b"x" * 8000)})
+check("2. an account's file over the cap is refused before it is written",
+      r.status_code == 413 and r.json().get("blocked") == "file_too_large"
+      and set((STAGE / "accounts" / "lan").iterdir()) == before, r.text[:200])
+r = owner_cl.post("/upload", files={"file": ("big.bin", b"x" * 8000)})
+check("2. the owner's upload has no cap, as before", r.status_code == 200 and r.json().get("ok"), r.text[:200])
+sa.ACCOUNT_FILE_MAX = _file_max
+sa.ACCOUNT_TOTAL_MAX = max(sa.used(STAGE, "lan"), sa.used(STAGE, "minh")) + 400
+r = lan_cl.post("/upload", files={"file": ("more.txt", b"y" * 500)})
+check("2. an account past its total is refused", r.status_code == 413 and r.json().get("blocked") == "quota_full",
+      r.text[:200])
+r = minh_cl.post("/upload", files={"file": ("minh2.txt", b"z" * 5)})
+check("2. ... while another account still uploads", r.status_code == 200 and r.json().get("ok"), r.text[:200])
+sa.ACCOUNT_TOTAL_MAX = _total_max
+
+
+class _Body:
+    def __init__(self, data):
+        self.data, self.at = data, 0
+
+    async def read(self, n):
+        part = self.data[self.at:self.at + n]
+        self.at += n
+        return part
+
+
+cut = STAGE / "accounts" / "lan" / "cut.bin"
+body = _Body(b"x" * 50000)
+try:
+    asyncio.run(main._save_upload_stream(body, str(cut), chunk=1000, limit=3000))
+    cut_err = ""
+except ValueError as e:
+    cut_err = str(e)
+check("2. a body longer than its declared size stops at the cap and leaves nothing",
+      cut_err == "file_too_large" and not cut.exists() and body.at <= 3000 + 1000, (cut_err, body.at))
+
 access.clear_provider()
 r = lan_cl.post("/upload", files={"file": ("y.txt", b"y")})
 check("2. with no provider an account may not upload", r.status_code in (401, 403), r.status_code)
@@ -177,14 +227,20 @@ check("3. the owner's turn never reads an account's upload", hub_read(OWNER, str
 check("3. ... nor by a relative path", hub_read(OWNER, "accounts/lan/lan.txt") != str(lan_file.resolve()))
 
 
-def bot_read():
+def bot_turn(fn):
+    turn = turn_context.make("chatbot", session_id="bot-1", chat_id="bot-1")    # a customer bot's: no account
+    tok = turn_context.bind(turn)
     try:
-        return str(mcp_hub._safe_read_path(str(work), str(owner_file), cho_phep_staging=False))
-    except ValueError as e:
-        return f"ERROR {e}"
+        return fn()
+    finally:
+        turn_context.reset(tok)
 
 
-check("3. a customer bot's turn reads no upload, as before", bot_read() != str(owner_file.resolve()))
+_bt, bot_route = bot_turn(lambda: asyncio.run(mcp_hub.discover_all("full", vault_root=str(work), for_bot=True)))
+r = bot_turn(lambda: asyncio.run(bot_route["javis_read_file"]["call"]({"path": str(owner_file)})))
+check("3. a customer bot's turn reads no upload, as before", "owner secret" not in str(r), r)
+r = bot_turn(lambda: asyncio.run(bot_route["javis_read_file"]["call"]({"path": str(lan_file)})))
+check("3. ... not an account's either", "lan text" not in str(r), r)
 
 tools, route = as_turn(LAN, lambda: asyncio.run(mcp_hub.discover_all("full", vault_root=str(work))))
 r = as_turn(LAN, lambda: asyncio.run(route["javis_read_file"]["call"]({"path": str(lan_file)})))
