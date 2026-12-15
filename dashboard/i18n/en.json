@@ -7263,6 +7263,7 @@
   "msc.cmt_inbox": "Show in the inbox, you reply",
   "msc.cmt_off": "Off, ignore comments",
   "msc.cmt_how": "Every top-level comment under a post becomes a conversation in the inbox, and the replies under it join that conversation. What Javis sends shows publicly right under the top-level comment. Needs pages_read_user_content and pages_manage_engagement (Log in with Facebook asks for both).",
+  "msc.cmt_new_only": "This applies to newly connected Pages only. A connected Page keeps the mode on its card; change it there.",
   "msc.cmt_label": "Page comments",
   "msc.copied": "Copied",
   "msc.copy": "Copy",

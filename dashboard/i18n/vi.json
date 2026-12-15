@@ -7263,6 +7263,7 @@
   "msc.cmt_inbox": "Hiện ở Hộp thư, bạn trả lời",
   "msc.cmt_off": "Tắt, không nhận bình luận",
   "msc.cmt_how": "Mỗi bình luận gốc dưới bài viết thành một hội thoại trong Hộp thư, các trả lời bên dưới gom chung vào đó. Trả lời từ Javis hiện công khai ngay dưới bình luận gốc. Cần quyền pages_read_user_content và pages_manage_engagement (nút Đăng nhập Facebook tự xin).",
+  "msc.cmt_new_only": "Ô này chỉ áp cho Trang mới nối. Trang đã nối giữ chế độ đang chọn trên thẻ của nó, đổi ở đó.",
   "msc.cmt_label": "Bình luận Fanpage",
   "msc.copied": "Đã chép",
   "msc.copy": "Chép",

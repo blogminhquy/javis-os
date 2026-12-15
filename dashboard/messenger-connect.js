@@ -268,7 +268,7 @@
       + field("app_secret", "password", "")
       + "</div>"
       + '<div class="si-field msc-field"><label>' + esc(tw("msc.cmt_label")) + infoBtn() + "</label>"
-      + infoBody(esc(tw("msc.cmt_how")))
+      + infoBody(esc(tw("msc.cmt_how")) + " " + esc(tw("msc.cmt_new_only")))
       + commentSelect("inbox", "data-f-cmt") + "</div>"
       // What to connect, then ONE login button (2026-12-15, replacing the 29/11 "Instagram on every login"): a new Meta
       // app has no Instagram permission yet, and asking for it made Facebook refuse the very first login with "Invalid
@@ -301,15 +301,19 @@
   }
 
   // The Pages Facebook returned, to tick. Every Page starts ticked: most owners connect all of them.
-  function pickHtml(pages) {
+  // `focus`: the Page id a card's "Connect Instagram" came from. It is already connected, so without this it would come
+  // back unticked and the login would connect nothing (or another Page); it is ticked and the "pick more" note dropped.
+  function pickHtml(pages, focus) {
     if (!pages || !pages.length) return "";
+    focus = focus ? String(focus) : "";
+    var hasFocus = focus && pages.some(function (pg) { return String(pg.id) === focus; });
     return '<div class="msc-pick-list"><div class="msc-form-head"><b>' + esc(tw("msc.pick_head", { n: pages.length })) + "</b></div>"
       // A Page this Javis already has comes back unticked and tagged, so signing in again to add one Page does not
       // redo the others; ticking it anyway refreshes its token. When every Page is already connected, Facebook
       // reused the earlier choice: say how to pick more.
-      + (pages.every(function (pg) { return pg.connected; }) ? '<div class="lv-note">' + esc(tw("msc.pick_all_old")) + "</div>" : "")
+      + (!hasFocus && pages.every(function (pg) { return pg.connected; }) ? '<div class="lv-note">' + esc(tw("msc.pick_all_old")) + "</div>" : "")
       + pages.map(function (pg) {
-        return '<label class="msc-pick-row"><input type="checkbox" data-page="' + esc(pg.id) + '"' + (pg.connected ? "" : " checked") + ">"
+        return '<label class="msc-pick-row"><input type="checkbox" data-page="' + esc(pg.id) + '"' + (!pg.connected || (hasFocus && String(pg.id) === focus) ? " checked" : "") + ">"
           + (pg.picture ? '<img class="msc-pick-pic" alt="" src="' + esc(pg.picture) + '">' : '<span class="msc-pick-pic">' + logo("20px") + "</span>")
           + '<span class="msc-pick-name"><b>' + esc(pg.name || pg.id) + "</b>"
           + (pg.connected ? ' <span class="cb-st-chip">' + esc(tw("msc.pick_connected")) + "</span>" : "")
@@ -650,7 +654,7 @@
       if (st.status !== "ready") { msg.textContent = st.error || tw("msc.err_net"); return; }
       msg.textContent = tw("msc.signed_in");
       var pick = form.querySelector(".msc-pick");
-      pick.innerHTML = pickHtml(st.pages);
+      pick.innerHTML = pickHtml(st.pages, form._focusPage);
       var fin = pick.querySelector('[data-f="finish"]');
       if (fin) fin.onclick = function () { finish(form, r.state); };
       return;
@@ -686,6 +690,7 @@
     if (!setup) await load();
     var m = M.open(M.head(esc(tw("msc.dialog_head"))) + '<div class="conn-form">' + formHtml(setup || {}, preset) + "</div>", 640);
     var form = m.querySelector(".msc-form");
+    form._focusPage = (preset && preset.focus_page) || "";
     wireCopy(form);
     if (preset && preset.page_id) form.querySelector('[data-f="page_id"]').value = preset.page_id;
     var apps = (setup && setup.apps) || [];
@@ -810,13 +815,15 @@
     var label = bar.querySelector(".msc-bulk-n");
     function boxes() { return Array.prototype.slice.call(m.querySelectorAll("[data-pick]")); }
     function shown(b) { var c = b.closest(".msc-acc"); return !!c && !c.hidden; }
+    // Only what the search shows counts: a tick on a card the search has hidden is never removed unseen.
+    function picked() { return boxes().filter(function (b) { return b.checked && shown(b); }); }
     function sync() {
-      var picked = boxes().filter(function (b) { return b.checked; }).length;
+      var n = picked().length;
       var vis = boxes().filter(shown);
       allBox.checked = vis.length > 0 && vis.every(function (b) { return b.checked; });
       allBox.indeterminate = !allBox.checked && vis.some(function (b) { return b.checked; });
-      btn.disabled = !picked;
-      label.textContent = tw("msc.bulk_remove", { n: picked });
+      btn.disabled = !n;
+      label.textContent = tw("msc.bulk_remove", { n: n });
     }
     // "Select all" covers what the search shows, so "search an app ID, select all" picks just that app's Pages.
     allBox.onchange = function () {
@@ -826,7 +833,7 @@
     };
     boxes().forEach(function (b) { b.onchange = sync; });
     btn.onclick = function () {
-      removeMany(m, boxes().filter(function (b) { return b.checked; }).map(function (b) { return b.closest(".msc-acc").dataset.id; }));
+      removeMany(m, picked().map(function (b) { return b.closest(".msc-acc").dataset.id; }));
     };
     m._mscSync = sync;
     sync();
@@ -844,7 +851,7 @@
     }
     if (what === "ig_connect") {
       var ai = accountById(id);
-      openForm({ app_id: ai.app_id, ig: true });
+      openForm({ app_id: ai.app_id, ig: true, focus_page: ai.page_id });
       return;
     }
     if (what === "renew") {
@@ -869,7 +876,7 @@
   var api_ = { mount: mount, openForm: openForm, catCard: catCard, groupHtml: groupHtml, checklistHtml: checklistHtml,
     summaryHtml: summaryHtml, accountHtml: accountHtml, formHtml: formHtml, addToConnCount: addToConnCount,
     openPages: openPages, pickHtml: pickHtml, appsHtml: appsHtml, thFormHtml: thFormHtml, thAccHtml: thAccHtml, openThreadsForm: openThreadsForm, resultsHtml: resultsHtml, commentSelect: commentSelect, guideUrl: guideUrl, igRowHtml: igRowHtml,
-    fold: fold, searchText: searchText, wireSearch: wireSearch, bulkBarHtml: bulkBarHtml, bulkSummary: bulkSummary };
+    fold: fold, searchText: searchText, wireSearch: wireSearch, wireBulk: wireBulk, bulkBarHtml: bulkBarHtml, bulkSummary: bulkSummary };
   if (typeof window !== "undefined") window.JavisMessenger = api_;
   if (typeof module !== "undefined" && module.exports) module.exports = api_;
 })();

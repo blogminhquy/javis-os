@@ -294,5 +294,32 @@ check("the bulk summary counts, names switched-off bots and lists failures", () 
   assert.ok(bad.includes("Page A: boom") && bad.includes("msc.bulk_fail") && bad.includes("msc.bulk_bots_off"));
 });
 
+check("Connect Instagram: the Page it came from is ticked, and no 'pick more' note", () => {
+  const pages = [{ id: "1", name: "X", connected: true }, { id: "2", name: "Y" }];
+  const h = M.pickHtml(pages, "1");
+  assert.ok(/data-page="1" checked/.test(h) && /data-page="2" checked/.test(h));
+  const only = M.pickHtml([{ id: "1", name: "X", connected: true }], "1");
+  assert.ok(/data-page="1" checked/.test(only) && !only.includes("msc.pick_all_old"));
+  assert.ok(!/data-page="1" checked/.test(M.pickHtml(pages)));
+});
+check("bulk bar: select all ticks only shown cards, and hidden ticks are never counted", () => {
+  const mk = (id) => { const card = { hidden: false, dataset: { id } }; return { checked: false, closest: () => card, card }; };
+  const boxes = ["a", "b", "c"].map(mk);
+  const allBox = { checked: false, indeterminate: false }, btn = { disabled: true }, label = { textContent: "" };
+  const bar = { querySelector: (q) => (q === "[data-bulk-all]" ? allBox : q === "[data-bulk-remove]" ? btn : label) };
+  const m = { querySelector: (q) => (q === ".msc-bulk" ? bar : null), querySelectorAll: () => boxes };
+  M.wireBulk(m);
+  assert.ok(btn.disabled && label.textContent.includes("msc.bulk_remove"));
+  boxes[2].card.hidden = true; m._mscSync();
+  allBox.checked = true; allBox.onchange();
+  assert.deepStrictEqual(boxes.map((b) => b.checked), [true, true, false]);
+  assert.ok(!btn.disabled && !allBox.indeterminate);
+  boxes[2].checked = true; boxes[2].onchange();
+  boxes[0].card.hidden = true; m._mscSync();
+  assert.ok(allBox.checked === true && !btn.disabled);
+  boxes[1].checked = false; boxes[1].onchange();
+  assert.ok(btn.disabled, "only hidden ticks left: nothing to remove");
+});
+
 if (fails) { console.log("\n" + fails + " FAILED"); process.exit(1); }
 console.log("\nall ok");

@@ -6274,7 +6274,7 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 @media (max-width: 520px) { .msc-modes { grid-template-columns: 1fr; } }
 /* "Instagram: not linked" with its Connect Instagram button pushed to the right of the same row. */
 .msc-acc .msc-ig-none { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.msc-ig-add { margin-left: auto; min-height: 40px; font-size: 15px; }
+.msc-ig-add { margin-left: auto; min-height: 44px; font-size: 16px; }
 .msc-basic { margin-top: 6px; }
 .msc-ig-row label, .msc-ig-none { display: inline-flex; align-items: center; gap: 6px; }
 /* Meta card actions: Facebook Page and Threads side by side (0.448.0) */

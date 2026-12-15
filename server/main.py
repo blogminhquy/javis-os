@@ -34680,7 +34680,7 @@ async def messenger_oauth_finish(request: Request):
             old_meta = (old_acc or {}).get("meta") or {}
             # The comment picker of the login sets NEW Pages only (2026-12-15): signing in again, to move Pages to another
             # Meta app or to add Instagram, must not reset the comment mode each Page already has on its card.
-            extra = {"login": "facebook"} if old_acc and old_meta.get("comments") else {"comments": mode, "login": "facebook"}
+            extra = {"login": "facebook"} if old_acc else {"comments": mode, "login": "facebook"}
             ig_note = ""
             if p.get("instagram"):
                 ig, ig_note = await _ms_link_instagram(c, pid, res["page_token"], p["app_id"], p["app_secret"], url)
