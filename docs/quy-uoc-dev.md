@@ -408,6 +408,11 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
 - Prompt: khối `member_chat.HEAD` rồi `build_system_prompt(personal=False)` (bỏ hồ sơ cá nhân và mức dùng của chủ).
 - Lỗi của engine chỉ vào nhật ký máy chủ, trang chỉ nhận câu chung (lỗi có thể nêu khoá, gói của chủ).
 - Trang dashboard cho tài khoản khác (lịch sử, danh sách cuộc trò chuyện) chưa mở: các route đó vẫn là "owner".
+- Mức dùng theo người (E4a, 2026-12-15): mỗi dòng `usage-events.jsonl` ghi từ `usage_store.record` có khoá `who`
+  lấy từ lượt đang chạy (`usage_store.who`): `user` (`identity.turn_user`), `brain` (tên trong danh sách brain, như
+  khi cấp quyền, qua `usage_store.BRAIN_LABEL` do main.py gắn), `conversation`, `channel`. Lượt mới hay việc nền mới
+  phải ghi `brain` vào turn (`identity.stamp_turn` hoặc `turn["brain"]`), không thì dòng mức dùng thiếu Brain. Lối
+  chat mới phải gọi `usage_store.record` khi engine báo usage: Grok và Antigravity từng thiếu bước này.
 
 ## Viết CHANGELOG.md
 

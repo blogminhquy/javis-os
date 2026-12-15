@@ -5751,7 +5751,7 @@ async def _cli_sub_doc(g, prompt, model):
     answer appeared only once the CLI had exited. `final` then only adds what the pieces did not
     carry (a warning the engine appends at the end), never the whole answer a second time."""
     yield {"type": "meta", "model": model}
-    streamed = ""
+    streamed, usage = "", None
     async for ev in g.query(prompt):
         et = ev.get("type")
         if et == "delta":
@@ -5772,10 +5772,15 @@ async def _cli_sub_doc(g, prompt, model):
                    "detail": tool_label.chi_tiet(ev), **turn_plan.fields(ev),
                    "content": f"⚙ {ev.get('name') or 'tool'}"}
         elif et == "usage":
-            yield {"type": "usage", "input": int(ev.get("input_tokens") or 0),
-                   "output": int(ev.get("output_tokens") or 0)}
+            usage = ev   # passed on once, after the turn: see below
         elif et == "error":
             yield {"type": "error", "content": str(ev.get("content") or localefmt.chu("lỗi không rõ", "unknown error"))}
+    # Grok reports a turn's numbers twice (a `usage` line, then the same numbers on `end`), and every caller records
+    # each usage event it gets: passing both on counted each Grok turn twice (E4a review, 2026-12-15). The last one
+    # covers the whole turn.
+    if usage:
+        yield {"type": "usage", "input": int(usage.get("input_tokens") or 0),
+               "output": int(usage.get("output_tokens") or 0)}
 
 
 # Tool NATIVE của Claude Code mà bot chuyên trách TUYỆT ĐỐI không được chạm, ở mọi mức quyền.
@@ -18927,7 +18932,9 @@ async def _webhook_run_workflow(brain, slug, prompt, level):
     if turn_context.current() is None:
         # A webhook runs as a background job, never as the owner's chat (owner-only tools such as the Mine tab read the
         # turn to tell them apart, 29/11/2026). Same as reminders._run_task for the webhook "task" action.
-        tok = turn_context.bind(turn_context.make("background"))
+        _turn = turn_context.make("background")
+        _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
+        tok = turn_context.bind(_turn)
         try:
             return await _webhook_run_workflow(brain, slug, prompt, level)
         finally:
@@ -24155,6 +24162,16 @@ def _member_brain_name(root) -> str:
         return ""
 
 
+def _usage_brain_label(raw) -> str:
+    """The name a usage line gives the brain of a turn (E4a): its entry in the brain list, the same name grants use,
+    else the folder's own name. `raw` is what the turn was stamped with: a path or the "brain" shorthand."""
+    root = _brain_root(str(raw or ""))
+    return _member_brain_name(root) or Path(str(root)).name
+
+
+usage_store.BRAIN_LABEL = _usage_brain_label
+
+
 def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, root, tag):
     """The engine stream of one turn of an account that is not the owner, each engine held to the hub's tools:
     - the API engines and ChatGPT (Responses API): the customer bot's tool loop (`_bot_stream_co_tool`), hub tools
@@ -24990,6 +25007,7 @@ async def _chat_socket(ws):
                          {"role": "user", "content": _k_prompt}],
                         provider="grok-cli", model=actual_model or "")
                     _k_loi = False
+                    _k_usage = None
                     async for ev in kcli.query(_k_prompt):
                         et = ev.get("type")
                         if et == "tool_call":
@@ -25009,10 +25027,18 @@ async def _chat_socket(ws):
                             # Token VÀO của lượt là dấu hiệu DUY NHẤT để biết mạch đã phình tới
                             # đâu (CLI tự quản mạch, Javis không nhìn vào được).
                             await asyncio.to_thread(store.set_last_input_tokens, conv_sid, int(ev.get("input_tokens") or 0))
+                            _k_usage = ev   # recorded once after the turn, see below
                         elif et == "error":
                             _k_loi = True
                             await ws.send_text(_limit_frame(
                                 ev.get("content") or "", "grok-cli", actual_model or ""))
+                    if _k_usage:
+                        # E4a (2026-12-15): this lane never wrote the usage ledger. Grok reports the turn's numbers
+                        # twice (a `usage` line, then the same numbers on `end`), so only the last one is recorded.
+                        # Known gap: when a silent `streaming-json` run is retried as `json` (grok_cli.py), the first
+                        # run's tokens are dropped. Rare, and far smaller than counting every turn twice.
+                        usage_store.record("grok-cli", actual_model or "?", int(_k_usage.get("input_tokens") or 0),
+                                           int(_k_usage.get("output_tokens") or 0))
                     if _k_mach and _k_loi and not final_text:
                         # `--resume <id>` mà CLI trả lỗi và không một chữ: mạch đó đã mất trên
                         # máy (sau cập nhật/dọn dẹp/đổi cwd). Bản trước ghi lại đúng id chết ấy
@@ -25156,6 +25182,9 @@ async def _chat_socket(ws):
                                 store.set_last_input_tokens, conv_sid,
                                 int(ev.get("context_tokens") or 0)
                                 or int(ev.get("input_tokens") or 0) + int(ev.get("cached") or 0))
+                            # E4a: Antigravity has no raw log Javis reads; this line is its only usage record.
+                            usage_store.record("antigravity-cli", actual_model or "?",
+                                               int(ev.get("input_tokens") or 0), int(ev.get("output_tokens") or 0))
                         elif et == "error":
                             await ws.send_text(_limit_frame(
                                 ev.get("content") or "", "antigravity-cli", actual_model or ""))
@@ -31284,6 +31313,8 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
     _CONTEXT_RUNTIME.set_route(runtime_trace, engine_label,
                                api_model or mcfg.get("claude_model") or "mặc định")
     _trace_token = context_runtime.bind_trace(runtime_trace)
+    if brain and "brain" not in _luot:
+        _luot["brain"] = str(brain)   # E4a: usage lines of a channel or chatbot turn name its brain
     _luot_token = turn_context.bind(_luot)
     try:
         _hop_acted = [False]
@@ -37481,6 +37512,8 @@ def _team_engine_for(team, agent_key, role):
         # on the turn's `job`), so the step can run again after a restart without sending or posting twice.
         if req.get("once_key"):
             ambient["job"] = str(req["once_key"])
+        if root and "brain" not in ambient:
+            ambient["brain"] = str(root)   # E4a: usage lines of a team step name the team's brain
         ambient["execution"] = turn_context.execution_metadata({
             "team_id": req.get("team_id"), "task_id": req.get("task_id"), "step_id": req.get("step_id"),
             "turn_id": req.get("turn_id"), "attempt": req.get("attempt"), "job_revision": req.get("job_revision"),
@@ -39130,9 +39163,10 @@ def _pulse_engine_for(key, ctx, purpose):
         # Kanban. Việc nền nó tạo (javis_task, javis_schedule) báo về chat riêng của trợ lý; `job` cho sổ "làm đúng một lần"
         # (once_ledger) để lần thử lại của cùng lượt không gửi, đăng hay đặt hàng lần hai.
         sid, _slug = await asyncio.to_thread(_pulse_dm_session, key)
-        tok = turn_context.bind(turn_context.make(
-            "pulse", chat_id=f"{WEB_CHAT_PREFIX}{sid}" if sid else "", session_id=sid or "",
-            job=f"pulse:{req.get('turn_id') or ''}"))
+        _turn = turn_context.make("pulse", chat_id=f"{WEB_CHAT_PREFIX}{sid}" if sid else "", session_id=sid or "",
+                                  job=f"pulse:{req.get('turn_id') or ''}")
+        _turn["brain"] = str(_pulse_brain_of(key) or "")   # E4a: usage lines of a pulse turn name its brain
+        tok = turn_context.bind(_turn)
         try:
             return await execute(body)
         finally:

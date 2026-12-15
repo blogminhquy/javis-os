@@ -137,12 +137,77 @@ def _cost_for(provider: str, model: str, tin: int, tout: int, cost: float):
         return None
 
 
+# Who a model call was spent for (E4a, 2026-12-15), read from the turn running now: the account (identity.turn_user:
+# "owner", an account id, "" for the server's own work), the brain by its name in the brain list, the conversation
+# (chat session id, else the channel's chat id) and the channel. Kept on each usage-events.jsonl line under "who",
+# so a later report or bill can split usage by person and brain. Keys with nothing to say are left out.
+# main.py sets BRAIN_LABEL to turn a turn's brain (a path or the "brain" shorthand) into that name; usage_store cannot
+# import main. Without it the folder's own name is used.
+BRAIN_LABEL = None
+_BRAIN_LABELS: "OrderedDict[str, tuple]" = OrderedDict()   # raw brain -> (label, time); resolving walks the disk
+_BRAIN_LABEL_TTL = 60.0
+_WHO_MAX = 200
+
+
+def _brain_label(raw) -> str:
+    raw = str(raw or "").strip()
+    if not raw:
+        return ""
+    hit = _BRAIN_LABELS.get(raw)
+    now = time.monotonic()
+    if hit and now - hit[1] < _BRAIN_LABEL_TTL:
+        return hit[0]
+    label = ""
+    try:
+        if callable(BRAIN_LABEL):
+            label = str(BRAIN_LABEL(raw) or "")
+    except Exception:  # noqa: BLE001 - a label is never worth a lost usage line
+        label = ""
+    label = (label or os.path.basename(raw.rstrip("/\\")) or raw)[:_WHO_MAX]
+    _BRAIN_LABELS[raw] = (label, now)
+    _BRAIN_LABELS.move_to_end(raw)
+    while len(_BRAIN_LABELS) > 64:
+        _BRAIN_LABELS.popitem(last=False)
+    return label
+
+
+def who() -> dict:
+    """{"user", "brain", "conversation", "channel"} of the turn running now, only the keys it has. {} outside a turn.
+    Never raises."""
+    try:
+        import identity
+        import turn_context
+        turn = turn_context.current()
+        if not isinstance(turn, dict):
+            return {}
+        out = {}
+        user = identity.turn_user(turn)
+        if user:
+            out["user"] = user
+        brain = str(turn.get("brain_name") or "").strip()[:_WHO_MAX] or _brain_label(turn.get("brain"))
+        if brain:
+            out["brain"] = brain
+        conversation = str(turn.get("session_id") or turn.get("chat_id") or "").strip()[:_WHO_MAX]
+        if conversation:
+            out["conversation"] = conversation
+        channel = str(turn.get("kenh") or "").strip()[:40]
+        if channel:
+            out["channel"] = channel
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _append_event(provider: str, model: str, tin: int, tout: int, cost, **metadata) -> None:
     """Ghi them 1 dong vao usage-events.jsonl (append-only) cho indexer dashboard token doc.
     Best-effort: loi thi bo qua, KHONG duoc lam hong luong chat. Nhanh API (openrouter/openai/
     anthropic) khong co log tho nen day la nguon DUY NHAT cho chung; claude/codex indexer lay
     tu log tho nen dong claude/codex o day chi bi indexer bo qua (tranh dem trung)."""
     try:
+        if "who" not in metadata:
+            stamp = who()
+            if stamp:
+                metadata["who"] = stamp
         now = datetime.now(timezone.utc)
         line = json.dumps({"ts": int(now.timestamp()), "day": _today(),
                            "provider": provider or "?", "model": model or "?",

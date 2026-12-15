@@ -986,8 +986,9 @@ class RemindersFeature:
                 # Same once-only protection as a Kanban job (once_ledger.py): an outside action
                 # (send, post, order) that went through in an earlier attempt of THIS firing is
                 # not repeated by a retry, and one whose outcome is unknown is not repeated either.
-                tok = turn_context.bind(turn_context.make(
-                    "reminder", chat_id=str(rem.get("chat_id") or ""), job=job))
+                _turn = turn_context.make("reminder", chat_id=str(rem.get("chat_id") or ""), job=job)
+                _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
+                tok = turn_context.bind(_turn)
                 try:
                     rid_tok = _RUN_RID.set(str(rem.get("id") or ""))
                     try:
@@ -1403,7 +1404,9 @@ class RemindersFeature:
         if turn_context.current() is None:
             # A webhook event (and any other caller with no turn of its own) runs as a background job, never as the
             # owner's chat: owner-only tools such as the Mine tab tell the two apart by the turn (29/11/2026).
-            tok = turn_context.bind(turn_context.make("background"))
+            _turn = turn_context.make("background")
+            _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
+            tok = turn_context.bind(_turn)
             try:
                 return await self._run_task(brain, text, muc_quyen, previous, late_s, intro, agent)
             finally:
