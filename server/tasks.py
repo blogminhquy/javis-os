@@ -2142,8 +2142,8 @@ Return ONLY one line of JSON, no markdown:
 
         Issue 1950: the old message named only the job, so the owner had to open the database to learn what failed.
         2026-12-15: three short parts, the result with the number of points, the points in plain words (at most
-        three), how to answer, plus two tap buttons (Telegram and the web chat) that send the decision with the job's
-        id."""
+        three), how to answer, plus two tap buttons (Telegram) that send the decision with the job's id. The web chat
+        card acts on the job itself, see `acceptance_view`."""
         tid, title = str(task.get("id") or ""), str(task.get("title") or "")
         why = str(task.get("block_reason") or "").strip()
         meta = task.get("metadata") or {}
@@ -2171,7 +2171,8 @@ Return ONLY one line of JSON, no markdown:
                 quiet=False,
                 ngan=channel_context.strip_control_blocks("\n\n".join(x for x in full if x)),
                 viec={"kind": "task", "status": "kiem", "title": title, "id": tid},
-                # The job card in the web chat already names the job; the buttons go to Telegram and the web chat.
+                # The job card in the web chat already names the job and draws its own points and buttons from the
+                # job's live state (dashboard/chat-viec.js); the reply buttons are for Telegram.
                 web=channel_context.strip_control_blocks("\n\n".join(x for x in (reason, how) if x)),
                 **_report_buttons(self.deps.report, card),
                 **_report_extra(self.deps.report, task.get("brain_root"),
@@ -2180,6 +2181,36 @@ Return ONLY one line of JSON, no markdown:
             )
         except Exception as e:
             print(f"[kanban] báo nghiệm thu trượt của việc {tid} lỗi: {type(e).__name__}: {e}", file=sys.stderr)
+
+    def acceptance_view(self, task_id: str) -> dict:
+        """A failed-check job as the card in the web chat shows it (2026-12-15), read again each time the card is
+        drawn so it matches the Jobs tab and the Tasks page: `state` "waiting" (the owner still picks), "accepted",
+        "redo" (sent back, queued or running again), "done", "other" (stopped for another reason) or "closed"; plus the points, what the job did and
+        whether it already fixed itself once. Read only, by job id like the question card's answer box."""
+        import agent_jobs
+        task = self.store.get_task(task_id)
+        if not task or task.get("lane") == "team":
+            return {"ok": False, "error": localefmt.chu("Không tìm thấy việc", "Job not found")}
+        meta = task.get("metadata") or {}
+        status = str(task.get("status") or "")
+        if status == "blocked" and str(task.get("block_kind") or "") == task_store.ACCEPTANCE_FAILED:
+            state = "waiting"
+        elif meta.get("acceptance_check") == "accepted" and status in ("done", "review"):
+            state = "accepted"
+        elif status in ("done", "review"):
+            state = "done"
+        elif status in ("triage", "todo", "ready", "running"):
+            state = "redo"
+        elif status == "blocked":
+            state = "other"     # stopped again for another reason: the Tasks page says which
+        else:
+            state = "closed"
+        out = {"ok": True, "id": str(task.get("id") or ""), "title": str(task.get("title") or ""), "state": state}
+        if state == "waiting":
+            out.update(points=agent_jobs.check_points(meta, task.get("block_reason")),
+                       did=agent_jobs.plain_did(task.get("result")),
+                       retried=int(meta.get("acceptance_fixes") or 0) > 0)
+        return out
 
     async def resolve_acceptance(self, task_id: str, decision: str, brain: str = "", note: str = "") -> dict:
         """The owner's button on a job the acceptance check failed: "fix" (run again with the checker's reason) or
@@ -2608,6 +2639,11 @@ Return ONLY one line of JSON, no markdown:
                                     note: str = Form("")):
             # `note` (fix only): one line on what to change, from the Needs you card of an assistant's Jobs tab.
             return await self.resolve_acceptance(id, decision, brain=brain, note=note[:2000])
+
+        @router.get("/kanban/task/acceptance")
+        async def kanban_acceptance_view(id: str = Query(...)):
+            # The failed-check card in the web chat: no brain there, the job id is enough (like /kanban/task/answer).
+            return await asyncio.to_thread(self.acceptance_view, id)
 
         @router.post("/kanban/task/verify")
         async def kanban_verify(id: str = Form(...), brain: str = Form("brain")):

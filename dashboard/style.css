@@ -1669,6 +1669,10 @@ li.task-done > .dv-ttext { text-decoration: line-through; text-decoration-color:
 .msg-ghichu.msg-open-notice { font-size: 16px; opacity: 1; padding: 6px 12px; display: flex; flex-wrap: wrap;
   align-items: center; justify-content: center; gap: 8px; color: var(--text2, var(--text3)); }
 .msg-open-notice .older-btn { font-size: 15px; padding: 5px 16px; color: var(--accent); border-color: var(--accent); }
+/* 2026-12-15: a failed-check job waits in another chat (app.js nhacKiem): same shape as the line above. */
+.msg-ghichu.msg-kiem-nudge { font-size: 16px; opacity: 1; padding: 6px 12px; display: flex; flex-wrap: wrap;
+  align-items: center; justify-content: center; gap: 8px; color: var(--text2, var(--text3)); }
+.msg-kiem-nudge .older-btn { font-size: 15px; padding: 5px 16px; color: var(--warn-ink); border-color: var(--warn-ink); }
 /* A stored message the renderer could not draw, shown as plain text instead of cutting the chat short. */
 .msg-plain .bubble { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Trả lời của lệnh "/" hệ thống (/status, /usage, /tasks...). Nền nhạt, chữ nhỏ hơn và viền
@@ -5030,6 +5034,44 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
 .viec-tl-gui svg, .viec-tl-xong svg { width: 16px; height: 16px; }
 .viec-tl-bao { flex-basis: 100%; color: var(--red); font-size: 14px; }
 .viec-tl-xong { display: inline-flex; align-items: center; gap: 6px; color: var(--green); font-size: 15px; }
+/* 2026-12-15: the failed-check card acts in the chat (chat-viec.js ganKiem): what the job did, the points with tick
+   boxes, "Use the result" / "Run it again". 16px text, 22px boxes and 44px buttons for a phone. Once the job's live
+   state is drawn, the stored text of the message (points, how to answer, old reply buttons) is hidden. */
+.msg-viec.viec-kiem .bubble { border-left-color: var(--warn-line); }
+.viec-kiem .viec-head .viec-ico { color: var(--warn-ink); }
+.msg-viec.viec-kiem-live .bubble > :not(.viec-head):not(.viec-kiem-box) { display: none; }
+.viec-kiem-box { display: grid; gap: 12px; font-family: var(--font); font-size: 16px; line-height: 1.5; }
+.viec-kiem-box:empty { display: none; }
+.viec-kiem-sec { display: grid; gap: 6px; }
+.viec-kiem-l { font-size: 14px; color: var(--text2); }
+.viec-kiem-did { color: var(--text); overflow-wrap: anywhere; }
+.viec-kiem-clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.msg-javis .bubble .viec-kiem-pts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.msg-javis .bubble .viec-kiem-pts li { margin: 0; }
+.viec-kiem-pt { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.viec-kiem-ck { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--accent-solid); cursor: pointer; }
+.viec-kiem-minor { display: inline-block; font-size: 13px; font-weight: 600; color: var(--text2); background: var(--surface-2);
+  border-radius: 999px; padding: 0 8px; vertical-align: 1px; }
+.viec-kiem-detail { margin: 2px 0 0 32px; font-size: 15px; color: var(--text2); overflow-wrap: anywhere; }
+.viec-kiem-link { justify-self: start; background: none; border: 0; padding: 4px 0; min-height: 36px; font: inherit;
+  font-size: 15px; font-weight: 600; color: var(--link-ink); cursor: pointer; }
+.viec-kiem-o { width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical; padding: 9px 11px; border-radius: 10px;
+  border: 1px solid var(--hairline); background: var(--surface-1); color: var(--text); font: inherit; font-size: 16px; }
+.viec-kiem-act { display: flex; flex-wrap: wrap; gap: 8px; }
+.viec-kiem-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 10px 14px;
+  white-space: nowrap;
+  border-radius: 10px; border: 1px solid var(--hairline); background: var(--surface-1); color: var(--text); font: inherit;
+  font-size: 16px; cursor: pointer; }
+.viec-kiem-btn.pri { border-color: var(--accent-solid); background: var(--accent-solid); color: #fff; font-weight: 600; }
+.viec-kiem-btn[disabled] { opacity: .5; cursor: default; }
+.viec-kiem-btn svg, .viec-kiem-xong svg { width: 18px; height: 18px; }
+.viec-kiem-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.viec-kiem-sub:empty { display: none; }
+.viec-kiem-chip { font-size: 14px; color: var(--text2); }
+.viec-kiem-bao { color: var(--red); font-size: 15px; }
+.viec-kiem-xong { display: inline-flex; align-items: center; gap: 8px; color: var(--green); }
+.viec-kiem-xong.viec-kiem-khac { color: var(--text2); }
+@media (max-width: 560px) { .viec-kiem-act .viec-kiem-btn { flex: 1 1 140px; } }
 .viec-head {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
   margin: -4px 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--hairline);

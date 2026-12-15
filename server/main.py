@@ -17665,7 +17665,7 @@ async def push_to_chat(session_id, text, viec=None, card="", nho="", buttons=Non
     card, report = _resonance_card(card)
     if card:
         clean = clean + "\n" + card
-    clean = _with_buttons(clean, buttons)
+    clean = _with_buttons(clean, buttons, viec)
     mid = None
     try:
         if not report:
@@ -17687,10 +17687,16 @@ async def push_to_chat(session_id, text, viec=None, card="", nho="", buttons=Non
     return True
 
 
-def _with_buttons(clean: str, buttons) -> str:
+def _with_buttons(clean: str, buttons, viec=None) -> str:
     """`buttons` of push_to_chat (2026-12-15): the report's tap buttons (`channel_context.reply_buttons`), drawn by the
     dashboard from a buttons card put back AFTER the strip, in place of the numbered list the strip wrote. A tap sends
-    its reply as the owner's next message, as on Telegram."""
+    its reply as the owner's next message, as on Telegram.
+
+    Not on a failed-check job card (`viec` status "kiem" with an id): that card draws its own points and buttons from
+    the job's live state (dashboard/chat-viec.js), which act at once without a model turn; reply buttons beside them
+    would be a second, slower way to the same choice."""
+    if isinstance(viec, dict) and viec.get("status") == "kiem" and viec.get("id"):
+        return clean
     btns = _clean_buttons(buttons)
     if not btns:
         return clean
