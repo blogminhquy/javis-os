@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.734.0] - 2026-12-15
+### Thêm mới
+- **Máy chỉ giữ bản sao code của chat đang làm.** Một chat bắt đầu lượt mới là các chat Dev khác đã nghỉ quá 30 phút trả lại thư mục làm việc. PR merge xong hay lưu trữ chat thì thư mục của chat đó được gỡ ngay. VPS nhỏ không còn bị đầy ổ vì worktree cũ.
+- **Không mất việc nào.** Chỉ gỡ khi không còn sửa dở và mọi commit đã lên GitHub; chat đang chạy, đang chờ CI hay còn PR mở thì giữ nguyên. Nhắn lại chat đó là Javis dựng lại thư mục trên đúng nhánh nó đang dùng.
+- Đổi 30 phút bằng `JAVIS_WORKTREE_KEEP_MINUTES` (0 là chỉ giữ chat đang chạy), tắt hẳn bằng `JAVIS_WORKTREE_CLEANUP=0`.
+
 ## [0.733.0] - 2026-12-15
 ### Cải thiện
 - **Sức khoẻ hệ thống giờ là một tab của trang Tài nguyên máy**, cạnh Cảnh báo, thay cho nút nằm ở trang Cập nhật. Lỗi việc nền và lỗi giao diện hiện thành hai thẻ gọn, đọc dễ hơn trên điện thoại.
