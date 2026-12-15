@@ -747,8 +747,32 @@ def _set_session_base(sid: str, full_name: str, base: str) -> None:
 def _forget_bases(sid: str) -> None:
     with _lock:
         d = _load()
-        if (d.get("bases") or {}).pop(str(sid), None) is not None:
+        gone = (d.get("bases") or {}).pop(str(sid), None) is not None
+        gone = (d.get("parked") or {}).pop(str(sid), None) is not None or gone
+        if gone:
             _save(d)
+
+
+# The branch a chat's worktree was on when the worktree cleanup removed it (worktree_janitor, 2026-12-15). After a
+# merge the worktree moves to `javis/<chat>-r<n>` (github_work._restart_branch), so rebuilding it on `javis/<chat>`
+# would put the chat back on the branch that was just merged.
+def parked_branch(sid: str, full_name: str) -> str:
+    per = (_load().get("parked") or {}).get(str(sid or ""), {}) or {}
+    return str(per.get(str(full_name or "").lower()) or "")
+
+
+def set_parked_branch(sid: str, full_name: str, branch: str) -> None:
+    with _lock:
+        d = _load()
+        parked = d.setdefault("parked", {})
+        per = parked.setdefault(str(sid), {})
+        if branch:
+            per[str(full_name).lower()] = branch
+        else:
+            per.pop(str(full_name).lower(), None)
+        if not per:
+            parked.pop(str(sid), None)
+        _save(d)
 
 
 def norm_branch(name: str) -> str:
@@ -883,9 +907,13 @@ def ensure_worktree(sid: str, rec: Dict[str, Any]) -> Dict[str, str]:
     dest = _worktree_dir(rec, sid)
     branch = session_branch(sid)
     clone = rec["path"]
+    parked = parked_branch(sid, rec.get("full_name") or "")
     with _repo_lock(clone):
         coding_store.WORKTREE_DIR.mkdir(parents=True, exist_ok=True)
         git(["worktree", "prune"], clone, check=False)
+        if parked and parked != branch and git(["rev-parse", "--verify", "--quiet", f"refs/heads/{parked}"], clone,
+                                               check=False).returncode == 0:
+            branch = parked           # the branch the chat was on when its worktree was cleaned up
         have = git(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], clone, check=False).returncode == 0
         if dest.exists() and not (dest / ".git").exists():
             shutil.rmtree(dest, ignore_errors=True)
@@ -900,6 +928,8 @@ def ensure_worktree(sid: str, rec: Dict[str, Any]) -> Dict[str, str]:
             # The branch tracks nothing yet; the first push sets its upstream.
             git(["config", f"branch.{branch}.javisBase", base_name], clone, check=False)
     coding_store.dat_worktree_thu_muc(sid, rec["folder_id"], str(dest))
+    if parked:
+        set_parked_branch(sid, rec.get("full_name") or "", "")
     return {"worktree": str(dest), "branch": branch}
 
 
@@ -1114,6 +1144,7 @@ def detach(sid: str, full_name: str, brain: str = "", force: bool = False) -> Di
     if wt:
         _remove_worktree(folder["duong_dan"], wt)
     coding_store.dat_worktree_thu_muc(sid, folder["id"], "")
+    set_parked_branch(sid, full_name, "")
     ids = [r["id"] for r in coding_store.thu_muc_cua_phien(sid) if r["id"] != folder["id"]]
     coding_store.dat_rang_buoc(sid, thu_muc_ids=ids)
     return {"ok": True, "detached": True}

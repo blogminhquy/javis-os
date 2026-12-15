@@ -1,34 +1,35 @@
-"""Automatic cleanup of chat worktrees (2026-12-15).
+"""Keep only the worktrees chats are working in (2026-12-15).
 
 Why
 ---
 Every chat that works on a GitHub repo gets a worktree of its own under `STATE_DIR/worktrees` (github_repos,
 0.362.0): a full checkout of the repo, plus whatever the checks built in it (virtualenvs, node_modules, caches). Until
 now a worktree only went away when its repo was detached from the chat, the chat was deleted, or the repo was removed
-from the brain. Chats that are simply left alone keep theirs forever, so a small VPS fills up after a few weeks of
-dev sessions (tens of GB is common) and then everything on the machine fails at once.
+from the brain. Chats that are simply left alone kept theirs forever, so a small VPS filled up after a few weeks of
+dev chats (tens of GB) and then everything on the machine failed at once.
 
-What it does
-------------
-Every few hours (every half hour while the disk is low) it looks at each chat worktree and removes the ones that are
-safe to remove, then reports what it freed:
+The rule
+--------
+A worktree exists while its chat is working in it. It goes, driven by what happens rather than by a timer:
 
-- **Idle:** the chat had no turn for `JAVIS_WORKTREE_IDLE_DAYS` days (default 3). When free space on the disk is
-  below `JAVIS_WORKTREE_LOW_DISK_GB` (default 5), two hours of quiet are enough.
-- **Not busy:** no turn running in the chat, and no GitHub job of the chat still in flight (a push owed, CI pending,
-  an open PR, a conflict waiting for a fix). Those jobs work in the worktree outside any turn.
-- **Nothing to lose:** no uncommitted or untracked file (ignored files such as build output do not count), and no
-  commit GitHub does not have. Anything else is kept and listed in the report, never deleted.
+- **Another chat starts a turn** (`release_others`): every other chat quiet for more than `JAVIS_WORKTREE_KEEP_MINUTES`
+  (default 30, so switching between two chats does not rebuild them each time) gives its worktree back.
+- **The chat's PR is merged and settled, or the chat is archived** (`release_chat`): its worktree goes at once.
+- **Once a day** (`sweep`) the same rule runs over every chat, for the last chat used when no other chat starts after
+  it, and over folders no chat points to any more (left by a crash, an old version, or a chat deleted while its work
+  was unsaved). A folder with no `.git` is leftover junk.
 
-The chat's branch `javis/<chat>` stays in the clone. The next turn in that chat rebuilds the worktree on the same
-branch before the engine starts (`github_repos.revive_worktrees`), so a cleaned chat carries on where it stopped.
+Whatever the trigger, a worktree is kept when removing it could lose or break something, and the report says why:
+a turn runs in the chat (or in the team whose chat it is); a GitHub job of the chat is in flight (a push owed, CI
+pending, an open PR, a conflict, the post-merge check), since those jobs work in the worktree outside any turn; an
+uncommitted or untracked file (ignored build output does not count); a commit GitHub does not have.
 
-Folders under `worktrees/` that no chat points to any more (left over by a crash, an old version or a chat deleted
-while its work was unsaved) are cleaned with the same rule: kept when they hold work, removed otherwise. A folder with
-no `.git` at all is leftover junk and goes.
+The chat's branch stays in the clone, and the branch the worktree was on is remembered
+(`github_repos.set_parked_branch`). The chat's next turn rebuilds the worktree on that branch before the engine starts
+(`github_repos.revive_worktrees`), so it carries on where it stopped.
 
-`JAVIS_WORKTREE_IDLE_DAYS=0` turns the automatic run off. Stdlib-only, no FastAPI, no main import: main hands in two
-callables (when a chat was last active, whether a turn runs in it now), so tests drive it with plain functions.
+`JAVIS_WORKTREE_CLEANUP=0` turns all of it off. Stdlib-only, no FastAPI, no main import: main hands in two callables
+through `configure` (when a chat was last active, whether a turn runs in it), so tests drive it with plain functions.
 """
 from __future__ import annotations
 
@@ -36,9 +37,10 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import coding_store
 import github_repos
@@ -46,14 +48,11 @@ from config import STATE_DIR
 
 REPORT_PATH = STATE_DIR / "worktree_janitor.json"
 
-DEFAULT_IDLE_DAYS = 3.0
-DEFAULT_LOW_DISK_GB = 5.0
-LOW_DISK_IDLE_SECONDS = 2 * 3600
-# A folder younger than this is never touched, whatever the disk says: `git worktree add` writes the folder before the
-# chat's binding points at it, and a run landing in between would read a worktree being born as an orphan.
-MIN_AGE_SECONDS = 3600
-INTERVAL_SECONDS = 6 * 3600
-LOW_DISK_INTERVAL_SECONDS = 30 * 60
+DEFAULT_KEEP_MINUTES = 30.0
+# A folder no chat points to and younger than this is never touched: `git worktree add` writes the folder before the
+# chat's binding points at it, and a sweep landing in between would read a worktree being born as an orphan.
+ORPHAN_MIN_AGE_SECONDS = 3600
+INTERVAL_SECONDS = 24 * 3600
 
 # integ values of a github_work row that mean the chat's job is settled: nothing outside a turn needs the worktree.
 _SETTLED_INTEG = ("no_pr", "merged")
@@ -61,25 +60,28 @@ _SETTLED_INTEG = ("no_pr", "merged")
 LastActive = Callable[[str], Optional[float]]
 Busy = Callable[[str], bool]
 
-
-def _env_float(name: str, default: float) -> float:
-    try:
-        v = float(str(os.environ.get(name, "")).strip() or default)
-    except ValueError:
-        return default
-    return v if v >= 0 else default
+# Until main configures them: nobody active, and everyone busy, so nothing a chat points to is ever removed.
+_deps: Dict[str, Any] = {"last_active": lambda sid: None, "busy": lambda sid: True}
+# One run at a time: two runs would race on the same clone and count the same folder twice.
+_run_lock = threading.Lock()
 
 
-def idle_days() -> float:
-    return _env_float("JAVIS_WORKTREE_IDLE_DAYS", DEFAULT_IDLE_DAYS)
+def configure(last_active: LastActive, busy: Busy) -> None:
+    _deps["last_active"] = last_active
+    _deps["busy"] = busy
 
 
 def enabled() -> bool:
-    return idle_days() > 0
+    return str(os.environ.get("JAVIS_WORKTREE_CLEANUP", "")).strip().lower() not in ("0", "false", "off", "no")
 
 
-def low_disk_bytes() -> int:
-    return int(_env_float("JAVIS_WORKTREE_LOW_DISK_GB", DEFAULT_LOW_DISK_GB) * 1e9)
+def keep_seconds() -> float:
+    """Seconds a chat keeps its worktree after its last turn while another chat works."""
+    try:
+        v = float(str(os.environ.get("JAVIS_WORKTREE_KEEP_MINUTES", "")).strip() or DEFAULT_KEEP_MINUTES)
+    except ValueError:
+        v = DEFAULT_KEEP_MINUTES
+    return max(0.0, v) * 60
 
 
 def free_bytes(path: Optional[Path] = None) -> int:
@@ -91,23 +93,6 @@ def free_bytes(path: Optional[Path] = None) -> int:
         return int(shutil.disk_usage(str(p)).free)
     except OSError:
         return -1
-
-
-def disk_low(free: Optional[int] = None) -> bool:
-    free = free_bytes() if free is None else free
-    return 0 <= free < low_disk_bytes()
-
-
-def idle_limit(free: Optional[int] = None) -> float:
-    """Seconds of quiet after which a chat's worktree may go. Shorter while the disk is low."""
-    limit = idle_days() * 86400
-    if disk_low(free):
-        limit = min(limit, LOW_DISK_IDLE_SECONDS) if limit > 0 else LOW_DISK_IDLE_SECONDS
-    return limit
-
-
-def next_interval() -> int:
-    return LOW_DISK_INTERVAL_SECONDS if disk_low() else INTERVAL_SECONDS
 
 
 def dir_size(path: Any) -> int:
@@ -134,6 +119,13 @@ def _real(path: Any) -> str:
         return str(Path(path).resolve())
     except OSError:
         return str(path)
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        return Path(root).resolve() in Path(path).resolve().parents
+    except OSError:
+        return False
 
 
 def _job_in_flight(sid: str, full_name: str) -> str:
@@ -166,13 +158,6 @@ def _clone_of(wt: Path) -> Optional[Path]:
     if not gitdir.is_dir() or gitdir.parent.name != "worktrees" or gitdir.parent.parent.name != ".git":
         return None
     return gitdir.parent.parent.parent
-
-
-def _inside(path: Path, root: Path) -> bool:
-    try:
-        return Path(root).resolve() in Path(path).resolve().parents
-    except OSError:
-        return False
 
 
 def _lock_key(folder: Dict[str, Any], clone: Path) -> str:
@@ -208,100 +193,80 @@ def _remove(clone: Path, wt: Path) -> int:
     return size if not wt.exists() else 0
 
 
-def sweep(last_active: LastActive, busy: Busy, *, now: Optional[float] = None, idle_seconds: Optional[float] = None,
-          dry_run: bool = False) -> Dict[str, Any]:
-    """One cleanup run. Returns (and saves) the report: what was removed, what was kept and why, bytes freed.
+def _kept(item: Dict[str, Any], reason: str, measure: bool = False) -> Dict[str, Any]:
+    row = {"path": item["path"], "sid": item.get("sid", ""), "repo": item.get("repo", ""), "reason": reason}
+    if measure:
+        row["bytes"] = dir_size(item["path"])
+    return row
 
-    `idle_seconds` overrides the idle rule (a person pressing "clean now" may ask for 0); the safety rules (busy, job
-    in flight, unsaved or unpushed work) always hold. `dry_run` reports what would go without touching anything.
-    """
-    now = time.time() if now is None else now
-    free_before = free_bytes()
-    limit = idle_limit(free_before) if idle_seconds is None else max(0.0, float(idle_seconds))
-    removed: List[Dict[str, Any]] = []
-    kept: List[Dict[str, Any]] = []
 
-    def keep(item: Dict[str, Any], reason: str, measure: bool = False) -> None:
-        row = {"path": item["path"], "sid": item.get("sid", ""), "repo": item.get("repo", ""), "reason": reason}
-        if measure:
-            row["bytes"] = dir_size(item["path"])
-        kept.append(row)
+def _release_bound(item: Dict[str, Any], now: float, keep: float, dry_run: bool) -> Tuple[Optional[dict], Optional[dict]]:
+    """Try to remove one chat's GitHub worktree. Returns (removed row, None) or (None, kept row); (None, None) when
+    there is nothing on disk to remove."""
+    wt = Path(item["path"])
+    if not wt.is_dir():
+        return None, None    # already gone: the chat's next turn rebuilds it
+    sid = item["sid"]
+    folder = coding_store.thu_muc(item["folder_id"]) or {}
+    item["repo"] = str(folder.get("repo") or "")
+    if not _inside(wt, coding_store.WORKTREE_DIR):
+        return None, _kept(item, "outside")    # a binding edited by hand: never delete outside the worktrees folder
+    clone = Path(folder["duong_dan"]) if folder.get("duong_dan") else _clone_of(wt)
+    if clone is None or not clone.is_dir():
+        return None, _kept(item, "no_clone", measure=True)
+    busy = _deps["busy"]
+    if busy(sid):
+        return None, _kept(item, "busy")
+    why = _job_in_flight(sid, item["repo"])
+    if why:
+        return None, _kept(item, why)
+    last = max(float(_deps["last_active"](sid) or 0), _mtime(wt))
+    if now - last < keep:
+        return None, _kept(item, "recent")
+    kind, _n = github_repos._risk_of(str(wt))
+    if kind:
+        return None, _kept(item, kind, measure=True)
+    if dry_run:
+        return {"path": str(wt), "sid": sid, "repo": item["repo"], "bytes": dir_size(wt)}, None
+    with github_repos._repo_lock(_lock_key(folder, clone)):
+        if busy(sid):         # a turn may have started while the checks above ran
+            return None, _kept(item, "busy")
+        branch = coding_store.nhanh_hien_tai(str(wt))
+        if item["repo"] and branch:
+            github_repos.set_parked_branch(sid, item["repo"], branch)
+        size = _remove(clone, wt)
+        coding_store.dat_worktree_thu_muc(sid, item["folder_id"], "")
+    return {"path": str(wt), "sid": sid, "repo": item["repo"], "bytes": size}, None
 
-    bound = _bound()
-    referenced = {_real(b["path"]) for b in bound}
 
-    # ---- 1. Worktrees of GitHub chats ----
-    for item in bound:
-        if item["kind"] != "github":
-            continue          # a Coding-page worktree is one the person opened by hand: theirs to remove
-        wt = Path(item["path"])
-        if not wt.is_dir():
-            continue          # already gone: the chat's next turn rebuilds it
-        sid = item["sid"]
-        folder = coding_store.thu_muc(item["folder_id"]) or {}
-        item["repo"] = str(folder.get("repo") or "")
-        if not _inside(wt, coding_store.WORKTREE_DIR):
-            keep(item, "outside")     # a binding edited by hand: never delete outside the worktrees folder
-            continue
-        clone = Path(folder["duong_dan"]) if folder.get("duong_dan") else _clone_of(wt)
-        if clone is None or not clone.is_dir():
-            keep(item, "no_clone", measure=True)
-            continue
-        lock_key = _lock_key(folder, clone)
-        if busy(sid):
-            keep(item, "busy")
-            continue
-        why = _job_in_flight(sid, item["repo"])
-        if why:
-            keep(item, why)
-            continue
-        last = max(float(last_active(sid) or 0), _mtime(wt))
-        if now - last < limit:
-            keep(item, "recent")
-            continue
-        kind, n = github_repos._risk_of(str(wt))
-        if kind:
-            keep(item, kind, measure=True)
-            continue
-        if dry_run:
-            removed.append({**{k: item[k] for k in ("path", "sid", "repo")}, "bytes": dir_size(wt)})
-            continue
-        with github_repos._repo_lock(lock_key):
-            if busy(sid):         # a turn may have started while the checks above ran
-                keep(item, "busy")
-                continue
-            size = _remove(clone, wt)
-            coding_store.dat_worktree_thu_muc(sid, item["folder_id"], "")
-        removed.append({"path": str(wt), "sid": sid, "repo": item["repo"], "bytes": size})
-
-    # ---- 2. Folders no chat points to ----
+def _orphans(referenced: set, now: float, dry_run: bool) -> Tuple[List[dict], List[dict]]:
+    """Folders under worktrees/ that no chat points to."""
+    removed: List[dict] = []
+    kept: List[dict] = []
     root = coding_store.WORKTREE_DIR
-    children = sorted(root.iterdir()) if root.is_dir() else []
-    for d in children:
+    for d in (sorted(root.iterdir()) if root.is_dir() else []):
         if not d.is_dir() or d.is_symlink() or _real(d) in referenced:
             continue
         item = {"path": str(d), "sid": "", "repo": ""}
-        if now - _mtime(d) < max(limit, MIN_AGE_SECONDS):
-            keep(item, "recent")
+        if now - _mtime(d) < ORPHAN_MIN_AGE_SECONDS:
+            kept.append(_kept(item, "recent"))
             continue
         git_file = d / ".git"
         if not git_file.exists():
             # Not a worktree: what a failed `git worktree add` or a crash left behind (ensure_worktree deletes the
             # same thing before it adds one at that path).
-            if dry_run:
-                removed.append({**item, "bytes": dir_size(d)})
-                continue
             size = dir_size(d)
-            shutil.rmtree(d, ignore_errors=True)
-            removed.append({**item, "bytes": size if not d.exists() else 0})
+            if not dry_run:
+                shutil.rmtree(d, ignore_errors=True)
+            removed.append({**item, "bytes": size if dry_run or not d.exists() else 0})
             continue
         clone = _clone_of(d) if git_file.is_file() else None
         if clone is None:
-            keep(item, "broken", measure=True)      # its repo is gone: these files may be the only copy
+            kept.append(_kept(item, "broken", measure=True))     # its repo is gone: these files may be the only copy
             continue
-        kind, n = github_repos._risk_of(str(d))
+        kind, _n = github_repos._risk_of(str(d))
         if kind:
-            keep(item, kind, measure=True)
+            kept.append(_kept(item, kind, measure=True))
             continue
         if dry_run:
             removed.append({**item, "bytes": dir_size(d)})
@@ -309,19 +274,82 @@ def sweep(last_active: LastActive, busy: Busy, *, now: Optional[float] = None, i
         with github_repos._repo_lock(_lock_key({}, clone)):
             size = _remove(clone, d)
         removed.append({**item, "bytes": size})
+    return removed, kept
 
-    report = {
-        "at": now, "dry_run": dry_run, "idle_seconds": limit,
-        "free_before": free_before, "free_after": free_bytes() if not dry_run else free_before,
-        "freed": sum(int(r.get("bytes") or 0) for r in removed),
-        "removed": removed, "kept": kept,
-    }
-    if not dry_run:
-        save_report(report)
-        if removed:
-            print(f"[worktree cleanup] removed {len(removed)} worktree(s), freed {human(report['freed'])}; "
-                  f"kept {len(kept)}", file=sys.stderr)
-    return report
+
+def _run(trigger: str, items: Iterable[Dict[str, Any]], *, now: Optional[float], keep: float, dry_run: bool,
+         orphans: bool, blocking: bool) -> Dict[str, Any]:
+    if not _run_lock.acquire(blocking=blocking):
+        return {"trigger": trigger, "skipped": "another run is going on", "removed": [], "kept": [], "freed": 0}
+    try:
+        now = time.time() if now is None else now
+        free_before = free_bytes()
+        removed: List[dict] = []
+        kept: List[dict] = []
+        bound = _bound()
+        for item in items if items is not None else bound:
+            if item.get("kind") != "github":
+                continue      # a Coding-page worktree is one the person opened by hand: theirs to remove
+            r, k = _release_bound(dict(item), now, keep, dry_run)
+            if r:
+                removed.append(r)
+            if k:
+                kept.append(k)
+        if orphans:
+            r, k = _orphans({_real(b["path"]) for b in bound}, now, dry_run)
+            removed += r
+            kept += k
+        report = {"trigger": trigger, "at": now, "dry_run": dry_run, "keep_seconds": keep,
+                  "free_before": free_before, "free_after": free_before if dry_run else free_bytes(),
+                  "freed": sum(int(r.get("bytes") or 0) for r in removed), "removed": removed, "kept": kept}
+        if removed and not dry_run:
+            save_report(report)
+            print(f"[worktree cleanup] {trigger}: removed {len(removed)} worktree(s), freed {human(report['freed'])}",
+                  file=sys.stderr)
+        return report
+    finally:
+        _run_lock.release()
+
+
+def sweep(*, now: Optional[float] = None, keep: Optional[float] = None, dry_run: bool = False) -> Dict[str, Any]:
+    """Every chat and every folder no chat points to (the daily run, and "clean now"). Returns the report."""
+    return _run("sweep", None, now=now, keep=keep_seconds() if keep is None else max(0.0, keep), dry_run=dry_run,
+                orphans=True, blocking=True)
+
+
+def release_others(active_sid: str, *, now: Optional[float] = None) -> Dict[str, Any]:
+    """A turn starts in `active_sid`: every other chat quiet for longer than the keep time gives its worktree back.
+    Never waits: when another run is going on, this one is skipped (that run does the same work)."""
+    items = [b for b in _bound() if b["sid"] != str(active_sid or "")]
+    return _run("turn", items, now=now, keep=keep_seconds(), dry_run=False, orphans=False, blocking=False)
+
+
+def release_chat(sid: str, *, trigger: str = "chat") -> Dict[str, Any]:
+    """The chat's work is settled (PR merged and checked, or the chat archived): its worktree goes now, under the same
+    safety rules (a turn or a job in flight, unsaved or unpushed work keeps it)."""
+    items = [b for b in _bound() if b["sid"] == str(sid or "")]
+    return _run(trigger, items, now=None, keep=0.0, dry_run=False, orphans=False, blocking=True)
+
+
+def _in_background(fn: Callable, *args, **kw) -> None:
+    """Run a release off the caller's path (a turn, a route, the GitHub watcher): removing a few GB takes seconds."""
+    if not enabled():
+        return
+
+    def _go():
+        try:
+            fn(*args, **kw)
+        except Exception as e:  # noqa: BLE001 - a cleanup must never surface in a turn
+            print(f"[worktree cleanup] {getattr(fn, '__name__', 'run')}: {type(e).__name__}: {e}", file=sys.stderr)
+    threading.Thread(target=_go, name="worktree-cleanup", daemon=True).start()
+
+
+def release_others_soon(active_sid: str) -> None:
+    _in_background(release_others, active_sid)
+
+
+def release_chat_soon(sid: str, trigger: str = "chat") -> None:
+    _in_background(release_chat, sid, trigger=trigger)
 
 
 def save_report(report: Dict[str, Any]) -> None:
@@ -344,11 +372,9 @@ def last_report() -> Dict[str, Any]:
 def usage() -> Dict[str, Any]:
     """How much the worktrees take now, and the settings in force (for the status route)."""
     root = coding_store.WORKTREE_DIR
-    free = free_bytes()
     return {"dir": str(root), "bytes": dir_size(root) if root.is_dir() else 0,
             "count": sum(1 for d in root.iterdir() if d.is_dir()) if root.is_dir() else 0,
-            "free": free, "disk_low": disk_low(free), "enabled": enabled(), "idle_days": idle_days(),
-            "low_disk_gb": low_disk_bytes() / 1e9, "idle_seconds_now": idle_limit(free)}
+            "free": free_bytes(), "enabled": enabled(), "keep_minutes": keep_seconds() / 60}
 
 
 def human(n: int) -> str:
