@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.745.0] - 2026-12-15
+### Thêm mới
+- Mỗi lần gọi AI ghi vào sổ mức dùng giờ kèm người dùng (chủ máy hay tài khoản nào), Brain, cuộc trò chuyện và kênh. Việc nền (nhắc hẹn, loop, workflow từ webhook), lượt trên kênh ngoài, chatbot, nhóm và pulse ghi Brain nó chạy. Đây là nền để sau này chia mức dùng theo người và theo Brain.
+### Sửa lỗi
+- Chat của chủ máy trên Grok Build và Antigravity trước đây không ghi mức dùng nào, nên trang mức dùng thiếu hẳn hai bộ não này. Giờ mỗi lượt đều được ghi.
+- Grok Build báo số token của một lượt hai lần (một dòng `usage`, rồi lặp lại ở `end`), nên lượt Grok trên kênh ngoài và chat của tài khoản bị đếm gấp đôi. Giờ mỗi lượt chỉ tính một lần.
+
 ## [0.744.0] - 2026-12-15
 ### Thêm mới
 - Mỗi tài khoản (không phải chủ máy) lưu được lựa chọn riêng: thứ tự menu, giọng nói, Brain mặc định, bộ não chính. Đọc và đổi qua `GET /me/prefs`, `POST /me/prefs`. Lựa chọn của chủ máy vẫn ở trang Cài đặt và Models như cũ.
