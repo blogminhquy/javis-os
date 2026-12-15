@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.735.0] - 2026-12-15
+### Improved
+- **Failed-check cards are shorter and easier to read.** The first line says "Done, 3 points not met", the work done comes first, each open point is one short plain line, and ids and times fold under "Show details". The card is amber now; red is kept for real errors.
+- **Tick what to redo instead of typing.** Press "Use the result", or tick a few points and press "Redo 2 points" to fix only those.
+- **Minor slips no longer stop a job.** A few minutes off or rough wording lets the job finish, with the slips noted in the result instead of a red card asking you to choose.
+- **The failed-check message is short and has buttons.** On Telegram and in the chat it carries the result, the open points and two buttons, "Use the result" and "Run it again".
+
 ## [0.734.0] - 2026-12-15
 ### Added
 - **The machine keeps only the code copies of chats being worked in.** When a chat starts a turn, the other Dev chats quiet for more than 30 minutes give their working folder back. A merged PR or an archived chat frees that chat's folder at once. Small VPS machines no longer fill up with old worktrees.
