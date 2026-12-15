@@ -48,9 +48,7 @@ The pairing code is there so you can be sure you are approving the right person 
 
 ### An empty Chat ID field means NOBODY is allowed
 
-Javis **deliberately differs from Telegram** here, so do not be surprised.
-
-In [Telegram](11-telegram.md), leaving the Chat ID field empty means anyone who finds the bot can use it, and the documentation has to warn you not to leave it empty. In Zalo, leaving it empty means **nobody is allowed yet**, and everyone who messages lands in a queue.
+Leaving it empty means **nobody is allowed yet**, and everyone who messages lands in a queue. Your [Telegram](11-telegram.md) bot works the same way since 2026-12-15 (before that, an empty Telegram list let anyone who found the bot use it).
 
 Without that, the very flow above would create a bot anyone could reach your brain through, during the window between enabling the bot and clicking Allow.
 

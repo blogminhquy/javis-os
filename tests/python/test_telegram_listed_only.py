@@ -144,6 +144,7 @@ main.cfgmod.update_settings = update_settings
 main.inbox.add = lambda text, **kw: notices.append((text, kw)) or {}
 try:
     main._TG_PAIRING.clear()
+    main._TG_PAIRING_TOLD.clear()
     first = main._tg_stranger({"chat_id": "555", "user_name": "Lan Pham"})
     entry = main._TG_PAIRING.get("555") or {}
     check("a stranger joins the Telegram queue with their name", entry.get("ten") == "Lan Pham", entry)
@@ -175,6 +176,14 @@ try:
         r = c.post("/telegram/allow", data={"chat_id": "777", "on": "0"}).json()
         check("Skip leaves the list as it was", r.get("chat_ids") == ["555"], r)
         check("and drops the chat from the queue", "777" not in main._TG_PAIRING)
+        told = len(notices)
+        again = main._tg_stranger({"chat_id": "777", "user_name": "Spam"})
+        check("a skipped stranger who writes again still gets a code", "777" in main._TG_PAIRING and again, again)
+        check("but rings no second bell the same day", len(notices) == told, notices[told:])
+        main._TG_PAIRING_TOLD["777"] -= main.TG_PAIRING_NOTICE_GAP + 1
+        main._TG_PAIRING.pop("777", None)
+        main._tg_stranger({"chat_id": "777", "user_name": "Spam"})
+        check("a day later it may ring once more", len(notices) == told + 1, notices[told:])
     finally:
         main._TG_BOT = real_bot
     check("the route is owner only", main.access.route_class("POST", "/telegram/allow") == "owner")
@@ -205,6 +214,7 @@ try:
 finally:
     main.cfgmod.read_settings, main.cfgmod.update_settings, main.inbox.add = real_read, real_update, real_add
     main._TG_PAIRING.clear()
+    main._TG_PAIRING_TOLD.clear()
 
 
 # ---- 4. The owner bot is built listed-only ----

@@ -8,7 +8,7 @@ Why one class instead of a third and fourth copy of the Zalo code in main.py: th
 the prefix on chat ids, the restart/status/allow/test endpoints and the "send a result back"
 path are the same rules for every channel. Only the transport and the settings shape differ.
 
-Access is FAIL-CLOSED, like Zalo and unlike Telegram: an empty allow-list lets nobody in. A
+Access is FAIL-CLOSED, like the owner's Zalo and Telegram bots: an empty allow-list lets nobody in. A
 stranger who writes gets a 4-digit pairing code and lands in a queue the owner approves with
 one click on the Admin channels page. Slack allows by USER id (U...), WhatsApp by phone number,
 Discord by user id, Lark by open_id (ou_...).

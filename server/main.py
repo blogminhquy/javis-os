@@ -33499,6 +33499,10 @@ def _tg_agent_route(chat, text, bot_username="") -> dict:
 # every message ran an OWNER turn (shell, files, MCP). A stranger, or the owner on a machine whose list was left empty,
 # now gets a pairing code and waits here for one click on the Channels page: the flow the Zalo bot already had.
 _TG_PAIRING = {}               # chat_id -> {chat_id, ten, ma, ts, nhac, lan}, same shape as _ZALO_CHO
+# chat_id -> when the owner was last told about it. A stranger who keeps writing (or comes back after Skip, which only
+# empties the queue) gets a new code each time, so without this the bell rang again for every new code.
+_TG_PAIRING_TOLD = {}
+TG_PAIRING_NOTICE_GAP = 24 * 3600
 TG_LISTED_ONLY_NOTICE = "listed_only_notice"   # settings.telegram flag: the one-time notice about the change was posted
 
 
@@ -33515,7 +33519,16 @@ def _tg_pairing_refusal(code: str) -> str:
 
 
 def _tg_pairing_notice(entry) -> None:
-    """Bell notice when a chat joins the Telegram queue: the owner would not otherwise know someone is waiting."""
+    """Bell notice when a chat joins the Telegram queue: the owner would not otherwise know someone is waiting.
+
+    At most one a day for the same chat, whether it was skipped or simply let expire from the queue."""
+    now = time.time()
+    for k in [k for k, t in _TG_PAIRING_TOLD.items() if now - t > TG_PAIRING_NOTICE_GAP]:
+        _TG_PAIRING_TOLD.pop(k, None)
+    cid = str(entry.get("chat_id") or "")
+    if cid in _TG_PAIRING_TOLD or len(_TG_PAIRING_TOLD) >= 500:
+        return      # told already today, or a flood of strangers: the queue on the Channels page still lists them
+    _TG_PAIRING_TOLD[cid] = now
     who = entry.get("ten") or entry.get("chat_id")
     inbox.add(localefmt.chu(
         f"Có người nhắn bot Telegram mà chưa được phép: {who} (mã {entry['ma']}). Vào trang Kênh, thẻ Telegram, "
