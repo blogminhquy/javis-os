@@ -24104,23 +24104,40 @@ def _member_default_brain(user_id) -> str:
     return want if root and not why else "brain"
 
 
-def _member_model_refusal(mcfg, prov) -> str:
-    """Why an account may not pick `prov` as its own main model, "" when it may: a known engine that has a confined
-    path for accounts (member_chat.engine_refusal) and, for an API engine, a key on this install."""
+def _member_model_refusal(user_id, settings, prov, model="") -> str:
+    """Why an account may not run on `prov` (and `model`) as its own main model, "" when it may:
+    - a known engine with a confined path for accounts (member_chat.engine_refusal), and for an API engine a key;
+    - signed in on this install (`_routing_connected_ids`: a plan card whose binary is missing does not count);
+    - granted by the owner (access.model_allowed): a turn on it spends the owner's key or personal plan."""
+    mcfg = (settings or {}).get("model") or {}
     d = _provider_def(prov)
     if not d:
         return localefmt.chu("Không có bộ não này.", "There is no such model.")
-    return member_chat.engine_refusal(prov, d.get("kind", "cli"), _provider_key(mcfg, d))
+    why = member_chat.engine_refusal(prov, d.get("kind", "cli"), _provider_key(mcfg, d))
+    if why:
+        return why
+    if prov not in _routing_connected_ids(settings or {}):
+        return localefmt.chu("Bộ não này chưa được kết nối trên máy. Nhờ chủ máy kiểm tra trang Models.",
+                             "This model is not connected on this install. Ask the owner to check the Models page.")
+    if not access.model_allowed(user_id, prov, model):
+        return localefmt.chu("Tài khoản này chưa được cấp bộ não này. Nhờ chủ máy cấp quyền ở phần quản lý người dùng.",
+                             "This model is not granted to your account. Ask the owner to grant it in user management.")
+    return ""
 
 
-def _member_model_cfg(user_id, mcfg) -> dict:
+def _member_model_cfg(user_id, settings) -> dict:
     """The model settings an account's turn runs on: the install's, with MAIN replaced by the account's own choice
-    while that choice can still run here. Checked on every turn, so a key removed later falls back to the install."""
+    while that choice can still run here and is still granted. Checked on every turn, so a key removed, a card signed
+    out or a grant taken back later falls back to the install's choice; a card resting for now does too."""
+    mcfg = (settings or {}).get("model") or {}
     pick = user_prefs.get(user_id).get("main_model") or {}
     prov = str(pick.get("provider") or "")
-    if not prov or _member_model_refusal(mcfg, prov):
+    if not prov:
         return mcfg
-    model = str(pick.get("model") or "") or model_routing.profile(mcfg, prov).get("model") or ""
+    model = str(pick.get("model") or "")
+    if _member_model_refusal(user_id, settings, prov, model) or not _route_ready(mcfg, prov):
+        return mcfg
+    model = model or model_routing.profile(mcfg, prov).get("model") or ""
     return {**mcfg, "main": {"provider": prov, "model": model}}
 
 
@@ -24279,7 +24296,7 @@ async def _member_message(principal, payload, reply) -> None:
     root, why = _member_brain(uid, want)
     if why:
         return await refuse(sid_in, why)
-    mcfg = await asyncio.to_thread(_member_model_cfg, uid, cfgmod.read_settings().get("model", {}))
+    mcfg = await asyncio.to_thread(_member_model_cfg, uid, cfgmod.read_settings())
     prov, kind, api_key, api_model = _chat_provider(mcfg)
     why = member_chat.engine_refusal(prov, kind, api_key)
     if why:
@@ -24341,7 +24358,9 @@ async def me_prefs_set(request: Request):
         if why:
             return JSONResponse({"ok": False, "error": why}, status_code=400)
     if changes.get("main_model"):
-        why = _member_model_refusal(cfgmod.read_settings().get("model", {}), changes["main_model"]["provider"])
+        pick = changes["main_model"]
+        why = await asyncio.to_thread(_member_model_refusal, uid, cfgmod.read_settings(), pick["provider"],
+                                      pick["model"])
         if why:
             return JSONResponse({"ok": False, "error": why}, status_code=400)
     try:

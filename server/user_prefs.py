@@ -4,7 +4,7 @@ The owner's own choices stay where they always were (settings.json, the Models p
 owner IS the install. An account other than the owner keeps its four choices here, one entry per account id, in
 `STATE_DIR/.user-prefs.json`. Nothing in this file grants anything: a stored brain or model is only a wish, checked
 again on every turn against what the account may open and what the install can run (server/main.py
-`_member_prefs_brain`, `_member_model_cfg`). A grant taken back or a key removed later makes the wish fall back to the
+`_member_default_brain`, `_member_model_cfg`). A grant taken back or a key removed later makes the wish fall back to the
 install's choice, it never opens anything.
 
 Not under `STATE_DIR/accounts/`: that folder holds extra provider logins (plan_accounts.py, openai_oauth.py).
@@ -23,7 +23,7 @@ KEYS = ("menu_order", "voice", "default_brain", "main_model")
 MENU_MAX = 60                                   # rail items, with room to grow
 _MENU_ITEM = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,39}$")
 _BRAIN_MAX = 200
-_MODEL_MAX = 120
+_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}$")   # passed as one argv item to the plan CLIs
 
 _lock = threading.Lock()
 
@@ -36,12 +36,23 @@ def path():
     return cfgmod.STATE_DIR / ".user-prefs.json"
 
 
-def _read_all() -> dict:
+def _read_all(strict=False) -> dict:
+    """Every account's choices. A missing file is {}. A file that cannot be read or parsed is {} for reading, but
+    with `strict` (before a write) it raises PrefsError: rewriting it from {} would wipe every other account's
+    choices, so it is left as it is for the owner to look at."""
     try:
         data = json.loads(path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return {}
-    return data if isinstance(data, dict) else {}
+    except (OSError, ValueError) as e:
+        if strict:
+            raise PrefsError("the saved choices cannot be read, nothing was changed") from e
+        return {}
+    if not isinstance(data, dict):
+        if strict:
+            raise PrefsError("the saved choices cannot be read, nothing was changed")
+        return {}
+    return data
 
 
 def _write_all(data: dict) -> None:
@@ -121,7 +132,8 @@ def clean(patch) -> dict:
             if not isinstance(v, dict) or set(v) - {"provider", "model"}:
                 raise PrefsError("main_model: only provider and model")
             prov, model = str(v.get("provider") or "").strip(), str(v.get("model") or "").strip()
-            if not prov or len(prov) > 40 or len(model) > _MODEL_MAX or not re.match(r"^[a-z0-9-]+$", prov):
+            if (not prov or len(prov) > 40 or not re.match(r"^[a-z0-9-]+$", prov)
+                    or (model and not _MODEL.match(model))):
                 raise PrefsError("main_model: bad provider or model")
             out[k] = {"provider": prov, "model": model}
     return out
@@ -132,7 +144,7 @@ def update(user_id, patch) -> dict:
     uid = _uid(user_id)
     changes = clean(patch)
     with _lock:
-        data = _read_all()
+        data = _read_all(strict=True)
         rec = dict(data.get(uid) or {})
         for k, v in changes.items():
             if v is None:
@@ -154,7 +166,7 @@ def forget(user_id) -> None:
     except PrefsError:
         return
     with _lock:
-        data = _read_all()
+        data = _read_all(strict=True)
         if uid in data:
             del data[uid]
             _write_all(data)

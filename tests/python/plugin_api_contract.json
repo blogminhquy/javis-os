@@ -118,6 +118,11 @@
   "brain_write_question_keys": [
    "brain",
    "kind"
+  ],
+  "model_question_keys": [
+   "kind",
+   "model",
+   "provider"
   ]
  },
  "principal_fields": [

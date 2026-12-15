@@ -283,6 +283,35 @@ def brain_writable(user_id, brain, /, **about) -> bool:
         return False
 
 
+def model_allowed(user_id, provider, model, /, **about) -> bool:
+    """May an account pick this engine and model as its own main model (2026-12-15, D7). A turn on it spends the
+    owner's key or personal plan, so the owner grants it: without a yes the account runs on the install's choice.
+
+    The owner: always. Another account: only an open account the provider says yes to, asked
+    {"need": "member", "kind": "model", "provider": <engine id>, "model": <model id, "" for the engine's default>}.
+    No provider, an account that is not open, a provider that raises: no. Never raises."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return True
+        provider = str(provider or "")
+        if not principal.known or not provider:
+            return False
+        ask = _current_provider()
+        if ask is None:
+            return False
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return False
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "model", "provider": provider, "model": str(model or "")}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a model is granted, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
+
+
 # ---- which route a path belongs to ----
 # The auth guard runs before the router has picked a route, so for an account that is not the owner the template is
 # found here, the way the router finds it: in registration order, first match wins. Built once per route list.

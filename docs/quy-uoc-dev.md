@@ -397,7 +397,10 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   chính, lưu ở `STATE_DIR/.user-prefs.json` (không phải `STATE_DIR/accounts/`, chỗ đó của tài khoản nhà cung cấp).
   Chủ không có mục ở đây: lựa chọn của chủ vẫn nằm ở settings và con trỏ Brain mặc định. Route `GET/POST /me/prefs`
   là member. Brain và bộ não lưu ở đây chỉ là mong muốn: mỗi lượt kiểm lại (`_member_default_brain`,
-  `_member_model_cfg`), bị rút quyền hay mất khoá thì rơi về lựa chọn của máy, không mở thêm gì. Brain mặc định chỉ
+  `_member_model_cfg`), bị rút quyền hay mất khoá thì rơi về lựa chọn của máy, không mở thêm gì. Bộ não phải đã kết
+  nối trên máy (`_routing_connected_ids`) và được nhà cấp quyền cho (`access.model_allowed`, câu hỏi
+  `{"need": "member", "kind": "model", "provider": <id>, "model": <id hoặc "">}`), vì lượt chạy tốn khoá hay gói
+  của chủ. Tệp hỏng thì không ghi đè (`_read_all(strict=True)`). Brain mặc định chỉ
   áp cho cuộc chat MỚI mở ở "brain"; cuộc cũ giữ brain của nó. Giọng của tài khoản dùng cho tin thoại trong lượt của
   nó (`voice_note._account_voice`). Xoá tài khoản thì xoá luôn mục này.
 - Cuộc trò chuyện tạo ra ghi người tạo là tài khoản đó; tài khoản chỉ ghi vào và dừng cuộc của mình. Mỗi tin hỏi lại
