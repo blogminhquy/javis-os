@@ -7609,6 +7609,8 @@
   "msc.remove_q_bot": "Remove the Page \"{page}\" from Javis? It is taken off the bot \"{bot}\" (a bot left with no channel is switched off), and Javis stops receiving its messages and comments. Past conversations stay in the inbox.",
   "msc.removed_bot_off": "Page removed. The bot \"{bot}\" has no channel left, so it was switched off.",
   "ht.fb_comment": "Facebook comment",
+  "ht.comment": "Comment",
+  "ht.net_comment": "{network} comment",
   "ht.priv_private": "Message privately",
   "ht.priv_ph": "Private message to the commenter...",
   "ht.priv_ai_t": "The AI writes the private message to the commenter from the instruction you typed and puts it in the box for you to check before sending. With an empty box it writes on its own.",

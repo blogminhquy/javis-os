@@ -6,6 +6,18 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.737.0] - 2026-12-15
+### Thêm mới
+- **Kênh cài từ Store giờ đưa được bình luận vào Hộp thư**, giống bình luận Facebook: nằm ở mục Bình luận, có thẻ bài viết ở đầu, mỗi bình luận có nút Trả lời. Gói Pancake hội thoại dùng phần này để đưa bình luận TikTok, Shopee, Lazada... vào Hộp thư.
+### Cải thiện
+- **Cài đặt của tài khoản kênh có thêm ô chọn**, không chỉ ô nhập số, để gói kênh cho chọn chế độ (ví dụ cách xử lý bình luận).
+
+## [0.736.0] - 2026-12-15
+### Thêm mới
+- **Javis tự dọn nhật ký phiên Codex cũ.** Mỗi ngày một lần, nhật ký không được ghi thêm quá 7 ngày bị xoá, và tổng nhật ký của mỗi tài khoản ChatGPT giữ dưới 3 GB (quá thì xoá cái cũ nhất trước). Thư mục Codex không còn phình lên hàng chục GB.
+- **Chat cũ vẫn dùng tiếp được.** Chat đang dùng luôn ghi tiếp vào nhật ký của nó nên không bị xoá; chat bỏ lâu thì lượt sau Javis tự nạp lại từ lịch sử của mình. Thống kê token được cập nhật trước mỗi lần dọn nên không mất số liệu.
+- Đổi bằng `JAVIS_CODEX_LOG_DAYS` và `JAVIS_CODEX_LOG_MAX_GB`, tắt bằng `JAVIS_CODEX_LOG_CLEANUP=0`.
+
 ## [0.735.0] - 2026-12-15
 ### Cải thiện
 - **Thẻ "máy kiểm chưa đạt" gọn và dễ đọc hơn.** Dòng đầu nói luôn "Xong, còn 3 chỗ chưa đạt", phần đã làm lên trước, mỗi chỗ chưa đạt là một dòng ngắn bằng lời thường, mã bài và giờ phút gập vào "Xem chi tiết". Thẻ đổi sang màu cam, màu đỏ để dành cho lỗi thật.

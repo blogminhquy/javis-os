@@ -7609,6 +7609,8 @@
   "msc.remove_q_bot": "Gỡ Fanpage \"{page}\" khỏi Javis? Trang sẽ được gỡ khỏi bot \"{bot}\" (bot không còn kênh nào sẽ tự tắt), Javis không nhận tin nhắn và bình luận của Trang này nữa. Hội thoại cũ vẫn giữ trong Hộp thư.",
   "msc.removed_bot_off": "Đã gỡ Fanpage. Bot \"{bot}\" không còn kênh nào nên đã được tắt.",
   "ht.fb_comment": "Bình luận Facebook",
+  "ht.comment": "Bình luận",
+  "ht.net_comment": "Bình luận {network}",
   "ht.priv_private": "Nhắn riêng",
   "ht.priv_ph": "Tin nhắn riêng gửi tới người bình luận...",
   "ht.priv_ai_t": "A.I. soạn tin nhắn riêng cho người bình luận theo lệnh bạn gõ, rồi đặt vào ô để bạn xem trước khi gửi. Ô trống thì A.I. tự soạn.",
