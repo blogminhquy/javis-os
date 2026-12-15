@@ -241,6 +241,7 @@
 "GET /resources/cache": "owner",
 "GET /resources/history": "owner",
 "GET /resources/live": "owner",
+"GET /resources/usage": "owner",
 "GET /robots.txt": "public",
 "GET /runtime/diagnostics": "owner",
 "GET /runtime/muc": "owner",
