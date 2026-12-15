@@ -585,6 +585,8 @@ try:
     meta = channel_accounts.get_account(acc["id"]).get("meta") or {}
     check("Messenger only on a Page with Instagram on: says Instagram stops until the next full login",
           "Instagram" in notes and meta.get("instagram") == "on", (notes, meta))
+    # The comment picker of the login sets new Pages only: signing in again keeps the mode set on the card (2026-12-15).
+    check("signing in again keeps the comment mode the Page already has", meta.get("comments") == "off", meta)
 finally:
     main.messenger_setup.connect, main._ms_link_instagram = orig_connect, orig_link
 

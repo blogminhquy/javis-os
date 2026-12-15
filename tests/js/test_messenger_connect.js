@@ -182,15 +182,25 @@ check("card actions are icon buttons that keep their name for hover and screen r
 }
 
 
-// Owner 29/11/2026: Instagram and post numbers on every login, no tick; "Messenger only" as the way out.
-check("Instagram and insights: no tick, one note with its (i), asked by default", () => {
+// 2026-12-15: two logins side by side. Messenger asks only what every Meta app has; Instagram is its own button.
+check("what to connect: two choice cards, Messenger picked by default, one login button", () => {
   const h = M.formHtml({ https: true }, null);
-  assert.ok(!h.includes("data-f-ig") && !h.includes("data-f-insights") && !h.includes('type="checkbox" data-f-'));
-  assert.ok(h.includes("msc.scopes_note") && h.includes("msc.scopes_how"));
+  assert.ok(h.includes("msc.scopes_how") && !h.includes('data-f="cancel"'));
+  assert.strictEqual((h.match(/name="msc-mode"/g) || []).length, 2);
+  assert.ok(/value="m" checked/.test(h) && !/value="ig" checked/.test(h));
+  assert.strictEqual((h.match(/data-f="login"/g) || []).length, 1);
+  const ig = M.formHtml({ https: true }, { app_id: "1", ig: true });
+  assert.ok(/value="ig" checked/.test(ig) && !/value="m" checked/.test(ig));
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "messenger-connect.js"), "utf8");
   assert.ok(src.includes("instagram: !basic, insights: !basic"));
+  assert.ok(src.includes('login(form, !pick || pick.value !== "ig")'));
 });
-check("Messenger only: offered while waiting, retires the first login's polling, reuses the typed secret", () => {
+check("a Page without Instagram offers Connect Instagram on its card only", () => {
+  assert.ok(M.igRowHtml({}, true).includes('data-act="ig_connect"'));
+  assert.ok(!M.igRowHtml({}).includes("ig_connect"));
+  assert.ok(!M.igRowHtml({ id: "17", on: true }, true).includes("ig_connect"));
+});
+check("Messenger only: offered while waiting on the Instagram login, retires the first login's polling, reuses the typed secret", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "messenger-connect.js"), "utf8");
   assert.ok(src.includes('data-f="login-basic"') && src.includes("login(form, true)"));
   assert.ok(src.includes("if (gen !== form._loginGen) return;"));
@@ -265,6 +275,50 @@ check("typing filters the cards, every word must match, and says when none does"
   assert.ok(cards.every((c) => c.hidden) && none.hidden === false);
   q.value = ""; q.oninput();
   assert.ok(cards.every((c) => !c.hidden) && none.hidden === true);
+});
+
+check("tick boxes only when asked for, on Page and Threads cards", () => {
+  assert.ok(!M.accountHtml({ id: "a", page_id: "1", page_name: "P" }).includes("data-pick"));
+  assert.ok(M.accountHtml({ id: "a", page_id: "1", page_name: "P" }, true).includes("data-pick"));
+  assert.ok(M.thAccHtml({ id: "t", username: "shop" }, true).includes("data-pick"));
+  assert.ok(!M.thAccHtml({ id: "t", username: "shop" }).includes("data-pick"));
+});
+check("the bulk bar starts with nothing picked and its button off", () => {
+  const h = M.bulkBarHtml();
+  assert.ok(h.includes("data-bulk-all") && /data-bulk-remove disabled/.test(h));
+});
+check("the bulk summary counts, names switched-off bots and lists failures", () => {
+  const ok = M.bulkSummary(3, [], []);
+  assert.ok(!ok.includes("msc.bulk_fail") && !ok.includes("msc.bulk_bots_off"));
+  const bad = M.bulkSummary(3, ["Page A: boom"], ["Bot X"]);
+  assert.ok(bad.includes("Page A: boom") && bad.includes("msc.bulk_fail") && bad.includes("msc.bulk_bots_off"));
+});
+
+check("Connect Instagram: the Page it came from is ticked, and no 'pick more' note", () => {
+  const pages = [{ id: "1", name: "X", connected: true }, { id: "2", name: "Y" }];
+  const h = M.pickHtml(pages, "1");
+  assert.ok(/data-page="1" checked/.test(h) && /data-page="2" checked/.test(h));
+  const only = M.pickHtml([{ id: "1", name: "X", connected: true }], "1");
+  assert.ok(/data-page="1" checked/.test(only) && !only.includes("msc.pick_all_old"));
+  assert.ok(!/data-page="1" checked/.test(M.pickHtml(pages)));
+});
+check("bulk bar: select all ticks only shown cards, and hidden ticks are never counted", () => {
+  const mk = (id) => { const card = { hidden: false, dataset: { id } }; return { checked: false, closest: () => card, card }; };
+  const boxes = ["a", "b", "c"].map(mk);
+  const allBox = { checked: false, indeterminate: false }, btn = { disabled: true }, label = { textContent: "" };
+  const bar = { querySelector: (q) => (q === "[data-bulk-all]" ? allBox : q === "[data-bulk-remove]" ? btn : label) };
+  const m = { querySelector: (q) => (q === ".msc-bulk" ? bar : null), querySelectorAll: () => boxes };
+  M.wireBulk(m);
+  assert.ok(btn.disabled && label.textContent.includes("msc.bulk_remove"));
+  boxes[2].card.hidden = true; m._mscSync();
+  allBox.checked = true; allBox.onchange();
+  assert.deepStrictEqual(boxes.map((b) => b.checked), [true, true, false]);
+  assert.ok(!btn.disabled && !allBox.indeterminate);
+  boxes[2].checked = true; boxes[2].onchange();
+  boxes[0].card.hidden = true; m._mscSync();
+  assert.ok(allBox.checked === true && !btn.disabled);
+  boxes[1].checked = false; boxes[1].onchange();
+  assert.ok(btn.disabled, "only hidden ticks left: nothing to remove");
 });
 
 if (fails) { console.log("\n" + fails + " FAILED"); process.exit(1); }

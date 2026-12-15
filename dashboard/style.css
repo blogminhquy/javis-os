@@ -5780,6 +5780,13 @@ select option, select optgroup { background-color: var(--bg2); color: var(--text
 /* Search in the connected Pages dialog: fixed above the scrolling list; 16px so a phone does not zoom in. */
 .msc-q { flex: none; font-size: 16px; min-width: 0; box-sizing: border-box; }
 .msc-acc[hidden], .msc-none[hidden] { display: none; }
+/* Bulk disconnect (2026-12-15): a bar fixed above the scrolling list, and a 44px tick area at the front of each card. */
+.msc-bulk { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 20px 4px; }
+.msc-bulk-all { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 16px; cursor: pointer; }
+.msc-bulk input[type=checkbox], .msc-tick input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.msc-bulk-rm { min-height: 44px; font-size: 16px; color: var(--danger-ink, #b3261e); border-color: color-mix(in srgb, var(--danger-ink, #b3261e) 40%, transparent); }
+.msc-bulk-rm:disabled { opacity: .45; cursor: default; }
+.msc-tick { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: -12px 0 -12px -12px; cursor: pointer; }
 .msc-form-head { display: flex; align-items: center; gap: 8px; font-size: 16px; margin-bottom: 8px; }
 .msc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .msc-field label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text2); margin-bottom: 4px; }
@@ -5803,7 +5810,7 @@ select option, select optgroup { background-color: var(--bg2); color: var(--text
 .msc-copy-row .js-input { flex: 1; min-width: 0; font-size: 16px; }
 .msc-copy-row .s-btn-ghost { flex: none; }
 .msc-cmt { width: 100%; box-sizing: border-box; font-size: 16px; min-height: 44px; }
-.msc-manual-toggle { margin-top: 14px; }
+.msc-manual-toggle { margin-top: 6px; }
 .msc-manual { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 .msc-pick-list { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .msc-pick-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-height: 44px; border: 1px solid var(--border);
@@ -6249,7 +6256,25 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 .msc-acts .msc-ib .ic { width: 20px; height: 20px; }
 /* Instagram on the Meta card (0.447.0) */
 /* Owner 29/11/2026: the Instagram and insights ticks became one line saying both ride on every login. */
-.msc-scopes-note { margin: 4px 0 12px; font-size: 15px; }
+/* What to connect (2026-12-15): two choice cards side by side, one column on a phone; then one full-width login. */
+.msc-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.msc-field .msc-mode { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--text); font-size: 16px; padding: 12px; min-height: 44px; border: 1px solid var(--border);
+  border-radius: 12px; cursor: pointer; background: var(--bg2); }
+.msc-mode:has(input:checked) { border-color: var(--accent); background: var(--accent-wash-2, var(--surface-2)); }
+.msc-mode input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); }
+.msc-mode-ic { flex: none; display: inline-flex; line-height: 0; margin-top: 1px; }
+.msc-mode-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.msc-mode-t b { font-size: 16px; font-weight: 600; }
+.msc-mode-t small { font-size: 14px; color: var(--text2); line-height: 1.4; }
+.msc-login { width: 100%; min-height: 48px; font-size: 16px; justify-content: center; margin-top: 14px; }
+.msc-login-msg:empty { display: none; }
+.msc-login-msg { margin-top: 8px; }
+.msc-link { background: none; border: 0; padding: 10px 0; min-height: 44px; color: var(--accent); font: inherit; font-size: 15px;
+  cursor: pointer; text-align: left; align-self: flex-start; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 520px) { .msc-modes { grid-template-columns: 1fr; } }
+/* "Instagram: not linked" with its Connect Instagram button pushed to the right of the same row. */
+.msc-acc .msc-ig-none { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.msc-ig-add { margin-left: auto; min-height: 44px; font-size: 16px; }
 .msc-basic { margin-top: 6px; }
 .msc-ig-row label, .msc-ig-none { display: inline-flex; align-items: center; gap: 6px; }
 /* Meta card actions: Facebook Page and Threads side by side (0.448.0) */
