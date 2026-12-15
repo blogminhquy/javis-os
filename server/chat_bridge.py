@@ -162,6 +162,16 @@ def doc_duoc(kenh: Any) -> bool:
     return not k.startswith(("bot:", "team:", "teammate:"))
 
 
+def _other_account(row: Any) -> bool:
+    """A chat of a signed-in account other than the owner (2026-12-15, member chat). It has the owner's "web" channel,
+    but it is not one of "the owner's other AI chats": an outside AI never finds, reads, writes or notes into it."""
+    try:
+        import chat_recall
+        return not chat_recall.owners_chat(_store(), str((row or {}).get("id") or ""))
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def gui_duoc(kenh: Any) -> bool:
     """Chỉ khung Trò chuyện và chat với Cộng sự: hai nơi một lượt chủ gõ chạy qua vòng chat web."""
     k = str(kenh or "web")
@@ -307,7 +317,7 @@ def ds_model(sid: str = "", q: str = "") -> dict:
                    "'default' follows the chat's settings again.")}
     if sid:
         row = _store().get_session(str(sid)) or {}
-        if not row or not doc_duoc(row.get("channel")):
+        if not row or not doc_duoc(row.get("channel")) or _other_account(row):
             return {"ok": False, "error": "conversation not found"}
         if "model_cua" in _HOST:
             out["chat"] = {"id": row["id"], "title": row.get("title") or "", **_HOST["model_cua"](row["id"])}
@@ -561,12 +571,12 @@ def tim(q: str = "", limit: int = 10, brain: Optional[dict] = None) -> dict:
         import gate_brain
         return gate_brain.same_brain(row.get("brain") or "brain", brain["path"])
     if not q:
-        rows = [r for r in st.list_sessions(limit=400 if brain else limit) if of_brain(r)]
+        rows = [r for r in st.list_sessions(limit=400) if of_brain(r) and not _other_account(r)]
         return {"ok": True, "results": [_the(r, names) for r in rows[:limit]]}
     tu = _gap(q).split()
     ra, da = [], set()
     for r in st.list_sessions(limit=400, channel="*"):
-        if not doc_duoc(r.get("channel")) or not of_brain(r):
+        if not doc_duoc(r.get("channel")) or not of_brain(r) or _other_account(r):
             continue
         ten = _gap(r.get("title") or "")
         if tu and all(t in ten for t in tu):
@@ -581,7 +591,7 @@ def tim(q: str = "", limit: int = 10, brain: Optional[dict] = None) -> dict:
         if not sid or sid in da or len(ra) >= limit:
             continue
         row = st.get_session(sid) or {}
-        if not row or not doc_duoc(row.get("channel")) or not of_brain(row):
+        if not row or not doc_duoc(row.get("channel")) or not of_brain(row) or _other_account(row):
             continue
         the = _the(row, names)
         the["match"] = _cat(re.sub(r"\s+", " ", str(r.get("snippet") or "")), 160)
@@ -594,7 +604,7 @@ def doc(sid: str, n: int = 20) -> dict:
     """N tin cuối của một hội thoại, đã gỡ khối ngữ cảnh và khối điều khiển."""
     st = _store()
     row = st.get_session(str(sid or ""))
-    if not row or not doc_duoc(row.get("channel")):
+    if not row or not doc_duoc(row.get("channel")) or _other_account(row):
         return {"ok": False, "error": "conversation not found"}
     n = max(1, min(int(n or 20), 60))
     tin = [m for m in st.get_messages(row["id"]) if m.get("role") in ("user", "assistant")]
@@ -700,7 +710,7 @@ async def gui(sid: str, text: str, nguon: str, model: Any = None, effort: Any = 
             out["new"] = True
         return out
     row = st.get_session(str(sid or ""))
-    if not row or not doc_duoc(row.get("channel")):
+    if not row or not doc_duoc(row.get("channel")) or _other_account(row):
         return {"ok": False, "error": "conversation not found"}
     return await _send(st, row, text, nguon, model, effort, brain)
 
@@ -787,7 +797,7 @@ async def ket_qua(sid: str, after_id: int = 0, cho: float = DEFAULT_WAIT_S) -> d
     """Chờ tối đa `cho` giây cho lượt xong, rồi trả các câu Javis viết sau tin `after_id`."""
     st = _store()
     row = st.get_session(str(sid or ""))
-    if not row or not doc_duoc(row.get("channel")):
+    if not row or not doc_duoc(row.get("channel")) or _other_account(row):
         return {"ok": False, "error": "conversation not found"}
     cho = max(0.0, min(float(cho if cho is not None else DEFAULT_WAIT_S), MAX_WAIT_S))
     het = time.monotonic() + cho
@@ -962,7 +972,7 @@ async def ghi_chep(nguon: str, ten: str = "", hoi: str = "", tra_loi: str = "", 
     st = _store()
     if sid:
         row = st.get_session(str(sid)) or {}
-        if not row or not gui_duoc(row.get("channel")):
+        if not row or not gui_duoc(row.get("channel")) or _other_account(row):
             return {"ok": False, "error": "conversation not found, or it does not take notes from outside"}
         mismatch = _wrong_brain(row, brain, " or leave id out to note into that brain")
         if mismatch:

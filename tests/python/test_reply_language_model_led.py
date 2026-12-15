@@ -106,7 +106,9 @@ for prefix in ("[FILE ĐANG MỞ trong trình sửa của Javis: notes/x.md]\n\n
     check(f"the person's own words read as English: {prefix[:18]!r}",
           lang.detect(main._lang_turn_text(msg))[0] == "en", main._lang_turn_text(msg))
 check("a message that is only a block keeps its text", main._lang_turn_text("[NGỮ CẢNH GIAO DIỆN: trang=x]") != "")
-check("both turn handlers detect on the person's own words", SRC.count("turn_text=_lang_turn_text(") == 2)
+# 2026-12-15: the member chat's turn (main._member_turn) is the third handler, and detects on the same words.
+check("every turn handler detects on the person's own words (owner chat, channels, member chat)",
+      SRC.count("turn_text=_lang_turn_text(") == 3, SRC.count("turn_text=_lang_turn_text("))
 
 # ---- 5. capsules name a pin, never a guess ----
 check("capsule: a direct command is named", lang.resolve(turn_text="please answer in English").capsule_lang == "en")

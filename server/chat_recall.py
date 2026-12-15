@@ -7,7 +7,8 @@ the brain's other chats and at most MAX_HITS short excerpts (one per chat) ride 
 
 Boundaries:
   - Only the owner's own chats: team chats, chatbot and customer conversations never feed recall, and a
-    customer-facing turn never receives it (the caller decides when to call; `allowed_channel`).
+    customer-facing turn never receives it (the caller decides when to call; `allowed_channel`). Nor does the
+    chat of another signed-in account (`owners_chat`, 2026-12-15).
   - The block rides in the user message, never the system prompt (keeps the prompt cache stable), and its
     fence markers are neutralised in the excerpts so an old message cannot close the block.
   - Short or generic messages get nothing: fewer than MIN_TERMS distinctive words is not a query.
@@ -111,10 +112,26 @@ def recall(store: Any, message: str, *, brain: Any, current_sid: str = "") -> Li
     rows = [r for r in rows if r.get("role") in ("user", "assistant")]
     try:
         allowed = {r["session_id"] for r in rows
-                   if allowed_channel((store.get_session(r["session_id"]) or {}).get("channel"))}
+                   if allowed_channel((store.get_session(r["session_id"]) or {}).get("channel"))
+                   and owners_chat(store, r["session_id"])}
     except Exception:
         allowed = set()
     return pick([r for r in rows if r.get("session_id") in allowed], current_sid)
+
+
+def owners_chat(store: Any, session_id: str) -> bool:
+    """False for a chat that belongs to an account other than the owner (2026-12-15, member chat): it has the same
+    "web" channel and brain as the owner's own chats, but its words are someone else's and must never ride into the
+    owner's turn labelled as the owner's. A store with no accounts is the owner's alone; a store that cannot say is
+    not trusted."""
+    owner_of = getattr(store, "session_user", None)
+    if owner_of is None:
+        return True
+    try:
+        import identity
+        return owner_of(session_id) == identity.OWNER_ID
+    except Exception:
+        return False
 
 
 def strip_block(message: str) -> str:

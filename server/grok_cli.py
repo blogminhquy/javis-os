@@ -290,7 +290,22 @@ def permission_cho_mode(mode: Optional[str]) -> list:
     return args
 
 
-# Kept only when the CLI build lacks `--permission-mode` (see `GrokCLI.turn_cap`).
+def permission_no_tools() -> list:
+    """Flags for a turn that must run no native tool at all (the member chat, 2026-12-15).
+
+    `permission_cho_mode` passes `bypassPermissions` whenever the build has `--permission-mode`, but the deny rules only
+    when it also has `--deny`; on a build with the first and not the second that approves every native tool, Bash
+    included. Here bypass goes only together with the full read-only deny list. Without `--deny` no approval flag is
+    passed: the CLI then asks before a native tool, which a headless run cannot answer, so nothing runs; the turn waits
+    until `GrokCLI.turn_cap` and the caller's tripwire stops it at the first tool call. Not measured on a real CLI
+    build without `--deny` (none is known to exist): whether it reports the tool call before it asks."""
+    if co_co("--deny"):
+        return permission_cho_mode("suggest")
+    return []
+
+
+# Kept when the CLI build lacks `--permission-mode`, and for a no-tools turn on a build without `--deny`
+# (see `GrokCLI.turn_cap`).
 NO_PERMISSION_FLAG_CAP = 900.0
 
 
@@ -1088,11 +1103,37 @@ class GrokCLI:
         self.timeout = turn_cap_seconds()
         # Folder of an extra Grok account (plan_accounts.use, 0.353.0). None = account 1 (~/.grok).
         self.grok_home = None
+        self._proc = None               # the running `grok` process of this turn, for `stop`
+        self._stopped = False
+        # True = the turn runs no native tool at all (`permission_no_tools`), whatever `mode` says.
+        self.no_tools = False
+
+    def stop(self) -> None:
+        """End this turn's `grok` process (and its children) now. A turn stopped before it started never starts.
+        Used by the tripwire of a turn that must not use Grok's own tools (main._grok_member_stream)."""
+        self._stopped = True
+        proc = self._proc
+        if proc is None or proc.poll() is not None:
+            return
+        try:
+            if os.name != "nt":
+                import signal as _signal
+                if os.getpgid(proc.pid) == proc.pid:
+                    os.killpg(proc.pid, _signal.SIGKILL)
+                    return
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
 
     def turn_cap(self) -> float:
         """The cap this turn really runs under, in seconds; 0 = none."""
         if self.timeout and self.timeout > 0:
             return float(self.timeout)
+        if self.no_tools and not co_co("--deny"):
+            return NO_PERMISSION_FLAG_CAP          # no approval flag passed: a tool request waits for an answer
         return 0.0 if co_co("--permission-mode") else NO_PERMISSION_FLAG_CAP
 
     def is_available(self) -> bool:
@@ -1104,7 +1145,7 @@ class GrokCLI:
         args = [self.cli_path]
         if self.model and co_co("--model"):
             args += ["--model", self.model]
-        args += permission_cho_mode(self.mode)
+        args += permission_no_tools() if self.no_tools else permission_cho_mode(self.mode)
         args += co_effort(self.effort)
         if self.max_turns and co_co("--max-turns"):
             args += ["--max-turns", str(int(self.max_turns))]
@@ -1237,6 +1278,9 @@ class GrokCLI:
                     env=_mark_env(_grok_env(getattr(self, "grok_home", None)), self.tag),
                     start_new_session=(os.name != "nt"),
                 )
+                self._proc = proc
+                if self._stopped:
+                    self.stop()
                 try:   # lệnh chạy ngầm Grok bỏ lại sẽ được theo dõi sau lượt (tien_trinh_nen)
                     import tien_trinh_nen
                     tien_trinh_nen.ghi_nhom(self.tag, proc.pid)

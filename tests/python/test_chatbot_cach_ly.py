@@ -230,7 +230,7 @@ for _t in ('"Bash"', '"WebFetch"', '"WebSearch"', '"Task"', '"Read"', '"Write"',
     check(f"LỚP 2 gồm {_t}", _t in _SRC[_SRC.index("BOT_CAM_NATIVE = ["):
                                         _SRC.index("BOT_CAM_NATIVE = [") + 400])
 check("LỚP 3: config hub mang brain CỦA BOT, nên tool file bị _safe_path khoá đúng brain đó",
-      "mcp_hub.claude_config_path(mode, vault_root=vault, bot=True)" in _ham_sub)
+      "mcp_hub.claude_config_path(mode, vault_root=vault, bot=True, bearer=turn_key)" in _ham_sub)
 check("LỚP 5 (0.77.0): config hub đánh dấu là bot, và tool chỉ-của-chủ bị chặn thêm ở disallowed_tools",
       "bot=True" in _ham_sub and "mcp_hub.OWNER_ONLY_TOOLS" in _ham_sub)
 check("LỚP 4: strict, nên bot không thấy MCP ambient của máy chủ",

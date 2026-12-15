@@ -331,9 +331,54 @@ nhớ `_brain_memory_dir` và mọi route nhận tên brain) và `mcp_hub.resolv
   chủ đã làm, nên không được đọc theo người đang đăng nhập.
 - Thêm một cửa mới nhận đường dẫn làm brain thì đi qua `_brain_root`, hoặc hỏi
   `brain_scope.usable(folder, BRAINS_DIR, identity.turn_account(turn_context.current()))`.
-- Việc còn lại cho D3, khi lượt của tài khoản khác mở ra: chưa có quyền theo từng brain (họ vẫn tới được brain mặc
-  định); route mở cho tài khoản khác phải tự kiểm brain bằng `usable`; nhắc lịch và vòng lặp nhận trường `brain` tuỳ ý
-  và chạy không đóng dấu (quyền của chủ); `image_gen._resolve_vault` lấy brain mặc định khi hub không trao brain.
+- Việc còn lại: route mở cho tài khoản khác phải tự kiểm brain bằng `usable` và `access.brain_allowed`; nhắc lịch và
+  vòng lặp nhận trường `brain` tuỳ ý và chạy không đóng dấu (quyền của chủ), nên tài khoản khác chưa có công cụ tạo
+  chúng; `image_gen._resolve_vault` lấy brain mặc định khi hub không trao brain.
+
+## Chat của tài khoản không phải chủ (từ 2026-12-15)
+
+Tài khoản đã đăng nhập mà không phải chủ chat trong một làn bị nhốt. `main._chat_socket` chuyển nó sang
+`_member_chat_socket` trước mọi thứ của làn chủ; luật thuần nằm ở `server/member_chat.py`.
+
+- Không nhập `_CHAT_RUNTIME`: tài khoản chỉ thấy lượt của chính nó, chủ không thấy lượt của nó trên trang chat.
+- Socket chỉ nhận tin gõ, `stop`, `ping`. Việc trang tự gửi (`typing`, `reset`, `ui_result`) bị bỏ qua im lặng, còn
+  lại báo lỗi. Không có làn giọng nói, hàng đợi học, đính kèm, steer, chạy tiếp.
+- Bộ não: mọi bộ não chủ chọn đều chạy, mỗi cái bị siết trên chính đường của nó (`main._member_stream`, theo luật
+  "Lỗi quyền của một bộ não"): 7 nguồn API gọi tool hub trong tiến trình; ChatGPT qua Responses API (không qua Codex
+  CLI nên không shell); Claude Code chặn hết tool gốc, chỉ cho `mcp__javis`; Antigravity chạy phiên ACP cách ly của
+  bot kèm lưới chặn; Grok Build chạy KHÔNG công cụ, thư mục trống riêng, danh sách cấm ghi và lệnh máy, và lưới chặn
+  cắt lượt ở lần gọi công cụ đầu tiên. Lượt đó chỉ nhận `bypassPermissions` khi bản CLI có `--deny`; bản thiếu
+  `--deny` không nhận cờ duyệt nào (`grok_cli.permission_no_tools`), nên CLI hỏi trước mỗi công cụ gốc và không
+  có gì chạy. Chưa đo trên CLI Grok thật: Grok có báo bước Read gốc trước khi chạy không.
+  Cách kiểm trên máy thật: đăng nhập bằng tài khoản khác, nhờ Grok đọc một file của máy chủ, lượt phải kết thúc
+  không có câu trả lời.
+- Claude Code và Antigravity của lượt đó cầm khoá riêng của lượt (`turn_context.issue_key`), không bao giờ cầm
+  `hub_token`. Claude Code nhận nó trong file cấu hình riêng của lượt (`claude_config_path(bearer=...)`), xoá khi
+  lượt xong; Antigravity nhận trong entry hub của phiên ACP (`_agy_bot_hub_entry(bearer=...)`).
+- Hub: lượt có `identity.turn_account` khác rỗng luôn nhận danh sách kiểu chatbot (`for_bot`), bất kể nơi gọi truyền
+  gì: không terminal, không `run_command`, không ghi vào `plugins/`, `Javis/`, `.git`, `.claude`. Lượt đó cũng
+  không ghi vào `memory/`, `skills/`, `agents/`, `workflows/`, và mọi file chỉ dẫn ở bất kỳ tầng nào (`CLAUDE.md`,
+  `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `GROK.md`) (`mcp_hub._account_write_refusal`):
+  lượt của chủ nạp các file đó như sự thật và chỉ dẫn, có cả shell, nên chữ của người khác không được lọt vào.
+- Tự học của chủ bỏ qua cuộc trò chuyện của tài khoản khác (`learn.other_account_conversation`): không xếp hàng,
+  không chọn khi bấm học tay, lọc cả hàng chờ cũ. Không thì chữ của người khác đi vòng vào `memory/`.
+- Nhắc lại chat cũ (`chat_recall.owners_chat`) và bộ công cụ chat cho AI bên ngoài (`chat_bridge._other_account`)
+  cũng bỏ qua cuộc trò chuyện của tài khoản khác: không thì chữ của họ vào lượt của chủ với nhãn "chat cũ của chính
+  người dùng này". Tên file có dấu `:` cũng bị từ chối với tài khoản (luồng NTFS `CLAUDE.local.md::$DATA`).
+- Còn để sau: cột lịch sử và ô tìm của chủ vẫn liệt kê chat của tài khoản mà không đánh dấu; chủ mở rồi gõ vào thì
+  lượt của chủ chạy trên lịch sử đó. Làm cùng trang dashboard cho tài khoản.
+- Brain: phải nằm trong danh sách (`brain_scope.usable`) và được nhà cấp quyền cho phép
+  (`access.brain_allowed`, câu hỏi `{"need": "member", "kind": "brain", "brain": <tên mục>}`), kể cả brain mặc
+  định. Tên hỏi là tên mục trong danh sách (`brain_scope.name`): brain liên kết luôn được hỏi bằng tên liên kết, dù
+  gọi bằng đường dẫn liên kết hay thư mục đích; hai liên kết cùng trỏ một thư mục thì không có tên nào (bị từ chối).
+  Brain mặc định nằm ngoài danh sách được hỏi bằng tên thư mục của nó, trừ khi trong danh sách có brain cùng tên
+  (khi đó bị từ chối, để quyền của brain kia không mở luôn thư mục ngoài).
+  Bị từ chối thì lượt không chạy, không lùi về brain khác.
+- Cuộc trò chuyện tạo ra ghi người tạo là tài khoản đó; tài khoản chỉ ghi vào và dừng cuộc của mình. Mỗi tin hỏi lại
+  `access.account_open` và lớp của `WS /ws`, nên khoá tài khoản có hiệu lực ngay ở tin kế.
+- Prompt: khối `member_chat.HEAD` rồi `build_system_prompt(personal=False)` (bỏ hồ sơ cá nhân và mức dùng của chủ).
+- Lỗi của engine chỉ vào nhật ký máy chủ, trang chỉ nhận câu chung (lỗi có thể nêu khoá, gói của chủ).
+- Trang dashboard cho tài khoản khác (lịch sử, danh sách cuộc trò chuyện) chưa mở: các route đó vẫn là "owner".
 
 ## Viết CHANGELOG.md
 

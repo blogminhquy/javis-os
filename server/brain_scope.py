@@ -34,7 +34,7 @@ RECHECK_S = 5.0             # an answer is decided again after this long, so a l
 
 _lock = threading.Lock()
 _listed: dict = {}          # (folder as given, brains dir) -> ((in the list, resolved folder), decided at)
-_links: dict = {}           # resolved brains dir -> (set of resolved targets of its linked entries, read at)
+_links: dict = {}           # resolved brains dir -> ({resolved target: [names of the entries linking to it]}, read at)
 _seen: set = set()          # (resolved folder, where, user) already written by this process
 _pending: "queue.Queue" = queue.Queue()   # lines waiting for the writer thread
 _writer = None              # the one thread that writes the record, started on the first line
@@ -60,21 +60,32 @@ def _entry_of(folder, base: Path) -> bool:
     return not p.name.startswith(".") and _resolved(p.parent) == base
 
 
+# The reparse tag of a Windows junction (stat.IO_REPARSE_TAG_MOUNT_POINT), for Pythons before 3.12.
+_JUNCTION_TAG = 0xA0000003
+
+
 def _is_link(path) -> bool:
     if os.path.islink(path):
         return True
     junction = getattr(os.path, "isjunction", None)    # a Windows junction, Python 3.12 and later
-    return bool(junction and junction(path))
+    if junction is not None:
+        return bool(junction(path))
+    # Python 3.10 and 3.11 on Windows: os.lstat reports the reparse tag (it is 0 or missing elsewhere).
+    try:
+        return getattr(os.lstat(path), "st_reparse_tag", 0) == _JUNCTION_TAG
+    except OSError:
+        return False
 
 
-def _link_targets(base: Path) -> set:
-    """Where the visible linked entries of the brains folder `base` really are. Javis hands a brain on as a resolved
-    path (the hub header it writes, the brain a session or a job keeps), so a linked brain reaches it as its target."""
+def _link_names(base: Path) -> dict:
+    """{where a visible linked entry of the brains folder `base` really is: the names of the entries linking there}.
+    Javis hands a brain on as a resolved path (the hub header it writes, the brain a session or a job keeps), so a
+    linked brain reaches it as its target."""
     now = time.monotonic()
     hit = _links.get(base)
     if hit is not None and now - hit[1] < RECHECK_S:
         return hit[0]
-    found = set()
+    found: dict = {}
     try:
         with os.scandir(base) as entries:
             for entry in entries:
@@ -82,12 +93,36 @@ def _link_targets(base: Path) -> set:
                     continue
                 target = _resolved(entry.path)
                 if target.is_dir():
-                    found.add(target)
+                    found.setdefault(target, []).append(entry.name)
     except OSError:
         pass
+    found = {k: sorted(v) for k, v in found.items()}
     with _lock:
         _links[base] = (found, now)
     return found
+
+
+def _link_targets(base: Path) -> set:
+    """Where the visible linked entries of the brains folder `base` really are (see `_link_names`)."""
+    return set(_link_names(base))
+
+
+def name(folder, brains_dir) -> str:
+    """The name of the entry of the brain list that `folder` is: its own name when it sits directly in `brains_dir`,
+    the link's name when it is named as a link there, and the name of the link pointing at it when it is named by
+    the folder a link points to. "" when it is not a brain of the list, or when two entries link to that folder (a
+    grant by name could not tell them apart). Permission providers are asked about this name (member_chat)."""
+    try:
+        base = _resolved(brains_dir)
+        if _entry_of(folder, base):
+            return Path(os.path.abspath(Path(str(folder)).expanduser())).name
+        p = _resolved(folder)
+        if p.parent == base and not p.name.startswith("."):
+            return p.name
+        names = _link_names(base).get(p) or []
+        return names[0] if len(names) == 1 else ""
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _placed(folder, brains_dir) -> tuple:

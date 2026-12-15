@@ -417,7 +417,10 @@ asyncio.run(_who_opened())
 
 
 # ---- wiring and hygiene ----
-_stop_if = next(n for n in ast.walk(_TREE) if isinstance(n, ast.If) and isinstance(n.test, ast.Compare)
+# 2026-12-15: the member chat socket (_member_chat_socket) has its own stop branch, so the search stays inside the
+# owner's _chat_socket.
+_CHAT_SOCKET = next(n for n in ast.walk(_TREE) if isinstance(n, ast.AsyncFunctionDef) and n.name == "_chat_socket")
+_stop_if = next(n for n in ast.walk(_CHAT_SOCKET) if isinstance(n, ast.If) and isinstance(n.test, ast.Compare)
                 and getattr(n.test.left, "id", None) == "action"
                 and any(isinstance(c, ast.Constant) and c.value == "stop" for c in n.test.comparators))
 check("the socket's stop action goes through the same Stop as POST /stop",

@@ -1148,6 +1148,36 @@ def _rel_trong_goc(p, vault_root, workspace_root):
     return None
 
 
+# Folders of a brain whose files the owner's own turns load as facts or instructions: memory/MEMORY.md goes into every
+# prompt, skills are listed there and copied for Claude Code (which has a shell), agents and workflows run as written.
+# A turn of an account that is not the owner reads them but never writes them (2026-12-15).
+_ACCOUNT_READ_ONLY = frozenset({"memory", "skills", "agents", "workflows", ".agents"})
+# Instruction files a coding engine loads from its working folder or a folder above it, at any depth: Claude Code reads
+# CLAUDE.md and CLAUDE.local.md, Codex AGENTS.md and AGENTS.override.md, Antigravity GEMINI.md, Grok GROK.md. The owner's
+# own chat runs in the brain with a shell, so an account never writes any of them (2026-12-15).
+_ACCOUNT_INSTRUCTION_FILES = frozenset({"claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md",
+                                        "grok.md"})
+
+
+def _account_write_refusal(p, vault_root, workspace_root) -> str:
+    """Refusal text when the turn of an account that is not the owner writes where the owner's turns take instructions
+    from (`_ACCOUNT_READ_ONLY`, and every protected path), "" otherwise and for every other turn."""
+    if not _hub_account():
+        return ""
+    rel = _rel_trong_goc(p, vault_root, workspace_root)
+    parts = [x.rstrip(". ").casefold() for x in Path(str(rel)).parts if x not in ("", ".")] if rel is not None else []
+    # A ':' in a name is refused too: on NTFS `CLAUDE.local.md::$DATA` writes CLAUDE.local.md itself.
+    if (rel is not None and not (parts and parts[0] in _ACCOUNT_READ_ONLY)
+            and not (parts and parts[-1] in _ACCOUNT_INSTRUCTION_FILES) and not any(":" in x for x in parts)
+            and not team_gate.protected_rel(rel)):
+        return ""
+    return (f"ERROR: this account cannot write '{rel if rel is not None else p}'. memory/, skills/, agents/, workflows/, "
+            "instruction files (CLAUDE.md, CLAUDE.local.md, AGENTS.md, AGENTS.override.md, GEMINI.md, GROK.md) and the "
+            "folders that hold code (plugins/, Javis/, .git, .claude) are kept by the owner: the owner's own "
+            "turns load them as facts and instructions. Write somewhere else in the brain (for example notes/ or "
+            "drafts/), or put the content in your answer.")
+
+
 def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     """Refusal text when a run below Full access, or any customer bot, writes a file that runs or configures code.
 
@@ -1157,6 +1187,9 @@ def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     text, could plant one of these and climb to Full access. Full-access owner runs keep writing them as before (the
     owner's own chat already has a shell). A gated Team step keeps its approval path below, so it is not refused here.
     """
+    refused = _account_write_refusal(p, vault_root, workspace_root)
+    if refused:
+        return refused
     if mode == team_gate.HUB_MODE:
         return ""
     duoi_full = mcp_catalog.effective_perm("full", mode) != "full"
@@ -2342,6 +2375,12 @@ async def discover_all(mode="full", vault_root=None, include_plugins=True, inclu
                        coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None, use_pins=True):
     """(tools_spec, route) for one mode: the shared, cached list (`_discover_all_cached`). See there for the
     arguments."""
+    if _hub_account():
+        # The turn of an account that is not the owner always gets a customer bot's list, whatever its caller passed:
+        # no coding folder (so no terminal and no run_command), no chat upload area, no browser, and no writes into
+        # plugins/, Javis/ (loops, scripts), .git or .claude (`_ghi_vung_bao_ve`). Read from the turn the server
+        # bound, so no header and no caller can widen it.
+        for_bot, staging, workspace_root, coding_ctx_cua_phien = True, False, None, None
     return await _discover_all_cached(
         mode, vault_root, include_plugins, include_ambient, force_refresh=force_refresh, force_lazy=force_lazy,
         staging=staging, workspace_root=workspace_root, coding_ctx_cua_phien=coding_ctx_cua_phien, for_bot=for_bot,
@@ -3274,7 +3313,7 @@ def _has_connections():
         return False
 
 
-def claude_config_path(mode="full", vault_root=None, bot=False):
+def claude_config_path(mode="full", vault_root=None, bot=False, bearer=None):
     """Ghi file --mcp-config 1 entry 'javis'. 0 connection bật → None (giữ hành vi cũ:
     không config → Claude dùng MCP sẵn của máy).
 
@@ -3293,12 +3332,17 @@ def claude_config_path(mode="full", vault_root=None, bot=False):
 
     File tách riêng theo brain (hậu tố băm) vì đây là file DÙNG CHUNG cho mọi phiên: hai bot
     hai brain chạy cùng lúc mà ghi chung một file là brain nọ đọc header của brain kia.
+
+    `bearer` (2026-12-15): the key of ONE turn (turn_context.issue_key) of an account that is not the owner, sent in
+    place of the install's hub token, so the engine of that turn holds nothing that outlives it. The file is that
+    turn's own (named after the key) and is written even with no connection, because the turn's file tools come only
+    from the hub. The caller removes it when the turn ends.
     """
     mode = (mode or "full").strip().lower()
     # The "read_docs" bot level needs no connection at all: its tools come from the bot's own brain.
-    if not _has_connections() and mode != chatbot_doc_tools.MODE:
+    if not bearer and not _has_connections() and mode != chatbot_doc_tools.MODE:
         return None
-    headers = {"Authorization": f"Bearer {hub_token()}", "X-Javis-Mode": mode,
+    headers = {"Authorization": f"Bearer {bearer or hub_token()}", "X-Javis-Mode": mode,
                "X-Javis-Engine": "claude"}
     hau_to = ""
     if vault_root:
@@ -3308,6 +3352,8 @@ def claude_config_path(mode="full", vault_root=None, bot=False):
     if bot:
         headers["X-Javis-Bot"] = "1"
         hau_to += "_bot"
+    if bearer:
+        hau_to += "_turn_" + hashlib.sha256(str(bearer).encode("utf-8")).hexdigest()[:16]
     p = STATE_DIR / f".mcp_hub_{mode}{hau_to}.json"
     # X-Javis-Engine=claude: báo hub đây là engine Claude (có tool native mcp__* của connector
     # tài khoản Claude) → javis_connections/lazy search kèm gợi ý ambient. Codex/engine API không gắn.

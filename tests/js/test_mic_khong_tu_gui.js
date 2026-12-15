@@ -123,7 +123,11 @@ const ghiUser = (server.match(GHI_USER) || []).length;
 // 0.441.0 adds the tenth, main._gate_luu_luot: a Javis Gate note (chat_bridge.ghi_chep) in which ChatGPT or Claude
 // records what the OWNER said in that outside chat. It carries the Gate block naming its source, and no engine runs on
 // it. Written by an outside AI the owner connected and allowed (Draft or Full level), never the mic.
-check("chỉ 10 chỗ ghi vai user (web + bot + 3 Live + duyệt quy trình + nối tiếp việc nền + gửi thêm lúc đang chạy, web và kênh + ghi chép Javis Gate)", ghiUser === 10, ghiUser);
+// 2026-12-15 adds the eleventh, main._member_message: a message an account other than the owner TYPED and sent in its
+// own confined chat (member_chat.py). Typed by that person, never the mic.
+check("chỉ 11 chỗ ghi vai user (web + bot + 3 Live + duyệt quy trình + nối tiếp việc nền + gửi thêm lúc đang chạy, web và kênh + ghi chép Javis Gate + chat tài khoản)", ghiUser === 11, ghiUser);
+check("the eleventh write sits INSIDE _member_message",
+  /async def _member_message[\s\S]{0,6000}append_message, conv_sid, "user", text, client_msg_id=cmid or None\)/.test(server));
 check("chỗ thứ sáu nằm TRONG _start_followup_turn",
   /async def _start_followup_turn[\s\S]{0,1600}store\.append_message\(conv_sid, "user", text\)/.test(server));
 const approvalBody = server.slice(server.indexOf('if action == "wf_resume":'), server.indexOf('if action == "resume_now":'));
