@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.744.0] - 2026-12-15
+### Added
+- Each account other than the owner keeps its own choices: menu order, voice, default brain and main model, read and changed through `GET /me/prefs` and `POST /me/prefs`. The owner's choices stay on the Settings and Models pages.
+- A new chat of an account opens on its own default brain and runs on the model it picked. Voice notes in its turns use its own voice.
+### Security
+- A stored brain or model is only a wish, checked again on every turn: only a brain the account may open, only a model connected on this install and granted by the owner (its turns spend the owner's key or plan). A grant taken back, a key removed or a card signed out falls back to the install's choice. Removing an account removes its choices.
+- A choices file that cannot be read is never overwritten, so other accounts' choices are not lost.
+
 ## [0.743.1] - 2026-12-15
 ### Security
 - The owner's Zalo bot no longer sends background results to a chat outside its allowed list while the list is empty, the same as the Telegram bot.
