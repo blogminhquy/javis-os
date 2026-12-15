@@ -36,6 +36,7 @@ MIN_GAP = 30           # seconds: "Measure again" pressed sooner reuses the last
 OLD_LOG = 14 * 86400   # a log not written for this long is "old"
 TAGS = {"cache": "ok", "logs": "ok", "docker": "ask", "backups": "ask", "trash": "ask", "brain": "keep", "javis": "keep"}
 LOG_FILE = re.compile(r".*\.log(\.\d+)?$")
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0   # no console flashing up on Windows
 
 _lock = threading.Lock()
 _latest: dict | None = None
@@ -115,11 +116,11 @@ def docker(device: int, timeout: float) -> dict | None:
         return None
     try:
         root = subprocess.run([exe, "info", "--format", "{{.DockerRootDir}}"], capture_output=True, text=True,
-                              timeout=min(5, timeout)).stdout.strip()
+                              timeout=min(5, timeout), creationflags=NO_WINDOW).stdout.strip()
         if not root or os.stat(root).st_dev != device:
             return None
         out = subprocess.run([exe, "system", "df", "--format", "{{json .}}"], capture_output=True, text=True,
-                             timeout=min(15, timeout)).stdout
+                             timeout=min(15, timeout), creationflags=NO_WINDOW).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     size = reclaimable = 0
