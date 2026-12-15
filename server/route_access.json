@@ -861,6 +861,7 @@
 "POST /teams/{team_id}/tasks/{task_id}/extend": "owner",
 "POST /teams/{team_id}/tasks/{task_id}/unblock": "owner",
 "POST /teams/{team_id}/work_mode": "owner",
+"POST /telegram/allow": "owner",
 "POST /telegram/restart": "owner",
 "POST /telegram/send-file": "owner",
 "POST /telegram/test": "owner",

@@ -49,7 +49,7 @@ Muốn cho người khác (vợ/chồng, nhân viên...) dùng chung bot: nhờ 
 
 1. Vào **Kênh Admin** (nhóm **Kết nối**) trên dashboard, chọn tab **Telegram**.
 2. Ở bước **1. Kết nối bot**, dán chuỗi token vào ô **Bot token**. (Token đã lưu thì cạnh nhãn hiện "✓ đã lưu"; để trống ô này nếu không muốn đổi.)
-3. Ở bước **2. Ai được dùng**, dán Chat ID vào ô **Chat ID được phép**. Nhiều người dùng chung thì dán nhiều ID cách nhau dấu phẩy, ví dụ `123456789, 987654321`.
+3. Ở bước **2. Ai được dùng**, dán Chat ID vào ô **Chat ID được phép**. Nhiều người dùng chung thì dán nhiều ID cách nhau dấu phẩy, ví dụ `123456789, 987654321`. Không muốn tra Chat ID thì để trống ô này, bật bot, nhắn cho bot một câu: bot đưa lại mã ghép nối, còn trên tab Telegram hiện một dòng có tên bạn và mã đó, bấm **Cho phép** là xong.
 4. Bấm **Lưu và bật kênh** ở cuối tab.
 
 Javis lưu cấu hình và tự khởi động bot ngay (không cần nút restart riêng). Nhãn cạnh tên kênh chuyển sang "Đang khởi động" rồi "Đang chạy" sau vài giây. Về sau muốn tạm tắt bot thì gạt **công tắc** ở đầu tab: công tắc có tác dụng ngay, không cần bấm Lưu, và token vẫn được giữ.
@@ -60,7 +60,7 @@ Nhãn màu cạnh tên kênh và khung ngay dưới nó là trạng thái thật
 
 | Dòng trạng thái | Nghĩa |
 |---|---|
-| 🟢 Bot đang nhận tin | Bot chạy tốt, nhắn cho bot là Javis trả lời. Dòng này kèm số chat ID được phép, hoặc cảnh báo "MỌI NGƯỜI nhắn được (chưa giới hạn ID)" |
+| 🟢 Bot đang nhận tin | Bot chạy tốt, nhắn cho bot là Javis trả lời. Dòng này kèm số chat ID được phép, hoặc "chưa cho phép ai" khi ô còn trống |
 | ⚪ Chưa cài đặt | Chưa có token. Làm bước 1 rồi bấm Lưu và bật kênh |
 | ⚪ Đang tắt | Đã có token nhưng công tắc đang tắt. Gạt công tắc để bật |
 | ⏳ Đang khởi động bot | Bot vừa được bật, chờ vài giây |
@@ -227,8 +227,8 @@ Chi tiết cách gõ `/model`:
 
 ## Giới hạn quyền: chỉ mình bạn dùng bot
 
-- Ô **Chat ID được phép dùng** chính là whitelist. Chỉ các tài khoản Telegram có ID trong danh sách mới nhắn được với bot. Người lạ nhắn vào sẽ nhận: "Bạn không có quyền dùng bot Javis này."
-- Nếu để trống ô Chat ID: bất kỳ ai tìm ra bot đều dùng được. Không nên để trống, vì bot có thể chạm vào vault và số liệu của bạn. Luôn đặt ít nhất 1 Chat ID.
+- Ô **Chat ID được phép dùng** chính là whitelist. Chỉ các tài khoản Telegram có ID trong danh sách mới nhắn được với bot. Người lạ nhắn vào nhận một mã ghép nối, và hiện trên tab Telegram kèm tên và mã đó, chờ bạn bấm **Cho phép** hoặc **Bỏ qua**. Chuông thông báo cũng báo khi có người mới chờ.
+- Để trống ô Chat ID nghĩa là **chưa ai dùng được** bot (từ ngày 15/12/2026). Trước đó để trống là ai tìm ra bot cũng dùng được, với đủ quyền như chính bạn. Máy nào đang để trống thì nhận một thông báo trên chuông; bạn chỉ cần nhắn bot một câu rồi bấm Cho phép.
 - Cho thêm người dùng chung 1 bot: thêm Chat ID của họ vào ô, cách nhau dấu phẩy, rồi **Lưu & bật**. Nút **Gửi test** sẽ gửi tin thử tới TẤT CẢ ID và báo rõ ID nào lỗi (thường do người đó chưa bấm Start bot).
 - Mỗi người có **mạch hội thoại riêng**: ngữ cảnh của từng Chat ID tách biệt, không lẫn sang người khác, và hai người có thể nhắn cùng lúc mà không phải chờ nhau. `/reset` và `/stop` chỉ tác động phiên của chính người gõ. Tuy vậy tất cả vẫn **chung một vault và cùng quyền** (ai cũng đọc/ghi được dữ liệu, số liệu, brain của bạn) - chỉ thêm ID người bạn tin tưởng. Cần tách bạch hoàn toàn cả dữ liệu thì dựng Javis + bot riêng cho mỗi người.
 
@@ -303,7 +303,7 @@ Nhóm **Hệ thống** ở đầu trang **Cài đặt** cũng hiện nhanh Teleg
 
 **Gửi test thành công nhưng nhắn cho bot không thấy trả lời.** Test và nhận tin là hai việc khác nhau. Kiểm tra dòng trạng thái có phải 🟢 **Bot đang nhận tin** không. Nếu đang ⚪ hoặc 🔴, xử lý theo dòng đó (bật lại, hoặc sửa lỗi 409).
 
-**Nhắn cho bot bị trả lời "Bạn không có quyền dùng bot Javis này."** Chat ID bạn đặt trong Javis không khớp tài khoản đang nhắn. Lấy lại Chat ID đúng bằng @userinfobot, dán vào ô Chat ID rồi Lưu & bật.
+**Nhắn cho bot bị trả lời "Bạn chưa được cấp quyền dùng Javis này" kèm mã ghép nối.** Tài khoản đang nhắn chưa có trong ô Chat ID. Vào tab Telegram, bấm **Cho phép** ở dòng có đúng mã đó; hoặc lấy Chat ID bằng @userinfobot, dán vào ô rồi Lưu & bật.
 
 **Tin "🤔 Javis đang xử lý…" đứng yên không đổi chữ.** Lượt đó chưa gọi công cụ nào nên chưa có gì để báo, hoặc engine đang chờ. Xong việc nó sẽ đổi thành dòng vết (`⚙ ...` hoặc `✓ Trả lời trực tiếp`). Nếu nó kẹt mãi ở "🤔" mà không có câu trả lời nào theo sau thì lượt đó đã hỏng, xem dòng trạng thái ở trang **Kênh Admin**.
 
