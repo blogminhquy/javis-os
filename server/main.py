@@ -7848,6 +7848,54 @@ async def github_worktrees_clean(payload: dict = Body(None)):
     return {"ok": True, "report": await asyncio.to_thread(lambda: worktree_janitor.sweep(**kw))}
 
 
+# ---- Old Codex session logs (codex_log_janitor, 2026-12-15) ----
+_CODEX_LOG_TASKS: set = set()
+
+
+async def _codex_log_sweep(dry_run: bool = False) -> dict:
+    """One cleanup of the Codex session logs. The token statistics are read from those files, so they are refreshed
+    first; when that refresh fails the run is skipped rather than lose a day of statistics."""
+    import codex_log_janitor
+    if not dry_run and not await _usage_refresh_once():
+        return {"skipped": "usage statistics could not be refreshed", "removed": 0, "freed": 0}
+    return await asyncio.to_thread(lambda: codex_log_janitor.sweep(dry_run=dry_run))
+
+
+@app.on_event("startup")
+async def _codex_log_janitor_start():
+    """Once a day, delete Codex session logs older than 7 days and keep each account's logs under 3 GB
+    (JAVIS_CODEX_LOG_DAYS, JAVIS_CODEX_LOG_MAX_GB; JAVIS_CODEX_LOG_CLEANUP=0 turns it off). Starts 7 minutes after
+    start-up, apart from the worktree cleanup."""
+    import codex_log_janitor
+
+    async def _loop():
+        await asyncio.sleep(420)
+        while True:
+            try:
+                if codex_log_janitor.enabled():
+                    await _codex_log_sweep()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                print(f"[codex logs] loop: {type(e).__name__}: {e}", file=sys.stderr)
+            await asyncio.sleep(codex_log_janitor.INTERVAL_SECONDS)
+    _CODEX_LOG_TASKS.add(asyncio.create_task(_loop()))
+
+
+@app.get("/codex/logs")
+async def codex_logs_status():
+    """Size of the Codex session logs per ChatGPT account, the cleanup settings, and the last cleanup."""
+    import codex_log_janitor
+    return {"ok": True, "usage": await asyncio.to_thread(codex_log_janitor.usage),
+            "last": codex_log_janitor.last_report()}
+
+
+@app.post("/codex/logs/clean")
+async def codex_logs_clean(payload: dict = Body(None)):
+    """Run the Codex log cleanup now with the settings in force. `dry_run` only lists what would go."""
+    return {"ok": True, "report": await _codex_log_sweep(dry_run=bool((payload or {}).get("dry_run")))}
+
+
 @app.post("/antigravity/check")
 async def antigravity_check(brain: str = "brain"):
     """Chạy thử MỘT lượt thật, VÀ soát lại xem hub MCP đã vào cấu hình của `agy` chưa.
