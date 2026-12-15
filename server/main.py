@@ -189,6 +189,7 @@ import accounts          # the accounts of this install besides the owner's
 import brain_scope       # records a folder outside the brain list being used as a brain
 import access            # the one question "may this account do this", and the class of every route
 import member_chat       # the confined chat of a signed-in account that is not the owner
+import user_prefs        # each account's own menu order, voice, default brain and main model (2026-12-15)
 import capability_registry   # Phase 2: registry dẫn xuất, không phải nguồn sự thật
 import capability_resolver   # Phase 3: resolver deterministic chỉ chạy shadow
 import context_compiler      # Phase 4: capsule + quota preflight + quality gate shadow
@@ -24093,6 +24094,36 @@ def _member_brain(user_id, brain) -> tuple:
     return ("", why) if why else (root, "")
 
 
+def _member_default_brain(user_id) -> str:
+    """The brain a NEW chat of this account opens on: its own default (user_prefs) while it may still open it, else
+    the install's ("brain"). A grant taken back makes the choice fall away quietly; it never opens anything."""
+    want = str(user_prefs.get(user_id).get("default_brain") or "").strip()
+    if not want:
+        return "brain"
+    root, why = _member_brain(user_id, want)
+    return want if root and not why else "brain"
+
+
+def _member_model_refusal(mcfg, prov) -> str:
+    """Why an account may not pick `prov` as its own main model, "" when it may: a known engine that has a confined
+    path for accounts (member_chat.engine_refusal) and, for an API engine, a key on this install."""
+    d = _provider_def(prov)
+    if not d:
+        return localefmt.chu("Không có bộ não này.", "There is no such model.")
+    return member_chat.engine_refusal(prov, d.get("kind", "cli"), _provider_key(mcfg, d))
+
+
+def _member_model_cfg(user_id, mcfg) -> dict:
+    """The model settings an account's turn runs on: the install's, with MAIN replaced by the account's own choice
+    while that choice can still run here. Checked on every turn, so a key removed later falls back to the install."""
+    pick = user_prefs.get(user_id).get("main_model") or {}
+    prov = str(pick.get("provider") or "")
+    if not prov or _member_model_refusal(mcfg, prov):
+        return mcfg
+    model = str(pick.get("model") or "") or model_routing.profile(mcfg, prov).get("model") or ""
+    return {**mcfg, "main": {"provider": prov, "model": model}}
+
+
 def _member_brain_name(root) -> str:
     """The name the provider is asked about for the brain of an account's turn (member_chat.brain_name), the same
     name its opening was granted under. "" when it has none: then nothing is written there."""
@@ -24240,11 +24271,15 @@ async def _member_message(principal, payload, reply) -> None:
     if sid_in in _MEMBER_RUNNING or sum(1 for e in _MEMBER_RUNNING.values()
                                         if e["user"] == uid) >= member_chat.MAX_RUNNING:
         return await refuse(sid_in, member_chat.busy())
-    # The chat's own brain wins over the brain picked on screen, as in the owner's chat.
-    root, why = _member_brain(uid, (row or {}).get("brain") or payload.get("brain") or "brain")
+    # The chat's own brain wins over the brain picked on screen, as in the owner's chat. A NEW chat on the default
+    # ("brain", what the picker sends when left alone) opens on the account's own default brain (user_prefs).
+    want = (row or {}).get("brain") or payload.get("brain") or "brain"
+    if not row and want == "brain":
+        want = await asyncio.to_thread(_member_default_brain, uid)
+    root, why = _member_brain(uid, want)
     if why:
         return await refuse(sid_in, why)
-    mcfg = cfgmod.read_settings().get("model", {})
+    mcfg = await asyncio.to_thread(_member_model_cfg, uid, cfgmod.read_settings().get("model", {}))
     prov, kind, api_key, api_model = _chat_provider(mcfg)
     why = member_chat.engine_refusal(prov, kind, api_key)
     if why:
@@ -24272,6 +24307,48 @@ async def _member_message(principal, payload, reply) -> None:
                                               api_model, mcfg))
     _MEMBER_RUNNING[conv_sid]["task"] = task
     task.add_done_callback(lambda _t, sid=conv_sid: _MEMBER_RUNNING.pop(sid, None))
+
+
+@app.get("/me/prefs")
+async def me_prefs(request: Request):
+    """The signed-in account's own choices (user_prefs.py). The owner's live in Settings, so the owner gets none."""
+    who = identity.of(request)
+    if who.is_owner:
+        return {"owner": True, "prefs": {}}
+    return {"owner": False, "prefs": await asyncio.to_thread(user_prefs.get, who.user_id)}
+
+
+@app.post("/me/prefs")
+async def me_prefs_set(request: Request):
+    """Change the signed-in account's own choices. A brain must be one it may open, a model one an account may run on
+    here; both are checked again on every turn. A key sent as null is cleared."""
+    who = identity.of(request)
+    if who.is_owner or not who.known:
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Lựa chọn của chủ máy nằm ở trang Cài đặt và Models.",
+            "The owner's choices live on the Settings and Models pages.")}, status_code=400)
+    raw = await _read_capped_body(request, 16 * 1024)
+    try:
+        patch = json.loads(raw or b"{}") if raw is not None else None
+        if patch is None:
+            raise user_prefs.PrefsError("too large")
+        changes = user_prefs.clean(patch)
+    except (ValueError, UnicodeDecodeError) as e:
+        return JSONResponse({"ok": False, "error": str(e)[:200]}, status_code=400)
+    uid = who.user_id
+    if changes.get("default_brain"):
+        _root, why = await asyncio.to_thread(_member_brain, uid, changes["default_brain"])
+        if why:
+            return JSONResponse({"ok": False, "error": why}, status_code=400)
+    if changes.get("main_model"):
+        why = _member_model_refusal(cfgmod.read_settings().get("model", {}), changes["main_model"]["provider"])
+        if why:
+            return JSONResponse({"ok": False, "error": why}, status_code=400)
+    try:
+        prefs = await asyncio.to_thread(user_prefs.update, uid, changes)
+    except user_prefs.PrefsError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    return {"ok": True, "prefs": prefs}
 
 
 async def _member_chat_socket(ws, principal) -> None:
