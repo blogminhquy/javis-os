@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.747.0] - 2026-12-16
+### Thêm mới
+- **Gỡ nhiều Fanpage một lượt.** Cửa sổ Fanpage đã kết nối có ô tích ở mỗi Trang, ô "Chọn tất cả" và nút "Gỡ đã chọn". Chọn tất cả chỉ tích các Trang đang hiện theo ô tìm, nên tìm một App ID rồi chọn tất cả là gỡ đúng các Trang của App đó. Cuối cùng báo bao nhiêu Trang đã gỡ, bot nào đã tắt và Trang nào lỗi.
+- **Nút Nối Instagram trên từng Trang** chưa gắn Instagram: mở sẵn form kết nối với App của Trang và lựa chọn Messenger + Instagram.
+### Cải thiện
+- **Form kết nối Meta gọn lại.** Chọn "Nối những gì" bằng hai thẻ: Messenger (mọi app dùng được, chọn sẵn) hoặc Messenger + Instagram, rồi một nút Đăng nhập Facebook. App Meta mới chưa có quyền Instagram không còn bị Facebook báo "Invalid Scopes" ngay lần đăng nhập đầu. Bỏ nút Huỷ (đã có dấu X), "Dán token" thành dòng chữ nhỏ.
+- **Đăng nhập lại không đổi chế độ bình luận** của Trang đã nối: ô Bình luận Fanpage trong form chỉ áp cho Trang mới, nên chuyển Trang sang App khác hay thêm Instagram không làm mất lựa chọn trên từng thẻ.
+
 ## [0.746.0] - 2026-12-15
 ### Thêm mới
 - Trước khi cập nhật, Javis kiểm mọi gói và plugin đang cài với bản sắp lên. Gói khai không hợp bản mới, hay plugin viết cho số plugin API mà bản mới đã bỏ, thì Javis báo tên từng cái và hỏi: vẫn cập nhật hay chờ gói có bản mới. Không có gì vướng thì cập nhật như cũ.
