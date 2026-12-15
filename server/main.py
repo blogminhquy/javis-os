@@ -7767,6 +7767,76 @@ async def _grok_daily_update():
     asyncio.create_task(_loop())
 
 
+# ---- Automatic cleanup of chat worktrees (worktree_janitor, 2026-12-15) ----
+_WORKTREE_JANITOR_TASKS: set = set()
+_WORKTREE_JANITOR_LOCK = asyncio.Lock()
+
+
+def _chat_last_active(sid: str):
+    try:
+        return float((get_store().get_session(sid) or {}).get("updated_at") or 0)
+    except Exception:  # noqa: BLE001 - unknown counts as long idle; the unsaved-work rule still guards the files
+        return 0.0
+
+
+def _chat_turn_running(sid: str) -> bool:
+    try:
+        return _CHAT_RUNTIME.get_job(sid) is not None
+    except Exception:  # noqa: BLE001 - unknown counts as busy: refusing a delete is the safe mistake
+        return True
+
+
+async def _worktree_sweep(**kw) -> dict:
+    """One cleanup run in a worker thread. Two runs never overlap (the loop and a "clean now")."""
+    import worktree_janitor
+    async with _WORKTREE_JANITOR_LOCK:
+        return await asyncio.to_thread(worktree_janitor.sweep, _chat_last_active, _chat_turn_running, **kw)
+
+
+@app.on_event("startup")
+async def _worktree_janitor_start():
+    """Every 6 hours (every 30 minutes while the disk is low), remove the worktrees of quiet chats that hold nothing
+    unsaved or unpushed. Starts 5 minutes after start-up. JAVIS_WORKTREE_IDLE_DAYS=0 turns it off."""
+    import worktree_janitor
+
+    async def _loop():
+        await asyncio.sleep(300)
+        while True:
+            try:
+                if worktree_janitor.enabled():
+                    await _worktree_sweep()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                print(f"[worktree cleanup] loop: {type(e).__name__}: {e}", file=sys.stderr)
+            await asyncio.sleep(worktree_janitor.next_interval())
+    _WORKTREE_JANITOR_TASKS.add(asyncio.create_task(_loop()))
+
+
+@app.get("/github/worktrees")
+async def github_worktrees_status():
+    """Space taken by chat worktrees now, the cleanup settings in force, and the last cleanup report."""
+    import worktree_janitor
+    return {"ok": True, "usage": await asyncio.to_thread(worktree_janitor.usage),
+            "last": worktree_janitor.last_report()}
+
+
+@app.post("/github/worktrees/clean")
+async def github_worktrees_clean(payload: dict = Body(None)):
+    """Run the cleanup now. `idle_hours` (optional) overrides the idle rule, 0 = any quiet chat; `dry_run` only lists.
+    The safety rules hold either way: a chat with a turn or a GitHub job in flight, or a worktree with unsaved or
+    unpushed work, is never touched."""
+    p = payload or {}
+    kw = {"dry_run": bool(p.get("dry_run"))}
+    if p.get("idle_hours") not in (None, ""):
+        try:
+            kw["idle_seconds"] = max(0.0, float(p.get("idle_hours"))) * 3600
+        except (TypeError, ValueError):
+            return JSONResponse({"ok": False, "error": localefmt.chu("idle_hours phải là một số.",
+                                                                     "idle_hours must be a number.")}, status_code=400)
+    return {"ok": True, "report": await _worktree_sweep(**kw)}
+
+
 @app.post("/antigravity/check")
 async def antigravity_check(brain: str = "brain"):
     """Chạy thử MỘT lượt thật, VÀ soát lại xem hub MCP đã vào cấu hình của `agy` chưa.
@@ -10805,6 +10875,36 @@ def _inherited_repos(row, persona, brain: str) -> list:
     return names
 
 
+async def _revive_chat_worktrees(ws, sid: str, brain: str) -> None:
+    """Rebuild the GitHub worktrees the cleanup took from this chat (worktree_janitor), on the chat's own branch,
+    before the engine reads its folder. A failure is logged and the turn goes on."""
+    try:
+        import github_repos
+        if not await asyncio.to_thread(github_repos.missing_worktrees, sid):
+            return
+        if ws is not None:
+            await ws.send_text(json.dumps({"type": "status", "content": localefmt.chu(
+                "Đang dựng lại thư mục làm việc của cuộc này...", "Restoring this chat's working folder...")}))
+        revived = await asyncio.to_thread(github_repos.revive_worktrees, sid, brain)
+        if revived:
+            print(f"[worktree revive] {sid[:12]} {', '.join(revived)}", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 - a worktree that cannot come back must never break the turn
+        print(f"[worktree revive] {sid[:12]}: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _work_dir_revived(sid: str, brain: str = "") -> str:
+    """`coding_store.cwd_cua_phien` after rebuilding a worktree the cleanup took (team turns run in a thread)."""
+    if not sid:
+        return ""
+    try:
+        import github_repos
+        if github_repos.missing_worktrees(sid):
+            github_repos.revive_worktrees(sid, brain)
+    except Exception as e:  # noqa: BLE001
+        print(f"[worktree revive] {sid[:12]}: {type(e).__name__}: {e}", file=sys.stderr)
+    return coding_store.cwd_cua_phien(sid)
+
+
 async def _seed_chat_repos(ws, row, brain: str, persona) -> None:
     """Attach the repos of the chat's project or assistant BEFORE the engine starts, so this very turn runs in them.
     Each repo is offered once per chat (a repo detached from the chat stays detached). A failure is said in one line
@@ -10812,6 +10912,7 @@ async def _seed_chat_repos(ws, row, brain: str, persona) -> None:
     sid = (row or {}).get("id") or ""
     if not sid:
         return
+    await _revive_chat_worktrees(ws, sid, brain)
     try:
         import github_repos
         names = await asyncio.to_thread(_inherited_repos, row, persona, brain)
@@ -36444,7 +36545,8 @@ def _team_engine_for(team, agent_key, role):
         vault = str(_brain_root(root))
         cwd = ""
         try:
-            cwd = coding_store.cwd_cua_phien(team.get("session_id") or "") if team.get("session_id") else ""
+            # Runs in the runner's worker thread (`_prepare`), so rebuilding a cleaned worktree here blocks no loop.
+            cwd = _work_dir_revived(team.get("session_id") or "", root) if team.get("session_id") else ""
         except Exception:  # noqa: BLE001 - a broken folder binding falls back to the brain
             cwd = ""
         hub_mode = team_gate.HUB_MODE if gate_id else TEAM_WORK_MODE

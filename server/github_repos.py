@@ -1339,6 +1339,40 @@ def forget_session(sid: str) -> Dict[str, Any]:
     return {"kept": kept}
 
 
+def missing_worktrees(sid: str) -> List[Dict[str, Any]]:
+    """GitHub folders bound to the chat whose worktree is gone (the cleanup took it, or it was deleted by hand)."""
+    out = []
+    for folder in coding_store.thu_muc_cua_phien(str(sid or "")):
+        if folder.get("nguon") != SOURCE:
+            continue
+        wt = coding_store.worktree_thu_muc(sid, folder["id"])
+        if not (wt and Path(wt).is_dir()):
+            out.append(folder)
+    return out
+
+
+def revive_worktrees(sid: str, brain: str = "") -> List[str]:
+    """Rebuild the worktrees of a chat that lost them, before an engine starts in it (2026-12-15).
+
+    The worktree cleanup (worktree_janitor) removes the worktree of a chat that has been quiet for days, only when it
+    holds nothing unsaved and every commit is on GitHub. The branch `javis/<chat>` stays in the clone, so the chat's
+    next turn gets the same branch back here. Without this the turn would fall back to the shared clone
+    (`thu_muc_cua_phien` uses the folder itself when the worktree is missing), where every chat would edit the same
+    files. Returns the names revived; a repo that cannot be rebuilt (clone gone, git error) is skipped and logged.
+    """
+    revived: List[str] = []
+    for folder in missing_worktrees(sid):
+        rec = _rec_for_folder(brain, folder)
+        if not rec or not Path(rec.get("path") or "").is_dir():
+            continue
+        try:
+            ensure_worktree(sid, rec)
+            revived.append(rec.get("full_name") or folder.get("repo") or "")
+        except Exception as e:  # noqa: BLE001 - one repo failing must not stop the turn
+            print(f"[worktree revive] {str(sid)[:12]} {folder.get('repo')}: {type(e).__name__}: {e}", file=sys.stderr)
+    return revived
+
+
 def set_checks(brain: str, full_name: str, checks: Optional[List[Dict[str, str]]]) -> Dict[str, Any]:
     """Save the repo's local check commands (None = go back to the suggested ones)."""
     rec = find(brain, full_name)
