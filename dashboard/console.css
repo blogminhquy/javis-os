@@ -5071,6 +5071,29 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   color: var(--text2); }
 .aj .aj-ask-more .aj-cancel { margin-left: 0; color: var(--danger-ink); }
 .aj-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Failed-check card (2026-12-15): amber, not red (the job is done and red is for errors); "Done so far" first, three
+   lines with Show all; each point one line with a tick box, details folded; a quiet "Add a note" under the buttons. */
+.aj-job.aj-ask.aj-ask-check { border-left-color: var(--warn-ink); }
+.aj-ask-check .aj-ask-kind { color: var(--warn-ink); }
+.aj-ask-sec { display: grid; gap: 4px; }
+.aj-ask-did-t { font-size: 14px; line-height: 1.55; color: var(--text); overflow-wrap: anywhere; }
+.aj-clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.aj-link-btn { justify-self: start; background: none; border: 0; padding: 2px 0; font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--accent); cursor: pointer; }
+.aj-ask-pick { list-style: none; padding-left: 0; gap: 6px; }
+.aj-pt { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.aj-pt-ck { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent-solid); cursor: pointer; }
+.aj-pt-minor { display: inline-block; font-size: 12px; font-weight: 600; color: var(--text2); background: var(--surface-2);
+  border-radius: 999px; padding: 0 7px; vertical-align: 1px; }
+.aj-pt-detail { margin: 2px 0 0 26px; font-size: 13px; line-height: 1.5; color: var(--text2); overflow-wrap: anywhere; }
+.aj-ask-sub { display: flex; justify-content: center; margin-top: -2px; }
+.aj-chip-soft { font-size: 12px; color: var(--text2); background: var(--surface-2); border-radius: 999px; padding: 1px 8px; }
+@media (max-width: 860px) {
+  .aj-ask-did-t { font-size: 16px; }
+  .aj-pt-ck { width: 22px; height: 22px; margin-top: 1px; }
+  .aj-link-btn, .aj-pt-detail, .aj-chip-soft { font-size: 14px; }
+  .aj-link-btn { min-height: 36px; }
+}
 @media (max-width: 860px) {
   .aj-ask-kind { font-size: 14px; }
   .aj-ask-wait, .aj-ask-who, .aj-ask-hint, .aj-ask-foot { font-size: 13px; }

@@ -8,6 +8,31 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.737.0] - 2026-12-15
+### Added
+- **Store channels can now bring comments into the inbox**, like Facebook comments: they sit under Comments, show the post card on top, and every comment has a Reply button. The Pancake chat pack uses this for TikTok, Shopee, Lazada... comments.
+### Improved
+- **Channel account settings can offer a choice**, not only a number, so a channel pack can let you pick a mode (such as how comments are handled).
+
+## [0.736.0] - 2026-12-15
+### Added
+- **Javis cleans up old Codex session logs.** Once a day, logs not written for 7 days are deleted, and each ChatGPT account keeps its logs under 3 GB (oldest first when over). The Codex folder no longer grows to tens of GB.
+- **Old chats still carry on.** A chat in use keeps writing to its log, so it stays; a chat left for longer is re-seeded from Javis's own history on its next turn. Token statistics are refreshed before each cleanup, so no figures are lost.
+- Change it with `JAVIS_CODEX_LOG_DAYS` and `JAVIS_CODEX_LOG_MAX_GB`, or turn it off with `JAVIS_CODEX_LOG_CLEANUP=0`.
+
+## [0.735.0] - 2026-12-15
+### Improved
+- **Failed-check cards are shorter and easier to read.** The first line says "Done, 3 points not met", the work done comes first, each open point is one short plain line, and ids and times fold under "Show details". The card is amber now; red is kept for real errors.
+- **Tick what to redo instead of typing.** Press "Use the result", or tick a few points and press "Redo 2 points" to fix only those.
+- **Minor slips no longer stop a job.** A few minutes off or rough wording lets the job finish, with the slips noted in the result instead of a red card asking you to choose.
+- **The failed-check message is short and has buttons.** On Telegram and in the chat it carries the result, the open points and two buttons, "Use the result" and "Run it again".
+
+## [0.734.0] - 2026-12-15
+### Added
+- **The machine keeps only the code copies of chats being worked in.** When a chat starts a turn, the other Dev chats quiet for more than 30 minutes give their working folder back. A merged PR or an archived chat frees that chat's folder at once. Small VPS machines no longer fill up with old worktrees.
+- **No work is lost.** A folder goes only when it holds no unsaved edit and every commit is on GitHub; a chat that is running, waiting for CI or has an open PR keeps it. Message that chat again and Javis rebuilds the folder on the branch it was using.
+- Change the 30 minutes with `JAVIS_WORKTREE_KEEP_MINUTES` (0 keeps only the chat running now), or turn it off with `JAVIS_WORKTREE_CLEANUP=0`.
+
 ## [0.733.0] - 2026-12-15
 ### Improved
 - **System health is now a tab of the Resources page**, next to Alerts, instead of a button on the Updates page. Background failures and interface errors show as two compact cards that read better on a phone.

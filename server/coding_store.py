@@ -387,6 +387,11 @@ def dat_rang_buoc(sid: str, *, thu_muc_id: Optional[str] = None, nhanh: Optional
         return dict(cu)
 
 
+def all_bindings() -> Dict[str, Dict[str, Any]]:
+    """Every session's binding, keyed by session id (a copy: the worktree cleanup reads it, never writes it)."""
+    return {str(sid): dict(rb) for sid, rb in _load()["phien"].items() if isinstance(rb, dict)}
+
+
 def sessions_using(tid: str) -> List[str]:
     """Session ids whose binding still lists folder `tid` (main or extra), 0.159.0."""
     out = []

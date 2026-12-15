@@ -100,7 +100,7 @@ check("the block carries acceptance_check so the chat card can warn", '"acceptan
 check("push_to_chat gắn khối SAU khi bóc (không tự bóc mất)",
       re.search(r"clean = channel_context\.strip_control_blocks\(text or \"\"\)\.strip\(\)[\s\S]{0,400}"
                 r"_k = khoi_viec\(viec\)", MAIN) is not None)
-check("kênh web nhận bản riêng cho thẻ", "push_to_chat(sid, (web or text) if viec else text, viec=viec)" in MAIN)
+check("kênh web nhận bản riêng cho thẻ", "push_to_chat(sid, (web or text) if viec else text, viec=viec, buttons=buttons)" in MAIN)
 bg = MAIN[MAIN.index("async def _voice_bg_task("):MAIN.index("async def _start_resumed_turn(")]
 check("việc nền giọng: kết quả mang thẻ", "push_to_chat(conv_sid, out or \"(việc nền xong nhưng không có nội dung)\", viec=viec)" in bg)
 check("việc nền giọng: lỗi không còn in tên lớp ngoại lệ Python ra khung chat",

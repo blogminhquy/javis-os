@@ -236,18 +236,70 @@
   }
   function boxId(j) { return "ajAsk-" + String(j.id).replace(/[^A-Za-z0-9_-]/g, "_"); }
 
+  // ───────────── the failed-check card (2026-12-15) ─────────────
+  // It led with a question ("Accept the result or fix it?"), put the checker's one long sentence of ids and times in a
+  // single bullet, showed "Done so far" last with raw markdown, a hint seen on almost every card (the job always fixes
+  // itself once first) and made "Fix" the main button though a fix round had just failed. Now: the first line says what
+  // happened and how many points are open, "Done so far" comes first (three lines, Show all), each point is one short
+  // line with a tick box (details folded), "Use the result" is the main button until a point is ticked, then
+  // "Redo N points" sends only those. A note is optional, behind "Add a note".
+  function checkPoints(j) {
+    return ((j.ask && j.ask.points) || []).map(function (p) {
+      return typeof p === "string" ? { text: p, detail: "", minor: false }
+        : { text: String((p && p.text) || ""), detail: String((p && p.detail) || ""), minor: !!(p && p.minor) };
+    }).filter(function (p) { return p.text; });
+  }
+  function picksOf(j, ui) {
+    var n = checkPoints(j).length;
+    return ((ui.askPick && ui.askPick[j.id]) || []).filter(function (i) { return i >= 0 && i < n; });
+  }
+  // The note sent with a redo: the ticked points when only some are, then the owner's own words.
+  function fixNote(j, ui, text) {
+    var pts = checkPoints(j), pick = picksOf(j, ui), head = "";
+    if (pick.length && pick.length < pts.length) {
+      head = tw("ajobs.ask.fix_only") + "\n" + pick.map(function (i) {
+        var p = pts[i];
+        return "- " + p.text + (p.detail ? " (" + p.detail + ")" : "");
+      }).join("\n");
+    }
+    return [head, String(text || "").trim()].filter(Boolean).join("\n\n");
+  }
+  var DID_FOLD = 160;
+  function didHtml(j, ui, text) {
+    if (!text) return "";
+    var long = text.length > DID_FOLD, open = !!(ui.askMore && ui.askMore[j.id]);
+    return '<div class="aj-ask-sec"><div class="aj-ask-who">' + esc(tw("ajobs.ask.did_l")) + "</div>" +
+      '<div class="aj-ask-did-t' + (long && !open ? " aj-clamp" : "") + '">' + esc(shortPaths(text)) + "</div>" +
+      (long ? '<button type="button" class="aj-link-btn" data-aj-ask-more="' + esc(j.id) + '">' +
+        esc(tw(open ? "ajobs.ask.less" : "ajobs.ask.more")) + "</button>" : "") + "</div>";
+  }
+  function checkBodyHtml(j, ui) {
+    var pts = checkPoints(j), pick = picksOf(j, ui), id = esc(j.id);
+    var showDetail = !!(ui.askDetail && ui.askDetail[j.id]);
+    var hasDetail = pts.some(function (p) { return p.detail; });
+    var list = pts.map(function (p, i) {
+      var on = pick.indexOf(i) >= 0;
+      return '<li><label class="aj-pt' + (on ? " aj-pt-on" : "") + '"><input type="checkbox" class="aj-pt-ck" data-aj-pt="' + id +
+        '" data-i="' + i + '"' + (on ? " checked" : "") + "><span>" + esc(shortPaths(p.text)) +
+        (p.minor ? ' <span class="aj-pt-minor">' + esc(tw("ajobs.ask.minor")) + "</span>" : "") + "</span></label>" +
+        (showDetail && p.detail ? '<div class="aj-pt-detail">' + esc(shortPaths(p.detail)) + "</div>" : "") + "</li>";
+    }).join("");
+    var points = pts.length
+      ? '<div class="aj-ask-sec"><div class="aj-ask-who">' + esc(tw("ajobs.ask.check_head")) + "</div>" +
+        '<ul class="aj-ask-pts aj-ask-pick">' + list + "</ul>" +
+        (hasDetail ? '<button type="button" class="aj-link-btn" data-aj-ask-detail="' + id + '">' +
+          esc(tw(showDetail ? "ajobs.ask.details_hide" : "ajobs.ask.details")) + "</button>" : "") + "</div>"
+      : '<div class="aj-ask-q">' + esc(tw("ajobs.ask.check_none")) + "</div>";
+    return '<div class="aj-ask-body">' + didHtml(j, ui, (j.ask && j.ask.did) || "") + points + "</div>";
+  }
+
   function askBodyHtml(j, ui, k, parts) {
     var a = j.ask || {}, name = ui.name || "";
     if (k === "question") {
       return '<div class="aj-ask-body"><div class="aj-ask-who">' + esc(name ? tw("ajobs.ask.asks", { name: name }) : tw("ajobs.ask.asks_plain")) +
         '</div><div class="aj-ask-q">' + esc(shortPaths(a.text || reasonText(j.reason))) + "</div></div>";
     }
-    if (k === "check") {
-      var pts = (a.points || []).map(function (p) { return "<li>" + esc(shortPaths(p)) + "</li>"; }).join("");
-      return '<div class="aj-ask-body"><div class="aj-ask-who">' + esc(tw("ajobs.ask.check_head")) + "</div>" +
-        (pts ? '<ul class="aj-ask-pts">' + pts + "</ul>" : '<div class="aj-ask-q">' + esc(tw("ajobs.ask.check_none")) + "</div>") +
-        (a.retried ? '<div class="aj-ask-hint">' + esc(tw("ajobs.ask.check_retried")) + "</div>" : "") + "</div>";
-    }
+    if (k === "check") return checkBodyHtml(j, ui);
     var text = k === "review" ? (j.ask ? tw("ajobs.ask.review_body") : tw("ajobs.next.wf_review"))
       : k === "permission" ? tw("ajobs.ask.permission_body")
       : k === "stuck" ? (a.text || tw("ajobs.ask.stuck_body"))
@@ -255,6 +307,12 @@
       : (parts.why || (j.next && j.next.code !== "needs_you" ? nextText(j) : "") || reasonText((j.next && j.next.reason) || j.reason) ||
         tw("ajobs.next.needs_you_plain"));
     return '<div class="aj-ask-body"><div class="aj-ask-q">' + esc(shortPaths(text)) + "</div></div>";
+  }
+
+  // The first line: what to decide, or for a failed check what happened ("Done, 3 points not met").
+  function kindLabel(j, k) {
+    var n = k === "check" && j.ask ? checkPoints(j).length : 0;
+    return n ? tw("ajobs.ask.k.check_n", { n: n }) : tw(ASK_LABEL[k]);
   }
 
   function askHtml(j, ui, parts) {
@@ -270,8 +328,12 @@
     // The decision buttons, main one first. A question answers in its box; a job from Auto, a team or a workflow keeps
     // the buttons its source offers (change engine, resume, priority).
     if (j.ask && k === "check" && box !== "fix") {
-      acts = btn("primary aj-ask-fix", "data-aj-ask-box", "rotate-cw", "ajobs.ask.fix") +
-        btn("aj-ask-accept", "data-aj-ask-accept", "check", "ajobs.ask.accept");
+      var picked = picksOf(j, ui).length;
+      var redo = '<button type="button" class="ws-btn ' + (picked ? "primary " : "") + 'aj-ask-redo" data-aj-ask-redo="' + id + '"' + dis +
+        ">" + ic("rotate-cw") + esc(picked ? tw("ajobs.ask.fix_n", { n: picked }) : tw("ajobs.ask.fix")) + "</button>";
+      var keep = btn((picked ? "" : "primary ") + "aj-ask-accept", "data-aj-ask-accept", "check", "ajobs.ask.accept");
+      acts = picked ? redo + keep : keep + redo;
+      rowExtra = '<button type="button" class="aj-link-btn aj-ask-note" data-aj-ask-box="' + id + '">' + esc(tw("ajobs.ask.note")) + "</button>";
     } else if (j.ask && k === "review" && box !== "change") {
       acts = btn("primary aj-ask-approve", "data-aj-ask-approve", "check", "ajobs.ask.approve") +
         btn("aj-ask-change", "data-aj-ask-box", "", "ajobs.ask.change");
@@ -298,22 +360,24 @@
     }
     var err = ui.askErr && ui.askErr[j.id] ? '<div class="aj-err" role="alert">' + esc(ui.askErr[j.id]) + "</div>" : "";
     // A workflow run waiting for review has no ask; its last step's output is what the owner approves.
-    var didText = a.did || (!j.ask && k === "review" ? String(j.result || "").slice(0, 400) : "");
+    var didText = k === "check" ? "" : a.did || (!j.ask && k === "review" ? String(j.result || "").slice(0, 400) : "");
     var did = didText ? '<div class="aj-ask-did"><span class="aj-ask-did-l">' + esc(tw("ajobs.ask.did")) + "</span> " +
       esc(shortPaths(didText)) + "</div>" : "";
     var wait = waitText(j.updated_at, ui.now);
     // With no decision button of its own, Open is the way forward, so it stays in the action row.
     var inFoot = !!(acts || box), open = inFoot ? parts.open : "", row = acts || (inFoot ? "" : parts.open + rowExtra);
+    var note = k === "check" && acts ? '<div class="aj-ask-sub">' + rowExtra + "</div>" : "";
     var foot = '<div class="aj-ask-foot"><span class="aj-src">' + ic(SOURCE_ICON[j.source] || "circle") + esc(sourceText(j)) + "</span>" +
+      (k === "check" && a.retried ? '<span class="aj-chip-soft">' + esc(tw("ajobs.ask.check_retried")) + "</span>" : "") +
       (parts.roles || "") +
       (parts.lines.length ? '<span class="aj-ask-line">' + esc(parts.lines.join(" · ")) + "</span>" : "") +
       (open || parts.cancel ? '<span class="aj-ask-more">' + open + parts.cancel + "</span>" : "") + "</div>";
     return '<li class="aj-job aj-needs_you aj-ask aj-ask-' + k + '" data-aj-id="' + id + '">' +
-      '<div class="aj-ask-top"><span class="aj-ask-kind">' + ic(ASK_ICON[k]) + esc(tw(ASK_LABEL[k])) + "</span>" +
+      '<div class="aj-ask-top"><span class="aj-ask-kind">' + ic(ASK_ICON[k]) + esc(kindLabel(j, k)) + "</span>" +
         (wait ? '<span class="aj-ask-wait">' + esc(tw("ajobs.ask.waited", { when: wait })) + "</span>" : "") + "</div>" +
       '<div class="aj-title" title="' + esc(parts.title) + '">' + esc(cleanTitle(parts.title, ui.name)) + "</div>" +
       askBodyHtml(j, ui, k, parts) + did + parts.link + boxHtml + err +
-      (row ? '<div class="aj-acts aj-ask-acts">' + row + "</div>" : "") + foot + "</li>";
+      (row ? '<div class="aj-acts aj-ask-acts">' + row + "</div>" : "") + note + foot + "</li>";
   }
 
   // ───────────── the Waiting card (2026-12-09) ─────────────
@@ -702,7 +766,8 @@
     var st = { data: null, nonce: "",
       ui: { filter: "", source: "", assignOpen: false, step: "edit", kind: "task", draft: "", criteria: "", target: "chat",
         link: "", verifier: "", verifyFor: null, targets: null, name: opts.name, cancelling: {}, busy: {}, canVerify: true,
-        agents: [], noAssign: !!opts.noAssign, doneOpen: readDoneOpen(), askBox: {}, askDraft: {}, askErr: {} } };
+        agents: [], noAssign: !!opts.noAssign, doneOpen: readDoneOpen(), askBox: {}, askDraft: {}, askErr: {},
+        askPick: {}, askMore: {}, askDetail: {} } };
     var alive = true, seq = 0, timer = null, poll = null;
     function q(s) { return encodeURIComponent(s); }
     function others() {
@@ -823,6 +888,7 @@
       if (!id || st.ui.busy[j.id]) return;
       var text = String(st.ui.askDraft[j.id] || "").trim();
       if (what === "send") what = boxOf(j, st.ui);
+      if (what === "redo") { what = "fix"; text = ""; }
       if ((what === "answer" || what === "change") && !text) {
         st.ui.askErr[j.id] = tw("ajobs.ask.need_text"); draw();
         var ta = host.querySelector && host.querySelector("#" + boxId(j)); if (ta && ta.focus) ta.focus();
@@ -831,7 +897,7 @@
       if (what === "grant" && typeof confirm === "function" && !confirm(tw("kanban.confirm_grant"))) return;
       if (what === "answer" && a.via === "answer") req = postForm("/kanban/task/answer", { id: id, answer: text, brain: b });
       else if (what === "answer" || what === "change") req = postForm("/kanban/task/followup", { id: id, text: text, brain: b });
-      else if (what === "fix") req = postForm("/kanban/task/acceptance", { id: id, decision: "fix", note: text, brain: b });
+      else if (what === "fix") req = postForm("/kanban/task/acceptance", { id: id, decision: "fix", note: fixNote(j, st.ui, text), brain: b });
       else if (what === "accept") req = postForm("/kanban/task/acceptance", { id: id, decision: "accept", brain: b });
       else if (what === "approve") req = postForm("/kanban/task/move", { id: id, status: "done", brain: b });
       else if (what === "grant") req = postForm("/kanban/task/grant", { id: id, brain: b });
@@ -841,7 +907,7 @@
       req.then(function (res) {
         delete st.ui.busy[j.id];
         if (!res.ok) { st.ui.askErr[j.id] = tw("ajobs.action_err", { e: (res.j && res.j.error) || "" }); draw(); return; }
-        delete st.ui.askDraft[j.id]; delete st.ui.askBox[j.id];
+        delete st.ui.askDraft[j.id]; delete st.ui.askBox[j.id]; delete st.ui.askPick[j.id];
         // Queued is not running: with AI self-running off the job only waits in the queue, so say so.
         st.ui.note = tw(ASK_OK[what], { title: cleanTitle(titleText(j), opts.name) }) +
           (res.j && res.j.orchestration === "off" && what !== "accept" && what !== "approve" ? " " + tw("ajobs.ask.ok_board_off") : "");
@@ -962,6 +1028,13 @@
         draw(); load(false); return;
       }
       if (cl.contains("aj-ask-ta")) { st.ui.askDraft[t.dataset.ajAskTa] = t.value; return; }
+      if (cl.contains("aj-pt-ck")) {
+        if (e.type === "input") return;            // a tick box fires input AND change: act once, on change
+        var pid = t.dataset.ajPt, pi = Number(t.dataset.i), cur = (st.ui.askPick[pid] || []).filter(function (x) { return x !== pi; });
+        if (t.checked) cur.push(pi);
+        st.ui.askPick[pid] = cur.sort(function (x, y) { return x - y; });
+        draw(); return;
+      }
       if (cl.contains("aj-crit")) { st.ui.criteria = t.value; st.nonce = ""; return; }
       if (cl.contains("aj-text")) { st.ui.draft = t.value; st.nonce = ""; return; }
       if (cl.contains("aj-target")) { st.ui.target = t.value; st.nonce = ""; return; }
@@ -1006,7 +1079,10 @@
       }
       if (d.ajOrchOn) { if (!st.ui.busy.orch) turnOn(); return; }
       if (d.ajStart) { var js = byId(d.ajStart); if (js) startJob(js); return; }
-      var ja = byId(d.ajAskSend || d.ajAskAccept || d.ajAskApprove || d.ajAskGrant || d.ajAskRetry || d.ajAskBox || d.ajAskClose || "");
+      if (d.ajAskMore) { st.ui.askMore[d.ajAskMore] = !st.ui.askMore[d.ajAskMore]; draw(); return; }
+      if (d.ajAskDetail) { st.ui.askDetail[d.ajAskDetail] = !st.ui.askDetail[d.ajAskDetail]; draw(); return; }
+      var ja = byId(d.ajAskSend || d.ajAskAccept || d.ajAskApprove || d.ajAskGrant || d.ajAskRetry || d.ajAskRedo || d.ajAskBox ||
+        d.ajAskClose || "");
       if (ja) {
         if (d.ajAskBox) {
           st.ui.askBox[ja.id] = askKind(ja) === "check" ? "fix" : "change"; delete st.ui.askErr[ja.id]; draw();
@@ -1014,7 +1090,8 @@
           return;
         }
         if (d.ajAskClose) { delete st.ui.askBox[ja.id]; delete st.ui.askErr[ja.id]; draw(); return; }
-        askDo(ja, d.ajAskSend ? "send" : d.ajAskAccept ? "accept" : d.ajAskApprove ? "approve" : d.ajAskGrant ? "grant" : "retry");
+        askDo(ja, d.ajAskSend ? "send" : d.ajAskAccept ? "accept" : d.ajAskApprove ? "approve" : d.ajAskGrant ? "grant"
+          : d.ajAskRedo ? "redo" : "retry");
         return;
       }
       if (d.ajCancel) { var jc = byId(d.ajCancel); if (jc) cancelJob(jc); return; }
@@ -1086,7 +1163,7 @@
       .then(function (j) { return j && j.ok ? (j.counts || {}) : null; }, function () { return null; });
   }
 
-  var api = { html: html, liveHtml: liveHtml, jobHtml: jobHtml, askHtml: askHtml, askKind: askKind, waitHtml: waitHtml, cleanTitle: cleanTitle,
+  var api = { html: html, liveHtml: liveHtml, jobHtml: jobHtml, askHtml: askHtml, askKind: askKind, fixNote: fixNote, waitHtml: waitHtml, cleanTitle: cleanTitle,
     shortPaths: shortPaths, waitText: waitText, toolbarHtml: toolbarHtml, assignHtml: assignHtml,
     confirmHtml: confirmHtml, titleText: titleText, outcomeText: outcomeText, resultText: resultText, badgeHtml: badgeHtml, archiveHtml: archiveHtml, doneHtml: doneHtml, whenText: whenText, repeatText: repeatText, statusOf: statusOf, statusText: statusText, nextText: nextText, reasonText: reasonText, relTime: relTime, mount: mount, loadCounts: loadCounts,
     RELOAD_MS: RELOAD_MS, setStrings: function (o) { STR = o || {}; } };

@@ -49,7 +49,7 @@ check("question: the whole question from the marker on, even at the end of a lon
       a["text"].startswith("Lệnh #T11 chạm stop trước hay chạm TP trước?") and "không đủ để biết thứ tự" in a["text"]
       and "[[NEEDS_INPUT]]" not in a["text"], a["text"])
 check("question: the work before the question rides along, short", a["did"].startswith("Đã chấm 10 lệnh")
-      and len(a["did"]) <= agent_jobs.DID_CHARS, a["did"])
+      and len(a["did"]) <= agent_jobs.ASK_DID_CHARS, a["did"])
 a = agent_jobs.ask_of({"id": "t1", "status": "blocked", "block_kind": "needs_input", "block_reason": "Gửi cho ai?",
                        "result": "", "metadata": {"qa": [{"q": "Gửi báo giá cho chị Lan hay anh Minh?"}]}})
 check("question without the marker in the result: the stored question", a["text"] == "Gửi báo giá cho chị Lan hay anh Minh?", a)
@@ -60,9 +60,25 @@ check("question already answered in the log: falls back to the block reason", a[
 a = agent_jobs.ask_of({"id": "t2", "status": "blocked", "block_kind": "acceptance_failed", "result": "Bảng chấm lệnh xong.",
                        "block_reason": "- Đoán thứ tự chạm stop dù thiếu dữ liệu\n- Thiếu nguồn số liệu",
                        "metadata": {"acceptance_fixes": 1}})
+P = lambda *xs: [{"text": x, "detail": "", "minor": False} for x in xs]  # noqa: E731
 check("failed check: the checker's points, the work done, and that it already fixed itself once",
-      a["kind"] == "check" and a["points"] == ["Đoán thứ tự chạm stop dù thiếu dữ liệu", "Thiếu nguồn số liệu"]
+      a["kind"] == "check" and a["points"] == P("Đoán thứ tự chạm stop dù thiếu dữ liệu", "Thiếu nguồn số liệu")
       and a["did"] == "Bảng chấm lệnh xong." and a["retried"] is True, a)
+# 2026-12-15: the checker's own short points (with their details) win over the reason text.
+a = agent_jobs.ask_of({"id": "t2", "status": "blocked", "block_kind": "acceptance_failed",
+                       "result": "Em đã sửa chữ và ảnh cho **13 bài ưu tiên**.\n## Kết quả\n`WordPress` có 14 bài.",
+                       "block_reason": "- 4 bài lệch giờ (#1, #2)",
+                       "metadata": {"acceptance_points": [{"text": "4 bài lệch giờ", "detail": "#1, #2", "minor": False},
+                                                          {"text": "", "detail": "x"}, "rác"]}})
+check("failed check: stored points as they are, empty or broken ones dropped",
+      a["points"] == [{"text": "4 bài lệch giờ", "detail": "#1, #2", "minor": False}], a["points"])
+check("done so far: markdown marks dropped, one paragraph",
+      a["did"] == "Em đã sửa chữ và ảnh cho 13 bài ưu tiên. Kết quả WordPress có 14 bài.", a["did"])
+long_did = "Câu một khá dài để thử cắt. " * 40
+check("done so far: a long result is cut at the end of a sentence, never mid-word",
+      agent_jobs.plain_did(long_did).endswith("cắt.") and len(agent_jobs.plain_did(long_did)) <= agent_jobs.ASK_DID_CHARS)
+check("done so far: no sentence end in reach, cut at a word with an ellipsis",
+      agent_jobs.plain_did("chữ " * 300).endswith("chữ…"), agent_jobs.plain_did("chữ " * 300)[-10:])
 a = agent_jobs.ask_of({"id": "t3", "status": "review", "result": "Bài viết đã xong", "metadata": {}})
 check("review: kind and result", a == {"task_id": "t3", "kind": "review", "did": "Bài viết đã xong"}, a)
 a = agent_jobs.ask_of({"id": "t4", "status": "blocked", "block_kind": "capability", "block_reason": tasks.LY_DO_CAN_QUYEN})
@@ -122,7 +138,7 @@ class _Board:
 jobs = agent_jobs._kanban_jobs("ak_1", "meo", root, None, _Board(store), None, None)
 j = next((x for x in jobs if x["id"] == f"kanban:{tid}"), None)
 check("Jobs tab: the failed check lands in Needs you with its ask", j and j["bucket"] == "needs_you" and j["ask"]["kind"] == "check"
-      and j["ask"]["points"] == ["Đoán thứ tự chạm stop", "Thiếu nguồn"] and j["ask"]["task_id"] == tid, j)
+      and j["ask"]["points"] == P("Đoán thứ tự chạm stop", "Thiếu nguồn") and j["ask"]["task_id"] == tid, j)
 check("Jobs tab: jobs not waiting on the owner carry no ask", all(x.get("ask") is None for x in jobs if x["bucket"] != "needs_you"))
 
 # The Waiting card: a job queued behind another of the same assistant names that job; with AI self-running off it

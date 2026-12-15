@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+import sys
 import threading
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
@@ -1248,10 +1249,22 @@ async def check_post_merge(row: Dict[str, Any]) -> Dict[str, Any]:
                            f"**{fn}**: merged, but the checks on {row.get('base_branch')} after the merge failed. "
                            "Waiting next jobs will not start until the branch is green again."), False,
                    once=f"postred:{sid}:{fn}:{sha}")
+        if not st().queue_list(sid):
+            _release_worktrees(sid)
         return row
     row = st().update(sid, fn, post_merge="green")
     await maybe_next(sid)
     return row
+
+
+def _release_worktrees(sid: str) -> None:
+    """Every repo of the chat is merged and checked and no next job waits: the chat is done working, so its worktree
+    goes now, in the background (worktree_janitor, 2026-12-15). Its next turn rebuilds it on the branch it was on."""
+    try:
+        import worktree_janitor
+        worktree_janitor.release_chat_soon(sid, trigger="merged")
+    except Exception as e:  # noqa: BLE001 - a cleanup must never break the watcher
+        print(f"[worktree cleanup] merged {str(sid)[:12]}: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 async def maybe_next(sid: str) -> bool:
@@ -1261,6 +1274,7 @@ async def maybe_next(sid: str) -> bool:
         return False
     job = st().queue_take(sid)
     if not job:
+        _release_worktrees(sid)
         return False
     prompt = (f"{FIX_MARKER} Việc kế tiếp người dùng đã giao (PR trước đã merge, kiểm tra sau merge đã qua):\n"
               f"{job['text']}\n\nLàm việc này trên nhánh mới tách từ nhánh chính mới nhất. Chỉ làm đúng việc này.")

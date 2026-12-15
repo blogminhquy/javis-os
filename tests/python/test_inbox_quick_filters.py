@@ -107,7 +107,7 @@ check("3. the customer profile rule is unchanged: private chats that are not com
       profile == {dm_plain, dm_phone, ig_dm_mail, zalo_phone, look_alike}, profile)
 with conversations._lock:
     sql_profile = {r[0] for r in conversations._conn().execute(
-        "SELECT c.id FROM conversations c WHERE " + conversations._PROFILE_CHAT_SQL).fetchall()}
+        "SELECT c.id FROM conversations c WHERE " + conversations._profile_chat_sql()).fetchall()}
 check("3. and its SQL twin says the same", sql_profile == profile, sql_profile)
 
 # ---- 4. the endpoint ----------------------------------------------------------------------------------------------------

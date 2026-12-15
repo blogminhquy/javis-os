@@ -1606,6 +1606,7 @@ class TaskStore:
                 # A new instruction is a new piece of work: it gets its own automatic fix round.
                 meta.pop("acceptance_fixes", None)
                 meta.pop("acceptance_from", None)
+                meta.pop("acceptance_points", None)
                 self._db.execute(
                     """UPDATE tasks SET status='ready', block_kind='', block_reason='', attempts=0,
                        metadata_json=?, claimed_by='', claim_expires_at=0, not_before=0,
@@ -1680,6 +1681,8 @@ class TaskStore:
                     return None, "not_waiting"
                 meta = _loads(row["metadata_json"], {})
                 reason = str(row["block_reason"] or "").strip()[:QA_TEXT_MAX]
+                # The points were for this decision; the next check writes its own.
+                meta.pop("acceptance_points", None)
                 if decision == "fix":
                     qa = [x for x in (meta.get("qa") or []) if isinstance(x, dict)]
                     qa.append({"kind": "acceptance_fix", "q": reason, "a": reason, "by": by,
@@ -1715,11 +1718,15 @@ class TaskStore:
         return self.get_task(task_id), ""
 
     def set_acceptance(self, task_id: str, state: str, why: str = "",
-                       handoff: Optional[list] = None) -> Optional[dict]:
+                       handoff: Optional[list] = None, meta: Optional[dict] = None) -> Optional[dict]:
         """Record a re-check of a finished job (0.411.0). `state`: "checking" while it runs, "ai" when it passed,
         "failed" when it did not, "unverified" when the checker could not run again. Only a done or review job is
         touched. A failed re-check goes straight to the owner as `acceptance_failed` (fix and run again, or accept
-        as is): the owner asked for this check, so the job is not rerun behind their back."""
+        as is): the owner asked for this check, so the job is not rerun behind their back.
+
+        `meta` (2026-12-15): metadata keys the check sets alongside (its points, its small notes); a `None` value
+        drops the key."""
+        extra = dict(meta or {})
         with self._lock:
             self._tx()
             try:
@@ -1730,6 +1737,12 @@ class TaskStore:
                     self._db.rollback()
                     return None
                 meta = _loads(row["metadata_json"], {})
+                if state != "checking":
+                    for key, value in extra.items():
+                        if value is None:
+                            meta.pop(key, None)
+                        else:
+                            meta[key] = value
                 if state == "failed":
                     reason = (why or "").strip()[:QA_TEXT_MAX]
                     meta["acceptance_check"] = "failed"
