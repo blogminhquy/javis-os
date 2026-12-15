@@ -9,7 +9,8 @@ pack to catch up.
 Two checks, both read only:
 - packs: `packs.compat_with(target)`, the range each installed pack states;
 - plugins: the plugin API range of the target (`plugin_api.api_range` on that release's copy of plugin_api.py)
-  against the `requires_api` of every enabled plugin that does not ship with the app (pack, user and brain plugins).
+  against the `requires_api` of every plugin running now that does not ship with the app (pack, user and brain
+  plugins). One that is off, or already refused, is left out: the update changes nothing for it.
 
 The release's plugin_api.py is fetched by the caller (it knows where releases live). When it cannot be read, only the
 packs are checked and `api_unknown` says so: this check warns, it never blocks an update on its own guess.
@@ -20,7 +21,7 @@ import plugins_host
 
 
 def plugin_conflicts(version, oldest, vault_roots=()) -> list:
-    """Enabled plugins, not shipped with the app, that a core offering plugin API `oldest`..`version` would not load:
+    """Plugins running now, not shipped with the app, that a core offering plugin API `oldest`..`version` would not load:
     [{"kind": "plugin", "id", "name", "needs"}]."""
     out, seen = [], set()
     for root in [None, *[str(r) for r in vault_roots or () if r]]:
@@ -30,7 +31,7 @@ def plugin_conflicts(version, oldest, vault_roots=()) -> list:
             continue
         for p in items:
             key = (p.get("source"), p.get("dir"))
-            if key in seen or p.get("source") == "bundled" or not p.get("enabled"):
+            if key in seen or p.get("source") == "bundled" or not p.get("loaded"):
                 continue
             seen.add(key)
             need = int(p.get("requires_api") or 0)
@@ -40,13 +41,13 @@ def plugin_conflicts(version, oldest, vault_roots=()) -> list:
     return out
 
 
-def conflicts(target_version, api_source=None, vault_roots=()) -> dict:
+def conflicts(target_version, api_source=None, vault_roots=(), lang="vi") -> dict:
     """What would stop working on Javis `target_version`:
     {"items": [...], "api_unknown": bool}. `api_source`: the text of that release's plugin_api.py, None when it could
-    not be read. Never raises: a check that fails reports nothing rather than blocking the owner."""
+    not be read; `lang` names the packs. Never raises: a check that fails reports nothing rather than blocking the owner."""
     items = []
     try:
-        for p in packs.compat_with(str(target_version or "")):
+        for p in packs.compat_with(str(target_version or ""), lang):
             items.append({"kind": "pack", "id": p["id"], "name": p["name"], "range": p["range"]})
     except Exception as e:  # noqa: BLE001
         print(f"[update check] packs: {type(e).__name__}: {e}")

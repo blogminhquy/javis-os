@@ -103,7 +103,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 import datetime as _dtmod  # noqa: E402
 _recent_iso = _dtmod.datetime.now().isoformat(timespec="seconds")
 us.write_state({"phase": "pulling", "started_at": _recent_iso})
-_r = asyncio.run(main.do_update())
+_r = asyncio.run(main._update_core())
 check("update đang chạy (started_at gần đây) → 409", isinstance(_r, JSONResponse) and _r.status_code == 409)
 us.write_state({"phase": "idle"})  # dọn để không kẹt
 check("có hàm _git_head", callable(getattr(main, "_git_head", None)))
@@ -120,7 +120,7 @@ async def _wt_no():
 main._deploy_mode = lambda: "docker"
 main._watchtower_reachable = _wt_no
 us.write_state({"phase": "restarting", "started_at": "2000-01-01T00:00:00"})
-_rs = asyncio.run(main.do_update())
+_rs = asyncio.run(main._update_core())
 check("phase cũ kẹt (started_at rất cũ) → KHÔNG 409, cho chạy lại (docker→400)",
       isinstance(_rs, JSONResponse) and _rs.status_code == 400)
 main._deploy_mode = _om
@@ -135,7 +135,7 @@ async def _wt_false():
 main._deploy_mode = lambda: "docker"
 main._watchtower_reachable = _wt_false
 us.write_state({"phase": "idle"})
-_rd = asyncio.run(main.do_update())
+_rd = asyncio.run(main._update_core())
 check("docker no-watchtower → 400", isinstance(_rd, JSONResponse) and _rd.status_code == 400)
 check("early-return nhả claim → phase idle (không kẹt preparing)", us.read_state().get("phase") == "idle")
 main._deploy_mode = _orig_mode
@@ -168,25 +168,25 @@ _old_src = os.environ.get("JAVIS_IMAGE_SOURCE")
 os.environ["JAVIS_IMAGE_SOURCE"] = "git.javisos.com/javis-os"   # official image (stamped by the release workflow)
 try:
     us.write_state({"phase": "idle"})
-    _ri = asyncio.run(main.do_update())
+    _ri = asyncio.run(main._update_core())
     _body = json.loads(_ri.body) if isinstance(_ri, JSONResponse) else {}
     check("image chưa lên → báo chờ đóng gói, không gọi Watchtower",
           isinstance(_ri, JSONResponse) and _ri.status_code == 409 and _body.get("retry") is True
           and "đang đóng gói" in _body.get("error", "") and _asked == ["0.65.27"])
     check("image chưa lên → nhả claim, bấm lại được ngay", us.read_state().get("phase") == "idle")
     _published["v"] = True
-    _ok = asyncio.run(main.do_update())
+    _ok = asyncio.run(main._update_core())
     check("image đã lên → gọi Watchtower, phase restarting",
           isinstance(_ok, dict) and _ok.get("ok") is True and us.read_state().get("phase") == "restarting")
     _published["v"] = None
     us.write_state({"phase": "idle"})
-    _ok2 = asyncio.run(main.do_update())
+    _ok2 = asyncio.run(main._update_core())
     check("không hỏi được GHCR → không chặn oan, vẫn gọi Watchtower", isinstance(_ok2, dict) and _ok2.get("ok") is True)
     # 0.267.0 (a user's VPS stuck on 0.206.0): an image built on a PC and loaded onto the VPS is in no registry.
     os.environ["JAVIS_IMAGE_SOURCE"] = ""
     _triggered.clear()
     us.write_state({"phase": "idle"})
-    _sb = asyncio.run(main.do_update())
+    _sb = asyncio.run(main._update_core())
     _sbb = json.loads(_sb.body) if isinstance(_sb, JSONResponse) else {}
     check("self-built image → says pulling cannot update it, names the official image, never calls Watchtower",
           isinstance(_sb, JSONResponse) and _sb.status_code == 400 and _sbb.get("self_built") is True

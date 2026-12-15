@@ -21248,7 +21248,20 @@ async def _update_conflicts(target: str) -> dict:
     except Exception as e:  # noqa: BLE001
         print(f"[update check] plugin_api.py of {target}: {type(e).__name__}: {e}", file=sys.stderr)
     roots = await asyncio.to_thread(_update_brain_roots)
-    return await asyncio.to_thread(update_check.conflicts, target, source, roots)
+    return await asyncio.to_thread(update_check.conflicts, target, source, roots, localefmt.ngon_ngu_giao_dien())
+
+
+async def _update_conflict_refusal(accept_packs, cur, latest):
+    """The 409 that stops an update a pack or plugin would not survive, or None. Asked last, right before the update
+    really starts, so an owner who says "update anyway" is not then refused for another reason."""
+    if accept_packs or not latest or not _ver_newer(latest, cur):
+        return None
+    found = await _update_conflicts(latest)
+    if not found["items"]:
+        return None
+    _write_update_state({"phase": "idle"})   # nhả claim: the owner decides, nothing ran
+    return JSONResponse({"ok": False, "packs_conflict": found["items"], "current": cur, "latest": latest,
+                         "error": _update_conflict_text(found["items"])}, status_code=409)
 
 
 def _update_conflict_text(items: list) -> str:
@@ -21301,13 +21314,6 @@ async def _update_core(accept_packs: bool = False):
     cur = _read_version()
     latest, _err = await _latest_remote_version(cur)
 
-    if not accept_packs and latest and _ver_newer(latest, cur):
-        found = await _update_conflicts(latest)
-        if found["items"]:
-            _write_update_state({"phase": "idle"})   # nhả claim: the owner decides, nothing ran
-            return JSONResponse({"ok": False, "packs_conflict": found["items"], "current": cur, "latest": latest,
-                                 "error": _update_conflict_text(found["items"])}, status_code=409)
-
     if mode == "docker":
         # 0.267.0 (a user's VPS stuck on 0.206.0): an image built on a PC and loaded onto the VPS is in no registry, so
         # Redeploy, `--pull always` and Watchtower all bring back the same old version. Say what actually updates it.
@@ -21346,6 +21352,9 @@ async def _update_core(accept_packs: bool = False):
                     f"đóng gói theo đợt, thường xong trong ngày). Thử lại sau.",
                     f"v{latest} is released and its Docker image is still being built (images are built in "
                     f"batches, usually within the day). Try again later.")}, status_code=409)
+        refused = await _update_conflict_refusal(accept_packs, cur, latest)
+        if refused is not None:
+            return refused
         token = os.getenv("WATCHTOWER_TOKEN", "")
         started_at = now()
         _write_update_state({"phase": "restarting", "old_version": cur, "target_version": latest,
@@ -21369,6 +21378,9 @@ async def _update_core(accept_packs: bool = False):
                 "The install folder is not a git checkout, so it cannot update itself. Reinstall with "
                 "'git clone' or update manually."),
             "manual": "./update.sh"}, status_code=400)
+    refused = await _update_conflict_refusal(accept_packs, cur, latest)
+    if refused is not None:
+        return refused
     old_sha = _git_head(root)
     _write_update_state({"phase": "preparing", "old_version": cur, "old_sha": old_sha,
                          "target_version": latest, "result": None, "error": None, "stashed": False,

@@ -125,18 +125,18 @@ def _ver(s: str) -> tuple:
     return tuple((ra + [0, 0, 0])[:3])
 
 
-def _hop_compat(dai: str, ban_khac: str = "") -> tuple[bool, str]:
+def _hop_compat(dai: str, other_version: str = "") -> tuple[bool, str]:
     """Dải kiểu '>=0.57.0 <2.0.0' có khớp VERSION hiện tại không. Trả (ok, lý do nếu không).
 
     Dải rỗng nghĩa là không giới hạn. Cú pháp lạ cũng coi là KHÔNG giới hạn chứ không phải
     không khớp: một manifest viết sai không đáng làm gói im lặng biến mất, và giai đoạn sau có
     trình cài để bắt lỗi tử tế hơn.
 
-    `ban_khac`: so với một bản khác bản đang chạy (bản lõi sắp cập nhật lên, update_check.py)."""
+    `other_version`: so với một bản khác bản đang chạy (bản lõi sắp cập nhật lên, update_check.py)."""
     dai = str(dai or "").strip()
     if not dai:
         return True, ""
-    ban = str(ban_khac or "").strip() or _app_version()
+    ban = str(other_version or "").strip() or _app_version()
     if not ban:
         # Không đọc nổi VERSION là lỗi CỦA JAVIS, không phải lỗi của gói. Từ chối mọi gói vì
         # một tệp của chính mình không đọc được thì hỏng nặng hơn nhiều so với cho cài một gói
@@ -585,16 +585,17 @@ def connector_layers() -> dict:
     return dict(_quet()[1])
 
 
-def compat_with(version: str) -> list:
+def compat_with(version: str, lang: str = "vi") -> list:
     """The installed, enabled packs whose `compat.app` range does not take Javis `version` (a core not running yet):
-    [{"id", "name", "range"}]. A pack that does not load now is left out: the update changes nothing for it."""
+    [{"id", "name", "range"}], names in `lang`. A pack that does not load now is left out: the update changes nothing
+    for it."""
     out = []
     for p in _quet()[0]:
         if not p.get("ok") or not p.get("enabled", True):
             continue
         ok, _ = _hop_compat(p.get("compat_app") or "", version)
         if not ok:
-            out.append({"id": p["id"], "name": _chon(p.get("name") or {}, "vi") or p["id"],
+            out.append({"id": p["id"], "name": _chon(p.get("name") or {}, lang) or p["id"],
                         "range": p.get("compat_app") or ""})
     return out
 
