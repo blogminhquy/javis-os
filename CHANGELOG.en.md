@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.747.0] - 2026-12-16
+### Added
+- **Disconnect several Facebook Pages at once.** The connected Pages dialog has a tick box on each Page, a "Select all" box and a "Disconnect selected" button. Select all ticks only the Pages the search shows, so searching an App ID then selecting all removes just that app's Pages. The end shows how many were removed, which bots switched off and which Pages failed.
+- **A Connect Instagram button on each Page** without Instagram: it opens the connect form with the Page's app and Messenger + Instagram already picked.
+### Improved
+- **A tidier Meta connect form.** "What to connect" is two choice cards: Messenger (works with any app, picked by default) or Messenger + Instagram, then one Log in with Facebook button. A new Meta app without Instagram permissions no longer gets "Invalid Scopes" from Facebook on its very first login. The Cancel button is gone (the dialog has its X) and "Paste a token" is a small link.
+- **Logging in again keeps each connected Page's comment mode**: the form's comment picker applies to new Pages only, so moving Pages to another app or adding Instagram keeps what each card says.
+
 ## [0.746.0] - 2026-12-15
 ### Added
 - Before updating, Javis checks every installed pack and plugin against the version it is about to install. A pack whose stated range leaves the new version out, or a plugin built for a plugin API number the new core dropped, is named, and the owner chooses: update anyway, or wait for a new version of it. With nothing in the way the update runs as before.
