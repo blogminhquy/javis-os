@@ -2713,6 +2713,12 @@
       let resp;
       try { resp = await (await fetch("/update", { method: "POST" })).json(); }
       catch (e) { resp = { ok: true, _dropped: true }; }   // đứt kết nối = server đang restart
+      // C2: a pack or plugin the new version cannot run. The owner decides: update anyway, or wait.
+      if (resp && resp.packs_conflict && confirm(resp.error + "\n\n" + window.t("cs.upd_packs_anyway"))) {
+        try { resp = await (await fetch("/update", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                     body: JSON.stringify({ accept_packs: true }) })).json(); }
+        catch (e) { resp = { ok: true, _dropped: true }; }
+      }
       if (resp && resp.ok === false) {
         verUpd.disabled = false;
         renderProgress("preparing", "");

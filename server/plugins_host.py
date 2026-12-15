@@ -837,12 +837,19 @@ def _load_all(vault_root: Optional[str], scope_vault: bool = True) -> dict:
                 errors[slug] = "thiếu plugin.py"
                 continue
             if not plugin_api.supports(manifest):
-                # Built for a newer plugin API than this Javis offers: running it would fail somewhere inside.
-                errors[slug] = localefmt.chu(
-                    f"cần Javis mới hơn (plugin API {plugin_api.required_api(manifest)}, bản này có "
-                    f"{plugin_api.VERSION}). Hãy cập nhật Javis.",
-                    f"needs a newer Javis (plugin API {plugin_api.required_api(manifest)}, this one offers "
-                    f"{plugin_api.VERSION}). Update Javis.")
+                # Built for a plugin API this Javis does not offer: running it would fail somewhere inside.
+                need = plugin_api.required_api(manifest)
+                if need > plugin_api.VERSION:
+                    errors[slug] = localefmt.chu(
+                        f"cần Javis mới hơn (plugin API {need}, bản này có {plugin_api.VERSION}). Hãy cập nhật Javis.",
+                        f"needs a newer Javis (plugin API {need}, this one offers {plugin_api.VERSION}). "
+                        "Update Javis.")
+                else:
+                    errors[slug] = localefmt.chu(
+                        f"viết cho plugin API {need}, bản Javis này chỉ còn {plugin_api.OLDEST}-{plugin_api.VERSION}. "
+                        "Hãy cập nhật plugin.",
+                        f"built for plugin API {need}, this Javis offers {plugin_api.OLDEST}-{plugin_api.VERSION} "
+                        "only. Update the plugin.")
                 continue
             try:
                 ctx = PluginContext(slug, source, pdir, vault_root)

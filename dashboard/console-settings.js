@@ -464,6 +464,12 @@
       progress("preparing", window.t("cs.upd_preparing")); status.textContent = "";
       let resp; try { resp = await (await fetch("/update", { method: "POST" })).json(); }
       catch (e) { resp = { ok: true }; }
+      // C2: a pack or plugin the new version cannot run. The owner decides: update anyway, or wait.
+      if (resp && resp.packs_conflict && confirm(resp.error + "\n\n" + window.t("cs.upd_packs_anyway"))) {
+        try { resp = await (await fetch("/update", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                     body: JSON.stringify({ accept_packs: true }) })).json(); }
+        catch (e) { resp = { ok: true }; }
+      }
       if (resp && resp.ok === false) {
         update.disabled = false; q("updVerProgress").style.display = "none";
         status.innerHTML = WARN_ICON + " " + esc(resp.error || window.t("cs.upd_failed")) + (resp.manual ? " " + window.t("cs.upd_run") + " <code>" + esc(resp.manual) + "</code>" : "");

@@ -1587,6 +1587,7 @@
   "cs.upd_latest": "Running the latest version (v{ver})",
   "cs.upd_nocompare": "could not compare with GitHub",
   "cs.upd_confirm": "Update Javis to the latest version?\nThe app will restart itself; if it fails, the system will try to roll back.",
+  "cs.upd_packs_anyway": "Update anyway? Press Cancel to wait for new versions of them.",
   "cs.upd_preparing": "Preparing the update…",
   "cs.upd_failed": "Could not update.",
   "cs.upd_run": "Run:",

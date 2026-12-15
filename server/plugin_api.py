@@ -7,15 +7,22 @@ it needs and Javis can say what it offers.
 
 - `VERSION` is that number. Adding to the surface (a new method, a new optional parameter at the end, a new key in
   the question) keeps it. Removing or renaming anything, or changing what a parameter means, raises it.
-- A plugin states the lowest number it works with in `plugin.yaml`: `requires_api: 2`. A plugin asking for more than
-  this Javis offers is not loaded, and its card says why. A plugin that states nothing works with every number.
+- A plugin states the number it was built against in `plugin.yaml`: `requires_api: 2`. A Javis offers every number
+  from `OLDEST` to `VERSION`: raising `VERSION` for a breaking change also raises `OLDEST` once the old surface is
+  gone. A plugin asking for a number outside that range is not loaded, and its card says why. A plugin that states
+  nothing works with every number.
+- Before the core updates, Javis reads the new release's range from its copy of this file (`api_range`) and warns
+  the owner about every installed plugin the new core would not load (update_check.py, 2026-12-15).
 - `contract()` is the surface, read from the code itself. `tests/python/test_plugin_api_contract.py` compares it with
   a stored copy and goes red when something a plugin may rely on was taken away without raising `VERSION`.
 """
 import dataclasses
 import inspect
+import re
 
 VERSION = 1
+# The oldest number this Javis still offers. Only ever raised together with VERSION, for a change that breaks plugins.
+OLDEST = 1
 
 # What a plugin may call on `ctx.accounts()`.
 ACCOUNT_FUNCTIONS = ("listed", "get", "create", "rename", "set_password", "set_status", "remove")
@@ -30,9 +37,29 @@ def required_api(manifest) -> int:
     return n if n > 0 else 0
 
 
-def supports(manifest) -> bool:
-    """True when this Javis offers the API number the manifest asks for."""
-    return required_api(manifest) <= VERSION
+def supports(manifest, version=None, oldest=None) -> bool:
+    """True when this Javis (or a Javis offering `oldest`..`version`) offers the API number the manifest asks for."""
+    need = required_api(manifest)
+    if not need:
+        return True
+    top = VERSION if version is None else version
+    low = OLDEST if oldest is None else oldest
+    return low <= need <= top
+
+
+_NUMBER = {name: re.compile(rf"^{name}\s*=\s*(\d+)\s*(?:#.*)?$", re.M) for name in ("VERSION", "OLDEST")}
+
+
+def api_range(source: str):
+    """(version, oldest) a copy of this file offers, read from its text without running it (the copy of a release
+    not installed yet). None when the text has no VERSION. A release from before OLDEST existed offers 1..VERSION."""
+    m = _NUMBER["VERSION"].search(str(source or ""))
+    if not m:
+        return None
+    version = int(m.group(1))
+    o = _NUMBER["OLDEST"].search(str(source or ""))
+    oldest = int(o.group(1)) if o else 1
+    return (version, min(oldest, version))
 
 
 def _parameters(fn) -> list:

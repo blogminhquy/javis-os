@@ -197,6 +197,8 @@ Hai trường `tools` và `hooks` ở đây chỉ để **hiển thị chip trê
 
 Nếu plugin dùng một thứ chỉ bản Javis mới hơn mới có, thêm dòng `requires_api: <số>`. Javis chỉ nạp plugin khi nó có đủ số đó; không đủ thì thẻ plugin báo cần cập nhật Javis. Số hiện tại nằm ở `ctx.api_version` (đang là 1). Không ghi dòng này thì plugin chạy với mọi bản.
 
+Khi một bản lõi mới bỏ hẳn một số cũ (đổi hợp đồng làm vỡ plugin), plugin ghi số cũ đó sẽ không được nạp nữa. Trước khi cập nhật, Javis kiểm mọi gói và plugin đang cài với bản sắp lên. Có cái sẽ ngừng chạy thì Javis báo tên từng cái và hỏi: vẫn cập nhật, hay chờ gói có bản mới.
+
 ### Bước 3: Viết plugin.py
 
 ```python
