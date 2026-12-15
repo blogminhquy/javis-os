@@ -48,9 +48,7 @@ Mã ghép nối để bạn chắc chắn đang cho phép đúng người khi c�
 
 ### Ô Chat ID trống nghĩa là CHƯA AI được phép
 
-Chỗ này Javis **cố ý làm khác Telegram**, đừng ngạc nhiên.
-
-Bên [Telegram](11-telegram.md), để trống ô Chat ID nghĩa là ai tìm ra bot cũng dùng được, và tài liệu phải dặn bạn đừng để trống. Bên Zalo, để trống nghĩa là **chưa ai được phép cả**, mọi người nhắn tới đều rơi vào hàng chờ.
+Để trống nghĩa là **chưa ai được phép cả**, mọi người nhắn tới đều rơi vào hàng chờ. Bot [Telegram](11-telegram.md) của bạn cũng làm y như vậy từ ngày 15/12/2026 (trước đó để trống bên Telegram là ai tìm ra bot cũng dùng được).
 
 Nếu không làm vậy thì chính cái luồng hướng dẫn ở trên sẽ tạo ra một con bot mà bất kỳ ai cũng chạm được vào brain của bạn, trong khoảng thời gian từ lúc bạn bật bot tới lúc bấm Cho phép.
 

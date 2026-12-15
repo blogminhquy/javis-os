@@ -195,6 +195,21 @@ _khoi_zalo = _MAIN[_MAIN.index("# Kênh Zalo Bot của CHỦ"):_MAIN.index("def 
 check("khối Zalo không có em dash (luật CLAUDE.md)", "—" not in _khoi_zalo)
 check("khối Zalo thật sự là phần mới, không rỗng", len(_khoi_zalo) > 3000, len(_khoi_zalo))
 
+# Background sends: an empty list reaches nobody, like the turns (2026-12-15). Before, an empty Zalo list let a
+# result go to any chat id it was handed.
+import httpx  # noqa: E402
+dat_cau_hinh(enabled=True, token="t", chat_id="")
+_da_goi = []
+_client_that = httpx.AsyncClient
+httpx.AsyncClient = lambda *a, **kw: _da_goi.append(1) or _client_that(
+    transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"ok": True})))
+try:
+    ok, ly_do = asyncio.run(_that_send("6ede9afa66b88fe6d6a9", "kết quả"))
+finally:
+    httpx.AsyncClient = _client_that
+check("danh sách RỖNG thì việc nền không gửi tới chat lạ", not ok and _da_goi == [], (ok, ly_do, _da_goi))
+main.cfgmod.read_settings = _read_that
+
 
 print()
 if loi:
