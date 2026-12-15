@@ -8,6 +8,13 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.738.0] - 2026-12-15
+### Added
+- **The Storage tab shows what fills the disk.** A colour bar and a list from largest to smallest: Docker, backups, trash, caches, logs, brains, Javis data, system. Each row says Safe to clean, Ask first or Keep, matching what Ask AI to clean up may do.
+### Improved
+- **A clear banner when the disk is nearly full**, at the top of the page: how much is left, how much is safe to clean, with Ask AI to clean up and a way to the details. The Storage card turns to the warning colour.
+- **The Ask AI to clean up request carries the measured groups**, so the AI knows where to look first.
+
 ## [0.737.0] - 2026-12-15
 ### Added
 - **Store channels can now bring comments into the inbox**, like Facebook comments: they sit under Comments, show the post card on top, and every comment has a Reply button. The Pancake chat pack uses this for TikTok, Shopee, Lazada... comments.

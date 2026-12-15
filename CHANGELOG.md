@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.738.0] - 2026-12-15
+### Thêm mới
+- **Tab Ổ lưu trữ có thẻ "Cái gì đang chiếm ổ".** Một thanh màu và danh sách từ lớn tới nhỏ: Docker, bản sao lưu, thùng rác, cache, log, Brain, dữ liệu Javis, hệ thống. Mỗi dòng ghi rõ Dọn an toàn, Hỏi trước hay Giữ nguyên, khớp với điều nút Nhờ AI dọn được phép làm.
+### Cải thiện
+- **Ổ sắp đầy thì có băng cảnh báo rõ ràng** ở đầu trang: còn bao nhiêu, dọn an toàn được khoảng bao nhiêu, kèm nút Nhờ AI dọn và Xem chi tiết. Thẻ Ổ lưu trữ đổi sang màu cảnh báo.
+- **Câu nhờ AI dọn mang theo số đo từng nhóm**, nên AI biết ngay nên nhìn vào đâu.
+
 ## [0.737.0] - 2026-12-15
 ### Thêm mới
 - **Kênh cài từ Store giờ đưa được bình luận vào Hộp thư**, giống bình luận Facebook: nằm ở mục Bình luận, có thẻ bài viết ở đầu, mỗi bình luận có nút Trả lời. Gói Pancake hội thoại dùng phần này để đưa bình luận TikTok, Shopee, Lazada... vào Hộp thư.
