@@ -17512,7 +17512,7 @@ def _resonance_card(card) -> tuple:
     return c, None
 
 
-async def push_to_chat(session_id, text, viec=None, card="", nho="") -> bool:
+async def push_to_chat(session_id, text, viec=None, card="", nho="", buttons=None) -> bool:
     """Đẩy MỘT tin của Javis vào đúng phiên chat web, ngoài luồng hỏi-đáp thường.
 
     Vì sao cần: việc Kanban / loop / nhắc hẹn chạy nền xong thì lượt chat đã kết thúc từ lâu,
@@ -17541,6 +17541,12 @@ async def push_to_chat(session_id, text, viec=None, card="", nho="") -> bool:
     card, report = _resonance_card(card)
     if card:
         clean = clean + "\n" + card
+    # `buttons` (2026-12-15): the report's tap buttons (`channel_context.reply_buttons`), drawn by the dashboard from a
+    # buttons card put back AFTER the strip, in place of the numbered list the strip wrote. A tap sends its reply as the
+    # owner's next message, as on Telegram.
+    btns = _clean_buttons(buttons)
+    if btns:
+        clean = channel_context.drop_button_list(clean, btns).strip() + "\n\n" + _buttons_block(btns)
     mid = None
     try:
         if not report:
@@ -17560,6 +17566,24 @@ async def push_to_chat(session_id, text, viec=None, card="", nho="") -> bool:
     except Exception as e:
         print(f"[push_to_chat] bắn WebSocket lỗi: {type(e).__name__}: {e}", file=sys.stderr)
     return True
+
+
+def _clean_buttons(buttons) -> list:
+    """[{"label", "reply"}] with a label, at most four (what `reply_buttons` gives); anything else dropped."""
+    out = []
+    for b in buttons if isinstance(buttons, list) else []:
+        if isinstance(b, dict) and str(b.get("label") or "").strip():
+            label = str(b["label"]).strip()
+            out.append({"label": label, "reply": str(b.get("reply") or "").strip() or label})
+    return out[:4]
+
+
+def _buttons_block(buttons: list) -> str:
+    """A buttons card for the web chat from `_clean_buttons`. Labels and replies are cut short, and a `-->` inside them
+    is written as `--\\u003e` (json.dumps leaves `>` as it is), so the text cannot close the comment early."""
+    out = [{"label": b["label"][:40], "reply": b["reply"][:300]} for b in buttons]
+    body = json.dumps({"type": "buttons", "buttons": out}, ensure_ascii=False).replace("-->", "--\\u003e")
+    return "<!-- JAVIS_CARD: " + body + " -->"
 
 
 WEB_CHAT_PREFIX = "web:"   # owner_chat của việc giao từ dashboard: "web:<mã phiên chat>"
@@ -18075,7 +18099,7 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
         except Exception:  # noqa: BLE001
             mark = ""
         ok, err = await _gui_qua_kenh(f"{WEB_CHAT_PREFIX}{chat}", text + mark, ngan=ngan, viec=viec,
-                                      web=(web + mark) if web else web, card=card)
+                                      web=(web + mark) if web else web, card=card, buttons=buttons)
     ext = route.get("external") or ""
     if ext:
         # Each channel on its own: one that fails does not stop the other or lose the report.
@@ -18125,7 +18149,7 @@ async def _gui_qua_kenh(owner_chat, text, *, ngan="", viec=None, web="", card=""
             # Thẻ mục tiêu (Resonance M4) đi đường riêng; dòng dưới giữ nguyên cho thẻ việc nền.
             if await push_to_chat(sid, text, card=card):
                 return True, ""
-        elif await push_to_chat(sid, (web or text) if viec else text, viec=viec):
+        elif await push_to_chat(sid, (web or text) if viec else text, viec=viec, buttons=buttons):
             return True, ""
         return False, "Không tìm thấy phiên chat web để báo"
     text = str(ngan or text or "")

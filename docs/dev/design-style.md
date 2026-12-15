@@ -295,6 +295,14 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   việc. Nút giải quyết nằm ngay trên thẻ, một nút chính nền cam đặc; Mở và Huỷ việc ở chân thẻ, Huỷ cuối và màu đỏ.
   Không lặp nhãn trạng thái mà tiêu đề khu đã nói, không chip vai mặc định, không tên cộng sự trong tab của chính cộng
   sự, đường dẫn file rút thành tên file. Mẫu ở `dashboard/agent-jobs.js`, `askHtml`.
+- **Thẻ "máy kiểm chưa đạt" nói chuyện đã xảy ra, không hỏi lại** (15/12/2026, đổi phần dòng đầu của luật trên cho
+  riêng loại này). Dòng đầu "Xong, còn N chỗ chưa đạt", viền và chữ màu cam vì việc đã xong, đỏ để dành cho lỗi thật.
+  Thứ tự: "Đã làm" trước (ba dòng, nút Xem đủ, không lộ dấu markdown), rồi mỗi chỗ chưa đạt một dòng ngắn bằng lời
+  thường có ô tích; mã, giờ phút gập vào "Xem chi tiết". Chưa tích gì thì "Dùng kết quả" là nút chính, tích chỗ nào thì
+  "Làm lại N chỗ" thành nút chính và chỉ gửi những chỗ đó; lời dặn không bắt buộc, nằm sau "Thêm lời dặn". Dòng nhắc
+  lặp lại trên mọi thẻ thành nhãn nhỏ ở chân thẻ. Lỗi nhỏ (lệch vài phút, câu chữ) không thành thẻ: việc tự xong, lỗi
+  nhỏ đi kèm kết quả. Tin báo về chỉ ba phần: kết quả kèm số chỗ, các chỗ chưa đạt, cách trả lời, kèm hai nút bấm được
+  ngay trên Telegram và khung chat. Mẫu ở `dashboard/agent-jobs.js`, `checkBodyHtml`.
 - **Thẻ "Đang chờ" nói chờ cái gì** (09/12/2026, tab Công việc của cộng sự). Không nhãn trạng thái màu (tiêu đề khu đã
   nói), viền xám vì chưa cần người dùng. Dòng lý do gọi tên việc đang chắn trước nếu có, chân thẻ ghi đã vào hàng bao lâu.
   Việc sẽ không tự chạy (AI tự vận hành tắt) thì không được trông như chờ thường: viền cam, nói rõ lý do, nút gỡ ngay
@@ -427,6 +435,7 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 | Thanh công cụ trình sửa file | hai hàng, 28 nút, nút Lưu; điện thoại rớt thành sáu hàng | **một hàng và nút ⋯, định dạng bằng dropdown, dòng trạng thái thay nút Lưu, điện thoại có thanh định dạng trên bàn phím và nút OK** (30/11) |
 | Việc team chờ bạn trong khung chat | thẻ dài ở đầu khung chat | **viên thuốc một dòng trên khung nhập** như việc nền ở chat chính, tự ẩn khi bạn đã nhắn sau lúc việc dừng (17/11) |
 | Tài khoản đã nối ở trang Ứng dụng | mỗi tài khoản một chip kèm nhãn quyền, xếp tràn theo hàng | **danh sách dòng một khuôn, 5 dòng đầu rồi "Xem tất cả", ô tích từ hai tài khoản, quyền là chữ màu cảnh báo** (14/12) |
+| Thẻ "máy kiểm chưa đạt" | dòng đầu hỏi "Nhận kết quả hay sửa lại", viền đỏ, "Sửa lại" là nút chính (09/12) | **"Xong, còn N chỗ chưa đạt", viền cam, mỗi chỗ một dòng có ô tích, "Dùng kết quả" là nút chính tới khi tích chỗ cần làm lại; lỗi nhỏ tự nhận** (15/12) |
 | Thẻ mục tiêu trong khung chat | thẻ dài: cách hiểu, tiêu chí, giả định, nút "Đúng ý / Chưa đúng ý", xin phép ghi file (0.175.0 tự thu gọn sau khi xác nhận) | **một dòng trạng thái, mũi tên mở chi tiết, không còn nút duyệt nào**; thẻ cũ của cùng việc ẩn hẳn (14/12) |
 
 ## 12. Luật thiết kế theo ngày
@@ -489,6 +498,7 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 - **22/11:** thư mục và repo GitHub lên khay phía trên khung chat.
 - **27/11:** nút "Javis soạn" và "Gửi" ở khung chat Chatbot chỉ còn icon, tên hiện khi rê chuột.
 - **09/12:** thẻ "Cần bạn" mở đầu bằng quyết định, giải quyết ngay trên thẻ; thẻ "Đang chờ" nói chờ cái gì, gỡ được khi AI tự vận hành tắt.
+- **15/12:** thẻ "máy kiểm chưa đạt" gọn, dễ đọc: nói kết quả trước, tích chỗ cần làm lại thay vì gõ chữ, lỗi nhỏ không làm phiền chủ, tin báo bấm nút được.
 - **14/12 (việc Javis tự theo đuổi ở nền):**
   - trong khung chat chỉ hiện một dòng: việc gì, đang ở trạng thái nào; chi tiết mở tại chỗ bằng mũi tên;
   - không bắt chủ duyệt: không nút xác nhận cách hiểu, không xin phép ghi file, không chờ nghiệm thu; chủ hủy sau nếu chưa đúng ý;

@@ -73,19 +73,40 @@ const foot = h.slice(h.indexOf("aj-ask-foot"));
 check("Mở và Huỷ việc nằm ở chân thẻ, Huỷ đứng cuối", foot.indexOf("data-aj-open") > 0 && foot.indexOf("data-aj-cancel") > foot.indexOf("data-aj-open")
   && h.indexOf("data-aj-cancel") > h.indexOf("data-aj-ask-send"), foot);
 
-// ───────────── failed check ─────────────
-const chk = base({ ask: { kind: "check", task_id: "k1", points: ["Đoán thứ tự chạm stop", "Thiếu nguồn số liệu"], retried: true,
-  did: "Bảng chấm lệnh" } });
+// ───────────── failed check (2026-12-15) ─────────────
+const chk = base({ ask: { kind: "check", task_id: "k1", retried: true, did: "Bảng chấm lệnh",
+  points: [{ text: "4 bài lệch giờ 3 phút", detail: "#13816, #13934", minor: true }, { text: "Thiếu ảnh NSX", detail: "#14055", minor: false }] } });
 h = AJ.jobHtml(chk, UI);
-check("kiểm chưa qua: liệt kê chỗ chưa đạt, gợi ý sau một lần tự sửa", h.includes(T("ajobs.ask.check_head")) && /<ul class="aj-ask-pts"><li>Đoán thứ tự chạm stop<\/li><li>Thiếu nguồn số liệu<\/li><\/ul>/.test(h)
-  && h.includes(T("ajobs.ask.check_retried")), h);
-check("kiểm chưa qua: Sửa lại là nút chính, Nhận như vậy bên cạnh, chưa mở ô", /class="ws-btn primary aj-ask-fix" data-aj-ask-box="kanban:k1"/.test(h)
-  && /data-aj-ask-accept="kanban:k1"/.test(h) && !h.includes("aj-ask-ta"), h);
+check("kiểm chưa qua: dòng đầu nói kết quả kèm số chỗ, không còn câu hỏi", h.includes(T("ajobs.ask.k.check_n", { n: 2 }))
+  && !h.includes("Nhận kết quả hay sửa lại"), h);
+check("kiểm chưa qua: thẻ màu cam, không đỏ (lớp aj-ask-check)", /class="aj-job aj-needs_you aj-ask aj-ask-check"/.test(h), h);
+check("Đã làm đứng trước chỗ chưa đạt", h.indexOf(T("ajobs.ask.did_l")) > 0 && h.indexOf(T("ajobs.ask.did_l")) < h.indexOf(T("ajobs.ask.check_head")), h);
+check("mỗi chỗ chưa đạt một dòng có ô tích, lỗi nhỏ có nhãn, chi tiết gập", /<input type="checkbox" class="aj-pt-ck" data-aj-pt="kanban:k1" data-i="0">/.test(h)
+  && /data-i="1">/.test(h) && h.includes(">" + T("ajobs.ask.minor") + "<") && !h.includes("#13816")
+  && /data-aj-ask-detail="kanban:k1"/.test(h), h);
+check("chưa tích gì: Dùng kết quả là nút chính, Làm lại đứng sau", /<button type="button" class="ws-btn primary aj-ask-accept" data-aj-ask-accept="kanban:k1"/.test(h)
+  && h.indexOf("aj-ask-accept") < h.indexOf("aj-ask-redo") && /class="ws-btn aj-ask-redo" data-aj-ask-redo="kanban:k1"/.test(h)
+  && h.includes(">" + T("ajobs.ask.fix") + "<"), h);
+check("có Thêm lời dặn nhỏ dưới hàng nút, chưa mở ô", h.includes(T("ajobs.ask.note")) && !h.includes("aj-ask-ta"), h);
+check("dòng nhắc dài thành nhãn nhỏ ở chân thẻ", h.includes('<span class="aj-chip-soft">' + T("ajobs.ask.check_retried") + "</span>")
+  && !h.includes("aj-ask-hint") && h.indexOf("aj-chip-soft") > h.indexOf("aj-ask-foot"), h);
+h = AJ.jobHtml(chk, Object.assign({ askPick: { "kanban:k1": [1] }, askDetail: { "kanban:k1": true } }, UI));
+check("tích một chỗ: Làm lại 1 chỗ thành nút chính, ô đó đã tích, chi tiết mở ra", /class="ws-btn primary aj-ask-redo"/.test(h)
+  && h.includes(T("ajobs.ask.fix_n", { n: 1 })) && /data-i="1" checked>/.test(h) && !/data-i="0" checked/.test(h)
+  && h.includes("#13816") && h.includes(T("ajobs.ask.details_hide")) && !/ws-btn primary aj-ask-accept/.test(h), h);
+check("fixNote: chỉ ghi chỗ đã tích (kèm chi tiết) khi tích một phần, rồi lời dặn",
+  AJ.fixNote(chk, { askPick: { "kanban:k1": [1] } }, "Chụp lại") === T("ajobs.ask.fix_only") + "\n- Thiếu ảnh NSX (#14055)\n\nChụp lại"
+  && AJ.fixNote(chk, { askPick: { "kanban:k1": [0, 1] } }, "") === "" && AJ.fixNote(chk, {}, " x ") === "x");
+h = AJ.jobHtml(base({ ask: { kind: "check", task_id: "k1", did: "Câu một rất dài. ".repeat(20), points: ["Thiếu nguồn"] } }), UI);
+check("Đã làm dài: ba dòng kèm Xem đủ; điểm kiểu cũ (chuỗi) vẫn đọc được", h.includes("aj-ask-did-t aj-clamp") && /data-aj-ask-more="kanban:k1"/.test(h)
+  && h.includes(T("ajobs.ask.more")) && h.includes("<span>Thiếu nguồn</span>") && !h.includes("aj-ask-detail"), h);
+h = AJ.jobHtml(base({ ask: { kind: "check", task_id: "k1", did: "Câu một rất dài. ".repeat(20), points: [] } }), Object.assign({ askMore: { "kanban:k1": true } }, UI));
+check("mở Xem đủ thì hết kẹp, nút thành Thu gọn", !h.includes("aj-clamp") && h.includes(T("ajobs.ask.less")), h);
 h = AJ.jobHtml(chk, Object.assign({ askBox: { "kanban:k1": "fix" }, askDraft: { "kanban:k1": "Ghi <rõ>" } }, UI));
-check("Sửa lại mở ô ghi chú (không bắt buộc), giữ chữ đang gõ, có Gửi đi sửa và Đóng", h.includes(T("ajobs.ask.fix_ph")) && h.includes("Ghi &lt;rõ&gt;")
-  && h.includes(T("ajobs.ask.fix_send")) && /data-aj-ask-close="kanban:k1"/.test(h) && !/data-aj-ask-box=/.test(h), h);
+check("Thêm lời dặn mở ô ghi chú (không bắt buộc), giữ chữ đang gõ, có Gửi đi làm lại và Đóng", h.includes(T("ajobs.ask.fix_ph")) && h.includes("Ghi &lt;rõ&gt;")
+  && h.includes(T("ajobs.ask.fix_send")) && /data-aj-ask-close="kanban:k1"/.test(h) && !/data-aj-ask-accept=/.test(h), h);
 h = AJ.jobHtml(base({ ask: { kind: "check", task_id: "k1", points: [] } }), UI);
-check("kiểm chưa qua mà không rõ chỗ nào: nói thẳng, chỉ cách xem", h.includes(T("ajobs.ask.check_none")), h);
+check("kiểm chưa qua mà không rõ chỗ nào: nói thẳng, chỉ cách xem", h.includes(T("ajobs.ask.check_none")) && h.includes(T("ajobs.ask.k.check")), h);
 
 // ───────────── review, permission, stuck ─────────────
 h = AJ.jobHtml(base({ ask: { kind: "review", task_id: "k1", did: "Bài viết xong" } }), UI);
@@ -188,6 +209,7 @@ function ta(id, value) { return { dataset: { ajAskTa: id }, value, classList: { 
     base({ id: "kanban:q", ask: { kind: "question", via: "answer", task_id: "q", text: "Chọn mẫu nào?" } }),
     base({ id: "kanban:f", ask: { kind: "question", via: "followup", task_id: "f", text: "Gửi cho ai?" } }),
     base({ id: "kanban:c", ask: { kind: "check", task_id: "c", points: ["Thiếu nguồn"] } }),
+    base({ id: "kanban:c2", ask: { kind: "check", task_id: "c2", points: [{ text: "A" }, { text: "B" }] } }),
     base({ id: "kanban:r", ask: { kind: "review", task_id: "r" } }),
     base({ id: "kanban:p", ask: { kind: "permission", task_id: "p" } }),
     base({ id: "kanban:s", ask: { kind: "stuck", task_id: "s", text: "" } }),
@@ -223,8 +245,31 @@ function ta(id, value) { return { dataset: { ajAskTa: id }, value, classList: { 
   check("Ctrl+Enter gửi; việc cũ kết thúc bằng câu hỏi đi đường nhắn thêm", p.url === "/kanban/task/followup" && p.form.id === "f" && p.form.text === "Gửi chị Lan", JSON.stringify(p));
 
   calls = [];
+  host.fire("click", btn({ ajAskRedo: "kanban:c" }));
+  await flush(); await flush();
+  p = posts()[0] || {};
+  check("Làm lại một chạm: acceptance decision=fix, không lời dặn", p.url === "/kanban/task/acceptance" && p.form.decision === "fix"
+    && p.form.note === "" && p.form.id === "c", JSON.stringify(p.form));
+  calls = [];
+  const tick = (i, on) => ({ dataset: { ajPt: "kanban:c2", i: String(i) }, checked: on, classList: { contains: (c) => c === "aj-pt-ck" } });
+  host.fire("input", tick(1, true));
+  check("ô tích: sự kiện input bị bỏ qua (chỉ nghe change)", !(m.state().ui.askPick["kanban:c2"] || []).length);
+  host.fire("change", tick(1, true));
+  host.fire("change", tick(0, true));
+  host.fire("change", tick(0, false));
+  check("ô tích: nhớ chỗ đã tích", JSON.stringify(m.state().ui.askPick["kanban:c2"]) === "[1]", JSON.stringify(m.state().ui.askPick));
+  host.fire("click", btn({ ajAskRedo: "kanban:c2" }));
+  await flush(); await flush();
+  p = posts()[0] || {};
+  check("Làm lại 1 chỗ: lời dặn chỉ có chỗ đã tích, xong thì bỏ tích", p.form.decision === "fix" && p.form.note === T("ajobs.ask.fix_only") + "\n- B"
+    && !m.state().ui.askPick["kanban:c2"], JSON.stringify(p.form));
+  host.fire("click", btn({ ajAskMore: "kanban:c" }));
+  host.fire("click", btn({ ajAskDetail: "kanban:c" }));
+  check("Xem đủ và Xem chi tiết bật tắt tại chỗ", m.state().ui.askMore["kanban:c"] === true && m.state().ui.askDetail["kanban:c"] === true);
+
+  calls = [];
   host.fire("click", btn({ ajAskBox: "kanban:c" }));
-  check("Sửa lại mở ô ghi chú, chưa gọi server", m.state().ui.askBox["kanban:c"] === "fix" && posts().length === 0);
+  check("Thêm lời dặn mở ô ghi chú, chưa gọi server", m.state().ui.askBox["kanban:c"] === "fix" && posts().length === 0);
   host.fire("keydown", ta("kanban:c", ""), { key: "Escape" });
   check("Esc đóng ô ghi chú", !m.state().ui.askBox["kanban:c"]);
   host.fire("click", btn({ ajAskBox: "kanban:c" }));
@@ -232,19 +277,19 @@ function ta(id, value) { return { dataset: { ajAskTa: id }, value, classList: { 
   host.fire("click", btn({ ajAskSend: "kanban:c" }));
   await flush(); await flush();
   p = posts()[0] || {};
-  check("Gửi đi sửa: acceptance decision=fix kèm ghi chú", p.url === "/kanban/task/acceptance" && p.form.decision === "fix" && p.form.note === "Thêm nguồn" && p.form.id === "c", JSON.stringify(p.form));
+  check("Gửi đi làm lại: acceptance decision=fix kèm ghi chú", p.url === "/kanban/task/acceptance" && p.form.decision === "fix" && p.form.note === "Thêm nguồn" && p.form.id === "c", JSON.stringify(p.form));
   calls = [];
   host.fire("click", btn({ ajAskBox: "kanban:c" }));
   host.fire("click", btn({ ajAskSend: "kanban:c" }));
   await flush(); await flush();
   p = posts()[0] || {};
-  check("Gửi đi sửa không ghi chú vẫn được (ghi chú không bắt buộc)", p.url === "/kanban/task/acceptance" && p.form.decision === "fix" && p.form.note === "", JSON.stringify(p.form));
+  check("Gửi đi làm lại không ghi chú vẫn được (ghi chú không bắt buộc)", p.url === "/kanban/task/acceptance" && p.form.decision === "fix" && p.form.note === "", JSON.stringify(p.form));
 
   calls = [];
   host.fire("click", btn({ ajAskAccept: "kanban:c" }));
   await flush(); await flush();
   p = posts()[0] || {};
-  check("Nhận như vậy: acceptance decision=accept", p.url === "/kanban/task/acceptance" && p.form.decision === "accept", JSON.stringify(p.form));
+  check("Dùng kết quả: acceptance decision=accept", p.url === "/kanban/task/acceptance" && p.form.decision === "accept", JSON.stringify(p.form));
 
   calls = [];
   host.fire("click", btn({ ajAskApprove: "kanban:r" }));
