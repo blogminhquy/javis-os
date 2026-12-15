@@ -228,6 +228,31 @@ LATEST["v"] = "0.900.0"
 API["text"] = NEXT   # the plugins WOULD stop on that API, but there is no newer version to update to
 r = owner.post("/update")
 check("4. no newer version: no check", went_on(r), r.text)
+# The UI language of the device asking names the packs.
+LATEST["v"] = "1.2.0"
+r = owner.post("/update", cookies={"javis_lang": "en"})
+check("4. the warning names packs in the language of the page", r.status_code == 409
+      and "Pack old-pack" in r.json().get("error", ""), r.text)
+
+# The native and Windows path (a git checkout spawning updater.py) asks the same question, last.
+import subprocess  # noqa: E402
+SPAWNED = []
+_popen = subprocess.Popen
+subprocess.Popen = lambda args, **kw: SPAWNED.append(args)
+main._deploy_mode = lambda: "native"
+main._is_git_checkout = lambda root: True
+main._git_head = lambda root: "0" * 40
+try:
+    r = owner.post("/update")
+    check("4. a native install is asked too: 409, nothing spawned, claim free", r.status_code == 409
+          and r.json().get("packs_conflict") and not SPAWNED and main._read_update_state().get("phase") == "idle",
+          r.text)
+    r = owner.post("/update", content=json.dumps({"accept_packs": True}))
+    check("4. and updating anyway starts the updater", r.status_code == 200 and r.json().get("mode") == "native"
+          and len(SPAWNED) == 1, r.text)
+finally:
+    subprocess.Popen = _popen
+    main._write_update_state({"phase": "idle"})
 check("4. the route stays owner-only", main.access.route_class("POST", "/update") == main.access.OWNER)
 httpx.AsyncClient = _RealClient
 
