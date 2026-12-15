@@ -305,6 +305,59 @@ got = asyncio.run(adapter_usage())
 check("4. the channel and member lanes get one usage event per Grok turn, not two",
       got == [{"type": "usage", "input": 300, "output": 40}], got)
 
+# ---- 3 (cont.). the scheduled reminder firing, team steps and pulse turns ----
+# A scheduled firing binds its own turn in `_fire`, so `_run_task` (driven above) never stamps it. `_fire` needs a full
+# reminder store to drive, so its stamp is pinned on the source: the line right after the turn is made.
+import inspect  # noqa: E402
+
+_src = inspect.getsource(reminders.RemindersFeature._fire).splitlines()
+_at = [i for i, x in enumerate(_src) if 'turn_context.make("reminder"' in x]
+check("3. a scheduled reminder firing stamps the brain on the turn it binds",
+      len(_at) == 1 and '_turn["brain"] = str(brain' in _src[_at[0] + 1], _at)
+
+BOUND = []
+_real_bind = turn_context.bind
+
+
+def _spy_bind(turn):
+    BOUND.append(dict(turn or {}))
+    return _real_bind(turn)
+
+
+async def _team_step(run):
+    try:
+        await run({"team_id": "t-1", "turn_id": "u-1"})
+    except Exception:  # noqa: BLE001 - only the turn it bound matters here; no real engine is built
+        pass
+
+turn_context.bind = _spy_bind
+try:
+    BOUND.clear()
+    _p, _m, team_run = main._team_engine_for({"brain_id": "brain", "team_id": "t-1"}, "javis-core", "work")
+    asyncio.run(_team_step(team_run))
+    check("3. a team step names the team's brain", any(t.get("kenh") == "team" and t.get("brain") == "brain"
+                                                      for t in BOUND), BOUND)
+
+    BOUND.clear()
+    _orig = (main._team_engine_for, main._pulse_brain_of, main._pulse_dm_session)
+
+    async def _pulse_exec(req):
+        return {"text": ""}
+
+    main._team_engine_for = lambda *a, **k: ("p", "m", _pulse_exec)
+    main._pulse_brain_of = lambda key: str(_BRAINS / "Work")
+    main._pulse_dm_session = lambda key: ("s-pulse", "javis-core")
+    try:
+        _p, _m, pulse_run = main._pulse_engine_for("javis-core", "team:t-1", "pulse")
+        asyncio.run(pulse_run({"tool_turn": True, "turn_id": "u-2"}))
+    finally:
+        main._team_engine_for, main._pulse_brain_of, main._pulse_dm_session = _orig
+    check("3. a pulse turn with tools names its brain", any(t.get("kenh") == "pulse"
+                                                           and t.get("brain") == str(_BRAINS / "Work")
+                                                           for t in BOUND), BOUND)
+finally:
+    turn_context.bind = _real_bind
+
 # ---- 5. the index still reads these lines ----
 usage_index.refresh()
 conn = usage_index._connect() if hasattr(usage_index, "_connect") else None

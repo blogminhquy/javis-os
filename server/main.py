@@ -25035,6 +25035,8 @@ async def _chat_socket(ws):
                     if _k_usage:
                         # E4a (2026-12-15): this lane never wrote the usage ledger. Grok reports the turn's numbers
                         # twice (a `usage` line, then the same numbers on `end`), so only the last one is recorded.
+                        # Known gap: when a silent `streaming-json` run is retried as `json` (grok_cli.py), the first
+                        # run's tokens are dropped. Rare, and far smaller than counting every turn twice.
                         usage_store.record("grok-cli", actual_model or "?", int(_k_usage.get("input_tokens") or 0),
                                            int(_k_usage.get("output_tokens") or 0))
                     if _k_mach and _k_loi and not final_text:
