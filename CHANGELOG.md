@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.733.0] - 2026-12-15
+### Cải thiện
+- **Sức khoẻ hệ thống giờ là một tab của trang Tài nguyên máy**, cạnh Cảnh báo, thay cho nút nằm ở trang Cập nhật. Lỗi việc nền và lỗi giao diện hiện thành hai thẻ gọn, đọc dễ hơn trên điện thoại.
+### Thêm mới
+- **Nút "Nhờ AI dọn" ở thẻ Ổ lưu trữ và trong khung Dọn dẹp.** Bấm là sang khung chat với câu nhờ AI đã điền sẵn kèm số liệu ổ đĩa: AI tìm thứ chiếm chỗ, tự dọn phần an toàn và hỏi trước khi xoá phần còn lại. Câu chỉ điền, chưa gửi.
+
 ## [0.732.2] - 2026-12-14
 ### Bảo mật
 - **Tài khoản không phải chủ chỉ dùng được brain nằm trong thư mục brains.** Hỏi một thư mục khác trên máy thì lượt chat của họ về brain mặc định, còn trung tâm kết nối không trao brain nào, kể cả khi đường dẫn được gửi qua header. Lần bị chặn được ghi vào sổ thư mục ngoài danh sách.

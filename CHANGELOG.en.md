@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.733.0] - 2026-12-15
+### Improved
+- **System health is now a tab of the Resources page**, next to Alerts, instead of a button on the Updates page. Background failures and interface errors show as two compact cards that read better on a phone.
+### Added
+- **An "Ask AI to clean up" button on the Storage card and in the Clean up dialog.** It opens the chat with the request already typed, disk figures included: the AI finds what fills the disk, removes what is safe and asks before deleting anything else. The text is filled in, not sent.
+
 ## [0.732.2] - 2026-12-14
 ### Security
 - **An account that is not the owner can use only the brains in the brains folder.** If it asks for another folder on the machine, its chat turn gets the default brain and the connection hub gives it no brain at all, even when the path comes in a header. Each refusal is written to the record of folders outside the list.
