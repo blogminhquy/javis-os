@@ -4,8 +4,9 @@
 
    0.199.0: the Health section of the Work page. 2026-12-13 (owner): the Tasks page lists the open incidents itself, so
    the incident list left this panel; what stays is the read-only scan and the interface errors browsers sent back.
-   Nothing had mounted the panel since the Tasks page replaced the Work page, so it now opens from Settings > Updates
-   and loads with the lazy group "health" instead of with the app. */
+   Nothing had mounted the panel since the Tasks page replaced the Work page, so it opened from Settings > Updates
+   and loads with the lazy group "health" instead of with the app. 2026-12-15 (owner): it moved to its own Health tab on
+   the Resources page, next to the other readings of the machine, and the button under Updates is gone. */
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "../..");
@@ -48,26 +49,31 @@ check("the incident list is not part of this panel any more (the Tasks page owns
   check("clearing posts once and reads the list again", calls.filter((c) => c === "POST /client-errors/clear").length === 1
     && calls.filter((c) => c === "GET /client-errors").length === 2);
 
+  check("the panel draws no heading of its own (the Health tab names it)", !/"hp\.head"|"shield"/.test(read("dashboard/health-panel.js")));
+  check("the failures heading takes the scan's window", els.hpIssuesHead && els.hpIssuesHead.textContent === "hp.issues_head");
+
   // ---- wiring ----
   const html = read("dashboard/index.html");
-  // 2026-12-13: the Updates tab is drawn by console-settings.js; console.js is still checked for not asking the server.
-  const con = read("dashboard/console-settings.js");
+  const res = read("dashboard/resources.js");
   check("the panel loads with the lazy group \"health\", not when the app opens",
     /"health": \[\s*"\/static\/health-panel\.js\?v=\d+"\s*\]/.test(html) && !/<script src="\/static\/health-panel\.js/.test(html));
-  const a = con.indexOf("async function renderLogs(el)"), z = con.indexOf("async function napTimeline()", a);
-  const logs = con.slice(a, z);
-  check("Settings > Updates offers it under the update card", a > 0 && /id="updHealthOpen">\$\{ic\("shield"\)\} \$\{esc\(window\.t\("hp\.open"\)\)\}/.test(logs)
-    && logs.indexOf('id="updHealth"') > logs.indexOf("</section>") && logs.indexOf('id="updHealth"') < logs.indexOf('id="clTimeline"'));
-  check("pressing it loads the group, then mounts the panel in place",
-    /_goiNhom\("health", \(\) => \{[\s\S]{0,300}window\.JavisHealthPanel\.mount\(host\);/.test(logs));
-  check("nothing is asked of the server until then", !/sentinel\/scan|client-errors/.test(con)
+  check("the Resources page has a Health tab after Alerts",
+    /const tabs = \["overview", "performance", "processes", "disk", "alerts", "health"\];/.test(res));
+  check("opening that tab loads the group, then mounts the panel in place",
+    /JavisNapCham\.goi\("health", show\)/.test(res) && /window\.JavisHealthPanel\.mount\(host\);/.test(res));
+  check("the 5-second sampling never redraws it",
+    /if \(tab===HEALTH\) return health\(\);\s*if \(!live \|\| !hist\) return;/.test(res) && /if \(body\.querySelector\("\.hp-host"\)\) return;/.test(res));
+  const con = read("dashboard/console-settings.js");
+  check("Settings > Updates no longer carries the button", !/updHealth|JavisHealthPanel|hp\.open/.test(con));
+  check("nothing is asked of the server until then", !/sentinel\/scan|client-errors/.test(con) && !/sentinel\/scan|client-errors/.test(res)
     && !/sentinel\/scan|client-errors/.test(read("dashboard/console.js")));
   const vi = JSON.parse(read("dashboard/i18n/vi.json")), en = JSON.parse(read("dashboard/i18n/en.json"));
-  const used = Array.from(new Set(read("dashboard/health-panel.js").match(/"hp\.[a-z_]+"/g) || [])).map((k) => k.slice(1, -1)).concat(["hp.open"]);
+  const used = Array.from(new Set(read("dashboard/health-panel.js").match(/"hp\.[a-z_]+"/g) || [])).map((k) => k.slice(1, -1));
   check("every wording it uses is in both languages", used.length > 8 && used.every((k) => vi[k] && en[k]));
   const left = (d) => Object.keys(d).filter((k) => k.indexOf("hp.") === 0 && used.indexOf(k) < 0);
   check("no wording of the removed parts is left behind", left(vi).length === 0 && left(en).length === 0
     && !Object.keys(vi).some((k) => k.indexOf("ww.") === 0) && !Object.keys(en).some((k) => k.indexOf("ww.") === 0));
+  check("the tab is named in both languages", vi["res.health"] && en["res.health"]);
   check("the intro sends the reader to the Tasks page for incidents", /Nhiệm vụ/.test(vi["hp.intro"]) && /Tasks page/.test(en["hp.intro"]));
 
   if (fails) { console.log(`\n${fails} FAILED`); process.exit(1); }

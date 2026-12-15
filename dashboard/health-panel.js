@@ -1,4 +1,4 @@
-/* System health (Settings > Updates): the read-only health scan and the interface errors browsers sent back.
+/* System health (the Health tab of the Resources page): the read-only health scan and the interface errors browsers sent back.
  *
  * Health scan (server/sentinel.py): failures of the last 24 hours from every store, grouped by cause and sorted by
  * count. Interface errors (loi-may-khach.js, server/loi_may_khach.py): JavaScript errors that happened in the browser
@@ -6,7 +6,8 @@
  *
  * 2026-12-13: this was the Health section of the old Work page (0.199.0). The Tasks page that replaced it lists the
  * open incidents itself, so the incident list left this file, and for a while nothing mounted the rest. It now loads
- * with the lazy group "health", when the owner opens it from the Updates tab.
+ * with the lazy group "health", when the owner opens it. 2026-12-15: it moved from a button under Settings > Updates to
+ * the Health tab of the Resources page, next to the other readings of the machine.
  *
  * Render helpers are pure (tested under node); `mount` wires the API calls.
  */
@@ -50,7 +51,7 @@
       return esc(tw(SOURCE_KEY[e.source] || "hp.src_kanban")) + ": " + esc(e.title || e.ref);
     }).join(" · ");
     return '<div class="le"><b>' + esc(tw("hp.times", { n: g.count })) + "</b> " + esc(g.error)
-      + (ex ? '<div class="dim" style="font-size:12px;color:var(--text3)">' + ex + "</div>" : "") + "</div>";
+      + (ex ? '<div class="hp-meta">' + ex + "</div>" : "") + "</div>";
   }
 
   // Lỗi giao diện gửi về từ trình duyệt (loi-may-khach.js, 0.416.0): mỗi nhóm một dòng, cùng thông điệp, file, dòng.
@@ -59,8 +60,8 @@
     var meta = [tw("hp.times", { n: g.count || 1 }), fmtTime(g.last_at), g.version ? "v" + g.version : "", g.trang || "",
       shortUa(g.ua)].filter(Boolean).join(" · ");
     return '<div class="le"><b>' + esc(String(g.msg || "").slice(0, 300)) + "</b>"
-      + (where ? ' <code style="font-size:12px">' + esc(where) + "</code>" : "")
-      + '<div class="dim" style="font-size:12px;color:var(--text3)">' + esc(meta) + "</div></div>";
+      + (where ? " <code>" + esc(where) + "</code>" : "")
+      + '<div class="hp-meta">' + esc(meta) + "</div></div>";
   }
   // "iPhone · Safari" thay cho cả chuỗi User-Agent dài.
   function shortUa(ua) {
@@ -81,28 +82,29 @@
     } catch (e) { return {}; }
   }
 
+  // 2026-12-15: drawn as the Health tab of the Resources page, so it carries no heading of its own (the tab names it).
+  // Two cards in the page's own style: failures of background work, then interface errors.
   function mount(box) {
     if (!box) return;
-    box.innerHTML = '<div class="lp-group"><div style="display:flex;align-items:center;gap:8px;margin:22px 0 8px;font-size:15px;color:var(--text);font-weight:600;border-bottom:1px solid var(--hairline);padding-bottom:6px">'
-      + "<span>" + ic("shield") + " " + esc(tw("hp.head")) + infoBtn() + "</span>"
-      + '<button class="s-btn-ghost" id="hpScan" style="margin-left:auto;font-size:13px">' + esc(tw("hp.scan")) + "</button></div>"
+    box.innerHTML = '<section class="hp-card"><div class="hp-row"><h3 id="hpIssuesHead">'
+      + esc(tw("hp.issues_head", { h: 24 })) + "</h3>" + infoBtn()
+      + '<button type="button" id="hpScan">' + ic("refresh-cw") + esc(tw("hp.scan")) + "</button></div>"
       + infoBody(esc(tw("hp.intro")))
-      + '<div id="hpIssues" class="si-log"></div>'
-      + '<div style="display:flex;align-items:center;gap:8px;margin:18px 0 6px"><h3 style="font-size:14px;color:var(--text);margin:0">'
-      + esc(tw("hp.cerr_head")) + "</h3>" + infoBtn()
-      + '<button class="s-btn-ghost" id="hpCerrClear" style="margin-left:auto;font-size:13px" hidden>' + esc(tw("hp.cerr_clear")) + "</button></div>"
+      + '<div id="hpIssues" class="hp-list"></div></section>'
+      + '<section class="hp-card"><div class="hp-row"><h3>' + esc(tw("hp.cerr_head")) + "</h3>" + infoBtn()
+      + '<button type="button" id="hpCerrClear" hidden>' + ic("trash-2") + esc(tw("hp.cerr_clear")) + "</button></div>"
       + infoBody(esc(tw("hp.cerr_intro")))
-      + '<div id="hpCerr" class="si-log"></div></div>';
+      + '<div id="hpCerr" class="hp-list"></div></section>';
     var q = function (s) { return box.querySelector(s); };
 
     async function scan() {
-      var host = q("#hpIssues");
+      var host = q("#hpIssues"), head = q("#hpIssuesHead");
       if (!host) return;
-      host.innerHTML = '<div class="dim pg-loading">' + esc(tw("common.loading")) + "</div>";
+      host.innerHTML = '<div class="hp-dim">' + esc(tw("common.loading")) + "</div>";
       var d = await getJson("/sentinel/scan");
       var issues = d.issues || [];
-      host.innerHTML = '<h3 style="font-size:14px;color:var(--text)">' + esc(tw("hp.issues_head", { h: d.window_h || 24 })) + "</h3>"
-        + (issues.length ? issues.map(issueHtml).join("") : '<div class="dim" style="color:var(--text3)">' + esc(tw("hp.no_issues")) + "</div>");
+      if (head) head.textContent = tw("hp.issues_head", { h: d.window_h || 24 });
+      host.innerHTML = issues.length ? issues.map(issueHtml).join("") : '<div class="hp-dim">' + esc(tw("hp.no_issues")) + "</div>";
     }
     async function loadClientErrors() {
       var host = q("#hpCerr"), clr = q("#hpCerrClear");
@@ -110,7 +112,7 @@
       var d = await getJson("/client-errors");
       var list = d.errors || [];
       host.innerHTML = list.length ? list.map(clientErrorHtml).join("")
-        : '<div class="dim" style="color:var(--text3)">' + esc(tw("hp.cerr_none")) + "</div>";
+        : '<div class="hp-dim">' + esc(tw("hp.cerr_none")) + "</div>";
       if (clr) clr.hidden = !list.length;
     }
     q("#hpScan").onclick = scan;
