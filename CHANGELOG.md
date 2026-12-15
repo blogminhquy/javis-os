@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.735.0] - 2026-12-15
+### Cải thiện
+- **Thẻ "máy kiểm chưa đạt" gọn và dễ đọc hơn.** Dòng đầu nói luôn "Xong, còn 3 chỗ chưa đạt", phần đã làm lên trước, mỗi chỗ chưa đạt là một dòng ngắn bằng lời thường, mã bài và giờ phút gập vào "Xem chi tiết". Thẻ đổi sang màu cam, màu đỏ để dành cho lỗi thật.
+- **Tích chỗ cần làm lại, khỏi gõ chữ.** Bấm "Dùng kết quả" là xong, hoặc tích vài chỗ rồi bấm "Làm lại 2 chỗ" để chỉ sửa đúng những chỗ đó.
+- **Lỗi nhỏ không còn chặn việc.** Lệch vài phút hay câu chữ chưa khéo thì việc tự xong, lỗi nhỏ ghi kèm trong kết quả, không hiện thẻ đỏ bắt bạn chọn.
+- **Tin báo việc chưa đạt ngắn lại và có nút.** Trên Telegram và khung chat chỉ còn kết quả, các chỗ chưa đạt và hai nút "Dùng kết quả", "Làm lại".
+
 ## [0.734.0] - 2026-12-15
 ### Thêm mới
 - **Máy chỉ giữ bản sao code của chat đang làm.** Một chat bắt đầu lượt mới là các chat Dev khác đã nghỉ quá 30 phút trả lại thư mục làm việc. PR merge xong hay lưu trữ chat thì thư mục của chat đó được gỡ ngay. VPS nhỏ không còn bị đầy ổ vì worktree cũ.
