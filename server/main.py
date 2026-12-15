@@ -23984,7 +23984,7 @@ async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api
     only this turn's key (`_claude_sub_stream_tools`). Nothing of the owner's chat lane runs: no learning queue, no
     voice, no background follow-up, no file collection."""
     uid = principal.user_id
-    store = get_store()
+    store = await asyncio.to_thread(get_store)
     turn = turn_context.make("dashboard", chat_id=conv_sid, la_chu=False, session_id=conv_sid, message_id=user_mid,
                              provider=prov)
     identity.stamp_turn(turn, principal, root)
@@ -24058,7 +24058,7 @@ async def _member_message(principal, payload, reply) -> None:
     """A message typed by an account that is not the owner: checked, stored, acknowledged, and its turn started.
     `reply` sends to the socket it came from (refusals are for that page only)."""
     uid = principal.user_id
-    store = get_store()
+    store = await asyncio.to_thread(get_store)
     text = str(payload.get("message") or "").strip()
     if not text:
         return
@@ -24077,7 +24077,8 @@ async def _member_message(principal, payload, reply) -> None:
                                                          kind="socket", method=access.SOCKET, path="/ws")):
         return await refuse(sid_in, member_chat.closed())
     row = await asyncio.to_thread(store.get_session, sid_in) if sid_in else None
-    why = member_chat.session_refusal(store.session_user(sid_in) if row else "", uid, bool(row))
+    why = member_chat.session_refusal(await asyncio.to_thread(store.session_user, sid_in) if row else "", uid,
+                                      bool(row))
     if why:
         return await refuse(sid_in, why)
     if cmid and row and await asyncio.to_thread(store.message_by_client_id, sid_in, cmid):
@@ -24098,9 +24099,10 @@ async def _member_message(principal, payload, reply) -> None:
     conv_sid = row["id"] if row else await asyncio.to_thread(
         store.create_session, brain=_brain_key(root), engine=prov, model=api_model, session_id=sid_in or None,
         user_id=uid)
-    if not row and store.session_user(conv_sid) != uid:
+    made_by = "" if row else await asyncio.to_thread(store.session_user, conv_sid)
+    if not row and made_by != uid:
         # Another account made a chat with this id between the check above and now (ON CONFLICT DO NOTHING).
-        return await refuse(conv_sid, member_chat.session_refusal(store.session_user(conv_sid), uid, True))
+        return await refuse(conv_sid, member_chat.session_refusal(made_by, uid, True))
     # Checked again with no wait before the turn is recorded: two messages sent together both passed the first check.
     if conv_sid in _MEMBER_RUNNING or sum(1 for e in _MEMBER_RUNNING.values()
                                           if e["user"] == uid) >= member_chat.MAX_RUNNING:
