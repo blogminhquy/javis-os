@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.741.0] - 2026-12-15
+### Bảo mật
+- Tài khoản không phải chủ giờ chỉ được đọc brain được cấp. Ghi là quyền riêng do phần quản lý người dùng cấp (ví dụ cho Admin, hoặc cho brain riêng của từng người), hỏi lại ở mỗi lần ghi nên thu hồi có hiệu lực ngay.
+### Cải thiện
+- Khi brain chỉ được đọc, Javis nói rõ với người đó và đưa nội dung vào câu trả lời thay vì thử ghi file.
+
 ## [0.740.0] - 2026-12-15
 ### Thêm mới
 - Tài khoản đã đăng nhập mà không phải chủ giờ chat được trên khung chat, trong một làn riêng bị nhốt: không lệnh máy, không đọc ghi file trực tiếp, chỉ công cụ qua trung tâm kết nối theo đúng quyền chủ cấp. Mỗi tài khoản chỉ thấy cuộc trò chuyện và lượt đang chạy của chính mình.
