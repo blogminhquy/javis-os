@@ -2710,15 +2710,11 @@
       if (rb) { rb.style.display = "none"; rb.innerHTML = ""; }
       renderProgress("preparing", window.t("cs.upd_preparing"));
       st.textContent = "";
-      let resp;
-      try { resp = await (await fetch("/update", { method: "POST" })).json(); }
-      catch (e) { resp = { ok: true, _dropped: true }; }   // đứt kết nối = server đang restart
-      // C2: a pack or plugin the new version cannot run. The owner decides: update anyway, or wait.
-      if (resp && resp.packs_conflict && confirm(resp.error + "\n\n" + window.t("cs.upd_packs_anyway"))) {
-        try { resp = await (await fetch("/update", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                     body: JSON.stringify({ accept_packs: true }) })).json(); }
-        catch (e) { resp = { ok: true, _dropped: true }; }
-      }
+      // Dropped = restarting. C2: packs_conflict, the owner decides.
+      const post = (b) => fetch("/update", { method: "POST", body: b && JSON.stringify(b) })
+        .then((r) => r.json()).catch(() => ({ ok: true, _dropped: true }));
+      let resp = await post();
+      if (resp && resp.packs_conflict && confirm(resp.error + "\n\n" + window.t("cs.upd_packs_anyway"))) resp = await post({ accept_packs: true });
       if (resp && resp.ok === false) {
         verUpd.disabled = false;
         renderProgress("preparing", "");
