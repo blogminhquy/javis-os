@@ -9,8 +9,9 @@ Contract:
 2. The brain is named the way grants name it: a linked brain by its link, the "brain" shorthand by the default
    brain's folder, an account turn's own `brain_name` first.
 3. Background work stamps its brain: a reminder, a loop and a webhook workflow name the brain they run in, with no
-   person (the server works on its own).
-4. The owner's Grok Build and Antigravity chats write usage lines: before 2026-12-15 those two lanes never did.
+   person (the server works on its own). Channel, chatbot, team and pulse turns name theirs too.
+4. The owner's Grok Build and Antigravity chats write usage lines: before 2026-12-15 those two lanes never did. Grok
+   reports a turn's numbers twice (`usage`, then `end`): every lane records them once.
 5. The usage index still reads such lines.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
@@ -140,10 +141,70 @@ check("3. and its usage names the brain with no person", w.get("brain") == "Work
 
 import reminders  # noqa: E402
 import self_improve  # noqa: E402
-src_rem = Path(reminders.__file__).read_text(encoding="utf-8")
-src_loop = Path(self_improve.__file__).read_text(encoding="utf-8")
-check("3. a reminder firing stamps its brain", src_rem.count('_turn["brain"] = str(brain or "")') == 2)
-check("3. a loop cycle stamps its brain", '_turn["brain"] = str(brain or "")' in src_loop)
+from types import SimpleNamespace  # noqa: E402
+
+
+async def capture(*a, **k):
+    CAUGHT.append(dict(turn_context.current() or {}))
+    return ("", "")
+
+
+CAUGHT.clear()
+fake = SimpleNamespace(_run_task=capture)
+asyncio.run(reminders.RemindersFeature._run_task(fake, str(_BRAINS / "Work"), "làm việc"))
+got = CAUGHT[-1] if CAUGHT else {}
+check("3. a reminder task run with no turn of its own runs in one that names its brain",
+      got.get("brain") == str(_BRAINS / "Work") and got.get("kenh") == "background", got)
+
+
+class FakeLoops:
+    lock = asyncio.Lock()
+    deps = SimpleNamespace(brain_root=lambda b: str(b))
+    _running = None
+
+    def get_loop(self, brain, slug):
+        return {"name": slug, "mode": "full"}
+
+    async def _run_cycle_inner(self, brain, slug, loop, reason):
+        CAUGHT.append(dict(turn_context.current() or {}))
+        return {"ok": True}
+
+
+CAUGHT.clear()
+asyncio.run(self_improve.LoopFeature.run_cycle(FakeLoops(), str(_BRAINS / "Work"), "vong"))
+got = CAUGHT[-1] if CAUGHT else {}
+check("3. a loop cycle runs in a turn that names its brain", got.get("brain") == str(_BRAINS / "Work")
+      and got.get("kenh") == "loop", got)
+
+# A channel turn (the owner's Telegram/Zalo, or a customer chatbot) runs through _tg_answer.
+async def channel_engine(text, meta, progress, *, prov, bot=None, **_kw):
+    CAUGHT.append(dict(turn_context.current() or {}))
+    return "Dạ."
+
+
+async def _quiet(*a, **k):
+    return ""
+
+
+_saved = {n: getattr(main, n) for n in ("_tg_answer_engine", "_record_quality_shadow", "_canh_bao_hua_suong")}
+main._tg_answer_engine = channel_engine
+main._record_quality_shadow = lambda *a, **k: None
+main._canh_bao_hua_suong = _quiet
+CAUGHT.clear()
+
+
+async def _progress(s):
+    pass
+
+
+asyncio.run(main._tg_answer("chào", {"chat_id": "777"}, _progress, channel="zalo",
+                            bot={"id": "b1", "slug": "shop", "brain": str(_BRAINS / "Work"), "muc_quyen": "read_docs"},
+                            ghi_kho=False))
+for _n, _v in _saved.items():
+    setattr(main, _n, _v)
+got = CAUGHT[-1] if CAUGHT else {}
+check("3. a chatbot turn on a channel names its brain", main._brain_root(got.get("brain") or "")
+      == main._brain_root(str(_BRAINS / "Work")) and got.get("kenh") == "zalo", got)
 
 # ---- 4. the owner's Grok Build and Antigravity chats ----
 
@@ -180,6 +241,14 @@ class FakeCli:
 
 class FakeGrok(FakeCli):
     USAGE = {"input_tokens": 300, "output_tokens": 40, "total_tokens": 340, "cached": 0}
+
+    async def query(self, prompt):
+        # The real stream (test_grok_cli.py canary): a `usage` line, then `end` carrying the same numbers, each turned
+        # into a usage event by GrokCLI.
+        yield {"type": "delta", "content": "Dạ."}
+        yield {"type": "usage", **self.USAGE}
+        yield {"type": "usage", **self.USAGE}
+        yield {"type": "final", "content": "Dạ."}
 
 
 class FakeAgy(FakeCli):
@@ -220,6 +289,21 @@ check("4. an Antigravity chat turn writes a usage line", len(new) == 1 and new[0
       and new[0].get("out") == 60, lines()[before:])
 check("4. naming the owner and that chat", (new[-1].get("who") or {}).get("conversation") == sid if new else False,
       new)
+
+
+
+
+async def adapter_usage():
+    out = []
+    async for ev in main._cli_sub_doc(FakeGrok(), "chào", "grok-x"):
+        if ev.get("type") == "usage":
+            out.append(ev)
+    return out
+
+
+got = asyncio.run(adapter_usage())
+check("4. the channel and member lanes get one usage event per Grok turn, not two",
+      got == [{"type": "usage", "input": 300, "output": 40}], got)
 
 # ---- 5. the index still reads these lines ----
 usage_index.refresh()
