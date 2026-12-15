@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.746.0] - 2026-12-15
+### Thêm mới
+- Trước khi cập nhật, Javis kiểm mọi gói và plugin đang cài với bản sắp lên. Gói khai không hợp bản mới, hay plugin viết cho số plugin API mà bản mới đã bỏ, thì Javis báo tên từng cái và hỏi: vẫn cập nhật hay chờ gói có bản mới. Không có gì vướng thì cập nhật như cũ.
+- Plugin API giờ có dải số được hỗ trợ (`OLDEST` đến `VERSION`), để bản lõi sau bỏ được một số cũ mà plugin cũ biết trước.
+
 ## [0.745.0] - 2026-12-15
 ### Thêm mới
 - Mỗi lần gọi AI ghi vào sổ mức dùng giờ kèm người dùng (chủ máy hay tài khoản nào), Brain, cuộc trò chuyện và kênh. Việc nền (nhắc hẹn, loop, workflow từ webhook), lượt trên kênh ngoài, chatbot, nhóm và pulse ghi Brain nó chạy. Đây là nền để sau này chia mức dùng theo người và theo Brain.
