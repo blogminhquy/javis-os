@@ -1166,8 +1166,10 @@ def _account_write_refusal(p, vault_root, workspace_root) -> str:
         return ""
     rel = _rel_trong_goc(p, vault_root, workspace_root)
     parts = [x.rstrip(". ").casefold() for x in Path(str(rel)).parts if x not in ("", ".")] if rel is not None else []
+    # A ':' in a name is refused too: on NTFS `CLAUDE.local.md::$DATA` writes CLAUDE.local.md itself.
     if (rel is not None and not (parts and parts[0] in _ACCOUNT_READ_ONLY)
-            and not (parts and parts[-1] in _ACCOUNT_INSTRUCTION_FILES) and not team_gate.protected_rel(rel)):
+            and not (parts and parts[-1] in _ACCOUNT_INSTRUCTION_FILES) and not any(":" in x for x in parts)
+            and not team_gate.protected_rel(rel)):
         return ""
     return (f"ERROR: this account cannot write '{rel if rel is not None else p}'. memory/, skills/, agents/, workflows/, "
             "instruction files (CLAUDE.md, CLAUDE.local.md, AGENTS.md, AGENTS.override.md, GEMINI.md, GROK.md) and the "

@@ -13,7 +13,7 @@ title: Accounts other than the owner chat in a confined lane
 ### Bảo mật
 
 - Claude Code và Antigravity của lượt tài khoản khác chỉ cầm khoá riêng của lượt, không cầm khoá chung của máy.
-- Tài khoản khác không ghi được vào bộ nhớ, skill, agent, workflow và các file chỉ dẫn như CLAUDE.md, CLAUDE.local.md, AGENTS.md của brain, vì lượt của chủ nạp các file đó như chỉ dẫn. Tự học của chủ cũng không học từ cuộc trò chuyện của tài khoản khác.
+- Tài khoản khác không ghi được vào bộ nhớ, skill, agent, workflow và các file chỉ dẫn như CLAUDE.md, CLAUDE.local.md, AGENTS.md của brain, vì lượt của chủ nạp các file đó như chỉ dẫn. Tự học, nhắc lại chat cũ và công cụ chat cho AI bên ngoài cũng bỏ qua cuộc trò chuyện của tài khoản khác.
 - Lượt của tài khoản khác luôn nhận danh sách công cụ kiểu chatbot ở hub, dù nơi gọi truyền gì: không terminal, không ghi vào thư mục chứa mã chạy (plugins, vòng lặp, .git, .claude).
 - Lỗi của bộ não chính không hiện cho tài khoản khác, vì có thể nêu khoá hay gói của chủ.
 
@@ -31,7 +31,7 @@ title: Accounts other than the owner chat in a confined lane
 ### Security
 
 - Claude Code and Antigravity in such a turn hold only that turn's key, never the install's hub token.
-- Such an account cannot write a brain's memory, skills, agents, workflows or instruction files such as CLAUDE.md, CLAUDE.local.md and AGENTS.md, which the owner's own turns load as instructions. The owner's self-learning never learns from such an account's chats either.
+- Such an account cannot write a brain's memory, skills, agents, workflows or instruction files such as CLAUDE.md, CLAUDE.local.md and AGENTS.md, which the owner's own turns load as instructions. Self-learning, chat recall and the outside AI's chat tools skip such an account's chats too.
 - The hub always gives such a turn a customer bot's tool list, whatever its caller passed: no terminal, no writes into folders that hold code that runs (plugins, loops, .git, .claude).
 - The main model's own errors are not shown to such an account, as they can name the owner's keys or plans.
 

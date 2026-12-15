@@ -362,6 +362,11 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   lượt của chủ nạp các file đó như sự thật và chỉ dẫn, có cả shell, nên chữ của người khác không được lọt vào.
 - Tự học của chủ bỏ qua cuộc trò chuyện của tài khoản khác (`learn.other_account_conversation`): không xếp hàng,
   không chọn khi bấm học tay, lọc cả hàng chờ cũ. Không thì chữ của người khác đi vòng vào `memory/`.
+- Nhắc lại chat cũ (`chat_recall.owners_chat`) và bộ công cụ chat cho AI bên ngoài (`chat_bridge._other_account`)
+  cũng bỏ qua cuộc trò chuyện của tài khoản khác: không thì chữ của họ vào lượt của chủ với nhãn "chat cũ của chính
+  người dùng này". Tên file có dấu `:` cũng bị từ chối với tài khoản (luồng NTFS `CLAUDE.local.md::$DATA`).
+- Còn để sau: cột lịch sử và ô tìm của chủ vẫn liệt kê chat của tài khoản mà không đánh dấu; chủ mở rồi gõ vào thì
+  lượt của chủ chạy trên lịch sử đó. Làm cùng trang dashboard cho tài khoản.
 - Brain: phải nằm trong danh sách (`brain_scope.usable`) và được nhà cấp quyền cho phép
   (`access.brain_allowed`, câu hỏi `{"need": "member", "kind": "brain", "brain": <tên mục>}`), kể cả brain mặc
   định. Tên hỏi là tên mục trong danh sách (`brain_scope.name`): brain liên kết luôn được hỏi bằng tên liên kết, dù

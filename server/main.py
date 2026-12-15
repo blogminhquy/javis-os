@@ -5682,7 +5682,8 @@ async def _grok_member_stream(model, messages, reasoning="off", *, tag="member")
 
     Grok Build has no way yet to hand it only the hub's tools that Javis has measured on the real CLI, so this turn
     runs the owner's chosen model with NO tools, held in three places: the read-only deny list (Write, Edit, Bash, and
-    no approval flag at all on a build without `--deny`, `grok_cli.permission_no_tools`), an empty folder of its own as the working folder (no brain, no `.grok` config of a brain), and a tripwire: the first
+    no approval flag at all on a build without `--deny`, `grok_cli.permission_no_tools`), an empty folder of its own
+    as the working folder (no brain, no `.grok` config of a brain), and a tripwire: the first
     tool call of any kind stops the process and drops the turn's text, so nothing a native step read reaches the
     answer. Not measured on a real CLI: whether Grok reports a native Read before it runs it, and whether it loads
     MCP servers from the owner's ~/.grok config here (the tripwire stops those calls too). To check on a real install:
