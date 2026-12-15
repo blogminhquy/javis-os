@@ -6,6 +6,18 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.740.0] - 2026-12-15
+### Thêm mới
+- Tài khoản đã đăng nhập mà không phải chủ giờ chat được trên khung chat, trong một làn riêng bị nhốt: không lệnh máy, không đọc ghi file trực tiếp, chỉ công cụ qua trung tâm kết nối theo đúng quyền chủ cấp. Mỗi tài khoản chỉ thấy cuộc trò chuyện và lượt đang chạy của chính mình.
+- Chỉ mở brain nằm trong danh sách và được cấp cho tài khoản đó (kể cả brain mặc định). Bộ não chủ chọn nào cũng chạy được, mỗi cái bị siết trên chính đường của nó; riêng Grok Build chạy không công cụ.
+### Bảo mật
+- Claude Code và Antigravity của lượt tài khoản khác chỉ cầm khoá riêng của lượt, không cầm khoá chung của máy.
+- Tài khoản khác không ghi được vào bộ nhớ, skill, agent, workflow và các file chỉ dẫn như CLAUDE.md, CLAUDE.local.md, AGENTS.md của brain, vì lượt của chủ nạp các file đó như chỉ dẫn. Tự học, nhắc lại chat cũ và công cụ chat cho AI bên ngoài cũng bỏ qua cuộc trò chuyện của tài khoản khác.
+- Lượt của tài khoản khác luôn nhận danh sách công cụ kiểu chatbot ở hub, dù nơi gọi truyền gì: không terminal, không ghi vào thư mục chứa mã chạy (plugins, vòng lặp, .git, .claude).
+- Lỗi của bộ não chính không hiện cho tài khoản khác, vì có thể nêu khoá hay gói của chủ.
+### Cải thiện
+- Junction Windows trên Python 3.10, 3.11 được nhận là brain liên kết (trước đây bị chặn nhầm).
+
 ## [0.739.0] - 2026-12-15
 ### Cải thiện
 - **Quyết việc "chưa đạt" ngay trong khung chat.** Thẻ trong khung chat giờ có đủ như bên tab Công việc: phần đã làm, các chỗ chưa đạt kèm ô tích, hai nút "Dùng kết quả" và "Làm lại", thêm lời dặn nếu cần.
