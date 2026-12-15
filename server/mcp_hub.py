@@ -56,6 +56,7 @@ import skill_finder      # 2026-11-27: find a skill by its whole description (se
 import skill_router
 import skill_usage
 import team_gate
+import staging_area    # each account has its own part of the chat upload area (A2, 2026-12-15)
 import tool_finder
 import tool_images
 import tool_pins
@@ -976,11 +977,20 @@ def _vung_nhan_file():
     Mọi file người dùng đưa vào khung chat dashboard đều rơi xuống đây trước khi engine đọc:
     kéo-thả, dán ảnh, và cả dán một đoạn văn dài (app.js tự cắt thành `van-ban-dan-*.txt`).
     Thư mục này nằm NGOÀI vault, nên nó vô hình với `_safe_path`.
+
+    A2 (2026-12-15): this is the whole folder; what one turn may read of it is `_own_upload`.
     """
     try:
         return (Path(STATE_DIR) / ".staging").resolve()
     except Exception:
         return None
+
+
+def _own_upload(path) -> bool:
+    """Is `path` a file of the upload area that belongs to the account this turn runs for (staging_area.py): the
+    owner's turn reads the folder itself but never `accounts/`, an account's turn only `accounts/<its id>`."""
+    stage = _vung_nhan_file()
+    return bool(stage) and staging_area.holds(stage, _hub_account(), path)
 
 
 def _safe_read_path(vault_root, p, cho_phep_staging=False, workspace_root=None):
@@ -1008,17 +1018,19 @@ def _safe_read_path(vault_root, p, cho_phep_staging=False, workspace_root=None):
         loi = e
     if cho_phep_staging:
         stage = _vung_nhan_file()
+        own = staging_area.area(stage, _hub_account()) if stage else None
         raw = str(p or "").strip().replace("\\", "/")
-        if stage and raw:
+        if own and raw:
             q = Path(raw)
             # Đường dẫn tuyệt đối của CHÍNH máy này (ca thường gặp), rồi tới tên file trần -
             # đủ cho ca engine cầm đường dẫn của một máy khác (Docker) mà tên file vẫn đúng.
-            for ung_vien in ([q] if q.is_absolute() else [stage / q]) + [stage / q.name]:
+            # A bare name or a relative path is looked up in this turn's own part of the area (A2).
+            for ung_vien in ([q] if q.is_absolute() else [own / q]) + [own / q.name]:
                 try:
                     t = ung_vien.resolve()
                 except OSError:
                     continue
-                if (t == stage or stage in t.parents) and t.is_file():
+                if _own_upload(t):
                     return t
     if loi:
         raise loi
@@ -2396,10 +2408,11 @@ async def discover_all(mode="full", vault_root=None, include_plugins=True, inclu
     arguments."""
     if _hub_account():
         # The turn of an account that is not the owner always gets a customer bot's list, whatever its caller passed:
-        # no coding folder (so no terminal and no run_command), no chat upload area, no browser, and no writes into
-        # plugins/, Javis/ (loops, scripts), .git or .claude (`_ghi_vung_bao_ve`). Read from the turn the server
-        # bound, so no header and no caller can widen it.
-        for_bot, staging, workspace_root, coding_ctx_cua_phien = True, False, None, None
+        # no coding folder (so no terminal and no run_command), no browser, and no writes into plugins/, Javis/ (loops,
+        # scripts), .git or .claude (`_ghi_vung_bao_ve`). It reads its own uploads (A2, 2026-12-15): only its part of
+        # the chat upload area, `_own_upload`. Read from the turn the server bound, so no header and no caller can
+        # widen it.
+        for_bot, staging, workspace_root, coding_ctx_cua_phien = True, True, None, None
     return await _discover_all_cached(
         mode, vault_root, include_plugins, include_ambient, force_refresh=force_refresh, force_lazy=force_lazy,
         staging=staging, workspace_root=workspace_root, coding_ctx_cua_phien=coding_ctx_cua_phien, for_bot=for_bot,

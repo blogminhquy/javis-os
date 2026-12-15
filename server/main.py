@@ -238,6 +238,7 @@ import chatbot_runtime   # bộ giám sát Bot chuyên trách (mỗi bot một p
 import agent_avatar
 import avatar_upload   # ảnh đại diện tự tải lên của trợ lý và nhóm (0.176.0)
 import chat_delete_files   # the files sent in a chat are deleted with it (2026-12-05)
+import staging_area        # each account has its own part of the chat upload area (A2, 2026-12-15)
 import agent_tags   # tag của agent (0.100.0): nhiều tag, nhóm cũ thành một tag
 import cli_autoinstall   # trạng thái agy/grok do container Docker tự cài (0.85.1)
 import agent_assets      # tài liệu & link gắn vào MỘT trợ lý (lưu trong frontmatter agent)
@@ -1102,8 +1103,7 @@ def _project_team_attach(team, raw: str) -> list:
         return []
     brain = team.get("brain_id") or "brain"
     candidate = Path(text)
-    staging = Path(STAGING).resolve()
-    if candidate.is_absolute() and staging in candidate.resolve().parents:
+    if candidate.is_absolute() and staging_area.holds(STAGING, "", candidate):
         target = candidate.resolve()
     else:
         target = candidate.resolve() if candidate.is_absolute() else _safe_serve_path(brain, text)
@@ -1138,7 +1138,8 @@ def _project_attach_target(brain: str, raw: str):
     if candidate.is_absolute():
         target = candidate.resolve()
         if staging in target.parents:
-            if not target.is_file():
+            # Only the owner's own uploads (staging_area.py): an account's part of the upload area is not the owner's.
+            if not staging_area.holds(STAGING, "", target):
                 return None
             folder = Path(_resolve_subfolder(_brain_root(brain), *_THU_MUC_LOGIC["sources"]))
             same = folder / _sanitize_filename(target.name)
@@ -11218,25 +11219,46 @@ async def _save_upload_stream(upload: UploadFile, dest: str, chunk: int = 1024 *
             f.write(part)
 
 
+def _staging_who(principal):
+    """The part of the upload area a caller uses (staging_area.py): "" for the owner, the account id for another
+    signed-in account, None for nobody."""
+    if principal.is_owner:
+        return ""
+    return principal.user_id if principal.known else None
+
+
 @app.post("/upload")
-async def upload(file: UploadFile = File(...), brain: str = Form("")):
+async def upload(request: Request, file: UploadFile = File(...), brain: str = Form("")):
     """Nhận file → stage tạm (chưa vào Sources). Bước /ingest-upload sẽ chuyển thành .md.
 
     Bọc TOÀN BỘ trong try/except: mọi lỗi (không tạo được thư mục staging, đĩa đầy,
     brain không ghi được...) trả JSON {ok:false, error} + in traceback ra log, KHÔNG để
     rơi thành HTTP 500 khó chẩn đoán. Frontend hiển thị "lỗi: <lý do>" thay vì "lỗi máy chủ (500)".
+
+    A2 (2026-12-15): each account uploads into its own part of the staging folder (staging_area.py); the owner's
+    part is the staging folder itself, as before. Only the owner is told the brain's Sources and Attachments
+    folders: saving a file there is the owner's step.
     """
     try:
-        os.makedirs(STAGING, exist_ok=True)
+        who = _staging_who(identity.of(request))
+        own = staging_area.area(STAGING, who) if who is not None else None
+        if own is None:
+            return JSONResponse({"ok": False, "error": "forbidden"}, status_code=403)
+        os.makedirs(own, exist_ok=True)
         raw = file.filename or ""
         if not raw or raw in ("blob", "image.png"):
             ext = os.path.splitext(raw)[1] or ".png"
             raw = f"paste-{int(time.time())}{ext}"
         name = _sanitize_filename(raw)
-        staged = _unique_path(str(STAGING), name)
+        staged = _unique_path(str(own), name)
         await _save_upload_stream(file, staged)
         ext = os.path.splitext(staged)[1].lower()
         kind = "image" if ext in IMG_EXTS else "file"
+        if who:
+            return {"ok": True, "staged": staged, "name": os.path.basename(staged),
+                    "kind": kind, "size": os.path.getsize(staged),
+                    "url": "/upload/raw?name=" + urlquote(os.path.basename(staged)),
+                    "sources": "", "attachments": ""}
         root = _brain_root(brain)
         sources = _resolve_subfolder(root, r"^(\d+\s*[-_.]\s*)?sources$", "Sources")
         attachments = _resolve_subfolder(root, r"^(\d+\s*[-_.]\s*)?attachments$", "Attachments")
@@ -11250,16 +11272,21 @@ async def upload(file: UploadFile = File(...), brain: str = Form("")):
         return {"ok": False, "error": localefmt.chu(f"Không lưu được file tạm: {e}", f"Could not save the temporary file: {e}")}
 
 
-def _duong_staging(name: str) -> Path:
+def _duong_staging(name: str, who: str = "") -> Path:
     """Tên file trong staging -> đường tuyệt đối. ValueError nếu tên không hợp lệ.
 
     Chỉ nhận TÊN, không nhận đường dẫn: mọi dấu phân cách đều bị chặn thẳng, rồi vẫn resolve
     và kiểm lại là còn nằm trong STAGING. Hai lớp vì lớp đầu là luật chuỗi (dễ sót một cách
-    viết lạ) còn lớp sau là sự thật của hệ thống tệp (symlink, "..", tên Windows)."""
+    viết lạ) còn lớp sau là sự thật của hệ thống tệp (symlink, "..", tên Windows).
+
+    `who` picks the caller's own part of the staging folder (staging_area.py): a name is only ever looked up there."""
     ten = str(name or "").strip()
     if not ten or ten in (".", "..") or "/" in ten or "\\" in ten or "\x00" in ten:
         raise ValueError(localefmt.chu("Tên file không hợp lệ", "Invalid file name"))
-    goc = Path(STAGING).resolve()
+    own = staging_area.area(STAGING, who)
+    if own is None:
+        raise ValueError(localefmt.chu("Tên file không hợp lệ", "Invalid file name"))
+    goc = own.resolve()
     f = (goc / ten).resolve()
     if f.parent != goc:      # symlink trỏ ra ngoài cũng rơi vào đây (resolve đã đi theo nó)
         raise ValueError(localefmt.chu("Tên file không hợp lệ", "Invalid file name"))
@@ -11267,7 +11294,7 @@ def _duong_staging(name: str) -> Path:
 
 
 @app.get("/upload/raw")
-async def upload_raw(name: str = Query(...), dl: int = Query(0)):
+async def upload_raw(request: Request, name: str = Query(...), dl: int = Query(0)):
     """Phục vụ lại file VỪA DÁN / TẢI LÊN khung chat, đọc thẳng từ thư mục stage tạm.
 
     Vì sao cần (chủ repo báo 01/09): bong bóng tin của người dùng hiện ảnh bằng
@@ -11280,8 +11307,11 @@ async def upload_raw(name: str = Query(...), dl: int = Query(0)):
     `staging_days` (mặc định 3 ngày). Lúc đó đường này trả 404 - đúng ý đồ, và dashboard vẽ
     khung "ảnh không còn xem lại được" thay cho một ô ảnh vỡ không ai hiểu.
     """
+    who = _staging_who(identity.of(request))
+    if who is None:
+        return JSONResponse({"error": "forbidden"}, status_code=403)
     try:
-        f = _duong_staging(name)
+        f = _duong_staging(name, who)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     if not f.is_file():
@@ -28157,7 +28187,12 @@ def _chat_files_before_delete(store, session_id: str) -> dict:
     """{name: (path, mtime)} of the staged files a chat's messages point at, read before the chat is deleted. {} on any
     error: the files then stay for the staging sweep, never fail the delete."""
     try:
-        return chat_delete_files.files_of(store.message_texts(session_id), STAGING)
+        # The files of a chat sit in the part of the upload area of the account the chat belongs to (staging_area.py).
+        principal = identity.user(store.session_user(session_id) or identity.OWNER_ID)
+        own = staging_area.area(STAGING, "" if principal.is_owner else principal.user_id if principal.known else "-")
+        if own is None:
+            return {}
+        return chat_delete_files.files_of(store.message_texts(session_id), own)
     except Exception as e:  # noqa: BLE001
         print(f"[chat delete] reading the sent files failed: {type(e).__name__}: {e}", file=sys.stderr)
         return {}
