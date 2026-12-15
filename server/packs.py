@@ -125,16 +125,18 @@ def _ver(s: str) -> tuple:
     return tuple((ra + [0, 0, 0])[:3])
 
 
-def _hop_compat(dai: str) -> tuple[bool, str]:
+def _hop_compat(dai: str, other_version: str = "") -> tuple[bool, str]:
     """Dải kiểu '>=0.57.0 <2.0.0' có khớp VERSION hiện tại không. Trả (ok, lý do nếu không).
 
     Dải rỗng nghĩa là không giới hạn. Cú pháp lạ cũng coi là KHÔNG giới hạn chứ không phải
     không khớp: một manifest viết sai không đáng làm gói im lặng biến mất, và giai đoạn sau có
-    trình cài để bắt lỗi tử tế hơn."""
+    trình cài để bắt lỗi tử tế hơn.
+
+    `other_version`: so với một bản khác bản đang chạy (bản lõi sắp cập nhật lên, update_check.py)."""
     dai = str(dai or "").strip()
     if not dai:
         return True, ""
-    ban = _app_version()
+    ban = str(other_version or "").strip() or _app_version()
     if not ban:
         # Không đọc nổi VERSION là lỗi CỦA JAVIS, không phải lỗi của gói. Từ chối mọi gói vì
         # một tệp của chính mình không đọc được thì hỏng nặng hơn nhiều so với cho cài một gói
@@ -150,7 +152,7 @@ def _hop_compat(dai: str) -> tuple[bool, str]:
         ok = {">=": hien >= moc, "<=": hien <= moc, ">": hien > moc,
               "<": hien < moc, "==": hien == moc, "=": hien == moc}[op]
         if not ok:
-            return False, f"cần Javis {dai}, bản này là {_app_version()}"
+            return False, f"cần Javis {dai}, bản này là {ban}"
     return True, ""
 
 
@@ -363,7 +365,8 @@ def _nap_mot(thu_muc, id_da_co, vao_loi=None) -> dict:
         ban["error"] = f"id '{pid}' trùng tên một module của Javis, đổi tên gói"
         return ban
 
-    ok, vi_sao = _hop_compat((m.get("compat") or {}).get("app"))
+    ban["compat_app"] = str((m.get("compat") or {}).get("app") or "").strip()
+    ok, vi_sao = _hop_compat(ban["compat_app"])
     if not ok:
         ban["error"] = vi_sao
         return ban
@@ -580,6 +583,21 @@ def _signature_now():
 def connector_layers() -> dict:
     """Connector do gói cung cấp, dạng {id: connector}. `mcp_catalog.load()` phủ cái này lên kho gốc."""
     return dict(_quet()[1])
+
+
+def compat_with(version: str, lang: str = "vi") -> list:
+    """The installed, enabled packs whose `compat.app` range does not take Javis `version` (a core not running yet):
+    [{"id", "name", "range"}], names in `lang`. A pack that does not load now is left out: the update changes nothing
+    for it."""
+    out = []
+    for p in _quet()[0]:
+        if not p.get("ok") or not p.get("enabled", True):
+            continue
+        ok, _ = _hop_compat(p.get("compat_app") or "", version)
+        if not ok:
+            out.append({"id": p["id"], "name": _chon(p.get("name") or {}, lang) or p["id"],
+                        "range": p.get("compat_app") or ""})
+    return out
 
 
 def installed() -> list:

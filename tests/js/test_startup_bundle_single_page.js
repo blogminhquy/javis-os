@@ -142,7 +142,9 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    2827 (2026-12-14, +1.1 KB): the app's one notice (toast in console.js, window.JavisToast) draws an error as a card
 //    with a warning mark and a close button, sits above the chat box and shrinks to its words. Every page can show it,
 //    so it is start-up code by nature; chat-render.js gave up its own copy of the toast.
-const CEILING = 2827 * 1024;
+//    2828 (2026-12-15, +0.2 KB): the overview's Update button asks before an update that would stop an installed pack
+//    or plugin (C2), and sends again on OK. The button is on the first page, so its handler stays start-up code.
+const CEILING = 2828 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

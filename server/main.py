@@ -178,6 +178,7 @@ import share_store    # link CHIA SẺ CÔNG KHAI của một file trong brain (
 import share_stats    # view counter of those public links
 import share_render   # dựng trang xem cho link chia sẻ (markdown -> html, khung trang)
 import local_open     # open a file outside the brain with the owner's own app (chat links)
+import update_check  # C2: packs and plugins a new core would not load
 import usage_store   # đếm token/chi phí Javis tự đo (đa nhà cung cấp)
 import usage_index   # dashboard token: index log thô Claude+Codex + query summary/insights
 import usage_parsers as up_parsers   # bảng giá + khớp model, dùng chung với indexer
@@ -21222,14 +21223,74 @@ async def _watchtower_update(token: str, started_at: str):
                              "finished_at": _dt.datetime.now().isoformat(timespec="seconds")})
 
 
+def _update_brain_roots() -> list:
+    """Every brain folder, for the plugins kept inside a brain (update_check). The default brain first."""
+    roots = [str(_default_brain_dir())]
+    try:
+        for p in sorted(Path(BRAINS_DIR).iterdir()):
+            if p.is_dir() and not p.name.startswith(".") and str(p) not in roots:
+                roots.append(str(p))
+    except OSError:
+        pass
+    return roots
+
+
+async def _update_conflicts(target: str) -> dict:
+    """What the release `target` would stop loading (update_check.conflicts), with that release's plugin_api.py read
+    from where releases live. A copy that cannot be read checks the packs only."""
+    source = None
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=8) as client:
+            r = await client.get(f"{RELEASE_RAW}/server/plugin_api.py")
+            if r.status_code == 200:
+                source = r.text
+    except Exception as e:  # noqa: BLE001
+        print(f"[update check] plugin_api.py of {target}: {type(e).__name__}: {e}", file=sys.stderr)
+    roots = await asyncio.to_thread(_update_brain_roots)
+    return await asyncio.to_thread(update_check.conflicts, target, source, roots, localefmt.ngon_ngu_giao_dien())
+
+
+async def _update_conflict_refusal(accept_packs, cur, latest):
+    """The 409 that stops an update a pack or plugin would not survive, or None. Asked last, right before the update
+    really starts, so an owner who says "update anyway" is not then refused for another reason."""
+    if accept_packs or not latest or not _ver_newer(latest, cur):
+        return None
+    found = await _update_conflicts(latest)
+    if not found["items"]:
+        return None
+    _write_update_state({"phase": "idle"})   # nhả claim: the owner decides, nothing ran
+    return JSONResponse({"ok": False, "packs_conflict": found["items"], "current": cur, "latest": latest,
+                         "error": _update_conflict_text(found["items"])}, status_code=409)
+
+
+def _update_conflict_text(items: list) -> str:
+    """The owner's warning: which packs and plugins the new core would not load."""
+    names = ", ".join(i.get("name") or i.get("id") or "?" for i in items[:8]) + (" ..." if len(items) > 8 else "")
+    return localefmt.chu(
+        f"Bản mới không chạy được với {len(items)} gói hoặc plugin đang cài: {names}. Cập nhật vẫn thì những thứ này "
+        "tạm ngừng cho tới khi chúng có bản mới. Chờ thì Javis giữ nguyên như bây giờ.",
+        f"The new version cannot run {len(items)} installed pack(s) or plugin(s): {names}. Updating anyway pauses "
+        "them until they get a new version. Waiting keeps Javis as it is now.")
+
+
 @app.post("/update")
-async def do_update():
+async def do_update(request: Request):
     """Cập nhật lên bản mới nhất. Git checkout (windows/native) → spawn updater.py TÁCH RỜI
-    (stop/pull/pip/start/health/rollback). Docker → Watchtower nếu có, không thì hướng dẫn Redeploy."""
-    return await _update_core()
+    (stop/pull/pip/start/health/rollback). Docker → Watchtower nếu có, không thì hướng dẫn Redeploy.
+    C2 (2026-12-15): a pack or plugin the new core would not load stops the update with a warning
+    (`packs_conflict`), and the owner decides: the page sends again with {"accept_packs": true} to update anyway."""
+    accept = False
+    try:
+        raw = await _read_capped_body(request, 4096)
+        body = json.loads(raw) if raw else {}
+        accept = isinstance(body, dict) and body.get("accept_packs") is True
+    except (ValueError, UnicodeDecodeError):
+        accept = False
+    return await _update_core(accept_packs=accept)
 
 
-async def _update_core():
+async def _update_core(accept_packs: bool = False):
     """The body of POST /update, which only the Update button calls: nothing in Javis starts an update by itself
     (owner, 23/11/2026). Returns a dict, or a JSONResponse when it refuses."""
     import sys as _sys
@@ -21291,6 +21352,9 @@ async def _update_core():
                     f"đóng gói theo đợt, thường xong trong ngày). Thử lại sau.",
                     f"v{latest} is released and its Docker image is still being built (images are built in "
                     f"batches, usually within the day). Try again later.")}, status_code=409)
+        refused = await _update_conflict_refusal(accept_packs, cur, latest)
+        if refused is not None:
+            return refused
         token = os.getenv("WATCHTOWER_TOKEN", "")
         started_at = now()
         _write_update_state({"phase": "restarting", "old_version": cur, "target_version": latest,
@@ -21314,6 +21378,9 @@ async def _update_core():
                 "The install folder is not a git checkout, so it cannot update itself. Reinstall with "
                 "'git clone' or update manually."),
             "manual": "./update.sh"}, status_code=400)
+    refused = await _update_conflict_refusal(accept_packs, cur, latest)
+    if refused is not None:
+        return refused
     old_sha = _git_head(root)
     _write_update_state({"phase": "preparing", "old_version": cur, "old_sha": old_sha,
                          "target_version": latest, "result": None, "error": None, "stashed": False,

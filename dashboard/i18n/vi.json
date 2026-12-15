@@ -1587,6 +1587,7 @@
   "cs.upd_latest": "Đang dùng bản mới nhất (v{ver})",
   "cs.upd_nocompare": "chưa so được với GitHub",
   "cs.upd_confirm": "Cập nhật Javis lên bản mới nhất?\nApp sẽ tự khởi động lại; nếu lỗi hệ thống sẽ thử quay về bản cũ.",
+  "cs.upd_packs_anyway": "Vẫn cập nhật? Bấm Huỷ để chờ các gói có bản mới.",
   "cs.upd_preparing": "Đang chuẩn bị cập nhật…",
   "cs.upd_failed": "Không cập nhật được.",
   "cs.upd_run": "Chạy:",

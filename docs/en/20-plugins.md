@@ -195,6 +195,8 @@ The `tools` and `hooks` fields here only exist **to display the chips on the car
 
 If the plugin uses something only a newer Javis has, add a line `requires_api: <number>`. Javis loads the plugin only when it offers that number; otherwise the plugin card says Javis needs an update. The current number is in `ctx.api_version` (1 today). Leave the line out and the plugin runs on every version.
 
+When a new core drops an old number for good (a change that breaks plugins), a plugin stating that number is no longer loaded. Before updating, Javis checks every installed pack and plugin against the version it is about to install. If something would stop, Javis names each one and asks: update anyway, or wait for the pack to get a new version.
+
 ### Step 3: Write plugin.py
 
 ```python
