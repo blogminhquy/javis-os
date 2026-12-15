@@ -3,17 +3,20 @@
   "use strict";
   const tr = key => window.t(`res.${key}`);
   const esc = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  const fmt = n => n.toLocaleString(window.JavisI18n.locale(), {maximumFractionDigits: 1});
-  function bytes(value) {
+  const fmt = (n, locale) => n.toLocaleString(locale || window.JavisI18n.locale(), {maximumFractionDigits: 1});
+  function bytes(value, locale) {
     if (value == null) return tr("unavailable");
     const units = ["B", "KB", "MB", "GB", "TB", "PB"];
     let i = 0;
     while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
-    return fmt(value) + " " + units[i];
+    return fmt(value, locale) + " " + units[i];
   }
 
   const hint = key => window.JavisInfo ? window.JavisInfo.pair(esc(tr(key)), window.t("info.more")) : esc(tr(key));
-  const tabs = ["overview", "performance", "processes", "disk", "alerts"];
+  // 2026-12-15: "health" is the system health scan (health-panel.js, lazy group "health"), moved here from Settings >
+  // Updates. It has its own requests and draws once; the 5-second sampling never redraws it.
+  const tabs = ["overview", "performance", "processes", "disk", "alerts", "health"];
+  const HEALTH = tabs.indexOf("health");
   const periods = [1, 24, 168, 720];
   const label = k => k === "cpu" || k === "ram" ? k.toUpperCase() : tr(k);
   const button = (action, title, icon = "") =>
@@ -28,6 +31,36 @@
       return (move ? "M" : "L") + ((time - values[0][0]) * 100 / span) + " " + (100 - value);
     }).join(" ");
     return `<path d="${d}" fill="none" vector-effect="non-scaling-stroke" stroke="var(--${color})" stroke-width="2"/>`;
+  }
+
+  // 2026-12-15: "Ask AI to clean up" opens the chat with this request already typed (never sent), so the main model
+  // finds what fills the disk with its own shell. Prompts to the model are English, one version for every language;
+  // the last line asks for the answer in the interface language because the model otherwise follows the English text.
+  function cleanupPrompt(x) {
+    const pct = Math.round(100 * x.used / x.disk);
+    const lang = /^vi/i.test(window.JavisI18n.locale()) ? "Vietnamese" : "English";
+    const size = n => bytes(n, "en");
+    return `The disk of the machine running Javis is ${pct}% full: ${size(x.used)} used of ${size(x.disk)}, `
+      + `${size(x.free)} free. Find what takes the space and free some up.\n`
+      + "1. List the largest folders and files with their sizes: Javis data and logs, package and build caches, "
+      + "Docker images, system logs, temp files.\n"
+      + "2. Delete caches, temp files and old logs that are safe to remove without asking.\n"
+      + "3. Before deleting anything else (brain notes, chat history, logins, backups, user files, Docker volumes), "
+      + "show me the list and wait for my answer.\n"
+      + `4. At the end, tell me how much space was freed.\nReply in ${lang}.`;
+  }
+  function askInChat(text) {
+    const nav = window.Alpine && window.Alpine.store("nav");
+    if (nav && nav.go) nav.go("chat");
+    let tries = 0;
+    (function fill() {
+      const input = document.getElementById("chatInput");
+      if (!input || !input.offsetParent) { if (++tries < 20) setTimeout(fill, 100); return; }
+      const draft = input.value.trim();
+      input.value = draft ? draft + "\n\n" + text : text;
+      input.dispatchEvent(new Event("input", {bubbles: true}));
+      try { input.focus(); input.setSelectionRange(input.value.length, input.value.length); } catch (e) {}
+    })();
   }
 
   function mount(el) {
@@ -94,7 +127,8 @@
         <div class="mr-usage"><div class="mr-ring" style="--pct:${100*used/disk}%"><div><b>${bytes(used)}</b><small>/ ${bytes(disk)}</small></div></div>
         <div>${[["used",used],["reserved",Math.max(0,disk-free-used)],["free",free]].map(([k,v])=>
           `<div class="mr-row"><small>${tr(k)}</small>${bytes(v)}</div>`).join("")}</div></div>
-        ${button("cleanup",tr("cleanup")+(total?" · "+bytes(total):""),"trash-2")}</section>`;
+        <div class="mr-actions">${button("cleanup",tr("cleanup")+(total?" · "+bytes(total):""),"trash-2")}
+        ${button("askai",tr("ask_ai"),"sparkles")}</div></section>`;
     }
 
     function table(short) {
@@ -122,12 +156,26 @@
           <p><button type="submit">${tr("save")}</button></p></form></section>`;
     }
 
+    function health() {
+      if (body.querySelector(".hp-host")) return;
+      body.innerHTML = '<div class="hp-host">' + window.t("common.loading") + "</div>";
+      const host = body.firstElementChild;
+      const show = () => {
+        if (!host.isConnected) return;
+        if (!window.JavisHealthPanel) { host.innerHTML = button("healthretry", tr("retry")); return; }
+        window.JavisHealthPanel.mount(host);
+      };
+      if (window.JavisNapCham) window.JavisNapCham.goi("health", show).catch(show); else show();
+    }
+
     function draw() {
-      if (!live || !hist) return;
+      const alerts = hist ? hist.alerts.length : 0;
       root.querySelectorAll('[role="tab"]').forEach((b,i)=>{
         b.setAttribute("aria-selected", String(tab===i));
-        b.textContent = tr(tabs[i]) + (i===4 && hist.alerts.length ? " ("+hist.alerts.length+")":"");
+        b.textContent = tr(tabs[i]) + (i===4 && alerts ? " ("+alerts+")":"");
       });
+      if (tab===HEALTH) return health();
+      if (!live || !hist) return;
       const status = body.querySelector("#mr-alerts");
       if (tab===4 && status) { status.innerHTML=notices(); return; }
       const up = Math.floor(live.uptime/3600);
@@ -148,7 +196,7 @@
       if (controller.signal.aborted) return;
       dialog.close();
       say(tr(["changed","session"].includes(e.message)?e.message:"error"));
-      if (!live) body.innerHTML=button("retry",tr("retry"));
+      if (!live && tab!==HEALTH) body.innerHTML=button("retry",tr("retry"));
     }
     async function refresh() {
       clearTimeout(timer);
@@ -183,7 +231,8 @@
       const choices=Object.entries(cache.sizes).filter(([,n])=>n>0);
       open(tr("cleanup"),`<p>${tr("safe")}</p>`+(choices.length ? choices.map(([k,v])=>
         `<label class="mr-row"><span><input type="checkbox" value="${k}" checked> ${tr(k)}</span>${bytes(v)}</label>`).join("")
-        +button("confirm",tr("confirm"),"trash-2") : `<p>${tr("empty")}</p>`));
+        +button("confirm",tr("confirm"),"trash-2") : `<p>${tr("empty")}</p>`)
+        +`<p>${tr("ask_ai_hint")}</p>`+button("askai",tr("ask_ai"),"sparkles"));
     }
     root.onchange = e=>{
       if (e.target.tagName==="SELECT") { sort=e.target.value; draw(); }
@@ -213,7 +262,9 @@
         if (action==="period") { hours=+arg; refresh(); }
         if (action==="more") { limit+=30; draw(); }
         if (action==="close") dialog.close();
+        if (action==="askai" && live) { dialog.close(); askInChat(cleanupPrompt(live)); }
         if (action==="retry") refresh();
+        if (action==="healthretry") { body.innerHTML=""; health(); }
         if (action==="cleanup") { b.disabled=true; await scan(); }
         if (action==="confirm") {
           b.disabled=true;

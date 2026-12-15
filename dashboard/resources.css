@@ -42,7 +42,8 @@
 .mr-page .mr-ring { display:grid; place-items:center; width:43%; max-width:150px; aspect-ratio:1; background:conic-gradient(var(--accent2) var(--pct),var(--surface-3) 0); border-radius:50%; }
 .mr-page .mr-ring div { width:78%; aspect-ratio:1; border-radius:50%; background:var(--bg2); display:grid; place-content:center; text-align:center; }
 .mr-page .mr-ring b { font-size:clamp(13px,1.3vw,19px); }
-.mr-page [data-do=cleanup] { width:100%; }
+.mr-page [data-do=cleanup],.mr-page [data-do=askai] { width:100%; }
+.mr-page .mr-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
 .mr-page table { width:100%; text-align:right; border-collapse:collapse; margin:12px 0; }
 .mr-page :is(td,th) { padding:10px 4px; border-bottom:1px solid var(--hairline); }
 .mr-page :is(td,th):first-child { text-align:left; overflow-wrap:anywhere; }
@@ -64,3 +65,15 @@
   .mr-page .mr-body { gap:12px; }
   .mr-page strong { font-size:18px; }
 }
+/* Health tab (2026-12-15): the system health scan from health-panel.js, drawn as two cards of this page. */
+.mr-page .hp-host { display:grid; gap:16px; }
+.mr-page .hp-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.mr-page .hp-row h3 { min-width:0; }
+.mr-page .hp-row button:not(.info-i) { margin-left:auto; }
+.mr-page button[hidden] { display:none; }
+.mr-page .hp-list { margin-top:14px; }
+.mr-page .hp-list .le { padding:10px 12px; margin-bottom:8px; border-left:2px solid var(--accent-line); background:var(--surface-2);
+  border-radius:0 8px 8px 0; font-size:15px; line-height:1.5; color:var(--text); white-space:pre-wrap; overflow-wrap:anywhere; }
+.mr-page .hp-list code { font-size:13px; }
+.mr-page .hp-meta,.mr-page .hp-dim { color:var(--text3); font-size:13px; }
+.mr-page .hp-dim { font-size:14px; }

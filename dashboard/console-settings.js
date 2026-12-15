@@ -13,7 +13,7 @@
   const {
     esc, infoBtn, infoBody, WARN_ICON, OK_ICON, SAVE_ICON, UPD_WAIT_MS, UPD_LONG_MS, AC_TAB_KEY,
     toast, saveSetting, navigateTo, freshSettings, parkQuickSet, recomputeGraph, renderPage, fbrain,
-    uiLangChoices, uiLangForServer, _taiLaiKhiSan, _updCause, _goiNhom, _injectExtraCss,
+    uiLangChoices, uiLangForServer, _taiLaiKhiSan, _updCause,
   } = K;
 
   // ============================================
@@ -111,7 +111,6 @@
     .cl-wrap{max-width:820px;margin:0 auto}
     .upd-card{margin-bottom:24px;padding:18px;border:1px solid rgba(255,107,43,.28);border-radius:16px;background:linear-gradient(135deg,rgba(255,107,43,.08),rgba(124,58,237,.05))}
     .upd-card .gcard-btn{width:auto}
-    .upd-health{margin:0 0 24px}.upd-health .gcard-btn{width:auto;display:inline-flex;align-items:center;gap:6px}
     .upd-title{display:flex;align-items:center;justify-content:space-between;gap:12px}
     .upd-name{font-family:var(--font);font-size:17px;font-weight:700;color:var(--text)}
     .upd-changes{display:none;margin:10px 0;padding:10px 12px;border-left:3px solid var(--accent);background:rgba(120,140,160,.08);border-radius:7px;font-size:13px;line-height:1.55}
@@ -320,24 +319,11 @@
         <div class="upd-rollback" id="updVerRollback"></div>
         ${window.JavisStar ? window.JavisStar.theUngHo() : ""}
       </section>
-      <div class="upd-health" id="updHealth"><button type="button" class="gcard-btn ghost" id="updHealthOpen">${ic("shield")} ${esc(window.t("hp.open"))}</button></div>
       <div id="clTimeline"><div class="cl-note">${window.t("cs.cl_loading")}</div></div>
     </div>`;
     // Thẻ "Ủng hộ Javis" (star-nudge.js): ai muốn tặng sao lúc nào cũng tìm được ở đây.
     const _snGo = el.querySelector(".sn-ho .sn-go");
     if (_snGo) _snGo.onclick = () => window.JavisStar.open();
-    // System health (2026-12-13): the health scan and the interface errors browsers sent back. health-panel.js loads
-    // with the lazy group "health" and asks the server only once the owner opens it here.
-    const _hpOpen = el.querySelector("#updHealthOpen");
-    if (_hpOpen) _hpOpen.onclick = () => {
-      _hpOpen.disabled = true;
-      _goiNhom("health", () => {
-        const host = el.querySelector("#updHealth");
-        if (!host || !window.JavisHealthPanel) { _hpOpen.disabled = false; return; }
-        _injectExtraCss();   // .si-log rows
-        window.JavisHealthPanel.mount(host);
-      });
-    };
     // Nút "Kiểm tra lại" PHẢI làm mới cả danh sách bên dưới, không chỉ khung trên.
     wireUpdateManager(el, napTimeline);
     await napTimeline();

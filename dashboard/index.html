@@ -1212,8 +1212,8 @@
   "/static/webhooks.js?v=9"
  ],
  "resources": [
-  "/static/resources.css?v=1",
-  "/static/resources.js?v=1"
+  "/static/resources.css?v=2",
+  "/static/resources.js?v=2"
  ],
  "models": [
   "/static/provider-presets.js?v=1",
@@ -1244,7 +1244,7 @@
   "/static/backup-link.js?v=1"
  ],
  "health": [
-  "/static/health-panel.js?v=1"
+  "/static/health-panel.js?v=2"
  ],
  "docview": [
   "/static/doc-view.css?v=1",
@@ -1254,7 +1254,7 @@
   "/static/folder-download.js?v=1"
  ],
  "settings": [
-  "/static/console-settings.js?v=1"
+  "/static/console-settings.js?v=2"
  ],
  "apps": [
   "/static/console-apps.js?v=1"
@@ -1430,7 +1430,7 @@
        (2026-12-13): only the Apps page opens that form. -->
   <!-- Webhooks section of the Work page (0.198.0): load BEFORE console.js, which mounts window.JavisWebhooks. -->
   <!-- health-panel.js (the health scan and the interface errors) loads with the lazy group "health" (2026-12-13):
-       Settings > Updates mounts it when the owner opens it. -->
+       the Health tab of the Resources page mounts it when the owner opens that tab (2026-12-15). -->
   <!-- login-vault.js (the Cookies page) loads with the lazy group "logins" (2026-12-13). -->
   <!-- messenger-connect.js loads with the lazy group "packs" (2026-11-23): only the Apps page draws it. -->
   <script src="/static/voice-catalog.js?v=1"></script>

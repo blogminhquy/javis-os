@@ -33,7 +33,7 @@ const MOVED = {
   packs: ["messenger-connect.js", "mcp-form-parse.js", "connect-accounts.js"],
   // 2026-12-13: four more files that only their own page draws.
   logins: ["login-vault.js"], terminal: ["code-term.js"], learn: ["backup-link.js"],
-  // 2026-12-13: the health scan and interface errors, opened from Settings > Updates.
+  // 2026-12-13: the health scan and interface errors, opened from the Health tab of the Resources page (2026-12-15).
   health: ["health-panel.js"],
   // 2026-12-13: the Settings, Mascot, Usage and Updates pages, split out of console.js.
   settings: ["console-settings.js"],
