@@ -2830,8 +2830,7 @@ async function openStoredSession(id, stillCurrent, opts) {
 //   "slow"   nothing drawn yet for the chat just picked, the server is taking long;
 //   "stale"  a copy kept in this browser is on screen, the newest messages are not loaded;
 //   "failed" the chat could not be loaded at all.
-// 2026-12-15: a failed-check job card landed in ANOTHER chat (usually Javis Core, for a job no chat gave): one line in
-// the chat on screen, with a button to that chat, so the pick is not missed. Not stored; one line per job.
+// 2026-12-15: a failed-check card landed in ANOTHER chat: one unstored line here with a button to it.
 function nudgeCheck(sid, content) {
   const v = window.JavisViec ? window.JavisViec.tach(content).viec : null;
   if (!sid || !v || v.status !== "kiem" || !v.id) return;

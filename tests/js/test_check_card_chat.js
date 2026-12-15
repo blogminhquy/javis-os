@@ -4,7 +4,7 @@
 
    Owner: the card with the points and the buttons lived only in an assistant's Jobs tab, while the chat got text and
    reply buttons that sent a message for the AI (slow, a model turn, sometimes misread). Now the chat's "kiem" job card
-   reads the job's live state (GET /kanban/task/acceptance), shows what the job did, the points with tick boxes and
+   (chat-check-card.js, lazy group "checkcard") reads the job's live state (GET /kanban/task/acceptance), shows what the job did, the points with tick boxes and
    the two buttons, which post to the same route as the Jobs tab. A pick made anywhere fires
    `javis:agent-jobs-changed` and every such card on screen reads its job again. A job no chat gave lands in another
    chat: the chat on screen gets one line with a button to it. */
@@ -41,6 +41,7 @@ global.fetch = (url, opts) => {
 const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
 
 const V = require("../../dashboard/chat-viec.js");
+const C = require("../../dashboard/chat-check-card.js");
 
 function fakeMsg() {
   const cls = new Set(["msg-javis"]);
@@ -78,7 +79,7 @@ const WAITING = { ok: true, id: "t_7", title: "Đăng gói bài", state: "waitin
 
 (async () => {
   // ---- 1. the pure parts ----
-  let h = V.checkHtml(WAITING, {});
+  let h = C.html(WAITING, {});
   check("what the job did comes first, folded to three lines with Show all", h.indexOf("viec-kiem-did viec-kiem-clamp") > 0
     && h.indexOf(VI["ajobs.ask.did_l"]) < h.indexOf(VI["ajobs.ask.check_head"]) && h.indexOf('data-k="more"') > 0, h);
   check("each point has a tick box, the minor one a chip", (h.match(/class="viec-kiem-ck"/g) || []).length === 2
@@ -88,23 +89,23 @@ const WAITING = { ok: true, id: "t_7", title: "Đăng gói bài", state: "waitin
     /viec-kiem-btn pri" data-k="accept"/.test(h) && h.indexOf('data-k="accept"') < h.indexOf('data-k="fix"'), h);
   check("a note is optional, behind a link; the self-fix shows as a soft chip",
     h.indexOf('data-k="box"') > 0 && h.indexOf("viec-kiem-o") < 0 && h.indexOf(VI["ajobs.ask.check_retried"]) > 0, h);
-  h = V.checkHtml(WAITING, { pick: [0], detail: true, box: true, draft: "<b>x</b>" });
+  h = C.html(WAITING, { pick: [0], detail: true, box: true, draft: "<b>x</b>" });
   check("one point ticked: Redo 1 point becomes the main button, first",
     /viec-kiem-btn pri" data-k="fix"/.test(h) && h.indexOf(VI["ajobs.ask.fix_n"].replace("{n}", "1")) > 0
     && h.indexOf('data-k="fix"') < h.indexOf('data-k="accept"'), h);
   check("details open, the note box is there, text escaped", h.indexOf("post #14055") > 0
     && h.indexOf("&lt;b&gt;x&lt;/b&gt;</textarea>") > 0 && h.indexOf("<b>x") < 0, h);
-  check("busy: every control is disabled", (V.checkHtml(WAITING, { busy: true }).match(/disabled/g) || []).length >= 4);
-  check("an error shows as an alert", V.checkHtml(WAITING, { err: "mất mạng" }).indexOf('role="alert">mất mạng') > 0);
-  check("a decided job shows one line, no buttons", V.checkHtml({ state: "accepted" }, {}).indexOf(VI["viec.kiem_s_accepted"]) > 0
-    && V.checkHtml({ state: "accepted" }, {}).indexOf("data-k=") < 0
-    && V.checkHtml({ state: "redo" }, {}).indexOf(VI["viec.kiem_s_redo"]) > 0
-    && V.checkHtml({ state: "other" }, {}).indexOf("viec-kiem-khac") > 0, V.checkHtml({ state: "accepted" }, {}));
+  check("busy: every control is disabled", (C.html(WAITING, { busy: true }).match(/disabled/g) || []).length >= 4);
+  check("an error shows as an alert", C.html(WAITING, { err: "mất mạng" }).indexOf('role="alert">mất mạng') > 0);
+  check("a decided job shows one line, no buttons", C.html({ state: "accepted" }, {}).indexOf(VI["viec.kiem_s_accepted"]) > 0
+    && C.html({ state: "accepted" }, {}).indexOf("data-k=") < 0
+    && C.html({ state: "redo" }, {}).indexOf(VI["viec.kiem_s_redo"]) > 0
+    && C.html({ state: "other" }, {}).indexOf("viec-kiem-khac") > 0, C.html({ state: "accepted" }, {}));
   const pts = WAITING.points;
   check("the note lists only the ticked points when some are ticked",
-    V.checkNote(pts, [0], " sửa nhóm ") === VI["ajobs.ask.fix_only"] + "\n- 1 bài đăng sai nhóm (post #14055 vào nhóm B)\n\nsửa nhóm",
-    JSON.stringify(V.checkNote(pts, [0], " sửa nhóm ")));
-  check("all or none ticked: only the owner's words", V.checkNote(pts, [0, 1], "") === "" && V.checkNote(pts, [], "x") === "x");
+    C.note(pts, [0], " sửa nhóm ") === VI["ajobs.ask.fix_only"] + "\n- 1 bài đăng sai nhóm (post #14055 vào nhóm B)\n\nsửa nhóm",
+    JSON.stringify(C.note(pts, [0], " sửa nhóm ")));
+  check("all or none ticked: only the owner's words", C.note(pts, [0, 1], "") === "" && C.note(pts, [], "x") === "x");
 
   // ---- 2. mounted: load, tick, send, the other cards follow ----
   let state = Object.assign({}, WAITING);
@@ -160,6 +161,12 @@ const WAITING = { ok: true, id: "t_7", title: "Đăng gói bài", state: "waitin
 
   // ---- 3. the wiring around it ----
   const CSS = D("style.css"), APP = D("app.js"), TASKS = D("tasks.js"), AJ = D("agent-jobs.js"), HTML = D("index.html");
+  const lazy = JSON.parse((HTML.match(/<script id="javis-lazy" type="application\/json">([\s\S]*?)<\/script>/) || [])[1] || "{}");
+  check("the card's code is a lazy group, not part of the start-up bundle",
+    (lazy.checkcard || []).some((u) => /^\/static\/chat-check-card\.js\?v=\d+$/.test(u))
+    && !/<script (?:defer )?src="\/static\/chat-check-card\.js/.test(HTML), JSON.stringify(lazy.checkcard));
+  check("chat-viec.js fetches the group the first time such a card is drawn",
+    /window\.JavisNapCham\.goi\("checkcard", function \(\) \{ if \(window\.JavisCheckCard\) window\.JavisCheckCard\.bind\(msgEl, viec\)/.test(D("chat-viec.js")));
   check("the stored copy hides once the live card is drawn, never before",
     /\.msg-viec\.viec-kiem-live \.bubble > :not\(\.viec-head\):not\(\.viec-kiem-box\) \{ display: none; \}/.test(CSS));
   check("phone sizes: 16px text, 22px tick boxes, 44px buttons", /\.viec-kiem-box \{[^}]*font-size: 16px/.test(CSS)
