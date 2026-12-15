@@ -242,8 +242,12 @@ async def _gui_tin(c: dict, txt: str, tieng_vong: bool = False, reply_to: Option
     extra = {}
     if tieng_vong and kenh == "zalo_personal" and reply_to and str(c.get("chat_type") or "") == "group":
         extra["mention"] = {"uid": reply_to.get("sender_id"), "name": reply_to.get("sender_name")}
-    if (kenh == "messenger" and reply_comment and str(reply_comment.get("id") or "")
-            and str(c.get("external_chat_id") or "").startswith(("cmt:", "igc:"))):
+    chat = str(c.get("external_chat_id") or "")
+    # A pack channel's comment thread (`COMMENT_CHAT_PREFIX`, 2026-12-15) takes the same Reply target. Only those
+    # modules are given the argument: an older pack's `gui` does not take it.
+    prefix = channels.comment_prefix(kenh)
+    if (reply_comment and str(reply_comment.get("id") or "")
+            and ((kenh == "messenger" and chat.startswith(("cmt:", "igc:"))) or (prefix and chat.startswith(prefix)))):
         extra["reply_comment"] = {"id": str(reply_comment.get("id")), "name": str(reply_comment.get("name") or "")}
     kq = await channels.gui(kenh, tk, str(c.get("external_chat_id") or ""), txt, str(c.get("chat_type") or "private"), **extra)
     if tieng_vong and kq and kq[0]:
@@ -582,7 +586,7 @@ def register(app, deps: ConversationsDeps):
         counts and the facets, by the same rule as the Channels tab (`channel_accounts.keys_of_other_brains`). Without
         it, every brain's conversations come back, as before (internal callers and "all brains").
 
-        The quick row (owner, 2026-11-24): `kind` (message | comment, see `conversations._COMMENT_SQL`) and
+        The quick row (owner, 2026-11-24): `kind` (message | comment, see `conversations._comment_sql`) and
         `has_phone=1` (the customer left a phone number; `has_contact` still means phone or email). The first page also
         returns `quick_counts` {message, comment, phone}: how many rows each choice would show with every other filter,
         `who` included, so a number on the row is what tapping it lists.

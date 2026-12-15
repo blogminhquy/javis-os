@@ -214,13 +214,15 @@
   // own badge (a square comment box, not the round Messenger bubble) so a public comment never reads as a private chat.
   // Instagram through the same Page (0.447.0): "ig:<user>" is a direct message, "igc:<comment id>" a comment thread.
   // Threads (0.448.0): every Threads chat is a public reply thread ("thc"); it has no private messages.
+  // A Store pack channel's comment thread (2026-12-15, Pancake): the server marks it `is_comment` ("pkc"), since only
+  // the pack knows its chat ids. It is drawn with the generic comment box and named after the network it came from.
   function chatKind(c) {
     if (c && c.channel === "threads") return "thc";
-    if (!c || c.channel !== "messenger") return "";
+    if (!c || c.channel !== "messenger") return c && c.is_comment ? "pkc" : "";
     var x = String(c.external_chat_id || "");
     return x.indexOf("cmt:") === 0 ? "fbc" : x.indexOf("igc:") === 0 ? "igc" : x.indexOf("ig:") === 0 ? "ig" : "";
   }
-  function isComment(c) { var k = chatKind(c); return k === "fbc" || k === "igc" || k === "thc"; }
+  function isComment(c) { var k = chatKind(c); return k === "fbc" || k === "igc" || k === "thc" || k === "pkc"; }
   // The post a comment thread sits under (2026-11-24, as Pancake shows it): a card under the head with the post's
   // picture and first words, opening the post on Facebook or Instagram. The server keeps it in `metadata.post`.
   function postCardHtml(c) {
@@ -310,6 +312,11 @@
     var k = chatKind(c);
     if (k === "fbc" || k === "igc" || k === "thc") return '<span class="ht-chip">' + commentLogo("13px", c) + " " +
       esc(window.t(k === "igc" ? "ht.ig_comment" : k === "thc" ? "ht.th_comment" : "ht.fb_comment")) + "</span>";
+    if (k === "pkc") {
+      var pn = networkOf(c);
+      return '<span class="ht-chip">' + commentLogo("13px", c) + " " +
+        esc(pn ? window.t("ht.net_comment", { network: networkName(pn) }) : window.t("ht.comment")) + "</span>";
+    }
     var n = shownNetwork(c);
     if (n) return '<span class="ht-chip">' + badgeOf(c, "13px") + " " + esc(networkName(n)) + "</span>";
     return chipKenh(c.channel);
@@ -4024,7 +4031,8 @@
           (Array.isArray(r.extra) ? r.extra.map(function (x) {
             return '<br><b>' + esc(x && x.label) + '</b> <code>' + esc(x && x.value) + '</code>';
           }).join("") : "") +
-          (r.https ? "" : '<br><span class="cb-warn">' + esc(window.t(r.site_verify ? "ht.zo_can_https" : "ht.wh_can_https")) + '</span>') +
+          // `https_optional`: a channel that works without the webhook (it polls) says so in its own `warning`.
+          (r.https || r.https_optional ? "" : '<br><span class="cb-warn">' + esc(window.t(r.site_verify ? "ht.zo_can_https" : "ht.wh_can_https")) + '</span>') +
           // A warning the server words itself, for a channel whose rule is not "HTTPS only" (WeChat: port 443 or 80).
           (r.warning ? '<br><span class="cb-warn">' + esc(r.warning) + '</span>' : "") +
           (r.site_verify ? veMaXacThuc(r.site_codes || []) : "") +
@@ -4196,9 +4204,18 @@
   }
 
   // Numeric account settings (`account_settings_spec`), shown on the edit form of any channel that declares them.
+  // A setting with `options` ([{value, nhan}], 2026-12-15: Pancake's comment mode) is a choice, drawn as a select.
   function accountSettingsHtml(k, md) {
     return (k.cai_dat_tk || []).map(function (f) {
       var v = md[f.key] != null ? md[f.key] : f.default;
+      if (Array.isArray(f.options) && f.options.length) {
+        return '<label>' + esc(f.nhan) + '</label><select class="ht-cai-dat" data-k="' + esc(f.key) + '">' +
+          f.options.map(function (o) {
+            var ov = String((o && o.value) == null ? "" : o.value);
+            return '<option value="' + esc(ov) + '"' + (ov === String(v) ? " selected" : "") + '>' +
+              esc((o && o.nhan) || ov) + '</option>';
+          }).join("") + '</select>';
+      }
       return '<label>' + esc(f.nhan) + '</label><input class="ht-cai-dat" type="number" inputmode="numeric" data-k="' +
         esc(f.key) + '" min="' + esc(f.min) + '" max="' + esc(f.max) + '" value="' + esc(v) + '">';
     }).join("");

@@ -1372,6 +1372,8 @@ def _conv_public(r: dict) -> dict:
     # How a rename from the inbox reaches the platform: "title", "alias" or "" (Javis only). See `channels.rename_kind`.
     d["rename_remote"] = _channels.rename_kind(d.get("channel") or "", d.get("chat_type") or "")
     _comment_title(d)
+    # Whether the row is a public comment thread, so the dashboard need not know each channel's chat id rules.
+    d["is_comment"] = is_comment_chat(d)
     if not d.get("title"):
         if d.get("chat_type") == "group":
             # KHÔNG mượn tên khách: khách gắn với cuộc chat là NGƯỜI NHẮN ĐẦU TIÊN, nên nhóm
@@ -1449,8 +1451,22 @@ BOT_KHONG_CO = "-"      # giá trị `bot_id` của bộ lọc để chỉ lấy
 # and groups alike, is a message. `is_comment_chat` is the same rule for one row.
 KINDS = ("message", "comment")
 _POST_ID_RE = re.compile(r"\d{5,25}_\d{5,25}")
-_COMMENT_SQL = ("(c.channel_account_id LIKE 'threads:%' OR (c.channel_account_id LIKE 'messenger:%'"
-                " AND (c.external_chat_id LIKE 'cmt:%' OR c.external_chat_id LIKE 'igc:%')))")
+_CORE_COMMENT_SQL = ("c.channel_account_id LIKE 'threads:%' OR (c.channel_account_id LIKE 'messenger:%'"
+                     " AND (c.external_chat_id LIKE 'cmt:%' OR c.external_chat_id LIKE 'igc:%'))")
+
+
+def _comment_sql() -> str:
+    """The SQL test for a public comment thread: Messenger and Threads by their own rules, plus every Store pack
+    channel that declares `COMMENT_CHAT_PREFIX` (2026-12-15, Pancake comments). Built per call because a pack can be
+    installed while Javis runs; `channels.comment_prefixes` only returns ids and prefixes made of [a-z0-9_:], so they
+    are safe inside the LIKE patterns."""
+    parts = [_CORE_COMMENT_SQL]
+    try:
+        for ch, prefix in sorted(_channels.comment_prefixes().items()):
+            parts.append(f"(c.channel_account_id LIKE '{ch}:%' AND c.external_chat_id LIKE '{prefix}%')")
+    except Exception as ex:  # noqa: BLE001 - a broken registry costs only the pack threads, never the inbox
+        print(f"[conversations] comment prefixes: {type(ex).__name__}: {ex}", file=sys.stderr)
+    return "(" + " OR ".join(parts) + ")"
 # `contact` holds a phone as `0xxxxxxxxx` or else an email (`find_contact`): a phone is a contact without "@".
 _PHONE_SQL = "(c.contact!='' AND c.contact NOT LIKE '%@%')"
 
@@ -1461,7 +1477,14 @@ def is_comment_chat(conv: dict) -> bool:
     channel = str(c.get("channel_account_id") or "").split(":", 1)[0]
     if channel == "threads":
         return True
-    return channel == "messenger" and str(c.get("external_chat_id") or "").startswith(("cmt:", "igc:"))
+    chat = str(c.get("external_chat_id") or "")
+    if channel == "messenger":
+        return chat.startswith(("cmt:", "igc:"))
+    try:
+        prefix = _channels.comment_prefix(channel)
+    except Exception:  # noqa: BLE001
+        prefix = ""
+    return bool(prefix) and chat.startswith(prefix)
 
 
 def _comment_title(d: dict) -> None:
@@ -1619,7 +1642,7 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
     conversations carrying at least one of, or none of, those tags.
 
     The quick row (2026-11-24): `kind` ("message" | "comment", anything else ignored) keeps chats or public comment
-    threads (`_COMMENT_SQL`); `has_phone` keeps conversations whose customer left a phone number (an email alone does not
+    threads (`_comment_sql`); `has_phone` keeps conversations whose customer left a phone number (an email alone does not
     count, unlike `has_contact`).
     """
     n = max(1, min(int(limit or 50), MAX_STATE_ROWS if _light else MAX_DANH_SACH))
@@ -1763,7 +1786,7 @@ def _list_where(channel: str = "", bot_id: str = "", account_id: str = "", q: st
     if has_phone:
         where.append(_PHONE_SQL)
     if kind in KINDS:
-        where.append(("" if kind == "comment" else "NOT ") + _COMMENT_SQL)
+        where.append(("" if kind == "comment" else "NOT ") + _comment_sql())
     if hidden == "exclude":
         where.append("c.hidden=0")
     elif hidden == "only":
@@ -3493,12 +3516,13 @@ def dat_ghi_chu_khach(customer_id: int, note: str) -> bool:
 # comment thread (Facebook `cmt:`, Instagram `igc:`, every Threads chat): nobody messages the shop there, and the
 # customer linked to such a chat is only whoever wrote FIRST. Those never get a profile written from them, never show
 # one as their note and never hand one to the bot (owner, 2026-11-13: a Zalo group showed one member's profile).
-_PROFILE_CHAT_SQL = "c.chat_type='private' AND NOT " + _COMMENT_SQL
+def _profile_chat_sql() -> str:
+    return "c.chat_type='private' AND NOT " + _comment_sql()
 
 
 def is_profile_chat(conv: dict) -> bool:
     """Whether a conversation row (`chat_type`, `channel_account_id`, `external_chat_id`) is a private direct-message
-    chat, the only kind that has a customer profile. The same rule as `_PROFILE_CHAT_SQL`."""
+    chat, the only kind that has a customer profile. The same rule as `_profile_chat_sql`."""
     c = conv or {}
     return str(c.get("chat_type") or "private") == "private" and not is_comment_chat(c)
 
@@ -3515,7 +3539,7 @@ def profile_of_chat(channel: str, account_id: str, external_chat_id: str) -> str
         with _lock:
             r = _conn().execute(
                 "SELECT k.note FROM conversations c JOIN customers k ON k.id=c.customer_id"
-                f" WHERE c.channel_account_id=? AND c.external_chat_id=? AND {_PROFILE_CHAT_SQL}",
+                f" WHERE c.channel_account_id=? AND c.external_chat_id=? AND {_profile_chat_sql()}",
                 (_tai_khoan_id(channel, account_id), str(external_chat_id))).fetchone()
         return str(r["note"] or "").strip() if r else ""
     except Exception as ex:      # noqa: BLE001
@@ -3532,7 +3556,7 @@ def customer_avatar(channel: str, account_id: str, external_chat_id: str) -> Opt
         r = _conn().execute(
             "SELECT c.id AS conversation_id, c.channel_account_id, c.external_chat_id, c.chat_type, k.id AS customer_id,"
             " k.name, k.avatar_url, k.metadata_json FROM conversations c JOIN customers k ON k.id=c.customer_id"
-            f" WHERE c.channel_account_id=? AND c.external_chat_id=? AND {_PROFILE_CHAT_SQL}",
+            f" WHERE c.channel_account_id=? AND c.external_chat_id=? AND {_profile_chat_sql()}",
             (_tai_khoan_id(channel, account_id), str(external_chat_id))).fetchone()
     if r is None:
         return None
@@ -3573,7 +3597,7 @@ def profile_read(conversation_id: int) -> Optional[dict]:
         db = _conn()
         r = db.execute(
             "SELECT c.id, c.customer_id, c.bot_id, c.metadata_json, k.note, k.name FROM conversations c"
-            f" JOIN customers k ON k.id=c.customer_id WHERE c.id=? AND {_PROFILE_CHAT_SQL}",
+            f" JOIN customers k ON k.id=c.customer_id WHERE c.id=? AND {_profile_chat_sql()}",
             (int(conversation_id),)).fetchone()
         if r is None:
             return None
@@ -3595,7 +3619,7 @@ def profile_candidates(since: float, limit: int = 5000) -> List[dict]:
         rows = _conn().execute(
             "SELECT c.id, c.bot_id, c.last_message_at, c.metadata_json,"
             " (SELECT MAX(m.id) FROM messages m WHERE m.conversation_id=c.id) AS last_id"
-            f" FROM conversations c WHERE {_PROFILE_CHAT_SQL} AND c.bot_id != '' AND c.customer_id IS NOT NULL"
+            f" FROM conversations c WHERE {_profile_chat_sql()} AND c.bot_id != '' AND c.customer_id IS NOT NULL"
             " AND c.last_message_at >= ?"
             " AND EXISTS(SELECT 1 FROM messages a WHERE a.conversation_id=c.id AND a.sender_type='ai')"
             " ORDER BY c.last_message_at ASC LIMIT ?", (float(since or 0), n)).fetchall()
@@ -3639,7 +3663,7 @@ def profile_save(conversation_id: int, upto: int, text: Optional[str] = None, ex
     with _lock:
         db = _conn()
         r = db.execute("SELECT c.customer_id, c.metadata_json, k.note FROM conversations c"
-                       f" JOIN customers k ON k.id=c.customer_id WHERE c.id=? AND {_PROFILE_CHAT_SQL}",
+                       f" JOIN customers k ON k.id=c.customer_id WHERE c.id=? AND {_profile_chat_sql()}",
                        (int(conversation_id),)).fetchone()
         if r is None:
             return False
