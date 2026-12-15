@@ -34676,9 +34676,12 @@ async def messenger_oauth_finish(request: Request):
                 out.append({"page_id": pid, "page_name": known[pid]["name"], "ok": False,
                             "error": res.get("error", "")})
                 continue
-            extra = {"comments": mode, "login": "facebook"}
+            old_acc = channel_accounts.owner_of(pid, "messenger")
+            old_meta = (old_acc or {}).get("meta") or {}
+            # The comment picker of the login sets NEW Pages only (2026-12-15): signing in again, to move Pages to another
+            # Meta app or to add Instagram, must not reset the comment mode each Page already has on its card.
+            extra = {"login": "facebook"} if old_acc and old_meta.get("comments") else {"comments": mode, "login": "facebook"}
             ig_note = ""
-            old_meta = (channel_accounts.owner_of(pid, "messenger") or {}).get("meta") or {}
             if p.get("instagram"):
                 ig, ig_note = await _ms_link_instagram(c, pid, res["page_token"], p["app_id"], p["app_secret"], url)
                 if ig.get("id"):
@@ -34691,10 +34694,10 @@ async def messenger_oauth_finish(request: Request):
                 # "Messenger only" carries no Instagram permission: the linked account stays on the card, but its
                 # replies fail until the next full login. Say so instead of letting the bot fail in silence.
                 ig_note = localefmt.chu(
-                    "Instagram: lần đăng nhập Chỉ Messenger không có quyền Instagram, nên Instagram của Trang tạm "
-                    "ngừng trả lời tới lần đăng nhập đầy đủ sau (nút Đăng nhập Facebook).",
-                    "Instagram: a Messenger only login carries no Instagram permission, so the Page's Instagram stops "
-                    "replying until the next full login (the Log in with Facebook button).")
+                    "Instagram: lần nối Messenger không có quyền Instagram, nên Instagram của Trang tạm ngừng trả lời "
+                    "tới lần đăng nhập chọn Messenger + Instagram.",
+                    "Instagram: a Messenger login carries no Instagram permission, so the Page's Instagram stops "
+                    "replying until the next login with Messenger + Instagram picked.")
             aid, loi, updated = _ms_save_account(request, pid, p["app_id"], p["app_secret"], res,
                                                  known[pid]["name"] if not p.get("label") else p["label"],
                                                  p.get("brain", ""), extra)

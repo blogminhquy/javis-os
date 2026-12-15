@@ -182,15 +182,25 @@ check("card actions are icon buttons that keep their name for hover and screen r
 }
 
 
-// Owner 29/11/2026: Instagram and post numbers on every login, no tick; "Messenger only" as the way out.
-check("Instagram and insights: no tick, one note with its (i), asked by default", () => {
+// 2026-12-15: two logins side by side. Messenger asks only what every Meta app has; Instagram is its own button.
+check("what to connect: two choice cards, Messenger picked by default, one login button", () => {
   const h = M.formHtml({ https: true }, null);
-  assert.ok(!h.includes("data-f-ig") && !h.includes("data-f-insights") && !h.includes('type="checkbox" data-f-'));
-  assert.ok(h.includes("msc.scopes_note") && h.includes("msc.scopes_how"));
+  assert.ok(h.includes("msc.scopes_how") && !h.includes('data-f="cancel"'));
+  assert.strictEqual((h.match(/name="msc-mode"/g) || []).length, 2);
+  assert.ok(/value="m" checked/.test(h) && !/value="ig" checked/.test(h));
+  assert.strictEqual((h.match(/data-f="login"/g) || []).length, 1);
+  const ig = M.formHtml({ https: true }, { app_id: "1", ig: true });
+  assert.ok(/value="ig" checked/.test(ig) && !/value="m" checked/.test(ig));
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "messenger-connect.js"), "utf8");
   assert.ok(src.includes("instagram: !basic, insights: !basic"));
+  assert.ok(src.includes('login(form, !pick || pick.value !== "ig")'));
 });
-check("Messenger only: offered while waiting, retires the first login's polling, reuses the typed secret", () => {
+check("a Page without Instagram offers Connect Instagram on its card only", () => {
+  assert.ok(M.igRowHtml({}, true).includes('data-act="ig_connect"'));
+  assert.ok(!M.igRowHtml({}).includes("ig_connect"));
+  assert.ok(!M.igRowHtml({ id: "17", on: true }, true).includes("ig_connect"));
+});
+check("Messenger only: offered while waiting on the Instagram login, retires the first login's polling, reuses the typed secret", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "messenger-connect.js"), "utf8");
   assert.ok(src.includes('data-f="login-basic"') && src.includes("login(form, true)"));
   assert.ok(src.includes("if (gen !== form._loginGen) return;"));

@@ -110,6 +110,10 @@
     }).join("") + "</span>";
   }
 
+  function igLogo(size) {
+    var I = typeof window !== "undefined" && window.Icons;
+    return I && I.kenh ? I.kenh("instagram", { size: size }) : "";
+  }
   function pageLogo(size) {
     var I = typeof window !== "undefined" && window.Icons;
     return I && I.kenh ? I.kenh("facebook", { size: size }) : ic("message-circle");
@@ -131,7 +135,7 @@
       + infoBody(esc(tw("msc.cmt_how")))
       + commentSelect(a.comments || "inbox", "data-act-mode") + "</div>"
       + privateReplyHtml(a)
-      + igRowHtml(a.instagram || {})
+      + igRowHtml(a.instagram || {}, true)
       + '<div class="lv-actions msc-acts">' + actBtn("check", "msc.check", "circle-check") + actBtn("repair", "msc.repair", "wrench")
       + actBtn("renew", "msc.renew", "key-round") + actBtn("remove", "msc.remove", "unplug", "msc-del") + "</div>"
       + '<div class="msc-slot"></div></div>';
@@ -141,7 +145,7 @@
   // red button and confirm once per Page. Each card gets a tick box; the bar above the list ticks every card the search
   // shows and disconnects the ticked ones through the same per-account delete as the red button, one after another.
   function pickBoxHtml(name) {
-    return '<label class="msc-pick"><input type="checkbox" data-pick aria-label="' + esc(tw("msc.bulk_pick", { page: name }))
+    return '<label class="msc-tick"><input type="checkbox" data-pick aria-label="' + esc(tw("msc.bulk_pick", { page: name }))
       + '"></label>';
   }
   function bulkBarHtml() {
@@ -172,11 +176,14 @@
   }
 
   // The Page's Instagram (0.447.0): on / off when one is connected, else how to connect it.
-  function igRowHtml(ig) {
+  // `canConnect`: a Page card, where "not linked" gets a button that opens the login with Instagram already highlighted.
+  function igRowHtml(ig, canConnect) {
     var I = typeof window !== "undefined" && window.Icons;
     var logoIg = I && I.kenh ? I.kenh("instagram", { size: "18px" }) : "";
     if (!ig.id) {
-      return '<div class="lv-meta msc-ig-none">' + logoIg + " " + esc(tw("msc.ig_none")) + infoBtn() + "</div>"
+      return '<div class="lv-meta msc-ig-none">' + logoIg + " " + esc(tw("msc.ig_none")) + infoBtn()
+        + (canConnect ? ' <button class="s-btn-ghost msc-ig-add" type="button" data-act="ig_connect">'
+          + esc(tw("msc.ig_connect")) + "</button>" : "") + "</div>"
         + infoBody(esc(tw("msc.ig_none_how")));
     }
     return '<div class="si-field msc-field msc-ig-row"><label>' + logoIg + " Instagram "
@@ -234,8 +241,16 @@
     return !!appId && (apps || []).some(function (a) { return a.app_id === appId; });
   }
 
+  // One choice card of "what to connect": a radio with a logo, a name and one short line.
+  function modeHtml(value, on, logoHtml, titleKey, descKey) {
+    return '<label class="msc-mode"><input type="radio" name="msc-mode" value="' + value + '"' + (on ? " checked" : "") + ">"
+      + '<span class="msc-mode-ic">' + logoHtml + '</span><span class="msc-mode-t"><b>' + esc(tw(titleKey)) + "</b>"
+      + "<small>" + esc(tw(descKey)) + "</small></span></label>";
+  }
+
   function formHtml(setup, preset) {
     var https = setup && setup.https;
+    var ig = !!(preset && preset.ig);
     return '<div class="msc-form">'
       + '<div class="msc-form-head"><b>' + esc(tw("msc.form_head")) + "</b>" + infoBtn() + guideLink("full", "msc.guide") + "</div>"
       + infoBody(esc(tw("msc.form_how_login")))
@@ -255,18 +270,21 @@
       + '<div class="si-field msc-field"><label>' + esc(tw("msc.cmt_label")) + infoBtn() + "</label>"
       + infoBody(esc(tw("msc.cmt_how")))
       + commentSelect("inbox", "data-f-cmt") + "</div>"
-      // Owner 29/11/2026: Instagram and post numbers ride on every login, no tick ("làm thành mặc định luôn"). One line
-      // says so; its (i) holds what the Meta app needs. A Meta app missing those permissions makes Facebook refuse the
-      // whole login, so the waiting message offers "Messenger only" (login(form, true)).
-      + '<div class="lv-meta msc-scopes-note">' + esc(tw("msc.scopes_note")) + infoBtn() + "</div>"
+      // What to connect, then ONE login button (2026-12-15, replacing the 29/11 "Instagram on every login"): a new Meta
+      // app has no Instagram permission yet, and asking for it made Facebook refuse the very first login with "Invalid
+      // Scopes" in its own tab. Two choice cards, Messenger (what every app has) picked by default; `preset.ig` (the
+      // "Connect Instagram" button on a Page card) picks the second. No Cancel button: the dialog has its X.
+      + '<div class="si-field msc-field"><label>' + esc(tw("msc.mode_label")) + infoBtn() + "</label>"
       + infoBody(esc(tw("msc.scopes_how")))
-      + '<div class="lv-form-act"><button class="s-btn" type="button" data-f="login"' + (https ? "" : " disabled") + ">"
+      + '<div class="msc-modes" role="radiogroup">'
+      + modeHtml("m", !ig, pageLogo("22px"), "msc.mode_m", "msc.mode_m_d")
+      + modeHtml("ig", ig, igLogo("22px"), "msc.mode_ig", "msc.mode_ig_d") + "</div></div>"
+      + '<button class="s-btn msc-login" type="button" data-f="login"' + (https ? "" : " disabled") + ">"
       + esc(tw("msc.login")) + "</button>"
-      + '<button class="s-btn-ghost" type="button" data-f="cancel">' + esc(tw("msc.cancel")) + "</button>"
-      + '<span class="lv-msg" role="status" data-f="login-msg"></span></div>'
+      + '<div class="lv-msg msc-login-msg" role="status" data-f="login-msg"></div>'
       + '<div class="msc-pick"></div>'
       // The 0.311.0 paste flow, kept for anyone who already has a token. Folded so the login is the obvious path.
-      + '<button class="s-btn-ghost msc-manual-toggle" type="button" data-f="manual">' + esc(tw("msc.manual")) + "</button>"
+      + '<button class="msc-link msc-manual-toggle" type="button" data-f="manual">' + esc(tw("msc.manual")) + "</button>"
       + '<div class="msc-manual" hidden>'
       + '<div class="msc-form-head"><b>' + esc(tw("msc.manual_head")) + "</b>" + infoBtn() + guideLink("steps", "msc.guide_steps") + "</div>"
       + infoBody(esc(tw("msc.form_how")))
@@ -586,7 +604,7 @@
 
   // Log in with Facebook: open the tab first (a tab opened after an await is blocked as a popup), then point it at
   // Facebook once the server has checked the app credentials, then poll until the Pages come back.
-  // basic = "Messenger only": no Instagram, no insights, for a Meta app that has not added those permissions yet.
+  // basic = "Connect Messenger": no Instagram, no insights, what every Meta app can grant. Not basic = "With Instagram".
   async function login(form, basic) {
     var gen = form._loginGen = (form._loginGen || 0) + 1;   // a newer login (Messenger only) retires this one's polling
     var msg = form.querySelector('[data-f="login-msg"]');
@@ -612,8 +630,8 @@
     if (win) {
       try { win.location.href = r.url; } catch (e) { win = null; }
     }
-    // The Instagram and insights permissions may be missing from the Meta app, and Facebook then shows "Invalid Scopes"
-    // in its own tab, which never reaches us. Say what that means right here, with the one-click way out.
+    // With Instagram, the permissions may be missing from the Meta app, and Facebook then shows "Invalid Scopes" in its
+    // own tab, which never reaches us. Say what that means right here, with the one-click way back to Messenger only.
     msg.innerHTML = esc(tw("msc.waiting")) + (win ? "" : ' <a href="' + esc(r.url) + '" target="_blank" rel="noopener">'
       + esc(tw("msc.open_fb")) + "</a>") + (basic ? "" : "<br>" + esc(tw("msc.waiting_scopes"))
       + ' <button class="s-btn-ghost msc-basic" type="button" data-f="login-basic">' + esc(tw("msc.login_basic"))
@@ -683,8 +701,10 @@
       b.onclick = function () { idBox.value = b.getAttribute("data-f-app"); syncSecret(); };
     });
     syncSecret();
-    form.querySelector('[data-f="cancel"]').onclick = function () { M.close(); };
-    form.querySelector('[data-f="login"]').onclick = function () { login(form); };
+    form.querySelector('[data-f="login"]').onclick = function () {
+      var pick = form.querySelector('input[name="msc-mode"]:checked');
+      login(form, !pick || pick.value !== "ig");
+    };
     form.querySelector('[data-f="manual"]').onclick = function () {
       var box = form.querySelector(".msc-manual");
       box.hidden = !box.hidden;
@@ -710,7 +730,13 @@
         + (r.repair_errors && r.repair_errors.length ? '<div class="lv-note">' + r.repair_errors.map(esc).join("<br>") + "</div>" : "");
       load();
     };
-    setTimeout(function () { try { form.querySelector('[data-f="app_id"]').focus(); } catch (e) {} }, 30);
+    // From a Page's "Connect Instagram": the app is filled in already, so bring the highlighted button into view instead.
+    setTimeout(function () {
+      try {
+        if (preset && preset.ig && idBox.value) form.querySelector(".msc-modes").scrollIntoView({ block: "center" });
+        else idBox.focus();
+      } catch (e) {}
+    }, 30);
   }
 
   // Disconnect a Page (0.446.0): the shared channel-account delete takes it off any bot, tells Meta to stop sending
@@ -814,6 +840,11 @@
       sl.innerHTML = '<div class="lv-meta">' + esc(tw("msc.working")) + "</div>";
       var rc = await api("/threads/check", { account_id: id });
       sl.innerHTML = rc.ok ? summaryHtml(rc.check) + checklistHtml(rc.check) : '<div class="lv-note">' + esc(rc.error || tw("msc.err_net")) + "</div>";
+      return;
+    }
+    if (what === "ig_connect") {
+      var ai = accountById(id);
+      openForm({ app_id: ai.app_id, ig: true });
       return;
     }
     if (what === "renew") {
