@@ -364,8 +364,9 @@ ACCEPTANCE_FAILED = "acceptance_failed"      # task_store.ACCEPTANCE_FAILED (thi
 NEEDS_INPUT = "[[NEEDS_INPUT]]"
 _NEEDS_INPUT_LINE = re.compile(r"^[\s>#*_`\-•|]*" + re.escape(NEEDS_INPUT), re.MULTILINE)
 ASK_CHARS = 600
-DID_CHARS = 240
+ASK_DID_CHARS = 600       # "Done so far": the card shows three lines and a Show all button
 ACCEPTANCE_POINTS = 3
+_MD_MARK = re.compile(r"\*\*|__|`+|^\s{0,3}#{1,6}\s+|^\s*>\s?", re.MULTILINE)
 _POINT_BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 
 
@@ -380,6 +381,32 @@ def acceptance_points(why: Any, limit: int = ACCEPTANCE_POINTS) -> list:
     if len(lines) <= 1:
         lines = [x.strip() for x in re.split(r"(?<=[.!?;])\s+", lines[0] if lines else text) if x.strip()]
     return [x if len(x) <= 240 else x[:239].rstrip() + "…" for x in lines[:limit]]
+
+
+def plain_did(text: Any, n: int = ASK_DID_CHARS) -> str:
+    """What a job did, for the card: markdown marks dropped (2026-12-15: the card showed raw `**`), one paragraph,
+    cut at the end of a sentence when there is one in the second half, else at a word."""
+    t = " ".join(_MD_MARK.sub("", str(text or "")).split())
+    if len(t) <= n:
+        return t
+    cut = t[:n]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "), cut.rfind(".\u00a0"))
+    if end >= n // 2:
+        return cut[:end + 1]
+    space = cut.rfind(" ")
+    return (cut[:space] if space >= n // 2 else cut[:n - 1]).rstrip(" ,;:") + "…"
+
+
+def check_points(meta: Any, reason: Any) -> list:
+    """The failed check's points for the card, `{"text", "detail", "minor"}`: the checker's own (stored since
+    2026-12-15), else the reason split into lines or sentences (a job checked before that)."""
+    stored = (meta or {}).get("acceptance_points") if isinstance(meta, dict) else None
+    out = []
+    for p in stored if isinstance(stored, list) else []:
+        if isinstance(p, dict) and str(p.get("text") or "").strip():
+            out.append({"text": str(p["text"]).strip(), "detail": str(p.get("detail") or "").strip(),
+                        "minor": p.get("minor") is True})
+    return out or [{"text": x, "detail": "", "minor": False} for x in acceptance_points(reason)]
 
 
 def _split_needs_input(result: Any) -> tuple:
@@ -421,18 +448,18 @@ def ask_of(task: dict) -> dict:
         # the whole question from the marker on, so the longer of the two is shown.
         question = from_result if len(from_result) > len(open_q) else open_q
         out.update(kind="question", via="answer", text=_excerpt(question or reason, ASK_CHARS),
-                   did=_excerpt(did, DID_CHARS))
+                   did=plain_did(did))
     elif st == "blocked" and block == ACCEPTANCE_FAILED:
-        out.update(kind="check", points=acceptance_points(reason), did=_excerpt(result, DID_CHARS),
+        out.update(kind="check", points=check_points(meta, reason), did=plain_did(result),
                    retried=int(meta.get("acceptance_fixes") or 0) > 0)
     elif st == "blocked" and block == "capability":
         out.update(kind="permission")
     elif st == "review":
-        out.update(kind="review", did=_excerpt(result, DID_CHARS))
+        out.update(kind="review", did=plain_did(result))
     elif st == "done":
         did, question = _split_needs_input(result)
         out.update(kind="question", via="followup", text=_excerpt(question or result, ASK_CHARS),
-                   did=_excerpt(did, DID_CHARS))
+                   did=plain_did(did))
     else:
         out.update(kind="stuck", text=_excerpt(reason, ASK_CHARS) if block == "limit" else "")
     return out

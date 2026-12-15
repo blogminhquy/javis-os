@@ -342,8 +342,15 @@ def test_failed_check_notice_says_the_pick_can_be_made_in_chat(tmp_path):
     feature, brain = _feature(tmp_path, reports)
     tid = _failed_job(feature, brain)
     asyncio.run(feature._report(feature.store.get_task(tid)))
-    text = reports[-1][0][1]
-    assert "chấp nhận" in text and "sửa lại" in text and tid in text
+    args, kw = reports[-1]
+    text = args[1]
+    # 2026-12-15: the text says how to answer in a few words; the job id rides in the two tap buttons, whose replies
+    # name the job so Javis calls javis_task op=accept or op=fix on the right one.
+    assert "dùng luôn" in text and "làm lại" in text, text
+    labels = [b["label"] for b in kw.get("buttons") or []]
+    assert labels == ["Dùng kết quả", "Làm lại"], kw.get("buttons")
+    assert all(tid in b["reply"] for b in kw["buttons"]), kw["buttons"]
+    assert all("JAVIS_CARD" not in x for x in (text, kw.get("ngan", ""), kw.get("web", ""))), "buttons travel apart"
 
 
 if __name__ == "__main__":

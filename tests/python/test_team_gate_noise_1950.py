@@ -168,19 +168,33 @@ task = {"id": "t_1", "title": "Monthly report", "chat_id": "web:s1", "brain_root
         "artifacts": [{"type": "file", "path": "exports/report.md"}, {"type": "file", "path": "exports/chart.png"}]}
 asyncio.run(tasks.TasksFeature._report_acceptance_failed(fake, task))
 msg = sent[-1]["text"] if sent else ""
-check("the message lists the output files", "exports/report.md" in msg and "exports/chart.png" in msg, msg)
+# 2026-12-15: three short parts. The first line says what happened with the number of points, then the points, then
+# how to answer; the files, the job id and the fix-round hint are gone (noise on a phone), the id rides in the buttons.
+check("the first line says it is done with the number of open points", msg.startswith("🔎") and " 2 " in msg.split("\n")[0]
+      and "Monthly report" in msg.split("\n")[0], msg)
 check("the message lists each remaining point", "The chart is missing" in msg and "The month is wrong" in msg, msg)
-check("the message says what the owner decides", "?" in msg, msg)
-check("after a failed fix round it suggests adding an instruction",
-      "một câu" in msg or "one line" in msg, msg)
+check("the message says how to answer", "dùng luôn" in msg or "use it" in msg, msg)
+check("no file paths, no job id, no fix-round essay in the text", "exports/" not in msg and "t_1" not in msg
+      and "một câu" not in msg and "one line" not in msg, msg)
+check("two tap buttons that name the job", [b["label"] for b in sent[-1].get("buttons") or []] in (
+      ["Dùng kết quả", "Làm lại"], ["Use the result", "Run it again"]) and all("t_1" in b["reply"] for b in sent[-1]["buttons"]),
+      sent[-1].get("buttons"))
+check("no control block left in any copy (the buttons travel apart)",
+      all("JAVIS_CARD" not in x for x in (msg, sent[-1]["short"], sent[-1]["web"])), sent[-1])
 check("no em or en dash in the message", chr(0x2014) not in msg and chr(0x2013) not in msg)
 check("still marked urgent for the bell", sent[-1].get("level") == "urgent")
 
 sent.clear()
-task2 = dict(task, metadata={}, artifacts=[], block_reason="")
+task2 = dict(task, metadata={"acceptance_points": [
+    {"text": "4 Facebook posts have comments 3 minutes late", "detail": "#13816, #13934", "minor": False},
+    {"text": "1 post scheduled before checking the reel", "detail": "#14064", "minor": False},
+    {"text": "1 post lacks the print-date photo", "detail": "#14055", "minor": False},
+    {"text": "Log misses one post", "detail": "#13839 at 12:04", "minor": False}]},
+    artifacts=[], block_reason="ignored when points are stored")
 asyncio.run(tasks.TasksFeature._report_acceptance_failed(fake, task2))
 msg = sent[-1]["text"] if sent else ""
-check("first miss: no fix-round suggestion", "một câu" not in msg and "one line" not in msg, msg)
+check("stored points: the short texts, at most three, the rest counted", "4 Facebook posts" in msg and "#13816" not in msg
+      and "Log misses" not in msg and " 4 " in msg.split("\n")[0] and ("1 chỗ khác" in msg or "1 more" in msg), msg)
 
 # ---- 4. a blocked team job counts under "Needs you" once ----
 
