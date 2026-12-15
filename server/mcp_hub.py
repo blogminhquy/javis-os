@@ -1173,6 +1173,16 @@ def _account_write_refusal(p, vault_root, workspace_root) -> str:
     if not (brain and access.brain_writable(who, brain)):
         return ("ERROR: this brain is read-only for this account: it may read the brain's files but not write them. "
                 "Put the content in your answer instead. The owner can give this account a brain it may write in.")
+    # The grant is asked by the turn's brain, so the write must land in that same brain: a hub call that names another
+    # vault (the X-Javis-Vault header) is refused rather than written under the turn's grant.
+    stamped = str((turn_context.current() or {}).get("brain") or "")
+    try:
+        same = bool(stamped) and Path(stamped).resolve() == Path(vault_root).resolve()
+    except Exception:  # noqa: BLE001
+        same = False
+    if not same:
+        return ("ERROR: this account may write only in the brain its chat is in. "
+                "Put the content in your answer instead.")
     rel = _rel_trong_goc(p, vault_root, workspace_root)
     parts = [x.rstrip(". ").casefold() for x in Path(str(rel)).parts if x not in ("", ".")] if rel is not None else []
     # A ':' in a name is refused too: on NTFS `CLAUDE.local.md::$DATA` writes CLAUDE.local.md itself.

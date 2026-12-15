@@ -9224,10 +9224,10 @@
   "methods": [
    "GET"
   ],
-  "trong": 921
+  "trong": 922
  },
  {
-  "order": 925,
+  "order": 926,
   "type": "APIRoute",
   "path": "/resources/limits",
   "name": "save_limits",
@@ -9237,7 +9237,7 @@
   "trong": 922
  },
  {
-  "order": 926,
+  "order": 927,
   "type": "APIRoute",
   "path": "/resources/live",
   "name": "live",
@@ -9247,7 +9247,7 @@
   "trong": 922
  },
  {
-  "order": 927,
+  "order": 928,
   "type": "APIRoute",
   "path": "/resources/history",
   "name": "history",
@@ -9257,7 +9257,7 @@
   "trong": 922
  },
  {
-  "order": 928,
+  "order": 929,
   "type": "_IncludedRouter",
   "path": null,
   "name": null,
@@ -9265,95 +9265,95 @@
   "trong": null
  },
  {
-  "order": 929,
+  "order": 930,
   "type": "APIWebSocketRoute",
   "path": "/ws/browser",
   "name": "browser_ws",
   "methods": [],
-  "trong": 928
+  "trong": 929
  },
  {
-  "order": 930,
+  "order": 931,
   "type": "APIRoute",
   "path": "/browser/status",
   "name": "browser_status",
   "methods": [
    "GET"
   ],
-  "trong": 928
+  "trong": 929
  },
  {
-  "order": 931,
+  "order": 932,
   "type": "APIRoute",
   "path": "/browser/close",
   "name": "browser_close",
   "methods": [
    "POST"
   ],
-  "trong": 928
+  "trong": 929
  },
  {
-  "order": 932,
+  "order": 933,
   "type": "APIRoute",
   "path": "/browser/save-login/preview",
   "name": "save_preview",
   "methods": [
    "GET"
   ],
-  "trong": 928
+  "trong": 929
  },
  {
-  "order": 933,
+  "order": 934,
   "type": "APIRoute",
   "path": "/browser/save-login",
   "name": "save_login",
   "methods": [
    "POST"
   ],
-  "trong": 928
+  "trong": 929
  },
  {
-  "order": 934,
+  "order": 935,
   "type": "APIRoute",
   "path": "/browser/downloads",
   "name": "downloads_list",
   "methods": [
    "GET"
   ],
-  "trong": 928
+  "trong": 929
  },
  {
-  "order": 935,
+  "order": 936,
   "type": "APIRoute",
   "path": "/browser/downloads/delete",
   "name": "downloads_delete",
   "methods": [
    "POST"
   ],
-  "trong": 928
+  "trong": 929
  },
  {
-  "order": 936,
+  "order": 937,
   "type": "APIRoute",
   "path": "/browser/downloads/cleanup",
   "name": "downloads_cleanup",
   "methods": [
    "POST"
   ],
-  "trong": 928
+  "trong": 929
  },
  {
-  "order": 937,
+  "order": 938,
   "type": "APIRoute",
   "path": "/browser/downloads/auto-clean",
   "name": "downloads_auto_clean",
   "methods": [
    "POST"
   ],
-  "trong": 928
+  "trong": 929
  },
  {
-  "order": 938,
+  "order": 939,
   "type": "APIRoute",
   "path": "/batch",
   "name": "batch_reads",

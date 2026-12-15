@@ -377,7 +377,9 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
 - Mở brain chỉ là được ĐỌC (D11, 2026-12-15). Ghi là câu hỏi riêng (`access.brain_writable`, câu hỏi
   `{"need": "member", "kind": "brain_write", "brain": <tên mục>}`), hỏi ở mỗi lần ghi trong
   `mcp_hub._account_write_refusal` theo tên brain mà lượt mang (`turn["brain_name"]`, `main._member_brain_name`).
-  Lượt không mang tên thì không ghi gì. Nhà cấp quyền trả lời có cho người được ghi (Admin của brain chung, người
+  Lượt không mang tên thì không ghi gì. Ghi chỉ rơi vào đúng brain của lượt (`turn["brain"]`): lời gọi hub chỉ sang
+  kho khác (header X-Javis-Vault) bị từ chối. Mất quyền mở brain là mất luôn quyền ghi. Một kết nối được cấp ở mức ghi
+  vẫn ghi ra ngoài theo kết nối đó, không cần `brain_write`. Nhà cấp quyền trả lời có cho người được ghi (Admin của brain chung, người
   trong Sub Brain riêng của họ khi có F1). Brain chỉ đọc thì prompt có khối `member_chat.READ_ONLY_NOTE`. Dù được
   ghi, tài khoản vẫn không ghi được các vùng ở mục trên (memory, skills, plugins, file chỉ dẫn...), nên Sub Brain
   của người khác không bao giờ có plugin do họ đặt vào.

@@ -13,8 +13,12 @@ Contract:
 2. access.brain_allowed: the owner always; another account only an open one the provider says yes to, asked
    {"need": "member", "kind": "brain", "brain": <name>}. No provider, a locked account, a provider that raises: no.
    member_chat.brain_refusal also refuses a folder outside the brain list before the provider is asked.
+3b. access.brain_writable (D11): opening gives reading only. Writing is asked on its own,
+   {"need": "member", "kind": "brain_write", "brain": <name>}, at every write by the brain the turn is stamped with,
+   and only while the account may still open that brain. The prompt says so when the brain is read-only.
 3. The hub gives the turn of such an account a customer bot's list whatever the caller passed: no terminal, no
-   run_command even with a coding folder, no writes into Javis/loops or plugins/, ordinary notes still written.
+   run_command even with a coding folder, no writes into Javis/loops or plugins/; ordinary notes are written only in
+   a brain the account was given writing (3b).
 4. Claude Code's hub config for such a turn carries the turn's key, never the install's hub token, in a file of
    that turn, written even with no connection; its stream removes the file when it ends.
 5. The socket: the account's socket never joins the owner's runtime and its hello shows none of the owner's turns. A
@@ -191,8 +195,9 @@ if LINKS:
 
 
 # ---- 3. the hub's list for such a turn ----
-def as_turn(principal, fn, *a, brain_name="Work", **kw):
-    turn = identity.stamp_turn(turn_context.make("dashboard", session_id="s-m", chat_id="s-m"), principal)
+def as_turn(principal, fn, *a, brain_name="Work", brain=None, **kw):
+    turn = identity.stamp_turn(turn_context.make("dashboard", session_id="s-m", chat_id="s-m"), principal,
+                               str(_BRAINS / "Work") if brain is None else brain)
     if brain_name is not None:
         turn["brain_name"] = brain_name
     tok = turn_context.bind(turn)
@@ -267,6 +272,9 @@ q = next((x for x in ASKED if x.get("kind") == "brain_write"), {})
 check("3b. the question is its own kind, never the opening question", q.get("need") == "member"
       and q.get("brain") == "Work" and q.get("user_id") == "lan", q)
 check("3b. opened but not given writing: no", not access.brain_writable("lan", "Secret"))
+GRANT["brains"] = set()
+check("3b. given writing but no longer opening: no", not access.brain_writable("lan", "Work"))
+GRANT["brains"] = {"Work"}
 access.clear_provider()
 check("3b. no provider: no writing", not access.brain_writable("lan", "Work"))
 access.set_provider(lambda q: True if q.get("kind") == "brain" else (_ for _ in ()).throw(RuntimeError("x")), "boom")
@@ -297,6 +305,11 @@ r = as_turn(LAN, lambda: asyncio.run(lan_route["javis_write_file"]["call"]({"pat
                                                                             "content": "x\n"})), brain_name=None)
 check("3b. a turn that names no brain writes nothing", str(r).startswith("ERROR")
       and not (work / "notes/nameless.md").exists(), r)
+r = as_turn(LAN, lambda: asyncio.run(lan_route["javis_write_file"]["call"]({"path": "notes/elsewhere.md",
+                                                                            "content": "x\n"})),
+           brain=str(_BRAINS / "Secret"))
+check("3b. a write landing in another vault than the turn's brain is refused", str(r).startswith("ERROR")
+      and "only in the brain its chat is in" in str(r) and not (work / "notes/elsewhere.md").exists(), r)
 r = as_turn(LAN, lambda: asyncio.run(lan_route["javis_write_file"]["call"]({"path": "notes/other.md",
                                                                             "content": "x\n"})), brain_name="Secret")
 check("3b. writing is asked by the turn's brain, not any brain the account may write", str(r).startswith("ERROR")

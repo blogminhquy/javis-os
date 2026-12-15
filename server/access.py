@@ -254,7 +254,8 @@ def brain_writable(user_id, brain, /, **about) -> bool:
     reading only: writing is a question of its own, so a provider that only knows which brains a person may open never
     lets them write by accident.
 
-    The owner: always. Another account: only an open account the provider says yes to, asked
+    The owner: always. Another account: only an open account that may still open the brain (`brain_allowed`, so taking
+    opening away also stops writing) and that the provider says yes to, asked
     {"need": "member", "kind": "brain_write", "brain": <the brain's name in the list>}. A provider gives it to whoever
     may write there (an admin of a shared brain, a person in their own Sub Brain). No provider, an account that is not
     open, a provider that raises: no. Never raises."""
@@ -270,6 +271,8 @@ def brain_writable(user_id, brain, /, **about) -> bool:
             return False
         import accounts
         if not accounts.usable(principal.user_id):
+            return False
+        if not brain_allowed(principal.user_id, brain, **about):
             return False
         base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
                 "kind": "brain_write", "brain": brain}
