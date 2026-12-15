@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.739.0] - 2026-12-15
+### Cải thiện
+- **Quyết việc "chưa đạt" ngay trong khung chat.** Thẻ trong khung chat giờ có đủ như bên tab Công việc: phần đã làm, các chỗ chưa đạt kèm ô tích, hai nút "Dùng kết quả" và "Làm lại", thêm lời dặn nếu cần.
+- **Bấm là xong ngay.** Nút trong thẻ chạy thẳng, không gửi tin cho AI đọc lại nên nhanh hơn, không tốn lượt chạy model và không bị hiểu sai.
+- **Khung chat và tab Công việc luôn khớp nhau.** Quyết ở đâu thì nơi kia tự cập nhật, thẻ trong chat đổi thành dòng "Đã dùng kết quả" hoặc "Đã gửi đi làm lại".
+- **Không bỏ sót việc ở cuộc trò chuyện khác.** Việc không giao từ khung chat nào sẽ báo về Javis Core; khung chat bạn đang mở hiện thêm một dòng nhắc kèm nút "Mở" để tới thẳng đó.
+
 ## [0.738.0] - 2026-12-15
 ### Thêm mới
 - **Tab Ổ lưu trữ có thẻ "Cái gì đang chiếm ổ".** Một thanh màu và danh sách từ lớn tới nhỏ: Docker, bản sao lưu, thùng rác, cache, log, Brain, dữ liệu Javis, hệ thống. Mỗi dòng ghi rõ Dọn an toàn, Hỏi trước hay Giữ nguyên, khớp với điều nút Nhờ AI dọn được phép làm.
