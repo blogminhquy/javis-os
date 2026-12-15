@@ -916,7 +916,7 @@
 "PUT /teams/{team_id}/mandate": "owner",
 "PUT /teams/{team_id}/quality-policy": "owner",
 "PUT /teams/{team_id}/tasks/{task_id}/acceptance": "owner",
-"WS /ws": "owner",
+"WS /ws": "member",
 "WS /ws/browser": "owner",
 "WS /ws/graph": "owner",
 "WS /ws/terminal": "owner",

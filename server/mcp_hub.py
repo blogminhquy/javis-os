@@ -2342,6 +2342,12 @@ async def discover_all(mode="full", vault_root=None, include_plugins=True, inclu
                        coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None, use_pins=True):
     """(tools_spec, route) for one mode: the shared, cached list (`_discover_all_cached`). See there for the
     arguments."""
+    if _hub_account():
+        # The turn of an account that is not the owner always gets a customer bot's list, whatever its caller passed:
+        # no coding folder (so no terminal and no run_command), no chat upload area, no browser, and no writes into
+        # plugins/, Javis/ (loops, scripts), .git or .claude (`_ghi_vung_bao_ve`). Read from the turn the server
+        # bound, so no header and no caller can widen it.
+        for_bot, staging, workspace_root, coding_ctx_cua_phien = True, False, None, None
     return await _discover_all_cached(
         mode, vault_root, include_plugins, include_ambient, force_refresh=force_refresh, force_lazy=force_lazy,
         staging=staging, workspace_root=workspace_root, coding_ctx_cua_phien=coding_ctx_cua_phien, for_bot=for_bot,
@@ -3274,7 +3280,7 @@ def _has_connections():
         return False
 
 
-def claude_config_path(mode="full", vault_root=None, bot=False):
+def claude_config_path(mode="full", vault_root=None, bot=False, bearer=None):
     """Ghi file --mcp-config 1 entry 'javis'. 0 connection bật → None (giữ hành vi cũ:
     không config → Claude dùng MCP sẵn của máy).
 
@@ -3293,12 +3299,17 @@ def claude_config_path(mode="full", vault_root=None, bot=False):
 
     File tách riêng theo brain (hậu tố băm) vì đây là file DÙNG CHUNG cho mọi phiên: hai bot
     hai brain chạy cùng lúc mà ghi chung một file là brain nọ đọc header của brain kia.
+
+    `bearer` (2026-12-15): the key of ONE turn (turn_context.issue_key) of an account that is not the owner, sent in
+    place of the install's hub token, so the engine of that turn holds nothing that outlives it. The file is that
+    turn's own (named after the key) and is written even with no connection, because the turn's file tools come only
+    from the hub. The caller removes it when the turn ends.
     """
     mode = (mode or "full").strip().lower()
     # The "read_docs" bot level needs no connection at all: its tools come from the bot's own brain.
-    if not _has_connections() and mode != chatbot_doc_tools.MODE:
+    if not bearer and not _has_connections() and mode != chatbot_doc_tools.MODE:
         return None
-    headers = {"Authorization": f"Bearer {hub_token()}", "X-Javis-Mode": mode,
+    headers = {"Authorization": f"Bearer {bearer or hub_token()}", "X-Javis-Mode": mode,
                "X-Javis-Engine": "claude"}
     hau_to = ""
     if vault_root:
@@ -3308,6 +3319,8 @@ def claude_config_path(mode="full", vault_root=None, bot=False):
     if bot:
         headers["X-Javis-Bot"] = "1"
         hau_to += "_bot"
+    if bearer:
+        hau_to += "_turn_" + hashlib.sha256(str(bearer).encode("utf-8")).hexdigest()[:16]
     p = STATE_DIR / f".mcp_hub_{mode}{hau_to}.json"
     # X-Javis-Engine=claude: báo hub đây là engine Claude (có tool native mcp__* của connector
     # tài khoản Claude) → javis_connections/lazy search kèm gợi ý ambient. Codex/engine API không gắn.

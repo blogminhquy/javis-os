@@ -188,6 +188,7 @@ import identity          # which account a request or a dashboard turn belongs t
 import accounts          # the accounts of this install besides the owner's
 import brain_scope       # records a folder outside the brain list being used as a brain
 import access            # the one question "may this account do this", and the class of every route
+import member_chat       # the confined chat of a signed-in account that is not the owner
 import capability_registry   # Phase 2: registry dẫn xuất, không phải nguồn sự thật
 import capability_resolver   # Phase 3: resolver deterministic chỉ chạy shadow
 import context_compiler      # Phase 4: capsule + quota preflight + quality gate shadow
@@ -1514,8 +1515,12 @@ def _plan_loaded_skill(plan) -> tuple:
 def build_system_prompt(brain: str = "brain", include_memory: bool = True,
                         include_skills: bool = True,
                         lang: "lang_mod.LangDecision | str | None" = None,
-                        project_id: str = "", session_id: str = "", stable: bool = False) -> str:
+                        project_id: str = "", session_id: str = "", stable: bool = False,
+                        personal: bool = True) -> str:
     """CLAUDE.md + nạp MEMORY.md của vault đang chọn → Javis luôn nhớ ngữ cảnh.
+
+    `personal=False` (2026-12-15): the prompt of a signed-in account that is not the owner. The owner's own profile
+    and the owner's usage of the day are left out; the brain's memory stays, as the brain was granted with its files.
 
     `stable` (0.445.0, issue #975): leave out what changes from turn to turn (the clock, today's
     usage, the latest workflow run) so the prompt is byte-identical across new chats of one brain.
@@ -1544,7 +1549,8 @@ def build_system_prompt(brain: str = "brain", include_memory: bool = True,
     # load memories selectively, and the profile went with it, so a rule written once on the Profile page reached
     # the model only with saving switched off. It is a behaviour contract (at most 4,000 characters), like the
     # project instructions, not a memory to retrieve.
-    base += memory_control.profile_block()
+    if personal:
+        base += memory_control.profile_block()
     if include_memory and mem.strip():
         base += main_prompt_rendering.render_memory_block(mem, memory_cap=MEMORY_INDEX_MAX)
     if not memory_control.learning_enabled(_brain_memory_dir(brain)):
@@ -1625,7 +1631,7 @@ def build_system_prompt(brain: str = "brain", include_memory: bool = True,
     base += main_prompt_rendering.render_clock_language(
         _STABLE_CLOCK_NOTE if stable else context_compiler.dong_ho(lang=_lma),
         lang_mod.khoi_ngon_ngu(_lq or lang_mod.LangDecision(_lma, "default", 1.0, True)))
-    if stable:
+    if stable or not personal:
         return base   # usage goes in _turn_facts_header
     try:
         # 1 dòng MỨC DÙNG để Javis TRẢ LỜI được khi user hỏi "token tiêu bao nhiêu" (chi tiết ở panel).
@@ -5740,7 +5746,7 @@ def _without_claude_settings(cli):
 
 
 def _claude_sub_stream_tools(model, messages, reasoning="off", *, brain=None, tag="bot",
-                            mode="full"):
+                            mode="full", turn_key=None):
     """Gói Claude Code CÓ tool, cho bot chuyên trách - thay `anthropic_chat_with_mcp(oauth_token=)`.
 
     Đường cũ an toàn nhờ MỘT sự thật kiến trúc: không engine nào của bot mở CLI, nên không con
@@ -5770,12 +5776,28 @@ def _claude_sub_stream_tools(model, messages, reasoning="off", *, brain=None, ta
     _without_claude_settings(cli)
     cli.javis_mode = mode
     cli.javis_vault = vault
-    cli.mcp_config = mcp_hub.claude_config_path(mode, vault_root=vault, bot=True)
+    # `turn_key` (2026-12-15): the turn of an account that is not the owner reaches the hub with its own key only, in
+    # a config file of that turn, removed when the turn ends (mcp_hub.claude_config_path).
+    cli.mcp_config = mcp_hub.claude_config_path(mode, vault_root=vault, bot=True, bearer=turn_key)
     cli.mcp_strict = cli.mcp_config is not None
     # Lớp hai cho OWNER_ONLY_TOOLS (0.77.0): hub đã giấu nhờ header X-Javis-Bot, chặn thêm ở đây phòng hub đổi.
     cli.disallowed_tools = (list(BOT_CAM_NATIVE) + ["Skill", "SlashCommand"]
                             + [f"mcp__javis__{t}" for t in sorted(mcp_hub.OWNER_ONLY_TOOLS)])
-    return _claude_sub_doc(cli, _claude_kem_anh(messages, _cli_do_sau(cli, reasoning, prompt)), model)
+    stream = _claude_sub_doc(cli, _claude_kem_anh(messages, _cli_do_sau(cli, reasoning, prompt)), model)
+    return _drop_file_after(stream, cli.mcp_config) if turn_key else stream
+
+
+async def _drop_file_after(stream, path):
+    """`stream`, then `path` removed, however the stream ends (a turn's own hub config, see above)."""
+    try:
+        async for ev in stream:
+            yield ev
+    finally:
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
 
 
 def _api_stream_goc(prov, key, model, messages, reasoning="off"):
@@ -23851,6 +23873,241 @@ async def _bridge_chat_socket(ws):
         identity.reset_connection(token)
 
 
+# ---- the chat of a signed-in account that is not the owner (member_chat.py) ----
+# Turns running for such accounts: chat session id -> {"user", "task", "tag", "text"}. Kept apart from _CHAT_RUNTIME,
+# which shows every running turn to every socket of the owner's chat: an account must never see the owner's turns, and
+# the owner's pages never see these.
+_MEMBER_RUNNING: dict = {}
+# The open chat sockets of each such account: account id -> {socket id: send function}. A turn's frames go to every tab
+# of its account, so a page that reconnects mid-turn still gets the rest.
+_MEMBER_SOCKETS: dict = {}
+
+
+async def _member_send(user_id, obj) -> None:
+    """Send one frame to every open chat socket of `user_id`. A socket that fails is skipped."""
+    ent = _MEMBER_RUNNING.get(str(obj.get("session_id") or ""))
+    if ent is not None and obj.get("type") == "stream":
+        ent["text"] += str(obj.get("content") or "")
+    for send in list((_MEMBER_SOCKETS.get(user_id) or {}).values()):
+        await send(obj)
+
+
+def _member_brain(user_id, brain) -> tuple:
+    """(brain folder, "") when the account may open `brain` in its chat, else ("", the refusal). Refused, the turn does
+    not run: it never falls back to the default brain the way `_brain_root` does for a folder that is gone."""
+    raw = str(brain or "").strip() or "brain"
+    default_dir = str(_default_brain_dir())
+    if raw == "brain":
+        root, is_default = default_dir, True
+    else:
+        if not _BRAIN_IS_DIR.get(raw):
+            return "", member_chat.no_brain()
+        try:
+            is_default = kept.resolved(raw) == kept.resolved(default_dir)
+        except OSError:
+            is_default = False
+        root = raw
+    why = member_chat.brain_refusal(user_id, raw, root, BRAINS_DIR, default=is_default)
+    return ("", why) if why else (root, "")
+
+
+async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg) -> None:
+    """One turn of an account that is not the owner. Only hub tools, read from a turn stamped with the account: the
+    hub then gives a customer bot's list capped at the account's grants (mcp_hub.discover_all), and Claude Code holds
+    only this turn's key (`_claude_sub_stream_tools`). Nothing of the owner's chat lane runs: no learning queue, no
+    voice, no background follow-up, no file collection."""
+    uid = principal.user_id
+    store = get_store()
+    turn = turn_context.make("dashboard", chat_id=conv_sid, la_chu=False, session_id=conv_sid, message_id=user_mid,
+                             provider=prov)
+    identity.stamp_turn(turn, principal, root)
+    token = turn_context.bind(turn)
+    answer, errors, actual_model, stream = "", [], "", None
+    try:
+        lc = cfgmod.read_settings().get("locale") or {}
+        lang = lang_mod.resolve(turn_text=_lang_turn_text(text), ui_lang=lc.get("ui_lang") or "")
+        sysprompt = member_chat.HEAD + await asyncio.to_thread(
+            build_system_prompt, root, lang=lang, session_id=conv_sid, personal=False)
+        msgs = await asyncio.to_thread(store.get_messages, conv_sid)
+        if msgs and msgs[-1].get("id") == user_mid:
+            msgs = msgs[:-1]
+        messages = ([{"role": "system", "content": sysprompt}] + member_chat.history(msgs)
+                    + [{"role": "user", "content": text}])
+        tools, route = await mcp_hub.discover_all("full", vault_root=root, for_bot=True)
+        stream = _bot_stream_co_tool(prov, api_key, api_model, messages, _chat_reasoning(mcfg, prov), tools, route,
+                                     brain=root, tag_bot=tag, muc_quyen="full",
+                                     turn_key=turn_context.issue_key() if prov == "anthropic-cli" else None)
+        async for ev in stream:
+            et = ev.get("type")
+            if et == "delta" and ev.get("content"):
+                await _member_send(uid, {"type": "stream", "session_id": conv_sid, "content": ev["content"],
+                                         "tts": False})
+            elif et == "text" and ev.get("content"):
+                answer += ev["content"]
+                if not ev.get("streamed"):
+                    await _member_send(uid, {"type": "stream", "session_id": conv_sid, "content": ev["content"],
+                                             "tts": False})
+            elif et == "tool_call":
+                name = str(ev.get("name") or "")
+                await _member_send(uid, {"type": "tool_call", "session_id": conv_sid, "tool": name,
+                                         "content": f"⚙ {name}"})
+            elif et == "meta":
+                actual_model = ev.get("model") or actual_model
+            elif et == "usage":
+                usage_store.record(prov, actual_model or api_model or "?", ev.get("input", 0), ev.get("output", 0))
+            elif et in ("error", "limit_exceeded"):
+                errors.append(str(ev.get("content") or ev.get("message") or et)[:500])
+        answer = answer.strip()
+        if answer:
+            await asyncio.to_thread(store.append_message, conv_sid, "assistant", answer)
+            await _member_send(uid, {"type": "response", "session_id": conv_sid, "content": answer, "engine": prov,
+                                     "model": actual_model or api_model or ""})
+        else:
+            print(f"[member chat] {uid} {prov}: no answer: {' | '.join(errors)[:500] or 'empty'}", file=sys.stderr)
+            await _member_send(uid, {"type": "error", "session_id": conv_sid, "content": member_chat.failed()})
+    except asyncio.CancelledError:
+        if answer.strip():
+            # Stopped mid-answer: what was written stays in the chat, as for the owner.
+            await asyncio.to_thread(store.append_message, conv_sid, "assistant", answer.strip())
+        raise
+    except Exception as e:  # noqa: BLE001 - a broken turn ends with a message, never a page left waiting
+        import traceback
+        print(f"[member chat] {uid} {prov}: {type(e).__name__}: {e}\n{traceback.format_exc()}", file=sys.stderr)
+        await _member_send(uid, {"type": "error", "session_id": conv_sid, "content": member_chat.failed()})
+    finally:
+        if stream is not None:
+            try:
+                await stream.aclose()       # ends the engine now (and removes Claude Code's config of this turn)
+            except Exception:  # noqa: BLE001
+                pass
+        turn_context.reset(token)
+        await _member_send(uid, {"type": "turn_done", "session_id": conv_sid})
+
+
+async def _member_message(principal, payload, reply) -> None:
+    """A message typed by an account that is not the owner: checked, stored, acknowledged, and its turn started.
+    `reply` sends to the socket it came from (refusals are for that page only)."""
+    uid = principal.user_id
+    store = get_store()
+    text = str(payload.get("message") or "").strip()
+    if not text:
+        return
+    sid_in = str(payload.get("session_id") or "").strip()[:64]
+    cmid = str(payload.get("client_msg_id") or "").strip()[:64]
+
+    async def refuse(sid, why):
+        if cmid and sid:
+            await reply({"type": "chat_ack", "session_id": sid, "client_msg_id": cmid, "dup": False, "rejected": True})
+        await reply({"type": "error", "session_id": sid, "content": why})
+        await reply({"type": "turn_done", "session_id": sid})
+
+    # Asked again for every message, not only when the socket opened: an account locked or a grant taken back a moment
+    # ago already holds here.
+    if not (access.account_open(uid) and access.allowed(principal, access.route_class(access.SOCKET, "/ws"),
+                                                         kind="socket", method=access.SOCKET, path="/ws")):
+        return await refuse(sid_in, member_chat.closed())
+    row = await asyncio.to_thread(store.get_session, sid_in) if sid_in else None
+    why = member_chat.session_refusal(store.session_user(sid_in) if row else "", uid, bool(row))
+    if why:
+        return await refuse(sid_in, why)
+    if cmid and row and await asyncio.to_thread(store.message_by_client_id, sid_in, cmid):
+        return await reply({"type": "chat_ack", "session_id": sid_in, "client_msg_id": cmid, "dup": True,
+                            "running": sid_in in _MEMBER_RUNNING})
+    if sid_in in _MEMBER_RUNNING or sum(1 for e in _MEMBER_RUNNING.values()
+                                        if e["user"] == uid) >= member_chat.MAX_RUNNING:
+        return await refuse(sid_in, member_chat.busy())
+    # The chat's own brain wins over the brain picked on screen, as in the owner's chat.
+    root, why = _member_brain(uid, (row or {}).get("brain") or payload.get("brain") or "brain")
+    if why:
+        return await refuse(sid_in, why)
+    mcfg = cfgmod.read_settings().get("model", {})
+    prov, kind, api_key, api_model = _chat_provider(mcfg)
+    why = member_chat.engine_refusal(prov, kind, api_key)
+    if why:
+        return await refuse(sid_in, why)
+    conv_sid = row["id"] if row else await asyncio.to_thread(
+        store.create_session, brain=_brain_key(root), engine=prov, model=api_model, session_id=sid_in or None,
+        user_id=uid)
+    # Checked again with no wait before the turn is recorded: two messages sent together both passed the first check.
+    if conv_sid in _MEMBER_RUNNING or sum(1 for e in _MEMBER_RUNNING.values()
+                                          if e["user"] == uid) >= member_chat.MAX_RUNNING:
+        return await refuse(conv_sid, member_chat.busy())
+    tag = f"member:{conv_sid}"
+    _MEMBER_RUNNING[conv_sid] = {"user": uid, "task": None, "tag": tag, "text": ""}
+    try:
+        user_mid = await asyncio.to_thread(store.append_message, conv_sid, "user", text, client_msg_id=cmid or None)
+    except BaseException:
+        _MEMBER_RUNNING.pop(conv_sid, None)
+        raise
+    await reply({"type": "chat_ack", "session_id": conv_sid, "client_msg_id": cmid, "dup": False})
+    task = asyncio.ensure_future(_member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api_key,
+                                              api_model, mcfg))
+    _MEMBER_RUNNING[conv_sid]["task"] = task
+    task.add_done_callback(lambda _t, sid=conv_sid: _MEMBER_RUNNING.pop(sid, None))
+
+
+async def _member_chat_socket(ws, principal) -> None:
+    """The chat socket of a signed-in account that is not the owner (member_chat.py). `_chat_socket` hands such an
+    account here before any of the owner's lane runs: it never joins _CHAT_RUNTIME, so it sees no turn but its own,
+    and it takes only a typed message, stop and ping."""
+    uid = principal.user_id
+    sock_id = uuid.uuid4().hex
+    lock = asyncio.Lock()
+
+    async def reply(obj):
+        async with lock:
+            try:
+                await ws.send_text(json.dumps(obj))
+            except Exception:
+                pass
+
+    _MEMBER_SOCKETS.setdefault(uid, {})[sock_id] = reply
+    try:
+        await reply({"type": "hello", "stop_tag": f"member:{sock_id[:8]}", "capabilities": [],
+                     "running": [{"session_id": sid, "text": e["text"]} for sid, e in list(_MEMBER_RUNNING.items())
+                                 if e["user"] == uid],
+                     "resumes": []})
+        while True:
+            raw = await ws.receive_text()
+            try:
+                payload = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(payload, dict):
+                continue
+            try:
+                action = payload.get("action")
+                why = member_chat.action_refusal(action)
+                if why:
+                    await reply({"type": "error", "session_id": str(payload.get("session_id") or ""), "content": why})
+                    continue
+                if action in member_chat.QUIET_ACTIONS:
+                    continue
+                if action == "ping":
+                    await reply({"type": "pong"})
+                    continue
+                if action == "stop":
+                    ent = _MEMBER_RUNNING.get(str(payload.get("session_id") or ""))
+                    if ent is not None and ent["user"] == uid:
+                        cancel_all(ent["tag"])
+                        if ent["task"] is not None:
+                            ent["task"].cancel()
+                    continue
+                await _member_message(principal, payload, reply)
+            except Exception as e:  # noqa: BLE001 - one bad message must not close the socket
+                print(f"[member chat] {uid}: {type(e).__name__}: {e}", file=sys.stderr)
+                sid = str(payload.get("session_id") or "")
+                await reply({"type": "error", "session_id": sid, "content": member_chat.failed()})
+                await reply({"type": "turn_done", "session_id": sid})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        socks = _MEMBER_SOCKETS.get(uid) or {}
+        socks.pop(sock_id, None)
+        if not socks:
+            _MEMBER_SOCKETS.pop(uid, None)
+
+
 async def _chat_socket(ws):
     """Vòng nhận tin của khung chat, tách khỏi `websocket_endpoint` (0.440.0) chỉ để server
     tự gọi được nó: Javis Gate (`chat_bridge`) đưa tin của ChatGPT/Claude vào hội thoại bằng
@@ -23863,6 +24120,10 @@ async def _chat_socket(ws):
     client_id = uuid.uuid4().hex
     # The account every turn started over this connection runs for (identity.py).
     _principal = _chat_principal()
+    if _principal.known and not _principal.is_owner:
+        # Another signed-in account chats in its own confined lane, before anything below joins it to the owner's
+        # turns (member_chat.py).
+        return await _member_chat_socket(ws, _principal)
     _real_ws = ws                       # ws THẬT; mỗi lượt dùng proxy (bơm session_id + khoá ghi)
     store = get_store()
 
@@ -31287,7 +31548,7 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
 # Bot ở mức Được ghi / Toàn quyền - CÓ tool
 # ============================================================
 def _bot_stream_co_tool(prov, key, model, messages, reasoning, tools, route,
-                        *, brain=None, tag_bot="bot", muc_quyen="full"):
+                        *, brain=None, tag_bot="bot", muc_quyen="full", turn_key=None):
     """Vòng gọi tool cho một lượt bot, đủ CẢ TÁM bộ não.
 
     Vẫn giữ nguyên lời hứa gốc: đổi bộ não thì trải nghiệm không đổi. Nên hai gói thuê bao
@@ -31335,7 +31596,7 @@ def _bot_stream_co_tool(prov, key, model, messages, reasoning, tools, route,
             # config riêng mang brain của bot, nên không phải chuyển danh sách schema sang.
             # Bốn lớp rào giữ đúng hợp đồng cách ly: xem `_claude_sub_stream_tools`.
             return _claude_sub_stream_tools(model, messages, reasoning, brain=brain,
-                                            tag=tag_bot, mode=muc_quyen)
+                                            tag=tag_bot, mode=muc_quyen, turn_key=turn_key)
         if prov == "antigravity-cli":
             # Issue #2314: the bot's own hub entry in an isolated ACP session; the CLI's own tools stay off.
             return _antigravity_bot_stream(model, messages, reasoning, brain=brain, tag=tag_bot, muc_quyen=muc_quyen)

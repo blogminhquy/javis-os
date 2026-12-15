@@ -222,6 +222,33 @@ def connection_level(user_id, connection_id, /, **about) -> str:
         return ""
 
 
+def brain_allowed(user_id, brain, /, **about) -> bool:
+    """May an account open this brain in its chat.
+
+    The owner: always. Another account: only an open account the provider says yes to, asked
+    {"need": "member", "kind": "brain", "brain": <the brain folder's name>}. No provider, an account that is not open,
+    a provider that raises: no. Never raises."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return True
+        brain = str(brain or "")
+        if not principal.known or not brain:
+            return False
+        ask = _current_provider()
+        if ask is None:
+            return False
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return False
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "brain", "brain": brain}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a brain is granted, answering no: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+
+
 # ---- which route a path belongs to ----
 # The auth guard runs before the router has picked a route, so for an account that is not the owner the template is
 # found here, the way the router finds it: in registration order, first match wins. Built once per route list.

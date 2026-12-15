@@ -273,6 +273,58 @@ check("the owner naming an outside folder through the hub is served as before",
 check("usable() refuses another account when the folder cannot even be read",
       bs.usable("\0bad", _BRAINS, "tam") is False and bs.usable("\0bad", _BRAINS, "") is True)
 
+# A link added or removed by hand counts within RECHECK_S, and not before: the answer is kept that long.
+_clock = [1000.0]
+_real_time = bs.time
+
+
+class _Clock:
+    @staticmethod
+    def monotonic():
+        return _clock[0]
+
+
+bs.time = _Clock
+try:
+    bs.forget()
+    _LATE = _TMP / "late-target"
+    _LATE.mkdir()
+    check("recheck: a far folder is outside", not bs.listed(_LATE, _BRAINS))
+    try:
+        os.symlink(_LATE, _BRAINS / "Late", target_is_directory=True)
+        _clock[0] += bs.RECHECK_S / 2
+        check("recheck: a link made by hand is not seen while the answer is kept", not bs.listed(_LATE, _BRAINS))
+        _clock[0] += bs.RECHECK_S
+        check("recheck: it is seen once RECHECK_S has passed", bs.listed(_LATE, _BRAINS))
+        os.unlink(_BRAINS / "Late")
+        _clock[0] += bs.RECHECK_S + 1
+        check("recheck: and a link removed by hand stops counting the same way", not bs.listed(_LATE, _BRAINS))
+    except (OSError, NotImplementedError) as e:
+        print(f"skip recheck links: {e}")
+finally:
+    bs.time = _real_time
+    bs.forget()
+
+
+class _Stat:
+    st_mode = 0o040755      # a folder to os.path.islink, which reads os.lstat too
+    st_reparse_tag = bs._JUNCTION_TAG
+
+
+_real_isjunction = getattr(os.path, "isjunction", None)
+_real_lstat = bs.os.lstat
+try:
+    if _real_isjunction is not None:
+        del os.path.isjunction
+    bs.os.lstat = lambda p: _Stat()
+    check("a Windows junction on Python before 3.12 is a link (reparse tag)", bs._is_link(str(_TMP)))
+    bs.os.lstat = lambda p: type("S", (), {"st_mode": 0o040755, "st_reparse_tag": 0})()
+    check("a plain folder there is not", not bs._is_link(str(_TMP)))
+finally:
+    bs.os.lstat = _real_lstat
+    if _real_isjunction is not None:
+        os.path.isjunction = _real_isjunction
+
 if _fails:
     raise SystemExit(f"FAILED: {_fails}")
 print("ALL OK")

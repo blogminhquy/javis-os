@@ -60,11 +60,21 @@ def _entry_of(folder, base: Path) -> bool:
     return not p.name.startswith(".") and _resolved(p.parent) == base
 
 
+# The reparse tag of a Windows junction (stat.IO_REPARSE_TAG_MOUNT_POINT), for Pythons before 3.12.
+_JUNCTION_TAG = 0xA0000003
+
+
 def _is_link(path) -> bool:
     if os.path.islink(path):
         return True
     junction = getattr(os.path, "isjunction", None)    # a Windows junction, Python 3.12 and later
-    return bool(junction and junction(path))
+    if junction is not None:
+        return bool(junction(path))
+    # Python 3.10 and 3.11 on Windows: os.lstat reports the reparse tag (it is 0 or missing elsewhere).
+    try:
+        return getattr(os.lstat(path), "st_reparse_tag", 0) == _JUNCTION_TAG
+    except OSError:
+        return False
 
 
 def _link_targets(base: Path) -> set:

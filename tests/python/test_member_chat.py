@@ -1,0 +1,476 @@
+"""A signed-in account that is not the owner chats in a confined lane.
+
+    python tests/run.py member_chat      (no network)
+
+The owner's chat socket runs every turn on an engine that can run commands, read any file and reach every tool. A
+second account must not, so `_chat_socket` hands it to `_member_chat_socket` before the owner's lane runs.
+
+Contract:
+1. member_chat: only engines whose tools are the hub's run such a turn (the API engines, ChatGPT through the
+   Responses API, Claude Code with its native tools refused); Grok Build and Antigravity are refused, and so is an
+   API engine with no key. The socket takes a typed message, stop and ping; the page's own housekeeping is dropped
+   quietly, anything else is refused. The history sent with a turn is capped and starts with the user.
+2. access.brain_allowed: the owner always; another account only an open one the provider says yes to, asked
+   {"need": "member", "kind": "brain", "brain": <name>}. No provider, a locked account, a provider that raises: no.
+   member_chat.brain_refusal also refuses a folder outside the brain list before the provider is asked.
+3. The hub gives the turn of such an account a customer bot's list whatever the caller passed: no terminal, no
+   run_command even with a coding folder, no writes into Javis/loops or plugins/, ordinary notes still written.
+4. Claude Code's hub config for such a turn carries the turn's key, never the install's hub token, in a file of
+   that turn, written even with no connection; its stream removes the file when it ends.
+5. The socket: the account's socket never joins the owner's runtime and its hello shows none of the owner's turns. A
+   message runs a turn stamped with the account in a chat that belongs to it, streams, stores both messages and
+   ends with turn_done. Another account's chat or the owner's is refused, a brain not granted or not in the list is
+   refused with no fallback, a refused engine never starts, and the engine's own error never reaches the page.
+   Stop ends only the account's own turn. A locked account is refused at its next message.
+6. route_access: the chat socket is a member route. build_system_prompt(personal=False) leaves out the owner's
+   profile.
+"""
+from _paths import ROOT, SERVER  # noqa: E402,F401
+import asyncio
+import json
+import os
+import tempfile
+from pathlib import Path
+
+_TMP = Path(tempfile.mkdtemp(prefix="javis-member-chat-"))
+_STATE = _TMP / "state"
+_BRAINS = _TMP / "brains"
+_OUTSIDE = _TMP / "elsewhere"
+for d in (_STATE, _BRAINS / "Work" / "notes", _BRAINS / "Secret", _OUTSIDE):
+    d.mkdir(parents=True)
+os.environ["JAVIS_STATE_DIR"] = str(_STATE)
+os.environ["BRAINS_DIR"] = str(_BRAINS)
+
+import access               # noqa: E402
+import accounts             # noqa: E402
+import config as c          # noqa: E402
+import identity             # noqa: E402
+import localefmt            # noqa: E402
+import main                 # noqa: E402
+import mcp_hub              # noqa: E402
+import member_chat as mc    # noqa: E402
+import turn_context         # noqa: E402
+from fastapi import WebSocketDisconnect  # noqa: E402
+
+_fails = []
+
+
+def check(name, cond, detail=""):
+    print(("ok   " if cond else "FAIL ") + name + (f"  {str(detail)[:400]}" if detail and not cond else ""))
+    if not cond:
+        _fails.append(name)
+
+
+cfg = c.read_settings()
+cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), c.hash_password("matkhau-chu-1")))}
+c.write_settings(cfg)
+accounts.create("lan", "Lan")
+accounts.create("minh", "Minh")
+LAN, MINH = identity.user("lan", "session"), identity.user("minh", "session")
+
+# ---- 1. pure rules ----
+for prov in ("openrouter", "anthropic-api", "openai", "gemini", "groq", "deepseek", "ollama", "ollama-local",
+             "openai-compat", "anthropic-compat", "muse"):
+    check(f"1. API engine {prov} with a key runs", mc.engine_refusal(prov, "api", "k") == "")
+check("1. ChatGPT (Responses API) runs", mc.engine_refusal("openai-oauth", "oauth", "") == "")
+check("1. Claude Code runs", mc.engine_refusal("anthropic-cli", "cli", "") == "")
+check("1. Grok Build is refused", mc.engine_refusal("grok-cli", "cli", "") != "")
+check("1. Antigravity is refused", mc.engine_refusal("antigravity-cli", "cli", "") != "")
+check("1. an unknown engine is refused", mc.engine_refusal("something-new", "cli", "") != "")
+check("1. an API engine with no key is refused", mc.engine_refusal("openai", "api", "") != "")
+for a in (None, "ping", "stop", "typing", "reset", "ui_result"):
+    check(f"1. action {a!r} is taken", mc.action_refusal(a) == "")
+for a in ("steer", "wf_resume", "resume_now", "resume_auto", "voice_answer", "anything"):
+    check(f"1. action {a!r} is refused", mc.action_refusal(a) != "")
+check("1. a chat that does not exist yet is the account's to make", mc.session_refusal("", "lan", False) == "")
+check("1. the account's own chat", mc.session_refusal("lan", "lan", True) == "")
+check("1. another account's chat is refused", mc.session_refusal("minh", "lan", True) != "")
+check("1. the owner's chat is refused", mc.session_refusal(identity.OWNER_ID, "lan", True) != "")
+long = [{"role": "user" if i % 2 else "assistant", "content": f"m{i}"} for i in range(100)]
+h = mc.history(long)
+check("1. history keeps at most HISTORY_MESSAGES", len(h) <= mc.HISTORY_MESSAGES, len(h))
+check("1. history starts with the user and keeps the newest", h and h[0]["role"] == "user" and h[-1]["content"] == "m99")
+big = [{"role": "user", "content": "x" * (mc.HISTORY_CHARS - 10)}, {"role": "assistant", "content": "y" * 20},
+       {"role": "user", "content": "last"}, {"role": "tool", "content": "t"}, {"role": "assistant", "content": None}]
+h = mc.history(big)
+check("1. history stays under HISTORY_CHARS and skips tool and empty messages",
+      [m["content"] for m in h] == ["last"], h)
+
+# ---- 2. brain grants ----
+ASKED = []
+GRANT = {"brains": {"Work"}, "socket": True}
+
+
+def provider(q):
+    ASKED.append(q)
+    if q.get("kind") == "brain":
+        return q.get("user_id") == "lan" and q.get("brain") in GRANT["brains"]
+    if q.get("kind") == "socket":
+        return GRANT["socket"]
+    if q.get("kind") == "connection":
+        return False
+    return False
+
+
+check("2. the owner may open any brain", access.brain_allowed(identity.OWNER_ID, "Secret"))
+access.clear_provider()
+check("2. no provider: no brain", not access.brain_allowed("lan", "Work"))
+access.set_provider(provider, "test-member-chat")
+check("2. a granted brain", access.brain_allowed("lan", "Work"))
+q = ASKED[-1]
+check("2. the question shape", q.get("need") == "member" and q.get("kind") == "brain" and q.get("brain") == "Work"
+      and q.get("user_id") == "lan" and q.get("version") == access.QUESTION_VERSION, q)
+check("2. a brain not granted", not access.brain_allowed("lan", "Secret"))
+check("2. another account's grant is its own", not access.brain_allowed("minh", "Work"))
+check("2. an empty brain name", not access.brain_allowed("lan", ""))
+accounts.set_status("lan", accounts.LOCKED)
+check("2. a locked account opens nothing", not access.brain_allowed("lan", "Work"))
+accounts.set_status("lan", accounts.ACTIVE)
+access.clear_provider()
+access.set_provider(lambda q: 1 / 0, "test-member-chat")
+check("2. a provider that raises: no", not access.brain_allowed("lan", "Work"))
+access.clear_provider()
+access.set_provider(lambda q: "yes", "test-member-chat")
+check("2. only True is a yes", not access.brain_allowed("lan", "Work"))
+access.clear_provider()
+access.set_provider(provider, "test-member-chat")
+
+check("2. brain_refusal: listed and granted", mc.brain_refusal("lan", str(_BRAINS / "Work"), str(_BRAINS / "Work"),
+                                                                 str(_BRAINS)) == "")
+check("2. brain_refusal: listed, not granted", mc.brain_refusal("lan", str(_BRAINS / "Secret"),
+                                                                  str(_BRAINS / "Secret"), str(_BRAINS)) != "")
+GRANT["brains"].add("elsewhere")
+ASKED.clear()
+check("2. brain_refusal: a folder outside the list, even with a grant of its name",
+      mc.brain_refusal("lan", str(_OUTSIDE), str(_OUTSIDE), str(_BRAINS)) != "")
+check("2. ... and the provider was never asked", not [x for x in ASKED if x.get("kind") == "brain"], ASKED)
+GRANT["brains"].discard("elsewhere")
+check("2. brain_name: the folder's name under the list", mc.brain_name(_BRAINS / "Work", _BRAINS) == "Work")
+
+
+# ---- 3. the hub's list for such a turn ----
+def as_turn(principal, fn, *a, **kw):
+    turn = identity.stamp_turn(turn_context.make("dashboard", session_id="s-m", chat_id="s-m"), principal)
+    tok = turn_context.bind(turn)
+    try:
+        return fn(*a, **kw)
+    finally:
+        turn_context.reset(tok)
+
+
+class Ctx:
+    permission_mode = "full"
+    session_id = "coding-1"
+
+
+work = _BRAINS / "Work"
+
+
+def hub_list(principal):
+    return as_turn(principal, lambda: asyncio.run(mcp_hub.discover_all(
+        "full", vault_root=str(work), workspace_root=[str(work)], coding_ctx_cua_phien=Ctx())))
+
+
+owner_tools, _ = hub_list(identity.owner("session"))
+lan_tools, lan_route = hub_list(LAN)
+names = {t.get("fn") for t in lan_tools} | set(lan_route)
+owner_names = {t.get("fn") for t in owner_tools}
+check("3. the owner with a coding folder gets the terminal (control)", "javis_terminal" in owner_names
+      or "javis_run_command" in owner_names, sorted(owner_names)[:40])
+check("3. the account gets no terminal and no run_command, whatever the caller passed",
+      not names & {"javis_terminal", "javis_run_command", "javis_process"}, sorted(names & {"javis_terminal"}))
+check("3. the account gets no owner-only tool", not names & set(mcp_hub.OWNER_ONLY_TOOLS))
+
+
+def write(rel):
+    return as_turn(LAN, lambda: asyncio.run(lan_route["javis_write_file"]["call"]({"path": rel, "content": "x\n"})))
+
+
+for rel in ("Javis/loops/spam.md", "plugins/x/plugin.yaml", ".claude/settings.json"):
+    r = write(rel)
+    check(f"3. the account cannot write {rel}", str(r).startswith("ERROR") and not (work / rel).exists(), r)
+r = write("notes/lan.md")
+check("3. the account still writes an ordinary note", not str(r).startswith("ERROR") and (work / "notes/lan.md").is_file(), r)
+
+# ---- 4. Claude Code's config for such a turn ----
+p1 = mcp_hub.claude_config_path("full", vault_root=str(work), bot=True, bearer="turn-key-one")
+p2 = mcp_hub.claude_config_path("full", vault_root=str(work), bot=True, bearer="turn-key-two")
+shared = mcp_hub.claude_config_path("full", vault_root=str(work), bot=True)
+check("4. written even with no connection", p1 and Path(p1).is_file(), p1)
+h1 = json.loads(Path(p1).read_text(encoding="utf-8"))["mcpServers"]["javis"]["headers"]
+check("4. it carries the turn key", h1.get("Authorization") == "Bearer turn-key-one", h1)
+check("4. never the hub token", mcp_hub.hub_token() not in Path(p1).read_text(encoding="utf-8"))
+check("4. and the bot header", h1.get("X-Javis-Bot") == "1")
+check("4. one file per turn", p1 != p2 and p1 != shared, (p1, p2, shared))
+check("4. the shared bot file is untouched by it (none with no connection)", shared is None or shared not in (p1, p2))
+Path(p1).unlink()
+Path(p2).unlink()
+
+seen = {}
+
+
+class FakeCLI:
+    def __init__(self, **kw):
+        seen["kw"] = kw
+        seen["cli"] = self
+        self.mcp_config = None
+
+
+async def fake_doc(cli, prompt, model):
+    seen["config"] = cli.mcp_config
+    seen["text_during"] = Path(cli.mcp_config).read_text(encoding="utf-8") if cli.mcp_config else ""
+    yield {"type": "text", "content": "hi"}
+
+_real = (main.claude_engine, main._claude_sub_doc, main._without_claude_settings)
+main.claude_engine, main._claude_sub_doc, main._without_claude_settings = FakeCLI, fake_doc, lambda cli: None
+try:
+    async def run_claude():
+        out = []
+        async for ev in main._claude_sub_stream_tools("", [{"role": "system", "content": "s"},
+                                                            {"role": "user", "content": "u"}],
+                                                       brain=str(work), turn_key="turn-key-three"):
+            out.append(ev)
+        return out
+    evs = asyncio.run(run_claude())
+    check("4. Claude Code's turn reads the turn's own config", "Bearer turn-key-three" in seen.get("text_during", "")
+          and mcp_hub.hub_token() not in seen.get("text_during", ""), seen.get("text_during"))
+    check("4. strict: no other MCP server of the machine", getattr(seen.get("cli"), "mcp_strict", False))
+    check("4. the file is gone once the stream ends", seen.get("config") and not Path(seen["config"]).exists(), seen)
+    check("4. native tools stay refused", "Bash" in (getattr(seen.get("cli"), "disallowed_tools", None) or []))
+    check("4. only the hub is allowed", all(str(t).startswith("mcp__javis")
+                                             for t in seen.get("kw", {}).get("allowed_tools") or ["x"]),
+          seen.get("kw", {}).get("allowed_tools"))
+finally:
+    main.claude_engine, main._claude_sub_doc, main._without_claude_settings = _real
+
+
+# ---- 5. the socket ----
+class FakeWS:
+    def __init__(self):
+        self.inbox = asyncio.Queue()
+        self.sent = []
+
+    async def send_text(self, t):
+        self.sent.append(json.loads(t))
+
+    async def receive_text(self):
+        item = await self.inbox.get()
+        if item is None:
+            raise WebSocketDisconnect()
+        return json.dumps(item)
+
+    async def close(self, code=1000):
+        pass
+
+    def of(self, kind, sid=None):
+        return [f for f in self.sent if f.get("type") == kind and (sid is None or f.get("session_id") == sid)]
+
+
+RUNS = []
+ENGINE = {"prov": ("openrouter", "api", "key-123", "some/model"), "events": None, "hold": None}
+
+
+def fake_stream(prov, key, model, messages, reasoning, tools, route, *, brain=None, tag_bot="", muc_quyen="",
+                turn_key=None):
+    turn = turn_context.current() or {}
+    RUNS.append({"prov": prov, "user": identity.turn_user(turn), "owner": turn.get("la_chu"), "brain": brain,
+                 "messages": messages, "tools": {t.get("fn") for t in tools}, "turn_key": turn_key, "tag": tag_bot,
+                 "key_for": identity.turn_account(turn_context.resolve_key(turn_key)) if turn_key else None})
+
+    async def gen():
+        if ENGINE["hold"] is not None:
+            yield {"type": "delta", "content": "par"}
+            await ENGINE["hold"].wait()
+        for ev in ENGINE["events"] or [{"type": "delta", "content": "Xin "}, {"type": "text", "content": "Xin chào",
+                                                                                 "streamed": True}]:
+            yield ev
+    return gen()
+
+
+main._bot_stream_co_tool = fake_stream
+main._chat_provider = lambda mcfg: ENGINE["prov"]
+_owner_clients = []
+_real_add = main._CHAT_RUNTIME.add_client
+main._CHAT_RUNTIME.add_client = lambda *a, **k: _owner_clients.append(a)
+store = main.get_store()
+owner_sid = store.create_session(brain=str(work), user_id=identity.OWNER_ID)
+store.append_message(owner_sid, "user", "owner secret")
+
+
+async def until(cond, timeout=5.0):
+    end = asyncio.get_event_loop().time() + timeout
+    while asyncio.get_event_loop().time() < end:
+        if cond():
+            return True
+        await asyncio.sleep(0.01)
+    return False
+
+
+async def socket_scenarios():
+    ws = FakeWS()
+    tok = identity.bind_connection(LAN)
+    try:
+        task = asyncio.ensure_future(main._chat_socket(ws))
+    finally:
+        identity.reset_connection(tok)
+    await until(lambda: ws.of("hello"))
+    check("5. the account's socket never joins the owner's runtime", not _owner_clients, _owner_clients)
+    check("5. hello shows none of the owner's turns", ws.of("hello") and ws.of("hello")[0]["running"] == [], ws.sent)
+
+    await ws.inbox.put({"action": "steer", "session_id": "x", "message": "hi"})
+    await until(lambda: ws.of("error"))
+    check("5. a refused action gets an error", ws.of("error"))
+    ws.sent.clear()
+    await ws.inbox.put({"action": "typing", "session_id": "x"})
+    await ws.inbox.put({"action": "ping"})
+    await until(lambda: ws.of("pong"))
+    check("5. typing is dropped quietly, ping answered", ws.of("pong") and not ws.of("error"), ws.sent)
+
+    # a message in a new chat on a granted brain
+    ws.sent.clear()
+    await ws.inbox.put({"message": "chào Javis", "session_id": "lan-chat-1", "client_msg_id": "c1",
+                        "brain": str(work)})
+    await until(lambda: ws.of("turn_done", "lan-chat-1"))
+    run = RUNS[-1] if RUNS else {}
+    check("5. the turn ran for the account, not the owner", run.get("user") == "lan" and not run.get("owner"), run)
+    check("5. on the granted brain", run.get("brain") == str(work), run)
+    check("5. the prompt opens with the confined-lane block", run.get("messages", [{}])[0].get("content", "").startswith(
+        "# === SIGNED-IN USER"), run.get("messages", [{}])[0].get("content", "")[:80])
+    check("5. no terminal in its tools", not (run.get("tools") or set()) & {"javis_terminal", "javis_run_command"})
+    check("5. an API engine gets no turn key in a config", run.get("turn_key") is None)
+    check("5. acked, streamed, answered, done",
+          ws.of("chat_ack", "lan-chat-1") and ws.of("stream", "lan-chat-1") and ws.of("response", "lan-chat-1")
+          and ws.of("response", "lan-chat-1")[0]["content"] == "Xin chào", ws.sent)
+    check("5. the chat belongs to the account", store.session_user("lan-chat-1") == "lan")
+    msgs = [(m["role"], m["content"]) for m in store.get_messages("lan-chat-1")]
+    check("5. both messages are stored", msgs == [("user", "chào Javis"), ("assistant", "Xin chào")], msgs)
+
+    # the same message sent again (a dropped socket): acked as a duplicate, not run twice
+    n = len(RUNS)
+    ws.sent.clear()
+    await ws.inbox.put({"message": "chào Javis", "session_id": "lan-chat-1", "client_msg_id": "c1"})
+    await until(lambda: ws.of("chat_ack"))
+    check("5. a resend is a duplicate", ws.of("chat_ack") and ws.of("chat_ack")[0].get("dup") and len(RUNS) == n)
+
+    # the second turn carries the history
+    await ws.inbox.put({"message": "nữa", "session_id": "lan-chat-1", "client_msg_id": "c2"})
+    await until(lambda: len(ws.of("turn_done", "lan-chat-1")) >= 1 and len(RUNS) > n)
+    await until(lambda: len(store.get_messages("lan-chat-1")) == 4)
+    roles = [m["content"] for m in RUNS[-1]["messages"][1:]]
+    check("5. the next turn sends the chat's history", roles == ["chào Javis", "Xin chào", "nữa"], roles)
+
+    # the owner's chat, an unlisted brain, a brain not granted
+    for label, msg in (("the owner's chat", {"message": "đọc", "session_id": owner_sid, "client_msg_id": "c3"}),
+                       ("a brain outside the list", {"message": "đọc", "session_id": "lan-chat-2",
+                                                     "brain": str(_OUTSIDE)}),
+                       ("a brain not granted", {"message": "đọc", "session_id": "lan-chat-3",
+                                                "brain": str(_BRAINS / "Secret")}),
+                       ("a folder that is gone", {"message": "đọc", "session_id": "lan-chat-4",
+                                                  "brain": str(_TMP / "gone")}),
+                       ("the default brain, not granted", {"message": "đọc", "session_id": "lan-chat-5",
+                                                           "brain": "brain"})):
+        n = len(RUNS)
+        ws.sent.clear()
+        await ws.inbox.put(msg)
+        await until(lambda: ws.of("turn_done"))
+        check(f"5. {label} is refused and never runs", ws.of("error") and len(RUNS) == n, ws.sent)
+        if msg.get("client_msg_id"):
+            check(f"5. {label}: the message is acked as rejected, so the page stops resending it",
+                  ws.of("chat_ack") and ws.of("chat_ack")[0].get("rejected"), ws.sent)
+    check("5. a refused message makes no chat", store.get_session("lan-chat-2") is None
+          and store.get_session("lan-chat-3") is None)
+    check("5. the owner's chat is untouched", [m["content"] for m in store.get_messages(owner_sid)] == ["owner secret"])
+
+    # a refused engine
+    for prov in (("grok-cli", "cli", "", ""), ("antigravity-cli", "cli", "", ""), ("openai", "api", "", "gpt")):
+        ENGINE["prov"] = prov
+        n = len(RUNS)
+        ws.sent.clear()
+        await ws.inbox.put({"message": "hi", "session_id": f"lan-eng-{prov[0]}", "brain": str(work)})
+        await until(lambda: ws.of("turn_done"))
+        check(f"5. engine {prov[0]} (key {bool(prov[2])}) never starts", ws.of("error") and len(RUNS) == n, ws.sent)
+    ENGINE["prov"] = ("anthropic-cli", "cli", "", "")
+    await ws.inbox.put({"message": "hi", "session_id": "lan-cc", "brain": str(work)})
+    await until(lambda: ws.of("turn_done", "lan-cc"))
+    check("5. Claude Code's turn holds a turn key", RUNS[-1].get("turn_key"), RUNS[-1])
+    check("5. that key names the account while the turn runs", RUNS[-1].get("key_for") == "lan", RUNS[-1])
+    check("5. and dies with the turn", not turn_context.resolve_key(RUNS[-1].get("turn_key")))
+    ENGINE["prov"] = ("openrouter", "api", "key-123", "some/model")
+
+    # the engine's own error never reaches the page
+    ENGINE["events"] = [{"type": "error", "content": "HTTP 401 invalid key sk-owner-secret-123"}]
+    ws.sent.clear()
+    await ws.inbox.put({"message": "hi", "session_id": "lan-err", "brain": str(work)})
+    await until(lambda: ws.of("turn_done", "lan-err"))
+    check("5. a failed turn says so", ws.of("error", "lan-err"), ws.sent)
+    check("5. without the engine's own error", "sk-owner" not in json.dumps(ws.sent), ws.sent)
+    ENGINE["events"] = None
+
+    # stop: another account cannot stop it, the account can
+    ENGINE["hold"] = asyncio.Event()
+    ws.sent.clear()
+    await ws.inbox.put({"message": "dài", "session_id": "lan-long", "brain": str(work)})
+    await until(lambda: ws.of("stream", "lan-long"))
+    check("5. the running turn is listed for the account", "lan-long" in main._MEMBER_RUNNING)
+    ws2 = FakeWS()
+    t2 = asyncio.ensure_future(main._member_chat_socket(ws2, MINH))
+    await until(lambda: ws2.of("hello"))
+    check("5. another account's hello does not show it", ws2.of("hello")[0]["running"] == [], ws2.sent)
+    await ws2.inbox.put({"action": "stop", "session_id": "lan-long"})
+    await ws2.inbox.put({"message": "chen vào", "session_id": "lan-long", "client_msg_id": "m1"})
+    await until(lambda: ws2.of("turn_done"))
+    check("5. another account cannot stop it", "lan-long" in main._MEMBER_RUNNING)
+    check("5. nor write into it", ws2.of("error") and len(store.get_messages("lan-long")) == 1)
+    ws3 = FakeWS()
+    t3 = asyncio.ensure_future(main._member_chat_socket(ws3, LAN))
+    await until(lambda: ws3.of("hello"))
+    check("5. a second tab of the account sees the running turn",
+          [r["session_id"] for r in ws3.of("hello")[0]["running"]] == ["lan-long"], ws3.sent)
+    await ws.inbox.put({"action": "stop", "session_id": "lan-long"})
+    await until(lambda: ws.of("turn_done", "lan-long"))
+    check("5. the account stops its own turn", ws.of("turn_done", "lan-long") and "lan-long" not in main._MEMBER_RUNNING)
+    check("5. the other tab is told too", ws3.of("turn_done", "lan-long"))
+    ENGINE["hold"] = None
+
+    # locked
+    accounts.set_status("lan", accounts.LOCKED)
+    n = len(RUNS)
+    ws.sent.clear()
+    await ws.inbox.put({"message": "hi", "session_id": "lan-chat-1", "client_msg_id": "c9"})
+    await until(lambda: ws.of("turn_done"))
+    check("5. a locked account is refused at its next message", ws.of("error") and len(RUNS) == n, ws.sent)
+    accounts.set_status("lan", accounts.ACTIVE)
+    GRANT["socket"] = False
+    ws.sent.clear()
+    await ws.inbox.put({"message": "hi", "session_id": "lan-chat-1", "client_msg_id": "c10"})
+    await until(lambda: ws.of("turn_done"))
+    check("5. a socket grant taken back holds at the next message", ws.of("error") and len(RUNS) == n, ws.sent)
+    GRANT["socket"] = True
+
+    for w in (ws, ws2, ws3):
+        await w.inbox.put(None)
+    await asyncio.gather(task, t2, t3, return_exceptions=True)
+    check("5. closed sockets are forgotten", "lan" not in main._MEMBER_SOCKETS and "minh" not in main._MEMBER_SOCKETS,
+          main._MEMBER_SOCKETS)
+
+GRANT["brains"] = {"Work"}
+asyncio.run(socket_scenarios())
+main._CHAT_RUNTIME.add_client = _real_add
+
+# ---- 6. route class and prompt ----
+check("6. the chat socket is a member route", access.route_class(access.SOCKET, "/ws") == access.MEMBER)
+import memory_control  # noqa: E402
+_real_profile = memory_control.profile_block
+memory_control.profile_block = lambda: "\nOWNER-PROFILE-MARKER\n"
+try:
+    check("6. the owner's prompt has the owner's profile", "OWNER-PROFILE-MARKER" in main.build_system_prompt(str(work)))
+    check("6. personal=False leaves it out",
+          "OWNER-PROFILE-MARKER" not in main.build_system_prompt(str(work), personal=False))
+finally:
+    memory_control.profile_block = _real_profile
+
+print()
+if _fails:
+    print(f"{len(_fails)} FAILED")
+    raise SystemExit(1)
+print("ALL OK")
