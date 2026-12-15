@@ -91,7 +91,7 @@
   <!-- Biến --ic-* cho icon dùng trong content: của CSS. Phải đứng TRƯỚC style.css
        vì style.css tham chiếu các biến này. -->
   <link rel="stylesheet" href="/static/vendor/lucide-icons.css?v=1">
-  <link rel="stylesheet" href="/static/style.css?v=188">
+  <link rel="stylesheet" href="/static/style.css?v=189">
   <link rel="stylesheet" href="/static/pin-bar.css?v=1">
   <link rel="stylesheet" href="/static/console.css?v=151">
   <!-- Áp tông đã lưu TRƯỚC khi vẽ để không nháy tối rồi mới đổi sang sáng.
@@ -1156,6 +1156,9 @@
  "theviec": [
   "/static/mine-cards.js?v=1"
  ],
+ "checkcard": [
+  "/static/chat-check-card.js?v=1"
+ ],
  "editor": [
   "/static/editor-bar.js?v=2",
   "/static/file-editor.js?v=19"
@@ -1232,7 +1235,7 @@
   "/static/tasks.css?v=10",
   "/static/date-range.js?v=1",
   "/static/tasks-stats.js?v=1",
-  "/static/tasks.js?v=12"
+  "/static/tasks.js?v=13"
  ],
  "logins": [
   "/static/login-vault.js?v=3"
@@ -1347,7 +1350,7 @@
   <!-- Khối tiến trình từng bước trong khung chat: phải đứng TRƯỚC app.js vì app.js gọi
        window.JavisSteps ngay khi khung tool_call đầu tiên về. -->
   <script src="/static/chat-steps.js?v=4"></script>
-  <script src="/static/chat-viec.js?v=7"></script>
+  <script src="/static/chat-viec.js?v=8"></script>
   <script src="/static/chat-nho.js?v=1"></script>
   <script src="/static/chat-doi.js?v=1"></script>
   <script src="/static/chat-card.js?v=2"></script>
@@ -1363,7 +1366,7 @@
   <script src="/static/screen-awake.js?v=1"></script>
   <script src="/static/incoming-call.js?v=1"></script>
   <script src="/static/call-bar.js?v=1"></script>
-  <script src="/static/app.js?v=167"></script>
+  <script src="/static/app.js?v=168"></script>
   <!-- Pinned answers bar above the main chat, Partners and Chat (chat-pins.js, 2026-11-24). After app.js: it reads
        window.JavisChatPinHost. -->
   <script src="/static/chat-pins.js?v=1"></script>

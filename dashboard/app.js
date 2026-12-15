@@ -1419,6 +1419,8 @@ function handleMessage(data) {
         else turn.defer(_doc);
       }
       try { if (el) el.scrollIntoView({ block: "nearest" }); } catch (e) {}
+    } else {
+      try { nudgeCheck(data.session_id, data.content || ""); } catch (e) {}
     }
     // Đang xem phiên KHÁC thì tin vẫn nằm trong kho phiên (server ghi trước khi bắn), chỉ là
     // không hiện ở khung đang mở. Làm tươi Lịch sử để phiên đó nổi lên - không thì kết quả
@@ -2828,6 +2830,28 @@ async function openStoredSession(id, stillCurrent, opts) {
 //   "slow"   nothing drawn yet for the chat just picked, the server is taking long;
 //   "stale"  a copy kept in this browser is on screen, the newest messages are not loaded;
 //   "failed" the chat could not be loaded at all.
+// 2026-12-15: a failed-check card landed in ANOTHER chat: one unstored line here with a button to it.
+function nudgeCheck(sid, content) {
+  const v = window.JavisViec ? window.JavisViec.tach(content).viec : null;
+  if (!sid || !v || v.status !== "kiem" || !v.id) return;
+  document.querySelectorAll(".msg-kiem-nudge").forEach((x) => { if (x.dataset.id === v.id) x.remove(); });
+  const el = document.createElement("div");
+  el.className = "msg msg-ghichu msg-kiem-nudge";
+  el.dataset.id = v.id;
+  el.setAttribute("role", "status");
+  const text = document.createElement("span");
+  text.textContent = window.t("viec.kiem_nudge", { title: v.title || "" });
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "older-btn";
+  btn.textContent = window.t("viec.kiem_nudge_open");
+  btn.onclick = () => { el.remove(); openStoredSession(sid); };
+  el.appendChild(text);
+  el.appendChild(btn);
+  chatAppend(el);
+  scrollBottom();
+}
+
 function _hideOpenNotice() {
   if (_openNoticeEl && _openNoticeEl.parentNode) _openNoticeEl.parentNode.removeChild(_openNoticeEl);
   _openNoticeEl = null;

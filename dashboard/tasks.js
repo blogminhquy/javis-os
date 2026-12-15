@@ -640,6 +640,10 @@
     }, 6000);
     toast(msg, function () { if (done) return; clearTimeout(timer); delete st.hidden[id]; if (S === st) load().then(function () { if (S === st) render(); }); });
   }
+  function jobsChanged(r) {
+    try { window.dispatchEvent(new CustomEvent("javis:agent-jobs-changed")); } catch (e) { /* node */ }
+    return r;
+  }
   async function act(promise, okMsg, undo) {
     // "Nhịp hôm nay": what the day looked like before, so the change can be celebrated (clean day, overdue cleared, milestone).
     var b0 = S.me && S.ai ? pulse() : null, t0 = Number((S.my && S.my.done_total) || 0);
@@ -1894,8 +1898,9 @@
         if (!window.confirm(tw("kanban.confirm_grant"))) return;
         return act(postForm("/kanban/task/grant", { brain: b, id: it.ref }), tw("nv.ok.granted"));
       case "approve": return act(postForm("/kanban/task/move", { brain: b, id: it.ref, status: "done" }), tw("nv.ok.approved"));
-      case "accfix": return act(postForm("/kanban/task/acceptance", { brain: b, id: it.ref, decision: "fix" }), tw("nv.ok.accfix"));
-      case "accok": return act(postForm("/kanban/task/acceptance", { brain: b, id: it.ref, decision: "accept" }), tw("nv.ok.accok"));
+      // jobsChanged: the chat's failed-check card reads its job again.
+      case "accfix": return act(postForm("/kanban/task/acceptance", { brain: b, id: it.ref, decision: "fix" }), tw("nv.ok.accfix")).then(jobsChanged);
+      case "accok": return act(postForm("/kanban/task/acceptance", { brain: b, id: it.ref, decision: "accept" }), tw("nv.ok.accok")).then(jobsChanged);
       case "resolve": return act(postJSON("/incidents/resolve", { id: id }), tw("nv.ok.resolved"));
       case "here": return act(postForm("/schedules/this-machine", { runs: el.dataset.v }), el.dataset.v === "1" ? tw("nv.here.start_ok") : tw("nv.here.stop_ok"));
       case "gochan": if (window.JavisNav && window.JavisNav.go) window.JavisNav.go("channels"); return;

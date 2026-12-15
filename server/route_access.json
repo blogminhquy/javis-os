@@ -172,6 +172,7 @@
 "GET /javis/index": "owner",
 "GET /kanban": "owner",
 "GET /kanban/health": "owner",
+"GET /kanban/task/acceptance": "owner",
 "GET /kanban/task/show": "owner",
 "GET /lark/status": "owner",
 "GET /learn/config": "owner",
