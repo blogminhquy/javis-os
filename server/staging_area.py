@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -105,3 +106,33 @@ def size_refusal(content_length, used_bytes: int = 0) -> str:
     if used_bytes + size > ACCOUNT_TOTAL_MAX:
         return "quota_full"
     return ""
+
+
+# Uploads of an account still in flight: their declared size counts against its total until the response is sent,
+# so many uploads sent at once cannot each see the same free room (round 2 of the A2 review).
+_reserved: dict = {}
+_reserved_lock = threading.Lock()
+
+
+def reserved(who: str) -> int:
+    with _reserved_lock:
+        return _reserved.get(str(who or ""), 0)
+
+
+def try_reserve(who: str, size: int, used_bytes: int) -> str:
+    """Check `size` against what `who` has on disk plus what is in flight, and hold it when it fits. "" when held
+    (call `release` with the same size once the upload is over), else the refusal (`size_refusal`)."""
+    with _reserved_lock:
+        why = size_refusal(size, used_bytes + _reserved.get(who, 0))
+        if not why:
+            _reserved[who] = _reserved.get(who, 0) + int(size)
+        return why
+
+
+def release(who: str, size: int) -> None:
+    with _reserved_lock:
+        left = _reserved.get(who, 0) - int(size)
+        if left > 0:
+            _reserved[who] = left
+        else:
+            _reserved.pop(who, None)

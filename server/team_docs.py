@@ -117,7 +117,7 @@ def save(attachments: Iterable[dict], *, staging: Path, brain_root: Path, dest_d
             continue
         # Only the owner's own uploads count as staged: an account's part of the upload area (staging_area.py) is not
         # the owner's to pull into a team.
-        staged = _inside(src, staging) and not _inside(src, staging / staging_area.ACCOUNTS)
+        staged = staging_area.holds(staging, "", src)
         in_brain = _inside(src, brain_root)
         if not (staged or in_brain):
             continue                       # never pull a file from elsewhere on the machine into a team

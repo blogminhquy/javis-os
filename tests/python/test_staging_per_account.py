@@ -149,10 +149,34 @@ check("2. size_refusal: a small file goes", sa.size_refusal(10, 0) == "")
 _file_max, _total_max = sa.ACCOUNT_FILE_MAX, sa.ACCOUNT_TOTAL_MAX
 sa.ACCOUNT_FILE_MAX = 4000
 before = set((STAGE / "accounts" / "lan").iterdir())
+_real_save, _saves = main._save_upload_stream, []
+
+
+async def _counting_save(*a, **kw):
+    _saves.append(a)
+    return await _real_save(*a, **kw)
+
+
+main._save_upload_stream = _counting_save
 r = lan_cl.post("/upload", files={"file": ("big.bin", b"x" * 8000)})
-check("2. an account's file over the cap is refused before it is written",
-      r.status_code == 413 and r.json().get("blocked") == "file_too_large"
-      and set((STAGE / "accounts" / "lan").iterdir()) == before, r.text[:200])
+check("2. an account's file over the cap is refused before its body is read",
+      r.status_code == 413 and r.json().get("blocked") == "file_too_large" and not _saves
+      and set((STAGE / "accounts" / "lan").iterdir()) == before, (r.text[:200], len(_saves)))
+
+
+def _chunks():
+    yield b"--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"c.txt\"\r\n\r\n"
+    yield b"y" * 100
+    yield b"\r\n--x--\r\n"
+
+
+r = lan_cl.post("/upload", content=_chunks(), headers={"content-type": "multipart/form-data; boundary=x"})
+check("2. an account's upload with no Content-Length (chunked) is refused",
+      r.status_code == 411 and r.json().get("blocked") == "length_required" and not _saves, (r.status_code, r.text[:200]))
+r = lan_cl.post("/upload", content=b"--x--\r\n", headers={"content-type": "multipart/form-data; boundary=x",
+                                                          "transfer-encoding": "chunked"})
+check("2. ... and so is one that names a Transfer-Encoding", r.status_code == 411, (r.status_code, r.text[:200]))
+main._save_upload_stream = _real_save
 r = owner_cl.post("/upload", files={"file": ("big.bin", b"x" * 8000)})
 check("2. the owner's upload has no cap, as before", r.status_code == 200 and r.json().get("ok"), r.text[:200])
 sa.ACCOUNT_FILE_MAX = _file_max
@@ -162,6 +186,26 @@ check("2. an account past its total is refused", r.status_code == 413 and r.json
       r.text[:200])
 r = minh_cl.post("/upload", files={"file": ("minh2.txt", b"z" * 5)})
 check("2. ... while another account still uploads", r.status_code == 200 and r.json().get("ok"), r.text[:200])
+sa.ACCOUNT_TOTAL_MAX = _total_max
+
+# Many uploads sent at once: each is held against the account's total while in flight.
+import httpx  # noqa: E402
+
+
+async def _parallel(n, size):
+    jar = {"javis_session": c.new_session("", "", user="minh")}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="http://localhost",
+                                 cookies=jar, headers=_LOCAL) as ac:
+        return await asyncio.gather(*(ac.post("/upload", files={"file": (f"p{i}.bin", b"p" * size)})
+                                      for i in range(n)))
+
+
+sa.ACCOUNT_TOTAL_MAX = sa.used(STAGE, "minh") + 6000
+rs = asyncio.run(_parallel(20, 2000))
+codes = sorted(r.status_code for r in rs)
+check("2. uploads sent at once cannot each use the same free room",
+      codes.count(200) <= 2 and sa.used(STAGE, "minh") <= sa.ACCOUNT_TOTAL_MAX, codes)
+check("2. nothing stays held once they are over", sa.reserved("minh") == 0, sa.reserved("minh"))
 sa.ACCOUNT_TOTAL_MAX = _total_max
 
 

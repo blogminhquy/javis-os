@@ -485,6 +485,7 @@ async def _auth_guard(request: Request, call_next):
     Khi chạy public (0.0.0.0) lần đầu chưa có mật khẩu → vẫn chặn để ÉP tạo tài khoản trước
     (setup_required), tránh hở dashboard điều khiển Claude full quyền ra Internet."""
     renewed = ""
+    _upload_hold = None      # (account, bytes) held for an account's upload in flight, released below
     # Who is asking, for every route (identity.of(request)). Nobody until this guard has recognised a session, a token
     # or a local caller of an install with no sign-in; a route must never read "no principal" as the owner.
     identity.put(request, identity.NOBODY)
@@ -523,10 +524,20 @@ async def _auth_guard(request: Request, call_next):
                 return JSONResponse({"error": "forbidden", "blocked": "access", "need": _need}, status_code=403)
             # A2 (2026-12-15): an account's upload is capped BEFORE its body is read (the multipart parser spools it
             # to disk first): one file and the account's whole part of the upload area (staging_area.py).
+            # Uploads in flight are held against the total until the response is sent (staging_area.try_reserve), so
+            # many sent at once cannot each see the same free room. A Transfer-Encoding header is refused: some
+            # parsers frame the body by it and ignore Content-Length, so the declared size would not bind.
             if path == "/upload" and request.method.upper() == "POST":
-                _why = staging_area.size_refusal(
-                    request.headers.get("content-length"),
-                    await asyncio.to_thread(staging_area.used, STAGING, _who.user_id))
+                if request.headers.get("transfer-encoding"):
+                    _why = "length_required"
+                else:
+                    _used = await asyncio.to_thread(staging_area.used, STAGING, _who.user_id)
+                    _why = staging_area.size_refusal(request.headers.get("content-length"), _used)
+                    if not _why:
+                        _size = int(request.headers.get("content-length"))
+                        _why = staging_area.try_reserve(_who.user_id, _size, _used)
+                        if not _why:
+                            _upload_hold = (_who.user_id, _size)
                 if _why:
                     return JSONResponse({"ok": False, "error": _upload_cap_text(_why), "blocked": _why},
                                         status_code=411 if _why == "length_required" else 413)
@@ -546,6 +557,8 @@ async def _auth_guard(request: Request, call_next):
         resp = await call_next(request)
     finally:
         identity.reset_connection(_who_token)
+        if _upload_hold:
+            staging_area.release(*_upload_hold)
     # Re-issue the 30-day cookie for a renewed session. Checked after call_next: this request may be /auth/logout,
     # which ends the session, and the cookie must not come back then.
     if renewed and cfgmod.valid_session(renewed):

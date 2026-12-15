@@ -386,7 +386,9 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
 - File gửi vào khung chat tách theo người (A2, 2026-12-15, `staging_area.py`). Chủ giữ nguyên thư mục
   `.staging`; tài khoản khác tải vào `.staging/accounts/<mã>/`. `/upload` và `/upload/raw` là route member, chỉ
   tìm tên trong ngăn của người gọi. File của tài khoản có trần (`staging_area.ACCOUNT_FILE_MAX`, `ACCOUNT_TOTAL_MAX`),
-  chặn ở `_auth_guard` theo Content-Length trước khi đọc thân, và chặn lần nữa lúc ghi. File của chủ không có trần.
+  chặn ở `_auth_guard` theo Content-Length trước khi đọc thân (có Transfer-Encoding là từ chối), giữ chỗ cho file
+  đang tải dở (`staging_area.try_reserve`) để gửi song song không vượt trần, và chặn lần nữa lúc ghi. File của chủ
+  không có trần.
   Tool file của hub (`mcp_hub._own_upload`) cho lượt của tài khoản đọc ngăn của nó, lượt của chủ đọc `.staging` trừ
   `accounts/`. Đó chỉ là ranh giới của hub: engine của chủ có shell (Claude Code, Codex, Grok, javis_terminal) vẫn
   mở được, vì chủ quản cả máy. Xoá chat, tài liệu nhóm và file dự án cũng chỉ lấy ngăn của chủ cuộc đó.
