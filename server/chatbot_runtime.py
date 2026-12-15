@@ -3563,6 +3563,14 @@ def manual_meta(conv: dict, last: dict) -> dict:
         # Threads (0.448.0) has only public replies: the model must know its answer is public and short.
         import threads_bot
         meta["ghi_chu_dau"] = threads_bot.comment_note()
+    elif conversations.is_comment_chat(conv):
+        # A Store pack channel's comment thread (2026-12-15, Pancake): the pack words the note, the same one its live
+        # bot gives, and the reply goes under the newest comment.
+        note = channels.comment_note(str(conv.get("channel") or ""), meta["chat_id"])
+        if note:
+            meta["ghi_chu_dau"] = note
+        meta["comment"] = True
+        meta["comment_id"] = meta["message_id"]
     if last.get("message_type") == "image":
         meta["co_anh"] = True
         meta["image_url"] = str((last.get("metadata") or {}).get("image_url") or "")
@@ -3706,7 +3714,8 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
         recent = [str(m.get("text") or "").strip() for m in (msgs or [])[-4:]
                   if m.get("sender_type") in ("customer", "human", "ai")]
         chu_khach = ""
-    if private and meta.get("ghi_chu_dau") and meta["chat_id"].startswith(("cmt:", "igc:")):
+    if (private and meta.get("ghi_chu_dau") and meta.get("platform") == "messenger"
+            and meta["chat_id"].startswith(("cmt:", "igc:"))):
         import messenger_bot
         meta["ghi_chu_dau"] = messenger_bot.private_reply_note(meta.get("user_name"), meta["chat_id"].startswith("igc:"))
     # Per-chat exception (0.172.0, review of #653): the owner's "Reply for me" / "Suggest a reply" runs this chat at the
