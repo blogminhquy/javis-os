@@ -249,6 +249,37 @@ def brain_allowed(user_id, brain, /, **about) -> bool:
         return False
 
 
+def brain_writable(user_id, brain, /, **about) -> bool:
+    """May an account WRITE into this brain from its chat (2026-12-15, D11). Opening a brain (`brain_allowed`) gives
+    reading only: writing is a question of its own, so a provider that only knows which brains a person may open never
+    lets them write by accident.
+
+    The owner: always. Another account: only an open account the provider says yes to, asked
+    {"need": "member", "kind": "brain_write", "brain": <the brain's name in the list>}. A provider gives it to whoever
+    may write there (an admin of a shared brain, a person in their own Sub Brain). No provider, an account that is not
+    open, a provider that raises: no. Never raises."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return True
+        brain = str(brain or "")
+        if not principal.known or not brain:
+            return False
+        ask = _current_provider()
+        if ask is None:
+            return False
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return False
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "brain_write", "brain": brain}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a brain may be written, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
+
+
 # ---- which route a path belongs to ----
 # The auth guard runs before the router has picked a route, so for an account that is not the owner the template is
 # found here, the way the router finds it: in registration order, first match wins. Built once per route list.

@@ -98,13 +98,15 @@ check("1. history stays under HISTORY_CHARS and skips tool and empty messages",
 
 # ---- 2. brain grants ----
 ASKED = []
-GRANT = {"brains": {"Work"}, "socket": True}
+GRANT = {"brains": {"Work"}, "socket": True, "write": {"Work"}}
 
 
 def provider(q):
     ASKED.append(q)
     if q.get("kind") == "brain":
         return q.get("user_id") == "lan" and q.get("brain") in GRANT["brains"]
+    if q.get("kind") == "brain_write":
+        return q.get("user_id") == "lan" and q.get("brain") in GRANT["write"]
     if q.get("kind") == "socket":
         return GRANT["socket"]
     if q.get("kind") == "connection":
@@ -189,8 +191,10 @@ if LINKS:
 
 
 # ---- 3. the hub's list for such a turn ----
-def as_turn(principal, fn, *a, **kw):
+def as_turn(principal, fn, *a, brain_name="Work", **kw):
     turn = identity.stamp_turn(turn_context.make("dashboard", session_id="s-m", chat_id="s-m"), principal)
+    if brain_name is not None:
+        turn["brain_name"] = brain_name
     tok = turn_context.bind(turn)
     try:
         return fn(*a, **kw)
@@ -254,6 +258,55 @@ r = as_turn(identity.owner("session"), lambda: asyncio.run(
 check("3. the owner still writes a skill", not str(r).startswith("ERROR") and (work / "skills/mine/SKILL.md").is_file(), r)
 r = write("notes/lan.md")
 check("3. the account still writes an ordinary note", not str(r).startswith("ERROR") and (work / "notes/lan.md").is_file(), r)
+
+# ---- 3b. D11: opening a brain gives reading only; writing is a grant of its own ----
+ASKED.clear()
+check("3b. the owner may write any brain", access.brain_writable(identity.OWNER_ID, "Secret"))
+check("3b. the account may write where it was given writing", access.brain_writable("lan", "Work"))
+q = next((x for x in ASKED if x.get("kind") == "brain_write"), {})
+check("3b. the question is its own kind, never the opening question", q.get("need") == "member"
+      and q.get("brain") == "Work" and q.get("user_id") == "lan", q)
+check("3b. opened but not given writing: no", not access.brain_writable("lan", "Secret"))
+access.clear_provider()
+check("3b. no provider: no writing", not access.brain_writable("lan", "Work"))
+access.set_provider(lambda q: True if q.get("kind") == "brain" else (_ for _ in ()).throw(RuntimeError("x")), "boom")
+check("3b. a provider that raises: no writing", not access.brain_writable("lan", "Work"))
+access.clear_provider()
+access.set_provider(lambda q: "yes", "loose")
+check("3b. only True counts", not access.brain_writable("lan", "Work"))
+access.clear_provider()
+access.set_provider(lambda q: q.get("kind") == "brain", "opening-only")
+check("3b. a provider that only answers the opening question never gives writing",
+      access.brain_allowed("lan", "Work") and not access.brain_writable("lan", "Work"))
+access.clear_provider()
+access.set_provider(provider, "test-member-chat")
+
+GRANT["write"] = set()
+r = write("notes/read-only.md")
+check("3b. a brain the account may only read: an ordinary note is refused", str(r).startswith("ERROR")
+      and "read-only" in str(r) and not (work / "notes/read-only.md").exists(), r)
+(work / "notes" / "owner.md").write_text("owner text\n", encoding="utf-8")
+r = as_turn(LAN, lambda: asyncio.run(lan_route["javis_edit_file"]["call"](
+    {"path": "notes/owner.md", "old_string": "owner text", "new_string": "changed"})))
+check("3b. ... and so is an edit", str(r).startswith("ERROR")
+      and (work / "notes" / "owner.md").read_text(encoding="utf-8") == "owner text\n", r)
+r = as_turn(LAN, lambda: asyncio.run(lan_route["javis_read_file"]["call"]({"path": "notes/owner.md"})))
+check("3b. ... while reading still works", "owner text" in str(r), r)
+GRANT["write"] = {"Work"}
+r = as_turn(LAN, lambda: asyncio.run(lan_route["javis_write_file"]["call"]({"path": "notes/nameless.md",
+                                                                            "content": "x\n"})), brain_name=None)
+check("3b. a turn that names no brain writes nothing", str(r).startswith("ERROR")
+      and not (work / "notes/nameless.md").exists(), r)
+r = as_turn(LAN, lambda: asyncio.run(lan_route["javis_write_file"]["call"]({"path": "notes/other.md",
+                                                                            "content": "x\n"})), brain_name="Secret")
+check("3b. writing is asked by the turn's brain, not any brain the account may write", str(r).startswith("ERROR")
+      and not (work / "notes/other.md").exists(), r)
+r = as_turn(identity.owner("session"), lambda: asyncio.run(
+    hub_list(identity.owner("session"))[1]["javis_write_file"]["call"]({"path": "notes/owner2.md", "content": "x\n"})),
+    brain_name=None)
+check("3b. the owner writes as before", not str(r).startswith("ERROR") and (work / "notes/owner2.md").is_file(), r)
+check("3b. the prompt says the brain is read-only when it is", "READ-ONLY" in mc.write_note(False)
+      and mc.write_note(True) == "")
 
 # ---- 4. Claude Code's config for such a turn ----
 p1 = mcp_hub.claude_config_path("full", vault_root=str(work), bot=True, bearer="turn-key-one")
@@ -432,6 +485,7 @@ def recorder(path):
         RUNS.append({"path": path, "prov": prov, "user": identity.turn_user(turn), "owner": turn.get("la_chu"),
                      "brain": kw.get("brain"), "messages": a[3] if path == "bot" else a[1],
                      "tools": {t.get("fn") for t in tools}, "turn_key": turn_key, "kw": kw,
+                     "brain_name": turn.get("brain_name"),
                      "key_for": identity.turn_account(turn_context.resolve_key(turn_key)) if turn_key else None})
         return fake_events()
     return fake
@@ -520,6 +574,18 @@ async def socket_scenarios():
     await until(lambda: len(store.get_messages("lan-chat-1")) == 4)
     roles = [m["content"] for m in RUNS[-1]["messages"][1:]]
     check("5. the next turn sends the chat's history", roles == ["chào Javis", "Xin chào", "nữa"], roles)
+    check("5. D11: the turn carries the brain's name the hub asks writing by", RUNS[-1].get("brain_name") == "Work",
+          RUNS[-1].get("brain_name"))
+    check("5. D11: a brain the account may write gets no read-only note",
+          "READ-ONLY" not in RUNS[-1]["messages"][0]["content"])
+    GRANT["write"] = set()
+    n = len(RUNS)
+    await ws.inbox.put({"message": "ghi giúp", "session_id": "lan-chat-1", "client_msg_id": "c2w"})
+    await until(lambda: len(RUNS) > n)
+    await until(lambda: len(store.get_messages("lan-chat-1")) == 6)
+    check("5. D11: a brain the account may only read says so in the prompt",
+          "THIS BRAIN IS READ-ONLY" in RUNS[-1]["messages"][0]["content"])
+    GRANT["write"] = {"Work"}
 
     # the owner's chat, an unlisted brain, a brain not granted
     for label, msg in (("the owner's chat", {"message": "đọc", "session_id": owner_sid, "client_msg_id": "c3"}),

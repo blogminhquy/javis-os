@@ -24012,6 +24012,20 @@ def _member_brain(user_id, brain) -> tuple:
     return ("", why) if why else (root, "")
 
 
+def _member_brain_name(root) -> str:
+    """The name the provider is asked about for the brain of an account's turn (member_chat.brain_name), the same
+    name its opening was granted under. "" when it has none: then nothing is written there."""
+    default_dir = str(_default_brain_dir())
+    try:
+        is_default = kept.resolved(str(root)) == kept.resolved(default_dir)
+    except OSError:
+        is_default = False
+    try:
+        return member_chat.brain_name(root, BRAINS_DIR, default=is_default)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, root, tag):
     """The engine stream of one turn of an account that is not the owner, each engine held to the hub's tools:
     - the API engines and ChatGPT (Responses API): the customer bot's tool loop (`_bot_stream_co_tool`), hub tools
@@ -24043,12 +24057,15 @@ async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api
     turn = turn_context.make("dashboard", chat_id=conv_sid, la_chu=False, session_id=conv_sid, message_id=user_mid,
                              provider=prov)
     identity.stamp_turn(turn, principal, root)
+    # D11: the hub asks the provider whether the account may write here by this name, at every write.
+    turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
     token = turn_context.bind(turn)
     answer, shown, errors, actual_model, stream = "", "", [], "", None
     try:
         lc = cfgmod.read_settings().get("locale") or {}
         lang = lang_mod.resolve(turn_text=_lang_turn_text(text), ui_lang=lc.get("ui_lang") or "")
-        sysprompt = member_chat.HEAD + await asyncio.to_thread(
+        writable = bool(turn["brain_name"]) and await asyncio.to_thread(access.brain_writable, uid, turn["brain_name"])
+        sysprompt = member_chat.HEAD + member_chat.write_note(writable) + await asyncio.to_thread(
             build_system_prompt, root, lang=lang, session_id=conv_sid, personal=False)
         msgs = await asyncio.to_thread(store.get_messages, conv_sid)
         if msgs and msgs[-1].get("id") == user_mid:

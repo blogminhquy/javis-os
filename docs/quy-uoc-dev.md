@@ -374,6 +374,13 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   Brain mặc định nằm ngoài danh sách được hỏi bằng tên thư mục của nó, trừ khi trong danh sách có brain cùng tên
   (khi đó bị từ chối, để quyền của brain kia không mở luôn thư mục ngoài).
   Bị từ chối thì lượt không chạy, không lùi về brain khác.
+- Mở brain chỉ là được ĐỌC (D11, 2026-12-15). Ghi là câu hỏi riêng (`access.brain_writable`, câu hỏi
+  `{"need": "member", "kind": "brain_write", "brain": <tên mục>}`), hỏi ở mỗi lần ghi trong
+  `mcp_hub._account_write_refusal` theo tên brain mà lượt mang (`turn["brain_name"]`, `main._member_brain_name`).
+  Lượt không mang tên thì không ghi gì. Nhà cấp quyền trả lời có cho người được ghi (Admin của brain chung, người
+  trong Sub Brain riêng của họ khi có F1). Brain chỉ đọc thì prompt có khối `member_chat.READ_ONLY_NOTE`. Dù được
+  ghi, tài khoản vẫn không ghi được các vùng ở mục trên (memory, skills, plugins, file chỉ dẫn...), nên Sub Brain
+  của người khác không bao giờ có plugin do họ đặt vào.
 - Cuộc trò chuyện tạo ra ghi người tạo là tài khoản đó; tài khoản chỉ ghi vào và dừng cuộc của mình. Mỗi tin hỏi lại
   `access.account_open` và lớp của `WS /ws`, nên khoá tài khoản có hiệu lực ngay ở tin kế.
 - Prompt: khối `member_chat.HEAD` rồi `build_system_prompt(personal=False)` (bỏ hồ sơ cá nhân và mức dùng của chủ).

@@ -74,6 +74,8 @@ def contract() -> dict:
             "connection_levels": list(access.LEVELS),
             # The question about one brain an account opens in its chat (access.brain_allowed).
             "brain_question_keys": ["brain", "kind"],
+            # The question whether an account may write into that brain (access.brain_writable, kind "brain_write").
+            "brain_write_question_keys": ["brain", "kind"],
         },
         "principal_fields": [f.name for f in dataclasses.fields(identity.Principal)],
         "accounts": {name: _parameters(getattr(accounts, name)) for name in ACCOUNT_FUNCTIONS},
@@ -114,6 +116,7 @@ def broken_promises(stored: dict, now: dict) -> list:
     gone("access connection question key", a.get("connection_question_keys"), b.get("connection_question_keys"))
     gone("access connection level", a.get("connection_levels"), b.get("connection_levels"))
     gone("access brain question key", a.get("brain_question_keys"), b.get("brain_question_keys"))
+    gone("access brain write question key", a.get("brain_write_question_keys"), b.get("brain_write_question_keys"))
     if a.get("question_version") != b.get("question_version"):
         out.append(f"the access question version changed from {a.get('question_version')} to {b.get('question_version')}")
     before, after = a.get("allowed") or [], b.get("allowed") or []
