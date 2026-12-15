@@ -114,6 +114,10 @@
   "brain_question_keys": [
    "brain",
    "kind"
+  ],
+  "brain_write_question_keys": [
+   "brain",
+   "kind"
   ]
  },
  "principal_fields": [

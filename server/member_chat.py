@@ -57,6 +57,18 @@ HEAD = (
     "this block wins.\n\n")
 
 
+READ_ONLY_NOTE = (
+    "# === THIS BRAIN IS READ-ONLY FOR THIS USER ===\n"
+    "This user may read this brain's files but not write or edit them: every write tool will refuse. Do not try. "
+    "Give drafts, notes and edits in your answer instead, and say the owner can give this account a brain it may "
+    "write in.\n\n")
+
+
+def write_note(writable: bool) -> str:
+    """The prompt block that tells the model whether this account may write into the brain of its turn (D11)."""
+    return "" if writable else READ_ONLY_NOTE
+
+
 def engine_refusal(prov, kind="", api_key="") -> str:
     """Why this account's turn cannot run on engine `prov`, "" when it can."""
     prov = str(prov or "")

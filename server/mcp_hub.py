@@ -1160,10 +1160,29 @@ _ACCOUNT_INSTRUCTION_FILES = frozenset({"claude.md", "claude.local.md", "agents.
 
 
 def _account_write_refusal(p, vault_root, workspace_root) -> str:
-    """Refusal text when the turn of an account that is not the owner writes where the owner's turns take instructions
-    from (`_ACCOUNT_READ_ONLY`, and every protected path), "" otherwise and for every other turn."""
-    if not _hub_account():
+    """Refusal text when the turn of an account that is not the owner writes into a brain it may only read, or where
+    the owner's turns take instructions from (`_ACCOUNT_READ_ONLY`, and every protected path), "" otherwise and for
+    every other turn."""
+    who = _hub_account()
+    if not who:
         return ""
+    # D11 (2026-12-15): opening a brain gives reading only. The account writes only where the provider says it may
+    # (access.brain_writable), asked by the brain's name the chat stamped on the turn (member_chat.brain_name), at
+    # every write so a grant taken back holds at once. A turn with no such name writes nothing.
+    brain = str((turn_context.current() or {}).get("brain_name") or "")
+    if not (brain and access.brain_writable(who, brain)):
+        return ("ERROR: this brain is read-only for this account: it may read the brain's files but not write them. "
+                "Put the content in your answer instead. The owner can give this account a brain it may write in.")
+    # The grant is asked by the turn's brain, so the write must land in that same brain: a hub call that names another
+    # vault (the X-Javis-Vault header) is refused rather than written under the turn's grant.
+    stamped = str((turn_context.current() or {}).get("brain") or "")
+    try:
+        same = bool(stamped) and Path(stamped).resolve() == Path(vault_root).resolve()
+    except Exception:  # noqa: BLE001
+        same = False
+    if not same:
+        return ("ERROR: this account may write only in the brain its chat is in. "
+                "Put the content in your answer instead.")
     rel = _rel_trong_goc(p, vault_root, workspace_root)
     parts = [x.rstrip(". ").casefold() for x in Path(str(rel)).parts if x not in ("", ".")] if rel is not None else []
     # A ':' in a name is refused too: on NTFS `CLAUDE.local.md::$DATA` writes CLAUDE.local.md itself.
