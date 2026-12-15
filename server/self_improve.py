@@ -971,7 +971,9 @@ class LoopFeature:
                     with job_scorecard.run(f"loop:{slug}@{brain}", "loop", str(loop.get("name") or slug)[:80]):
                         # A loop is background work, never the owner's chat, even when "Run now" starts it from the
                         # dashboard: owner-only tools such as the Mine tab read the turn (29/11/2026).
-                        tok = turn_context.bind(turn_context.make("loop"))
+                        _turn = turn_context.make("loop")
+                        _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the loop ran in
+                        tok = turn_context.bind(_turn)
                         try:
                             return await self._run_cycle_inner(brain, slug, loop, reason)
                         finally:

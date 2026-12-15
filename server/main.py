@@ -18927,7 +18927,9 @@ async def _webhook_run_workflow(brain, slug, prompt, level):
     if turn_context.current() is None:
         # A webhook runs as a background job, never as the owner's chat (owner-only tools such as the Mine tab read the
         # turn to tell them apart, 29/11/2026). Same as reminders._run_task for the webhook "task" action.
-        tok = turn_context.bind(turn_context.make("background"))
+        _turn = turn_context.make("background")
+        _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
+        tok = turn_context.bind(_turn)
         try:
             return await _webhook_run_workflow(brain, slug, prompt, level)
         finally:
@@ -24155,6 +24157,16 @@ def _member_brain_name(root) -> str:
         return ""
 
 
+def _usage_brain_label(raw) -> str:
+    """The name a usage line gives the brain of a turn (E4a): its entry in the brain list, the same name grants use,
+    else the folder's own name. `raw` is what the turn was stamped with: a path or the "brain" shorthand."""
+    root = _brain_root(str(raw or ""))
+    return _member_brain_name(root) or Path(str(root)).name
+
+
+usage_store.BRAIN_LABEL = _usage_brain_label
+
+
 def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, root, tag):
     """The engine stream of one turn of an account that is not the owner, each engine held to the hub's tools:
     - the API engines and ChatGPT (Responses API): the customer bot's tool loop (`_bot_stream_co_tool`), hub tools
@@ -25009,6 +25021,10 @@ async def _chat_socket(ws):
                             # Token VÀO của lượt là dấu hiệu DUY NHẤT để biết mạch đã phình tới
                             # đâu (CLI tự quản mạch, Javis không nhìn vào được).
                             await asyncio.to_thread(store.set_last_input_tokens, conv_sid, int(ev.get("input_tokens") or 0))
+                            # E4a (2026-12-15): this lane never wrote the usage ledger, so Grok chat turns were
+                            # missing from the usage page and from the per-person, per-brain record.
+                            usage_store.record("grok-cli", actual_model or "?", int(ev.get("input_tokens") or 0),
+                                               int(ev.get("output_tokens") or 0))
                         elif et == "error":
                             _k_loi = True
                             await ws.send_text(_limit_frame(
@@ -25156,6 +25172,9 @@ async def _chat_socket(ws):
                                 store.set_last_input_tokens, conv_sid,
                                 int(ev.get("context_tokens") or 0)
                                 or int(ev.get("input_tokens") or 0) + int(ev.get("cached") or 0))
+                            # E4a: Antigravity has no raw log Javis reads; this line is its only usage record.
+                            usage_store.record("antigravity-cli", actual_model or "?",
+                                               int(ev.get("input_tokens") or 0), int(ev.get("output_tokens") or 0))
                         elif et == "error":
                             await ws.send_text(_limit_frame(
                                 ev.get("content") or "", "antigravity-cli", actual_model or ""))
