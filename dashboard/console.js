@@ -2927,7 +2927,7 @@
   // One column, buttons last: a settings page must read on a phone.
   const ADMIN_CH = [
     { key: "telegram", set: "telegram", api: "/telegram", title: "Telegram",
-      fields: [["token", true, "123456:ABC..."]], allowKey: "chat_id", openAllow: true },
+      fields: [["token", true, "123456:ABC..."]], allowKey: "chat_id", queue: true },
     { key: "zalo", set: "zalo_bot", api: "/zalo-bot", title: "Zalo",
       fields: [["token", true, "123456789:abc-xyz"]], allowKey: "chat_id", queue: true },
     { key: "lark", set: "lark", api: "/lark", title: "Lark / Feishu", tab: "Lark", guide: "lark",
@@ -2978,8 +2978,8 @@
         : tr("cs.ch_st_boterr") + " " + esc(d.last_error || ""));
     } else if (st.state === "run") {
       const n = st.ids.length;
-      const who = n ? tr("cs.ch_n_ids", { count: n })
-        : (def.openAllow ? "<b>" + tr("cs.ch_st_everyone") + "</b>" : tr("cs.ch_zl_st_noallow"));
+      // An empty list admits nobody on every owner channel, Telegram too since 2026-12-15.
+      const who = n ? tr("cs.ch_n_ids", { count: n }) : tr("cs.ch_zl_st_noallow");
       line = ic("circle", { cls: "ic-fill ic-ok" }) + " " + tr("ach.st_run_line")
         + (d.bot_name ? " (" + esc(d.bot_name) + ")" : "") + " - " + who + ".";
     } else line = ic("circle", { cls: "ic-dim" }) + " " + tr("cs.ch_st_stopped");

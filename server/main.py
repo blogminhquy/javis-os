@@ -17780,7 +17780,7 @@ async def _tg_send_to(chat_id, text) -> tuple:
         return False, "Bot Telegram chưa bật"
     cid = str(chat_id or "").strip()
     # 0.186.0: only the named chat. An empty or unlisted one used to fan out to every allowed id.
-    targets = [cid] if (cid and (not ids or cid in ids)) else []
+    targets = [cid] if (cid and cid in ids) else []   # 2026-12-15: an empty list allows nobody here either
     if not targets:
         return False, "Chưa có chat_id đích" if not cid else "Chat này không nằm trong danh sách được phép"
     import httpx
@@ -17976,7 +17976,7 @@ async def _zalo_send_to(chat_id, text) -> tuple:
         return False, "Bot Zalo chưa bật"
     cid = str(chat_id or "").strip()
     # 0.186.0: only the named chat. An empty or unlisted one used to fan out to every allowed id.
-    targets = [cid] if (cid and (not ids or cid in ids)) else []
+    targets = [cid] if (cid and cid in ids) else []   # 2026-12-15: an empty list allows nobody here either
     if not targets:
         return False, "Chưa có chat_id đích" if not cid else "Chat này không nằm trong danh sách được phép"
     import httpx
@@ -33417,7 +33417,7 @@ def _tg_agent_mention(text, rows, bot_username=""):
 
 
 def _tg_owner_chat(chat) -> bool:
-    """A chat on the owner bot's whitelist. An empty whitelist answers anyone, so it allows no agent.
+    """A chat on the owner bot's whitelist. An empty whitelist allows nobody (the bot answers no one either).
 
     2026-11-08: the owner's Zalo bot too, by its prefixed key `zalo:<id>` (its empty list allows nobody)."""
     key = str(chat or "")
@@ -33493,6 +33493,56 @@ def _tg_agent_route(chat, text, bot_username="") -> dict:
     if row:
         out["agent"] = {"brain": root, **row}
     return out
+
+
+# The owner's Telegram bot admits only the chats on its list (2026-12-15). Before, an empty list admitted anyone, and
+# every message ran an OWNER turn (shell, files, MCP). A stranger, or the owner on a machine whose list was left empty,
+# now gets a pairing code and waits here for one click on the Channels page: the flow the Zalo bot already had.
+_TG_PAIRING = {}               # chat_id -> {chat_id, ten, ma, ts, nhac, lan}, same shape as _ZALO_CHO
+TG_LISTED_ONLY_NOTICE = "listed_only_notice"   # settings.telegram flag: the one-time notice about the change was posted
+
+
+def _tg_pairing_refusal(code: str) -> str:
+    return localefmt.chu(
+        "Bạn chưa được cấp quyền dùng Javis này.\n"
+        f"Mã ghép nối của bạn: {code}\n"
+        "Nếu bạn là chủ máy: mở Javis, trang Kênh, thẻ Telegram, bấm Cho phép ở dòng có mã này. "
+        "Nếu không, đưa mã cho chủ máy.",
+        "You are not allowed to use this Javis yet.\n"
+        f"Your pairing code: {code}\n"
+        "If this is your Javis: open it, Channels page, Telegram tab, and press Allow on the row with this code. "
+        "Otherwise give the code to its owner.")
+
+
+def _tg_pairing_notice(entry) -> None:
+    """Bell notice when a chat joins the Telegram queue: the owner would not otherwise know someone is waiting."""
+    who = entry.get("ten") or entry.get("chat_id")
+    inbox.add(localefmt.chu(
+        f"Có người nhắn bot Telegram mà chưa được phép: {who} (mã {entry['ma']}). Vào trang Kênh, thẻ Telegram, "
+        "bấm Cho phép nếu đúng người, hoặc Bỏ qua.",
+        f"Someone messaged the Telegram bot without being allowed: {who} (code {entry['ma']}). On the Channels page, "
+        "Telegram tab, press Allow if it is the right person, or Skip."),
+        kind="system", source="telegram", level="important", dedup=f"tg-pairing:{entry['chat_id']}:{entry['ma']}")
+
+
+def _tg_stranger(meta) -> str:
+    """`TelegramBot.stranger_fn` of the owner's bot: queue the chat, answer with its pairing code."""
+    return _pairing_add(_TG_PAIRING, meta, _tg_pairing_refusal, on_new=_tg_pairing_notice)
+
+
+def _tg_listed_only_notice(t: dict) -> None:
+    """Once per install: an owner bot that runs with an empty list now answers nobody until a chat is allowed.
+
+    Says what to do, so a machine that relied on the old open bot is moved over without guessing."""
+    if tg_parse_ids(t.get("chat_id")) or t.get(TG_LISTED_ONLY_NOTICE):
+        return
+    inbox.add(localefmt.chu(
+        "Bot Telegram giờ chỉ trả lời những chat được phép, và danh sách của bạn đang trống. Nhắn cho bot một câu, "
+        "bot sẽ đưa mã ghép nối; rồi vào trang Kênh, thẻ Telegram, bấm Cho phép ở dòng có mã đó.",
+        "The Telegram bot now answers only allowed chats, and your list is empty. Message the bot once to get a "
+        "pairing code, then on the Channels page, Telegram tab, press Allow on the row with that code."),
+        kind="system", source="telegram", level="important", dedup="tg-listed-only")
+    cfgmod.update_settings({"telegram": {TG_LISTED_ONLY_NOTICE: True}})
 
 
 def _tg_owner_precheck(text, meta):
@@ -33675,19 +33725,22 @@ _ZALO_CHO_NHAC = 10 * 60       # mỗi chat_id lạ chỉ nhận MỘT câu từ
 ZALO_CHAT_PREFIX = "zalo:"     # owner_chat của việc giao từ Zalo: "zalo:<chat_id>"
 
 
-def _zalo_don_cho():
-    het = [k for k, v in _ZALO_CHO.items() if time.time() - v.get("ts", 0) > _ZALO_CHO_TTL]
+def _pairing_prune(queue: dict) -> None:
+    """Drop waiting chats older than the TTL (shared by the owner's Zalo and Telegram bots)."""
+    het = [k for k, v in queue.items() if time.time() - v.get("ts", 0) > _ZALO_CHO_TTL]
     for k in het:
-        _ZALO_CHO.pop(k, None)
+        queue.pop(k, None)
 
 
-def _zalo_ghi_cho(meta) -> str:
-    """Đưa một chat lạ lên hàng chờ, trả câu bot nên đáp ("" = im, vừa đáp gần đây rồi)."""
-    _zalo_don_cho()
+def _pairing_add(queue: dict, meta, refusal, on_new=None) -> str:
+    """Put a stranger's chat on a pairing queue; return what the bot says ("" = stay quiet, it answered recently).
+
+    `refusal(code)` words the reply; `on_new(entry)` runs once when the chat joins the queue (the bell notice)."""
+    _pairing_prune(queue)
     cid = str((meta or {}).get("chat_id") or "").strip()
     if not cid:
         return ""
-    cu = _ZALO_CHO.get(cid)
+    cu = queue.get(cid)
     if cu:
         cu["lan"] = cu.get("lan", 0) + 1
         cu["ten"] = str((meta or {}).get("user_name") or cu.get("ten") or "")[:80]
@@ -33696,13 +33749,27 @@ def _zalo_ghi_cho(meta) -> str:
         if not nhac_lai:
             return ""      # im: không để người lạ bơm tin làm ngập cả hàng chờ lẫn chat của họ
         cu["nhac"] = time.time()
-        return _zalo_cau_tu_choi(cu["ma"])
-    if len(_ZALO_CHO) >= _ZALO_CHO_MAX:
-        _ZALO_CHO.pop(min(_ZALO_CHO, key=lambda k: _ZALO_CHO[k].get("ts", 0)), None)
+        return refusal(cu["ma"])
+    if len(queue) >= _ZALO_CHO_MAX:
+        queue.pop(min(queue, key=lambda k: queue[k].get("ts", 0)), None)
     ma = f"{secrets.randbelow(9000) + 1000}"
-    _ZALO_CHO[cid] = {"chat_id": cid, "ten": str((meta or {}).get("user_name") or "")[:80],
-                      "ma": ma, "ts": time.time(), "nhac": time.time(), "lan": 1}
-    return _zalo_cau_tu_choi(ma)
+    queue[cid] = {"chat_id": cid, "ten": str((meta or {}).get("user_name") or "")[:80],
+                  "ma": ma, "ts": time.time(), "nhac": time.time(), "lan": 1}
+    if on_new:
+        try:
+            on_new(queue[cid])
+        except Exception as e:  # noqa: BLE001 - a missed notice never lets the stranger in
+            print(f"[pairing notice] {type(e).__name__}: {e}", file=sys.stderr)
+    return refusal(ma)
+
+
+def _zalo_don_cho():
+    _pairing_prune(_ZALO_CHO)
+
+
+def _zalo_ghi_cho(meta) -> str:
+    """Đưa một chat lạ lên hàng chờ, trả câu bot nên đáp ("" = im, vừa đáp gần đây rồi)."""
+    return _pairing_add(_ZALO_CHO, meta, _zalo_cau_tu_choi)
 
 
 def _zalo_cau_tu_choi(ma: str) -> str:
@@ -33758,13 +33825,10 @@ def _zalo_precheck(text, meta):
     if cid and cid in ids:
         # An allowed chat: a mention naming no agent, or several, is answered with the list before a turn starts.
         return _tg_owner_precheck(text, {**(meta or {}), "chat_id": ZALO_CHAT_PREFIX + cid})
-    # DANH SÁCH RỖNG = CHƯA AI ĐƯỢC PHÉP, không phải "ai cũng được".
+    # DANH SÁCH RỖNG = CHƯA AI ĐƯỢC PHÉP, không phải "ai cũng được". Bot Telegram của chủ cũng
+    # vậy từ 15/12/2026 (`_tg_stranger`); trước đó bên Telegram ô trống là mở cho tất cả.
     #
-    # Đây là chỗ CỐ Ý khác Telegram, đừng "sửa" cho giống. Bên Telegram ô trống nghĩa là mở
-    # cho tất cả, và tài liệu phải đi kèm một câu dặn đừng để trống - vì bên đó user tự tra
-    # được id của mình bằng @userinfobot rồi điền vào trước khi bật.
-    #
-    # Zalo không có công cụ đó, nên luồng đúng là bật bot với ô TRỐNG rồi tự nhắn cho nó một
+    # Zalo không có @userinfobot để tra id, nên luồng đúng là bật bot với ô TRỐNG rồi tự nhắn cho nó một
     # câu để hiện lên hàng chờ. Nếu ô trống lại mở cho tất cả thì đúng cái luồng mà giao diện
     # đang hướng dẫn sẽ tạo ra một con bot ai nhắn cũng chạm được vào brain của chủ, trong
     # khoảng thời gian giữa lúc bật và lúc bấm Cho phép. Fail-closed.
@@ -35073,8 +35137,13 @@ def restart_telegram():
     if t.get("enabled") and t.get("token"):
         # `_tg_owner_*`: the shared turn and commands, plus talking to an agent (`@<agent>`, /agent).
         _TG_BOT = TelegramBot(t["token"], t.get("chat_id", ""), _tg_owner_answer, _tg_owner_command, _tg_callback,
-                              download_dir=_tg_inbox_dir, stt_fn=_stt_nghe, precheck_fn=_tg_owner_precheck)
+                              download_dir=_tg_inbox_dir, stt_fn=_stt_nghe, precheck_fn=_tg_owner_precheck,
+                              listed_only=True, stranger_fn=_tg_stranger)
         _TG_BOT.start()
+        try:
+            _tg_listed_only_notice(t)
+        except Exception as e:  # noqa: BLE001 - the bot runs either way
+            print(f"[telegram notice] {type(e).__name__}: {e}", file=sys.stderr)
         try:
             chatbot_runtime.release_admin_token("telegram")   # same as the Zalo admin bot (`restart_zalo_bot`)
         except Exception as e:  # noqa: BLE001 - the admin bot runs either way
@@ -35094,7 +35163,32 @@ async def telegram_status():
             "last_error": (_TG_BOT.last_error if _TG_BOT else ""),
             # Menu lệnh "/" đặt hụt: bot vẫn chạy, chỉ là gõ "/" không sổ ra danh sách. Tách
             # khỏi last_error vì vòng poll xoá last_error sau mỗi lượt thành công.
-            "loi_menu_lenh": (getattr(_TG_BOT, "loi_menu_lenh", "") if _TG_BOT else "")}
+            "loi_menu_lenh": (getattr(_TG_BOT, "loi_menu_lenh", "") if _TG_BOT else ""),
+            # Chats waiting for approval, shown on the Channels page with their name and code (same as Zalo's).
+            "cho": _tg_pairing_list()}
+
+
+def _tg_pairing_list() -> list:
+    _pairing_prune(_TG_PAIRING)
+    return sorted(_TG_PAIRING.values(), key=lambda x: x.get("ts", 0), reverse=True)
+
+
+@app.post("/telegram/allow")
+async def telegram_allow(chat_id: str = Form(...), on: str = Form("1")):
+    """Allow (or skip) one chat waiting on the Telegram queue, in one click. The running bot takes it at once."""
+    cid = str(chat_id or "").strip()
+    if not cid:
+        return JSONResponse({"ok": False, "error": localefmt.chu("Thiếu chat_id", "Missing chat_id")}, status_code=400)
+    if str(on).strip() not in ("", "0", "false"):
+        ids = tg_parse_ids(cfgmod.read_settings().get("telegram", {}).get("chat_id"))
+        if cid not in ids:
+            ids.append(cid)
+        cfgmod.update_settings({"telegram": {"chat_id": ",".join(ids)}})
+    _TG_PAIRING.pop(cid, None)   # off the queue either way: skipping is a decision too
+    ids = tg_parse_ids(cfgmod.read_settings().get("telegram", {}).get("chat_id"))
+    if _TG_BOT:
+        _TG_BOT.chat_ids = list(ids)
+    return {"ok": True, "chat_ids": ids}
 
 
 @app.post("/telegram/restart")

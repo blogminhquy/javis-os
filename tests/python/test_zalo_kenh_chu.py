@@ -6,9 +6,8 @@ Không cần pytest, KHÔNG chạm mạng.
 
 Hai chỗ đáng canh nhất, cả hai đều là chỗ chép nguyên nết Telegram sang sẽ SAI:
 
-  1. **Danh sách rỗng = CHƯA AI được phép**, không phải "ai cũng được". Bên Telegram ô trống
-     nghĩa là mở cho tất cả, và tài liệu đi kèm một câu dặn đừng để trống - vì bên đó user tự
-     tra được id của mình bằng @userinfobot rồi điền TRƯỚC khi bật. Zalo không có công cụ đó,
+  1. **Danh sách rỗng = CHƯA AI được phép**, không phải "ai cũng được" (bot Telegram của chủ
+     cũng vậy từ 15/12/2026, xem test_telegram_listed_only.py). Zalo không có @userinfobot,
      nên luồng đúng là bật bot với ô TRỐNG rồi tự nhắn cho nó. Nếu ô trống lại mở cho tất cả
      thì chính cái luồng giao diện đang hướng dẫn sẽ tạo ra một con bot ai nhắn cũng chạm được
      vào brain của chủ.

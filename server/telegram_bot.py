@@ -50,8 +50,12 @@ from bot_gateway import HangLuot, dong_vet, ten_tool, trace_wanted
 
 def parse_chat_ids(raw):
     """Chuẩn hoá whitelist chat_id: nhận chuỗi 'id1, id2 id3' (phẩy/chấm phẩy/khoảng trắng)
-    hoặc list → trả list str đã strip, bỏ trùng, giữ thứ tự. RỖNG = cho phép MỌI người
-    (giữ hành vi cũ). ID nhóm Telegram là số ÂM nên không ép kiểu/không lọc dấu '-'."""
+    hoặc list → trả list str đã strip, bỏ trùng, giữ thứ tự. ID nhóm Telegram là số ÂM nên
+    không ép kiểu/không lọc dấu '-'.
+
+    What an EMPTY list means is up to the bot, not this parser: a bot built with
+    `listed_only=True` (the owner's bot, 2026-12-15) admits nobody, a customer bot admits
+    everyone (see `TelegramBot.__init__`)."""
     if raw is None:
         return []
     items = raw if isinstance(raw, (list, tuple)) else re.split(r"[,;\s]+", str(raw))
@@ -266,8 +270,16 @@ def _where(payload: dict, thread_id=None, reply_to=None) -> dict:
 class TelegramBot(HangLuot):
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
-                 giau_trang_thai=False, stt_fn=None):
+                 giau_trang_thai=False, stt_fn=None, listed_only=False, stranger_fn=None):
         self.token = token
+        # Who an EMPTY whitelist admits. False (customer bots, channels/telegram.py): everyone, since a shop bot
+        # answers whoever writes. True (the owner's bot, 2026-12-15): nobody. The owner's bot runs OWNER turns with
+        # full access, so before this an owner who left the box empty had handed shell, files and MCP to anyone who
+        # found the bot's name.
+        self.listed_only = bool(listed_only)
+        # A chat that is not allowed: sync (meta) -> str, the reply it gets ("" = say nothing). The owner's bot
+        # queues the chat for a pairing code here. None: the fixed refusal below.
+        self.stranger_fn = stranger_fn
         # Giấu MỌI tin trạng thái/kỹ thuật của Javis, để cuộc trò chuyện đọc như người thật.
         # Bot của CHỦ để False (chủ cần thấy "đang gọi công cụ…", cần lệnh /stop); bot chuyên
         # trách nói với khách thì True. Xem khối chú thích ở đầu file.
@@ -1035,7 +1047,7 @@ class TelegramBot(HangLuot):
                 print(f"[telegram deleteWebhook] {e}", file=sys.stderr)
             await self._hoi_danh_tinh(client)
             await self._day_menu_lenh(client)
-            print(f"[telegram] bot started (chat_id={','.join(self.chat_ids) or 'mọi người'})", file=sys.stderr)
+            print(f"[telegram] bot started (chat_id={','.join(self.chat_ids) or ('chưa ai' if self.listed_only else 'mọi người')})", file=sys.stderr)
             self.status = "polling"
             while not self._stop:
                 try:
@@ -1076,8 +1088,15 @@ class TelegramBot(HangLuot):
                         # Tin dịch vụ đi TRƯỚC whitelist: "bot vừa bị thả vào nhóm nào" là
                         # chuyện phải biết kể cả (nhất là) khi nhóm đó chưa được cho phép.
                         await self._bao_su_kien(msg)
-                        if self.chat_ids and chat not in self.chat_ids:
-                            await self._send(client, chat, "Bạn không có quyền dùng bot Javis này.")
+                        if not self.admits(chat):
+                            reply = "Bạn không có quyền dùng bot Javis này."
+                            if self.stranger_fn:
+                                try:
+                                    reply = self.stranger_fn(self._stranger_meta(msg, chat))
+                                except Exception as e:  # noqa: BLE001 - a stranger is refused either way
+                                    print(f"[telegram stranger] {type(e).__name__}: {e}", file=sys.stderr)
+                            if reply:
+                                await self._send(client, chat, reply)
                             continue
                         if msg.get("is_topic_message") and msg.get("message_thread_id"):
                             self._topic[chat] = msg["message_thread_id"]
@@ -1149,6 +1168,23 @@ class TelegramBot(HangLuot):
         except Exception as e:
             print(f"[telegram album] {type(e).__name__}: {e}", file=sys.stderr)
 
+    def admits(self, chat) -> bool:
+        """May this chat use the bot. An empty list admits everyone unless the bot is `listed_only`."""
+        chat = str(chat or "")
+        if chat in self.chat_ids:
+            return True
+        return not self.chat_ids and not self.listed_only
+
+    @staticmethod
+    def _stranger_meta(msg, chat) -> dict:
+        """What the owner sees about a chat waiting for approval: its id and a readable name."""
+        frm = msg.get("from") or {}
+        c = msg.get("chat") or {}
+        name = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x) or frm.get("username") or ""
+        if c.get("title"):
+            name = f"{c['title']} ({name})" if name else c["title"]
+        return {"chat_id": chat, "user_name": str(name)[:80], "username": frm.get("username") or ""}
+
     async def _handle_callback(self, client, cq):
         """Xử lý bấm nút inline: trả lời callback (tắt spinner) + sửa tin để hiện bước kế."""
         cq_id = cq.get("id")
@@ -1156,7 +1192,7 @@ class TelegramBot(HangLuot):
         msg = cq.get("message") or {}
         chat = str((msg.get("chat") or {}).get("id", ""))
         mid = msg.get("message_id")
-        if self.chat_ids and chat not in self.chat_ids:
+        if not self.admits(chat):
             try:
                 await client.post(self._url("answerCallbackQuery"),
                                   json={"callback_query_id": cq_id, "text": "Không có quyền"})
