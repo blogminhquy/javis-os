@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.747.2] - 2026-12-16
+### Fixed
+- **Making another brain the default no longer empties the project menu.** The new default's menu used to lose its projects while the old default's showed up there. Each project now stays with its own brain, and existing ones are put back where they belong on restart.
+
 ## [0.747.1] - 2026-12-16
 ### Fixed
 - **Images pasted into the chat work on an API key.** With OpenRouter, Gemini API, Anthropic API and the other API engines, an image dropped or pasted into the chat never reached the model, and Javis asked you to copy the text out of it. The image now rides the chat turn and the model running it looks at it. A model that does not take images gets the turn again without them and says plainly that it cannot see images.
