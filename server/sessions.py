@@ -29,7 +29,7 @@ import time
 import uuid
 import zlib
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import hashlib
 import heapq
@@ -147,6 +147,13 @@ def _unread_triggers() -> Dict[str, str]:
 # finished and is unread". The dashboard sends the chats it sees running and the one open on screen; the folder, the
 # "Chưa xếp nhóm" row and the rail dot leave them out. Bounded so a bad query string cannot build a huge SQL.
 SKIP_UNREAD_MAX = 50
+
+
+def _project_brain_list(brain: Any) -> List[str]:
+    """The `projects.brain` values to match: one string, or a list of spellings of one brain (main._brain_keys)."""
+    if isinstance(brain, (list, tuple, set)):
+        return list(dict.fromkeys(str(b) for b in brain if str(b or "").strip()))
+    return [str(brain)] if str(brain or "").strip() else []
 
 
 def _skip_sql(skip: Any) -> Tuple[str, List[str]]:
@@ -2306,7 +2313,9 @@ class SessionStore:
         Unread counts use the same history's channel/archive rules and cover every page, minus `skip` (chats still
         running or open on screen, see _skip_sql).
         """
-        where_sql, params = ("WHERE p.brain = ?", (brain,)) if brain else ("", ())
+        keys = _project_brain_list(brain)
+        where_sql, params = (("WHERE p.brain IN (" + ",".join("?" * len(keys)) + ")", tuple(keys)) if keys
+                             else ("", ()))
         count_where, count_params = self._list_where(None, False, None, channel, also_channels, False)
         unread_where, unread_params = self._list_where(None, False, None, channel, also_channels, False)
         # _list_where always holds a channel rule here; the fallback only keeps the SQL valid if that ever changes.
@@ -2340,20 +2349,57 @@ class SessionStore:
             "GROUP BY s.project_id", (*unread_params, *skip_params))}
         return [{**dict(r), "unread_count": unread.get(r["id"], 0)} for r in rows]
 
-    def set_project_order(self, brain: str, ids: List[str]) -> int:
+    def set_project_order(self, brain: Any, ids: List[str]) -> int:
         """The owner's order of the projects of `brain` (0.454.0). `ids` first to last; a project of the brain left out
-        of the list keeps no order (it goes after the ordered ones). Never touches `updated_at`. Returns rows ordered."""
+        of the list keeps no order (it goes after the ordered ones). Never touches `updated_at`. Returns rows ordered.
+        `brain` may be a list: every spelling of one brain, as `list_projects` takes it."""
         ids = [str(i) for i in (ids or []) if str(i or "").strip()]
+        keys = _project_brain_list(brain)
+        if not keys:
+            return 0
+        inn = "brain IN (" + ",".join("?" * len(keys)) + ")"
 
         def go(c):
-            c.execute("DELETE FROM project_order WHERE project_id IN (SELECT id FROM projects WHERE brain = ?)", (brain,))
+            c.execute("DELETE FROM project_order WHERE project_id IN (SELECT id FROM projects WHERE " + inn + ")", keys)
             n = 0
             for i, pid in enumerate(dict.fromkeys(ids)):
-                if c.execute("SELECT 1 FROM projects WHERE id = ? AND brain = ?", (pid, brain)).fetchone():
+                if c.execute("SELECT 1 FROM projects WHERE id = ? AND " + inn, (pid, *keys)).fetchone():
                     c.execute("INSERT OR REPLACE INTO project_order(project_id, pos) VALUES (?, ?)", (pid, i))
                     n += 1
             return n
         return int(self._write(go) or 0)
+
+    def rekey_project_brains(self, key_of: Callable[[str], str]) -> int:
+        """Store every project under the canonical path of its brain. Returns the projects moved.
+
+        `projects.brain` used to keep whatever the dashboard sent: the short name "brain" for the default brain, a path
+        for any other. The short name follows the default, so once another brain was made the default the projects of
+        the old default jumped to the new one, and the projects saved under the new default's path vanished from its
+        menu (GET /projects matched the string exactly). `key_of(raw)` gives the canonical path of a stored value, or
+        "" when it cannot tell (a folder that is gone: that project is left alone).
+
+        A project stored by the short name goes where its chats are (`sessions.brain` has been written canonical for
+        a long time), so a default switched before this repair still finds its projects; a project with no chat goes to
+        `key_of("brain")`, the default brain right now."""
+        moves = []
+        for r in self._read("SELECT id, brain FROM projects"):
+            raw = str(r["brain"] or "").strip()
+            target = ""
+            if not os.path.isabs(raw):
+                for v in self._read("SELECT brain, COUNT(*) AS n FROM sessions WHERE project_id = ? "
+                                    "GROUP BY brain ORDER BY n DESC", (r["id"],)):
+                    b = str(v["brain"] or "").strip()
+                    if os.path.isabs(b):
+                        target = key_of(b)
+                        if target:
+                            break
+            if not target:
+                target = key_of(raw or "brain")
+            if target and target != raw:
+                moves.append((target, r["id"]))
+        if moves:
+            self._write(lambda c: c.executemany("UPDATE projects SET brain = ? WHERE id = ?", moves))
+        return len(moves)
 
     def get_project(self, project_id: str) -> Optional[Dict[str, Any]]:
         rows = self._read("SELECT * FROM projects WHERE id = ?", (project_id,))
