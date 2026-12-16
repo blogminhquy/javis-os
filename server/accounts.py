@@ -280,6 +280,11 @@ def remove(user_id) -> bool:
         user_prefs.forget(clean)   # a later account given the same id starts with no choices
     except Exception as e:  # noqa: BLE001 - the account is gone either way
         print(f"[accounts] prefs of {clean}: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
+        import channel_links
+        channel_links.forget_account(clean)   # D6: its linked Telegram and Zalo chats stop speaking for anyone
+    except Exception as e:  # noqa: BLE001
+        print(f"[accounts] channel links of {clean}: {type(e).__name__}: {e}", file=sys.stderr)
     return True
 
 

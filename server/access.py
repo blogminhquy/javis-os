@@ -283,6 +283,36 @@ def brain_writable(user_id, brain, /, **about) -> bool:
         return False
 
 
+def channel_allowed(user_id, channel, /, **about) -> bool:
+    """May an account talk to Javis through the owner's bot on this channel ("telegram", "zalo") from its own linked
+    chat (2026-12-16, D6). Yes means its messages there run exactly as its dashboard chat does, with its own brains,
+    grants and model: the switch says whether, never how much.
+
+    The owner: always. Another account: only an open account the provider says yes to, asked
+    {"need": "member", "kind": "channel", "channel": <channel>}. No provider, an account that is not open, a provider
+    that raises: no. Never raises. Asked at every message, so turning it off stops the chat at once."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return True
+        channel = str(channel or "")
+        if not principal.known or not channel:
+            return False
+        ask = _current_provider()
+        if ask is None:
+            return False
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return False
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "channel", "channel": channel}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a channel is granted, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
+
+
 def model_allowed(user_id, provider, model, /, **about) -> bool:
     """May an account pick this engine and model as its own main model (2026-12-15, D7). A turn on it spends the
     owner's key or personal plan, so the owner grants it: without a yes the account runs on the install's choice.

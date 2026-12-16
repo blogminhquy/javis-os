@@ -191,6 +191,7 @@ import brain_scope       # records a folder outside the brain list being used as
 import access            # the one question "may this account do this", and the class of every route
 import member_chat       # the confined chat of a signed-in account that is not the owner
 import user_prefs        # each account's own menu order, voice, default brain and main model (2026-12-15)
+import channel_links     # D6: an account's own private Telegram or Zalo chat with the owner's bots
 import capability_registry   # Phase 2: registry dẫn xuất, không phải nguồn sự thật
 import capability_resolver   # Phase 3: resolver deterministic chỉ chạy shadow
 import context_compiler      # Phase 4: capsule + quota preflight + quality gate shadow
@@ -24295,20 +24296,29 @@ def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, 
                                muc_quyen="full")
 
 
-async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg) -> None:
-    """One turn of an account that is not the owner. Only hub tools, read from a turn stamped with the account: the
-    hub then gives a customer bot's list capped at the account's grants (mcp_hub.discover_all), and Claude Code holds
-    only this turn's key (`_claude_sub_stream_tools`). Nothing of the owner's chat lane runs: no learning queue, no
-    voice, no background follow-up, no file collection."""
+async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg, *,
+                         kenh="dashboard", chat_id="", on_event=None) -> tuple:
+    """The engine run of one turn of an account that is not the owner: (answer, shown, actual_model, errors). Only hub
+    tools, read from a turn stamped with the account: the hub then gives a customer bot's list capped at the account's
+    grants (mcp_hub.discover_all), and Claude Code holds only this turn's key (`_claude_sub_stream_tools`). Nothing of
+    the owner's chat lane runs: no learning queue, no voice, no background follow-up, no file collection.
+
+    `on_event(kind, payload)` sees what streams ("stream", "tool_call"): the dashboard sends it to the page, a channel
+    chat (D6) ignores it. `kenh`/`chat_id` name where the turn came from; the rights are the account's either way."""
     uid = principal.user_id
     store = await asyncio.to_thread(get_store)
-    turn = turn_context.make("dashboard", chat_id=conv_sid, la_chu=False, session_id=conv_sid, message_id=user_mid,
-                             provider=prov)
+    turn = turn_context.make(kenh, chat_id=chat_id or conv_sid, la_chu=False, session_id=conv_sid,
+                             message_id=user_mid, provider=prov)
     identity.stamp_turn(turn, principal, root)
     # D11: the hub asks the provider whether the account may write here by this name, at every write.
     turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
     token = turn_context.bind(turn)
     answer, shown, errors, actual_model, stream = "", "", [], "", None
+
+    async def emit(kind, payload):
+        if on_event is not None:
+            await on_event(kind, payload)
+
     try:
         lc = cfgmod.read_settings().get("locale") or {}
         lang = lang_mod.resolve(turn_text=_lang_turn_text(text), ui_lang=lc.get("ui_lang") or "")
@@ -24327,25 +24337,52 @@ async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api
             et = ev.get("type")
             if et == "delta" and ev.get("content"):
                 shown += ev["content"]
-                await _member_send(uid, {"type": "stream", "session_id": conv_sid, "content": ev["content"],
-                                         "tts": False})
+                await emit("stream", ev["content"])
             elif et == "text" and ev.get("content"):
                 answer += ev["content"]
                 if not ev.get("streamed"):
                     shown += ev["content"]
-                    await _member_send(uid, {"type": "stream", "session_id": conv_sid, "content": ev["content"],
-                                             "tts": False})
+                    await emit("stream", ev["content"])
             elif et == "tool_call":
-                name = str(ev.get("name") or ev.get("tool") or "")   # Claude Code names it under "tool"
-                await _member_send(uid, {"type": "tool_call", "session_id": conv_sid, "tool": name,
-                                         "content": f"⚙ {name}"})
+                await emit("tool_call", str(ev.get("name") or ev.get("tool") or ""))   # Claude Code: "tool"
             elif et == "meta":
                 actual_model = ev.get("model") or actual_model
             elif et == "usage":
                 usage_store.record(prov, actual_model or api_model or "?", ev.get("input", 0), ev.get("output", 0))
             elif et in ("error", "limit_exceeded"):
                 errors.append(str(ev.get("content") or ev.get("message") or et)[:500])
-        answer = answer.strip()
+        return answer.strip(), shown, actual_model, errors
+    except asyncio.CancelledError:
+        kept_text = (answer if len(answer) >= len(shown) else shown).strip()
+        if kept_text:
+            # Stopped mid-answer: what the page already showed stays in the chat, as for the owner. An API engine
+            # sends its round's text only at the round's end, so the streamed pieces are what was written so far.
+            await asyncio.to_thread(store.append_message, conv_sid, "assistant", kept_text)
+        raise
+    finally:
+        if stream is not None:
+            try:
+                await stream.aclose()       # ends the engine now (and removes Claude Code's config of this turn)
+            except Exception:  # noqa: BLE001
+                pass
+        turn_context.reset(token)
+
+
+async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg) -> None:
+    """One dashboard turn of an account that is not the owner (`_member_answer`), streamed to its pages."""
+    uid = principal.user_id
+    store = await asyncio.to_thread(get_store)
+
+    async def on_event(kind, payload):
+        if kind == "stream":
+            await _member_send(uid, {"type": "stream", "session_id": conv_sid, "content": payload, "tts": False})
+        elif kind == "tool_call":
+            await _member_send(uid, {"type": "tool_call", "session_id": conv_sid, "tool": payload,
+                                     "content": f"⚙ {payload}"})
+
+    try:
+        answer, _shown, actual_model, errors = await _member_answer(
+            principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg, on_event=on_event)
         if answer:
             await asyncio.to_thread(store.append_message, conv_sid, "assistant", answer)
             await _member_send(uid, {"type": "response", "session_id": conv_sid, "content": answer, "engine": prov,
@@ -24354,23 +24391,12 @@ async def _member_turn(principal, conv_sid, text, root, user_mid, tag, prov, api
             print(f"[member chat] {uid} {prov}: no answer: {' | '.join(errors)[:500] or 'empty'}", file=sys.stderr)
             await _member_send(uid, {"type": "error", "session_id": conv_sid, "content": member_chat.failed()})
     except asyncio.CancelledError:
-        kept_text = (answer if len(answer) >= len(shown) else shown).strip()
-        if kept_text:
-            # Stopped mid-answer: what the page already showed stays in the chat, as for the owner. An API engine
-            # sends its round's text only at the round's end, so the streamed pieces are what was written so far.
-            await asyncio.to_thread(store.append_message, conv_sid, "assistant", kept_text)
         raise
     except Exception as e:  # noqa: BLE001 - a broken turn ends with a message, never a page left waiting
         import traceback
         print(f"[member chat] {uid} {prov}: {type(e).__name__}: {e}\n{traceback.format_exc()}", file=sys.stderr)
         await _member_send(uid, {"type": "error", "session_id": conv_sid, "content": member_chat.failed()})
     finally:
-        if stream is not None:
-            try:
-                await stream.aclose()       # ends the engine now (and removes Claude Code's config of this turn)
-            except Exception:  # noqa: BLE001
-                pass
-        turn_context.reset(token)
         await _member_send(uid, {"type": "turn_done", "session_id": conv_sid})
 
 
@@ -24487,6 +24513,90 @@ async def me_prefs_set(request: Request):
     except user_prefs.PrefsError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     return {"ok": True, "prefs": prefs}
+
+
+def _owner_bot_on(channel) -> bool:
+    c = cfgmod.read_settings().get("telegram" if channel == "telegram" else "zalo_bot") or {}
+    return bool(c.get("enabled") and str(c.get("token") or "").strip())
+
+
+async def _small_json(request, limit=2048):
+    raw = await _read_capped_body(request, limit)
+    try:
+        body = json.loads(raw or b"{}") if raw is not None else None
+    except (ValueError, UnicodeDecodeError):
+        body = None
+    return body if isinstance(body, dict) else None
+
+
+@app.post("/me/channel-link")
+async def me_channel_link(request: Request):
+    """A six-digit code the signed-in account sends to the owner's Telegram or Zalo bot from its own private chat, to
+    link that chat to itself (D6). Only for a channel the account is switched on for, and a bot that is running."""
+    who = identity.of(request)
+    if who.is_owner or not who.known:
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Chủ máy dùng danh sách cho phép ở trang Kênh, không cần mã.",
+            "The owner uses the allow list on the Channels page, no code needed.")}, status_code=400)
+    body = await _small_json(request)
+    channel = str((body or {}).get("channel") or "").strip().lower()
+    if channel not in channel_links.CHANNELS:
+        return JSONResponse({"ok": False, "error": "channel must be telegram or zalo"}, status_code=400)
+    if not await asyncio.to_thread(access.channel_allowed, who.user_id, channel):
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Tài khoản của bạn chưa được bật dùng kênh này. Nhờ chủ máy bật giúp.",
+            "Your account is not switched on for this channel. Ask the owner to turn it on.")}, status_code=403)
+    if not _owner_bot_on(channel):
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Bot của kênh này chưa bật trên Javis.", "The bot for this channel is not running on this Javis.")},
+            status_code=409)
+    try:
+        got = channel_links.issue_code(who.user_id, channel)
+    except channel_links.LinkError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=429)
+    return {"ok": True, "channel": channel, **got}
+
+
+@app.get("/me/channel-links")
+async def me_channel_links(request: Request):
+    """The chats the signed-in account linked to itself (D6)."""
+    who = identity.of(request)
+    if who.is_owner or not who.known:
+        return {"links": []}
+    return {"links": await asyncio.to_thread(channel_links.links, who.user_id)}
+
+
+@app.post("/me/channel-links/remove")
+async def me_channel_links_remove(request: Request):
+    """Unlink one of the signed-in account's own chats (D6). Another account's chat is never touched."""
+    who = identity.of(request)
+    body = await _small_json(request)
+    if who.is_owner or not who.known or body is None:
+        return JSONResponse({"ok": False, "error": "not an account"}, status_code=400)
+    try:
+        gone = await asyncio.to_thread(channel_links.unlink, body.get("channel"), body.get("chat_id"), who.user_id)
+    except channel_links.LinkError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    return {"ok": gone}
+
+
+@app.get("/channels/links")
+async def channels_links():
+    """Every account's linked chat with the owner's bots (D6), for the owner."""
+    return {"links": await asyncio.to_thread(channel_links.links)}
+
+
+@app.post("/channels/links/remove")
+async def channels_links_remove(request: Request):
+    """The owner unlinks any account's chat (D6)."""
+    body = await _small_json(request)
+    if body is None:
+        return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+    try:
+        gone = await asyncio.to_thread(channel_links.unlink, body.get("channel"), body.get("chat_id"))
+    except channel_links.LinkError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    return {"ok": gone}
 
 
 async def _member_chat_socket(ws, principal) -> None:
@@ -33802,8 +33912,138 @@ def _tg_pairing_notice(entry) -> None:
 
 
 def _tg_stranger(meta) -> str:
-    """`TelegramBot.stranger_fn` of the owner's bot: queue the chat, answer with its pairing code."""
+    """`TelegramBot.stranger_fn` of the owner's bot: a linking code from an account links the chat (D6); anyone else
+    is queued and answered with a pairing code."""
+    linked = _channel_link_reply("telegram", meta, (meta or {}).get("text"))
+    if linked:
+        return linked
     return _pairing_add(_TG_PAIRING, meta, _tg_pairing_refusal, on_new=_tg_pairing_notice)
+
+
+# ---- D6 (2026-12-16): an account's own chat with the owner's bots ----
+# A chat on the owner's list speaks as the owner. A private chat an account linked with a code (channel_links.py)
+# speaks as that account: the same brains, grants and model as its dashboard chat, text only, no owner command.
+
+def _owner_bot_ids(channel) -> set:
+    section = "telegram" if channel == "telegram" else "zalo_bot"
+    return set(tg_parse_ids((cfgmod.read_settings().get(section) or {}).get("chat_id")))
+
+
+def _raw_chat(channel, chat) -> str:
+    chat = str(chat or "").strip()
+    if channel == "zalo" and chat.startswith(ZALO_CHAT_PREFIX):
+        chat = chat[len(ZALO_CHAT_PREFIX):]
+    return chat
+
+
+def _channel_member(channel, chat) -> str:
+    """The account a chat with the owner's bot speaks for, "" for the owner's own chats and for strangers. The owner's
+    list wins: a chat on it is the owner's, linked or not."""
+    raw = _raw_chat(channel, chat)
+    if not raw or raw in _owner_bot_ids(channel):
+        return ""
+    return channel_links.owner_of(channel, raw)
+
+
+def _channel_link_reply(channel, meta, text) -> str:
+    """What the owner's bot answers a chat not on its list that sent a six-digit code: linked, or why not. "" when the
+    text is not a code (the chat gets the pairing answer instead)."""
+    if not channel_links.looks_like_code(text):
+        return ""
+    m = meta or {}
+    private = str(m.get("chat_type") or "private").lower() == "private"
+    try:
+        uid = channel_links.redeem(channel, _raw_chat(channel, m.get("chat_id")), text, name=m.get("user_name") or "",
+                                   private=private)
+    except channel_links.LinkError as e:
+        print(f"[channel link] {channel}: {e}", file=sys.stderr)
+        uid = None
+    if not uid:
+        if not private:
+            return localefmt.chu("Chỉ gắn được chat riêng với bot, không gắn được nhóm.",
+                                 "Only a private chat with the bot can be linked, not a group.")
+        return localefmt.chu("Mã không đúng hoặc đã hết hạn. Lấy mã mới trong tài khoản của bạn trên Javis rồi gửi lại.",
+                             "That code is wrong or has expired. Get a new one in your account on Javis and send it "
+                             "again.")
+    name = (accounts.get(uid) or {}).get("name") or uid
+    return localefmt.chu(f"Đã gắn chat này với tài khoản {name}. Từ giờ bạn nhắn ở đây như khi chat trên Javis.",
+                         f"This chat is now linked to the account {name}. From now on, write here as you would in "
+                         "your Javis chat.")
+
+
+def _channel_member_command(cmd) -> dict:
+    """Commands from an account's linked chat: /stop stops its own turn, /unlink is handled by the caller, the
+    owner's commands are not for it."""
+    if cmd == "stop":
+        return {"reply": localefmt.chu("⏹ Đã dừng.", "⏹ Stopped.")}
+    return {"reply": localefmt.chu("Lệnh này chỉ dành cho chủ máy. Cứ nhắn câu hỏi như bình thường. Gửi /unlink để "
+                                   "bỏ gắn chat này.",
+                                   "That command is for the owner only. Just write your question. Send /unlink to "
+                                   "unlink this chat.")}
+
+
+async def _member_channel_answer(user_id, channel, chat, text) -> str:
+    """One message from an account's linked chat, answered as that account (`_member_answer`) with the same checks as
+    its dashboard chat, asked again now: account open, chat allowed, this channel switched on, a brain it may open,
+    an engine it may run. Writes into one dashboard chat of the account, so the history shows on both sides."""
+    principal = identity.user(user_id)
+    uid = principal.user_id
+    if not (access.account_open(uid) and access.allowed(principal, access.route_class(access.SOCKET, "/ws"),
+                                                         kind="socket", method=access.SOCKET, path="/ws")):
+        return member_chat.closed()
+    if not await asyncio.to_thread(access.channel_allowed, uid, channel):
+        return localefmt.chu("Tài khoản của bạn chưa được bật dùng Javis qua kênh này. Nhờ chủ máy bật giúp.",
+                             "Your account is not switched on for Javis on this channel. Ask the owner to turn it on.")
+    raw = _raw_chat(channel, chat)
+    store = await asyncio.to_thread(get_store)
+    sid = await asyncio.to_thread(channel_links.session_of, channel, raw)
+    row = await asyncio.to_thread(store.get_session, sid) if sid else None
+    if row and await asyncio.to_thread(store.session_user, sid) != uid:
+        row = None
+    want = (row or {}).get("brain") or await asyncio.to_thread(_member_default_brain, uid)
+    root, why = _member_brain(uid, want)
+    if why:
+        return why
+    mcfg = await asyncio.to_thread(_member_model_cfg, uid, cfgmod.read_settings())
+    prov, kind, api_key, api_model = _chat_provider(mcfg)
+    why = member_chat.engine_refusal(prov, kind, api_key)
+    if why:
+        return why
+    if row:
+        conv_sid = row["id"]
+    else:
+        conv_sid = await asyncio.to_thread(store.create_session, brain=_brain_key(root), engine=prov, model=api_model,
+                                           user_id=uid)
+        await asyncio.to_thread(channel_links.set_session, channel, raw, uid, conv_sid)
+    if conv_sid in _MEMBER_RUNNING or sum(1 for e in _MEMBER_RUNNING.values()
+                                          if e["user"] == uid) >= member_chat.MAX_RUNNING:
+        return member_chat.busy()
+    tag = f"member:{conv_sid}"
+    _MEMBER_RUNNING[conv_sid] = {"user": uid, "task": asyncio.current_task(), "tag": tag, "text": ""}
+    try:
+        user_mid = await asyncio.to_thread(store.append_message, conv_sid, "user", text)
+        chat_key = (ZALO_CHAT_PREFIX + raw) if channel == "zalo" else raw
+        answer, _shown, _model, errors = await _member_answer(
+            principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg, kenh=channel,
+            chat_id=chat_key)
+        if not answer:
+            print(f"[member {channel}] {uid} {prov}: no answer: {' | '.join(errors)[:500] or 'empty'}",
+                  file=sys.stderr)
+            return member_chat.failed()
+        await asyncio.to_thread(store.append_message, conv_sid, "assistant", answer)
+        return answer
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # noqa: BLE001 - the chat gets a plain message, never silence
+        print(f"[member {channel}] {uid} {prov}: {type(e).__name__}: {e}", file=sys.stderr)
+        return member_chat.failed()
+    finally:
+        _MEMBER_RUNNING.pop(conv_sid, None)
+
+
+def _tg_member_chat(chat) -> bool:
+    """`TelegramBot.member_fn`: a chat not on the owner's list that an account linked (D6)."""
+    return bool(_channel_member("telegram", chat))
 
 
 def _tg_listed_only_notice(t: dict) -> None:
@@ -33825,6 +34065,8 @@ def _tg_owner_precheck(text, meta):
     """Owner bot precheck: a mention that names no agent, or several, is answered with the list
     BEFORE a turn starts (no "Javis is working" message, no turn spent on a guess)."""
     m = meta or {}
+    if _channel_member("telegram", m.get("chat_id")):
+        return None     # D6: an account's linked chat has no agents of the owner to route to
     r = _tg_agent_route(m.get("chat_id"), text, m.get("bot_username") or "")
     return {"reply": r["reply"]} if r["reply"] else None
 
@@ -33835,6 +34077,10 @@ async def _tg_owner_answer(text, meta=None, progress=None, channel="telegram"):
     2026-11-08: also the owner's Zalo bot (`_zalo_answer`, channel "zalo", chat id already prefixed)."""
     m = meta or {}
     chat = str(m.get("chat_id") or "")
+    member = _channel_member(channel, chat)
+    if member:
+        # D6: an account's linked chat runs as that account, never down the owner's lane below.
+        return {"text": await _member_channel_answer(member, channel, chat, text), "files": []}
     r = _tg_agent_route(chat, text, m.get("bot_username") or "")
     if r["reply"]:
         return {"text": r["reply"], "files": []}
@@ -33870,6 +34116,14 @@ async def _tg_owner_command(cmd, arg, chat=None, meta=None):
     `_tg_command` because the owner channels share it and have no agent routing. The owner's Zalo
     bot uses this one too since 2026-11-08 (`_zalo_command`)."""
     chat_key = str(chat or "default")
+    channel = "zalo" if chat_key.startswith(ZALO_CHAT_PREFIX) else "telegram"
+    member = _channel_member(channel, chat_key)
+    if member:
+        if cmd == "unlink":
+            await asyncio.to_thread(channel_links.unlink, channel, _raw_chat(channel, chat_key), member)
+            return {"reply": localefmt.chu("Đã bỏ gắn chat này với tài khoản của bạn.",
+                                           "This chat is no longer linked to your account.")}
+        return _channel_member_command(cmd)
     if cmd == "agent":
         if not _tg_owner_chat(chat_key):
             return {"reply": localefmt.chu(
@@ -34101,6 +34355,11 @@ def _zalo_precheck(text, meta):
     if cid and cid in ids:
         # An allowed chat: a mention naming no agent, or several, is answered with the list before a turn starts.
         return _tg_owner_precheck(text, {**(meta or {}), "chat_id": ZALO_CHAT_PREFIX + cid})
+    if cid and channel_links.owner_of("zalo", cid):
+        return None     # D6: an account's linked chat, answered as that account by `_tg_owner_answer`
+    linked = _channel_link_reply("zalo", meta, text)
+    if linked:
+        return {"reply": linked}
     # DANH SÁCH RỖNG = CHƯA AI ĐƯỢC PHÉP, không phải "ai cũng được". Bot Telegram của chủ cũng
     # vậy từ 15/12/2026 (`_tg_stranger`); trước đó bên Telegram ô trống là mở cho tất cả.
     #
@@ -35417,7 +35676,7 @@ def restart_telegram():
         # `_tg_owner_*`: the shared turn and commands, plus talking to an agent (`@<agent>`, /agent).
         _TG_BOT = TelegramBot(t["token"], t.get("chat_id", ""), _tg_owner_answer, _tg_owner_command, _tg_callback,
                               download_dir=_tg_inbox_dir, stt_fn=_stt_nghe, precheck_fn=_tg_owner_precheck,
-                              listed_only=True, stranger_fn=_tg_stranger)
+                              listed_only=True, stranger_fn=_tg_stranger, member_fn=_tg_member_chat)
         _TG_BOT.start()
         try:
             _tg_listed_only_notice(t)
@@ -35603,6 +35862,21 @@ def _chan_ngoai_le(raw, cu, xac_nhan):
                          "canh_bao": chatbot_store.canh_bao_muc(m)}, status_code=400)
 
 
+def _full_needs_owner(request, muc, ngoai_le):
+    """Only the machine's owner sets a customer bot, or one chat's exception, to `full`. The chatbot routes are
+    owner-only today, so this is a second lock: it holds if a later change opens them to admins or members. Answers
+    None when the request may go on."""
+    want = str(muc or "").strip().lower() == "full"
+    if not want and ngoai_le:
+        moi, loi = chatbot_store.parse_ngoai_le(ngoai_le)
+        want = not loi and any(e.get("muc_quyen") == "full" for e in moi)
+    if not want or identity.of(request).is_owner:
+        return None
+    return JSONResponse({"ok": False, "code": "owner_only", "error": localefmt.chu(
+        "Chỉ chủ máy mới đặt được chatbot ở mức toàn quyền.",
+        "Only the owner can set a chatbot to full access.")}, status_code=403)
+
+
 @app.get("/chatbots/chats")
 async def chatbots_chats(account_ids: str = "", bot_id: str = "", q: str = "", limit: int = 60, chon: str = "",
                          chat_type: str = ""):
@@ -35684,7 +35958,7 @@ async def chatbots_people(bot_id: str, chat_id: str = Form(""), chat_ids: str = 
 
 
 @app.post("/chatbots")
-async def chatbots_create(name: str = Form(...), agent_slug: str = Form(...),
+async def chatbots_create(request: Request, name: str = Form(...), agent_slug: str = Form(...),
                           brain: str = Form(""), agent_brain: str = Form(""),
                           icon: str = Form(""), token: str = Form(""),
                           bot_username: str = Form(""), handoff_to: str = Form(""),
@@ -35706,7 +35980,8 @@ async def chatbots_create(name: str = Form(...), agent_slug: str = Form(...),
     br = (brain or agent_brain or "").strip()
     ack = str(xac_nhan_rui_ro).strip() not in ("", "0", "false")
     ack_nl = str(xac_nhan_ngoai_le).strip() not in ("", "0", "false")
-    chan = _chan_nang_quyen(muc_quyen, ack) or _chan_ngoai_le(ngoai_le, [], ack_nl)
+    chan = (_full_needs_owner(request, muc_quyen, ngoai_le) or _chan_nang_quyen(muc_quyen, ack)
+            or _chan_ngoai_le(ngoai_le, [], ack_nl))
     if chan is not None:
         return chan
     bid, err = chatbot_store.create_bot({
@@ -35779,6 +36054,9 @@ async def chatbots_update(bot_id: str, request: Request):
     if br:
         form["brain"] = form["agent_brain"] = br
     form["xac_nhan_rui_ro"] = str(form.get("xac_nhan_rui_ro") or "").strip() not in ("", "0", "false")
+    chan = _full_needs_owner(request, form.get("muc_quyen"), form.get("ngoai_le"))
+    if chan is not None:
+        return chan
     if "muc_quyen" in form:
         chan = _chan_nang_quyen(form.get("muc_quyen"), form["xac_nhan_rui_ro"])
         if chan is not None:
