@@ -7681,6 +7681,38 @@ async def _widen_io_pool():
         print(f"[io pool] kept the default pool: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+def _project_brain_key(raw: str) -> str:
+    """Canonical path of a brain stored in `projects.brain` or `sessions.brain`, "" when unknown (a folder that is
+    gone keeps its value: moving its projects to the default brain would mix two brains' files)."""
+    raw = str(raw or "").strip()
+    if not raw or raw == "brain":
+        return _brain_key("brain")
+    if not os.path.isabs(raw) or not os.path.isdir(raw):
+        return ""
+    try:
+        return str(Path(raw).resolve())
+    except OSError:
+        return ""
+
+
+def _rekey_projects() -> int:
+    try:
+        n = get_store().rekey_project_brains(_project_brain_key)
+    except Exception as e:  # noqa: BLE001 - GET /projects still matches every spelling of the brain
+        print(f"[projects] brain repair failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return 0
+    if n:
+        print(f"[projects] {n} project(s) now stored under the path of their brain", file=sys.stderr)
+    return n
+
+
+@app.on_event("startup")
+async def _projects_brain_on_start():
+    """Once per start: projects saved by the short name "brain" (or an unresolved path) get the canonical path of their
+    brain, so making another brain the default no longer empties the project menu (sessions.rekey_project_brains)."""
+    await asyncio.to_thread(_rekey_projects)
+
+
 @app.on_event("startup")
 async def _reply_lang_to_profile():
     """Once per start: a reply language still pinned in Settings moves into the profile (see the function)."""
@@ -11885,7 +11917,7 @@ async def projects_set_order(brain: str = Form(...), order: str = Form("[]")):
     raw = _order_list(order)
     if raw is None:
         return _bad_order()
-    n = await asyncio.to_thread(get_store().set_project_order, brain, [str(x) for x in raw][:500])
+    n = await asyncio.to_thread(get_store().set_project_order, _brain_keys(brain), [str(x) for x in raw][:500])
     return {"ok": True, "ordered": n}
 
 
@@ -12047,6 +12079,9 @@ async def brain_set_default(brain: str = Form(...)):
         old = None
     if old is not None and root == old:
         return {"ok": True, "name": root.name, "label": brain_label.display(root), "unchanged": True}
+    # Projects still saved by the short name "brain" belong to the brain that is the default until now: pin them to its
+    # path before the short name starts meaning another brain.
+    await asyncio.to_thread(_rekey_projects)
     ok, why = await asyncio.to_thread(default_brain.set_folder, BRAINS_DIR, root.name)
     _brain_paths_changed()
     if not ok:
@@ -28756,7 +28791,9 @@ def projects_list(brain: str = Query(None), skip: str = Query(""), channel: str 
     ch = (channel or "").strip() or None
     also = _agent_history_channels(brain, ch) if (ch and bots) else []
     import project_match
-    return {"projects": store.list_projects(brain=brain, skip=ids, channel=ch, also_channels=also),
+    # Every spelling of the brain, not the string sent: the dashboard names the default brain "brain" and any other
+    # by its path, so after another brain was made the default the exact match missed its projects.
+    return {"projects": store.list_projects(brain=_brain_keys(brain), skip=ids, channel=ch, also_channels=also),
             "ungrouped_unread": store.count_unread(brain=_brain_keys(brain), project="none", skip=ids,
                                                    channel=ch, also_channels=also),
             # Issue #2045: the "Put chats in projects by themselves" switch of the project menu.
@@ -28768,7 +28805,8 @@ def projects_create(name: str = Form(...), icon: str = Form(""),
                           brain: str = Form("brain")):
     if not (name or "").strip():
         return JSONResponse({"error": localefmt.chu("thiếu tên project", "missing project name")}, status_code=400)
-    pid = get_store().create_project(name, icon=icon, brain=brain or "brain")
+    # The canonical path, never the short name "brain": that one follows the default brain (rekey_project_brains).
+    pid = get_store().create_project(name, icon=icon, brain=_brain_key(brain or "brain"))
     return {"ok": True, "id": pid}
 
 
