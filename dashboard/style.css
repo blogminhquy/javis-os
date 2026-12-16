@@ -6112,7 +6112,7 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 .bp-btn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 /* F1: "Main >" before a sub brain's name; it gives up its room first, so the sub brain's own name stays readable. */
 .bp-btn:has(.bp-btn-crumb) { max-width: 340px; }
-.bp-btn-crumb { min-width: 0; flex: 0 4 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
+.bp-btn-crumb { min-width: 4.5em; max-width: 45%; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
 .bp-btn-n { flex: none; font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; }
 .bp-btn-chev { flex: none; display: inline-flex; color: var(--text2); }
 .bp-btn-chev svg { width: 15px; height: 15px; }
@@ -6224,16 +6224,9 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 /* Sub brains (F1, 2026-12-16): nested under the main brain's row, a line that opens the group, "Add a sub brain",
    the (i) beside the title, and the "where" choice in New brain. */
 .bp-title-wrap { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-.bp-info-btn { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none;
-  color: var(--text3); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-.bp-info-btn[hidden] { display: none; }
-.bp-info-btn svg { width: 17px; height: 17px; }
-.bp-info-btn:hover, .bp-info-btn[aria-expanded="true"] { color: var(--accent); }
-.bp-info { margin: 0 12px 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px;
-  font-size: 14px; line-height: 1.55; color: var(--text); }
-.bp-info[hidden] { display: none; }
-.bp-info p { margin: 0 0 6px; }
-.bp-info p:last-child { margin: 0; }
+.bp-info-slot { display: inline-flex; }
+.bp-info-slot[hidden] { display: none; }
+.bp-info-slot .info-i { width: 32px; height: 32px; }
 .bp-tog { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; margin: 0; padding: 0 10px 0 50px;
   border: 0; border-radius: 10px; background: none; color: var(--text2); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .bp-tog:hover, .bp-tog:focus-visible { background: var(--bg3); outline: none; }
@@ -6288,9 +6281,8 @@ select.bp-parent { cursor: pointer; }
   .bp-pop.sheet .bp-ibtn { height: 42px; font-size: 16px; padding: 0 18px; }
   .bp-pop.sheet .bp-fbtn { height: 48px; font-size: 16px; }
   .rail-sys .bp-btn-crumb { font-size: 15px; }
-  .bp-pop.sheet .bp-info-btn { width: 44px; height: 44px; }
-  .bp-pop.sheet .bp-info-btn svg { width: 20px; height: 20px; }
-  .bp-pop.sheet .bp-info { margin: 0 14px 10px; padding: 12px 14px; font-size: 16px; }
+  .bp-pop.sheet .bp-info-slot .info-i { width: 44px; height: 44px; }
+  .bp-pop.sheet .bp-info-slot .info-i svg { width: 20px; height: 20px; }
   .bp-pop.sheet .bp-tog, .bp-pop.sheet .bp-kid-add { min-height: 44px; font-size: 16px; }
   .bp-pop.sheet .bp-tog { padding-left: 58px; }
   .bp-pop.sheet .bp-tog svg, .bp-pop.sheet .bp-kid-add svg { width: 18px; height: 18px; }

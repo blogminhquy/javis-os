@@ -138,7 +138,7 @@
         if (d && typeof d.nodes === "number") {
           counts[value] = { nodes: d.nodes, links: d.links || 0, capped: !!d.capped, at: Date.now() };
           drawButton();
-          if (open && !reorder) drawList();
+          if (open && !reorder) drawSoon();
         }
       })
       .catch(function () { /* the row keeps its file count */ })
@@ -199,13 +199,13 @@
   // ---- the panel ----
   var open = false, reorder = false, query = "", work = null, saving = false;
   var shade = null, pop = null, listEl = null, searchEl = null, headBtn = null, hintEl = null, errEl = null, footEl = null;
-  var infoBtn = null, infoEl = null;
+  var infoSlot = null, infoSrc = null, infoLang = "";
   // edit: the row form open now, {kind: "new" | "rename" | "delete" | "forget", value, text, err, busy}.
   // view "import": the panel shows the upload form instead of the list. note: one line of news (what just happened).
   var edit = null, view = "list", note = "", imp = { file: null, name: "", busy: false, msg: "", err: false };
-  // F1: the main brains whose sub brain group is open (folder -> true), whether the (i) text is open, and the main
-  // brains that still have sub brains (their Delete is off), worked out on each draw.
-  var openGroups = {}, infoOpen = false, withKids = {};
+  // F1: the main brains whose sub brain group is open (folder -> true), and the main brains that still have sub brains
+  // (their Delete is off), worked out on each draw.
+  var openGroups = {}, withKids = {};
 
   function build() {
     if (pop) return;
@@ -217,10 +217,8 @@
     pop.setAttribute("role", "dialog");
     pop.setAttribute("aria-modal", "true");
     pop.innerHTML =
-      '<div class="bp-head"><span class="bp-title-wrap"><span class="bp-title"></span>' +
-      '<button type="button" class="bp-info-btn" aria-expanded="false" hidden>' + icon("info") + "</button></span>" +
+      '<div class="bp-head"><span class="bp-title-wrap"><span class="bp-title"></span><span class="bp-info-slot" hidden></span></span>' +
       '<button type="button" class="bp-head-btn"></button></div>' +
-      '<div class="bp-info" hidden></div>' +
       '<div class="bp-search-wrap"><span class="bp-search-ic">' + icon("search") + '</span>' +
       '<input type="search" class="bp-search" autocomplete="off" spellcheck="false"></div>' +
       '<div class="bp-hint" hidden></div><div class="bp-err" hidden></div>' +
@@ -232,9 +230,7 @@
     headBtn = pop.querySelector(".bp-head-btn");
     hintEl = pop.querySelector(".bp-hint");
     errEl = pop.querySelector(".bp-err");
-    infoBtn = pop.querySelector(".bp-info-btn");
-    infoEl = pop.querySelector(".bp-info");
-    infoBtn.addEventListener("click", function () { infoOpen = !infoOpen; drawHead(); });
+    infoSlot = pop.querySelector(".bp-info-slot");
     searchEl.addEventListener("input", function () { query = searchEl.value; drawList(); });
     searchEl.addEventListener("keydown", function (e) {
       if (e.key === "ArrowDown") { e.preventDefault(); focusRow(0); }
@@ -244,6 +240,9 @@
     listEl.addEventListener("click", onListClick);
     listEl.addEventListener("keydown", onListKey);
     listEl.addEventListener("pointerdown", onGrab);
+    listEl.addEventListener("pointerdown", function () { pressing = true; });
+    document.addEventListener("pointerup", function () { if (pressing) { pressing = false; if (drawWanted) drawSoon(); } }, true);
+    document.addEventListener("pointercancel", function () { if (pressing) { pressing = false; if (drawWanted) drawSoon(); } }, true);
     listEl.addEventListener("input", onListInput);
     listEl.addEventListener("change", onListChange);
     listEl.addEventListener("dragover", function (e) { if (view === "import") { e.preventDefault(); var d = listEl.querySelector(".bp-drop"); if (d) d.classList.add("over"); } });
@@ -275,16 +274,23 @@
     footEl.hidden = reorder || view === "import";
     // The (i) about sub brains: shown once a sub brain exists or while New brain is open (where it is a choice).
     var all = entries(), anySub = all.some(function (x) { return !!x.parent; });
+    // The text opens in the app's (i) popup (info-tip.js); the button and its hidden source are written once per
+    // language, so a redraw (a count arriving) never pulls the button out from under an open popup.
     var canInfo = view === "list" && !reorder && (anySub || !!(edit && edit.kind === "new"));
-    infoBtn.hidden = !canInfo;
-    infoBtn.setAttribute("aria-expanded", String(canInfo && infoOpen));
-    var what = t("bpick.info_btn", null, "What is a sub brain?");
-    infoBtn.title = what; infoBtn.setAttribute("aria-label", what);
-    infoEl.hidden = !(canInfo && infoOpen);
-    if (!infoEl.hidden) {
-      infoEl.innerHTML = "<p>" + esc(t("bpick.info_1", null, "A sub brain is a corner of its own for one project, under a main brain.")) + "</p>" +
-        "<p>" + esc(t("bpick.info_2", null, "It reads everything in its main brain and shares its assistants, skills and workflows. Its own notes and memory stay in it.")) + "</p>" +
-        "<p>" + esc(t("bpick.info_3", null, "A sub brain never changes its main brain.")) + "</p>";
+    var J = root.JavisInfo, lang = t("bpick.info_btn", null, "What is a sub brain?");
+    if (J && lang !== infoLang) {
+      infoLang = lang;
+      infoSlot.innerHTML = J.btn(lang);
+      // info-tip.js finds the hidden text as the first .info-body after the button's row, so it sits right after the head.
+      if (infoSrc) infoSrc.remove();
+      infoSlot.closest(".bp-head").insertAdjacentHTML("afterend", J.body("<p>" + esc(t("bpick.info_1", null, "A sub brain is a corner of its own for one project, under a main brain.")) + "</p><p>" +
+        esc(t("bpick.info_2", null, "It reads everything in its main brain and shares its assistants, skills and workflows. Its own notes and memory stay in it.")) + "</p><p>" +
+        esc(t("bpick.info_3", null, "A sub brain never changes its main brain.")) + "</p>"));
+      infoSrc = infoSlot.closest(".bp-head").nextElementSibling;
+    }
+    if (infoSlot.hidden !== !(canInfo && J)) {
+      infoSlot.hidden = !(canInfo && J);
+      if (infoSlot.hidden && J) J.close(false);
     }
     if (!footEl.firstChild) {
       footEl.innerHTML =
@@ -469,18 +475,46 @@
       }).join("");
       return;
     }
-    // A redraw (a count arriving, the list reloading) must not steal the box someone is typing in.
+    // A redraw (a count arriving, the list reloading) must not steal the box someone is typing in, nor the row, group
+    // line or button the keyboard is on.
     var fa = document.activeElement, key = fa && fa.getAttribute && listEl.contains(fa) ? fa.getAttribute("data-in") : null;
     var ss = key ? fa.selectionStart : 0, se = key ? fa.selectionEnd : 0;
+    var spot = key ? '[data-in="' + key + '"]' : focusSpot(fa);
     if (view === "import") {
       listEl.innerHTML = importHtml();
     } else {
       drawRows();
     }
-    if (key) {
-      var again = listEl.querySelector('[data-in="' + key + '"]');
-      if (again) { again.focus(); try { again.setSelectionRange(ss, se); } catch (e) {} }
+    if (spot) {
+      var again = listEl.querySelector(spot);
+      if (again) { again.focus({ preventScroll: true }); if (key) { try { again.setSelectionRange(ss, se); } catch (e) {} } }
     }
+  }
+  function cssEsc(v) { return root.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&"); }
+  // A selector that finds the focused element again after the list is rebuilt, or null.
+  function focusSpot(el) {
+    if (!el || !el.getAttribute || !listEl.contains(el)) return null;
+    var g = el.getAttribute("data-tog");
+    if (g != null) return '[data-tog="' + cssEsc(g) + '"]';
+    var act = el.getAttribute("data-act");
+    if (act === "kid-add") return '[data-act="kid-add"][data-parent="' + cssEsc(el.getAttribute("data-parent") || "") + '"]';
+    if (act === "where") return '.bp-where-btn[data-where="' + cssEsc(el.getAttribute("data-where") || "") + '"]';
+    var row = el.closest && el.closest(".bp-row[data-value]");
+    if (!row) return act ? '[data-act="' + cssEsc(act) + '"]' : null;
+    var at = '.bp-row[data-value="' + cssEsc(row.getAttribute("data-value")) + '"]';
+    return el === row ? at : act ? at + ' [data-act="' + cssEsc(act) + '"]' : at;
+  }
+  // Count answers come in bursts (opening a big group asks for each sub brain): they redraw once per frame, and never
+  // while a finger or the mouse is pressed on the list, so a tap is not lost to a button replaced under it.
+  var drawWanted = false, pressing = false;
+  function drawSoon() {
+    drawWanted = true;
+    if (pressing) return;
+    (root.requestAnimationFrame || setTimeout)(function () {
+      if (!drawWanted || pressing) return;
+      drawWanted = false;
+      if (open && !reorder) drawList();
+    });
   }
   function drawRows() {
     var q = fold(query.trim());
@@ -516,7 +550,8 @@
   // New brain form, when it was opened from here).
   function groupHtml(u, newAt) {
     var name = u.x.brainName, here = newAt === name, isOpen = here || !!openGroups[name];
-    var count = esc(t("bpick.kids", { n: "\u0001" }, "{n} sub brains")).replace("\u0001", "<b>" + u.kids.length + "</b>");
+    var count = esc(t("bpick.kids", { count: u.kids.length, n: "\u0001" }, u.kids.length === 1 ? "{n} sub brain" : "{n} sub brains"))
+      .replace("\u0001", "<b>" + u.kids.length + "</b>");
     var html = '<button type="button" class="bp-tog" data-tog="' + esc(name) + '" aria-expanded="' + isOpen + '">' +
       icon(isOpen ? "chevron-down" : "chevron-right") + "<span>" + count + "</span></button>";
     if (!isOpen) return html;
@@ -541,9 +576,9 @@
     build();
     open = true; reorder = false; query = ""; searchEl.value = ""; errEl.hidden = true;
     edit = null; view = "list"; note = ""; if (!imp.busy) imp = { file: null, name: "", busy: false, msg: "", err: false };
-    // F1: only the group holding the brain in use opens by itself; the (i) text starts closed.
+    // F1: only the group holding the brain in use opens by itself.
     var cur0 = current();
-    openGroups = {}; infoOpen = false;
+    openGroups = {};
     if (cur0.parent) openGroups[cur0.parent] = true;
     drawList();
     place();
@@ -574,6 +609,7 @@
   }
   function close() {
     if (!open) return;
+    if (root.JavisInfo) root.JavisInfo.close(false);
     open = false; reorder = false; work = null; edit = null;
     shade.classList.remove("open"); pop.classList.remove("open");
     btn.setAttribute("aria-expanded", "false");
@@ -591,6 +627,8 @@
   }
 
   function onKey(e) {
+    // Escape in the (i) popup closes that popup only (info-tip.js handles it).
+    if (e.key === "Escape" && e.target && e.target.closest && e.target.closest(".info-pop")) return;
     if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
       if (reorder) { reorder = false; work = null; drawList(); }
@@ -964,7 +1002,9 @@
     var rows = Array.prototype.slice.call(listEl.querySelectorAll(".bp-unit"));
     var from = rows.indexOf(row), to = from;
     var startY = e.clientY;
-    var mids = rows.map(function (r) { var b = r.getBoundingClientRect(); return b.top + b.height / 2; });
+    // The slot is found by the main brain's own row (the handle's row), not the whole block with its sub brains, so a
+    // tall group moves as easily as a single row.
+    var mids = rows.map(function (r) { var b = (r.querySelector(".bp-row") || r).getBoundingClientRect(); return b.top + b.height / 2; });
     var h = row.getBoundingClientRect().height;
     row.classList.add("dragging");
     try { grip.setPointerCapture(e.pointerId); } catch (err) {}

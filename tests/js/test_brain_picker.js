@@ -98,11 +98,25 @@ check("New brain asks main or sub, and sends the main brain's folder", () => {
 check("every new text has a Vietnamese and an English line, without long dashes", () => {
   const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
   const keys = ["info_btn", "info_1", "info_2", "info_3", "no_delete_main", "where", "where_main", "where_sub", "parent",
-    "in_main", "kids", "kid_add", "created_sub"].map((k) => "bpick." + k);
+    "in_main", "kids.one", "kids.other", "kid_add", "created_sub"].map((k) => "bpick." + k);
   for (const k of keys) {
     assert.ok(vi[k] && en[k], k);
     assert.ok(!/[\u2013\u2014]/.test(vi[k] + en[k]), k);
   }
-  assert.ok(vi["bpick.kids"].includes("{n}") && en["bpick.kids"].includes("{n}"));
+  assert.ok(vi["bpick.kids.other"].includes("{n}") && en["bpick.kids.one"] === "{n} sub brain");
+});
+check("the (i) text opens in the app's popup, not inside the panel", () => {
+  const src = read("brain-picker.js");
+  assert.ok(src.includes("infoSlot.innerHTML = J.btn(lang);") && src.includes('insertAdjacentHTML("afterend", J.body('));
+  assert.ok(src.includes('e.target.closest(".info-pop")) return;'), "Escape in the popup closes only the popup");
+});
+check("a redraw keeps keyboard focus and waits for a press to end", () => {
+  const src = read("brain-picker.js");
+  assert.ok(src.includes("var spot = key ? '[data-in=\"' + key + '\"]' : focusSpot(fa);"));
+  assert.ok(src.includes("if (open && !reorder) drawSoon();"), "count answers redraw through drawSoon");
+  assert.ok(src.includes("if (!drawWanted || pressing) return;"));
+});
+check("dragging a group is measured by its main brain's row", () => {
+  assert.ok(read("brain-picker.js").includes('(r.querySelector(".bp-row") || r).getBoundingClientRect()'));
 });
 if (process.exitCode) process.exit(process.exitCode);

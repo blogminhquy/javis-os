@@ -131,6 +131,8 @@
   "bpick.parent": "Main brain",
   "bpick.in_main": "In: {name}",
   "bpick.kids": "{n} sub brains",
+  "bpick.kids.one": "{n} sub brain",
+  "bpick.kids.other": "{n} sub brains",
   "bpick.kid_add": "Add a sub brain",
   "bpick.created_sub": "Created {name} under {main}.",
   "paste.title": "Preview pasted text",

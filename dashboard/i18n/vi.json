@@ -131,6 +131,8 @@
   "bpick.parent": "Bộ não chính",
   "bpick.in_main": "Trong: {name}",
   "bpick.kids": "{n} bộ não con",
+  "bpick.kids.one": "{n} bộ não con",
+  "bpick.kids.other": "{n} bộ não con",
   "bpick.kid_add": "Thêm bộ não con",
   "bpick.created_sub": "Đã tạo {name} trong {main}.",
   "paste.title": "Xem trước đoạn dán",
