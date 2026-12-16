@@ -51,21 +51,21 @@ def declared_parent(root) -> str:
 
 def parent_root(root) -> Optional[Path]:
     """The main brain of `root`, or None when `root` is a main brain (no parent, or a parent that is missing, is the
-    brain itself, or is a sub brain in turn)."""
+    brain itself, or is a sub brain in turn).
+
+    Only a brain of the list has a main brain: `root` must sit in BRAINS_DIR, directly or through a link there, and
+    the main brain is always `BRAINS_DIR/<name>`. A folder elsewhere that names a parent (a default brain kept outside
+    BRAINS_DIR, a copied key) is a main brain, so the key can never make a turn read an unrelated sibling folder."""
     name = declared_parent(root)
     if not name:
         return None
-    # Built next to `root` as written, not resolved: a brain in the list may be a link to another drive, and its main
-    # brain is still the folder of that name beside it in BRAINS_DIR. A caller that resolved such a root first gets
-    # the main brain from BRAINS_DIR instead (`_listed_main`), never a folder of that name beside the link target.
+    base = _brains_dir()
     me = Path(str(root))
-    main = me.parent / name
     try:
-        if not main.is_dir():
-            main = _listed_main(me, name)
-            if main is None:
-                return None
-        if main.resolve() == me.resolve():
+        if not _listed(me, base):
+            return None
+        main = base / name
+        if not main.is_dir() or main.resolve() == me.resolve():
             return None
     except OSError:
         return None
@@ -79,20 +79,21 @@ def _brains_dir() -> Path:
     return Path(os.getenv("BRAINS_DIR") or Path(__file__).resolve().parent.parent / "brains")
 
 
-def _listed_main(me: Path, name: str) -> Optional[Path]:
-    """`BRAINS_DIR/<name>` when `me` is a resolved brain that is listed in BRAINS_DIR through a link, else None."""
-    base = _brains_dir()
-    main = base / name
-    if not main.is_dir():
-        return None
-    try:
-        target = me.resolve()
-        for entry in base.iterdir():
-            if entry.is_symlink() and entry.resolve() == target:
-                return main
-    except OSError:
-        return None
-    return None
+def _listed(me: Path, base: Path) -> bool:
+    """Is `me` a brain of the list: a folder directly in `base` (as written or resolved), or the target of a link there.
+    The link scan runs only for a path that is neither, so the usual case costs two comparisons."""
+    base_r = base.resolve()
+    if me.parent.resolve() == base_r:
+        return True
+    target = me.resolve()
+    if target.parent == base_r:
+        return True
+    if not base.is_dir():
+        return False
+    for entry in base.iterdir():
+        if entry.is_symlink() and entry.resolve() == target:
+            return True
+    return False
 
 
 def is_sub(root) -> bool:

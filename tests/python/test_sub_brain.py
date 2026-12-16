@@ -181,14 +181,24 @@ for turn in (turn_context.make("dashboard", la_chu=True), turn_context.make("kan
         turn_context.reset(_tok)
 
 # ---- a brain listed through a link still finds its main brain when a caller resolved it ----
-far = Path(tempfile.mkdtemp(prefix="jv-subbrain-far-")).resolve() / "Linked shop"
+drive = Path(tempfile.mkdtemp(prefix="jv-subbrain-far-")).resolve()
+far = drive / "Linked shop"
 far.mkdir()
+(drive / "Company").mkdir()   # a folder of the main brain's name beside the link target: never the main brain
 sub_brain.write_parent(far, "Company")
 (BR / "Linked shop").symlink_to(far, target_is_directory=True)
 check("the link as written finds the main brain", sub_brain.parent_root(BR / "Linked shop") == BR / "Company")
-check("so does the resolved target", sub_brain.parent_root(far) == BR / "Company")
+check("so does the resolved target, not the folder beside it", sub_brain.parent_root(far) == BR / "Company")
 (BR / "Linked shop").unlink()
-check("an unlisted folder naming a parent is a main brain", sub_brain.parent_root(far) is None)
+check("an unlisted folder naming a parent is a main brain, even with that folder beside it",
+      sub_brain.parent_root(far) is None)
+home = Path(tempfile.mkdtemp(prefix="jv-subbrain-home-")).resolve()
+(home / "Documents").mkdir()
+(home / "javis-brain").mkdir()
+sub_brain.write_parent(home / "javis-brain", "Documents")
+check("a brain outside BRAINS_DIR never takes a sibling folder as its main brain",
+      sub_brain.parent_root(home / "javis-brain") is None
+      and mcp_hub._main_brain_path(str(home / "javis-brain"), "../Documents/x.md") is None)
 
 # ---- javis_wiki covers both, reads the main brain only when asked ----
 state = Path(os.environ["JAVIS_STATE_DIR"])
