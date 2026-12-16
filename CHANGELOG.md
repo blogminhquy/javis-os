@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.747.1] - 2026-12-16
+### Sửa lỗi
+- **Dùng API key cũng xem được ảnh dán vào khung chat.** Trước đây với OpenRouter, Gemini API, Anthropic API và các engine API khác, ảnh kéo thả hay dán vào chat không tới được model, Javis bảo chép chữ trong ảnh ra. Giờ ảnh đi thẳng vào lượt chat và chính model đang chạy nhìn ảnh. Model nào không nhận ảnh thì Javis gửi lại không kèm ảnh và nói rõ model đó không xem được ảnh.
+- **Thẻ Claude Code trên Windows báo khi chưa có token dài hạn.** Máy chạy bằng phiên đăng nhập claude.ai mà chưa dán token 1 năm giờ hiện dòng vàng "Chưa có token dự phòng" cạnh nút Dán token, thay vì chỉ có mỗi nút.
+
 ## [0.747.0] - 2026-12-16
 ### Thêm mới
 - **Gỡ nhiều Fanpage một lượt.** Cửa sổ Fanpage đã kết nối có ô tích ở mỗi Trang, ô "Chọn tất cả" và nút "Gỡ đã chọn". Chọn tất cả chỉ tích các Trang đang hiện theo ô tìm, nên tìm một App ID rồi chọn tất cả là gỡ đúng các Trang của App đó. Cuối cùng báo bao nhiêu Trang đã gỡ, bot nào đã tắt và Trang nào lỗi.
