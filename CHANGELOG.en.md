@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.747.1] - 2026-12-16
+### Fixed
+- **Images pasted into the chat work on an API key.** With OpenRouter, Gemini API, Anthropic API and the other API engines, an image dropped or pasted into the chat never reached the model, and Javis asked you to copy the text out of it. The image now rides the chat turn and the model running it looks at it. A model that does not take images gets the turn again without them and says plainly that it cannot see images.
+- **The Claude Code card on Windows says when there is no long-lived token.** A machine running on the claude.ai sign-in with no one-year token pasted now shows the amber "No backup token" row next to Paste token, instead of the button alone.
+
 ## [0.747.0] - 2026-12-16
 ### Added
 - **Disconnect several Facebook Pages at once.** The connected Pages dialog has a tick box on each Page, a "Select all" box and a "Disconnect selected" button. Select all ticks only the Pages the search shows, so searching an App ID then selecting all removes just that app's Pages. The end shows how many were removed, which bots switched off and which Pages failed.
