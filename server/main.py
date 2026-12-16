@@ -13,6 +13,7 @@ import brain_seed_i18n   # file hạt giống của brain mới theo ngôn ngữ
 import brain_label   # tên hiển thị của brain, tách khỏi thư mục (0.219.0)
 import brain_export   # xuất/nhập cả bộ não thành một file .zip (2026-11-09)
 import brain_order   # thứ tự brain trong bảng chọn: chủ tự sắp, còn lại theo tên hiển thị (0.431.0)
+import sub_brain     # bộ não con: một brain lồng dưới bộ não chính, đọc được bộ não chính (F1, 2026-12-16)
 import vault_tree_prefs   # pinned folders and folders open by default in the Vault tree (2026-11-11)
 import default_brain   # which brain is the default: a choice since 2026-11-09, `Brain Default` until one is made
 import kept            # values the event loop reads from memory instead of waiting for the disk (2026-11-13)
@@ -969,6 +970,29 @@ def _fit_memory_index(mem: str, cap: int = None) -> str:
     return main_prompt_rendering.fit_memory_index(mem, cap or MEMORY_INDEX_MAX)
 
 
+def _main_brain_block(root, include_memory: bool = True) -> str:
+    """F1 (sub_brain.py): what a turn in a sub brain needs to know about its main brain, "" in a main brain. Where the
+    main brain is and that it is read-only, and, with `include_memory`, the main brain's memory index after this brain's
+    own one (which wins where they differ)."""
+    try:
+        main = sub_brain.parent_root(root)
+    except Exception:  # noqa: BLE001
+        main = None
+    if main is None:
+        return ""
+    text = ("\n\n# === BỘ NÃO CHÍNH (main brain of this sub brain, read only) ===\n"
+            f"This brain is a sub brain of \"{brain_label.display(main)}\". The main brain's folder is {main}. When a "
+            "question needs its notes, read them there with an ABSOLUTE path (javis_read_file, javis_list_dir and "
+            "javis_search_files accept one). Never write, move or delete anything in the main brain: notes, memories and "
+            "files written in this chat go into this brain.")
+    if include_memory:
+        mem = sub_brain.main_memory_text(main)
+        if mem.strip():
+            text += ("\nShared memory of the main brain (read only; the memory of this brain above wins where they "
+                     "differ):\n" + _fit_memory_index(mem, MEMORY_INDEX_MAX // 2))
+    return text
+
+
 # ── Khối PROJECT ghép vào system prompt ──────────────────────────────────────
 #
 # Đây là thứ biến "Project" từ một cái nhãn lọc giao diện thành thứ THỰC SỰ đổi hành xử.
@@ -1581,6 +1605,7 @@ def build_system_prompt(brain: str = "brain", include_memory: bool = True,
         base += main_prompt_rendering.render_memory_block(mem, memory_cap=MEMORY_INDEX_MAX)
     if not memory_control.learning_enabled(_brain_memory_dir(brain)):
         base += memory_control.LEARNING_OFF_NOTE
+    base += _main_brain_block(_brain_root(brain), include_memory)
     # Ngay sau bộ nhớ, TRƯỚC lớp agentic: hướng dẫn project là luật hành xử, phải đứng cùng
     # khu với CLAUDE.md và MEMORY.md chứ không lẫn vào khối đường dẫn kỹ thuật bên dưới.
     if project_id:
@@ -1758,6 +1783,9 @@ def build_adaptive_source_prompt(brain: str = "brain", include_memory: bool = Fa
             memory = ""
         if memory.strip():
             parts.append("# Memory fallback\n" + _fit_memory_index(memory))
+    main_block = _main_brain_block(root, include_memory).strip()
+    if main_block:
+        parts.append(main_block)
     if include_skills:
         try:
             system_sync.ensure_synced(root)
@@ -11799,9 +11827,14 @@ def _list_brains_sync() -> dict:
                 is_default = False
             # `name` stays the FOLDER (the brain's address: delete, /brains/<folder>/..., backups); `label` is what to show
             # (0.219.0, brain_label): a rename sets the label and never moves the folder.
+            # F1 (sub_brain.py): `parent` is the folder of the main brain a sub brain is drawn under, "" for a main brain.
+            try:
+                main = sub_brain.parent_root(p)
+            except Exception:
+                main = None
             out.append({"name": p.name, "label": brain_label.display(p), "path": str(p), "notes": notes,
                         "notes_capped": notes >= _BRAINS_MD_CAP,
-                        "is_default": is_default})
+                        "is_default": is_default, "parent": main.name if main is not None else ""})
     except Exception as e:
         return {"dir": str(base), "brains": [], "error": str(e)}
     # Counts of brains that are gone are dropped, so the memory never outgrows the list of brains.
@@ -11933,22 +11966,37 @@ async def sessions_set_pin_order(order: str = Form("[]")):
 
 
 @app.post("/brains/new")
-async def new_brain(name: str = Form(...)):
-    """Tạo brain mới = folder con trong BRAINS_DIR + seed cấu trúc chuẩn."""
+async def new_brain(name: str = Form(...), parent: str = Form("")):
+    """Tạo brain mới = folder con trong BRAINS_DIR + seed cấu trúc chuẩn.
+
+    `parent` (F1, sub_brain.py): the folder of a main brain makes the new brain a sub brain of it. The folder is still
+    a sibling in BRAINS_DIR; only its own Javis/brain.json names the main brain."""
     safe = _safe_brain_name(name)
     if not safe:
         return JSONResponse({"ok": False, "error": localefmt.chu("Tên brain không hợp lệ", "Invalid brain name")}, status_code=400)
     root = Path(BRAINS_DIR) / safe
     if root.exists():
         return JSONResponse({"ok": False, "error": localefmt.chu("Brain đã tồn tại", "Brain already exists")}, status_code=400)
+    parent_folder = parent.strip() if isinstance(parent, str) else ""   # a direct call gets the Form default
+    if parent_folder:
+        why = sub_brain.check_parent(BRAINS_DIR, parent_folder)
+        if why:
+            msg = {
+                "nested": localefmt.chu("Brain này là bộ não con, không chứa được bộ não con khác.",
+                                        "That brain is a sub brain, so it cannot hold another sub brain."),
+                "missing": localefmt.chu("Không có bộ não chính này.", "That main brain does not exist."),
+            }.get(why) or localefmt.chu("Bộ não chính không hợp lệ", "Invalid main brain")
+            return JSONResponse({"ok": False, "error": msg, "code": why}, status_code=404 if why == "missing" else 400)
     try:
         _ensure_brain_scaffold(root)
+        if parent_folder:
+            sub_brain.write_parent(root, parent_folder)
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
     finally:
         _brain_paths_changed()
     git_brain.clear_tombstone(BRAINS_DIR, safe)   # dựng lại não cùng tên -> gỡ giấy báo tử để không bị xoá oan
-    return {"ok": True, "name": safe, "path": str(root)}
+    return {"ok": True, "name": safe, "path": str(root), "parent": parent_folder}
 
 
 @app.post("/brains/label")
@@ -12006,6 +12054,14 @@ async def delete_brain(name: str = Form(...), confirm: str = Form("")):
                                                                  "The default Brain cannot be deleted. Make another brain the default first.")}, status_code=400)
     if not root.is_dir():
         return JSONResponse({"ok": False, "error": localefmt.chu("Brain không tồn tại", "Brain does not exist")}, status_code=404)
+    # F1: a main brain that still has sub brains stays. Deleting it would leave them as main brains that no longer read
+    # what they were made to read, without a word.
+    subs = await asyncio.to_thread(sub_brain.children, BRAINS_DIR, safe)
+    if subs:
+        return JSONResponse({"ok": False, "code": "has_sub_brains", "sub_brains": subs,
+                             "error": localefmt.chu(f"Brain này còn {len(subs)} bộ não con. Xoá các bộ não con trước.",
+                                                    f"This brain still has {len(subs)} sub brain(s). Delete them first.")},
+                            status_code=400)
     trash_dir = str(cfgmod.STATE_DIR / "brain-trash")
 
     def _trash_and_mark():
@@ -12080,6 +12136,12 @@ async def brain_set_default(brain: str = Form(...)):
         old = None
     if old is not None and root == old:
         return {"ok": True, "name": root.name, "label": brain_label.display(root), "unchanged": True}
+    # F1: the default brain is always a main brain (the owner's choice, 2026-12-16): a sub brain gets no star.
+    if sub_brain.is_sub(root):
+        return JSONResponse({"ok": False, "code": "sub_brain",
+                             "error": localefmt.chu("Bộ não con không đặt làm mặc định được. Chọn một bộ não chính.",
+                                                    "A sub brain cannot be the default. Pick a main brain.")},
+                            status_code=400)
     # Projects still saved by the short name "brain" belong to the brain that is the default until now: pin them to its
     # path before the short name starts meaning another brain.
     await asyncio.to_thread(_rekey_projects)
