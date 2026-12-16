@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.748.2] - 2026-12-16
+### Sửa lỗi
+- Mười một file test viết kiểu pytest trước nay không chạy bài nào trong CI mà vẫn báo xanh. Giờ mỗi file tự gọi pytest khi chạy, và một bài kiểm mới báo đỏ nếu file test nào thiếu đoạn này.
+### Cải thiện
+- Dựng lại chỉ mục trí nhớ khi một ghi nhớ đổi nhanh hơn khoảng ba lần với bộ não có vài nghìn ghi nhớ.
+
 ## [0.748.1] - 2026-12-16
 ### Bảo mật
 - **Lượt Antigravity của chatbot và của tài khoản khác chủ không còn đọc ghi được thư mục tạm chung của máy.** Đo trên máy thật cho thấy Antigravity tự xin quyền trước mọi việc ngoài thư mục làm việc của nó, trừ thư mục tạm của hệ thống. Giờ mỗi lượt có thư mục tạm riêng nằm trong thư mục trống của chính lượt đó, nên agy không chạm được gì bên ngoài mà không bị Javis từ chối.
