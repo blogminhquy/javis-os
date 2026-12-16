@@ -108,6 +108,36 @@ r = body(asyncio.run(main.capability_meta(kind="agent", slug="pinme", brain=str(
 check("pinning an inherited agent pins the sub brain's copy", (shop / "agents" / "pinme.md").is_file()
       and not main._read_md(shop / "agents" / "pinme.md")[0].get("pinned"))
 
+# ---- a chat with an inherited agent or workflow can be opened; its documents come from the main brain ----
+agent(company, "sales", "Sales", "Sell crates.",
+      assets={"files": [{"path": "sources/price.md", "name": "price", "pinned": True}], "links": []})
+before[company / "agents" / "sales.md"] = (company / "agents" / "sales.md").read_bytes()
+(company / "sources").mkdir()
+(company / "sources" / "price.md").write_text("MAIN PRICE LIST", encoding="utf-8")
+(shop / "sources").mkdir()
+(shop / "sources" / "price.md").write_text("SHOP NOTES", encoding="utf-8")
+before[company / "sources" / "price.md"] = (company / "sources" / "price.md").read_bytes()
+for ch in ("agent:sales", "workflow:weekly"):
+    r = body(main._sessions_new(str(shop), ch))
+    check(f"a new chat with the inherited {ch.split(':')[0]} opens", isinstance(r, dict) and bool(r.get("id"))
+          and r.get("channel") == ch)
+sysprompt_of = main._workflow_agent_helpers(str(shop), None)[1]
+p = sysprompt_of("sales")
+p = max((x for x in p if isinstance(x, str)), key=len) if isinstance(p, tuple) else p
+check("an inherited agent's pinned document is read from the main brain",
+      "MAIN PRICE LIST" in p and "SHOP NOTES" not in p and str(company) in p)
+got = body(asyncio.run(main.agent_assets_list(slug="sales", brain=str(shop))))
+check("its document list opens in the sub brain", got.get("ok") and got["files"][0]["path"] == "sources/price.md")
+
+bare = BR / "Bare"
+bare.mkdir()
+twig = BR / "Twig"
+twig.mkdir()
+sub_brain.write_parent(twig, "Bare")
+main.agents_index(str(twig))
+main.workflows_index(str(twig))
+check("reading a sub brain never creates folders in its main brain", sorted(p.name for p in bare.iterdir()) == [])
+
 # ---- workflows ----
 wl = {w["slug"]: w for w in main.workflows_index(str(shop))}
 check("the sub brain lists the main brain's workflow", wl.get("weekly", {}).get("inherited") is True)
@@ -131,6 +161,22 @@ check("and reads it", asset is not None and "Use the list." in asset.text)
 check("writes still resolve only inside the sub brain", skill_router.resolve_skill_file(str(shop), "pricing") is None)
 check("a main brain lists nothing inherited",
       all(not s.get("inherited") for s in skill_router.list_skills(str(company))))
+
+(company / "skills" / "pricing" / "references").mkdir()
+(company / "skills" / "pricing" / "references" / "list.md").write_text("crate list", encoding="utf-8")
+txt = (company / "skills" / "pricing" / "SKILL.md").read_text(encoding="utf-8")
+(company / "skills" / "pricing" / "SKILL.md").write_text(txt.replace("group: Sales\n", "group: Sales\ndescription_en: Price "
+                                                                    "crates.\n"), encoding="utf-8")
+for f in (company / "skills" / "pricing").rglob("*"):
+    if f.is_file():
+        before[f] = f.read_bytes()
+r = body(asyncio.run(main.save_skill(name="pricing", description="Price fish sauce crates for the shop.",
+                                    group="Sales", body="Use the shop list.", slug="pricing", brain=str(shop))))
+own_skill = shop / "skills" / "pricing"
+check("saving an inherited skill copies its whole folder first", r.get("ok")
+      and (own_skill / "references" / "list.md").is_file())
+meta, sbody = main._read_md(own_skill / "SKILL.md")
+check("and keeps its translations", meta.get("description_en") == "Price crates." and "shop list" in sbody)
 
 # ---- the main brain was never written ----
 after = {p: p.read_bytes() for p in company.rglob("*") if p.is_file() and not p.name.endswith(".tmp")}

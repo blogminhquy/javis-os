@@ -555,10 +555,6 @@ def skill_manifest_signature(root) -> tuple:
                 rows.append((relative, stat.st_mtime_ns, stat.st_size))
             except (OSError, ValueError):
                 continue
-    # F1: a sub brain lists its main brain's skills too, so a change there changes this signature as well.
-    main = _main_root(root)
-    if main is not None:
-        rows.extend(("main:" + r[0], r[1], r[2]) for r in skill_manifest_signature(main))
     return tuple(sorted(rows))
 
 

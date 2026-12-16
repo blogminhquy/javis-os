@@ -13160,10 +13160,50 @@ def _agent_file(brain: str, slug: str):
     return None
 
 
+def _main_sub_dir(brain, new_name: str, old_rel: str):
+    """F1b: `_brain_sub` of the main brain when `brain` is a sub brain, else None. Never creates a folder there: a
+    sub brain only reads its main brain."""
+    main = sub_brain.parent_root(_brain_root(brain))
+    if main is None:
+        return None
+    for d in (Path(main) / new_name, Path(main) / old_rel):
+        if d.is_dir():
+            return d
+    return None
+
+
 def _main_agents_dir(brain):
     """F1b: the agents folder of the main brain when `brain` is a sub brain (sub_brain.py), else None."""
+    return _main_sub_dir(brain, "agents", "Javis/agents")
+
+
+# Forks of an inherited workflow, one at a time: a pin and a save of the same workflow arriving together must not copy
+# the main brain's version over the save that just landed. Agent forks run under _AGENT_META_LOCK instead.
+_WORKFLOW_FORK_LOCK = __import__("threading").Lock()
+
+
+def _copy_into(src: Path, dst: Path) -> Path:
+    """Copy `src` to `dst` through a temporary file of its own, so two copies never share a temporary name."""
+    import tempfile
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(dst.parent), prefix="." + dst.name + ".", suffix=".fork")
+    os.close(fd)
+    try:
+        shutil.copy2(src, tmp)
+        os.replace(tmp, dst)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    return dst
+
+
+def _agent_asset_brain(brain, slug):
+    """The brain an agent's pinned documents are read from: its main brain while the sub brain only inherits it (the
+    paths were pinned there), else `brain` itself. Read only, like the rest of the main brain."""
+    if _inherited_agent_file(brain, slug) is None:
+        return brain
     main = sub_brain.parent_root(_brain_root(brain))
-    return _brain_sub(main, "agents", "Javis/agents") if main is not None else None
+    return str(main) if main is not None else brain
 
 
 def _inherited_agent_file(brain, slug):
@@ -13176,8 +13216,8 @@ def _inherited_agent_file(brain, slug):
     if d is None or not d.is_dir():
         return None
     import unicodedata
-    for dang in dict.fromkeys((slug, unicodedata.normalize("NFC", slug), unicodedata.normalize("NFD", slug))):
-        f = d / f"{dang}.md"
+    for form in dict.fromkeys((slug, unicodedata.normalize("NFC", slug), unicodedata.normalize("NFD", slug))):
+        f = d / f"{form}.md"
         if f.is_file():
             return f
     return None
@@ -13200,16 +13240,12 @@ def _agent_read_path(brain, slug):
 def _fork_inherited_agent(brain, slug):
     """Editing an agent a sub brain inherits: copy it into the sub brain first and edit the copy, so the main brain is
     never written. Returns the copy's path, or None when there was nothing to copy. The agent's memory and chats stay
-    the sub brain's own (they always lived in the brain the chat ran in)."""
+    the sub brain's own (they always lived in the brain the chat ran in). The copy is the sub brain's own assistant, so
+    its pinned documents are then looked up in the sub brain, as for any assistant of that brain."""
     src = _inherited_agent_file(brain, slug)
     if src is None:
         return None
-    dst = _agents_dir(brain) / src.name
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dst.with_name(dst.name + ".fork.tmp")
-    shutil.copy2(src, tmp)
-    os.replace(tmp, dst)
-    return dst
+    return _copy_into(src, _agents_dir(brain) / src.name)
 
 
 def _agent_assets_sua(brain: str, slug: str, doi):
@@ -13247,7 +13283,7 @@ def _agent_add_doc(brain: str, slug: str, rel: str, name: str = ""):
 
 @app.get("/agents/{slug}/assets")
 async def agent_assets_list(slug: str, brain: str = Query("brain")):
-    f = _agent_md_path(brain, slug)
+    f = _agent_read_file(brain, slug)   # F1b: an inherited assistant shows its list too; adding to it makes the copy
     if not f:
         return JSONResponse({"error": "not found"}, status_code=404)
     meta, _body = _read_md(f)
@@ -13526,6 +13562,12 @@ async def save_skill(name: str = Form(...), description: str = Form(""), group: 
     # SỬA skill đang TẮT thì GIỮ nguyên trạng thái tắt (ghi lại vào .disabled), không tự bật lên
     # + không để lại bản mồ côi. Skill MỚI (chưa có ở đâu) → ghi vào vị trí BẬT (mặc định bật).
     disabled_dir = sk / ".disabled" / slug
+    # F1b: saving a skill this sub brain only inherits copies the main brain's whole skill folder (references, scripts,
+    # translations) into the sub brain first, then edits the copy. The main brain is never written.
+    if not disabled_dir.is_dir() and not skill_router.resolve_skill_file(root, slug):
+        found = skill_router.resolve_inherited(root, slug)
+        if found is not None and Path(found[0]).resolve() != Path(root).resolve() and not (sk / slug).exists():
+            await asyncio.to_thread(shutil.copytree, found[1].parent, sk / slug, symlinks=True)
     d = disabled_dir if disabled_dir.is_dir() else (sk / slug)
     d.mkdir(parents=True, exist_ok=True)
     meta = {"name": name, "description": description, "group": (group or "Chung").strip()}
@@ -15355,8 +15397,7 @@ async def files_taskcheck(brain: str = Form("brain"), path: str = Form(...),
 # ---- Workflows ----
 def _main_workflows_dir(brain):
     """F1b: the workflows folder of the main brain when `brain` is a sub brain (sub_brain.py), else None."""
-    main = sub_brain.parent_root(_brain_root(brain))
-    return _brain_sub(main, "workflows", "Javis/workflows") if main is not None else None
+    return _main_sub_dir(brain, "workflows", "Javis/workflows")
 
 
 def _inherited_workflow_file(brain, slug):
@@ -15377,16 +15418,13 @@ def _workflow_read_path(brain, slug):
 
 
 def _fork_inherited_workflow(brain, slug):
-    """Copy an inherited workflow into the sub brain before it is edited there (`_fork_inherited_agent`)."""
-    src = _inherited_workflow_file(brain, slug)
-    if src is None:
-        return None
-    dst = _workflows_dir(brain) / src.name
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dst.with_name(dst.name + ".fork.tmp")
-    shutil.copy2(src, tmp)
-    os.replace(tmp, dst)
-    return dst
+    """Copy an inherited workflow into the sub brain before it is edited there (`_fork_inherited_agent`). The check and
+    the copy run under one lock, so a second edit arriving meanwhile finds the copy and leaves it alone."""
+    with _WORKFLOW_FORK_LOCK:
+        src = _inherited_workflow_file(brain, slug)
+        if src is None:
+            return None
+        return _copy_into(src, _workflows_dir(brain) / src.name)
 
 
 def workflows_index(brain: str) -> list:
@@ -16747,10 +16785,16 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         # Đây là cơ chế "tự thông minh lên LÚC DÙNG" chủ repo chốt 16/08: agent tự đúc
         # bài học ngay trong lượt chạy, KHÔNG có job nền nào quét hàng loạt.
         mem_path = _brain_memory_dir(brain) / "agents" / aslug / "MEMORY.md"
+        # F1b: an assistant the sub brain only inherits had its documents pinned in the main brain: read them there.
+        asset_brain = _agent_asset_brain(brain, aslug)
+        assets = _agent_assets_block(asset_brain, ameta)
+        if assets and asset_brain != brain:
+            assets += (f"These paths are inside the main brain ({asset_brain}), read only: open one by its absolute "
+                       "path there.\n")
         sysprompt = (
             f"Bạn là agent **{ameta.get('name', aslug)}**.\nVai trò: {ameta.get('role','')}\n{abody}\n\n"
             f"Skills khả dụng: {', '.join(ameta.get('skills', []) or []) or '(không)'}. Dùng skill khi cần.\n"
-            + _agent_assets_block(brain, ameta)
+            + assets
             + f"\n# Bộ nhớ của bạn (file: {mem_path}):\n{amem or '(chưa có ký ức nào)'}\n"
             + (_AGENT_RECALL_NOTE.replace("{slug}", aslug) if (_recall is not None and _recall.indexed) else "")
             + _AGENT_LESSON_RULE.replace("{cap}", str(_BAI_HOC_TRAN))
@@ -20292,6 +20336,26 @@ def _gather_capabilities(brain: str, skills=None) -> dict:
                                       "group": _nhom_cua(m),
                                       "agents": [s.get("agent") for s in steps if isinstance(s, dict)],
                                       "n_steps": len(steps)})
+    # F1b: a sub brain also has its main brain's agents and workflows, so the duplicate check before creating one sees
+    # them too (its skills come from list_skills below).
+    for kind, main_dir in (("agents", _main_agents_dir(brain)), ("workflows", _main_workflows_dir(brain))):
+        if main_dir is None:
+            continue
+        own = {c["slug"] for c in caps[kind]}
+        for f in sorted(main_dir.glob("*.md")):
+            if f.stem in own or (kind == "agents" and javis_core.is_core_slug(f.stem)):
+                continue
+            m, _ = _read_md(f)
+            if kind == "agents":
+                caps[kind].append({"slug": f.stem, "name": m.get("name", f.stem), "role": m.get("role", ""),
+                                   "model": m.get("model", ""), "tags": agent_tags.tags_of(m),
+                                   "skills": m.get("skills", []) or [], "inherited": True})
+            else:
+                steps = m.get("steps", []) or []
+                caps[kind].append({"slug": f.stem, "name": m.get("name", f.stem),
+                                   "status": workflow_graph.workflow_status(m), "description": m.get("description", ""),
+                                   "group": _nhom_cua(m), "agents": [x.get("agent") for x in steps if isinstance(x, dict)],
+                                   "n_steps": len(steps), "inherited": True})
     # Skill: canonical <root>/skills + fallback .claude/skills + .agents (qua skill_router, de-dup).
     caps["skills"] = [{"slug": s["slug"], "name": s["name"], "description": s["description"],
                        "group": s["group"], "enabled": s["enabled"]}
@@ -28214,14 +28278,15 @@ def _sessions_new(brain: str, channel: str):
         sid = get_store().create_session(brain=_brain_key(brain), engine="cli", channel=javis_core.CHANNEL,
                                          title=javis_core.NAME)
         return {"id": sid, "channel": javis_core.CHANNEL}
-    thu_muc = _agents_dir(brain) if loai == "agent" else _workflows_dir(brain)
-    if not (thu_muc / f"{slug}.md").exists():
+    # F1b: a sub brain also opens a chat with an assistant or workflow it inherits from its main brain.
+    source_file = _agent_read_path(brain, slug) if loai == "agent" else _workflow_read_path(brain, slug)
+    if not source_file.exists():
         return JSONResponse({"error": localefmt.chu(f"{loai} '{slug}' không có trong brain này",
                                                     f"{loai} '{slug}' is not in this brain")}, status_code=404)
     store = get_store()
     sid = store.create_session(brain=_brain_key(brain), engine="cli", channel=ch)
     if loai == "agent":
-        meta, _ = _read_md(thu_muc / f"{slug}.md")
+        meta, _ = _read_md(source_file)
         mdl, prov = (meta.get("model") or "").strip(), (meta.get("model_provider") or "").strip()
         if mdl and prov:
             try:
@@ -28278,16 +28343,13 @@ def _partner_unread(brain, skip=None) -> dict:
     red dots of its history always agree. Assistants and workflows whose file is gone are left out (no row to show)."""
     root = _brain_key(brain)
     out = {"agents": {}, "workflows": {}}
-    wf_dir = None
     for ch, v in get_store().channel_unread(_brain_keys(brain), ("agent:", "workflow:"), skip=skip).items():
         kind, slug = ch.split(":", 1)
         if kind == "agent":
-            if javis_core.is_core_slug(slug) or _agent_md_path(root, slug):
+            if javis_core.is_core_slug(slug) or _agent_read_file(root, slug):
                 out["agents"][slug] = v
         elif skill_router.valid_file_slug(slug):
-            if wf_dir is None:
-                wf_dir = _workflows_dir(root)
-            if (wf_dir / f"{slug}.md").is_file():
+            if _workflow_read_path(root, slug).is_file():   # F1b: inherited workflows count too
                 out["workflows"][slug] = v
     return out
 
@@ -39066,7 +39128,7 @@ def _dm_reaction_author(sess: dict) -> tuple:
     if pin:
         a = rs.agent_any(pin["agent_key"]) or {}
         return pin["agent_key"], int(a.get("config_version") or 0)
-    if not (_agent_read_path(sess.get("brain"), slug)).is_file():
+    if not (_agents_dir(sess.get("brain")) / f"{slug}.md").is_file():
         live = rs.agent(bkey, slug)
         return (live["agent_key"], int(live["config_version"])) if live else ("", 0)
     try:
