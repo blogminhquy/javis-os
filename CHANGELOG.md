@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.747.2] - 2026-12-16
+### Sửa lỗi
+- **Đổi brain mặc định không còn làm mất thư mục project.** Trước đây menu project của brain vừa đặt làm mặc định trống trơn, còn project của brain cũ lại chạy sang. Nay mỗi project nằm đúng brain của nó, project cũ tự về đúng chỗ khi khởi động lại.
+
 ## [0.747.1] - 2026-12-16
 ### Sửa lỗi
 - **Dùng API key cũng xem được ảnh dán vào khung chat.** Trước đây với OpenRouter, Gemini API, Anthropic API và các engine API khác, ảnh kéo thả hay dán vào chat không tới được model, Javis bảo chép chữ trong ảnh ra. Giờ ảnh đi thẳng vào lượt chat và chính model đang chạy nhìn ảnh. Model nào không nhận ảnh thì Javis gửi lại không kèm ảnh và nói rõ model đó không xem được ảnh.
