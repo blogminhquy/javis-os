@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.748.0] - 2026-12-16
+### Thêm mới
+- **Tài khoản khác chủ nhắn Javis qua Telegram, Zalo bằng đúng quyền của mình.** Mỗi tài khoản có một công tắc cho từng kênh. Bật rồi thì người đó lấy mã 6 số, gửi cho bot của chủ từ chat riêng, và từ đó tin nhắn chạy y như khi họ chat trên web: cùng brain, cùng quyền, cùng bộ não. Chỉ nhận tin chữ, không có lệnh của chủ, gửi /unlink để bỏ gắn.
+### Bảo mật
+- **Chỉ chủ máy đặt được chatbot ở mức toàn quyền**, kể cả ngoại lệ cho từng cuộc chat.
+- **Bot Telegram, Zalo của chủ chỉ chạy lượt của chủ cho chat trong danh sách cho phép**, kể cả tin đã xếp hàng chờ. Người lạ nhắn lệnh cho bot Zalo của chủ (đổi bộ não, đổi brain...) giờ nhận mã ghép nối thay vì lệnh được chạy.
+
 ## [0.747.2] - 2026-12-16
 ### Sửa lỗi
 - **Đổi brain mặc định không còn làm mất thư mục project.** Trước đây menu project của brain vừa đặt làm mặc định trống trơn, còn project của brain cũ lại chạy sang. Nay mỗi project nằm đúng brain của nó, project cũ tự về đúng chỗ khi khởi động lại.
