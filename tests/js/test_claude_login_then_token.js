@@ -221,6 +221,19 @@ async function press(btn) { await btn.onclick(); for (let i = 0; i < 5; i++) awa
       byId.cliAction.innerHTML.includes("models.tok_switch") && !byId.cliAction.innerHTML.includes("models.tok_backup_off"));
   }
 
+  {
+    // 2026-12-16: Windows (no pseudo-terminal, the token is pasted) signed in with no token: the amber row says the
+    // one-year backup is missing, next to Paste token. It used to show Paste token alone.
+    const { ctx } = load({ "/claude/status": { connected: true, auth_mode: "subscription", auth_token_auto: false,
+      auth_login_first: false, cap_nhat: {} } });
+    const { el, byId } = makeDom();
+    await ctx.refreshClaudeCard(el);
+    const h = byId.cliAction.innerHTML;
+    check("Windows, signed in, no token: the amber no-backup row shows", /prov-tok-row warn[\s\S]*models\.tok_backup_off/.test(h));
+    check("with Paste token and the manual (i), one (i) only", h.includes("data-tok-paste") && h.includes("models.tok_info_manual_on")
+      && (h.match(/class="info-i/g) || []).length <= 1);
+  }
+
   // ---- 6. Strings ----
   const KEYS = ["models.tok_step1", "models.conn_s1_first", "models.tok_step2", "models.tok_s1_backup",
     "models.tok_later", "models.tok_backup_off", "models.tok_backup_btn", "models.tok_backup_info",

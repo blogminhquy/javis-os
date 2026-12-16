@@ -208,6 +208,11 @@ def not_connected_reason() -> str:
         "try again - it uses your ChatGPT plan, no API key needed.")
 
 
+def _owner_upload(path) -> bool:
+    import mcp_hub   # here, not at the top: mcp_hub loads the plugins that import this module
+    return mcp_hub.owner_upload(path)
+
+
 async def describe_images(paths: List[str], question: str = "", vault_root: Optional[str] = None,
                           labels: Optional[List[str]] = None, timeout_s: float = 180.0) -> dict:
     """Send up to MAX_IMAGES brain images to ChatGPT and return `{ok, text, count}` or `{ok: False, error}`."""
@@ -227,7 +232,9 @@ async def describe_images(paths: List[str], question: str = "", vault_root: Opti
     # Read every file BEFORE spending a network call: a wrong path is reported by name, not as a vague model answer.
     data_urls = []
     for p in paths:
-        r = image_gen.read_reference_image(p, vault_root)
+        # 2026-12-16: an image the owner just dropped into the chat sits outside the brain (the upload area); the owner's
+        # own turn may show it too, nothing else may.
+        r = image_gen.read_reference_image(p, vault_root, allow_outside=_owner_upload)
         if not r.get("ok"):
             return {"ok": False, "error": r.get("error") or localefmt.chu(f"Không đọc được ảnh '{p}'.", f"Could not read image '{p}'.")}
         data_urls.append(r["data_url"])

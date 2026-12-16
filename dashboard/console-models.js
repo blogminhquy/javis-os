@@ -2416,11 +2416,14 @@
         <div id="cliTokMsg" class="prov-msg"></div>`;
     }
     if (mode === "switch") {
-      // first: signed in, no token behind it (Later on step 2): amber row, one button for the token
-      return `${first ? `<div class="prov-tok-row warn">${ic("triangle-alert")}<span>${esc(t("models.tok_backup_off"))}</span>${infoBtn()}</div>` : ""}
+      // first: signed in, no token behind it (Later on step 2): amber row, one button for the token.
+      // 2026-12-16: same row where the card cannot make the token itself (Windows): the card showed only "Paste token",
+      // so a machine running on the sign-in alone, with no one-year date anywhere, looked like nothing was missing.
+      const noBackup = first || !auto;
+      return `${noBackup ? `<div class="prov-tok-row warn">${ic("triangle-alert")}<span>${esc(t("models.tok_backup_off"))}</span>${infoBtn()}</div>` : ""}
         <div class="prov-action">
           ${auto ? `<button class="gcard-btn${first ? "" : " ghost"}" type="button" data-tok-get="1">${esc(t(first ? "models.tok_backup_btn" : "models.tok_switch"))}</button>` : pasteBtn}
-          ${first ? pasteBtn : infoBtn()}${disc}
+          ${first ? pasteBtn : noBackup ? "" : infoBtn()}${disc}
         </div>
         ${help}
         ${paste}
