@@ -112,3 +112,7 @@ def test_stream_json_first_message_carries_the_question_on_top(tmp_path, monkeyp
     asyncio.get_event_loop_policy().new_event_loop().run_until_complete(go())
     first = sent_texts(tmp_path)[0]
     assert first.startswith("[LATEST USER MESSAGE") and QUESTION in first[:1500]
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))

@@ -130,3 +130,8 @@ def test_zalo_cli_does_not_retry_other_failures(monkeypatch):
     monkeypatch.setattr(zalo_cli, "run", fake_run)
     ok, _, _ = asyncio.run(zalo_cli.run_cli({"home": "/h"}, ["msg", "send"], ["T1", "hi"]))
     assert not ok and len(calls) == 1
+
+
+if __name__ == "__main__":
+    import pytest
+    raise SystemExit(pytest.main([__file__, "-q"]))

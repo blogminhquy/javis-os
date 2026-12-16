@@ -103,3 +103,8 @@ def test_large_memory_stays_fast(tmp_path):
     found = idx.retrieve(brain, "khách sỉ Đà Nẵng giao thứ bảy")
     assert time.time() - t < 1.0
     assert any("Đà Nẵng" in r["excerpt"] for r in found.records)
+
+
+if __name__ == "__main__":
+    import pytest
+    raise SystemExit(pytest.main([__file__, "-q"]))

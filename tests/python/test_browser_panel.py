@@ -647,3 +647,7 @@ def test_pipe_launch_uses_a_trampoline_not_preexec(tmp_path):
         for fd in (cr, cw, pr, pw):
             os.close(fd)
     assert "preexec_fn" not in (Path(SERVER) / "browser_panel.py").read_text(encoding="utf-8")
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))

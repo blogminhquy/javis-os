@@ -45,6 +45,7 @@ TIMINGS = ROOT / "tests" / "test_timings.json"
 CHAY_RIENG = frozenset({
     "test_khoi_dong_cham.py", "test_settings_khong_treo_theo_cli.py",
     "test_dua_token_claude.py", "test_terminal.py", "test_claude_khong_tu_dang_xuat.py", "test_channels_pane_brief.py",
+    "test_memory_index_incremental.py",
 })
 
 

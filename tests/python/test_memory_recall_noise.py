@@ -171,3 +171,8 @@ def test_learn_prompt_index_reads_every_index(tmp_path):
 
 def test_schema_version_bumped():
     assert memory_index.INDEX_SCHEMA_VERSION != "memory-index-v3", "old indexes must rebuild with the new rules"
+
+
+if __name__ == "__main__":
+    import pytest
+    raise SystemExit(pytest.main([__file__, "-q"]))
