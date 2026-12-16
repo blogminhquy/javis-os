@@ -83,3 +83,8 @@ def test_disk_usage():
                 assert {"measured_at", "partial", "disk", "used", "free", "groups", "safe", "ask"} <= set(body)
                 assert client.get("/resources/usage?fresh=2").status_code == 422
                 assert client.get("/resources/usage?path=/etc").status_code == 200   # ignored, never read
+
+
+if __name__ == "__main__":
+    import pytest
+    raise SystemExit(pytest.main([__file__, "-q"]))

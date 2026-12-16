@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import threading
@@ -353,16 +354,25 @@ class MemoryIndex:
         memory_dir = _memory_dir(brain)
         files = []
         if memory_dir.is_dir():
-            for path in sorted(memory_dir.rglob("*.md")):
+            # memory_dir is always <brain>/memory (or the legacy <brain>/Memory) and every path rglob yields starts with
+            # its text, so the relative part is a slice. Path.relative_to and sorting Path objects took most of a rebuild
+            # (2026-12-16: about 0.25 s of 0.3 s when one memory changed among 3,000 files).
+            base = str(memory_dir) + os.sep
+            for path in memory_dir.rglob("*.md"):
                 try:
-                    relative_mem = path.relative_to(memory_dir).as_posix()
+                    text = str(path)
+                    if text.startswith(base):
+                        relative_mem = text[len(base):].replace(os.sep, "/")
+                    else:
+                        relative_mem = path.relative_to(memory_dir).as_posix()
                     if relative_mem.casefold().startswith("conversations/") or _is_agent_run_log(relative_mem):
                         continue
                     stat = path.stat()
-                    relative = path.relative_to(brain).as_posix()
+                    relative = f"{memory_dir.name}/{relative_mem}"
                     files.append((relative, path, stat.st_mtime_ns, stat.st_size))
                 except (OSError, ValueError):
                     continue
+            files.sort(key=lambda f: f[0])
         return memory_dir, files
 
     def rebuild(self, brain: str | Path, force: bool = False) -> dict:

@@ -58,3 +58,8 @@ def test_no_cookie_follows_the_machine(monkeypatch):
 def test_the_language_does_not_leak_past_the_socket(monkeypatch):
     _socket_language(monkeypatch, {"javis_lang": "en"}, "vi")
     assert main.localefmt._UI_YEU_CAU.get() == ""
+
+
+if __name__ == "__main__":
+    import pytest
+    raise SystemExit(pytest.main([__file__, "-q"]))

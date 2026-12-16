@@ -201,3 +201,7 @@ def test_scales_to_a_large_memory(recall):
     t = time.time()
     recall.prepare("b::big", big)
     assert time.time() - t < build, "an unchanged memory is not re-indexed"
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))

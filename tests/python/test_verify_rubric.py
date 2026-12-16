@@ -210,3 +210,7 @@ def test_the_loop_verify_run_sends_the_rubric(tmp_path, mode, note):
     assert _has_rubric(verify) and "Doanh thu tuần 12.000.000" in verify
     assert "invents no number" in verify and note in verify
     assert not r.get("ok") and "Internal consistency" in (r.get("verify") or "")
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))
