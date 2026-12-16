@@ -398,7 +398,9 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   Công tắc chỉ nói có hay không: tin chạy qua `main._member_channel_answer`, cùng lõi `_member_answer` với socket,
   nên brain, quyền ghi, kết nối và bộ não y như chat trên web, hỏi lại ở mỗi tin. Gắn bằng mã 6 số
   (`POST /me/channel-link`), mã sống 10 phút, chỉ gắn chat riêng của đúng kênh đã xin, sai 5 lần thì chat đó chờ.
-  Chat trong danh sách cho phép của chủ luôn là của chủ, dù đã gắn. Chat đã gắn chỉ nhận chữ (không tải file vào
+  Chat trong danh sách cho phép của chủ luôn là của chủ, dù đã gắn. Làn chủ đóng khi không chắc:
+  `_tg_owner_answer` và `_tg_owner_command` chỉ chạy cho chat trong danh sách (`_tg_owner_chat`), vì tin xếp hàng chờ
+  được trả lời sau mà không qua cổng của lớp vận chuyển (chat vừa bỏ gắn, hay kho gắn đọc không được, rơi về đây). Chat đã gắn chỉ nhận chữ (không tải file vào
   brain của chủ), không nhận lệnh của chủ, có `/stop` và `/unlink`; mỗi chat ghi vào một cuộc chat của tài khoản.
   Chatbot ở mức `full` (cả ngoại lệ từng chat) chỉ chủ đặt được (`main._full_needs_owner`). Còn để sau: màn lấy mã
   cho tài khoản (cần bản mẫu), và Javis Team phải trả lời câu hỏi `kind: "channel"`.

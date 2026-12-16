@@ -24297,17 +24297,17 @@ def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, 
 
 
 async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg, *,
-                         kenh="dashboard", chat_id="", on_event=None) -> tuple:
+                         channel="dashboard", chat_id="", on_event=None) -> tuple:
     """The engine run of one turn of an account that is not the owner: (answer, shown, actual_model, errors). Only hub
     tools, read from a turn stamped with the account: the hub then gives a customer bot's list capped at the account's
     grants (mcp_hub.discover_all), and Claude Code holds only this turn's key (`_claude_sub_stream_tools`). Nothing of
     the owner's chat lane runs: no learning queue, no voice, no background follow-up, no file collection.
 
     `on_event(kind, payload)` sees what streams ("stream", "tool_call"): the dashboard sends it to the page, a channel
-    chat (D6) ignores it. `kenh`/`chat_id` name where the turn came from; the rights are the account's either way."""
+    chat (D6) ignores it. `channel`/`chat_id` name where the turn came from; the rights are the account's either way."""
     uid = principal.user_id
     store = await asyncio.to_thread(get_store)
-    turn = turn_context.make(kenh, chat_id=chat_id or conv_sid, la_chu=False, session_id=conv_sid,
+    turn = turn_context.make(channel, chat_id=chat_id or conv_sid, la_chu=False, session_id=conv_sid,
                              message_id=user_mid, provider=prov)
     identity.stamp_turn(turn, principal, root)
     # D11: the hub asks the provider whether the account may write here by this name, at every write.
@@ -24541,7 +24541,9 @@ async def me_channel_link(request: Request):
     body = await _small_json(request)
     channel = str((body or {}).get("channel") or "").strip().lower()
     if channel not in channel_links.CHANNELS:
-        return JSONResponse({"ok": False, "error": "channel must be telegram or zalo"}, status_code=400)
+        return JSONResponse({"ok": False, "error": localefmt.chu("Kênh phải là telegram hoặc zalo.",
+                                                                 "The channel must be telegram or zalo.")},
+                            status_code=400)
     if not await asyncio.to_thread(access.channel_allowed, who.user_id, channel):
         return JSONResponse({"ok": False, "error": localefmt.chu(
             "Tài khoản của bạn chưa được bật dùng kênh này. Nhờ chủ máy bật giúp.",
@@ -24553,7 +24555,10 @@ async def me_channel_link(request: Request):
     try:
         got = channel_links.issue_code(who.user_id, channel)
     except channel_links.LinkError as e:
-        return JSONResponse({"ok": False, "error": str(e)}, status_code=429)
+        print(f"[channel link] code for {who.user_id}: {e}", file=sys.stderr)
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Đang có quá nhiều mã chờ. Thử lại sau vài phút.", "Too many codes are waiting. Try again in a few minutes.")},
+            status_code=429)
     return {"ok": True, "channel": channel, **got}
 
 
@@ -33951,12 +33956,12 @@ def _channel_link_reply(channel, meta, text) -> str:
     if not channel_links.looks_like_code(text):
         return ""
     m = meta or {}
-    private = str(m.get("chat_type") or "private").lower() == "private"
+    private = str(m.get("chat_type") or "").lower() == "private"     # unknown is not private: never link a group
     try:
         uid = channel_links.redeem(channel, _raw_chat(channel, m.get("chat_id")), text, name=m.get("user_name") or "",
                                    private=private)
-    except channel_links.LinkError as e:
-        print(f"[channel link] {channel}: {e}", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 - a store that cannot be read answers "try again", never a traceback
+        print(f"[channel link] {channel}: {type(e).__name__}: {e}", file=sys.stderr)
         uid = None
     if not uid:
         if not private:
@@ -33969,6 +33974,10 @@ def _channel_link_reply(channel, meta, text) -> str:
     return localefmt.chu(f"Đã gắn chat này với tài khoản {name}. Từ giờ bạn nhắn ở đây như khi chat trên Javis.",
                          f"This chat is now linked to the account {name}. From now on, write here as you would in "
                          "your Javis chat.")
+
+
+def _channel_not_allowed() -> str:
+    return localefmt.chu("Chat này chưa được phép dùng Javis.", "This chat is not allowed to use Javis.")
 
 
 def _channel_member_command(cmd) -> dict:
@@ -33985,7 +33994,18 @@ def _channel_member_command(cmd) -> dict:
 async def _member_channel_answer(user_id, channel, chat, text) -> str:
     """One message from an account's linked chat, answered as that account (`_member_answer`) with the same checks as
     its dashboard chat, asked again now: account open, chat allowed, this channel switched on, a brain it may open,
-    an engine it may run. Writes into one dashboard chat of the account, so the history shows on both sides."""
+    an engine it may run. Writes into one dashboard chat of the account, so the history shows on both sides. Whatever
+    breaks, the chat gets a plain sentence (`member_chat.failed`), never an error's own text."""
+    try:
+        return await _member_channel_turn(user_id, channel, chat, text)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:  # noqa: BLE001 - the chat gets a plain message, never silence or a traceback
+        print(f"[member {channel}] {user_id}: {type(e).__name__}: {e}", file=sys.stderr)
+        return member_chat.failed()
+
+
+async def _member_channel_turn(user_id, channel, chat, text) -> str:
     principal = identity.user(user_id)
     uid = principal.user_id
     if not (access.account_open(uid) and access.allowed(principal, access.route_class(access.SOCKET, "/ws"),
@@ -34003,6 +34023,9 @@ async def _member_channel_answer(user_id, channel, chat, text) -> str:
     want = (row or {}).get("brain") or await asyncio.to_thread(_member_default_brain, uid)
     root, why = _member_brain(uid, want)
     if why:
+        if row:
+            why += "\n" + localefmt.chu("Gửi /unlink rồi gắn lại để mở một cuộc chat mới.",
+                                        "Send /unlink and link again to start a new chat.")
         return why
     mcfg = await asyncio.to_thread(_member_model_cfg, uid, cfgmod.read_settings())
     prov, kind, api_key, api_model = _chat_provider(mcfg)
@@ -34024,7 +34047,7 @@ async def _member_channel_answer(user_id, channel, chat, text) -> str:
         user_mid = await asyncio.to_thread(store.append_message, conv_sid, "user", text)
         chat_key = (ZALO_CHAT_PREFIX + raw) if channel == "zalo" else raw
         answer, _shown, _model, errors = await _member_answer(
-            principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg, kenh=channel,
+            principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg, channel=channel,
             chat_id=chat_key)
         if not answer:
             print(f"[member {channel}] {uid} {prov}: no answer: {' | '.join(errors)[:500] or 'empty'}",
@@ -34032,11 +34055,6 @@ async def _member_channel_answer(user_id, channel, chat, text) -> str:
             return member_chat.failed()
         await asyncio.to_thread(store.append_message, conv_sid, "assistant", answer)
         return answer
-    except asyncio.CancelledError:
-        raise
-    except Exception as e:  # noqa: BLE001 - the chat gets a plain message, never silence
-        print(f"[member {channel}] {uid} {prov}: {type(e).__name__}: {e}", file=sys.stderr)
-        return member_chat.failed()
     finally:
         _MEMBER_RUNNING.pop(conv_sid, None)
 
@@ -34081,6 +34099,12 @@ async def _tg_owner_answer(text, meta=None, progress=None, channel="telegram"):
     if member:
         # D6: an account's linked chat runs as that account, never down the owner's lane below.
         return {"text": await _member_channel_answer(member, channel, chat, text), "files": []}
+    if not _tg_owner_chat(chat):
+        # Fail closed. The transport checks the list when a message ARRIVES, but a message held while a turn runs
+        # (bot_gateway queue, steer) is answered later without that check: a linked chat that is unlinked meanwhile,
+        # or whose link cannot be read, would otherwise fall through to the owner's lane below.
+        print(f"[{channel}] chat {chat!r} is neither the owner's nor linked: no turn", file=sys.stderr)
+        return {"text": _channel_not_allowed(), "files": []}
     r = _tg_agent_route(chat, text, m.get("bot_username") or "")
     if r["reply"]:
         return {"text": r["reply"], "files": []}
@@ -34124,6 +34148,12 @@ async def _tg_owner_command(cmd, arg, chat=None, meta=None):
             return {"reply": localefmt.chu("Đã bỏ gắn chat này với tài khoản của bạn.",
                                            "This chat is no longer linked to your account.")}
         return _channel_member_command(cmd)
+    if cmd != "stop" and chat_key != "default" and not _tg_owner_chat(chat_key):
+        # The owner's commands (engine, model, brain, reset...) only from the owner's own chats. Telegram's transport
+        # never hands a stranger's command here; the Zalo bot does, so a stranger gets the pairing answer instead.
+        if channel == "zalo":
+            return {"reply": _zalo_ghi_cho({**(meta or {}), "chat_id": _raw_chat("zalo", chat_key)})}
+        return {"reply": _channel_not_allowed()}
     if cmd == "agent":
         if not _tg_owner_chat(chat_key):
             return {"reply": localefmt.chu(
@@ -34356,7 +34386,12 @@ def _zalo_precheck(text, meta):
         # An allowed chat: a mention naming no agent, or several, is answered with the list before a turn starts.
         return _tg_owner_precheck(text, {**(meta or {}), "chat_id": ZALO_CHAT_PREFIX + cid})
     if cid and channel_links.owner_of("zalo", cid):
-        return None     # D6: an account's linked chat, answered as that account by `_tg_owner_answer`
+        # D6: an account's linked chat, answered as that account by `_tg_owner_answer`. Text only, as on Telegram:
+        # its files are never fetched (`_zalo_download_ok`), so an attachment is answered here, with no turn.
+        if str(text or "").startswith(zalo_bot.NOT_FETCHED):
+            return {"reply": localefmt.chu("Ở chat của tài khoản thành viên, Javis chỉ nhận tin chữ.",
+                                           "In an account's linked chat, Javis takes text messages only.")}
+        return None
     linked = _channel_link_reply("zalo", meta, text)
     if linked:
         return {"reply": linked}
@@ -35862,14 +35897,14 @@ def _chan_ngoai_le(raw, cu, xac_nhan):
                          "canh_bao": chatbot_store.canh_bao_muc(m)}, status_code=400)
 
 
-def _full_needs_owner(request, muc, ngoai_le):
+def _full_needs_owner(request, level, exceptions):
     """Only the machine's owner sets a customer bot, or one chat's exception, to `full`. The chatbot routes are
     owner-only today, so this is a second lock: it holds if a later change opens them to admins or members. Answers
     None when the request may go on."""
-    want = str(muc or "").strip().lower() == "full"
-    if not want and ngoai_le:
-        moi, loi = chatbot_store.parse_ngoai_le(ngoai_le)
-        want = not loi and any(e.get("muc_quyen") == "full" for e in moi)
+    want = str(level or "").strip().lower() == "full"
+    if not want and exceptions:
+        parsed, err = chatbot_store.parse_ngoai_le(exceptions)
+        want = not err and any(e.get("muc_quyen") == "full" for e in parsed)
     if not want or identity.of(request).is_owner:
         return None
     return JSONResponse({"ok": False, "code": "owner_only", "error": localefmt.chu(

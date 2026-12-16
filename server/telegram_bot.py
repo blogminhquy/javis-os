@@ -1096,7 +1096,9 @@ class TelegramBot(HangLuot):
                         if member:
                             text = (msg.get("text") or "").strip()
                             if not text:
-                                await self._send(client, chat, "Ở chat của tài khoản thành viên, Javis chỉ nhận tin chữ.")
+                                await self._send(client, chat, localefmt.chu(
+                                    "Ở chat của tài khoản thành viên, Javis chỉ nhận tin chữ.",
+                                    "In an account's linked chat, Javis takes text messages only."))
                                 continue
                             await self._dispatch(client, chat, text, self._build_meta(msg))
                             continue

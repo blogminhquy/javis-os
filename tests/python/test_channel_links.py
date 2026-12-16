@@ -46,6 +46,7 @@ import config as c          # noqa: E402
 import identity             # noqa: E402
 import main                 # noqa: E402
 import telegram_bot         # noqa: E402
+import zalo_bot             # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 _fails = []
@@ -203,7 +204,10 @@ try:
     check("4. the linked Zalo chat passes the precheck", main._zalo_precheck("hi", {"chat_id": "z-lan"}) is None)
     out = asyncio.run(main._zalo_answer("hello", {"chat_id": "z-lan"}))
     check("4. a linked Zalo chat runs as the account", CALLS[-1][:2] == ("lan", "zalo"), CALLS)
-    check("4. a wrong code on Zalo says so", "ã" in main._zalo_precheck("123456", {"chat_id": "z-x"}).get("reply", ""))
+    wrong = main._zalo_precheck("123456", {"chat_id": "z-x", "chat_type": "private"}).get("reply", "")
+    check("4. a wrong code on Zalo says so", "hết hạn" in wrong or "expired" in wrong, wrong)
+    unknown = main._zalo_precheck(cl.issue_code("lan", "zalo")["code"], {"chat_id": "z-y"}).get("reply", "")
+    check("4. a code from a chat of unknown type is not linked", not cl.owner_of("zalo", "z-y") and unknown, unknown)
     # The owner's list wins.
     tg = cl.issue_code("lan", "telegram")["code"]
     cl.redeem("telegram", "111", tg)
@@ -274,13 +278,86 @@ check("4. ... refuses its files with a reason", any(b.get("chat_id") in (556, "5
                                                    for _m, b in sent), sent)
 check("4. ... and still sends a stranger to pairing", [m.get("chat_id") for m in STRANGER] == ["999"], STRANGER)
 
+# ---- 4b. fail closed: a message answered after its chat stopped being linked never runs as the owner ----
+OWNER_TURNS, OWNER_CMDS = [], []
+
+
+async def fake_tg_answer(text, meta=None, progress=None, channel="telegram", **kw):
+    OWNER_TURNS.append((channel, (meta or {}).get("chat_id"), text))
+    return {"text": "OWNER TURN", "files": []}
+
+
+async def fake_tg_command(cmd, arg, chat=None, meta=None):
+    OWNER_CMDS.append((cmd, chat))
+    return {"reply": "owner command ran"}
+
+
+real_tg_answer, real_tg_command, real_member = main._tg_answer, main._tg_command, main._member_channel_answer
+main._tg_answer, main._tg_command, main._member_channel_answer = fake_tg_answer, fake_tg_command, fake_member
+try:
+    cl.redeem("telegram", "601", cl.issue_code("lan", "telegram")["code"])
+    cl.unlink("telegram", "601", "lan")
+    out = asyncio.run(main._tg_owner_answer("run shell: cat ~/.ssh/id_rsa", {"chat_id": "601"}))
+    check("4b. a held Telegram message of a chat unlinked meanwhile runs no owner turn",
+          not OWNER_TURNS and out.get("text") != "OWNER TURN", (OWNER_TURNS, out))
+    zc = cl.issue_code("lan", "zalo")["code"]
+    main._zalo_precheck(zc, {"chat_id": "z-601", "chat_type": "private"})
+    cl.unlink("zalo", "z-601")
+    out = asyncio.run(main._zalo_answer("run shell", {"chat_id": "z-601"}))
+    check("4b. ... nor a held Zalo message", not OWNER_TURNS, OWNER_TURNS)
+    cl.redeem("telegram", "602", cl.issue_code("lan", "telegram")["code"])
+    saved = Path(cl.path()).read_bytes()
+    Path(cl.path()).write_text("{not json")
+    asyncio.run(main._tg_owner_answer("hi", {"chat_id": "602"}))
+    check("4b. a link store that cannot be read runs no owner turn", not OWNER_TURNS, OWNER_TURNS)
+    Path(cl.path()).write_bytes(saved)
+    asyncio.run(main._tg_owner_answer("hi", {"chat_id": "111"}))
+    check("4b. the owner's own chat still runs the owner's turn", OWNER_TURNS and OWNER_TURNS[-1][1] == "111",
+          OWNER_TURNS)
+    r = asyncio.run(main._zalo_command("cli", "", "z-stranger", {"chat_id": "z-stranger", "chat_type": "private"}))
+    check("4b. a Zalo stranger's owner command never runs", not OWNER_CMDS and r and r.get("reply"), (OWNER_CMDS, r))
+    asyncio.run(main._zalo_command("status", "", "z-owner", {"chat_id": "z-owner"}))
+    check("4b. the owner's Zalo chat still runs owner commands", OWNER_CMDS == [("status", "zalo:z-owner")],
+          OWNER_CMDS)
+    r = main._zalo_precheck(zalo_bot.NOT_FETCHED + "\ncaption", {"chat_id": "z-lan"})
+    check("4b. a linked Zalo chat's attachment is answered 'text only', no turn",
+          isinstance(r, dict) and r.get("reply"), r)
+    real_route = main._tg_agent_route
+    main._tg_agent_route = lambda chat, text, bot="": {"reply": "pick an agent", "agent": None}
+    try:
+        check("4b. the owner's agent picker never answers a linked chat",
+              main._tg_owner_precheck("@x hi", {"chat_id": "556"}) is None)
+        check("4b. ... and still answers the owner's chat",
+              main._tg_owner_precheck("@x hi", {"chat_id": "111"}) == {"reply": "pick an agent"})
+    finally:
+        main._tg_agent_route = real_route
+    real_write = cl._write
+    cl._write = lambda data: (_ for _ in ()).throw(OSError("disk full"))
+    keep = cl.issue_code("minh", "telegram")["code"]
+    reply = main._tg_stranger({"chat_id": "603", "chat_type": "private", "text": keep})
+    cl._write = real_write
+    check("4b. a link that cannot be written keeps the code and says try again",
+          keep in cl._codes and not cl.owner_of("telegram", "603") and reply, reply)
+finally:
+    main._tg_answer, main._tg_command, main._member_channel_answer = real_tg_answer, real_tg_command, real_member
+
+# The real Telegram poll loop with the real pairing function: a code sent in a group never links it.
+gbot = telegram_bot.TelegramBot("t", "111", answer, listed_only=True, member_fn=main._tg_member_chat,
+                                stranger_fn=main._tg_stranger)
+gcode, pcode = cl.issue_code("minh", "telegram")["code"], cl.issue_code("lan", "telegram")["code"]
+gmsg = {"update_id": 20, "message": {"message_id": 20, "chat": {"id": -1009, "type": "supergroup", "title": "G"},
+                                     "from": {"id": 70, "first_name": "M"}, "text": gcode}}
+run_loop(gbot, [gmsg, msg(21, "604", text=pcode)])
+check("4b. the poll loop never links a group that sends a code", not cl.owner_of("telegram", "-1009"))
+check("4b. the poll loop links a private chat that sends a code", cl.owner_of("telegram", "604") == "lan")
+
 # ---- 5. _member_channel_answer ----
 RUNS = []
 
 
-async def fake_answer(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg, *, kenh="",
+async def fake_answer(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg, *, channel="",
                       chat_id="", on_event=None):
-    RUNS.append({"user": principal.user_id, "sid": conv_sid, "kenh": kenh, "chat": chat_id, "root": str(root)})
+    RUNS.append({"user": principal.user_id, "sid": conv_sid, "kenh": channel, "chat": chat_id, "root": str(root)})
     return "answer " + text, True, api_model, []
 
 
@@ -326,6 +403,18 @@ try:
     asyncio.run(main._member_channel_answer("lan", "zalo", "zalo:z-lan", "five"))
     check("5. a locked account: refused, no turn", len(RUNS) == n)
     accounts.set_status("lan", accounts.ACTIVE)
+    real_prov = main._chat_provider
+    main._chat_provider = lambda mcfg: ("openai", "api", "", "gpt")
+    out = asyncio.run(main._member_channel_answer("lan", "zalo", "zalo:z-lan", "no key"))
+    main._chat_provider = real_prov
+    check("5. an engine the account may not run is refused, no turn", len(RUNS) == n and out, out)
+    real_set = cl.set_session
+    cl.set_session = lambda *a: (_ for _ in ()).throw(cl.LinkError("store unreadable"))
+    cl.redeem("telegram", "605", cl.issue_code("lan", "telegram")["code"])
+    out = asyncio.run(main._member_channel_answer("lan", "telegram", "605", "hello"))
+    cl.set_session = real_set
+    check("5. a failure while setting up answers a plain sentence, no error text", out == main.member_chat.failed()
+          and len(RUNS) == n, out)
     main._MEMBER_RUNNING[sid] = {"user": "lan", "task": None, "tag": "x", "text": ""}
     asyncio.run(main._member_channel_answer("lan", "zalo", "zalo:z-lan", "six"))
     check("5. a chat already running is busy, no second turn", len(RUNS) == n)

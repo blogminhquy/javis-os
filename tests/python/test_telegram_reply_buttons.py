@@ -172,6 +172,9 @@ async def fake_answer(text, meta, progress, channel="telegram", agent=None):
 
 real_answer = main._tg_answer
 main._tg_answer = fake_answer
+real_settings = main.cfgmod.read_settings
+_listed = {**real_settings(), "telegram": {"chat_id": "42"}, "zalo_bot": {"chat_id": "5"}}
+main.cfgmod.read_settings = lambda: _listed     # the owner's own chats: the owner lane only serves listed chats
 try:
     out = asyncio.run(main._tg_owner_answer("draft?", {"chat_id": "42"}))
     check("telegram answer: keyboard and no numbered list",
@@ -180,6 +183,7 @@ try:
     check("zalo answer: keeps the list, no keyboard", "reply_markup" not in out and "1. Post" in out["text"], out)
 finally:
     main._tg_answer = real_answer
+    main.cfgmod.read_settings = real_settings
 
 # ---- 5. Reports (reminders, background jobs) reach Telegram with the keyboard ----
 cfg = main.cfgmod.read_settings()

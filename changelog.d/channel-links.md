@@ -8,6 +8,7 @@ title: An account can talk to Javis through Telegram or Zalo under its own right
 
 ### Bảo mật
 - **Chỉ chủ máy đặt được chatbot ở mức toàn quyền**, kể cả ngoại lệ cho từng cuộc chat.
+- **Bot Telegram, Zalo của chủ chỉ chạy lượt của chủ cho chat trong danh sách cho phép**, kể cả tin đã xếp hàng chờ. Người lạ nhắn lệnh cho bot Zalo của chủ (đổi bộ não, đổi brain...) giờ nhận mã ghép nối thay vì lệnh được chạy.
 
 ## en
 ### Added
@@ -15,3 +16,4 @@ title: An account can talk to Javis through Telegram or Zalo under its own right
 
 ### Security
 - **Only the owner can set a chatbot to full access**, including a per-chat exception.
+- **The owner's Telegram and Zalo bots run an owner turn only for a chat on the allow list**, queued messages included. A stranger sending a command to the owner's Zalo bot (switch model, switch brain...) now gets the pairing code instead of the command running.

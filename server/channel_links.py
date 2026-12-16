@@ -142,8 +142,6 @@ def redeem(channel, chat_id, text, name="", private=True):
             if len(_tries) > 2000:
                 _tries.pop(next(iter(_tries)), None)
             return None
-        _codes.pop(m.group(1), None)
-        _tries.pop(k, None)
         data = _read(strict=True)
         links = data.setdefault("links", {})
         if k not in links and len(links) >= LINKS_MAX:
@@ -151,6 +149,9 @@ def redeem(channel, chat_id, text, name="", private=True):
         links[k] = {"user_id": hit["user_id"], "channel": channel, "chat_id": chat_id,
                     "name": str(name or "")[:80], "linked_at": int(now), "session_id": ""}
         _write(data)
+        # Used up only once the link is written: a store that cannot be read or written leaves the code to try again.
+        _codes.pop(m.group(1), None)
+        _tries.pop(k, None)
         return hit["user_id"]
 
 
