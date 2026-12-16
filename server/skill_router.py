@@ -194,6 +194,41 @@ def resolve_skill_file(root, slug: str) -> Optional[Path]:
     return None
 
 
+def _main_root(root):
+    """The main brain of `root` when `root` is a sub brain (sub_brain.py), else None."""
+    try:
+        import sub_brain
+        return sub_brain.parent_root(root)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _switched_off(root, slug) -> bool:
+    return any((Path(root) / base / ".disabled" / slug / "SKILL.md").is_file() for base in _READ_BASES)
+
+
+def resolve_inherited(root, slug: str):
+    """(brain folder, SKILL.md) of an enabled skill for a turn in `root`, or None. F1: a sub brain uses its own skill
+    first, then the one of its main brain with that slug. A skill the sub brain switched off stays off, and every write
+    still goes through `resolve_skill_file`, which only knows the brain itself."""
+    own = resolve_skill_file(root, slug)
+    if own is not None:
+        return Path(root), own
+    if not valid_slug(slug):
+        return None
+    slug = str(slug).strip()
+    try:
+        if _switched_off(root, slug):
+            return None
+    except OSError:
+        return None
+    main = _main_root(root)
+    if main is None:
+        return None
+    theirs = resolve_skill_file(main, slug)
+    return (Path(main), theirs) if theirs is not None else None
+
+
 SKILL_ASSET_MAX_BYTES = 1024 * 1024
 
 
@@ -205,6 +240,9 @@ class SkillAsset:
     content: bytes
     content_hash: str
     frontmatter_hash: str
+    # F1 (sub_brain.py): the brain the file was read from when it is not the one asked, i.e. a sub brain's skill that
+    # comes from its main brain. "" means the brain asked. `relative_path` is relative to this folder then.
+    root: str = ""
 
     @property
     def text(self) -> str:
@@ -222,15 +260,16 @@ def read_skill_asset(root, slug: str, max_bytes: int = SKILL_ASSET_MAX_BYTES) ->
         return None
     try:
         root = Path(root).resolve(strict=True)
-        selected = resolve_skill_file(root, slug)
-        if selected is None:
+        found = resolve_inherited(root, slug)
+        if found is None:
             return None
+        base, selected = Path(found[0]).resolve(strict=True), found[1]
         path = selected.resolve(strict=True)
-        relative = path.relative_to(root).as_posix()
+        relative = path.relative_to(base).as_posix()
         before = path.stat()
         if not stat.S_ISREG(before.st_mode) or before.st_size > max_bytes:
             return None
-        with open_skill_source(root, path, max_bytes) as handle:
+        with open_skill_source(base, path, max_bytes) as handle:
             opened = os.fstat(handle.fileno())
             raw = handle.read(max_bytes + 1)
             finished = os.fstat(handle.fileno())
@@ -243,10 +282,10 @@ def read_skill_asset(root, slug: str, max_bytes: int = SKILL_ASSET_MAX_BYTES) ->
                 or before.st_ctime_ns != after.st_ctime_ns
                 or opened.st_ctime_ns != finished.st_ctime_ns
                 or selected.resolve(strict=True) != path
-                or resolve_skill_file(root, slug) != selected):
+                or (resolve_inherited(root, slug) or (None, None))[1] != selected):
             return None
         return SkillAsset(str(slug).strip(), relative, raw, hashlib.sha256(raw).hexdigest(),
-                          _frontmatter_header(raw[:16384])[1])
+                          _frontmatter_header(raw[:16384])[1], "" if base == root else str(base))
     except (OSError, ValueError, RuntimeError):
         return None
 
@@ -372,6 +411,16 @@ def list_skills(root, lang: str = "") -> list:
     scan_base("skills")           # canonical: quyết định trạng thái, thắng mọi fallback
     scan_base(".claude/skills")   # legacy / mirror
     scan_base(".agents")         # legacy: same on/off state as manifests and the body loader
+    # F1 (sub_brain.py): a sub brain also lists the enabled skills of its main brain that it has no skill of its own for
+    # (`seen` holds its own, switched off or not). Marked `inherited` with the main brain's folder, read only here.
+    main = _main_root(root)
+    if main is not None:
+        for d in _iter_skill_dirs(Path(main) / "skills"):
+            if d.name in seen or resolve_skill_file(main, d.name) is None:
+                continue
+            add(d, "main", True)
+            out[-1]["inherited"] = True
+            out[-1]["main_brain"] = Path(main).name
     return out
 
 

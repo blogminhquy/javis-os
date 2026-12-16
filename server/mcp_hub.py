@@ -1611,7 +1611,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             # rather than the bare list of every slug.
             near = await asyncio.to_thread(_skill_search_text, vault_root, name.replace("-", " "), lang)
             return (f"ERROR: no enabled skill is named '{name}'. " + near)
-        base = _skill_base_line(vault_root, asset)
+        base = _skill_base_line(getattr(asset, "root", "") or vault_root, asset)   # F1: a main brain's skill
         text = base + asset.text[:60_000]
         _sess = section_select.session_key()
         if want_section:
