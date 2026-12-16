@@ -346,7 +346,9 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
 - Bộ não: mọi bộ não chủ chọn đều chạy, mỗi cái bị siết trên chính đường của nó (`main._member_stream`, theo luật
   "Lỗi quyền của một bộ não"): 7 nguồn API gọi tool hub trong tiến trình; ChatGPT qua Responses API (không qua Codex
   CLI nên không shell); Claude Code chặn hết tool gốc, chỉ cho `mcp__javis`; Antigravity chạy phiên ACP cách ly của
-  bot kèm lưới chặn; Grok Build chạy KHÔNG công cụ, thư mục trống riêng, danh sách cấm ghi và lệnh máy, và lưới chặn
+  bot kèm lưới chặn và thư mục tạm riêng trong thư mục trống của lượt (`antigravity_cli.bot_temp_env`; đo D9
+  16/12/2026 trên agy 1.5.32: ngoài thư mục làm việc và thư mục tạm, agy đều xin quyền trước, kể cả shell);
+  Grok Build chạy KHÔNG công cụ, thư mục trống riêng, danh sách cấm ghi và lệnh máy, và lưới chặn
   cắt lượt ở lần gọi công cụ đầu tiên. Lượt đó chỉ nhận `bypassPermissions` khi bản CLI có `--deny`; bản thiếu
   `--deny` không nhận cờ duyệt nào (`grok_cli.permission_no_tools`), nên CLI hỏi trước mỗi công cụ gốc và không
   có gì chạy. Chưa đo trên CLI Grok thật: Grok có báo bước Read gốc trước khi chạy không.

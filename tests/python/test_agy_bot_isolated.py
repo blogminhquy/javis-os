@@ -6,7 +6,7 @@ Owner rule 2026-12-14 (docs/quy-uoc-dev.md): a permission gap in one brain is cl
 refused nor moved to another model. `agy` loads the shared HOME MCP config on its own (the owner's hub, the owner's
 servers) and keeps its own file and terminal tools, so a bot turn runs over `agy acp` with:
 - the bot's own hub entry as "javis" (or a server with no tools) and an empty server over every HOME server;
-- permission requests rejected unless they call "javis", `--sandbox`, an empty folder;
+- permission requests rejected unless they call "javis", `--sandbox` when listed, an empty folder with TMPDIR inside it;
 - a tripwire that ends the turn on any native step, with one retry on the same model;
 - no warm process, no resumed thread, no stream-json or one-shot fallback.
 Driven against _fake_agy_acp.py, which follows the protocol measured on agy 1.5.15.
@@ -197,6 +197,23 @@ def test_bot_argv_never_skips_permissions(monkeypatch):
     assert cli.acp_args() == ["agy", "acp", "--sandbox"]
 
 
+def test_bot_temp_env_moves_every_temp_variable_into_the_turn_folder(tmp_path):
+    work = tmp_path / "w"
+    work.mkdir()
+    out = agy.bot_temp_env({"TMPDIR": "/tmp", "PATH": "/bin"}, str(work))
+    tmp = str(work / agy.BOT_TEMP_DIR)
+    assert {k: out[k] for k in ("TMPDIR", "TMP", "TEMP")} == {"TMPDIR": tmp, "TMP": tmp, "TEMP": tmp}
+    assert out["PATH"] == "/bin" and (work / agy.BOT_TEMP_DIR).is_dir()
+
+
+def test_only_a_bot_turn_gets_the_private_temp_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("TMPDIR", "/tmp")
+    cli = agy.AntigravityCLI(cwd=str(tmp_path), tag="owner")
+    assert cli.engine_env().get("TMPDIR") == "/tmp", "the owner's own chat keeps the machine's temp folder"
+    cli.bot_turn = True
+    assert cli.engine_env()["TMPDIR"] == str(tmp_path / agy.BOT_TEMP_DIR)
+
+
 # ---------------------------------------------------------------- whole turns against the fake agy
 def test_bot_turn_runs_isolated_on_a_new_session(tmp_path, env):
     pool = env
@@ -212,6 +229,9 @@ def test_bot_turn_runs_isolated_on_a_new_session(tmp_path, env):
     assert pool.peek("owner-chat") is None, "no warm process kept for a customer"
     assert not cli.resumable and cli.bot_tripped == ""
     assert received(tmp_path)[0]["text"].startswith("BOT ROLE"), "the whole context goes in every time"
+    tmp = str(Path(cli.cwd) / agy.BOT_TEMP_DIR)
+    assert received(tmp_path)[0]["temp"] == {"TMPDIR": tmp, "TMP": tmp, "TEMP": tmp}, \
+        "agy's free temp folder is inside the turn's own empty folder (D9)"
 
 
 def test_native_step_ends_the_turn_before_its_output_reaches_the_answer(tmp_path):
@@ -438,3 +458,7 @@ def test_empty_turn_after_tool_steps_names_the_cause():
     assert "model khác" not in msg and "another model" not in msg, "never sends the owner to another model"
     msg = _empty_turn(False)
     assert "nâng cấp" in msg or "upgrad" in msg.lower(), msg
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))

@@ -9,7 +9,8 @@ Used by test_agy_acp.py. It answers the way the real binary does:
 - EOF on stdin ends it with exit 0.
 
 State lives in the folder named by FAKE_AGY_DIR: one file per conversation (shared with _fake_agy_stream.py, as the
-real store is), and `received.jsonl` with every prompt the process was sent (pid, conversation, text, model, effort).
+real store is), and `received.jsonl` with every prompt the process was sent (pid, conversation, text, model, effort, folder, temp
+variables).
 
 Prompt keywords steer a turn: RUNCMD (a finished command), BGCMD (a command left running), MCPCALL (a hub tool
 through call_mcp_tool), MCPACP (a hub tool named the acp way), ASKPERM (agy asks permission before a write), FAIL503 (a provider error before any work),
@@ -120,7 +121,8 @@ while True:
             f.write(text + "\n---\n")
         with open(os.path.join(state, "received.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps({"pid": os.getpid(), "cid": sid, "text": text, "model": model,
-                                "effort": effort}) + "\n")
+                                "effort": effort, "cwd": os.getcwd(),
+                                "temp": {k: os.environ.get(k) for k in ("TMPDIR", "TMP", "TEMP")}}) + "\n")
         if "FAIL503" in text:
             reply(rid, error={"code": -32603, "message": "Eligibility check failed: UNAVAILABLE (code 503)"})
             continue
