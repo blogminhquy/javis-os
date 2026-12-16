@@ -144,7 +144,10 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    so it is start-up code by nature; chat-render.js gave up its own copy of the toast.
 //    2828 (2026-12-15, +0.2 KB): the overview's Update button asks before an update that would stop an installed pack
 //    or plugin (C2), and sends again on OK. The button is on the first page, so its handler stays start-up code.
-const CEILING = 2828 * 1024;
+//    2843 (2026-12-16, +15 KB): sub brains in the brain picker (brain-picker.js): groups under each main brain, the
+//    "N sub brains" line, New brain's main-or-sub choice, the (i) text and Reorder by group. The picker button is on
+//    every screen and its panel opens from it, so this stays start-up code by nature.
+const CEILING = 2843 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

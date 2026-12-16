@@ -6110,6 +6110,9 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
   color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
 .bp-btn:hover, .bp-btn[aria-expanded="true"] { border-color: var(--accent); }
 .bp-btn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* F1: "Main >" before a sub brain's name; it gives up its room first, so the sub brain's own name stays readable. */
+.bp-btn:has(.bp-btn-crumb) { max-width: 340px; }
+.bp-btn-crumb { min-width: 4.5em; max-width: 45%; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
 .bp-btn-n { flex: none; font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; }
 .bp-btn-chev { flex: none; display: inline-flex; color: var(--text2); }
 .bp-btn-chev svg { width: 15px; height: 15px; }
@@ -6149,7 +6152,9 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
   border: 1px solid var(--border); }
 .bp-row.on .bp-dot { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
 .bp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.bp-label { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* F1 (2026-12-16): a long name wraps instead of being cut. */
+.bp-label { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.bp-crumb { color: var(--text2); font-weight: 400; }
 /* "1920 Node · 2480 Link" stays on one line (2026-11-09, owner); a very long count ends in "..." instead of wrapping. */
 .bp-sub { font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -6216,6 +6221,37 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 .bp-row.dragging .bp-grip { cursor: grabbing; }
 .bp-list .bp-row:not(.dragging) { transition: transform .12s ease; }
 
+/* Sub brains (F1, 2026-12-16): nested under the main brain's row, a line that opens the group, "Add a sub brain",
+   the (i) beside the title, and the "where" choice in New brain. */
+.bp-title-wrap { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.bp-info-slot { display: inline-flex; }
+.bp-info-slot[hidden] { display: none; }
+.bp-info-slot .info-i { width: 32px; height: 32px; }
+.bp-tog { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; margin: 0; padding: 0 10px 0 50px;
+  border: 0; border-radius: 10px; background: none; color: var(--text2); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.bp-tog:hover, .bp-tog:focus-visible { background: var(--bg3); outline: none; }
+.bp-tog svg { flex: none; width: 16px; height: 16px; }
+.bp-tog b { font-weight: 600; color: var(--text); }
+.bp-kids { margin: 0 0 6px 25px; padding-left: 8px; border-left: 2px solid var(--border); }
+.bp-row.kid .bp-dot { width: 26px; height: 26px; font-size: 12.5px; }
+.bp-kid-add { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 10px; border: 0;
+  border-radius: 10px; background: none; color: var(--text2); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.bp-kid-add:hover, .bp-kid-add:focus-visible { background: var(--bg3); color: var(--accent); outline: none; }
+.bp-kid-add svg { width: 16px; height: 16px; }
+.bp-kids .bp-form-new { margin: 4px 0 8px 4px; }
+.bp-where-lab { font-size: 13.5px; color: var(--text2); }
+.bp-where { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bp-where-btn { min-height: 38px; padding: 6px 10px; border: 1.5px solid var(--border); border-radius: 10px; background: var(--bg2);
+  color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.bp-where-btn.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.bp-where-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+select.bp-parent { cursor: pointer; }
+.bp-unit { position: relative; background: var(--bg2); border-radius: 10px; }
+.bp-unit.dragging { z-index: 2; box-shadow: 0 8px 24px var(--shadow-veil, rgba(0,0,0,.3)); background: var(--bg3); }
+.bp-unit.dragging .bp-grip { cursor: grabbing; }
+.bp-list .bp-unit:not(.dragging) { transition: transform .12s ease; }
+.bp-move.kid { padding-left: 10px; }
+
 /* Phone: a sheet from the bottom, bigger text and rows for a thumb. */
 @media (max-width: 860px) {
   .rail-sys .bp-btn { flex: 1 1 calc(100% - 34px); min-width: 0; max-width: 100%; height: 42px; font-size: 16px; padding: 0 10px 0 12px; }
@@ -6244,6 +6280,17 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
   .bp-pop.sheet .bp-in { height: 46px; font-size: 16px; }
   .bp-pop.sheet .bp-ibtn { height: 42px; font-size: 16px; padding: 0 18px; }
   .bp-pop.sheet .bp-fbtn { height: 48px; font-size: 16px; }
+  .rail-sys .bp-btn-crumb { font-size: 15px; }
+  .bp-pop.sheet .bp-info-slot .info-i { width: 44px; height: 44px; }
+  .bp-pop.sheet .bp-info-slot .info-i svg { width: 20px; height: 20px; }
+  .bp-pop.sheet .bp-tog, .bp-pop.sheet .bp-kid-add { min-height: 44px; font-size: 16px; }
+  .bp-pop.sheet .bp-tog { padding-left: 58px; }
+  .bp-pop.sheet .bp-tog svg, .bp-pop.sheet .bp-kid-add svg { width: 18px; height: 18px; }
+  .bp-pop.sheet .bp-kids { margin-left: 29px; }
+  .bp-pop.sheet .bp-row.kid .bp-dot { width: 30px; height: 30px; font-size: 14px; }
+  .bp-pop.sheet .bp-where-lab { font-size: 16px; }
+  .bp-pop.sheet .bp-where-btn { min-height: 48px; font-size: 16px; }
+  .bp-pop.sheet .bp-parent { height: 48px; }
 }
 
 /* Meta connection card (0.446.0): the apps one connection covers, and Disconnect on each Page */

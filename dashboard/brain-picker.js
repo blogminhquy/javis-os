@@ -22,7 +22,15 @@
    Each row's counts read "1920 Node · 2480 Link" on ONE line (2026-11-09, owner: it used to break in two); the same
    counts for the open brain sit in the graph's top-left corner, no longer beside this button.
 
-   The pure part (moveItem, orderFromOptions) is tested in node by tests/js/test_brain_picker.js. No em dash here. */
+   2026-12-16, sub brains (F1, server/sub_brain.py): a sub brain is listed under its main brain. The main brain's row
+   is followed by one "N sub brains" line that opens or closes the group; only the group holding the brain in use
+   opens by itself, so fifty sub brains cost one line. A sub brain has no star (the default is always a main brain),
+   a main brain that still has sub brains cannot be deleted, and New brain asks where to put it (main or sub, and
+   under which main brain). The (i) beside the title says what a sub brain is. The button names "Main > Sub". Reorder
+   moves a main brain together with its sub brains; the arrows move a sub brain inside its group.
+
+   The pure part (moveItem, orderFromOptions, groupBrains, flattenGroups) is tested in node by
+   tests/js/test_brain_picker.js. No em dash here. */
 (function (root) {
   "use strict";
 
@@ -44,7 +52,31 @@
     });
     return out;
   }
-  var api = { moveItem: moveItem, orderFromOptions: orderFromOptions };
+  // F1: the listed brains grouped under their main brain, in the order given: [{x, kids: [...]}]. Only a brain whose
+  // main is a listed MAIN brain (no parent of its own, not an outside folder) is nested; any other stays on the top
+  // level, so a brain never drops out of the list because its main is missing.
+  function groupBrains(list) {
+    var units = [], mains = {};
+    list = list || [];
+    function home(x) {
+      return x && x.parent && !x.group && Object.prototype.hasOwnProperty.call(mains, x.parent) ? x.parent : "";
+    }
+    list.forEach(function (x) { if (x && x.brainName && !x.parent && !x.group) mains[x.brainName] = null; });
+    list.forEach(function (x) {
+      if (!x || home(x)) return;
+      var u = { x: x, kids: [] };
+      units.push(u);
+      if (x.brainName && !x.parent && !x.group && mains[x.brainName] === null) mains[x.brainName] = u;
+    });
+    list.forEach(function (x) { var h = home(x); if (h) mains[h].kids.push(x); });
+    return units;
+  }
+  function flattenGroups(units) {
+    var out = [];
+    (units || []).forEach(function (u) { out.push(u.x); (u.kids || []).forEach(function (k) { out.push(k); }); });
+    return out;
+  }
+  var api = { moveItem: moveItem, orderFromOptions: orderFromOptions, groupBrains: groupBrains, flattenGroups: flattenGroups };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
   root.JavisBrainPicker = api;
@@ -73,6 +105,7 @@
       var name = o.dataset.brainLabel || o.textContent.replace(/\s+·\s+[\d.,]+\+?\s*$/, "").trim();
       out.push({ value: o.value, label: name, notes: o.dataset.notes || "", group: grp,
                  brainName: o.dataset.brainName || "", movable: !grp && !!o.dataset.brainName,
+                 parent: grp ? "" : (o.dataset.parent || ""),
                  custom: !!o.dataset.custom, pending: !!o.dataset.pending,
                  managed: !grp && !o.dataset.pending && (o.value === "brain" || !!o.dataset.brain) });
     });
@@ -105,7 +138,7 @@
         if (d && typeof d.nodes === "number") {
           counts[value] = { nodes: d.nodes, links: d.links || 0, capped: !!d.capped, at: Date.now() };
           drawButton();
-          if (open && !reorder) drawList();
+          if (open && !reorder) drawSoon();
         }
       })
       .catch(function () { /* the row keeps its file count */ })
@@ -127,13 +160,22 @@
   btn.setAttribute("aria-haspopup", "listbox");
   btn.setAttribute("aria-expanded", "false");
   sel.parentNode.insertBefore(btn, sel.nextSibling);
+  // The label of a sub brain's main brain, for "Main > Sub" (F1); "" for a main brain or one whose main is not listed.
+  function mainLabel(x) {
+    if (!x || !x.parent) return "";
+    var all = entries();
+    for (var i = 0; i < all.length; i++) if (!all[i].group && all[i].brainName === x.parent) return all[i].label;
+    return "";
+  }
   function drawButton() {
     var c = current();
     var k = counts[c.value], n = k ? k.nodes + (k.capped ? "+" : "") : c.notes;
-    btn.innerHTML = '<span class="bp-btn-name">' + esc(c.label) + "</span>" +
+    var crumb = mainLabel(c);
+    btn.innerHTML = (crumb ? '<span class="bp-btn-crumb">' + esc(crumb) + " \u203a</span>" : "") +
+      '<span class="bp-btn-name">' + esc(c.label) + "</span>" +
       (n ? '<span class="bp-btn-n">' + esc(n) + "</span>" : "") +
       '<span class="bp-btn-chev">' + icon("chevron-down") + "</span>";
-    btn.title = c.label + (n ? " · " + countText(c) : "");
+    btn.title = (crumb ? crumb + " \u203a " : "") + c.label + (n ? " · " + countText(c) : "");
     btn.setAttribute("aria-label", t("bpick.title", null, "Choose a brain") + ": " + c.label);
   }
   drawButton();
@@ -157,9 +199,13 @@
   // ---- the panel ----
   var open = false, reorder = false, query = "", work = null, saving = false;
   var shade = null, pop = null, listEl = null, searchEl = null, headBtn = null, hintEl = null, errEl = null, footEl = null;
+  var infoSlot = null, infoSrc = null, infoLang = "";
   // edit: the row form open now, {kind: "new" | "rename" | "delete" | "forget", value, text, err, busy}.
   // view "import": the panel shows the upload form instead of the list. note: one line of news (what just happened).
   var edit = null, view = "list", note = "", imp = { file: null, name: "", busy: false, msg: "", err: false };
+  // F1: the main brains whose sub brain group is open (folder -> true), and the main brains that still have sub brains
+  // (their Delete is off), worked out on each draw.
+  var openGroups = {}, withKids = {};
 
   function build() {
     if (pop) return;
@@ -171,7 +217,8 @@
     pop.setAttribute("role", "dialog");
     pop.setAttribute("aria-modal", "true");
     pop.innerHTML =
-      '<div class="bp-head"><span class="bp-title"></span><button type="button" class="bp-head-btn"></button></div>' +
+      '<div class="bp-head"><span class="bp-title-wrap"><span class="bp-title"></span><span class="bp-info-slot" hidden></span></span>' +
+      '<button type="button" class="bp-head-btn"></button></div>' +
       '<div class="bp-search-wrap"><span class="bp-search-ic">' + icon("search") + '</span>' +
       '<input type="search" class="bp-search" autocomplete="off" spellcheck="false"></div>' +
       '<div class="bp-hint" hidden></div><div class="bp-err" hidden></div>' +
@@ -183,6 +230,7 @@
     headBtn = pop.querySelector(".bp-head-btn");
     hintEl = pop.querySelector(".bp-hint");
     errEl = pop.querySelector(".bp-err");
+    infoSlot = pop.querySelector(".bp-info-slot");
     searchEl.addEventListener("input", function () { query = searchEl.value; drawList(); });
     searchEl.addEventListener("keydown", function (e) {
       if (e.key === "ArrowDown") { e.preventDefault(); focusRow(0); }
@@ -192,6 +240,9 @@
     listEl.addEventListener("click", onListClick);
     listEl.addEventListener("keydown", onListKey);
     listEl.addEventListener("pointerdown", onGrab);
+    listEl.addEventListener("pointerdown", function () { pressing = true; });
+    document.addEventListener("pointerup", function () { if (pressing) { pressing = false; if (drawWanted) drawSoon(); } }, true);
+    document.addEventListener("pointercancel", function () { if (pressing) { pressing = false; if (drawWanted) drawSoon(); } }, true);
     listEl.addEventListener("input", onListInput);
     listEl.addEventListener("change", onListChange);
     listEl.addEventListener("dragover", function (e) { if (view === "import") { e.preventDefault(); var d = listEl.querySelector(".bp-drop"); if (d) d.classList.add("over"); } });
@@ -221,6 +272,26 @@
     hintEl.textContent = reorder ? t("bpick.hint", null, "Drag the handle or use the arrows. The order is saved for every device.") : note;
     hintEl.classList.toggle("bp-note", !reorder);
     footEl.hidden = reorder || view === "import";
+    // The (i) about sub brains: shown once a sub brain exists or while New brain is open (where it is a choice).
+    var all = entries(), anySub = all.some(function (x) { return !!x.parent; });
+    // The text opens in the app's (i) popup (info-tip.js); the button and its hidden source are written once per
+    // language, so a redraw (a count arriving) never pulls the button out from under an open popup.
+    var canInfo = view === "list" && !reorder && (anySub || !!(edit && edit.kind === "new"));
+    var J = root.JavisInfo, lang = t("bpick.info_btn", null, "What is a sub brain?");
+    if (J && lang !== infoLang) {
+      infoLang = lang;
+      infoSlot.innerHTML = J.btn(lang);
+      // info-tip.js finds the hidden text as the first .info-body after the button's row, so it sits right after the head.
+      if (infoSrc) infoSrc.remove();
+      infoSlot.closest(".bp-head").insertAdjacentHTML("afterend", J.body("<p>" + esc(t("bpick.info_1", null, "A sub brain is a corner of its own for one project, under a main brain.")) + "</p><p>" +
+        esc(t("bpick.info_2", null, "It reads everything in its main brain and shares its assistants, skills and workflows. Its own notes and memory stay in it.")) + "</p><p>" +
+        esc(t("bpick.info_3", null, "A sub brain never changes its main brain.")) + "</p>"));
+      infoSrc = infoSlot.closest(".bp-head").nextElementSibling;
+    }
+    if (infoSlot.hidden !== !(canInfo && J)) {
+      infoSlot.hidden = !(canInfo && J);
+      if (infoSlot.hidden && J) J.close(false);
+    }
     if (!footEl.firstChild) {
       footEl.innerHTML =
         '<button type="button" class="bp-fbtn" data-foot="new">' + icon("plus") + '<span></span></button>' +
@@ -237,21 +308,26 @@
     return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u0110\u0111]/g, "d").toLowerCase();
   }
 
-  function rowHtml(x, i, n) {
+  // o (F1): {kid: drawn inside its main brain's group, k: its place there in Reorder, crumb: the main brain's label
+  // shown before the name (search results)}.
+  function rowHtml(x, i, n, o) {
+    o = o || {};
     var on = x.value === sel.value;
     var sub = countText(x);
+    var label = (o.crumb ? '<span class="bp-crumb">' + esc(o.crumb) + " \u203a </span>" : "") + esc(x.label);
     if (reorder) {
-      return '<div class="bp-row bp-move" data-i="' + i + '" data-value="' + esc(x.value) + '">' +
-        '<span class="bp-grip" title="' + esc(t("bpick.drag", null, "Drag to move")) + '">' + icon("arrow-up-down") + "</span>" +
-        '<span class="bp-name"><span class="bp-label">' + esc(x.label) + "</span>" +
+      return '<div class="bp-row bp-move' + (o.kid ? " kid" : "") + '" data-i="' + i + '"' + (o.kid ? ' data-k="' + o.k + '"' : "") +
+        ' data-value="' + esc(x.value) + '">' +
+        (o.kid ? "" : '<span class="bp-grip" title="' + esc(t("bpick.drag", null, "Drag to move")) + '">' + icon("arrow-up-down") + "</span>") +
+        '<span class="bp-name"><span class="bp-label">' + label + "</span>" +
         (sub ? '<span class="bp-sub">' + esc(sub) + "</span>" : "") + "</span>" +
-        '<button type="button" class="bp-arrow" data-move="-1" aria-label="' + esc(t("bpick.up", null, "Move up")) + '"' + (i === 0 ? " disabled" : "") + ">" + icon("arrow-up") + "</button>" +
-        '<button type="button" class="bp-arrow" data-move="1" aria-label="' + esc(t("bpick.down", null, "Move down")) + '"' + (i === n - 1 ? " disabled" : "") + ">" + icon("arrow-down") + "</button>" +
+        '<button type="button" class="bp-arrow" data-move="-1" aria-label="' + esc(t("bpick.up", null, "Move up")) + '"' + ((o.kid ? o.k : i) === 0 ? " disabled" : "") + ">" + icon("arrow-up") + "</button>" +
+        '<button type="button" class="bp-arrow" data-move="1" aria-label="' + esc(t("bpick.down", null, "Move down")) + '"' + ((o.kid ? o.k : i) === n - 1 ? " disabled" : "") + ">" + icon("arrow-down") + "</button>" +
         "</div>";
     }
-    return '<div class="bp-row' + (on ? " on" : "") + '" role="option" tabindex="0" aria-selected="' + on + '" data-value="' + esc(x.value) + '">' +
+    return '<div class="bp-row' + (on ? " on" : "") + (o.kid ? " kid" : "") + '" role="option" tabindex="0" aria-selected="' + on + '" data-value="' + esc(x.value) + '">' +
       '<span class="bp-dot">' + esc((x.label || "?").trim().charAt(0).toUpperCase()) + "</span>" +
-      '<span class="bp-name"><span class="bp-label">' + esc(x.label) + "</span>" +
+      '<span class="bp-name"><span class="bp-label">' + label + "</span>" +
       (sub ? '<span class="bp-sub">' + esc(sub) + "</span>" : "") + "</span>" +
       '<span class="bp-acts">' + actsHtml(x) + "</span></div>" + formHtml(x);
   }
@@ -267,14 +343,18 @@
     if (x.custom) return actBtn("forget", "x", t("bpick.forget", null, "Remove from the list"));
     if (!x.managed) return "";
     var isDefault = x.value === "brain";
+    // F1: a sub brain gets no star (the default is always a main brain), and a main brain that still has sub brains
+    // cannot be deleted (the server refuses it too).
     var star = isDefault
       ? '<span class="bp-act bp-act-star on" role="img" title="' + esc(t("bpick.is_default", null, "Default brain")) + '" aria-label="' +
         esc(t("bpick.is_default", null, "Default brain")) + '">' + icon("star", { cls: "ic-fill" }) + "</span>"
-      : actBtn("default", "star", t("bpick.make_default", null, "Make this the default brain"));
+      : x.parent ? "" : actBtn("default", "star", t("bpick.make_default", null, "Make this the default brain"));
+    var hasKids = !!(x.brainName && withKids[x.brainName]);
     return actBtn("export", "download", t("bpick.export", null, "Export as a .zip file")) +
       actBtn("rename", "pencil", t("bpick.rename", null, "Rename")) + star +
       actBtn("delete", "trash-2", isDefault ? t("bpick.no_delete_default", null, "The default brain cannot be deleted. Star another brain first.")
-        : t("bpick.delete", null, "Delete"), isDefault);
+        : hasKids ? t("bpick.no_delete_main", null, "This brain still has sub brains. Delete them first.")
+        : t("bpick.delete", null, "Delete"), isDefault || hasKids);
   }
   // What a delete stops (GET /brains/ties), drawn in the delete form once the server answers.
   function tiesHtml(d) {
@@ -328,12 +408,39 @@
     }
     return "";
   }
+  // The main brains a new sub brain can go under (F1): Javis's own brains that are not sub brains themselves.
+  function mainBrains() {
+    return entries().filter(function (x) { return x.managed && x.brainName && !x.parent; });
+  }
+  // New brain (F1): the name, then where it goes (a main brain, or a sub brain under the main brain picked below).
   function newFormHtml() {
     if (!edit || edit.kind !== "new") return "";
     var err = edit.err ? '<div class="bp-form-err">' + esc(edit.err) + "</div>" : "";
+    var mains = mainBrains(), sub = edit.where === "sub" && mains.length > 0;
+    function whereBtn(w, text) {
+      var on = (w === "sub") === sub;
+      return '<button type="button" class="bp-where-btn' + (on ? " on" : "") + '" role="radio" aria-checked="' + on +
+        '" data-act="where" data-where="' + w + '">' + esc(text) + "</button>";
+    }
+    var where = !mains.length ? "" :
+      '<span class="bp-where-lab" id="bpWhereLab">' + esc(t("bpick.where", null, "Where to put it")) + "</span>" +
+      '<div class="bp-where" role="radiogroup" aria-labelledby="bpWhereLab">' +
+      whereBtn("main", t("bpick.where_main", null, "Main brain")) + whereBtn("sub", t("bpick.where_sub", null, "Sub brain")) + "</div>" +
+      (sub ? '<select class="bp-in bp-parent" data-in="parent" aria-label="' + esc(t("bpick.parent", null, "Main brain")) + '">' +
+        mains.map(function (m) {
+          return '<option value="' + esc(m.brainName) + '"' + (m.brainName === edit.parent ? " selected" : "") + ">" +
+            esc(t("bpick.in_main", { name: m.label }, "In: {name}")) + "</option>";
+        }).join("") + "</select>" : "");
     return '<div class="bp-form bp-form-new">' +
-      '<input class="bp-in" data-in="new" maxlength="60" placeholder="' + esc(t("bpick.new_ph", null, "New brain name")) + '" value="' + esc(edit.text) + '">' + err +
+      '<input class="bp-in" data-in="new" maxlength="60" placeholder="' + esc(t("bpick.new_ph", null, "New brain name")) + '" value="' + esc(edit.text) + '">' +
+      where + err +
       btnPair("cancel", "create", t("bpick.create", null, "Create"), "primary", !!edit.busy || !edit.text.trim()) + "</div>";
+  }
+  // The main brain a new sub brain goes under unless changed: the one in use (or the main of the sub brain in use).
+  function defaultParent() {
+    var mains = mainBrains(), c = current(), want = c.parent || (c.managed && c.brainName) || "";
+    for (var i = 0; i < mains.length; i++) if (mains[i].brainName === want) return want;
+    return mains.length ? mains[0].brainName : "";
   }
   function importHtml() {
     var f = imp.file;
@@ -359,31 +466,99 @@
     if (!pop) return;
     drawHead();
     if (reorder) {
-      listEl.innerHTML = work.map(function (x, i) { return rowHtml(x, i, work.length); }).join("");
+      // A main brain moves with its sub brains (one block, dragged by the handle); a sub brain moves inside its group.
+      listEl.innerHTML = work.map(function (u, i) {
+        return '<div class="bp-unit" data-i="' + i + '">' + rowHtml(u.x, i, work.length) +
+          (u.kids.length ? '<div class="bp-kids">' + u.kids.map(function (k, j) {
+            return rowHtml(k, i, u.kids.length, { kid: true, k: j });
+          }).join("") + "</div>" : "") + "</div>";
+      }).join("");
       return;
     }
-    // A redraw (a count arriving, the list reloading) must not steal the box someone is typing in.
+    // A redraw (a count arriving, the list reloading) must not steal the box someone is typing in, nor the row, group
+    // line or button the keyboard is on.
     var fa = document.activeElement, key = fa && fa.getAttribute && listEl.contains(fa) ? fa.getAttribute("data-in") : null;
     var ss = key ? fa.selectionStart : 0, se = key ? fa.selectionEnd : 0;
+    var spot = key ? '[data-in="' + key + '"]' : focusSpot(fa);
     if (view === "import") {
       listEl.innerHTML = importHtml();
     } else {
       drawRows();
     }
-    if (key) {
-      var again = listEl.querySelector('[data-in="' + key + '"]');
-      if (again) { again.focus(); try { again.setSelectionRange(ss, se); } catch (e) {} }
+    if (spot) {
+      var again = listEl.querySelector(spot);
+      if (again) { again.focus({ preventScroll: true }); if (key) { try { again.setSelectionRange(ss, se); } catch (e) {} } }
     }
+  }
+  function cssEsc(v) { return root.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&"); }
+  // A selector that finds the focused element again after the list is rebuilt, or null.
+  function focusSpot(el) {
+    if (!el || !el.getAttribute || !listEl.contains(el)) return null;
+    var g = el.getAttribute("data-tog");
+    if (g != null) return '[data-tog="' + cssEsc(g) + '"]';
+    var act = el.getAttribute("data-act");
+    if (act === "kid-add") return '[data-act="kid-add"][data-parent="' + cssEsc(el.getAttribute("data-parent") || "") + '"]';
+    if (act === "where") return '.bp-where-btn[data-where="' + cssEsc(el.getAttribute("data-where") || "") + '"]';
+    var row = el.closest && el.closest(".bp-row[data-value]");
+    if (!row) return act ? '[data-act="' + cssEsc(act) + '"]' : null;
+    var at = '.bp-row[data-value="' + cssEsc(row.getAttribute("data-value")) + '"]';
+    return el === row ? at : act ? at + ' [data-act="' + cssEsc(act) + '"]' : at;
+  }
+  // Count answers come in bursts (opening a big group asks for each sub brain): they redraw once per frame, and never
+  // while a finger or the mouse is pressed on the list, so a tap is not lost to a button replaced under it.
+  var drawWanted = false, pressing = false;
+  function drawSoon() {
+    drawWanted = true;
+    if (pressing) return;
+    (root.requestAnimationFrame || setTimeout)(function () {
+      if (!drawWanted || pressing) return;
+      drawWanted = false;
+      if (open && !reorder) drawList();
+    });
   }
   function drawRows() {
     var q = fold(query.trim());
-    var all = entries().filter(function (x) { return !q || fold(x.label).indexOf(q) >= 0; });
-    var html = "", lastGroup = "";
+    var all = entries(), labels = {};
+    withKids = {};
     all.forEach(function (x) {
-      if (x.group && x.group !== lastGroup) { html += '<div class="bp-group">' + esc(x.group) + "</div>"; lastGroup = x.group; }
-      html += rowHtml(x);
+      if (x.group) return;
+      if (x.brainName) labels[x.brainName] = x.label;
+      if (x.parent) withKids[x.parent] = true;
     });
-    listEl.innerHTML = newFormHtml() + (html || '<div class="bp-empty">' + esc(t("bpick.empty", null, "No brain matches.")) + "</div>");
+    var html = "", lastGroup = "", newAt = edit && edit.kind === "new" ? (edit.at || "") : null;
+    function outside(x) {
+      if (x.group !== lastGroup) { html += '<div class="bp-group">' + esc(x.group) + "</div>"; lastGroup = x.group; }
+      html += rowHtml(x);
+    }
+    if (q) {
+      // A search lists every match flat; a sub brain carries its main brain's name.
+      all.forEach(function (x) {
+        if (fold(x.label).indexOf(q) < 0) return;
+        if (x.group) outside(x); else html += rowHtml(x, 0, 0, { crumb: x.parent ? labels[x.parent] || "" : "" });
+      });
+    } else {
+      groupBrains(all.filter(function (x) { return !x.group; })).forEach(function (u) {
+        html += rowHtml(u.x);
+        if (u.kids.length) html += groupHtml(u, newAt);
+      });
+      all.forEach(function (x) { if (x.group) outside(x); });
+    }
+    listEl.innerHTML = (newAt === "" ? newFormHtml() : "") +
+      (html || '<div class="bp-empty">' + esc(t("bpick.empty", null, "No brain matches.")) + "</div>");
+  }
+  // One main brain's sub brains (F1): the "N sub brains" line, and when open the rows, then "Add a sub brain" (or the
+  // New brain form, when it was opened from here).
+  function groupHtml(u, newAt) {
+    var name = u.x.brainName, here = newAt === name, isOpen = here || !!openGroups[name];
+    var count = esc(t("bpick.kids", { count: u.kids.length, n: "\u0001" }, u.kids.length === 1 ? "{n} sub brain" : "{n} sub brains"))
+      .replace("\u0001", "<b>" + u.kids.length + "</b>");
+    var html = '<button type="button" class="bp-tog" data-tog="' + esc(name) + '" aria-expanded="' + isOpen + '">' +
+      icon(isOpen ? "chevron-down" : "chevron-right") + "<span>" + count + "</span></button>";
+    if (!isOpen) return html;
+    return html + '<div class="bp-kids" role="group" aria-label="' + esc(u.x.label) + '">' +
+      u.kids.map(function (k) { return rowHtml(k, 0, 0, { kid: true }); }).join("") +
+      (here ? newFormHtml() : '<button type="button" class="bp-kid-add" data-act="kid-add" data-parent="' + esc(name) + '">' +
+        icon("plus") + "<span>" + esc(t("bpick.kid_add", null, "Add a sub brain")) + "</span></button>") + "</div>";
   }
 
   function place() {
@@ -401,6 +576,10 @@
     build();
     open = true; reorder = false; query = ""; searchEl.value = ""; errEl.hidden = true;
     edit = null; view = "list"; note = ""; if (!imp.busy) imp = { file: null, name: "", busy: false, msg: "", err: false };
+    // F1: only the group holding the brain in use opens by itself.
+    var cur0 = current();
+    openGroups = {};
+    if (cur0.parent) openGroups[cur0.parent] = true;
     drawList();
     place();
     shade.classList.add("open"); pop.classList.add("open");
@@ -414,13 +593,23 @@
     }
     var cur = listEl.querySelector(".bp-row.on");
     if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
-    // The counts: the current brain first, then the others (each answer redraws the list).
-    var all = entries();
+    // The counts: the current brain first, then the others (each answer redraws the list). A sub brain in a closed
+    // group is asked only when its group opens (F1), so fifty hidden sub brains cost no requests.
     askCounts(sel.value);
-    all.forEach(function (x) { if (x.value !== sel.value) askCounts(x.value); });
+    shownEntries().forEach(function (x) { if (x.value !== sel.value) askCounts(x.value); });
+  }
+  // The brains whose rows the list shows now: all but the sub brains of a closed group.
+  function shownEntries() {
+    var out = [];
+    groupBrains(entries()).forEach(function (u) {
+      out.push(u.x);
+      if (openGroups[u.x.brainName]) u.kids.forEach(function (k) { out.push(k); });
+    });
+    return out;
   }
   function close() {
     if (!open) return;
+    if (root.JavisInfo) root.JavisInfo.close(false);
     open = false; reorder = false; work = null; edit = null;
     shade.classList.remove("open"); pop.classList.remove("open");
     btn.setAttribute("aria-expanded", "false");
@@ -438,6 +627,8 @@
   }
 
   function onKey(e) {
+    // Escape in the (i) popup closes that popup only (info-tip.js handles it).
+    if (e.key === "Escape" && e.target && e.target.closest && e.target.closest(".info-pop")) return;
     if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
       if (reorder) { reorder = false; work = null; drawList(); }
@@ -475,16 +666,35 @@
   function onListClick(e) {
     var arrow = e.target.closest && e.target.closest(".bp-arrow");
     if (arrow && reorder) {
-      var i = +arrow.closest(".bp-row").dataset.i;
-      work = moveItem(work, i, i + (+arrow.dataset.move));
-      drawList();
-      var again = listEl.querySelector('.bp-row[data-i="' + (i + (+arrow.dataset.move)) + '"] .bp-arrow[data-move="' + arrow.dataset.move + '"]');
+      var mrow = arrow.closest(".bp-row"), i = +mrow.dataset.i, step = +arrow.dataset.move, again;
+      if (mrow.hasAttribute("data-k")) {
+        // A sub brain moves inside its own group.
+        var k = +mrow.dataset.k;
+        work[i] = { x: work[i].x, kids: moveItem(work[i].kids, k, k + step) };
+        drawList();
+        again = listEl.querySelector('.bp-unit[data-i="' + i + '"] .bp-row[data-k="' + (k + step) + '"] .bp-arrow[data-move="' + step + '"]');
+      } else {
+        work = moveItem(work, i, i + step);
+        drawList();
+        again = listEl.querySelector('.bp-unit[data-i="' + (i + step) + '"] > .bp-row .bp-arrow[data-move="' + step + '"]');
+      }
       if (again && !again.disabled) again.focus();
       return;
     }
     if (reorder) return;
+    var tog = e.target.closest && e.target.closest("[data-tog]");
+    if (tog) {
+      var g = tog.getAttribute("data-tog");
+      openGroups[g] = !openGroups[g];
+      if (!openGroups[g] && edit && edit.kind === "new" && edit.at === g) edit = null;
+      if (openGroups[g]) entries().forEach(function (x) { if (x.parent === g && !x.group) askCounts(x.value); });
+      drawList();
+      var t2 = listEl.querySelector('[data-tog="' + (root.CSS && CSS.escape ? CSS.escape(g) : g) + '"]');
+      if (t2) t2.focus();
+      return;
+    }
     var a = e.target.closest && e.target.closest("[data-act]");
-    if (a) { e.stopPropagation(); if (!a.disabled) onAct(a.getAttribute("data-act"), a.closest(".bp-row")); return; }
+    if (a) { e.stopPropagation(); if (!a.disabled) onAct(a.getAttribute("data-act"), a.closest(".bp-row"), a); return; }
     if (e.target.closest && e.target.closest(".bp-form, .bp-import")) return;
     var row = e.target.closest && e.target.closest(".bp-row");
     if (row) pick(row.dataset.value);
@@ -498,10 +708,23 @@
   }
   function say(text) { note = text || ""; errEl.hidden = true; drawList(); }
   function fail(text) { errEl.textContent = text; errEl.hidden = false; }
-  function onAct(act, row) {
+  function onAct(act, row, el) {
     var value = row ? row.dataset.value : (edit && edit.value);
     var x = value != null ? entryOf(value) : null;
     if (act === "cancel") { edit = null; drawList(); return; }
+    if (act === "kid-add") {
+      var main = el && el.getAttribute("data-parent");
+      if (main) toggleEdit("new", main, "", { where: "sub", parent: main, at: main });
+      return;
+    }
+    if (act === "where" && edit && edit.kind === "new") {
+      edit.where = el && el.getAttribute("data-where") === "sub" ? "sub" : "main";
+      if (edit.where === "sub" && !edit.parent) edit.parent = defaultParent();
+      drawList();
+      var w = listEl.querySelector('.bp-where-btn[data-where="' + edit.where + '"]');
+      if (w) w.focus();
+      return;
+    }
     if (act === "export" && x) { exportBrain(x); return; }
     if (act === "rename" && x) { toggleEdit("rename", x.value, x.label); return; }
     if ((act === "delete" || act === "forget" || act === "default") && x) {
@@ -512,9 +735,16 @@
     if (act === "import-cancel") { if (!imp.busy) { view = "list"; drawList(); } return; }
     if (act === "import-go") { uploadBrain(); return; }
     if (!edit) return;
-    if (act === "create") run(root.JavisBrains && root.JavisBrains.create(edit.text), function (r) {
-      return t("bpick.created", { name: r.name || edit.text.trim() }, "Created {name}.");
-    });
+    if (act === "create") {
+      var under = edit.where === "sub" ? edit.parent || "" : "", typed = edit.text.trim();
+      run(root.JavisBrains && root.JavisBrains.create(edit.text, under), function (r) {
+        if (!under) return t("bpick.created", { name: r.name || typed }, "Created {name}.");
+        openGroups[under] = true;
+        var mainName = "";
+        mainBrains().forEach(function (x) { if (x.brainName === under) mainName = x.label; });
+        return t("bpick.created_sub", { name: r.name || typed, main: mainName || under }, "Created {name} under {main}.");
+      });
+    }
     if (act === "save") run(root.JavisBrains && root.JavisBrains.rename(edit.value, edit.text), function (r) {
       return t("bpick.renamed", { name: r.label || edit.text.trim() }, "Renamed to {name}.");
     });
@@ -543,8 +773,10 @@
       if (edit === mine) drawList();
     }).catch(function () {});
   }
-  function toggleEdit(kind, value, text) {
+  // extra (F1, New brain): {where: "main" | "sub", parent: main brain folder, at: the group the form opened in}.
+  function toggleEdit(kind, value, text, extra) {
     edit = (edit && edit.kind === kind && edit.value === value) ? null : { kind: kind, value: value, text: text || "", err: "", busy: false };
+    if (edit && extra) Object.keys(extra).forEach(function (k) { edit[k] = extra[k]; });
     errEl.hidden = true;
     drawList();
     if (edit) {
@@ -575,6 +807,7 @@
     if (!k) return;
     if (k === "import-name") { imp.name = e.target.value; return; }
     if (!edit) return;
+    if (k === "parent") { edit.parent = e.target.value; return; }
     edit.text = e.target.value;
     // Only the button that depends on the text changes; the whole list is not redrawn on each key.
     var b = null;
@@ -582,6 +815,7 @@
     if (k === "new") { b = listEl.querySelector('[data-act="create"]'); if (b) b.disabled = !!edit.busy || !edit.text.trim(); }
   }
   function onListChange(e) {
+    if (edit && e.target.getAttribute && e.target.getAttribute("data-in") === "parent") { edit.parent = e.target.value; return; }
     if (!e.target.classList || !e.target.classList.contains("bp-file-in")) return;
     imp.file = (e.target.files && e.target.files[0]) || null;
     imp.msg = ""; imp.err = false;
@@ -592,7 +826,7 @@
     if (!b) return;
     var k = b.getAttribute("data-foot");
     errEl.hidden = true; note = "";
-    if (k === "new") { query = ""; searchEl.value = ""; toggleEdit("new", "", ""); listEl.scrollTop = 0; return; }
+    if (k === "new") { query = ""; searchEl.value = ""; toggleEdit("new", "", "", { where: "main", parent: defaultParent(), at: "" }); listEl.scrollTop = 0; return; }
     if (k === "import") { edit = null; view = "import"; drawList(); return; }
     if (k === "folder") {
       // The outside-folder browser lives in app.js behind its old (now hidden) button; open it the same way.
@@ -729,12 +963,12 @@
 
   // ---- reorder ----
   function startReorder() {
-    work = entries().filter(function (x) { return x.movable; });
+    work = groupBrains(entries().filter(function (x) { return x.movable; }));
     reorder = true; errEl.hidden = true;
     drawList();
   }
   function finishReorder() {
-    var order = orderFromOptions(work);
+    var order = orderFromOptions(flattenGroups(work));
     var before = orderFromOptions(entries().filter(function (x) { return x.movable; }));
     if (order.join("\n") === before.join("\n")) { reorder = false; work = null; drawList(); return; }
     saving = true; drawHead();
@@ -762,12 +996,15 @@
     if (!reorder) return;
     var grip = e.target.closest && e.target.closest(".bp-grip");
     if (!grip) return;
-    var row = grip.closest(".bp-row");
+    // F1: what moves is a block, a main brain with its sub brains.
+    var row = grip.closest(".bp-unit");
     e.preventDefault();
-    var rows = Array.prototype.slice.call(listEl.querySelectorAll(".bp-row"));
+    var rows = Array.prototype.slice.call(listEl.querySelectorAll(".bp-unit"));
     var from = rows.indexOf(row), to = from;
     var startY = e.clientY;
-    var mids = rows.map(function (r) { var b = r.getBoundingClientRect(); return b.top + b.height / 2; });
+    // The slot is found by the main brain's own row (the handle's row), not the whole block with its sub brains, so a
+    // tall group moves as easily as a single row.
+    var mids = rows.map(function (r) { var b = (r.querySelector(".bp-row") || r).getBoundingClientRect(); return b.top + b.height / 2; });
     var h = row.getBoundingClientRect().height;
     row.classList.add("dragging");
     try { grip.setPointerCapture(e.pointerId); } catch (err) {}

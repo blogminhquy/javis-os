@@ -41,7 +41,7 @@ check("every other brain has a star that makes it the default; the default shows
   assert.ok(src.includes('actBtn("default", "star", t("bpick.make_default"'), "a star button on non-default rows");
   assert.ok(src.includes('icon("star", { cls: "ic-fill" })'), "a filled star mark on the default row");
   assert.ok(src.includes("root.JavisBrains.setDefault(edit.value)"), "the form calls brains-ui's setDefault");
-  assert.ok(src.includes(': t("bpick.delete", null, "Delete"), isDefault);'), "the default row's delete stays disabled");
+  assert.ok(src.includes(': t("bpick.delete", null, "Delete"), isDefault || hasKids);'), "the default row's delete stays disabled");
 });
 check("the delete form says what a delete would stop", () => {
   const src = read("brain-picker.js");
@@ -52,5 +52,71 @@ check("brains-ui exposes setDefault and posts it to the server", () => {
   const src = read("brains-ui.js");
   assert.ok(src.includes('post("/brains/default", { brain: value })'));
   assert.ok(/window\.JavisBrains = \{[^}]*setDefault/.test(src));
+});
+
+// Sub brains (F1, 2026-12-16): nested under their main brain.
+const B = (brainName, parent, extra) => Object.assign({ brainName, parent: parent || "", group: "" }, extra || {});
+check("sub brains sit under their main brain, in the order given", () => {
+  const list = [B("Default"), B("Tet", "Shop"), B("Shop"), B("Home"), B("TikTok", "Shop"), B("Notes", "Default")];
+  const units = BP.groupBrains(list);
+  assert.deepEqual(units.map((u) => u.x.brainName), ["Default", "Shop", "Home"]);
+  assert.deepEqual(units[1].kids.map((k) => k.brainName), ["Tet", "TikTok"]);
+  assert.deepEqual(units[0].kids.map((k) => k.brainName), ["Notes"]);
+  assert.deepEqual(BP.flattenGroups(units).map((x) => x.brainName), ["Default", "Notes", "Shop", "Tet", "TikTok", "Home"]);
+});
+check("a sub brain whose main is missing, nested or outside stays on the top level", () => {
+  const list = [B("A"), B("Lost", "Gone"), B("Sub", "A"), B("Deep", "Sub"), B("", "", { group: "Outside" }), B("Odd", "X"),
+    B("X", "", { group: "Outside" })];
+  const units = BP.groupBrains(list);
+  assert.deepEqual(units.map((u) => u.x.brainName), ["A", "Lost", "Deep", "", "Odd", "X"]);
+  assert.deepEqual(units[0].kids.map((k) => k.brainName), ["Sub"]);
+  assert.equal(BP.flattenGroups(units).length, list.length, "no brain drops out");
+});
+check("fifty sub brains collapse into one line until opened", () => {
+  const list = [B("Shop")].concat(Array.from({ length: 50 }, (_, i) => B("p" + i, "Shop")));
+  const units = BP.groupBrains(list);
+  assert.equal(units.length, 1);
+  assert.equal(units[0].kids.length, 50);
+  const src = read("brain-picker.js");
+  assert.ok(src.includes("if (!isOpen) return html;"), "a closed group draws only its toggle line");
+  assert.ok(src.includes("if (cur0.parent) openGroups[cur0.parent] = true;"), "only the group holding the brain in use opens");
+});
+check("a sub brain has no star and a main brain with sub brains cannot be deleted", () => {
+  const src = read("brain-picker.js");
+  assert.ok(src.includes(': x.parent ? "" : actBtn("default", "star"'));
+  assert.ok(src.includes('t("bpick.no_delete_main"'));
+});
+check("New brain asks main or sub, and sends the main brain's folder", () => {
+  const src = read("brain-picker.js");
+  assert.ok(src.includes('whereBtn("main"') && src.includes('whereBtn("sub"'));
+  assert.ok(src.includes('data-in="parent"'));
+  assert.ok(src.includes("root.JavisBrains.create(edit.text, under)"));
+  const ui = read("brains-ui.js");
+  assert.ok(ui.includes("async function create(name, parent)") && ui.includes("if (parent) fields.parent = parent;"));
+  assert.ok(ui.includes('opt.dataset.parent = b.parent || "";'), "the list carries each brain's main brain");
+});
+check("every new text has a Vietnamese and an English line, without long dashes", () => {
+  const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
+  const keys = ["info_btn", "info_1", "info_2", "info_3", "no_delete_main", "where", "where_main", "where_sub", "parent",
+    "in_main", "kids.one", "kids.other", "kid_add", "created_sub"].map((k) => "bpick." + k);
+  for (const k of keys) {
+    assert.ok(vi[k] && en[k], k);
+    assert.ok(!/[\u2013\u2014]/.test(vi[k] + en[k]), k);
+  }
+  assert.ok(vi["bpick.kids.other"].includes("{n}") && en["bpick.kids.one"] === "{n} sub brain");
+});
+check("the (i) text opens in the app's popup, not inside the panel", () => {
+  const src = read("brain-picker.js");
+  assert.ok(src.includes("infoSlot.innerHTML = J.btn(lang);") && src.includes('insertAdjacentHTML("afterend", J.body('));
+  assert.ok(src.includes('e.target.closest(".info-pop")) return;'), "Escape in the popup closes only the popup");
+});
+check("a redraw keeps keyboard focus and waits for a press to end", () => {
+  const src = read("brain-picker.js");
+  assert.ok(src.includes("var spot = key ? '[data-in=\"' + key + '\"]' : focusSpot(fa);"));
+  assert.ok(src.includes("if (open && !reorder) drawSoon();"), "count answers redraw through drawSoon");
+  assert.ok(src.includes("if (!drawWanted || pressing) return;"));
+});
+check("dragging a group is measured by its main brain's row", () => {
+  assert.ok(read("brain-picker.js").includes('(r.querySelector(".bp-row") || r).getBoundingClientRect()'));
 });
 if (process.exitCode) process.exit(process.exitCode);
