@@ -393,6 +393,17 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   `accounts/`. Đó chỉ là ranh giới của hub: engine của chủ có shell (Claude Code, Codex, Grok, javis_terminal) vẫn
   mở được, vì chủ quản cả máy. Xoá chat, tài liệu nhóm và file dự án cũng chỉ lấy ngăn của chủ cuộc đó.
   Viết chỗ mới đụng `.staging` thì đi qua `staging_area.area` hoặc `staging_area.holds`, đừng tự so `parents`.
+- Kênh ngoài (D6, 2026-12-16, `channel_links.py`). Tài khoản dùng bot Telegram, Zalo của chủ chỉ khi được bật kênh
+  đó (`access.channel_allowed`, câu hỏi `{"need": "member", "kind": "channel", "channel": <telegram|zalo>}`). Công
+  tắc chỉ nói có hay không: tin chạy qua `main._member_channel_answer`, cùng lõi `_member_answer` với socket, nên
+  brain, quyền ghi, kết nối và bộ não y như chat trên web, hỏi lại ở mỗi tin. Gắn bằng mã 6 số (`POST
+  /me/channel-link`), mã sống 10 phút, chỉ gắn chat riêng của đúng kênh đã xin, sai 5 lần thì chat đó chờ. Chat
+  trong danh sách cho phép của chủ luôn là của chủ, dù đã gắn. Làn chủ đóng khi không chắc: `_tg_owner_answer` và
+  `_tg_owner_command` chỉ chạy cho chat trong danh sách (`_tg_owner_chat`), vì tin xếp hàng chờ được trả lời sau mà
+  không qua cổng của lớp vận chuyển (chat vừa bỏ gắn, hay kho gắn đọc không được, rơi về đây). Chat đã gắn chỉ nhận
+  chữ (không tải file vào brain của chủ), không nhận lệnh của chủ, có `/stop` và `/unlink`; mỗi chat ghi vào một
+  cuộc chat của tài khoản. Chatbot ở mức `full` (cả ngoại lệ từng chat) chỉ chủ đặt được (`main._full_needs_owner`).
+  Còn để sau: màn lấy mã cho tài khoản (cần bản mẫu), và Javis Team phải trả lời câu hỏi `kind: "channel"`.
 - Tuỳ chọn riêng của tài khoản (D7, 2026-12-15, `user_prefs.py`): thứ tự menu, giọng nói, Brain mặc định, bộ não
   chính, lưu ở `STATE_DIR/.user-prefs.json` (không phải `STATE_DIR/accounts/`, chỗ đó của tài khoản nhà cung cấp).
   Chủ không có mục ở đây: lựa chọn của chủ vẫn nằm ở settings và con trỏ Brain mặc định. Route `GET/POST /me/prefs`

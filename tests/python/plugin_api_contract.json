@@ -123,6 +123,10 @@
    "kind",
    "model",
    "provider"
+  ],
+  "channel_question_keys": [
+   "channel",
+   "kind"
   ]
  },
  "principal_fields": [

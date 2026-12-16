@@ -311,6 +311,10 @@ def _chat_type(raw, chat_id: str = "", sender_id: str = "") -> str:
     return "private"
 
 
+# The turn text of an attachment from a chat whose files are not fetched (a stranger waiting for approval, or an
+# account's linked chat, D6). main.py matches it to answer an account's chat that only text is taken.
+NOT_FETCHED = "[Người dùng gửi một tin đính kèm qua Zalo. Javis chưa tải về vì chat này chưa được cho phép.]"
+
 class ZaloBot(HangLuot):
     """Giữ ĐÚNG khế ước của `TelegramBot` để `chatbot_runtime` không phải biết mình đang cầm
     kênh nào. Thiếu `callback_fn` vì Zalo không có nút bấm."""
@@ -656,7 +660,7 @@ class ZaloBot(HangLuot):
         if ev != SK_TEXT and self.download_ok_fn and not self.download_ok_fn(str((msg.get("chat") or {}).get("id", ""))):
             # Not allowed yet: nothing is fetched. The line only keeps the turn alive so the precheck answers this
             # person (the owner's bot replies with the pairing code).
-            return _with_cap("[Người dùng gửi một tin đính kèm qua Zalo. Javis chưa tải về vì chat này chưa được cho phép.]")
+            return _with_cap(NOT_FETCHED)
         if ev == SK_STICKER:
             return _with_cap("[Người dùng gửi một sticker Zalo. Không có nội dung chữ để đọc.]")
         if ev == SK_VOICE:

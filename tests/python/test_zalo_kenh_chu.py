@@ -100,6 +100,7 @@ async def _gia_answer(text, meta=None, progress=None, channel="telegram", bot=No
 
 _that = main._tg_answer
 main._tg_answer = _gia_answer
+dat_cau_hinh(enabled=True, token="t", chat_id="abc123")   # the owner's own chat: the owner lane only serves listed chats
 try:
     meta_goc = {"chat_id": "abc123", "user_name": "Ted"}
     asyncio.run(main._zalo_answer("hỏi", meta_goc))

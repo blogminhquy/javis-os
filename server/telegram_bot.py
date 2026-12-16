@@ -270,7 +270,7 @@ def _where(payload: dict, thread_id=None, reply_to=None) -> dict:
 class TelegramBot(HangLuot):
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
-                 giau_trang_thai=False, stt_fn=None, listed_only=False, stranger_fn=None):
+                 giau_trang_thai=False, stt_fn=None, listed_only=False, stranger_fn=None, member_fn=None):
         self.token = token
         # Who an EMPTY whitelist admits. False (customer bots, channels/telegram.py): everyone, since a shop bot
         # answers whoever writes. True (the owner's bot, 2026-12-15): nobody. The owner's bot runs OWNER turns with
@@ -280,6 +280,10 @@ class TelegramBot(HangLuot):
         # A chat that is not allowed: sync (meta) -> str, the reply it gets ("" = say nothing). The owner's bot
         # queues the chat for a pairing code here. None: the fixed refusal below.
         self.stranger_fn = stranger_fn
+        # D6 (2026-12-16): sync (chat) -> bool, a chat not on the list that an account linked to itself. It passes,
+        # text only: nothing it sends is downloaded (the download folder is the owner's brain), and the answer and
+        # command functions see it is an account's chat and run it as that account.
+        self.member_fn = member_fn
         # Giấu MỌI tin trạng thái/kỹ thuật của Javis, để cuộc trò chuyện đọc như người thật.
         # Bot của CHỦ để False (chủ cần thấy "đang gọi công cụ…", cần lệnh /stop); bot chuyên
         # trách nói với khách thì True. Xem khối chú thích ở đầu file.
@@ -1088,6 +1092,16 @@ class TelegramBot(HangLuot):
                         # Tin dịch vụ đi TRƯỚC whitelist: "bot vừa bị thả vào nhóm nào" là
                         # chuyện phải biết kể cả (nhất là) khi nhóm đó chưa được cho phép.
                         await self._bao_su_kien(msg)
+                        member = not self.admits(chat) and self._is_member(chat)
+                        if member:
+                            text = (msg.get("text") or "").strip()
+                            if not text:
+                                await self._send(client, chat, localefmt.chu(
+                                    "Ở chat của tài khoản thành viên, Javis chỉ nhận tin chữ.",
+                                    "In an account's linked chat, Javis takes text messages only."))
+                                continue
+                            await self._dispatch(client, chat, text, self._build_meta(msg))
+                            continue
                         if not self.admits(chat):
                             reply = "Bạn không có quyền dùng bot Javis này."
                             if self.stranger_fn:
@@ -1175,15 +1189,26 @@ class TelegramBot(HangLuot):
             return True
         return not self.chat_ids and not self.listed_only
 
+    def _is_member(self, chat) -> bool:
+        if not self.member_fn:
+            return False
+        try:
+            return bool(self.member_fn(str(chat or "")))
+        except Exception as e:  # noqa: BLE001 - an unknown chat is a stranger
+            print(f"[telegram member] {type(e).__name__}: {e}", file=sys.stderr)
+            return False
+
     @staticmethod
     def _stranger_meta(msg, chat) -> dict:
-        """What the owner sees about a chat waiting for approval: its id and a readable name."""
+        """What the owner sees about a chat waiting for approval: its id and a readable name. Its text and type too,
+        for a linking code (D6: only a private chat can be linked)."""
         frm = msg.get("from") or {}
         c = msg.get("chat") or {}
         name = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x) or frm.get("username") or ""
         if c.get("title"):
             name = f"{c['title']} ({name})" if name else c["title"]
-        return {"chat_id": chat, "user_name": str(name)[:80], "username": frm.get("username") or ""}
+        return {"chat_id": chat, "user_name": str(name)[:80], "username": frm.get("username") or "",
+                "chat_type": str(c.get("type") or ""), "text": str(msg.get("text") or "")[:40]}
 
     async def _handle_callback(self, client, cq):
         """Xử lý bấm nút inline: trả lời callback (tắt spinner) + sửa tin để hiện bước kế."""
