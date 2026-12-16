@@ -137,6 +137,8 @@
       opt.dataset.brainPath = b.path || "";
       opt.dataset.brainLabel = b.label || b.name;
       opt.dataset.notes = String(b.notes || 0) + (b.notes_capped ? "+" : "");
+      // F1: the folder of the main brain a sub brain sits under ("" = a main brain); the picker nests rows by it.
+      opt.dataset.parent = b.parent || "";
       frag.appendChild(opt);
     });
     const firstOther = sel.querySelector("optgroup");
@@ -193,8 +195,11 @@
     return [...sel.options].find((o) => o.value === value) || null;
   }
 
-  async function create(name) {
-    const r = await post("/brains/new", { name: (name || "").trim() });
+  // `parent` (F1): the folder of a main brain makes the new brain a sub brain of it; "" makes a main brain.
+  async function create(name, parent) {
+    const fields = { name: (name || "").trim() };
+    if (parent) fields.parent = parent;
+    const r = await post("/brains/new", fields);
     if (!r.ok) return { ok: false, error: r.error || window.t("brains.create_failed") };
     await loadBrains(r.path, false);   // selects the new brain and tells every page
     return r;
