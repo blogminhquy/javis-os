@@ -768,14 +768,20 @@ def run_tool(vault_root: str, args: dict, state_dir) -> str:
             budget = _budget(args.get("max_chars"), SEARCH_MAX)
             if main is None:
                 return e.search_text(root, args.get("query"), budget, limit)
-            own = e.search_text(root, args.get("query"), max(BUDGET_MIN, budget * 2 // 3), limit)
+            # One budget for both parts: the main brain gets what the sub brain's own passages leave, so the answer
+            # stays within max_chars.
+            own = e.search_text(root, args.get("query"), budget * 2 // 3, limit)
+            head = "\n\n## From the main brain (read only; open a passage with op=read, brain=main)\n"
+            left = budget - len(own) - len(head)
+            if left < 200:
+                return own
             try:
-                theirs = e.search_text(str(main), args.get("query"), max(BUDGET_MIN, budget // 3), limit)
+                theirs = e.search_text(str(main), args.get("query"), left, limit)
             except (sqlite3.Error, OSError, UnicodeError, RuntimeError):
                 theirs = ""
             if not theirs.strip():
                 return own
-            return (own + "\n\n## From the main brain (read only; open a passage with op=read, brain=main)\n" + theirs)
+            return own + head + theirs
         return "ERROR: op must be search, read or map."
     except (sqlite3.Error, OSError, UnicodeError, RuntimeError) as exc:
         # Derived data: a broken index never blocks the answer, the files are still there.

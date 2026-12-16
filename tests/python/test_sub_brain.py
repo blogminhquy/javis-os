@@ -111,6 +111,12 @@ check("without memory the folder is still named, the memory is not",
       str(company) in p_lazy and "ships to Da Nang on Saturday" not in p_lazy)
 p_small = main.build_adaptive_source_prompt(str(shop))
 check("the small adaptive base names the main brain too", str(company) in p_small)
+p_acc = main.build_system_prompt(str(shop), personal=False)
+check("another account's prompt carries neither the main brain's folder nor its memory",
+      "BỘ NÃO CHÍNH" not in p_acc and "ships to Da Nang on Saturday" not in p_acc)
+p_bot = main._bot_full_prompt(str(shop), "You sell fish sauce.", None)
+check("a full-access customer bot's prompt leaves the main brain out",
+      "BỘ NÃO CHÍNH" not in p_bot and "ships to Da Nang on Saturday" not in p_bot)
 
 # ---- the hub reads the main brain, never writes it ----
 _tools, route = mcp_hub._builtin_tools("full", str(shop))
@@ -146,12 +152,56 @@ try:
 finally:
     turn_context.reset(_tok)
 
+_bot_tools, bot_route = mcp_hub._builtin_tools("full", str(shop), for_bot=True)
+for name, args in (("javis_read_file", {"path": "../Company/secret-plan.md"}),
+                   ("javis_list_dir", {"path": str(company / "wiki")}),
+                   ("javis_search_files", {"path": str(company), "pattern": "crate of twelve"})):
+    if name in bot_route:
+        try:
+            got = str(asyncio.run(bot_route[name]["call"](args)))
+        except ValueError as exc:   # the hub turns this into the tool's error text
+            got = str(exc)
+        check(f"a customer bot in the sub brain gets no main brain file through {name}",
+              "main brain note" not in got and "pricing.md" not in got)
+for turn in (turn_context.make("telegram", chat_id="42", la_chu=False),
+             turn_context.make("messenger", chat_id="7", la_chu=False)):
+    _tok = turn_context.bind(turn)
+    try:
+        check(f"a {turn['kenh']} turn answering someone else stays inside the sub brain",
+              mcp_hub._main_brain_path(str(shop), "../Company/secret-plan.md") is None)
+    finally:
+        turn_context.reset(_tok)
+for turn in (turn_context.make("dashboard", la_chu=True), turn_context.make("kanban"),
+             turn_context.make("reminder")):
+    _tok = turn_context.bind(turn)
+    try:
+        check(f"the owner's {turn['kenh']} turn reads the main brain",
+              mcp_hub._main_brain_path(str(shop), "../Company/secret-plan.md") is not None)
+    finally:
+        turn_context.reset(_tok)
+
+# ---- a brain listed through a link still finds its main brain when a caller resolved it ----
+far = Path(tempfile.mkdtemp(prefix="jv-subbrain-far-")).resolve() / "Linked shop"
+far.mkdir()
+sub_brain.write_parent(far, "Company")
+(BR / "Linked shop").symlink_to(far, target_is_directory=True)
+check("the link as written finds the main brain", sub_brain.parent_root(BR / "Linked shop") == BR / "Company")
+check("so does the resolved target", sub_brain.parent_root(far) == BR / "Company")
+(BR / "Linked shop").unlink()
+check("an unlisted folder naming a parent is a main brain", sub_brain.parent_root(far) is None)
+
 # ---- javis_wiki covers both, reads the main brain only when asked ----
 state = Path(os.environ["JAVIS_STATE_DIR"])
 got = wiki_recall.run_tool(str(company), {"op": "map", "brain": "main"}, state)
 check("brain=main in a main brain says there is none", got.startswith("ERROR") and "not a sub brain" in got)
 got = wiki_recall.run_tool(str(shop), {"op": "search", "query": "wholesale price list"}, state)
 check("a search in the sub brain also shows the main brain's wiki", "From the main brain" in got and "Pricing" in got)
+for i in range(12):
+    (shop / "wiki").mkdir(exist_ok=True)
+    (shop / "wiki" / f"w{i}.md").write_text(f"# Wholesale {i}\n" + "wholesale price list for crates. " * 30,
+                                            encoding="utf-8")
+got = wiki_recall.run_tool(str(shop), {"op": "search", "query": "wholesale price list", "max_chars": 2000}, state)
+check("both parts together stay near max_chars", len(got) <= 2000 + 1200)
 got = wiki_recall.run_tool(str(shop), {"op": "read", "page": "pricing", "brain": "main"}, state)
 check("op=read with brain=main opens the main brain's page", "crate of twelve" in got)
 

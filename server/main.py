@@ -1566,11 +1566,15 @@ def build_system_prompt(brain: str = "brain", include_memory: bool = True,
                         include_skills: bool = True,
                         lang: "lang_mod.LangDecision | str | None" = None,
                         project_id: str = "", session_id: str = "", stable: bool = False,
-                        personal: bool = True) -> str:
+                        personal: bool = True, main_brain: bool = True) -> str:
     """CLAUDE.md + nạp MEMORY.md của vault đang chọn → Javis luôn nhớ ngữ cảnh.
 
     `personal=False` (2026-12-15): the prompt of a signed-in account that is not the owner. The owner's own profile
     and the owner's usage of the day are left out; the brain's memory stays, as the brain was granted with its files.
+    Such a prompt never carries the main brain block either: the account was granted the sub brain, not its main brain.
+
+    `main_brain=False`: leave out the main brain block of a sub brain (`_main_brain_block`), for a prompt that answers
+    someone other than the owner, such as a full-access customer bot.
 
     `stable` (0.445.0, issue #975): leave out what changes from turn to turn (the clock, today's
     usage, the latest workflow run) so the prompt is byte-identical across new chats of one brain.
@@ -1605,7 +1609,8 @@ def build_system_prompt(brain: str = "brain", include_memory: bool = True,
         base += main_prompt_rendering.render_memory_block(mem, memory_cap=MEMORY_INDEX_MAX)
     if not memory_control.learning_enabled(_brain_memory_dir(brain)):
         base += memory_control.LEARNING_OFF_NOTE
-    base += _main_brain_block(_brain_root(brain), include_memory)
+    if personal and main_brain:
+        base += _main_brain_block(_brain_root(brain), include_memory)
     # Ngay sau bộ nhớ, TRƯỚC lớp agentic: hướng dẫn project là luật hành xử, phải đứng cùng
     # khu với CLAUDE.md và MEMORY.md chứ không lẫn vào khối đường dẫn kỹ thuật bên dưới.
     if project_id:
@@ -32309,7 +32314,7 @@ def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
     The whole owner's prompt because the owner wants a full-access bot to do what the owner's chat does, and the tool,
     skill and delegation guidance lives there. The role comes last and says it wins over the Javis introduction, so the
     bot stays the bot the owner built and never calls itself Javis to a customer."""
-    base = build_system_prompt(brain, lang=lang, session_id=conv_sid or "")
+    base = build_system_prompt(brain, lang=lang, session_id=conv_sid or "", main_brain=False)
     return (BOT_FULL_HEAD + base + "\n\n# === FULL-ACCESS BOT: YOUR ROLE IN THIS CHAT ===\n"
             "You are answering through a dedicated bot the owner set to FULL ACCESS: you have the same tools, "
             "connections, skills and rights as when the owner chats with Javis directly. The person writing is not "

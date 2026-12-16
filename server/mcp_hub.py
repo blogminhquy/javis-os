@@ -908,14 +908,34 @@ def _goc_lam_viec(workspace_root):
     return [g for g in workspace_root if g]
 
 
-def _main_brain_path(vault_root, p):
+# Turns the owner's own background work binds (turn_context.make): no person on the other end, so a sub brain's job
+# reads its main brain as the owner's chat does. Every other turn whose owner flag is off answers someone else.
+_OWNER_JOB_CHANNELS = frozenset({"background", "reminder", "kanban", "loop", "team", "pulse", "scout"})
+
+
+def _owner_side_turn() -> bool:
+    """The owner's own chat, the owner's background work, or a call no turn stands behind. False for another account's
+    turn and for a turn that answers someone else (a customer bot, a member's channel chat)."""
+    if _hub_account():
+        return False
+    try:
+        turn = turn_context.current()
+    except Exception:  # noqa: BLE001
+        return False
+    if not isinstance(turn, dict):
+        return True
+    return bool(turn.get("la_chu")) or str(turn.get("kenh") or "") in _OWNER_JOB_CHANNELS
+
+
+def _main_brain_path(vault_root, p, for_bot=False):
     """F1 (sub_brain.py): in a sub brain, a path inside its main brain, resolved, for READING only (javis_read_file,
     javis_list_dir, javis_search_files): an absolute one, or one relative to the sub brain that leads there
     (`../<main folder>/notes/x.md`, the form a search in the main brain prints). None everywhere else, so every write
-    keeps the vault as its only root. The turn of another account than the owner never reads the main brain this way:
-    what it may open is the brain list's business (brain_scope, D10)."""
+    keeps the vault as its only root. Only the owner's side reads the main brain this way (`_owner_side_turn`): a
+    customer bot (`for_bot`, or a turn answering someone else) and another account's turn stay inside the sub brain;
+    what an account may open is the brain list's business (brain_scope, D10)."""
     raw = str(p or "").strip()
-    if not vault_root or not raw or _hub_account():
+    if not vault_root or not raw or for_bot or not _owner_side_turn():
         return None
     try:
         import sub_brain
@@ -1365,7 +1385,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             p = _safe_read_path(vault_root, rel, cho_phep_staging=staging,
                                 workspace_root=workspace_root)
         except ValueError:
-            p = _main_brain_path(vault_root, rel)
+            p = _main_brain_path(vault_root, rel, for_bot)
         if p is None:
             # Nói THẲNG đây là ranh giới brain, kèm việc-cần-làm. Bản cũ để ValueError rơi ra
             # nguyên văn "nằm ngoài vault", model đọc xong tự dựng một lời khuyên sai (bảo
@@ -1415,7 +1435,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             p = _safe_path(vault_root, (args or {}).get("path") or ".",
                            workspace_root=workspace_root)
         except ValueError:
-            p = _main_brain_path(vault_root, (args or {}).get("path"))
+            p = _main_brain_path(vault_root, (args or {}).get("path"), for_bot)
             if p is None:
                 raise
         if not p.is_dir():
@@ -1532,7 +1552,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         try:
             dich = _safe_path(vault_root, raw, workspace_root=workspace_root) if raw else Path(goc)
         except ValueError:
-            dich = _main_brain_path(vault_root, raw)
+            dich = _main_brain_path(vault_root, raw, for_bot)
         if dich is None:
             return (f"ERROR: '{raw}' nằm ngoài nơi tool này được phép tìm"
                     + (f" (bộ não và thư mục làm việc: {_ten_goc(workspace_root)})." if workspace_root else

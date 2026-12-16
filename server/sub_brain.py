@@ -56,17 +56,43 @@ def parent_root(root) -> Optional[Path]:
     if not name:
         return None
     # Built next to `root` as written, not resolved: a brain in the list may be a link to another drive, and its main
-    # brain is still the folder of that name beside it in BRAINS_DIR.
+    # brain is still the folder of that name beside it in BRAINS_DIR. A caller that resolved such a root first gets
+    # the main brain from BRAINS_DIR instead (`_listed_main`), never a folder of that name beside the link target.
     me = Path(str(root))
     main = me.parent / name
     try:
-        if not main.is_dir() or main.resolve() == me.resolve():
+        if not main.is_dir():
+            main = _listed_main(me, name)
+            if main is None:
+                return None
+        if main.resolve() == me.resolve():
             return None
     except OSError:
         return None
     if declared_parent(main):
         return None
     return main
+
+
+def _brains_dir() -> Path:
+    """BRAINS_DIR as main.py reads it."""
+    return Path(os.getenv("BRAINS_DIR") or Path(__file__).resolve().parent.parent / "brains")
+
+
+def _listed_main(me: Path, name: str) -> Optional[Path]:
+    """`BRAINS_DIR/<name>` when `me` is a resolved brain that is listed in BRAINS_DIR through a link, else None."""
+    base = _brains_dir()
+    main = base / name
+    if not main.is_dir():
+        return None
+    try:
+        target = me.resolve()
+        for entry in base.iterdir():
+            if entry.is_symlink() and entry.resolve() == target:
+                return main
+    except OSError:
+        return None
+    return None
 
 
 def is_sub(root) -> bool:
