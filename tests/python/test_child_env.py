@@ -140,6 +140,8 @@ check("Codex: an extra account's folder still set", claude_cli.codex_env("/tmp/c
 class _Agy:
     tag = "chat:childenv"
     agy_home = None
+    bot_turn = False
+    cwd = None
 
 
 a = antigravity_cli.AntigravityCLI.engine_env(_Agy())
@@ -148,6 +150,10 @@ check("Antigravity: no Javis secret, the rest kept", isinstance(a, dict) and no_
 _Agy.agy_home = "/tmp/agy-two"
 a2 = antigravity_cli.AntigravityCLI.engine_env(_Agy())
 check("Antigravity: an extra account still gets its HOME", a2.get("HOME") == "/tmp/agy-two" and no_own_secret(a2))
+_Agy.bot_turn, _Agy.cwd = True, tempfile.mkdtemp()
+a3 = antigravity_cli.AntigravityCLI.engine_env(_Agy())
+check("Antigravity: a bot turn has no Javis secret and its own temp folder",
+      no_own_secret(a3) and a3.get("TMPDIR") == str(Path(_Agy.cwd) / ".tmp"))
 
 # The voice `agy` (a long-lived agent) and the Models page re-check (a real `agy -p` turn) start the same way.
 import voice_brain   # noqa: E402
