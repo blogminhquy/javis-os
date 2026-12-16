@@ -5,6 +5,7 @@ fallback. They share ContextCompiler for final budgeting and provenance.
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from collections.abc import Callable
@@ -264,6 +265,29 @@ class AdaptiveContextCanary:
                 out.append(name)
         return tuple(out)
 
+    def _main_brain_memory(self, brain, objective, active, policy) -> list:
+        """F1 (sub_brain.py): in a sub brain, the memories of its main brain that match this turn, marked read-only and
+        ranked below the sub brain's own. Nothing in a main brain, and nothing when the main brain's index cannot answer
+        (the base prompt then names the main brain's folder, so the turn can still read it)."""
+        try:
+            import sub_brain
+            main = sub_brain.parent_root(brain)
+            if main is None:
+                return []
+            found = self.memory.retrieve(Path(main).resolve(), objective, active_state=active,
+                                         limit=policy.max_items, min_confidence=policy.min_confidence)
+        except Exception:  # noqa: BLE001 - the sub brain's own memory still counts
+            return []
+        if found.fallback_required:
+            return []
+        out = []
+        for item in found.context_items():
+            out.append(dataclasses.replace(
+                item, id="main:" + item.id, relevance=item.relevance * 0.9,
+                content="Main brain memory, read only. " + item.content,
+                conflicts_with=tuple("main:" + x for x in item.conflicts_with)))
+        return out
+
     @staticmethod
     def _recent_item(session_id: str, messages: list[dict], count: int) -> ContextItem | None:
         usable = [x for x in messages if x.get("role") in ("user", "assistant") and x.get("content")]
@@ -387,6 +411,7 @@ class AdaptiveContextCanary:
                     status["memory"]["reason"] = found.fallback_reason
                 else:
                     items.extend(found.context_items())
+                    items.extend(self._main_brain_memory(brain, objective, active, policies["memory"]))
                     memory_applied = True
                     status["memory"].update({"applied": True, "reason": "retrieved"})
             except Exception as exc:  # noqa: BLE001 - source rollback boundary

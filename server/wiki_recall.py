@@ -696,7 +696,8 @@ DESCRIPTION = (
     "op=map: a short overview (page counts, most linked pages, folders, orphans, broken links). op=search with "
     "`query`: matching passages, best first, each with an id, plus linked pages. op=read: `id` for one passage with "
     "the text around it, or `page` (name, [[link]] or path) with an optional `section` heading for only that part. "
-    "Read-only. `max_chars` caps the answer.")
+    "Read-only. `max_chars` caps the answer. In a sub brain a search also covers its main brain; read or map the main "
+    "brain with brain=main.")
 SCHEMA = {"type": "object", "properties": {
     "op": {"type": "string", "enum": ["search", "read", "map"], "description": "search (default), read or map"},
     "query": {"type": "string", "description": "What to look for (op=search)"},
@@ -705,7 +706,9 @@ SCHEMA = {"type": "object", "properties": {
     "section": {"type": "string", "description": "A heading of that note: only that part is returned (op=read)"},
     "max_chars": {"type": "integer", "minimum": BUDGET_MIN, "maximum": BUDGET_MAX,
                   "description": "Answer size cap in characters"},
-    "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "Passages per search"}}}
+    "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "Passages per search"},
+    "brain": {"type": "string", "enum": ["this", "main"],
+              "description": "main: the main brain of this sub brain, read only (default: this brain)"}}}
 
 _ENGINES: dict = {}
 _ENGINES_LOCK = threading.Lock()
@@ -740,6 +743,16 @@ def run_tool(vault_root: str, args: dict, state_dir) -> str:
         return "ERROR: this chat has no brain folder to search."
     op = str(args.get("op") or "search").strip().lower()
     e = engine(state_dir)
+    # F1 (sub_brain.py): a sub brain reads its main brain's wiki too, never writes it (this tool only reads).
+    try:
+        import sub_brain
+        main = sub_brain.parent_root(root)
+    except Exception:  # noqa: BLE001
+        main = None
+    if str(args.get("brain") or "").strip().lower() == "main":
+        if main is None:
+            return "ERROR: this brain is not a sub brain, so it has no main brain. Leave out brain=main."
+        root, main = str(main), None
     try:
         if op == "map":
             return e.map_text(root, _budget(args.get("max_chars"), MAP_MAX))
@@ -752,7 +765,23 @@ def run_tool(vault_root: str, args: dict, state_dir) -> str:
                 limit = max(1, min(int(args.get("limit") or SEARCH_LIMIT), 20))
             except (TypeError, ValueError):
                 limit = SEARCH_LIMIT
-            return e.search_text(root, args.get("query"), _budget(args.get("max_chars"), SEARCH_MAX), limit)
+            budget = _budget(args.get("max_chars"), SEARCH_MAX)
+            if main is None:
+                return e.search_text(root, args.get("query"), budget, limit)
+            # One budget for both parts: the main brain gets what the sub brain's own passages leave, so the answer
+            # stays within max_chars.
+            own = e.search_text(root, args.get("query"), budget * 2 // 3, limit)
+            head = "\n\n## From the main brain (read only; open a passage with op=read, brain=main)\n"
+            left = budget - len(own) - len(head)
+            if left < 200:
+                return own
+            try:
+                theirs = e.search_text(str(main), args.get("query"), left, limit)
+            except (sqlite3.Error, OSError, UnicodeError, RuntimeError):
+                theirs = ""
+            if not theirs.strip():
+                return own
+            return own + head + theirs
         return "ERROR: op must be search, read or map."
     except (sqlite3.Error, OSError, UnicodeError, RuntimeError) as exc:
         # Derived data: a broken index never blocks the answer, the files are still there.
