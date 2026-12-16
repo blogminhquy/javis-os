@@ -126,6 +126,25 @@ p = sysprompt_of("sales")
 p = max((x for x in p if isinstance(x, str)), key=len) if isinstance(p, tuple) else p
 check("an inherited agent's pinned document is read from the main brain",
       "MAIN PRICE LIST" in p and "SHOP NOTES" not in p and str(company) in p)
+docs = main._agent_recall_documents(main._agent_asset_brain(str(shop), "sales"),
+                                    main._read_md(company / "agents" / "sales.md")[0])
+check("its recall indexes the main brain's document, not the sub brain's file of that name",
+      [str(p) for _r, p in docs] == [str((company / "sources" / "price.md").resolve())])
+import mcp_hub  # noqa: E402
+import turn_context  # noqa: E402
+_tok = turn_context.bind(turn_context.make("telegram", chat_id="9", la_chu=False))
+try:
+    pb = main._workflow_agent_helpers(str(shop), None)[1]("sales")
+    pb = max((x for x in pb if isinstance(x, str)), key=len) if isinstance(pb, tuple) else pb
+    check("a turn answering someone else gets the document but not the main brain's path",
+          "MAIN PRICE LIST" in pb and "inside the main brain" not in pb)
+finally:
+    turn_context.reset(_tok)
+sig_before = main._ops_index_signature(str(shop))
+agent(company, "newcomer", "Newcomer", "Fresh.")
+before[company / "agents" / "newcomer.md"] = (company / "agents" / "newcomer.md").read_bytes()
+check("a new agent in the main brain changes the sub brain's index signature",
+      main._ops_index_signature(str(shop)) != sig_before)
 got = body(asyncio.run(main.agent_assets_list(slug="sales", brain=str(shop))))
 check("its document list opens in the sub brain", got.get("ok") and got["files"][0]["path"] == "sources/price.md")
 
@@ -167,6 +186,11 @@ check("a main brain lists nothing inherited",
 txt = (company / "skills" / "pricing" / "SKILL.md").read_text(encoding="utf-8")
 (company / "skills" / "pricing" / "SKILL.md").write_text(txt.replace("group: Sales\n", "group: Sales\ndescription_en: Price "
                                                                     "crates.\n"), encoding="utf-8")
+(company / "secret.md").write_text("main secret", encoding="utf-8")
+before[company / "secret.md"] = (company / "secret.md").read_bytes()
+(company / "skills" / "pricing" / "references" / "out.md").symlink_to(company / "secret.md")
+(company / "skills" / "pricing" / "references" / "in.md").symlink_to(
+    company / "skills" / "pricing" / "references" / "list.md")
 for f in (company / "skills" / "pricing").rglob("*"):
     if f.is_file():
         before[f] = f.read_bytes()
@@ -175,6 +199,9 @@ r = body(asyncio.run(main.save_skill(name="pricing", description="Price fish sau
 own_skill = shop / "skills" / "pricing"
 check("saving an inherited skill copies its whole folder first", r.get("ok")
       and (own_skill / "references" / "list.md").is_file())
+check("a link leaving the skill folder is not copied, one inside it is copied as a plain file",
+      not (own_skill / "references" / "out.md").exists() and not (own_skill / "references" / "out.md").is_symlink()
+      and (own_skill / "references" / "in.md").is_file() and not (own_skill / "references" / "in.md").is_symlink())
 meta, sbody = main._read_md(own_skill / "SKILL.md")
 check("and keeps its translations", meta.get("description_en") == "Price crates." and "shop list" in sbody)
 

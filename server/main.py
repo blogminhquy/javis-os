@@ -12517,8 +12517,9 @@ def _agent_recall_prepare(brain, slug, memory_text=None, meta=None):
             meta = _read_md(_agent_read_path(brain, slug))[0]
         if memory_text is None:
             memory_text = _agent_memory(brain, slug)
+        # F1b: an inherited assistant's attached documents live in the main brain (`_agent_asset_brain`).
         return _agent_recall_engine().prepare(_agent_recall_scope(brain, slug), memory_text,
-                                              _agent_recall_documents(brain, meta))
+                                              _agent_recall_documents(_agent_asset_brain(brain, slug), meta))
     except Exception as _e:  # noqa: BLE001 - recall is an optimisation: the whole memory is the safe fallback
         print(f"[agent recall] {slug}: {type(_e).__name__}: {_e}", file=sys.stderr)
         return None
@@ -13539,6 +13540,30 @@ def skill_get(slug: str = Query(...), brain: str = Query("brain")):
             "group": meta.get("group") or "Chung", "body": body, "main_brain": inherited}
 
 
+def _copy_skill_folder(src: Path, dst: Path) -> None:
+    """F1b: copy a main brain's skill folder into a sub brain as plain files. A link inside the skill folder is copied
+    as the content it points to; a link that leaves the folder, and every folder link, is left out, so the copy never
+    holds a link back into the main brain that a later edit of "its own" skill would write through."""
+    base = src.resolve()
+
+    def _skip(folder, names):
+        out = []
+        for name in names:
+            p = Path(folder) / name
+            if not p.is_symlink():
+                continue
+            try:
+                target = p.resolve()
+            except OSError:
+                out.append(name)
+                continue
+            if p.is_dir() or not (target == base or base in target.parents):
+                out.append(name)
+        return out
+
+    shutil.copytree(src, dst, symlinks=False, ignore=_skip)
+
+
 @app.post("/skills")
 async def save_skill(name: str = Form(...), description: str = Form(""), group: str = Form("Chung"),
                      body: str = Form(""), slug: str = Form(""), brain: str = Form("brain")):
@@ -13567,7 +13592,10 @@ async def save_skill(name: str = Form(...), description: str = Form(""), group: 
     if not disabled_dir.is_dir() and not skill_router.resolve_skill_file(root, slug):
         found = skill_router.resolve_inherited(root, slug)
         if found is not None and Path(found[0]).resolve() != Path(root).resolve() and not (sk / slug).exists():
-            await asyncio.to_thread(shutil.copytree, found[1].parent, sk / slug, symlinks=True)
+            try:
+                await asyncio.to_thread(_copy_skill_folder, found[1].parent, sk / slug)
+            except FileExistsError:
+                pass   # a second save of the same skill made the copy meanwhile: edit that one
     d = disabled_dir if disabled_dir.is_dir() else (sk / slug)
     d.mkdir(parents=True, exist_ok=True)
     meta = {"name": name, "description": description, "group": (group or "Chung").strip()}
@@ -16788,7 +16816,9 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         # F1b: an assistant the sub brain only inherits had its documents pinned in the main brain: read them there.
         asset_brain = _agent_asset_brain(brain, aslug)
         assets = _agent_assets_block(asset_brain, ameta)
-        if assets and asset_brain != brain:
+        if assets and asset_brain != brain and mcp_hub._owner_side_turn():
+            # Only the owner's side may open the main brain (mcp_hub._main_brain_path): a bot's turn gets the preloaded
+            # text above and no path it could not open anyway.
             assets += (f"These paths are inside the main brain ({asset_brain}), read only: open one by its absolute "
                        "path there.\n")
         sysprompt = (
@@ -20520,8 +20550,15 @@ def rebuild_javis_index(brain: str) -> dict:
 
 
 def _ops_index_signature(root: str) -> str:
-    return ops_index_watch.brain_signature(root, _agents_dir(root), _workflows_dir(root),
-                                           plugins_host.vault_plugins_dir(root))
+    own = ops_index_watch.brain_signature(root, _agents_dir(root), _workflows_dir(root),
+                                          plugins_host.vault_plugins_dir(root))
+    # F1b: a sub brain's index also lists its main brain's agents, workflows and skills, so a change there rebuilds it.
+    main = sub_brain.parent_root(_brain_root(root))
+    if main is None:
+        return own
+    theirs = ops_index_watch.brain_signature(str(main), _main_agents_dir(root) or Path(main) / "agents",
+                                             _main_workflows_dir(root) or Path(main) / "workflows")
+    return own + ":" + theirs
 
 
 _OPS_INDEX_WATCH = ops_index_watch.IndexWatcher(
