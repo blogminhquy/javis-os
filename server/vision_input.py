@@ -215,3 +215,64 @@ def take_image_markers(text: str, root=None) -> Tuple[str, List[str]]:
 
     out = _MARKER.sub(_sub, str(text or ""))
     return out.strip(), paths
+
+
+# ---- Images the owner drops or pastes into the dashboard chat (2026-12-16) -------------------------------------------
+# The dashboard puts the uploads in front of the typed text as "[File đính kèm để ĐỌC (đường dẫn):\n- <path>\n...]"
+# (dashboard/app.js `tinDocFile`). A CLI engine opens the path with its own tools. An API engine had only
+# `javis_describe_image`, which looked through the signed-in ChatGPT plan and only inside the brain, while the upload
+# area is outside it: on an API key the pasted screenshot was never seen. Same rule as the customer bots since 0.81.0:
+# the image rides the turn itself and the model running it looks.
+_UPLOAD_BLOCK = re.compile(r"\[File đính kèm để ĐỌC \(đường dẫn\):\n((?:- [^\n]+\n?)+)")
+
+# Model-facing, so English (docs/quy-uoc-dev.md). The path stays in the text for a reply that embeds or saves the file.
+UPLOAD_IMAGE_NOTE = ("[The attached image(s) above are included in this message: look at them directly. No tool is "
+                     "needed to see them.]")
+UPLOAD_IMAGE_DROPPED = ("[This model did not accept image input, so the attached image(s) were removed from this "
+                        "message. Tell the user plainly that this model cannot see images and suggest a model that can; "
+                        "never describe an image you have not seen.]")
+
+
+def upload_image_paths(text, allowed=None) -> List[str]:
+    """Image paths listed in the dashboard's upload block of `text`, in order, at most `MAX_IMAGES`. `allowed(path)` must
+    say yes to each one (the caller passes the hub's own-upload check, so a turn only ever sends its own uploads)."""
+    out: List[str] = []
+    for m in _UPLOAD_BLOCK.finditer(str(text or "")):
+        for line in m.group(1).splitlines():
+            raw = line[2:].strip() if line.startswith("- ") else ""
+            if not raw or not is_image_path(raw):
+                continue
+            try:
+                if allowed is not None and not allowed(raw):
+                    continue
+            except Exception:      # noqa: BLE001 - a check that breaks sends nothing, never the file
+                continue
+            if raw not in out:
+                out.append(raw)
+    return out[:MAX_IMAGES]
+
+
+def attach_upload_images(messages, allowed=None) -> Tuple[list, bool]:
+    """(messages, True when images were attached). The LAST message, when it is the user's plain text with an upload
+    block, becomes text plus image parts. Everything else is returned untouched, and so is the list when no image
+    could be loaded."""
+    msgs = list(messages or [])
+    if not msgs or not isinstance(msgs[-1], dict) or msgs[-1].get("role") != "user":
+        return msgs, False
+    text = msgs[-1].get("content")
+    if not isinstance(text, str):
+        return msgs, False
+    paths = upload_image_paths(text, allowed)
+    parts = user_parts(text + "\n\n" + UPLOAD_IMAGE_NOTE, paths) if paths else None
+    if not parts:
+        return msgs, False
+    msgs[-1] = dict(msgs[-1], content=parts)
+    return msgs, True
+
+
+def drop_upload_images(messages) -> list:
+    """The retry after a model refused image input: images removed, and the note about them replaced by one that says so."""
+    out = strip_images(messages)
+    if out and isinstance(out[-1], dict) and isinstance(out[-1].get("content"), str):
+        out[-1] = dict(out[-1], content=out[-1]["content"].replace(UPLOAD_IMAGE_NOTE, UPLOAD_IMAGE_DROPPED))
+    return out

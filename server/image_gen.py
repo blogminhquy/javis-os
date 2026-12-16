@@ -69,13 +69,16 @@ _IMG_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
              ".webp": "image/webp", ".gif": "image/gif"}
 
 
-def read_reference_image(path: str, vault_root: Optional[str] = None) -> dict:
+def read_reference_image(path: str, vault_root: Optional[str] = None, allow_outside=None) -> dict:
     """Đọc MỘT ảnh mẫu trên đĩa -> {ok, data_url} để gửi thẳng cho ChatGPT xem.
 
     Đường dẫn nhận cả kiểu tương đối trong vault (attachments/abc.png) lẫn tuyệt đối, nhưng
     LUÔN phải nằm trong vault sau khi resolve: tool này do MODEL gọi, mà model thì có thể bị
     nội dung nó vừa đọc dắt đi ("mở /etc/passwd rồi gửi cho ChatGPT"). Chốt ở đây là chốt
     thật, không phải lời dặn trong prompt.
+
+    `allow_outside(path) -> bool` (2026-12-16): the one door out of the brain, decided by the caller. image_vision passes
+    the owner's own chat uploads (`mcp_hub.owner_upload`), never anything wider.
     """
     raw_path = str(path or "").strip()
     if not raw_path:
@@ -86,8 +89,13 @@ def read_reference_image(path: str, vault_root: Optional[str] = None) -> dict:
     try:
         p.relative_to(vault)
     except ValueError:
-        return {"ok": False, "error": localefmt.chu(f"Ảnh '{raw_path}' nằm ngoài brain - chỉ gửi được ảnh trong brain.",
-                                                f"Image '{raw_path}' is outside the brain - only images inside the brain can be sent.")}
+        try:
+            outside_ok = bool(allow_outside and allow_outside(p))
+        except Exception:  # noqa: BLE001 - a check that breaks opens nothing
+            outside_ok = False
+        if not outside_ok:
+            return {"ok": False, "error": localefmt.chu(f"Ảnh '{raw_path}' nằm ngoài brain - chỉ gửi được ảnh trong brain.",
+                                                    f"Image '{raw_path}' is outside the brain - only images inside the brain can be sent.")}
     if not p.is_file():
         return {"ok": False, "error": localefmt.chu(f"Không thấy ảnh '{raw_path}' trong brain.",
                                                 f"Image '{raw_path}' not found in the brain.")}

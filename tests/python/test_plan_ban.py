@@ -423,7 +423,7 @@ reset()
 _real_vc, _real_look, _real_ref = openai_oauth.valid_creds, image_vision._look_once, image_gen.read_reference_image
 looks = []
 openai_oauth.valid_creds = lambda: {"access_token": "tok-1", "account_id": "acc-1"}
-image_gen.read_reference_image = lambda p, root=None: {"ok": True, "data_url": "data:image/png;base64,AA=="}
+image_gen.read_reference_image = lambda p, root=None, **kw: {"ok": True, "data_url": "data:image/png;base64,AA=="}
 
 
 async def _look_locked(payload, headers, timeout_s):

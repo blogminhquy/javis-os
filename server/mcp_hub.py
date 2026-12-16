@@ -993,6 +993,18 @@ def _own_upload(path) -> bool:
     return bool(stage) and staging_area.holds(stage, _hub_account(), path)
 
 
+def owner_upload(path) -> bool:
+    """`_own_upload`, and only on the owner's own turn (dashboard, the owner's Telegram): a tool that is not built per
+    chat (a plugin such as javis_describe_image) asks here before it opens a file of the chat upload area. A customer
+    bot's turn, a background job and a call with no turn behind it get False, as `_safe_read_path` without
+    `cho_phep_staging` does (2026-12-16)."""
+    try:
+        turn = turn_context.current() or {}
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(turn.get("la_chu")) and not _hub_account() and _own_upload(path)
+
+
 def _safe_read_path(vault_root, p, cho_phep_staging=False, workspace_root=None):
     """Như `_safe_path` nhưng cho ĐỌC, và biết thêm vùng nhận file của khung chat.
 

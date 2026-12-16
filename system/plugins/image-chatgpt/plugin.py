@@ -89,13 +89,15 @@ def register(ctx):
 
     ctx.register_tool(
         name="javis_describe_image",
-        description=("XEM ẢNH trong brain: ChatGPT (gói đang đăng nhập) nhìn ảnh thật rồi tả lại bằng chữ, chép nguyên văn "
-                     "chữ/số trong ảnh. Dùng khi bạn KHÔNG tự mở được file ảnh (tool đọc file chỉ đọc chữ, không cho thấy "
-                     "ảnh). Tham số: images (đường dẫn ảnh trong brain, tối đa 4), question (cần tìm gì trong ảnh, tuỳ chọn)."),
+        description=("VIEW an image: ChatGPT (the signed-in plan) looks at the real image and describes it in words, copying "
+                     "any text and numbers verbatim. Use it when you cannot open an image file yourself (the file-reading "
+                     "tool reads text only). Images: paths inside the brain, or the path of an image the user just attached "
+                     "in the owner's chat. Params: images (up to 4), question (what to look for, optional)."),
         handler=_describe, min_mode="readonly", check_fn=_check,
         schema={"type": "object", "properties": {
             "images": {"type": "array", "items": {"type": "string"},
-                       "description": "Đường dẫn ảnh trong brain (vd attachments/zalo/abc.jpg). Tối đa 4 ảnh."},
-            "question": {"type": "string", "description": "Cần biết gì trong ảnh (tuỳ chọn), vd 'tổng tiền trên hoá đơn'"}},
+                       "description": ("Image paths in the brain (e.g. attachments/zalo/abc.jpg) or of an image just "
+                                       "attached in the chat. At most 4.")},
+            "question": {"type": "string", "description": "What to find in the image (optional), e.g. 'the invoice total'"}},
             "required": ["images"]},
     )

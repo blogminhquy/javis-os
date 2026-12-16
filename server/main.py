@@ -25765,9 +25765,20 @@ async def _chat_socket(ws):
                         # lỗi thô ra cho người dùng. Chỉ thử lại MỘT lần: lần hai mà vẫn
                         # vượt thì vấn đề không nằm ở kích thước ngữ cảnh nữa.
                         _limit_hit = None
+                        # 2026-12-16: an image the owner dropped or pasted rides this turn as image input, so the model
+                        # running it looks at it (as a customer bot's does since 0.81.0). Before, the API engines only
+                        # had javis_describe_image: ChatGPT plan only, and only inside the brain, while uploads land
+                        # outside it. A model that refuses images gets the turn again without them (first try only,
+                        # and only when no tool ran, so nothing is done twice).
+                        _img_turn = False
+                        if vision_input.supported(prov):
+                            or_messages, _img_turn = vision_input.attach_upload_images(
+                                or_messages, mcp_hub._own_upload)
                         for _attempt in (1, 2):
                             final_text = ""
                             _limit_hit = None
+                            _img_errors, _img_tool_ran = [], False
+                            _hold_img_errors = _img_turn and _attempt == 1
                             gen = await _api_stream_mcp(
                                 prov, api_key, api_model, or_messages, reasoning, brain=brain,
                                 force_lazy=(_phase8_plan.action == "use" or _attempt > 1),
@@ -25794,6 +25805,7 @@ async def _chat_socket(ws):
                                 elif ev["type"] == "limit_exceeded":
                                     _limit_hit = ev
                                 elif ev["type"] == "tool_call":
+                                    _img_tool_ran = True
                                     await ws.send_text(json.dumps({
                                         "type": "tool_call", "tool": ev.get("name", ""),
                                         "detail": tool_label.chi_tiet(ev), **turn_plan.fields(ev),
@@ -25813,7 +25825,10 @@ async def _chat_socket(ws):
                                             "type": "stream", "content": ev["content"], "tts": False,
                                         }))
                                 elif ev["type"] == "error":
-                                    if not _limit_hit:
+                                    if _hold_img_errors and not final_text and not _img_tool_ran:
+                                        # Maybe the model refused the image: held until the retry below decides.
+                                        _img_errors.append(ev)
+                                    elif not _limit_hit:
                                         await ws.send_text(json.dumps({
                                             "type": "error", "content": ev["content"],
                                         }))
@@ -25822,6 +25837,22 @@ async def _chat_socket(ws):
                                                 == aux_engine.COOLDOWN_QUOTA_S):
                                             _limit_state["quota"] = True
                                             _note_api_limit(mcfg, prov, api_key, ev["content"])
+                            # Out of quota or the provider down says nothing about the image: no retry for those.
+                            if (_img_errors and not final_text and not _img_tool_ran and not _limit_hit
+                                    and aux_engine.cooldown_for(_img_errors[0].get("content")) not in (
+                                        aux_engine.COOLDOWN_QUOTA_S, aux_engine.COOLDOWN_DOWN_S)):
+                                print(f"[chat {prov}/{actual_model}] turn with image failed, retrying without it: "
+                                      f"{str(_img_errors[0].get('content') or '')[:200]}", file=sys.stderr)
+                                or_messages = vision_input.drop_upload_images(or_messages)
+                                _img_turn = False
+                                continue
+                            for _held in _img_errors:   # not about the image after all: shown as any error is
+                                if not _limit_hit:
+                                    await ws.send_text(json.dumps({"type": "error", "content": _held["content"]}))
+                                    if (not final_text and aux_engine.cooldown_for(_held["content"])
+                                            == aux_engine.COOLDOWN_QUOTA_S):
+                                        _limit_state["quota"] = True
+                                        _note_api_limit(mcfg, prov, api_key, _held["content"])
                             if not _limit_hit or _attempt == 2:
                                 break
                             # Thử lại chỉ có nghĩa khi việc cần làm là CO NHỎ. Hết hạn mức
