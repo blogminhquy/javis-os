@@ -13564,6 +13564,17 @@ def _copy_skill_folder(src: Path, dst: Path) -> None:
     shutil.copytree(src, dst, symlinks=False, ignore=_skip)
 
 
+# The check and the copy of an inherited skill run under one lock: a second save of the same skill waits for the copy,
+# then finds it and edits it, instead of having its edit overwritten by the copy still running.
+_SKILL_FORK_LOCK = __import__("threading").Lock()
+
+
+def _fork_inherited_skill(src: Path, dst: Path) -> None:
+    with _SKILL_FORK_LOCK:
+        if not dst.exists():
+            _copy_skill_folder(src, dst)
+
+
 @app.post("/skills")
 async def save_skill(name: str = Form(...), description: str = Form(""), group: str = Form("Chung"),
                      body: str = Form(""), slug: str = Form(""), brain: str = Form("brain")):
@@ -13591,11 +13602,8 @@ async def save_skill(name: str = Form(...), description: str = Form(""), group: 
     # translations) into the sub brain first, then edits the copy. The main brain is never written.
     if not disabled_dir.is_dir() and not skill_router.resolve_skill_file(root, slug):
         found = skill_router.resolve_inherited(root, slug)
-        if found is not None and Path(found[0]).resolve() != Path(root).resolve() and not (sk / slug).exists():
-            try:
-                await asyncio.to_thread(_copy_skill_folder, found[1].parent, sk / slug)
-            except FileExistsError:
-                pass   # a second save of the same skill made the copy meanwhile: edit that one
+        if found is not None and Path(found[0]).resolve() != Path(root).resolve():
+            await asyncio.to_thread(_fork_inherited_skill, found[1].parent, sk / slug)
     d = disabled_dir if disabled_dir.is_dir() else (sk / slug)
     d.mkdir(parents=True, exist_ok=True)
     meta = {"name": name, "description": description, "group": (group or "Chung").strip()}
