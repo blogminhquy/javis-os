@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.749.0] - 2026-12-16
+### Thêm mới
+- **Bộ não con.** Khi tạo bộ não mới, chọn "Đặt ở đâu": bộ não chính, hoặc bộ não con nằm trong một bộ não chính. Bộ não con đọc được mọi thứ của bộ não chính và dùng chung trợ lý, skill, quy trình; ghi chú và trí nhớ riêng thì nằm trong nó.
+- **Ô chọn bộ não xếp bộ não con dưới bộ não chính.** Mỗi nhóm gọn thành một dòng "N bộ não con", chỉ nhóm đang dùng mở sẵn, và có nút "Thêm bộ não con" ngay trong nhóm. Nút (i) cạnh tiêu đề giải thích bộ não con là gì. Nút trên cùng ghi "Bộ não chính › Bộ não con".
+### Cải thiện
+- Tên bộ não dài giờ xuống dòng thay vì bị cắt.
+- Ô chọn bộ não chỉ hỏi số Node cho các dòng đang hiện, nên nhiều bộ não con trong nhóm đóng không làm chậm lúc mở.
+
 ## [0.748.4] - 2026-12-16
 ### Cải thiện
 - Bộ não con thấy và dùng được agent, skill, quy trình của Bộ não chính. Cái cùng tên trong Bộ não con được ưu tiên. Sửa một cái kế thừa thì Javis tạo bản riêng trong Bộ não con rồi sửa trên bản đó, Bộ não chính không bị đụng tới.

@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.749.0] - 2026-12-16
+### Added
+- **Sub brains.** When you create a brain, choose where it goes: a main brain, or a sub brain inside a main brain. A sub brain reads everything in its main brain and shares its assistants, skills and workflows; its own notes and memory stay in it.
+- **The brain picker lists sub brains under their main brain.** Each group folds into one "N sub brains" line, only the group in use opens by itself, and "Add a sub brain" sits inside the group. The (i) beside the title explains sub brains. The top button reads "Main brain › Sub brain".
+### Improved
+- Long brain names now wrap instead of being cut.
+- The brain picker asks for node counts only for the rows it shows, so many sub brains in a closed group do not slow it down.
+
 ## [0.748.4] - 2026-12-16
 ### Improved
 - A sub brain sees and uses the agents, skills and workflows of its main brain. One of the same name in the sub brain wins. Editing an inherited one makes the sub brain's own copy first, so the main brain is never changed.
