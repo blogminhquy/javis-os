@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.748.4] - 2026-12-16
+### Cải thiện
+- Bộ não con thấy và dùng được agent, skill, quy trình của Bộ não chính. Cái cùng tên trong Bộ não con được ưu tiên. Sửa một cái kế thừa thì Javis tạo bản riêng trong Bộ não con rồi sửa trên bản đó, Bộ não chính không bị đụng tới.
+
 ## [0.748.3] - 2026-12-16
 ### Cải thiện
 - Chuẩn bị cho bộ não con: một Brain có thể ghi tên bộ não chính của nó. Khi trả lời trong bộ não con, Javis biết bộ não chính ở đâu, nạp trí nhớ chung của bộ não chính (chỉ đọc) và đọc được ghi chú của bộ não chính, còn mọi thứ ghi ra vẫn nằm trong bộ não con. Bộ não con không đặt làm mặc định được, và bộ não chính còn bộ não con thì chưa xoá được. Giao diện tạo bộ não con sẽ có ở bản sau.
