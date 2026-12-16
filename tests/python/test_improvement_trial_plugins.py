@@ -226,7 +226,9 @@ class PluginProjectionTests(unittest.TestCase):
         node = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_gather_capabilities")
         namespace = {"Path": Path, "_brain_root": lambda _: str(self.brain), "plugins_host": H,
                      "_agents_dir": lambda _: self.brain / "missing-agents",
-                     "_workflows_dir": lambda _: self.brain / "missing-workflows"}
+                     "_workflows_dir": lambda _: self.brain / "missing-workflows",
+                     # F1b: a main brain has no main brain of its own to inherit agents and workflows from.
+                     "_main_agents_dir": lambda _: None, "_main_workflows_dir": lambda _: None}
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(SERVER / "main.py"), "exec"), namespace)
         expected = namespace["_gather_capabilities"]("unused", skills=[])["plugins"]
         before = sorted(str(path) for path in self.state.rglob("*"))
