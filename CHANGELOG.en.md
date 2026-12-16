@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.748.1] - 2026-12-16
+### Security
+- **Antigravity turns of chatbots and of accounts other than the owner no longer read or write the machine's shared temp folder.** Measured on a real machine: Antigravity asks permission before anything outside its working folder, except the system temp folder. Each turn now gets its own temp folder inside its own empty folder, so agy reaches nothing outside without Javis refusing it.
+- **The Antigravity bot isolation tests now really run in CI.** The file had no runner, so CI reported it green without checking anything.
+
 ## [0.748.0] - 2026-12-16
 ### Added
 - **An account other than the owner talks to Javis through Telegram or Zalo under its own rights.** Each account has one switch per channel. Once on, the person gets a six-digit code, sends it to the owner's bot from a private chat, and from then on messages run exactly like their web chat: same brains, same rights, same model. Text only, no owner commands, /unlink to unlink.

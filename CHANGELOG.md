@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.748.1] - 2026-12-16
+### Bảo mật
+- **Lượt Antigravity của chatbot và của tài khoản khác chủ không còn đọc ghi được thư mục tạm chung của máy.** Đo trên máy thật cho thấy Antigravity tự xin quyền trước mọi việc ngoài thư mục làm việc của nó, trừ thư mục tạm của hệ thống. Giờ mỗi lượt có thư mục tạm riêng nằm trong thư mục trống của chính lượt đó, nên agy không chạm được gì bên ngoài mà không bị Javis từ chối.
+- **Bộ test cách ly bot Antigravity giờ chạy thật trên CI.** Trước đây file test thiếu đoạn chạy nên CI báo xanh mà không kiểm gì.
+
 ## [0.748.0] - 2026-12-16
 ### Thêm mới
 - **Tài khoản khác chủ nhắn Javis qua Telegram, Zalo bằng đúng quyền của mình.** Mỗi tài khoản có một công tắc cho từng kênh. Bật rồi thì người đó lấy mã 6 số, gửi cho bot của chủ từ chat riêng, và từ đó tin nhắn chạy y như khi họ chat trên web: cùng brain, cùng quyền, cùng bộ não. Chỉ nhận tin chữ, không có lệnh của chủ, gửi /unlink để bỏ gắn.
