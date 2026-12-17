@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.753.0] - 2026-12-17
+### Added
+- **People with their own account arrange the side menu.** Open it from "Arrange menu" on the Account page, then drag the handle or tap the up and down arrows; each item moves inside its group and Chat always comes first.
+- **The order is saved with the account**, so the menu looks the same on every device. A "Back to the default order" link undoes it. The owner keeps the default order.
+
 ## [0.752.0] - 2026-12-17
 ### Added
 - **People with their own account link Telegram and Zalo on their Account page.** One tap shows a large 6-digit code with a 10-minute countdown, a copy button and three steps. For Telegram a button opens the owner's bot directly.

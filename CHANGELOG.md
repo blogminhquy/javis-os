@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.753.0] - 2026-12-17
+### Thêm mới
+- **Người có tài khoản riêng tự sắp xếp menu bên trái.** Mở từ dòng "Sắp xếp menu" ở trang Tài khoản, kéo tay cầm hoặc bấm mũi tên lên, xuống; mỗi mục đổi chỗ trong nhóm của nó, Trò chuyện luôn ở đầu.
+- **Thứ tự lưu theo tài khoản**, nên mở trên máy nào menu cũng giống nhau. Có link "Về thứ tự mặc định" để quay lại như cũ. Chủ máy vẫn giữ thứ tự mặc định.
+
 ## [0.752.0] - 2026-12-17
 ### Thêm mới
 - **Người có tài khoản riêng tự gắn Telegram, Zalo ở trang Tài khoản.** Bấm một nút là hiện mã 6 số thật to, đếm ngược 10 phút, có nút chép mã và ba bước làm theo. Với Telegram có nút mở thẳng đúng bot của chủ máy.
