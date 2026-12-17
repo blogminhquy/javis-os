@@ -75,6 +75,20 @@ const bad = (status) => ({ ok: false, status, redirected: false, clone() { retur
   const r5 = await W.go(O + "/?x=1", "navigate");
   check("server back: fresh again", r5.body === "fresh " + O + "/?x=1");
 
+  // 2026-12-17: "/" differs per account (javis-fresh `member`). A member's page (X-Javis-Member: 1) is served but never
+  // kept, so the copy everyone on this browser may get stays the owner's (or a signed-out page).
+  const memberNet = async (req) => ({ ...ok("member " + req.url), headers: { get: (h) => (h === "X-Javis-Member" ? "1" : null) } });
+  const M = worker(memberNet);
+  const m1 = await M.go(O + "/", "navigate");
+  check("a member's page is served, and no copy of it is kept", m1.body === "member " + O + "/" && !M.store[O + "/"]);
+  await M.go(O + "/static/i18n/vi.json");
+  check("its dictionary is still kept (the same for everyone)", !!M.store[O + "/static/i18n/vi.json"]);
+  const W2 = worker(async (req) => ({ ...ok("owner " + req.url), headers: { get: () => null } }));
+  await W2.go(O + "/", "navigate");
+  check("the owner's page (no header) is kept as before", !!W2.store[O + "/"]);
+  check("the store name moved on, so an older store that may hold a member's page is dropped", /const KHO = "javis-khung-v2";/.test(sw)
+    && /k\.indexOf\("javis-khung-"\) === 0 && k !== KHO/.test(sw));
+
   const fr = read("dashboard/freshness.js");
   check("freshness.js asks for the version soon after opening, retrying until the server answers",
     /function kiemSom\(lan\)/.test(fr) && /setTimeout\(function \(\) \{ kiemSom\(0\); \}, 2500\);/.test(fr) && /if \(lan < 24\)/.test(fr));

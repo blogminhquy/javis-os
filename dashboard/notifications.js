@@ -18,8 +18,7 @@
   // rules kept quiet are `filtered`; the bell's filter menu shows them and Javis Core's settings (bell-panel.js).
   var FILTER_KEY = "javis.notifications.filter";
   function icon(n) { return typeof window.ic === "function" ? window.ic(n) : ""; }
-  // Member bell (2026-12-17): an account that is not the owner reads its own items (/me/inbox, D13) and marks them read
-  // (/me/inbox/read). No news feed, push switch, filter menu, reactions or delete: those are the owner's routes.
+  // Member bell (2026-12-17): its own items over /me/inbox, mark read only; no news, push, filter, reactions, delete.
   function member() { return !!(window.JavisAccount && window.JavisAccount.member()); }
   function loadAn() {
     try { state.an = new Set(JSON.parse(localStorage.getItem(HIDE_KEY) || "[]").map(String)); } catch (e) { state.an = new Set(); }

@@ -8,6 +8,7 @@ Contract:
 2. Every prefix the page lets through is public or plugin in the table (the static mount, plugin pages, shared links).
 3. The page the server serves tells a member's browser it is a member (`member` in the javis-fresh block), so the
    dashboard knows before its first request; the owner's page and a signed-out page carry no such key.
+4. Only a member's page carries the X-Javis-Member: 1 header, so sw.js never keeps it as the shared offline copy of "/".
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import json
@@ -67,11 +68,18 @@ def fresh(html):
     return json.loads(m.group(1)) if m else None
 
 
-check("a signed-out page carries no member key", "member" not in (fresh(cl.get("/").text) or {"member": 1}))
+r = cl.get("/")
+check("a signed-out page carries no member key", "member" not in (fresh(r.text) or {"member": 1}))
+check("... and no X-Javis-Member header", "x-javis-member" not in r.headers)
 cl.cookies.set("javis_session", c.new_session("", ""))
-check("the owner's page carries no member key", "member" not in (fresh(cl.get("/").text) or {"member": 1}))
+r = cl.get("/")
+check("the owner's page carries no member key", "member" not in (fresh(r.text) or {"member": 1}))
+check("... and no X-Javis-Member header (sw.js may keep it as the offline copy)", "x-javis-member" not in r.headers)
 cl.cookies.set("javis_session", c.new_session("", "", user="lan"))
-check("a member's page says it is a member", (fresh(cl.get("/").text) or {}).get("member") is True)
+r = cl.get("/")
+check("a member's page says it is a member", (fresh(r.text) or {}).get("member") is True)
+# 4. (2026-12-17) sw.js never keeps a member's page: the server marks it with a header.
+check("a member's page carries X-Javis-Member: 1", r.headers.get("x-javis-member") == "1")
 access.clear_provider()
 
 if _fails:

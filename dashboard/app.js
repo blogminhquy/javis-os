@@ -2692,8 +2692,7 @@ try {
 } catch (e) {}
 
 // tools=0: the chat view never shows stored tool calls, and they can be most of the payload (see sessions_get).
-// A member's own chats are read through /me/sessions (member history, 2026-12-17). Asked in place, so a function
-// lifted out alone (tests, no window) still runs.
+// A member reads its chats through /me/sessions (2026-12-17); asked in place for tests that lift this out.
 function _urlPhien(id) {
   const me = (typeof window !== "undefined" && window.JavisAccount && window.JavisAccount.member() ? "/me" : "");
   return `${me}/sessions/${encodeURIComponent(id)}?limit=${TIN_MOI_LUOT}&tools=0`;

@@ -22,9 +22,8 @@
   function esc(s) { return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
   function brain() { try { return (window.JavisSessions && window.JavisSessions.brain()) || "brain"; } catch (e) { return "brain"; } }
   function currentId() { try { return (window.JavisSessions && window.JavisSessions.current()) || null; } catch (e) { return null; } }
-  // Member history (2026-12-17): an account that is not the owner gets this column over its own routes (/me/sessions:
-  // list, new, rename, delete). No projects, pins, archive, search, sharing, export, unread marks or Files tab: those
-  // read the owner's routes; each check asks window.JavisAccount in place, so a function lifted out alone still runs. sessUrl is the base of one chat's routes for whoever is signed in.
+  // Member history (2026-12-17): a member's column uses /me/sessions and leaves out every owner-route part. Checks ask
+  // window.JavisAccount in place, so a function lifted out alone (tests) still runs.
   function sessUrl(id) { return ((window.JavisAccount && window.JavisAccount.member()) ? "/me/sessions/" : "/sessions/") + encodeURIComponent(id); }
 
   // 0.491.0: unread chats. The server marks a chat unread when Javis answered after the owner last looked at it; the
@@ -2502,12 +2501,23 @@
   var archView = false, archCount = 0;
 
   async function fetchList() {
-    var b = brain(), p = listProject(), arch = archView, kenh = kenhLoc;
-    var r = (window.JavisAccount && window.JavisAccount.member()) ? await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&limit=" + Math.min(shown + 1, 200))
-      : await fetch("/sessions?brain=" + encodeURIComponent(b) + "&limit=" + (shown + 1) +
-                        (p ? "&project=" + encodeURIComponent(p) : "") + chanQuery() +
-                        (arch ? "&archived=1" : "") + "&unread_first=1");
-    var data = await r.json();
+    var b = brain(), p = listProject(), arch = archView, kenh = kenhLoc, data;
+    if (window.JavisAccount && window.JavisAccount.member()) {
+      // Pages of up to 100 along the server's cursor until the column has what it shows plus one.
+      var got = [], next = null;
+      do {
+        var page = await (await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&limit=" + Math.min(shown + 1 - got.length, 100) +
+          (next ? "&before_ts=" + encodeURIComponent(next.before_ts) + "&before_id=" + encodeURIComponent(next.before_id) : ""))).json();
+        got = got.concat(page.sessions || []);
+        next = page.has_more ? page.next : null;
+      } while (next && got.length < shown + 1);
+      data = { sessions: got, archived_count: 0 };
+    } else {
+      var r = await fetch("/sessions?brain=" + encodeURIComponent(b) + "&limit=" + (shown + 1) +
+                          (p ? "&project=" + encodeURIComponent(p) : "") + chanQuery() +
+                          (arch ? "&archived=1" : "") + "&unread_first=1");
+      data = await r.json();
+    }
     // `kenh` nằm trong khoá cache: thiếu nó thì lần mở trang Cộng sự kế tiếp vẽ tạm bằng danh
     // sách hội thoại thường của trang Trò chuyện, rồi mới thay - một nhịp nháy nội dung sai.
     var c = { brain: b, project: p, kenh: kenh, arch: arch, items: data.sessions || [],

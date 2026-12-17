@@ -2002,6 +2002,7 @@ async def root(request: Request = None):
     # freshness.js phát hiện ra chuyện đó.
     # Operator theme (STATE_DIR/branding/theme.css): outside the code tree, survives updates.
     html = _inject_brand_theme(html)
+    member = _page_member(request)
     moc = ('<script id="javis-fresh" type="application/json">'
            # `up` (2026-11-09): seconds since this server process started; the start-up screen says a fresh restart
            # can take a little longer (boot-splash.js).
@@ -2009,10 +2010,14 @@ async def root(request: Request = None):
            # it before its first request and never asks an owner route (dashboard/account-mode.js). Only a hint for
            # what to draw: every route still checks on the server.
            + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED),
-                         **({"member": True} if _page_member(request) else {})}, ensure_ascii=False)
+                         **({"member": True} if member else {})}, ensure_ascii=False)
            + "</script>\n</head>")
     html = html.replace("</head>", moc, 1)
-    return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+    headers = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+    if member:
+        # sw.js never keeps this page as the offline copy of "/" every account on the browser would get (2026-12-17).
+        headers["X-Javis-Member"] = "1"
+    return HTMLResponse(html, headers=headers)
 
 
 async def _stop_web_chat(session_id: str) -> "str | None":
@@ -25096,6 +25101,12 @@ async def _member_message(principal, payload, reply) -> None:
         return await refuse(conv_sid, member_chat.busy())
     tag = f"member:{conv_sid}"
     _MEMBER_RUNNING[conv_sid] = {"user": uid, "task": None, "tag": tag, "text": "", "own": True}
+    # Its own delete (POST /me/sessions/{id}/delete) may have run since the chat was read above: now that the turn holds
+    # its entry, a delete refuses, so asking once more closes the gap (2026-12-17).
+    if row and not await asyncio.to_thread(store.get_session, conv_sid):
+        _MEMBER_RUNNING.pop(conv_sid, None)
+        return await refuse(conv_sid, localefmt.chu("Cuộc trò chuyện này vừa bị xoá. Mở một cuộc trò chuyện mới.",
+                                                    "This chat was just deleted. Start a new chat."))
     try:
         user_mid = await asyncio.to_thread(store.append_message, conv_sid, "user", text, client_msg_id=cmid or None)
     except BaseException:
@@ -25347,11 +25358,13 @@ def me_session_get(session_id: str, request: Request, limit: int = Query(30)):
         return _member_not_found()
     store = get_store()
     page = store.get_messages_page(row["id"], limit=max(1, min(int(limit or 30), 200)), with_tools=False)
-    return {"id": row["id"], "title": row.get("title") or "", "brain": row.get("brain") or "",
+    view = _member_brain_view(who.user_id, row.get("brain"))
+    # `brain` (the stored key the chat view draws file links against) only while the account may open that brain.
+    return {"id": row["id"], "title": row.get("title") or "",
+            "brain": (row.get("brain") or "") if view["brain_open"] else "",
             "channel": row.get("channel") or "web", "created_at": row.get("created_at"),
             "updated_at": row.get("updated_at"), "messages": _member_messages(page["messages"]),
-            "has_more": page["has_more"], "total": store.count_messages(row["id"]),
-            **_member_brain_view(who.user_id, row.get("brain"))}
+            "has_more": page["has_more"], "total": store.count_messages(row["id"]), **view}
 
 
 @app.get("/me/sessions/{session_id}/messages")
@@ -25406,11 +25419,13 @@ async def me_session_delete(session_id: str, request: Request):
     row = await asyncio.to_thread(_member_chat_row, who.user_id, session_id)
     if not row:
         return _member_not_found()
+    busy = JSONResponse({"ok": False, "error": localefmt.chu(
+        "Javis đang trả lời trong cuộc này. Dừng hoặc đợi xong rồi xoá.",
+        "Javis is still answering in this chat. Stop it or wait, then delete it.")}, status_code=409)
     if row["id"] in _MEMBER_RUNNING:
-        return JSONResponse({"ok": False, "error": localefmt.chu(
-            "Javis đang trả lời trong cuộc này. Dừng hoặc đợi xong rồi xoá.",
-            "Javis is still answering in this chat. Stop it or wait, then delete it.")}, status_code=409)
-    return await _delete_chat(row["id"])
+        return busy
+    done = await _delete_chat(row["id"], unless_running=True)
+    return busy if done is None else done
 
 
 # `group` and `level` say what kind of notice it is and how urgent (the bell sorts by them); the policy's own fields
@@ -29551,12 +29566,17 @@ async def sessions_delete(session_id: str):
     return await _delete_chat(session_id)
 
 
-async def _delete_chat(session_id: str) -> dict:
+async def _delete_chat(session_id: str, *, unless_running: bool = False):
     """Delete one chat and what goes with it. Shared by the owner's route and an account's own (POST
-    /me/sessions/{id}/delete, member history 2026-12-17), which checks ownership first."""
+    /me/sessions/{id}/delete, member history 2026-12-17), which checks ownership first. `unless_running`: refused (None)
+    when an account's turn runs in it, asked again right before the delete with no await in between, so a turn that
+    started during the file read above is never left writing into a deleted chat (_member_message checks the chat
+    still exists once it holds its _MEMBER_RUNNING entry)."""
     store = get_store()
     # 2026-12-05: the files sent in this chat go with it (chat_delete_files). Read them while the messages still exist.
     own_files = await asyncio.to_thread(_chat_files_before_delete, store, session_id)
+    if unless_running and session_id in _MEMBER_RUNNING:
+        return None
     store.delete(session_id)
     warm_pool.POOL.forget(session_id)   # 0.382.0: its warm engine process and prewarm recipe go with it
     # 0.256.0: terminal của engine API giữ tiến trình nền, thư mục và biến môi trường theo phiên,

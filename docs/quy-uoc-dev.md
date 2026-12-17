@@ -517,9 +517,14 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
       sẵn có thì trả lại), `POST /me/sessions/{id}/rename`, `POST /me/sessions/{id}/delete` (không xoá khi đang trả lời;
       dùng chung `main._delete_chat` với chủ). Cột lịch sử là `sessions-ui.js` ở chế độ gọn (`member()`, `sessUrl`):
       Cuộc mới, danh sách, menu ... chỉ Đổi tên và Xoá; không project, ghim, lưu trữ, tìm, chia sẻ, xuất, chấm chưa đọc,
-      tab Thư mục, icon GitHub, ngăn kéo file. `app.js` `_sessBase` đọc một cuộc qua `/me/sessions` cho tài khoản. Nút
+      tab Thư mục, icon GitHub, ngăn kéo file. `app.js` (`_urlPhien`, khúc tin cũ, lượt so tin cuối) thêm tiền tố `/me` khi
+      `JavisAccount` nói là tài khoản, hỏi ngay tại chỗ để hàm bị tách riêng trong test vẫn chạy. Danh sách đi theo con
+      trỏ `next` của máy chủ từng trang tối đa 100, nên "tải thêm" tới được mọi cuộc. Nút
       Cuộc mới vẽ trong khung cột trước khi hỏi danh sách, nên danh sách lỗi vẫn còn nút; Cuộc mới vẫn chỉ xoá khung và
-      tạo id khi gửi, như của chủ.
+      tạo id khi gửi, như của chủ. `GET /me/sessions/{id}` chỉ trả `brain` (khoá đã lưu) khi tài khoản còn mở được brain
+      đó, như `brain_ui` và `brain_name`. Xoá hỏi lại `_MEMBER_RUNNING` ngay trước `store.delete`, không có await xen
+      giữa (`_delete_chat(..., unless_running=True)`); lượt của tài khoản, khi đã giữ chỗ trong `_MEMBER_RUNNING`, hỏi
+      lại cuộc còn tồn tại, nên lượt không bao giờ ghi vào cuộc vừa xoá.
     - Chuông: `GET /me/inbox`, `POST /me/inbox/read` (`id`, `ids`, `session_id`, `all`; chỉ thư của chính nó). Mỗi thư
       chỉ mang chữ, giờ, loại, `group`, `level`; `session_id` chỉ khi là cuộc của chính nó. `notifications.js` và
       `bell-panel.js` (`member()`): không tin tức, không thông báo đẩy, menu ... chỉ "Đánh dấu đã đọc". Gói WS "inbox"
@@ -528,9 +533,16 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
       tĩnh đã nằm sẵn trong khối javis-fresh của mọi trang máy chủ phục vụ, `sw.js` là file tĩnh của repo. Không cần
       đăng nhập thì vẫn 401 (không đổi sang `public`, để khỏi lệch danh sách của `_auth_guard`). `freshness.js` chạy cho
       tài khoản như cho chủ.
+    - Bản lưu "/" của service worker: "/" khác nhau theo tài khoản, mà bản lưu dùng chung cho mọi người trên trình duyệt
+      đó. Trang của tài khoản mang header `X-Javis-Member: 1` (`main.root`) và `sw.js` không bao giờ giữ nó (`keepable`,
+      kho đổi tên `javis-khung-v2` để bỏ kho cũ). Chiều ngược lại (bản của chủ tới tay tài khoản lúc máy chủ khởi động
+      lại): `account-mode.js` hỏi lại `/auth/status` khi lần đầu không đọc được (chờ tăng dần), và khi biết thật mà khác
+      cờ của trang thì tải lại một lần (`needsReload`; dấu trong sessionStorage chặn vòng lặp).
     - Ngôn ngữ: khoá `ui_lang` trong `user_prefs` (hình dạng mã kiểm ở `user_prefs.clean`, có trong danh sách app có
       kiểm ở `POST /me/prefs` qua `main._ui_lang_choices`). `GET /me/prefs` trả `ui_langs`. `console.js` `memberLang`
-      áp lựa chọn của tài khoản lúc mở trang và ô ngôn ngữ cuối menu lưu vào tài khoản, không vào settings của chủ.
+      áp lựa chọn của tài khoản lúc mở trang và ô ngôn ngữ cuối menu lưu vào tài khoản, không vào settings của chủ. Áp
+      bằng `JavisI18n.init`, không bằng `setLang`: `setLang` ghi khoá ngôn ngữ chung của trình duyệt, trên máy dùng chung
+      là lựa chọn của chủ.
   - Bảng kiểm kê (đo 17/12/2026 bằng Playwright, khổ 390px, tài khoản có nhà cấp quyền cho mọi route member): trước
     thay đổi trang tài khoản gửi 38 đến 40 yêu cầu bị từ chối lúc mở, sau thay đổi 0. Nguồn: app.js (`/agents`,
     `/skills`, `/workflows`, `/config`, `/settings`, `/voice/ear`, `/voice/call`, `/vault/check`, `/graph`, WS

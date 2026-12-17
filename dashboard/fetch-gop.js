@@ -359,9 +359,8 @@
 
   // A moment begins: "boot", "page:<id>", "chat" ({sid}). Send what it read last time in one batch, record what it
   // reads this time.
-  // A member's page (member dashboard, 2026-12-17) neither sends POST /batch (an owner route, sent through the real
-  // fetch this file kept before account-mode.js could wrap it) nor records: the lists in localStorage are the owner's
-  // on a browser both use. Read from the page itself, as this file loads before account-mode.js.
+  // A member's page (2026-12-17) neither sends POST /batch (an owner route, past the member fetch net) nor records over
+  // the owner's lists. Read from the page: this file loads before account-mode.js.
   var memberPage = false;
   try { memberPage = JSON.parse(document.getElementById("javis-fresh").textContent).member === true; } catch (e) {}
   api.visit = function (kind, vars) {

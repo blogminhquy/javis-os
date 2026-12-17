@@ -6,7 +6,7 @@
    - notifications.js and bell-panel.js run for real on a minimal fake page as a member: they read /me/inbox, mark read
      through /me/inbox/read (one, all, the chat on screen), react to the socket's "inbox" frame, and never ask the
      owner's /inbox, /notifications or push routes. The ... menu holds "mark read" only.
-   - app.js reads one chat through /me/sessions for a member and /sessions for the owner (_sessBase, run in a vm).
+   - app.js reads one chat through /me/sessions for a member and /sessions for the owner (_urlPhien, run in a vm).
    - fetch-gop.js on a member's page sends no POST /batch and records nothing, even with the owner's list stored.
    - sessions-ui.js points the history column at /me/sessions with the owner-only parts left out, and always draws New
      chat (the column template holds it before the list is asked for, so a failed list keeps it).
@@ -183,12 +183,73 @@ check("push.js: no presence report on a member's page (sendBeacon passes the fet
   assert.ok(/function startPresence\(\) \{\s+\/\/[^\n]*\n\s+if \(window\.JavisAccount && window\.JavisAccount\.member\(\)\) return;/.test(p));
 });
 
+// ---- 3b. account-mode.js: a page drawn as the wrong account reloads once ----
+const A = require("../../dashboard/account-mode.js");
+check("needsReload: only a real answer that differs from the page's hint", () => {
+  assert.equal(A.needsReload(true, null), false, "no answer: never");
+  assert.equal(A.needsReload(true, { authed: true, user: "lan" }), false);
+  assert.equal(A.needsReload(false, { authed: true, user: "owner" }), false);
+  assert.equal(A.needsReload(true, { authed: true, user: "owner" }), true, "member page, owner signed in");
+  assert.equal(A.needsReload(false, { authed: true, user: "lan" }), true, "owner page (offline copy), member signed in");
+});
+function modePage(hint, answers) {
+  const timers = [], reloads = [], store = {};
+  let calls = 0;
+  const win = {
+    location: { href: "http://h/", origin: "http://h", reload: () => reloads.push(1) },
+    fetch: () => { const a = answers[Math.min(calls++, answers.length - 1)]; return a ? Promise.resolve({ ok: true, json: () => Promise.resolve(a) }) : Promise.reject(new TypeError("down")); },
+  };
+  const ctx = {
+    window: win, URL, Promise, JSON, String, Number, Date, Math, location: win.location,
+    setTimeout: (fn) => timers.push(fn),
+    sessionStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = String(v); } },
+    Response: class { constructor(b, i) { this.status = i.status; } },
+    document: {
+      getElementById: (id) => (id === "javis-fresh" ? { textContent: JSON.stringify(hint ? { member: true } : {}) } : null),
+      documentElement: { classList: { toggle() {} } },
+    },
+  };
+  win.window = win;
+  vm.createContext(ctx);
+  vm.runInContext(read("account-mode.js").replace('typeof window !== "undefined" ? window : null', "window"), ctx);
+  return { win, timers, reloads, calls: () => calls, store };
+}
+check("first /auth/status read fails: asked again later, and a mismatch reloads once", async () => {
+  // An owner page (the offline copy) while a member is signed in: down, down, then the real answer.
+  const p = modePage(false, [null, null, { authed: true, user: "lan" }]);
+  await p.win.JavisAccount.ready;
+  await tick();
+  assert.equal(p.reloads.length, 0, "no answer yet: no reload");
+  assert.equal(p.timers.length, 1, "a retry is scheduled");
+  p.timers.shift()();
+  await tick();
+  assert.equal(p.reloads.length, 0);
+  p.timers.shift()();
+  await tick();
+  assert.equal(p.reloads.length, 1, "the real mode differs: one reload");
+  // The same page again within the minute does not loop.
+  const q = modePage(false, [{ authed: true, user: "lan" }]);
+  q.store["javis.account.reloaded"] = String(Date.now());
+  Object.assign(q.store, p.store);
+  const st = await q.win.JavisAccount.ready;
+  assert.equal(q.reloads.length, 0, "already reloaded a moment ago");
+  assert.equal(st.member, true, "then it simply follows the real answer");
+});
+check("a matching answer after a failed read: no reload, the page keeps its mode", async () => {
+  const p = modePage(true, [null, { authed: true, user: "lan" }]);
+  await p.win.JavisAccount.ready;
+  p.timers.shift()();
+  await tick();
+  assert.equal(p.reloads.length, 0);
+  assert.equal(p.win.JavisAccount.member(), true);
+});
+
 // ---- 4. sessions-ui.js: the history column over the member routes ----
 check("sessions-ui.js: member list, rename, delete over /me/sessions; owner-only parts left out", () => {
   const s = read("sessions-ui.js");
   const M = "(window.JavisAccount && window.JavisAccount.member())";
   assert.ok(s.includes('function sessUrl(id) { return (' + M + ' ? "/me/sessions/" : "/sessions/") + encodeURIComponent(id); }'));
-  assert.ok(s.includes(M + ' ? await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&limit="'), "the list");
+  assert.ok(s.includes('await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&limit="'), "the list");
   assert.ok(s.includes('fetch(sessUrl(s.id) + "/delete", { method: "POST" })'), "delete");
   assert.equal(s.split('fetch(sessUrl(s.id) + "/rename", { method: "POST", body: fd })').length - 1, 2, "rename from the menu and in the row");
   assert.ok(s.includes("function projectsOnFor(channel) { return !" + M + " &&"), "no projects");
@@ -200,6 +261,31 @@ check("sessions-ui.js: member list, rename, delete over /me/sessions; owner-only
   assert.ok(s.includes("(" + M + " ? '' : '<input class=\"cside-search\""), "no search (an owner route)");
   assert.ok(s.includes("if (!" + M + " && window.JavisGithubRepos"), "no GitHub icons");
   assert.ok(s.includes("if " + M + ' html = "";'), "no file drawer or share button in the title bar");
+});
+check("sessions-ui.js: a member's list follows the server's cursor past any count (load more reaches every chat)", async () => {
+  const s = read("sessions-ui.js");
+  const a = s.indexOf("  var cached = null;   // {brain, project, kenh, arch");
+  const block = s.slice(a, s.indexOf("  /** Gắn cột lịch sử vào một khung.", a));
+  const all = []; for (let i = 0; i < 250; i++) all.push({ id: "c" + String(i).padStart(3, "0") });
+  const asked = [];
+  const fetch = (url) => {
+    asked.push(url);
+    const u = new URL(url, "http://h");
+    const lim = Number(u.searchParams.get("limit")), before = u.searchParams.get("before_id");
+    const start = before ? all.findIndex((x) => x.id === before) + 1 : 0;
+    const rows = all.slice(start, start + lim);
+    const more = start + lim < all.length;
+    return Promise.resolve({ json: () => Promise.resolve({ sessions: rows, has_more: more,
+      next: more ? { before_ts: 1, before_id: rows[rows.length - 1].id } : null }) });
+  };
+  const run = new Function("fetch", "window",
+    "var kenhLoc = '', PAGE = 20, shown = 220; function brain() { return 'brain'; } function listProject() { return ''; }\n" +
+    "function chanQuery() { return ''; }\n" + block + "\nreturn fetchList;")(fetch, { JavisAccount: { member: () => true } });
+  const c = await run();
+  assert.equal(c.items.length, 221, "what it shows plus one, past the old 200 cap");
+  assert.deepEqual(c.items.slice(-2).map((x) => x.id), ["c219", "c220"], "in order, no gap or repeat");
+  assert.ok(asked.length === 3 && asked.every((u) => u.startsWith("/me/sessions?brain=brain&limit=")), asked.join(" "));
+  assert.ok(asked[1].includes("&before_id=c099") && asked[2].includes("&before_id=c199"), "the cursor of each page");
 });
 check("New chat: always drawn for a member, before and whatever the list answers", () => {
   const s = read("sessions-ui.js");
@@ -221,7 +307,13 @@ check("console.js: saved page, task and Inbox links, and the member's language",
   assert.ok(/Alpine\.store\("nav"\)\.go\("tasks"\);\s+if \(!pageOpen\("tasks"\)\) return false;/.test(c), "task link");
   assert.ok(/Alpine\.store\("nav"\)\.go\("conversations"\);[\s\S]{0,160}if \(!pageOpen\("conversations"\)\) return false;/.test(c), "Inbox link");
   const ml = c.slice(c.indexOf("  function memberLang(me) {"), c.indexOf("  // The box that orders the menu"));
-  assert.ok(ml.includes("I.setLang(mine)") && ml.includes('fetch("/me/prefs", { method: "POST"') && ml.includes("JSON.stringify({ ui_lang: pick })"));
+  assert.ok(ml.includes("I.init(mine)") && ml.includes("await I.init(pick)") && ml.includes('fetch("/me/prefs", { method: "POST"')
+    && ml.includes("JSON.stringify({ ui_lang: pick })"));
+  assert.ok(!/I\.setLang\(/.test(ml.replace(/\/\/[^\n]*/g, "")), "never the browser's shared language key (the owner's on a shared device)");
+  // JavisI18n.init applies a language without saving it; setLang is the one that saves (i18n/index.js).
+  const i18n = read("i18n/index.js");
+  const init = i18n.slice(i18n.indexOf("  function init(ma) {"), i18n.indexOf("  function _nenTaiLai()"));
+  assert.ok(!init.includes("_ghi_luu(") && /function setLang\(ma\) \{\s+if \(!ma\) return Promise\.resolve\(_lang\);\s+_ghi_luu\(ma\);/.test(i18n));
   assert.ok(!ml.includes("saveSetting"), "never the owner's settings");
   assert.ok(c.includes("memberLang(me);"), "read at load with the menu order");
 });

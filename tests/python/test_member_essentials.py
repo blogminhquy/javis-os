@@ -53,8 +53,9 @@ cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), c.hash
 c.write_settings(cfg)
 accounts.create("lan", "Lan")
 accounts.create("minh", "Minh")
-DENY = set()
-access.set_provider(lambda q: not (q.get("kind") == "route" and q.get("path") in DENY), "test")
+DENY, DENY_BRAINS = set(), set()
+access.set_provider(lambda q: not ((q.get("kind") == "route" and q.get("path") in DENY)
+                                   or (q.get("kind") == "brain" and q.get("brain") in DENY_BRAINS)), "test")
 
 store = main.get_store()
 DEF = main._brain_key("brain")
@@ -132,6 +133,16 @@ check("older messages page back from the cursor", page["has_more"] and [m["conte
       older)
 check("the owner is told the member routes are not its own", owner.get(f"/me/sessions/{lan_sids[0]}").status_code == 400)
 
+DENY_BRAINS.add("Work")
+gone = lan.get(f"/me/sessions/{lan_work}").json()
+check("a chat on a brain taken back: no brain path, name or picker value",
+      gone["brain"] == "" and gone["brain_ui"] == "" and gone["brain_name"] == "" and gone["brain_open"] is False
+      and str(_TMP) not in json.dumps(gone), {k: gone[k] for k in ("brain", "brain_ui", "brain_open")})
+check("the list row of that chat names no brain either",
+      [s for s in lan.get("/me/sessions?limit=100").json()["sessions"] if s["id"] == lan_work][0]["brain_ui"] == "")
+DENY_BRAINS.clear()
+check("given back: the chat names its brain again", lan.get(f"/me/sessions/{lan_work}").json()["brain"] == WORK)
+
 # 3. New chat.
 n1 = lan.post("/me/sessions/new", json={"brain": "brain"}).json()
 check("a new chat is made for the account", n1["ok"] and not n1["reused"] and store.session_user(n1["id"]) == "lan", n1)
@@ -156,6 +167,25 @@ for sid, who in ((owner_sid, "the owner's"), (minh_sid, "another account's")):
 main._MEMBER_RUNNING[lan_sids[3]] = {"user": "lan", "task": None, "tag": "t", "text": "", "own": True}
 check("delete waits while Javis answers in that chat", lan.post(f"/me/sessions/{lan_sids[3]}/delete").status_code == 409)
 main._MEMBER_RUNNING.pop(lan_sids[3], None)
+# A turn that starts while the delete reads the chat's files: asked again right before the delete (2026-12-17).
+_real_files = main._chat_files_before_delete
+
+
+def _turn_starts_meanwhile(st, sid):
+    main._MEMBER_RUNNING[sid] = {"user": "lan", "task": None, "tag": "t", "text": "", "own": True}
+    return _real_files(st, sid)
+
+
+main._chat_files_before_delete = _turn_starts_meanwhile
+r_race = lan.post(f"/me/sessions/{lan_sids[3]}/delete")
+main._chat_files_before_delete = _real_files
+main._MEMBER_RUNNING.pop(lan_sids[3], None)
+check("a turn that starts during the delete stops it (409, the chat stays)",
+      r_race.status_code == 409 and store.get_session(lan_sids[3]) is not None, r_race.text)
+src = (SERVER / "main.py").read_text(encoding="utf-8")
+check("the member turn asks again that its chat exists once it holds its running entry",
+      "if row and not await asyncio.to_thread(store.get_session, conv_sid):" in src
+      and src.index('_MEMBER_RUNNING[conv_sid] = {"user": uid') < src.index("if row and not await asyncio.to_thread(store.get_session, conv_sid):"))
 check("delete of its own chat", lan.post(f"/me/sessions/{lan_sids[3]}/delete").json()["ok"]
       and store.get_session(lan_sids[3]) is None)
 

@@ -20,7 +20,10 @@
    fetch is never wrapped. The modules that poll skip their owner reads themselves (console.js boot, freshness.js,
    notifications.js, rail-unread.js, status-line.js); this is the net under them.
 
-   modeOf, routeOk are pure and tested in node (tests/js/test_rail_layout.js, tests/js/test_member_dashboard.js). */
+   The hint is wrong only on sw.js's offline copy of "/" from another account: a failed /auth/status read is retried,
+   and a real mode that differs reloads once (needsReload).
+
+   modeOf, routeOk, needsReload are pure and tested in node (tests/js/test_rail_layout.js, tests/js/test_member_dashboard.js). */
 (function (root) {
   "use strict";
 
@@ -66,7 +69,13 @@
     return { user: user, owner: !member, member: member };
   }
 
-  var api = { modeOf: modeOf, routeOk: routeOk, MEMBER_ROUTES: MEMBER_ROUTES, OPEN_PREFIXES: OPEN_PREFIXES };
+  // A real /auth/status answer that differs from the page's hint (no answer never reloads).
+  function needsReload(hint, status) {
+    return !!status && typeof status === "object" && modeOf(status).member !== !!hint;
+  }
+
+  var api = { modeOf: modeOf, routeOk: routeOk, needsReload: needsReload, MEMBER_ROUTES: MEMBER_ROUTES,
+    OPEN_PREFIXES: OPEN_PREFIXES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
 
@@ -104,16 +113,39 @@
   // The owner routes this page did not send (for diagnostics and the Playwright check).
   api.held = function () { return held.slice(); };
   if (hint) { mark(); guardFetch(); }
-  api.ready = (root.fetch ? root.fetch("/auth/status", { credentials: "same-origin" })
-    .then(function (r) { return r && r.ok ? r.json() : null; })
-    .catch(function () { return null; }) : Promise.resolve(null))
-    .then(function (s) {
-      // The hint is never undone by a failed read: a member page that cannot reach /auth/status stays a member page.
-      var got = modeOf(s);
-      state = s ? got : { user: state.user, owner: state.owner, member: state.member };
-      mark();
-      if (state.member) guardFetch();
-      return state;
-    });
+  var RELOAD_KEY = "javis.account.reloaded";
+  function readStatus() {
+    return root.fetch ? root.fetch("/auth/status", { credentials: "same-origin" })
+      .then(function (r) { return r && r.ok ? r.json() : null; })
+      .catch(function () { return null; }) : Promise.resolve(null);
+  }
+  // At most once a minute (no loop).
+  function reloadOnce() {
+    try {
+      var at = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
+      if (Date.now() - at < 60000) return false;
+      sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+      root.location.reload();
+      return true;
+    } catch (e) { return false; }
+  }
+  // The hint is never undone by a failed read: a member page that cannot reach /auth/status stays a member page.
+  function apply(s) {
+    if (!s) return state;
+    if (needsReload(hint, s) && reloadOnce()) return state;
+    state = modeOf(s);
+    mark();
+    if (state.member) guardFetch();
+    return state;
+  }
+  function retry(n) {
+    setTimeout(function () {
+      readStatus().then(function (s) { if (s) apply(s); else if (n < 20) retry(n + 1); });
+    }, Math.min(2000 * Math.pow(2, n), 30000));
+  }
+  api.ready = readStatus().then(function (s) {
+    if (!s) retry(0);
+    return apply(s);
+  });
   root.JavisAccount = api;
 })(typeof window !== "undefined" ? window : null);

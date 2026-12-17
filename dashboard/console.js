@@ -208,21 +208,20 @@
     _railTick();
     memberLang(me);
   }
-  // A member's dashboard language (2026-12-17): its own choice (GET /me/prefs `ui_lang`) wins on every device it signs
-  // in on, and the rail's language box saves to its account (POST /me/prefs), never to the owner's settings.
+  // A member's language (2026-12-17): its account's `ui_lang`, saved there by the rail box. I.init, not setLang, which
+  // writes the browser's shared key (the owner's on a shared device).
   function memberLang(me) {
     const I = window.JavisI18n, langs = (me && me.ui_langs) || [];
     const mine = String(((me || {}).prefs || {}).ui_lang || "");
-    if (I && mine && langs.some(l => l.ma === mine) && mine !== I.lang()) I.setLang(mine);
+    if (I && mine && langs.some(l => l.ma === mine) && mine !== I.lang()) I.init(mine);
     const wrap = document.getElementById("railLangWrap"), sel = document.getElementById("railLang");
     if (!wrap || !sel || langs.length < 2) return;
     const cur = mine || (I && I.lang()) || "vi";
     sel.innerHTML = langs.map(l => `<option value="${esc(l.ma)}"${l.ma === cur ? " selected" : ""}>${esc(l.ten)}</option>`).join("");
     sel.onchange = async () => {
       const pick = sel.value;
-      try { if (I) await I.setLang(pick); } catch (e) { /* noop */ }
-      // Stored as picked, dashboard-only dictionaries included: /me/prefs checks it against the same list, and only
-      // the dashboard reads it (so no uiLangForServer, which exists for the server's own vi/en replies).
+      try { if (I) await I.init(pick); } catch (e) { /* noop */ }
+      // As picked: /me/prefs checks the same list, only the dashboard reads it (no uiLangForServer).
       fetch("/me/prefs", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ui_lang: pick }) }).catch(() => {});
     };
