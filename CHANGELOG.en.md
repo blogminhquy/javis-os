@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.755.0] - 2026-12-17
+### Added
+- Answers can include charts, images, diagrams and filterable tables in chat. Drag sliders to try different estimates.
+- Tick a checklist item or press plus to add it to My Tasks. Linked items share their completion status.
+
 ## [0.754.0] - 2026-12-17
 ### Added
 - **A plugin can add one item to the side menu.** The item sits in one of the existing groups and opens the plugin's page right inside the Javis frame, in Javis's light or dark look and font. With no plugin installed the menu is as before.
