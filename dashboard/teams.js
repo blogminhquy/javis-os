@@ -3084,7 +3084,9 @@
     if (!m || !S.team) return null;
     var mine = m.author_kind === "owner";
     var author = mine ? null : (memberOf(S.team.members, m.author_ref) || (S.team.authors || {})[m.author_ref] || null);
-    var who = mine ? tw("teams.owner") : author ? (author.name || author.slug || m.author_ref) : (m.author_ref || tw("teams.system"));
+    var who = mine ? tw("teams.owner")
+      : m.author_kind === "member" ? (m.author_name || tw("teams.person"))
+      : author ? (author.name || author.slug || m.author_ref) : (m.author_ref || tw("teams.system"));
     var Q = quoteApi();
     var partShort = function (n) { return Q ? Q.xemTruoc(part, n) : part.replace(/\s+/g, " ").slice(0, n); };
     var active = author && memberOf(S.team.members, m.author_ref);

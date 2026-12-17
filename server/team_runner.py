@@ -869,7 +869,8 @@ class TeamRunner:
         out = {"team_id": team_id, "session_id": sid, "text": text, "task_id": None, "replies": [], "notes": []}
         old = self.sessions.message_by_client_id(sid, cmid)
         if old is not None and old.get("author_kind") == "member":
-            raise TeamError("client_msg_id đã thuộc về tin của người khác")
+            raise TeamError(localefmt.chu("Mã tin này đã thuộc về tin của người khác.",
+                                          "This message id already belongs to someone else's message."))
         if old is not None:
             # Gửi lại sau rớt mạng: trả đúng tin cũ (và việc cũ), không thêm lượt.
             out.update(message_id=old["id"], created=False)
