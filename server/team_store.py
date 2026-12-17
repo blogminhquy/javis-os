@@ -1632,6 +1632,21 @@ class TeamStore:
             self._event(c, team_id, "person_removed", by, {"user_id": user_id}, None)
             return True
 
+    def remove_person_everywhere(self, user_id: str, by: str = "owner") -> int:
+        """The account was removed (accounts.remove): take it out of every team it is active in, with its mute and read
+        cursor reset, so a later account with the same id starts in no team. Its messages stay. Returns how many."""
+        uid = str(user_id or "")
+        if not uid:
+            return 0
+        with self._Tx(self) as c:
+            teams = [r["team_id"] for r in c.execute("SELECT team_id FROM team_people WHERE user_id=? AND status='active'",
+                                                     (uid,)).fetchall()]
+            c.execute("UPDATE team_people SET status='removed', left_at=COALESCE(left_at, ?), muted=0, read_msg_id=0 "
+                      "WHERE user_id=?", (time.time(), uid))
+            for team_id in teams:
+                self._event(c, team_id, "person_removed", by, {"user_id": uid}, None)
+            return len(teams)
+
     def person(self, team_id: str, user_id: str) -> Optional[dict]:
         with closing(self._conn()) as c:
             r = c.execute("SELECT * FROM team_people WHERE team_id=? AND user_id=?",

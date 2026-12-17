@@ -21,11 +21,21 @@ written to the security log once (`seen`), so a grant leaves a trace even when t
 
 Grok Build was not measured on a real CLI here (D8): the tool names come from its `available_commands` line. A step
 with a name not listed ends the turn and names the step in the server log, so a new name shows up instead of running.
+
+Grok's read tools also reach Javis's own keys (2026-12-17 review): the install's hub token in STATE_DIR is the owner's
+full rights through POST /hub/mcp. So the arguments of every step are read too (`grok_args_refusal`): a read step that
+names the state folder, a folder above it, a secret file (`secret_guard`) or a key folder of the machine ends the turn,
+and so does a read step whose arguments cannot be seen (fail closed). Any step whose arguments carry the hub token
+itself ends it as well. This is a tripwire like the rest: Grok may already have run the step when its event arrives,
+which is why the held text is also scrubbed before it is released (main._grok_member_granted_stream) and the hub
+refuses a call of an account's turn that carries the hub token (mcp_hub.handle_http).
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import sys
 import threading
 import time
@@ -63,20 +73,18 @@ _HUB_PREFIXES = tuple(f"{a}{GROK_HUB_SERVER}{b}" for a, b in (("mcp__", "__"), (
 # label: the short line on the member's row; text: the warning before the switch is turned on.
 WARNINGS = {
     GROK: {
-        "label": ("Đọc được toàn máy", "Can read the whole machine"),
+        "label": ("Đọc được toàn máy, kể cả khoá của Javis", "Can read the whole machine, Javis's keys included"),
         "text": (
-            "Grok Build sẽ đọc được mọi file trên máy chạy Javis bằng công cụ riêng của nó, kể cả khoá API, Brain "
-            "chính và Sub Brain của mọi người. Nó không ghi file và không chạy lệnh bằng công cụ riêng: ghi file đi "
-            "qua "
-            "công cụ của Javis, theo đúng quyền của người này. Công cụ web riêng của Grok bị tắt; người này tìm và đọc "
-            "web qua công cụ của Javis. Chỉ cấp cho người thật sự tin cậy. Javis chưa đo được Grok Build trên máy thật "
-            "cho việc này: bước nào lạ thì lượt bị dừng, nhưng bước đó có thể đã chạy xong trước khi dừng.",
-            "Grok Build will read every file on the machine running Javis with its own tools, API keys, the main brain "
-            "and everyone's Sub Brain included. It does not write files or run commands with its own tools: files are "
-            "written through Javis's tools, with this person's own rights. Grok's own web tools are off; this person "
-            "searches and reads the web through Javis's tools. Give it only to someone you fully trust. Javis has not "
-            "measured Grok Build on a real machine for this: an unknown step stops the turn, but that step may have "
-            "finished before the stop."),
+            "Grok Build đọc được mọi file trên máy chạy Javis bằng công cụ riêng của nó, kể cả Brain chính, Sub Brain"
+            " của mọi người, khoá API và khoá của chính Javis. Javis chặn những đường đọc khoá mà nó nhận ra, nhưng "
+            "không chắc chặn hết. Người cầm được khoá đó có thể ra lệnh cho Javis với toàn quyền của chủ máy. Vì vậy "
+            "chỉ cấp cho người bạn tin như tin chính mình. Ghi file và tìm web vẫn đi qua công cụ của Javis, theo "
+            "đúng quyền của người này.",
+            "Grok Build can read every file on the machine running Javis with its own tools, the main brain, "
+            "everyone's Sub Brain, API keys and Javis's own keys included. Javis blocks the reads of those keys it "
+            "can spot, but it cannot promise to catch them all. Whoever holds such a key can command Javis with the "
+            "owner's full rights. So give this only to someone you trust as much as yourself. Writing files and "
+            "searching the web still go through Javis's tools, with this person's own rights."),
     },
     ANTIGRAVITY: {
         "label": ("Dùng công cụ riêng trong thư mục nháp", "Own tools in a scratch folder"),
@@ -89,8 +97,7 @@ WARNINGS = {
             "Antigravity can use its own tools (web search, reading and writing files) in an empty scratch folder of "
             "this person's own. Whenever it tries to reach outside that folder or run a command on the machine, agy "
             "has to ask and Javis always refuses. Its web tools run from the Javis server, so they may open addresses "
-            "on "
-            "that machine's local network. Measured on agy 1.5.32 on 2026-12-16; a newer agy may differ. Google "
+            "on that machine's local network. Measured on agy 1.5.32 on 2026-12-16; a newer agy may differ. Google "
             "does not support wrapping agy in another app, so the signed-in Google account may be locked."),
     },
 }
@@ -147,6 +154,27 @@ def seen(user_id, engine, granted: bool, *, source: str = "turn") -> None:
                             source=source)
     except Exception as e:  # noqa: BLE001 - a record must never break the turn it describes
         print(f"[engine grants] {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def forget(user_id) -> None:
+    """An account was removed (accounts.remove): drop what was last seen of its grants, so a later account with the
+    same id starts from nothing and its first grant is logged as one. Never raises."""
+    try:
+        with _lock:
+            p = _seen_path()
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return
+            if not isinstance(data, dict):
+                return
+            gone = [_key(user_id, e) for e in ENGINES if _key(user_id, e) in data]
+            for k in gone:
+                data.pop(k, None)
+            if gone:
+                _write(p, data)
+    except Exception as e:  # noqa: BLE001
+        print(f"[engine grants] forget: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def _write(p: Path, data: dict) -> None:
@@ -225,3 +253,135 @@ def grok_step_ok(name, hub_tools, home_servers=()) -> bool:
     if _norm(GROK_HUB_SERVER) in {_norm(h) for h in home}:
         return False
     return prefixed or not home
+
+
+# Folders of the machine that hold keys, under the home folder of the user the server runs as. A read step inside one,
+# or above one (a search from there reaches it), ends a granted Grok turn. GROK_HOME and the state folder are added
+# at call time.
+_KEY_HOME_DIRS = (".grok", ".codex", ".claude", ".ssh", ".gnupg", ".aws", ".azure", ".config", ".gemini",
+                  ".antigravity", ".antigravitycli", ".docker", ".kube", ".javis-sync", ".local/share/keyrings",
+                  ".netrc", ".git-credentials", ".pgpass")
+# Names of key files wherever they sit: .env files, SSH keys, certificates and key stores, cloud credential files.
+_KEY_NAME_RE = re.compile(r"(^|/)(\.env(\.[^/]*)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*\.(pem|key|p12|pfx|jks|keystore)"
+                          r"|credentials(\.[^/]*)?|\.netrc|\.pgpass|\.git-credentials)$", re.IGNORECASE)
+# The first part of a path that is a pattern rather than a name: the folder before it is what a search walks.
+_GLOB_CHARS = set("*?[{")
+
+
+def _strings(value, out: list, depth: int = 0) -> list:
+    """Every string inside a step's arguments (dict values, list items), at most a few levels deep."""
+    if depth > 6 or len(out) > 200:
+        return out
+    if isinstance(value, str):
+        out.append(value)
+    elif isinstance(value, dict):
+        for v in value.values():
+            _strings(v, out, depth + 1)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            _strings(v, out, depth + 1)
+    return out
+
+
+def _step_args(raw) -> tuple:
+    """(strings, seen): the strings of a step's arguments as an engine event carries them (a dict, or a JSON text),
+    and whether any argument was there at all."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return ([raw] if raw.strip() else []), bool(raw.strip())
+    strings = _strings(raw, [])
+    return strings, bool(strings)
+
+
+def _resolved(text, cwd) -> "Path | None":
+    """The folder or file a path argument points at, resolved against the turn's folder; for a pattern, the folder
+    before its first pattern part. None when it is not a path at all."""
+    t = str(text or "").strip().strip("\"'`").replace("\\", "/")
+    if not t or "\n" in t or len(t) > 4096:
+        return None
+    try:
+        t = os.path.expanduser(t)
+        parts = Path(t).parts
+        cut = next((i for i, x in enumerate(parts) if _GLOB_CHARS & set(x)), len(parts))
+        base = Path(*parts[:cut]) if cut else Path(".")
+        if not base.is_absolute():
+            base = Path(cwd or ".") / base
+        return base.resolve()
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def _inside(p: Path, root: Path) -> bool:
+    return p == root or root in p.parents
+
+
+def _key_roots() -> list:
+    """The resolved folders a granted Grok turn may not read in or above: the state folder (secret_guard's list),
+    GROK_HOME, the key folders of the home folder, and /proc (every process's environment)."""
+    import secret_guard
+    roots = [Path(d) for d in secret_guard._state_dirs()]
+    try:
+        home = Path.home()
+        roots += [home / d for d in _KEY_HOME_DIRS]
+    except (OSError, RuntimeError, KeyError):
+        pass
+    env = (os.environ.get("GROK_HOME") or "").strip()
+    if env:
+        roots.append(Path(env).expanduser())
+    roots.append(Path("/proc"))
+    out = []
+    for r in roots:
+        try:
+            out.append(r.resolve())
+        except (OSError, RuntimeError):
+            continue
+    return out
+
+
+def grok_args_refusal(name, args, cwd, secrets=()) -> str:
+    """Why a step of a granted Grok turn must end the turn by its arguments, "" when it may run.
+
+    - Any step: an argument that carries one of `secrets` (the install's hub token, the turn's key).
+    - A read step (GROK_READ_TOOLS): no argument seen at all (the event may simply not carry them: fail closed); an
+      argument that names a secret file (`secret_guard.check_text`) or a key file (`_KEY_NAME_RE`); a path in or above
+      the state folder or a key folder of the machine (`_key_roots`), except the turn's own folder `cwd`, which sits
+      inside the state folder, and not its `.grok` (the turn's key). Paths are resolved against `cwd` with links
+      followed, and a pattern is judged by the folder before its first pattern part.
+    Every string of a read step is judged as a path, a search pattern too: a pattern rarely looks like a path above
+    the state folder, and when it does the turn ends rather than guess."""
+    strings, seen = _step_args(args)
+    for s in strings:
+        for secret in secrets:
+            if secret and len(str(secret)) >= 8 and str(secret) in s:
+                return "an argument carries a key of Javis"
+    if str(name or "").strip().lower() not in GROK_READ_TOOLS:
+        return ""
+    if not seen:
+        return "a read step without visible arguments"
+    import secret_guard
+    roots = _key_roots()
+    here = None
+    try:
+        here = Path(cwd).resolve() if cwd else None
+    except (OSError, RuntimeError):
+        here = None
+    for s in strings:
+        hit = secret_guard.check_text(s)
+        if hit:
+            return f"a read of {hit}"
+        if _KEY_NAME_RE.search(str(s).strip().strip("\"'`").replace("\\", "/").rstrip("/")):
+            return "a read of a key file"
+        p = _resolved(s, cwd)
+        if p is None:
+            continue
+        if _KEY_NAME_RE.search(p.as_posix()):
+            return "a read of a key file"
+        own = here is not None and _inside(p, here) and not _inside(p, here / ".grok")
+        for root in roots:
+            if _inside(p, root) and not own:
+                return "a read inside a folder that holds Javis's keys"
+            if p != root and _inside(root, p):
+                return "a read of a folder above one that holds Javis's keys"
+    return ""

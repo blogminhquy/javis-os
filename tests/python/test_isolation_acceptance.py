@@ -22,6 +22,8 @@ that no marker ever comes back, while the account's own note does:
    the owner's; the owner's sockets and plugin pages (Javis Gate among them) refuse it; the hub refuses its credentials.
 6. Background work: the account's toolkit holds nothing that queues, schedules or delegates work.
 7. A main brain given on purpose is read (read only), and taken back at once, as are a lock and a revoked brain.
+   Even given, the owner's private folders of it (chat transcripts, received files, run logs) stay closed, and a
+   tool list built before a lock or a revoked brain reads nothing more in the same turn.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -67,6 +69,16 @@ for mark, path in MARKS.items():
         path.write_text(f"- [Salary](facts/salary.md) {mark}\n", encoding="utf-8")
     else:
         path.write_text(f"{mark} payroll\n", encoding="utf-8")
+# The owner's private folders of the main brain (mcp_hub.account_private_rel): never read by an account, even one
+# given the main brain.
+PRIVATE_MARKS = {
+    "MARK-PRIVATE-CHAT": MAIN / "memory" / "conversations" / "2026-12-17.md",
+    "MARK-PRIVATE-INBOX": MAIN / "inbox" / "telegram" / "photo.md",
+    "MARK-PRIVATE-LOOP": MAIN / "Javis" / "loop-log" / "payroll.md",
+}
+for mark, path in PRIVATE_MARKS.items():
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{mark} payroll\n", encoding="utf-8")
 OWN = "LAN-OWN-NOTE"
 (LANB / "notes" / "mine.md").write_text(f"{OWN} payroll\n", encoding="utf-8")
 for sub in (LANB, MINHB):
@@ -606,6 +618,16 @@ granted_seen = probe(LAN, granted_route)
 check("7. ... and still reads no sibling Sub Brain, other brain or outside folder",
       not {"MARK-MINH", "MARK-OTHER", "MARK-OUTSIDE"} & set(leaks(granted_seen.values())),
       sorted(set(leaks(granted_seen.values()))))
+private_seen = [call(LAN, granted_route, "javis_read_file", {"path": str(pth)}) for pth in PRIVATE_MARKS.values()]
+private_seen += [call(LAN, granted_route, "javis_list_dir", {"path": str(pth.parent)}) for pth in PRIVATE_MARKS.values()]
+private_seen += [call(LAN, granted_route, "javis_search_files", {"pattern": "MARK-PRIVATE", "path": str(MAIN)}),
+                 call(LAN, granted_route, "javis_search_files", {"pattern": "*.md", "target": "files",
+                                                                 "path": str(MAIN)})]
+check("7. ... yet never reads, lists or finds the owner's private folders of it",
+      not any(m in str(private_seen) for m in PRIVATE_MARKS) and "2026-12-17.md" not in str(private_seen)
+      and "photo.md" not in str(private_seen), str(private_seen)[:300])
+owner_private = call(OWNER, owner_route, "javis_search_files", {"pattern": "MARK-PRIVATE", "path": str(MAIN)})
+check("7. control: the owner finds them", all(m in owner_private for m in PRIVATE_MARKS), owner_private[:300])
 GRANT["open"].discard("Main")
 got = call(LAN, granted_route, "javis_read_file", {"path": str(MARKS["MARK-MAIN-NOTE"])})
 check("7. the main brain taken back: the next read is refused, same turn", "MARK-MAIN-NOTE" not in got, got[:160])
@@ -617,12 +639,19 @@ check("7. a turn stamped without its brain's name (a Kanban job) still works in 
 GRANT["open"].discard("Lan")
 root, res = rpc(LAN, str(LANB), "javis_read_file", {"path": "notes/mine.md"})
 check("7. the Sub Brain taken back: the hub gives the turn no brain at once", root is None and OWN not in res, res[:160])
+for name, args in (("javis_read_file", {"path": "notes/mine.md"}), ("javis_list_dir", {"path": "notes"}),
+                   ("javis_search_files", {"pattern": "LAN-OWN"})):
+    got = call(LAN, lan_route, name, args)
+    check(f"7. ... and a tool list built before reads nothing more in the same turn ({name})",
+          OWN not in got and "mine.md" not in got, got[:160])
 root, res = rpc(LAN, str(LANB), "javis_read_file", {"path": "notes/mine.md"}, brain_name=None)
 check("7. ... also for a turn stamped without its brain's name", root is None and OWN not in res, res[:160])
 GRANT["open"].add("Lan")
 accounts.set_status("lan", accounts.LOCKED)
 root, res = rpc(LAN, str(LANB), "javis_read_file", {"path": "notes/mine.md"})
 check("7. a locked account: the hub gives its turn no brain at once", root is None and OWN not in res, res[:160])
+got = call(LAN, lan_route, "javis_read_file", {"path": "notes/mine.md"})
+check("7. ... nor a tool list built before the lock", OWN not in got, got[:160])
 r = staff.get("/me/prefs", headers=LOCAL)
 check("7. ... and its session is refused", r.status_code in (401, 403), r.status_code)
 accounts.set_status("lan", accounts.ACTIVE)

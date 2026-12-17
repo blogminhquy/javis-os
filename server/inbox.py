@@ -367,6 +367,23 @@ def xoa(item_id: str, user=None) -> bool:
         return True
 
 
+def forget_user(user_id) -> int:
+    """Drop every item addressed to an account that was removed (accounts.remove), so a later account with the same id
+    does not find them in its bell. The owner's items are never touched. Returns how many went."""
+    uid = identity.creator(user_id)
+    if not uid:
+        return 0
+    with _LOCK:
+        d = _load()
+        items = d.get("items") or []
+        keep = [x for x in items if recipient(x) != uid]
+        if len(keep) == len(items):
+            return 0
+        d["items"] = keep
+        _save(d)
+        return len(items) - len(keep)
+
+
 # ── read state of the shared news (releases, announcements), 0.187.0 ─────────────────────────────────────────────
 #
 # The "News" tab is computed for everyone (`GET /notifications`), so the items are not stored once per person; only

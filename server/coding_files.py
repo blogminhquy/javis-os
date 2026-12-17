@@ -584,10 +584,13 @@ def _la_nhi_phan(p: Path) -> bool:
         return True
 
 
-def _duyet(goc: Path):
+def _duyet(goc: Path, skip=None):
+    """Every file under `goc`, sorted. `skip(path)` True leaves out that folder (and all below it) or that file."""
     for thu_muc, con, files in os.walk(goc):
-        con[:] = sorted(c for c in con if c not in BO_QUA_THU_MUC)
+        con[:] = sorted(c for c in con if c not in BO_QUA_THU_MUC and not (skip and skip(Path(thu_muc) / c)))
         for f in sorted(files):
+            if skip and skip(Path(thu_muc) / f):
+                continue
             yield Path(thu_muc) / f
 
 
@@ -663,10 +666,12 @@ def _tim_rg(rg: str, goc: Path, pattern: str, target: str, glob: str, context: i
 
 
 def tim(goc: Path, pattern: str, target: str = "content", file_glob: str = "", limit: int = TIM_MAC_DINH,
-        offset: int = 0, context: int = 0, hien_thi: Optional[Path] = None, dung_rg: bool = True) -> str:
+        offset: int = 0, context: int = 0, hien_thi: Optional[Path] = None, dung_rg: bool = True,
+        skip=None) -> str:
     """Tìm theo nội dung (`content`) hoặc theo tên file (`files`). Trả chữ cho model đọc.
 
     `hien_thi`: gốc để in đường dẫn tương đối (đường dẫn model dùng lại được với tool khác).
+    `skip(path)` (2026-12-17): folders and files left out of the walk; with it ripgrep is not used.
     """
     pattern = str(pattern or "")
     if not pattern:
@@ -694,14 +699,14 @@ def tim(goc: Path, pattern: str, target: str = "content", file_glob: str = "", l
         return f"ERROR: không có thư mục hay file '{goc.name}'."
 
     ket_qua: Optional[List[str]] = None
-    rg = shutil.which("rg") if dung_rg else None
+    rg = shutil.which("rg") if dung_rg and skip is None else None
     if rg and files_goc is None:
         ket_qua = _tim_rg(rg, goc, pattern, target, file_glob, context, hien_thi)
 
     if ket_qua is None:
         ket_qua = []
         bt = _bieu_thuc(pattern)
-        nguon = files_goc if files_goc is not None else _duyet(goc)
+        nguon = files_goc if files_goc is not None else _duyet(goc, skip)
         can = offset + limit + 1
         for f in nguon:
             try:

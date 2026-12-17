@@ -207,6 +207,18 @@ class TaskStore:
         with self._lock:
             self._db.close()
 
+    def detach_user(self, user_id: str, to: str) -> int:
+        """An account was removed (accounts.remove): its jobs move to `to`, an id no account can take, so a later
+        account with the same id does not inherit them; the dispatcher's `allow` then holds them back for good, as it
+        does for any account that is not open. Returns how many moved."""
+        uid, dest = identity.creator(user_id), identity.clean_user_id(to)
+        if not uid or not dest:
+            return 0
+        with self._lock:
+            cur = self._db.execute("UPDATE tasks SET user_id=? WHERE user_id=?", (dest, uid))
+            self._db.commit()
+            return cur.rowcount or 0
+
     def _schema(self) -> None:
         with self._lock:
             self._db.executescript(
