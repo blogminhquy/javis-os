@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.758.0] - 2026-12-17
+### Improved
+- **People with their own account have their chat history back.** They see their own chats, open them again, rename, delete and start a new one. The owner's chats and other people's never show.
+- **The bell shows for them,** with their own notices only, refreshing when a new one arrives, and they can mark them read.
+- **Their page tells them when Javis has a new version,** as the owner's does.
+- **Each person picks the dashboard language** in the language box at the bottom of the menu, saved to their account so it follows them to any device.
+- A last page only the owner can use now opens Chat next time, and a link to the owner's tasks or inbox shows the "only the owner" line at once instead of waiting and then showing an error.
+
 ## [0.757.0] - 2026-12-17
 ### Improved
 - **People with their own account see only what they can use.** Their menu holds Chat, Account and the plugin items they are allowed; the bell, model picker, mic and owner-only buttons are gone for them.
