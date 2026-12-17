@@ -135,17 +135,19 @@ check("member bell: a press opens its own chat; the socket's inbox frame refresh
 // ---- 2. app.js: one chat's routes ----
 check("app.js reads a member's chat through /me/sessions, the owner's through /sessions", () => {
   const app = read("app.js");
-  const src = app.slice(app.indexOf("function _sessBase(id)"));
+  const src = app.slice(app.indexOf("function _urlPhien(id) {"));
   const fn = src.slice(0, src.indexOf("\n}\n") + 3);
-  for (const [member, want] of [[true, "/me/sessions/a%20b"], [false, "/sessions/a%20b"]]) {
-    const ctx = { window: { JavisAccount: { member: () => member } }, encodeURIComponent };
+  for (const [win, want] of [[{ JavisAccount: { member: () => true } }, "/me/sessions/a%20b?limit=30&tools=0"],
+    [{ JavisAccount: { member: () => false } }, "/sessions/a%20b?limit=30&tools=0"], [undefined, "/sessions/a%20b?limit=30&tools=0"]]) {
+    const ctx = { encodeURIComponent, TIN_MOI_LUOT: 30 };
+    if (win) ctx.window = win;
     vm.createContext(ctx);
-    vm.runInContext(fn + "; this.out = _sessBase('a b');", ctx);
+    vm.runInContext(fn + "; this.out = _urlPhien('a b');", ctx);
     assert.equal(ctx.out, want);
   }
-  assert.ok(app.includes("function _urlPhien(id) { return `${_sessBase(id)}?limit="));
-  assert.ok(app.includes("const u = `${_sessBase(st.sid)}/messages?limit="), "older messages");
-  assert.ok(app.includes("await fetch(`${_sessBase(sid)}?limit=1`)"), "the stale check");
+  const M = '${(typeof window !== "undefined" && window.JavisAccount && window.JavisAccount.member() ? "/me" : "")}';
+  assert.ok(app.includes("const u = `" + M + "/sessions/${encodeURIComponent(st.sid)}/messages?limit="), "older messages");
+  assert.ok(app.includes("await fetch(`" + M + "/sessions/${encodeURIComponent(sid)}?limit=1`)"), "the stale check");
 });
 
 // ---- 3. fetch-gop.js: no POST /batch on a member's page ----
@@ -176,22 +178,28 @@ check("fetch-gop.js: a member's page sends no POST /batch and keeps the owner's 
   assert.ok(o.sent.some(([u, meth]) => u === "/batch" && meth === "POST"), "the owner's page still batches");
 });
 
+check("push.js: no presence report on a member's page (sendBeacon passes the fetch net)", () => {
+  const p = read("push.js");
+  assert.ok(/function startPresence\(\) \{\s+\/\/[^\n]*\n\s+if \(window\.JavisAccount && window\.JavisAccount\.member\(\)\) return;/.test(p));
+});
+
 // ---- 4. sessions-ui.js: the history column over the member routes ----
 check("sessions-ui.js: member list, rename, delete over /me/sessions; owner-only parts left out", () => {
   const s = read("sessions-ui.js");
-  assert.ok(s.includes('function sessUrl(id) { return (member() ? "/me/sessions/" : "/sessions/") + encodeURIComponent(id); }'));
-  assert.ok(s.includes('member() ? await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&limit="'), "the list");
+  const M = "(window.JavisAccount && window.JavisAccount.member())";
+  assert.ok(s.includes('function sessUrl(id) { return (' + M + ' ? "/me/sessions/" : "/sessions/") + encodeURIComponent(id); }'));
+  assert.ok(s.includes(M + ' ? await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&limit="'), "the list");
   assert.ok(s.includes('fetch(sessUrl(s.id) + "/delete", { method: "POST" })'), "delete");
   assert.equal(s.split('fetch(sessUrl(s.id) + "/rename", { method: "POST", body: fd })').length - 1, 2, "rename from the menu and in the row");
-  assert.ok(s.includes("function projectsOnFor(channel) { return !member() &&"), "no projects");
-  assert.ok(/async function loadProjects\(\) \{\s+if \(member\(\)\) return;/.test(s), "no /projects read");
-  assert.ok(/function markRead\(sid\) \{\s+if \(!sid \|\| readTimers\[sid\] \|\| member\(\)\) return;/.test(s), "no unread marks");
-  assert.ok(s.includes('if (member()) return smItem("rename", "pencil", "sess.rename") + smSep() + smItem("delete", "trash-2", "common.delete", { danger: true });'),
+  assert.ok(s.includes("function projectsOnFor(channel) { return !" + M + " &&"), "no projects");
+  assert.ok(s.includes("async function loadProjects() {\n    if (" + M + ") return;"), "no /projects read");
+  assert.ok(s.includes("if (!sid || readTimers[sid] || " + M + ") return;"), "no unread marks");
+  assert.ok(s.includes("if (" + M + ') return smItem("rename", "pencil", "sess.rename") + smSep() + smItem("delete", "trash-2", "common.delete", { danger: true });'),
     "the row menu: rename and delete");
-  assert.ok(s.includes("var gonNhe = !!o.chiHoiThoai || member();"), "the compact column: no Files tab");
-  assert.ok(s.includes("(member() ? '' : '<input class=\"cside-search\""), "no search (an owner route)");
-  assert.ok(s.includes("if (!member() && window.JavisGithubRepos"), "no GitHub icons");
-  assert.ok(s.includes("var html = currentId() && !member()"), "no file drawer or share button in the title bar");
+  assert.ok(s.includes("var gonNhe = !!o.chiHoiThoai || " + M + ";"), "the compact column: no Files tab");
+  assert.ok(s.includes("(" + M + " ? '' : '<input class=\"cside-search\""), "no search (an owner route)");
+  assert.ok(s.includes("if (!" + M + " && window.JavisGithubRepos"), "no GitHub icons");
+  assert.ok(s.includes("if " + M + ' html = "";'), "no file drawer or share button in the title bar");
 });
 check("New chat: always drawn for a member, before and whatever the list answers", () => {
   const s = read("sessions-ui.js");
@@ -213,7 +221,7 @@ check("console.js: saved page, task and Inbox links, and the member's language",
   assert.ok(/Alpine\.store\("nav"\)\.go\("tasks"\);\s+if \(!pageOpen\("tasks"\)\) return false;/.test(c), "task link");
   assert.ok(/Alpine\.store\("nav"\)\.go\("conversations"\);[\s\S]{0,160}if \(!pageOpen\("conversations"\)\) return false;/.test(c), "Inbox link");
   const ml = c.slice(c.indexOf("  function memberLang(me) {"), c.indexOf("  // The box that orders the menu"));
-  assert.ok(ml.includes("I.setLang(mine)") && ml.includes('fetch("/me/prefs", { method: "POST"') && ml.includes("JSON.stringify({ ui_lang: sel.value })"));
+  assert.ok(ml.includes("I.setLang(mine)") && ml.includes('fetch("/me/prefs", { method: "POST"') && ml.includes("JSON.stringify({ ui_lang: pick })"));
   assert.ok(!ml.includes("saveSetting"), "never the owner's settings");
   assert.ok(c.includes("memberLang(me);"), "read at load with the menu order");
 });

@@ -182,6 +182,8 @@
   }
   function touched() { lastInput = Date.now(); sendPresence(false); }
   function startPresence() {
+    // Not on a member's page (2026-12-17): /push/presence is an owner route, and sendBeacon passes the member fetch net.
+    if (window.JavisAccount && window.JavisAccount.member()) return;
     ["pointerdown", "keydown", "wheel", "touchstart"].forEach(function (n) {
       window.addEventListener(n, touched, { passive: true, capture: true });
     });

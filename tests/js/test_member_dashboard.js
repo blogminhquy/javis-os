@@ -154,8 +154,8 @@ check("the polling modules skip their owner reads for a member; freshness asks i
   assert.ok(read("status-line.js").includes("if (" + M + ") return;"));
   // The bell reads the member's own inbox (tests/js/test_member_essentials.js runs it).
   const n = read("notifications.js");
-  assert.ok(n.includes('member() ? "/me/inbox?limit=40" : "/inbox?limit=40"'));
-  assert.ok(n.includes("if (member() || state.loading"), "no news feed for a member");
+  assert.ok(n.includes(M + ' ? fetch("/me/inbox?limit=40"'));
+  assert.ok(n.includes("if ((" + M + ") || state.loading"), "no news feed for a member");
 });
 check("words in both dictionaries; 17px text, 48px button; owner-only widgets hidden by html.is-member", () => {
   const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));

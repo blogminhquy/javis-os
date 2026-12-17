@@ -67,10 +67,10 @@ const cut = (src, head) => {
   // 3. openTaskLink: Tasks page first, then the item, once tasks.js has its data
   const olSrc = cut(CONSOLE, "  async function openTaskLink(id) {");
   check("console.js has openTaskLink", !!olSrc);
-  const mk = (page) => {
+  const mk = (page, open = true) => {
     const log = [];
     const c = {
-      window: { JavisTasks: page }, log,
+      window: { JavisTasks: page }, log, pageOpen: () => open,
       Alpine: { store: () => ({ go: (id) => log.push("go:" + id) }) },
       toast: (m, err) => log.push("toast:" + m + ":" + err), t: (k) => k,
       setTimeout: (f) => setTimeout(f, 0), Promise,
@@ -89,6 +89,10 @@ const cut = (src, head) => {
   c = mk(undefined);
   r = await c.openTaskLink("m:t1");
   check("the page never loads: gives up quietly", r === false && JSON.stringify(c.log) === '["go:tasks"]', c.log);
+  // Member dashboard (2026-12-17): a member cannot open the Tasks page; the link stops at the "only the owner" line.
+  c = mk({ ready: () => true, openItem: async () => { c.log.push("item"); return true; } }, false);
+  r = await c.openTaskLink("m:t1");
+  check("a member: no wait, no item, no toast", r === false && JSON.stringify(c.log) === '["go:tasks"]', c.log);
 
   // 4. tasks.js openItem: right tab, one reload when missing, details opened
   const oiSrc = cut(TASKS, "  async function openItem(id) {");

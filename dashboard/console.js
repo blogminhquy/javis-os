@@ -219,9 +219,12 @@
     const cur = mine || (I && I.lang()) || "vi";
     sel.innerHTML = langs.map(l => `<option value="${esc(l.ma)}"${l.ma === cur ? " selected" : ""}>${esc(l.ten)}</option>`).join("");
     sel.onchange = async () => {
-      try { if (I) await I.setLang(sel.value); } catch (e) { /* noop */ }
+      const pick = sel.value;
+      try { if (I) await I.setLang(pick); } catch (e) { /* noop */ }
+      // Stored as picked, dashboard-only dictionaries included: /me/prefs checks it against the same list, and only
+      // the dashboard reads it (so no uiLangForServer, which exists for the server's own vi/en replies).
       fetch("/me/prefs", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ui_lang: sel.value }) }).catch(() => {});
+        body: JSON.stringify({ ui_lang: pick }) }).catch(() => {});
     };
     wrap.hidden = false;
   }

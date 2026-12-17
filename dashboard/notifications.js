@@ -186,8 +186,8 @@
   }
   async function docThu(body) {
     try {
-      var r = await fetch(member() ? "/me/inbox/read" : "/inbox/read", { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      var opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+      var r = await (window.JavisAccount && window.JavisAccount.member() ? fetch("/me/inbox/read", opts) : fetch("/inbox/read", opts));
       var d = await r.json();
       if (typeof d.unread === "number") state.thuChuaDoc = d.unread;
     } catch (e) {}
@@ -215,10 +215,10 @@
   function moThu(item) {
     item.read = true;
     docThu({ id: item.id }).then(render);
-    if (member()) {
+    if (window.JavisAccount && window.JavisAccount.member()) {
       // Its own chat when the notice points at one (the server sends session_id only then), else just read.
       closePanel();
-      if (item.session_id) { try { if (window.JavisSessions) window.JavisSessions.open(item.session_id); } catch (e) {} }
+      if (item.session_id) moPhien(item.session_id);
       return;
     }
     // 0.191.0 (owner, 16/10/2026): a notice with no chat of its own opens in Javis Core (copied there with its source
@@ -445,7 +445,8 @@
   // hoặc hỏi GitHub quá dày.
   async function taiThu() {
     try {
-      var d = await (await fetch(member() ? "/me/inbox?limit=40" : "/inbox?limit=40", { cache: "no-store" })).json();
+      var d = await (await (window.JavisAccount && window.JavisAccount.member() ? fetch("/me/inbox?limit=40", { cache: "no-store" })
+        : fetch("/inbox?limit=40", { cache: "no-store" }))).json();
       state.thu = Array.isArray(d.items) ? d.items : [];
       state.thuChuaDoc = Number(d.unread) || 0;
       state.thuTai = true;
@@ -458,7 +459,7 @@
 
   async function load(force) {
     taiThu();
-    if (member() || state.loading || (!force && Date.now() - state.loadedAt < 300000)) return;
+    if ((window.JavisAccount && window.JavisAccount.member()) || state.loading || (!force && Date.now() - state.loadedAt < 300000)) return;
     state.loading = true;
     try {
       var response = await fetch("/notifications", { cache: "no-store" });
@@ -481,7 +482,7 @@
     trigger.setAttribute("aria-expanded", "true");
     render();
     load(false);
-    if (!member()) veNutPush();
+    if (!(window.JavisAccount && window.JavisAccount.member())) veNutPush();
   }
   function closePanel() {
     state.flash = ""; state.menu = false; state.pop = null; state.xemDaDoc = false; state.limit = 0;
@@ -535,7 +536,7 @@
   function init() {
     var trigger = byId("notificationTrigger");
     if (!trigger) return;
-    var me = member();
+    var me = !!(window.JavisAccount && window.JavisAccount.member());
     loadRead();
     loadAn();
     if (!me) taiDaDoc().then(render);
