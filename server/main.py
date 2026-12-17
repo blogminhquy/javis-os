@@ -19859,20 +19859,30 @@ async def _nhan_nuoi_tien_trinh(tag: str, brain: str, owner_chat: str, final_tex
     except Exception as e:
         print(f"[tien trinh nen] nhận theo dõi lỗi: {type(e).__name__}: {e}", file=sys.stderr)
         return ""
-    if not ds:
-        return ""
-    # No personal pronoun (issue 1391): this line does not know how the user and Javis address
-    # each other, and a fixed "mình" reads as Javis forgetting the user's own choice.
-    dong = ["Đang theo dõi việc chạy nền của lượt này:"]
+    return _cau_theo_doi_nen(ds, tu_lam_tiep) if ds else ""
+
+
+def _cau_theo_doi_nen(ds: list, tu_lam_tiep: bool = True) -> str:
+    """The chat line under a turn that left background work: what is watched and what happens when it ends.
+
+    No personal pronoun (issue 1391): this line does not know how the user and Javis address each other, and a fixed
+    "mình" reads as Javis forgetting the user's own choice. In the language of the screen (#2446): an English reader
+    took a fixed Vietnamese line about an unknown command for an intrusion."""
+    dong = [localefmt.chu("Đang theo dõi việc chạy nền của lượt này:", "Watching the background work of this turn:")]
     for v in ds:
         dong.append(f"- `{v['mo_ta']}`")
     tiep = next((v.get("sau_khi_xong") for v in ds if v.get("sau_khi_xong")), "")
     if tu_lam_tiep and tiep:
-        dong.append(f"\nXong sẽ tự báo về đây rồi làm tiếp: {tiep}")
+        dong.append("\n" + localefmt.chu("Xong sẽ tự báo về đây rồi làm tiếp: {tiep}",
+                                         "When it ends, the result comes back here and this continues: {tiep}",
+                                         tiep=tiep))
     elif tu_lam_tiep and any(v.get("noi_tiep") for v in ds):
-        dong.append("\nXong sẽ tự báo về đây rồi làm nốt phần đã hẹn, không cần hỏi lại.")
+        dong.append("\n" + localefmt.chu("Xong sẽ tự báo về đây rồi làm nốt phần đã hẹn, không cần hỏi lại.",
+                                         "When it ends, the result comes back here and the promised rest gets done, "
+                                         "no need to ask again."))
     else:
-        dong.append("\nXong sẽ tự báo về đây, không cần hỏi lại.")
+        dong.append("\n" + localefmt.chu("Xong sẽ tự báo về đây, không cần hỏi lại.",
+                                         "When it ends, the result comes back here, no need to ask again."))
     return "\n".join(dong)
 
 
@@ -19885,16 +19895,22 @@ async def _khi_tien_trinh_xong(v: dict) -> None:
     tl = tien_trinh_nen.thoi_luong(float(v.get("ket_thuc") or time.time()) - float(v.get("bat_dau") or time.time()))
     mo_ta = str(v.get("mo_ta") or "tiến trình nền")
     files = [_link_file_trong_brain(root, f) for f in (v.get("file_moi") or [])]
+    # In the language of the screen, as the line that announced the watch (#2446).
     if trang == "huy":
-        dau, st = f"Đã dừng việc chạy nền sau {tl}.", "cancelled"
+        dau, st = localefmt.chu("Đã dừng việc chạy nền sau {tl}.", "Background work stopped after {tl}.",
+                                tl=tl), "cancelled"
     elif trang == "bo_theo_doi":
-        dau, st = (f"Việc chạy nền vẫn chưa xong sau {tl}, Javis ngừng theo dõi để khỏi treo mãi. "
-                   "Nó vẫn đang chạy trên máy."), "timeout"
+        dau, st = localefmt.chu(
+            "Việc chạy nền vẫn chưa xong sau {tl}, Javis ngừng theo dõi để khỏi treo mãi. Nó vẫn đang chạy trên máy.",
+            "Background work is still not done after {tl}, so Javis stopped watching it rather than wait forever. "
+            "It is still running on the machine.", tl=tl), "timeout"
     else:
-        dau, st = f"Việc chạy nền đã xong sau {tl}.", "done"
+        dau, st = localefmt.chu("Việc chạy nền đã xong sau {tl}.", "Background work finished after {tl}.",
+                                tl=tl), "done"
     than = [dau, f"`{mo_ta}`"]
     if files:
-        than.append("File mới trong thư mục làm việc:\n" + "\n".join(f"- {x}" for x in files))
+        than.append(localefmt.chu("File mới trong thư mục làm việc:", "New files in the working folder:") + "\n"
+                    + "\n".join(f"- {x}" for x in files))
     sid = owner[len(WEB_CHAT_PREFIX):] if owner.startswith(WEB_CHAT_PREFIX) else ""
     do_sau = int(v.get("do_sau") or 0)
     muon_tiep = st == "done" and bool(v.get("noi_tiep"))
@@ -19902,12 +19918,15 @@ async def _khi_tien_trinh_xong(v: dict) -> None:
     se_tiep = muon_tiep and runner is not None and do_sau < tien_trinh_nen.TRAN_NOI_TIEP
     loi_dan = str(v.get("sau_khi_xong") or "")
     if se_tiep:
-        than.append("Sẽ làm tiếp phần còn lại ngay bây giờ.")
+        than.append(localefmt.chu("Sẽ làm tiếp phần còn lại ngay bây giờ.", "The rest gets done now."))
     elif muon_tiep:
-        than.append("Nhắn \"làm tiếp\" để làm nốt" + (f": {loi_dan}" if loi_dan else " phần đã hẹn."))
+        than.append(localefmt.chu("Nhắn \"làm tiếp\" để làm nốt: {x}", "Reply \"continue\" to finish: {x}", x=loi_dan)
+                    if loi_dan else localefmt.chu("Nhắn \"làm tiếp\" để làm nốt phần đã hẹn.",
+                                                  "Reply \"continue\" to finish the promised rest."))
     text = "\n\n".join(than)
     try:
-        await _notify_owner(owner, text, kind="answer", label="Việc chạy nền", source="job",
+        await _notify_owner(owner, text, kind="answer", label=localefmt.chu("Việc chạy nền", "Background work"),
+                            source="job",
                             viec={"kind": "job", "status": st, "title": mo_ta[:120],
                                   "id": str(v.get("id") or "")},
                             brain=root, dedup=f"job:{v.get('id') or ''}:{st}")

@@ -58,6 +58,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+import localefmt
+
 try:
     import config as _cfg
     _STATE_DIR = Path(_cfg.STATE_DIR)
@@ -149,13 +151,16 @@ def _thanh_vien(pgid: int) -> List[dict]:
                 continue
         return out
     try:
-        r = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,command="], capture_output=True,
+        # ppid too (#2446): without it every member counts as a root in is_engine_helper, so a tool helper's own
+        # plain child (a `sleep`, a `cat` the wrapper waits on) made the whole group look like the owner's work.
+        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,command="], capture_output=True,
                            text=True, timeout=5,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         for dong in r.stdout.splitlines():
-            parts = dong.split(None, 2)
-            if len(parts) >= 2 and parts[1].isdigit() and int(parts[1]) == int(pgid):
-                out.append({"pid": int(parts[0]), "cmd": parts[2] if len(parts) > 2 else "", "cwd": ""})
+            parts = dong.split(None, 4)
+            if len(parts) >= 4 and parts[2].isdigit() and int(parts[2]) == int(pgid):
+                out.append({"pid": int(parts[0]), "ppid": int(parts[1]) if parts[1].isdigit() else 0,
+                            "state": parts[3][:1], "cmd": parts[4] if len(parts) > 4 else "", "cwd": ""})
     except Exception:
         pass
     return out
@@ -515,6 +520,7 @@ def nhan_nuoi_theo_tag(tag: str, brain_root: str, chat_id: str, *, hua: bool = F
             "sau_khi_xong": loi_dan,
             "noi_tiep": bool(loi_dan) or bool(hua),
             "do_sau": int(do_sau or 0),
+            "helper_checked": True,   # is_engine_helper ran just above
         }
         moi.append(v)
     if moi:
@@ -546,6 +552,7 @@ def theo_doi_nhom(pgid: int, mo_ta: str, cwd: str, brain_root: str, chat_id: str
         "sau_khi_xong": _lay_loi_dan(chat_id),
         "noi_tiep": False,
         "do_sau": 0,
+        "helper_checked": True,   # Javis started it on request: the owner's work by definition
     }
     v["noi_tiep"] = bool(v["sau_khi_xong"])
     with _KHOA:
@@ -573,12 +580,16 @@ _ENGINE_HELPER = re.compile(r"(\bmcp\b|mcp-server|modelcontextprotocol|mcp_hub|c
 # (esbuild's service, the Gradle and Kotlin daemons, MSBuild's reusable nodes). They are not the owner's work: adopting
 # one opened a follow-up turn about nothing ("[Background job finished] warmCheck.js 300000") or kept a job "running"
 # until the watch limit. Matched on a ROOT process only (see is_engine_helper), so `gradle build` itself is still work.
+# #2446: git's file-system monitor daemon (`git ... fsmonitor--daemon run`), which the Claude Code CLI starts itself
+# for its own git calls. Its root is a `sh -c 'exec 3<&0; "$@" & ...' sh git ...` wrapper whose command line still
+# holds the git arguments, so the root-only match sees it; the wrapper ends the daemon when the CLI goes away.
 _TOOL_HELPER = re.compile(
     r"(hyperframes[/\\]dist[/\\]warmCheck\.js"
     r"|\besbuild\b.*\s--service="
     r"|org\.gradle\.launcher\.daemon\.bootstrap\.GradleDaemon"
     r"|KotlinCompileDaemon"
-    r"|MSBuild\.dll\b.*[/-]nodemode:)", re.I)
+    r"|MSBuild\.dll\b.*[/-]nodemode:"
+    r"|\bfsmonitor--daemon\s+run\b)", re.I)
 
 
 def is_tool_helper(command: str) -> bool:
@@ -727,12 +738,16 @@ def huy(job_id: str) -> Optional[dict]:
 
 
 def thoi_luong(giay: float) -> str:
+    """A duration for an owner notice, in the language of the screen it lands on (#2446)."""
     g = max(0, int(giay))
     if g < 60:
-        return f"{g} giây"
+        return localefmt.chu("{g} giây", "{g} s", g=g)
     if g < 3600:
-        return f"{g // 60} phút" + (f" {g % 60} giây" if g % 60 and g < 600 else "")
-    return f"{g // 3600} giờ {(g % 3600) // 60} phút"
+        m, sec = g // 60, g % 60
+        if sec and g < 600:
+            return localefmt.chu("{m} phút {s} giây", "{m} min {s} s", m=m, s=sec)
+        return localefmt.chu("{m} phút", "{m} min", m=m)
+    return localefmt.chu("{h} giờ {m} phút", "{h} h {m} min", h=g // 3600, m=(g % 3600) // 60)
 
 
 # ---------------------------------------------------------------------------------------
@@ -759,6 +774,16 @@ def kiem_mot_luot(now: float = 0.0) -> List[dict]:
             dropped = True
             continue
         if nhom_con_song(v.get("pgid") or 0):
+            if not v.get("helper_checked"):
+                # Once per record: its description is cut at 160 characters, so a helper whose telling part comes
+                # late in a long command line (git's fsmonitor daemon, #2446) is only seen on the full root command.
+                # Covers records a version without that pattern adopted; new ones are already skipped on adoption.
+                v["helper_checked"] = True
+                if is_engine_helper(_thanh_vien(v.get("pgid") or 0)):
+                    with _KHOA:
+                        _VIEC.pop(v.get("id"), None)
+                    dropped = True
+                    continue
             # Lúc nhận nuôi, lệnh ngầm có khi mới fork xong (chỉ thấy vỏ "sh"). Nhịp sau đã exec
             # thành lệnh thật: cập nhật mô tả và thư mục làm việc cho báo cáo cuối dễ đọc.
             if v.get("mo_ta") in ("", "tiến trình nền") or _VO_VI.match(str(v.get("mo_ta") or "").split(" ")[0]):
