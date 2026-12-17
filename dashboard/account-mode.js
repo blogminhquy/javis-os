@@ -10,7 +10,7 @@
    - JavisAccount.member(): the answer once known (false until then).
    - <html class="is-member"> while a member is signed in, for the few CSS rules that differ.
 
-   modeOf is pure and tested in node (tests/js/test_account_mode.js). No em dash here. */
+   modeOf is pure and tested in node (tests/js/test_rail_layout.js). No em dash here. */
 (function (root) {
   "use strict";
 

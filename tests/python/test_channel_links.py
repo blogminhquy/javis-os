@@ -187,10 +187,13 @@ check("3. the code names the owner's Telegram bot, with its username",
       r.json().get("bot") == {"name": "Javis nhà Minh", "username": "JavisNhaMinh_bot"}, r.text)
 chans = minh.get("/me/channel-links").json().get("channels", {})
 check("3. the list says per channel whether the account may link there and whether the bot runs",
-      set(chans) == {"telegram", "zalo"} and chans["zalo"]["allowed"] is False and chans["zalo"]["bot_on"] is True
-      and chans["telegram"]["bot"]["username"] == "JavisNhaMinh_bot", chans)
+      set(chans) == {"telegram", "zalo"} and chans["zalo"]["allowed"] is False and chans["zalo"]["bot_on"] is True, chans)
+check("3. a channel not switched on for the account does not name the bot",
+      chans["zalo"]["bot"] == {"name": "", "username": ""} and chans["telegram"]["bot"] == {"name": "", "username": ""},
+      chans)
 chans = lan.get("/me/channel-links").json().get("channels", {})
 check("3. a granted channel reads allowed", chans.get("zalo", {}).get("allowed") is True, chans)
+check("3. ... and names the bot", chans.get("telegram", {}).get("bot", {}).get("username") == "JavisNhaMinh_bot", chans)
 check("3. the owner gets no channel block", owner.get("/me/channel-links").json().get("channels") == {})
 main._TG_BOT, main._ZALO_BOT = _bots_before
 check("3. the account's own page gets its shown name", lan.get("/me/prefs").json().get("name") == "Lan")

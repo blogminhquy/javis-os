@@ -215,7 +215,9 @@
       fixedLabel: t("menu_order.always_first"),
       save: async (ids, groups) => {
         const mine = groups.map(g => ({ id: g.id, ids: g.items.map(x => x.id) }));
-        const order = L.orderToSave(mine, railGroupIds(false));
+        // Both sides without hidden pages, so the default order still saves as null.
+        const shown = railGroupIds(false).map(g => ({ id: g.id, ids: g.ids.filter(id => !RAIL_AN.has(id)) }));
+        const order = L.orderToSave(mine, shown);
         try {
           const r = await fetch("/me/prefs", { method: "POST", credentials: "same-origin",
             headers: { "Content-Type": "application/json" }, body: JSON.stringify({ menu_order: order.length ? order : null }) });

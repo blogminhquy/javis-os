@@ -25015,7 +25015,7 @@ async def ui_plugin_menu(request: Request):
 
 def _member_brains_sync(user_id) -> dict:
     """The brains an account may open, in the shape of GET /brains (E2). Each one carries `writable` (it may also write
-    there, access.brain_writable). The folder holding every brain is not given: it is the owner's machine."""
+    there, access.brain_writable). The `dir` field is left out; `path` stays, as it is the brain's id in the picker."""
     data = _list_brains_sync()
     out = []
     for b in data.get("brains") or []:
@@ -25107,8 +25107,13 @@ def _owner_bot_identity(channel) -> dict:
 def _member_channels(user_id) -> dict:
     """Per channel, what an account's link screen shows (D6): switched on for it by the owner (`allowed`), the owner's
     bot running (`bot_on`), and the bot's name. Nothing about the owner's own chats."""
-    return {ch: {"allowed": bool(access.channel_allowed(user_id, ch)), "bot_on": _owner_bot_on(ch),
-                 "bot": _owner_bot_identity(ch)} for ch in channel_links.CHANNELS}
+    out = {}
+    for ch in channel_links.CHANNELS:
+        allowed = bool(access.channel_allowed(user_id, ch))
+        # The bot's name only for a channel switched on for this account.
+        out[ch] = {"allowed": allowed, "bot_on": _owner_bot_on(ch),
+                   "bot": _owner_bot_identity(ch) if allowed else {"name": "", "username": ""}}
+    return out
 
 
 async def _small_json(request, limit=2048):

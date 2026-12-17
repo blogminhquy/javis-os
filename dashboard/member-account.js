@@ -220,7 +220,12 @@
   async function unlinkAll() {
     var all = data.links.slice();
     askAll = false;
-    for (var i = 0; i < all.length; i++) await post("/me/channel-links/remove", { channel: all[i].channel, chat_id: all[i].chat_id });
+    var failed = 0;
+    for (var i = 0; i < all.length; i++) {
+      var r = await post("/me/channel-links/remove", { channel: all[i].channel, chat_id: all[i].chat_id });
+      if (!r.ok) failed++;
+    }
+    if (failed) toast(t("macc.err"), true);
     await loadLinks();
     draw();
   }

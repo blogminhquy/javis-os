@@ -20,8 +20,8 @@ import voice_note
 from private_files import staged_bytes
 
 KEYS = ("menu_order", "voice", "default_brain", "main_model")
-MENU_MAX = 60                                   # rail items, with room to grow
-_MENU_ITEM = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,39}$")
+MENU_MAX = 100                                  # rail items and plugin items, with room to grow
+_MENU_ITEM = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,67}$")   # "ext:" plus a plugin slug of up to 64
 _BRAIN_MAX = 200
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}$")   # passed as one argv item to the plan CLIs
 
