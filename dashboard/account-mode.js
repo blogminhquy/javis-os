@@ -119,9 +119,11 @@
       .then(function (r) { return r && r.ok ? r.json() : null; })
       .catch(function () { return null; }) : Promise.resolve(null);
   }
-  // At most once a minute (no loop).
+  // At most once a minute (no loop), and never over unsent text in the chat box.
   function reloadOnce() {
     try {
+      var box = document.getElementById("chatInput");
+      if (box && String(box.value || "").trim()) return false;
       var at = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
       if (Date.now() - at < 60000) return false;
       sessionStorage.setItem(RELOAD_KEY, String(Date.now()));

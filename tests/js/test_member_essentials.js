@@ -192,7 +192,7 @@ check("needsReload: only a real answer that differs from the page's hint", () =>
   assert.equal(A.needsReload(true, { authed: true, user: "owner" }), true, "member page, owner signed in");
   assert.equal(A.needsReload(false, { authed: true, user: "lan" }), true, "owner page (offline copy), member signed in");
 });
-function modePage(hint, answers) {
+function modePage(hint, answers, typed) {
   const timers = [], reloads = [], store = {};
   let calls = 0;
   const win = {
@@ -205,7 +205,8 @@ function modePage(hint, answers) {
     sessionStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = String(v); } },
     Response: class { constructor(b, i) { this.status = i.status; } },
     document: {
-      getElementById: (id) => (id === "javis-fresh" ? { textContent: JSON.stringify(hint ? { member: true } : {}) } : null),
+      getElementById: (id) => (id === "javis-fresh" ? { textContent: JSON.stringify(hint ? { member: true } : {}) }
+        : id === "chatInput" && typed ? { value: typed } : null),
       documentElement: { classList: { toggle() {} } },
     },
   };
@@ -234,6 +235,14 @@ check("first /auth/status read fails: asked again later, and a mismatch reloads 
   const st = await q.win.JavisAccount.ready;
   assert.equal(q.reloads.length, 0, "already reloaded a moment ago");
   assert.equal(st.member, true, "then it simply follows the real answer");
+});
+check("a mismatch while the chat box holds unsent text: no reload, the real mode applies", async () => {
+  const p = modePage(false, [null, { authed: true, user: "lan" }], "half a sentence");
+  await p.win.JavisAccount.ready;
+  p.timers.shift()();
+  await tick();
+  assert.equal(p.reloads.length, 0, "unsent text is never lost to a reload");
+  assert.equal(p.win.JavisAccount.member(), true);
 });
 check("a matching answer after a failed read: no reload, the page keeps its mode", async () => {
   const p = modePage(true, [null, { authed: true, user: "lan" }]);
