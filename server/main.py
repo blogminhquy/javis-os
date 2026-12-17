@@ -33305,6 +33305,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             ccli.cwd = _brain_root(brain)
             ccli.model = actual_model
             ccli.instructions = sysprompt
+        # Issue #2468: a resumed thread gets no instructions, so a Full-access bot's role and rules (rebuilt every
+        # turn) go in front of the message whenever they differ from those its thread started with.
+        ccli.refresh_instructions = _sys_bot_full if _bot_full else ""
         _apply_codex_hub(ccli, _brain_root(brain))
         if read_only:
             _codex_read_only(ccli)
