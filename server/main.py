@@ -26512,6 +26512,13 @@ async def _chat_socket(ws):
                         if etype == "warm":
                             _note_warm(event)
                             continue
+                        if etype == "mcp_missing":
+                            # 2026-12-17 (claude_mcp_check): `claude` did not connect a Javis tool server this turn.
+                            # Said here, so the owner never reads "I have no tools" without knowing why.
+                            _CONTEXT_RUNTIME.record_runtime_event(
+                                runtime_trace, "mcp.not_connected", {"servers": event.get("servers") or []})
+                            await ws.send_text(json.dumps({"type": "system", "content": event.get("content") or ""}))
+                            continue
                         _note_first_output("claude-code", _first_out.get("warm"))
                         if etype in ("tool_call", "tool_result"):
                             _resonance_note_write(conv_sid, user_mid, brain, event)

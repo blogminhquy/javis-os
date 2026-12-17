@@ -1522,6 +1522,13 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     except Exception:  # noqa: BLE001 - never stop a turn over this
         pass
     try:
+        # 2026-12-17: `init` shows a Javis MCP server not connected -> a log line and a `mcp_missing` event.
+        # Below the two wrappers that follow, for the same reason.
+        import claude_mcp_check
+        claude_mcp_check.install()
+    except Exception:  # noqa: BLE001 - never stop a turn over this
+        pass
+    try:
         _cai_dem_cache()
     except Exception:  # noqa: BLE001 - a counter must never stop a turn
         pass
