@@ -19839,10 +19839,10 @@ async def _nhan_nuoi_tien_trinh(tag: str, brain: str, owner_chat: str, final_tex
     except Exception as e:
         print(f"[tien trinh nen] nhận theo dõi lỗi: {type(e).__name__}: {e}", file=sys.stderr)
         return ""
-    return _cau_theo_doi_nen(ds, tu_lam_tiep) if ds else ""
+    return _watch_notice(ds, tu_lam_tiep) if ds else ""
 
 
-def _cau_theo_doi_nen(ds: list, tu_lam_tiep: bool = True) -> str:
+def _watch_notice(ds: list, tu_lam_tiep: bool = True) -> str:
     """The chat line under a turn that left background work: what is watched and what happens when it ends.
 
     No personal pronoun (issue 1391): this line does not know how the user and Javis address each other, and a fixed

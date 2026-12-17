@@ -38,18 +38,18 @@
     body.addEventListener("change", onChange);
     body.addEventListener("input", onInput);
     paint();
-    if (_det) buocDet();          // back on this tab with the right side still open
+    if (_det) pushDetailStep();          // back on this tab with the right side still open
     loadBots();
     C.reloadAccounts().then(paint, paint);
   }
 
   // Phones (issue 2445): the right side replaces the list, so it gets a history entry. The system Back gesture closes
   // it like the arrow does, instead of leaving the app. conversations.js keeps the entries (`C.backStep`).
-  function knThay() { return !!(_body && document.body.contains(_body) && _body.querySelector(".kn-grid.det")); }
-  function buocDet() {
-    if (C && C.backStep) C.backStep.mo("kn", function () { if (!knThay()) return false; _det = false; paint(); return true; });
+  function detailShown() { return !!(_body && document.body.contains(_body) && _body.querySelector(".kn-grid.det")); }
+  function pushDetailStep() {
+    if (C && C.backStep) C.backStep.mo("kn", function () { if (!detailShown()) return false; _det = false; paint(); return true; });
   }
-  function dongDet() {
+  function closeDetail() {
     _det = false;
     paint();
     if (C && C.backStep) C.backStep.dong("kn");
@@ -241,14 +241,14 @@
   function onClick(e) {
     var b = e.target.closest && e.target.closest("button");
     if (!b || !_body.contains(b)) return;
-    if (b.classList.contains("kn-row")) { _sel = b.dataset.k; _pend = null; _chatQ = ""; _page = 0; _chatsFor = ""; _loading = ""; _det = true; paint(); buocDet(); return; }
+    if (b.classList.contains("kn-row")) { _sel = b.dataset.k; _pend = null; _chatQ = ""; _page = 0; _chatsFor = ""; _loading = ""; _det = true; paint(); pushDetailStep(); return; }
     if (b.classList.contains("kn-pg")) {
       loadChats(_sel, parseInt(b.dataset.pg, 10)).then(function () {
         var top = _body.querySelector(".kn-ch"); if (top && top.scrollIntoView) top.scrollIntoView({ block: "start" });
       });
       return;
     }
-    if (b.classList.contains("kn-back")) { dongDet(); return; }
+    if (b.classList.contains("kn-back")) { closeDetail(); return; }
     if (b.classList.contains("kn-add")) return C.addAccount();
     if (b.classList.contains("kn-bulk")) return openBulk(b.dataset.ch);
     if (b.classList.contains("kn-cancel")) { _pend = null; paintPane(); return; }

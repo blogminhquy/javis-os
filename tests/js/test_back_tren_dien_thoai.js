@@ -5,7 +5,7 @@
    browser history, so Back had nothing to step back to. The right side of the Channels tab (`kn-back`, `_det`) was the
    same.
 
-   Checked here by running the real `buocLuiMoi` of conversations.js on a fake window whose history behaves like the
+   Checked here by running the real `backSteps` of conversations.js on a fake window whose history behaves like the
    browser's (popstate fires after the traversal, with the state of the entry now current), plus the wiring in
    conversations.js and inbox-channels.js.
 
@@ -50,17 +50,17 @@ function fakeWindow(narrow) {
 }
 
 if (a > 0 && b > a) {
-  const make = new Function(conv.slice(a, b) + "\nreturn buocLuiMoi;");
-  const buocLuiMoi = make();
+  const make = new Function(conv.slice(a, b) + "\nreturn backSteps;");
+  const backSteps = make();
 
   // 1. Wide screen: the list stays beside the chat, no entry is added.
   let w = fakeWindow(false);
-  let B = buocLuiMoi(w);
+  let B = backSteps(w);
   check("wide screen: opening a chat adds no history entry", B.mo("thread", () => true) === false && w.entries.length === 1);
 
   // 2. Phone: open a chat, Back closes it and stays in the app.
   w = fakeWindow(true);
-  B = buocLuiMoi(w);
+  B = backSteps(w);
   let open = { thread: false, priv: false, kn: false };
   const closer = (k) => () => { if (!open[k]) return false; open[k] = false; B.dong(k); return true; };
   open.thread = true;
@@ -111,7 +111,7 @@ if (a > 0 && b > a) {
 
   // 8. Channels tab right side, then a chat opened from it, then two Backs.
   w = fakeWindow(true);
-  B = buocLuiMoi(w);
+  B = backSteps(w);
   open = { thread: false, priv: false, kn: true };
   B.mo("kn", closer("kn"));
   open.kn = false;                  // kn-open switches to the Conversations tab: the right side is off screen
@@ -122,7 +122,7 @@ if (a > 0 && b > a) {
   // 9. After a reload the browser keeps old {jvi} states: numbering continues above them.
   w = fakeWindow(true);
   w.entries = [null, { jvi: 1 }]; w.at = 1;
-  B = buocLuiMoi(w);
+  B = backSteps(w);
   open = { thread: true, priv: false, kn: false };
   B.mo("thread", closer("thread"));
   check("an entry pushed over an old one gets the next number", w.history.state && w.history.state.jvi === 2);
@@ -131,16 +131,16 @@ if (a > 0 && b > a) {
 }
 
 // ---- wiring ----
-check("opening a chat adds the entry (mo)", /classList\.add\("thread-on"\);\s*buocThread\(\);/.test(conv));
-check("a chat shown again on a redraw adds it too", /if \(_chon\) buocThread\(\);/.test(conv));
-check("dongThread takes the entry back", /function dongThread\(\) \{[\s\S]{0,400}_buoc\.dong\("thread"\)/.test(conv));
-check("the private view adds its own entry", /_buoc\.mo\("priv", function/.test(conv));
-check("closePrivate takes it back", /function closePrivate\(\) \{[\s\S]{0,160}_buoc\.dong\("priv"\)/.test(conv));
+check("opening a chat adds the entry (mo)", /classList\.add\("thread-on"\);\s*pushThreadStep\(\);/.test(conv));
+check("a chat shown again on a redraw adds it too", /if \(_chon\) pushThreadStep\(\);/.test(conv));
+check("dongThread takes the entry back", /function dongThread\(\) \{[\s\S]{0,400}_back\.dong\("thread"\)/.test(conv));
+check("the private view adds its own entry", /_back\.mo\("priv", function/.test(conv));
+check("closePrivate takes it back", /function closePrivate\(\) \{[\s\S]{0,160}_back\.dong\("priv"\)/.test(conv));
 check("the arrows still call dongThread / closePrivate", conv.indexOf('querySelector(".ht-back").onclick = pv ? closePrivate : dongThread;') > 0);
-check("the Channels tab gets the entries through its context", /backStep: _buoc/.test(conv));
-check("kn-row adds the right side's entry", /_det = true; paint\(\); buocDet\(\); return; \}/.test(kn));
-check("kn-back takes it back", /classList\.contains\("kn-back"\)\) \{ dongDet\(\); return; \}/.test(kn) &&
-  /function dongDet\(\) \{[\s\S]{0,120}C\.backStep\.dong\("kn"\)/.test(kn));
+check("the Channels tab gets the entries through its context", /backStep: _back/.test(conv));
+check("kn-row adds the right side's entry", /_det = true; paint\(\); pushDetailStep\(\); return; \}/.test(kn));
+check("kn-back takes it back", /classList\.contains\("kn-back"\)\) \{ closeDetail\(\); return; \}/.test(kn) &&
+  /function closeDetail\(\) \{[\s\S]{0,120}C\.backStep\.dong\("kn"\)/.test(kn));
 check("ad comments use the same one-column breakpoint as the CSS (900px)", conv.indexOf("max-width: 860px") < 0);
 
 if (fails.length) { console.log("\n" + fails.length + " FAILED"); process.exit(1); }

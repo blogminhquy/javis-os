@@ -101,7 +101,7 @@ import localefmt  # noqa: E402
 _ds = [{"mo_ta": "npm run build", "sau_khi_xong": "", "noi_tiep": False}]
 _tok = localefmt.dat_ngon_ngu_yeu_cau("en")
 try:
-    _en = main._cau_theo_doi_nen(_ds) + "\n" + main._cau_theo_doi_nen([{**_ds[0], "sau_khi_xong": "send it"}])
+    _en = main._watch_notice(_ds) + "\n" + main._watch_notice([{**_ds[0], "sau_khi_xong": "send it"}])
     bao.clear(); chay_tiep.clear()
     asyncio.run(chay(viec(do_sau=T.TRAN_NOI_TIEP)))
     _en_done = bao[-1][1] if bao else ""
@@ -118,7 +118,7 @@ check("#2446: English finish report and label",
       _en_done)
 _tok = localefmt.dat_ngon_ngu_yeu_cau("vi")
 try:
-    _vi = main._cau_theo_doi_nen(_ds)
+    _vi = main._watch_notice(_ds)
 finally:
     localefmt.bo_ngon_ngu_yeu_cau(_tok)
 check("#2446: Vietnamese watch line unchanged",
