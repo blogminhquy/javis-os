@@ -8,6 +8,16 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.750.0] - 2026-12-17
+### Added
+- The owner can give one account Grok Build's or Antigravity's own tools, through the permission provider (question `kind: "engine"`). Without it both engines answer as before.
+- A granted Grok reads files with its own tools only; files are written through Javis's tools, with that person's rights. Grok's own web tools are off; web search goes through Javis's tools. An unknown step stops the turn.
+- A granted Antigravity runs its own tools in an empty scratch folder. Reaching outside it or running a command is still always refused.
+- A warning and a label for each engine, for the member screen to reuse.
+### Security
+- The grant is asked again while the turn runs, each time the engine reports something. Taken back, the turn stops and its text is dropped.
+- Every grant and every revoke is written to the security log.
+
 ## [0.749.2] - 2026-12-17
 ### Security
 - **An account given a sub brain no longer sees anything of its main brain unless it is given the main brain too.** Before, that account's chat turn could still load the main brain's skills, find them, and read the main brain's assistants, skills and workflows in the sub brain's index file. The main brain's skills, assistants, workflows, shared memory and wiki now reach only someone who may open the main brain. Given it, the account reads it (read only); taken back, it stops at the next call.
