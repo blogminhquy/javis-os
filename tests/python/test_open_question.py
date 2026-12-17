@@ -279,6 +279,13 @@ zc._BOTS.pop("zl-9", None)
 chatbot_store.update_bot(bid, {"reply_when": "mention"})
 check("mention mode: nothing is tracked", hooks.staff_wrote(dict(staff_ev, created_at=time.time())) is False)
 
+# Issue #2287: the judge's event carries the group's name from the channel's meta, for its prompt.
+_cfg = chatbot_store.get_bot(bid)
+_ev = chatbot_runtime._rp_event(_cfg, chatbot_runtime._rp_profile(_cfg, with_role=False), "x y z",
+                                dict(meta(), user_id="u-title", message_id="m-title", chat_title="Nhóm Tài chính"))
+check("the judge's event carries the group name", _ev.chat_title == "Nhóm Tài chính" and _ev.chat_id == "-1001",
+      (_ev.chat_title, _ev.chat_id))
+
 check("no em dash in this file", chr(0x2014) not in open(__file__, encoding="utf-8").read())
 
 if _fails:

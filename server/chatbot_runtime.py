@@ -1987,6 +1987,7 @@ def _rp_event(cfg: dict, profile, text: str, meta: dict, owner_typing: bool = Fa
         channel=str((meta or {}).get("platform") or ""), bot_id=bot_id, chat_id=chat_id,
         chat_type=str((meta or {}).get("chat_type") or "group"), msg_id=str((meta or {}).get("message_id") or ""),
         ts=now, text=str(text or ""), sender_id=uid, sender_name=str((meta or {}).get("user_name") or ""),
+        chat_title=str((meta or {}).get("chat_title") or ""),
         sender_role=chatbot_reply_policy.sender_role(profile, uid), mentioned=bool((meta or {}).get("mentioned")),
         reply_to_bot=bool((meta or {}).get("reply_to_bot")),
         window=chatbot_reply_policy.window_of(bot_id, chat_id, now),
