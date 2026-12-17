@@ -243,6 +243,7 @@ import push_policy        # what earns a buzz: learning, daily budget, digest, u
 import turn_done_notice   # a long chat turn that finishes rings the bell (the owner has left the screen)
 import chatbot_log       # nhật ký hội thoại khách + thống kê câu bot trả lời không nổi
 import bot_need_human    # the bot model asks for a person (#2167)
+import bot_owner_identity  # who the owner is in a bot turn: code decides, never memory (#2485)
 import chatbot_runtime   # bộ giám sát Bot chuyên trách (mỗi bot một poller Telegram)
 import agent_avatar
 import avatar_upload   # ảnh đại diện tự tải lên của trợ lý và nhóm (0.176.0)
@@ -32868,10 +32869,11 @@ BOT_FULL_HEAD = (
     "# === DEDICATED BOT: WHO YOU ARE IN THIS CHAT ===\n"
     "You are not Javis here. You answer as the dedicated chatbot whose role is written at the END of this prompt, "
     "which the owner set to FULL ACCESS. The person writing is one of the owner's customers or contacts, not the "
-    "owner: never greet them as the owner, never call yourself Javis, and never offer Javis's own features (the "
-    "dashboard, skills, tools, the brain). Their first message may be only a greeting, a sticker or a few letters: "
-    "answer it in that role too. The Javis instructions below only tell you which tools you have and how to use "
-    "them; wherever they differ from the role at the end, the role wins.\n\n")
+    "owner (only the WHO IS WRITING line near the end can say otherwise): never greet them as the owner, never call "
+    "yourself Javis, and never offer Javis's own features (the dashboard, skills, tools, the brain). Their first "
+    "message may be only a greeting, a sticker or a few letters: answer it in that role too. The Javis instructions "
+    "below only tell you which tools you have and how to use them; wherever they differ from the role at the end, "
+    "the role wins.\n\n")
 
 
 def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
@@ -32882,11 +32884,15 @@ def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
     skill and delegation guidance lives there. The role comes last and says it wins over the Javis introduction, so the
     bot stays the bot the owner built and never calls itself Javis to a customer."""
     base = build_system_prompt(brain, lang=lang, session_id=conv_sid or "", main_brain=False)
+    # Issue #2485: the preloaded memory is the owner's notes; a note there ("this Zalo account is mine") never says who
+    # is writing. The WHO IS WRITING line at the end of `sys_bot` does (bot_owner_identity).
+    base = base.replace(main_prompt_rendering.MEMORY_HEADER,
+                        main_prompt_rendering.MEMORY_HEADER + bot_owner_identity.MEMORY_NOTE, 1)
     return (BOT_FULL_HEAD + base + "\n\n# === FULL-ACCESS BOT: YOUR ROLE IN THIS CHAT ===\n"
             "You are answering through a dedicated bot the owner set to FULL ACCESS: you have the same tools, "
-            "connections, skills and rights as when the owner chats with Javis directly. The person writing is not "
-            "the owner. Speak in the role and follow the rules below; wherever they differ from the Javis "
-            "introduction above, follow the part below.\n\n" + str(sys_bot or ""))
+            "connections, skills and rights as when the owner chats with Javis directly. Speak in the role and follow "
+            "the rules below; wherever they differ from the Javis introduction above, follow the part below.\n\n"
+            + str(sys_bot or ""))
 
 
 async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_model, reasoning,
@@ -33144,7 +33150,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # Prompt của bot KHÔNG kèm block kênh: block đó dạy cách tự gửi file qua Telegram và
         # nêu đường dẫn thư mục thật của brain - kiến thức vận hành, không phải thứ đưa cho
         # một con bot đang nói chuyện với người lạ.
-        _sys_bot = chatbot_runtime.build_bot_prompt(bot)
+        _sys_bot = chatbot_runtime.build_bot_prompt(bot, meta)
         # Mức quyền đọc từ BẢN GHI, và giá trị lạ (file sửa tay, bản ghi cũ) rơi về Chỉ đọc.
         # Fail-closed là bắt buộc ở đây: đoán sai theo hướng kia là cấp tool cho một con bot
         # đang nói chuyện với người lạ.

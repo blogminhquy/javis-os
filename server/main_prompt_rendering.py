@@ -106,11 +106,14 @@ def fit_memory_index(mem: str, cap: int) -> str:
         "Read memory/MEMORY.md for the full list, and memory/facts/ for the details.)")
 
 
+MEMORY_HEADER = "\n\n# === BỘ NHỚ DÀI HẠN (long-term memory, preloaded) ===\n"
+
+
 def render_memory_block(text: str, *, memory_cap: int, preserve_full_protected: bool = False) -> str:
     """Keep the legacy memory formatter unless the host requests full protected text."""
     if not (text if preserve_full_protected else text.strip()):
         return ""
-    return "\n\n# === BỘ NHỚ DÀI HẠN (long-term memory, preloaded) ===\n" + (text if preserve_full_protected else fit_memory_index(text, memory_cap))
+    return MEMORY_HEADER + (text if preserve_full_protected else fit_memory_index(text, memory_cap))
 
 
 def render_agentic_paths(root, agents, workflows, loops, skills) -> str:

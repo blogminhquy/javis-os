@@ -459,7 +459,7 @@ check("tạo bot: hai trường brain tự bù cho nhau",
 check("sửa bot: hai trường brain luôn bằng nhau",
       'form["brain"] = form["agent_brain"] = br' in _SRC)
 check("bot dùng prompt riêng chứ không phải build_system_prompt",
-      "chatbot_runtime.build_bot_prompt(bot)" in _SRC)
+      "chatbot_runtime.build_bot_prompt(bot, meta)" in _SRC)
 check("có đường cho phép MỘT nhóm bằng một cú bấm",
       'async def chatbots_groups(' in _SRC and '"/chatbots/{bot_id}/groups"' in _SRC)
 check("danh sách bot kèm hàng đợi nhóm chờ duyệt",

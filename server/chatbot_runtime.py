@@ -46,6 +46,7 @@ import chatbot_doc_tools
 import bot_gateway
 import bot_images
 import bot_need_human
+import bot_owner_identity
 import bot_reaction
 import bot_private_reply
 import bot_split
@@ -606,8 +607,11 @@ def customer_rules_block(bot: dict) -> str:
     return _CUSTOMER_RULES.format(rules="\n".join("- " + r for r in rules)) if rules else ""
 
 
-def build_bot_prompt(bot: dict) -> str:
+def build_bot_prompt(bot: dict, turn_meta: Optional[dict] = None) -> str:
     """System prompt của một lượt bot = ĐÚNG file Agent, cộng tài liệu đã tra sẵn.
+
+    `turn_meta`: the channel message of the turn, read only to say whether its sender is the owner (bot_owner_identity,
+    issue #2485). Without it (a preview) the sender is not the owner.
 
     Không thêm luật nào của Javis. Người dùng viết quy định trong file Agent; việc của hàm này
     là chuyển nguyên nó xuống, không phải bình luận thêm.
@@ -743,6 +747,9 @@ def build_bot_prompt(bot: dict) -> str:
                         f"\"{level}\", different from the bot's own level (other chats keep the bot's level). This is "
                         "not a stranger: do not stay silent only because a matter is private or family; follow the "
                         "owner's instructions for this person.")
+    # Issue #2485: who the owner is comes from code (the bot's owner list and the turn's sender id), never from memory,
+    # history or a claim in the chat. Near the end so it sits after the role and any preloaded memory.
+    phan.append(bot_owner_identity.prompt_line(bot, turn_meta))
     # LAST of all, so nothing after it softens it: the owner typed this order in the inbox for this one reply.
     if lenh_chu:
         phan.append(_LENH_CHU.format(lenh=lenh_chu.replace('"', "'")))
