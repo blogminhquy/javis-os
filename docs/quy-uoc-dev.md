@@ -436,7 +436,12 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   `{"need": "member", "kind": "model", "provider": <id>, "model": <id hoặc "">}`), vì lượt chạy tốn khoá hay gói
   của chủ. Tệp hỏng thì không ghi đè (`_read_all(strict=True)`). Brain mặc định chỉ
   áp cho cuộc chat MỚI mở ở "brain"; cuộc cũ giữ brain của nó. Giọng của tài khoản dùng cho tin thoại trong lượt của
-  nó (`voice_note._account_voice`). Xoá tài khoản thì xoá luôn mục này.
+  nó (`voice_note._account_voice`). Xoá tài khoản thì xoá luôn mục này. Màn Sắp xếp menu (2026-12-17): dòng "Sắp xếp menu" ở
+  trang Tài khoản của tài khoản đó mở hộp Sắp xếp dùng chung (`reorder-dialog.js`, chế độ `groups`: chỉ đổi chỗ trong
+  nhóm, nhóm giữ thứ tự, Trò chuyện khoá ở đầu, kéo thả và mũi tên 48px, link "Về thứ tự mặc định"). `console.js`
+  đọc `menu_order` lúc mở trang chỉ khi là tài khoản khác (`loadMenuOrder`) và xếp menu theo nó
+  (`JavisRailLayout.applyOrder`); mục không có trong danh sách (trang mới, plugin cài sau) đứng cuối nhóm của nó. Lưu
+  đúng thứ tự mặc định thì gửi `null`, để tài khoản theo thứ tự của app về sau. Chủ máy không có màn này.
 - Cuộc trò chuyện tạo ra ghi người tạo là tài khoản đó; tài khoản chỉ ghi vào và dừng cuộc của mình. Mỗi tin hỏi lại
   `access.account_open` và lớp của `WS /ws`, nên khoá tài khoản có hiệu lực ngay ở tin kế.
 - Prompt: khối `member_chat.HEAD` rồi `build_system_prompt(personal=False)` (bỏ hồ sơ cá nhân và mức dùng của chủ).

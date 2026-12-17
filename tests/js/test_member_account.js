@@ -53,7 +53,7 @@ check("the member's page loads lazily and only for a member", () => {
   assert.deepEqual(lazy.account.map(u => u.split("?")[0]), ["/static/member-account.css", "/static/member-account.js"]);
   assert.ok(!/<script src="\/static\/member-account\.js/.test(html), "not start-up code");
   const con = read("console.js");
-  assert.ok(/if \(who && who\.member\) \{[\s\S]{0,200}JavisNapCham\.cho\("account"\)[\s\S]{0,200}JavisMemberAccount\.render\(el\)/.test(con));
+  assert.ok(/if \(who && who\.member\) \{[\s\S]{0,200}JavisNapCham\.cho\("account"\)[\s\S]{0,700}JavisMemberAccount\.render\(el\)/.test(con));
 });
 check("one chat unlinks at once; every chat asks once, in place", () => {
   const src = read("member-account.js");

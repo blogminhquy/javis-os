@@ -206,7 +206,9 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Danh sách:**
   - nút X để bỏ một mục;
   - kéo để đổi chỗ;
-  - không có mũi tên lên xuống;
+  - không có mũi tên lên xuống (ngoại lệ 17/12: hộp Sắp xếp dùng chung, `reorder-dialog.js`, giữ cả tay cầm kéo
+    lẫn hai nút mũi tên 48px, vì hộp đó có cả hai từ trước và màn Sắp xếp menu của tài khoản phải bấm được trên điện
+    thoại);
   - không có nút mắt ẩn hiện.
 - **Quyền ghi rõ trên từng dòng, bằng chữ có màu cảnh báo, không đóng khung** (14/12, trang Ứng dụng). Mỗi tài khoản
   hiện mức quyền của nó là chữ kèm icon khiên, không phải một viên có viền. Màu theo mức rủi ro: Toàn quyền đỏ,
