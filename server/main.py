@@ -38197,8 +38197,8 @@ def _team_main(settings, tools: bool = False) -> dict:
 
     Owner: Claude Code (MAIN) and ChatGPT were both signed out, Antigravity was signed in, and team members whose own
     model was signed out "fell back to the main model", the very Claude Code that could not run. A text-only team turn
-    runs only on Claude Code, ChatGPT or an API card (`team_engine.text_only_supported`); a turn with tools also on
-    Grok Build and Antigravity."""
+    runs on Claude Code, ChatGPT, Antigravity (since 2026-12-17, #2271) or an API card (`team_engine.text_only_supported`);
+    a turn with tools also on Grok Build."""
     em = _effective_main(settings or {})
     m = (settings or {}).get("model") or {}
     try:
@@ -41302,7 +41302,8 @@ def _improvement_text_call(system, prompt, tag, spec=None):
                                            lambda sp: aux_engine.availability(sp, settings))
     base = _reply_policy_sandbox_engine(system, tag, cwd_name="improvement_loop_cwd", bare=False)
     eng = team_engine.build(spec, base, tag, settings)
-    prompt = _team_reasoning(eng, (settings.get("model") or {}).get("reasoning") or AGENT_REASONING_DEFAULT, prompt)
+    prompt = _team_reasoning(eng, (settings.get("model") or {}).get("reasoning") or AGENT_REASONING_DEFAULT, prompt,
+                             str(spec.get("provider") or ""))
 
     async def run():
         outcome = team_runner.TextOnlyOutcome()
@@ -41322,7 +41323,7 @@ def _improvement_text_call(system, prompt, tag, spec=None):
 
 def _improvement_loop_engines(root):
     """(solve, improve) for one self-learning run on the brain's selected engine, text only. Raises before any run
-    when that engine cannot answer text-only (e.g. Grok Build, Antigravity), so no fake verdict is reported."""
+    when that engine cannot answer text-only (e.g. Grok Build), so no fake verdict is reported."""
     settings = cfgmod.read_settings() or {}
     spec = team_engine.choose_spec("", "", _effective_main(settings), _agent_model_provider,
                                    lambda sp: aux_engine.availability(sp, settings))
@@ -41389,7 +41390,7 @@ def _auto_learning_policy_on(root):
 
 
 def _auto_learning_spec():
-    """Learning runs on the brain's selected engine. When that engine has no text-only path (Grok Build, Antigravity),
+    """Learning runs on the brain's selected engine. When that engine has no text-only path (Grok Build),
     it falls back to the background model the Models page sets for "tự học", so nobody has to change anything."""
     settings = cfgmod.read_settings() or {}
     main = _effective_main(settings)

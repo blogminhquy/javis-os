@@ -126,13 +126,21 @@ with patch.object(aux_engine, "availability", return_value=(True, "")):
     api = team_engine.build({"provider": "openrouter", "model": "x/y"}, Base(), "team-x", {})
 check("engine API: no_tools, mức suggest, không vault", api.no_tools is True and api.javis_mode == "suggest"
       and api.vault_root is None)
-for prov in ("grok-cli", "antigravity-cli"):
+for prov in ("grok-cli",):
     try:
         with patch.object(aux_engine, "availability", return_value=(True, "")):
             team_engine.build({"provider": prov, "model": ""}, Base(), "team-x", {})
         check(f"{prov}: chưa có cơ chế chỉ chữ, báo rõ thay vì chạy", False)
     except team_engine.TeamEngineUnavailable as ex:
         check(f"{prov}: chưa có cơ chế chỉ chữ, báo rõ thay vì chạy", prov in ex.reason and "Cộng sự" in ex.reason)
+# Antigravity (#2271, 2026-12-17): chạy chỉ chữ trên vòng giữ của `agy acp` (test_team_agy_text_only.py).
+import antigravity_cli  # noqa: E402
+with patch.object(aux_engine, "availability", return_value=(True, "")), \
+        patch.object(antigravity_cli, "co_co", lambda *names: "Agent Client Protocol" in names):
+    ag = team_engine.build({"provider": "antigravity-cli", "model": "gemini-3"}, Base(), "team-x", {})
+check("antigravity-cli: engine chỉ chữ không hub, không cấp quyền, model của trợ lý",
+      isinstance(ag, team_engine.AntigravityTextOnly) and ag.bot_turn and ag.hub_entry is None
+      and ag.mode == "suggest" and ag.model == "gemini-3")
 try:
     with patch.object(aux_engine, "availability", return_value=(False, "Chưa cài Codex CLI")):
         team_engine.build({"provider": "openai-oauth", "model": ""}, Base(), "team-x", {})
