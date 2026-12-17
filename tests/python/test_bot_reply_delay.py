@@ -90,9 +90,12 @@ check("the real pick stays inside the range and varies", min(seen) >= 3 and max(
 # ---- 3-4. the live turn --------------------------------------------------------------------------------
 BRAIN = Path(tempfile.mkdtemp(prefix="javis-reply-delay-brain-"))
 REPLY = {"text": "Dạ shop còn hàng ạ."}
+ON_COMPOSE = []
 
 
 async def engine(text, meta, progress, *, channel="", bot=None, **kw):
+    for fn in ON_COMPOSE:
+        fn()
     return {"text": REPLY["text"], "files": []}
 
 
@@ -161,6 +164,24 @@ check("...nor writes the reply as the bot's words",
       sum(1 for m in conversations.tin_nhan(cid) if m["sender_type"] == "ai") == n_ai)
 last = (chatbot_log.doc(bid, 1) or [{}])[-1]
 check("...and the bot log says why", last.get("bo_qua") == "taken_over_while_waiting", last)
+conversations.dat_che_do(cid, "ai")
+
+# Issue #2524: composing took longer than the random reply time, so there is no wait left. The person check used to sit
+# behind the wait and was skipped with it: a Take over (or a staff reply) made while the bot composed did not stop it.
+rt._reply_pick = lambda lo, hi: 0
+ON_COMPOSE.append(lambda: conversations.dat_che_do(cid, "human"))
+out = turn(live, "Có màu xanh không em?", message_id="m7")
+ON_COMPOSE.clear()
+rt._reply_pick = old_pick
+check("#2524: Take over while composing, no wait left: the bot does not send",
+      (out or {}).get("im_lang") and not (out or {}).get("text") and SLEPT == [], (out, SLEPT))
+check("#2524: ...and the bot log says why", (chatbot_log.doc(bid, 1) or [{}])[-1].get("bo_qua") == "taken_over_while_waiting")
+conversations.dat_che_do(cid, "ai")
+ON_COMPOSE.append(lambda: conversations.dat_che_do(cid, "human"))
+out = turn(plain, "Có màu tím không em?", message_id="m8")
+ON_COMPOSE.clear()
+check("#2524: the check runs for a caller without the wait too", (out or {}).get("im_lang") and not (out or {}).get("text"),
+      out)
 conversations.dat_che_do(cid, "ai")
 
 # Personal Zalo: the bot speaks from the owner's own account. The owner answering by hand from the Zalo app is noted by

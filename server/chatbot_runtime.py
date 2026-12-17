@@ -1463,6 +1463,11 @@ STAFF_AUTO_REPLY_S = 10
 AUTO_REPLY_EARLY_S = 2
 _STAFF_AT: Dict[tuple, float] = {}      # (channel, account id, chat id) -> time of the staff member's last message
 _STAFF_AT_MAX = 2000
+# Issue #2524: a staff message recorded while the inbox held no customer message for the chat yet. That is the page's
+# welcome message, or a person answering a customer message that simply reaches the runtime later (a poller reading out
+# of order, the quiet wait that gathers a turn before it writes the customer's message). It is held here and judged
+# when the customer's turn arrives (`staff_yielding`), against when that message was written on the channel.
+_STAFF_HELD: Dict[tuple, float] = {}
 
 
 def staff_yield_seconds(cfg: dict) -> int:
@@ -1494,17 +1499,37 @@ def is_auto_reply(staff_at: float, customer_at: float) -> bool:
     return -AUTO_REPLY_EARLY_S <= gap < STAFF_AUTO_REPLY_S
 
 
+def _keep_mark(store: Dict[tuple, float], key: tuple, at: float) -> None:
+    if key not in store and len(store) >= _STAFF_AT_MAX:
+        for k in sorted(store, key=store.get)[:_STAFF_AT_MAX // 2]:
+            store.pop(k, None)
+    store[key] = max(float(store.get(key) or 0), float(at))
+
+
 def note_staff_message(cfg: dict, meta: dict, sent_at: float, last_customer_at: Optional[float]) -> bool:
-    """Remember that a staff member just wrote in this chat. False, and nothing remembered, when the message looks
-    automatic: the customer never wrote here (a welcome message), or it came right after the customer's last message
-    (`is_auto_reply`)."""
-    if last_customer_at is None or is_auto_reply(sent_at, last_customer_at):
+    """Remember that a staff member just wrote in this chat. False when the message looks automatic: it came right
+    after the customer's last message (`is_auto_reply`), or the inbox holds no customer message yet. The last case is
+    not dropped (issue #2524): it is held, and the customer's turn decides (`staff_yielding`), because a welcome
+    message and a person answering a customer message that reaches Javis late look the same at this point."""
+    if last_customer_at is None:
+        _keep_mark(_STAFF_HELD, _staff_key(cfg, meta), sent_at)
         return False
-    if len(_STAFF_AT) >= _STAFF_AT_MAX:
-        for k in sorted(_STAFF_AT, key=_STAFF_AT.get)[:_STAFF_AT_MAX // 2]:
-            _STAFF_AT.pop(k, None)
-    _STAFF_AT[_staff_key(cfg, meta)] = float(sent_at)
+    if is_auto_reply(sent_at, last_customer_at):
+        return False
+    _keep_mark(_STAFF_AT, _staff_key(cfg, meta), sent_at)
     return True
+
+
+def _settle_held_staff(key: tuple, times: list) -> None:
+    """A staff message held while the chat had no customer message (`note_staff_message`), judged now that the
+    customer's turn is here. `times` = when the turn's messages were written, on the same clock as the staff message
+    (`received_at`: the channel's own time where it gives one, else when the message reached Javis). Written before
+    the customer's first message (beyond the out-of-order slack) = the page's welcome message: forgotten, as before.
+    Written after it = a person answering the customer: it becomes a step-aside mark, and the usual rules apply to it
+    (an automatic reply seconds after the message is still forgotten by `staff_yielding`)."""
+    held = _STAFF_HELD.pop(key, None)
+    if held and times and float(held) >= min(times) - AUTO_REPLY_EARLY_S:
+        _keep_mark(_STAFF_AT, key, held)
 
 
 def staff_yielding(cfg: dict, meta: dict, now: Optional[float] = None) -> bool:
@@ -1516,18 +1541,21 @@ def staff_yielding(cfg: dict, meta: dict, now: Optional[float] = None) -> bool:
     the customer's turn got here: it is forgotten and the bot answers. A staff message seconds BEFORE it is a person
     the customer is answering, and the bot keeps out. A turn that gathered several messages carries each arrival in
     `received_times` (`bot_gateway.merge_meta`): an automatic reply to any of them, usually the first, is forgotten
-    too, or a customer who wrote twice within the quiet wait would silence the bot."""
+    too, or a customer who wrote twice within the quiet wait would silence the bot. A staff message held while the chat
+    had no customer message yet is judged here first (`_settle_held_staff`, issue #2524)."""
     if str((meta or {}).get("chat_type") or "private") != "private":
         return False
     key = _staff_key(cfg, meta)
-    at = _STAFF_AT.get(key)
-    if not at:
-        return False
     now = time.time() if now is None else float(now)
     try:
         received = float((meta or {}).get("received_at") or now)
     except (TypeError, ValueError):
         received = now
+    if key in _STAFF_HELD:
+        _settle_held_staff(key, [received] + bot_gateway.received_times(meta))
+    at = _STAFF_AT.get(key)
+    if not at:
+        return False
     window = staff_yield_seconds(cfg)
     if window <= 0 or now - at >= window:
         _STAFF_AT.pop(key, None)
@@ -3358,15 +3386,21 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # Random reply time (2026-12-04): wait BEFORE the stale-turn check below, so a personal Zalo customer who writes
         # again during the wait gets one answer to everything. A person who takes the chat meanwhile (Take over, or a
         # staff member answering from the channel app) gets it without the bot speaking over them.
-        if reply_delay and not loi_ky_thuat and dap.strip() and await _pace_reply(
-                cfg, kenh_luot, aid_luot, chat_id, turn_clock) and _person_took_over(
-                cfg, meta or {}, kenh_luot, aid_luot, chat_id, since=turn_started):
+        # Issue #2524: the person check runs before EVERY send, not only after a wait. Composing alone can take half a
+        # minute, longer than the random reply time, so the bot skipped the wait and with it the check, and answered a
+        # customer a staff member had already answered meanwhile.
+        taken = False
+        if not loi_ky_thuat and (dap.strip() or (out or {}).get("files")):
+            if reply_delay:
+                await _pace_reply(cfg, kenh_luot, aid_luot, chat_id, turn_clock)
+            taken = _person_took_over(cfg, meta or {}, kenh_luot, aid_luot, chat_id, since=turn_started)
+        if taken:
             _rp_retract(rp_dec, "taken_over")
             chatbot_log.ghi(bot_id, {
                 "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
                 "user_name": (meta or {}).get("user_name"), "hoi": text,
-                "dap": localefmt.chu("(bỏ câu trả lời: người trực nhận cuộc chat trong lúc bot chờ gửi)",
-                                     "(reply dropped: a person took the chat while the bot waited to send)"),
+                "dap": localefmt.chu("(bỏ câu trả lời: người trực nhận cuộc chat trong lúc bot soạn hoặc chờ gửi)",
+                                     "(reply dropped: a person took the chat while the bot composed or waited to send)"),
                 "loi": "", "bo_qua": "taken_over_while_waiting",
                 "co_tai_lieu": bool(tl.get("co")), "nguon": tl.get("nguon"),
                 "chuyen_nguoi": False, "bi": False,

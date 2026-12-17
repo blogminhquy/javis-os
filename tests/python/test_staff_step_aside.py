@@ -26,6 +26,7 @@ except Exception:
     pass
 
 import bot_gateway  # noqa: E402
+import chatbot_log  # noqa: E402
 import chatbot_runtime as rt  # noqa: E402
 import chatbot_store  # noqa: E402
 import conversations  # noqa: E402
@@ -45,10 +46,13 @@ def run(coro):
 
 BRAIN = Path(tempfile.mkdtemp(prefix="javis-staff-aside-brain-"))
 ENGINE_CALLS = []
+WHILE_COMPOSING = []      # coroutines run while the fake engine "composes" (a staff member writing meanwhile)
 
 
 async def engine(text, meta=None, progress=None, channel="telegram", bot=None):
     ENGINE_CALLS.append(text)
+    while WHILE_COMPOSING:
+        await WHILE_COMPOSING.pop(0)
     return {"text": "Dạ em chào chị ạ", "files": []}
 
 
@@ -217,6 +221,79 @@ check("the arrival list is capped and keeps the first arrival",
       (len(kept), kept[:2], kept[-1:]))
 
 # ============================================================
+# 3b. Issue #2524: the staff message reaches Javis before the customer's message it answers
+# ============================================================
+# Pancake (TikTok): the customer wrote at 11:09:02 on the channel, staff answered at 11:09:25, but the poller handed
+# the staff message over first. The inbox had no customer message yet, so the staff message was taken for a welcome
+# message and the bot answered over the staff member. It is now held and judged when the customer's turn arrives,
+# against the time the channel gives for that message (`received_at`, the channel clock the staff "ts" uses too).
+N = "chat-n"
+n = staff(N, text="Dạ full size chị nhé", mid="pk-n1", ts=T0 + 23)
+check("#2524: a staff message with no customer message yet sets no mark at once",
+      n == 1 and rt._staff_key(CFG, meta_of(N)) not in rt._STAFF_AT and rt._staff_key(CFG, meta_of(N)) in rt._STAFF_HELD)
+out, calls = turn(N, "full ạ", received_at=T0)
+check("#2524: the customer's earlier message arrives later: the bot stays out",
+      calls == 0 and out.get("im_lang") is True, (out, calls))
+check("#2524: and the staff message now counts for the step-aside time",
+      rt._staff_key(CFG, meta_of(N)) in rt._STAFF_AT and rt._staff_key(CFG, meta_of(N)) not in rt._STAFF_HELD)
+out, calls = turn(N, "còn màu đen không", received_at=T0 + 60)
+check("#2524: the customer's next message waits for the staff member too", calls == 0 and out.get("im_lang"), (out, calls))
+
+# The welcome protection still holds: a held message written BEFORE the customer's first message is the page's own.
+O = "chat-o"
+staff(O, text="Chào mừng bạn đến với shop!", mid="pk-o1", ts=T0 - 30)
+out, calls = turn(O, "Shop ơi", received_at=T0)
+check("#2524: a held message written before the customer's first message is a welcome: the bot answers",
+      calls == 1 and out.get("text") and rt._staff_key(CFG, meta_of(O)) not in rt._STAFF_AT, (out, calls))
+check("#2524: and nothing stays held", rt._staff_key(CFG, meta_of(O)) not in rt._STAFF_HELD)
+
+# A held automatic reply written seconds after the customer's message is still the channel's, not a person.
+P = "chat-p"
+staff(P, text="Shop sẽ phản hồi bạn sớm", mid="pk-p1", ts=T0 + 3)
+out, calls = turn(P, "Cho em hỏi giá", received_at=T0)
+check("#2524: a held automatic reply 3 s after the customer's message does not silence the bot",
+      calls == 1 and out.get("text") and rt._staff_key(CFG, meta_of(P)) not in rt._STAFF_AT, (out, calls))
+
+# A channel that does not say when its message was written: the turn's arrival is "now", so a held message is older
+# and treated as a welcome, as before this fix.
+Q = "chat-q"
+staff(Q, text="Xin chào", mid="pk-q1", ts=time.time() - 5)
+out, calls = turn(Q, "Alo shop")
+check("#2524: no channel time on the turn: a held message is still a welcome", calls == 1 and out.get("text"),
+      (out, calls))
+
+# ============================================================
+# 3c. Issue #2524: a staff member writes WHILE the bot composes, and the bot has no wait left to make
+# ============================================================
+# The person check ran only after the random reply wait, and composing that took longer than the wait skipped both:
+# the bot sent its answer right after a staff member's. The check now runs before every send.
+R = "chat-r"
+customer_row(R, "Cho em hỏi", T0 - 300, "r0")
+n_ai_before = sum(1 for m in conversations.tin_gan_day(*reversed(rt._tai_khoan_cua(CFG, meta_of(R))), R, 50)
+                  if m.get("sender_type") == "ai")
+WHILE_COMPOSING.append(rt.record_staff_message(bot_id, {
+    "chat_id": R, "account_id": "", "message_id": "pk-r1", "text": "Dạ em báo giá chị nhé", "platform": "pancake",
+    "files": [], "ts": time.time() + 30}))
+out, calls = turn(R, "Giá sao shop?", received_at=time.time())
+check("#2524: staff answers during composing (no wait configured): the reply is not sent",
+      calls == 1 and out.get("im_lang") is True and not out.get("text"), (out, calls))
+last = (chatbot_log.doc(bot_id, 1) or [{}])[-1]
+check("#2524: the bot log says a person took the chat", last.get("bo_qua") == "taken_over_while_waiting", last)
+n_ai_after = sum(1 for m in conversations.tin_gan_day(*reversed(rt._tai_khoan_cua(CFG, meta_of(R))), R, 50)
+                 if m.get("sender_type") == "ai")
+check("#2524: and the dropped reply is not written as the bot's words", n_ai_after == n_ai_before, (n_ai_before, n_ai_after))
+
+S = "chat-s"
+customer_row(S, "Cho em hỏi", T0 - 300, "s0")
+WHILE_COMPOSING.append(asyncio.sleep(0))
+out, calls = turn(S, "Giá sao shop?", received_at=time.time())
+check("#2524: nobody wrote during composing: the reply goes out as before", calls == 1 and out.get("text"), (out, calls))
+
+src = (SERVER / "chatbot_runtime.py").read_text(encoding="utf-8")
+check("#2524: the person check is no longer behind the random wait",
+      "and await _pace_reply(" not in src and "taken = _person_took_over(" in src)
+
+# ============================================================
 # 4. Events with nothing in them, bots set to 0, groups
 # ============================================================
 F = "chat-f"
@@ -254,6 +331,9 @@ check("a group chat is never held back by a staff mark",
 for i in range(rt._STAFF_AT_MAX + 50):
     rt.note_staff_message(CFG, meta_of(f"many-{i}"), T0 + i, T0 - 100)
 check("old marks are dropped when there are too many", len(rt._STAFF_AT) <= rt._STAFF_AT_MAX, len(rt._STAFF_AT))
+for i in range(rt._STAFF_AT_MAX + 50):
+    rt.note_staff_message(CFG, meta_of(f"held-{i}"), T0 + i, None)
+check("held marks are capped too", len(rt._STAFF_HELD) <= rt._STAFF_AT_MAX, len(rt._STAFF_HELD))
 
 print()
 if fails:
