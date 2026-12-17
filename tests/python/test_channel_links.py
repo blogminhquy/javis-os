@@ -172,6 +172,31 @@ s["zalo_bot"]["enabled"] = True
 c.write_settings(s)
 check("3. an oversized body is refused",
       lan.post("/me/channel-link", content=b'{"channel": "zalo", "x": "' + b"a" * 5000 + b'"}').status_code == 400)
+# The bot's name and username come with the code, for the screen's "Open Telegram" button (D6 screen, 2026-12-17).
+class _Bot:
+    def __init__(self, username="", name=""):
+        self.bot_username, self.bot_name = username, name
+
+
+_bots_before = (main._TG_BOT, main._ZALO_BOT)
+main._TG_BOT, main._ZALO_BOT = _Bot("JavisNhaMinh_bot", "Javis nhà Minh"), _Bot("Javis Zalo")
+r = lan.post("/me/channel-link", json={"channel": "zalo"})
+check("3. the code names the owner's Zalo bot", r.json().get("bot") == {"name": "Javis Zalo", "username": ""}, r.text)
+r = lan.post("/me/channel-link", json={"channel": "telegram"})
+check("3. the code names the owner's Telegram bot, with its username",
+      r.json().get("bot") == {"name": "Javis nhà Minh", "username": "JavisNhaMinh_bot"}, r.text)
+chans = minh.get("/me/channel-links").json().get("channels", {})
+check("3. the list says per channel whether the account may link there and whether the bot runs",
+      set(chans) == {"telegram", "zalo"} and chans["zalo"]["allowed"] is False and chans["zalo"]["bot_on"] is True, chans)
+check("3. a channel not switched on for the account does not name the bot",
+      chans["zalo"]["bot"] == {"name": "", "username": ""} and chans["telegram"]["bot"] == {"name": "", "username": ""},
+      chans)
+chans = lan.get("/me/channel-links").json().get("channels", {})
+check("3. a granted channel reads allowed", chans.get("zalo", {}).get("allowed") is True, chans)
+check("3. ... and names the bot", chans.get("telegram", {}).get("bot", {}).get("username") == "JavisNhaMinh_bot", chans)
+check("3. the owner gets no channel block", owner.get("/me/channel-links").json().get("channels") == {})
+main._TG_BOT, main._ZALO_BOT = _bots_before
+check("3. the account's own page gets its shown name", lan.get("/me/prefs").json().get("name") == "Lan")
 got = lan.get("/me/channel-links").json()["links"]
 check("3. an account lists its own links", [x["chat_id"] for x in got] == ["555"], got)
 check("3. the owner lists every link", {x["user_id"] for x in owner.get("/channels/links").json()["links"]}

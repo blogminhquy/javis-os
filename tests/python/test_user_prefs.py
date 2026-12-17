@@ -79,8 +79,16 @@ saved = up.update("lan", {"menu_order": ["chat", "tasks", "chat"], "voice": {"ed
 check("1. menu order kept once per item, in order", saved.get("menu_order") == ["chat", "tasks"], saved)
 check("1. voice kept", saved.get("voice") == {"edge_voice": "en-US-AriaNeural", "rate": "-10%"}, saved)
 check("1. one account's choices are not another's", up.get("minh") == {})
+# D7 screen (2026-12-17): the menu holds plugin items ("ext:<slug>") too, and Back to the default order sends null.
+check("1. a plugin's menu item can be ordered", up.clean({"menu_order": ["workspace", "ext:team-demo"]})["menu_order"]
+      == ["workspace", "ext:team-demo"])
+up.update("minh", {"menu_order": ["files", "home"]})
+long_ext = "ext:" + "a" * 64
+check("1. a plugin item with the longest slug can be ordered", up.clean({"menu_order": ["chat", long_ext]})["menu_order"]
+      == ["chat", long_ext])
+check("1. null clears the menu order", "menu_order" not in up.update("minh", {"menu_order": None}))
 for label, bad in (("an unknown key", {"theme": "dark"}), ("a bad menu id", {"menu_order": ["../x"]}),
-                   ("too many menu items", {"menu_order": [f"i{n}" for n in range(61)]}),
+                   ("too many menu items", {"menu_order": [f"i{n}" for n in range(up.MENU_MAX + 1)]}),
                    ("a bad voice", {"voice": {"edge_voice": "<script>"}}), ("a bad rate", {"voice": {"rate": "fast"}}),
                    ("an extra voice key", {"voice": {"pitch": "+1Hz"}}),
                    ("a bad provider", {"main_model": {"provider": "../x", "model": ""}}),

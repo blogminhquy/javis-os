@@ -1,0 +1,88 @@
+/* member-account.css - the Account page of an account that is not the owner (D6, 2026-12-17, member-account.js).
+   Sizes follow docs/dev/design-style.md: body 17px, nothing under 16px, buttons 48px high, one left edge, no
+   horizontal overflow at 390px. Colours only from the variables of style.css. */
+.ma-page { max-width: 640px; margin: 0 auto; padding: 16px 0 32px; display: flex; flex-direction: column; gap: 14px;
+  font-size: 17px; line-height: 1.5; color: var(--text); }
+.ma-card { background: var(--bg2); border: 1px solid var(--border); border-radius: 20px; padding: 16px; min-width: 0; }
+.ma-card.off .ma-logo { filter: grayscale(1); opacity: .5; }
+.ma-card.off .ma-nm { color: var(--text3); }
+.ma-card.off .ma-btn.pri:disabled { background: var(--surface-3); color: var(--text3); opacity: 1; }
+.ma-card-h { display: flex; align-items: center; gap: 12px; }
+.ma-card-h .ma-nm { flex: 1; min-width: 0; font-weight: 700; font-size: 18px; }
+.ma-card-h .info-i { flex: none; }
+.ma-logo { flex: none; display: block; }
+.ma-muted { display: block; color: var(--text2); font-size: 16px; }
+.ma-prof { display: flex; align-items: center; gap: 14px; }
+.ma-prof b { display: block; font-size: 19px; overflow-wrap: anywhere; }
+.ma-av { width: 52px; height: 52px; border-radius: 14px; background: var(--accent-wash-2); color: var(--accent-ink);
+  font-weight: 700; font-size: 20px; display: grid; place-items: center; flex: none; }
+.ma-av.sm { width: 44px; height: 44px; border-radius: 12px; font-size: 17px; }
+
+/* the row of status chips */
+.ma-st { display: flex; gap: 8px; flex-wrap: wrap; }
+.ma-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 10px;
+  border-radius: 999px; background: var(--bg2); border: 1px solid var(--border); font-size: 16px; font-weight: 600; }
+.ma-chip.ok { border-color: var(--ok-line); background: var(--ok-wash); }
+.ma-chip.off { color: var(--text3); }
+.ma-chip.off .ma-logo { filter: grayscale(1); opacity: .55; }
+.ma-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--text3); }
+.ma-chip.ok .ma-dot { background: var(--green); }
+
+/* buttons */
+.ma-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px;
+  margin-top: 14px; padding: 0 16px; border-radius: 14px; font: inherit; font-size: 17px; font-weight: 600;
+  cursor: pointer; text-decoration: none; border: 1px solid transparent; }
+.ma-btn svg { width: 20px; height: 20px; flex: none; }
+.ma-btn.pri { background: var(--accent-solid); color: var(--on-accent); }
+.ma-btn.ghost { background: var(--btn-fill); color: var(--text); border-color: var(--btn-line); font-weight: 500; }
+.ma-btn.dan { background: transparent; color: var(--danger-ink); border: 1.5px solid var(--danger-line); }
+.ma-btn.sm { width: auto; margin: 0; flex: none; padding: 0 14px; }
+.ma-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ma-btn:focus-visible, .ma-lnk:focus-visible, .ma-line:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.ma-lnk { display: block; margin: 12px auto 0; min-height: 44px; padding: 0 12px; background: none; border: 0;
+  color: var(--text2); font: inherit; font-size: 16px; text-decoration: underline; cursor: pointer; }
+.ma-pair { display: flex; gap: 10px; }
+.ma-pair .ma-btn { margin-top: 0; }
+
+/* the code */
+.ma-code { margin-top: 14px; border: 1px solid var(--accent-line); background: var(--accent-wash); border-radius: 16px;
+  padding: 14px 14px 12px; text-align: center; }
+.ma-code-lb { font-size: 16px; color: var(--text2); }
+.ma-code-num { font-weight: 700; font-size: 40px; line-height: 1.15; letter-spacing: 5px; font-variant-numeric: tabular-nums;
+  color: var(--text-hi); margin: 2px 0; }
+.ma-code-cd { display: inline-flex; gap: 6px; align-items: center; color: var(--text2); font-size: 16px; }
+.ma-code-cd svg { width: 18px; height: 18px; }
+.ma-code .ma-btn { margin-top: 10px; }
+.ma-code.dead .ma-code-num { color: var(--text3); text-decoration: line-through; text-decoration-thickness: 2px; }
+.ma-steps { list-style: none; margin: 16px 0 0; padding: 0; counter-reset: s; display: flex; flex-direction: column; gap: 12px; }
+.ma-steps li { counter-increment: s; display: grid; grid-template-columns: 30px 1fr; column-gap: 12px; align-items: start; }
+.ma-steps li::before { content: counter(s); width: 30px; height: 30px; border-radius: 50%; background: var(--accent-solid);
+  color: var(--on-accent); font-weight: 700; font-size: 16px; display: grid; place-items: center; margin-top: -1px; }
+.ma-steps li > span { min-width: 0; overflow-wrap: anywhere; }
+.ma-steps li .ma-btn { grid-column: 2; margin-top: 8px; }
+
+/* linked chats */
+.ma-rows { margin-top: 12px; border-top: 1px solid var(--hairline); }
+.ma-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+.ma-row:last-child { border-bottom: 0; }
+.ma-tx { flex: 1; min-width: 0; }
+.ma-tx b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.ma-tx small { display: block; color: var(--text2); font-size: 16px; line-height: 1.4; }
+.ma-tx .ma-id { word-break: break-all; }
+.ma-why { display: flex; gap: 8px; align-items: center; color: var(--text2); font-size: 16px; margin-top: 10px; }
+.ma-why svg { width: 18px; height: 18px; flex: none; }
+.ma-why.warn { color: var(--warn-ink); }
+.ma-danger { border: 1px solid var(--danger-line); background: var(--danger-wash); border-radius: 20px; padding: 16px; }
+.ma-danger p { margin: 0 0 12px; }
+.ma-danger > .ma-btn { margin-top: 0; }
+
+/* rows other features add (the menu order) */
+.ma-lines { padding: 4px 16px; }
+.ma-line { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 6px 0; background: none;
+  border: 0; border-top: 1px solid var(--hairline); color: var(--text); font: inherit; font-size: 17px; text-align: left;
+  cursor: pointer; }
+.ma-line:first-child { border-top: 0; }
+.ma-line .ma-ico { width: 24px; display: grid; place-items: center; color: var(--text2); flex: none; }
+.ma-line .ma-ico svg, .ma-line .ma-chev svg { width: 22px; height: 22px; }
+.ma-line .ma-t { flex: 1; min-width: 0; }
+.ma-line .ma-chev { color: var(--text3); display: grid; place-items: center; }

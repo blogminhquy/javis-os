@@ -7,6 +7,7 @@
      - pinned chats (sessions-ui.js, POST /sessions/pin-order),
      - tags of the Partners page and of the Teams page (workspace.js, teams.js, POST /ui/order).
    JavisReorder.open({title, hint, items: [{id, label, icon}], save(ids) -> Promise<"" | error text>}).
+   D7 (2026-12-17): the menu order of an account opens it with groups (see open() below).
    JavisReorder.rank(scope, key) and sortTags(list, scope, keyOf, nameOf) read the saved tag orders (GET /ui/order,
    loaded once and kept fresh after every save). Pure helpers are exported for node tests. No em dash here. */
 (function (root) {
@@ -37,6 +38,13 @@
     return (a || []).length === (b || []).length && (a || []).every(function (x, i) { return x === b[i]; });
   }
 
+  function cloneGroups(gs) {
+    return (gs || []).map(function (g) { return { id: g.id, label: g.label, icon: g.icon, items: (g.items || []).slice() }; });
+  }
+  function flatIds(gs) {
+    return (gs || []).reduce(function (all, g) { return all.concat(g.items.map(function (x) { return x.id; })); }, []);
+  }
+
   var orders = {};
   function rank(scope, key) {
     var o = orders[scope] || [];
@@ -45,7 +53,7 @@
   }
   function sortTags(list, scope, keyOf, nameOf) { return sortBy(list, orders[scope] || [], keyOf, nameOf); }
 
-  var api = { moveItem: moveItem, sortBy: sortBy, sameOrder: sameOrder, rank: rank, sortTags: sortTags,
+  var api = { moveItem: moveItem, sortBy: sortBy, sameOrder: sameOrder, rank: rank, sortTags: sortTags, flatIds: flatIds,
     _setOrders: function (o) { orders = o || {}; } };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
@@ -129,44 +137,80 @@
   api.dragRow = dragRow;
 
   // ---- the box ----
+  // D7 (2026-12-17): `groups` instead of `items` orders inside each group (a row never leaves its group; the groups
+  // keep their order): o.groups [{id, label, icon, items}], o.fixed [{label, icon}] rows locked on top under
+  // o.fixedLabel, o.defaults (same shape as groups) adds a "Back to the default order" link, o.info (HTML) goes behind
+  // the (i) of the head. save(ids, groups) gets every id in order, and the groups as they are.
+
   function open(o) {
     close();
-    var work = (o.items || []).slice(), start = work.map(function (x) { return x.id; }), saving = false;
+    var grouped = Array.isArray(o.groups);
+    var work = grouped ? cloneGroups(o.groups) : [{ id: "", items: (o.items || []).slice() }];
+    var start = flatIds(work), saving = false;
+    var J = root.JavisInfo;
     var m = document.createElement("div");
     m.id = "reorderBox";
-    m.className = "mp-overlay open";
-    m.innerHTML = '<div class="mp-box ro-box" role="dialog" aria-modal="true" aria-label="' + esc(o.title) + '">' +
-      '<div class="mp-head"><div class="mp-title">' + esc(o.title) + '</div>' +
-      '<button class="mp-x" type="button" data-ro-x="1" aria-label="' + esc(t("reorder.cancel")) + '">×</button></div>' +
-      '<div class="ro-hint">' + esc(o.hint || t("reorder.hint")) + '</div>' +
+    m.className = "mp-overlay open" + (grouped ? " ro-sheet" : "");
+    m.innerHTML = '<div class="mp-box ro-box' + (grouped ? " ro-grouped" : "") + '" role="dialog" aria-modal="true" aria-label="' + esc(o.title) + '">' +
+      '<div class="mp-head"><div class="mp-title">' + esc(o.title) + "</div>" +
+      (grouped && o.info && J ? J.btn(t("info.more")) : "") +
+      '<button class="mp-x" type="button" data-ro-x="1" aria-label="' + esc(t("reorder.cancel")) + '">' + (grouped ? icon("x") : "×") + "</button></div>" +
+      (grouped && o.info && J ? J.body(o.info) : "") +
+      (grouped ? "" : '<div class="ro-hint">' + esc(o.hint || t("reorder.hint")) + "</div>") +
       '<div class="bp-list ro-list"></div><div class="ro-err" role="status" hidden></div>' +
-      '<div class="ro-foot"><button type="button" class="ws-btn" data-ro-x="1">' + esc(t("reorder.cancel")) + '</button>' +
-      '<button type="button" class="ws-btn primary" data-ro-done="1">' + esc(t("reorder.done")) + "</button></div></div>";
+      (grouped
+        ? '<div class="ro-foot ro-foot-g"><button type="button" class="ro-save" data-ro-done="1">' + esc(t("reorder.save")) + "</button>" +
+          (o.defaults ? '<button type="button" class="ro-reset" data-ro-reset="1">' + icon("undo-2") + "<span>" + esc(t("reorder.reset")) + "</span></button>" : "") + "</div>"
+        : '<div class="ro-foot"><button type="button" class="ws-btn" data-ro-x="1">' + esc(t("reorder.cancel")) + "</button>" +
+          '<button type="button" class="ws-btn primary" data-ro-done="1">' + esc(t("reorder.done")) + "</button></div>") + "</div>";
     document.body.appendChild(m);
     var list = m.querySelector(".ro-list"), err = m.querySelector(".ro-err"), done = m.querySelector("[data-ro-done]");
 
-    function row(x, i, n) {
-      return '<div class="bp-row bp-move" data-i="' + i + '">' +
+    function row(x, g, i, n) {
+      return '<div class="bp-row bp-move" data-g="' + g + '" data-i="' + i + '">' +
         '<span class="bp-grip" title="' + esc(t("reorder.drag")) + '">' + icon("arrow-up-down") + "</span>" +
         (x.icon ? '<span class="ro-ic">' + icon(x.icon) + "</span>" : "") +
         '<span class="bp-name"><span class="bp-label">' + esc(x.label) + "</span></span>" +
-        '<button type="button" class="bp-arrow" data-move="-1" aria-label="' + esc(t("reorder.up")) + '"' + (i === 0 ? " disabled" : "") + ">" + icon("arrow-up") + "</button>" +
-        '<button type="button" class="bp-arrow" data-move="1" aria-label="' + esc(t("reorder.down")) + '"' + (i === n - 1 ? " disabled" : "") + ">" + icon("arrow-down") + "</button></div>";
+        '<button type="button" class="bp-arrow" data-move="-1" aria-label="' + esc(t("reorder.up") + ": " + x.label) + '"' + (i === 0 ? " disabled" : "") + ">" + icon("arrow-up") + "</button>" +
+        '<button type="button" class="bp-arrow" data-move="1" aria-label="' + esc(t("reorder.down") + ": " + x.label) + '"' + (i === n - 1 ? " disabled" : "") + ">" + icon("arrow-down") + "</button></div>";
     }
-    function draw() { list.innerHTML = work.map(function (x, i) { return row(x, i, work.length); }).join(""); }
+    function head(label, ic, count) {
+      return '<div class="ro-g">' + (ic ? icon(ic) : "") + "<span>" + esc(label) + "</span>" +
+        (count != null ? '<span class="ro-g-n">' + count + "</span>" : "") + "</div>";
+    }
+    function draw() {
+      if (!grouped) {
+        list.innerHTML = work[0].items.map(function (x, i) { return row(x, 0, i, work[0].items.length); }).join("");
+        return;
+      }
+      var html = "";
+      if (o.fixed && o.fixed.length) {
+        html += head(o.fixedLabel || "", "", null) + o.fixed.map(function (x) {
+          return '<div class="bp-row ro-fixed"><span class="ro-pad"></span>' + (x.icon ? '<span class="ro-ic">' + icon(x.icon) + "</span>" : "") +
+            '<span class="bp-name"><span class="bp-label">' + esc(x.label) + '</span></span><span class="ro-lock" title="' +
+            esc(t("reorder.locked")) + '" aria-label="' + esc(t("reorder.locked")) + '" role="img">' + icon("lock") + "</span></div>";
+        }).join("");
+      }
+      work.forEach(function (g, k) {
+        html += head(g.label, g.icon, g.items.length) + '<div class="ro-sub" data-g="' + k + '">' +
+          g.items.map(function (x, i) { return row(x, k, i, g.items.length); }).join("") + "</div>";
+      });
+      list.innerHTML = html;
+    }
     draw();
 
     m.addEventListener("click", function (e) {
       if (e.target === m || (e.target.closest && e.target.closest("[data-ro-x]"))) { close(); return; }
       var arrow = e.target.closest && e.target.closest(".bp-arrow");
       if (arrow) {
-        var i = +arrow.closest(".bp-row").dataset.i, d = +arrow.dataset.move;
-        work = moveItem(work, i, i + d);
+        var r = arrow.closest(".bp-row"), g = +r.dataset.g, i = +r.dataset.i, d = +arrow.dataset.move;
+        work[g].items = moveItem(work[g].items, i, i + d);
         draw();
-        var again = list.querySelector('.bp-row[data-i="' + (i + d) + '"] .bp-arrow[data-move="' + d + '"]');
+        var again = list.querySelector('.bp-row[data-g="' + g + '"][data-i="' + (i + d) + '"] .bp-arrow[data-move="' + d + '"]');
         if (again && !again.disabled) again.focus();
         return;
       }
+      if (e.target.closest && e.target.closest("[data-ro-reset]")) { work = cloneGroups(o.defaults); err.hidden = true; draw(); return; }
       if (e.target.closest && e.target.closest("[data-ro-done]")) finish();
     });
     m.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); close(); } });
@@ -174,10 +218,10 @@
 
     function finish() {
       if (saving) return;
-      var ids = work.map(function (x) { return x.id; });
+      var ids = flatIds(work);
       if (sameOrder(ids, start)) { close(); return; }
       saving = true; done.disabled = true; err.hidden = true;
-      Promise.resolve(o.save(ids)).then(function (msg) {
+      Promise.resolve(o.save(ids, cloneGroups(work))).then(function (msg) {
         saving = false; done.disabled = false;
         if (msg) { err.textContent = msg; err.hidden = false; return; }
         close();
@@ -187,9 +231,11 @@
       });
     }
 
-    // Drag by the handle (mouse, pen or finger), same feel as the brain picker.
+    // Drag by the handle (mouse, pen or finger), same feel as the brain picker. In groups, only inside the row's group.
     function grab(e) {
-      dragRow(e, list, function (from, to) { work = moveItem(work, from, to); }, draw);
+      var sub = e.target.closest && e.target.closest(".ro-sub");
+      var g = sub ? +sub.dataset.g : 0;
+      dragRow(e, sub || list, function (from, to) { work[g].items = moveItem(work[g].items, from, to); }, draw);
     }
     var first = list.querySelector(".bp-arrow:not([disabled])");
     if (first) first.focus();

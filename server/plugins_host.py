@@ -46,6 +46,7 @@ import fastyaml
 import mcp_catalog
 import localefmt
 import plugin_api
+import plugin_menu
 import plugin_tool_calls
 import turn_context
 from config import STATE_DIR
@@ -637,7 +638,7 @@ class PluginContext:
 
 class LoadedPlugin:
     __slots__ = ("slug", "source", "name", "description", "min_mode", "tools", "hooks", "ctx",
-                 "http", "well_known", "page")
+                 "http", "well_known", "page", "menu", "strings")
 
     def __init__(self, ctx: PluginContext, manifest: dict):
         self.slug = ctx.slug
@@ -652,6 +653,17 @@ class LoadedPlugin:
         self.http = ctx._http
         self.well_known = ctx._well_known
         self.page = _trang_cua(manifest)
+        # E2 (2026-12-17): its one item in the dashboard menu and its strings (plugin_menu.py). A wrong `menu` only
+        # loses the item, never the plugin.
+        self.menu, why = plugin_menu.menu_of(manifest)
+        if why:
+            print(f"[plugins] '{ctx.slug}' menu left out: {why}", file=sys.stderr)
+        try:
+            import lang_registry
+            languages = lang_registry.ma_list()
+        except Exception:  # noqa: BLE001
+            languages = ()
+        self.strings = plugin_menu.strings_of(manifest, languages)
 
 
 # ============================================================
@@ -924,6 +936,21 @@ def _plugin_http() -> List["LoadedPlugin"]:
     mã một lần) sẽ nằm ở bản này còn request tới bản kia."""
     ent = _load_all(None, scope_vault=False)
     return [lp for lp in ent["plugins"] if lp.source in _HTTP_NGUON]
+
+
+def ui_menu() -> List[dict]:
+    """The dashboard menu items of the loaded plugins that may serve pages (plugin_menu.item), one per plugin at most,
+    ordered by slug. Who may see each one is the caller's question (main.py, GET /ui/plugin-menu)."""
+    out = []
+    for lp in _plugin_http():
+        try:
+            it = plugin_menu.item(lp.slug, lp.menu, lp.strings, lp.http)
+        except Exception as e:  # noqa: BLE001 - one plugin's item never hides the others
+            print(f"[plugins] '{lp.slug}' menu item: {type(e).__name__}: {e}", file=sys.stderr)
+            it = None
+        if it:
+            out.append(it)
+    return sorted(out, key=lambda x: x["slug"])
 
 
 def tim_http(slug: str, duong: str, method: str = ""):

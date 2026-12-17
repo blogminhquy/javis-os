@@ -6158,6 +6158,9 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 /* "1920 Node · 2480 Link" stays on one line (2026-11-09, owner); a very long count ends in "..." instead of wrapping. */
 .bp-sub { font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* E2 (2026-12-17): an account's access to a granted brain, before its count. */
+.bp-tag { color: var(--text2); }
+.bp-tag-yours { color: var(--accent-ink); font-weight: 600; }
 /* 2026-11-09: Export, Rename, Delete on each row (shown on the current row, on hover and on focus; always on a phone),
    the forms under a row, the panel footer like the Partners page, and the upload view. */
 .bp-acts { flex: none; display: inline-flex; gap: 2px; opacity: 0; transition: opacity .12s; }
@@ -6357,3 +6360,88 @@ select.bp-parent { cursor: pointer; }
 .jv-math-block { overflow-x: auto; overflow-y: hidden; margin: .5em 0; max-width: 100%; }
 .jv-math-block .katex-display { margin: 0; }
 .jv-math[data-tex] { font-family: var(--font-mono, monospace); opacity: .85; }
+
+.tm-bubble:has(.jv-card), .ht-bubble:has(.jv-card) { width: min(680px, 100%); }
+/* Visual answers share the same surface in Main, Teams and Inbox. */
+.jv-card {
+  margin: 16px 0; padding: clamp(12px, 3%, 20px); border-radius: 16px;
+  background: var(--bg2); border: 1px solid var(--hairline);
+  color: var(--text); font: 400 max(16px, 1em)/1.55 var(--font-chat);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere; white-space: normal;
+  min-width: 0; max-width: 100%; box-sizing: border-box; container-type: inline-size;
+}
+.jv-card *, .jv-card *::before, .jv-card *::after { min-width: 0; box-sizing: border-box; }
+.jv-card [hidden] { display: none !important; }
+.jv-card .jv-card-title { font-size: 1.08em; line-height: 1.4; }
+.jv-card .ic { flex: none; vertical-align: -.15em; }
+.jv-card :is(input,button,summary) { color: inherit; font: inherit; accent-color: var(--accent-solid); }
+.jv-card :is(button,summary) { min-height: 44px; cursor: pointer; }
+.jv-card button { background: transparent; border: 0; border-radius: 10px; }
+.jv-card button:enabled:hover { background: var(--surface-3); color: var(--accent-ink); }
+.jv-card button:disabled { cursor: default; opacity: .62; }
+.jv-card :is(button,input,summary,a):focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.jv-card .vc-send, .jv-card .jv-card-btn { border: 1px solid var(--border); padding: 8px 14px; }
+.jv-card .vc-send { margin-top: 10px; width: 100%; }
+.jv-card .vc-send .ic, .vc-stats .ic, .vc-sources .ic { margin-right: 6px; color: var(--accent-ink); }
+.vc-stats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px 12px; }
+.vc-stats > div { display: grid; align-content: start; color: var(--text2); }
+.vc-stats > div:only-child { grid-column: 1/-1; }
+.jv-card .vc-stats strong { color: var(--text); font-size: clamp(20px, 5cqi, 28px); line-height: 1.4; letter-spacing: -.025em; }
+.jv-card .vc-stats > div:first-child strong { color: var(--accent-ink); }
+.vc-positive, .vc-linked .vc-add { color: var(--green); }
+.vc-negative, .vc-status { color: var(--red); }
+.vc-row, .vc-checklist label, .vc-meter, .vc-bar { display: flex; gap: 12px; align-items: center; }
+.vc-row { padding: 8px 0; min-height: 50px; }
+.vc-row + .vc-row, .vc-details details + details { border-top: 1px solid var(--hairline); }
+.vc-copy, .vc-checklist label, .vc-meter progress { display: block; flex: 1; }
+.vc-checklist label { display: flex; }
+.vc-detail { display: block; color: var(--text2); }
+.jv-card .vc-icon { width: 38px; height: 38px; background: var(--surface-2); color: var(--accent-ink);
+  border-radius: 12px; display: grid; place-items: center; flex: none; }
+.vc-timeline .vc-icon { border-radius: 50%; background: var(--bg3); position: relative; }
+.vc-timeline .vc-items { position: relative; }
+.vc-timeline .vc-items::before { content: ""; position: absolute; top: 26px; bottom: 26px; left: 18px; border-left: 2px solid var(--border); }
+.vc-timeline .vc-row + .vc-row { border: 0; }
+.vc-checklist label, .vc-choice label { min-height: 44px; cursor: pointer; }
+.jv-card input:is([type=checkbox],[type=radio]) { flex: none; width: 21px; height: 21px; cursor: pointer; margin: 0; accent-color: var(--green); }
+.jv-card .vc-add { width: 44px; flex: none; display: grid; place-items: center; font-size: 20px; }
+.vc-checklist input:checked + .vc-copy { opacity: .7; }
+.vc-checklist input:checked + .vc-copy b { text-decoration: line-through; }
+.vc-meter, .vc-bar { justify-content: space-between; }
+.jv-card progress, .vc-track { display: block; height: 8px; width: 100%; appearance: none;
+  border: none; background: var(--bg3); border-radius: 8px; overflow: hidden; }
+.jv-card progress::-webkit-progress-bar { background: var(--bg3); }
+.jv-card progress::-webkit-progress-value { background: var(--green); border-radius: 8px; }
+.jv-card progress::-moz-progress-bar { background: var(--green); border-radius: 8px; }
+.vc-track > div { height: 100%; border-radius: 8px; }
+.vc-track, .vc-progress progress { margin: 4px 0 14px; }
+.vc-track:last-child { margin-bottom: 0; }
+.vc-bar i { width: 12px; height: 12px; display: inline-block; border-radius: 50%; margin-right: 6px; }
+.vc-pie { width: min(160px,60%); aspect-ratio: 1; margin: 12px auto; border-radius: 50%; }
+.vc-flow .vc-step { padding: 12px; border-radius: 10px; background: var(--surface-2); }
+.vc-flow .vc-items { text-align: center; }
+.vc-arrow { padding: 4px; color: var(--accent-ink); }
+.vc-gallery .vc-items { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.vc-gallery .vc-items > :only-child { grid-column: 1/-1; }
+@container (min-width: 570px) { .vc-gallery .vc-items:has(> :nth-child(3)) { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+.jv-card .jv-img-link { display: block; }
+.jv-card .chat-img { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; margin: 0 0 8px; max-width: 100%; }
+.vc-row .jv-img-link { width: 22%; max-width: 96px; flex: none; }
+.vc-row .chat-img { aspect-ratio: 1; margin: 0; }
+.jv-art.vc-drawing { width: 100%; padding: 0; max-width: 100%; overflow: hidden; border-radius: 14px; }
+.vc-drawing img { width: 100%; max-height: 60vh; object-fit: contain; }
+.vc-sources .vc-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.vc-sources .vc-items a { display: inline-flex; align-items: center; min-height: 44px; padding: 4px 12px;
+  background: var(--surface-2); border-radius: 16px; color: var(--text2); }
+.vc-details summary { padding: 10px 0; font-weight: 600; }
+.vc-details .vc-detail { padding-bottom: 12px; }
+.vc-field { display: grid; grid-template-columns: 1fr minmax(70px,30%) auto; align-items: center; gap: 4px 8px; margin-top: 10px; }
+.vc-form .vc-field { grid-template-columns: 1fr; }
+.vc-field input, .vc-filter { width: 100%; min-height: 44px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg3); padding: 8px; }
+.vc-field input[type=range] { grid-column: 1/-1; padding: 0; margin: 0; background: transparent; cursor: pointer; }
+.vc-calculator .vc-stats { margin-top: 12px; border-top: 1px solid var(--hairline); padding-top: 12px; }
+.vc-scroll { overflow-x: auto; }
+.vc-scroll table { width: 100%; border-collapse: collapse; }
+.vc-scroll :is(td,th) { text-align: left; border-bottom: 1px solid var(--hairline); padding: 6px; min-width: 90px; }
+.vc-scroll th button { text-align: inherit; padding: 0; }
+.vc-scroll .ic { margin-left: 6px; color: var(--text2); }

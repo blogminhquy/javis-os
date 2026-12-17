@@ -74,7 +74,9 @@
   "vault_root"
  ],
  "manifest_keys": [
-  "requires_api"
+  "requires_api",
+  "menu",
+  "strings"
  ],
  "tool_levels": [
   "readonly",

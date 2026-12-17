@@ -331,6 +331,31 @@ def register(ctx):
 - Khai `page: ""` trong `plugin.yaml` thì thẻ plugin có nút **Mở trang**.
 - Chỉ plugin đi kèm app, plugin của gói đã cài và plugin toàn cục mới có đường. **Plugin trong brain thì không**, vì model ghi được vào brain.
 
+### Một mục trên menu bên trái (từ 2026-12-17)
+
+Plugin có trang riêng được thêm **một** mục vào một trong năm nhóm sẵn có của menu (Làm việc, Bộ não, Năng lực, Kết
+nối, Hệ thống). Bấm vào là trang của plugin mở ngay trong khung Javis: thanh trên cùng, chuông và menu vẫn còn.
+
+```yaml
+page: ""
+menu:
+  label: members        # một khoá trong strings, hoặc chữ thường (tối đa 40 ký tự)
+  icon: users           # tên icon Lucide có trong dashboard/icons.manifest.json
+  group: he_thong       # viec, bo_nao, nang_luc, ket_noi hoặc he_thong; bỏ trống là he_thong
+strings:
+  vi: {members: "Thành viên"}
+  en: {members: "Members"}
+```
+
+- Trang phải là đường GET chính plugin đã mở bằng `ctx.register_http` (`menu.page`, bỏ trống thì lấy `page`). Sai nhóm,
+  sai icon, nhãn quá dài hay trang không có thì chỉ mất mục menu, plugin vẫn chạy.
+- Chữ trong `strings` vào bộ dịch của dashboard dưới tên `plugin.<slug>.<khoá>`, nên tên mục đổi theo ngôn ngữ đang
+  chọn và không đè được chữ nào của app.
+- Trang mở trong khung (iframe cùng tên miền): đừng gửi `X-Frame-Options: DENY` cho trang này. Tự đọc giao diện sáng
+  tối và font như trang của `javis.gate` 2.2.2, và đừng vẽ lại tên trang: mục menu đã sáng lên.
+- Tài khoản không phải chủ chỉ thấy mục khi nó mở được đúng trang đó (trang công khai, hoặc nhà cấp quyền trả lời có
+  cho đường `/ext/<slug>/...`).
+
 ## Javis Gate: AI bên ngoài nhắn vào khung chat (từ 0.440.0)
 
 Gói **Javis Gate** (`javis.gate`) mở cửa MCP có OAuth cho ChatGPT, Claude và AI khác. Ngoài bộ công

@@ -8,6 +8,28 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.755.0] - 2026-12-17
+### Added
+- Answers can include charts, images, diagrams and filterable tables in chat. Drag sliders to try different estimates.
+- Tick a checklist item or press plus to add it to My Tasks. Linked items share their completion status.
+
+## [0.754.0] - 2026-12-17
+### Added
+- **A plugin can add one item to the side menu.** The item sits in one of the existing groups and opens the plugin's page right inside the Javis frame, in Javis's light or dark look and font. With no plugin installed the menu is as before.
+- **The item's name follows the chosen language.** A plugin can add Vietnamese and English words for its item.
+- **People with their own account see only the brains they were given.** The brain picker says which ones are read only, and has no create, upload, delete, rename, export or reorder buttons.
+
+## [0.753.0] - 2026-12-17
+### Added
+- **People with their own account arrange the side menu.** Open it from "Arrange menu" on the Account page, then drag the handle or tap the up and down arrows; each item moves inside its group and Chat always comes first.
+- **The order is saved with the account**, so the menu looks the same on every device. A "Back to the default order" link undoes it. The owner keeps the default order.
+
+## [0.752.0] - 2026-12-17
+### Added
+- **People with their own account link Telegram and Zalo on their Account page.** One tap shows a large 6-digit code with a 10-minute countdown, a copy button and three steps. For Telegram a button opens the owner's bot directly.
+- **Linked chats show as a list.** Each chat has its own Unlink; unlinking every chat sits at the end and asks once.
+- **A channel the owner has not turned on shows greyed out** and says to ask the owner.
+
 ## [0.751.0] - 2026-12-17
 ### Added
 - **Other users can join a team chat.** The owner adds an account that is granted the team's brain; that person reads and writes in the team, and each message keeps its real sender. Their screens come later.

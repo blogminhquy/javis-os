@@ -44,6 +44,10 @@
   var _batDau = Date.now();
   var _hoiHen = 0;        // hẹn giờ thử lại khi từ điển gốc không về (xem _choMayChu)
   var KHOA_HOI_SUC = "javis.i18n_reload_at";
+  // E2 (2026-12-17): words a plugin adds for its menu item (GET /ui/plugin-menu), one table per language. Only keys
+  // under "plugin." are taken, so a plugin can never replace a word of the app; they are looked up after the app's own.
+  var PLUGIN_PREFIX = "plugin.";
+  var _plugin = {};
 
   function _doc_luu() {
     try { return localStorage.getItem(KHOA_LUU) || ""; } catch (e) { return ""; }
@@ -72,6 +76,10 @@
     if (val == null) val = _tu[k];
     if (val == null) val = _en[k];
     if (val == null) val = _goc[k];
+    if (val == null && k.indexOf(PLUGIN_PREFIX) === 0) {
+      var order = [_lang, DU_PHONG, GOC];
+      for (var i = 0; val == null && i < order.length; i++) val = (_plugin[order[i]] || {})[k];
+    }
     if (val == null) return k;   // chỉ tới đây khi CẢ vi.json cũng thiếu key - đó là lỗi thật
     return String(val).replace(/\{(\w+)\}/g, function (m, ten) {
       return (bien && bien[ten] != null) ? String(bien[ten]) : m;
@@ -268,8 +276,22 @@
     return v === khoa ? goc : v;
   }
 
+  /* Add a plugin's words: {language: {"plugin.<slug>.<key>": text}}. Keys outside "plugin." are ignored. */
+  function addStrings(table) {
+    if (!table || typeof table !== "object") return;
+    Object.keys(table).forEach(function (lang) {
+      var words = table[lang];
+      if (!words || typeof words !== "object") return;
+      var into = _plugin[lang] || (_plugin[lang] = {});
+      Object.keys(words).forEach(function (k) {
+        if (k.indexOf(PLUGIN_PREFIX) === 0 && typeof words[k] === "string") into[k] = words[k];
+      });
+    });
+  }
+
   window.JavisI18n = {
     t: t,
+    addStrings: addStrings,
     catLabel: catLabel,
     init: init,
     setLang: setLang,
