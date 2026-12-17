@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.749.1] - 2026-12-17
+### Cải thiện
+- **Chat bằng Claude Code báo rõ khi lượt đó thiếu công cụ Javis.** Nếu Claude không nối được cổng công cụ (hub) hay công cụ plugin như Zalo, khung chat hiện một dòng nói đúng phần nào hỏng, thay vì để trợ lý chỉ nói "không có công cụ". Log máy chủ ghi một dòng `[claude mcp]` làm bằng chứng, và lượt sau mở tiến trình Claude mới.
+
 ## [0.749.0] - 2026-12-16
 ### Thêm mới
 - **Bộ não con.** Khi tạo bộ não mới, chọn "Đặt ở đâu": bộ não chính, hoặc bộ não con nằm trong một bộ não chính. Bộ não con đọc được mọi thứ của bộ não chính và dùng chung trợ lý, skill, quy trình; ghi chú và trí nhớ riêng thì nằm trong nó.
