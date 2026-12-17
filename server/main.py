@@ -24999,13 +24999,57 @@ async def _member_message(principal, payload, reply) -> None:
     task.add_done_callback(lambda _t, sid=conv_sid: _MEMBER_RUNNING.pop(sid, None))
 
 
+@app.get("/ui/plugin-menu")
+async def ui_plugin_menu(request: Request):
+    """The plugins' items for the dashboard menu (E2, plugin_menu.py), each with the vi and en words of its label. The
+    owner sees every item. Another account sees an item only when it could open that page: the page is public, or the
+    permission provider says yes to that exact path, the question the auth guard asks when the page loads."""
+    who = identity.of(request)
+    items = await asyncio.to_thread(plugins_host.ui_menu)
+    if not who.is_owner:
+        items = [it for it in items
+                 if plugins_host.http_cong_khai(it["path"], "GET")
+                 or (who.known and access.allowed(who, access.PLUGIN, kind="route", method="GET", path=it["path"]))]
+    return {"items": items}
+
+
+def _member_brains_sync(user_id) -> dict:
+    """The brains an account may open, in the shape of GET /brains (E2). Each one carries `writable` (it may also write
+    there, access.brain_writable). The `dir` field is left out; `path` stays, as it is the brain's id in the picker."""
+    data = _list_brains_sync()
+    out = []
+    for b in data.get("brains") or []:
+        raw = "brain" if b.get("is_default") else b.get("path")
+        root, why = _member_brain(user_id, raw)
+        if why or not root:
+            continue
+        name = _member_brain_name(root)
+        out.append({**b, "writable": bool(name and access.brain_writable(user_id, name))})
+    return {"brains": out}
+
+
+@app.get("/me/brains")
+async def me_brains(request: Request):
+    """The brain picker's list for an account that is not the owner (E2): only the brains it was granted, its own Sub
+    Brain included. The owner's list is GET /brains."""
+    who = identity.of(request)
+    if who.is_owner:
+        return await asyncio.to_thread(_list_brains_sync)
+    if not who.known:
+        return {"brains": []}
+    return await asyncio.to_thread(_member_brains_sync, who.user_id)
+
+
 @app.get("/me/prefs")
 async def me_prefs(request: Request):
     """The signed-in account's own choices (user_prefs.py). The owner's live in Settings, so the owner gets none."""
     who = identity.of(request)
     if who.is_owner:
         return {"owner": True, "prefs": {}}
-    return {"owner": False, "prefs": await asyncio.to_thread(user_prefs.get, who.user_id)}
+    rec = await asyncio.to_thread(accounts.get, who.user_id) if who.known else None
+    # `name`: the account's shown name, for the head of its own Account page (D6 screen, 2026-12-17).
+    return {"owner": False, "prefs": await asyncio.to_thread(user_prefs.get, who.user_id),
+            "name": str((rec or {}).get("name") or who.user_id)}
 
 
 @app.post("/me/prefs")
@@ -25048,6 +25092,30 @@ def _owner_bot_on(channel) -> bool:
     return bool(c.get("enabled") and str(c.get("token") or "").strip())
 
 
+def _owner_bot_identity(channel) -> dict:
+    """{"name", "username"} of the owner's running bot on a channel, for an account's link screen (D6): Telegram gives
+    both once getMe answered (the screen opens t.me/<username>), Zalo only the account name. Empty while unknown."""
+    bot = _TG_BOT if channel == "telegram" else _ZALO_BOT
+    if not bot:
+        return {"name": "", "username": ""}
+    if channel == "telegram":
+        return {"name": str(getattr(bot, "bot_name", "") or "")[:80],
+                "username": str(getattr(bot, "bot_username", "") or "").lstrip("@")[:64]}
+    return {"name": str(getattr(bot, "bot_username", "") or "")[:80], "username": ""}
+
+
+def _member_channels(user_id) -> dict:
+    """Per channel, what an account's link screen shows (D6): switched on for it by the owner (`allowed`), the owner's
+    bot running (`bot_on`), and the bot's name. Nothing about the owner's own chats."""
+    out = {}
+    for ch in channel_links.CHANNELS:
+        allowed = bool(access.channel_allowed(user_id, ch))
+        # The bot's name only for a channel switched on for this account.
+        out[ch] = {"allowed": allowed, "bot_on": _owner_bot_on(ch),
+                   "bot": _owner_bot_identity(ch) if allowed else {"name": "", "username": ""}}
+    return out
+
+
 async def _small_json(request, limit=2048):
     raw = await _read_capped_body(request, limit)
     try:
@@ -25087,16 +25155,17 @@ async def me_channel_link(request: Request):
         return JSONResponse({"ok": False, "error": localefmt.chu(
             "Đang có quá nhiều mã chờ. Thử lại sau vài phút.", "Too many codes are waiting. Try again in a few minutes.")},
             status_code=429)
-    return {"ok": True, "channel": channel, **got}
+    return {"ok": True, "channel": channel, **got, "bot": _owner_bot_identity(channel)}
 
 
 @app.get("/me/channel-links")
 async def me_channel_links(request: Request):
-    """The chats the signed-in account linked to itself (D6)."""
+    """The chats the signed-in account linked to itself (D6), and per channel whether it may link one there."""
     who = identity.of(request)
     if who.is_owner or not who.known:
-        return {"links": []}
-    return {"links": await asyncio.to_thread(channel_links.links, who.user_id)}
+        return {"links": [], "channels": {}}
+    return {"links": await asyncio.to_thread(channel_links.links, who.user_id),
+            "channels": await asyncio.to_thread(_member_channels, who.user_id)}
 
 
 @app.post("/me/channel-links/remove")

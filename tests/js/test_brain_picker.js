@@ -119,4 +119,23 @@ check("a redraw keeps keyboard focus and waits for a press to end", () => {
 check("dragging a group is measured by its main brain's row", () => {
   assert.ok(read("brain-picker.js").includes('(r.querySelector(".bp-row") || r).getBoundingClientRect()'));
 });
+// E2 (2026-12-17): an account that is not the owner sees only its granted brains and changes none of them.
+check("an account reads whether it may only read a brain, or the sub brain is its own", () => {
+  assert.equal(BP.accessTag({ writable: "0", parent: "" }), "read");
+  assert.equal(BP.accessTag({ writable: "0", parent: "Main" }), "read");
+  assert.equal(BP.accessTag({ writable: "1", parent: "Main" }), "yours");
+  assert.equal(BP.accessTag({ writable: "1", parent: "" }), "");
+  assert.equal(BP.accessTag({ writable: "", parent: "Main" }), "", "the owner sees no tag");
+});
+check("an account gets no create, upload, folder, export, rename, star, delete or reorder", () => {
+  const src = read("brain-picker.js");
+  assert.ok(src.includes("if (isMember()) return \"\";"), "no row buttons");
+  assert.ok(src.includes("footEl.hidden = isMember() ||"), "no New brain, Upload, outside folder");
+  assert.ok(src.includes("headBtn.hidden = isMember() ||"), "no Reorder");
+  assert.ok(src.includes("isMember() ? \"\" : '<button type=\"button\" class=\"bp-kid-add\""), "no Add a sub brain");
+  assert.ok(src.includes("if (o.disabled || (member && o.dataset.custom)) return;"), "no outside folder, no hidden default");
+  const ui = read("brains-ui.js");
+  assert.ok(ui.includes('fetch((await isMember()) ? "/me/brains" : "/brains")'), "its list is its own route");
+  assert.ok(ui.includes("defOpt.hidden = defOpt.disabled = !granted;"), "Brain Default only when granted");
+});
 if (process.exitCode) process.exit(process.exitCode);

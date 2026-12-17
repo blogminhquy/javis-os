@@ -6158,6 +6158,9 @@ a.cp-mi.gh-more-conn { text-decoration: none; color: inherit; }
 /* "1920 Node · 2480 Link" stays on one line (2026-11-09, owner); a very long count ends in "..." instead of wrapping. */
 .bp-sub { font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* E2 (2026-12-17): an account's access to a granted brain, before its count. */
+.bp-tag { color: var(--text2); }
+.bp-tag-yours { color: var(--accent-ink); font-weight: 600; }
 /* 2026-11-09: Export, Rename, Delete on each row (shown on the current row, on hover and on focus; always on a phone),
    the forms under a row, the panel footer like the Partners page, and the upload view. */
 .bp-acts { flex: none; display: inline-flex; gap: 2px; opacity: 0; transition: opacity .12s; }

@@ -76,7 +76,15 @@
     (units || []).forEach(function (u) { out.push(u.x); (u.kids || []).forEach(function (k) { out.push(k); }); });
     return out;
   }
-  var api = { moveItem: moveItem, orderFromOptions: orderFromOptions, groupBrains: groupBrains, flattenGroups: flattenGroups };
+  // E2 (2026-12-17): what an account that is not the owner reads beside a brain it was granted: "read" when it may only
+  // read there, "yours" for a sub brain it may write in, "" otherwise (and always "" for the owner, writable "").
+  function accessTag(x) {
+    if (!x || !x.writable) return "";
+    if (x.writable === "0") return "read";
+    return x.parent ? "yours" : "";
+  }
+  var api = { moveItem: moveItem, orderFromOptions: orderFromOptions, groupBrains: groupBrains, flattenGroups: flattenGroups,
+              accessTag: accessTag };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
   root.JavisBrainPicker = api;
@@ -96,17 +104,22 @@
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
   function isPhone() { return root.matchMedia ? root.matchMedia("(max-width: 860px)").matches : false; }
+  // E2: an account that is not the owner picks among its granted brains and changes none of them: no create, upload,
+  // outside folder, export, rename, star, delete or reorder (account-mode.js).
+  function isMember() { try { return !!(root.JavisAccount && root.JavisAccount.member()); } catch (e) { return false; } }
 
   // One entry per <option>: what the button and the panel need.
   function entries() {
     var out = [];
+    var member = isMember();
     Array.prototype.forEach.call(sel.options, function (o) {
+      if (o.disabled || (member && o.dataset.custom)) return;   // a hidden Brain Default; an outside folder
       var grp = o.parentNode && o.parentNode.tagName === "OPTGROUP" ? o.parentNode.label : "";
       var name = o.dataset.brainLabel || o.textContent.replace(/\s+·\s+[\d.,]+\+?\s*$/, "").trim();
       out.push({ value: o.value, label: name, notes: o.dataset.notes || "", group: grp,
                  brainName: o.dataset.brainName || "", movable: !grp && !!o.dataset.brainName,
                  parent: grp ? "" : (o.dataset.parent || ""),
-                 custom: !!o.dataset.custom, pending: !!o.dataset.pending,
+                 custom: !!o.dataset.custom, pending: !!o.dataset.pending, writable: o.dataset.writable || "",
                  managed: !grp && !o.dataset.pending && (o.value === "brain" || !!o.dataset.brain) });
     });
     return out;
@@ -264,14 +277,14 @@
     headBtn.innerHTML = reorder ? esc(t("bpick.done", null, "Done")) : icon("arrow-up-down") + " " + esc(t("bpick.reorder", null, "Reorder"));
     headBtn.classList.toggle("primary", reorder);
     headBtn.disabled = saving;
-    headBtn.hidden = view === "import" || (!reorder && entries().filter(function (x) { return x.movable; }).length < 2);
+    headBtn.hidden = isMember() || view === "import" || (!reorder && entries().filter(function (x) { return x.movable; }).length < 2);
     var many = entries().length > 6;
     pop.querySelector(".bp-search-wrap").hidden = reorder || view === "import" || !many;
     searchEl.placeholder = t("bpick.search", null, "Find a brain");
     hintEl.hidden = !reorder && !(note && view === "list");
     hintEl.textContent = reorder ? t("bpick.hint", null, "Drag the handle or use the arrows. The order is saved for every device.") : note;
     hintEl.classList.toggle("bp-note", !reorder);
-    footEl.hidden = reorder || view === "import";
+    footEl.hidden = isMember() || reorder || view === "import";
     // The (i) about sub brains: shown once a sub brain exists or while New brain is open (where it is a choice).
     var all = entries(), anySub = all.some(function (x) { return !!x.parent; });
     // The text opens in the app's (i) popup (info-tip.js); the button and its hidden source are written once per
@@ -314,6 +327,9 @@
     o = o || {};
     var on = x.value === sel.value;
     var sub = countText(x);
+    var tag = accessTag(x);
+    var tagHtml = tag ? '<span class="bp-tag bp-tag-' + tag + '">' + esc(tag === "read" ? t("bpick.read_only", null, "Read only")
+      : t("bpick.yours", null, "Yours")) + "</span>" + (sub ? " \u00b7 " : "") : "";
     var label = (o.crumb ? '<span class="bp-crumb">' + esc(o.crumb) + " \u203a </span>" : "") + esc(x.label);
     if (reorder) {
       return '<div class="bp-row bp-move' + (o.kid ? " kid" : "") + '" data-i="' + i + '"' + (o.kid ? ' data-k="' + o.k + '"' : "") +
@@ -328,7 +344,7 @@
     return '<div class="bp-row' + (on ? " on" : "") + (o.kid ? " kid" : "") + '" role="option" tabindex="0" aria-selected="' + on + '" data-value="' + esc(x.value) + '">' +
       '<span class="bp-dot">' + esc((x.label || "?").trim().charAt(0).toUpperCase()) + "</span>" +
       '<span class="bp-name"><span class="bp-label">' + label + "</span>" +
-      (sub ? '<span class="bp-sub">' + esc(sub) + "</span>" : "") + "</span>" +
+      (sub || tagHtml ? '<span class="bp-sub">' + tagHtml + esc(sub) + "</span>" : "") + "</span>" +
       '<span class="bp-acts">' + actsHtml(x) + "</span></div>" + formHtml(x);
   }
 
@@ -340,6 +356,7 @@
   // The star (2026-11-09): filled on the default brain, a button on every other one that makes it the default. That is
   // the way to delete the old default: it becomes an ordinary brain once another one is the default.
   function actsHtml(x) {
+    if (isMember()) return "";
     if (x.custom) return actBtn("forget", "x", t("bpick.forget", null, "Remove from the list"));
     if (!x.managed) return "";
     var isDefault = x.value === "brain";
@@ -557,7 +574,7 @@
     if (!isOpen) return html;
     return html + '<div class="bp-kids" role="group" aria-label="' + esc(u.x.label) + '">' +
       u.kids.map(function (k) { return rowHtml(k, 0, 0, { kid: true }); }).join("") +
-      (here ? newFormHtml() : '<button type="button" class="bp-kid-add" data-act="kid-add" data-parent="' + esc(name) + '">' +
+      (here ? newFormHtml() : isMember() ? "" : '<button type="button" class="bp-kid-add" data-act="kid-add" data-parent="' + esc(name) + '">' +
         icon("plus") + "<span>" + esc(t("bpick.kid_add", null, "Add a sub brain")) + "</span></button>") + "</div>";
   }
 

@@ -89,7 +89,9 @@ def contract() -> dict:
         "version": VERSION,
         "context_methods": dict(sorted(methods.items())),
         "context_attributes": sorted(set(attributes) | set(properties)),
-        "manifest_keys": ["requires_api"],
+        # E2 (2026-12-17): `menu` (one dashboard menu item opening the plugin's page) and `strings` (vi/en words for it),
+        # checked by plugin_menu.py.
+        "manifest_keys": ["requires_api", "menu", "strings"],
         "tool_levels": list(plugins_host.VALID_MIN_MODE),
         "access": {
             "question_version": access.QUESTION_VERSION,

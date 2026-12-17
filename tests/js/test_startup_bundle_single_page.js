@@ -147,7 +147,13 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    2843 (2026-12-16, +15 KB): sub brains in the brain picker (brain-picker.js): groups under each main brain, the
 //    "N sub brains" line, New brain's main-or-sub choice, the (i) text and Reorder by group. The picker button is on
 //    every screen and its panel opens from it, so this stays start-up code by nature.
-const CEILING = 2843 * 1024;
+//    2855 (2026-12-17, +12 KB): a plugin's item in the side menu and its page inside the frame (E2: rail-layout.js and
+//    console.js), who is signed in (account-mode.js), and the granted-brains-only picker of an account (brains-ui.js,
+//    brain-picker.js). The rail and the picker are on every screen, so this is start-up code by nature.
+//    2864 (2026-12-17, +9 KB): an account's own menu order (D7): the shared Reorder box learned groups, a locked row and
+//    the default-order link (reorder-dialog.js, start-up since 0.454.0), and console.js orders the rail by it on load.
+//    2865 (2026-12-17, +1 KB): the review of that menu order: reset compares without hidden pages (console.js).
+const CEILING = 2865 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

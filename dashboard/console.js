@@ -80,13 +80,14 @@
 
   // Icon cho TẦNG 1 (nhãn nhóm) - chỉ dùng ở header nhóm rail. Khoá theo `id` nhóm trong
   // RAIL_GROUPS, không theo tên nhóm: tên là chữ hiện ra, đã nằm ở từ điển (nav.group.*).
-  const GICON = {
-    bo_nao: ic("brain"),
-    nang_luc: ic("lightbulb"),
-    viec: ic("clipboard-check"),
-    ket_noi: ic("link"),
-    he_thong: ic("sliders-horizontal"),
+  const GICON_NAME = {
+    bo_nao: "brain",
+    nang_luc: "lightbulb",
+    viec: "clipboard-check",
+    ket_noi: "link",
+    he_thong: "sliders-horizontal",
   };
+  const GICON = Object.fromEntries(Object.entries(GICON_NAME).map(([id, name]) => [id, ic(name)]));
   // Icon nút thu/mở sidebar: kiểu "panel sidebar". Tĩnh, không xoay.
   const COLLAPSE_ICON = ic("panel-left");
 
@@ -153,13 +154,103 @@
 
   // Hidden pages keep their ids, icons and labels for voice commands, old links and settings tabs.
   const RAIL_AN = new Set(["chatbots", "usage", "pet", "logs", "coding"]);
+  // E2 (2026-12-17): the plugins' items (one per plugin, in one of the five groups), from GET /ui/plugin-menu through
+  // rail-layout.js. Each opens the plugin's own page inside the Javis frame (renderPluginPage). None: the menu is as
+  // it always was.
+  let _railPlugins = [];
+  const _pluginRailItems = {};
+  function railItem(id) {
+    if (RAIL_BY_ID[id]) return RAIL_BY_ID[id];
+    const p = _railPlugins.find(x => x.id === id);
+    if (!p) return null;
+    if (!_pluginRailItems[id] || _pluginRailItems[id].src !== p) {
+      _pluginRailItems[id] = {
+        id, src: p, plugin: true, path: p.path, icon: ic(p.icon),
+        get label() {
+          const k = this.src.labelKey;
+          const s = k ? t(k) : "";
+          return s && s !== k ? s : this.src.label;
+        },
+      };
+    }
+    return _pluginRailItems[id];
+  }
+  // D7 (2026-12-17): an account that is not the owner keeps its own order inside each group (GET /me/prefs,
+  // `menu_order`). The owner keeps the app's order: null here.
+  let _menuOrder = null;
+  function railGroupIds(useOrder = true) {
+    const L = typeof window !== "undefined" ? window.JavisRailLayout : null;
+    if (!L) return RAIL_GROUPS.map(g => ({ id: g.id, ids: g.ids || [] }));
+    const base = L.groupIds(RAIL_GROUPS, _railPlugins);
+    return useOrder && _menuOrder ? L.applyOrder(base, _menuOrder) : base;
+  }
+  function _railTick() { try { const s = Alpine.store("nav"); s.i18nTick++; } catch (e) {} }
+  async function loadMenuOrder() {
+    const who = window.JavisAccount ? await window.JavisAccount.ready : null;
+    if (!who || !who.member) return;
+    try {
+      const r = await fetch("/me/prefs", { credentials: "same-origin" });
+      const order = r.ok ? (((await r.json()) || {}).prefs || {}).menu_order : null;
+      _menuOrder = Array.isArray(order) && order.length ? order : null;
+    } catch (e) { return; }
+    _railTick();
+  }
+  // The box that orders the menu (reorder-dialog.js with groups), opened from the account's Account page. Rows move
+  // inside their group, Chat stays first, the groups keep their order; "Back to the default order" and Save.
+  function openMenuOrder() {
+    const R = window.JavisReorder, L = window.JavisRailLayout;
+    if (!R || !L) return;
+    const toBox = (gs) => gs.map(g => {
+      const def = RAIL_GROUPS.find(x => x.id === g.id) || {};
+      const items = g.ids.filter(id => !RAIL_AN.has(id)).map(railItem).filter(Boolean)
+        .map(it => ({ id: it.id, label: it.label, icon: it.plugin ? it.src.icon : (VIEW_ICON[it.id] || "") }));
+      return { id: g.id, label: def.label || g.id, icon: GICON_NAME[g.id] || "", items };
+    }).filter(g => g.items.length);
+    const info = "<ul><li>" + esc(t("menu_order.tip_1")) + "</li><li>" + esc(t("menu_order.tip_2")) + "</li><li>" +
+      esc(t("menu_order.tip_3")) + "</li></ul>";
+    R.open({
+      title: t("menu_order.title"), info,
+      groups: toBox(railGroupIds()), defaults: toBox(railGroupIds(false)),
+      fixed: RAIL_TOP.map(id => ({ label: t(`page.${id}.label`), icon: VIEW_ICON[id] || "" })),
+      fixedLabel: t("menu_order.always_first"),
+      save: async (ids, groups) => {
+        const mine = groups.map(g => ({ id: g.id, ids: g.items.map(x => x.id) }));
+        // Both sides without hidden pages, so the default order still saves as null.
+        const shown = railGroupIds(false).map(g => ({ id: g.id, ids: g.ids.filter(id => !RAIL_AN.has(id)) }));
+        const order = L.orderToSave(mine, shown);
+        try {
+          const r = await fetch("/me/prefs", { method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify({ menu_order: order.length ? order : null }) });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) return d.error || t("reorder.save_err");
+        } catch (e) { return t("reorder.save_err"); }
+        _menuOrder = order.length ? order : null;
+        _railTick();
+        toast(t("menu_order.saved"));
+        return "";
+      },
+    });
+  }
+  async function loadPluginMenu() {
+    const L = window.JavisRailLayout;
+    if (!L) return;
+    let raw = [];
+    try {
+      const r = await fetch("/ui/plugin-menu", { credentials: "same-origin" });
+      raw = r.ok ? ((await r.json()) || {}).items : [];
+    } catch (e) { return; }
+    _railPlugins = L.pluginItems(raw);
+    _railPlugins.forEach(p => { try { if (window.JavisI18n && JavisI18n.addStrings) JavisI18n.addStrings(p.strings); } catch (e) {} });
+    try { const s = Alpine.store("nav"); s.i18nTick++; } catch (e) {}
+  }
   // Trả về [{label, foot, items:[...]}], bỏ id không tồn tại. Mục nào chưa xếp nhóm → dồn vào "Khác".
   function railGroups() {
     const seen = new Set(RAIL_TOP);
     const top = RAIL_TOP.map(id => RAIL_BY_ID[id]).filter(Boolean);
+    const idsOf = Object.fromEntries(railGroupIds().map(g => [g.id, g.ids]));
     const groups = RAIL_GROUPS.map(g => {
-      const items = (g.ids || [])
-        .map(id => { seen.add(id); return RAIL_AN.has(id) ? null : RAIL_BY_ID[id]; })
+      const items = (idsOf[g.id] || g.ids || [])
+        .map(id => { seen.add(id); return RAIL_AN.has(id) ? null : railItem(id); })
         .filter(Boolean);
       return { label: g.label, icon: g.icon || "", foot: !!g.foot, items };
     }).filter(g => g.items.length);
@@ -181,7 +272,8 @@
   function groupLabelOf(id) {
     if (RAIL_TOP.includes(id)) return "";   // a top row belongs to no group: leave the open group as it is
     if (["pet", "usage", "logs", "runtime"].includes(id)) id = "settings";
-    const g = RAIL_GROUPS.find(gr => (gr.ids || []).includes(id));
+    const p = _railPlugins.find(x => x.id === id);
+    const g = RAIL_GROUPS.find(gr => (p ? gr.id === p.group : (gr.ids || []).includes(id)));
     return g ? g.label : (RAIL_GROUPS.find(gr => gr.id === "bo_nao") || RAIL_GROUPS[0] || {}).label || "";
   }
 
@@ -199,6 +291,41 @@
       return rieng === `page.${id}.title` ? t(`page.${id}.label`) : rieng;
     },
   }]));
+
+  // E2 (2026-12-17): a plugin's page, opened from its menu item, inside the Javis frame (top bar, bell and menu stay).
+  // The page is the plugin's own, same origin, so it reads the dashboard's theme and font itself (javis.gate 2.2.2
+  // shows how); a theme change here is passed on to it at once. The page draws no title: the menu item is lit.
+  function renderPluginPage(el, id) {
+    const item = railItem(id);
+    el.classList.add("cview-flush");
+    _pageLeave = () => { el.classList.remove("cview-flush"); };
+    if (!item) {
+      el.innerHTML = '<div class="plugin-gone">' + esc(window.t("rail.plugin_gone")) + "</div>";
+      return;
+    }
+    el.innerHTML = '<iframe class="plugin-frame" src="' + esc(item.path) + '" title="' + esc(item.label) + '"></iframe>';
+    const frame = el.querySelector("iframe");
+    const passTheme = () => {
+      try {
+        const doc = frame.contentDocument;
+        if (doc && doc.documentElement) {
+          doc.documentElement.setAttribute("data-theme",
+            document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
+        }
+      } catch (e) {}
+    };
+    // A page that forbids being framed (X-Frame-Options: DENY, like the Javis Gate sign-in pages) loads as an error
+    // the dashboard cannot read: say so and offer the page in a tab of its own, never a blank area.
+    frame.addEventListener("load", () => {
+      let own = false;
+      try { own = !!(frame.contentDocument && frame.contentDocument.location.pathname.indexOf("/ext/") === 0); } catch (e) {}
+      if (own || el.querySelector(".plugin-gone")) return;
+      el.insertAdjacentHTML("afterbegin", '<div class="plugin-gone">' + esc(window.t("rail.plugin_no_frame")) +
+        ' <a href="' + esc(item.path) + '" target="_blank" rel="noopener">' + esc(window.t("rail.plugin_open_tab")) + "</a></div>");
+    });
+    window.addEventListener("javis-theme-change", passTheme);
+    _pageLeave = () => { window.removeEventListener("javis-theme-change", passTheme); el.classList.remove("cview-flush"); };
+  }
 
   // Trang tách từ Studio cũ - render container rồi gọi loader trong studio.js (window.JavisStudio).
   const STUDIO_PAGES = ["skills"];
@@ -759,6 +886,7 @@
       _tabHoiThoaiCho = "";
     }
     if (id === "chat")     return renderChat(el);
+    if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
     if (id === "resources") {
       if (!window.JavisResources) {
         el.innerHTML = placeholder(id, window.t("res.error"));
@@ -3315,6 +3443,25 @@
   // ---- Trang Tài khoản: workspace + đăng nhập ----
   async function renderAccount(el) {
     el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
+    // D6 (2026-12-17): an account that is not the owner gets its own page (member-account.js, lazy group "account"):
+    // its name, its linked Telegram and Zalo chats. The owner's page below is about the install.
+    const who = window.JavisAccount ? await window.JavisAccount.ready : null;
+    if (who && who.member) {
+      const gen = _renderGen;
+      if (window.JavisNapCham) await window.JavisNapCham.cho("account");
+      if (gen !== _renderGen) return;
+      if (window.JavisMemberAccount) {
+        // D7: the row that opens the menu order.
+        window.JavisMemberAccount.addRow({
+          id: "menu-order", onClick: openMenuOrder,
+          html: () => '<span class="ma-ico">' + ic("menu") + '</span><span class="ma-t">' + esc(t("menu_order.title")) +
+            '</span><span class="ma-chev">' + ic("chevron-right") + "</span>",
+        });
+        return window.JavisMemberAccount.render(el);
+      }
+      el.innerHTML = placeholder("account", window.t("cs.mod_not_ready", { ten: "member-account.js" }));
+      return;
+    }
     const s = await freshSettings();
     const auth = s.auth || {};
     // 2026-11-09 (owner): Security has its own tab: account state, 2FA, devices signed in, sign-in history.
@@ -4848,7 +4995,7 @@
         try { localStorage.setItem("javis_rail_collapsed", this.collapsed ? "1" : "0"); } catch (e) {}
       },
       go(id) {
-        const item = RAIL_ITEMS.find(i => i.id === id);
+        const item = railItem(id);
         if (item && item.launch) { item.launch(); recomputeGraph(); return; }  // launcher: không đổi view
         const gl = groupLabelOf(id); if (gl) this.openGroup = gl;   // giữ nhóm chứa mục vừa mở luôn bung ra
         navigateTo(id);
@@ -6331,6 +6478,8 @@
 
   function boot() {
     document.body.classList.add("has-rail");
+    loadPluginMenu();   // E2: the plugins' menu items (none: nothing changes)
+    loadMenuOrder();    // D7: an account's own menu order (the owner keeps the app's)
     // Áp lại trạng thái thu gọn panel Vault ĐÃ LƯU ngay lúc tải trang (nút bấm gắn trong
     // _vtWire, nhưng chờ tới đó mới áp thì panel nháy to rồi mới thu).
     try { if (localStorage.getItem("javis_vault_thu") === "1") document.body.classList.add("vault-thu"); } catch (e) {}

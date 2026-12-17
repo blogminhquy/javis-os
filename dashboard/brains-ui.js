@@ -91,9 +91,15 @@
   const RETRY_MS = [2000, 3000, 5000, 8000, 13000, 20000, 30000];
   let retries = 0, retryTimer = null;
 
+  // E2 (2026-12-17): an account that is not the owner (account-mode.js) lists only the brains it was granted, from
+  // its own route. The owner's list is unchanged.
+  async function isMember() {
+    try { return !!(window.JavisAccount && (await window.JavisAccount.ready).member); } catch (e) { return false; }
+  }
+
   async function fetchBrains() {
     try {
-      const resp = await fetch("/brains");
+      const resp = await fetch((await isMember()) ? "/me/brains" : "/brains");
       if (!resp || resp.ok === false) return null;
       const data = await resp.json();
       return data && Array.isArray(data.brains) ? data : null;
@@ -118,6 +124,7 @@
     // brain) instead of a second fetch later.
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; restoreSaved = true; }
     const brains = data.brains;
+    const member = await isMember();
     // Redrawing the list is not a brain switch: the brain in use before is selected again afterwards, silently.
     const before = sel.value;
     [...sel.querySelectorAll("option[data-brain]")].forEach((o) => o.remove());
@@ -139,23 +146,34 @@
       opt.dataset.notes = String(b.notes || 0) + (b.notes_capped ? "+" : "");
       // F1: the folder of the main brain a sub brain sits under ("" = a main brain); the picker nests rows by it.
       opt.dataset.parent = b.parent || "";
+      // E2: for an account, whether it may write there ("1") or only read ("0"); the picker says which.
+      if (member) opt.dataset.writable = b.writable ? "1" : "0";
       frag.appendChild(opt);
     });
+    if (member && defOpt) {
+      // The install's default brain is an entry only when it was granted; outside folders are never an account's.
+      const granted = brains.some((b) => b.is_default);
+      defOpt.hidden = defOpt.disabled = !granted;
+      [...sel.querySelectorAll("option[data-custom]")].forEach((o) => o.remove());
+      [...sel.querySelectorAll("optgroup")].forEach((g) => { if (!g.querySelector("option")) g.remove(); });
+    }
     const firstOther = sel.querySelector("optgroup");
     if (firstOther) sel.insertBefore(frag, firstOther);
     else sel.appendChild(frag);
 
     // Dọn folder ngoài hỏng/trùng TRƯỚC khi khôi phục lựa chọn (đừng khôi phục về path đã chết).
-    const moved = await pruneCustomBrains(brains);
-    const has = (v) => [...sel.options].some((o) => o.value === v);
+    const moved = member ? false : await pruneCustomBrains(brains);
+    const has = (v) => [...sel.options].some((o) => o.value === v && !o.disabled);
     if (!moved) {
       if (!before || has(before)) {
         if (before && sel.value !== before) sel.value = before;
       } else {
         // The brain in use is gone from the list: deleted (here or on another device), or the saved choice app.js
-        // selected at startup no longer exists. Go to Brain Default and say so, so every page follows.
-        sel.value = "brain";
-        localStorage.setItem("javis.graphSource", "brain");
+        // selected at startup no longer exists. Go to Brain Default and say so, so every page follows. An account whose
+        // grants do not hold Brain Default goes to the first brain it was granted.
+        const first = member && !has("brain") ? [...sel.options].find((o) => !o.disabled && o.dataset.brain) : null;
+        sel.value = first ? first.value : "brain";
+        localStorage.setItem("javis.graphSource", sel.value);
         sel.dispatchEvent(new Event("change"));
       }
     }
