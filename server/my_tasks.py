@@ -768,6 +768,16 @@ class MyTasks:
         if task.get("habit") and not task.get("repeat"):
             task["repeat"] = {"unit": "day", "n": 1}
         data = self.load(brain)
+        # One checklist row, one task per brain. The route holds _io across lookup and insert.
+        # A retry must never overwrite a later edit or tick on the Tasks page.
+        key = str(p.get("chat_key") or "")
+        if re.fullmatch(r"[a-f0-9]{32}", key) and not task.get("repeat") and task["kind"] == "task":
+            existing = next((t for t in data["tasks"] if t.get("chat_key") == key), None)
+            if existing:
+                return {"ok": True, "task": existing, "rev": data["rev"]}
+            task["chat_key"] = key
+            if p.get("chat_done") is True:
+                task.update(status="done", done_at=now, done_by="me")
         data["tasks"].append(task)
         self.save(brain, data)
         return {"ok": True, "task": task, "rev": data["rev"]}
@@ -844,6 +854,8 @@ class MyTasks:
             return _err("dữ liệu việc không hợp lệ", "invalid task data")
         data = self.load(brain)
         if self._find(data, task["id"]) is None:
+            if task.get("chat_key") and any(t.get("chat_key") == task["chat_key"] for t in data["tasks"]):
+                task.pop("chat_key")
             data["tasks"].append(task)
             self.save(brain, data)
         return {"ok": True, "rev": data["rev"]}
@@ -862,6 +874,7 @@ class MyTasks:
         if copy:
             item["id"] = "m_" + uuid.uuid4().hex[:10]
             item["created_at"] = item["updated_at"] = _now()
+        item.pop("chat_key", None)  # The original conversation stays in its brain.
         _set_tags(item, [])   # tags belong to a brain
         dst = self.load(to_brain)
         dst["tasks"].append(item)

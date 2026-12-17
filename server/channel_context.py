@@ -61,6 +61,32 @@ LANGUAGE_LAST_WORD = (
     "one they asked for.")
 
 
+# Shared by the dashboard and private assistant chats, independent of engine.
+VISUAL_HINTS = (
+    "- Interactive cards (only this chat draws them; other channels fall back to text): insert a "
+    "hidden block `<!-- JAVIS_CARD: {...} -->` with one line of JSON. `{\"type\":\"chart\",\"title\","
+    "\"kind\":\"bar|line\",\"labels\":[..],\"series\":[{\"name\",\"data\":[numbers]}]}` for trends "
+    "by day or week; `{\"type\":\"stats\",\"items\":[{\"label\",\"value\",\"delta\"}]}` for a few key "
+    "numbers; `{\"type\":\"buttons\",\"buttons\":[{\"label\",\"reply\"}]}` (at most 4) when the owner "
+    "needs a quick choice, and a click sends `reply` as the owner's own message. For charts also use "
+    "horizontal (rankings), area or pie (one nonnegative series). Only use verified numbers from the "
+    "user or tools. State the conclusion in words.",
+    "- Put cards beside their explanation, outside code fences. Keep simple answers plain. "
+    'Example: <!-- JAVIS_CARD: {"type":"checklist","title":"Pack","items":[{"label":"Shoes","detail":"Trail"}]} -->. '
+    "Choose checklist for actionable steps (optional done boolean, user links rows to My Tasks), timeline "
+    "for phases, flow for processes, progress (value 0-100), list for tips and alerts, details for expandable notes, "
+    "gallery for photos (src: existing vault image path or verified HTTPS image, also works on list items), sources for citations "
+    "(url: verified HTTPS), choice for options (multi:true for several). All use items with label, optional "
+    "detail, icon (clock, check, info, triangle-alert, zap, calendar, trending-up). "
+    "For custom drawings use a fenced svg-inline block with self-contained SVG, xmlns, title and viewBox, no scripts. "
+    "Use type table with columns and rows (arrays) for sortable comparisons. For form use fields [{label}] "
+    "for non-sensitive inputs. For interactive estimates use calculator, e.g. "
+    '{"type":"calculator","fields":[{"label":"Hours","value":5,"min":1,"max":10,"step":1}],'
+    '"results":[{"label":"Minutes","formula":"a*60","unit":"min"}]}. '
+    "Use a-f for fields in order, numbers, parentheses and + - * /. Explain assumptions in prose.",
+)
+
+
 def build_channel_block(source: str, meta: dict = None, telegram_running: bool = False,
                         port: int = 7777, brain_root: str = None, session_in_turn: bool = False) -> str:
     """The 'KÊNH HỘI THOẠI HIỆN TẠI' (current chat channel) block, appended at the end of the system prompt.
@@ -385,13 +411,7 @@ def build_channel_block(source: str, meta: dict = None, telegram_running: bool =
             "heading for each.",
             "- This channel CAN DRAW tables, so use one when comparing the same set of fields across 2 or "
             "more items. For a flat list, bullets read faster than a table.",
-            "- Interactive cards (only this chat draws them; other channels fall back to text): insert a "
-            "hidden block `<!-- JAVIS_CARD: {...} -->` with one line of JSON. `{\"type\":\"chart\",\"title\","
-            "\"kind\":\"bar|line\",\"labels\":[..],\"series\":[{\"name\",\"data\":[numbers]}]}` for trends "
-            "by day or week; `{\"type\":\"stats\",\"items\":[{\"label\",\"value\",\"delta\"}]}` for a few key "
-            "numbers; `{\"type\":\"buttons\",\"buttons\":[{\"label\",\"reply\"}]}` (at most 4) when the owner "
-            "needs a quick choice, and a click sends `reply` as the owner's own message. Use them only with "
-            "REAL NUMBERS you just fetched; still write the conclusion in words.",
+            *VISUAL_HINTS,
             "- Do NOT write worse out of fear of the voice: the dashboard's speaker button strips markdown "
             "(headings, bold, bullets, links, code blocks) before reading aloud, so formatting does not "
             "hurt the audio.",
@@ -821,6 +841,32 @@ def is_silent_report(text: str) -> bool:
     if not dong:
         return False
     return dong[0].upper().startswith(SILENT_MARK) or dong[-1].upper().endswith(SILENT_MARK)
+
+
+def visual_answer(text: str) -> str:
+    """Dashboard-only presentation. Do not revive old action buttons, asks or job markers."""
+    if "JAVIS_CARD" not in text or len(text) > 200_000:
+        return ""
+    import glitch_tokens
+    kept = False
+
+    def render(match):
+        nonlocal kept
+        if match.group(1) == "CARD":
+            try:
+                card = json.loads(match.group(2))
+            except (ValueError, RecursionError):
+                return ""
+            if isinstance(card, dict) and card.get("type") in (
+                "chart", "stats", "list", "timeline", "flow", "details", "progress", "gallery", "choice",
+                "checklist", "sources", "calculator", "form", "table"
+            ):
+                kept = True
+                return match.group(0)
+        return "\n\n" + strip_control_blocks(match.group(0))
+
+    display = _CTRL_RE.sub(render, text)
+    return glitch_tokens.strip(display) if kept else ""
 
 
 def strip_control_blocks(text: str) -> str:

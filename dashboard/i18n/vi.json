@@ -1,4 +1,11 @@
 {
+  "visual.add": "Thêm vào Việc của tôi",
+  "visual.linked": "Đã liên kết với Việc của tôi",
+  "visual.filter": "Lọc các hàng",
+  "visual.send": "Gửi câu trả lời",
+  "visual.error": "Chưa đồng bộ được với Việc của tôi. Bấm để thử lại.",
+  "visual.local": "Trình duyệt chưa lưu được dấu tích.",
+  "visual.open": "Xem trong Việc của tôi",
   "setup.account": "Tài khoản",
   "setup.profile": "Cá nhân hóa",
   "setup.ai": "Kết nối AI",
