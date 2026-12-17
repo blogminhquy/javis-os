@@ -136,9 +136,8 @@
   //  - A touch screen (the MAIN pointer is a finger) keeps Enter as a new line like every messaging app: an on-screen
   //    keyboard has no Shift+Enter, so sending on Enter would make a multi-line message impossible. Measured with
   //    pointer: coarse, not screen width, so a touch laptop with a mouse still sends on Enter.
-  //  - Unless a hardware keyboard is typing (issue #2486, 2026-12-17: an iPad with a Magic Keyboard still reports
-  //    pointer: coarse, so Enter never sent). See hardwareKeyboard below; there is no setting for this.
-  //  - Shift+Enter is always a new line; Cmd+Enter or Ctrl+Enter always sends (no on-screen keyboard can type them).
+  //  - Unless a hardware keyboard types (an iPad reports pointer: coarse anyway): hardwareKeyboard below.
+  //  - Shift+Enter is always a new line; Cmd/Ctrl+Enter always sends.
   // `win` is for tests only.
   function touchMain(win) {
     win = win || (typeof window !== "undefined" ? window : null);
@@ -151,16 +150,9 @@
     return !touchMain(win) || hardwareKeyboard(win);
   }
 
-  // Is a hardware keyboard typing on this touch device right now? Browsers never say so directly, so two things must
-  // both hold, which keeps a phone's on-screen keyboard on "Enter = new line" even when one guess goes wrong:
-  //  1. a sign a keyboard or trackpad is attached: (any-pointer: fine) matches (a Magic Keyboard's trackpad, a mouse),
-  //     or this page saw a key no on-screen keyboard sends (a modifier pressed on its own, Tab, Escape, Cmd/Ctrl/Alt
-  //     held). Arrow keys do not count: the Gboard and Samsung editing panels send them. Shift held while typing does
-  //     not count either: iOS sets shiftKey on capitals typed on screen.
-  //  2. no on-screen keyboard is up: the visible viewport is not much shorter than the tallest seen at this width.
-  //     A hardware keyboard leaves only the small shortcut bar (under 100px); an on-screen one takes 250px or more.
-  //     A floating on-screen keyboard does not shrink it, which is why sign 1 is needed too. A Split View window or a
-  //     zoomed page only ever makes this look like an on-screen keyboard: Enter is then a new line, as before.
+  // Issue #2486: a hardware keyboard on a touch device. Both must hold: (1) a keyboard or trackpad is attached
+  // ((any-pointer: fine), or a key no on-screen keyboard sends; not arrows, not Shift on capitals) and (2) no
+  // on-screen keyboard is up (viewport not 150px shorter than the tallest seen at this width).
   var HW_ONLY_KEYS = { Shift: 1, Control: 1, Alt: 1, Meta: 1, Tab: 1, Escape: 1, CapsLock: 1 };
   var SOFT_KB_MIN_PX = 150;
   var kb = { hwKey: false, tallest: {} };
@@ -171,7 +163,6 @@
     var vv = win && win.visualViewport;
     return vv && vv.height ? vv.height * (vv.scale || 1) : 0;
   }
-  // Remember the tallest visible viewport per window width (a rotation or a resized window starts a new record).
   function noteViewport(win) {
     win = win || (typeof window !== "undefined" ? window : null);
     var h = viewportHeight(win), w = String(Math.round((win && win.innerWidth) || 0));
