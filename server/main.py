@@ -18881,7 +18881,17 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     # "urgent" in the bell on every run, so an hourly job rang 24 times a day.
     scheduled = source in _OWNER_SCHEDULED
     to = _notice_recipient(user_id, kind)
-    if to == identity.OWNER_ID:
+    if str(owner_chat or "").startswith(agent_notices.PREFIX):
+        if not brain or to != identity.OWNER_ID:
+            return False, "invalid assistant notice"
+        try:
+            owner_chat = await asyncio.to_thread(_notice_destination, brain, owner_chat)
+        except Exception as exc:
+            return False, f"assistant chat unavailable ({type(exc).__name__})"
+        # An explicitly requested assistant notice belongs in the private chat, even for bell-only reminders.
+        in_chat = True
+        route = {"chat": owner_chat[len(WEB_CHAT_PREFIX):], "brain": _brain_key(brain)}
+    elif to == identity.OWNER_ID:
         route = _report_route(owner_chat, brain, kind, quiet=quiet if scheduled else (quiet or filtered),
                               filtered=False if scheduled else filtered)
     else:
@@ -19436,6 +19446,7 @@ async def _webhook_send(chat_id, text, viec=None, web="", brain="", dedup=""):
 
 
 webhook_feature = webhook_lazy.register(app, dict(
+    brain_root=_brain_root,
     state_dir=lambda: cfgmod.STATE_DIR,
     run_task=lambda brain, text, level: reminders_feature._run_task(
         brain, text, level, intro=__import__("webhook_triggers").TASK_INTRO),
@@ -27133,6 +27144,7 @@ async def _chat_socket(ws):
             # the Partners-page assistant of this chat ("" elsewhere), host-resolved, for javis_schedule. An
             # extra key like the chatbot turn's `bot_id`: turn_context.py is pinned by the native profile evidence.
             _luot_turn["assistant"] = _session_assistant(conv_sid, brain, store.get_session)
+            _luot_turn["notice_request"] = agent_notices.request_text(user_text)
             _luot_token = turn_context.bind(_luot_turn)
             # Ghi vào sổ lượt đang chạy để tool giao việc biết kết quả phải về khung chat này
             # khi model quên truyền chat_id (luot_dang_chay.py, 0.64.49). Kèm id tin và lời người
@@ -39772,6 +39784,25 @@ def _agent_jobs_key(root, slug, register=False):
         return None
     row = _resonance_store().agent(root, slug)
     return row["agent_key"] if row and row.get("status") == "active" else None
+
+
+import agent_notices  # noqa: E402
+
+
+def _notice_agent_key(brain, slug, register=False):
+    root = _brain_key(brain)
+    if not _agent_md_path(root, slug) or javis_core.is_core_slug(slug):
+        return None
+    return _agent_jobs_key(root, slug, register=register)
+
+
+def _notice_destination(brain, address):
+    return agent_notices.destination(address, _brain_key(brain), _notice_agent_key, _brain_keys,
+                                     get_store(), _resonance_store())
+
+
+agent_notices.configure(lambda brain, slug: _notice_agent_key(brain, slug, register=True),
+                        _notify_owner, _cung_brain)
 
 
 def _agent_jobs_keys(root):

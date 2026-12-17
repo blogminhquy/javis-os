@@ -138,6 +138,7 @@ class WebhookDeps:
     call_tool: Optional[Callable] = None
     # (brain) -> bool: does the hook's brain folder still exist? None = not checked (tests)
     brain_exists: Optional[Callable] = None
+    brain_root: Optional[Callable] = None
     # async list_tools(brain, level) -> [{"fn", "description", "schema"}]: the tools the hub lists for that brain at that
     # level (#2103: the picker of a hook that runs a tool directly, and the check when it is saved). None = no check.
     list_tools: Optional[Callable] = None

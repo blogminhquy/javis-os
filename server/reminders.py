@@ -557,7 +557,7 @@ class RemindersFeature:
     def _create(self, brain: str, text: str, *, delay_min=None, at=None, due_at=None,
                 chat_id="", mode="notify", repeat_min=0, label="", cron=None, script="",
                 created_by="user", allow_no_channel=False, muc_quyen=None,
-                remember_last=False, speak=False, call=False, bot_id="", agent="") -> dict:
+                remember_last=False, speak=False, call=False, bot_id="", agent="", origin_chat="") -> dict:
         mode = mode if mode in VALID_MODE else "notify"
         mq = str(muc_quyen or "").strip().lower()
         mq = mq if mq in VALID_MUC_QUYEN else MUC_QUYEN_MAC_DINH
@@ -611,6 +611,8 @@ class RemindersFeature:
         if re.fullmatch(r"bot_[A-Za-z0-9_-]{1,64}", bid):
             rem["bot_id"] = bid
         # made in a partner chat -> it runs as that assistant and the Tasks page files it under it.
+        if origin_chat:
+            rem["origin_chat"] = str(origin_chat).strip()
         ag = agent_slug(agent)
         if ag:
             rem["agent"] = ag
@@ -988,6 +990,8 @@ class RemindersFeature:
                 # not repeated by a retry, and one whose outcome is unknown is not repeated either.
                 _turn = turn_context.make("reminder", chat_id=str(rem.get("chat_id") or ""), job=job)
                 _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
+                _turn.update(assistant=extra.get("agent", ""), job_chat=_turn["chat_id"],
+                             origin_chat=rem.get("origin_chat", ""))
                 tok = turn_context.bind(_turn)
                 try:
                     rid_tok = _RUN_RID.set(str(rem.get("id") or ""))
@@ -1578,6 +1582,7 @@ class RemindersFeature:
                         call=_truthy(p.get("call")),
                         bot_id=str(p.get("bot_id") or ""),
                         agent=str(p.get("agent") or ""),
+                        origin_chat=p.get("origin_chat") or "",
                     )
             except NotifyNotReady as e:
                 # can_force: chỗ gọi (dashboard/chat) hỏi lại người dùng rồi tạo tiếp với

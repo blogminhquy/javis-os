@@ -19,8 +19,8 @@ because putting an edited file back needs its old text, which this snapshot does
 The snapshot covers the whole brain, and loops, reminders and Kanban jobs keep running while a chat turn
 does. Owner, 27/11/2026: a background flow for a POSCake order created "Nhắc thanh toán đơn 3472" during
 an unrelated chat, and the chat got "Đã tạo lịch" lines for it. So an item counts for the turn only when
-it is not someone else's: a schedule or loop that names another dashboard chat is that chat's, and one
-that appeared while background work ran in the brain (memory_control.background_writer) is that work's.
+its recorded origin matches. The delivery address may be different. Older records use the recipient
+and the background writer ledger.
 A schedule that fired or was paused is not one the turn removed.
 """
 from __future__ import annotations
@@ -54,6 +54,12 @@ def _mtimes(folder: Path, pattern: str) -> Dict[str, int]:
     return out
 
 
+def _reminder_title(row: dict) -> str:
+    label = str(row.get("label") or row.get("text") or row.get("id") or "")
+    when = localefmt.format_ts(row["due_at"], "%d/%m %H:%M") if row.get("due_at") else ""
+    return f"{label[:102]} · {when}" if when else label[:120]
+
+
 def _pending_reminders(root: Path) -> Dict[str, str]:
     try:
         d = json.loads((root / "Javis" / "reminders.json").read_text(encoding="utf-8"))
@@ -71,7 +77,8 @@ def _reminder_rows(root: Path) -> Dict[str, dict]:
     return {str(r.get("id")): r for r in (d or {}).get("reminders", []) if isinstance(r, dict) and r.get("id")}
 
 
-_OWNER_RE = re.compile(r"^owner_chat:\s*(.*?)\s*$", re.M)
+_ORIGIN_RE = re.compile(r"^origin_chat:[ \t]*(.*)$", re.M)
+_OWNER_RE = re.compile(r"^owner_chat:[ \t]*(.*)$", re.M)
 
 
 def _loop_owner(root: Path, slug: str) -> str:
@@ -79,7 +86,7 @@ def _loop_owner(root: Path, slug: str) -> str:
         head = (root / "Javis" / "loops" / f"{slug}.md").read_text(encoding="utf-8")[:3000]
     except OSError:
         return ""
-    m = _OWNER_RE.search(head)
+    m = _ORIGIN_RE.search(head) or _OWNER_RE.search(head)
     return m.group(1).strip().strip("\"'") if m else ""
 
 
@@ -105,11 +112,20 @@ def _background_at(root: Path, ts: float) -> bool:
 def _someone_elses(root: Path, chat: str, item_chat: str, ts: float) -> bool:
     """True when this change belongs to another chat or to background work, not to the turn of `chat`."""
     item_chat = str(item_chat or "").strip()
+    if chat and item_chat == "background":
+        return True
     if chat and item_chat == chat:
         return False
     if chat and item_chat.startswith("web:"):
         return True
     return _background_at(root, ts)
+
+
+def _other_reminder(root, chat, row, timestamp):
+    origin = row.get("origin_chat") or row.get("chat_id")
+    if chat and not str(origin or "").strip():
+        return True
+    return _someone_elses(root, chat, origin, timestamp)
 
 
 def snapshot(brain_root) -> dict:
@@ -155,9 +171,9 @@ def diff(before: Optional[dict], brain_root, chat: str = "") -> List[dict]:
             if key not in old:
                 if kind == "reminder":
                     r = rows.get(key) or {}
-                    if _someone_elses(root, chat, r.get("chat_id"), float(r.get("created_at") or 0)):
+                    if _other_reminder(root, chat, r, float(r.get("created_at") or 0)):
                         continue
-                    title = new[key]
+                    title = _reminder_title(r) if r else new[key]
                 else:
                     owner = _loop_owner(root, key) if kind == "loop" else ""
                     if _someone_elses(root, chat, owner, _file_mtime(root, kind, key)):
@@ -176,7 +192,7 @@ def diff(before: Optional[dict], brain_root, chat: str = "") -> List[dict]:
                     # Fired (done/failed) or paused is not a removal; only a cancel or a delete is.
                     if r is not None and r.get("status") != "cancelled":
                         continue
-                    if r is not None and _someone_elses(root, chat, r.get("chat_id"), 0.0):
+                    if _other_reminder(root, chat, r or {}, 0.0):
                         continue
                 items.append({"kind": kind, "id": key, "title": (old[key] if kind == "reminder" else key) or key,
                               "act": "removed"})

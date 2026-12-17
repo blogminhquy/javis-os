@@ -18,6 +18,7 @@ No path here calls a model except the hook's own AI action (and incident triage,
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 import json
 import random
 import sqlite3
@@ -577,10 +578,12 @@ class WebhookWorker:
                     out = await webhook_actions.run_http(a, ctx, self.deps.http_transport, self.deps.resolve)
                 elif a["kind"] == "apps_script":
                     out = await webhook_actions.run_apps_script(a, ctx, self.deps.http_transport, self.deps.resolve)
-                elif a["kind"] == "tool":
-                    out = await webhook_actions.run_tool(a, ctx, self.deps.call_tool, level, args)
                 else:
-                    out = await webhook_actions.run_plugin(a, ctx, found, level, reserved=bool(held))
+                    with self._background(hook, brain, level):
+                        if a["kind"] == "tool":
+                            out = await webhook_actions.run_tool(a, ctx, self.deps.call_tool, level, args)
+                        else:
+                            out = await webhook_actions.run_plugin(a, ctx, found, level, reserved=bool(held))
             except Exception as e:
                 out = webhook_actions.Outcome("unknown", f"{type(e).__name__}: {e}"[:300], maybe_acted=True)
             webhook_store._crash("after_dispatch")
@@ -690,6 +693,21 @@ class WebhookWorker:
         v = h.get("ai_triage")
         return bool(v) if v is not None else bool(h.get("legacy"))
 
+    @contextmanager
+    def _background(self, hook, brain, level):
+        """Keep both keyed tools and engines without a turn key out of concurrent dashboard turns."""
+        import memory_control
+        import turn_context
+        root = self.deps.brain_root(brain) if self.deps.brain_root else brain
+        turn = turn_context.make("background")
+        turn.update(brain=brain, job_chat=str(hook.get("chat_id") or "").strip())
+        token = turn_context.bind(turn)
+        try:
+            with memory_control.background_writer(root, level):
+                yield
+        finally:
+            turn_context.reset(token)
+
     async def _run_ai(self, hook: dict, brain: str, level: str, body: bytes, ct: str, base: dict,
                       fields: dict, b: dict) -> tuple:
         """The hook's task or workflow: the only delivery that calls a model. The event and delivery ids go into the
@@ -699,10 +717,12 @@ class WebhookWorker:
                               ids={"event": base["event_id"], "delivery": b.get("delivery_id", "")})
         result, error, needs_input = "", "", False
         try:
-            if hook.get("target") == "workflow":
-                result, error, needs_input = await self.deps.run_workflow(brain, hook.get("workflow", ""), prompt, level)
-            else:
-                result, error = await self.deps.run_task(brain, prompt, level)
+            with self._background(hook, brain, level):
+                if hook.get("target") == "workflow":
+                    result, error, needs_input = await self.deps.run_workflow(
+                        brain, hook.get("workflow", ""), prompt, level)
+                else:
+                    result, error = await self.deps.run_task(brain, prompt, level)
         except Exception as e:
             error = f"{type(e).__name__}: {e}"
         if error and not result:
