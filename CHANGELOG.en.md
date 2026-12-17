@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.751.0] - 2026-12-17
+### Added
+- **Other users can join a team chat.** The owner adds an account that is granted the team's brain; that person reads and writes in the team, and each message keeps its real sender. Their screens come later.
+- **Each person has their own unread count and notices.** Someone named in a message gets one notice in their own inbox, unless they muted the team. Another person reading never clears the owner's unread mark.
+### Security
+- **Taking access back works at once.** A person removed from the team, locked, or no longer granted the brain stops reading and getting new messages. The team's assistants never read or answer other users' messages, since they run with the owner's rights.
+- **Other users' words never pass for the owner's.** Their messages stay out of Javis's learning and memory, show on the owner's Team page with the sender's name, and they never see server errors or the owner's plan details.
+
 ## [0.750.1] - 2026-12-17
 ### Fixed
 - **Customer bots no longer send Javis's internal notices.** Notices such as "stuck repeating a step" or "out of tool rounds" now fail the turn: the customer gets nothing and the person on duty is alerted like any failed turn (#2481).
