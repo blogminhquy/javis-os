@@ -77,6 +77,24 @@ def created_by(record) -> str:
     return identity.created_by((record or {}).get("user_id") if isinstance(record, dict) else "")
 
 
+def detach_user(user_id, to: str) -> int:
+    """An account was removed (accounts.remove): the links it made move to `to`, an id no account can take, so a later
+    account with the same id does not own them. They never become the owner's either. Returns how many moved."""
+    uid, dest = identity.creator(user_id), identity.clean_user_id(to)
+    if not uid or not dest:
+        return 0
+    with _LOCK:
+        d = _read_raw()
+        n = 0
+        for rec in d.values():
+            if isinstance(rec, dict) and rec.get("user_id") == uid:
+                rec["user_id"] = dest
+                n += 1
+        if n:
+            _write_raw(d)
+        return n
+
+
 def create(brain: str, path: str, nhan: str = "", user_id=None) -> dict:
     """Tạo (hoặc lấy lại) link của một file. Trả bản ghi kèm `token`."""
     brain = str(brain or "brain")

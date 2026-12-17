@@ -163,6 +163,34 @@ def hide_hub_token(text):
     return text.replace(tok, "[hub token hidden]") if tok and tok in text else text
 
 
+def account_body_refusal(body) -> bool:
+    """True when the body of a hub call made with an account's turn key carries the install's hub token: as written,
+    in a JSON string once decoded (\\u escapes), or percent-decoded (a URL). A tripwire: a token cut in pieces or
+    encoded some other way still passes, which is why the engine's own reads are fenced first (engine_grants.py)."""
+    if not isinstance(body, str) or not body:
+        return False
+    try:
+        tok = hub_token()
+    except Exception:  # noqa: BLE001
+        return False
+    if not tok or len(tok) < 16:
+        return False
+    texts = [body, unquote(body)]
+    try:
+        stack = [json.loads(body)]
+    except ValueError:
+        stack = []
+    while stack and len(texts) < 2000:
+        v = stack.pop()
+        if isinstance(v, str):
+            texts += [v, unquote(v)]
+        elif isinstance(v, dict):
+            stack += list(v.values())
+        elif isinstance(v, list):
+            stack += v
+    return any(tok in t for t in texts)
+
+
 def vault_header_refused(p) -> bool:
     """True when a client-sent vault path points at Javis's own state instead of a brain (security fix, 2026-11-10).
 
@@ -1229,6 +1257,107 @@ _ACCOUNT_INSTRUCTION_FILES = frozenset({"claude.md", "claude.local.md", "agents.
                                         "grok.md"})
 
 
+# Folders of a brain that hold the owner's own traffic rather than the brain's shared knowledge (2026-12-17): the owner's
+# chat transcripts (memory/conversations, main.log_conversation), files sent on Telegram and by customers (inbox/), the
+# raw logs of runs made with the owner's rights (Javis/loop-log, memory/agents/<slug>/runs) and of learning from the
+# owner's chats (Javis/learn-log, Javis/learn-staging), the copies of a prompt Javis writes for Antigravity
+# (.javis-agy), and learned notes that carry customer chat text (Javis/learned/**/*.private.json). They are the same
+# folders the brain's git backup leaves out (git_brain.py). Distilled knowledge (memory/MEMORY.md, memory/facts, wiki,
+# notes, skills) stays readable: it is what the brain is shared for. Compared case-folded, a name's trailing dots and
+# spaces ignored, like the write refusals below.
+_ACCOUNT_PRIVATE_DIRS = (("memory", "conversations"), ("inbox",), ("javis", "loop-log"), ("javis", "learn-log"),
+                         ("javis", "learn-staging"), (".javis-agy",))
+
+
+def account_private_rel(rel) -> bool:
+    """Is `rel` (a path relative to a brain's root) one of the owner's private folders of that brain, or inside one
+    (`_ACCOUNT_PRIVATE_DIRS`, an agent's raw runs, a learned note marked private)."""
+    parts = [x.rstrip(". ").casefold() for x in Path(str(rel)).parts if x not in ("", ".")]
+    if any(tuple(parts[:len(pre)]) == pre for pre in _ACCOUNT_PRIVATE_DIRS):
+        return True
+    if len(parts) >= 4 and parts[0] == "memory" and parts[1] == "agents" and parts[3] == "runs":
+        return True
+    return len(parts) >= 3 and parts[:2] == ["javis", "learned"] and parts[-1].endswith(".private.json")
+
+
+def _account_brain_roots(vault_root, who) -> list:
+    """The resolved brain roots an account's read in `vault_root` may land in: the brain itself and, in a sub brain,
+    its main brain when the account may read it (sub_brain.readable_parent)."""
+    roots = []
+    for r in (vault_root,):
+        try:
+            roots.append(Path(r).resolve())
+        except (OSError, TypeError, RuntimeError):
+            pass
+    try:
+        import sub_brain
+        parent = sub_brain.readable_parent(vault_root, who) if vault_root else None
+        if parent is not None:
+            roots.append(Path(parent).resolve())
+    except Exception:  # noqa: BLE001 - no main brain to add
+        pass
+    return roots
+
+
+def _private_in(p, roots) -> bool:
+    """Does `p` sit in one of the owner's private folders of any of the brain roots `roots`."""
+    try:
+        rp = Path(p).resolve()
+    except (OSError, TypeError, RuntimeError):
+        return True
+    for root in roots:
+        try:
+            rel = rp.relative_to(root)
+        except ValueError:
+            continue
+        if account_private_rel(rel):
+            return True
+    return False
+
+
+_ACCOUNT_CLOSED = ("ERROR: this account may no longer read this brain (the account was locked, or its access to the "
+                   "brain was taken back). Stop here and tell the person to ask the owner.")
+_ACCOUNT_PRIVATE = ("ERROR: this path is in one of the owner's private folders of this brain (chat transcripts, "
+                    "received files, run logs). This account cannot read, list or search them. Use the rest of the "
+                    "brain.")
+
+
+def _account_read_closed(vault_root) -> str:
+    """For the turn of an account that is not the owner: a refusal when that account is no longer open or may no longer
+    open the turn's brain, asked again at every read (2026-12-17). A turn of the API engines builds its hub tools once
+    and runs up to 500 tool rounds, so without this a lock or a brain taken back would not reach a running turn's
+    reads. "" for every other turn."""
+    who = _hub_account()
+    if not who:
+        return ""
+    if who == identity.NO_ACCOUNT:
+        return _ACCOUNT_CLOSED
+    turn = turn_context.current() or {}
+    name = str(turn.get("brain_name") or "")
+    if not name and vault_root:
+        try:
+            name = brain_scope.name(Path(vault_root).resolve(), _brains_dir()) or ""
+        except Exception:  # noqa: BLE001 - no name: closed
+            name = ""
+    if not (access.account_open(who) and name and access.brain_allowed(who, name)):
+        return _ACCOUNT_CLOSED
+    return ""
+
+
+def _account_read_refusal(p, vault_root, checked=False) -> str:
+    """For an account's turn: `_account_read_closed`, then a refusal when `p` is in one of the owner's private folders
+    of the brain (`account_private_rel`). "" for every other turn and every other path."""
+    who = _hub_account()
+    if not who:
+        return ""
+    closed = "" if checked else _account_read_closed(vault_root)
+    if closed:
+        return closed
+    if p is not None and _private_in(p, _account_brain_roots(vault_root, who)):
+        return _ACCOUNT_PRIVATE
+    return ""
+
+
 def _account_write_refusal(p, vault_root, workspace_root) -> str:
     """Refusal text when the turn of an account that is not the owner writes into a brain it may only read, or where
     the owner's turns take instructions from (`_ACCOUNT_READ_ONLY`, and every protected path), "" otherwise and for
@@ -1387,6 +1516,9 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
     async def _read(args):
         rel = (args or {}).get("path")
         _off, _lim = (args or {}).get("offset"), (args or {}).get("limit")
+        closed = _account_read_closed(vault_root)
+        if closed:
+            return closed
         try:
             p = _safe_read_path(vault_root, rel, cho_phep_staging=staging,
                                 workspace_root=workspace_root)
@@ -1406,6 +1538,9 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
                     f"được. Javis khoá tool file trong brain để một lượt chat không đọc lung "
                     f"tung trên máy. Đọc được: đường dẫn tương đối trong brain, và file người "
                     f"dùng vừa đính kèm vào khung chat.")
+        refused = _account_read_refusal(p, vault_root, checked=True)
+        if refused:
+            return refused
         if not p.is_file():
             return f"ERROR: không có file '{rel}'"
         # Security (2026-11-10): the secret tripwire of the shell and of Claude Code's own tools also covers this tool.
@@ -1437,6 +1572,9 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         return text[:100_000] + (f"\n… [cắt, file dài {len(text):,} ký tự]" if len(text) > 100_000 else "")
 
     async def _ls(args):
+        closed = _account_read_closed(vault_root)
+        if closed:
+            return closed
         try:
             p = _safe_path(vault_root, (args or {}).get("path") or ".",
                            workspace_root=workspace_root)
@@ -1444,6 +1582,9 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             p = _main_brain_path(vault_root, (args or {}).get("path"), for_bot)
             if p is None:
                 raise
+        refused = _account_read_refusal(p, vault_root, checked=True)
+        if refused:
+            return refused
         if not p.is_dir():
             return f"ERROR: không có thư mục '{(args or {}).get('path')}'"
         rows = []
@@ -1553,6 +1694,9 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
 
     async def _search(args):
         args = args or {}
+        closed = _account_read_closed(vault_root)
+        if closed:
+            return closed
         goc = _goc_lv[0] if _goc_lv else str(vault_root)
         raw = str(args.get("path") or "").strip()
         try:
@@ -1564,10 +1708,22 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
                     + (f" (bộ não và thư mục làm việc: {_ten_goc(workspace_root)})." if workspace_root else
                        " (bộ não đang làm việc)."))
         hien_thi = _goc_cua(dich) or (str(vault_root) if vault_root else str(dich))
+        who = _hub_account()
+        skip = None
+        if who:
+            # The owner's private folders are left out of an account's search, file by file (no ripgrep: its globs
+            # are matched against paths relative to where it starts, which a search from a sub folder changes).
+            refused = _account_read_refusal(dich, vault_root)
+            if refused:
+                return refused
+            roots = _account_brain_roots(vault_root, who)
+
+            def skip(f, _roots=roots):
+                return _private_in(f, _roots)
         return await asyncio.to_thread(
             coding_files.tim, dich, str(args.get("pattern") or ""), str(args.get("target") or "content"),
             str(args.get("file_glob") or ""), args.get("limit") or coding_files.TIM_MAC_DINH,
-            args.get("offset") or 0, args.get("context") or 0, Path(hien_thi))
+            args.get("offset") or 0, args.get("context") or 0, Path(hien_thi), skip is None, skip)
 
     def _skill_base_line(root, asset):
         """0.370.0: a skill that ships its own files (scripts/, references/, rules/...) names them relative to its
@@ -1587,6 +1743,9 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             return ""
 
     async def _skill(args):
+        closed = _account_read_closed(vault_root)
+        if closed:
+            return closed
         name = str((args or {}).get("name") or "").strip()
         find = str((args or {}).get("find") or "").strip()
         if find or not name:
@@ -3347,6 +3506,16 @@ async def handle_http(request):
         _for = identity.turn_account(turn_context.resolve_key(own_key)) if own_key else ""
         if not _for or _for == identity.NO_ACCOUNT:
             return JSONResponse({"error": "unauthorized"}, status_code=401)
+        # 2026-12-17: an account's engine that has read the install's token somewhere (Grok's own read tools, D8) must
+        # not hand it on through a tool of its own turn (a web fetch to an address it chose, a note in the brain).
+        # The token never belongs in such a call, so the whole call is refused and recorded.
+        try:
+            body = (await request.body()).decode("utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 - an unreadable body is refused below by the JSON-RPC reader anyway
+            body = ""
+        if account_body_refusal(body):
+            secret_guard.note_blocked(f"hub:{_for}", ".hub_token", "an account's call carried the hub token")
+            return JSONResponse({"error": "forbidden"}, status_code=403)
     mode = (request.headers.get("x-javis-mode") or "full").strip().lower()
     # Engine SDK đấu plugin in-process gửi header này để hub bỏ nhóm plugin (tránh tool trùng)
     include_plugins = (request.headers.get("x-javis-no-plugins") or "").strip() != "1"

@@ -11,6 +11,11 @@ Rules of this store:
     keeps the old behaviour. Business data never lands on disk in plain text.
   - A result belongs to ONE scope (the brain it was read for). `get` with another scope answers
     None, exactly like an unknown reference.
+  - A result also remembers the account whose turn stored it (2026-12-17; "" for the owner, every
+    row made before the column existed). The owner reads every row; an account that is not the
+    owner reads only its own rows and rows of a connection it holds a level on
+    (access.connection_level), so a reference it learns of never opens a result it was never
+    granted.
   - Bounded. Every row has a time to live, one row has a size ceiling, and the whole store has a
     ceiling; the oldest rows leave first. Nothing here is a source of truth, only a copy.
 
@@ -104,6 +109,9 @@ def _conn() -> sqlite3.Connection:
             CREATE INDEX IF NOT EXISTS idx_results_created ON results(created);
             """
         )
+        cols = {r[1] for r in _db.execute("PRAGMA table_info(results)").fetchall()}
+        if "account" not in cols:
+            _db.execute("ALTER TABLE results ADD COLUMN account TEXT NOT NULL DEFAULT ''")
         _db.commit()
         try:
             os.chmod(_path, 0o600)
@@ -152,10 +160,40 @@ def _unpack(body: str) -> str:
     return zlib.decompress(base64.b64decode(packed)).decode("utf-8", errors="replace")
 
 
+def _turn_account() -> str:
+    """The account the running turn is for when it is not the owner's ("" for the owner, for a customer bot's turn and
+    for work no turn stands behind), as the hub reads it (identity.turn_account)."""
+    try:
+        import identity
+        import turn_context
+        return identity.turn_account(turn_context.current())
+    except Exception:  # noqa: BLE001 - unsure who: nobody (identity.NO_ACCOUNT), which reads nothing
+        return "-"
+
+
+def _may_read(account: str, conn_id: str, reader: str) -> bool:
+    """May `reader` ("" the owner) read a row stored by `account` for connection `conn_id`."""
+    if not reader:
+        return True
+    try:
+        import identity
+        if reader == identity.NO_ACCOUNT:
+            return False
+        if account and account == reader:
+            return True
+        if not conn_id:
+            return False
+        import access
+        return bool(access.connection_level(reader, conn_id))
+    except Exception:  # noqa: BLE001 - unsure: closed
+        return False
+
+
 def put(text: str, *, scope: str = "", tool: str = "", conn_id: str = "", kind: str = "result",
-        meta: Optional[dict] = None, ttl: Optional[int] = None) -> str:
+        meta: Optional[dict] = None, ttl: Optional[int] = None, account: Optional[str] = None) -> str:
     """Store one full result. Returns its reference, or "" when it was not stored.
 
+    `account`: whose turn stored it ("" the owner); None reads the running turn.
     "" is never an error for the caller: no key, an oversized body or a full disk all mean "carry
     on without a stored copy"."""
     if not isinstance(text, str) or not text or len(text) > MAX_ITEM_CHARS or not available():
@@ -165,14 +203,15 @@ def put(text: str, *, scope: str = "", tool: str = "", conn_id: str = "", kind: 
         now = time.time()
         ref = REF_PREFIX + secrets.token_hex(12)
         digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+        who = _turn_account() if account is None else str(account or "")
         with _lock:
             db = _conn()
             db.execute(
                 "INSERT INTO results(ref, scope, tool, conn_id, kind, created, expires, chars, stored_bytes, "
-                "sha256, meta, body) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "sha256, meta, body, account) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (ref, norm_scope(scope), str(tool or "")[:200], str(conn_id or "")[:200], str(kind or "result")[:40],
                  now, now + max(60, int(ttl or ttl_seconds())), len(text), len(body), digest,
-                 json.dumps(meta or {}, ensure_ascii=False, default=str)[:20_000], body))
+                 json.dumps(meta or {}, ensure_ascii=False, default=str)[:20_000], body, who[:80]))
             db.commit()
         _maybe_sweep()
         return ref
@@ -182,20 +221,23 @@ def put(text: str, *, scope: str = "", tool: str = "", conn_id: str = "", kind: 
         return ""
 
 
-def get(ref: str, scope: str = "") -> Optional[dict]:
+def get(ref: str, scope: str = "", reader: Optional[str] = None) -> Optional[dict]:
     """{'text', 'tool', 'conn_id', 'kind', 'chars', 'created', 'expires', 'meta'} or None.
 
-    None covers every refusal the same way (unknown, expired, another brain's, undecryptable), so a
-    caller cannot use the answer to probe which references exist."""
+    `reader`: the account asking ("" the owner); None reads the running turn (`_may_read`).
+    None covers every refusal the same way (unknown, expired, another brain's, another account's,
+    undecryptable), so a caller cannot use the answer to probe which references exist."""
     ref = str(ref or "").strip()
     if not ref.startswith(REF_PREFIX) or len(ref) > 64:
         return None
     try:
         with _lock:
             row = _conn().execute(
-                "SELECT scope, tool, conn_id, kind, created, expires, chars, meta, body FROM results WHERE ref=?",
-                (ref,)).fetchone()
+                "SELECT scope, tool, conn_id, kind, created, expires, chars, meta, body, account FROM results "
+                "WHERE ref=?", (ref,)).fetchone()
         if not row or row[0] != norm_scope(scope) or row[5] <= time.time():
+            return None
+        if not _may_read(str(row[9] or ""), str(row[2] or ""), _turn_account() if reader is None else str(reader)):
             return None
         try:
             meta = json.loads(row[7] or "{}")

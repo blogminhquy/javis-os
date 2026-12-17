@@ -16,7 +16,9 @@ Rules this module holds:
 - An account exists only while the owner has a password: with another account around, an install that lets anyone
   on the machine in as the owner would hand them every account's data.
 - Locking or removing an account ends its sessions at once and its API tokens stop being accepted
-  (`config.session_user`, `config.verify_api_token` ask `usable`). Its data stays.
+  (`config.session_user`, `config.verify_api_token` ask `usable`), and its running chat turns are stopped
+  (`on_closed`). A lock keeps its data. A removal detaches or deletes everything keyed by its id
+  (`_forget_everywhere`), because the id can be taken again.
 - The file is private to the server user and holds no secret that can be read back, only password hashes. It is
   still a credential file: `secret_guard` keeps engines away from it, and git and the Docker image leave it out.
 - A file that is there but cannot be read is not "no accounts". Nobody in it can sign in, sign-in stays required,
@@ -39,8 +41,14 @@ ACTIVE, LOCKED = "active", "locked"
 STATUSES = (ACTIVE, LOCKED)
 MIN_PASSWORD = 8
 _NAME_MAX = 60
+# Ids are sign-in names and can be taken again after a removal. What a removed account leaves behind (its chats, jobs,
+# links) moves to an id with this prefix and a random tail, which `create` never accepts, so a later account with
+# the same name inherits nothing and those rows never read as the owner's either (2026-12-17).
+REMOVED_PREFIX = "removed-"
 
 _lock = threading.RLock()
+# Called with the account id after it is locked or removed (`on_closed`): main.py stops that account's running turns.
+_CLOSED_LISTENERS: list = []
 
 
 class AccountError(ValueError):
@@ -207,7 +215,8 @@ def create(user_id, name="", password="") -> dict:
     """Add an account. With no password it exists but cannot sign in until `set_password`."""
     with _lock:
         clean = identity.clean_user_id(user_id)
-        if not clean or clean == identity.OWNER_ID or clean != str(user_id or "").strip().lower():
+        if (not clean or clean == identity.OWNER_ID or clean != str(user_id or "").strip().lower()
+                or clean.startswith(REMOVED_PREFIX)):
             raise AccountError("bad_id")
         if not cfgmod.auth_enabled():
             raise AccountError("owner_has_no_password")
@@ -221,7 +230,9 @@ def create(user_id, name="", password="") -> dict:
             rec["password_changed"] = rec["created"]
         records[clean] = rec
         _write(records)
-        return _public(rec)
+    # Leftovers of an account of the same name removed before 0.756 (or by hand): the new one starts with nothing.
+    _forget_everywhere(clean)
+    return _public(rec)
 
 
 def _change(user_id, edit) -> dict:
@@ -262,11 +273,82 @@ def set_status(user_id, status) -> dict:
     out = _change(user_id, lambda rec: rec.update(status=status))
     if status == LOCKED:
         cfgmod.drop_user_sessions(out["id"])
+        _closed(out["id"])
     return out
 
 
+def on_closed(fn) -> None:
+    """Call `fn(user_id)` whenever an account is locked or removed, from whatever thread did it. Never twice."""
+    if fn not in _CLOSED_LISTENERS:
+        _CLOSED_LISTENERS.append(fn)
+
+
+def _closed(user_id) -> None:
+    for fn in list(_CLOSED_LISTENERS):
+        try:
+            fn(user_id)
+        except Exception as e:  # noqa: BLE001 - a listener never undoes the lock
+            print(f"[accounts] closed listener for {user_id}: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _forget_everywhere(clean) -> None:
+    """Everything else keyed by a removed account's id (2026-12-17). Ids are sign-in names and can be reused, so
+    without this a new account with the same name would inherit the old one's teams, chats, jobs, links, bell, uploads
+    and the record of its engine grants. Its team rows turn "removed"; its chats, jobs and links move to a
+    `REMOVED_PREFIX` id (history kept, owned by nobody); its bell items, uploads and grant record are deleted. Each step
+    stands alone: one store that fails never stops the others."""
+    gone = REMOVED_PREFIX + secrets.token_hex(6)
+    state = cfgmod.STATE_DIR
+
+    def team_rows():
+        import team_store
+        path = state / "team.sqlite3"
+        if path.is_file():
+            team_store.TeamStore(path).remove_person_everywhere(clean)
+
+    def chats():
+        import sessions
+        sessions.get_store().detach_user(clean, gone)
+
+    def jobs():
+        import task_store
+        path = state / "kanban.sqlite3"
+        if path.is_file():
+            st = task_store.TaskStore(path)
+            try:
+                st.detach_user(clean, gone)
+            finally:
+                st.close()
+
+    def links():
+        import share_store
+        share_store.detach_user(clean, gone)
+
+    def bell():
+        import inbox
+        inbox.forget_user(clean)
+
+    def uploads():
+        import shutil
+        import staging_area
+        own = staging_area.area(state / ".staging", clean)
+        if own is not None and own.is_dir():
+            shutil.rmtree(own, ignore_errors=True)
+
+    def grants():
+        import engine_grants
+        engine_grants.forget(clean)
+
+    for step in (team_rows, chats, jobs, links, bell, uploads, grants):
+        try:
+            step()
+        except Exception as e:  # noqa: BLE001 - the account is gone either way
+            print(f"[accounts] {step.__name__} of {clean}: {type(e).__name__}: {e}", file=sys.stderr)
+
+
 def remove(user_id) -> bool:
-    """Take the account away, with its sessions and API tokens. The rows it created stay, still carrying its id."""
+    """Take the account away, with its sessions and API tokens, and everything else keyed by its id
+    (`_forget_everywhere`): a later account given the same id starts with nothing of this one's."""
     with _lock:
         records = _read_to_change()
         clean = identity.clean_user_id(user_id)
@@ -285,6 +367,8 @@ def remove(user_id) -> bool:
         channel_links.forget_account(clean)   # D6: its linked Telegram and Zalo chats stop speaking for anyone
     except Exception as e:  # noqa: BLE001
         print(f"[accounts] channel links of {clean}: {type(e).__name__}: {e}", file=sys.stderr)
+    _closed(clean)
+    _forget_everywhere(clean)
     return True
 
 

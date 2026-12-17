@@ -1038,6 +1038,16 @@ class SessionStore:
             return []
         return [r[0] for r in self._read("SELECT session_id FROM session_users WHERE user_id = ?", (uid,))]
 
+    def detach_user(self, user_id: str, to: str) -> int:
+        """An account was removed (accounts.remove): its chats move to `to`, an id no account can ever take, so a later
+        account with the same sign-in name does not inherit them, and they never read as the owner's (a chat without a
+        row is the owner's). Returns how many chats moved."""
+        uid, dest = identity.creator(user_id), identity.clean_user_id(to)
+        if not uid or not dest:
+            return 0
+        return self._write(lambda conn: conn.execute("UPDATE session_users SET user_id = ? WHERE user_id = ?",
+                                                     (dest, uid)).rowcount or 0)
+
     def get_or_create(self, session_id: Optional[str], *, brain: str,
                       engine: str, model: Optional[str]) -> str:
         """Resume phiên cũ hoặc tạo mới. Trả về conv id.

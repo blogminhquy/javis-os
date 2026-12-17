@@ -503,8 +503,13 @@ def write_member_config(folder, hub: Optional[dict], server: str, home: Optional
     if names is None:
         print("[grok member config] the owner's Grok config cannot be read; not written", file=sys.stderr)
         return None
+    # Names compared the way engine_grants.grok_step_ok compares them (case and separators ignored): an owner server
+    # named like `server` would stand beside or over the turn's own, and grok_step_ok refuses every hub step then, so
+    # the turn's server gets no tools either.
+    from engine_grants import _norm
+    clash = any(_norm(name) == _norm(server) for name in names)
     servers = {name: dict(empty) for name in names if name != server}
-    servers[server] = dict(hub) if hub else dict(empty)
+    servers[server] = dict(hub) if hub and not clash else dict(empty)
     try:
         p = mcp_config_path(folder)
         p.parent.mkdir(parents=True, exist_ok=True)

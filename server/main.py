@@ -116,6 +116,7 @@ import coding_store    # trang Coding: phiên gắn repo nào, nhánh nào, work
 import antigravity_cli   # bộ não thứ 10: Antigravity CLI (`agy`) - bản Google chỉ định thay Gemini CLI
 import grok_cli          # bộ não thứ 11: Grok Build CLI (`grok`) - gói SuperGrok / X Premium+
 import engine_grants     # D8: Grok Build's and Antigravity's own tools for an account the owner chose
+import secret_guard       # the tripwire on Javis's secret files (the granted Grok turn judges step arguments with it)
 import totp            # xác thực 2 lớp (TOTP) cho cổng đăng nhập - thuần toán, không đụng cấu hình
 import claude_auth     # gói Claude Code xác thực bằng gì: phiên subscription hay API key
 import claude_setup_token   # 2026-11-22: `claude setup-token` run from the Models card (a one-year token)
@@ -5739,7 +5740,7 @@ async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=Non
         if revoked:
             yield {"type": "error", "content": _ENGINE_REVOKED_NOTE}
             return
-        for ev in held:
+        for ev in _engine_grant_scrub(held, str(turn_key or "")):
             yield ev
         return
     tripped = ""
@@ -5839,35 +5840,63 @@ _GROK_GRANTED_RULE = ("\n\n# === TOOLS IN THIS CHAT ===\nYou may read files and 
                       "person's Javis tools. Any other tool ends the turn without an answer.")
 
 
+def _engine_grant_scrub(events, turn_key="") -> list:
+    """The held events of a granted engine turn (D8), made safe to release: consecutive text pieces joined (a key split
+    across two pieces is still found), the install's hub token and the turn's key taken out, and the secret patterns
+    the conversation log hides (`secret_redact`) masked. A granted engine's own tools may read Javis's keys
+    (engine_grants.py), so nothing it wrote leaves with one in it."""
+    out = []
+    for ev in events:
+        if ev.get("type") == "text" and out and out[-1].get("type") == "text":
+            out[-1] = {**out[-1], "content": str(out[-1].get("content") or "") + str(ev.get("content") or "")}
+        else:
+            out.append(dict(ev))
+    for ev in out:
+        if ev.get("type") in ("text", "error") and isinstance(ev.get("content"), str):
+            txt = mcp_hub.hide_hub_token(ev["content"])
+            if turn_key and len(turn_key) >= 8:
+                txt = txt.replace(turn_key, "[key hidden]")
+            ev["content"] = _redact_secrets(txt)
+    return out
+
+
 async def _grok_member_granted_stream(model, messages, reasoning="off", *, root, tag, user_id, hub_tools, turn_key):
     """A Grok Build turn of an account given Grok's own tools (2026-12-17, D8; engine_grants.py), `_api_stream`'s
-    contract. Held in four places:
+    contract. Held in five places:
     - the read-only level (`--deny` Write, Edit, Bash with `bypassPermissions`) plus Grok's own web tools refused
       (`engine_grants.GROK_WEB_DENY`); a build without `--deny` cannot be held that way, so the turn falls back to
-      `_grok_member_stream` (no tools);
+      `_grok_member_stream` (no tools). So does a turn where the owner's own Grok config cannot be read (its servers
+      could not be masked or judged) or the turn's config cannot be written;
     - an empty folder of its own as the working folder, whose `.grok/config.toml` holds only
       `engine_grants.GROK_HUB_SERVER` keyed to this turn
       (the account's hub tools) and an empty server under every name of the owner's own Grok config
       (`grok_cli.write_member_config`);
-    - a tripwire: a step that is neither one of Grok's read tools nor one of the account's hub tools
+    - a tripwire on names: a step that is neither one of Grok's read tools nor one of the account's hub tools
       (`engine_grants.grok_step_ok`, which also refuses a bare tool name that may be one of the owner's servers')
       stops the process and drops the turn's text;
+    - a tripwire on arguments (`engine_grants.grok_args_refusal`): a read step in or above the state folder or a key
+      folder, of a secret file, or with no arguments to see, and any step carrying the hub token or the turn's key,
+      stops it the same way and is written to the security log;
     - the grant asked again while the turn runs: taken back, the turn stops the same way.
-    The text is held until the turn ends, as on the no-tools path. Not measured on a real CLI (engine_grants.py)."""
+    The text is held until the turn ends, as on the no-tools path, and scrubbed of Javis's keys before it is released
+    (`_engine_grant_scrub`). Not measured on a real CLI (engine_grants.py)."""
     if not grok_cli.co_co("--deny"):
         async for ev in _grok_member_stream(model, messages, reasoning, tag=tag):
             yield ev
         return
     sys_txt, prompt = _claude_sub_tach(messages)
-    folder = await asyncio.to_thread(_agy_bot_cwd, f"grok-member-granted:{user_id}:{tag}")
     hub = None
     if _hub_enabled() and turn_key and root:
         hub = grok_cli.hub_entry(mcp_hub.hub_url(), {
             "Authorization": f"Bearer {turn_key}", "X-Javis-Mode": "full", "X-Javis-Bot": "1",
             "X-Javis-Vault": mcp_hub.vault_header_value(_brain_root(root))})
     home = await asyncio.to_thread(grok_cli._home_server_names)
-    if home is None or await asyncio.to_thread(grok_cli.write_member_config, folder, hub,
-                                               engine_grants.GROK_HUB_SERVER, home) is None:
+    folder = None
+    if home is not None:
+        # The scratch folder only once the owner's config is known to be readable: a fallback leaves nothing behind.
+        folder = await asyncio.to_thread(_agy_bot_cwd, f"grok-member-granted:{user_id}:{tag}")
+    if folder is None or await asyncio.to_thread(grok_cli.write_member_config, folder, hub,
+                                                 engine_grants.GROK_HUB_SERVER, home) is None:
         # The owner's Grok config cannot be read (its servers could not be masked or judged), or the write failed.
         async for ev in _grok_member_stream(model, messages, reasoning, tag=tag):
             yield ev
@@ -5878,16 +5907,24 @@ async def _grok_member_granted_stream(model, messages, reasoning="off", *, root,
     g.mode = "suggest"
     g.extra_deny = engine_grants.GROK_WEB_DENY
     recheck = engine_grants.Recheck(user_id, engine_grants.GROK)
+    secrets = (mcp_hub.hub_token(), str(turn_key or ""))
     held, tripped, revoked = [], "", False
-    stream = _cli_sub_doc(g, _cli_do_sau_khac(g, grok_cli, reasoning, prompt), model)
+    stream = _cli_sub_doc(g, _cli_do_sau_khac(g, grok_cli, reasoning, prompt), model, with_input=True)
     try:
         async for ev in stream:
             et = ev.get("type")
             # The step is judged first, on the loop itself: the grant's own question may take a while.
             if et == "tool_call":
+                args = ev.get("input")
+                ev = {k: v for k, v in ev.items() if k != "input"}    # the arguments never go past this check
                 name = str(ev.get("tool") or ev.get("name") or "")
                 if not engine_grants.grok_step_ok(name, hub_tools, home):
                     tripped = name or "tool"
+                    break
+                why = engine_grants.grok_args_refusal(name, args, folder, secrets)
+                if why:
+                    tripped = name or "tool"
+                    secret_guard.note_blocked(f"grok-member:{user_id}", why, name)
                     break
             if recheck.due() and not await asyncio.to_thread(recheck.still_granted):
                 revoked = True
@@ -5908,12 +5945,15 @@ async def _grok_member_granted_stream(model, messages, reasoning="off", *, root,
         yield {"type": "error", "content": f"Grok Build reached for a tool it may not use here ({tripped[:60]}); "
                                            "the turn was stopped."}
         return
-    for ev in held:
+    for ev in _engine_grant_scrub(held, str(turn_key or "")):
         yield ev
 
 
-async def _cli_sub_doc(g, prompt, model):
+async def _cli_sub_doc(g, prompt, model, with_input=False):
     """Một lượt engine CLI (Antigravity hoặc Grok) -> hợp đồng sự kiện của `_api_stream`.
+
+    `with_input` (2026-12-17): each `tool_call` also carries the step's raw arguments as `input`, for a caller that
+    judges them (`_grok_member_granted_stream`). That caller removes them before passing the event on.
 
     Dùng chung được vì hai engine đã phát cùng một hợp đồng {tool_call, final, usage, error};
     viết lại là hai bản dễ lệch nhau.
@@ -5940,9 +5980,12 @@ async def _cli_sub_doc(g, prompt, model):
                 if txt.startswith(shown) and txt[len(shown):].strip():
                     yield {"type": "text", "content": txt[len(shown):]}
         elif et == "tool_call":
-            yield {"type": "tool_call", "tool": ev.get("name") or "",
+            out = {"type": "tool_call", "tool": ev.get("name") or "",
                    "detail": tool_label.chi_tiet(ev), **turn_plan.fields(ev),
                    "content": f"⚙ {ev.get('name') or 'tool'}"}
+            if with_input:
+                out["input"] = ev.get("input")
+            yield out
         elif et == "usage":
             usage = ev   # passed on once, after the turn: see below
         elif et == "error":
@@ -18538,6 +18581,9 @@ async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="
     0.403.0: `notify_policy.decide` (or the `decision` `_notify_owner` already took) says whether the notice rings
     (loud), is kept quietly under "Filtered" (quiet), or is not kept at all (drop: the owner turned its group off).
     """
+    # 2026-12-17: a notice for an account that is not the owner (a G1 mention) never goes through the owner's notice
+    # policy, act ledger, push budget or stats, and refreshes only that account's own sockets (`_person_decision`).
+    person = identity.creator(user_id) if user_id is not None else ""
     try:
         # Owner, 2026-11-19: a JAVIS_NOTIFY block the run wrote gives the headline; it never shows in the bell itself.
         text, meta = notice_text.split_block(text)
@@ -18545,9 +18591,12 @@ async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="
         summary = summary or meta.get("line") or ""
         if meta and push_body is None:
             push_body = meta.get("line") or ""
-        level = _act_level(meta, level, source=source, label=label, title=title)
-        dec = decision or _notify_decide(text, kind=kind, source=source, quiet=quiet, level=level, group=group,
-                                         viec=viec, dedup=dedup, title=title)
+        if person:
+            dec = decision or _person_decision(level, group, quiet)
+        else:
+            level = _act_level(meta, level, source=source, label=label, title=title)
+            dec = decision or _notify_decide(text, kind=kind, source=source, quiet=quiet, level=level, group=group,
+                                             viec=viec, dedup=dedup, title=title)
         if dec.get("verdict") == "drop":
             return {"dropped": True, "id": "", "session_id": ""}
         filtered = dec.get("verdict") != "loud"
@@ -18619,7 +18668,10 @@ async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="
     try:
         # Ai đang mở dashboard thì chấm đỏ trên chuông phải nhảy NGAY, không đợi lần
         # tải lại trang sau. Đi chung đường WebSocket sẵn có của khung chat.
-        await _CHAT_RUNTIME.publish({"type": "inbox", "session_id": item["session_id"]})
+        if person:
+            await _member_send(person, {"type": "inbox", "session_id": item["session_id"]})
+        else:
+            await _CHAT_RUNTIME.publish({"type": "inbox", "session_id": item["session_id"]})
     except Exception as e:
         print(f"[inbox] bắn WebSocket lỗi: {type(e).__name__}: {e}", file=sys.stderr)
     if quiet:
@@ -18690,6 +18742,16 @@ def _act_level(meta: dict, level: str, source: str = "", label: str = "", title:
     if ok:
         return "urgent"
     return "important" if meta.get("act") else level
+
+
+def _person_decision(level="", group="", quiet=False) -> dict:
+    """The verdict on a notice for an account that is not the owner (2026-12-17). The owner's notice policy, push budget
+    and stats are the owner's, so none of them is asked or counted: an urgent notice rings that person's devices, any
+    other lands read in their bell. Accounts have no settings of their own for this yet."""
+    lv = level if level in notify_policy.LEVELS else "important"
+    loud = lv == "urgent" and not quiet
+    return {"group": group or "other", "level": lv, "sig": "", "verdict": "loud" if loud else "quiet",
+            "why": "" if loud else "person"}
 
 
 def _notify_decide(text, *, kind="answer", source="", quiet=False, level="", group="", viec=None, dedup="",
@@ -24687,6 +24749,37 @@ _MEMBER_RUNNING: dict = {}
 _MEMBER_SOCKETS: dict = {}
 
 
+def _member_account_closed(user_id) -> None:
+    """accounts.on_closed: an account was locked or removed. Stop its running chat turns now (2026-12-17): the engine
+    process by tag, and the dashboard turn's own task. A channel turn (D6) runs inside the channel's handler, so only
+    its engine is stopped there, and the hub refuses its next read anyway (mcp_hub._account_read_closed). Safe from
+    any thread: the work is handed to the server's loop."""
+    uid = identity.clean_user_id(user_id)
+    if not uid:
+        return
+
+    def stop_turns():
+        for ent in [e for e in list(_MEMBER_RUNNING.values()) if e.get("user") == uid]:
+            try:
+                cancel_all(ent.get("tag"))
+            except Exception as e:  # noqa: BLE001
+                print(f"[member chat] stop {uid}: {type(e).__name__}: {e}", file=sys.stderr)
+            if ent.get("own") and ent.get("task") is not None:
+                ent["task"].cancel()
+    loop = _MAIN_LOOP[0]
+    try:
+        running = asyncio.get_running_loop()
+    except RuntimeError:
+        running = None
+    if loop is not None and running is not loop and not loop.is_closed():
+        loop.call_soon_threadsafe(stop_turns)
+    else:
+        stop_turns()
+
+
+accounts.on_closed(_member_account_closed)
+
+
 async def _member_send(user_id, obj) -> None:
     """Send one frame to every open chat socket of `user_id`. A socket that fails is skipped."""
     ent = _MEMBER_RUNNING.get(str(obj.get("session_id") or ""))
@@ -24991,7 +25084,7 @@ async def _member_message(principal, payload, reply) -> None:
                                           if e["user"] == uid) >= member_chat.MAX_RUNNING:
         return await refuse(conv_sid, member_chat.busy())
     tag = f"member:{conv_sid}"
-    _MEMBER_RUNNING[conv_sid] = {"user": uid, "task": None, "tag": tag, "text": ""}
+    _MEMBER_RUNNING[conv_sid] = {"user": uid, "task": None, "tag": tag, "text": "", "own": True}
     try:
         user_mid = await asyncio.to_thread(store.append_message, conv_sid, "user", text, client_msg_id=cmid or None)
     except BaseException:
@@ -38761,10 +38854,6 @@ async def _team_person_notify(user_id, text, dedup, urgent=True):
     await _bo_vao_hom_thu("", text, kind="report", label=localefmt.chu("Team", "Team"), source="team",
                           group="question" if urgent else "team", level="urgent" if urgent else "important",
                           dedup=str(dedup or ""), user_id=user_id)
-    try:
-        await _member_send(user_id, {"type": "inbox", "session_id": ""})
-    except Exception as e:  # noqa: BLE001 - the bell refreshes on its next load anyway
-        print(f"[inbox] member socket: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 async def _team_notice_done(ref):
