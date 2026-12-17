@@ -526,6 +526,7 @@ async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]
     ran_tool = False
     got_any = False
     auth_race = False
+    mcp_broken = False         # 2026-12-17: `init` showed a Javis MCP server not connected (claude_mcp_check)
     clean = False              # the turn reached its ResultMessage: the client is in a known state
     linger = False             # the turn ended while Claude Code's background tasks still run: keep them alive
     sysprompt_text = cli.system_prompt if not cli.system_prompt_raw else None
@@ -641,6 +642,10 @@ async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]
             for ev in events:
                 if ev.get("auth_refresh_race") or ev.get("dua_token"):
                     auth_race = True   # another process spent the refresh token: a new process reads the fresh file
+                if ev["type"] == "mcp_missing":
+                    # Not kept for the next turn: the next message starts a process that connects everything again
+                    # (an in-process server that failed is not known to recover by itself, see claude_mcp_check).
+                    mcp_broken = True
                 if ev["type"] == "tool_call":
                     tools_running += 1
                     ran_tool = True
@@ -656,7 +661,7 @@ async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]
             if isinstance(msg, ResultMessage):
                 # Reusable only in a known state: a good result, nothing still running in the background.
                 clean = (not getattr(msg, "is_error", False) and bool(cli.session_id) and not auth_race
-                         and not completion.tasks and not completion.untracked_work)
+                         and not mcp_broken and not completion.tasks and not completion.untracked_work)
                 linger = bool(completion.tasks) and not getattr(msg, "is_error", False)
                 break
     except _WarmStartFailed:
