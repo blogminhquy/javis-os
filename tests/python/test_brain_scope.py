@@ -241,16 +241,32 @@ check("through the hub, another account naming an outside folder gets no brain a
       as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, str(_B3)) == (None, mcp_hub.REFUSED, str(_B3)))
 _why = mcp_hub._chan_doan_thieu_brain(str(_B3), True)
 check("and is told the folder is not one it may use, not that it does not exist",
-      "may not use" in _why and "không có thật" not in _why and str(_B3) not in _why, _why)
-check("and a brain of the list it names is used",
-      as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, str(_BRAINS / "Work"))[:2]
+      "only the brain its chat is in" in _why and "không có thật" not in _why and str(_B3) not in _why, _why)
+# D10 (2026-12-17): another account's hub call uses only the brain its turn was stamped with, and only while the
+# account is given that brain: the grant is asked by the brain list's name for the folder when the turn has none.
+_WORK_TURN = {"user_id": "tam", "brain": str(_BRAINS / "Work")}
+check("D10: a turn in a brain its account was never given gets none",
+      as_turn(_WORK_TURN, mcp_hub.resolve_vault, str(_BRAINS / "Work"))[1] == mcp_hub.REFUSED)
+import access              # noqa: E402
+import accounts            # noqa: E402
+import config as _c        # noqa: E402
+_cfg = _c.read_settings()
+_cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), _c.hash_password("owner-pass-1")))}
+_c.write_settings(_cfg)
+accounts.create("tam", "Tam")
+access.set_provider(lambda q: q.get("kind") == "brain" and q.get("brain") in ("Work", "Shop"), "test-brain-scope")
+check("and the brain of the list its turn is in is used",
+      as_turn(_WORK_TURN, mcp_hub.resolve_vault, str(_BRAINS / "Work"))[:2]
       == (str((_BRAINS / "Work").resolve()), "header"))
+check("D10: a turn with no brain gets none, even naming a brain of the list",
+      as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, str(_BRAINS / "Work"))[1] == mcp_hub.REFUSED)
 if _links:
+    _SHOP_TURN = {"user_id": "tam", "brain": str(_BRAINS / "Shop")}
     check("a linked brain of the list too, through the hub",
-          as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, str(_BRAINS / "Shop"))[1] == "header")
+          as_turn(_SHOP_TURN, mcp_hub.resolve_vault, str(_BRAINS / "Shop"))[1] == "header")
     _sent = mcp_hub.vault_header_value(str(_BRAINS / "Shop"))
     check("and in the form Javis writes into the header, which is the folder the link points to",
-          as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, _sent)[1] == "header", _sent)
+          as_turn(_SHOP_TURN, mcp_hub.resolve_vault, _sent)[1] == "header", _sent)
     check("the chat resolver takes that form too",
           as_turn({"user_id": "tam"}, main._brain_root, str(_FAR)) == str(_FAR))
     os.unlink(_BRAINS / "Shop")
@@ -263,7 +279,9 @@ _real_open = mcp_hub._brain_dang_mo
 mcp_hub._brain_dang_mo = lambda: (str(_B3), "phien")
 try:
     check("with no header, an outside brain used last is not handed to another account",
-          as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, None) == (None, "", ""))
+          as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, None)[0] is None)
+    check("D10: with no header, the account's turn uses its own brain, never the brain used last",
+          as_turn(_WORK_TURN, mcp_hub.resolve_vault, None)[0] == str((_BRAINS / "Work").resolve()))
     check("but is to the owner, as before", as_turn({"user_id": "owner"}, mcp_hub.resolve_vault, None)[:2]
           == (str(_B3), "phien"))
 finally:

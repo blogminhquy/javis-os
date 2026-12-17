@@ -195,10 +195,11 @@ def resolve_skill_file(root, slug: str) -> Optional[Path]:
 
 
 def _main_root(root):
-    """The main brain of `root` when `root` is a sub brain (sub_brain.py), else None."""
+    """The main brain of `root` when `root` is a sub brain (sub_brain.py) and whoever is acting may read it, else None.
+    D10: an account that may not open the main brain gets none of its skills (sub_brain.readable_parent)."""
     try:
         import sub_brain
-        return sub_brain.parent_root(root)
+        return sub_brain.readable_parent(root)
     except Exception:  # noqa: BLE001
         return None
 
@@ -535,8 +536,18 @@ def list_skill_manifests(root, lang: str = "") -> list:
 
 
 def skill_manifest_signature(root) -> tuple:
-    """Cheap stat-only signature so Phase 8 does not parse every YAML header each turn."""
+    """Cheap stat-only signature so Phase 8 does not parse every YAML header each turn. A sub brain's signature also
+    covers the skills of its main brain it lists (F1), when whoever is acting may read them (D10, `_main_root`): a
+    cache keyed by it never hands a listing made for the owner to an account, nor keeps a stale one."""
     root = Path(root)
+    rows = _manifest_rows(root, "")
+    main = _main_root(root)
+    if main is not None:
+        rows += _manifest_rows(Path(main), "main:")
+    return tuple(sorted(rows))
+
+
+def _manifest_rows(root: Path, tag: str) -> list:
     rows = []
     for base_rel in _READ_BASES:
         base = root / base_rel
@@ -552,10 +563,10 @@ def skill_manifest_signature(root) -> tuple:
             try:
                 stat = path.stat()
                 relative = path.resolve().relative_to(root.resolve()).as_posix()
-                rows.append((relative, stat.st_mtime_ns, stat.st_size))
+                rows.append((tag + relative, stat.st_mtime_ns, stat.st_size))
             except (OSError, ValueError):
                 continue
-    return tuple(sorted(rows))
+    return rows
 
 
 def enabled_slugs(root) -> list:

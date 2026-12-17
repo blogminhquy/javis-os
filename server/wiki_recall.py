@@ -746,11 +746,17 @@ def run_tool(vault_root: str, args: dict, state_dir) -> str:
     # F1 (sub_brain.py): a sub brain reads its main brain's wiki too, never writes it (this tool only reads).
     try:
         import sub_brain
-        main = sub_brain.parent_root(root)
+        main = sub_brain.readable_parent(root)   # D10: none for an account not given the main brain
     except Exception:  # noqa: BLE001
         main = None
     if str(args.get("brain") or "").strip().lower() == "main":
         if main is None:
+            try:
+                structural = sub_brain.parent_root(root)
+            except Exception:  # noqa: BLE001
+                structural = None
+            if structural is not None:
+                return "ERROR: this account may not read the main brain of this brain. Leave out brain=main."
             return "ERROR: this brain is not a sub brain, so it has no main brain. Leave out brain=main."
         root, main = str(main), None
     try:
