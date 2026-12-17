@@ -402,7 +402,7 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   "javis" mang khoá của lượt và một server rỗng đè lên mỗi tên trong cấu hình Grok của chủ
   (`grok_cli.write_member_config`); bước nào không phải công cụ đọc của Grok hay công cụ hub của tài khoản là dừng
   lượt (`engine_grants.grok_step_ok`; tên công cụ hub trần, không tiền tố "javis", bị từ chối khi cấu hình Grok của
-  chủ có server riêng, trừ tên `javis_`). Bản `grok` không có `--deny` thì quay về đường không công cụ. Antigravity chạy
+  chủ có server riêng, kể cả tên `javis_`). Bản `grok` không có `--deny` thì quay về đường không công cụ. Antigravity chạy
   bước riêng trong thư mục trống của lượt, không còn bẫy dừng, nhưng mọi lời xin phép vẫn bị từ chối
   (`agy_acp.BOT_POLICY`; `native_step` vẫn chạy để nhớ id bước "javis"), đúng số đo D9. Quyền hỏi lại mỗi lần engine
   báo một sự kiện, cách nhau ít nhất `RECHECK_SECONDS`: bị rút là dừng, bỏ chữ. Bước cấm được xét trước lần hỏi lại.

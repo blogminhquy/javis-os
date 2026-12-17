@@ -45,6 +45,8 @@ GROK_READ_TOOLS = frozenset({"read_file", "list_dir", "grep", "glob", "read", "l
 # Grok's own web tools are refused too (`--deny`, on top of the read-only level): they would fetch any address the
 # server can reach, the local network and the cloud metadata address included, and a page they bring back could steer
 # the turn. The account has the hub's web tools instead (javis_web_fetch, javis_web_search), which guard against that.
+# Not measured: whether Grok's --deny matches its web tools under these names. If not, the tripwire still ends the turn
+# at the step and drops its text, but the request itself has gone out by then.
 GROK_WEB_DENY = ("WebFetch(*)", "WebSearch(*)")
 
 # The prefixes an MCP tool name may carry in a Grok event, server "javis" only.
@@ -185,9 +187,10 @@ def grok_step_ok(name, hub_tools, home_servers=()) -> bool:
     """A Grok step a granted account's turn may take: one of Grok's read tools, or one of this account's hub tools.
 
     A hub tool named without the "javis" prefix is taken as the hub's only while the owner's own Grok config has no
-    MCP server (`home_servers`), or when its name starts with "javis_" (Javis's own tools). Otherwise a bare name could
-    be the same name on one of the owner's servers, which Grok may load for this turn as well and which would answer
-    the account past the hub's rights; that step ends the turn instead. Not measured: how Grok names an MCP step."""
+    MCP server (`home_servers`). Otherwise a bare name could be the same name on one of the owner's servers, which Grok
+    may load for this turn as well and which would answer the account past the hub's rights; that step ends the turn
+    instead. A javis_ name is no exception: the owner may have added Javis's own MCP endpoint, with the owner's rights,
+    to that config under another name. Not measured: how Grok names an MCP step."""
     n = str(name or "").strip()
     if not n:
         return False
@@ -196,4 +199,4 @@ def grok_step_ok(name, hub_tools, home_servers=()) -> bool:
     tool, prefixed = hub_name(n)
     if tool not in set(hub_tools or ()):
         return False
-    return prefixed or not tuple(home_servers or ()) or tool.lower().startswith("javis_")
+    return prefixed or not tuple(home_servers or ())

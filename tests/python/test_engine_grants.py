@@ -13,7 +13,7 @@ Contract (engine_grants.py):
    turn (X-Javis-Bot, the account's brain) and an empty server over every name of the owner's own Grok config; Grok's
    own web tools denied; file read tools and the account's hub tools pass, any other step (web tools included) stops
    the turn and drops its text, judged before the grant's recheck; a bare hub tool name is refused while the owner's
-   Grok config has servers of its own, unless it is a javis_ tool; a grant taken back stops it too; a build without
+   Grok config has servers of its own; a grant taken back stops it too; a build without
    --deny falls back to the no-tools path.
 4. The granted Antigravity turn: its own folder, bot-held with its own steps allowed, a grant taken back stops it and
    drops its text. agy_acp itself (no tripwire, permissions still refused, a generic permission title of a "javis" step
@@ -159,6 +159,8 @@ try:
         check("2. an answer passed in (engine_grant) is used as it is", PICKED[0][0] == "grok-held", PICKED)
         check("2. _member_engine_grant names the granted account", main._member_engine_grant("grok-cli") == "lan")
         check("2. ... and nobody for an engine without grants", main._member_engine_grant("anthropic-cli") == "")
+        check("2. ... asked in a thread, as _member_answer does, it still sees the turn",
+              asyncio.run(asyncio.to_thread(main._member_engine_grant, "grok-cli")) == "lan")
     finally:
         turn_context.reset(tok)
     owner_turn = turn_context.make("dashboard", session_id="s0", chat_id="s0")
@@ -230,7 +232,7 @@ def run_granted(evs):
 try:
     GIVEN["grok-cli"] = True
     ok = run_granted([{"type": "meta", "model": "m"}, {"type": "tool_call", "tool": "read_file"},
-                      {"type": "tool_call", "tool": "javis_write_file"}, {"type": "text", "content": "done"}])
+                      {"type": "tool_call", "tool": "mcp__javis__javis_write_file"}, {"type": "text", "content": "done"}])
     g = GROK["made"][-1]
     check("3. read tools and the account's hub tools pass", [e.get("content") for e in ok if e.get("type") == "text"]
           == ["done"], ok)
@@ -325,8 +327,8 @@ check("3. grok_step_ok: a bare hub tool that may be an owner's server's is refus
       not eg.grok_step_ok("zalo_send_message", ZHUB, ("zalo",)))
 check("3. grok_step_ok: ... passes under the javis prefix", eg.grok_step_ok("mcp__javis__zalo_send_message", ZHUB,
                                                                             ("zalo",)))
-check("3. grok_step_ok: a bare javis_ tool passes beside owner servers", eg.grok_step_ok("javis_read_file", HUB,
-                                                                                       ("zalo",)))
+check("3. grok_step_ok: a bare javis_ tool is refused beside owner servers too (one may be Javis's own endpoint)",
+      not eg.grok_step_ok("javis_read_file", HUB, ("javis-os",)))
 check("3. grok_step_ok: the web tools are not read tools", not any(eg.grok_step_ok(n, HUB) for n in
                                                                    ("web_fetch", "web_search", "webfetch")))
 check("3. hub_name says whether the javis prefix was there", eg.hub_name("javis__x") == ("x", True)
