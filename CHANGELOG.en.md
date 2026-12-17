@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.749.1] - 2026-12-17
+### Improved
+- **Claude Code chats say when a turn has no Javis tools.** If Claude could not connect the tool hub or the plugin tools such as Zalo, the chat shows one line naming what failed, instead of the assistant only saying it has no tools. The server log gets a `[claude mcp]` line as evidence, and the next turn starts a new Claude process.
+
 ## [0.749.0] - 2026-12-16
 ### Added
 - **Sub brains.** When you create a brain, choose where it goes: a main brain, or a sub brain inside a main brain. A sub brain reads everything in its main brain and shares its assistants, skills and workflows; its own notes and memory stay in it.
