@@ -508,6 +508,56 @@ def _bao_chu_bell(cfg: dict, meta: dict, text: str, note: str) -> bool:
     return True
 
 
+# Issue #2280 (2026-12-17): a private message outside the bot's active hours went to the inbox in silence, so an owner
+# who answers by hand at night never learned the customer wrote. Such a message now rings the bell by default, on every
+# channel: once per customer per bell gap (`bell_gap_seconds`, shared with the escalation bell), and not while a person
+# is already talking with that customer (a staff or inbox reply in the last `OFFHOURS_STAFF_QUIET_S`).
+OFFHOURS_STAFF_QUIET_S = 300
+OFFHOURS_PREVIEW_MAX = 200
+_OFFHOURS_LAST_MSG: Dict[tuple, str] = {}    # (bot, chat) -> id of the last off-hours message judged (seen twice)
+
+
+def _offhours_bell(cfg: dict, meta: dict, text: str) -> bool:
+    """Ring the owner for a private customer message the bot leaves unanswered outside its active hours. True = rang."""
+    m = meta or {}
+    key = (str((cfg or {}).get("id") or ""), str(m.get("chat_id") or ""))
+    if not key[1]:
+        return False
+    mid = str(m.get("message_id") or "")
+    if mid and _OFFHOURS_LAST_MSG.get(key) == mid:
+        return False        # one message handed to the precheck twice (a file turn): one judgement
+    if len(_OFFHOURS_LAST_MSG) > 2000:
+        _OFFHOURS_LAST_MSG.clear()
+    if mid:
+        _OFFHOURS_LAST_MSG[key] = mid
+    now = time.time()
+    gap = bell_gap_seconds(cfg)
+    last = _BAO_CHU_BELL.get(key)
+    if gap > 0 and last is not None and now - last < gap:
+        return False        # the owner already heard about this customer; the bell opens the whole chat
+    if _person_answered_since(cfg, m, now - OFFHOURS_STAFF_QUIET_S):
+        return False
+    who = str(m.get("user_name") or m.get("username") or m.get("chat_title") or "").strip()
+    if conversations.loai_tin_tu_chu(text) == "text":
+        preview = " ".join(str(text or "").split())
+        if len(preview) > OFFHOURS_PREVIEW_MAX:
+            preview = preview[:OFFHOURS_PREVIEW_MAX].rstrip() + "..."
+    else:
+        preview = localefmt.chu("(gửi ảnh hoặc tệp)", "(sent a photo or file)")
+    ten_bot = str((cfg or {}).get("name") or (cfg or {}).get("id") or "")
+    body = localefmt.chu(
+        f"{who or 'Một khách'} nhắn ngoài giờ trực của bot {ten_bot}:\n\n{preview}\n\n"
+        "Bot không trả lời ngoài giờ trực. Bấm để mở cuộc trò chuyện và trả lời tay.",
+        f"{who or 'A customer'} wrote outside bot {ten_bot}'s active hours:\n\n{preview}\n\n"
+        "The bot does not answer outside its active hours. Tap to open the chat and reply by hand.")
+    if not _notify_owner(cfg or {}, body, m):
+        return False
+    if len(_BAO_CHU_BELL) > 2000:
+        _BAO_CHU_BELL.clear()
+    _BAO_CHU_BELL[key] = now
+    return True
+
+
 def wire_customer_rules(fn) -> None:
     """`fn(brain, slug) -> [rule]`: the rules the owner taught the agent for every customer, from the inbox's "Bàn với
     Agent" panel (2026-11-30, inbox_agent_chat.py). Wired by main.py after the agent stores exist."""
@@ -2273,12 +2323,15 @@ def _make_precheck_fn(bot_id: str):
         if ly_do in ("ngoai_gio_truc", "chat_tat"):
             # Outside active hours, or the owner switched the bot off in this chat (Chatbot v5): silent, nothing sent. A message the bot WOULD have answered still goes to the
             # inbox so whoever is on duty reads it in the morning; group chatter in "Tự đánh giá" mode does not,
-            # since by day it would not have reached the inbox either.
+            # since by day it would not have reached the inbox either. A private one outside active hours also
+            # rings the owner's bell (issue #2280, `_offhours_bell`).
             m = meta or {}
             goi_bot = ((m.get("chat_type") or "private") == "private" or m.get("mentioned")
                        or m.get("reply_to_bot") or cfg.get("reply_when") == "always")
             if goi_bot:
                 record_customer_message(cfg, m, text)
+                if ly_do == "ngoai_gio_truc" and (m.get("chat_type") or "private") == "private":
+                    _offhours_bell(cfg, m, text)
             return {}
         if ly_do == "nguoi_chua_chon":
             # Người ngoài danh sách (audience `chon`): im TUYỆT ĐỐI, nhưng nổi lên hàng chờ duyệt
@@ -2485,15 +2538,20 @@ def _goi_chu(bot_cfg: dict, ai: str, ly_do: str, meta: dict = None) -> bool:
 
     Thay cho tin Telegram gửi "người trực" (`handoff_to`) trước 0.171.2: chủ repo 16/10/2026 gom mọi
     cảnh báo của bot về một chỗ anh ấy thật sự xem. `meta` names the customer chat, so the bell opens it."""
-    fn = _deps.get("notify")
-    if not fn:
-        return False
     ten_bot = str(bot_cfg.get("name") or bot_cfg.get("id") or "")
     text = localefmt.chu(
         f"Bot {ten_bot} cần người thật: {ai or 'khách'}\n\n{ly_do}\n\n"
         "Mở trang Chatbot, thẻ Hòm thư bot để đọc và trả lời tay.",
         f"Bot {ten_bot} needs a human: {ai or 'a customer'}\n\n{ly_do}\n\n"
         "Open the Chatbot page, Bot inbox tab, to read and reply by hand.")
+    return _notify_owner(bot_cfg, text, meta)
+
+
+def _notify_owner(bot_cfg: dict, text: str, meta: dict = None) -> bool:
+    """Put `text` in the Javis bell, opening the customer chat `meta` names when it has one. True when it went in."""
+    fn = _deps.get("notify")
+    if not fn:
+        return False
     link = _chat_link(bot_cfg, meta or {})
     try:
         try:
@@ -4412,7 +4470,7 @@ def quen_bot(bot_id: str) -> None:
         task = _BELL_TASKS.pop(k, None)
         if task is not None and not task.done():
             task.cancel()
-    for kho in (_BAO_CHU_BELL, _BELL_HELD):
+    for kho in (_BAO_CHU_BELL, _BELL_HELD, _OFFHOURS_LAST_MSG):
         for k in [x for x in kho if x and x[0] == bot_id]:
             kho.pop(k, None)
     for k in [x for x in _DA_BAO_NHOM if x and x[0] == bot_id]:
