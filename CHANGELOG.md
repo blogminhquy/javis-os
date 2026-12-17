@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.752.0] - 2026-12-17
+### Thêm mới
+- **Người có tài khoản riêng tự gắn Telegram, Zalo ở trang Tài khoản.** Bấm một nút là hiện mã 6 số thật to, đếm ngược 10 phút, có nút chép mã và ba bước làm theo. Với Telegram có nút mở thẳng đúng bot của chủ máy.
+- **Chat đã gắn hiện thành danh sách.** Mỗi chat có nút Bỏ gắn riêng; bỏ gắn mọi chat nằm ở cuối và hỏi lại một lần.
+- **Kênh chủ máy chưa bật thì thẻ xám lại** và nói rõ là cần nhờ chủ máy bật.
+
 ## [0.751.0] - 2026-12-17
 ### Thêm mới
 - **Người dùng khác vào được nhóm chat team.** Chủ máy thêm một tài khoản đã được cấp brain của nhóm; người đó đọc và nhắn trong nhóm, tin của họ ghi đúng tên người gửi. Phần giao diện cho người dùng sẽ có sau.
