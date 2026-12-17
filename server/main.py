@@ -1949,8 +1949,15 @@ def _warm_bundle() -> None:
     static_bundle.apply(_stamp_asset_keys(html, _asset_fps(html), _app_version() or "0"), DASHBOARD_PATH)
 
 
+def _page_member(request) -> bool:
+    """True when the page is served to a signed-in account that is not the owner (the javis-fresh hint). No request
+    (a test building the page) reads as the owner's page."""
+    who = identity.of(request)
+    return who.known and not who.is_owner
+
+
 @app.get("/")
-async def root():
+async def root(request: Request = None):
     html = (DASHBOARD_PATH / "index.html").read_text(encoding="utf-8")
     # Ép khoá cache của MỌI file .js/.css theo phiên bản app. Trước đây mỗi file có ?v=NN
     # gõ tay, và suốt hàng chục bản không ai nhớ tăng console.js?v=72 nên trình duyệt cứ
@@ -1998,7 +2005,11 @@ async def root():
     moc = ('<script id="javis-fresh" type="application/json">'
            # `up` (2026-11-09): seconds since this server process started; the start-up screen says a fresh restart
            # can take a little longer (boot-splash.js).
-           + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED)}, ensure_ascii=False)
+           # `member` (2026-12-17): this browser is signed in as an account that is not the owner, so the page knows
+           # it before its first request and never asks an owner route (dashboard/account-mode.js). Only a hint for
+           # what to draw: every route still checks on the server.
+           + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED),
+                         **({"member": True} if _page_member(request) else {})}, ensure_ascii=False)
            + "</script>\n</head>")
     html = html.replace("</head>", moc, 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})

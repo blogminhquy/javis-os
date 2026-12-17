@@ -660,6 +660,8 @@
   "rail.plugin_gone": "Plugin này không còn mở được trang. Nhờ chủ máy kiểm tra trang Công cụ.",
   "rail.plugin_no_frame": "Trang của plugin này không mở được trong khung Javis.",
   "rail.plugin_open_tab": "Mở ở tab mới",
+  "rail.owner_only": "Trang này chỉ chủ máy dùng được.",
+  "rail.back_to_chat": "Về Trò chuyện",
   "run.title": "Chạy workflow",
   "vbanner.text": "Cấu trúc vault chưa chuẩn cho Javis.",
   "vbanner.init": "Khởi tạo cấu trúc",

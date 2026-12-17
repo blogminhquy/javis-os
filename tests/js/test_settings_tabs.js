@@ -28,6 +28,8 @@ const ctx = {
   window: {}, document: { body: { classList: { toggle() {} } } },
   _pageLeave: null, renderPage: id => rendered.push([id, nav.settingsTab]),
   refreshModelUi() {}, parkQuickSet() {}, recomputeGraph() {}, _tabHoiThoaiCho: "",
+  // The owner: every page is open (member dashboard, 2026-12-17; members in tests/js/test_member_dashboard.js).
+  pageOpen: () => true, OWNER_ONLY_PAGE: "owner-only",
 };
 vm.createContext(ctx);
 vm.runInContext(fn("navigateTo"), ctx);
@@ -69,6 +71,7 @@ const renderCtx = {
   NHOM_TRANG: {}, window: { JavisConsoleSettings: { renderSettingsPage() {} } },
   document: { getElementById: id => id === "quickSet" ? controls : id === "quickSetHolder" ? holder : null },
   renderSettingsPage() {}, renderSettings() {},
+  pageOpen: () => true, OWNER_ONLY_PAGE: "owner-only",
 };
 vm.createContext(renderCtx);
 vm.runInContext(fn("parkQuickSet") + "\n" + fn("renderPage"), renderCtx);

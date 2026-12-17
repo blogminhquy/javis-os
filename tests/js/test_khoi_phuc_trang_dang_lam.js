@@ -37,6 +37,8 @@ function navCase(seed, expected) {
     RAIL_BY_ID: { home: {}, chat: {}, workspace: {}, settings: {} },
     TRANG_GOP: { agents: "workspace" },
     TRANG_CUOI_KEY: "javis_last_page",
+    // The owner (member dashboard, 2026-12-17): every page is open. tests/js/test_member_dashboard.js covers members.
+    isMember: () => false, pageOpen: () => true, OWNER_ONLY_PAGE: "owner-only",
     groupLabelOf: id => "group:" + id,
     document: { body: { classList: {
       toggle: (c, on) => on ? classes.add(c) : classes.delete(c),

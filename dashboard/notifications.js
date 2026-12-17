@@ -435,6 +435,8 @@
   // còn changelog thì nửa tiếng mới đổi một lần. Nhốt chung một nhịp là hoặc thư về chậm,
   // hoặc hỏi GitHub quá dày.
   async function taiThu() {
+    // A member has no bell (member dashboard, 2026-12-17): the inbox and notification routes are the owner's.
+    if (window.JavisAccount && window.JavisAccount.member()) return;
     try {
       var d = await (await fetch("/inbox?limit=40", { cache: "no-store" })).json();
       state.thu = Array.isArray(d.items) ? d.items : [];
@@ -448,6 +450,7 @@
   }
 
   async function load(force) {
+    if (window.JavisAccount && window.JavisAccount.member()) return;
     taiThu();
     if (state.loading || (!force && Date.now() - state.loadedAt < 300000)) return;
     state.loading = true;
@@ -525,7 +528,7 @@
 
   function init() {
     var trigger = byId("notificationTrigger");
-    if (!trigger) return;
+    if (!trigger || (window.JavisAccount && window.JavisAccount.member())) return;
     loadRead();
     loadAn();
     taiDaDoc().then(render);

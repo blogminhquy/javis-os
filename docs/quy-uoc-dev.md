@@ -487,6 +487,35 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
 - Prompt: khối `member_chat.HEAD` rồi `build_system_prompt(personal=False)` (bỏ hồ sơ cá nhân và mức dùng của chủ).
 - Lỗi của engine chỉ vào nhật ký máy chủ, trang chỉ nhận câu chung (lỗi có thể nêu khoá, gói của chủ).
 - Trang dashboard cho tài khoản khác (lịch sử, danh sách cuộc trò chuyện) chưa mở: các route đó vẫn là "owner".
+- Dashboard của tài khoản (2026-12-17): tài khoản chỉ thấy thứ nó dùng được và trang không gửi route của chủ nào.
+  - Máy chủ đánh dấu trang phục vụ cho tài khoản (`member` trong khối javis-fresh, `main._page_member`), nên
+    `JavisAccount.member()` đúng ngay từ đầu. `account-mode.js` nạp ngay sau `fetch-gop.js`, trước mọi file gọi máy chủ.
+  - Menu: `rail-layout.js` `MEMBER_PAGES` (Trò chuyện, Tài khoản) cộng mục plugin máy chủ đã cho. `console.js`
+    `pageOpen` kiểm ở một chỗ: menu, nhóm mở sẵn, `navigateTo` (link `#p=`, giọng nói, trang cũ đã lưu) và
+    `renderPage`. Trang không mở được thì hiện dòng "Trang này chỉ chủ máy dùng được." với nút về Trò chuyện. Tài
+    khoản vào thẳng Trò chuyện. Chỉ thêm trang vào `MEMBER_PAGES` khi mọi route nó gọi đều là member. Teams chưa có:
+    route `/me/teams` (G1) chưa có màn.
+  - Lưới an toàn: `account-mode.js` `MEMBER_ROUTES` liệt kê route member và route công khai trang dùng
+    (`tests/python/test_member_dashboard.py` giữ nó khớp `server/route_access.json`: thêm route member mới thì thêm
+    vào đó). Với tài khoản, `fetch` tới route khác trả 403 đúng dạng của máy chủ mà không gửi đi, nên module chưa biết
+    về tài khoản chạy y như khi bị từ chối, không có dòng lỗi nào. `fetch` của chủ không bao giờ bị bọc.
+  - Các chỗ hỏi định kỳ tự bỏ phần của chủ: `console.js` boot (đèn báo bộ não, `/version`, `/settings`, cây vault),
+    `freshness.js` (`/app-version`, service worker `/sw.js`), `notifications.js` (chuông: chưa có route hộp thư cho
+    tài khoản, nên chuông ẩn), `rail-unread.js`, `status-line.js`. CSS `html.is-member` ẩn chuông, đèn báo, dòng trạng
+    thái, nút cockpit, thanh và chip model, mức suy nghĩ, giới hạn gói, nút +, mic gọi và đọc chữ (socket tài khoản
+    chỉ nhận chữ), cột lịch sử, linh vật, nút sao.
+  - Bảng kiểm kê (đo 17/12/2026 bằng Playwright, khổ 390px, tài khoản có nhà cấp quyền cho mọi route member): trước
+    thay đổi trang tài khoản gửi 38 đến 40 yêu cầu bị từ chối lúc mở, sau thay đổi 0. Nguồn: app.js (`/agents`,
+    `/skills`, `/workflows`, `/config`, `/settings`, `/voice/ear`, `/voice/call`, `/vault/check`, `/graph`, WS
+    `/ws/graph`), freshness.js (`/app-version` mỗi chu kỳ), console.js (`/connect/health` mỗi 90 giây, `/version`,
+    `/settings`, `/files/list`), notifications.js (`/notifications`, `/notifications/read`, `/inbox`), sessions-ui.js
+    (`/sessions`, `/projects`), model-picker.js (`/chat/route`, `/provider/models`), plan-limit.js (`/plan-limits`),
+    chat-suggest.js, chat-steps.js (`/chat/plan`), background-strip.js (`/background`), rail-unread.js
+    (`/rail/summary` mỗi phút), status-line.js (`/my-tasks/next`), resonance-agent.js, vault-pins.js
+    (`/files/tree-prefs`), reorder-dialog.js (`/ui/order`), pet-menu.js (`/pet/menu`), branding.js
+    (`/domain/status`), remote-access.js, star-nudge.js (`/star-nudge/check`). Đều là route owner. Route trang tài
+    khoản còn gửi: `/auth/status`, `/me/brains`, `/me/prefs`, `/ui/plugin-menu`, WS `/ws`, và trang Tài khoản
+    (`/me/channel-links`).
 - Chỗ cắm giao diện cho plugin (E2, 2026-12-17, `plugin_menu.py`). Plugin có trang riêng khai `menu` (một mục, một
   trong năm nhóm của `RAIL_GROUPS`, không nhóm mới, bỏ trống là Hệ thống) và `strings` (vi, en) trong `plugin.yaml`.
   `GET /ui/plugin-menu` (member) trả các mục đã kiểm; tài khoản không phải chủ chỉ nhận mục mà nó mở được đúng trang

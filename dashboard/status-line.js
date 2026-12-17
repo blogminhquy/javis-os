@@ -282,6 +282,8 @@
   /* Appointment countdown. */
   var appts = [];
   function pollAppt() {
+    // The owner's own appointments: never asked by a member's page (2026-12-17).
+    if (window.JavisAccount && window.JavisAccount.member()) return;
     fetch("/my-tasks/next", { cache: "no-store", credentials: "same-origin" })
       .then(function (r) { return r.json(); })
       .then(function (d) { appts = (d && d.ok && Array.isArray(d.items)) ? d.items : []; drawAppt(); })

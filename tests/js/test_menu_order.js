@@ -77,7 +77,7 @@ check("console.js: only a member's order, applied to the rail on load, opened fr
   const src = read("console.js");
   assert.ok(/async function loadMenuOrder\(\) \{\s+const who = window\.JavisAccount \? await window\.JavisAccount\.ready : null;\s+if \(!who \|\| !who\.member\) return;/.test(src), "the owner keeps the app's order");
   assert.ok(src.includes("loadMenuOrder();    // D7"), "read at boot");
-  assert.ok(src.includes("return useOrder && _menuOrder ? L.applyOrder(base, _menuOrder) : base;"), "the rail uses it");
+  assert.ok(src.includes("const out = useOrder && _menuOrder ? L.applyOrder(base, _menuOrder) : base;"), "the rail uses it");
   assert.ok(src.includes('id: "menu-order", onClick: openMenuOrder'), "the Account page row opens the box");
   assert.ok(src.includes("body: JSON.stringify({ menu_order: order.length ? order : null })"), "saved per account, cleared at default");
 });

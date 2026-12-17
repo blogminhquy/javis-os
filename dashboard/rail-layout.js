@@ -8,6 +8,7 @@
    - groupIds(groups, plugins): each group's ids, the app's own first and then its plugins' items by slug. With no
      plugin the menu is exactly what it was.
    - applyOrder(groups, order) and orderToSave(groups, defaults): an account's own order inside each group (D7).
+   - MEMBER_PAGES, memberPage(id), memberGroups(groups): what an account that is not the owner sees and may open.
 
    console.js draws the menu from this; the pure part is tested in node (tests/js/test_rail_layout.js). No em dash. */
 (function (root) {
@@ -80,7 +81,24 @@
     return same ? [] : mine;
   }
 
-  var api = { GROUPS: GROUPS, pluginItems: pluginItems, groupIds: groupIds, applyOrder: applyOrder, orderToSave: orderToSave };
+  // Member dashboard (2026-12-17): the app's pages an account that is not the owner can use. Every other page reads
+  // owner routes only (server/route_access.json), so it would open on a wall of refused requests: the member's menu
+  // leaves it out and opening it by link shows a short "only the owner" line (console.js navigateTo). Chat is the
+  // member chat (D3, WS /ws), Account is their own page (D6, D7). A plugin's item is already checked by the server for
+  // this account (GET /ui/plugin-menu), so every "ext:" id stays. Teams is not here: the member routes of G1
+  // (/me/teams) have no screen yet. Add a page here only once everything it calls is a member route.
+  var MEMBER_PAGES = ["chat", "account"];
+  function memberPage(id) {
+    var s = String(id || "");
+    return MEMBER_PAGES.indexOf(s) >= 0 || ID_RE.test(s);
+  }
+  // groups: [{id, ids}] -> the same groups holding only what a member can open (a group may end up empty).
+  function memberGroups(groups) {
+    return (groups || []).map(function (g) { return { id: g.id, ids: (g.ids || []).filter(memberPage) }; });
+  }
+
+  var api = { GROUPS: GROUPS, pluginItems: pluginItems, groupIds: groupIds, applyOrder: applyOrder, orderToSave: orderToSave,
+    MEMBER_PAGES: MEMBER_PAGES, memberPage: memberPage, memberGroups: memberGroups };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.JavisRailLayout = api;
 })(typeof window !== "undefined" ? window : null);
