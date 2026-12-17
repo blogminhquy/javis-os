@@ -660,6 +660,8 @@
   "rail.plugin_gone": "This plugin no longer opens a page. Ask the owner to check the Tools page.",
   "rail.plugin_no_frame": "This plugin page cannot open inside the Javis frame.",
   "rail.plugin_open_tab": "Open in a new tab",
+  "rail.owner_only": "Only the owner can use this page.",
+  "rail.back_to_chat": "Back to Chat",
   "run.title": "Run workflow",
   "vbanner.text": "This vault is not structured for Javis yet.",
   "vbanner.init": "Set up structure",

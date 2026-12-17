@@ -359,9 +359,13 @@
 
   // A moment begins: "boot", "page:<id>", "chat" ({sid}). Send what it read last time in one batch, record what it
   // reads this time.
+  // A member's page (2026-12-17) neither sends POST /batch (an owner route, past the member fetch net) nor records over
+  // the owner's lists. Read from the page: this file loads before account-mode.js.
+  var memberPage = false;
+  try { memberPage = JSON.parse(document.getElementById("javis-fresh").textContent).member === true; } catch (e) {}
   api.visit = function (kind, vars) {
     kind = String(kind || ""); vars = vars || {};
-    if (!kind) return;
+    if (!kind || memberPage) return;
     recs.filter(function (r) { return r.kind === kind; }).forEach(function (r) { endRec(r, false); });
     var r = { kind: kind, vars: vars, until: Date.now() + REC_MS, paths: [] };
     try { r.timer = setTimeout(function () { endRec(r, true); }, REC_MS + 100); } catch (e) {}

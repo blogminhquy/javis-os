@@ -565,6 +565,32 @@ for key in sorted(k for k, v in table.items() if v == access.MEMBER and k.starts
         r = client.get(path, headers=headers, params={"name": "plan.md"} if path == "/upload/raw" else None)
         check(f"5. the account's own route {path} ({who}) shows nothing of the owner's", not leaks(r.text)
               and r.status_code in (200, 400, 404), f"{r.status_code} {r.text[:160]}")
+# Member history and bell (2026-12-17): the account lists and opens only its own chats and bell items.
+import inbox  # noqa: E402
+_st = main.get_store()
+other_chats = []
+for _who, _mark in (("owner", "MARK-MAIN-NOTE"), ("minh", "MARK-MINH")):
+    _sid = _st.create_session(brain=main._brain_key(str(MAIN)), engine="", title=f"{_mark} chat", user_id=_who)
+    _st.append_message(_sid, "user", f"{_mark} words")
+    other_chats.append(_sid)
+    inbox.add(f"{_mark} notice", kind="report", user_id=_who, session_id=_sid)
+_own_chat = _st.create_session(brain=main._brain_key(str(LANB)), engine="", title="lan own chat", user_id="lan")
+_st.append_message(_own_chat, "user", "LAN-OWN-CHAT words")
+for who, client, headers in (("session", staff, LOCAL), ("token", tokened, TOKEN)):
+    listed = client.get("/me/sessions", headers=headers, params={"limit": 100})
+    bell = client.get("/me/inbox", headers=headers)
+    check(f"5. the account's history and bell ({who}) list nothing of the owner's or another account's",
+          listed.status_code == 200 and bell.status_code == 200 and not leaks(listed.text + bell.text)
+          and not any(x in listed.text + bell.text for x in other_chats) and _own_chat in listed.text,
+          f"{leaks(listed.text + bell.text)} {listed.text[:160]}")
+    for _sid in other_chats:
+        got = [client.get(f"/me/sessions/{_sid}", headers=headers),
+               client.get(f"/me/sessions/{_sid}/messages", headers=headers),
+               client.post(f"/me/sessions/{_sid}/rename", headers=headers, json={"title": "x"}),
+               client.post(f"/me/sessions/{_sid}/delete", headers=headers)]
+        check(f"5. ... and opens, renames or deletes none of their chats ({who})",
+              all(g.status_code == 404 and not leaks(g.text) for g in got) and _st.get_session(_sid) is not None,
+              [g.status_code for g in got])
 # The owner's file in the upload area, by name, from the account's side.
 Path(main.STAGING).mkdir(parents=True, exist_ok=True)
 (Path(main.STAGING) / "owner-upload.md").write_text("MARK-MAIN-NOTE staged\n", encoding="utf-8")

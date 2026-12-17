@@ -1949,8 +1949,15 @@ def _warm_bundle() -> None:
     static_bundle.apply(_stamp_asset_keys(html, _asset_fps(html), _app_version() or "0"), DASHBOARD_PATH)
 
 
+def _page_member(request) -> bool:
+    """True when the page is served to a signed-in account that is not the owner (the javis-fresh hint). No request
+    (a test building the page) reads as the owner's page."""
+    who = identity.of(request)
+    return who.known and not who.is_owner
+
+
 @app.get("/")
-async def root():
+async def root(request: Request = None):
     html = (DASHBOARD_PATH / "index.html").read_text(encoding="utf-8")
     # Ép khoá cache của MỌI file .js/.css theo phiên bản app. Trước đây mỗi file có ?v=NN
     # gõ tay, và suốt hàng chục bản không ai nhớ tăng console.js?v=72 nên trình duyệt cứ
@@ -1995,13 +2002,22 @@ async def root():
     # freshness.js phát hiện ra chuyện đó.
     # Operator theme (STATE_DIR/branding/theme.css): outside the code tree, survives updates.
     html = _inject_brand_theme(html)
+    member = _page_member(request)
     moc = ('<script id="javis-fresh" type="application/json">'
            # `up` (2026-11-09): seconds since this server process started; the start-up screen says a fresh restart
            # can take a little longer (boot-splash.js).
-           + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED)}, ensure_ascii=False)
+           # `member` (2026-12-17): this browser is signed in as an account that is not the owner, so the page knows
+           # it before its first request and never asks an owner route (dashboard/account-mode.js). Only a hint for
+           # what to draw: every route still checks on the server.
+           + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED),
+                         **({"member": True} if member else {})}, ensure_ascii=False)
            + "</script>\n</head>")
     html = html.replace("</head>", moc, 1)
-    return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+    headers = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+    if member:
+        # sw.js never keeps this page as the offline copy of "/" every account on the browser would get (2026-12-17).
+        headers["X-Javis-Member"] = "1"
+    return HTMLResponse(html, headers=headers)
 
 
 async def _stop_web_chat(session_id: str) -> "str | None":
@@ -25085,6 +25101,12 @@ async def _member_message(principal, payload, reply) -> None:
         return await refuse(conv_sid, member_chat.busy())
     tag = f"member:{conv_sid}"
     _MEMBER_RUNNING[conv_sid] = {"user": uid, "task": None, "tag": tag, "text": "", "own": True}
+    # Its own delete (POST /me/sessions/{id}/delete) may have run since the chat was read above: now that the turn holds
+    # its entry, a delete refuses, so asking once more closes the gap (2026-12-17).
+    if row and not await asyncio.to_thread(store.get_session, conv_sid):
+        _MEMBER_RUNNING.pop(conv_sid, None)
+        return await refuse(conv_sid, localefmt.chu("Cuộc trò chuyện này vừa bị xoá. Mở một cuộc trò chuyện mới.",
+                                                    "This chat was just deleted. Start a new chat."))
     try:
         user_mid = await asyncio.to_thread(store.append_message, conv_sid, "user", text, client_msg_id=cmid or None)
     except BaseException:
@@ -25146,14 +25168,22 @@ async def me_prefs(request: Request):
         return {"owner": True, "prefs": {}}
     rec = await asyncio.to_thread(accounts.get, who.user_id) if who.known else None
     # `name`: the account's shown name, for the head of its own Account page (D6 screen, 2026-12-17).
+    # `ui_langs` (2026-12-17): the dashboard languages the account may pick, the same list as the owner's pickers.
     return {"owner": False, "prefs": await asyncio.to_thread(user_prefs.get, who.user_id),
-            "name": str((rec or {}).get("name") or who.user_id)}
+            "name": str((rec or {}).get("name") or who.user_id), "ui_langs": _ui_lang_choices()}
+
+
+def _ui_lang_choices() -> list:
+    """The dashboard languages on offer: the server's registry plus dashboard-only dictionaries (GET /settings
+    `ui_lang_list`), each {"ma", "ten", "ten_en"}."""
+    return lang_registry.cho_giao_dien() + lang_registry.dashboard_only_languages(DASHBOARD_PATH / "i18n")
 
 
 @app.post("/me/prefs")
 async def me_prefs_set(request: Request):
     """Change the signed-in account's own choices. A brain must be one it may open, a model one an account may run on
-    here; both are checked again on every turn. A key sent as null is cleared."""
+    here; both are checked again on every turn. `ui_lang` must be a language the app offers. A key sent as null is
+    cleared."""
     who = identity.of(request)
     if who.is_owner or not who.known:
         return JSONResponse({"ok": False, "error": localefmt.chu(
@@ -25172,6 +25202,10 @@ async def me_prefs_set(request: Request):
         _root, why = await asyncio.to_thread(_member_brain, uid, changes["default_brain"])
         if why:
             return JSONResponse({"ok": False, "error": why}, status_code=400)
+    if changes.get("ui_lang") and changes["ui_lang"] not in {x["ma"] for x in _ui_lang_choices()}:
+        return JSONResponse({"ok": False, "error": localefmt.chu("Ngôn ngữ này chưa có trên Javis.",
+                                                                 "This language is not available on Javis.")},
+                            status_code=400)
     if changes.get("main_model"):
         pick = changes["main_model"]
         why = await asyncio.to_thread(_member_model_refusal, uid, cfgmod.read_settings(), pick["provider"],
@@ -25183,6 +25217,262 @@ async def me_prefs_set(request: Request):
     except user_prefs.PrefsError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     return {"ok": True, "prefs": prefs}
+
+
+# ── Member history and bell (2026-12-17) ────────────────────────────────────────────────────────────────────────────
+# A signed-in account that is not the owner lists, opens, starts, renames and deletes its OWN chats, and reads and
+# marks read its OWN bell items. Ownership is asked on every call (`SessionStore.session_user`, `inbox._for`): the
+# owner's chats (no `session_users` row), another account's and a removed account's (`removed-...`) are nobody's here
+# and answer 404, as if they did not exist. The owner's history and bell keep their own routes (/sessions, /inbox).
+
+def _member_only(request):
+    """(principal, None) for an open account that is not the owner, else (None, the refusal to return)."""
+    who = identity.of(request)
+    if who.known and not who.is_owner and access.account_open(who.user_id):
+        return who, None
+    if who.is_owner:
+        return None, JSONResponse({"ok": False, "error": localefmt.chu(
+            "Lịch sử và chuông của chủ máy nằm ở trang chính.",
+            "The owner's history and bell live on the main page.")}, status_code=400)
+    return None, JSONResponse({"ok": False, "error": member_chat.closed()}, status_code=403)
+
+
+def _member_not_found() -> JSONResponse:
+    return JSONResponse({"ok": False, "error": localefmt.chu(
+        "Không có cuộc trò chuyện này trong tài khoản của bạn.",
+        "This chat is not in your account.")}, status_code=404)
+
+
+def _member_chat_row(user_id, session_id):
+    """The stored chat when it belongs to exactly this account, else None (never says whose it is)."""
+    sid = str(session_id or "").strip()[:64]
+    uid = identity.clean_user_id(user_id)
+    if not sid or not uid or uid == identity.OWNER_ID:
+        return None
+    store = get_store()
+    row = store.get_session(sid)
+    if not row or store.session_user(sid) != uid:
+        return None
+    return row
+
+
+def _member_brain_view(user_id, brain_key) -> dict:
+    """The brain fields of a chat for its account: the picker value and name only while it may still open that brain,
+    so a brain taken back shows no name and the page does not offer to switch to it."""
+    key = str(brain_key or "")
+    root, why = _member_brain(user_id, key) if key else ("", "no brain")
+    if why or not root:
+        return {"brain_ui": "", "brain_name": "", "brain_open": False}
+    try:
+        name = brain_label.display(_brain_root(key))
+    except Exception:  # noqa: BLE001
+        name = ""
+    return {"brain_ui": _brain_ui_value(key), "brain_name": name, "brain_open": True}
+
+
+_MEMBER_MSG_KEYS = ("id", "role", "content", "ts", "content_sha")
+
+
+def _member_messages(msgs) -> list:
+    """The messages of an account's chat as its page gets them: its words and Javis's answers, nothing else (no tool
+    calls, reactions, pins, voice data)."""
+    return [{k: m.get(k) for k in _MEMBER_MSG_KEYS if k in m} for m in msgs or []
+            if m.get("role") in ("user", "assistant")]
+
+
+def _member_list_sync(user_id, brain, limit, before):
+    store = get_store()
+    keys = []
+    if brain:
+        _root, why = _member_brain(user_id, brain)
+        if why:
+            return {"sessions": [], "has_more": False}
+        keys = _brain_keys(brain)
+    page = store.user_sessions_page(user_id, brain=keys, limit=limit, before=before)
+    out = []
+    for s in page["sessions"]:
+        out.append({"id": s["id"], "title": s.get("title") or "", "preview": s.get("preview") or "",
+                    "channel": s.get("channel") or "web", "created_at": s.get("created_at"),
+                    "updated_at": s.get("updated_at"), "msg_count": s.get("msg_count") or 0,
+                    **_member_brain_view(user_id, s.get("brain"))})
+    nxt = {"before_ts": out[-1]["updated_at"], "before_id": out[-1]["id"]} if out and page["has_more"] else None
+    return {"sessions": out, "has_more": page["has_more"], "next": nxt}
+
+
+@app.get("/me/sessions")
+def me_sessions(request: Request, brain: str = Query(""), limit: int = Query(30),
+                before_ts: float = Query(None), before_id: str = Query("")):
+    """The signed-in account's own chats, newest first, one page at a time (`next` is the cursor of the following
+    page). `brain` narrows to one brain it may open. The owner gets an empty list: its history is GET /sessions."""
+    who = identity.of(request)
+    if who.is_owner:
+        return {"owner": True, "sessions": [], "has_more": False, "next": None}
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    before = (float(before_ts), str(before_id)[:64]) if before_ts is not None and before_id else None
+    return _member_list_sync(who.user_id, str(brain or "").strip(), limit, before)
+
+
+@app.post("/me/sessions/new")
+async def me_sessions_new(request: Request):
+    """Start a chat for the signed-in account on a brain it may open (JSON {"brain"}; left out, its own default). Its
+    latest chat on that brain with no message yet is handed back instead of making another empty one."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    body = await _small_json(request)
+    if body is None:
+        return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+    uid = who.user_id
+    want = str(body.get("brain") or "").strip()[:400] or "brain"
+    if want == "brain":
+        want = await asyncio.to_thread(_member_default_brain, uid)
+    root, why = await asyncio.to_thread(_member_brain, uid, want)
+    if why:
+        return JSONResponse({"ok": False, "error": why}, status_code=403)
+
+    def _make():
+        store = get_store()
+        key = _brain_key(root)
+        page = store.user_sessions_page(uid, brain=[key], limit=20)
+        for s in page["sessions"]:
+            if not s.get("msg_count") and s["id"] not in _MEMBER_RUNNING:
+                return s["id"], True
+        return store.create_session(brain=key, engine="", channel="web", user_id=uid), False
+
+    sid, reused = await asyncio.to_thread(_make)
+    view = await asyncio.to_thread(_member_brain_view, uid, _brain_key(root))
+    return {"ok": True, "id": sid, "reused": reused, **view}
+
+
+@app.get("/me/sessions/{session_id}")
+def me_session_get(session_id: str, request: Request, limit: int = Query(30)):
+    """One of the signed-in account's own chats with its last `limit` messages (`has_more`, `total`), in the shape the
+    chat view reads from GET /sessions/{id}. Another chat answers 404."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    row = _member_chat_row(who.user_id, session_id)
+    if not row:
+        return _member_not_found()
+    store = get_store()
+    page = store.get_messages_page(row["id"], limit=max(1, min(int(limit or 30), 200)), with_tools=False)
+    view = _member_brain_view(who.user_id, row.get("brain"))
+    # `brain` (the stored key the chat view draws file links against) only while the account may open that brain.
+    return {"id": row["id"], "title": row.get("title") or "",
+            "brain": (row.get("brain") or "") if view["brain_open"] else "",
+            "channel": row.get("channel") or "web", "created_at": row.get("created_at"),
+            "updated_at": row.get("updated_at"), "messages": _member_messages(page["messages"]),
+            "has_more": page["has_more"], "total": store.count_messages(row["id"]), **view}
+
+
+@app.get("/me/sessions/{session_id}/messages")
+def me_session_messages(session_id: str, request: Request, limit: int = Query(30),
+                        before_ts: float = Query(None), before_id: int = Query(None)):
+    """Older messages of one of the account's own chats, before the cursor (ts, id) of the oldest one on screen."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    row = _member_chat_row(who.user_id, session_id)
+    if not row:
+        return _member_not_found()
+    before = (float(before_ts), int(before_id)) if before_ts is not None and before_id is not None else None
+    page = get_store().get_messages_page(row["id"], limit=max(1, min(int(limit or 30), 200)), before=before,
+                                         with_tools=False)
+    return {"messages": _member_messages(page["messages"]), "has_more": page["has_more"]}
+
+
+@app.post("/me/sessions/{session_id}/rename")
+async def me_session_rename(session_id: str, request: Request):
+    """Rename one of the account's own chats. Takes JSON {"title"} or a form field `title`, as the history column
+    sends it."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    title = ""
+    if "json" in (request.headers.get("content-type") or ""):
+        body = await _small_json(request)
+        title = str((body or {}).get("title") or "")
+    else:
+        try:
+            title = str((await request.form()).get("title") or "")
+        except Exception:  # noqa: BLE001
+            title = ""
+    title = " ".join(title.split())[:120]
+    if not title:
+        return JSONResponse({"ok": False, "error": localefmt.chu("Tên không được trống.", "The name cannot be empty.")},
+                            status_code=400)
+    row = await asyncio.to_thread(_member_chat_row, who.user_id, session_id)
+    if not row:
+        return _member_not_found()
+    await asyncio.to_thread(get_store().rename, row["id"], title)
+    return {"ok": True, "title": title}
+
+
+@app.post("/me/sessions/{session_id}/delete")
+async def me_session_delete(session_id: str, request: Request):
+    """Delete one of the account's own chats, with the files sent in it. Not while Javis is still answering in it."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    row = await asyncio.to_thread(_member_chat_row, who.user_id, session_id)
+    if not row:
+        return _member_not_found()
+    busy = JSONResponse({"ok": False, "error": localefmt.chu(
+        "Javis đang trả lời trong cuộc này. Dừng hoặc đợi xong rồi xoá.",
+        "Javis is still answering in this chat. Stop it or wait, then delete it.")}, status_code=409)
+    if row["id"] in _MEMBER_RUNNING:
+        return busy
+    done = await _delete_chat(row["id"], unless_running=True)
+    return busy if done is None else done
+
+
+# `group` and `level` say what kind of notice it is and how urgent (the bell sorts by them); the policy's own fields
+# (`sig`, `why`, `routing`, `dedup`, `filtered`, `brain`, `source`) stay on the server.
+_MEMBER_INBOX_KEYS = ("id", "kind", "title", "summary", "body", "ts", "read", "label", "group", "level")
+
+
+def _member_inbox_item(user_id, item) -> dict:
+    """A bell item as its account's page gets it: what it says and when, without the owner's notice-policy fields.
+    `session_id` only when it is one of the account's own chats (the page opens it on a press)."""
+    out = {k: item.get(k) for k in _MEMBER_INBOX_KEYS if k in item}
+    sid = str(item.get("session_id") or "")
+    out["session_id"] = sid if sid and _member_chat_row(user_id, sid) else ""
+    return out
+
+
+@app.get("/me/inbox")
+def me_inbox(request: Request, limit: int = Query(40)):
+    """The signed-in account's own bell (D13): its items, newest first, and its unread count."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    uid = who.user_id
+    items = inbox.danh_sach(max(1, min(int(limit or 40), 100)), user=uid)
+    return {"items": [_member_inbox_item(uid, it) for it in items], "unread": inbox.so_chua_doc(uid)}
+
+
+@app.post("/me/inbox/read")
+async def me_inbox_read(request: Request):
+    """Mark the account's own bell items read: JSON `id`, `ids`, `session_id` (one of its chats) or `all`. Another
+    account's item is never touched: an id that is not its own changes nothing."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    p = await _small_json(request, 8 * 1024)
+    if p is None:
+        return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+    uid = who.user_id
+    if p.get("all"):
+        n = await asyncio.to_thread(inbox.doc_het, uid)
+    elif p.get("session_id"):
+        n = await asyncio.to_thread(inbox.doc_theo_phien, str(p["session_id"])[:64], uid)
+    elif isinstance(p.get("ids"), list):
+        n = await asyncio.to_thread(inbox.mark_read_many, [str(x)[:40] for x in p["ids"][:100]], uid)
+    else:
+        n = int(bool(await asyncio.to_thread(inbox.danh_dau_doc, str(p.get("id") or "")[:40], uid)))
+    return {"ok": True, "changed": n, "unread": inbox.so_chua_doc(uid)}
 
 
 def _owner_bot_on(channel) -> bool:
@@ -29273,9 +29563,20 @@ def sessions_rename(session_id: str, title: str = Form(...)):
 
 @app.post("/sessions/{session_id}/delete")
 async def sessions_delete(session_id: str):
+    return await _delete_chat(session_id)
+
+
+async def _delete_chat(session_id: str, *, unless_running: bool = False):
+    """Delete one chat and what goes with it. Shared by the owner's route and an account's own (POST
+    /me/sessions/{id}/delete, member history 2026-12-17), which checks ownership first. `unless_running`: refused (None)
+    when an account's turn runs in it, asked again right before the delete with no await in between, so a turn that
+    started during the file read above is never left writing into a deleted chat (_member_message checks the chat
+    still exists once it holds its _MEMBER_RUNNING entry)."""
     store = get_store()
     # 2026-12-05: the files sent in this chat go with it (chat_delete_files). Read them while the messages still exist.
     own_files = await asyncio.to_thread(_chat_files_before_delete, store, session_id)
+    if unless_running and session_id in _MEMBER_RUNNING:
+        return None
     store.delete(session_id)
     warm_pool.POOL.forget(session_id)   # 0.382.0: its warm engine process and prewarm recipe go with it
     # 0.256.0: terminal của engine API giữ tiến trình nền, thư mục và biến môi trường theo phiên,

@@ -7,12 +7,61 @@
 
    - JavisAccount.ready: a promise of {user, owner, member}. A page that is not signed in, or a server that cannot be
      reached, reads as the owner: that is what the page did before, and every route still checks on the server.
-   - JavisAccount.member(): the answer once known (false until then).
-   - <html class="is-member"> while a member is signed in, for the few CSS rules that differ.
+   - JavisAccount.member(): the answer once known. Known at once since 2026-12-17: the server marks the page it serves
+     to a member (`member` in the javis-fresh block, main.root), so a module can skip its owner-only start-up reads
+     synchronously, before its first request.
+   - <html class="is-member"> while a member is signed in, for the CSS rules that hide owner-only widgets.
 
-   modeOf is pure and tested in node (tests/js/test_rail_layout.js). No em dash here. */
+   Member dashboard (2026-12-17): a member's page never asks an owner route. MEMBER_ROUTES lists the routes a member
+   may call (the "member" routes of server/route_access.json and the public ones the page uses;
+   tests/python/test_member_dashboard.py keeps it equal to that file). For a member only, window.fetch answers any
+   other same-origin route with the server's own 403 shape without sending it, so a module that was not taught about
+   members behaves exactly as it did on a refused request, with no request in the network log or console. The owner's
+   fetch is never wrapped. The modules that poll skip their owner reads themselves (console.js boot, freshness.js,
+   notifications.js, rail-unread.js, status-line.js); this is the net under them.
+
+   The hint is wrong only on sw.js's offline copy of "/" from another account: a failed /auth/status read is retried,
+   and a real mode that differs reloads once (needsReload).
+
+   modeOf, routeOk, needsReload are pure and tested in node (tests/js/test_rail_layout.js, tests/js/test_member_dashboard.js). */
 (function (root) {
   "use strict";
+
+  var MEMBER_ROUTES = [
+    // member
+    "GET /me/brains", "GET /me/channel-links", "POST /me/channel-link", "POST /me/channel-links/remove",
+    "GET /me/prefs", "POST /me/prefs", "GET /me/teams", "GET /me/teams/{team_id}/messages",
+    "POST /me/teams/{team_id}/messages", "POST /me/teams/{team_id}/mute", "POST /me/teams/{team_id}/read",
+    "GET /ui/plugin-menu", "POST /upload", "GET /upload/raw",
+    "GET /me/sessions", "POST /me/sessions/new", "GET /me/sessions/{session_id}", "GET /me/sessions/{session_id}/messages",
+    "POST /me/sessions/{session_id}/rename", "POST /me/sessions/{session_id}/delete", "GET /me/inbox",
+    "POST /me/inbox/read", "GET /app-version", "GET /sw.js",
+    // public, used by the page
+    "GET /", "GET /auth/status", "POST /auth/logout", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",
+    "GET /favicon.ico", "GET /pet-icon", "GET /health", "GET /domain/auto",
+  ];
+  // Mounted files and plugin pages: the server and the plugin decide those themselves.
+  var OPEN_PREFIXES = ["/static/", "/ext/", "/.well-known/", "/s/"];
+
+  function templateRe(tpl) {
+    var src = String(tpl).replace(/[.*+?^$()|[\]\\]/g, "\\$&")
+      .replace(/\{[a-z_]+:path\}/g, ".+")
+      .replace(/\{[a-z_]+\}/g, "[^/]+");
+    return new RegExp("^" + src + "$");
+  }
+  var COMPILED = MEMBER_ROUTES.map(function (k) {
+    var i = k.indexOf(" ");
+    return { method: k.slice(0, i), re: templateRe(k.slice(i + 1)) };
+  });
+
+  // May a member call this route? method as sent (HEAD reads as GET), path without the query.
+  function routeOk(method, path) {
+    var m = String(method || "GET").toUpperCase();
+    if (m === "HEAD") m = "GET";
+    var p = String(path || "");
+    if (OPEN_PREFIXES.some(function (x) { return p.indexOf(x) === 0; })) return true;
+    return COMPILED.some(function (r) { return r.method === m && r.re.test(p); });
+  }
 
   function modeOf(status) {
     var user = String((status && status.user) || "");
@@ -20,20 +69,85 @@
     return { user: user, owner: !member, member: member };
   }
 
-  var api = { modeOf: modeOf };
+  // A real /auth/status answer that differs from the page's hint (no answer never reloads).
+  function needsReload(hint, status) {
+    return !!status && typeof status === "object" && modeOf(status).member !== !!hint;
+  }
+
+  var api = { modeOf: modeOf, routeOk: routeOk, needsReload: needsReload, MEMBER_ROUTES: MEMBER_ROUTES,
+    OPEN_PREFIXES: OPEN_PREFIXES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
 
-  var state = modeOf(null);
+  var hint = false;
+  try { hint = JSON.parse(document.getElementById("javis-fresh").textContent).member === true; } catch (e) {}
+  var state = { user: "", owner: !hint, member: hint };
+  var held = [];
+
+  function mark() {
+    try { document.documentElement.classList.toggle("is-member", state.member); } catch (e) {}
+  }
+  function guardFetch() {
+    var real = root.fetch;
+    if (typeof real !== "function" || real.__memberGuard) return;
+    var guarded = function (input, init) {
+      if (state.member) {
+        try {
+          var url = new URL(typeof input === "string" ? input : (input && input.url) || String(input), location.href);
+          var method = (init && init.method) || (input && typeof input === "object" && input.method) || "GET";
+          if (url.origin === location.origin && !routeOk(method, url.pathname)) {
+            if (held.length < 200) held.push(String(method).toUpperCase() + " " + url.pathname);
+            return Promise.resolve(new Response(JSON.stringify({ error: "forbidden", blocked: "access", need: "owner" }),
+              { status: 403, headers: { "Content-Type": "application/json" } }));
+          }
+        } catch (e) {}
+      }
+      return real.apply(this, arguments);
+    };
+    guarded.__memberGuard = true;
+    root.fetch = guarded;
+  }
+
   api.member = function () { return state.member; };
   api.user = function () { return state.user; };
-  api.ready = (root.fetch ? root.fetch("/auth/status", { credentials: "same-origin" })
-    .then(function (r) { return r && r.ok ? r.json() : null; })
-    .catch(function () { return null; }) : Promise.resolve(null))
-    .then(function (s) {
-      state = modeOf(s);
-      try { document.documentElement.classList.toggle("is-member", state.member); } catch (e) {}
-      return state;
-    });
+  // The owner routes this page did not send (for diagnostics and the Playwright check).
+  api.held = function () { return held.slice(); };
+  if (hint) { mark(); guardFetch(); }
+  var RELOAD_KEY = "javis.account.reloaded";
+  function readStatus() {
+    return root.fetch ? root.fetch("/auth/status", { credentials: "same-origin" })
+      .then(function (r) { return r && r.ok ? r.json() : null; })
+      .catch(function () { return null; }) : Promise.resolve(null);
+  }
+  // At most once a minute (no loop), and never over unsent text in the chat box.
+  function reloadOnce() {
+    try {
+      var box = document.getElementById("chatInput");
+      if (box && String(box.value || "").trim()) return false;
+      var at = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
+      if (Date.now() - at < 60000) return false;
+      sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+      root.location.reload();
+      return true;
+    } catch (e) { return false; }
+  }
+  // The hint is never undone by a failed read: a member page that cannot reach /auth/status stays a member page.
+  function apply(s) {
+    if (!s) return state;
+    if (needsReload(hint, s) && reloadOnce()) return state;
+    state = modeOf(s);
+    mark();
+    if (state.member) guardFetch();
+    return state;
+  }
+  function retry(n) {
+    setTimeout(function () {
+      readStatus().then(function (s) { if (s) apply(s); else if (n < 20) retry(n + 1); });
+    }, Math.min(2000 * Math.pow(2, n), 30000));
+  }
+  api.ready = readStatus().then(function (s) {
+    if (!s) retry(0);
+    return apply(s);
+  });
   root.JavisAccount = api;
 })(typeof window !== "undefined" ? window : null);

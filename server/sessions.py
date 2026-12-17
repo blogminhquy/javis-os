@@ -1038,6 +1038,34 @@ class SessionStore:
             return []
         return [r[0] for r in self._read("SELECT session_id FROM session_users WHERE user_id = ?", (uid,))]
 
+    def user_sessions_page(self, user_id: str, *, brain: Any = None, limit: int = 30,
+                           before: Optional[Tuple[float, str]] = None) -> Dict[str, Any]:
+        """One page of the chats of an account other than the owner, newest first (member history, 2026-12-17):
+        {"sessions": [...], "has_more": bool}. Only rows of `session_users` naming exactly this account, so the owner's
+        chats (no row), another account's and a removed account's (`removed-...`) never show. `brain` narrows to one
+        brain (a string or the list of its spellings, `loc_brain`). `before` is the (updated_at, id) of the last row
+        of the previous page. The owner (or a malformed id) gets nothing: the owner's history is list_sessions."""
+        uid = identity.creator(user_id)
+        if not uid:
+            return {"sessions": [], "has_more": False}
+        limit = max(1, min(int(limit or 30), 200))
+        where, params = ["su.user_id = ?"], [uid]
+        bsql, bparams = loc_brain(brain)
+        if bsql:
+            where.append(bsql)
+            params += bparams
+        if before is not None:
+            where.append("(s.updated_at < ? OR (s.updated_at = ? AND s.id < ?))")
+            params += [float(before[0]), float(before[0]), str(before[1])]
+        rows = self._read(
+            "SELECT s.id, s.title, s.brain, s.channel, s.created_at, s.updated_at, s.msg_count, s.archived, s.rowid AS _rid "
+            "FROM session_users su JOIN sessions s ON s.id = su.session_id WHERE " + " AND ".join(where) +
+            " ORDER BY s.updated_at DESC, s.id DESC LIMIT ?", (*params, limit + 1))
+        has_more = len(rows) > limit
+        out = [{k: v for k, v in d.items() if k not in ("unread", "archived")}
+               for d in self._hydrate(rows[:limit])]
+        return {"sessions": out, "has_more": has_more}
+
     def detach_user(self, user_id: str, to: str) -> int:
         """An account was removed (accounts.remove): its chats move to `to`, an id no account can ever take, so a later
         account with the same sign-in name does not inherit them, and they never read as the owner's (a chat without a

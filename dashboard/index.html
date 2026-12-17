@@ -1135,6 +1135,9 @@
   <script src="/static/loi-may-khach.js?v=1"></script>
   <!-- Gộp các lượt đọc trùng nhau lúc mở app (fetch-gop.js, 0.416.0). Đứng trước mọi file gọi máy chủ. -->
   <script src="/static/fetch-gop.js?v=2"></script>
+  <!-- Who is signed in, the owner or another account (account-mode.js, E2). Right after fetch-gop.js and before every
+       file that calls the server: a member's page never sends an owner route (2026-12-17). -->
+  <script src="/static/account-mode.js?v=2"></script>
   <!-- Recently opened chats kept in this browser for an instant first paint (chat-cache.js, 2026-11-08). Before app.js. -->
   <script src="/static/chat-cache.js?v=1"></script>
   <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
@@ -1274,8 +1277,7 @@
   <script src="/static/nap-cham.js?v=1"></script>
   <script src="/static/auto-domain.js?v=1"></script>
   <script src="/static/i18n/index.js?v=3"></script>
-  <!-- E2 (2026-12-17): who is signed in (owner or another account), and the plugins' items in the side menu. -->
-  <script src="/static/account-mode.js?v=1"></script>
+  <!-- E2 (2026-12-17): the plugins' items in the side menu. -->
   <script src="/static/rail-layout.js?v=1"></script>
   <!-- Start-up screen logic (2026-11-09): right after the dictionary, before the page modules. -->
   <script src="/static/boot-splash.js?v=1"></script>

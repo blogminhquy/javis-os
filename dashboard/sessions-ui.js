@@ -22,6 +22,9 @@
   function esc(s) { return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
   function brain() { try { return (window.JavisSessions && window.JavisSessions.brain()) || "brain"; } catch (e) { return "brain"; } }
   function currentId() { try { return (window.JavisSessions && window.JavisSessions.current()) || null; } catch (e) { return null; } }
+  // Member history (2026-12-17): a member's column uses /me/sessions and leaves out every owner-route part. Checks ask
+  // window.JavisAccount in place, so a function lifted out alone (tests) still runs.
+  function sessUrl(id) { return ((window.JavisAccount && window.JavisAccount.member()) ? "/me/sessions/" : "/sessions/") + encodeURIComponent(id); }
 
   // 0.491.0: unread chats. The server marks a chat unread when Javis answered after the owner last looked at it; the
   // chat open on a visible screen counts as read, so its row never shows the dot and the server is told.
@@ -58,7 +61,7 @@
   // One timer per chat: a quick switch from chat A to chat B must still report A as read.
   var readTimers = {};
   function markRead(sid) {
-    if (!sid || readTimers[sid]) return;
+    if (!sid || readTimers[sid] || (window.JavisAccount && window.JavisAccount.member())) return;
     // Several events fire for one turn; they collapse into one request.
     readTimers[sid] = setTimeout(function () {
       delete readTimers[sid];
@@ -159,7 +162,7 @@
   }
   // Which columns group their chats into projects: the Chat page, an assistant's history and the Coding page. A
   // workflow's history does not: a workflow run takes no project context on the server.
-  function projectsOnFor(channel) { return !channel || /^(agent|coding):/.test(String(channel)); }
+  function projectsOnFor(channel) { return !(window.JavisAccount && window.JavisAccount.member()) && (!channel || /^(agent|coding):/.test(String(channel))); }
   function projectsOn() { return projectsOnFor(kenhLoc); }
   // The project the list is filtered on ("" = all of them).
   function listProject() { return projectsOn() ? curProject() : ""; }
@@ -239,6 +242,7 @@
   }
 
   async function loadProjects() {
+    if ((window.JavisAccount && window.JavisAccount.member())) return;
     var requestedBrain = brain(), requestedChannel = kenhLoc, request = ++projectRequest;
     var previousLabel = projLabelHtml();
     try {
@@ -518,7 +522,7 @@
     if (phienProj.sid === sid) return phienProj.pid;
     var pid = "", title = "", archived = false;
     try {
-      var r = await fetch("/sessions/" + encodeURIComponent(sid) + "/meta");
+      var r = await fetch((window.JavisAccount && window.JavisAccount.member()) ? sessUrl(sid) + "?limit=1" : "/sessions/" + encodeURIComponent(sid) + "/meta");
       if (r.ok) {
         var d = await r.json();
         pid = (d && d.project_id) || "";
@@ -598,6 +602,8 @@
         '<button class="cts-btn cts-share" type="button" title="' + esc(pdT("cts.share")) + '"' +
           ' aria-label="' + esc(pdT("cts.share")) + '">' + ic("share-2") + "</button>"
       : "";
+    // A member has no file drawer or sharing (owner routes): its title bar holds the chat's name only.
+    if (window.JavisAccount && window.JavisAccount.member()) html = "";
     var chipHtml = "";
     if (p) {
       var meta = "";
@@ -2495,11 +2501,23 @@
   var archView = false, archCount = 0;
 
   async function fetchList() {
-    var b = brain(), p = listProject(), arch = archView, kenh = kenhLoc;
-    var r = await fetch("/sessions?brain=" + encodeURIComponent(b) + "&limit=" + (shown + 1) +
-                        (p ? "&project=" + encodeURIComponent(p) : "") + chanQuery() +
-                        (arch ? "&archived=1" : "") + "&unread_first=1");
-    var data = await r.json();
+    var b = brain(), p = listProject(), arch = archView, kenh = kenhLoc, data;
+    if (window.JavisAccount && window.JavisAccount.member()) {
+      // Pages of up to 100 along the server's cursor until the column has what it shows plus one.
+      var got = [], next = null;
+      do {
+        var page = await (await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&limit=" + Math.min(shown + 1 - got.length, 100) +
+          (next ? "&before_ts=" + encodeURIComponent(next.before_ts) + "&before_id=" + encodeURIComponent(next.before_id) : ""))).json();
+        got = got.concat(page.sessions || []);
+        next = page.has_more ? page.next : null;
+      } while (next && got.length < shown + 1);
+      data = { sessions: got, archived_count: 0 };
+    } else {
+      var r = await fetch("/sessions?brain=" + encodeURIComponent(b) + "&limit=" + (shown + 1) +
+                          (p ? "&project=" + encodeURIComponent(p) : "") + chanQuery() +
+                          (arch ? "&archived=1" : "") + "&unread_first=1");
+      data = await r.json();
+    }
     // `kenh` nằm trong khoá cache: thiếu nó thì lần mở trang Cộng sự kế tiếp vẽ tạm bằng danh
     // sách hội thoại thường của trang Trò chuyện, rồi mới thay - một nhịp nháy nội dung sai.
     var c = { brain: b, project: p, kenh: kenh, arch: arch, items: data.sessions || [],
@@ -2531,7 +2549,7 @@
     kenhLoc = o.kenh || "";
     hamTaoMoi = typeof o.onNew === "function" ? o.onNew : null;
     hamTrangTri = typeof o.trangTri === "function" ? o.trangTri : null;
-    var gonNhe = !!o.chiHoiThoai;
+    var gonNhe = !!o.chiHoiThoai || (window.JavisAccount && window.JavisAccount.member());
     // The counts in `projects` belong to the column that loaded them. Mounting another column (another assistant,
     // or back to the Chat page) must not show its red dots until /projects answers for this one.
     if (projectsChannel !== kenhLoc) {
@@ -2548,7 +2566,7 @@
           (projectsOn() ? '<div class="cside-proj"></div>' : '') +
           // Câu mời khác của trang Trò chuyện: ở đây ô tìm CHỈ soi hội thoại của cộng sự đang
           // mở, hứa "mọi hội thoại" là hứa sai.
-          '<input class="cside-search"' + chatSearchAttrs() + ' data-i18n-ph="sess.search_ph_kenh" placeholder="' + esc(window.t("sess.search_ph_kenh")) + '">' +
+          ((window.JavisAccount && window.JavisAccount.member()) ? '' : '<input class="cside-search"' + chatSearchAttrs() + ' data-i18n-ph="sess.search_ph_kenh" placeholder="' + esc(window.t("sess.search_ph_kenh")) + '">') +
           '<div class="cside-list"></div>' +
         '</div>';
       listEl = side.querySelector(".cside-list");
@@ -2878,7 +2896,7 @@
       listEl.appendChild(item);
     });
     // GitHub status icon per conversation (0.365.0, github-connect.js). Only chats with GitHub work get one.
-    try { if (window.JavisGithubRepos && window.JavisGithubRepos.decorate) window.JavisGithubRepos.decorate(listEl); } catch (e) {}
+    try { if (!(window.JavisAccount && window.JavisAccount.member()) && window.JavisGithubRepos && window.JavisGithubRepos.decorate) window.JavisGithubRepos.decorate(listEl); } catch (e) {}
     // Endless list (2026-11-09, replaces "Xem thêm"): a loading line at the end; when it scrolls into view the next
     // PAGE loads by itself.
     if (hasMore) {
@@ -2941,7 +2959,7 @@
   // Delete for good (the menu asked first, in its own "delete" view: no confirm() any more).
   async function xoaHan(s) {
     var r = {};
-    try { r = await (await fetch("/sessions/" + encodeURIComponent(s.id) + "/delete", { method: "POST" })).json(); }
+    try { r = await (await fetch(sessUrl(s.id) + "/delete", { method: "POST" })).json(); }
     catch (e) { r = { error: String(e) }; }
     if (r && r.error) return r;
     if (s.id === currentId() && window.JavisSessions) window.JavisSessions.new();
@@ -2955,7 +2973,7 @@
     if (t == null) return;
     try {
       var fd = new FormData(); fd.append("title", t);
-      await fetch("/sessions/" + encodeURIComponent(s.id) + "/rename", { method: "POST", body: fd });
+      await fetch(sessUrl(s.id) + "/rename", { method: "POST", body: fd });
     } catch (e) {}
     quenPhienProj();      // the title in the chat header reads this cache
     renderProjChip();
@@ -3080,7 +3098,7 @@
       return '<div class="cs-rm-del"><p>' + esc(window.t("sess.del_ask", { ten: s.title || s.preview || window.t("sess.untitled") })) + '</p>' +
         '<div class="cs-rm-btns">' +
         '<button type="button" class="ht-rm-it cs-rm-b" data-act="del_no">' + esc(window.t("common.cancel")) + '</button>' +
-        (s.archived ? "" : '<button type="button" class="ht-rm-it cs-rm-b" data-act="archive">' + esc(window.t("sess.archive")) + '</button>') +
+        (s.archived || (window.JavisAccount && window.JavisAccount.member()) ? "" : '<button type="button" class="ht-rm-it cs-rm-b" data-act="archive">' + esc(window.t("sess.archive")) + '</button>') +
         '<button type="button" class="ht-rm-it cs-rm-b cs-rm-red" data-act="del_yes">' + esc(window.t("sess.del_forever")) + '</button>' +
         '</div></div>';
     }
@@ -3089,6 +3107,7 @@
         smItem("export", "download", "sess.export_md") + smSep() +
         smItem("delete", "trash-2", "sess.del_forever", { danger: true });
     }
+    if ((window.JavisAccount && window.JavisAccount.member())) return smItem("rename", "pencil", "sess.rename") + smSep() + smItem("delete", "trash-2", "common.delete", { danger: true });
     var h2 = smItem("pin", s.pinned ? "pin-off" : "pin", s.pinned ? "proj.pin_off" : "sess.pin_top");
     if (projectsOn()) h2 += smItem("proj", "folder", "sess.move_to", { more: true });
     h2 += smItem("rename", "pencil", "sess.rename") + smSep() +
@@ -3247,7 +3266,7 @@
       xong = true;
       try {
         var fd = new FormData(); fd.append("title", t);
-        await fetch("/sessions/" + encodeURIComponent(s.id) + "/rename", { method: "POST", body: fd });
+        await fetch(sessUrl(s.id) + "/rename", { method: "POST", body: fd });
       } catch (e) {}
       quenPhienProj();      // the title in the chat header reads this cache
       renderProjChip();

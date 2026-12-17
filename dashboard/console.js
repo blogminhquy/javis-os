@@ -178,22 +178,54 @@
   // D7 (2026-12-17): an account that is not the owner keeps its own order inside each group (GET /me/prefs,
   // `menu_order`). The owner keeps the app's order: null here.
   let _menuOrder = null;
+  // Member dashboard (2026-12-17): an account that is not the owner sees and opens only the pages it can use
+  // (rail-layout.js MEMBER_PAGES, plugin items). Known at once from the page (account-mode.js), so the owner's menu is
+  // never drawn first for them. The owner: every page, exactly as before.
+  const isMember = () => !!(typeof window !== "undefined" && window.JavisAccount && window.JavisAccount.member());
+  function pageOpen(id) {
+    if (!isMember()) return true;
+    const L = window.JavisRailLayout;
+    return L ? L.memberPage(id) : id === "chat" || id === "account";
+  }
   function railGroupIds(useOrder = true) {
     const L = typeof window !== "undefined" ? window.JavisRailLayout : null;
-    if (!L) return RAIL_GROUPS.map(g => ({ id: g.id, ids: g.ids || [] }));
+    if (!L) return RAIL_GROUPS.map(g => ({ id: g.id, ids: (g.ids || []).filter(pageOpen) }));
     const base = L.groupIds(RAIL_GROUPS, _railPlugins);
-    return useOrder && _menuOrder ? L.applyOrder(base, _menuOrder) : base;
+    const out = useOrder && _menuOrder ? L.applyOrder(base, _menuOrder) : base;
+    return isMember() ? L.memberGroups(out) : out;
   }
   function _railTick() { try { const s = Alpine.store("nav"); s.i18nTick++; } catch (e) {} }
   async function loadMenuOrder() {
     const who = window.JavisAccount ? await window.JavisAccount.ready : null;
     if (!who || !who.member) return;
+    let me = null;
     try {
       const r = await fetch("/me/prefs", { credentials: "same-origin" });
-      const order = r.ok ? (((await r.json()) || {}).prefs || {}).menu_order : null;
+      me = r.ok ? await r.json() : null;
+      const order = ((me || {}).prefs || {}).menu_order;
       _menuOrder = Array.isArray(order) && order.length ? order : null;
     } catch (e) { return; }
     _railTick();
+    memberLang(me);
+  }
+  // A member's language (2026-12-17): its account's `ui_lang`, saved there by the rail box. I.init, not setLang, which
+  // writes the browser's shared key (the owner's on a shared device).
+  function memberLang(me) {
+    const I = window.JavisI18n, langs = (me && me.ui_langs) || [];
+    const mine = String(((me || {}).prefs || {}).ui_lang || "");
+    if (I && mine && langs.some(l => l.ma === mine) && mine !== I.lang()) I.init(mine);
+    const wrap = document.getElementById("railLangWrap"), sel = document.getElementById("railLang");
+    if (!wrap || !sel || langs.length < 2) return;
+    const cur = mine || (I && I.lang()) || "vi";
+    sel.innerHTML = langs.map(l => `<option value="${esc(l.ma)}"${l.ma === cur ? " selected" : ""}>${esc(l.ten)}</option>`).join("");
+    sel.onchange = async () => {
+      const pick = sel.value;
+      try { if (I) await I.init(pick); } catch (e) { /* noop */ }
+      // As picked: /me/prefs checks the same list, only the dashboard reads it (no uiLangForServer).
+      fetch("/me/prefs", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ui_lang: pick }) }).catch(() => {});
+    };
+    wrap.hidden = false;
   }
   // The box that orders the menu (reorder-dialog.js with groups), opened from the account's Account page. Rows move
   // inside their group, Chat stays first, the groups keep their order; "Back to the default order" and Save.
@@ -246,7 +278,7 @@
   // Trả về [{label, foot, items:[...]}], bỏ id không tồn tại. Mục nào chưa xếp nhóm → dồn vào "Khác".
   function railGroups() {
     const seen = new Set(RAIL_TOP);
-    const top = RAIL_TOP.map(id => RAIL_BY_ID[id]).filter(Boolean);
+    const top = RAIL_TOP.filter(pageOpen).map(id => RAIL_BY_ID[id]).filter(Boolean);
     const idsOf = Object.fromEntries(railGroupIds().map(g => [g.id, g.ids]));
     const groups = RAIL_GROUPS.map(g => {
       const items = (idsOf[g.id] || g.ids || [])
@@ -259,7 +291,7 @@
     // nào, nên `seen` không bao giờ chứa nó, nên nó rơi vào nhánh "dồn vào nhóm cuối" và
     // hiện ra ở cuối nhóm Hệ thống - đúng chỗ chẳng ai ngờ (chủ repo thấy 21/09). Chú thích
     // của RAIL_AN thì vẫn khẳng định nó đã bị ẩn.
-    const rest = RAIL_ITEMS.filter(i => !seen.has(i.id) && !RAIL_AN.has(i.id));
+    const rest = RAIL_ITEMS.filter(i => !seen.has(i.id) && !RAIL_AN.has(i.id)).filter(i => pageOpen(i.id));
     if (rest.length) {
       const foot = groups.find(g => g.foot);
       if (foot) foot.items.push(...rest); else groups.push({ label: t("nav.group.khac"), foot: false, items: rest });
@@ -508,6 +540,8 @@
   // conversations.js loads lazily: go to its page, wait (up to ~15 s) until it is there, then open the chat.
   async function openConvLink(id) {
     Alpine.store("nav").go("conversations");
+    // A member cannot open that page (it shows the "only the owner" line): no wait for a module that never loads.
+    if (!pageOpen("conversations")) return false;
     for (let i = 0; i < 150; i++) {
       const C = window.JavisConversations;
       if (C && typeof C.mo === "function") { C.mo({ tab: "inbox", conv: id }); return true; }
@@ -519,6 +553,7 @@
   // this brain does not have leaves the reader on the Tasks page with a line saying so, never on a blank screen.
   async function openTaskLink(id) {
     Alpine.store("nav").go("tasks");
+    if (!pageOpen("tasks")) return false;   // a member: the "only the owner" line, no wait and no "link missing" toast
     for (let i = 0; i < 150; i++) {
       const nv = window.JavisTasks;
       if (nv && typeof nv.ready === "function" && nv.ready() && typeof nv.openItem === "function") {
@@ -532,12 +567,23 @@
     return false;
   }
   const TRANG_CUOI_KEY = "javis_last_page";
+  // The pseudo page a member lands on for a page only the owner can use (navigateTo, renderPage).
+  const OWNER_ONLY_PAGE = "owner-only";
+  function renderOwnerOnly(el) {
+    // data-i18n: on a cold load this can draw before the dictionary is in; applyDom fills the words in then.
+    el.innerHTML = '<div class="owner-only"><p data-i18n="rail.owner_only">' + esc(window.t("rail.owner_only")) + '</p>' +
+      '<button type="button" class="owner-only-back">' + ic("message-circle") + ' <span data-i18n="rail.back_to_chat">' +
+      esc(window.t("rail.back_to_chat")) + "</span></button></div>";
+    const b = el.querySelector(".owner-only-back");
+    if (b) b.onclick = () => Alpine.store("nav").go("chat");
+  }
   function khoiPhucTrang() {
-    let id = "home";
+    let id = isMember() ? "chat" : "home";
     try {
       const saved = localStorage.getItem(TRANG_CUOI_KEY);
       const resolved = TRANG_GOP[saved] || saved;
-      if (resolved === "chat" || resolved === "workspace") id = resolved;
+      // A member's saved page that it cannot open (an owner's "workspace" on a shared browser) lands on Chat.
+      if ((resolved === "chat" || resolved === "workspace") && pageOpen(resolved)) id = resolved;
     } catch (e) {}
     const store = Alpine.store("nav");
     // The menu shows where the owner lands. Chat stands alone, so it keeps the group that was open last.
@@ -558,6 +604,8 @@
     let tab = oldTab || (id === "settings" ? arguments[2] || "general" : null);
     if (tab && !["general", "voice", "pet", "usage", "updates"].includes(tab)) tab = "general";
     if (oldTab) id = "settings";
+    // A page a member cannot use (a link, a voice command, an old bookmark): the "only the owner" line in its place.
+    if (!pageOpen(id)) { id = OWNER_ONLY_PAGE; tab = null; }
     if (store.active === id && (!tab || store.settingsTab === tab)) return;
     // A page holding unsaved edits (the mascot menu card) asks first: OK drops them, Cancel stays on the page.
     if (window.JavisLeaveGuard && !window.JavisLeaveGuard.ok()) return;
@@ -885,6 +933,7 @@
       }
       _tabHoiThoaiCho = "";
     }
+    if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);
     if (id === "chat")     return renderChat(el);
     if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
     if (id === "resources") {
@@ -6447,7 +6496,8 @@
   // and the two then share one request (fetch-gop.js). Every later poll asks for the newest answer on its own.
   async function refreshEngineBanner(shared) {
     const b = document.getElementById("engineBanner");
-    if (!b) return;
+    // /connect/health is the owner's (member dashboard, 2026-12-17).
+    if (!b || (window.JavisAccount && window.JavisAccount.member())) return;
     let d;
     try {
       const r = await fetch("/connect/health", shared === true ? undefined : { cache: "no-store" });
@@ -6493,6 +6543,9 @@
     if (cct) cct.onclick = () => datChatColThu(true);
     if (ccm) ccm.onclick = () => datChatColThu(false);
     try { if (localStorage.getItem("javis_chatcol_thu") === "1") document.body.classList.add("chatcol-thu"); } catch (e) {}
+    // A member's page asks no owner route (member dashboard, 2026-12-17): no engine banner, no version, no settings
+    // read, no vault tree. The owner's start-up is unchanged.
+    const member = isMember();
     refreshEngineBanner(true);
     setInterval(refreshEngineBanner, 90000);
     // Báo "chưa kết nối" mà không đưa được người ta tới chỗ kết nối thì chỉ là than phiền.
@@ -6505,7 +6558,7 @@
       let verTam = APP_VERSION;
       try { verTam = JSON.parse(document.getElementById("javis-fresh").textContent).version || APP_VERSION; } catch (e) {}
       ver.textContent = "v" + verTam;
-      fetch("/version").then(r => r.json()).then(d => { if (d && d.current) ver.textContent = "v" + d.current; }).catch(() => {});
+      if (!member) fetch("/version").then(r => r.json()).then(d => { if (d && d.current) ver.textContent = "v" + d.current; }).catch(() => {});
     }
     // Theo dõi Studio mở/đóng → bật/tắt graph theo
     const st = document.getElementById("studio");
@@ -6518,6 +6571,7 @@
     if (gs) gs.addEventListener("change", () => {
       const active = Alpine.store("nav").active;
       if (active !== "home") renderPage(active);
+      if (isMember()) return;
       // Cây vault ở cột trái sống ngoài hệ cview → tự làm mới theo brain mới
       _vtCache.clear(); _vtIndex = null; _vtActivePath = null; renderVaultTree();
       // Ghim của brain cũ trỏ ra ngoài brain mới → bỏ, kẻo Javis sửa nhầm file brain khác.
@@ -6527,7 +6581,7 @@
     });
 
     // Cột trái = Vault explorer (luôn có trong DOM ở màn home) → nạp cây ngay khi khởi động
-    renderVaultTree();
+    if (!member) renderVaultTree();
     initRailTooltip();   // tooltip nhanh cho rail thu gọn
     // Trang đầu của thiết bị là Trò chuyện; các lần sau quay lại đúng khung đang dùng.
     // Khôi phục ngay, trước các lời gọi mạng ở freshSettings, để tránh nháy màn Javis.
@@ -6565,6 +6619,17 @@
     };
     window.addEventListener("hashchange", runDeepLink);
 
+    if (member) {
+      // A saved or default group the member's menu does not have opens the first one it has, so Account is in sight.
+      try {
+        const nav = Alpine.store("nav"), mine = railGroupIds().filter(g => g.ids.length).map(g => g.id);
+        if (nav.opened && mine.indexOf(nav.opened) < 0) nav.opened = mine[0] || "";
+      } catch (e) {}
+      graphEnabled = false;
+      recomputeGraph();
+      runDeepLink();
+      return;
+    }
     freshSettings().then(async s => {
       // Máy này CHƯA chọn ngôn ngữ (i18n đang đoán theo trình duyệt): ngôn ngữ đã lưu trên
       // server thắng phần đoán. Không có bước này thì người dùng Việt cũ có trình duyệt để

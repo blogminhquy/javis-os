@@ -249,6 +249,7 @@
    * họ vừa bấm cập nhật ở tab khác). */
   var daBao = false;
   function kiemPhienBan() {
+    // A member's page asks too (2026-12-17): /app-version is a member route, it holds what the page itself carries.
     if (daBao || document.hidden) return;
     fetch("/app-version", { credentials: "same-origin", cache: "no-store" })
       .then(function (r) { return r.ok ? r.json() : null; })
@@ -293,6 +294,7 @@
   // Đăng ký service worker cho mọi người (trước đây chỉ khi bật thông báo đẩy), để có đường lùi ở trên. Chỉ chạy trong
   // ngữ cảnh an toàn (https hay localhost); trên http theo IP thì trình duyệt không cho, bỏ qua lặng lẽ.
   try {
+    // A member's page too (2026-12-17): /sw.js is a member route, a static file with nothing of the owner's.
     if ("serviceWorker" in navigator && window.isSecureContext) {
       window.addEventListener("load", function () {
         setTimeout(function () { navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {}); }, 3000);

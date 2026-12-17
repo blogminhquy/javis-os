@@ -1,4 +1,5 @@
-"""Personal preferences of each account (2026-12-15): menu order, voice, default brain, main model.
+"""Personal preferences of each account (2026-12-15): menu order, voice, default brain, main model, and since
+2026-12-17 the dashboard language (`ui_lang`).
 
 The owner's own choices stay where they always were (settings.json, the Models page, the default-brain pointer): the
 owner IS the install. An account other than the owner keeps its four choices here, one entry per account id, in
@@ -19,7 +20,10 @@ import identity
 import voice_note
 from private_files import staged_bytes
 
-KEYS = ("menu_order", "voice", "default_brain", "main_model")
+KEYS = ("menu_order", "voice", "default_brain", "main_model", "ui_lang")
+# The shape of a dashboard language code (lang_registry._DICT_NAME). Whether the app offers it is the caller's question
+# (main.me_prefs_set asks main._ui_lang_choices), as for a brain or a model.
+_UI_LANG = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
 MENU_MAX = 100                                  # rail items and plugin items, with room to grow
 _MENU_ITEM = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,67}$")   # "ext:" plus a plugin slug of up to 64
 _BRAIN_MAX = 200
@@ -128,6 +132,11 @@ def clean(patch) -> dict:
             if len(b) > _BRAIN_MAX or "\x00" in b:
                 raise PrefsError("default_brain: bad name")
             out[k] = b
+        elif k == "ui_lang":
+            code = str(v).strip().lower()
+            if not _UI_LANG.match(code):
+                raise PrefsError("ui_lang: a language code like vi or en")
+            out[k] = code
         elif k == "main_model":
             if not isinstance(v, dict) or set(v) - {"provider", "model"}:
                 raise PrefsError("main_model: only provider and model")

@@ -153,7 +153,13 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    2864 (2026-12-17, +9 KB): an account's own menu order (D7): the shared Reorder box learned groups, a locked row and
 //    the default-order link (reorder-dialog.js, start-up since 0.454.0), and console.js orders the rail by it on load.
 //    2865 (2026-12-17, +1 KB): the review of that menu order: reset compares without hidden pages (console.js).
-const CEILING = 2865 * 1024;
+//    2874 (2026-12-17, +9 KB): the member dashboard: a member's page knows it is one before its first request and
+//    never sends an owner route (account-mode.js MEMBER_ROUTES and its fetch net), its menu and page guard
+//    (rail-layout.js, console.js), and the owner-only start-up reads it skips. It must run before every file that
+//    calls the server, so it is start-up code by nature.
+//    2875 (2026-12-17, +1 KB): the member page's one reload after a mode change waits while the chat box holds
+//    unsent text (account-mode.js).
+const CEILING = 2875 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");
