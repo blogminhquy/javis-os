@@ -8431,6 +8431,8 @@
   "sec.ev.github_changed": "Đổi sang tài khoản GitHub khác",
   "sec.ev.github_disconnected": "Đã ngắt GitHub",
   "sec.ev.agent_secret_blocked": "Chặn trợ lý AI chạm file bí mật",
+  "sec.ev.engine_granted": "Cấp cho tài khoản công cụ riêng của một bộ não",
+  "sec.ev.engine_revoked": "Rút công cụ riêng của một bộ não khỏi tài khoản",
   "sec.d_unknown_user": "sai tên đăng nhập",
   "sec.d_wrong_pw": "sai mật khẩu",
   "sec.d_pw": "bằng mật khẩu",

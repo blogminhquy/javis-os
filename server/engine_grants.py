@@ -99,13 +99,17 @@ _SEEN_NAME = ".engine_grants_seen.json"
 _lock = threading.Lock()
 
 
-def warning(engine, lang="vi") -> dict:
-    """{"label", "text"} for `engine` in Vietnamese ("vi") or English; {} for an engine without a grant."""
+def warning(engine, lang=None) -> dict:
+    """{"label", "text"} for `engine` in language `lang` (default: the language of the screen being shown), another
+    language falling back as every on-screen text does (`lang_registry.chon_ban_dich`); {} for an engine without a
+    grant."""
+    import lang_registry
+    import localefmt
     w = WARNINGS.get(str(engine or ""))
     if not w:
         return {}
-    i = 0 if str(lang or "vi").lower().startswith("vi") else 1
-    return {"label": w["label"][i], "text": w["text"][i]}
+    code = str(lang or localefmt.ngon_ngu_giao_dien() or "")
+    return {k: lang_registry.chon_ban_dich(code, {"vi": w[k][0], "en": w[k][1]}) for k in ("label", "text")}
 
 
 def _seen_path() -> Path:
