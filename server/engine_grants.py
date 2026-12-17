@@ -263,7 +263,7 @@ _KEY_HOME_DIRS = (".grok", ".codex", ".claude", ".ssh", ".gnupg", ".aws", ".azur
                   ".netrc", ".git-credentials", ".pgpass")
 # Names of key files wherever they sit: .env files, SSH keys, certificates and key stores, cloud credential files.
 _KEY_NAME_RE = re.compile(r"(^|/)(\.env(\.[^/]*)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*\.(pem|key|p12|pfx|jks|keystore)"
-                          r"|credentials(\.[^/]*)?|\.netrc|\.pgpass|\.git-credentials)$", re.IGNORECASE)
+                          r"|credentials(\.(json|csv|ini|toml|ya?ml))?|\.netrc|\.pgpass|\.git-credentials)$", re.IGNORECASE)
 # The first part of a path that is a pattern rather than a name: the folder before it is what a search walks.
 _GLOB_CHARS = set("*?[{")
 

@@ -24757,7 +24757,7 @@ def _member_account_closed(user_id) -> None:
     if not uid:
         return
 
-    def stop():
+    def stop_turns():
         for ent in [e for e in list(_MEMBER_RUNNING.values()) if e.get("user") == uid]:
             try:
                 cancel_all(ent.get("tag"))
@@ -24771,9 +24771,9 @@ def _member_account_closed(user_id) -> None:
     except RuntimeError:
         running = None
     if loop is not None and running is not loop and not loop.is_closed():
-        loop.call_soon_threadsafe(stop)
+        loop.call_soon_threadsafe(stop_turns)
     else:
-        stop()
+        stop_turns()
 
 
 accounts.on_closed(_member_account_closed)
