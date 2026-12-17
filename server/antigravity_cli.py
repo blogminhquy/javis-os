@@ -1541,6 +1541,9 @@ class AntigravityCLI:
         # access (agy_acp's docstring). `bot_tripped` names the native step that ended the turn, "" when none did.
         self.bot_turn = False
         self.bot_tripped = ""
+        # D8: a bot-held turn of an account given Antigravity's own tools (engine_grants.py): no tripwire on its own
+        # steps, every permission request still refused unless it calls "javis" (agy_acp.BOT_POLICY).
+        self.bot_native_ok = False
         # Time cap for one turn in seconds, 0 = none (the default since 2026-11-07, see `turn_cap_seconds`). The old
         # 900s default stopped heavy tool work half way. Read it through `turn_cap()`, which adds the suggest-mode net.
         self.timeout = turn_cap_seconds()

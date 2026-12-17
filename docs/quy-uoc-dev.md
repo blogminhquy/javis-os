@@ -395,6 +395,18 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   `accounts/`. Đó chỉ là ranh giới của hub: engine của chủ có shell (Claude Code, Codex, Grok, javis_terminal) vẫn
   mở được, vì chủ quản cả máy. Xoá chat, tài liệu nhóm và file dự án cũng chỉ lấy ngăn của chủ cuộc đó.
   Viết chỗ mới đụng `.staging` thì đi qua `staging_area.area` hoặc `staging_area.holds`, đừng tự so `parents`.
+- Công cụ riêng của Grok Build và Antigravity cho tài khoản (D8, 2026-12-17, `engine_grants.py`). Không được cấp thì
+  hai bộ não này vẫn trả lời tài khoản như trước: Grok không công cụ, Antigravity dừng ở bước riêng đầu tiên. Được cấp
+  (`access.engine_allowed`, câu hỏi `{"need": "member", "kind": "engine", "engine": <grok-cli|antigravity-cli>}`):
+  Grok chạy ở nấc chỉ đọc (`--deny` Write, Edit, Bash), trong thư mục trống riêng có `.grok/config.toml` chỉ gồm
+  "javis" mang khoá của lượt và một server rỗng đè lên mỗi tên trong cấu hình Grok của chủ
+  (`grok_cli.write_member_config`); bước nào không phải công cụ đọc của Grok hay công cụ hub của tài khoản là dừng
+  lượt (`engine_grants.grok_step_ok`). Bản `grok` không có `--deny` thì quay về đường không công cụ. Antigravity chạy
+  bước riêng trong thư mục trống của lượt, không còn bẫy dừng, nhưng mọi lời xin phép vẫn bị từ chối
+  (`agy_acp.BOT_POLICY`), đúng số đo D9. Quyền hỏi lại mỗi `RECHECK_SECONDS` lúc lượt chạy: bị rút là dừng, bỏ chữ.
+  Đổi câu trả lời thì ghi nhật ký bảo mật (`engine_granted`, `engine_revoked`). Câu cảnh báo và nhãn trên dòng thành
+  viên nằm ở `engine_grants.WARNINGS` để Javis Team dùng lại. Grok chưa đo trên CLI thật: tên công cụ lấy từ dòng
+  `available_commands`, tên lạ thì dừng lượt và in ra nhật ký máy chủ. Bộ test cách ly D10 không tính hai đường này.
 - Kênh ngoài (D6, 2026-12-16, `channel_links.py`). Tài khoản dùng bot Telegram, Zalo của chủ chỉ khi được bật kênh
   đó (`access.channel_allowed`, câu hỏi `{"need": "member", "kind": "channel", "channel": <telegram|zalo>}`). Công
   tắc chỉ nói có hay không: tin chạy qua `main._member_channel_answer`, cùng lõi `_member_answer` với socket, nên

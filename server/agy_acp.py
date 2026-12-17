@@ -697,7 +697,9 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
                 if method != "session/update" or str(params.get("sessionId") or sid) != sid:
                     continue
-                if bot:
+                # D8 (engine_grants.py): an account given Antigravity's own tools runs its steps in its own empty
+                # folder; permission requests still go to BOT_POLICY, so nothing outside that folder is reached.
+                if bot and not getattr(cli, "bot_native_ok", False):
                     native = native_step(params.get("update"), st)
                     if native:
                         # The tripwire: a bot turn reached for agy's own tools. Stop here, before anything it read

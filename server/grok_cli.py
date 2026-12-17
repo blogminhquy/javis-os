@@ -477,6 +477,37 @@ def ghi_mcp_settings(vault_root, hub: Optional[dict]) -> Optional[str]:
         return None
 
 
+def _home_server_names() -> list:
+    """Names of the MCP servers in the owner's own Grok config (GROK_HOME or ~/.grok), which `grok` loads by itself."""
+    ok, d = _doc_toml_ky(_grok_home() / "config.toml")
+    servers = d.get("mcp_servers") if ok and isinstance(d, dict) else None
+    return [str(k) for k in servers] if isinstance(servers, dict) else []
+
+
+def write_member_config(folder, hub: Optional[dict]) -> Optional[str]:
+    """`<folder>/.grok/config.toml` for one turn of an account given Grok Build's own tools (engine_grants.py, D8):
+    "javis" is that turn's hub entry (or a server with no tools), and every server of the owner's own Grok config is
+    named again as a server with no tools, so the folder's config stands over the owner's servers if Grok lets a
+    folder's server replace a HOME one of the same name (not measured on a real CLI: main._grok_member_granted_stream
+    also stops the turn at any tool that is not the account's). Written whole, never merged. None when not written."""
+    empty = {"command": sys.executable, "args": ["-I", str(Path(__file__).resolve().with_name("mcp_null_server.py"))]}
+    servers = {name: dict(empty) for name in _home_server_names() if name != "javis"}
+    servers["javis"] = dict(hub) if hub else dict(empty)
+    try:
+        p = mcp_config_path(folder)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with own_writes.server_write(p):
+            p.write_text(_toml_dump({"mcp_servers": servers}), encoding="utf-8")
+            try:
+                os.chmod(p, 0o600)   # carries the turn's key
+            except Exception:
+                pass
+        return str(p)
+    except Exception as e:  # noqa: BLE001
+        print(f"[grok member config] {e}", file=sys.stderr)
+        return None
+
+
 def trang_thai_mcp(vault_root) -> dict:
     """ĐỌC LẠI chính file vừa ghi để trang Models nói được sự thật.
 
