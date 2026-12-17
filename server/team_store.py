@@ -146,6 +146,18 @@ CREATE TABLE IF NOT EXISTS team_reaction_log(
   team_id TEXT NOT NULL, value TEXT, reasons_json TEXT NOT NULL DEFAULT '[]', comment TEXT NOT NULL DEFAULT '',
   content_sha TEXT NOT NULL DEFAULT '', nonce TEXT NOT NULL UNIQUE, created_at REAL NOT NULL);
 """
+# G1 (2026-12-17): signed-in people (accounts that are not the owner) in a team chat, next to its agents. The owner is a
+# member of every team without a row. A new table only, created when missing: an older version never reads it, and a
+# store with no row here behaves exactly as before. `read_msg_id` is the person's read cursor (a message id), `muted`
+# keeps their inbox quiet for this team.
+_PEOPLE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS team_people(
+  team_id TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', added_by TEXT NOT NULL DEFAULT '',
+  joined_at REAL NOT NULL, left_at REAL, read_msg_id INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(team_id, user_id));
+CREATE INDEX IF NOT EXISTS team_people_user ON team_people(user_id, status);
+"""
+PERSON_STATUS = ("active", "removed")
 
 # Sáu reaction (spec mục 14.1): lưu NGUYÊN giá trị, không gộp, không suy ra đánh giá. "none" là bỏ emoji. Lý do chất lượng
 # (chọn được nhiều) là tín hiệu ĐÁNH GIÁ, khác emoji. T2 (0.154.0, thiết kế 2026-10-15 mục 4.1): trục nói/im (chọn một
@@ -248,6 +260,7 @@ class TeamStore:
         team_migration.snapshot_before_table(self.path, 'teams', 'team_cap_settings', '.pre-0.283.0')
         with closing(self._conn()) as c:
             c.executescript(_SCHEMA)
+            c.executescript(_PEOPLE_SCHEMA)
             c.execute('CREATE TABLE IF NOT EXISTS team_cap_settings(team_id TEXT NOT NULL, cap TEXT NOT NULL, '
                       'set_at REAL NOT NULL, event_id INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(team_id,cap))')
             if 'event_id' not in {r[1] for r in c.execute('PRAGMA table_info(team_cap_settings)')}:
@@ -507,7 +520,7 @@ class TeamStore:
     # Bảng gắn với một nhóm, xoá khi chủ xoá hẳn nhóm (0.173.0). `team_events` cũng xoá: nhóm đã mất thì không còn chỗ xem.
     # Sổ lượt chung, quyết định phán xử và bài học nằm ở kho khác, giữ lại làm bằng chứng (không còn nhóm nào trỏ tới).
     _TEAM_TABLES = ("team_members", "team_events", "team_steps", "team_turns", "team_reactions", "team_authority",
-                    "team_replies", "team_reaction_log", "agent_busy")
+                    "team_replies", "team_reaction_log", "agent_busy", "team_people")
 
     def delete_team(self, team_id: str) -> dict:
         """Xoá hẳn MỘT nhóm ĐÃ LƯU TRỮ (lưu trữ đã huỷ việc đang chờ và dừng hoạt động). Nhóm chưa lưu trữ: TeamError.
@@ -1579,3 +1592,93 @@ class TeamStore:
                     out[r["_member"]].append(dict(built[r["team_id"]]))
         return out
 
+    # ───────────── people (G1, 2026-12-17) ─────────────
+
+    @staticmethod
+    def _person(r) -> dict:
+        return {"team_id": r["team_id"], "user_id": r["user_id"], "status": r["status"], "added_by": r["added_by"],
+                "joined_at": r["joined_at"], "left_at": r["left_at"], "read_msg_id": int(r["read_msg_id"] or 0),
+                "muted": bool(r["muted"])}
+
+    def add_person(self, team_id: str, user_id: str, by: str = "owner") -> dict:
+        """Put a signed-in person in the team. Already active: unchanged. Removed before: active again, joined now (they
+        read from the new join on), their read cursor and mute kept. The caller checks who may be added."""
+        now = time.time()
+        with self._Tx(self) as c:
+            if c.execute("SELECT 1 FROM teams WHERE team_id=?", (team_id,)).fetchone() is None:
+                raise TeamError("không có nhóm này")
+            r = c.execute("SELECT * FROM team_people WHERE team_id=? AND user_id=?", (team_id, user_id)).fetchone()
+            if r is not None and r["status"] == "active":
+                return self._person(r)
+            if r is None:
+                c.execute("INSERT INTO team_people(team_id,user_id,status,added_by,joined_at) VALUES(?,?,?,?,?)",
+                          (team_id, user_id, "active", str(by or "owner")[:80], now))
+            else:
+                c.execute("UPDATE team_people SET status='active', added_by=?, joined_at=?, left_at=NULL "
+                          "WHERE team_id=? AND user_id=?", (str(by or "owner")[:80], now, team_id, user_id))
+            self._event(c, team_id, "person_added", by, None, {"user_id": user_id})
+            return self._person(c.execute("SELECT * FROM team_people WHERE team_id=? AND user_id=?",
+                                          (team_id, user_id)).fetchone())
+
+    def remove_person(self, team_id: str, user_id: str, by: str = "owner") -> bool:
+        """Take a person out of the team. Their messages stay, with their id as the author. False when not active."""
+        with self._Tx(self) as c:
+            r = c.execute("SELECT 1 FROM team_people WHERE team_id=? AND user_id=? AND status='active'",
+                          (team_id, user_id)).fetchone()
+            if r is None:
+                return False
+            c.execute("UPDATE team_people SET status='removed', left_at=? WHERE team_id=? AND user_id=?",
+                      (time.time(), team_id, user_id))
+            self._event(c, team_id, "person_removed", by, {"user_id": user_id}, None)
+            return True
+
+    def person(self, team_id: str, user_id: str) -> Optional[dict]:
+        with closing(self._conn()) as c:
+            r = c.execute("SELECT * FROM team_people WHERE team_id=? AND user_id=?",
+                          (str(team_id or ""), str(user_id or ""))).fetchone()
+            return self._person(r) if r else None
+
+    def people(self, team_id: str, include_removed: bool = False) -> list:
+        q = "SELECT * FROM team_people WHERE team_id=?"
+        if not include_removed:
+            q += " AND status='active'"
+        with closing(self._conn()) as c:
+            return [self._person(r) for r in c.execute(q + " ORDER BY joined_at", (team_id,)).fetchall()]
+
+    def teams_of_person(self, user_id: str) -> list:
+        """The teams `user_id` is an active person of, with their own row, newest activity first. Archived teams too:
+        the caller decides what an archived team shows."""
+        with closing(self._conn()) as c:
+            rows = c.execute("SELECT p.user_id AS _uid, p.status AS _pstatus, p.added_by AS _added_by, "
+                             "p.joined_at AS _joined_at, p.left_at AS _left_at, p.read_msg_id AS _read_msg_id, "
+                             "p.muted AS _pmuted, t.* FROM team_people p JOIN teams t ON t.team_id=p.team_id "
+                             "WHERE p.user_id=? AND p.status='active' ORDER BY t.updated_at DESC",
+                             (str(user_id or ""),)).fetchall()
+        return [{"team": self._team(r),
+                 "person": {"team_id": r["team_id"], "user_id": r["_uid"], "status": r["_pstatus"],
+                            "added_by": r["_added_by"], "joined_at": r["_joined_at"], "left_at": r["_left_at"],
+                            "read_msg_id": int(r["_read_msg_id"] or 0), "muted": bool(r["_pmuted"])}}
+                for r in rows]
+
+    def set_person_read(self, team_id: str, user_id: str, message_id: int) -> int:
+        """Move a person's read cursor forward to `message_id` (never back). Returns the cursor after the call, 0 when
+        the person is not active in the team. The owner's `read_at` is never touched here."""
+        with self._Tx(self) as c:
+            r = c.execute("SELECT read_msg_id FROM team_people WHERE team_id=? AND user_id=? AND status='active'",
+                          (team_id, user_id)).fetchone()
+            if r is None:
+                return 0
+            cur = max(int(r["read_msg_id"] or 0), int(message_id or 0))
+            if cur != int(r["read_msg_id"] or 0):
+                c.execute("UPDATE team_people SET read_msg_id=? WHERE team_id=? AND user_id=?", (cur, team_id, user_id))
+            return cur
+
+    def set_person_muted(self, team_id: str, user_id: str, on: bool) -> bool:
+        with self._Tx(self) as c:
+            return c.execute("UPDATE team_people SET muted=? WHERE team_id=? AND user_id=? AND status='active'",
+                             (1 if on else 0, team_id, user_id)).rowcount == 1
+
+    def has_people(self) -> bool:
+        """Any active person in any team. False on a single-user install: the people paths then do nothing."""
+        with closing(self._conn()) as c:
+            return c.execute("SELECT 1 FROM team_people WHERE status='active' LIMIT 1").fetchone() is not None

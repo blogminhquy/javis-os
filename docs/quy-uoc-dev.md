@@ -442,6 +442,34 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   phải ghi `brain` vào turn (`identity.stamp_turn` hoặc `turn["brain"]`), không thì dòng mức dùng thiếu Brain. Lối
   chat mới phải gọi `usage_store.record` khi engine báo usage: Grok và Antigravity từng thiếu bước này.
 
+## Người trong nhóm chat team (G1, từ 2026-12-17)
+
+Nhóm chat team trước chỉ có chủ và agent. Giờ chủ thêm được người (tài khoản không phải chủ) vào nhóm; lõi nằm ở
+`server/team_people.py`, bảng `team_people` trong `team.sqlite3`, route ở cuối `server/team_api.py`.
+
+- Chủ là thành viên ngầm của mọi nhóm, không có dòng trong `team_people`. Máy không có người nào thì không chạy gì
+  thêm: gói WS, danh sách, số chưa đọc của chủ y như cũ.
+- Tin của người ghi `author_kind="member"`, `author_ref=<mã tài khoản>` (`sessions.append_team_message` chỉ nhận mã hợp
+  lệ khác chủ). `client_msg_id` lưu dạng `u:<mã>:<mã của trang>`; gửi lại trúng tin của người khác thì bị từ chối.
+- Vào nhóm hỏi `team_people.may_enter` ở MỖI lần gọi route của người và MỖI gói WS gửi cho họ: tài khoản mở
+  (`access.account_open`), dòng `team_people` còn `active`, và mở được brain của nhóm (`member_chat.brain_refusal`, qua
+  `main._member_brain`). Nhóm không vào được trả 404 như nhóm không có. Chủ chỉ thêm được người đã mở được brain đó.
+- Route của người (lớp `member`): `GET /me/teams`, `GET/POST /me/teams/{id}/messages`, `POST /me/teams/{id}/read`,
+  `POST /me/teams/{id}/mute`. Trang tin chỉ từ lúc người đó vào nhóm, đã làm sạch (`team_people.clean_message`: không
+  đường dẫn file, không reaction, kết cục trả lời, tên việc, gợi ý phán xử, ghi chú). Route của chủ:
+  `GET/POST /teams/{id}/people`, `DELETE /teams/{id}/people/{user_id}`.
+- Đã đọc: người dùng con trỏ `team_people.read_msg_id` (`sessions.team_unread_for` bỏ tin của chính họ); `teams.read_at`
+  của chủ không bao giờ bị route của người chạm tới. Sự kiện đọc chỉ gửi về socket của chính người đó.
+- Thông báo: chỉ người được nêu trong `people` của tin, một lần mỗi (nhóm, tin, người), bỏ qua khi họ tắt thông báo,
+  vào hộp thư riêng của họ (`_bo_vao_hom_thu(..., user_id=...)`).
+- Gói WS: `TeamApi.fan_out` gửi bản đã làm sạch tới từng người (`TeamApiDeps.member_publish` = `main._member_send`).
+  Tin đăng ngoài bộ chạy nhóm (lượt nhịp) phải gọi thêm `main._team_people_fan_out`.
+- Agent chạy bằng quyền của chủ, nên chữ của người KHÔNG được vào prompt của agent hay bộ phán xử: đọc tin cho prompt
+  thì truyền `people=False` (`team_messages_after`, `team_message_count`), lọc theo `team_runner.AGENT_VISIBLE_AUTHORS`.
+  `team_decisions` không bao giờ trả tin của người và route ghim từ chối ghim nó. Tin của người không mở lượt agent,
+  phán xử, việc hay đính kèm (`TeamRunner.post_member` chỉ lưu, phát và trả danh sách người cần báo).
+- Còn để sau: giao diện cho người, agent trả lời người bằng quyền của chính người gọi, đính kèm file của người.
+
 ## Viết CHANGELOG.md
 
 Chủ repo đọc nhật ký cập nhật trên màn hình dọc (2026-08-12), nên viết CHO NGƯỜI ĐỌC TRÊN ĐIỆN

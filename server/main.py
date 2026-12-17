@@ -38670,6 +38670,16 @@ async def _team_notify(session_id, text, ref=""):
                           dedup=str(ref or ""))
 
 
+async def _team_person_notify(user_id, text, dedup):
+    """G1: a person named in a team message gets one notice in their own inbox (D13), never the owner's."""
+    await _bo_vao_hom_thu("", text, kind="report", label=localefmt.chu("Team", "Team"), source="team",
+                          group="question", level="urgent", dedup=str(dedup or ""), user_id=user_id)
+    try:
+        await _member_send(user_id, {"type": "inbox", "session_id": ""})
+    except Exception as e:  # noqa: BLE001 - the bell refreshes on its next load anyway
+        print(f"[inbox] member socket: {type(e).__name__}: {e}", file=sys.stderr)
+
+
 async def _team_notice_done(ref):
     """An approval request of a team was answered: its notice in the bell turns read, and open tabs refresh the bell."""
     changed = await asyncio.to_thread(inbox.read_by_dedup, str(ref or ""))
@@ -39253,7 +39263,14 @@ _TEAM_API = team_api.register(app, team_api.TeamApiDeps(
     check_command=lambda cmd, cwd: _MandateDeps().run_test(cmd, cwd),
     brain_root=lambda team: Path(_brain_root(team["brain_id"])),
     work_dir=lambda team: coding_store.cwd_cua_phien(team.get("session_id") or "") if team.get("session_id") else "",
-    report=_notify_owner, job_done=_team_job_done, skill_block=_team_skill_block))
+    report=_notify_owner, job_done=_team_job_done, skill_block=_team_skill_block,
+    member_brain=lambda uid, brain_id: _member_brain(uid, brain_id)[1],
+    member_publish=lambda uid, frame: _member_send(uid, frame), member_notify=_team_person_notify))
+
+
+async def _team_people_fan_out(ev):
+    """G1: a team message frame posted outside the team runner (a pulse post) also reaches the people of the team."""
+    _TEAM_API.fan_out(ev)
 
 
 @app.get("/rail/summary")
@@ -40276,6 +40293,7 @@ def _pulse_post(key, ctx, text, meta):
                                         meta=meta)
         msg = ss.team_message(team["session_id"], mid)
         _pulse_on_loop(_CHAT_RUNTIME.publish({"type": "team_message", "team_id": team["team_id"], "message": msg}))
+        _pulse_on_loop(_team_people_fan_out({"type": "team_message", "team_id": team["team_id"], "message": msg}))
         return {"session_id": team["session_id"], "message_id": mid}
     if str(ctx) == f"dm:{key}":
         sid, slug = _pulse_dm_session(key)
@@ -40682,6 +40700,7 @@ def _learn_send(key, ctx, text, meta):
         if _TEAM_API.exists() and msg:
             msg = _TEAM_API.runner().message_view(team, msg)
         _pulse_on_loop(_CHAT_RUNTIME.publish({"type": "team_message", "team_id": team["team_id"], "message": msg}))
+        _pulse_on_loop(_team_people_fan_out({"type": "team_message", "team_id": team["team_id"], "message": msg}))
         return {"session_id": team["session_id"], "message_id": mid}
     if str(ctx) != f"dm:{key}":
         return None
