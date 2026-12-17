@@ -7,13 +7,17 @@ Contract (engine_grants.py):
    {"need": "member", "kind": "engine", "engine": <id>}. No provider, a locked account, a provider that raises: no.
    engine_grants.granted asks only about the two engines, and writes a change of answer to the security log once.
 2. _member_stream: without a grant both engines run held as before; with one, Grok takes
-   _grok_member_granted_stream and Antigravity gets `native_for`.
+   _grok_member_granted_stream and Antigravity gets `native_for`. The owner's turn and a turn stamped with nobody never
+   take the granted path; `_member_answer` asks in a thread and passes the answer in (`engine_grant`).
 3. The granted Grok turn: read-only level, an empty folder of its own whose config holds only "javis" keyed to the
-   turn (X-Javis-Bot, the account's brain) and an empty server over every name of the owner's own Grok config; read
-   tools and the account's hub tools pass, any other step stops the turn and drops its text; a grant taken back stops
-   it too; a build without --deny falls back to the no-tools path.
-4. The granted Antigravity turn: no tripwire on its own steps (agy_acp), permission requests still refused, its own
-   folder, the grant asked again while it runs.
+   turn (X-Javis-Bot, the account's brain) and an empty server over every name of the owner's own Grok config; Grok's
+   own web tools denied; file read tools and the account's hub tools pass, any other step (web tools included) stops
+   the turn and drops its text, judged before the grant's recheck; a bare hub tool name is refused while the owner's
+   Grok config has servers of its own, unless it is a javis_ tool; a grant taken back stops it too; a build without
+   --deny falls back to the no-tools path.
+4. The granted Antigravity turn: its own folder, bot-held with its own steps allowed, a grant taken back stops it and
+   drops its text. agy_acp itself (no tripwire, permissions still refused, a generic permission title of a "javis" step
+   still allowed) is driven against the fake agy in test_agy_bot_isolated.py.
 5. WARNINGS has a label and a warning text for each engine, in both languages, with no long dash.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
@@ -146,6 +150,26 @@ try:
                 check("2. not granted: Antigravity stays tripped", PICKED[1][1].get("native_for") == "", PICKED[1][1])
     finally:
         turn_context.reset(tok)
+    GIVEN["grok-cli"] = True
+    tok = turn_context.bind(LAN_TURN)
+    try:
+        PICKED.clear()
+        main._member_stream("grok-cli", "", "m", [], "off", [], route, str(_BRAINS / "Lan"), "member:s1",
+                            engine_grant="")
+        check("2. an answer passed in (engine_grant) is used as it is", PICKED[0][0] == "grok-held", PICKED)
+        check("2. _member_engine_grant names the granted account", main._member_engine_grant("grok-cli") == "lan")
+        check("2. ... and nobody for an engine without grants", main._member_engine_grant("anthropic-cli") == "")
+    finally:
+        turn_context.reset(tok)
+    owner_turn = turn_context.make("dashboard", session_id="s0", chat_id="s0")
+    tok = turn_context.bind(owner_turn)
+    try:
+        PICKED.clear()
+        main._member_stream("grok-cli", "", "m", [], "off", [], {}, str(_BRAINS / "Lan"), "member:s1")
+        check("2. the owner's turn never takes the granted path", PICKED[0][0] == "grok-held"
+              and identity.turn_account(owner_turn) == "", PICKED)
+    finally:
+        turn_context.reset(tok)
     nobody = {"user_id": "", "brain": str(_BRAINS / "Lan")}
     tok = turn_context.bind(nobody)
     try:
@@ -211,6 +235,8 @@ try:
     check("3. read tools and the account's hub tools pass", [e.get("content") for e in ok if e.get("type") == "text"]
           == ["done"], ok)
     check("3. the turn runs at the read-only level", g.mode == "suggest" and not g.no_tools, (g.mode, g.no_tools))
+    check("3. Grok's own web tools are denied as well", tuple(getattr(g, "extra_deny", ())) == eg.GROK_WEB_DENY,
+          getattr(g, "extra_deny", None))
     check("3. in an empty folder of its own, not the brain", str(g.cwd).startswith(str(_STATE))
           and str(_BRAINS) not in str(g.cwd), g.cwd)
     conf = GROK["config"]
@@ -221,14 +247,32 @@ try:
     check("3. the owner's own Grok servers are named again with no tools", "gmail" in conf
           and "owner.example" not in conf and "mcp_null_server.py" in conf, conf)
     check("3. told what it may use", "read tools" in (g.instructions or "") and "javis" in (g.instructions or ""))
-    for bad in ("run_terminal_command", "write", "search_replace", "image_gen", "gmail_send", "mcp__gmail__send"):
+    for bad in ("run_terminal_command", "write", "search_replace", "image_gen", "gmail_send", "mcp__gmail__send",
+                "web_fetch", "web_search", "webfetch"):
         evs = run_granted([{"type": "meta", "model": "m"}, {"type": "text", "content": "secret"},
                            {"type": "tool_call", "tool": bad}, {"type": "text", "content": "more"}])
         check(f"3. a step '{bad}' stops the turn and drops its text",
               not any(e.get("type") == "text" for e in evs) and any(e.get("type") == "error" for e in evs)
               and GROK["made"][-1].stopped >= 1, evs)
+    # A forbidden step is judged before the grant's recheck, even when a recheck is due.
+    asked = []
+    real_recheck = eg.Recheck
+
+    class Due(eg.Recheck):
+        def due(self):
+            return True
+
+        def still_granted(self):
+            asked.append(1)
+            return True
+    eg.Recheck = Due
+    try:
+        evs = run_granted([{"type": "tool_call", "tool": "run_terminal_command"}])
+        check("3. a forbidden step stops the turn before the grant is asked again",
+              not asked and any(e.get("type") == "error" for e in evs), (asked, evs))
+    finally:
+        eg.Recheck = real_recheck
     # A grant taken back while the turn runs.
-    real_every = eg.RECHECK_SECONDS
     try:
         clock = {"t": 0.0}
 
@@ -274,14 +318,35 @@ check("3. grok_step_ok: a hub tool under the javis prefix passes", eg.grok_step_
 check("3. grok_step_ok: a hub tool name under another server's prefix does not",
       not eg.grok_step_ok("mcp__gmail__javis_read_file", HUB))
 check("3. grok_step_ok: an empty name does not", not eg.grok_step_ok("", HUB))
+ZHUB = HUB | {"zalo_send_message"}
+check("3. grok_step_ok: a bare hub tool passes when the owner's Grok config has no servers",
+      eg.grok_step_ok("zalo_send_message", ZHUB, ()))
+check("3. grok_step_ok: a bare hub tool that may be an owner's server's is refused",
+      not eg.grok_step_ok("zalo_send_message", ZHUB, ("zalo",)))
+check("3. grok_step_ok: ... passes under the javis prefix", eg.grok_step_ok("mcp__javis__zalo_send_message", ZHUB,
+                                                                            ("zalo",)))
+check("3. grok_step_ok: a bare javis_ tool passes beside owner servers", eg.grok_step_ok("javis_read_file", HUB,
+                                                                                       ("zalo",)))
+check("3. grok_step_ok: the web tools are not read tools", not any(eg.grok_step_ok(n, HUB) for n in
+                                                                   ("web_fetch", "web_search", "webfetch")))
+check("3. hub_name says whether the javis prefix was there", eg.hub_name("javis__x") == ("x", True)
+      and eg.hub_name("x") == ("x", False))
+argv_g = main.grok_cli.GrokCLI(cwd=str(_TMP), tag="t", model="m")
+argv_g.mode, argv_g.extra_deny = "suggest", eg.GROK_WEB_DENY
+real_coco = main.grok_cli.co_co
+main.grok_cli.co_co = lambda *flags: True
+try:
+    argv = [str(x) for x in argv_g._build_args(prompt_argv="q")]
+finally:
+    main.grok_cli.co_co = real_coco
+denied = [argv[i + 1] for i, x in enumerate(argv[:-1]) if x == "--deny"]
+check("3. the argv denies writes, commands and Grok's web tools",
+      all(r in denied for r in ("Write(*)", "Edit(*)", "Bash(*)") + eg.GROK_WEB_DENY), argv)
 
 # ---- 4. the granted Antigravity turn ----
 st = {"tools": set(), "hub_ids": set(), "servers": ()}
 check("4. agy_acp still sees a native step as one", agy_acp.native_step(
     {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Read file", "kind": "read"}, st) != "")
-src = Path(SERVER, "agy_acp.py").read_text(encoding="utf-8")
-check("4. agy_acp skips the tripwire only for a granted turn",
-      'if bot and not getattr(cli, "bot_native_ok", False):' in src)
 perm = {"id": 1, "method": "session/request_permission",
         "params": {"toolCall": {"toolCallId": "t9", "title": "Run shell"},
                    "options": [{"kind": "allow_once", "optionId": "a"}, {"kind": "reject_once", "optionId": "r"}]}}
@@ -317,6 +382,26 @@ try:
     check("4. in an empty folder of its own", str(a.cwd).startswith(str(_STATE)) and str(_BRAINS) not in str(a.cwd))
     check("4. its answer goes through", [e.get("content") for e in evs if e.get("type") == "text"] == ["answer"], evs)
     check("4. told where its tools reach", "scratch folder" in (a.instructions or ""))
+    clock = {"t": 0.0}
+
+    class Quick4(eg.Recheck):
+        def __init__(self, user_id, engine):
+            super().__init__(user_id, engine, every=1.0, clock=lambda: clock["t"])
+
+    async def agy_revoke(g, prompt, model):
+        yield {"type": "meta", "model": "m"}
+        yield {"type": "text", "content": "half"}
+        GIVEN["antigravity-cli"] = False
+        clock["t"] = 5.0
+        yield {"type": "text", "content": "rest"}
+    real_recheck, eg.Recheck, main._cli_sub_doc = eg.Recheck, Quick4, agy_revoke
+    try:
+        evs = asyncio.run(go())
+    finally:
+        eg.Recheck = real_recheck
+    check("4. a grant taken back stops the turn and drops its text",
+          not any(e.get("type") == "text" for e in evs) and any("taken away" in str(e.get("content")) for e in evs),
+          evs)
 finally:
     main.antigravity_cli.AntigravityCLI, main._cli_sub_doc, main._cli_do_sau_khac = _real
 

@@ -1138,6 +1138,8 @@ class GrokCLI:
         self._stopped = False
         # True = the turn runs no native tool at all (`permission_no_tools`), whatever `mode` says.
         self.no_tools = False
+        # More `--deny` rules on top of the mode's own (a granted member turn adds the web tools, engine_grants.py).
+        self.extra_deny = ()
 
     def stop(self) -> None:
         """End this turn's `grok` process (and its children) now. A turn stopped before it started never starts.
@@ -1177,6 +1179,9 @@ class GrokCLI:
         if self.model and co_co("--model"):
             args += ["--model", self.model]
         args += permission_no_tools() if self.no_tools else permission_cho_mode(self.mode)
+        if self.extra_deny and co_co("--deny"):
+            for r in self.extra_deny:
+                args += ["--deny", str(r)]
         args += co_effort(self.effort)
         if self.max_turns and co_co("--max-turns"):
             args += ["--max-turns", str(int(self.max_turns))]

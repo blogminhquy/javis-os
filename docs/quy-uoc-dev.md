@@ -398,12 +398,14 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
 - Công cụ riêng của Grok Build và Antigravity cho tài khoản (D8, 2026-12-17, `engine_grants.py`). Không được cấp thì
   hai bộ não này vẫn trả lời tài khoản như trước: Grok không công cụ, Antigravity dừng ở bước riêng đầu tiên. Được cấp
   (`access.engine_allowed`, câu hỏi `{"need": "member", "kind": "engine", "engine": <grok-cli|antigravity-cli>}`):
-  Grok chạy ở nấc chỉ đọc (`--deny` Write, Edit, Bash), trong thư mục trống riêng có `.grok/config.toml` chỉ gồm
+  Grok chạy ở nấc chỉ đọc (`--deny` Write, Edit, Bash, cộng công cụ web riêng `GROK_WEB_DENY`), trong thư mục trống riêng có `.grok/config.toml` chỉ gồm
   "javis" mang khoá của lượt và một server rỗng đè lên mỗi tên trong cấu hình Grok của chủ
   (`grok_cli.write_member_config`); bước nào không phải công cụ đọc của Grok hay công cụ hub của tài khoản là dừng
-  lượt (`engine_grants.grok_step_ok`). Bản `grok` không có `--deny` thì quay về đường không công cụ. Antigravity chạy
+  lượt (`engine_grants.grok_step_ok`; tên công cụ hub trần, không tiền tố "javis", bị từ chối khi cấu hình Grok của
+  chủ có server riêng, trừ tên `javis_`). Bản `grok` không có `--deny` thì quay về đường không công cụ. Antigravity chạy
   bước riêng trong thư mục trống của lượt, không còn bẫy dừng, nhưng mọi lời xin phép vẫn bị từ chối
-  (`agy_acp.BOT_POLICY`), đúng số đo D9. Quyền hỏi lại mỗi `RECHECK_SECONDS` lúc lượt chạy: bị rút là dừng, bỏ chữ.
+  (`agy_acp.BOT_POLICY`; `native_step` vẫn chạy để nhớ id bước "javis"), đúng số đo D9. Quyền hỏi lại mỗi lần engine
+  báo một sự kiện, cách nhau ít nhất `RECHECK_SECONDS`: bị rút là dừng, bỏ chữ. Bước cấm được xét trước lần hỏi lại.
   Đổi câu trả lời thì ghi nhật ký bảo mật (`engine_granted`, `engine_revoked`). Câu cảnh báo và nhãn trên dòng thành
   viên nằm ở `engine_grants.WARNINGS` để Javis Team dùng lại. Grok chưa đo trên CLI thật: tên công cụ lấy từ dòng
   `available_commands`, tên lạ thì dừng lượt và in ra nhật ký máy chủ. Bộ test cách ly D10 không tính hai đường này.
