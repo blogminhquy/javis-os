@@ -302,7 +302,7 @@ Rails Javis enforces, which a plugin cannot loosen:
 
 - **No plugin listening means the prompt is byte-for-byte** what it was before this hook existed.
 - The core **never writes the sender id into the prompt itself**. Only the line a plugin returns goes in, so a plugin should return a verdict ("verified") rather than echo the id.
-- Each line is forced to **one line**: newlines, control, bidi and zero-width characters become a space, and it is cut at **300 characters**. Several plugins give one line each, **900 characters** in total. The text `<operator_context>` is stripped from a line so nobody can close the block.
+- Each line is forced to **one line**: newlines, control, bidi and zero-width characters become a space, and it is cut at **1,200 characters**. Several plugins give one line each, **1,600 characters** in total. A cut is written to the server log (at most one line an hour per plugin), never dropped silently. The text `<operator_context>` is stripped from a line so nobody can close the block.
 - A callback that raises or takes longer than **2 seconds** is skipped and logged, and the reply goes on. A synchronous callback runs in a worker thread so it cannot stall other chats.
 - Each callback gets **its own copy** of the keys: whatever one plugin edits, the next one does not see.
 

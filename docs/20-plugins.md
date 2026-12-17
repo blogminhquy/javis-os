@@ -304,7 +304,7 @@ Rào Javis tự giữ, plugin không nới được:
 
 - **Không plugin nào nghe thì prompt giống hệt từng byte** như trước khi có hook này.
 - Lõi **không bao giờ tự ghi mã người gửi vào prompt**. Chỉ dòng plugin trả về mới vào, nên plugin nên trả kết luận ("đã xác nhận") chứ đừng trả lại mã.
-- Mỗi dòng bị ép về **một dòng**: xuống dòng, ký tự điều khiển, ký tự đảo chiều và ký tự vô hình thành dấu cách; cắt ở **300 ký tự**. Nhiều plugin thì mỗi plugin một dòng, tổng **900 ký tự**. Chữ `<operator_context>` trong dòng bị gỡ để không ai đóng được khối.
+- Mỗi dòng bị ép về **một dòng**: xuống dòng, ký tự điều khiển, ký tự đảo chiều và ký tự vô hình thành dấu cách; cắt ở **1.200 ký tự**. Nhiều plugin thì mỗi plugin một dòng, tổng **1.600 ký tự**. Phần bị cắt được ghi vào log máy chủ (mỗi plugin tối đa một dòng mỗi giờ), không mất im lặng. Chữ `<operator_context>` trong dòng bị gỡ để không ai đóng được khối.
 - Callback ném lỗi hoặc chạy quá **2 giây** thì bị bỏ qua và ghi log, lượt trả lời vẫn đi tiếp. Callback đồng bộ chạy ở luồng riêng nên không chặn các cuộc chat khác.
 - Mỗi callback nhận **bản sao riêng** của các khoá: plugin trước sửa gì cũng không đổi thứ plugin sau thấy.
 

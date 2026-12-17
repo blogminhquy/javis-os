@@ -437,7 +437,7 @@ Bot ở nhóm nào thì chỉ thấy hồ sơ của nhóm đó, ở mọi chỗ 
 - **Ba công cụ tự tìm** (mức Đọc tài liệu): tìm chỉ ra hồ sơ của nhóm này; mở hồ sơ nhóm khác thì báo "không có tài liệu"; danh sách tài liệu không có tên file của nhóm khác.
 - **Bộ phán xử** chỉ thấy mục lục gồm tài liệu chung và hồ sơ của nhóm này.
 
-Hồ sơ đọc được nguyên văn, không bị cắt còn 900 ký tự như cách tạm qua plugin `chatbot_turn_context`. Một lần mở đọc tới 20.000 ký tự.
+Hồ sơ đọc được nguyên văn, không bị cắt còn 1.600 ký tự như cách tạm qua plugin `chatbot_turn_context`. Một lần mở đọc tới 20.000 ký tự.
 
 **Id nhóm lấy ở đâu.** Telegram: gõ `/id` trong nhóm. Zalo cá nhân: hỏi Javis trong chat "id nhóm Zalo <tên nhóm> là gì", Javis tra bằng công cụ Zalo và trả về `threadId`. Chat riêng thì dùng id của người đó.
 

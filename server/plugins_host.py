@@ -1497,12 +1497,27 @@ def wrap_with_hooks(fn: str, base_call: Callable, mode: str, vault_root: Optiona
 #   - no plugin registered -> nothing runs and the prompt is byte-for-byte the same as before;
 #   - a raising or slow callback (CHATBOT_CONTEXT_TIMEOUT_S) is logged and skipped, the turn goes on;
 #   - each line is flattened to one line without control characters and cut at CHATBOT_CONTEXT_LINE_MAX,
-#     all lines together at CHATBOT_CONTEXT_TOTAL_MAX;
+#     all lines together at CHATBOT_CONTEXT_TOTAL_MAX; a cut is logged (`_log_context_cut`), never silent;
 #   - the core never writes the sender id into the prompt itself: only what a plugin chose to return.
+#
+# Why the two caps exist, and why these numbers (issue #2489, 2026-12-17):
+#   - prompt size: this block goes into the system prompt of EVERY bot turn, so it is paid on every reply;
+#   - injection surface: a plugin may echo text a customer controls (a name or a note from a CRM). The block is
+#     fenced as <operator_context> and flattened to one line per plugin, and the caps bound how much such text
+#     can ride along. They are a size bound, not the safety rail itself (that is the fence plus the flattening);
+#   - fairness: the per-line cap stops the first plugin in load order from eating the whole budget.
+# The first values (300 / 900) were sized for a verdict line such as "verified customer". Plugins now hand over
+# a live lookup (order, refund status, wallet, lead): one real support bot measured p99 1,183 and max 1,191
+# characters over 218 turns, and the refund status, which sits last, was the part cut. 1,200 per line holds such
+# a lookup whole in one line; 1,600 in total still leaves a second plugin 400 characters. Worst case is about
+# 400 tokens, and only on a turn where a plugin really returns that much (no plugin = no block at all).
 CHATBOT_TURN_CONTEXT = "chatbot_turn_context"
-CHATBOT_CONTEXT_LINE_MAX = 300
-CHATBOT_CONTEXT_TOTAL_MAX = 900
+CHATBOT_CONTEXT_LINE_MAX = 1200
+CHATBOT_CONTEXT_TOTAL_MAX = 1600
 CHATBOT_CONTEXT_TIMEOUT_S = 2.0
+# A plugin that overflows usually does so on many turns: log a cut at most once per callback per this many seconds.
+CHATBOT_CONTEXT_CUT_LOG_EVERY_S = 3600.0
+_context_cut_logged: Dict[str, float] = {}
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+")
 
 
@@ -1534,6 +1549,25 @@ async def _call_with_timeout(cb: Callable, payload: dict, timeout: float):
     return out
 
 
+def _log_context_cut(cb: Callable, dropped: Optional[int], room: int) -> None:
+    """One stderr line when a callback's context is cut (`dropped` characters past `room`) or, `dropped`=None, not
+    called at all because earlier plugins used the whole budget. Throttled per callback, so a plugin that overflows
+    on every turn writes one line an hour, not one per reply."""
+    name = f"{getattr(cb, '__module__', '') or ''}.{getattr(cb, '__qualname__', None) or cb!r}"
+    now = time.monotonic()
+    last = _context_cut_logged.get(name)
+    if last is not None and now - last < CHATBOT_CONTEXT_CUT_LOG_EVERY_S:
+        return
+    _context_cut_logged[name] = now
+    if dropped is None:
+        msg = f"skipped: the {CHATBOT_CONTEXT_TOTAL_MAX}-character budget was used up by earlier plugins"
+    else:
+        msg = f"cut {dropped} characters past {room} (caps: {CHATBOT_CONTEXT_LINE_MAX} per line, " \
+              f"{CHATBOT_CONTEXT_TOTAL_MAX} in total)"
+    print(f"[plugins] hook {CHATBOT_TURN_CONTEXT}: {name} {msg}; the bot did not see that part. "
+          f"Shorten what the plugin returns. Logged at most once an hour per plugin.", file=sys.stderr)
+
+
 async def chatbot_turn_context(vault_root: Optional[str], payload: dict,
                                timeout: Optional[float] = None) -> List[str]:
     """Fire `chatbot_turn_context` and return the cleaned lines, in plugin load order. [] when no plugin
@@ -1550,8 +1584,10 @@ async def chatbot_turn_context(vault_root: Optional[str], payload: dict,
         return []
     lines: List[str] = []
     used = 0
-    for cb in cbs:
+    for i, cb in enumerate(cbs):
         if used >= CHATBOT_CONTEXT_TOTAL_MAX:
+            for rest in cbs[i:]:
+                _log_context_cut(rest, None, CHATBOT_CONTEXT_TOTAL_MAX)
             break
         try:
             out = await _call_with_timeout(cb, dict(payload), timeout)   # a fresh copy: one hook cannot edit the next one's view
@@ -1562,7 +1598,11 @@ async def chatbot_turn_context(vault_root: Optional[str], payload: dict,
         except Exception as e:      # noqa: BLE001
             print(f"[plugins] hook {CHATBOT_TURN_CONTEXT} failed: {type(e).__name__}: {e}", file=sys.stderr)
             continue
-        line = clean_context_line(out, min(CHATBOT_CONTEXT_LINE_MAX, CHATBOT_CONTEXT_TOTAL_MAX - used))
+        room = min(CHATBOT_CONTEXT_LINE_MAX, CHATBOT_CONTEXT_TOTAL_MAX - used)
+        full = clean_context_line(out, len(out) if isinstance(out, str) else 0)
+        line = full[:room].rstrip()
+        if len(full) > room:
+            _log_context_cut(cb, len(full) - room, room)
         if line:
             lines.append(line)
             used += len(line)
