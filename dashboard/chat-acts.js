@@ -136,7 +136,9 @@
   //  - A touch screen (the MAIN pointer is a finger) keeps Enter as a new line like every messaging app: an on-screen
   //    keyboard has no Shift+Enter, so sending on Enter would make a multi-line message impossible. Measured with
   //    pointer: coarse, not screen width, so a touch laptop with a mouse still sends on Enter.
-  //  - Shift+Enter is a new line on a computer.
+  //  - Unless a hardware keyboard is typing (issue #2486, 2026-12-17: an iPad with a Magic Keyboard still reports
+  //    pointer: coarse, so Enter never sent). See hardwareKeyboard below; there is no setting for this.
+  //  - Shift+Enter is always a new line; Cmd+Enter or Ctrl+Enter always sends (no on-screen keyboard can type them).
   // `win` is for tests only.
   function touchMain(win) {
     win = win || (typeof window !== "undefined" ? window : null);
@@ -145,8 +147,55 @@
   function enterSends(e, composing, win) {
     if (!e || composing || e.isComposing || e.keyCode === 229) return false;
     if (e.key !== "Enter" || e.shiftKey) return false;
-    return !touchMain(win);
+    if (e.metaKey || e.ctrlKey) return true;
+    return !touchMain(win) || hardwareKeyboard(win);
   }
+
+  // Is a hardware keyboard typing on this touch device right now? Browsers never say so directly, so two things must
+  // both hold, which keeps a phone's on-screen keyboard on "Enter = new line" even when one guess goes wrong:
+  //  1. a sign a keyboard or trackpad is attached: (any-pointer: fine) matches (a Magic Keyboard's trackpad, a mouse),
+  //     or this page saw a key no on-screen keyboard sends (a modifier pressed on its own, Tab, Escape, Cmd/Ctrl/Alt
+  //     held). Arrow keys do not count: the Gboard and Samsung editing panels send them. Shift held while typing does
+  //     not count either: iOS sets shiftKey on capitals typed on screen.
+  //  2. no on-screen keyboard is up: the visible viewport is not much shorter than the tallest seen at this width.
+  //     A hardware keyboard leaves only the small shortcut bar (under 100px); an on-screen one takes 250px or more.
+  //     A floating on-screen keyboard does not shrink it, which is why sign 1 is needed too. A Split View window or a
+  //     zoomed page only ever makes this look like an on-screen keyboard: Enter is then a new line, as before.
+  var HW_ONLY_KEYS = { Shift: 1, Control: 1, Alt: 1, Meta: 1, Tab: 1, Escape: 1, CapsLock: 1 };
+  var SOFT_KB_MIN_PX = 150;
+  var kb = { hwKey: false, tallest: {} };
+  function noteKey(e) {
+    if (e && (HW_ONLY_KEYS[e.key] || e.metaKey || e.ctrlKey || e.altKey)) kb.hwKey = true;
+  }
+  function viewportHeight(win) {
+    var vv = win && win.visualViewport;
+    return vv && vv.height ? vv.height * (vv.scale || 1) : 0;
+  }
+  // Remember the tallest visible viewport per window width (a rotation or a resized window starts a new record).
+  function noteViewport(win) {
+    win = win || (typeof window !== "undefined" ? window : null);
+    var h = viewportHeight(win), w = String(Math.round((win && win.innerWidth) || 0));
+    if (h && !(kb.tallest[w] >= h)) kb.tallest[w] = h;
+    return { h: h, tallest: kb.tallest[w] || 0 };
+  }
+  function softKeyboardUp(win) {
+    var m = noteViewport(win);
+    return !!m.h && m.tallest - m.h > SOFT_KB_MIN_PX;
+  }
+  function anyFinePointer(win) {
+    try { return !!(win && win.matchMedia && win.matchMedia("(any-pointer: fine)").matches); } catch (e) { return false; }
+  }
+  function hardwareKeyboard(win) {
+    win = win || (typeof window !== "undefined" ? window : null);
+    return (kb.hwKey || anyFinePointer(win)) && !softKeyboardUp(win);
+  }
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("keydown", noteKey, true);
+    var vvNow = typeof window !== "undefined" && window.visualViewport;
+    noteViewport();
+    if (vvNow && vvNow.addEventListener) vvNow.addEventListener("resize", function () { noteViewport(); });
+  }
+
   // Watch compositionstart/compositionend on `root` (the input itself, or a container whose inputs get redrawn: the
   // events bubble). Returns a function that says whether an IME composition is running now.
   function trackComposition(root) {
@@ -207,6 +256,10 @@
     selectedIn: selectedIn,
     enterSends: enterSends,
     touchMain: touchMain,
+    hardwareKeyboard: hardwareKeyboard,
+    noteKey: noteKey,
+    noteViewport: noteViewport,
+    _resetKeyboard: function () { kb.hwKey = false; kb.tallest = {}; },
     trackComposition: trackComposition,
     fmtTime: fmtTime,
     fmtTimeFull: fmtTimeFull,
