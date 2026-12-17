@@ -441,6 +441,7 @@ class TelegramBot(HangLuot):
         # trong nhóm có nhắc tên nó hay reply vào nó không - xem _build_meta.
         self.bot_id = 0
         self.bot_username = ""
+        self.bot_name = ""        # the bot's shown name (getMe first_name), for an account's link screen (D6)
         # Chế độ riêng tư của Telegram, đọc từ getMe (`can_read_all_group_messages`). True =
         # ĐÃ TẮT riêng tư ở BotFather, bot nhận mọi tin trong nhóm. False = còn bật (mặc định),
         # trong nhóm bot chỉ nhận tin nhắc tên nó, tin trả lời vào nó, và lệnh.
@@ -836,6 +837,7 @@ class TelegramBot(HangLuot):
                 if me.get("id"):
                     self.bot_id = me["id"]
                     self.bot_username = me.get("username") or ""
+                    self.bot_name = me.get("first_name") or ""
                     self.doc_moi_tin_nhom = bool(me.get("can_read_all_group_messages"))
                     self.loi_danh_tinh = ""
                     return True

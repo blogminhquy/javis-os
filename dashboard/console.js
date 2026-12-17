@@ -3390,6 +3390,17 @@
   // ---- Trang Tài khoản: workspace + đăng nhập ----
   async function renderAccount(el) {
     el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
+    // D6 (2026-12-17): an account that is not the owner gets its own page (member-account.js, lazy group "account"):
+    // its name, its linked Telegram and Zalo chats. The owner's page below is about the install.
+    const who = window.JavisAccount ? await window.JavisAccount.ready : null;
+    if (who && who.member) {
+      const gen = _renderGen;
+      if (window.JavisNapCham) await window.JavisNapCham.cho("account");
+      if (gen !== _renderGen) return;
+      if (window.JavisMemberAccount) return window.JavisMemberAccount.render(el);
+      el.innerHTML = placeholder("account", window.t("cs.mod_not_ready", { ten: "member-account.js" }));
+      return;
+    }
     const s = await freshSettings();
     const auth = s.auth || {};
     // 2026-11-09 (owner): Security has its own tab: account state, 2FA, devices signed in, sign-in history.

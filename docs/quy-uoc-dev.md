@@ -420,7 +420,13 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   không qua cổng của lớp vận chuyển (chat vừa bỏ gắn, hay kho gắn đọc không được, rơi về đây). Chat đã gắn chỉ nhận
   chữ (không tải file vào brain của chủ), không nhận lệnh của chủ, có `/stop` và `/unlink`; mỗi chat ghi vào một
   cuộc chat của tài khoản. Chatbot ở mức `full` (cả ngoại lệ từng chat) chỉ chủ đặt được (`main._full_needs_owner`).
-  Còn để sau: màn lấy mã cho tài khoản (cần bản mẫu), và Javis Team phải trả lời câu hỏi `kind: "channel"`.
+  Màn lấy mã (2026-12-17) nằm ở trang Tài khoản của chính tài khoản đó (`dashboard/member-account.js`, nhóm nạp chậm
+  `account`; `console.js` `renderAccount` chuyển sang khi `JavisAccount` nói là tài khoản khác). `GET /me/channel-links`
+  trả thêm `channels` (mỗi kênh: `allowed`, `bot_on`, `bot`), `POST /me/channel-link` trả `bot` (`name`, `username`,
+  `main._owner_bot_identity`) để nút "Mở Telegram" mở đúng `t.me/<username>`; Zalo chỉ có tên. Kênh chưa được bật là
+  thẻ xám, nút tắt. Bỏ gắn một chat là bỏ ngay, "Bỏ gắn mọi chat" hỏi một lần tại chỗ. Mã hiện khi còn sống thì trang
+  hỏi lại danh sách mỗi 4 giây để chat mới tự hiện. `GET /me/prefs` trả thêm `name` cho đầu trang.
+  Còn để sau: Javis Team phải trả lời câu hỏi `kind: "channel"`.
 - Tuỳ chọn riêng của tài khoản (D7, 2026-12-15, `user_prefs.py`): thứ tự menu, giọng nói, Brain mặc định, bộ não
   chính, lưu ở `STATE_DIR/.user-prefs.json` (không phải `STATE_DIR/accounts/`, chỗ đó của tài khoản nhà cung cấp).
   Chủ không có mục ở đây: lựa chọn của chủ vẫn nằm ở settings và con trỏ Brain mặc định. Route `GET/POST /me/prefs`
