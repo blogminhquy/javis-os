@@ -944,12 +944,22 @@ class GoalStore:
             self._agent_event(c, r, "origin", by, int(r["config_version"]), {"origin": origin})
             return True
 
-    def agent_restore(self, brain_id: str, agent_key: str, origin: str = "", by: str = "host") -> Optional[dict]:
-        """Host puts a `missing` agent back to `active` under the SAME key without asking the owner, in the only two
+    FILE_CLOCK_SLACK_S = 1.0
+
+    def agent_restore(self, brain_id: str, agent_key: str, origin: str = "", by: str = "host",
+                      file_changed_at: Optional[float] = None, system: bool = False) -> Optional[dict]:
+        """Host puts a `missing` agent back to `active` under the SAME key without asking the owner, in the only
         cases with nothing to decide. Returns the row when restored, None when the owner still has to answer.
 
+        - `system`: the system assistant (Javis Core). Its file is made by the platform in every brain and cannot be
+          deleted or replaced by the owner, so there is never a different assistant behind its name.
         - `origin` is given and equals the origin recorded while the key was active: the same Store pack put its own
           file back under the same name. Switch, goals and conversations carry on as after "same assistant".
+        - `file_changed_at` (the later of the file's mtime and ctime) is no later than the latest `missing` mark of
+          this key: the file there now was never replaced or edited after the host marked the key, so the mark was a
+          wrong reading and the assistant is the same one (issue #2500). With FILE_CLOCK_SLACK_S of margin: file
+          times come from a coarser clock than time.time() (and whole seconds on some disks), so a file put there a
+          moment after the mark must never read as older than it.
         - Auto is off and the agent has no open goal: nothing starts on its own whichever answer is given, and turning
           Auto on later is the owner's own decision about the file that is there.
         The caller checks the file is really back, as for `agent_confirm`."""
@@ -959,8 +969,17 @@ class GoalStore:
                           (str(agent_key or ""), brain_id)).fetchone()
             if r is None or r["status"] != "missing":
                 return None
-            if origin and self._origin_of(c, r["agent_key"]) == str(origin):
+            marked = None
+            if file_changed_at is not None:
+                m = c.execute("SELECT created_at FROM resonance_agent_events WHERE agent_key=? AND kind='missing' "
+                              "ORDER BY id DESC LIMIT 1", (r["agent_key"],)).fetchone()
+                marked = float(m["created_at"]) if m is not None else None
+            if system:
+                why = {"reason": "system_assistant"}
+            elif origin and self._origin_of(c, r["agent_key"]) == str(origin):
                 why = {"reason": "same_origin", "origin": str(origin)}
+            elif marked is not None and float(file_changed_at) <= marked - self.FILE_CLOCK_SLACK_S:
+                why = {"reason": "file_unchanged"}
             elif not r["enabled"] and not c.execute(
                     "SELECT 1 FROM goals g JOIN goal_agents a ON a.goal_id=g.id WHERE a.agent_key=? AND g.brain_id=? "
                     "AND g.status='active' LIMIT 1", (r["agent_key"], brain_id)).fetchone():

@@ -3775,7 +3775,9 @@ def _resonance_turn_agent(conv_sid, brain, get_session):
         if _RESONANCE_STORE is None and not (Path(cfgmod.STATE_DIR) / "resonance.sqlite3").is_file():
             return None
         slug, bkey = persona[1], _brain_key(brain)
-        if not (_agents_dir(brain) / f"{slug}.md").is_file():
+        # The registry's one file rule (resonance.agent_file_path): an assistant a sub brain inherits from its main
+        # brain, or a file name in the other Unicode form, is there (issue #2500).
+        if not resonance.agent_file_exists(bkey, slug):
             live = _resonance_store().agent(bkey, slug)
             if live is not None and live["status"] == "active":
                 _resonance_store().agent_mark_missing(bkey, live["agent_key"])
@@ -4027,16 +4029,19 @@ def _resonance_agents_meta_core(root):
         main_prov = _chat_provider(cfgmod.read_settings().get("model", {}) or {})[0]
     except Exception:  # noqa: BLE001
         main_prov = ""
-    out = []
+    # Javis Core's row is always in the list (issue #2500): this list is what agent_presence.sync takes as "the files
+    # that are there", so a row dropped over a failed read of its card marked Javis Core `missing` for good. A read
+    # that fails now only leaves the card with its plain name.
+    row = {"slug": javis_core.SLUG, "name": javis_core.NAME, "provider": main_prov, "avatar": None, "title": "",
+           "system": True}
     try:
         _cm = javis_core.read_core(root)[0]
         _cp = _core_pin(cfgmod.read_settings().get("model", {}) or {})
-        out.append({"slug": javis_core.SLUG, "name": _cm.get("name") or javis_core.NAME,
-                    "provider": _cp.get("provider") or main_prov, "avatar": agent_avatar.for_agent(_cm, javis_core.SLUG),
-                    "title": str(_cm.get("role") or "")[:120], "system": True})
+        row.update({"name": _cm.get("name") or javis_core.NAME, "provider": _cp.get("provider") or main_prov,
+                    "avatar": agent_avatar.for_agent(_cm, javis_core.SLUG), "title": str(_cm.get("role") or "")[:120]})
     except Exception as e:  # noqa: BLE001
         print(f"[resonance meta core] {type(e).__name__}: {e}", file=sys.stderr)
-    return out + _resonance_agents_meta(root)
+    return [row] + _resonance_agents_meta(root)
 
 
 async def _pack_agents_changed(root: str) -> None:
@@ -4058,7 +4063,7 @@ async def _pack_agents_changed(root: str) -> None:
 _RESONANCE_API_DEPS = resonance_api.ResonanceApiDeps(
     store=lambda: _resonance_store(), brain_key=lambda b: _brain_key(b),
     engine_factory=lambda s, t="resonance": _resonance_engine(s, t), session_store=lambda: get_store(),
-    agents_meta=_resonance_agents_meta_core, agent_file=lambda root, slug: _agent_md_path(root, slug),
+    agents_meta=_resonance_agents_meta_core, agent_file=lambda root, slug: _agent_read_file(root, slug),
     broadcast=lambda ev: _CHAT_RUNTIME.publish(ev))
 resonance_api.register(app, _RESONANCE_API_DEPS)
 _RESONANCE_TICK_BUSY = [False]
@@ -12855,19 +12860,24 @@ _CORE_AUTO_DONE: set = set()
 
 
 def _core_auto_on(brain: str) -> None:
-    """Auto (Resonance) is always on for Javis Core (owner, 05/11/2026): register it and switch it on, once per brain
-    per process. A missing entry needs nothing from the owner: the brain's Javis Core file is made right here."""
+    """Auto (Resonance) is always on for Javis Core (owner, 05/11/2026): register it, switch it on and keep it
+    `active`. A missing entry needs nothing from the owner: the brain's Javis Core file is made right here.
+
+    Issue #2500: a Core key marked `missing` while switched on was left that way, because the repair only ran for a
+    key that was off, and only once per process. The registry row is now read on every call (one SQLite read) and a
+    `missing` Core is confirmed back whatever its switch; only making the file is remembered per process."""
     try:
         bkey = _brain_key(brain)
-        if not bkey or bkey in _CORE_AUTO_DONE:
+        if not bkey:
             return
-        javis_core.ensure_file(_brain_root(brain))
+        if bkey not in _CORE_AUTO_DONE:
+            javis_core.ensure_file(_brain_root(brain))
         rs = _resonance_store()
         owner = resonance_store.Principal("owner", "owner", bkey)
         live = rs.agent(bkey, javis_core.SLUG)
+        if live is not None and live.get("status") == "missing":
+            live = rs.agent_confirm(owner, live["agent_key"], True)
         if live is None or not live.get("enabled"):
-            if live is not None and live.get("status") == "missing":
-                rs.agent_confirm(owner, live["agent_key"], True)
             rs.agent_set_enabled(owner, javis_core.SLUG, True)
         _CORE_AUTO_DONE.add(bkey)
     except Exception as e:  # noqa: BLE001 - never fail the Partners page over this
