@@ -59,6 +59,10 @@ if os.environ["JAVIS_STATE_DIR"] not in str(conversations.DB_PATH):
 
 # ---- A brain with files, and things that must never leave it ----
 BRAIN = Path(tempfile.mkdtemp(prefix="javis-brain-"))
+# The chats below name no brain (no account brain, no real bot), and such chats belong to the default brain (#2452): the
+# tool runs in that brain here, so it can reach them.
+import brain_ident  # noqa: E402
+brain_ident.set_default_dir(lambda: BRAIN)
 OUTSIDE = Path(tempfile.mkdtemp(prefix="javis-outside-"))
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 PDF = b"%PDF-1.4 bang gia"

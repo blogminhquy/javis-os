@@ -183,7 +183,7 @@
     if (sd) sd.textContent = d && _range.preset ? DR.label({ from: d.from, to: d.to }) : "";
     try {
       _data = await C.api("/conversations/insights?" + (d ? "from=" + d.from + "&to=" + d.to : "days=7") +
-        (_acc ? "&account=" + encodeURIComponent(_acc) : ""));
+        (_acc ? "&account=" + encodeURIComponent(_acc) : "") + (C.brainParam ? C.brainParam() : ""));
       _err = "";
       // An account that is gone falls back to every account (the server already did).
       if (_acc && _data && _data.account !== _acc) { _acc = ""; try { window.localStorage.removeItem(ACC_KEY); } catch (e) { /* no storage */ } }

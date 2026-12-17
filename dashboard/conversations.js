@@ -531,6 +531,7 @@
       accounts: function () { return _tk; },
       youByAcc: youByAcc,
       allBrains: function () { return _tkMoiBrain; },
+      brainParam: brainParam,
       setAllBrains: function (on) { _tkMoiBrain = !!on; _dauVetTK = ""; return taiTK(false); },
       reloadAccounts: function () { _dauVetTK = ""; return Promise.all([taiTK(false), whoCounts()]).then(function () { veTabs(); }); },
       accountCard: function (a) { return theTK(a); },
@@ -3615,7 +3616,7 @@
     var ten = a.external_id ? (a.tien_to_ten || "") + a.external_id : "";
     // BRAIN hiện khi nó là thông tin MỚI, không phải lúc nào cũng hiện:
     //   - đang xem "mọi brain": mỗi thẻ phải tự nói nó thuộc về đâu;
-    //   - tài khoản CHƯA gán chủ: nó hiện ở mọi brain, và đó là thứ người dùng cần biết để gắn;
+    //   - tài khoản CHƯA gán chủ: nó hiện ở brain mặc định (#2452), và đó là thứ người dùng cần biết để gắn;
     //   - bot trực nằm ở brain KHÁC chủ tài khoản: dữ liệu cũ lệch nhau, nói ra để còn sửa.
     // Lọc theo brain rồi mà thẻ nào cũng dán tên brain đang mở thì chỉ là tiếng ồn.
     var brNay = brain();
