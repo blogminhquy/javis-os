@@ -204,7 +204,8 @@
     if (!t) return "";
     var mine = t.author_kind === "owner";
     var a = mine ? null : (memberOf(ctx.members, t.author_ref) || (ctx.authors || {})[t.author_ref] || null);
-    var who = mine ? tw("teams.owner") : t.author_kind === "agent" ? (a ? (a.name || a.slug) : t.author_ref) : tw("teams.system");
+    var who = mine ? tw("teams.owner") : t.author_kind === "agent" ? (a ? (a.name || a.slug) : t.author_ref)
+      : t.author_kind === "member" ? (t.author_name || t.author_ref || tw("teams.person")) : tw("teams.system");
     return '<button type="button" class="tm-quote tm-quote-ref" data-jump="' + esc(t.id) + '" data-ts="' + esc(t.ts) + '" title="' +
       esc(tw("teams.quote_open")) + '"><span class="tm-quote-ico" aria-hidden="true">' + ic("quote") + "</span>" +
       '<span class="tm-quote-body"><b>' + esc(who) + "</b>" + esc(plainPreview(t.content, 140)) + "</span></button>";
@@ -468,7 +469,8 @@
   function previewText(t, members) {
     var last = t.last;
     if (!last || !last.text) return tw("teams.no_messages");
-    var who = last.author_kind === "owner" ? tw("teams.you") : last.author_kind === "agent" ? (last.author || "") : "";
+    var who = last.author_kind === "owner" ? tw("teams.you") : last.author_kind === "agent" ? (last.author || "")
+      : last.author_kind === "member" ? (last.author || tw("teams.person")) : "";
     return (who ? who + ": " : "") + plainPreview(last.text, 120);
   }
 
@@ -728,6 +730,8 @@
     if (m.author_kind !== "owner" && m.author_kind !== "agent" && meta.kind === "acceptance_review" && meta.acceptance) {
       return acceptanceCardHtml(m);
     }
+    // G1: a signed-in person's message is a chat bubble with their name and a person mark, never a system line.
+    if (m.author_kind === "member") return personMessageHtml(m, hit);
     if (m.author_kind !== "owner" && m.author_kind !== "agent") {
       return '<div class="tm-sys' + (hit ? " tm-msg-hit" : "") + '" data-mid="' + esc(m.id) + '">' +
         esc(m.content).replace(/\n/g, "<br>") + "</div>";
@@ -804,6 +808,24 @@
     return '<div class="' + cls + '" data-mid="' + esc(m.id) + '">' +
       (mine ? col : face + col) + (open ? sheetHtml(m, mine) : "") + "</div>" +
       (mine ? replyStatusHtml(m, ctx) : "");
+  }
+
+  // G1 (2026-12-17): a message written by a signed-in person the owner put in the team. Their name (escaped, plain text
+  // only, no markdown) and a person mark head the bubble, on the left like a member's. No reaction and no pin: the
+  // server refuses both for a person's message. Reply and copy stay.
+  function personMessageHtml(m, hit) {
+    var who = String(m.author_name || m.author_ref || tw("teams.person"));
+    var id = esc(m.id);
+    var head = '<div class="tm-head"><span class="tm-who">' + esc(who) + '</span><span class="tm-role tm-person">' +
+      ic("user") + esc(tw("teams.person")) + "</span></div>";
+    var body = '<div class="tm-text">' + esc(String(m.content == null ? "" : m.content)).replace(/\n/g, "<br>") + "</div>";
+    var acts = '<div class="tm-hacts">' + timeHtml(m) +
+      '<button type="button" class="tm-hact" data-reply="' + id + '" aria-label="' + esc(tw("teams.msg_reply")) + '" title="' +
+      esc(tw("teams.msg_reply")) + '">' + ic("quote") + "</button>" +
+      '<button type="button" class="tm-hact" data-copy="' + id + '" aria-label="' + esc(tw("teams.copy")) + '" title="' +
+      esc(tw("teams.copy")) + '">' + ic("copy") + "</button></div>";
+    return '<div class="tm-msg tm-msg-agent tm-msg-person' + (hit ? " tm-msg-hit" : "") + '" data-mid="' + id + '">' +
+      avaHtml(who) + '<div class="tm-col"><div class="tm-bubble">' + head + body + "</div>" + acts + "</div></div>";
   }
 
   // ───────────── việc ─────────────
@@ -1965,7 +1987,7 @@
     return '<div class="tm-search-count">' + esc(tw("teams.search_results", { n: results.length })) + "</div>" +
       results.map(function (x) {
         var who = x.author_kind === "owner" ? tw("teams.owner") : x.author_kind === "agent" ? nameOf(members, x.author_ref)
-          : tw("teams.system");
+          : x.author_kind === "member" ? (x.author_name || x.author_ref || tw("teams.person")) : tw("teams.system");
         return '<button type="button" class="tm-search-hit" data-jump="' + esc(x.id) + '" data-ts="' + esc(x.ts) + '">' +
           '<span class="tm-who">' + esc(who) + "</span> " + '<span class="tm-search-snip">' + esc(x.snippet) + "</span></button>";
       }).join("");
@@ -3062,7 +3084,9 @@
     if (!m || !S.team) return null;
     var mine = m.author_kind === "owner";
     var author = mine ? null : (memberOf(S.team.members, m.author_ref) || (S.team.authors || {})[m.author_ref] || null);
-    var who = mine ? tw("teams.owner") : author ? (author.name || author.slug || m.author_ref) : (m.author_ref || tw("teams.system"));
+    var who = mine ? tw("teams.owner")
+      : m.author_kind === "member" ? (m.author_name || tw("teams.person"))
+      : author ? (author.name || author.slug || m.author_ref) : (m.author_ref || tw("teams.system"));
     var Q = quoteApi();
     var partShort = function (n) { return Q ? Q.xemTruoc(part, n) : part.replace(/\s+/g, " ").slice(0, n); };
     var active = author && memberOf(S.team.members, m.author_ref);
@@ -3376,6 +3400,7 @@
     var who = function (p) {
       if (p.author_kind === "owner") return tw("teams.owner");
       var a = memberOf(ctx.members, p.author_ref) || (ctx.authors || {})[p.author_ref];
+      if (p.author_kind === "member") return p.author_name || p.author_ref || tw("teams.person");
       return a ? (a.name || a.slug) : (p.author_kind === "agent" ? p.author_ref : tw("teams.system"));
     };
     var pinRow = function (p, x) {
@@ -6688,7 +6713,8 @@
     });
   }
 
-  var api = { render: render, leave: leave, open: open, teamListHtml: teamListHtml, messageHtml: messageHtml, queueHtml: queueHtml,
+  var api = { render: render, leave: leave, open: open, teamListHtml: teamListHtml, messageHtml: messageHtml,
+    personMessageHtml: personMessageHtml, queueHtml: queueHtml,
     jobStripHtml: jobStripHtml, filterbarHtml: filterbarHtml, stripState: stripState, defaultTab: defaultTab, ownerSaidAt: ownerSaidAt, sideTabsHtml: sideTabsHtml, blockedAction: blockedAction, approvalCardHtml: approvalCardHtml, apDueText: apDueText, apShortRef: apShortRef, workModeHtml: workModeHtml,
     mandateHtml: mandateHtml, opportunityCardHtml: opportunityCardHtml, readMandateForm: readMandateForm,
     parseCriteria: parseCriteria, acceptanceCardHtml: acceptanceCardHtml, acceptanceDecisionPayload: acceptanceDecisionPayload,

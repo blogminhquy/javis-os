@@ -173,6 +173,10 @@ def _skip_sql(skip: Any) -> Tuple[str, List[str]]:
 DM_REACTION_SNAPSHOT_SUFFIX = ".pre-0.154.0"
 # Tin nhóm được ghim làm quyết định: `meta_json` do json.dumps mặc định ghi `"decision": true` (T4, 0.170.0).
 TEAM_DECISION_LIKE = '%"decision": true%'
+# Who can write a team message. "member" (G1, 2026-12-17) is a signed-in person who is not the owner: `author_ref` holds
+# their account id. Their messages are left out of every read that feeds an agent prompt (`_NOT_PEOPLE`).
+TEAM_AUTHOR_KINDS = ("owner", "agent", "system", "member")
+_NOT_PEOPLE = "AND COALESCE(author_kind, '') != 'member' "
 _DM_REACTION_SQL = """
 CREATE TABLE IF NOT EXISTS dm_reactions (
     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -1090,17 +1094,27 @@ class SessionStore:
                             task_id: Optional[str] = None, step_id: Optional[str] = None,
                             meta: Optional[Dict[str, Any]] = None) -> Tuple[int, bool]:
         """Ghi MỘT tin của phiên nhóm kèm người gửi. Trả (mã tin, có tạo mới không). Cùng `client_msg_id` trong cùng
-        phiên (gửi lại sau rớt mạng, bấm hai lần) trả đúng tin cũ và không tạo dòng mới: không thêm việc, không thêm lượt."""
-        if author_kind not in ("owner", "agent", "system"):
+        phiên (gửi lại sau rớt mạng, bấm hai lần) trả đúng tin cũ và không tạo dòng mới: không thêm việc, không thêm lượt.
+
+        G1 (2026-12-17): `author_kind="member"` is a signed-in person who is not the owner, `author_ref` their account
+        id; anything else there is refused. A resend whose `client_msg_id` names a message of another author is refused
+        too (ValueError), so one person cannot claim or replay another's message."""
+        if author_kind not in TEAM_AUTHOR_KINDS:
             raise ValueError("author_kind không hợp lệ")
+        if author_kind == "member":
+            uid = identity.clean_user_id(author_ref)
+            if not uid or uid != author_ref or uid == identity.OWNER_ID:
+                raise ValueError("a member message needs the account id of a person who is not the owner")
         now = time.time()
         meta_json = json.dumps(meta, ensure_ascii=False) if meta else None
 
         def _do(conn):
             if client_msg_id:
-                row = conn.execute("SELECT id FROM messages WHERE session_id=? AND client_msg_id=?",
-                                   (session_id, client_msg_id)).fetchone()
+                row = conn.execute("SELECT id, author_kind, author_ref FROM messages WHERE session_id=? "
+                                   "AND client_msg_id=?", (session_id, client_msg_id)).fetchone()
                 if row is not None:
+                    if "member" in (author_kind, row[1]) and (row[1], row[2] or "") != (author_kind, author_ref or ""):
+                        raise ValueError("client_msg_id belongs to a message of another author")
                     return int(row[0]), False
             cur = conn.execute(
                 "INSERT INTO messages (session_id, role, content, ts, author_kind, author_ref, client_msg_id, "
@@ -1128,11 +1142,17 @@ class SessionStore:
                   "meta_json")
 
     def get_team_messages_page(self, session_id: str, limit: int = 30,
-                               before: Optional[Tuple[float, int]] = None) -> Dict[str, Any]:
-        """Một khúc tin của phiên nhóm tính từ cuối lên, con trỏ (ts, id) như `get_messages_page`, kèm người gửi."""
+                               before: Optional[Tuple[float, int]] = None,
+                               since_ts: Optional[float] = None) -> Dict[str, Any]:
+        """Một khúc tin của phiên nhóm tính từ cuối lên, con trỏ (ts, id) như `get_messages_page`, kèm người gửi.
+
+        `since_ts` (G1): only messages written at or after this time (a person reads a team from their join on)."""
         limit = max(1, min(int(limit), 200))
         sql = f"SELECT {self._TEAM_COLS} FROM messages WHERE session_id = ?"
         params: List[Any] = [session_id]
+        if since_ts is not None:
+            sql += " AND ts >= ?"
+            params.append(float(since_ts))
         if before is not None:
             sql += " AND (ts < ? OR (ts = ? AND id < ?))"
             params += [float(before[0]), float(before[0]), int(before[1])]
@@ -1142,17 +1162,45 @@ class SessionStore:
         has_more = len(rows) > limit
         return {"messages": [self._team_msg(r) for r in reversed(rows[:limit])], "has_more": has_more}
 
-    def team_messages_after(self, session_id: str, after_id: int, limit: int = 20) -> List[Dict[str, Any]]:
+    def team_messages_after(self, session_id: str, after_id: int, limit: int = 20,
+                            people: bool = True) -> List[Dict[str, Any]]:
         """Tin của phiên nhóm có id lớn hơn `after_id` (tin mới kể từ lượt trước của một agent), xếp xuôi, tối đa `limit`
-        tin GẦN NHẤT."""
+        tin GẦN NHẤT.
+
+        `people=False` (G1): leave out the messages of signed-in people. Every read that feeds an agent or judge prompt
+        asks this way: agent turns run with the owner's rights, so a person's words never reach them."""
         rows = self._read(f"SELECT {self._TEAM_COLS} FROM messages WHERE session_id = ? AND id > ? "
-                          "ORDER BY id DESC LIMIT ?", (session_id, int(after_id), max(1, int(limit))))
+                          + ("" if people else _NOT_PEOPLE) + "ORDER BY id DESC LIMIT ?",
+                          (session_id, int(after_id), max(1, int(limit))))
         return [self._team_msg(r) for r in reversed(rows)]
 
     def team_message(self, session_id: str, message_id: int) -> Optional[Dict[str, Any]]:
         rows = self._read(f"SELECT {self._TEAM_COLS} FROM messages WHERE session_id = ? AND id = ?",
                           (session_id, int(message_id)))
         return self._team_msg(rows[0]) if rows else None
+
+    def team_unread_for(self, session_id: str, after_id: int, user_id: str, since_ts: float = 0,
+                        cap: int = 99) -> Dict[str, int]:
+        """Unread messages of a team for one signed-in person (G1): after their read cursor `after_id` and not before
+        they joined (`since_ts`), their own messages left out, at most `cap`. `at`: how many of those name them (the
+        `people` list of a person's message)."""
+        uid = str(user_id or "")
+        rows = self._read("SELECT meta_json FROM messages WHERE session_id = ? AND id > ? AND ts >= ? "
+                          "AND NOT (COALESCE(author_kind, '') = 'member' AND author_ref = ?) ORDER BY id DESC LIMIT ?",
+                          (session_id, int(after_id or 0), float(since_ts or 0), uid, max(1, int(cap))))
+        at = 0
+        for r in rows:
+            try:
+                meta = json.loads(r[0]) if r[0] else {}
+            except Exception:
+                meta = {}
+            if isinstance(meta, dict) and uid in (meta.get("people") or []):
+                at += 1
+        return {"n": len(rows), "at": at}
+
+    def team_last_message_id(self, session_id: str) -> int:
+        rows = self._read("SELECT MAX(id) FROM messages WHERE session_id = ?", (session_id,))
+        return int(rows[0][0] or 0) if rows else 0
 
     def team_unread(self, session_id: str, since_ts: float, cap: int = 99) -> Dict[str, int]:
         """Tin chưa đọc của phiên nhóm (0.197.0): tin của trợ lý và hệ thống sau `since_ts` (mốc chủ đọc lần cuối), tối đa
@@ -1163,9 +1211,10 @@ class SessionStore:
                           (session_id, float(since_ts or 0), max(1, int(cap))))
         return {"n": int(rows[0][0] or 0), "at": int(rows[0][1] or 0)} if rows else {"n": 0, "at": 0}
 
-    def team_message_count(self, session_id: str) -> int:
-        """Số tin của một phiên nhóm (khối tóm tắt phần cũ, T4)."""
-        rows = self._read("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,))
+    def team_message_count(self, session_id: str, people: bool = True) -> int:
+        """Số tin của một phiên nhóm (khối tóm tắt phần cũ, T4). `people=False`: without people's messages (G1)."""
+        rows = self._read("SELECT COUNT(*) FROM messages WHERE session_id = ? " + ("" if people else _NOT_PEOPLE),
+                          (session_id,))
         return int(rows[0][0] or 0) if rows else 0
 
     @staticmethod
@@ -1251,10 +1300,14 @@ class SessionStore:
         return [self._team_msg(r) for r in reversed(rows)]
 
     def team_decisions(self, session_id: str, limit: int = 20) -> List[Dict[str, Any]]:
-        """Tin chủ nhóm ghim làm quyết định ("Sổ quyết định", spec 11.2), cũ trước, tối đa `limit` tin gần nhất."""
+        """Tin chủ nhóm ghim làm quyết định ("Sổ quyết định", spec 11.2), cũ trước, tối đa `limit` tin gần nhất.
+
+        G1: never a person's message. Pinned decisions are instructions every agent turn follows, with the owner's
+        rights, and the route refuses to pin one; this keeps any that slipped in out of the prompt too."""
         # Mẫu LIKE viết thẳng (không qua tham số) để SQLite dùng được chỉ mục từng phần `idx_messages_team_decision`.
         rows = self._read(f"SELECT {self._TEAM_COLS} FROM messages WHERE session_id = ? AND meta_json LIKE "
-                          f"'{TEAM_DECISION_LIKE}' ORDER BY id DESC LIMIT ?", (session_id, max(1, int(limit))))
+                          f"'{TEAM_DECISION_LIKE}' {_NOT_PEOPLE}ORDER BY id DESC LIMIT ?",
+                          (session_id, max(1, int(limit))))
         return [m for m in (self._team_msg(r) for r in reversed(rows)) if m["meta"].get("decision") is True]
 
     def update_team_message_meta(self, session_id: str, message_id: int, patch: Dict[str, Any]) -> bool:

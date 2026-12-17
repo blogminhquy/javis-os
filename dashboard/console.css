@@ -3809,6 +3809,9 @@ body.aa-crop-open { overflow:hidden; }
 .tm-head[hidden] { display: none; }
 .tm-who { font-weight: 600; color: var(--text); }
 .tm-role, .tm-result, .tm-star { border-radius: 6px; padding: 0 6px; background: var(--surface-2); }
+/* G1: a signed-in person's message: name and person mark at full size, so it never reads like a system line. */
+.tm-msg-person .tm-head, .tm-msg-person .tm-who { font-size: 16px; }
+.tm-person { display: inline-flex; align-items: center; gap: 3px; font-size: 16px; }
 .tm-result { background: var(--green); color: var(--on-accent, #fff); }
 .tm-star .ic, .tm-tag .ic, .tm-decision .ic, .tm-late .ic, .tm-pin .ic { margin-right: 3px; }
 .tm-tag { display: inline-flex; align-items: center; border: 1px solid var(--border); background: none; color: var(--accent);

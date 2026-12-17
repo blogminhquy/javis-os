@@ -5094,6 +5094,7 @@
   "teams.owner": "Owner",
   "teams.owner_tags": "Owner,Team owner",
   "teams.system": "System",
+  "teams.person": "User",
   "teams.role.reply": "Reply",
   "teams.role.plan": "Planning",
   "teams.role.work": "Working",

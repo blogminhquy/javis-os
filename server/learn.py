@@ -647,6 +647,20 @@ class LearnFeature:
         except Exception:   # noqa: BLE001
             return True
 
+    def team_conversation(self, conv_sid: str = "", channel: Any = None) -> bool:
+        """A team chat (channel `team:` or `teammate:`), never learned from (G1, 2026-12-17). Its messages come from
+        agents and, since G1, from signed-in people too, and the digest would label them as the owner and Javis. An
+        unreadable session counts as a team chat: learning a stranger's words is the worse mistake."""
+        if channel is None:
+            getter = getattr(self.deps.sessions_store, "get_session", None)
+            if getter is None or not conv_sid:     # a store that keeps no channels has no team chats
+                return False
+            try:
+                channel = (getter(conv_sid) or {}).get("channel")
+            except Exception:   # noqa: BLE001
+                return True
+        return str(channel or "").startswith(("team:", "teammate:"))
+
     def latest_owner_conversation(self, brain: str) -> List[str]:
         """[id] of the brain's newest conversation the owner had, [] when none: what a manual run learns when
         nothing is queued. channel="owner": every channel but a chatbot's customer chats (filtered in the query, so
@@ -658,6 +672,7 @@ class LearnFeature:
         except Exception:   # noqa: BLE001
             return []
         return [r["id"] for r in recent if not str(r.get("channel") or "").startswith("bot:")
+                and not self.team_conversation(channel=r.get("channel"))
                 and not self.other_account_conversation(r["id"])][:1]
 
     # ── enqueue (gọi sau mỗi lượt chat) ──
@@ -670,7 +685,8 @@ class LearnFeature:
             cfg = self.read_config()
             if not cfg.get("enabled"):
                 return
-            if self.customer_conversation(conv_sid) or self.other_account_conversation(conv_sid):
+            if (self.customer_conversation(conv_sid) or self.other_account_conversation(conv_sid)
+                    or (conv_sid and self.team_conversation(conv_sid))):
                 return
             # Tự học BẬT = học MỌI brain đang trò chuyện. Brain chưa có trong danh sách →
             # tự đăng ký (persist 1 lần) để không phải vào trang Tự học bấm lưu thủ công.
@@ -910,6 +926,10 @@ class LearnFeature:
             if full:
                 if turns is not None:
                     self._leftover[sid] = n_turns
+                continue
+            # G1: a team chat is never learned from, and a signed-in person's message (role "member") is never read
+            # here even if one turned up: only the owner's words may be labelled as the user's.
+            if self.team_conversation(sid):
                 continue
             try:
                 msgs = store.get_messages(sid)
