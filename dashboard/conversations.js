@@ -69,6 +69,64 @@
   var TAB_CU = { chatbot: "bot" };
   function chuanTab(id) { return TAB_CU[id] || id; }
   var _host = null, _timer = null, _tab = "inbox";
+  // ---- phone Back (issue 2445) BEGIN
+  // On a one-column screen an open chat (and the Channels tab's right side) replaces the list. With no history entry
+  // behind it, the system Back gesture left the whole app instead of going back to the list. Each such layer pushes one
+  // entry while it opens on a phone; Back (popstate) closes the layers whose entry went; closing on screen (the arrow,
+  // a delete) takes its entry back, so no dead step is left. Same idea as the picture viewer (chat-render.js) and the
+  // file editor (file-editor.js), whose entries always sit on top of these.
+  // `{jvi: n}` numbers our entries from the bottom, so a popstate tells how many of our layers are still below the
+  // current entry. A state with no `jvi` (the picture viewer's, the editor's) means a full-screen layer above ours went
+  // back to its own entry and ours is untouched. A layer that can no longer close anything visible (its page or tab
+  // was left) passes the Back on, so the press behaves as if that entry had never been there.
+  function backSteps(win) {
+    var lop = [];       // our entries, bottom first: {id, i, dong}; `dong()` closes the layer, true if it closed something
+    var skipPops = 0;      // popstate events our own history.go() is about to cause
+    var hist = function () { return win && win.history; };
+    function so(s) { return (s && s.jvi) || 0; }
+    function oneColumn() { try { return win.matchMedia("(max-width: 900px)").matches; } catch (e) { return false; } }
+    function co(id) { return lop.some(function (l) { return l.id === id; }); }
+    function mo(id, dong) {
+      if (co(id) || !oneColumn()) return false;
+      var i;
+      try {
+        i = Math.max(so(hist().state), lop.length ? lop[lop.length - 1].i : 0) + 1;
+        hist().pushState({ jvi: i }, "");
+      } catch (e) { return false; }
+      lop.push({ id: id, i: i, dong: dong });
+      return true;
+    }
+    // Closed on screen: take back this layer's entry and every entry of ours above it.
+    function dong(id) {
+      var k = 0;
+      while (k < lop.length && lop[k].id !== id) k++;
+      if (k >= lop.length) return;
+      var n = lop.length - k;
+      lop.length = k;
+      skipPops++;
+      try { hist().go(-n); } catch (e) { skipPops--; }
+    }
+    if (win && win.addEventListener) win.addEventListener("popstate", function (e) {
+      if (skipPops) { skipPops--; return; }
+      var s = e.state;
+      if (s && typeof s === "object" && !s.jvi) return;
+      var cur = so(s), bo = 0, hien = false;
+      while (lop.length && lop[lop.length - 1].i > cur) {
+        var l = lop.pop();
+        bo++;
+        try { if (l.dong()) hien = true; } catch (x) { /* one layer failing must not keep the rest open */ }
+      }
+      if (bo && !hien) { try { hist().back(); } catch (x) { /* nothing below */ } }
+    });
+    return { mo: mo, dong: dong, co: co, oneColumn: oneColumn };
+  }
+  // ---- phone Back (issue 2445) END
+  var _back = backSteps(window);
+  // The open chat is on screen: this page is showing, on the Conversations tab, with a chat open.
+  function threadShown() { return !!(_host && document.body.contains(_host) && _host.querySelector(".ht-wrap.thread-on")); }
+  function pushThreadStep() {
+    _back.mo("thread", function () { if (!threadShown() || !_chon) return false; dongThread(); return true; });
+  }
   var _items = [], _stats = {}, _dauVet = "";
   var _kenhLoc = "", _botLoc = "", _q = "";
   var _files = {};                      // conversation id -> images or files picked with + and not sent yet (2026-11-24)
@@ -269,7 +327,7 @@
     _q = postId; _kind = "comment";
     var s = _host && _host.querySelector(".ht-search");
     if (s) s.value = _q;
-    if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) dongThread();
+    if (_back.oneColumn()) dongThread();     // one column (900px, the CSS breakpoint): the list must show
     onFilterChange();
   }
   // Only a private direct-message chat has one customer, so only it has a customer profile. The server says which
@@ -484,6 +542,7 @@
       // Open one chat on the Conversations tab, every filter put aside so it is surely in the list.
       openChat: function (id) { _cho = {}; _chon = id; _msgs = []; _conv = null; _dauVetTin = ""; _vetMeta = ""; chonTab("inbox"); },
       goWho: function (w) { _who = w || ""; saveFilters(); chonTab("inbox"); },
+      backStep: _back,       // the phone Back entries (issue 2445), for the right side of the Channels tab
     };
   }
 
@@ -571,6 +630,7 @@
         '</div>' +
       '</div>';
     if (_chon) body.querySelector(".ht-wrap").classList.add("thread-on");     // a chat opened from another tab
+    if (_chon) pushThreadStep();
     var s = body.querySelector(".ht-search");
     // The query lives in `_q`, which outlives this box: the inbox is rebuilt on every tab or page switch. Put it back in
     // the new box, or the list stays filtered by a search nobody can see and "clearing" the empty box does nothing
@@ -1573,12 +1633,14 @@
   async function mo(id) {
     closeRowMenu(false);
     if (id !== _chon) { _pinsOpen = false; _pinMenu = ""; _tagPop = false; _tagEdit = 0; _tagErr = ""; _draftEdit = null; _noteEdit = null; _ctEdit = null; _privFor = null; _cmtReply = null; _msheet = false; dropMic(); }
+    if (id !== _chon) _back.dong("priv");      // the private chat view went with the chat it belonged to
     luuCache();
     _chon = id;
     _dauVetTin = "";
     _actNote = null;
     _msgs = []; _conCu = false; _dangTaiCu = false; _vetMeta = "";       // hội thoại khác: tải lại từ tin mới nhất
     _host.querySelector(".ht-wrap").classList.add("thread-on");
+    pushThreadStep();
     // Answer the tap at once (2026-11-04): move the highlight instead of redrawing the whole list, and show the chat from
     // the last visit (or a loading line) before the network answers. Only what came since is fetched then.
     chonDong(id);
@@ -1630,6 +1692,7 @@
     _chon = null;
     _msgs = [];
     _infoN = false; _msheet = false; _privFor = null; _cmtReply = null;
+    _back.dong("thread");      // closed on screen: take back its Back entry (a Back gesture already took it)
     var w = _host.querySelector(".ht-wrap");
     if (w) w.classList.remove("thread-on");
     stashBox();
@@ -1945,7 +2008,7 @@
         b.onclick = function () { dropFile(c, Number(b.getAttribute("data-i")) || 0); };
       });
       var cx = box.querySelector(".ht-cmt-x");
-      if (cx) cx.onclick = function () { _privFor = null; _cmtReply = null; focusComposer(); };
+      if (cx) cx.onclick = function () { _privFor = null; _cmtReply = null; _back.dong("priv"); focusComposer(); };
       var ask = box.querySelector(".ib-ask");
       if (ask) ask.onclick = function () { aiReply(c, ta.value.trim(), "ask"); };
       var mic = box.querySelector(".ib-mic");
@@ -3259,6 +3322,7 @@
     _privFor = null;
     _dauVetTin = "";
     veThread();
+    _back.dong("priv");       // closed on screen: take back its Back entry
   }
 
   // The private chat a comment's "Message privately" opens: the existing one, else the private chat view (its first
@@ -3277,12 +3341,15 @@
     dropMic();
     _cmtReply = null;
     _privFor = { conv: c.id, mid: m.id, cid: cid, name: m.sender_name || d.name || "", text: m.text || "" };
+    // On a phone the private chat view takes the pane: Back returns to the comment thread, like its arrow.
+    _back.mo("priv", function () { if (!threadShown() || !privOn(_conv)) return false; closePrivate(); return true; });
     focusComposer();
   }
   function cmtReply(c, mid) {
     var m = _msgs.filter(function (x) { return String(x.id) === String(mid); })[0];
     if (!m || !c) return;
     _privFor = null;
+    _back.dong("priv");
     _cmtReply = { conv: c.id, mid: m.id, cid: String(m.external_message_id || ""), name: m.sender_name || "", text: m.text || "" };
     focusComposer();
   }

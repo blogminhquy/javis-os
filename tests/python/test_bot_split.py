@@ -54,8 +54,17 @@ check("no marker: one part", bot_split.parts("Dạ còn ạ") == ["Dạ còn ạ
 check("marker splits, blanks dropped", bot_split.parts(f"Giá 120k ạ\n{M}\n\n{M}\nChị lấy thêm không?")
       == ["Giá 120k ạ", "Chị lấy thêm không?"])
 check("marker is matched loosely (case, spaces)", bot_split.parts("a [ tach_tin ] b") == ["a", "b"])
+# Issue #2291: an owner-approved five-part template went out as four messages (the cap was 4). The prompt still
+# recommends a few, but a deliberate split is honoured up to the hard cap.
+check("a deliberate five-part answer stays five parts", bot_split.parts(M.join("abcde")) == list("abcde"),
+      bot_split.parts(M.join("abcde")))
+check("hard cap above the suggestion", bot_split.MAX_PARTS >= 8 and bot_split.SUGGESTED_PARTS < bot_split.MAX_PARTS)
 check("at most MAX_PARTS, overflow joins the last",
-      bot_split.parts(M.join("abcdef")) == ["a", "b", "c", "d\n\ne\n\nf"], bot_split.parts(M.join("abcdef")))
+      bot_split.parts(M.join("abcdefghij")) == ["a", "b", "c", "d", "e", "f", "g", "h\n\ni\n\nj"],
+      bot_split.parts(M.join("abcdefghij")))
+check("an explicit max_parts still caps", bot_split.parts(M.join("abcdef"), max_parts=4) == ["a", "b", "c", "d\n\ne\n\nf"])
+check("prompt hint: recommends few, keeps an approved template's count up to the hard cap",
+      f"{bot_split.SUGGESTED_PARTS} tin" in bot_split.PROMPT_HINT and f"{bot_split.MAX_PARTS} tin" in bot_split.PROMPT_HINT)
 check("joined: blank line instead of the marker", bot_split.joined(f"a\n{M}\nb") == "a\n\nb")
 check("joined: untouched without marker", bot_split.joined("a\n\nb") == "a\n\nb")
 check("joined never keeps a marker", M not in bot_split.joined(M.join("abcdefgh")))
@@ -179,6 +188,28 @@ asyncio.run(zp.gui({"id": "zl-1"}, "g1", f"Phần một\n{M}\nPhần hai", "grou
 check("group: only the first part tags the person", [m for _, m in TAGS][:1] == [{"uid": "9", "name": "Hoa"}]
       and all(m is None for t, m in TAGS[1:]) and [a["text"] for _, a in SENT] == ["Phần hai"], (TAGS, SENT))
 
+SENT.clear()
+FIVE = M.join(["Chào chị", "Điểm một", "Điểm hai", "Điểm ba", "Chị muốn đặt thử không ạ?"])
+ok, loi = asyncio.run(zp.gui({"id": "zl-1"}, "u1", FIVE, "private"))
+check("sender: a five-part template goes out as five messages, in order",
+      ok and [a["text"] for t, a in SENT if t == "zalo_send_message"]
+      == ["Chào chị", "Điểm một", "Điểm hai", "Điểm ba", "Chị muốn đặt thử không ạ?"], (ok, loi, SENT))
+
+SENT.clear()
+
+
+async def _fail_third(conn, tool, args):
+    SENT.append((tool, dict(args)))
+    if len(SENT) == 3:
+        return {"success": False, "error": "rate limit"}
+    return {"success": True, "messageId": str(len(SENT))}
+
+
+zc._goi = _fail_third
+ok, loi = asyncio.run(zp.gui({"id": "zl-1"}, "u1", FIVE, "private"))
+check("sender: stops at the first failed part and says which", not ok and len(SENT) == 3 and "3/5" in loi, (ok, loi, SENT))
+zc._goi = _fake_goi
+
 # ---- 5b. Messenger, Zalo OA and Telegram senders -------------------------------------------------------
 import chat_files  # noqa: E402
 
@@ -206,6 +237,10 @@ asyncio.run(mb._send(None, "cmt:111_222", REPLY["v"]))
 check("Messenger: a comment thread gets one reply, no marker",
       len(MS) == 1 and MS[0][0] == "111_222/comments" and M not in MS[0][1]["message"]
       and "120k ạ.\n\nChị lấy" in MS[0][1]["message"], MS)
+MS.clear()
+asyncio.run(mb._send(None, "cmt:111_222", FIVE))
+check("Messenger: a five-part answer in a comment thread is still ONE reply",
+      len(MS) == 1 and M not in MS[0][1]["message"] and MS[0][1]["message"].count("\n\n") == 4, MS)
 
 OS = []
 ob = zalo_oa_bot.ZaloOABot("", "", None, giau_trang_thai=True)

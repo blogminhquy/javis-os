@@ -132,7 +132,7 @@ check("workflow 'not run' line: no pronoun, still says it answered instead of ru
 
 MAIN = (SERVER / "main.py").read_text(encoding="utf-8")
 check("background-job tracking line starts without a pronoun",
-      'dong = ["Đang theo dõi việc chạy nền của lượt này:"]' in MAIN)
+      'dong = [localefmt.chu("Đang theo dõi việc chạy nền của lượt này:",' in MAIN)
 check("no em dash or en dash in the rewritten lines",
       not any(ch in s for s in (promise, claim, not_run) for ch in ("\u2014", "\u2013")))
 

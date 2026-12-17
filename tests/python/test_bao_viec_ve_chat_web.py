@@ -205,12 +205,9 @@ async def _run_day_du():
 
 asyncio.run(_run_day_du())
 
-# Trần Telegram: dài hơn 4096 là API trả 400 và tin KHÔNG tới, im lặng. Phải cắt, và phải NÓI
-# là đã cắt - cắt lặng thì người đọc tưởng mình đã đọc hết.
-_cat = main._cat_cho_tg(DAI)
-check("CANARY: tin Telegram cắt cho vừa trần 4096", len(_cat) < 4096)
-check("và nói ra là đã cắt, kèm đường đi tìm bản đầy đủ", "còn nữa" in _cat)
-check("tin ngắn thì không đụng vào", main._cat_cho_tg("ngắn thôi") == "ngắn thôi")
+# Trần Telegram 4096 ký tự: báo cáo dài đi thành nhiều tin (#2470), không cắt ở tin đầu. Kiểm ở
+# tests/python/test_telegram_report_format.py; ở đây chỉ canh hàm cắt cũ không quay lại.
+check("CANARY: không còn hàm cắt báo cáo Telegram ở 3900 ký tự", not hasattr(main, "_cat_cho_tg"))
 
 # ─────────── 4. System prompt ───────────
 check("system prompt nêu 3 kênh nhận báo theo nơi giao việc",

@@ -17,6 +17,9 @@ import sub_brain     # bộ não con: một brain lồng dưới bộ não chín
 import vault_tree_prefs   # pinned folders and folders open by default in the Vault tree (2026-11-11)
 import default_brain   # which brain is the default: a choice since 2026-11-09, `Brain Default` until one is made
 import kept            # values the event loop reads from memory instead of waiting for the disk (2026-11-13)
+# launchd gives a macOS service only 256 open files; past that every read fails with EMFILE (#2512).
+import fd_limit
+fd_limit.raise_soft_limit()
 import localefmt   # múi giờ theo cấu hình, thay UTC+7 nhúng cứng
 import html as html_mod   # escape lời báo lỗi OAuth trên trang callback (biến cục bộ `html` che tên module)
 import posixpath
@@ -218,6 +221,7 @@ import workflow_graph          # Phase 10: workflow -> capability graph (thuần
 import workflow_runtime        # Phase 10: chạy graph có checkpoint/resume
 import write_path_runtime    # Phase 9: write có xác nhận, idempotency và reconcile
 from telegram_bot import TelegramBot, parse_chat_ids as tg_parse_ids
+import telegram_bot
 import telegram_reply_buttons   # tap buttons under the owner's Telegram messages (#2184)
 import zalo_bot   # kênh Zalo Bot của chủ (API chính thức) - cùng khế ước với TelegramBot
 import owner_channels   # owner's control channels on Slack and WhatsApp (0.71.0)
@@ -3775,7 +3779,9 @@ def _resonance_turn_agent(conv_sid, brain, get_session):
         if _RESONANCE_STORE is None and not (Path(cfgmod.STATE_DIR) / "resonance.sqlite3").is_file():
             return None
         slug, bkey = persona[1], _brain_key(brain)
-        if not (_agents_dir(brain) / f"{slug}.md").is_file():
+        # The registry's one file rule (resonance.agent_file_path): an assistant a sub brain inherits from its main
+        # brain, or a file name in the other Unicode form, is there (issue #2500).
+        if not resonance.agent_file_exists(bkey, slug):
             live = _resonance_store().agent(bkey, slug)
             if live is not None and live["status"] == "active":
                 _resonance_store().agent_mark_missing(bkey, live["agent_key"])
@@ -4027,16 +4033,19 @@ def _resonance_agents_meta_core(root):
         main_prov = _chat_provider(cfgmod.read_settings().get("model", {}) or {})[0]
     except Exception:  # noqa: BLE001
         main_prov = ""
-    out = []
+    # Javis Core's row is always in the list (issue #2500): this list is what agent_presence.sync takes as "the files
+    # that are there", so a row dropped over a failed read of its card marked Javis Core `missing` for good. A read
+    # that fails now only leaves the card with its plain name.
+    row = {"slug": javis_core.SLUG, "name": javis_core.NAME, "provider": main_prov, "avatar": None, "title": "",
+           "system": True}
     try:
         _cm = javis_core.read_core(root)[0]
         _cp = _core_pin(cfgmod.read_settings().get("model", {}) or {})
-        out.append({"slug": javis_core.SLUG, "name": _cm.get("name") or javis_core.NAME,
-                    "provider": _cp.get("provider") or main_prov, "avatar": agent_avatar.for_agent(_cm, javis_core.SLUG),
-                    "title": str(_cm.get("role") or "")[:120], "system": True})
+        row.update({"name": _cm.get("name") or javis_core.NAME, "provider": _cp.get("provider") or main_prov,
+                    "avatar": agent_avatar.for_agent(_cm, javis_core.SLUG), "title": str(_cm.get("role") or "")[:120]})
     except Exception as e:  # noqa: BLE001
         print(f"[resonance meta core] {type(e).__name__}: {e}", file=sys.stderr)
-    return out + _resonance_agents_meta(root)
+    return [row] + _resonance_agents_meta(root)
 
 
 async def _pack_agents_changed(root: str) -> None:
@@ -4058,7 +4067,7 @@ async def _pack_agents_changed(root: str) -> None:
 _RESONANCE_API_DEPS = resonance_api.ResonanceApiDeps(
     store=lambda: _resonance_store(), brain_key=lambda b: _brain_key(b),
     engine_factory=lambda s, t="resonance": _resonance_engine(s, t), session_store=lambda: get_store(),
-    agents_meta=_resonance_agents_meta_core, agent_file=lambda root, slug: _agent_md_path(root, slug),
+    agents_meta=_resonance_agents_meta_core, agent_file=lambda root, slug: _agent_read_file(root, slug),
     broadcast=lambda ev: _CHAT_RUNTIME.publish(ev))
 resonance_api.register(app, _RESONANCE_API_DEPS)
 _RESONANCE_TICK_BUSY = [False]
@@ -12980,19 +12989,24 @@ _CORE_AUTO_DONE: set = set()
 
 
 def _core_auto_on(brain: str) -> None:
-    """Auto (Resonance) is always on for Javis Core (owner, 05/11/2026): register it and switch it on, once per brain
-    per process. A missing entry needs nothing from the owner: the brain's Javis Core file is made right here."""
+    """Auto (Resonance) is always on for Javis Core (owner, 05/11/2026): register it, switch it on and keep it
+    `active`. A missing entry needs nothing from the owner: the brain's Javis Core file is made right here.
+
+    Issue #2500: a Core key marked `missing` while switched on was left that way, because the repair only ran for a
+    key that was off, and only once per process. The registry row is now read on every call (one SQLite read) and a
+    `missing` Core is confirmed back whatever its switch; only making the file is remembered per process."""
     try:
         bkey = _brain_key(brain)
-        if not bkey or bkey in _CORE_AUTO_DONE:
+        if not bkey:
             return
-        javis_core.ensure_file(_brain_root(brain))
+        if bkey not in _CORE_AUTO_DONE:
+            javis_core.ensure_file(_brain_root(brain))
         rs = _resonance_store()
         owner = resonance_store.Principal("owner", "owner", bkey)
         live = rs.agent(bkey, javis_core.SLUG)
+        if live is not None and live.get("status") == "missing":
+            live = rs.agent_confirm(owner, live["agent_key"], True)
         if live is None or not live.get("enabled"):
-            if live is not None and live.get("status") == "missing":
-                rs.agent_confirm(owner, live["agent_key"], True)
             rs.agent_set_enabled(owner, javis_core.SLUG, True)
         _CORE_AUTO_DONE.add(bkey)
     except Exception as e:  # noqa: BLE001 - never fail the Partners page over this
@@ -18263,24 +18277,8 @@ async def _tg_send_to(chat_id, text) -> tuple:
     targets = [cid] if (cid and cid in ids) else []   # 2026-12-15: an empty list allows nobody here either
     if not targets:
         return False, "Chưa có chat_id đích" if not cid else "Chat này không nằm trong danh sách được phép"
-    import httpx
-    ok_any, errs = False, []
-    try:
-        async with httpx.AsyncClient(timeout=15) as c:
-            for t in targets:
-                try:
-                    r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                                     json={"chat_id": t, "text": text})
-                    d = r.json() if r.content else {}
-                    if d.get("ok"):
-                        ok_any = True
-                    else:
-                        errs.append(str(d.get("description") or f"HTTP {r.status_code}")[:80])
-                except Exception as e:
-                    errs.append(type(e).__name__)
-    except Exception as e:
-        return False, f"{type(e).__name__}: {e}"
-    return ok_any, "; ".join(e for e in errs if e)[:200]
+    # #2470: the same MarkdownV2 + plain fallback + chunking a chat reply gets, not raw markdown in one message.
+    return await telegram_bot.send_message(token, targets[0], text)
 
 
 def khoi_viec(viec) -> str:
@@ -18929,20 +18927,8 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     return True, ""
 
 
-# Trần một tin Telegram là 4096 ký tự; dài hơn là API trả 400 và tin KHÔNG tới, im lặng.
-_TRAN_TIN_TG = 3900
-
-
-def _cat_cho_tg(text: str) -> str:
-    """Cắt cho vừa trần Telegram, và NÓI RA là đã cắt.
-
-    Cắt lặng thì người đọc tưởng mình đã đọc hết. Kết quả đầy đủ luôn còn trong hòm thư và
-    trang Việc, nên câu đuôi chỉ cần chỉ đường về đó.
-    """
-    t = str(text or "")
-    if len(t) <= _TRAN_TIN_TG:
-        return t
-    return t[:_TRAN_TIN_TG].rstrip() + "\n\n… (còn nữa - xem đầy đủ trong hòm thư của Javis)"
+# #2470: a long report goes as several Telegram messages, up to this many; past that the last one points to the inbox.
+_TG_REPORT_MAX_PARTS = 8
 
 
 async def _gui_qua_kenh(owner_chat, text, *, ngan="", viec=None, web="", card="", buttons=None) -> tuple:
@@ -18984,22 +18970,16 @@ async def _gui_qua_kenh(owner_chat, text, *, ngan="", viec=None, web="", card=""
     # someone else sharing the bot). `_report_route` already put the owner's own id here when it is known.
     if not cid or cid not in ids:
         return False, ("Không rõ người nhận Telegram" if not cid else "Chat Telegram này không nằm trong danh sách được phép")
-    target = cid
-    payload = {"chat_id": target, "text": _cat_cho_tg(text)}
-    keys = telegram_reply_buttons.keyboard(target, buttons) if buttons else None
+    keys = telegram_reply_buttons.keyboard(cid, buttons) if buttons else None
     if keys:
         # #2184: a draft to approve gets tap buttons in place of its numbered list.
-        payload.update(text=_cat_cho_tg(channel_context.drop_button_list(text, buttons)), reply_markup=keys)
-    import httpx
-    try:
-        async with httpx.AsyncClient(timeout=15) as c:
-            r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload)
-            d = r.json() if r.content else {}
-            if d.get("ok"):
-                return True, ""
-            return False, str(d.get("description") or f"HTTP {r.status_code}")[:200]
-    except Exception as e:
-        return False, f"{type(e).__name__}: {e}"
+        text = channel_context.drop_button_list(text, buttons)
+    # #2470: formatted like a chat reply (MarkdownV2, plain text when Telegram cannot parse it), split into several
+    # messages instead of cut at one, buttons on the last one.
+    return await telegram_bot.send_message(
+        token, cid, text, reply_markup=keys, max_parts=_TG_REPORT_MAX_PARTS,
+        more_note=localefmt.chu("… (còn nữa - xem đầy đủ trong hòm thư của Javis)",
+                                "… (more - read the full text in the Javis inbox)"))
 
 
 def _loop_mcp_allow():
@@ -19985,20 +19965,30 @@ async def _nhan_nuoi_tien_trinh(tag: str, brain: str, owner_chat: str, final_tex
     except Exception as e:
         print(f"[tien trinh nen] nhận theo dõi lỗi: {type(e).__name__}: {e}", file=sys.stderr)
         return ""
-    if not ds:
-        return ""
-    # No personal pronoun (issue 1391): this line does not know how the user and Javis address
-    # each other, and a fixed "mình" reads as Javis forgetting the user's own choice.
-    dong = ["Đang theo dõi việc chạy nền của lượt này:"]
+    return _watch_notice(ds, tu_lam_tiep) if ds else ""
+
+
+def _watch_notice(ds: list, tu_lam_tiep: bool = True) -> str:
+    """The chat line under a turn that left background work: what is watched and what happens when it ends.
+
+    No personal pronoun (issue 1391): this line does not know how the user and Javis address each other, and a fixed
+    "mình" reads as Javis forgetting the user's own choice. In the language of the screen (#2446): an English reader
+    took a fixed Vietnamese line about an unknown command for an intrusion."""
+    dong = [localefmt.chu("Đang theo dõi việc chạy nền của lượt này:", "Watching the background work of this turn:")]
     for v in ds:
         dong.append(f"- `{v['mo_ta']}`")
     tiep = next((v.get("sau_khi_xong") for v in ds if v.get("sau_khi_xong")), "")
     if tu_lam_tiep and tiep:
-        dong.append(f"\nXong sẽ tự báo về đây rồi làm tiếp: {tiep}")
+        dong.append("\n" + localefmt.chu("Xong sẽ tự báo về đây rồi làm tiếp: {tiep}",
+                                         "When it ends, the result comes back here and this continues: {tiep}",
+                                         tiep=tiep))
     elif tu_lam_tiep and any(v.get("noi_tiep") for v in ds):
-        dong.append("\nXong sẽ tự báo về đây rồi làm nốt phần đã hẹn, không cần hỏi lại.")
+        dong.append("\n" + localefmt.chu("Xong sẽ tự báo về đây rồi làm nốt phần đã hẹn, không cần hỏi lại.",
+                                         "When it ends, the result comes back here and the promised rest gets done, "
+                                         "no need to ask again."))
     else:
-        dong.append("\nXong sẽ tự báo về đây, không cần hỏi lại.")
+        dong.append("\n" + localefmt.chu("Xong sẽ tự báo về đây, không cần hỏi lại.",
+                                         "When it ends, the result comes back here, no need to ask again."))
     return "\n".join(dong)
 
 
@@ -20011,16 +20001,22 @@ async def _khi_tien_trinh_xong(v: dict) -> None:
     tl = tien_trinh_nen.thoi_luong(float(v.get("ket_thuc") or time.time()) - float(v.get("bat_dau") or time.time()))
     mo_ta = str(v.get("mo_ta") or "tiến trình nền")
     files = [_link_file_trong_brain(root, f) for f in (v.get("file_moi") or [])]
+    # In the language of the screen, as the line that announced the watch (#2446).
     if trang == "huy":
-        dau, st = f"Đã dừng việc chạy nền sau {tl}.", "cancelled"
+        dau, st = localefmt.chu("Đã dừng việc chạy nền sau {tl}.", "Background work stopped after {tl}.",
+                                tl=tl), "cancelled"
     elif trang == "bo_theo_doi":
-        dau, st = (f"Việc chạy nền vẫn chưa xong sau {tl}, Javis ngừng theo dõi để khỏi treo mãi. "
-                   "Nó vẫn đang chạy trên máy."), "timeout"
+        dau, st = localefmt.chu(
+            "Việc chạy nền vẫn chưa xong sau {tl}, Javis ngừng theo dõi để khỏi treo mãi. Nó vẫn đang chạy trên máy.",
+            "Background work is still not done after {tl}, so Javis stopped watching it rather than wait forever. "
+            "It is still running on the machine.", tl=tl), "timeout"
     else:
-        dau, st = f"Việc chạy nền đã xong sau {tl}.", "done"
+        dau, st = localefmt.chu("Việc chạy nền đã xong sau {tl}.", "Background work finished after {tl}.",
+                                tl=tl), "done"
     than = [dau, f"`{mo_ta}`"]
     if files:
-        than.append("File mới trong thư mục làm việc:\n" + "\n".join(f"- {x}" for x in files))
+        than.append(localefmt.chu("File mới trong thư mục làm việc:", "New files in the working folder:") + "\n"
+                    + "\n".join(f"- {x}" for x in files))
     sid = owner[len(WEB_CHAT_PREFIX):] if owner.startswith(WEB_CHAT_PREFIX) else ""
     do_sau = int(v.get("do_sau") or 0)
     muon_tiep = st == "done" and bool(v.get("noi_tiep"))
@@ -20028,12 +20024,15 @@ async def _khi_tien_trinh_xong(v: dict) -> None:
     se_tiep = muon_tiep and runner is not None and do_sau < tien_trinh_nen.TRAN_NOI_TIEP
     loi_dan = str(v.get("sau_khi_xong") or "")
     if se_tiep:
-        than.append("Sẽ làm tiếp phần còn lại ngay bây giờ.")
+        than.append(localefmt.chu("Sẽ làm tiếp phần còn lại ngay bây giờ.", "The rest gets done now."))
     elif muon_tiep:
-        than.append("Nhắn \"làm tiếp\" để làm nốt" + (f": {loi_dan}" if loi_dan else " phần đã hẹn."))
+        than.append(localefmt.chu("Nhắn \"làm tiếp\" để làm nốt: {x}", "Reply \"continue\" to finish: {x}", x=loi_dan)
+                    if loi_dan else localefmt.chu("Nhắn \"làm tiếp\" để làm nốt phần đã hẹn.",
+                                                  "Reply \"continue\" to finish the promised rest."))
     text = "\n\n".join(than)
     try:
-        await _notify_owner(owner, text, kind="answer", label="Việc chạy nền", source="job",
+        await _notify_owner(owner, text, kind="answer", label=localefmt.chu("Việc chạy nền", "Background work"),
+                            source="job",
                             viec={"kind": "job", "status": st, "title": mo_ta[:120],
                                   "id": str(v.get("id") or "")},
                             brain=root, dedup=f"job:{v.get('id') or ''}:{st}")
@@ -20918,6 +20917,10 @@ async def _start_scheduler():
         _record_boot_version(_read_version())   # duy trì last_good/previous cho tính năng lùi bản
     except Exception:
         pass
+    try:
+        _note_docker_update_not_taken()
+    except Exception as e:
+        print(f"[update] {type(e).__name__}: {e}", file=_sys.stderr)
     cfgmod.apply_tool_env()   # secret Cài đặt (key ElevenLabs...) → env cho tool ngoài (video-use)
     try:
         loop_feature.ensure_migrated()   # loop_config.json cũ → Javis/loops/vong-lap-goc.md (1 lần)
@@ -21637,6 +21640,32 @@ def _update_recent(started_at, window_s=900) -> bool:
         return (_dt.datetime.now() - _dt.datetime.fromisoformat(started_at)).total_seconds() < window_s
     except Exception:
         return False
+
+
+def _note_docker_update_not_taken() -> bool:
+    """At boot, in Docker: when the container came back on the version an update started from, end that update with a
+    message saying so and where the reason is logged, instead of letting the page wait 10 minutes (issue #2514).
+    True when it wrote one."""
+    import datetime as _dt
+    if _deploy_mode() != "docker":
+        return False
+    st = _read_update_state()
+    cur = _read_version()
+    if not update_state.docker_update_did_not_take(st, cur):
+        return False
+    target = st.get("target_version") or "?"
+    _write_update_state({"phase": "idle", "result": "error", "finished_at": _dt.datetime.now().isoformat(timespec="seconds"),
+        "error": localefmt.chu(
+            f"Javis đã chạy lại nhưng vẫn ở bản v{cur}, chưa lên v{target}: container bản mới không thay được container "
+            f"cũ nên bản cũ được bật lại. Dữ liệu giữ nguyên. Xem lý do trên máy chủ bằng "
+            f"docker logs --tail 100 javis-watchtower và docker logs --tail 50 javis-guard (đổi javis thành JAVIS_NAME "
+            f"nếu bạn đặt tên khác), kiểm tra ổ đĩa bằng df -h, rồi chạy docker compose pull && docker compose up -d.",
+            f"Javis started again on v{cur}, not v{target}: the new version's container did not take over from the old "
+            f"one, so the old one was started again. Your data is unchanged. See why on the server with "
+            f"docker logs --tail 100 javis-watchtower and docker logs --tail 50 javis-guard (replace javis with your "
+            f"JAVIS_NAME if you set one), check the disk with df -h, then run docker compose pull && docker compose up -d.")})
+    print(f"[update] the update to v{target} did not take: still on v{cur}", file=sys.stderr)
+    return True
 
 
 def _git_head(root: str) -> str:
@@ -32371,19 +32400,44 @@ def _bot_ghim_duong(runtime_trace, prov, api_model, messages, tools=()):
                                      provider=prov, model=api_model or "?")
 
 
+class _BotNotice(str):
+    """An engine notice (`engine.notice_event`) taken as a bot turn's error (issue #2481). A str, so every caller reads
+    it as any other error; its type tells `_bot_tra_loi_co_tool` not to answer the turn again without tools."""
+
+
+def _bot_notice_error(ev) -> "_BotNotice":
+    """The error a customer bot's turn records for an engine notice: the notice, plus what the log needs to trace it."""
+    text = str(ev.get("content") or "").strip().lstrip("⚠️").strip()
+    detail = str(ev.get("detail") or "").strip()
+    return _BotNotice(f"{text} ({detail})" if detail else text)
+
+
+def _bot_noticed(loi) -> bool:
+    """The turn failed on an engine notice: no retry of any kind, the notice is the answer to the owner."""
+    return any(isinstance(x, _BotNotice) for x in (loi or []))
+
+
 async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
     """Đọc MỘT stream của bot: trả (text, [lỗi]). Tính usage, báo tiến độ, không đụng lịch sử.
 
     Lỗi giữa lượt KHÔNG dừng vòng lặp: một tool hỏng không có nghĩa là cả lượt hỏng, và luồng
     thường vẫn chạy tiếp ra câu trả lời. Đúng cách đường chat của chủ vẫn xử lý.
+
+    Issue #2481: an engine notice in the stream (the loop guard, the tool-round limit, a reply cut off) fails the whole
+    turn. The customer gets nothing, not even the text written before it; the notice is the turn's error.
     """
     loi, actual_model = [], api_model or "?"
+    notices = []
     turn = turn_lead_in.TurnText()   # issue #2255: the customer never gets the line written before a tool call
     _pinged = False
     try:
         async for ev in stream:
             t = ev.get("type")
-            if t == "text":
+            if t == "text" and ev.get("notice"):
+                notices.append(_bot_notice_error(ev))
+                print(f"[bot {prov} {actual_model}] engine notice '{ev.get('notice')}', turn failed: {notices[-1][:300]}",
+                      file=sys.stderr)
+            elif t == "text":
                 if not _pinged:
                     _pinged = True
                     await progress("✍ Đang soạn câu trả lời…")
@@ -32401,6 +32455,8 @@ async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
     except Exception as e:
         print(f"[bot {prov}] {type(e).__name__}: {e}", file=__import__('sys').stderr)
         loi.append(str(e))
+    if notices:
+        return "", notices + loi
     out = turn.answer()
     junk = glitch_tokens.found(out)
     if junk:
@@ -32626,7 +32682,7 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
     out, loi = await _bot_doc_stream(
         _api_stream(prov, api_key, api_model, gui, reasoning),
         progress=progress, runtime_trace=runtime_trace, prov=prov, api_model=api_model)
-    if not out and co_anh:
+    if not out and co_anh and not _bot_noticed(loi):
         # Model nhận ảnh mà trả rỗng hoặc lỗi: mượn mắt bộ não khác rồi trả lời lại. Lỗi GỐC đi vào cảnh báo, vì trước 0.94.0
         # mọi lỗi ở đây đều bị ghi chung là "từ chối ảnh" và không ai biết model thật sự nói gì.
         goc = (loi[0] if loi else "không trả lời gì")[:200]
@@ -32843,6 +32899,10 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
             progress=progress, runtime_trace=runtime_trace, prov=prov, api_model=api_model)
         if out_ or not tools:
             return out_, loi_, False
+        if _bot_noticed(loi_):
+            # Issue #2481: the tool loop stopped itself (stuck, out of rounds). Answering again without the tools would
+            # answer without the data the turn went for; the turn fails and the on-duty person hears it.
+            return "", loi_, False
         if any(_agy_bot_tripped(x) for x in loi_):
             # The model reached for Antigravity's own tools: a run without the hub would not change that, and the
             # warning below would send the owner to another model (issue #2314).
@@ -32863,7 +32923,7 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
     # Lần đầu GIỮ ẢNH cho cả đường không-tool (0.94.0). Trước đó vòng tool rỗng là ảnh bị đổ lỗi ngay: bot "Javis Vũ" trên gói
     # ChatGPT bị ghi "từ chối ảnh" ở những lượt mà thứ hỏng thật là vòng tool (cùng ngày nó báo 129 lượt không gọi được công cụ).
     out, loi, roi_tool = await _mot_lan(gui)
-    if not out and co_anh:
+    if not out and co_anh and not _bot_noticed(loi):
         # Có ảnh mà vẫn rỗng cả khi bỏ tool: lỗi nằm ở ảnh. Mượn mắt bộ não khác (0.94.0), thử lại với ảnh đã thành chữ (không
         # ai xem hộ được thì chỉ chữ + nhãn thật thà). Mất ảnh gốc, không mất công cụ. Lỗi GỐC đi vào cảnh báo.
         goc = (loi[0] if loi else "không trả lời gì")[:200]
@@ -33393,6 +33453,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             ccli.cwd = _brain_root(brain)
             ccli.model = actual_model
             ccli.instructions = sysprompt
+        # Issue #2468: a resumed thread gets no instructions, so a Full-access bot's role and rules (rebuilt every
+        # turn) go in front of the message whenever they differ from those its thread started with.
+        ccli.refresh_instructions = _sys_bot_full if _bot_full else ""
         _apply_codex_hub(ccli, _brain_root(brain))
         if read_only:
             _codex_read_only(ccli)
@@ -33404,6 +33467,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         out = ""
         loi = []
         written = []   # đường dẫn moi từ payload tool call (xem candidate_paths_from_tool)
+        _codex_steps = []   # issue #2490: the turn called a tool
 
         async def _nuot_codex(prompt, bo_qua_loi_resume=False):
             """Tiêu thụ một lượt Codex. Trả về: lượt này có chết vì resume hỏng không."""
@@ -33419,6 +33483,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 et = ev.get("type")
                 if et in ("tool_call", "item"):
                     if et == "tool_call":
+                        _codex_steps.append(1)
                         await _p(f"⚙ Đang gọi: {ev.get('name', '')}")
                     # Codex KHÔNG phát file_path có cấu trúc như Claude nên phải moi từ payload,
                     # nếu không thì file nó ghi ra chỉ được gửi kèm khi tình cờ được nhắc tên.
@@ -33481,6 +33546,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             await _nuot_codex(compaction.codex_bootstrap_prompt(_raw, _hien_tai))
         if not out:
             return "⚠ " + (loi[0] if loi else "Codex không trả về nội dung nào.")
+        if _bot_full and _codex_steps:
+            # Codex leaves its lead-ins out itself (codex_answer_text); the wrap-up opening its last message stays (#2490).
+            out = turn_lead_in.drop_wrap_up(out)
         # A dedicated bot at "full" gathers no files (issue #1785), in a customer's chat or the owner's own: the turn's
         # working files are not for that chat, and leaving the reply's `![](...)` in place lets `chatbot_runtime` send
         # only the images the Agent embedded.
@@ -33523,6 +33591,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         out = ""
         actual_model = api_model or "?"
         loi = []
+        _bot_notices = []   # issue #2481: engine notices of a full-access bot's turn
+        _api_steps = False   # issue #2490: the turn called a tool
         _pinged = False
         # 0.259.0: Telegram của CHỦ có cùng hộp công cụ như dashboard (thư mục làm việc, terminal,
         # mốc khôi phục). Bot mức Toàn quyền cũng đi đường này nhưng KHÔNG nhận: terminal không
@@ -33533,7 +33603,12 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 mode=(turn_mode if read_only else _muc_quyen_luot_chat(None, text)) if _chu_tg else "full",
                 owner_sid=(str(conv_sid or f"{channel}-{chat_id}") if _chu_tg else ""),
                 owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""), for_bot=read_only)):
-            if ev["type"] == "text":
+            if ev["type"] == "text" and ev.get("notice") and _bot_full:
+                # Issue #2481: a customer never gets an engine notice; the turn fails (see `_bot_doc_stream`).
+                _bot_notices.append(_bot_notice_error(ev))
+                print(f"[bot {prov} chat {chat_id}] engine notice '{ev.get('notice')}', turn failed: "
+                      f"{_bot_notices[-1][:300]}", file=sys.stderr)
+            elif ev["type"] == "text":
                 if not _pinged:
                     _pinged = True; await _p("✍ Đang soạn câu trả lời…")
                 out += ev["content"]
@@ -33547,6 +33622,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 _CONTEXT_RUNTIME.record_usage(
                     runtime_trace, ev.get("input", 0), ev.get("output", 0))
             elif ev["type"] == "tool_call":
+                _api_steps = True
                 await _p(f"⚙ Đang gọi công cụ: {ev.get('name', '')}")
             elif ev["type"] == "error":
                 # KHÔNG return ngay: một tool hỏng giữa chừng không có nghĩa là cả lượt hỏng,
@@ -33554,8 +33630,13 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 loi.append(str(ev.get("content") or "lỗi không rõ"))
                 _CONTEXT_RUNTIME.note_error(runtime_trace, "api_error_event")
         _u_msg["content"] = text
+        if _bot_notices:
+            return "⚠ " + _bot_notices[0]
         if not out:
             return "⚠ " + (loi[0] if loi else "Không nhận được nội dung nào.")
+        if _bot_full and _api_steps:
+            # An API engine sends only its last round's text; the wrap-up that may open it stays out (issue #2490).
+            out = turn_lead_in.drop_wrap_up(out)
         sess["or"].append({"role": "assistant", "content": out})
         # Nén (KHÔNG cắt câm) phần cũ rơi khỏi cửa sổ, chạy NỀN. Phiên Telegram giữ lịch sử
         # in-memory nên dùng compact_mem - bản in-memory của cơ chế nén dashboard: phần cũ vào

@@ -143,15 +143,34 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 ANH_MAX_MB_DEFAULT = 10   # trần MỖI ảnh; GitHub chặn cứng 100MB, 10MB đủ cho ảnh thật
 
 
-def anh_max_bytes() -> int:
-    """Trần dung lượng một ảnh được sync (byte). Chỉnh qua env JAVIS_SYNC_ANH_MAX_MB."""
+# Per-file cap for TEXT too (issue #2513). Text used to go in whatever its size, so one export dump (.jsonl, .sql,
+# .csv over 100 MB) dropped into a brain was committed to the mirror, GitHub refused every push (GH001), and the blob
+# stayed in the unpushed history even after the file was deleted: the backup was stuck for good. 50 MB is where GitHub
+# starts warning; a text file that large is a data dump, not knowledge, and git cannot diff it usefully anyway.
+TEXT_MAX_MB_DEFAULT = 50
+# GitHub refuses any single file over 100 MB. An env override above this would only rebuild the trap.
+_GITHUB_FILE_MAX_MB = 95
+
+
+def _env_mb(name: str, default_mb: int) -> int:
     try:
-        v = int(os.getenv("JAVIS_SYNC_ANH_MAX_MB", "") or 0)
+        v = int(os.getenv(name, "") or 0)
         if v > 0:
-            return v * 1024 * 1024
+            return min(v, _GITHUB_FILE_MAX_MB) * 1024 * 1024
     except (TypeError, ValueError):
         pass
-    return ANH_MAX_MB_DEFAULT * 1024 * 1024
+    return default_mb * 1024 * 1024
+
+
+def anh_max_bytes() -> int:
+    """Trần dung lượng một ảnh được sync (byte). Chỉnh qua env JAVIS_SYNC_ANH_MAX_MB."""
+    return _env_mb("JAVIS_SYNC_ANH_MAX_MB", ANH_MAX_MB_DEFAULT)
+
+
+def text_max_bytes() -> int:
+    """The largest text file the backup carries, in bytes. Override with env JAVIS_SYNC_TEXT_MAX_MB (capped below
+    GitHub's 100 MB per-file limit)."""
+    return _env_mb("JAVIS_SYNC_TEXT_MAX_MB", TEXT_MAX_MB_DEFAULT)
 
 
 def la_anh(rel_or_name: str) -> bool:
@@ -713,6 +732,11 @@ def _sync_mirror(src: str, mirror: str, sync_images: bool = False) -> dict:
     bo_qua, bo_qua_bytes = 0, 0
     anh_rels: List[str] = []
     tran_anh = anh_max_bytes()
+    text_cap = text_max_bytes()
+    # Text files over the cap (issue #2513): left out, counted and named so the page can say which. Their rels also
+    # guard the prune step: a copy already in the mirror stays while the file is still on disk.
+    text_over_cap: List[str] = []
+    text_skipped_bytes = 0
     for dirpath, dirnames, filenames in os.walk(src):
         # Never walk into scratch folders (node_modules alone can be tens of thousands of files).
         dirnames[:] = [d for d in dirnames if d not in _BACKUP_SKIP_DIRS and d.lower() not in BUILD_DIR_NAMES]
@@ -740,6 +764,15 @@ def _sync_mirror(src: str, mirror: str, sync_images: bool = False) -> dict:
                         continue
                 except OSError:
                     continue
+            else:
+                try:
+                    size = full.stat().st_size
+                except OSError:
+                    size = 0      # unreadable now: keep it in scope like before, so the prune never deletes it
+                if size > text_cap:
+                    text_skipped_bytes += size
+                    text_over_cap.append(rel.replace("\\", "/"))
+                    continue
             keep.add(rel.replace("\\", "/"))
             if la_anh_sync:
                 anh_rels.append(rel.replace("\\", "/"))
@@ -762,13 +795,16 @@ def _sync_mirror(src: str, mirror: str, sync_images: bool = False) -> dict:
     #   - Máy BẬT chỉ xoá ảnh khỏi mirror khi file THẬT SỰ không còn trên đĩa (xoá có chủ
     #     đích, cần lan sang máy khác). Ảnh còn trên đĩa mà vắng khỏi keep (quá trần, lỗi
     #     chép) thì để yên - đừng biến một lần đổi trần thành lệnh xoá hàng loạt.
+    # The same rule for a text file over the cap (issue #2513): a copy pushed while it was small stays, or the next
+    # round would record a delete and spread it to every other machine.
+    over_cap_rels = set(text_over_cap)
     for dirpath, dirnames, filenames in os.walk(mirror):
         if ".git" in Path(dirpath).parts:
             continue
         for fn in filenames:
             full = Path(dirpath) / fn
             rel = str(full.relative_to(mirror)).replace("\\", "/")
-            if rel in keep:
+            if rel in keep or rel in over_cap_rels:
                 continue
             if _raw_kept_out(rel) or _derived_skill_copy(rel, src):
                 continue   # out of scope: never pruned, see _raw_kept_out and _derived_skill_copy
@@ -781,7 +817,10 @@ def _sync_mirror(src: str, mirror: str, sync_images: bool = False) -> dict:
                 full.unlink()
             except Exception:
                 pass
-    return {"media_bo_qua": bo_qua, "media_bytes": bo_qua_bytes, "image_rels": anh_rels}
+    return {"media_bo_qua": bo_qua, "media_bytes": bo_qua_bytes, "image_rels": anh_rels,
+            "text_skipped": len(text_over_cap), "text_skipped_bytes": text_skipped_bytes,
+            "text_skipped_sample": text_over_cap[:5],
+            "text_max_mb": text_cap // (1024 * 1024)}
 
 
 # ============================================================
@@ -1160,6 +1199,89 @@ def _timeout_message(e: subprocess.TimeoutExpired, token: str = "") -> str:
         f"(often temporary folders or copies). Clean some up, then click Sync now to try again."), token)
 
 
+# What GitHub says when it refuses a file for its size: "GH001: Large files detected ... this exceeds GitHub's file
+# size limit of 100.00 MB".
+_TOO_LARGE_MARKS = ("gh001", "large files detected", "file size limit")
+
+
+def _push_refused_large(err: str) -> bool:
+    low = str(err or "").lower()
+    return any(m in low for m in _TOO_LARGE_MARKS)
+
+
+def _large_file_message(err: str, token: str = "") -> str:
+    """The push was refused for a file over the host's size limit and the mirror could not drop it by itself."""
+    m = re.search(r"File (.+?) is [0-9.]+ ?MB", str(err or ""))
+    ten = (m.group(1).strip() if m else "")[:120]
+    return _redact(_c(
+        "GitHub từ chối một file quá 100 MB" + (f" ({ten})" if ten else "") + " và Javis chưa tự gỡ được. Chuyển "
+        "file đó ra khỏi thư mục brains rồi bấm Đồng bộ ngay; nếu vẫn lỗi, báo nhà phát triển qua GitHub Issues.",
+        "GitHub refused a file over 100 MB" + (f" ({ten})" if ten else "") + " and Javis could not clear it by "
+        "itself. Move that file out of the brains folder, then click Sync now; if it still fails, tell the developer "
+        "through GitHub Issues."), token)
+
+
+def _drop_oversized_unpushed(root: str, base: Optional[str], cap: int) -> List[str]:
+    """Unwedge a mirror whose unpushed commits carry a blob over `cap` (issue #2513).
+
+    GitHub refuses the whole push while ANY commit in it holds a file over 100 MB, even when a later commit deleted
+    the file, so before the text cap one dump stopped the backup for good. This squashes `base..HEAD` into ONE commit
+    with HEAD's tree, so a blob only an intermediate commit held is gone; a path whose HEAD version is itself over
+    the cap goes back to its `base` version, or out of the mirror when `base` never had it. Only the mirror's
+    unpushed history changes: nothing the remote holds is deleted (so no delete spreads to other machines) and the
+    brains folder is not touched. `base` None means the remote branch does not exist yet. Returns the paths that
+    held an oversized blob, [] when there were none (history untouched)."""
+    rng = [f"{base}..HEAD"] if base else ["HEAD"]
+    r = _git_bytes(root, "rev-list", "--objects", *rng, timeout=BULK_GIT_TIMEOUT)
+    if r.returncode != 0:
+        return []
+    paths_of = {}
+    for line in (r.stdout or b"").splitlines():
+        sha, _, path = line.decode("utf-8", "replace").partition(" ")
+        if path:
+            paths_of.setdefault(sha, path)
+    if not paths_of:
+        return []
+    chk = subprocess.run(["git", "-C", str(root), "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
+                         input="\n".join(paths_of) + "\n", capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=BULK_GIT_TIMEOUT, creationflags=_no_window(), env=_git_env())
+    big = []
+    for line in (chk.stdout or "").splitlines():
+        bits = line.split()
+        if len(bits) == 3 and bits[1] == "blob" and bits[2].isdigit() and int(bits[2]) > cap:
+            if paths_of.get(bits[0]) and paths_of[bits[0]] not in big:
+                big.append(paths_of[bits[0]])
+    if not big:
+        return []
+
+    def _size_at(ref: str, path: str) -> int:
+        out = _git(root, "-c", "core.quotepath=false", "ls-tree", "-l", ref, "--", path).stdout or ""
+        bits = out.split("\t", 1)[0].split()
+        return int(bits[3]) if len(bits) == 4 and bits[3].isdigit() else -1
+
+    still = [p for p in big if _size_at("HEAD", p) > cap]
+    if base:
+        if _git(root, "reset", "--soft", base).returncode != 0:
+            return []
+    else:
+        br = (_git(root, "symbolic-ref", "--short", "HEAD").stdout or "").strip()
+        if not br or _git(root, "update-ref", "-d", f"refs/heads/{br}").returncode != 0:
+            return []
+    for p in still:
+        if base and _size_at(base, p) >= 0:
+            _git(root, "checkout", base, "--", p)
+        else:
+            _git(root, "rm", "-q", "--cached", "--ignore-unmatch", "--", p)
+            try:
+                (Path(root) / p).unlink()
+            except OSError:
+                pass
+    _git(root, "commit", "-q", "--allow-empty", "-m",
+         f"backup: {time.strftime('%Y-%m-%d %H:%M:%S')} ({_host_tag()}), oversized files left out",
+         timeout=BULK_GIT_TIMEOUT)
+    return big
+
+
 def _sync_brains_locked(brains_dir: str, mirror_dir: str, repo_url: str, token: str, branch: str,
                         trash_dir: Optional[str] = None, protected_names=None,
                         sync_images: bool = False) -> dict:
@@ -1169,7 +1291,7 @@ def _sync_brains_locked(brains_dir: str, mirror_dir: str, repo_url: str, token: 
            # Media KHÔNG lên GitHub (xem khối chú thích "GIT CHỈ GIỮ CHỮ" ở đầu file). Đếm ra
            # đây để giao diện nói thẳng, chứ bỏ qua lặng lẽ thì có ngày ai đó tưởng ảnh của
            # mình đã được sao lưu.
-           "media_bo_qua": 0, "media_bytes": 0}
+           "media_bo_qua": 0, "media_bytes": 0, "text_skipped": 0, "text_skipped_bytes": 0, "text_skipped_sample": []}
     if not trash_dir:
         trash_dir = str(Path(mirror_dir).parent / "brain-trash")   # cạnh mirror (đều trong STATE_DIR)
     gc_trash(trash_dir, 30)              # dọn thùng rác quá 30 ngày
@@ -1266,6 +1388,28 @@ def _sync_brains_locked(brains_dir: str, mirror_dir: str, repo_url: str, token: 
             rep["pushed"] = True
             return rep
         err = (p.stderr or "").strip()
+        if _push_refused_large(err):
+            # A file over the host's size limit sits in commits the remote never took (issue #2513). The cap in
+            # _sync_mirror stops new ones; a mirror wedged before it gets its unpushed history squashed without them.
+            base = None
+            if not remote_missing:
+                mb = _git(mirror_dir, "merge-base", "HEAD", "FETCH_HEAD")
+                base = (mb.stdout or "").strip() if mb.returncode == 0 else None
+                if not base:
+                    return {**rep, "error": _large_file_message(err, token)}
+            dropped = _drop_oversized_unpushed(mirror_dir, base, text_max_bytes())
+            if not dropped:
+                return {**rep, "error": _large_file_message(err, token)}
+            rep["oversized_dropped"] = dropped[:20]
+            p = _git(mirror_dir, "push", au, f"HEAD:refs/heads/{branch}", timeout=BULK_GIT_TIMEOUT)
+            if p.returncode == 0:
+                rep["ok"] = True
+                rep["pushed"] = True
+                return rep
+            err = (p.stderr or "").strip()
+            if _push_refused_large(err):
+                return {**rep, "error": _large_file_message(err, token)}
+            return {**rep, "error": _redact(("push: " + (err or _c("lỗi", "error")))[:300], token)}
         if attempt == 1 and any(s in err for s in ("fetch first", "non-fast-forward", "rejected")):
             pre_head = (hv2.stdout or "").strip()   # máy khác vừa đẩy chen → vòng 2 hoà tiếp
             continue

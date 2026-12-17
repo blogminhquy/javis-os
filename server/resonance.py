@@ -495,17 +495,55 @@ def enabled_for(brain_root) -> bool:
         return False
 
 
-def agent_file_exists(brain_root: str, slug: str) -> bool:
-    """File của trợ lý còn trong brain không. Cùng luật tìm thư mục với main._agents_dir (_brain_sub): thư mục phẳng
-    `<brain>/agents` nếu có, không thì cấu trúc cũ `<brain>/Javis/agents`. Slug lạ (có dấu tách thư mục) coi như không có."""
-    s = str(slug or "")
-    if not s or "/" in s or "\\" in s or ".." in s:
-        return False
-    root = Path(str(brain_root or ""))
+def _agents_folder(root: Path) -> Path:
     d = root / "agents"
-    if not d.is_dir():
-        d = root / "Javis" / "agents"
-    return (d / f"{s}.md").is_file()
+    return d if d.is_dir() else root / "Javis" / "agents"
+
+
+def _slug_file(d: Path, slug: str) -> Optional[Path]:
+    """`<slug>.md` in `d`, trying both Unicode forms of an accented name (macOS keeps file names decomposed, a slug from
+    the browser is composed), as main._agent_file does."""
+    import unicodedata
+    for form in dict.fromkeys((slug, unicodedata.normalize("NFC", slug), unicodedata.normalize("NFD", slug))):
+        f = d / f"{form}.md"
+        if f.is_file():
+            return f
+    return None
+
+
+def agent_file_path(brain_root: str, slug: str) -> Optional[Path]:
+    """The assistant's file in this brain, or None. The one rule every registry check uses (issue #2500), the same as
+    the lists the owner sees (main.agents_index, main._agent_read_file):
+
+    - the flat `<brain>/agents` folder when it exists, else the old `<brain>/Javis/agents` (main._brain_sub);
+    - both Unicode forms of an accented slug;
+    - a sub brain also has the assistants of its main brain it has no file of its own for (F1b, 0.748.0);
+    - Javis Core is a real file in every brain, made from the platform definition when missing.
+    A strange slug (a folder separator, "..") has no file."""
+    s = str(slug or "")
+    if not s or "/" in s or "\\" in s or ".." in s or not str(brain_root or "").strip():
+        return None
+    root = Path(str(brain_root))
+    try:
+        import javis_core
+        if javis_core.is_core_slug(s):
+            return javis_core.ensure_file(root) if root.is_dir() else None
+    except Exception as e:  # noqa: BLE001 - fall back to the plain lookup below
+        print(f"[agent file] javis core: {type(e).__name__}: {e}", file=sys.stderr)
+    f = _slug_file(_agents_folder(root), s)
+    if f is not None:
+        return f
+    try:
+        import sub_brain
+        main = sub_brain.readable_parent(root)
+    except Exception:  # noqa: BLE001 - a check that cannot answer inherits nothing
+        main = None
+    return _slug_file(_agents_folder(Path(main)), s) if main is not None else None
+
+
+def agent_file_exists(brain_root: str, slug: str) -> bool:
+    """File của trợ lý còn trong brain không (`agent_file_path`)."""
+    return agent_file_path(brain_root, slug) is not None
 
 
 AGENT_BLOCKS = ("unassigned", "agent_unknown", "agent_missing", "agent_retired", "agent_off", "agent_changed")
@@ -2220,12 +2258,11 @@ def _review_state(goal: "GoalRecord", deps: "GoalDeps", team: dict) -> dict:
 
 def _reviewer_role_text(deps: "GoalDeps", slug: str) -> str:
     """Mô tả vai của reviewer: thân file agent (bỏ frontmatter), tối đa REVIEW_ROLE_MAX_CHARS, đưa vào như DỮ LIỆU."""
-    if not agent_file_exists(deps.brain_root, slug):
+    f = agent_file_path(deps.brain_root, slug)
+    if f is None:
         return ""
-    root = Path(str(deps.brain_root or ""))
-    d = root / "agents" if (root / "agents").is_dir() else root / "Javis" / "agents"
     try:
-        raw = (d / f"{slug}.md").read_text(encoding="utf-8")
+        raw = f.read_text(encoding="utf-8")
     except OSError:
         return ""
     if raw.startswith("---"):

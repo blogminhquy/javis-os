@@ -327,6 +327,37 @@ check("a thread from before 0.382.0 (rules only in its first message) still gets
 check("a thread opened with developerInstructions is on record", codex_steer.carries_instructions("th1")
       and not codex_steer.carries_instructions("old-thread"))
 
+# ---- issue #2468: a bot's role and rules reach a resumed thread when they changed ----
+def _inputs():
+    return [json.dumps(r["turn/start"]["input"], ensure_ascii=False) for r in argv_log()
+            if isinstance(r, dict) and "turn/start" in r]
+
+
+asyncio.run(turns({"instructions": "LUAT JAVIS\nVAI BOT: gui link duoc", "refresh_instructions": "VAI BOT: gui link duoc"}))
+argv_log()
+(r1,), st = asyncio.run(turns({"instructions": "LUAT JAVIS\nVAI BOT: CAM GUI LINK", "session_id": "th1",
+                               "refresh_instructions": "VAI BOT: CAM GUI LINK"}))
+got = _inputs()
+check("bot: a rule added after the thread started goes in front of the resumed turn, marked as replacing",
+      len(got) == 1 and "CAM GUI LINK" in got[0] and "They replace the role and rules" in got[0])
+check("bot: only the bot's part is resent, not the whole Javis prompt", len(got) == 1 and "LUAT JAVIS" not in got[0])
+(r1,), st = asyncio.run(turns({"instructions": "LUAT JAVIS 2\nVAI BOT: gui link duoc", "session_id": "th1",
+                               "refresh_instructions": "VAI BOT: gui link duoc"}))
+got = _inputs()
+check("bot: the same role and rules the thread started with are not sent again",
+      len(got) == 1 and "VAI BOT" not in got[0] and "LUAT JAVIS" not in got[0])
+(r1,), st = asyncio.run(turns({"instructions": "LUAT JAVIS khac", "session_id": "th1"}))
+got = _inputs()
+check("owner chat (nothing to refresh): a resumed thread keeps its first prompt, as since 0.382.0",
+      len(got) == 1 and "LUAT JAVIS" not in got[0])
+codex_steer._instr_path().write_text(json.dumps(["th-legacy"]), encoding="utf-8")
+check("a mark written before the digest still counts as carrying instructions",
+      codex_steer.carries_instructions("th-legacy")
+      and not codex_steer.carries_current_instructions("th-legacy", "VAI BOT"))
+src_main = (SERVER / "main.py").read_text(encoding="utf-8")
+check("main: the channel Codex engine refreshes a Full-access bot's role and rules only",
+      'ccli.refresh_instructions = _sys_bot_full if _bot_full else ""' in src_main)
+
 (r1, r2), st = asyncio.run(turns({"warm_key": "conv-m"}, {"warm_key": "conv-m", "model": "gpt-5.4"}))
 spawns = [r for r in argv_log() if isinstance(r, list) and r[-1:] == ["app-server"]]
 check("warm: another model is another fingerprint, so the turn opens a new process", len(spawns) == 2)

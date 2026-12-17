@@ -39,7 +39,7 @@ Stdlib-only, không import main, không import FastAPI: test được bằng m�
 """
 from __future__ import annotations
 
-import json
+import json_store
 import re
 import subprocess
 import threading
@@ -145,19 +145,10 @@ def _di_tru(d: dict) -> dict:
 
 
 def _load() -> dict:
-    try:
-        d = json.loads(STORE_PATH.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return _rong()
-    except Exception:
-        # File hỏng (đĩa đầy giữa lúc ghi, sửa tay sai cú pháp): đổi tên rồi bắt đầu lại. Ném
-        # lỗi ở đây là cả trang Coding không mở được, mà thứ mất đi chỉ là một sổ khai báo
-        # dựng lại trong ba mươi giây.
-        try:
-            STORE_PATH.rename(STORE_PATH.with_suffix(".json.hong"))
-        except Exception:
-            pass
-        return _rong()
+    # A broken file (full disk mid-write, a bad hand edit) is moved aside and the page starts over: raising here
+    # would keep the whole Coding page shut over a registry rebuilt in thirty seconds. A read error (EMFILE...)
+    # keeps the file (json_store, #2512).
+    d = json_store.load(STORE_PATH, empty=_rong)
     if not isinstance(d, dict):
         return _rong()
     if not isinstance(d.get("thu_muc"), list):
@@ -168,10 +159,7 @@ def _load() -> dict:
 
 
 def _save(d: dict) -> None:
-    STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STORE_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(STORE_PATH)
+    json_store.save(STORE_PATH, d)
 
 
 # ============================================================

@@ -45,7 +45,7 @@ Stdlib plus httpx (through github_api), no FastAPI, no main import.
 from __future__ import annotations
 
 import base64
-import json
+import json_store
 import os
 import re
 import shutil
@@ -638,26 +638,15 @@ def _empty() -> dict:
 
 
 def _load() -> dict:
-    try:
-        d = json.loads(STORE_PATH.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return _empty()
-    except Exception:
-        try:
-            STORE_PATH.rename(STORE_PATH.with_suffix(".json.broken"))
-        except Exception:
-            pass
-        return _empty()
+    # Not JSON: moved aside as .broken. A read error (EMFILE...) keeps the file (json_store, #2512).
+    d = json_store.load(STORE_PATH, empty=_empty, tag="broken")
     if not isinstance(d, dict) or not isinstance(d.get("repos"), list):
         return _empty()
     return d
 
 
 def _save(d: dict) -> None:
-    STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STORE_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(STORE_PATH)
+    json_store.save(STORE_PATH, d)
 
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")

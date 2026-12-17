@@ -96,6 +96,36 @@ asyncio.run(chay(viec(trang_thai="huy")))
 check("bị dừng thì thẻ cancelled và không nối tiếp",
       (bao[-1][2].get("viec") or {}).get("status") == "cancelled" and chay_tiep == [])
 
+# 5b. #2446: the watch line and the finish report follow the screen language
+import localefmt  # noqa: E402
+_ds = [{"mo_ta": "npm run build", "sau_khi_xong": "", "noi_tiep": False}]
+_tok = localefmt.dat_ngon_ngu_yeu_cau("en")
+try:
+    _en = main._watch_notice(_ds) + "\n" + main._watch_notice([{**_ds[0], "sau_khi_xong": "send it"}])
+    bao.clear(); chay_tiep.clear()
+    asyncio.run(chay(viec(do_sau=T.TRAN_NOI_TIEP)))
+    _en_done = bao[-1][1] if bao else ""
+    _en_label = (bao[-1][2] if bao else {}).get("label")
+finally:
+    localefmt.bo_ngon_ngu_yeu_cau(_tok)
+check("#2446: English watch line, no Vietnamese left",
+      "Watching the background work of this turn:" in _en and "`npm run build`" in _en
+      and "no need to ask again" in _en and "continues: send it" in _en
+      and not any(w in _en for w in ("Đang theo dõi", "Xong sẽ")), _en)
+check("#2446: English finish report and label",
+      "Background work finished after 4 min" in _en_done and "New files in the working folder:" in _en_done
+      and "Reply \"continue\" to finish: ghép tiếng, gửi video" in _en_done and _en_label == "Background work",
+      _en_done)
+_tok = localefmt.dat_ngon_ngu_yeu_cau("vi")
+try:
+    _vi = main._watch_notice(_ds)
+finally:
+    localefmt.bo_ngon_ngu_yeu_cau(_tok)
+check("#2446: Vietnamese watch line unchanged",
+      _vi == "Đang theo dõi việc chạy nền của lượt này:\n- `npm run build`\n\nXong sẽ tự báo về đây, không cần hỏi lại.",
+      _vi)
+bao.clear(); chay_tiep.clear()
+
 # 6. Câu báo nhận theo dõi: không có gì chạy ngầm thì rỗng
 cau = asyncio.run(main._nhan_nuoi_tien_trinh("chat:khong-co:1", "brain", "web:s9", "xong"))
 check("không có gì chạy ngầm thì không báo gì", cau == "")

@@ -242,6 +242,43 @@ finally:
     main._watchtower_post = _saved_post
     us.write_state({"phase": "idle", "result": None, "error": None})
 
+# --- #2514: a Docker container that boots on the version the update started from = the update did not take ---
+_dnt = us.docker_update_did_not_take
+_rs = {"phase": "restarting", "old_version": "0.632.2", "target_version": "0.749.2", "result": None}
+check("docker boot on the old version while restarting toward a newer one -> did not take", _dnt(_rs, "0.632.2"))
+check("docker boot on the target -> took", not _dnt(_rs, "0.749.2"))
+check("docker boot on a version past the old one but short of the target -> took", not _dnt(_rs, "0.700.0"))
+check("no update running -> nothing to say", not _dnt({**_rs, "phase": "idle"}, "0.632.2"))
+check("result already written -> left alone", not _dnt({**_rs, "result": "error"}, "0.632.2"))
+check("no target recorded -> left alone", not _dnt({**_rs, "target_version": None}, "0.632.2"))
+check("junk state -> no crash", not _dnt(None, "0.632.2") and not _dnt({}, "0.632.2"))
+_saved_mode, _saved_ver = main._deploy_mode, main._read_version
+try:
+    main._read_version = lambda: "0.632.2"
+    main._deploy_mode = lambda: "native"
+    us.write_state(dict(_rs, started_at=_started, error=None))
+    check("native boot: the git updater owns the outcome, boot writes nothing",
+          main._note_docker_update_not_taken() is False and us.read_state().get("phase") == "restarting")
+    main._deploy_mode = lambda: "docker"
+    check("docker boot on the old version: writes the outcome", main._note_docker_update_not_taken() is True)
+    _st = us.read_state()
+    check("docker boot on the old version: idle + error naming both versions and the logs to read",
+          _st.get("phase") == "idle" and _st.get("result") == "error" and "0.749.2" in (_st.get("error") or "")
+          and "0.632.2" in _st["error"] and "javis-watchtower" in _st["error"] and "javis-guard" in _st["error"]
+          and _st.get("phase") not in main._UPDATE_ACTIVE)
+    main._read_version = lambda: "0.749.2"
+    us.write_state(dict(_rs, started_at=_started, error=None))
+    check("docker boot on the new version: nothing written",
+          main._note_docker_update_not_taken() is False and us.read_state().get("phase") == "restarting")
+finally:
+    main._deploy_mode, main._read_version = _saved_mode, _saved_ver
+    us.write_state({"phase": "idle", "result": None, "error": None})
+_boot_src = main._start_scheduler.__code__.co_names
+check("the startup sequence calls the Docker boot check", "_note_docker_update_not_taken" in _boot_src)
+_cs_js = (main.DASHBOARD_PATH / "console-settings.js").read_text(encoding="utf-8")
+check("the Updates page does not send a Docker owner to update.log",
+      'root.dataset.updateMode === "docker" ? "" : " " + window.t("cs.upd_see")' in _cs_js)
+
 # --- updater.py --dry-run (không thực thi git/pip) ---
 import subprocess as _sp  # noqa: E402
 _upd = os.path.join(str(SERVER), "updater.py")

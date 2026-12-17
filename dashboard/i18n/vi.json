@@ -2704,6 +2704,8 @@
   "cs.bk_skip_why_img": "(video, file nặng, ảnh quá 10MB)",
   "cs.bk_skip_why_txt": "- git chỉ giữ chữ",
   "cs.bk_skip_tail": ". Chúng vẫn nằm nguyên trên máy này; muốn có bản sao thì dùng Drive hoặc ổ ngoài.",
+  "cs.bk_text_skipped": "Bỏ qua {so} file chữ quá {mb} MB (GitHub không nhận), file vẫn giữ trên máy này",
+  "cs.bk_unwedged": "Đã gỡ kẹt đồng bộ: bỏ {so} file quá lớn ra khỏi phần GitHub từ chối",
   "cs.bk_sync_done": "Đồng bộ xong",
   "cs.bk_synced_same": "hai bên đã khớp nhau",
   "cs.bk_token_saved_ph": "Đã lưu, để trống nếu giữ nguyên",

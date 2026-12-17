@@ -2361,6 +2361,9 @@ class CodexCLI:
         self.steer = False
         # Folder of an extra ChatGPT account (plan_accounts.use, 0.353.0). None = account 1 (~/.codex).
         self.codex_home = None
+        # The part of `instructions` a resumed thread must still follow when it changes (issue #2468): a bot's role and
+        # rules, rebuilt every turn. Empty = the thread keeps its first turn's instructions (codex_steer.py).
+        self.refresh_instructions = ""
 
     def is_available(self) -> bool:
         return self.cli_path is not None

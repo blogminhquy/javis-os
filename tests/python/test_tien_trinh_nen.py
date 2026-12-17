@@ -165,6 +165,61 @@ T._VIEC["jold2279"] = {"id": "jold2279", "pgid": 999999, "mo_ta": "node /x/hyper
 check("an old warmCheck record ends without a report or a follow-up turn",
       all(v.get("id") != "jold2279" for v in T.kiem_mot_luot()) and "jold2279" not in T._VIEC)
 
+# ---- 9d. #2446: git's fsmonitor daemon, started by the Claude Code CLI through its sh wrapper, is not the owner's work
+_git = os.path.join(WD, "git")
+with open(_git, "w") as f:
+    f.write("#!/bin/sh\nsleep 3\n")
+os.chmod(_git, 0o755)
+# The CLI's wrapper: sh -c 'exec 3<&0; "$@" & ...' sh git <args>. The git arguments stay on the root's command line.
+_FSMON = ("sh -c 'exec 3<&0; \"$@\" & watcher=$!; wait' sh ./git -c protocol.ext.allow=never "
+          "-c core.alternateRefsCommand=true -c core.hooksPath=/dev/null -c submodule.recurse=false "
+          "-c core.fsmonitor=false -c gc.auto=0 fsmonitor--daemon run")
+check("#2446: helper pattern matches git's fsmonitor daemon, not the owner's own git commands",
+      T.is_tool_helper("/opt/homebrew/bin/git -c a=b fsmonitor--daemon run --detach --ipc-threads=8")
+      and T.is_tool_helper(_FSMON)
+      and not T.is_tool_helper("git status")
+      and not T.is_tool_helper("git fsmonitor--daemon status")
+      and not T.is_tool_helper("git push origin main"))
+pid = engine_bo_lai(_FSMON)
+T.ghi_nhom("chat:fsmon:1", pid)
+time.sleep(0.2)
+check("#2446: the fsmonitor daemon group is alive and not adopted, even after a promise",
+      T.nhom_con_song(pid) and T.nhan_nuoi_theo_tag("chat:fsmon:1", WD, "web:fsmon", hua=True) == [])
+# Without /proc (macOS) members come from `ps`: each needs its parent, or a plain child (here `sleep`) counts as a root.
+_orig_path = T.Path
+T.Path = lambda x, *a: _orig_path("/nonexistent-proc-2446") if str(x) == "/proc" else _orig_path(x, *a)
+try:
+    _ps = T._thanh_vien(pid)
+finally:
+    T.Path = _orig_path
+check("#2446: the ps fallback gives each member its parent and state",
+      bool(_ps) and all("ppid" in m and "state" in m for m in _ps), _ps)
+check("#2446: through ps too, the fsmonitor group is a helper (its `sleep` child is not a root)",
+      T.is_engine_helper(_ps), _ps)
+# A record an older version adopted: its description is cut before "fsmonitor--daemon run". Dropped in silence.
+T._VIEC["jold2446"] = {"id": "jold2446", "pgid": pid, "mo_ta": T.mo_ta_lenh(T._thanh_vien(pid)),
+                       "cwd": WD, "brain_root": WD, "chat_id": "web:fsmon", "bat_dau": time.time() - 30,
+                       "trang_thai": "run", "sau_khi_xong": "", "noi_tiep": True, "do_sau": 0}
+check("#2446: an old fsmonitor record ends without a report or a follow-up turn",
+      all(v.get("id") != "jold2446" for v in T.kiem_mot_luot()) and "jold2446" not in T._VIEC)
+try:
+    os.killpg(pid, 15)
+except Exception:
+    pass
+# Durations follow the screen language too (the finish report carries one).
+_tok = T.localefmt.dat_ngon_ngu_yeu_cau("en")
+try:
+    _en = (T.thoi_luong(42), T.thoi_luong(250), T.thoi_luong(1200), T.thoi_luong(3700))
+finally:
+    T.localefmt.bo_ngon_ngu_yeu_cau(_tok)
+_tok = T.localefmt.dat_ngon_ngu_yeu_cau("vi")
+try:
+    _vi = (T.thoi_luong(42), T.thoi_luong(250), T.thoi_luong(1200), T.thoi_luong(3700))
+finally:
+    T.localefmt.bo_ngon_ngu_yeu_cau(_tok)
+check("#2446: durations in English", _en == ("42 s", "4 min 10 s", "20 min", "1 h 1 min"), _en)
+check("#2446: durations in Vietnamese unchanged", _vi == ("42 giây", "4 phút 10 giây", "20 phút", "1 giờ 1 phút"), _vi)
+
 # ---- 10. Engine có shell đều ghi nhóm tiến trình ----
 for f in ("claude_cli.py", "grok_cli.py", "antigravity_cli.py"):
     src = (SERVER / f).read_text(encoding="utf-8")

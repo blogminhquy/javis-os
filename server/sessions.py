@@ -681,6 +681,10 @@ _MARKS: Optional["re.Pattern"] = None
 # The combining marks of written Vietnamese: grave, acute, tilde, hook above, dot below, circumflex, breve, horn.
 _VI_MARKS = ("\u0300", "\u0301", "\u0303", "\u0309", "\u0323", "\u0302", "\u0306", "\u031b")
 
+# Threads that get a read connection of their own (see SessionStore._read_conn). Each holds two open files.
+MAX_READERS = 16
+
+
 class SessionStore:
     """Kho hội thoại SQLite thread-safe (1 connection + app-lock, WAL)."""
 
@@ -714,6 +718,7 @@ class SessionStore:
         # leaked one open file per short-lived thread.
         self._rconns: "weakref.WeakSet[_ReaderConn]" = weakref.WeakSet()
         self._rconns_lock = threading.Lock()
+        self._nreaders = 0          # readers open now, at most MAX_READERS
         self._closed = False
 
     # ── connection setup ──
@@ -944,17 +949,33 @@ class SessionStore:
         c = getattr(self._rlocal, "conn", None)
         if c is not None:
             return c
+        # Issue #2512 (2026-12-17): one reader per thread meant one open conversations.db (plus its -wal) per thread
+        # that ever read: about 90 on a macOS server whose launchd limit is 256 files, which then failed other reads
+        # with EMFILE. At most MAX_READERS threads get their own reader; the rest read through the shared connection.
+        with self._rconns_lock:
+            if self._nreaders >= MAX_READERS:
+                return None
+            self._nreaders += 1
         try:
             c = sqlite3.connect(str(self.db_path), check_same_thread=False, timeout=5.0, isolation_level=None,
                                 factory=_ReaderConn)
             c.row_factory = sqlite3.Row
             c.execute("PRAGMA query_only=ON")
         except sqlite3.Error:
+            self._reader_gone()
             return None
         self._rlocal.conn = c
+        # A sqlite3 connection sits in a reference cycle (its statement cache refers back to it), so a dead thread's
+        # reader stayed open until the garbage collector ran. The keeper has no cycle: it goes, and closes the
+        # reader, the moment the thread ends.
+        self._rlocal.keeper = _ReaderKeeper(self, c)
         with self._rconns_lock:
             self._rconns.add(c)
         return c
+
+    def _reader_gone(self) -> None:
+        with self._rconns_lock:
+            self._nreaders = max(0, self._nreaders - 1)
 
     def _read(self, sql: str, params: tuple = ()) -> List[sqlite3.Row]:
         rc = self._read_conn()
@@ -3212,6 +3233,25 @@ class SessionStore:
 
 class _ReaderConn(sqlite3.Connection):
     """A per-thread read connection (SessionStore._read_conn). A subclass only so it can be weakly referenced."""
+
+
+class _ReaderKeeper:
+    """Lives in a thread's local storage next to its reader and closes the reader when the thread ends."""
+
+    __slots__ = ("store", "conn")
+
+    def __init__(self, store: "SessionStore", conn: sqlite3.Connection):
+        self.store = weakref.ref(store)
+        self.conn = conn
+
+    def __del__(self):
+        try:
+            self.conn.close()
+        except Exception:  # noqa: BLE001 - never raise from a finalizer
+            pass
+        st = self.store()
+        if st is not None:
+            st._reader_gone()
 
 
 # Singleton toàn process (1 connection + app-lock).
