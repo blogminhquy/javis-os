@@ -209,6 +209,16 @@ def merge_meta(old, new):
     return out
 
 
+def queue_sender(meta) -> str:
+    """The group member a queued message is from ("" in a private chat, or when the channel does not say). Issue #2372:
+    messages queued while a group's turn runs are merged per member, never into another member's turn."""
+    m = meta if isinstance(meta, dict) else {}
+    if str(m.get("chat_type") or "private") == "private":
+        return ""
+    return str(m.get("user_id") or m.get("username") or "")
+
+
+MAX_QUEUED_MEMBERS = 20   # group members with their own queued turn behind the first one (a stranger flood stays bounded)
 GATHER_MAX_TEXTS = 20   # messages gathered while waiting for a customer to finish (noi_tin trims by characters)
 GATHER_CAP_S = 60       # never wait longer than this in total, however often the customer keeps sending
 ARRIVING_TICK_S = 0.25  # how often a due gathering looks again while a message of its chat is still arriving
@@ -257,6 +267,14 @@ class HangLuot:
         d = self.__dict__.get("_gathering_d")
         if d is None:
             d = self.__dict__["_gathering_d"] = {}
+        return d
+
+    @property
+    def _queued_members(self):
+        """chat -> [{texts, meta}] of other group members queued behind the turn in `_cho` (issue #2372), in order."""
+        d = self.__dict__.get("_queued_members_d")
+        if d is None:
+            d = self.__dict__["_queued_members_d"] = {}
         return d
 
     @property
@@ -316,6 +334,7 @@ class HangLuot:
                 # cần nuốt để khỏi gửi trùng câu báo dừng) nên task kết thúc "bình thường" và
                 # `task.cancelled()` ở `_xong_luot` không bao giờ True.
                 self._cho.pop(chat, None)
+                self._queued_members.pop(chat, None)
                 steer_inbox.INBOX.drop(self._steer_sid(chat))   # 0.213.0: and what was sent for the turn mid-way
                 res = await self.command_fn("stop", "", chat, meta) if self.command_fn else None
                 # Chế độ người thật không có câu mặc định: "⏹ Đã dừng." là tiếng của máy. Bot
@@ -382,7 +401,20 @@ class HangLuot:
         hàng chờ không được phình theo. Quá trần thì giữ mấy câu ĐẦU - câu hỏi thật gần như
         luôn nằm ở đó, phần đuôi thường là sốt ruột nhắn thêm.
         """
-        o = self._cho.setdefault(chat, {"texts": [], "meta": meta})
+        who = queue_sender(meta)
+        head = self._cho.get(chat)
+        if head is not None and who and queue_sender(head.get("meta")) not in ("", who):
+            # Issue #2372: in a group, another member's messages wait as their own turn, in the order they came; the
+            # turn runs with the meta of the member it answers (name, tag, quote), never someone else's.
+            more = self._queued_members.setdefault(chat, [])
+            o = next((b for b in more if queue_sender(b.get("meta")) == who), None)
+            if o is None:
+                if len(more) >= MAX_QUEUED_MEMBERS:
+                    return
+                o = {"texts": [], "meta": meta}
+                more.append(o)
+        else:
+            o = self._cho.setdefault(chat, {"texts": [], "meta": meta})
         o["meta"] = merge_meta(o.get("meta"), meta)
         if len(o["texts"]) >= MAX_CHO_TIN:
             return
@@ -469,6 +501,19 @@ class HangLuot:
             self._current.pop(chat, None)
         cho = self._cho.pop(chat, None)
         # Bị /stop cắt ngang thì bỏ luôn hàng chờ: người ta bảo dừng chứ không bảo trả lời tiếp.
-        if not cho or not cho.get("texts") or task.cancelled() or self._stop:
+        if task.cancelled() or self._stop:
+            self._queued_members.pop(chat, None)
+            return
+        more = self._queued_members.get(chat)
+        if more:
+            # The next group member's queued turn (issue #2372) runs after this one, or now when this one is empty.
+            nxt = more.pop(0)
+            if not more:
+                self._queued_members.pop(chat, None)
+            if cho and cho.get("texts"):
+                self._cho[chat] = nxt
+            else:
+                cho = nxt
+        if not cho or not cho.get("texts"):
             return
         self._chay_luot(client, chat, "\n".join(cho["texts"]), cho.get("meta"))

@@ -1035,9 +1035,26 @@ def gan_anh_cho(bot_id: str, meta: dict, text: str) -> dict:
     paths = [p for x in items for p in x.get("paths") or []]
     if paths:
         m["_anh_cho"] = paths
-    elif any(x.get("url") for x in items):
-        m["_anh_cho_urls"] = [{"url": x["url"], "msg": x["msg"]} for x in items if x.get("url")]
+    elif any(x.get("url") for x in items) or m.get("_anh_cho_urls"):
+        # Photos a dropped turn of the same person handed this one (personal Zalo groups, issue #2372) come first.
+        seen, links = set(), []
+        for x in list(m.get("_anh_cho_urls") or []) + [{"url": x["url"], "msg": x["msg"]} for x in items if x.get("url")]:
+            if isinstance(x, dict) and x.get("url") and x["url"] not in seen:
+                seen.add(x["url"])
+                links.append(x)
+        m["_anh_cho_urls"] = links
     return m
+
+
+def turn_photo_links(meta: dict) -> list:
+    """`[{url, msg}]` of the photo links one turn shows, oldest first: its own photo after the earlier ones of its album,
+    or the plain photos `gan_anh_cho` attached."""
+    m = meta or {}
+    if m.get("co_anh"):
+        links = list(m.get("more_images") or []) + [{"url": m.get("image_url"), "msg": m.get("message_id")}]
+    else:
+        links = list(m.get("_anh_cho_urls") or [])
+    return [{"url": str(x["url"]), "msg": str(x.get("msg") or "")} for x in links if isinstance(x, dict) and x.get("url")]
 
 
 # ============================================================
@@ -2975,7 +2992,11 @@ def _luot_cu(meta) -> bool:
         import zalo_personal_channel as zc
         if int(m.get("bo_do_n") or 0) >= zc.MAX_BO_DO:
             return False
-        return zc.co_tin_moi(str(m.get("account_id") or ""), str(m.get("chat_id") or ""), int(m["seq_cuoi"]))
+        # A group turn (issue #2372) is stale only when the SAME member wrote again, never because someone else did.
+        sender = str(m.get("user_id") or "") if m.get("chat_type") == "group" else ""
+        if m.get("chat_type") == "group" and not sender:
+            return False
+        return zc.co_tin_moi(str(m.get("account_id") or ""), str(m.get("chat_id") or ""), int(m["seq_cuoi"]), sender)
     except Exception:       # noqa: BLE001 - không kiểm được thì cứ gửi, đừng nuốt câu trả lời
         return False
 
@@ -3276,9 +3297,10 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # The documents, the profile-picture hint (customer_avatar.py), the plugins' lines and the customer's photo or
         # voice do not depend on one another: run them together, so the customer waits for the slowest instead of the
         # sum (2026-12-14; before, only the picture hint overlapped the documents and the rest ran one after another).
+        meta_photos = gan_anh_cho(bot_id, meta, text)
         tl, cfg["_avatar_hint"], cfg["_ngu_canh_plugin"], (text_engine, cfg["_anh"]) = await asyncio.gather(
             docs_found(), avatar_hint(cfg, meta), plugin_context(cfg, meta or {}, kenh_luot, aid_luot),
-            anh_cho_bot(text_engine, gan_anh_cho(bot_id, meta, text), cfg))
+            anh_cho_bot(text_engine, meta_photos, cfg))
         cfg["_tai_lieu"] = tl
         if (meta or {}).get("ghi_chu_dau"):
             # Lượt nối tiếp một câu trả lời đã bỏ (0.172.0): ghi chú chỉ cho model, không vào Hộp thư hay nhật ký.
@@ -3485,7 +3507,9 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                 "muc_quyen": cfg.get("muc_quyen") or "suggest",
             })
             keep_turn_sends(cfg, meta or {}, turn_sends)
-            return {"text": "", "files": [], "im_lang": True, "khach_nhan_them": True}
+            # The photo links this turn showed, so the turn that answers instead shows them too (a group photo kept
+            # by `gan_anh_cho` is taken once, issue #2372).
+            return {"text": "", "files": [], "im_lang": True, "khach_nhan_them": True, "photos": turn_photo_links(meta_photos)}
         # Images the Agent asked to send (0.84.3): `![...](path)` inside the bot's own brain becomes a file the
         # channel sends after the text. Only on channels that send files; see bot_images for the gates.
         if not loi_ky_thuat and dap and bot_images.channel_sends_files(kenh_luot):
