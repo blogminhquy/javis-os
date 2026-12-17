@@ -551,7 +551,9 @@ def index_for(root, lang: str = "", descriptions: dict | None = None) -> SkillIn
     try:
         root = Path(root)
         scoped = skill_router._task_metadata(root, lang)
-        key = (str(root.resolve()).casefold(), str(lang or ""))
+        # D10: whether this reader gets the main brain's skills is part of the key, so the owner's index and an
+        # account's index of one sub brain never stand in for each other.
+        key = (str(root.resolve()).casefold(), str(lang or ""), skill_router._main_root(root) is not None)
         learned = _learned_phrases(root)
         sig = None if scoped is not None else _signature(root, learned)
         with _CACHE_LOCK:

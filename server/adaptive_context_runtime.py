@@ -271,7 +271,7 @@ class AdaptiveContextCanary:
         (the base prompt then names the main brain's folder, so the turn can still read it)."""
         try:
             import sub_brain
-            main = sub_brain.parent_root(brain)
+            main = sub_brain.readable_parent(brain)   # D10: none for an account not given the main brain
             if main is None:
                 return []
             found = self.memory.retrieve(Path(main).resolve(), objective, active_state=active,

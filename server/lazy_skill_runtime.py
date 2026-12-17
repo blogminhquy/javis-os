@@ -56,7 +56,8 @@ class LazySkillSource:
         # `lang` is part of the cache key, not only of the call: the manifests carry the description in the
         # language asked for (`description_<lang>`), and a language switch that kept the old set would score the
         # request against the wrong text. A missing translation falls back to the original (skill_router).
-        key = (str(Path(brain).resolve()).casefold(), str(lang or ""))
+        # D10: whether this reader gets a main brain's skills is part of the key too (skill_router._main_root).
+        key = (str(Path(brain).resolve()).casefold(), str(lang or ""), skill_router._main_root(brain) is not None)
         signature = skill_router.skill_manifest_signature(brain)
         cached = self._refresh_cache.get(key)
         if cached and cached[0] == signature:

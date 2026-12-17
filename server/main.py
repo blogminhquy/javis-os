@@ -975,7 +975,7 @@ def _main_brain_block(root, include_memory: bool = True) -> str:
     main brain is and that it is read-only, and, with `include_memory`, the main brain's memory index after this brain's
     own one (which wins where they differ)."""
     try:
-        main = sub_brain.parent_root(root)
+        main = sub_brain.readable_parent(root)
     except Exception:  # noqa: BLE001
         main = None
     if main is None:
@@ -13163,8 +13163,9 @@ def _agent_file(brain: str, slug: str):
 
 def _main_sub_dir(brain, new_name: str, old_rel: str):
     """F1b: `_brain_sub` of the main brain when `brain` is a sub brain, else None. Never creates a folder there: a
-    sub brain only reads its main brain."""
-    main = sub_brain.parent_root(_brain_root(brain))
+    sub brain only reads its main brain. D10: None for an account that may not open the main brain
+    (sub_brain.readable_parent)."""
+    main = sub_brain.readable_parent(_brain_root(brain))
     if main is None:
         return None
     for d in (Path(main) / new_name, Path(main) / old_rel):
@@ -13203,7 +13204,7 @@ def _agent_asset_brain(brain, slug):
     paths were pinned there), else `brain` itself. Read only, like the rest of the main brain."""
     if _inherited_agent_file(brain, slug) is None:
         return brain
-    main = sub_brain.parent_root(_brain_root(brain))
+    main = sub_brain.readable_parent(_brain_root(brain))
     return str(main) if main is not None else brain
 
 
@@ -20352,9 +20353,13 @@ async def lint(brain: str = Query("brain")):
 # có năng lực gì. SINH TỪ FILE (không sửa tay) → không bao giờ lệch. Ghi Javis/index.md CHỈ KHI
 # nội dung đổi (change-gated → không churn git). Bản LIVE gọn được chèn vào system prompt.
 # ============================================================
-def _gather_capabilities(brain: str, skills=None) -> dict:
+def _gather_capabilities(brain: str, skills=None, inherited: bool = True) -> dict:
     """skills: kết quả skill_router.list_skills(root) đã quét sẵn, để nơi gọi chia sẻ được
-    một lần quét thay vì mỗi hàm tự đi lại cả cây. None = tự quét (đường cũ, vẫn đúng)."""
+    một lần quét thay vì mỗi hàm tự đi lại cả cây. None = tự quét (đường cũ, vẫn đúng).
+
+    `inherited=False` (D10, 2026-12-17): only the brain's own agents, skills and workflows, none of its main brain's.
+    The stored Javis/index.md is built this way: it is a file of the sub brain, so whoever may read the sub brain reads
+    it, also an account that may not open the main brain."""
     root = Path(_brain_root(brain))
     caps = {"agents": [], "skills": [], "workflows": [], "loops": [], "plugins": []}
     ad = _agents_dir(brain)
@@ -20377,7 +20382,7 @@ def _gather_capabilities(brain: str, skills=None) -> dict:
     # F1b: a sub brain also has its main brain's agents and workflows, so the duplicate check before creating one sees
     # them too (its skills come from list_skills below).
     for kind, main_dir in (("agents", _main_agents_dir(brain)), ("workflows", _main_workflows_dir(brain))):
-        if main_dir is None:
+        if main_dir is None or not inherited:
             continue
         own = {c["slug"] for c in caps[kind]}
         for f in sorted(main_dir.glob("*.md")):
@@ -20397,7 +20402,8 @@ def _gather_capabilities(brain: str, skills=None) -> dict:
     # Skill: canonical <root>/skills + fallback .claude/skills + .agents (qua skill_router, de-dup).
     caps["skills"] = [{"slug": s["slug"], "name": s["name"], "description": s["description"],
                        "group": s["group"], "enabled": s["enabled"]}
-                      for s in (skills if skills is not None else skill_router.list_skills(root))]
+                      for s in (skills if skills is not None else skill_router.list_skills(root))
+                      if inherited or not s.get("inherited")]
     try:
         st = loop_feature.read_state(brain)
         for lp in loop_feature.list_loops(brain):
@@ -20428,7 +20434,7 @@ def _gather_capabilities(brain: str, skills=None) -> dict:
     return caps
 
 
-def _render_javis_index(caps: dict) -> str:
+def _render_javis_index(caps: dict, main_index: str = "") -> str:
     n_on_loops = sum(1 for l in caps["loops"] if l["enabled"])
     n_on_wf = sum(1 for w in caps["workflows"] if w["status"] == "active")
     plugins = caps.get("plugins", [])
@@ -20439,6 +20445,10 @@ def _render_javis_index(caps: dict) -> str:
          f"**Tổng quan:** {len(caps['agents'])} agents · {len(caps['skills'])} skills · "
          f"{len(caps['workflows'])} workflows ({n_on_wf} bật) · {len(caps['loops'])} loops ({n_on_loops} bật) · "
          f"{len(plugins)} plugins ({n_on_plugins} chạy)", ""]
+    if main_index:
+        # D10: a sub brain's index lists only its own items; those it inherits are in its main brain's own index.
+        L += [f"> Sub brain: it also uses the agents, skills and workflows of its main brain, listed in {main_index} "
+              "(read only; an item of this brain wins over one of the same name there).", ""]
     # Cả ba loại năng lực xếp theo NHÓM (field `group`). Brain dùng lâu có vài chục agent và
     # workflow; một danh sách phẳng dài dằng dặc thì chính AI đọc chỉ mục này cũng khó dò ra
     # cái cần, và người đọc lại càng khó. Chỉ hiện tiêu đề nhóm khi thực sự có nhiều hơn một
@@ -20545,7 +20555,11 @@ def _render_javis_index(caps: dict) -> str:
 def rebuild_javis_index(brain: str) -> dict:
     """Dựng lại Javis/index.md từ file. Chỉ ghi KHI nội dung đổi (chống churn git)."""
     try:
-        content = _render_javis_index(_gather_capabilities(brain))
+        # D10 (2026-12-17): this file is shared by every reader of the brain, so a sub brain's copy never lists its main
+        # brain's items, only where the main brain's own index is.
+        main = sub_brain.parent_root(_brain_root(brain))
+        content = _render_javis_index(_gather_capabilities(brain, inherited=False),
+                                      str(Path(main) / "Javis" / "index.md") if main is not None else "")
         idx = Path(_brain_root(brain)) / "Javis" / "index.md"
         old = idx.read_text(encoding="utf-8") if idx.exists() else ""
         if old != content:

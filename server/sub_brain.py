@@ -15,6 +15,11 @@ The rules kept here, so every caller agrees on them:
 - The parent is a sibling folder named by its folder name, never a path, so a key copied from another machine cannot
   point outside BRAINS_DIR.
 - The default brain is never a sub brain, and a main brain that still has sub brains is never made one.
+- What a turn reads from the main brain goes through `readable_parent` (D10, 2026-12-17): the owner, the owner's
+  background work and a customer bot the owner set up read it as before; a signed-in account that is not the owner
+  reads it only while it may open the main brain itself (access.brain_allowed). A grant of a sub brain alone never
+  opens its main brain. `parent_root` stays the structure (which brain a folder is drawn under), for listing, forks
+  and the checks before a brain is created or removed.
 """
 from __future__ import annotations
 
@@ -94,6 +99,38 @@ def _listed(me: Path, base: Path) -> bool:
         if entry.is_symlink() and entry.resolve() == target:
             return True
     return False
+
+
+def _acting_account() -> str:
+    """The account acting now when it is not the owner: its id; identity.NO_ACCOUNT for a turn stamped with nobody;
+    "" for the owner, for a turn that names no account (a customer bot's) and for the server working on its own. The
+    turn the server bound wins over the request or socket being served."""
+    import identity
+    import turn_context
+    turn = turn_context.current()
+    if isinstance(turn, dict):
+        return identity.turn_account(turn)
+    p = identity.connection()
+    if p is None or not p.known or p.is_owner:
+        return ""
+    return p.user_id
+
+
+def readable_parent(root, account=None) -> Optional[Path]:
+    """`parent_root`, for READING the main brain on behalf of whoever is acting (or of `account` when given): None when
+    that is an account other than the owner which may not open the main brain. Every read of the main brain from a sub
+    brain asks this: its notes, memory, wiki, agents, skills and workflows."""
+    main = parent_root(root)
+    if main is None:
+        return None
+    who = _acting_account() if account is None else str(account or "")
+    if not who:
+        return main
+    try:
+        import access
+        return main if access.brain_allowed(who, main.name) else None
+    except Exception:  # noqa: BLE001 - a check that cannot answer opens nothing
+        return None
 
 
 def is_sub(root) -> bool:

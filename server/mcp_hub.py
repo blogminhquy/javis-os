@@ -931,15 +931,21 @@ def _main_brain_path(vault_root, p, for_bot=False):
     """F1 (sub_brain.py): in a sub brain, a path inside its main brain, resolved, for READING only (javis_read_file,
     javis_list_dir, javis_search_files): an absolute one, or one relative to the sub brain that leads there
     (`../<main folder>/notes/x.md`, the form a search in the main brain prints). None everywhere else, so every write
-    keeps the vault as its only root. Only the owner's side reads the main brain this way (`_owner_side_turn`): a
-    customer bot (`for_bot`, or a turn answering someone else) and another account's turn stay inside the sub brain;
-    what an account may open is the brain list's business (brain_scope, D10)."""
+    keeps the vault as its only root. The owner's side reads the main brain this way (`_owner_side_turn`); a customer
+    bot (`for_bot`, or a turn answering someone else that names no account) stays inside the sub brain. D10
+    (2026-12-17): another account's turn reads it only while that account may open the main brain itself
+    (sub_brain.readable_parent): a grant of the sub brain alone never opens it."""
     raw = str(p or "").strip()
-    if not vault_root or not raw or for_bot or not _owner_side_turn():
+    if not vault_root or not raw:
+        return None
+    # An account's turn always runs on the customer bot's list (`discover_all`), so `for_bot` does not tell it apart
+    # from a customer: its own grant of the main brain decides.
+    who = _hub_account()
+    if not who and (for_bot or not _owner_side_turn()):
         return None
     try:
         import sub_brain
-        main = sub_brain.parent_root(vault_root)
+        main = sub_brain.readable_parent(vault_root, who or None)
         if main is None:
             return None
         q = Path(raw) if Path(raw).is_absolute() else Path(vault_root) / raw
@@ -2998,6 +3004,59 @@ def last_used_brain() -> str:
 REFUSED = "refused"
 
 
+def _header_forms(raw) -> list:
+    """The ways a X-Javis-Vault value is read, as written first: an ASCII path, its percent-encoded form (Codex sends a
+    brain name with accents that way, `encode_vault_header`), and raw UTF-8 that Starlette decoded as latin-1."""
+    forms = [raw, unquote(raw)]
+    try:
+        forms.append(raw.encode("latin-1").decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        pass
+    return list(dict.fromkeys(forms))
+
+
+def _account_vault(raw, who):
+    """resolve_vault for a hub call made for an account that is not the owner (D10, 2026-12-17): the brain its turn was
+    stamped with, the one its chat or channel checked against the account's grants, and nothing else. A header naming
+    another brain, even one of the brain list, is refused, and a call with no header never falls back to the brain the
+    owner had open last. The grant is asked again by the turn's brain name at every call, so a brain taken away stops
+    at once. A turn stamped with nobody, or with no brain, gets none."""
+    turn = turn_context.current() or {}
+    stamped = str(turn.get("brain") or "").strip()
+    folder = None
+    if who != identity.NO_ACCOUNT and stamped:
+        try:
+            written = Path(stamped).expanduser()
+            here = written.resolve()
+            if here.is_dir() and brain_scope.usable(written, _brains_dir(), who):
+                folder = here
+        except Exception:  # noqa: BLE001 - when in doubt, another account gets no folder
+            folder = None
+    name = str(turn.get("brain_name") or "")
+    if folder is not None and name and not access.brain_allowed(who, name):
+        folder = None
+    if raw:
+        same = False
+        for form in _header_forms(raw):
+            try:
+                written = Path(form).expanduser()
+                here = written.resolve()
+            except Exception:  # noqa: BLE001
+                continue
+            if not here.is_dir():
+                continue
+            same = folder is not None and here == folder
+            # brain_scope.py: a folder outside the brain list named in a header is recorded, as for the owner.
+            brain_scope.note(written, _brains_dir(), ("" if same else "refused:") + "hub:vault-header",
+                             identity.turn_user(turn))
+            break
+        if not same:
+            folder = None
+    if folder is None:
+        return None, REFUSED, raw
+    return str(folder), "header", ""
+
+
 def resolve_vault(raw_vault):
     """(vault_root, nguồn, header_hỏng) cho một lượt gọi hub.
 
@@ -3009,8 +3068,10 @@ def resolve_vault(raw_vault):
     raw = (raw_vault or "").strip()
     header_hong = ""
     # brain_scope.py: the turn of another account than the owner uses only a brain of the list, named in the header
-    # or not.
+    # or not. D10: and only the very brain its turn was stamped with (`_account_vault`).
     who = _hub_account()
+    if who:
+        return _account_vault(raw, who)
     refused = False
     if raw:
         # Ba cách đọc, nguyên văn trước: đường dẫn ASCII như cũ; dạng mã hoá phần trăm (Codex
@@ -3128,9 +3189,9 @@ def _chan_doan_thieu_brain(header_hong, refused=False):
     """Phần đuôi gắn vào lỗi khi hub không suy ra nổi brain nào. Phải nêu ĐÍCH DANH thứ còn
     thiếu và ai gây ra nó, vì đứng từ phía client thì lỗi gốc nói y như một lỗi cấu hình máy."""
     if refused:
-        # Another account's turn named a folder outside the brain list. Said without telling whether it exists.
-        return ("\n\n(The X-Javis-Vault header names a folder this account may not use as a brain. Only brains in the "
-                "brain list can be used. Use one of those, or ask the owner.)")
+        # Another account's turn named a folder it may not use, or none. Said without telling whether it exists.
+        return ("\n\n(This account may use only the brain its chat is in. The brain named here, or the lack of one, "
+                "is not that brain. Ask the owner if you need another brain.)")
     dau = ""
     if header_hong:
         dau = (f"Header X-Javis-Vault có gửi nhưng trỏ vào \"{header_hong}\", đường dẫn này "
