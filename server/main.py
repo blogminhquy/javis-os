@@ -36779,6 +36779,8 @@ async def chatbots_update(bot_id: str, request: Request):
     # chắc thay vì đoán trường nào cần: sai ở đây là bot chạy bằng cấu hình cũ mà không ai biết.
     if bot_id in chatbot_runtime._RUNNING:
         chatbot_runtime.start_bot(bot_id)
+    elif bot_id in chatbot_runtime._FILING:
+        chatbot_runtime.start_filing(bot_id)      # switched off but still filing its inbox: new accounts, new tokens
     if "reply_policy" in form:
         _rp_sau_khi_luu(bot_id)
     return {"ok": True}
@@ -36797,6 +36799,8 @@ async def chatbots_enable(bot_id: str, on: str = Form("1")):
             return JSONResponse({"ok": False, "error": loi}, status_code=400)
     else:
         chatbot_runtime.stop_bot(bot_id)
+        # A channel that can keeps filing customer messages into the inbox, no AI (issue #2515).
+        chatbot_runtime.start_filing(bot_id)
     return {"ok": True, "status": chatbot_runtime.status(bot_id)}
 
 
@@ -36853,6 +36857,8 @@ channels_routes._DEPS.restart_bot = chatbot_runtime.start_bot   # đổi token t
 # Gỡ tài khoản CUỐI CÙNG của một bot thì bot đó bị tắt: phải dừng poller thật, không thì nó
 # vẫn gọi nền tảng bằng một token vừa bị xoá cho tới lần khởi động lại server.
 channels_routes._DEPS.stop_bot = chatbot_runtime.stop_bot
+# A switched-off bot whose channel keeps filing its inbox reloads that filing the same way (issue #2515).
+channels_routes._DEPS.refresh_filing = chatbot_runtime.start_filing
 conversations_routes.register(app, conversations_routes.ConversationsDeps(
     bot_status=chatbot_runtime.status,
     manual_answer=chatbot_runtime.manual_answer,

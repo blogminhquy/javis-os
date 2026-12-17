@@ -3,7 +3,8 @@
     python tests/run.py chatbot_gio_truc      (no network)
 
 The owner wants a customer bot that stays silent at night (e.g. on duty 08:00 to 02:00), with every message the
-bot would have answered still landing in the inbox for whoever is on duty in the morning. What this file guards:
+bot stays silent on still landing in the inbox for whoever is on duty in the morning (since 2026-12-17 group
+chatter too, not only what the bot would have answered). What this file guards:
 
   1. PARSING. Empty = all day (old records unchanged); HH:MM pairs; a broken value is REJECTED on save, never
      silently dropped (the form would say "saved" while the bot keeps answering at 3 am).
@@ -183,7 +184,10 @@ try:
     akey = chatbot_runtime._tai_khoan_cua(chatbot_store.get_bot(bid), nhom)
     r = chan("cả nhà ngủ ngon", dict(nhom, message_id="g-1"))
     check("night, auto mode, group chatter: silent", r == {}, r)
-    check("... and chatter does NOT flood the inbox", not conversations.tin_gan_day(akey[1], akey[0], "5551234"))
+    # 2026-12-17 (#2237): every message the bot stays silent on is filed for staff; a group keeps its last
+    # GIU_TIN_NHOM messages only, so the volume stays bounded.
+    check("... and the chatter is still filed in the inbox, under its group",
+          any("ngủ ngon" in (t.get("text") or "") for t in conversations.tin_gan_day(akey[1], akey[0], "5551234")))
     r = chan("@bot cho em hỏi lịch thi", dict(nhom, message_id="g-2", mentioned=True))
     check("night, group, bot tagged: silent", r == {}, r)
     check("... but the tagged question is in the inbox",

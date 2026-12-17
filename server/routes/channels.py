@@ -46,6 +46,14 @@ class ChannelsDeps:
 _DEPS: "ChannelsDeps" = None   # type: ignore
 
 
+def _reload_bot(b: dict) -> None:
+    """A bot whose accounts or tokens changed: an enabled one restarts its pollers, a switched-off one restarts what
+    keeps filing its inbox (`chatbot_runtime.start_filing`, wired as `refresh_filing`)."""
+    fn = getattr(_DEPS, "restart_bot" if b.get("enabled") else "refresh_filing", None) if _DEPS else None
+    if fn:
+        fn(b["id"])
+
+
 def _400(msg: str, **them):
     return JSONResponse({"ok": False, "error": msg, **them}, status_code=400)
 
@@ -329,8 +337,7 @@ def register(app, deps: ChannelsDeps):
         # Token đổi thì poller đang chạy phải khởi động lại mới ăn.
         if token.strip():
             for b in chatbot_store.bots_using_account(account_id):
-                if b.get("enabled") and _DEPS and getattr(_DEPS, "restart_bot", None):
-                    _DEPS.restart_bot(b["id"])
+                _reload_bot(b)
         return {"ok": True, "account": channel_accounts.get_account(account_id)}
 
     @router.post("/channels/accounts/{account_id}/watch")
@@ -384,8 +391,7 @@ def register(app, deps: ChannelsDeps):
             if con:
                 # Bot còn tài khoản khác: poller đang chạy phải nạp lại, không thì nó vẫn ôm
                 # cái tài khoản vừa bị gỡ cho tới lần khởi động sau.
-                if b.get("enabled") and _DEPS and getattr(_DEPS, "restart_bot", None):
-                    _DEPS.restart_bot(b["id"])
+                _reload_bot(b)
                 continue
             # Hết sạch tài khoản: bot không có token thì không bật lên được nữa. TẮT HẲN nó cho
             # cấu hình nói thật, thay vì để một con bot khoe "đang bật" mà không trực gì.
@@ -421,8 +427,7 @@ def register(app, deps: ChannelsDeps):
             ok, loi = chatbot_store.update_bot(bot_id, {"account_ids": chatbot_store.account_ids_of(moi) + [account_id]})
             if not ok:
                 return _400(loi)
-            if moi.get("enabled") and _DEPS and getattr(_DEPS, "restart_bot", None):
-                _DEPS.restart_bot(bot_id)
+            _reload_bot(moi)
             conversations.set_account_bot(key, bot_id)
             conversations.set_no_bot(key, False)
         return {"ok": True, "bot_tat": bot_tat}

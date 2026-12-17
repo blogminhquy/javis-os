@@ -85,6 +85,9 @@ LENH_KHACH = [
 # Từ 0.61.0 một bot trực NHIỀU tài khoản kênh (bot Telegram + bot Zalo cùng một vai), nên mỗi
 # bot có một poller cho mỗi tài khoản. `_poller_dau(bot_id)` cho chỗ chỉ cần "một cái để gửi".
 _RUNNING: Dict[str, dict] = {}
+# bot id -> {account id: transport} of a SWITCHED-OFF bot whose channel keeps filing its messages into the inbox, no AI
+# (2026-12-17, issue #2515). See `start_filing`.
+_FILING: Dict[str, dict] = {}
 
 
 def _poller_dau(bot_id: str):
@@ -2325,6 +2328,12 @@ def _nho_neu_khong_goi(bot_id: str, cfg: dict, meta: dict, text: str) -> None:
         print(f"[chatbot {bot_id}] nhớ ảnh lỗi: {type(e).__name__}", file=sys.stderr)
 
 
+# Why the bot stays silent, for the reasons whose message is still filed in the inbox (see `_make_precheck_fn`). Not
+# here: a group the owner has not let in yet ("nhom_chua_bat", it waits on the Chatbot page instead, and anyone can drop
+# a Telegram bot into a group) and a member joining (an event, not a message).
+FILED_SILENCES = ("chat_tat", "ngoai_gio_truc", "nguoi_chua_chon", "khong_goi_ten", "tag_bo_qua")
+
+
 def _make_precheck_fn(bot_id: str):
     """Chốt chặn chạy TRƯỚC khi tốn một lượt engine.
 
@@ -2344,27 +2353,23 @@ def _make_precheck_fn(bot_id: str):
         if (meta or {}).get("member_join"):
             # A join in a group the bot may not speak in: silent, and not a "call" for the approval queue.
             return {}
-        if ly_do in ("ngoai_gio_truc", "chat_tat"):
-            # Outside active hours, or the owner switched the bot off in this chat (Chatbot v5): silent, nothing sent. A message the bot WOULD have answered still goes to the
-            # inbox so whoever is on duty reads it in the morning; group chatter in "Tự đánh giá" mode does not,
-            # since by day it would not have reached the inbox either. A private one outside active hours also
-            # rings the owner's bell (issue #2280, `_offhours_bell`).
+        if ly_do in FILED_SILENCES:
+            # The bot stays silent but the message still goes to the inbox, with its chat or group, and no model runs
+            # (issues #2237, #2515, 2026-12-17): staff read and answer it by hand. Outside active hours, the AI
+            # switched off in this chat, a person the bot does not answer, group talk that did not call the bot.
+            # No bell from the inbox write itself, and a group never counts as "needs you" unless the bot weighed it.
+            record_customer_message(cfg, meta or {}, text)
             m = meta or {}
-            goi_bot = ((m.get("chat_type") or "private") == "private" or m.get("mentioned")
-                       or m.get("reply_to_bot") or cfg.get("reply_when") == "always")
-            if goi_bot:
-                record_customer_message(cfg, m, text)
-                if ly_do == "ngoai_gio_truc" and (m.get("chat_type") or "private") == "private":
-                    _offhours_bell(cfg, m, text)
-            return {}
-        if ly_do == "nguoi_chua_chon":
-            # Người ngoài danh sách (audience `chon`): im TUYỆT ĐỐI, nhưng nổi lên hàng chờ duyệt
-            # kèm nút Cho phép. Im mà không để lại dấu thì chủ chỉ thấy "bot hỏng" (cùng bài học
-            # với nhóm chưa bật).
-            _ghi_nhom_cho(bot_id, meta or {}, text)
-            return {}
+            if ly_do == "ngoai_gio_truc" and (m.get("chat_type") or "private") == "private":
+                _offhours_bell(cfg, m, text)        # a private message outside active hours rings the owner (#2280)
+            if ly_do == "nguoi_chua_chon":
+                # Người ngoài danh sách (audience `chon`): im TUYỆT ĐỐI, nhưng nổi lên hàng chờ duyệt
+                # kèm nút Cho phép. Im mà không để lại dấu thì chủ chỉ thấy "bot hỏng" (cùng bài học
+                # với nhóm chưa bật).
+                _ghi_nhom_cho(bot_id, meta or {}, text)
+            return {}       # không ai gọi tên (hay chat tắt, ngoài giờ...): im tuyệt đối, chỉ ghi Hộp thư
         if ly_do != "nhom_chua_bat":
-            return {}       # không ai gọi tên: im tuyệt đối, và không có gì để chủ duyệt
+            return {}
         # Nhóm chưa bật, nhưng lượt này có phải một lần GỌI BOT thật không? Hỏi lại chính luật
         # trên với giả định nhóm đã được bật: nếu vẫn im thì đây chỉ là hai người nói chuyện
         # với nhau, không có gì để chủ duyệt và tuyệt đối không được chen vào. Hỏi lại luật cũ
@@ -2498,11 +2503,17 @@ def _chan_doan_nhom(bot_id: str, chat: str, meta: dict) -> str:
 
 def _make_command_fn(bot_cfg: dict):
     async def _cmd(cmd, arg, chat, meta=None):
+        m = dict(meta or {})
+        m.setdefault("chat_id", chat)
+        if chatbot_store._in_list((chatbot_store.get_bot(bot_cfg.get("id") or "") or bot_cfg).get("blocked"), chat):
+            # The AI is switched off in this chat (read live: the owner flips it from the inbox): a command gets no
+            # answer either, not even /start or /id (issue #2237). It is filed like any other message. An empty
+            # reply ends the command without a turn; a customer bot sends nothing for empty text.
+            record_customer_message(bot_cfg, m, ("/" + str(cmd or "").lstrip("/") + (" " + arg if arg else "")).strip())
+            return {"reply": ""}
         res = await _cmd_goc(cmd, arg, chat, meta)
         # Lệnh cũng là một lượt khách nhìn thấy: ghi cả câu lệnh lẫn câu bot đáp vào Hộp thư.
         # `bot_cfg` là bản ghi lúc bật bot; đủ dùng vì id, tên, kênh không đổi khi bot đang chạy.
-        m = dict(meta or {})
-        m.setdefault("chat_id", chat)
         record_customer_message(bot_cfg, m, ("/" + str(cmd or "").lstrip("/") + (" " + arg if arg else "")).strip())
         if res and res.get("reply"):
             record_bot_message(bot_cfg, m, res["reply"])
@@ -3203,15 +3214,19 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # Lớp thứ HAI của cùng một luật (`precheck_fn` đã chặn ở tầng kênh). Giữ cả hai vì hai
         # cái canh hai thứ khác nhau: chốt kia để không nhấp nháy tin trạng thái trước mặt
         # người ngoài, chốt này để một kênh tương lai quên nối chốt kia vẫn không lọt.
-        if not _nen_tra_loi(cfg, meta or {}):
+        silent_why = _ly_do_im(cfg, meta or {})
+        if silent_why:
+            if silent_why in FILED_SILENCES:
+                record_customer_message(cfg, meta or {}, text)      # same rule as the precheck: silent, still filed
             return {"text": "", "files": [], "im_lang": True}
         chat_id = str((meta or {}).get("chat_id") or "")
         # What opens scoped documents: the chat id, or the internal API's scope list (never its chat id, 0.459.0).
         doc_scope = chatbot_grounding.scope_of(meta)
         user_id = str((meta or {}).get("user_id") or "")
         # Chế độ Tự đánh giá: tin nhóm KHÔNG ai gọi bot. Đánh giá TRƯỚC mọi thứ tốn kém hoặc có
-        # tác dụng phụ (hạn mức tần suất, ghi Hộp thư, lượt model): tin bị loại không được đụng
-        # vào bộ đếm nào, và tin trò chuyện của người ta không được thành một dòng nhật ký.
+        # tác dụng phụ (hạn mức tần suất, lượt model): tin bị loại không được đụng vào bộ đếm nào, và
+        # tin trò chuyện của người ta không được thành một dòng nhật ký bot. It still goes to the inbox
+        # (2026-12-17), like every message the bot leaves alone.
         tu_dong = chatbot_tu_dong.can_danh_gia(cfg, meta or {})
         tl = None
         rp_on = tu_dong and chatbot_reply_policy.normalize_config(cfg.get("reply_policy"))["mode"] == "on"
@@ -3237,19 +3252,24 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                     doc_search=lambda t: _tra_cho_phan_xu(bot_id, cfg, t, doc_scope))
             except Exception as e:      # noqa: BLE001 - hỏng thì IM, không tự mở miệng
                 print(f"[reply_policy {bot_id}] {type(e).__name__}: {e}", file=sys.stderr)
+                record_customer_message(cfg, meta or {}, text)
                 return {"text": "", "files": [], "im_lang": True}
             if dec.verdict != "reply":
-                # The judge may still put a reaction on the message while staying quiet (0.334.0).
+                # Group talk the bot leaves alone still goes to the inbox (2026-12-17, see `FILED_SILENCES`). The
+                # judge may still put a reaction on the message while staying quiet (0.334.0).
+                record_customer_message(cfg, meta or {}, text)
                 return {"text": "", "files": [], "im_lang": True, "reaction": dec.reaction or None}
             rp_dec = dec
             tl = dec.doc or await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
         elif tu_dong:
             if not chatbot_tu_dong.nhin_nhu_cau_hoi(text)[0]:
+                record_customer_message(cfg, meta or {}, text)      # left alone, still filed (see `FILED_SILENCES`)
                 return {"text": "", "files": [], "im_lang": True}
             tl = await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
             ma = "" if tl.get("co") else "khong_co_tai_lieu"
             if ma:
                 _ghi_bo_qua(bot_id, cfg, meta, text, ma, tl)
+                record_customer_message(cfg, meta or {}, text)
                 return {"text": "", "files": [], "im_lang": True}
         # Không còn trần số câu trả lời nào (chủ gỡ 2026-10-07): mỗi người mỗi giờ ở 0.85.4, lúc bot TỰ lên
         # tiếng trong nhóm ở 0.85.5. Nói hay im là việc của bộ phán xử và mô hình.
@@ -4252,10 +4272,18 @@ def _try_reason(code: str) -> str:
     return chatbot_tu_dong.ly_do_de_doc(code)
 
 
+def chat_folder(chat) -> str:
+    """The folder name a chat's files go in under `inbox/khach`: its id with anything but letters, digits, "-", "_"
+    and "." made "_", never empty, never "." or "..". Group files used to land loose in `inbox/khach`, so nobody could
+    tell which group a photo came from, and two groups' `photo_<message id>.jpg` took each other's name (#2237)."""
+    s = re.sub(r"[^A-Za-z0-9_.-]", "_", str(chat or "").strip())[:80].strip(".")
+    return s or "chat"
+
+
 def _inbox_dir(bot_cfg: dict):
     def _fn(chat):
         root = _deps["brain_root"](bot_cfg["brain"])
-        return str(Path(root) / "inbox" / "khach")
+        return str(Path(root) / "inbox" / "khach" / chat_folder(chat))
     return _fn
 
 
@@ -4394,7 +4422,74 @@ def release_admin_token(kenh: str) -> list:
     return out
 
 
+def _make_filing_fn(bot_id: str):
+    """answer_fn and precheck_fn of a filing transport (`start_filing`): the message goes to the inbox, nothing else."""
+    def _file(text, meta=None, progress=None):
+        cfg = chatbot_store.get_bot(bot_id)
+        if cfg:
+            record_customer_message(cfg, meta or {}, text)
+        return {}
+
+    async def _answer(text, meta=None, progress=None):
+        _file(text, meta)
+        return {"text": "", "files": [], "im_lang": True}
+    return _file, _answer
+
+
+def files_while_off(kenh: str) -> bool:
+    """Does this channel keep filing a switched-off bot's messages? Only a transport that says so (class attribute
+    `FILES_WHILE_OFF = True`): one that reads without taking anything from another reader, such as a change feed a
+    Store pack polls. Telegram and Zalo Bot hand each update to ONE reader, so polling them for a bot the owner turned
+    off would steal updates from whatever else now uses that token; they never say so."""
+    return bool(getattr(_lop_kenh(str(kenh or "")), "FILES_WHILE_OFF", False))
+
+
+def start_filing(bot_id: str) -> int:
+    """A switched-off bot keeps its inbox (issue #2515): every channel account of it whose transport `files_while_off`
+    keeps reading, and each customer message is filed in the inbox with no turn, no command, no reply, no bell. Staff
+    answer by hand from the inbox as usual. Restarts what already runs. Returns how many accounts file. Does nothing
+    for an enabled or running bot: `start_bot` stops these first (two readers of one account would share its state)."""
+    stop_filing(bot_id)
+    cfg = chatbot_store.get_bot(bot_id)
+    if not cfg or cfg.get("enabled") or bot_id in _RUNNING:
+        return 0
+    file_fn, answer_fn = _make_filing_fn(bot_id)
+    pollers = {}
+    for tk, token in chatbot_store.tokens(bot_id):
+        kenh = str(tk.get("channel") or "")
+        if not token or not files_while_off(kenh) or token == _admin_token(kenh):
+            continue
+        aid = tk["id"]
+        try:
+            tb = _lop_kenh(kenh)(token, "", _gan_tai_khoan(answer_fn, aid, 1), None,
+                                 download_dir=_inbox_dir(cfg), commands=[],
+                                 precheck_fn=_gan_tai_khoan(file_fn, aid, 1),
+                                 event_fn=_make_event_fn(bot_id), giau_trang_thai=True)
+            tb.account_id = aid
+            tb.javis_bot_id = bot_id
+            tb.filing_only = True
+            tb.start()
+        except Exception as e:      # noqa: BLE001 - one account that cannot start never stops the others
+            print(f"[chatbot filing {bot_id}] {type(e).__name__}: {e}", file=sys.stderr)
+            continue
+        pollers[aid] = tb
+    if pollers:
+        _FILING[bot_id] = pollers
+    return len(pollers)
+
+
+def stop_filing(bot_id: str) -> bool:
+    pollers = _FILING.pop(bot_id, None)
+    for tb in (pollers or {}).values():
+        try:
+            tb.stop()
+        except Exception as e:      # noqa: BLE001
+            print(f"[chatbot filing stop {bot_id}] {e}", file=sys.stderr)
+    return bool(pollers)
+
+
 def stop_bot(bot_id: str) -> bool:
+    stop_filing(bot_id)
     run = _RUNNING.pop(bot_id, None)
     if not run:
         return False
@@ -4442,7 +4537,9 @@ def status(bot_id: str) -> dict:
     """
     run = _RUNNING.get(bot_id)
     if not run:
-        return {"running": False, "state": "off", "last_error": "", "answered": 0, "accounts": []}
+        # `filing`: accounts still filing into the inbox while the bot is off (`start_filing`).
+        return {"running": False, "state": "off", "last_error": "", "answered": 0, "accounts": [],
+                "filing": len(_FILING.get(bot_id) or {})}
     ds = [_trang_thai_poller(tb) for tb in (run.get("pollers") or {}).values()]
     if not ds:
         return {"running": False, "state": "off", "last_error": "", "answered": 0, "accounts": []}
@@ -4485,6 +4582,13 @@ def sync_all() -> dict:
             ok += 1
         else:
             loi[bid] = err
+    # A switched-off bot whose channel keeps its inbox (`start_filing`); a bot that no longer exists files nothing.
+    co = {b["id"] for b in chatbot_store.list_bots()}
+    for bid in list(_FILING):
+        if bid not in co or bid in muon:
+            stop_filing(bid)
+    for bid in co - set(muon) - set(_FILING):
+        start_filing(bid)
     return {"running": ok, "errors": loi}
 
 
@@ -4514,3 +4618,5 @@ def quen_bot(bot_id: str) -> None:
 def stop_all() -> None:
     for bid in list(_RUNNING):
         stop_bot(bid)
+    for bid in list(_FILING):
+        stop_filing(bid)
