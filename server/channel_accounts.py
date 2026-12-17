@@ -23,9 +23,8 @@ bot ghi cùng khoá về một cuộc). Không ghi gì xuống kho.
 """
 from __future__ import annotations
 
-import json
+import json_store
 import kept
-import os
 import threading
 import time
 import uuid
@@ -65,28 +64,15 @@ _TEXT = kept.Value(lambda: _read_text(), key=lambda: str(STORE_PATH), name="chan
 
 
 def _load() -> dict:
-    try:
-        text = _TEXT.get()
-        if text is None:
-            return {"version": 1, "accounts": []}
-        d = json.loads(text)
-    except Exception:
-        try:
-            STORE_PATH.rename(STORE_PATH.with_suffix(".json.hong"))
-        except Exception:
-            pass
-        _TEXT.drop()
-        return {"version": 1, "accounts": []}
+    # json_store: only text that is not JSON is moved aside; a read error (EMFILE...) keeps the file (#2512).
+    d = json_store.load(STORE_PATH, _TEXT.get, lambda: {"version": 1, "accounts": []}, drop=_TEXT.drop)
     if not isinstance(d, dict) or not isinstance(d.get("accounts"), list):
         return {"version": 1, "accounts": []}
     return d
 
 
 def _save(d: dict) -> None:
-    STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STORE_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, STORE_PATH)
+    json_store.save(STORE_PATH, d)   # atomic; refuses the empty stand-in of a store that could not be read
     _TEXT.drop()
 
 

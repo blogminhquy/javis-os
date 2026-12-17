@@ -17,8 +17,8 @@ Xem docs/dev/2026-08-bot-chuyen-trach-spec.md.
 from __future__ import annotations
 
 import json
+import json_store
 import kept
-import os
 import re
 import threading
 import time
@@ -241,20 +241,9 @@ _TEXT = kept.Value(lambda: _read_text(), key=lambda: str(STORE_PATH), name="chat
 
 
 def _load() -> dict:
-    try:
-        text = _TEXT.get()
-        if text is None:
-            return {"version": 1, "bots": []}
-        d = json.loads(text)
-    except Exception:
-        # File hỏng (sửa tay, đĩa đầy giữa chừng): KHÔNG xoá, đổi tên để còn cứu, rồi bắt đầu lại.
-        # Mất danh sách bot đã đau, mất luôn bản gốc để dò thì không cứu được nữa.
-        try:
-            STORE_PATH.rename(STORE_PATH.with_suffix(".json.hong"))
-        except Exception:
-            pass
-        _TEXT.drop()
-        return {"version": 1, "bots": []}
+    # A broken file (hand edit, full disk mid-write) is moved aside, never deleted, so it can still be rescued.
+    # A read error (EMFILE...) is not a broken file: json_store keeps it and hands back the last good copy (#2505).
+    d = json_store.load(STORE_PATH, _TEXT.get, lambda: {"version": 1, "bots": []}, drop=_TEXT.drop)
     if not isinstance(d, dict) or not isinstance(d.get("bots"), list):
         return {"version": 1, "bots": []}
     if _di_tru(d):
@@ -283,10 +272,7 @@ def _di_tru(d: dict) -> bool:
 
 
 def _save(d: dict) -> None:
-    STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STORE_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, STORE_PATH)   # ghi nguyên tử: mất điện giữa chừng không để lại file cụt
+    json_store.save(STORE_PATH, d)   # atomic: a power cut mid-write leaves no truncated file
     _TEXT.drop()
 
 

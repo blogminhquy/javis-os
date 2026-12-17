@@ -42,6 +42,7 @@ from __future__ import annotations
 import asyncio
 import calendar
 import json
+import json_store
 import kept
 import re
 import time
@@ -722,33 +723,32 @@ class MyTasks:
         return Path(self.deps.brain_root(brain)) / "Javis" / STORE
 
     def load(self, brain: str) -> dict:
+        # A file that is not JSON is kept aside, never silently overwritten. A read error (EMFILE...) keeps the file
+        # and hands back the last good copy, or an empty store `save` refuses to write (json_store, #2512).
         p = self._path(brain)
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(d, dict):
-                d.setdefault("tasks", [])
-                d.setdefault("projects", [])
-                d.setdefault("rev", 0)
-                for t in d["tasks"]:
-                    if isinstance(t, dict) and not isinstance(t.get("tags"), list):
-                        t["tags"] = task_tags(t)
-                return d
-        except FileNotFoundError:
-            pass
-        except Exception as e:   # a broken file is kept aside, never silently overwritten
-            try:
-                p.rename(p.with_suffix(".broken-%d.json" % int(_now())))
-            except Exception:
-                pass
-            print(f"[my-tasks] unreadable store {p}: {type(e).__name__}: {e}")
-        return {"tasks": [], "projects": [], "rev": 0}
+        d = json_store.load(p, empty=lambda: {"tasks": [], "projects": [], "rev": 0})
+        if not isinstance(d, dict):
+            return {"tasks": [], "projects": [], "rev": 0}
+        if not isinstance(d.get("tasks", []), list):   # JSON, but not a task store: keep it aside as well
+            json_store.quarantine(p)
+            return {"tasks": [], "projects": [], "rev": 0}
+        d.setdefault("tasks", [])
+        d.setdefault("projects", [])
+        d.setdefault("rev", 0)
+        for t in d["tasks"]:
+            if isinstance(t, dict) and not isinstance(t.get("tags"), list):
+                t["tags"] = task_tags(t)
+        return d
 
     def save(self, brain: str, data: dict) -> None:
+        p = self._path(brain)
+        json_store.guard(data, p)
         data["rev"] = int(data.get("rev") or 0) + 1
         data["tasks"] = data.get("tasks", [])[-MAX_TASKS:]
-        p = self._path(brain)
         p.parent.mkdir(parents=True, exist_ok=True)
-        self.deps.atomic_write_text(str(p), json.dumps(data, ensure_ascii=False, indent=1))
+        text = json.dumps(data, ensure_ascii=False, indent=1)
+        self.deps.atomic_write_text(str(p), text)
+        json_store.remember(p, text)
 
     @staticmethod
     def _find(data: dict, tid: str) -> Optional[dict]:

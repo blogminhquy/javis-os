@@ -89,6 +89,50 @@ class ReaderTests(unittest.TestCase):
         gc.collect()
         self.assertLessEqual(len(self.store._rconns), 1, "readers of ended threads are released")
 
+    def test_a_finished_thread_closes_its_reader_without_the_gc(self):
+        """#2512: a dead thread's reader stayed open until the garbage collector ran (sqlite3 connections sit in a
+        reference cycle), so a busy server held one conversations.db file per recent thread."""
+        import gc
+        sid = self.store.get_or_create(None, brain="brain", engine="t", model="t")
+        gc.disable()
+        try:
+            for _ in range(30):
+                t = threading.Thread(target=lambda: self.store.get_session(sid))
+                t.start()
+                t.join()
+            time.sleep(0.05)
+            self.assertEqual(self.store._nreaders, 0, "every ended thread closed its reader at once")
+        finally:
+            gc.enable()
+
+    def test_readers_are_capped(self):
+        """#2512: one reader per thread meant about 90 open conversations.db files on a server with many threads."""
+        sid = self.store.get_or_create(None, brain="brain", engine="t", model="t")
+        n = sessions.MAX_READERS + 8
+        ready, go = threading.Barrier(n + 1), threading.Event()
+        own, rows = [], []
+
+        def read():
+            rows.append(self.store.get_session(sid)["id"])
+            own.append(getattr(self.store._rlocal, "conn", None) is not None)
+            ready.wait(5)
+            go.wait(5)
+
+        ts = [threading.Thread(target=read) for _ in range(n)]
+        for t in ts:
+            t.start()
+        ready.wait(5)
+        try:
+            self.assertEqual(sum(own), sessions.MAX_READERS, "only MAX_READERS threads hold a reader")
+            self.assertEqual(self.store._nreaders, sessions.MAX_READERS)
+            self.assertEqual(rows, [sid] * n, "the threads past the cap still read, through the shared connection")
+        finally:
+            go.set()
+            for t in ts:
+                t.join()
+        time.sleep(0.05)
+        self.assertEqual(self.store._nreaders, 0)
+
     def test_readers_are_read_only(self):
         sid = self.store.get_or_create(None, brain="brain", engine="t", model="t")
         self.store.get_session(sid)
