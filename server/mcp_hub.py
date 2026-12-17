@@ -1344,13 +1344,13 @@ def _account_read_closed(vault_root) -> str:
     return ""
 
 
-def _account_read_refusal(p, vault_root) -> str:
+def _account_read_refusal(p, vault_root, checked=False) -> str:
     """For an account's turn: `_account_read_closed`, then a refusal when `p` is in one of the owner's private folders
     of the brain (`account_private_rel`). "" for every other turn and every other path."""
     who = _hub_account()
     if not who:
         return ""
-    closed = _account_read_closed(vault_root)
+    closed = "" if checked else _account_read_closed(vault_root)
     if closed:
         return closed
     if p is not None and _private_in(p, _account_brain_roots(vault_root, who)):
@@ -1538,7 +1538,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
                     f"được. Javis khoá tool file trong brain để một lượt chat không đọc lung "
                     f"tung trên máy. Đọc được: đường dẫn tương đối trong brain, và file người "
                     f"dùng vừa đính kèm vào khung chat.")
-        refused = _account_read_refusal(p, vault_root)
+        refused = _account_read_refusal(p, vault_root, checked=True)
         if refused:
             return refused
         if not p.is_file():
@@ -1582,7 +1582,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             p = _main_brain_path(vault_root, (args or {}).get("path"), for_bot)
             if p is None:
                 raise
-        refused = _account_read_refusal(p, vault_root)
+        refused = _account_read_refusal(p, vault_root, checked=True)
         if refused:
             return refused
         if not p.is_dir():

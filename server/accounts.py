@@ -230,7 +230,9 @@ def create(user_id, name="", password="") -> dict:
             rec["password_changed"] = rec["created"]
         records[clean] = rec
         _write(records)
-        return _public(rec)
+    # Leftovers of an account of the same name removed before 0.756 (or by hand): the new one starts with nothing.
+    _forget_everywhere(clean)
+    return _public(rec)
 
 
 def _change(user_id, edit) -> dict:

@@ -530,11 +530,12 @@ Nhóm chat team trước chỉ có chủ và agent. Giờ chủ thêm được n
 - Đã đọc: người dùng con trỏ `team_people.read_msg_id` (`sessions.team_unread_for` bỏ tin của chính họ); `teams.read_at`
   của chủ không bao giờ bị route của người chạm tới. Sự kiện đọc chỉ gửi về socket của chính người đó.
 - Thông báo: chỉ người được nêu trong `people` của tin, một lần mỗi (nhóm, tin, người), bỏ qua khi họ tắt thông báo,
-  vào hộp thư riêng của họ (`_bo_vao_hom_thu(..., user_id=...)`). Thông báo cho người không phải chủ không qua luật
+  vào hộp thư riêng của họ (`_bo_vao_hom_thu(..., user_id=...)`). Thông báo nhắc tên trong nhóm cho người không phải chủ không qua luật
   thông báo, sổ "cần làm", ngân sách đẩy hay thống kê của chủ (`main._person_decision`, 2026-12-17): khẩn thì rung máy
   của người đó, còn lại vào chuông ở dạng đã đọc; làm mới chuông chỉ gửi tới socket của người đó (`_member_send`), không
   tới socket của chủ. Mức khẩn nhiều nhất một lần mỗi phút cho mỗi (nhóm,
-  người gửi, người nhận), các lần sau trong phút đó là thông báo lặng.
+  người gửi, người nhận), các lần sau trong phút đó là thông báo lặng. Báo cáo việc nền của tài khoản
+  (`_notify_owner(user_id=...)`) vẫn đi qua luật thông báo của chủ: để đợt sau.
 - Gói WS: `TeamApi.fan_out` gửi bản đã làm sạch tới từng người (`TeamApiDeps.member_publish` = `main._member_send`).
   Tin đăng ngoài bộ chạy nhóm (lượt nhịp) phải gọi thêm `main._team_people_fan_out`.
 - Agent chạy bằng quyền của chủ, nên chữ của người KHÔNG được vào prompt của agent hay bộ phán xử: đọc tin cho prompt

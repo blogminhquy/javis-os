@@ -299,7 +299,10 @@ def _resolved(text, cwd) -> "Path | None":
     """The folder or file a path argument points at, resolved against the turn's folder; for a pattern, the folder
     before its first pattern part. None when it is not a path at all."""
     t = str(text or "").strip().strip("\"'`").replace("\\", "/")
-    if not t or "\n" in t or len(t) > 4096:
+    for pre in ("//?/", "//./"):           # Windows long-path and device prefixes name the same file
+        if t.startswith(pre):
+            t = t[len(pre):]
+    if not t:
         return None
     try:
         t = os.path.expanduser(t)
@@ -313,8 +316,15 @@ def _resolved(text, cwd) -> "Path | None":
         return None
 
 
+def _fold(p: Path) -> str:
+    """A path as the file system compares it: case folded where names are not case sensitive (Windows, macOS)."""
+    s = p.as_posix()
+    return s.casefold() if sys.platform in ("win32", "darwin") else s
+
+
 def _inside(p: Path, root: Path) -> bool:
-    return p == root or root in p.parents
+    a, b = _fold(p), _fold(root).rstrip("/")
+    return a == b or a.startswith(b + "/")
 
 
 def _key_roots() -> list:
@@ -373,6 +383,8 @@ def grok_args_refusal(name, args, cwd, secrets=()) -> str:
             return f"a read of {hit}"
         if _KEY_NAME_RE.search(str(s).strip().strip("\"'`").replace("\\", "/").rstrip("/")):
             return "a read of a key file"
+        if "\x00" in s or ("\n" in s and "/" in s) or len(s) > 4096:
+            return "a read step with an argument Javis cannot judge"
         p = _resolved(s, cwd)
         if p is None:
             continue

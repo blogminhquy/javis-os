@@ -9,7 +9,7 @@ title: Tighter isolation for signed-in users who are not the owner
 - **Khoá hay rút quyền có hiệu lực ngay giữa lượt đang chạy**, và kết quả công cụ đã lưu chỉ mở cho người có quyền với kết nối đó.
 
 ### Sửa lỗi
-- **Xoá một tài khoản không để lại gì cho tài khoản mới cùng tên**: nhóm, cuộc chat, việc, file tải lên và thông báo cũ không chuyển sang người mới. Thông báo nhóm của người dùng khác không còn tính vào ngân sách và cài đặt thông báo của chủ.
+- **Xoá một tài khoản không để lại gì cho tài khoản mới cùng tên**: nhóm, cuộc chat, việc, file tải lên và thông báo cũ không chuyển sang người mới, kể cả tài khoản đã xoá từ trước bản này. Thông báo nhắc tên trong nhóm của người dùng khác không còn tính vào ngân sách và cài đặt thông báo của chủ.
 
 ## en
 ### Security
@@ -18,4 +18,4 @@ title: Tighter isolation for signed-in users who are not the owner
 - **Locking an account or taking access back now stops a turn already running**, and stored tool results open only to someone granted that connection.
 
 ### Fixed
-- **Removing an account leaves nothing to a new account with the same name**: old teams, chats, jobs, uploads and notices do not carry over. Team notices for other users no longer count against the owner's notification settings and budget.
+- **Removing an account leaves nothing to a new account with the same name**: old teams, chats, jobs, uploads and notices do not carry over, accounts removed before this version included. Team mention notices for other users no longer count against the owner's notification settings and budget.

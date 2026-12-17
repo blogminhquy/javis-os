@@ -437,6 +437,13 @@ try:
 except accounts.AccountError as e:
     took = e.code != "bad_id"
 check("3. an account cannot be created with the reserved id", not took)
+# Leftovers of an account removed before this release (rows still under its plain id) go when a new one is created.
+sid_old = ss.create_session(brain="brain", user_id="tam")
+st.add_person(tid, "tam")
+check("3. set up: rows under an id no account holds", ss.session_user(sid_old) == "tam")
+accounts.create("tam", "Tam", "pw-tam-1234")
+check("3. a new account does not inherit rows left under its id", ss.session_user(sid_old) != "tam"
+      and not st.teams_of_person("tam"), (ss.session_user(sid_old), st.teams_of_person("tam")))
 
 print()
 if _fails:
