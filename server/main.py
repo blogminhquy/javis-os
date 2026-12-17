@@ -217,6 +217,7 @@ import workflow_graph          # Phase 10: workflow -> capability graph (thuần
 import workflow_runtime        # Phase 10: chạy graph có checkpoint/resume
 import write_path_runtime    # Phase 9: write có xác nhận, idempotency và reconcile
 from telegram_bot import TelegramBot, parse_chat_ids as tg_parse_ids
+import telegram_bot
 import telegram_reply_buttons   # tap buttons under the owner's Telegram messages (#2184)
 import zalo_bot   # kênh Zalo Bot của chủ (API chính thức) - cùng khế ước với TelegramBot
 import owner_channels   # owner's control channels on Slack and WhatsApp (0.71.0)
@@ -18137,24 +18138,8 @@ async def _tg_send_to(chat_id, text) -> tuple:
     targets = [cid] if (cid and cid in ids) else []   # 2026-12-15: an empty list allows nobody here either
     if not targets:
         return False, "Chưa có chat_id đích" if not cid else "Chat này không nằm trong danh sách được phép"
-    import httpx
-    ok_any, errs = False, []
-    try:
-        async with httpx.AsyncClient(timeout=15) as c:
-            for t in targets:
-                try:
-                    r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                                     json={"chat_id": t, "text": text})
-                    d = r.json() if r.content else {}
-                    if d.get("ok"):
-                        ok_any = True
-                    else:
-                        errs.append(str(d.get("description") or f"HTTP {r.status_code}")[:80])
-                except Exception as e:
-                    errs.append(type(e).__name__)
-    except Exception as e:
-        return False, f"{type(e).__name__}: {e}"
-    return ok_any, "; ".join(e for e in errs if e)[:200]
+    # #2470: the same MarkdownV2 + plain fallback + chunking a chat reply gets, not raw markdown in one message.
+    return await telegram_bot.send_message(token, targets[0], text)
 
 
 def khoi_viec(viec) -> str:
@@ -18803,20 +18788,8 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     return True, ""
 
 
-# Trần một tin Telegram là 4096 ký tự; dài hơn là API trả 400 và tin KHÔNG tới, im lặng.
-_TRAN_TIN_TG = 3900
-
-
-def _cat_cho_tg(text: str) -> str:
-    """Cắt cho vừa trần Telegram, và NÓI RA là đã cắt.
-
-    Cắt lặng thì người đọc tưởng mình đã đọc hết. Kết quả đầy đủ luôn còn trong hòm thư và
-    trang Việc, nên câu đuôi chỉ cần chỉ đường về đó.
-    """
-    t = str(text or "")
-    if len(t) <= _TRAN_TIN_TG:
-        return t
-    return t[:_TRAN_TIN_TG].rstrip() + "\n\n… (còn nữa - xem đầy đủ trong hòm thư của Javis)"
+# #2470: a long report goes as several Telegram messages, up to this many; past that the last one points to the inbox.
+_TG_REPORT_MAX_PARTS = 8
 
 
 async def _gui_qua_kenh(owner_chat, text, *, ngan="", viec=None, web="", card="", buttons=None) -> tuple:
@@ -18858,22 +18831,16 @@ async def _gui_qua_kenh(owner_chat, text, *, ngan="", viec=None, web="", card=""
     # someone else sharing the bot). `_report_route` already put the owner's own id here when it is known.
     if not cid or cid not in ids:
         return False, ("Không rõ người nhận Telegram" if not cid else "Chat Telegram này không nằm trong danh sách được phép")
-    target = cid
-    payload = {"chat_id": target, "text": _cat_cho_tg(text)}
-    keys = telegram_reply_buttons.keyboard(target, buttons) if buttons else None
+    keys = telegram_reply_buttons.keyboard(cid, buttons) if buttons else None
     if keys:
         # #2184: a draft to approve gets tap buttons in place of its numbered list.
-        payload.update(text=_cat_cho_tg(channel_context.drop_button_list(text, buttons)), reply_markup=keys)
-    import httpx
-    try:
-        async with httpx.AsyncClient(timeout=15) as c:
-            r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload)
-            d = r.json() if r.content else {}
-            if d.get("ok"):
-                return True, ""
-            return False, str(d.get("description") or f"HTTP {r.status_code}")[:200]
-    except Exception as e:
-        return False, f"{type(e).__name__}: {e}"
+        text = channel_context.drop_button_list(text, buttons)
+    # #2470: formatted like a chat reply (MarkdownV2, plain text when Telegram cannot parse it), split into several
+    # messages instead of cut at one, buttons on the last one.
+    return await telegram_bot.send_message(
+        token, cid, text, reply_markup=keys, max_parts=_TG_REPORT_MAX_PARTS,
+        more_note=localefmt.chu("… (còn nữa - xem đầy đủ trong hòm thư của Javis)",
+                                "… (more - read the full text in the Javis inbox)"))
 
 
 def _loop_mcp_allow():

@@ -191,9 +191,16 @@ def md_to_mdv2(text: str) -> str:
     # 2) inline code
     t = re.sub(r"`([^`\n]+)`",
                lambda m: _stash("`" + m.group(1).replace("\\", "\\\\").replace("`", "\\`") + "`"), t)
+    # 2b) #2470: a markdown table, a [[wikilink]] and a link to a file inside the brain have no MarkdownV2 form and
+    #     used to arrive as literal pipes and brackets. A table row becomes a "label: value" line, the other two
+    #     keep only their label.
+    t = _tables_to_lines(t)
+    t = re.sub(r"\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]+))?\]\]",
+               lambda m: (m.group(2) or m.group(1).split("#")[0].rsplit("/", 1)[-1] or m.group(1)).strip(), t)
+    t = re.sub(r"!?\[([^\]\n]+)\]\((?!https?://)[^()\s]+\)", lambda m: m.group(1), t)
     # 3) link [text](url) - trong URL chỉ cần escape ')' và '\'; cho phép 1 tầng
     #    ngoặc lồng trong URL (kiểu wikipedia .../Python_(language))
-    t = re.sub(r"\[([^\]\n]+)\]\((https?://(?:[^()\s]|\([^()\s]*\))+)\)",
+    t = re.sub(r"!?\[([^\]\n]+)\]\((https?://(?:[^()\s]|\([^()\s]*\))+)\)",
                lambda m: _stash("[" + _esc_mdv2(m.group(1)) + "](" +
                                 m.group(2).replace("\\", "\\\\").replace(")", "\\)") + ")"), t)
     # 4) heading → đậm
@@ -206,6 +213,39 @@ def md_to_mdv2(text: str) -> str:
     for k, v in ph.items():
         t = t.replace(k, v)
     return t
+
+
+_TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+
+
+def _table_cells(line: str) -> list:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def _tables_to_lines(text: str) -> str:
+    """A markdown table (header row, `|---|` row, body rows) as one line per body row: `- first: h2 v2; h3 v3`.
+    Telegram draws no tables, and a phone screen cannot fit a wide one anyway."""
+    lines = text.split("\n")
+    out, i = [], 0
+    while i < len(lines):
+        if ("|" in lines[i] and i + 1 < len(lines) and _TABLE_SEP_RE.match(lines[i + 1])
+                and "|" in lines[i + 1]):
+            head = _table_cells(lines[i])
+            i += 2
+            while i < len(lines) and "|" in lines[i] and lines[i].strip():
+                cells = _table_cells(lines[i])
+                first = cells[0] if cells else ""
+                rest = [(head[k] if k < len(head) else "", v) for k, v in enumerate(cells) if k and v]
+                if len(head) == 2 and len(rest) == 1:
+                    out.append(f"- {first}: {rest[0][1]}")
+                else:
+                    tail = "; ".join(f"{h}: {v}" if h else v for h, v in rest)
+                    out.append(f"- {first}: {tail}" if tail else f"- {first}")
+                i += 1
+            continue
+        out.append(lines[i])
+        i += 1
+    return "\n".join(out)
 
 
 def _chunks(text: str, size: int = MAX_CHUNK) -> list:
@@ -228,6 +268,75 @@ def _chunks(text: str, size: int = MAX_CHUNK) -> list:
     if text.strip():
         out.append(text)
     return out
+
+
+def _parse_failed(r, d: dict) -> bool:
+    """Telegram refused the MarkdownV2 text itself (HTTP 400), so the same chunk may still go as plain text. Any other
+    refusal (blocked bot, unknown chat, 429 after the waits) would fail the plain try the same way."""
+    code = int(d.get("error_code") or getattr(r, "status_code", 0) or 0)
+    return code == 400
+
+
+async def send_chunks(post, chat, text, *, reply_markup=None, max_parts=0, more_note="") -> tuple:
+    """Send `text` to one chat the way a chat reply goes (#2470): split into chunks that fit, each one MarkdownV2 first,
+    the same chunk as plain text when Telegram cannot parse it, `reply_markup` on the last chunk only. Returns
+    (ok, error); ok means every chunk arrived.
+
+    `post(method, json=...)` is the caller's Bot API call (TelegramBot._post, or the token-only one in send_message).
+    `max_parts` > 0 caps how many messages one report becomes; the last kept part then ends with `more_note`."""
+    text = str(text or "").strip()
+    if not text:
+        return False, "empty message"
+    chunks = _chunks(text)
+    if max_parts and len(chunks) > max_parts:
+        chunks = chunks[:max_parts]
+        if more_note:
+            chunks[-1] = chunks[-1].rstrip() + "\n\n" + more_note
+    err = ""
+    for idx, chunk in enumerate(chunks):
+        base = {"chat_id": chat, "text": chunk}
+        if reply_markup is not None and idx == len(chunks) - 1:
+            base["reply_markup"] = reply_markup
+        sent = False
+        for use_md in (True, False):
+            payload = dict(base)
+            if use_md:
+                payload["text"] = md_to_mdv2(chunk)
+                payload["parse_mode"] = "MarkdownV2"
+            try:
+                r = await post("sendMessage", json=payload)
+                d = r.json() if r.content else {}
+            except Exception as e:
+                return False, f"{type(e).__name__}: {e}"
+            if d.get("ok"):
+                sent = True
+                break
+            err = str(d.get("description") or f"HTTP {r.status_code}")[:200]
+            if use_md and not _parse_failed(r, d):
+                break
+        if not sent:
+            return False, err or "Telegram refused the message"
+    return True, ""
+
+
+async def send_message(token, chat, text, *, reply_markup=None, max_parts=0, more_note="") -> tuple:
+    """`send_chunks` for a caller that holds only the bot token (owner reports, reminders, background results), not a
+    running TelegramBot. Waits out HTTP 429 like TelegramBot._post."""
+    async with httpx.AsyncClient(timeout=httpx.Timeout(30.0)) as client:
+        async def post(method, **kwargs):
+            r = None
+            for attempt in range(RETRY_429 + 1):
+                r = await client.post(TG_API.format(token=token, method=method), **kwargs)
+                if getattr(r, "status_code", 200) != 429 or attempt == RETRY_429:
+                    return r
+                try:
+                    wait = int(((r.json() or {}).get("parameters") or {}).get("retry_after") or 1)
+                except Exception:
+                    wait = 1
+                await asyncio.sleep(max(1, min(wait, RETRY_MAX_WAIT)))
+            return r
+        return await send_chunks(post, chat, text, reply_markup=reply_markup, max_parts=max_parts,
+                                 more_note=more_note)
 
 
 def other_text(msg: dict):
@@ -464,27 +573,8 @@ class TelegramBot(HangLuot):
         text = str(text or "").strip()
         if not text:
             return False, "tin rỗng"
-        loi = ""
         async with httpx.AsyncClient(timeout=httpx.Timeout(30.0)) as client:
-            for chunk in _chunks(text):
-                da_gui = False
-                for use_md in (True, False):
-                    payload = {"chat_id": chat, "text": chunk}
-                    if use_md:
-                        payload["text"] = md_to_mdv2(chunk)
-                        payload["parse_mode"] = "MarkdownV2"
-                    try:
-                        r = await self._post(client, "sendMessage", json=payload)
-                        d = r.json() if r.content else {}
-                    except Exception as e:
-                        return False, f"{type(e).__name__}: {e}"
-                    if d.get("ok"):
-                        da_gui = True
-                        break
-                    loi = str(d.get("description") or f"HTTP {r.status_code}")
-                if not da_gui:
-                    return False, loi or "Telegram từ chối"
-        return True, ""
+            return await send_chunks(lambda method, **kw: self._post(client, method, **kw), chat, text)
 
     async def send_file(self, path, caption="", chat=None, thread_id=None):
         """Send one file to the chat (default: the FIRST id of the whitelist, the bot's owner). Returns (ok, error).
