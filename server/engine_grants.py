@@ -5,7 +5,8 @@ it fences the hub's, so without a grant they run held: Grok Build with no tools 
 first step of its own (main._grok_member_stream, main._antigravity_bot_stream). The owner can give one person more,
 through the permission provider (`access.engine_allowed`, question kind "engine"):
 
-- Grok Build: its own file read tools, and the account's hub tools through a "javis" server keyed to that turn alone.
+- Grok Build: its own file read tools, and the account's hub tools through a server keyed to that turn alone
+  (GROK_HUB_SERVER, a name of its own so it never shares a name with a server of the owner's Grok config).
   It runs at the read-only level (no write, no shell: `grok_cli.permission_cho_mode("suggest")`) with its own web tools
   refused as well (GROK_WEB_DENY), and a tripwire ends the turn at any step that is neither a read tool Javis knows nor
   one of the account's hub tools (`grok_step_ok`). Grok's read tools reach every file the server can read, so WARNINGS
@@ -49,8 +50,14 @@ GROK_READ_TOOLS = frozenset({"read_file", "list_dir", "grep", "glob", "read", "l
 # at the step and drops its text, but the request itself has gone out by then.
 GROK_WEB_DENY = ("WebFetch(*)", "WebSearch(*)")
 
-# The prefixes an MCP tool name may carry in a Grok event, server "javis" only.
-_HUB_PREFIXES = ("mcp__javis__", "javis__", "javis/", "javis.", "javis:")
+# The name of the account's hub server in a granted Grok turn. Not "javis": the owner's own Grok config may hold a
+# "javis" (Javis's own endpoint, with the owner's rights), and whether the folder's server of the same name replaces it
+# is not measured. With a name of its own, a step of the owner's "javis" never passes as the account's.
+GROK_HUB_SERVER = "javis_member"
+
+# The prefixes an MCP tool name may carry in a Grok event, that server only.
+_HUB_PREFIXES = tuple(f"{a}{GROK_HUB_SERVER}{b}" for a, b in (("mcp__", "__"), ("", "__"), ("", "/"), ("", "."),
+                                                                ("", ":")))
 
 # Shown to the owner next to a person before and after the grant (Javis Team's member screen reads it from here).
 # label: the short line on the member's row; text: the warning before the switch is turned on.
@@ -173,7 +180,7 @@ class Recheck:
 
 
 def hub_name(name) -> tuple:
-    """(tool, prefixed): the hub tool a Grok step names, without the "javis" server's prefix, and whether it carried
+    """(tool, prefixed): the hub tool a Grok step names, without GROK_HUB_SERVER's prefix, and whether it carried
     that prefix. A bare name is returned as it is: it may be the hub's tool or another server's of the same name."""
     n = str(name or "").strip()
     low = n.lower()
@@ -186,7 +193,8 @@ def hub_name(name) -> tuple:
 def grok_step_ok(name, hub_tools, home_servers=()) -> bool:
     """A Grok step a granted account's turn may take: one of Grok's read tools, or one of this account's hub tools.
 
-    A hub tool named without the "javis" prefix is taken as the hub's only while the owner's own Grok config has no
+    A hub tool named under GROK_HUB_SERVER's prefix passes, unless the owner's Grok config has a server of that very
+    name (then no hub step passes). A hub tool named without that prefix is taken as the hub's only while the owner's own Grok config has no
     MCP server (`home_servers`). Otherwise a bare name could be the same name on one of the owner's servers, which Grok
     may load for this turn as well and which would answer the account past the hub's rights; that step ends the turn
     instead. A javis_ name is no exception: the owner may have added Javis's own MCP endpoint, with the owner's rights,
@@ -199,4 +207,7 @@ def grok_step_ok(name, hub_tools, home_servers=()) -> bool:
     tool, prefixed = hub_name(n)
     if tool not in set(hub_tools or ()):
         return False
-    return prefixed or not tuple(home_servers or ())
+    home = tuple(home_servers or ())
+    if GROK_HUB_SERVER in home:
+        return False
+    return prefixed or not home

@@ -399,7 +399,8 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   hai bộ não này vẫn trả lời tài khoản như trước: Grok không công cụ, Antigravity dừng ở bước riêng đầu tiên. Được cấp
   (`access.engine_allowed`, câu hỏi `{"need": "member", "kind": "engine", "engine": <grok-cli|antigravity-cli>}`):
   Grok chạy ở nấc chỉ đọc (`--deny` Write, Edit, Bash, cộng công cụ web riêng `GROK_WEB_DENY`), trong thư mục trống riêng có `.grok/config.toml` chỉ gồm
-  "javis" mang khoá của lượt và một server rỗng đè lên mỗi tên trong cấu hình Grok của chủ
+  server `javis_member` (`GROK_HUB_SERVER`, tên riêng để không trùng "javis" của chủ) mang khoá của lượt và một
+  server rỗng đè lên mỗi tên trong cấu hình Grok của chủ, kể cả "javis"
   (`grok_cli.write_member_config`); bước nào không phải công cụ đọc của Grok hay công cụ hub của tài khoản là dừng
   lượt (`engine_grants.grok_step_ok`; tên công cụ hub trần, không tiền tố "javis", bị từ chối khi cấu hình Grok của
   chủ có server riêng, kể cả tên `javis_`). Bản `grok` không có `--deny` thì quay về đường không công cụ. Antigravity chạy

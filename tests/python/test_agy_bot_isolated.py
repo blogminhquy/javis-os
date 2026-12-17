@@ -260,6 +260,7 @@ def test_hub_steps_do_not_trip(tmp_path):
 
 def test_generic_permission_title_of_a_hub_step_is_allowed(tmp_path):
     for granted in (False, True):
+        (tmp_path / "agy" / "permission_generic.txt").unlink(missing_ok=True)
         cli = bot_cli(tmp_path)
         cli.bot_native_ok = granted
         turn(cli, "HUBGENERIC")

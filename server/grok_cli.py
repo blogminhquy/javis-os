@@ -484,15 +484,15 @@ def _home_server_names() -> list:
     return [str(k) for k in servers] if isinstance(servers, dict) else []
 
 
-def write_member_config(folder, hub: Optional[dict]) -> Optional[str]:
+def write_member_config(folder, hub: Optional[dict], server: str = "javis_member") -> Optional[str]:
     """`<folder>/.grok/config.toml` for one turn of an account given Grok Build's own tools (engine_grants.py, D8):
-    "javis" is that turn's hub entry (or a server with no tools), and every server of the owner's own Grok config is
-    named again as a server with no tools, so the folder's config stands over the owner's servers if Grok lets a
+    `server` (engine_grants.GROK_HUB_SERVER) is that turn's hub entry (or a server with no tools), and every server of
+    the owner's own Grok config, "javis" included, is named again as a server with no tools, so the folder's config stands over the owner's servers if Grok lets a
     folder's server replace a HOME one of the same name (not measured on a real CLI: main._grok_member_granted_stream
     also stops the turn at any tool that is not the account's). Written whole, never merged. None when not written."""
     empty = {"command": sys.executable, "args": ["-I", str(Path(__file__).resolve().with_name("mcp_null_server.py"))]}
-    servers = {name: dict(empty) for name in _home_server_names() if name != "javis"}
-    servers["javis"] = dict(hub) if hub else dict(empty)
+    servers = {name: dict(empty) for name in _home_server_names() if name != server}
+    servers[server] = dict(hub) if hub else dict(empty)
     try:
         p = mcp_config_path(folder)
         p.parent.mkdir(parents=True, exist_ok=True)

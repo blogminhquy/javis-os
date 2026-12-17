@@ -232,7 +232,7 @@ def run_granted(evs):
 try:
     GIVEN["grok-cli"] = True
     ok = run_granted([{"type": "meta", "model": "m"}, {"type": "tool_call", "tool": "read_file"},
-                      {"type": "tool_call", "tool": "mcp__javis__javis_write_file"}, {"type": "text", "content": "done"}])
+                      {"type": "tool_call", "tool": "mcp__javis_member__javis_write_file"}, {"type": "text", "content": "done"}])
     g = GROK["made"][-1]
     check("3. read tools and the account's hub tools pass", [e.get("content") for e in ok if e.get("type") == "text"]
           == ["done"], ok)
@@ -246,8 +246,9 @@ try:
           "turn-key-123" in conf and main.mcp_hub.hub_token() not in conf, conf)
     check("3. ... marked as a bot-held turn of the account's brain", "X-Javis-Bot" in conf
           and main.mcp_hub.vault_header_value(str(_BRAINS / "Lan")) in conf, conf)
-    check("3. the owner's own Grok servers are named again with no tools", "gmail" in conf
-          and "owner.example" not in conf and "mcp_null_server.py" in conf, conf)
+    check("3. the owner's own Grok servers are named again with no tools, 'javis' included", "gmail" in conf
+          and "owner.example" not in conf and "127.0.0.1/x" not in conf and "mcp_null_server.py" in conf, conf)
+    check("3. the account's hub has a server name of its own", f"[mcp_servers.{eg.GROK_HUB_SERVER}]" in conf, conf)
     check("3. told what it may use", "read tools" in (g.instructions or "") and "javis" in (g.instructions or ""))
     for bad in ("run_terminal_command", "write", "search_replace", "image_gen", "gmail_send", "mcp__gmail__send",
                 "web_fetch", "web_search", "webfetch"):
@@ -316,22 +317,27 @@ try:
 finally:
     main.grok_cli.GrokCLI, main._cli_sub_doc, main._cli_do_sau_khac, main.grok_cli.co_co, main._hub_enabled = _real
 
-check("3. grok_step_ok: a hub tool under the javis prefix passes", eg.grok_step_ok("mcp__javis__javis_read_file", HUB))
+check("3. grok_step_ok: a hub tool under the javis prefix passes", eg.grok_step_ok("mcp__javis_member__javis_read_file", HUB))
 check("3. grok_step_ok: a hub tool name under another server's prefix does not",
       not eg.grok_step_ok("mcp__gmail__javis_read_file", HUB))
 check("3. grok_step_ok: an empty name does not", not eg.grok_step_ok("", HUB))
+check("3. grok_step_ok: a step of the owner's own 'javis' server never passes as the account's",
+      not eg.grok_step_ok("mcp__javis__javis_write_file", HUB, ("javis",))
+      and not eg.grok_step_ok("mcp__javis__javis_write_file", HUB, ()))
+check("3. grok_step_ok: an owner server named like the account's hub server stops every hub step",
+      not eg.grok_step_ok("mcp__javis_member__javis_read_file", HUB, (eg.GROK_HUB_SERVER,)))
 ZHUB = HUB | {"zalo_send_message"}
 check("3. grok_step_ok: a bare hub tool passes when the owner's Grok config has no servers",
       eg.grok_step_ok("zalo_send_message", ZHUB, ()))
 check("3. grok_step_ok: a bare hub tool that may be an owner's server's is refused",
       not eg.grok_step_ok("zalo_send_message", ZHUB, ("zalo",)))
-check("3. grok_step_ok: ... passes under the javis prefix", eg.grok_step_ok("mcp__javis__zalo_send_message", ZHUB,
+check("3. grok_step_ok: ... passes under the javis prefix", eg.grok_step_ok("mcp__javis_member__zalo_send_message", ZHUB,
                                                                             ("zalo",)))
 check("3. grok_step_ok: a bare javis_ tool is refused beside owner servers too (one may be Javis's own endpoint)",
       not eg.grok_step_ok("javis_read_file", HUB, ("javis-os",)))
 check("3. grok_step_ok: the web tools are not read tools", not any(eg.grok_step_ok(n, HUB) for n in
                                                                    ("web_fetch", "web_search", "webfetch")))
-check("3. hub_name says whether the javis prefix was there", eg.hub_name("javis__x") == ("x", True)
+check("3. hub_name says whether the javis prefix was there", eg.hub_name("javis_member__x") == ("x", True)
       and eg.hub_name("x") == ("x", False))
 argv_g = main.grok_cli.GrokCLI(cwd=str(_TMP), tag="t", model="m")
 argv_g.mode, argv_g.extra_deny = "suggest", eg.GROK_WEB_DENY

@@ -5824,9 +5824,9 @@ async def _grok_member_stream(model, messages, reasoning="off", *, tag="member")
 
 # Appended to the instructions of a Grok Build turn of an account given its own tools (D8, engine_grants.py).
 _GROK_GRANTED_RULE = ("\n\n# === TOOLS IN THIS CHAT ===\nYou may read files and search with your own read tools. "
-                      "You may not write files or run commands with your own tools: write through the tools of the "
-                      "MCP server named \"javis\", which are this person's Javis tools. Any other tool ends the turn "
-                      "without an answer.")
+                      "You may not write files, run commands or use the web with your own tools: write and search "
+                      "through the tools of the MCP server named \"javis_member\", which are this person's Javis "
+                      "tools. Any other tool ends the turn without an answer.")
 
 
 async def _grok_member_granted_stream(model, messages, reasoning="off", *, root, tag, user_id, hub_tools, turn_key):
@@ -5835,7 +5835,8 @@ async def _grok_member_granted_stream(model, messages, reasoning="off", *, root,
     - the read-only level (`--deny` Write, Edit, Bash with `bypassPermissions`) plus Grok's own web tools refused
       (`engine_grants.GROK_WEB_DENY`); a build without `--deny` cannot be held that way, so the turn falls back to
       `_grok_member_stream` (no tools);
-    - an empty folder of its own as the working folder, whose `.grok/config.toml` holds only "javis" keyed to this turn
+    - an empty folder of its own as the working folder, whose `.grok/config.toml` holds only
+      `engine_grants.GROK_HUB_SERVER` keyed to this turn
       (the account's hub tools) and an empty server under every name of the owner's own Grok config
       (`grok_cli.write_member_config`);
     - a tripwire: a step that is neither one of Grok's read tools nor one of the account's hub tools
@@ -5854,7 +5855,7 @@ async def _grok_member_granted_stream(model, messages, reasoning="off", *, root,
         hub = grok_cli.hub_entry(mcp_hub.hub_url(), {
             "Authorization": f"Bearer {turn_key}", "X-Javis-Mode": "full", "X-Javis-Bot": "1",
             "X-Javis-Vault": mcp_hub.vault_header_value(_brain_root(root))})
-    if await asyncio.to_thread(grok_cli.write_member_config, folder, hub) is None:
+    if await asyncio.to_thread(grok_cli.write_member_config, folder, hub, engine_grants.GROK_HUB_SERVER) is None:
         async for ev in _grok_member_stream(model, messages, reasoning, tag=tag):
             yield ev
         return
