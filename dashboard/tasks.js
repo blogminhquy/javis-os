@@ -570,6 +570,7 @@
     S.ai = model({ kanban: res[0] || {}, viec: res[1] || {}, rems: res[2] || {}, watch: res[3] || {}, incidents: res[4] || {}, loopLog: res[5] || {}, brain: b,
       bots: S.bots || {}, agents: S.agents || [] });
     S.my = res[7] && res[7].ok ? res[7] : (S.my || { tasks: [], projects: [] });
+    if (res[7] && res[7].ok && window.JavisChecklist) window.JavisChecklist.sync(b, S.my.tasks);
     if (res[7] && res[7].ok) S.ovAdd = 0;   // the server's over_clears now includes the ones marked since
     S.me = mineModel(Object.assign({}, S.my, { gcal: S.gcal || [] }), S.ai.today, hmOf(new Date()));
     if (!S.calAt || Date.now() - S.calAt > 300000) { S.calAt = Date.now(); loadCal(); }
@@ -2594,5 +2595,9 @@
     return true;
   }
 
-  window.JavisTasks = { mount: mount, unmount: unmount, show: show, ready: function () { return !!(S && S.ai); }, openItem: openItem, morning: function (force) { return morning(force); }, _model: model_ };
+  function invalidateMine(b) {
+    if (LAST && LAST.brain === b) LAST = null;
+    if (S && brain() === b) load().then(render);
+  }
+  window.JavisTasks = { mount: mount, unmount: unmount, show: show, ready: function () { return !!(S && S.ai); }, openItem: openItem, invalidateMine: invalidateMine, morning: function (force) { return morning(force); }, _model: model_ };
 })();

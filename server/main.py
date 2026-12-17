@@ -17136,6 +17136,7 @@ def _agent_chat_prompt(brain, slug, channel="dashboard", conv_sid="", skill_serv
             + f"\n\n# Channel: you are talking directly with your owner {where}. "
             "Answer as in a conversation, in the language the owner is using; no task-style report unless you were "
             "given a specific job." + phien
+            + ("\n" + "\n".join(channel_context.VISUAL_HINTS) if channel == "dashboard" else "")
             + (_DM_REACT_HINT if channel == "dashboard" and conv_sid else ""))
 
 
@@ -24516,7 +24517,10 @@ async def _persist_turn(store, conv_sid, brain, user_message, final_text, turn_s
     clean = channel_context.strip_control_blocks(final_text or "")
     if not clean:
         return None
-    _answer_mid = await asyncio.to_thread(store.append_message, conv_sid, "assistant", clean)
+    # Keep model context, transcripts, search, reactions and learning on the plain text.
+    display = channel_context.visual_answer(final_text)
+    extra = {"visual_content": display} if display else {}
+    _answer_mid = await asyncio.to_thread(store.append_message, conv_sid, "assistant", clean, **extra)
     if voice_turn_protocol.response_id.get():
         voice_turn_protocol.note_answer(store, _answer_mid, final_text)
     try:

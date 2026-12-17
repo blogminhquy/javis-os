@@ -483,6 +483,16 @@
     code = code.replace(/\n$/, "");
     if (streaming) return codeBlockHtml(lang, code, true);   // fence chua dong: khoi code song, chua thanh artifact
     if (/^(dataview(js)?|tasks)$/i.test(lang)) return dataviewHtml(lang.toLowerCase(), code);
+    // Explicit inline drawings use the browser's inert image decoder, never live SVG markup.
+    if (!_choTrinhSua && lang.toLowerCase() === "svg-inline" && code.length <= 48000 && /^\s*<svg[\s>]/i.test(code)) {
+      try {
+        var preview = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(code);
+        var key = hashId("svg" + code);
+        registry[key] = { type: "svg", lang: "svg", code: code };
+        return '<button type="button" class="vc-drawing jv-art" data-art="' + key + '" aria-label="' +
+          esc(tw("crender.art_svg")) + '"><img loading="lazy" alt="" src="' + esc(preview) + '"></button>';
+      } catch (e) { /* Invalid unicode: keep the normal artifact. */ }
+    }
     var type = fenceType(lang, code);
     // Trong TRINH SUA: khoi code dai (type "code") giu nguyen hinh khoi code de con doc va
     // sua duoc tai cho. Thu no thanh the artifact la noi dung "bien mat" giua file - dung
@@ -883,7 +893,10 @@
     function put(html) { ph.push(html); return OPEN + tag + (ph.length - 1) + CLOSE; }
     raw = String(raw == null ? "" : raw).replace(SENTINEL_RE, "");
     // 0.201.0: JAVIS_CARD blocks (charts, number tiles, buttons) are drawn in place before hidden comments go (chat-card.js).
-    if (typeof window !== "undefined" && window.JavisCard) raw = window.JavisCard.replaceIn(raw, put);
+    if (typeof window !== "undefined" && window.JavisCard) raw = window.JavisCard.replaceIn(raw, put, {
+      brain: brainPath(),
+      image: function (src, label) { return imgHtml(resolveSrc(src), label, src); }
+    });
     raw = visibleMarkdown(raw);
 
     // 0) frontmatter YAML o DAU file .md -> khoi rieng, KHONG cho sua, giu nguyen van de luu lai

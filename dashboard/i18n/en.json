@@ -1,4 +1,11 @@
 {
+  "visual.add": "Add to My Tasks",
+  "visual.linked": "Linked to My Tasks",
+  "visual.filter": "Filter rows",
+  "visual.send": "Send reply",
+  "visual.error": "Could not sync with My Tasks. Tap to retry.",
+  "visual.local": "The browser could not save this checkmark.",
+  "visual.open": "View in My Tasks",
   "setup.account": "Account",
   "setup.profile": "Personalize",
   "setup.ai": "Connect AI",

@@ -2446,7 +2446,7 @@ function restoreSession() {
     // brain đang chọn. Không có thì hành vi y như cũ, không hỏng thêm gì.
     if (t.buoc && window.JavisSteps && window.JavisSteps.tomTat(t.buoc).hien)
       chatAppend(window.JavisSteps.ve(null, t.buoc, false));
-    const el = appendJavisMessage(t.text, t.ts || 0, t.brain || s.brain);
+    const el = appendJavisMessage(t.visual || t.text, t.ts || 0, t.brain || s.brain);
     _traLoi.push({ el, entry: t });
     // T2: tin đã có mã (lịch sử hay gói turn_saved) mang lại hàng reaction; tin lưu trước bản này không có mã thì không có nút.
     try {
@@ -2546,10 +2546,10 @@ function veTinDaLuu(m, brainCua, sidCua) {
   }
   // brainCua: the chat's own brain, so pictures in a chat of another brain still resolve; kept in convo too.
   if (m.role === "assistant") {
-    const el = appendJavisMessage(m.content || "", ts, brainCua);
+    const el = appendJavisMessage(m.visual_content || m.content || "", ts, brainCua);
     stampTs(el, m);
     // T2 (0.154.0): mã tin, content_sha và reaction đi theo bong bóng lẫn convo, để thả cảm xúc được và F5 vẫn còn.
-    const entry = { role: "javis", text: m.content || "", atts: [], ts, brain: brainCua,
+    const entry = { role: "javis", text: m.content || "", visual: m.visual_content, atts: [], ts, brain: brainCua,
                     mid: m.id, sha: m.content_sha || "", reaction: m.reaction || null };
     entry.pinned = !!m.pinned;   // 0.374.0: pinned into the chat's contents (marks rail)
     try {

@@ -822,7 +822,7 @@ class SessionStore:
             cols_m = {r[1] for r in self._conn.execute("PRAGMA table_info(messages)").fetchall()}
             for name, ddl in (("author_kind", "TEXT"), ("author_ref", "TEXT"), ("client_msg_id", "TEXT"),
                               ("reply_to", "INTEGER"), ("task_id", "TEXT"), ("step_id", "TEXT"),
-                              ("meta_json", "TEXT")):
+                              ("meta_json", "TEXT"), ("visual_content", "TEXT")):
                 if name not in cols_m:
                     self._conn.execute(f"ALTER TABLE messages ADD COLUMN {name} {ddl}")
             self._conn.execute(
@@ -1054,7 +1054,7 @@ class SessionStore:
 
     def append_message(self, session_id: str, role: str, content: Optional[str],
                        tool_calls: Any = None, report: Optional[Dict[str, str]] = None,
-                       client_msg_id: Optional[str] = None) -> int:
+                       client_msg_id: Optional[str] = None, *, visual_content: Optional[str] = None) -> int:
         """`report` (Resonance M4): {"key", "goal_id"} của tin báo cáo do host gửi. Biên nhận ghi trong CÙNG giao dịch
         với tin, nên không có trạng thái "tin đã lưu mà chưa có biên nhận" hay ngược lại.
 
@@ -1067,9 +1067,9 @@ class SessionStore:
 
         def _do(conn):
             cur = conn.execute(
-                "INSERT INTO messages (session_id, role, content, ts, tool_calls_json, client_msg_id) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (session_id, role, stored, now, tc_json, client_msg_id or None),
+                "INSERT INTO messages (session_id, role, content, ts, tool_calls_json, client_msg_id, visual_content) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (session_id, role, stored, now, tc_json, client_msg_id or None, visual_content),
             )
             # 2026-11-09: a new message from a person brings an archived chat back to the list (like a mail reply).
             # Javis's own replies and background reports do not: a report into an archived chat stays out of sight.
@@ -1413,7 +1413,7 @@ class SessionStore:
                 return False
             if expected_content is not None and row[2] != expected_content:
                 return False
-            conn.execute("UPDATE messages SET content = ? WHERE id = ?", (content, row[0]))
+            conn.execute("UPDATE messages SET content = ?, visual_content = NULL WHERE id = ?", (content, row[0]))
             return True
         return bool(self._write(_do))
 
@@ -1450,6 +1450,8 @@ class SessionStore:
             except Exception:
                 d["tool_calls"] = None
         d.pop("tool_calls_json", None)
+        if not d.get("visual_content"):
+            d.pop("visual_content", None)
         metadata = d.pop("voice_metadata", None)
         if metadata:
             d["voice_metadata"] = json.loads(metadata)
@@ -1819,7 +1821,7 @@ class SessionStore:
         column is not even read then, and the messages carry no `tool_calls` key.
         """
         limit = max(1, int(limit))
-        sql = ("SELECT id, role, content, ts, " + ("tool_calls_json, " if with_tools else "") +
+        sql = ("SELECT id, role, content, ts, " + ("tool_calls_json, " if with_tools else "visual_content, ") +
             "(SELECT json_object('utterance_id',utterance_id,'message_id',message_id,'response_policy',response_policy,'answer_requested',answer_requested,'state',state) FROM voice_receipts WHERE message_id=messages.id) AS voice_metadata FROM messages "
                "WHERE session_id = ?")
         params: List[Any] = [session_id]
