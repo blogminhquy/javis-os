@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.757.0] - 2026-12-17
+### Cải thiện
+- **Người có tài khoản riêng chỉ thấy những gì họ dùng được.** Menu của họ còn Trò chuyện, Tài khoản và mục plugin được cho phép; chuông, chọn model, mic và các nút chỉ chủ dùng được không hiện nữa.
+- **Mở trang của chủ bằng đường link thì hiện một dòng ngắn** "Trang này chỉ chủ máy dùng được." kèm nút về Trò chuyện, thay vì một trang đầy lỗi.
+- **Trang của họ không còn gửi yêu cầu bị từ chối nào.** Máy của chủ không đổi gì.
+
 ## [0.756.1] - 2026-12-17
 ### Bảo mật
 - **Grok Build được cấp cho người khác không đọc được khoá của Javis.** Lượt đó dừng ngay khi Grok định đọc thư mục cấu hình, file khoá hay thư mục phía trên chúng, chữ trả về được gỡ khoá trước khi hiện, và câu cảnh báo khi cấp nói rõ chỉ cấp cho người bạn tin như chính mình.
