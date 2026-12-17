@@ -32219,19 +32219,44 @@ def _bot_ghim_duong(runtime_trace, prov, api_model, messages, tools=()):
                                      provider=prov, model=api_model or "?")
 
 
+class _BotNotice(str):
+    """An engine notice (`engine.notice_event`) taken as a bot turn's error (issue #2481). A str, so every caller reads
+    it as any other error; its type tells `_bot_tra_loi_co_tool` not to answer the turn again without tools."""
+
+
+def _bot_notice_error(ev) -> "_BotNotice":
+    """The error a customer bot's turn records for an engine notice: the notice, plus what the log needs to trace it."""
+    text = str(ev.get("content") or "").strip().lstrip("⚠️").strip()
+    detail = str(ev.get("detail") or "").strip()
+    return _BotNotice(f"{text} ({detail})" if detail else text)
+
+
+def _bot_noticed(loi) -> bool:
+    """The turn failed on an engine notice: no retry of any kind, the notice is the answer to the owner."""
+    return any(isinstance(x, _BotNotice) for x in (loi or []))
+
+
 async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
     """Đọc MỘT stream của bot: trả (text, [lỗi]). Tính usage, báo tiến độ, không đụng lịch sử.
 
     Lỗi giữa lượt KHÔNG dừng vòng lặp: một tool hỏng không có nghĩa là cả lượt hỏng, và luồng
     thường vẫn chạy tiếp ra câu trả lời. Đúng cách đường chat của chủ vẫn xử lý.
+
+    Issue #2481: an engine notice in the stream (the loop guard, the tool-round limit, a reply cut off) fails the whole
+    turn. The customer gets nothing, not even the text written before it; the notice is the turn's error.
     """
     loi, actual_model = [], api_model or "?"
+    notices = []
     turn = turn_lead_in.TurnText()   # issue #2255: the customer never gets the line written before a tool call
     _pinged = False
     try:
         async for ev in stream:
             t = ev.get("type")
-            if t == "text":
+            if t == "text" and ev.get("notice"):
+                notices.append(_bot_notice_error(ev))
+                print(f"[bot {prov} {actual_model}] engine notice '{ev.get('notice')}', turn failed: {notices[-1][:300]}",
+                      file=sys.stderr)
+            elif t == "text":
                 if not _pinged:
                     _pinged = True
                     await progress("✍ Đang soạn câu trả lời…")
@@ -32249,6 +32274,8 @@ async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
     except Exception as e:
         print(f"[bot {prov}] {type(e).__name__}: {e}", file=__import__('sys').stderr)
         loi.append(str(e))
+    if notices:
+        return "", notices + loi
     out = turn.answer()
     junk = glitch_tokens.found(out)
     if junk:
@@ -32474,7 +32501,7 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
     out, loi = await _bot_doc_stream(
         _api_stream(prov, api_key, api_model, gui, reasoning),
         progress=progress, runtime_trace=runtime_trace, prov=prov, api_model=api_model)
-    if not out and co_anh:
+    if not out and co_anh and not _bot_noticed(loi):
         # Model nhận ảnh mà trả rỗng hoặc lỗi: mượn mắt bộ não khác rồi trả lời lại. Lỗi GỐC đi vào cảnh báo, vì trước 0.94.0
         # mọi lỗi ở đây đều bị ghi chung là "từ chối ảnh" và không ai biết model thật sự nói gì.
         goc = (loi[0] if loi else "không trả lời gì")[:200]
@@ -32691,6 +32718,10 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
             progress=progress, runtime_trace=runtime_trace, prov=prov, api_model=api_model)
         if out_ or not tools:
             return out_, loi_, False
+        if _bot_noticed(loi_):
+            # Issue #2481: the tool loop stopped itself (stuck, out of rounds). Answering again without the tools would
+            # answer without the data the turn went for; the turn fails and the on-duty person hears it.
+            return "", loi_, False
         if any(_agy_bot_tripped(x) for x in loi_):
             # The model reached for Antigravity's own tools: a run without the hub would not change that, and the
             # warning below would send the owner to another model (issue #2314).
@@ -32711,7 +32742,7 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
     # Lần đầu GIỮ ẢNH cho cả đường không-tool (0.94.0). Trước đó vòng tool rỗng là ảnh bị đổ lỗi ngay: bot "Javis Vũ" trên gói
     # ChatGPT bị ghi "từ chối ảnh" ở những lượt mà thứ hỏng thật là vòng tool (cùng ngày nó báo 129 lượt không gọi được công cụ).
     out, loi, roi_tool = await _mot_lan(gui)
-    if not out and co_anh:
+    if not out and co_anh and not _bot_noticed(loi):
         # Có ảnh mà vẫn rỗng cả khi bỏ tool: lỗi nằm ở ảnh. Mượn mắt bộ não khác (0.94.0), thử lại với ảnh đã thành chữ (không
         # ai xem hộ được thì chỉ chữ + nhãn thật thà). Mất ảnh gốc, không mất công cụ. Lỗi GỐC đi vào cảnh báo.
         goc = (loi[0] if loi else "không trả lời gì")[:200]
@@ -33252,6 +33283,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         out = ""
         loi = []
         written = []   # đường dẫn moi từ payload tool call (xem candidate_paths_from_tool)
+        _codex_steps = []   # issue #2490: the turn called a tool
 
         async def _nuot_codex(prompt, bo_qua_loi_resume=False):
             """Tiêu thụ một lượt Codex. Trả về: lượt này có chết vì resume hỏng không."""
@@ -33267,6 +33299,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 et = ev.get("type")
                 if et in ("tool_call", "item"):
                     if et == "tool_call":
+                        _codex_steps.append(1)
                         await _p(f"⚙ Đang gọi: {ev.get('name', '')}")
                     # Codex KHÔNG phát file_path có cấu trúc như Claude nên phải moi từ payload,
                     # nếu không thì file nó ghi ra chỉ được gửi kèm khi tình cờ được nhắc tên.
@@ -33329,6 +33362,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             await _nuot_codex(compaction.codex_bootstrap_prompt(_raw, _hien_tai))
         if not out:
             return "⚠ " + (loi[0] if loi else "Codex không trả về nội dung nào.")
+        if _bot_full and _codex_steps:
+            # Codex leaves its lead-ins out itself (codex_answer_text); the wrap-up opening its last message stays (#2490).
+            out = turn_lead_in.drop_wrap_up(out)
         # A dedicated bot at "full" gathers no files (issue #1785), in a customer's chat or the owner's own: the turn's
         # working files are not for that chat, and leaving the reply's `![](...)` in place lets `chatbot_runtime` send
         # only the images the Agent embedded.
@@ -33371,6 +33407,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         out = ""
         actual_model = api_model or "?"
         loi = []
+        _bot_notices = []   # issue #2481: engine notices of a full-access bot's turn
+        _api_steps = False   # issue #2490: the turn called a tool
         _pinged = False
         # 0.259.0: Telegram của CHỦ có cùng hộp công cụ như dashboard (thư mục làm việc, terminal,
         # mốc khôi phục). Bot mức Toàn quyền cũng đi đường này nhưng KHÔNG nhận: terminal không
@@ -33381,7 +33419,12 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 mode=(turn_mode if read_only else _muc_quyen_luot_chat(None, text)) if _chu_tg else "full",
                 owner_sid=(str(conv_sid or f"{channel}-{chat_id}") if _chu_tg else ""),
                 owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""), for_bot=read_only)):
-            if ev["type"] == "text":
+            if ev["type"] == "text" and ev.get("notice") and _bot_full:
+                # Issue #2481: a customer never gets an engine notice; the turn fails (see `_bot_doc_stream`).
+                _bot_notices.append(_bot_notice_error(ev))
+                print(f"[bot {prov} chat {chat_id}] engine notice '{ev.get('notice')}', turn failed: "
+                      f"{_bot_notices[-1][:300]}", file=sys.stderr)
+            elif ev["type"] == "text":
                 if not _pinged:
                     _pinged = True; await _p("✍ Đang soạn câu trả lời…")
                 out += ev["content"]
@@ -33395,6 +33438,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 _CONTEXT_RUNTIME.record_usage(
                     runtime_trace, ev.get("input", 0), ev.get("output", 0))
             elif ev["type"] == "tool_call":
+                _api_steps = True
                 await _p(f"⚙ Đang gọi công cụ: {ev.get('name', '')}")
             elif ev["type"] == "error":
                 # KHÔNG return ngay: một tool hỏng giữa chừng không có nghĩa là cả lượt hỏng,
@@ -33402,8 +33446,13 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 loi.append(str(ev.get("content") or "lỗi không rõ"))
                 _CONTEXT_RUNTIME.note_error(runtime_trace, "api_error_event")
         _u_msg["content"] = text
+        if _bot_notices:
+            return "⚠ " + _bot_notices[0]
         if not out:
             return "⚠ " + (loi[0] if loi else "Không nhận được nội dung nào.")
+        if _bot_full and _api_steps:
+            # An API engine sends only its last round's text; the wrap-up that may open it stays out (issue #2490).
+            out = turn_lead_in.drop_wrap_up(out)
         sess["or"].append({"role": "assistant", "content": out})
         # Nén (KHÔNG cắt câm) phần cũ rơi khỏi cửa sổ, chạy NỀN. Phiên Telegram giữ lịch sử
         # in-memory nên dùng compact_mem - bản in-memory của cơ chế nén dashboard: phần cũ vào
