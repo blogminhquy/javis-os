@@ -8431,6 +8431,8 @@
   "sec.ev.github_changed": "Switched to another GitHub account",
   "sec.ev.github_disconnected": "GitHub disconnected",
   "sec.ev.agent_secret_blocked": "AI assistant blocked near a secret file",
+  "sec.ev.engine_granted": "Gave an account an engine's own tools",
+  "sec.ev.engine_revoked": "Took an engine's own tools from an account",
   "sec.d_unknown_user": "unknown username",
   "sec.d_wrong_pw": "wrong password",
   "sec.d_pw": "with password",

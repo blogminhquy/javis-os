@@ -477,6 +477,49 @@ def ghi_mcp_settings(vault_root, hub: Optional[dict]) -> Optional[str]:
         return None
 
 
+def _home_server_names() -> Optional[list]:
+    """Names of the MCP servers in the owner's own Grok config (GROK_HOME or ~/.grok), which `grok` loads by itself.
+    None when that file exists but cannot be read here (syntax `tomllib` does not know yet, for one): `grok` may still
+    load servers from it, so a caller that needs the list must treat None as unknown, never as "none"."""
+    ok, d = _doc_toml_ky(_grok_home() / "config.toml")
+    if not ok or not isinstance(d, dict):
+        return None
+    servers = d.get("mcp_servers")
+    if servers is None:
+        return []
+    return [str(k) for k in servers] if isinstance(servers, dict) else None
+
+
+def write_member_config(folder, hub: Optional[dict], server: str, home: Optional[list] = None) -> Optional[str]:
+    """`<folder>/.grok/config.toml` for one turn of an account given Grok Build's own tools (engine_grants.py, D8):
+    `server` (engine_grants.GROK_HUB_SERVER) is that turn's hub entry (or a server with no tools), and every server of
+    the owner's own Grok config, "javis" included, is named again as a server with no tools, so the folder's config
+    stands over the owner's servers if Grok lets a folder's server replace a HOME one of the same name (not measured on
+    a real CLI: main._grok_member_granted_stream also stops the turn at any tool that is not the account's). Written
+    whole, never merged. None when not written, and when the owner's config cannot be read (`_home_server_names` None):
+    its servers could not be masked. `home`: that list, already read by the caller; None reads it here."""
+    empty = {"command": sys.executable, "args": ["-I", str(Path(__file__).resolve().with_name("mcp_null_server.py"))]}
+    names = _home_server_names() if home is None else home
+    if names is None:
+        print("[grok member config] the owner's Grok config cannot be read; not written", file=sys.stderr)
+        return None
+    servers = {name: dict(empty) for name in names if name != server}
+    servers[server] = dict(hub) if hub else dict(empty)
+    try:
+        p = mcp_config_path(folder)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with own_writes.server_write(p):
+            p.write_text(_toml_dump({"mcp_servers": servers}), encoding="utf-8")
+            try:
+                os.chmod(p, 0o600)   # carries the turn's key
+            except Exception:
+                pass
+        return str(p)
+    except Exception as e:  # noqa: BLE001
+        print(f"[grok member config] {e}", file=sys.stderr)
+        return None
+
+
 def trang_thai_mcp(vault_root) -> dict:
     """ĐỌC LẠI chính file vừa ghi để trang Models nói được sự thật.
 
@@ -1107,6 +1150,8 @@ class GrokCLI:
         self._stopped = False
         # True = the turn runs no native tool at all (`permission_no_tools`), whatever `mode` says.
         self.no_tools = False
+        # More `--deny` rules on top of the mode's own (a granted member turn adds the web tools, engine_grants.py).
+        self.extra_deny = ()
 
     def stop(self) -> None:
         """End this turn's `grok` process (and its children) now. A turn stopped before it started never starts.
@@ -1146,6 +1191,9 @@ class GrokCLI:
         if self.model and co_co("--model"):
             args += ["--model", self.model]
         args += permission_no_tools() if self.no_tools else permission_cho_mode(self.mode)
+        if self.extra_deny and co_co("--deny"):
+            for r in self.extra_deny:
+                args += ["--deny", str(r)]
         args += co_effort(self.effort)
         if self.max_turns and co_co("--max-turns"):
             args += ["--max-turns", str(int(self.max_turns))]

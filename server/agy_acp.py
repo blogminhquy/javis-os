@@ -697,20 +697,23 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
                 if method != "session/update" or str(params.get("sessionId") or sid) != sid:
                     continue
-                if bot:
-                    native = native_step(params.get("update"), st)
-                    if native:
-                        # The tripwire: a bot turn reached for agy's own tools. Stop here, before anything it read
-                        # can reach the answer; the `finally` below stops the process.
-                        cli.bot_tripped = native
-                        print(f"[antigravity acp] bot turn {cli.tag}: native step {native[:80]!r}, turn stopped",
-                              file=sys.stderr)
-                        try:
-                            await asyncio.to_thread(agy_warm._write, proc, _line(
-                                {"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}}))
-                        except (OSError, ValueError):
-                            pass
-                        return
+                # D8 (engine_grants.py): an account given Antigravity's own tools runs its steps in its own empty
+                # folder; permission requests still go to BOT_POLICY, so nothing outside that folder is reached.
+                # native_step still runs on that path: it is what remembers a "javis" step's id (st["hub_ids"]), so
+                # a permission request agy titles generically ("Calling a tool") for that step is still allowed.
+                native = native_step(params.get("update"), st) if bot else ""
+                if native and not getattr(cli, "bot_native_ok", False):
+                    # The tripwire: a bot turn reached for agy's own tools. Stop here, before anything it read
+                    # can reach the answer; the `finally` below stops the process.
+                    cli.bot_tripped = native
+                    print(f"[antigravity acp] bot turn {cli.tag}: native step {native[:80]!r}, turn stopped",
+                          file=sys.stderr)
+                    try:
+                        await asyncio.to_thread(agy_warm._write, proc, _line(
+                            {"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}}))
+                    except (OSError, ValueError):
+                        pass
+                    return
                 n = len(pieces)
                 for out in translate(params.get("update"), st):
                     t = out["type"]

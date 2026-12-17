@@ -258,6 +258,31 @@ def test_hub_steps_do_not_trip(tmp_path):
     assert [e["content"] for e in ev if e["type"] == "final"] == ["answer 1"]
 
 
+def test_generic_permission_title_of_a_hub_step_is_allowed(tmp_path):
+    for granted in (False, True):
+        (tmp_path / "agy" / "permission_generic.txt").unlink(missing_ok=True)
+        cli = bot_cli(tmp_path)
+        cli.bot_native_ok = granted
+        turn(cli, "HUBGENERIC")
+        assert (tmp_path / "agy" / "permission_generic.txt").read_text() == "a1", \
+            f"granted={granted}: the javis step's request is allowed by its id"
+
+
+def test_granted_turn_runs_its_own_steps_and_still_refuses_permissions(tmp_path):
+    """D8 (engine_grants.py): an account given Antigravity's own tools has no tripwire; its permission requests are
+    still refused, so nothing outside its folder and no command is reached."""
+    cli = bot_cli(tmp_path)
+    cli.bot_native_ok = True
+    ev = turn(cli, "NATIVESTEP NATIVEPERM HUBPERM")
+    assert cli.bot_tripped == ""
+    assert [e["content"] for e in ev if e["type"] == "final"], "the turn answers"
+    assert (tmp_path / "agy" / "permission_native.txt").read_text() == "r1", "agy's own write is still rejected"
+    assert (tmp_path / "agy" / "permission_hub.txt").read_text() == "a1"
+    held = bot_cli(tmp_path)
+    turn(held, "NATIVESTEP")
+    assert held.bot_tripped == "view_file", "without the grant the tripwire still stops it"
+
+
 def test_no_fallback_way_for_a_bot(tmp_path, monkeypatch):
     monkeypatch.setattr(agy, "co_co", lambda *names: "--input-format" in names)   # agy without `acp`
     cli = bot_cli(tmp_path)

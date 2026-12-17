@@ -112,6 +112,7 @@ import terminal        # tab Code: pseudo-terminal thật trong dashboard (pty t
 import coding_store    # trang Coding: phiên gắn repo nào, nhánh nào, worktree nào, mức quyền nào
 import antigravity_cli   # bộ não thứ 10: Antigravity CLI (`agy`) - bản Google chỉ định thay Gemini CLI
 import grok_cli          # bộ não thứ 11: Grok Build CLI (`grok`) - gói SuperGrok / X Premium+
+import engine_grants     # D8: Grok Build's and Antigravity's own tools for an account the owner chose
 import totp            # xác thực 2 lớp (TOTP) cho cổng đăng nhập - thuần toán, không đụng cấu hình
 import claude_auth     # gói Claude Code xác thực bằng gì: phiên subscription hay API key
 import claude_setup_token   # 2026-11-22: `claude setup-token` run from the Models card (a one-year token)
@@ -5645,6 +5646,18 @@ def _agy_bot_rule(tools: bool, again: bool) -> str:
             "ends the turn without an answer. " + have + " Answer from the documents and the conversation above.")
 
 
+def _agy_member_rule(tools: bool) -> str:
+    """Appended to the instructions of an account given Antigravity's own tools (D8): where they reach."""
+    have = (" The tools of the MCP server named \"javis\" are this person's Javis tools: use them for the brain's "
+            "files and the connected services." if tools else "")
+    return ("\n\n# === TOOLS IN THIS CHAT ===\nYou may use your own tools inside your working folder, which is an "
+            "empty scratch folder of this chat. Reaching outside it, or running a terminal command, is refused." + have)
+
+
+# The account's line when a turn using an engine's own tools stopped because the grant was taken back meanwhile (D8).
+_ENGINE_REVOKED_NOTE = ("This engine's own tools were taken away from this account while the turn ran, so it was "
+                        "stopped. Send the message again.")
+
 # How the owner's notice of a tripped Antigravity bot turn starts (`_agy_bot_tripped`), in both languages.
 _AGY_TRIP_HEAD = ("Antigravity CLI dừng lượt này", "Antigravity CLI stopped this turn")
 
@@ -5676,16 +5689,49 @@ def _agy_bot_tripped(err) -> bool:
 
 
 async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=None, tag="bot", muc_quyen=None,
-                                  turn_key=None):
+                                  turn_key=None, native_for=""):
     """A customer bot's turn on Antigravity CLI (issue #2314), the `_api_stream` contract.
 
     Same model the owner picked, held to the bot's access (`_AGY_BOT_TURN`). `muc_quyen` set: the bot's hub tools at
     that level; None: no tools. The answer is held until the turn ends: a turn the tripwire stopped is dropped, text
     and all, and asked again once on the same model with a firmer line. Stopped again, or stopped after a hub tool
     already ran (asking again would run it twice, the rule of `engine.thu_lai_khi_tam_thoi`): the owner's notice.
+
+    `native_for` (D8, engine_grants.py): the account given Antigravity's own tools. Its steps run in the turn's empty
+    folder with no tripwire, permission requests are still refused, the grant is asked again while the turn runs, and
+    a grant taken back stops the turn with its text dropped.
     """
     sys_txt, prompt = _claude_sub_tach(messages)
     hub = _agy_bot_hub_entry(brain, muc_quyen, bearer=turn_key)
+    if native_for:
+        recheck = engine_grants.Recheck(native_for, engine_grants.ANTIGRAVITY)
+        folder = await asyncio.to_thread(_agy_bot_cwd, f"agy-member:{native_for}:{tag}")
+        g = antigravity_cli.AntigravityCLI(cwd=folder, tag=tag,
+                                           model=model or None,
+                                           instructions=str(sys_txt or "") + _agy_member_rule(hub is not None))
+        g.mode = "suggest"
+        g.bot_turn = True
+        g.bot_native_ok = True
+        g.hub_entry = hub
+        held, revoked = [], False
+        stream = _cli_sub_doc(g, _cli_do_sau_khac(g, antigravity_cli, reasoning, prompt), model)
+        try:
+            async for ev in stream:
+                if recheck.due() and not await asyncio.to_thread(recheck.still_granted):
+                    revoked = True
+                    break
+                if ev.get("type") in ("tool_call", "usage", "meta"):
+                    yield ev
+                else:
+                    held.append(ev)
+        finally:
+            await stream.aclose()
+        if revoked:
+            yield {"type": "error", "content": _ENGINE_REVOKED_NOTE}
+            return
+        for ev in held:
+            yield ev
+        return
     tripped = ""
     for again in (False, True):
         g = antigravity_cli.AntigravityCLI(cwd=_agy_bot_cwd(tag), tag=tag, model=model or None,
@@ -5771,6 +5817,86 @@ async def _grok_member_stream(model, messages, reasoning="off", *, tag="member")
     if tripped:
         print(f"[member chat] grok turn {tag}: reached for a tool ({tripped[:80]!r}), turn stopped", file=sys.stderr)
         yield {"type": "error", "content": f"Grok Build reached for a tool ({tripped[:60]}); the turn was stopped."}
+        return
+    for ev in held:
+        yield ev
+
+
+# Appended to the instructions of a Grok Build turn of an account given its own tools (D8, engine_grants.py).
+_GROK_GRANTED_RULE = ("\n\n# === TOOLS IN THIS CHAT ===\nYou may read files and search with your own read tools. "
+                      "You may not write files, run commands or use the web with your own tools: write and search "
+                      f"through the tools of the MCP server named \"{engine_grants.GROK_HUB_SERVER}\", which are this "
+                      "person's Javis tools. Any other tool ends the turn without an answer.")
+
+
+async def _grok_member_granted_stream(model, messages, reasoning="off", *, root, tag, user_id, hub_tools, turn_key):
+    """A Grok Build turn of an account given Grok's own tools (2026-12-17, D8; engine_grants.py), `_api_stream`'s
+    contract. Held in four places:
+    - the read-only level (`--deny` Write, Edit, Bash with `bypassPermissions`) plus Grok's own web tools refused
+      (`engine_grants.GROK_WEB_DENY`); a build without `--deny` cannot be held that way, so the turn falls back to
+      `_grok_member_stream` (no tools);
+    - an empty folder of its own as the working folder, whose `.grok/config.toml` holds only
+      `engine_grants.GROK_HUB_SERVER` keyed to this turn
+      (the account's hub tools) and an empty server under every name of the owner's own Grok config
+      (`grok_cli.write_member_config`);
+    - a tripwire: a step that is neither one of Grok's read tools nor one of the account's hub tools
+      (`engine_grants.grok_step_ok`, which also refuses a bare tool name that may be one of the owner's servers')
+      stops the process and drops the turn's text;
+    - the grant asked again while the turn runs: taken back, the turn stops the same way.
+    The text is held until the turn ends, as on the no-tools path. Not measured on a real CLI (engine_grants.py)."""
+    if not grok_cli.co_co("--deny"):
+        async for ev in _grok_member_stream(model, messages, reasoning, tag=tag):
+            yield ev
+        return
+    sys_txt, prompt = _claude_sub_tach(messages)
+    folder = await asyncio.to_thread(_agy_bot_cwd, f"grok-member-granted:{user_id}:{tag}")
+    hub = None
+    if _hub_enabled() and turn_key and root:
+        hub = grok_cli.hub_entry(mcp_hub.hub_url(), {
+            "Authorization": f"Bearer {turn_key}", "X-Javis-Mode": "full", "X-Javis-Bot": "1",
+            "X-Javis-Vault": mcp_hub.vault_header_value(_brain_root(root))})
+    home = await asyncio.to_thread(grok_cli._home_server_names)
+    if home is None or await asyncio.to_thread(grok_cli.write_member_config, folder, hub,
+                                               engine_grants.GROK_HUB_SERVER, home) is None:
+        # The owner's Grok config cannot be read (its servers could not be masked or judged), or the write failed.
+        async for ev in _grok_member_stream(model, messages, reasoning, tag=tag):
+            yield ev
+        return
+    home = tuple(home)
+    g = grok_cli.GrokCLI(cwd=folder, tag=tag, model=model or None,
+                         instructions=str(sys_txt or "") + _GROK_GRANTED_RULE)
+    g.mode = "suggest"
+    g.extra_deny = engine_grants.GROK_WEB_DENY
+    recheck = engine_grants.Recheck(user_id, engine_grants.GROK)
+    held, tripped, revoked = [], "", False
+    stream = _cli_sub_doc(g, _cli_do_sau_khac(g, grok_cli, reasoning, prompt), model)
+    try:
+        async for ev in stream:
+            et = ev.get("type")
+            # The step is judged first, on the loop itself: the grant's own question may take a while.
+            if et == "tool_call":
+                name = str(ev.get("tool") or ev.get("name") or "")
+                if not engine_grants.grok_step_ok(name, hub_tools, home):
+                    tripped = name or "tool"
+                    break
+            if recheck.due() and not await asyncio.to_thread(recheck.still_granted):
+                revoked = True
+                break
+            if et in ("tool_call", "usage", "meta"):
+                yield ev
+            else:
+                held.append(ev)
+    finally:
+        g.stop()
+        await stream.aclose()
+    if revoked:
+        yield {"type": "error", "content": _ENGINE_REVOKED_NOTE}
+        return
+    if tripped:
+        print(f"[member chat] granted grok turn {tag}: step {tripped[:80]!r} is not allowed, turn stopped",
+              file=sys.stderr)
+        yield {"type": "error", "content": f"Grok Build reached for a tool it may not use here ({tripped[:60]}); "
+                                           "the turn was stopped."}
         return
     for ev in held:
         yield ev
@@ -24626,22 +24752,43 @@ def _usage_brain_label(raw) -> str:
 usage_store.BRAIN_LABEL = _usage_brain_label
 
 
-def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, root, tag):
+def _member_engine_grant(prov) -> str:
+    """The account of the current turn when the owner gave it `prov`'s own tools (D8, engine_grants.py), else "".
+    Asks the permission provider, so callers on the event loop run it in a thread (`_member_answer`)."""
+    if prov not in engine_grants.ENGINES:
+        return ""
+    who = identity.turn_account(turn_context.current() or {})
+    if not who or who == identity.NO_ACCOUNT:
+        return ""
+    return who if engine_grants.granted(who, prov) else ""
+
+
+def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, root, tag, engine_grant=None):
     """The engine stream of one turn of an account that is not the owner, each engine held to the hub's tools:
     - the API engines and ChatGPT (Responses API): the customer bot's tool loop (`_bot_stream_co_tool`), hub tools
       called in this process;
     - Claude Code: native tools refused, the hub reached with this turn's key only (`_claude_sub_stream_tools`);
     - Antigravity: the customer bot's isolated ACP session with its tripwire, the hub reached with this turn's key;
     - Grok Build: no tools, with its own tripwire (`_grok_member_stream`).
+    An account the owner gave Grok's or Antigravity's own tools (D8, engine_grants.py) runs them as that module says:
+    Grok read-only plus its hub tools (`_grok_member_granted_stream`), Antigravity with its steps in an empty folder.
+    `engine_grant`: that account, as `_member_engine_grant` gave it ("" none); None asks here.
     The CLI engines are called directly, never through `_api_stream`: with no hub tools it would fall back to the
     owner's own Antigravity path."""
     if prov == "anthropic-cli":
         return _claude_sub_stream_tools(api_model, messages, reasoning, brain=root, tag=tag, mode="full",
                                         turn_key=turn_context.issue_key())
-    if prov == "antigravity-cli":
-        return _antigravity_bot_stream(api_model, messages, reasoning, brain=root, tag=tag,
-                                       muc_quyen="full" if tools else None, turn_key=turn_context.issue_key())
-    if prov == "grok-cli":
+    if prov in engine_grants.ENGINES:
+        # D8: the account given this engine's own tools (engine_grants.py); without it, held as before.
+        who = _member_engine_grant(prov) if engine_grant is None else str(engine_grant or "")
+        if prov == "antigravity-cli":
+            return _antigravity_bot_stream(api_model, messages, reasoning, brain=root, tag=tag,
+                                           muc_quyen="full" if tools else None, turn_key=turn_context.issue_key(),
+                                           native_for=who)
+        if who:
+            return _grok_member_granted_stream(api_model, messages, reasoning, root=root, tag=tag, user_id=who,
+                                               hub_tools=set((route or {}).keys()),
+                                               turn_key=turn_context.issue_key())
         return _grok_member_stream(api_model, messages, reasoning, tag=tag)
     return _bot_stream_co_tool(prov, api_key, api_model, messages, reasoning, tools, route, brain=root, tag_bot=tag,
                                muc_quyen="full")
@@ -24682,8 +24829,9 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
         messages = ([{"role": "system", "content": sysprompt}] + member_chat.history(msgs)
                     + [{"role": "user", "content": text}])
         tools, route = await mcp_hub.discover_all("full", vault_root=root, for_bot=True)
+        grant = await asyncio.to_thread(_member_engine_grant, prov)
         stream = _member_stream(prov, api_key, api_model, messages, _chat_reasoning(mcfg, prov), tools, route,
-                                root, tag)
+                                root, tag, engine_grant=grant)
         async for ev in stream:
             et = ev.get("type")
             if et == "delta" and ev.get("content"):

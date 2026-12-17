@@ -342,6 +342,36 @@ def model_allowed(user_id, provider, model, /, **about) -> bool:
         return False
 
 
+def engine_allowed(user_id, engine, /, **about) -> bool:
+    """May an account's turns use Grok Build's or Antigravity's own tools (2026-12-17, D8; engine_grants.py). Without
+    a yes the engine still answers that account, held as before: Grok with no tools, Antigravity tripped at its first
+    step of its own.
+
+    The owner: always. Another account: only an open account the provider says yes to, asked
+    {"need": "member", "kind": "engine", "engine": <"grok-cli" or "antigravity-cli">}. No provider, an account that is
+    not open, a provider that raises: no. Never raises."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return True
+        engine = str(engine or "")
+        if not principal.known or not engine:
+            return False
+        ask = _current_provider()
+        if ask is None:
+            return False
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return False
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "engine", "engine": engine}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether an engine's own tools are granted, answering no: {type(e).__name__}: "
+              f"{e}", file=sys.stderr)
+        return False
+
+
 # ---- which route a path belongs to ----
 # The auth guard runs before the router has picked a route, so for an account that is not the owner the template is
 # found here, the way the router finds it: in registration order, first match wins. Built once per route list.

@@ -17,7 +17,8 @@ through call_mcp_tool), MCPACP (a hub tool named the acp way), ASKPERM (agy asks
 SLOW (a long turn), REFUSE (stopReason refusal). NOACP in argv exits at start.
 Customer bot turns (issue #2314): NATIVESTEP (agy reads a file with its own tool and writes what it read, without
 asking), NATIVEONCE (the same, only on the first prompt this folder sees), NATIVEPERM / HUBPERM (agy asks permission
-for its own write / for a "javis" tool, the answer lands in permission_native.txt / permission_hub.txt).
+for its own write / for a "javis" tool, the answer lands in permission_native.txt / permission_hub.txt), HUBGENERIC
+(a "javis" step whose permission request carries only the generic title "Calling a tool", permission_generic.txt).
 """
 import json
 import os
@@ -168,6 +169,16 @@ while True:
                 picked = ((r.get("result") or {}).get("outcome") or {}).get("optionId")
                 with open(os.path.join(state, fname), "w") as f:
                     f.write(str(picked))
+        if "HUBGENERIC" in text:      # a "javis" step, then a permission request for it titled generically (D8)
+            update(sid, {"sessionUpdate": "tool_call", "toolCallId": "call_hg", "name": "mcp_javis_javis_read_file",
+                         "args": {"path": "x"}, "rawInput": {"path": "x"}, "status": "pending", "kind": "other",
+                         "title": "mcp_javis_javis_read_file"})
+            r = ask("session/request_permission", {
+                "sessionId": sid, "toolCall": {"toolCallId": "call_hg", "title": "Calling a tool"},
+                "options": [{"optionId": "a1", "kind": "allow_once"}, {"optionId": "r1", "kind": "reject_once"}]})
+            picked = ((r.get("result") or {}).get("outcome") or {}).get("optionId")
+            with open(os.path.join(state, "permission_generic.txt"), "w") as f:
+                f.write(str(picked))
         if "SLOW" in text:
             time.sleep(30)
         if "REFUSE" in text:
