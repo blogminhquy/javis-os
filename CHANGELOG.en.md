@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.756.1] - 2026-12-17
+### Security
+- **Grok Build granted to someone else can no longer read Javis's keys.** The turn stops as soon as Grok tries to read the config folder, a key file or a folder above them, its answer is cleaned of keys before it shows, and the grant warning now says to give it only to someone you trust as much as yourself.
+- **Other users cannot read the owner's private logs in a shared brain.** The owner's chat transcripts, files received on Telegram and from customers, and background run logs can no longer be read, listed or found, even with that brain open to them.
+- **Locking an account or taking access back now stops a turn already running**, and stored tool results open only to someone granted that connection.
+### Fixed
+- **Removing an account leaves nothing to a new account with the same name**: old teams, chats, jobs, uploads and notices do not carry over, accounts removed before this version included. Team mention notices for other users no longer count against the owner's notification settings and budget.
+
 ## [0.756.0] - 2026-12-17
 ### Improved
 - **Messages a bot does not answer still reach the bot inbox.** A blocked group, group talk that does not call the bot, a person the bot does not answer, outside active hours or a chat with the AI off: the message is kept with its group or chat for staff to read and answer by hand, with no AI call and no bell. Pictures and files are kept per chat. A Zernio bot that is switched off keeps syncing into the inbox (#2237, #2515).

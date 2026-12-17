@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.756.1] - 2026-12-17
+### Bảo mật
+- **Grok Build được cấp cho người khác không đọc được khoá của Javis.** Lượt đó dừng ngay khi Grok định đọc thư mục cấu hình, file khoá hay thư mục phía trên chúng, chữ trả về được gỡ khoá trước khi hiện, và câu cảnh báo khi cấp nói rõ chỉ cấp cho người bạn tin như chính mình.
+- **Người dùng khác không đọc được nhật ký riêng của chủ trong brain chung.** Bản ghi chat của chủ, file nhận qua Telegram và từ khách, nhật ký chạy nền không còn đọc, liệt kê hay tìm thấy được, kể cả khi họ được mở brain đó.
+- **Khoá hay rút quyền có hiệu lực ngay giữa lượt đang chạy**, và kết quả công cụ đã lưu chỉ mở cho người có quyền với kết nối đó.
+### Sửa lỗi
+- **Xoá một tài khoản không để lại gì cho tài khoản mới cùng tên**: nhóm, cuộc chat, việc, file tải lên và thông báo cũ không chuyển sang người mới, kể cả tài khoản đã xoá từ trước bản này. Thông báo nhắc tên trong nhóm của người dùng khác không còn tính vào ngân sách và cài đặt thông báo của chủ.
+
 ## [0.756.0] - 2026-12-17
 ### Cải thiện
 - **Tin bot không trả lời vẫn vào Hòm thư bot.** Nhóm bị chặn, tin nhóm không gọi tên bot, người ngoài danh sách, ngoài giờ trực hay chat đã tắt AI: tin vẫn được lưu kèm tên nhóm hoặc cuộc chat để nhân viên đọc và trả lời tay, không gọi AI, không rung chuông. Ảnh và file lưu theo từng cuộc chat. Bot Zernio đang tắt vẫn đồng bộ tin vào Hòm thư (#2237, #2515).
