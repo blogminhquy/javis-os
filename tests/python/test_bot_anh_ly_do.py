@@ -76,7 +76,7 @@ check("nhật ký bot gộp lý do ảnh vào canh_bao", 'tl.get("canh_bao_link"
 # 2026-12-14: the photo step runs in one asyncio.gather with the documents; the old reason is still cleared before it.
 _pop = RT.find('cfg.pop("_anh_loi", None)')
 check("mỗi lượt xoá lý do của lượt trước", _pop > 0 and RT.find(
-    'anh_cho_bot(text_engine, gan_anh_cho(bot_id, meta, text), cfg))', _pop) > _pop)
+    'anh_cho_bot(text_engine, meta_photos, cfg))', _pop) > _pop)
 # 0.94.0: cả hai ca giờ mượn mắt bộ não khác trước (test_bot_mat_muon.py), cảnh báo vẫn ghi khi không ai xem hộ được.
 check("bộ não không nhận ảnh: cả hai đường trả lời mượn mắt, ghi cảnh báo khi không ai xem hộ",
       MAIN.count("_anh_khong_gui_duoc(prov))") == 2)

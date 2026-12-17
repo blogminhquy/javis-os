@@ -1033,6 +1033,21 @@ def account_ids_of(b: dict) -> List[str]:
     return out
 
 
+def brains_of_bots() -> tuple[Dict[str, str], Dict[str, str]]:
+    """`({bot id: brain}, {account id: brain of the bot serving it})` from the stored records, for the brain ownership of
+    channel accounts and chats (#2452). Read raw: no account lookup, so an account whose Zalo connection is switched off
+    for a while keeps its brain, and nothing on the Apps page is decrypted for it."""
+    with _lock:
+        bots = list(_load()["bots"])
+    by_bot, by_account = {}, {}
+    for b in bots:
+        br = str(b.get("brain") or "").strip()
+        by_bot[str(b.get("id") or "")] = br
+        for aid in account_ids_of(b):
+            by_account.setdefault(aid, br)
+    return by_bot, by_account
+
+
 def bots_using_account(account_id: str) -> List[Dict[str, Any]]:
     """Bot nào đang trực tài khoản kênh này. Một tài khoản token chỉ MỘT bot (xem owner_of)."""
     return [b for b in list_bots() if account_id in account_ids_of(b)]

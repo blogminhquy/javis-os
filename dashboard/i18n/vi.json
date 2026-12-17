@@ -4579,7 +4579,7 @@
   "ht.tk_loc_brain": "Kênh của brain {brain}",
   "ht.tk_loc_tat_ca": "Kênh của mọi brain",
   "ht.tk_xem_moi_brain": "Xem mọi brain",
-  "ht.tk_chua_brain": "chưa gán brain, hiện ở mọi brain",
+  "ht.tk_chua_brain": "chưa gán brain, hiện ở brain mặc định",
   "ht.tk_bot_brain_khac": "bot trực nằm ở brain {brain}",
   "ht.lb_brain_tk": "Brain của kênh",
   "ht.hint_brain_tk": "Kênh chỉ hiện ở brain này. Đổi sang brain khác nếu bạn thêm nhầm chỗ; lịch sử hội thoại giữ nguyên.",

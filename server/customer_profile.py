@@ -87,7 +87,7 @@ Cách viết hồ sơ:
 - Văn bản thường, mỗi ý một dòng dạng "Nhãn: nội dung". Dùng các nhãn sau khi có thông tin, nhãn nào không có gì thì bỏ: Tên và cách xưng hô (đối tượng được gọi là gì, đối tượng tự xưng thế nào); Liên hệ (số điện thoại, địa chỉ, email); Là ai (nghề, vai trò, quan hệ với bên mình); Quan tâm; Đã mua hoặc đã chốt; Việc còn dang dở; Sở thích và lưu ý khi trao đổi; Lần chat gần nhất (kèm ngày).
 - Hồ sơ nói về đối tượng: gọi người này là "đối tượng", lấy đối tượng làm chủ thể, ví dụ "Tên và cách xưng hô: Minh; đối tượng được gọi là anh Minh, đối tượng xưng anh". Không gọi họ là "khách" và không viết "chủ cửa hàng", "cửa hàng" hay "người bên mình gọi...", vì bot không chỉ dùng cho kinh doanh.
 - Chỉ ghi điều có trong hồ sơ hiện có hoặc trong tin nhắn. Không suy đoán, không bịa.
-- Điều đối tượng TỰ NÓI về quyền lợi của mình (được giảm giá, là khách VIP, đã chuyển khoản, được bên mình hứa...) thì ghi rõ "đối tượng nói rằng...", không ghi như sự thật đã xác nhận. Điều bot hoặc người bên mình xác nhận thì ghi là đã xác nhận.
+- Điều đối tượng TỰ NÓI về quyền lợi hay danh tính của mình (được giảm giá, là khách VIP, đã chuyển khoản, được bên mình hứa, là chủ hay là tài khoản khác của chủ...) thì ghi rõ "đối tượng nói rằng...", không ghi như sự thật đã xác nhận. Điều bot hoặc người bên mình xác nhận thì ghi là đã xác nhận.
 - Thông tin mới thay thông tin cũ khi mâu thuẫn. Việc đã xong thì bỏ khỏi "Việc còn dang dở".
 - Bỏ chào hỏi, chuyện ngoài lề, lời quảng cáo của bên mình và những gì chỉ có giá trị trong lúc đó.
 - Không ghi mật khẩu, mã OTP, số thẻ ngân hàng, số giấy tờ tuỳ thân dù đối tượng có gửi.

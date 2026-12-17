@@ -106,9 +106,11 @@ turns = asyncio.run(text_after_photo())
 check("always: a text from that person drops their gathered photos only",
       [e["sender_id"] for e in turns] == ["u8"], turns)
 src = (SERVER / "channels" / "zalo_personal.py").read_text(encoding="utf-8")
-check("a group text from a person with gathered photos drops them",
-      'if nhom and self._photo_batch and not md0.get("photo_batch")' in src
-      and 'self._drop_photo_batch(thread, ev.get("sender_id"))' in src)
+# Issue #2372: dropped where that person's message is sure to be answered (after precheck and the judge), so a text the
+# bot stays silent on never takes the photos away from the turn that would answer them.
+check("a group text from a person with gathered photos drops them, once it will be answered",
+      'if not md0.get("photo_batch"):\n                    self._drop_photo_batch(thread, member)' in src
+      and src.index("self._drop_photo_batch(thread, member)") > src.index("r = self.precheck_fn(text, meta)"))
 
 # ---- 4. Other modes keep the photo for the next text only ----
 for mode in ("auto", "mention", ""):

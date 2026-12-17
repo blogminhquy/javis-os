@@ -118,44 +118,95 @@ def _public(a: dict) -> dict:
 def list_accounts(channel: str = "", brain: str = "") -> List[dict]:
     """`brain` rỗng = mọi brain (hành vi cũ, và là thứ mã nội bộ cần: poller phải thấy hết).
 
-    Có `brain` thì trả tài khoản của brain đó CỘNG tài khoản chưa gán brain nào. Tài khoản
-    chưa gán là bản ghi cũ mà lúc di trú không suy ra được chủ (không bot nào trực) - cho nó
-    hiện ở mọi brain, vì thà thấy thừa một thẻ còn hơn có một token tồn tại mà không màn hình
-    nào hiện ra, không ai xoá hay gắn lại được.
+    With `brain`, only the accounts that belong to that brain by `brain_owners` (#2452): the account's own brain, else
+    the brain of the bot serving it. An account nothing assigns (an old record whose owner the migration could not tell)
+    belongs to the default brain: it is listed there and under "All brains" only, so a token still always has a screen
+    where it can be deleted or given a bot.
     """
     k = str(channel or "").strip().lower()
     br = _clean_brain(brain)
+    owners = brain_owners() if br else {}
+    mine = _brain_matcher(br)
     out = []
     with _lock:
         for a in _load()["accounts"]:
             if k and a.get("channel") != k:
                 continue
-            # Same brain in any spelling ("brain" from the dashboard, an absolute path from older
-            # records), never a different one (#716). Unassigned accounts still show everywhere.
-            mine = _clean_brain(a.get("brain"))
-            if br and mine and mine != br and not brain_ident.same_brain(mine, br):
+            if br and not mine(owners.get(f"{a.get('channel')}:{a.get('id')}", _clean_brain(a.get("brain")))):
                 continue
             out.append(_public(a))
     return out
 
 
-def keys_of_other_brains(brain: str) -> List[str]:
-    """Conversation account keys ("<channel>:<id>") of the bot accounts assigned to a brain OTHER than `brain` (#1243).
+def brain_owners() -> Dict[str, str]:
+    """Account key ("<channel>:<id>") -> the brain its card and its customer chats belong to, "" when nothing names one.
 
-    The Conversations list of a brain leaves these out. It is a deny list on purpose, the same rule as `list_accounts`:
-    an account with no brain, a Zalo personal connection (not in this store, it belongs to no brain) and the chats of an
-    account deleted since stay visible everywhere, so moving a Page to another brain never makes a chat disappear from
-    every screen. Empty `brain` = no filter."""
+    #2452: the Chatbot pages of one brain showed another brain's personal Zalo, its bot name and its chats, because a
+    personal Zalo connection lives on the Apps page and has no brain of its own, and accounts with no brain showed in
+    every brain. Ownership is read from what is already stored, first match wins:
+      1. the account's own brain in this store (set when a bot takes it, or chosen when it was added);
+      2. the brain of the bot serving it now (`chatbot_store`), which is the only owner a personal Zalo connection has;
+      3. the brain of the last bot that wrote in its chats (the inbox's own account row), for an account since deleted
+         or left without a bot, so its history stays with the brain whose bot answered it.
+    Covers the accounts of this store, every account a bot serves and every account the inbox has chats of. A key with
+    "" belongs to the default brain (`in_brain`). Nothing is written."""
+    import chatbot_store            # imports this module: asked here, not at the top
+    import conversations
+    bot_brain, serving = chatbot_store.brains_of_bots()
+    own: Dict[str, str] = {}
+    with _lock:
+        for a in _load()["accounts"]:
+            own[f"{a.get('channel')}:{a.get('id')}"] = _clean_brain(a.get("brain"))
+    try:
+        last_bot = conversations.account_bots()
+    except Exception:       # noqa: BLE001 - an unreadable inbox has no chats to place
+        last_bot = {}
+    keys = set(own) | set(last_bot)
+    # A served id this store does not hold is a personal Zalo connection (see `get_account`), keyed like `_ao_cua`.
+    held = {k.partition(":")[2] for k in own}
+    keys |= {f"zalo_personal:{aid}" for aid in serving if aid not in held}
+    out = {}
+    for key in keys:
+        raw = key.partition(":")[2]
+        out[key] = _clean_brain(own.get(key) or serving.get(raw) or bot_brain.get(last_bot.get(key) or "", ""))
+    return out
+
+
+def _brain_matcher(brain: str):
+    """`owner -> bool`: does a record owned by `owner` belong to `brain`? An empty owner is the default brain's. The
+    open brain is resolved once, each owner once per matcher (a list asks this for every account)."""
+    br = _clean_brain(brain)
+    target = brain_ident.canonical(br) if br else ""
+    seen: Dict[str, bool] = {}
+
+    def match(owner: Any) -> bool:
+        if not br:
+            return True
+        o = _clean_brain(owner) or brain_ident.DEFAULT_ALIAS
+        if o not in seen:
+            seen[o] = o == br or (bool(target) and brain_ident.canonical(o) == target)
+        return seen[o]
+    return match
+
+
+def in_brain(owner: Any, brain: str) -> bool:
+    """True when a record owned by brain `owner` shows in the view of `brain`. Empty `brain` = every brain (the "All
+    brains" switch, internal callers). Empty `owner` = the default brain (#2452)."""
+    return _brain_matcher(brain)(owner)
+
+
+def keys_of_other_brains(brain: str) -> List[str]:
+    """Conversation account keys ("<channel>:<id>") that do NOT belong to `brain` (#1243, #2452).
+
+    The Conversations list, its counts, the Stats tab and the inbox tools of a brain leave these out. Ownership is
+    `brain_owners`: a personal Zalo connection belongs to the brain of the bot serving it, and an account nothing
+    assigns (old records, chats of an account deleted with no bot left) belongs to the default brain, so those chats
+    stay visible there and under "All brains" instead of in every brain. Empty `brain` = no filter."""
     br = _clean_brain(brain)
     if not br:
         return []
-    out = []
-    with _lock:
-        for a in _load()["accounts"]:
-            mine = _clean_brain(a.get("brain"))
-            if mine and mine != br and not brain_ident.same_brain(mine, br):
-                out.append(f"{a.get('channel')}:{a.get('id')}")
-    return out
+    mine = _brain_matcher(br)
+    return sorted(k for k, owner in brain_owners().items() if not mine(owner))
 
 
 def _ao_cua(conn_id: str, label: str = "") -> dict:

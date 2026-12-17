@@ -81,8 +81,12 @@ async def fetch_file(info: dict, inbox: Path, max_bytes: int = 0) -> tuple:
         if not url:
             return None, "MCP không cung cấp link tải file; hãy gửi lại file mới"
         dest_dir = Path(inbox).absolute()
-        # Reject a redirected inbox: `inbox` or `inbox/khach` must not be a symlink out of the brain.
-        if dest_dir.is_symlink() or dest_dir.parent.is_symlink():
+        # Reject a redirected inbox: `inbox`, `inbox/khach` or the chat's own folder under it (2026-12-17,
+        # `chatbot_runtime.chat_folder`) must not be a symlink out of the brain.
+        chain = [dest_dir, dest_dir.parent]
+        if dest_dir.parent.parent.name == "inbox":
+            chain.append(dest_dir.parent.parent)
+        if any(p.is_symlink() for p in chain):
             return None, "thư mục nhận file không an toàn"
         async with asyncio.timeout(TIMEOUT):
             async with httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10), follow_redirects=False,

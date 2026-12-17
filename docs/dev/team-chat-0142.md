@@ -31,7 +31,8 @@ Hai lỗi chồng nhau:
 |---|---|---|
 | Hợp đồng engine | `team_engine.py`: model của trợ lý, thiếu hay chưa cấu hình được thì model chính (ghi chú trên tin vì sao). Không dùng model việc nền, không chuỗi dự phòng, không nâng quyền | `server/team_engine.py`, `main._team_engine_for` |
 | Codex chỉ chữ | Không profile `-p`, `mcp_servers={}`, `web_search="disabled"`, tắt công cụ native bằng `features.*=false`, LUÔN `--sandbox read-only` (kể cả `JAVIS_CODEX_SANDBOX=off`) | `team_engine.codex_text_only` |
-| Grok, Antigravity | Chưa có cơ chế chỉ chữ được kiểm: báo lý do, không chạy thay bằng provider khác | `team_engine.build` |
+| Grok | Chưa có cơ chế chỉ chữ được kiểm: báo lý do, không chạy thay bằng provider khác | `team_engine.build` |
+| Antigravity (từ 2026-12-17, #2271) | `team_engine.AntigravityTextOnly`: vòng giữ của lượt bot khách (#2314) trên `agy acp`, server MCP rỗng thay mọi server, từ chối mọi yêu cầu cấp quyền, thư mục trống riêng, bẫy dừng lượt khi với tới công cụ; bị bẫy thì hỏi lại một lần | `team_engine.build` |
 | Kết cục lượt trả lời | Bảng `team_replies` (queued, running/answering, done, error + lý do), gói WS `team_replies`, trang tin kèm `replies`, Thử lại bằng CAS `error -> queued`, khởi động lại đổi lượt dở thành `error/restart` | `team_store.py`, `team_runner.py`, `team_api.py`, `teams.js` |
 | Việc nền bị chặn | Thêm tin hệ thống ngay trong khung chat (ngoài hộp thư) | `team_runner._block` |
 | @ theo agent_key | Trùng tên thì phải chọn trong gợi ý (mã ghi theo thứ tự chọn); gõ tay tên trùng thì không gọi ai và báo | `teams.js mentionScan` |

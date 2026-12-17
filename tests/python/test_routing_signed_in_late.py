@@ -179,8 +179,8 @@ def _team(mp):
     main._SIGNED_OUT[CHATGPT] = main.time.time() + 600
     check("CANARY: both signed out -> a team turn with tools takes Antigravity",
           main._team_main(s, tools=True)["provider"] == AGY)
-    check("a text-only team turn never lands on Antigravity (it cannot run text-only)",
-          main._team_main(s)["provider"] != AGY)
+    check("both signed out -> a text-only team turn takes Antigravity too (it runs text-only since #2271)",
+          main._team_main(s)["provider"] == AGY)
     _reset()
 
 

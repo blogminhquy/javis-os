@@ -1896,7 +1896,9 @@ LAST_BY = ("customer", "ai", "human")
 
 def _exclude_accounts_sql(exclude_account_ids) -> tuple:
     """WHERE part leaving out conversations of these account keys (#1243, the accounts of other brains)."""
-    keys = [str(a) for a in (exclude_account_ids or []) if str(a).strip()][:500]
+    # #2452: for a brain other than the default this is every account of the inbox but its own, so the cap is set well
+    # above any real number of channel accounts (a key past it would show in the wrong brain).
+    keys = [str(a) for a in (exclude_account_ids or []) if str(a).strip()][:5000]
     if not keys:
         return [], []
     return ["c.channel_account_id NOT IN (" + ",".join("?" * len(keys)) + ")"], keys
@@ -3007,7 +3009,7 @@ _STATS_SENDER = (
     " ELSE m.sender_type END")
 
 
-def insights(since: float, until: float, account: str = "") -> dict:
+def insights(since: float, until: float, account: str = "", exclude_account_ids=None) -> dict:
     """Numbers for the Stats tab (Chatbot v5) between two timestamps: messages the A.I. sent, messages the owner sent,
     customer messages, the average wait of a customer for the first answer (A.I. or owner), and the same counts per
     channel and per bot. A waiting run starts at the first customer message after an answer; reactions do not count.
@@ -3023,9 +3025,13 @@ def insights(since: float, until: float, account: str = "") -> dict:
     `"<channel>:<id>"`) keeps one account only, and `by_account` gives each account its own A.I., hand and customer counts.
 
     Issue #1775: a message Javis itself sent (a tool, a schedule, an admin chat turn) counts as A.I., not as a hand reply
-    (`_STATS_SENDER`); it is not counted for the chat's bot in `by_bot`."""
+    (`_STATS_SENDER`); it is not counted for the chat's bot in `by_bot`.
+
+    #2452: `exclude_account_ids` leaves out the chats of these account keys (the accounts of other brains)."""
     import localefmt
     tz = localefmt.tz()
+    where_x, args_x = _exclude_accounts_sql(exclude_account_ids)
+    and_x = "".join(" AND " + w for w in where_x)
     with _lock:
         db = _conn()
         cur_rows = db.cursor()
@@ -3035,17 +3041,17 @@ def insights(since: float, until: float, account: str = "") -> dict:
             " FROM messages m JOIN conversations c ON c.id=m.conversation_id"
             " JOIN channel_accounts a ON a.id=c.channel_account_id"
             " WHERE m.created_at>=? AND m.created_at<? AND m.sender_type IN ('customer','ai','human')"
-            " AND m.message_type!='reaction'" + (" AND c.channel_account_id=?" if account else "") +
+            " AND m.message_type!='reaction'" + (" AND c.channel_account_id=?" if account else "") + and_x +
             " ORDER BY m.conversation_id, m.created_at, m.id",
-            (float(since), float(until)) + ((str(account),) if account else ())).fetchall()
+            (float(since), float(until)) + ((str(account),) if account else ()) + tuple(args_x)).fetchall()
         # A new chat: a private chat whose very first message falls in the period, that is, it has a message in the period
         # and none before it. Asked per chat through ix_msg_conv_time instead of grouping every message ever stored.
         moi = db.execute(
             "SELECT COUNT(*) FROM conversations c WHERE c.chat_type='private'" +
-            (" AND c.channel_account_id=?" if account else "") +
+            (" AND c.channel_account_id=?" if account else "") + and_x +
             " AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.created_at>=? AND m.created_at<?)"
             " AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.created_at<?)",
-            ((str(account),) if account else ()) + (float(since), float(until), float(since))).fetchone()[0]
+            ((str(account),) if account else ()) + tuple(args_x) + (float(since), float(until), float(since))).fetchone()[0]
     out = {"ai": 0, "human": 0, "customer": 0, "wait_avg": None, "waits": 0, "by_channel": {}, "by_bot": {}, "by_account": {},
            "wait_ai": None, "wait_human": None, "waits_ai": 0, "waits_human": 0, "ai_rest": 0,
            "chats": 0, "new_chats": int(moi or 0), "hours": [0] * 24}
@@ -3112,16 +3118,19 @@ INSIGHTS_CACHE_MAX = 32
 _insights_cache: Dict[tuple, tuple] = {}
 
 
-def insights_cached(since: float, until: float, account: str = "", now: Optional[float] = None) -> dict:
+def insights_cached(since: float, until: float, account: str = "", now: Optional[float] = None,
+                    exclude_account_ids=None) -> dict:
     """`insights` through a short-lived cache. A period ending at `now` (or later) is the running one: its key leaves
-    the end out, since the end moves on every call."""
+    the end out, since the end moves on every call. Each set of left-out accounts (one per brain) has its own entry."""
     now = time.time() if now is None else float(now)
     closed = float(until) < now - 1
-    key = (str(_db_path or DB_PATH), round(float(since), 3), round(float(until), 3) if closed else "open", str(account or ""))
+    gone = tuple(sorted({str(a) for a in (exclude_account_ids or [])}))
+    key = (str(_db_path or DB_PATH), round(float(since), 3), round(float(until), 3) if closed else "open", str(account or ""),
+           gone)
     hit = _insights_cache.get(key)
     if hit and hit[0] > now:
         return copy.deepcopy(hit[1])
-    out = insights(since, until, account)
+    out = insights(since, until, account, exclude_account_ids=list(gone))
     if len(_insights_cache) >= INSIGHTS_CACHE_MAX:
         for k in [k for k, v in list(_insights_cache.items()) if v[0] <= now] or list(_insights_cache)[:1]:
             _insights_cache.pop(k, None)
@@ -3129,11 +3138,22 @@ def insights_cached(since: float, until: float, account: str = "", now: Optional
     return copy.deepcopy(out)
 
 
-def stats_accounts() -> List[dict]:
-    """Every channel account the inbox knows, for the Stats tab's account picker: `[{id, channel, name}]` by name."""
+def stats_accounts(exclude_account_ids=None) -> List[dict]:
+    """Every channel account the inbox knows, for the Stats tab's account picker: `[{id, channel, name}]` by name.
+    `exclude_account_ids`: account keys left out (another brain's, #2452)."""
+    gone = {str(a) for a in (exclude_account_ids or [])}
     with _lock:
         rows = _conn().execute("SELECT id, channel, display_name FROM channel_accounts ORDER BY display_name, id").fetchall()
-    return [{"id": r["id"], "channel": r["channel"], "name": r["display_name"] or r["id"]} for r in rows]
+    return [{"id": r["id"], "channel": r["channel"], "name": r["display_name"] or r["id"]} for r in rows
+            if str(r["id"]) not in gone]
+
+
+def account_bots() -> Dict[str, str]:
+    """Every account key the inbox has chats of -> the last bot that wrote in it ("" = none). `channel_accounts`
+    uses it to place the chats of an account no store holds any more in the brain of the bot that answered them (#2452)."""
+    with _lock:
+        rows = _conn().execute("SELECT id, bot_id FROM channel_accounts").fetchall()
+    return {str(r["id"]): str(r["bot_id"] or "") for r in rows}
 
 
 def xoa_trang_thai(tien_to: str) -> None:

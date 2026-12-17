@@ -46,6 +46,7 @@ import chatbot_doc_tools
 import bot_gateway
 import bot_images
 import bot_need_human
+import bot_owner_identity
 import bot_reaction
 import bot_private_reply
 import bot_split
@@ -84,6 +85,9 @@ LENH_KHACH = [
 # Từ 0.61.0 một bot trực NHIỀU tài khoản kênh (bot Telegram + bot Zalo cùng một vai), nên mỗi
 # bot có một poller cho mỗi tài khoản. `_poller_dau(bot_id)` cho chỗ chỉ cần "một cái để gửi".
 _RUNNING: Dict[str, dict] = {}
+# bot id -> {account id: transport} of a SWITCHED-OFF bot whose channel keeps filing its messages into the inbox, no AI
+# (2026-12-17, issue #2515). See `start_filing`.
+_FILING: Dict[str, dict] = {}
 
 
 def _poller_dau(bot_id: str):
@@ -508,6 +512,56 @@ def _bao_chu_bell(cfg: dict, meta: dict, text: str, note: str) -> bool:
     return True
 
 
+# Issue #2280 (2026-12-17): a private message outside the bot's active hours went to the inbox in silence, so an owner
+# who answers by hand at night never learned the customer wrote. Such a message now rings the bell by default, on every
+# channel: once per customer per bell gap (`bell_gap_seconds`, shared with the escalation bell), and not while a person
+# is already talking with that customer (a staff or inbox reply in the last `OFFHOURS_STAFF_QUIET_S`).
+OFFHOURS_STAFF_QUIET_S = 300
+OFFHOURS_PREVIEW_MAX = 200
+_OFFHOURS_LAST_MSG: Dict[tuple, str] = {}    # (bot, chat) -> id of the last off-hours message judged (seen twice)
+
+
+def _offhours_bell(cfg: dict, meta: dict, text: str) -> bool:
+    """Ring the owner for a private customer message the bot leaves unanswered outside its active hours. True = rang."""
+    m = meta or {}
+    key = (str((cfg or {}).get("id") or ""), str(m.get("chat_id") or ""))
+    if not key[1]:
+        return False
+    mid = str(m.get("message_id") or "")
+    if mid and _OFFHOURS_LAST_MSG.get(key) == mid:
+        return False        # one message handed to the precheck twice (a file turn): one judgement
+    if len(_OFFHOURS_LAST_MSG) > 2000:
+        _OFFHOURS_LAST_MSG.clear()
+    if mid:
+        _OFFHOURS_LAST_MSG[key] = mid
+    now = time.time()
+    gap = bell_gap_seconds(cfg)
+    last = _BAO_CHU_BELL.get(key)
+    if gap > 0 and last is not None and now - last < gap:
+        return False        # the owner already heard about this customer; the bell opens the whole chat
+    if _person_answered_since(cfg, m, now - OFFHOURS_STAFF_QUIET_S):
+        return False
+    who = str(m.get("user_name") or m.get("username") or m.get("chat_title") or "").strip()
+    if conversations.loai_tin_tu_chu(text) == "text":
+        preview = " ".join(str(text or "").split())
+        if len(preview) > OFFHOURS_PREVIEW_MAX:
+            preview = preview[:OFFHOURS_PREVIEW_MAX].rstrip() + "..."
+    else:
+        preview = localefmt.chu("(gửi ảnh hoặc tệp)", "(sent a photo or file)")
+    ten_bot = str((cfg or {}).get("name") or (cfg or {}).get("id") or "")
+    body = localefmt.chu(
+        f"{who or 'Một khách'} nhắn ngoài giờ trực của bot {ten_bot}:\n\n{preview}\n\n"
+        "Bot không trả lời ngoài giờ trực. Bấm để mở cuộc trò chuyện và trả lời tay.",
+        f"{who or 'A customer'} wrote outside bot {ten_bot}'s active hours:\n\n{preview}\n\n"
+        "The bot does not answer outside its active hours. Tap to open the chat and reply by hand.")
+    if not _notify_owner(cfg or {}, body, m):
+        return False
+    if len(_BAO_CHU_BELL) > 2000:
+        _BAO_CHU_BELL.clear()
+    _BAO_CHU_BELL[key] = now
+    return True
+
+
 def wire_customer_rules(fn) -> None:
     """`fn(brain, slug) -> [rule]`: the rules the owner taught the agent for every customer, from the inbox's "Bàn với
     Agent" panel (2026-11-30, inbox_agent_chat.py). Wired by main.py after the agent stores exist."""
@@ -556,8 +610,11 @@ def customer_rules_block(bot: dict) -> str:
     return _CUSTOMER_RULES.format(rules="\n".join("- " + r for r in rules)) if rules else ""
 
 
-def build_bot_prompt(bot: dict) -> str:
+def build_bot_prompt(bot: dict, turn_meta: Optional[dict] = None) -> str:
     """System prompt của một lượt bot = ĐÚNG file Agent, cộng tài liệu đã tra sẵn.
+
+    `turn_meta`: the channel message of the turn, read only to say whether its sender is the owner (bot_owner_identity,
+    issue #2485). Without it (a preview) the sender is not the owner.
 
     Không thêm luật nào của Javis. Người dùng viết quy định trong file Agent; việc của hàm này
     là chuyển nguyên nó xuống, không phải bình luận thêm.
@@ -693,6 +750,9 @@ def build_bot_prompt(bot: dict) -> str:
                         f"\"{level}\", different from the bot's own level (other chats keep the bot's level). This is "
                         "not a stranger: do not stay silent only because a matter is private or family; follow the "
                         "owner's instructions for this person.")
+    # Issue #2485: who the owner is comes from code (the bot's owner list and the turn's sender id), never from memory,
+    # history or a claim in the chat. Near the end so it sits after the role and any preloaded memory.
+    phan.append(bot_owner_identity.prompt_line(bot, turn_meta))
     # LAST of all, so nothing after it softens it: the owner typed this order in the inbox for this one reply.
     if lenh_chu:
         phan.append(_LENH_CHU.format(lenh=lenh_chu.replace('"', "'")))
@@ -978,9 +1038,26 @@ def gan_anh_cho(bot_id: str, meta: dict, text: str) -> dict:
     paths = [p for x in items for p in x.get("paths") or []]
     if paths:
         m["_anh_cho"] = paths
-    elif any(x.get("url") for x in items):
-        m["_anh_cho_urls"] = [{"url": x["url"], "msg": x["msg"]} for x in items if x.get("url")]
+    elif any(x.get("url") for x in items) or m.get("_anh_cho_urls"):
+        # Photos a dropped turn of the same person handed this one (personal Zalo groups, issue #2372) come first.
+        seen, links = set(), []
+        for x in list(m.get("_anh_cho_urls") or []) + [{"url": x["url"], "msg": x["msg"]} for x in items if x.get("url")]:
+            if isinstance(x, dict) and x.get("url") and x["url"] not in seen:
+                seen.add(x["url"])
+                links.append(x)
+        m["_anh_cho_urls"] = links
     return m
+
+
+def turn_photo_links(meta: dict) -> list:
+    """`[{url, msg}]` of the photo links one turn shows, oldest first: its own photo after the earlier ones of its album,
+    or the plain photos `gan_anh_cho` attached."""
+    m = meta or {}
+    if m.get("co_anh"):
+        links = list(m.get("more_images") or []) + [{"url": m.get("image_url"), "msg": m.get("message_id")}]
+    else:
+        links = list(m.get("_anh_cho_urls") or [])
+    return [{"url": str(x["url"]), "msg": str(x.get("msg") or "")} for x in links if isinstance(x, dict) and x.get("url")]
 
 
 # ============================================================
@@ -1463,6 +1540,11 @@ STAFF_AUTO_REPLY_S = 10
 AUTO_REPLY_EARLY_S = 2
 _STAFF_AT: Dict[tuple, float] = {}      # (channel, account id, chat id) -> time of the staff member's last message
 _STAFF_AT_MAX = 2000
+# Issue #2524: a staff message recorded while the inbox held no customer message for the chat yet. That is the page's
+# welcome message, or a person answering a customer message that simply reaches the runtime later (a poller reading out
+# of order, the quiet wait that gathers a turn before it writes the customer's message). It is held here and judged
+# when the customer's turn arrives (`staff_yielding`), against when that message was written on the channel.
+_STAFF_HELD: Dict[tuple, float] = {}
 
 
 def staff_yield_seconds(cfg: dict) -> int:
@@ -1494,17 +1576,37 @@ def is_auto_reply(staff_at: float, customer_at: float) -> bool:
     return -AUTO_REPLY_EARLY_S <= gap < STAFF_AUTO_REPLY_S
 
 
+def _keep_mark(store: Dict[tuple, float], key: tuple, at: float) -> None:
+    if key not in store and len(store) >= _STAFF_AT_MAX:
+        for k in sorted(store, key=store.get)[:_STAFF_AT_MAX // 2]:
+            store.pop(k, None)
+    store[key] = max(float(store.get(key) or 0), float(at))
+
+
 def note_staff_message(cfg: dict, meta: dict, sent_at: float, last_customer_at: Optional[float]) -> bool:
-    """Remember that a staff member just wrote in this chat. False, and nothing remembered, when the message looks
-    automatic: the customer never wrote here (a welcome message), or it came right after the customer's last message
-    (`is_auto_reply`)."""
-    if last_customer_at is None or is_auto_reply(sent_at, last_customer_at):
+    """Remember that a staff member just wrote in this chat. False when the message looks automatic: it came right
+    after the customer's last message (`is_auto_reply`), or the inbox holds no customer message yet. The last case is
+    not dropped (issue #2524): it is held, and the customer's turn decides (`staff_yielding`), because a welcome
+    message and a person answering a customer message that reaches Javis late look the same at this point."""
+    if last_customer_at is None:
+        _keep_mark(_STAFF_HELD, _staff_key(cfg, meta), sent_at)
         return False
-    if len(_STAFF_AT) >= _STAFF_AT_MAX:
-        for k in sorted(_STAFF_AT, key=_STAFF_AT.get)[:_STAFF_AT_MAX // 2]:
-            _STAFF_AT.pop(k, None)
-    _STAFF_AT[_staff_key(cfg, meta)] = float(sent_at)
+    if is_auto_reply(sent_at, last_customer_at):
+        return False
+    _keep_mark(_STAFF_AT, _staff_key(cfg, meta), sent_at)
     return True
+
+
+def _settle_held_staff(key: tuple, times: list) -> None:
+    """A staff message held while the chat had no customer message (`note_staff_message`), judged now that the
+    customer's turn is here. `times` = when the turn's messages were written, on the same clock as the staff message
+    (`received_at`: the channel's own time where it gives one, else when the message reached Javis). Written before
+    the customer's first message (beyond the out-of-order slack) = the page's welcome message: forgotten, as before.
+    Written after it = a person answering the customer: it becomes a step-aside mark, and the usual rules apply to it
+    (an automatic reply seconds after the message is still forgotten by `staff_yielding`)."""
+    held = _STAFF_HELD.pop(key, None)
+    if held and times and float(held) >= min(times) - AUTO_REPLY_EARLY_S:
+        _keep_mark(_STAFF_AT, key, held)
 
 
 def staff_yielding(cfg: dict, meta: dict, now: Optional[float] = None) -> bool:
@@ -1516,18 +1618,21 @@ def staff_yielding(cfg: dict, meta: dict, now: Optional[float] = None) -> bool:
     the customer's turn got here: it is forgotten and the bot answers. A staff message seconds BEFORE it is a person
     the customer is answering, and the bot keeps out. A turn that gathered several messages carries each arrival in
     `received_times` (`bot_gateway.merge_meta`): an automatic reply to any of them, usually the first, is forgotten
-    too, or a customer who wrote twice within the quiet wait would silence the bot."""
+    too, or a customer who wrote twice within the quiet wait would silence the bot. A staff message held while the chat
+    had no customer message yet is judged here first (`_settle_held_staff`, issue #2524)."""
     if str((meta or {}).get("chat_type") or "private") != "private":
         return False
     key = _staff_key(cfg, meta)
-    at = _STAFF_AT.get(key)
-    if not at:
-        return False
     now = time.time() if now is None else float(now)
     try:
         received = float((meta or {}).get("received_at") or now)
     except (TypeError, ValueError):
         received = now
+    if key in _STAFF_HELD:
+        _settle_held_staff(key, [received] + bot_gateway.received_times(meta))
+    at = _STAFF_AT.get(key)
+    if not at:
+        return False
     window = staff_yield_seconds(cfg)
     if window <= 0 or now - at >= window:
         _STAFF_AT.pop(key, None)
@@ -2223,6 +2328,12 @@ def _nho_neu_khong_goi(bot_id: str, cfg: dict, meta: dict, text: str) -> None:
         print(f"[chatbot {bot_id}] nhớ ảnh lỗi: {type(e).__name__}", file=sys.stderr)
 
 
+# Why the bot stays silent, for the reasons whose message is still filed in the inbox (see `_make_precheck_fn`). Not
+# here: a group the owner has not let in yet ("nhom_chua_bat", it waits on the Chatbot page instead, and anyone can drop
+# a Telegram bot into a group) and a member joining (an event, not a message).
+FILED_SILENCES = ("chat_tat", "ngoai_gio_truc", "nguoi_chua_chon", "khong_goi_ten", "tag_bo_qua")
+
+
 def _make_precheck_fn(bot_id: str):
     """Chốt chặn chạy TRƯỚC khi tốn một lượt engine.
 
@@ -2242,24 +2353,23 @@ def _make_precheck_fn(bot_id: str):
         if (meta or {}).get("member_join"):
             # A join in a group the bot may not speak in: silent, and not a "call" for the approval queue.
             return {}
-        if ly_do in ("ngoai_gio_truc", "chat_tat"):
-            # Outside active hours, or the owner switched the bot off in this chat (Chatbot v5): silent, nothing sent. A message the bot WOULD have answered still goes to the
-            # inbox so whoever is on duty reads it in the morning; group chatter in "Tự đánh giá" mode does not,
-            # since by day it would not have reached the inbox either.
+        if ly_do in FILED_SILENCES:
+            # The bot stays silent but the message still goes to the inbox, with its chat or group, and no model runs
+            # (issues #2237, #2515, 2026-12-17): staff read and answer it by hand. Outside active hours, the AI
+            # switched off in this chat, a person the bot does not answer, group talk that did not call the bot.
+            # No bell from the inbox write itself, and a group never counts as "needs you" unless the bot weighed it.
+            record_customer_message(cfg, meta or {}, text)
             m = meta or {}
-            goi_bot = ((m.get("chat_type") or "private") == "private" or m.get("mentioned")
-                       or m.get("reply_to_bot") or cfg.get("reply_when") == "always")
-            if goi_bot:
-                record_customer_message(cfg, m, text)
-            return {}
-        if ly_do == "nguoi_chua_chon":
-            # Người ngoài danh sách (audience `chon`): im TUYỆT ĐỐI, nhưng nổi lên hàng chờ duyệt
-            # kèm nút Cho phép. Im mà không để lại dấu thì chủ chỉ thấy "bot hỏng" (cùng bài học
-            # với nhóm chưa bật).
-            _ghi_nhom_cho(bot_id, meta or {}, text)
-            return {}
+            if ly_do == "ngoai_gio_truc" and (m.get("chat_type") or "private") == "private":
+                _offhours_bell(cfg, m, text)        # a private message outside active hours rings the owner (#2280)
+            if ly_do == "nguoi_chua_chon":
+                # Người ngoài danh sách (audience `chon`): im TUYỆT ĐỐI, nhưng nổi lên hàng chờ duyệt
+                # kèm nút Cho phép. Im mà không để lại dấu thì chủ chỉ thấy "bot hỏng" (cùng bài học
+                # với nhóm chưa bật).
+                _ghi_nhom_cho(bot_id, meta or {}, text)
+            return {}       # không ai gọi tên (hay chat tắt, ngoài giờ...): im tuyệt đối, chỉ ghi Hộp thư
         if ly_do != "nhom_chua_bat":
-            return {}       # không ai gọi tên: im tuyệt đối, và không có gì để chủ duyệt
+            return {}
         # Nhóm chưa bật, nhưng lượt này có phải một lần GỌI BOT thật không? Hỏi lại chính luật
         # trên với giả định nhóm đã được bật: nếu vẫn im thì đây chỉ là hai người nói chuyện
         # với nhau, không có gì để chủ duyệt và tuyệt đối không được chen vào. Hỏi lại luật cũ
@@ -2393,11 +2503,17 @@ def _chan_doan_nhom(bot_id: str, chat: str, meta: dict) -> str:
 
 def _make_command_fn(bot_cfg: dict):
     async def _cmd(cmd, arg, chat, meta=None):
+        m = dict(meta or {})
+        m.setdefault("chat_id", chat)
+        if chatbot_store._in_list((chatbot_store.get_bot(bot_cfg.get("id") or "") or bot_cfg).get("blocked"), chat):
+            # The AI is switched off in this chat (read live: the owner flips it from the inbox): a command gets no
+            # answer either, not even /start or /id (issue #2237). It is filed like any other message. An empty
+            # reply ends the command without a turn; a customer bot sends nothing for empty text.
+            record_customer_message(bot_cfg, m, ("/" + str(cmd or "").lstrip("/") + (" " + arg if arg else "")).strip())
+            return {"reply": ""}
         res = await _cmd_goc(cmd, arg, chat, meta)
         # Lệnh cũng là một lượt khách nhìn thấy: ghi cả câu lệnh lẫn câu bot đáp vào Hộp thư.
         # `bot_cfg` là bản ghi lúc bật bot; đủ dùng vì id, tên, kênh không đổi khi bot đang chạy.
-        m = dict(meta or {})
-        m.setdefault("chat_id", chat)
         record_customer_message(bot_cfg, m, ("/" + str(cmd or "").lstrip("/") + (" " + arg if arg else "")).strip())
         if res and res.get("reply"):
             record_bot_message(bot_cfg, m, res["reply"])
@@ -2457,15 +2573,20 @@ def _goi_chu(bot_cfg: dict, ai: str, ly_do: str, meta: dict = None) -> bool:
 
     Thay cho tin Telegram gửi "người trực" (`handoff_to`) trước 0.171.2: chủ repo 16/10/2026 gom mọi
     cảnh báo của bot về một chỗ anh ấy thật sự xem. `meta` names the customer chat, so the bell opens it."""
-    fn = _deps.get("notify")
-    if not fn:
-        return False
     ten_bot = str(bot_cfg.get("name") or bot_cfg.get("id") or "")
     text = localefmt.chu(
         f"Bot {ten_bot} cần người thật: {ai or 'khách'}\n\n{ly_do}\n\n"
         "Mở trang Chatbot, thẻ Hòm thư bot để đọc và trả lời tay.",
         f"Bot {ten_bot} needs a human: {ai or 'a customer'}\n\n{ly_do}\n\n"
         "Open the Chatbot page, Bot inbox tab, to read and reply by hand.")
+    return _notify_owner(bot_cfg, text, meta)
+
+
+def _notify_owner(bot_cfg: dict, text: str, meta: dict = None) -> bool:
+    """Put `text` in the Javis bell, opening the customer chat `meta` names when it has one. True when it went in."""
+    fn = _deps.get("notify")
+    if not fn:
+        return False
     link = _chat_link(bot_cfg, meta or {})
     try:
         try:
@@ -2882,7 +3003,11 @@ def _luot_cu(meta) -> bool:
         import zalo_personal_channel as zc
         if int(m.get("bo_do_n") or 0) >= zc.MAX_BO_DO:
             return False
-        return zc.co_tin_moi(str(m.get("account_id") or ""), str(m.get("chat_id") or ""), int(m["seq_cuoi"]))
+        # A group turn (issue #2372) is stale only when the SAME member wrote again, never because someone else did.
+        sender = str(m.get("user_id") or "") if m.get("chat_type") == "group" else ""
+        if m.get("chat_type") == "group" and not sender:
+            return False
+        return zc.co_tin_moi(str(m.get("account_id") or ""), str(m.get("chat_id") or ""), int(m["seq_cuoi"]), sender)
     except Exception:       # noqa: BLE001 - không kiểm được thì cứ gửi, đừng nuốt câu trả lời
         return False
 
@@ -3089,15 +3214,19 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # Lớp thứ HAI của cùng một luật (`precheck_fn` đã chặn ở tầng kênh). Giữ cả hai vì hai
         # cái canh hai thứ khác nhau: chốt kia để không nhấp nháy tin trạng thái trước mặt
         # người ngoài, chốt này để một kênh tương lai quên nối chốt kia vẫn không lọt.
-        if not _nen_tra_loi(cfg, meta or {}):
+        silent_why = _ly_do_im(cfg, meta or {})
+        if silent_why:
+            if silent_why in FILED_SILENCES:
+                record_customer_message(cfg, meta or {}, text)      # same rule as the precheck: silent, still filed
             return {"text": "", "files": [], "im_lang": True}
         chat_id = str((meta or {}).get("chat_id") or "")
         # What opens scoped documents: the chat id, or the internal API's scope list (never its chat id, 0.459.0).
         doc_scope = chatbot_grounding.scope_of(meta)
         user_id = str((meta or {}).get("user_id") or "")
         # Chế độ Tự đánh giá: tin nhóm KHÔNG ai gọi bot. Đánh giá TRƯỚC mọi thứ tốn kém hoặc có
-        # tác dụng phụ (hạn mức tần suất, ghi Hộp thư, lượt model): tin bị loại không được đụng
-        # vào bộ đếm nào, và tin trò chuyện của người ta không được thành một dòng nhật ký.
+        # tác dụng phụ (hạn mức tần suất, lượt model): tin bị loại không được đụng vào bộ đếm nào, và
+        # tin trò chuyện của người ta không được thành một dòng nhật ký bot. It still goes to the inbox
+        # (2026-12-17), like every message the bot leaves alone.
         tu_dong = chatbot_tu_dong.can_danh_gia(cfg, meta or {})
         tl = None
         rp_on = tu_dong and chatbot_reply_policy.normalize_config(cfg.get("reply_policy"))["mode"] == "on"
@@ -3123,19 +3252,24 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                     doc_search=lambda t: _tra_cho_phan_xu(bot_id, cfg, t, doc_scope))
             except Exception as e:      # noqa: BLE001 - hỏng thì IM, không tự mở miệng
                 print(f"[reply_policy {bot_id}] {type(e).__name__}: {e}", file=sys.stderr)
+                record_customer_message(cfg, meta or {}, text)
                 return {"text": "", "files": [], "im_lang": True}
             if dec.verdict != "reply":
-                # The judge may still put a reaction on the message while staying quiet (0.334.0).
+                # Group talk the bot leaves alone still goes to the inbox (2026-12-17, see `FILED_SILENCES`). The
+                # judge may still put a reaction on the message while staying quiet (0.334.0).
+                record_customer_message(cfg, meta or {}, text)
                 return {"text": "", "files": [], "im_lang": True, "reaction": dec.reaction or None}
             rp_dec = dec
             tl = dec.doc or await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
         elif tu_dong:
             if not chatbot_tu_dong.nhin_nhu_cau_hoi(text)[0]:
+                record_customer_message(cfg, meta or {}, text)      # left alone, still filed (see `FILED_SILENCES`)
                 return {"text": "", "files": [], "im_lang": True}
             tl = await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
             ma = "" if tl.get("co") else "khong_co_tai_lieu"
             if ma:
                 _ghi_bo_qua(bot_id, cfg, meta, text, ma, tl)
+                record_customer_message(cfg, meta or {}, text)
                 return {"text": "", "files": [], "im_lang": True}
         # Không còn trần số câu trả lời nào (chủ gỡ 2026-10-07): mỗi người mỗi giờ ở 0.85.4, lúc bot TỰ lên
         # tiếng trong nhóm ở 0.85.5. Nói hay im là việc của bộ phán xử và mô hình.
@@ -3183,9 +3317,10 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # The documents, the profile-picture hint (customer_avatar.py), the plugins' lines and the customer's photo or
         # voice do not depend on one another: run them together, so the customer waits for the slowest instead of the
         # sum (2026-12-14; before, only the picture hint overlapped the documents and the rest ran one after another).
+        meta_photos = gan_anh_cho(bot_id, meta, text)
         tl, cfg["_avatar_hint"], cfg["_ngu_canh_plugin"], (text_engine, cfg["_anh"]) = await asyncio.gather(
             docs_found(), avatar_hint(cfg, meta), plugin_context(cfg, meta or {}, kenh_luot, aid_luot),
-            anh_cho_bot(text_engine, gan_anh_cho(bot_id, meta, text), cfg))
+            anh_cho_bot(text_engine, meta_photos, cfg))
         cfg["_tai_lieu"] = tl
         if (meta or {}).get("ghi_chu_dau"):
             # Lượt nối tiếp một câu trả lời đã bỏ (0.172.0): ghi chú chỉ cho model, không vào Hộp thư hay nhật ký.
@@ -3358,15 +3493,21 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         # Random reply time (2026-12-04): wait BEFORE the stale-turn check below, so a personal Zalo customer who writes
         # again during the wait gets one answer to everything. A person who takes the chat meanwhile (Take over, or a
         # staff member answering from the channel app) gets it without the bot speaking over them.
-        if reply_delay and not loi_ky_thuat and dap.strip() and await _pace_reply(
-                cfg, kenh_luot, aid_luot, chat_id, turn_clock) and _person_took_over(
-                cfg, meta or {}, kenh_luot, aid_luot, chat_id, since=turn_started):
+        # Issue #2524: the person check runs before EVERY send, not only after a wait. Composing alone can take half a
+        # minute, longer than the random reply time, so the bot skipped the wait and with it the check, and answered a
+        # customer a staff member had already answered meanwhile.
+        taken = False
+        if not loi_ky_thuat and (dap.strip() or (out or {}).get("files")):
+            if reply_delay:
+                await _pace_reply(cfg, kenh_luot, aid_luot, chat_id, turn_clock)
+            taken = _person_took_over(cfg, meta or {}, kenh_luot, aid_luot, chat_id, since=turn_started)
+        if taken:
             _rp_retract(rp_dec, "taken_over")
             chatbot_log.ghi(bot_id, {
                 "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
                 "user_name": (meta or {}).get("user_name"), "hoi": text,
-                "dap": localefmt.chu("(bỏ câu trả lời: người trực nhận cuộc chat trong lúc bot chờ gửi)",
-                                     "(reply dropped: a person took the chat while the bot waited to send)"),
+                "dap": localefmt.chu("(bỏ câu trả lời: người trực nhận cuộc chat trong lúc bot soạn hoặc chờ gửi)",
+                                     "(reply dropped: a person took the chat while the bot composed or waited to send)"),
                 "loi": "", "bo_qua": "taken_over_while_waiting",
                 "co_tai_lieu": bool(tl.get("co")), "nguon": tl.get("nguon"),
                 "chuyen_nguoi": False, "bi": False,
@@ -3386,7 +3527,9 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                 "muc_quyen": cfg.get("muc_quyen") or "suggest",
             })
             keep_turn_sends(cfg, meta or {}, turn_sends)
-            return {"text": "", "files": [], "im_lang": True, "khach_nhan_them": True}
+            # The photo links this turn showed, so the turn that answers instead shows them too (a group photo kept
+            # by `gan_anh_cho` is taken once, issue #2372).
+            return {"text": "", "files": [], "im_lang": True, "khach_nhan_them": True, "photos": turn_photo_links(meta_photos)}
         # Images the Agent asked to send (0.84.3): `![...](path)` inside the bot's own brain becomes a file the
         # channel sends after the text. Only on channels that send files; see bot_images for the gates.
         if not loi_ky_thuat and dap and bot_images.channel_sends_files(kenh_luot):
@@ -4129,10 +4272,18 @@ def _try_reason(code: str) -> str:
     return chatbot_tu_dong.ly_do_de_doc(code)
 
 
+def chat_folder(chat) -> str:
+    """The folder name a chat's files go in under `inbox/khach`: its id with anything but letters, digits, "-", "_"
+    and "." made "_", never empty, never "." or "..". Group files used to land loose in `inbox/khach`, so nobody could
+    tell which group a photo came from, and two groups' `photo_<message id>.jpg` took each other's name (#2237)."""
+    s = re.sub(r"[^A-Za-z0-9_.-]", "_", str(chat or "").strip())[:80].strip(".")
+    return s or "chat"
+
+
 def _inbox_dir(bot_cfg: dict):
     def _fn(chat):
         root = _deps["brain_root"](bot_cfg["brain"])
-        return str(Path(root) / "inbox" / "khach")
+        return str(Path(root) / "inbox" / "khach" / chat_folder(chat))
     return _fn
 
 
@@ -4271,7 +4422,74 @@ def release_admin_token(kenh: str) -> list:
     return out
 
 
+def _make_filing_fn(bot_id: str):
+    """answer_fn and precheck_fn of a filing transport (`start_filing`): the message goes to the inbox, nothing else."""
+    def _file(text, meta=None, progress=None):
+        cfg = chatbot_store.get_bot(bot_id)
+        if cfg:
+            record_customer_message(cfg, meta or {}, text)
+        return {}
+
+    async def _answer(text, meta=None, progress=None):
+        _file(text, meta)
+        return {"text": "", "files": [], "im_lang": True}
+    return _file, _answer
+
+
+def files_while_off(kenh: str) -> bool:
+    """Does this channel keep filing a switched-off bot's messages? Only a transport that says so (class attribute
+    `FILES_WHILE_OFF = True`): one that reads without taking anything from another reader, such as a change feed a
+    Store pack polls. Telegram and Zalo Bot hand each update to ONE reader, so polling them for a bot the owner turned
+    off would steal updates from whatever else now uses that token; they never say so."""
+    return bool(getattr(_lop_kenh(str(kenh or "")), "FILES_WHILE_OFF", False))
+
+
+def start_filing(bot_id: str) -> int:
+    """A switched-off bot keeps its inbox (issue #2515): every channel account of it whose transport `files_while_off`
+    keeps reading, and each customer message is filed in the inbox with no turn, no command, no reply, no bell. Staff
+    answer by hand from the inbox as usual. Restarts what already runs. Returns how many accounts file. Does nothing
+    for an enabled or running bot: `start_bot` stops these first (two readers of one account would share its state)."""
+    stop_filing(bot_id)
+    cfg = chatbot_store.get_bot(bot_id)
+    if not cfg or cfg.get("enabled") or bot_id in _RUNNING:
+        return 0
+    file_fn, answer_fn = _make_filing_fn(bot_id)
+    pollers = {}
+    for tk, token in chatbot_store.tokens(bot_id):
+        kenh = str(tk.get("channel") or "")
+        if not token or not files_while_off(kenh) or token == _admin_token(kenh):
+            continue
+        aid = tk["id"]
+        try:
+            tb = _lop_kenh(kenh)(token, "", _gan_tai_khoan(answer_fn, aid, 1), None,
+                                 download_dir=_inbox_dir(cfg), commands=[],
+                                 precheck_fn=_gan_tai_khoan(file_fn, aid, 1),
+                                 event_fn=_make_event_fn(bot_id), giau_trang_thai=True)
+            tb.account_id = aid
+            tb.javis_bot_id = bot_id
+            tb.filing_only = True
+            tb.start()
+        except Exception as e:      # noqa: BLE001 - one account that cannot start never stops the others
+            print(f"[chatbot filing {bot_id}] {type(e).__name__}: {e}", file=sys.stderr)
+            continue
+        pollers[aid] = tb
+    if pollers:
+        _FILING[bot_id] = pollers
+    return len(pollers)
+
+
+def stop_filing(bot_id: str) -> bool:
+    pollers = _FILING.pop(bot_id, None)
+    for tb in (pollers or {}).values():
+        try:
+            tb.stop()
+        except Exception as e:      # noqa: BLE001
+            print(f"[chatbot filing stop {bot_id}] {e}", file=sys.stderr)
+    return bool(pollers)
+
+
 def stop_bot(bot_id: str) -> bool:
+    stop_filing(bot_id)
     run = _RUNNING.pop(bot_id, None)
     if not run:
         return False
@@ -4319,7 +4537,9 @@ def status(bot_id: str) -> dict:
     """
     run = _RUNNING.get(bot_id)
     if not run:
-        return {"running": False, "state": "off", "last_error": "", "answered": 0, "accounts": []}
+        # `filing`: accounts still filing into the inbox while the bot is off (`start_filing`).
+        return {"running": False, "state": "off", "last_error": "", "answered": 0, "accounts": [],
+                "filing": len(_FILING.get(bot_id) or {})}
     ds = [_trang_thai_poller(tb) for tb in (run.get("pollers") or {}).values()]
     if not ds:
         return {"running": False, "state": "off", "last_error": "", "answered": 0, "accounts": []}
@@ -4362,6 +4582,13 @@ def sync_all() -> dict:
             ok += 1
         else:
             loi[bid] = err
+    # A switched-off bot whose channel keeps its inbox (`start_filing`); a bot that no longer exists files nothing.
+    co = {b["id"] for b in chatbot_store.list_bots()}
+    for bid in list(_FILING):
+        if bid not in co or bid in muon:
+            stop_filing(bid)
+    for bid in co - set(muon) - set(_FILING):
+        start_filing(bid)
     return {"running": ok, "errors": loi}
 
 
@@ -4378,7 +4605,7 @@ def quen_bot(bot_id: str) -> None:
         task = _BELL_TASKS.pop(k, None)
         if task is not None and not task.done():
             task.cancel()
-    for kho in (_BAO_CHU_BELL, _BELL_HELD):
+    for kho in (_BAO_CHU_BELL, _BELL_HELD, _OFFHOURS_LAST_MSG):
         for k in [x for x in kho if x and x[0] == bot_id]:
             kho.pop(k, None)
     for k in [x for x in _DA_BAO_NHOM if x and x[0] == bot_id]:
@@ -4391,3 +4618,5 @@ def quen_bot(bot_id: str) -> None:
 def stop_all() -> None:
     for bid in list(_RUNNING):
         stop_bot(bid)
+    for bid in list(_FILING):
+        stop_filing(bid)

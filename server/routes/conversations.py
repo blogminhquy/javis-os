@@ -582,9 +582,10 @@ def register(app, deps: ConversationsDeps):
         a search (`q`) finds them too, so a customer the owner hid can always be looked up. `facets.status.hidden`
         counts them.
 
-        #1243: `brain` leaves out the conversations of channel accounts assigned to another brain, in the list, the
-        counts and the facets, by the same rule as the Channels tab (`channel_accounts.keys_of_other_brains`). Without
-        it, every brain's conversations come back, as before (internal callers and "all brains").
+        #1243, #2452: `brain` keeps the conversations of that brain's channel accounts only, in the list, the counts and
+        the facets, by the same rule as the Channels tab (`channel_accounts.keys_of_other_brains`): a personal Zalo
+        belongs to the brain of its bot, and a chat nothing assigns belongs to the default brain. Without it, every
+        brain's conversations come back, as before (internal callers and "all brains").
 
         The quick row (owner, 2026-11-24): `kind` (message | comment, see `conversations._comment_sql`) and
         `has_phone=1` (the customer left a phone number; `has_contact` still means phone or email). The first page also
@@ -599,7 +600,8 @@ def register(app, deps: ConversationsDeps):
         full phone number, which may ask Zalo."""
         # The store work runs in a worker thread (owner, 2026-11-07: the Chatbot page loaded slowly): this list is asked
         # every 5 seconds, and done on the event loop it held up every other request of the server while it counted.
-        others = channel_accounts.keys_of_other_brains(brain) if str(brain or "").strip() else []
+        # It reads the bot list and the inbox's account rows, so it runs off the event loop as well.
+        others = (await run_in_threadpool(channel_accounts.keys_of_other_brains, brain)) if str(brain or "").strip() else []
         # A full phone number in the search still takes the full path below: it asks Zalo who owns the number.
         if brief and who not in inbox_state.WHO and not conversations.chuan_hoa_sdt(q):
             return await run_in_threadpool(_brief_page, channel, bot_id, account_id, q, mode, limit, offset, status,
@@ -782,10 +784,11 @@ def register(app, deps: ConversationsDeps):
 
     @router.get("/conversations/insights")
     async def conversations_insights(days: int = 7, date_from: str = Query("", alias="from"),
-                                     date_to: str = Query("", alias="to"), account: str = ""):
+                                     date_to: str = Query("", alias="to"), account: str = "", brain: str = ""):
         """The Stats tab (Chatbot v5): this period against the one of the same length right before it, plus "needs you"
         right now and the bot names. The period is `from`..`to` (days included, the date range picker), or else the
-        last `days` (1, 7 or 30) counted from midnight of the server's day. `account` (0.401.0): one inbox account only."""
+        last `days` (1, 7 or 30) counted from midnight of the server's day. `account` (0.401.0): one inbox account only.
+        `brain` (#2452): that brain's accounts only, in the numbers and the account picker, as the Conversations list."""
         now = time.time()
         since, until = _day_range(date_from, date_to)
         if since and until:
@@ -797,15 +800,17 @@ def register(app, deps: ConversationsDeps):
             midnight = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
             since, until = midnight - (n - 1) * 86400, now
         # Counted in a worker thread: a month of a busy inbox takes a while, and the rest of the server must not wait on it.
-        return await run_in_threadpool(_insights, since, until, n, account)
+        return await run_in_threadpool(_insights, since, until, n, account, brain)
 
-    def _insights(since: float, until: float, n: int, account: str) -> dict:
-        accounts = conversations.stats_accounts()
+    def _insights(since: float, until: float, n: int, account: str, brain: str = "") -> dict:
+        others = channel_accounts.keys_of_other_brains(brain) if str(brain or "").strip() else []
+        accounts = conversations.stats_accounts(exclude_account_ids=others)
         account = account if any(a["id"] == account for a in accounts) else ""
-        cur = conversations.insights_cached(since, until, account)
-        prev = conversations.insights_cached(since - n * 86400, since, account)
+        cur = conversations.insights_cached(since, until, account, exclude_account_ids=others)
+        prev = conversations.insights_cached(since - n * 86400, since, account, exclude_account_ids=others)
         ctx = _StateCtx(_hesitant())
-        you = sum(1 for r in conversations.state_rows(hesitant=ctx.hesitant, hidden="exclude", account_ids=[account] if account else None)
+        you = sum(1 for r in conversations.state_rows(hesitant=ctx.hesitant, hidden="exclude", exclude_account_ids=others,
+                                                      account_ids=[account] if account else None)
                   if ctx.of(r)["who"] == "you")
         names = {bid: _ten_bot(bid) for bid in set(cur["by_bot"]) | set(prev["by_bot"])}
         return {"ok": True, "days": n, "since": since, "until": until, "now": cur, "before": prev, "needs_you": you, "bot_names": names,

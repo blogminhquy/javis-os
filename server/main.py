@@ -243,6 +243,7 @@ import push_policy        # what earns a buzz: learning, daily budget, digest, u
 import turn_done_notice   # a long chat turn that finishes rings the bell (the owner has left the screen)
 import chatbot_log       # nhật ký hội thoại khách + thống kê câu bot trả lời không nổi
 import bot_need_human    # the bot model asks for a person (#2167)
+import bot_owner_identity  # who the owner is in a bot turn: code decides, never memory (#2485)
 import chatbot_runtime   # bộ giám sát Bot chuyên trách (mỗi bot một poller Telegram)
 import agent_avatar
 import avatar_upload   # ảnh đại diện tự tải lên của trợ lý và nhóm (0.176.0)
@@ -32868,10 +32869,11 @@ BOT_FULL_HEAD = (
     "# === DEDICATED BOT: WHO YOU ARE IN THIS CHAT ===\n"
     "You are not Javis here. You answer as the dedicated chatbot whose role is written at the END of this prompt, "
     "which the owner set to FULL ACCESS. The person writing is one of the owner's customers or contacts, not the "
-    "owner: never greet them as the owner, never call yourself Javis, and never offer Javis's own features (the "
-    "dashboard, skills, tools, the brain). Their first message may be only a greeting, a sticker or a few letters: "
-    "answer it in that role too. The Javis instructions below only tell you which tools you have and how to use "
-    "them; wherever they differ from the role at the end, the role wins.\n\n")
+    "owner (only the WHO IS WRITING line near the end can say otherwise): never greet them as the owner, never call "
+    "yourself Javis, and never offer Javis's own features (the dashboard, skills, tools, the brain). Their first "
+    "message may be only a greeting, a sticker or a few letters: answer it in that role too. The Javis instructions "
+    "below only tell you which tools you have and how to use them; wherever they differ from the role at the end, "
+    "the role wins.\n\n")
 
 
 def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
@@ -32882,11 +32884,15 @@ def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
     skill and delegation guidance lives there. The role comes last and says it wins over the Javis introduction, so the
     bot stays the bot the owner built and never calls itself Javis to a customer."""
     base = build_system_prompt(brain, lang=lang, session_id=conv_sid or "", main_brain=False)
+    # Issue #2485: the preloaded memory is the owner's notes; a note there ("this Zalo account is mine") never says who
+    # is writing. The WHO IS WRITING line at the end of `sys_bot` does (bot_owner_identity).
+    base = base.replace(main_prompt_rendering.MEMORY_HEADER,
+                        main_prompt_rendering.MEMORY_HEADER + bot_owner_identity.MEMORY_NOTE, 1)
     return (BOT_FULL_HEAD + base + "\n\n# === FULL-ACCESS BOT: YOUR ROLE IN THIS CHAT ===\n"
             "You are answering through a dedicated bot the owner set to FULL ACCESS: you have the same tools, "
-            "connections, skills and rights as when the owner chats with Javis directly. The person writing is not "
-            "the owner. Speak in the role and follow the rules below; wherever they differ from the Javis "
-            "introduction above, follow the part below.\n\n" + str(sys_bot or ""))
+            "connections, skills and rights as when the owner chats with Javis directly. Speak in the role and follow "
+            "the rules below; wherever they differ from the Javis introduction above, follow the part below.\n\n"
+            + str(sys_bot or ""))
 
 
 async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_model, reasoning,
@@ -33144,7 +33150,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # Prompt của bot KHÔNG kèm block kênh: block đó dạy cách tự gửi file qua Telegram và
         # nêu đường dẫn thư mục thật của brain - kiến thức vận hành, không phải thứ đưa cho
         # một con bot đang nói chuyện với người lạ.
-        _sys_bot = chatbot_runtime.build_bot_prompt(bot)
+        _sys_bot = chatbot_runtime.build_bot_prompt(bot, meta)
         # Mức quyền đọc từ BẢN GHI, và giá trị lạ (file sửa tay, bản ghi cũ) rơi về Chỉ đọc.
         # Fail-closed là bắt buộc ở đây: đoán sai theo hướng kia là cấp tool cho một con bot
         # đang nói chuyện với người lạ.
@@ -36773,6 +36779,8 @@ async def chatbots_update(bot_id: str, request: Request):
     # chắc thay vì đoán trường nào cần: sai ở đây là bot chạy bằng cấu hình cũ mà không ai biết.
     if bot_id in chatbot_runtime._RUNNING:
         chatbot_runtime.start_bot(bot_id)
+    elif bot_id in chatbot_runtime._FILING:
+        chatbot_runtime.start_filing(bot_id)      # switched off but still filing its inbox: new accounts, new tokens
     if "reply_policy" in form:
         _rp_sau_khi_luu(bot_id)
     return {"ok": True}
@@ -36791,6 +36799,8 @@ async def chatbots_enable(bot_id: str, on: str = Form("1")):
             return JSONResponse({"ok": False, "error": loi}, status_code=400)
     else:
         chatbot_runtime.stop_bot(bot_id)
+        # A channel that can keeps filing customer messages into the inbox, no AI (issue #2515).
+        chatbot_runtime.start_filing(bot_id)
     return {"ok": True, "status": chatbot_runtime.status(bot_id)}
 
 
@@ -36847,6 +36857,8 @@ channels_routes._DEPS.restart_bot = chatbot_runtime.start_bot   # đổi token t
 # Gỡ tài khoản CUỐI CÙNG của một bot thì bot đó bị tắt: phải dừng poller thật, không thì nó
 # vẫn gọi nền tảng bằng một token vừa bị xoá cho tới lần khởi động lại server.
 channels_routes._DEPS.stop_bot = chatbot_runtime.stop_bot
+# A switched-off bot whose channel keeps filing its inbox reloads that filing the same way (issue #2515).
+channels_routes._DEPS.refresh_filing = chatbot_runtime.start_filing
 conversations_routes.register(app, conversations_routes.ConversationsDeps(
     bot_status=chatbot_runtime.status,
     manual_answer=chatbot_runtime.manual_answer,
@@ -38197,8 +38209,8 @@ def _team_main(settings, tools: bool = False) -> dict:
 
     Owner: Claude Code (MAIN) and ChatGPT were both signed out, Antigravity was signed in, and team members whose own
     model was signed out "fell back to the main model", the very Claude Code that could not run. A text-only team turn
-    runs only on Claude Code, ChatGPT or an API card (`team_engine.text_only_supported`); a turn with tools also on
-    Grok Build and Antigravity."""
+    runs on Claude Code, ChatGPT, Antigravity (since 2026-12-17, #2271) or an API card (`team_engine.text_only_supported`);
+    a turn with tools also on Grok Build."""
     em = _effective_main(settings or {})
     m = (settings or {}).get("model") or {}
     try:
@@ -41302,7 +41314,8 @@ def _improvement_text_call(system, prompt, tag, spec=None):
                                            lambda sp: aux_engine.availability(sp, settings))
     base = _reply_policy_sandbox_engine(system, tag, cwd_name="improvement_loop_cwd", bare=False)
     eng = team_engine.build(spec, base, tag, settings)
-    prompt = _team_reasoning(eng, (settings.get("model") or {}).get("reasoning") or AGENT_REASONING_DEFAULT, prompt)
+    prompt = _team_reasoning(eng, (settings.get("model") or {}).get("reasoning") or AGENT_REASONING_DEFAULT, prompt,
+                             str(spec.get("provider") or ""))
 
     async def run():
         outcome = team_runner.TextOnlyOutcome()
@@ -41322,7 +41335,7 @@ def _improvement_text_call(system, prompt, tag, spec=None):
 
 def _improvement_loop_engines(root):
     """(solve, improve) for one self-learning run on the brain's selected engine, text only. Raises before any run
-    when that engine cannot answer text-only (e.g. Grok Build, Antigravity), so no fake verdict is reported."""
+    when that engine cannot answer text-only (e.g. Grok Build), so no fake verdict is reported."""
     settings = cfgmod.read_settings() or {}
     spec = team_engine.choose_spec("", "", _effective_main(settings), _agent_model_provider,
                                    lambda sp: aux_engine.availability(sp, settings))
@@ -41389,7 +41402,7 @@ def _auto_learning_policy_on(root):
 
 
 def _auto_learning_spec():
-    """Learning runs on the brain's selected engine. When that engine has no text-only path (Grok Build, Antigravity),
+    """Learning runs on the brain's selected engine. When that engine has no text-only path (Grok Build),
     it falls back to the background model the Models page sets for "tự học", so nobody has to change anything."""
     settings = cfgmod.read_settings() or {}
     main = _effective_main(settings)

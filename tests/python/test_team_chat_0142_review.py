@@ -5,7 +5,7 @@ Các chỗ thiếu hoặc sai tìm được khi đối chiếu, mỗi chỗ mộ
 - lượt treo có trần thời gian, thành lỗi `timeout` có Thử lại; lỗi đăng nhập có lý do riêng `auth`;
 - tin thường lúc nhóm chưa có điều phối có dòng kết cục nhìn thấy, chọn điều phối rồi Thử lại chạy đúng một lượt;
 - trợ lý bận ở nhóm khác: dòng trạng thái nói rõ đang chờ nhóm nào;
-- Grok/Antigravity: chạy bằng model chính kèm ghi chú, không im lặng;
+- Grok: chạy bằng model chính kèm ghi chú, không im lặng (Antigravity chạy chỉ chữ từ #2271);
 - tạo nhóm: chống tạo trùng bằng mã yêu cầu, cần ít nhất một trợ lý, ghi một giao dịch, người tạo lấy từ server; nhóm cũ
   nhận người tạo là chủ máy;
 - thành viên mang vai (title) cho gợi ý @.
@@ -271,14 +271,15 @@ with patch.object(main.cfgmod, "read_settings", return_value={"model": {"main": 
 check("quá trần thời gian: giết tiến trình engine của đúng lượt (tag riêng theo lượt) rồi mới trả lỗi",
       timed_out and killed == ["team-ef123456-0123456789"], killed)
 
-# ───────────── 5. Grok/Antigravity: model chính kèm ghi chú ─────────────
+# ───────────── 5. Grok: model chính kèm ghi chú ─────────────
 
 MAIN = {"provider": "anthropic-cli", "model": "sonnet"}
-for prov in ("grok-cli", "antigravity-cli"):
-    sp = team_engine.choose_spec("grok-4" if prov == "grok-cli" else "gemini-3", prov, MAIN, lambda m, p: p,
-                                 lambda s: (True, ""))
+for prov in ("grok-cli",):
+    sp = team_engine.choose_spec("grok-4", prov, MAIN, lambda m, p: p, lambda s: (True, ""))
     check(f"{prov}: chạy bằng model chính và NÓI RÕ trên tin", sp["source"] == "main" and sp["provider"] == "anthropic-cli"
           and prov in sp["note"] and "model chính" in sp["note"], sp)
+check("antigravity-cli (#2271): dùng đúng model riêng của trợ lý", team_engine.choose_spec(
+    "gemini-3", "antigravity-cli", MAIN, lambda m, p: p, lambda s: (True, ""))["source"] == "agent")
 check("Codex và Claude vẫn dùng đúng model riêng", team_engine.choose_spec(
     "gpt-6.1-sol", "openai-oauth", MAIN, lambda m, p: p, lambda s: (True, ""))["source"] == "agent")
 

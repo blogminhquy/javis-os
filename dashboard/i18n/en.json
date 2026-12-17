@@ -4579,7 +4579,7 @@
   "ht.tk_loc_brain": "Channels of brain {brain}",
   "ht.tk_loc_tat_ca": "Channels of every brain",
   "ht.tk_xem_moi_brain": "Show all brains",
-  "ht.tk_chua_brain": "no brain yet, shows everywhere",
+  "ht.tk_chua_brain": "no brain yet, shown in the default brain",
   "ht.tk_bot_brain_khac": "its bot lives in brain {brain}",
   "ht.lb_brain_tk": "Channel's brain",
   "ht.hint_brain_tk": "The channel only shows in this brain. Move it if you added it in the wrong place; conversation history stays.",

@@ -161,7 +161,8 @@ check("the live reply and the inbox 'reply for me' both attach the photos to the
       # Both look at the photo next to the document lookup (asyncio.gather: the inbox turn since 2026-11-18, the
       # live reply since 2026-12-14).
       and src.count('(text_engine, cfg["_anh"])') == 2 and src.count("= await asyncio.gather(") >= 2
-      and "anh_cho_bot(text_engine, gan_anh_cho(bot_id, meta, text), cfg))" in src
+      # Issue #2372: the photo-attached meta is kept, so a dropped group turn hands its photos to the next one.
+      and "meta_photos = gan_anh_cho(bot_id, meta, text)" in src and "anh_cho_bot(text_engine, meta_photos, cfg))" in src
       and "anh_cho_bot(text_engine, meta, cfg) if chu_khach else no_media()," in src)
 for f in (Path(__file__), SERVER / "image_vision.py"):
     check(f"no em dash in {f.name}", chr(0x2014) not in f.read_text(encoding="utf-8"))
