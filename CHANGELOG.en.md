@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.754.0] - 2026-12-17
+### Added
+- **A plugin can add one item to the side menu.** The item sits in one of the existing groups and opens the plugin's page right inside the Javis frame, in Javis's light or dark look and font. With no plugin installed the menu is as before.
+- **The item's name follows the chosen language.** A plugin can add Vietnamese and English words for its item.
+- **People with their own account see only the brains they were given.** The brain picker says which ones are read only, and has no create, upload, delete, rename, export or reorder buttons.
+
 ## [0.753.0] - 2026-12-17
 ### Added
 - **People with their own account arrange the side menu.** Open it from "Arrange menu" on the Account page, then drag the handle or tap the up and down arrows; each item moves inside its group and Chat always comes first.

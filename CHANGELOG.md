@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.754.0] - 2026-12-17
+### Thêm mới
+- **Plugin thêm được một mục vào menu bên trái.** Mục nằm trong một nhóm có sẵn, bấm vào là trang của plugin mở ngay trong khung Javis, theo giao diện sáng tối và font của Javis. Máy chưa cài plugin nào thì menu y như cũ.
+- **Tên mục đổi theo ngôn ngữ đang chọn.** Plugin thêm được chữ tiếng Việt và tiếng Anh cho mục của nó.
+- **Người có tài khoản riêng chỉ thấy bộ não được cấp.** Bảng chọn bộ não ghi rõ bộ não nào chỉ đọc, và không có nút tạo, tải lên, xoá, đổi tên, xuất hay sắp xếp.
+
 ## [0.753.0] - 2026-12-17
 ### Thêm mới
 - **Người có tài khoản riêng tự sắp xếp menu bên trái.** Mở từ dòng "Sắp xếp menu" ở trang Tài khoản, kéo tay cầm hoặc bấm mũi tên lên, xuống; mỗi mục đổi chỗ trong nhóm của nó, Trò chuyện luôn ở đầu.
