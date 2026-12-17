@@ -119,8 +119,9 @@ def _chuoi_boc():
 claude_cli.claude_engine(tag="chat")
 n1 = _chuoi_boc()
 claude_cli.claude_engine(tag="chat")
-# 5 layers: the original, streamed text (0.438.4), full thread (#2272, claude_thread_full), cache count, plan meter.
-check("dựng engine nhiều lần không chồng thêm lớp bọc", _chuoi_boc() == n1 == 5, (n1, _chuoi_boc()))
+# 6 layers: the original, streamed text (0.438.4), full thread (#2272, claude_thread_full), MCP init check
+# (2026-12-17, claude_mcp_check), cache count, plan meter.
+check("dựng engine nhiều lần không chồng thêm lớp bọc", _chuoi_boc() == n1 == 6, (n1, _chuoi_boc()))
 kq = ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1,
                    session_id="s-tok", result="Chào anh", usage={
                        "input_tokens": 9, "cache_read_input_tokens": 13357, "cache_creation_input_tokens": 47442,
