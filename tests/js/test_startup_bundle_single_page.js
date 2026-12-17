@@ -152,7 +152,8 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    brain-picker.js). The rail and the picker are on every screen, so this is start-up code by nature.
 //    2864 (2026-12-17, +9 KB): an account's own menu order (D7): the shared Reorder box learned groups, a locked row and
 //    the default-order link (reorder-dialog.js, start-up since 0.454.0), and console.js orders the rail by it on load.
-const CEILING = 2864 * 1024;
+//    2865 (2026-12-17, +1 KB): the review of that menu order: reset compares without hidden pages (console.js).
+const CEILING = 2865 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");
