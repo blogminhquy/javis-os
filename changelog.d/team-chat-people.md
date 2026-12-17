@@ -9,6 +9,7 @@ title: People in team chats, each message with its real sender
 
 ### Bảo mật
 - **Rút quyền là có hiệu lực ngay.** Người bị bỏ khỏi nhóm, bị khoá hay mất quyền brain thì không đọc, không nhận tin mới nữa. Trợ lý trong nhóm không đọc và không trả lời tin của người dùng khác, vì trợ lý chạy bằng quyền của chủ.
+- **Chữ của người dùng khác không thành lời của chủ.** Tin của họ không vào phần tự học và trí nhớ của Javis, hiện trên trang Team của chủ kèm tên người gửi, và họ không thấy lỗi máy chủ hay thông tin gói của chủ.
 
 ## en
 ### Added
@@ -17,3 +18,4 @@ title: People in team chats, each message with its real sender
 
 ### Security
 - **Taking access back works at once.** A person removed from the team, locked, or no longer granted the brain stops reading and getting new messages. The team's assistants never read or answer other users' messages, since they run with the owner's rights.
+- **Other users' words never pass for the owner's.** Their messages stay out of Javis's learning and memory, show on the owner's Team page with the sender's name, and they never see server errors or the owner's plan details.

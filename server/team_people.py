@@ -9,8 +9,11 @@ everywhere:
   (`brain_check(user_id, brain_id) == ""`, main.py wires member_chat.brain_refusal through `_member_brain`). Asked on
   every call of a person's route and for every live frame sent to them, so taking any of the three back works at once.
   No brain check given: no.
-- `clean_message(msg, ...)`: what a person sees of one message. Content, author and time, nothing the owner's own page
-  adds (reactions, reply outcomes, job titles, judge hints, notes) and no file paths. Agents' internal ids stay out.
+- `clean_message(msg, ...)`: what a person sees of one message. Content, author name and time, nothing the owner's own
+  page adds (reactions, reply outcomes, job titles, judge hints, notes) and no file paths. An agent's internal key stays
+  out (`author_ref` is kept only for a person, their account id). A system line keeps its stored text only for a kind
+  in SAFE_SYSTEM_KINDS; any other kind, an unknown one included, becomes a short generic line: system lines can carry
+  engine errors, plan names, paths and checker output, which belong to the owner and the server log only.
 - `display_name(user_id)`: the account's display name for the owner's page and for people's pages.
 
 What people do NOT get: an agent never answers a person's message, and people's messages never reach an agent or judge
@@ -23,6 +26,7 @@ from typing import Any, Callable, Optional
 
 import access
 import identity
+import localefmt
 
 # A person's message: the longest text taken, and the most people one message may name.
 TEXT_MAX = 8000
@@ -31,6 +35,22 @@ CLIENT_ID_MAX = 100
 # Meta keys a person's page may see, all harmless: what kind of system line it is, who a person's message names,
 # whether the leader asked the owner, whether the owner pinned it.
 _SAFE_META = ("kind", "people", "asks_owner", "decision")
+# System line kinds whose stored text is safe for a person, each checked against what writes it: job titles, member and
+# assistant names, the owner's switches and their numbers. Nothing here carries an error, a path, a plan or a key.
+SAFE_SYSTEM_KINDS = frozenset({"job_opened", "member_added", "member_removed", "agent_created", "work_mode",
+                               "authority_granted", "authority_revoked", "job_resumed", "caps_changed", "caps_extended"})
+# Kinds that say a job stopped: a person reads that it is paused, not why.
+PAUSED_SYSTEM_KINDS = frozenset({"job_blocked", "job_retry_wait", "job_interrupted"})
+
+
+def system_text(msg: dict) -> str:
+    """The text a person reads for a system line: the stored one for a safe kind, else a generic line (default deny)."""
+    kind = str((msg.get("meta") or {}).get("kind") or "") if isinstance(msg.get("meta"), dict) else ""
+    if kind in SAFE_SYSTEM_KINDS:
+        return str(msg.get("content") or "")
+    if kind in PAUSED_SYSTEM_KINDS:
+        return localefmt.chu("Một việc của nhóm đang tạm dừng.", "A team job is paused.")
+    return localefmt.chu("Javis đang xử lý một việc của nhóm.", "Javis is working on a team job.")
 
 
 def stored_client_id(user_id: str, client_msg_id: str) -> str:
@@ -134,8 +154,10 @@ def clean_message(msg: Optional[dict], viewer: str, name_of_agent: Optional[Call
         name = owner_name
     else:
         name = ""
-    out = {"id": int(msg.get("id") or 0), "ts": msg.get("ts") or 0, "content": str(msg.get("content") or ""),
-           "author_kind": kind, "author_ref": ref if kind in ("member", "agent") else "", "author_name": name,
+    content = system_text(msg) if kind not in ("member", "agent", "owner") else str(msg.get("content") or "")
+    out = {"id": int(msg.get("id") or 0), "ts": msg.get("ts") or 0, "content": content,
+           "author_kind": kind if kind in ("member", "agent", "owner") else "system",
+           "author_ref": ref if kind == "member" else "", "author_name": name,
            "reply_to": msg.get("reply_to"), "meta": clean_meta(msg.get("meta"))}
     if kind == "member" and ref == viewer:
         out["mine"] = True

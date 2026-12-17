@@ -38670,10 +38670,12 @@ async def _team_notify(session_id, text, ref=""):
                           dedup=str(ref or ""))
 
 
-async def _team_person_notify(user_id, text, dedup):
-    """G1: a person named in a team message gets one notice in their own inbox (D13), never the owner's."""
+async def _team_person_notify(user_id, text, dedup, urgent=True):
+    """G1: a person named in a team message gets one notice in their own inbox (D13), never the owner's. `urgent`
+    False (the same sender named them again within a minute): an important notice that does not ring."""
     await _bo_vao_hom_thu("", text, kind="report", label=localefmt.chu("Team", "Team"), source="team",
-                          group="question", level="urgent", dedup=str(dedup or ""), user_id=user_id)
+                          group="question" if urgent else "team", level="urgent" if urgent else "important",
+                          dedup=str(dedup or ""), user_id=user_id)
     try:
         await _member_send(user_id, {"type": "inbox", "session_id": ""})
     except Exception as e:  # noqa: BLE001 - the bell refreshes on its next load anyway

@@ -450,7 +450,16 @@ Nhóm chat team trước chỉ có chủ và agent. Giờ chủ thêm được n
 - Chủ là thành viên ngầm của mọi nhóm, không có dòng trong `team_people`. Máy không có người nào thì không chạy gì
   thêm: gói WS, danh sách, số chưa đọc của chủ y như cũ.
 - Tin của người ghi `author_kind="member"`, `author_ref=<mã tài khoản>` (`sessions.append_team_message` chỉ nhận mã hợp
-  lệ khác chủ). `client_msg_id` lưu dạng `u:<mã>:<mã của trang>`; gửi lại trúng tin của người khác thì bị từ chối.
+  lệ khác chủ), với `role="member"` chứ không phải `"user"`: mọi chỗ đọc tin cho model, tự học, nhắc lại, mô tả PR hay
+  xuất file chỉ lấy dòng `user`/`assistant`, nên chữ của người không bao giờ thành lời của chủ. Chỗ đọc mới cũng phải
+  giữ luật đó. Tự học bỏ hẳn chat nhóm (`learn.team_conversation`). `client_msg_id` lưu dạng `u:<mã>:<mã của trang>`;
+  gửi lại trúng tin của người khác thì bị từ chối.
+- Dòng hệ thống tới tay người chỉ giữ chữ gốc khi loại nằm trong `team_people.SAFE_SYSTEM_KINDS` (đã đọc chỗ ghi từng
+  loại); loại khác, kể cả loại mới, thành một câu chung: dòng hệ thống có thể mang lỗi engine, tên gói, đường dẫn. Thêm
+  loại dòng hệ thống mới thì mặc định người không thấy chữ gốc. Mọi câu từ chối người đọc đi qua `localefmt.chu`,
+  không bao giờ chuyển nguyên lỗi nội bộ.
+- Trang Team của chủ vẽ tin của người là bong bóng có tên và dấu người (`teams.js` `personMessageHtml`), không phải
+  dòng hệ thống.
 - Vào nhóm hỏi `team_people.may_enter` ở MỖI lần gọi route của người và MỖI gói WS gửi cho họ: tài khoản mở
   (`access.account_open`), dòng `team_people` còn `active`, và mở được brain của nhóm (`member_chat.brain_refusal`, qua
   `main._member_brain`). Nhóm không vào được trả 404 như nhóm không có. Chủ chỉ thêm được người đã mở được brain đó.
@@ -461,7 +470,8 @@ Nhóm chat team trước chỉ có chủ và agent. Giờ chủ thêm được n
 - Đã đọc: người dùng con trỏ `team_people.read_msg_id` (`sessions.team_unread_for` bỏ tin của chính họ); `teams.read_at`
   của chủ không bao giờ bị route của người chạm tới. Sự kiện đọc chỉ gửi về socket của chính người đó.
 - Thông báo: chỉ người được nêu trong `people` của tin, một lần mỗi (nhóm, tin, người), bỏ qua khi họ tắt thông báo,
-  vào hộp thư riêng của họ (`_bo_vao_hom_thu(..., user_id=...)`).
+  vào hộp thư riêng của họ (`_bo_vao_hom_thu(..., user_id=...)`). Mức khẩn nhiều nhất một lần mỗi phút cho mỗi (nhóm,
+  người gửi, người nhận), các lần sau trong phút đó là thông báo lặng.
 - Gói WS: `TeamApi.fan_out` gửi bản đã làm sạch tới từng người (`TeamApiDeps.member_publish` = `main._member_send`).
   Tin đăng ngoài bộ chạy nhóm (lượt nhịp) phải gọi thêm `main._team_people_fan_out`.
 - Agent chạy bằng quyền của chủ, nên chữ của người KHÔNG được vào prompt của agent hay bộ phán xử: đọc tin cho prompt

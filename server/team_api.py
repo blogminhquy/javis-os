@@ -120,6 +120,8 @@ def _team_usage_cached(team_id: str) -> dict:
         mine.set()
 
 
+# G1: one sender naming the same person again within this many seconds gets a quiet notice, not another urgent one.
+MENTION_COOLDOWN_S = 60.0
 DESCRIBE_TIMEOUT_S = 120.0   # tả ảnh đính kèm trước lượt thành viên (0.192.0): quá thì lượt vẫn chạy, không có mô tả
 
 
@@ -169,8 +171,8 @@ class TeamApiDeps:
     member_brain: Optional[Callable[[str, str], str]] = None
     # (user_id, frame) -> awaitable: one live frame to every open socket of that account (main._member_send).
     member_publish: Optional[Callable[[str, dict], Any]] = None
-    # (user_id, text, dedup) -> awaitable: one notice in that account's own inbox.
-    member_notify: Optional[Callable[[str, str, str], Any]] = None
+    # (user_id, text, dedup, urgent=bool) -> awaitable: one notice in that account's own inbox.
+    member_notify: Optional[Callable[..., Any]] = None
 
 
 async def _body(request: Request) -> dict:
@@ -403,18 +405,29 @@ class TeamApi:
 
     def notify_people(self, team: dict, author: str, message_id: int, text: str, people: list) -> int:
         """One inbox notice for each person a message names, at most once per (team, message, person), none for a
-        person who muted the team or may no longer enter it. Returns how many were sent."""
+        person who muted the team or may no longer enter it. Urgent at most once a minute per (team, sender, person);
+        later ones in that minute are quiet notices. Returns how many were sent."""
         if self.deps.member_notify is None or not people:
             return 0
         preview = " ".join(str(text or "").split())[:160]
         body = localefmt.chu("{ten} nhắc bạn trong nhóm \"{nhom}\": {xem}", "{ten} mentioned you in team \"{nhom}\": {xem}",
                              ten=team_people.display_name(author), nhom=team.get("name") or "", xem=preview)
         sent = 0
+        recent = self.__dict__.setdefault("_mention_at", {})
+        now = time.monotonic()
         for uid in people:
             row = self.teams().person(team["team_id"], uid)
             if not row or row["status"] != "active" or row["muted"] or not self.may_enter(uid, team):
                 continue
-            res = self.deps.member_notify(uid, body, f"team-mention:{team['team_id']}:{int(message_id)}:{uid}")
+            key = (team["team_id"], author, uid)
+            with self._init_lock:
+                urgent = now - recent.get(key, -MENTION_COOLDOWN_S) >= MENTION_COOLDOWN_S
+                if urgent:
+                    recent[key] = now
+                if len(recent) > 4096:
+                    recent.clear()
+            res = self.deps.member_notify(uid, body, f"team-mention:{team['team_id']}:{int(message_id)}:{uid}",
+                                          urgent=urgent)
             if asyncio.iscoroutine(res):
                 self._spawn(res)
             sent += 1

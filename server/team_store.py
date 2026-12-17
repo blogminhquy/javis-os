@@ -1678,6 +1678,12 @@ class TeamStore:
             return c.execute("UPDATE team_people SET muted=? WHERE team_id=? AND user_id=? AND status='active'",
                              (1 if on else 0, team_id, user_id)).rowcount == 1
 
+    def ever_had_people(self, team_id: str) -> bool:
+        """Has this team ever had a person, removed ones included (their messages stay in the chat)."""
+        with closing(self._conn()) as c:
+            return c.execute("SELECT 1 FROM team_people WHERE team_id=? LIMIT 1",
+                             (str(team_id or ""),)).fetchone() is not None
+
     def has_people(self) -> bool:
         """Any active person in any team. False on a single-user install: the people paths then do nothing."""
         with closing(self._conn()) as c:

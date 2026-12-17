@@ -306,6 +306,12 @@ LEADER_SLOT = "__leader__"
 # G1 (2026-12-17): the authors whose messages an agent or judge prompt may read. A signed-in person ("member") is left
 # out everywhere: agent turns run with the owner's rights, so a person's words must never steer them.
 AGENT_VISIBLE_AUTHORS = ("owner", "agent", "system")
+
+
+def _not_sent_text() -> str:
+    """The one refusal a person reads when their message cannot be stored, whatever the internal reason."""
+    return localefmt.chu("Không gửi được tin này. Thử lại sau ít phút.", "This message could not be sent. Try again in a "
+                         "few minutes.")
 # Phiên bản nghĩa của `providers_unlimited` trong hộp cấp quyền (0.142.0: provider thật của lượt).
 PROVIDERS_GRANT_V = 2
 REASON_LABEL = {"on_point": "Đúng ý", "wrong_facts": "Sai dữ kiện", "missing": "Thiếu ý", "too_long": "Quá dài",
@@ -950,24 +956,27 @@ class TeamRunner:
         the sender; the caller notifies them. A resend with the same `client_msg_id` returns the stored message."""
         import team_people
         team = self._team(team_id)
+        # Every refusal here is read by the person: words of the moment's language, never an internal error.
         if team["status"] == "archived":
-            raise TeamError("nhóm đã lưu trữ, không gửi tin được")
+            raise TeamError(localefmt.chu("Nhóm đã lưu trữ, không gửi tin được.", "The team is archived."))
         text = str(text or "").strip()
         if not text:
-            raise TeamError("tin trống")
+            raise TeamError(localefmt.chu("Tin đang trống.", "The message is empty."))
         if len(text) > team_people.TEXT_MAX:
-            raise TeamError(f"tin dài quá {team_people.TEXT_MAX} ký tự")
+            raise TeamError(localefmt.chu("Tin dài quá {n} ký tự.", "The message is longer than {n} characters.",
+                                          n=team_people.TEXT_MAX))
         cmid = team_people.stored_client_id(user_id, client_msg_id)
         if not cmid:
-            raise TeamError("thiếu client_msg_id")
+            raise TeamError(localefmt.chu("Trang chưa gửi mã của tin. Tải lại trang rồi gửi lại.",
+                                          "The page sent no message id. Reload the page and send again."))
         sid = team["session_id"]
         if self.sessions.get_session(sid) is None:
-            raise TeamError("phiên trò chuyện của nhóm không còn (kho phiên đã khôi phục về bản cũ)")
+            raise TeamError(_not_sent_text())
         out = {"team_id": team_id, "session_id": sid, "people": []}
         old = self.sessions.message_by_client_id(sid, cmid)
         if old is not None:
             if old.get("author_kind") != "member" or old.get("author_ref") != user_id:
-                raise TeamError("client_msg_id đã thuộc về tin của người khác")
+                raise TeamError(_not_sent_text())
             out.update(message_id=int(old["id"]), created=False)
             return out
         named = []
@@ -978,11 +987,15 @@ class TeamRunner:
                 if row and row["status"] == "active":
                     named.append(uid)
         try:
-            mid, created = self.sessions.append_team_message(sid, "user", text, author_kind="member",
+            # Role "member", not "user": every path that reads a chat's messages for a model, learning, recall, a PR
+            # description or an export takes only "user" and "assistant" rows, so a person's words never pass for the
+            # owner's there.
+            mid, created = self.sessions.append_team_message(sid, "member", text, author_kind="member",
                                                              author_ref=user_id, client_msg_id=cmid,
                                                              meta={"people": named} if named else None)
         except ValueError as ex:
-            raise TeamError(str(ex))
+            log.warning("team post_member refused: %s", ex)
+            raise TeamError(_not_sent_text())
         out.update(message_id=mid, created=created, people=named if created else [])
         if created:
             self.teams.touch(team_id)
@@ -2352,7 +2365,10 @@ class TeamRunner:
         kèm trích kết quả, và (T4 0.170.0) phần luôn giữ: việc đang mở với yêu cầu gốc, nguồn đóng góp của kết quả gần
         nhất, phản hồi chưa xem xét (`team_long_memory`). Chỉ dữ liệu của chính nhóm này; mỗi mục một truy vấn có chỉ mục
         và trần dòng, có trần ký tự. Rỗng khi cửa sổ đã phủ hết phiên."""
-        older = self.sessions.team_message_count(team["session_id"], people=False) - int(shown)
+        # G1: people's messages are not in the prompt, so they are not counted either. A team that never had a person
+        # keeps the plain count, which an index answers alone (the filtered one reads every row).
+        people = not self.teams.ever_had_people(team["team_id"])
+        older = self.sessions.team_message_count(team["session_id"], people=people) - int(shown)
         if older <= 0:
             return []
         import team_long_memory
@@ -2405,6 +2421,9 @@ class TeamRunner:
             snippet = ("..." if start else "") + text[start:start + 200] + ("..." if start + 200 < len(text) else "")
             out.append({"id": m["id"], "ts": m["ts"], "author_kind": m["author_kind"], "author_ref": m["author_ref"],
                         "task_id": m.get("task_id"), "snippet": snippet})
+            if m["author_kind"] == "member":
+                import team_people
+                out[-1]["author_name"] = team_people.display_name(m["author_ref"])
         return out
 
     # ───────────── phản hồi (T2, spec mục 14) ─────────────
