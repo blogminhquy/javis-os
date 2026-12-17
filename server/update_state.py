@@ -60,6 +60,20 @@ def record_boot_version(current: str) -> dict:
     return write_state(patch)
 
 
+def docker_update_did_not_take(state: dict, current: str) -> bool:
+    """A Docker container booting on the SAME version an update started from, while that update is still marked as
+    restarting toward a newer one. Javis itself never rolls a Docker install back; this boot means the new container
+    never took over: Watchtower could not create or start it and gave the old container its name back, or javis-guard
+    started the old container again after a stop or removal that broke halfway (2026-12-17, issue #2514). Until now
+    the page kept waiting 10 minutes and then offered steps to roll back an install that was already back."""
+    if not isinstance(state, dict) or state.get("phase") != "restarting" or state.get("result"):
+        return False
+    old, target = state.get("old_version"), state.get("target_version")
+    if not old or not target or not ver_newer(target, current):
+        return False
+    return ver_tuple(current) == ver_tuple(old)
+
+
 def update_outcome(health_ok: bool, current: str, old: str, target=None) -> str:
     """Kết quả sau khi thử bật bản mới. Tách riêng để test được (poll health nằm ở updater)."""
     if not health_ok:

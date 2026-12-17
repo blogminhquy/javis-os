@@ -494,7 +494,9 @@
           if (result === "rolled_back") { clearInterval(poll); window.__javisUpdating = false; status.innerHTML = "↩ " + window.t("cs.upd_rb_a") + " <b>" + window.t("cs.upd_rb_b") + "</b>." + _updCause(state.state); update.disabled = false; return; }
           if (["pull_failed", "rollback_failed", "error"].includes(result)) {
             clearInterval(poll); window.__javisUpdating = false; q("updVerProgress").style.display = "none";
-            status.innerHTML = WARN_ICON + " " + esc(state.state.error || window.t("cs.upd_err")) + " " + window.t("cs.upd_see") + " <code>update.log</code>."; update.disabled = false; return;
+            // Docker writes no update.log: its error text names the logs to read instead.
+            const seeLog = root.dataset.updateMode === "docker" ? "" : " " + window.t("cs.upd_see") + " <code>update.log</code>.";
+            status.innerHTML = WARN_ICON + " " + esc(state.state.error || window.t("cs.upd_err")) + seeLog; update.disabled = false; return;
           }
         }
         try {
