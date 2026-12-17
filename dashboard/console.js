@@ -153,13 +153,51 @@
 
   // Hidden pages keep their ids, icons and labels for voice commands, old links and settings tabs.
   const RAIL_AN = new Set(["chatbots", "usage", "pet", "logs", "coding"]);
+  // E2 (2026-12-17): the plugins' items (one per plugin, in one of the five groups), from GET /ui/plugin-menu through
+  // rail-layout.js. Each opens the plugin's own page inside the Javis frame (renderPluginPage). None: the menu is as
+  // it always was.
+  let _railPlugins = [];
+  const _pluginRailItems = {};
+  function railItem(id) {
+    if (RAIL_BY_ID[id]) return RAIL_BY_ID[id];
+    const p = _railPlugins.find(x => x.id === id);
+    if (!p) return null;
+    if (!_pluginRailItems[id] || _pluginRailItems[id].src !== p) {
+      _pluginRailItems[id] = {
+        id, src: p, plugin: true, path: p.path, icon: ic(p.icon),
+        get label() {
+          const k = this.src.labelKey;
+          const s = k ? t(k) : "";
+          return s && s !== k ? s : this.src.label;
+        },
+      };
+    }
+    return _pluginRailItems[id];
+  }
+  function railGroupIds() {
+    const L = typeof window !== "undefined" ? window.JavisRailLayout : null;
+    return L ? L.groupIds(RAIL_GROUPS, _railPlugins) : RAIL_GROUPS.map(g => ({ id: g.id, ids: g.ids || [] }));
+  }
+  async function loadPluginMenu() {
+    const L = window.JavisRailLayout;
+    if (!L) return;
+    let raw = [];
+    try {
+      const r = await fetch("/ui/plugin-menu", { credentials: "same-origin" });
+      raw = r.ok ? ((await r.json()) || {}).items : [];
+    } catch (e) { return; }
+    _railPlugins = L.pluginItems(raw);
+    _railPlugins.forEach(p => { try { if (window.JavisI18n && JavisI18n.addStrings) JavisI18n.addStrings(p.strings); } catch (e) {} });
+    try { const s = Alpine.store("nav"); s.i18nTick++; } catch (e) {}
+  }
   // Trả về [{label, foot, items:[...]}], bỏ id không tồn tại. Mục nào chưa xếp nhóm → dồn vào "Khác".
   function railGroups() {
     const seen = new Set(RAIL_TOP);
     const top = RAIL_TOP.map(id => RAIL_BY_ID[id]).filter(Boolean);
+    const idsOf = Object.fromEntries(railGroupIds().map(g => [g.id, g.ids]));
     const groups = RAIL_GROUPS.map(g => {
-      const items = (g.ids || [])
-        .map(id => { seen.add(id); return RAIL_AN.has(id) ? null : RAIL_BY_ID[id]; })
+      const items = (idsOf[g.id] || g.ids || [])
+        .map(id => { seen.add(id); return RAIL_AN.has(id) ? null : railItem(id); })
         .filter(Boolean);
       return { label: g.label, icon: g.icon || "", foot: !!g.foot, items };
     }).filter(g => g.items.length);
@@ -181,7 +219,8 @@
   function groupLabelOf(id) {
     if (RAIL_TOP.includes(id)) return "";   // a top row belongs to no group: leave the open group as it is
     if (["pet", "usage", "logs", "runtime"].includes(id)) id = "settings";
-    const g = RAIL_GROUPS.find(gr => (gr.ids || []).includes(id));
+    const p = _railPlugins.find(x => x.id === id);
+    const g = RAIL_GROUPS.find(gr => (p ? gr.id === p.group : (gr.ids || []).includes(id)));
     return g ? g.label : (RAIL_GROUPS.find(gr => gr.id === "bo_nao") || RAIL_GROUPS[0] || {}).label || "";
   }
 
@@ -199,6 +238,41 @@
       return rieng === `page.${id}.title` ? t(`page.${id}.label`) : rieng;
     },
   }]));
+
+  // E2 (2026-12-17): a plugin's page, opened from its menu item, inside the Javis frame (top bar, bell and menu stay).
+  // The page is the plugin's own, same origin, so it reads the dashboard's theme and font itself (javis.gate 2.2.2
+  // shows how); a theme change here is passed on to it at once. The page draws no title: the menu item is lit.
+  function renderPluginPage(el, id) {
+    const item = railItem(id);
+    el.classList.add("cview-flush");
+    _pageLeave = () => { el.classList.remove("cview-flush"); };
+    if (!item) {
+      el.innerHTML = '<div class="plugin-gone">' + esc(window.t("rail.plugin_gone")) + "</div>";
+      return;
+    }
+    el.innerHTML = '<iframe class="plugin-frame" src="' + esc(item.path) + '" title="' + esc(item.label) + '"></iframe>';
+    const frame = el.querySelector("iframe");
+    const passTheme = () => {
+      try {
+        const doc = frame.contentDocument;
+        if (doc && doc.documentElement) {
+          doc.documentElement.setAttribute("data-theme",
+            document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
+        }
+      } catch (e) {}
+    };
+    // A page that forbids being framed (X-Frame-Options: DENY, like the Javis Gate sign-in pages) loads as an error
+    // the dashboard cannot read: say so and offer the page in a tab of its own, never a blank area.
+    frame.addEventListener("load", () => {
+      let own = false;
+      try { own = !!(frame.contentDocument && frame.contentDocument.location.pathname.indexOf("/ext/") === 0); } catch (e) {}
+      if (own || el.querySelector(".plugin-gone")) return;
+      el.insertAdjacentHTML("afterbegin", '<div class="plugin-gone">' + esc(window.t("rail.plugin_no_frame")) +
+        ' <a href="' + esc(item.path) + '" target="_blank" rel="noopener">' + esc(window.t("rail.plugin_open_tab")) + "</a></div>");
+    });
+    window.addEventListener("javis-theme-change", passTheme);
+    _pageLeave = () => { window.removeEventListener("javis-theme-change", passTheme); el.classList.remove("cview-flush"); };
+  }
 
   // Trang tách từ Studio cũ - render container rồi gọi loader trong studio.js (window.JavisStudio).
   const STUDIO_PAGES = ["skills"];
@@ -759,6 +833,7 @@
       _tabHoiThoaiCho = "";
     }
     if (id === "chat")     return renderChat(el);
+    if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
     if (id === "resources") {
       if (!window.JavisResources) {
         el.innerHTML = placeholder(id, window.t("res.error"));
@@ -4848,7 +4923,7 @@
         try { localStorage.setItem("javis_rail_collapsed", this.collapsed ? "1" : "0"); } catch (e) {}
       },
       go(id) {
-        const item = RAIL_ITEMS.find(i => i.id === id);
+        const item = railItem(id);
         if (item && item.launch) { item.launch(); recomputeGraph(); return; }  // launcher: không đổi view
         const gl = groupLabelOf(id); if (gl) this.openGroup = gl;   // giữ nhóm chứa mục vừa mở luôn bung ra
         navigateTo(id);
@@ -6331,6 +6406,7 @@
 
   function boot() {
     document.body.classList.add("has-rail");
+    loadPluginMenu();   // E2: the plugins' menu items (none: nothing changes)
     // Áp lại trạng thái thu gọn panel Vault ĐÃ LƯU ngay lúc tải trang (nút bấm gắn trong
     // _vtWire, nhưng chờ tới đó mới áp thì panel nháy to rồi mới thu).
     try { if (localStorage.getItem("javis_vault_thu") === "1") document.body.classList.add("vault-thu"); } catch (e) {}
