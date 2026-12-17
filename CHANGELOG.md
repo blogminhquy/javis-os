@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.755.0] - 2026-12-17
+### Thêm mới
+- Câu trả lời có thể kèm biểu đồ, ảnh, sơ đồ và bảng lọc ngay trong chat. Kéo thanh trượt để thử các cách tính.
+- Đánh dấu từng mục trong danh sách hoặc bấm dấu cộng để thêm vào Việc của tôi. Các mục đã liên kết dùng chung trạng thái hoàn thành.
+
 ## [0.754.0] - 2026-12-17
 ### Thêm mới
 - **Plugin thêm được một mục vào menu bên trái.** Mục nằm trong một nhóm có sẵn, bấm vào là trang của plugin mở ngay trong khung Javis, theo giao diện sáng tối và font của Javis. Máy chưa cài plugin nào thì menu y như cũ.
