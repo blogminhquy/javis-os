@@ -6,6 +6,16 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.750.0] - 2026-12-17
+### Thêm mới
+- Chủ có thể cho từng tài khoản dùng công cụ riêng của Grok Build hoặc Antigravity, qua nhà cấp quyền (câu hỏi `kind: "engine"`). Không được cấp thì hai bộ não này vẫn trả lời như trước.
+- Grok được cấp chỉ đọc file bằng công cụ của nó, ghi file đi qua công cụ của Javis theo quyền của người đó. Công cụ web riêng của Grok bị tắt, tìm web đi qua công cụ của Javis. Bước nào lạ là lượt dừng.
+- Antigravity được cấp chạy công cụ riêng trong một thư mục nháp trống. Ra ngoài thư mục đó hay chạy lệnh máy vẫn luôn bị từ chối.
+- Câu cảnh báo và nhãn cho từng bộ não, để màn quản lý thành viên dùng lại.
+### Bảo mật
+- Quyền được hỏi lại trong lúc lượt chạy, mỗi khi engine báo việc mới. Bị rút là lượt dừng và bỏ phần chữ.
+- Mỗi lần cấp hoặc rút đều ghi vào nhật ký bảo mật.
+
 ## [0.749.2] - 2026-12-17
 ### Bảo mật
 - **Tài khoản được cấp một bộ não con không còn thấy gì của bộ não chính, trừ khi được cấp cả bộ não chính.** Trước đây lượt chat của tài khoản đó vẫn nạp được skill của bộ não chính, tìm thấy chúng, và đọc được danh sách trợ lý, skill, quy trình của bộ não chính trong file chỉ mục của bộ não con. Nay skill, trợ lý, quy trình, trí nhớ chung và wiki của bộ não chính chỉ đến tay người được mở bộ não chính. Được cấp thì đọc được (chỉ đọc), bị thu lại thì dừng ngay ở lượt gọi kế tiếp.
