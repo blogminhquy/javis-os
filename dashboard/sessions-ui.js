@@ -22,6 +22,11 @@
   function esc(s) { return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
   function brain() { try { return (window.JavisSessions && window.JavisSessions.brain()) || "brain"; } catch (e) { return "brain"; } }
   function currentId() { try { return (window.JavisSessions && window.JavisSessions.current()) || null; } catch (e) { return null; } }
+  // Member history (2026-12-17): an account that is not the owner gets this column over its own routes (/me/sessions:
+  // list, new, rename, delete). No projects, pins, archive, search, sharing, export, unread marks or Files tab: those
+  // read the owner's routes. sessUrl is the base of one chat's routes for whoever is signed in.
+  function member() { return !!(window.JavisAccount && window.JavisAccount.member()); }
+  function sessUrl(id) { return (member() ? "/me/sessions/" : "/sessions/") + encodeURIComponent(id); }
 
   // 0.491.0: unread chats. The server marks a chat unread when Javis answered after the owner last looked at it; the
   // chat open on a visible screen counts as read, so its row never shows the dot and the server is told.
@@ -58,7 +63,7 @@
   // One timer per chat: a quick switch from chat A to chat B must still report A as read.
   var readTimers = {};
   function markRead(sid) {
-    if (!sid || readTimers[sid]) return;
+    if (!sid || readTimers[sid] || member()) return;
     // Several events fire for one turn; they collapse into one request.
     readTimers[sid] = setTimeout(function () {
       delete readTimers[sid];
@@ -159,7 +164,7 @@
   }
   // Which columns group their chats into projects: the Chat page, an assistant's history and the Coding page. A
   // workflow's history does not: a workflow run takes no project context on the server.
-  function projectsOnFor(channel) { return !channel || /^(agent|coding):/.test(String(channel)); }
+  function projectsOnFor(channel) { return !member() && (!channel || /^(agent|coding):/.test(String(channel))); }
   function projectsOn() { return projectsOnFor(kenhLoc); }
   // The project the list is filtered on ("" = all of them).
   function listProject() { return projectsOn() ? curProject() : ""; }
@@ -239,6 +244,7 @@
   }
 
   async function loadProjects() {
+    if (member()) return;
     var requestedBrain = brain(), requestedChannel = kenhLoc, request = ++projectRequest;
     var previousLabel = projLabelHtml();
     try {
@@ -518,7 +524,7 @@
     if (phienProj.sid === sid) return phienProj.pid;
     var pid = "", title = "", archived = false;
     try {
-      var r = await fetch("/sessions/" + encodeURIComponent(sid) + "/meta");
+      var r = await fetch(member() ? sessUrl(sid) + "?limit=1" : "/sessions/" + encodeURIComponent(sid) + "/meta");
       if (r.ok) {
         var d = await r.json();
         pid = (d && d.project_id) || "";
@@ -592,7 +598,8 @@
     // Ba màn (Đồ thị, Trò chuyện, Cộng sự) mở ra CÙNG MỘT ngăn kéo, nên mang ba icon khác nhau
     // thì người dùng phải học lại nút ấy ở mỗi trang (chủ dự án yêu cầu 16/09).
     // Nút CHIA SẺ HỘI THOẠI (0.171.0) đứng ngay cạnh: cùng điều kiện (cuộc đã được lưu), cùng cỡ.
-    var html = currentId()
+    // A member has no file drawer or sharing (owner routes): its title bar holds the chat's name only.
+    var html = currentId() && !member()
       ? '<button class="cts-btn" type="button" title="' + esc(pdT("cts.open")) + '">' +
           ic("paperclip") + "</button>" +
         '<button class="cts-btn cts-share" type="button" title="' + esc(pdT("cts.share")) + '"' +
@@ -2496,7 +2503,8 @@
 
   async function fetchList() {
     var b = brain(), p = listProject(), arch = archView, kenh = kenhLoc;
-    var r = await fetch("/sessions?brain=" + encodeURIComponent(b) + "&limit=" + (shown + 1) +
+    var r = member() ? await fetch("/me/sessions?brain=" + encodeURIComponent(b) + "&limit=" + Math.min(shown + 1, 200))
+      : await fetch("/sessions?brain=" + encodeURIComponent(b) + "&limit=" + (shown + 1) +
                         (p ? "&project=" + encodeURIComponent(p) : "") + chanQuery() +
                         (arch ? "&archived=1" : "") + "&unread_first=1");
     var data = await r.json();
@@ -2531,7 +2539,7 @@
     kenhLoc = o.kenh || "";
     hamTaoMoi = typeof o.onNew === "function" ? o.onNew : null;
     hamTrangTri = typeof o.trangTri === "function" ? o.trangTri : null;
-    var gonNhe = !!o.chiHoiThoai;
+    var gonNhe = !!o.chiHoiThoai || member();
     // The counts in `projects` belong to the column that loaded them. Mounting another column (another assistant,
     // or back to the Chat page) must not show its red dots until /projects answers for this one.
     if (projectsChannel !== kenhLoc) {
@@ -2548,7 +2556,7 @@
           (projectsOn() ? '<div class="cside-proj"></div>' : '') +
           // Câu mời khác của trang Trò chuyện: ở đây ô tìm CHỈ soi hội thoại của cộng sự đang
           // mở, hứa "mọi hội thoại" là hứa sai.
-          '<input class="cside-search"' + chatSearchAttrs() + ' data-i18n-ph="sess.search_ph_kenh" placeholder="' + esc(window.t("sess.search_ph_kenh")) + '">' +
+          (member() ? '' : '<input class="cside-search"' + chatSearchAttrs() + ' data-i18n-ph="sess.search_ph_kenh" placeholder="' + esc(window.t("sess.search_ph_kenh")) + '">') +
           '<div class="cside-list"></div>' +
         '</div>';
       listEl = side.querySelector(".cside-list");
@@ -2878,7 +2886,7 @@
       listEl.appendChild(item);
     });
     // GitHub status icon per conversation (0.365.0, github-connect.js). Only chats with GitHub work get one.
-    try { if (window.JavisGithubRepos && window.JavisGithubRepos.decorate) window.JavisGithubRepos.decorate(listEl); } catch (e) {}
+    try { if (!member() && window.JavisGithubRepos && window.JavisGithubRepos.decorate) window.JavisGithubRepos.decorate(listEl); } catch (e) {}
     // Endless list (2026-11-09, replaces "Xem thêm"): a loading line at the end; when it scrolls into view the next
     // PAGE loads by itself.
     if (hasMore) {
@@ -2941,7 +2949,7 @@
   // Delete for good (the menu asked first, in its own "delete" view: no confirm() any more).
   async function xoaHan(s) {
     var r = {};
-    try { r = await (await fetch("/sessions/" + encodeURIComponent(s.id) + "/delete", { method: "POST" })).json(); }
+    try { r = await (await fetch(sessUrl(s.id) + "/delete", { method: "POST" })).json(); }
     catch (e) { r = { error: String(e) }; }
     if (r && r.error) return r;
     if (s.id === currentId() && window.JavisSessions) window.JavisSessions.new();
@@ -2955,7 +2963,7 @@
     if (t == null) return;
     try {
       var fd = new FormData(); fd.append("title", t);
-      await fetch("/sessions/" + encodeURIComponent(s.id) + "/rename", { method: "POST", body: fd });
+      await fetch(sessUrl(s.id) + "/rename", { method: "POST", body: fd });
     } catch (e) {}
     quenPhienProj();      // the title in the chat header reads this cache
     renderProjChip();
@@ -3080,7 +3088,7 @@
       return '<div class="cs-rm-del"><p>' + esc(window.t("sess.del_ask", { ten: s.title || s.preview || window.t("sess.untitled") })) + '</p>' +
         '<div class="cs-rm-btns">' +
         '<button type="button" class="ht-rm-it cs-rm-b" data-act="del_no">' + esc(window.t("common.cancel")) + '</button>' +
-        (s.archived ? "" : '<button type="button" class="ht-rm-it cs-rm-b" data-act="archive">' + esc(window.t("sess.archive")) + '</button>') +
+        (s.archived || member() ? "" : '<button type="button" class="ht-rm-it cs-rm-b" data-act="archive">' + esc(window.t("sess.archive")) + '</button>') +
         '<button type="button" class="ht-rm-it cs-rm-b cs-rm-red" data-act="del_yes">' + esc(window.t("sess.del_forever")) + '</button>' +
         '</div></div>';
     }
@@ -3089,6 +3097,7 @@
         smItem("export", "download", "sess.export_md") + smSep() +
         smItem("delete", "trash-2", "sess.del_forever", { danger: true });
     }
+    if (member()) return smItem("rename", "pencil", "sess.rename") + smSep() + smItem("delete", "trash-2", "common.delete", { danger: true });
     var h2 = smItem("pin", s.pinned ? "pin-off" : "pin", s.pinned ? "proj.pin_off" : "sess.pin_top");
     if (projectsOn()) h2 += smItem("proj", "folder", "sess.move_to", { more: true });
     h2 += smItem("rename", "pencil", "sess.rename") + smSep() +
@@ -3247,7 +3256,7 @@
       xong = true;
       try {
         var fd = new FormData(); fd.append("title", t);
-        await fetch("/sessions/" + encodeURIComponent(s.id) + "/rename", { method: "POST", body: fd });
+        await fetch(sessUrl(s.id) + "/rename", { method: "POST", body: fd });
       } catch (e) {}
       quenPhienProj();      // the title in the chat header reads this cache
       renderProjChip();

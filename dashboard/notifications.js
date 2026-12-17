@@ -18,6 +18,9 @@
   // rules kept quiet are `filtered`; the bell's filter menu shows them and Javis Core's settings (bell-panel.js).
   var FILTER_KEY = "javis.notifications.filter";
   function icon(n) { return typeof window.ic === "function" ? window.ic(n) : ""; }
+  // Member bell (2026-12-17): an account that is not the owner reads its own items (/me/inbox, D13) and marks them read
+  // (/me/inbox/read). No news feed, push switch, filter menu, reactions or delete: those are the owner's routes.
+  function member() { return !!(window.JavisAccount && window.JavisAccount.member()); }
   function loadAn() {
     try { state.an = new Set(JSON.parse(localStorage.getItem(HIDE_KEY) || "[]").map(String)); } catch (e) { state.an = new Set(); }
   }
@@ -183,7 +186,7 @@
   }
   async function docThu(body) {
     try {
-      var r = await fetch("/inbox/read", { method: "POST",
+      var r = await fetch(member() ? "/me/inbox/read" : "/inbox/read", { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       var d = await r.json();
       if (typeof d.unread === "number") state.thuChuaDoc = d.unread;
@@ -212,6 +215,12 @@
   function moThu(item) {
     item.read = true;
     docThu({ id: item.id }).then(render);
+    if (member()) {
+      // Its own chat when the notice points at one (the server sends session_id only then), else just read.
+      closePanel();
+      if (item.session_id) { try { if (window.JavisSessions) window.JavisSessions.open(item.session_id); } catch (e) {} }
+      return;
+    }
     // 0.191.0 (owner, 16/10/2026): a notice with no chat of its own opens in Javis Core (copied there with its source
     // and time, once); a notice that answers a chat opens that chat. No separate "Ask Javis Core" button.
     // 0.335.0: "Store has updates" opens the Javis Store, whose banner lists what can be updated.
@@ -407,7 +416,7 @@
   var PANEL = { state: state, esc: esc, thoiGian: thoiGian, plainLinks: plainLinks, dongPhu: dongPhu, chuaDoc: chuaDoc,
     catOf: catOf, unreadOf: unreadOf, moThu: moThu, openItem: openItem, readInboxItem: readInboxItem, markRead: markRead, anTin: anTin,
     xoaThu: xoaThu, guiPhanHoi: guiPhanHoi, setFilter: setFilter, setView: setView, openUpdates: openUpdates,
-    render: function () { render(); } };
+    member: member, render: function () { render(); } };
 
   function render() {
     var trigger = byId("notificationTrigger");
@@ -435,10 +444,8 @@
   // còn changelog thì nửa tiếng mới đổi một lần. Nhốt chung một nhịp là hoặc thư về chậm,
   // hoặc hỏi GitHub quá dày.
   async function taiThu() {
-    // A member has no bell (member dashboard, 2026-12-17): the inbox and notification routes are the owner's.
-    if (window.JavisAccount && window.JavisAccount.member()) return;
     try {
-      var d = await (await fetch("/inbox?limit=40", { cache: "no-store" })).json();
+      var d = await (await fetch(member() ? "/me/inbox?limit=40" : "/inbox?limit=40", { cache: "no-store" })).json();
       state.thu = Array.isArray(d.items) ? d.items : [];
       state.thuChuaDoc = Number(d.unread) || 0;
       state.thuTai = true;
@@ -450,9 +457,8 @@
   }
 
   async function load(force) {
-    if (window.JavisAccount && window.JavisAccount.member()) return;
     taiThu();
-    if (state.loading || (!force && Date.now() - state.loadedAt < 300000)) return;
+    if (member() || state.loading || (!force && Date.now() - state.loadedAt < 300000)) return;
     state.loading = true;
     try {
       var response = await fetch("/notifications", { cache: "no-store" });
@@ -475,7 +481,7 @@
     trigger.setAttribute("aria-expanded", "true");
     render();
     load(false);
-    veNutPush();
+    if (!member()) veNutPush();
   }
   function closePanel() {
     state.flash = ""; state.menu = false; state.pop = null; state.xemDaDoc = false; state.limit = 0;
@@ -528,10 +534,11 @@
 
   function init() {
     var trigger = byId("notificationTrigger");
-    if (!trigger || (window.JavisAccount && window.JavisAccount.member())) return;
+    if (!trigger) return;
+    var me = member();
     loadRead();
     loadAn();
-    taiDaDoc().then(render);
+    if (!me) taiDaDoc().then(render);
     try { state.f = localStorage.getItem(FILTER_KEY) || "all"; } catch (e) {}
     trigger.addEventListener("click", function () {
       byId("notificationPanel").hidden ? openPanel() : closePanel();
@@ -541,8 +548,7 @@
     byId("notificationReadAll").addEventListener("click", markAll);
     var rf = byId("notificationRefresh");
     if (rf) rf.addEventListener("click", function () { load(true); });
-    gaNutPush();
-    veNutPush();
+    if (!me) { gaNutPush(); veNutPush(); }
     document.addEventListener("keydown", function (event) { if (event.key === "Escape") closePanel(); });
     document.addEventListener("visibilitychange", function () { if (!document.hidden) load(false); });
     load(true);

@@ -198,12 +198,32 @@
   async function loadMenuOrder() {
     const who = window.JavisAccount ? await window.JavisAccount.ready : null;
     if (!who || !who.member) return;
+    let me = null;
     try {
       const r = await fetch("/me/prefs", { credentials: "same-origin" });
-      const order = r.ok ? (((await r.json()) || {}).prefs || {}).menu_order : null;
+      me = r.ok ? await r.json() : null;
+      const order = ((me || {}).prefs || {}).menu_order;
       _menuOrder = Array.isArray(order) && order.length ? order : null;
     } catch (e) { return; }
     _railTick();
+    memberLang(me);
+  }
+  // A member's dashboard language (2026-12-17): its own choice (GET /me/prefs `ui_lang`) wins on every device it signs
+  // in on, and the rail's language box saves to its account (POST /me/prefs), never to the owner's settings.
+  function memberLang(me) {
+    const I = window.JavisI18n, langs = (me && me.ui_langs) || [];
+    const mine = String(((me || {}).prefs || {}).ui_lang || "");
+    if (I && mine && langs.some(l => l.ma === mine) && mine !== I.lang()) I.setLang(mine);
+    const wrap = document.getElementById("railLangWrap"), sel = document.getElementById("railLang");
+    if (!wrap || !sel || langs.length < 2) return;
+    const cur = mine || (I && I.lang()) || "vi";
+    sel.innerHTML = langs.map(l => `<option value="${esc(l.ma)}"${l.ma === cur ? " selected" : ""}>${esc(l.ten)}</option>`).join("");
+    sel.onchange = async () => {
+      try { if (I) await I.setLang(sel.value); } catch (e) { /* noop */ }
+      fetch("/me/prefs", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ui_lang: sel.value }) }).catch(() => {});
+    };
+    wrap.hidden = false;
   }
   // The box that orders the menu (reorder-dialog.js with groups), opened from the account's Account page. Rows move
   // inside their group, Chat stays first, the groups keep their order; "Back to the default order" and Save.
@@ -518,6 +538,8 @@
   // conversations.js loads lazily: go to its page, wait (up to ~15 s) until it is there, then open the chat.
   async function openConvLink(id) {
     Alpine.store("nav").go("conversations");
+    // A member cannot open that page (it shows the "only the owner" line): no wait for a module that never loads.
+    if (!pageOpen("conversations")) return false;
     for (let i = 0; i < 150; i++) {
       const C = window.JavisConversations;
       if (C && typeof C.mo === "function") { C.mo({ tab: "inbox", conv: id }); return true; }
@@ -529,6 +551,7 @@
   // this brain does not have leaves the reader on the Tasks page with a line saying so, never on a blank screen.
   async function openTaskLink(id) {
     Alpine.store("nav").go("tasks");
+    if (!pageOpen("tasks")) return false;   // a member: the "only the owner" line, no wait and no "link missing" toast
     for (let i = 0; i < 150; i++) {
       const nv = window.JavisTasks;
       if (nv && typeof nv.ready === "function" && nv.ready() && typeof nv.openItem === "function") {
@@ -557,7 +580,8 @@
     try {
       const saved = localStorage.getItem(TRANG_CUOI_KEY);
       const resolved = TRANG_GOP[saved] || saved;
-      if (resolved === "chat" || resolved === "workspace") id = resolved;
+      // A member's saved page that it cannot open (an owner's "workspace" on a shared browser) lands on Chat.
+      if ((resolved === "chat" || resolved === "workspace") && pageOpen(resolved)) id = resolved;
     } catch (e) {}
     const store = Alpine.store("nav");
     // The menu shows where the owner lands. Chat stands alone, so it keeps the group that was open last.

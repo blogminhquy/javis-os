@@ -359,9 +359,14 @@
 
   // A moment begins: "boot", "page:<id>", "chat" ({sid}). Send what it read last time in one batch, record what it
   // reads this time.
+  // A member's page (member dashboard, 2026-12-17) neither sends POST /batch (an owner route, sent through the real
+  // fetch this file kept before account-mode.js could wrap it) nor records: the lists in localStorage are the owner's
+  // on a browser both use. Read from the page itself, as this file loads before account-mode.js.
+  var memberPage = false;
+  try { memberPage = JSON.parse(document.getElementById("javis-fresh").textContent).member === true; } catch (e) {}
   api.visit = function (kind, vars) {
     kind = String(kind || ""); vars = vars || {};
-    if (!kind) return;
+    if (!kind || memberPage) return;
     recs.filter(function (r) { return r.kind === kind; }).forEach(function (r) { endRec(r, false); });
     var r = { kind: kind, vars: vars, until: Date.now() + REC_MS, paths: [] };
     try { r.timer = setTimeout(function () { endRec(r, true); }, REC_MS + 100); } catch (e) {}

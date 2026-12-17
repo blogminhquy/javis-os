@@ -486,7 +486,8 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   `access.account_open` và lớp của `WS /ws`, nên khoá tài khoản có hiệu lực ngay ở tin kế.
 - Prompt: khối `member_chat.HEAD` rồi `build_system_prompt(personal=False)` (bỏ hồ sơ cá nhân và mức dùng của chủ).
 - Lỗi của engine chỉ vào nhật ký máy chủ, trang chỉ nhận câu chung (lỗi có thể nêu khoá, gói của chủ).
-- Trang dashboard cho tài khoản khác (lịch sử, danh sách cuộc trò chuyện) chưa mở: các route đó vẫn là "owner".
+- Lịch sử chat của tài khoản: route riêng `/me/sessions` (mục dashboard của tài khoản bên dưới). Route `/sessions` vẫn
+  là "owner".
 - Dashboard của tài khoản (2026-12-17): tài khoản chỉ thấy thứ nó dùng được và trang không gửi route của chủ nào.
   - Máy chủ đánh dấu trang phục vụ cho tài khoản (`member` trong khối javis-fresh, `main._page_member`), nên
     `JavisAccount.member()` đúng ngay từ đầu. `account-mode.js` nạp ngay sau `fetch-gop.js`, trước mọi file gọi máy chủ.
@@ -500,22 +501,50 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
     vào đó). Với tài khoản, `fetch` tới route khác trả 403 đúng dạng của máy chủ mà không gửi đi, nên module chưa biết
     về tài khoản chạy y như khi bị từ chối, không có dòng lỗi nào. `fetch` của chủ không bao giờ bị bọc.
   - Các chỗ hỏi định kỳ tự bỏ phần của chủ: `console.js` boot (đèn báo bộ não, `/version`, `/settings`, cây vault),
-    `freshness.js` (`/app-version`, service worker `/sw.js`), `notifications.js` (chuông: chưa có route hộp thư cho
-    tài khoản, nên chuông ẩn), `rail-unread.js`, `status-line.js`. CSS `html.is-member` ẩn chuông, đèn báo, dòng trạng
-    thái, nút cockpit, thanh và chip model, mức suy nghĩ, giới hạn gói, nút +, mic gọi và đọc chữ (socket tài khoản
-    chỉ nhận chữ), cột lịch sử, linh vật, nút sao.
+    `rail-unread.js`, `status-line.js`. `fetch-gop.js` không gửi `POST /batch` và không ghi danh sách nào trên trang tài
+    khoản (đọc cờ `member` của javis-fresh, vì nó nạp trước `account-mode.js` và gửi bằng `fetch` thật; danh sách
+    `javis.batch.*` trong localStorage là của chủ khi hai người dùng chung trình duyệt). CSS `html.is-member` ẩn đèn
+    báo, dòng trạng thái, nút cockpit, thanh và chip model, mức suy nghĩ, giới hạn gói, nút +, mic gọi và đọc chữ
+    (socket tài khoản chỉ nhận chữ), linh vật, nút sao, nút lọc và hàng thông báo đẩy của chuông.
+  - Trang đã lưu (`javis_last_page`) mà tài khoản không mở được thì về Trò chuyện; link `#task=` và `#ht=` dừng ngay ở
+    dòng "chỉ chủ máy" (`openTaskLink`, `openConvLink` hỏi `pageOpen`), không chờ module không bao giờ nạp.
+  - Thứ dùng hằng ngày (2026-12-17). Mọi route kiểm chủ sở hữu ở máy chủ trước; cuộc của chủ (không có dòng
+    `session_users`), của tài khoản khác và của tài khoản đã xoá (`removed-...`) trả 404 như không tồn tại. Chủ gọi các
+    route này nhận 400 (danh sách: rỗng).
+    - Lịch sử: `GET /me/sessions` (của chính nó, mới nhất trước, trang theo con trỏ `next`, lọc theo `brain` nó mở
+      được; `SessionStore.user_sessions_page`), `GET /me/sessions/{id}` và `/messages` (chỉ chữ của người và của Javis,
+      không tool, reaction, ghim, dữ liệu giọng), `POST /me/sessions/new` (cuộc mới trên brain nó mở được; cuộc trống
+      sẵn có thì trả lại), `POST /me/sessions/{id}/rename`, `POST /me/sessions/{id}/delete` (không xoá khi đang trả lời;
+      dùng chung `main._delete_chat` với chủ). Cột lịch sử là `sessions-ui.js` ở chế độ gọn (`member()`, `sessUrl`):
+      Cuộc mới, danh sách, menu ... chỉ Đổi tên và Xoá; không project, ghim, lưu trữ, tìm, chia sẻ, xuất, chấm chưa đọc,
+      tab Thư mục, icon GitHub, ngăn kéo file. `app.js` `_sessBase` đọc một cuộc qua `/me/sessions` cho tài khoản. Nút
+      Cuộc mới vẽ trong khung cột trước khi hỏi danh sách, nên danh sách lỗi vẫn còn nút; Cuộc mới vẫn chỉ xoá khung và
+      tạo id khi gửi, như của chủ.
+    - Chuông: `GET /me/inbox`, `POST /me/inbox/read` (`id`, `ids`, `session_id`, `all`; chỉ thư của chính nó). Mỗi thư
+      chỉ mang chữ, giờ, loại, `group`, `level`; `session_id` chỉ khi là cuộc của chính nó. `notifications.js` và
+      `bell-panel.js` (`member()`): không tin tức, không thông báo đẩy, menu ... chỉ "Đánh dấu đã đọc". Gói WS "inbox"
+      tới socket của tài khoản (`_member_send`) làm mới chuông qua `JavisInbox.refresh`.
+    - Phiên bản: `GET /app-version` và `GET /sw.js` là route member. Đã đọc thứ chúng trả: số phiên bản và vân tay file
+      tĩnh đã nằm sẵn trong khối javis-fresh của mọi trang máy chủ phục vụ, `sw.js` là file tĩnh của repo. Không cần
+      đăng nhập thì vẫn 401 (không đổi sang `public`, để khỏi lệch danh sách của `_auth_guard`). `freshness.js` chạy cho
+      tài khoản như cho chủ.
+    - Ngôn ngữ: khoá `ui_lang` trong `user_prefs` (hình dạng mã kiểm ở `user_prefs.clean`, có trong danh sách app có
+      kiểm ở `POST /me/prefs` qua `main._ui_lang_choices`). `GET /me/prefs` trả `ui_langs`. `console.js` `memberLang`
+      áp lựa chọn của tài khoản lúc mở trang và ô ngôn ngữ cuối menu lưu vào tài khoản, không vào settings của chủ.
   - Bảng kiểm kê (đo 17/12/2026 bằng Playwright, khổ 390px, tài khoản có nhà cấp quyền cho mọi route member): trước
     thay đổi trang tài khoản gửi 38 đến 40 yêu cầu bị từ chối lúc mở, sau thay đổi 0. Nguồn: app.js (`/agents`,
     `/skills`, `/workflows`, `/config`, `/settings`, `/voice/ear`, `/voice/call`, `/vault/check`, `/graph`, WS
     `/ws/graph`), freshness.js (`/app-version` mỗi chu kỳ), console.js (`/connect/health` mỗi 90 giây, `/version`,
     `/settings`, `/files/list`), notifications.js (`/notifications`, `/notifications/read`, `/inbox`), sessions-ui.js
-    (`/sessions`, `/projects`), model-picker.js (`/chat/route`, `/provider/models`), plan-limit.js (`/plan-limits`),
+    (`/sessions`, `/projects`; nay đọc `/me/sessions`), model-picker.js (`/chat/route`, `/provider/models`), plan-limit.js (`/plan-limits`),
     chat-suggest.js, chat-steps.js (`/chat/plan`), background-strip.js (`/background`), rail-unread.js
     (`/rail/summary` mỗi phút), status-line.js (`/my-tasks/next`), resonance-agent.js, vault-pins.js
     (`/files/tree-prefs`), reorder-dialog.js (`/ui/order`), pet-menu.js (`/pet/menu`), branding.js
     (`/domain/status`), remote-access.js, star-nudge.js (`/star-nudge/check`). Đều là route owner. Route trang tài
     khoản còn gửi: `/auth/status`, `/me/brains`, `/me/prefs`, `/ui/plugin-menu`, WS `/ws`, và trang Tài khoản
-    (`/me/channel-links`).
+    (`/me/channel-links`). Đo lại 17/12/2026 sau phần lịch sử, chuông, phiên bản: 0 yêu cầu bị từ chối; trang gửi thêm
+    `/me/sessions`, `/me/inbox`, `/app-version`, `/sw.js`. Lưới `fetch` vẫn giữ lại (không gửi) khoảng 33 lời gọi route
+    của chủ từ các module chưa biết về tài khoản (app.js, model-picker.js, plan-limit.js...).
 - Chỗ cắm giao diện cho plugin (E2, 2026-12-17, `plugin_menu.py`). Plugin có trang riêng khai `menu` (một mục, một
   trong năm nhóm của `RAIL_GROUPS`, không nhóm mới, bỏ trống là Hệ thống) và `strings` (vi, en) trong `plugin.yaml`.
   `GET /ui/plugin-menu` (member) trả các mục đã kiểm; tài khoản không phải chủ chỉ nhận mục mà nó mở được đúng trang

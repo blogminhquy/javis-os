@@ -249,8 +249,8 @@
    * họ vừa bấm cập nhật ở tab khác). */
   var daBao = false;
   function kiemPhienBan() {
-    // A member's page (member dashboard, 2026-12-17) does not ask /app-version: the route is the owner's.
-    if (daBao || document.hidden || m.member) return;
+    // A member's page asks too (2026-12-17): /app-version is a member route, it holds what the page itself carries.
+    if (daBao || document.hidden) return;
     fetch("/app-version", { credentials: "same-origin", cache: "no-store" })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
@@ -271,7 +271,6 @@
    * (dưới 2 phút), ô chat còn trống và chưa tự tải lại trong 30 giây qua: tải lại luôn; còn lại hiện thanh mời tải lại. */
   var batDau = Date.now(), KHOA_TU_TAI = "javis-fresh-autoreload";
   function kiemSom(lan) {
-    if (m.member) return;
     fetch("/app-version", { credentials: "same-origin", cache: "no-store" })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
@@ -295,8 +294,8 @@
   // Đăng ký service worker cho mọi người (trước đây chỉ khi bật thông báo đẩy), để có đường lùi ở trên. Chỉ chạy trong
   // ngữ cảnh an toàn (https hay localhost); trên http theo IP thì trình duyệt không cho, bỏ qua lặng lẽ.
   try {
-    // Not on a member's page: /sw.js is an owner route (member dashboard, 2026-12-17).
-    if ("serviceWorker" in navigator && window.isSecureContext && !m.member) {
+    // A member's page too (2026-12-17): /sw.js is a member route, a static file with nothing of the owner's.
+    if ("serviceWorker" in navigator && window.isSecureContext) {
       window.addEventListener("load", function () {
         setTimeout(function () { navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {}); }, 3000);
       });

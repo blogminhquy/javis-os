@@ -63,9 +63,14 @@ check("the owner's menu is exactly the app's groups (no member filter on the own
 
 check("routeOk: member and public routes pass, owner routes do not", () => {
   [["GET", "/me/prefs"], ["POST", "/me/prefs"], ["GET", "/me/teams/t1/messages"], ["POST", "/upload"], ["HEAD", "/auth/status"],
-    ["GET", "/ui/plugin-menu"], ["GET", "/static/console.js"], ["GET", "/ext/team/"], ["GET", "/"]].forEach(([m, p]) => assert.ok(A.routeOk(m, p), m + " " + p));
+    ["GET", "/ui/plugin-menu"], ["GET", "/static/console.js"], ["GET", "/ext/team/"], ["GET", "/"],
+    // member essentials (2026-12-17)
+    ["GET", "/app-version"], ["GET", "/sw.js"], ["GET", "/me/sessions"], ["GET", "/me/sessions/abc"], ["POST", "/me/sessions/new"],
+    ["GET", "/me/sessions/abc/messages"], ["POST", "/me/sessions/abc/rename"], ["POST", "/me/sessions/abc/delete"],
+    ["GET", "/me/inbox"], ["POST", "/me/inbox/read"]].forEach(([m, p]) => assert.ok(A.routeOk(m, p), m + " " + p));
   [["GET", "/settings"], ["GET", "/sessions"], ["DELETE", "/me/prefs"], ["GET", "/me/teams/a/b/messages"], ["GET", "/inbox"],
-    ["GET", "/app-version"], ["GET", "/sw.js"], ["POST", "/auth/setup"], ["GET", "/static"]].forEach(([m, p]) => assert.ok(!A.routeOk(m, p), m + " " + p));
+    ["POST", "/inbox/read"], ["GET", "/sessions/abc"], ["POST", "/me/sessions/abc/pin"], ["GET", "/me/sessions/abc/meta"],
+    ["POST", "/batch"], ["POST", "/auth/setup"], ["GET", "/static"]].forEach(([m, p]) => assert.ok(!A.routeOk(m, p), m + " " + p));
 });
 
 // Load account-mode.js as the browser would, with or without the server's member hint.
@@ -137,15 +142,20 @@ check("console.js boot: a member sends no engine banner, version, settings or va
     && boot.indexOf("if (member) {") < boot.indexOf("graphEnabled = false;"), "no settings read: the member branch returns first");
   assert.ok(boot.includes("if (nav.opened && mine.indexOf(nav.opened) < 0) nav.opened = mine[0] || \"\";"), "a group it has is open");
 });
-check("the polling modules skip their owner reads for a member", () => {
-  assert.ok(read("freshness.js").includes("if (daBao || document.hidden || m.member) return;"));
-  assert.ok(/function kiemSom\(lan\) \{\s+if \(m\.member\) return;/.test(read("freshness.js")));
-  assert.ok(read("freshness.js").includes("window.isSecureContext && !m.member"), "no service worker (/sw.js is the owner's)");
+check("the polling modules skip their owner reads for a member; freshness asks its member routes", () => {
+  // 2026-12-17 (member essentials): /app-version and /sw.js are member routes, so a member's page checks for a new
+  // version and registers the service worker like the owner's.
+  const f = read("freshness.js");
+  assert.ok(f.includes("if (daBao || document.hidden) return;") && !/m\.member/.test(f));
+  assert.ok(/function kiemSom\(lan\) \{\s+fetch\("\/app-version"/.test(f));
+  assert.ok(f.includes('if ("serviceWorker" in navigator && window.isSecureContext) {'));
   const M = "window.JavisAccount && window.JavisAccount.member()";
   assert.ok(read("rail-unread.js").includes("if (busy || (" + M + ")) return;"));
   assert.ok(read("status-line.js").includes("if (" + M + ") return;"));
+  // The bell reads the member's own inbox (tests/js/test_member_essentials.js runs it).
   const n = read("notifications.js");
-  assert.ok(n.includes("if (!trigger || (" + M + ")) return;") && (n.split("if (" + M + ") return;").length - 1) >= 2);
+  assert.ok(n.includes('member() ? "/me/inbox?limit=40" : "/inbox?limit=40"'));
+  assert.ok(n.includes("if (member() || state.loading"), "no news feed for a member");
 });
 check("words in both dictionaries; 17px text, 48px button; owner-only widgets hidden by html.is-member", () => {
   const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
@@ -155,8 +165,12 @@ check("words in both dictionaries; 17px text, 48px button; owner-only widgets hi
   const css = read("console.css");
   assert.ok(/\.owner-only \{[^}]*font-size: 17px;/.test(css));
   assert.ok(/\.owner-only-back \{[^}]*min-height: 48px;[^}]*font-size: 17px;/.test(css));
-  ["#notificationTrigger", "#plusBtn", ".mb-chip", "#voiceBtn", "#chatPageSide", "#javisPet"].forEach(s =>
+  ["#plusBtn", ".mb-chip", "#voiceBtn", "#javisPet", "#notiFilterBtn", "#notificationPush"].forEach(s =>
     assert.ok(css.includes(".is-member " + s), s));
+  // Member essentials (2026-12-17): the bell, the history column with its New chat, the drawer button and the reset
+  // button are a member's too.
+  ["#notificationTrigger", "#notificationPanel", "#chatPageSide", ".cp-side-toggle", "#resetBtn", ".cside-new"].forEach(s =>
+    assert.ok(!css.includes(".is-member " + s), s));
 });
 
 Promise.all(pending).then(() => {
