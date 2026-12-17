@@ -18,7 +18,13 @@ from dataclasses import dataclass
 from typing import Any, Dict, List
 
 SPLIT_MARK = "[TACH_TIN]"
-MAX_PARTS = 4                  # more than this reads like spam: the rest is joined into the last message
+# Two numbers, on purpose (issue #2291): the prompt RECOMMENDS a few messages (`SUGGESTED_PARTS`, more reads like spam),
+# but a split the Agent wrote on purpose is honoured up to the hard cap `MAX_PARTS`. One number used to do both,
+# so an owner-approved five-part template (intro, three points, a closing question) reached the customer as four
+# messages with the last two glued together. Past the hard cap the rest still joins the last message, so a runaway
+# answer can never become a flood.
+SUGGESTED_PARTS = 4
+MAX_PARTS = 8
 PART_PAUSE_S = 1.2             # seconds between two parts, so they arrive in order and read like a person typing
 _MARK_RE = re.compile(r"\s*\[\s*tach_tin\s*\]\s*", re.I)
 
@@ -58,8 +64,10 @@ PROMPT_HINT = f"""
 ## Nhắn nhiều tin ngắn
 
 Khách đọc trên điện thoại. Khi câu trả lời có từ hai ý trở lên (ví dụ báo giá rồi gợi ý thêm), bạn được
-tách thành nhiều tin ngắn như người thật nhắn: đặt một dòng chỉ có `{SPLIT_MARK}` giữa các tin, tối đa
-{MAX_PARTS} tin. Mỗi tin một ý, vài câu. Câu trả lời chỉ có một ý thì gửi một tin, không cần tách.
+tách thành nhiều tin ngắn như người thật nhắn: đặt một dòng chỉ có `{SPLIT_MARK}` giữa các tin, thường không quá
+{SUGGESTED_PARTS} tin. Mỗi tin một ý, vài câu. Câu trả lời chỉ có một ý thì gửi một tin, không cần tách.
+Khi tài liệu của bot có sẵn một mẫu nhiều tin (ví dụ lời giới thiệu năm tin), giữ đúng số tin của mẫu: N tin
+cần N-1 dòng `{SPLIT_MARK}`, nhiều nhất {MAX_PARTS} tin.
 """
 
 
