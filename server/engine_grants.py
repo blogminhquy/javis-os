@@ -15,9 +15,9 @@ through the permission provider (`access.engine_allowed`, question kind "engine"
   folder agy reads and writes without asking; anything outside it, and every command, needs a permission Javis always
   refuses (agy_acp.BOT_POLICY), and TMPDIR sits inside the folder (antigravity_cli.bot_temp_env).
 
-The grant is asked at the start of each turn and again while it runs: each time the engine reports something, at
-most every RECHECK_SECONDS (`Recheck`). Taken back, the turn stops and its text is dropped. A change of answer seen here is written to the security log once
-(`seen`), so a grant leaves a trace even when the provider records nothing of its own.
+The grant is asked at the start of each turn and again while it runs: each time the engine reports something, at most
+every RECHECK_SECONDS (`Recheck`). Taken back, the turn stops and its text is dropped. A change of answer seen here is
+written to the security log once (`seen`), so a grant leaves a trace even when the provider records nothing of its own.
 
 Grok Build was not measured on a real CLI here (D8): the tool names come from its `available_commands` line. A step
 with a name not listed ends the turn and names the step in the server log, so a new name shows up instead of running.
@@ -39,8 +39,8 @@ ENGINES = (GROK, ANTIGRAVITY)
 RECHECK_SECONDS = 5.0
 
 # Grok Build's own tools that only read files (its `available_commands` line, plus the Claude-style names Grok also
-# accepts in --deny rules). Anything else of its own (run_terminal_command, write, search_replace, image_gen, and the web
-# tools) ends the turn.
+# accepts in --deny rules). Anything else of its own (run_terminal_command, write, search_replace, image_gen, and the
+# web tools) ends the turn.
 GROK_READ_TOOLS = frozenset({"read_file", "list_dir", "grep", "glob", "read", "ls"})
 
 # Grok's own web tools are refused too (`--deny`, on top of the read-only level): they would fetch any address the
@@ -66,7 +66,8 @@ WARNINGS = {
         "label": ("Đọc được toàn máy", "Can read the whole machine"),
         "text": (
             "Grok Build sẽ đọc được mọi file trên máy chạy Javis bằng công cụ riêng của nó, kể cả khoá API, Brain "
-            "chính và Sub Brain của mọi người. Nó không ghi file và không chạy lệnh bằng công cụ riêng: ghi file đi qua "
+            "chính và Sub Brain của mọi người. Nó không ghi file và không chạy lệnh bằng công cụ riêng: ghi file đi "
+            "qua "
             "công cụ của Javis, theo đúng quyền của người này. Công cụ web riêng của Grok bị tắt; người này tìm và đọc "
             "web qua công cụ của Javis. Chỉ cấp cho người thật sự tin cậy. Javis chưa đo được Grok Build trên máy thật "
             "cho việc này: bước nào lạ thì lượt bị dừng, nhưng bước đó có thể đã chạy xong trước khi dừng.",
@@ -87,7 +88,8 @@ WARNINGS = {
             "việc bọc agy trong ứng dụng khác, nên tài khoản Google đang đăng nhập có thể bị khoá.",
             "Antigravity can use its own tools (web search, reading and writing files) in an empty scratch folder of "
             "this person's own. Whenever it tries to reach outside that folder or run a command on the machine, agy "
-            "has to ask and Javis always refuses. Its web tools run from the Javis server, so they may open addresses on "
+            "has to ask and Javis always refuses. Its web tools run from the Javis server, so they may open addresses "
+            "on "
             "that machine's local network. Measured on agy 1.5.32 on 2026-12-16; a newer agy may differ. Google "
             "does not support wrapping agy in another app, so the signed-in Google account may be locked."),
     },
@@ -179,6 +181,11 @@ class Recheck:
         return granted(self.user_id, self.engine)
 
 
+def _norm(server) -> str:
+    """A server name as Grok might match it: case and separators ignored."""
+    return "".join(c if c.isalnum() else "_" for c in str(server or "").lower())
+
+
 def hub_name(name) -> tuple:
     """(tool, prefixed): the hub tool a Grok step names, without GROK_HUB_SERVER's prefix, and whether it carried
     that prefix. A bare name is returned as it is: it may be the hub's tool or another server's of the same name."""
@@ -194,11 +201,12 @@ def grok_step_ok(name, hub_tools, home_servers=()) -> bool:
     """A Grok step a granted account's turn may take: one of Grok's read tools, or one of this account's hub tools.
 
     A hub tool named under GROK_HUB_SERVER's prefix passes, unless the owner's Grok config has a server of that very
-    name (then no hub step passes). A hub tool named without that prefix is taken as the hub's only while the owner's own Grok config has no
-    MCP server (`home_servers`). Otherwise a bare name could be the same name on one of the owner's servers, which Grok
-    may load for this turn as well and which would answer the account past the hub's rights; that step ends the turn
-    instead. A javis_ name is no exception: the owner may have added Javis's own MCP endpoint, with the owner's rights,
-    to that config under another name. Not measured: how Grok names an MCP step."""
+    name, case and separators ignored, or could not be read (`home_servers` None): then no hub step passes. A hub tool
+    named without that prefix is taken as the hub's only while the owner's own Grok config has no MCP server. Otherwise
+    a bare name could be the same name on one of the owner's servers, which Grok may load for this turn as well and
+    which would answer the account past the hub's rights; that step ends the turn instead. A javis_ name is no
+    exception: the owner may have added Javis's own MCP endpoint, with the owner's rights, to that config under another
+    name. Not measured: how Grok names an MCP step."""
     n = str(name or "").strip()
     if not n:
         return False
@@ -207,7 +215,9 @@ def grok_step_ok(name, hub_tools, home_servers=()) -> bool:
     tool, prefixed = hub_name(n)
     if tool not in set(hub_tools or ()):
         return False
-    home = tuple(home_servers or ())
-    if GROK_HUB_SERVER in home:
+    if home_servers is None:        # the owner's Grok config could not be read: its servers are unknown
+        return False
+    home = tuple(home_servers)
+    if _norm(GROK_HUB_SERVER) in {_norm(h) for h in home}:
         return False
     return prefixed or not home

@@ -5825,8 +5825,8 @@ async def _grok_member_stream(model, messages, reasoning="off", *, tag="member")
 # Appended to the instructions of a Grok Build turn of an account given its own tools (D8, engine_grants.py).
 _GROK_GRANTED_RULE = ("\n\n# === TOOLS IN THIS CHAT ===\nYou may read files and search with your own read tools. "
                       "You may not write files, run commands or use the web with your own tools: write and search "
-                      "through the tools of the MCP server named \"javis_member\", which are this person's Javis "
-                      "tools. Any other tool ends the turn without an answer.")
+                      f"through the tools of the MCP server named \"{engine_grants.GROK_HUB_SERVER}\", which are this "
+                      "person's Javis tools. Any other tool ends the turn without an answer.")
 
 
 async def _grok_member_granted_stream(model, messages, reasoning="off", *, root, tag, user_id, hub_tools, turn_key):
@@ -5855,15 +5855,18 @@ async def _grok_member_granted_stream(model, messages, reasoning="off", *, root,
         hub = grok_cli.hub_entry(mcp_hub.hub_url(), {
             "Authorization": f"Bearer {turn_key}", "X-Javis-Mode": "full", "X-Javis-Bot": "1",
             "X-Javis-Vault": mcp_hub.vault_header_value(_brain_root(root))})
-    if await asyncio.to_thread(grok_cli.write_member_config, folder, hub, engine_grants.GROK_HUB_SERVER) is None:
+    home = await asyncio.to_thread(grok_cli._home_server_names)
+    if home is None or await asyncio.to_thread(grok_cli.write_member_config, folder, hub,
+                                               engine_grants.GROK_HUB_SERVER, home) is None:
+        # The owner's Grok config cannot be read (its servers could not be masked or judged), or the write failed.
         async for ev in _grok_member_stream(model, messages, reasoning, tag=tag):
             yield ev
         return
+    home = tuple(home)
     g = grok_cli.GrokCLI(cwd=folder, tag=tag, model=model or None,
                          instructions=str(sys_txt or "") + _GROK_GRANTED_RULE)
     g.mode = "suggest"
     g.extra_deny = engine_grants.GROK_WEB_DENY
-    home = tuple(await asyncio.to_thread(grok_cli._home_server_names))
     recheck = engine_grants.Recheck(user_id, engine_grants.GROK)
     held, tripped, revoked = [], "", False
     stream = _cli_sub_doc(g, _cli_do_sau_khac(g, grok_cli, reasoning, prompt), model)
