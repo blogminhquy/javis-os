@@ -2472,7 +2472,13 @@
         // cũng đã được sao lưu, tới lúc mất máy mới biết là không.
         const mq = r.media_bo_qua
           ? `<div style="color:var(--text3);font-size:12.5px;margin-top:3px">${esc(window.t("cs.bk_skipped", { so: r.media_bo_qua }))}${r.media_bytes ? " (" + _humanSize(r.media_bytes) + ")" : ""} ${esc(bkAnhOn ? window.t("cs.bk_skip_why_img") : window.t("cs.bk_skip_why_txt"))}${esc(window.t("cs.bk_skip_tail"))}</div>` : "";
-        el.querySelector("#bkStatus").innerHTML = `<span style="color:var(--green)">${CHECK_ICON} ${esc(window.t("cs.bk_sync_done"))}${bits.length ? " - " + esc(bits.join(", ")) : " - " + esc(window.t("cs.bk_synced_same"))}.</span>${cf}${mq}`;
+        // Text files over the per-file cap (issue #2513) are named: a dump left in a brain is usually a mistake.
+        const tm = r.text_skipped_sample || [];
+        const tq = r.text_skipped
+          ? `<div style="color:var(--text3);font-size:12.5px;margin-top:3px">${esc(window.t("cs.bk_text_skipped", { so: r.text_skipped, mb: r.text_max_mb || 50 }))}${tm.length ? ": " + esc(tm.slice(0, 3).join(", ")) + (r.text_skipped > 3 ? "..." : "") : ""}</div>` : "";
+        const uw = (r.oversized_dropped || []).length
+          ? `<div style="color:var(--text3);font-size:12.5px;margin-top:3px">${esc(window.t("cs.bk_unwedged", { so: r.oversized_dropped.length }))}</div>` : "";
+        el.querySelector("#bkStatus").innerHTML = `<span style="color:var(--green)">${CHECK_ICON} ${esc(window.t("cs.bk_sync_done"))}${bits.length ? " - " + esc(bits.join(", ")) : " - " + esc(window.t("cs.bk_synced_same"))}.</span>${cf}${mq}${tq}${uw}`;
       } else {
         el.querySelector("#bkStatus").innerHTML = `<span style="color:var(--red)">${ic("circle-x")} ${esc(r.error || window.t("app.err_low"))}</span>`;
       }

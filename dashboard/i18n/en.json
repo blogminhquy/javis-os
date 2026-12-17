@@ -2704,6 +2704,8 @@
   "cs.bk_skip_why_img": "(video, heavy files, images over 10MB)",
   "cs.bk_skip_why_txt": "- git only keeps text",
   "cs.bk_skip_tail": ". They stay on this machine; for a copy use Drive or an external disk.",
+  "cs.bk_text_skipped": "Skipped {so} text files over {mb} MB (GitHub refuses files over 100 MB). They stay on this machine",
+  "cs.bk_unwedged": "Sync unstuck: left {so} oversized files out of the part GitHub refused",
   "cs.bk_sync_done": "Sync finished",
   "cs.bk_synced_same": "both sides already matched",
   "cs.bk_token_saved_ph": "Saved - leave blank to keep it",
