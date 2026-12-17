@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.751.0] - 2026-12-17
+### Thêm mới
+- **Người dùng khác vào được nhóm chat team.** Chủ máy thêm một tài khoản đã được cấp brain của nhóm; người đó đọc và nhắn trong nhóm, tin của họ ghi đúng tên người gửi. Phần giao diện cho người dùng sẽ có sau.
+- **Mỗi người có số tin chưa đọc và thông báo riêng.** Ai được nhắc tên trong tin thì nhận một thông báo trong hộp thư của chính họ, trừ khi đã tắt thông báo nhóm. Người khác đọc không làm mất dấu chưa đọc của chủ.
+### Bảo mật
+- **Rút quyền là có hiệu lực ngay.** Người bị bỏ khỏi nhóm, bị khoá hay mất quyền brain thì không đọc, không nhận tin mới nữa. Trợ lý trong nhóm không đọc và không trả lời tin của người dùng khác, vì trợ lý chạy bằng quyền của chủ.
+- **Chữ của người dùng khác không thành lời của chủ.** Tin của họ không vào phần tự học và trí nhớ của Javis, hiện trên trang Team của chủ kèm tên người gửi, và họ không thấy lỗi máy chủ hay thông tin gói của chủ.
+
 ## [0.750.1] - 2026-12-17
 ### Sửa lỗi
 - **Bot khách không còn gửi câu báo nội bộ của Javis.** Câu kiểu "đang lặp một bước" hay "hết lượt gọi công cụ" giờ làm lượt đó thất bại: khách không nhận gì, người trực được báo như mọi lượt lỗi (#2481).
