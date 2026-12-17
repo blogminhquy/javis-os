@@ -32,6 +32,7 @@ Cơ chế chỉ chữ theo provider:
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import shutil
 import sys
@@ -206,7 +207,7 @@ class AntigravityTextOnly(antigravity_cli.AntigravityCLI):
         tripped = ""
         try:
             for again in (False, True):
-                self._fresh_folder()
+                await asyncio.to_thread(self._fresh_folder)       # disk work off the event loop
                 self.instructions = self.base_instructions + _agy_text_rule(again)
                 self.session_id = None
                 held = []
@@ -227,7 +228,7 @@ class AntigravityTextOnly(antigravity_cli.AntigravityCLI):
                 f"({tripped[:60]}), which this turn may not use. Press Retry, or say in the assistant's role to answer "
                 "in words only.")}
         finally:
-            shutil.rmtree(self.cwd, ignore_errors=True)
+            await asyncio.to_thread(shutil.rmtree, self.cwd, True)
 
 
 def build_tools(spec: dict, base: Any, tag: str, settings: Optional[dict] = None, mode: str = "full",
