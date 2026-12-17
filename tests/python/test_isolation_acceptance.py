@@ -254,6 +254,20 @@ check("1. the account's search right after it does not get the owner's cached in
       lan_find[:200])
 check("1. the owner finds it again afterwards", "main-skill" in call(OWNER, owner_route, "javis_use_skill",
                                                                      {"find": "payroll helper"}))
+# The same with one signature for both readers, so only the cache key's "gets the main brain" part tells them apart.
+import skill_finder        # noqa: E402
+import skill_router        # noqa: E402
+real_sig = skill_router.skill_manifest_signature
+skill_router.skill_manifest_signature = lambda root: ("same",)
+skill_finder.clear_cache()
+try:
+    owner_find = call(OWNER, owner_route, "javis_use_skill", {"find": "payroll helper"})
+    lan_find = call(LAN, lan_route, "javis_use_skill", {"find": "payroll helper"})
+    check("1. with one signature for both, the owner's cached index still does not serve the account",
+          "main-skill" in owner_find and "main-skill" not in lan_find, f"{owner_find[:120]} | {lan_find[:120]}")
+finally:
+    skill_router.skill_manifest_signature = real_sig
+    skill_finder.clear_cache()
 
 # ---- 2. the hub reached with a turn key (Claude Code, Antigravity) ----
 
@@ -307,6 +321,40 @@ check("3. the account's prompt carries nothing of the owner's brain", not leaks(
 owner_prompt = as_turn(OWNER, main.build_system_prompt, str(LANB), brain_name=None)
 check("3. control: the owner's prompt in the sub brain carries the main brain's memory",
       "MARK-MAIN-MEMORY" in owner_prompt)
+# The prompt above is built with personal=False, which leaves the main brain block out on its own; ask the block and
+# the adaptive memory source directly, so their own check is what is proven.
+check("3. the main brain block is empty for the account's turn", as_turn(LAN, main._main_brain_block, str(LANB)) == "")
+check("3. control: the owner's turn gets it, with the main brain's memory",
+      "MARK-MAIN-MEMORY" in as_turn(OWNER, main._main_brain_block, str(LANB)))
+import adaptive_context_runtime as acr  # noqa: E402
+
+
+class _Memory:
+    def __init__(self):
+        self.asked = []
+
+    def retrieve(self, root, *a, **kw):
+        self.asked.append(Path(root))
+
+        class _Found:
+            fallback_required = True
+        return _Found()
+
+
+class _Policy:
+    max_items = 3
+    min_confidence = 0.0
+
+
+for who, label in ((LAN, "the account's"), (OWNER, "the owner's")):
+    fake = type("Runtime", (), {})()
+    fake.memory = _Memory()
+    as_turn(who, acr.AdaptiveContextCanary._main_brain_memory, fake, LANB, "plan", None, _Policy())
+    asked_main = MAIN.resolve() in fake.memory.asked
+    if who is LAN:
+        check("3. adaptive memory never searches the main brain for the account's turn", not asked_main, fake.memory.asked)
+    else:
+        check("3. control: adaptive memory searches the main brain for the owner's turn", asked_main, fake.memory.asked)
 
 # ---- 4. every entry point, every engine ----
 RUNS = []
@@ -563,9 +611,14 @@ got = call(LAN, granted_route, "javis_read_file", {"path": str(MARKS["MARK-MAIN-
 check("7. the main brain taken back: the next read is refused, same turn", "MARK-MAIN-NOTE" not in got, got[:160])
 got = call(LAN, granted_route, "javis_use_skill", {"find": "payroll helper"})
 check("7. ... and so is its skill, cache or not", "main-skill" not in got, got[:160])
+root, res = rpc(LAN, str(LANB), "javis_read_file", {"path": "notes/mine.md"}, brain_name=None)
+check("7. a turn stamped without its brain's name (a Kanban job) still works in the granted Sub Brain",
+      root == str(LANB.resolve()) and OWN in res, f"{root} {res[:160]}")
 GRANT["open"].discard("Lan")
 root, res = rpc(LAN, str(LANB), "javis_read_file", {"path": "notes/mine.md"})
 check("7. the Sub Brain taken back: the hub gives the turn no brain at once", root is None and OWN not in res, res[:160])
+root, res = rpc(LAN, str(LANB), "javis_read_file", {"path": "notes/mine.md"}, brain_name=None)
+check("7. ... also for a turn stamped without its brain's name", root is None and OWN not in res, res[:160])
 GRANT["open"].add("Lan")
 accounts.set_status("lan", accounts.LOCKED)
 root, res = rpc(LAN, str(LANB), "javis_read_file", {"path": "notes/mine.md"})

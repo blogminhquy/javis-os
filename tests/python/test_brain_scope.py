@@ -242,8 +242,19 @@ check("through the hub, another account naming an outside folder gets no brain a
 _why = mcp_hub._chan_doan_thieu_brain(str(_B3), True)
 check("and is told the folder is not one it may use, not that it does not exist",
       "only the brain its chat is in" in _why and "không có thật" not in _why and str(_B3) not in _why, _why)
-# D10 (2026-12-17): another account's hub call uses only the brain its turn was stamped with.
+# D10 (2026-12-17): another account's hub call uses only the brain its turn was stamped with, and only while the
+# account is given that brain: the grant is asked by the brain list's name for the folder when the turn has none.
 _WORK_TURN = {"user_id": "tam", "brain": str(_BRAINS / "Work")}
+check("D10: a turn in a brain its account was never given gets none",
+      as_turn(_WORK_TURN, mcp_hub.resolve_vault, str(_BRAINS / "Work"))[1] == mcp_hub.REFUSED)
+import access              # noqa: E402
+import accounts            # noqa: E402
+import config as _c        # noqa: E402
+_cfg = _c.read_settings()
+_cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), _c.hash_password("owner-pass-1")))}
+_c.write_settings(_cfg)
+accounts.create("tam", "Tam")
+access.set_provider(lambda q: q.get("kind") == "brain" and q.get("brain") in ("Work", "Shop"), "test-brain-scope")
 check("and the brain of the list its turn is in is used",
       as_turn(_WORK_TURN, mcp_hub.resolve_vault, str(_BRAINS / "Work"))[:2]
       == (str((_BRAINS / "Work").resolve()), "header"))

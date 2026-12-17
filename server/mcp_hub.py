@@ -3032,8 +3032,10 @@ def _account_vault(raw, who):
                 folder = here
         except Exception:  # noqa: BLE001 - when in doubt, another account gets no folder
             folder = None
-    name = str(turn.get("brain_name") or "")
-    if folder is not None and name and not access.brain_allowed(who, name):
+    # A turn stamped without the brain's name (a Kanban job) is asked about by the list's name for its folder; a
+    # folder with no single name in the list gets no grant, so it stays closed (review of D10).
+    name = str(turn.get("brain_name") or "") or (brain_scope.name(folder, _brains_dir()) if folder is not None else "")
+    if folder is not None and not (name and access.brain_allowed(who, name)):
         folder = None
     if raw:
         same = False
@@ -3047,8 +3049,12 @@ def _account_vault(raw, who):
                 continue
             same = folder is not None and here == folder
             # brain_scope.py: a folder outside the brain list named in a header is recorded, as for the owner.
-            brain_scope.note(written, _brains_dir(), ("" if same else "refused:") + "hub:vault-header",
-                             identity.turn_user(turn))
+            outside = brain_scope.note(written, _brains_dir(), ("" if same else "refused:") + "hub:vault-header",
+                                       identity.turn_user(turn))
+            if not same and not outside:
+                # Another brain of the list: not a brain_scope record, but an account trying a brain that is not its
+                # own leaves a line in the server log.
+                print(f"[hub] account {who} named brain {here.name} in the vault header; refused", file=sys.stderr)
             break
         if not same:
             folder = None
