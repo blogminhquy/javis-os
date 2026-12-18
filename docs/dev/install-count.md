@@ -14,7 +14,7 @@ One HTTP `POST` with a JSON body, nothing else:
 | Field | Meaning |
 | --- | --- |
 | `id` | 32 lowercase hex characters from `secrets.token_hex(16)`, made the first time it is needed. Random: not derived from the hardware, the user, the network or anything on the machine. |
-| `version` | The `VERSION` file of the install. |
+| `version` | The `VERSION` file of the install (`X.Y.Z`). |
 | `paid` | `true` when a permission provider plugin is active (`access.provider_active()`), which tells a free install from a paid one. |
 
 Headers: `Content-Type: application/json` and `User-Agent: JavisOS/<version>`. No cookie, no authorization header, no
@@ -45,17 +45,25 @@ updates; deleting the file makes a new one.
 
 ## The address
 
-`install_ping.PING_URL` is empty until the counting server exists (task CL8), so nothing is sent today. The
-environment variable `JAVIS_INSTALL_PING_URL` overrides it, for testing CL8 against a local server. Only `http://` and
-`https://` addresses are used.
+`install_ping.PING_URL` is `https://api.javisos.com/api/ping`, the counting server (task CL8, live since 2026-12-18).
+The environment variable `JAVIS_INSTALL_PING_URL` replaces it whenever it is set, even to an empty value: a
+self-hosted counter, a local stand-in for tests, or `""` for no address (nothing sent, no file written). Only `http://`
+and `https://` addresses are used.
 
-## What the counting server (CL8) must do
+Tests never reach the real server: `tests/python/_paths.py` and `tests/run.py` set `JAVIS_INSTALL_PING_URL=""` for
+every test file, and `test_install_ping.py` points it at a local server and refuses any other address in its sender.
 
-- Accept `POST` with the JSON above and answer 2xx. Anything else counts as a failure on the client.
-- Never store the IP address of the request, in the database or in logs.
-- Keep each id only as long as it takes to count distinct installs per day, then keep only daily totals (installs,
+## What the counting server (CL8) does
+
+What it promises, which `PRIVACY.md` repeats:
+
+- Accepts `POST` with exactly the JSON above (`Content-Type: application/json`, at most 256 bytes) and answers 204.
+  Anything other than 2xx counts as a failure on the client. It rate-limits per address (20 requests per 10 seconds),
+  which the once-a-day rule stays far below.
+- Never stores the IP address of the request, in the database or in logs.
+- Keeps each id only as long as it takes to count distinct installs per day, then keeps only daily totals (installs,
   paid installs, per version if wanted) with no ids.
-- Delete everything older than 12 months.
-- Reject bodies with other fields or an `id` that is not 32 hex characters.
-- Once it runs, fill `PING_URL` in `server/install_ping.py` with its `https://` address in a PR of its own, and keep
-  `PRIVACY.md` in step with anything it changes.
+- Deletes everything older than 12 months.
+- Rejects bodies with other fields, an `id` that is not 32 lowercase hex characters, or a `version` that is not
+  `X.Y.Z`.
+- A change on the server side that touches any of this needs `PRIVACY.md` changed in step.

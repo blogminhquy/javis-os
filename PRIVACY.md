@@ -12,7 +12,7 @@ No analytics, no crash reports, no advertising identifiers. The only signal Javi
 
 ## Daily install count (on by default)
 
-So that we know how many machines run Javis, Javis sends one small message to the JAVIS OS counting server. It is on by default and starts without asking at install.
+So that we know how many machines run Javis, Javis sends one small message to the JAVIS OS counting server at `https://api.javisos.com/api/ping`. It is on by default and starts without asking at install.
 
 - **What is sent:** a random ID made on this machine the first time it is needed (a random string, not taken from your hardware, your account or anything else), the Javis version number, and one yes or no: whether a permission add-on (a plugin that manages other people's accounts) is active, which tells a free install from a paid one. As JSON: `{"id": "<32 random characters>", "version": "0.758.0", "paid": false}`. Nothing else: no names, no chats, no files, no settings and none of your data.
 - **How often:** at most once a day, when the server starts or when Javis does real work (a chat turn or a background job).

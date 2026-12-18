@@ -22,9 +22,13 @@ Sending runs on a daemon thread with a short timeout, so it never blocks a turn 
 The request goes through the machine's proxy settings (HTTPS_PROXY / NO_PROXY, as urllib reads them), carries no
 cookie and no authorization header, follows no redirect, and its User-Agent is only the app name and version.
 
-The counting server (task CL8) stores no IP address and deletes everything older than 12 months, keeping only daily
-totals with no ids. Until CL8 exists PING_URL is empty, and with no URL nothing is sent and no file is written.
-JAVIS_INSTALL_PING_URL overrides the constant so CL8 can be tested against a local server.
+The counting server (task CL8, https://api.javisos.com/api/ping) stores no IP address and deletes everything older
+than 12 months, keeping only daily totals with no ids. It accepts exactly the three fields above as JSON (at most 256
+bytes), answers 204 and rate-limits per address, so the once-a-day rule stays on the client.
+
+JAVIS_INSTALL_PING_URL overrides the address when it is SET, even to "": a self-hosted counter, a local server for
+tests, or "" for no address at all (then nothing is sent and no file is written). The test runner sets it to "" for
+every test file (tests/run.py, tests/python/_paths.py), so no test ever reaches the real server.
 """
 from __future__ import annotations
 
@@ -38,10 +42,9 @@ import time
 import urllib.request
 from pathlib import Path
 
-# CL8 fills this constant with the counting server's address (https://...) once that server exists.
-# Empty on purpose until then: with no URL nothing is sent and nothing fails.
-PING_URL = ""
-ENV_URL = "JAVIS_INSTALL_PING_URL"
+# The counting server (CL8), live since 2026-12-18. See docs/dev/install-count.md for what it keeps.
+PING_URL = "https://api.javisos.com/api/ping"
+ENV_URL = "JAVIS_INSTALL_PING_URL"   # set (even to "") = used instead of PING_URL
 
 SETTING = "install_ping"          # settings.json key, default True (config._DEFAULT)
 STATE_FILE = "install_ping.json"  # {"id": ..., "day": "YYYY-MM-DD"} in STATE_DIR
@@ -66,8 +69,10 @@ def _today() -> str:
 
 
 def url() -> str:
-    """The counting server's address: the environment override, else PING_URL. "" when none, or not http(s)."""
-    raw = (os.environ.get(ENV_URL) or PING_URL or "").strip()
+    """The counting server's address: the environment override when it is set (even to ""), else PING_URL.
+    "" when there is none, or it is not http(s)."""
+    raw = os.environ[ENV_URL] if ENV_URL in os.environ else PING_URL
+    raw = str(raw or "").strip()
     return raw if raw.lower().startswith(("https://", "http://")) else ""
 
 

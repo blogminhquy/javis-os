@@ -2,6 +2,9 @@
 
     python tests/run.py install_ping        (no network: a local HTTP server on 127.0.0.1 stands in for CL8)
 
+Offline by construction: _paths sets JAVIS_INSTALL_PING_URL to "" and this file only ever points it at the local
+stand-in, and the sender itself is wrapped so a request to any other address fails the test instead of leaving.
+
 What it pins:
 1. No URL configured: nothing is sent and no file is written.
 2. Once a day: the first pass sends, a second pass the same day sends nothing, the next day sends again.
@@ -24,7 +27,6 @@ import threading
 import time
 
 os.environ["JAVIS_STATE_DIR"] = tempfile.mkdtemp(prefix="javis-installping-")
-os.environ.pop("JAVIS_INSTALL_PING_URL", None)
 for k in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
     os.environ.pop(k, None)
 os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
@@ -73,19 +75,31 @@ class _Server:
 
 srv = _Server()
 STATE = install_ping._state_path()
+LIVE = "https://api.javisos.com/api/ping"
+_escaped = []
+_real_post = install_ping._post
+
+
+def _offline_post(target, body):
+    """Only the local stand-in may be called; anything else is recorded and refused, never sent."""
+    if not target.startswith("http://127.0.0.1:"):
+        _escaped.append(target)
+        raise OSError("test tried to leave the machine")
+    return _real_post(target, body)
+
+
+install_ping._post = _offline_post
 
 
 def fresh(url=None):
-    """A new day for the module: memory forgotten, state file removed, URL set or cleared."""
+    """A new day for the module: memory forgotten, state file removed, URL set or cleared ("" = no address)."""
+    install_ping._post = _offline_post   # a reload() put the real sender back
     install_ping.forget()
     try:
         STATE.unlink()
     except FileNotFoundError:
         pass
-    if url is None:
-        os.environ.pop(install_ping.ENV_URL, None)
-    else:
-        os.environ[install_ping.ENV_URL] = url
+    os.environ[install_ping.ENV_URL] = "" if url is None else url
     srv.requests.clear()
     srv.status, srv.delay = 200, 0.0
 
@@ -98,12 +112,17 @@ def wait_pass():
 
 # ---- 1. No URL: nothing is sent, nothing is written ----
 fresh(None)
-check("the shipped constant is empty until CL8 fills it (no invented domain)", install_ping.PING_URL == "")
-check("no URL: url() is empty", install_ping.url() == "")
+check("the shipped constant is the live counting server", install_ping.PING_URL == LIVE)
+check("_paths keeps every test away from it (the override is set, to an empty address)",
+      os.environ.get(install_ping.ENV_URL) == "")
+check("an override set to \"\" means no address (self-hosting off, tests)", install_ping.url() == "")
 check("no URL: poke starts nothing", install_ping.poke("test") is False)
 check("no URL: send_now sends nothing", install_ping.send_now("test") is False)
 check("no URL: no request reached any server", srv.requests == [])
 check("no URL: no state file was written", not STATE.exists())
+os.environ.pop(install_ping.ENV_URL)
+check("with no override the live address is used", install_ping.url() == LIVE)
+os.environ[install_ping.ENV_URL] = ""
 os.environ[install_ping.ENV_URL] = "file:///etc/passwd"
 check("a non-http(s) override is ignored", install_ping.url() == "")
 os.environ[install_ping.ENV_URL] = "ftp://example.invalid/x"
@@ -261,6 +280,7 @@ check("the count is not tied to the update check", "install_ping" not in
 # ---- 7. Wording and plumbing ----
 privacy = (ROOT / "PRIVACY.md").read_text(encoding="utf-8")
 check("PRIVACY.md names the switch and where it is", "**Count this install**" in privacy and "**Settings**" in privacy)
+check("PRIVACY.md names the counting server address", "`https://api.javisos.com/api/ping`" in privacy)
 check("PRIVACY.md says 12 months", "12 months" in privacy)
 check("PRIVACY.md says no IP address is stored", "does not store your IP address" in privacy)
 check("PRIVACY.md says on by default", "on by default" in privacy)
@@ -291,6 +311,9 @@ check("that route is owner only", route_access.get("POST /settings") == "owner")
 for f in (SERVER / "install_ping.py", ROOT / "PRIVACY.md", ROOT / "docs" / "dev" / "install-count.md"):
     t = f.read_text(encoding="utf-8")
     check(f"{f.name} has no em or en dash", "\u2014" not in t and "\u2013" not in t)
+
+check("no request ever left for an address other than the local stand-in", _escaped == [], _escaped)
+check("the live address was never called", LIVE not in _escaped)
 
 print()
 if _fails:

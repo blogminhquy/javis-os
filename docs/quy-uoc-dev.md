@@ -692,7 +692,10 @@ tiết kỹ thuật và việc máy chủ đếm (CL8) phải làm: `docs/dev/in
 - **Tắt là không gửi gì**, kể cả tín hiệu "đã tắt", và không ghi file nào. Không có địa chỉ máy đếm thì cũng vậy.
 - **Không nối việc đếm vào việc kiểm tra cập nhật**, và không bao giờ để nó chặn lượt chat hay lúc khởi động: một luồng
   nền, hết hạn sau 5 giây, không ném lỗi.
-- `PING_URL` để trống tới khi CL8 chạy; `JAVIS_INSTALL_PING_URL` chỉ để thử. Không bịa tên miền.
+- Địa chỉ máy đếm là `https://api.javisos.com/api/ping` (`PING_URL`, CL8 chạy từ 2026-12-18). `JAVIS_INSTALL_PING_URL`
+  đặt rồi (kể cả rỗng) thì thay địa chỉ đó: máy đếm tự dựng, máy giả khi test, hay rỗng là không gửi.
+- **Test không bao giờ gọi máy đếm thật:** `tests/python/_paths.py` và `tests/run.py` đặt `JAVIS_INSTALL_PING_URL=""`
+  cho mọi file test. Test nào cần gửi thì trỏ biến đó vào máy giả trên 127.0.0.1, như `test_install_ping.py`.
 - `tests/python/test_install_ping.py` canh các điều trên và việc `PRIVACY.md` còn nói đủ: công tắc, 12 tháng, không lưu IP.
 
 ## Viết CHANGELOG.md
