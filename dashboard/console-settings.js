@@ -1065,6 +1065,40 @@
   // Interface languages for the two pickers (Settings and the rail): the languages the server speaks
   // plus dashboard-only dictionaries, a community `dashboard/i18n/xx.json` (German since 0.99.0).
 
+  // The daily install count (server/install_ping.py, decided 2026-12-14): a small switch at the very bottom of the
+  // General tab, next to the version. On by default; off sends nothing at all. The explanation sits behind a closed (i).
+  // Members never get here: their dashboard has no Settings page.
+  function appVersion() {
+    try { return JSON.parse(document.getElementById("javis-fresh").textContent).version || ""; } catch (e) { return ""; }
+  }
+  function installCountFoot(s) {
+    const on = s.install_ping !== false;
+    const ver = appVersion();
+    return `<div class="settings-foot" data-settings-section="general">
+      <div class="settings-foot-row">
+        <span class="settings-foot-lbl" id="setInstallCountLbl">${esc(t("settings.install_count"))}${infoBtn()}</span>
+        <button type="button" class="ic-sw" id="setInstallCount" role="switch" aria-checked="${on}"
+          aria-labelledby="setInstallCountLbl"><span class="ic-tr"><span class="ic-kn"></span></span></button>
+      </div>
+      ${infoBody(esc(t("settings.install_count_info")))}
+      ${ver ? `<div class="settings-foot-ver">Javis OS v${esc(ver)}</div>` : ""}
+    </div>`;
+  }
+  function wireInstallCount(el) {
+    const sw = el.querySelector("#setInstallCount");
+    if (!sw) return;
+    sw.onclick = async () => {
+      const next = sw.getAttribute("aria-checked") !== "true";
+      sw.disabled = true;
+      sw.setAttribute("aria-checked", String(next));
+      const r = await saveSetting("general", { install_ping: next });
+      sw.disabled = false;
+      if (r && r.ok) { K.setSettings(null); return; }
+      sw.setAttribute("aria-checked", String(!next));
+      toast((r && r.error) || t("settings.save_failed"), true);
+    };
+  }
+
   async function renderSettings(el, tab = "general") {
     const gen = K.renderGen();               // chốt token: nếu user đổi trang trong lúc await → bỏ render này
     parkQuickSet();                       // giữ #quickSet an toàn TRƯỚC khi ghi đè cviewBody
@@ -1173,6 +1207,8 @@
           </div>
         </div>
       </details>
+
+      ${installCountFoot(s)}
     </div>`;
     // Text size box: drawn by text-size-box.js (lazy group "textsize"), so start-up does not carry it.
     if (window.JavisNapCham) window.JavisNapCham.goi("textsize", () => window.JavisTextSizeBox.render(el.querySelector("#vpTextSizeBox")));
@@ -1303,6 +1339,7 @@
       };
     };
     if (tab === "general") loadAutostart();
+    wireInstallCount(el);
   }
 
   window.JavisConsoleSettings = { renderSettingsPage, renderPetPage, renderUsage, renderLogs };

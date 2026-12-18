@@ -7995,6 +7995,14 @@ async def _warm_shared_ssl():
 
 
 @app.on_event("startup")
+async def _install_count_on_start():
+    """The daily install count (install_ping.py): the server starting is activity. Starts a daemon thread and returns
+    at once; with no counting server configured, or the Settings switch off, nothing is sent."""
+    import install_ping
+    install_ping.poke("start")
+
+
+@app.on_event("startup")
 async def _usage_ledger_compact_on_start():
     """2026-11-13: drop the Team replay snapshots earlier versions kept in usage.json (usage_store._TEAM_SNAPSHOTS).
 
@@ -9948,6 +9956,8 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
     elif section == "general":
         if "workspace_name" in patch:
             cfg["workspace_name"] = patch["workspace_name"] or "Javis OS"
+        if "install_ping" in patch:   # the daily install count switch at the bottom of Settings (install_ping.py)
+            cfg["install_ping"] = bool(patch["install_ping"])
         if cfg.get("setup_step") and patch.get("setup_step") in (2, 3, 4):
             cfg["setup_step"] = patch["setup_step"]
             if isinstance(patch.get("setup_names"), dict):
@@ -10346,6 +10356,9 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
         return JSONResponse({"ok": False, "error": localefmt.chu("section không hợp lệ", "invalid section")}, status_code=400)
 
     cfgmod.write_settings(cfg)
+    if section == "general" and "install_ping" in patch:
+        import install_ping
+        install_ping.forget()   # the next activity reads the new switch, not a remembered "off"
     _only_switches = bool(patch) and set(patch) <= ({claude_update.SETTING_KEY, codex_update.SETTING_KEY}
                                                      | set(cli_self_update.SETTING_KEYS.values()))
     if section == "model" and not _only_switches:

@@ -792,6 +792,8 @@
   "settings.c2pa_stripping": "Stripping",
   "settings.c2pa_keeping": "Keeping",
   "settings.c2pa_desc": "Images Javis creates carry a provenance mark (Content Credentials) saying they were AI-generated. Facebook reads it to put an \"AI-generated\" label on posts. Strip the mark and the label usually stops showing, but you remain responsible for disclosing AI content under the law and the platform's terms wherever you post. The javisos.com author label is always kept either way.",
+  "settings.install_count": "Count this install",
+  "settings.install_count_info": "Once a day Javis sends a random ID so we know how many machines run Javis. That is all. No names, chats, files or any of your data are sent.",
   "settings.c2pa_keep": "Keep mark",
   "settings.c2pa_strip": "Strip mark",
   "settings.c2pa_meta_strip": "Provenance is being STRIPPED from newly created images. Images created earlier are unchanged.",

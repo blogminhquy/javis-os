@@ -903,6 +903,23 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
   width: min(100%, 620px); }
 .settings-card { min-width: 0; padding: 14px; border: 1px solid var(--glass-brd); border-radius: 12px; background: var(--surface-1); }
 .settings-card.compact { max-width: 520px; margin-top: 16px; }
+/* Bottom of the Settings page (2026-12-14): the daily install count switch next to the version. Body 17px, nothing under
+   16px, the switch is a 48px target; the explanation is behind the closed (i). */
+.settings-foot { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 4px 15px 8px; }
+.settings-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.settings-foot-lbl { min-width: 0; font-size: 17px; line-height: 1.45; color: var(--text); }
+.settings-foot-lbl .info-i { vertical-align: middle; margin-left: 6px; }
+.settings-foot-ver { font-size: 16px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.ic-sw { flex: none; display: grid; place-items: center; width: 60px; height: 48px; padding: 0; border: 0;
+  background: none; cursor: pointer; }
+.ic-sw .ic-tr { position: relative; display: block; width: 52px; height: 30px; border-radius: 999px;
+  background: var(--surface-3, var(--bg3)); border: 1px solid var(--glass-brd); transition: background .15s; }
+.ic-sw .ic-kn { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+  background: #fff; box-shadow: var(--shadow-1); transition: left .15s; }
+.ic-sw[aria-checked="true"] .ic-tr { background: var(--accent-solid, var(--accent)); border-color: var(--accent-solid, var(--accent)); }
+.ic-sw[aria-checked="true"] .ic-kn { left: 25px; }
+.ic-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 12px; }
+.ic-sw:disabled { opacity: .6; cursor: default; }
 
 /* Share links page (rebuilt 2026-11-06). Every row is a link LIVE on the Internet, so its actions are always visible
    icons, never hidden behind a menu; on a narrow screen they drop under the text block instead of being pushed out.

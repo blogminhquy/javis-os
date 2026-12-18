@@ -682,6 +682,19 @@ Nhóm chat team trước chỉ có chủ và agent. Giờ chủ thêm được n
   phán xử, việc hay đính kèm (`TeamRunner.post_member` chỉ lưu, phát và trả danh sách người cần báo).
 - Còn để sau: giao diện cho người, agent trả lời người bằng quyền của chính người gọi, đính kèm file của người.
 
+## Đếm số máy cài Javis (E5b, từ 2026-12-14)
+
+Chủ repo chốt 2026-12-14: Javis đếm số máy đang cài, bật sẵn, chạy im lặng, có công tắc tắt ở cuối trang Cài đặt. Chi
+tiết kỹ thuật và việc máy chủ đếm (CL8) phải làm: `docs/dev/install-count.md`. Mã: `server/install_ping.py`.
+
+- **Chỉ gửi đúng ba trường** `id` (mã ngẫu nhiên), `version`, `paid` (có plugin phân quyền đang chạy). Thêm trường nào
+  là đổi lời hứa với người dùng: phải sửa `PRIVACY.md` trong cùng PR, và chủ repo phải đồng ý trước.
+- **Tắt là không gửi gì**, kể cả tín hiệu "đã tắt", và không ghi file nào. Không có địa chỉ máy đếm thì cũng vậy.
+- **Không nối việc đếm vào việc kiểm tra cập nhật**, và không bao giờ để nó chặn lượt chat hay lúc khởi động: một luồng
+  nền, hết hạn sau 5 giây, không ném lỗi.
+- `PING_URL` để trống tới khi CL8 chạy; `JAVIS_INSTALL_PING_URL` chỉ để thử. Không bịa tên miền.
+- `tests/python/test_install_ping.py` canh các điều trên và việc `PRIVACY.md` còn nói đủ: công tắc, 12 tháng, không lưu IP.
+
 ## Viết CHANGELOG.md
 
 Chủ repo đọc nhật ký cập nhật trên màn hình dọc (2026-08-12), nên viết CHO NGƯỜI ĐỌC TRÊN ĐIỆN

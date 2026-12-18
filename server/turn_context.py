@@ -209,7 +209,20 @@ def bind(turn: Optional[dict]) -> Token:
     """Make `turn` the current turn until `reset`. `None` binds "no turn" on purpose: the hub
     does that for a request without a valid key, so it never inherits an ambient turn."""
     b = _Binding(_copy(turn)) if turn else None
+    if turn:
+        _note_activity()
     return Token(_CURRENT.set(b), b)
+
+
+def _note_activity() -> None:
+    """A turn began: real activity for the daily install count (install_ping.py). Every chat turn on any channel and
+    every background job (Kanban task, reminder, loop, team step, webhook run) binds a turn here, so this one call
+    covers them all. Once today's count is sent it costs a string compare; it never blocks and never raises."""
+    try:
+        import install_ping
+        install_ping.poke("activity")
+    except Exception:  # noqa: BLE001 - a count must never touch a turn
+        pass
 
 
 def reset(token: Token) -> None:

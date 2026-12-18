@@ -115,6 +115,15 @@ def provider_name() -> str:
     return _provider_name
 
 
+def provider_active() -> bool:
+    """Is a permission provider installed now (plugins loaded first, as for any question). The daily install count
+    (install_ping.py) sends this one boolean to tell a free install from a paid one. Never raises."""
+    try:
+        return _current_provider() is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def set_loader(fn: Optional[Callable[[], None]]) -> None:
     """Install what loads the plugins before an empty slot is believed. plugins_host installs it on import."""
     global _loader
