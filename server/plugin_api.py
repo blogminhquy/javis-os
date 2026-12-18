@@ -26,6 +26,8 @@ OLDEST = 1
 
 # What a plugin may call on `ctx.accounts()`.
 ACCOUNT_FUNCTIONS = ("listed", "get", "create", "rename", "set_password", "set_status", "remove")
+# What a plugin may call on `ctx.own_sub_brains()` (own_sub_brain.py).
+OWN_SUB_BRAIN_FUNCTIONS = ("create", "find", "release", "release_account", "owner_of")
 
 
 def required_api(manifest) -> int:
@@ -77,6 +79,7 @@ def contract() -> dict:
     """The plugin surface as the code has it now."""
     import access
     import accounts
+    import own_sub_brain
     import identity
     import plugins_host
     ctx = plugins_host.PluginContext
@@ -113,6 +116,7 @@ def contract() -> dict:
         },
         "principal_fields": [f.name for f in dataclasses.fields(identity.Principal)],
         "accounts": {name: _parameters(getattr(accounts, name)) for name in ACCOUNT_FUNCTIONS},
+        "own_sub_brains": {name: _parameters(getattr(own_sub_brain, name)) for name in OWN_SUB_BRAIN_FUNCTIONS},
     }
 
 
@@ -138,12 +142,13 @@ def broken_promises(stored: dict, now: dict) -> list:
     gone("manifest key", stored.get("manifest_keys"), now.get("manifest_keys"))
     gone("tool level", stored.get("tool_levels"), now.get("tool_levels"))
     gone("principal field", stored.get("principal_fields"), now.get("principal_fields"))
-    for name, before in (stored.get("accounts") or {}).items():
-        after = (now.get("accounts") or {}).get(name)
-        if after is None:
-            out.append(f"accounts.{name} was removed")
-        elif after[:len(before)] != before:
-            out.append(f"accounts.{name}: parameters changed from {before} to {after}")
+    for group in ("accounts", "own_sub_brains"):
+        for name, before in (stored.get(group) or {}).items():
+            after = (now.get(group) or {}).get(name)
+            if after is None:
+                out.append(f"{group}.{name} was removed")
+            elif after[:len(before)] != before:
+                out.append(f"{group}.{name}: parameters changed from {before} to {after}")
     a, b = stored.get("access") or {}, now.get("access") or {}
     gone("access question key", a.get("question_keys"), b.get("question_keys"))
     gone("access class", a.get("classes"), b.get("classes"))

@@ -126,6 +126,8 @@ check("an account reads whether it may only read a brain, or the sub brain is it
   assert.equal(BP.accessTag({ writable: "1", parent: "Main" }), "yours");
   assert.equal(BP.accessTag({ writable: "1", parent: "" }), "");
   assert.equal(BP.accessTag({ writable: "", parent: "Main" }), "", "the owner sees no tag");
+  assert.equal(BP.accessTag({ writable: "1", parent: "Main", own: "1" }), "yours", "the account's own Sub Brain");
+  assert.equal(BP.accessTag({ writable: "", parent: "Main", own: "1" }), "", "the owner sees no tag, own or not");
 });
 check("an account gets no create, upload, folder, export, rename, star, delete or reorder", () => {
   const src = read("brain-picker.js");

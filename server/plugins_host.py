@@ -626,6 +626,17 @@ class PluginContext:
         import accounts
         return accounts
 
+    def own_sub_brains(self):
+        """Own Sub Brains of accounts (own_sub_brain.py, 2026-12-18), for the plugin that manages people: `create`,
+        `find`, `release`, `release_account`, `owner_of`, and `OwnSubBrainError`. An account opens and writes its own
+        Sub Brain without the permission provider being asked.
+
+        Only for a plugin that ships with Javis or came in an installed pack, as `accounts`."""
+        if self.source not in ("bundled", "pack"):
+            raise PermissionError("only a bundled plugin or a plugin of an installed pack may manage Sub Brains")
+        import own_sub_brain
+        return own_sub_brain
+
     def register_well_known(self, name: str, handler: Callable) -> None:
         """Phục vụ `GET /.well-known/<name>` và `/.well-known/<name>/<phần sau>` (ví dụ metadata
         OAuth, vốn BẮT BUỘC nằm ở gốc tên miền). Công khai và không cookie. Hai plugin cùng xin

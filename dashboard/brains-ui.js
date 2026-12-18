@@ -148,6 +148,8 @@
       opt.dataset.parent = b.parent || "";
       // E2: for an account, whether it may write there ("1") or only read ("0"); the picker says which.
       if (member) opt.dataset.writable = b.writable ? "1" : "0";
+      // D11 (2026-12-18): the account's own Sub Brain, listed first by the server; a new chat opens there.
+      if (member && b.own) opt.dataset.own = "1";
       frag.appendChild(opt);
     });
     if (member && defOpt) {
@@ -190,6 +192,13 @@
       if (saved && saved !== sel.value && [...sel.options].some((o) => o.value === saved)) {
         sel.value = saved;
         sel.dispatchEvent(new Event("change"));
+      } else if (member && !saved) {
+        // An account that never picked a brain on this browser lands in its own Sub Brain, as its new chats do.
+        const own = [...sel.options].find((o) => !o.disabled && o.dataset.own === "1");
+        if (own && own.value !== sel.value) {
+          sel.value = own.value;
+          sel.dispatchEvent(new Event("change"));
+        }
       }
     }
   }
