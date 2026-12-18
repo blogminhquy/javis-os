@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.763.0] - 2026-12-18
+### Cải thiện
+- **Javis tự thu gọn dữ liệu Codex khi máy rảnh** trên Docker Compose dùng ổ riêng mặc định. Khi hai tệp vượt 2 GB, Javis chỉ dọn phiên đủ điều kiện đã kết thúc hơn 7 ngày và không còn nhật ký gốc. Javis kiểm tra bản sao lưu trước khi thay dữ liệu và thử lại sau nếu Codex đang bận.
+
 ## [0.762.1] - 2026-12-18
 ### Sửa lỗi
 - **Ẩn thẻ nghiệm thu đã tắt thông báo.** Khi bạn lọc riêng thông báo chưa đạt của một việc, thẻ đó không hiện lại trong chat web. Bạn vẫn xem và xử lý được ở trang Nhiệm vụ.
