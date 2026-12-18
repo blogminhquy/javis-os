@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.762.0] - 2026-12-18
+### Added
+- **Connect API key accounts from chat.** Javis checks for duplicates and saves the account in Apps with read-only access by default.
+- For a custom API, Javis can test a read endpoint. If the request fails, Javis reports the error and discards the new connection.
+
 ## [0.761.0] - 2026-12-18
 ### Added
 - **Send a notice to another assistant on request.** From the owner's dashboard chat, send a notice now or choose a private assistant chat for a schedule's results. The assistant running the job stays the same.
