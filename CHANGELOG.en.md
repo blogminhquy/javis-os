@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.760.0] - 2026-12-18
+### Improved
+- **One-shot Codex tasks** such as suggesting a next message and reviewing a reply no longer save a session. Daily log cleanup now targets 1 GB per account by default and protects files written in the last hour.
+- Machine resources shows local AI storage warnings. Optional startup maintenance can compact Codex databases and keep a rollback copy.
+
 ## [0.759.0] - 2026-12-18
 ### Added
 - **The plan usage panel shows the account in use and switches it in one tap.** A full-width pill on top carries the provider's logo, the e-mail and plan (or the key's name and last four characters). With several accounts on the card the pill opens a list, and a tap makes the next turn run on that account. An account out of quota shows when it is back, and the list ends with a way to add one.

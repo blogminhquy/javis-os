@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.760.0] - 2026-12-18
+### Cải thiện
+- **Các việc chỉ cần một câu trả lời từ Codex** như gợi ý tin nhắn và đánh giá phản hồi không còn lưu thêm phiên. Nhật ký mặc định giữ tối đa 1 GB mỗi tài khoản sau khi dọn, trừ các tệp vừa ghi trong giờ qua.
+- Trang Tài nguyên máy báo khi dữ liệu AI vượt ngưỡng. Có thể bật thu gọn cơ sở dữ liệu Codex khi khởi động, kèm bản sao để khôi phục.
+
 ## [0.759.0] - 2026-12-18
 ### Thêm mới
 - **Bảng hạn mức gói hiện tài khoản đang chạy và đổi được ngay.** Trên cùng bảng là một viên dài hết bề ngang có logo, email và hạng gói (hoặc tên key và 4 ký tự cuối). Thẻ có nhiều tài khoản thì bấm viên để sổ danh sách, chạm một dòng là lượt sau chạy bằng tài khoản đó. Tài khoản hết lượt ghi giờ được dùng lại, cuối danh sách có lối thêm tài khoản.
