@@ -103,7 +103,9 @@ class AppServer:
 
     def _spawn(self):
         self._dead = False
-        self.proc = self._popen(
+        import codex_rebuild
+        self.proc = codex_rebuild.launch(
+            self._popen,
             [self.cli, *REALTIME_FLAG, "app-server"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8", errors="replace", bufsize=1,
