@@ -5,7 +5,9 @@
  * either gets close to its limit. Clicking it opens the two meters with their reset times, like Claude's
  * "Plan usage limits". Numbers come from GET /plan-limits (server/plan_limits.py).
  * The Models page draws the same meters on each plan card from api.load/data/resetText (console-models.js, 2026-12-14).
- * Pure parts (which brain, level, reset text) are tested with node.
+ * 2026-12-18: the panel names the account in use, with a drop-down to switch, and API cards get a key panel; both
+ * are drawn by plan-account.js (lazy). Data: GET /plan-limits/account (server/account_panel.py).
+ * Pure parts (which brain, level, reset text, account rows) are tested with node.
  */
 (function () {
   "use strict";
@@ -16,6 +18,9 @@
   var BRAND = { claude: "Claude", codex: "ChatGPT", grok: "Grok", agy: "Antigravity" };
   // Full dictionary keys per brain (the i18n test scans literal keys, so no concatenation).
   var NONE_KEY = { claude: "lim.none_claude", codex: "lim.none_codex", grok: "lim.none_grok", agy: "lim.none_agy" };
+  // API cards (2026-12-18): no plan meter; the panel shows the key and its money. Name = whose billing page it links.
+  var API = { "openrouter": "OpenRouter", "anthropic-api": "Anthropic", "openai": "OpenAI", "gemini": "Google",
+    "groq": "Groq", "deepseek": "DeepSeek", "ollama": "Ollama" };
   var WARN = 50, BAD = 80;   // same thresholds as plan_limits.CANH_BAO / SAT (the server sends its own too)
 
   function brainOf(provider, plan) {
@@ -64,7 +69,14 @@
     return plan ? b + " · " + plan : b;
   }
 
-  var api = { brainOf: brainOf, level: level, resetParts: resetParts, whoText: whoText, NONE_KEY: NONE_KEY,
+  function isApi(p) { return Object.prototype.hasOwnProperty.call(API, p || ""); }
+  // OpenRouter's own spending limit on a key, as a meter {pct, used, limit}; null when the key has none.
+  function keyMeter(b) {
+    if (!b || !b.limit || b.limit_used == null) return null;
+    return { pct: Math.max(0, Math.min(100, Math.round(b.limit_used / b.limit * 100))), used: b.limit_used, limit: b.limit };
+  }
+
+  var api = { brainOf: brainOf, isApi: isApi, keyMeter: keyMeter, API: API, level: level, resetParts: resetParts, whoText: whoText, NONE_KEY: NONE_KEY,
     sameModel: sameModel, hetApplies: hetApplies };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
@@ -73,6 +85,8 @@
   var tw = function (k, v) { return window.t ? window.t(k, v) : k; };
   var LOC = function () { return (window.JavisI18n && window.JavisI18n.locale()) || "vi-VN"; };
   var data = null, provider = "", model = "", busy = null, lastFetch = 0, names = {};
+  // The account part (2026-12-18): GET /plan-limits/account for the card in use.
+  var acct = null, acctAt = 0, acctBusy = null;
 
   function cur() {
     var b = brainOf(provider, data && data.plan);
@@ -90,15 +104,33 @@
     return tw(r.key, r.vars);
   }
 
+  function acctNow() { return acct && acct.provider === provider ? acct : null; }
+  // An API card with a key: the ring shows and opens the key panel.
+  function apiOn() {
+    var a = acctNow();
+    return !brainOf(provider, data && data.plan) && isApi(provider) && !!(a && a.kind === "api" && a.accounts && a.accounts.length);
+  }
+  function paintApiRing(btn) {
+    var b = (acctNow() || {}).balance || {}, km = keyMeter(b), n = data && data.nguong;
+    var lv = b.empty || (b.remaining != null && b.remaining <= 0 && !b.free_tier) ? "bad"
+      : km ? level(km.pct, n && n.canh_bao, n && n.sat) : "none";
+    btn.dataset.muc = lv;
+    var fg = btn.querySelector(".lim-fg");
+    if (fg) fg.setAttribute("stroke-dasharray", (km ? Math.max(3, km.pct) : lv === "bad" ? 100 : 0) + " 100");
+    btn.title = tw("lim.title_api");
+    btn.setAttribute("aria-label", btn.title);
+  }
+
   function paintRing() {
     var btn = $("limitBtn");
     if (!btn) return;
-    var c = cur();
-    btn.hidden = !c.brain;
+    var c = cur(), on = !!c.brain || apiOn();
+    btn.hidden = !on;
     // Phone (2026-11-11): the ring is the left end of the one pill it forms with the model and Effort chips; the row
     // needs to know whether it is there to round the right corners.
-    if (btn.parentElement) btn.parentElement.classList.toggle("has-ring", !!c.brain);
-    if (!c.brain) { closePop(); return; }
+    if (btn.parentElement) btn.parentElement.classList.toggle("has-ring", on);
+    if (!on) { closePop(); return; }
+    if (!c.brain) { paintApiRing(btn); if (popOpen()) paintPop(); return; }
     var n = data && data.nguong, d = c.d;
     // Another model's refusal: the ring shows the meters alone (older servers send no meter_* and keep their own).
     var own = d && d.het && !c.het && d.meter_muc;
@@ -127,9 +159,28 @@
       '<i class="lim-' + lv + '" style="width:' + Math.min(100, w.pct) + '%"></i></div>' +
       (rs ? '<div class="lim-reset"></div>' : "") + "</div>";
   }
+  // plan-account.js (lazy group "planacct") draws the pill and the API panel; until it loads the meters draw alone.
+  function ctx() {
+    return { provider: provider, acct: acctNow(), nguong: data && data.nguong, API: API, tw: tw,
+      level: level, keyMeter: keyMeter, popOpen: popOpen, repaint: paintPop, close: closePop,
+      // After a switch: the account list again, and a plan card's meters and plan name for the new account.
+      reload: function () { return fetchAcct(true).then(function () { return BRAIN[provider] ? refresh(true, true) : null; }); } };
+  }
+  function loadAccountPart() {
+    if (!window.JavisNapCham) return;
+    window.JavisNapCham.cho("planacct").then(function () { if (window.JavisPlanAccount && popOpen()) paintPop(); });
+  }
   function paintPop() {
     var pop = $("limitPop");
     if (!pop) return;
+    var PA = window.JavisPlanAccount;
+    if (!PA) loadAccountPart();
+    if (cur().brain) paintPlan(pop);
+    else if (PA) PA.paintApi(pop, ctx());
+    else pop.innerHTML = "";
+    if (PA) PA.mount(pop, ctx());
+  }
+  function paintPlan(pop) {
     var c = cur(), d = c.d, n = data && data.nguong;
     var meter = d && (d.five_hour || d.seven_day);
     pop.innerHTML = '<div class="lim-head"><span class="lim-h"></span><span class="lim-who"></span></div>' +
@@ -173,9 +224,33 @@
       (Date.now() - at.getTime() > 86400000 ? " " + at.toLocaleDateString(LOC()) : "") });
   }
 
+  function fetchAcct(force) {
+    var p = provider;
+    if (!p || !(BRAIN[p] || isApi(p))) return Promise.resolve(null);
+    // Forced (after a switch): never reuse an older read in flight.
+    if (acctBusy) return force ? acctBusy.then(function () { return fetchAcct(true); }) : acctBusy;
+    if (!force && acct && acct.provider === p && Date.now() - acctAt < 15000) return Promise.resolve(acct);
+    acctBusy = fetch("/plan-limits/account?provider=" + encodeURIComponent(p)).then(function (r) {
+      return r.ok ? r.json() : null;
+    }).then(function (d) {
+      if (d && d.ok) { acct = d; acctAt = Date.now(); }
+      return acct;
+    }).catch(function () { return acct; }).then(function (d) {
+      acctBusy = null;
+      if (provider !== p) return fetchAcct(true);   // the composer moved on while this one ran
+      paintRing();
+      return d;
+    });
+    return acctBusy;
+  }
+  // A tap inside the open panel (the account drop-down): plan-account.js handles it when it has drawn the pill.
+  function onAcctClick(e) { var PA = window.JavisPlanAccount; return !!(PA && PA.click(e, ctx())); }
+  function resetAcct() { var PA = window.JavisPlanAccount; if (PA) PA.reset(); }
+
   function popOpen() { var p = $("limitPop"); return !!(p && !p.hidden); }
   function closePop() {
     var p = $("limitPop"), b = $("limitBtn");
+    resetAcct();
     if (p) p.hidden = true;
     if (b) b.setAttribute("aria-expanded", "false");
   }
@@ -186,6 +261,7 @@
     p.hidden = false;
     b.setAttribute("aria-expanded", "true");
     paintPop();
+    fetchAcct(true);
     var card = p.offsetParent;
     var maxLeft = card ? Math.max(8, card.clientWidth - p.offsetWidth - 8) : 8;
     p.style.left = Math.min(b.offsetLeft, maxLeft) + "px";
@@ -195,12 +271,13 @@
   // Phone sheet (model-picker.js): the two meters as one panel of the sheet. No placing, and nothing else is closed.
   function showInSheet() {
     var p = $("limitPop"), b = $("limitBtn");
-    if (!p || !cur().brain) return false;
+    if (!p || !(cur().brain || apiOn())) return false;
     p.hidden = false;
     p.style.left = "";
     if (b) b.setAttribute("aria-expanded", "true");
     paintPop();
     refresh(true, true);
+    fetchAcct(true);
     return true;
   }
   // True while model-picker.js owns the three chips (a phone, or its sheet still open): it opens and closes this panel.
@@ -227,11 +304,14 @@
     var changed = (p || "") !== provider || (m || "") !== model;
     provider = p || "";
     model = m || "";
+    if (changed) resetAcct();
     paintRing();
     if (BRAIN[provider] && (!data || changed)) refresh(true);
+    if (BRAIN[provider] || isApi(provider)) fetchAcct(changed);
   }
 
   document.addEventListener("click", function (e) {
+    if (popOpen() && onAcctClick(e)) return;
     if (sheetOwns()) return;
     if (e.target.closest && e.target.closest("#limitBtn")) { popOpen() ? closePop() : openPop(); return; }
     if (popOpen() && !(e.target.closest && e.target.closest("#limitPop"))) closePop();
@@ -246,6 +326,8 @@
   api.refresh = function () { return refresh(true); };
   api.close = closePop;
   api.showInSheet = showInSheet;
+  // The sheet's title (model-picker.js): plan usage for a plan brain, the key and its spending for an API card.
+  api.titleKey = function () { return cur().brain ? "lim.title" : "lim.title_api"; };
   // Models page (2026-12-14, console-models.js draws the plan cards' meters): the same numbers and reset wording.
   api.load = function () { return refresh(false); };
   api.data = function () { return data; };

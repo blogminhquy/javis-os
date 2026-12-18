@@ -42296,6 +42296,68 @@ async def plan_limits_get(goi: int = 0):
             "plan": co_goi, "ten_goi": ten, "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
 
 
+@app.get("/plan-limits/account")
+async def plan_limits_account(provider: str = ""):
+    """2026-12-18: the account part of the usage sheet for the card the composer runs on. A plan card: its sign-ins
+    (e-mail, plan, resting) with the one running now marked. An API card: its keys (last four characters only), the
+    balance the provider reports where its API gives one, what Javis measured spending today and this month, and the
+    provider's billing page."""
+    import account_panel
+    pid = str(provider or "")
+    d = _provider_def(pid)
+    if not d:
+        return JSONResponse({"ok": False, "error": "provider"}, status_code=400)
+    m = cfgmod.read_settings().get("model") or {}
+    if pid in account_panel.PLAN_CARDS:
+        if not plan_accounts.in_use(pid):
+            return {"ok": True, "provider": pid, "kind": "none", "accounts": []}
+        out = await asyncio.to_thread(account_panel.plan_view, m, pid)
+        return {"ok": True, "provider": pid, **out}
+    kf = d.get("key_field") or ""
+    out = account_panel.api_view(m, pid, kf, pid in _routing_key_fields())
+    key = out.pop("_key", "")
+    out["balance"] = await account_panel.balance(pid, key)
+    days = (await asyncio.to_thread(usage_store._load)).get("days") or {}
+    out["spend"] = account_panel.spend(days, pid, usage_store._today())
+    out["balance_url"] = account_panel.BALANCE_URL.get(pid, "")
+    return {"ok": True, "provider": pid, **out}
+
+
+@app.post("/plan-limits/use")
+async def plan_limits_use(provider: str = Form(...), account: str = Form(...)):
+    """2026-12-18: the account drop-down of the usage sheet. Puts the chosen account (a plan card's sign-in or an API
+    card's key) first on its card, switched on, which is the account the next turn runs on. Its out-of-quota mark goes:
+    the owner chose it on purpose, so it is tried (a plan still empty refuses quickly and the turn moves on).
+
+    An account the provider locked (plan_ban) cannot be chosen. Choosing another account of a card paused by a lock
+    switches the locked ones off, as turning them off on the Models page does: that lifts the pause for the card while
+    rotation can never move back onto a locked account. Only the locked accounts' marks go, never the whole card's."""
+    import account_panel
+    pid, aid = str(provider or ""), str(account or "")
+    cfg = cfgmod.read_settings()
+    m = cfg.setdefault("model", {})
+    kf = _routing_key_fields().get(pid)
+    if pid in plan_accounts.KIND:
+        items = plan_accounts.accounts(m, pid)
+        lock = plan_ban.locked(pid)
+        if not any(a["id"] == aid for a in items) or not plan_accounts.signed_in(pid, aid) or aid in lock:
+            return JSONResponse({"ok": False, "error": "account"}, status_code=400)
+        items = [dict(a, enabled=False) if a["id"] in lock else a for a in account_panel.move_first(items, aid)]
+        plan_accounts.save(m, pid, items)   # forgets the locks of the accounts it switched off
+    elif kf:
+        items = model_routing.accounts(m, pid, kf)
+        if not any(a["id"] == aid and a["key"] for a in items):
+            return JSONResponse({"ok": False, "error": "account"}, status_code=400)
+        model_routing.save_accounts(m, pid, account_panel.move_first(items, aid), kf)
+        _PROV_MODELS_CACHE.pop(pid, None)
+    else:
+        return JSONResponse({"ok": False, "error": "provider"}, status_code=400)
+    cfgmod.write_settings(cfg)
+    model_routing.clear_rest(pid, aid)
+    _clear_pin_limit(pid, lift_lock=False)
+    return {"ok": True, "provider": pid, "account": aid}
+
+
 async def _update_self_cli(name: str, reason: str) -> dict:
     """Update Grok Build or Antigravity on a worker thread; when the version moved, read the model list again and name
     the models that are new (cli_self_update, 2026-12-14)."""

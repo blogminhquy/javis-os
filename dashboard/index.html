@@ -91,7 +91,7 @@
   <!-- Biến --ic-* cho icon dùng trong content: của CSS. Phải đứng TRƯỚC style.css
        vì style.css tham chiếu các biến này. -->
   <link rel="stylesheet" href="/static/vendor/lucide-icons.css?v=1">
-  <link rel="stylesheet" href="/static/style.css?v=189">
+  <link rel="stylesheet" href="/static/style.css?v=190">
   <link rel="stylesheet" href="/static/pin-bar.css?v=1">
   <link rel="stylesheet" href="/static/console.css?v=151">
   <!-- Áp tông đã lưu TRƯỚC khi vẽ để không nháy tối rồi mới đổi sang sáng.
@@ -1143,6 +1143,9 @@
   <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
        Nhóm nào trang nào cần: console.js renderPage. Trang rảnh thì nạp nốt ở nền theo đúng thứ tự dưới đây. -->
   <script id="javis-lazy" type="application/json">{
+ "planacct": [
+  "/static/plan-account.js?v=1"
+ ],
  "visuals": [
   "/static/chat-card.js?v=3",
   "/static/chat-controls.js?v=1"
@@ -1392,8 +1395,8 @@
   <!-- Models page usage order (0.351.0): drag, swap, popover placement. console.js calls window.JavisModelsOrder. -->
   <script src="/static/models-order.js?v=1"></script>
   <script src="/static/provider-logos.js?v=1"></script>
-  <script src="/static/plan-limit.js?v=3"></script>
-  <script src="/static/model-picker.js?v=21"></script>
+  <script src="/static/plan-limit.js?v=4"></script>
+  <script src="/static/model-picker.js?v=22"></script>
   <script src="/static/composer-plus.js?v=4"></script>
   <script src="/static/composer-folder.js?v=4"></script>
   <script src="/static/github-connect.js?v=7"></script>

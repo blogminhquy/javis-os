@@ -159,7 +159,11 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    calls the server, so it is start-up code by nature.
 //    2875 (2026-12-17, +1 KB): the member page's one reload after a mode change waits while the chat box holds
 //    unsent text (account-mode.js).
-const CEILING = 2875 * 1024;
+//    2879 (2026-12-18, +4 KB): the usage ring on an API card and the account part of the usage panel (plan-limit.js
+//    reads GET /plan-limits/account and shows the ring for a key). The ring sits under the chat box of every chat, so
+//    that part is start-up code by nature; drawing the pill, the drop-down and the key panel is the lazy group
+//    "planacct" (plan-account.js).
+const CEILING = 2879 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

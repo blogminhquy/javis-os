@@ -180,7 +180,7 @@ const WAITING = { ok: true, id: "t_7", title: "Đăng gói bài", state: "waitin
     /\} else \{\s*try \{ nudgeCheck\(data\.session_id, data\.content \|\| ""\); \} catch \(e\) \{\}/.test(APP)
     && /function nudgeCheck\(sid, content\) \{[\s\S]{0,900}v\.status !== "kiem"[\s\S]{0,900}openStoredSession\(sid\)/.test(APP), "");
   check("new code reaches the browser (cache versions bumped)", /chat-viec\.js\?v=8"/.test(HTML) && /app\.js\?v=168"/.test(HTML)
-    && /style\.css\?v=189"/.test(HTML) && /tasks\.js\?v=13"/.test(HTML));
+    && Number((HTML.match(/style\.css\?v=(\d+)"/) || [])[1]) >= 189 && /tasks\.js\?v=13"/.test(HTML));
   const keys = ["viec.kiem_s_accepted", "viec.kiem_s_redo", "viec.kiem_s_done", "viec.kiem_s_other", "viec.kiem_s_closed",
     "viec.kiem_note_ph", "viec.kiem_nudge", "viec.kiem_nudge_open"];
   check("every new line has Vietnamese and English", keys.every((k) => VI[k] && EN[k]), keys.filter((k) => !VI[k] || !EN[k]));
