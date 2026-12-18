@@ -7911,6 +7911,16 @@ async def _widen_io_pool():
         print(f"[io pool] kept the default pool: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+@app.on_event("startup")
+async def _codex_storage_before_workers():
+    # Before any chat, warm CLI or background worker can open an account.
+    if os.getenv("JAVIS_CODEX_REBUILD") == "1":
+        import codex_log_janitor
+        import codex_rebuild
+        if codex_log_janitor.enabled():
+            await asyncio.to_thread(codex_rebuild.maintenance, codex_log_janitor.codex_homes(), startup=True)
+
+
 def _project_brain_key(raw: str) -> str:
     """Canonical path of a brain stored in `projects.brain` or `sessions.brain`, "" when unknown (a folder that is
     gone keeps its value: moving its projects to the default brain would mix two brains' files)."""
@@ -8224,7 +8234,7 @@ async def _codex_log_sweep(dry_run: bool = False) -> dict:
 
 @app.on_event("startup")
 async def _codex_log_janitor_start():
-    """Once a day, delete Codex session logs older than 7 days and keep each account's logs under 3 GB
+    """Once a day, delete Codex session logs older than 7 days and keep each account's logs within budget
     (JAVIS_CODEX_LOG_DAYS, JAVIS_CODEX_LOG_MAX_GB; JAVIS_CODEX_LOG_CLEANUP=0 turns it off). Starts 7 minutes after
     start-up, apart from the worktree cleanup."""
     import codex_log_janitor
@@ -8234,7 +8244,10 @@ async def _codex_log_janitor_start():
         while True:
             try:
                 if codex_log_janitor.enabled():
-                    await _codex_log_sweep()
+                    report = await _codex_log_sweep()
+                    if not report.get("skipped"):
+                        import codex_rebuild
+                        await asyncio.to_thread(codex_rebuild.maintenance, codex_log_janitor.codex_homes())
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001
