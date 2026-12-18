@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.763.0] - 2026-12-18
+### Improved
+- **Javis reclaims Codex storage while idle** on standard private Docker Compose volumes. When the two databases exceed 2 GB, only eligible completed sessions older than seven days without a rollout are pruned. Javis verifies a recovery copy before switching files and retries later if Codex is busy.
+
 ## [0.762.1] - 2026-12-18
 ### Fixed
 - **Muted review cards stay out of web chat.** When you mute a specific failed check, you can still review the task on the Tasks page.
