@@ -149,6 +149,10 @@ def measure(budget: float = BUDGET) -> dict:
         if size > 0:
             groups[gid] = {"id": gid, "size": size, "tag": TAGS.get(gid, ""), **extra}
 
+    import ai_storage
+    import codex_log_janitor
+    for kind, group in ai_storage.measure(walk, special, codex_log_janitor.max_bytes()).items():
+        add(kind, tag="keep", **group)
     found = docker(device, budget - 2)
     if found:
         add("docker", found["size"], reclaimable=found["reclaimable"])

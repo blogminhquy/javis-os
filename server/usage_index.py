@@ -445,6 +445,35 @@ def _scan_claude(conn, chat, brains) -> int:
     return n
 
 
+_EPHEMERAL_PATH = "__codex_ephemeral__:"
+
+
+def record_codex_ephemeral(model, usage):
+    """No rollout to scan. Store counters per hour and model, never a prompt or reply."""
+    total = max(0, int(usage.get("input_tokens") or 0))
+    cached = min(total, max(0, int(usage.get("cached_input_tokens") or 0)))
+    output = max(0, int(usage.get("output_tokens") or 0))
+    if not total + output:
+        return
+    now = datetime.now(_tz())
+    day, hour = now.strftime("%Y-%m-%d"), now.strftime("%Y-%m-%dT%H")
+    path = _EPHEMERAL_PATH + hour + ":" + (model or "codex")
+    conn = _connect()
+    try:
+        with conn:
+            changed = conn.execute(
+                "UPDATE file_daily SET input=input+?,output=output+?,cache_read=cache_read+?,turns=turns+1 WHERE path=?",
+                (total - cached, output, cached, path))
+            if changed.rowcount:
+                conn.execute("UPDATE file_hourly SET tokens=tokens+?,turns=turns+1 WHERE path=?", (total + output, path))
+            else:
+                _insert_events(conn, path, [{"ts": int(now.timestamp()), "day": day, "provider": "codex",
+                    "source": "javis", "activity": "background", "model": model or "codex", "project": "(background)",
+                    "input": total - cached, "output": output, "cache_read": cached, "cache_create": 0, "turns": 1}])
+    finally:
+        conn.close()
+
+
 def _scan_codex(conn) -> int:
     n = 0
     for path in glob.glob(os.path.join(_codex_dir(), "**", "rollout-*.jsonl"), recursive=True):
@@ -600,12 +629,14 @@ def _dedup_events_vs_raw(conn) -> None:
     for prov in ("claude", "codex"):
         conn.execute(
             "DELETE FROM file_daily WHERE path=? AND provider=? AND day IN "
-            "(SELECT DISTINCT day FROM file_daily WHERE provider=? AND path<>? AND substr(path,1,?)<>?)",
-            (ev, prov, prov, ev, len(_IMPROVEMENT_PATH), _IMPROVEMENT_PATH))
+            "(SELECT DISTINCT day FROM file_daily WHERE provider=? AND path<>? AND substr(path,1,?)<>? "
+            "AND substr(path,1,?)<>?)",
+            (ev, prov, prov, ev, len(_IMPROVEMENT_PATH), _IMPROVEMENT_PATH, len(_EPHEMERAL_PATH), _EPHEMERAL_PATH))
         conn.execute(
             "DELETE FROM file_hourly WHERE path=? AND provider=? AND substr(hour,1,10) IN "
-            "(SELECT DISTINCT day FROM file_daily WHERE provider=? AND path<>? AND substr(path,1,?)<>?)",
-            (ev, prov, prov, ev, len(_IMPROVEMENT_PATH), _IMPROVEMENT_PATH))
+            "(SELECT DISTINCT day FROM file_daily WHERE provider=? AND path<>? AND substr(path,1,?)<>? "
+            "AND substr(path,1,?)<>?)",
+            (ev, prov, prov, ev, len(_IMPROVEMENT_PATH), _IMPROVEMENT_PATH, len(_EPHEMERAL_PATH), _EPHEMERAL_PATH))
 
 
 def _usage_vector(event):

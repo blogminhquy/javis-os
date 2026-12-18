@@ -80,7 +80,10 @@
 /* What fills the disk (Storage tab) and the disk-full alert, 2026-12-15. */
 .mr-page { --mr-g-docker:#5b8def; --mr-g-backups:var(--accent2); --mr-g-trash:#d16fb4; --mr-g-cache:var(--accent);
   --mr-g-logs:var(--warn-ink); --mr-g-brain:var(--green); --mr-g-javis:color-mix(in srgb,var(--green) 45%,#5b8def);
+  --mr-g-codex:#16897d; --mr-g-claude:#ce714a; --mr-g-grok:#78849a; --mr-g-agy:#8b71cb;
   --mr-g-system:var(--text3); }
+.mr-page .mr-groups .mr-over { color:var(--warn-ink); font-weight:600; }
+.mr-page .mr-groups .mr-budget { font-size:16px; overflow-wrap:anywhere; line-height:1.5; }
 .mr-page .mr-when { display:inline-flex; align-items:center; gap:4px; font-size:13px; }
 .mr-page .mr-body .mr-link { padding:6px; border:0; background:none; color:var(--accent-ink); font-size:13px; }
 .mr-page .mr-bar { display:flex; gap:2px; height:16px; border-radius:8px; overflow:hidden; background:var(--surface-3); margin:18px 0 8px; }

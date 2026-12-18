@@ -37,7 +37,8 @@
   // finds what fills the disk with its own shell. Prompts to the model are English, one version for every language;
   // the last line asks for the answer in the interface language because the model otherwise follows the English text.
   // 2026-12-15: with a measurement from the Storage tab (disk_usage.py), the request also lists what Javis measured.
-  const GROUP_EN = {docker: "Docker", backups: "Javis undo backups", trash: "Javis trash", cache: "Caches",
+  const GROUP_EN = {codex: "Codex", claude: "Claude Code", grok: "Grok Build", agy: "Antigravity CLI",
+    docker: "Docker", backups: "Javis undo backups", trash: "Javis trash", cache: "Caches",
     logs: "Javis logs", brain: "Brains", javis: "Javis chats and data", system: "System and other"};
   function cleanupPrompt(x, usage) {
     const pct = Math.round(100 * x.used / x.disk);
@@ -157,7 +158,20 @@
     const diskAlert = () => !!(hist && hist.alerts.includes("disk"));
     function wantUsage() { if (!usage && !usageState && (tab === 3 || diskAlert())) loadUsage(false); }
 
+    // AI targets are expressed in decimal MB in the server configuration.
+    function aiSize(n) {
+      return n >= 1e9 ? fmt(n / 1e9) + " GB" : n >= 1e6 ? fmt(n / 1e6) + " MB" : bytes(n);
+    }
     function usageNote(g) {
+      if (g.parts) {
+        return Object.entries(g.parts).map(([key, part]) => {
+          const over = g.over.includes(key);
+          const cap = aiSize(part.limit);
+          const limit = !part.limit ? "" : part.accounts > 1 ? " · " + tr("ai_limit").replace("{n}", cap) : " / " + cap;
+          const warning = over ? " · " + tr("ai_over") : "";
+          return `<small class="mr-budget${over ? " mr-over" : ""}">${esc(tr("ai_" + key))} ${aiSize(part.size)}${esc(limit + warning)}</small>`;
+        }).join("");
+      }
       if (g.id === "docker") return g.reclaimable ? tr("n_docker_unused").replace("{n}", bytes(g.reclaimable)) : tr("n_docker");
       if (g.id === "logs") return g.old ? tr("n_logs_old").replace("{n}", bytes(g.old)) : tr("n_logs");
       return tr("n_" + g.id);
@@ -179,8 +193,8 @@
         <div class="mr-sum">${usage.safe ? `<span class="mr-tag mr-tag-ok">${window.ic("check")}${tr("sum_ok").replace("{n}", bytes(usage.safe))}</span>` : ""}
           ${usage.ask ? `<span class="mr-tag mr-tag-ask">${window.ic("circle-help")}${tr("sum_ask").replace("{n}", bytes(usage.ask))}</span>` : ""}</div>
         <ul class="mr-groups">${usage.groups.map(g => `<li><i style="background:${color(g.id)}"></i>
-          <div><b>${tr("g_" + g.id)}</b><small>${usageNote(g)}</small></div>
-          <div class="mr-size"><b>${bytes(g.size)}</b>${tag(g.tag)}</div></li>`).join("")}</ul></section>`;
+          <div><b>${tr("g_" + g.id)}</b>${g.parts ? usageNote(g) : `<small>${usageNote(g)}</small>`}</div>
+          <div class="mr-size"><b>${g.parts ? aiSize(g.size) : bytes(g.size)}</b>${tag(g.tag)}</div></li>`).join("")}</ul></section>`;
     }
     // Hướng 4 (2026-12-15): when the disk is nearly full, the alert says how much is left and how much is safe to
     // clean, with the two ways out. Other alerts keep the one-line banner.

@@ -15,9 +15,8 @@ Once a day, for the Codex folder of every ChatGPT account (account 1 and each ex
 
 - **Age:** a log not written for `JAVIS_CODEX_LOG_DAYS` days (default 7) goes. A chat that resumes its Codex session
   writes to the same file, so a chat in use keeps its log; a chat quiet for longer than that is re-seeded from Javis's
-  own history on its next turn (claude_cli's "no rollout found" path), which costs one turn and loses nothing.
-- **Size:** when the logs of a folder still take more than `JAVIS_CODEX_LOG_MAX_GB` (default 3), the oldest go until
-  they fit.
+  own history on its next turn. Tool transcripts may only have existed in the original rollout.
+- **Size:** the 1 GB budget tightens the old 3 GB ceiling. An explicit `JAVIS_CODEX_LOG_MAX_GB` wins.
 - **Never:** a log written in the last hour (a session may be running), anything that is not a regular
   `rollout-*` file inside `sessions/` or `archived_sessions/` (config, logins, Codex's own databases), a symlink.
 
@@ -32,6 +31,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import stat
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
@@ -115,7 +115,8 @@ def _logs(home: Path) -> List[Dict[str, Any]]:
                     continue
                 if not os.path.isfile(p) or os.path.islink(p):
                     continue
-                out.append({"path": p, "bytes": int(st.st_size), "mtime": float(st.st_mtime)})
+                out.append({"path": p, "bytes": int(st.st_size), "mtime": float(st.st_mtime),
+                            "identity": (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)})
     out.sort(key=lambda r: r["mtime"])
     return out
 
@@ -159,29 +160,36 @@ def sweep(*, now: Optional[float] = None, dry_run: bool = False, homes: Optional
     """One run over every Codex folder. Returns (and saves, when it removed something) the report."""
     now = time.time() if now is None else now
     days = keep_days() if days is None else days
-    cap = max_bytes() if cap is None else cap
+    import ai_storage
+    cap = ai_storage.log_cap(max_bytes()) if cap is None else cap
     folders = []
     freed = removed = 0
     for home in (list(homes) if homes is not None else codex_homes()):
         p = plan(Path(home), now=now, days=days, cap=cap)
         gone = 0
+        counts = {"age": 0, "size": 0}
         for r in p["doomed"]:
             if dry_run:
                 gone += r["bytes"]
+                counts[r["why"]] += 1
                 continue
             try:
+                st = os.lstat(r["path"])
+                if (not stat.S_ISREG(st.st_mode)
+                        or (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size) != r["identity"]):
+                    continue
                 os.remove(r["path"])
                 gone += r["bytes"]
                 removed += 1
+                counts[r["why"]] += 1
             except OSError as e:
                 print(f"[codex logs] {r['path']}: {e}", file=sys.stderr)
         if p["doomed"] and not dry_run:
             _prune_empty_dirs(Path(home))
         freed += gone
         folders.append({"home": p["home"], "files": p["files"], "bytes": p["bytes"],
-                        "removed": len(p["doomed"]), "freed": gone,
-                        "by_age": sum(1 for r in p["doomed"] if r["why"] == "age"),
-                        "by_size": sum(1 for r in p["doomed"] if r["why"] == "size")})
+                        "removed": sum(counts.values()), "freed": gone,
+                        "by_age": counts["age"], "by_size": counts["size"]})
     report = {"at": now, "dry_run": dry_run, "keep_days": days, "max_bytes": cap, "freed": freed,
               "removed": removed if not dry_run else sum(f["removed"] for f in folders), "folders": folders}
     if removed and not dry_run:
@@ -196,7 +204,8 @@ def usage() -> Dict[str, Any]:
     for home in codex_homes():
         logs = _logs(home)
         folders.append({"home": str(home), "files": len(logs), "bytes": sum(r["bytes"] for r in logs)})
-    return {"enabled": enabled(), "keep_days": keep_days(), "max_gb": max_bytes() / 1e9, "folders": folders}
+    import ai_storage
+    return {"enabled": enabled(), "keep_days": keep_days(), "max_gb": ai_storage.log_cap(max_bytes()) / 1e9, "folders": folders}
 
 
 def _save(report: Dict[str, Any]) -> None:
