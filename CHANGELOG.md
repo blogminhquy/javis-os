@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.765.0] - 2026-12-18
+### Cải thiện
+- Javis ưu tiên tải trước các màn vừa dùng và dừng tải trước trong lúc rảnh khi trình duyệt bật chế độ tiết kiệm dữ liệu.
+- Trang Ứng dụng chỉ dựng danh mục khi mở tab. Kênh Admin mở kênh đã chọn mà không phải chờ các kênh khác.
+- Thư mục lớn chỉ hiển thị các dòng quanh vị trí cuộn. Cài đặt chuẩn bị danh sách múi giờ ở chế độ nền.
+
 ## [0.764.0] - 2026-12-18
 ### Thêm mới
 - **Quay lại bản trước của một gói.** Cập nhật gói xong, bản cũ được giữ lại; thẻ gói trên Store có nút "Quay lại bản trước", bấm lần nữa là lên lại bản mới.

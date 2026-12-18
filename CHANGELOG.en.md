@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.765.0] - 2026-12-18
+### Improved
+- Javis prioritizes recently used pages and skips idle preloading when the browser requests data saving.
+- Apps builds its catalog when you open the tab. Admin Channels can show your saved channel while others are still loading.
+- Large folders render the rows near the viewport. Settings prepares the time zone list in the background.
+
 ## [0.764.0] - 2026-12-18
 ### Added
 - **Go back to a pack's previous version.** An update now keeps the old version; the pack's Store card has a "Back to the previous version" button, and pressing it again moves forward.
