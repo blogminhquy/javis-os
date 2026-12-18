@@ -191,6 +191,7 @@ import usage_index   # dashboard token: index log thô Claude+Codex + query summ
 import usage_parsers as up_parsers   # bảng giá + khớp model, dùng chung với indexer
 import usage_saving   # tiết kiệm đối chứng ngược, mốc sự kiện, dự báo, ngân sách
 import context_runtime   # Phase 0-8: trace + Registry/Resolver/Compiler + canary paths
+import install_ping      # daily install count: a turn starting is activity (install_ping.py)
 import turn_context      # who is talking in this turn, for tool hooks (`turn` in pre/post_tool_call)
 import identity          # which account a request or a dashboard turn belongs to
 import accounts          # the accounts of this install besides the owner's
@@ -19525,6 +19526,7 @@ async def _webhook_run_workflow(brain, slug, prompt, level):
         # turn to tell them apart, 29/11/2026). Same as reminders._run_task for the webhook "task" action.
         _turn = turn_context.make("background")
         _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
+        install_ping.poke("activity")   # a turn begins: real activity for the daily install count
         tok = turn_context.bind(_turn)
         try:
             return await _webhook_run_workflow(brain, slug, prompt, level)
@@ -25017,6 +25019,7 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
     identity.stamp_turn(turn, principal, root)
     # D11: the hub asks the provider whether the account may write here by this name, at every write.
     turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
+    install_ping.poke("activity")   # a turn begins: real activity for the daily install count
     token = turn_context.bind(turn)
     answer, shown, errors, actual_model, stream = "", "", [], "", None
 
@@ -27588,6 +27591,7 @@ async def _chat_socket(ws):
             # extra key like the chatbot turn's `bot_id`: turn_context.py is pinned by the native profile evidence.
             _luot_turn["assistant"] = _session_assistant(conv_sid, brain, store.get_session)
             _luot_turn["notice_request"] = request_text(user_text)
+            install_ping.poke("activity")   # a turn begins: real activity for the daily install count
             _luot_token = turn_context.bind(_luot_turn)
             # Ghi vào sổ lượt đang chạy để tool giao việc biết kết quả phải về khung chat này
             # khi model quên truyền chat_id (luot_dang_chay.py, 0.64.49). Kèm id tin và lời người
@@ -27718,6 +27722,7 @@ async def _chat_socket(ws):
             trang Cộng sự là chạy quy trình không bao giờ kết thúc trong im lặng."""
             ws = _SendProxy(conv_sid, runtime_trace)
             _trace_token = context_runtime.bind_trace(runtime_trace)
+            install_ping.poke("activity")   # a turn begins: real activity for the daily install count
             _luot_token = turn_context.bind(identity.stamp_turn(
                 turn_context.make("dashboard", chat_id=conv_sid, la_chu=_principal.is_owner), _principal, brain))
 
@@ -32669,6 +32674,7 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
     _trace_token = context_runtime.bind_trace(runtime_trace)
     if brain and "brain" not in _luot:
         _luot["brain"] = str(brain)   # E4a: usage lines of a channel or chatbot turn name its brain
+    install_ping.poke("activity")   # a turn begins: real activity for the daily install count
     _luot_token = turn_context.bind(_luot)
     try:
         _hop_acted = [False]
@@ -40818,6 +40824,7 @@ def _pulse_engine_for(key, ctx, purpose):
         _turn = turn_context.make("pulse", chat_id=f"{WEB_CHAT_PREFIX}{sid}" if sid else "", session_id=sid or "",
                                   job=f"pulse:{req.get('turn_id') or ''}")
         _turn["brain"] = str(_pulse_brain_of(key) or "")   # E4a: usage lines of a pulse turn name its brain
+        install_ping.poke("activity")   # a turn begins: real activity for the daily install count
         tok = turn_context.bind(_turn)
         try:
             return await execute(body)

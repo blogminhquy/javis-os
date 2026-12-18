@@ -23,8 +23,12 @@ redirect followed. The request goes through the machine's proxy (`HTTPS_PROXY` /
 ## When
 
 - At most once per UTC day. The day of the last successful send is stored next to the id.
-- Triggers: the server starting (startup hook `_install_count_on_start` in `main.py`) and every turn Javis binds
-  (`turn_context.bind`): a chat turn on any channel, a Kanban task, a reminder, a loop, a team step, a webhook run.
+- Triggers: the server starting (startup hook `_install_count_on_start` in `main.py`) and every place that starts a
+  turn, where `install_ping.poke("activity")` sits right before `turn_context.bind`: a chat turn on any channel (web,
+  member, Telegram, Zalo and the other channels, customer bots), a Kanban task, a reminder, a loop, a team step, an
+  agent pulse, a webhook run. Not inside `turn_context.bind`: `turn_context.py` is pinned by the native profile
+  evidence (`improvement_claude.PROFILE_SOURCES`). A new place that starts a turn adds the same line; the list in
+  `test_install_ping.py` checks the known ones.
   Not tied to the update check, which only runs when someone opens the dashboard.
 - A pass runs on a daemon thread with a 5 second timeout. It never blocks a turn or the start and never raises. A
   failed send is tried again on activity an hour later; a pass that finds the switch off waits ten minutes before it

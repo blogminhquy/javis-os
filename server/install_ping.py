@@ -11,9 +11,11 @@ What is sent, and nothing else (also in PRIVACY.md and docs/dev/install-count.md
 - `paid`: whether a permission provider plugin is active (access.py has one registered), which is what tells a free
   install from a paid one.
 
-When: at most once per UTC day, when the server starts and when Javis does real work (every turn it binds,
-turn_context.bind: a chat turn on any channel, a Kanban task, a reminder, a loop, a team step, a webhook run). It is
-not tied to the update check, which only runs when someone opens the dashboard.
+When: at most once per UTC day, when the server starts and when Javis does real work: `poke("activity")` sits right
+before each place that binds a turn (a chat turn on any channel, a Kanban task, a reminder, a loop, a team step, an
+agent pulse, a webhook run). Not in turn_context.bind itself: that file is pinned by the native profile evidence
+(improvement_claude.PROFILE_SOURCES). It is not tied to the update check, which only runs when someone opens the
+dashboard.
 
 On by default. The owner turns it off with the switch at the bottom of the Settings page (settings key
 `install_ping`). Off means nothing is sent at all, not even an "off" signal, and no file is written.

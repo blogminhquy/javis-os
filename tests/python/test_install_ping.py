@@ -11,7 +11,7 @@ What it pins:
 3. The payload has exactly the documented fields; the id is random-looking and stable across restarts.
 4. Off: no request at all, no file. Missing key means on.
 5. Failures never raise; a slow server never blocks (timeout), and poke() returns at once.
-6. Triggers: the server start (startup hook) and every turn bind (a chat turn, a background job).
+6. Triggers: the server start (startup hook) and every place that starts a turn (chat turns, background jobs).
 7. PRIVACY.md, the dashboard wording and the settings plumbing say and do what was decided.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
@@ -33,7 +33,6 @@ os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
 
 import config          # noqa: E402
 import install_ping    # noqa: E402
-import turn_context    # noqa: E402
 import access          # noqa: E402
 
 _fails = []
@@ -246,34 +245,63 @@ finally:
     srv.delay = 0.0
 
 # ---- 6. Triggers ----
+# turn_context.py is pinned by the native profile evidence (improvement_claude.PROFILE_SOURCES), so the poke sits at
+# each place that starts a turn, right before it binds the turn.
 fresh(srv.url)
-tok = turn_context.bind(turn_context.make("dashboard", la_chu=True, session_id="s1"))
-turn_context.reset(tok)
+install_ping.poke("activity")
 wait_pass()
-check("a chat turn sends the day's count", len(srv.requests) == 1, len(srv.requests))
-fresh(srv.url)
-tok = turn_context.bind(turn_context.make("kanban", job="kanban:42"))
-turn_context.reset(tok)
-wait_pass()
-check("a background job sends the day's count", len(srv.requests) == 1, len(srv.requests))
-fresh(srv.url)
-tok = turn_context.bind(None)
-turn_context.reset(tok)
-wait_pass()
-check("binding no turn is not activity", srv.requests == [])
+check("a poke on activity sends the day's count", len(srv.requests) == 1, len(srv.requests))
 fresh(None)
-tok = turn_context.bind(turn_context.make("telegram"))
-turn_context.reset(tok)
+install_ping.poke("activity")
 check("with no URL a turn starts nothing", install_ping._last_thread is None or not install_ping._last_thread.is_alive())
+check("turn_context.py is untouched (pinned by the native profile evidence)",
+      "install_ping" not in (SERVER / "turn_context.py").read_text(encoding="utf-8"))
+
+POKE = 'install_ping.poke("activity")'
+
+
+def poked_before_bind(src: str, marker: str) -> bool:
+    """The turn bound right after `marker` is announced to the install count on the line before the bind."""
+    at = src.find(marker)
+    if at < 0:
+        return False
+    bind = src.find("turn_context.bind(", at)
+    if bind < 0:
+        return False
+    return POKE in _line_before(src, bind)
+
+
+def _line_before(src: str, pos: int) -> str:
+    """The whole line above the line that holds `pos`."""
+    line_start = src.rfind("\n", 0, pos)
+    return src[src.rfind("\n", 0, line_start) + 1:line_start]
+
+
+TURNS = (
+    ("main.py", "async def _chat_socket(ws):", "a web chat turn"),
+    ("main.py", "_luot_token = turn_context.bind(identity.stamp_turn(", "a web chat turn (the stamped path)"),
+    ("main.py", "async def _member_answer(", "a chat turn of a member account"),
+    ("main.py", "async def _tg_answer(", "a turn on Telegram, Zalo and the other channels"),
+    ("main.py", "async def _webhook_run_workflow(", "a webhook run"),
+    ("main.py", "def _pulse_engine_for(", "an agent pulse turn"),
+    ("tasks.py", "async def _run_worker(", "a Kanban task"),
+    ("reminders.py", "async def _fire(", "a reminder"),
+    ("reminders.py", "async def _run_task(", "a reminder's background task"),
+    ("team_runner.py", "async def engine_started(", "a team step"),
+    ("self_improve.py", "async def run_cycle(", "a loop"),
+)
+for f, marker, what in TURNS:
+    src = (SERVER / f).read_text(encoding="utf-8")
+    if marker.startswith("_luot_token"):
+        ok = POKE in _line_before(src, src.find(marker))
+    else:
+        ok = poked_before_bind(src, marker)
+    check(f"{what} pokes the count as it starts ({f})", ok)
 
 main_src = (SERVER / "main.py").read_text(encoding="utf-8")
 m = re.search(r'@app\.on_event\("startup"\)\nasync def _install_count_on_start\(\):[\s\S]*?install_ping\.poke\("start"\)',
               main_src)
 check("the server start pokes the count (startup hook)", m is not None)
-for f, what in (("main.py", "the web chat turn"), ("tasks.py", "a Kanban task"), ("reminders.py", "a reminder"),
-                ("team_runner.py", "a team step"), ("self_improve.py", "a loop")):
-    check(f"{what} binds a turn ({f}), so it counts as activity",
-          "turn_context.bind(" in (SERVER / f).read_text(encoding="utf-8"))
 check("the count is not tied to the update check", "install_ping" not in
       main_src[main_src.index('@app.get("/version")'):main_src.index('@app.get("/version")') + 3000])
 

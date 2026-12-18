@@ -70,6 +70,7 @@ from fastapi import APIRouter, Form, Query
 from claude_cli import claude_engine, cancel_all, _empty_mcp_file
 import aux_engine   # engine viec nen theo model phu nguoi dung chon
 import job_scorecard
+import install_ping   # daily install count (on activity)
 import turn_context
 import verify_rubric   # the six criteria of every independent check (after Harness2)
 import memory_control   # #1165: background writers are not stamped with a chat source
@@ -978,6 +979,7 @@ class LoopFeature:
                         _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the loop ran in
                         _turn.update(assistant=loop.get("agent", ""), job_chat=loop.get("owner_chat", ""),
                                      origin_chat=loop.get("origin_chat", ""))
+                        install_ping.poke("activity")   # a turn begins: real activity for the daily install count
                         tok = turn_context.bind(_turn)
                         try:
                             return await self._run_cycle_inner(brain, slug, loop, reason)
