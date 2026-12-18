@@ -75,7 +75,9 @@ def _make_router() -> APIRouter:
         name = (file.filename or "").strip()
         r = plugin_install.inspect(data, name, vault_root=_DEPS.brain_root(brain or "brain"))
         if r.get("ok") and r.get("kind") == "pack":
-            r = pack_install.soi(data, name)
+            # The same signature mark as a zip dropped on the Store page (E3a): the consent screen and the commit
+            # (`/packs/install`) are the Store's, so the "unverified" block and the ledger mark must be too.
+            r = pack_install.mark_local_signature(pack_install.soi(data, name))
             r["kind"] = "pack"
         return r
 

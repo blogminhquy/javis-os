@@ -77,6 +77,9 @@ check("an app connector never shows it",
                 "store.rollback_failed", "store.inspect.unverified.title", "store.inspect.unverified.body",
                 "sec.ev.pack_signature_refused", "sec.ev.pack_rolled_back"];
   check("every new string is in vi and en", keys.every(k => VI[k] && EN[k]), keys.filter(k => !VI[k] || !EN[k]));
+  check("the dialog says the data stays as the newer version left it",
+    /Dữ liệu/.test(VI["store.rollback.body"]) && /data/.test(EN["store.rollback.body"])
+    && /older version may not read it/.test(EN["store.rollback.body"]));
   check("the button reads as asked", VI["store.btn.rollback"] === "Quay lại bản trước"
     && EN["store.btn.rollback"] === "Back to the previous version");
 

@@ -238,15 +238,9 @@ def _make_router() -> APIRouter:
                                                             f"file too large, limit {MAX_UPLOAD // 1024 // 1024}MB")},
                                     status_code=413)
             khoi.append(b)
-        r = pack_install.soi(b"".join(khoi), (file.filename or "").strip())
-        if r.get("ok"):
-            # E3a: a zip uploaded by hand is never refused for its signature. Once Javis trusts a key it is marked
-            # "unverified" (the consent screen says so) unless it is exactly a signed store release.
-            v = pack_signing.check_local(r, packs_store._doc_cache().get("packs") or [])
-            if v["state"] != pack_signing.OFF:
-                r["signature"] = v
-                pack_install.note_signature(r.get("sha256"), v)
-        return r
+        # E3a: a zip uploaded by hand is never refused for its signature. Once Javis trusts a key it is marked
+        # "unverified" (the consent screen says so) unless it is exactly a signed store release.
+        return pack_install.mark_local_signature(pack_install.soi(b"".join(khoi), (file.filename or "").strip()))
 
     @router.post("/packs/install")
     async def packs_install(request: Request):

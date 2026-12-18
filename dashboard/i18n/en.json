@@ -4069,7 +4069,7 @@
   "store.page_next": "Next page",
   "store.toggle_failed": "Could not change it.",
   "store.rollback.title": "Go back to version {ver}?",
-  "store.rollback.body": "The version running now ({cur}) is kept, so you can move forward again.",
+  "store.rollback.body": "The pack's data stays as version {cur} left it, so an older version may not read it.",
   "store.rollback.yes": "Go back",
   "store.rollback_failed": "Could not go back to the previous version.",
   "store.pick.body": "Pick a pack you downloaded. Javis opens it, checks it and shows you what is inside before installing.",

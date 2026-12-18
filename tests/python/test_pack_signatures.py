@@ -338,6 +338,128 @@ import asyncio  # noqa: E402
 asyncio.run(pack_install.go(PID))
 check("uninstall removes the kept version too", not prev.exists())
 
+# ═══════════ 5. review fixes ═══════════
+import threading  # noqa: E402
+import time  # noqa: E402
+
+import routes.plugin_zip as plugin_zip_routes  # noqa: E402
+
+
+def zip_full(pid, version, connector="", replaces=(), code=True):
+    """A pack zip with an optional connector and `replaces` list."""
+    buf = io.BytesIO()
+    mf = f'format: javis-pack\nspec: 1\nid: {pid}\nversion: {version}\nname: {{en: "T {version}"}}\n'
+    if replaces:
+        mf += "replaces: [" + ", ".join(replaces) + "]\n"
+    if connector:
+        mf += "provides:\n  connectors: [connectors/c.yaml]\n"
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("javis-pack.yaml", mf)
+        if connector:
+            z.writestr("connectors/c.yaml", f"id: {connector}\nname: C\ndescription: d\ntransport: http\n"
+                                            "url: https://vi-du.dev/mcp\nauth: {type: apikey, fields: []}\n")
+        if code:
+            z.writestr("docs/note.py", f"V = {version!r}\n")
+    return buf.getvalue()
+
+
+# 5.1 A pack zip dropped on the Plugins page gets the same signature mark as on the Store page.
+os.environ["JAVIS_PACK_KEYS"] = KEYS_ENV
+packs_routes.packs_store._doc_cache = lambda: {"packs": [good]}
+plugin_zip_routes.register(app, plugin_zip_routes.PluginZipDeps(co_phien=lambda r: True, brain_root=lambda b: "",
+                                                                after_install=lambda b: None))
+client = TestClient(app)
+r = client.post("/plugins/inspect", files={"file": ("p.zip", tampered, "application/zip")})
+body = r.json()
+check("plugins page: a pack zip with a store id but other bytes is marked unverified",
+      body.get("kind") == "pack" and body.get("signature") == {"state": "unverified"}, body)
+r = client.post("/packs/install", json={"staging_id": body.get("staging_id"), "consent_sha256": body.get("sha256")})
+check("plugins page: committing it records it as unverified in the ledger",
+      r.status_code == 200 and pack_install.doc_so()["acme.sig"].get("signature") == "unverified", r.text)
+r = client.post("/plugins/inspect", files={"file": ("p.zip", d1, "application/zip")})
+check("plugins page: the exact signed release is marked verified",
+      r.json().get("signature", {}).get("state") == "verified", r.json())
+
+# 5.2 An update installed while the pack is switched off records the NEW version, tier and connectors.
+OFF = "acme.offup"
+install(zip_full(OFF, "1.0.0", connector="acme-off-a", code=False), enable=False)
+res = install(zip_full(OFF, "2.0.0", connector="acme-off-b", code=True))
+row = pack_install.doc_so()[OFF]
+check("switched-off update: ok and still off", res["ok"] and row["enabled"] is False, res)
+check("switched-off update: the ledger has the new version", row["version"] == "2.0.0", row)
+check("switched-off update: the new tier", row["tier"] == "code", row)
+check("switched-off update: the new connectors, not the old row's", row["connectors"] == ["acme-off-b"], row)
+check("switched-off update: the reply lists them too", res["connectors"] == ["acme-off-b"], res)
+
+# 5.3 One pack operation at a time: install and rollback wait while another holds the lock.
+held = threading.Event()
+
+
+def hold():
+    with pack_install._LOCK:
+        held.set()
+        time.sleep(0.6)
+
+
+for label, call in (("rollback", lambda: pack_install.rollback("acme.none")),
+                    ("install", lambda: pack_install.cai("0" * 64, "0" * 64))):
+    held.clear()
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(2)
+    t0 = time.monotonic()
+    call()
+    check(f"lock: {label} waits for the pack operation in progress", time.monotonic() - t0 >= 0.4)
+    t.join()
+src_pi = (SERVER / "pack_install.py").read_text(encoding="utf-8")
+check("lock: uninstall moves folders and the ledger under the same lock",
+      "    with _LOCK:\n        # DỪNG plugin" in src_pi)
+
+# 5.4 A new id that replaces an installed pack and then fails puts the old pack back.
+OLD, NEW = "acme.oldid", "acme.newid"
+install(zip_full(OLD, "1.0.0"), enable=True)
+install(zip_full(OLD, "1.1.0"), enable=True)
+check("replaces: the old pack has a kept version first", pack_install.previous_version(OLD) == "1.0.0")
+import pack_vault  # noqa: E402
+state_a = pack_vault._so_path(OLD)
+state_a.parent.mkdir(parents=True, exist_ok=True)
+state_a.write_text("{}", encoding="utf-8")
+pack_install._ghi_so = lambda d: (_ for _ in ()).throw(OSError("disk full"))
+bad = install(zip_full(NEW, "2.0.0", replaces=[OLD]), enable=True)
+pack_install._ghi_so = orig_ghi
+packs.invalidate()
+check("replaces: the failed install is reported as restored", not bad["ok"] and bad.get("restored"), bad)
+check("replaces: the old pack folder is back", (packs.PACKS_DIR / OLD / "javis-pack.yaml").is_file())
+check("replaces: its ledger row is back", OLD in pack_install.doc_so() and NEW not in pack_install.doc_so())
+check("replaces: its brain ledger is back under its own id",
+      state_a.is_file() and not pack_vault._so_path(NEW).exists())
+check("replaces: the new pack is not left behind", not (packs.PACKS_DIR / NEW).exists())
+check("replaces: no trash folder is left", not any(p.name.startswith(".trash-") for p in packs.PACKS_DIR.iterdir()))
+ok = install(zip_full(NEW, "2.0.0", replaces=[OLD]), enable=True)
+check("replaces: a good install removes the old pack", ok["ok"] and not (packs.PACKS_DIR / OLD).exists()
+      and OLD not in pack_install.doc_so())
+check("replaces: and its kept version", not (pack_install.previous_root() / OLD).exists())
+check("replaces: no trash folder is left after success",
+      not any(p.name.startswith(".trash-") for p in packs.PACKS_DIR.iterdir()))
+
+# 5.5 With a key trusted, "switched on" carries over to a replacing pack only for a SIGNED official release.
+zip_r = zip_full("acme.rep", "1.0.0")
+entry_r = entry("acme.rep", "1.0.0", zip_r)
+orig_url, orig_cache = packs_store.url_kho, packs_store._doc_cache
+packs_store.url_kho = lambda: packs_store.STORE_MAC_DINH
+packs_store._doc_cache = lambda: {"packs": [entry_r]}
+check("carry-over: with a key, the index hash alone is not enough",
+      pack_install._ban_kho_chinh_thuc("acme.rep", sha(zip_r)) is False)
+entry_r["download"].update(sig=sign(store_key, "acme.rep", "1.0.0", sha(zip_r)), key_id="store-1")
+check("carry-over: with a key, a valid store signature is", pack_install._ban_kho_chinh_thuc("acme.rep", sha(zip_r)))
+entry_r["download"].update(sig=sign(other_key, "acme.rep", "1.0.0", sha(zip_r)))
+check("carry-over: a signature by another key is not", not pack_install._ban_kho_chinh_thuc("acme.rep", sha(zip_r)))
+os.environ.pop("JAVIS_PACK_KEYS")
+entry_r["download"].update(sig="", key_id="")
+check("carry-over: with no key, the index hash still decides as before",
+      pack_install._ban_kho_chinh_thuc("acme.rep", sha(zip_r)))
+packs_store.url_kho, packs_store._doc_cache = orig_url, orig_cache
+
 access = json.loads((SERVER / "route_access.json").read_text(encoding="utf-8"))
 check("POST /packs/rollback is an owner route", access.get("POST /packs/rollback") == "owner")
 

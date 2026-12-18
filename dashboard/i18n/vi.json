@@ -4069,7 +4069,7 @@
   "store.page_next": "Trang sau",
   "store.toggle_failed": "Không đổi được.",
   "store.rollback.title": "Quay lại bản {ver}?",
-  "store.rollback.body": "Bản đang chạy ({cur}) được giữ lại, nên bạn đi tiếp lên lại được.",
+  "store.rollback.body": "Dữ liệu của gói giữ nguyên như bản {cur} để lại, nên bản cũ có thể không đọc được.",
   "store.rollback.yes": "Quay lại",
   "store.rollback_failed": "Không quay lại được bản trước.",
   "store.pick.body": "Chọn gói đã tải về máy. Javis mở ra kiểm rồi cho bạn xem có gì trước khi cài.",
