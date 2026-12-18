@@ -12,7 +12,7 @@ What is sent, and nothing else (also in PRIVACY.md and docs/dev/install-count.md
   install from a paid one.
 
 When: at most once per UTC day, when the server starts and when Javis does real work: `poke("activity")` sits right
-before each place that binds a turn (a chat turn on any channel, a Kanban task, a reminder, a loop, a team step, an
+before each place that binds a turn (the web chat turn pokes from luot_dang_chay.bat_dau) (a chat turn on any channel, a Kanban task, a reminder, a loop, a team step, an
 agent pulse, a webhook run). Not in turn_context.bind itself: that file is pinned by the native profile evidence
 (improvement_claude.PROFILE_SOURCES). It is not tied to the update check, which only runs when someone opens the
 dashboard.

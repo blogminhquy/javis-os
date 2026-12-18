@@ -278,8 +278,6 @@ def _line_before(src: str, pos: int) -> str:
 
 
 TURNS = (
-    ("main.py", "async def _chat_socket(ws):", "a web chat turn"),
-    ("main.py", "_luot_token = turn_context.bind(identity.stamp_turn(", "a web chat turn (the stamped path)"),
     ("main.py", "async def _member_answer(", "a chat turn of a member account"),
     ("main.py", "async def _tg_answer(", "a turn on Telegram, Zalo and the other channels"),
     ("main.py", "async def _webhook_run_workflow(", "a webhook run"),
@@ -292,11 +290,19 @@ TURNS = (
 )
 for f, marker, what in TURNS:
     src = (SERVER / f).read_text(encoding="utf-8")
-    if marker.startswith("_luot_token"):
-        ok = POKE in _line_before(src, src.find(marker))
-    else:
-        ok = poked_before_bind(src, marker)
-    check(f"{what} pokes the count as it starts ({f})", ok)
+    check(f"{what} pokes the count as it starts ({f})", poked_before_bind(src, marker))
+
+# The web chat turn registers in luot_dang_chay as it starts (both web paths of _chat_socket call bat_dau); the poke
+# lives there because tests run the extracted turn body of _chat_socket with their own globals.
+main_src = (SERVER / "main.py").read_text(encoding="utf-8")
+check("both web chat paths register the turn with luot_dang_chay.bat_dau",
+      main_src.count("_khoa_luot = luot_dang_chay.bat_dau(f\"{WEB_CHAT_PREFIX}{conv_sid}\"") == 2)
+import luot_dang_chay  # noqa: E402
+fresh(srv.url)
+key = luot_dang_chay.bat_dau("web:s1", str(ROOT), 1, "hi")
+luot_dang_chay.ket_thuc(key)
+wait_pass()
+check("a web chat turn starting (luot_dang_chay.bat_dau) sends the day's count", len(srv.requests) == 1, len(srv.requests))
 
 main_src = (SERVER / "main.py").read_text(encoding="utf-8")
 m = re.search(r'@app\.on_event\("startup"\)\nasync def _install_count_on_start\(\):[\s\S]*?install_ping\.poke\("start"\)',
