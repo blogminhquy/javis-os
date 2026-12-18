@@ -155,6 +155,17 @@ github_store._STORE = None          # a restart: a fresh store object over the s
 run(w.tick())
 check("criterion 10: after a restart the same red commit starts no second fix round", len(turns) == 1)
 
+# A fix turn may finish without changing a file. The same SHA will not start another fix.
+check("the fix itself is active even though its source CI failed",
+      github_store.icon([row()])["state"] == "working")
+run(w.after_turn("chat", BRAIN, turns[0][1].replace("repo acme/app", "repo acme/other")))
+check("another repo's completed turn does not clear an active fix", row()["exec"] == "running")
+run(w.after_turn("chat", BRAIN, turns[0][1]))
+run(w.tick())
+check("a finished fix with no patch stops pulsing and keeps the failure",
+      row()["exec"] != "running" and row()["ci"] == "red" and github_store.icon([row()])["state"] == "broken"
+      and len(turns) == 1)
+
 # ---- criterion 13: three rounds, then stuck ----
 for i in range(3):
     (wt / "src/a.py").write_text(f"a = {10 + i}\n", encoding="utf-8")
@@ -318,6 +329,16 @@ check("icon: only untouched repos, no icon", ic([idle])["state"] == "")
 check("icon: an untouched repo still running its first gate shows as working",
       ic([row_(integ="merged"), dict(idle, exec="running")])["state"] == "working")
 check("icon: a repo whose first gate is stuck needs a person", ic([row_(integ="merged"), dict(idle, exec="stuck")])["state"] == "broken")
+
+failed = row_(ci="red", integ="pr_open")
+check("icon: a stopped fix with red CI needs attention even after a restart",
+      ic([failed])["state"] == "broken" and ic([failed])["running"] == 0)
+check("icon: a failed repo stays visible next to a running repo",
+      ic([failed, row_(ci="pending")])["state"] == "broken")
+check("icon: cancelled CI with no fix needs attention", ic([dict(failed, ci="cancelled")])["state"] == "broken")
+check("icon: an old red check cannot override a merge", ic([dict(failed, integ="merged")])["state"] == "merged")
+check("icon: an open PR without active work stays visible without pulsing",
+      ic([row_(integ="pr_open")])["state"] == "open")
 
 fake.close()
 print()

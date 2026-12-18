@@ -27129,6 +27129,8 @@ async def _chat_socket(ws):
         async def run_turn(conv_sid, user_message, brain, turn_tag, runtime_trace=None,
                            has_attachments=False, resume_attempt=0, goc_chat="", user_mid=0,
                            user_text=None, effort=""):
+            from agent_notices import request_text
+
             _trace_token = context_runtime.bind_trace(runtime_trace)
             # Dashboard = the owner's own surface (signed-in session): no platform sender id.
             # A1: kèm phiên, id tin và agent của phiên (host phân giải) để tool javis_goal biết ĐÚNG lượt nào gọi.
@@ -27144,7 +27146,7 @@ async def _chat_socket(ws):
             # the Partners-page assistant of this chat ("" elsewhere), host-resolved, for javis_schedule. An
             # extra key like the chatbot turn's `bot_id`: turn_context.py is pinned by the native profile evidence.
             _luot_turn["assistant"] = _session_assistant(conv_sid, brain, store.get_session)
-            _luot_turn["notice_request"] = agent_notices.request_text(user_text)
+            _luot_turn["notice_request"] = request_text(user_text)
             _luot_token = turn_context.bind(_luot_turn)
             # Ghi vào sổ lượt đang chạy để tool giao việc biết kết quả phải về khung chat này
             # khi model quên truyền chat_id (luot_dang_chay.py, 0.64.49). Kèm id tin và lời người

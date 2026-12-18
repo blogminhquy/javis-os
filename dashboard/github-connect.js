@@ -49,10 +49,12 @@
   // Icon of a conversation (spec 12.1): server state -> what to draw. Pure so node tests can check every state.
   function iconSpec(ic) {
     if (!ic || !ic.state) return null;
-    var key = { working: "gh.st_working", ready: "gh.st_ready", merged: "gh.st_merged", broken: "gh.st_broken" }[ic.state];
+    // Older servers also report an idle open PR as working with zero active jobs.
+    var state = ic.state === "working" && ic.running === 0 ? "open" : ic.state;
+    var key = { working: "gh.st_working", open: "gh.in_pr_open", ready: "gh.st_ready", merged: "gh.st_merged", broken: "gh.st_broken" }[state];
     if (!key) return null;
-    return { cls: "gh-st gh-" + ic.state + (ic.merged_warning ? " gh-warn" : "") + (ic.sub ? " gh-sub-" + ic.sub : ""),
-      key: key, count: ic.state === "working" && ic.running > 1 ? ic.running : 0,
+    return { cls: "gh-st gh-" + state + (ic.merged_warning ? " gh-warn" : "") + (ic.sub ? " gh-sub-" + ic.sub : ""),
+      key: key, count: state === "working" && ic.running > 1 ? ic.running : 0,
       subKey: ic.merged_warning ? "gh.st_post_red" : (ic.sub ? "gh.sub_" + ic.sub : "") };
   }
 
@@ -1017,7 +1019,7 @@
     if (!s) return "";
     var title = tw(s.key) + (s.subKey ? " · " + tw(s.subKey) : "");
     return '<span class="' + s.cls + '" role="button" tabindex="0" title="' + esc(title) + '" aria-label="' + esc(title) + '">' +
-      SVG[ic.state] + (s.count ? "<b>" + s.count + "</b>" : "") + "</span>";
+      SVG[ic.state === "open" ? "working" : ic.state] + (s.count ? "<b>" + s.count + "</b>" : "") + "</span>";
   }
   var decoSeq = 0, lastList = null;
   function decorate(listEl) {
