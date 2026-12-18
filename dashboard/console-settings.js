@@ -1105,7 +1105,7 @@
         <div class="qs-field">
           <label class="qs-lbl" for="vpTz">${esc(t("settings.tz.title"))}${infoBtn()}</label>
           <select class="js-input" id="vpTz">
-            ${window.JavisTz ? JavisTz.options(tzName) : opt(tzName, tzName, tzName)}
+            ${opt(tzName, tzName, tzName)}
           </select>
         </div>
         ${infoBody(esc(t("settings.tz.hint")))}
@@ -1191,6 +1191,7 @@
     if (tab === "general" && qs && !qs.dataset.generalReady && window.__javisRefreshExtras) {
       try { window.__javisRefreshExtras(); qs.dataset.generalReady = "true"; } catch (e) {}
     }
+    if (tab === "general" && window.JavisNapCham) window.JavisNapCham.cho("remote");
     const langHost = document.getElementById("replyLangHost");
     if (langHost) {
       langHost.innerHTML = `<div class="qs-block" id="vpThemeBox"></div>` + langHtml;
@@ -1201,6 +1202,15 @@
         if (tzNow && selTz && window.JavisTz) tzNow.textContent = t("tz.now_there").replace("{time}", JavisTz.nowIn(selTz.value));
       };
       showTzNow();
+      if (selTz && window.JavisTz && tab === "general") {
+        selTz.disabled = true;
+        const ready = JavisTz.prepare ? JavisTz.prepare() : Promise.resolve();
+        ready.then(() => {
+          if (!selTz.isConnected || gen !== K.renderGen()) return;
+          selTz.innerHTML = JavisTz.options(tzName);
+          selTz.disabled = false;
+        });
+      }
       if (selTz) selTz.onchange = async () => {
         const r = await saveSetting("locale", { tz: selTz.value });
         if (r && r.ok) { showTzNow(); toast(t("settings.tz.saved")); }
