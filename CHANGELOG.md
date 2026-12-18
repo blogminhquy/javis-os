@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.762.0] - 2026-12-18
+### Thêm mới
+- **Thêm kết nối bằng API key ngay trong chat.** Javis lưu tài khoản vào trang Ứng dụng với quyền chỉ đọc mặc định và kiểm tra trùng trước khi thêm.
+- Với API tuỳ chỉnh, Javis có thể thử một đường dẫn đọc dữ liệu. Nếu yêu cầu thất bại, Javis báo lỗi và không giữ kết nối mới.
+
 ## [0.761.0] - 2026-12-18
 ### Thêm mới
 - **Báo cho trợ lý khác khi anh yêu cầu.** Trong chat của chủ trên dashboard, anh có thể gửi một thông báo ngay hoặc chọn trợ lý nhận kết quả của một lịch. Trợ lý đang làm việc vẫn giữ nguyên vai trò.
