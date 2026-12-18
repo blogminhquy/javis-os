@@ -420,11 +420,13 @@
       if (target !== copies || (owner && !recentPages.includes(owner))) return r;
       var c0 = copies[key];
       dropCopy(key);
-      if (text.length > 1024 * 1024) return r;
-      copyChars += text.length;
-      touchCopy(key, owner);
-      while (copyChars > 2 * 1024 * 1024 || copyOrder.size > 64) dropCopy(copyOrder.keys().next().value);
-      copies[key] = { at: Date.now(), text: text, status: r.status, ct: r.headers.get("Content-Type") || "application/json" };
+      // An oversized reply still invalidates a view drawn from a smaller copy.
+      if (text.length <= 1024 * 1024) {
+        copyChars += text.length;
+        touchCopy(key, owner);
+        while (copyChars > 2 * 1024 * 1024 || copyOrder.size > 64) dropCopy(copyOrder.keys().next().value);
+        copies[key] = { at: Date.now(), text: text, status: r.status, ct: r.headers.get("Content-Type") || "application/json" };
+      }
       if (c0 && c0.text !== text && page && readThisVisit[key]) {
         try { window.dispatchEvent(new CustomEvent("javis:page-data", { detail: { page: page, key: key } })); } catch (e) {}
       }

@@ -37,6 +37,17 @@ async function main() {
   await a.ctx.JavisNapCham.cho("teams");
   assert.deepEqual(a.files, ["/static/team.js?v=1"]);
 
+  const chat = browser(true);
+  const loads = [];
+  chat.ctx.JavisNapCham = {cho: key => loads.push(key)};
+  chat.run("chat-card-loader");
+  const render = raw => chat.ctx.JavisCard.replaceIn(raw, String, {});
+  render("Normal chat with [x] inline");
+  assert.deepEqual(loads, []);
+  const checklist = "- [ ] Book ticket\n- [x] Pick date";
+  assert.equal(render(checklist), checklist);
+  assert.deepEqual(loads, ["visuals"], "plain Markdown checklists need controls even with data saver");
+
   const b = browser();
   b.run("freshness");
   b.run("nap-cham");
@@ -99,5 +110,24 @@ async function main() {
   finish(new Response("{}"));
   await slow;
   assert.deepEqual(await (await c.ctx.fetch("/skills?brain=old")).json(), {value:1}, "ignore late reads after invalidation");
+
+  const large = browser();
+  let now = 10000, reads = 0;
+  const limit = 1024 * 1024, updates = [];
+  large.ctx.Date = { now: () => now };
+  large.ctx.dispatchEvent = event => { if (event.type === "javis:page-data") updates.push(event.detail.page); };
+  large.ctx.fetch = async () => new Response("x".repeat(limit + reads++));
+  large.run("fetch-gop");
+  const visit = () => large.ctx.JavisFetchGop.pageStart("skills");
+  const get = async () => (await large.ctx.fetch("/skills?brain=b")).text();
+  visit();
+  assert.equal((await get()).length, limit);
+  now += 3000;
+  visit();
+  assert.equal((await get()).length, limit, "serve the previous copy while checking for changes");
+  for (let i = 0; !updates.length && i < 50; i++) await tick();
+  assert.deepEqual(updates, ["skills"], "refresh a stale view even when the new reply exceeds the cache limit");
+  await tick();
+  assert.equal((await get()).length, limit + 2, "do not retain the oversized reply");
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });
