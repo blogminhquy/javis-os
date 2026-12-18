@@ -72,6 +72,8 @@ check("one account: the pill is plain text, no caret; several: a button with the
 check("the drop-down ends with the way to add an account or a key (the Models page)",
   pa.includes('s.tw(kind === "api" ? "lim.key_add" : "lim.acc_add")') && pa.includes('window.JavisNav.go("models")'));
 check("the sheet title follows the card", src.includes('api.titleKey = function () { return cur().brain ? "lim.title" : "lim.title_api"; };'));
+check("a read forced after a switch waits for the read in flight and asks again (never takes the older answer)",
+  src.includes("if (acctBusy) return force ? acctBusy.then(function () { return fetchAcct(true); }) : acctBusy;"));
 check("a composer that moves on mid-fetch reads the new card", src.includes("if (provider !== p) return fetchAcct(true);"));
 check("the drawing is a lazy group, loaded when the panel opens, not at start-up",
   /"planacct": \[\s*"\/static\/plan-account\.js\?v=\d+"\s*\]/.test(html) && !/<script[^>]*plan-account\.js/.test(html)

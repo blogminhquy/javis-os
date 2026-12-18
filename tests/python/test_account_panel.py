@@ -9,7 +9,8 @@ Contract:
 2. GET /plan-limits/account: a plan card lists its sign-ins with the running one marked; an API card lists its keys
    by tail only (never a key), with spending, the balance where the provider gives one, and its billing page.
 3. POST /plan-limits/use: the chosen account runs next (first on its card, switched on, its rest lifted); an id the
-   card does not hold, a signed-out sign-in, or a card without accounts is refused and nothing changes.
+   card does not hold, a signed-out or provider-locked sign-in, or a card without accounts is refused and nothing
+   changes. Choosing another account of a card paused by a lock switches the locked accounts off.
 4. Both routes are the owner's.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
@@ -153,6 +154,25 @@ check("switch sign-in: answered", u.get("ok") is True, u)
 check("switch sign-in: it goes first", [a["id"] for a in P.accounts(m3, "openai-oauth")][0] == "acc_b")
 check("switch sign-in: chosen on purpose, so its rest is lifted and it runs next",
       not R.resting_until("openai-oauth", "acc_b") and P.current(m3, "openai-oauth") == "acc_b")
+# A provider lock (plan_ban): the locked account cannot be chosen; choosing another one switches the locked one off
+# (its lock goes with it, the card runs again) and never erases the lock while leaving that account on.
+import plan_ban  # noqa: E402
+fd2 = P.home("openai-oauth", "acc_d")
+(fd2 / "auth.json").write_text(json.dumps({"tokens": {"access_token": "a", "refresh_token": "r"}}), encoding="utf-8")
+cfg = cfgmod.read_settings()
+P.add(cfg["model"], "openai-oauth", "acc_d", "")
+cfgmod.write_settings(cfg)
+plan_ban.trip("openai-oauth", "acc_b", "account suspended", tell=False)
+check("a locked account cannot be chosen",
+      c.post("/plan-limits/use", data={"provider": "openai-oauth", "account": "acc_b"}).status_code == 400
+      and "acc_b" in plan_ban.locked("openai-oauth"))
+u = c.post("/plan-limits/use", data={"provider": "openai-oauth", "account": "acc_d"}).json()
+m4 = cfgmod.read_settings()["model"]
+acc4 = {a["id"]: a for a in P.accounts(m4, "openai-oauth")}
+check("choosing another account of a locked card works", u.get("ok") is True and P.current(m4, "openai-oauth") == "acc_d", u)
+check("the locked account is switched off, so rotation never moves back onto it", acc4["acc_b"]["enabled"] is False)
+check("its lock goes with it and the card runs again", not plan_ban.locked("openai-oauth") and not plan_ban.paused("openai-oauth"))
+
 check("a signed-out sign-in cannot be chosen",
       c.post("/plan-limits/use", data={"provider": "openai-oauth", "account": "acc_out"}).status_code == 400)
 check("a card without accounts is refused",

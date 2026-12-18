@@ -18,8 +18,7 @@
   var BRAND = { claude: "Claude", codex: "ChatGPT", grok: "Grok", agy: "Antigravity" };
   // Full dictionary keys per brain (the i18n test scans literal keys, so no concatenation).
   var NONE_KEY = { claude: "lim.none_claude", codex: "lim.none_codex", grok: "lim.none_grok", agy: "lim.none_agy" };
-  // API cards (2026-12-18): no plan meter, but the panel shows the key in use and its money. Name = the provider whose
-  // billing page the panel links to.
+  // API cards (2026-12-18): no plan meter; the panel shows the key and its money. Name = whose billing page it links.
   var API = { "openrouter": "OpenRouter", "anthropic-api": "Anthropic", "openai": "OpenAI", "gemini": "Google",
     "groq": "Groq", "deepseek": "DeepSeek", "ollama": "Ollama" };
   var WARN = 50, BAD = 80;   // same thresholds as plan_limits.CANH_BAO / SAT (the server sends its own too)
@@ -106,7 +105,7 @@
   }
 
   function acctNow() { return acct && acct.provider === provider ? acct : null; }
-  // An API card with a key: the ring shows (grey, or the key's own spending limit) and opens the key panel.
+  // An API card with a key: the ring shows and opens the key panel.
   function apiOn() {
     var a = acctNow();
     return !brainOf(provider, data && data.plan) && isApi(provider) && !!(a && a.kind === "api" && a.accounts && a.accounts.length);
@@ -228,7 +227,8 @@
   function fetchAcct(force) {
     var p = provider;
     if (!p || !(BRAIN[p] || isApi(p))) return Promise.resolve(null);
-    if (acctBusy) return acctBusy;
+    // Forced (after a switch): never reuse an older read in flight.
+    if (acctBusy) return force ? acctBusy.then(function () { return fetchAcct(true); }) : acctBusy;
     if (!force && acct && acct.provider === p && Date.now() - acctAt < 15000) return Promise.resolve(acct);
     acctBusy = fetch("/plan-limits/account?provider=" + encodeURIComponent(p)).then(function (r) {
       return r.ok ? r.json() : null;
