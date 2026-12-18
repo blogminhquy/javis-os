@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.761.0] - 2026-12-18
+### Thêm mới
+- **Báo cho trợ lý khác khi anh yêu cầu.** Trong chat của chủ trên dashboard, anh có thể gửi một thông báo ngay hoặc chọn trợ lý nhận kết quả của một lịch. Trợ lý đang làm việc vẫn giữ nguyên vai trò.
+### Sửa lỗi
+- **Biểu tượng GitHub ngừng nhấp nháy khi việc đã dừng.** Nếu CI vẫn lỗi sau lượt tự sửa, cuộc trò chuyện hiện cảnh báo cần xử lý.
+- **Lịch nền không còn hiện trong cuộc trò chuyện khác.** Dòng xác nhận tạo lịch đi theo nơi tạo và hiển thị ngày giờ để phân biệt các lần kiểm tra cùng tên.
+
 ## [0.760.0] - 2026-12-18
 ### Cải thiện
 - **Các việc chỉ cần một câu trả lời từ Codex** như gợi ý tin nhắn và đánh giá phản hồi không còn lưu thêm phiên. Nhật ký mặc định giữ tối đa 1 GB mỗi tài khoản sau khi dọn, trừ các tệp vừa ghi trong giờ qua.
