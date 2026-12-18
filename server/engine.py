@@ -2297,11 +2297,16 @@ def _schedule_tool_allowed(messages, name, args):
     if name != "javis_schedule":
         return True
     op = str((args or {}).get("op") or "").strip().lower()
+    if op in ("notify", "update") and args.get("notify_agent"):
+        import agent_notices
+        return bool(agent_notices.request_text(_schedule_intent_text(messages, max_chars=1200), op == "update"))
     if op == "list":
+        import agent_notices
         return (
             _schedule_read_request(messages)
             or _schedule_create_request(messages)
             or _schedule_cancel_request(messages)
+            or bool(agent_notices.request_text(_schedule_intent_text(messages), update=True))
         )
     if op == "create":
         return _schedule_create_request(messages)

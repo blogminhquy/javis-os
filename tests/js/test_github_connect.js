@@ -32,6 +32,10 @@ check("chip text: nothing attached means no chip", gh.chipText([], 18) === "");
 
 // Status icons (spec 12.1)
 check("no GitHub work: no icon", gh.iconSpec({ state: "" }) === null && gh.iconSpec(null) === null);
+check("an inactive open PR uses a static, labelled icon", ["open", "working"].every(state => {
+  const spec = gh.iconSpec({ state, running: 0 });
+  return spec && spec.key === "gh.in_pr_open" && !spec.cls.includes("gh-working") && vi[spec.key] && en[spec.key];
+}));
 check("working shows its count only when more than one job runs",
   gh.iconSpec({ state: "working", running: 2, sub: "waiting_ci" }).count === 2 && gh.iconSpec({ state: "working", running: 1 }).count === 0);
 check("each of the four states has its own label", ["working", "ready", "merged", "broken"].every(s => {

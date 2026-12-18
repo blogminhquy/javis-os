@@ -335,7 +335,7 @@ def waits_on_ci(r: Dict[str, Any]) -> bool:
 def icon(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     """The conversation's icon from its rows (spec 12.1). Worst state wins; running work shows with its count.
 
-    Returns {state, running, merged_warning}. state: "" (no GitHub work), working, ready, merged, broken.
+    Returns {state, running, merged_warning}. state: "" (no GitHub work), working, open, ready, merged, broken.
     Secondary marks ride along in `sub`: waiting_ci, waiting_review, stuck.
     """
     # A repo attached to the chat with nothing pushed and nothing going on says nothing about the chat's GitHub work.
@@ -345,7 +345,11 @@ def icon(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not rows:
         return {"state": "", "running": 0, "sub": "", "merged_warning": False}
     running = sum(1 for r in rows if r["exec"] == "running" or waits_on_ci(r))
-    broken = [r for r in rows if r["integ"] in ("conflict", "merge_failed")]
+    # A failed check stays red during the automatic fix. Once that turn ends (including after a
+    # restart), the open PR needs attention even if no worker explicitly marked it stuck.
+    broken = any(r["integ"] in ("conflict", "merge_failed") or
+                 (r["integ"] != "merged" and r["exec"] != "running" and r.get("ci") in ("red", "cancelled"))
+                 for r in rows)
     stuck = [r for r in rows if r["exec"] == "stuck"]
     if broken or stuck:
         state = "broken"       # a person is needed: never hide it behind "ready" or "working"
@@ -356,7 +360,7 @@ def icon(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     elif rows and all(r["integ"] in ("ready", "merged") for r in rows):
         state = "ready"
     else:
-        state = "working" if any(r["head_sha"] for r in rows) else ""
+        state = "open" if any(r["integ"] == "pr_open" for r in rows) else "broken"
     sub = "stuck" if stuck else ("waiting_ci" if any(waits_on_ci(r) for r in rows) else
                                  ("waiting_review" if any(r["integ"] == "ready" for r in rows) else ""))
     return {"state": state, "running": running, "sub": sub,

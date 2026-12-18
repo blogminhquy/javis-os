@@ -155,7 +155,9 @@ def build_channel_block(source: str, meta: dict = None, telegram_running: bool =
         "it first or create it anyway; NEVER create it just to be done and then stay silent while it "
         "fails every day without the user knowing.",
         "- Call `javis_schedule` ONLY on a clear command to read/create/edit/delete Javis's own automatic "
-        "schedules. If the user merely mentions \"scheduling\", a booking, a one-to-one consultation or an "
+        "schedules or to notify a named assistant on the owner's explicit request (notify_agent, op=notify "
+        "for a message now or create/update for scheduled results). If the user merely mentions "
+        "\"scheduling\", a booking, a one-to-one consultation or an "
         "appointment, or is asking for an opinion on a product, UX or marketing, that is an ordinary "
         "conversation: answer the question, NO `op=list`, NO listing of crons or reminders and NO "
         "schedule created on your own.",

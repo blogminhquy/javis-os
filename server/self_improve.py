@@ -358,6 +358,7 @@ class LoopFeature:
             "max_runs_per_day": maxr,
             # owner_chat = chat_id người YÊU CẦU loop (để báo về đúng người). Rỗng = web → ID đầu.
             "owner_chat": str(fm.get("owner_chat", "") or "").strip(),
+            "origin_chat": str(fm.get("origin_chat") or "").strip(),
             # 0.429.0: the chatbot whose turn created the loop ("" = the owner or Javis Core), for the Tasks page.
             "bot_id": str(fm.get("bot_id", "") or "").strip(),
             # the Partners-page assistant this loop runs as ("" = Javis), set when a partner chat made it.
@@ -421,6 +422,8 @@ class LoopFeature:
             fm["ambient_mcp"] = True
         if loop.get("bot_id"):   # 0.429.0: keep which chatbot made it across edits and toggles
             fm["bot_id"] = loop["bot_id"]
+        if loop.get("origin_chat"):
+            fm["origin_chat"] = loop["origin_chat"]
         if loop.get("agent"):    # same for the assistant it runs as
             fm["agent"] = loop["agent"]
         y = yaml.safe_dump(fm, allow_unicode=True, sort_keys=False, default_flow_style=False, width=1000).strip()
@@ -973,6 +976,8 @@ class LoopFeature:
                         # dashboard: owner-only tools such as the Mine tab read the turn (29/11/2026).
                         _turn = turn_context.make("loop")
                         _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the loop ran in
+                        _turn.update(assistant=loop.get("agent", ""), job_chat=loop.get("owner_chat", ""),
+                                     origin_chat=loop.get("origin_chat", ""))
                         tok = turn_context.bind(_turn)
                         try:
                             return await self._run_cycle_inner(brain, slug, loop, reason)
@@ -1286,6 +1291,7 @@ class LoopFeature:
                 "owner_chat": (oc or "").strip(), "notify": nf, "body": body,
                 "bot_id": old["bot_id"] if old else "",
                 "agent": old["agent"] if old else "",
+                "origin_chat": old.get("origin_chat", "") if old else "",
             })
             self.register_brain(brain)
             return {"ok": True, "loop": self.loop_view(brain, loop)}

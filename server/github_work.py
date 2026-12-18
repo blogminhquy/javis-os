@@ -464,6 +464,11 @@ def ship(sid: str, brain: str, repo: Dict[str, Any], report: Dict[str, Any]) -> 
 # ============================================================
 # Fix rounds
 # ============================================================
+def _fix_target(row: Dict[str, Any]) -> str:
+    """The repo and optional PR in a fix header distinguish simultaneous fixes in one chat."""
+    return f"repo {row['full_name']}" + (f", PR #{row['pr_number']}" if row.get("pr_number") else "")
+
+
 async def request_fix(row: Dict[str, Any], why: str, details: str, key: str) -> bool:
     """Ask the chat's engine to fix something, as the next turn of that chat. Counted; stuck past the limit."""
     sid, fn = row["sid"], row["full_name"]
@@ -481,8 +486,7 @@ async def request_fix(row: Dict[str, Any], why: str, details: str, key: str) -> 
         return False
     st().update(sid, fn, fix_rounds=rounds, exec="running")
     prompt = "\n".join([
-        f"{FIX_MARKER} {why} (vòng sửa {rounds}/{MAX_FIX_ROUNDS}, repo {fn}"
-        + (f", PR #{row['pr_number']}" if row.get("pr_number") else "") + ")",
+        f"{FIX_MARKER} {why} (vòng sửa {rounds}/{MAX_FIX_ROUNDS}, {_fix_target(row)})",
         details,
         "",
         "Làm đúng thứ tự: 1) tái hiện ĐÚNG lỗi này ở máy, trong thư mục làm việc của repo (chạy lại đúng lệnh đã đỏ); "
@@ -605,6 +609,12 @@ async def _after_turn_repo(sid: str, brain: str, repo: Dict[str, Any], user_mess
             gate = dict(row.get("gate") or {})
             gate.pop("ship_failed", None)
             st().update(sid, fn, gate=gate, exec="done" if row.get("head_sha") else "idle", stuck_reason="")
+        elif row.get("exec") == "running" and row.get("ci") == "red":
+            # request_fix set running before starting this turn. With no patch there is no push
+            # to clear it, and the watcher will not start another fix for the same SHA.
+            header = str(user_message or "").lstrip().partition("\n")[0]
+            if header.startswith(FIX_MARKER) and header.endswith(f", {_fix_target(row)})"):
+                st().update(sid, fn, exec="done")
         # A review round that changed nothing: the author weighed the findings and rejected them (spec 10). Its
         # reasons are in the chat; the findings no longer hold the merge.
         if row and _is_review_turn(user_message) and (row.get("gate") or {}).get("review_open"):
