@@ -18986,6 +18986,12 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     elif to == identity.OWNER_ID:
         route = _report_route(owner_chat, brain, kind, quiet=quiet if scheduled else (quiet or filtered),
                               filtered=False if scheduled else filtered)
+        # Only an explicit mute of this failed check suppresses its web card. The task
+        # remains pending on the Tasks page. Normal quiet delivery still reaches the chat.
+        if (route.get("chat") and dec.get("why") == "muted" and dec.get("level") == "urgent"
+                and isinstance(viec, dict) and viec.get("kind") == "task" and viec.get("status") == "kiem"):
+            # Without a chat copy the filtered inbox item must not be hidden behind a chat dot.
+            route["chat"] = ""
     else:
         route = _account_report_route(owner_chat, brain, to)
     chat = route.get("chat") or ""

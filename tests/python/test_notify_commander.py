@@ -152,6 +152,24 @@ for i in range(5):
 rep = [x for x in inbox.danh_sach(300) if x["title"].startswith("Javis chưa dùng được")]
 check("an urgent notice is never filtered as a repeat", len(rep) == 5 and not any(x.get("filtered") for x in rep), rep)
 
+# A targeted mute also suppresses the failed-check card in the originating web chat.
+review = "Review found 2 issues: Localized docs"
+review_args = dict(kind="report", level="urgent", viec={"kind": "task", "status": "kiem"})
+rule = NP.set_rule("job", NP.signature(review), "mute", set_by="owner")
+sent.clear()
+ok, _ = run(main._notify_owner("web:" + core, review, **review_args))
+check("muted review stays filtered without a web card", ok and not sent and items()[review]["why"] == "muted", sent)
+sent.clear()
+run(main._notify_owner("web:" + core, review, **dict(review_args, viec={"kind": "task", "status": "done"})))
+check("other task results still reach the originating chat", len(sent) == 1, sent)
+sent.clear()
+run(main._notify_owner("web:" + core, "Review found 1 issue: Imports", **review_args))
+check("a different review still reaches its chat", len(sent) == 1, sent)
+NP.undo(rule["id"])
+sent.clear()
+run(main._notify_owner("web:" + core, review, **review_args))
+check("undo restores review cards", len(sent) == 1, sent)
+
 # ---- 3. feedback and Javis Core's own changes ----
 sent.clear()
 # A system notice has no brain: Javis Core speaks in the default brain's Core chat.
