@@ -6,6 +6,13 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.764.0] - 2026-12-18
+### Thêm mới
+- **Quay lại bản trước của một gói.** Cập nhật gói xong, bản cũ được giữ lại; thẻ gói trên Store có nút "Quay lại bản trước", bấm lần nữa là lên lại bản mới.
+- **Cập nhật hỏng thì tự trả lại bản đang chạy**, không để gói nửa vời.
+### Bảo mật
+- **Sẵn sàng cho gói có chữ ký.** Khi Javis có khoá của kho, gói từ Store sai hoặc thiếu chữ ký không được cài và được ghi vào nhật ký bảo mật. Hiện chưa có khoá nào nên Store chạy như cũ.
+
 ## [0.763.0] - 2026-12-18
 ### Cải thiện
 - **Javis tự thu gọn dữ liệu Codex khi máy rảnh** trên Docker Compose dùng ổ riêng mặc định. Khi hai tệp vượt 2 GB, Javis chỉ dọn phiên đủ điều kiện đã kết thúc hơn 7 ngày và không còn nhật ký gốc. Javis kiểm tra bản sao lưu trước khi thay dữ liệu và thử lại sau nếu Codex đang bận.
