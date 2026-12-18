@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.762.1] - 2026-12-18
+### Fixed
+- **Muted review cards stay out of web chat.** When you mute a specific failed check, you can still review the task on the Tasks page.
+
 ## [0.762.0] - 2026-12-18
 ### Added
 - **Connect API key accounts from chat.** Javis checks for duplicates and saves the account in Apps with read-only access by default.
