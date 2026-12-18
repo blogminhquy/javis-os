@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.765.1] - 2026-12-18
+### Fixed
+- **Sending a reply from the agent panel keeps the bot on duty.** The inbox credits the AI even if you edit the card. If you already chose to reply yourself, that choice stays in effect.
+
 ## [0.765.0] - 2026-12-18
 ### Improved
 - Javis prioritizes recently used pages and skips idle preloading when the browser requests data saving.
