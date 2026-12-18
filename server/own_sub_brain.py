@@ -196,10 +196,14 @@ _found: dict = {}
 _found_lock = threading.Lock()
 
 
+_found_gen = [0]   # bumped by forget(): an answer computed across a forget() is never kept
+
+
 def forget() -> None:
     """Drop every kept find() answer (after a write of an ownership key, a create, a release)."""
     with _found_lock:
         _found.clear()
+        _found_gen[0] += 1
 
 
 def _signature(base: Path) -> tuple:
@@ -233,13 +237,17 @@ def find(user_id, parent=None, brains_dir=None) -> list:
     now = time.monotonic()
     with _found_lock:
         hit = _found.get(key)
+        gen = _found_gen[0]
     if hit is not None and hit[0] == sig and 0 <= now - hit[1] < FIND_TTL_S:
         return [dict(x) for x in hit[2]]
     out = _find(uid, want, base)
     with _found_lock:
-        if len(_found) > 256:
-            _found.clear()
-        _found[key] = (sig, now, [dict(x) for x in out])
+        # A key written while this answer was computed (same mtime tick) would leave it stale: keep it only when no
+        # forget() ran in between.
+        if gen == _found_gen[0]:
+            if len(_found) > 256:
+                _found.clear()
+            _found[key] = (sig, now, [dict(x) for x in out])
     return out
 
 
