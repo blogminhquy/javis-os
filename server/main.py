@@ -41461,7 +41461,7 @@ inbox_agent_chat.register_routes(app, inbox_agent_chat.Deps(
     turn_session=lambda chat_key, agent: str((_TG_SESS.get(_agent_sess_key(chat_key, agent)) or {}).get("sid") or ""),
     refuse=lambda text: project_context.blocked_reason(text),
     # A reply card's Send: the inbox's own Send, so the message goes out and is recorded as when typed in the box.
-    send=lambda conv_id, text: conversations_routes.owner_reply(conv_id, text),
+    send=lambda conv_id, text: conversations_routes.owner_reply(conv_id, text, via="agent_chat", take_over=False),
     # Its "Bot học câu này": the same hook as the inbox's own draft Send.
     learn_owner=chatbot_runtime.learn_from_owner,
     staged_file=_inbox_staged_file,

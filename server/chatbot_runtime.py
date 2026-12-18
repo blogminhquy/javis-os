@@ -451,7 +451,8 @@ def _person_answered_since(cfg: dict, meta: dict, since: float) -> bool:
     try:
         aid, kenh = _tai_khoan_cua(cfg, meta or {})
         rows = conversations.tin_gan_day(kenh, aid, str((meta or {}).get("chat_id") or ""), 30)
-        return any(r.get("sender_type") == "human" and float(r.get("created_at") or 0) >= since for r in rows)
+        return any(r.get("sender_type") == "human" and not conversations.is_tool_message(r)
+                   and float(r.get("created_at") or 0) >= since for r in rows)
     except Exception:      # noqa: BLE001 - cannot tell: ring, a needless bell beats a missed customer
         return False
 
@@ -1102,7 +1103,7 @@ def ngu_canh_nhom(meta: dict, kenh: str, tai_khoan: str) -> str:
             continue
         if len(chu) > NGU_CANH_CHU:
             chu = chu[:NGU_CANH_CHU - len(LUOC)].rstrip() + LUOC
-        loai = x.get("sender_type")
+        loai = conversations.inbox_message(x).get("sender_type")
         ten = "Bot" if loai == "ai" else "Chủ" if loai == "human" else (chatbot_reply_policy.clean_chat_text(x.get("sender_name"), 40) or "Khách")
         dong.append(f"{ten}: {chu}")
     tong = sum(len(d) + 1 for d in dong)
@@ -1279,7 +1280,7 @@ def _history_entries(rows: list) -> list:
     customer heard them from."""
     out = []
     for x in rows:
-        who = str(x.get("sender_type") or "")
+        who = str(conversations.inbox_message(x).get("sender_type") or "")
         role = _HISTORY_ROLES.get(who)
         text = chatbot_reply_policy.strip_hidden(_with_file_content(x)).strip()
         if role and text:
@@ -1337,18 +1338,6 @@ def private_history(cfg: dict, meta: dict, limit: int, question: str = "") -> li
         return []
 
 
-def _sent_by_engine(row: dict) -> bool:
-    """A stored message an engine sent with a tool (`inbox_reply`, a Zalo send tool): `metadata.via == "tool"`."""
-    md = row.get("metadata")
-    if md is None:
-        try:
-            import json
-            md = json.loads(row.get("metadata_json") or "{}")
-        except Exception:      # noqa: BLE001
-            md = {}
-    return isinstance(md, dict) and md.get("via") == "tool"
-
-
 def _unseen(rows: list, history: list) -> list:
     """`rows` minus the bot's own words its RAM history already holds: its stored replies, and what it sent itself with
     a tool during a turn. A stored `ai` message that matches none of the recent replies (a draft the owner rewrote and
@@ -1356,7 +1345,7 @@ def _unseen(rows: list, history: list) -> list:
     said = [str(e.get("content") or "") for e in history if e.get("role") == "assistant"][-_RECENT_REPLIES:]
     out = []
     for x in rows:
-        if x.get("sender_type") == "ai" or (x.get("sender_type") == "human" and _sent_by_engine(x)):
+        if x.get("sender_type") == "ai" or conversations.is_tool_message(x):
             text = str(x.get("text") or "")
             if not _words(text) or any(_covered(text, s) for s in said):
                 continue
@@ -1459,18 +1448,22 @@ def full_turn_catch_up(sess: dict, cfg: dict, meta: dict, question: str, limit: 
         aid, kenh = _tai_khoan_cua(cfg or {}, m)
         rows, newest = conversations.history_window(kenh, aid, str(m["chat_id"]), n + 1)
         mark = sess.get(FULL_MARK)
-        if mark is not None and not any(x.get("sender_type") == "ai" and int(x.get("id") or 0) > int(mark)
-                                        for x in rows):
+
+        # The separate agent discussion never reaches this engine thread. Include its approved replies in the note.
+        def own_turn(row):
+            return row.get("sender_type") == "ai" and conversations.sent_via(row) != "agent_chat"
+
+        if mark is not None and not any(own_turn(x) and int(x.get("id") or 0) > int(mark) for x in rows):
             # Issue #2073: the previous turn sent nothing (it failed, or the bot chose silence), so its note may never
             # have reached the engine thread: show what it was shown again rather than lose a staff message.
             mark = sess.get(FULL_MARK_PREV, mark)
         sess[FULL_MARK_PREV], sess[FULL_MARK] = mark, int(newest or 0)
         if mark is None:
-            last_reply = max((i for i, x in enumerate(rows) if x.get("sender_type") == "ai"), default=-1)
+            last_reply = max((i for i, x in enumerate(rows) if own_turn(x)), default=-1)
             rows = rows[last_reply + 1:]
         else:
             rows = [x for x in rows if int(x.get("id") or 0) > int(mark)]
-        rows = [x for x in _without_current(rows, m, q) if x.get("sender_type") in ("human", "customer")]
+        rows = [x for x in _without_current(rows, m, q) if not own_turn(x)]
         lines = []
         for e in _history_entries(rows):
             text = e["content"]
