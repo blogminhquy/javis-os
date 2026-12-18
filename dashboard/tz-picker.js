@@ -120,5 +120,33 @@
     } catch (e) { return ""; }
   }
 
-  window.JavisTz = { detect: detect, offsetLabel: offsetLabel, offsetMinutes: offsetMinutes, options: options, nowIn: nowIn };
+  // The same source runs standalone in a short-lived worker. Only zone names and offsets cross the boundary.
+  if (typeof window === "undefined") {
+    self.postMessage(all());
+    return;
+  }
+  var preparing;
+  function prepare() {
+    if (_all) return Promise.resolve();
+    if (preparing) return preparing;
+    preparing = new Promise(function (done) {
+      var worker, timer;
+      function finish(rows) {
+        clearTimeout(timer);
+        if (worker) worker.terminate();
+        if (!_all && Array.isArray(rows) && rows.length) _all = rows;
+        // If workers are blocked, options() still has the synchronous path.
+        done();
+      }
+      try {
+        worker = new Worker("/static/tz-picker.js");
+        worker.onmessage = function (e) { finish(e.data); };
+        worker.onerror = function (e) { e.preventDefault(); finish(); };
+        timer = setTimeout(finish, 4000);
+      } catch (e) { finish(); }
+    });
+    return preparing;
+  }
+
+  window.JavisTz = { prepare: prepare, detect: detect, offsetLabel: offsetLabel, offsetMinutes: offsetMinutes, options: options, nowIn: nowIn };
 })();

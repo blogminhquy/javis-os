@@ -16,6 +16,8 @@
       return () => { cancelled = true; if (off) off(); };
     },
     replaceIn(raw, put, ctx) {
+      // The controls also upgrade saved Markdown lists without an explicit card.
+      if (/^[ \t>]*[-*+][ \t]+\[[ xX]\][ \t]+/m.test(raw)) window.JavisNapCham.cho("visuals");
       return raw.replace(/<!--\s*JAVIS_CARD:\s*([\s\S]*?)\s*-->/g, block => {
         const id = "vc-wait-" + (++next);
         ready(() => {

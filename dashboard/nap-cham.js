@@ -10,11 +10,9 @@
    Hai đường nạp, để không có chỗ nào thấy "module chưa sẵn sàng":
    - TRANG: console.js renderPage chờ `JavisNapCham.cho(nhóm)` trước khi vẽ trang đó. Chỗ gọi chéo (thông báo mở một
      nhóm Teams, nút Store ở trang Cộng sự...) cũng chờ đúng nhóm nó cần.
-   - NỀN: trang mở xong và rảnh thì nạp nốt mọi nhóm, lần lượt, đúng thứ tự cũ trong index.html. Nên hầu như lúc người
-     dùng bấm sang trang khác thì code đã nằm sẵn, chỉ khác là nó không còn chặn lúc mở app.
+   - Background loading is limited to recent and common groups. All other groups wait for demand.
 
-   File trong một nhóm chạy ĐÚNG thứ tự khai (nhóm sau có thể dựa vào nhóm trước); hỏng một file thì nhóm vẫn báo xong để
-   trang tự hiện câu "chưa sẵn sàng" như cũ, không treo. */
+   Files execute in declaration order. A failed download can be retried on the next visit. */
 (function () {
   "use strict";
 
@@ -36,7 +34,10 @@
       var laCss = /\.css(\?|$)/.test(url);
       var s = document.createElement(laCss ? "link" : "script");
       if (laCss) { s.rel = "stylesheet"; s.href = url; } else { s.src = url; s.async = false; }
-      s.onload = function () { xong(true); };
+      s.onload = function () {
+        xong(true);
+        if (window.JavisCheckLazyAsset) window.JavisCheckLazyAsset(url);
+      };
       s.onerror = function () { delete daNap[url]; xong(false); };
       (laCss ? document.head : document.body).appendChild(s);
     });
@@ -54,7 +55,11 @@
     if (!ds) return Promise.resolve(false);
     if (dangNhom[ten]) return dangNhom[ten];
     var p = Promise.all(ds.map(napFile));
-    dangNhom[ten] = p.then(function () { xongNhom[ten] = true; return true; });
+    dangNhom[ten] = p.then(function (results) {
+      if (results.includes(false)) { delete dangNhom[ten]; return false; }
+      xongNhom[ten] = true;
+      return true;
+    });
     return dangNhom[ten];
   }
 
@@ -72,19 +77,41 @@
   // The pages people open most go first in the background load (2026-11-05): the Tasks page used to be the last group.
   // editor (2026-11-30): the file editors (toolbar and the editor opened from chat), needed the moment a file opens.
   var UU_TIEN = ["congviec", "teams", "nhiemvu", "editor", "hoithoai"];
+  var historyKey = "javis.recentModules";
+  function recent() {
+    try {
+      return JSON.parse(localStorage.getItem(historyKey) || "[]")
+        .filter(function (k) { return typeof k === "string" && Array.isArray(bang()[k]); }).slice(0, 4);
+    } catch (e) { return []; }
+  }
+  function remember(groups) {
+    // Only module names, never an account, a chat or a URL.
+    var list = Array.from(new Set(groups.concat(recent()))).slice(0, 4);
+    try { localStorage.setItem(historyKey, JSON.stringify(list)); } catch (e) {}
+  }
+  function idle(fn) {
+    if (window.requestIdleCallback) window.requestIdleCallback(fn, { timeout: 4000 });
+    else setTimeout(fn, 50);
+  }
   function napNen() {
-    var ten = Object.keys(bang()).sort(function (a, b) {
-      var ia = UU_TIEN.indexOf(a), ib = UU_TIEN.indexOf(b);
-      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-    });
-    ten.reduce(function (truoc, t) { return truoc.then(function () { return cho(t); }); }, Promise.resolve());
+    var nav = window.navigator || {}, link = nav.connection || {};
+    var small = nav.deviceMemory && nav.deviceMemory <= 2 || link.effectiveType === "3g";
+    var member = window.JavisAccount && window.JavisAccount.member();
+    var plan = member ? ["teams", "editor"] : recent().concat(UU_TIEN, ["packs", "apps", "settings"]);
+    var queue = Array.from(new Set(plan)).slice(0, small ? 2 : 8);
+    function next() {
+      if (document.hidden || link.saveData || /2g$/.test(link.effectiveType)) return;
+      while (queue.length && daXong(queue[0])) queue.shift();
+      if (queue.length) cho(queue.shift()).then(function () { if (queue.length) idle(next); });
+    }
+    next();
   }
   function henNen() {
-    var chay = function () { setTimeout(function () { (window.requestIdleCallback || setTimeout)(napNen, { timeout: 4000 }); }, 600); };
-    if (document.readyState === "complete") chay(); else window.addEventListener("load", chay);
+    function start() { setTimeout(function () { idle(napNen); }, 600); }
+    if (document.readyState === "complete") start(); else window.addEventListener("load", start);
   }
 
-  window.JavisNapCham = { cho: cho, goi: goi, daXong: daXong, nhom: function () { return bang(); } };
+  window.JavisNapCham = { cho: cho, goi: goi, daXong: daXong, remember: remember, nhom: function () { return bang(); } };
 
   // file-editor.js is in the lazy group "editor" (2026-11-30). Until it runs, these stand in for what it puts on window,
   // so a file link or a PDF pressed before the background load still opens: the call waits for the group, then goes to

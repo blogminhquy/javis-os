@@ -951,10 +951,15 @@
     // that group before it is drawn; a redraw from elsewhere (the window gets focus after a sign-in) waits here.
     if (!window.JavisConnAccounts && window.JavisNapCham) await window.JavisNapCham.cho("packs");
     const A = window.JavisConnAccounts;
-    // The file did not arrive (nap-cham.js reports a failed file as done): say so, like the other lazy pages.
+    // A missing file can be retried on the next visit.
     if (!A) { el.innerHTML = placeholder("mcp", window.t("cs.mod_not_ready", { ten: "connect-accounts.js" })); return; }
-    let d;
-    try { d = await (await fetch("/connect/catalog")).json(); } catch (e) { el.innerHTML = placeholder("mcp", window.t("cs.cn_load_err")); return; }
+    let d, st;
+    try {
+      [d, st] = await Promise.all([fetch("/connect/catalog").then(r => r.json()), freshSettings()]);
+    } catch (e) {
+      el.innerHTML = placeholder("mcp", window.t("cs.cn_load_err"));
+      return;
+    }
     const conns = d.connections || [];
     const byId = {};
     (d.catalog || []).forEach(c => byId[c.id] = c);
@@ -964,7 +969,7 @@
     const cat = (d.catalog || []).filter(c => !c.replaced_by || conns.some(x => x.connector_id === c.id));
     byId.custom = { id: "custom", name: window.t("cs.cn_custom_name"), icon: "star", category: "Khác",
                     description: window.t("cs.cn_custom_desc"), auth_type: "apikey" };
-    const st = await freshSettings();
+    if (!el.isConnected) return;
     const main = (st.model && st.model.main) || {};
     const provs = (st.model && st.model.providers) || [];
     // MỌI provider Javis hỗ trợ đều gọi được kho Kết nối: hai CLI (Claude Code, Codex) đi
@@ -1043,12 +1048,6 @@
         + '</div></details>'
       : "";
     el.innerHTML = warn + banMoCoi + banDiKem
-      // Hai TAB, không phải một mạch cuộn. Trang này gộp hai danh sách rất khác nhau:
-      // thứ đang chạy, và thứ có thể đấu thêm. Gộp lại thì người đã đấu vài chục tài
-      // khoản phải cuộn qua hết đống đó mới tới chỗ đấu cái mới.
-      //
-      // Cả hai khối đều NẰM TRONG DOM, chỉ ẩn đi - phần dây nối bên dưới tìm theo id và
-      // chạy một lần cho cả hai, nên đổi tab không phải vẽ lại hay nối lại gì cả.
       + '<div id="mcpTabDaNoi"' + (_mcpTab === "danoi" ? "" : " hidden") + '>'
       + '<div class="cview-section"><h3>◆ ' + esc(window.t("cs.cn_connected_head")) + ' <span style="opacity:.5" id="connCount" data-n="' + conns.length + '">' + esc(window.t("cs.cn_account_n", { so: conns.length })) + '</span>' + infoBtn() + '</h3>'
       + infoBody(esc(window.t("cs.cn_intro")))
@@ -1078,21 +1077,11 @@
       + '<div class="prov-list" id="mcpAmbientCodex" style="margin-top:12px"></div></details>'
       + '</div>'
       + '<div id="mcpTabSanCo"' + (_mcpTab === "sanco" ? "" : " hidden") + '>'
-      + '<div class="cview-section"><h3>◆ ' + esc(window.t("cs.cn_tab_sanco")) + '</h3>'
-      + '<div class="cat-tools"><input class="js-input" id="catQ" placeholder="' + esc(window.t("cs.cn_search_ph")) + '" style="max-width:220px">'
-      + '<span class="cat-filter"><button class="cat-chip on" data-catf="">' + esc(window.t("studio.all")) + '</button>' + cats.map(x => '<button class="cat-chip" data-catf="' + esc(x) + '">' + esc(categoryLabel(x)) + '</button>').join("") + '</span></div>'
-      + '<div class="cat-grid" id="catGrid">' + catalogCard(byId.custom) + groupCards(cat, conns)
-      // Facebook Messenger is set up by its own form (messenger-connect.js), but it sits in this grid like every
-      // other service (0.332.0), filed under the same category as Zalo so the category chips find it.
-      + (window.JavisMessenger && window.JavisMessenger.catCard
-        ? window.JavisMessenger.catCard((cat.find(c => c.id === "zalo") || {}).category || "") : "")
-      + catSolo(cat).map(catalogCard).join("") + '</div></div>'
-      // Hai khu kết nối sẵn của CLI: GẬP mặc định (dân thường không cần thấy) + LAZY:
-      // chỉ gọi /mcp/ambient (chậm - phải health check) khi người dùng thật sự mở ra.
       + '</div>';
     // Ba tab. Hai tab đầu chỉ đổi khối hiển thị trong trang; tab thứ ba ĐIỀU HƯỚNG sang kho
     // cài đặt - nơi có cả connector không nằm trong bản app.
     const doiTab = (v) => {
+      if (v === "sanco") mountCatalog();
       _mcpTab = v;
       const a = document.getElementById("mcpTabDaNoi");
       const b = document.getElementById("mcpTabSanCo");
@@ -1113,12 +1102,6 @@
     if (window.JavisMessenger) window.JavisMessenger.mount(document.getElementById("mcpMessenger"));
     if (window.JavisGithubRepos) window.JavisGithubRepos.mount(document.getElementById("mcpGithub"));
     if (window.JavisGateBrain) window.JavisGateBrain.mount(document.getElementById("mcpGate"));
-    el.querySelectorAll("#catGrid [data-msc-open]").forEach(b => b.onclick = () => {
-      if (window.JavisMessenger && window.JavisMessenger.openForm) window.JavisMessenger.openForm(null);
-    });
-    el.querySelectorAll("#catGrid [data-th-open]").forEach(b => b.onclick = () => {
-      if (window.JavisMessenger && window.JavisMessenger.openThreadsForm) window.JavisMessenger.openThreadsForm();
-    });
     const catalogBtn = document.getElementById("mcpDiSanCo");
     if (catalogBtn) catalogBtn.onclick = () => doiTab("sanco");
     // Từ banner mồ côi sang thẳng gói cần cài, ô tìm điền sẵn id connector. Thả người dùng vào
@@ -1150,18 +1133,6 @@
       }
     };
     document.getElementById("mcpStrict").onchange = (e) => postJson("/mcp/strict", { strict: e.target.checked });
-    // Gỡ một dịch vụ có sẵn. Luồng hỏi lại nằm trong `JavisPacks.goApp` chứ không viết lại ở
-    // đây: dấu × trên thẻ và nút Gỡ trong kho là CÙNG một hành động, nên phải hỏi y hệt nhau -
-    // hai bản sao thì sớm muộn cũng lệch, mà lệch ở đúng chỗ hỏi trước khi xoá.
-    el.querySelectorAll("[data-coreoff]").forEach(b => b.onclick = async (ev) => {
-      ev.stopPropagation();
-      const con = byId[b.dataset.coreoff] || {};
-      if (!window.JavisPacks && window.JavisNapCham) await window.JavisNapCham.cho("packs");   // nạp chậm, 0.417.0
-      if (!window.JavisPacks || !window.JavisPacks.goApp) { alert(window.t("cs.cn_reload_retry")); return; }
-      const r = await window.JavisPacks.goApp(con.name || b.dataset.coreoff, b.dataset.coreoff);
-      if (r.ok) renderConnect(el);
-      else if (!r.huy) alert(r.error);
-    });
     el.querySelectorAll("[data-coreon]").forEach(b => b.onclick = async () => {
       const r = await postJson("/connect/core-toggle", { id: b.dataset.coreon, off: false });
       if (r && r.ok) renderConnect(el);
@@ -1181,20 +1152,58 @@
     clearInterval(_healthTimer);
     refreshConnHealth(el, rows.onHealth);
     _healthTimer = setInterval(() => refreshConnHealth(el, rows.onHealth), 60000);
-    el.querySelectorAll("[data-connect]").forEach(b => b.onclick = () => openAddFlow(el, byId[b.dataset.connect], isFirst, ctx));
-    el.querySelectorAll("[data-groupopen]").forEach(b => b.onclick = () =>
-      openGroupPicker(el, b.dataset.groupopen, cat.filter(c => c.group === b.dataset.groupopen), ctx, isFirst));
-    const applyFilter = () => {
-      const q = (document.getElementById("catQ").value || "").toLowerCase();
-      const onChip = el.querySelector(".cat-chip.on");
-      const cf = onChip ? (onChip.dataset.catf || "") : "";
-      el.querySelectorAll("#catGrid .cat-card").forEach(card => {
-        const okQ = !q || card.textContent.toLowerCase().includes(q);
-        const okC = !cf || card.dataset.cat === cf;
-        card.style.display = (okQ && okC) ? "" : "none";
+    // Construct and wire the catalog only on its first visit. Switching back preserves filters.
+    function mountCatalog() {
+      const panel = el.querySelector("#mcpTabSanCo");
+      if (panel.firstChild) return;
+      panel.innerHTML = '<div class="cview-section"><h3>◆ ' + esc(window.t("cs.cn_tab_sanco")) + '</h3>'
+      + '<div class="cat-tools"><input class="js-input" id="catQ" placeholder="' + esc(window.t("cs.cn_search_ph")) + '" style="max-width:220px">'
+      + '<span class="cat-filter"><button class="cat-chip on" data-catf="">' + esc(window.t("studio.all")) + '</button>' + cats.map(x => '<button class="cat-chip" data-catf="' + esc(x) + '">' + esc(categoryLabel(x)) + '</button>').join("") + '</span></div>'
+      + '<div class="cat-grid" id="catGrid">' + catalogCard(byId.custom) + groupCards(cat, conns)
+      // Facebook Messenger is set up by its own form (messenger-connect.js), but it sits in this grid like every
+      // other service (0.332.0), filed under the same category as Zalo so the category chips find it.
+      + (window.JavisMessenger && window.JavisMessenger.catCard
+        ? window.JavisMessenger.catCard((cat.find(c => c.id === "zalo") || {}).category || "") : "")
+      + catSolo(cat).map(catalogCard).join("") + '</div></div>';
+      el.querySelectorAll("#catGrid [data-msc-open]").forEach(b => b.onclick = () => {
+        if (window.JavisMessenger && window.JavisMessenger.openForm) window.JavisMessenger.openForm(null);
       });
-    };
-    document.getElementById("catQ").oninput = applyFilter;
+      el.querySelectorAll("#catGrid [data-th-open]").forEach(b => b.onclick = () => {
+        if (window.JavisMessenger && window.JavisMessenger.openThreadsForm) window.JavisMessenger.openThreadsForm();
+      });
+      // Gỡ một dịch vụ có sẵn. Luồng hỏi lại nằm trong `JavisPacks.goApp` chứ không viết lại ở
+      // đây: dấu × trên thẻ và nút Gỡ trong kho là CÙNG một hành động, nên phải hỏi y hệt nhau -
+      // hai bản sao thì sớm muộn cũng lệch, mà lệch ở đúng chỗ hỏi trước khi xoá.
+      el.querySelectorAll("[data-coreoff]").forEach(b => b.onclick = async (ev) => {
+        ev.stopPropagation();
+        const con = byId[b.dataset.coreoff] || {};
+        if (!window.JavisPacks && window.JavisNapCham) await window.JavisNapCham.cho("packs");   // nạp chậm, 0.417.0
+        if (!window.JavisPacks || !window.JavisPacks.goApp) { alert(window.t("cs.cn_reload_retry")); return; }
+        const r = await window.JavisPacks.goApp(con.name || b.dataset.coreoff, b.dataset.coreoff);
+        if (r.ok) renderConnect(el);
+        else if (!r.huy) alert(r.error);
+      });
+      el.querySelectorAll("[data-connect]").forEach(b => b.onclick = () => openAddFlow(el, byId[b.dataset.connect], isFirst, ctx));
+      el.querySelectorAll("[data-groupopen]").forEach(b => b.onclick = () =>
+        openGroupPicker(el, b.dataset.groupopen, cat.filter(c => c.group === b.dataset.groupopen), ctx, isFirst));
+      const applyFilter = () => {
+        const q = (document.getElementById("catQ").value || "").toLowerCase();
+        const onChip = el.querySelector(".cat-chip.on");
+        const cf = onChip ? (onChip.dataset.catf || "") : "";
+        el.querySelectorAll("#catGrid .cat-card").forEach(card => {
+          const okQ = !q || card.textContent.toLowerCase().includes(q);
+          const okC = !cf || card.dataset.cat === cf;
+          card.style.display = (okQ && okC) ? "" : "none";
+        });
+      };
+      document.getElementById("catQ").oninput = applyFilter;
+      el.querySelectorAll(".cat-chip").forEach(ch => ch.onclick = () => {
+        el.querySelectorAll(".cat-chip").forEach(x => x.classList.remove("on"));
+        ch.classList.add("on");
+        applyFilter();
+      });
+    }
+    if (_mcpTab === "sanco") mountCatalog();
     // Search on the Connected tab: service name, account labels and the built-in sources that
     // are loaded. Typing opens the built-in section so a match there is not hidden in a fold.
     // The service cards (#connList .conn-card) are redrawn for the query: a service that matches stays whole, any
@@ -1238,11 +1247,6 @@
       if (connQ.value.trim() && w && !w.open) w.open = true;
       filterConnected();
     };
-    el.querySelectorAll(".cat-chip").forEach(ch => ch.onclick = () => {
-      el.querySelectorAll(".cat-chip").forEach(x => x.classList.remove("on"));
-      ch.classList.add("on");
-      applyFilter();
-    });
     // Lazy: chỉ tải danh sách ambient khi người dùng mở khu gập (lần đầu)
     const ambWrap = document.getElementById("ambWrap");
     if (ambWrap) ambWrap.addEventListener("toggle", () => {

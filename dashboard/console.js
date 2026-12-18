@@ -590,6 +590,31 @@
     const landGroup = groupLabelOf(id); if (landGroup) store.openGroup = landGroup;
     navigateTo(id);
   }
+  // Local diagnostic ring: time to the first frame after a page renderer returns.
+  // This is not INP. Async panels may still update. Never store URLs, account or brain names.
+  const navigationSamples = [];
+  window.JavisPagePerformance = { samples: () => navigationSamples.map(x => ({ ...x })) };
+  // Reuse the viewport together with the fetch cache, without retaining handlers or forms.
+  const viewports = new Map();
+  function saveViewport(id, view) {
+    if (!view || !["mcp", "share", "learn", "models", "plugins", "skills"].includes(id)) return;
+    viewports.delete(id);
+    if (view.scrollTop > 0) viewports.set(id, view.scrollTop);
+    if (viewports.size > 4) viewports.delete(viewports.keys().next().value);
+  }
+  function restoreViewport(id, view) {
+    if (view && viewports.has(id) && !view.scrollTop) view.scrollTop = viewports.get(id);
+  }
+  function trackNavigation(id, start, rendered) {
+    if (!Object.prototype.hasOwnProperty.call(RAIL_BY_ID, id) || document.hidden) return;
+    const gen = _renderGen;
+    Promise.resolve(rendered).then(() => requestAnimationFrame(() => {
+      if (gen !== _renderGen || document.hidden || Alpine.store("nav").active !== id) return;
+      if (!_pageTouched) restoreViewport(id, body());
+      navigationSamples.push({ page: id, ms: Math.round(performance.now() - start) });
+      if (navigationSamples.length > 80) navigationSamples.shift();
+    })).catch(() => {});
+  }
   function navigateTo(id) {
     // Trang Chatbot là TAB của trang Hội thoại từ 0.61.0: nhớ tab rồi đi tới trang đó.
     if (id === "chatbots") {
@@ -609,8 +634,10 @@
     if (store.active === id && (!tab || store.settingsTab === tab)) return;
     // A page holding unsaved edits (the mascot menu card) asks first: OK drops them, Cancel stays on the page.
     if (window.JavisLeaveGuard && !window.JavisLeaveGuard.ok()) return;
+    const start = window.performance?.now();
     const swap = () => {
       const leave = _pageLeave; _pageLeave = null;
+      if (start != null) saveViewport(store.active, body());
       if (leave) { try { leave(); } catch (e) {} }   // dọn trang cũ trước khi thay nội dung
       // (Trước 0.12.4 ở đây còn một nhát thu lớp chat phóng to. Lớp nổi đó đã bỏ - phóng to
       // giờ là chuyển hẳn sang trang Trò chuyện, và _pageLeave ở trên đã trả node về HUD.)
@@ -628,7 +655,10 @@
       document.body.classList.toggle("in-console", id !== "home");
       // Rời trang Cài đặt → cất #quickSet về holder TRƯỚC khi cviewBody bị ghi đè (giữ node + handler).
       if (id !== "settings") parkQuickSet(true);
-      if (id !== "home") renderPage(id);
+      if (id !== "home") {
+        const rendered = renderPage(id);
+        if (start != null) trackNavigation(id, start, rendered);
+      }
       recomputeGraph();
     };
     // The page changes at once, with no cross-fade (2026-12-13). A View Transition on the document made the browser
@@ -897,6 +927,10 @@
     // fetch) nếu ghi trễ (el.innerHTML=...) sẽ ghi vào node cũ ĐÃ THÁO RỜI → vô hại, không phá
     // nội dung/nút của trang mới. Đặc biệt bảo vệ các node chat mà tab Trò chuyện mượn vào
     // cviewBody (trước đây bị 1 render async trễ xoá mất → chat vỡ). Cũng hết nháy nội dung cũ.
+    // A direct Files redraw skips navigateTo. Return the borrowed editor before detaching its host.
+    if (id === "files") {
+      if (document.getElementById("fmEdit")) _fmRoiTrang();
+    }
     const fresh = el.cloneNode(false); el.parentNode.replaceChild(fresh, el); el = fresh;
     // #936: the clone keeps every attribute. The Teams page marks this node data-localdrop (its own drop zone), so after a
     // visit there the Chat page, which borrows the chat into this same node, ignored every dropped file. A new page starts
@@ -925,6 +959,7 @@
       // 2026-11-09: the page's code is still on its way: the shared "Loading..." look, not the placeholder that read
       // "<page> - in development".
       el.innerHTML = `<div class="pg-loading pg-page">${esc(window.t("common.loading"))}</div>`;
+      if (window.JavisNapCham.remember && !isMember()) window.JavisNapCham.remember(nhomCan);
       await window.JavisNapCham.cho(nhomCan);
       if (gen !== _renderGen) return;
       el.innerHTML = "";
@@ -1309,21 +1344,82 @@
 
   // Rời trang Tệp tin: TRẢ trình sửa về khoang não trước khi #cviewBody bị ghi đè, y như trang
   // Trò chuyện vẫn làm. Không trả là mất luôn node #noteEditor, và lần sau mở file ra trắng trơn.
+  let disposeFileList = null;
   function _fmRoiTrang() {
+    if (disposeFileList) disposeFileList();
+    disposeFileList = null;
     _neHideLocationSide();
     document.body.classList.remove("on-files");
     _fmSauKhiDong = null;
     _returnNoteEditor();
   }
 
+  // Large folders share the page scrollbar. Fixed row slots retain the scroll range even
+  // when the visible nodes change. Keep overlapping rows (and their buttons) in place.
+  function folderWindow(view, list, items, build) {
+    const top = document.createElement("div"), bottom = document.createElement("div");
+    const rows = new Map();
+    let frame = 0, first = -1, last = -1, height = 0, target = -1;
+    list.classList.add("fm-window");
+    list.replaceChildren(top, bottom);
+    function draw(at) {
+      frame = 0;
+      if (!list.isConnected || !view.clientHeight) return;
+      const size = parseFloat(getComputedStyle(list).getPropertyValue("--fm-slot")) || 52;
+      const offset = view.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      const start = Math.floor(offset / size);
+      const visible = Math.ceil(view.clientHeight / size) + 1;
+      const anchor = at == null ? start : at - Math.floor(visible / 2);
+      const lo = Math.max(0, Math.min(items.length - visible, anchor) - 8);
+      const hi = Math.min(items.length, Math.max(0, anchor) + visible + 8);
+      if (lo === first && hi === last && height === size) return;
+      first = lo; last = hi; height = size;
+      top.style.height = lo * size + "px";
+      bottom.style.height = (items.length - hi) * size + "px";
+      rows.forEach((node, i) => {
+        if (i < lo || i >= hi) { node.remove(); rows.delete(i); }
+      });
+      let next = bottom;
+      for (let i = hi - 1; i >= lo; i--) {
+        if (!rows.has(i)) {
+          const node = build(items[i]);
+          if (i === target) node.classList.add("fm-target");
+          list.insertBefore(node, next);
+          rows.set(i, node);
+        }
+        next = rows.get(i);
+      }
+    }
+    function schedule() { if (!frame) frame = requestAnimationFrame(() => draw()); }
+    view.addEventListener("scroll", schedule, { passive: true });
+    const resize = window.ResizeObserver && new ResizeObserver(schedule);
+    if (resize) resize.observe(view);
+    draw();
+    return {
+      reveal(name) {
+        target = items.findIndex(item => item.name === name);
+        if (target >= 0) draw(target);
+      },
+      stop() {
+        if (frame) cancelAnimationFrame(frame);
+        if (resize) resize.disconnect();
+        view.removeEventListener("scroll", schedule);
+        list.classList.remove("fm-window");
+      }
+    };
+  }
+
   async function renderFiles(el) {
     _injectExtraCss();
     let cur = "";
-    // Vào LẠI trang này trong khi trình sửa đang mượn khung của bản render cũ (openFilesAt gọi
-    // thẳng renderPage("files") nên _pageLeave không chạy) → trả node về trước, kẻo el.innerHTML
-    // bên dưới xoá luôn cả trình sửa.
-    if (document.getElementById("fmEdit")) _fmRoiTrang();
     document.body.classList.add("on-files");
+    let folder = null;
+    function stopFolder() {
+      if (folder) folder.stop();
+      folder = null;
+    }
+    let searchMode = "name", searchTimer = null, searchSeq = 0;
+    disposeFileList = () => { stopFolder(); clearTimeout(searchTimer); searchSeq++; };
     _pageLeave = _fmRoiTrang;
     const more = `<button class="s-btn-ghost fm-more" aria-label="${window.t("cs.vt_more")}">⋯</button>`;
     el.innerHTML = `<div class="fm-page">
@@ -1380,7 +1476,6 @@
     const IMG_EXTS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"];   // .svg = sửa text
     // URL tĩnh phục vụ file inline (ảnh hiện, pdf mở tab). dl=1 → ép tải về.
     const rawUrl = (rel, dl) => `/files/raw?brain=${encodeURIComponent(fbrain())}&path=${encodeURIComponent(rel)}${dl ? "&dl=1" : ""}`;
-    let searchMode = "name", searchTimer = null, searchSeq = 0;
     let homeRel = "";   // tiền tố nhà brain (server trả trong /files/list) - để cắt cho gọn khi hiện đường dẫn
 
     function resetSearchUi() {
@@ -1396,12 +1491,19 @@
     async function load(path) {
       // path === undefined → điểm vào mặc định (brain); "" = trần (ổ đĩa); chuỗi = tương đối trần
       resetSearchUi();
+      const seq = searchSeq;
+      stopFolder();
       missEl.innerHTML = "";
       listEl.innerHTML = `<div class="pg-loading">${esc(window.t("common.loading"))}</div>`;
       const qp = (path === undefined || path === null) ? "" : `&path=${encodeURIComponent(path)}`;
       let resp, d;
       try { resp = await fetch(`/files/list?brain=${encodeURIComponent(fbrain())}${qp}`); d = await resp.json().catch(() => ({})); }
-      catch (e) { listEl.innerHTML = `<div class="empty" style="padding:20px;color:var(--red)">${window.t("cs.fm_conn_err")} ${esc(e.message)}</div>`; return null; }
+      catch (e) {
+        if (seq !== searchSeq || !el.isConnected) return null;
+        listEl.innerHTML = `<div class="empty" style="padding:20px;color:var(--red)">${window.t("cs.fm_conn_err")} ${esc(e.message)}</div>`;
+        return null;
+      }
+      if (seq !== searchSeq || !el.isConnected) return null;
       if (!resp.ok || d.error) {
         const msg = d.error || (resp.status === 404
           ? window.t("cs.fm_err_404")
@@ -1424,7 +1526,8 @@
       crumb(d.root);
       const items = d.items || [];
       if (!items.length) listEl.innerHTML = `<div class="empty" style="padding:20px;text-align:center;color:var(--text3)">${window.t("cs.fm_empty_dir")}</div>`;
-      else { listEl.innerHTML = ""; items.forEach(it => listEl.appendChild(row(it))); }
+      else if (items.length > 120) folder = folderWindow(el, listEl, items, row);
+      else listEl.replaceChildren(...items.map(row));
       // Link trỏ vào chỗ không có gì: nói rõ đã tìm cái gì, đang đứng ở đâu, rồi tự đi tìm theo
       // TÊN (server khớp cả khi lệch dấu tiếng Việt) - tên trong chat hay khác tên trên đĩa.
       if (d.missing) khongThayFile(d.missing, d.home);
@@ -1540,6 +1643,7 @@
       searchInput.focus();
     }
     async function runSearch() {
+      stopFolder();
       searchTimer = null;
       const q = searchInput.value.trim();
       searchClear.hidden = !q;
@@ -1713,6 +1817,7 @@
     };
     // Sau khi nạp thư mục: cuộn tới đúng file mục tiêu + tô sáng để "tìm thấy vị trí" ngay.
     function revealFile(name) {
+      if (folder) folder.reveal(name);
       let hit = null;
       listEl.querySelectorAll(".fm-row").forEach(r => {
         r.classList.remove("fm-target");
@@ -1721,7 +1826,7 @@
       });
       if (!hit) return;
       hit.classList.add("fm-target");
-      try { hit.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
+      try { hit.scrollIntoView({ block: "center", behavior: folder ? "instant" : "smooth" }); } catch (e) {}
     }
     // Mở đúng vị trí một mục tiêu từ chat: path trong chat tương đối GỐC BRAIN, còn load() tính theo
     // TRẦN duyệt → cần ghép tiền tố brain (home) mà /files/list trả về.
@@ -3180,12 +3285,21 @@
 
   async function renderChannels(el) {
     el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
-    const [s, ...stats] = await Promise.all([freshSettings(), ...ADMIN_CH.map(achFetch)]);
-    const state = {};
-    ADMIN_CH.forEach((def, i) => { state[def.key] = achState(def, stats[i]); });
     let cur = "";
     try { cur = localStorage.getItem(ACH_TAB_KEY) || ""; } catch (e) {}
-    if (!ADMIN_CH.some(c => c.key === cur)) {
+    const state = {}, reads = {};
+    const settings = freshSettings();
+    for (const def of ADMIN_CH) {
+      reads[def.key] = achFetch(def).then(data => {
+        const status = state[def.key] = achState(def, data);
+        const dot = el.querySelector(`#ach-tab-${def.key} .ach-dot`);
+        if (dot) dot.className = "ach-dot st-" + status.state;
+      });
+    }
+    const saved = ADMIN_CH.some(c => c.key === cur);
+    const [s] = await Promise.all([settings, saved ? reads[cur] : Promise.all(Object.values(reads))]);
+    if (!el.isConnected) return;
+    if (!saved) {
       // Lần đầu: mở kênh đang chạy (hoặc đang lỗi) đầu tiên, không thì Telegram.
       const live = ADMIN_CH.find(c => ["run", "err", "start"].includes(state[c.key].state));
       cur = live ? live.key : "telegram";
@@ -3196,7 +3310,7 @@
         <div class="ach-tabs" role="tablist" aria-label="${esc(t("page.channels.title"))}">
           ${ADMIN_CH.map(c => `<button type="button" role="tab" id="ach-tab-${c.key}" data-ach-tab="${c.key}"
             aria-controls="ach-panel" aria-selected="${c.key === cur}" tabindex="${c.key === cur ? 0 : -1}">
-            ${Icons.kenh(c.key, { size: "18px" })}<span>${esc(c.tab || c.title)}</span><i class="ach-dot st-${state[c.key].state}" aria-hidden="true"></i></button>`).join("")}
+            ${Icons.kenh(c.key, { size: "18px" })}<span>${esc(c.tab || c.title)}</span><i class="ach-dot st-${state[c.key]?.state || "pending"}" aria-hidden="true"></i></button>`).join("")}
         </div>
         <section id="ach-panel" class="ach-panel" role="tabpanel" tabindex="0"></section>
         <div class="ach-opt"><label for="achTrace"><input type="checkbox" id="achTrace"${(s.chat || {}).tool_trace === true ? " checked" : ""}> ${esc(t("ach.tool_trace"))}</label>${infoBtn()}</div>
@@ -3238,7 +3352,12 @@
         }
       });
       panel.setAttribute("aria-labelledby", "ach-tab-" + key);
-      achPanel(panel, ADMIN_CH.find(c => c.key === key), s, state, el);
+      const draw = () => achPanel(panel, ADMIN_CH.find(c => c.key === key), s, state, el);
+      if (state[key]) draw();
+      else {
+        panel.textContent = t("common.loading");
+        reads[key].then(() => { if (cur === key && el.isConnected) draw(); });
+      }
     };
     el.querySelectorAll("[data-ach-tab]").forEach(btn => {
       btn.onclick = () => select(btn.dataset.achTab, true);
@@ -6569,6 +6688,8 @@
     // Đổi brain (Select Brain) → nạp lại trang quản lý đang xem theo brain mới (không cần F5)
     const gs = document.getElementById("graphSource");
     if (gs) gs.addEventListener("change", () => {
+      viewports.clear();
+      if (window.JavisFetchGop && window.JavisFetchGop.forget) window.JavisFetchGop.forget();
       const active = Alpine.store("nav").active;
       if (active !== "home") renderPage(active);
       if (isMember()) return;

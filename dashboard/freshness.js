@@ -73,8 +73,7 @@
   }
 
   /* Trả về danh sách file mà NỘI DUNG đang chạy khác nội dung máy chủ. */
-  function doLech(m) {
-    var ds = Object.keys(m.assets || {});
+  function doLech(m, ds) {
     if (!ds.length) return Promise.resolve([]);
     var ver = encodeURIComponent(m.version || "0");
     return Promise.all(ds.map(function (rel) {
@@ -227,9 +226,31 @@
   var daThu = false;
   try { daThu = sessionStorage.getItem(KHOA_DA_TAI) === "1"; } catch (e) { /* noop */ }
 
+  function assetPath(url) { return url.split("?")[0].replace(/^\/static\//, ""); }
+
+  // Check each on-demand asset once per content hash, independently of the shell marker.
+  window.JavisCheckLazyAsset = function (url) {
+    var rel = assetPath(url), hash = (m.assets || {})[rel];
+    if (!hash) return;
+    var key = "javis.checked." + rel;
+    try { if (localStorage.getItem(key) === hash) return; } catch (e) {}
+    var file = "/static/" + rel + "?v=" + encodeURIComponent(hash);
+    taiNhuTrang(file).then(function (buf) {
+      if (!buf) return;
+      if (crc32(new Uint8Array(buf)) !== hash) { baoChayBanCu([rel], daThu); return; }
+      try { localStorage.setItem(key, hash); } catch (e) {}
+    });
+  };
+
   function kiemNoiDung() {
     if (daDo()) return;
-    doLech(m).then(function (ds) {
+    // A full manifest scan would fetch every lazy group, including pages never opened.
+    var lazy = new Set();
+    try {
+      var groups = JSON.parse(document.getElementById("javis-lazy").textContent);
+      Object.values(groups).flat().forEach(function (url) { lazy.add(assetPath(url)); });
+    } catch (e) { /* old dashboard */ }
+    doLech(m, Object.keys(m.assets || {}).filter(function (key) { return !lazy.has(key); })).then(function (ds) {
       ghiDaDo(!ds.length);
       if (!ds.length) {
         try { sessionStorage.removeItem(KHOA_DA_TAI); } catch (e) { /* noop */ }

@@ -87,6 +87,8 @@
   // ============================================================
   // Chức năng 1: Terminal (nhiều tab, mỗi tab một phiên shell riêng)
   // ============================================================
+  // Two numbers only. Never retain a socket, shell contents or an xterm instance after leaving.
+  var lastSize = { cols: 80, rows: 24 };
   var _napXterm = null;   // Promise nạp thư viện, giữ lại để lần sau không tải nữa
 
   function napXterm() {
@@ -97,15 +99,15 @@
       css.rel = "stylesheet";
       css.href = "/static/vendor/xterm-5.5.0.css?v=1";
       document.head.appendChild(css);
-      taiJs("/static/vendor/xterm-5.5.0.min.js?v=1")
-        .then(function () { return taiJs("/static/vendor/xterm-addon-fit-0.10.0.min.js?v=1"); })
-        .then(ok, loi);
+      Promise.all([taiJs("/static/vendor/xterm-5.5.0.min.js?v=1"),
+        taiJs("/static/vendor/xterm-addon-fit-0.10.0.min.js?v=1")]).then(ok, loi);
     });
     return _napXterm;
   }
   function taiJs(src) {
     return new Promise(function (ok, loi) {
       var s = document.createElement("script");
+      s.async = false;  // Parallel downloads, ordered execution.
       s.src = src;
       s.onload = ok;
       s.onerror = function () { loi(new Error(window.t("term.script_err", { src: src }))); };
@@ -141,6 +143,8 @@
     var song = true;           // panel này còn đang hiển thị không (chống render trễ)
     var doi = { huy: function () { song = false; } };
     panel.innerHTML = khungCho();
+    // Only static files overlap the permission check. Never open a session before it succeeds.
+    var ready = napXterm().then(function () { return null; }, function (err) { _napXterm = null; return err; });
     fetch("/terminal/status?brain=" + encodeURIComponent(brain()))
       .then(function (r) {
         // Lỗi HTTP vẫn kèm JSON hợp lệ ({"detail":"Not Found"}) nên r.json() không ném gì;
@@ -152,7 +156,8 @@
       .then(function (st) {
         if (!song) return;
         if (!st.bat) { panel.innerHTML = khungTat(); return; }
-        return napXterm().then(function () {
+        return ready.then(function (err) {
+          if (err) throw err;
           if (!song) return;
           var t = dungTerminal(panel, st);
           doi.huy = function () { song = false; t.huy(); };
@@ -296,6 +301,7 @@
       tb.host.className = "term-host";
       hosts.appendChild(tb.host);
       tb.term = new window.Terminal({
+        cols: lastSize.cols, rows: lastSize.rows,
         fontFamily: "'JetBrains Mono','SF Mono','Fira Code',Consolas,'Liberation Mono',ui-monospace,monospace",
         fontSize: 13,
         lineHeight: 1.2,
@@ -321,7 +327,6 @@
       tb.fit = new window.FitAddon.FitAddon();
       tb.term.loadAddon(tb.fit);
       tb.term.open(tb.host);
-      try { tb.fit.fit(); } catch (e) {}
 
       // ---- bàn phím ----
       if (!ong) {
@@ -411,9 +416,8 @@
     });
 
     // ---- khung đổi cỡ (thu/mở sidebar, xoay điện thoại, kéo cửa sổ) ----
-    var ro = null;
+    var ro = null, hen = null;
     if (window.ResizeObserver) {
-      var hen = null;
       ro = new ResizeObserver(function () {
         clearTimeout(hen);
         hen = setTimeout(function () {
@@ -465,16 +469,23 @@
     var dsSid = luu ? luu.ds.slice(0, maxTab) : [""];
     dsSid.forEach(function (sid) { taoTab(sid); });
     chonTab(luu ? luu.chon : 0);
-    tabs.forEach(function (tb) { noi(tb); });
+    tabs.forEach(function (tb, i) {
+      // The active tab was already fitted by chonTab, after the tab bar took its final height.
+      if (i !== chon) { try { tb.fit.fit(); } catch (e) {} }
+      noi(tb);
+    });
     // Bù một nhát fit sau khi trình duyệt vẽ xong khung (lần fit đầu chạy lúc panel còn đang
     // dựng nên có thể đo hụt vài dòng).
-    setTimeout(function () {
+    // ResizeObserver already sends an initial notification on supported browsers.
+    if (!ro) hen = setTimeout(function () {
       var tb = tabs[chon];
       if (tb) { try { tb.fit.fit(); } catch (e) {} }
     }, 60);
 
     return {
       huy: function () {
+        clearTimeout(hen);
+        if (tabs[chon]) lastSize = { cols: tabs[chon].term.cols, rows: tabs[chon].term.rows };
         window.removeEventListener("javis-theme-change", doiTong);
         if (ro) { try { ro.disconnect(); } catch (e) {} }
         tabs.forEach(function (tb) {
