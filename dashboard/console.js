@@ -927,6 +927,8 @@
     // fetch) nếu ghi trễ (el.innerHTML=...) sẽ ghi vào node cũ ĐÃ THÁO RỜI → vô hại, không phá
     // nội dung/nút của trang mới. Đặc biệt bảo vệ các node chat mà tab Trò chuyện mượn vào
     // cviewBody (trước đây bị 1 render async trễ xoá mất → chat vỡ). Cũng hết nháy nội dung cũ.
+    // A direct Files redraw skips navigateTo. Return the borrowed editor before detaching its host.
+    if (_pageLeave === _fmRoiTrang) _fmRoiTrang();
     const fresh = el.cloneNode(false); el.parentNode.replaceChild(fresh, el); el = fresh;
     // #936: the clone keeps every attribute. The Teams page marks this node data-localdrop (its own drop zone), so after a
     // visit there the Chat page, which borrows the chat into this same node, ignored every dropped file. A new page starts
@@ -1340,7 +1342,10 @@
 
   // Rời trang Tệp tin: TRẢ trình sửa về khoang não trước khi #cviewBody bị ghi đè, y như trang
   // Trò chuyện vẫn làm. Không trả là mất luôn node #noteEditor, và lần sau mở file ra trắng trơn.
+  let disposeFileList = null;
   function _fmRoiTrang() {
+    if (disposeFileList) disposeFileList();
+    disposeFileList = null;
     _neHideLocationSide();
     document.body.classList.remove("on-files");
     _fmSauKhiDong = null;
@@ -1415,7 +1420,9 @@
       if (folder) folder.stop();
       folder = null;
     }
-    _pageLeave = () => { stopFolder(); clearTimeout(searchTimer); searchSeq++; _fmRoiTrang(); };
+    let searchMode = "name", searchTimer = null, searchSeq = 0;
+    disposeFileList = () => { stopFolder(); clearTimeout(searchTimer); searchSeq++; };
+    _pageLeave = _fmRoiTrang;
     const more = `<button class="s-btn-ghost fm-more" aria-label="${window.t("cs.vt_more")}">⋯</button>`;
     el.innerHTML = `<div class="fm-page">
       <div class="cview-section fm-browse">
@@ -1471,7 +1478,6 @@
     const IMG_EXTS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"];   // .svg = sửa text
     // URL tĩnh phục vụ file inline (ảnh hiện, pdf mở tab). dl=1 → ép tải về.
     const rawUrl = (rel, dl) => `/files/raw?brain=${encodeURIComponent(fbrain())}&path=${encodeURIComponent(rel)}${dl ? "&dl=1" : ""}`;
-    let searchMode = "name", searchTimer = null, searchSeq = 0;
     let homeRel = "";   // tiền tố nhà brain (server trả trong /files/list) - để cắt cho gọn khi hiện đường dẫn
 
     function resetSearchUi() {
