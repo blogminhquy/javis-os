@@ -163,7 +163,11 @@ def _lam_sach(m: dict) -> dict:
         "icon": _chuoi(m.get("icon"), 300),
         "download": {"url": _chuoi(tai.get("url"), 500),
                      "sha256": _chuoi(tai.get("sha256"), 64),
-                     "size": int(tai.get("size") or 0) if str(tai.get("size") or "0").isdigit() else 0},
+                     "size": int(tai.get("size") or 0) if str(tai.get("size") or "0").isdigit() else 0,
+                     # E3a: the publisher's Ed25519 signature over this zip (`pack_signing.signed_message`) and the
+                     # name of the key that made it. Checked only once Javis trusts a key (`pack_signing.enforced`).
+                     "sig": _chuoi(tai.get("sig"), 200),
+                     "key_id": _chuoi(tai.get("key_id"), 64)},
         # Để dành cho gói bán tiền sau này: có mặt từ v1 để lúc đó chỉ là một nút, không phải
         # một lần phá định dạng.
         "listing": {"price": (m.get("listing") or {}).get("price") or {},

@@ -285,6 +285,35 @@ thành bốn mục cho một thứ chủ coi là một. Gói `javis.zalo` 2.0.0 
 - Không thuộc luật này: phần lõi của kênh Zalo (đăng nhập QR, vòng đọc Hộp thư, bot trả lời) vẫn nằm trong
   `server/zalo_*.py` như trước. Luật chỉ nói về tool mới cho model gọi.
 
+## Gói Store có chữ ký và bản trước (E3a, từ 2026-12-18)
+
+Luật ở `server/pack_signing.py` (đầu file viết đủ), việc giữ và trả bản ở `pack_install.py`.
+
+- **Chuỗi được ký:** `javis-pack:v1:<id>:<version>:<sha256 hex thường của tệp zip>`, byte UTF-8, không xuống dòng,
+  Ed25519 thuần (RFC 8032). Có id và phiên bản trong chuỗi nên chữ ký của gói A 1.0 không dùng được cho gói B hay A 2.0.
+- **Chỗ để trong danh mục kho:** `download.sig` (base64 của 64 byte) và `download.key_id`, cạnh `download.sha256`.
+  `packs_store._lam_sach` giữ hai trường này; trường khác vẫn bị bỏ.
+- **Khoá tin:** `BUILTIN_KEYS` trong `pack_signing.py` (rỗng tới khi máy chủ giấy phép CL5 công bố khoá của kho) cộng
+  biến môi trường `JAVIS_PACK_KEYS="key_id=base64,..."` (khoá công khai thô 32 byte) cho test và kho tự dựng. Mục sai
+  dạng bị bỏ và ghi log, không bao giờ được tin.
+- **Chưa có khoá nào:** mọi thứ như cũ (chỉ đối chiếu sha256), màn hình không hiện gì mới.
+- **Có khoá:** gói từ kho (trang gửi `expect_sha256`, hoặc id hay địa chỉ tải có trong danh mục) phải có chữ ký hợp lệ
+  của khoá tin trên chính id, phiên bản và sha256 của tệp tải về, không thì `/packs/install-url` từ chối (cài và cập
+  nhật đều qua đây), xoá bản soi, ghi `pack_signature_refused` vào nhật ký bảo mật. Từ chối thì đọc lại danh mục một
+  lần trước khi chốt, để danh mục cache cũ không chặn oan.
+- **Tệp tự tải lên hoặc link ngoài kho:** không bị chặn vì thiếu chữ ký, chỉ ghi "chưa xác minh" và màn hình đồng ý
+  hiện thêm một khối cảnh báo. Không bao giờ cài im lặng.
+- **Bản trước:** cập nhật xong, bản bị thay chuyển sang `packs-previous/<id>/pack/` (cạnh `packs/`, không bao giờ nạp)
+  kèm hàng sổ cài của nó ở `ledger.json`. Mỗi gói giữ đúng một bản. Không giữ khi cài lại cùng số bản, khi gói thả tay
+  (không có hàng sổ) hay khi gói đổi mã (`replaces`). Dữ liệu (`plugin-data/`, sổ năng lực trong brain) dùng chung mọi
+  bản, không chép, không đụng. Gỡ gói thì xoá luôn bản trước.
+- **Cập nhật hỏng:** lỗi ở bước sau khi đặt tệp (đổi mã, ghi sổ) hoặc bản mới không nạp được trong khi bản cũ nạp được
+  thì bản cũ về chỗ cùng hàng sổ của nó, trả `restored: true`.
+- **Quay lại:** `POST /packs/rollback {id}` (owner) đổi chỗ hai bản; bản mới hơn thành bản giữ lại nên đi tiếp lên được.
+  Công tắc bật tắt giữ như hiện tại, hàng sổ trả về mang lại digest mã của chính bản đó, nên tệp bị sửa lúc nằm chờ
+  thì plugin host vẫn từ chối. Không còn bản giữ thì trả 404. Thẻ gói trên trang Store hiện nút "Quay lại bản trước"
+  khi `previous_version` có giá trị.
+
 ## Thêm đường API: khai ai được dùng (từ 2026-12-14)
 
 Mỗi đường API có một loại trong `server/route_access.json`: `owner` (chỉ chủ), `admin`, `member`, `plugin` (đường

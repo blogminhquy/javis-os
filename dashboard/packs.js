@@ -333,6 +333,12 @@
             + '</div></div>' : "")
       // Gói chưa qua review của người phát hành kho: nói dài hơn một dòng. Không chặn - ai tin
       // nguồn nào là lựa chọn của người cài - nhưng họ phải biết mình đang chọn gì.
+      // E3a: Javis trusts a signing key and this pack carries no signature by it (a zip or a link the store does
+      // not list). Allowed, but never silently.
+      + ((d.signature && d.signature.state === "unverified")
+          ? '<div class="pkm-canh vang"><div class="pkm-canh-tieu">' + ic("info")
+            + tw("store.inspect.unverified.title") + '</div><div>'
+            + tw("store.inspect.unverified.body") + '</div></div>' : "")
       + ((d._tin && d._tin.verified === false)
           ? '<div class="pkm-canh vang"><div class="pkm-canh-tieu">' + ic("info")
             + tw("store.inspect.community.title") + '</div><div>'
@@ -891,7 +897,32 @@
           : "")
       + '<button class="' + n.lop + '" data-kho-act="' + n.act + '" data-kho-id="' + esc(g.id) + '">'
       + n.nhan + '</button></div>'
+      + rollbackButton(g)
       + '</div>';
+  }
+
+  // E3a: an update keeps the version it replaced. The card offers it back on a row of its own, under the main
+  // buttons: a rare action, so it never takes the place of Update or Uninstall.
+  function rollbackButton(g) {
+    if (!g || g.nguon === "app" || !g.installed || !g.previous_version) return "";
+    return '<div class="kho-nut"><button class="kho-btn kho-btn-phu kho-btn-lui" data-kho-act="lui" data-kho-id="'
+      + esc(g.id) + '">' + ic("undo-2") + ' ' + esc(tw("store.btn.rollback")) + '</button></div>';
+  }
+
+  // Asks once, then swaps the pack back (`POST /packs/rollback`). `post` and `ask` let a test stand in for the
+  // server and the dialog. Returns the server answer, or {ok: false, huy: true} when the owner said no.
+  async function rollbackPack(g, post, ask) {
+    const name = nn(g.name, g.id);
+    const yes = await (ask || hoi)({
+      id: g.id, ten: name, icon: g.icon, phu: name,
+      tieu: tw("store.rollback.title", { ver: g.previous_version || "?" }),
+      canhTieu: tw("store.btn.rollback"),
+      than: esc(tw("store.rollback.body", { cur: g.installed_version || "?" })),
+      co: tw("store.rollback.yes"),
+    });
+    if (!yes) return { ok: false, huy: true };
+    const r = await (post || postJson)("/packs/rollback", { id: g.replaces_installed || g.id });
+    return r && r.ok ? r : { ok: false, error: (r && r.error) || tw("store.rollback_failed") };
   }
 
   // Trạng thái lưới kho. Để ở module vì mọi lần bấm tab, bấm nhóm hay đổi trang đều chỉ VẼ LẠI
@@ -1275,6 +1306,12 @@
       const act = b.dataset.khoAct;
       if (act === "cai") return tuUrl(el, g.download.url, g.download.sha256, g);
       if (act === "go") return hopGo(el, g.id);
+      if (act === "lui") {
+        return rollbackPack(g).then(r => {
+          if (r.ok) veKho(el, host, false, _kho.loai);
+          else if (!r.huy) alert(r.error);
+        });
+      }
       if (act === "addbrain") {
         b.disabled = true;
         return postJson("/packs/add-to-brain", {
@@ -1716,7 +1753,7 @@
   // chỉ gõ được đúng một chữ rồi văng con trỏ, và chỉ có gõ THẬT qua đường vẽ lại mới bắt
   // được lỗi đó.
   window.JavisPacks = { render: render, moKho: moKho, LOAI: LOAI, goApp: goApp, hoi: hoi,
-                        coBanMoi: coBanMoi, nutThe: nutThe, theKho: theKho,
+                        coBanMoi: coBanMoi, nutThe: nutThe, theKho: theKho, rollbackPack: rollbackPack,
                         ghiConTro: ghiConTro, traConTro: traConTro, veKho: veKho,
                         caiGoiKho: caiGoiKho, caiPluginZip: caiPluginZip,
                         showNeedPassword: showNeedPassword,
