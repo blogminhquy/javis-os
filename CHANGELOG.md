@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.759.0] - 2026-12-18
+### Thêm mới
+- **Bảng hạn mức gói hiện tài khoản đang chạy và đổi được ngay.** Trên cùng bảng là một viên dài hết bề ngang có logo, email và hạng gói (hoặc tên key và 4 ký tự cuối). Thẻ có nhiều tài khoản thì bấm viên để sổ danh sách, chạm một dòng là lượt sau chạy bằng tài khoản đó. Tài khoản hết lượt ghi giờ được dùng lại, cuối danh sách có lối thêm tài khoản.
+- **Model chạy bằng API key cũng có vòng hạn mức và bảng "Key và chi tiêu".** Bảng hiện số dư thật với OpenRouter (kèm giới hạn riêng của key nếu có đặt) và DeepSeek, số Javis tiêu hôm nay và tháng này, và link sang trang số dư của hãng với những hãng không cho xem số dư bằng key.
+
 ## [0.758.0] - 2026-12-17
 ### Cải thiện
 - **Người có tài khoản riêng có lại cột lịch sử chat.** Họ thấy các cuộc trò chuyện của chính mình, mở lại, đổi tên, xoá và mở cuộc mới. Chat của chủ và của người khác không bao giờ hiện ra.
