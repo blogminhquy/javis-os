@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.759.0] - 2026-12-18
+### Added
+- **The plan usage panel shows the account in use and switches it in one tap.** A full-width pill on top carries the provider's logo, the e-mail and plan (or the key's name and last four characters). With several accounts on the card the pill opens a list, and a tap makes the next turn run on that account. An account out of quota shows when it is back, and the list ends with a way to add one.
+- **Models on an API key get the usage ring too, with a "Key and spending" panel.** It shows the real balance on OpenRouter (with the key's own limit when one is set) and DeepSeek, what Javis spent today and this month, and a link to the provider's billing page for providers that give no balance to a key.
+
 ## [0.758.0] - 2026-12-17
 ### Improved
 - **People with their own account have their chat history back.** They see their own chats, open them again, rename, delete and start a new one. The owner's chats and other people's never show.
