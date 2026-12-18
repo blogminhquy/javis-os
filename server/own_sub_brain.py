@@ -19,8 +19,8 @@ display name (brain_label.py):
   (sub_brain.parent_root). A key on a main brain, or on a folder whose main brain is gone, owns nothing.
 
 What ownership gives (access.brain_allowed, access.brain_writable, sub_brain.readable_parent):
-- the account opens and writes its own Sub Brain while it is active (accounts.usable), without asking the provider;
-  every door that runs a turn still asks access.account_open first, so with no provider installed nothing runs;
+- the account opens and writes its own Sub Brain while it is open (access.account_open: active, and a permission
+  provider installed), without asking the provider for a grant; with no provider installed it opens nothing (D12);
 - its main brain is read through the Sub Brain view (notes, distilled memory, wiki, shared agents, skills and
   workflows), never written, and the owner's private folders of it (mcp_hub.account_private_rel) stay closed. Opening
   the main brain itself in a chat still needs the provider's grant. The owner picks the main brain when making the Sub
@@ -38,6 +38,7 @@ import json
 import os
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -84,20 +85,22 @@ def _read(root) -> dict:
 def _write_key(root, value) -> None:
     """Set (or, with None, remove) the ownership key, keeping every other key of the file."""
     p = Path(str(root)) / brain_label.FILE
-    d = _read(root)
-    if value is None:
-        if KEY not in d:
-            return
-        d.pop(KEY, None)
-    else:
-        d[KEY] = value
-    if d:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, p)
-    elif p.exists():
-        p.unlink()
+    with brain_label.file_lock(root):
+        d = _read(root)
+        if value is None:
+            if KEY not in d:
+                return
+            d.pop(KEY, None)
+        else:
+            d[KEY] = value
+        if d:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_name(p.name + ".tmp")
+            tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp, p)
+        elif p.exists():
+            p.unlink()
+    forget()
 
 
 def declared(root) -> tuple:
@@ -119,7 +122,7 @@ def declared(root) -> tuple:
 def owner_of(root) -> str:
     """The account that owns this Sub Brain, "" when none: the key names an account that exists now, was created at the
     time the key records, and the folder is a Sub Brain of the brain list. Whether the account is active is the
-    caller's question (accounts.usable)."""
+    caller's question (access.account_open)."""
     try:
         uid, since = declared(root)
         if not uid:
@@ -157,14 +160,16 @@ def owner_of_name(name, brains_dir=None) -> str:
 
 
 def _usable(user_id) -> bool:
-    import accounts
+    """The account is open (access.account_open: active, and a permission provider installed). Without a provider no
+    account acts at all (D12), its own Sub Brain included."""
+    import access
     import identity
     uid = identity.clean_user_id(user_id)
-    return bool(uid) and uid != identity.OWNER_ID and accounts.usable(uid)
+    return bool(uid) and uid != identity.OWNER_ID and access.account_open(uid)
 
 
 def is_own(user_id, name, brains_dir=None) -> bool:
-    """Is the brain named `name` (its entry in the brain list) the own Sub Brain of this active account."""
+    """Is the brain named `name` (its entry in the brain list) the own Sub Brain of this open account."""
     import identity
     uid = identity.clean_user_id(user_id)
     return bool(uid) and owner_of_name(name, brains_dir) == uid and _usable(uid)
@@ -183,6 +188,37 @@ def _entry(p: Path) -> dict:
             "path": str(p)}
 
 
+# find() answers, kept briefly (a new chat of an account asks, and without this every brain.json is parsed each time).
+# Key: (brains dir, account, main brain). An answer holds while the brains folder and every brain.json in it keep their
+# mtimes, and never longer than FIND_TTL_S (an account record changed by hand). Writes here call `forget`.
+FIND_TTL_S = 5.0
+_found: dict = {}
+_found_lock = threading.Lock()
+
+
+def forget() -> None:
+    """Drop every kept find() answer (after a write of an ownership key, a create, a release)."""
+    with _found_lock:
+        _found.clear()
+
+
+def _signature(base: Path) -> tuple:
+    """What a kept answer depends on: the brains folder's mtime and each visible entry's brain.json mtime."""
+    try:
+        parts = [base.stat().st_mtime_ns]
+        with os.scandir(base) as it:
+            for e in it:
+                if e.name.startswith("."):
+                    continue
+                try:
+                    parts.append((e.name, (Path(e.path) / brain_label.FILE).stat().st_mtime_ns))
+                except OSError:
+                    parts.append((e.name, 0))
+    except OSError:
+        return ()
+    return tuple(sorted(parts[1:], key=lambda x: x[0])) + (parts[0],)
+
+
 def find(user_id, parent=None, brains_dir=None) -> list:
     """The own Sub Brains of an account, by folder name, each {"folder", "label", "parent", "path"}. With `parent`, only
     those under that main brain. The account need not be active (the owner looks at a locked account's too)."""
@@ -192,6 +228,22 @@ def find(user_id, parent=None, brains_dir=None) -> list:
         return []
     want = sub_brain._clean_folder(parent) if parent else ""
     base = _brains_dir(brains_dir)
+    key = (str(base), uid, want)
+    sig = _signature(base)
+    now = time.monotonic()
+    with _found_lock:
+        hit = _found.get(key)
+    if hit is not None and hit[0] == sig and 0 <= now - hit[1] < FIND_TTL_S:
+        return [dict(x) for x in hit[2]]
+    out = _find(uid, want, base)
+    with _found_lock:
+        if len(_found) > 256:
+            _found.clear()
+        _found[key] = (sig, now, [dict(x) for x in out])
+    return out
+
+
+def _find(uid, want, base: Path) -> list:
     out = []
     try:
         entries = sorted(base.iterdir(), key=lambda x: x.name.lower())
@@ -276,6 +328,7 @@ def create(user_id, parent, name="", brains_dir=None) -> dict:
                     changed()
                 except Exception:  # noqa: BLE001 - the folders are read again within seconds anyway
                     pass
+    forget()
     return {**_entry(root), "created": True}
 
 

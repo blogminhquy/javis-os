@@ -724,6 +724,14 @@ for rel in ("skills/x/SKILL.md", "plugins/x/plugin.py", "CLAUDE.md", "memory/fac
         written.append(rel)
 check("8. ... but never its skills, plugins, memory, instruction files or ownership key",
       not written and own_sub_brain.owner_of(HOAB) == "hoa", written)
+access.clear_provider("test-d10")
+try:
+    got = call(HOA, hoa_route, "javis_write_file", {"path": "notes/no-provider.md", "content": "x\n"}, HOAB, HOA_NAME)
+    read_back = call(HOA, hoa_route, "javis_read_file", {"path": "notes/hoa-own.md"}, HOAB, HOA_NAME)
+finally:
+    access.set_provider(own_provider, "test-d10")
+check("8. provider removed mid-turn: write refused, and nothing more is read (D12)",
+      not (HOAB / "notes" / "no-provider.md").exists() and "HOA-OWN" not in read_back, f"{got[:120]} | {read_back[:120]}")
 got = call(HOA, hoa_route, "javis_read_file", {"path": str(MARKS["MARK-MAIN-NOTE"])}, HOAB, HOA_NAME)
 check("8. its main brain is read through it, read-only", "MARK-MAIN-NOTE" in got, got[:160])
 call(HOA, hoa_route, "javis_write_file", {"path": str(MAIN / "notes" / "hoa.md"), "content": "x\n"}, HOAB, HOA_NAME)

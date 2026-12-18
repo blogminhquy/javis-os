@@ -14,11 +14,31 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Optional
 
 MAX_LEN = 60
 FILE = Path("Javis") / "brain.json"
+
+# One lock per brain.json (2026-12-18): the display name (write), the main brain (sub_brain.write_parent) and the owning
+# account (own_sub_brain._write_key) are keys of the same file, each written by read-modify-write. Without one lock two
+# writers at once would drop the other's key.
+_FILE_LOCKS: dict = {}
+_FILE_LOCKS_GUARD = threading.Lock()
+
+
+def file_lock(root) -> threading.RLock:
+    """The lock every read-modify-write of this brain's `Javis/brain.json` holds."""
+    try:
+        key = str(_file(root).resolve())
+    except (OSError, RuntimeError):
+        key = str(_file(root))
+    with _FILE_LOCKS_GUARD:
+        lock = _FILE_LOCKS.get(key)
+        if lock is None:
+            lock = _FILE_LOCKS[key] = threading.RLock()
+        return lock
 
 
 def _file(root) -> Path:
@@ -51,23 +71,24 @@ def write(root, label) -> str:
     Other keys already in the file are kept, so a later setting stored there is not lost by a rename."""
     p = _file(root)
     name = clean(label)
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-        if not isinstance(d, dict):
+    with file_lock(root):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(d, dict):
+                d = {}
+        except (OSError, ValueError):
             d = {}
-    except (OSError, ValueError):
-        d = {}
-    if not name or name == Path(str(root)).name:
-        d.pop("name", None)
-    else:
-        d["name"] = name
-    if d:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, p)
-    elif p.exists():
-        p.unlink()
+        if not name or name == Path(str(root)).name:
+            d.pop("name", None)
+        else:
+            d["name"] = name
+        if d:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_name(p.name + ".tmp")
+            tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp, p)
+        elif p.exists():
+            p.unlink()
     return display(root)
 
 

@@ -231,6 +231,8 @@ def create(user_id, name="", password="") -> dict:
         records[clean] = rec
         _write(records)
     # Leftovers of an account of the same name removed before 0.756 (or by hand): the new one starts with nothing.
+    # Outside the lock, after the record is written. This also releases any own Sub Brain key still naming this id
+    # (own_sub_brain.release_account, a step of _forget_everywhere), say one a restored backup brought back.
     _forget_everywhere(clean)
     return _public(rec)
 

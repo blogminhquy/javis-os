@@ -6,14 +6,16 @@ sub_brain.readable_parent, accounts removal, the member's default brain, /me/bra
 Contract:
 1. `create` makes a Sub Brain of a main brain for one account, named after the account, unique, idempotent; ownership
    is one `account` key ({id, since}) in the Sub Brain's own Javis/brain.json.
-2. The account opens and writes its own Sub Brain with no grant and no permission provider; it reads the main brain
-   read-only through it. Another account never writes it, even when the provider says yes, and reads it only with a
+2. The account opens and writes its own Sub Brain with no brain grant, but only while a permission provider is
+   installed (D12); it reads the main brain read-only through it. Another account never writes it, even when the provider says yes, and reads it only with a
    normal brain grant. A lock closes it and keeps it.
 3. Removal releases it (the folder stays, as the owner's); a later account with the same id never owns it, even when
    the key comes back (a backup).
 4. A member with an own Sub Brain lands in it: new chats, /me/brains first and marked `own`.
 5. Through the hub the account writes notes in it, never skills, plugins or instruction files, and never the main brain.
 6. The owner routes make, list and release; an account is refused them.
+7. One lock per Javis/brain.json keeps the name, parent and account keys when written at once; find() answers are kept
+   briefly and still see a create, a release or a brain.json changed by hand at once.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -106,21 +108,19 @@ check("1. the key on a main brain owns nothing", own_sub_brain.owner_of(plain) =
 check("1. the owner's id is never an owner", own_sub_brain.declared(LANB)[0] == "lan"
       and own_sub_brain.find("owner") == [])
 
-# ---- 2. access, with no permission provider ----
-check("2. no provider: the account opens its own Sub Brain", access.brain_allowed("lan", "Lan 2"))
-check("2. no provider: and writes it", access.brain_writable("lan", "Lan 2"))
-check("2. no provider: never another account's", not access.brain_allowed("lan", "Minh")
-      and not access.brain_writable("lan", "Minh"))
-check("2. no provider: never the main brain itself", not access.brain_allowed("lan", "Main"))
-check("2. no provider: never a folder that only looks like its own", not access.brain_allowed("lan", "Lan")
-      and not access.brain_allowed("lan", "Plain"))
-check("2. the main brain is read through the Sub Brain view", sub_brain.readable_parent(LANB, "lan") == MAIN)
-check("2. ... not by another account", sub_brain.readable_parent(LANB, "minh") is None)
-check("2. the owner reads it as before", sub_brain.readable_parent(LANB, "") == MAIN)
+# ---- 2. access ----
+# D12: with no permission provider installed no account is open, so even its own Sub Brain stays shut.
+check("2. no provider: the account is not open", not access.account_open("lan"))
+check("2. no provider: it does not open its own Sub Brain", not access.brain_allowed("lan", "Lan 2"))
+check("2. no provider: nor writes it", not access.brain_writable("lan", "Lan 2"))
+check("2. no provider: nor reads the main brain through it", sub_brain.readable_parent(LANB, "lan") is None)
+check("2. no provider: nor is it listed as its own", not own_sub_brain.is_own("lan", "Lan 2")
+      and not own_sub_brain.is_own_root("lan", LANB))
 GRANT = {"brain": set(), "brain_write": set()}
 
 
 def provider(q):
+    """Routes and the socket only: never a brain grant unless a check adds one."""
     kind = q.get("kind")
     if kind in GRANT:
         return (q.get("user_id"), q.get("brain")) in GRANT[kind]
@@ -128,6 +128,16 @@ def provider(q):
 
 
 access.set_provider(provider, "test-own-sub")
+check("2. a provider with no brain grant: the account opens its own Sub Brain", access.brain_allowed("lan", "Lan 2"))
+check("2. ... and writes it", access.brain_writable("lan", "Lan 2"))
+check("2. ... never another account's", not access.brain_allowed("lan", "Minh")
+      and not access.brain_writable("lan", "Minh"))
+check("2. ... never the main brain itself", not access.brain_allowed("lan", "Main"))
+check("2. ... never a folder that only looks like its own", not access.brain_allowed("lan", "Lan")
+      and not access.brain_allowed("lan", "Plain"))
+check("2. the main brain is read through the Sub Brain view", sub_brain.readable_parent(LANB, "lan") == MAIN)
+check("2. ... not by another account", sub_brain.readable_parent(LANB, "minh") is None)
+check("2. the owner reads it as before", sub_brain.readable_parent(LANB, "") == MAIN)
 GRANT["brain"].add(("minh", "Lan 2"))
 GRANT["brain_write"].add(("minh", "Lan 2"))
 check("2. another account given it as a normal brain grant reads it", access.brain_allowed("minh", "Lan 2"))
@@ -193,6 +203,15 @@ for rel in ("skills/x/SKILL.md", "plugins/x/plugin.py", "CLAUDE.md", "memory/fac
     after = (LANB / rel).read_text(encoding="utf-8") if (LANB / rel).is_file() else None
     check(f"5. ... but never {rel}", before == after, after)
 check("5. its ownership key is untouched", own_sub_brain.owner_of(LANB) == "lan")
+built = tools("lan", LANB, "Lan 2")              # a tool list built while the provider is there
+access.clear_provider("test-own-sub")
+try:
+    got = str(as_turn("lan", lambda: run_sync(lambda: built["javis_write_file"]["call"](
+        {"path": "notes/after.md", "content": "x\n"})), LANB, "Lan 2"))
+finally:
+    access.set_provider(provider, "test-own-sub")
+check("5. the provider removed mid-turn: the next write is refused (D12)", not (LANB / "notes" / "after.md").exists(),
+      got[:160])
 got = call("lan", LANB, "Lan 2", "javis_read_file", {"path": str(MAIN / "notes" / "plan.md")})
 check("5. it reads the main brain through its Sub Brain", "MAIN-NOTE" in got, got[:160])
 got = call("lan", LANB, "Lan 2", "javis_read_file", {"path": str(MAIN / "memory" / "conversations" / "2026-12-18.md")})
@@ -242,6 +261,59 @@ r = owner_web.post("/accounts/lan/sub-brain/release", data={"brain": "Lan shop"}
 check("6. the owner releases one", r.status_code == 200 and own_sub_brain.owner_of(_BRAINS / "Lan shop") == ""
       and (_BRAINS / "Lan shop").is_dir(), r.text[:200])
 check("6. ... which the account no longer opens", not access.brain_allowed("lan", "Lan shop"))
+
+# ---- 7. one lock for brain.json, and find() kept briefly ----
+import threading            # noqa: E402
+race = _BRAINS / "Race"
+(race / "Javis").mkdir(parents=True)
+check("7. one lock per brain.json, whichever way the folder is named",
+      brain_label.file_lock(race) is brain_label.file_lock(_BRAINS / "." / "Race"))
+key = {"id": "minh", "since": accounts.get("minh")["created"]}
+
+
+def hammer(fn):
+    for i in range(150):
+        fn(i)
+
+
+writers = [threading.Thread(target=hammer, args=(lambda i: brain_label.write(race, f"Race {i % 7}"),)),
+           threading.Thread(target=hammer, args=(lambda i: sub_brain.write_parent(race, "Main" if i % 2 else "Shop"),)),
+           threading.Thread(target=hammer, args=(lambda i: own_sub_brain._write_key(race, key),))]
+for t in writers:
+    t.start()
+for t in writers:
+    t.join()
+final = json.loads((race / brain_label.FILE).read_text(encoding="utf-8"))
+check("7. three writers at once keep each other's keys (name, parent, account)",
+      final.get("name", "").startswith("Race ") and final.get("parent") in ("Main", "Shop")
+      and final.get("account") == key, final)
+own_sub_brain.release(race)
+calls = []
+real_find = own_sub_brain._find
+
+
+def counting(*a):
+    calls.append(a)
+    return real_find(*a)
+
+
+own_sub_brain._find = counting
+try:
+    own_sub_brain.forget()
+    first, second = own_sub_brain.find("lan"), own_sub_brain.find("lan")
+    check("7. a second find() right after reads no brain.json again", first == second and len(calls) == 1, len(calls))
+    extra = own_sub_brain.create("minh", "Shop")
+    check("7. a create is seen at once", [x["folder"] for x in own_sub_brain.find("minh", "Shop")] == [extra["folder"]])
+    own_sub_brain.release(extra["path"])
+    check("7. a release is seen at once", own_sub_brain.find("minh", "Shop") == [])
+    stale = json.loads((LANB / brain_label.FILE).read_text(encoding="utf-8"))
+    before = len(calls)
+    (LANB / brain_label.FILE).write_text(json.dumps({**stale, "account": {"id": "minh", "since": 1.0}}), encoding="utf-8")
+    os.utime(LANB / brain_label.FILE, ns=(1, 1))
+    check("7. a brain.json changed by hand is read again", own_sub_brain.find("lan") == [] and len(calls) > before)
+    (LANB / brain_label.FILE).write_text(json.dumps(stale), encoding="utf-8")
+finally:
+    own_sub_brain._find = real_find
 
 # ---- 3. removal ----
 old_key = json.loads((LANB / brain_label.FILE).read_text(encoding="utf-8"))

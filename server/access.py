@@ -235,8 +235,8 @@ def _own_sub_brain(user_id, brain) -> bool:
 def brain_allowed(user_id, brain, /, **about) -> bool:
     """May an account open this brain in its chat.
 
-    The owner: always. The account's own Sub Brain (own_sub_brain.py, 2026-12-18): yes while the account is active,
-    without asking the provider. Another account: only an open account the provider says yes to, asked
+    The owner: always. The account's own Sub Brain (own_sub_brain.py, 2026-12-18): yes while the account is open
+    (account_open: active, and a provider installed), without asking the provider for a grant. Another account: only an open account the provider says yes to, asked
     {"need": "member", "kind": "brain", "brain": <the brain folder's name>}. No provider, an account that is not open,
     a provider that raises: no. Never raises."""
     try:
@@ -245,6 +245,10 @@ def brain_allowed(user_id, brain, /, **about) -> bool:
             return True
         brain = str(brain or "")
         if not principal.known or not brain:
+            return False
+        # Every answer for an account starts with "is it open" (D12): no provider installed, a lock or a removal closes
+        # its own Sub Brain too.
+        if not account_open(principal.user_id):
             return False
         if _own_sub_brain(principal.user_id, brain):
             return True
@@ -274,7 +278,7 @@ def brain_writable(user_id, brain, /, **about) -> bool:
     Never raises.
 
     An account's own Sub Brain (own_sub_brain.py, 2026-12-18) is decided here, not by the provider: its account writes
-    there while it is active, and no other account ever does, whatever the provider answers (another account may only
+    there while it is open (account_open, so only while a provider is installed), and no other account ever does, whatever the provider answers (another account may only
     read it, with a normal brain grant)."""
     try:
         principal = identity.user(user_id)
@@ -282,6 +286,8 @@ def brain_writable(user_id, brain, /, **about) -> bool:
             return True
         brain = str(brain or "")
         if not principal.known or not brain:
+            return False
+        if not account_open(principal.user_id):     # D12: no provider, no write, own Sub Brain included
             return False
         import own_sub_brain
         owner = own_sub_brain.owner_of_name(brain)
