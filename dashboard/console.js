@@ -928,7 +928,9 @@
     // nội dung/nút của trang mới. Đặc biệt bảo vệ các node chat mà tab Trò chuyện mượn vào
     // cviewBody (trước đây bị 1 render async trễ xoá mất → chat vỡ). Cũng hết nháy nội dung cũ.
     // A direct Files redraw skips navigateTo. Return the borrowed editor before detaching its host.
-    if (_pageLeave === _fmRoiTrang) _fmRoiTrang();
+    if (id === "files") {
+      if (document.getElementById("fmEdit")) _fmRoiTrang();
+    }
     const fresh = el.cloneNode(false); el.parentNode.replaceChild(fresh, el); el = fresh;
     // #936: the clone keeps every attribute. The Teams page marks this node data-localdrop (its own drop zone), so after a
     // visit there the Chat page, which borrows the chat into this same node, ignored every dropped file. A new page starts
@@ -1410,10 +1412,6 @@
   async function renderFiles(el) {
     _injectExtraCss();
     let cur = "";
-    // Vào LẠI trang này trong khi trình sửa đang mượn khung của bản render cũ (openFilesAt gọi
-    // thẳng renderPage("files") nên _pageLeave không chạy) → trả node về trước, kẻo el.innerHTML
-    // bên dưới xoá luôn cả trình sửa.
-    if (document.getElementById("fmEdit")) _fmRoiTrang();
     document.body.classList.add("on-files");
     let folder = null;
     function stopFolder() {
