@@ -2480,8 +2480,9 @@ class CodexCLI:
                            "tool_call", "local_shell_call", "web_search_call")
             try:
                 creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-                proc = subprocess.Popen(
-                    args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                import codex_rebuild
+                proc = codex_rebuild.launch(
+                    subprocess.Popen, args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     cwd=self.cwd, text=True, encoding="utf-8", errors="replace", bufsize=1,
                     creationflags=creationflags, start_new_session=(os.name != "nt"),
                     env=_mark_env(codex_env(getattr(self, "codex_home", None)), self.tag),

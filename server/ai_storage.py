@@ -1,4 +1,4 @@
-"""Local AI storage targets. Only the existing Codex rollout janitor deletes files."""
+"""Measure local AI storage. Codex maintenance runs separately."""
 from __future__ import annotations
 
 import os
@@ -76,9 +76,9 @@ def parts(kind, root, walk, special, existing):
         paths = [root / name for name in names]
         special.update(paths)  # Extra accounts are already inside STATE_DIR.
         yield key, sum(walk.size(path)[0] for path in paths), cap
-    rollback = root / ".javis-codex-rollback"
-    special.add(rollback)
-    yield "rollback", walk.size(rollback)[0], 0
+    rollbacks = [root / ".javis-codex-rollback", root / ".javis-codex-rollback-previous"]
+    special.update(rollbacks)
+    yield "rollback", sum(walk.size(path)[0] for path in rollbacks), 0
 
 
 def measure(walk, special: set[Path], existing):

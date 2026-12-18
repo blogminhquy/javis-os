@@ -467,8 +467,9 @@ def _spawn(args: List[str], cwd: str, acct_home, tag: str = ""):
     env = cc.codex_env(acct_home)
     if tag:
         env = cc._mark_env(env, tag)    # what its commands leave running is adopted (tien_trinh_nen.ENV_MARK)
-    return subprocess.Popen(
-        args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, text=True,
+    import codex_rebuild
+    return codex_rebuild.launch(
+        subprocess.Popen, args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, text=True,
         encoding="utf-8", errors="replace", bufsize=1,
         creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),
         start_new_session=(os.name != "nt"), env=env)

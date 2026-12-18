@@ -8242,17 +8242,18 @@ async def _codex_log_janitor_start():
     async def _loop():
         await asyncio.sleep(420)
         while True:
+            started = time.monotonic()
             try:
                 if codex_log_janitor.enabled():
                     report = await _codex_log_sweep()
                     if not report.get("skipped"):
                         import codex_rebuild
-                        await asyncio.to_thread(codex_rebuild.maintenance, codex_log_janitor.codex_homes())
+                        await codex_rebuild.idle_windows(codex_log_janitor.codex_homes(), codex_log_janitor.enabled)
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001
                 print(f"[codex logs] loop: {type(e).__name__}: {e}", file=sys.stderr)
-            await asyncio.sleep(codex_log_janitor.INTERVAL_SECONDS)
+            await asyncio.sleep(max(60, codex_log_janitor.INTERVAL_SECONDS - (time.monotonic() - started)))
     _CODEX_LOG_TASKS.add(asyncio.create_task(_loop()))
 
 

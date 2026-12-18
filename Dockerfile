@@ -157,6 +157,9 @@ ENV JAVIS_HOST=0.0.0.0 \
 # `security_opt: [apparmor:unconfined]`) để bubblewrap khởi động được.
 ENV JAVIS_CODEX_SANDBOX=off
 
+# Compact idle Codex databases on the dedicated Compose volumes only.
+ENV JAVIS_CODEX_REBUILD=managed
+
 # 0.267.0: the release workflow stamps where this image is published (git.javisos.com/javis-os). An image built
 # somewhere else (a PC's `docker build`, then `docker save` / `docker load` onto a VPS) leaves it empty, and the Update
 # page then says that pulling cannot update it, instead of telling the owner to Redeploy (a user's VPS, 21/10/2026, ran

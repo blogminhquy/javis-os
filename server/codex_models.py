@@ -239,7 +239,9 @@ def list_models(timeout: float = 20.0, cli_path: Optional[str] = None,
         return None
 
     try:
-        proc = popen_factory(
+        import codex_rebuild
+        proc = codex_rebuild.launch(
+            popen_factory,
             [cli, "app-server"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
