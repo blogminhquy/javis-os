@@ -736,7 +736,7 @@ class BrowserPanel:
                 try:
                     await asyncio.wait_for(asyncio.to_thread(run.proc.wait), 3)
                 except asyncio.TimeoutError:
-                    self._kill(run.proc)
+                    await asyncio.to_thread(self._kill, run.proc)   # taskkill off the event loop
                 await self._teardown(run)
             finally:
                 self._stopping = False
@@ -745,7 +745,7 @@ class BrowserPanel:
 
     async def _teardown(self, run: _Run) -> None:
         await run.conn.close()
-        self._kill(run.proc)
+        await asyncio.to_thread(self._kill, run.proc)   # taskkill off the event loop
         try:
             await asyncio.to_thread(run.proc.wait, 5)
         except subprocess.TimeoutExpired:

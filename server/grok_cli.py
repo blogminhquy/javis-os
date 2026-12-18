@@ -76,7 +76,7 @@ from typing import AsyncIterator, Optional
 import child_env
 import localefmt
 import own_writes
-from claude_cli import _home_dir, _no_window, tim_binary
+from claude_cli import _home_dir, _no_window, find_binary
 
 try:                       # Python 3.11+ có sẵn; đọc TOML, KHÔNG ghi được.
     import tomllib
@@ -142,7 +142,7 @@ def find_grok_cli() -> Optional[str]:
                 return envp
         except Exception:
             pass
-    cli = tim_binary("grok")
+    cli = find_binary("grok")
     if cli:
         return cli
     home = _home_dir()

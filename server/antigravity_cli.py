@@ -46,7 +46,7 @@ from typing import AsyncIterator, Optional
 import child_env
 import localefmt
 import own_writes
-from claude_cli import _ACTIVE_PROCS, _PROC_LOCK, _home_dir, _kill_tree, _no_window, tim_binary
+from claude_cli import _ACTIVE_PROCS, _PROC_LOCK, _home_dir, _kill_tree, _no_window, find_binary
 
 # Model mặc định khi người dùng chưa chọn gì. KHÔNG phải bảng model: chỉ là hạt giống để lượt
 # đầu chạy được nếu `agy models` chưa kịp trả lời. Danh sách thật luôn lấy từ CLI.
@@ -78,7 +78,7 @@ def find_antigravity_cli() -> Optional[str]:
                 return envp
         except Exception:
             pass
-    cli = tim_binary("agy")
+    cli = find_binary("agy")
     if cli:
         return cli
     home = _home_dir()
