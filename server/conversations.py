@@ -847,6 +847,7 @@ def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Op
                 # `zalo_personal_channel.catch_up`) may be older than the last one stored: it must not become the
                 # "last message" of the conversation. Live messages keep the old rule (the last written is the last).
                 newest = "(? = 0 OR last_message_at IS NULL OR ? >= last_message_at)"
+                last_sender = "ai" if is_tool_message(e) else e["sender_type"]
                 db.execute(
                     "UPDATE conversations SET"
                     f" last_message=CASE WHEN {newest} THEN ? ELSE last_message END,"
@@ -858,7 +859,7 @@ def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Op
                     " email=CASE WHEN ?!='' THEN ? ELSE email END,"
                     " hidden=CASE WHEN ?=1 THEN 0 ELSE hidden END"
                     " WHERE id=?",
-                    (lt, ts, tom, lt, ts, e["sender_type"], lt, ts, ts, them_chua_doc, now, phone, phone, email, email,
+                    (lt, ts, tom, lt, ts, last_sender, lt, ts, ts, them_chua_doc, now, phone, phone, email, email,
                      email, email, unhide, conv_id))
                 # 6. NHÓM chỉ giữ GIU_TIN_NHOM tin gần nhất (cùng giao dịch: không có lúc nào kho chứa thừa). `message_count` vẫn là số tin
                 # từng nhận, không giảm theo.
@@ -2370,6 +2371,7 @@ def _pinned_ids(db, conversation_id: int) -> List[int]:
 
 
 def _pin_snap(m: dict) -> dict:
+    m = inbox_message(m)
     md = m.get("metadata") if isinstance(m.get("metadata"), dict) else {}
     return {"sender_type": str(m.get("sender_type") or ""), "sender_name": str(m.get("sender_name") or ""),
             "message_type": str(m.get("message_type") or "text"), "text": str(m.get("text") or "")[:_PIN_TEXT],
@@ -2998,6 +3000,27 @@ def _trung_vi(xs: list) -> Optional[float]:
 # `via` is the owner pressing Send in the inbox (perhaps on a bot draft): a person, so it stays a manual reply. A new
 # machine path that writes `human` rows adds its `via` here.
 JAVIS_SENT_VIA = ("tool",)
+
+
+def sent_via(row: dict) -> str:
+    """Read the origin from an inbox event or a raw history row. A bare tu_javis also marks manual sends."""
+    md = row.get("metadata")
+    if md is None:
+        md = _loads(row.get("metadata_json"), {})
+    if not isinstance(md, dict) or md.get("tu_javis") != 1:
+        return ""
+    return str(md.get("via") or "")
+
+
+def is_tool_message(row: dict) -> bool:
+    return row.get("sender_type") == "human" and sent_via(row) in JAVIS_SENT_VIA
+
+
+def inbox_message(row: dict) -> dict:
+    """Keep tool sends distinct from the chat bot's own turns in storage, but attribute them to AI in the inbox."""
+    return dict(row, sender_type="ai", sender_name="Javis") if is_tool_message(row) else row
+
+
 # The sender as the Stats tab counts it: "javis" for such a row, else the stored sender. The LIKE test keeps the JSON
 # functions off every other row (the Stats query can see hundreds of thousands), and `json_valid` keeps an odd stored
 # value from failing the whole query.

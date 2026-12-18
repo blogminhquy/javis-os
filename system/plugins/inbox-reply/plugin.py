@@ -4,8 +4,8 @@ The inbox (Hội thoại page) already lets the owner type a reply that goes out
 (`routes.conversations.owner_reply`: Messenger and Instagram through the Page's Send API, Telegram and Zalo bots with
 their token, personal Zalo through its MCP). Before this plugin an engine had no tool for that path, so it told the
 owner "there is no Messenger send tool" and asked them to paste drafts by hand. `inbox_find` locates the conversation
-(read-only); `inbox_reply` sends into it, records the message as the owner's and takes the chat over from its bot,
-like a reply typed in the inbox. Sending reaches a real customer, hence `min_mode: full`.
+(read-only); `inbox_reply` sends a message attributed to Javis without changing who handles the conversation.
+Sending reaches a real customer, hence `min_mode: full`.
 
 Safety (review of PR 1554):
 - Both tools are OWNER-ONLY (`mcp_hub.OWNER_ONLY_TOOLS`): a customer chatting with a dedicated bot must never list,
@@ -77,7 +77,7 @@ async def _find(args, ctx):
         if not c or not _in_this_brain(c, ctx):
             return "ERROR: no conversation with that id."
         n = max(1, min(int(args.get("limit") or 20), 100))
-        msgs = conversations.tin_nhan(cid, limit=n)
+        msgs = [conversations.inbox_message(m) for m in conversations.tin_nhan(cid, limit=n)]
         return _out({"ok": True, "conversation": _row(c), "messages": [
             {"from": m.get("sender_type"), "name": m.get("sender_name") or "", "text": str(m.get("text") or "")[:1000],
              "type": m.get("message_type"), "at": m.get("created_at")} for m in msgs]})
@@ -239,9 +239,9 @@ def register(ctx):
     ctx.register_tool(
         name="inbox_reply",
         description=("Send a reply into one customer conversation on its own channel (Messenger and Instagram through "
-                     "the Page, Telegram/Zalo bots, personal Zalo), as if the owner typed it in the inbox: text, images "
-                     "or files already in the brain, or both. Recorded as the owner's message; the conversation's bot "
-                     "keeps running. Send only when the owner asks; take conversation_id from inbox_find and ask back "
+                     "the Page, Telegram/Zalo bots, personal Zalo). Send text, images or files already in the brain, "
+                     "or both. The inbox attributes it to Javis and keeps the current reply mode. "
+                     "Send only when the owner asks; take conversation_id from inbox_find and ask back "
                      "when several match. Messenger only accepts messages within 24 hours of the customer's last one. "
                      "A Facebook comment takes images only, an Instagram comment text only."),
         handler=_reply, min_mode="full",

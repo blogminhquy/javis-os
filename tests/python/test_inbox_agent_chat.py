@@ -39,6 +39,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 _STATE = tempfile.mkdtemp(prefix="javis-inbox-agent-")
 os.environ["JAVIS_STATE_DIR"] = _STATE
@@ -56,9 +57,11 @@ BRAIN = Path(tempfile.mkdtemp(prefix="javis-inbox-agent-brain-"))
 import agent_lessons  # noqa: E402
 import chatbot_runtime  # noqa: E402
 import chatbot_store  # noqa: E402
+import channels  # noqa: E402
 import conversations  # noqa: E402
 import inbox_agent_chat as iac  # noqa: E402
 import sessions  # noqa: E402
+import zalo_personal_channel as zc  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 import main  # noqa: E402
 
@@ -325,6 +328,52 @@ check("a card that is not in the discussion sends but teaches nothing",
       r.status_code == 200 and r.json().get("learned") is False and r.json().get("learn_reason") == "no_card"
       and "Một câu không có trong cuộc bàn" not in _know.read_text(encoding="utf-8"), r.json())
 iac._DEPS.send = _real_send
+
+
+# Exercise the actual panel wiring, replacing only the network boundary.
+async def accept_message(*args, **kwargs):
+    return True, ""
+
+
+with patch.object(channels, "gui", accept_message):
+    panel_id = conversations.ghi_su_kien({
+        "channel": "zalo_personal", "account_id": "zalo-1", "bot_id": bot, "external_chat_id": "panel",
+        "sender_type": "customer", "sender_id": "panel", "text": "Còn hàng không?"})["conversation_id"]
+    panel_path = f"/conversations/{panel_id}"
+    sent_card = cl.post(panel_path + "/agent-chat/send",
+                        data={"text": edited, "key": iac.reply_key("Dạ còn ạ")}).json()
+    echo = {"threadId": "panel", "threadType": "dm", "senderId": "me", "isSelf": True,
+            "type": "text", "text": edited, "id": "card-echo"}
+    conn = {"id": "zalo-1", "label": "Shop"}
+    echoed = zc._ghi_lo(conn, [echo], {})
+    panel_chat = cl.get(panel_path + "/messages").json()
+    check("the Zalo echo neither duplicates the card nor makes the bot step aside",
+          echoed == (0, 1) and len(panel_chat["messages"]) == 2 and not zc.chu_vua_nhan_tay("zalo-1", "panel"))
+    answer = panel_chat["messages"][-1]
+    check("approving an edited card keeps AI on duty",
+          sent_card.get("tiep_quan") is False and panel_chat["conversation"]["mode"] == "ai", sent_card)
+    check("the card is the agent's reply in the chat and list",
+          answer["text"] == edited and answer["sender_type"] == panel_chat["conversation"]["last_sender_type"] == "ai"
+          and answer["sender_name"] == "Sale Hà Lộc", answer)
+    panel_meta = {"_kenh": "zalo_personal", "account_id": "zalo-1", "chat_id": "panel"}
+    check("the bot sees the approved card on the next turn",
+          edited in chatbot_runtime.full_turn_catch_up({}, {}, panel_meta, "Vậy gửi giúp anh", 10))
+    cl.post(panel_path + "/mode", data={"mode": "human"})
+    second_card = cl.post(panel_path + "/agent-chat/send",
+                          data={"text": "Dạ vâng", "key": iac.reply_key("Dạ vâng")}).json()
+    check("a card respects an explicit manual takeover",
+          second_card["conversation"]["mode"] == "human" and second_card["conversation"]["last_sender_type"] == "ai")
+    cl.post(panel_path + "/mode", data={"mode": "ai"})
+    direct = cl.post(panel_path + "/reply", data={"text": "Tôi nhận đơn nhé"}).json()
+    check("direct inbox Send still takes over",
+          direct["tiep_quan"] and direct["conversation"]["mode"] == direct["conversation"]["last_sender_type"] == "human")
+    cl.post(panel_path + "/mode", data={"mode": "ai"})
+    zc._ghi_lo(conn, [dict(echo, id="phone", text="Tôi vừa kiểm tra kho")], {})
+    phone = cl.get(panel_path + "/messages").json()["messages"][-1]
+    check("typing on the phone still counts as manual and the bot steps aside",
+          phone["external_message_id"] == "phone" and phone["sender_type"] == "human"
+          and zc.chu_vua_nhan_tay("zalo-1", "panel"), phone)
+
 _cmt = {"id": 0, "channel": "messenger", "channel_account_id": "messenger:page1", "external_chat_id": "cmt:1_2",
         "title": "Chị Lan"}
 _blk = iac.context_block(_cmt, [], "", [], {"bot_name": "Kim Khí"}, True)

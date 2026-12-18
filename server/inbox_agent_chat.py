@@ -110,8 +110,7 @@ class Deps:
     turn_session: Callable[[str, dict], str]
     # `refuse(text) -> reason`: "" when a rule may be stored (no key, no order-shaped sentence), as project notes.
     refuse: Callable[[str], str] = lambda text: ""
-    # `send(conv_id, text) -> dict`: send `text` to the customer as the owner, the inbox's own Send
-    # (routes/conversations.owner_reply). None: a reply card cannot be sent from the panel.
+    # Send an approved agent reply without changing who handles the chat. None disables the card's Send.
     send: Optional[Callable[[int, str], Awaitable[dict]]] = None
     # `staged_file(path) -> str`: the resolved path when `path` is a file uploaded to the chat staging folder, else "".
     # Default accepts nothing, so a turn never names a file the owner did not upload.
@@ -317,6 +316,8 @@ def _clip(text: Any, n: int) -> str:
 
 
 def _who(m: dict, conv: dict, bot_name: str) -> str:
+    if conversations.is_tool_message(m):
+        return "Javis (AI)"
     t = m.get("sender_type")
     if t == "customer":
         return "Customer" + (f" ({_clip(m.get('sender_name'), 60)})" if m.get("sender_name") else "")
@@ -939,8 +940,7 @@ def use_reply(conv_id: int, text: str) -> dict:
 
 async def send_reply(conv_id: int, text: str, key: str, learn: bool = False) -> dict:
     """A reply card's Send (2026-11-30, second pass of the panel): the words in the card, as the owner may have edited
-    them, go to the customer exactly as the inbox's own Send would (`Deps.send`: recorded as the owner's message, the
-    chat taken over from its bot like any message the owner writes by hand). The card is then kept as sent, with the
+    them, go to the customer as the agent's reply without changing the chat's mode. The card is kept as sent, with the
     words that went out, so it reads as done when the discussion is opened again. A card already sent is not sent twice
     (a double click, a second tab).
 

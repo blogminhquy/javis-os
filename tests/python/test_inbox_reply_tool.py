@@ -134,7 +134,15 @@ check("nothing sent on bad input", SENT == [], SENT)
 # 4. the inbox route still works through owner_reply
 from fastapi.testclient import TestClient  # noqa: E402
 import main  # noqa: E402
+import chatbot_runtime  # noqa: E402
 client = TestClient(main.app)
+view = client.get(f"/conversations/{fb}/messages", headers={"host": "testserver"}).json()
+check("the inbox labels a tool reply as AI in the chat and list",
+      view["messages"][-1]["sender_type"] == view["conversation"]["last_sender_type"] == "ai"
+      and view["messages"][-1]["sender_name"] == "Javis", view["messages"][-1])
+tool_meta = {"_kenh": "messenger", "account_id": "102322291424816", "chat_id": "2468"}
+check("a tool send does not count as staff handling an escalation",
+      not chatbot_runtime._person_answered_since({}, tool_meta, 0))
 fb2 = seed("1357", "Hoa", "alo shop")
 SENT.clear()
 resp = client.post(f"/conversations/{fb2}/reply", data={"text": "Dạ em nghe"}, headers={"host": "testserver"})

@@ -284,12 +284,9 @@ def _mark_owner_answered(c: dict) -> None:
 
 async def owner_reply(conv_id: int, text: str, sender_name: str = "Bạn", via: str = "",
                       take_over: bool = True, reply_to: int = 0) -> dict:
-    """Send `text` into conversation `conv_id` as the owner, on whatever channel it lives (Messenger, Instagram,
-    Telegram, Zalo...), the same path as typing in the inbox. Records it as a `human` message and takes the chat over
-    from its bot. `via` marks who sent it (`"tool"` when an engine called `inbox_reply`). `take_over=False` (the
-    `inbox_reply` tool) leaves the bot running: the owner asked Javis to pass on one message, not to mute the bot for
-    that customer. `reply_to` (a message id of this chat, 2026-11-30): in a comment thread, answer under that comment.
-    Returns a dict with `ok`."""
+    """Send on the conversation's channel. Direct inbox replies take over by default. The agent panel and
+    inbox_reply pass their origin and leave the current mode alone. In a comment thread, reply_to identifies
+    the comment to answer."""
     c = conversations.chi_tiet(int(conv_id or 0))
     if not c:
         return {"ok": False, "code": "not_found",
@@ -303,6 +300,10 @@ async def owner_reply(conv_id: int, text: str, sender_name: str = "Bạn", via: 
                                        f"message longer than {conversations.MAX_CHU} characters")}
     kenh = str(c.get("channel") or "")
     target = _comment_of(c, reply_to)
+    if via == "agent_chat":
+        import inbox_agent_chat
+        agent = inbox_agent_chat.agent_of(c)
+        sender_name = agent.get("name") or agent.get("bot_name") or "Bot"
     ok, loi = await _gui_tin(c, txt, tieng_vong=True, reply_comment=target)
     if not ok:
         return {"ok": False, "code": "send_failed", "error": loi or localefmt.chu("không gửi được", "could not send")}
@@ -316,14 +317,15 @@ async def owner_reply(conv_id: int, text: str, sender_name: str = "Bạn", via: 
         "bot_id": c.get("bot_id") or "",
         "external_chat_id": c.get("external_chat_id"), "chat_type": c.get("chat_type"),
         "chat_title": c.get("title") if c.get("chat_type") == "group" else "",
-        "sender_type": "human", "sender_name": sender_name, "message_type": "text", "text": txt,
+        "sender_type": "ai" if via == "agent_chat" else "human", "sender_name": sender_name,
+        "message_type": "text", "text": txt,
         "metadata": meta,
     })
     tiep_quan = False
     if take_over and c.get("bot_id") and str(c.get("mode") or "ai") == "ai":
         conversations.dat_che_do(c["id"], "human")
         tiep_quan = True
-    # The owner answered by hand: an A.I. draft still waiting is no longer needed (Chatbot v5).
+    # The customer has an answer, so a pending draft is no longer needed.
     conversations.clear_draft(c["id"])
     return {"ok": True, "message_id": r.get("message_id"), "tiep_quan": tiep_quan,
             "conversation": conversations.chi_tiet(c["id"])}
@@ -896,7 +898,8 @@ def register(app, deps: ConversationsDeps):
             asyncio.create_task(_fill_post_card(dict(d)))
         elif not moi and not before and _ad_card_due(d):
             asyncio.create_task(_fill_ad_card(dict(d)))
-        msgs = conversations.tin_nhan(conv_id, limit=limit, before_id=before, after_id=after)
+        msgs = [conversations.inbox_message(m) for m in
+                conversations.tin_nhan(conv_id, limit=limit, before_id=before, after_id=after)]
         d["bot_name"] = _ten_bot(str(d.get("bot_id") or ""))
         bot_id = str(d.get("bot_id") or "")
         # The agent's own icon, so its messages carry it (owner, 2026-11-22). A message keeps the icon it was sent with
