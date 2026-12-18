@@ -4105,7 +4105,7 @@ def _friendly_tool_error(err, conn_id=""):
         + (err or "").strip()[:200])
 
 
-async def validate_connection(conn_id):
+async def validate_connection(conn_id, *, api_test_path=None):
     """Gọi thử connection: đếm tool + (nếu catalog khai validate) lấy label tên shop.
     Trả {ok, label, tools, error}."""
     conn = next((c for c in mcp_store.resolved(enabled_only=False) if c["id"] == conn_id), None)
@@ -4180,8 +4180,13 @@ async def validate_connection(conn_id):
                          + "). " + goi_y}
     label = ""
     val = (conn.get("connector") or {}).get("validate")
+    # The custom API tool returns HTTP errors as *data*. An owner-requested chat check
+    # must distinguish those from a successful GET without ever returning the response body.
+    check_http = api_test_path is not None and mcp_catalog.is_api_gateway(conn.get("connector"))
+    if check_http:
+        val = {"tool": "api_request", "args": {"method": "GET", "path": api_test_path}}
     listed = {str(t.get("name")) for t in tools or [] if isinstance(t, dict) and t.get("name")}
-    if val and val.get("tool") and listed and val["tool"] not in listed:
+    if not check_http and val and val.get("tool") and listed and val["tool"] not in listed:
         # The server renamed or dropped the tool the card checks with. Calling it would fail with "tool not found" and
         # blame the owner's key, and the Connect flow deletes a connection whose check fails: a good key could no
         # longer be added at all. The tool list answered, so connect, and say so in the log for the catalog fix.
@@ -4190,6 +4195,11 @@ async def validate_connection(conn_id):
         val = None
     if val and val.get("tool"):
         res = await mcp_client.pool.call_tool(spec, val["tool"], val.get("args") or {})
+        if check_http:
+            # http_api_mcp._render emits status first, even if _clip cuts a large body.
+            match = re.match(r'^\s*\{\s*"status"\s*:\s*([0-9]{3})\s*[,}]', str(res))
+            status = int(match[1]) if match else 0
+            return {"ok": 200 <= status < 300, "status": status, "tools": len(tools)}
         if str(res).startswith("ERROR:"):
             # `stage`: the server answered and the real call turned the key down, as opposed to not reaching the
             # server at all. connect_health.note_key_check keeps only this kind of failure on the status light.

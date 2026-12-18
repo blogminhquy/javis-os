@@ -30,16 +30,16 @@ An toàn (BẮT BUỘC, không tham số nào mở được)
   chỉ riêng việc dial thử đã là chạy lệnh đó. Người dùng tự đọc lệnh rồi bật ở trang Ứng dụng.
   Không có tham số nào bật thẳng được: engine API vốn không có Bash, cho nó đẻ một stdio tự chạy
   là mở cửa hậu đúng bằng Bash.
-- Dịch vụ đã có sẵn trong Kho kết nối (Gmail, Lịch, POS...) thì KHÔNG đẻ bản "custom" song song.
-  Chúng cần đăng nhập OAuth hoặc key theo mẫu riêng; tool chỉ tay sang đúng card, vì một
-  connection rỗng token nằm lại trang Ứng dụng trông y hệt tài khoản thật mà không chạy được
-  (chính là vụ Meta Ads "xoá rồi cứ mọc lại" đã phải vá bằng tay ở `/connect/oauth/start`).
+- Supported key-based cards use the same encrypted fields as Apps. Interactive sign-in,
+  command-backed cards and credential exchanges stay in the dashboard.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import shlex
+from urllib.parse import parse_qsl, urlsplit
 
 import mcp_catalog
 import mcp_store
@@ -126,10 +126,29 @@ def _tu_kho(tu_khoa: str) -> list:
     return out
 
 
+_KEY_FIELDS = ("api_key", "api_token", "mcp_key")
+
+
+def _accepts_key(card):
+    """Only cards with a real remote or built-in service and a non-interactive API key."""
+    auth = (card or {}).get("auth") or {}
+    return bool(card and card.get("status") != "soon" and auth.get("type") == "apikey"
+                and not (card.get("command") or card.get("needs_local_browser") or auth.get("exchange"))
+                and (card.get("transport") == "internal" or
+                     (card.get("transport") in ("http", "sse") and (card.get("url") or "").startswith("https://")))
+                and not card.get("url_template")
+                and any(f.get("key") in _KEY_FIELDS for f in auth.get("fields") or []))
+
+
 def _mo_ta_card(c: dict) -> str:
     o = [f"- {c.get('name')} (card '{c.get('group') or c.get('name')}' trong Kho kết nối"
          + (f", nhóm {c.get('category')}" if c.get("category") else "") + ")"]
-    if c.get("auth_type") == "oauth":
+    if _accepts_key(mcp_catalog.get(c["id"])):
+        keys = [f["key"] + (" (optional)" if f.get("optional") else "") for f in c["fields"]]
+        o.append(f"  op=add, name=<account label>, connector_id={c['id']}, fields: " + ", ".join(keys))
+        if c["id"] == "http-api":
+            o.append("  Use a REST base URL, auth_style such as X-API-Key: {key} and a read-only test_path.")
+    elif c.get("auth_type") == "oauth":
         o.append("  Cần ĐĂNG NHẬP (OAuth) nên phải bấm ở trang Ứng dụng, Javis không đăng nhập hộ được.")
     else:
         ten_o = ", ".join(f.get("label") or f.get("key") for f in (c.get("fields") or []))
@@ -175,7 +194,7 @@ def _turn_chat() -> str:
     return "web:" + sid if t.get("kenh") == "dashboard" and sid else ""
 
 
-async def _sign_in_link(cid, name, url, perm, error, ctx, has_key=False) -> str:
+async def _sign_in_link(cid, name, url, perm, error, ctx) -> str:
     """A 401 from a server that speaks MCP OAuth: open the sign-in and hand the link back. A 401 with no OAuth: say it
     wants an API key. "" when it is neither, so the caller keeps its generic message.
 
@@ -184,7 +203,7 @@ async def _sign_in_link(cid, name, url, perm, error, ctx, has_key=False) -> str:
     send the browser back here, so it falls back to the card's Sign in button."""
     try:
         import oauth_mcp
-        if has_key or not oauth_mcp.looks_unauthorized(error):
+        if not oauth_mcp.looks_unauthorized(error):
             return ""
         import mcp_probe
         verdict = await mcp_probe.probe_mcp(url)
@@ -221,6 +240,100 @@ async def _sign_in_link(cid, name, url, perm, error, ctx, has_key=False) -> str:
             "thêm. Link hết hạn thì bấm nút Đăng nhập trên thẻ ở trang Ứng dụng. " + _xem_o_dau(cid))
 
 
+_map_imports = set()
+
+
+async def _import_map(cid):
+    import api_map
+    try:
+        await api_map.import_for_connection(cid, new=True)
+    except Exception:
+        # Discovery is optional. Never log a third-party URL or response from this task.
+        pass
+
+
+async def _add_card(args, label):
+    import mcp_client
+    import mcp_hub
+
+    card_id = _chuoi(args.get("connector_id"))
+    card = mcp_catalog.get(card_id)
+    if not _accepts_key(card):
+        return "ERROR: This card needs the Apps page or is unavailable. Check op=find."
+    if any(args.get(k) for k in ("url", "command", "args", "env", "headers", "transport")):
+        return "ERROR: Use only the card fields for a catalog connection."
+    supplied = args.get("fields")
+    schema = {f["key"]: f for f in card["auth"]["fields"]}
+    if (not isinstance(supplied, dict) or supplied.keys() - schema.keys()
+            or not all(isinstance(v, str) for v in supplied.values())):
+        return "ERROR: Supply a fields object with the exact text fields from op=find."
+    fields = {k: str(supplied.get(k, f.get("default") or "")).strip() for k, f in schema.items()}
+    missing = [k for k, f in schema.items() if not f.get("optional") and not fields[k]]
+    if missing:
+        return "ERROR: Missing fields: " + ", ".join(missing)
+    perm = _chuoi(args.get("perm")) or "readonly"
+    if perm not in mcp_catalog.PERM_RANK:
+        return "ERROR: Invalid permission."
+    is_api = mcp_catalog.is_api_gateway(card)
+    path = _chuoi(args.get("test_path"))
+    if path and (not is_api or path.startswith("//") or any(c in path for c in (":", "?", "#", "\\", ".."))):
+        return "ERROR: test_path must be a relative GET path on the custom API."
+    for k in _KEY_FIELDS:
+        secret = fields.get(k)
+        if secret and any(secret in v for v in [label, path, *(v for name, v in fields.items() if name != k)]):
+            return "ERROR: Keep the key in its credential field only."
+    if is_api:
+        try:
+            base = urlsplit(fields["base_url"])
+            if (base.scheme != "https" or not base.hostname or base.username is not None
+                    or base.query or base.fragment or "\\" in base.netloc):
+                return "ERROR: Use a plain HTTPS API base URL without credentials or query parameters."
+            fields["base_url"] = fields["base_url"].rstrip("/")
+        except ValueError:
+            return "ERROR: Invalid API base URL."
+
+    # A pending account is invisible to tool discovery. Only enable the exact row we checked.
+    cid, existing = mcp_store.stage_catalog_account(card_id, label, fields, perm)
+    if existing:
+        state = "on" if existing["enabled"] else "off"
+        return (f"Already registered with that name or configuration in Apps: {existing['id']}, "
+                f"{state}, {existing['perm']}. No changes made.")
+    if not cid:
+        return "ERROR: Could not save this card."
+    passed = False
+    status = None
+    try:
+        options = {"api_test_path": path} if is_api else {}
+        result = await mcp_hub.validate_connection(cid, **options)
+        status = result.get("status")
+        passed = bool(result.get("ok"))
+    except Exception:
+        # Upstream exceptions can contain the request URL, credentials or account data.
+        pass
+    finally:
+        finished = mcp_store.finish_catalog_check(cid, label, fields, perm, passed=passed)
+        if not passed:
+            mcp_client.pool.invalidate(cid)
+        mcp_hub.invalidate_cache()
+
+    if not finished:
+        return "ERROR: Account changed during validation. Check its current state in Apps."
+    if not passed:
+        reason = f"HTTP {status}" if status else "connection check failed"
+        hint = " Supply a valid GET test_path." if is_api and not path else ""
+        return f"ERROR: {reason}. Connection not saved." + hint
+    if is_api:
+        job = asyncio.create_task(_import_map(cid))
+        _map_imports.add(job)
+        job.add_done_callback(_map_imports.discard)
+    try:
+        mcp_hub.codex_profile("full")
+    except Exception:
+        pass
+    checked = f"GET HTTP {status}" if status else f"{result.get('tools', 0)} tools"
+    return f"Apps > Connected: {label} ({card_id}, {cid}), on, {perm}. Check: {checked}."
+
+
 async def _them(args, ctx) -> str:
     args = args or {}
     ten = _chuoi(args.get("name"))
@@ -238,9 +351,25 @@ async def _them(args, ctx) -> str:
         return ("ERROR: thiếu name - đặt tên hiển thị cho nguồn này (vd 'Context7', 'POS shop 2'). "
                 "Tên này là thứ người dùng thấy ở trang Ứng dụng.")
 
+    if any(args.get(k) for k in _KEY_FIELDS):
+        return "ERROR: Supply a connector_id and put the key in fields."
+    if args.get("connector_id") or args.get("fields") or args.get("test_path"):
+        return await _add_card(args, ten)
+
+    if url:
+        try:
+            parts = urlsplit(url)
+            names = {re.sub("[-_]", "", k.lower()) for k, _ in parse_qsl(parts.query)}
+            if parts.username is not None or names & {"apikey", "mcpkey", "accesstoken"}:
+                return "ERROR: Keep credentials out of the public URL. Use a card's fields or MCP headers."
+        except ValueError:
+            return "ERROR: Invalid MCP URL."
     if not url and not command:
         kho = _tu_kho(ten)
         if kho:
+            if any(_accepts_key(mcp_catalog.get(c["id"])) for c in kho):
+                return "No account added. Use op=add with the matching card:\n" + "\n".join(
+                    _mo_ta_card(c) for c in kho[:_FIND_MAX])
             return ("Chưa đấu gì cả. Dịch vụ này ĐÃ CÓ SẴN trong Kho kết nối, đấu bằng card của nó "
                     "chứ không tự khai:\n" + "\n".join(_mo_ta_card(c) for c in kho[:_FIND_MAX])
                     + "\nNói người dùng mở trang Ứng dụng, tìm card đó rồi bấm Kết nối. "
@@ -290,12 +419,19 @@ async def _them(args, ctx) -> str:
                 f"máy chủ Javis: `{lenh}`. Người dùng tự đọc lệnh, thấy ổn thì bật ở trang Ứng dụng "
                 f"(Javis không tự bật loại này). Mức quyền đang đặt: {perm}. " + _xem_o_dau(cid))
 
-    val = await mcp_hub.validate_connection(cid)
+    try:
+        val = await mcp_hub.validate_connection(cid)
+    except Exception:
+        val = {"ok": False, "error": "MCP connection check failed"}
     if not val.get("ok"):
         mcp_store.update_connection(cid, {"enabled": False})
         mcp_hub.invalidate_cache()
-        sign_in = await _sign_in_link(cid, ten, url, perm, val.get("error"), ctx,
-                                      has_key=bool(args.get("headers")))
+        if args.get("headers"):
+            # A remote server can quote the authorization header in its error.
+            status = re.search(r"\bHTTP\s+([1-5]\d\d)\b", str(val.get("error") or ""), re.I)
+            reason = f"HTTP {status[1]}" if status else "MCP connection check failed"
+            return f"Apps > Connected: {ten} ({cid}), off, {perm}. {reason}. Check the server and headers."
+        sign_in = await _sign_in_link(cid, ten, url, perm, val.get("error"), ctx)
         if sign_in:
             try:
                 # Light the card red with the reason now, so its Sign in button shows without waiting for a sweep.
@@ -335,22 +471,22 @@ async def _chay(args, ctx) -> str:
 def register(ctx):
     ctx.register_tool(
         "javis_add_mcp",
-        "Đấu thêm một MCP server vào kho Kết nối của Javis, để nó HIỆN ra trang Ứng dụng và MỌI bộ "
-        "não dùng chung. Dùng tool này mỗi khi người dùng bảo thêm/đấu/nối một MCP hay một nguồn "
-        "dữ liệu; TUYỆT ĐỐI không dùng `claude mcp add` hay `codex mcp add` (rơi vào config riêng "
-        "của một CLI, người dùng không thấy trên trang Ứng dụng). "
-        "op=find: tra xem Kho kết nối có sẵn dịch vụ đó chưa (gọi trước khi tự khai URL). "
-        "op=add: cần name, cộng url (MCP qua mạng) hoặc command (MCP chạy bằng lệnh). headers cho "
-        "key dạng 'Authorization: Bearer xxx'. Mức quyền mặc định là chỉ đọc; chỉ truyền perm cao "
-        "hơn khi người dùng nói rõ. Nguồn chạy bằng lệnh luôn được thêm ở trạng thái TẮT để người "
-        "dùng tự duyệt. Báo lại cho người dùng biết nó nằm ở trang Ứng dụng.",
+        "Add a connection to Apps for all brains only when the owner asks. First use op=find with a "
+        "service name. For supported cards use op=add with name, connector_id and fields. For a REST "
+        "API use connector_id=http-api, fields={base_url,api_key,auth_style}, test_path for a known "
+        "read-only GET. For custom MCP use url plus headers, or command (saved off). Never put keys "
+        "in URLs or labels. Default readonly, raise only on explicit request. Report state and access.",
         _chay,
         schema={
             "type": "object",
             "properties": {
                 "op": {"type": "string", "enum": ["add", "find"]},
-                "name": {"type": "string", "description": "Tên hiển thị ở trang Ứng dụng (op=add), "
-                                                          "hoặc từ khoá dịch vụ (op=find)"},
+                "name": {"type": "string", "description": "Account label for add or service name for find."},
+                "connector_id": {"type": "string", "description": "Key-based card ID returned by find."},
+                "fields": {"type": "object", "additionalProperties": {"type": "string"},
+                           "description": "Card fields. For http-api use base_url, api_key and auth_style "
+                                          "(default Bearer, or e.g. X-API-Key: {key})."},
+                "test_path": {"type": "string", "description": "Relative read-only GET path for http-api."},
                 "url": {"type": "string", "description": "Địa chỉ MCP, vd https://mcp.abc.com/mcp"},
                 "command": {"type": "string", "description": "Lệnh chạy MCP trên máy, vd npx"},
                 "args": {"type": "string", "description": "Tham số của lệnh, vd '-y @abc/mcp-server'"},
