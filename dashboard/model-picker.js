@@ -499,7 +499,10 @@
     s.dataset.part = part;
     sheetPart = part;
     const ttl = $("cpSheetTitle");
-    if (ttl) ttl.textContent = window.t(SHEET_TITLE[part]);
+    // 2026-12-18: on an API card the usage panel is about the key and its spending, so its title says so.
+    let ttlKey = SHEET_TITLE[part];
+    try { if (part === "limit" && window.JavisPlanLimit && window.JavisPlanLimit.titleKey) ttlKey = window.JavisPlanLimit.titleKey(); } catch (e) {}
+    if (ttl) ttl.textContent = window.t(ttlKey);
     if (card) {
       card.setAttribute("role", "dialog");
       card.setAttribute("aria-modal", "true");

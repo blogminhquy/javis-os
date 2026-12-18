@@ -77,7 +77,9 @@ check("opening: the sheet moves to <body>, then draws only the panel asked for, 
   && /if \(part === "model"\) \{\s*pop\.hidden = false;/.test(blk)
   && /\} else if \(part === "eff"\) effMount\(\);/.test(blk) && /else \{ try \{ if \(window\.JavisPlanLimit[^}]*showInSheet\(\)/.test(blk)
   && blk.includes('const SHEET_TITLE = { model: "cps.model", eff: "eff.title", limit: "lim.title" };')
-  && blk.includes("ttl.textContent = window.t(SHEET_TITLE[part]);"));
+  // 2026-12-18: the usage panel names its own title (plan usage, or the key and its spending on an API card).
+  && blk.includes("let ttlKey = SHEET_TITLE[part];") && blk.includes("ttlKey = window.JavisPlanLimit.titleKey();")
+  && blk.includes("ttl.textContent = window.t(ttlKey);"));
 check("closing: every panel is hidden and the sheet goes back into the card",
   /s\.classList\.remove\("is-open"\);\s*if \(pop\) pop\.hidden = true;\s*effUnmount\(\);\s*closeLimit\(\);/.test(blk)
   && /sheetHome\.parent\.insertBefore\(s, next\);/.test(blk));
@@ -105,9 +107,10 @@ check("no Recommended row under the track any more", !es.includes('<div class="e
 
 // ---- plan-limit.js ----
 check("the ring tells the row it is there (the pill rounds its left end on it)",
-  pl.includes('btn.parentElement.classList.toggle("has-ring", !!c.brain)'));
+  pl.includes('var c = cur(), on = !!c.brain || apiOn();') && pl.includes('btn.parentElement.classList.toggle("has-ring", on)'));
 check("the ring leaves its click and Escape to the sheet on a phone",
-  /document\.addEventListener\("click", function \(e\) \{\s*if \(sheetOwns\(\)\) return;/.test(pl)
+  // 2026-12-18: a tap inside the open panel (the account drop-down) is handled first, on a phone too.
+  /document\.addEventListener\("click", function \(e\) \{\s*if \(popOpen\(\) && onAcctClick\(e\)\) return;\s*if \(sheetOwns\(\)\) return;/.test(pl)
   && /e\.key === "Escape" && popOpen\(\) && !sheetOwns\(\)/.test(pl) && /sheetOwns: function \(\) \{ return sheetMode\(\) \|\| sheetIsOpen\(\); \}/.test(mp));
 check("the usage panel can be shown inside the sheet without closing the others",
   /function showInSheet\(\) \{[\s\S]*?p\.hidden = false;[\s\S]*?paintPop\(\);\s*refresh\(true, true\);/.test(pl)
