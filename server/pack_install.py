@@ -50,6 +50,7 @@ import os
 import shutil
 import stat
 import sys
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -80,6 +81,11 @@ _DUOI_CAM = (".pem", ".p12", ".pfx", ".key", ".ppk")
 
 def _now() -> float:
     return time.time()
+
+
+# E3a: one install, rollback or uninstall at a time. Install runs on the event loop and rollback in a worker thread;
+# both move pack folders and rewrite the ledger, and two of them interleaved could lose a row or a folder.
+_LOCK = threading.RLock()
 
 
 # ─────────────────────────── sổ cài đặt ───────────────────────────
@@ -427,6 +433,11 @@ def _liet_ke_vault(thu_muc):
 def cai(staging_id: str, consent_sha256: str, *, enable: bool = False,
         nguon: dict = None, brain_root: str = "") -> dict:
     """Đặt gói đã soi vào kho. Nguyên tử, hỏng ở bước nào cũng trả lại nguyên trạng."""
+    with _LOCK:
+        return _install(staging_id, consent_sha256, enable=enable, nguon=nguon, brain_root=brain_root)
+
+
+def _install(staging_id: str, consent_sha256: str, *, enable: bool, nguon, brain_root: str) -> dict:
     sha = str(staging_id or "").strip()
     boc = staging_dir(STAGING, sha)
     if not is_sha256(sha) or not boc.is_dir() or STAGING.resolve() not in boc.resolve().parents:
@@ -446,10 +457,18 @@ def cai(staging_id: str, consent_sha256: str, *, enable: bool = False,
     kiem = packs._nap_mot(tam, set())
     if not kiem["ok"]:
         return {"ok": False, "stage": "validate", "error": kiem["error"]}
+    verdict = _signature_note(boc)
 
     packs.PACKS_DIR.mkdir(parents=True, exist_ok=True)
     dich = packs.PACKS_DIR / pid
     rac = packs.PACKS_DIR / f".trash-{pid}-{int(_now())}"
+    # E3a: an update keeps the version it replaces. Its ledger row and whether it loaded are read BEFORE anything
+    # moves, so a failed update can put both back, and a good one files them under PREVIOUS (see `_keep_previous`).
+    so_cu = doc_so()
+    hang_cu = dict(so_cu[pid]) if isinstance(so_cu.get(pid), dict) else None
+    old_loaded = any(p["id"] == pid and p.get("ok") for p in packs.installed()) if dich.exists() else False
+    # What `_thay_the` moved, in order, as (from, to): a failed install moves each back, a good one empties the trash.
+    undo = []
     da_doi = False
     try:
         if dich.exists():
@@ -466,62 +485,341 @@ def cai(staging_id: str, consent_sha256: str, *, enable: bool = False,
             except OSError:
                 pass
         return {"ok": False, "stage": "commit", "error": f"{type(e).__name__}: {e}"}
-    finally:
-        if da_doi and rac.exists() and dich.exists():
-            shutil.rmtree(rac, ignore_errors=True)
 
-    # 0.440.0: gói này THAY gói cũ (đổi mã). Chuyển những gì gói cũ để lại sang mã mới rồi gỡ
-    # nó. Làm TRƯỚC khi đọc lại danh sách gói (connector của gói cũ còn nằm đó thì connector cùng
-    # tên của gói mới bị coi là trùng) và trước khi ghi năng lực vào brain (sổ năng lực của gói cũ
-    # phải về tên mới trước, không thì mọi skill nó đã đặt bị coi là "của người khác").
-    thay = _thay_the(packs.ma_thay_the(_manifest(dich), pid), pid, dich)
-
-    packs.invalidate()
-    ban = next((p for p in packs.installed() if p["id"] == pid), None)
-
-    # Ghi agent/workflow/skill vào brain. Làm SAU khi thư mục gói đã yên vị, để nếu bước này
-    # hỏng thì gói vẫn ở trạng thái cài được chứ không nửa vời.
-    bao_vault = {}
-    if brain_root:
+    def _restore(error: str) -> dict:
+        """A failed update: the new folder goes, the old one comes back with its ledger row, as if nothing ran."""
+        if da_doi and rac.exists():
+            shutil.rmtree(dich, ignore_errors=True)
+            try:
+                rac.replace(dich)
+            except OSError as e2:
+                print(f"[packs] could not restore the previous version of {pid}: {e2}", file=sys.stderr)
+        elif not da_doi:
+            shutil.rmtree(dich, ignore_errors=True)
+        # A pack this one replaces (`replaces`) comes back too: its folder, plugin data and brain ledger.
+        for src, dst in reversed(undo):
+            try:
+                if Path(dst).exists() and not Path(src).exists():
+                    Path(dst).replace(src)
+            except OSError as e2:
+                print(f"[packs] could not move {dst} back: {e2}", file=sys.stderr)
         try:
-            import pack_vault
-            bao_vault = pack_vault.cai_moi_brain(pid, dich, brain_root)
-        except Exception as e:
-            print(f"[packs] ghi năng lực vào brain: {e}", file=sys.stderr)
-            bao_vault = {"loi": [str(e)]}
+            # The whole ledger as it was: rows of replaced packs are dropped only at the final write.
+            _ghi_so(so_cu)
+        except Exception as e2:  # noqa: BLE001
+            print(f"[packs] could not restore the ledger row of {pid}: {e2}", file=sys.stderr)
+        try:
+            import plugins_host
+            plugins_host.invalidate()
+        except Exception:  # noqa: BLE001
+            pass
+        packs.invalidate()
+        if brain_root and da_doi:
+            try:
+                import pack_vault
+                pack_vault.cai_moi_brain(pid, dich, brain_root)
+            except Exception as e2:  # noqa: BLE001
+                print(f"[packs] could not restore the brain items of {pid}: {e2}", file=sys.stderr)
+        return {"ok": False, "stage": "commit", "restored": da_doi or bool(undo),
+                "error": (localefmt.chu("Cập nhật không thành, đã trả lại bản đang chạy: ",
+                                        "The update failed, the version that was running is back: ") + error)
+                if da_doi else error}
 
-    so = doc_so()
+    try:
+        # 0.440.0: gói này THAY gói cũ (đổi mã). Chuyển những gì gói cũ để lại sang mã mới rồi gỡ
+        # nó. Làm TRƯỚC khi đọc lại danh sách gói (connector của gói cũ còn nằm đó thì connector cùng
+        # tên của gói mới bị coi là trùng) và trước khi ghi năng lực vào brain (sổ năng lực của gói cũ
+        # phải về tên mới trước, không thì mọi skill nó đã đặt bị coi là "của người khác").
+        thay = _thay_the(packs.ma_thay_the(_manifest(dich), pid), pid, dich, undo)
+
+        packs.invalidate()
+        ban = next((p for p in packs.installed() if p["id"] == pid), None)
+        if da_doi and old_loaded and (ban is None or not ban.get("ok")):
+            # The old version loaded and the new one does not (a connector id taken meanwhile, for one): an update
+            # must not trade a working pack for a broken one.
+            return _restore((ban or {}).get("error") or localefmt.chu("bản mới không nạp được",
+                                                                      "the new version does not load"))
+
+        # Ghi agent/workflow/skill vào brain. Làm SAU khi thư mục gói đã yên vị, để nếu bước này
+        # hỏng thì gói vẫn ở trạng thái cài được chứ không nửa vời.
+        bao_vault = {}
+        if brain_root:
+            try:
+                import pack_vault
+                bao_vault = pack_vault.cai_moi_brain(pid, dich, brain_root)
+            except Exception as e:
+                print(f"[packs] ghi năng lực vào brain: {e}", file=sys.stderr)
+                bao_vault = {"loi": [str(e)]}
+
+        # A pack that is switched off is listed from its OLD ledger row (`packs._quet` does not read its manifest), so
+        # its version and tier come from the check of the new files above. Before E3a an update installed while the
+        # pack was off recorded the old version, and the Store kept offering the same update.
+        # Its connectors too: the old row lists none (an "off" pack offers none) or the old version's.
+        fresh = kiem if (ban is None or ban.get("enabled") is False) else ban
+        so = doc_so()
+        for o in thay["ids"]:
+            so.pop(o, None)
+        so[pid] = {
+            "version": str(fresh.get("version") or ""),
+            # Gói cũ đang bật thì bản thay nó cũng bật: cập nhật không được lặng lẽ tắt thứ đang chạy.
+            # NHƯNG chỉ khi đúng là bản của kho chính thức (vá bảo mật 2026-11-05): `replaces` do chính
+            # gói tự khai, nên một gói lạ khai `replaces: ["javis.zalo"]` từng được bật luôn dù chủ để
+            # công tắc tắt, và chạy plugin.py trong máy chủ với dữ liệu Zalo của gói cũ.
+            "enabled": _bat_sau_cai(enable, thay, pid, sha),
+            "tier": fresh.get("tier") or "data",
+            "installed_at": _now(),
+            "sha256": sha,
+            "source": nguon or {"kind": "zip"},
+            # Chữ ký nội dung mã: giai đoạn sau đối chiếu lại lúc NẠP, không chỉ lúc cài. Ai ghi
+            # được plugin.py thì cũng ghi được sổ này, nên chốt phải nằm ở chỗ nạp.
+            "code_digest": _digest_ma(dich),
+            "connectors": list(fresh.get("connectors") or []),
+            "plugins": sorted(d.name for d in (dich / "plugins").iterdir()
+                              if d.is_dir()) if (dich / "plugins").is_dir() else [],
+        }
+        if thay["aliases"]:
+            so[pid]["plugin_aliases"] = thay["aliases"]
+        if thay["ids"]:
+            so[pid]["replaced"] = thay["ids"]
+        if verdict.get("state") in ("verified", "unverified"):
+            # E3a: what the signature check said when this zip was inspected (only recorded once keys exist).
+            so[pid]["signature"] = verdict["state"]
+            if verdict.get("key_id"):
+                so[pid]["key_id"] = str(verdict["key_id"])[:64]
+        _ghi_so(so)
+    except Exception as e:  # noqa: BLE001
+        return _restore(f"{type(e).__name__}: {e}")
+
+    # The install stands: replaced packs are gone for good, with any version kept for them.
+    for src, dst in undo:
+        if Path(dst).name.startswith(".trash-"):
+            shutil.rmtree(dst, ignore_errors=True)
     for o in thay["ids"]:
-        so.pop(o, None)
-    so[pid] = {
-        "version": (ban or {}).get("version", ""),
-        # Gói cũ đang bật thì bản thay nó cũng bật: cập nhật không được lặng lẽ tắt thứ đang chạy.
-        # NHƯNG chỉ khi đúng là bản của kho chính thức (vá bảo mật 2026-11-05): `replaces` do chính
-        # gói tự khai, nên một gói lạ khai `replaces: ["javis.zalo"]` từng được bật luôn dù chủ để
-        # công tắc tắt, và chạy plugin.py trong máy chủ với dữ liệu Zalo của gói cũ.
-        "enabled": _bat_sau_cai(enable, thay, pid, sha),
-        "tier": (ban or {}).get("tier", "data"),
-        "installed_at": _now(),
-        "sha256": sha,
-        "source": nguon or {"kind": "zip"},
-        # Chữ ký nội dung mã: giai đoạn sau đối chiếu lại lúc NẠP, không chỉ lúc cài. Ai ghi
-        # được plugin.py thì cũng ghi được sổ này, nên chốt phải nằm ở chỗ nạp.
-        "code_digest": _digest_ma(dich),
-        "connectors": (ban or {}).get("connectors") or [],
-        "plugins": sorted(d.name for d in (dich / "plugins").iterdir()
-                          if d.is_dir()) if (dich / "plugins").is_dir() else [],
-    }
-    if thay["aliases"]:
-        so[pid]["plugin_aliases"] = thay["aliases"]
-    if thay["ids"]:
-        so[pid]["replaced"] = thay["ids"]
-    _ghi_so(so)
+        _drop_previous(o)
+    if da_doi:
+        _keep_previous(pid, rac, hang_cu, so[pid].get("version", ""))
     return {"ok": True, "id": pid, "enabled": _bat_sau_cai(enable, thay, pid, sha),
             "replaced": thay["ids"],
-            "tier": (ban or {}).get("tier", "data"),
-            "connectors": (ban or {}).get("connectors") or [],
+            "tier": so[pid]["tier"],
+            "connectors": so[pid]["connectors"],
             "vault": bao_vault,
             "warning": (ban or {}).get("error") or ""}
+
+
+# ─────────────────────────── chữ ký và bản trước (E3a) ───────────────────────────
+
+SIGNATURE_NOTE = "signature.json"
+
+
+def _signature_note(boc: Path) -> dict:
+    """The signature verdict the route left beside a staged zip (`note_signature`), {} when none."""
+    try:
+        d = json.loads((boc / SIGNATURE_NOTE).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def note_signature(sha: str, verdict: dict) -> None:
+    """Remember what the signature check said about staged zip `sha`, so `cai` records it in the ledger row."""
+    if not is_sha256(str(sha or "")) or not isinstance(verdict, dict) or verdict.get("state") in (None, "", "off"):
+        return
+    boc = staging_dir(STAGING, sha)
+    if boc.is_dir():
+        try:
+            (boc / SIGNATURE_NOTE).write_text(json.dumps({"state": str(verdict.get("state"))[:16],
+                                                          "key_id": str(verdict.get("key_id") or "")[:64]}),
+                                              encoding="utf-8")
+        except OSError as e:
+            print(f"[packs] could not note the signature verdict: {e}", file=sys.stderr)
+
+
+def mark_local_signature(inspected: dict) -> dict:
+    """A zip the owner uploaded by hand (Store page or Plugins page): once Javis trusts a signing key, add the
+    signature verdict (`pack_signing.check_local`, "verified" or "unverified") to the inspect result and note it beside
+    the staged zip so the ledger records it. With no key, or a failed inspect, the result is returned unchanged."""
+    if not isinstance(inspected, dict) or not inspected.get("ok"):
+        return inspected
+    try:
+        import pack_signing
+        import packs_store
+        v = pack_signing.check_local(inspected, packs_store._doc_cache().get("packs") or [])
+    except Exception as e:  # noqa: BLE001 - a broken check never marks a pack verified
+        print(f"[packs] signature check of a local zip: {e}", file=sys.stderr)
+        v = {"state": "unverified"} if _keys_exist() else {"state": "off"}
+    if v.get("state") not in (None, "", "off"):
+        inspected["signature"] = v
+        note_signature(inspected.get("sha256"), v)
+    return inspected
+
+
+def _keys_exist() -> bool:
+    try:
+        import pack_signing
+        return pack_signing.enforced()
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def drop_staging(sha: str) -> None:
+    """Throw a staged zip away (a refused signature), so `cai` cannot be called on it afterwards."""
+    if is_sha256(str(sha or "")):
+        boc = staging_dir(STAGING, sha)
+        if boc.is_dir() and STAGING.resolve() in boc.resolve().parents:
+            shutil.rmtree(boc, ignore_errors=True)
+
+
+def previous_root() -> Path:
+    """Where the version an update replaced is kept: `packs-previous/` NEXT TO the live `packs/` folder, never inside
+    it, so `packs._quet` and the plugin host never load it. One folder per pack: `<id>/pack/` (the files as they
+    were) and `<id>/ledger.json` (its install ledger row, consent digest included)."""
+    return packs.PACKS_DIR.parent / "packs-previous"
+
+
+def _previous_row(pid: str) -> dict:
+    try:
+        d = json.loads((previous_root() / pid / "ledger.json").read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def previous_version(pid: str) -> str:
+    """Version of the kept previous copy of pack `pid`, "" when nothing is kept."""
+    if not packs._ID_RE.match(str(pid or "")) or not (previous_root() / pid / "pack").is_dir():
+        return ""
+    row = _previous_row(pid)
+    return str(row.get("version") or "?") if row else ""
+
+
+def previous_versions() -> dict:
+    """{pack id: kept previous version} for every pack that has one."""
+    root = previous_root()
+    if not root.is_dir():
+        return {}
+    out = {}
+    for d in sorted(root.iterdir()):
+        if d.is_dir() and not d.name.startswith("."):
+            v = previous_version(d.name)
+            if v:
+                out[d.name] = v
+    return out
+
+
+def _drop_previous(pid: str) -> None:
+    base = previous_root() / pid
+    if packs._ID_RE.match(str(pid or "")) and base.is_dir() and previous_root().resolve() in base.resolve().parents:
+        shutil.rmtree(base, ignore_errors=True)
+
+
+def _keep_previous(pid: str, old_folder: Path, old_row, new_version: str) -> None:
+    """After a good update: file the replaced folder and its ledger row as the ONE kept previous version of `pid`.
+
+    Not kept (the folder is deleted, as before E3a): a pack dropped in by hand (no ledger row, its code never ran) and
+    a reinstall of the same version, which would only push out an older copy worth more. The pack's data
+    (`plugin-data/`, its brain items ledger) is shared by every version and never copied or touched here."""
+    try:
+        if not isinstance(old_row, dict) or str(old_row.get("version") or "") == str(new_version or ""):
+            return
+        root = previous_root()
+        root.mkdir(parents=True, exist_ok=True)
+        tmp = root / f".new-{pid}-{int(_now() * 1000)}"
+        tmp.mkdir()
+        shutil.move(str(old_folder), str(tmp / "pack"))
+        (tmp / "ledger.json").write_text(json.dumps(old_row, ensure_ascii=False, indent=1), encoding="utf-8")
+        base = root / pid
+        if base.exists():
+            gone = root / f".old-{pid}-{int(_now() * 1000)}"
+            base.replace(gone)
+            shutil.rmtree(gone, ignore_errors=True)
+        tmp.replace(base)
+    except Exception as e:  # noqa: BLE001 - the update itself succeeded; only the kept copy is lost
+        print(f"[packs] could not keep the previous version of {pid}: {e}", file=sys.stderr)
+    finally:
+        if old_folder.exists():
+            shutil.rmtree(old_folder, ignore_errors=True)
+        for p in previous_root().glob(f".new-{pid}-*") if previous_root().is_dir() else []:
+            shutil.rmtree(p, ignore_errors=True)
+
+
+def rollback(pid: str) -> dict:
+    """Swap pack `pid` back to its kept previous version (see `_rollback`), one pack operation at a time."""
+    with _LOCK:
+        return _rollback(pid)
+
+
+def _rollback(pid: str) -> dict:
+    """Swap pack `pid` back to its kept previous version. The version running now becomes the kept one, so the owner
+    can go forward again the same way. The pack's data is not touched; its enabled switch stays as it is now.
+
+    The restored ledger row keeps the code digest recorded when that version was installed: if its files changed on
+    disk while they were kept, the plugin host refuses its code exactly as for a live pack."""
+    pid = str(pid or "").strip()
+    if not packs._ID_RE.match(pid):
+        return {"ok": False, "error": localefmt.chu("id gói không hợp lệ", "invalid pack id")}
+    base = previous_root() / pid
+    prev, prev_row = base / "pack", _previous_row(pid)
+    if not prev.is_dir() or not prev_row:
+        return {"ok": False, "nothing_kept": True,
+                "error": localefmt.chu("Gói này không còn giữ bản trước nào.", "No previous version is kept for this pack.")}
+    so = doc_so()
+    cur_row, cur = so.get(pid), packs.PACKS_DIR / pid
+    if not isinstance(cur_row, dict) or not cur.is_dir():
+        return {"ok": False, "error": localefmt.chu("Gói này chưa được cài trên máy.", "This pack is not installed on this machine.")}
+    try:
+        import plugins_host
+        for slug in cur_row.get("plugins") or []:
+            plugins_host.unload(slug)
+    except Exception as e:  # noqa: BLE001
+        print(f"[packs] rollback {pid}: stopping plugins: {e}", file=sys.stderr)
+
+    hold = packs.PACKS_DIR / f".trash-{pid}-{int(_now() * 1000)}"
+    try:
+        cur.replace(hold)
+    except OSError as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    try:
+        shutil.move(str(prev), str(cur))
+    except Exception as e:  # noqa: BLE001
+        shutil.rmtree(cur, ignore_errors=True)
+        hold.replace(cur)
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    new_row = dict(prev_row)
+    new_row["enabled"] = bool(cur_row.get("enabled", True))
+    new_row["rolled_back_at"] = _now()
+    so[pid] = new_row
+    try:
+        _ghi_so(so)
+    except Exception as e:  # noqa: BLE001 - put the files back as they were
+        shutil.move(str(cur), str(prev))
+        hold.replace(cur)
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    try:
+        shutil.move(str(hold), str(prev))
+        (base / "ledger.json").write_text(json.dumps(cur_row, ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception as e:  # noqa: BLE001 - the rollback stands; the newer copy is just not kept
+        print(f"[packs] rollback {pid}: could not keep the newer version: {e}", file=sys.stderr)
+        shutil.rmtree(hold, ignore_errors=True)
+        _drop_previous(pid)
+    try:
+        import plugins_host
+        plugins_host.invalidate()
+    except Exception:  # noqa: BLE001
+        pass
+    packs.invalidate()
+    # The pack's assistants, workflows and skills follow its version in every brain that holds them, by the same
+    # rule as an update: only items the owner left unchanged are rewritten.
+    roots = []
+    try:
+        import pack_vault
+        for root in pack_vault.brains(pid):
+            if Path(root).is_dir():
+                pack_vault.cai(pid, cur, root)
+                roots.append(root)
+    except Exception as e:  # noqa: BLE001
+        print(f"[packs] rollback {pid}: brain items: {e}", file=sys.stderr)
+    return {"ok": True, "id": pid, "version": str(new_row.get("version") or ""),
+            "previous_version": previous_version(pid), "brains": roots}
 
 
 def _manifest(thu_muc: Path) -> dict:
@@ -544,7 +842,16 @@ def _ban_kho_chinh_thuc(pid: str, sha: str) -> bool:
             return False
         for m in (packs_store._doc_cache().get("packs") or []):
             if isinstance(m, dict) and m.get("id") == pid:
-                return bool(sha) and str((m.get("download") or {}).get("sha256") or "").lower() == sha.lower()
+                if not sha or str((m.get("download") or {}).get("sha256") or "").lower() != sha.lower():
+                    return False
+                # E3a: once Javis trusts a signing key, the index hash alone is not enough; the store's signature over
+                # this id, version and hash must verify too (the same check as a store install).
+                import pack_signing
+                if pack_signing.enforced():
+                    dl = m.get("download") or {}
+                    return pack_signing.verify(pid, str(m.get("version") or ""), sha, str(dl.get("sig") or ""),
+                                               str(dl.get("key_id") or "")) == ""
+                return True
     except Exception:  # noqa: BLE001
         return False
     return False
@@ -558,14 +865,18 @@ def _bat_sau_cai(enable, thay: dict, pid: str, sha: str) -> bool:
     return bool(thay.get("enabled")) and _ban_kho_chinh_thuc(pid, sha)
 
 
-def _thay_the(ma_cu: list, pid: str, dich: Path) -> dict:
+def _thay_the(ma_cu: list, pid: str, dich: Path, undo: list = None) -> dict:
     """Gói `pid` thay các gói `ma_cu` (đổi mã, 0.440.0). Chuyển phần gói cũ để lại sang tên mới rồi gỡ gói cũ.
 
     Chuyển: dữ liệu riêng của plugin (`plugin-data/<slug>`: token, cài đặt), sổ năng lực trong brain
     (`packs-state/<id>.json`), và ghi `plugin_aliases` để địa chỉ `/ext/<slug cũ>/` đã dán ra ngoài
     vẫn tới plugin mới. KHÔNG xoá kết nối hay năng lực trong brain của gói cũ: chúng đi theo gói mới.
     Hỏng ở bước nào thì ghi lỗi rồi đi tiếp: gói mới đã yên vị, thiếu một mảnh dữ liệu cũ không đáng
-    làm hỏng cả lần cài."""
+    làm hỏng cả lần cài.
+
+    E3a: every move is appended to `undo` as (from, to), and the old folder goes to a `.trash-` folder instead of
+    being deleted, so a failed install (`cai`) can put the replaced pack back; a good one deletes the trash."""
+    undo = [] if undo is None else undo
     so = doc_so()
     ra = {"ids": [], "enabled": False, "aliases": {}, "errors": []}
     moi_pl = sorted(d.name for d in (dich / "plugins").iterdir() if d.is_dir()) \
@@ -593,6 +904,7 @@ def _thay_the(ma_cu: list, pid: str, dich: Path) -> dict:
                 try:
                     if a.is_dir() and not b.exists():
                         a.replace(b)
+                        undo.append((a, b))
                 except OSError as e:
                     ra["errors"].append(f"plugin-data {c}: {e}")
         try:
@@ -606,14 +918,15 @@ def _thay_the(ma_cu: list, pid: str, dich: Path) -> dict:
             a, b = pack_vault._so_path(o), pack_vault._so_path(pid)
             if a.is_file() and not b.exists():
                 a.replace(b)
+                undo.append((a, b))
         except OSError as e:
             ra["errors"].append(f"packs-state {o}: {e}")
         thu_muc = packs.PACKS_DIR / o
         if thu_muc.is_dir() and packs.PACKS_DIR.resolve() in thu_muc.resolve().parents:
-            rac = packs.PACKS_DIR / f".trash-{o}-{int(_now())}"
+            rac = packs.PACKS_DIR / f".trash-{o}-{int(_now() * 1000)}"
             try:
                 thu_muc.replace(rac)
-                shutil.rmtree(rac, ignore_errors=True)
+                undo.append((thu_muc, rac))
             except OSError as e:
                 ra["errors"].append(f"{o}: {e}")
     for loi in ra["errors"]:
@@ -746,43 +1059,48 @@ async def go(pid: str, *, purge_data: bool = False, purge_audit: bool = False) -
         except Exception as e:
             bao["errors"].append(f"{kn['label']}: {e}")
 
-    # DỪNG plugin của gói trước khi đụng tới thư mục: `unload` chạy on_unload rồi pop module
-    # khỏi sys.modules. Thiếu bước này thì gói đã gỡ mà mã của nó còn sống trong tiến trình,
-    # cùng mọi thread hay socket nó mở ra - một câu khó nói cho xuôi.
-    try:
-        import plugins_host
-        for slug in (doc_so().get(pid) or {}).get("plugins") or []:
-            plugins_host.unload(slug)
-        plugins_host.invalidate()
-    except Exception as e:
-        bao["errors"].append(localefmt.chu(f"dừng plugin của gói: {e}", f"stopping the pack plugins: {e}"))
-
-    thu_muc = packs.PACKS_DIR / pid
-    if thu_muc.is_dir() and packs.PACKS_DIR.resolve() in thu_muc.resolve().parents:
-        rac = packs.PACKS_DIR / f".trash-{pid}-{int(_now())}"
+    # E3a: the folder and ledger part under the pack lock (no await inside), so a rollback or install cannot
+    # interleave with it.
+    with _LOCK:
+        # DỪNG plugin của gói trước khi đụng tới thư mục: `unload` chạy on_unload rồi pop module
+        # khỏi sys.modules. Thiếu bước này thì gói đã gỡ mà mã của nó còn sống trong tiến trình,
+        # cùng mọi thread hay socket nó mở ra - một câu khó nói cho xuôi.
         try:
-            thu_muc.replace(rac)
-            shutil.rmtree(rac, ignore_errors=True)
-        except OSError as e:
-            bao["errors"].append(localefmt.chu(f"xoá thư mục gói: {e}", f"deleting the pack folder: {e}"))
+            import plugins_host
+            for slug in (doc_so().get(pid) or {}).get("plugins") or []:
+                plugins_host.unload(slug)
+            plugins_host.invalidate()
+        except Exception as e:
+            bao["errors"].append(localefmt.chu(f"dừng plugin của gói: {e}", f"stopping the pack plugins: {e}"))
 
-    if purge_data:
-        for slug in ke.get("plugin_data") or []:
-            d = STATE_DIR / "plugin-data" / slug
-            if d.is_dir() and (STATE_DIR / "plugin-data").resolve() in d.resolve().parents:
-                shutil.rmtree(d, ignore_errors=True)
+        thu_muc = packs.PACKS_DIR / pid
+        if thu_muc.is_dir() and packs.PACKS_DIR.resolve() in thu_muc.resolve().parents:
+            rac = packs.PACKS_DIR / f".trash-{pid}-{int(_now())}"
+            try:
+                thu_muc.replace(rac)
+                shutil.rmtree(rac, ignore_errors=True)
+            except OSError as e:
+                bao["errors"].append(localefmt.chu(f"xoá thư mục gói: {e}", f"deleting the pack folder: {e}"))
 
-    # Xoá năng lực trong brain, và CHỈ thứ còn y nguyên. Người dùng đã sửa thì giữ lại và
-    # nói ra - gói cài lại được trong ba giây, còn thứ họ viết thì không.
-    try:
-        import pack_vault
-        bao["vault"] = pack_vault.go(pid)
-    except Exception as e:
-        bao["errors"].append(localefmt.chu(f"dọn năng lực trong brain: {e}", f"cleaning capabilities in the brain: {e}"))
+        if purge_data:
+            for slug in ke.get("plugin_data") or []:
+                d = STATE_DIR / "plugin-data" / slug
+                if d.is_dir() and (STATE_DIR / "plugin-data").resolve() in d.resolve().parents:
+                    shutil.rmtree(d, ignore_errors=True)
 
-    so = doc_so()
-    so.pop(pid, None)
-    _ghi_so(so)
+        # Xoá năng lực trong brain, và CHỈ thứ còn y nguyên. Người dùng đã sửa thì giữ lại và
+        # nói ra - gói cài lại được trong ba giây, còn thứ họ viết thì không.
+        try:
+            import pack_vault
+            bao["vault"] = pack_vault.go(pid)
+        except Exception as e:
+            bao["errors"].append(localefmt.chu(f"dọn năng lực trong brain: {e}", f"cleaning capabilities in the brain: {e}"))
+
+        so = doc_so()
+        so.pop(pid, None)
+        _ghi_so(so)
+        # E3a: an uninstall is clean, so the kept previous version goes with the pack.
+        _drop_previous(pid)
 
     try:
         import mcp_hub

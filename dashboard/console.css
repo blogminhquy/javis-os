@@ -1993,6 +1993,11 @@ label.acc-ck { cursor: pointer; }
 .kho-btn-go { background: transparent; color: var(--danger-ink, #b3261e);
   border-color: var(--border); }
 .kho-btn-go:hover { border-color: var(--danger-ink, #b3261e); }
+/* "Back to the previous version" (E3a): its own row under the main buttons, full width, 48px. Two classes so the
+   phone rule `.kho-btn { min-height: 44px }` further down does not shrink it. */
+.kho-nut .kho-btn-lui { flex: 1; min-height: 48px; display: inline-flex; align-items: center;
+  justify-content: center; gap: 8px; }
+.kho-nut .kho-btn-lui svg { width: 17px; height: 17px; }
 /* An empty search in one tab: the offer to run it on the All tab sits under the message, on the same left edge. */
 .kho-search-all { display: flex; margin-top: 12px; }
 

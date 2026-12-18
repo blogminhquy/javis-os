@@ -66,6 +66,10 @@ EVENTS: Dict[str, str] = {
     # 2026-12-17 (D8, engine_grants.py): an account given, or no longer given, Grok Build's or Antigravity's own tools.
     "engine_granted": "alert",
     "engine_revoked": "info",
+    # 2026-12-18 (E3a, pack_signing.py): a store pack refused because its signature is missing or wrong, and a pack
+    # swapped back to its kept previous version.
+    "pack_signature_refused": "alert",
+    "pack_rolled_back": "info",
 }
 
 _LOCK = threading.Lock()
