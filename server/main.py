@@ -29900,8 +29900,10 @@ async def sessions_set_model(session_id: str, provider: str = Form(""),
     if automatic is True:
         # A suggested initial model is a stamp, never a click: do not lift quota/lock
         # marks, change a partner's pin, or count the suggestion as a new vote.
-        if (not brain.strip() or not _provider_def(provider)
-                or not get_store().set_initial_model(session_id, provider, model, _brain_key(brain))):
+        def save_suggestion():
+            return (brain.strip() and _provider_def(provider)
+                    and get_store().set_initial_model(session_id, provider, model, _brain_key(brain)))
+        if not await asyncio.to_thread(save_suggestion):
             return JSONResponse({"ok": False}, status_code=409)
         return {"ok": True, "pinned_provider": provider, "pinned_model": model}
     out = await _pin_chat_model(session_id, provider, model,
