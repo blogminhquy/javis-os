@@ -2362,6 +2362,32 @@ class SessionStore:
             "UPDATE sessions SET project_id = ? WHERE id = ?", (pid, session_id)))
         return True
 
+    def frequent_chat_models(self, brain) -> list:
+        """One vote per manually pinned web chat of the current user. Recent activity breaks ties."""
+        where, args = loc_brain(brain)
+        if not where:
+            return []
+        rows = self._read(
+            "SELECT s.pinned_provider, s.pinned_model FROM sessions s "
+            "JOIN session_prefs p ON p.session_id=s.id AND p.pinned_by_owner=1 "
+            "LEFT JOIN session_users u ON u.session_id=s.id "
+            "WHERE s.channel='web' AND s.pinned_provider IS NOT NULL "
+            "AND COALESCE(u.user_id, '')=? "
+            f"AND {where} ORDER BY s.updated_at DESC, s.rowid DESC LIMIT 30", (identity.creator(), *args))
+        counts = {}
+        for row in rows:
+            pair = (row[0], row[1] or "")
+            counts[pair] = counts.get(pair, 0) + 1
+        return sorted(counts, key=counts.get, reverse=True)
+
+    def set_initial_model(self, session_id: str, provider: str, model: str, brain: str) -> bool:
+        """A delayed suggestion cannot replace a manual pick or change an existing conversation."""
+        self.create_session(brain=brain, session_id=session_id)
+        return self._write(lambda c: c.execute(
+            "UPDATE sessions SET pinned_provider=?, pinned_model=? "
+            "WHERE id=? AND brain=? AND channel='web' AND msg_count=0 AND pinned_provider IS NULL",
+            (provider, model.strip() or None, session_id, brain)).rowcount == 1)
+
     def set_pinned_model(self, session_id: str, provider: Optional[str],
                          model: Optional[str], *, brain: Optional[str] = None,
                          by_owner: Optional[bool] = None) -> bool:

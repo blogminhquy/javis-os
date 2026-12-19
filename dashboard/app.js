@@ -2069,6 +2069,7 @@ function sendMessage(text, opts) {
     _quote = null;
     renderChips();
   }
+  let modelSaved = true;
   if (!savedSessionId) {
     savedSessionId = newSid();                           // hội thoại mới → mint id để định tuyến
     // Đang mở một project ở cột Lịch sử thì hội thoại mới rơi thẳng vào project đó, khỏi phải
@@ -2078,7 +2079,8 @@ function sendMessage(text, opts) {
     // 2026-11-15: the first turn waits for that claim (below, with the pin and the repos), so the project's
     // instructions and its GitHub repos reach this very first message instead of the next one.
     // Model đã chọn khi khung chat còn trống -> ghim luôn cho phiên vừa sinh (model-picker.js).
-    try { if (window.JavisModelBar) window.JavisModelBar.claimPending(savedSessionId); } catch (e) {}
+    let modelClaim;
+    try { if (window.JavisModelBar) modelClaim = window.JavisModelBar.claimPending(savedSessionId); } catch (e) { modelSaved = false; }
     // A working folder pinned on the empty chat follows the session that was just minted (0.158.0).
     try { if (window.JavisPinnedFolder) _pinWait = window.JavisPinnedFolder.claimPending(savedSessionId); } catch (e) {}
     // GitHub repos picked on the empty chat (0.362.0): attached AFTER the pin, never at the same time (both rewrite
@@ -2092,6 +2094,11 @@ function sendMessage(text, opts) {
     if (_projClaim && _projClaim.then) {
       const _before = _pinWait || Promise.resolve();
       _pinWait = Promise.all([_before.catch(() => {}), _projClaim.catch(() => {})]);
+    }
+    if (modelClaim) {
+      // Never send the first message before the model pin reaches the session.
+      _pinWait = Promise.all([Promise.resolve(_pinWait).catch(() => {}),
+        modelClaim.then(ok => { modelSaved = ok; }, () => { modelSaved = false; })]);
     }
   }
   const sid = savedSessionId;
@@ -2169,7 +2176,7 @@ function sendMessage(text, opts) {
   } catch (e) {}
   // Lưu cả `url` (đường /upload/raw của file stage): thiếu nó thì F5 xong ảnh trong tin cũ
   // không còn gì để trỏ tới, và bong bóng chỉ còn trơ cái tên file.
-  recordTurn("user", msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })));
+  const draftTurn = recordTurn("user", msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })));
   if (_goalRound) { convo[convo.length - 1].goalRound = _goalRound; persistSession(); }
 
   // Soạn message gửi Javis (kèm đường dẫn file trong Sources)
@@ -2221,27 +2228,42 @@ function sendMessage(text, opts) {
                           voice: _tuGiong || handsFree, origin_chat: _goc,
                           voice_input: _tuGiong, voice_turn_id: String(turns[sid].id),
                           wf_run: !!(opts && opts.wfRun), ...(adaptiveMeta || {}) };
-  if(adaptiveMeta) { adaptiveCurrent.set(sid,adaptiveMeta.utterance_id);adaptiveOutbox.set(adaptiveMeta.utterance_id,{payload,element:userElement,since:performance.now()}); }
-  // Held until the server confirms it (chat_ack), resent on the next socket otherwise (see _trackUnacked).
-  // Adaptive voice already has its own receipt (adaptiveOutbox).
-  let _held = null;
-  if (!adaptiveMeta) {
-    payload.client_msg_id = newSid();
-    _trackUnacked(sid, msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })), payload);
-    _held = _unacked[_unacked.length - 1];
-  }
+  const restoreDraft = () => {
+    if (turns[sid]) turns[sid].running = false;
+    setSessionRunning(sid, false);
+    if (savedSessionId !== sid) return false;
+    hideActivity(); syncActiveUI();
+    // The optimistic bubble has no server copy. Restore it only as a draft.
+    if (userElement) userElement.remove();
+    const index = convo.indexOf(draftTurn);
+    if (index !== -1) { convo.splice(index, 1); persistSession(); }
+    pendingAttachments = atts.concat(pendingAttachments); renderChips();
+    if (!modelSaved) notifySessions();
+    return true;
+  };
   const _send = () => {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
-      // The socket dropped while the first turn waited for the folder pin: nothing was sent,
-      // so end the turn here and give the text back instead of losing it silently.
-      if (_held) _dropUnacked(_held.id);
-      if (turns[sid]) turns[sid].running = false;
-      setSessionRunning(sid, false); hideActivity(); syncActiveUI();
-      chatInput.value = msg;
+      if (!restoreDraft()) return;
+      if (chatInput.value) chatInput.value = msg + "\n" + chatInput.value;
+      else chatInput.value = msg;
       ghiChuThoang(window.t("app.ws_mat_ket_noi"));
       return;
     }
-    if (_held) { _sendUnacked(_held); return; }
+    if (!modelSaved) {
+      if (!restoreDraft()) return;
+      chatInput.value = chatInput.value ? msg + "\n" + chatInput.value : msg;
+      ghiChuThoang(window.t("mpick.save_failed"));
+      return;
+    }
+    // Only queue for reconnect once the model is saved. A socket opening
+    // during the POST must not start this turn with the default model.
+    if (!adaptiveMeta) {
+      payload.client_msg_id = newSid();
+      _trackUnacked(sid, msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })), payload);
+      _sendUnacked(_unacked[_unacked.length - 1]);
+      return;
+    }
+    if(adaptiveMeta) { adaptiveCurrent.set(sid,adaptiveMeta.utterance_id);adaptiveOutbox.set(adaptiveMeta.utterance_id,{payload,element:userElement,since:performance.now()}); }
     try { ws.send(JSON.stringify(payload)); } catch (e) {}
   };
   const _w = _pinWait; _pinWait = null;
@@ -2416,6 +2438,7 @@ function recordTurn(role, text, atts, ask, buoc) {
                  ? buoc : undefined });
   if (convo.length > 200) convo = convo.slice(-200);
   persistSession();
+  return convo[convo.length - 1];
 }
 function restoreSession() {
   let s = null;
@@ -2955,7 +2978,7 @@ function resetChatView() {
   chatArea.innerHTML = "";
   savedSessionId = null;
   persistSession();
-  notifySessions();
+  notifySessions("new");
   syncActiveUI();
   try { if (window.JavisBackground) window.JavisBackground.reset(); } catch (e) {}
 }

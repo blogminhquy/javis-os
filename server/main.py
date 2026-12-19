@@ -29722,12 +29722,31 @@ async def sessions_read(session_id: str):
 
 
 @app.get("/chat/route")
-async def chat_route():
+async def chat_route(brain: str = ""):
     """Where the first turn of a new chat would run (owner, 05/11/2026): the model bar of an empty chat asks this, so its
     chip shows a fallback card while the main one is out of quota. A chat with a session reads `route` from its meta."""
     def _view():
         try:
-            return _route_view(cfgmod.read_settings().get("model", {}), {})
+            cfg = cfgmod.read_settings()
+            mcfg = cfg.get("model", {})
+            if brain:
+                choices = get_store().frequent_chat_models(_brain_keys(brain))
+                if choices:
+                    connected = set(_routing_connected_ids(cfg))
+                    for prov, model in choices:
+                        if prov not in connected or plan_ban.paused(prov) or not _route_ready(mcfg, prov):
+                            continue
+                        # A plan's live list belongs to one account. Never start a CLI to populate it here.
+                        if model and prov in ("openai-oauth", "antigravity-cli"):
+                            cached = _PROV_MODELS_CACHE.get(prov) or {}
+                            if (cached.get("ids") and time.time() - cached["ts"] < 600
+                                    and cached.get("account") == plan_accounts.current(mcfg, prov)
+                                    and model not in cached["ids"]):
+                                continue
+                        view = _route_view(mcfg, {"pinned_provider": prov, "pinned_model": model})
+                        if not view["fallback"]:
+                            return {**view, "preferred": True}
+            return _route_view(mcfg, {})
         except Exception as e:  # noqa: BLE001 - the chip then shows the chosen model, as before
             print(f"[route view] {type(e).__name__}: {e}", file=sys.stderr)
             return {}
@@ -29850,7 +29869,9 @@ async def _pin_chat_model(session_id: str, provider: str, model: str, brain=None
         if (_row.get("pinned_provider") or "").strip():
             get_store().set_pinned_model(session_id, "", "")   # an older stamp of this chat must not show as a pin
         return {"ok": True, "pinned_provider": _cp["provider"] or None, "pinned_model": _cp["model"] or None, "scope": "core"}
-    if not get_store().set_pinned_model(session_id, prov, model, brain=brain, by_owner=bool(prov)):
+    # A Gate write to the web chat is not a manual selection for future chats.
+    manual = agent_pin or (_row or {}).get("channel", "web") != "web"
+    if not get_store().set_pinned_model(session_id, prov, model, brain=brain, by_owner=bool(prov) and manual):
         return {"ok": False, "status": 404, "error": localefmt.chu("phiên không tồn tại", "session does not exist")}
     out = {"ok": True, "pinned_provider": prov or None, "pinned_model": (model or "").strip() or None}
     persona = workflow_chat.persona_cua_phien(_row) if (_row and agent_pin) else None
@@ -29869,13 +29890,20 @@ async def _pin_chat_model(session_id: str, provider: str, model: str, brain=None
 
 @app.post("/sessions/{session_id}/model")
 async def sessions_set_model(session_id: str, provider: str = Form(""),
-                             model: str = Form(""), brain: str = Form("")):
+                             model: str = Form(""), brain: str = Form(""), automatic: bool = Form(False)):
     """Ghim model riêng cho phiên (provider rỗng = gỡ ghim, quay về mặc định chung).
 
     Có `brain` thì tạo hàng nếu phiên chưa tồn tại - dashboard mint id phía client nên
     user có thể đổi model trước cả tin nhắn đầu tiên (cùng khuôn /sessions/{id}/project).
     CHỦ Ý không đi qua _set_main_model: hàm đó ghi mốc nhật ký usage cho việc đổi bộ não
     TOÀN CỤC, ghim theo phiên mà đi qua đó là rác hoá biểu đồ token."""
+    if automatic is True:
+        # A suggested initial model is a stamp, never a click: do not lift quota/lock
+        # marks, change a partner's pin, or count the suggestion as a new vote.
+        if (not brain.strip() or not _provider_def(provider)
+                or not get_store().set_initial_model(session_id, provider, model, _brain_key(brain))):
+            return JSONResponse({"ok": False}, status_code=409)
+        return {"ok": True, "pinned_provider": provider, "pinned_model": model}
     out = await _pin_chat_model(session_id, provider, model,
                                 brain=_brain_key(brain) if (brain or "").strip() else None, agent_pin=True)
     if not out.get("ok"):
