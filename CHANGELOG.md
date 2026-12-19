@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.765.3] - 2026-12-19
+### Sửa lỗi
+- **Hội thoại mới hiện ngay model bạn chọn**, kể cả khi model mặc định đã hết lượt. Javis đợi lưu lựa chọn rồi mới gửi tin đầu. Khi bạn chưa chọn, Javis ưu tiên model còn dùng được mà bạn chọn nhiều nhất trong 30 hội thoại gần đây có chọn tay ở cùng bộ não. Các lần tự chuyển dự phòng không được tính.
+
 ## [0.765.2] - 2026-12-19
 ### Sửa lỗi
 - **Hội thoại Zalo cá nhân hiện thông báo ngắn khi có tin bị xóa hoặc thu hồi.** Tin mới, lịch sử cũ và dòng xem trước đều ẩn mã người dùng và mã tin. Javis chỉ ghi rõ xóa ở phía bạn hoặc thu hồi khi Zalo cung cấp đủ thông tin. AI bỏ qua các thông báo này và đồng bộ lại không tạo thêm dòng cho cùng sự kiện.
