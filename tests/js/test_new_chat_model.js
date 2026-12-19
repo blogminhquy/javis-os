@@ -35,7 +35,7 @@ function page() {
   return env;
 }
 // Run the actual first-message path, with a delayed model POST and a live socket.
-async function firstSend(ok, disconnected = false) {
+async function firstSend(ok, disconnected = false, action = "") {
   const app = read("app.js");
   let release;
   const sent = [], queued = [], notices = [];
@@ -54,19 +54,76 @@ async function firstSend(ok, disconnected = false) {
   for (const f of ["dropSuggest","ketThucTheoLoi","nhapGiong","appendUserMessage","recordTurn","clearAttachments",
                    "setSessionRunning","runActions","showActivity","syncActiveUI","hideActivity","renderChips","notifySessions"])
     env[f] = noop;
+  let lastInput, finished = false;
+  env.syncActiveUI = () => { lastInput = env.chatInput.value; };
+  env.turn.turnDone = () => { finished = true; };
   env.window = env;
   env.recordTurn = (role,text) => { env.convo.push({role,text}); return env.convo.at(-1); };
   vm.runInNewContext(app.slice(app.indexOf("function sendMessage(text, opts)"), app.indexOf("\n}", app.indexOf("function sendMessage(text, opts)"))+2), env);
+  if (action === "retry") {
+    env.savedSessionId = "first";
+    env.JavisModelBar.pendingSave = env.JavisModelBar.claimPending;
+  }
+  let notice;
+  if (action === "switch") {
+    env.document.createElement = () => ({setAttribute: noop, appendChild(button) {this.button = button;}, remove: noop});
+    Object.assign(env, {chatAppend:el=>{notice=el;}, scrollBottom:noop, addEventListener:noop, removeEventListener:noop,
+      openStoredSession:async sid=>{env.savedSessionId=sid;}, tinDocFile:()=>"", clearAttachments:()=>{env.pendingAttachments=[];}});
+    env.pendingAttachments = [{path:"test.pdf", name:"test.pdf"}];
+    env.chatInput.focus = noop;
+    vm.runInNewContext(app.slice(app.indexOf("function keepUnsentDraft("), app.indexOf("\n}", app.indexOf("function keepUnsentDraft("))+2), env);
+  }
   env.sendMessage();
+  if (action === "reload") {
+    const saved = JSON.stringify({convo:env.convo, sessionId:"first", brain:"brain"});
+    const tab = {localStorage:{getItem:()=>saved}, SESSION_KEY:"chat", chatInput:{value:""}, pendingAttachments:[],
+      syncActiveUI:noop, datMoiTinCu:noop, notifySessions:noop, renderChips:noop, t:k=>k, ghiChuThoang:noop,
+      _safeDraw:noop, scrollBottom:noop, ghimDay:noop, sessionOpenSeq:0};
+    tab.window = tab;
+    vm.runInNewContext(app.slice(app.indexOf("function restoreSession()"),app.indexOf("\n}",app.indexOf("function restoreSession()"))+2)+"\nrestoreSession()", tab);
+    assert.equal(tab.chatInput.value, "hello");
+    assert.equal(tab.convo.length, 0);
+  }
+  if (action === "double") {
+    env.chatInput.value = "follow up";
+    env.guiBoSung = () => assert.fail("the second message overtook the model save");
+    env.sendMessage();
+    assert.equal(env.chatInput.value, "follow up");
+    assert.ok(notices.includes("mpick.saving"));
+  }
+  if (action === "stop") {
+    Object.assign(env, {adaptiveCurrent:new Map(), _luotDaDung:{}, fetch:async()=>({})});
+    vm.runInNewContext(app.slice(app.indexOf("function stopCurrent()"), app.indexOf("\n}", app.indexOf("function stopCurrent()"))+2), env);
+    env.stopCurrent();
+  }
+  if (action === "switch") {
+    env.savedSessionId = "other";
+    env.chatInput.value = "another draft";
+    env.convo = [];
+  }
   assert.equal(sent.length, 0);
   assert.equal(queued.length, 0, "reconnection must not resend before the pin is saved");
   if (disconnected) env.ws.readyState = 3;
   release(ok);
   await new Promise(r=>setImmediate(r));
-  assert.equal(sent.length, ok && !disconnected ? 1 : 0);
+  assert.equal(sent.length, ok && !disconnected && action !== "stop" ? 1 : 0);
+  if (action === "switch") {
+    await notice.button.onclick();
+    assert.equal(env.chatInput.value, "another draft");
+    assert.equal(env.savedSessionId, "other");
+    env.chatInput.value = "";
+    await notice.button.onclick();
+    assert.equal(env.chatInput.value, "hello");
+    assert.equal(env.pendingAttachments[0].path, "test.pdf");
+    assert.equal(env.savedSessionId, "first");
+    return;
+  }
   assert.equal(env.convo.length, sent.length, "a failed save leaves only the draft");
+  if (sent.length) assert.equal(env.convo[0].unsent, undefined);
   if (!ok || disconnected) {
     assert.equal(env.chatInput.value, "hello");
+    assert.equal(lastInput, "hello");
+    assert.ok(finished);
     assert.ok(notices.includes(disconnected ? "app.ws_mat_ket_noi" : "mpick.save_failed"));
   }
 }
@@ -74,6 +131,20 @@ async function firstSend(ok, disconnected = false) {
   await firstSend(true);
   await firstSend(false);
   await firstSend(true, true);
+  await firstSend(true, false, "stop");
+  await firstSend(true, false, "retry");
+  await firstSend(true, false, "double");
+  await firstSend(true, false, "reload");
+  await firstSend(false, false, "switch");
+  const fast = page();
+  let finishPreview;
+  fast.route = new Promise(r => finishPreview = r);
+  const preview = fast.refresh();
+  const initial = fast.bar.claimPending(fast.sid = "fast");
+  finishPreview({provider:prov, model:astra, preferred:true});
+  await Promise.all([preview, initial]);
+  assert.equal(fast.posts[0][1].model, astra);
+  assert.equal(fast.posts[0][1].automatic, "1");
   const e = page();
   await e.init();
   assert.equal(e.bar.hienTai().model, sol);

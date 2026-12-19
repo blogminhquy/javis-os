@@ -2403,15 +2403,20 @@ class SessionStore:
             self.create_session(brain=brain, session_id=session_id)
         if not self.get_session(session_id):
             return False
-        self._write(lambda c: c.execute(
-            "UPDATE sessions SET pinned_provider = ?, pinned_model = ? WHERE id = ?",
-            (prov, mdl, session_id)))
-        if by_owner is not None:   # None = a stamp: who chose the model does not change
-            flag = 1 if (by_owner and prov) else 0
-            self._write(lambda c: c.execute(
-                "INSERT INTO session_prefs(session_id, pinned_by_owner) VALUES(?, ?) "
-                "ON CONFLICT(session_id) DO UPDATE SET pinned_by_owner = excluded.pinned_by_owner",
-                (session_id, flag)))
+        def save(c):
+            if by_owner is None:
+                # Repairing a broken web pin is automatic. Its replacement must not inherit a vote.
+                c.execute("UPDATE session_prefs SET pinned_by_owner=0 WHERE session_id=? AND pinned_by_owner=1 "
+                          "AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND channel='web' "
+                          "AND (pinned_provider IS NOT ? OR pinned_model IS NOT ?))",
+                          (session_id, session_id, prov, mdl))
+            else:
+                c.execute("INSERT INTO session_prefs(session_id, pinned_by_owner) VALUES(?, ?) "
+                          "ON CONFLICT(session_id) DO UPDATE SET pinned_by_owner = excluded.pinned_by_owner",
+                          (session_id, int(bool(by_owner and prov))))
+            c.execute("UPDATE sessions SET pinned_provider = ?, pinned_model = ? WHERE id = ?",
+                      (prov, mdl, session_id))
+        self._write(save)
         return True
 
     def set_pinned_reasoning(self, session_id: str, level: Optional[str], *,

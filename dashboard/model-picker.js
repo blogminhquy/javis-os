@@ -31,21 +31,17 @@
   let pinBroken = false;   // phiên có ghim nhưng ghim HỎNG (provider mất key) - server đang chạy mặc định chung
   let pinLimited = 0;      // 0.285.0: the pinned plan is out of quota until this epoch; the chat runs on the main model
   let pinSid = null;       // phiên mà sessionPin đang nói về (chống vẽ nhầm khi đổi phiên nhanh)
-  // An assistant's chat (owner, 26/11/2026: "mỗi agent có ghim riêng khi chat"): where its model comes from. "window" =
-  // picked in this window, "agent_chat" = the assistant's chat pin (the last model picked in any chat with it),
-  // "agent" = the model in the assistant's settings, "" = the main model. Background work only ever uses "agent".
+  // Pin sources in priority order: window, agent_chat, agent, main (empty). Background tasks use agent.
   let pinSource = "";
   let pinRevision = 0;    // ignore reads started before a pick or a chat switch
   const pinWrites = new Map();
+  let routePreview = null;
   let pendingBrain = "";
   let pendingPin = null;   // model chọn khi CHƯA có phiên (chat trống) - áp ngay khi mint id
-  // Effort of the open chat window (owner, 25/11/2026: windows never change each other). null = it follows its setting
-  // (the assistant's own level in an assistant's chat, the card's effort otherwise).
+  // Null effort inherits the assistant or card setting.
   let sessionEff = null;
   let pendingEff = null;   // effort chosen before the chat has an id, applied when it gets one
-  // Owner, 05/11/2026: where the chat in front REALLY runs (server `_route_view`): {provider, model, name, fallback,
-  // reason, until, limited:{provider: epoch}, selected_*}. From /sessions/{id}/meta or /chat/route, then from the
-  // "route" frame each turn sends. null = unknown, the chip shows the chosen model as before.
+  // The preview and subsequent route frames describe where the chat actually runs.
   let route = null;
   let routeTimer = null;  // reads the route again when the resting card's quota is due back
   const lastRoute = {};   // session id -> {provider, fallback} of the last turn seen, for the one-line notices
@@ -105,15 +101,27 @@
     try { await fetch(`/sessions/${encodeURIComponent(sid)}/reasoning`, { method: "POST", body: fd }); } catch (e) {}
   }
 
-  function pinToSession(sid, prov, model, automatic) {
+  function pinToSession(sid, prov, model, automatic, preview) {
     const fd = new FormData();
-    fd.append("provider", prov);
-    fd.append("model", model || "");
     fd.append("brain", curBrain());   // phiên chưa có hàng trong DB thì server tự tạo
     if (automatic) fd.append("automatic", "1");
     // Keep consecutive clicks in order. A sessions refresh must read after the write.
     const save = async () => {
       try {
+        if (preview) {
+          const suggestion = await preview;
+          if (!suggestion || !suggestion.preferred) return true;
+          prov = suggestion.provider;
+          model = suggestion.model;
+          if (curSid() === sid && pinWrites.get(sid) === write) {
+            sessionPin = {provider: prov, model};
+            pinSid = sid;
+            setRoute(suggestion);
+            renderBar();
+          }
+        }
+        fd.append("provider", prov);
+        fd.append("model", model || "");
         const r = await fetch(`/sessions/${encodeURIComponent(sid)}/model`, { method: "POST", body: fd });
         return r.ok;
       } catch (e) { return false; }
@@ -145,8 +153,6 @@
     } catch (e) {}
   }
 
-  // Hỏi server "phiên đang mở có ghim model riêng không". Đổi phiên nhanh tay thì chỉ
-  // kết quả của phiên MỚI NHẤT được vẽ (so pinSid trước khi dùng).
   async function loadSessionPin() {
     const sid = curSid();
     const revision = ++pinRevision;
@@ -201,8 +207,10 @@
     if (!sid && pendingPin && !pendingPin.automatic) return;
     try {
       const url = sid ? `/sessions/${encodeURIComponent(sid)}/meta` : "/chat/route" + (brain ? "?brain=" + encodeURIComponent(brain) : "");
-      const r = await fetch(url);
-      const d = r.ok ? await r.json() : null;
+      const read = fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
+      if (!sid) routePreview = {brain, read};
+      const d = await read;
+      if (routePreview && routePreview.read === read) routePreview = null;
       if (curSid() !== sid || brain !== curBrain() || revision !== pinRevision) return;
       if (!sid) {
         pendingPin = d && d.preferred ? { provider: d.provider, model: d.model || "", automatic: true } : null;
@@ -770,22 +778,25 @@
     try { const pid = state.main.provider; if (pid && window.JavisModelList) window.JavisModelList.models(pid); } catch (e) {}
   };
 
-  // Phiên mới mint id xong (app.js gọi ngay lúc gửi tin đầu): model đã chọn khi khung
-  // còn trống đi theo phiên vừa sinh, không bị phiên khác đổi mặc định chung đè mất.
   window.JavisModelBar = {
     claimPending: function (sid) {
-      if (!sid || pendingBrain !== curBrain() || !(pendingPin || pendingEff)) return;
+      const preview = routePreview && routePreview.brain === curBrain() && routePreview.read;
+      if (!sid || pendingBrain !== curBrain() || !(pendingPin || pendingEff || preview)) return;
+      routePreview = null;
       ++pinRevision;
       let saving = null;
       if (pendingPin) {
         sessionPin = pendingPin; pinSid = sid;
         saving = pinToSession(sid, pendingPin.provider, pendingPin.model, pendingPin.automatic);
         pendingPin = null;
+      } else if (preview) {
+        saving = pinToSession(sid, "", "", true, preview);
       }
       if (pendingEff) { sessionEff = pendingEff; pinEffort(sid, pendingEff); pendingEff = null; }
       renderBar();
       return saving;
     },
+    pendingSave: sid => pinWrites.get(sid),
     // Lệnh `/model` của khung chat (chat-lenh.js): mở bảng chọn, đổi theo tên, hoặc cho biết model hiện tại.
     // Trả true nếu bảng chọn có mặt để mở (thanh model ẩn thì false, chỗ gọi tự nói model hiện tại).
     open: function () { if (!$("mbPop")) return false; open(); return true; },
@@ -812,14 +823,10 @@
       const p = state.providers.find((x) => x.id === eff.provider);
       return { label: p ? provShort(p.label) : eff.provider, model: eff.model || "" };
     },
-    // app.js gọi mỗi lần GỬI TIN: server đóng dấu model đang chạy cho phiên ngay lượt
-    // đầu, nên bar phải chuyển sang "ghim" tại chỗ - không chờ tới lần đổi phiên mới
-    // vẽ lại, kẻo trong lúc đó đổi mặc định chung ở trang Models là bar nói sai.
+    // Mirror the server stamp immediately.
     noteStamped: function (sid) {
       if (!sid || (sessionPin && pinSid === sid)) return;
-      // A Javis Core chat has no stamp of its own: it runs on Javis Core's pin, or on the main model while there is none
-      // (server `_chat_provider_for_session`). Showing the main model as pinned here made an unpinned Core chat look
-      // pinned, and then "change" when the main model changed (owner, 04/11/2026).
+      // Core follows its own card without a per-chat stamp.
       if (agentEff && agentEff.slug === "javis-core" && pinSid === sid) return;
       if (pendingPin) return;   // claimPending pins the model picked before the first message
       sessionPin = { provider: state.main.provider, model: state.main.model };
@@ -841,8 +848,7 @@
     await loadSessionPin(); renderBar();
   });
 
-  // Từ điển về (fetch bất đồng bộ, thường SAU khi chip model đã vẽ) hoặc người dùng đổi
-  // ngôn ngữ giao diện: vẽ lại chip, và vẽ lại cả bảng chọn nếu nó đang mở.
+  // The dictionary may arrive after the first paint.
   window.addEventListener("javis:i18n", () => {
     renderBar();
     if (isOpen()) renderPop();

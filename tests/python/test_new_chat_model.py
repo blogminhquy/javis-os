@@ -54,6 +54,12 @@ with patch.object(main, "_routing_connected_ids", return_value=[codex, claude]):
     assert not store.get_session(gate).get("pinned_by_owner")
     assert not store.set_initial_model(gate, codex, astra, brain)
     assert store.get_session(gate)["pinned_model"] == sol
+    broken = store.create_session(brain="broken")
+    store.set_pinned_model(broken, "groq", "old", by_owner=True)
+    stamp = main._pin_to_stamp({"main": {"provider": codex, "model": sol}}, store.get_session(broken), codex, sol)
+    assert stamp == (codex, sol)
+    store.set_pinned_model(broken, *stamp)
+    assert not store.frequent_chat_models(["broken"]), "repairing a broken pin is not a manual vote"
     cache = {"ids": [sol], "ts": time.time(), "account": main.plan_accounts.current(main.cfgmod.read_settings()["model"], codex)}
     with patch.dict(main._PROV_MODELS_CACHE, {codex: cache}):
         assert preview()["model"] == sol, "skip a model missing from the current account's fresh catalog"
