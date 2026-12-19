@@ -50,6 +50,7 @@ from typing import Any, Dict, List, Optional
 import config as cfgmod
 import localefmt
 import conversations
+import zalo_deletions
 import zalo_e2ee
 import zalo_push
 import zalo_sent_ledger
@@ -329,6 +330,9 @@ def _chua_ro_loai(msg: dict, ten: dict) -> bool:
 
 
 def _loai_tin(msg: dict) -> str:
+    event = zalo_deletions.kind(msg)
+    if event:
+        return event
     t = str(_lay(msg, "type", "msgType", "message_type", mac_dinh="text") or "text").lower()
     if t in conversations.LOAI_TIN:
         return t
@@ -575,13 +579,29 @@ def chuan_hoa_tin(conn: dict, msg: dict, ten: Dict[str, dict]) -> Optional[dict]
         return None
     th = ten.get(thread) or {}
     nhom = _la_nhom(msg, th)
+    loai = _loai_tin(msg)
+    base = {
+        "channel": KENH,
+        "account_id": conn["id"],
+        "account_name": conn.get("label") or "Zalo",
+        "bot_id": "",
+        "external_chat_id": thread,
+        "chat_type": "group" if nhom else "private",
+        "chat_title": str(th.get("name") or "") if nhom else "",
+        "external_message_id": str(_lay(msg, "id", "msgId", "message_id", mac_dinh="") or ""),
+        "created_at": _ts(_lay(msg, "ts", "timestamp", "time", mac_dinh=0)),
+    }
+    if loai in ("delete", "recall"):
+        notice = zalo_deletions.notice(msg, loai, base["external_message_id"], base["created_at"])
+        return {**base, **notice}
     sender_id = str(_lay(msg, "from", "senderId", "sender_id", "uidFrom", mac_dinh="") or "").strip()
     sender_name = str(_lay(msg, "senderName", "sender_name", "fromName", "dName", mac_dinh="") or "").strip()
     if not sender_name and not nhom:
         sender_name = str(th.get("name") or "")
     card = link_card(msg)
     location = None if card else location_of(msg)
-    loai = "text" if card or location else _loai_tin(msg)
+    if card or location:
+        loai = "text"
     from zalo_attachments import normalize as normalize_attachment
     text = _lay(msg, "text", "content", "msg", "message", mac_dinh="")
     if card:
@@ -614,21 +634,13 @@ def chuan_hoa_tin(conn: dict, msg: dict, ten: Dict[str, dict]) -> Optional[dict]
         text = bot_reaction.describe(localefmt.chu("Bên mình", "We") if cua_minh else (sender_name or sender_id),
                                      reaction)
     return {
-        "channel": KENH,
-        "account_id": conn["id"],
-        "account_name": conn.get("label") or "Zalo",
-        "bot_id": "",
-        "external_chat_id": thread,
-        "chat_type": "group" if nhom else "private",
-        "chat_title": str(th.get("name") or "") if nhom else "",
+        **base,
         # Tin do CHÍNH chủ gửi (từ điện thoại) là tin người thật, không phải tin khách.
         "sender_type": "human" if cua_minh else "customer",
         "sender_id": "" if cua_minh else (sender_id or ("" if nhom else thread)),
         "sender_name": sender_name,
         "message_type": loai,
         "text": text,
-        "external_message_id": str(_lay(msg, "id", "msgId", "message_id", mac_dinh="") or ""),
-        "created_at": _ts(_lay(msg, "ts", "timestamp", "time", mac_dinh=0)),
         "metadata": dict({k: (_reply_readable(msg.get(k)) if k == "replyTo" else msg.get(k))
                           for k in ("replyTo", "mentions", "mediaUrl", "url", "fileName", "cliMsgId")
                           if msg.get(k) not in (None, "")},
@@ -1197,6 +1209,15 @@ def _ghi_lo(conn: dict, tin: list, ten: dict) -> tuple:
     for m in tin:
         ev = chuan_hoa_tin(conn, m, ten)
         if not ev:
+            continue
+        if ev["sender_type"] == "system":
+            # Neither a customer turn nor a manual reply from the owner's phone.
+            kq = conversations.ghi_su_kien(ev, dem_chua_doc=False)
+            if kq.get("ok"):
+                if kq.get("trung"):
+                    trung += 1
+                else:
+                    moi += 1
             continue
         if ev.get("message_type") == "reaction":
             # A reaction (0.334.0) is never the owner typing and never an echo of a sentence: it goes to the inbox as

@@ -175,6 +175,8 @@ button.ib-post-go { border: 0; background: none; border-radius: 10px; cursor: po
 .ib-v5 .ht-msg-h { font-size: 11.5px; margin: 3px 6px 0; }
 .ib-v5 .ht-loai, .ib-v5 .ht-msg-loi, .ib-v5 .ht-react-row { font-size: 12.5px; }
 .ib-v5 .ht-msg.hethong .ht-bubble { font-size: 13px; }
+.ib-v5 .ht-msg.ht-zalo-notice { max-width: 100%; color: var(--text2); font-size: 16px; line-height: 1.45; text-align: center; text-wrap: balance; }
+.ib-v5 .ht-notice-time { white-space: nowrap; color: var(--text3); }
 .ib-v5 .ht-silent, .ib-v5 .ht-older, .ib-v5 .ht-foot { font-size: 13px; }
 
 /* ---- composer: one card, the A.I.'s draft on top of the box when there is one ---- */

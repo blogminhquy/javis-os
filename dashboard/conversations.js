@@ -3476,6 +3476,13 @@
   function renderMessage(t) {
     var side = t.sender_type === "customer" ? "khach" : t.sender_type === "ai" ? "bot"
              : t.sender_type === "human" ? "nguoi" : "hethong";
+    var event = side === "hethong" && t.metadata && t.metadata.zalo_event;
+    if (event === "delete" || event === "delete_local" || event === "recall") {
+      var notice = event === "recall" ? window.t("ht.zalo_recall")
+        : event === "delete_local" ? window.t("ht.zalo_delete_local") : window.t("ht.zalo_delete");
+      return '<div class="ht-msg hethong ht-zalo-notice"><span>' + esc(notice) +
+        ' <span class="ht-notice-time">· ' + esc(gio(t.created_at)) + '</span></span></div>';
+    }
     var who = senderName(t);
     if (t.message_type === "reaction") return renderReaction(t, side, who);
     var body;
