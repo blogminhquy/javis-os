@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.765.2] - 2026-12-19
+### Fixed
+- **Personal Zalo chats show short deletion and recall notices.** New messages, saved history and chat previews hide user and message IDs. Javis only specifies deletion for you or recall when Zalo identifies the action. These notices do not trigger AI replies or repeat on sync.
+
 ## [0.765.1] - 2026-12-18
 ### Fixed
 - **Sending a reply from the agent panel keeps the bot on duty.** The inbox credits the AI even if you edit the card. If you already chose to reply yourself, that choice stays in effect.
