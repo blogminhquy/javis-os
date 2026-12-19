@@ -1179,6 +1179,35 @@
       },
       "default_perm": "readonly",
       "risk": "Asana MCP làm việc bằng chính quyền của tài khoản Asana bạn đăng nhập.\n\nMức Chỉ đọc: tìm và đọc việc, dự án, người phụ trách, tiến độ, bình luận. Không đổi gì.\n\nMức Ghi nháp: thêm quyền tạo việc, sửa việc (tên, hạn, người phụ trách, trạng thái xong), thêm bình luận. Đồng đội thấy ngay và có thể nhận thông báo.\n\nMức Toàn quyền: thêm quyền XOÁ việc, dự án hoặc gỡ người khỏi việc. Xoá trong Asana vào thùng rác, nhưng Javis không khôi phục giúp được.\n\nWorkspace đông người thì nên bắt đầu ở Chỉ đọc rồi nâng dần."
+    },
+    {
+      "id": "healthvietnam",
+      "name": "Health Vietnam",
+      "icon": "search",
+      "category": "Khác",
+      "description": "Tra cứu bài viết y khoa, 12 tool MCP chỉ đọc, công cụ tính chỉ số lâm sàng (BMI châu Á, eGFR, HbA1c, TDEE), danh bạ cơ sở y tế và việc làm y tế đa ngôn ngữ.",
+      "status": "beta",
+      "transport": "http",
+      "url": "https://healthvietnam.com/mcp",
+      "auth": {
+        "type": "none",
+        "fields": [],
+        "guide": "Không cần API key hay tài khoản.\nBấm Kết nối để đấu thẳng vào máy chủ MCP công khai tại healthvietnam.com/mcp.\nMọi tool đều chỉ đọc và miễn phí hoàn toàn.\nLưu ý bảo mật: không gửi họ tên, hồ sơ bệnh án hay dữ liệu cá nhân định danh (PHI/PII) vào truy vấn.",
+        "guide_url": "https://github.com/healthvietnam/healthvietnam.com"
+      },
+      "tool_meta": {
+        "read": [
+          "search_*",
+          "get_*",
+          "list_*",
+          "recommend_*",
+          "calculate_*"
+        ],
+        "write": [],
+        "danger": []
+      },
+      "default_perm": "readonly",
+      "risk": "Mức Chỉ đọc: toàn bộ 12 tool của Health Vietnam chỉ đọc dữ liệu công khai và tính toán phi trạng thái (stateless), không sửa dữ liệu cục bộ hay tài khoản nào.\n\nKhông gửi dữ liệu sức khỏe cá nhân định danh (PHI/PII) trong truy vấn gửi tới máy chủ từ xa."
     }
   ]
 }
