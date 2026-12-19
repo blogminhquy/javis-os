@@ -566,13 +566,16 @@ async def _doc_body(r) -> str:
     return (await r.aread()).decode("utf-8", "replace")
 
 
-async def _vong_stream(client_or_none, url, headers, payload, kieu):
+async def _vong_stream(client_or_none, url, headers, payload, kieu, transport=None):
     """MỘT vòng gọi model của vòng tool, dạng stream. Nhả {"type": "delta", "content"} khi chữ trả lời về,
     cuối cùng nhả {"type": "_vong", "r": _VongDaGom} mang đúng thứ bản non-stream trả về.
 
     kieu: "cc" (Chat Completions) hoặc "anthropic" (Messages API).
     Rớt mạng TRƯỚC khi nhả chữ nào thì gửi lại như `_gui_vong`; đã nhả chữ rồi thì ném lỗi (gửi lại là
-    chữ hiện hai lần). Endpoint trả JSON thường dù đã xin stream thì đọc như non-stream."""
+    chữ hiện hai lần). Endpoint trả JSON thường dù đã xin stream thì đọc như non-stream.
+
+    transport: an httpx transport the round goes through (openai_responses.ResponsesTransport turns the
+    Chat Completions stream into a Responses stream and back)."""
     body = dict(payload)
     body["stream"] = True
     if kieu == "cc":
@@ -583,7 +586,7 @@ async def _vong_stream(client_or_none, url, headers, payload, kieu):
         da_nha = False
         try:
             if client_or_none is None:
-                client = httpx.AsyncClient(timeout=httpx.Timeout(180, connect=15))
+                client = httpx.AsyncClient(timeout=httpx.Timeout(180, connect=15), transport=transport)
             else:
                 client = client_or_none
             try:
@@ -1181,9 +1184,10 @@ def _strip_thinking(conv) -> int:
 
 
 def _openai_is_reasoning(model):
-    """Only reasoning families receive reasoning_effort; GPT-4 rejects it."""
-    m = (model or "").lower()
-    return m.startswith(("o1", "o3", "o4")) or "gpt-5" in m or "gpt-6" in m
+    """Only reasoning families receive reasoning_effort; GPT-4 rejects it. o-series and GPT 5 onward, the generation
+    compared as a number so later ones need no edit (openai_responses.is_reasoning_model)."""
+    import openai_responses
+    return openai_responses.is_reasoning_model(model)
 
 
 def _groq_is_reasoning(model):
@@ -1283,10 +1287,12 @@ def _thought_without_answer(label: str) -> dict:
 
 
 async def _openai_compat_stream(url, label, api_key, model, messages, reasoning, send_reasoning,
-                                extra_payload=None, fast_extra=None):
+                                extra_payload=None, fast_extra=None, transport=None, on_reject=None):
     """Chat Completions dạng OpenAI (dùng chung cho OpenAI + Gemini qua endpoint tương thích).
     Stream token-by-token + usage token ở chunk cuối. label chỉ dùng cho thông báo lỗi.
-    extra_payload: provider-specific fields merged last (DeepSeek's thinking switch)."""
+    extra_payload: provider-specific fields merged last (DeepSeek's thinking switch).
+    transport / on_reject (OpenAI only): the Responses transport, and the `openai_responses.Switch` that decides
+    whether a refusal moves the turn to the other endpoint (then `_endpoint_refused` is yielded, no error)."""
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     payload = {"model": model, "messages": messages, "stream": True,
                "stream_options": {"include_usage": True}}   # → chunk cuối kèm usage token
@@ -1296,13 +1302,17 @@ async def _openai_compat_stream(url, label, api_key, model, messages, reasoning,
     payload.update(fast_extra or {})   # Fast mode (0.164.0)
     try:
         timeout = httpx.Timeout(120.0, connect=15.0)
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
             async with _observed_stream(client, "POST", url, headers=headers, json=payload) as (r, usage_event_id):
                 if r.status_code != 200:
                     body = await r.aread()
                     body_text = body.decode("utf-8", "replace")
                     if fast_extra and fast_mode.refused(r.status_code, body_text, "service_tier"):
                         yield {"type": "_fast_refused", "detail": body_text[:160]}
+                        return
+                    if on_reject is not None and _endpoint_refusal(r.status_code, body_text, transport is not None):
+                        yield {"type": "_endpoint_refused", "status": r.status_code, "body": body_text,
+                               "headers": dict(r.headers)}
                         return
                     # Nhà cung cấp vừa nói thẳng hạn mức thật của tài khoản này. Đó là con
                     # số đáng tin nhất đang có - đáng tin hơn mọi thứ tra từ tài liệu - nên
@@ -1330,6 +1340,18 @@ async def _openai_compat_stream(url, label, api_key, model, messages, reasoning,
                         obj = json.loads(data)
                     except json.JSONDecodeError:
                         continue
+                    if not isinstance(obj, dict):
+                        continue
+                    if obj.get("error") and not obj.get("choices"):
+                        # An error sent inside the stream (status already 200): a cut or failed answer must be
+                        # reported, never shown as finished. The Responses transport sends exactly this shape.
+                        err = obj["error"] if isinstance(obj["error"], dict) else {"message": str(obj["error"])}
+                        code = _ma_loi_stream(err)
+                        ev = {"type": "error", "content": f"{label} {code}: {err.get('message') or _c('lỗi', 'error')}"}
+                        if code in _RETRY_STATUS:
+                            ev["tam_thoi"], ev["ma"] = True, code
+                        yield ev
+                        return
                     if obj.get("usage"):
                         usage = obj["usage"]
                         _observe_team_request(_request_usage(obj, usage_event_id))
@@ -1351,12 +1373,48 @@ async def _openai_compat_stream(url, label, api_key, model, messages, reasoning,
         yield ev_loi_exc(_c(f"{label} lỗi", f"{label} error"), e)
 
 
+def _endpoint_refusal(status, body_text, on_responses) -> bool:
+    """A refusal about the endpoint itself (not the request): the OpenAI turn may move to the other one."""
+    import openai_responses as oar
+    if on_responses:
+        return oar.responses_unavailable(status, body_text) or oar.responses_rejects_reasoning(status, body_text)
+    return oar.chat_rejects(status, body_text)
+
+
 async def openai_stream(api_key, model, messages, reasoning="off"):
-    """OpenAI Chat Completions (provider 'openai') - chat thuần, định dạng giống OpenRouter."""
-    async for ev in _fast_retry("openai", fast_mode.current(), lambda fast: _openai_compat_stream(
-            OPENAI_URL, "OpenAI", api_key, model or "gpt-4o-mini", messages, reasoning,
-            _openai_is_reasoning(model), fast_extra=fast_mode.compat_params("openai", fast))):
-        yield ev
+    """OpenAI without tools (provider 'openai'): Chat Completions, or the Responses API for a model that only lives
+    there (learned, `-pro`/`codex` families, or the owner's `model.openai_endpoint` setting).
+
+    A Chat Completions refusal that points at `/v1/responses` before any text went out runs the turn once more on
+    the Responses API and remembers the model for next time."""
+    import openai_responses as oar
+    model = model or "gpt-4o-mini"
+    if oar.not_a_chat_model(model):
+        yield _not_chat_model_error(model)
+        return
+    send_reasoning = _openai_is_reasoning(model)
+    switch = oar.Switch(OPENAI_URL, model, tools=False,
+                        reasoning_on=send_reasoning and reasoning not in (None, "", "off"))
+    transport = switch.initial()
+    for _ in range(oar.Switch.MAX_MOVES + 1):
+        moved = None
+        async for ev in _fast_retry("openai", fast_mode.current(), lambda fast, t=transport: _openai_compat_stream(
+                OPENAI_URL, "OpenAI", api_key, model, messages, reasoning, send_reasoning,
+                fast_extra=fast_mode.compat_params("openai", fast), transport=t, on_reject=switch)):
+            if ev.get("type") == "_endpoint_refused":
+                moved = switch.on_error(ev["status"], ev["body"], on_responses=transport is not None,
+                                        extra={"reasoning_effort": api_effort(reasoning)} if send_reasoning
+                                        and reasoning not in (None, "", "off") else {})
+                if moved is None:
+                    yield ev_loi_http("OpenAI", ev["status"], ev["body"], ev.get("headers"))
+                break
+            yield ev
+        if moved is None:
+            return
+        transport, _extra = moved
+        if _extra.get("reasoning_effort") in (None, "none"):
+            # Effort dropped (the endpoint refused it) or the owner's "none" fallback: a plain turn sends no field.
+            reasoning, send_reasoning = "off", False
 
 
 async def groq_stream(api_key, model, messages, reasoning="off"):
@@ -1642,8 +1700,13 @@ async def _anthropic_stream_once(api_key, model, messages, reasoning="off", fast
 async def single_tool_plan(provider, api_key, model, messages, reasoning, tool_spec):
     """Phase 6 planner: đúng một non-stream model call và đúng một tool call.
 
-    Hàm chỉ trả arguments. Nó không dispatch tool, không retry, không chấp nhận câu trả lời text
-    thay thế và không đưa nội dung lỗi provider vào runtime log.
+    Hàm chỉ trả arguments. Nó không dispatch tool, không chấp nhận câu trả lời text thay thế và không
+    đưa nội dung lỗi provider vào kết quả trả về.
+
+    Provider 'openai' (2026-12-13) is the one exception to "no retry": the request may move between Chat
+    Completions and the Responses API (`openai_responses.Switch`, at most 3 moves), the transport retries a 5xx or
+    a dropped connection up to 3 times, and `openai_responses.log` writes a redacted provider error excerpt to
+    stderr. The returned result still carries only error codes.
     """
     fn = str(((tool_spec or {}).get("function") or {}).get("name") or "")
     params = ((tool_spec or {}).get("function") or {}).get("parameters")
@@ -1722,9 +1785,25 @@ async def single_tool_plan(provider, api_key, model, messages, reasoning, tool_s
               (provider == "groq" and _groq_is_reasoning(model)) or
               (provider == "gemini" and _gemini_is_reasoning(model))):
             payload["reasoning_effort"] = api_effort(reasoning)
+    switch = transport = None
+    if provider == "openai":
+        # Forced tool + reasoning is exactly what newer models refuse on Chat Completions (2026-12-13).
+        import openai_responses as oar
+        switch = oar.Switch(url, actual_model, tools=True, reasoning_on=bool(payload.get("reasoning_effort")))
+        transport = switch.initial()
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15)) as client:
-            response = await client.post(url, headers=headers, json=payload)
+        for _ in range(4):
+            async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15), transport=transport) as client:
+                response = await client.post(url, headers=headers, json=payload)
+            if response.status_code != 200 and switch is not None:
+                step = switch.on_error(response.status_code, response.text, on_responses=transport is not None,
+                                       extra={k: v for k, v in payload.items() if k == "reasoning_effort"})
+                if step is not None:
+                    transport, _extra = step
+                    payload.pop("reasoning_effort", None)
+                    payload.update(_extra)
+                    continue
+            break
         if response.status_code != 200:
             return {"status": "error", "error_code": f"provider_http_{response.status_code}",
                     "input": 0, "output": 0}
@@ -2506,7 +2585,7 @@ def _gon_ket_qua_cu(hoi_thoai, ngan_sach: int | None = None) -> int:
 
 
 async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, reasoning_extra, label,
-                        cache_system=False, thinking_fallback=None, transport=None):
+                        cache_system=False, thinking_fallback=None, transport=None, openai_switch=None):
     """Vòng Chat Completions + tool (OpenAI/OpenRouter). Non-stream từng vòng; yield tool_call + text cuối.
     cache_system=True (OpenRouter + model Claude): đánh cache_control lên system - OpenAI/Gemini
     tự cache nên không cần.
@@ -2523,7 +2602,12 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
     transport (Muse, 26/11/2026): an httpx transport every round is sent through instead of the network. Muse Gateway
     has no `tools` field, so `muse.ToolTextTransport` writes the tools into the prompt and reads the calls back out of
     the reply; this loop sees an ordinary OpenAI endpoint. Such a round is never streamed (the calls are only known
-    once the whole reply is in)."""
+    once the whole reply is in).
+
+    openai_switch (provider 'openai', 2026-12-13): an `openai_responses.Switch`. Its transport sends rounds to the
+    Responses API while this loop keeps speaking Chat Completions; when a round is refused ("function tools with
+    reasoning_effort are not supported ... in /v1/chat/completions", or the Responses endpoint missing) it says
+    which endpoint and fields to retry the round with."""
     import mcp_client
     tools = _mcp_to_openai_tools(mcp_tools)
     msgs = _or_mark_system(messages) if cache_system else list(messages)
@@ -2624,12 +2708,13 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
             return r
         # 0.438.5: vòng stream nhả chữ xem trước. Vòng đang ÉP gọi tool thì không: chữ ở vòng đó là
         # câu trả lời có thể bị loại (model lờ tool bắt buộc), không được hiện ra.
-        stream_vong = stream_vong_bat(label) and not requirement_pending and transport is None
+        stream_vong = stream_vong_bat(label) and not requirement_pending and (
+            transport is None or getattr(transport, "streams", False))   # Muse's text transport cannot stream
         vong_hien = ""
         try:
             if stream_vong:
                 r = None
-                async for _it in _vong_stream(None, url, headers, payload, "cc"):
+                async for _it in _vong_stream(None, url, headers, payload, "cc", transport=transport):
                     if _it["type"] != "delta":
                         r = _it["r"]
                         continue
@@ -2654,6 +2739,15 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
                     reasoning_extra = {k: v for k, v in reasoning_extra.items() if k != "service_tier"}
                     fast_mode.remember(str(label).lower(), "fallback", body_text[:160])
                     continue
+                # OpenAI: the endpoint refused this model or this combination (tools + reasoning on Chat
+                # Completions, or no Responses endpoint): retry the same round where it is accepted. Nothing
+                # streamed counts here: a refused round shows no text.
+                if openai_switch is not None:
+                    _step = openai_switch.on_error(r.status_code, body_text, on_responses=transport is not None,
+                                                   extra=reasoning_extra)
+                    if _step is not None:
+                        transport, reasoning_extra = _step
+                        continue
                 if thinking_on and _thinking_rejected(r.status_code, body_text):
                     thinking_on = False
                     reasoning_extra = thinking_fallback
@@ -3022,14 +3116,33 @@ def _loi_ket_vong() -> str:
 
 
 async def openai_chat_with_mcp(api_key, model, messages, reasoning, mcp_tools, mcp_route):
+    """OpenAI (API key) + the MCP tool loop, on Chat Completions or the Responses API.
+
+    `openai_responses.plan` picks the endpoint before the first request (2026-12-13): a reasoning model asked to
+    think WITH tools goes to `/v1/responses`, because Chat Completions answers that combination with a 400 on newer
+    models (gpt-6.2-astra...). The loop itself is the shared `_cc_tool_loop`; the transport converts each round."""
+    import openai_responses as oar
+    model = model or "gpt-4o-mini"
+    if oar.not_a_chat_model(model):
+        yield _not_chat_model_error(model)
+        return
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     extra = {}
     if reasoning not in (None, "", "off") and _openai_is_reasoning(model):
         extra["reasoning_effort"] = api_effort(reasoning)
     extra.update(fast_mode.compat_params("openai", fast_mode.current()))   # Fast mode (0.164.0)
+    switch = oar.Switch(OPENAI_URL, model, tools=bool(mcp_tools), reasoning_on=bool(extra.get("reasoning_effort")))
     yield {"type": "meta", "model": model}
-    async for ev in _cc_tool_loop(OPENAI_URL, headers, model or "gpt-4o-mini", messages, mcp_tools, mcp_route, extra, "OpenAI"):
+    async for ev in _cc_tool_loop(OPENAI_URL, headers, model, messages, mcp_tools, mcp_route, extra, "OpenAI",
+                                  transport=switch.initial(), openai_switch=switch):
         yield ev
+
+
+def _not_chat_model_error(model) -> dict:
+    """Checked before sending: an audio, image or embedding model cannot answer a chat turn on any endpoint."""
+    return {"type": "error", "content": _c(
+        f"OpenAI: model '{model}' không phải model trò chuyện (âm thanh, ảnh hoặc embedding). Chọn model khác ở trang Models.",
+        f"OpenAI: '{model}' is not a chat model (audio, image or embedding). Pick another model on the Models page.")}
 
 
 async def groq_chat_with_mcp(api_key, model, messages, reasoning, mcp_tools, mcp_route):
