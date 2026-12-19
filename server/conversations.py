@@ -268,6 +268,46 @@ def _nang_cap(db: sqlite3.Connection) -> None:
                " WHERE last_message_at IS NOT NULL")
     _live_schema(db)
     _count_schema(db)
+    _upgrade_zalo_deletions(db)
+
+
+def _upgrade_zalo_deletions(db: sqlite3.Connection) -> None:
+    """Replace the CLI's old deletion placeholders before any inbox read, including search and previews."""
+    mark = "zalo_deletion_notices_v1"
+    if db.execute("SELECT 1 FROM sync_state WHERE key=?", (mark,)).fetchone():
+        return
+    import zalo_deletions
+    rows = db.execute(
+        "SELECT m.* FROM channel_accounts a JOIN conversations c ON c.channel_account_id=a.id"
+        " JOIN messages m ON m.conversation_id=c.id WHERE a.channel='zalo_personal'"
+        " AND m.message_type='other' AND ltrim(m.text) LIKE '[chat.%'").fetchall()
+    for row in rows:
+        meta = _loads(row["metadata_json"], {})
+        msg = {"type": "other", "text": row["text"],
+               "cliMsgId": meta.get("cliMsgId") if isinstance(meta, dict) else None}
+        event = zalo_deletions.kind(msg)
+        if not event:
+            continue
+        notice = zalo_deletions.notice(msg, event, row["external_message_id"], row["created_at"])
+        if isinstance(meta, dict):
+            for flag in ("lich_su", "recovered"):
+                if meta.get(flag) is True:
+                    notice["metadata"][flag] = True
+        cid = row["conversation_id"]
+        mid = notice["external_message_id"]
+        # A pre-upgrade store can already contain a replay with no event id.
+        if mid != row["external_message_id"] and db.execute(
+                "SELECT 1 FROM messages WHERE conversation_id=? AND external_message_id=?", (cid, mid)).fetchone():
+            mid = row["external_message_id"]
+        db.execute("UPDATE messages SET sender_type='system', sender_id='', sender_name='', message_type='text',"
+                   " text=?, metadata_json=?, external_message_id=? WHERE id=?",
+                   (notice["text"], _json(notice["metadata"]), mid, row["id"]))
+        # Match the actual stored preview, never rewrite a later ordinary message.
+        preview = row["text"].strip().replace("\n", " ")[:200]
+        db.execute("UPDATE conversations SET last_message=?, last_sender_type='system'"
+                   " WHERE id=? AND last_message_at=? AND last_message=?",
+                   (notice["text"], cid, row["created_at"], preview))
+    db.execute("INSERT OR IGNORE INTO sync_state(key, value, updated_at) VALUES(?, '1', ?)", (mark, _now()))
 
 
 # ============================================================
