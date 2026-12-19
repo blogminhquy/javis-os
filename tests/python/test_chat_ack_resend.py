@@ -170,7 +170,17 @@ def _fn(name):
 def test_page_holds_and_resends_until_ack():
     send = _fn("sendMessage")
     assert "payload.client_msg_id = newSid();" in send and "_trackUnacked(" in send
-    assert "_sendUnacked(_held)" in send and "_dropUnacked(_held.id)" in send
+    # A held draft used to enter the resend queue before the folder/model save
+    # and need removal on disconnect. Now hello must never see it until dispatch.
+    # test_new_chat_model.js also exercises these paths with a delayed POST.
+    dispatch = send[send.index("const _send = () => {"):]
+    assert send.count("_trackUnacked(") == 1
+    queued = dispatch.index("_trackUnacked(")
+    assert dispatch.index("if (!ws || ws.readyState !== WebSocket.OPEN)") < queued
+    assert dispatch.index("if (cancelled || turns[sid] !== sendingTurn) return;") < queued
+    assert dispatch.index("if (!modelSaved)") < queued
+    assert queued < dispatch.index("_sendUnacked(_unacked[_unacked.length - 1])")
+    assert "_w.then(_send, _send)" in dispatch
     assert "_dropDeadSocket()" in _fn("_sendUnacked") and "ACK_WAIT_MS" in _fn("_sendUnacked")
     i = APP.index('if (data.type === "hello") {')
     hello = APP[i:APP.index("guiTinDutMang();", i)]

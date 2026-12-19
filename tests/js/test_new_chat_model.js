@@ -107,6 +107,7 @@ async function firstSend(ok, disconnected = false, action = "") {
   release(ok);
   await new Promise(r=>setImmediate(r));
   assert.equal(sent.length, ok && !disconnected && action !== "stop" ? 1 : 0);
+  assert.deepEqual(queued, sent, "only dispatched messages can be replayed on reconnect");
   if (action === "switch") {
     await notice.button.onclick();
     assert.equal(env.chatInput.value, "another draft");
