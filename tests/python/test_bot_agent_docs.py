@@ -107,12 +107,90 @@ def test_doc_tools_read_the_bot_of_the_turn_and_fail_closed_without_one(tmp_path
     assert "Không có đoạn" in call("javis_docs_search", {"query": "nước mắm giá"}, "")
 
 
+def test_listed_directory_is_walked_and_cost_file_stays_out(tmp_path):
+    r = tmp_path / "brain"
+    (r / "wiki").mkdir(parents=True)
+    (r / "wiki" / "lx.md").write_text("# Baoyu LX\nLX-280 giá website 450.000đ mốc 28/11.\n", encoding="utf-8")
+    catalog = r / "sources" / "tri-thuc-san-pham" / "san-pham"
+    catalog.mkdir(parents=True)
+    (catalog / "lx-280.md").write_text("# Lọc treo Baoyu LX-280\nGiá website 450.000đ.\n", encoding="utf-8")
+    (r / "sources" / "tri-thuc-san-pham" / "noi-bo.md").write_text(
+        "# Nội bộ\nGiá vốn LX-280 200.000đ lãi 50%.\n", encoding="utf-8")
+    (r / "sources" / "tri-thuc-san-pham.zip").write_bytes(b"PK\x03\x04not-a-catalog")
+    (r / "secret.md").write_text("# Bí mật\nkhông được thấy\n", encoding="utf-8")
+    listed = ("wiki", "sources/tri-thuc-san-pham/san-pham", "sources/tri-thuc-san-pham.zip")
+    G.xoa_cache()
+    shared = G.ds_tai_lieu(r, None, listed)
+    assert "wiki/lx.md" in shared
+    assert "sources/tri-thuc-san-pham/san-pham/lx-280.md" in shared
+    assert "sources/tri-thuc-san-pham/noi-bo.md" not in shared
+    assert "secret.md" not in shared
+    assert not any(p.endswith(".zip") for p in shared)
+    parent_docs = G.ds_tai_lieu(r, None, ("sources/tri-thuc-san-pham",))
+    assert "sources/tri-thuc-san-pham/san-pham/lx-280.md" in parent_docs
+    assert "sources/tri-thuc-san-pham/noi-bo.md" not in parent_docs
+
+
+def test_listed_folder_keeps_wiki_before_the_cap(tmp_path, monkeypatch):
+    r = tmp_path / "brain"
+    (r / "wiki").mkdir(parents=True)
+    (r / "wiki" / "gia-lx.md").write_text("# Wiki LX\nBaoyu LX-280 giá website.\n", encoding="utf-8")
+    (r / "sources" / "a").mkdir(parents=True)
+    for i in range(3):
+        (r / "sources" / "a" / f"s{i}.md").write_text(f"# S{i}\nlisting {i}\n", encoding="utf-8")
+    monkeypatch.setattr(G, "MAX_FILE", 2)
+    monkeypatch.setattr(G, "MAX_FILE_LISTED", 2)
+    G.xoa_cache()
+    listed = G.ds_tai_lieu(r, None, ("wiki", "sources/a"))
+    assert listed[0] == "wiki/gia-lx.md"
+    assert len(listed) == 2
+    whole = G.ds_tai_lieu(r, None)
+    assert "wiki/gia-lx.md" not in whole
+
+
+def test_search_query_folds_in_the_locked_product_on_a_short_follow_up():
+    short = "Nay giá sao ạ"
+    prior = "Dạ lọc treo Baoyu LX-280 giá website 450.000đ mốc 28/11 ạ."
+    q = G.search_query(short, prior)
+    assert "Baoyu" in q and "LX-280" in q and short in q
+    long_q = "giá lọc treo Baoyu LX-280 website bao nhiêu một máy"
+    assert G.search_query(long_q, prior) == long_q
+    assert G.search_query(short, "") == short
+
+
+def test_short_follow_up_search_hits_the_listing_already_named(tmp_path):
+    r = tmp_path / "brain"
+    (r / "wiki").mkdir(parents=True)
+    (r / "wiki" / "lx.md").write_text(
+        "# Tư vấn lọc treo Baoyu LX\nLX-280 giá website 450.000đ mốc 28/11/2026.\n", encoding="utf-8")
+    (r / "wiki" / "ship.md").write_text("# Giao hàng\nGiá vận chuyển nội thành 30.000đ.\n", encoding="utf-8")
+    G.xoa_cache()
+    q = G.search_query("Nay giá sao ạ", "Dạ lọc treo Baoyu LX-280 ạ.")
+    hit = G.thu_thap(r, q, 4, None, None, ("wiki",))
+    assert hit["co"] is True
+    nguon = [p.replace("\\", "/") for p in hit["nguon"]]
+    assert "wiki/lx.md" in nguon
+    assert "450" in hit["khoi"]
+
+
+def test_doc_search_context_uses_the_last_assistant_line(monkeypatch):
+    monkeypatch.setattr(
+        chatbot_runtime, "private_history",
+        lambda cfg, meta, n, q: [
+            {"role": "user", "content": "Baoyu LX"},
+            {"role": "assistant", "content": "LX-280 giá website 450.000đ"},
+        ])
+    got = chatbot_runtime._doc_search_context({}, {"chat_id": "1"}, "Nay giá sao ạ")
+    assert "LX-280" in got
+
+
 def test_every_bot_call_site_passes_the_agent_files():
     rt = (SERVER / "chatbot_runtime.py").read_text(encoding="utf-8")
-    assert "chatbot_grounding.thu_thap, root, text, 4, linked[\"docs\"], chat_id, files)" in rt
+    assert "chatbot_grounding.thu_thap, root, q, 4, linked[\"docs\"], chat_id, files)" in rt
     assert "chatbot_doc_tools.table_of_contents, root, chatbot_doc_tools.INDEX_MAX, chat_id,\n" in rt
     assert "chatbot_grounding.chi_muc(root, None, files)" in rt and "has_scoped_docs(root, files)" in rt
     assert "list_doc_titles(root)" not in rt
+    assert "_tra_tai_lieu(bot_id, cfg, text, meta[\"chat_id\"], meta=meta)" in rt
     tools = (SERVER / "chatbot_doc_tools.py").read_text(encoding="utf-8")
     assert tools.count("turn_files()") >= 3
 

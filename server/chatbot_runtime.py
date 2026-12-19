@@ -2801,18 +2801,38 @@ def record_bot_message(cfg: dict, meta: dict, text: str, error: str = "", files=
         print(f"[chatbot conversations] {type(e).__name__}: {e}", file=sys.stderr)
         return 0
 
-async def _tra_tai_lieu(bot_id: str, cfg: dict, text: str, chat_id: str = "") -> dict:
+def _doc_search_context(cfg: dict, meta: Optional[dict], text: str) -> str:
+    """The last assistant line of this private chat, so a short follow-up still names the product.
+
+    Groups return "": `ngu_canh_nhom` already carries their recent lines. Never raises."""
+    hist = private_history(cfg or {}, meta or {}, 4, str(text or ""))
+    for e in reversed(hist):
+        if e.get("role") == "assistant":
+            return str(e.get("content") or "").strip()[:400]
+    parts = [str(e.get("content") or "").strip()[:200] for e in hist if str(e.get("content") or "").strip()]
+    return " ".join(parts)[-400:]
+
+
+async def _tra_tai_lieu(bot_id: str, cfg: dict, text: str, chat_id: str = "",
+                        meta: Optional[dict] = None) -> dict:
     """Tra brain của bot cho MỘT câu hỏi. Quét đĩa + chấm điểm là việc CHẶN, đẩy sang thread để
     không chẹn event loop (poller của các bot khác và của cả Javis đều chạy chung một loop).
 
     `chat_id` (0.338.0): the chat of the message, from the channel, so that chat's scoped documents join the search
-    (see `chatbot_grounding.scoped_docs`). "" searches the shared documents only."""
+    (see `chatbot_grounding.scoped_docs`). "" searches the shared documents only.
+
+    A short follow-up is searched together with the last assistant reply (`search_query`), so "nay giá sao"
+    still hits the listing already named in the chat."""
     tl = {"co": False, "khoi": "", "nguon": []}
     try:
         root = _deps["brain_root"](cfg["brain"])
         linked = await asyncio.to_thread(_linked_docs, cfg)
         files = await asyncio.to_thread(bot_doc_files, cfg)
-        tl = await asyncio.to_thread(chatbot_grounding.thu_thap, root, text, 4, linked["docs"], chat_id, files)
+        m = dict(meta or {})
+        if chat_id and not m.get("chat_id"):
+            m["chat_id"] = chat_id
+        q = chatbot_grounding.search_query(text, _doc_search_context(cfg, m, text))
+        tl = await asyncio.to_thread(chatbot_grounding.thu_thap, root, q, 4, linked["docs"], chat_id, files)
         if linked["warnings"]:
             # The answer still goes out; the owner sees why a linked file was left out on the bot card.
             tl = dict(tl, canh_bao_link=" · ".join(linked["warnings"])[:500])
@@ -2915,11 +2935,12 @@ def _linked_docs(cfg: dict) -> dict:
     return bot_linked_docs.collect(links)
 
 
-async def _tra_cho_phan_xu(bot_id: str, cfg: dict, text: str, chat_id: str = "") -> dict:
+async def _tra_cho_phan_xu(bot_id: str, cfg: dict, text: str, chat_id: str = "",
+                           meta: Optional[dict] = None) -> dict:
     """`doc_search` của bộ phán xử. Như `_tra_tai_lieu`, cộng MỤC LỤC tài liệu khi bot ở mức "Đọc tài
     liệu" mà khớp chữ trượt: bot đó tự mở được tài liệu, nên "khách gõ khác chữ" không còn là lý do
     để im (xem `chatbot_reply_policy.decide`). Mức khác giữ nguyên luật cũ."""
-    tl = await _tra_tai_lieu(bot_id, cfg, text, chat_id)
+    tl = await _tra_tai_lieu(bot_id, cfg, text, chat_id, meta=meta)
     if tl.get("co") or str(cfg.get("muc_quyen") or "").strip().lower() != chatbot_doc_tools.MODE:
         return tl
     try:
@@ -3242,7 +3263,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                     return {"text": "", "files": [], "im_lang": True}
                 dec = await chatbot_reply_policy.decide(
                     ev, profile, store=chatbot_reply_policy_store, ask=chatbot_reply_policy.ask_fn(),
-                    doc_search=lambda t: _tra_cho_phan_xu(bot_id, cfg, t, doc_scope))
+                    doc_search=lambda t: _tra_cho_phan_xu(bot_id, cfg, t, doc_scope, meta))
             except Exception as e:      # noqa: BLE001 - hỏng thì IM, không tự mở miệng
                 print(f"[reply_policy {bot_id}] {type(e).__name__}: {e}", file=sys.stderr)
                 record_customer_message(cfg, meta or {}, text)
@@ -3253,12 +3274,12 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
                 record_customer_message(cfg, meta or {}, text)
                 return {"text": "", "files": [], "im_lang": True, "reaction": dec.reaction or None}
             rp_dec = dec
-            tl = dec.doc or await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
+            tl = dec.doc or await _tra_tai_lieu(bot_id, cfg, text, doc_scope, meta=meta)
         elif tu_dong:
             if not chatbot_tu_dong.nhin_nhu_cau_hoi(text)[0]:
                 record_customer_message(cfg, meta or {}, text)      # left alone, still filed (see `FILED_SILENCES`)
                 return {"text": "", "files": [], "im_lang": True}
-            tl = await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
+            tl = await _tra_tai_lieu(bot_id, cfg, text, doc_scope, meta=meta)
             ma = "" if tl.get("co") else "khong_co_tai_lieu"
             if ma:
                 _ghi_bo_qua(bot_id, cfg, meta, text, ma, tl)
@@ -3306,7 +3327,7 @@ def _make_answer_fn(bot_id: str, reply_delay: bool = False):
         async def docs_found():
             # Tra tài liệu TRƯỚC rồi nhét vào prompt, thay vì trông vào việc model tự chịu mở file.
             # Lượt Tự đánh giá đã tra ở trên rồi, dùng lại kết quả đó chứ không quét đĩa lần hai.
-            return tl if tl is not None else await _tra_tai_lieu(bot_id, cfg, text, doc_scope)
+            return tl if tl is not None else await _tra_tai_lieu(bot_id, cfg, text, doc_scope, meta=meta)
         # The documents, the profile-picture hint (customer_avatar.py), the plugins' lines and the customer's photo or
         # voice do not depend on one another: run them together, so the customer waits for the slowest instead of the
         # sum (2026-12-14; before, only the picture hint overlapped the documents and the rest ran one after another).
@@ -3892,7 +3913,7 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
         # 2026-11-18: "A.I. viết" felt slow). The picture hint ran alone before them until 2026-12-14 and could hold a
         # new customer's draft for up to `customer_avatar.WAIT_S` before the documents were even searched.
         tl, cfg["_ngu_canh_plugin"], (text_engine, cfg["_anh"]), cfg["_avatar_hint"] = await asyncio.gather(
-            _tra_tai_lieu(bot_id, cfg, text, meta["chat_id"]), plugin_context(cfg, meta, kenh, _aid),
+            _tra_tai_lieu(bot_id, cfg, text, meta["chat_id"], meta=meta), plugin_context(cfg, meta, kenh, _aid),
             anh_cho_bot(text_engine, meta, cfg) if chu_khach else no_media(), avatar_hint(cfg, meta))
         cfg["_tai_lieu"] = tl
         if lenh:
@@ -4178,7 +4199,8 @@ async def try_message(bot_id: str, text: str, chat_type: str = "private", mentio
                 ev = _rp_event(cfg, profile, text, meta)
                 dec = await chatbot_reply_policy.decide(
                     ev, profile, store=_ReadOnlyPolicyStore(chatbot_reply_policy_store),
-                    ask=chatbot_reply_policy.ask_fn(), doc_search=lambda t: _tra_cho_phan_xu(bot_id, cfg, t),
+                    ask=chatbot_reply_policy.ask_fn(),
+                    doc_search=lambda t: _tra_cho_phan_xu(bot_id, cfg, t, (meta or {}).get("chat_id") or "", meta),
                     commit=False, mode="shadow")
                 # Chỉ lý do do người phán xử VIẾT mới là câu cho người đọc; các mã cổng mang lý do kỹ thuật tiếng Anh
                 # ("gate", "no matching document"), giao diện tự dịch mã đó thành nhãn.
@@ -4193,13 +4215,13 @@ async def try_message(bot_id: str, text: str, chat_type: str = "private", mentio
                     out.update(stage="auto_gate", code="khong_giong_cau_hoi",
                                reason=_try_reason("khong_giong_cau_hoi"))
                     return out
-                tl = await _tra_tai_lieu(bot_id, cfg, text)
+                tl = await _tra_tai_lieu(bot_id, cfg, text, (meta or {}).get("chat_id") or "", meta=meta)
                 if not tl.get("co"):
                     out.update(stage="auto_gate", code="khong_co_tai_lieu",
                                reason=_try_reason("khong_co_tai_lieu"))
                     return out
         if tl is None:
-            tl = await _tra_tai_lieu(bot_id, cfg, text)
+            tl = await _tra_tai_lieu(bot_id, cfg, text, (meta or {}).get("chat_id") or "", meta=meta)
         out["sources"] = list(tl.get("nguon") or [])[:8]
         if probe:
             try:

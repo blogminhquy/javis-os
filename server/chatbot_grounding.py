@@ -63,9 +63,11 @@ BO_QUA_GOC = {"agents", "workflows"}
 # "đó là quy tắc nội bộ vận hành hệ thống của cửa hàng". Vừa vô nghĩa với khách, vừa khai ra
 # ruột hệ thống - đúng thứ luật số 3 trong prompt cấm, mà chính phần tra cứu lại dâng tận tay.
 BO_QUA_FILE = {"claude.md", "agents.md", "readme.md", "index.md", "log.md",
-               "_open-questions.md", "_session-handoff.md", "memory.md"}
+               "_open-questions.md", "_session-handoff.md", "memory.md",
+               "noi-bo.md"}  # shop cost/margin tables; never a customer document
 
 MAX_FILE = 400          # trần số file quét, tránh brain khổng lồ làm chậm từng tin nhắn
+MAX_FILE_LISTED = 2000  # owner-listed Agent folders: include the listings, not the first 400 by path sort
 MAX_BYTES = 120_000     # trần đọc mỗi file
 LINKED_MAX = 500_000    # characters indexed per linked Google file (bot_linked_docs.MAX_TEXT, #2250)
 CHUNK_MAX = 1_400       # cỡ một mảnh tài liệu đưa vào prompt
@@ -199,30 +201,65 @@ def _bot_paths(root: Path, files: Iterable[str]) -> list:
     the Agent's Documents section, plus the chat-scoped folder `rieng-theo-nhom/`. Nothing else of the brain is walked.
 
     A listed path that leaves the brain (`..`, a symlink out) is dropped here; `_ung_vien` then applies the same rules
-    as for a whole-brain walk (text files only, no operating folder or file, `chat_scope` keeps a file private)."""
+    as for a whole-brain walk (text files only, no operating folder or file, `chat_scope` keeps a file private).
+
+    A listed directory is walked for `.md`/`.txt` (2026-12-17): a zip or a folder name in Documents used to be
+    skipped because it is not itself a text file, so the bot had no price list even when the listings lived next to it.
+    Order of `files` is kept (then files inside each folder), so a wiki folder listed first is not dropped by the cap."""
     out, seen = [], set()
     try:
         base = root.resolve()
     except OSError:
         return out
-    for rel in files or ():
-        rel = str(rel or "").replace("\\", "/").strip().lstrip("/")
-        if not rel or rel in seen or ".." in rel.split("/"):
-            continue
-        seen.add(rel)
-        p = root / rel
+
+    def _inside(p: Path) -> bool:
         try:
             p.resolve().relative_to(base)
+            return True
         except (OSError, ValueError):
-            continue
+            return False
+
+    def _add_file(p: Path) -> None:
+        key = str(p)
+        if key in seen or not _inside(p):
+            return
+        seen.add(key)
         out.append(p)
+
+    listed = set()
+    for rel in files or ():
+        rel = str(rel or "").replace("\\", "/").strip().lstrip("/")
+        if not rel or rel in listed or ".." in rel.split("/"):
+            continue
+        listed.add(rel)
+        p = root / rel
+        if not _inside(p):
+            continue
+        try:
+            is_dir = p.is_dir()
+        except OSError:
+            continue
+        if is_dir:
+            for dirpath, dirnames, filenames in os.walk(p, onerror=None):
+                if not _inside(Path(dirpath)):
+                    dirnames[:] = []
+                    continue
+                dirnames[:] = [d for d in dirnames
+                               if not d.startswith(".") and d.lower() not in BO_QUA]
+                for f in filenames:
+                    if os.path.splitext(f)[1].lower() in DUOI:
+                        _add_file(Path(dirpath) / f)
+        else:
+            _add_file(p)
     try:
         for e in os.scandir(root):
             if e.name.lower() == SCOPED_DIR and e.is_dir(follow_symlinks=False):
                 # Inside the scoped folder only dot folders are skipped (the same rule `_walk` applies there).
                 for dirpath, dirnames, filenames in os.walk(e.path):
                     dirnames[:] = [d for d in dirnames if not d.startswith(".")]
-                    out.extend(Path(dirpath) / f for f in filenames if os.path.splitext(f)[1].lower() in DUOI)
+                    for f in filenames:
+                        if os.path.splitext(f)[1].lower() in DUOI:
+                            _add_file(Path(dirpath) / f)
     except OSError:
         pass
     return out
@@ -232,7 +269,9 @@ def _ung_vien(root: Path, files: Optional[Iterable[str]] = None):
     """Every file that may be a document of the bot, as (path, scope). `scope` is None for a document every chat
     may see, else the tuple of chat ids that may see it (empty: nobody). See `file_scope` and `SCOPED_DIR`."""
     try:
-        it = sorted(_walk(root) if files is None else _bot_paths(root, files))
+        # Listed Agent documents keep the owner's order (wiki before a large catalog). Whole-brain walks stay sorted.
+        raw = _walk(root) if files is None else _bot_paths(root, files)
+        it = sorted(raw) if files is None else raw
     except OSError:
         return
     for p in it:
@@ -259,14 +298,15 @@ def _ung_vien(root: Path, files: Optional[Iterable[str]] = None):
 
 
 def _duyet(root: Path, files: Optional[Iterable[str]] = None):
-    """The documents every chat may see, capped at `MAX_FILE`. A file whose frontmatter carries `chat_scope` is
-    never one of them, wherever it lies: the owner marked it private, so it must not leak through the general
-    index just because it sits outside `rieng-theo-nhom/`."""
+    """The documents every chat may see, capped at `MAX_FILE` (whole brain) or `MAX_FILE_LISTED` (Agent folders).
+    A file whose frontmatter carries `chat_scope` is never one of them, wherever it lies: the owner marked it
+    private, so it must not leak through the general index just because it sits outside `rieng-theo-nhom/`."""
+    cap = MAX_FILE if files is None else MAX_FILE_LISTED
     dem = 0
     for p, scope in _ung_vien(root, files):
         if scope is not None:
             continue
-        if dem >= MAX_FILE:
+        if dem >= cap:
             return
         dem += 1
         yield p
@@ -478,7 +518,7 @@ def _dung_chi_muc(root: Path, extra: Optional[List[dict]] = None, files: Optiona
             continue
         # Frontmatter là siêu dữ liệu, không phải nội dung trả lời khách.
         raw = re.sub(r"\A---\n.*?\n---\n", "", raw, flags=re.DOTALL)
-        duong = str(p.relative_to(root))
+        duong = p.relative_to(root).as_posix()
         for m in _cat_manh(raw, p.stem):
             m["path"] = duong
             m["cap"] = _tach_cap(m["ten"] + " " + p.stem + " " + m["text"])
@@ -618,6 +658,23 @@ _JAVIS_NOTE = re.compile(r"^[ \t]*\[(?:Ghi chú của Javis|Kèm ảnh khách g�
 def customer_words(text: Any) -> str:
     """`text` without the note lines Javis added to the turn: what the customer actually wrote, for searching."""
     return _JAVIS_NOTE.sub("", str(text or "")).strip()
+
+
+# A follow-up like "Nay giá sao ạ" has too few content words to hit the listing already named in the chat.
+# Fold in recent lines only then, and cap them so a long prior reply cannot dilute PHU_SAN (issue #1701).
+SHORT_QUERY_TOKENS = 4
+SHORT_QUERY_MAX = 900
+
+
+def search_query(cau_hoi: Any, context: Any = "") -> str:
+    """Search text: the customer's words, plus recent chat when the line is too short to name the product."""
+    core = customer_words(cau_hoi)
+    extra = customer_words(context) if context else ""
+    if not extra:
+        return core
+    if len({t for t, _ in _tach_cap(core)}) >= SHORT_QUERY_TOKENS:
+        return core
+    return (core + "\n" + extra).strip()[:SHORT_QUERY_MAX]
 
 
 def thu_thap(root: Any, cau_hoi: str, k: int = 4, extra: Optional[List[dict]] = None,
