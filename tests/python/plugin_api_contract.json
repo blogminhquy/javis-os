@@ -36,7 +36,8 @@
    "no_cookie="
   ],
   "register_permission_provider": [
-   "provider"
+   "provider",
+   "kinds="
   ],
   "register_tool": [
    "name",
@@ -134,6 +135,40 @@
   ],
   "channel_question_keys": [
    "channel",
+   "kind"
+  ],
+  "declared_kinds": [
+   "inbox",
+   "background",
+   "share",
+   "spend"
+  ],
+  "inbox_question_keys": [
+   "channel_account",
+   "kind",
+   "level"
+  ],
+  "inbox_levels": [
+   "view",
+   "reply"
+  ],
+  "background_question_keys": [
+   "kind",
+   "level"
+  ],
+  "background_levels": [
+   "reminder",
+   "loop"
+  ],
+  "share_question_keys": [
+   "kind",
+   "what"
+  ],
+  "share_whats": [
+   "link",
+   "export"
+  ],
+  "spend_question_keys": [
    "kind"
   ]
  },

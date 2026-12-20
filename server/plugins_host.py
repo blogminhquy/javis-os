@@ -598,12 +598,18 @@ class PluginContext:
         """call_tool for a plain (sync) webhook event handler, which runs in a worker thread."""
         return plugin_tool_calls.call_sync(name, args, self.vault_root, timeout)
 
-    def register_permission_provider(self, provider: Callable) -> None:
+    def register_permission_provider(self, provider: Callable, kinds=None) -> None:
         """Answer "may this account do this" for accounts that are not the owner (access.py).
 
         provider(question: dict) -> bool. The question holds `version`, `user_id`, `via`, `need` ("admin", "member"
         or "plugin") and what is being asked about (`kind`, `method`, `path`...). Only an answer of exactly True
         allows; an error counts as no. The owner is never asked, and nothing public is asked about.
+
+        `kinds` (optional, a list of names) declares which of the newer question kinds (access.DECLARED_KINDS:
+        "inbox", "background", "share", "spend") the provider answers. A newer kind it does not declare is not put to
+        it: the core answers that kind's fallback (access.FALLBACKS), which keeps what accounts could do before.
+        Older kinds are always asked, declared or not. The spend question wants a number (USD a day) or True (no
+        limit) rather than a yes; see access.spend_limit.
 
         One plugin holds this at a time, and only a plugin that ships with Javis or came in an installed pack: a
         plugin folder inside a brain can be written by a model, so it may not decide who is allowed. The provider is
@@ -611,7 +617,7 @@ class PluginContext:
         if self.source not in ("bundled", "pack"):
             raise PermissionError("only a bundled plugin or a plugin of an installed pack may answer permission questions")
         import access
-        access.set_provider(provider, self.slug)
+        access.set_provider(provider, self.slug, kinds)
         _PROVIDER_PLUGINS.add(self.slug)
         self.on_unload(lambda: access.clear_provider(self.slug))
 

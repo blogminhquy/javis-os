@@ -115,6 +115,20 @@ def contract() -> dict:
             # The question whether an account may use the owner's bot on a channel from its linked chat
             # (access.channel_allowed, D6).
             "channel_question_keys": ["channel", "kind"],
+            # Declared kinds (2026-12-20, Javis Business v4): a provider is asked these only when its
+            # register_permission_provider(..., kinds=[...]) names them; otherwise the core answers the fallback.
+            "declared_kinds": list(access.DECLARED_KINDS),
+            # The customer chats of one channel account (access.inbox_level), asked from the top level down.
+            "inbox_question_keys": ["channel_account", "kind", "level"],
+            "inbox_levels": list(access.INBOX_LEVELS),
+            # Background work an account may create (access.background_level), asked from the top level down.
+            "background_question_keys": ["kind", "level"],
+            "background_levels": list(access.BACKGROUND_LEVELS),
+            # A share link or an exported file (access.share_allowed): one kind, "share", with `what`.
+            "share_question_keys": ["kind", "what"],
+            "share_whats": list(access.SHARE_WHATS),
+            # The daily spend limit (access.spend_limit): the answer is a number of USD a day, or True for none.
+            "spend_question_keys": ["kind"],
         },
         "principal_fields": [f.name for f in dataclasses.fields(identity.Principal)],
         "accounts": {name: _parameters(getattr(accounts, name)) for name in ACCOUNT_FUNCTIONS},
@@ -160,6 +174,14 @@ def broken_promises(stored: dict, now: dict) -> list:
     gone("access brain write question key", a.get("brain_write_question_keys"), b.get("brain_write_question_keys"))
     gone("access model question key", a.get("model_question_keys"), b.get("model_question_keys"))
     gone("access channel question key", a.get("channel_question_keys"), b.get("channel_question_keys"))
+    gone("access declared kind", a.get("declared_kinds"), b.get("declared_kinds"))
+    gone("access inbox question key", a.get("inbox_question_keys"), b.get("inbox_question_keys"))
+    gone("access inbox level", a.get("inbox_levels"), b.get("inbox_levels"))
+    gone("access background question key", a.get("background_question_keys"), b.get("background_question_keys"))
+    gone("access background level", a.get("background_levels"), b.get("background_levels"))
+    gone("access share question key", a.get("share_question_keys"), b.get("share_question_keys"))
+    gone("access share what", a.get("share_whats"), b.get("share_whats"))
+    gone("access spend question key", a.get("spend_question_keys"), b.get("spend_question_keys"))
     if a.get("question_version") != b.get("question_version"):
         out.append(f"the access question version changed from {a.get('question_version')} to {b.get('question_version')}")
     before, after = a.get("allowed") or [], b.get("allowed") or []
