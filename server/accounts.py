@@ -5,7 +5,8 @@ module holds every OTHER account, in `.accounts.json` next to the settings. An i
 the owner, and nothing in it behaves differently.
 
 What Javis itself knows about an account is small on purpose: an id (also the sign-in name), a display name, a
-password hash, and whether it is active or locked. What the account may do is not here: a route asks `access.py`,
+password hash, whether it is active or locked, and the name of its own profile picture in the avatar store
+(`avatar`, 2026-12-20, set through profile_picture.py). What the account may do is not here: a route asks `access.py`,
 which asks the permission provider a plugin installed. With no provider every such account is refused everything.
 
 Rules this module holds:
@@ -53,7 +54,7 @@ _CLOSED_LISTENERS: list = []
 
 class AccountError(ValueError):
     """`code` says what was refused; the caller words it for the screen. One of: bad_id, taken, unknown,
-    owner_has_no_password, weak_password, bad_status, unreadable (the store file is there but cannot be read, so
+    owner_has_no_password, weak_password, bad_status, bad_avatar, unreadable (the store file is there but cannot be read, so
     nothing is written over it)."""
 
     def __init__(self, code: str):
@@ -124,8 +125,16 @@ def _load() -> tuple:
             "salt": str(rec.get("salt") or ""),
             "created": float(rec.get("created") or 0),
             "password_changed": float(rec.get("password_changed") or 0),
+            # Only a name of the form the avatar store gives (profile_picture.py); anything else in the file reads as
+            # no picture, and the file is checked again before it is served.
+            "avatar": _avatar_name(rec.get("avatar")),
         }
     return out, True
+
+
+def _avatar_name(value) -> str:
+    import avatar_upload
+    return value if isinstance(value, str) and avatar_upload.well_formed(value) else ""
 
 
 _STORE = kept.Value(lambda: _load(), key=lambda: str(path()), name=".accounts.json")
@@ -168,7 +177,7 @@ def _write(records: dict) -> None:
 
 def _public(rec: dict) -> dict:
     return {"id": rec["id"], "name": rec["name"], "status": rec["status"], "created": rec["created"],
-            "has_password": bool(rec["password_hash"])}
+            "has_password": bool(rec["password_hash"]), "avatar": rec.get("avatar") or ""}
 
 
 def listed() -> list:
@@ -224,7 +233,7 @@ def create(user_id, name="", password="") -> dict:
         if clean in records or clean == _owner_name():
             raise AccountError("taken")
         rec = {"id": clean, "name": str(name or "").strip()[:_NAME_MAX] or clean, "status": ACTIVE,
-               "password_hash": "", "salt": "", "created": time.time(), "password_changed": 0.0}
+               "password_hash": "", "salt": "", "created": time.time(), "password_changed": 0.0, "avatar": ""}
         if str(password or ""):
             rec["password_hash"], rec["salt"] = cfgmod.hash_password(_checked_password(password))
             rec["password_changed"] = rec["created"]
@@ -252,6 +261,16 @@ def _change(user_id, edit) -> dict:
 
 def rename(user_id, name) -> dict:
     return _change(user_id, lambda rec: rec.update(name=str(name or "").strip()[:_NAME_MAX] or rec["id"]))
+
+
+def set_avatar(user_id, name) -> dict:
+    """Set the account's own profile picture to `name`, a picture already in the avatar store (avatar_upload.luu), or
+    clear it with "" / None. A name the store does not hold is refused (AccountError "bad_avatar")."""
+    import avatar_upload
+    name = str(name or "")
+    if name and not avatar_upload.hop_le(name):
+        raise AccountError("bad_avatar")
+    return _change(user_id, lambda rec: rec.update(avatar=name))
 
 
 def set_password(user_id, password) -> dict:

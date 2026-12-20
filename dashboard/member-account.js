@@ -2,7 +2,7 @@
 
    The owner's Account page is about the install (password, 2FA, devices, tokens). Another account has none of that to
    manage; its page holds what is its own:
-   - its name;
+   - its name and its own profile picture (profile-picture.js, 2026-12-20);
    - its linked Telegram and Zalo chats (server/channel_links.py): per channel one card with one big button "Get a link
      code". The code shows large with a ten-minute countdown, a copy button and three numbered steps; for Telegram an
      "Open Telegram" button opens the owner's bot (t.me/<username>, the server gives the name with the code). A linked
@@ -158,13 +158,17 @@
       return keep.hasAttribute(a) ? "[" + a + '="' + keep.getAttribute(a) + '"]' : "";
     }).filter(Boolean)[0] : "";
     page.innerHTML =
-      '<section class="ma-card ma-prof"><span class="ma-av">' + esc((name || "?").charAt(0).toUpperCase()) + "</span>" +
-      "<div><b>" + esc(name) + '</b><span class="ma-muted">' + esc(t("macc.role")) + "</span></div></section>" +
+      // The profile picture card (profile-picture.js, 2026-12-20); the plain initial is the fallback when it is missing.
+      (root.JavisProfilePicture ? '<div class="ma-pp"></div>'
+        : '<section class="ma-card ma-prof"><span class="ma-av">' + esc((name || "?").charAt(0).toUpperCase()) + "</span>" +
+          "<div><b>" + esc(name) + '</b><span class="ma-muted">' + esc(t("macc.role")) + "</span></div></section>") +
       (rows.length ? '<section class="ma-card ma-lines">' + rows.map(function (r) {
         return '<button type="button" class="ma-line" data-row="' + esc(r.id) + '">' + r.html() + "</button>";
       }).join("") + "</section>" : "") +
       '<div class="ma-st" role="group" aria-label="' + esc(t("macc.status")) + '">' + CHANNELS.map(chip).join("") + "</div>" +
       CHANNELS.map(function (ch) { return cardHtml(ch, now); }).join("") + dangerHtml();
+    var pp = page.querySelector(".ma-pp");
+    if (pp) root.JavisProfilePicture.render(pp, { name: name, role: t("macc.role") });
     if (spot) { var el = page.querySelector(spot); if (el) try { el.focus(); } catch (e) {} }
     var live = CHANNELS.some(function (ch) { return codes[ch] && codes[ch].expires > now; });
     if (live && !ticker) ticker = setInterval(tick, 1000);

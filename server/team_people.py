@@ -80,6 +80,16 @@ def display_name(user_id: str) -> str:
         return uid
 
 
+def avatar_url(user_id: str) -> str:
+    """Where the owner's Teams page loads this person's own profile picture from (profile_picture.url), "" when they
+    have none. Never raises."""
+    try:
+        import profile_picture
+        return profile_picture.url(user_id)
+    except Exception:  # noqa: BLE001 - a picture is decoration
+        return ""
+
+
 def is_person(user_id: str) -> bool:
     """A real account that is not the owner (it exists in accounts.py, locked or not)."""
     uid = identity.clean_user_id(user_id)

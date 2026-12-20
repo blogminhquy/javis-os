@@ -348,6 +348,12 @@
   function avaHtml(name) {
     return '<span class="' + avaClass(name) + '" aria-hidden="true">' + esc(initial(name)) + "</span>";
   }
+  // A signed-in person's own profile picture (2026-12-20, server/profile_picture.py: `author_avatar` on their messages),
+  // only in the shape the server gives; anything else, or none, keeps the coloured initial.
+  function personAvaHtml(name, url) {
+    if (typeof url !== "string" || !/^\/accounts\/[a-z0-9][a-z0-9_-]{0,39}\/avatar\?v=[0-9a-f]{20}$/.test(url)) return avaHtml(name);
+    return '<span class="tm-ava tm-ava-img" aria-hidden="true"><img src="' + esc(url) + '" alt="" loading="lazy"></span>';
+  }
 
   // Ảnh trợ lý: ĐÚNG ảnh trợ lý đang dùng (bộ vẽ JavisAvatar của trang Cộng sự, theo slug và `avatar` trong file trợ
   // lý; trợ lý chưa chọn ảnh thì bộ vẽ tự suy từ slug, giống mọi trang khác). Chưa có bộ vẽ (test dưới node) thì về chữ
@@ -825,7 +831,8 @@
       '<button type="button" class="tm-hact" data-copy="' + id + '" aria-label="' + esc(tw("teams.copy")) + '" title="' +
       esc(tw("teams.copy")) + '">' + ic("copy") + "</button></div>";
     return '<div class="tm-msg tm-msg-agent tm-msg-person' + (hit ? " tm-msg-hit" : "") + '" data-mid="' + id + '">' +
-      avaHtml(who) + '<div class="tm-col"><div class="tm-bubble">' + head + body + "</div>" + acts + "</div></div>";
+      personAvaHtml(who, m.author_avatar) + '<div class="tm-col"><div class="tm-bubble">' + head + body + "</div>" + acts +
+      "</div></div>";
   }
 
   // ───────────── việc ─────────────

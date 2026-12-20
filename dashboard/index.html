@@ -797,7 +797,7 @@
             <template x-for="it in g.items" :key="it.id">
               <button class="rail-item" :class="{ active: $store.nav.active === it.id }"
                       @click="$store.nav.go(it.id)" :title="($store.nav.i18nTick, it.label)" :data-page="it.id">
-                <span class="rail-ico" x-html="it.icon"></span>
+                <span class="rail-ico" x-html="($store.nav.i18nTick, it.icon)"></span>
                 <span class="rail-lbl" x-text="($store.nav.i18nTick, it.label)"></span>
                 <span class="rail-dot" x-show="$store.nav.unread[it.id]" role="img"
                       :aria-label="($store.nav.i18nTick, t('nav.unread'))" :title="($store.nav.i18nTick, t('nav.unread'))"></span>
@@ -1230,6 +1230,8 @@
  ],
  "account": [
   "/static/member-account.css?v=1",
+  "/static/profile-picture.css?v=1",
+  "/static/profile-picture.js?v=1",
   "/static/member-account.js?v=1"
  ],
  "models": [

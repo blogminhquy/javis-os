@@ -1360,6 +1360,7 @@ def register(app, deps: TeamApiDeps) -> TeamApi:
             for m in page["messages"]:
                 if m.get("author_kind") == "member":
                     m["author_name"] = team_people.display_name(m.get("author_ref") or "")
+                    m["author_avatar"] = team_people.avatar_url(m.get("author_ref") or "")
                 if m.get("task_id") in titles:
                     m["task_title"] = titles[m["task_id"]]
                 m["reaction"] = got.get(int(m["id"]))

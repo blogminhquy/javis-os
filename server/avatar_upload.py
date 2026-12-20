@@ -45,6 +45,11 @@ def loai_anh(data: bytes) -> str:
     return ""
 
 
+def well_formed(name) -> bool:
+    """A name of the form this store gives, without checking the file is still there (reads a record off the disk)."""
+    return isinstance(name, str) and bool(_TEN.fullmatch(name))
+
+
 def hop_le(name) -> bool:
     """Tên ảnh đúng dạng do chính kho này đặt VÀ file còn trên đĩa."""
     return isinstance(name, str) and bool(_TEN.fullmatch(name)) and (DIR / name).is_file()
