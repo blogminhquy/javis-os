@@ -78,23 +78,42 @@ _TEN_GOI = {
 }
 
 
-def _account_may_run(stored_user) -> bool:
+def _account_may_run(stored_user, brain_root=None) -> bool:
     """May a queued job of this account start now. `stored_user` is the job's `user_id` column, "" for the owner.
     A job of an account that is locked, removed, or left without a permission provider stays queued (access.py),
-    and so does one whose stored value is not an account id at all."""
+    and so does one whose stored value is not an account id at all.
+
+    With `brain_root` (the job's board), the account must also still open that brain (access.brain_allowed, asked by
+    the brain list's name for the folder, as the hub asks for a job's turn), so a brain taken back, or someone else's
+    private Sub Brain (own_sub_brain.py, 2026-12-20), holds its queued work as it holds its chat. A folder with no
+    single name in the list stays queued too."""
     stored_user = str(stored_user or "").strip()
-    return access.account_open(stored_user) if stored_user else True
+    if not stored_user:
+        return True
+    if not access.account_open(stored_user):
+        return False
+    if brain_root is None:
+        return True
+    try:
+        import brain_scope
+        import sub_brain
+        name = brain_scope.name(Path(str(brain_root)), sub_brain._brains_dir()) if str(brain_root or "") else ""
+        return bool(name) and access.brain_allowed(stored_user, name)
+    except Exception as e:  # noqa: BLE001 - in doubt the job waits
+        print(f"[tasks] cannot tell whether a job's brain is open to its account: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
 
 
 def _scan_gate():
-    """`_account_may_run` for one pass over the queue: each account is asked once, not once per queued job, since
-    the store calls it for every row while it holds its lock."""
+    """`_account_may_run` for one pass over the queue: each (account, board) is asked once, not once per queued job,
+    since the store calls it for every row while it holds its lock. `allow(stored_user, brain_root)`."""
     answers: dict = {}
 
-    def allow(stored_user) -> bool:
-        key = str(stored_user or "").strip()
+    def allow(stored_user, brain_root=None) -> bool:
+        key = (str(stored_user or "").strip(), None if brain_root is None else str(brain_root))
         if key not in answers:
-            answers[key] = _account_may_run(key)
+            answers[key] = _account_may_run(key[0], key[1])
         return answers[key]
     return allow
 
@@ -730,7 +749,7 @@ class TasksFeature:
             self._housekeep(root, active)
             if self.store.board_mode(root) != "auto":
                 continue
-            task = self.store.next_candidate(root, allow=allow)
+            task = self.store.next_candidate(root, allow=lambda user, r=root: allow(user, r))
             if task:
                 candidates.append(task)
         return candidates
@@ -769,7 +788,7 @@ class TasksFeature:
 
         def _claim() -> Optional[dict]:
             task = self.store.get_task(task_id)
-            if not task or not _account_may_run(task.get("user_id")):
+            if not task or not _account_may_run(task.get("user_id"), task.get("brain_root") or ""):
                 return None
             provider = str(aux_engine.read_spec().get("provider") or "")
             return self.store.claim(task_id, worker_id, LEASE_SECONDS, engine_provider=provider)
@@ -2863,7 +2882,8 @@ Return ONLY one line of JSON, no markdown:
             def _scan():
                 root = self._ensure(brain)
                 self._housekeep(root, active)
-                return self.store.next_candidate(root, allow=_scan_gate())
+                gate = _scan_gate()
+                return self.store.next_candidate(root, allow=lambda user, r=root: gate(user, r))
             candidate = await asyncio.to_thread(_scan)
             if not candidate:
                 return {"ok": True, "started": False, "note": localefmt.chu("không có task sẵn sàng", "no task is ready")}
@@ -2878,12 +2898,12 @@ Return ONLY one line of JSON, no markdown:
             task = await asyncio.to_thread(self.store.get_task, id)
             if not task or task.get("brain_root") != root:
                 return {"ok": False, "error": localefmt.chu("Không tìm thấy việc", "Job not found")}
-            if not await asyncio.to_thread(_account_may_run, task.get("user_id")):
+            if not await asyncio.to_thread(_account_may_run, task.get("user_id"), task.get("brain_root") or ""):
                 return {"ok": False, "started": False, "id": id, "error": localefmt.chu(
-                    "Việc này của một tài khoản đang tạm dừng (bị khoá, đã xoá hoặc chưa bật quản lý người dùng), "
-                    "nên nằm chờ trong hàng",
-                    "This job belongs to an account that is on hold (locked, removed, or user management is off), "
-                    "so it waits in the queue")}
+                    "Việc này của một tài khoản đang tạm dừng (bị khoá, đã xoá, chưa bật quản lý người dùng, hoặc "
+                    "không còn được mở brain này), nên nằm chờ trong hàng",
+                    "This job belongs to an account that is on hold (locked, removed, user management is off, or it "
+                    "may no longer open this brain), so it waits in the queue")}
             if task.get("status") not in ("triage", "ready"):
                 if not await asyncio.to_thread(self.store.move, id, "ready", "operator run"):
                     return {"ok": False, "error": localefmt.chu("task đang chạy", "task is running")}

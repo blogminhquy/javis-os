@@ -12,13 +12,18 @@ Contract:
    even when the provider says yes to everything, through access, the brain picker, the chat's brain check or the hub;
    a key that no longer holds still keeps it private; a released one is an ordinary brain the provider may grant. The
    provider's brain questions say whether a brain is a main brain or a Sub Brain and whose own Sub Brain it is.
-3. Removal releases it (the folder stays, as the owner's); a later account with the same id never owns it, even when
-   the key comes back (a backup).
+3. Removal closes it (2026-12-20): the folder stays, private to the owner, under a released marker; no account opens
+   it, a later account with the same id never owns it, even when the old key comes back (a backup); only the owner
+   hands it out (the owner release route lists it), and then the provider may grant it.
 4. A member with an own Sub Brain lands in it: new chats, /me/brains first and marked `own`.
 5. Through the hub the account writes notes in it, never skills, plugins or instruction files, and never the main brain.
 6. The owner routes make, list and release; an account is refused them.
 7. One lock per Javis/brain.json keeps the name, parent and account keys when written at once; find() answers are kept
    briefly and still see a create, a release or a brain.json changed by hand at once.
+8. Fail closed (2026-12-20): a corrupt Javis/brain.json, a malformed account key, or a key lost while the record
+   outside the brain is there keeps every account but the owner out; the record covers only that very folder; a link
+   with an odd name is still checked; a former private Sub Brain left as a main brain is never read through, nor gets a
+   new own Sub Brain of another account; a job another account queued on someone's own Sub Brain does not start.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -380,15 +385,111 @@ try:
 finally:
     own_sub_brain._find = real_find
 
+# ---- 8. fail closed ----
+import tasks                # noqa: E402
+import task_store           # noqa: E402
+ALL_YES[0] = True
+try:
+    broken = _BRAINS / "Broken"
+    (broken / "Javis").mkdir(parents=True)
+    (broken / brain_label.FILE).write_text("{not json", encoding="utf-8")
+    check("8. a corrupt brain.json cannot be checked: kept private", own_sub_brain.claimed_by_name("Broken") == "?"
+          and not access.brain_allowed("minh", "Broken") and not access.brain_writable("minh", "Broken"))
+    check("8. ... the owner still opens it", access.brain_allowed(identity.OWNER_ID, "Broken"))
+    for label, raw in (("a string", "lan"), ("no id", {"since": 1}), ("the owner's id", {"id": "owner", "since": 1}),
+                       ("a list", ["lan"])):
+        (broken / brain_label.FILE).write_text(json.dumps({"name": "Broken", "account": raw}), encoding="utf-8")
+        check(f"8. a malformed account key ({label}) keeps it private", own_sub_brain.claimed_by_name("Broken") == "?"
+              and not access.brain_allowed("minh", "Broken"))
+    (broken / brain_label.FILE).write_text(json.dumps([1, 2]), encoding="utf-8")
+    check("8. a brain.json that is not an object keeps it private", not access.brain_allowed("minh", "Broken"))
+    (broken / brain_label.FILE).write_text(json.dumps({"name": "Broken"}), encoding="utf-8")
+    check("8. ... and fixed by hand it is the provider's again", access.brain_allowed("minh", "Broken"))
+
+    accounts.create("kim", "Kim", "matkhau-kim-1")
+    KIMB = Path(own_sub_brain.create("kim", "Shop")["path"])
+    check("8. create writes the record outside the brain", json.loads(own_sub_brain._records_path().read_text(
+        encoding="utf-8")).get(KIMB.name, {}).get("id") == "kim")
+    kim_file = json.loads((KIMB / brain_label.FILE).read_text(encoding="utf-8"))
+    (KIMB / brain_label.FILE).write_text(json.dumps({k: v for k, v in kim_file.items() if k != "account"}),
+                                         encoding="utf-8")
+    check("8. the key lost (a sync, a hand edit): the record keeps it private",
+          own_sub_brain.claimed_by_name(KIMB.name) == "kim" and not access.brain_allowed("minh", KIMB.name)
+          and not access.brain_writable("minh", KIMB.name))
+    check("8. ... the owner still opens it", access.brain_allowed(identity.OWNER_ID, KIMB.name))
+    moved = _BRAINS / "Kim moved"
+    KIMB.rename(moved)
+    (KIMB / "Javis").mkdir(parents=True)
+    check("8. the record covers only that very folder: a new folder of the same name is not claimed",
+          own_sub_brain.claimed_by_name(KIMB.name) == "" and access.brain_allowed("minh", KIMB.name))
+    (KIMB / "Javis").rmdir()
+    KIMB.rmdir()
+    moved.rename(KIMB)
+    check("8. ... and the folder moved back is claimed again", own_sub_brain.claimed_by_name(KIMB.name) == "kim")
+    (KIMB / brain_label.FILE).write_text(json.dumps(kim_file), encoding="utf-8")
+    check("8. key back: kim opens its own again", access.brain_allowed("kim", KIMB.name)
+          and access.brain_writable("kim", KIMB.name))
+
+    try:
+        os.symlink(LANB, _BRAINS / " Lan", target_is_directory=True)
+        linked = True
+    except OSError:
+        linked = False
+    if linked:
+        try:
+            check("8. a link the owner named with an odd name (' Lan') is still checked",
+                  own_sub_brain.claimed_by_name(" Lan") == "lan" and not access.brain_allowed("minh", " Lan")
+                  and not access.brain_writable("minh", " Lan"))
+        finally:
+            os.unlink(_BRAINS / " Lan")
+    check("8. a name that is not one path segment is refused", not access.brain_allowed("minh", "Shop/../Lan 2")
+          and not access.brain_allowed("minh", "..") and own_sub_brain.claimed_by_name("a/b") == "?")
+
+    try:
+        own_sub_brain.create("minh", "Plain")
+        check("8. no own Sub Brain under a main brain that is someone else's private one", False)
+    except own_sub_brain.OwnSubBrainError as e:
+        check("8. no own Sub Brain under a main brain that is someone else's private one", e.code == "private", e.code)
+    r = owner_web.post("/accounts/minh/sub-brain", data={"parent": "Plain"}, headers=LOCAL)
+    check("8. ... the owner route says why", r.status_code == 400 and r.json().get("code") == "private", r.text[:200])
+    hand = _BRAINS / "Kim hand"
+    (hand / "Javis").mkdir(parents=True)
+    sub_brain.write_parent(hand, "Plain")
+    own_sub_brain._write_key(hand, {"id": "kim", "since": accounts.get("kim")["created"]})
+    check("8. an own Sub Brain made by hand under such a main brain is kim's", own_sub_brain.owner_of(hand) == "kim")
+    check("8. ... but never reads that main brain through it", sub_brain.readable_parent(hand, "kim") is None
+          and sub_brain.readable_parent(KIMB, "kim") == SHOP)
+
+    check("8. a job of another account on someone's own Sub Brain may not start",
+          not tasks._account_may_run("minh", str(LANB)) and not tasks._account_may_run("kim", str(MINHB)))
+    check("8. ... its own account's may, and so may one on a granted brain",
+          tasks._account_may_run("lan", str(LANB)) and tasks._account_may_run("minh", str(SHOP)))
+    check("8. ... a job on a folder outside the brain list waits", not tasks._account_may_run("minh", str(_TMP)))
+    store = task_store.TaskStore(_STATE / "kanban-own.db")
+    try:
+        bob = store.enqueue(str(LANB), "Bob job", "read Lan's notes", user_id="minh", priority=1)
+        mine = store.enqueue(str(LANB), "Lan job", "do it", user_id="lan", priority=3)
+        gate = tasks._scan_gate()
+        got = store.next_candidate(str(LANB), allow=lambda u, r=str(LANB): gate(u, r))
+        check("8. the queue skips the job Bob queued on Alice's own Sub Brain", (got or {}).get("id") == mine, got)
+        check("8. ... it stays queued", store.get_task(bob)["status"] in ("triage", "ready"))
+    finally:
+        store.close()
+finally:
+    ALL_YES[0] = False
+
 # ---- 3. removal ----
 old_key = json.loads((LANB / brain_label.FILE).read_text(encoding="utf-8"))
 accounts.remove("lan")
 check("3. removed: the Sub Brain stays on disk", (LANB / "notes" / "mine.md").is_file())
-check("3. ... released, now the owner's", own_sub_brain.owner_of(LANB) == "" and own_sub_brain.declared(LANB)[0] == ""
-      and sub_brain.parent_root(LANB) == MAIN)
+check("3. ... closed: a released marker, owned by nobody, still claimed", own_sub_brain.owner_of(LANB) == ""
+      and own_sub_brain.declared(LANB)[0] == "lan" and own_sub_brain.is_released(LANB)
+      and own_sub_brain.claimed_by_name("Lan 2") == "lan" and sub_brain.parent_root(LANB) == MAIN)
 GRANT["brain"].add(("minh", "Lan 2"))
-check("3. ... an ordinary Sub Brain the provider may now grant", access.brain_allowed("minh", "Lan 2"))
-GRANT["brain"].clear()
+GRANT["brain_write"].add(("minh", "Lan 2"))
+check("3. ... not grantable: a provider grant opens nothing", not access.brain_allowed("minh", "Lan 2")
+      and not access.brain_writable("minh", "Lan 2"))
+check("3. ... the owner still opens it", access.brain_allowed(identity.OWNER_ID, "Lan 2"))
 accounts.create("lan", "Lan", LAN_PW)
 check("3. a new account with the same id owns nothing", own_sub_brain.find("lan") == []
       and not access.brain_allowed("lan", "Lan 2") and not access.brain_writable("lan", "Lan 2"))
@@ -397,7 +498,23 @@ check("3. ... even when the old key comes back", own_sub_brain.owner_of(LANB) ==
       and not access.brain_allowed("lan", "Lan 2"))
 accounts.remove("lan")
 accounts.create("lan", "Lan", LAN_PW)
-check("3. making the account again releases a stale key", own_sub_brain.declared(LANB)[0] == "")
+check("3. making the account again closes a stale key, it does not hand it out", own_sub_brain.is_released(LANB)
+      and own_sub_brain.claimed_by_name("Lan 2") == "lan" and not access.brain_allowed("minh", "Lan 2"))
+r = owner_web.get("/accounts/lan/sub-brains", headers=LOCAL)
+closed_now = {x["folder"]: x for x in (r.json().get("closed") or [])} if r.status_code == 200 else {}
+check("3. the owner route lists it as closed (and the stray key on Plain, closed too)",
+      sorted(closed_now) == ["Lan 2", "Plain"] and closed_now["Lan 2"]["released"] and r.json()["sub_brains"] == [],
+      r.text[:300])
+r = staff.post("/accounts/lan/sub-brain/release", data={"brain": "Lan 2"}, headers=LOCAL)
+check("3. an account cannot hand it out", r.status_code in (401, 403) and own_sub_brain.is_released(LANB),
+      r.status_code)
+r = owner_web.post("/accounts/lan/sub-brain/release", data={"brain": "Lan 2"}, headers=LOCAL)
+check("3. the owner hands it out", r.status_code == 200 and own_sub_brain.declared(LANB)[0] == ""
+      and own_sub_brain.claimed_by_name("Lan 2") == "", r.text[:200])
+check("3. ... now an ordinary Sub Brain the provider may grant", access.brain_allowed("minh", "Lan 2")
+      and access.brain_writable("minh", "Lan 2"))
+GRANT["brain"].clear()
+GRANT["brain_write"].clear()
 
 print()
 if _fails:

@@ -447,7 +447,7 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   - API lõi (plugin dùng qua `ctx.own_sub_brains()`, chỉ plugin kèm app hay của gói đã cài): `create(user_id, parent,
     name="")` tạo dưới brain chính `parent` (tên thư mục, bắt buộc), đặt theo tên tài khoản, tên thư mục không trùng
     thư mục hay tên hiển thị brain khác, gọi lại thì trả cái đã có dưới brain chính đó; `find(user_id, parent=None)`;
-    `release(root)`; `release_account(user_id)`; `owner_of(root)`. Route của chủ (lớp `owner`, đặt cuối `main.py`,
+    `release(root)` (chủ trao lại: bỏ khoá và bản ghi); `release_account(user_id)` (đóng, mục dưới); `owner_of(root)`. Route của chủ (lớp `owner`, đặt cuối `main.py`,
     ngay trước `/batch`, để thứ tự route cũ giữ nguyên): `POST /accounts/{user_id}/sub-brain` (form `parent`,
     `name`), `GET /accounts/{user_id}/sub-brains`, `POST /accounts/{user_id}/sub-brain/release` (form `brain`).
   - Quyền: `access.brain_allowed` và `access.brain_writable` trả có cho Sub Brain riêng mà không cần quyền cấp, nhưng
@@ -455,16 +455,22 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
     lời cho tài khoản trong hai hàm đó và trong `sub_brain.readable_parent` đều hỏi `account_open` trước, nên gỡ nhà
     cấp quyền giữa lượt thì lần ghi, lần đọc kế bị từ chối, kể cả trong Sub Brain riêng.
   - Riêng tư (chủ repo chốt 2026-12-20, thay luật 2026-12-18 cho tài khoản khác đọc khi được cấp như brain thường):
-    Sub Brain riêng chỉ của tài khoản đó và chủ máy. Tài khoản khác không mở, không đọc, không ghi, dù nhà cấp quyền
-    trả có cho mọi câu hỏi: `access.brain_allowed` và `access.brain_writable` từ chối trước khi hỏi nhà cấp quyền, và
-    mọi lối đọc của tài khoản (chat, kênh gắn, bộ chọn brain, nhóm, tool đọc, tìm, wiki của hub, đọc brain chính qua
-    Sub Brain) đều đi qua hai hàm đó. Từ chối theo khoá như đã ghi (`own_sub_brain.claimed_by_name`), dù khoá còn hiệu
-    lực hay không: khoá không còn cho chủ của nó gì (mất brain chính, bản sao lưu trên máy có bản ghi tài khoản khác)
-    vẫn giữ người khác ở ngoài. Nghi thì giữ riêng. Chỉ khi gỡ khoá (`release`, `release_account`) thư mục mới thành
-    Sub Brain thường của chủ mà nhà cấp quyền cấp được. Câu hỏi `brain` và `brain_write` mang thêm `brain_kind`
-    (`"main"` hay `"sub"`) và `sub_brain_of` (mã tài khoản có Sub Brain riêng đó, rỗng với brain khác;
-    `own_sub_brain.describe`), để luật của gói kiểu "brain tạo sau được đọc" phân biệt được Sub Brain với brain chính.
-    Thêm khoá nên `QUESTION_VERSION` giữ nguyên.
+    Sub Brain riêng chỉ của tài khoản đó và chủ máy. Tài khoản khác không mở, không đọc, không ghi, không chạy việc
+    trong hàng đợi ở đó, dù nhà cấp quyền trả có cho mọi câu hỏi: `access.brain_allowed` và `access.brain_writable` từ
+    chối trước khi hỏi nhà cấp quyền, và mọi lối đọc của tài khoản (chat, kênh gắn, bộ chọn brain, nhóm, tool đọc, tìm,
+    wiki của hub, đọc brain chính qua Sub Brain) đều đi qua hai hàm đó. Việc trong hàng đợi của tài khoản
+    (`tasks._account_may_run`) cũng hỏi `brain_allowed` theo tên mục của bảng việc, nên brain bị lấy lại thì việc nằm
+    chờ như chat.
+  - Từ chối theo `own_sub_brain.claimed`, nghi thì giữ riêng: khoá như đã ghi, còn hiệu lực hay không, đã đóng hay
+    chưa; `brain.json` có mà không đọc được thành object JSON, hay khoá `account` sai dạng, thì là `"?"` (ghi log một
+    lần); khoá mất (đồng bộ, sửa tay) mà bản ghi thứ hai ngoài brain (`STATE_DIR/.own_sub_brains.json`, không đồng bộ,
+    ghi lúc `create`, gắn với inode của đúng thư mục đó) còn thì vẫn giữ riêng. Tên mục được lấy nguyên văn, không cắt
+    khoảng trắng, nên liên kết chủ đặt tên lạ vẫn bị kiểm; tên không phải một đoạn đường dẫn thì bị từ chối.
+  - Câu hỏi `brain` và `brain_write` mang thêm `brain_kind` (`"main"` hay `"sub"`), để luật của gói kiểu "brain tạo
+    sau được đọc" phân biệt được Sub Brain với brain chính, và `sub_brain_of`, để dành, hiện luôn rỗng vì brain có
+    người nhận không bao giờ tới nhà cấp quyền. Thêm khoá nên `QUESTION_VERSION` giữ nguyên.
+  - Brain chính còn mang khoá của người khác (Sub Brain riêng cũ mất brain chính) thì không làm brain chính cho Sub
+    Brain riêng mới (`create` báo `private`), và không được đọc qua Sub Brain riêng (`sub_brain.readable_parent`).
   - Nhập brain từ file zip (`brain_export.import_zip`) luôn bỏ khoá `account` và `parent` trong `Javis/brain.json`:
     tài khoản đọc được `brain.json` của chính nó (biết `since`), nên zip do nó đưa không được làm nó thành chủ hay gắn
     brain vào brain chính nào. Brain nhập vào là brain chính, của chủ; muốn làm Sub Brain thì chủ tạo lại.
@@ -478,9 +484,13 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   - Mặc định: cuộc chat mới (web, kênh gắn) mở ở Sub Brain riêng khi tài khoản chưa chọn Brain mặc định còn mở được
     (`main._member_default_brain`). `GET /me/brains` xếp nó đầu, mang `own: true`; bộ chọn brain hiện nhãn "Của bạn"
     và chọn sẵn nó khi trình duyệt chưa lưu lựa chọn nào.
-  - Xoá tài khoản: `accounts._forget_everywhere` gỡ khoá (`release_account`), thư mục ở lại và thành của chủ; tạo lại
-    tài khoản cùng mã cũng gỡ khoá cũ còn sót (`accounts.create` gọi `_forget_everywhere` sau khi ghi bản ghi, ngoài
-    khoá của accounts). `find` giữ kết quả vài giây theo mtime của thư mục brain và từng `brain.json`. Khoá tài khoản: không mở được, dữ liệu giữ nguyên.
+  - Xoá tài khoản (2026-12-20): `accounts._forget_everywhere` đóng Sub Brain riêng (`release_account`): khoá thành dấu
+    đã đóng `{id, since, released}`, bản ghi ngoài brain cũng được đánh dấu, thư mục ở lại, không ai sở hữu, và vẫn
+    chỉ chủ máy mở được. Tạo lại tài khoản cùng mã cũng đóng khoá cũ còn sót (`accounts.create` gọi
+    `_forget_everywhere` sau khi ghi bản ghi, ngoài khoá của accounts); tài khoản mới không thừa hưởng gì (`since`
+    khác, dấu đã đóng không cho ai gì). Chỉ chủ trao lại bằng `release` qua `POST /accounts/{user_id}/sub-brain/release`
+    (nhận cả thư mục đã đóng, `own_sub_brain.closed`; `GET /accounts/{user_id}/sub-brains` liệt kê chúng ở `closed`);
+    trao rồi mới là Sub Brain thường mà nhà cấp quyền cấp được. `find` giữ kết quả vài giây theo mtime của thư mục brain và từng `brain.json`. Khoá tài khoản: không mở được, dữ liệu giữ nguyên.
 - File gửi vào khung chat tách theo người (A2, 2026-12-15, `staging_area.py`). Chủ giữ nguyên thư mục
   `.staging`; tài khoản khác tải vào `.staging/accounts/<mã>/`. `/upload` và `/upload/raw` là route member, chỉ
   tìm tên trong ngăn của người gọi. File của tài khoản có trần (`staging_area.ACCOUNT_FILE_MAX`, `ACCOUNT_TOTAL_MAX`),

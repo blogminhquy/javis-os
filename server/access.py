@@ -241,23 +241,40 @@ def _own_sub_brain(user_id, brain) -> bool:
         return False
 
 
-def _brain_facts(brain) -> dict:
-    """What the provider's brain question says about the brain besides its name (own_sub_brain.describe, 2026-12-20):
-    `brain_kind` ("main" or "sub") and `sub_brain_of` (the account whose own Sub Brain it is, "" otherwise). An
-    exception from it makes the callers answer no."""
+def _claim(brain) -> str:
+    """Whose private Sub Brain the brain named `brain` is (own_sub_brain.claimed_by_name, 2026-12-20): an account id,
+    own_sub_brain.UNREADABLE when it cannot be checked, "" for any other brain. Raises in doubt: the callers answer
+    no."""
     import own_sub_brain
-    return own_sub_brain.describe(brain)
+    return own_sub_brain.claimed_by_name(brain)
+
+
+def _ask_brain(principal, brain, kind, about) -> bool:
+    """Ask the provider one brain question (`kind` "brain" or "brain_write") about a brain nobody claims. The question
+    carries `brain_kind` ("main" or "sub") and `sub_brain_of`, reserved and always "" here: a claimed brain is refused
+    before any question is built."""
+    ask = _current_provider()
+    if ask is None:
+        return False
+    import accounts
+    if not accounts.usable(principal.user_id):
+        return False
+    import own_sub_brain
+    base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+            "kind": kind, "brain": brain, "brain_kind": own_sub_brain.kind_of_name(brain), "sub_brain_of": ""}
+    return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
 
 
 def brain_allowed(user_id, brain, /, **about) -> bool:
     """May an account open this brain in its chat (and so read it: every read path of an account asks this).
 
     The owner: always. The account's own Sub Brain (own_sub_brain.py, 2026-12-18): yes while the account is open
-    (account_open: active, and a provider installed), without asking the provider for a grant. Another account's own
-    Sub Brain: never, whatever the provider would answer (privacy rule, 2026-12-20): it is private to its account and
-    the owner, and the provider is not even asked. Any other brain: only an open account the provider says yes to,
-    asked {"need": "member", "kind": "brain", "brain": <the brain folder's name>, "brain_kind": "main" | "sub",
-    "sub_brain_of": ""}. No provider, an account that is not open, a provider that raises: no. Never raises."""
+    (account_open: active, and a provider installed), without asking the provider for a grant. A brain that is (or was)
+    someone's private Sub Brain, or whose ownership cannot be checked (own_sub_brain.claimed_by_name): no for every
+    other account, whatever the provider would answer, and the provider is not even asked (privacy rule, 2026-12-20).
+    Any other brain: only an open account the provider says yes to, asked {"need": "member", "kind": "brain",
+    "brain": <the brain folder's name>, "brain_kind": "main" | "sub", "sub_brain_of": ""}. No provider, an account that
+    is not open, a provider that raises: no. Never raises."""
     try:
         principal = identity.user(user_id)
         if principal.is_owner:
@@ -269,20 +286,10 @@ def brain_allowed(user_id, brain, /, **about) -> bool:
         # its own Sub Brain too.
         if not account_open(principal.user_id):
             return False
-        if _own_sub_brain(principal.user_id, brain):
-            return True
-        facts = _brain_facts(brain)
-        if facts.get("sub_brain_of"):
-            return False
-        ask = _current_provider()
-        if ask is None:
-            return False
-        import accounts
-        if not accounts.usable(principal.user_id):
-            return False
-        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
-                "kind": "brain", "brain": brain, **facts}
-        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+        claim = _claim(brain)
+        if claim:
+            return claim == principal.user_id and _own_sub_brain(principal.user_id, brain)
+        return _ask_brain(principal, brain, "brain", about)
     except Exception as e:  # noqa: BLE001
         print(f"[access] cannot tell whether a brain is granted, answering no: {type(e).__name__}: {e}", file=sys.stderr)
         return False
@@ -293,8 +300,8 @@ def brain_writable(user_id, brain, /, **about) -> bool:
     reading only: writing is a question of its own, so a provider that only knows which brains a person may open never
     lets them write by accident.
 
-    The owner: always. Another account: only an open account that may still open the brain (`brain_allowed`, so taking
-    opening away also stops writing) and that the provider says yes to, asked
+    The owner: always. Another account: only an open account that may still open the brain (the provider's "brain"
+    question, so taking opening away also stops writing) and that the provider says yes to, asked
     {"need": "member", "kind": "brain_write", "brain": <the brain's name in the list>, "brain_kind": "main" | "sub",
     "sub_brain_of": ""}. A provider gives it to whoever may write there (an admin of a shared brain). No provider, an
     account that is not open, a provider that raises: no. Never raises.
@@ -311,22 +318,10 @@ def brain_writable(user_id, brain, /, **about) -> bool:
             return False
         if not account_open(principal.user_id):     # D12: no provider, no write, own Sub Brain included
             return False
-        if _own_sub_brain(principal.user_id, brain):
-            return True
-        facts = _brain_facts(brain)
-        if facts.get("sub_brain_of"):
-            return False
-        ask = _current_provider()
-        if ask is None:
-            return False
-        import accounts
-        if not accounts.usable(principal.user_id):
-            return False
-        if not brain_allowed(principal.user_id, brain, **about):
-            return False
-        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
-                "kind": "brain_write", "brain": brain, **facts}
-        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+        claim = _claim(brain)
+        if claim:
+            return claim == principal.user_id and _own_sub_brain(principal.user_id, brain)
+        return _ask_brain(principal, brain, "brain", about) and _ask_brain(principal, brain, "brain_write", about)
     except Exception as e:  # noqa: BLE001
         print(f"[access] cannot tell whether a brain may be written, answering no: {type(e).__name__}: {e}",
               file=sys.stderr)

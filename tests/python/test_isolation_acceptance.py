@@ -28,8 +28,9 @@ that no marker ever comes back, while the account's own note does:
    grant. Each reads and writes its own (never its protected folders) and reads the main brain through it; neither
    reads or writes the other's through the hub, a vault header, a stamped turn, the wiki, the chat, a team or the web;
    an own Sub Brain is private to its account and the owner (2026-12-20): even a provider that says yes to every
-   question for the other account lets it read, find, list or write nothing of it, by any of those doors; the owner
-   reads all; a removed account's stays as the owner's and a new account with the same id inherits nothing.
+   question for the other account lets it read, find, list or write nothing of it, by any of those doors, nor start a
+   job queued on it; the owner reads all; a removed account's stays, closed and still private to the owner, and a new
+   account with the same id inherits nothing.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -820,6 +821,9 @@ check("8. ... the chat, channels, teams and the picker still refuse it",
       main._member_brain("hoa", str(TUANB))[1] != ""
       and not team_people.may_enter("hoa", {"team_id": "t1", "brain_id": str(TUANB)}, _Teams(), team_check)
       and TUAN_NAME not in [b["name"] for b in main._member_brains_sync("hoa")["brains"]])
+import tasks                # noqa: E402
+check("8. ... nor starts a job it queued on it", not tasks._account_may_run("hoa", str(TUANB))
+      and tasks._account_may_run("tuan", str(TUANB)))
 check("8. ... and the provider was never asked about it", all(q.get("brain") != TUAN_NAME for q in asked_hoa),
       [q for q in asked_hoa if q.get("brain") == TUAN_NAME][:2])
 asked_hoa.clear()
@@ -833,8 +837,17 @@ owner_tuan = hub_route(OWNER, TUANB, None)
 check("8. the owner reads every own Sub Brain", "TUAN-OWN" in call(OWNER, owner_tuan, "javis_read_file",
                                                                     {"path": "notes/tuan-own.md"}, TUANB, None))
 accounts.remove("tuan")
-check("8. a removed account's Sub Brain stays, now the owner's", (TUANB / "notes" / "tuan-own.md").is_file()
-      and own_sub_brain.owner_of(TUANB) == "" and own_sub_brain.declared(TUANB)[0] == "")
+check("8. a removed account's Sub Brain stays, closed: owned by nobody, still private",
+      (TUANB / "notes" / "tuan-own.md").is_file() and own_sub_brain.owner_of(TUANB) == ""
+      and own_sub_brain.is_released(TUANB) and own_sub_brain.claimed_by_name(TUAN_NAME) == "tuan")
+access.clear_provider("test-d10")
+access.set_provider(granted_tuan, "test-d10")
+check("8. ... no account opens it, even with a provider saying yes to everything",
+      not access.brain_allowed("hoa", TUAN_NAME) and not access.brain_writable("hoa", TUAN_NAME)
+      and "TUAN-OWN" not in call(HOA, hub_route(HOA, TUANB, TUAN_NAME), "javis_read_file",
+                                 {"path": "notes/tuan-own.md"}, TUANB, TUAN_NAME))
+access.clear_provider("test-d10")
+access.set_provider(own_provider, "test-d10")
 check("8. ... the owner still reads it", "TUAN-OWN" in call(OWNER, owner_tuan, "javis_read_file",
                                                              {"path": "notes/tuan-own.md"}, TUANB, None))
 accounts.create("tuan", "Tuan", "matkhau-tuan-2")

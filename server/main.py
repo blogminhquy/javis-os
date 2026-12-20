@@ -42652,6 +42652,10 @@ def _own_sub_brain_error(code) -> tuple:
     if code == "no_name":
         return 400, localefmt.chu("Không đặt được tên thư mục cho bộ não con này.",
                                   "No folder name could be made for this sub brain.")
+    if code == "private":
+        return 400, localefmt.chu("Brain này vẫn là bộ não riêng của một người khác. Chủ máy trao lại nó trước đã.",
+                                  "That brain is still someone else's private sub brain. The owner must hand it out "
+                                  "first.")
     return 400, localefmt.chu("Bộ não chính không hợp lệ", "Invalid main brain")
 
 
@@ -42672,16 +42676,21 @@ async def account_sub_brain_new(user_id: str, parent: str = Form(""), name: str 
 
 @app.get("/accounts/{user_id}/sub-brains")
 async def account_sub_brains(user_id: str):
-    """The own Sub Brains of an account (own_sub_brain.find), locked accounts included."""
-    return {"ok": True, "sub_brains": await asyncio.to_thread(own_sub_brain.find, user_id, None, BRAINS_DIR)}
+    """The own Sub Brains of an account (own_sub_brain.find), locked accounts included, and in `closed` the folders
+    still private under that id that it no longer owns (own_sub_brain.closed: a removed account's, 2026-12-20)."""
+    def go():
+        return {"ok": True, "sub_brains": own_sub_brain.find(user_id, None, BRAINS_DIR),
+                "closed": own_sub_brain.closed(user_id, BRAINS_DIR)}
+    return await asyncio.to_thread(go)
 
 
 @app.post("/accounts/{user_id}/sub-brain/release")
 async def account_sub_brain_release(user_id: str, brain: str = Form("")):
-    """Release one own Sub Brain of an account (`brain`, its folder): the folder stays, as an ordinary Sub Brain of the
-    owner."""
+    """Hand out one Sub Brain kept under an account id (`brain`, its folder): one it owns, or a closed one it no longer
+    owns (a removed account's, own_sub_brain.closed). The folder stays, as an ordinary Sub Brain of the owner that a
+    permission provider may grant (own_sub_brain.release, 2026-12-20)."""
     def go():
-        for item in own_sub_brain.find(user_id, None, BRAINS_DIR):
+        for item in own_sub_brain.find(user_id, None, BRAINS_DIR) + own_sub_brain.closed(user_id, BRAINS_DIR):
             if item["folder"] == str(brain or ""):
                 return own_sub_brain.release(item["path"])
         return False
