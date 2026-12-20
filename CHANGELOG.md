@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.772.0] - 2026-12-21
+### Thêm mới
+- **Link mời đặt mật khẩu.** Người được mời mở link, tự chọn mật khẩu rồi vào thẳng Javis; không ai khác biết mật khẩu đó. Link dùng một lần, hết hạn sau 7 ngày, và cũng dùng để đặt lại mật khẩu đã quên.
+- **Mật khẩu tạm phải đổi ở lần đăng nhập đầu.** Đăng nhập bằng mật khẩu tạm thì Javis chỉ hiện màn "Đặt mật khẩu của bạn" cho tới khi người đó đặt mật khẩu riêng.
+- **Thành viên tự đổi mật khẩu** ở mục Bảo mật của trang Tài khoản.
+### Bảo mật
+- Mã trong link mời nằm sau dấu `#` nên không bao giờ đi tới máy chủ hay nhật ký; kho chỉ lưu dạng băm, link gắn với đúng tài khoản lúc tạo, khoá tài khoản là thu hồi link, mọi lỗi trả cùng một câu và số lần thử bị giới hạn. Đổi mật khẩu xong thì các phiên đăng nhập khác của tài khoản đó tự thoát.
+
 ## [0.771.0] - 2026-12-21
 ### Thêm mới
 - **Phần quản lý người dùng có thêm bốn câu hỏi quyền mới:** xem hay trả lời khách trong hộp thư của một tài khoản
