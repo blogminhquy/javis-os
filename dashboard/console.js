@@ -558,8 +558,9 @@
   // conversations.js loads lazily: go to its page, wait (up to ~15 s) until it is there, then open the chat.
   async function openConvLink(id) {
     Alpine.store("nav").go("conversations");
-    // A member: the "only the owner" line, or its own inbox (C6, no deep link). No wait for a module that never loads.
-    if (!pageOpen("conversations") || isMember()) return false;
+    // A member cannot open that page (it shows the "only the owner" line): no wait for a module that never loads.
+    if (!pageOpen("conversations")) return false;
+    if (isMember()) return false;   // C6: its own inbox, which has no deep link
     for (let i = 0; i < 150; i++) {
       const C = window.JavisConversations;
       if (C && typeof C.mo === "function") { C.mo({ tab: "inbox", conv: id }); return true; }
