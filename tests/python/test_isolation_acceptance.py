@@ -27,8 +27,9 @@ that no marker ever comes back, while the account's own note does:
 8. Own Sub Brains (own_sub_brain.py): two more accounts, each with its own Sub Brain made by the core API and no brain
    grant. Each reads and writes its own (never its protected folders) and reads the main brain through it; neither
    reads or writes the other's through the hub, a vault header, a stamped turn, the wiki, the chat, a team or the web;
-   a normal grant of the other's reads it and still never writes; the owner reads all; a removed account's stays as
-   the owner's and a new account with the same id inherits nothing.
+   an own Sub Brain is private to its account and the owner (2026-12-20): even a provider that says yes to every
+   question for the other account lets it read, find, list or write nothing of it, by any of those doors; the owner
+   reads all; a removed account's stays as the owner's and a new account with the same id inherits nothing.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -790,8 +791,14 @@ for method, path in (("POST", "/accounts/hoa/sub-brain"), ("GET", "/accounts/tua
     r = hoa_web.request(method, path, headers=LOCAL, data={"parent": "Main", "brain": TUAN_NAME})
     check(f"8. the owner route {method} {path} refuses the account", r.status_code in (401, 403), r.status_code)
 
+asked_hoa = []
+
+
 def granted_tuan(q):
-    if q.get("user_id") == "hoa" and q.get("kind") in ("brain", "brain_write") and q.get("brain") == TUAN_NAME:
+    """A provider that says yes to every question about hoa (a pack default such as "brains created later are
+    readable" gone wide): the privacy rule must hold without its help."""
+    if q.get("user_id") == "hoa":
+        asked_hoa.append(dict(q))
         return True
     return own_provider(q)
 
@@ -799,10 +806,27 @@ def granted_tuan(q):
 access.clear_provider("test-d10")
 access.set_provider(granted_tuan, "test-d10")
 tuan_as_hoa = hub_route(HOA, TUANB, TUAN_NAME)
-got = call(HOA, tuan_as_hoa, "javis_read_file", {"path": "notes/tuan-own.md"}, TUANB, TUAN_NAME)
+private = [call(HOA, tuan_as_hoa, "javis_read_file", {"path": "notes/tuan-own.md"}, TUANB, TUAN_NAME),
+           call(HOA, tuan_as_hoa, "javis_list_dir", {"path": "notes"}, TUANB, TUAN_NAME),
+           call(HOA, tuan_as_hoa, "javis_search_files", {"pattern": "TUAN"}, TUANB, TUAN_NAME)]
 call(HOA, tuan_as_hoa, "javis_write_file", {"path": "notes/hoa.md", "content": "x\n"}, TUANB, TUAN_NAME)
-check("8. given the other's Sub Brain as a normal grant, the account reads it but never writes it",
-      "TUAN-OWN" in got and not (TUANB / "notes" / "hoa.md").exists(), got[:160])
+for name, args in (("javis_read_file", {"path": "notes/tuan-own.md"}), ("javis_search_files", {"pattern": "TUAN"})):
+    root, res = rpc(HOA, str(TUANB), name, args, brain=HOAB, brain_name=HOA_NAME)
+    private.append(f"{root} {res}" if root is not None else res)
+check("8. a provider saying yes to everything: the account reads, lists and finds nothing of the other's Sub Brain",
+      not any("TUAN-OWN" in str(x) or "tuan-own.md" in str(x) for x in private), str(private)[:300])
+check("8. ... and writes nothing in it", not (TUANB / "notes" / "hoa.md").exists())
+check("8. ... the chat, channels, teams and the picker still refuse it",
+      main._member_brain("hoa", str(TUANB))[1] != ""
+      and not team_people.may_enter("hoa", {"team_id": "t1", "brain_id": str(TUANB)}, _Teams(), team_check)
+      and TUAN_NAME not in [b["name"] for b in main._member_brains_sync("hoa")["brains"]])
+check("8. ... and the provider was never asked about it", all(q.get("brain") != TUAN_NAME for q in asked_hoa),
+      [q for q in asked_hoa if q.get("brain") == TUAN_NAME][:2])
+asked_hoa.clear()
+access.brain_allowed("hoa", "Main")
+check("8. the brain question tells the provider a main brain from an own Sub Brain",
+      any(q.get("kind") == "brain" and q.get("brain") == "Main" and q.get("brain_kind") == "main"
+          and q.get("sub_brain_of") == "" for q in asked_hoa), asked_hoa[:2])
 access.clear_provider("test-d10")
 access.set_provider(own_provider, "test-d10")
 owner_tuan = hub_route(OWNER, TUANB, None)

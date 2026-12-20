@@ -418,7 +418,8 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
 - Còn để sau: cột lịch sử và ô tìm của chủ vẫn liệt kê chat của tài khoản mà không đánh dấu; chủ mở rồi gõ vào thì
   lượt của chủ chạy trên lịch sử đó. Làm cùng trang dashboard cho tài khoản.
 - Brain: phải nằm trong danh sách (`brain_scope.usable`) và được nhà cấp quyền cho phép
-  (`access.brain_allowed`, câu hỏi `{"need": "member", "kind": "brain", "brain": <tên mục>}`), kể cả brain mặc
+  (`access.brain_allowed`, câu hỏi `{"need": "member", "kind": "brain", "brain": <tên mục>, "brain_kind": ...,
+  "sub_brain_of": ...}`), kể cả brain mặc
   định. Tên hỏi là tên mục trong danh sách (`brain_scope.name`): brain liên kết luôn được hỏi bằng tên liên kết, dù
   gọi bằng đường dẫn liên kết hay thư mục đích; hai liên kết cùng trỏ một thư mục thì không có tên nào (bị từ chối).
   Brain mặc định nằm ngoài danh sách được hỏi bằng tên thư mục của nó, trừ khi trong danh sách có brain cùng tên
@@ -452,9 +453,18 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   - Quyền: `access.brain_allowed` và `access.brain_writable` trả có cho Sub Brain riêng mà không cần quyền cấp, nhưng
     chỉ khi tài khoản đang mở (`access.account_open`: còn hoạt động VÀ có nhà cấp quyền đang cài, D12). Mọi câu trả
     lời cho tài khoản trong hai hàm đó và trong `sub_brain.readable_parent` đều hỏi `account_open` trước, nên gỡ nhà
-    cấp quyền giữa lượt thì lần ghi, lần đọc kế bị từ chối, kể cả trong Sub Brain riêng. Tài khoản khác không bao giờ
-    ghi vào Sub Brain riêng của người khác, dù nhà cấp quyền trả có `brain_write`; chỉ đọc được khi được cấp như brain
-    thường.
+    cấp quyền giữa lượt thì lần ghi, lần đọc kế bị từ chối, kể cả trong Sub Brain riêng.
+  - Riêng tư (chủ repo chốt 2026-12-20, thay luật 2026-12-18 cho tài khoản khác đọc khi được cấp như brain thường):
+    Sub Brain riêng chỉ của tài khoản đó và chủ máy. Tài khoản khác không mở, không đọc, không ghi, dù nhà cấp quyền
+    trả có cho mọi câu hỏi: `access.brain_allowed` và `access.brain_writable` từ chối trước khi hỏi nhà cấp quyền, và
+    mọi lối đọc của tài khoản (chat, kênh gắn, bộ chọn brain, nhóm, tool đọc, tìm, wiki của hub, đọc brain chính qua
+    Sub Brain) đều đi qua hai hàm đó. Từ chối theo khoá như đã ghi (`own_sub_brain.claimed_by_name`), dù khoá còn hiệu
+    lực hay không: khoá không còn cho chủ của nó gì (mất brain chính, bản sao lưu trên máy có bản ghi tài khoản khác)
+    vẫn giữ người khác ở ngoài. Nghi thì giữ riêng. Chỉ khi gỡ khoá (`release`, `release_account`) thư mục mới thành
+    Sub Brain thường của chủ mà nhà cấp quyền cấp được. Câu hỏi `brain` và `brain_write` mang thêm `brain_kind`
+    (`"main"` hay `"sub"`) và `sub_brain_of` (mã tài khoản có Sub Brain riêng đó, rỗng với brain khác;
+    `own_sub_brain.describe`), để luật của gói kiểu "brain tạo sau được đọc" phân biệt được Sub Brain với brain chính.
+    Thêm khoá nên `QUESTION_VERSION` giữ nguyên.
   - Nhập brain từ file zip (`brain_export.import_zip`) luôn bỏ khoá `account` và `parent` trong `Javis/brain.json`:
     tài khoản đọc được `brain.json` của chính nó (biết `since`), nên zip do nó đưa không được làm nó thành chủ hay gắn
     brain vào brain chính nào. Brain nhập vào là brain chính, của chủ; muốn làm Sub Brain thì chủ tạo lại.

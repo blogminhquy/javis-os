@@ -25,9 +25,19 @@ What ownership gives (access.brain_allowed, access.brain_writable, sub_brain.rea
   workflows), never written, and the owner's private folders of it (mcp_hub.account_private_rel) stay closed. Opening
   the main brain itself in a chat still needs the provider's grant. The owner picks the main brain when making the Sub
   Brain, so that choice is the consent to share the main brain's knowledge with that account;
-- no other account writes in it, whatever the provider answers; another account reads it only with a normal brain grant;
 - the protections of every account's turn still apply inside it: no writes to memory/, skills/, agents/, workflows/,
   plugins/, Javis/ or instruction files.
+
+Privacy (owner decision 2026-12-20, replacing the 2026-12-18 rule that let another account read it with a brain grant):
+an account's own Sub Brain is private to that account and the install owner. No other account opens, reads or writes
+it, whatever the permission provider answers: access.brain_allowed and access.brain_writable refuse it before the
+provider is asked, and every read path for an account (its chat and linked channels, the brain picker, teams, the hub's
+file, search and wiki tools, reads of a main brain through a Sub Brain) goes through those two. The refusal follows the
+key as written (`claimed_by_name`), checked or not: a key that no longer gives its account anything (its main brain
+removed, a backup on a machine where that account record is not the same) still keeps everyone but the owner out. In
+doubt, private. Releasing the key (`release`, `release_account`) is what makes the folder an ordinary Sub Brain of the
+owner that the provider may grant. The provider's brain question says which kind of brain it is about (`describe`), so
+a provider rule such as "brains created later are readable" can tell a Sub Brain from a main brain.
 
 Removing an account releases its Sub Brains (`release_account`, from accounts._forget_everywhere): the folders stay and
 become ordinary Sub Brains of the owner. A locked account keeps its Sub Brain untouched and simply cannot open it.
@@ -157,6 +167,35 @@ def owner_of_name(name, brains_dir=None) -> str:
     except OSError:
         return ""
     return owner_of(root)
+
+
+def claimed_by_name(name, brains_dir=None) -> str:
+    """The account id the ownership key of the brain named `name` (its entry in the brain list) declares, checked or
+    not; "" when none. This, not `owner_of`, is what keeps other accounts out (access.brain_allowed, 2026-12-20): a key
+    that no longer holds still marks the folder as someone's private Sub Brain until it is released."""
+    root = _root_of_name(name, brains_dir)
+    if root is None:
+        return ""
+    try:
+        if not root.is_dir():
+            return ""
+    except OSError:
+        return ""
+    return declared(root)[0]
+
+
+def describe(name, brains_dir=None) -> dict:
+    """What a permission provider is told about the brain named `name` besides its name (2026-12-20):
+    `brain_kind`: "sub" for a Sub Brain of the brain list (sub_brain.parent_root), else "main";
+    `sub_brain_of`: the account whose own Sub Brain it is (`claimed_by_name`), "" for every other brain."""
+    root = _root_of_name(name, brains_dir)
+    kind = "main"
+    try:
+        if root is not None and root.is_dir() and sub_brain.parent_root(root) is not None:
+            kind = "sub"
+    except OSError:
+        pass
+    return {"brain_kind": kind, "sub_brain_of": claimed_by_name(name, brains_dir)}
 
 
 def _usable(user_id) -> bool:

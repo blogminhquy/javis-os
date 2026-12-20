@@ -104,10 +104,12 @@ def contract() -> dict:
             # The question about one connection: the keys it adds, and the levels it is asked for.
             "connection_question_keys": ["connection", "kind", "level"],
             "connection_levels": list(access.LEVELS),
-            # The question about one brain an account opens in its chat (access.brain_allowed).
-            "brain_question_keys": ["brain", "kind"],
+            # The question about one brain an account opens in its chat (access.brain_allowed). `brain_kind` ("main" or
+            # "sub") and `sub_brain_of` (whose own Sub Brain, "" otherwise) were added 2026-12-20
+            # (own_sub_brain.describe): another account's own Sub Brain is refused before the provider is asked.
+            "brain_question_keys": ["brain", "brain_kind", "kind", "sub_brain_of"],
             # The question whether an account may write into that brain (access.brain_writable, kind "brain_write").
-            "brain_write_question_keys": ["brain", "kind"],
+            "brain_write_question_keys": ["brain", "brain_kind", "kind", "sub_brain_of"],
             # The question whether an account may run on an engine and model of its own (access.model_allowed).
             "model_question_keys": ["kind", "model", "provider"],
             # The question whether an account may use the owner's bot on a channel from its linked chat

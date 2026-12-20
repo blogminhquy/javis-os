@@ -7,8 +7,11 @@ Contract:
 1. `create` makes a Sub Brain of a main brain for one account, named after the account, unique, idempotent; ownership
    is one `account` key ({id, since}) in the Sub Brain's own Javis/brain.json.
 2. The account opens and writes its own Sub Brain with no brain grant, but only while a permission provider is
-   installed (D12); it reads the main brain read-only through it. Another account never writes it, even when the provider says yes, and reads it only with a
-   normal brain grant. A lock closes it and keeps it.
+   installed (D12); it reads the main brain read-only through it. A lock closes it and keeps it.
+2b. Privacy (2026-12-20): it is private to its account and the owner. Another account never opens, reads or writes it,
+   even when the provider says yes to everything, through access, the brain picker, the chat's brain check or the hub;
+   a key that no longer holds still keeps it private; a released one is an ordinary brain the provider may grant. The
+   provider's brain questions say whether a brain is a main brain or a Sub Brain and whose own Sub Brain it is.
 3. Removal releases it (the folder stays, as the owner's); a later account with the same id never owns it, even when
    the key comes back (a backup).
 4. A member with an own Sub Brain lands in it: new chats, /me/brains first and marked `own`.
@@ -117,11 +120,17 @@ check("2. no provider: nor reads the main brain through it", sub_brain.readable_
 check("2. no provider: nor is it listed as its own", not own_sub_brain.is_own("lan", "Lan 2")
       and not own_sub_brain.is_own_root("lan", LANB))
 GRANT = {"brain": set(), "brain_write": set()}
+ALL_YES = [False]       # a provider that says yes to every question (2b)
+ASKED = []              # every brain question the provider got
 
 
 def provider(q):
-    """Routes and the socket only: never a brain grant unless a check adds one."""
+    """Routes and the socket only: never a brain grant unless a check adds one (or ALL_YES is on)."""
     kind = q.get("kind")
+    if kind in GRANT:
+        ASKED.append(dict(q))
+    if ALL_YES[0]:
+        return True
     if kind in GRANT:
         return (q.get("user_id"), q.get("brain")) in GRANT[kind]
     return kind in ("route", "socket")
@@ -140,11 +149,54 @@ check("2. ... not by another account", sub_brain.readable_parent(LANB, "minh") i
 check("2. the owner reads it as before", sub_brain.readable_parent(LANB, "") == MAIN)
 GRANT["brain"].add(("minh", "Lan 2"))
 GRANT["brain_write"].add(("minh", "Lan 2"))
-check("2. another account given it as a normal brain grant reads it", access.brain_allowed("minh", "Lan 2"))
-check("2. ... but never writes it, whatever the provider says", not access.brain_writable("minh", "Lan 2"))
-check("2. ... nor reads the main brain through it", sub_brain.readable_parent(LANB, "minh") is None)
+ASKED.clear()
+check("2b. another account given it as a normal brain grant does not open it", not access.brain_allowed("minh", "Lan 2"))
+check("2b. ... nor writes it, whatever the provider says", not access.brain_writable("minh", "Lan 2"))
+check("2b. ... nor reads the main brain through it", sub_brain.readable_parent(LANB, "minh") is None)
+check("2b. ... and the provider is not even asked about it", all(q.get("brain") != "Lan 2" for q in ASKED), ASKED)
 GRANT["brain"].clear()
 GRANT["brain_write"].clear()
+ALL_YES[0] = True
+try:
+    check("2b. a provider saying yes to everything: another account still does not open it",
+          not access.brain_allowed("minh", "Lan 2") and not access.brain_allowed("lan", "Minh"))
+    check("2b. ... nor writes it", not access.brain_writable("minh", "Lan 2") and not access.brain_writable("lan", "Minh"))
+    check("2b. ... nor gets it in its brain picker", all(b["name"] != "Lan 2" for b in main._member_brains_sync("minh")
+                                                         ["brains"]))
+    check("2b. ... nor past the chat's brain check", main._member_brain("minh", str(LANB))[1] != "")
+    check("2b. ... nor lands in it by default", main._member_default_brain("minh") != str(LANB))
+    check("2b. the account itself still opens and writes it", access.brain_allowed("lan", "Lan 2")
+          and access.brain_writable("lan", "Lan 2") and main._member_brain("lan", str(LANB))[1] == "")
+    check("2b. the owner opens and writes it", access.brain_allowed(identity.OWNER_ID, "Lan 2")
+          and access.brain_writable(identity.OWNER_ID, "Lan 2"))
+    check("2b. a key on a main brain owns nothing but still keeps other accounts out (in doubt, private)",
+          not access.brain_allowed("minh", "Plain") and not access.brain_writable("minh", "Plain")
+          and not access.brain_allowed("lan", "Plain"))
+    check("2b. a brain with no key is the provider's to grant", access.brain_allowed("minh", "Shop")
+          and access.brain_writable("minh", "Shop"))
+    ASKED.clear()
+    access.brain_allowed("minh", "Main")
+    access.brain_writable("minh", "Shop")
+    by = {(q["kind"], q["brain"]): q for q in ASKED}
+    q_main, q_write = by.get(("brain", "Main")) or {}, by.get(("brain_write", "Shop")) or {}
+    check("2b. the brain question says it is a main brain, nobody's own", q_main.get("brain_kind") == "main"
+          and q_main.get("sub_brain_of") == "" and q_main.get("version") == access.QUESTION_VERSION, q_main)
+    check("2b. ... and so does the write question", q_write.get("brain_kind") == "main"
+          and q_write.get("sub_brain_of") == "", q_write)
+    check("2b. describe tells an own Sub Brain and whose", own_sub_brain.describe("Lan 2")
+          == {"brain_kind": "sub", "sub_brain_of": "lan"} and own_sub_brain.describe("Main")
+          == {"brain_kind": "main", "sub_brain_of": ""} and own_sub_brain.describe("Plain")
+          == {"brain_kind": "main", "sub_brain_of": "lan"}, own_sub_brain.describe("Lan 2"))
+    ordinary = _BRAINS / "Ordinary"
+    (ordinary / "Javis").mkdir(parents=True)
+    sub_brain.write_parent(ordinary, "Main")
+    ASKED.clear()
+    check("2b. an ordinary Sub Brain of the owner is the provider's to grant", access.brain_allowed("minh", "Ordinary"))
+    q_sub = next((q for q in ASKED if q.get("brain") == "Ordinary"), {})
+    check("2b. ... and its question says it is a Sub Brain of nobody", q_sub.get("brain_kind") == "sub"
+          and q_sub.get("sub_brain_of") == "", q_sub)
+finally:
+    ALL_YES[0] = False
 accounts.set_status("lan", accounts.LOCKED)
 check("2. a locked account opens nothing", not access.brain_allowed("lan", "Lan 2")
       and not access.brain_writable("lan", "Lan 2") and sub_brain.readable_parent(LANB, "lan") is None)
@@ -229,6 +281,19 @@ got = call("lan", MINHB, "Minh", "javis_read_file", {"path": "notes/minh.md"})
 check("5. a turn of one account stamped in another's Sub Brain reads nothing", "MINH-OWN" not in got, got[:160])
 call("lan", MINHB, "Minh", "javis_write_file", {"path": "notes/lan.md", "content": "x\n"})
 check("5. ... and writes nothing", not (MINHB / "notes" / "lan.md").exists())
+ALL_YES[0] = True
+try:
+    got = call("lan", MINHB, "Minh", "javis_read_file", {"path": "notes/minh.md"})
+    check("5. 2b: with a provider saying yes to everything, still reads nothing of another's Sub Brain",
+          "MINH-OWN" not in got, got[:160])
+    got = call("lan", MINHB, "Minh", "javis_search_files", {"pattern": "MINH-OWN"})
+    check("5. 2b: ... nor finds it by search", "minh.md" not in got, got[:160])
+    call("lan", MINHB, "Minh", "javis_write_file", {"path": "notes/lan2.md", "content": "x\n"})
+    check("5. 2b: ... nor writes it", not (MINHB / "notes" / "lan2.md").exists())
+    got = call("minh", MINHB, "Minh", "javis_read_file", {"path": "notes/minh.md"})
+    check("5. 2b: its own account still reads it", "MINH-OWN" in got, got[:160])
+finally:
+    ALL_YES[0] = False
 
 # ---- 6. the owner routes ----
 LOCAL = {"host": "localhost"}
@@ -321,6 +386,9 @@ accounts.remove("lan")
 check("3. removed: the Sub Brain stays on disk", (LANB / "notes" / "mine.md").is_file())
 check("3. ... released, now the owner's", own_sub_brain.owner_of(LANB) == "" and own_sub_brain.declared(LANB)[0] == ""
       and sub_brain.parent_root(LANB) == MAIN)
+GRANT["brain"].add(("minh", "Lan 2"))
+check("3. ... an ordinary Sub Brain the provider may now grant", access.brain_allowed("minh", "Lan 2"))
+GRANT["brain"].clear()
 accounts.create("lan", "Lan", LAN_PW)
 check("3. a new account with the same id owns nothing", own_sub_brain.find("lan") == []
       and not access.brain_allowed("lan", "Lan 2") and not access.brain_writable("lan", "Lan 2"))
