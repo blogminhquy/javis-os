@@ -6054,7 +6054,8 @@ def _engine_grant_scrub(events, turn_key="") -> list:
     return out
 
 
-async def _grok_member_granted_stream(model, messages, reasoning="off", *, root, tag, user_id, hub_tools, turn_key):
+async def _grok_member_granted_stream(model, messages, reasoning="off", *, root, tag, user_id, hub_tools, turn_key,
+                                      mode="full"):
     """A Grok Build turn of an account given Grok's own tools (2026-12-17, D8; engine_grants.py), `_api_stream`'s
     contract. Held in five places:
     - the read-only level (`--deny` Write, Edit, Bash with `bypassPermissions`) plus Grok's own web tools refused
@@ -6082,7 +6083,9 @@ async def _grok_member_granted_stream(model, messages, reasoning="off", *, root,
     hub = None
     if _hub_enabled() and turn_key and root:
         hub = grok_cli.hub_entry(mcp_hub.hub_url(), {
-            "Authorization": f"Bearer {turn_key}", "X-Javis-Mode": "full", "X-Javis-Bot": "1",
+            "Authorization": f"Bearer {turn_key}",
+            # C7: the turn's own hub level (a chat is "full"; an account's background run passes its item's level).
+            "X-Javis-Mode": mode if mode in ("suggest", "auto", "full") else "suggest", "X-Javis-Bot": "1",
             "X-Javis-Vault": mcp_hub.vault_header_value(_brain_root(root))})
     home = await asyncio.to_thread(grok_cli._home_server_names)
     folder = None
@@ -25210,6 +25213,31 @@ def _member_model_cfg(user_id, settings) -> dict:
     return {**mcfg, "main": {"provider": prov, "model": model}}
 
 
+def _member_background_cfg(user_id, settings, tag="account") -> dict:
+    """The model settings an account's BACKGROUND work runs on (C7): the account's own main model when it picked one
+    that can still run here and is still granted (`_member_model_cfg`); otherwise the install's background model (the
+    owner's choice on the Models page, aux_engine.read_spec, budget brake included) when it is ready and has a confined
+    path for accounts; otherwise the install's main model. Whichever it is, the turn spends the owner's key or plan:
+    on a subscription plan that is the shared-account use the plan's terms may not cover (docs/quy-uoc-dev.md)."""
+    mcfg = (settings or {}).get("model") or {}
+    if (user_prefs.get(user_id).get("main_model") or {}).get("provider"):
+        own = _member_model_cfg(user_id, settings)
+        if own is not mcfg:
+            return own
+    try:
+        spec = aux_engine.read_spec(settings, tag=tag)
+    except Exception as e:  # noqa: BLE001 - the main model still runs
+        print(f"[account background] background model unreadable: {type(e).__name__}: {e}", file=sys.stderr)
+        return mcfg
+    prov = str(spec.get("provider") or "")
+    d = _provider_def(prov) or {}
+    if not d or member_chat.engine_refusal(prov, d.get("kind", "cli"), _provider_key(mcfg, d)) \
+            or not _route_ready(mcfg, prov):
+        return mcfg
+    return {**mcfg, "main": {"provider": prov, "model": str(spec.get("model") or "")
+                             or model_routing.profile(mcfg, prov).get("model") or ""}}
+
+
 def _member_brain_name(root) -> str:
     """The name the provider is asked about for the brain of an account's turn (member_chat.brain_name), the same
     name its opening was granted under. "" when it has none: then nothing is written there."""
@@ -25273,7 +25301,7 @@ def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, 
         if who:
             return _grok_member_granted_stream(api_model, messages, reasoning, root=root, tag=tag, user_id=who,
                                                hub_tools=set((route or {}).keys()),
-                                               turn_key=turn_context.issue_key())
+                                               turn_key=turn_context.issue_key(), mode=mode)
         return _grok_member_stream(api_model, messages, reasoning, tag=tag)
     return _bot_stream_co_tool(prov, api_key, api_model, messages, reasoning, tools, route, brain=root, tag_bot=tag,
                                muc_quyen=mode)
@@ -25285,14 +25313,19 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
     exactly as its chat runs (`_member_answer`): its model, hub tools only from a turn stamped with it (so the hub caps
     every connection at the account's level and writes only where `access.brain_writable` says), at `mode`. The
     owner's background engine, shell, plan sign-ins and personal prompt are never used. Yields the engine contract's
-    events ("text", "tool_call", "error", then one "final")."""
+    events ("text", "tool_call", "error", then one "final").
+
+    Which engine and whose plan: the account's own main model when it picked one (granted by the owner), else the
+    install's background model, else the install's main model (`_member_background_cfg`). Every one of them runs on the
+    owner's API key or subscription plan. A plan (Claude, ChatGPT, Grok, Antigravity) used for several people's work
+    carries the shared-account risk those plans state; an API key or an API background model avoids it."""
     principal = identity.user(user_id, "system")
     uid = principal.user_id
     if not uid or principal.is_owner or not await asyncio.to_thread(access.account_open, uid):
         yield {"type": "error", "content": member_chat.closed()}
         return
     settings = cfgmod.read_settings()
-    mcfg = await asyncio.to_thread(_member_model_cfg, uid, settings)
+    mcfg = await asyncio.to_thread(_member_background_cfg, uid, settings, tag)
     prov, kind, api_key, api_model = _chat_provider(mcfg)
     why = member_chat.engine_refusal(prov, kind, api_key)
     if why:
@@ -25302,6 +25335,8 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
     turn = dict(base) if isinstance(base, dict) else turn_context.make("background")
     turn["la_chu"] = False
     turn["provider"] = prov
+    # The hub never serves this turn above the item's level, whatever an engine's config says (mcp_hub.handle_http).
+    turn["hub_mode"] = mode if mode in ("suggest", "auto", "full") else "suggest"
     identity.stamp_turn(turn, principal, root)
     turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
     token = turn_context.bind(turn)

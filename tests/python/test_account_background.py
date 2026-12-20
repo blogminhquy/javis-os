@@ -295,6 +295,8 @@ async def run():
     got = lan_cl.get("/me/background", headers={"host": "localhost"}).json()
     check("7. lan sees only its own items", got.get("level") == "loop" and [x["id"] for x in got["loops"]] == ["doc-tin"]
           and got["reminders"] == [] and got["tasks"] == [], got)
+    check("7. each brain is named as in the brain list, never a folder path",
+          got["loops"][0]["brain"] == LANB.name and str(_TMP) not in json.dumps(got), got)
     got_m = minh_cl.get("/me/background", headers={"host": "localhost"}).json()
     check("7. minh sees its reminder and its job", [x["title"] for x in got_m["reminders"]] == ["Kiem kho"]
           and [x["title"] for x in got_m["tasks"]] == ["Gom don hom nay"], got_m)
@@ -306,7 +308,7 @@ async def run():
     check("7. ... and so does its job", r.status_code == 404, r.text)
     out = await as_user("lan", lambda: plugin_call("javis_task", LANB)({"op": "cancel", "id": job["id"]}), sid_lan)
     check("7. the tool cannot cancel another account's job either", str(out).startswith("ERROR"), out)
-    r = lan_cl.post("/me/background/switch", json={"kind": "loop", "brain": str(LANB), "id": "doc-tin", "on": True},
+    r = lan_cl.post("/me/background/switch", json={"kind": "loop", "brain": LANB.name, "id": "doc-tin", "on": True},
                     headers={"host": "localhost"})
     check("7. lan switches its own loop on (the pause cleared)", r.status_code == 200
           and lf.get_loop(str(LANB), "doc-tin")["enabled"]
@@ -383,6 +385,147 @@ async def run():
     check("9. a locked account's job does not start", lan_job["id"] not in {t["id"] for t in tf._scan_candidates(set())})
     accounts.set_status("lan", accounts.ACTIVE)
     del minh_shop
+
+    # ---- 10. the item's level holds on every engine path (review 2026-12-20) ----
+    seen = {}
+    real = (main.grok_cli.co_co, main._hub_enabled, main.grok_cli.hub_entry, main.grok_cli._home_server_names,
+            main._grok_member_stream)
+
+    def cap_entry(url, headers):
+        seen["headers"] = dict(headers)
+        return {"url": url}
+
+    async def no_tools(*a, **k):
+        if False:
+            yield {}
+    main.grok_cli.co_co, main._hub_enabled = (lambda *f: True), (lambda: True)
+    main.grok_cli.hub_entry, main.grok_cli._home_server_names = cap_entry, (lambda: None)
+    main._grok_member_stream = no_tools
+    try:
+        for level in ("suggest", "auto"):
+            seen.clear()
+            [ev async for ev in main._grok_member_granted_stream(
+                "m", [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}], root=str(SHOP),
+                tag="t", user_id="minh", hub_tools=set(), turn_key="k-1", mode=level)]
+            check(f"10. granted Grok carries the item's level ({level}) to the hub",
+                  seen.get("headers", {}).get("X-Javis-Mode") == level, seen)
+    finally:
+        (main.grok_cli.co_co, main._hub_enabled, main.grok_cli.hub_entry, main.grok_cli._home_server_names,
+         main._grok_member_stream) = real
+
+    def hub_add(level, title, header="full"):
+        t = turn_for("minh", sid_minh)
+        t["hub_mode"] = level
+        tok = turn_context.bind(t)     # the key lives only while its turn does
+        key = turn_context.issue_key()
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "javis_task", "arguments": {"op": "add", "title": title}}}
+        local = TestClient(main.app, base_url="http://127.0.0.1:7777", client=("127.0.0.1", 50000))
+        r = local.post("/hub/mcp", json=body, headers={
+            "Authorization": f"Bearer {key}", "X-Javis-Mode": header, "X-Javis-Bot": "1",
+            "X-Javis-Vault": mcp_hub.vault_header_value(str(SHOP))})
+        turn_context.reset(tok)
+        return r.json()
+    mcp_hub._cache.clear()
+
+    def last_job(title):
+        return next((tf.store.get_task(t["id"]) for t in tf.store.user_tasks("minh") if t["title"] == title), None)
+    before = tf.store.user_counts("minh")["queued"]
+    res = hub_add("suggest", "Ghi qua hub suggest")
+    check("10. a turn held at suggest cannot write through a multiplexed tool, even with a 'full' header",
+          tf.store.user_counts("minh")["queued"] == before and res.get("result", {}).get("isError"), res)
+    res = hub_add("auto", "Ghi qua hub auto")
+    job_auto = last_job("Ghi qua hub auto")
+    check("10. a turn held at auto never hands out more than auto (the job it queues is capped, full asked)",
+          job_auto is not None and job_auto["execution_mode"] == "auto", (res, job_auto and job_auto["execution_mode"]))
+    res = hub_add("full", "Ghi qua hub full")
+    job_full = last_job("Ghi qua hub full")
+    check("10. ... while the same call at full keeps full (the check is the level)",
+          job_full is not None and job_full["execution_mode"] == "full", res)
+    for j in (job_auto, job_full):
+        if j:
+            await tf.cancel(j["id"], by="test")
+
+    # ---- 11. whose model: the account's own, else the owner's background model (review 2026-12-20) ----
+    st = {"model": {"main": {"provider": "anthropic-cli", "model": "opus"},
+                    "auxiliary": {"provider": "grok-cli", "model": "grok-4"}}}
+    got = main._member_background_cfg("minh", st, "reminder")
+    check("11. no model of its own: the install's background model", got["main"]["provider"] == "grok-cli"
+          and got["main"]["model"] == "grok-4", got.get("main"))
+    real_own = main._member_model_cfg
+    main.user_prefs.update("minh", {"main_model": {"provider": "openrouter", "model": "x/y"}})
+    main._member_model_cfg = lambda uid, settings: {"main": {"provider": "openrouter", "model": "x/y"}}
+    try:
+        got = main._member_background_cfg("minh", st, "reminder")
+        check("11. its own granted model first", got["main"] == {"provider": "openrouter", "model": "x/y"}, got)
+        main._member_model_cfg = lambda uid, settings: settings["model"]     # its pick cannot run: refused
+        got = main._member_background_cfg("minh", st, "reminder")
+        check("11. its pick refused: the background model again", got["main"]["provider"] == "grok-cli", got)
+    finally:
+        main._member_model_cfg = real_own
+        main.user_prefs.update("minh", {"main_model": None})
+    st_bad = {"model": {"main": {"provider": "anthropic-cli", "model": "opus"},
+                        "auxiliary": {"provider": "openai", "model": "gpt"}}}
+    got = main._member_background_cfg("minh", st_bad, "reminder")
+    check("11. a background model with no key: the install's main model", got["main"]["provider"] == "anthropic-cli", got)
+
+    # ---- 12. caps and time limits (review 2026-12-20) ----
+    out = await as_user("minh", lambda: sched_shop({"op": "create", "name": "Qua day", "prompt": "x",
+                                                    "schedule": "*/5 * * * *"}), sid_minh)
+    check("12. a cron under 15 minutes is refused", str(out).startswith("ERROR"), out)
+    out = await as_user("lan", lambda: sched_lan({"op": "create", "name": "Loop nhanh", "prompt": "x",
+                                                  "schedule": "mỗi 10 phút"}), sid_lan)
+    check("12. a loop under 15 minutes is refused", str(out).startswith("ERROR"), out)
+    check("12. a hand-written account loop never repeats faster than 15 minutes",
+          lf._norm_loop({"account": {"id": "lan", "since": 1}, "interval_min": 5}, "", "x")["interval_min"] == 15
+          and lf._norm_loop({"interval_min": 5}, "", "x")["interval_min"] == 5)
+    real_max = (account_background.MAX_REMINDERS, account_background.MAX_LOOPS, account_background.MAX_QUEUED_JOBS)
+    account_background.MAX_REMINDERS = account_background.MAX_LOOPS = account_background.MAX_QUEUED_JOBS = 1
+    try:
+        check("12. at most N live reminders", account_background.create_refusal("minh", "reminder", SHOP) != "")
+        check("12. at most N loops", account_background.create_refusal("lan", "loop", LANB) != "")
+        check("12. at most N queued jobs", account_background.create_refusal("lan", "task", LANB) != "")
+    finally:
+        account_background.MAX_REMINDERS, account_background.MAX_LOOPS, account_background.MAX_QUEUED_JOBS = real_max
+    check("12. the real caps", real_max == (20, 5, 20) and account_background.MIN_REPEAT_MIN == 15)
+    await as_user("lan", lambda: plugin_call("javis_task", LANB)({"op": "add", "title": "Viec thu hai"}), sid_lan)
+    lan_jobs = [t for t in tf.store.user_tasks("lan") if t["status"] in ("triage", "todo", "ready")]
+    check("12. lan has two jobs waiting, and one may start", len(lan_jobs) >= 2 and any(
+        tf.store.get_task(t["id"])["user_id"] == "lan" for t in tf._scan_candidates(set())), lan_jobs)
+    first = lan_jobs[0]["id"]
+    tf.store.claim(first, "w-test", 60)
+    check("12. one running job per account: no second job of lan starts",
+          not any(tf.store.get_task(t["id"])["user_id"] == "lan" for t in tf._scan_candidates(set())),
+          [t["id"] for t in tf._scan_candidates(set())])
+
+    async def slow(*a, **k):
+        await asyncio.sleep(5)
+        yield {"type": "final", "content": "late"}
+    real_runner = account_background._RUNNER
+    account_background.set_runner(slow)
+    try:
+        eng = account_background.AccountEngine("minh", str(SHOP), "suggest", "t")
+        eng.max_wall_s = 0.2
+        t0 = time.monotonic()
+        evs = [ev async for ev in eng.query("x")]
+        check("12. a run past the background time cap is stopped", time.monotonic() - t0 < 2
+              and evs and evs[-1]["type"] == "error", evs)
+    finally:
+        account_background.set_runner(real_runner)
+
+    # ---- 13. the owner's edits keep the account key (review 2026-12-20) ----
+    r = owner_cl.post("/loops", data={"name": "Doc tin", "slug": "doc-tin", "body": "Tom tat tin moi va gui",
+                                      "mode": "suggest", "interval_min": "120", "brain": str(LANB)},
+                      headers={"host": "localhost"})
+    check("13. the owner's /loops save keeps the account", r.json().get("ok")
+          and lf.get_loop(str(LANB), "doc-tin")["account"] == "lan", r.text)
+    r = owner_cl.post("/loops/toggle", data={"slug": "doc-tin", "brain": str(LANB)}, headers={"host": "localhost"})
+    check("13. the owner's toggle keeps the account", r.json().get("ok")
+          and lf.get_loop(str(LANB), "doc-tin")["account"] == "lan", r.text)
+    out = await as_user("owner", lambda: sched_lan({"op": "update", "id": "doc-tin", "prompt": "Viet lai"}), "s-owner")
+    check("13. the owner's javis_schedule op=update keeps the account", not str(out).startswith("ERROR")
+          and lf.get_loop(str(LANB), "doc-tin")["account"] == "lan"
+          and lf.get_loop(str(LANB), "doc-tin")["account_since"] == accounts.since("lan"), out)
 
     # ---- 6b. removal: a new account with the same id inherits nothing ----
     accounts.remove("minh")

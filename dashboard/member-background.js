@@ -6,8 +6,8 @@
    account's small window on its own items:
    - one card, title "My background work" with a closed (i) saying what lands here and where results go;
    - one row per item, newest kinds first (loops, reminders, jobs): an icon for the kind, the name, one line of when
-     or what state (a pause shows its reason), a switch for a loop (on, off) or a reminder (running, paused), and a
-     cancel button that asks once, in place;
+     or what state (a pause shows its reason under the name), a switch for a loop (its own on/off) or a reminder
+     (running, paused), and a cancel button that asks once, in place;
    - nothing to show: one quiet line. Level "" (no background work for this account) and no item left: the card is
      not drawn at all.
 
@@ -22,7 +22,7 @@
     data = data || {};
     var out = [];
     (data.loops || []).forEach(function (x) {
-      out.push({ kind: "loop", id: x.id, brain: x.brain, title: x.title, sw: true, on: !!x.enabled && !x.paused_reason,
+      out.push({ kind: "loop", id: x.id, brain: x.brain, title: x.title, sw: true, on: !!x.enabled,
                  every: x.interval_min, why: x.paused_reason || "" });
     });
     (data.reminders || []).forEach(function (x) {
@@ -54,6 +54,7 @@
   function toast(msg, bad) { try { if (root.JavisToast) root.JavisToast(msg, bad); } catch (e) {} }
 
   var ICON = { loop: "repeat", reminder: "alarm-clock", task: "list-checks" };
+  var CANCEL = { loop: "mbg.cancel_loop", reminder: "mbg.cancel_reminder", task: "mbg.cancel_task" };
   // A job's state, in words (the Kanban columns).
   var STATUS = { triage: "mbg.st.triage", todo: "mbg.st.todo", ready: "mbg.st.ready", running: "mbg.st.running",
                  review: "mbg.st.review", blocked: "mbg.st.blocked", done: "mbg.st.done", cancelled: "mbg.st.cancelled" };
@@ -80,9 +81,9 @@
       esc(row.on ? t("mbg.turn_off") : t("mbg.turn_on")) + '" data-bsw="' + esc(k) + '"' + off + "><span></span></button>" : "";
     var tail = asking === k
       ? '<div class="ma-pair mb-ask"><button type="button" class="ma-btn ghost" data-bno="1">' + esc(t("macc.cancel")) +
-        '</button><button type="button" class="ma-btn dan" data-bgo="' + esc(k) + '"' + off + ">" + esc(t("mbg.cancel")) +
+        '</button><button type="button" class="ma-btn dan" data-bgo="' + esc(k) + '"' + off + ">" + esc(t(CANCEL[row.kind])) +
         "</button></div>"
-      : (cancellable(row) ? '<button type="button" class="mb-x" aria-label="' + esc(t("mbg.cancel")) + '" data-bx="' +
+      : (cancellable(row) ? '<button type="button" class="mb-x" aria-label="' + esc(t(CANCEL[row.kind])) + '" data-bx="' +
         esc(k) + '"' + off + ">" + ic("x") + "</button>" : "");
     return '<div class="ma-row mb-row"><span class="mb-ic">' + ic(ICON[row.kind]) + '</span><div class="ma-tx"><b>' +
       esc(row.title) + "</b><small" + (row.why ? ' class="mb-why"' : "") + ">" + esc(lineOf(row)) + "</small></div>" +

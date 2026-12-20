@@ -8942,7 +8942,6 @@
   "mbg.paused": "Paused",
   "mbg.turn_on": "Turn on",
   "mbg.turn_off": "Turn off",
-  "mbg.cancel": "Cancel job",
   "mbg.err": "That did not work. Try again later.",
   "mbg.st.triage": "Waiting",
   "mbg.st.todo": "Waiting",
@@ -8951,5 +8950,8 @@
   "mbg.st.review": "Waiting for review",
   "mbg.st.blocked": "Stopped",
   "mbg.st.done": "Done",
-  "mbg.st.cancelled": "Cancelled"
+  "mbg.st.cancelled": "Cancelled",
+  "mbg.cancel_loop": "Cancel loop",
+  "mbg.cancel_reminder": "Cancel reminder",
+  "mbg.cancel_task": "Cancel job"
 }

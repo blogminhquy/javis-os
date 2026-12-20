@@ -375,6 +375,7 @@ class LoopFeature:
         account, account_since = _loop_account(fm)
         if account:
             goal, prof, ambient_mcp = "custom", "vault-safe", False
+            interval = max(account_background.MIN_REPEAT_MIN, interval)   # the shortest repeat an account may set
         return {
             # identity = TÊN FILE (stem) - frontmatter slug chỉ để hiển thị, tránh lệch nhau
             "slug": stem,

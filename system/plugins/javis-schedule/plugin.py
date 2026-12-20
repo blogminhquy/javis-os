@@ -951,6 +951,9 @@ async def _account_schedule(op: str, args: dict, vault_root: str, who: str) -> s
     if why:
         return "ERROR: " + why
     if kind == "loop":
+        why = account_background.repeat_refusal(interval_min=_interval_min(schedule) or 0)
+        if why:
+            return "ERROR: " + why
         out = _create_loop_file(vault_root, name=name, prompt=prompt, schedule=schedule, owner_chat=chat,
                                 brain_name=Path(vault_root).name, mode=str(args.get("muc_quyen") or ""),
                                 origin_chat=chat, account=(who, account_background.since(who)))

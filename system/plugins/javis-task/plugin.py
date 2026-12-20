@@ -600,8 +600,9 @@ async def _account_op(op: str, args: dict, ctx, who: str) -> str:
     f, loi = _feature()
     if loi:
         return loi
+    import asyncio
     if op == "add":
-        why = account_background.create_refusal(who, "task", ctx.vault_root)
+        why = await asyncio.to_thread(account_background.create_refusal, who, "task", ctx.vault_root)
         if why:
             return "ERROR: " + why
         route = str((args or {}).get("route") or "auto").strip() or "auto"
@@ -612,8 +613,8 @@ async def _account_op(op: str, args: dict, ctx, who: str) -> str:
         if not chat:
             return chu("ERROR: không biết khung chat để báo kết quả nên chưa giao việc.",
                        "ERROR: no chat to report the result to, so nothing was queued.")
-        own = {str(t.get("id") or "") for ts in (_OwnJobs(f, who).board_view(ctx.vault_root).get("columns") or {}).values()
-               for t in ts}
+        view = await asyncio.to_thread(_OwnJobs(f, who).board_view, ctx.vault_root)
+        own = {str(t.get("id") or "") for ts in (view.get("columns") or {}).values() for t in ts}
         deps = [d.strip() for d in str((args or {}).get("deps") or "").split(",") if d.strip()]
         if any(d not in own for d in deps):
             return chu("ERROR: deps chỉ nhận mã việc của chính bạn. Chưa giao việc.",
@@ -621,11 +622,11 @@ async def _account_op(op: str, args: dict, ctx, who: str) -> str:
         out = _them(dict(args or {}, chat_id=chat, route="auto"), ctx)
         if out.startswith("ERROR"):
             return out
-        if account_background.own_brain(who, ctx.vault_root):
+        if await asyncio.to_thread(account_background.own_brain, who, ctx.vault_root):
             # C7: the account's jobs on its own Sub Brain start without the board's orchestration switch
             # (tasks._own_board_account), so the "will not run" warning does not apply there.
             try:
-                muc = str(f.board_view(ctx.vault_root).get("orchestration") or "off")
+                muc = str((await asyncio.to_thread(f.board_view, ctx.vault_root)).get("orchestration") or "off")
             except Exception:
                 muc = "off"
             out = out.replace(_paused(muc=muc), chu("Việc chạy nền trong bộ não riêng của bạn, kết quả tự về khung "
@@ -640,10 +641,10 @@ async def _account_op(op: str, args: dict, ctx, who: str) -> str:
                        "orchestration of this brain is off, ask the owner to turn it on.")
         return out + "\n" + note
     if op == "list":
-        return _with_feature(_liet_ke, args, ctx, _OwnJobs(f, who))
+        return await asyncio.to_thread(_with_feature, _liet_ke, args, ctx, _OwnJobs(f, who))
     if op == "cancel":
         tid = str((args or {}).get("id") or "").strip()
-        task = f.store.get_task(tid) if tid else None
+        task = await asyncio.to_thread(f.store.get_task, tid) if tid else None
         if tid and (not task or str(task.get("user_id") or "") != who):
             return chu(f"ERROR: không có việc {tid} của bạn. Gọi op=list để xem đúng mã việc.",
                        f"ERROR: You have no job {tid}. Use op=list to find the ID.")

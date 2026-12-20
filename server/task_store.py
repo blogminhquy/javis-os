@@ -591,6 +591,18 @@ class TaskStore:
                 (uid, max(1, min(200, int(limit))))).fetchall()
         return [dict(r) for r in rows]
 
+    def user_counts(self, user_id: str) -> dict:
+        """C7: how many jobs of one account are queued (triage, todo, ready) and running, every board."""
+        uid = identity.creator(user_id)
+        if not uid:
+            return {"queued": 0, "running": 0}
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT status, COUNT(*) AS n FROM tasks WHERE user_id=? AND lane<>'team'
+                   AND status IN ('triage','todo','ready','running') GROUP BY status""", (uid,)).fetchall()
+        by = {str(r["status"]): int(r["n"]) for r in rows}
+        return {"queued": by.get("triage", 0) + by.get("todo", 0) + by.get("ready", 0), "running": by.get("running", 0)}
+
     def open_task_texts(self) -> list[str]:
         """Title, intent and metadata of every task not finished yet, in every brain (2026-12-05: a chat being deleted
         keeps a sent file that one of these still names)."""

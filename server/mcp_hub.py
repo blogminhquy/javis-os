@@ -3557,6 +3557,10 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
     return _rpc_error(mid, -32601, f"method không hỗ trợ: {method}")
 
 
+# The hub levels from lightest to fullest, for capping a turn's level (handle_http).
+_MODE_RANK = {"suggest": 0, "auto": 1, "full": 2}
+
+
 async def handle_http(request):
     """POST /hub/mcp - auth bằng Bearer hub_token (KHÔNG dùng session dashboard)."""
     auth = request.headers.get("authorization") or ""
@@ -3617,7 +3621,13 @@ async def handle_http(request):
     # ALWAYS bind, even to None: this request must never inherit a turn from whatever context
     # the server happens to run it in.
     turn_key = own_key or request.headers.get(turn_context.HEADER.lower())
-    tok = turn_context.bind(turn_context.resolve_key(turn_key))
+    bound = turn_context.resolve_key(turn_key)
+    # C7 (2026-12-20): a turn that names its own hub level (an account's background run at its item's level) is never
+    # served above it, whatever header its engine's config carries.
+    cap = str((bound or {}).get("hub_mode") or "") if isinstance(bound, dict) else ""
+    if cap in _MODE_RANK and _MODE_RANK.get(mode, 99) > _MODE_RANK[cap]:
+        mode = cap
+    tok = turn_context.bind(bound)
     # The same key names this turn's record of repeated results (tool_result_reuse, CLI engines).
     reuse_tok = tool_result_reuse.HUB_TURN.set(tool_result_reuse.turn_id_for_key(turn_key))
     # CLI engines also load skills natively from `.claude/skills`; an improvement overlay served only

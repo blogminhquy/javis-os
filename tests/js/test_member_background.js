@@ -37,12 +37,17 @@ check("a loop and a reminder have a switch, a job does not", () => {
   const rows = B.rowsOf(data);
   assert.deepEqual(rows.map((r) => r.sw), [true, true, true, true, false, false]);
 });
-check("a paused item is off and says why", () => {
+check("a loop's switch follows its own on/off; a hold shows its reason under the name", () => {
   const rows = B.rowsOf(data);
   assert.equal(rows[0].on, true);
-  assert.equal(rows[1].on, false);
+  assert.equal(rows[1].on, true);
   assert.equal(rows[1].why, "Paused: locked");
   assert.equal(rows[3].on, false);
+  assert.equal(rows[3].why, "Paused: level");
+});
+check("each kind has its own cancel label", () => {
+  const src = read("member-background.js");
+  for (const k of ["mbg.cancel_loop", "mbg.cancel_reminder", "mbg.cancel_task"]) assert.ok(src.includes('"' + k + '"'), k);
 });
 check("a finished job cannot be cancelled, a running one can", () => {
   const rows = B.rowsOf(data);
@@ -73,6 +78,7 @@ check("every screen word is in vi.json and en.json", () => {
   const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
   const keys = new Set([...src.matchAll(/t\("(mbg\.[a-z_.]+)"/g)].map((m) => m[1]).filter((k) => !k.endsWith(".")));
   for (const st of ["triage", "todo", "ready", "running", "review", "blocked", "done", "cancelled"]) keys.add("mbg.st." + st);
+  for (const k of ["mbg.cancel_loop", "mbg.cancel_reminder", "mbg.cancel_task"]) keys.add(k);
   assert.ok(keys.size > 8);
   for (const k of keys) { assert.ok(vi[k], "vi " + k); assert.ok(en[k], "en " + k); }
 });

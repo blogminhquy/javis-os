@@ -4,7 +4,7 @@ Three narrow member routes for the "My background work" card of the member Accou
 owner's Tasks page routes (`/reminders`, `/loops`, `/kanban/*`) to accounts:
 
 - `GET /me/background`: the account's level ("", "reminder" or "loop") and its own reminders, loops and Kanban jobs,
-  every brain (account_background.own_items).
+  every brain (account_background.own_items), each brain named as in the brain list (no folder path).
 - `POST /me/background/cancel` {kind, brain, id}: cancel one of its own items ("reminder", "loop", "task").
 - `POST /me/background/switch` {kind, brain, id, on}: switch one of its own loops on or off, or pause or resume one
   of its own reminders. Switching on asks the hold check first.
@@ -67,6 +67,10 @@ def register(app) -> None:
             return refusal
         level = await asyncio.to_thread(account_background.level, who.user_id)
         items = await asyncio.to_thread(account_background.own_items, who.user_id)
+        # The page gets each brain by its name in the brain list, never a folder path of the server.
+        for rows in items.values():
+            for row in rows:
+                row["brain"] = row.pop("brain_name", "") or ""
         return {"ok": True, "level": level, **items}
 
     @app.post("/me/background/cancel")

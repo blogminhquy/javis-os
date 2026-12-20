@@ -8942,7 +8942,6 @@
   "mbg.paused": "Đang tạm dừng",
   "mbg.turn_on": "Bật",
   "mbg.turn_off": "Tắt",
-  "mbg.cancel": "Huỷ việc",
   "mbg.err": "Chưa làm được. Thử lại sau.",
   "mbg.st.triage": "Đang chờ",
   "mbg.st.todo": "Đang chờ",
@@ -8951,5 +8950,8 @@
   "mbg.st.review": "Chờ duyệt",
   "mbg.st.blocked": "Đang dừng",
   "mbg.st.done": "Đã xong",
-  "mbg.st.cancelled": "Đã huỷ"
+  "mbg.st.cancelled": "Đã huỷ",
+  "mbg.cancel_loop": "Huỷ việc lặp",
+  "mbg.cancel_reminder": "Huỷ nhắc hẹn",
+  "mbg.cancel_task": "Huỷ việc"
 }

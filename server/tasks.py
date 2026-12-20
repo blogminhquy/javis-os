@@ -119,6 +119,10 @@ def _account_hold_reason(stored_user, brain_root=None) -> str:
         return closed
 
 
+# C7: how many jobs of one account (not the owner) run at once, across every board.
+ACCOUNT_RUNNING_MAX = 1
+
+
 def _own_board_account(store, root) -> str:
     """The account whose own Sub Brain this board is, when it has a job queued here and may run background work
     (level "reminder" or more); "" otherwise. Such a board runs that account's jobs whatever its orchestration switch
@@ -782,7 +786,14 @@ class TasksFeature:
     def _scan_candidates(self, active: set) -> list[dict]:
         """The blocking half of one dispatch pass: housekeeping writes and the next job of each auto board."""
         candidates: list[dict] = []
-        allow = _scan_gate()
+        gate = _scan_gate()
+        busy: dict = {}
+
+        def allow(user, r) -> bool:
+            # C7: at most one running job per account (ACCOUNT_RUNNING_MAX), whatever board it is on.
+            if user and user not in busy:
+                busy[user] = self._account_busy(user)
+            return not (user and busy[user]) and gate(user, r)
         for root in self._brain_roots():
             self._housekeep(root, active)
             if self.store.board_mode(root) != "auto":
@@ -820,6 +831,13 @@ class TasksFeature:
         for task in candidates[:slots]:
             await self._claim_and_spawn(task["id"])
 
+    def _account_busy(self, user) -> bool:
+        """C7: does this account (a job's stored `user_id`) already have ACCOUNT_RUNNING_MAX jobs running."""
+        try:
+            return self.store.user_counts(user)["running"] >= ACCOUNT_RUNNING_MAX
+        except Exception:  # noqa: BLE001 - in doubt the job waits
+            return True
+
     def _prune_workers(self) -> None:
         for tid, worker in list(self._workers.items()):
             if worker.done():
@@ -836,6 +854,8 @@ class TasksFeature:
             task = self.store.get_task(task_id)
             if not task or not _account_may_run(task.get("user_id"), task.get("brain_root") or ""):
                 return None
+            if task.get("user_id") and self._account_busy(task.get("user_id")):
+                return None      # C7: the account already has a job running
             provider = str(aux_engine.read_spec().get("provider") or "")
             return self.store.claim(task_id, worker_id, LEASE_SECONDS, engine_provider=provider)
         # Off the event loop (2026-11-08), like the scan above. The claim itself is atomic in the store, so two callers
