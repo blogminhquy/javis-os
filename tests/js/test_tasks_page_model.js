@@ -252,5 +252,16 @@ check("review unverified card keeps Needs you chip and adds unverified warning i
   rCtx.window._t.chip(uById("k:ur")).includes("nv.st.ask") && revRow.includes("nv.acc.unverified")
   && revDet.includes("nv.st.ask") && revDet.includes("nv.st.unverified") && revDet.includes("nv.acc.unverified"));
 
+// A queued job of an account that may not start it now (2026-12-20): the server's words show on its row.
+const hm = M.model({ brain: "/b/main", kanban: { operations: { queue: [
+  { id: "h1", title: "Bob job", status: "ready", user_id: "bob", held: "Waiting: this account may no longer open this brain.", created_at: at(30, 8) },
+  { id: "h2", title: "Free job", status: "ready", created_at: at(30, 8) },
+] } } }, now);
+const hById = id => hm.items.find(i => i.id === id);
+check("a held queued job carries why it waits; another does not",
+  hById("k:h1").held.includes("no longer open") && hById("k:h2").held === "");
+check("... and its row shows it", rCtx.window._t.row(hById("k:h1")).includes("no longer open this brain")
+  && !rCtx.window._t.row(hById("k:h2")).includes("no longer open"));
+
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");
 process.exit(fails ? 1 : 0);

@@ -135,7 +135,7 @@ def readable_parent(root, account=None) -> Optional[Path]:
         if access.account_open(who) and own_sub_brain.is_own_root(who, root):
             # A main brain that is still someone else's private Sub Brain (own_sub_brain.claimed, 2026-12-20) is never
             # read through, not even from the account's own Sub Brain.
-            return main if own_sub_brain.claimed(main) in ("", who) else None
+            return main if own_sub_brain.claimed_by_name(main.name) in ("", who) else None
         return main if access.brain_allowed(who, main.name) else None
     except Exception:  # noqa: BLE001 - a check that cannot answer opens nothing
         return None

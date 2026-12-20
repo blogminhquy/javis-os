@@ -23,7 +23,8 @@ Contract:
 8. Fail closed (2026-12-20): a corrupt Javis/brain.json, a malformed account key, or a key lost while the record
    outside the brain is there keeps every account but the owner out; the record covers only that very folder; a link
    with an odd name is still checked; a former private Sub Brain left as a main brain is never read through, nor gets a
-   new own Sub Brain of another account; a job another account queued on someone's own Sub Brain does not start.
+   new own Sub Brain of another account; a job another account queued on someone's own Sub Brain does not start, and its
+   board card says why; deleting a brain, here or by a tombstone, drops its record.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -475,6 +476,48 @@ try:
         check("8. ... it stays queued", store.get_task(bob)["status"] in ("triage", "ready"))
     finally:
         store.close()
+    default_dir = _BRAINS / "Brain Default"
+    check("8. a job on the default brain is asked as the chat asks (granted here: it runs)",
+          tasks._account_may_run("minh", str(default_dir))
+          and main._member_brain("minh", "brain")[1] == "")
+    check("8. a held job says why", "brain" in tasks._account_hold_reason("minh", str(LANB))
+          and tasks._account_hold_reason("lan", str(LANB)) == "")
+    feat = main.tasks_feature
+    board_root = str(LANB.resolve())
+    held_id = feat.store.enqueue(board_root, "Bob board job", "x", user_id="minh", priority=1)
+    free_id = feat.store.enqueue(board_root, "Lan board job", "x", user_id="lan", priority=2)
+    view = feat.board_view(str(LANB))
+    cards = {c["id"]: c for c in view["operations"]["queue"]}
+    brain_words = tasks._account_hold_reason("minh", str(LANB))
+    check("8. the board card of the held job says why it waits", cards.get(held_id, {}).get("held") == brain_words
+          and not cards.get(free_id, {}).get("held"), {k: v.get("held") for k, v in cards.items()})
+    before_rev = view["rev"]
+    accounts.set_status("lan", accounts.LOCKED)
+    try:
+        locked_rev = feat.board_rev(str(LANB))
+        lan_card = {c["id"]: c for c in feat.board_view(str(LANB))["operations"]["queue"]}[free_id]
+        check("8. a lock changes the board's rev, so an open page sees the new hold at once",
+              locked_rev != before_rev and lan_card.get("held") and lan_card.get("held") != brain_words,
+              (locked_rev, before_rev, lan_card.get("held")))
+    finally:
+        accounts.set_status("lan", accounts.ACTIVE)
+
+    accounts.create("dao", "Dao", "matkhau-dao-1")
+    DAOB = Path(own_sub_brain.create("dao", "Shop")["path"])
+    check("8. the record is there before a delete", DAOB.name in own_sub_brain._records())
+    r = owner_web.post("/brains/delete", data={"name": DAOB.name, "confirm": DAOB.name}, headers=LOCAL)
+    check("8. deleting the brain drops its record", r.status_code == 200 and DAOB.name not in own_sub_brain._records()
+          and not DAOB.exists(), r.text[:200])
+    import git_brain        # noqa: E402
+    DAOB2 = Path(own_sub_brain.create("dao", "Shop")["path"])
+    mirror, trash = _TMP / "mirror", _TMP / "trash"
+    mirror.mkdir(exist_ok=True)
+    git_brain.write_tombstone(str(mirror), DAOB2.name)
+    check("8. ... and so does a tombstone from another machine", DAOB2.name in own_sub_brain._records()
+          and DAOB2.name in git_brain._apply_tombstones(str(_BRAINS), str(mirror), str(trash), ())["deleted"]
+          and DAOB2.name not in own_sub_brain._records() and not DAOB2.exists())
+    git_brain.clear_tombstone(str(mirror), DAOB2.name)
+    git_brain.clear_tombstone(str(_BRAINS), DAOB.name)
 finally:
     ALL_YES[0] = False
 

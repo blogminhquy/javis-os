@@ -1129,6 +1129,13 @@ def _apply_tombstones(brains_dir: str, mirror_dir: str, trash_dir: str,
                 ok = False
                 print(f"[tombstone] move trash {name}: {type(e).__name__}: {e}",
                       file=__import__('sys').stderr)
+        if ok:
+            # An own Sub Brain's record outside the brain goes with it (own_sub_brain.py, 2026-12-20).
+            try:
+                import own_sub_brain
+                own_sub_brain.forget_folder(bp)
+            except Exception as e:  # noqa: BLE001 - never stop a sync for it
+                print(f"[tombstone] record of {name}: {type(e).__name__}: {e}", file=__import__('sys').stderr)
         if ok and mp.exists():
             # --ignore-unmatch: máy CHỦ (vừa tự xóa não rồi mới sync) đã prune Foo khỏi git qua
             # commit "backup:" đầu vòng sync (_sync_mirror), nên mirror/<name> có thể còn là thư

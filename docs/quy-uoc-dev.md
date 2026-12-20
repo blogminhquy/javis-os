@@ -459,12 +459,16 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
     trong hàng đợi ở đó, dù nhà cấp quyền trả có cho mọi câu hỏi: `access.brain_allowed` và `access.brain_writable` từ
     chối trước khi hỏi nhà cấp quyền, và mọi lối đọc của tài khoản (chat, kênh gắn, bộ chọn brain, nhóm, tool đọc, tìm,
     wiki của hub, đọc brain chính qua Sub Brain) đều đi qua hai hàm đó. Việc trong hàng đợi của tài khoản
-    (`tasks._account_may_run`) cũng hỏi `brain_allowed` theo tên mục của bảng việc, nên brain bị lấy lại thì việc nằm
-    chờ như chat.
+    (`tasks._account_hold_reason`) cũng hỏi đúng như chat (`member_chat.brain_refusal`, kể cả brain mặc định), nên
+    brain bị lấy lại thì việc nằm chờ như chat; thẻ việc trên bảng mang `held` nói vì sao, và mã `rev` của bảng đổi
+    theo nên trang đang mở thấy ngay.
   - Từ chối theo `own_sub_brain.claimed`, nghi thì giữ riêng: khoá như đã ghi, còn hiệu lực hay không, đã đóng hay
     chưa; `brain.json` có mà không đọc được thành object JSON, hay khoá `account` sai dạng, thì là `"?"` (ghi log một
     lần); khoá mất (đồng bộ, sửa tay) mà bản ghi thứ hai ngoài brain (`STATE_DIR/.own_sub_brains.json`, không đồng bộ,
-    ghi lúc `create`, gắn với inode của đúng thư mục đó) còn thì vẫn giữ riêng. Tên mục được lấy nguyên văn, không cắt
+    ghi lúc `create`, gắn với inode của đúng thư mục đó, bỏ khi chủ trao lại hay khi xoá brain, kể cả xoá theo giấy báo
+    tử) còn thì vẫn giữ riêng. Quyền sở hữu chỉ đến từ khoá, nên lúc khoá mất thì chính tài khoản đó cũng không mở
+    được, cho tới khi chủ đặt lại khoá bằng tay hoặc trao thư mục đi. Không tự dựng lại khoá từ bản ghi: bản ghi chỉ
+    của một máy, trên máy khác chủ có thể đã trao thư mục đi rồi. Tên mục được lấy nguyên văn, không cắt
     khoảng trắng, nên liên kết chủ đặt tên lạ vẫn bị kiểm; tên không phải một đoạn đường dẫn thì bị từ chối.
   - Câu hỏi `brain` và `brain_write` mang thêm `brain_kind` (`"main"` hay `"sub"`), để luật của gói kiểu "brain tạo
     sau được đọc" phân biệt được Sub Brain với brain chính, và `sub_brain_of`, để dành, hiện luôn rỗng vì brain có

@@ -1177,6 +1177,16 @@ class TaskStore:
                 self._db.rollback()
                 raise
 
+    def queued_users(self, brain_root: str) -> list:
+        """The accounts (stored `user_id`, never the owner's "") with a job queued on this board, sorted."""
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT DISTINCT user_id FROM tasks
+                   WHERE brain_root=? AND status IN ('triage','todo','ready') AND user_id<>''""",
+                (brain_root,),
+            ).fetchall()
+        return sorted(str(r["user_id"]) for r in rows)
+
     def next_candidate(self, brain_root: str, allow=None) -> Optional[dict]:
         """The next job to start on this board. `allow(user_id)` can hold back the jobs of an account (the stored
         `user_id`, "" for the owner): a job it refuses is skipped and stays queued."""

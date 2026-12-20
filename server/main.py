@@ -12348,6 +12348,9 @@ async def delete_brain(name: str = Form(...), confirm: str = Form("")):
                             status_code=500)
     finally:
         _brain_paths_changed()
+    # An own Sub Brain's record outside the brain goes with it (own_sub_brain.py, 2026-12-20): a brain made later under
+    # this name must not be taken for it.
+    await asyncio.to_thread(own_sub_brain.forget_folder, Path(BRAINS_DIR) / safe)
 
     _eager_brain_sync()   # đẩy lệnh xoá + tombstone lên remote NGAY thay vì chờ chu kỳ 6h
     return {"ok": True, "name": safe, "trashed": bool(dest)}

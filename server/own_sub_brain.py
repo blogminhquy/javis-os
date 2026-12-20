@@ -40,8 +40,12 @@ The refusal follows `claimed`, which fails closed:
   out;
 - a Javis/brain.json that exists but is not a JSON object, or an `account` key that is malformed: UNREADABLE ("?"),
   everyone but the owner kept out, logged once;
-- a second record outside the brain (STATE_DIR/.own_sub_brains.json, never synced), written by `create`: a key lost
-  to a sync or a hand edit still keeps the folder private.
+- a second record outside the brain (STATE_DIR/.own_sub_brains.json, never synced), written by `create`, dropped when
+  the owner hands the folder out or the brain is deleted (here or by a tombstone): a key lost to a sync or a hand edit
+  still keeps the folder private. Ownership itself comes only from the key, so while the key is lost the folder is
+  closed to its account too, until the owner puts the key back by hand or hands the folder out. The record is not
+  turned back into a key on purpose: it is per machine, and on another machine the owner may have handed the folder
+  out meanwhile.
 
 Removing an account closes its Sub Brains (`release_account`, from accounts._forget_everywhere): the key becomes a
 released marker {id, since, released}, the folders stay, the account no longer owns them, and they stay private to the
@@ -280,6 +284,16 @@ def _set_record(root, value) -> None:
             d[name] = value
         _write_records(d)
     forget()
+
+
+def forget_folder(root) -> None:
+    """Drop the record of a brain folder that is gone (a brain deleted or swept by a tombstone, 2026-12-20), so a folder
+    made later under that name, which may even get the same inode back, is never taken for it. Never raises."""
+    try:
+        _set_record(root, None)
+    except Exception as e:  # noqa: BLE001 - the inode check still covers most cases
+        print(f"[own sub brain] cannot drop the record of {Path(str(root)).name}: {type(e).__name__}: {e}",
+              file=sys.stderr)
 
 
 def _record_of(root) -> dict:
