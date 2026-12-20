@@ -626,7 +626,9 @@ class PluginContext:
 
     def accounts(self):
         """The account store (accounts.py), for the plugin that manages who else may use this Javis: `listed`, `get`,
-        `create`, `rename`, `set_password`, `set_status`, `remove`, and the names `ACTIVE`, `LOCKED`, `AccountError`.
+        `create`, `rename`, `set_password`, `set_status`, `remove`, `set_temporary_password`, `must_change_password`,
+        and the names `ACTIVE`, `LOCKED`, `AccountError`. Prefer `ctx.set_temporary_password` (it also takes back the
+        account's invite links and logs it) and `ctx.create_invite` for a person's way in.
         Javis only keeps the accounts and signs them in; what each may do is the permission provider's answer.
 
         Only for a plugin that ships with Javis or came in an installed pack, for the reason given in
@@ -646,6 +648,54 @@ class PluginContext:
             raise PermissionError("only a bundled plugin or a plugin of an installed pack may manage Sub Brains")
         import own_sub_brain
         return own_sub_brain
+
+    # ---- an account's way in (2026-12-20, Javis Business v4; invites.py) ----
+    # The core owns the security-sensitive part: the token, its hash, expiry and one use, the temporary-password hold.
+    # The plugin decides who may ask for these (the owner now, managers and Admins later) before it calls them.
+
+    def _account_manager(self, what: str):
+        if self.source not in ("bundled", "pack"):
+            raise PermissionError(f"only a bundled plugin or a plugin of an installed pack may {what}")
+
+    def create_invite(self, account_id: str, reset: bool = False) -> dict:
+        """A one-time link for an account to set its own password: {"url_path": "/invite/<token>", "expires": epoch
+        seconds, "reset": bool}. Show the link once and do not store it: the token is in `url_path` only. Valid 7 days.
+
+        Without `reset` the account must have no password yet (one made with `ctx.accounts().create(id, name)`). With
+        `reset=True` the account's password and sessions end now, and the link sets a new one. A newer link replaces
+        the account's earlier one. Raises invites.InviteError (`code`: unknown, locked, has_password,
+        owner_has_no_password). Only for a bundled plugin or a plugin of an installed pack."""
+        self._account_manager("make invite links")
+        import invites
+        return invites.create(account_id, reset=bool(reset), source=f"plugin:{self.slug}")
+
+    def revoke_invites(self, account_id: str) -> int:
+        """Take back every invite link of an account. Returns how many there were."""
+        self._account_manager("take back invite links")
+        import invites
+        return invites.revoke(account_id, source=f"plugin:{self.slug}")
+
+    def invite_status(self, account_id: str):
+        """The account's live invite link without its token, {"created", "expires", "reset"}, or None."""
+        self._account_manager("read invite links")
+        import invites
+        return invites.pending(account_id)
+
+    def set_temporary_password(self, account_id: str, password: str) -> dict:
+        """Give an account a one-time password (at least 8 characters). Its sessions end; at its next sign-in it can do
+        nothing but set its own password (`must_change_password` in `ctx.accounts().get(id)` until then). Its invite
+        links stop working. Returns the account as `ctx.accounts().get` does. Raises accounts.AccountError."""
+        self._account_manager("set temporary passwords")
+        import accounts
+        import invites
+        out = accounts.set_temporary_password(account_id, password)
+        invites.revoke(out["id"], why="a temporary password was set", source=f"plugin:{self.slug}")
+        try:
+            import security_log
+            security_log.record("temporary_password_set", user=out["id"], source=f"plugin:{self.slug}")
+        except Exception as e:  # noqa: BLE001 - a log line never undoes the change
+            print(f"[plugins] temporary password log: {type(e).__name__}: {e}", file=sys.stderr)
+        return out
 
     def register_well_known(self, name: str, handler: Callable) -> None:
         """Phục vụ `GET /.well-known/<name>` và `/.well-known/<name>/<phần sau>` (ví dụ metadata

@@ -396,6 +396,22 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
 - Chưa chỗ nào gọi các hàm này ngoài test (`tests/python/test_access_kinds.py`). Chỗ áp quyền đến cùng tính năng ở
   các việc C3 đến C8; hợp đồng plugin (`plugin_api.contract()`) đã ghi các loại, khoá và cấp bậc mới.
 
+## Link mời và mật khẩu tạm (Javis Business v4, từ 2026-12-20)
+
+Người không phải chủ vào máy bằng một trong hai đường, lõi giữ phần nhạy cảm, gói Javis Business quyết ai được xin:
+
+- **Link mời** (`server/invites.py`): `ctx.create_invite(id, reset=False)` trả `{url_path, expires, reset}`. Token thô
+  chỉ nằm trong `url_path`, kho `.invites.json` chỉ giữ SHA-256, dùng một lần, hết hạn 7 ngày, gắn với id và `created`
+  của bản ghi tài khoản (id bị xoá rồi tạo lại không dùng được link cũ), chỉ đặt mật khẩu cho tài khoản chưa có mật
+  khẩu lúc đổi. `reset=True` xoá mật khẩu và mọi phiên ngay khi tạo link. Mọi lỗi đổi link trả cùng một câu; lý do chỉ
+  ghi vào nhật ký bảo mật. `GET /invite/{token}` và `POST /invite/redeem` là `public` (khớp `main.invite_public_path`,
+  không mở cả tiền tố `/invite/`); giới hạn lần sai theo địa chỉ (bộ đếm đăng nhập) và chung mọi địa chỉ.
+- **Mật khẩu tạm:** `ctx.set_temporary_password(id, pw)` bật `must_change_password`. Khi cờ còn bật, `_auth_guard` chỉ
+  cho tài khoản đó (phiên hay token API đều vậy) gọi `POST /me/password`; đường công khai vẫn mở, `GET /` trả trang
+  `dashboard/set-password.html`, socket bị từ chối, mọi đường khác trả 403 `password_change_required`.
+  `POST /me/password` (lớp `member`, chỉ phiên trình duyệt) đòi mật khẩu hiện tại, xoá cờ và hạ mọi phiên khác.
+- Thêm đường mới mà tài khoản đang bị giữ cần gọi được thì thêm vào `_PASSWORD_CHANGE_ROUTES`, đừng nới chỗ khác.
+
 ## Thư mục làm brain (từ 2026-12-14)
 
 Brain là thư mục nằm thẳng trong `BRAINS_DIR`, kể cả một liên kết (symlink, junction) đặt ở đó. Brain liên kết được

@@ -90,7 +90,7 @@ check("still nothing written after refusals", not accounts.path().exists())
 lan = accounts.create("lan", " Lan Hương ", LAN_PW)
 check("the account is returned without its hash",
       lan == {"id": "lan", "name": "Lan Hương", "status": "active", "created": lan["created"], "has_password": True,
-              "avatar": ""})
+              "avatar": "", "must_change_password": False})
 check("an id is used once", refused("taken", accounts.create, "lan"))
 tam = accounts.create("tam")
 check("an account can exist before it has a password", tam["has_password"] is False and tam["name"] == "tam")
