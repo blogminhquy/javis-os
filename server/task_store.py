@@ -578,6 +578,19 @@ class TaskStore:
             row = self._db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
         return self._task_from_row(row) if row else None
 
+    def user_tasks(self, user_id: str, limit: int = 50) -> list[dict]:
+        """C7: the latest jobs of one account (its `user_id`, never the owner's ""), not archived nor team jobs, newest
+        first: id, title, status, brain_root, created_at."""
+        uid = identity.creator(user_id)
+        if not uid:
+            return []
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT id, title, status, brain_root, created_at FROM tasks
+                   WHERE user_id=? AND lane<>'team' AND status<>'archived' ORDER BY created_at DESC LIMIT ?""",
+                (uid, max(1, min(200, int(limit))))).fetchall()
+        return [dict(r) for r in rows]
+
     def open_task_texts(self) -> list[str]:
         """Title, intent and metadata of every task not finished yet, in every brain (2026-12-05: a chat being deleted
         keeps a sent file that one of these still names)."""

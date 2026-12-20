@@ -342,11 +342,13 @@ Kết nối (MCP) mặc định là của chủ. Tài khoản khác chỉ dùng 
   Chủ đọc mọi kết quả; tài khoản khác chỉ đọc kết quả của chính nó, hoặc của kết nối nó đang được cấp
   (`access.connection_level` trên `conn_id`). Biết ref của người khác không mở được gì. Chỗ mới gọi `get` thì để
   `reader` mặc định (đọc từ lượt) hoặc truyền đúng tài khoản của lượt.
-- Tài khoản không phải chủ chưa có công cụ plugin nào (`plugins_host._make_call` chặn lúc gọi, hub bỏ khỏi danh
-  sách) và không có `OWNER_ONLY_TOOLS`. Lý do: nhắc lịch, vòng lặp, việc nhóm chưa ghi ai tạo, lần chạy sau sẽ mang
-  quyền của chủ. Mở một công cụ plugin cho họ chỉ khi việc nó tạo ra ghi người tạo và lần chạy được đóng dấu người đó.
-  Ngoại lệ duy nhất (C6, 2026-12-20): `inbox_find` và `inbox_reply` của plugin kèm app `inbox-reply`, xem mục "Hộp thư
-  khách của tài khoản" bên dưới.
+- Tài khoản không phải chủ không có công cụ plugin nào (`plugins_host._make_call` chặn lúc gọi, hub bỏ khỏi danh
+  sách) và không có `OWNER_ONLY_TOOLS`, trừ các công cụ đã mở có chủ đích: `inbox_find` và `inbox_reply` của plugin kèm
+  app `inbox-reply` (C6, mục "Hộp thư khách của tài khoản" bên dưới), `javis_task` và `javis_schedule` của plugin kèm
+  app khi nhà cấp quyền cho việc nền (C7, mục "Việc nền của tài khoản" bên dưới). Lý do: việc plugin tạo ra phải ghi
+  người tạo và lần chạy phải đóng dấu người đó, không thì lần chạy sau mang quyền của chủ. Mở thêm công cụ nào thì theo
+  đúng mẫu đó: danh sách tên kèm slug và nguồn plugin, hỏi lại quyền ở mỗi lần gọi, ghép bằng "hoặc" với các danh sách
+  đã có ở cả `_make_call` lẫn `mcp_hub._discover_all_cached`.
 - Trần này chưa đủ khi lượt của tài khoản đó có shell hoặc engine của nó cầm khoá chung của máy (`hub_token`): khoá
   chung không kèm lượt là quyền của chủ. Đường chat bị nhốt cho tài khoản không phải chủ (D3) phải tắt shell và đưa
   cho engine cấu hình chỉ mang khoá riêng của lượt, không mang `hub_token`. Công cụ ghi file của tài khoản đó cũng
@@ -383,9 +385,9 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
   hạn mức 0 là dừng ngay); `access.spend_verdict(limit, spent)` là phần tính thuần. Việc đếm tiền đã tiêu làm ở C3.
 - Nhà cấp quyền ném lỗi: `""`, `""`, không, và `0.0` cho `spend` (chỉ xảy ra khi đã khai, vì loại không khai không bao
   giờ được hỏi). Lỗi trong lõi khi tính hạn mức: `0.0` nếu đã khai `spend`, ngược lại `None`, để gói cũ không chặn chat.
-- `background` không gồm việc Kanban: đường nào đang xếp việc cho tài khoản hôm nay vẫn chạy y nguyên, khai hay không
-  (việc ghi tài khoản qua `identity.creator`, chạy dưới tên tài khoản, nằm chờ khi tài khoản không được làm,
-  `tasks._account_hold_reason`). `javis_task` là công cụ plugin, lượt của tài khoản chưa gọi được công cụ plugin nào.
+- `background`: áp ở `server/account_background.py` (C7, mục "Việc nền của tài khoản" bên dưới). Việc Kanban đã xếp
+  của tài khoản chỉ nằm chờ theo loại này khi nhà cấp quyền đã khai `background` mà trả `""`; không khai thì việc
+  Kanban y như trước (ghi tài khoản qua `identity.creator`, chạy dưới tên tài khoản, `tasks._account_hold_reason`).
 - Tập đã khai: `access.provider_kinds()` (rỗng khi không có nhà cấp quyền hay không khai gì). Cài lại thay cả tập,
   gỡ plugin là quên. `kinds` là danh sách tên; một chuỗi đơn là một loại. Tên lõi không biết vẫn giữ (cho lõi mới hơn)
   kèm một dòng cảnh báo trên stderr, vì thường là gõ nhầm. Ô nhà cấp quyền là một bộ `(fn, tên, loại đã khai)` gán một
@@ -396,8 +398,8 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
   `try: ctx.register_permission_provider(fn, kinds=[...])` rồi `except TypeError: ctx.register_permission_provider(fn)`.
   Lõi cũ không hỏi loại mới nào, nên đường lùi không mất gì.
 - Chỗ áp quyền đến cùng tính năng ở các việc C3 đến C8; hợp đồng plugin (`plugin_api.contract()`) đã ghi các loại,
-  khoá và cấp bậc mới. `inbox` đã áp ở C6 (mục "Hộp thư khách của tài khoản"); ba loại còn lại chưa chỗ nào gọi ngoài
-  test (`tests/python/test_access_kinds.py`).
+  khoá và cấp bậc mới. `inbox` đã áp ở C6 (mục "Hộp thư khách của tài khoản"), `background` ở C7 (mục "Việc nền của
+  tài khoản"); hai loại còn lại chưa chỗ nào gọi ngoài test (`tests/python/test_access_kinds.py`).
 
 ## Hộp thư khách của tài khoản (C6, từ 2026-12-20)
 
@@ -476,8 +478,8 @@ nhớ `_brain_memory_dir` và mọi route nhận tên brain) và `mcp_hub.resolv
 - Thêm một cửa mới nhận đường dẫn làm brain thì đi qua `_brain_root`, hoặc hỏi
   `brain_scope.usable(folder, BRAINS_DIR, identity.turn_account(turn_context.current()))`.
 - Việc còn lại: route mở cho tài khoản khác phải tự kiểm brain bằng `usable` và `access.brain_allowed`; nhắc lịch và
-  vòng lặp nhận trường `brain` tuỳ ý và chạy không đóng dấu (quyền của chủ), nên tài khoản khác chưa có công cụ tạo
-  chúng; `image_gen._resolve_vault` lấy brain mặc định khi hub không trao brain.
+  vòng lặp do tài khoản tạo ghi tài khoản và chạy đóng dấu nó (C7), còn nhắc lịch và vòng lặp không ghi tài khoản vẫn
+  là của chủ; `image_gen._resolve_vault` lấy brain mặc định khi hub không trao brain.
 
 ## Chat của tài khoản không phải chủ (từ 2026-12-15)
 
@@ -774,6 +776,43 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   khi cấp quyền, qua `usage_store.BRAIN_LABEL` do main.py gắn), `conversation`, `channel`. Lượt mới hay việc nền mới
   phải ghi `brain` vào turn (`identity.stamp_turn` hoặc `turn["brain"]`), không thì dòng mức dùng thiếu Brain. Lối
   chat mới phải gọi `usage_store.record` khi engine báo usage: Grok và Antigravity từng thiếu bước này.
+
+## Việc nền của tài khoản (C7, Javis Business v4, từ 2026-12-20)
+
+Tài khoản không phải chủ tạo việc nền theo `access.background_level(who)`: `reminder` là nhắc hẹn và việc Kanban một
+lần, `loop` thêm việc lặp, chỉ trong Sub Brain riêng của nó. Nhà cấp quyền không khai `background` thì `""`: tài khoản
+không tạo gì (như trước). Luật nằm ở `server/account_background.py`.
+
+- **Công cụ:** `javis_task` và `javis_schedule` của plugin kèm app (`account_background.TOOLS`, kiểm slug và nguồn
+  `bundled`). Hub chỉ đưa vào danh sách khi tài khoản có mức (`mcp_hub._discover_all_cached`), `plugins_host._make_call`
+  hỏi lại mức ở mỗi lần gọi, plugin hỏi `account_background.create_refusal` trước khi ghi: việc Kanban cần brain ghi
+  được, nhắc hẹn cần brain mở được, việc lặp cần Sub Brain riêng. Không chạy quy trình (`wf:`), không việc script,
+  không trợ lý, không giọng đọc hay cuộc gọi, không `notify_agent`, không sửa (huỷ rồi tạo lại). `javis_workflow` không
+  mở (đọc lịch sử chạy của mọi người theo id).
+- **Ghi người tạo:** việc Kanban có cột `user_id` như mọi việc; nhắc hẹn có `user_id` và `user_since`
+  (`accounts.since`, để id bị xoá rồi cấp lại không thừa hưởng gì); file việc lặp có khoá
+  `account: {id, since}`. Tài khoản không ghi được `Javis/` nên không tự đặt khoá đó. Chủ sửa việc lặp ở trang Nhiệm vụ
+  thì khoá vẫn giữ (`self_improve.save_loop`), việc không bao giờ thành của chủ. Người nhận kết quả là khung chat của
+  lượt (`account_background.origin_chat`: `web:<phiên>` hay chat Telegram/Zalo đã gắn), không phải thứ model truyền.
+- **Lần chạy:** mọi lần chạy máy của việc đó (bộ phân tích, người làm, người kiểm của Kanban; việc của nhắc hẹn; vòng
+  lặp và bước kiểm) đi qua `account_background.AccountEngine`, thay cho engine nền của chủ ở `tasks._base_cli`,
+  `reminders._run_task`, `self_improve._make_cli`. Nó gọi `main._account_background_stream`: đúng đường chat bị nhốt
+  của tài khoản (`_member_stream`, model của nó, chỉ công cụ hub, lượt đóng dấu tài khoản, `brain_name` để hub hỏi
+  quyền ghi), ở mức của việc (`suggest`, `auto`, `full` là mức danh sách hub). Trần mức kết nối của tài khoản vẫn áp ở
+  hub theo từng lời gọi, nên việc lặp `full` của tài khoản không làm được gì quá mức kết nối được cấp. Không bao giờ
+  dùng shell, gói đăng ký hay prompt cá nhân của chủ.
+- **Giữ lại:** trước mỗi lần chạy hỏi `account_background.hold_reason` (tài khoản mở, đúng bản ghi tài khoản, còn
+  mức, còn brain). Không qua thì nhắc hẹn chuyển `paused` kèm `paused_reason` (`reminders._hold_account`, ở `_fire`
+  nên chạy ngay, thử lại hay sự cố đều qua), việc lặp nhận `auto_paused_reason` (`self_improve.run_cycle`), việc Kanban
+  nằm chờ. Khoá, xoá, gỡ nhà cấp quyền (D12) đều tạm dừng, không chuyển sang chủ. Việc của tài khoản không báo sang bàn
+  sự cố của chủ.
+- **Kết quả:** nhắc hẹn truyền `user_id` cho `_bao_nhac_hen`, việc lặp truyền cho `_notify_owner`: chỉ về khung chat
+  của tài khoản và chuông của nó (`_account_report_route`).
+- **Trang của tài khoản:** thẻ "Việc nền của tôi" ở trang Tài khoản (`dashboard/member-background.js`), route member
+  `GET /me/background`, `POST /me/background/cancel`, `POST /me/background/switch`
+  (`server/routes/account_background.py`). Chỉ việc của chính nó; việc của người khác trả 404; chủ nhận 400. Việc lặp
+  mới tạo đang tắt, tài khoản bật ở thẻ này (bật lại hỏi `hold_reason` trước).
+- Test: `tests/python/test_account_background.py`, `tests/js/test_member_background.js`.
 
 ## Người trong nhóm chat team (G1, từ 2026-12-17)
 

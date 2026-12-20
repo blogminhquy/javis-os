@@ -92,6 +92,11 @@ def _account_hold_reason(stored_user, brain_root=None) -> str:
     if not access.account_open(stored_user):
         return localefmt.chu("Đang chờ: tài khoản này tạm dừng (bị khoá, đã xoá hoặc chưa bật quản lý người dùng).",
                              "Waiting: this account is on hold (locked, removed, or user management is off).")
+    # C7 (2026-12-20): a provider that declared the "background" kind and gives this account no level took its
+    # background work back: its queued jobs wait. A provider that did not declare it changes nothing here.
+    if "background" in access.provider_kinds() and not access.background_level(stored_user):
+        return localefmt.chu("Đang chờ: tài khoản này không còn được chạy việc nền.",
+                             "Waiting: this account may no longer run background work.")
     if brain_root is None:
         return ""
     closed = localefmt.chu("Đang chờ: tài khoản này không còn được mở brain này.",
@@ -1124,6 +1129,12 @@ class TasksFeature:
         tag_suffix: str,
     ):
         root = str(task["brain_root"])
+        if str(task.get("user_id") or "").strip():
+            # C7: every engine run of an account's job (specifier, worker, checker) runs in the account's confined lane:
+            # hub tools only, its model, its connection levels, at this step's level. Never the owner's engine.
+            import account_background
+            return account_background.AccountEngine(identity.created_by(task.get("user_id")), root, mode,
+                                                    f"dispatch:{task['id']}:{tag_suffix}")
         system_prompt = self.deps.build_system_prompt(root)
         persona = self._persona(task, root)
         if persona:
@@ -1521,6 +1532,10 @@ plainly that acting on its own is allowed; otherwise auto, so the kernel stops i
         tools, mode, disallowed = self._lane_tools(task)
         hoi_dap = self._hoi_dap(task)
 
+        if route.startswith("wf:") and str(task.get("user_id") or "").strip():
+            # C7: a workflow runs its steps on the owner's assistants and engines; an account's job never does.
+            return ("", localefmt.chu("Việc của tài khoản không chạy quy trình.", "An account's job does not run a "
+                                      "workflow."), False, {"route": route, "capability": task.get("capability")})
         if route.startswith("wf:"):
             slug = route[3:].strip()
             result = ""
@@ -2302,7 +2317,7 @@ Return ONLY one line of JSON, no markdown:
         if status == "done" and (task.get("metadata") or {}).get("silent"):
             return      # issue 1483: the job answered [SILENT], nothing to tell anyone
         # A job waiting for the owner (needs_input) or for a plan to reopen (limit) is not broken (0.199.0).
-        if (status == "blocked" and self.deps.incident_hook
+        if (status == "blocked" and self.deps.incident_hook and not str(task.get("user_id") or "").strip()
                 and str(task.get("block_kind") or "") not in ("needs_input", "limit", task_store.ACCEPTANCE_FAILED)):
             try:
                 self.deps.incident_hook("kanban", str(task.get("id") or ""), brain=str(task.get("brain_root") or ""),

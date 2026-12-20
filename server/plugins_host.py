@@ -1281,14 +1281,22 @@ def _make_call(tool: dict, ctx: PluginContext, mode: str):
         # A turn of an account that is not the owner calls no plugin tool yet: what plugins create (reminders, loops,
         # team jobs) does not record who made it and would later run with the owner's reach. Checked at the call,
         # because an engine can wire plugin tools in-process without the hub's list.
-        # C6 (2026-12-20): the two customer inbox tools of the bundled inbox-reply plugin are the one exception. They
-        # create nothing that runs later, and the plugin asks per call what the account may see and answer
-        # (account_inbox.py). A look-alike name from another plugin stays refused.
+        # C6 (2026-12-20): the two customer inbox tools of the bundled inbox-reply plugin. They create nothing that runs
+        # later, and the plugin asks per call what the account may see and answer (account_inbox.py).
+        # C7 (2026-12-20): the background tools of the bundled javis-task and javis-schedule plugins, for an account whose
+        # provider grants background work: what they create records the account and every run is stamped with it
+        # (account_background.py); the plugin asks per call what the account may create.
+        # A look-alike name from another plugin stays refused.
         import identity
         import account_inbox
+        import account_background
         who = identity.turn_account(turn_context.current())
-        if who and not (who != identity.NO_ACCOUNT
-                        and account_inbox.is_tool_of_plugin(name, getattr(ctx, "slug", ""), getattr(ctx, "source", ""))):
+        slug, source = getattr(ctx, "slug", ""), getattr(ctx, "source", "")
+        opened = bool(who) and who != identity.NO_ACCOUNT and account_inbox.is_tool_of_plugin(name, slug, source)
+        if who and who != identity.NO_ACCOUNT and not opened and account_background.is_tool_of_plugin(name, slug, source):
+            import asyncio
+            opened = await asyncio.to_thread(account_background.may_create_any, who)
+        if who and not opened:
             return "ERROR: " + localefmt.chu(
                 f"Tài khoản của bạn chưa dùng được công cụ '{name}'. Nhờ chủ máy làm việc này.",
                 f"Your account cannot use the tool '{name}' yet. Ask the owner to do this.")

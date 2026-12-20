@@ -9765,6 +9765,36 @@
  {
   "order": 980,
   "type": "APIRoute",
+  "path": "/me/background",
+  "name": "me_background",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
+ },
+ {
+  "order": 978,
+  "type": "APIRoute",
+  "path": "/me/background/cancel",
+  "name": "me_background_cancel",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 979,
+  "type": "APIRoute",
+  "path": "/me/background/switch",
+  "name": "me_background_switch",
+  "methods": [
+   "POST"
+  ],
+  "trong": null
+ },
+ {
+  "order": 980,
+  "type": "APIRoute",
   "path": "/batch",
   "name": "batch_reads",
   "methods": [

@@ -199,6 +199,7 @@ import invites           # one-time links for an account to set its own password
 import brain_scope       # records a folder outside the brain list being used as a brain
 import access            # the one question "may this account do this", and the class of every route
 import member_chat       # the confined chat of a signed-in account that is not the owner
+import account_background   # C7: background work of an account, run in its own confined lane
 import user_prefs        # each account's own menu order, voice, default brain and main model (2026-12-15)
 import channel_links     # D6: an account's own private Telegram or Zalo chat with the owner's bots
 import capability_registry   # Phase 2: registry dẫn xuất, không phải nguồn sự thật
@@ -19588,7 +19589,7 @@ def _notify_live_warn() -> str:
 
 
 async def _bao_nhac_hen(chat_id, text, viec=None, web="", brain="", dedup="", notice=None, in_chat=True,
-                        buttons=None) -> tuple:
+                        buttons=None, user_id=None) -> tuple:
     """Đường BÁO của nhắc hẹn. Cùng chữ ký (chat_id, text) -> (ok, err) như `_tg_send_to` cũ,
     nhưng đi qua `_notify_owner` nên nhắc hẹn được đúng ba thứ mà trước đây nó không có:
     hòm thư ở server, đẩy về khung chat web khi chat_id là "web:<sid>", và thông báo đẩy.
@@ -19600,7 +19601,7 @@ async def _bao_nhac_hen(chat_id, text, viec=None, web="", brain="", dedup="", no
                                viec=viec, web=web, brain=brain, dedup=dedup,
                                level=str(n.get("level") or ""), group=str(n.get("group") or ""),
                                title=str(n.get("title") or ""), summary=str(n.get("summary") or ""),
-                               in_chat=in_chat, buttons=buttons)
+                               in_chat=in_chat, buttons=buttons, user_id=user_id)
 
 
 async def _voice_note_rel(brain, text) -> str:
@@ -19987,6 +19988,9 @@ incident_desk = incident_desk_mod.IncidentDesk(incident_desk_mod.IncidentDeps(
 ))
 for _feat in (tasks_feature, loop_feature, reminders_feature, webhook_feature):
     _feat.deps.incident_hook = incident_desk.report
+# C7: what an account's own page and tools list and cancel (account_background.own_items, cancel, switch_loop).
+account_background.bind(reminders=reminders_feature, loops=loop_feature, tasks=tasks_feature,
+                        brains=_background_brains)
 
 
 @app.get("/incidents")
@@ -25223,7 +25227,8 @@ def _member_engine_grant(prov) -> str:
     return who if engine_grants.granted(who, prov) else ""
 
 
-def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, root, tag, engine_grant=None):
+def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, root, tag, engine_grant=None,
+                   mode="full"):
     """The engine stream of one turn of an account that is not the owner, each engine held to the hub's tools:
     - the API engines and ChatGPT (Responses API): the customer bot's tool loop (`_bot_stream_co_tool`), hub tools
       called in this process;
@@ -25234,16 +25239,18 @@ def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, 
     Grok read-only plus its hub tools (`_grok_member_granted_stream`), Antigravity with its steps in an empty folder.
     `engine_grant`: that account, as `_member_engine_grant` gave it ("" none); None asks here.
     The CLI engines are called directly, never through `_api_stream`: with no hub tools it would fall back to the
-    owner's own Antigravity path."""
+    owner's own Antigravity path.
+    `mode`: the hub level of the turn ("full" for a chat; a background run of the account passes its own level, C7)."""
+    mode = mode if mode in ("suggest", "auto", "full") else "suggest"
     if prov == "anthropic-cli":
-        return _claude_sub_stream_tools(api_model, messages, reasoning, brain=root, tag=tag, mode="full",
+        return _claude_sub_stream_tools(api_model, messages, reasoning, brain=root, tag=tag, mode=mode,
                                         turn_key=turn_context.issue_key())
     if prov in engine_grants.ENGINES:
         # D8: the account given this engine's own tools (engine_grants.py); without it, held as before.
         who = _member_engine_grant(prov) if engine_grant is None else str(engine_grant or "")
         if prov == "antigravity-cli":
             return _antigravity_bot_stream(api_model, messages, reasoning, brain=root, tag=tag,
-                                           muc_quyen="full" if tools else None, turn_key=turn_context.issue_key(),
+                                           muc_quyen=mode if tools else None, turn_key=turn_context.issue_key(),
                                            native_for=who)
         if who:
             return _grok_member_granted_stream(api_model, messages, reasoning, root=root, tag=tag, user_id=who,
@@ -25251,7 +25258,93 @@ def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, 
                                                turn_key=turn_context.issue_key())
         return _grok_member_stream(api_model, messages, reasoning, tag=tag)
     return _bot_stream_co_tool(prov, api_key, api_model, messages, reasoning, tools, route, brain=root, tag_bot=tag,
-                               muc_quyen="full")
+                               muc_quyen=mode)
+
+
+async def _account_background_stream(user_id, root, prompt, *, mode="suggest", tag="account", role="", engine=None):
+    """The engine run of one step of an account's background work (C7, account_background.AccountEngine): a Kanban
+    job's specifier, worker or checker, a reminder's job, a loop round or its check. The account's own confined lane,
+    exactly as its chat runs (`_member_answer`): its model, hub tools only from a turn stamped with it (so the hub caps
+    every connection at the account's level and writes only where `access.brain_writable` says), at `mode`. The
+    owner's background engine, shell, plan sign-ins and personal prompt are never used. Yields the engine contract's
+    events ("text", "tool_call", "error", then one "final")."""
+    principal = identity.user(user_id, "system")
+    uid = principal.user_id
+    if not uid or principal.is_owner or not await asyncio.to_thread(access.account_open, uid):
+        yield {"type": "error", "content": member_chat.closed()}
+        return
+    settings = cfgmod.read_settings()
+    mcfg = await asyncio.to_thread(_member_model_cfg, uid, settings)
+    prov, kind, api_key, api_model = _chat_provider(mcfg)
+    why = member_chat.engine_refusal(prov, kind, api_key)
+    if why:
+        yield {"type": "error", "content": why}
+        return
+    base = turn_context.current()
+    turn = dict(base) if isinstance(base, dict) else turn_context.make("background")
+    turn["la_chu"] = False
+    turn["provider"] = prov
+    identity.stamp_turn(turn, principal, root)
+    turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
+    token = turn_context.bind(turn)
+    answer, shown, actual_model, stream = "", "", "", None
+    try:
+        prefs = await asyncio.to_thread(user_prefs.get, uid)
+        member_ui = (prefs.get("ui_lang") or await asyncio.to_thread(accounts.default_language, uid)
+                     or localefmt.ngon_ngu_giao_dien())
+        lang = lang_mod.resolve(turn_text=_lang_turn_text(prompt), reply_pref=member_ui, ui_lang=member_ui)
+        writable = bool(turn["brain_name"]) and await asyncio.to_thread(access.brain_writable, uid, turn["brain_name"])
+        sysprompt = member_chat.HEAD + member_chat.write_note(writable) + await asyncio.to_thread(
+            build_system_prompt, root, lang=lang, personal=False)
+        if role:
+            sysprompt += "\n\n" + str(role)
+        messages = [{"role": "system", "content": sysprompt}, {"role": "user", "content": str(prompt or "")}]
+        tools, route = await mcp_hub.discover_all(mode, vault_root=root, for_bot=True)
+        grant = await asyncio.to_thread(_member_engine_grant, prov)
+        if engine is not None:
+            try:
+                engine.provider, engine.model = prov, api_model or ""
+            except Exception:  # noqa: BLE001
+                pass
+        stream = _member_stream(prov, api_key, api_model, messages, _chat_reasoning(mcfg, prov), tools, route,
+                                root, tag, engine_grant=grant, mode=mode)
+        async for ev in stream:
+            et = ev.get("type")
+            if et == "delta" and ev.get("content"):
+                shown += ev["content"]
+            elif et == "text" and ev.get("content"):
+                answer += ev["content"]
+                if not ev.get("streamed"):
+                    shown += ev["content"]
+                yield {"type": "text", "content": ev["content"]}
+            elif et == "tool_call":
+                yield {"type": "tool_call", "name": str(ev.get("name") or ev.get("tool") or "")}
+            elif et == "meta":
+                actual_model = ev.get("model") or actual_model
+            elif et == "usage":
+                usage_store.record(prov, actual_model or api_model or "?", ev.get("input", 0), ev.get("output", 0))
+            elif et in ("error", "limit_exceeded"):
+                print(f"[account background] {uid} {prov}: {str(ev.get('content') or ev.get('message') or et)[:300]}",
+                      file=sys.stderr)
+                yield {"type": "error", "content": localefmt.chu("Bộ não của tài khoản báo lỗi khi chạy việc.",
+                                                                 "The account's model reported an error.")}
+        final = (answer if len(answer) >= len(shown) else shown).strip()
+        if engine is not None and actual_model:
+            try:
+                engine.model = actual_model
+            except Exception:  # noqa: BLE001
+                pass
+        yield {"type": "final", "content": final}
+    finally:
+        if stream is not None:
+            try:
+                await stream.aclose()
+            except Exception:  # noqa: BLE001
+                pass
+        turn_context.reset(token)
+
+
+account_background.set_runner(_account_background_stream)
 
 
 async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, api_key, api_model, mcfg, *,
@@ -42870,6 +42963,12 @@ async def account_sub_brain_release(user_id: str, brain: str = Form("")):
                                                                  "This account has no such sub brain.")},
                             status_code=404)
     return {"ok": True, "folder": str(brain)}
+
+
+# C7 (2026-12-20): an account's own background work on its Account page (/me/background). Before /batch, so the
+# order of every route registered before stays as it was.
+import routes.account_background as account_background_routes   # noqa: E402
+account_background_routes.register(app)
 
 
 # Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one

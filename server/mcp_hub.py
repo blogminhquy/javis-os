@@ -2900,19 +2900,27 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         # An account that is not the owner gets no plugin tool yet: reminders, loops, team jobs and the like do not
         # record who made them, so their later runs would act with the owner's reach. The confined chat of such an
         # account opens the ones that are safe for it (plugins_host also refuses the call itself).
-        # C6 (2026-12-20): the customer inbox tools are the one exception, for an account that holds the inbox of at
-        # least one channel account (account_inbox.py); the plugin checks again at every call what it may see.
+        # C6 (2026-12-20): the customer inbox tools, for an account that holds the inbox of at least one channel account
+        # (account_inbox.py). C7 (2026-12-20): the background tools (account_background.TOOLS), for an account whose
+        # provider grants background work. The plugins check again at every call.
         account_tools = None
         if include_plugins and who and who != identity.NO_ACCOUNT:
-            account_tools = (ACCOUNT_OPEN_TOOLS if await asyncio.to_thread(lambda: bool(account_inbox.levels(who)))
-                             else frozenset())
+            import account_background
+            account_tools = frozenset()
+            if await asyncio.to_thread(lambda: bool(account_inbox.levels(who))):
+                account_tools |= ACCOUNT_OPEN_TOOLS
+            if await asyncio.to_thread(account_background.may_create_any, who):
+                account_tools |= account_background.TOOLS
         if include_plugins and (not who or account_tools):
             p_tools, p_route = await asyncio.to_thread(plugins_host.plugin_tools, mode, vault_root)
             for t in p_tools:
                 fn = t["fn"]
                 if account_tools is not None and not (
-                        fn in account_tools
-                        and p_route[fn].get("source_id") == f"{account_inbox.PLUGIN_SOURCE}:{account_inbox.PLUGIN_SLUG}"):
+                        fn in account_tools and p_route[fn].get("source_id") in (
+                            f"{account_inbox.PLUGIN_SOURCE}:{account_inbox.PLUGIN_SLUG}"
+                            if fn in ACCOUNT_OPEN_TOOLS else None,
+                            f"{account_background.PLUGIN_SOURCE}:{account_background.TOOL_PLUGINS[fn]}"
+                            if fn in account_background.TOOLS else None)):
                     continue
                 if fn in route:
                     print(f"[hub] plugin tool '{fn}' trùng tool đã có - bỏ qua", file=sys.stderr)
