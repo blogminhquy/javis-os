@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.769.0] - 2026-12-20
+### Added
+- **Everyone's own profile picture on the Account page.** The owner and every other account can add, change or remove their own picture: pick a photo, fit it in the round frame, and it is cropped square, scaled to 256 x 256 and compressed to WebP on the device before it is sent, so it weighs a few dozen KB and carries no location. It shows on the Account item of the menu and next to that person's messages on the Teams page. Nobody can change anyone else's picture.
+
+## [0.768.0] - 2026-12-20
+### Improved
+- **Javis Store packs are on as soon as they are installed, and cards no longer have an off button.** To stop using a pack, uninstall it. The install screen drops the "turn on after install" switch, code packs included, and still shows the full code warning. A pack that was already off gets a Turn on button so it is never stuck.
+
 ## [0.767.0] - 2026-12-20
 ### Added
 - **Javis counts how many machines run it, on by default.** Once a day it sends a random ID, the version number and whether a permission plugin (the paid add-on) is active. No names, chats, files or any of your data. The counting server keeps no IP address, only daily totals, and deletes everything older than 12 months.

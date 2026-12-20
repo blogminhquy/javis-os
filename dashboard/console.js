@@ -147,6 +147,11 @@
   }
   const railGroupByLabel = (label) => RAIL_GROUPS.find(g => g.label === label);
   const RAIL_BY_ID = Object.fromEntries(RAIL_ITEMS.map(i => [i.id, i]));
+  // 2026-12-20: own profile picture as the Account icon.
+  Object.defineProperty(RAIL_BY_ID.account, "icon", { get() {
+    const u = typeof window !== "undefined" && window.JavisAccount ? window.JavisAccount.avatar() : "";
+    return u ? '<img class="rail-av" src="' + esc(u) + '" alt="">' : ICON.account;
+  } });
   // Rows that stand ALONE at the very top of the rail, outside every group: no header, never folded, always on screen.
   // 2026-11-05 (owner): "phần trò chuyện tách luôn ra làm mục đầu tiên". Not a group, so voice commands that open a
   // group (ui_targets.GROUPS) never see it; opening the page itself works as before.
@@ -3642,6 +3647,7 @@
         <button type="button" role="tab" data-ac-tab="security" aria-controls="acPanelSecurity" aria-selected="${acTab === "security"}" tabindex="${acTab === "security" ? 0 : -1}">${ic("shield")}<span>${esc(t("sec.tab_security"))}</span><i class="ach-dot" id="secTabDot" aria-hidden="true"></i></button>
       </div>
       <div id="acPanelAccount" role="tabpanel" ${acTab === "account" ? "" : "hidden"}>
+      <div class="cview-section"><div class="ac-pp" id="acProfile"></div></div>
       <div class="cview-section">
         <h3>Workspace</h3>
         <div class="gcard" style="max-width:560px">
@@ -3720,6 +3726,9 @@
     });
     renderSecurity();
     renderForgot(document.getElementById("acForgot"));
+    // 2026-12-20: the owner's own profile picture.
+    if (window.JavisNapCham) window.JavisNapCham.goi("account", () => window.JavisProfilePicture.render(
+      document.getElementById("acProfile"), { name: auth.username || s.workspace_name || "", role: t("pp.role_owner"), fresh: true })).catch(() => {});
     const wsStatus = document.getElementById("acWsStatus");
     document.getElementById("acWsSave").onclick = async () => {
       wsStatus.textContent = window.t("settings.saving");

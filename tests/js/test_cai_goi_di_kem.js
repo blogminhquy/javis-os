@@ -7,8 +7,8 @@
 // hình đồng ý của đường cài từ kho. Những điều phải giữ:
 //   1. Không có lần cài nào trước khi người dùng bấm Cài: lối vào mới không được ngắn hơn đường kho.
 //   2. Vân tay đi kèm: tải bằng sha256 của kho, cài bằng sha256 của bản soi.
-//   3. `batSan` bật sẵn công tắc "chạy ngay" (vừa tự tay đấu đúng dịch vụ này), nhưng màn hình vẫn hiện
-//      khối cảnh báo mã; đường kho thường thì gói có mã vẫn mặc định TẮT.
+//   3. Cài là bật (2026-12-20): màn hình không còn công tắc "chạy ngay", nút Cài luôn gửi enable: true, và
+//      màn hình vẫn hiện khối cảnh báo mã.
 //   4. Đã cài / đang tắt / kho không có thì không mở gì, và nói rõ trường hợp nào.
 //
 // Kiểu test: NẠP module và GỌI hàm, không quét chuỗi - xem ghi chú dài ở test_kho_cai_dat.js.
@@ -98,7 +98,7 @@ check("packs.js phơi ra caiGoiKho", typeof nap(KHO()).P.caiGoiKho === "function
   // ---- 1-3. Lối vào sau khi quét QR ----
   const a = nap(KHO());
   let xong = null;
-  const kq = await a.P.caiGoiKho("javis.zalo", { batSan: true, sauKhiCai: (r) => { xong = r; } });
+  const kq = await a.P.caiGoiKho("javis.zalo", { sauKhiCai: (r) => { xong = r; } });
   await nghi();
   check("mở màn hình đồng ý", kq === "mo", kq);
   check("tải đúng tệp của kho, kèm vân tay của kho",
@@ -107,19 +107,13 @@ check("packs.js phơi ra caiGoiKho", typeof nap(KHO()).P.caiGoiKho === "function
   check("CHƯA cài gì trước khi bấm Cài", !a.goi.some(g => g.url === "/packs/install"));
   check("màn hình vẫn hiện khối cảnh báo mã kèm tên tệp", a.hop.innerHTML.includes("pkm-canh do")
     && a.hop.innerHTML.includes("plugins/zalo-read-images/plugin.py"));
-  check("công tắc chạy ngay được bật sẵn", a.nut.pkBat && a.nut.pkBat.getAttribute("aria-pressed") === "true");
+  check("không còn công tắc chạy ngay", !a.nut.pkBat && !a.hop.innerHTML.includes('id="pkBat"'));
   a.nut.pkCai.onclick();
   await nghi(); await nghi();
   const cai = a.goi.find(g => g.url === "/packs/install");
   check("bấm Cài: gửi đúng vân tay của bản soi và bật luôn", cai && cai.body.consent_sha256 === "b".repeat(64)
     && cai.body.staging_id === "b".repeat(64) && cai.body.enable === true, JSON.stringify(cai && cai.body));
   check("cài xong gọi lại người mời (vẽ lại trang Ứng dụng), không vẽ trang kho", xong && xong.ok === true);
-
-  // ---- 3b. Đường kho thường không đổi: gói có mã vẫn tắt sẵn ----
-  const b = nap(KHO());
-  await b.P.caiGoiKho("javis.zalo", {});
-  await nghi();
-  check("không có batSan: gói có mã vẫn TẮT sẵn", b.nut.pkBat && b.nut.pkBat.getAttribute("aria-pressed") === "false");
 
   // ---- 4. Không mở gì khi không cần hoặc không được ----
   const c = nap(KHO({ installed: true, enabled: true }));

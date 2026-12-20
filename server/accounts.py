@@ -5,7 +5,8 @@ module holds every OTHER account, in `.accounts.json` next to the settings. An i
 the owner, and nothing in it behaves differently.
 
 What Javis itself knows about an account is small on purpose: an id (also the sign-in name), a display name, a
-password hash, and whether it is active or locked. What the account may do is not here: a route asks `access.py`,
+password hash, whether it is active or locked, and the name of its own profile picture in the avatar store
+(`avatar`, 2026-12-20, set through profile_picture.py). What the account may do is not here: a route asks `access.py`,
 which asks the permission provider a plugin installed. With no provider every such account is refused everything.
 
 Rules this module holds:
@@ -53,7 +54,7 @@ _CLOSED_LISTENERS: list = []
 
 class AccountError(ValueError):
     """`code` says what was refused; the caller words it for the screen. One of: bad_id, taken, unknown,
-    owner_has_no_password, weak_password, bad_status, unreadable (the store file is there but cannot be read, so
+    owner_has_no_password, weak_password, bad_status, bad_avatar, unreadable (the store file is there but cannot be read, so
     nothing is written over it)."""
 
     def __init__(self, code: str):
@@ -125,8 +126,16 @@ def _load() -> tuple:
             "created": float(rec.get("created") or 0),
             "default_language": "en" if rec.get("default_language") == "en" else "",
             "password_changed": float(rec.get("password_changed") or 0),
+            # Only a name of the form the avatar store gives (profile_picture.py); anything else in the file reads as
+            # no picture, and the file is checked again before it is served.
+            "avatar": _avatar_name(rec.get("avatar")),
         }
     return out, True
+
+
+def _avatar_name(value) -> str:
+    import avatar_upload
+    return value if isinstance(value, str) and avatar_upload.well_formed(value) else ""
 
 
 _STORE = kept.Value(lambda: _load(), key=lambda: str(path()), name=".accounts.json")
@@ -169,7 +178,7 @@ def _write(records: dict) -> None:
 
 def _public(rec: dict) -> dict:
     return {"id": rec["id"], "name": rec["name"], "status": rec["status"], "created": rec["created"],
-            "has_password": bool(rec["password_hash"])}
+            "has_password": bool(rec["password_hash"]), "avatar": rec.get("avatar") or ""}
 
 
 def listed() -> list:
@@ -189,6 +198,11 @@ def default_language(user_id):
 
 def count() -> int:
     return len(_all())
+
+
+def readable() -> bool:
+    """False when the store file is there but cannot be read (nothing about its accounts is known then)."""
+    return _readable()
 
 
 def exist() -> bool:
@@ -231,7 +245,7 @@ def create(user_id, name="", password="") -> dict:
             raise AccountError("taken")
         rec = {"id": clean, "name": str(name or "").strip()[:_NAME_MAX] or clean, "status": ACTIVE,
                "password_hash": "", "salt": "", "created": time.time(), "password_changed": 0.0,
-               "default_language": "en"}
+               "default_language": "en", "avatar": ""}
         if str(password or ""):
             rec["password_hash"], rec["salt"] = cfgmod.hash_password(_checked_password(password))
             rec["password_changed"] = rec["created"]
@@ -259,6 +273,17 @@ def _change(user_id, edit) -> dict:
 
 def rename(user_id, name) -> dict:
     return _change(user_id, lambda rec: rec.update(name=str(name or "").strip()[:_NAME_MAX] or rec["id"]))
+
+
+def set_avatar(user_id, name) -> dict:
+    """Set the account's own profile picture to `name`, a picture already in the people folder of the avatar store
+    (avatar_upload.person_save), or clear it with "" / None. A name that folder does not hold is refused
+    (AccountError "bad_avatar")."""
+    import avatar_upload
+    name = str(name or "")
+    if name and not avatar_upload.person_ok(name):
+        raise AccountError("bad_avatar")
+    return _change(user_id, lambda rec: rec.update(avatar=name))
 
 
 def set_password(user_id, password) -> dict:
@@ -369,6 +394,7 @@ def remove(user_id) -> bool:
         clean = identity.clean_user_id(user_id)
         if clean not in records:
             return False
+        picture = records[clean].get("avatar") or ""
         del records[clean]
         _write(records)
     cfgmod.drop_user_sessions(clean)
@@ -384,6 +410,12 @@ def remove(user_id) -> bool:
         print(f"[accounts] channel links of {clean}: {type(e).__name__}: {e}", file=sys.stderr)
     _closed(clean)
     _forget_everywhere(clean)
+    if picture:
+        try:
+            import profile_picture
+            profile_picture.drop_if_unused(picture)   # its own profile picture, unless someone else uses the same one
+        except Exception as e:  # noqa: BLE001
+            print(f"[accounts] picture of {clean}: {type(e).__name__}: {e}", file=sys.stderr)
     return True
 
 

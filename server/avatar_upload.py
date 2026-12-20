@@ -45,6 +45,11 @@ def loai_anh(data: bytes) -> str:
     return ""
 
 
+def well_formed(name) -> bool:
+    """A name of the form this store gives, without checking the file is still there (reads a record off the disk)."""
+    return isinstance(name, str) and bool(_TEN.fullmatch(name))
+
+
 def hop_le(name) -> bool:
     """Tên ảnh đúng dạng do chính kho này đặt VÀ file còn trên đĩa."""
     return isinstance(name, str) and bool(_TEN.fullmatch(name)) and (DIR / name).is_file()
@@ -56,18 +61,51 @@ def duong_dan(name):
 
 def luu(data: bytes) -> str:
     """Lưu ảnh, trả tên. ValueError("avatar_empty" | "avatar_too_big" | "avatar_type") khi không nhận."""
+    return _save_into(DIR, data, MAX_BYTES)
+
+
+def _save_into(folder: Path, data: bytes, limit: int) -> str:
     if not data:
         raise ValueError("avatar_empty")
-    if len(data) > MAX_BYTES:
+    if len(data) > limit:
         raise ValueError("avatar_too_big")
     ext = loai_anh(data)
     if not ext:
         raise ValueError("avatar_type")
     name = hashlib.sha256(data).hexdigest()[:20] + "." + ext
-    dich = DIR / name
+    dich = folder / name
     if not dich.is_file():
         _write_atomic(dich, data)
     return name
+
+
+# Each person's own profile picture (2026-12-20, profile_picture.py) lives in its own folder, apart from the assistants'
+# and teams' pictures: only GET /accounts/{id}/avatar serves it, and a picture nobody names any more is deleted
+# (person_delete), which is safe here because every name of this folder is on an account record or the owner's profile.
+PEOPLE_DIR = DIR / "people"
+
+
+def person_ok(name) -> bool:
+    """A person picture name of this store's form whose file is in the people folder."""
+    return well_formed(name) and (PEOPLE_DIR / name).is_file()
+
+
+def person_path(name):
+    return PEOPLE_DIR / name if person_ok(name) else None
+
+
+def person_save(data: bytes, limit: int) -> str:
+    """Store a person picture and return its name; same refusals as `luu`, with `limit` as the size cap."""
+    return _save_into(PEOPLE_DIR, data, limit)
+
+
+def person_delete(name) -> None:
+    """Delete a person picture file. The caller has checked that nobody names it any more."""
+    if well_formed(name):
+        try:
+            (PEOPLE_DIR / name).unlink()
+        except FileNotFoundError:
+            pass
 
 
 def _write_atomic(dest: Path, data: bytes) -> None:

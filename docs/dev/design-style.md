@@ -210,6 +210,9 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
     lẫn hai nút mũi tên 48px, vì hộp đó có cả hai từ trước và màn Sắp xếp menu của tài khoản phải bấm được trên điện
     thoại);
   - không có nút mắt ẩn hiện.
+- **Thứ đã cài thì đang bật, không có nút bật tắt** (20/12, thẻ gói trên Javis Store). Cài xong là chạy, không dùng
+  thì gỡ. Màn đồng ý cài không có công tắc "bật ngay sau khi cài"; cảnh báo mã trên màn đó là lời đồng ý. Gói nào lỡ
+  đang tắt sẵn (tắt từ trước, bản Javis không hỗ trợ) chỉ có nút Bật để khỏi kẹt, không bao giờ có nút Tắt.
 - **Quyền ghi rõ trên từng dòng, bằng chữ có màu cảnh báo, không đóng khung** (14/12, trang Ứng dụng). Mỗi tài khoản
   hiện mức quyền của nó là chữ kèm icon khiên, không phải một viên có viền. Màu theo mức rủi ro: Toàn quyền đỏ,
   Ghi nháp cam, Chỉ đọc xanh dương. Không giấu quyền vào menu, kể cả trên điện thoại.
@@ -443,6 +446,7 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 | Tài khoản đã nối ở trang Ứng dụng | mỗi tài khoản một chip kèm nhãn quyền, xếp tràn theo hàng | **danh sách dòng một khuôn, 5 dòng đầu rồi "Xem tất cả", ô tích từ hai tài khoản, quyền là chữ màu cảnh báo** (14/12) |
 | Thẻ "máy kiểm chưa đạt" | dòng đầu hỏi "Nhận kết quả hay sửa lại", viền đỏ, "Sửa lại" là nút chính (09/12) | **"Xong, còn N chỗ chưa đạt", viền cam, mỗi chỗ một dòng có ô tích, "Dùng kết quả" là nút chính tới khi tích chỗ cần làm lại; lỗi nhỏ tự nhận** (15/12) |
 | Quyết việc "chưa đạt" từ khung chat | chữ kèm nút trả lời, bấm là gửi tin cho AI đọc rồi mới làm; ô tích chỉ có ở tab Công việc | **thẻ đầy đủ ngay trong khung chat, nút chạy thẳng, khung chat và tab Công việc luôn khớp nhau** (15/12) |
+| Gói đã cài trên Javis Store | nút Tắt/Bật cạnh Gỡ cài đặt; gói có mã cài xong mặc định tắt | **cài là bật, không có nút Tắt; không dùng thì gỡ** (20/12) |
 | Thẻ mục tiêu trong khung chat | thẻ dài: cách hiểu, tiêu chí, giả định, nút "Đúng ý / Chưa đúng ý", xin phép ghi file (0.175.0 tự thu gọn sau khi xác nhận) | **một dòng trạng thái, mũi tên mở chi tiết, không còn nút duyệt nào**; thẻ cũ của cùng việc ẩn hẳn (14/12) |
 
 ## 12. Luật thiết kế theo ngày
@@ -523,3 +527,6 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
   - không chia nhóm tài khoản;
   - nút sửa lỗi và nhãn quyền trên điện thoại phải nhẹ, không đóng khung;
   - quyền phải thấy rõ trên từng dòng, màu chữ theo đúng mức cảnh báo.
+- **20/12 (Javis Store):**
+  - thẻ gói đã cài chỉ còn nút Gỡ cài đặt, không có nút Tắt;
+  - cài gói nào cũng bật luôn, kể cả gói có chạy mã; màn đồng ý vẫn hiện đủ cảnh báo mã.

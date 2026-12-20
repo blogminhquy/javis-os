@@ -23,7 +23,7 @@
    The hint is wrong only on sw.js's offline copy of "/" from another account: a failed /auth/status read is retried,
    and a real mode that differs reloads once (needsReload).
 
-   modeOf, routeOk, needsReload are pure and tested in node (tests/js/test_rail_layout.js, tests/js/test_member_dashboard.js). */
+   modeOf, routeOk, needsReload, avatarUrl are pure and tested in node (tests/js/test_rail_layout.js, tests/js/test_member_dashboard.js). */
 (function (root) {
   "use strict";
 
@@ -36,6 +36,7 @@
     "GET /me/sessions", "POST /me/sessions/new", "GET /me/sessions/{session_id}", "GET /me/sessions/{session_id}/messages",
     "POST /me/sessions/{session_id}/rename", "POST /me/sessions/{session_id}/delete", "GET /me/inbox",
     "POST /me/inbox/read", "GET /app-version", "GET /sw.js",
+    "POST /me/avatar", "POST /me/avatar/remove", "GET /accounts/{user_id}/avatar",
     // public, used by the page
     "GET /", "GET /auth/status", "POST /auth/logout", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",
     "GET /favicon.ico", "GET /pet-icon", "GET /health", "GET /domain/auto",
@@ -74,13 +75,19 @@
     return !!status && typeof status === "object" && modeOf(status).member !== !!hint;
   }
 
-  var api = { modeOf: modeOf, routeOk: routeOk, needsReload: needsReload, MEMBER_ROUTES: MEMBER_ROUTES,
+  // Own profile picture (2026-12-20): an address of the shape profile_picture.url gives, else "".
+  function avatarUrl(u) {
+    return typeof u === "string" && /^\/accounts\/[a-z0-9][a-z0-9_-]{0,39}\/avatar\?v=[0-9a-f]{20}$/.test(u) ? u : "";
+  }
+
+  var api = { modeOf: modeOf, routeOk: routeOk, needsReload: needsReload, avatarUrl: avatarUrl, MEMBER_ROUTES: MEMBER_ROUTES,
     OPEN_PREFIXES: OPEN_PREFIXES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
 
-  var hint = false;
-  try { hint = JSON.parse(document.getElementById("javis-fresh").textContent).member === true; } catch (e) {}
+  var hint = false, avatar = "", fresh;
+  try { fresh = JSON.parse(document.getElementById("javis-fresh").textContent); hint = fresh.member === true; } catch (e) {}
+  avatar = avatarUrl(fresh && fresh.me_avatar);
   var state = { user: "", owner: !hint, member: hint };
   var held = [];
 
@@ -108,6 +115,8 @@
     root.fetch = guarded;
   }
 
+  api.avatar = function () { return avatar; };
+  api.setAvatar = function (u) { avatar = avatarUrl(u); };
   api.member = function () { return state.member; };
   api.user = function () { return state.user; };
   // The owner routes this page did not send (for diagnostics and the Playwright check).

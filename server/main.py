@@ -250,6 +250,7 @@ import bot_owner_identity  # who the owner is in a bot turn: code decides, never
 import chatbot_runtime   # bộ giám sát Bot chuyên trách (mỗi bot một poller Telegram)
 import agent_avatar
 import avatar_upload   # ảnh đại diện tự tải lên của trợ lý và nhóm (0.176.0)
+import profile_picture  # each signed-in person's own profile picture (2026-12-20)
 import chat_delete_files   # the files sent in a chat are deleted with it (2026-12-05)
 import staging_area        # each account has its own part of the chat upload area (A2, 2026-12-15)
 import agent_tags   # tag của agent (0.100.0): nhiều tag, nhóm cũ thành một tag
@@ -1953,6 +1954,17 @@ def _page_member(request) -> bool:
     return who.known and not who.is_owner
 
 
+def _page_avatar(request) -> str:
+    """The address of the profile picture of whoever the page is served to (profile_picture.url), "" for none."""
+    who = identity.of(request)
+    if not who.known:
+        return ""
+    try:
+        return profile_picture.url(who.user_id)
+    except Exception:  # noqa: BLE001 - a picture is decoration; the page is served either way
+        return ""
+
+
 @app.get("/")
 async def root(request: Request = None):
     html = (DASHBOARD_PATH / "index.html").read_text(encoding="utf-8")
@@ -2000,6 +2012,7 @@ async def root(request: Request = None):
     # Operator theme (STATE_DIR/branding/theme.css): outside the code tree, survives updates.
     html = _inject_brand_theme(html)
     member = _page_member(request)
+    me_avatar = await asyncio.to_thread(_page_avatar, request)
     moc = ('<script id="javis-fresh" type="application/json">'
            # `up` (2026-11-09): seconds since this server process started; the start-up screen says a fresh restart
            # can take a little longer (boot-splash.js).
@@ -2007,7 +2020,10 @@ async def root(request: Request = None):
            # it before its first request and never asks an owner route (dashboard/account-mode.js). Only a hint for
            # what to draw: every route still checks on the server.
            + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED),
-                         **({"member": True} if member else {})}, ensure_ascii=False)
+                         **({"member": True} if member else {}),
+                         # `me_avatar` (2026-12-20): where the signed-in person's own profile picture loads from, for
+                         # the Account item of the menu (account-mode.js). Absent when they have none.
+                         **({"me_avatar": me_avatar} if me_avatar else {})}, ensure_ascii=False)
            + "</script>\n</head>")
     html = html.replace("</head>", moc, 1)
     headers = {"Cache-Control": "no-cache, no-store, must-revalidate"}
@@ -23308,6 +23324,23 @@ async def avatar_get(name: str):
     # Tên là băm nội dung: đổi ảnh là đổi tên, nên trình duyệt giữ mãi được. nosniff: chỉ hiện như ảnh.
     return FileResponse(str(p), headers={"Cache-Control": "private, max-age=31536000, immutable",
                                          "X-Content-Type-Options": "nosniff"})
+
+
+def _people_share_team(a: str, b: str) -> bool:
+    """Are accounts `a` and `b` both active people of one team that `a` may enter now (profile_picture.may_see)."""
+    if not _TEAM_API.exists():
+        return False
+    store = _TEAM_API.teams()
+    for got in store.teams_of_person(a):
+        team = got["team"]
+        if _TEAM_API.may_enter(a, team) and any(p["user_id"] == b for p in store.people(team["team_id"])):
+            return True
+    return False
+
+
+# Each signed-in person's own profile picture (2026-12-20, server/profile_picture.py): POST /me/avatar,
+# POST /me/avatar/remove, GET /accounts/{user_id}/avatar.
+profile_picture.register(app, _people_share_team)
 
 
 @app.post("/branding/logo")
