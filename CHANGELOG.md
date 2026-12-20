@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.767.0] - 2026-12-20
+### Thêm mới
+- **Javis đếm số máy đang cài, bật sẵn.** Mỗi ngày một lần Javis gửi một mã ngẫu nhiên, số phiên bản và việc có đang dùng plugin phân quyền (gói trả phí) hay không. Không gửi tên, nội dung trò chuyện, file hay dữ liệu nào của bạn. Máy chủ đếm không lưu IP, chỉ giữ tổng theo ngày và xoá mọi thứ cũ hơn 12 tháng.
+- **Tắt ở cuối trang Cài đặt,** công tắc "Thống kê số máy dùng Javis" cạnh số phiên bản. Tắt rồi thì không gửi gì nữa. Địa chỉ máy đếm: api.javisos.com.
+
 ## [0.766.0] - 2026-12-20
 ### Thêm mới
 - **Mỗi người có tài khoản riêng có thể có Sub Brain riêng của một brain chính.** Họ mở, ghi vào đó và đọc brain chính qua đó mà không cần tick quyền nào; chat mới của họ mở thẳng ở đó, bộ chọn brain hiện nó đầu tiên với nhãn "Của bạn".

@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.767.0] - 2026-12-20
+### Added
+- **Javis counts how many machines run it, on by default.** Once a day it sends a random ID, the version number and whether a permission plugin (the paid add-on) is active. No names, chats, files or any of your data. The counting server keeps no IP address, only daily totals, and deletes everything older than 12 months.
+- **Turn it off at the bottom of the Settings page,** with the "Count this install" switch next to the version number. Off means nothing is sent at all. The counting server is api.javisos.com.
+
 ## [0.766.0] - 2026-12-20
 ### Added
 - **Each person with their own account can have their own Sub Brain of a main brain.** They open it, write in it and read the main brain through it with no permission to tick; their new chats open there, and the brain picker shows it first, marked "Yours".
