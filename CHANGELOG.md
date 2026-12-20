@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.770.1] - 2026-12-21
+### Bảo mật
+- **Sub Brain riêng của một người chỉ người đó và chủ máy mở được.** Trước đây tài khoản khác đọc được nếu được cấp
+- **Xoá một người không làm Sub Brain riêng của họ mở ra cho người khác.** Thư mục ở lại, chỉ chủ máy mở được, cho tới
+- **Câu hỏi quyền về brain nay cho biết đó là brain chính hay Sub Brain.**
+
 ## [0.770.0] - 2026-12-21
 ### Cải thiện
 - **Javis dùng tiếng Anh khi thiết lập lần đầu.** Người đang dùng tiếng Việt vẫn giữ tiếng Việt. Trong Cài đặt, bạn có thể chọn để Javis trả lời theo giao diện, theo tin nhắn hoặc bằng một ngôn ngữ cố định.

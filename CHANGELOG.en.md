@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.770.1] - 2026-12-21
+### Security
+- **A person's own Sub Brain opens only for them and the owner.** Before, another account could read it when granted
+- **Removing a person no longer opens their own Sub Brain to others.** The folder stays, open only to the owner, until
+- **The brain permission question now says whether a brain is a main brain or a Sub Brain.**
+
 ## [0.770.0] - 2026-12-21
 ### Improved
 - **New accounts start in English.** Existing language choices stay in place. In Settings, choose whether replies follow the interface, match each message or use a fixed language.
