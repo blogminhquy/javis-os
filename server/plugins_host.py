@@ -605,11 +605,14 @@ class PluginContext:
         or "plugin") and what is being asked about (`kind`, `method`, `path`...). Only an answer of exactly True
         allows; an error counts as no. The owner is never asked, and nothing public is asked about.
 
-        `kinds` (optional, a list of names) declares which of the newer question kinds (access.DECLARED_KINDS:
-        "inbox", "background", "share", "spend") the provider answers. A newer kind it does not declare is not put to
-        it: the core answers that kind's fallback (access.FALLBACKS), which keeps what accounts could do before.
-        Older kinds are always asked, declared or not. The spend question wants a number (USD a day) or True (no
-        limit) rather than a yes; see access.spend_limit.
+        `kinds` (optional, a list of names, or one name) declares which of the newer question kinds
+        (access.DECLARED_KINDS: "inbox", "background", "share", "spend") the provider answers. A newer kind it does
+        not declare is not put to it: the core answers that kind's fallback (access.FALLBACKS), which keeps what
+        accounts could do before. Older kinds are always asked, declared or not. List the kinds by name; never pass
+        access.DECLARED_KINDS itself, or a later core's new kinds would be declared for a provider that cannot answer
+        them. The spend question wants a number (USD a day; 1 is one dollar) or True (no limit) rather than a yes; see
+        access.spend_limit. A pack that must also load on a core without `kinds` calls it as
+        `try: ctx.register_permission_provider(fn, kinds=[...])` / `except TypeError: ctx.register_permission_provider(fn)`.
 
         One plugin holds this at a time, and only a plugin that ships with Javis or came in an installed pack: a
         plugin folder inside a brain can be written by a model, so it may not decide who is allowed. The provider is

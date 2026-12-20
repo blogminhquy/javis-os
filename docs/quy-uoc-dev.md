@@ -359,7 +359,9 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
 `connection`, `brain`, `brain_write`, `channel`, `model`, `engine`...) vẫn hỏi y như trước, khai hay không.
 
 - `inbox`: `access.inbox_level(who, channel_account_id)` hỏi thêm `channel_account` và `level` (`reply` rồi `view`),
-  trả `"reply"`, `"view"` hay `""`. Không khai: `""` (như hôm nay, tài khoản chưa có hộp thư).
+  trả `"reply"`, `"view"` hay `""`. Không khai: `""` (như hôm nay, tài khoản chưa có hộp thư). `channel_account` là
+  id của bảng `channel_accounts` trong `conversations.py`, dạng `"<kênh>:<external_account_id>"` (ví dụ
+  `"telegram:123456"`), chuyển nguyên văn. Id rỗng là `""` với mọi người, kể cả chủ.
 - `background`: `access.background_level(who)` hỏi thêm `level` (`loop` rồi `reminder`), trả `"loop"`, `"reminder"`
   hay `""`. Không khai: `""` (tài khoản chưa có công cụ tạo nhắc lịch hay vòng lặp).
 - `share`: `access.share_allowed(who, what)` hỏi thêm `what` (`link` hoặc `export`), trả có/không. Không khai: không
@@ -371,10 +373,11 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
 - `who` là mã tài khoản hoặc `identity.Principal`. Chủ luôn được tối đa (`"reply"`, `"loop"`, có, `None`). `NOBODY`,
   mã sai, tài khoản đã khoá hay đã xoá, và mọi tài khoản khi chưa cài nhà cấp quyền (D12) không được gì: `""`, `""`,
   không, hạn mức `0.0`. Câu dự phòng chỉ áp cho tài khoản đang mở khi nhà cấp quyền đã cài mà không khai loại đó.
-- `share` là MỘT loại với trường `what`, để gói khai chia sẻ một lần; `what` ngoài `link`, `export` là không.
-- `spend` trả số chứ không trả có/không: số hữu hạn từ 0 trở lên là hạn mức; `True` hay vô cực là không giới hạn;
-  còn lại (`False`, `None`, số âm, NaN, chữ) là `0.0`, để nhà cấp quyền quên `return` thành dừng chứ không thành thả
-  cửa. `access.spend_state(who, spent_today)` trả `ok`, `warn` (từ 80%, `SPEND_WARN_RATIO`) hay `stop` (chạm hạn mức;
+- `share` là MỘT loại với trường `what`, để gói khai chia sẻ một lần; `what` ngoài `link`, `export` là không, kể cả
+  với chủ (kiểm đầu vào trước khi xét chủ).
+- `spend` trả số chứ không trả có/không: số thực hữu hạn từ 0 trở lên (int, float, Decimal, Fraction, số numpy) là
+  hạn mức theo USD, nên `1` là một đô còn `True` là không giới hạn (vô cực cũng vậy); còn lại (`False`, `None`, chữ,
+  số âm, NaN, số quá lớn cho float) là `0.0`, để nhà cấp quyền quên `return` thành dừng chứ không thành thả cửa. `access.spend_state(who, spent_today)` trả `ok`, `warn` (từ 80%, `SPEND_WARN_RATIO`) hay `stop` (chạm hạn mức;
   hạn mức 0 là dừng ngay); `access.spend_verdict(limit, spent)` là phần tính thuần. Việc đếm tiền đã tiêu làm ở C3.
 - Nhà cấp quyền ném lỗi: `""`, `""`, không, và `0.0` cho `spend` (chỉ xảy ra khi đã khai, vì loại không khai không bao
   giờ được hỏi). Lỗi trong lõi khi tính hạn mức: `0.0` nếu đã khai `spend`, ngược lại `None`, để gói cũ không chặn chat.
@@ -382,7 +385,14 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
   (việc ghi tài khoản qua `identity.creator`, chạy dưới tên tài khoản, nằm chờ khi tài khoản không được làm,
   `tasks._account_hold_reason`). `javis_task` là công cụ plugin, lượt của tài khoản chưa gọi được công cụ plugin nào.
 - Tập đã khai: `access.provider_kinds()` (rỗng khi không có nhà cấp quyền hay không khai gì). Cài lại thay cả tập,
-  gỡ plugin là quên. `kinds` phải là danh sách tên; một chuỗi đơn bị từ chối (không đọc từng chữ).
+  gỡ plugin là quên. `kinds` là danh sách tên; một chuỗi đơn là một loại. Tên lõi không biết vẫn giữ (cho lõi mới hơn)
+  kèm một dòng cảnh báo trên stderr, vì thường là gõ nhầm. Ô nhà cấp quyền là một bộ `(fn, tên, loại đã khai)` gán một
+  lần dưới khoá, nên lúc nạp lại không bao giờ ghép `fn` cũ với tập loại rỗng.
+- Liệt kê loại bằng tên, đừng truyền chính `access.DECLARED_KINDS`: lõi sau thêm loại mới thì gói đó bỗng "khai" cả
+  loại nó không biết trả lời, mất câu dự phòng.
+- Gói phải chạy cả trên lõi cũ (chưa có `kinds`) thì dò tính năng:
+  `try: ctx.register_permission_provider(fn, kinds=[...])` rồi `except TypeError: ctx.register_permission_provider(fn)`.
+  Lõi cũ không hỏi loại mới nào, nên đường lùi không mất gì.
 - Chưa chỗ nào gọi các hàm này ngoài test (`tests/python/test_access_kinds.py`). Chỗ áp quyền đến cùng tính năng ở
   các việc C3 đến C8; hợp đồng plugin (`plugin_api.contract()`) đã ghi các loại, khoá và cấp bậc mới.
 

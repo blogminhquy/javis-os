@@ -28,8 +28,10 @@ The classes:
           that is not the owner the provider is asked about that exact path, never covered by a blanket grant.
 - public  no sign-in needed. Must agree with the paths the auth guard lets through.
 """
+import decimal
 import json
 import math
+import numbers
 import sys
 import threading
 from pathlib import Path
@@ -71,9 +73,10 @@ _SKIP_METHODS = ("HEAD", "OPTIONS")      # follow GET, and CORS preflight: never
 
 _lock = threading.Lock()
 _table: Optional[dict] = None
-_provider: Optional[Callable[[dict], bool]] = None
-_provider_name = ""
-_provider_kinds: frozenset = frozenset()       # the kinds the installed provider declared (see DECLARED_KINDS)
+# The provider slot as one tuple (fn, name, declared kinds), replaced in one assignment under _lock, so a reader that
+# takes one snapshot never pairs one provider's fn with another install's kinds.
+_EMPTY_SLOT: tuple = (None, "", frozenset())
+_slot: tuple = _EMPTY_SLOT
 _loader: Optional[Callable[[], None]] = None   # loads the plugins that may fill the slot (plugins_host)
 _loading = threading.local()
 
@@ -118,17 +121,25 @@ def route_class(method, template) -> str:
 # ---- the provider slot ----
 
 def _clean_kinds(kinds) -> frozenset:
-    """The declared kinds as a set of names. None or empty declares nothing. A single string is refused rather than
-    read letter by letter ("spend" would declare "s", "p"...)."""
+    """The declared kinds as a set of names. None or empty declares nothing. A single string declares that one kind
+    (never read letter by letter). A name this core does not know (outside DECLARED_KINDS) is kept, for a newer core,
+    with one warning: it is usually a typo, and the kind it meant then gets its fallback. Bytes, or an entry that is
+    not a non-empty string, raise TypeError."""
     if kinds is None:
         return frozenset()
-    if isinstance(kinds, (str, bytes)):
-        raise TypeError("kinds must be a list of kind names, not one string")
+    if isinstance(kinds, str):
+        kinds = [kinds]
+    if isinstance(kinds, (bytes, bytearray)):
+        raise TypeError("kinds must be a list of kind names")
     out = set()
     for k in kinds:
         if not isinstance(k, str) or not k.strip():
             raise TypeError(f"a declared kind must be a non-empty string, not {k!r}")
         out.add(k.strip())
+    unknown = sorted(out - set(DECLARED_KINDS))
+    if unknown:
+        print(f"[access] declared kinds this Javis does not know (kept, never asked here): {', '.join(unknown)}",
+              file=sys.stderr)
     return frozenset(out)
 
 
@@ -139,35 +150,38 @@ def set_provider(fn: Callable[[dict], bool], name: str = "", kinds=None) -> None
     `kinds` lists the question kinds of DECLARED_KINDS the provider answers. Those it leaves out get their FALLBACKS
     answer without asking it. Declaring changes nothing for the older kinds, which are always asked. Installing again
     replaces the declared set."""
-    global _provider, _provider_name, _provider_kinds
+    global _slot
     if not callable(fn):
         raise TypeError("a permission provider must be callable")
     declared = _clean_kinds(kinds)
     name = str(name or getattr(fn, "__module__", "") or "provider")
-    if _provider is not None and _provider_name != name:
-        raise ValueError(f"a permission provider is already installed by {_provider_name!r}")
-    _provider_kinds = declared
-    _provider, _provider_name = fn, name
+    with _lock:
+        held, holder, _kinds = _slot
+        if held is not None and holder != name:
+            raise ValueError(f"a permission provider is already installed by {holder!r}")
+        _slot = (fn, name, declared)
 
 
 def clear_provider(name: str = "") -> bool:
     """Empty the slot. With a name, only when that name holds it. Returns True when the slot was emptied."""
-    global _provider, _provider_name, _provider_kinds
-    if name and _provider_name != str(name):
-        return False
-    had = _provider is not None
-    _provider, _provider_name, _provider_kinds = None, "", frozenset()
-    return had
+    global _slot
+    with _lock:
+        held, holder, _kinds = _slot
+        if name and holder != str(name):
+            return False
+        _slot = _EMPTY_SLOT
+    return held is not None
 
 
 def provider_name() -> str:
-    return _provider_name
+    return _slot[1]
 
 
 def provider_kinds() -> frozenset:
     """The question kinds the installed provider declared (`set_provider(..., kinds=...)`), as it gave them. Empty
     with no provider or a provider that declared nothing. Does not load plugins: ask any question first for that."""
-    return _provider_kinds if _provider is not None else frozenset()
+    fn, _name, kinds = _slot
+    return kinds if fn is not None else frozenset()
 
 
 def provider_active() -> bool:
@@ -186,7 +200,13 @@ def set_loader(fn: Optional[Callable[[], None]]) -> None:
 
 
 def _current_provider() -> Optional[Callable[[dict], bool]]:
-    """The provider, after making sure the plugins that could install one have been loaded.
+    """The provider, after making sure the plugins that could install one have been loaded (see _current_slot)."""
+    return _current_slot()[0]
+
+
+def _current_slot() -> tuple:
+    """The provider slot (fn, name, declared kinds) as one snapshot, after making sure the plugins that could install
+    a provider have been loaded.
 
     Plugins load lazily, so right after a start or a pack update the slot is empty although a provider is installed:
     an empty slot read too early would answer "paused" to a correct sign-in. Loading also drops a provider whose
@@ -201,7 +221,7 @@ def _current_provider() -> Optional[Callable[[dict], bool]]:
             print(f"[access] loading plugins failed: {type(e).__name__}: {e}", file=sys.stderr)
         finally:
             _loading.busy = False
-    return _provider
+    return _slot
 
 
 def account_open(user_id) -> bool:
@@ -247,7 +267,7 @@ def allowed(principal, need: str, /, **about) -> bool:
         question.update({k: v for k, v in about.items() if k not in question})
         return ask(question) is True
     except Exception as e:  # noqa: BLE001 - a broken provider must not open anything
-        print(f"[access] {_provider_name or 'provider'} failed, answering no: {type(e).__name__}: {e}", file=sys.stderr)
+        print(f"[access] {_slot[1] or 'provider'} failed, answering no: {type(e).__name__}: {e}", file=sys.stderr)
         return False
 
 
@@ -489,14 +509,15 @@ def _principal(who) -> "identity.Principal":
 def _declared_provider(principal, kind):
     """(ask, declared) for a question of `kind` about an account that is not the owner. `ask` is None when the account
     gets nothing: no provider is installed (D12), or the account is not open. `declared` says whether the provider
-    declared `kind`; when it did not, the caller answers FALLBACKS[kind] and does not ask."""
-    ask = _current_provider()
+    declared `kind`; when it did not, the caller answers FALLBACKS[kind] and does not ask. Both come from one snapshot of
+    the slot."""
+    ask, _name, kinds = _current_slot()
     if ask is None:
         return None, False
     import accounts
     if not accounts.usable(principal.user_id):
         return None, False
-    return ask, kind in _provider_kinds
+    return ask, kind in kinds
 
 
 def _ask_levels(principal, ask, kind, levels, fields, about) -> str:
@@ -514,16 +535,23 @@ def inbox_level(who, channel_account_id, /, **about) -> str:
     """What an account may do with the customer chats of one channel account (a bot account on the Chatbot page):
     "reply" (read and answer), "view" (read only), or "" (not there for it at all).
 
-    The owner: "reply". Another open account: the highest level the provider says yes to, asked from the top down
+    `channel_account_id` is the id of the channel account in the customer inbox store (conversations.py, table
+    `channel_accounts`), of the form "<channel>:<external_account_id>", for example "telegram:123456". The question's
+    `channel_account` key carries it as is.
+
+    An empty id: "" for everyone, the owner included (checked before the owner shortcut). The owner: "reply". Another
+    open account: the highest level the provider says yes to, asked from the top down
     {"need": "member", "kind": "inbox", "channel_account": <id>, "level": "reply" | "view"}, when the provider declared
     "inbox"; "" when it did not (FALLBACKS). NOBODY, a closed account, no provider, a provider that raises: "".
     Never raises."""
     try:
         principal = _principal(who)
+        channel_account_id = str(channel_account_id or "")
+        if not channel_account_id:
+            return ""
         if principal.is_owner:
             return INBOX_LEVELS[-1]
-        channel_account_id = str(channel_account_id or "")
-        if not principal.known or not channel_account_id:
+        if not principal.known:
             return ""
         ask, declared = _declared_provider(principal, "inbox")
         if ask is None:
@@ -569,15 +597,18 @@ def share_allowed(who, what, /, **about) -> bool:
     """May an account hand something outside the install: `what` is "link" (a share link) or "export" (a file it takes
     away). One kind, "share", with the field `what`, so a provider declares sharing once.
 
-    The owner: always. Another open account: only when the provider declared "share" and says yes to
-    {"need": "member", "kind": "share", "what": "link" | "export"}; no when it did not declare it (FALLBACKS). A `what`
-    outside SHARE_WHATS, NOBODY, a closed account, no provider, a provider that raises: no. Never raises."""
+    A `what` outside SHARE_WHATS: no for everyone, the owner included (checked before the owner shortcut). The owner:
+    yes. Another open account: only when the provider declared "share" and says yes to
+    {"need": "member", "kind": "share", "what": "link" | "export"}; no when it did not declare it (FALLBACKS). NOBODY,
+    a closed account, no provider, a provider that raises: no. Never raises."""
     try:
         principal = _principal(who)
+        what = str(what or "")
+        if what not in SHARE_WHATS:
+            return False
         if principal.is_owner:
             return True
-        what = str(what or "")
-        if not principal.known or what not in SHARE_WHATS:
+        if not principal.known:
             return False
         ask, declared = _declared_provider(principal, "share")
         if ask is None:
@@ -594,20 +625,27 @@ def share_allowed(who, what, /, **about) -> bool:
 
 
 def _spend_answer(value) -> Optional[float]:
-    """A provider's answer to the spend question as a limit. True or infinity: no limit (None). A finite number at or
-    above zero: that many USD a day. Anything else (False, None, a negative number, NaN, text): 0.0, nothing may be
-    spent, so a provider that forgets to return reads as a stop, never as no limit."""
+    """A provider's answer to the spend question as a limit. True or infinity: no limit (None). A finite real number
+    at or above zero (int, float, Decimal, Fraction, numpy number...): that many USD a day, so 1 is one dollar while
+    True is no limit. Anything else (False, None, text, a negative number, NaN, a number too big for a float): 0.0,
+    nothing may be spent, so a provider that forgets to return reads as a stop, never as no limit."""
     if value is True:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, (bool, str, bytes)) or not isinstance(value, (numbers.Real, decimal.Decimal)):
         return 0.0
     try:
         v = float(value)
-    except (OverflowError, ValueError):
+    except (OverflowError, ValueError, TypeError, ArithmeticError):
         return 0.0
     if math.isnan(v) or v < 0:
         return 0.0
-    return None if math.isinf(v) else v
+    if math.isinf(v):
+        # Infinity means no limit; a finite Decimal too big for a float also turns into inf here: that is an
+        # overflow, and fails closed like an int too big for a float.
+        if isinstance(value, decimal.Decimal) and not value.is_infinite():
+            return 0.0
+        return None
+    return v
 
 
 def spend_limit(who, /, **about) -> Optional[float]:
@@ -619,6 +657,7 @@ def spend_limit(who, /, **about) -> Optional[float]:
     when it did not, None (FALLBACKS), so a provider written before this kind never stops a chat. NOBODY, a closed
     account, no provider: 0.0 (such an account runs no turn anyway). A provider that declared "spend" and raises: 0.0.
     An error inside the core: 0.0 when the provider declared "spend", else None. Never raises."""
+    declared = None
     try:
         principal = _principal(who)
         if principal.is_owner:
@@ -634,7 +673,9 @@ def spend_limit(who, /, **about) -> Optional[float]:
                 "kind": "spend"}
         return _spend_answer(ask({**{k: v for k, v in about.items() if k not in base}, **base}))
     except Exception as e:  # noqa: BLE001
-        stop = "spend" in provider_kinds()
+        # The declaration this call already read, else one snapshot of the slot: never one provider's fn with
+        # another install's kinds.
+        stop = declared if declared is not None else "spend" in provider_kinds()
         print(f"[access] cannot tell a spend limit, answering {'0' if stop else 'no limit'}: {type(e).__name__}: {e}",
               file=sys.stderr)
         return 0.0 if stop else None

@@ -15,17 +15,24 @@ Contract:
    (version, user_id, via, need "member", kind) plus the kind's own; levels are asked from the top down; only True
    allows. A kind it left out still gets the fallback.
 4. NOBODY, an id that is not valid, and a closed (locked) account get nothing even from a provider that says yes.
-5. A provider that raises gives the safe answer: "" / "" / no, and limit 0 for a declared spend. An error inside the
+   Inputs are checked before the owner: an empty channel account or an unknown `what` is nothing even for the owner.
+5. Spend answers: True or infinity is no limit, a real number at or above 0 (Decimal, Fraction, numpy too) is the
+   limit in USD (1 is one dollar), anything else, NaN, negative or an overflow is 0. A provider that raises gives the
+   safe answer: "" / "" / no, and limit 0 for a declared spend. An error inside the
    core gives limit 0 only when spend was declared, else no limit.
 6. spend_state: ok below 80% of the limit, warn from 80%, stop at the limit; no limit is always ok.
-7. Declaring: `kinds` must be a list of names; installing again replaces the set; emptying the slot forgets it; a
-   plugin declares through ctx.register_permission_provider(fn, kinds=[...]) and its unload forgets it.
+7. Declaring: `kinds` is a list of names (one string is one name; a name this core does not know is kept with one
+   warning); installing again replaces the set; emptying the slot forgets it; the slot is one (fn, name, kinds)
+   tuple; a plugin declares through ctx.register_permission_provider(fn, kinds=[...]) and its unload forgets it.
 8. The plugin contract lists the new kinds, keys and levels, and taking one away is a broken promise. The question
    version is unchanged.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
-import math
+import contextlib
+import io
 import os
+from decimal import Decimal
+from fractions import Fraction
 import tempfile
 from pathlib import Path
 
@@ -74,6 +81,7 @@ FALLBACK = ("", "", False, False, None)
 EVERYTHING = ("reply", "loop", True, True, None)
 
 check("the question version is unchanged", access.QUESTION_VERSION == 1)
+ALL_KINDS = ["inbox", "background", "share", "spend"]   # by name, never access.DECLARED_KINDS itself
 check("the declared kinds are the four new ones", access.DECLARED_KINDS == ("inbox", "background", "share", "spend")
       and set(access.FALLBACKS) == set(access.DECLARED_KINDS))
 
@@ -173,7 +181,14 @@ check("share: one kind with `what`",
 ASKED.clear()
 check("share: an unknown `what` is no and asks nothing",
       access.share_allowed("lan", "print") is False and access.share_allowed("lan", "") is False and not ASKED)
-check("share: the owner may share anything", access.share_allowed("owner", "link") and access.share_allowed(OWNER, "export"))
+check("share: the owner may share a link or an export",
+      access.share_allowed("owner", "link") and access.share_allowed(OWNER, "export"))
+check("share: an unknown `what` is no even for the owner",
+      access.share_allowed("owner", "print") is False and access.share_allowed(OWNER, "") is False
+      and access.share_allowed(OWNER, None) is False)
+check("inbox: an empty channel account is nothing even for the owner",
+      access.inbox_level("owner", "") == "" and access.inbox_level(OWNER, None) == ""
+      and access.inbox_level(OWNER, "telegram:123456") == "reply")
 ASKED.clear()
 check("spend: the provider's number is the limit", access.spend_limit("lan") == 5.0)
 check("spend: the question is complete",
@@ -186,7 +201,7 @@ check("extra details reach the provider but never override the question's own ke
       ASKED and all(q["kind"] == "inbox" and q["user_id"] == "lan" and q["need"] == "member"
                     and q["note"] == "from-test" for q in ASKED) and ASKED[0]["level"] == "reply", ASKED)
 check("a provider answering something truthy but not True allows nothing",
-      (access.clear_provider() or True) and (access.set_provider(lambda q: "yes", "team", kinds=access.DECLARED_KINDS)
+      (access.clear_provider() or True) and (access.set_provider(lambda q: "yes", "team", kinds=ALL_KINDS)
                                              or True)
       and answers("lan") == NOTHING, answers("lan"))
 
@@ -209,7 +224,7 @@ check("spend_state: the owner is always ok", access.spend_state("owner", 10 ** 6
 
 # 4. NOBODY, invalid ids, a closed account
 access.clear_provider()
-access.set_provider(recorder(True), "team", kinds=access.DECLARED_KINDS)
+access.set_provider(recorder(True), "team", kinds=ALL_KINDS)
 for label, who in (("NOBODY", identity.NOBODY), ("an empty id", ""), ("an invalid id", "Bad Id!"),
                    ("None", None), ("an unknown account", "nobody-here")):
     ASKED.clear()
@@ -234,7 +249,7 @@ def broken(q):
 
 
 access.clear_provider()
-access.set_provider(broken, "team", kinds=access.DECLARED_KINDS)
+access.set_provider(broken, "team", kinds=ALL_KINDS)
 check("a declared provider that raises gives the safe answers (spend: 0)", answers("lan") == NOTHING, answers("lan"))
 check("and its spend stops", access.spend_state("lan", 0) == access.SPEND_STOP)
 access.clear_provider()
@@ -261,9 +276,21 @@ finally:
 
 # The provider's spend answer
 for value, want in ((True, None), (5, 5.0), (2.5, 2.5), (0, 0.0), (-1, 0.0), (float("nan"), 0.0),
-                    (float("inf"), None), ("5", 0.0), (None, 0.0), (False, 0.0), (10 ** 400, 0.0), ([], 0.0)):
+                    (float("inf"), None), ("5", 0.0), (None, 0.0), (False, 0.0), (10 ** 400, 0.0), ([], 0.0),
+                    (1, 1.0), (b"5", 0.0), (Decimal("2.5"), 2.5), (Decimal("-1"), 0.0), (Decimal("NaN"), 0.0),
+                    (Decimal("sNaN"), 0.0), (Decimal("Infinity"), None), (Decimal("1e400"), 0.0),
+                    (Fraction(3, 4), 0.75), (Fraction(-1, 2), 0.0), (Fraction(10 ** 400, 1), 0.0),
+                    (complex(1, 0), 0.0)):
     got = access._spend_answer(value)
-    check(f"a spend answer of {value!r:.20} is {want!r}", got == want, got)
+    check(f"a spend answer of {value!r:.24} is {want!r}", got == want, got)
+check("1 means one dollar, True means no limit", access._spend_answer(1) == 1.0 and access._spend_answer(True) is None)
+try:
+    import numpy
+    check("numpy numbers are read as numbers",
+          access._spend_answer(numpy.int64(3)) == 3.0 and access._spend_answer(numpy.float32(1.5)) == 1.5
+          and access._spend_answer(numpy.float64("nan")) == 0.0)
+except ImportError:
+    print("skip numpy is not installed here")
 
 # 6. spend_verdict
 for limit, spent, want in ((None, 10 ** 9, "ok"), (10, 0, "ok"), (10, 7.99, "ok"), (10, 8, "warn"), (10, 9.99, "warn"),
@@ -278,7 +305,7 @@ check("the warn threshold is 80%", access.SPEND_WARN_RATIO == 0.8)
 access.clear_provider()
 access.set_provider(recorder(True), "team", kinds=["inbox", " spend "])
 check("declared names are kept trimmed", access.provider_kinds() == frozenset({"inbox", "spend"}))
-for bad in ("spend", b"spend", [""], ["inbox", 3], [None]):
+for bad in (b"spend", [""], ["inbox", 3], [None], [" "]):
     try:
         access.set_provider(recorder(True), "team", kinds=bad)
         check(f"kinds={bad!r} is refused", False)
@@ -293,6 +320,24 @@ except ValueError:
           access.provider_name() == "team" and access.provider_kinds() == frozenset({"inbox", "spend"}))
 access.set_provider(recorder(True), "team")
 check("installing again replaces the declared set", access.provider_kinds() == frozenset())
+access.set_provider(recorder(True), "team", kinds="spend")
+check("a single string declares that one kind, not its letters", access.provider_kinds() == frozenset({"spend"}))
+_err = io.StringIO()
+with contextlib.redirect_stderr(_err):
+    access.set_provider(recorder(True), "team", kinds=["inbox", "inbxo", "future-kind"])
+check("a name this core does not know is kept, with one warning naming it",
+      access.provider_kinds() == frozenset({"inbox", "inbxo", "future-kind"})
+      and _err.getvalue().count("[access]") == 1 and "inbxo" in _err.getvalue()
+      and "future-kind" in _err.getvalue(), _err.getvalue())
+_err = io.StringIO()
+with contextlib.redirect_stderr(_err):
+    access.set_provider(recorder(True), "team", kinds=["inbox", "spend"])
+check("known names warn about nothing", "[access]" not in _err.getvalue(), _err.getvalue())
+check("the slot is one tuple: fn, name and kinds of the same install",
+      isinstance(access._slot, tuple) and len(access._slot) == 3 and access._slot[1] == "team"
+      and access._slot[2] == frozenset({"inbox", "spend"}) and access._current_slot() is access._slot)
+access.clear_provider()
+check("an emptied slot is the empty tuple", access._slot == (None, "", frozenset()))
 access.set_provider(recorder(True), "team", kinds=("share",))
 check("any iterable of names declares", access.provider_kinds() == frozenset({"share"}))
 access.clear_provider()
