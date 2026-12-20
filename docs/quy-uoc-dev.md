@@ -350,6 +350,52 @@ Kết nối (MCP) mặc định là của chủ. Tài khoản khác chỉ dùng 
   cho engine cấu hình chỉ mang khoá riêng của lượt, không mang `hub_token`. Công cụ ghi file của tài khoản đó cũng
   không được ghi vào `Javis/loops/`: vòng lặp là file thường và chạy trong lượt không đóng dấu, tức quyền của chủ.
 
+## Loại câu hỏi phải khai (C1, từ 2026-12-20)
+
+Nền của mô hình phân quyền Javis Business bản 4 (duyệt 2026-12-20). Từ đây, loại câu hỏi MỚI chỉ hỏi nhà cấp quyền
+khi nó đã khai loại đó: `ctx.register_permission_provider(fn, kinds=["inbox", "spend"])` (tham số tuỳ chọn, cuối;
+`access.set_provider(fn, name, kinds)`). Loại không khai thì lõi tự trả câu dự phòng, không hỏi: nhà cấp quyền viết
+trước khi có loại đó trả "không" cho thứ nó không biết, hỏi nó là bỗng dưng chặn thứ vốn chạy được. Loại CŨ (`route`,
+`connection`, `brain`, `brain_write`, `channel`, `model`, `engine`...) vẫn hỏi y như trước, khai hay không.
+
+- `inbox`: `access.inbox_level(who, channel_account_id)` hỏi thêm `channel_account` và `level` (`reply` rồi `view`),
+  trả `"reply"`, `"view"` hay `""`. Không khai: `""` (như hôm nay, tài khoản chưa có hộp thư). `channel_account` là
+  id của bảng `channel_accounts` trong `conversations.py`, dạng `"<kênh>:<external_account_id>"` (ví dụ
+  `"telegram:123456"`), chuyển nguyên văn. Id rỗng là `""` với mọi người, kể cả chủ.
+- `background`: `access.background_level(who)` hỏi thêm `level` (`loop` rồi `reminder`), trả `"loop"`, `"reminder"`
+  hay `""`. Không khai: `""` (tài khoản chưa có công cụ tạo nhắc lịch hay vòng lặp).
+- `share`: `access.share_allowed(who, what)` hỏi thêm `what` (`link` hoặc `export`), trả có/không. Không khai: không
+  (các route chia sẻ, xuất file đang chỉ của chủ).
+- `spend`: `access.spend_limit(who)` không hỏi thêm khoá nào, trả USD mỗi ngày hoặc `None` là không giới hạn. Không
+  khai: `None` (gói cũ không bao giờ chặn chat).
+- Mọi câu hỏi mang đủ khoá chung (`version`, `user_id`, `via`, `need: "member"`, `kind`); thêm loại, thêm khoá nên
+  `QUESTION_VERSION` giữ nguyên. Cấp bậc hỏi từ trên xuống như `connection_level`; chỉ `True` mới là được.
+- `who` là mã tài khoản hoặc `identity.Principal`. Chủ luôn được tối đa (`"reply"`, `"loop"`, có, `None`). `NOBODY`,
+  mã sai, tài khoản đã khoá hay đã xoá, và mọi tài khoản khi chưa cài nhà cấp quyền (D12) không được gì: `""`, `""`,
+  không, hạn mức `0.0`. Câu dự phòng chỉ áp cho tài khoản đang mở khi nhà cấp quyền đã cài mà không khai loại đó.
+- `share` là MỘT loại với trường `what`, để gói khai chia sẻ một lần; `what` ngoài `link`, `export` là không, kể cả
+  với chủ (kiểm đầu vào trước khi xét chủ).
+- `spend` trả số chứ không trả có/không: số thực hữu hạn từ 0 trở lên (int, float, Decimal, Fraction, số numpy) là
+  hạn mức theo USD, nên `1` là một đô còn `True` là không giới hạn (vô cực cũng vậy); còn lại (`False`, `None`, chữ,
+  số âm, NaN, số quá lớn cho float) là `0.0`, để nhà cấp quyền quên `return` thành dừng chứ không thành thả cửa. `access.spend_state(who, spent_today)` trả `ok`, `warn` (từ 80%, `SPEND_WARN_RATIO`) hay `stop` (chạm hạn mức;
+  hạn mức 0 là dừng ngay); `access.spend_verdict(limit, spent)` là phần tính thuần. Việc đếm tiền đã tiêu làm ở C3.
+- Nhà cấp quyền ném lỗi: `""`, `""`, không, và `0.0` cho `spend` (chỉ xảy ra khi đã khai, vì loại không khai không bao
+  giờ được hỏi). Lỗi trong lõi khi tính hạn mức: `0.0` nếu đã khai `spend`, ngược lại `None`, để gói cũ không chặn chat.
+- `background` không gồm việc Kanban: đường nào đang xếp việc cho tài khoản hôm nay vẫn chạy y nguyên, khai hay không
+  (việc ghi tài khoản qua `identity.creator`, chạy dưới tên tài khoản, nằm chờ khi tài khoản không được làm,
+  `tasks._account_hold_reason`). `javis_task` là công cụ plugin, lượt của tài khoản chưa gọi được công cụ plugin nào.
+- Tập đã khai: `access.provider_kinds()` (rỗng khi không có nhà cấp quyền hay không khai gì). Cài lại thay cả tập,
+  gỡ plugin là quên. `kinds` là danh sách tên; một chuỗi đơn là một loại. Tên lõi không biết vẫn giữ (cho lõi mới hơn)
+  kèm một dòng cảnh báo trên stderr, vì thường là gõ nhầm. Ô nhà cấp quyền là một bộ `(fn, tên, loại đã khai)` gán một
+  lần dưới khoá, nên lúc nạp lại không bao giờ ghép `fn` cũ với tập loại rỗng.
+- Liệt kê loại bằng tên, đừng truyền chính `access.DECLARED_KINDS`: lõi sau thêm loại mới thì gói đó bỗng "khai" cả
+  loại nó không biết trả lời, mất câu dự phòng.
+- Gói phải chạy cả trên lõi cũ (chưa có `kinds`) thì dò tính năng:
+  `try: ctx.register_permission_provider(fn, kinds=[...])` rồi `except TypeError: ctx.register_permission_provider(fn)`.
+  Lõi cũ không hỏi loại mới nào, nên đường lùi không mất gì.
+- Chưa chỗ nào gọi các hàm này ngoài test (`tests/python/test_access_kinds.py`). Chỗ áp quyền đến cùng tính năng ở
+  các việc C3 đến C8; hợp đồng plugin (`plugin_api.contract()`) đã ghi các loại, khoá và cấp bậc mới.
+
 ## Thư mục làm brain (từ 2026-12-14)
 
 Brain là thư mục nằm thẳng trong `BRAINS_DIR`, kể cả một liên kết (symlink, junction) đặt ở đó. Brain liên kết được
