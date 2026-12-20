@@ -17,8 +17,8 @@ Rules this module holds:
   on the machine in as the owner would hand them every account's data.
 - Locking or removing an account ends its sessions at once and its API tokens stop being accepted
   (`config.session_user`, `config.verify_api_token` ask `usable`), and its running chat turns are stopped
-  (`on_closed`). A lock keeps its data. A removal detaches or deletes everything keyed by its id
-  (`_forget_everywhere`), because the id can be taken again.
+  (`on_closed`). A lock keeps its data, its own Sub Brain included. A removal detaches or deletes everything keyed by
+  its id (`_forget_everywhere`), because the id can be taken again; its own Sub Brain stays and becomes the owner's.
 - The file is private to the server user and holds no secret that can be read back, only password hashes. It is
   still a credential file: `secret_guard` keeps engines away from it, and git and the Docker image leave it out.
 - A file that is there but cannot be read is not "no accounts". Nobody in it can sign in, sign-in stays required,
@@ -231,6 +231,8 @@ def create(user_id, name="", password="") -> dict:
         records[clean] = rec
         _write(records)
     # Leftovers of an account of the same name removed before 0.756 (or by hand): the new one starts with nothing.
+    # Outside the lock, after the record is written. This also releases any own Sub Brain key still naming this id
+    # (own_sub_brain.release_account, a step of _forget_everywhere), say one a restored backup brought back.
     _forget_everywhere(clean)
     return _public(rec)
 
@@ -295,8 +297,9 @@ def _forget_everywhere(clean) -> None:
     """Everything else keyed by a removed account's id (2026-12-17). Ids are sign-in names and can be reused, so
     without this a new account with the same name would inherit the old one's teams, chats, jobs, links, bell, uploads
     and the record of its engine grants. Its team rows turn "removed"; its chats, jobs and links move to a
-    `REMOVED_PREFIX` id (history kept, owned by nobody); its bell items, uploads and grant record are deleted. Each step
-    stands alone: one store that fails never stops the others."""
+    `REMOVED_PREFIX` id (history kept, owned by nobody); its bell items, uploads and grant record are deleted; its own
+    Sub Brains are released and stay as the owner's (own_sub_brain.release_account). Each step stands alone: one store
+    that fails never stops the others."""
     gone = REMOVED_PREFIX + secrets.token_hex(6)
     state = cfgmod.STATE_DIR
 
@@ -339,7 +342,12 @@ def _forget_everywhere(clean) -> None:
         import engine_grants
         engine_grants.forget(clean)
 
-    for step in (team_rows, chats, jobs, links, bell, uploads, grants):
+    def sub_brains():
+        # Its own Sub Brains stay on disk and become the owner's (2026-12-18, own_sub_brain.py).
+        import own_sub_brain
+        own_sub_brain.release_account(clean)
+
+    for step in (team_rows, chats, jobs, links, bell, uploads, grants, sub_brains):
         try:
             step()
         except Exception as e:  # noqa: BLE001 - the account is gone either way

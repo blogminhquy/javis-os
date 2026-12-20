@@ -18,8 +18,9 @@ The rules kept here, so every caller agrees on them:
 - What a turn reads from the main brain goes through `readable_parent` (D10, 2026-12-17): the owner, the owner's
   background work and a customer bot the owner set up read it as before; a signed-in account that is not the owner
   reads it only while it may open the main brain itself (access.brain_allowed). A grant of a sub brain alone never
-  opens its main brain. `parent_root` stays the structure (which brain a folder is drawn under), for listing, forks
-  and the checks before a brain is created or removed.
+  opens its main brain; the account's OWN Sub Brain does (own_sub_brain.py, 2026-12-18), read-only, through that
+  view. `parent_root` stays the structure (which brain a folder is drawn under), for listing, forks and the checks
+  before a brain is created or removed.
 """
 from __future__ import annotations
 
@@ -128,6 +129,11 @@ def readable_parent(root, account=None) -> Optional[Path]:
         return main
     try:
         import access
+        import own_sub_brain
+        # The account's own Sub Brain reads its main brain read-only through the Sub Brain view (own_sub_brain.py,
+        # 2026-12-18): the owner chose that main brain when making it. Opening the main brain itself still needs a grant.
+        if access.account_open(who) and own_sub_brain.is_own_root(who, root):
+            return main
         return main if access.brain_allowed(who, main.name) else None
     except Exception:  # noqa: BLE001 - a check that cannot answer opens nothing
         return None
@@ -159,19 +165,20 @@ def write_parent(root, main_folder) -> None:
     """Record (or, with "", remove) the main brain in the brain's own file. Other keys, such as the display name, are
     kept. The caller checks the rules first (`check_parent`)."""
     p = Path(str(root)) / brain_label.FILE
-    d = _read(root)
     name = _clean_folder(main_folder)
-    if name:
-        d[KEY] = name
-    else:
-        d.pop(KEY, None)
-    if d:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, p)
-    elif p.exists():
-        p.unlink()
+    with brain_label.file_lock(root):
+        d = _read(root)
+        if name:
+            d[KEY] = name
+        else:
+            d.pop(KEY, None)
+        if d:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_name(p.name + ".tmp")
+            tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp, p)
+        elif p.exists():
+            p.unlink()
 
 
 def check_parent(brains_dir, main_folder) -> str:

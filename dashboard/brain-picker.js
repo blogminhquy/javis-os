@@ -77,9 +77,11 @@
     return out;
   }
   // E2 (2026-12-17): what an account that is not the owner reads beside a brain it was granted: "read" when it may only
-  // read there, "yours" for a sub brain it may write in, "" otherwise (and always "" for the owner, writable "").
+  // read there, "yours" for a sub brain it may write in or its own Sub Brain (D11, `own`), "" otherwise (and always ""
+  // for the owner, writable "").
   function accessTag(x) {
     if (!x || !x.writable) return "";
+    if (x.own === "1") return "yours";
     if (x.writable === "0") return "read";
     return x.parent ? "yours" : "";
   }
@@ -120,6 +122,7 @@
                  brainName: o.dataset.brainName || "", movable: !grp && !!o.dataset.brainName,
                  parent: grp ? "" : (o.dataset.parent || ""),
                  custom: !!o.dataset.custom, pending: !!o.dataset.pending, writable: o.dataset.writable || "",
+                 own: o.dataset.own || "",
                  managed: !grp && !o.dataset.pending && (o.value === "brain" || !!o.dataset.brain) });
     });
     return out;

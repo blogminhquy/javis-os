@@ -14,6 +14,7 @@ import brain_label   # tên hiển thị của brain, tách khỏi thư mục (0
 import brain_export   # xuất/nhập cả bộ não thành một file .zip (2026-11-09)
 import brain_order   # thứ tự brain trong bảng chọn: chủ tự sắp, còn lại theo tên hiển thị (0.431.0)
 import sub_brain     # bộ não con: một brain lồng dưới bộ não chính, đọc được bộ não chính (F1, 2026-12-16)
+import own_sub_brain  # the own Sub Brain of an account: opened and written without a grant (D11, 2026-12-18)
 import vault_tree_prefs   # pinned folders and folders open by default in the Vault tree (2026-11-11)
 import default_brain   # which brain is the default: a choice since 2026-11-09, `Brain Default` until one is made
 import kept            # values the event loop reads from memory instead of waiting for the disk (2026-11-13)
@@ -11251,6 +11252,19 @@ def _brain_paths_changed() -> None:
 
 
 brain_ident.set_default_dir(_default_brain_dir)
+
+
+def _scaffold_own_sub_brain(root) -> None:
+    """own_sub_brain.create: seed a new Sub Brain as POST /brains/new seeds a brain, and lift a tombstone left by a brain
+    of the same folder deleted before."""
+    _ensure_brain_scaffold(root)
+    try:
+        git_brain.clear_tombstone(BRAINS_DIR, Path(str(root)).name)
+    except Exception as e:  # noqa: BLE001 - the brain is made either way
+        print(f"[own sub brain] tombstone of {Path(str(root)).name}: {e}", file=sys.stderr)
+
+
+own_sub_brain.set_hooks(scaffold=_scaffold_own_sub_brain, changed=lambda: _brain_paths_changed())
 
 
 def _brain_root(brain: str) -> str:
@@ -24856,13 +24870,19 @@ def _member_brain(user_id, brain) -> tuple:
 
 
 def _member_default_brain(user_id) -> str:
-    """The brain a NEW chat of this account opens on: its own default (user_prefs) while it may still open it, else
-    the install's ("brain"). A grant taken back makes the choice fall away quietly; it never opens anything."""
+    """The brain a NEW chat of this account opens on: its own default (user_prefs) while it may still open it, else its
+    own Sub Brain (own_sub_brain.py, 2026-12-18), else the install's ("brain"). A grant taken back makes the choice fall
+    away quietly; it never opens anything."""
     want = str(user_prefs.get(user_id).get("default_brain") or "").strip()
-    if not want:
-        return "brain"
-    root, why = _member_brain(user_id, want)
-    return want if root and not why else "brain"
+    if want:
+        root, why = _member_brain(user_id, want)
+        if root and not why:
+            return want
+    for own in own_sub_brain.find(user_id, brains_dir=BRAINS_DIR):
+        root, why = _member_brain(user_id, own["path"])
+        if root and not why:
+            return own["path"]
+    return "brain"
 
 
 def _member_model_refusal(user_id, settings, prov, model="") -> str:
@@ -25166,7 +25186,8 @@ async def ui_plugin_menu(request: Request):
 
 def _member_brains_sync(user_id) -> dict:
     """The brains an account may open, in the shape of GET /brains (E2). Each one carries `writable` (it may also write
-    there, access.brain_writable). The `dir` field is left out; `path` stays, as it is the brain's id in the picker."""
+    there, access.brain_writable) and `own` (its own Sub Brain, own_sub_brain.py, listed first). The `dir` field is left
+    out; `path` stays, as it is the brain's id in the picker."""
     data = _list_brains_sync()
     out = []
     for b in data.get("brains") or []:
@@ -25175,7 +25196,10 @@ def _member_brains_sync(user_id) -> dict:
         if why or not root:
             continue
         name = _member_brain_name(root)
-        out.append({**b, "writable": bool(name and access.brain_writable(user_id, name))})
+        own = bool(name) and own_sub_brain.is_own(user_id, name, BRAINS_DIR)
+        out.append({**b, "writable": bool(name and access.brain_writable(user_id, name)), "own": own})
+    # Its own Sub Brain first (2026-12-18): that is where a new chat of the account opens.
+    out.sort(key=lambda b: not b["own"])
     return {"brains": out}
 
 
@@ -42501,6 +42525,62 @@ browser_routes.register(app, browser_routes.BrowserDeps(
     has_session=lambda r: cfgmod.valid_session(r.cookies.get("javis_session", "")),
     brain_root=_brain_root, kept_files=_kept_files, state_dir=lambda: cfgmod.STATE_DIR,
     javis_port=lambda: int(os.getenv("JAVIS_PORT", "7777") or 7777)))
+
+
+# ── Own Sub Brains of accounts (D11, 2026-12-18, own_sub_brain.py) ─────────────────────────────────────────────────
+# Owner routes for the plugin that manages people and for the owner's own tools. Kept near the end of the file, before
+# /batch which stays last, so the order of every route registered before stays as it was.
+
+def _own_sub_brain_error(code) -> tuple:
+    """(HTTP status, sentence for the screen) for an own_sub_brain.OwnSubBrainError code."""
+    if code == "unknown_account":
+        return 404, localefmt.chu("Không có tài khoản này.", "There is no such account.")
+    if code == "missing":
+        return 404, localefmt.chu("Không có bộ não chính này.", "That main brain does not exist.")
+    if code == "nested":
+        return 400, localefmt.chu("Brain này là bộ não con, không chứa được bộ não con khác.",
+                                  "That brain is a sub brain, so it cannot hold another sub brain.")
+    if code == "no_name":
+        return 400, localefmt.chu("Không đặt được tên thư mục cho bộ não con này.",
+                                  "No folder name could be made for this sub brain.")
+    return 400, localefmt.chu("Bộ não chính không hợp lệ", "Invalid main brain")
+
+
+@app.post("/accounts/{user_id}/sub-brain")
+async def account_sub_brain_new(user_id: str, parent: str = Form(""), name: str = Form("")):
+    """Make the own Sub Brain of an account under the main brain `parent` (own_sub_brain.py, 2026-12-18), or hand back
+    the one it already has there (`created` false). The folder is named after the account unless `name` is given."""
+    try:
+        made = await asyncio.to_thread(own_sub_brain.create, user_id, parent if isinstance(parent, str) else "",
+                                       name if isinstance(name, str) else "", BRAINS_DIR)
+    except own_sub_brain.OwnSubBrainError as e:
+        status, words = _own_sub_brain_error(e.code)
+        return JSONResponse({"ok": False, "code": e.code, "error": words}, status_code=status)
+    except OSError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    return {"ok": True, **made}
+
+
+@app.get("/accounts/{user_id}/sub-brains")
+async def account_sub_brains(user_id: str):
+    """The own Sub Brains of an account (own_sub_brain.find), locked accounts included."""
+    return {"ok": True, "sub_brains": await asyncio.to_thread(own_sub_brain.find, user_id, None, BRAINS_DIR)}
+
+
+@app.post("/accounts/{user_id}/sub-brain/release")
+async def account_sub_brain_release(user_id: str, brain: str = Form("")):
+    """Release one own Sub Brain of an account (`brain`, its folder): the folder stays, as an ordinary Sub Brain of the
+    owner."""
+    def go():
+        for item in own_sub_brain.find(user_id, None, BRAINS_DIR):
+            if item["folder"] == str(brain or ""):
+                return own_sub_brain.release(item["path"])
+        return False
+    if not await asyncio.to_thread(go):
+        return JSONResponse({"ok": False, "error": localefmt.chu("Tài khoản này không có bộ não con đó.",
+                                                                 "This account has no such sub brain.")},
+                            status_code=404)
+    return {"ok": True, "folder": str(brain)}
 
 
 # Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one

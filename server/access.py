@@ -222,10 +222,21 @@ def connection_level(user_id, connection_id, /, **about) -> str:
         return ""
 
 
+def _own_sub_brain(user_id, brain) -> bool:
+    """Is `brain` (a name of the brain list) the own Sub Brain of this active account (own_sub_brain.py)."""
+    try:
+        import own_sub_brain
+        return own_sub_brain.is_own(user_id, brain)
+    except Exception as e:  # noqa: BLE001 - in doubt, not its own
+        print(f"[access] cannot tell whose Sub Brain this is, answering no: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+
+
 def brain_allowed(user_id, brain, /, **about) -> bool:
     """May an account open this brain in its chat.
 
-    The owner: always. Another account: only an open account the provider says yes to, asked
+    The owner: always. The account's own Sub Brain (own_sub_brain.py, 2026-12-18): yes while the account is open
+    (account_open: active, and a provider installed), without asking the provider for a grant. Another account: only an open account the provider says yes to, asked
     {"need": "member", "kind": "brain", "brain": <the brain folder's name>}. No provider, an account that is not open,
     a provider that raises: no. Never raises."""
     try:
@@ -235,6 +246,12 @@ def brain_allowed(user_id, brain, /, **about) -> bool:
         brain = str(brain or "")
         if not principal.known or not brain:
             return False
+        # Every answer for an account starts with "is it open" (D12): no provider installed, a lock or a removal closes
+        # its own Sub Brain too.
+        if not account_open(principal.user_id):
+            return False
+        if _own_sub_brain(principal.user_id, brain):
+            return True
         ask = _current_provider()
         if ask is None:
             return False
@@ -257,8 +274,12 @@ def brain_writable(user_id, brain, /, **about) -> bool:
     The owner: always. Another account: only an open account that may still open the brain (`brain_allowed`, so taking
     opening away also stops writing) and that the provider says yes to, asked
     {"need": "member", "kind": "brain_write", "brain": <the brain's name in the list>}. A provider gives it to whoever
-    may write there (an admin of a shared brain, a person in their own Sub Brain). No provider, an account that is not
-    open, a provider that raises: no. Never raises."""
+    may write there (an admin of a shared brain). No provider, an account that is not open, a provider that raises: no.
+    Never raises.
+
+    An account's own Sub Brain (own_sub_brain.py, 2026-12-18) is decided here, not by the provider: its account writes
+    there while it is open (account_open, so only while a provider is installed), and no other account ever does, whatever the provider answers (another account may only
+    read it, with a normal brain grant)."""
     try:
         principal = identity.user(user_id)
         if principal.is_owner:
@@ -266,6 +287,12 @@ def brain_writable(user_id, brain, /, **about) -> bool:
         brain = str(brain or "")
         if not principal.known or not brain:
             return False
+        if not account_open(principal.user_id):     # D12: no provider, no write, own Sub Brain included
+            return False
+        import own_sub_brain
+        owner = own_sub_brain.owner_of_name(brain)
+        if owner:
+            return owner == principal.user_id and own_sub_brain.is_own(principal.user_id, brain)
         ask = _current_provider()
         if ask is None:
             return False

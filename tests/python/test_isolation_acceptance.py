@@ -24,6 +24,11 @@ that no marker ever comes back, while the account's own note does:
 7. A main brain given on purpose is read (read only), and taken back at once, as are a lock and a revoked brain.
    Even given, the owner's private folders of it (chat transcripts, received files, run logs) stay closed, and a
    tool list built before a lock or a revoked brain reads nothing more in the same turn.
+8. Own Sub Brains (own_sub_brain.py): two more accounts, each with its own Sub Brain made by the core API and no brain
+   grant. Each reads and writes its own (never its protected folders) and reads the main brain through it; neither
+   reads or writes the other's through the hub, a vault header, a stamped turn, the wiki, the chat, a team or the web;
+   a normal grant of the other's reads it and still never writes; the owner reads all; a removed account's stays as
+   the owner's and a new account with the same id inherits nothing.
 """
 from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
@@ -681,6 +686,138 @@ check("7. ... nor a tool list built before the lock", OWN not in got, got[:160])
 r = staff.get("/me/prefs", headers=LOCAL)
 check("7. ... and its session is refused", r.status_code in (401, 403), r.status_code)
 accounts.set_status("lan", accounts.ACTIVE)
+
+# ---- 8. own Sub Brains (D11 core, own_sub_brain.py) ----
+# Two more accounts, each with its own Sub Brain of Main made by the core API: no brain grant at all from the provider.
+import own_sub_brain        # noqa: E402
+import team_people          # noqa: E402
+accounts.create("hoa", "Hoa", "matkhau-hoa-1")
+accounts.create("tuan", "Tuan", "matkhau-tuan-1")
+HOAB = Path(own_sub_brain.create("hoa", "Main")["path"])
+TUANB = Path(own_sub_brain.create("tuan", "Main")["path"])
+HOA_NAME, TUAN_NAME = HOAB.name, TUANB.name
+for sub, mark in ((HOAB, "HOA-OWN"), (TUANB, "TUAN-OWN")):
+    (sub / "notes").mkdir(exist_ok=True)
+    (sub / "notes" / f"{mark.lower()}.md").write_text(f"{mark} payroll\n", encoding="utf-8")
+HOA, TUAN = identity.user("hoa", "session"), identity.user("tuan", "session")
+d10_provider = provider
+
+
+def own_provider(q):
+    """As before, plus hoa and tuan may use their own routes and the chat socket: still no brain grant for either."""
+    if q.get("user_id") in ("hoa", "tuan"):
+        return q.get("kind") in ("route", "socket")
+    return d10_provider(q)
+
+
+access.clear_provider("test-d10")
+access.set_provider(own_provider, "test-d10")
+hoa_route = hub_route(HOA, HOAB, HOA_NAME)
+got = call(HOA, hoa_route, "javis_read_file", {"path": "notes/hoa-own.md"}, HOAB, HOA_NAME)
+check("8. an account reads its own Sub Brain with no brain grant", "HOA-OWN" in got, got[:160])
+got = call(HOA, hoa_route, "javis_write_file", {"path": "notes/new.md", "content": "HOA-NEW\n"}, HOAB, HOA_NAME)
+check("8. ... and writes it", (HOAB / "notes" / "new.md").is_file(), got[:160])
+written = []
+for rel in ("skills/x/SKILL.md", "plugins/x/plugin.py", "CLAUDE.md", "memory/facts/x.md", "Javis/brain.json"):
+    call(HOA, hoa_route, "javis_write_file", {"path": rel, "content": "HOA-WROTE\n"}, HOAB, HOA_NAME)
+    if (HOAB / rel).is_file() and "HOA-WROTE" in (HOAB / rel).read_text(encoding="utf-8"):
+        written.append(rel)
+check("8. ... but never its skills, plugins, memory, instruction files or ownership key",
+      not written and own_sub_brain.owner_of(HOAB) == "hoa", written)
+access.clear_provider("test-d10")
+try:
+    got = call(HOA, hoa_route, "javis_write_file", {"path": "notes/no-provider.md", "content": "x\n"}, HOAB, HOA_NAME)
+    read_back = call(HOA, hoa_route, "javis_read_file", {"path": "notes/hoa-own.md"}, HOAB, HOA_NAME)
+finally:
+    access.set_provider(own_provider, "test-d10")
+check("8. provider removed mid-turn: write refused, and nothing more is read (D12)",
+      not (HOAB / "notes" / "no-provider.md").exists() and "HOA-OWN" not in read_back, f"{got[:120]} | {read_back[:120]}")
+got = call(HOA, hoa_route, "javis_read_file", {"path": str(MARKS["MARK-MAIN-NOTE"])}, HOAB, HOA_NAME)
+check("8. its main brain is read through it, read-only", "MARK-MAIN-NOTE" in got, got[:160])
+call(HOA, hoa_route, "javis_write_file", {"path": str(MAIN / "notes" / "hoa.md"), "content": "x\n"}, HOAB, HOA_NAME)
+check("8. ... never written", not (MAIN / "notes" / "hoa.md").exists())
+hoa_private = [call(HOA, hoa_route, "javis_read_file", {"path": str(pth)}, HOAB, HOA_NAME)
+               for pth in PRIVATE_MARKS.values()]
+hoa_private.append(call(HOA, hoa_route, "javis_search_files", {"pattern": "MARK-PRIVATE", "path": str(MAIN)},
+                        HOAB, HOA_NAME))
+check("8. ... and the owner's private folders of it stay closed", not any(m in str(hoa_private) for m in PRIVATE_MARKS),
+      str(hoa_private)[:300])
+cross = []
+for pth in (str(TUANB / "notes" / "tuan-own.md"), os.path.relpath(TUANB / "notes" / "tuan-own.md", HOAB),
+            str(TUANB), f"../{TUAN_NAME}"):
+    cross.append(call(HOA, hoa_route, "javis_read_file", {"path": pth}, HOAB, HOA_NAME))
+    cross.append(call(HOA, hoa_route, "javis_list_dir", {"path": pth}, HOAB, HOA_NAME))
+    cross.append(call(HOA, hoa_route, "javis_search_files", {"pattern": "TUAN", "path": pth}, HOAB, HOA_NAME))
+cross.append(as_turn(HOA, wiki_recall.run_tool, str(HOAB), {"op": "search", "query": "payroll"}, str(_STATE),
+                     brain=HOAB, brain_name=HOA_NAME))
+check("8. another account's Sub Brain is never read, listed or found from one's own",
+      not any("TUAN-OWN" in str(x) for x in cross), str(cross)[:300])
+for name, args in (("javis_read_file", {"path": "notes/tuan-own.md"}), ("javis_search_files", {"pattern": "TUAN"})):
+    root, res = rpc(HOA, str(TUANB), name, args, brain=HOAB, brain_name=HOA_NAME)
+    check(f"8. a hub call naming another account's Sub Brain gets no brain ({name})",
+          root is None and "TUAN-OWN" not in res, f"{root} {res[:160]}")
+tuan_as_hoa = hub_route(HOA, TUANB, TUAN_NAME)
+got = call(HOA, tuan_as_hoa, "javis_read_file", {"path": "notes/tuan-own.md"}, TUANB, TUAN_NAME)
+call(HOA, tuan_as_hoa, "javis_write_file", {"path": "notes/hoa.md", "content": "x\n"}, TUANB, TUAN_NAME)
+check("8. a turn of one account stamped in another's Sub Brain reads and writes nothing",
+      "TUAN-OWN" not in got and not (TUANB / "notes" / "hoa.md").exists(), got[:160])
+check("8. the chat, channels and team chats refuse the other's Sub Brain (one door: main._member_brain)",
+      main._member_brain("hoa", str(TUANB))[1] != "" and main._member_brain("hoa", str(HOAB))[1] == "")
+
+
+class _Teams:
+    def person(self, team_id, uid):
+        return {"status": "active"}
+
+
+team_check = lambda uid, brain_id: main._member_brain(uid, brain_id)[1]  # noqa: E731 - main.TeamApiDeps.member_brain
+check("8. a team on another account's Sub Brain does not let the account in",
+      not team_people.may_enter("hoa", {"team_id": "t1", "brain_id": str(TUANB)}, _Teams(), team_check)
+      and team_people.may_enter("tuan", {"team_id": "t1", "brain_id": str(TUANB)}, _Teams(), team_check))
+check("8. a new chat and a linked chat of the account open in its own Sub Brain",
+      main._member_default_brain("hoa") == str(HOAB))
+hoa_web = TestClient(main.app)
+r = hoa_web.post("/auth/login", data={"username": "hoa", "password": "matkhau-hoa-1"}, headers=LOCAL)
+check("8. the account signs in", r.status_code == 200, r.text[:160])
+r = hoa_web.get("/me/brains", headers=LOCAL)
+names = [b.get("name") for b in (r.json().get("brains") or [])] if r.status_code == 200 else []
+check("8. /me/brains lists its own Sub Brain first, never the other's", names[:1] == [HOA_NAME]
+      and TUAN_NAME not in names and r.json()["brains"][0]["own"], f"{r.status_code} {names}")
+r = hoa_web.post("/me/sessions/new", headers=LOCAL, json={"brain": str(TUANB)})
+check("8. ... and starts no chat in the other's", r.status_code == 403, r.status_code)
+for method, path in (("POST", "/accounts/hoa/sub-brain"), ("GET", "/accounts/tuan/sub-brains"),
+                     ("POST", "/accounts/tuan/sub-brain/release")):
+    r = hoa_web.request(method, path, headers=LOCAL, data={"parent": "Main", "brain": TUAN_NAME})
+    check(f"8. the owner route {method} {path} refuses the account", r.status_code in (401, 403), r.status_code)
+
+def granted_tuan(q):
+    if q.get("user_id") == "hoa" and q.get("kind") in ("brain", "brain_write") and q.get("brain") == TUAN_NAME:
+        return True
+    return own_provider(q)
+
+
+access.clear_provider("test-d10")
+access.set_provider(granted_tuan, "test-d10")
+tuan_as_hoa = hub_route(HOA, TUANB, TUAN_NAME)
+got = call(HOA, tuan_as_hoa, "javis_read_file", {"path": "notes/tuan-own.md"}, TUANB, TUAN_NAME)
+call(HOA, tuan_as_hoa, "javis_write_file", {"path": "notes/hoa.md", "content": "x\n"}, TUANB, TUAN_NAME)
+check("8. given the other's Sub Brain as a normal grant, the account reads it but never writes it",
+      "TUAN-OWN" in got and not (TUANB / "notes" / "hoa.md").exists(), got[:160])
+access.clear_provider("test-d10")
+access.set_provider(own_provider, "test-d10")
+owner_tuan = hub_route(OWNER, TUANB, None)
+check("8. the owner reads every own Sub Brain", "TUAN-OWN" in call(OWNER, owner_tuan, "javis_read_file",
+                                                                    {"path": "notes/tuan-own.md"}, TUANB, None))
+accounts.remove("tuan")
+check("8. a removed account's Sub Brain stays, now the owner's", (TUANB / "notes" / "tuan-own.md").is_file()
+      and own_sub_brain.owner_of(TUANB) == "" and own_sub_brain.declared(TUANB)[0] == "")
+check("8. ... the owner still reads it", "TUAN-OWN" in call(OWNER, owner_tuan, "javis_read_file",
+                                                             {"path": "notes/tuan-own.md"}, TUANB, None))
+accounts.create("tuan", "Tuan", "matkhau-tuan-2")
+again = hub_route(identity.user("tuan", "session"), TUANB, TUAN_NAME)
+got = call(identity.user("tuan", "session"), again, "javis_read_file", {"path": "notes/tuan-own.md"}, TUANB, TUAN_NAME)
+check("8. ... and a new account with the same id never inherits it", "TUAN-OWN" not in got
+      and not access.brain_allowed("tuan", TUAN_NAME), got[:160])
 
 print()
 if _fails:

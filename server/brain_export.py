@@ -385,6 +385,40 @@ def _off_reminders(root: Path) -> int:
     return n
 
 
+# Keys of Javis/brain.json an imported brain never keeps (2026-12-18). `account` makes a Sub Brain an account's own
+# (own_sub_brain.py) and `parent` hangs it under a main brain (sub_brain.py). An account can read its own brain.json, so a
+# zip it hands the owner must not make it the owner of a brain, or put a brain under a main brain it then reads. The
+# brain comes in as a main brain of the owner; making it a Sub Brain again is the owner's own step.
+IMPORT_DROPPED_KEYS = ("account", "parent")
+
+
+def _drop_structure_keys(root: Path) -> list:
+    """Remove IMPORT_DROPPED_KEYS from the brain's own Javis/brain.json. Returns the keys removed. A file that cannot be
+    read as a JSON object is removed whole: whatever it holds cannot be checked."""
+    p = root / brain_label.FILE
+    if not p.is_file():
+        return []
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = None
+    if not isinstance(d, dict):
+        p.unlink()
+        return ["brain.json"]
+    gone = [k for k in IMPORT_DROPPED_KEYS if k in d]
+    if not gone:
+        return []
+    for k in gone:
+        d.pop(k, None)
+    if d:
+        tmp = p.with_name(p.name + ".import")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, p)
+    else:
+        p.unlink()
+    return gone
+
+
 def import_zip(fileobj, brains_dir, filename: str = "", label: str = "", work_dir=None) -> dict:
     """Unpack a brain file into a NEW folder of `brains_dir`. Returns {name, path, label, files, paused}.
     Raises BadFile or TooBig; nothing is left behind when it raises.
@@ -458,6 +492,7 @@ def import_zip(fileobj, brains_dir, filename: str = "", label: str = "", work_di
             if not files:
                 raise BadFile("empty")
             paused = {"plugins": _off_plugins(tmp), "loops": _off_loops(tmp), "reminders": _off_reminders(tmp)}
+            dropped = _drop_structure_keys(tmp)
             final = _unique_folder(brains_dir, folder)
             shutil.move(str(tmp), str(final))   # a rename on the same disk, a copy across disks
         except BaseException:
@@ -466,7 +501,8 @@ def import_zip(fileobj, brains_dir, filename: str = "", label: str = "", work_di
 
     want = (label or "").strip() or str(manifest.get("label") or "") or brain_label.display(final)
     shown = brain_label.write(final, _unique_label(brains_dir, want, final) or final.name)
-    return {"name": final.name, "path": str(final), "label": shown, "files": files, "paused": paused}
+    return {"name": final.name, "path": str(final), "label": shown, "files": files, "paused": paused,
+            "dropped": dropped}
 
 
 # ---- export in the background: start, poll, download ----

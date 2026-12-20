@@ -399,8 +399,8 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   của chủ, `main.log_conversation`), `inbox/` (file Telegram và file khách gửi), `Javis/loop-log/`, `Javis/learn-log/`,
   `Javis/learn-staging/`, `memory/agents/<slug>/runs/`, `.javis-agy/`, và `Javis/learned/**/*.private.json`. Đó là
   đúng những chỗ bản sao lưu git của brain bỏ ra (`git_brain.py`). Lượt của tài khoản không đọc, không liệt kê, không
-  tìm thấy chúng, kể cả khi được mở brain đó hay brain chính của Sub Brain; so khớp không phân biệt hoa thường, bỏ dấu
-  chấm và khoảng trắng cuối tên, như luật cấm ghi. Tìm kiếm của tài khoản đi đường Python với bộ lọc (`coding_files.tim`
+  tìm thấy chúng, kể cả khi được mở brain đó, brain chính của Sub Brain, hay đọc brain chính qua Sub Brain riêng; so
+  khớp không phân biệt hoa thường, bỏ dấu chấm và khoảng trắng cuối tên, như luật cấm ghi. Tìm kiếm của tài khoản đi đường Python với bộ lọc (`coding_files.tim`
   nhận `skip`), không dùng ripgrep. Tri thức đã chưng (`memory/MEMORY.md`, `memory/facts/`, wiki, notes, skills) vẫn đọc
   được: brain được chia sẻ là để dùng phần đó. Thêm một thư mục chủ ghi nhật ký riêng vào brain thì thêm vào
   `_ACCOUNT_PRIVATE_DIRS`. Hiện không có route HTTP nào của tài khoản đọc file brain; route mới như vậy phải hỏi cùng luật.
@@ -429,10 +429,48 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   `mcp_hub._account_write_refusal` theo tên brain mà lượt mang (`turn["brain_name"]`, `main._member_brain_name`).
   Lượt không mang tên thì không ghi gì. Ghi chỉ rơi vào đúng brain của lượt (`turn["brain"]`): lời gọi hub chỉ sang
   kho khác (header X-Javis-Vault) bị từ chối. Mất quyền mở brain là mất luôn quyền ghi. Một kết nối được cấp ở mức ghi
-  vẫn ghi ra ngoài theo kết nối đó, không cần `brain_write`. Nhà cấp quyền trả lời có cho người được ghi (Admin của brain chung, người
-  trong Sub Brain riêng của họ khi có F1). Brain chỉ đọc thì prompt có khối `member_chat.READ_ONLY_NOTE`. Dù được
-  ghi, tài khoản vẫn không ghi được các vùng ở mục trên (memory, skills, plugins, file chỉ dẫn...), nên Sub Brain
-  của người khác không bao giờ có plugin do họ đặt vào.
+  vẫn ghi ra ngoài theo kết nối đó, không cần `brain_write`. Nhà cấp quyền trả lời có cho người được ghi (Admin của
+  brain chung); Sub Brain riêng của tài khoản thì lõi tự quyết (mục dưới). Brain chỉ đọc thì prompt có khối
+  `member_chat.READ_ONLY_NOTE`. Dù được ghi, tài khoản vẫn không ghi được các vùng ở mục trên (memory, skills, plugins,
+  file chỉ dẫn...), nên Sub Brain của người khác không bao giờ có plugin do họ đặt vào.
+- Sub Brain riêng của tài khoản (D11 lõi, 2026-12-18, `server/own_sub_brain.py`). Mỗi tài khoản không phải chủ có thể
+  có Sub Brain riêng của một brain chính, không cần nhà cấp quyền tick (vẫn cần có nhà cấp quyền đang cài để tài
+  khoản đăng nhập và mở được nó, D12). Là tính năng lõi miễn phí: gỡ plugin quản lý
+  người dùng thì thư mục vẫn nằm đó, chủ mở như brain thường.
+  - Lưu chủ sở hữu: khoá `account` trong `Javis/brain.json` của chính Sub Brain, cạnh `parent` (F1) và tên hiển thị:
+    `{"id": <mã tài khoản>, "since": <created của tài khoản trong accounts.py>}`. `Javis/` tài khoản không ghi được,
+    nên chỉ chủ và lõi đổi khoá. Khoá đi theo bản sao lưu git; `since` buộc nó vào đúng một bản ghi tài khoản, nên
+    tài khoản tạo sau cùng mã (sau khi xoá, hay trên máy khác được đồng bộ) không bao giờ là chủ, kể cả khi khoá chưa
+    được gỡ. Chỉ Sub Brain của danh sách brain (`sub_brain.parent_root` khác None) mới có chủ: khoá trên brain chính,
+    hay trên Sub Brain mất brain chính, không cho ai gì.
+  - API lõi (plugin dùng qua `ctx.own_sub_brains()`, chỉ plugin kèm app hay của gói đã cài): `create(user_id, parent,
+    name="")` tạo dưới brain chính `parent` (tên thư mục, bắt buộc), đặt theo tên tài khoản, tên thư mục không trùng
+    thư mục hay tên hiển thị brain khác, gọi lại thì trả cái đã có dưới brain chính đó; `find(user_id, parent=None)`;
+    `release(root)`; `release_account(user_id)`; `owner_of(root)`. Route của chủ (lớp `owner`, đặt cuối `main.py`,
+    ngay trước `/batch`, để thứ tự route cũ giữ nguyên): `POST /accounts/{user_id}/sub-brain` (form `parent`,
+    `name`), `GET /accounts/{user_id}/sub-brains`, `POST /accounts/{user_id}/sub-brain/release` (form `brain`).
+  - Quyền: `access.brain_allowed` và `access.brain_writable` trả có cho Sub Brain riêng mà không cần quyền cấp, nhưng
+    chỉ khi tài khoản đang mở (`access.account_open`: còn hoạt động VÀ có nhà cấp quyền đang cài, D12). Mọi câu trả
+    lời cho tài khoản trong hai hàm đó và trong `sub_brain.readable_parent` đều hỏi `account_open` trước, nên gỡ nhà
+    cấp quyền giữa lượt thì lần ghi, lần đọc kế bị từ chối, kể cả trong Sub Brain riêng. Tài khoản khác không bao giờ
+    ghi vào Sub Brain riêng của người khác, dù nhà cấp quyền trả có `brain_write`; chỉ đọc được khi được cấp như brain
+    thường.
+  - Nhập brain từ file zip (`brain_export.import_zip`) luôn bỏ khoá `account` và `parent` trong `Javis/brain.json`:
+    tài khoản đọc được `brain.json` của chính nó (biết `since`), nên zip do nó đưa không được làm nó thành chủ hay gắn
+    brain vào brain chính nào. Brain nhập vào là brain chính, của chủ; muốn làm Sub Brain thì chủ tạo lại.
+  - `Javis/brain.json` có một khoá ghi chung theo đường dẫn file (`brain_label.file_lock`), dùng ở `brain_label.write`,
+    `sub_brain.write_parent` và `own_sub_brain._write_key`, để ghi tên, brain chính và chủ cùng lúc không mất khoá nào.
+  - Đọc brain chính: Sub Brain riêng đọc brain chính của nó ở chế độ chỉ đọc qua lối F1 (`sub_brain.readable_parent`):
+    note, bộ nhớ đã chưng, wiki, agent, skill, workflow dùng chung. Thư mục riêng của chủ (`account_private_rel`) vẫn
+    đóng. Mở thẳng brain chính trong chat vẫn cần quyền cấp. Lý do: chủ chọn brain chính khi tạo Sub Brain cho người
+    đó, nên chọn brain chính là đồng ý chia tri thức của nó; đặt Sub Brain của người làm dưới brain công ty, đừng dưới
+    brain cá nhân của chủ.
+  - Mặc định: cuộc chat mới (web, kênh gắn) mở ở Sub Brain riêng khi tài khoản chưa chọn Brain mặc định còn mở được
+    (`main._member_default_brain`). `GET /me/brains` xếp nó đầu, mang `own: true`; bộ chọn brain hiện nhãn "Của bạn"
+    và chọn sẵn nó khi trình duyệt chưa lưu lựa chọn nào.
+  - Xoá tài khoản: `accounts._forget_everywhere` gỡ khoá (`release_account`), thư mục ở lại và thành của chủ; tạo lại
+    tài khoản cùng mã cũng gỡ khoá cũ còn sót (`accounts.create` gọi `_forget_everywhere` sau khi ghi bản ghi, ngoài
+    khoá của accounts). `find` giữ kết quả vài giây theo mtime của thư mục brain và từng `brain.json`. Khoá tài khoản: không mở được, dữ liệu giữ nguyên.
 - File gửi vào khung chat tách theo người (A2, 2026-12-15, `staging_area.py`). Chủ giữ nguyên thư mục
   `.staging`; tài khoản khác tải vào `.staging/accounts/<mã>/`. `/upload` và `/upload/raw` là route member, chỉ
   tìm tên trong ngăn của người gọi. File của tài khoản có trần (`staging_area.ACCOUNT_FILE_MAX`, `ACCOUNT_TOTAL_MAX`),
@@ -594,7 +632,8 @@ Tài khoản đã đăng nhập mà không phải chủ chat trong một làn b�
   (`renderPluginPage`), chữ vào bộ dịch dưới `plugin.<slug>.` (`JavisI18n.addStrings`). Không plugin nào thì menu y như
   cũ. Cùng lúc: `dashboard/account-mode.js` cho biết trình duyệt đang là chủ hay tài khoản khác (`JavisAccount`), và
   bộ chọn brain của tài khoản đọc `GET /me/brains` (member): chỉ brain được mở, mỗi cái kèm `writable`, không có nút
-  tạo, tải lên, thư mục ngoài, xuất, đổi tên, đánh sao, xoá, sắp xếp, kể cả Sub Brain của chính họ.
+  tạo, tải lên, thư mục ngoài, xuất, đổi tên, đánh sao, xoá, sắp xếp, kể cả Sub Brain của chính họ (mang `own`,
+  xếp đầu, mục Sub Brain riêng ở trên).
 - Mức dùng theo người (E4a, 2026-12-15): mỗi dòng `usage-events.jsonl` ghi từ `usage_store.record` có khoá `who`
   lấy từ lượt đang chạy (`usage_store.who`): `user` (`identity.turn_user`), `brain` (tên trong danh sách brain, như
   khi cấp quyền, qua `usage_store.BRAIN_LABEL` do main.py gắn), `conversation`, `channel`. Lượt mới hay việc nền mới
