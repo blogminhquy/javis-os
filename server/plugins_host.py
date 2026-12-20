@@ -680,7 +680,7 @@ class PluginContext:
         if self.source not in ("bundled", "pack"):
             raise PermissionError(f"only a bundled plugin or a plugin of an installed pack may {what}")
 
-    def create_invite(self, account_id: str, reset: bool = False) -> dict:
+    def create_invite(self, account_id: str, reset: bool = False, deliver: Optional[str] = None) -> dict:
         """A one-time link for an account to set its own password: {"url_path": "/invite#<token>", "expires": epoch
         seconds, "reset": bool}. Show the link once and do not store it: the token is in `url_path` only, in its
         fragment, so browsers never send it to the server (prefix it with the address people open Javis at). Valid 7
@@ -689,10 +689,38 @@ class PluginContext:
         Without `reset` the account must have no password yet (one made with `ctx.accounts().create(id, name)`). With
         `reset=True` the account's password and sessions end now, and the link sets a new one. A newer link replaces
         the account's earlier one. Raises invites.InviteError (`code`: unknown, locked, has_password,
-        owner_has_no_password). Only for a bundled plugin or a plugin of an installed pack."""
+        owner_has_no_password). Only for a bundled plugin or a plugin of an installed pack.
+
+        `deliver="linked_chat"` (C11): the core sends the full link to the account's own linked Telegram or Zalo chat
+        (`linked_chats`) and the plugin never sees it. Sent: {"delivered": "telegram" | "zalo", "expires", "reset"},
+        no `url_path`. Not sent: {"delivered": "", "reason": "no_linked_chat" | "no_public_address" | "send_failed"}
+        and nothing changed (no link made, the password of a reset kept, the earlier link still working); the link is
+        never handed back instead. With a reset the password and sessions end only once the link was sent."""
         self._account_manager("make invite links")
+        if deliver not in (None, "", "linked_chat"):
+            raise ValueError("deliver must be None or 'linked_chat'")
+        if deliver:
+            import invite_delivery
+            return invite_delivery.deliver(account_id, reset=bool(reset), source=f"plugin:{self.slug}")
         import invites
         return invites.create(account_id, reset=bool(reset), source=f"plugin:{self.slug}")
+
+    def linked_chats(self, account_id: str) -> list:
+        """The channels `create_invite(..., deliver="linked_chat")` would send to for this account, best first:
+        [{"channel": "telegram" | "zalo", "label"}]. Only the account's own private chats with the owner's bots that
+        still speak for it (not on the owner's list, the channel still allowed for the account, the bot switched on).
+        No chat ids or names. Empty when there is none."""
+        self._account_manager("read linked chats")
+        import invite_delivery
+        return invite_delivery.linked_chats(account_id)
+
+    def notify_account(self, account_id: str, title: str, text: str, level: str = "info") -> dict:
+        """A notice in one account's own bell, never the owner's: `title` and `text` already in that person's
+        language, `level` "info", "important" or "urgent". Returns the bell item. Raises ValueError for the owner, an
+        unknown account, another level or an empty text."""
+        self._account_manager("leave notices for accounts")
+        import invite_delivery
+        return invite_delivery.notify_account(account_id, title, text, level=level, source=self.slug)
 
     def revoke_invites(self, account_id: str) -> int:
         """Take back every invite link of an account. Returns how many there were."""

@@ -463,6 +463,31 @@ Người không phải chủ vào máy bằng một trong hai đường, lõi gi
   cùng đường này ở mục Bảo mật (gập sẵn).
 - Thêm đường mới mà tài khoản đang bị giữ cần gọi được thì thêm vào `_PASSWORD_CHANGE_ROUTES`, đừng nới chỗ khác.
 
+### Gửi link vào chat đã gắn, thông báo vào chuông một người (C11, từ 2026-12-20)
+
+Ai bấm đặt lại mật khẩu cho người khác thì thấy link và có thể mở trước. Lõi gửi link thẳng cho người đó thay vì
+trả về (`server/invite_delivery.py`):
+
+- `ctx.create_invite(id, reset=False, deliver="linked_chat")`: lõi chọn chat riêng của chính tài khoản đó với bot
+  Telegram hay Zalo của chủ (`channel_links`), chỉ chat còn nói thay tài khoản: không nằm trong danh sách của chủ (danh
+  sách chủ thắng), kênh còn được cho (`access.channel_allowed`), bot đang bật. Telegram trước rồi Zalo, chat gắn gần
+  nhất trước, gửi cho chat đầu tiên nhận, không gửi nhiều nơi. Gửi được: `{"delivered": "telegram"|"zalo", "expires",
+  "reset"}`, không có `url_path`. Không gửi được: `{"delivered": "", "reason": "no_linked_chat" | "no_public_address" |
+  "send_failed"}`, không bao giờ trả link thay vào.
+- Link đầy đủ lấy địa chỉ công khai của lõi (`routes.domain.public_base_url`). Ở đây không có request để đọc host,
+  nên chưa có địa chỉ công khai thì không tạo gì (`no_public_address`).
+- `invites.create_sent`: chỉ lưu token, và với `reset` chỉ xoá mật khẩu cùng các phiên, SAU KHI đã gửi được. Không gửi
+  được thì không còn token nào, mật khẩu cũ còn nguyên, link cũ vẫn dùng được. Tài khoản đổi trong lúc gửi (bị khoá)
+  thì không lưu gì và ném `InviteError` như `create`.
+- Tin đi thẳng qua Bot API, chữ thường, tắt xem trước link (dịch vụ bot không tải địa chỉ). Không ghi vào phiên chat
+  dashboard của chat đã gắn, chuông của chủ, hộp thư khách hay nhật ký nào; nhật ký bảo mật chỉ ghi kênh
+  (`invite_delivered`, `invite_not_delivered`), không ghi link hay mã chat. Tin theo ngôn ngữ của chính tài khoản.
+- `ctx.linked_chats(id)` trả `[{"channel", "label"}]`, mỗi kênh một dòng, đúng những chat ở trên, không mã chat hay tên.
+- `ctx.notify_account(id, title, text, level="info")`: một mẩu trong chuông của đúng tài khoản đó (`inbox.add` với
+  `user_id`), `level` là `info`, `important` hay `urgent`, chữ do gói dịch sẵn. Chủ, tài khoản không tồn tại, mức khác
+  hay chữ rỗng: `ValueError`.
+- Cả ba chỉ cho plugin kèm app hoặc plugin của gói đã cài. Test: `tests/python/test_deliver_invite.py`.
+
 ## Thư mục làm brain (từ 2026-12-14)
 
 Brain là thư mục nằm thẳng trong `BRAINS_DIR`, kể cả một liên kết (symlink, junction) đặt ở đó. Brain liên kết được
