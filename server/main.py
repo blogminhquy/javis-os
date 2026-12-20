@@ -28884,8 +28884,9 @@ async def terminal_ws(ws: WebSocket, session: str = Query(""), brain: str = Quer
                                     "The terminal is turned off on this machine (environment variable JAVIS_TERMINAL=0)."))
         return
     try:
-        phien = terminal.KHO.mo(session, _terminal_cwd(brain), cols, rows, asyncio.get_running_loop(),
-                                extra_env={"JAVIS_BRAIN": str(_brain_root(brain))})
+        # open_async: fork/exec shell chạy trong thread, không bao giờ trên event loop (vụ treo 20/12/2026).
+        phien = await terminal.KHO.open_async(session, _terminal_cwd(brain), cols, rows,
+                                              extra_env={"JAVIS_BRAIN": str(_brain_root(brain))})
     except RuntimeError as e:
         await bao_loi(str(e))
         return

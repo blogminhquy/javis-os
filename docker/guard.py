@@ -14,7 +14,11 @@ that container was created, and it acts only in the states a broken update leave
   - stopped while its image tag already points to a newer image (Watchtower pulled, then the stop
     or the removal failed): start it again, the old version comes back;
   - dead (a removal that broke halfway): remove it and create it again;
-  - created by someone else and never started for GRACE seconds: start it.
+  - created by someone else and never started for GRACE seconds: start it;
+  - running but unhealthy for SICK_GRACE seconds (Docker marks it so after its healthcheck fails 3
+    times): restart it, at most once per SICK_COOLDOWN seconds. Docker never restarts an unhealthy
+    container by itself; a server whose event loop froze answers nothing, ignores SIGTERM and stays
+    "running" for good (2026-12-20: the web terminal froze it). The restart sends SIGKILL after 30s.
 A container the owner stops by hand still has its tag on its own image, so the guard leaves it alone.
 
 Standard library only and no network: the compose service runs it with network_mode none. The
@@ -35,6 +39,8 @@ SOCKET = os.environ.get("JAVIS_GUARD_SOCKET") or "/var/run/docker.sock"
 STORE = os.environ.get("JAVIS_GUARD_DIR") or "/guard"
 EVERY = float(os.environ.get("JAVIS_GUARD_EVERY") or 15)
 GRACE = float(os.environ.get("JAVIS_GUARD_GRACE") or 120)
+SICK_GRACE = float(os.environ.get("JAVIS_GUARD_UNHEALTHY_GRACE") or 120)
+SICK_COOLDOWN = float(os.environ.get("JAVIS_GUARD_UNHEALTHY_COOLDOWN") or 900)
 
 
 def log(msg):
@@ -209,6 +215,8 @@ class Guard:
         self.now = now
         self.snap = load_snapshot()   # {"container": inspect, "image": its image's Config, "owner_stopped": ID}
         self.since = None             # when the current problem was first seen
+        self.sick_since = None        # when Docker first reported the running container unhealthy
+        self.last_restart = None      # when the guard last restarted it for being unhealthy
 
     def check(self):
         status, c = api("GET", "/containers/" + NAME + "/json")
@@ -225,6 +233,10 @@ class Guard:
                 self.snap = {"container": c, "image": (img or {}).get("Config") if s == 200 else None}
                 save_snapshot(self.snap)
                 log("watching " + NAME + " (" + c["Id"][:12] + ")")
+            health = ((c.get("State") or {}).get("Health") or {}).get("Status")
+            if state == "running" and health == "unhealthy":
+                return self.unhealthy(c)
+            self.sick_since = None
             return "ok"
         return self.not_running(c, state)
 
@@ -234,6 +246,23 @@ class Guard:
             self.since = self.now()
         return self.now() - self.since >= GRACE
 
+    def unhealthy(self, c):
+        """Running, but its healthcheck keeps failing: a hung server. Restart it once it has lasted."""
+        if self.sick_since is None:
+            self.sick_since = self.now()
+        if self.now() - self.sick_since < SICK_GRACE:
+            return "unhealthy"
+        if self.last_restart is not None and self.now() - self.last_restart < SICK_COOLDOWN:
+            return "unhealthy-cooldown"   # restarted recently and still sick: a restart loop helps nobody
+        log(NAME + " has been unhealthy for " + str(int(self.now() - self.sick_since)) + "s (not answering): restarting it")
+        self.sick_since = None
+        self.last_restart = self.now()
+        status, resp = api("POST", "/containers/" + c["Id"] + "/restart?t=30", timeout=300)
+        if status == 204:
+            log("restarted " + NAME)
+            return "restarted"
+        log("restart failed: HTTP " + str(status) + " " + str(resp))
+        return "failed"
     def missing(self):
         if not self.snap or not self.waited():
             return "waiting" if self.snap else "no-snapshot"

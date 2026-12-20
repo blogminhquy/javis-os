@@ -64,7 +64,7 @@ services:
       - traefik.enable=false
     command: ${JAVIS_NAME:-javis}
 
-  # Brings Javis back when an update leaves it gone or stopped. Compact copy of docker/guard.py,
+  # Brings Javis back when an update leaves it gone or stopped, or it hangs (unhealthy). Compact copy of docker/guard.py,
   # written by tools/sync_guard.py: edit that file.
   guard:
     image: python:3.12-alpine
@@ -96,6 +96,8 @@ services:
         STORE = os.environ.get("JAVIS_GUARD_DIR") or "/guard"
         EVERY = float(os.environ.get("JAVIS_GUARD_EVERY") or 15)
         GRACE = float(os.environ.get("JAVIS_GUARD_GRACE") or 120)
+        SICK_GRACE = float(os.environ.get("JAVIS_GUARD_UNHEALTHY_GRACE") or 120)
+        SICK_COOLDOWN = float(os.environ.get("JAVIS_GUARD_UNHEALTHY_COOLDOWN") or 900)
         def log(msg):
           print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "[guard]", msg, flush=True)
         class DockerConnection(http.client.HTTPConnection):
@@ -227,6 +229,8 @@ services:
             self.now = now
             self.snap = load_snapshot()
             self.since = None
+            self.sick_since = None
+            self.last_restart = None
           def check(self):
             status, c = api("GET", "/containers/" + NAME + "/json")
             if status == 404:
@@ -242,12 +246,32 @@ services:
                 self.snap = {"container": c, "image": (img or {}).get("Config") if s == 200 else None}
                 save_snapshot(self.snap)
                 log("watching " + NAME + " (" + c["Id"][:12] + ")")
+              health = ((c.get("State") or {}).get("Health") or {}).get("Status")
+              if state == "running" and health == "unhealthy":
+                return self.unhealthy(c)
+              self.sick_since = None
               return "ok"
             return self.not_running(c, state)
           def waited(self):
             if self.since is None:
               self.since = self.now()
             return self.now() - self.since >= GRACE
+          def unhealthy(self, c):
+            if self.sick_since is None:
+              self.sick_since = self.now()
+            if self.now() - self.sick_since < SICK_GRACE:
+              return "unhealthy"
+            if self.last_restart is not None and self.now() - self.last_restart < SICK_COOLDOWN:
+              return "unhealthy-cooldown"
+            log(NAME + " has been unhealthy for " + str(int(self.now() - self.sick_since)) + "s (not answering): restarting it")
+            self.sick_since = None
+            self.last_restart = self.now()
+            status, resp = api("POST", "/containers/" + c["Id"] + "/restart?t=30", timeout=300)
+            if status == 204:
+              log("restarted " + NAME)
+              return "restarted"
+            log("restart failed: HTTP " + str(status) + " " + str(resp))
+            return "failed"
           def missing(self):
             if not self.snap or not self.waited():
               return "waiting" if self.snap else "no-snapshot"

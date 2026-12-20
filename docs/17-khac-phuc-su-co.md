@@ -181,6 +181,8 @@ Từ 0.55.56 Watchtower **đi kèm sẵn** trong cả compose VPS lẫn compose 
 
 **Cập nhật xong thì tên miền báo 404 và container Javis biến mất khỏi Docker**: Watchtower dừng Javis, xoá container cũ, rồi mới dựng bản mới. Trên VPS ổ đĩa chậm, bước xoá có thể chạy quá hạn giờ của Watchtower (log `javis-watchtower` có dòng `Failed to remove container ... context deadline exceeded`): Watchtower bỏ dở, không dựng bản mới, còn Docker vẫn xoá xong container cũ. Từ bản có container `javis-guard`, chuyện này tự lành: thấy Javis biến mất hay bị dừng giữa chừng quá 2 phút là `javis-guard` dựng lại (lên đúng bản mới) hoặc bật lại, xem nó làm gì bằng `docker logs javis-guard`. Máy chưa có `javis-guard` thì bấm **Redeploy** (VPS: lấy compose mới như trên rồi `docker compose up -d --pull always`) một lần là Javis lên lại, kèm luôn `javis-guard` cho các lần sau. Dữ liệu nằm trong volume nên không mất.
 
+**Container vẫn chạy nhưng Docker báo `unhealthy`, web không phản hồi**: server Javis bị treo (tiến trình còn sống nhưng không trả lời, kể cả lệnh dừng). Docker không tự khởi động lại container unhealthy. Từ bản này `javis-guard` lo việc đó: unhealthy liên tục 2 phút là nó khởi động lại Javis (tối đa một lần mỗi 15 phút để không lặp vô hạn), xem bằng `docker logs javis-guard`. Bản guard nằm trong file compose, nên máy cài từ trước cần **Redeploy** với compose mới một lần (VPS: `docker compose up -d --pull always` sau khi lấy file mới). Chưa có guard mới thì `docker restart javis` là lên lại.
+
 **Gõ lệnh compose mà báo `not found`** - ba kiểu, ba nguyên nhân khác hẳn:
 
 | Báo lỗi | Nguyên nhân | Cách xử lý |

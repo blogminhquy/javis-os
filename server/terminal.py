@@ -212,6 +212,26 @@ def _lenh_moi_dau() -> str:
     return ""
 
 
+# Chạy trong tiến trình con SAU exec, tức một Python mới chỉ có một thread: nhận pty (stdin) làm
+# controlling terminal rồi exec shell thật. Thiếu TIOCSCTTY thì shell không có tty điều khiển và
+# Ctrl-C không giết được lệnh đang chạy. Lỗi ioctl không chặn shell: chỉ mất Ctrl-C, còn hơn mất
+# terminal. -I -S: bỏ qua PYTHON* trong env và site-packages, khởi động nhanh, không nạp gì lạ.
+_CTTY_HELPER = (
+    "import os,sys,fcntl,termios\n"
+    "try:\n fcntl.ioctl(0,termios.TIOCSCTTY,0)\n"
+    "except OSError:\n pass\n"
+    "try:\n os.execvp(sys.argv[1],sys.argv[1:])\n"
+    "except OSError as e:\n"
+    " sys.stderr.write('javis terminal: '+sys.argv[1]+': '+str(e)+'\\r\\n')\n"
+    " os._exit(127)\n"
+)
+
+
+def _spawn_argv(shell: list[str]) -> list[str]:
+    """argv thật đưa cho Popen ở chế độ pty: helper nhận tty, rồi exec `shell`."""
+    return [sys.executable, "-I", "-S", "-c", _CTTY_HELPER, *shell]
+
+
 class Phien:
     """Một phiên terminal: tiến trình shell + ống đọc/ghi + bộ đệm màn hình.
 
@@ -241,25 +261,24 @@ class Phien:
         self._go_doi: queue.Queue = queue.Queue(maxsize=HANG_GO_TOI_DA)
         self._go_thread: threading.Thread | None = None
         self.proc: subprocess.Popen | None = None
-        self._mo()
+        self._start()
 
     # ---- khởi động ----
-    def _mo(self):
+    def _start(self):
         env = _env(self.extra_env)
         if CO_PTY:
             master, slave = pty.openpty()
-
-            def _con():
-                # Chạy TRONG tiến trình con, ngay trước exec. setsid() tách khỏi phiên của
-                # server, TIOCSCTTY nhận pty làm controlling terminal - thiếu nhát thứ hai thì
-                # shell không có tty điều khiển, và Ctrl-C sẽ không giết được lệnh đang chạy.
-                os.setsid()
-                fcntl.ioctl(0, termios.TIOCSCTTY, 0)
-
+            # KHÔNG preexec_fn (vụ treo 20/12/2026). preexec_fn bắt CPython chạy mã Python trong
+            # tiến trình con giữa fork và exec, kèm mọi hook os.register_at_fork của các thư viện
+            # đang nạp. Server có hàng chục thread: thread nào đang giữ một khoá đúng lúc fork thì
+            # con kẹt trước exec, và Popen bên cha chờ con exec mãi. Đo được bằng test: một hook
+            # at-fork cần khoá là đủ treo vĩnh viễn. Giờ setsid làm bằng start_new_session (C, an
+            # toàn sau fork), còn TIOCSCTTY do một tiến trình Python MỚI làm sau exec (_CTTY_HELPER):
+            # tiến trình đó chỉ có một thread nên không có khoá nào để kẹt.
             self.proc = subprocess.Popen(
-                self.argv, cwd=self.cwd, env=env,
+                _spawn_argv(self.argv), cwd=self.cwd, env=env,
                 stdin=slave, stdout=slave, stderr=slave,
-                preexec_fn=_con, close_fds=True,
+                start_new_session=True, close_fds=True,
                 **winproc.kwargs_no_window(),
             )
             os.close(slave)            # phía server chỉ giữ master
@@ -573,6 +592,7 @@ class Kho:
     def __init__(self):
         self._phien: dict[str, Phien] = {}
         self._don_task = None
+        self._opening = 0                # phiên đang tạo dở trong thread (open_async)
 
     def danh_sach(self) -> list[dict]:
         return [p.tom_tat() for p in self._phien.values()]
@@ -594,17 +614,49 @@ class Kho:
             return cu
         if cu is not None:
             self._bo(cu)
-        song = [p for p in self._phien.values() if p.song()]
-        if len(song) >= MAX_PHIEN:
-            raise RuntimeError(localefmt.chu(
-                f"Đang mở {len(song)} phiên terminal rồi (tối đa {MAX_PHIEN}). "
-                "Đóng bớt một phiên rồi thử lại.",
-                f"{len(song)} terminal sessions are already open (max {MAX_PHIEN}). "
-                "Close one and try again."))
+        self._check_capacity()
         p = Phien(uuid.uuid4().hex[:12], cwd, cols, rows, loop, extra_env=extra_env)
         self._phien[p.id] = p
         self._bat_don(loop)
         return p
+
+    async def open_async(self, sid: str, cwd: str, cols: int, rows: int,
+                         extra_env: dict | None = None) -> Phien:
+        """Bản của `mo()` cho WebSocket: tạo tiến trình shell trong một thread, KHÔNG trên loop.
+
+        fork/exec là lời gọi chặn. Bình thường nó xong trong vài mili giây, nhưng khi nó chậm hay
+        kẹt (vụ treo 20/12/2026: Popen trên loop chờ tiến trình con kẹt trước exec) thì cả server
+        đứng theo: /health im, Docker báo unhealthy. Ở trong thread thì chỉ người mở terminal phải
+        chờ. Việc sổ sách (dọn, nối lại, trần số phiên, ghi vào kho) vẫn làm trên loop, nên kho
+        không cần khoá; chỗ đang mở dở được giữ trước để hai lần mở cùng lúc không vượt trần.
+        """
+        loop = asyncio.get_running_loop()
+        self.don()
+        cu = self._phien.get(sid or "")
+        if cu is not None and cu.song():
+            cu.doi_co(cols, rows)
+            return cu
+        if cu is not None:
+            self._bo(cu)
+        self._check_capacity(extra=self._opening)
+        self._opening += 1
+        try:
+            p = await asyncio.to_thread(Phien, uuid.uuid4().hex[:12], cwd, cols, rows, loop,
+                                        extra_env)
+        finally:
+            self._opening -= 1
+        self._phien[p.id] = p
+        self._bat_don(loop)
+        return p
+
+    def _check_capacity(self, extra: int = 0):
+        song = [p for p in self._phien.values() if p.song()]
+        if len(song) + extra >= MAX_PHIEN:
+            raise RuntimeError(localefmt.chu(
+                f"Đang mở {len(song) + extra} phiên terminal rồi (tối đa {MAX_PHIEN}). "
+                "Đóng bớt một phiên rồi thử lại.",
+                f"{len(song) + extra} terminal sessions are already open (max {MAX_PHIEN}). "
+                "Close one and try again."))
 
     def dong(self, sid: str) -> bool:
         p = self._phien.get(sid or "")
