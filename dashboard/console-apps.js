@@ -376,7 +376,7 @@
   async function offerCompanionPack(el, pack) {
     if (pack && !window.JavisPacks && window.JavisNapCham) await window.JavisNapCham.cho("packs");   // nạp chậm, 0.417.0
     if (!pack || !window.JavisPacks || typeof window.JavisPacks.caiGoiKho !== "function") return "";
-    return window.JavisPacks.caiGoiKho(pack, { batSan: true, sauKhiCai: () => renderConnect(el) });
+    return window.JavisPacks.caiGoiKho(pack, { sauKhiCai: () => renderConnect(el) });
   }
 
   // QR sign-in. Zalo keeps its own endpoints. A connector that declares its own sign-in command (`qr_login`, 0.680.0,

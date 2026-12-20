@@ -297,22 +297,13 @@ check("gói có mã không còn ô gõ lại mã gói",
 _ic = src_js.index('getElementById("pkCai").onclick')
 check("nút Cài không còn chặn vì ô gõ mã",
       "pkGo" not in src_js[_ic:_ic + 400])
-# Mặc định của công tắc "bật ngay sau khi cài" đi theo BẬC của gói, từ 0.55.36:
-#
-#   có mã   TẮT. Người dùng nên mở tệp ra xem trước khi cho nó chạy trong máy chủ mình.
-#   dữ liệu BẬT. Gói chỉ-dữ-liệu không chạy gì cả; cài xong mà nó nằm im là một cái bẫy -
-#           vấp thật khi thử đường di trú, kết nối đang chết mà bấm cài gói thì không có gì
-#           xảy ra.
-#
-# Phép kiểm cũ soi chuỗi "checked" quanh `id="pkBat"`. Nó vẫn XANH sau khi ô tích đổi thành
-# nút gạt `aria-pressed`, nhưng xanh vì không còn gì để tìm - một canary chết mà không ai
-# biết. Nên chốt thẳng vào biểu thức quyết định.
-_i = src_js.index('id="pkBat"')
-_o = src_js[_i - 40:_i + 200]
-# 0.73.0: lối vào "vừa quét QR Zalo xong, mời cài gói đi kèm" được bật sẵn công tắc (`tuy.batSan`), vì người dùng vừa
-# tự tay đấu đúng dịch vụ đó. Mọi lối vào khác vẫn theo bậc. Hành vi chạy thật nằm ở tests/js/test_cai_goi_di_kem.js.
-check("CANARY: gói CÓ MÃ thì công tắc mặc định tắt (trừ khi lối vào xin bật sẵn)",
-      "const batSan = !coMa || !!tuy.batSan;" in src_js and '(batSan ? "true" : "false")' in _o)
+# 2026-12-20: cài là bật. Màn đồng ý không còn công tắc "bật ngay sau khi cài" (trước đó gói có mã
+# mặc định tắt), nút Cài luôn gửi `enable: true`. Cảnh báo mã phía trên là lời đồng ý; gói không muốn
+# chạy thì gỡ đi, không để nằm cài mà tắt. Hành vi chạy thật nằm ở tests/js/test_cai_goi_di_kem.js.
+check("màn đồng ý không còn công tắc bật ngay sau khi cài",
+      'id="pkBat"' not in src_js and "batSan" not in src_js and "store.inspect.enable" not in src_js)
+_ic2 = src_js.index('getElementById("pkCai").onclick')
+check("nút Cài luôn bật gói", "enable: true," in src_js[_ic2:_ic2 + 400])
 check("nói thẳng gói chạy mã thật, không làm mềm",
       "store.inspect.code.title" in src_js
       and "chạy Python thật" in _VI.get("store.inspect.code.title", "")
