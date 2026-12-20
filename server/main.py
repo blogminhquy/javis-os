@@ -25292,7 +25292,8 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
         prefs = await asyncio.to_thread(user_prefs.get, uid)
         member_ui = (prefs.get("ui_lang") or await asyncio.to_thread(accounts.default_language, uid)
                      or localefmt.ngon_ngu_giao_dien())
-        lang = lang_mod.resolve(turn_text=_lang_turn_text(prompt), reply_pref=member_ui, ui_lang=member_ui)
+        # Work with no chat turn follows the language of the task itself, as the owner's background work does.
+        lang = lang_mod.resolve_background(ui_lang=member_ui)
         writable = bool(turn["brain_name"]) and await asyncio.to_thread(access.brain_writable, uid, turn["brain_name"])
         sysprompt = member_chat.HEAD + member_chat.write_note(writable) + await asyncio.to_thread(
             build_system_prompt, root, lang=lang, personal=False)

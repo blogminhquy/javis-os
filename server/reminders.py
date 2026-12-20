@@ -1468,7 +1468,8 @@ class RemindersFeature:
         mq = str(muc_quyen or "").strip().lower()
         if mq not in VALID_MUC_QUYEN:
             mq = MUC_QUYEN_MAC_DINH
-        account_cli = account_background.engine_for_turn(self.deps.brain_root(brain), mq, "reminder")
+        account_cli = (account_background.engine_for_turn(self.deps.brain_root(brain), mq, "reminder")
+                       if account_background.turn_account() else None)
         if account_cli is not None:
             agent = ""     # C7: an account's reminder runs as the account, never as one of the owner's assistants
         sysprompt = None

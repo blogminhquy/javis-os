@@ -54,6 +54,9 @@
   function toast(msg, bad) { try { if (root.JavisToast) root.JavisToast(msg, bad); } catch (e) {} }
 
   var ICON = { loop: "repeat", reminder: "alarm-clock", task: "list-checks" };
+  // A job's state, in words (the Kanban columns).
+  var STATUS = { triage: "mbg.st.triage", todo: "mbg.st.todo", ready: "mbg.st.ready", running: "mbg.st.running",
+                 review: "mbg.st.review", blocked: "mbg.st.blocked", done: "mbg.st.done", cancelled: "mbg.st.cancelled" };
   var host = null, state = { level: "", rows: [] }, asking = "", busy = "";
 
   async function call(url, body) {
@@ -69,7 +72,7 @@
     if (row.why) return row.why;
     if (row.kind === "loop") return row.on ? t("mbg.every", { n: row.every }) : t("mbg.off");
     if (row.kind === "reminder") return row.on ? (row.repeat || (row.when ? t("mbg.next", { w: row.when }) : "")) : t("mbg.paused");
-    return t("mbg.st." + (row.status || "triage"));
+    return t(STATUS[row.status] || "mbg.st.triage");
   }
   function rowHtml(row) {
     var k = key(row), off = busy === k ? " disabled" : "";

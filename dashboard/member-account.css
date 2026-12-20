@@ -104,8 +104,9 @@
 .mb-sw { position: relative; width: 44px; height: 26px; flex: none; border-radius: 999px; border: 0;
   background: var(--surface-3); cursor: pointer; padding: 0; }
 .mb-sw::before { content: ""; position: absolute; inset: -11px -2px; }
-.mb-sw span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
-  transition: left .15s; }
+.mb-sw span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--text-hi); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: left .15s; }
+:root[data-theme="light"] .mb-sw span { background: var(--bg2); }
 .mb-sw[aria-checked="true"] { background: var(--accent); }
 .mb-sw[aria-checked="true"] span { left: 21px; }
 .mb-x { display: inline-flex; width: 48px; height: 48px; flex: none; align-items: center; justify-content: center;
