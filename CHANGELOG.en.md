@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.766.0] - 2026-12-20
+### Added
+- **Each person with their own account can have their own Sub Brain of a main brain.** They open it, write in it and read the main brain through it with no permission to tick; their new chats open there, and the brain picker shows it first, marked "Yours".
+- **An own Sub Brain belongs to that person.** Nobody else writes in it, and others read it only when granted like any brain; the owner's private folders of the main brain stay closed.
+- **Removing an account keeps its Sub Brain, which becomes the owner's.** A new account with the same name does not get it back; a locked account keeps its data.
+### Security
+- **Importing a brain from a zip always drops its owner and its main brain.** The imported brain is a main brain that belongs to nobody; making it someone's Sub Brain is the owner's own step. With no permission provider, an own Sub Brain is closed like everything else.
+
 ## [0.765.3] - 2026-12-19
 ### Fixed
 - **New chats show your model selection immediately**, even when the default model is out of quota. Javis saves your choice before sending the first message. Until you choose, it prefers the available model you picked most often in the last 30 chats with a manual selection in the same brain. Automatic fallbacks do not count.
