@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.773.0] - 2026-12-21
+### Added
+- **Accounts other than the owner get their own Bot inbox.** When the user-management pack allows it, an account sees the Chatbot page with only the bots shared with it: at View only it reads their chats, at Reply it gets a box to answer the customer. A reply carries the sender's name and never takes the chat away from its bot. In chat, that account's `inbox_find` and `inbox_reply` reach only those bots too. An older user-management pack that does not declare the inbox permission changes nothing.
+
 ## [0.772.0] - 2026-12-21
 ### Added
 - **Invite links to set a password.** The person opens the link, picks a password and goes straight into Javis; nobody else ever knows it. A link works once, runs out after 7 days, and also replaces a forgotten password.
