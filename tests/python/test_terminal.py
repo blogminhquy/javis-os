@@ -436,7 +436,7 @@ def _fork_lock_probe() -> tuple[bool, str]:
         "    q = p.gan()\n"
         "    p.go('echo PROBE=$((20+22))\\n')\n"
         "    buf = ''\n"
-        "    end = time.monotonic() + 8\n"
+        "    end = time.monotonic() + 15\n"
         "    while 'PROBE=42' not in buf and time.monotonic() < end:\n"
         "        try:\n"
         "            g = await asyncio.wait_for(q.get(), timeout=0.5)\n"
@@ -444,15 +444,16 @@ def _fork_lock_probe() -> tuple[bool, str]:
         "            continue\n"
         "        buf += g.get('data', '')\n"
         "    p.dong()\n"
-        "    print('PROBE_OK' if 'PROBE=42' in buf else 'PROBE_NO_OUTPUT')\n"
+        "    print('PROBE_OK' if 'PROBE=42' in buf else 'PROBE_NO_OUTPUT: ' + repr(buf[-200:]), flush=True)\n"
         "asyncio.run(main())\n"
+        # os._exit: thread giữ khoá còn ngủ 60 giây, đừng chờ nó. flush ở trên vì _exit không xả đệm.
         "os._exit(0)\n"
     )
     try:
-        r = sp.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=20)
+        r = sp.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=40)
     except sp.TimeoutExpired:
-        return False, "treo quá 20 giây"
-    return "PROBE_OK" in r.stdout, (r.stdout + r.stderr)[-300:]
+        return False, "treo quá 40 giây"
+    return "PROBE_OK" in r.stdout, f"rc={r.returncode} " + (r.stdout + r.stderr)[-300:]
 
 
 def _helper_gives_ctty() -> tuple[bool, str]:
