@@ -25,13 +25,19 @@
   }
   // `frame`: the square the owner fitted under the round frame ({sx, sy, size} in the picture's pixels, chooseFrame
   // below); without it the middle square, as before.
+  // The square under `frame` drawn on a canvas of at most 256px (a smaller picture stays its own size). Shared with the
+  // person's profile picture (profile-picture.js), which encodes it its own way.
+  function squareCanvas(img, frame) {
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const f = frame || {sx: (w - Math.min(w, h)) / 2, sy: (h - Math.min(w, h)) / 2, size: Math.min(w, h)};
+    const n = Math.max(1, Math.round(Math.min(256, f.size))), c = document.createElement("canvas");
+    c.width = c.height = n;
+    c.getContext("2d").drawImage(img, f.sx, f.sy, f.size, f.size, 0, 0, n, n);
+    return c;
+  }
   function squareThumb(img, frame) {
     return new Promise((ok, fail) => {
-      const w = img.naturalWidth, h = img.naturalHeight;
-      const f = frame || {sx: (w - Math.min(w, h)) / 2, sy: (h - Math.min(w, h)) / 2, size: Math.min(w, h)};
-      const n = Math.max(1, Math.round(Math.min(256, f.size))), c = document.createElement("canvas");
-      c.width = c.height = n;
-      c.getContext("2d").drawImage(img, f.sx, f.sy, f.size, f.size, 0, 0, n, n);
+      const c = squareCanvas(img, frame);
       // Trình duyệt không mã hoá được WEBP (Safari cũ) thì tự trả PNG; máy chủ nhận diện theo nội dung nên vẫn đúng.
       c.toBlob(b => b ? ok(b) : fail(new Error("encode")), "image/webp", 0.9);
     });
@@ -253,5 +259,5 @@
     probe.onerror = () => window.JavisLightbox.open("/avatars/" + image, title || "", null, 0, {note: t("ws.avatar_zoom_small")});
     probe.src = big;
   }
-  window.JavisAvatarUpload = {upload: uploadImage, chooseFrame, frameMath, zoom};
+  window.JavisAvatarUpload = {upload: uploadImage, chooseFrame, frameMath, zoom, decode: decodeImage, squareCanvas};
 })();

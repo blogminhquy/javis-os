@@ -8871,5 +8871,20 @@
   "setup.way_logs_panel": "Hostinger: vào hPanel, VPS, Docker Manager, mở Javis rồi chọn Logs.",
   "setup.way_new": "Hoặc tạo mã mới bằng lệnh",
   "setup.way_new_how": "Chạy trong thư mục Javis trên máy chủ. Mã mới dùng được 15 phút.",
-  "setup.way_no_docker": "Không dùng Docker thì chạy lệnh này."
+  "setup.way_no_docker": "Không dùng Docker thì chạy lệnh này.",
+  "pp.title": "Ảnh đại diện",
+  "pp.add": "Thêm ảnh",
+  "pp.change": "Đổi ảnh",
+  "pp.remove": "Xoá ảnh",
+  "pp.pick_label": "Chọn ảnh đại diện",
+  "pp.uploading": "Đang lưu ảnh...",
+  "pp.saved": "Đã lưu ảnh đại diện.",
+  "pp.removed": "Đã xoá ảnh, quay về chữ cái đầu.",
+  "pp.err": "Không lưu được ảnh. Thử lại.",
+  "pp.decode_err": "Không đọc được ảnh này. Chọn ảnh PNG, JPG, WEBP hoặc GIF.",
+  "pp.role_owner": "Chủ máy",
+  "pp.tip_1": "Ảnh được cắt vuông theo khung bạn chọn, thu còn 256 x 256 điểm ảnh và nén sang WebP ngay trên máy bạn rồi mới gửi đi, nên chỉ nặng vài chục KB.",
+  "pp.tip_2": "Khi nén lại, thông tin kèm theo ảnh (như nơi chụp) bị bỏ đi.",
+  "pp.tip_3": "Chỉ bạn đổi được ảnh của mình. Chủ máy và những người cùng nhóm với bạn thấy ảnh này.",
+  "pp.tip_4": "Xoá ảnh là quay về chữ cái đầu của tên bạn."
 }

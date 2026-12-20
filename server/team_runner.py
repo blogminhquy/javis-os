@@ -1003,6 +1003,7 @@ class TeamRunner:
             msg = self.sessions.team_message(sid, mid)
             if msg is not None:
                 msg["author_name"] = team_people.display_name(user_id)
+                msg["author_avatar"] = team_people.avatar_url(user_id)
             self._publish({"type": "team_message", "team_id": team_id, "message": msg})
         self.teams.set_person_read(team_id, user_id, mid)
         return out

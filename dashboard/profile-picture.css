@@ -1,0 +1,35 @@
+/* profile-picture.css - the profile picture card of the Account page (2026-12-20, profile-picture.js).
+   Sizes follow docs/dev/design-style.md: body 17px, nothing under 16px, buttons 48px high, one left edge, no
+   horizontal overflow at 390px. Colours only from the variables of style.css. */
+.pp-card { background: var(--bg2); border: 1px solid var(--border); border-radius: 20px; padding: 16px; min-width: 0;
+  font-size: 17px; line-height: 1.5; color: var(--text); }
+.pp-top { display: flex; align-items: center; gap: 16px; }
+.pp-top .info-i { flex: none; align-self: flex-start; }
+.pp-face { position: relative; flex: none; width: 88px; height: 88px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--accent-wash-2); color: var(--accent-ink); cursor: pointer; font: inherit; }
+.pp-face img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.pp-ini { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; font-weight: 700;
+  font-size: 36px; line-height: 1; }
+.pp-cam { position: absolute; right: -2px; bottom: -2px; width: 32px; height: 32px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--accent-solid); color: var(--on-accent);
+  border: 3px solid var(--bg2); }
+.pp-cam svg { width: 16px; height: 16px; }
+.pp-face:disabled { cursor: progress; opacity: .7; }
+.pp-tx { flex: 1; min-width: 0; }
+.pp-tx b { display: block; font-size: 19px; overflow-wrap: anywhere; }
+.pp-role { display: block; color: var(--text2); font-size: 16px; }
+.pp-acts { display: flex; gap: 10px; margin-top: 16px; }
+.pp-btn { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 48px; padding: 0 14px; border-radius: 14px; font: inherit; font-size: 17px; font-weight: 600;
+  cursor: pointer; border: 1px solid transparent; }
+.pp-btn svg { width: 20px; height: 20px; flex: none; }
+.pp-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-btn.pri { background: var(--accent-solid); color: var(--on-accent); }
+.pp-btn.ghost { background: var(--btn-fill); color: var(--text); border-color: var(--btn-line); font-weight: 500; }
+.pp-btn:disabled { opacity: .5; cursor: not-allowed; }
+.pp-btn:focus-visible, .pp-face:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pp-msg { font-size: 16px; color: var(--text2); margin-top: 10px; }
+.pp-msg:empty { display: none; }
+.pp-msg.bad { color: var(--warn-ink); }
+/* The owner's Account tab: the card keeps the width of the cards under it. */
+.ac-pp { max-width: 560px; }
