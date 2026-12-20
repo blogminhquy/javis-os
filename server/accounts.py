@@ -124,6 +124,7 @@ def _load() -> tuple:
             "password_hash": str(rec.get("password_hash") or ""),
             "salt": str(rec.get("salt") or ""),
             "created": float(rec.get("created") or 0),
+            "default_language": "en" if rec.get("default_language") == "en" else "",
             "password_changed": float(rec.get("password_changed") or 0),
             # Only a name of the form the avatar store gives (profile_picture.py); anything else in the file reads as
             # no picture, and the file is checked again before it is served.
@@ -190,6 +191,11 @@ def get(user_id):
     return _public(rec) if rec else None
 
 
+def default_language(user_id):
+    """Unmarked accounts keep their existing browser fallback on upgrade."""
+    return _all().get(identity.clean_user_id(user_id), {}).get("default_language", "")
+
+
 def count() -> int:
     return len(_all())
 
@@ -238,7 +244,8 @@ def create(user_id, name="", password="") -> dict:
         if clean in records or clean == _owner_name():
             raise AccountError("taken")
         rec = {"id": clean, "name": str(name or "").strip()[:_NAME_MAX] or clean, "status": ACTIVE,
-               "password_hash": "", "salt": "", "created": time.time(), "password_changed": 0.0, "avatar": ""}
+               "password_hash": "", "salt": "", "created": time.time(), "password_changed": 0.0,
+               "default_language": "en", "avatar": ""}
         if str(password or ""):
             rec["password_hash"], rec["salt"] = cfgmod.hash_password(_checked_password(password))
             rec["password_changed"] = rec["created"]

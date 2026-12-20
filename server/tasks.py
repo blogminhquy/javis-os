@@ -101,7 +101,7 @@ def _scan_gate():
 
 def _ten_goi_het_luot(engine: str) -> str:
     """"Claude Ultra" when Claude Code's own profile copy names the plan, else the brand alone."""
-    ten = _TEN_GOI.get(engine, "") or "thuê bao đang dùng"
+    ten = _TEN_GOI.get(engine, "") or localefmt.reply_text("thuê bao đang dùng", "Subscription")
     if engine == "claude-code":
         try:
             import plan_limits
@@ -813,6 +813,10 @@ class TasksFeature:
                 return
 
     async def _run_worker(self, task: dict, worker_id: str) -> None:
+        with localefmt.job_context((task.get("metadata") or {}).get("languages")):
+            await self._run_localized_worker(task, worker_id)
+
+    async def _run_localized_worker(self, task, worker_id):
         tid = str(task["id"])
         root = str(task["brain_root"])
         heartbeat = asyncio.create_task(
@@ -858,7 +862,9 @@ class TasksFeature:
                 task.get("capability") == "external-write"
                 and task.get("execution_mode") != "full"
             ):
-                final_task = await asyncio.to_thread(self.store.block, tid, worker_id, "capability", LY_DO_CAN_QUYEN)
+                final_task = await asyncio.to_thread(self.store.block, tid, worker_id, "capability",
+                    localefmt.chu(LY_DO_CAN_QUYEN, "This job needs access to change external data. Choose Grant access "
+                                  "on the Tasks page to allow this job to continue, or cancel it if already handled."))
                 return
 
             # 0.238.0: thao tác ra ngoài của việc ghi sổ theo mã việc (once_ledger.py), nên lần chạy lại không
@@ -1254,7 +1260,7 @@ handoff: steps that are part of the goal but are not the worker's: they need a p
 media to judge it, approving, signing in), go past a tool's limit (uploading a file larger than the tool allows,
 an app the server does not have), or belong to another job. They show on the card as "Left for you" and are never
 checked. Never put such a step in acceptance. [] when there is none.
-Write acceptance and handoff lines in the language of the goal, one short line each.
+Write acceptance and handoff lines in the pinned response language or, if unset, the language of the goal, one short line each.
 
 Permission rule: files/research/mcp-read/code/image use auto. external-write uses full only if the goal says
 plainly that acting on its own is allowed; otherwise auto, so the kernel stops it and asks for permission.
@@ -1336,7 +1342,8 @@ plainly that acting on its own is allowed; otherwise auto, so the kernel stops i
         capability = "files"
         if any(k in text for k in ("github", "code", "mã nguồn", "test", "bug", "deploy")):
             capability = "code"
-        elif any(k in text for k in ("gửi ", "đăng ", "tạo lịch", "tạo đơn", "thanh toán")):
+        elif (any(k in text for k in ("gửi ", "đăng ", "tạo lịch", "tạo đơn", "thanh toán"))
+              or re.search(r"\b(send|publish|post|create (?:an? )?(?:calendar event|order)|make a payment)\b", text)):
             capability = "external-write"
         elif any(k in text for k in (
                 "tạo ảnh", "làm ảnh", "vẽ ảnh", "sinh ảnh", "ảnh vuông", "ảnh minh hoạ",
@@ -1345,7 +1352,7 @@ plainly that acting on its own is allowed; otherwise auto, so the kernel stops i
             capability = "image"
         elif any(k in text for k in ("mcp", "doanh thu", "calendar", "lịch", "email", "pos")):
             capability = "mcp-read"
-        elif any(k in text for k in ("tìm hiểu", "nghiên cứu", "web", "website")):
+        elif any(k in text for k in ("tìm hiểu", "nghiên cứu", "web", "website", "research", "investigate")):
             capability = "research"
         return {
             "intent": str(task.get("intent") or task.get("title") or ""),
@@ -1444,6 +1451,18 @@ plainly that acting on its own is allowed; otherwise auto, so the kernel stops i
               if isinstance(x, dict) and x.get("a")]
         if not qa:
             return ""
+        if localefmt.ngon_ngu_giao_dien() == "en":
+            lines = ["Owner decisions. Use these answers without asking again."]
+            for x in qa:
+                if x.get("kind") == "acceptance_fix":
+                    lines.append("Fix this failed check and preserve completed work: " + str(x.get("q") or ""))
+                elif x.get("kind") == "followup":
+                    lines.append("Follow-up takes precedence over the original goal: " + str(x["a"]))
+                else:
+                    lines.append(f"Question: {x.get('q') or ''}\nOwner: {x['a']}")
+            if qa[-1].get("progress"):
+                lines.append("Resume here. Never repeat completed actions: " + str(qa[-1]["progress"]))
+            return "\n".join(lines)
         dong = ["HỎI ĐÁP VỚI CHỦ (câu trả lời là dữ kiện chủ đã chốt, dùng luôn, KHÔNG hỏi lại):"]
         for i, x in enumerate(qa, 1):
             if x.get("kind") == "acceptance_fix":
@@ -1598,7 +1617,7 @@ answers and the job continues with that answer. If a done condition turns out to
 (only a person can do it, or a tool limit such as a file size cap blocks it), do everything up to it,
 then say so plainly in the report: what is left, why you cannot do it, and the path of the file the
 owner needs. When finished, report briefly: what you did, which data/files/artifacts were created,
-and how you verified it. Write the report in the language of the goal.
+and how you verified it. Use the pinned response language for reports and questions, otherwise the language of the goal.
 """.strip()
         cfg_spec = aux_engine.read_spec(tag=getattr(cli, "tag", None) or f"dispatch:{task.get('id')}:execute")
         result, error, tool_calls = await self._query(cli, prompt)
@@ -1694,13 +1713,15 @@ and how you verified it. Write the report in the language of the goal.
         # Giờ theo múi giờ NGƯỜI DÙNG (localefmt), không phải giờ máy chủ: VPS/Docker thường
         # chạy UTC, in "03:15" cho một mốc 10:15 ở Việt Nam là người dùng đợi sai giờ.
         try:
-            gio = datetime.fromtimestamp(moc, localefmt.tz()).strftime("%H:%M ngày %d/%m")
+            gio = datetime.fromtimestamp(moc, localefmt.tz()).strftime(localefmt.chu("%H:%M ngày %d/%m", "%H:%M on %Y-%m-%d"))
         except Exception:
-            gio = time.strftime("%H:%M ngày %d/%m", time.localtime(moc))
+            gio = time.strftime(localefmt.chu("%H:%M ngày %d/%m", "%H:%M on %Y-%m-%d"), time.localtime(moc))
         nha_noi = str(getattr(hit, "reset_text", "") or "").strip()
         if moc - ts > LIMIT_MAX_WAIT_SECONDS:
             ly_do = (f"Gói {ten} hết lượt, mốc mở lại quá xa để tự đợi"
                      f" ({nha_noi or gio}). Kéo việc về Sẵn sàng khi gói mở lại.")
+            ly_do = localefmt.chu(ly_do, f"{ten} usage limit reached. Reset is too far away to wait "
+                                  f"({nha_noi or gio}). Move the job to Ready after the reset.")
             print(f"[kanban] {tid}: {ly_do}", file=sys.stderr)
             return self.store.block(tid, worker_id, "limit", ly_do)
         if biet_moc:
@@ -1710,6 +1731,8 @@ and how you verified it. Write the report in the language of the goal.
         else:
             ly_do = (f"Gói {ten} hết lượt, nhà cung cấp không nói mở lại lúc nào."
                      f" Thử lại lúc {gio}.")
+        ly_do = localefmt.chu(ly_do, f"{ten} usage limit reached. Retrying at {gio}." if biet_moc else
+                              f"{ten} usage limit reached. Reset unknown. Retrying at {gio}.")
         print(f"[kanban] {tid}: {ly_do}", file=sys.stderr)
         return self.store.block(
             tid, worker_id, "limit", ly_do, transient=True,
@@ -1849,10 +1872,11 @@ owner_only: true ONLY when EVERY unmet condition is one the worker could not rea
 listen, watch, approve, sign in; a tool limit blocks it: a file over an upload cap, an app the server
 lacks; it is another job's step) AND the report says so plainly, with the reason and the path of the
 file the owner needs. A condition the worker could have done but skipped, or did badly, is never
-owner_only. When owner_only is true, list those steps in handoff, one short line each, in the language
-of the goal, naming the file.
+owner_only. When owner_only is true, list those steps in handoff, one short line each, naming the file.
 
-POINTS: when pass is false, list every unmet condition in points, at most 5, in the language of the goal.
+Write handoff, points and missing in the pinned response language. If none is set, write them in the language of the goal.
+
+POINTS: when pass is false, list every unmet condition in points, at most 5.
 - text: what is wrong, in plain words a non-technical owner reads in two seconds, at most 12 words. Counts, not
   ids ("4 Facebook posts have comments 3 minutes late", not "#13816, #13934, ... offset +3 min").
 - detail: the ids, times, file names and exact values the worker needs to fix it. Empty when text says it all.
@@ -1861,7 +1885,7 @@ POINTS: when pass is false, list every unmet condition in points, at most 5, in 
   wrongly outside, wrong data, a step not done, a broken file. When unsure, false.
 
 Return ONLY one line of JSON, no markdown:
-{{"pass": true|false, "points": [{{"text": "", "detail": "", "minor": false}}], "missing": "the unmet condition and why, one short sentence in the language of the goal", "owner_only": true|false, "handoff": []}}
+{{"pass": true|false, "points": [{{"text": "", "detail": "", "minor": false}}], "missing": "the unmet condition and why, one short sentence", "owner_only": true|false, "handoff": []}}
 """.strip()
             out, error, _ = await asyncio.wait_for(
                 self._query(cli, prompt), timeout=ACCEPTANCE_TIMEOUT_SECONDS
@@ -1931,17 +1955,18 @@ Return ONLY one line of JSON, no markdown:
         # One bucket per recipient AND source brain (0.186.0): an empty chat id means "this brain's Javis Core", and
         # two brains' blocked jobs must not merge into one message.
         # And per account: a blocked job of another account is told to that account, never merged into the owner's.
-        # The owner's bucket keeps its two-part key.
+        # Separate language choices even within the same chat.
         chat_id = str(task.get("chat_id") or "") + _BUCKET_SEP + str(task.get("brain_root") or "")
-        if str(task.get("user_id") or ""):
-            chat_id += _BUCKET_SEP + str(task.get("user_id"))
+        chat_id += _BUCKET_SEP + str(task.get("user_id") or "") + _BUCKET_SEP + localefmt.ngon_ngu_giao_dien()
         try:
             cho = [t["title"] for t in await asyncio.to_thread(self.store.waiting_on, str(task.get("id") or ""))]
         except Exception:
             cho = []
         self._ro_bao.setdefault(chat_id, []).append({
             "title": str(task.get("title") or ""),
-            "reason": str(task.get("block_reason") or task.get("block_kind") or "").strip(),
+            "reason": (localefmt.chu(LY_DO_CAN_QUYEN, "This action changes external data.")
+                       if task.get("block_reason") == LY_DO_CAN_QUYEN else
+                       str(task.get("block_reason") or task.get("block_kind") or "").strip()),
             "waiting": cho,
             "kind": str(task.get("block_kind") or ""),
         })
@@ -1974,10 +1999,12 @@ Return ONLY one line of JSON, no markdown:
         ky_thuat = [it for it in items if it.get("kind") != "capability"]
         cid, _, root = chat_id.partition(_BUCKET_SEP)
         root, _, who = root.partition(_BUCKET_SEP)
+        who, _, language = who.partition(_BUCKET_SEP)
         for nhom, kieu in ((xin, "permission"), (ky_thuat, "technical")):
             if not nhom:
                 continue
-            parts = self._tin_tam_dung(nhom, kieu)
+            with localefmt.job_context({"interface": language} if language else None):
+                parts = self._tin_tam_dung(nhom, kieu)
             try:
                 await self.deps.report(
                     cid, channel_context.strip_control_blocks("\n\n".join(parts)), quiet=(kieu == "technical"),
@@ -2006,7 +2033,7 @@ Return ONLY one line of JSON, no markdown:
                     parts.append(localefmt.chu(f"…và {con} việc nữa.", f"…and {con} more."))
             parts.append(localefmt.chu(
                 "Đồng ý thì bấm Cấp quyền ở trang Nhiệm vụ. Không đồng ý thì không cần làm gì, việc chỉ nằm chờ.",
-                "If you agree, press Grant on the Tasks page. If not, do nothing: the job just waits."))
+                "If you agree, press Grant access on the Tasks page. If not, do nothing: the job just waits."))
             return parts
         if len(items) == 1:
             parts = [localefmt.chu(

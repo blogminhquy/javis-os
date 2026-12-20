@@ -1047,6 +1047,13 @@ _hoiThamTimer = setInterval(hoiThamViecNen, 2000);
 // ============================================
 // WebSocket
 // ============================================
+window.addEventListener("javis:i18n", () => {
+  // A socket opened before the language change still has the previous cookie.
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ action: "ping", ui_lang: window.JavisI18n.lang() }));
+  }
+});
+
 function connect() {
   // Chống nối trùng: connect() giờ được gọi từ HAI đường (chuỗi retry 3s của onclose, và
   // bộ hồi sức sau khi app màn hình chính bị iOS đóng băng nền). Hai đường cùng chạy mà

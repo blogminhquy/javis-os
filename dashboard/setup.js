@@ -61,6 +61,10 @@
     el("TokenWrap").hidden = el("Remote").hidden = !info.activation_required;
     el("Token").required = !!info.activation_required;
     el("Local").hidden = !info.this_device;
+    // A new owner starts in English even on a Vietnamese browser. Resume an explicit choice.
+    if (info.needs_setup && !info.setup_done && !window.JavisI18n.daChon()) {
+      await window.JavisI18n.init("en");
+    }
     el("Lang").value = window.JavisI18n.lang();
     // A wizard left on the profile step by a page from before 2026-12-14 (then step 2) resumes on it, now step 1.
     const resume = info.setup_step === ACCOUNT ? 1 : info.setup_step;

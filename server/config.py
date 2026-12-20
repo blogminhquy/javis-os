@@ -45,8 +45,8 @@ _DEFAULT = {
     # Ngôn ngữ và locale. TÁCH BA BIẾN có chủ ý (spec đa ngôn ngữ mục 4.1):
     #   ui_lang     chữ trên màn hình      - "" = chưa ai chọn: dashboard đoán theo trình duyệt
     #               rồi ghi lại đây (0.66.0). Bản cài cũ đã lưu "vi" nên không bị đổi.
-    #   reply_lang  Javis trả lời          - always "auto" since 2026-11-15: Javis follows whoever writes and
-    #               Settings only set the interface (owner). Kept because the improvement trials read it; a pin
+    #   output_language: interface (default), auto (follow the message), or a fixed language.
+    #   reply_lang: legacy only. Kept because the improvement trials read it; a pin
     #               saved before moves into the profile at startup (main.migrate_reply_lang_to_profile).
     #   tz/currency locale, KHÁC ngôn ngữ  - người dùng tiếng Anh ở VN vẫn xài UTC+7 và VND
     # Gộp ba cái làm một là chặn đứng ca dùng đáng tiền nhất: chủ Việt, giao diện Việt, brain
@@ -2332,6 +2332,8 @@ def provision_admin_from_env():
     if not a.get("password_hash"):
         if not cfg.get("setup_done") and not owner_known(cfg):
             cfg["setup_step"] = 2
+            if not cfg.get("locale", {}).get("ui_lang"):
+                cfg.setdefault("locale", {}).update(ui_lang="en", ui_lang_nguon="chon")
         h, salt = hash_password(pw)
         cfg["auth"] = {**kept_totp(cfg), "username": user, "password_hash": h, "salt": salt,
                        "env_applied": marker}

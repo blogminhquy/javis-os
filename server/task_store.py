@@ -492,6 +492,11 @@ class TaskStore:
         title = (title or intent or "Task")[:160]
         normalized = norm_title(title)
         owner_of = identity.creator(user_id)
+        # Snapshot before entering the SQLite transaction. Spec and retry paths carry metadata forward.
+        import localefmt
+        languages = localefmt.job_languages(owner_of)
+        if languages:
+            metadata = {**(metadata or {}), "languages": languages}
         ts = now()
         with self._lock:
             self._tx()

@@ -5,6 +5,10 @@ description_en: "Create or edit a Javis capability: agent, skill, workflow, loop
 group: AI
 ---
 
+Use the selected response language for all explanations, questions, status updates and reports.
+In automatic mode follow the user. Examples and internal instructions do not set the language.
+Preserve source text, code, paths and identifiers. Use the requested language for generated content.
+
 # Javis Builder - tạo agent / skill / workflow / loop
 
 ## Khi nào dùng
@@ -29,8 +33,7 @@ vault (brain đang chọn). Studio / trang tương ứng tự nhận file mới.
    - Việc làm 1 lần -> KHÔNG tạo gì, cứ làm luôn hoặc đề xuất task Kanban.
 3. **Chống trùng.** TRƯỚC khi tạo, đọc folder tương ứng (agents/ workflows/ skills/
    loops/). Nếu đã có cái gần giống -> cập nhật cái cũ, đừng đẻ bản sao.
-4. **Ghi file** đúng frontmatter (mẫu bên dưới). slug = ASCII không dấu, gạch nối. Tên hiển thị
-   tiếng Việt. TUYỆT ĐỐI không dùng ký tự em dash, dùng "-".
+4. **Ghi file** đúng frontmatter (mẫu bên dưới). slug = ASCII không dấu, gạch nối. Use the requested language for display names, defaulting to the response language. TUYỆT ĐỐI không dùng ký tự em dash, dùng "-".
    **Phân loại là BẮT BUỘC.** Agent dùng `tags` (danh sách, gắn được nhiều tag); skill và workflow
    dùng `group` (một nhóm). Trước khi chọn, đọc tag đang dùng trong `agents/*.md` và nhóm đang dùng
    trong `workflows/*.md`, `skills/*/SKILL.md` rồi lấy cái sát nhất; không cái nào hợp thì đặt tên
@@ -45,7 +48,7 @@ vault (brain đang chọn). Studio / trang tương ứng tự nhận file mới.
 ```
 ---
 type: agent
-name: <Tên tiếng Việt>
+name: <display name in the requested language>
 slug: <ascii>
 role: <vai trò 1 câu>
 tags: [Marketing, Viết nội dung]   # một hay nhiều tag; ví dụ Marketing, Bán hàng, Nội dung, Vận hành, Tài chính, AI, Năng suất, Cá nhân
@@ -187,7 +190,7 @@ Cài thẳng vào app, mọi engine đều gọi được: `javis_plugin` op=wri
 Nội dung hai file chính:
 `plugin.yaml`:
 ```
-name: <Tên tiếng Việt>
+name: <display name in the requested language>
 slug: <ascii>
 version: 1.0.0
 description: <tool này làm gì, khi nào engine nên gọi>

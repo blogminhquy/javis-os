@@ -441,7 +441,7 @@ class PluginContext:
                       schema: Optional[dict] = None, parameters: Optional[dict] = None,
                       min_mode: str = "readonly", check_fn: Optional[Callable] = None,
                       emoji: str = "", visible_fn: Optional[Callable] = None,
-                      op_modes: Optional[dict] = None, op_key: str = "op") -> None:
+                      op_modes: Optional[dict] = None, op_key: str = "op", description_en: str = "") -> None:
         """Thêm 1 tool cho MỌI engine. handler(args: dict, ctx: PluginContext) -> str (sync|async).
         min_mode: readonly(mặc định, luôn chạy) | safe(chặn ở chế độ suggest) | full(chỉ chế độ full).
         check_fn(): None nếu sẵn sàng, hoặc str lý do để chặn (vd chưa đăng nhập).
@@ -466,6 +466,7 @@ class PluginContext:
                 ops[k] = v
         self._tools.append({
             "name": name, "description": description or name, "handler": handler,
+            "description_en": description_en,
             "schema": schema or parameters or {"type": "object", "properties": {}},
             "min_mode": min_mode, "check_fn": check_fn, "emoji": emoji, "visible_fn": visible_fn,
             "op_modes": ops, "op_key": str(op_key or "op"),
@@ -1358,6 +1359,8 @@ def plugin_tools(mode: str = "full", vault_root: Optional[str] = None, *,
     mode: mức quyền lượt chạy. vault_root: brain để ctx của plugin biết đang ở đâu.
     scope_vault=False: KHÔNG nạp plugin riêng-của-vault (chỉ bundled + global) nhưng ctx VẪN
     thấy vault_root. Tách hai nghĩa vì trước đây một chữ None gánh cả hai, làm ctx mù brain."""
+    # Plugin registrations are shared. Choose the translation when building the language-specific tool list.
+    import localefmt
     ent = _load_all(vault_root, scope_vault)
     tools: List[dict] = []
     route: Dict[str, dict] = {}
@@ -1377,7 +1380,7 @@ def plugin_tools(mode: str = "full", vault_root: Optional[str] = None, *,
                     print(f"[plugins] visible_fn của '{fn}' lỗi: {type(e).__name__}: {e}", file=sys.stderr)
                     continue
             seen.add(fn)
-            desc = t["description"]
+            desc = localefmt.reply_text(t["description"], t.get("description_en"))
             if lp.source == "vault":
                 desc = f"[plugin {lp.slug}] {desc}"
             # `namespace` + `label` + `group_desc`: để hub xếp tool của MỖI plugin thành một

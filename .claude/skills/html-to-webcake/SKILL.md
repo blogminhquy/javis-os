@@ -6,6 +6,10 @@ description_en: "Turn an HTML page into a .pke file the Webcake builder can open
 group: Marketing
 ---
 
+Use the selected response language for all explanations, questions, status updates and reports.
+In automatic mode follow the user. Examples and internal instructions do not set the language.
+Preserve source text, code, paths and identifiers. Use the requested language for generated content.
+
 # HTML sang Webcake (.pke)
 
 ## Khi nào dùng
