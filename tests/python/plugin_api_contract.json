@@ -11,6 +11,11 @@
    "args=",
    "timeout="
   ],
+  "connection_audit": [
+   "user_ids=",
+   "since=",
+   "limit="
+  ],
   "create_invite": [
    "account_id",
    "reset="
@@ -79,6 +84,10 @@
   "set_temporary_password": [
    "account_id",
    "password"
+  ],
+  "usage_for": [
+   "user_ids=",
+   "days="
   ]
  },
  "context_attributes": [
@@ -247,6 +256,34 @@
   ],
   "owner_of": [
    "root"
+  ]
+ },
+ "activity": {
+  "audit_keys": [
+   "ts",
+   "user_id",
+   "connection",
+   "connector",
+   "label",
+   "tool",
+   "level",
+   "kind",
+   "ok",
+   "args_keys"
+  ],
+  "usage_keys": [
+   "turns",
+   "tokens_in",
+   "tokens_out",
+   "cost_usd",
+   "estimated",
+   "plan_turns",
+   "unpriced_turns"
+  ],
+  "usage_account_keys": [
+   "days",
+   "total",
+   "last_used"
   ]
  }
 }

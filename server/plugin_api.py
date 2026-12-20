@@ -81,6 +81,7 @@ def _parameters(fn) -> list:
 def contract() -> dict:
     """The plugin surface as the code has it now."""
     import access
+    import account_activity
     import accounts
     import own_sub_brain
     import identity
@@ -136,6 +137,10 @@ def contract() -> dict:
         "principal_fields": [f.name for f in dataclasses.fields(identity.Principal)],
         "accounts": {name: _parameters(getattr(accounts, name)) for name in ACCOUNT_FUNCTIONS},
         "own_sub_brains": {name: _parameters(getattr(own_sub_brain, name)) for name in OWN_SUB_BRAIN_FUNCTIONS},
+        # C10 (2026-12-20): what `ctx.connection_audit` and `ctx.usage_for` return (account_activity.py).
+        "activity": {"audit_keys": list(account_activity.AUDIT_KEYS),
+                     "usage_keys": list(account_activity.USAGE_KEYS),
+                     "usage_account_keys": list(account_activity.USAGE_ACCOUNT_KEYS)},
     }
 
 
@@ -168,6 +173,9 @@ def broken_promises(stored: dict, now: dict) -> list:
                 out.append(f"{group}.{name} was removed")
             elif after[:len(before)] != before:
                 out.append(f"{group}.{name}: parameters changed from {before} to {after}")
+    act, act_now = stored.get("activity") or {}, now.get("activity") or {}
+    for key in ("audit_keys", "usage_keys", "usage_account_keys"):
+        gone("activity " + key[:-1].replace("_", " "), act.get(key), act_now.get(key))
     a, b = stored.get("access") or {}, now.get("access") or {}
     gone("access question key", a.get("question_keys"), b.get("question_keys"))
     gone("access class", a.get("classes"), b.get("classes"))

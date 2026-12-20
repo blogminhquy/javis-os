@@ -81,6 +81,9 @@ EVENTS: Dict[str, str] = {
     "invite_failures": "alert",
     "temporary_password_set": "info",
     "account_password_set": "info",
+    # 2026-12-20 (T9, view_as.py): the owner read an account's chat list or one of its chats. Every read is a line; the
+    # account is told in its own bell (at most once an hour).
+    "viewed_as": "info",
 }
 
 _LOCK = threading.Lock()

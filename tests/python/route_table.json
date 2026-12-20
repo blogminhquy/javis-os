@@ -9795,6 +9795,36 @@
  {
   "order": 983,
   "type": "APIRoute",
+  "path": "/accounts/{user_id}/sessions",
+  "name": "account_sessions",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
+ },
+ {
+  "order": 984,
+  "type": "APIRoute",
+  "path": "/accounts/{user_id}/sessions/{session_id}/messages",
+  "name": "account_session_messages",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
+ },
+ {
+  "order": 985,
+  "type": "APIRoute",
+  "path": "/view-as",
+  "name": "view_as_page",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
+ },
+ {
+  "order": 986,
+  "type": "APIRoute",
   "path": "/batch",
   "name": "batch_reads",
   "methods": [

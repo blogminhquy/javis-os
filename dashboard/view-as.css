@@ -1,0 +1,132 @@
+/* view-as.css - the owner's read-only view of a person's chats (view-as.js, T9). Colours only from style.css
+   variables, body text 17px, nothing under 16px, 48px controls. A computer shows the list and the chat side by side;
+   860px and below shows one at a time. */
+body.va-body { height: auto; min-height: 100dvh; overflow: auto; margin: 0; }
+.va-page {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 17px;
+  line-height: 1.5;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.va-page *, .va-page *::before, .va-page *::after { box-sizing: border-box; }
+.va-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+}
+.va-back {
+  display: none;
+  width: 48px;
+  height: 48px;
+  margin-left: -8px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  flex: none;
+}
+.va-back:focus-visible, .va-row:focus-visible, .va-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.va-avatar {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 18px;
+}
+.va-who { min-width: 0; display: flex; flex-direction: column; }
+.va-name { font-size: 18px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-state { display: flex; align-items: center; gap: 6px; color: var(--text2); font-size: 16px; }
+.va-state svg { flex: none; }
+.va-state .info-i { margin-left: 2px; }
+.va-dot { color: var(--text3); }
+.va-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 380px) 1fr; }
+.va-list { min-height: 0; overflow-y: auto; border-right: 1px solid var(--border); padding: 8px 8px 24px; }
+.va-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.va-row {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.va-row:hover { background: var(--surface-2); }
+.va-row.on { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+.va-row-title { width: 100%; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-row-meta { width: 100%; font-size: 16px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-note { margin: 16px 12px; color: var(--text2); font-size: 17px; }
+.va-pick { margin-top: 40px; text-align: center; }
+.va-err { margin: 12px; color: var(--red); font-size: 16px; }
+.va-more {
+  display: block;
+  min-height: 48px;
+  margin: 8px auto;
+  padding: 0 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg2);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+.va-chat { min-height: 0; display: flex; flex-direction: column; }
+.va-chat-head { flex: none; padding: 12px 20px; border-bottom: 1px solid var(--border); }
+.va-chat-title { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.va-msgs {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px max(24px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.va-msgs > .va-older { margin-top: 0; }
+.va-msg { max-width: 100ch; display: flex; flex-direction: column; gap: 4px; }
+.va-msg-head { font-size: 16px; color: var(--text2); font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+.va-msg-time { font-weight: 400; color: var(--text3); }
+.va-msg-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 17px; line-height: 1.6; }
+.va-user { align-self: flex-end; max-width: min(80%, 70ch); align-items: flex-end; }
+.va-user .va-msg-text { padding: 10px 14px; border-radius: 18px; background: var(--surface-2); }
+.va-ai { align-self: flex-start; }
+@media (max-width: 860px) {
+  .va-main { grid-template-columns: 1fr; }
+  .va-list { border-right: 0; }
+  .va-in-chat .va-list { display: none; }
+  .va-page:not(.va-in-chat) .va-chat { display: none; }
+  .va-in-chat .va-back { display: inline-flex; }
+  .va-chat-head { padding: 10px 16px; }
+  .va-msgs { padding-left: 16px; padding-right: 16px; }
+  .va-user { max-width: 88%; }
+}
+/* The (i) popup of this page keeps the 16px floor on a computer too (style.css draws it at 14px elsewhere). */
+.va-body .info-pop { font-size: 16px; }
