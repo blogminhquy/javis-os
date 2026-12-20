@@ -26,13 +26,14 @@ redirect followed. The request goes through the machine's proxy (`HTTPS_PROXY` /
 - Triggers: the server starting (startup hook `_install_count_on_start` in `main.py`) and every place that starts a
   turn, where `install_ping.poke("activity")` sits right before `turn_context.bind`: a chat turn on any channel (web,
   member, Telegram, Zalo and the other channels, customer bots), a Kanban task, a reminder, a loop, a team step, an
-  agent pulse, a webhook run. Not inside `turn_context.bind`: `turn_context.py` is pinned by the native profile
+  agent pulse, a webhook run or AI triage. Not inside `turn_context.bind`: `turn_context.py` is pinned by the native profile
   evidence (`improvement_claude.PROFILE_SOURCES`). The web chat turn pokes from `luot_dang_chay.bat_dau`, which both
   web paths call as the turn starts, because tests run the extracted turn body of `_chat_socket` with their own
   globals. A new place that starts a turn adds the same line; the list in `test_install_ping.py` checks the known ones.
   Not tied to the update check, which only runs when someone opens the dashboard.
 - A pass runs on a daemon thread with a 5 second timeout. It never blocks a turn or the start and never raises. A
-  failed send is tried again on activity an hour later; a pass that finds the switch off waits ten minutes before it
+  failed send is tried again on activity an hour later. A 4xx answer (the server refused the message), or the third
+  failure in one UTC day, waits for the next UTC day instead. A pass that finds the switch off waits ten minutes before it
   looks again (the Settings save clears that wait).
 
 ## The switch

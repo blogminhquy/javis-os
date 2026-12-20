@@ -1,6 +1,6 @@
 # Privacy policy
 
-JAVIS OS is software you install and run yourself, on your own computer or server. There is no JAVIS OS cloud service and no JAVIS OS account. The developer does not receive your notes, your chats, your files, your settings or anything about how you use the app. The one thing Javis sends about itself on its own is the daily install count described below, which is on by default and has a switch to turn it off.
+JAVIS OS is software you install and run yourself, on your own computer or server. There is no JAVIS OS cloud service and no JAVIS OS account. The developer does not receive your notes, your chats, your files, your settings or anything about how you use the app beyond the daily install count. The one thing Javis sends about itself on its own is the daily install count described below, which is on by default and has a switch to turn it off.
 
 **This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it, with one exception: the daily install count below, which is on by default and is turned off with one switch in Settings.**
 

@@ -701,6 +701,8 @@ class WebhookWorker:
         root = self.deps.brain_root(brain) if self.deps.brain_root else brain
         turn = turn_context.make("background")
         turn.update(brain=brain, job_chat=str(hook.get("chat_id") or "").strip())
+        import install_ping
+        install_ping.poke("activity")   # a turn begins: real activity for the daily install count
         token = turn_context.bind(turn)
         try:
             with memory_control.background_writer(root, level):

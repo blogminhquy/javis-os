@@ -192,7 +192,7 @@ try:
     check("off: no request at all", srv.requests == [])
     check("off: no file written", not STATE.exists())
     install_ping.forget()
-    check("off: poke starts a pass that sends nothing", install_ping.poke("test") in (True, False))
+    check("off: poke starts a pass that sends nothing", install_ping.poke("test") is True)
     wait_pass()
     check("off: still no request after poke", srv.requests == [])
     check("off: the next pokes wait instead of checking on every turn", install_ping.poke("test") is False)
@@ -215,6 +215,28 @@ except Exception:  # noqa: BLE001
 check("a 500 answer does not raise and does not count as sent", ok and r is False and not install_ping._sent_day)
 check("after a failure the next turn does not retry at once", install_ping.poke("test") is False)
 check("a failed day is not recorded as sent", json.loads(STATE.read_text(encoding="utf-8")).get("day", "") == "")
+check("one 500 waits about an hour, not the whole day",
+      0 < install_ping._wait_until - time.time() <= install_ping.RETRY_AFTER_S + 1)
+
+fresh(srv.url)
+srv.status = 400
+check("a 4xx answer is not sent", install_ping.send_now("test") is False)
+def _waits_for_next_day():
+    want = max(install_ping._seconds_to_next_day(), install_ping.RETRY_AFTER_S)
+    return abs((install_ping._wait_until - time.time()) - want) < 5
+
+
+check("a 4xx (the server refused the message) waits for the next UTC day", _waits_for_next_day())
+
+fresh(srv.url)
+srv.status = 503
+for _ in range(install_ping.MAX_FAILS_PER_DAY - 1):
+    install_ping.send_now("test")
+check("before the daily limit a failure still retries in an hour",
+      abs((install_ping._wait_until - time.time()) - install_ping.RETRY_AFTER_S) < 5)
+install_ping.send_now("test")
+check("after MAX_FAILS_PER_DAY failures the next try is the next UTC day", _waits_for_next_day())
+check("forget() clears the failure count", (install_ping.forget(), install_ping._fails)[1] == ("", 0))
 
 fresh("http://127.0.0.1:9/closed")
 try:
@@ -285,7 +307,8 @@ TURNS = (
     ("tasks.py", "async def _run_worker(", "a Kanban task"),
     ("reminders.py", "async def _fire(", "a reminder"),
     ("reminders.py", "async def _run_task(", "a reminder's background task"),
-    ("team_runner.py", "async def engine_started(", "a team step"),
+    ("main.py", "def _team_engine_for(", "a team step (every step, text or tool, any work mode)"),
+    ("webhook_worker.py", "def _background(self, hook, brain, level):", "a webhook AI triage turn"),
     ("self_improve.py", "async def run_cycle(", "a loop"),
 )
 for f, marker, what in TURNS:
@@ -331,11 +354,11 @@ en = json.loads((ROOT / "dashboard" / "i18n" / "en.json").read_text(encoding="ut
 check("vi label", vi.get("settings.install_count") == "Thống kê số máy dùng Javis")
 check("en label", en.get("settings.install_count") == "Count this install")
 check("vi explanation", vi.get("settings.install_count_info") == (
-    "Mỗi ngày Javis gửi một mã ngẫu nhiên để chúng tôi biết có bao nhiêu máy đang cài Javis. Chỉ vậy thôi. "
-    "Không gửi tên, nội dung trò chuyện, file hay dữ liệu nào của bạn."))
+    "Mỗi ngày Javis gửi một mã ngẫu nhiên, số phiên bản và việc có đang dùng gói trả phí hay không, để chúng tôi "
+    "biết có bao nhiêu máy đang cài Javis. Không gửi tên, nội dung trò chuyện, file hay dữ liệu nào của bạn."))
 check("en explanation", en.get("settings.install_count_info") == (
-    "Once a day Javis sends a random ID so we know how many machines run Javis. That is all. "
-    "No names, chats, files or any of your data are sent."))
+    "Once a day Javis sends a random ID, its version number and whether a paid add-on is active, so we know "
+    "how many machines run Javis. No names, chats, files or any of your data are sent."))
 check("the Settings save route stores the switch (section general)",
       re.search(r'if "install_ping" in patch:[^\n]*\n\s+cfg\["install_ping"\] = bool\(patch\["install_ping"\]\)', main_src)
       is not None)

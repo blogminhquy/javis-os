@@ -243,6 +243,9 @@ server/engine_down_notified.json
 server/push_policy.json
 server/client_errors.json
 server/client_errors.tmp
+# Daily install count (install_ping.py): this install's random id and last sent day, never part of the repo.
+server/install_ping.json
+server/install_ping.json.tmp
 
 # Desktop installers built by packaging/ (CI publishes them on the "desktop" release)
 /dist/

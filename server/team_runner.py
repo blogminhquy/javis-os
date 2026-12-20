@@ -41,7 +41,6 @@ import team_retry
 import team_step_report
 import team_approval
 import team_gate
-import install_ping   # daily install count (on activity)
 import turn_context
 from team_store import (CAP_MAX, DEFAULT_CAPS, FIXED_CAPS, OWNER_CAPS, REACTION_EMOJI, STEP_OPEN, UNLIMITED_CAPS,
                         TeamError, TurnCapReached)
@@ -3127,7 +3126,6 @@ class TeamRunner:
             if req.get("tool_turn") and req.get("work_mode") != team_gate.FULL and self.approvals is not None:
                 gate = team_gate.open_gate(self.approvals, team_id, task_id or "", step_id or "")
                 req["team_gate"] = gate.gate_id
-                install_ping.poke("activity")   # a turn begins: real activity for the daily install count
                 ctx_tok = turn_context.bind(turn_context.make("team", chat_id=team_id, team_gate=gate.gate_id,
                                                               provider=prep["engine"]))
             try:

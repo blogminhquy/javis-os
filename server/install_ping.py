@@ -13,7 +13,7 @@ What is sent, and nothing else (also in PRIVACY.md and docs/dev/install-count.md
 
 When: at most once per UTC day, when the server starts and when Javis does real work: `poke("activity")` sits right
 before each place that binds a turn (the web chat turn pokes from luot_dang_chay.bat_dau) (a chat turn on any channel, a Kanban task, a reminder, a loop, a team step, an
-agent pulse, a webhook run). Not in turn_context.bind itself: that file is pinned by the native profile evidence
+agent pulse, a webhook run or AI triage). Not in turn_context.bind itself: that file is pinned by the native profile evidence
 (improvement_claude.PROFILE_SOURCES). It is not tied to the update check, which only runs when someone opens the
 dashboard.
 
@@ -41,6 +41,7 @@ import secrets
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -52,6 +53,7 @@ SETTING = "install_ping"          # settings.json key, default True (config._DEF
 STATE_FILE = "install_ping.json"  # {"id": ..., "day": "YYYY-MM-DD"} in STATE_DIR
 TIMEOUT_S = 5.0                   # one request, never longer
 RETRY_AFTER_S = 3600              # a failed send is tried again on activity an hour later, not on every turn
+MAX_FAILS_PER_DAY = 3             # after this many failed sends in one UTC day, wait for the next day
 QUIET_S = 600                     # after a pass that sent nothing (off, already sent), wait before looking again
 FIELDS = ("id", "version", "paid")
 
@@ -64,6 +66,7 @@ _busy = False
 _sent_day = ""         # the UTC day known to be sent, so a turn costs one string compare
 _wait_until = 0.0      # no new pass before this time (a failure, or a pass that found nothing to do)
 _last_thread = None    # the thread of the last pass (tests join it)
+_fails = ("", 0)       # (UTC day, failed sends that day)
 
 
 def _today() -> str:
@@ -189,12 +192,31 @@ def send_now(reason: str = "") -> bool:
                 _save_state(state)
                 _sent_day = today
                 return True
-            _wait_until = time.time() + RETRY_AFTER_S
+            _after_failure(status)
             return False
         except Exception as e:  # noqa: BLE001 - a count is never worth an error
-            _wait_until = time.time() + RETRY_AFTER_S
+            _after_failure(getattr(e, "code", 0) if isinstance(e, urllib.error.HTTPError) else 0)
             print(f"[install count] not sent ({reason or 'activity'}): {type(e).__name__}", file=sys.stderr)
             return False
+
+
+def _seconds_to_next_day() -> float:
+    now = time.time()
+    return 86400 - (now % 86400) + 1
+
+
+def _after_failure(status: int) -> None:
+    """A send failed. Try again an hour later; but when the server refused the message (4xx) or the day already
+    saw MAX_FAILS_PER_DAY failures, wait for the next UTC day instead of retrying all day."""
+    global _wait_until, _fails
+    today = _today()
+    day, n = _fails
+    n = n + 1 if day == today else 1
+    _fails = (today, n)
+    if 400 <= int(status or 0) < 500 or n >= MAX_FAILS_PER_DAY:
+        _wait_until = time.time() + max(_seconds_to_next_day(), RETRY_AFTER_S)
+    else:
+        _wait_until = time.time() + RETRY_AFTER_S
 
 
 def _run(reason: str) -> None:
@@ -231,5 +253,5 @@ def poke(reason: str = "") -> bool:
 
 def forget() -> None:
     """Drop what this process remembers (the switch changed, or a test starts over). The state file stays."""
-    global _sent_day, _wait_until
-    _sent_day, _wait_until = "", 0.0
+    global _sent_day, _wait_until, _fails
+    _sent_day, _wait_until, _fails = "", 0.0, ("", 0)
