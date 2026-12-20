@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.768.0] - 2026-12-20
+### Cải thiện
+- **Gói trên Javis Store cài xong là bật, thẻ không còn nút Tắt.** Không dùng gói nào thì bấm Gỡ cài đặt. Màn đồng ý cài bỏ công tắc "Bật ngay sau khi cài", kể cả gói có chạy mã, nhưng vẫn hiện đủ cảnh báo mã. Gói nào đang tắt sẵn từ trước thì thẻ có nút Bật để khỏi kẹt.
+
 ## [0.767.0] - 2026-12-20
 ### Thêm mới
 - **Javis đếm số máy đang cài, bật sẵn.** Mỗi ngày một lần Javis gửi một mã ngẫu nhiên, số phiên bản và việc có đang dùng plugin phân quyền (gói trả phí) hay không. Không gửi tên, nội dung trò chuyện, file hay dữ liệu nào của bạn. Máy chủ đếm không lưu IP, chỉ giữ tổng theo ngày và xoá mọi thứ cũ hơn 12 tháng.
