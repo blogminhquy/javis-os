@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.770.0] - 2026-12-21
+### Improved
+- **New accounts start in English.** Existing language choices stay in place. In Settings, choose whether replies follow the interface, match each message or use a fixed language.
+- New jobs on the Tasks board remember the language used when assigned. Permission requests and usage limit notices are available in English.
+
 ## [0.769.0] - 2026-12-20
 ### Added
 - **Everyone's own profile picture on the Account page.** The owner and every other account can add, change or remove their own picture: pick a photo, fit it in the round frame, and it is cropped square, scaled to 256 x 256 and compressed to WebP on the device before it is sent, so it weighs a few dozen KB and carries no location. It shows on the Account item of the menu and next to that person's messages on the Teams page. Nobody can change anyone else's picture.

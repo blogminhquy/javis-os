@@ -6,6 +6,11 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.770.0] - 2026-12-21
+### Cải thiện
+- **Javis dùng tiếng Anh khi thiết lập lần đầu.** Người đang dùng tiếng Việt vẫn giữ tiếng Việt. Trong Cài đặt, bạn có thể chọn để Javis trả lời theo giao diện, theo tin nhắn hoặc bằng một ngôn ngữ cố định.
+- Việc mới trên bảng Nhiệm vụ ghi nhớ ngôn ngữ khi được giao. Lời xin cấp quyền và báo hết lượt có bản tiếng Anh.
+
 ## [0.769.0] - 2026-12-20
 ### Thêm mới
 - **Ảnh đại diện của riêng mỗi người trên trang Tài khoản.** Chủ máy và mọi tài khoản khác đều thêm, đổi hay xoá được ảnh của mình: chọn ảnh, kéo cho vừa khung tròn, ảnh được cắt vuông, thu còn 256 x 256 và nén sang WebP ngay trên máy trước khi gửi, nên chỉ nặng vài chục KB và không mang theo nơi chụp. Ảnh hiện ở mục Tài khoản trên menu và cạnh tin nhắn của người đó trong trang Nhóm. Không ai đổi được ảnh của người khác.
