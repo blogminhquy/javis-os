@@ -94,8 +94,6 @@
   <link rel="stylesheet" href="/static/style.css?v=190">
   <link rel="stylesheet" href="/static/pin-bar.css?v=1">
   <link rel="stylesheet" href="/static/console.css?v=151">
-  <!-- "Set your password" screen after a sign-in with a temporary password (set-password.js, 2026-12-20). -->
-  <link rel="stylesheet" href="/static/set-password.css?v=1">
   <!-- Áp tông đã lưu TRƯỚC khi vẽ để không nháy tối rồi mới đổi sang sáng.
        Giá trị cũ "dim" (tông tối-nhạt, gỡ ở 0.9.250) quy về tối; theme.js sẽ ghi đè lại.
        Chưa chọn gì thì SÁNG (2026-11-05; trước đó là "auto"). Chế độ "auto" (0.74.0) tính theo khung giờ "HH:MM-HH:MM", cùng quy tắc với lightAt() trong
@@ -1230,6 +1228,10 @@
   "/static/resources.css?v=3",
   "/static/resources.js?v=3"
  ],
+ "setpw": [
+  "/static/set-password.css?v=1",
+  "/static/set-password.js?v=1"
+ ],
  "account": [
   "/static/member-account.css?v=1",
   "/static/profile-picture.css?v=1",
@@ -1389,8 +1391,6 @@
   <script src="/static/screen-awake.js?v=1"></script>
   <script src="/static/incoming-call.js?v=1"></script>
   <script src="/static/call-bar.js?v=1"></script>
-  <!-- Before app.js: its sign-in form hands a temporary password to JavisSetPassword.showFirst (2026-12-20). -->
-  <script src="/static/set-password.js?v=1"></script>
   <script src="/static/app.js?v=170"></script>
   <!-- Pinned answers bar above the main chat, Partners and Chat (chat-pins.js, 2026-11-24). After app.js: it reads
        window.JavisChatPinHost. -->

@@ -46,14 +46,15 @@ check("a first sign-in also needs the temporary password, and a different new on
   assert.equal(S.problem("temp1234", "temp1234", "temp1234"), "pw1.err_same");
   assert.equal(S.problem("temp1234", "longenough", "longenough"), "");
 });
-check("the sign-in form hands the temporary password over, the module loads before app.js", () => {
+check("the sign-in form hands the temporary password over, loading the screen only then", () => {
   const app = read("app.js");
-  assert.match(app, /d\.must_change_password && window\.JavisSetPassword/);
+  assert.match(app, /d\.must_change_password\)/);
   assert.match(app, /JavisSetPassword\.showFirst\(fd\.get\("password"\)\)/);
+  assert.match(app, /JavisNapCham\.cho\("setpw"\)/);
   const html = read("index.html");
-  const at = html.indexOf("/static/set-password.js");
-  assert.ok(at > 0 && at < html.indexOf("/static/app.js"), "set-password.js before app.js");
-  assert.ok(html.includes("/static/set-password.css"));
+  const lazy = JSON.parse(html.match(/<script id="javis-lazy" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(lazy.setpw.map((u) => u.split("?")[0]), ["/static/set-password.css", "/static/set-password.js"]);
+  assert.ok(!/<script src="\/static\/set-password\.js/.test(html), "not start-up code");
 });
 check("a member's page may send POST /me/password", () => {
   assert.ok(require("../../dashboard/account-mode.js").routeOk("POST", "/me/password"));

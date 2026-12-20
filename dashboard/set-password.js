@@ -6,7 +6,7 @@
      /invite/redeem {token, password} sets it, uses the link up and signs in.
    - "first": an account that signed in with a temporary password somebody else chose. Until it sets its own, the
      server holds its session to POST /me/password (main._auth_guard). Right after the sign-in form the page still
-     holds the temporary password it just sent (app.js passes it in), so two fields; opened again later (GET / serves
+     holds the temporary password it just sent (app.js loads the lazy group "setpw" then and passes it in), so two fields; opened again later (GET / serves
      dashboard/set-password.html to such a session) a third field asks for the temporary password.
 
    The approved screen: brand, title, one line, the fields, one big button. Sign-out is offered on the "first" screen
@@ -115,7 +115,12 @@
         : { current_password: current, password: pass.input.value };
       fetch(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body) })
-        .then(function (r) { return r.json().catch(function () { return {}; }); })
+        .then(function (r) {
+          // 401: the browser did not keep the session cookie of the sign-in (same words as the sign-in form).
+          return r.json().catch(function () { return {}; }).then(function (d) {
+            return r.status === 401 && mode === "first" && d && d.auth_required ? { error: t("app.login_cookie_lost") } : d;
+          });
+        })
         .then(function (d) {
           if (d && d.ok) {
             known = null;

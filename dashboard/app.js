@@ -5674,11 +5674,9 @@ document.getElementById("authSubmit").addEventListener("click", async () => {
   try {
     const r = await fetch("/auth/login", { method: "POST", body: fd });
     const d = await r.json();
-    if (d.ok && d.must_change_password && window.JavisSetPassword) {
-      // A temporary password somebody else chose (2026-12-20): set one's own first. The password just typed is handed
-      // over, so the screen asks for the new one only.
-      const s = await _fetchAuthStatus(2, 300);
-      if (s && s.authed === false) { err.textContent = window.t("app.login_cookie_lost"); return; }
+    if (d.ok && d.must_change_password) {
+      // Temporary password (2026-12-20): the "setpw" screen, given the one just typed.
+      if (!(await window.JavisNapCham.cho("setpw"))) { location.reload(); return; }
       authOverlay.classList.remove("open");
       window.JavisSetPassword.showFirst(fd.get("password"));
       return;
