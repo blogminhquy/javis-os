@@ -8,8 +8,8 @@ owner "there is no Messenger send tool" and asked them to paste drafts by hand. 
 Sending reaches a real customer, hence `min_mode: full`.
 
 Safety (review of PR 1554):
-- Both tools are OWNER-ONLY (`mcp_hub.OWNER_ONLY_TOOLS`): a customer chatting with a dedicated bot must never list,
-  read or message the shop's other customers through them.
+- Both tools are in `mcp_hub.OWNER_ONLY_TOOLS`: a customer chatting with a dedicated bot must never list, read or
+  message the shop's other customers through them. Accounts other than the owner get them scoped (see below).
 - Both stay inside the calling brain: conversations of channel accounts assigned to another brain are out of reach,
   by the same rule as the inbox list (`channel_accounts.keys_of_other_brains`, #1243).
 - A message sent from chat does NOT take the conversation over from its bot (an inbox reply typed by hand does). The
@@ -21,6 +21,15 @@ Images and files (issue #1802): `inbox_reply` also takes `files`, paths of image
 inbox + button, so the same refusals, size cap, platform rules (Messenger's 24-hour window) and history record apply.
 Every path must resolve, symlinks included, to a file inside the calling brain and outside hidden folders, and every
 file is checked before the first one is sent, so a bad path never leaves a customer with half a reply.
+
+Accounts that are not the owner (C6, Javis Business v4, 2026-12-20): their chat turn reaches these two tools, and
+only these, of all plugin tools (`account_inbox.TOOLS`; the hub lists them and `plugins_host._make_call` lets them
+run). Every call asks again what the account holds (`account_inbox`): `inbox_find` shows only conversations of the
+channel accounts where it holds "view" or "reply" (the grant names the channel account, so the brain filter above is
+not applied on top of it, as on the account's inbox page), `inbox_reply` needs "reply" on the conversation's channel account,
+sends text only (no files from the brain) and stores the account on the message (`metadata.by_user`). A
+conversation it may not see reads as "no conversation with that id". A provider that did not declare the "inbox"
+kind leaves accounts with nothing here.
 
 Never returns a token.
 """
@@ -68,13 +77,34 @@ def _in_this_brain(c: dict, ctx) -> bool:
     return str(c.get("channel_account_id") or "") not in set(_other_brain_accounts(ctx))
 
 
+def _visible(c: dict, ctx, granted) -> bool:
+    """May this turn see conversation `c`. The owner's turns: the chats of the calling brain. An account's turn
+    (`granted` from `_caller`): the chats of the channel accounts its provider granted, whatever brain the turn runs
+    in, as on its inbox page (the grant names the channel account itself)."""
+    if granted is not None:
+        return str(c.get("channel_account_id") or "") in granted
+    return _in_this_brain(c, ctx)
+
+
+def _caller():
+    """The account of this turn when it is not the owner ("" for the owner's turns and a customer bot's), and what it
+    may see: (account, {channel_account_id: level}). A turn stamped with nobody sees nothing."""
+    import account_inbox
+    import identity
+    who = account_inbox.turn_account()
+    if not who:
+        return "", None
+    return who, account_inbox.levels(who) if who != identity.NO_ACCOUNT else {}
+
+
 async def _find(args, ctx):
     import conversations
     args = args or {}
+    who, granted = await asyncio.to_thread(_caller)
     cid = int(args.get("conversation_id") or 0)
     if cid:
         c = conversations.chi_tiet(cid)
-        if not c or not _in_this_brain(c, ctx):
+        if not c or not _visible(c, ctx, granted):
             return "ERROR: no conversation with that id."
         n = max(1, min(int(args.get("limit") or 20), 100))
         msgs = [conversations.inbox_message(m) for m in conversations.tin_nhan(cid, limit=n)]
@@ -82,12 +112,25 @@ async def _find(args, ctx):
             {"from": m.get("sender_type"), "name": m.get("sender_name") or "", "text": str(m.get("text") or "")[:1000],
              "type": m.get("message_type"), "at": m.get("created_at")} for m in msgs]})
     status = str(args.get("status") or "").strip()
+    if who and not granted:
+        # account_ids=[] would mean "every account" to the store: an account that may see none gets none.
+        return _out({"ok": True, "count": 0, "conversations": [],
+                     "hint": "Your account has no customer inbox. Ask the owner if you need one."})
     rows = conversations.danh_sach(
         channel=str(args.get("channel") or "").strip(), q=str(args.get("q") or "").strip(),
         status=status if status in ("unread", "need_reply", "human") else "",
         limit=max(1, min(int(args.get("limit") or 15), _MAX_ROWS)), hidden="exclude",
-        exclude_account_ids=_other_brain_accounts(ctx) or None)
-    return _out({"ok": True, "count": len(rows), "conversations": [_row(c) for c in rows],
+        exclude_account_ids=None if who else (_other_brain_accounts(ctx) or None),
+        account_ids=sorted(granted) if who else None)
+    if who:
+        rows = [c for c in rows if str(c.get("channel_account_id") or "") in granted]
+    out = []
+    for c in rows:
+        r = _row(c)
+        if who:
+            r["you_may_reply"] = granted.get(str(c.get("channel_account_id") or "")) == "reply"
+        out.append(r)
+    return _out({"ok": True, "count": len(out), "conversations": out,
                  "hint": "Several matches for one name: ask the owner which one before inbox_reply."})
 
 
@@ -193,10 +236,27 @@ async def _send_reply(args, ctx):
         return "ERROR: conversation_id is required; find it with inbox_find."
     import conversations
     c0 = conversations.chi_tiet(cid)
-    if not c0 or not _in_this_brain(c0, ctx):
+    who, granted = await asyncio.to_thread(_caller)
+    if not c0 or not _visible(c0, ctx, granted):
         return "ERROR: no conversation with that id."
     text = str(args.get("text") or "").strip()
     raw_files = args.get("files")
+    if who:
+        level = (granted or {}).get(str(c0.get("channel_account_id") or ""), "")
+        if not level:
+            return "ERROR: no conversation with that id."
+        if level != "reply":
+            return "ERROR: your account may read this conversation but not reply to it. Nothing was sent."
+        if raw_files not in (None, "", []):
+            return "ERROR: your account can send text only, not files. Nothing was sent."
+        import account_inbox
+        r = await owner_reply(cid, text, sender_name=account_inbox.sender_name(who), via="tool", take_over=False,
+                              by_user=who)
+        if not r.get("ok"):
+            return "ERROR: " + str(r.get("error") or "could not send")
+        c = r.get("conversation") or {}
+        return _out({"ok": True, "sent_to": _row(c) if c else {"conversation_id": cid},
+                     "message_id": r.get("message_id")})
     if raw_files in (None, "", []):
         r = await owner_reply(cid, text, via="tool", take_over=False)
         if not r.get("ok"):

@@ -28,6 +28,7 @@ from urllib.parse import quote, unquote
 from fastapi.responses import JSONResponse, Response
 
 import access
+import account_inbox
 import brain_scope
 import chatbot_doc_tools
 import coding_files
@@ -261,6 +262,20 @@ OWNER_ONLY_TOOLS = frozenset({"javis_reply_policy", "javis_reply_policy_tune", "
                               # 2026-11-05 audit: adds an MCP server to the store EVERY brain shares and dials it
                               # at once. A customer must never plant a server in the owner's tool list.
                               "javis_add_mcp"})
+
+# C6 (2026-12-20): of OWNER_ONLY_TOOLS, the ones an account that is not the owner may still get in its own turn: the
+# customer inbox tools, scoped per call to the channel accounts its permission provider granted (account_inbox.py).
+# A customer bot never gets them.
+ACCOUNT_OPEN_TOOLS = account_inbox.TOOLS
+
+
+def hidden_tools(account: str = "") -> frozenset:
+    """The owner-only tools to take out of a list: all of OWNER_ONLY_TOOLS for a customer bot (no account), all but
+    ACCOUNT_OPEN_TOOLS for the turn of an account that is not the owner (`identity.turn_account`). A turn stamped with
+    nobody gets nothing more than a bot."""
+    if account and account != identity.NO_ACCOUNT:
+        return OWNER_ONLY_TOOLS - ACCOUNT_OPEN_TOOLS
+    return OWNER_ONLY_TOOLS
 
 
 # ============================================================
@@ -2885,10 +2900,20 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         # An account that is not the owner gets no plugin tool yet: reminders, loops, team jobs and the like do not
         # record who made them, so their later runs would act with the owner's reach. The confined chat of such an
         # account opens the ones that are safe for it (plugins_host also refuses the call itself).
-        if include_plugins and not who:
+        # C6 (2026-12-20): the customer inbox tools are the one exception, for an account that holds the inbox of at
+        # least one channel account (account_inbox.py); the plugin checks again at every call what it may see.
+        account_tools = None
+        if include_plugins and who and who != identity.NO_ACCOUNT:
+            account_tools = (ACCOUNT_OPEN_TOOLS if await asyncio.to_thread(lambda: bool(account_inbox.levels(who)))
+                             else frozenset())
+        if include_plugins and (not who or account_tools):
             p_tools, p_route = await asyncio.to_thread(plugins_host.plugin_tools, mode, vault_root)
             for t in p_tools:
                 fn = t["fn"]
+                if account_tools is not None and not (
+                        fn in account_tools
+                        and p_route[fn].get("source_id") == f"{account_inbox.PLUGIN_SOURCE}:{account_inbox.PLUGIN_SLUG}"):
+                    continue
                 if fn in route:
                     print(f"[hub] plugin tool '{fn}' trùng tool đã có - bỏ qua", file=sys.stderr)
                     continue
@@ -2908,8 +2933,9 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # Owner-only tools leave a bot's list BEFORE the lazy tier, or `javis_run_tool` would still dispatch them. The
     # same goes for an account that is not the owner.
     if for_bot or who:
-        tools_spec = [t for t in tools_spec if t.get("fn") not in OWNER_ONLY_TOOLS]
-        for fn in OWNER_ONLY_TOOLS:
+        hide = hidden_tools(who)
+        tools_spec = [t for t in tools_spec if t.get("fn") not in hide]
+        for fn in hide:
             route.pop(fn, None)
 
     # Snapshot ĐẦY ĐỦ trước lazy cho Capability Registry Phase 2. Registry chỉ dùng metadata;

@@ -9,6 +9,7 @@
      plugin the menu is exactly what it was.
    - applyOrder(groups, order) and orderToSave(groups, defaults): an account's own order inside each group (D7).
    - MEMBER_PAGES, memberPage(id), memberGroups(groups): what an account that is not the owner sees and may open.
+     setMemberExtra(ids) adds optional pages the server opened for it (memberInboxPages: the customer inbox, C6).
 
    console.js draws the menu from this; the pure part is tested in node (tests/js/test_rail_layout.js). No em dash. */
 (function (root) {
@@ -88,9 +89,20 @@
   // this account (GET /ui/plugin-menu), so every "ext:" id stays. Teams is not here: the member routes of G1
   // (/me/teams) have no screen yet. Add a page here only once everything it calls is a member route.
   var MEMBER_PAGES = ["chat", "account"];
+  // C6 (2026-12-20): pages a member opens only once the server says it holds something there. "conversations" is the
+  // customer inbox (member-inbox.js), for an account its permission provider gave the inbox of a channel account.
+  var MEMBER_OPTIONAL = ["conversations"];
+  var memberExtra = [];
+  function setMemberExtra(ids) {
+    memberExtra = (ids || []).filter(function (x) { return MEMBER_OPTIONAL.indexOf(x) >= 0; });
+  }
+  // The answer of GET /me/customer-inbox -> the optional pages it opens.
+  function memberInboxPages(answer) {
+    return answer && answer.ok && answer.accounts && answer.accounts.length ? ["conversations"] : [];
+  }
   function memberPage(id) {
     var s = String(id || "");
-    return MEMBER_PAGES.indexOf(s) >= 0 || ID_RE.test(s);
+    return MEMBER_PAGES.indexOf(s) >= 0 || memberExtra.indexOf(s) >= 0 || ID_RE.test(s);
   }
   // groups: [{id, ids}] -> the same groups holding only what a member can open (a group may end up empty).
   function memberGroups(groups) {
@@ -98,7 +110,8 @@
   }
 
   var api = { GROUPS: GROUPS, pluginItems: pluginItems, groupIds: groupIds, applyOrder: applyOrder, orderToSave: orderToSave,
-    MEMBER_PAGES: MEMBER_PAGES, memberPage: memberPage, memberGroups: memberGroups };
+    MEMBER_PAGES: MEMBER_PAGES, memberPage: memberPage, memberGroups: memberGroups, setMemberExtra: setMemberExtra,
+    memberInboxPages: memberInboxPages };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.JavisRailLayout = api;
 })(typeof window !== "undefined" ? window : null);

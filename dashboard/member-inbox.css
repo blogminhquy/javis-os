@@ -1,0 +1,15 @@
+/* member-inbox.css - the customer inbox of an account that is not the owner (C6, 2026-12-20, member-inbox.js).
+   The list, the bubbles and the reply box are the owner's inbox classes (console.css, inbox-v5.css,
+   inbox-compact.css); only the few marks below are new. Colours only from the variables of style.css. */
+.mi-lock { display: inline-flex; align-items: center; color: var(--text3); flex: none; }
+.mi-lock svg { width: 15px; height: 15px; }
+.mi-page .ib-v5 .ht-item .ht-item-sub.mi-acc small { color: var(--text3); font-weight: 400; }
+.mi-viewonly { display: flex; align-items: center; gap: 8px; min-height: 48px; font-size: 16px; color: var(--text2); }
+.mi-viewonly svg { width: 18px; height: 18px; flex: none; }
+.mi-viewonly .info-i { flex: none; }
+.mi-err { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 8px; border-radius: 12px;
+  font-size: 16px; color: var(--danger-ink); background: var(--danger-wash); border: 1px solid var(--danger-line); }
+.mi-page .ht-tab { cursor: default; }
+.mi-page .ht-msg .ht-bubble { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Only the send button in the box: on a phone it stands on the right of the row under the text, like the owner's. */
+.mi-page .ib-cin .ht-send { margin-left: auto; }

@@ -38,6 +38,7 @@
     "POST /me/inbox/read", "GET /app-version", "GET /sw.js",
     "POST /me/avatar", "POST /me/avatar/remove", "GET /accounts/{user_id}/avatar",
     "POST /me/password",
+    "GET /me/customer-inbox", "GET /me/customer-inbox/{conv_id}/messages", "POST /me/customer-inbox/{conv_id}/reply",
     // public, used by the page
     "GET /", "GET /auth/status", "POST /auth/logout", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",
     "GET /favicon.ico", "GET /pet-icon", "GET /health", "GET /domain/auto",

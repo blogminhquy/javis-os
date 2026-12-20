@@ -268,6 +268,20 @@
       },
     });
   }
+  // C6 (2026-12-20): a member that holds the customer inbox of at least one channel account gets the Chatbot page
+  // (member-inbox.js). One small read at start; nothing changes for an account without one, nor for the owner.
+  async function loadMemberInbox() {
+    const who = window.JavisAccount ? await window.JavisAccount.ready : null;
+    const L = window.JavisRailLayout;
+    if (!who || !who.member || !L || !L.setMemberExtra) return;
+    let d = null;
+    try {
+      const r = await fetch("/me/customer-inbox?limit=1", { credentials: "same-origin" });
+      d = r.ok ? await r.json() : null;
+    } catch (e) { return; }
+    L.setMemberExtra(L.memberInboxPages(d));
+    _railTick();
+  }
   async function loadPluginMenu() {
     const L = window.JavisRailLayout;
     if (!L) return;
@@ -545,8 +559,9 @@
   // conversations.js loads lazily: go to its page, wait (up to ~15 s) until it is there, then open the chat.
   async function openConvLink(id) {
     Alpine.store("nav").go("conversations");
-    // A member cannot open that page (it shows the "only the owner" line): no wait for a module that never loads.
-    if (!pageOpen("conversations")) return false;
+    // A member cannot open that page (it shows the "only the owner" line), or opens its own inbox (C6), which has no
+    // deep link: no wait for a module that never loads.
+    if (!pageOpen("conversations") || isMember()) return false;
     for (let i = 0; i < 150; i++) {
       const C = window.JavisConversations;
       if (C && typeof C.mo === "function") { C.mo({ tab: "inbox", conv: id }); return true; }
@@ -958,7 +973,8 @@
     _renderGen++;   // đổi trang → vô hiệu mọi render async đang dở (guard bổ sung cho renderer đã có)
     // 0.417.0: code của trang này có thể chưa nạp (nap-cham.js). Chờ ĐỦ nhóm rồi mới vẽ; trong lúc chờ mà người dùng đã
     // sang trang khác thì dừng hẳn, đừng vẽ (renderWorkspace mượn khung chat: vẽ vào trang đã tháo là mất khung chat).
-    const nhomCan = NHOM_TRANG[id];
+    // C6: a member's Chatbot page is its customer inbox, a small module of its own (not the owner's page code).
+    const nhomCan = id === "conversations" && isMember() ? ["memberinbox"] : NHOM_TRANG[id];
     if (nhomCan && window.JavisNapCham) {
       const gen = _renderGen;
       // 2026-11-09: the page's code is still on its way: the shared "Loading..." look, not the placeholder that read
@@ -974,6 +990,7 @@
       _tabHoiThoaiCho = "";
     }
     if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);
+    if (id === "conversations" && isMember()) return renderMemberInbox(el);
     if (id === "chat")     return renderChat(el);
     if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
     if (id === "resources") {
@@ -1164,6 +1181,11 @@
   }
 
   // Trang Hội thoại (hộp thư khách của Chatbot V2) do conversations.js dựng - cùng kiểu uỷ quyền.
+  function renderMemberInbox(el) {
+    const M = window.JavisMemberInbox;
+    if (M && M.render) { try { M.render(el); } catch (e) { el.innerHTML = placeholder("conversations", window.t("cs.err_load") + e.message); } }
+    else el.innerHTML = placeholder("conversations", window.t("cs.mod_not_ready", { ten: "member-inbox.js" }));
+  }
   function renderConversations(el) {
     const fn = window.JavisConversations && window.JavisConversations.render;
     if (fn) { try { fn(el); } catch (e) { el.innerHTML = placeholder("conversations", window.t("cs.err_load") + e.message); } }
@@ -6658,6 +6680,7 @@
     document.body.classList.add("has-rail");
     loadPluginMenu();   // E2: the plugins' menu items (none: nothing changes)
     loadMenuOrder();    // D7: an account's own menu order (the owner keeps the app's)
+    loadMemberInbox();  // C6: a member's customer inbox, when the owner gave it one
     // Áp lại trạng thái thu gọn panel Vault ĐÃ LƯU ngay lúc tải trang (nút bấm gắn trong
     // _vtWire, nhưng chờ tới đó mới áp thì panel nháy to rồi mới thu).
     try { if (localStorage.getItem("javis_vault_thu") === "1") document.body.classList.add("vault-thu"); } catch (e) {}

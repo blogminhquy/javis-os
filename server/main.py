@@ -6265,8 +6265,12 @@ def _claude_sub_stream_tools(model, messages, reasoning="off", *, brain=None, ta
     cli.mcp_config = mcp_hub.claude_config_path(mode, vault_root=vault, bot=True, bearer=turn_key)
     cli.mcp_strict = cli.mcp_config is not None
     # Lớp hai cho OWNER_ONLY_TOOLS (0.77.0): hub đã giấu nhờ header X-Javis-Bot, chặn thêm ở đây phòng hub đổi.
+    # The turn of an account that is not the owner keeps the customer inbox tools (C6, mcp_hub.hidden_tools): the hub
+    # lists them only for an account that holds an inbox, and the plugin checks each call.
+    account = identity.turn_account(turn_context.current()) if turn_key else ""
+    hidden = mcp_hub.hidden_tools(account) if account else mcp_hub.OWNER_ONLY_TOOLS
     cli.disallowed_tools = (list(BOT_CAM_NATIVE) + ["Skill", "SlashCommand"]
-                            + [f"mcp__javis__{t}" for t in sorted(mcp_hub.OWNER_ONLY_TOOLS)])
+                            + [f"mcp__javis__{t}" for t in sorted(hidden)])
     stream = _claude_sub_doc(cli, _claude_kem_anh(messages, _cli_do_sau(cli, reasoning, prompt)), model)
     return _drop_file_after(stream, cli.mcp_config) if turn_key else stream
 
@@ -37622,6 +37626,9 @@ conversations_routes.register(app, conversations_routes.ConversationsDeps(
     manual_meta=chatbot_runtime.manual_meta,
     learn_owner=chatbot_runtime.learn_from_owner,
 ))
+# C6 (2026-12-20): the customer inbox of an account that is not the owner, narrow member routes (/me/customer-inbox).
+import routes.account_inbox as account_inbox_routes   # noqa: E402
+account_inbox_routes.register(app)
 
 
 @app.on_event("startup")

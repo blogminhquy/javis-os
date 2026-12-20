@@ -283,10 +283,11 @@ def _mark_owner_answered(c: dict) -> None:
 
 
 async def owner_reply(conv_id: int, text: str, sender_name: str = "Bạn", via: str = "",
-                      take_over: bool = True, reply_to: int = 0) -> dict:
+                      take_over: bool = True, reply_to: int = 0, by_user: str = "") -> dict:
     """Send on the conversation's channel. Direct inbox replies take over by default. The agent panel and
     inbox_reply pass their origin and leave the current mode alone. In a comment thread, reply_to identifies
-    the comment to answer."""
+    the comment to answer. `by_user` (C6, 2026-12-20): the account that is not the owner sending it, from its inbox
+    page or its chat turn's `inbox_reply`; stored on the message (`metadata.by_user`) so the inbox shows who answered."""
     c = conversations.chi_tiet(int(conv_id or 0))
     if not c:
         return {"ok": False, "code": "not_found",
@@ -310,6 +311,8 @@ async def owner_reply(conv_id: int, text: str, sender_name: str = "Bạn", via: 
     meta = {"tu_javis": True}
     if via:
         meta["via"] = via
+    if by_user:
+        meta["by_user"] = str(by_user)
     if target:
         meta.update(reply_to_comment=target["id"], reply_to_name=target["name"], reply_to_text=target["text"])
     r = conversations.ghi_su_kien({
