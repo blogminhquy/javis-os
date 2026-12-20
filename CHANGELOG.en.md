@@ -8,6 +8,11 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.771.0] - 2026-12-21
+### Added
+- **User management gets four new permission questions:** view or reply to customers in one bot account's inbox,
+- **Older packs are not affected.** A pack is asked a new question only when it declares that it answers it. For a
+
 ## [0.770.1] - 2026-12-21
 ### Security
 - **A person's own Sub Brain opens only for them and the owner.** Before, another account could read it when granted
