@@ -212,7 +212,7 @@
   // writes the browser's shared key (the owner's on a shared device).
   function memberLang(me) {
     const I = window.JavisI18n, langs = (me && me.ui_langs) || [];
-    const mine = String(((me || {}).prefs || {}).ui_lang || "");
+    const mine = String(((me || {}).prefs || {}).ui_lang || (me || {}).default_language || "");
     if (I && mine && langs.some(l => l.ma === mine) && mine !== I.lang()) I.init(mine);
     const wrap = document.getElementById("railLangWrap"), sel = document.getElementById("railLang");
     if (!wrap || !sel || langs.length < 2) return;

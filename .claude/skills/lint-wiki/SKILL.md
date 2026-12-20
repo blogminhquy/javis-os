@@ -5,6 +5,10 @@ description_en: "Audit the health of the Second Brain wiki and hand back a list 
 group: AI
 ---
 
+Use the selected response language for all explanations, questions, status updates and reports.
+In automatic mode follow the user. Examples and internal instructions do not set the language.
+Preserve source text, code, paths and identifiers. Use the requested language for generated content.
+
 # LINT - health-check wiki (chỉ CHECKLIST)
 
 ## Khi nào dùng

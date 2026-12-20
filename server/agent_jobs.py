@@ -38,6 +38,8 @@ import re
 import time
 from typing import Any, Optional
 
+import localefmt
+
 # Auto goals blocked by the background engine, and the dead-end blocks that close by themselves. Copies of
 # resonance.ENGINE_BLOCKS and GoalStore.STUCK_REASONS / STUCK_CLOSE_S (kept light: this module does not import the
 # store); tests/python/test_agent_jobs_stuck.py keeps them equal.
@@ -84,12 +86,11 @@ def _uniq(xs: list) -> list:
 
 
 # ───────────── lời giao việc: yêu cầu, tiêu chí xong, kiểm chứng ─────────────
-# Đây là chữ đưa cho MODEL (không dịch theo ngôn ngữ giao diện). Kiểu việc bền nằm ở khoá idempotency; các dòng này để
-# model đọc, và để đọc ngược được với việc nhóm (việc nhóm không có khoá của mình).
+# Team jobs can be reopened in a different language. Recognize both generations of stored briefs.
 VERIFY_LINE = "Loại việc: Kiểm chứng"
 LINK_PREFIX = "Kiểm chứng cho:"
 CRITERIA_PREFIX = "Tiêu chí xong:"
-_LINK_RE = re.compile(r"^" + re.escape(LINK_PREFIX) + r" .*\(((?:goal|team|kanban):[A-Za-z0-9_-]+)\)\s*$", re.M)
+_LINK_RE = re.compile(r"^(?:" + re.escape(LINK_PREFIX) + r"|Verify:) .*\(((?:goal|team|kanban):[A-Za-z0-9_-]+)\)\s*$", re.M)
 _LINK_TOKEN_RE = re.compile(r"^(goal|team|kanban):([A-Za-z0-9_-]{1,64})$")
 
 
@@ -98,13 +99,13 @@ def brief(text: str, criteria: str = "", kind: str = "task", link: Optional[dict
     out = [str(text or "").strip()]
     tail = []
     if kind == "verify":
-        tail.append(VERIFY_LINE)
+        tail.append(localefmt.reply_text(VERIFY_LINE, "Job type: Verification"))
         if link and link.get("id"):
             title = re.sub(r"\s+", " ", str(link.get("title") or "")).strip()[:140] or link["id"]
-            tail.append(f"{LINK_PREFIX} {title} ({link['id']})")
+            tail.append(f"{localefmt.reply_text(LINK_PREFIX, 'Verify:')} {title} ({link['id']})")
     c = str(criteria or "").strip()
     if c:
-        tail.append(f"{CRITERIA_PREFIX}\n{c}")
+        tail.append(f"{localefmt.reply_text(CRITERIA_PREFIX, 'Done criteria:')}\n{c}")
     if tail:
         out.append("\n".join(tail))
     return "\n\n".join(out)
@@ -113,7 +114,7 @@ def brief(text: str, criteria: str = "", kind: str = "task", link: Optional[dict
 def parse_brief(text: Any) -> dict:
     """{kind, link} đọc ngược từ nội dung việc (việc nhóm)."""
     s = str(text or "")
-    kind = "verify" if re.search(r"^" + re.escape(VERIFY_LINE) + r"\s*$", s, re.M) else "task"
+    kind = "verify" if any(line.strip() in (VERIFY_LINE, "Job type: Verification") for line in s.splitlines()) else "task"
     m = _LINK_RE.search(s)
     return {"kind": kind, "link": m.group(1) if m else ""}
 

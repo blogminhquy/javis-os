@@ -15,6 +15,7 @@ cái nhanh nhất.
 from __future__ import annotations
 
 import contextvars
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone, tzinfo
 
 import config as cfgmod
@@ -83,6 +84,50 @@ def ngon_ngu_giao_dien() -> str:
             or lang_registry.MAC_DINH)
 
 
+# A worker may run after a settings change or on a different device. None means
+# no inherited policy, while an empty string explicitly follows the writer.
+_JOB_OUTPUT = contextvars.ContextVar("job_output", default=None)
+
+
+def output_language(locale=None):
+    inherited = _JOB_OUTPUT.get()
+    if inherited is not None:
+        return inherited
+    cfg = _cau_hinh() if locale is None else locale
+    mode = cfg.get("output_language", "interface")
+    if mode == "interface":
+        return _UI_YEU_CAU.get() or lang_registry.chuan_hoa(cfg.get("ui_lang") or "")
+    return lang_registry.chuan_hoa(mode) if isinstance(mode, str) else ""
+
+
+def job_languages(account=""):
+    if account:
+        import accounts
+        import user_prefs
+        ui = lang_registry.chuan_hoa(user_prefs.get(account).get("ui_lang") or accounts.default_language(account))
+        ui = ui or _UI_YEU_CAU.get() or "vi"
+        return {"interface": ui, "output": ui}
+    cfg = _cau_hinh()
+    ui = _UI_YEU_CAU.get() or lang_registry.chuan_hoa(cfg.get("ui_lang") or "")
+    return {"interface": ui, "output": output_language(cfg)} if ui else {}
+
+
+@contextmanager
+def job_context(saved):
+    if not isinstance(saved, dict) or not saved:
+        yield
+        return
+    # Report headings and follow-up questions use the job's response language.
+    # Automatic mode has no fixed output, so use the saved interface for labels.
+    ui = dat_ngon_ngu_yeu_cau(saved.get("output") or saved.get("interface"))
+    pin = _JOB_OUTPUT.set(lang_registry.chuan_hoa(saved.get("output") or ""))
+    try:
+        yield
+    finally:
+        _JOB_OUTPUT.reset(pin)
+        bo_ngon_ngu_yeu_cau(ui)
+
+
 def chu(vi: str, en: str, **bien) -> str:
     """Chữ hiện trên màn hình, đúng ngôn ngữ giao diện của người đang nhìn.
 
@@ -103,6 +148,11 @@ def chu(vi: str, en: str, **bien) -> str:
     return s
 
 
+def reply_text(vi: str, en: str) -> str:
+    """Text included in a reply or model prompt, independent of dashboard labels."""
+    return lang_registry.chon_ban_dich(ngon_ngu_tra_loi(), {"vi": vi, "en": en})
+
+
 def ngon_ngu_tra_loi() -> str:
     """Ngôn ngữ Javis TRẢ LỜI, theo cấu hình - KHÔNG tính phần dò từ câu người dùng vừa gõ.
 
@@ -114,7 +164,8 @@ def ngon_ngu_tra_loi() -> str:
     Chỗ nào có văn bản của lượt chat thì dùng `lang.resolve()` - nó chính xác hơn hàm này.
     """
     c = _cau_hinh()
-    return (lang_registry.chuan_hoa(c.get("reply_lang") or "")
+    return (output_language(c) or _UI_YEU_CAU.get()
+            or lang_registry.chuan_hoa(c.get("reply_lang") or "")
             or lang_registry.chuan_hoa(c.get("ui_lang") or "")
             or lang_registry.MAC_DINH)
 

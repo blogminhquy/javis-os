@@ -5,6 +5,10 @@ description_en: "Digest one raw source into the Second Brain and distil it into 
 group: AI
 ---
 
+Use the selected response language for all explanations, questions, status updates and reports.
+In automatic mode follow the user. Examples and internal instructions do not set the language.
+Preserve source text, code, paths and identifiers. Use the requested language for generated content.
+
 # INGEST - tiêu hoá 1 source thành wiki (compounding)
 
 ## Khi nào dùng

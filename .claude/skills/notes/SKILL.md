@@ -5,6 +5,10 @@ description_en: "Save the current message verbatim into sources/ (images include
 group: AI
 ---
 
+Use the selected response language for all explanations, questions, status updates and reports.
+In automatic mode follow the user. Examples and internal instructions do not set the language.
+Preserve source text, code, paths and identifiers. Use the requested language for generated content.
+
 # NOTES - lưu nhanh 1 note vào Second Brain (giữ nguyên văn), wiki nếu đáng
 
 ## Khi nào dùng

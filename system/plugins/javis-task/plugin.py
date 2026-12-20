@@ -71,6 +71,7 @@ import time
 from pathlib import Path
 
 import tasks as tasks_mod
+from localefmt import reply_text as chu, ngon_ngu_tra_loi
 import workflow_graph
 
 try:
@@ -109,6 +110,11 @@ _CANH_BAO_DIEU_PHOI = (
     "xếp hàng, KHÔNG tự chạy và sẽ không có kết quả nào tự về. Phải nói thẳng điều này với "
     "người dùng và bảo họ bật \"AI tự vận hành\" ở trang Nhiệm vụ, đừng hứa là việc đang chạy."
 )
+
+
+def _paused(muc):
+    return chu(_CANH_BAO_DIEU_PHOI.format(muc=muc), 'Orchestration is "{muc}". The job is queued and will not run automatically. '
+               'Tell the user to enable AI self-driving on the Tasks page. Do not report this job as running.'.format(muc=muc))
 
 
 def _dieu_phoi_chay(muc) -> bool:
@@ -155,18 +161,18 @@ def _workflow_nhac_toi(wfs: dict, title: str, intent: str) -> list:
 def _feature():
     f = tasks_mod.current()
     if f is None:
-        return None, ("ERROR: hàng đợi việc chưa sẵn sàng (máy chủ đang khởi động?). "
-                      "Thử lại sau vài giây, hoặc giao việc ở trang Nhiệm vụ trên dashboard.")
+        return None, chu("ERROR: hàng đợi việc chưa sẵn sàng (máy chủ đang khởi động?). "
+                      "Thử lại sau vài giây, hoặc giao việc ở trang Nhiệm vụ trên dashboard.", "ERROR: The job queue is not ready. Try again shortly.")
     return f, ""
 
 
 def _them(args, ctx) -> str:
     if not ctx.vault_root:
-        return ("ERROR: chưa biết đang làm việc trên brain nào nên không giao việc được. "
-                "Giao ở trang Nhiệm vụ trên dashboard, ở đó brain đã xác định rõ.")
+        return chu("ERROR: chưa biết đang làm việc trên brain nào nên không giao việc được. "
+                "Giao ở trang Nhiệm vụ trên dashboard, ở đó brain đã xác định rõ.", "ERROR: No active brain. Use the Tasks page.")
     tieu_de = str((args or {}).get("title") or "").strip()
     if not tieu_de:
-        return "ERROR: thiếu title - việc phải có tên thì người dùng mới theo dõi được."
+        return chu("ERROR: thiếu title - việc phải có tên thì người dùng mới theo dõi được.", "ERROR: A title is required.")
 
     mode = str((args or {}).get("mode") or _MODE_MAC_DINH).strip().lower()
     # Mode lạ (model gõ sai, hoặc bịa ra tên mức) kẹp về mặc định thay vì để enqueue tự xử.
@@ -183,9 +189,13 @@ def _them(args, ctx) -> str:
     if route != "auto":
         slug = route[3:].strip() if route.startswith("wf:") else ""
         if not slug:
+            if ngon_ngu_tra_loi() == "en":
+                return "ERROR: Use auto or wf:<slug>. Available workflows: " + (", ".join(sorted(wfs)) or "(none)")
             return ("ERROR: route chỉ nhận 'auto' hoặc 'wf:<slug>' của một quy trình có thật. "
                     "Quy trình đang có: " + (", ".join(sorted(wfs)) or "(chưa có quy trình nào)") + ".")
         if slug not in wfs:
+            if ngon_ngu_tra_loi() == "en":
+                return f"ERROR: No workflow '{slug}'. Job not queued. Available: " + (", ".join(sorted(wfs)) or "(none)")
             return (f"ERROR: không có quy trình '{slug}' trong brain này nên chưa giao việc. "
                     "Quy trình đang có: " + (", ".join(sorted(wfs)) or "(chưa có quy trình nào)")
                     + ". Hỏi lại người dùng nếu không chắc quy trình nào.")
@@ -247,7 +257,7 @@ def _them(args, ctx) -> str:
             **({"acceptance": acceptance} if acceptance else {}),
         )
     except Exception as e:
-        return f"ERROR: không giao được việc ({type(e).__name__}: {e})."
+        return chu(f"ERROR: không giao được việc ({type(e).__name__}: {e}).", f"ERROR: Could not queue the job ({type(e).__name__}: {e}).")
 
     # Kho việc TRẢ VỀ việc cũ khi trùng tên với một việc còn sống (kể cả đang kẹt hay chờ
     # duyệt) chứ không tạo việc mới. Bản trước tool vẫn báo "Đã giao việc" với mã cũ, người
@@ -257,29 +267,35 @@ def _them(args, ctx) -> str:
     except Exception:
         _cu = {}
     if _cu and (time.time() - float(_cu.get("created_at") or time.time())) > 5:
+        if ngon_ngu_tra_loi() == "en":
+            return (f'No new job created. "{tieu_de}" already exists ({tid}, {_cu.get("status")}). '
+                    'Use another title or resolve the existing job on the Tasks page.')
         return (f"CHƯA TẠO việc mới: đã có việc trùng tên \"{tieu_de}\" (mã {tid}) đang ở trạng thái "
                 f"{_cu.get('status')}. Hãy nói rõ với người dùng, rồi hoặc đặt tên việc khác đi, "
                 "hoặc xử lý việc cũ ở trang Nhiệm vụ (chạy lại / huỷ) trước khi giao lại.")
 
     ten_mode = {"suggest": "chỉ đọc và đề xuất", "auto": "được ghi file nháp trong brain",
                 "full": "toàn quyền, tự thao tác ra ngoài"}[mode]
-    ra = [f"Đã giao việc: {tieu_de}", f"Mã việc: {tid}", f"Mức quyền: {mode} ({ten_mode})"]
+    mode_label = {"suggest":"read and suggest", "auto":"write drafts in the brain", "full":"full external access"}[mode]
+    ra = [chu(f"Đã giao việc: {tieu_de}", f"Job queued: {tieu_de}"), chu(f"Mã việc: {tid}", f"Job ID: {tid}"),
+          chu(f"Mức quyền: {mode} ({ten_mode})", f"Access: {mode} ({mode_label})")]
     if route != "auto":
-        ra.append(f"Chạy quy trình: {route} ({wfs.get(route[3:], (route[3:], ''))[0]}), "
-                  "từng bước do đúng agent của quy trình làm.")
+        ra.append(chu(f"Chạy quy trình: {route} ({wfs.get(route[3:], (route[3:], ''))[0]}), "
+                  "từng bước do đúng agent của quy trình làm.", f"Workflow: {route}"))
     if canh_bao_route:
-        ra.append(canh_bao_route)
+        ra.append(chu(canh_bao_route, f"Workflow {route} is disabled. Enable it before retrying." if route != "auto"
+                      else "The default worker will run. To select a workflow use " + ", ".join(f"wf:{x}" for x in nhac)))
     if deps:
-        ra.append("Chờ xong: " + ", ".join(deps))
+        ra.append(chu("Chờ xong: ", "Waiting for: ") + ", ".join(deps))
     if acceptance:
         ra.append(f"Fixed done-criteria: {len(acceptance)} (the intent is kept as written).")
     if tu_gan:
-        ra.append(f"Người nhận kết quả: tự gắn khung chat đang hỏi ({chat_id}).")
+        ra.append(chu(f"Người nhận kết quả: tự gắn khung chat đang hỏi ({chat_id}).", f"Recipient: {chat_id}"))
     if not chat_id:
         # Không nuốt: đây là lý do số một khiến người dùng "giao việc rồi không thấy gì".
-        ra.append("CẢNH BÁO: chưa gắn người nhận (chat_id), nên kết quả sẽ về ID Telegram đầu "
+        ra.append(chu("CẢNH BÁO: chưa gắn người nhận (chat_id), nên kết quả sẽ về ID Telegram đầu "
                   "tiên trong whitelist - máy chưa đấu Telegram thì mất hút. Lần sau hãy truyền "
-                  "chat_id lấy từ khối KÊNH HỘI THOẠI HIỆN TẠI.")
+                  "chat_id lấy từ khối KÊNH HỘI THOẠI HIỆN TẠI.", "No recipient selected. Include chat_id to route results to this chat."))
 
     # Lý do số hai, và là lý do LẶNG LẼ nhất: điều phối mặc định TẮT ở mọi brain mới, nên
     # "đã giao việc" và "việc đang chạy" là hai chuyện hoàn toàn khác nhau. Trước bản này tool
@@ -291,26 +307,29 @@ def _them(args, ctx) -> str:
     except Exception:
         pass
     if _dieu_phoi_chay(muc):
-        ra.append("Việc chạy nền. Kết quả tự về, tiến độ xem ở trang Nhiệm vụ.")
+        ra.append("Việc chạy nền. Kết quả tự về, tiến độ xem ở trang Nhiệm vụ."
+                  if ngon_ngu_tra_loi() == "vi" else
+                  "Results return automatically. Track progress on the Tasks page.")
     else:
-        ra.append(_CANH_BAO_DIEU_PHOI.format(muc=muc))
+        ra.append(_paused(muc=muc))
     return "\n".join(ra)
 
 
 def _liet_ke(args, ctx) -> str:
     if not ctx.vault_root:
-        return "ERROR: chưa biết đang làm việc trên brain nào nên không xem được danh sách việc."
+        return chu("ERROR: chưa biết đang làm việc trên brain nào nên không xem được danh sách việc.", "ERROR: No active brain for listing jobs.")
     f, loi = _feature()
     if loi:
         return loi
     try:
         view = f.board_view(ctx.vault_root)
     except Exception as e:
-        return f"ERROR: không đọc được bảng việc ({type(e).__name__}: {e})."
+        return chu(f"ERROR: không đọc được bảng việc ({type(e).__name__}: {e}).", f"ERROR: Cannot read the board ({type(e).__name__}: {e}).")
 
     cols = view.get("columns") or {}
     dong, con = [], 0
     for khoa, nhan in _COT:
+        nhan = chu(nhan, khoa)
         ds = cols.get(khoa) or []
         if not ds:
             continue
@@ -321,13 +340,13 @@ def _liet_ke(args, ctx) -> str:
             hoi = _cau_hoi(t)
             pick = _acceptance_reason(t)
             dong.append(f"[{nhan}] {t.get('id', '')} · {t.get('title', '')}"
-                        + (f" · CHỜ TRẢ LỜI: {hoi[:200]}" if hoi else "")
-                        + (f" · MÁY TỰ KIỂM CHƯA QUA, CHỜ CHỌN (op=accept hoặc op=fix): {pick[:200]}"
+                        + (chu(" · CHỜ TRẢ LỜI: ", " · Awaiting answer: ") + hoi[:200] if hoi else "")
+                        + (chu(" · MÁY TỰ KIỂM CHƯA QUA, CHỜ CHỌN (op=accept hoặc op=fix): ", " · Check failed (op=accept or op=fix): ") + pick[:200]
                            if pick is not None else ""))
     if not dong:
-        return "Chưa có việc nào trong hàng đợi."
+        return chu("Chưa có việc nào trong hàng đợi.", "The queue is empty.")
     if con:
-        dong.append(f"…(+{con} việc nữa, xem đủ ở trang Nhiệm vụ)")
+        dong.append(chu(f"…(+{con} việc nữa, xem đủ ở trang Nhiệm vụ)", f"…(+{con} more on the Tasks page)"))
 
     # Điều phối TẮT thì việc nằm im mãi mãi mà không có một dòng lỗi nào. Nói ngay ở đây, vì đây
     # là chỗ model đang nhìn khi người dùng hỏi "việc chạy tới đâu rồi".
@@ -337,7 +356,7 @@ def _liet_ke(args, ctx) -> str:
     # một lần nào kể từ khi được viết. Đúng cổng phải là so với "auto": chỉ mức đó mới có
     # dispatcher lấy việc ra chạy (xem `tasks.TaskRunner._dispatch`).
     if not _dieu_phoi_chay(view.get("orchestration")):
-        dong.append(_CANH_BAO_DIEU_PHOI.format(muc=str(view.get("orchestration") or "off")))
+        dong.append(_paused(muc=str(view.get("orchestration") or "off")))
     return "\n".join(dong)
 
 
@@ -374,7 +393,7 @@ def _acceptance_waiting(f, vault_root) -> list:
 async def _resolve_acceptance(args, ctx, decision: str) -> str:
     """op=accept / op=fix: the owner's pick, said in chat, on a job the acceptance check failed."""
     if not ctx.vault_root:
-        return "ERROR: chưa biết đang làm việc trên brain nào nên không chọn được cho việc."
+        return chu("ERROR: chưa biết đang làm việc trên brain nào nên không chọn được cho việc.", "ERROR: No active brain for this decision.")
     f, loi = _feature()
     if loi:
         return loi
@@ -384,35 +403,47 @@ async def _resolve_acceptance(args, ctx, decision: str) -> str:
         if len(waiting) == 1:
             tid = str(waiting[0].get("id") or "")
         elif not waiting:
-            return "Không có việc nào của brain này đang chờ chọn chấp nhận hay sửa lại."
+            return chu("Không có việc nào của brain này đang chờ chọn chấp nhận hay sửa lại.", "No jobs await acceptance or revision in this brain.")
         else:
+            if ngon_ngu_tra_loi() == "en":
+                return "Several jobs await a decision. Ask which job, then pass its ID.\n" + "\n".join(
+                    f"- {t.get('id')} · {t.get('title')}" for t in waiting)
             return ("ERROR: có " + str(len(waiting)) + " việc đang chờ chọn, chưa biết người dùng nói việc "
                     "nào. Hỏi lại người dùng rồi gọi lại với id:\n"
                     + "\n".join(f"- {t.get('id')} · {t.get('title')}: {_acceptance_reason(t)[:160]}"
                                 for t in waiting))
     if tid not in {str(t.get("id") or "") for t in waiting}:
+        if ngon_ngu_tra_loi() == "en":
+            return f"ERROR: Job {tid} is not awaiting a decision in this brain. Use op=list."
         return (f"ERROR: việc {tid} không thuộc brain này hoặc không còn chờ chọn. "
                 "Gọi op=list để xem việc nào MÁY TỰ KIỂM CHƯA QUA.")
     note = str((args or {}).get("note") or "").strip() if decision == "fix" else ""
     kq = await f.resolve_acceptance(tid, decision, note=note)
     if not kq.get("ok"):
-        return f"ERROR: {kq.get('error') or 'không ghi được lựa chọn'}."
+        return f"ERROR: {kq.get('error') or chu('không ghi được lựa chọn', 'could not save decision')}."
+    if ngon_ngu_tra_loi() == "en":
+        if decision == "accept":
+            return f"Accepted job {tid}. Status: {kq.get('status')}."
+        msg = f"Job {tid} returned for revision."
+        return msg if _dieu_phoi_chay(kq.get("orchestration")) else msg + " " + _paused(kq.get("orchestration") or "off")
     if decision == "accept":
         return (f"Đã chấp nhận kết quả của việc {tid}: việc được đánh dấu "
                 + ("đã xong." if kq.get("status") == "done" else "xong, đang chờ duyệt như cũ."))
     ra = [f"Đã trả việc {tid} về cho người làm sửa đúng chỗ máy chấm chưa đạt"
           + (", kèm lời dặn thêm của người dùng" if note else "") + "; kết quả tự về khung chat này."]
     if not _dieu_phoi_chay(kq.get("orchestration")):
-        ra.append(_CANH_BAO_DIEU_PHOI.format(muc=str(kq.get("orchestration") or "off")))
+        ra.append(_paused(muc=str(kq.get("orchestration") or "off")))
     return "\n".join(ra)
 
 
 async def _cancel(args, ctx) -> str:
     """op=cancel: cancel one job of this brain the way the Tasks page does."""
     if not ctx.vault_root:
-        return "ERROR: chưa biết đang làm việc trên brain nào nên không huỷ được việc."
+        return chu("ERROR: chưa biết đang làm việc trên brain nào nên không huỷ được việc.", "ERROR: No active brain for cancellation.")
     tid = str((args or {}).get("id") or "").strip()
     if not tid:
+        if ngon_ngu_tra_loi() == "en":
+            return "ERROR: Cancellation is irreversible. Use op=list for the ID and ask if unsure."
         return ("ERROR: thiếu id. Huỷ không hoàn tác được nên không đoán: gọi op=list để lấy mã việc, "
                 "chưa chắc việc nào thì hỏi lại người dùng.")
     f, loi = _feature()
@@ -421,21 +452,21 @@ async def _cancel(args, ctx) -> str:
     kq = await f.cancel(tid, brain=ctx.vault_root, reason=str((args or {}).get("reason") or ""), by="chat")
     if not kq.get("ok"):
         if kq.get("code") == "not_found":
-            return f"ERROR: không có việc {tid} trong brain này. Gọi op=list để xem đúng mã việc."
+            return chu(f"ERROR: không có việc {tid} trong brain này. Gọi op=list để xem đúng mã việc.", f"ERROR: No job {tid} here. Use op=list to find the ID.")
         if kq.get("code") == "finished":
-            return f"ERROR: việc {tid} đã kết thúc (trạng thái {kq.get('status')}), không còn gì để huỷ."
-        return f"ERROR: {kq.get('error') or 'không huỷ được việc'}."
+            return chu(f"ERROR: việc {tid} đã kết thúc (trạng thái {kq.get('status')}), không còn gì để huỷ.", f"ERROR: Job {tid} already finished ({kq.get('status')}).")
+        return f"ERROR: {kq.get('error') or chu('không huỷ được việc', 'could not cancel job')}."
     if kq.get("stopped"):
-        return f"Đã dừng và huỷ việc {tid} đang chạy. Phần việc đã làm dở không được làm tiếp."
-    return f"Đã huỷ việc {tid}: việc rời hàng đợi và sẽ không chạy."
+        return chu(f"Đã dừng và huỷ việc {tid} đang chạy. Phần việc đã làm dở không được làm tiếp.", f"Stopped and cancelled job {tid}.")
+    return chu(f"Đã huỷ việc {tid}: việc rời hàng đợi và sẽ không chạy.", f"Cancelled job {tid}. It will not run.")
 
 
 async def _tra_loi(args, ctx) -> str:
     if not ctx.vault_root:
-        return "ERROR: chưa biết đang làm việc trên brain nào nên không chuyển câu trả lời được."
+        return chu("ERROR: chưa biết đang làm việc trên brain nào nên không chuyển câu trả lời được.", "ERROR: No active brain for this answer.")
     tra_loi = str((args or {}).get("answer") or "").strip()
     if not tra_loi:
-        return "ERROR: thiếu answer - chép nguyên văn câu trả lời của người dùng vào đây."
+        return chu("ERROR: thiếu answer - chép nguyên văn câu trả lời của người dùng vào đây.", "ERROR: Provide the original answer.")
     f, loi = _feature()
     if loi:
         return loi
@@ -445,21 +476,26 @@ async def _tra_loi(args, ctx) -> str:
         if len(cho) == 1:
             tid = str(cho[0].get("id") or "")
         elif not cho:
-            return "Không có việc nào của brain này đang chờ câu trả lời."
+            return chu("Không có việc nào của brain này đang chờ câu trả lời.", "No jobs in this brain await an answer.")
         else:
+            if ngon_ngu_tra_loi() == "en":
+                return "Several jobs await an answer. Ask which job, then pass its ID.\n" + "\n".join(
+                    f"- {t.get('id')} · {t.get('title')}" for t in cho)
             return ("ERROR: có " + str(len(cho)) + " việc đang chờ trả lời, chưa biết câu này cho việc "
                     "nào. Hỏi lại người dùng rồi gọi lại với id:\n"
                     + "\n".join(f"- {t.get('id')} · {t.get('title')}: {_cau_hoi(t)[:160]}" for t in cho))
     if tid not in {str(t.get("id") or "") for t in cho}:
+        if ngon_ngu_tra_loi() == "en":
+            return f"ERROR: Job {tid} is not awaiting an answer in this brain. Use op=list."
         return (f"ERROR: việc {tid} không thuộc brain này hoặc không còn chờ câu trả lời. "
                 "Gọi op=list để xem việc nào đang CHỜ TRẢ LỜI.")
     kq = await f.answer(tid, tra_loi, by="chat")
     if not kq.get("ok"):
-        return f"ERROR: {kq.get('error') or 'không chuyển được câu trả lời'}."
-    ra = [f"Đã chuyển câu trả lời cho việc {tid}. Việc quay lại hàng đợi và chạy tiếp với câu trả lời đó; "
-          "kết quả tự về khung chat này."]
+        return f"ERROR: {kq.get('error') or chu('không chuyển được câu trả lời', 'could not submit answer')}."
+    ra = [chu(f"Đã chuyển câu trả lời cho việc {tid}. Việc quay lại hàng đợi và chạy tiếp với câu trả lời đó; "
+          "kết quả tự về khung chat này.", f"Answer recorded. Job {tid} is queued again.")]
     if not _dieu_phoi_chay(kq.get("orchestration")):
-        ra.append(_CANH_BAO_DIEU_PHOI.format(muc=str(kq.get("orchestration") or "off")))
+        ra.append(_paused(muc=str(kq.get("orchestration") or "off")))
     return "\n".join(ra)
 
 
@@ -490,21 +526,36 @@ def register(ctx):
         "acceptance (op=add): fixed done-criteria, one per item; the intent is then kept word for word "
         "and checked against exactly these. A job whose answer opens or ends with [SILENT] finishes quietly.",
         _chay,
+        description_en=(
+            "Manage background jobs on the Tasks board. Only add a specific job the user requested that cannot "
+            "finish this turn. Never add your own plans or suggested next steps. Completion and problems notify "
+            "the recipient. op=add takes title, intent and chat_id from the current channel. Use the response "
+            "language for titles and reports. Respect the requested language of deliverables. "
+            "mode=full (default, includes external actions), auto (drafts in the brain), suggest (read only). "
+            "Lower permissions when requested. Use deps='id1,id2' for dependencies. route=auto uses a general "
+            "worker. To run a real workflow set route='wf:<slug>'. Mentioning its name in intent is insufficient. "
+            "op=list shows jobs by status. op=answer takes id and the user's exact answer. For a failed check use "
+            "op=accept or op=fix with id and optional note as directed by the user. Only cancel a specific job on "
+            "explicit request with op=cancel, id from op=list and optional reason. Cancellation stops a running job "
+            "immediately and cannot be undone. Use the Tasks page to move or approve jobs. "
+            "acceptance (op=add): fixed done-criteria, one per item; the intent is then kept word for word "
+            "and checked against exactly these. A job whose answer opens or ends with [SILENT] finishes quietly."
+        ),
         schema={
             "type": "object",
             "properties": {
                 "op": {"type": "string", "enum": ["add", "list", "answer", "accept", "fix", "cancel"]},
-                "id": {"type": "string", "description": "Mã việc (op=answer, accept, fix, cancel)"},
-                "note": {"type": "string", "description": "Lời dặn thêm của người dùng cho lần sửa (op=fix)"},
-                "reason": {"type": "string", "description": "Lý do huỷ, nếu người dùng nói (op=cancel)"},
-                "answer": {"type": "string", "description": "Câu trả lời nguyên văn của người dùng (op=answer)"},
-                "title": {"type": "string", "description": "Tên việc, ngắn gọn (op=add)"},
-                "intent": {"type": "string", "description": "Mô tả đầy đủ hơn nếu tiêu đề chưa đủ"},
+                "id": {"type": "string", "description": "Job ID (op=answer, accept, fix, cancel)"},
+                "note": {"type": "string", "description": "Additional revision instructions (op=fix)"},
+                "reason": {"type": "string", "description": "Cancellation reason, if provided (op=cancel)"},
+                "answer": {"type": "string", "description": "Verbatim answer (op=answer)"},
+                "title": {"type": "string", "description": "Short job title (op=add)"},
+                "intent": {"type": "string", "description": "Full goal and context"},
                 "mode": {"type": "string", "enum": ["suggest", "auto", "full"]},
-                "chat_id": {"type": "string", "description": "Người nhận kết quả, vd web:<mã phiên>"},
-                "deps": {"type": "string", "description": "Mã các việc phải xong trước, cách nhau dấu phẩy"},
+                "chat_id": {"type": "string", "description": "Recipient, e.g. web:<session ID>"},
+                "deps": {"type": "string", "description": "Comma-separated prerequisite job IDs"},
                 "route": {"type": "string",
-                          "description": "auto, hoặc wf:<slug> để chạy một quy trình có thật"},
+                          "description": "auto or wf:<slug> for a workflow"},
                 "acceptance": {"type": "array", "items": {"type": "string"},
                                "description": "Fixed done-criteria (op=add), for jobs handed out the same way each time"},
             },
@@ -527,6 +578,8 @@ async def _chay(args, ctx) -> str:
         return await _resolve_acceptance(args, ctx, op)
     if op == "cancel":
         return await _cancel(args, ctx)
+    if ngon_ngu_tra_loi() == "en":
+        return "ERROR: Choose add, list, answer, accept, fix or cancel."
     return ("ERROR: op phải là 'add' (giao việc), 'list' (xem việc đang có), 'answer' "
             "(chuyển câu trả lời cho việc đang chờ), 'accept' hoặc 'fix' (chọn cho việc máy tự kiểm chưa qua), "
             "'cancel' (huỷ một việc).")

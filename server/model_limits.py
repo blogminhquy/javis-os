@@ -24,6 +24,7 @@ Hình dạng mỗi mục phải khớp thứ `CanaryPolicy.from_settings` đọc
 from __future__ import annotations
 
 import fnmatch
+import localefmt
 
 # Nguồn: tài liệu hạn mức công khai của từng nhà cung cấp, ghi lại kèm ngày tra để lần sau
 # còn biết con số cũ tới mức nào.
@@ -144,6 +145,11 @@ def blocked_hint(provider: str, model: str, needed_tokens: int,
     if others:
         parts.append("Có thể đổi sang " + ", ".join(sorted(set(others)))
                      + " (chưa ghi nhận bị siết ở mức này).")
+    if localefmt.ngon_ngu_giao_dien() == "en":
+        cap = f"{limit:,} tokens per minute" if limit else "the configured quota"
+        options = " Other options: " + ", ".join(sorted(set(others))) + "." if others else ""
+        return (f"This request needs about {int(needed_tokens):,} tokens, exceeding {cap} for {provider}."
+                + options + " Shorten the request or wait a minute.")
     parts.append("Hoặc rút gọn yêu cầu, hoặc chờ hết cửa sổ một phút.")
     return " ".join(parts)
 
@@ -182,7 +188,6 @@ def subscription_blocked_hint(limit, configured_providers=(), now=None) -> str:
         # The owner's time zone from Settings, not the OS clock: a VPS usually runs on UTC.
         # The date is added when the reset falls on another day, so 00:20 is not read as today.
         from datetime import datetime
-        import localefmt
         zone = localefmt.tz()
         dt_reset = datetime.fromtimestamp(reset, zone)
         same_day = dt_reset.date() == datetime.fromtimestamp(ts, zone).date()
@@ -199,6 +204,20 @@ def subscription_blocked_hint(limit, configured_providers=(), now=None) -> str:
         parts.append("Nhà cung cấp không nói lúc nào reset, nên Javis cũng chưa biết.")
 
     others = sorted({str(p) for p in (configured_providers or ()) if str(p).strip()})
+    if localefmt.ngon_ngu_giao_dien() == "en":
+        plan = SUBSCRIPTION_LABEL.get(engine, "").removeprefix("gói ") or "Subscription"
+        parts = [f"{plan} usage limit reached" + (f" ({scope})." if scope else ".")]
+        if reset > ts:
+            at = dt_reset.strftime("%H:%M" if same_day else "%H:%M on %Y-%m-%d")
+            parts.append(f"Resets at {at} (about {gio} h {phut} min).")
+        elif not getattr(limit, "reset_text", ""):
+            parts.append("The provider did not give a reset time.")
+        if getattr(limit, "reset_text", ""):
+            parts.append(f"Provider: {limit.reset_text}.")
+        parts.append("You can switch to " + ", ".join(others) + " on the Models page and keep this chat."
+                     if others else "To continue now, connect another provider on the Models page.")
+        parts.append("Shortening the request will not reset this usage limit.")
+        return " ".join(parts)
     if others:
         parts.append("Đang chờ thì đổi tạm sang " + ", ".join(others)
                      + " ở trang Models - hội thoại giữ nguyên.")

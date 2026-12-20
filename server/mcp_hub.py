@@ -1423,6 +1423,35 @@ def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
             "drafts/) hoặc đưa nội dung vào câu trả lời để chủ tự xem.")
 
 
+_EN_TOOL_DESCRIPTIONS = {
+    "javis_connections": (
+        "List connected data sources, MCP accounts, default accounts, permissions, availability and tools hidden "
+        "by permissions (tool_bi_an_do_quyen). Connections are shared across brains. For source=claude_account "
+        "use the native mcp__ tools directly. Check here before reporting a missing capability."),
+    "javis_read_file": (
+        "Read a vault-relative file or an absolute attachment path. Extract text from PDF, Word or Excel "
+        "(all sheets, formula values and errors). Read long files in numbered chunks with offset and limit."),
+    "javis_list_dir": "List vault files and folders. Leave path blank for the vault root.",
+    "javis_write_file": "Create or overwrite a note, report or draft in the vault. No external actions.",
+    "javis_edit_file": (
+        "Edit an existing file. Copy a unique old_string verbatim and supply new_string. Prefer this for small "
+        "edits. Set replace_all=true for every match. Returns a diff."),
+    "javis_search_files": (
+        "Search content by regex or files by glob or partial name. Path defaults to the workspace or brain root. "
+        "Use file_glob to filter and context for surrounding lines."),
+    "javis_web_search": "Search current web results with titles, URLs and excerpts. Use javis_web_fetch to read more.",
+    "javis_web_fetch": "Read a web page or PDF as Markdown. Continue with offset. Use javis_login for protected pages.",
+    "javis_run_command": (
+        "Run one command for tests, lint or read-only Git in this workspace. No shell syntax, use separate calls. "
+        "Returns exit code and trimmed output."),
+    "javis_terminal": (
+        "Run bash in the workspace with persistent directory and exports. Use background=true for servers and "
+        "monitor with javis_process. Timeout defaults to 180 seconds, over 600 runs in background. workdir is "
+        "per command. Javis takes a recovery snapshot before changes."),
+    "javis_process": "Manage javis_terminal jobs: list, poll, log (offset/limit, last 200 lines), wait (up to 600s), kill.",
+}
+
+
 def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang="", staging=False,
                    bo_qua=None, workspace_root=None, coding_ctx_cua_phien=None, for_bot=False):
     """(tools_spec, route) các tool nội bộ cho engine API. Claude/Codex có tool file native
@@ -1439,6 +1468,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
     coding_ctx_cua_phien: `CodingToolContext` của phiên. Có nó VÀ có workspace_root thì hub
     cấp thêm `javis_run_command`. Thiếu một trong hai thì tool đó không tồn tại - phiên chat
     thường không được thấy tool chạy lệnh."""
+    import lang_registry
     tools, route = [], {}
     # Phiên Coding nào đang dùng nhóm tool này (0.256.0). Rỗng ở chat thường. Dùng cho sổ "đã
     # đọc" (chặn ghi đè file chưa đọc) và mốc khôi phục trước thao tác thay đổi.
@@ -1489,6 +1519,9 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             pass
 
     def add(name, description, props, required, call, effect="read"):
+        if name in _EN_TOOL_DESCRIPTIONS:
+            description = lang_registry.chon_ban_dich(lang or lang_registry.MAC_DINH, {
+                "vi": description, "en": _EN_TOOL_DESCRIPTIONS[name]})
         tools.append({"fn": name, "server": "javis", "name": name, "description": description,
                       "schema": {"type": "object", "properties": props, "required": required}})
         route[name] = {
@@ -1863,7 +1896,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
 
     add("javis_web_search", "Tìm trên web (tin mới, giá cả, tài liệu, bất cứ thứ gì cần thông tin hiện tại). "
         "Trả danh sách tiêu đề, địa chỉ, đoạn trích; đọc kỹ trang nào thì gọi javis_web_fetch.",
-        {"query": {"type": "string"}, "limit": {"type": "integer", "description": "số kết quả, mặc định 5"}},
+        {"query": {"type": "string"}, "limit": {"type": "integer", "description": "Result count, default 5"}},
         ["query"], _web_search)
     add("javis_web_fetch", "Đọc một trang web hoặc file PDF theo url, trả nội dung dạng chữ (markdown). Trang "
         "dài thì gọi lại với offset để đọc tiếp. Trang cần đăng nhập thì dùng javis_login.",
@@ -1918,7 +1951,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             "KHÔNG qua shell: '&&', ';', '|', '$(...)' đều không có tác dụng, tách thành "
             "nhiều lời gọi. Trả về mã thoát rồi tới output đã cắt bớt.",
             {"command": {"type": "string"},
-             "cwd": {"type": "string", "description": "thư mục con, mặc định gốc thư mục làm việc"},
+             "cwd": {"type": "string", "description": "Subdirectory, default workspace root"},
              "timeout_s": {"type": "number"}},
             ["command"], _lenh, effect="full")
 

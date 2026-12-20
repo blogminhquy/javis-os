@@ -5,6 +5,10 @@ description_en: "Mine the knowledge held in the Second Brain: synthesis, compari
 group: AI
 ---
 
+Use the selected response language for all explanations, questions, status updates and reports.
+In automatic mode follow the user. Examples and internal instructions do not set the language.
+Preserve source text, code, paths and identifiers. Use the requested language for generated content.
+
 # QUERY - trả lời từ wiki (có citation, compounding)
 
 ## Khi nào dùng

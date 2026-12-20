@@ -1115,11 +1115,9 @@
     const engine = mainProvider?.label || ({ "openrouter": "OpenRouter", "openai": "OpenAI API", "openai-oauth": "ChatGPT OAuth", "anthropic-cli": "Claude CLI" }[mainProviderId] || mainProviderId);
     const currentModel = model.main?.model || (mainProviderId === "openrouter" ? model.openrouter_model : model.claude_model) || t("common.default");
     const opt = (val, label, cur) => `<option value="${esc(val)}"${val === cur ? " selected" : ""}>${esc(label)}</option>`;
-    // Language here is the INTERFACE's only (owner, 2026-11-15): Javis replies in the language of whoever writes,
-    // like Claude or ChatGPT, so the "Javis replies in" picker is gone. A fixed reply language is said in the chat or
-    // written in the profile.
     const lc = s.locale || {};
-    const uiLang = (window.JavisI18n && JavisI18n.lang()) || "vi";
+    const uiLang = (window.JavisI18n && JavisI18n.lang()) || "en";
+    let outputLanguage = lc.output_language || "interface";
     // Timezone (0.443.0): what "today", "yesterday", reminders and report periods mean for Javis. Lives with the language
     // pickers because both are "where and how I live", but it is saved separately (locale.tz), never inferred from language.
     const tzName = lc.tz || (s.locale_fmt && s.locale_fmt.tz) || "Asia/Ho_Chi_Minh";
@@ -1134,8 +1132,16 @@
             ${uiLangChoices(s).map(l => opt(l.ma, l.ten, uiLang)).join("")}
           </select>
         </div>
-        ${infoBody(`${esc(t("settings.ui_lang.hint"))}
-          <b>${esc(t("settings.ui_lang.beta"))}</b>`)}
+        ${infoBody(esc(t("settings.ui_lang.hint")))}
+        <div class="qs-field">
+          <label class="qs-lbl" for="vpOutputLanguage">${esc(t("settings.output.title"))}${infoBtn()}</label>
+          <select class="js-input" id="vpOutputLanguage">
+            ${opt("interface", t("settings.output.interface"), outputLanguage)}
+            ${opt("auto", t("settings.output.auto"), outputLanguage)}
+            ${(s.lang_list || []).map(l => opt(l.ma, l.ten, outputLanguage)).join("")}
+          </select>
+        </div>
+        ${infoBody(esc(t("settings.output.hint")))}
         <div class="qs-field">
           <label class="qs-lbl" for="vpTz">${esc(t("settings.tz.title"))}${infoBtn()}</label>
           <select class="js-input" id="vpTz">
@@ -1251,6 +1257,19 @@
         const r = await saveSetting("locale", { tz: selTz.value });
         if (r && r.ok) { showTzNow(); toast(t("settings.tz.saved")); }
         else { selTz.value = tzName; showTzNow(); toast((r && r.error) || t("settings.save_failed"), true); }
+      };
+      const output = document.getElementById("vpOutputLanguage");
+      if (output) output.onchange = async () => {
+        const value = output.value;
+        output.disabled = true;
+        try {
+          const saved = await saveSetting("locale", { output_language: value });
+          if (!saved || !saved.ok) throw new Error();
+          outputLanguage = value;
+        } catch {
+          output.value = outputLanguage;
+          toast(t("settings.save_failed"), true);
+        } finally { output.disabled = false; }
       };
       const selUi = document.getElementById("vpUiLang");
       if (selUi) selUi.onchange = async () => {

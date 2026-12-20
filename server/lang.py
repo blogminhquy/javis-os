@@ -22,9 +22,8 @@ BỘ DÒ VẪN CÒN, và vẫn cần, ở những chỗ KHÔNG CÓ MODEL trong v
 
 Ba biến ngôn ngữ tách rời (spec mục 4.1), đừng nhập một:
   ui_lang       chữ trên màn hình      - user chọn, lưu theo thiết bị
-  reply_lang    Javis trả lời          - since 2026-11-15 NOT a setting: the model follows whoever writes
-                                         (owner: "the language setting only sets the interface"). The
-                                         key stays "auto" in settings.json, see main.migrate_reply_lang_to_profile
+  output_language: interface, auto (match the writer), or a fixed response language.
+  reply_lang is retained solely for legacy migration.
   content_lang  nội dung trong brain   - của user, Javis không đụng
 
 Dò ngôn ngữ KHÔNG dùng thư viện ngoài. Chỉ cần phân biệt giữa các ngôn ngữ ĐÃ ĐĂNG KÝ, nên
@@ -314,6 +313,11 @@ def _yeu_cau_thang(text: str) -> str:
     # "dịch bài này sang tiếng Anh" là một YÊU CẦU LÀM VIỆC; hiểu nó thành "từ giờ nói tiếng
     # Anh với tôi" là đổi ngôn ngữ của cả cuộc trò chuyện vì một câu nhờ dịch. Chính test của
     # file này bắt được lỗi đó.
+    # "Draft a reply in Vietnamese" names the artifact, even when the whole
+    # request is short enough to resemble "in Vietnamese please".
+    if re.search(r"\b(?:draft|compose|write|create|soan|viet|tao)\s+(?:(?:a|an|the|mot|cho toi|short)\s+)*"
+                 r"(?:letter|email|reply|report|message|article|document|post|thu|bai|bao cao|tin nhan)\b", s):
+        return ""
     if _DONG_TU_DICH.search(s):
         return ""
 
@@ -556,7 +560,9 @@ def khoi_ngon_ngu(quyet_dinh: LangDecision) -> str:
         _KEEP_AS_IS,
     ]
     if quyet_dinh.source in ("turn", "setting"):
-        dong.append("If the user now asks for another language, use that one.")
+        dong.append("If the user now asks for another language, use that one. A requested language for an "
+                    "artifact or customer message applies only to that content. Keep status and reports in "
+                    "the response language. Ignore conflicting language defaults in skills and templates.")
     dong.append(l.nudge)
     return "\n".join(dong)
 

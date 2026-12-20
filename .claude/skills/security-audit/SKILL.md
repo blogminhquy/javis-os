@@ -8,6 +8,10 @@ source: https://github.com/cloudflare/security-audit-skill
 license: MIT (LICENSE.txt)
 ---
 
+Use the selected response language for all explanations, questions, status updates and reports.
+In automatic mode follow the user. Examples and internal instructions do not set the language.
+Preserve source text, code, paths and identifiers. Use the requested language for generated content.
+
 ## Khi nào dùng
 
 - Hỏi về bảo mật, xem nhanh một đoạn code hay một lỗi cụ thể: chỉ dùng phần liên quan (guidance mode), không tạo file.
