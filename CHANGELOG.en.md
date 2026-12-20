@@ -8,6 +8,14 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.774.0] - 2026-12-21
+### Added
+- **Members set their own background work.** When the user-management pack allows it, a person other than the owner asks Javis in chat for reminders and one-off jobs; at the higher level also loops, in their own sub brain.
+- **My background work** on a member's Account page: see, switch and cancel their own items only.
+### Security
+- A member's background work always runs as that person, on their own confined chat path: only the connections and levels they were granted, no shell. Results go only to their own chats (any other recipient falls back to their bell). A lock, a removal or access taken back pauses the work; it is never handed to the owner. Each person keeps at most 20 reminders, 5 loops and 20 waiting jobs, runs one job at a time, and repeats no faster than every 15 minutes.
+- **Whose model and plan:** a member's background work runs on the main model they picked (if granted), otherwise on the background model the owner set on the Models page, and always spends the owner's API key or subscription plan. A plan (Claude, ChatGPT, Grok, Antigravity) used for several people's work is shared-account use its terms may not allow; set the background model to an API key.
+
 ## [0.773.0] - 2026-12-21
 ### Added
 - **Accounts other than the owner get their own Bot inbox.** When the user-management pack allows it, an account sees the Chatbot page with only the bots shared with it: at View only it reads their chats, at Reply it gets a box to answer the customer. A reply carries the sender's name and never takes the chat away from its bot. In chat, that account's `inbox_find` and `inbox_reply` reach only those bots too. An older user-management pack that does not declare the inbox permission changes nothing.
