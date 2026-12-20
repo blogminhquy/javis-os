@@ -281,6 +281,67 @@ check("inbox_reply at reply sends", json.loads(out).get("ok") is True and len(SE
 last = conversations.tin_nhan(conv_a2, limit=1)[-1]
 check("and records the account", (last.get("metadata") or {}).get("by_user") == "lan"
       and (last.get("metadata") or {}).get("via") == "tool", last)
+shown = conversations.inbox_message(last)
+check("the inbox keeps the staff member's name on its tool reply (not 'Javis')", shown["sender_name"] == "Lan Nguyen"
+      and shown["sender_type"] == "human", shown)
+r = get(OWNER, f"/conversations/{conv_a2}/messages").json()
+mine = [m for m in r.get("items", r.get("messages", [])) if (m.get("metadata") or {}).get("by_user") == "lan"]
+check("the owner's inbox gets that reply with the staff member's name and id", mine and mine[-1]["sender_name"] == "Lan Nguyen"
+      and mine[-1]["sender_type"] == "human", str(r)[:300])
+
+# ---- 4b. cost and reach of the per-call checks ----
+ASKED.clear()
+run(as_user("lan", lambda: find({"conversation_id": conv_b})))
+SENT.clear()
+run(as_user("lan", lambda: reply({"conversation_id": conv_a, "text": "Dạ shop gửi ạ"})))
+asked = {q.get("channel_account") for q in ASKED if q.get("kind") == "inbox"}
+check("a conversation id costs one channel account's question, not a scan", asked == {A, B} and len(SENT) == 1
+      and len([q for q in ASKED if q.get("kind") == "inbox"]) <= 4, ASKED)
+with conversations._lock:
+    _db = conversations._conn()
+    _db.execute("INSERT INTO channel_accounts(id, channel, external_account_id, display_name, bot_id, status, created_at,"
+                " updated_at) VALUES ('telegram:555', 'telegram', '555', 'Empty', '', 'active', 0, 0)")
+    _db.commit()
+ASKED.clear()
+account_inbox.levels("lan")
+asked = {q.get("channel_account") for q in ASKED if q.get("kind") == "inbox"}
+check("the list asks only about channel accounts that hold a conversation", asked == {A, B, X}, asked)
+check("access.inbox_levels answers like inbox_level, account checks once",
+      access.inbox_levels("lan", [A, B, X, "", A]) == {A: "reply", B: "view"}
+      and access.inbox_levels("owner", [A, ""]) == {A: "reply"} and access.inbox_levels("minh", [A]) == {}
+      and access.inbox_levels("", [A]) == {})
+
+# ---- 4c. search, hidden chats, cursors, the owner's replies on the member page ----
+check("the owner's search finds a chat by its id or number", conv_a in {x["id"] for x in
+      get(OWNER, "/conversations?q=9001").json()["items"]})
+check("an account's search matches names and text only, never a number or chat id",
+      get(LAN, "/me/customer-inbox?q=9001").json()["items"] == []
+      and {x["id"] for x in get(LAN, "/me/customer-inbox?q=Thu").json()["items"]} == {conv_a})
+out = json.loads(run(as_user("lan", lambda: find({"q": "9001"}))))
+check("inbox_find for an account matches no number either", out["conversations"] == [], out)
+cl.cookies.set("javis_session", OWNER)
+check("the owner hides a chat", cl.post(f"/conversations/{conv_a2}/hide", data={"hidden": "1"}).status_code == 200)
+SENT.clear()
+check("a hidden chat is out of the account's reach: list, messages, reply",
+      conv_a2 not in {x["id"] for x in get(LAN, "/me/customer-inbox").json()["items"]}
+      and get(LAN, f"/me/customer-inbox/{conv_a2}/messages").status_code == 404
+      and post(LAN, f"/me/customer-inbox/{conv_a2}/reply", {"text": "x"}).status_code == 404 and not SENT)
+out1 = run(as_user("lan", lambda: find({"conversation_id": conv_a2})))
+out2 = run(as_user("lan", lambda: reply({"conversation_id": conv_a2, "text": "x"})))
+check("... and of its tools", str(out1).startswith("ERROR") and str(out2).startswith("ERROR") and not SENT, (out1, out2))
+cl.cookies.set("javis_session", OWNER)
+cl.post(f"/conversations/{conv_a2}/hide", data={"hidden": "0"})
+r1 = get(LAN, "/me/customer-inbox?offset=" + str(10 ** 30))
+r2 = get(LAN, f"/me/customer-inbox/{conv_a}/messages?before=" + str(10 ** 30))
+check("a huge cursor is a page with nothing or the latest, not a 500", r1.status_code == 200 and r1.json()["items"] == []
+      and r2.status_code == 200, (r1.status_code, r2.status_code))
+cl.cookies.set("javis_session", OWNER)
+check("the owner replies by hand", cl.post(f"/conversations/{conv_b}/reply", data={"text": "Chủ trả lời"}).status_code == 200)
+m = get(LAN, f"/me/customer-inbox/{conv_b}/messages").json()["messages"][-1]
+check("the member page tells the owner's reply from a staff one (human, no by_user)",
+      m["text"] == "Chủ trả lời" and m["sender_type"] == "human" and m["by_user"] == "", m)
+r = post(LAN, f"/me/customer-inbox/{conv_a}/reply", None)
+check("a body that is not JSON is refused in words", r.status_code == 400 and r.json().get("error"), r.text)
 
 owner_route = run(listing())
 other = sorted(fn for fn, e in owner_route.items() if e.get("source_type") == "plugin" and e.get("call")

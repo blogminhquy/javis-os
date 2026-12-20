@@ -6042,6 +6042,8 @@
   "mi.err_load": "Không tải được hòm thư. Thử lại sau ít phút.",
   "mi.err_send": "Chưa gửi được tin này. Thử lại sau ít phút.",
   "mi.you": "Bạn",
+  "mi.owner": "Chủ máy",
+  "mi.search_ph": "Tìm tên khách, nội dung tin",
   "ib.who_you": "Cần bạn",
   "ib.who_ai": "A.I. đang xử lý",
   "ib.who_owner": "Bạn đang xử lý",

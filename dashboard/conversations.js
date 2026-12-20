@@ -3450,6 +3450,9 @@
       return !isGenericName(t.sender_name) ? String(t.sender_name)
         : (_conv && _conv.bot_name) || window.t("ht.bot");
     }
+    // A reply a staff account sent (its inbox page or its chat's inbox_reply, C6): that person's name, never "You".
+    var staff = t.metadata && t.metadata.by_user ? String(t.metadata.by_user) : "";
+    if (t.sender_type === "human" && staff) return String(t.sender_name || "").trim() || staff;
     if (t.sender_type === "human") return !isGenericName(t.sender_name) ? String(t.sender_name) : window.t("ht.ban");
     return t.sender_type === "customer" ? (t.sender_name || "") : "";
   }

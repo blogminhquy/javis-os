@@ -42,6 +42,24 @@ check("the urls are the member routes, with the search encoded", () => {
   for (const u of [M.listUrl("a", 3), M.messagesUrl(1, 2)]) assert.ok(A.routeOk("GET", u.split("?")[0]), u);
   assert.ok(A.routeOk("POST", "/me/customer-inbox/12/reply"));
 });
+check("who wrote a message: you, another staff member, the owner, the bot, a customer only in a group", () => {
+  const tr = (k) => ({ "mi.you": "You", "mi.owner": "Owner" })[k] || k;
+  assert.equal(M.senderLabel({ sender_type: "human", by_user: "lan", sender_name: "Lan" }, "lan", false, tr), "You");
+  assert.equal(M.senderLabel({ sender_type: "human", by_user: "minh", sender_name: "Minh Tran" }, "lan", false, tr), "Minh Tran");
+  assert.equal(M.senderLabel({ sender_type: "human", sender_name: "Bạn" }, "lan", false, tr), "Owner");
+  assert.equal(M.senderLabel({ sender_type: "ai", sender_name: "Bot" }, "lan", false, tr), "Bot");
+  assert.equal(M.senderLabel({ sender_type: "customer", sender_name: "Thu" }, "lan", false, tr), "");
+  assert.equal(M.senderLabel({ sender_type: "customer", sender_name: "Thu" }, "lan", true, tr), "Thu");
+});
+check("a quiet refresh keeps the rows loaded past the first page it reads again", () => {
+  const old = Array.from({ length: 150 }, (_, i) => ({ id: i + 1, v: "old" }));
+  const fresh = [{ id: 999, v: "new" }].concat(Array.from({ length: 99 }, (_, i) => ({ id: i + 1, v: "new" })));
+  const got = M.mergeQuiet(old, fresh);
+  assert.equal(got.length, 150);
+  assert.equal(got[0].id, 999);
+  assert.equal(new Set(got.map((c) => c.id)).size, 150);
+  assert.deepEqual(M.mergeQuiet(old.slice(0, 10), fresh.slice(0, 20)), fresh.slice(0, 20));
+});
 check("an inbox is there only when the server names a channel account", () => {
   assert.equal(M.hasInbox({ ok: true, accounts: [{ id: "telegram:1", level: "view" }] }), true);
   assert.equal(M.hasInbox({ ok: true, accounts: [] }), false);
@@ -60,11 +78,11 @@ check("member-inbox.js asks no owner route", () => {
 check("the Chatbot page opens for a member only after the server says so", () => {
   L.setMemberExtra([]);
   assert.equal(L.memberPage("conversations"), false);
-  L.setMemberExtra(L.memberInboxPages({ ok: true, accounts: [{ id: "telegram:1" }] }));
+  L.setMemberExtra(M.hasInbox({ ok: true, accounts: [{ id: "telegram:1" }] }) ? ["conversations"] : []);
   assert.equal(L.memberPage("conversations"), true);
   assert.deepEqual(L.memberGroups([{ id: "viec", ids: ["tasks", "workspace", "teams", "conversations"] }]),
     [{ id: "viec", ids: ["conversations"] }]);
-  L.setMemberExtra(L.memberInboxPages({ ok: true, accounts: [] }));
+  L.setMemberExtra(M.hasInbox({ ok: true, accounts: [] }) ? ["conversations"] : []);
   assert.equal(L.memberPage("conversations"), false);
 });
 check("no other page can be opened that way", () => {
@@ -78,14 +96,20 @@ check("no other page can be opened that way", () => {
 check("console.js hands a member's Chatbot page to member-inbox.js, in its own lazy group", () => {
   const src = read("console.js");
   assert.ok(src.indexOf('get: () => isMember() ? ["memberinbox"] : ["hoithoai"]') > 0);
-  assert.ok(/if \(id === "conversations" && isMember\(\)\) return renderMemberInbox\(el\);/.test(src));
+  assert.ok(src.includes('if (id === "conversations" && isMember()) return window.JavisMemberInbox?.render(el);'));
   assert.ok(src.indexOf('fetch("/me/customer-inbox?limit=1"') > 0);
+  assert.ok(src.includes('L.setMemberExtra(d && d.ok && (d.accounts || []).length ? ["conversations"] : []);'));
   const html = read("index.html");
   const lazy = JSON.parse(html.match(/<script id="javis-lazy" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.ok(lazy.memberinbox.some((f) => f.indexOf("/static/member-inbox.js") === 0));
   assert.ok(!lazy.memberinbox.some((f) => f.indexOf("conversations.js") >= 0));
 });
 
+check("the owner's inbox names the staff member on a reply an account sent", () => {
+  const src = read("conversations.js");
+  assert.ok(src.includes('var staff = t.metadata && t.metadata.by_user ? String(t.metadata.by_user) : "";'));
+  assert.ok(src.includes('if (t.sender_type === "human" && staff) return String(t.sender_name || "").trim() || staff;'));
+});
 check("every word is in both dictionaries", () => {
   const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
   const src = read("member-inbox.js");

@@ -268,17 +268,14 @@
       },
     });
   }
-  // C6: a member holding a customer inbox gets the Chatbot page (member-inbox.js).
+  // C6: a member holding a customer inbox gets the Chatbot page.
   async function loadMemberInbox() {
-    const who = window.JavisAccount ? await window.JavisAccount.ready : null;
-    const L = window.JavisRailLayout;
-    if (!who || !who.member || !L || !L.setMemberExtra) return;
-    let d = null;
+    const L = window.JavisRailLayout, who = window.JavisAccount && await window.JavisAccount.ready;
+    if (!who || !who.member || !L) return;
     try {
-      const r = await fetch("/me/customer-inbox?limit=1", { credentials: "same-origin" });
-      d = r.ok ? await r.json() : null;
+      const r = await fetch("/me/customer-inbox?limit=1", { credentials: "same-origin" }), d = r.ok && await r.json();
+      L.setMemberExtra(d && d.ok && (d.accounts || []).length ? ["conversations"] : []);
     } catch (e) { return; }
-    L.setMemberExtra(L.memberInboxPages(d));
     _railTick();
   }
   async function loadPluginMenu() {
@@ -560,7 +557,7 @@
     Alpine.store("nav").go("conversations");
     // A member cannot open that page (it shows the "only the owner" line): no wait for a module that never loads.
     if (!pageOpen("conversations")) return false;
-    if (isMember()) return false;   // C6: its own inbox, which has no deep link
+    if (isMember()) return false;   // C6: no deep link
     for (let i = 0; i < 150; i++) {
       const C = window.JavisConversations;
       if (C && typeof C.mo === "function") { C.mo({ tab: "inbox", conv: id }); return true; }
@@ -866,7 +863,7 @@
     models: ["models"],
     resources: ["resources"],
   };
-  // C6: a member's Chatbot page is its own inbox (member-inbox.js), never the owner's page code.
+  // C6: a member's Chatbot page is member-inbox.js.
   Object.defineProperty(NHOM_TRANG, "conversations", { enumerable: true, get: () => isMember() ? ["memberinbox"] : ["hoithoai"] });
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
   // time the click lands it is usually there. Costs nothing on a group that is already loaded.
@@ -990,7 +987,7 @@
       _tabHoiThoaiCho = "";
     }
     if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);
-    if (id === "conversations" && isMember()) return renderMemberInbox(el);
+    if (id === "conversations" && isMember()) return window.JavisMemberInbox?.render(el);
     if (id === "chat")     return renderChat(el);
     if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
     if (id === "resources") {
@@ -1181,11 +1178,6 @@
   }
 
   // Trang Hội thoại (hộp thư khách của Chatbot V2) do conversations.js dựng - cùng kiểu uỷ quyền.
-  function renderMemberInbox(el) {
-    const M = window.JavisMemberInbox;
-    if (M && M.render) { try { M.render(el); } catch (e) { el.innerHTML = placeholder("conversations", window.t("cs.err_load") + e.message); } }
-    else el.innerHTML = placeholder("conversations", window.t("cs.mod_not_ready", { ten: "member-inbox.js" }));
-  }
   function renderConversations(el) {
     const fn = window.JavisConversations && window.JavisConversations.render;
     if (fn) { try { fn(el); } catch (e) { el.innerHTML = placeholder("conversations", window.t("cs.err_load") + e.message); } }

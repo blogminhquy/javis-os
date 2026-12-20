@@ -54,28 +54,27 @@ def _channel_accounts() -> list:
 def levels(who) -> dict:
     """{channel_account_id: "view" | "reply"} for every channel account `who` may see. The owner: every account at
     "reply". Another account: only what its provider granted; {} when the provider did not declare "inbox", the
-    account is closed, or nobody can say (D12). Asks the provider, so callers on the event loop run it in a thread."""
+    account is closed, or nobody can say (D12). Only channel accounts that hold a conversation are asked about, and
+    the account checks are made once (access.inbox_levels). Asks the provider, so callers on the event loop run it in
+    a thread. Callers that need one conversation use `conversation_level`, one question."""
     try:
         principal = who if isinstance(who, identity.Principal) else identity.user(who)
         if not principal.known:
             return {}
         if not principal.is_owner and "inbox" not in access.provider_kinds():
-            return {}       # the same answer inbox_level gives, without one question per account
-        out = {}
-        for acc in _channel_accounts():
-            acc_id = str(acc.get("id") or "")
-            level = access.inbox_level(principal, acc_id)
-            if level in SEEN:
-                out[acc_id] = level
-        return out
+            return {}       # the same answer inbox_level gives, without asking anything
+        import conversations
+        return {k: v for k, v in access.inbox_levels(principal, conversations.account_ids_with_chats()).items()
+                if v in SEEN}
     except Exception as e:  # noqa: BLE001
         print(f"[account_inbox] cannot list inbox levels, answering none: {type(e).__name__}: {e}", file=sys.stderr)
         return {}
 
 
-def accounts(who) -> list:
-    """The channel accounts `who` may see, each with its level: [{id, channel, name, level}], by name."""
-    granted = levels(who)
+def accounts(who, granted=None) -> list:
+    """The channel accounts `who` may see, each with its level: [{id, channel, name, level}], by name. `granted`:
+    the answer of `levels(who)` when the caller already holds it (one scan per request)."""
+    granted = levels(who) if granted is None else granted
     if not granted:
         return []
     try:

@@ -26,7 +26,8 @@ Accounts that are not the owner (C6, Javis Business v4, 2026-12-20): their chat 
 only these, of all plugin tools (`account_inbox.TOOLS`; the hub lists them and `plugins_host._make_call` lets them
 run). Every call asks again what the account holds (`account_inbox`): `inbox_find` shows only conversations of the
 channel accounts where it holds "view" or "reply" (the grant names the channel account, so the brain filter above is
-not applied on top of it, as on the account's inbox page), `inbox_reply` needs "reply" on the conversation's channel account,
+not applied on top of it, as on the account's inbox page; a search matches names and message text only, never a phone
+number; a conversation id asks one question and a hidden conversation is out of reach), `inbox_reply` needs "reply" on the conversation's channel account,
 sends text only (no files from the brain) and stores the account on the message (`metadata.by_user`). A
 conversation it may not see reads as "no conversation with that id". A provider that did not declare the "inbox"
 kind leaves accounts with nothing here.
@@ -77,34 +78,38 @@ def _in_this_brain(c: dict, ctx) -> bool:
     return str(c.get("channel_account_id") or "") not in set(_other_brain_accounts(ctx))
 
 
-def _visible(c: dict, ctx, granted) -> bool:
-    """May this turn see conversation `c`. The owner's turns: the chats of the calling brain. An account's turn
-    (`granted` from `_caller`): the chats of the channel accounts its provider granted, whatever brain the turn runs
-    in, as on its inbox page (the grant names the channel account itself)."""
-    if granted is not None:
-        return str(c.get("channel_account_id") or "") in granted
-    return _in_this_brain(c, ctx)
+def _caller() -> str:
+    """The account of this turn when it is not the owner: its id, identity.NO_ACCOUNT for a turn stamped with nobody,
+    "" for the owner's turns and a customer bot's."""
+    import account_inbox
+    return account_inbox.turn_account()
 
 
-def _caller():
-    """The account of this turn when it is not the owner ("" for the owner's turns and a customer bot's), and what it
-    may see: (account, {channel_account_id: level}). A turn stamped with nobody sees nothing."""
+def _account_level(who: str, c: dict) -> str:
+    """What account `who` may do with conversation `c` ("reply", "view" or ""), one question to its provider. A hidden
+    conversation is out of an account's reach, as in its list. Blocking: run in a thread."""
     import account_inbox
     import identity
-    who = account_inbox.turn_account()
-    if not who:
-        return "", None
-    return who, account_inbox.levels(who) if who != identity.NO_ACCOUNT else {}
+    if who == identity.NO_ACCOUNT or not c or c.get("hidden"):
+        return ""
+    return account_inbox.conversation_level(who, c)
+
+
+def _account_grants(who: str) -> dict:
+    """Every channel account `who` may see, with its level (for a list). Blocking: run in a thread."""
+    import account_inbox
+    import identity
+    return {} if who == identity.NO_ACCOUNT else account_inbox.levels(who)
 
 
 async def _find(args, ctx):
     import conversations
     args = args or {}
-    who, granted = await asyncio.to_thread(_caller)
+    who = _caller()
     cid = int(args.get("conversation_id") or 0)
     if cid:
         c = conversations.chi_tiet(cid)
-        if not c or not _visible(c, ctx, granted):
+        if not c or not (await asyncio.to_thread(_account_level, who, c) if who else _in_this_brain(c, ctx)):
             return "ERROR: no conversation with that id."
         n = max(1, min(int(args.get("limit") or 20), 100))
         msgs = [conversations.inbox_message(m) for m in conversations.tin_nhan(cid, limit=n)]
@@ -112,6 +117,7 @@ async def _find(args, ctx):
             {"from": m.get("sender_type"), "name": m.get("sender_name") or "", "text": str(m.get("text") or "")[:1000],
              "type": m.get("message_type"), "at": m.get("created_at")} for m in msgs]})
     status = str(args.get("status") or "").strip()
+    granted = await asyncio.to_thread(_account_grants, who) if who else None
     if who and not granted:
         # account_ids=[] would mean "every account" to the store: an account that may see none gets none.
         return _out({"ok": True, "count": 0, "conversations": [],
@@ -121,7 +127,7 @@ async def _find(args, ctx):
         status=status if status in ("unread", "need_reply", "human") else "",
         limit=max(1, min(int(args.get("limit") or 15), _MAX_ROWS)), hidden="exclude",
         exclude_account_ids=None if who else (_other_brain_accounts(ctx) or None),
-        account_ids=sorted(granted) if who else None)
+        account_ids=sorted(granted) if who else None, q_text_only=bool(who))
     if who:
         rows = [c for c in rows if str(c.get("channel_account_id") or "") in granted]
     out = []
@@ -236,15 +242,13 @@ async def _send_reply(args, ctx):
         return "ERROR: conversation_id is required; find it with inbox_find."
     import conversations
     c0 = conversations.chi_tiet(cid)
-    who, granted = await asyncio.to_thread(_caller)
-    if not c0 or not _visible(c0, ctx, granted):
+    who = _caller()
+    level = (await asyncio.to_thread(_account_level, who, c0)) if who and c0 else ""
+    if not c0 or not (level if who else _in_this_brain(c0, ctx)):
         return "ERROR: no conversation with that id."
     text = str(args.get("text") or "").strip()
     raw_files = args.get("files")
     if who:
-        level = (granted or {}).get(str(c0.get("channel_account_id") or ""), "")
-        if not level:
-            return "ERROR: no conversation with that id."
         if level != "reply":
             return "ERROR: your account may read this conversation but not reply to it. Nothing was sent."
         if raw_files not in (None, "", []):

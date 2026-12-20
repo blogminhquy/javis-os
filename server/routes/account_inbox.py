@@ -3,7 +3,8 @@
 Three narrow member routes, instead of opening the owner's ~50 `/conversations/*` routes to accounts:
 
 - `GET /me/customer-inbox`: the conversations of every channel account the account may see, newest first, paged by
-  `offset`, plus those channel accounts with the account's level on each ("view" or "reply").
+  `offset`, plus those channel accounts with the account's level on each ("view" or "reply"). `q` matches names and
+  message text, never a phone number.
 - `GET /me/customer-inbox/{conv_id}/messages`: one conversation's messages, paged back by `before`.
 - `POST /me/customer-inbox/{conv_id}/reply`: send text into it, on its own channel, at level "reply" only.
 
@@ -35,6 +36,7 @@ PAGE = 40
 MAX_PAGE = 100
 MAX_MESSAGES = 100
 MAX_BODY = 32 * 1024
+MAX_CURSOR = 2 ** 62
 
 # What a row and a message carry to an account's page: enough to read and answer, nothing of the owner's tools
 # (tags, notes, contact details, drafts, the bot's settings).
@@ -90,18 +92,28 @@ def _message(m: dict) -> dict:
 
 
 def _list_sync(user_id: str, q: str, account: str, limit: int, offset: int) -> dict:
-    accs = account_inbox.accounts(user_id)
-    granted = {a["id"]: a["level"] for a in accs}
+    granted = account_inbox.levels(user_id)          # one scan per request, reused below
+    accs = account_inbox.accounts(user_id, granted)
     keys = [account] if account in granted else sorted(granted)
     if not keys:
         # The store reads an empty account list as "every account": an account that may see none gets none.
         return {"ok": True, "accounts": accs, "items": [], "has_more": False, "next_offset": None}
-    rows = conversations.danh_sach(q=q, limit=limit + 1, offset=offset, hidden="exclude", account_ids=keys)
+    # A search matches names and message text only: an account does not look customers up by phone number.
+    rows = conversations.danh_sach(q=q, limit=limit + 1, offset=offset, hidden="exclude", account_ids=keys,
+                                   q_text_only=True)
     rows = [c for c in rows if str(c.get("channel_account_id") or "") in granted]
     more = len(rows) > limit
     items = [_row(c, granted[str(c.get("channel_account_id"))]) for c in rows[:limit]]
     return {"ok": True, "accounts": accs, "items": items, "has_more": more,
             "next_offset": offset + limit if more else None}
+
+
+def _clamp(n) -> int:
+    """A page cursor (`offset`, `before`) kept inside what SQLite takes: a huge number is a 200 with nothing, not a 500."""
+    try:
+        return max(0, min(int(n or 0), MAX_CURSOR))
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
 def _conv_id(raw) -> int:
@@ -114,7 +126,7 @@ def _conversation(user_id: str, conv_id):
     """(row, level) of a conversation the account may see, else (None, "")."""
     cid = _conv_id(conv_id)
     c = conversations.chi_tiet(cid) if cid > 0 else None
-    if not c:
+    if not c or c.get("hidden"):          # a hidden chat is out of the list, so out of reach too
         return None, ""
     level = account_inbox.conversation_level(user_id, c)
     return (c, level) if level else (None, "")
@@ -124,7 +136,7 @@ def _messages_sync(user_id: str, conv_id, limit: int, before: int):
     c, level = _conversation(user_id, conv_id)
     if not c:
         return None
-    msgs = conversations.tin_nhan(int(c["id"]), limit=limit + 1, before_id=max(0, int(before or 0)))
+    msgs = conversations.tin_nhan(int(c["id"]), limit=limit + 1, before_id=_clamp(before))
     more = len(msgs) > limit
     if more:
         msgs = msgs[-limit:]            # oldest first: the extra one is the oldest
@@ -153,7 +165,7 @@ def register(app):
             return refusal
         limit = max(1, min(int(limit or PAGE), MAX_PAGE))
         return await run_in_threadpool(_list_sync, who.user_id, str(q or "").strip()[:200], str(account or "")[:200],
-                                       limit, max(0, int(offset or 0)))
+                                       limit, _clamp(offset))
 
     @app.get("/me/customer-inbox/{conv_id}/messages")
     async def me_customer_inbox_messages(request: Request, conv_id: str, limit: int = 40, before: int = 0):
@@ -181,13 +193,16 @@ def register(app):
                 "You may read this conversation but not reply to it.")}, status_code=403)
         raw = await _capped_body(request)
         if raw is None:
-            return JSONResponse({"ok": False, "error": "body too large"}, status_code=413)
+            return JSONResponse({"ok": False, "error": localefmt.chu("Tin quá dài.", "The message is too long.")},
+                                status_code=413)
         try:
             body = json.loads(raw or b"{}")
         except (ValueError, UnicodeDecodeError):
             body = None
         if not isinstance(body, dict):
-            return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+            return JSONResponse({"ok": False, "error": localefmt.chu("Yêu cầu không đọc được.",
+                                                                     "The request could not be read.")},
+                                status_code=400)
         from routes.conversations import owner_reply
         name = await run_in_threadpool(account_inbox.sender_name, who.user_id)
         r = await owner_reply(int(c["id"]), str(body.get("text") or ""), sender_name=name,

@@ -36,11 +36,28 @@
     return "/me/customer-inbox/" + encodeURIComponent(id) + "/messages?limit=" + (limit || MSG_PAGE) +
       (before ? "&before=" + before : "");
   }
+  // Who wrote a message, as the page labels it: this account ("You"), another staff account (its stored name), the
+  // owner (a person of the business with no account mark), the bot (its name), a customer (only in a group).
+  // `tr` is the translator (t).
+  function senderLabel(m, me, group, tr) {
+    if (m.by_user) return m.by_user === me ? tr("mi.you") : String(m.sender_name || m.by_user);
+    if (m.sender_type === "human") return tr("mi.owner");
+    if (m.sender_type === "customer") return group ? String(m.sender_name || "") : "";
+    return String(m.sender_name || "");
+  }
+  // A quiet refresh reads at most the first 100 rows again: the rows loaded further down (by "See more") stay.
+  function mergeQuiet(items, fresh) {
+    items = items || []; fresh = fresh || [];
+    if (items.length <= fresh.length) return fresh;
+    var seen = {};
+    fresh.forEach(function (c) { seen[c.id] = true; });
+    return fresh.concat(items.slice(fresh.length).filter(function (c) { return !seen[c.id]; }));
+  }
   // Does the answer of GET /me/customer-inbox give this account any inbox at all.
   function hasInbox(answer) { return !!(answer && answer.ok && answer.accounts && answer.accounts.length); }
 
   var api = { canReply: canReply, sideOf: sideOf, listUrl: listUrl, messagesUrl: messagesUrl, hasInbox: hasInbox,
-    POLL_MS: POLL_MS };
+    senderLabel: senderLabel, mergeQuiet: mergeQuiet, POLL_MS: POLL_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
 
@@ -94,8 +111,8 @@
             '<div class="ht-body">' +
               '<div class="ht-listcol">' +
                 '<div class="ib-lhead"><div class="ib-srow"><span class="ib-swrap">' + ic("search") +
-                  '<input class="ht-search" type="search" placeholder="' + esc(t("ib.search_ph")) + '" aria-label="' +
-                  esc(t("ib.search_ph")) + '"></span></div></div>' +
+                  '<input class="ht-search" type="search" placeholder="' + esc(t("mi.search_ph")) + '" aria-label="' +
+                  esc(t("mi.search_ph")) + '"></span></div></div>' +
                 '<div class="ht-list"><div class="ht-empty">' + esc(t("common.loading")) + '</div></div>' +
               '</div>' +
               '<div class="ht-thread"><div class="ht-empty ht-thread-empty">' + ic("messages-square") +
@@ -128,10 +145,15 @@
     if (!alive() || gen !== S.gen) return;
     if (!r.ok) { if (!quiet) { S.err = r.data.error || t("mi.err_load"); drawList(); } return; }
     S.err = "";
-    S.items = r.data.items || [];
+    var fresh = r.data.items || [];
     S.accounts = r.data.accounts || [];
-    S.more = !!r.data.has_more;
-    S.next = r.data.next_offset || 0;
+    if (quiet && S.items.length > fresh.length && r.data.has_more) {
+      S.items = mergeQuiet(S.items, fresh);       // keeps "See more" where it was
+    } else {
+      S.items = fresh;
+      S.more = !!r.data.has_more;
+      S.next = r.data.next_offset || 0;
+    }
     drawList();
   }
 
@@ -235,7 +257,7 @@
   function messageHtml(m) {
     var side = sideOf(m.sender_type);
     var me = root.JavisAccount && root.JavisAccount.user ? root.JavisAccount.user() : "";
-    var who = m.by_user && m.by_user === me ? t("mi.you") : (side === "khach" && S.conv && S.conv.chat_type !== "group" ? "" : m.sender_name);
+    var who = senderLabel(m, me, !!(S.conv && S.conv.chat_type === "group"), t);
     var body = m.message_type && m.message_type !== "text" && !m.text ? '<span class="ht-loai">' + ic("paperclip") + ' ' +
       esc(m.message_type) + '</span>' : esc(m.text);
     return '<div class="ht-msg ' + side + '"><div class="ht-bubble">' + body + '</div>' +

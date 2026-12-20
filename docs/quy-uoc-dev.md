@@ -421,6 +421,15 @@ Một chỗ hỏi: `server/account_inbox.py` (`levels`, `accounts`, `conversatio
   `plugins_host._make_call` cho chạy đúng hai tên đó của đúng plugin đó (tên trùng từ plugin khác vẫn bị chặn). Plugin
   hỏi lại mỗi lần gọi: `inbox_find` chỉ thấy tài khoản kênh được cho (không áp thêm bộ lọc brain, vì quyền đã nêu đích
   danh tài khoản kênh), `inbox_reply` cần `reply`, chỉ gửi chữ và ghi `by_user`.
+- Ai đã gửi: tin của tài khoản mang `metadata.by_user` và tên hiển thị của nó. `conversations.inbox_message` không đổi tin
+  gửi bằng công cụ của tài khoản thành "Javis" (`sent_by_account`); hộp thư của chủ hiện tên người đó
+  (`conversations.js` `senderName`). Trang của tài khoản ghi "Bạn" cho tin của chính nó, tên cho tài khoản khác, "Chủ
+  máy" cho tin người không có dấu tài khoản.
+- Chi phí: danh sách hỏi một lượt qua `access.inbox_levels` (kiểm tài khoản một lần) và chỉ về tài khoản kênh có hội
+  thoại (`conversations.account_ids_with_chats`); một hội thoại cụ thể (tin, trả lời, `inbox_find` theo id) chỉ hỏi một
+  tài khoản kênh (`account_inbox.conversation_level`). Vẫn hỏi lại mỗi lần gọi.
+- Tìm của tài khoản chỉ khớp tên và nội dung tin, không số điện thoại hay id cuộc chat (`danh_sach(q_text_only=True)`).
+  Hội thoại đã ẩn nằm ngoài tầm cả ở tin, trả lời và `inbox_find` theo id, như danh sách.
 - Luồng sống (`inbox_live`) vẫn chỉ của chủ; trang của tài khoản hỏi lại mỗi 15 giây khi đang mở
   (`dashboard/member-inbox.js`).
 - Dashboard: `console.js` hỏi `GET /me/customer-inbox?limit=1` lúc mở trang cho tài khoản; có tài khoản kênh thì
