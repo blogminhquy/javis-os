@@ -195,6 +195,7 @@ import install_ping      # daily install count: a turn starting is activity (ins
 import turn_context      # who is talking in this turn, for tool hooks (`turn` in pre/post_tool_call)
 import identity          # which account a request or a dashboard turn belongs to
 import accounts          # the accounts of this install besides the owner's
+import invites           # one-time links for an account to set its own password (2026-12-20)
 import brain_scope       # records a folder outside the brain list being used as a brain
 import access            # the one question "may this account do this", and the class of every route
 import member_chat       # the confined chat of a signed-in account that is not the owner
@@ -385,6 +386,9 @@ _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/log
                       # /auth/logout: ending a session only takes access away, so every account can do it, also one
                       # the permission provider grants nothing (access.py). With no session it ends nothing.
                       "/auth/logout",
+                      # /invite, /invite/redeem (2026-12-20, invites.py): the invite page and its redeem call, before
+                      # anyone has a password. The token rides in the URL fragment and the body, never the path.
+                      "/invite", "/invite/redeem",
                       # /robots.txt (2026-11-09): crawlers must read it with no session, see bot_shield.py.
                       "/robots.txt",
                       "/brand-logo", "/brand-theme.css", "/tls-check",
@@ -445,6 +449,18 @@ _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/log
 # _direct_local_request(), which also refuses requests carrying a forwarding header. The in-process callers
 # (javis_schedule, the curl recipes the engines run) call 127.0.0.1 directly and send no such header.
 _AUTH_LOCAL_EXACT = ("/telegram/send-file", "/reminders", "/reminders/cancel", "/reminders/update")
+
+
+# While an account must replace a temporary password (accounts.must_change_password), its requests are held to these
+# (besides the public paths, sign-out and /auth/status among them, which ask no one). GET / serves the set-password page
+# to such a session (root).
+_PASSWORD_CHANGE_ROUTES = (("POST", "/me/password"),)
+
+
+def _password_change_refusal():
+    return JSONResponse({"error": "password_change_required", "password_change_required": True,
+                         "message": localefmt.chu("Hãy đặt mật khẩu riêng trước khi dùng Javis.",
+                                                  "Set your own password before using Javis.")}, status_code=403)
 
 
 def duong_dan_router(request) -> str:
@@ -532,6 +548,11 @@ async def _auth_guard(request: Request, call_next):
         # An account that is not the owner gets only what the class of this route allows (access.py). The owner
         # never reaches this, and a path the guard lets through without sign-in is not asked about either.
         _who = identity.of(request)
+        # A temporary password somebody else chose (2026-12-20): until the account sets its own, only that, whether it
+        # came with a session or an API token. Sign-out and /auth/status are public and pass above.
+        if (not public and _who.known and not _who.is_owner and accounts.must_change_password(_who.user_id)
+                and (request.method.upper(), path) not in _PASSWORD_CHANGE_ROUTES):
+            return _password_change_refusal()
         if not public and _who.known and not _who.is_owner:
             _need = access.request_class(app, request.method, path)
             if not access.allowed(_who, _need, kind="route", method=request.method.upper(), path=path):
@@ -1965,8 +1986,24 @@ def _page_avatar(request) -> str:
         return ""
 
 
+def set_password_page():
+    """The small page where a person sets their own password (dashboard/set-password.html, 2026-12-20): an invite link
+    (GET /invite, the token in the fragment) or an account that signed in with a temporary password (GET /). Never
+    cached, never sent on as a referrer, never framed by another page, never kept by sw.js as the offline copy of "/"."""
+    html = (DASHBOARD_PATH / "set-password.html").read_text(encoding="utf-8")
+    ver = _app_version() or "0"
+    html = html.replace("?v=0", "?v=" + ver)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate",
+                                       "Referrer-Policy": "no-referrer", "X-Javis-Member": "1",
+                                       "X-Frame-Options": "DENY",
+                                       "Content-Security-Policy": "frame-ancestors 'none'"})
+
+
 @app.get("/")
 async def root(request: Request = None):
+    _who = identity.of(request) if request is not None else identity.NOBODY
+    if _who.known and not _who.is_owner and accounts.must_change_password(_who.user_id):
+        return set_password_page()
     html = (DASHBOARD_PATH / "index.html").read_text(encoding="utf-8")
     # Ép khoá cache của MỌI file .js/.css theo phiên bản app. Trước đây mỗi file có ?v=NN
     # gõ tay, và suốt hàng chục bản không ai nhớ tăng console.js?v=72 nên trình duyệt cứ
@@ -2173,7 +2210,9 @@ async def auth_status(request: Request):
             # The account of this browser: "owner", the id of another account (accounts.py), or "" when not signed
             # in. A local install with no sign-in is the owner's.
             "user": _status_user(request, authed),
-            "username": _status_username(request, cfg, authed)}
+            "username": _status_username(request, cfg, authed),
+            # 2026-12-20: this browser's account signed in with a temporary password and must set its own first.
+            "must_change_password": bool(authed and accounts.must_change_password(_status_user(request, authed)))}
 
 
 def _status_user(request, authed) -> str:
@@ -2353,8 +2392,12 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
                 "This account is paused. Ask the owner of this Javis to turn user management back on.")},
                 status_code=403)
         keep = str(remember or "").strip().lower() not in ("0", "false", "no", "off")
-        return _session_cookie(JSONResponse({"ok": True}),
-                               _new_login_session(request, username.strip(), "password", keep, account=_account),
+        # A temporary password (2026-12-20): the session is made, held to setting the account's own password
+        # (_auth_guard), and the page shows that screen.
+        _first = accounts.must_change_password(_account)
+        return _session_cookie(JSONResponse({"ok": True, **({"must_change_password": True} if _first else {})}),
+                               _new_login_session(request, username.strip(), "temporary password" if _first
+                                                  else "password", keep, account=_account),
                                request, remember=keep)
     if not cfgmod.username_matches(username, cfg) or not cfgmod.verify_password(password, cfg):
         _sec(request, "login_fail", user=username,
@@ -2652,6 +2695,122 @@ async def auth_logout(request: Request):
     resp = JSONResponse({"ok": True})
     resp.delete_cookie("javis_session", path="/")
     return resp
+
+
+# ---- An account's own password (2026-12-20, Javis Business v4) ----
+# People besides the owner get in by an invite link (invites.py: they set their own password, nobody else knows it) or
+# by a one-time temporary password they must replace at their first sign-in (accounts.must_change_password).
+
+async def _json_fields(request, limit=8 * 1024) -> dict:
+    raw = await _read_capped_body(request, limit)
+    try:
+        data = json.loads(raw or b"{}") if raw is not None else None
+    except (ValueError, UnicodeDecodeError):
+        data = None
+    return data if isinstance(data, dict) else {}
+
+
+_PASSWORD_ERRORS = {
+    "weak_password": ("Mật khẩu cần ít nhất 8 ký tự.", "The password needs at least 8 characters."),
+    "same_password": ("Hãy chọn mật khẩu khác mật khẩu tạm.", "Choose a password different from the temporary one."),
+    "wrong_password": ("Mật khẩu hiện tại không đúng.", "The current password is not right."),
+}
+
+
+def _password_error(code: str, status: int = 400):
+    vi, en = _PASSWORD_ERRORS.get(code, ("Không lưu được mật khẩu.", "The password could not be saved."))
+    return JSONResponse({"ok": False, "error": localefmt.chu(vi, en), "code": code}, status_code=status)
+
+
+@app.post("/me/password")
+async def me_password(request: Request):
+    """The signed-in account sets its own password: {"current_password", "password"}. `current_password` is its
+    password now (the temporary one at a first sign-in). The same length rule as the owner's password. Clears the
+    temporary-password hold, ends every other session of the account, and gives this device a fresh one.
+
+    A browser session only, like the owner's /auth/password: a leaked API token must not be able to take the account
+    over. Wrong current passwords count against the sign-in limit of the address."""
+    who = identity.of(request)
+    if who.is_owner or not who.known:
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Mật khẩu của chủ máy đổi ở trang Tài khoản.", "The owner's password is changed on the Account page.")},
+            status_code=400)
+    tok = request.cookies.get("javis_session", "")
+    if cfgmod.session_user(tok) != who.user_id:
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Thao tác này phải đăng nhập bằng trình duyệt.", "This action requires signing in from a browser.")},
+            status_code=403)
+    ip = security_log.client_ip(request) or "?"
+    if _login_locked(ip):
+        return JSONResponse({"ok": False, "error": localefmt.chu("Quá nhiều lần sai - thử lại sau ít phút.",
+                                                                 "Too many failed attempts - try again in a few minutes.")},
+                            status_code=429)
+    body = await _json_fields(request)
+    first = accounts.must_change_password(who.user_id)
+    # Read before the change: it ends this session too, and a session that is gone reads as remembered, which would
+    # turn a "Keep me signed in" left unticked into a 30-day cookie.
+    keep = cfgmod.session_remembered(tok)
+    try:
+        await asyncio.to_thread(accounts.change_own_password, who.user_id, str(body.get("current_password") or ""),
+                                str(body.get("password") or ""))
+    except accounts.AccountError as e:
+        if e.code == "wrong_password":
+            _login_fail(ip, who.user_id)
+            _sec(request, "login_fail", user=who.user_id, detail="wrong current password when setting a new one")
+            await asyncio.sleep(0.5)
+            return _password_error("wrong_password", 401)
+        return _password_error(e.code)
+    invites.revoke(who.user_id, why="the account set its own password")
+    _sec(request, "account_password_set", user=who.user_id,
+         detail="replaced a temporary password" if first else "changed its password")
+    return _session_cookie(JSONResponse({"ok": True}),
+                           cfgmod.new_session(*security_log.request_meta(request), remember=keep, user=who.user_id),
+                           request, remember=keep)
+
+
+@app.get("/invite")
+async def invite_page():
+    """The page of an invite link, `/invite#<token>`. The token is in the fragment, which the browser never sends: it
+    stays out of every log and proxy, and the page hands it to POST /invite/redeem in the body (then drops it from the
+    address bar). The page is the same for everyone, so opening it tells nothing."""
+    return set_password_page()
+
+
+@app.post("/invite/redeem")
+async def invite_redeem(request: Request):
+    """{"token", "password"}: set the password through an invite link, use the link up, and sign in. Every link that
+    does not work gets the same answer, so the form tells nothing about which accounts or links exist."""
+    ip = security_log.client_ip(request) or "?"
+    busy = localefmt.chu("Quá nhiều lần sai - thử lại sau ít phút.", "Too many failed attempts - try again in a few minutes.")
+    network = security_log.network_of(ip) or ip
+    if _login_locked(ip) or invites.network_blocked(network):
+        _sec(request, "invite_refused", detail="too many failures from this " + ("address" if _login_locked(ip)
+                                                                                  else "network"))
+        return JSONResponse({"ok": False, "error": busy}, status_code=429)
+    body = await _json_fields(request)
+    try:
+        user = await asyncio.to_thread(invites.redeem, str(body.get("token") or ""), str(body.get("password") or ""))
+    except invites.InviteError as e:
+        if e.code == "weak_password":
+            return _password_error("weak_password")
+        _login_fail(ip, "#invite")
+        invites.note_failure(network)
+        _sec(request, "invite_refused", user=e.user, detail=e.reason)
+        await asyncio.sleep(0.5)
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Link này không còn dùng được. Hãy xin người gửi một link mới.",
+            "This link no longer works. Ask whoever sent it for a new one.")}, status_code=400)
+    _sec(request, "invite_redeemed", user=user, detail="the account set its password through an invite link")
+    if not access.account_open(user):
+        # D12: the password is set, but nothing can say what this account may do while user management is off. The
+        # person signs in once it is back on.
+        return JSONResponse({"ok": False, "paused": True, "error": localefmt.chu(
+            "Đã lưu mật khẩu. Tài khoản đang tạm dừng: hãy báo chủ máy Javis bật lại phần quản lý người dùng, rồi "
+            "đăng nhập.",
+            "Your password is saved. The account is paused: ask the owner of this Javis to turn user management back "
+            "on, then sign in.")}, status_code=403)
+    return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, user, "invite link", account=user),
+                           request)
 
 
 # One list for every local-request check (bot_shield.BotShield exempts local tools the same way).
@@ -24872,6 +25031,8 @@ def _socket_permitted(connection) -> bool:
     who = _socket_principal(connection)
     if who.is_owner or not who.known:
         return True
+    if accounts.must_change_password(who.user_id):     # a temporary password: no socket until it sets its own
+        return False
     path = connection.scope.get("path") or ""
     return access.allowed(who, access.request_class(app, access.SOCKET, path), kind="socket", method=access.SOCKET,
                           path=path)

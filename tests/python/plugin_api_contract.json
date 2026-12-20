@@ -11,6 +11,13 @@
    "args=",
    "timeout="
   ],
+  "create_invite": [
+   "account_id",
+   "reset="
+  ],
+  "invite_status": [
+   "account_id"
+  ],
   "on_unload": [
    "fn"
   ],
@@ -65,6 +72,13 @@
   "register_well_known": [
    "name",
    "handler"
+  ],
+  "revoke_invites": [
+   "account_id"
+  ],
+  "set_temporary_password": [
+   "account_id",
+   "password"
   ]
  },
  "context_attributes": [
@@ -185,7 +199,8 @@
   "create": [
    "user_id",
    "name=",
-   "password="
+   "password=",
+   "must_change="
   ],
   "rename": [
    "user_id",
@@ -193,13 +208,21 @@
   ],
   "set_password": [
    "user_id",
-   "password"
+   "password",
+   "must_change="
   ],
   "set_status": [
    "user_id",
    "status"
   ],
   "remove": [
+   "user_id"
+  ],
+  "set_temporary_password": [
+   "user_id",
+   "password"
+  ],
+  "must_change_password": [
    "user_id"
   ]
  },

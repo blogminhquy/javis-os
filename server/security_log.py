@@ -70,6 +70,17 @@ EVENTS: Dict[str, str] = {
     # swapped back to its kept previous version.
     "pack_signature_refused": "alert",
     "pack_rolled_back": "info",
+    # 2026-12-20 (Javis Business v4, invites.py): invite links made, used, refused, run out or taken back, a temporary
+    # password given to an account, and an account setting its own password (POST /me/password, POST /invite/redeem).
+    "invite_created": "info",
+    "invite_redeemed": "info",
+    "invite_refused": "warn",
+    "invite_expired": "info",
+    "invite_revoked": "info",
+    # Many failed invite links from every network together within 15 minutes: someone may be guessing (once per window).
+    "invite_failures": "alert",
+    "temporary_password_set": "info",
+    "account_password_set": "info",
 }
 
 _LOCK = threading.Lock()

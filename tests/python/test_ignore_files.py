@@ -93,6 +93,8 @@ NHAY_CAM = [
     "server/.login_networks.json", "server/brain_outside.jsonl",
     # Accounts besides the owner's, with its staged copy (accounts.py, 2026-12-14)
     "server/.accounts.json", "server/..accounts.json.abcd1234.tmp",
+    # Invite links (invites.py, 2026-12-20)
+    "server/.invites.json", "server/..invites.json.abcd1234.tmp",
     "server/user_profile.md", "server/user_profile.md.tmp", "server/.user_profile.md.test.tmp",
     "server/.admin_setup.sqlite3", "server/.admin_setup.sqlite3-journal",
     "server/settings.json.bak", "server/settings.json.bad-12345678",

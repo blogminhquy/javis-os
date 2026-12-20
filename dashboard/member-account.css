@@ -86,3 +86,11 @@
 .ma-line .ma-ico svg, .ma-line .ma-chev svg { width: 22px; height: 22px; }
 .ma-line .ma-t { flex: 1; min-width: 0; }
 .ma-line .ma-chev { color: var(--text3); display: grid; place-items: center; }
+
+/* Security: collapsed until opened, the password form of set-password.js inside (2026-12-20). */
+.ma-sec { padding: 0; }
+.ma-sec-h { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 0 16px; border: 0;
+  background: none; color: var(--text); font: inherit; font-size: 17px; cursor: pointer; text-align: left; }
+.ma-sec-h .ma-nm { flex: 1; min-width: 0; font-weight: 700; font-size: 18px; }
+.ma-sec-h:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 20px; }
+.ma-sec-b { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; }

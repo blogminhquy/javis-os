@@ -1,0 +1,191 @@
+/* set-password.js - where a person other than the owner sets their own password (2026-12-20, Javis Business v4).
+
+   One form, three places:
+   - "invite": an invite link, /invite#<token> (server/invites.py). The token is in the URL fragment, which the browser
+     never sends: the page reads it, drops it from the address bar (history.replaceState) and posts it in the body of
+     POST /invite/redeem {token, password}, which sets the password, uses the link up and signs in. Two fields.
+   - "first": an account that signed in with a temporary password somebody else chose. Until it sets its own, the
+     server holds its session to POST /me/password (main._auth_guard). Right after the sign-in form the page still
+     holds the temporary password it just sent (app.js loads the lazy group "setpw" and passes it in), so two fields;
+     opened again later (GET / serves dashboard/set-password.html to such a session) a third field asks for it.
+   - "change": the Security section of a member's Account page (member-account.js): current password, the new one
+     twice, no brand or title, a toast when done and no reload.
+
+   The approved screen: brand, title, one line, the fields, one big button. Sign-out is offered on the "first" screen
+   only, as the way out. Pure helpers (modeOf, tokenOf, problem) are tested in node (tests/js/test_set_password.js).
+   No em dash here. */
+(function (root) {
+  "use strict";
+
+  var MIN = 8;
+  var INVITE = "/invite";
+
+  function modeOf(pathname) {
+    return String(pathname || "").replace(/\/+$/, "") === INVITE ? "invite" : "first";
+  }
+  // The token of an invite link, from the fragment of its address ("#<token>"); "" for anything else.
+  function tokenOf(hash) {
+    var h = String(hash || "").replace(/^#/, "");
+    return /^[A-Za-z0-9_-]{43}$/.test(h) ? h : "";
+  }
+  // The i18n key of what is wrong with the typed fields, "" when they can be sent. `current` is null when the form does
+  // not ask for it (an invite, or the temporary password is already known). `mode` "change": the current password is
+  // the account's own, so it may not be empty but the new one may be anything else of 8 characters or more.
+  function problem(current, pass, again, mode) {
+    var asks = current !== null && current !== undefined;
+    if (asks && !String(current).trim()) return mode === "change" ? "macc.pw_err_current" : "pw1.err_current";
+    var p = String(pass || "").trim();
+    if (!p) return "pw1.err_empty";
+    if (p.length < MIN) return "pw1.err_short";
+    if (p !== String(again || "").trim()) return "pw1.err_mismatch";
+    if (asks && mode !== "change" && p === String(current).trim()) return "pw1.err_same";
+    return "";
+  }
+
+  var api = { modeOf: modeOf, tokenOf: tokenOf, problem: problem, MIN: MIN };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (!root || typeof document === "undefined") return;
+
+  function t(key) { return root.t ? root.t(key) : key; }
+  // Lucide "eye", inline: the standalone page loads no icon set.
+  var EYE = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+    + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 '
+    + '10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>';
+  var seq = 0;
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === "text") n.textContent = attrs[k];
+      else if (k === "i18n") n.setAttribute("data-i18n", attrs[k]);
+      else n.setAttribute(k, attrs[k]);
+    });
+    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
+    return n;
+  }
+  function field(id, labelKey, auto) {
+    var input = el("input", { id: id, type: "password", autocomplete: auto, minlength: String(MIN), spellcheck: "false" });
+    return { wrap: el("label", { class: "sp-field", for: id }, [el("span", { class: "sp-label", i18n: labelKey, text: t(labelKey) }), input]),
+             input: input };
+  }
+
+  // Draw the form into `host` (emptied first). opts: {mode, token, current (the temporary password, when known),
+  // onDone()}. Returns the form element.
+  function mount(host, opts) {
+    opts = opts || {};
+    var loc = root.location || {};
+    var mode = opts.mode || modeOf(loc.pathname);
+    var token = opts.token || (mode === "invite" ? tokenOf(loc.hash) : "");
+    if (mode === "invite" && loc.hash && root.history && root.history.replaceState) {
+      // The token stays in this page's memory only: not in the address bar, the history or a bookmark.
+      try { root.history.replaceState(null, "", loc.pathname + (loc.search || "")); } catch (e) {}
+    }
+    var known = typeof opts.current === "string" && opts.current ? opts.current : null;
+    var askCurrent = (mode === "first" && known === null) || mode === "change";
+    var change = mode === "change";
+    var n = ++seq;
+    host.textContent = "";
+    var cur = askCurrent ? field("spCurrent" + n, change ? "macc.pw_current" : "pw1.current", "current-password") : null;
+    var pass = field("spPass" + n, "pw1.new", "new-password");
+    var again = field("spAgain" + n, "pw1.again", "new-password");
+    var eye = el("button", { type: "button", class: "sp-eye", "aria-pressed": "false", "data-i18n-aria": "pw1.show",
+      "aria-label": t("pw1.show"), title: t("pw1.show"), "data-i18n-title": "pw1.show" });
+    eye.innerHTML = EYE;
+    pass.wrap.appendChild(eye);
+    var err = el("div", { class: "sp-err", role: "alert", "aria-live": "polite" });
+    var submitKey = change ? "macc.pw_title" : "pw1.submit";
+    var btn = el("button", { type: "submit", class: "sp-btn", i18n: submitKey, text: t(submitKey) });
+    var form = el("form", { class: "sp-card" + (change ? " sp-compact" : ""), novalidate: "" }, [
+      change ? null : el("div", { class: "sp-brand" }, [el("img", { src: "/brand-logo", alt: "" }), el("span", { text: "Javis" })]),
+      change ? null : el("h1", { class: "sp-title", i18n: "pw1.title", text: t("pw1.title") }),
+      change ? null : el("p", { class: "sp-lead", i18n: mode === "invite" ? "pw1.lead_invite" : "pw1.lead_first",
+        text: t(mode === "invite" ? "pw1.lead_invite" : "pw1.lead_first") }),
+      cur && cur.wrap, pass.wrap, again.wrap, err, btn,
+      mode === "first" ? el("button", { type: "button", class: "sp-out", i18n: "pw1.sign_out", text: t("pw1.sign_out") }) : null,
+    ]);
+    host.appendChild(form);
+    eye.addEventListener("mousedown", function (e) { e.preventDefault(); });
+    eye.addEventListener("click", function () {
+      var show = pass.input.type === "password";
+      [pass.input, again.input].forEach(function (i) { i.type = show ? "text" : "password"; });
+      eye.setAttribute("aria-pressed", show ? "true" : "false");
+    });
+    var out = form.querySelector(".sp-out");
+    if (out) out.addEventListener("click", function () {
+      fetch("/auth/logout", { method: "POST", credentials: "same-origin" }).catch(function () {})
+        .then(function () { root.location.replace("/"); });
+    });
+    form.addEventListener("input", function () { if (!form.classList.contains("sp-paused")) err.textContent = ""; });
+    function ready(text) {
+      btn.disabled = false;
+      btn.textContent = t(submitKey);
+      if (text !== undefined) err.textContent = text;
+    }
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (form.classList.contains("sp-paused")) return;
+      // An invite page whose token is gone (opened again after the address was cleaned, or a bare /invite): nothing to
+      // send. The token read at load stays in `token` across retries (a weak password), with no reload.
+      if (mode === "invite" && !token) { err.textContent = t("pw1.err_no_token"); return; }
+      var current = cur ? cur.input.value : known;
+      var bad = problem(mode === "invite" ? null : current, pass.input.value, again.input.value, mode);
+      if (bad) { err.textContent = t(bad); return; }
+      btn.disabled = true;
+      btn.textContent = t("pw1.saving");
+      var url = mode === "invite" ? "/invite/redeem" : "/me/password";
+      var body = mode === "invite" ? { token: token, password: pass.input.value }
+        : { current_password: current, password: pass.input.value };
+      fetch(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body) })
+        .then(function (r) {
+          // 401: the browser did not keep the session cookie of the sign-in (same words as the sign-in form).
+          return r.json().catch(function () { return {}; }).then(function (d) {
+            return r.status === 401 && mode === "first" && d && d.auth_required ? { error: t("app.login_cookie_lost") } : d;
+          });
+        })
+        .then(function (d) {
+          if (d && d.ok) {
+            known = null;
+            if (opts.onDone) {
+              [cur, pass, again].forEach(function (f) { if (f) f.input.value = ""; });
+              ready();
+              opts.onDone();
+            } else root.location.replace("/");
+            return;
+          }
+          if (d && d.paused) {
+            // The password is saved but the account is paused (no user management): nothing more to do here.
+            form.classList.add("sp-paused");
+            form.querySelectorAll("input, .sp-btn, .sp-eye").forEach(function (x) { x.disabled = true; });
+            btn.textContent = t(submitKey);
+            err.textContent = d.error || "";
+            return;
+          }
+          ready((d && d.error) || t(mode === "invite" ? "pw1.err_link" : "pw1.err_net"));
+        })
+        .catch(function () { ready(t("pw1.err_net")); });
+    });
+    if (mode === "invite" && !token) err.textContent = t("pw1.err_no_token");
+    if (!change) root.setTimeout(function () { try { (cur || pass).input.focus(); } catch (e) {} }, 0);
+    return form;
+  }
+
+  // The dashboard after a sign-in with a temporary password (app.js): the screen over everything, with the password
+  // just typed, so only the new one is asked for. Done reloads: GET / then serves the dashboard.
+  function showFirst(current) {
+    var layer = document.getElementById("spLayer");
+    if (!layer) {
+      layer = el("div", { id: "spLayer", class: "sp-page sp-layer" });
+      document.body.appendChild(layer);
+    }
+    mount(layer, { mode: "first", current: current, onDone: function () { root.location.reload(); } });
+    return layer;
+  }
+
+  api.mount = mount;
+  api.showFirst = showFirst;
+  root.JavisSetPassword = api;
+
+  // The standalone page (dashboard/set-password.html) marks its host.
+  var host = document.getElementById("spHost");
+  if (host) mount(host, {});
+})(typeof window !== "undefined" ? window : null);

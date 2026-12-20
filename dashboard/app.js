@@ -5674,6 +5674,13 @@ document.getElementById("authSubmit").addEventListener("click", async () => {
   try {
     const r = await fetch("/auth/login", { method: "POST", body: fd });
     const d = await r.json();
+    if (d.ok && d.must_change_password) {
+      // Temporary password (2026-12-20): the "setpw" screen, given the one just typed.
+      if (!(await window.JavisNapCham.cho("setpw"))) { location.reload(); return; }
+      authOverlay.classList.remove("open");
+      window.JavisSetPassword.showFirst(fd.get("password"));
+      return;
+    }
     if (d.ok) {
       // The server accepted the password. If the browser did not keep the session cookie, a
       // reload shows this same empty form again with no error, which reads as "the right

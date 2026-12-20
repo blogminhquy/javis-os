@@ -62,6 +62,9 @@ server/brain_outside.jsonl
 server/.login_networks.json
 server/.accounts.json
 server/..accounts.json.*.tmp
+# Invite links of those accounts: token hashes and expiry (invites.py), with its staged copy.
+server/.invites.json
+server/..invites.json.*.tmp
 server/.oauth_mcp.json
 server/.mcp_config.json
 server/.mcp_hub_*.json

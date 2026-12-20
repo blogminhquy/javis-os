@@ -25,7 +25,10 @@ VERSION = 1
 OLDEST = 1
 
 # What a plugin may call on `ctx.accounts()`.
-ACCOUNT_FUNCTIONS = ("listed", "get", "create", "rename", "set_password", "set_status", "remove")
+# 2026-12-20: `set_temporary_password` and `must_change_password` (Javis Business v4). Invite links are ctx methods
+# (`create_invite`, `revoke_invites`, `invite_status`, `set_temporary_password`), read with the rest of ctx below.
+ACCOUNT_FUNCTIONS = ("listed", "get", "create", "rename", "set_password", "set_status", "remove",
+                     "set_temporary_password", "must_change_password")
 # What a plugin may call on `ctx.own_sub_brains()` (own_sub_brain.py).
 OWN_SUB_BRAIN_FUNCTIONS = ("create", "find", "release", "release_account", "owner_of")
 

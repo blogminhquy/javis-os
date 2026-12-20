@@ -62,6 +62,9 @@ server/.login_networks.json
 # Accounts besides the owner's: ids and password hashes (accounts.py). Its staged copy while it is being written too.
 server/.accounts.json
 server/..accounts.json.*.tmp
+# Invite links of those accounts: token hashes and expiry (invites.py), with its staged copy.
+server/.invites.json
+server/..invites.json.*.tmp
 server/.oauth_mcp.json
 server/mcp_audit.jsonl*
 # Thư mục CHỨA CREDENTIAL do kết nối sinh ra lúc chạy. connector-cred là kho token mà một số
