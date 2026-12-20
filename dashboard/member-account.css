@@ -94,3 +94,26 @@
 .ma-sec-h .ma-nm { flex: 1; min-width: 0; font-weight: 700; font-size: 18px; }
 .ma-sec-h:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 20px; }
 .ma-sec-b { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+/* "My background work" (member-background.js, C7 2026-12-20). The switch is the Tasks page's (tasks.css .nv-sw). */
+.mb-card .ma-card-h > svg { width: 22px; height: 22px; flex: none; color: var(--text2); }
+.mb-row { min-height: 48px; }
+.mb-ic { display: inline-flex; width: 36px; height: 36px; flex: none; align-items: center; justify-content: center;
+  border-radius: 12px; background: var(--surface-3); color: var(--text2); }
+.mb-ic svg { width: 20px; height: 20px; }
+.mb-why { color: var(--warn-ink) !important; }
+.mb-sw { position: relative; width: 44px; height: 26px; flex: none; border-radius: 999px; border: 0;
+  background: var(--surface-3); cursor: pointer; padding: 0; }
+.mb-sw::before { content: ""; position: absolute; inset: -11px -2px; }
+.mb-sw span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--text-hi); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: left .15s; }
+:root[data-theme="light"] .mb-sw span { background: var(--bg2); }
+.mb-sw[aria-checked="true"] { background: var(--accent); }
+.mb-sw[aria-checked="true"] span { left: 21px; }
+.mb-x { display: inline-flex; width: 48px; height: 48px; flex: none; align-items: center; justify-content: center;
+  margin-right: -8px; border: 0; border-radius: 12px; background: transparent; color: var(--text2); cursor: pointer; }
+.mb-x svg { width: 20px; height: 20px; }
+.mb-sw:focus-visible, .mb-x:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.mb-sw:disabled, .mb-x:disabled { opacity: .5; cursor: not-allowed; }
+.mb-ask { padding: 0 0 12px; border-bottom: 1px solid var(--hairline); }
+.mb-ask:last-child { border-bottom: 0; }
+.mb-empty { margin: 12px 0 0; }

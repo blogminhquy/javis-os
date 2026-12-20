@@ -10,6 +10,8 @@
      the end and asks once, in place. A channel the owner has not switched on for this account is a grey card with the
      button off and "Ask the owner to turn this channel on". Every explanation sits behind a closed (i).
    - rows other features add (JavisMemberAccount.addRow, used by the menu order of D7);
+   - "My background work" (member-background.js, C7 2026-12-20): its own reminders, loops and jobs, each with a switch
+     and a cancel, drawn only when its provider grants background work;
    - a collapsed Security section before the danger zone (2026-12-20): "Change password", the shared form of
      set-password.js (mode "change": current password, the new one twice), a toast when done and no reload; the (i)
      says other devices are signed out (POST /me/password ends every other session of the account).
@@ -67,6 +69,7 @@
   var page = null, data = { links: [], channels: {} }, name = "", codes = {}, busy = {}, errs = {}, askAll = false;
   var ticker = 0, poller = 0, ppFresh = true;
   var secOpen = false, pwHost = null;   // the Security section, and the form kept across redraws
+  var bgHost = null;                     // "My background work" (member-background.js, C7), kept across redraws
 
   async function getJson(url, opts) {
     try {
@@ -164,6 +167,15 @@
         (info_ ? info_.btn(t("info.more")) : "") + "</div>" + (info_ ? info_.body(esc(t("macc.pw_info"))) : "") +
         '<div class="ma-pw"></div></div>' : "") + "</section>";
   }
+  function placeBackground() {
+    var slot = page.querySelector(".ma-bg");
+    if (!slot) return;
+    if (!bgHost) {
+      bgHost = document.createElement("div");
+      root.JavisMemberBackground.mount(bgHost);
+    }
+    slot.appendChild(bgHost);
+  }
   function placeForm() {
     var slot = page.querySelector(".ma-pw");
     if (!slot) return;
@@ -190,8 +202,10 @@
         return '<button type="button" class="ma-line" data-row="' + esc(r.id) + '">' + r.html() + "</button>";
       }).join("") + "</section>" : "") +
       '<div class="ma-st" role="group" aria-label="' + esc(t("macc.status")) + '">' + CHANNELS.map(chip).join("") + "</div>" +
-      CHANNELS.map(function (ch) { return cardHtml(ch, now); }).join("") + securityHtml() + dangerHtml();
+      CHANNELS.map(function (ch) { return cardHtml(ch, now); }).join("") +
+      (root.JavisMemberBackground ? '<div class="ma-bg"></div>' : "") + securityHtml() + dangerHtml();
     placeForm();
+    placeBackground();
     if (inForm) try { inForm.focus(); } catch (e) {}
     var pp = page.querySelector(".ma-pp");
     if (pp) root.JavisProfilePicture.render(pp, { name: name, role: t("macc.role"), fresh: ppFresh });
@@ -288,6 +302,7 @@
   async function render(el) {
     stop();
     ppFresh = true;
+    bgHost = null;      // a new page loads the account's background work afresh
     page = document.createElement("div");
     page.className = "ma-page";
     el.innerHTML = "";

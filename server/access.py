@@ -496,8 +496,8 @@ def engine_allowed(user_id, engine, /, **about) -> bool:
 # Each helper below answers one question of DECLARED_KINDS. The owner gets the most there is. NOBODY, a closed account
 # (locked, removed) and every account while no provider is installed (D12) get nothing. An open account gets the
 # provider's answer when the provider declared the kind, else the kind's FALLBACKS answer without the provider being
-# asked. A provider that raises gives the safe answer of its kind. Nothing calls these yet but tests: the places that
-# enforce them come with the features (v4 tasks C3 to C8).
+# asked. A provider that raises gives the safe answer of its kind. The places that enforce them come with the features
+# (v4 tasks C3 to C8); `background_level` is enforced by account_background.py (C7).
 
 def _principal(who) -> "identity.Principal":
     """An account id or an identity.Principal, as a clean principal (an invalid id is NOBODY)."""
@@ -607,10 +607,10 @@ def background_level(who, /, **about) -> str:
     {"need": "member", "kind": "background", "level": "loop" | "reminder"}, when the provider declared "background";
     "" when it did not (FALLBACKS). NOBODY, a closed account, no provider, a provider that raises: "". Never raises.
 
-    Kanban jobs are not this kind. Whatever queues a job for an account today keeps doing so unchanged, declared or
-    not: such a job records its account (identity.creator), runs as that account and is held while the account may
-    not act (tasks._account_hold_reason). `javis_task` is a plugin tool, and an account's turn calls no plugin tool
-    yet (plugins_host._make_call)."""
+    Enforced by account_background.py (C7, 2026-12-20): "reminder" opens `javis_task` (one-off jobs) and reminders of
+    `javis_schedule` in the account's turn, "loop" also loops in its own Sub Brain; every run of that work checks the
+    level again. A queued Kanban job of an account also waits while a provider that declared this kind gives it ""
+    (tasks._account_hold_reason); a provider that did not declare it changes nothing for jobs."""
     try:
         principal = _principal(who)
         if principal.is_owner:

@@ -37,7 +37,7 @@
     "POST /me/sessions/{session_id}/rename", "POST /me/sessions/{session_id}/delete", "GET /me/inbox",
     "POST /me/inbox/read", "GET /app-version", "GET /sw.js",
     "POST /me/avatar", "POST /me/avatar/remove", "GET /accounts/{user_id}/avatar",
-    "POST /me/password",
+    "POST /me/password", "GET /me/background", "POST /me/background/cancel", "POST /me/background/switch",
     "GET /me/customer-inbox", "GET /me/customer-inbox/{conv_id}/messages", "POST /me/customer-inbox/{conv_id}/reply",
     // public, used by the page
     "GET /", "GET /auth/status", "POST /auth/logout", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",

@@ -26,6 +26,7 @@ An toàn (BẮT BUỘC, không nhận tham số để đổi):
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import unicodedata
@@ -215,7 +216,7 @@ _LOOP_MODE_MAC_DINH = "full"
 
 def _create_loop_file(vault_root: str, name: str, prompt: str, schedule: str,
                       owner_chat: str = "", brain_name: str = "", mode: str = "", bot_id: str = "",
-                      agent: str = "", origin_chat: str = "") -> str:
+                      agent: str = "", origin_chat: str = "", account: tuple = ()) -> str:
     """Ghi 1 loop mới vào <vault_root>/Javis/loops/<slug>.md. enabled luôn false (người dùng bật
     ở trang Việc); mode mặc định full, hạ xuống auto/suggest khi model truyền. Trùng slug (việc đã có) -> báo lỗi rõ, KHÔNG
     ghi đè - self_improve.py lấy định danh loop theo TÊN FILE nên đẻ bản ascii song song sẽ để
@@ -258,6 +259,8 @@ def _create_loop_file(vault_root: str, name: str, prompt: str, schedule: str,
         + (f"bot_id: {_yaml_scalar(bot_id)}\n" if bot_id else "")
         # made in a partner chat -> each round runs as that assistant (self_improve.py reads `agent`).
         + (f"agent: {_yaml_scalar(agent)}\n" if agent else "")
+        # C7: made in the turn of an account that is not the owner: each round runs as that account (self_improve.py).
+        + (f"account: {json.dumps({'id': account[0], 'since': float(account[1] or 0)})}\n" if account else "")
         + f"updated: {_today()}\n"
         "---\n"
         "\n"
@@ -889,6 +892,96 @@ async def _agent_notice(vault_root, op, args, recipient):
     return result + f" Kết quả gửi tới chat riêng của '{slug}'."
 
 
+def _account_loop_note() -> str:
+    return (" This account has no Tasks page: the loop is under My background work on the Account page, where the "
+            "account switches it on.")
+
+
+async def _account_schedule(op: str, args: dict, vault_root: str, who: str) -> str:
+    """C7 (Javis Business v4, 2026-12-20): javis_schedule in the turn of an account that is not the owner.
+
+    Reminders at background level "reminder" or more, loops at level "loop" in the account's own Sub Brain only
+    (account_background.create_refusal). Every item records the account; its result goes to the chat it was made from
+    (the host's, never one the model names). No script job, no assistant, no voice or call, no notify_agent. It lists
+    and cancels only its own items; changing one is cancelling it and making a new one."""
+    import account_background
+    import identity
+    if who == identity.NO_ACCOUNT:
+        return "ERROR: this turn belongs to no account."
+    if op == "list":
+        mine = await asyncio.to_thread(account_background.own_in_brain, who, vault_root)
+        lines = []
+        for lp in mine["loops"]:
+            lines.append(f"- loop [{lp['id']}] {lp['title']} - every {lp['interval_min']} min, "
+                         + ("on" if lp["enabled"] else "off") + f", mode {lp['mode']}"
+                         + (f" ({lp['paused_reason']})" if lp.get("paused_reason") else ""))
+        for r in mine["reminders"]:
+            lines.append(f"- reminder [{r['id']}] {r['title']} - next {r.get('due_human') or '?'}"
+                         + (f" (repeats {r['cron_human']})" if r.get("cron_human") else "")
+                         + (f", paused: {r['paused_reason']}" if r.get("paused_reason") else
+                            (", paused" if r.get("status") == "paused" else "")))
+        return "\n".join(lines) if lines else "You have no reminders or loops in this brain."
+    if op == "cancel":
+        rid = str(args.get("id") or "").strip()
+        if not rid:
+            return "ERROR: 'id' is required (from op=list)."
+        kind = "loop" if (_loops_dir(vault_root) / f"{rid}.md").is_file() else "reminder"
+        res = await account_background.cancel(who, kind, vault_root, rid)
+        if not res.get("ok"):
+            return f"ERROR: you have no item '{rid}' here. Use op=list."
+        return f"Cancelled {kind} '{rid}'."
+    if op != "create":
+        return "ERROR: an account can create, list and cancel here. To change an item, cancel it and create a new one."
+    for k in ("script", "agent", "notify_agent"):
+        if str(args.get(k) or "").strip():
+            return f"ERROR: an account cannot use '{k}'. Nothing was created."
+    if args.get("speak") or args.get("call"):
+        return "ERROR: an account cannot use speak or call. Nothing was created."
+    name = str(args.get("name") or "").strip()
+    prompt = str(args.get("prompt") or "").strip()
+    schedule = str(args.get("schedule") or "").strip()
+    if not name or not prompt or not schedule:
+        return "ERROR: 'name', 'prompt' and 'schedule' are required."
+    chat, _sid = account_background.origin_chat()
+    if not chat:
+        return "ERROR: no chat to report the result to, so nothing was created."
+    notify_only = bool(args.get("notify_only") or False)
+    kind = _route_kind(schedule, notify_only)
+    async with account_background.create_lock(who):     # the cap check and the write, one at a time per account
+        return await _account_create(args, vault_root, who, kind, name, prompt, schedule, chat, notify_only)
+
+
+async def _account_create(args, vault_root, who, kind, name, prompt, schedule, chat, notify_only) -> str:
+    """The write of an account's op=create (C7), under its create lock (`_account_schedule`)."""
+    import account_background
+    why = await asyncio.to_thread(account_background.create_refusal, who, kind, vault_root)
+    if why:
+        return "ERROR: " + why
+    if kind == "loop":
+        why = account_background.repeat_refusal(interval_min=_interval_min(schedule) or 0)
+        if why:
+            return "ERROR: " + why
+        out = _create_loop_file(vault_root, name=name, prompt=prompt, schedule=schedule, owner_chat=chat,
+                                brain_name=Path(vault_root).name, mode=str(args.get("muc_quyen") or ""),
+                                origin_chat=chat, account=(who, account_background.since(who)))
+        return out if out.startswith("ERROR") else out + _account_loop_note()
+    view = await account_background.create_reminder(
+        who, vault_root, prompt, label=name, mode="notify" if notify_only else "task", chat_id=chat,
+        job_level=str(args.get("muc_quyen") or "").strip().lower(), remember_last=bool(args.get("remember_last")),
+        time_fields=_reminder_time_payload(schedule))
+    if view.get("error"):
+        return f"ERROR: {view['error']}"
+    when = view.get("cron_human") or view.get("due_human") or "?"
+    out = f"Reminder set (id {view.get('id')}): {when}"
+    if view.get("cron"):
+        out += f", next run {view.get('due_human') or '?'}." + _next_runs_line(view.get("next_runs"))
+    else:
+        out += "."
+    if view.get("mode") == "task":
+        out += f" Level {view.get('muc_quyen')}."
+    return out + " The result comes back to this chat. It is listed under My background work on the Account page."
+
+
 async def javis_schedule(args: dict, cctx) -> str:
     args = args or {}
     vault_root = getattr(cctx, "vault_root", None)
@@ -897,6 +990,13 @@ async def javis_schedule(args: dict, cctx) -> str:
     if not vault_root:
         return "ERROR: không xác định được brain đang làm việc"
     op = str(args.get("op") or "create").strip().lower()
+    try:
+        import account_background
+        who = account_background.turn_account()
+    except ImportError:
+        who = ""
+    if who:
+        return await _account_schedule(op, args, vault_root, who)
     recipient = str(args.get("notify_agent") or "").strip()
     if "notify_agent" in args or op == "notify":
         return await _agent_notice(vault_root, op, args, recipient)

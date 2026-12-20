@@ -72,6 +72,8 @@ import aux_engine   # engine viec nen theo model phu nguoi dung chon
 import job_scorecard
 import install_ping   # daily install count (on activity)
 import turn_context
+import identity
+import account_background   # C7: an account's loop runs in its own confined lane
 import verify_rubric   # the six criteria of every independent check (after Harness2)
 import memory_control   # #1165: background writers are not stamped with a chat source
 import channel_context   # bóc khối JAVIS_* trước khi báo Telegram - kênh chữ, không phải web
@@ -197,6 +199,25 @@ class LoopDeps:
 
 
 _AGENT_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}")
+
+
+def _loop_account(fm: dict) -> Tuple[str, float]:
+    """(account id, since) a loop file names (`account: {id, since}`, or the normalized `account` and
+    `account_since` of a loop dict handed back to save_loop); ("", 0.0) for the owner's loops. A key that names no
+    valid account id is not an account: such a loop reads as the owner's only if the key is absent altogether, so a
+    malformed key holds the loop (an unknown id fails every check) instead of handing it to the owner."""
+    raw = fm.get("account")
+    if raw in (None, "", {}):
+        return "", 0.0
+    if isinstance(raw, dict):
+        uid, since = raw.get("id"), raw.get("since")
+    else:
+        uid, since = raw, fm.get("account_since")
+    try:
+        since = float(since or 0)
+    except (TypeError, ValueError):
+        since = 0.0
+    return (identity.clean_user_id(uid) or identity.NO_ACCOUNT), since
 
 
 def _agent_slug(value) -> str:
@@ -347,13 +368,21 @@ class LoopFeature:
         # như thời engine Popen cũ. MẶC ĐỊNH TẮT - bản fork sạch, không lộ kết nối của ai. Chỉ bật
         # khi ghi rõ true. Bật = loop chạy nhánh không-gated (nạp cấu hình máy), vẫn chặn Bash/Web/Task.
         ambient_mcp = str(fm.get("ambient_mcp", False)).strip().lower() in ("true", "1", "yes", "on")
+        # C7 (2026-12-20): a loop an account made (javis_schedule in its turn) names it, `account: {id, since}`.
+        # Accounts never write Javis/, so only that tool and the owner put the key there. Such a loop runs in the
+        # account's confined lane (account_background.AccountEngine), so the advanced fields that widen a run are
+        # held at their plain values: the loop's own text, the brain as workspace, no ambient connectors, no assistant.
+        account, account_since = _loop_account(fm)
+        if account:
+            goal, prof, ambient_mcp = "custom", "vault-safe", False
+            interval = max(account_background.MIN_REPEAT_MIN, interval)   # the shortest repeat an account may set
         return {
             # identity = TÊN FILE (stem) - frontmatter slug chỉ để hiển thị, tránh lệch nhau
             "slug": stem,
             "name": str(fm.get("name") or stem),
             "enabled": bool(fm.get("enabled", False)),
             "goal": goal, "mode": mode, "interval_min": interval,
-            "workspace": str(fm.get("workspace", "vault") or "vault").strip() or "vault",
+            "workspace": "vault" if account else (str(fm.get("workspace", "vault") or "vault").strip() or "vault"),
             "tools_profile": prof,
             "quiet_hours": str(fm.get("quiet_hours", "") or "").strip(),
             "max_runs_per_day": maxr,
@@ -363,7 +392,9 @@ class LoopFeature:
             # 0.429.0: the chatbot whose turn created the loop ("" = the owner or Javis Core), for the Tasks page.
             "bot_id": str(fm.get("bot_id", "") or "").strip(),
             # the Partners-page assistant this loop runs as ("" = Javis), set when a partner chat made it.
-            "agent": _agent_slug(fm.get("agent", "")),
+            "agent": "" if account else _agent_slug(fm.get("agent", "")),
+            "account": account,
+            "account_since": account_since,
             "notify": notify,
             "ambient_mcp": ambient_mcp,
             "updated": str(fm.get("updated", "") or ""),
@@ -427,6 +458,8 @@ class LoopFeature:
             fm["origin_chat"] = loop["origin_chat"]
         if loop.get("agent"):    # same for the assistant it runs as
             fm["agent"] = loop["agent"]
+        if loop.get("account"):  # C7: the account that made it, kept across edits and toggles
+            fm["account"] = {"id": loop["account"], "since": float(loop.get("account_since") or 0)}
         y = yaml.safe_dump(fm, allow_unicode=True, sort_keys=False, default_flow_style=False, width=1000).strip()
         d = self._loops_dir(brain)
         d.mkdir(parents=True, exist_ok=True)
@@ -849,6 +882,12 @@ class LoopFeature:
           → MỌI tool (file + Bash/Web + mọi tool MCP, trừ deny_tools per-server) để tự thao
           tác thật. Bước KIỂM CHỨNG (for_verify) LUÔN chạy readonly, không nới quyền."""
         mode = loop["mode"]
+        if loop.get("account"):
+            # C7: the account's own confined lane, at the loop's mode (the hub caps it at the account's levels too).
+            # The verifier keeps its role and reads only.
+            return account_background.AccountEngine(
+                loop["account"], self.deps.brain_root(brain) if brain else cwd,
+                "suggest" if for_verify else mode, "loop", role=sysprompt if for_verify else "")
         if loop["tools_profile"] == "code":
             mcpf = _empty_mcp_file()
             if not mcpf:
@@ -979,6 +1018,17 @@ class LoopFeature:
                         _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the loop ran in
                         _turn.update(assistant=loop.get("agent", ""), job_chat=loop.get("owner_chat", ""),
                                      origin_chat=loop.get("origin_chat", ""))
+                        if loop.get("account"):
+                            # C7: an account's loop runs as that account, after the hold check of every round
+                            # (open, same account record, level "loop", its own Sub Brain). Held: paused with the
+                            # reason, never run with the owner's reach.
+                            held = await asyncio.to_thread(account_background.hold_reason, loop["account"], "loop",
+                                                           self.deps.brain_root(brain), loop.get("account_since"))
+                            if held:
+                                self._update_state(brain, slug, auto_paused_reason=held)
+                                return {"ok": False, "error": held, "auto_paused": True}
+                            identity.stamp_turn(_turn, identity.user(loop["account"], "system"),
+                                                self.deps.brain_root(brain))
                         install_ping.poke("activity")   # a turn begins: real activity for the daily install count
                         tok = turn_context.bind(_turn)
                         try:
@@ -1030,6 +1080,9 @@ class LoopFeature:
                     "status": "blocked" if paused_now else ("failed" if failed else "done")}
             bat_lai = localefmt.chu(" - bật lại hoặc bấm Chạy ngay để tiếp tục.",
                                     " - turn it back on or press Run now to continue.")
+            # C7: an account's loop reports to that account only (its chat and bell), never to the owner.
+            to_acct = ({"user_id": loop["account"]} if loop.get("account") and self.deps.report
+                       and _accepts(self.deps.report, "user_id") else {})
             if loop.get("notify", True) and self.deps.report:
                 head = "⚠" if failed else "✅"
                 parts = [localefmt.chu(f"{head} Loop '{loop['name']}' vừa chạy ({reason}).",
@@ -1065,13 +1118,15 @@ class LoopFeature:
                         loop.get("owner_chat", ""),
                         channel_context.strip_control_blocks("\n\n".join(parts)),
                         quiet=not (failed or paused_now), viec=viec,
-                        web=channel_context.strip_control_blocks("\n\n".join(parts[1:]) or parts[0]), **kw))
+                        web=channel_context.strip_control_blocks("\n\n".join(parts[1:]) or parts[0]), **kw, **to_acct))
                     report_sent = True
                 except Exception:
                     pass
             # Auto-pause: broadcast tới MỌI admin (sự kiện an toàn hiếm). Bỏ nếu báo-mỗi-vòng đã
             # gửi chủ loop rồi (tránh nhắn trùng ở setup 1 người dùng).
-            if paused_now and self.deps.incident_hook:
+            # C7: an account's loop is not handed to the owner's incident desk or broadcast to admins: its report
+            # above already went to the account.
+            if paused_now and self.deps.incident_hook and not loop.get("account"):
                 try:
                     self.deps.incident_hook("loop", f"{vault_root}::{slug}", brain=vault_root,
                                             title=str(loop.get("name") or slug), error=summary[:1500],
@@ -1079,7 +1134,7 @@ class LoopFeature:
                                             chat=str(loop.get("owner_chat") or ""))
                 except Exception:
                     pass
-            if paused_now and self.deps.notify and not report_sent:
+            if paused_now and self.deps.notify and not report_sent and not loop.get("account"):
                 try:
                     asyncio.create_task(self.deps.notify(
                         localefmt.chu(f"⚠ Loop '{loop['name']}' ({slug}) đã tự tạm dừng sau 3 lần lỗi liên tiếp. "
@@ -1294,6 +1349,9 @@ class LoopFeature:
                 "bot_id": old["bot_id"] if old else "",
                 "agent": old["agent"] if old else "",
                 "origin_chat": old.get("origin_chat", "") if old else "",
+                # C7: an account's loop stays the account's when the owner edits it (it never becomes the owner's).
+                "account": old.get("account", "") if old else "",
+                "account_since": old.get("account_since", 0) if old else 0,
             })
             self.register_brain(brain)
             return {"ok": True, "loop": self.loop_view(brain, loop)}

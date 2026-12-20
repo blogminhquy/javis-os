@@ -66,6 +66,7 @@ một quy trình có thật thì kết quả trả về cảnh báo để model 
 """
 from __future__ import annotations
 
+import contextvars
 import re
 import time
 from pathlib import Path
@@ -159,6 +160,9 @@ def _workflow_nhac_toi(wfs: dict, title: str, intent: str) -> list:
 
 
 def _feature():
+    view = _VIEW_CTX.get()
+    if view is not None:
+        return view, ""
     f = tasks_mod.current()
     if f is None:
         return None, chu("ERROR: hàng đợi việc chưa sẵn sàng (máy chủ đang khởi động?). "
@@ -566,8 +570,132 @@ def register(ctx):
     )
 
 
+class _OwnJobs:
+    """The job queue as an account that is not the owner sees it through this tool (C7): only its own jobs (the
+    `user_id` every job records) on the board, every other attribute the real queue's."""
+
+    def __init__(self, f, who: str):
+        self._f, self._who = f, who
+
+    def __getattr__(self, name):
+        return getattr(self._f, name)
+
+    def board_view(self, root, *a, **kw):
+        view = dict(self._f.board_view(root, *a, **kw))
+        view["columns"] = {k: [t for t in (ts or []) if str(t.get("user_id") or "") == self._who]
+                           for k, ts in (view.get("columns") or {}).items()}
+        return view
+
+
+async def _account_op(op: str, args: dict, ctx, who: str) -> str:
+    """C7 (Javis Business v4, 2026-12-20): javis_task in the turn of an account that is not the owner. It adds one-off
+    jobs at background level "reminder" or more (account_background.create_refusal), in a brain it may write, always
+    reported to the chat it asked from (the model cannot pick another recipient) and always on the auto route (a
+    workflow runs on the owner's assistants). It lists, answers, accepts, fixes and cancels only its own jobs. Each
+    job records the account (`user_id`, stamped from the turn) and runs in the account's confined lane."""
+    import account_background
+    import identity
+    if who == identity.NO_ACCOUNT:
+        return "ERROR: this turn belongs to no account."
+    f, loi = _feature()
+    if loi:
+        return loi
+    import asyncio
+    if op == "add":
+        async with account_background.create_lock(who):   # the cap check and the write, one at a time per account
+            return await _account_add(args, ctx, who, f)
+    return await _account_other(op, args, ctx, who, f)
+
+
+async def _account_add(args: dict, ctx, who: str, f) -> str:
+    """op=add for an account (C7): see `_account_op`. Runs under the account's create lock."""
+    import asyncio
+    import account_background
+    why = await asyncio.to_thread(account_background.create_refusal, who, "task", ctx.vault_root)
+    if why:
+        return "ERROR: " + why
+    route = str((args or {}).get("route") or "auto").strip() or "auto"
+    if route != "auto":
+        return chu("ERROR: việc của tài khoản chỉ chạy kiểu auto, không chạy quy trình. Chưa giao việc.",
+                   "ERROR: an account's job runs on the auto route only, not a workflow. Nothing was queued.")
+    chat, _sid = account_background.origin_chat()
+    if not chat:
+        return chu("ERROR: không biết khung chat để báo kết quả nên chưa giao việc.",
+                   "ERROR: no chat to report the result to, so nothing was queued.")
+    view = await asyncio.to_thread(_OwnJobs(f, who).board_view, ctx.vault_root)
+    own = {str(t.get("id") or "") for ts in (view.get("columns") or {}).values() for t in ts}
+    deps = [d.strip() for d in str((args or {}).get("deps") or "").split(",") if d.strip()]
+    if any(d not in own for d in deps):
+        return chu("ERROR: deps chỉ nhận mã việc của chính bạn. Chưa giao việc.",
+                   "ERROR: deps may only name your own jobs. Nothing was queued.")
+    out = _them(dict(args or {}, chat_id=chat, route="auto"), ctx)
+    if out.startswith("ERROR"):
+        return out
+    if await asyncio.to_thread(account_background.own_brain, who, ctx.vault_root):
+        # C7: the account's jobs on its own Sub Brain start without the board's orchestration switch
+        # (tasks._own_board_account), so the "will not run" warning does not apply there.
+        try:
+            muc = str((await asyncio.to_thread(f.board_view, ctx.vault_root)).get("orchestration") or "off")
+        except Exception:
+            muc = "off"
+        out = out.replace(_paused(muc=muc), chu("Việc chạy nền trong bộ não riêng của bạn, kết quả tự về khung "
+                                                "chat này.", "The job runs in your own sub brain; the result "
+                                                "comes back to this chat."))
+        note = chu("Việc của bạn nằm ở mục Việc nền của tôi trong trang Tài khoản.",
+                   "Your jobs are under My background work on the Account page.")
+    else:
+        note = chu("Tài khoản này không mở trang Nhiệm vụ: việc của bạn nằm ở mục Việc nền của tôi trong trang Tài "
+                   "khoản. Nếu điều phối của bộ não này đang tắt, nhờ chủ máy bật AI tự vận hành.",
+                   "This account has no Tasks page: its jobs are under My background work on the Account page. If "
+                   "orchestration of this brain is off, ask the owner to turn it on.")
+    return out + "\n" + note
+
+
+async def _account_other(op: str, args: dict, ctx, who: str, f) -> str:
+    """op=list, cancel, answer, accept, fix for an account (C7): its own jobs only."""
+    import asyncio
+    if op == "list":
+        return await asyncio.to_thread(_with_feature, _liet_ke, args, ctx, _OwnJobs(f, who))
+    if op == "cancel":
+        tid = str((args or {}).get("id") or "").strip()
+        task = await asyncio.to_thread(f.store.get_task, tid) if tid else None
+        if tid and (not task or str(task.get("user_id") or "") != who):
+            return chu(f"ERROR: không có việc {tid} của bạn. Gọi op=list để xem đúng mã việc.",
+                       f"ERROR: You have no job {tid}. Use op=list to find the ID.")
+        return await _cancel(args, ctx)
+    if op == "answer":
+        return await _with_feature_async(_tra_loi, args, ctx, _OwnJobs(f, who))
+    if op in ("accept", "fix"):
+        return await _with_feature_async(lambda a, c: _resolve_acceptance(a, c, op), args, ctx, _OwnJobs(f, who))
+    return "ERROR: Choose add, list, answer, accept, fix or cancel."
+
+
+# The queue `_feature` hands out while an account's op runs (C7, `_OwnJobs`); None = the real one.
+_VIEW_CTX = contextvars.ContextVar("javis_task_view", default=None)
+
+
+def _with_feature(fn, args, ctx, view):
+    tok = _VIEW_CTX.set(view)
+    try:
+        return fn(args, ctx)
+    finally:
+        _VIEW_CTX.reset(tok)
+
+
+async def _with_feature_async(fn, args, ctx, view):
+    tok = _VIEW_CTX.set(view)
+    try:
+        return await fn(args, ctx)
+    finally:
+        _VIEW_CTX.reset(tok)
+
+
 async def _chay(args, ctx) -> str:
     op = str((args or {}).get("op") or "").strip().lower()
+    import account_background
+    who = account_background.turn_account()
+    if who:
+        return await _account_op(op, args or {}, ctx, who)
     if op == "add":
         return _them(args, ctx)
     if op == "list":

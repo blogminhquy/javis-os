@@ -92,6 +92,11 @@ def _account_hold_reason(stored_user, brain_root=None) -> str:
     if not access.account_open(stored_user):
         return localefmt.chu("Đang chờ: tài khoản này tạm dừng (bị khoá, đã xoá hoặc chưa bật quản lý người dùng).",
                              "Waiting: this account is on hold (locked, removed, or user management is off).")
+    # C7 (2026-12-20): a provider that declared the "background" kind and gives this account no level took its
+    # background work back: its queued jobs wait. A provider that did not declare it changes nothing here.
+    if "background" in access.provider_kinds() and not access.background_level(stored_user):
+        return localefmt.chu("Đang chờ: tài khoản này không còn được chạy việc nền.",
+                             "Waiting: this account may no longer run background work.")
     if brain_root is None:
         return ""
     closed = localefmt.chu("Đang chờ: tài khoản này không còn được mở brain này.",
@@ -112,6 +117,29 @@ def _account_hold_reason(stored_user, brain_root=None) -> str:
         print(f"[tasks] cannot tell whether a job's brain is open to its account: {type(e).__name__}: {e}",
               file=sys.stderr)
         return closed
+
+
+# C7: how many jobs of one account (not the owner) run at once, across every board.
+ACCOUNT_RUNNING_MAX = 1
+
+
+def _own_board_account(store, root) -> str:
+    """The account whose own Sub Brain this board is, when it has a job queued here and may run background work
+    (level "reminder" or more); "" otherwise. Such a board runs that account's jobs whatever its orchestration switch
+    says (C7). Asked only for boards that are not on "auto", and only when an account has a job queued there."""
+    try:
+        queued = store.queued_users(root)
+        if not queued:
+            return ""
+        import account_background
+        import own_sub_brain
+        uid = own_sub_brain.owner_of(root)
+        if not uid or uid not in queued or not access.account_open(uid):
+            return ""
+        return uid if account_background.may_create_any(uid) else ""
+    except Exception as e:  # noqa: BLE001 - in doubt, the switch decides as before
+        print(f"[tasks] cannot tell whose own Sub Brain a board is: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
 
 
 def _account_may_run(stored_user, brain_root=None) -> bool:
@@ -758,10 +786,25 @@ class TasksFeature:
     def _scan_candidates(self, active: set) -> list[dict]:
         """The blocking half of one dispatch pass: housekeeping writes and the next job of each auto board."""
         candidates: list[dict] = []
-        allow = _scan_gate()
+        gate = _scan_gate()
+        busy: dict = {}
+
+        def allow(user, r) -> bool:
+            # C7: at most one running job per account (ACCOUNT_RUNNING_MAX), whatever board it is on.
+            if user and user not in busy:
+                busy[user] = self._account_busy(user)
+            return not (user and busy[user]) and gate(user, r)
         for root in self._brain_roots():
             self._housekeep(root, active)
             if self.store.board_mode(root) != "auto":
+                # C7 (2026-12-20): an account's jobs on its OWN Sub Brain start without the board's orchestration
+                # switch once its provider grants background work: the grant is the owner's consent, and the owner
+                # stops them by taking the level back or locking the account. Only that account's jobs.
+                uid = _own_board_account(self.store, root)
+                if uid:
+                    task = self.store.next_candidate(root, allow=lambda user, r=root, u=uid: user == u and allow(user, r))
+                    if task:
+                        candidates.append(task)
                 continue
             task = self.store.next_candidate(root, allow=lambda user, r=root: allow(user, r))
             if task:
@@ -788,6 +831,13 @@ class TasksFeature:
         for task in candidates[:slots]:
             await self._claim_and_spawn(task["id"])
 
+    def _account_busy(self, user) -> bool:
+        """C7: does this account (a job's stored `user_id`) already have ACCOUNT_RUNNING_MAX jobs running."""
+        try:
+            return self.store.user_counts(user)["running"] >= ACCOUNT_RUNNING_MAX
+        except Exception:  # noqa: BLE001 - in doubt the job waits
+            return True
+
     def _prune_workers(self) -> None:
         for tid, worker in list(self._workers.items()):
             if worker.done():
@@ -804,6 +854,8 @@ class TasksFeature:
             task = self.store.get_task(task_id)
             if not task or not _account_may_run(task.get("user_id"), task.get("brain_root") or ""):
                 return None
+            if task.get("user_id") and self._account_busy(task.get("user_id")):
+                return None      # C7: the account already has a job running
             provider = str(aux_engine.read_spec().get("provider") or "")
             return self.store.claim(task_id, worker_id, LEASE_SECONDS, engine_provider=provider)
         # Off the event loop (2026-11-08), like the scan above. The claim itself is atomic in the store, so two callers
@@ -1124,6 +1176,12 @@ class TasksFeature:
         tag_suffix: str,
     ):
         root = str(task["brain_root"])
+        if str(task.get("user_id") or "").strip():
+            # C7: every engine run of an account's job (specifier, worker, checker) runs in the account's confined lane:
+            # hub tools only, its model, its connection levels, at this step's level. Never the owner's engine.
+            import account_background
+            return account_background.AccountEngine(identity.created_by(task.get("user_id")), root, mode,
+                                                    f"dispatch:{task['id']}:{tag_suffix}")
         system_prompt = self.deps.build_system_prompt(root)
         persona = self._persona(task, root)
         if persona:
@@ -1521,6 +1579,10 @@ plainly that acting on its own is allowed; otherwise auto, so the kernel stops i
         tools, mode, disallowed = self._lane_tools(task)
         hoi_dap = self._hoi_dap(task)
 
+        if route.startswith("wf:") and str(task.get("user_id") or "").strip():
+            # C7: a workflow runs its steps on the owner's assistants and engines; an account's job never does.
+            return ("", localefmt.chu("Việc của tài khoản không chạy quy trình.", "An account's job does not run a "
+                                      "workflow."), False, {"route": route, "capability": task.get("capability")})
         if route.startswith("wf:"):
             slug = route[3:].strip()
             result = ""
@@ -2302,7 +2364,7 @@ Return ONLY one line of JSON, no markdown:
         if status == "done" and (task.get("metadata") or {}).get("silent"):
             return      # issue 1483: the job answered [SILENT], nothing to tell anyone
         # A job waiting for the owner (needs_input) or for a plan to reopen (limit) is not broken (0.199.0).
-        if (status == "blocked" and self.deps.incident_hook
+        if (status == "blocked" and self.deps.incident_hook and not str(task.get("user_id") or "").strip()
                 and str(task.get("block_kind") or "") not in ("needs_input", "limit", task_store.ACCEPTANCE_FAILED)):
             try:
                 self.deps.incident_hook("kanban", str(task.get("id") or ""), brain=str(task.get("brain_root") or ""),
