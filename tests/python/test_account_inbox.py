@@ -223,6 +223,8 @@ check("a message carries only what the page shows", set(d["messages"][0]) <= {"i
 check("messages of a chat of another channel account answer 404",
       get(LAN, f"/me/customer-inbox/{conv_x}/messages").status_code == 404)
 check("a chat that does not exist answers 404", get(LAN, "/me/customer-inbox/999999/messages").status_code == 404)
+check("an id that is not a number answers 404 too", get(LAN, "/me/customer-inbox/abc/messages").status_code == 404
+      and post(LAN, "/me/customer-inbox/%C2%B2/reply", {"text": "x"}).status_code == 404)
 check("an account with no grant reads nothing", get(MINH, f"/me/customer-inbox/{conv_a}/messages").status_code == 404)
 
 SENT.clear()

@@ -166,7 +166,11 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    2880 (2026-12-20, +0.4 KB): each person's own profile picture as the icon of the menu's Account item (console.js
 //    draws it; account-mode.js reads it from the page and checks its address, also for teams.js). The menu is on every
 //    screen, so this is start-up code by nature; the card, its camera icon, the upload and the frame dialog are lazy.
-const CEILING = 2880 * 1024;
+//    2882 (2026-12-20, +2.0 KB): the customer inbox of an account (C6): console.js asks GET /me/customer-inbox once at
+//    start for a member and opens the Chatbot page in its menu (rail-layout.js setMemberExtra); account-mode.js lists
+//    the three member routes. The menu is on every screen, so this is start-up code by nature; the page itself is the
+//    lazy group "memberinbox" (member-inbox.js).
+const CEILING = 2882 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

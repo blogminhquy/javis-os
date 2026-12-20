@@ -77,7 +77,7 @@ check("no other page can be opened that way", () => {
 
 check("console.js hands a member's Chatbot page to member-inbox.js, in its own lazy group", () => {
   const src = read("console.js");
-  assert.ok(/id === "conversations" && isMember\(\) \? \["memberinbox"\] : NHOM_TRANG\[id\]/.test(src));
+  assert.ok(src.indexOf('get: () => isMember() ? ["memberinbox"] : ["hoithoai"]') > 0);
   assert.ok(/if \(id === "conversations" && isMember\(\)\) return renderMemberInbox\(el\);/.test(src));
   assert.ok(src.indexOf('fetch("/me/customer-inbox?limit=1"') > 0);
   const html = read("index.html");

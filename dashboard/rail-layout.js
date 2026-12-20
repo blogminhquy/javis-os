@@ -89,14 +89,12 @@
   // this account (GET /ui/plugin-menu), so every "ext:" id stays. Teams is not here: the member routes of G1
   // (/me/teams) have no screen yet. Add a page here only once everything it calls is a member route.
   var MEMBER_PAGES = ["chat", "account"];
-  // C6 (2026-12-20): pages a member opens only once the server says it holds something there. "conversations" is the
-  // customer inbox (member-inbox.js), for an account its permission provider gave the inbox of a channel account.
+  // C6: pages a member opens only once the server says it holds something there (the customer inbox).
   var MEMBER_OPTIONAL = ["conversations"];
   var memberExtra = [];
   function setMemberExtra(ids) {
     memberExtra = (ids || []).filter(function (x) { return MEMBER_OPTIONAL.indexOf(x) >= 0; });
   }
-  // The answer of GET /me/customer-inbox -> the optional pages it opens.
   function memberInboxPages(answer) {
     return answer && answer.ok && answer.accounts && answer.accounts.length ? ["conversations"] : [];
   }

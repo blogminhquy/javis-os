@@ -63,10 +63,8 @@
     } catch (e) { return ""; }
   }
   // The (i) button and its closed explanation (info-tip.js), next to a label that already names the subject.
-  function infoNext(html) {
-    var J = root.JavisInfo;
-    return J && J.btn && J.body ? J.btn(t("info.more")) + J.body(html) : "";
-  }
+  function infoBtn() { var J = root.JavisInfo; return J && J.btn ? J.btn(t("info.more")) : ""; }
+  function infoBody(html) { var J = root.JavisInfo; return J && J.body ? J.body(html) : ""; }
   async function getJson(url, init) {
     var r = await fetch(url, Object.assign({ credentials: "same-origin" }, init || {}));
     var d = null;
@@ -247,7 +245,7 @@
   function composeHtml(c) {
     if (!canReply(c.level)) {
       return '<div class="ht-foot mi-viewonly">' + ic("lock") + ' <span>' + esc(t("mi.view_only")) + '</span>' +
-        infoNext(esc(t("mi.view_only_info"))) + '</div>';
+        infoBtn() + infoBody(esc(t("mi.view_only_info"))) + '</div>';
     }
     return '<div class="ht-compose"><div class="ib-cbox">' +
       (S.sendErr ? '<div class="mi-err" role="alert">' + ic("triangle-alert") + ' ' + esc(S.sendErr) + '</div>' : "") +

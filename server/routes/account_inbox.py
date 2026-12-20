@@ -104,16 +104,23 @@ def _list_sync(user_id: str, q: str, account: str, limit: int, offset: int) -> d
             "next_offset": offset + limit if more else None}
 
 
-def _conversation(user_id: str, conv_id: int):
+def _conv_id(raw) -> int:
+    """The conversation id of a path, 0 when it is not a plain positive number (answered 404 like a missing one)."""
+    s = str(raw or "").strip()
+    return int(s) if s.isascii() and s.isdigit() and len(s) <= 12 else 0
+
+
+def _conversation(user_id: str, conv_id):
     """(row, level) of a conversation the account may see, else (None, "")."""
-    c = conversations.chi_tiet(int(conv_id)) if int(conv_id or 0) > 0 else None
+    cid = _conv_id(conv_id)
+    c = conversations.chi_tiet(cid) if cid > 0 else None
     if not c:
         return None, ""
     level = account_inbox.conversation_level(user_id, c)
     return (c, level) if level else (None, "")
 
 
-def _messages_sync(user_id: str, conv_id: int, limit: int, before: int):
+def _messages_sync(user_id: str, conv_id, limit: int, before: int):
     c, level = _conversation(user_id, conv_id)
     if not c:
         return None
@@ -149,7 +156,7 @@ def register(app):
                                        limit, max(0, int(offset or 0)))
 
     @app.get("/me/customer-inbox/{conv_id}/messages")
-    async def me_customer_inbox_messages(request: Request, conv_id: int, limit: int = 40, before: int = 0):
+    async def me_customer_inbox_messages(request: Request, conv_id: str, limit: int = 40, before: int = 0):
         """The latest messages of one conversation, oldest first; `before` (a message id) pages back."""
         who, refusal = _member(request)
         if refusal is not None:
@@ -159,7 +166,7 @@ def register(app):
         return out if out is not None else _not_found()
 
     @app.post("/me/customer-inbox/{conv_id}/reply")
-    async def me_customer_inbox_reply(request: Request, conv_id: int):
+    async def me_customer_inbox_reply(request: Request, conv_id: str):
         """Send JSON `text` into one conversation on its own channel. Needs "reply" on its channel account. Leaves who
         handles the chat as it was, and stores the account on the message."""
         who, refusal = _member(request)
