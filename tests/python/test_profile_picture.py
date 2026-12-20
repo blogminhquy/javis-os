@@ -77,17 +77,18 @@ LAN_PIC, OWNER_PIC = webp(b"lan"), webp(b"owner")
 # 1. Setting one's own picture.
 r = post_pic(lan, LAN_PIC)
 j = r.json()
-check("a member sets its own picture", r.status_code == 200 and j.get("ok") and avatar_upload.hop_le(j.get("avatar")), j)
+check("a member sets its own picture", r.status_code == 200 and j.get("ok") and avatar_upload.person_ok(j.get("avatar")), j)
 check("the answer carries the address with the picture's hash",
       j.get("url") == f"/accounts/lan/avatar?v={j['avatar'].split('.')[0]}", j)
 check("the name is on the account record", accounts.get("lan")["avatar"] == j["avatar"])
 check("the record keeps it through a fresh read", (accounts.forget() or accounts.get("lan"))["avatar"] == j["avatar"])
 lan_name = j["avatar"]
-check("the stored file is the bytes as sent", (avatar_upload.DIR / lan_name).read_bytes() == LAN_PIC)
+check("the stored file is the bytes as sent, in the people folder",
+      (avatar_upload.PEOPLE_DIR / lan_name).read_bytes() == LAN_PIC and not (avatar_upload.DIR / lan_name).exists())
 
 r = post_pic(owner, OWNER_PIC)
 owner_name = r.json().get("avatar")
-check("the owner sets its own picture", r.status_code == 200 and avatar_upload.hop_le(owner_name), r.text)
+check("the owner sets its own picture", r.status_code == 200 and avatar_upload.person_ok(owner_name), r.text)
 check("the owner's is kept in settings.json", (c.read_settings().get("owner_profile") or {}).get("avatar") == owner_name)
 check("no account record is made for the owner", accounts.get("owner") is None)
 
@@ -100,9 +101,60 @@ lan_name = accounts.get("lan")["avatar"]
 r = lan.post("/me/avatar/remove?user_id=owner")
 check("removing clears only the caller's picture", r.status_code == 200 and accounts.get("lan")["avatar"] == ""
       and profile_picture.current("owner") == owner_name, r.text)
-check("the file stays in the store (names are shared content hashes)", (avatar_upload.DIR / lan_name).is_file())
+check("the removed picture's file is deleted (nobody else uses it)", not (avatar_upload.PEOPLE_DIR / lan_name).exists())
 r = post_pic(lan, LAN_PIC)
 lan_name = r.json()["avatar"]
+
+# 1b. The disk: one file per person, a shared picture kept while someone still uses it, a daily cap.
+people_files = lambda: sorted(p.name for p in avatar_upload.PEOPLE_DIR.iterdir())  # noqa: E731
+for i in range(5):
+    post_pic(minh, webp(b"minh-%d" % i))
+minh_name = accounts.get("minh")["avatar"]
+check("repeated uploads by one member leave one file for it", people_files() == sorted({lan_name, owner_name, minh_name}),
+      people_files())
+r = post_pic(minh, LAN_PIC)
+check("the same picture as lan's is the same file", r.json()["avatar"] == lan_name and minh_name not in people_files())
+minh.post("/me/avatar/remove")
+check("minh dropping it keeps the file while lan still uses it", (avatar_upload.PEOPLE_DIR / lan_name).is_file()
+      and accounts.get("lan")["avatar"] == lan_name)
+post_pic(minh, LAN_PIC)
+accounts.forget()
+store_before = accounts.path().read_text(encoding="utf-8")
+accounts.path().write_text("{not json", encoding="utf-8")
+accounts.forget()
+profile_picture.drop_if_unused(lan_name)
+check("nothing is deleted while the account store cannot be read", (avatar_upload.PEOPLE_DIR / lan_name).is_file())
+accounts.path().write_text(store_before, encoding="utf-8")
+accounts.forget()
+orig_store = profile_picture._store
+
+
+def broken_store(uid, name):
+    raise RuntimeError("disk full")
+
+
+profile_picture._store = broken_store
+try:
+    profile_picture.save("minh", webp(b"never-stored"))
+except RuntimeError:
+    pass
+profile_picture._store = orig_store
+check("a file written for a change that was not stored is dropped", people_files() == sorted({lan_name, owner_name}),
+      people_files())
+check("and minh keeps the picture it had", accounts.get("minh")["avatar"] == lan_name)
+minh.post("/me/avatar/remove")
+profile_picture._changes.clear()
+codes = [post_pic(minh, webp(b"churn-%d" % i)).status_code for i in range(profile_picture.CHANGES_PER_DAY + 1)]
+r = post_pic(minh, webp(b"one-more"))
+check("changes are capped per day: 429 with a message", codes[:-1] == [200] * profile_picture.CHANGES_PER_DAY
+      and codes[-1] == 429 and r.status_code == 429 and r.json().get("code") == "too_many" and r.json().get("error"), codes)
+check("removing is a change too", minh.post("/me/avatar/remove").status_code == 429)
+check("the cap is per account: lan still changes", post_pic(lan, webp(b"lan-again")).status_code == 200)
+check("churning left one file for minh", len(people_files()) == 3, people_files())
+profile_picture._changes.clear()
+minh.post("/me/avatar/remove")
+post_pic(lan, LAN_PIC)
+check("lan's previous file went when lan changed back", people_files() == sorted({lan_name, owner_name}), people_files())
 
 # 3. What is accepted.
 svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
@@ -122,7 +174,7 @@ check("a PNG is taken as well (a browser without a WebP encoder)", r.status_code
 minh.post("/me/avatar/remove")
 
 # 4. Name validation.
-for bad in ("../../settings.json", "abc.webp", "0" * 20 + ".svg", "f" * 20 + ".webp"):
+for bad in ("../../settings.json", "abc.webp", "0" * 20 + ".svg", "f" * 20 + ".webp", "people/" + lan_name):
     try:
         accounts.set_avatar("lan", bad)
         check(f"set_avatar refuses {bad!r}", False)
@@ -138,7 +190,15 @@ check("a stray name in the file reads as no picture", accounts.get("minh")["avat
 check("lan's picture survives the hand edit", accounts.get("lan")["avatar"] == lan_name)
 c.update_settings({"owner_profile": {"avatar": "0123456789abcdef0123.webp"}})
 check("an owner name whose file is gone reads as none", profile_picture.current("owner") == "")
-c.update_settings({"owner_profile": {"avatar": owner_name}})
+for odd in ("a string", ["a", "list"], 7, {"avatar": ["x"]}):
+    cfg2 = c.read_settings()
+    cfg2["owner_profile"] = odd
+    c.write_settings(cfg2)
+    check(f"an owner_profile of {odd!r} reads as no picture", profile_picture.current("owner") == ""
+          and owner.get("/accounts/owner/avatar").status_code == 404)
+cfg2 = c.read_settings()
+cfg2["owner_profile"] = {"avatar": owner_name}
+c.write_settings(cfg2)
 
 # 5. Who sees whose.
 r = lan.get(f"/accounts/lan/avatar?v={lan_name.split('.')[0]}")
@@ -155,7 +215,8 @@ check("which reads exactly like a person with no picture",
       r.json() == lan.get("/accounts/minh/avatar").json() == minh.get("/accounts/nobody-here/avatar").json())
 check("an id that is not one is 404", owner.get("/accounts/LAN/avatar").status_code == 404)
 check("the whole store stays owner-only for a member", lan.get(f"/avatars/{lan_name}").status_code == 403)
-check("the owner still reads the store", owner.get(f"/avatars/{lan_name}").status_code == 200)
+check("and person pictures are not in it: /avatars/ never serves the people folder",
+      owner.get(f"/avatars/{lan_name}").status_code == 404 and owner.get(f"/avatars/people/{lan_name}").status_code == 404)
 
 lan_p, minh_p = identity.user("lan", "session"), identity.user("minh", "session")
 check("may_see: shared team opens a picture", profile_picture.may_see(minh_p, "lan", lambda a, b: (a, b) == ("minh", "lan")))
@@ -192,7 +253,12 @@ check("the owner's Teams page gets a person's picture", team_people.avatar_url("
 check("and nothing for a person without one", team_people.avatar_url("minh") == "")
 
 # Removing an account takes its picture name with it; a new account of the same id starts with none.
+post_pic(minh, OWNER_PIC)
 accounts.remove("lan")
+check("removing an account deletes its picture file", not (avatar_upload.PEOPLE_DIR / lan_name).exists())
+accounts.remove("minh")
+check("but not one the owner still uses", (avatar_upload.PEOPLE_DIR / owner_name).is_file()
+      and owner.get("/accounts/owner/avatar").status_code == 200)
 accounts.create("lan", "Lan 2")
 check("a new account with a removed one's id has no picture", accounts.get("lan")["avatar"] == ""
       and owner.get("/accounts/lan/avatar").status_code == 404)

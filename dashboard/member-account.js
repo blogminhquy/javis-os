@@ -62,7 +62,7 @@
 
   var rows = [];              // [{id, html(), onClick(el)}] from other features (D7)
   var page = null, data = { links: [], channels: {} }, name = "", codes = {}, busy = {}, errs = {}, askAll = false;
-  var ticker = 0, poller = 0;
+  var ticker = 0, poller = 0, ppFresh = true;
 
   async function getJson(url, opts) {
     try {
@@ -154,7 +154,7 @@
     if (!page || !page.isConnected) return stop();
     var now = Date.now();
     var keep = document.activeElement && page.contains(document.activeElement) ? document.activeElement : null;
-    var spot = keep ? ["data-get", "data-copy", "data-cancel", "data-unlink", "data-all", "data-row"].map(function (a) {
+    var spot = keep ? ["data-get", "data-copy", "data-cancel", "data-unlink", "data-all", "data-row", "data-pp"].map(function (a) {
       return keep.hasAttribute(a) ? "[" + a + '="' + keep.getAttribute(a) + '"]' : "";
     }).filter(Boolean)[0] : "";
     page.innerHTML =
@@ -168,7 +168,8 @@
       '<div class="ma-st" role="group" aria-label="' + esc(t("macc.status")) + '">' + CHANNELS.map(chip).join("") + "</div>" +
       CHANNELS.map(function (ch) { return cardHtml(ch, now); }).join("") + dangerHtml();
     var pp = page.querySelector(".ma-pp");
-    if (pp) root.JavisProfilePicture.render(pp, { name: name, role: t("macc.role") });
+    if (pp) root.JavisProfilePicture.render(pp, { name: name, role: t("macc.role"), fresh: ppFresh });
+    ppFresh = false;
     if (spot) { var el = page.querySelector(spot); if (el) try { el.focus(); } catch (e) {} }
     var live = CHANNELS.some(function (ch) { return codes[ch] && codes[ch].expires > now; });
     if (live && !ticker) ticker = setInterval(tick, 1000);
@@ -259,6 +260,7 @@
 
   async function render(el) {
     stop();
+    ppFresh = true;
     page = document.createElement("div");
     page.className = "ma-page";
     el.innerHTML = "";

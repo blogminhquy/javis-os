@@ -11,7 +11,7 @@
    bytes again and keeps the picture as sent (server/profile_picture.py): POST /me/avatar, POST /me/avatar/remove.
 
    The address of the current picture is JavisAccount.avatar() (account-mode.js); a change goes back through
-   JavisAccount.setAvatar, which also redraws the Account item of the menu.
+   JavisAccount.setAvatar, and the Account item of the menu is redrawn (`changed`).
 
    Loaded with the lazy group "account". The pure helpers are tested in node (tests/js/test_profile_picture.js).
    No em dash here. */
@@ -41,6 +41,11 @@
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
   function ic(name) { try { return root.ic ? root.ic(name) : ""; } catch (e) { return ""; } }
+  // Lucide "camera" (ISC), drawn here rather than in the start-up icon set: only this lazy card uses it.
+  var CAMERA = '<svg class="ic" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+    '<path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9' +
+    'a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></svg>';
   function account() { return root.JavisAccount || null; }
   function avatarUrl() { var A = account(); return A && A.avatar ? A.avatar() : ""; }
 
@@ -71,9 +76,17 @@
     try {
       var r = await fetch(url, { method: "POST", credentials: "same-origin",
         headers: type ? { "Content-Type": type } : {}, body: body || null });
-      var d = await r.json().catch(function () { return {}; });
-      return { ok: r.ok && d && d.ok !== false, data: d || {} };
+      var d = await r.json().catch(function () { return {}; }) || {};
+      // Only the route's own refusals (they carry a `code`) are worded for the screen; a guard's 401 or 403 is not.
+      if (!(r.ok && d.ok !== false) && !d.code) d = { error: t("pp.err") };
+      return { ok: r.ok && d.ok !== false, data: d };
     } catch (e) { return { ok: false, data: { error: t("macc.net_err") } }; }
+  }
+  // The new picture for the whole page: JavisAccount keeps it, and the menu's Account item redraws (its icon is read
+  // through the rail template, which follows the nav store's i18nTick).
+  function changed(u) {
+    if (account() && account().setAvatar) account().setAvatar(u);
+    try { root.Alpine.store("nav").i18nTick++; } catch (e) {}
   }
   function say(text, isBad) { msg = text || ""; bad = !!isBad; draw(); }
 
@@ -92,7 +105,7 @@
       var r = await send("/me/avatar", blob, blob.type);
       busy = false;
       if (!r.ok) { say(r.data.error || t("pp.err"), true); return; }
-      if (account() && account().setAvatar) account().setAvatar(r.data.url || "");
+      changed(r.data.url || "");
       say(t("pp.saved"));
     } catch (e) {
       busy = false;
@@ -106,7 +119,7 @@
     var r = await send("/me/avatar/remove");
     busy = false;
     if (!r.ok) { say(r.data.error || t("pp.err"), true); return; }
-    if (account() && account().setAvatar) account().setAvatar("");
+    changed("");
     say(t("pp.removed"));
   }
   function picker() {
@@ -137,14 +150,14 @@
     return '<section class="pp-card" aria-label="' + esc(t("pp.title")) + '">' +
       '<div class="pp-top">' +
         '<button type="button" class="pp-face" data-pp="pick" aria-label="' + esc(t("pp.pick_label")) + '"' +
-          (busy ? " disabled" : "") + ">" + faceHtml(url) + '<span class="pp-cam" aria-hidden="true">' + ic("camera") +
+          (busy ? " disabled" : "") + ">" + faceHtml(url) + '<span class="pp-cam" aria-hidden="true">' + CAMERA +
           "</span></button>" +
         '<div class="pp-tx"><b>' + esc(opts.name) + "</b>" +
           (opts.role ? '<span class="pp-role">' + esc(opts.role) + "</span>" : "") + "</div>" +
         (I ? I.btn(t("info.more")) : "") +
       "</div>" + (I ? root.JavisInfo.body(listHtml([t("pp.tip_1"), t("pp.tip_2"), t("pp.tip_3"), t("pp.tip_4")])) : "") +
       '<div class="pp-acts">' +
-        '<button type="button" class="pp-btn pri" data-pp="pick"' + (busy ? " disabled" : "") + ">" + ic("camera") +
+        '<button type="button" class="pp-btn pri" data-pp="pick"' + (busy ? " disabled" : "") + ">" + CAMERA +
           "<span>" + esc(t(url ? "pp.change" : "pp.add")) + "</span></button>" +
         (url ? '<button type="button" class="pp-btn ghost" data-pp="remove"' + (busy ? " disabled" : "") + ">" +
           ic("trash-2") + "<span>" + esc(t("pp.remove")) + "</span></button>" : "") +
@@ -163,20 +176,20 @@
     else if (b.dataset.pp === "remove") remove();
   }
 
-  // Draw the card into `el` ({name, role}). Called again on every redraw of the page; the state is kept.
+  // Draw the card into `el` ({name, role, fresh}). Called again on every redraw of the page, which may hand a new
+  // element each time (the member page rebuilds itself while a link code runs): the state, the last message included,
+  // is kept. `fresh: true` when the page itself was opened, which starts without the last visit's message.
   function render(el, o) {
     if (!el) return;
+    if (o && o.fresh) { msg = ""; bad = false; }
     if (host !== el) {
       if (host) host.removeEventListener("click", onClick);
       host = el;
       host.addEventListener("click", onClick);
-      msg = ""; bad = false;
     }
     opts = { name: String((o && o.name) || ""), role: String((o && o.role) || "") };
     draw();
   }
 
   root.JavisProfilePicture = { render: render };
-  // The menu's Account item and this card follow the same picture.
-  root.addEventListener("javis:me-avatar", draw);
 })(typeof window !== "undefined" ? window : null);

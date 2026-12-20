@@ -72,12 +72,26 @@ check("both Account pages draw the card", () => {
 check("the menu's Account item follows the picture", () => {
   const con = read("console.js");
   assert.match(con, /defineProperty\(RAIL_BY_ID\.account, "icon"/);
-  assert.match(con, /"javis:me-avatar"/);
+  assert.match(read("profile-picture.js"), /Alpine\.store\("nav"\)\.i18nTick\+\+/);
   assert.match(read("index.html"), /x-html="\(\$store\.nav\.i18nTick, it\.icon\)"/);
 });
 check("a person's message on the Teams page shows their picture when the server sends one", () => {
   const src = read("teams.js");
   assert.match(src, /personAvaHtml\(who, m\.author_avatar\)/);
+  assert.match(src, /A\.avatarUrl\(url\)/, "the address is checked by account-mode.js, not a copy of its rule");
+});
+check("only the route's own refusals are shown as they come; a guard's 401 or 403 is the general error", () => {
+  assert.match(read("profile-picture.js"), /if \(!\(r\.ok && d\.ok !== false\) && !d\.code\) d = \{ error: t\("pp\.err"\) \}/);
+});
+check("the camera is drawn by the card itself, not added to the start-up icon set", () => {
+  assert.ok(!/"camera"/.test(read("icons.manifest.json")) && !/"camera":/.test(read("vendor/lucide-icons.js")));
+  assert.ok(!/ic\("camera"\)/.test(read("profile-picture.js")));
+});
+check("a redraw keeps the last message; opening the page starts without it", () => {
+  const src = read("profile-picture.js");
+  assert.match(src, /if \(o && o\.fresh\) \{ msg = ""; bad = false; \}/);
+  assert.match(read("member-account.js"), /fresh: ppFresh/);
+  assert.match(read("member-account.js"), /"data-row", "data-pp"\]/);
 });
 check("every screen word is in both dictionaries", () => {
   const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));

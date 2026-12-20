@@ -11,7 +11,6 @@
      to a member (`member` in the javis-fresh block, main.root), so a module can skip its owner-only start-up reads
      synchronously, before its first request.
    - <html class="is-member"> while a member is signed in, for the CSS rules that hide owner-only widgets.
-   - JavisAccount.avatar() / setAvatar(url): the signed-in person's own profile picture (2026-12-20).
 
    Member dashboard (2026-12-17): a member's page never asks an owner route. MEMBER_ROUTES lists the routes a member
    may call (the "member" routes of server/route_access.json and the public ones the page uses;
@@ -76,7 +75,7 @@
     return !!status && typeof status === "object" && modeOf(status).member !== !!hint;
   }
 
-  // A picture address in the shape profile_picture.url gives, else "": nothing else goes into an <img>.
+  // Own profile picture (2026-12-20): an address of the shape profile_picture.url gives, else "".
   function avatarUrl(u) {
     return typeof u === "string" && /^\/accounts\/[a-z0-9][a-z0-9_-]{0,39}\/avatar\?v=[0-9a-f]{20}$/.test(u) ? u : "";
   }
@@ -86,12 +85,9 @@
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (!root || typeof document === "undefined") return;
 
-  var hint = false, avatar = "";
-  try {
-    var fresh = JSON.parse(document.getElementById("javis-fresh").textContent);
-    hint = fresh.member === true;
-    avatar = avatarUrl(fresh.me_avatar);
-  } catch (e) {}
+  var hint = false, avatar = "", fresh;
+  try { fresh = JSON.parse(document.getElementById("javis-fresh").textContent); hint = fresh.member === true; } catch (e) {}
+  avatar = avatarUrl(fresh && fresh.me_avatar);
   var state = { user: "", owner: !hint, member: hint };
   var held = [];
 
@@ -119,12 +115,8 @@
     root.fetch = guarded;
   }
 
-  // Own profile picture (2026-12-20): `me_avatar` of the page, changed by profile-picture.js; "javis:me-avatar" tells.
   api.avatar = function () { return avatar; };
-  api.setAvatar = function (u) {
-    avatar = avatarUrl(u);
-    try { root.dispatchEvent(new CustomEvent("javis:me-avatar", { detail: { url: avatar } })); } catch (e) {}
-  };
+  api.setAvatar = function (u) { avatar = avatarUrl(u); };
   api.member = function () { return state.member; };
   api.user = function () { return state.user; };
   // The owner routes this page did not send (for diagnostics and the Playwright check).

@@ -163,11 +163,10 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    reads GET /plan-limits/account and shows the ring for a key). The ring sits under the chat box of every chat, so
 //    that part is start-up code by nature; drawing the pill, the drop-down and the key panel is the lazy group
 //    "planacct" (plan-account.js).
-//    2881 (2026-12-20, +1.2 KB): each person's own profile picture shows on the Account item of the menu (console.js
-//    draws it, account-mode.js reads it from the page and validates its address), plus the camera icon. The menu is on
-//    every screen, so this is start-up code by nature; the card, the upload and the frame dialog are lazy ("account",
-//    "avatarupload").
-const CEILING = 2881 * 1024;
+//    2880 (2026-12-20, +0.4 KB): each person's own profile picture as the icon of the menu's Account item (console.js
+//    draws it; account-mode.js reads it from the page and checks its address, also for teams.js). The menu is on every
+//    screen, so this is start-up code by nature; the card, its camera icon, the upload and the frame dialog are lazy.
+const CEILING = 2880 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

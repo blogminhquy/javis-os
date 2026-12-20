@@ -349,9 +349,11 @@
     return '<span class="' + avaClass(name) + '" aria-hidden="true">' + esc(initial(name)) + "</span>";
   }
   // A signed-in person's own profile picture (2026-12-20, server/profile_picture.py: `author_avatar` on their messages),
-  // only in the shape the server gives; anything else, or none, keeps the coloured initial.
+  // only in the shape the server gives (JavisAccount.avatarUrl); anything else, or none, keeps the coloured initial.
   function personAvaHtml(name, url) {
-    if (typeof url !== "string" || !/^\/accounts\/[a-z0-9][a-z0-9_-]{0,39}\/avatar\?v=[0-9a-f]{20}$/.test(url)) return avaHtml(name);
+    var A = typeof window !== "undefined" && window.JavisAccount;
+    url = A && A.avatarUrl ? A.avatarUrl(url) : "";
+    if (!url) return avaHtml(name);
     return '<span class="tm-ava tm-ava-img" aria-hidden="true"><img src="' + esc(url) + '" alt="" loading="lazy"></span>';
   }
 

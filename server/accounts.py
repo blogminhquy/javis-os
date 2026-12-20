@@ -194,6 +194,11 @@ def count() -> int:
     return len(_all())
 
 
+def readable() -> bool:
+    """False when the store file is there but cannot be read (nothing about its accounts is known then)."""
+    return _readable()
+
+
 def exist() -> bool:
     """True when the install has an account besides the owner's. Sign-in is then always required
     (`config.require_login`). A store that is there but cannot be read counts as having one."""
@@ -264,11 +269,12 @@ def rename(user_id, name) -> dict:
 
 
 def set_avatar(user_id, name) -> dict:
-    """Set the account's own profile picture to `name`, a picture already in the avatar store (avatar_upload.luu), or
-    clear it with "" / None. A name the store does not hold is refused (AccountError "bad_avatar")."""
+    """Set the account's own profile picture to `name`, a picture already in the people folder of the avatar store
+    (avatar_upload.person_save), or clear it with "" / None. A name that folder does not hold is refused
+    (AccountError "bad_avatar")."""
     import avatar_upload
     name = str(name or "")
-    if name and not avatar_upload.hop_le(name):
+    if name and not avatar_upload.person_ok(name):
         raise AccountError("bad_avatar")
     return _change(user_id, lambda rec: rec.update(avatar=name))
 
@@ -381,6 +387,7 @@ def remove(user_id) -> bool:
         clean = identity.clean_user_id(user_id)
         if clean not in records:
             return False
+        picture = records[clean].get("avatar") or ""
         del records[clean]
         _write(records)
     cfgmod.drop_user_sessions(clean)
@@ -396,6 +403,12 @@ def remove(user_id) -> bool:
         print(f"[accounts] channel links of {clean}: {type(e).__name__}: {e}", file=sys.stderr)
     _closed(clean)
     _forget_everywhere(clean)
+    if picture:
+        try:
+            import profile_picture
+            profile_picture.drop_if_unused(picture)   # its own profile picture, unless someone else uses the same one
+        except Exception as e:  # noqa: BLE001
+            print(f"[accounts] picture of {clean}: {type(e).__name__}: {e}", file=sys.stderr)
     return True
 
 
