@@ -25,18 +25,45 @@ What ownership gives (access.brain_allowed, access.brain_writable, sub_brain.rea
   workflows), never written, and the owner's private folders of it (mcp_hub.account_private_rel) stay closed. Opening
   the main brain itself in a chat still needs the provider's grant. The owner picks the main brain when making the Sub
   Brain, so that choice is the consent to share the main brain's knowledge with that account;
-- no other account writes in it, whatever the provider answers; another account reads it only with a normal brain grant;
 - the protections of every account's turn still apply inside it: no writes to memory/, skills/, agents/, workflows/,
   plugins/, Javis/ or instruction files.
 
-Removing an account releases its Sub Brains (`release_account`, from accounts._forget_everywhere): the folders stay and
-become ordinary Sub Brains of the owner. A locked account keeps its Sub Brain untouched and simply cannot open it.
+Privacy (owner decision 2026-12-20, replacing the 2026-12-18 rule that let another account read it with a brain grant):
+an account's own Sub Brain is private to that account and the install owner. No other account opens, reads or writes
+it, whatever the permission provider answers: access.brain_allowed and access.brain_writable refuse it before the
+provider is asked, and every read path for an account (its chat and linked channels, the brain picker, teams, queued
+jobs, the hub's file, search and wiki tools, reads of a main brain through a Sub Brain) goes through those two.
+
+The refusal follows `claimed`, which fails closed:
+- the key as written, checked or not, released or not: a key that no longer gives its account anything (its main
+  brain removed, a backup on a machine where that account record is not the same) still keeps everyone but the owner
+  out;
+- a Javis/brain.json that exists but is not a JSON object, or an `account` key that is malformed: UNREADABLE ("?"),
+  everyone but the owner kept out, logged once;
+- a second record outside the brain (STATE_DIR/.own_sub_brains.json, never synced), written by `create`, dropped when
+  the owner hands the folder out or the brain is deleted (here or by a tombstone): a key lost to a sync or a hand edit
+  still keeps the folder private. Ownership itself comes only from the key, so while the key is lost the folder is
+  closed to its account too, until the owner puts the key back by hand or hands the folder out. The record is not
+  turned back into a key on purpose: it is per machine, and on another machine the owner may have handed the folder
+  out meanwhile.
+
+Removing an account closes its Sub Brains (`release_account`, from accounts._forget_everywhere): the key becomes a
+released marker {id, since, released}, the folders stay, the account no longer owns them, and they stay private to the
+owner. A later account with the same id inherits nothing (its `since` differs, and a released marker owns nothing).
+Only the owner hands a folder out, with `release` (POST /accounts/{id}/sub-brain/release, which also takes the closed
+ones): then it is an ordinary Sub Brain of the owner that the provider may grant. A locked account keeps its Sub Brain
+untouched and simply cannot open it.
+
+The provider's brain question says which kind of brain it is about (`brain_kind`, "main" or "sub"), so a provider rule
+such as "brains created later are readable" can tell a Sub Brain from a main brain. It also carries `sub_brain_of`,
+reserved and always "" for now: a brain someone claims never reaches the provider.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -55,8 +82,8 @@ _hooks: dict = {"scaffold": None, "changed": None}
 
 class OwnSubBrainError(ValueError):
     """`code` says what was refused; the caller words it for the screen. One of: unknown_account, invalid (not a main
-    brain folder name), missing (no such main brain), nested (that brain is a Sub Brain itself), no_name (no folder
-    name could be made)."""
+    brain folder name), missing (no such main brain), nested (that brain is a Sub Brain itself), private (that brain is
+    still another account's private Sub Brain, `claimed`, 2026-12-20), no_name (no folder name could be made)."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -82,6 +109,57 @@ def _read(root) -> dict:
     return d if isinstance(d, dict) else {}
 
 
+# The claim of a folder that cannot be checked (2026-12-20): its Javis/brain.json exists but is not a JSON object, or
+# its `account` key is there but malformed. Every account but the owner is kept out of it.
+UNREADABLE = "?"
+_warned: set = set()
+_warned_lock = threading.Lock()
+
+
+def _warn_once(root, why) -> None:
+    key = (str(root), why)
+    with _warned_lock:
+        if key in _warned:
+            return
+        if len(_warned) > 512:
+            _warned.clear()
+        _warned.add(key)
+    print(f"[own sub brain] {Path(str(root)).name}: {why}; kept private to the owner", file=sys.stderr)
+
+
+def _parse(root) -> tuple:
+    """(account id, since, released, malformed) as the brain's own file has them. A missing file or no `account` key:
+    ("", 0.0, False, False). A file that exists but cannot be read as a JSON object, or a key that is not an object with
+    an account id (the owner's id included): malformed."""
+    p = Path(str(root)) / brain_label.FILE
+    try:
+        text = p.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return "", 0.0, False, False
+    except OSError:
+        return "", 0.0, False, True
+    try:
+        d = json.loads(text)
+    except ValueError:
+        return "", 0.0, False, True
+    if not isinstance(d, dict):
+        return "", 0.0, False, True
+    if KEY not in d:
+        return "", 0.0, False, False
+    import identity
+    raw = d.get(KEY)
+    if not isinstance(raw, dict):
+        return "", 0.0, False, True
+    uid = identity.clean_user_id(raw.get("id"))
+    if not uid or uid == identity.OWNER_ID:
+        return "", 0.0, False, True
+    try:
+        since = float(raw.get("since") or 0)
+    except (TypeError, ValueError):
+        since = 0.0
+    return uid, since, bool(raw.get("released")), False
+
+
 def _write_key(root, value) -> None:
     """Set (or, with None, remove) the ownership key, keeping every other key of the file."""
     p = Path(str(root)) / brain_label.FILE
@@ -104,19 +182,16 @@ def _write_key(root, value) -> None:
 
 
 def declared(root) -> tuple:
-    """(account id, since) as written in the brain's own file, checked or not; ("", 0.0) when none."""
-    import identity
-    raw = _read(root).get(KEY)
-    if not isinstance(raw, dict):
-        return "", 0.0
-    uid = identity.clean_user_id(raw.get("id"))
-    try:
-        since = float(raw.get("since") or 0)
-    except (TypeError, ValueError):
-        since = 0.0
-    if not uid or uid == identity.OWNER_ID:
-        return "", 0.0
+    """(account id, since) as written in the brain's own file, checked or not, released or not; ("", 0.0) when none or
+    malformed."""
+    uid, since, _released, _bad = _parse(root)
     return uid, since
+
+
+def is_released(root) -> bool:
+    """The key is a released marker (`release_account`, 2026-12-20): its account was removed, the folder stays private
+    to the owner until the owner hands it out with `release`."""
+    return _parse(root)[2]
 
 
 def owner_of(root) -> str:
@@ -124,8 +199,8 @@ def owner_of(root) -> str:
     time the key records, and the folder is a Sub Brain of the brain list. Whether the account is active is the
     caller's question (access.account_open)."""
     try:
-        uid, since = declared(root)
-        if not uid:
+        uid, since, released, _bad = _parse(root)
+        if not uid or released:
             return ""
         import accounts
         rec = accounts.get(uid)
@@ -159,6 +234,190 @@ def owner_of_name(name, brains_dir=None) -> str:
     return owner_of(root)
 
 
+# ---- the second record, kept outside the brain (2026-12-20) ----
+# STATE_DIR/.own_sub_brains.json: {folder name: {"id", "since", "ino", "released"?}}, written by `create`, marked by
+# `release_account`, dropped by `release`. It is never synced with the brains, so a key lost to a sync or a hand edit of
+# Javis/brain.json still keeps the folder private here. `ino` ties the line to that very folder: a folder made later
+# under the same name is not covered.
+_records_lock = threading.Lock()
+
+
+def _records_path() -> Path:
+    import config as cfgmod
+    return Path(cfgmod.STATE_DIR) / ".own_sub_brains.json"
+
+
+def _records() -> dict:
+    try:
+        d = json.loads(_records_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _write_records(d: dict) -> None:
+    from private_files import write_private_text
+    path = _records_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    write_private_text(tmp, json.dumps(d, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+
+
+def _ino(root) -> int:
+    try:
+        return int(Path(str(root)).stat().st_ino)
+    except OSError:
+        return 0
+
+
+def _set_record(root, value) -> None:
+    """Set (or, with None, drop) the line of one folder."""
+    name = Path(str(root)).name
+    with _records_lock:
+        d = _records()
+        if value is None:
+            if name not in d:
+                return
+            d.pop(name, None)
+        else:
+            d[name] = value
+        _write_records(d)
+    forget()
+
+
+def forget_folder(root) -> None:
+    """Drop the record of a brain folder that is gone (a brain deleted or swept by a tombstone, 2026-12-20), so a folder
+    made later under that name, which may even get the same inode back, is never taken for it. Never raises."""
+    try:
+        _set_record(root, None)
+    except Exception as e:  # noqa: BLE001 - the inode check still covers most cases
+        print(f"[own sub brain] cannot drop the record of {Path(str(root)).name}: {type(e).__name__}: {e}",
+              file=sys.stderr)
+
+
+def _record_of(root) -> dict:
+    """The line of this folder when it is this very folder (same inode), else {}."""
+    rec = _records().get(Path(str(root)).name)
+    if not isinstance(rec, dict):
+        return {}
+    ino = _ino(root)
+    if not ino or rec.get("ino") != ino:
+        return {}
+    return rec
+
+
+def claimed(root) -> str:
+    """Whose private Sub Brain this folder is, "" when nobody's (2026-12-20). The account id of the key as written,
+    valid or not, released or not; else of the record outside the brain; UNREADABLE ("?") when the key or the file
+    cannot be checked. Any non-empty answer keeps every account but its verified owner (and the install owner) out."""
+    uid, _since, _released, bad = _parse(root)
+    if bad:
+        _warn_once(root, "Javis/brain.json or its account key cannot be read")
+        return UNREADABLE
+    if uid:
+        return uid
+    rec = _record_of(root)
+    if rec:
+        import identity
+        rid = identity.clean_user_id(rec.get("id"))
+        if not rid:
+            return UNREADABLE
+        _warn_once(root, f"the account key is gone but the record names {rid}")
+        return rid
+    return ""
+
+
+def _root_of_listed_name(name, brains_dir=None):
+    """BRAINS_DIR/<name> taken as it is written (no stripping, unlike `_root_of_name`), for the privacy check: a link
+    the owner named " X" is still checked. None for an empty name; UNREADABLE for a name that is not one path
+    segment."""
+    s = str(name or "")
+    if not s:
+        return None
+    if s in (".", "..") or "/" in s or "\\" in s or "\x00" in s:
+        return UNREADABLE
+    return _brains_dir(brains_dir) / s
+
+
+# Answers of the privacy check, kept briefly: access.brain_allowed asks at every hub read. Key: (brains dir, name). An
+# answer holds while the brain's Javis/brain.json and the record file keep their stat, no forget() ran, and never longer
+# than FIND_TTL_S.
+_facts: dict = {}
+_facts_lock = threading.Lock()
+
+
+def _stamp(path: Path) -> tuple:
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        return (0, -1, 0)
+
+
+def _facts_of(name, brains_dir=None, kind=False, owner=False) -> dict:
+    """{"claim": ..., "kind": "main" | "sub" (only when `kind`), "owner": `owner_of` (only when `owner`)} for the brain
+    named `name`."""
+    root = _root_of_listed_name(name, brains_dir)
+    if root is None:
+        return {"claim": "", "kind": "main", "owner": ""}
+    if root == UNREADABLE:
+        return {"claim": UNREADABLE, "kind": "main", "owner": ""}
+    key = (str(_brains_dir(brains_dir)), str(name))
+    sig = (_stamp(root), _stamp(root / brain_label.FILE), _stamp(_records_path()))
+    now = time.monotonic()
+    with _found_lock:
+        gen = _found_gen[0]
+    with _facts_lock:
+        hit = _facts.get(key)
+    if hit is not None and hit["sig"] == sig and hit["gen"] == gen and 0 <= now - hit["t"] < FIND_TTL_S:
+        out = hit
+    else:
+        try:
+            is_dir = root.is_dir()
+        except OSError:
+            is_dir = False
+        out = {"sig": sig, "gen": gen, "t": now, "claim": claimed(root) if is_dir else "", "kind": None,
+               "owner": None, "dir": is_dir}
+    if kind and out["kind"] is None:
+        k = "main"
+        try:
+            if out["dir"] and sub_brain.parent_root(root) is not None:
+                k = "sub"
+        except OSError:
+            pass
+        out = {**out, "kind": k}
+    if owner and out["owner"] is None:
+        # Only a claimed folder can have an owner, and only the account it names.
+        out = {**out, "owner": owner_of(root) if out["dir"] and out["claim"] not in ("", UNREADABLE) else ""}
+    with _facts_lock:
+        if gen == _found_gen[0]:
+            if len(_facts) > 512:
+                _facts.clear()
+            _facts[key] = out
+    return {"claim": out["claim"], "kind": out["kind"] or "main", "owner": out["owner"] or ""}
+
+
+def claimed_by_name(name, brains_dir=None) -> str:
+    """`claimed` for the brain named `name` (its entry in the brain list), "" when there is no such folder. This, not
+    `owner_of`, is what keeps other accounts out (access.brain_allowed, 2026-12-20)."""
+    return _facts_of(name, brains_dir)["claim"]
+
+
+def kind_of_name(name, brains_dir=None) -> str:
+    """"sub" for a Sub Brain of the brain list (sub_brain.parent_root), else "main"."""
+    return _facts_of(name, brains_dir, kind=True)["kind"]
+
+
+def describe(name, brains_dir=None) -> dict:
+    """What is known about the brain named `name` for a permission question (2026-12-20): `brain_kind` ("main" or
+    "sub") and `sub_brain_of` (`claimed_by_name`). access.py refuses a brain with a non-empty `sub_brain_of` before any
+    question is built, so in a question that reaches a provider `sub_brain_of` is always "" for now: the key is
+    reserved, there so a provider can rely on it later."""
+    f = _facts_of(name, brains_dir, kind=True)
+    return {"brain_kind": f["kind"], "sub_brain_of": f["claim"]}
+
+
 def _usable(user_id) -> bool:
     """The account is open (access.account_open: active, and a permission provider installed). Without a provider no
     account acts at all (D12), its own Sub Brain included."""
@@ -169,10 +428,13 @@ def _usable(user_id) -> bool:
 
 
 def is_own(user_id, name, brains_dir=None) -> bool:
-    """Is the brain named `name` (its entry in the brain list) the own Sub Brain of this open account."""
+    """Is the brain named `name` (its entry in the brain list) the own Sub Brain of this open account. The owner check is
+    kept briefly with the privacy check's answers (`_facts_of`); whether the account is open is asked every time."""
     import identity
     uid = identity.clean_user_id(user_id)
-    return bool(uid) and owner_of_name(name, brains_dir) == uid and _usable(uid)
+    if not uid or _root_of_name(name, brains_dir) is None:
+        return False
+    return _facts_of(name, brains_dir, owner=True)["owner"] == uid and _usable(uid)
 
 
 def is_own_root(user_id, root) -> bool:
@@ -311,6 +573,9 @@ def create(user_id, parent, name="", brains_dir=None) -> dict:
     if why:
         raise OwnSubBrainError(why)
     main = sub_brain._clean_folder(parent)
+    if claimed(base / main) not in ("", uid):
+        # A former private Sub Brain left as a main brain: no account reads through it (sub_brain.readable_parent).
+        raise OwnSubBrainError("private")
     with _lock:
         have = find(uid, main, base)
         if have:
@@ -328,7 +593,9 @@ def create(user_id, parent, name="", brains_dir=None) -> dict:
             else:
                 (root / "Javis").mkdir(parents=True, exist_ok=True)
             sub_brain.write_parent(root, main)
-            _write_key(root, {"id": uid, "since": float(rec.get("created") or 0)})
+            since = float(rec.get("created") or 0)
+            _write_key(root, {"id": uid, "since": since})
+            _set_record(root, {"id": uid, "since": since, "ino": _ino(root)})
         finally:
             changed = _hooks.get("changed")
             if changed is not None:
@@ -341,18 +608,44 @@ def create(user_id, parent, name="", brains_dir=None) -> dict:
 
 
 def release(root) -> bool:
-    """Drop the ownership key of one brain folder: it stays, as an ordinary Sub Brain of the owner. True when a key
-    was there."""
+    """The owner hands a folder out (owner route, 2026-12-20): drop its ownership key, released marker included, and
+    its record outside the brain. It stays, as an ordinary Sub Brain of the owner that a permission provider may grant.
+    True when a key or a record was there."""
     with _lock:
-        if not declared(root)[0] and KEY not in _read(root):
+        had_key = KEY in _read(root)
+        had_record = Path(str(root)).name in _records()
+        if not had_key and not had_record:
             return False
-        _write_key(root, None)
+        if had_key:
+            _write_key(root, None)
+        if had_record:
+            _set_record(root, None)
         return True
 
 
+def _close(root, uid) -> bool:
+    """Turn a key and a record naming `uid` into released markers, unless they already are. True when one changed."""
+    changed = False
+    now = time.time()
+    raw = _read(root).get(KEY)
+    puid, _since, released, _bad = _parse(root)
+    if puid == uid and not released and isinstance(raw, dict):
+        _write_key(root, {**raw, "released": now})
+        changed = True
+    rec = _record_of(root)
+    if rec and rec.get("id") == uid and not rec.get("released"):
+        _set_record(root, {**rec, "released": now})
+        changed = True
+    return changed
+
+
 def release_account(user_id, brains_dir=None) -> list:
-    """Release every brain folder whose key names this account id, valid or stale (an account removed, or created
-    again with the same id). Returns the folder names released. Called when an account is removed or created."""
+    """Close every brain folder whose key or record names this account id, valid or stale (an account removed, or
+    created again with the same id). Returns the folder names closed. Called when an account is removed or created.
+
+    Closing is not handing out (2026-12-20): the key becomes a released marker ({id, since, released}) and the record
+    is marked too, so the account (and any later account with that id, whose `since` differs) no longer owns it, and
+    every account but the owner stays out of it. Only the owner hands it out, with `release` (the owner route)."""
     import identity
     uid = identity.clean_user_id(user_id)
     out = []
@@ -369,6 +662,33 @@ def release_account(user_id, brains_dir=None) -> list:
                 continue
         except OSError:
             continue
-        if declared(p)[0] == uid and release(p):
-            out.append(p.name)
+        with _lock:
+            if _close(p, uid):
+                out.append(p.name)
+    return out
+
+
+def closed(user_id, brains_dir=None) -> list:
+    """The folders still private under this account id that it no longer owns: a released marker (the account was
+    removed), a stale key, or a record whose key is gone. Each {"folder", "label", "parent", "path", "released"}. The
+    owner's routes list them, so the owner can hand them out with `release`."""
+    import identity
+    uid = identity.clean_user_id(user_id)
+    out = []
+    if not uid or uid == identity.OWNER_ID:
+        return out
+    base = _brains_dir(brains_dir)
+    try:
+        entries = sorted(base.iterdir(), key=lambda x: x.name.lower())
+    except OSError:
+        return out
+    for p in entries:
+        try:
+            if p.name.startswith(".") or not p.is_dir():
+                continue
+        except OSError:
+            continue
+        if claimed(p) != uid or owner_of(p) == uid:
+            continue
+        out.append({**_entry(p), "released": is_released(p) or bool(_record_of(p).get("released"))})
     return out

@@ -104,6 +104,8 @@
           id: "k:" + c.id, src: "kanban", ref: c.id, title: c.title || c.intent || "", desc: c.intent || "",
           who: agentOf(c) === CORE ? whoOf("k:" + c.id, c.created_by) : agentOf(c), st: st, date: ts.date || (FIN[st] ? null : today), time: ts.time, rep: "",
           result: c.result || "", reason: c.block_reason || "", blockKind: c.block_kind || "", status: c.status,
+          // A queued job of an account that may not start it now: why it waits (server words, already translated).
+          held: st === "queue" || st === "sched" ? String(c.held || "") : "",
           needsApproval: !!c.needs_approval, unverified: (c.status === "done" || c.status === "review") && String(md.acceptance_check || "") === "unverified",
           took: Number(md.run_seconds || 0), at: when || c.created_at || 0, raw: c
         };
@@ -851,7 +853,8 @@
       + '<span class="nv-body"><span class="nv-ti">' + esc(it.title) + "</span>" + meta(it)
       + (it.st === "ask" && it.reason ? '<span class="nv-note c-ask">' + esc(it.reason) + "</span>" : "")
       + (it.unverified && it.st !== "calm" && !it.reason ? '<span class="nv-note c-ask">' + esc(tw("nv.acc.unverified")) + "</span>" : "")
-      + (it.st === "calm" && it.reason ? '<span class="nv-note">' + esc(it.reason) + "</span>" : "") + "</span>"
+      + (it.st === "calm" && it.reason ? '<span class="nv-note">' + esc(it.reason) + "</span>" : "")
+      + (it.held ? '<span class="nv-note">' + esc(it.held) + "</span>" : "") + "</span>"
       + (chips ? '<span class="nv-chipcol">' + chips + "</span>" : "") + "</button>"
       + (it.src === "mine" ? '<span class="nv-ra">' + (task ? triIcons(it) : hOver ? habitOverIcons(it) : "") + sb + "</span>"
         : runBtn(it) + '<button type="button" class="nv-dots" data-act="menu" data-id="' + esc(it.id) + '" aria-label="' + esc(tw("nv.a.more")) + '">' + ic("ellipsis") + "</button>") + "</div>"

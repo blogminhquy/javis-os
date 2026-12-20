@@ -78,23 +78,56 @@ _TEN_GOI = {
 }
 
 
-def _account_may_run(stored_user) -> bool:
-    """May a queued job of this account start now. `stored_user` is the job's `user_id` column, "" for the owner.
-    A job of an account that is locked, removed, or left without a permission provider stays queued (access.py),
-    and so does one whose stored value is not an account id at all."""
+def _account_hold_reason(stored_user, brain_root=None) -> str:
+    """Why a queued job of this account may not start now, "" when it may. `stored_user` is the job's `user_id` column,
+    "" for the owner, whose jobs are never held. A job of an account that is locked, removed, or left without a
+    permission provider stays queued (access.py), and so does one whose stored value is not an account id at all.
+
+    With `brain_root` (the job's board), the account must also still open that brain, asked exactly as its chat asks
+    (member_chat.brain_refusal, the default brain included), so a brain taken back, or someone else's private Sub
+    Brain (own_sub_brain.py, 2026-12-20), holds its queued work as it holds its chat. The words go on the board card."""
     stored_user = str(stored_user or "").strip()
-    return access.account_open(stored_user) if stored_user else True
+    if not stored_user:
+        return ""
+    if not access.account_open(stored_user):
+        return localefmt.chu("Đang chờ: tài khoản này tạm dừng (bị khoá, đã xoá hoặc chưa bật quản lý người dùng).",
+                             "Waiting: this account is on hold (locked, removed, or user management is off).")
+    if brain_root is None:
+        return ""
+    closed = localefmt.chu("Đang chờ: tài khoản này không còn được mở brain này.",
+                           "Waiting: this account may no longer open this brain.")
+    try:
+        import default_brain
+        import member_chat
+        root = str(brain_root or "")
+        if not root:
+            return closed
+        brains_dir = default_brain.brains_dir_from_env()
+        try:
+            is_default = Path(root).resolve() == default_brain.path(brains_dir).resolve()
+        except OSError:
+            is_default = False
+        return closed if member_chat.brain_refusal(stored_user, root, root, brains_dir, default=is_default) else ""
+    except Exception as e:  # noqa: BLE001 - in doubt the job waits
+        print(f"[tasks] cannot tell whether a job's brain is open to its account: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return closed
+
+
+def _account_may_run(stored_user, brain_root=None) -> bool:
+    """May a queued job of this account start now (`_account_hold_reason` is empty)."""
+    return not _account_hold_reason(stored_user, brain_root)
 
 
 def _scan_gate():
-    """`_account_may_run` for one pass over the queue: each account is asked once, not once per queued job, since
-    the store calls it for every row while it holds its lock."""
+    """`_account_may_run` for one pass over the queue: each (account, board) is asked once, not once per queued job,
+    since the store calls it for every row while it holds its lock. `allow(stored_user, brain_root)`."""
     answers: dict = {}
 
-    def allow(stored_user) -> bool:
-        key = str(stored_user or "").strip()
+    def allow(stored_user, brain_root=None) -> bool:
+        key = (str(stored_user or "").strip(), None if brain_root is None else str(brain_root))
         if key not in answers:
-            answers[key] = _account_may_run(key)
+            answers[key] = _account_may_run(key[0], key[1])
         return answers[key]
     return allow
 
@@ -730,7 +763,7 @@ class TasksFeature:
             self._housekeep(root, active)
             if self.store.board_mode(root) != "auto":
                 continue
-            task = self.store.next_candidate(root, allow=allow)
+            task = self.store.next_candidate(root, allow=lambda user, r=root: allow(user, r))
             if task:
                 candidates.append(task)
         return candidates
@@ -769,7 +802,7 @@ class TasksFeature:
 
         def _claim() -> Optional[dict]:
             task = self.store.get_task(task_id)
-            if not task or not _account_may_run(task.get("user_id")):
+            if not task or not _account_may_run(task.get("user_id"), task.get("brain_root") or ""):
                 return None
             provider = str(aux_engine.read_spec().get("provider") or "")
             return self.store.claim(task_id, worker_id, LEASE_SECONDS, engine_provider=provider)
@@ -2456,7 +2489,25 @@ Return ONLY one line of JSON, no markdown:
         root = self._ensure(brain)
         live = bool(self._dispatcher_task and not self._dispatcher_task.done())
         busy = sum(1 for tid, w in self._workers.items() if self._worker_brains.get(tid) == root and not w.done())
-        return f"{self.store.board_rev(root)}|{int(live)}|{busy}|{int(history_limit)}"
+        held = self._holds(root)
+        mark = ("|h:" + hashlib.sha1("\n".join(f"{u}={r}" for u, r in sorted(held.items())).encode("utf-8"))
+                .hexdigest()[:10]) if held else ""
+        return f"{self.store.board_rev(root)}|{int(live)}|{busy}|{int(history_limit)}{mark}"
+
+    def _holds(self, root: str) -> dict:
+        """{account id: why its queued jobs on this board wait} for the accounts that have queued jobs here and may not
+        start them now (`_account_hold_reason`). Part of the board's rev, so a lock or a brain taken back shows at once."""
+        out = {}
+        try:
+            users = self.store.queued_users(root)
+        except Exception as e:  # noqa: BLE001 - a hold note must never cost the board
+            print(f"[kanban] queued accounts: {type(e).__name__}: {e}", file=sys.stderr)
+            return out
+        for user in users:
+            why = _account_hold_reason(user, root)
+            if why:
+                out[user] = why
+        return out
 
     def board_view(self, brain: str, history_limit: int = 20, rev: str = "") -> dict:
         """The Work page's board. `rev` is what the page got last time: when nothing changed the answer is just
@@ -2473,8 +2524,13 @@ Return ONLY one line of JSON, no markdown:
                 "cancelled",
             )
         }
+        held = self._holds(root)
         for task in lists["open"] + lists["history"]:
-            columns.setdefault(task.get("status", "triage"), []).append(self._card(task))
+            card = self._card(task)
+            # A queued job of an account that may not start it now says why on its card (2026-12-20).
+            if card.get("status") in ("triage", "todo", "ready") and held.get(str(card.get("user_id") or "")):
+                card["held"] = held[str(card.get("user_id") or "")]
+            columns.setdefault(task.get("status", "triage"), []).append(card)
         # Counts are the real totals: `columns` holds only the newest finished jobs.
         counts = {status: int(lists["counts"].get(status, 0)) for status in columns}
         workers = [
@@ -2863,7 +2919,8 @@ Return ONLY one line of JSON, no markdown:
             def _scan():
                 root = self._ensure(brain)
                 self._housekeep(root, active)
-                return self.store.next_candidate(root, allow=_scan_gate())
+                gate = _scan_gate()
+                return self.store.next_candidate(root, allow=lambda user, r=root: gate(user, r))
             candidate = await asyncio.to_thread(_scan)
             if not candidate:
                 return {"ok": True, "started": False, "note": localefmt.chu("không có task sẵn sàng", "no task is ready")}
@@ -2878,12 +2935,9 @@ Return ONLY one line of JSON, no markdown:
             task = await asyncio.to_thread(self.store.get_task, id)
             if not task or task.get("brain_root") != root:
                 return {"ok": False, "error": localefmt.chu("Không tìm thấy việc", "Job not found")}
-            if not await asyncio.to_thread(_account_may_run, task.get("user_id")):
-                return {"ok": False, "started": False, "id": id, "error": localefmt.chu(
-                    "Việc này của một tài khoản đang tạm dừng (bị khoá, đã xoá hoặc chưa bật quản lý người dùng), "
-                    "nên nằm chờ trong hàng",
-                    "This job belongs to an account that is on hold (locked, removed, or user management is off), "
-                    "so it waits in the queue")}
+            held = await asyncio.to_thread(_account_hold_reason, task.get("user_id"), task.get("brain_root") or "")
+            if held:
+                return {"ok": False, "started": False, "id": id, "held": held, "error": held}
             if task.get("status") not in ("triage", "ready"):
                 if not await asyncio.to_thread(self.store.move, id, "ready", "operator run"):
                     return {"ok": False, "error": localefmt.chu("task đang chạy", "task is running")}
