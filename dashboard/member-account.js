@@ -178,7 +178,7 @@
     var now = Date.now();
     var keep = document.activeElement && page.contains(document.activeElement) ? document.activeElement : null;
     var inForm = keep && pwHost && pwHost.contains(keep) ? keep : null;
-    var spot = keep ? ["data-get", "data-copy", "data-cancel", "data-unlink", "data-all", "data-row", "data-pp", "data-sec"].map(function (a) {
+    var spot = keep ? ["data-get", "data-copy", "data-cancel", "data-unlink", "data-all", "data-sec", "data-row", "data-pp"].map(function (a) {
       return keep.hasAttribute(a) ? "[" + a + '="' + keep.getAttribute(a) + '"]' : "";
     }).filter(Boolean)[0] : "";
     page.innerHTML =
