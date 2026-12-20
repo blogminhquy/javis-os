@@ -172,7 +172,7 @@
 "GET /improvement-trials/{trial_id}": "owner",
 "GET /inbox": "owner",
 "GET /incidents": "owner",
-"GET /invite/{token}": "public",
+"GET /invite": "public",
 "GET /javis-core/model": "owner",
 "GET /javis/index": "owner",
 "GET /kanban": "owner",

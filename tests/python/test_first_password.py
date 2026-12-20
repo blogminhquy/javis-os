@@ -115,6 +115,8 @@ check("3. the account's own chat list too", cl.get("/me/sessions").json().get("e
 page = cl.get("/")
 check("3. GET / serves the set-password page", page.status_code == 200 and 'id="spHost"' in page.text
       and "javis-fresh" not in page.text, page.text[:200])
+check("3. ... never framed by another page", page.headers.get("x-frame-options") == "DENY"
+      and "frame-ancestors 'none'" in page.headers.get("content-security-policy", ""))
 check("3. ... never cached, never sent as a referrer, never the offline copy",
       "no-store" in page.headers.get("cache-control", "") and page.headers.get("referrer-policy") == "no-referrer"
       and page.headers.get("x-javis-member") == "1")
@@ -193,6 +195,23 @@ main._LOGIN_FAILS.clear()
 token_only = TestClient(main.app)
 token_only.cookies.set("javis_session", "")
 check("4. no session, no change", token_only.post("/me/password", json={}).status_code in (401, 403))
+
+# 4b. "Keep me signed in" left unticked stays unticked: the new session is not a 30-day one.
+accounts.create("tam", "Tam", password="tam-tam-123", must_change=True)
+short = TestClient(main.app)
+r = short.post("/auth/login", data={"username": "tam", "password": "tam-tam-123", "remember": "0"})
+check("4b. signed in without 'keep me signed in'", r.status_code == 200
+      and not c.session_remembered(short.cookies.get("javis_session")))
+r = short.post("/me/password", json={"current_password": "tam-tam-123", "password": "tam-rieng-123"})
+check("4b. the change works", r.status_code == 200, r.text)
+check("4b. the fresh session is still not remembered", not c.session_remembered(short.cookies.get("javis_session")))
+check("4b. ... and its cookie has no 30-day life", "max-age" not in (r.headers.get("set-cookie") or "").lower(),
+      r.headers.get("set-cookie"))
+kept = TestClient(main.app)
+kept.post("/auth/login", data={"username": "tam", "password": "tam-rieng-123", "remember": "1"})
+r = kept.post("/me/password", json={"current_password": "tam-rieng-123", "password": "tam-lan-ba-123"})
+check("4b. a remembered sign-in keeps its 30 days", c.session_remembered(kept.cookies.get("javis_session"))
+      and "max-age=2592000" in (r.headers.get("set-cookie") or "").lower(), r.headers.get("set-cookie"))
 
 # 5. The owner
 owner = TestClient(main.app)

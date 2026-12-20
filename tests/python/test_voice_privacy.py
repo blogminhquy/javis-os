@@ -15,6 +15,19 @@ class AccessPrivacy(unittest.TestCase):
             self.assertTrue(voice_privacy.VoiceAccessFilter().filter(record))
             self.assertEqual(record.getMessage(), f'127.0.0.1 - "GET {expected} HTTP/1.1" 200')
 
+    def test_invite_tokens_never_reach_the_access_log(self):
+        token = 'kwj1J_UUGiUEZYOIl2hiHJw3ebiUoLS3eqs1rJ5fEms'
+        for path, expected in [('/invite/' + token, '/invite/-'), ('/invite/' + token + '/x?y=1', '/invite/-'),
+                               ('/invite?token=' + token, '/invite'), ('/invite', '/invite'),
+                               ('/invite/redeem', '/invite/redeem'), ('/invite/redeem?t=' + token, '/invite/redeem'),
+                               ('/invites/' + token, '/invites/' + token)]:
+            record = logging.LogRecord('uvicorn.access', logging.INFO, '', 1,
+                                       '%s - "%s %s HTTP/%s" %d',
+                                       ('127.0.0.1', 'GET', path, '1.1', 404), None)
+            self.assertTrue(voice_privacy.VoiceAccessFilter().filter(record))
+            self.assertEqual(record.getMessage(), f'127.0.0.1 - "GET {expected} HTTP/1.1" 404')
+        self.assertNotIn(token, voice_privacy.masked_target('/invite/' + token))
+
     def test_install_is_idempotent(self):
         voice_privacy.install()
         voice_privacy.install()

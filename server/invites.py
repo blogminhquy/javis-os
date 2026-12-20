@@ -1,13 +1,16 @@
 """Invite links: how a person other than the owner sets their own first password (2026-12-20, Javis Business v4).
 
 The owner's plugin (the Javis Business pack, through `ctx.create_invite`) makes an account with no password and asks
-here for a link. The person opens it, chooses a password, and is signed in. Nobody else ever knows that password. The
+here for a link, `/invite#<token>`. The person opens it, chooses a password, and is signed in. Nobody else ever knows that password. The
 same link, made with `reset=True`, is how a forgotten password is replaced: the old password and every session of the
 account end the moment the link is made.
 
 Rules this module holds:
 - The raw token is shown once, in the link `create` returns, and never stored: the store keeps its SHA-256 only. The
   token is 32 random bytes, so the hash cannot be turned back into a link.
+- The token rides in the URL FRAGMENT (`/invite#<token>`), which a browser never sends: it stays out of the access log,
+  proxies and the Referer header. The page reads it, drops it from the address bar and posts it in the body of
+  POST /invite/redeem. The access log masks any `/invite/<anything>` too (voice_privacy.py).
 - One use. Redeeming deletes the link; so does a newer link for the same account (one live link per account).
 - Expiry: 7 days by default (`DEFAULT_TTL`), never more than `MAX_TTL`. An expired link is deleted when it is met.
 - Bound to the account's id AND its record's `created` time (`accounts.since`): an id that was removed and given out
@@ -16,8 +19,11 @@ Rules this module holds:
   way meanwhile (a temporary one, an owner's reset) makes the link stale; it is refused and deleted.
 - Every refusal looks the same to the person holding the link (`InviteError("invalid")`), so the form tells nothing
   about which accounts or links exist. The reason goes to the security log only (`InviteError.reason`).
-- Tokens are compared in constant time against every stored hash, and failures are limited per address by the
-  sign-in limiter (main.py) and here across all addresses (`blocked`, `note_failure`).
+- Tokens are compared in constant time against every stored hash. Failures are limited per address by the sign-in
+  limiter (main.py) and per network here (`network_blocked`, `note_failure`: an IPv4 /24 or IPv6 /64). Failures from
+  every network together are only watched: past a threshold one alert goes to the security log per window, and nobody
+  is refused (a 256-bit token cannot be guessed, so a pause for all would only hand a stranger a way to block links).
+- Locking or removing an account takes its links back (`accounts.on_closed`); redeeming checks the account again.
 - The store (`.invites.json` in STATE_DIR) is private to the server user and refused to the engines by name
   (secret_guard.py). A store that cannot be read holds no valid link: redeeming fails closed, and the next write
   starts a new one (a link is cheap to make again; nothing else lives there).
@@ -37,21 +43,25 @@ import config as cfgmod
 import identity
 from private_files import staged_bytes
 
-URL_PREFIX = "/invite/"
+URL_PATH = "/invite"
 DEFAULT_TTL = 7 * 86400
 MAX_TTL = 30 * 86400
 MIN_TTL = 600
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")   # secrets.token_urlsafe(32)
 
-# Failed redeems from every address together. Past GLOBAL_MAX_FAILS within GLOBAL_WINDOW, every redeem is refused for
-# GLOBAL_PAUSE: a guesser spread over many addresses gets no further than one, at the cost of a short pause for all.
-GLOBAL_MAX_FAILS = 50
-GLOBAL_WINDOW = 15 * 60
-GLOBAL_PAUSE = 15 * 60
+# Failed redeems from one network (IPv4 /24, IPv6 /64): past NETWORK_MAX_FAILS within WINDOW, that network is refused
+# for NETWORK_PAUSE. From every network together: past ALERT_FAILS within WINDOW, one alert per window, nobody refused.
+NETWORK_MAX_FAILS = 20
+NETWORK_PAUSE = 15 * 60
+ALERT_FAILS = 50
+WINDOW = 15 * 60
+_MAX_TRACKED = 4096
 
 _lock = threading.RLock()
-_fails: deque = deque()
-_paused_until = 0.0
+_fails: deque = deque()           # times of failures from every network, for the alert
+_alerted_until = 0.0
+_network_fails: dict = {}         # network -> deque of failure times
+_network_paused: dict = {}        # network -> paused until
 
 
 class InviteError(ValueError):
@@ -135,8 +145,8 @@ def _drop_expired(rows: list, now: float) -> list:
 
 
 def create(user_id, reset=False, ttl=None, source="") -> dict:
-    """A one-time link for an account to set its own password: {"url_path": "/invite/<token>", "expires": epoch
-    seconds, "reset": bool}. The token is in `url_path` only; it is never stored or logged.
+    """A one-time link for an account to set its own password: {"url_path": "/invite#<token>", "expires": epoch
+    seconds, "reset": bool}. The token is in `url_path` only (in its fragment); it is never stored or logged.
 
     Without `reset`, the account must have no password yet. With `reset=True`, its password is taken away and its
     sessions end now (accounts.clear_password). Any earlier link of the account stops working. Raises InviteError:
@@ -168,7 +178,7 @@ def create(user_id, reset=False, ttl=None, source="") -> dict:
         _write(rows)
     _log("invite_created", user=uid, detail=f"id={row['id']} reset={bool(reset)} days={round(life / 86400, 2)}",
          source=source)
-    return {"url_path": URL_PREFIX + token, "expires": row["expires"], "reset": bool(reset)}
+    return {"url_path": URL_PATH + "#" + token, "expires": row["expires"], "reset": bool(reset)}
 
 
 def revoke(user_id, why: str = "", source: str = "") -> int:
@@ -197,32 +207,52 @@ def pending(user_id):
     return None
 
 
-def blocked() -> bool:
-    """True while redeems are paused for everyone after too many failures from all addresses together."""
-    return time.time() < _paused_until
+def network_blocked(network: str) -> bool:
+    """True while redeems from this network are paused after too many failures from it."""
+    until = _network_paused.get(str(network or ""), 0.0)
+    if until and until <= time.time():
+        _network_paused.pop(str(network or ""), None)
+        return False
+    return bool(until)
 
 
-def note_failure() -> None:
-    """Count one failed redeem against the limit shared by every address."""
-    global _paused_until
+def note_failure(network: str = "") -> None:
+    """Count one failed redeem: against its network (which pauses that network past NETWORK_MAX_FAILS) and against the
+    watch over every network (one alert-level security event per window past ALERT_FAILS, nobody refused)."""
+    global _alerted_until
     now = time.time()
+    network = str(network or "")
     with _lock:
+        if network:
+            mine = _network_fails.setdefault(network, deque())
+            mine.append(now)
+            while mine and mine[0] < now - WINDOW:
+                mine.popleft()
+            if len(mine) >= NETWORK_MAX_FAILS:
+                _network_paused[network] = now + NETWORK_PAUSE
+                mine.clear()
+                _log("invite_refused", detail=f"network {network} paused for {NETWORK_PAUSE // 60} minutes after "
+                                              f"{NETWORK_MAX_FAILS} failures")
+            if len(_network_fails) > _MAX_TRACKED:      # memory stays bounded: the oldest half goes
+                for key in list(_network_fails)[:_MAX_TRACKED // 2]:
+                    _network_fails.pop(key, None)
         _fails.append(now)
-        while _fails and _fails[0] < now - GLOBAL_WINDOW:
+        while _fails and _fails[0] < now - WINDOW:
             _fails.popleft()
-        if len(_fails) >= GLOBAL_MAX_FAILS:
-            _paused_until = now + GLOBAL_PAUSE
-            _fails.clear()
-            _log("invite_refused", detail=f"every link paused for {GLOBAL_PAUSE // 60} minutes after "
-                                          f"{GLOBAL_MAX_FAILS} failures")
+        if len(_fails) >= ALERT_FAILS and now >= _alerted_until:
+            _alerted_until = now + WINDOW
+            _log("invite_failures", detail=f"{len(_fails)} failed invite links in {WINDOW // 60} minutes from every "
+                                           f"network together")
 
 
 def reset_limits() -> None:
-    """Forget the failures counted across addresses (tests)."""
-    global _paused_until
+    """Forget every failure counted (tests)."""
+    global _alerted_until
     with _lock:
         _fails.clear()
-        _paused_until = 0.0
+        _network_fails.clear()
+        _network_paused.clear()
+        _alerted_until = 0.0
 
 
 def redeem(token, password) -> str:
@@ -259,7 +289,20 @@ def redeem(token, password) -> str:
             raise InviteError("invalid", reason="account locked", user=uid)
         if len(cfgmod.clean_password(password)) < accounts.MIN_PASSWORD:
             raise InviteError("weak_password", user=uid)
-        accounts.set_password(uid, password)
+        try:
+            accounts.set_password(uid, password)
+        except accounts.AccountError as e:
+            # Removed (or the store went unreadable) between the check above and the write: a link that does not work.
+            raise InviteError("invalid", reason=f"account changed while redeeming ({e.code})", user=uid) from None
         _write([r for r in _load() if r["user_id"] != uid])
     # The route logs `invite_redeemed` with the address it came from.
     return uid
+
+
+def _account_closed(user_id) -> None:
+    """accounts.on_closed: a locked or removed account loses its links (2026-12-20). Reopening it does not bring them
+    back: the owner makes a new one."""
+    revoke(user_id, why="account locked or removed")
+
+
+accounts.on_closed(_account_closed)

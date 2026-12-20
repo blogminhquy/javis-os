@@ -51,8 +51,7 @@ def check(name, cond, detail=""):
 def guard_public(template: str) -> bool:
     """What the auth guard says about a path that has this template."""
     return (template in main._AUTH_PUBLIC_EXACT or any(template.startswith(p) for p in main._AUTH_PUBLIC_PREFIX)
-            or (template.startswith("/zalo_verifier") and template.endswith(".html"))
-            or main.invite_public_path(template))
+            or (template.startswith("/zalo_verifier") and template.endswith(".html")))
 
 
 def plugin_route(template: str) -> bool:

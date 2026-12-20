@@ -77,6 +77,8 @@ EVENTS: Dict[str, str] = {
     "invite_refused": "warn",
     "invite_expired": "info",
     "invite_revoked": "info",
+    # Many failed invite links from every network together within 15 minutes: someone may be guessing (once per window).
+    "invite_failures": "alert",
     "temporary_password_set": "info",
     "account_password_set": "info",
 }

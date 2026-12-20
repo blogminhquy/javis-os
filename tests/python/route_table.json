@@ -214,7 +214,7 @@
  {
   "order": 21,
   "type": "APIRoute",
-  "path": "/invite/{token}",
+  "path": "/invite",
   "name": "invite_page",
   "methods": [
    "GET"

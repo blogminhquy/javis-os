@@ -658,8 +658,10 @@ class PluginContext:
             raise PermissionError(f"only a bundled plugin or a plugin of an installed pack may {what}")
 
     def create_invite(self, account_id: str, reset: bool = False) -> dict:
-        """A one-time link for an account to set its own password: {"url_path": "/invite/<token>", "expires": epoch
-        seconds, "reset": bool}. Show the link once and do not store it: the token is in `url_path` only. Valid 7 days.
+        """A one-time link for an account to set its own password: {"url_path": "/invite#<token>", "expires": epoch
+        seconds, "reset": bool}. Show the link once and do not store it: the token is in `url_path` only, in its
+        fragment, so browsers never send it to the server (prefix it with the address people open Javis at). Valid 7
+        days.
 
         Without `reset` the account must have no password yet (one made with `ctx.accounts().create(id, name)`). With
         `reset=True` the account's password and sessions end now, and the link sets a new one. A newer link replaces

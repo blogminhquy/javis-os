@@ -8553,6 +8553,7 @@
   "sec.ev.invite_refused": "Từ chối một link mời",
   "sec.ev.invite_expired": "Một link mời hết hạn",
   "sec.ev.invite_revoked": "Huỷ link mời",
+  "sec.ev.invite_failures": "Nhiều link mời sai trong thời gian ngắn",
   "sec.ev.temporary_password_set": "Đặt mật khẩu tạm cho một tài khoản",
   "sec.ev.account_password_set": "Một tài khoản tự đặt mật khẩu",
   "sec.d_unknown_user": "sai tên đăng nhập",
@@ -8898,7 +8899,7 @@
   "pp.tip_3": "Chỉ bạn đổi được ảnh của mình. Chủ máy và những người cùng nhóm với bạn thấy ảnh này.",
   "pp.tip_4": "Xoá ảnh là quay về chữ cái đầu của tên bạn.",
   "pw1.title": "Đặt mật khẩu của bạn",
-  "pw1.lead_first": "Mật khẩu tạm chỉ dùng được một lần, hãy đặt mật khẩu riêng.",
+  "pw1.lead_first": "Mật khẩu tạm chỉ dùng được tới khi bạn đặt mật khẩu riêng. Hãy đặt ngay bây giờ.",
   "pw1.lead_invite": "Chọn mật khẩu để vào Javis. Chỉ bạn biết mật khẩu này.",
   "pw1.current": "Mật khẩu tạm",
   "pw1.new": "Mật khẩu mới",
@@ -8913,5 +8914,11 @@
   "pw1.err_mismatch": "Hai mật khẩu mới chưa khớp.",
   "pw1.err_same": "Hãy chọn mật khẩu khác mật khẩu tạm.",
   "pw1.err_net": "Không kết nối được máy chủ. Thử lại sau ít phút.",
-  "pw1.err_link": "Link này không còn dùng được. Hãy xin người gửi một link mới."
+  "pw1.err_link": "Link này không còn dùng được. Hãy xin người gửi một link mới.",
+  "macc.security": "Bảo mật",
+  "macc.pw_title": "Đổi mật khẩu",
+  "macc.pw_current": "Mật khẩu hiện tại",
+  "macc.pw_info": "Đổi xong, các máy khác đang đăng nhập tài khoản này sẽ tự đăng xuất. Máy này vẫn giữ đăng nhập.",
+  "macc.pw_done": "Đã đổi mật khẩu.",
+  "macc.pw_err_current": "Nhập mật khẩu hiện tại."
 }

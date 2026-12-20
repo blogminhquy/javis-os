@@ -3,16 +3,18 @@
     python tests/run.py invites
 
 Contract:
-1. create: only for an existing, active account with no password (or reset=True); the link is /invite/<43-char
-   token>, valid 7 days; the store keeps the token's SHA-256 only, private to the server user, refused to engines.
+1. create: only for an existing, active account with no password (or reset=True); the link is /invite#<43-char
+   token> (the token in the fragment, never sent to the server), valid 7 days; the store keeps the token's SHA-256 only, private to the server user, refused to engines.
    A newer link replaces the account's earlier one. Logged without the token.
-2. GET /invite/<token> serves the set-password page to anyone, without looking the token up, with no-referrer and
-   no-store; the auth guard and route_access.json agree that the two invite paths are public and nothing else under
-   /invite/ is.
+2. GET /invite serves the set-password page to anyone, with no-referrer, no-store and no framing; the path form
+   /invite/<token> does not exist; the auth guard and route_access.json agree that exactly /invite and /invite/redeem
+   are public; the access log masks any /invite/<anything>.
 3. POST /invite/redeem: sets the password, uses the link up (one time), signs in. A weak password is refused without
    using the link up. Every link that does not work gets the same answer (no account enumeration): unknown, used,
-   expired, account removed, removed and made again under the same id, account with a password now, locked.
-4. Limits: wrong tokens count against the address (the sign-in limiter) and against a limit shared by every address.
+   expired, account removed, removed and made again under the same id, account with a password now, locked (locking
+   takes the link back, so it stays dead after the account is reopened), removed while redeeming.
+4. Limits: wrong tokens count against the address (the sign-in limiter) and its network (/24, /64). Failures from
+   every network together raise one alert per window and refuse nobody.
 5. reset=True takes the old password and the sessions away at once; the link sets a new one.
 6. revoke and the owner: revoke takes the links back; removing the account drops them; the owner is unaffected.
 7. D12: with no permission provider the password is set but no session is given (the account is paused).
@@ -56,7 +58,9 @@ def events(name):
 
 
 def token_of(made):
-    return made["url_path"][len(invites.URL_PREFIX):]
+    path, _, token = made["url_path"].partition("#")
+    assert path == invites.URL_PATH, made["url_path"]
+    return token
 
 
 def redeem(token, password="minh-rieng-123", client=None):
@@ -99,7 +103,7 @@ accounts.set_status("minh", accounts.ACTIVE)
 before = time.time()
 first = invites.create("lan")
 tok1 = token_of(first)
-check("1. the link is /invite/<token>", first["url_path"].startswith("/invite/") and invites.well_formed(tok1))
+check("1. the link is /invite#<token>", first["url_path"] == "/invite#" + tok1 and invites.well_formed(tok1))
 check("1. valid about 7 days", abs(first["expires"] - before - 7 * 86400) < 60)
 raw = invites.path().read_text(encoding="utf-8")
 check("1. the raw token is never stored", tok1 not in raw and invites._hash(tok1) in raw)
@@ -115,17 +119,21 @@ check("1. pending shows it without the token", invites.pending("lan") and "hash"
 
 # 2. the page and the guard
 cl = TestClient(main.app)
-page = cl.get(second["url_path"])
-check("2. GET /invite/<token> serves the page signed out", page.status_code == 200 and 'id="spHost"' in page.text)
-check("2. ... no-referrer, no-store", page.headers.get("referrer-policy") == "no-referrer"
-      and "no-store" in page.headers.get("cache-control", ""))
-check("2. any token gets the same page (nothing looked up)", cl.get("/invite/" + "x" * 43).text == page.text)
-check("2. the two invite paths are public to the guard",
-      main.invite_public_path("/invite/abc") and main.invite_public_path("/invite/redeem"))
-check("2. nothing deeper under /invite/ is", not main.invite_public_path("/invite/abc/def")
-      and not main.invite_public_path("/invite/") and not main.invite_public_path("/invites"))
-check("2. route classes", access.route_class("GET", "/invite/{token}") == "public"
-      and access.route_class("POST", "/invite/redeem") == "public" and access.route_class("POST", "/me/password") == "member")
+page = cl.get(second["url_path"])        # the client drops the fragment, as a browser does
+check("2. GET /invite serves the page signed out", page.status_code == 200 and 'id="spHost"' in page.text)
+check("2. ... no-referrer, no-store, no framing", page.headers.get("referrer-policy") == "no-referrer"
+      and "no-store" in page.headers.get("cache-control", "") and page.headers.get("x-frame-options") == "DENY"
+      and "frame-ancestors 'none'" in page.headers.get("content-security-policy", ""))
+check("2. the page never carries a token", tok2 not in page.text)
+check("2. the path form /invite/<token> does not exist", cl.get("/invite/" + tok2).status_code in (401, 404))
+check("2. the two invite paths are public to the guard, exactly",
+      "/invite" in main._AUTH_PUBLIC_EXACT and "/invite/redeem" in main._AUTH_PUBLIC_EXACT
+      and not any(p.startswith("/invite") for p in main._AUTH_PUBLIC_PREFIX))
+check("2. route classes", access.route_class("GET", "/invite") == "public"
+      and access.route_class("POST", "/invite/redeem") == "public" and access.route_class("POST", "/me/password") == "member"
+      and "GET /invite/{token}" not in access.table())
+import voice_privacy  # noqa: E402
+check("2. the access log masks a token in the path", voice_privacy.masked_target("/invite/" + tok2) == "/invite/-")
 
 # 3. redeem
 fresh_limits()
@@ -192,10 +200,34 @@ made = invites.create("tuan")
 accounts.set_status("tuan", accounts.LOCKED)
 r = redeem(token_of(made))
 check("3. a locked account: the same answer", r.json().get("error") == generic and not accounts.get("tuan")["has_password"])
+check("3. locking took the link back", invites.pending("tuan") is None
+      and any("locked" in (e.get("detail") or "") for e in events("invite_revoked")))
 accounts.set_status("tuan", accounts.ACTIVE)
 fresh_limits()
 r = redeem(token_of(made), "tuan-rieng-123")
-check("3. reopened, the same link works", r.status_code == 200 and accounts.sign_in("tuan", "tuan-rieng-123") == "tuan")
+check("3. reopened, the old link stays dead", r.status_code == 400 and not accounts.get("tuan")["has_password"])
+made = invites.create("tuan")
+r = redeem(token_of(made), "tuan-rieng-123")
+check("3. a new link works", r.status_code == 200 and accounts.sign_in("tuan", "tuan-rieng-123") == "tuan")
+
+# Removed while redeeming (the account goes between the check and the write): a link that does not work, not a 500.
+fresh_limits()
+accounts.create("vy", "Vy")
+made = invites.create("vy")
+_real_set = accounts.set_password
+
+
+def _gone(*a, **k):
+    raise accounts.AccountError("unknown")
+
+
+accounts.set_password = _gone
+try:
+    r = redeem(token_of(made), "vy-rieng-1234")
+finally:
+    accounts.set_password = _real_set
+check("3. removed while redeeming: the same answer, no 500", r.status_code == 400 and r.json().get("error") == generic,
+      r.text)
 
 # 4. limits
 fresh_limits()
@@ -207,14 +239,23 @@ r = redeem(token_of(good), "an-rieng-1234")
 check("4. too many wrong tokens from one address: 429", r.status_code == 429)
 check("4. ... even with a good token, which stays unused", invites.pending("an") is not None)
 fresh_limits()
-for _ in range(invites.GLOBAL_MAX_FAILS):
-    invites.note_failure()
-check("4. failures from every address together pause redeems", invites.blocked())
+for _ in range(invites.NETWORK_MAX_FAILS):
+    invites.note_failure(security_log.network_of("testclient") or "testclient")
+check("4. too many failures from the caller's network pause it", invites.network_blocked(
+    security_log.network_of("testclient") or "testclient"))
 r = redeem(token_of(good), "an-rieng-1234")
-check("4. ... for everyone", r.status_code == 429 and invites.pending("an") is not None)
+check("4. ... so its redeem is refused, the link unused", r.status_code == 429 and invites.pending("an") is not None)
+check("4. another network is not paused", not invites.network_blocked("203.0.113.0/24"))
 fresh_limits()
+alerts_before = len(events("invite_failures"))
+spread = [security_log.network_of(f"10.{i}.7.1") for i in range(invites.ALERT_FAILS + 5)]   # one each, many networks
+for net in spread:
+    invites.note_failure(net)
+check("4. failures from every network together raise one alert", len(events("invite_failures")) == alerts_before + 1)
+check("4. ... at alert level", security_log.level_of("invite_failures") == "alert")
+check("4. ... and pause none of those networks", not any(invites.network_blocked(n) for n in spread))
 r = redeem(token_of(good), "an-rieng-1234")
-check("4. after the pause the link works", r.status_code == 200)
+check("4. a good link still works for everyone", r.status_code == 200, r.text)
 check("4. token comparison is constant-time over every stored hash",
       "compare_digest" in (SERVER / "invites.py").read_text(encoding="utf-8"))
 
@@ -244,7 +285,7 @@ r = owner.post("/auth/login", data={"username": "admin", "password": "matkhau123
 check("6. the owner signs in as before", r.status_code == 200 and "must_change_password" not in r.json())
 check("6. the owner reaches owner routes", owner.get("/brains").status_code == 200)
 check("6. the owner's session can open an invite page and stays the owner",
-      owner.get("/invite/" + "z" * 43).status_code == 200 and owner.get("/auth/status").json()["user"] == "owner")
+      owner.get("/invite").status_code == 200 and owner.get("/auth/status").json()["user"] == "owner")
 
 # 7. D12
 fresh_limits()

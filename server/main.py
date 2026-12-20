@@ -386,6 +386,9 @@ _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/log
                       # /auth/logout: ending a session only takes access away, so every account can do it, also one
                       # the permission provider grants nothing (access.py). With no session it ends nothing.
                       "/auth/logout",
+                      # /invite, /invite/redeem (2026-12-20, invites.py): the invite page and its redeem call, before
+                      # anyone has a password. The token rides in the URL fragment and the body, never the path.
+                      "/invite", "/invite/redeem",
                       # /robots.txt (2026-11-09): crawlers must read it with no session, see bot_shield.py.
                       "/robots.txt",
                       "/brand-logo", "/brand-theme.css", "/tls-check",
@@ -446,14 +449,6 @@ _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/log
 # _direct_local_request(), which also refuses requests carrying a forwarding header. The in-process callers
 # (javis_schedule, the curl recipes the engines run) call 127.0.0.1 directly and send no such header.
 _AUTH_LOCAL_EXACT = ("/telegram/send-file", "/reminders", "/reminders/cancel", "/reminders/update")
-
-
-def invite_public_path(path: str) -> bool:
-    """The invite link's two public paths (2026-12-20, invites.py): GET /invite/<token> (the page, one segment, no
-    slash after it) and POST /invite/redeem. Written out instead of an "/invite/" prefix, so a route added under
-    /invite/ later is not public by accident. The token is the check, made in the redeem route."""
-    rest = path[len(invites.URL_PREFIX):] if path.startswith(invites.URL_PREFIX) else ""
-    return bool(rest) and "/" not in rest
 
 
 # While an account must replace a temporary password (accounts.must_change_password), its requests are held to these
@@ -534,8 +529,6 @@ async def _auth_guard(request: Request, call_next):
                   # Zalo's domain check fetches /zalo_verifier<code>.html (0.412.0). The route answers
                   # only codes the owner saved and 404s everything else, so nothing leaks.
                   or (path.startswith("/zalo_verifier") and path.endswith(".html") and "/" not in path[1:])
-                  # Invite links (2026-12-20): the page and the redeem call, before anyone has a password.
-                  or invite_public_path(path)
                   # Đường HTTP của plugin mà CHÍNH plugin khai là công khai (0.64.26). Chỉ hỏi
                   # khi đúng tiền tố, để request thường không phải đi tra danh sách plugin.
                   or ((path.startswith("/ext/") or path.startswith("/.well-known/"))
@@ -1995,13 +1988,15 @@ def _page_avatar(request) -> str:
 
 def set_password_page():
     """The small page where a person sets their own password (dashboard/set-password.html, 2026-12-20): an invite link
-    (GET /invite/<token>) or an account that signed in with a temporary password (GET /). Never cached, never sent on
-    as a referrer (the invite token is in the address), never kept by sw.js as the offline copy of "/"."""
+    (GET /invite, the token in the fragment) or an account that signed in with a temporary password (GET /). Never
+    cached, never sent on as a referrer, never framed by another page, never kept by sw.js as the offline copy of "/"."""
     html = (DASHBOARD_PATH / "set-password.html").read_text(encoding="utf-8")
     ver = _app_version() or "0"
     html = html.replace("?v=0", "?v=" + ver)
     return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate",
-                                       "Referrer-Policy": "no-referrer", "X-Javis-Member": "1"})
+                                       "Referrer-Policy": "no-referrer", "X-Javis-Member": "1",
+                                       "X-Frame-Options": "DENY",
+                                       "Content-Security-Policy": "frame-ancestors 'none'"})
 
 
 @app.get("/")
@@ -2752,6 +2747,9 @@ async def me_password(request: Request):
                             status_code=429)
     body = await _json_fields(request)
     first = accounts.must_change_password(who.user_id)
+    # Read before the change: it ends this session too, and a session that is gone reads as remembered, which would
+    # turn a "Keep me signed in" left unticked into a 30-day cookie.
+    keep = cfgmod.session_remembered(tok)
     try:
         await asyncio.to_thread(accounts.change_own_password, who.user_id, str(body.get("current_password") or ""),
                                 str(body.get("password") or ""))
@@ -2765,16 +2763,16 @@ async def me_password(request: Request):
     invites.revoke(who.user_id, why="the account set its own password")
     _sec(request, "account_password_set", user=who.user_id,
          detail="replaced a temporary password" if first else "changed its password")
-    keep = cfgmod.session_remembered(tok)
     return _session_cookie(JSONResponse({"ok": True}),
                            cfgmod.new_session(*security_log.request_meta(request), remember=keep, user=who.user_id),
                            request, remember=keep)
 
 
-@app.get("/invite/{token}")
-async def invite_page(token: str):
-    """The page of an invite link. It does not look the token up: the page is the same for every address, so opening
-    one tells nothing, and only POST /invite/redeem (limited per address and overall) says whether a link works."""
+@app.get("/invite")
+async def invite_page():
+    """The page of an invite link, `/invite#<token>`. The token is in the fragment, which the browser never sends: it
+    stays out of every log and proxy, and the page hands it to POST /invite/redeem in the body (then drops it from the
+    address bar). The page is the same for everyone, so opening it tells nothing."""
     return set_password_page()
 
 
@@ -2784,8 +2782,10 @@ async def invite_redeem(request: Request):
     does not work gets the same answer, so the form tells nothing about which accounts or links exist."""
     ip = security_log.client_ip(request) or "?"
     busy = localefmt.chu("Quá nhiều lần sai - thử lại sau ít phút.", "Too many failed attempts - try again in a few minutes.")
-    if _login_locked(ip) or invites.blocked():
-        _sec(request, "invite_refused", detail="too many failures" + ("" if _login_locked(ip) else " overall"))
+    network = security_log.network_of(ip) or ip
+    if _login_locked(ip) or invites.network_blocked(network):
+        _sec(request, "invite_refused", detail="too many failures from this " + ("address" if _login_locked(ip)
+                                                                                  else "network"))
         return JSONResponse({"ok": False, "error": busy}, status_code=429)
     body = await _json_fields(request)
     try:
@@ -2794,7 +2794,7 @@ async def invite_redeem(request: Request):
         if e.code == "weak_password":
             return _password_error("weak_password")
         _login_fail(ip, "#invite")
-        invites.note_failure()
+        invites.note_failure(network)
         _sec(request, "invite_refused", user=e.user, detail=e.reason)
         await asyncio.sleep(0.5)
         return JSONResponse({"ok": False, "error": localefmt.chu(

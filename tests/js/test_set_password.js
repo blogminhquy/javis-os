@@ -3,7 +3,8 @@
 
        node tests/js/test_set_password.js
 
-   - /invite/<token> is the invite mode, any other path the first sign-in; the token is taken only in its exact shape;
+   - /invite is the invite mode, any other path the first sign-in; the token comes from the #fragment only, in its
+     exact shape (the server never sees it);
    - the fields are checked before sending: the temporary password when it is asked, at least 8 characters, the same
      twice, and not the temporary password again;
    - the sign-in form hands the temporary password just typed to the screen (app.js), and the dashboard loads the
@@ -24,15 +25,24 @@ function check(name, fn) {
 
 const TOKEN = "A".repeat(40) + "-_9";
 check("the path says which screen", () => {
-  assert.equal(S.modeOf("/invite/" + TOKEN), "invite");
+  assert.equal(S.modeOf("/invite"), "invite");
+  assert.equal(S.modeOf("/invite/"), "invite");
+  assert.equal(S.modeOf("/invite/" + TOKEN), "first", "the path form is gone");
   assert.equal(S.modeOf("/"), "first");
   assert.equal(S.modeOf(""), "first");
 });
-check("the token is taken only in its exact shape", () => {
-  assert.equal(S.tokenOf("/invite/" + TOKEN), TOKEN);
-  assert.equal(S.tokenOf("/invite/short"), "");
-  assert.equal(S.tokenOf("/invite/" + TOKEN + "/x"), "");
-  assert.equal(S.tokenOf("/"), "");
+check("the token comes from the fragment only, in its exact shape", () => {
+  assert.equal(S.tokenOf("#" + TOKEN), TOKEN);
+  assert.equal(S.tokenOf(TOKEN), TOKEN);
+  assert.equal(S.tokenOf("#short"), "");
+  assert.equal(S.tokenOf("#" + TOKEN + "x"), "");
+  assert.equal(S.tokenOf(""), "");
+});
+check("the page drops the token from the address bar and posts it in the body", () => {
+  const src = read("set-password.js");
+  assert.match(src, /history\.replaceState\(null, "", loc\.pathname/);
+  assert.match(src, /\{ token: token, password: pass\.input\.value \}/);
+  assert.match(src, /tokenOf\(loc\.hash\)/);
 });
 check("an invite needs a new password, twice, of 8 characters", () => {
   assert.equal(S.problem(null, "", ""), "pw1.err_empty");
@@ -45,6 +55,35 @@ check("a first sign-in also needs the temporary password, and a different new on
   assert.equal(S.problem("", "longenough", "longenough"), "pw1.err_current");
   assert.equal(S.problem("temp1234", "temp1234", "temp1234"), "pw1.err_same");
   assert.equal(S.problem("temp1234", "longenough", "longenough"), "");
+});
+check("changing one's own password needs the current one, in its own words", () => {
+  assert.equal(S.problem("", "longenough", "longenough", "change"), "macc.pw_err_current");
+  assert.equal(S.problem("mine12345", "longenough", "longenough", "change"), "");
+  assert.equal(S.problem("mine12345", "short", "short", "change"), "pw1.err_short");
+});
+check("a paused account disables the form and keeps the message", () => {
+  const src = read("set-password.js");
+  assert.match(src, /if \(d && d\.paused\)/);
+  assert.match(src, /x\.disabled = true/);
+});
+check("the member Account page has a collapsed Security section with the change form", () => {
+  const src = read("member-account.js");
+  assert.match(src, /securityHtml\(\) \+ dangerHtml\(\)/, "before the danger zone");
+  assert.match(src, /var secOpen = false/, "collapsed at first");
+  assert.match(src, /mode: "change", onDone: function \(\) \{ toast\(t\("macc\.pw_done"\)\); \}/, "toast, no reload");
+  assert.match(src, /info_\.body\(esc\(t\("macc\.pw_info"\)\)\)/, "the note sits behind the (i)");
+  const html = read("index.html");
+  const lazy = JSON.parse(html.match(/<script id="javis-lazy" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  const acc = lazy.account.map((u) => u.split("?")[0]);
+  assert.ok(acc.indexOf("/static/set-password.js") >= 0 && acc.indexOf("/static/set-password.js") < acc.indexOf("/static/member-account.js"));
+  assert.ok(acc.indexOf("/static/set-password.css") >= 0);
+  const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
+  for (const k of ["macc.security", "macc.pw_title", "macc.pw_current", "macc.pw_info", "macc.pw_done", "macc.pw_err_current"]) {
+    assert.ok(vi[k] && en[k], k);
+    assert.ok(!/[\u2013\u2014]/.test(vi[k] + en[k]), k);
+  }
+  assert.equal(vi["macc.pw_title"], "Đổi mật khẩu");
+  assert.equal(vi["macc.pw_current"], "Mật khẩu hiện tại");
 });
 check("the sign-in form hands the temporary password over, loading the screen only then", () => {
   const app = read("app.js");
@@ -77,7 +116,8 @@ check("every screen word is in both dictionaries, with no em dash", () => {
   }
   assert.equal(vi["pw1.title"], "Đặt mật khẩu của bạn");
   assert.equal(vi["pw1.submit"], "Lưu và vào Javis");
-  assert.equal(vi["pw1.lead_first"], "Mật khẩu tạm chỉ dùng được một lần, hãy đặt mật khẩu riêng.");
+  assert.ok(!/một lần/.test(vi["pw1.lead_first"]) && /until you set your own/.test(en["pw1.lead_first"]),
+    "the temporary password works until replaced");
   assert.ok(!/[\u2013\u2014]/.test(src + read("set-password.css") + read("set-password.html")));
 });
 

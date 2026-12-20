@@ -8553,6 +8553,7 @@
   "sec.ev.invite_refused": "Refused an invite link",
   "sec.ev.invite_expired": "An invite link ran out",
   "sec.ev.invite_revoked": "Took back an invite link",
+  "sec.ev.invite_failures": "Many failed invite links in a short time",
   "sec.ev.temporary_password_set": "Gave an account a temporary password",
   "sec.ev.account_password_set": "An account set its own password",
   "sec.d_unknown_user": "unknown username",
@@ -8898,7 +8899,7 @@
   "pp.tip_3": "Only you can change your picture. The owner and the people in your teams see it.",
   "pp.tip_4": "Removing it brings back the first letter of your name.",
   "pw1.title": "Set your password",
-  "pw1.lead_first": "The temporary password works only once. Set a password of your own.",
+  "pw1.lead_first": "The temporary password only works until you set your own. Set it now.",
   "pw1.lead_invite": "Choose a password to get into Javis. Only you will know it.",
   "pw1.current": "Temporary password",
   "pw1.new": "New password",
@@ -8913,5 +8914,11 @@
   "pw1.err_mismatch": "The two new passwords do not match.",
   "pw1.err_same": "Choose a password different from the temporary one.",
   "pw1.err_net": "Could not reach the server. Try again in a few minutes.",
-  "pw1.err_link": "This link no longer works. Ask whoever sent it for a new one."
+  "pw1.err_link": "This link no longer works. Ask whoever sent it for a new one.",
+  "macc.security": "Security",
+  "macc.pw_title": "Change password",
+  "macc.pw_current": "Current password",
+  "macc.pw_info": "Once it is changed, other devices signed in to this account are signed out. This device stays signed in.",
+  "macc.pw_done": "Password changed.",
+  "macc.pw_err_current": "Type your current password."
 }
