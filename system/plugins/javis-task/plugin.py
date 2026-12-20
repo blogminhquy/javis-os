@@ -602,44 +602,58 @@ async def _account_op(op: str, args: dict, ctx, who: str) -> str:
         return loi
     import asyncio
     if op == "add":
-        why = await asyncio.to_thread(account_background.create_refusal, who, "task", ctx.vault_root)
-        if why:
-            return "ERROR: " + why
-        route = str((args or {}).get("route") or "auto").strip() or "auto"
-        if route != "auto":
-            return chu("ERROR: việc của tài khoản chỉ chạy kiểu auto, không chạy quy trình. Chưa giao việc.",
-                       "ERROR: an account's job runs on the auto route only, not a workflow. Nothing was queued.")
-        chat, _sid = account_background.origin_chat()
-        if not chat:
-            return chu("ERROR: không biết khung chat để báo kết quả nên chưa giao việc.",
-                       "ERROR: no chat to report the result to, so nothing was queued.")
-        view = await asyncio.to_thread(_OwnJobs(f, who).board_view, ctx.vault_root)
-        own = {str(t.get("id") or "") for ts in (view.get("columns") or {}).values() for t in ts}
-        deps = [d.strip() for d in str((args or {}).get("deps") or "").split(",") if d.strip()]
-        if any(d not in own for d in deps):
-            return chu("ERROR: deps chỉ nhận mã việc của chính bạn. Chưa giao việc.",
-                       "ERROR: deps may only name your own jobs. Nothing was queued.")
-        out = _them(dict(args or {}, chat_id=chat, route="auto"), ctx)
-        if out.startswith("ERROR"):
-            return out
-        if await asyncio.to_thread(account_background.own_brain, who, ctx.vault_root):
-            # C7: the account's jobs on its own Sub Brain start without the board's orchestration switch
-            # (tasks._own_board_account), so the "will not run" warning does not apply there.
-            try:
-                muc = str((await asyncio.to_thread(f.board_view, ctx.vault_root)).get("orchestration") or "off")
-            except Exception:
-                muc = "off"
-            out = out.replace(_paused(muc=muc), chu("Việc chạy nền trong bộ não riêng của bạn, kết quả tự về khung "
-                                                    "chat này.", "The job runs in your own sub brain; the result "
-                                                    "comes back to this chat."))
-            note = chu("Việc của bạn nằm ở mục Việc nền của tôi trong trang Tài khoản.",
-                       "Your jobs are under My background work on the Account page.")
-        else:
-            note = chu("Tài khoản này không mở trang Nhiệm vụ: việc của bạn nằm ở mục Việc nền của tôi trong trang Tài "
-                       "khoản. Nếu điều phối của bộ não này đang tắt, nhờ chủ máy bật AI tự vận hành.",
-                       "This account has no Tasks page: its jobs are under My background work on the Account page. If "
-                       "orchestration of this brain is off, ask the owner to turn it on.")
-        return out + "\n" + note
+        async with account_background.create_lock(who):   # the cap check and the write, one at a time per account
+            return await _account_add(args, ctx, who, f)
+    return await _account_other(op, args, ctx, who, f)
+
+
+async def _account_add(args: dict, ctx, who: str, f) -> str:
+    """op=add for an account (C7): see `_account_op`. Runs under the account's create lock."""
+    import asyncio
+    import account_background
+    why = await asyncio.to_thread(account_background.create_refusal, who, "task", ctx.vault_root)
+    if why:
+        return "ERROR: " + why
+    route = str((args or {}).get("route") or "auto").strip() or "auto"
+    if route != "auto":
+        return chu("ERROR: việc của tài khoản chỉ chạy kiểu auto, không chạy quy trình. Chưa giao việc.",
+                   "ERROR: an account's job runs on the auto route only, not a workflow. Nothing was queued.")
+    chat, _sid = account_background.origin_chat()
+    if not chat:
+        return chu("ERROR: không biết khung chat để báo kết quả nên chưa giao việc.",
+                   "ERROR: no chat to report the result to, so nothing was queued.")
+    view = await asyncio.to_thread(_OwnJobs(f, who).board_view, ctx.vault_root)
+    own = {str(t.get("id") or "") for ts in (view.get("columns") or {}).values() for t in ts}
+    deps = [d.strip() for d in str((args or {}).get("deps") or "").split(",") if d.strip()]
+    if any(d not in own for d in deps):
+        return chu("ERROR: deps chỉ nhận mã việc của chính bạn. Chưa giao việc.",
+                   "ERROR: deps may only name your own jobs. Nothing was queued.")
+    out = _them(dict(args or {}, chat_id=chat, route="auto"), ctx)
+    if out.startswith("ERROR"):
+        return out
+    if await asyncio.to_thread(account_background.own_brain, who, ctx.vault_root):
+        # C7: the account's jobs on its own Sub Brain start without the board's orchestration switch
+        # (tasks._own_board_account), so the "will not run" warning does not apply there.
+        try:
+            muc = str((await asyncio.to_thread(f.board_view, ctx.vault_root)).get("orchestration") or "off")
+        except Exception:
+            muc = "off"
+        out = out.replace(_paused(muc=muc), chu("Việc chạy nền trong bộ não riêng của bạn, kết quả tự về khung "
+                                                "chat này.", "The job runs in your own sub brain; the result "
+                                                "comes back to this chat."))
+        note = chu("Việc của bạn nằm ở mục Việc nền của tôi trong trang Tài khoản.",
+                   "Your jobs are under My background work on the Account page.")
+    else:
+        note = chu("Tài khoản này không mở trang Nhiệm vụ: việc của bạn nằm ở mục Việc nền của tôi trong trang Tài "
+                   "khoản. Nếu điều phối của bộ não này đang tắt, nhờ chủ máy bật AI tự vận hành.",
+                   "This account has no Tasks page: its jobs are under My background work on the Account page. If "
+                   "orchestration of this brain is off, ask the owner to turn it on.")
+    return out + "\n" + note
+
+
+async def _account_other(op: str, args: dict, ctx, who: str, f) -> str:
+    """op=list, cancel, answer, accept, fix for an account (C7): its own jobs only."""
+    import asyncio
     if op == "list":
         return await asyncio.to_thread(_with_feature, _liet_ke, args, ctx, _OwnJobs(f, who))
     if op == "cancel":

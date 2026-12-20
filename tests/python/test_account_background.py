@@ -498,20 +498,78 @@ async def run():
           not any(tf.store.get_task(t["id"])["user_id"] == "lan" for t in tf._scan_candidates(set())),
           [t["id"] for t in tf._scan_candidates(set())])
 
-    async def slow(*a, **k):
-        await asyncio.sleep(5)
-        yield {"type": "final", "content": "late"}
+    CLEAN, SEEN_USER = [], []
+
+    async def slow(user_id, root, prompt, **k):
+        tok = turn_context.bind(identity.stamp_turn(turn_context.make("background"), identity.user(user_id), root))
+        try:
+            await asyncio.sleep(5)
+            yield {"type": "final", "content": "late"}
+        finally:
+            turn_context.reset(tok)       # raises when run in another context than the bind
+            CLEAN.append("reset")
+
+    async def steady(user_id, root, prompt, **k):
+        tok = turn_context.bind(identity.stamp_turn(turn_context.make("background"), identity.user(user_id), root))
+        try:
+            for i in range(3):
+                await asyncio.sleep(0.01)
+                SEEN_USER.append(identity.turn_user(turn_context.current()))
+                yield {"type": "text", "content": f"step {i}"}
+            yield {"type": "final", "content": "FINAL ANSWER"}
+        finally:
+            turn_context.reset(tok)
+            CLEAN.append("steady-reset")
     real_runner = account_background._RUNNER
-    account_background.set_runner(slow)
     try:
+        account_background.set_runner(slow)
         eng = account_background.AccountEngine("minh", str(SHOP), "suggest", "t")
         eng.max_wall_s = 0.2
         t0 = time.monotonic()
         evs = [ev async for ev in eng.query("x")]
         check("12. a run past the background time cap is stopped", time.monotonic() - t0 < 2
               and evs and evs[-1]["type"] == "error", evs)
+        check("12. ... and its own cleanup ran in its own context", CLEAN == ["reset"], CLEAN)
+        account_background.set_runner(steady)
+        eng = account_background.AccountEngine("minh", str(SHOP), "suggest", "t")
+        eng.max_wall_s = 30
+        evs = [ev async for ev in eng.query("x")]
+        check("12. with a cap set, the final answer is kept and no error follows it",
+              evs and evs[-1] == {"type": "final", "content": "FINAL ANSWER"}
+              and not any(e["type"] == "error" for e in evs), evs)
+        check("12. ... the turn the runner bound is seen in every later step", SEEN_USER == ["minh"] * 3
+              and CLEAN[-1] == "steady-reset", (SEEN_USER, CLEAN))
     finally:
         account_background.set_runner(real_runner)
+
+    # two creates at once cannot both pass the cap check (one lock per account around check and write)
+    have = account_background.counts("minh")["reminder"]
+    real_cap = account_background.MAX_REMINDERS
+    account_background.MAX_REMINDERS = have + 1
+    try:
+        outs = await asyncio.gather(*[as_user("minh", lambda n=n: sched_shop({
+            "op": "create", "name": f"Cung luc {n}", "prompt": "x", "schedule": "0 8 * * *"}), sid_minh)
+            for n in (1, 2)])
+    finally:
+        account_background.MAX_REMINDERS = real_cap
+    check("12. two creates at once: exactly one passes the cap", account_background.counts("minh")["reminder"] == have + 1
+          and sum(1 for o in outs if str(o).startswith("ERROR")) == 1, outs)
+
+    # two brains sharing a list name: cancel and switch find the one that keeps the item
+    real_label = account_background._brain_label
+    account_background._brain_label = lambda root: "Same" if str(root) in (str(SHOP), str(LANB)) else real_label(root)
+    try:
+        rem_id = mine[0]["id"]
+        res = await account_background.switch_reminder("minh", "Same", rem_id, False)
+        check("12. two brains with one name: the item's own brain is found",
+              res.get("ok") and next(x for x in rf._load(str(SHOP))["reminders"] if x["id"] == rem_id)["status"]
+              == "paused", res)
+        res = await account_background.switch_reminder("minh", "Same", rem_id, True)
+        check("12. ... both ways", res.get("ok"), res)
+        res = await account_background.switch_loop("minh", "Same", "doc-tin", True)
+        check("12. ... and never another account's item under the same name", res.get("code") == "not_found", res)
+    finally:
+        account_background._brain_label = real_label
 
     # ---- 13. the owner's edits keep the account key (review 2026-12-20) ----
     r = owner_cl.post("/loops", data={"name": "Doc tin", "slug": "doc-tin", "body": "Tom tat tin moi va gui",

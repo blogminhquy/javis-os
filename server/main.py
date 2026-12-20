@@ -25311,8 +25311,9 @@ async def _account_background_stream(user_id, root, prompt, *, mode="suggest", t
     """The engine run of one step of an account's background work (C7, account_background.AccountEngine): a Kanban
     job's specifier, worker or checker, a reminder's job, a loop round or its check. The account's own confined lane,
     exactly as its chat runs (`_member_answer`): its model, hub tools only from a turn stamped with it (so the hub caps
-    every connection at the account's level and writes only where `access.brain_writable` says), at `mode`. The
-    owner's background engine, shell, plan sign-ins and personal prompt are never used. Yields the engine contract's
+    every connection at the account's level and writes only where `access.brain_writable` says), at `mode`. It never
+    runs on the owner's background engine chain, never gets a shell and never sees the owner's personal prompt; the
+    model it runs on is chosen as the next paragraph says, on the owner's key or plan. Yields the engine contract's
     events ("text", "tool_call", "error", then one "final").
 
     Which engine and whose plan: the account's own main model when it picked one (granted by the owner), else the

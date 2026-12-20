@@ -802,14 +802,18 @@ không tạo gì (như trước). Luật nằm ở `server/account_background.py
   hub theo từng lời gọi, nên việc lặp `full` của tài khoản không làm được gì quá mức kết nối được cấp. Lượt đó mang
   `hub_mode`; `mcp_hub.handle_http` không bao giờ phục vụ khoá của lượt đó cao hơn mức này, dù cấu hình engine gửi
   header gì (Grok được cấp quyền gốc cũng mang đúng mức của việc, `_grok_member_granted_stream(mode=)`). Không shell,
-  không prompt cá nhân của chủ. Trần thời gian `JAVIS_BG_MAX_WALL_S` áp cho mỗi lần chạy (`AccountEngine.max_wall_s`).
+  không prompt cá nhân của chủ. Trần thời gian `JAVIS_BG_MAX_WALL_S` áp cho mỗi lần chạy (`AccountEngine.max_wall_s`):
+  một tác vụ bơm đọc runner từ đầu tới cuối trong MỘT ngữ cảnh và đổ vào hàng đợi, bên đọc chờ hàng đợi với thời gian còn
+  lại, hết giờ thì huỷ tác vụ bơm. Đừng bọc từng `__anext__` bằng `asyncio.wait_for`: trên Python 3.10, 3.11 mỗi bước
+  chạy trong task mới với ngữ cảnh chép, lượt mà runner gắn bị mất và `turn_context.reset` ném lỗi.
 - **Model và gói của ai (chốt 2026-12-20):** `main._member_background_cfg`: model chính tài khoản tự chọn (còn chạy
   được và còn được cấp), không thì model việc nền chủ đặt ở trang Models (`aux_engine.read_spec`, có phanh ngân sách),
   không thì model chính của máy. Cả ba đều tiêu khoá API hoặc gói đăng ký của CHỦ. Gói đăng ký (Claude, ChatGPT, Grok,
   Antigravity) chạy việc của nhiều người là kiểu dùng chung tài khoản mà điều khoản gói có thể không cho; khuyên chủ đặt
   model việc nền là khoá API. Changelog và docstring nói rõ điều này.
 - **Trần mỗi tài khoản (chốt 2026-12-20):** tối đa 20 nhắc hẹn còn sống, 5 việc lặp, 20 việc Kanban đang chờ
-  (`account_background.MAX_*`, kiểm trong `create_refusal`); lặp thưa nhất 15 phút (`MIN_REPEAT_MIN`: cron, repeat của
+  (`account_background.MAX_*`, kiểm trong `create_refusal`, công cụ giữ `create_lock(tài khoản)` quanh lần kiểm và lần
+  ghi nên hai lệnh tạo cùng lúc không vượt trần); lặp thưa nhất 15 phút (`MIN_REPEAT_MIN`: cron, repeat của
   nhắc hẹn, chu kỳ việc lặp, cả file viết tay qua `self_improve._norm_loop`); một việc Kanban chạy một lúc
   (`tasks.ACCOUNT_RUNNING_MAX`, ở `_scan_candidates` và lúc nhận việc).
 - **Giữ lại:** trước mỗi lần chạy hỏi `account_background.hold_reason` (tài khoản mở, đúng bản ghi tài khoản, còn
@@ -829,7 +833,8 @@ không tạo gì (như trước). Luật nằm ở `server/account_background.py
 - **Trang của tài khoản:** thẻ "Việc nền của tôi" ở trang Tài khoản (`dashboard/member-background.js`), route member
   `GET /me/background`, `POST /me/background/cancel`, `POST /me/background/switch`
   (`server/routes/account_background.py`). Chỉ việc của chính nó; việc của người khác trả 404; chủ nhận 400. Brain gửi
-  cho trang là tên trong danh sách brain, không bao giờ là đường dẫn thư mục. Việc lặp mới tạo đang tắt, tài khoản bật ở
+  cho trang là tên trong danh sách brain, không bao giờ là đường dẫn thư mục; hai brain trùng tên thì máy chủ chọn đúng
+  brain đang giữ việc đó của tài khoản (`_find_root` theo tên, loại và mã việc). Việc lặp mới tạo đang tắt, tài khoản bật ở
   thẻ này (bật lại hỏi `hold_reason` trước); công tắc theo đúng trạng thái bật của việc lặp, lý do tạm dừng hiện dưới
   tên.
 - Test: `tests/python/test_account_background.py`, `tests/js/test_member_background.js`.

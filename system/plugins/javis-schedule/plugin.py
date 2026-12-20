@@ -947,6 +947,13 @@ async def _account_schedule(op: str, args: dict, vault_root: str, who: str) -> s
         return "ERROR: no chat to report the result to, so nothing was created."
     notify_only = bool(args.get("notify_only") or False)
     kind = _route_kind(schedule, notify_only)
+    async with account_background.create_lock(who):     # the cap check and the write, one at a time per account
+        return await _account_create(args, vault_root, who, kind, name, prompt, schedule, chat, notify_only)
+
+
+async def _account_create(args, vault_root, who, kind, name, prompt, schedule, chat, notify_only) -> str:
+    """The write of an account's op=create (C7), under its create lock (`_account_schedule`)."""
+    import account_background
     why = await asyncio.to_thread(account_background.create_refusal, who, kind, vault_root)
     if why:
         return "ERROR: " + why

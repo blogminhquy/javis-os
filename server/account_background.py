@@ -204,6 +204,22 @@ def create_refusal(who, kind, root) -> str:
         return localefmt.chu("Chưa kiểm tra được quyền, chưa tạo gì.", "Could not check access, nothing was created.")
 
 
+_CREATE_LOCKS: dict = {}
+
+
+def create_lock(uid):
+    """One asyncio lock per account (and event loop): the tools hold it around their cap check and the write, so two
+    creates of one account at once cannot both pass the check and go one over a cap."""
+    import asyncio
+    key = (id(asyncio.get_running_loop()), identity.clean_user_id(uid))
+    lock = _CREATE_LOCKS.get(key)
+    if lock is None:
+        if len(_CREATE_LOCKS) > 500:
+            _CREATE_LOCKS.clear()
+        lock = _CREATE_LOCKS[key] = asyncio.Lock()
+    return lock
+
+
 def counts(uid) -> dict:
     """{"reminder": live reminders, "loop": loops, "task": queued jobs} of this account, every brain."""
     items = own_items(uid)
@@ -336,30 +352,51 @@ class AccountEngine:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + cap
         agen = _RUNNER(self.user_id, self.brain_root, str(prompt or ""), mode=self.javis_mode,
-                       tag=self.tag, role=self.role, engine=self).__aiter__()
+                       tag=self.tag, role=self.role, engine=self)
+        # The runner binds its turn in its first step and resets it in its `finally`, so the whole generator must run
+        # in ONE context: a pump task reads it start to end and feeds a queue. Waiting with a timeout on each step
+        # instead (asyncio.wait_for on __anext__) runs every step in a fresh task with a copied context on Python
+        # 3.10/3.11: the binding is lost after the first step and the reset raises. On the cap the pump is cancelled,
+        # so the runner's cleanup runs in its own context too.
+        queue: asyncio.Queue = asyncio.Queue()
+        done = object()
+
+        async def pump():
+            try:
+                async for ev in agen:
+                    queue.put_nowait(ev)
+                queue.put_nowait(done)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - handed to the reader, which reports a failed run
+                queue.put_nowait(e)
+
+        task = asyncio.create_task(pump())
         try:
             while True:
                 if cap > 0:
                     left = deadline - loop.time()
                     if left <= 0:
                         raise asyncio.TimeoutError
-                    ev = await asyncio.wait_for(agen.__anext__(), left)
+                    item = await asyncio.wait_for(queue.get(), left)
                 else:
-                    ev = await agen.__anext__()
-                yield ev
-        except StopAsyncIteration:
-            return
+                    item = await queue.get()
+                if item is done:
+                    return
+                if isinstance(item, BaseException):
+                    raise item
+                yield item
         except asyncio.TimeoutError:
-            yield {"type": "error", "content": localefmt.chu(f"Việc chạy quá {int(cap)} giây nên đã dừng.",
-                                                              f"The run went past {int(cap)} seconds and was stopped.")}
+            secs = max(1, round(cap))
+            yield {"type": "error", "content": localefmt.chu(f"Việc chạy quá {secs} giây nên đã dừng.",
+                                                              f"The run went past {secs} seconds and was stopped.")}
         except Exception as e:  # noqa: BLE001 - an engine error is a failed run, never a crash of the worker
             print(f"[account_background] run of {self.user_id} failed: {type(e).__name__}: {e}", file=sys.stderr)
             yield {"type": "error", "content": localefmt.chu("Việc chạy lỗi.", "The run failed.")}
         finally:
-            try:
-                await agen.aclose()
-            except Exception:  # noqa: BLE001
-                pass
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 def engine_for_turn(brain_root, mode, tag, role="") -> Optional[AccountEngine]:
@@ -450,9 +487,26 @@ def own_items(uid) -> dict:
     return out
 
 
-def _find_root(brain) -> str:
+def _holds(root, uid, kind, item_id) -> bool:
+    """Does brain folder `root` keep this account's own `kind` item ("reminder" or "loop") with id `item_id`."""
+    try:
+        if kind == "reminder":
+            rf = _FEATURES.get("reminders")
+            r = next((x for x in rf._load(root).get("reminders", []) if x.get("id") == item_id), None) if rf else None
+            return bool(r) and mine(r, uid)
+        if kind == "loop":
+            lf = _FEATURES.get("loops")
+            lp = lf.get_loop(root, item_id) if lf else None
+            return bool(lp) and mine(lp, uid)
+    except Exception:  # noqa: BLE001
+        return False
+    return False
+
+
+def _find_root(brain, uid="", kind="", item_id="") -> str:
     """A brain folder the scheduler knows, matched by its resolved path (the tools) or by its name in the brain list
-    (the account's page, which never sees a path); "" when it is none of them."""
+    (the account's page, which never sees a path); "" when it is none of them. Two brains may share a list name: then
+    the one that keeps this account's item (`uid`, `kind`, `item_id`) is the one, and "" when none or both do."""
     want = str(brain or "")
     if not want:
         return ""
@@ -471,6 +525,8 @@ def _find_root(brain) -> str:
             return root
         if not want_r and _brain_label(root) == want and root not in named:
             named.append(root)
+    if len(named) > 1 and uid and kind and item_id:
+        named = [r for r in named if _holds(r, uid, kind, item_id)]
     return named[0] if len(named) == 1 else ""
 
 
@@ -490,7 +546,7 @@ async def cancel(uid, kind, brain, item_id) -> dict:
             return missing
         res = await tf.cancel(item_id, reason="", by="account")
         return {"ok": bool(res.get("ok")), "error": res.get("error") or ""}
-    root = await asyncio.to_thread(_find_root, brain)
+    root = await asyncio.to_thread(_find_root, brain, uid, kind, item_id)
     if not root:
         return missing
     if kind == "reminder":
@@ -527,7 +583,7 @@ async def switch_loop(uid, brain, slug, on: bool) -> dict:
     missing = {"ok": False, "code": "not_found", "error": localefmt.chu("Không thấy việc này.", "No such item.")}
     if not uid or uid == identity.OWNER_ID or lf is None:
         return missing
-    root = await asyncio.to_thread(_find_root, brain)
+    root = await asyncio.to_thread(_find_root, brain, uid, "loop", str(slug or ""))
     if not root:
         return missing
 
@@ -555,7 +611,7 @@ async def switch_reminder(uid, brain, rid, on: bool) -> dict:
     missing = {"ok": False, "code": "not_found", "error": localefmt.chu("Không thấy việc này.", "No such item.")}
     if not uid or uid == identity.OWNER_ID or rf is None:
         return missing
-    root = await asyncio.to_thread(_find_root, brain)
+    root = await asyncio.to_thread(_find_root, brain, uid, "reminder", str(rid or ""))
     if not root:
         return missing
 
