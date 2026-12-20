@@ -19,7 +19,7 @@ NHỮNG THAY ĐỔI TRÊN MÁY NÀY
 
 QUYỀN RIÊNG TƯ
 
-JAVIS OS chạy trên chính máy của bạn. Không theo dõi, không gửi số liệu sử dụng. Javis không chuyển thông tin sang hệ thống khác trên mạng trừ khi bạn yêu cầu. Ví dụ: nhà cung cấp AI bạn chọn sẽ nhận những tin nhắn bạn gửi cho nó, và một kết nối bạn thêm vào (Telegram, Zalo, Google...) sẽ trao đổi dữ liệu với dịch vụ đó.
+JAVIS OS chạy trên chính máy của bạn. Javis không chuyển thông tin sang hệ thống khác trên mạng trừ khi bạn yêu cầu. Ví dụ: nhà cung cấp AI bạn chọn sẽ nhận những tin nhắn bạn gửi cho nó, và một kết nối bạn thêm vào (Telegram, Zalo, Google...) sẽ trao đổi dữ liệu với dịch vụ đó. Có một ngoại lệ: mỗi ngày một lần Javis gửi một mã ngẫu nhiên, số phiên bản và việc có đang dùng gói trả phí hay không, để chúng tôi biết có bao nhiêu máy đang cài Javis. Không gửi tên, nội dung trò chuyện, file hay dữ liệu. Tắt bằng công tắc ở cuối trang Cài đặt.
 
 Tự nó, Javis chỉ tải các file công khai từ GitHub và PyPI để xem có bản cập nhật hay không, và giữ các công cụ AI dòng lệnh ở bản mới qua trình cập nhật của chính hãng.
 

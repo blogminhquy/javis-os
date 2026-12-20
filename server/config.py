@@ -226,6 +226,10 @@ _DEFAULT = {
     # nào cũng bắt đầu ở trạng thái này. Bật lên là quyết định CÓ Ý THỨC của chủ workspace,
     # kèm trách nhiệm tự công bố nội dung AI theo luật/điều khoản nền tảng nơi họ đăng.
     "image": {"strip_c2pa": False},
+    # Daily install count (install_ping.py, decided 2026-12-14): once a day a random install id, the app version and
+    # whether a permission provider is active go to the counting server. On by default; the switch at the bottom of
+    # the Settings page sets this to False, and then nothing at all is sent. See PRIVACY.md.
+    "install_ping": True,
     # Vùng cache media của brain: attachments/ + inbox/. Ảnh là NGUYÊN LIỆU đi qua, không
     # phải tri thức - đọc xong rút thành .md là đủ dùng, nên chúng tự hết hạn thay vì nằm
     # mãi làm phình đĩa VPS. Muốn giữ ảnh lâu dài thì đấu kho ngoài (Drive), đừng để Javis ôm.

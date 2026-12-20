@@ -19,7 +19,7 @@ CHANGES ON THIS COMPUTER
 
 PRIVACY
 
-JAVIS OS runs on your own computer. It has no tracking and sends no usage statistics. It does not transfer information to other networked systems unless you ask it to. For example, the AI provider you choose receives the messages you send it, and a connection you add (Telegram, Zalo, Google and so on) exchanges data with that service.
+JAVIS OS runs on your own computer. It does not transfer information to other networked systems unless you ask it to. For example, the AI provider you choose receives the messages you send it, and a connection you add (Telegram, Zalo, Google and so on) exchanges data with that service. There is one exception: once a day it sends a random install ID, its version number and whether a paid add-on is active, so we know how many machines run Javis. No names, chats, files or data. Turn it off with the switch at the bottom of Settings.
 
 On its own, Javis only downloads public files from GitHub and PyPI to see whether an update exists, and keeps the AI command-line tools up to date through their vendors' own updaters.
 

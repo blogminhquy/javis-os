@@ -50,6 +50,11 @@ def bat_dau(chat_id: str, vault, msg_id: int = 0, user_text: str = "") -> str:
         _DANG[khoa] = {"chat_id": str(chat_id).strip(), "vault": _chuan(vault), "at": time.time(),
                        "msg_id": int(msg_id or 0), "user_text": str(user_text or "")}
         _SONG[khoa] = {"chat_id": str(chat_id).strip(), "msg_id": int(msg_id or 0)}
+    try:   # a web chat turn begins: real activity for the daily install count (never blocks, never raises)
+        import install_ping
+        install_ping.poke("activity")
+    except Exception:  # noqa: BLE001
+        pass
     return khoa
 
 

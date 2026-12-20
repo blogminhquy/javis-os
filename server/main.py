@@ -191,6 +191,7 @@ import usage_index   # dashboard token: index log thô Claude+Codex + query summ
 import usage_parsers as up_parsers   # bảng giá + khớp model, dùng chung với indexer
 import usage_saving   # tiết kiệm đối chứng ngược, mốc sự kiện, dự báo, ngân sách
 import context_runtime   # Phase 0-8: trace + Registry/Resolver/Compiler + canary paths
+import install_ping      # daily install count: a turn starting is activity (install_ping.py)
 import turn_context      # who is talking in this turn, for tool hooks (`turn` in pre/post_tool_call)
 import identity          # which account a request or a dashboard turn belongs to
 import accounts          # the accounts of this install besides the owner's
@@ -7995,6 +7996,14 @@ async def _warm_shared_ssl():
 
 
 @app.on_event("startup")
+async def _install_count_on_start():
+    """The daily install count (install_ping.py): the server starting is activity. Starts a daemon thread and returns
+    at once; with no counting server configured, or the Settings switch off, nothing is sent."""
+    import install_ping
+    install_ping.poke("start")
+
+
+@app.on_event("startup")
 async def _usage_ledger_compact_on_start():
     """2026-11-13: drop the Team replay snapshots earlier versions kept in usage.json (usage_store._TEAM_SNAPSHOTS).
 
@@ -9948,6 +9957,8 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
     elif section == "general":
         if "workspace_name" in patch:
             cfg["workspace_name"] = patch["workspace_name"] or "Javis OS"
+        if "install_ping" in patch:   # the daily install count switch at the bottom of Settings (install_ping.py)
+            cfg["install_ping"] = bool(patch["install_ping"])
         if cfg.get("setup_step") and patch.get("setup_step") in (2, 3, 4):
             cfg["setup_step"] = patch["setup_step"]
             if isinstance(patch.get("setup_names"), dict):
@@ -10346,6 +10357,9 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
         return JSONResponse({"ok": False, "error": localefmt.chu("section không hợp lệ", "invalid section")}, status_code=400)
 
     cfgmod.write_settings(cfg)
+    if section == "general" and "install_ping" in patch:
+        import install_ping
+        install_ping.forget()   # the next activity reads the new switch, not a remembered "off"
     _only_switches = bool(patch) and set(patch) <= ({claude_update.SETTING_KEY, codex_update.SETTING_KEY}
                                                      | set(cli_self_update.SETTING_KEYS.values()))
     if section == "model" and not _only_switches:
@@ -19512,6 +19526,7 @@ async def _webhook_run_workflow(brain, slug, prompt, level):
         # turn to tell them apart, 29/11/2026). Same as reminders._run_task for the webhook "task" action.
         _turn = turn_context.make("background")
         _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
+        install_ping.poke("activity")   # a turn begins: real activity for the daily install count
         tok = turn_context.bind(_turn)
         try:
             return await _webhook_run_workflow(brain, slug, prompt, level)
@@ -25004,6 +25019,7 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
     identity.stamp_turn(turn, principal, root)
     # D11: the hub asks the provider whether the account may write here by this name, at every write.
     turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
+    install_ping.poke("activity")   # a turn begins: real activity for the daily install count
     token = turn_context.bind(turn)
     answer, shown, errors, actual_model, stream = "", "", [], "", None
 
@@ -32656,6 +32672,7 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
     _trace_token = context_runtime.bind_trace(runtime_trace)
     if brain and "brain" not in _luot:
         _luot["brain"] = str(brain)   # E4a: usage lines of a channel or chatbot turn name its brain
+    install_ping.poke("activity")   # a turn begins: real activity for the daily install count
     _luot_token = turn_context.bind(_luot)
     try:
         _hop_acted = [False]
@@ -39123,6 +39140,7 @@ def _team_engine_for(team, agent_key, role):
             "team_id": req.get("team_id"), "task_id": req.get("task_id"), "step_id": req.get("step_id"),
             "turn_id": req.get("turn_id"), "attempt": req.get("attempt"), "job_revision": req.get("job_revision"),
             "role": role, "purpose": req.get("purpose") or role, "execution_id": uuid.uuid4().hex})
+        install_ping.poke("activity")   # a turn begins: real activity for the daily install count
         token = turn_context.bind(ambient)
         try:
             return await execute(req)
@@ -40805,6 +40823,7 @@ def _pulse_engine_for(key, ctx, purpose):
         _turn = turn_context.make("pulse", chat_id=f"{WEB_CHAT_PREFIX}{sid}" if sid else "", session_id=sid or "",
                                   job=f"pulse:{req.get('turn_id') or ''}")
         _turn["brain"] = str(_pulse_brain_of(key) or "")   # E4a: usage lines of a pulse turn name its brain
+        install_ping.poke("activity")   # a turn begins: real activity for the daily install count
         tok = turn_context.bind(_turn)
         try:
             return await execute(body)

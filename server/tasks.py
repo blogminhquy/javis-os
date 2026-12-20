@@ -43,6 +43,7 @@ import memory_control
 import plugins_host
 import once_ledger
 import task_store
+import install_ping   # daily install count (on activity)
 import turn_context
 import verify_rubric      # the six criteria every independent check applies (after Harness2)
 from task_store import TaskStore, VALID_STATUS, agent_prefix as _agent_prefix
@@ -870,6 +871,7 @@ class TasksFeature:
                 return
             # The job runs as the account that queued it (identity.py): what it creates and the notice of its
             # result belong to that account.
+            install_ping.poke("activity")   # a turn begins: real activity for the daily install count
             tok = turn_context.bind(identity.stamp_turn(
                 turn_context.make("kanban", chat_id=str(task.get("chat_id") or ""), job=job),
                 identity.user(identity.created_by(task.get("user_id")), "system"), str(task.get("brain_root") or "")))

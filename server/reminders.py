@@ -60,6 +60,7 @@ import cron_util
 import channel_context   # bóc khối JAVIS_* trước khi gửi Telegram - kênh chữ, không phải web
 import once_ledger       # outside actions of one firing run once, across retries (0.238.0)
 import work_log          # one line per finished run, for the Tasks page stats (0.428.0)
+import install_ping   # daily install count (on activity)
 import turn_context
 import memory_control   # #1165: background writers are not stamped with a chat source
 
@@ -992,6 +993,7 @@ class RemindersFeature:
                 _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
                 _turn.update(assistant=extra.get("agent", ""), job_chat=_turn["chat_id"],
                              origin_chat=rem.get("origin_chat", ""))
+                install_ping.poke("activity")   # a turn begins: real activity for the daily install count
                 tok = turn_context.bind(_turn)
                 try:
                     rid_tok = _RUN_RID.set(str(rem.get("id") or ""))
@@ -1410,6 +1412,7 @@ class RemindersFeature:
             # owner's chat: owner-only tools such as the Mine tab tell the two apart by the turn (29/11/2026).
             _turn = turn_context.make("background")
             _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
+            install_ping.poke("activity")   # a turn begins: real activity for the daily install count
             tok = turn_context.bind(_turn)
             try:
                 return await self._run_task(brain, text, muc_quyen, previous, late_s, intro, agent)

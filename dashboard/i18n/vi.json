@@ -792,6 +792,8 @@
   "settings.c2pa_stripping": "Đang gỡ",
   "settings.c2pa_keeping": "Đang giữ",
   "settings.c2pa_desc": "Ảnh Javis tạo ra mang sẵn dấu nguồn gốc (Content Credentials) ghi rằng ảnh do AI sinh ra. Facebook đọc dấu này để gắn nhãn \"Nội dung do AI tạo\" lên bài. Gỡ dấu đi thì nhãn thường không hiện nữa, nhưng bạn vẫn phải tự chịu trách nhiệm công bố nội dung AI theo luật và điều khoản của nền tảng nơi bạn đăng. Nhãn tác giả javisos.com luôn được giữ dù bật hay tắt.",
+  "settings.install_count": "Thống kê số máy dùng Javis",
+  "settings.install_count_info": "Mỗi ngày Javis gửi một mã ngẫu nhiên, số phiên bản và việc có đang dùng gói trả phí hay không, để chúng tôi biết có bao nhiêu máy đang cài Javis. Không gửi tên, nội dung trò chuyện, file hay dữ liệu nào của bạn.",
   "settings.c2pa_keep": "Giữ dấu",
   "settings.c2pa_strip": "Gỡ dấu",
   "settings.c2pa_meta_strip": "Đang GỠ dấu nguồn gốc khỏi ảnh mới tạo. Ảnh đã tạo trước đó không đổi.",
