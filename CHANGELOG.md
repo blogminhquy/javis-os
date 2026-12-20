@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.766.0] - 2026-12-20
+### Thêm mới
+- **Mỗi người có tài khoản riêng có thể có Sub Brain riêng của một brain chính.** Họ mở, ghi vào đó và đọc brain chính qua đó mà không cần tick quyền nào; chat mới của họ mở thẳng ở đó, bộ chọn brain hiện nó đầu tiên với nhãn "Của bạn".
+- **Sub Brain riêng là của người đó.** Người khác không ghi vào được, chỉ đọc khi được cấp như một brain thường; thư mục riêng của chủ trong brain chính vẫn đóng.
+- **Xoá tài khoản thì Sub Brain ở lại và thành của chủ.** Tài khoản mới trùng tên không nhận lại nó; khoá tài khoản thì dữ liệu giữ nguyên.
+### Bảo mật
+- **Nhập một brain từ file zip luôn bỏ thông tin chủ sở hữu và brain chính.** Brain nhập vào là brain chính, không thuộc về ai; muốn biến nó thành Sub Brain của ai thì chủ tự làm. Không có nhà cấp quyền thì Sub Brain riêng cũng đóng như mọi thứ khác.
+
 ## [0.765.3] - 2026-12-19
 ### Sửa lỗi
 - **Hội thoại mới hiện ngay model bạn chọn**, kể cả khi model mặc định đã hết lượt. Javis đợi lưu lựa chọn rồi mới gửi tin đầu. Khi bạn chưa chọn, Javis ưu tiên model còn dùng được mà bạn chọn nhiều nhất trong 30 hội thoại gần đây có chọn tay ở cùng bộ não. Các lần tự chuyển dự phòng không được tính.
