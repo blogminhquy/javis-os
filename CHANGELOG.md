@@ -6,6 +6,14 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.774.0] - 2026-12-21
+### Thêm mới
+- **Thành viên tự đặt việc nền.** Khi gói quản lý người dùng cho phép, người không phải chủ nhờ Javis trong chat đặt nhắc hẹn và việc một lần; ở mức cao hơn thì đặt cả việc lặp trong bộ não riêng của mình.
+- **Mục Việc nền của tôi** ở trang Tài khoản của thành viên: xem, bật tắt và huỷ đúng những việc của mình.
+### Bảo mật
+- Việc nền của thành viên luôn chạy dưới tên người đó, trên đúng đường chat bị giới hạn của họ: chỉ dùng các kết nối và mức được cấp, không có lệnh máy. Kết quả chỉ về khung chat của chính người đó (nơi nhận khác thì chỉ vào chuông của họ). Bị khoá, bị xoá hay bị rút quyền thì việc tự tạm dừng, không bao giờ chuyển sang chủ. Mỗi người tối đa 20 nhắc hẹn, 5 việc lặp, 20 việc chờ, một việc chạy một lúc, lặp thưa nhất 15 phút.
+- **Model và gói của ai:** việc nền của thành viên chạy bằng model chính họ chọn (nếu được cấp), không thì bằng model việc nền chủ đặt ở trang Models, và luôn tiêu khoá API hoặc gói đăng ký của chủ. Gói đăng ký (Claude, ChatGPT, Grok, Antigravity) dùng cho việc của nhiều người là kiểu dùng chung tài khoản mà điều khoản của gói có thể không cho phép; nên đặt model việc nền là một khoá API.
+
 ## [0.773.0] - 2026-12-21
 ### Thêm mới
 - **Tài khoản khác chủ có Hòm thư bot riêng.** Khi gói quản lý người dùng cho phép, một tài khoản thấy trang Chatbot chỉ với các bot được chia: bot ở mức Chỉ xem thì đọc hội thoại, bot ở mức Trả lời thì có ô nhắn cho khách. Tin trả lời ghi tên người gửi và không giành cuộc chat khỏi bot. Trong khung chat, `inbox_find` và `inbox_reply` của tài khoản đó cũng chỉ chạm đúng các bot này. Gói quản lý người dùng cũ chưa khai quyền hộp thư thì không có gì thay đổi.
