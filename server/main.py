@@ -17267,7 +17267,8 @@ def _agent_chat_prompt(brain, slug, channel="dashboard", conv_sid="", skill_serv
              if channel in ("dashboard", "voice", "inbox") and conv_sid else "")
     return (sysprompt + _agent_builder_block(brain) + _agent_identity_block(_name)
             + f"\n\n# Channel: you are talking directly with your owner {where}. "
-            "Use the selected response language or follow the owner in automatic mode. Only report on a task if "
+            "Answer conversationally in the selected response language. In automatic mode, follow the owner's "
+            "language. Only report on a task if "
             "given a specific job." + phien
             + ("\n" + "\n".join(channel_context.VISUAL_HINTS) if channel == "dashboard" else "")
             + (_DM_REACT_HINT if channel == "dashboard" and conv_sid else ""))
@@ -24812,6 +24813,13 @@ async def websocket_endpoint(ws: WebSocket):
         localefmt.bo_ngon_ngu_yeu_cau(lang_token)
 
 
+def _sync_socket_language(payload):
+    """A language change reaches an open socket via ping. Ordinary pings keep the current choice."""
+    language = lang_registry.chuan_hoa(payload.get("ui_lang"))
+    if language:
+        localefmt.dat_ngon_ngu_yeu_cau(language)
+
+
 def _socket_principal(ws) -> "identity.Principal":
     """The account behind a dashboard WebSocket: its sign-in session, or the owner on an install with no sign-in
     (web_security.WebSocketGuard lets only a local connection through there). Anything else is nobody."""
@@ -25744,8 +25752,7 @@ async def _member_chat_socket(ws, principal) -> None:
                 if action in member_chat.QUIET_ACTIONS:
                     continue
                 if action == "ping":
-                    if lang_registry.chuan_hoa(payload.get("ui_lang")):
-                        localefmt.dat_ngon_ngu_yeu_cau(payload["ui_lang"])
+                    _sync_socket_language(payload)
                     await reply({"type": "pong"})
                     continue
                 if action == "stop":
@@ -26093,13 +26100,13 @@ async def _chat_socket(ws):
                     if _persona and _persona[0] == "agent":
                         # T2/T3: cùng cách ghép với _agent_turn_system_prompt (prompt trợ lý, khối phiên, khối phản
                         # hồi, bài học phạm vi chat riêng + chung).
-                        _legacy_prompts[_key] = (
+                        agent_prompt = (
                             _agent_chat_prompt(brain, _persona[1], conv_sid=conv_sid, skill_served=skill_served)
                             + _agent_project_block(_persona[1], conv_sid)
                             + _session_block(conv_sid)
                             + _dm_feedback_prompt(brain, _persona[1], conv_sid)
-                            + _dm_lessons_prompt(brain, _persona[1], conv_sid)
-                            + lang_mod.khoi_ngon_ngu(_lang_qd))
+                            + _dm_lessons_prompt(brain, _persona[1], conv_sid))
+                        _legacy_prompts[_key] = agent_prompt + lang_mod.khoi_ngon_ngu(_lang_qd)
                     else:
                         _legacy_prompts[_key] = build_system_prompt(
                             brain, lang=_lang_qd, project_id=_row0.get("project_id") or "",
@@ -28400,11 +28407,9 @@ async def _chat_socket(ws):
                     # being idle, so the message lands on a warm one (warm_pool.prewarm; bounded by the same budget).
                     warm_pool.POOL.prewarm(str(payload.get("session_id") or ""))
                     continue
+                # The dashboard reconnects if no pong arrives after an idle period (see _checkSocket).
                 if action == "ping":
-                    if lang_registry.chuan_hoa(payload.get("ui_lang")):
-                        localefmt.dat_ngon_ngu_yeu_cau(payload["ui_lang"])
-                    # Trang hỏi "còn sống không" sau một quãng im (0.85.11): socket chết mà không đóng thì
-                    # không có pong, trang bỏ socket đó và nối lại. Xem _checkSocket trong app.js.
+                    _sync_socket_language(payload)
                     await send_client({"type": "pong"})
                     continue
                 if action == "ui_result":

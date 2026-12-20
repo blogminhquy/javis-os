@@ -1872,10 +1872,11 @@ owner_only: true ONLY when EVERY unmet condition is one the worker could not rea
 listen, watch, approve, sign in; a tool limit blocks it: a file over an upload cap, an app the server
 lacks; it is another job's step) AND the report says so plainly, with the reason and the path of the
 file the owner needs. A condition the worker could have done but skipped, or did badly, is never
-owner_only. When owner_only is true, list those steps in handoff, one short line each, in the pinned response
-language or, if unset, the language of the goal, naming the file.
+owner_only. When owner_only is true, list those steps in handoff, one short line each, naming the file.
 
-POINTS: when pass is false, list every unmet condition in points, at most 5, in the pinned response language or, if unset, the language of the goal.
+Write handoff, points and missing in the pinned response language. If none is set, write them in the language of the goal.
+
+POINTS: when pass is false, list every unmet condition in points, at most 5.
 - text: what is wrong, in plain words a non-technical owner reads in two seconds, at most 12 words. Counts, not
   ids ("4 Facebook posts have comments 3 minutes late", not "#13816, #13934, ... offset +3 min").
 - detail: the ids, times, file names and exact values the worker needs to fix it. Empty when text says it all.
@@ -1884,7 +1885,7 @@ POINTS: when pass is false, list every unmet condition in points, at most 5, in 
   wrongly outside, wrong data, a step not done, a broken file. When unsure, false.
 
 Return ONLY one line of JSON, no markdown:
-{{"pass": true|false, "points": [{{"text": "", "detail": "", "minor": false}}], "missing": "the unmet condition and why, one short sentence in the pinned response language or, if unset, the language of the goal", "owner_only": true|false, "handoff": []}}
+{{"pass": true|false, "points": [{{"text": "", "detail": "", "minor": false}}], "missing": "the unmet condition and why, one short sentence", "owner_only": true|false, "handoff": []}}
 """.strip()
             out, error, _ = await asyncio.wait_for(
                 self._query(cli, prompt), timeout=ACCEPTANCE_TIMEOUT_SECONDS
