@@ -564,6 +564,41 @@ def inbox_level(who, channel_account_id, /, **about) -> str:
         return ""
 
 
+def inbox_levels(who, channel_account_ids, /, **about) -> dict:
+    """`inbox_level` for many channel accounts at once: {channel_account_id: "reply" | "view"} for those that have a
+    level, the others left out. The checks about the account (owner, open, provider installed, "inbox" declared) are
+    made once rather than once per channel account; the provider is still asked per channel account, from the top
+    down, exactly as `inbox_level` asks. Empty ids are skipped. Never raises: anything unexpected is {} (or no level
+    for the one channel account whose question failed)."""
+    try:
+        principal = _principal(who)
+        ids = []
+        for raw in channel_account_ids or ():
+            cid = str(raw or "")
+            if cid and cid not in ids:
+                ids.append(cid)
+        if principal.is_owner:
+            return {cid: INBOX_LEVELS[-1] for cid in ids}
+        if not principal.known or not ids:
+            return {}
+        ask, declared = _declared_provider(principal, "inbox")
+        if ask is None or not declared:
+            return {}           # FALLBACKS["inbox"] is "" for every channel account
+        out = {}
+        for cid in ids:
+            try:
+                level = _ask_levels(principal, ask, "inbox", INBOX_LEVELS, {"channel_account": cid}, about)
+            except Exception as e:  # noqa: BLE001 - one failed question leaves that channel account out
+                print(f"[access] cannot tell an inbox level, answering none: {type(e).__name__}: {e}", file=sys.stderr)
+                level = ""
+            if level:
+                out[cid] = level
+        return out
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell inbox levels, answering none: {type(e).__name__}: {e}", file=sys.stderr)
+        return {}
+
+
 def background_level(who, /, **about) -> str:
     """What background work an account may create: "loop" (loops and reminders), "reminder" (reminders only), or ""
     (none).

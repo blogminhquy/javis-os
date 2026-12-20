@@ -1137,7 +1137,7 @@
   <script src="/static/fetch-gop.js?v=2"></script>
   <!-- Who is signed in, the owner or another account (account-mode.js, E2). Right after fetch-gop.js and before every
        file that calls the server: a member's page never sends an owner route (2026-12-17). -->
-  <script src="/static/account-mode.js?v=2"></script>
+  <script src="/static/account-mode.js?v=3"></script>
   <!-- Recently opened chats kept in this browser for an instant first paint (chat-cache.js, 2026-11-08). Before app.js. -->
   <script src="/static/chat-cache.js?v=1"></script>
   <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
@@ -1212,7 +1212,7 @@
   "/static/inbox-channels.js?v=5",
   "/static/inbox-stats.js?v=4",
   "/static/inbox-agent-chat.js?v=6",
-  "/static/conversations.js?v=42"
+  "/static/conversations.js?v=43"
  ],
  "usage": [
   "/static/usage.js?v=3"
@@ -1231,6 +1231,12 @@
  "setpw": [
   "/static/set-password.css?v=1",
   "/static/set-password.js?v=1"
+ ],
+ "memberinbox": [
+  "/static/inbox-v5.css?v=20",
+  "/static/inbox-compact.css?v=14",
+  "/static/member-inbox.css?v=1",
+  "/static/member-inbox.js?v=2"
  ],
  "account": [
   "/static/member-account.css?v=1",
@@ -1292,7 +1298,7 @@
   <script src="/static/auto-domain.js?v=1"></script>
   <script src="/static/i18n/index.js?v=3"></script>
   <!-- E2 (2026-12-17): the plugins' items in the side menu. -->
-  <script src="/static/rail-layout.js?v=1"></script>
+  <script src="/static/rail-layout.js?v=3"></script>
   <!-- Start-up screen logic (2026-11-09): right after the dictionary, before the page modules. -->
   <script src="/static/boot-splash.js?v=1"></script>
   <script src="/static/vendor/lucide-icons.js?v=20"></script>
@@ -1463,7 +1469,7 @@
   <!-- login-vault.js (the Cookies page) loads with the lazy group "logins" (2026-12-13). -->
   <!-- messenger-connect.js loads with the lazy group "packs" (2026-11-23): only the Apps page draws it. -->
   <script src="/static/voice-catalog.js?v=1"></script>
-  <script src="/static/console.js?v=224"></script>
+  <script src="/static/console.js?v=226"></script>
   <script src="/static/mobile-chat.js?v=17"></script>
   <script src="/static/brain-view.js?v=1"></script>
   <script src="/static/push.js?v=5"></script>

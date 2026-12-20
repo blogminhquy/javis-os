@@ -345,6 +345,8 @@ Kết nối (MCP) mặc định là của chủ. Tài khoản khác chỉ dùng 
 - Tài khoản không phải chủ chưa có công cụ plugin nào (`plugins_host._make_call` chặn lúc gọi, hub bỏ khỏi danh
   sách) và không có `OWNER_ONLY_TOOLS`. Lý do: nhắc lịch, vòng lặp, việc nhóm chưa ghi ai tạo, lần chạy sau sẽ mang
   quyền của chủ. Mở một công cụ plugin cho họ chỉ khi việc nó tạo ra ghi người tạo và lần chạy được đóng dấu người đó.
+  Ngoại lệ duy nhất (C6, 2026-12-20): `inbox_find` và `inbox_reply` của plugin kèm app `inbox-reply`, xem mục "Hộp thư
+  khách của tài khoản" bên dưới.
 - Trần này chưa đủ khi lượt của tài khoản đó có shell hoặc engine của nó cầm khoá chung của máy (`hub_token`): khoá
   chung không kèm lượt là quyền của chủ. Đường chat bị nhốt cho tài khoản không phải chủ (D3) phải tắt shell và đưa
   cho engine cấu hình chỉ mang khoá riêng của lượt, không mang `hub_token`. Công cụ ghi file của tài khoản đó cũng
@@ -393,8 +395,48 @@ trước khi có loại đó trả "không" cho thứ nó không biết, hỏi n
 - Gói phải chạy cả trên lõi cũ (chưa có `kinds`) thì dò tính năng:
   `try: ctx.register_permission_provider(fn, kinds=[...])` rồi `except TypeError: ctx.register_permission_provider(fn)`.
   Lõi cũ không hỏi loại mới nào, nên đường lùi không mất gì.
-- Chưa chỗ nào gọi các hàm này ngoài test (`tests/python/test_access_kinds.py`). Chỗ áp quyền đến cùng tính năng ở
-  các việc C3 đến C8; hợp đồng plugin (`plugin_api.contract()`) đã ghi các loại, khoá và cấp bậc mới.
+- Chỗ áp quyền đến cùng tính năng ở các việc C3 đến C8; hợp đồng plugin (`plugin_api.contract()`) đã ghi các loại,
+  khoá và cấp bậc mới. `inbox` đã áp ở C6 (mục "Hộp thư khách của tài khoản"); ba loại còn lại chưa chỗ nào gọi ngoài
+  test (`tests/python/test_access_kinds.py`).
+
+## Hộp thư khách của tài khoản (C6, từ 2026-12-20)
+
+Tài khoản không phải chủ đọc và trả lời hội thoại khách của các tài khoản kênh (bot Telegram, nick Zalo, Page...) mà
+nhà cấp quyền cho, theo từng tài khoản kênh: `access.inbox_level` trả `view` (chỉ đọc) hay `reply` (đọc và trả lời).
+Một chỗ hỏi: `server/account_inbox.py` (`levels`, `accounts`, `conversation_level`). Nhà cấp quyền không khai loại
+`inbox` thì tài khoản không có gì, kể cả khi nó trả có cho mọi câu khác.
+
+- Route member hẹp, không mở các route `/conversations/*` của chủ: `GET /me/customer-inbox` (danh sách mới nhất trước,
+  trang theo `offset`, `account` lọc một tài khoản kênh, kèm các tài khoản kênh và mức của tài khoản trên từng cái),
+  `GET /me/customer-inbox/{conv_id}/messages` (trang ngược theo `before`), `POST /me/customer-inbox/{conv_id}/reply`
+  (chỉ mức `reply`, chỉ chữ). Hội thoại không được xem trả 404 như không tồn tại; chủ gọi nhận 400. Không route nào đánh
+  dấu đã đọc (số chưa đọc là của chủ). File `server/routes/account_inbox.py`.
+- Trả lời đi đúng đường của chủ (`routes.conversations.owner_reply`), với `take_over=False` (không giành cuộc chat khỏi
+  bot), `via="member"` (thống kê đếm là trả lời tay), tên hiển thị của tài khoản và `metadata.by_user`. Chặn, rời nhóm,
+  xoá trên nền tảng, tiếp quản, đổi chế độ AI, nhãn, ghi chú, file vẫn chỉ của chủ.
+- Công cụ trong lượt chat của tài khoản: hub cho đúng hai công cụ `inbox_find` và `inbox_reply` của plugin kèm app
+  (`source_id` là `bundled:inbox-reply`) khi tài khoản giữ hộp thư của ít nhất một tài khoản kênh; mọi công cụ plugin
+  khác vẫn không có. `OWNER_ONLY_TOOLS` vẫn bỏ hết khỏi bot khách; với tài khoản thì bỏ
+  `mcp_hub.hidden_tools(tài khoản)` (`OWNER_ONLY_TOOLS` trừ `ACCOUNT_OPEN_TOOLS`), cả ở danh sách cấm của Claude Code.
+  `plugins_host._make_call` cho chạy đúng hai tên đó của đúng plugin đó (tên trùng từ plugin khác vẫn bị chặn). Plugin
+  hỏi lại mỗi lần gọi: `inbox_find` chỉ thấy tài khoản kênh được cho (không áp thêm bộ lọc brain, vì quyền đã nêu đích
+  danh tài khoản kênh), `inbox_reply` cần `reply`, chỉ gửi chữ và ghi `by_user`.
+- Ai đã gửi: tin của tài khoản mang `metadata.by_user` và tên hiển thị của nó. `conversations.inbox_message` không đổi tin
+  gửi bằng công cụ của tài khoản thành "Javis" (`sent_by_account`); hộp thư của chủ hiện tên người đó
+  (`conversations.js` `senderName`). Trang của tài khoản ghi "Bạn" cho tin của chính nó, tên cho tài khoản khác, "Chủ
+  máy" cho tin người không có dấu tài khoản.
+- Chi phí: danh sách hỏi một lượt qua `access.inbox_levels` (kiểm tài khoản một lần) và chỉ về tài khoản kênh có hội
+  thoại (`conversations.account_ids_with_chats`); một hội thoại cụ thể (tin, trả lời, `inbox_find` theo id) chỉ hỏi một
+  tài khoản kênh (`account_inbox.conversation_level`). Vẫn hỏi lại mỗi lần gọi.
+- Tìm của tài khoản chỉ khớp tên và nội dung tin, không số điện thoại hay id cuộc chat (`danh_sach(q_text_only=True)`).
+  Hội thoại đã ẩn nằm ngoài tầm cả ở tin, trả lời và `inbox_find` theo id, như danh sách.
+- Luồng sống (`inbox_live`) vẫn chỉ của chủ; trang của tài khoản hỏi lại mỗi 15 giây khi đang mở
+  (`dashboard/member-inbox.js`).
+- Dashboard: `console.js` hỏi `GET /me/customer-inbox?limit=1` lúc mở trang cho tài khoản; có tài khoản kênh thì
+  `JavisRailLayout.setMemberExtra(["conversations"])` mở trang Chatbot (chỉ các trang trong `MEMBER_OPTIONAL` mở được
+  kiểu này). Trang đó của tài khoản là `member-inbox.js` (nhóm nạp chậm `memberinbox`), vẽ bằng lớp CSS của hộp thư
+  chủ, chỉ một tab Hòm thư bot; mức `view` hiện ổ khoá và dòng "Chỉ xem" thay ô trả lời. Test:
+  `tests/python/test_account_inbox.py`, `tests/js/test_member_inbox.js`.
 
 ## Link mời và mật khẩu tạm (Javis Business v4, từ 2026-12-20)
 

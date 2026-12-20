@@ -268,6 +268,16 @@
       },
     });
   }
+  // C6: a member holding a customer inbox gets the Chatbot page.
+  async function loadMemberInbox() {
+    const L = window.JavisRailLayout, who = window.JavisAccount && await window.JavisAccount.ready;
+    if (!who || !who.member || !L) return;
+    try {
+      const r = await fetch("/me/customer-inbox?limit=1", { credentials: "same-origin" }), d = r.ok && await r.json();
+      L.setMemberExtra(d && d.ok && (d.accounts || []).length ? ["conversations"] : []);
+    } catch (e) { return; }
+    _railTick();
+  }
   async function loadPluginMenu() {
     const L = window.JavisRailLayout;
     if (!L) return;
@@ -547,6 +557,7 @@
     Alpine.store("nav").go("conversations");
     // A member cannot open that page (it shows the "only the owner" line): no wait for a module that never loads.
     if (!pageOpen("conversations")) return false;
+    if (isMember()) return false;   // C6: no deep link
     for (let i = 0; i < 150; i++) {
       const C = window.JavisConversations;
       if (C && typeof C.mo === "function") { C.mo({ tab: "inbox", conv: id }); return true; }
@@ -852,6 +863,8 @@
     models: ["models"],
     resources: ["resources"],
   };
+  // C6: a member's Chatbot page is member-inbox.js.
+  Object.defineProperty(NHOM_TRANG, "conversations", { enumerable: true, get: () => isMember() ? ["memberinbox"] : ["hoithoai"] });
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
   // time the click lands it is usually there. Costs nothing on a group that is already loaded.
   document.addEventListener("pointerover", (e) => {
@@ -974,6 +987,7 @@
       _tabHoiThoaiCho = "";
     }
     if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);
+    if (id === "conversations" && isMember()) return window.JavisMemberInbox?.render(el);
     if (id === "chat")     return renderChat(el);
     if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
     if (id === "resources") {
@@ -6658,6 +6672,7 @@
     document.body.classList.add("has-rail");
     loadPluginMenu();   // E2: the plugins' menu items (none: nothing changes)
     loadMenuOrder();    // D7: an account's own menu order (the owner keeps the app's)
+    loadMemberInbox();  // C6
     // Áp lại trạng thái thu gọn panel Vault ĐÃ LƯU ngay lúc tải trang (nút bấm gắn trong
     // _vtWire, nhưng chờ tới đó mới áp thì panel nháy to rồi mới thu).
     try { if (localStorage.getItem("javis_vault_thu") === "1") document.body.classList.add("vault-thu"); } catch (e) {}

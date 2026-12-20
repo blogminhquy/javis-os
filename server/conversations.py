@@ -1662,7 +1662,7 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
               hidden: str = "", account_ids=None, ids=None, tags_any=None, tags_none=None,
               since: float = 0, until: float = 0, last_by: str = "", pinned: bool = False,
               _light: bool = False, exclude_account_ids=None, kind: str = "", has_phone: bool = False,
-              network: str = "", _maybe_you=None) -> List[dict]:
+              network: str = "", _maybe_you=None, q_text_only: bool = False) -> List[dict]:
     """Danh sách hội thoại, ĐÃ GHIM rồi tới MỚI NHẤT TRƯỚC, kèm tên khách và kênh.
 
     `q` tìm theo tên khách, tiêu đề, id chat, tin cuối (LIKE, không phân biệt hoa thường).
@@ -1685,12 +1685,15 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
     The quick row (2026-11-24): `kind` ("message" | "comment", anything else ignored) keeps chats or public comment
     threads (`_comment_sql`); `has_phone` keeps conversations whose customer left a phone number (an email alone does not
     count, unlike `has_contact`).
+
+    `q_text_only` (C6, 2026-12-20): `q` matches the customer's name, the chat title and the last message only, never a
+    phone number or a chat id. The customer inbox of an account that is not the owner searches this way.
     """
     n = max(1, min(int(limit or 50), MAX_STATE_ROWS if _light else MAX_DANH_SACH))
     o = max(0, int(offset or 0))
     where, args = _list_where(channel, bot_id, account_id, q, mode, status, chat_type, hesitant, tag, has_contact,
                               hidden, account_ids, ids, tags_any, tags_none, since, until, last_by, pinned,
-                              exclude_account_ids, kind, has_phone, network)
+                              exclude_account_ids, kind, has_phone, network, q_text_only=q_text_only)
     cols = ("c.id, c.bot_id, c.chat_type, c.external_chat_id, c.channel_account_id, c.mode, c.last_sender_type,"
             " c.unread_count, c.last_message, c.metadata_json, c.contact, a.channel AS channel" if _light else
             "c.*, a.channel AS channel, a.display_name AS account_name,"
@@ -1798,9 +1801,9 @@ def _list_where(channel: str = "", bot_id: str = "", account_id: str = "", q: st
                 status: str = "", chat_type: str = "", hesitant=None, tag: int = 0, has_contact: bool = False,
                 hidden: str = "", account_ids=None, ids=None, tags_any=None, tags_none=None, since: float = 0,
                 until: float = 0, last_by: str = "", pinned: bool = False, exclude_account_ids=None, kind: str = "",
-                has_phone: bool = False, network: str = "") -> tuple:
+                has_phone: bool = False, network: str = "", q_text_only: bool = False) -> tuple:
     """WHERE parts and arguments of `danh_sach` (and `count_list`), over `conversations c`, `channel_accounts a` and
-    `customers k`."""
+    `customers k`. `q_text_only`: see `danh_sach`."""
     where, args = _base_where(account_ids, ids, tags_any, tags_none, since, until, last_by, pinned,
                               exclude_account_ids, network)
     if channel:
@@ -1832,7 +1835,10 @@ def _list_where(channel: str = "", bot_id: str = "", account_id: str = "", q: st
         where.append("c.hidden=0")
     elif hidden == "only":
         where.append("c.hidden=1")
-    if q:
+    if q and q_text_only:
+        like = f"%{str(q).strip()}%"
+        where.append("(k.name LIKE ? OR c.title LIKE ? OR c.last_message LIKE ?)"); args += [like, like, like]
+    elif q:
         like = f"%{str(q).strip()}%"
         dk = ["k.name LIKE ?", "c.title LIKE ?", "c.external_chat_id LIKE ?", "c.last_message LIKE ?"]
         args += [like, like, like, like]
@@ -3056,9 +3062,22 @@ def is_tool_message(row: dict) -> bool:
     return row.get("sender_type") == "human" and sent_via(row) in JAVIS_SENT_VIA
 
 
+def sent_by_account(row: dict) -> str:
+    """The account (not the owner) that sent this message, from its inbox page or its chat turn's `inbox_reply`
+    (`metadata.by_user`, C6), "" otherwise."""
+    md = row.get("metadata")
+    if md is None:
+        md = _loads(row.get("metadata_json"), {})
+    return str(md.get("by_user") or "") if isinstance(md, dict) else ""
+
+
 def inbox_message(row: dict) -> dict:
-    """Keep tool sends distinct from the chat bot's own turns in storage, but attribute them to AI in the inbox."""
-    return dict(row, sender_type="ai", sender_name="Javis") if is_tool_message(row) else row
+    """Keep tool sends distinct from the chat bot's own turns in storage, but attribute them to AI in the inbox. A tool
+    send in the chat turn of an account that is not the owner keeps that person's stored name (C6): a staff member
+    asked for it, and the inbox says who."""
+    if is_tool_message(row) and not sent_by_account(row):
+        return dict(row, sender_type="ai", sender_name="Javis")
+    return row
 
 
 # The sender as the Stats tab counts it: "javis" for such a row, else the stored sender. The LIKE test keeps the JSON
@@ -3209,6 +3228,14 @@ def stats_accounts(exclude_account_ids=None) -> List[dict]:
         rows = _conn().execute("SELECT id, channel, display_name FROM channel_accounts ORDER BY display_name, id").fetchall()
     return [{"id": r["id"], "channel": r["channel"], "name": r["display_name"] or r["id"]} for r in rows
             if str(r["id"]) not in gone]
+
+
+def account_ids_with_chats() -> List[str]:
+    """The channel account ids that hold at least one conversation (index ix_conv_acc_last), for the customer inbox of
+    an account (account_inbox.py): a channel account with no chat has nothing to show, so nobody is asked about it."""
+    with _lock:
+        rows = _conn().execute("SELECT DISTINCT channel_account_id FROM conversations").fetchall()
+    return sorted(str(r[0]) for r in rows if r[0])
 
 
 def account_bots() -> Dict[str, str]:
