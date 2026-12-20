@@ -80,7 +80,7 @@ def provider(q):
         return {"loop": 2, "reminder": 1}.get(have, 0) >= {"loop": 2, "reminder": 1}[q["level"]]
     if kind in ("brain", "brain_write"):
         return (q.get("user_id"), q.get("brain")) in GRANT
-    return kind in ("route", "socket")
+    return kind in ("route", "socket", "channel")
 
 
 # ---- the confined lane, recorded instead of a real engine ----
@@ -325,6 +325,64 @@ async def run():
     owner_cl.post("/auth/login", data={"username": "admin", "password": OWNER_PW}, headers={"host": "localhost"})
     r = owner_cl.get("/me/background", headers={"host": "localhost"})
     check("7. the owner keeps the Tasks page: 400 here", r.status_code == 400, r.text)
+
+    # ---- 8. results only to the account's own chats (decision 2026-12-20) ----
+    import channel_links
+    import inbox
+    code = channel_links.issue_code("minh", "telegram")["code"]
+    channel_links.redeem("telegram", "777001", code, name="Minh TG", private=True)
+    r = main._account_report_route("web:" + sid_minh, "", "minh")
+    check("8. its own web chat: that chat", r["chat"] == sid_minh and not r.get("note"), r)
+    r = main._account_report_route("777001", "", "minh")
+    check("8. its own linked Telegram chat: that chat", r["external"] == "777001" and not r.get("note"), r)
+    for other in ("web:" + sid_lan, "123456789", "zalo:5555", "web:no-such-session"):
+        r = main._account_report_route(other, str(SHOP), "minh")
+        check(f"8. not its own ({other[:14]}): the bell only, with a note", r["chat"] == "" and r["external"] == ""
+              and r.get("note"), r)
+    r = main._account_report_route("777001", "", "lan")
+    check("8. another account's linked chat is not lan's", r["external"] == "" and r.get("note"), r)
+    SENT_TG = []
+    real_send = main._gui_qua_kenh
+
+    async def fake_send(target, text, **kw):
+        SENT_TG.append(target)
+        return True, ""
+    main._gui_qua_kenh = fake_send
+    try:
+        await main._notify_owner("123456789", "KET-QUA-OWNER-EDITED", kind="report", source="reminder",
+                                 brain=str(SHOP), user_id="minh")
+    finally:
+        main._gui_qua_kenh = real_send
+    items = inbox.danh_sach(40, user="minh")
+    hit = [it for it in items if "KET-QUA-OWNER-EDITED" in json.dumps(it, ensure_ascii=False)]
+    check("8. an owner-edited recipient: nothing is sent there", "123456789" not in SENT_TG, SENT_TG)
+    body = str((hit[0] if hit else {}).get("body") or "")
+    check("8. ... the result is in the account's bell, with the note after it",
+          body.startswith("KET-QUA-OWNER-EDITED") and len(body) > len("KET-QUA-OWNER-EDITED") + 20
+          and "KET-QUA" in str(hit[0].get("title")), hit[:1])
+    check("8. ... and not in the owner's bell", not [it for it in inbox.danh_sach(80, user=identity.OWNER_ID)
+                                                     if "KET-QUA-OWNER-EDITED" in json.dumps(it, ensure_ascii=False)])
+
+    # ---- 9. jobs in its own Sub Brain start without the board's switch (decision 2026-12-20) ----
+    out = await as_user("lan", lambda: plugin_call("javis_task", LANB)({"op": "add", "title": "Tom tat tuan"}), sid_lan)
+    check("9. lan queues a job in its own Sub Brain", "t_" in str(out) and not str(out).startswith("ERROR"), out)
+    lan_job = next(t for t in tf.store.user_tasks("lan") if t["title"] == "Tom tat tuan")
+    check("9. ... told it runs there, not that orchestration is off",
+          "AI tự vận hành" not in str(out) and "self-driving" not in str(out) and "orchestration" not in str(out), out)
+    check("9. its board's switch is off", tf.store.board_mode(tf._ensure(str(LANB))) != "auto")
+    shop_root = tf._ensure(str(SHOP))
+    minh_shop = tf.store.next_candidate(shop_root)
+    picked = {t["id"] for t in tf._scan_candidates(set())}
+    check("9. the dispatcher picks the account's job on its own Sub Brain", lan_job["id"] in picked, picked)
+    check("9. ... but nothing on a board that is not its own and is switched off", not any(
+        tf.store.get_task(i)["brain_root"] == shop_root for i in picked), picked)
+    LEVEL["lan"] = ""
+    check("9. level taken back: the job no longer starts", lan_job["id"] not in {t["id"] for t in tf._scan_candidates(set())})
+    LEVEL["lan"] = "loop"
+    accounts.set_status("lan", accounts.LOCKED)
+    check("9. a locked account's job does not start", lan_job["id"] not in {t["id"] for t in tf._scan_candidates(set())})
+    accounts.set_status("lan", accounts.ACTIVE)
+    del minh_shop
 
     # ---- 6b. removal: a new account with the same id inherits nothing ----
     accounts.remove("minh")

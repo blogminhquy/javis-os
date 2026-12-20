@@ -806,8 +806,15 @@ không tạo gì (như trước). Luật nằm ở `server/account_background.py
   nên chạy ngay, thử lại hay sự cố đều qua), việc lặp nhận `auto_paused_reason` (`self_improve.run_cycle`), việc Kanban
   nằm chờ. Khoá, xoá, gỡ nhà cấp quyền (D12) đều tạm dừng, không chuyển sang chủ. Việc của tài khoản không báo sang bàn
   sự cố của chủ.
-- **Kết quả:** nhắc hẹn truyền `user_id` cho `_bao_nhac_hen`, việc lặp truyền cho `_notify_owner`: chỉ về khung chat
-  của tài khoản và chuông của nó (`_account_report_route`).
+- **Kết quả (chốt 2026-12-20):** nhắc hẹn truyền `user_id` cho `_bao_nhac_hen`, việc lặp truyền cho `_notify_owner`.
+  Kết quả việc của tài khoản chỉ đi tới khung chat của CHÍNH nó (`main._account_report_route`): `web:<phiên của nó>`,
+  hoặc chat Telegram/Zalo nó đã gắn với bot của chủ (`channel_links`, không nằm trong danh sách của chủ, tài khoản còn
+  được bật kênh đó). Nơi nhận khác (chủ sửa `chat_id`, chat của người khác, id lạ) thì chỉ vào chuông của tài khoản,
+  kèm một dòng ghi chú lý do ở cuối thư; không gửi đi đâu, không vào chuông hay Javis Core của chủ.
+- **Việc Kanban trong Sub Brain riêng (chốt 2026-12-20):** việc của tài khoản trên bảng của chính Sub Brain riêng của
+  nó chạy mà không cần công tắc "AI tự vận hành" của bảng đó, khi nhà cấp quyền cho mức `reminder` trở lên: cấp mức là
+  chủ đã đồng ý (`tasks._own_board_account`, trong `_scan_candidates`; chỉ việc của đúng tài khoản đó). Chủ dừng bằng
+  cách rút mức hay khoá tài khoản. Bảng khác vẫn theo công tắc như cũ.
 - **Trang của tài khoản:** thẻ "Việc nền của tôi" ở trang Tài khoản (`dashboard/member-background.js`), route member
   `GET /me/background`, `POST /me/background/cancel`, `POST /me/background/switch`
   (`server/routes/account_background.py`). Chỉ việc của chính nó; việc của người khác trả 404; chủ nhận 400. Việc lặp

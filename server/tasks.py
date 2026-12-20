@@ -119,6 +119,25 @@ def _account_hold_reason(stored_user, brain_root=None) -> str:
         return closed
 
 
+def _own_board_account(store, root) -> str:
+    """The account whose own Sub Brain this board is, when it has a job queued here and may run background work
+    (level "reminder" or more); "" otherwise. Such a board runs that account's jobs whatever its orchestration switch
+    says (C7). Asked only for boards that are not on "auto", and only when an account has a job queued there."""
+    try:
+        queued = store.queued_users(root)
+        if not queued:
+            return ""
+        import account_background
+        import own_sub_brain
+        uid = own_sub_brain.owner_of(root)
+        if not uid or uid not in queued or not access.account_open(uid):
+            return ""
+        return uid if account_background.may_create_any(uid) else ""
+    except Exception as e:  # noqa: BLE001 - in doubt, the switch decides as before
+        print(f"[tasks] cannot tell whose own Sub Brain a board is: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
+
+
 def _account_may_run(stored_user, brain_root=None) -> bool:
     """May a queued job of this account start now (`_account_hold_reason` is empty)."""
     return not _account_hold_reason(stored_user, brain_root)
@@ -767,6 +786,14 @@ class TasksFeature:
         for root in self._brain_roots():
             self._housekeep(root, active)
             if self.store.board_mode(root) != "auto":
+                # C7 (2026-12-20): an account's jobs on its OWN Sub Brain start without the board's orchestration
+                # switch once its provider grants background work: the grant is the owner's consent, and the owner
+                # stops them by taking the level back or locking the account. Only that account's jobs.
+                uid = _own_board_account(self.store, root)
+                if uid:
+                    task = self.store.next_candidate(root, allow=lambda user, r=root, u=uid: user == u and allow(user, r))
+                    if task:
+                        candidates.append(task)
                 continue
             task = self.store.next_candidate(root, allow=lambda user, r=root: allow(user, r))
             if task:

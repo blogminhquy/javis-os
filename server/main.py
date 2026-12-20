@@ -19142,9 +19142,11 @@ def _account_report_route(owner_chat, brain, user) -> dict:
     nothing of it reaches the owner.
 
     - `web:<sid>` of a chat that still exists and belongs to that account: that chat.
-    - an outside channel that asked (a Telegram id, `zalo:`...): that channel.
-    - anything else, a chat of someone else included: the account's bell only. No Javis Core copy and no Telegram
-      of the owner, which is where an untargeted report of the owner's own work goes.
+    - its OWN linked chat with the owner's Telegram or Zalo bot (a Telegram id, `zalo:<id>`; channel_links, and the
+      account still switched on for that channel): that chat (C7, 2026-12-20).
+    - anything else (a chat of someone else, an outside id the owner typed in, a chat no longer its own): the
+      account's bell only, with a note saying why (`note`). No Javis Core copy and no Telegram of the owner, which is
+      where an untargeted report of the owner's own work goes.
     """
     cid = str(owner_chat or "").strip()
     bk = ""
@@ -19153,6 +19155,8 @@ def _account_report_route(owner_chat, brain, user) -> dict:
             bk = _brain_key(brain)
         except Exception:
             bk = ""
+    elsewhere = localefmt.chu("(Kết quả này chỉ nằm ở chuông: nơi nhận đã đặt không phải khung chat của bạn.)",
+                              "(This result is only in your bell: the recipient set on it is not one of your chats.)")
     if cid.startswith(WEB_CHAT_PREFIX):
         sid = cid[len(WEB_CHAT_PREFIX):]
         try:
@@ -19160,8 +19164,19 @@ def _account_report_route(owner_chat, brain, user) -> dict:
             mine = bool(row) and get_store().session_user(sid) == user
         except Exception:
             row, mine = None, False
-        return {"chat": sid if mine else "", "external": "", "brain": bk or str((row or {}).get("brain") or "")}
-    return {"chat": "", "external": cid, "brain": bk}
+        return {"chat": sid if mine else "", "external": "", "brain": bk or str((row or {}).get("brain") or ""),
+                "note": "" if mine else elsewhere}
+    if not cid:
+        return {"chat": "", "external": "", "brain": bk}
+    channel = "zalo" if cid.startswith(ZALO_CHAT_PREFIX) else "telegram"
+    try:
+        own = (_channel_member(channel, cid) == identity.clean_user_id(user)
+               and access.channel_allowed(user, channel))
+    except Exception:  # noqa: BLE001 - in doubt, the bell
+        own = False
+    if own:
+        return {"chat": "", "external": cid, "brain": bk}
+    return {"chat": "", "external": "", "brain": bk, "note": elsewhere}
 
 
 async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
@@ -19250,7 +19265,10 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     else:
         route = _account_report_route(owner_chat, brain, to)
     chat = route.get("chat") or ""
-    vao_hom = await _bo_vao_hom_thu(f"{WEB_CHAT_PREFIX}{chat}" if chat else "", text, kind=kind, label=label,
+    # C7: a report of an account's work that could not go where it was set says so in the bell.
+    vao_hom = await _bo_vao_hom_thu(f"{WEB_CHAT_PREFIX}{chat}" if chat else "",
+                                    (text + "\n\n" + route["note"]) if route.get("note") else text,
+                                    kind=kind, label=label,
                                     source=source, quiet=quiet, brain=route.get("brain") or "", dedup=dedup,
                                     routing=route.get("routing") or "", decision=dec, title=title, summary=summary,
                                     push_body=push_body, user_id=to)

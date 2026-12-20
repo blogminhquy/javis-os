@@ -9773,7 +9773,7 @@
   "trong": null
  },
  {
-  "order": 978,
+  "order": 981,
   "type": "APIRoute",
   "path": "/me/background/cancel",
   "name": "me_background_cancel",
@@ -9783,7 +9783,7 @@
   "trong": null
  },
  {
-  "order": 979,
+  "order": 982,
   "type": "APIRoute",
   "path": "/me/background/switch",
   "name": "me_background_switch",
@@ -9793,7 +9793,7 @@
   "trong": null
  },
  {
-  "order": 980,
+  "order": 983,
   "type": "APIRoute",
   "path": "/batch",
   "name": "batch_reads",

@@ -619,12 +619,26 @@ async def _account_op(op: str, args: dict, ctx, who: str) -> str:
             return chu("ERROR: deps chỉ nhận mã việc của chính bạn. Chưa giao việc.",
                        "ERROR: deps may only name your own jobs. Nothing was queued.")
         out = _them(dict(args or {}, chat_id=chat, route="auto"), ctx)
-        if not out.startswith("ERROR"):
-            out += "\n" + chu("Tài khoản này không mở trang Nhiệm vụ: việc của bạn nằm ở mục Việc nền của tôi trong "
-                               "trang Tài khoản. Nếu điều phối của bộ não đang tắt, nhờ chủ máy bật AI tự vận hành.",
-                               "This account has no Tasks page: its jobs are under My background work on the Account "
-                               "page. If orchestration of this brain is off, ask the owner to turn it on.")
-        return out
+        if out.startswith("ERROR"):
+            return out
+        if account_background.own_brain(who, ctx.vault_root):
+            # C7: the account's jobs on its own Sub Brain start without the board's orchestration switch
+            # (tasks._own_board_account), so the "will not run" warning does not apply there.
+            try:
+                muc = str(f.board_view(ctx.vault_root).get("orchestration") or "off")
+            except Exception:
+                muc = "off"
+            out = out.replace(_paused(muc=muc), chu("Việc chạy nền trong bộ não riêng của bạn, kết quả tự về khung "
+                                                    "chat này.", "The job runs in your own sub brain; the result "
+                                                    "comes back to this chat."))
+            note = chu("Việc của bạn nằm ở mục Việc nền của tôi trong trang Tài khoản.",
+                       "Your jobs are under My background work on the Account page.")
+        else:
+            note = chu("Tài khoản này không mở trang Nhiệm vụ: việc của bạn nằm ở mục Việc nền của tôi trong trang Tài "
+                       "khoản. Nếu điều phối của bộ não này đang tắt, nhờ chủ máy bật AI tự vận hành.",
+                       "This account has no Tasks page: its jobs are under My background work on the Account page. If "
+                       "orchestration of this brain is off, ask the owner to turn it on.")
+        return out + "\n" + note
     if op == "list":
         return _with_feature(_liet_ke, args, ctx, _OwnJobs(f, who))
     if op == "cancel":

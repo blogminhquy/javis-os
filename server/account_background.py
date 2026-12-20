@@ -20,7 +20,10 @@ The rules every piece follows:
   still granted, the brain still open (a reminder), writable (a Kanban job) or its own Sub Brain (a loop). Held work
   is paused with the reason; it is never handed to the owner.
 - Results go to the account only: the chat it was created from (`web:<session>` or its linked Telegram/Zalo chat),
-  and its bell (main._notify_owner with the account's user_id, main._account_report_route).
+  and its bell (main._notify_owner with the account's user_id, main._account_report_route). Any other recipient (an
+  owner-edited chat_id, someone else's chat) falls back to the account's bell with a note (decision 2026-12-20).
+- Its Kanban jobs on its own Sub Brain start without that board's orchestration switch while it holds a level: the
+  grant is the owner's consent (tasks._own_board_account, decision 2026-12-20).
 - An account lists, cancels and switches only its own items.
 
 Never raises where it answers a question: anything unexpected is "no" (or a hold)."""
