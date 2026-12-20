@@ -9653,7 +9653,7 @@
   "trong": null
  },
  {
-  "order": 968,
+  "order": 969,
   "type": "APIRoute",
   "path": "/accounts/{user_id}/sub-brains",
   "name": "account_sub_brains",
@@ -9663,7 +9663,7 @@
   "trong": null
  },
  {
-  "order": 969,
+  "order": 970,
   "type": "APIRoute",
   "path": "/accounts/{user_id}/sub-brain/release",
   "name": "account_sub_brain_release",
@@ -9673,7 +9673,7 @@
   "trong": null
  },
  {
-  "order": 970,
+  "order": 971,
   "type": "APIRoute",
   "path": "/batch",
   "name": "batch_reads",
