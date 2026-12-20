@@ -216,6 +216,19 @@ def network_blocked(network: str) -> bool:
     return bool(until)
 
 
+def _prune(now: float) -> None:
+    """Forget pauses that ran out and failure lists with nothing left in the window, then, if a stranger still spread
+    failures over too many networks, the oldest half: memory stays bounded whatever is sent. Called under _lock."""
+    for key in [k for k, until in _network_paused.items() if until <= now]:
+        _network_paused.pop(key, None)
+    for key in [k for k, times in _network_fails.items() if not times or times[-1] < now - WINDOW]:
+        _network_fails.pop(key, None)
+    for store in (_network_fails, _network_paused):
+        if len(store) > _MAX_TRACKED:
+            for key in list(store)[:len(store) - _MAX_TRACKED // 2]:
+                store.pop(key, None)
+
+
 def note_failure(network: str = "") -> None:
     """Count one failed redeem: against its network (which pauses that network past NETWORK_MAX_FAILS) and against the
     watch over every network (one alert-level security event per window past ALERT_FAILS, nobody refused)."""
@@ -233,9 +246,7 @@ def note_failure(network: str = "") -> None:
                 mine.clear()
                 _log("invite_refused", detail=f"network {network} paused for {NETWORK_PAUSE // 60} minutes after "
                                               f"{NETWORK_MAX_FAILS} failures")
-            if len(_network_fails) > _MAX_TRACKED:      # memory stays bounded: the oldest half goes
-                for key in list(_network_fails)[:_MAX_TRACKED // 2]:
-                    _network_fails.pop(key, None)
+            _prune(now)
         _fails.append(now)
         while _fails and _fails[0] < now - WINDOW:
             _fails.popleft()

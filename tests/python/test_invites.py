@@ -254,6 +254,25 @@ for net in spread:
 check("4. failures from every network together raise one alert", len(events("invite_failures")) == alerts_before + 1)
 check("4. ... at alert level", security_log.level_of("invite_failures") == "alert")
 check("4. ... and pause none of those networks", not any(invites.network_blocked(n) for n in spread))
+# Old entries are pruned: a pause that ran out and a failure list past the window go at the next failure.
+fresh_limits()
+invites._network_paused["192.0.2.0/24"] = time.time() - 1
+invites._network_fails["198.18.0.0/24"] = invites.deque([time.time() - invites.WINDOW - 5])
+invites.note_failure("203.0.113.0/24")
+check("4. a pause that ran out is pruned", "192.0.2.0/24" not in invites._network_paused)
+check("4. a failure list past the window is pruned", "198.18.0.0/24" not in invites._network_fails)
+check("4. the current network's failure stays", len(invites._network_fails.get("203.0.113.0/24", ())) == 1)
+fresh_limits()
+now = time.time()
+for i in range(invites._MAX_TRACKED + 10):
+    invites._network_paused[f"pause-{i}"] = now + 600
+    invites._network_fails[f"fail-{i}"] = invites.deque([now])
+invites.note_failure("203.0.113.0/24")
+check("4. both stores stay bounded under a flood of networks",
+      len(invites._network_paused) <= invites._MAX_TRACKED and len(invites._network_fails) <= invites._MAX_TRACKED)
+check("4. ... and keep the newest entries", "203.0.113.0/24" in invites._network_fails
+      and f"pause-{invites._MAX_TRACKED + 9}" in invites._network_paused)
+fresh_limits()
 r = redeem(token_of(good), "an-rieng-1234")
 check("4. a good link still works for everyone", r.status_code == 200, r.text)
 check("4. token comparison is constant-time over every stored hash",

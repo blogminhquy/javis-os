@@ -61,6 +61,22 @@ check("changing one's own password needs the current one, in its own words", () 
   assert.equal(S.problem("mine12345", "longenough", "longenough", "change"), "");
   assert.equal(S.problem("mine12345", "short", "short", "change"), "pw1.err_short");
 });
+check("an invite page without its token never posts and says to open the link again", () => {
+  const src = read("set-password.js");
+  const guard = src.indexOf('if (mode === "invite" && !token) { err.textContent = t("pw1.err_no_token"); return; }');
+  assert.ok(guard > 0, "the submit guard");
+  assert.ok(guard < src.indexOf("fetch(url,"), "before any request");
+  assert.match(src, /if \(mode === "invite" && !token\) err\.textContent = t\("pw1\.err_no_token"\);/, "said at load too");
+  const vi = JSON.parse(read("i18n/vi.json")), en = JSON.parse(read("i18n/en.json"));
+  assert.equal(vi["pw1.err_no_token"], "Mở lại link trong tin nhắn của bạn.");
+  assert.equal(en["pw1.err_no_token"], "Open the link from your message again.");
+});
+check("the token read at load is kept across retries (set once, never cleared)", () => {
+  const src = read("set-password.js");
+  assert.equal((src.match(/\btoken = /g) || []).length, 1, "one assignment, at load");
+  assert.ok(!/root\.location\.reload\(\)[^;]*;\s*\/\/ weak/.test(src));
+  assert.match(src, /ready\(\(d && d\.error\)/, "a refused password re-enables the same form");
+});
 check("a paused account disables the form and keeps the message", () => {
   const src = read("set-password.js");
   assert.match(src, /if \(d && d\.paused\)/);

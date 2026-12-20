@@ -123,6 +123,9 @@
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       if (form.classList.contains("sp-paused")) return;
+      // An invite page whose token is gone (opened again after the address was cleaned, or a bare /invite): nothing to
+      // send. The token read at load stays in `token` across retries (a weak password), with no reload.
+      if (mode === "invite" && !token) { err.textContent = t("pw1.err_no_token"); return; }
       var current = cur ? cur.input.value : known;
       var bad = problem(mode === "invite" ? null : current, pass.input.value, again.input.value, mode);
       if (bad) { err.textContent = t(bad); return; }
@@ -161,6 +164,7 @@
         })
         .catch(function () { ready(t("pw1.err_net")); });
     });
+    if (mode === "invite" && !token) err.textContent = t("pw1.err_no_token");
     if (!change) root.setTimeout(function () { try { (cur || pass).input.focus(); } catch (e) {} }, 0);
     return form;
   }

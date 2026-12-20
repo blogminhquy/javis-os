@@ -8920,5 +8920,6 @@
   "macc.pw_current": "Current password",
   "macc.pw_info": "Once it is changed, other devices signed in to this account are signed out. This device stays signed in.",
   "macc.pw_done": "Password changed.",
-  "macc.pw_err_current": "Type your current password."
+  "macc.pw_err_current": "Type your current password.",
+  "pw1.err_no_token": "Open the link from your message again."
 }

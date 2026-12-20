@@ -8920,5 +8920,6 @@
   "macc.pw_current": "Mật khẩu hiện tại",
   "macc.pw_info": "Đổi xong, các máy khác đang đăng nhập tài khoản này sẽ tự đăng xuất. Máy này vẫn giữ đăng nhập.",
   "macc.pw_done": "Đã đổi mật khẩu.",
-  "macc.pw_err_current": "Nhập mật khẩu hiện tại."
+  "macc.pw_err_current": "Nhập mật khẩu hiện tại.",
+  "pw1.err_no_token": "Mở lại link trong tin nhắn của bạn."
 }
