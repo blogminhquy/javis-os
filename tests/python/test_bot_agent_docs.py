@@ -107,6 +107,53 @@ def test_doc_tools_read_the_bot_of_the_turn_and_fail_closed_without_one(tmp_path
     assert "Không có đoạn" in call("javis_docs_search", {"query": "nước mắm giá"}, "")
 
 
+def _search(tmp_path, monkeypatch, files, question):
+    monkeypatch.setattr(chatbot_doc_tools, "turn_files", lambda: tuple(files))
+    _, routes = chatbot_doc_tools.build(tmp_path)
+    return asyncio.run(routes["javis_docs_search"]["call"]({"query": question}))
+
+
+def test_doc_excerpt_keeps_matching_price_in_a_long_line(tmp_path, monkeypatch):
+    files = ("catalog.md",)
+    q = "gia sp9482 mau tim"
+    row = "SP9482 màu tím giá 199 nghìn"
+    (tmp_path / files[0]).write_text("# Hàng mới\nGiá ưu đãi. " + "màu trắng " * 350
+                                      + row + ". " + "hết hàng " * 350, encoding="utf-8")
+    auto = G.thu_thap(tmp_path, q, files=files)
+    manual = _search(tmp_path, monkeypatch, files, q)
+    for result, limit in [(auto["khoi"], G.CHUNK_MAX), (manual, chatbot_doc_tools.SEARCH_CHUNK)]:
+        assert row in result and files[0] in result
+        assert len(result.split("\n\n", 1)[1]) <= limit
+
+
+def test_doc_search_leaves_weak_matches_out_of_context(tmp_path, monkeypatch):
+    files = ["catalog.md"]
+    (tmp_path / files[0]).write_text("Giá SP9482 màu tím 199 nghìn.", encoding="utf-8")
+    for i in range(24):
+        files.append(f"other-{i}.md")
+        (tmp_path / files[-1]).write_text(f"Giá {i} nghìn. Màu trắng.", encoding="utf-8")
+    q = "gia sp9482 mau tim"
+    auto = G.thu_thap(tmp_path, q, files=files)
+    manual = _search(tmp_path, monkeypatch, files, q)
+    assert auto["nguon"] == ["catalog.md"]
+    assert "199 nghìn" in manual and "other-" not in manual
+    # A deliberate tool call can still explore weak matches when no passage is strong enough.
+    weak = "SP9482 camera iphone ipad galaxy"
+    assert not G.thu_thap(tmp_path, weak, files=files)["co"]
+    assert "199 nghìn" in _search(tmp_path, monkeypatch, files, weak)
+
+
+def test_frequent_price_word_cannot_crowd_out_matching_sku(tmp_path, monkeypatch):
+    files = ["sale.md"]
+    (tmp_path / files[0]).write_text("Giá SP9482 199 nghìn", encoding="utf-8")
+    for i in range(22):
+        files.append(f"tab{i}.md")
+        (tmp_path / files[-1]).write_text("# Giá\n" + "Giá 99 nghìn. " * 95, encoding="utf-8")
+    q = "gia SP9482"
+    assert G.thu_thap(tmp_path, q, files=files)["nguon"] == ["sale.md"]
+    assert "SP9482 199" in _search(tmp_path, monkeypatch, files, q)
+
+
 def test_every_bot_call_site_passes_the_agent_files():
     rt = (SERVER / "chatbot_runtime.py").read_text(encoding="utf-8")
     assert "chatbot_grounding.thu_thap, root, text, 4, linked[\"docs\"], chat_id, files)" in rt

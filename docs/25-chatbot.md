@@ -322,29 +322,15 @@ Thẻ cũng cảnh báo khi **Agent của bot không còn** (bạn xoá hoặc �
 
 ## Bot tốn bao nhiêu token
 
-Bot **không đi qua** hai mức Tối ưu và Siêu tiết kiệm ở trang Mức dùng. Đó là cố ý, không phải thiếu sót: hai mức đó sinh ra để gọt bớt CLAUDE.md, MEMORY.md và bảng đặc tả công cụ - **ba thứ bot chưa bao giờ có**.
+Lượt bot chuyên trách có thể gồm hướng dẫn của Agent, lịch sử trò chuyện, thông tin khách, quy tắc áp dụng, đoạn trích tài liệu và kết quả gọi công cụ. Xem **Mức dùng** để kiểm tra số token theo nhà cung cấp và mô hình.
 
-Đo trên một brain mẫu, phần cố định mỗi lượt:
-
-| Đường | Token cố định |
-|---|---|
-| Chat dashboard, mức Đầy đủ | ~8.900 |
-| Chat dashboard, mức Siêu tiết kiệm | ~460 |
-| **Bot chuyên trách** | **~20** |
-
-Phần còn lại của một lượt bot là tài liệu tra được - mà đó chính là câu trả lời, không phải phần thừa. Nói cách khác bot đã nhẹ hơn mức tiết kiệm sâu nhất, nên đẩy nó qua hai tầng kia chỉ làm nó **nặng thêm**.
-
-Trên dòng dưới câu trả lời và ở bảng đo, lượt bot hiện là **"Bot chuyên trách"**. Trước 0.23.1 nó bị gộp vào "Đầy đủ" - đúng ngược sự thật, vì đây là đường rẻ nhất hệ thống.
-
-Bot vẫn được tính vào **Mức dùng** như mọi lượt khác, theo đúng nhà cung cấp và model đang chạy.
-
-Đừng lẫn bot với **kênh Telegram của chính bạn**: kênh đó *có* đi qua hai mức tiết kiệm (từ 0.24.0), vì Javis của bạn đúng là có CLAUDE.md và MEMORY.md để gọt. Bot thì không có gì để gọt.
+**Muốn giảm lượng chữ gửi mỗi lượt**, hãy giữ vai trò và quy tắc bắt buộc trong hướng dẫn Agent. Javis gửi nguyên phần này mỗi lượt. Hãy đưa bảng giá, danh mục và câu hỏi thường gặp vào các tệp riêng trong mục **Tài liệu của trợ lý**. Chia tệp theo tiêu đề sản phẩm và ghi mã hàng ngay cạnh giá, đơn vị tính và điều kiện áp dụng.
 
 ## Bot trả lời dựa trên cái gì
 
-Mỗi lần có người hỏi, Javis **tra tài liệu trong brain của bot trước**, lấy vài đoạn khớp nhất, rồi đưa thẳng vào đầu bài của lượt đó.
+Trước khi bot trả lời, Javis tìm theo từ khóa trong các tài liệu bot được phép đọc. Javis chọn tối đa bốn đoạn đủ liên quan, tổng cộng tối đa 5.000 ký tự nội dung, chưa tính tiêu đề và đường dẫn nguồn. Khi một đoạn quá dài, Javis ưu tiên trích phần chứa các từ khách hỏi.
 
-Điều này khác với "bot có quyền đọc brain". Có quyền đọc không có nghĩa là nó chịu đọc: model hoàn toàn có thể trả lời thẳng bằng kiến thức chung của nó, câu vẫn trôi chảy tự tin y hệt, và anh **không phân biệt được từ bên ngoài**. Nên Javis tra trước, không giao việc đó cho model tự quyết.
+Ví dụ, khi khách hỏi giá SP9482, Javis ưu tiên đoạn khớp mã hàng. Nếu thiếu điều kiện áp dụng, bot ở mức **Đọc tài liệu** có thể chủ động tìm thêm. Cách tra này giúp giảm lượng tài liệu đưa vào lượt chat. Việc mô hình có tái sử dụng phần hướng dẫn đã gửi ở lượt trước còn phụ thuộc vào bộ nhớ đệm của nhà cung cấp.
 
 ### Link Google Docs và Google Sheets gắn vào Agent (từ 0.84.10)
 
@@ -397,13 +383,11 @@ Chọn ở ô **Bot được làm gì** khi tạo hoặc sửa bot. Mặc địn
 
 Ở mức Chỉ đọc, Javis tra tài liệu **theo chữ** trước mỗi lượt rồi đưa vài đoạn khớp nhất cho bot. Cách này giữ bot không bịa, nhưng trượt khi khách dùng chữ khác tài liệu: tài liệu ghi "hoàn trả" mà khách gõ "đổi trả" là không ra, và bot im hoặc nói chưa có thông tin.
 
-Mức **Đọc tài liệu** giữ nguyên phần tra sẵn đó, rồi cho bot thêm ba công cụ để **tự** đọc brain của nó như Javis chính đọc sổ tay:
+Ở mức **Đọc tài liệu**, bot còn có ba công cụ chỉ đọc. Javis hướng dẫn bot dừng khi đã đủ căn cứ.
 
-- **Tìm** trong tài liệu, thử lại bằng từ khác khi lần đầu không ra.
-- **Xem danh sách** tài liệu kèm tên các mục, để tự chọn tài liệu đúng chủ đề.
-- **Mở đọc trọn** một tài liệu.
-
-Bot được dặn: câu hỏi cần thông tin cụ thể mà phần tra sẵn không có thì phải tự tìm trước, chỉ khi tìm kỹ vẫn không có mới nói chưa có thông tin.
+- `javis_docs_search` tìm các đoạn liên quan theo mã hàng hoặc từ khóa. Bot có thể thử cách gọi khác nếu cần.
+- `javis_docs_list` liệt kê tài liệu và các tiêu đề để chọn đúng tệp.
+- `javis_docs_read` mở tệp đã chọn khi cần xem thêm điều kiện, tối đa 20.000 ký tự nội dung.
 
 **Bộ phán xử cũng nhìn mục lục.** Ở các mức khác, tin không ai gọi bot mà khớp chữ trượt thì bộ phán xử cho im ngay. Ở mức này nó được xem mục lục tài liệu của bot và tự xét tin đó có thuộc chủ đề nào không, nên khách gõ khác chữ không còn bị im oan.
 
