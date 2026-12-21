@@ -8,6 +8,12 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.785.0] - 2026-12-22
+### Improved
+- **The Share links page is now the Sharing page, in the Work group.** Everything shared with other people sits in one place. Each row says whom it is shared with (a public link says "Anyone with the link") and can be revoked right there.
+### Added
+- **A plugin can show what it shared with a team or a person on the Sharing page.** A plugin that ships with Javis or comes in an installed pack calls `ctx.register_share_source`; each kind gets its own filter chip and Revoke button.
+
 ## [0.784.0] - 2026-12-21
 ### Added
 - **Duplicate an assistant.** The settings of an assistant (Partners page) now have a `Duplicate` button: one press makes a new assistant with the same role, instructions, skills, documents, links, model, thinking level, tags and picture, named with "(copy)". Chats, memory and team memberships are not copied. Javis Core cannot be duplicated.
