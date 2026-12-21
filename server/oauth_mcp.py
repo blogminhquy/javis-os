@@ -464,6 +464,15 @@ def loopback_redirect() -> str:
     return f"http://127.0.0.1:{port}/connect/oauth/callback"
 
 
+def short_callback_allowed(state, peer, headers):
+    """Only a local browser completing an opt-in, still pending loopback flow."""
+    uri = loopback_redirect().replace("/connect/oauth/callback", "/callback")
+    pending = _pending.get(state) or {}
+    return (peer == "127.0.0.1" and headers.get("host") == urllib.parse.urlsplit(uri).netloc
+            and not any(h.lower().startswith(("forwarded", "x-forwarded-", "x-real-ip")) for h in headers)
+            and pending.get("redirect_uri") == uri and time.time() - pending["ts"] <= _PENDING_TTL)
+
+
 def _redirect_refused(error: str, detail: str) -> bool:
     """A DCR refusal about the callback address itself, not about Javis registering at all."""
     return str(error or "").lower() == "invalid_redirect_uri" or "redirect" in str(detail or "").lower()
@@ -614,6 +623,15 @@ async def start_auth(conn_id, redirect_uri, _retry=0, after=None):
         dcr_detail = ""      # error_description máy chủ trả về khi DCR bị từ chối (để báo minh bạch)
         dcr_mismatch = False
         redirect_refused = False
+        # Native MCP only. Never infer a short callback from a provider's response.
+        hosts = {s.strip().lower() for s in os.getenv("JAVIS_MCP_SHORT_CALLBACK_HOSTS", "").split(",") if s.strip()}
+        short = urllib.parse.urlsplit(conn["url"]).hostname in hosts and _lands_here(redirect_uri, loopback_redirect())
+        if short:
+            redirect_uri = loopback_redirect().replace("/connect/oauth/callback", "/callback")
+        previous = ent.get("loopback_redirect", "")
+        was_short = urllib.parse.urlsplit(previous or "").path == "/callback"
+        if (short and previous != redirect_uri) or (not short and was_short):
+            client_id = ""
         if client_id and ent.get("loopback_redirect"):
             # A client registered for the loopback callback (#2289) only ever gets its code there.
             paste = not _lands_here(redirect_uri, ent["loopback_redirect"])
@@ -621,6 +639,8 @@ async def start_auth(conn_id, redirect_uri, _retry=0, after=None):
         if not client_id and md.get("registration_endpoint"):
             client_id, dcr_error, dcr_detail, dcr_mismatch = await _register(md["registration_endpoint"], redirect_uri)
             ent.pop("loopback_redirect", None)
+            if client_id and short:
+                ent["loopback_redirect"] = redirect_uri
             redirect_refused = not client_id and not dcr_mismatch and _redirect_refused(dcr_error, dcr_detail)
             if redirect_refused and not is_loopback(redirect_uri):
                 loop = loopback_redirect()

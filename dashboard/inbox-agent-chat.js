@@ -116,11 +116,17 @@
         D.ic("arrow-right-left") + '<span>' + D.esc(t("ib.ag_swap")) + '</span></button>' : "") +
       (a && s.sid ? '<button type="button" class="s-btn-ghost ag-ws" title="' + D.esc(t("ib.ag_open_ws")) + '" aria-label="' + D.esc(t("ib.ag_open_ws")) + '">' +
         D.ic("external-link") + '</button>' : "") +
+      (c.bot_id && window.JavisReplyPolicy ? '<button type="button" class="s-btn-ghost ag-policy">' +
+        D.ic("brain") + D.esc(t("rp.menu")) + '</button>' : "") +
       (J ? J.body(D.esc(t("ib.ag_info"))) : "") +
       (a ? '<div class="ag-ctx">' + D.ic("circle-check") + '<span>' + D.esc(t("ib.ag_ctx", { n: n })) + '</span></div>' : "");
     // The chat's 5-second redraw calls this each time: an unchanged head stays as it is, so the agent's face keeps
     // its blink and an open (i) stays open.
     if (h._drawn !== html) { h._drawn = html; h.innerHTML = html; }
+    var policy = h.querySelector(".ag-policy");
+    if (policy) policy.onclick = function () {
+      window.JavisReplyPolicy.openPanel({ id: c.bot_id, name: c.bot_name || "" }, { convId: c.id });
+    };
     var ws = h.querySelector(".ag-ws");
     if (ws) ws.onclick = function () { openPartners(a.slug, s.sid); };
     var sw = h.querySelector(".ag-swap");
@@ -293,9 +299,9 @@
           '<button type="button" class="ag-link ag-undo">' + D.esc(t("ib.ag_undo")) + '</button></div>';
       } else {
         body = '<fieldset class="ag-scope"><legend>' + D.esc(t("ib.ag_scope")) + '</legend>' +
-          '<label><input type="radio" name="' + name + '" value="all" checked><span><b>' + D.esc(t("ib.ag_all")) + '</b><small>' +
+          '<label><input type="radio" name="' + name + '" value="all"><span><b>' + D.esc(t("ib.ag_all")) + '</b><small>' +
             D.esc(t("ib.ag_all_d")) + '</small></span></label>' +
-          '<label><input type="radio" name="' + name + '" value="one"><span><b>' + D.esc(t("ib.ag_one")) + '</b><small>' +
+          '<label><input type="radio" name="' + name + '" value="one" checked><span><b>' + D.esc(t("ib.ag_one")) + '</b><small>' +
             D.esc(t("ib.ag_one_d")) + '</small></span></label></fieldset>' +
           '<div class="ag-acts"><button type="button" class="s-btn ag-save">' + D.ic("check") + '<span>' + D.esc(t("ib.ag_save")) + '</span></button>' +
           '<button type="button" class="s-btn-ghost ag-drop"><span>' + D.esc(t("ib.ag_drop")) + '</span></button></div>';
@@ -962,12 +968,13 @@
   }
 
   async function ruleAct(c, mi, pi, action, where) {
+    if (action === "save" && where === "all" && !window.confirm(t("ib.ag_confirm_all"))) return;
     var s = st(c.id), m = s.messages[mi], part = m && m.parts && m.parts[pi];
     if (!part) return;
     var d;
     try {
       d = await D.api("/conversations/" + c.id + "/agent-chat/rule",
-        { method: "POST", body: D.fd({ text: part.text, action: action, where: where || "all" }) });
+        { method: "POST", body: D.fd({ text: part.text, action: action, where: where || "one" }) });
     } catch (e) { D.toast(t("ib.ag_err", { err: e.message })); return; }
     // The same rule may stand in several answers: every card of it follows.
     s.messages.forEach(function (x) {
@@ -1166,7 +1173,7 @@
       else if (b.classList.contains("ag-copy")) copy(words);
       else if (b.classList.contains("ag-save")) {
         var pick = card.querySelector("input[type=radio]:checked");
-        ruleAct(c, mi, pi, "save", pick ? pick.value : "all");
+        ruleAct(c, mi, pi, "save", pick ? pick.value : "one");
       } else if (b.classList.contains("ag-drop")) ruleAct(c, mi, pi, "drop");
       else if (b.classList.contains("ag-undo")) ruleAct(c, mi, pi, "undo");
       else if (b.classList.contains("ag-run")) {

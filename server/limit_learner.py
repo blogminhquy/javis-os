@@ -325,6 +325,8 @@ _SUB_PATTERNS: tuple[tuple[str, str, str, re.Pattern], ...] = (
     # named, so the hint decides.
     ("sub_spend", "", "",
      re.compile(r"(?:hit|reached)\s+your\s+monthly\s+spend\s+limit|cc_cli_limit_message", re.I)),
+    ("agy_individual", "antigravity-cli", "",
+     re.compile(r"\bindividual\s+quota\s+reached\b", re.I)),
     # Gemini CLI. Câu chữ lấy từ chính bundle @google/gemini-cli và từ lỗi backend Google trả
     # về ("Quota exceeded for quota metric...", RESOURCE_EXHAUSTED). Gói đăng nhập Google có
     # hạn mức theo NGÀY, nên nói được "hết lượt hôm nay" là đúng chuyện đang xảy ra.

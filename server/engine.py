@@ -461,6 +461,7 @@ class _GomCC:
         self.id = None
         self.content, self.reasoning_content, self.reasoning = [], [], []
         self.calls, self.order = {}, []
+        self.refusal = False
         self.usage = None
         self.finish = None
 
@@ -476,6 +477,8 @@ class _GomCC:
             if (ch.get("index") or 0) != 0:
                 continue
             d = ch.get("delta") or ch.get("message") or {}
+            if d.get("refusal"):
+                self.refusal = True
             c = d.get("content")
             if isinstance(c, str) and c:
                 self.content.append(c)
@@ -531,6 +534,8 @@ class _GomCC:
 
     def ket(self) -> dict:
         msg = {"role": "assistant", "content": "".join(self.content) or None}
+        if self.refusal:
+            msg["refusal"] = True
         if self.reasoning_content:
             msg["reasoning_content"] = "".join(self.reasoning_content)
         if self.reasoning:
@@ -1485,7 +1490,7 @@ async def ollama_local_chat_with_mcp(api_key, model, messages, reasoning, mcp_to
     yield {"type": "meta", "model": model}
     async for ev in _cc_tool_loop(url, headers, model, messages,
                                   mcp_tools, mcp_route, extra, "Ollama (Local)",
-                                  thinking_fallback=fallback):
+                                  thinking_fallback=fallback, retry_empty_stream=True):
         yield ev
 
 
@@ -2506,7 +2511,7 @@ def _gon_ket_qua_cu(hoi_thoai, ngan_sach: int | None = None) -> int:
 
 
 async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, reasoning_extra, label,
-                        cache_system=False, thinking_fallback=None, transport=None):
+                        cache_system=False, thinking_fallback=None, transport=None, retry_empty_stream=False):
     """Vòng Chat Completions + tool (OpenAI/OpenRouter). Non-stream từng vòng; yield tool_call + text cuối.
     cache_system=True (OpenRouter + model Claude): đánh cache_control lên system - OpenAI/Gemini
     tự cache nên không cần.
@@ -2643,6 +2648,19 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
                     print(f"[vòng stream] {label} không nhận stream, lui về non-stream: {(r.text or '')[:160]}",
                           file=sys.stderr)
                     continue
+                # #2551. Ollama can end an SSE response with no answer after a tool.
+                # Retry just this model request once as JSON, preserving the tool results.
+                if (retry_empty_stream and not vong_hien and r.status_code == 200
+                        and "event-stream" in (r.headers.get("content-type") or "").lower()):
+                    empty = r.json()
+                    choice = empty["choices"][0]
+                    msg = choice["message"]
+                    if (choice.get("finish_reason") in (None, "stop") and not msg.get("content")
+                            and not msg.get("tool_calls") and not msg.get("refusal")
+                            and not msg.get("reasoning") and not msg.get("reasoning_content")):
+                        usage_in += (empty.get("usage") or {}).get("prompt_tokens") or 0
+                        usage_out += (empty.get("usage") or {}).get("completion_tokens") or 0
+                        r = await _gui()
             else:
                 r = await _gui_vong(_gui, label)
             if r.status_code == 200 and (reasoning_extra or {}).get("service_tier"):

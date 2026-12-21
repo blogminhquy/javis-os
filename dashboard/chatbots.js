@@ -735,6 +735,16 @@
   }
   // Adds HTML (the (i) button of the section's folded explanation) at the end of a secH() title row.
   // Options for the active-hours timezone: first "Follow the system (<zone>)" with value "" (the default), then every zone.
+  function weekHtml(hours) {
+    var labels = new Intl.DateTimeFormat(LOC(), { weekday: "short" });
+    return Array.from({ length: 7 }, function (_, i) {
+      var day = (hours.week || [])[i] || hours;
+      return '<div class="cb-gio-truc cb-day"><b>' + esc(labels.format(new Date(2026, 0, 5 + i))) + '</b>' +
+        '<label>' + esc(window.t("cb.gio_tu")) + ' <input type="time" value="' + esc(day.tu || "") + '"></label>' +
+        '<label>' + esc(window.t("cb.gio_den")) + ' <input type="time" value="' + esc(day.den || "") + '"></label></div>';
+    }).join("");
+  }
+
   function dutyTzOptions(saved) {
     // Only the city, so the closed picker fits a phone: "Follow the system (Ho Chi Minh)". The full list shows the offsets.
     var sys = _systemTz ? " (" + _systemTz.split("/").pop().replace(/_/g, " ") + ")" : "";
@@ -797,6 +807,7 @@
   // Một dòng "bot trả lời ai" cho thẻ: đọc là biết ngay bot đang nói chuyện với ai, không phải mở form.
   function tomTatDoiTuong(b) {
     var s = tomTatAi(b), g = b.gio_truc || {}, nl = (b.ngoai_le || []).length;
+    if (g.week) s += " · " + window.t("cb.by_day");
     if (g.tu && g.den) s += " · " + window.t("cb.tt_gio_truc", { tu: g.tu, den: g.den }) + (g.tz ? " (" + g.tz.replace(/_/g, " ") + ")" : "");
     // Per-chat exceptions (0.172.0) on the card: a chat running at another level must never be invisible.
     return nl ? s + " · " + window.t("cb.tt_ngoai_le", { n: nl }) : s;
@@ -936,6 +947,7 @@
     // saved with it shows what it does today: on in "Tự đánh giá", off otherwise.
     var esc0 = b ? (b.escalate_private != null ? !!b.escalate_private : b.reply_when === "auto") : false;
     var escTouched = false;
+    var hours = (b && b.gio_truc) || {};
     var RP = window.JavisReplyPolicy;      // bộ phán xử hội thoại nhóm (0.65.0), file chatbots-reply-policy.js
     // Người/nhóm ĐANG được chọn (sự thật của form). Danh sách cuộc chat từ server chỉ là nguồn để
     // chọn; tick hay bỏ tick sửa ở đây, và lúc Lưu mới đổ ra hai danh sách groups/people.
@@ -1045,7 +1057,7 @@
           // 5. Active hours (0.130.0). Both empty = all day. Outside them the bot stays silent and the message
           // still lands in the inbox; an end earlier than the start runs past midnight (08:00 to 02:00).
           '<div class="cb-sec">' + voiInfo(secH("alarm-clock", "cb.s_gio_truc")) +
-            '<div class="cb-gio-truc">' +
+            '<div class="cb-gio-truc" id="cbDaily">' +
               '<label>' + esc(window.t("cb.gio_tu")) +
                 ' <input type="time" id="cbGioTu" value="' + esc(((b && b.gio_truc) || {}).tu || "") + '"></label>' +
               '<label>' + esc(window.t("cb.gio_den")) +
@@ -1058,6 +1070,16 @@
                 ' <select id="cbGioTz">' + dutyTzOptions(((b && b.gio_truc) || {}).tz || "") + '</select></label>' +
             '</div>' +
             infoBody(esc(window.t("cb.hint_gio_truc"))) +
+            '<details' + (hours.week || hours.wait_minutes ? " open" : "") + '><summary>' +
+              esc(window.t("cb.hours_advanced")) + '</summary>' +
+              '<label><input type="checkbox" id="cbByDay"' + (hours.week ? " checked" : "") + '> ' +
+                esc(window.t("cb.by_day")) + '</label>' +
+              '<div id="cbWeek"><div class="cb-hint">' + esc(window.t("cb.week_hint")) + '</div>' +
+                weekHtml(hours) + '</div>' +
+              '<div class="cb-gio-truc"><label>' + esc(window.t("cb.wait_minutes")) +
+                ' <input type="number" id="cbWaitMinutes" min="0" max="1440" step="1" placeholder="0" value="' +
+                esc(hours.wait_minutes || "") + '"></label></div>' +
+              '<div class="cb-hint">' + esc(window.t("cb.wait_hint")) + '</div></details>' +
             // Owner yield (0.172.0 personal Zalo; Zalo OA and Messenger since issue #1693): minutes the bot stays out of a
             // chat after the owner, or a staff member in the channel's own app, types into it by hand; 0 = never. Left blank = not set: the channel default (10 minutes, groups silent as before), shown
             // as a placeholder so saving the form does not turn an unset bot into an explicit 10.
@@ -1173,6 +1195,14 @@
     document.body.appendChild(box);
     var dong = function () { if (box.parentNode) box.parentNode.removeChild(box); };
     box.onmousedown = function (e) { if (e.target === box) dong(); };
+
+    var byDay = box.querySelector("#cbByDay");
+    function toggleWeek() {
+      box.querySelector("#cbDaily").style.display = byDay.checked ? "none" : "";
+      box.querySelector("#cbWeek").hidden = !byDay.checked;
+    }
+    byDay.onchange = toggleWeek;
+    toggleWeek();
 
     // ---- Partner (2026-12-04). The hidden #cbAgent holds the chosen slug; everything else is drawn here from `agents`.
     // Nothing is chosen on a new bot. "+ Choose a partner" opens a search (name, role or slug, diacritics ignored, the
@@ -1875,8 +1905,22 @@
       }
       var gioTu = ((box.querySelector("#cbGioTu") || {}).value || "").trim();
       var gioDen = ((box.querySelector("#cbGioDen") || {}).value || "").trim();
-      if (!gioTu !== !gioDen) return alert(window.t("cb.gio_thieu"));
+      if (!byDay.checked && !gioTu !== !gioDen) return alert(window.t("cb.gio_thieu"));
       var dutyTz = ((box.querySelector("#cbGioTz") || {}).value || "").trim();
+      var duty = { tu: gioTu, den: gioDen, tz: dutyTz };
+      if (byDay.checked) {
+        duty = { week: Array.from(box.querySelectorAll("#cbWeek .cb-day"), function (row) {
+          var inputs = row.querySelectorAll("input");
+          return { tu: inputs[0].value, den: inputs[1].value };
+        }), tz: dutyTz };
+        if (duty.week.some(function (d) { return !d.tu !== !d.den; })) return alert(window.t("cb.gio_thieu"));
+      }
+      var wait = box.querySelector("#cbWaitMinutes");
+      if (!wait.validity.valid) return alert(window.t("cb.wait_invalid"));
+      if (+wait.value && !duty.tu && !(duty.week || []).some(function (d) { return d.tu; })) {
+        return alert(window.t("cb.wait_needs_hours"));
+      }
+      if (+wait.value) duty.wait_minutes = +wait.value;
       var nhuong = ((box.querySelector("#cbNhuongTay") || {}).value || "").trim();
       if (nhuong !== "" && !(/^\d+$/.test(nhuong) && +nhuong <= 240)) return alert(window.t("cb.nhuong_tay_sai"));
       var quiet = ((box.querySelector("#cbQuietWait") || {}).value || "").trim();
@@ -1916,7 +1960,7 @@
                     groups: co ? ds("group").join("\n") : "",
                     reply_when: co ? (the === "auto" ? "auto" : (giaTri("cbRw") || "mention")) : "mention",
                     account_ids: ids.join(","),
-                    gio_truc: gioTu ? JSON.stringify({ tu: gioTu, den: gioDen, tz: dutyTz }) : "",
+                    gio_truc: duty.week || gioTu ? JSON.stringify(duty) : "",
                     nhuong_tay_phut: nhuong, bell_gap_min: bell, ngoai_le: JSON.stringify(excRows),
                     nhan_ket_ban: coZaloCaNhan() && (box.querySelector("#cbNhanKetBan") || {}).checked ? "1" : "0",
                     group_typing: (box.querySelector("#cbGroupTyping") || {}).checked === false ? "0" : "1",

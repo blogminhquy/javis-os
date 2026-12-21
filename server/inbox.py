@@ -83,14 +83,60 @@ def _load() -> dict:
     return d
 
 
-def _save(d: dict) -> None:
+def _save(d: dict) -> bool:
+    # A dismissed or evicted notice must also lose any pending payload.
+    if d.get("retries"):
+        live = {item["id"] for item in d["items"] if item.get("id")}
+        d["retries"] = {k: v for k, v in d["retries"].items() if k in live}
     try:
         STORE.parent.mkdir(parents=True, exist_ok=True)
         tmp = STORE.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(STORE)
+        return True
     except OSError as e:
         print(f"[inbox] ghi {STORE.name} lỗi: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+
+
+def record_delivery(item_id, web, external, retry=None):
+    """Keep the receipt on the notice, never the retry address or full report."""
+    with _LOCK:
+        d = _load()
+        item = next((r for r in d["items"] if r.get("id") == item_id), None)
+        if item is None:
+            return
+        item["delivery"] = {"web": web, "external": external}
+        if external != "sent":
+            # Keep a failed delivery visible even when the web chat has its own dot.
+            # Preserve the read/quiet flags: this is not a second bell or push.
+            item.pop("hidden", None)
+        if retry:
+            d.setdefault("retries", {})[item_id] = retry
+        _save(d)
+
+
+def claim_retry(item_id=None, user=None):
+    """Take one due retry, or a duplicate producer's own report. Fail closed
+    across a crash during a send: an unknown delivery must not be replayed."""
+    with _LOCK:
+        d = _load()
+        now = time.time()
+        for row in d["items"]:
+            key = row.get("id")
+            retry = d.get("retries", {}).get(key)
+            if not retry or (item_id and (key != item_id or recipient(row) != user)):
+                continue
+            if not item_id and retry["due"] > now:
+                continue
+            del d["retries"][key]
+            expired = now - row["ts"] > 3600
+            row["delivery"]["external"] = "failed" if expired else "unconfirmed"
+            if not _save(d):
+                return None
+            if not expired:
+                return key, recipient(row), row["delivery"]["web"], retry
+            return None
 
 
 def recipient(item) -> str:
@@ -213,7 +259,7 @@ def add(text: str, *, kind: str = "answer", session_id: str = "", brain: str = "
     with _LOCK:
         d = _load()
         if dedup:
-            cu = next((it for it in d["items"] if it.get("dedup") == item["dedup"]), None)
+            cu = next((it for it in d["items"] if it.get("dedup") == item["dedup"] and recipient(it) == recipient(item)), None)
             if cu is not None:
                 return {**cu, "duplicate": True}
         d["items"].append(item)

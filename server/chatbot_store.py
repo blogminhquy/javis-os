@@ -750,7 +750,8 @@ def skips_by_label(bot: dict, labels: Any) -> str:
 
 
 def parse_gio_truc(v: Any) -> tuple[Optional[dict], str]:
-    """Validate an active-hours value. Returns ({} for all day | {"tu", "den"[, "tz"]}, "") or (None, error).
+    """Validate daily hours or seven calendar-day windows (Monday first). {} means all day.
+    wait_minutes is opt-in for off-duty private messages. Both options live inside gio_truc.
 
     Accepts a dict, a JSON string (what the dashboard form sends) or "08:00-02:00". `tz` (owner, 2026-12-14) is the IANA
     timezone the hours are read in, for a bot whose customers live elsewhere; absent or empty = the system timezone in
@@ -771,17 +772,37 @@ def parse_gio_truc(v: Any) -> tuple[Optional[dict], str]:
         return {}, ""
     if not isinstance(v, dict):
         return None, localefmt.chu("Giờ trực không đọc được", "Active hours could not be read")
-    tu_raw, den_raw = str(v.get("tu") or "").strip(), str(v.get("den") or "").strip()
-    if not tu_raw and not den_raw:
-        return {}, ""
-    tu, den = _hhmm(tu_raw), _hhmm(den_raw)
-    if not tu or not den:
-        return None, localefmt.chu("Giờ trực cần đủ giờ bắt đầu và giờ kết thúc dạng HH:MM, vd 08:00 và 02:00",
-                                   "Active hours need a start and an end time as HH:MM, e.g. 08:00 and 02:00")
-    if tu == den:
-        return None, localefmt.chu("Giờ bắt đầu và giờ kết thúc trùng nhau. Để trống cả hai nếu bot trực cả ngày",
-                                   "Start and end are the same. Leave both empty for a bot that answers all day")
-    out = {"tu": tu, "den": den}
+    if "week" in v:
+        week = v["week"]
+        invalid = localefmt.chu("Cần đủ 7 ngày, mỗi ngày một khung giờ hoặc cả ngày",
+                                "Set a window or all day for each of the seven days")
+        if not isinstance(week, list) or len(week) != 7 or v.get("tu") or v.get("den"):
+            return None, invalid
+        out = {"week": []}
+        for day in week:
+            if not isinstance(day, dict) or set(day) - {"tu", "den"}:
+                return None, invalid
+            window, err = parse_gio_truc(day)
+            if err:
+                return None, err
+            out["week"].append(window)
+    else:
+        tu_raw, den_raw = str(v.get("tu") or "").strip(), str(v.get("den") or "").strip()
+        if not tu_raw and not den_raw:
+            return {}, ""
+        tu, den = _hhmm(tu_raw), _hhmm(den_raw)
+        if not tu or not den:
+            return None, localefmt.chu("Giờ trực cần đủ giờ bắt đầu và giờ kết thúc dạng HH:MM, vd 08:00 và 02:00",
+                                       "Active hours need a start and an end time as HH:MM, e.g. 08:00 and 02:00")
+        if tu == den:
+            return None, localefmt.chu("Giờ bắt đầu và giờ kết thúc trùng nhau. Để trống cả hai nếu bot trực cả ngày",
+                                       "Start and end are the same. Leave both empty for a bot that answers all day")
+        out = {"tu": tu, "den": den}
+    wait = str(v.get("wait_minutes", 0)).strip()
+    if wait and (not re.fullmatch(r"[0-9]{1,4}", wait) or int(wait) > 1440):
+        return None, localefmt.chu("Thời gian chờ phải từ 0 đến 1440 phút", "Wait time must be 0 to 1440 minutes")
+    if wait and int(wait):
+        out["wait_minutes"] = int(wait)
     tz_raw = str(v.get("tz") or "").strip()
     if tz_raw:
         zone = localefmt.valid_tz(tz_raw)
@@ -804,6 +825,12 @@ def trong_gio_truc(gio: Any, luc=None) -> bool:
     luc = luc or localefmt.now()
     if luc.tzinfo is not None:
         luc = luc.astimezone(zone)
+    if "week" in g:
+        # Each civil day owns both sides of its overnight range. Monday 17:15–07:45
+        # includes Monday morning even if Sunday was set to all day.
+        g = g["week"][luc.weekday()]
+        if not g:
+            return True
     phut = luc.hour * 60 + luc.minute
     tu = int(g["tu"][:2]) * 60 + int(g["tu"][3:])
     den = int(g["den"][:2]) * 60 + int(g["den"][3:])

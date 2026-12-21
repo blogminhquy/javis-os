@@ -1252,7 +1252,8 @@ def _ghi_lo(conn: dict, tin: list, ten: dict) -> tuple:
                 # the owner stepping in: the bot on duty neither steps aside nor drops what it is waiting on.
                 ev["metadata"] = dict(ev.get("metadata") or {}, **zalo_sent_ledger.MARK)
             else:
-                _TAY[(conn["id"], ev["external_chat_id"])] = float(ev.get("created_at") or time.time())
+                key = (conn["id"], ev["external_chat_id"])
+                _TAY[key] = max(_TAY.get(key, 0), float(ev.get("created_at") or time.time()))
                 # Chủ đã vào cuộc: mấy tin khách đang gom chờ là việc của chủ, không phải của bot. This holds even when
                 # the bot is set to yield 0 minutes: 0 means "do not go quiet", not "repeat what I just answered".
                 _GOM.pop((conn["id"], ev["external_chat_id"]), None)
@@ -1277,7 +1278,7 @@ def _ghi_lo(conn: dict, tin: list, ten: dict) -> tuple:
                     nhom = xin_vao.setdefault(ev["external_chat_id"], {"ten": ev.get("chat_title") or "", "nguoi": []})
                     nhom["nguoi"].append(ev.get("sender_name") or ev.get("sender_id") or "")
                     continue
-                _giao_cho_bot(conn, ev)
+                _deliver_or_queue(conn, ev)
     _bao_xin_vao(conn, xin_vao)
     return moi, trung
 
@@ -1355,6 +1356,8 @@ async def doc_mot_lan(conn: dict) -> dict:
         drained = False
     tt["drained"] = drained
     tt.setdefault("first_read", bat_dau)
+    if drained:
+        _release_replay(conn, tt)
     tt["lan_cuoi"] = time.time()
     tt["loi"] = ""
     tt["so_tin"] = int(tt.get("so_tin") or 0) + moi
@@ -1760,8 +1763,9 @@ def trang_thai() -> dict:
 # hai người đọc). Bot chuyên trách không tự đọc mà đăng ký ở đây; tin khách mới ghi xong thì
 # được đưa cho nó. Các rào để bot không nhắn bậy dưới tên chủ nằm ở `channels.zalo_personal.
 # Transport.xu_ly` và ở hằng số dưới.
-TUOI_TOI_DA = 180       # giây: tin cũ hơn thế thì KHÔNG trả lời. Lần đầu bật, bộ đệm của MCP
-                        # còn cả những tin từ trước; trả lời chúng là dội lại câu hỏi của hôm qua.
+TUOI_TOI_DA = 180       # only the initial buffer, events without a stable id, and non-message events
+REPLAY_MAX_AGE = 3600   # reconnect while a bot is on duty, never answer yesterday's questions
+REPLAY_MAX = 100        # newest delayed messages per account, across read pages
 TAY_IM = 600            # giây bot im sau khi chủ TỰ TAY nhắn cuộc chat đó (chủ đang nói chuyện rồi)
 ECHO_TTL = 900          # giây nhớ câu bot vừa gửi để nhận ra tiếng vọng của nó ở vòng đọc
 TIENG_VONG_TOI_THIEU = 25   # tin của KHÁCH phải dài ít nhất chừng này chữ mới bị coi là tiếng vọng (xem doc_mot_lan)
@@ -2137,6 +2141,7 @@ def quoted_file(conn_id: str, thread: str, md: dict) -> list:
 
 def dang_ky_bot(conn_id: str, tb: Any) -> None:
     _BOTS[str(conn_id)] = tb
+    _TT.setdefault(str(conn_id), {})["bot_since"] = time.time()
     wake()
     start()
 
@@ -2145,6 +2150,8 @@ def huy_dang_ky_bot(conn_id: str, tb: Any = None) -> None:
     cid = str(conn_id)
     if tb is None or _BOTS.get(cid) is tb:
         _BOTS.pop(cid, None)
+        _TT.get(cid, {}).pop("replay", None)
+        _TT.get(cid, {}).pop("bot_since", None)
         # KHÔNG xoá tin đang gom ở đây: lưu cài đặt bot cũng đi qua đây (start_bot -> stop_bot rồi
         # đăng ký lại ngay), xoá là khách vừa nhắn trong mấy giây đó không được trả lời. Bot tắt hẳn
         # thì `xa_hang_cho` tự bỏ hàng chờ khi không còn bot trực, và tin quá `TUOI_TOI_DA` cũng bị
@@ -2470,6 +2477,65 @@ def owner_typed_after(conn_id: str, thread: str, ts: float) -> bool:
     return bool(t) and float(t) > float(ts or 0)
 
 
+def too_old(ev: dict, now: float, extra: float = 0) -> bool:
+    """Only the live reader can admit an inbox-deduplicated turn to the longer window."""
+    limit = REPLAY_MAX_AGE if ev.get("_live_turn") else TUOI_TOI_DA
+    return now - float(ev.get("created_at") or 0) > limit + extra
+
+
+def _deliver_or_queue(conn: dict, ev: dict) -> None:
+    """Called only for newly inserted live rows. Historical imports never enter this queue (#2589)."""
+    cid = conn["id"]
+    if ev.get("sender_type") != "customer" or cid not in _BOTS:
+        return
+    now = time.time()
+    if not ev.get("external_message_id") or (ev.get("metadata") or {}).get("member_join") is not None:
+        if not too_old(ev, now):
+            _giao_cho_bot(conn, ev)
+        return
+    if not too_old(ev, now):
+        _giao_cho_bot(conn, dict(ev, _live_turn=True))
+        return
+    tt = _TT.get(cid, {})
+    at = float(ev.get("created_at") or 0)
+    if at < max(float(tt.get("bot_since") or now), now - REPLAY_MAX_AGE):
+        return
+    pending = tt.setdefault("replay", [])
+    pending.append(dict(ev, _live_turn=True))
+    if len(pending) > REPLAY_MAX:
+        pending.sort(key=lambda e: e["created_at"])
+        del pending[:-REPLAY_MAX]
+
+
+def _release_replay(conn: dict, tt: dict) -> None:
+    """Wait for all pages so a later staff reply or a more recent live turn takes precedence."""
+    pending = tt.pop("replay", [])
+    cid = conn["id"]
+    if not pending or cid not in _BOTS:
+        return
+    now = time.time()
+    by_chat = {}
+    for ev in pending:
+        if not too_old(ev, now):
+            by_chat.setdefault(ev["external_chat_id"], []).append(ev)
+    for chat, events in by_chat.items():
+        # The inbox includes outgoing replies from other transports and turns already handled
+        # before the MCP restarted. If we cannot see a queued id in this bounded window, skip it.
+        rows = conversations.tin_gan_day(KENH, cid, chat, LIMIT * MAX_TRANG)
+        ids = {e["external_message_id"] for e in events}
+        seen = {r.get("external_message_id") for r in rows if r.get("sender_type") == "customer"}
+        answered = max([_TAY.get((cid, chat), 0)] + [float(r.get("created_at") or 0) for r in rows
+                       if r.get("sender_type") in ("human", "ai")])
+        for ev in sorted(events, key=lambda e: e["created_at"]):
+            if ev["external_message_id"] not in seen or ev["created_at"] <= answered:
+                continue
+            if any(r.get("sender_type") == "customer" and r.get("external_message_id") not in ids
+                   and r.get("sender_id") == ev.get("sender_id")
+                   and float(r.get("created_at") or 0) > ev["created_at"] for r in rows):
+                continue
+            _giao_cho_bot(conn, ev)
+
+
 def _giao_cho_bot(conn: dict, ev: dict) -> None:
     cid = str(conn.get("id") or "")
     tb = _BOTS.get(cid)
@@ -2561,7 +2627,7 @@ def _xep_cho(conn_id: str, ev: dict, now: Optional[float] = None) -> None:
     # Giờ tin theo Zalo, nhưng không cho vượt giờ máy: đồng hồ máy chậm hơn Zalo thì tin "từ tương
     # lai" sẽ giữ cuộc chat chờ mãi.
     ts = min(float(ev.get("created_at") or now), now)
-    if now - ts > TUOI_TOI_DA:
+    if too_old(ev, now):
         return      # tin cũ của bộ đệm: `xu_ly` cũng bỏ, đừng để nó giữ tài khoản ở nhịp đọc dày
     o = _GOM.setdefault((str(conn_id), str(ev.get("external_chat_id") or "")), {"evs": [], "cuoi": 0.0})
     wake()      # a turn is on hold from now: the loop ticks until it is released (see _loop_wait)
@@ -2689,7 +2755,7 @@ def xa_hang_cho(conn_id: str, luc: Optional[float] = None) -> int:
             continue
         _GOM.pop(khoa, None)
         evs = [e for e in o.get("evs") or []
-               if luc - min(float(e.get("created_at") or luc), luc) <= TUOI_TOI_DA]
+               if not too_old(e, luc)]
         if evs:
             _chay(tb, _dong_dau_seq(gop_tin(evs), khoa))
             n += 1
@@ -2797,7 +2863,7 @@ def _giu_cho_chu(conn_id: str, ev: dict, now: Optional[float] = None) -> None:
     """Giữ một tin khách chat riêng tới lúc chủ đang nhắn tay, chờ xem chủ có trả lời không."""
     now = time.time() if now is None else now
     ts = min(float(ev.get("created_at") or now), now)
-    if now - ts > TUOI_TOI_DA:
+    if too_old(ev, now):
         return      # tin cũ của bộ đệm lúc mới bật, như `_xep_cho`
     o = _CHO_CHU.setdefault((str(conn_id), str(ev.get("external_chat_id") or "")), {"evs": [], "dau": ts})
     wake()      # held for the owner from now: the loop ticks until the yield time is over (see _loop_wait)
@@ -2883,7 +2949,7 @@ def xa_cho_chu(conn_id: str, luc: Optional[float] = None) -> int:
         _CHO_CHU.pop(khoa, None)
         # Chủ nhắn sau tin nào thì tin đó đã có người đáp; tin quá cũ (đồng hồ lệch, hàng chờ kẹt) thì thôi.
         evs = [e for e in o.get("evs") or [] if float(e.get("created_at") or 0) > tay]
-        evs = [e for e in evs if luc - float(e.get("created_at") or luc) <= cho + TUOI_TOI_DA]
+        evs = [e for e in evs if not too_old(e, luc, cho)]
         if not evs:
             continue
         if evs[-1].get("chat_type") == "group":

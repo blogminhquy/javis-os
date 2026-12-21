@@ -50,6 +50,7 @@
 "GET /browser/save-login/preview": "owner",
 "GET /browser/status": "owner",
 "GET /cache-keepwarm": "owner",
+"GET /callback": "public",
 "GET /changelog": "owner",
 "GET /channels": "owner",
 "GET /channels/accounts": "owner",

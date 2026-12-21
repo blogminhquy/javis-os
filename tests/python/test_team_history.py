@@ -127,5 +127,13 @@ check("review #4: tóm tắt chỉ đúng hướng (lịch sử ở dưới)", "
 page = ss.get_team_messages_page(A["session_id"])
 check("mở nhóm: trang đầu 30 tin, có còn tin cũ hơn", len(page["messages"]) == 30 and page["has_more"])
 
+# #2592. A step input can be longer than both the usual excerpt and the recent history window.
+body = "admin_" + "c" * 9300 + " END_OF_DEFINITION"
+ss.append_team_message(B["session_id"], "assistant", body, author_kind="agent", author_ref="lan")
+ref = ss.team_messages_after(B["session_id"], 0, 1)[-1]["id"]
+prompt = r._context(B, "lan", "work", {"id": jb, "title": "job", "team_rev": 1, "intent": "check"},
+                    {"kind": "work", "input_refs": [ref]})
+check("the next member reads the complete input once", prompt.count(body) == 1, prompt[-300:])
+
 print(f"\n{'FAIL' if fails else 'PASS'} - test_team_history: {len(fails)} lỗi")
 raise SystemExit(1 if fails else 0)

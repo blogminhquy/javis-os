@@ -146,6 +146,42 @@ def wire(deps: Deps) -> None:
 
 # ---------------------------------------------------------------- the agent of a chat
 
+def policy_people(bot: dict, owner_ids: list, conv_id: int = 0) -> dict:
+    """Display data only. A private exception never grants permission to teach a bot."""
+    import chatbot_reply_policy_store as store
+    accounts = {a["id"]: a for a in bot.get("accounts") or [] if a.get("channel") == "zalo_personal"}
+    conv = conversations.chi_tiet(conv_id) if conv_id else None
+    person, aid = "", ""
+    if (conv and conv.get("bot_id") == bot["id"] and conversations.is_profile_chat(conv)
+            and conv.get("channel") == "zalo_personal"):
+        aid = str(conv.get("channel_account_id") or "").partition(":")[2]
+        if aid in accounts:
+            person = str(conv.get("external_chat_id") or "")
+    names = store.trainer_names(bot["id"], owner_ids)
+    people = {}
+    for sid in set(owner_ids + ([person] if person else [])):
+        # The judge historically stores only a sender ID. Never choose between
+        # conflicting account contacts unless the inbox explicitly identifies one.
+        contacts = []
+        for key in accounts:
+            if sid == person and key != aid:
+                continue
+            row = conversations.customer_avatar("zalo_personal", key, sid)
+            if row:
+                name = str(row.get("name") or "").strip()
+                contacts.append((key, {"name": name if name != sid else "",
+                                       "avatar": conversations.avatar_url(row["url"])}))
+        account_id, item = contacts[0] if len(contacts) == 1 else (aid if sid == person else "", {})
+        item["name"] = item.get("name") or names.get(sid) or ""
+        if account_id:
+            cfg = chatbot_store.ap_ngoai_le(bot, {"chat_type": "private", "account_id": account_id, "chat_id": sid})
+            item["level"] = cfg.get("muc_quyen", "suggest")
+            item["level_label"] = chatbot_store.nhan_muc(item["level"])
+            item["account"] = accounts[account_id].get("label") or account_id
+        people[sid] = item
+    return {"people": people, "person": person}
+
+
 def agent_of(conv: dict) -> dict:
     """The agent behind the bot of conversation `conv`: {"ok": True, "brain", "root", "slug", "name", "avatar",
     "bot_name", "bot_icon"}, or {"ok": False, "code": "no_bot" | "no_agent"}. `avatar` is the face picked on the agent's
@@ -351,7 +387,9 @@ def context_block(conv: dict, msgs: List[dict], profile: str, rules: List[str], 
         "group chat" if (conv or {}).get("chat_type") == "group" else "private chat")
     head = (f"{CONTEXT_PREFIX} {name} | {channel} {kind} | bot \"{agent.get('bot_name') or ''}\" speaks as you to "
             f"this customer | inbox chat #{(conv or {}).get('id')}")
-    lines = [head, _HOW_TO_ANSWER]
+    lines = [head, _HOW_TO_ANSWER,
+             "A rule card defaults to this chat only. Neither saving rules nor granting Full in a private chat "
+             "changes who can teach the bot in groups. Only the owner settings in the reply policy panel do that."]
     try:
         lines.append("Now (the owner's local time): " + str(_DEPS.now_text() if _DEPS is not None else "")[:40])
     except Exception:      # noqa: BLE001 - the time is a help for `when:`, never worth a failed turn
@@ -1060,7 +1098,7 @@ def _card_in_discussion(conv: dict, fence: str, key_of: Callable[[str], str], ke
 _send_locks: Dict[int, asyncio.Lock] = {}
 
 
-def rule_action(conv_id: int, text: str, action: str, where: str = "all") -> dict:
+def rule_action(conv_id: int, text: str, action: str, where: str = "one") -> dict:
     """A rule card's buttons. `save` with `where` "all" (every customer: a lesson in the agent's `customers` scope,
     which the bot reads) or "one" (this chat: a rule kept on the conversation, read by the bot's prompt for this chat
     only); `undo` takes a save back; `drop` hides the card's buttons. Returns {"ok", "key", "state", "where"}."""
@@ -1086,7 +1124,7 @@ def rule_action(conv_id: int, text: str, action: str, where: str = "all") -> dic
         why = _DEPS.refuse(body) if _DEPS else ""
         if why:
             return {"ok": False, "code": "refused", "error": why}
-        if where == "one":
+        if where != "all":  # Only an explicit all-customer choice can create an agent lesson.
             if not conversations.add_taught_rule(int(conv["id"]), key, body):
                 return {"ok": False, "code": "rules_full", "error": localefmt.chu(
                     f"Khách này đã có {conversations.TAUGHT_RULES_MAX} quy tắc riêng. Xoá bớt ở bảng Thông tin rồi lưu lại.",
@@ -1480,7 +1518,7 @@ def register_routes(app, deps: Deps) -> None:
 
     @app.post("/conversations/{conv_id}/agent-chat/rule")
     async def inbox_agent_chat_rule(conv_id: int, text: str = Form(...), action: str = Form("save"),
-                                    where: str = Form("all")):
+                                    where: str = Form("one")):
         """A rule card: save (`where` all | one), undo, or drop."""
         r = await asyncio.to_thread(rule_action, conv_id, text, action, where)
         return r if r.get("ok") else _bad(r)

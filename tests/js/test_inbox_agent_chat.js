@@ -87,8 +87,11 @@ check("while the agent answers, Send turns into Stop (square, red) and calls the
 check("a stopped turn says so instead of showing an error", /b\.code === "stopped"/.test(AG) && /"ib\.ag_stopped"/.test(AG));
 check("the + and Stop labels exist in both languages",
   ["ib.ag_stop", "ib.ag_stopping", "ib.ag_stopped", "ib.ag_att_wait", "ib.ag_att_failed", "ib.ag_att_max"].every((k) => vi[k] && en[k]));
+check("explicit confirmation before sharing a rule with all customers",
+  AG.includes('action === "save" && where === "all" && !window.confirm(t("ib.ag_confirm_all"))') &&
+  vi["ib.ag_confirm_all"] && en["ib.ag_confirm_all"]);
 check("reply card: Send to the customer and Copy; rule card: every customer or this one, Save, Dismiss, Undo",
-  /agent-chat\/send/.test(AG) && !/agent-chat\/reply/.test(AG) && /agent-chat\/rule/.test(AG) && /value="all" checked/.test(AG) && /value="one"/.test(AG) &&
+  /agent-chat\/send/.test(AG) && !/agent-chat\/reply/.test(AG) && /agent-chat\/rule/.test(AG) && !/value="all" checked/.test(AG) && /value="one" checked/.test(AG) && /where: where \|\| "one"/.test(AG) &&
   /ag-undo/.test(AG) && /ag-copy/.test(AG));
 check("the long explanation sits behind (i)", /J\.body\(D\.esc\(t\("ib\.ag_info"\)\)\)/.test(AG));
 check("the panel says when the chat has no bot or the bot has no agent", /"ib\.ag_no_bot" : "ib\.ag_no_agent"/.test(AG));

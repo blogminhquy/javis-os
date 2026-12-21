@@ -118,6 +118,26 @@ real_load = mcp_catalog.load
 
 
 async def flow():
+    short = "http://127.0.0.1:7788/callback"
+    sid, err = mcp_store.add_connection("custom", {"label": "Local", "url": MCP + "/short", "auth": "oauth"})
+    assert not err, err
+    SENT.clear()
+    with patch.dict(os.environ, {"JAVIS_MCP_SHORT_CALLBACK_HOSTS": "mcp.webcake-tool.example"}), \
+            patch.object(oauth_mcp, "_discover", no_md), \
+            patch.object(oauth_mcp.httpx, "AsyncClient", server(lambda uri: uri == short)):
+        started = await oauth_mcp.start_auth(sid, LOOP)
+        query = q_of(started.get("url", ""))
+        assert registrations() == [short] and query["redirect_uri"] == short
+        state = query["state"]
+        assert oauth_mcp.short_callback_allowed(state, "127.0.0.1", {"host": "127.0.0.1:7788"})
+        for ip, headers in [("192.0.2.1", {"host": "127.0.0.1:7788"}), ("127.0.0.1", {"host": "example.test"}),
+                            ("127.0.0.1", {"host": "127.0.0.1:7788", "forwarded": "host=example.test"})]:
+            assert not oauth_mcp.short_callback_allowed(state, ip, headers)
+        assert (await oauth_mcp.handle_callback(state, "code"))["ok"]
+        assert not oauth_mcp.short_callback_allowed(state, "127.0.0.1", {"host": "127.0.0.1:7788"})
+        token = next(d for u, j, d in SENT if u.endswith("/token"))
+        assert token["redirect_uri"] == short and token["code_verifier"] and query["code_challenge"]
+
     # ---- 1. refused public callback -> loopback
     cid, err = mcp_store.add_connection("custom", {"label": "Webcake", "url": MCP, "auth": "oauth"})
     assert not err, err

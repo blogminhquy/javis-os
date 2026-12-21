@@ -9841,5 +9841,15 @@
    "POST"
   ],
   "trong": null
+ },
+ {
+  "order": 988,
+  "type": "APIRoute",
+  "path": "/callback",
+  "name": "local_mcp_callback",
+  "methods": [
+   "GET"
+  ],
+  "trong": null
  }
 ]

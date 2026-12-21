@@ -1521,6 +1521,7 @@ class AntigravityCLI:
         # The hub entry main wrote for this turn (`_apply_antigravity_hub`). `agy acp` does not read the workspace
         # mcp_config, so agy_acp passes this one to the session itself.
         self.hub_entry: Optional[dict] = None
+        self.private_hub = False
         self.extra_args: list[str] = []
         # Độ sâu suy nghĩ (`main._cli_do_sau_khac` đặt). None = không truyền cờ nào.
         # Chỉ tới được dòng lệnh khi `co_effort` thấy bản CLI này khai đủ cờ lẫn giá trị.
@@ -1710,8 +1711,23 @@ class AntigravityCLI:
             async for ev in self._bot_query(prompt):
                 yield ev
             return
+        if self.private_hub:
+            # A restricted turn must not fall through to a CLI reading the owner's HOME hub.
+            import agy_acp
+            if agy_acp.enabled() and agy_acp.available():
+                try:
+                    async for ev in agy_acp.run(self, prompt):
+                        yield ev
+                    return
+                except agy_acp.Fallback as e:
+                    print(f"[antigravity] private ACP: {e}", file=sys.stderr)
+            if not self.mcp_config or not co_co("--mcp-config"):
+                yield {"type": "error", "content": localefmt.chu(
+                    "Lượt giới hạn quyền cần agy acp hoặc --mcp-config.",
+                    "A restricted turn requires agy acp or --mcp-config.")}
+                return
         import agy_warm
-        if self.stream_turns and agy_warm.enabled():
+        if not self.private_hub and self.stream_turns and agy_warm.enabled():
             # A warm process that resumes the conversation: `agy acp` first (it streams the model's thinking,
             # agy_acp.py), then the stream-json mode (agy_warm.py). Either one raises Fallback before it yields
             # anything when it cannot start, and the turn moves on to the next way.
