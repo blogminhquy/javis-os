@@ -6,6 +6,12 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.785.0] - 2026-12-22
+### Cải thiện
+- **Trang Link chia sẻ thành trang Chia sẻ, nằm trong nhóm Làm việc.** Mọi thứ đã chia cho người khác ở một chỗ. Mỗi dòng ghi chia cho ai (link công khai ghi "Ai có link") và thu hồi ngay trên dòng.
+### Thêm mới
+- **Plugin hiện được thứ mình đã chia cho team hay một người trên trang Chia sẻ.** Plugin đi kèm Javis hoặc thuộc gói đã cài gọi `ctx.register_share_source`; mỗi loại có ô lọc riêng và nút thu hồi.
+
 ## [0.784.0] - 2026-12-21
 ### Thêm mới
 - **Nhân bản cộng sự.** Trong phần cài đặt của một cộng sự (trang Cộng sự) có nút `Nhân bản`: bấm một lần là có một cộng sự mới cùng vai trò, lời nhắc, kỹ năng, tài liệu, link, model, mức suy luận, tag và hình đại diện, tên kèm "(bản sao)". Lịch sử chat, trí nhớ và các nhóm đang tham gia không sao chép theo. Javis Core không nhân bản được.
