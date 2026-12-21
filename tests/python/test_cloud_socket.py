@@ -13,6 +13,63 @@ import main
 
 
 class SocketTests(unittest.TestCase):
+    def test_codex_public_turns(self):
+        """Use the socket and message history with a deterministic official CLI protocol fixture."""
+        import cloud_store
+        store = main.get_store()
+        brain = main._brain_key("brain")
+        sid = store.create_session(brain=brain)
+        db = cloud_store.Execution(store, sid, brain)
+        gh = Mock()
+        gh.branch_sha.return_value = "b"*40
+        gh.repo.return_value = {"id": 2, "full_name": "org/demo"}
+        cli = Path(root.name) / "codex-fixture"
+        cli.write_text("""#!/usr/bin/env python3
+import json,sys
+uid='01234567-89ab-cdef-0123-456789abcdef'
+assert '--cloud' in sys.argv and '--json' in sys.argv
+if 'resume' in sys.argv:
+    assert uid in sys.argv and sys.stdin.read()=='two'
+else:
+    assert '--env' in sys.argv and sys.stdin.read()=='one'
+print(json.dumps(dict(type='thread.started', thread_id=uid)))
+print(json.dumps(dict(type='item.completed', item=dict(type='reasoning',text='hidden'))))
+print(json.dumps(dict(type='item.completed', item=dict(type='agent_message',text='fixture answer'))))
+print(json.dumps(dict(type='turn.completed', usage=dict(input_tokens=13))))
+""")
+        cli.chmod(0o700)
+        api = TestClient(main.app, base_url="http://127.0.0.1")
+        pick = dict(provider="openai-oauth", model_id="fixture", account_ref="main",
+                    full_name="org/demo", base_ref="main", target_preference="auto", effective_target="cloud",
+                    principal="fixture", github_id=1, env_ref="sandbox", repo_id=2, base_sha="b"*40)
+        selection = db.select(pick, 0)
+        with patch("github_repos.client", return_value=gh), patch("github_repos.user_id", return_value=1), \
+             patch("main._route_ready",return_value=True), patch("cloud_policy.supports",return_value=True), \
+             patch("main._chat_provider_for_session",return_value=("openai-oauth","","","fixture")), \
+             patch("cloud_policy.verified",return_value=(str(cli),"--env","sandbox","fixture")), \
+             patch("github_work.after_turn",side_effect=AssertionError) as ship, \
+             patch("github_repos.ensure_clone",side_effect=AssertionError) as clone, \
+             api.websocket_connect("/ws", headers={"host":"127.0.0.1:7777","origin":"http://127.0.0.1:7777"}) as ws:
+            self.assertEqual(ws.receive_json()["type"], "hello")
+            for msg in ("one", "two"):
+                packet = dict(session_id=sid,brain="brain",client_msg_id=msg,message=msg,
+                              execution_text=msg,execution=selection)
+                ws.send_json(packet)
+                frames = [ws.receive_json()]
+                self.assertEqual(frames[0]["type"],"chat_ack")
+                self.assertFalse(frames[0].get("rejected"), frames[0])
+                while frames[-1]["type"] != "turn_done":
+                    frames.append(ws.receive_json())
+                self.assertEqual(sum(x["type"]=="response" for x in frames), 1)
+                self.assertNotIn("hidden", str(frames))
+                self.assertEqual(db.recent()["status"],"completed")
+                ws.send_json(packet)
+                self.assertTrue(ws.receive_json()["dup"])
+            self.assertEqual([m["content"] for m in store.get_messages(sid)],
+                             ["one", "fixture answer", "two", "fixture answer"])
+            ship.assert_not_called()
+            clone.assert_not_called()
+
     def test_cloud_only(self):
         store = main.get_store()
         brain = main._brain_key("brain")
