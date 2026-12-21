@@ -4364,7 +4364,6 @@
   "ws.tag_delete_ask": "Remove tag \"{ten}\" from {n} agents? The agents, their chats and goals stay as they are.",
   "ws.tag_merged": "Merged into the existing tag \"{ten}\".",
   "ws.tag_partial": "Not finished: {n} agents could not be changed ({ds}). The other agents were changed.",
-  "ws.tag_more": "+{n}",
   "ws.tags_aria": "Agent tags",
   "ws.about_agent": "About {ten}",
   "ws.edit": "Edit",

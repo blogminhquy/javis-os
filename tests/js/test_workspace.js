@@ -282,20 +282,16 @@ check("phan tram", W.phanTram(W.tienDoMoi(4)) === 0 && W.phanTram(st) === 100);
   check("agent: thanh loc hien Tat ca agent, khong co nut tao nhom/tag rieng",
     tagBar.includes("ws.tag_all") && !tagBar.includes("cs-proj-add") && !tagBar.includes("cs-proj-x"));
   check("agent: khong chia tieu de theo tag (agent nhieu tag khong hien hai lan)", !tagDs.includes("data-nhom="));
-  // 2026-11-08 (owner): tags are back on the card, as chips on the one line under the name (cardSubHtml), and the full
-  // list still reads in the card's tooltip.
-  check("agent card: tag chips on the line under the name, full list in the tooltip",
-    /<\/strong><\/span><span class="ws-item-sub"><span class="ws-tags"[^>]*><span class="ws-tag" title="Marketing">/.test(tagDs)
+  // 2026-12-21: the card draws no tag chips; the full list still reads in the card's tooltip.
+  check("agent card: no tag chips on the card, full list in the tooltip",
+    !tagDs.includes("ws-tags") && !tagDs.includes('class="ws-tag"')
     && /title="[^"]*ws\.tags_aria: /.test(tagDs), tagDs.slice(0, 300));
   ds[0].tags = ["Marketing", "Viết nội dung"]; ds[1].tags = []; ds[2].tags = ["marketing"];
   ctx.veTrai();
-  check("agent card: an assistant without tags gets no empty sub line",
+  check("agent card: with or without tags, an assistant gets no sub line under the name",
     nodes["#wsList"].innerHTML.includes("Kế toán</strong></span>")
     && !nodes["#wsList"].innerHTML.includes("Kế toán</strong></span><span class=\"ws-item-sub\">")
-    && nodes["#wsList"].innerHTML.includes("Người viết</strong></span><span class=\"ws-item-sub\">"));
-  check("agent card: at most two chips on the card, the rest folded into +n",
-    (W.chipTagHtml({ tags: ["A", "B", "C", "D"] }, 2).match(/class="ws-tag"/g) || []).length === 2
-    && /ws-tag-more" title="C, D"/.test(W.chipTagHtml({ tags: ["A", "B", "C", "D"] }, 2)));
+    && !nodes["#wsList"].innerHTML.includes("Người viết</strong></span><span class=\"ws-item-sub\">"));
   check("agent nhieu tag xuat hien DUNG MOT lan o Tat ca",
     (nodes["#wsList"].innerHTML.match(/<strong>Người viết<\/strong>/g) || []).length === 1);
   ctx.chonNhom("Marketing");
@@ -333,9 +329,6 @@ check("phan tram", W.phanTram(W.tienDoMoi(4)) === 0 && W.phanTram(st) === 100);
   check("R3 loc bang khoa host: 'strasse' gom ca Straße va STRASSE",
     W.loc([{ slug: "a", tags: ["Straße"], tag_keys: ["strasse"] }, { slug: "b", tags: ["STRASSE"], tag_keys: ["strasse"] }],
           "", "STRASSE", true).length === 2);
-  const chip = W.chipTagHtml({ tags: ['<img src=x onerror="a()">', "B", "C", "D", "E"] });
-  check("chip tag escape ten do nguoi dung go (khong XSS)", chip.includes("&lt;img") && !chip.includes("<img"));
-  check("chip tag toi da 3, phan con lai gop +n", (chip.match(/class="ws-tag"/g) || []).length === 3 && chip.includes("ws-tag-more"));
   delete ds[0].tags; delete ds[1].tags; delete ds[2].tags;
   ctx.S.nhom = ""; ctx.veTrai();
 

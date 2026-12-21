@@ -113,7 +113,7 @@ check("CSS: the row's keyboard focus ring is drawn inside the card (paint is cli
   check("it remembers what it wrote", /host\.innerHTML = html;\n\s*host\.__wsHtml = html;/.test(list));
   check("the 'Show more' button is part of the compared HTML", list.indexOf('id="wsMore"') > 0 && list.indexOf('id="wsMore"') < iSame);
   check("nothing is bound or measured again for a list that was kept",
-    list.indexOf("noiDanhSach(host);") > iWrite && list.indexOf("watchCardTags(host);") > iWrite);
+    list.indexOf("noiDanhSach(host);") > iWrite && list.indexOf("watchCardSub(host);") > iWrite);
   check("the mini card is only hidden when the rows are really replaced",
     (list.match(/anTheMini\(\);/g) || []).length === 3 && list.indexOf("anTheMini();   // the rows are about to be replaced") > iSame);
   check("the loading and the empty line forget the remembered list (so a real list after them is drawn)",
@@ -146,9 +146,9 @@ check("the default choice is settled before the list is drawn (it used to be dra
   check("chonSan: a choice that is gone falls back to the first", mk([{ slug: "a" }, { slug: "b" }], "zzz") === "a");
   check("chonSan: an empty list chooses nothing", mk([], null) === null);
 }
-check("the tag fitting is not run a second time by the observer's first report (same column width)",
-  /S\.tagFitW = host\.clientWidth;/.test(fn(ws, "fitCardTags"))
-  && /if \(typeof w === "number" && w > 0 && w === S\.tagFitW\) return;\n\s*fitCardTags\(host\);/.test(fn(ws, "watchCardTags")));
+check("the badge line fitting is not run a second time by the observer's first report (same column width)",
+  /S\.subFitW = host\.clientWidth;/.test(fn(ws, "fitCardSub"))
+  && /if \(typeof w === "number" && w > 0 && w === S\.subFitW\) return;\n\s*fitCardSub\(host\);/.test(fn(ws, "watchCardSub")));
 
 if (fails.length) { console.log("\nFAIL - test_tasks_partners_draw_once: " + fails.length); process.exit(1); }
 console.log("\nOK - test_tasks_partners_draw_once: all pass");

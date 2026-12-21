@@ -1304,7 +1304,7 @@
       var lai = S.el && S.el.querySelector("#wsList"); if (lai) lai.scrollTop = cuon;
     };
     noiDanhSach(host);
-    if (laTag) watchCardTags(host);
+    if (laTag) watchCardSub(host);
   }
   // Hàng tiêu đề của MỘT nhóm: nút thu gọn/mở (tên + số người) và nút "..." quản lý.
   // Hai nút ngang hàng trong một khối, không lồng nhau (button trong button là HTML sai).
@@ -1317,81 +1317,46 @@
         '" aria-label="' + esc(t("ws.group_manage")) + '">' + ic("ellipsis-vertical") + '</button>' +
       '</div>';
   }
-  // Chip tag của một agent: tối đa 3 chip, còn lại gộp "+n" (đủ tên ở title). Chip xuống dòng trong
-  // cột (CSS .ws-tags), không đẩy cột ra ngang. Tên tag do người dùng gõ nên luôn qua esc().
-  var CHIP_TOI_DA = 3;
-  // `max` caps the chips for a tighter spot (the card's one-line sub row uses CARD_TAG_MAX).
-  function chipTagHtml(x, max) {
-    var tg = tagsCua(x);
-    if (!tg.length) return "";
-    var cap = max > 0 ? max : CHIP_TOI_DA;
-    var hien = tg.slice(0, cap), du = tg.length - hien.length;
-    return '<span class="ws-tags" aria-label="' + esc(t("ws.tags_aria")) + '">' +
-      // title = tên đầy đủ: tag cũ dài (dữ liệu trước 0.100.0 không cắt, R1) bị CSS cắt chữ thì vẫn đọc được.
-      hien.map(function (g) { return '<span class="ws-tag" title="' + esc(g) + '">' + esc(g) + '</span>'; }).join("") +
-      (du > 0 ? '<span class="ws-tag ws-tag-more" title="' + esc(tg.slice(cap).join(", ")) + '">' +
-        esc(t("ws.tag_more", { n: du })) + '</span>' : "") + '</span>';
-  }
-  // 2026-11-08 (owner: "chữ Hệ thống nên cho xuống dòng bên dưới, bên trái, cạnh avatar", "tên của các agent nên gắn với
-  // tag của nó ở dưới dòng đó"): an assistant card's second line, under the name and right beside the avatar, carries
-  // the System badge (Javis Core) and the assistant's tags, on the same row as the time and Auto switch in the right
-  // corner. One line only: two chips, the rest folded into "+n" (every name in its title), each chip cuts its own text.
-  var CARD_TAG_MAX = 2;
+  // 2026-11-08: an assistant card's second line, under the name and right beside the avatar, carries the System badge
+  // (Javis Core), on the same row as the time and Auto switch in the right corner.
+  // 2026-12-21: the card no longer draws tag chips. They repeated what the card already shows, so tags now live only in
+  // the "Tất cả cộng sự" filter (one row per tag), the card's tooltip and its (i) panel.
   var CORE_BADGE_MIN = 44;   // px: the System badge cut to its first letters (CSS min-width 2.6em plus its padding)
-  function cardSubInner(x, he, max) {
-    return (he ? '<span class="ws-sys">' + esc(t("ws.system_badge")) + '</span>' : "") + chipTagHtml(x, max);
-  }
   function cardSubHtml(x, he) {
-    var inner = cardSubInner(x, he, CARD_TAG_MAX);
-    return inner ? '<span class="ws-item-sub">' + inner + '</span>' : "";
+    return he ? '<span class="ws-item-sub"><span class="ws-sys">' + esc(t("ws.system_badge")) + '</span></span>' : "";
   }
   // The room on that line ends where the time / Auto corner starts, and the corner's width moves with the time, the
-  // unread pill and the column width. So after each draw, and when the column is resized, a row keeps as many WHOLE
-  // chips as fit (up to CHIP_TOI_DA) and folds the rest into "+n"; the first chip always stays and cuts its own text
-  // only when it alone is too long. With no layout (a hidden page, tests) the CSS fallback keeps 104px clear instead.
-  function fitCardTags(host) {
+  // unread pill and the column width. So after each draw, and when the column is resized, the badge line is capped at
+  // that room: a narrow column cuts the badge (CSS ellipsis) instead of the badge running under the time (2026-11-30).
+  // With no layout (a hidden page, tests) the CSS fallback keeps 104px clear instead.
+  function fitCardSub(host) {
     if (!host || !host.querySelectorAll) return;
-    S.tagFitW = host.clientWidth;   // the column width this fitting was done for (see watchCardTags)
+    S.subFitW = host.clientWidth;   // the column width this fitting was done for (see watchCardSub)
     host.querySelectorAll(".ws-item-sub").forEach(function (sub) {
       var wrap = sub.closest ? sub.closest(".ws-item-wrap") : null;
-      var btn = wrap && wrap.querySelector("[data-slug]"), end = wrap && wrap.querySelector(".ws-item-end");
-      var x = btn && danhSach().find(function (m) { return m.slug === btn.dataset.slug; });
-      var tg = x ? tagsCua(x) : [];
-      var he = !!wrap && wrap.classList.contains("he");
-      // Javis Core has no tags, only the System badge: its line still ends where the corner starts, so a narrow column
-      // cuts the badge (CSS ellipsis) instead of the badge running under the time (2026-11-30).
-      if ((!tg.length && !he) || !end || !sub.getBoundingClientRect) return;
+      var end = wrap && wrap.querySelector(".ws-item-end");
+      if (!end || !sub.getBoundingClientRect) return;
       var room = Math.floor(end.getBoundingClientRect().left - sub.getBoundingClientRect().left - 8);
       if (!(room > 0) || !sub.clientWidth) return;
       sub.style.paddingRight = "0"; sub.style.maxWidth = room + "px";
-      if (!tg.length) {
-        // Too little room even for the cut badge ("S..."): the time wins, the badge steps aside. The card's accent edge
-        // still marks Javis Core.
-        sub.style.visibility = room < CORE_BADGE_MIN ? "hidden" : "";
-        return;
-      }
-      sub.classList.add("measure");    // chips do not shrink while measuring: a cut chip must count as "does not fit"
-      for (var k = Math.min(tg.length, CHIP_TOI_DA); k >= 1; k--) {
-        sub.innerHTML = cardSubInner(x, he, k);
-        var box = sub.querySelector(".ws-tags");
-        if (k === 1 || !box || box.scrollWidth <= box.clientWidth + 1) break;
-      }
-      sub.classList.remove("measure");
+      // Too little room even for the cut badge ("S..."): the time wins, the badge steps aside. The card's accent edge
+      // still marks Javis Core.
+      sub.style.visibility = room < CORE_BADGE_MIN ? "hidden" : "";
     });
   }
-  function watchCardTags(host) {
-    fitCardTags(host);
-    if (typeof ResizeObserver === "undefined" || S.tagRoHost === host) return;
-    if (S.tagRo) S.tagRo.disconnect();
-    S.tagRoHost = host;
+  function watchCardSub(host) {
+    fitCardSub(host);
+    if (typeof ResizeObserver === "undefined" || S.subRoHost === host) return;
+    if (S.subRo) S.subRo.disconnect();
+    S.subRoHost = host;
     // A ResizeObserver reports once right after observe(), with the size the fitting above was just done for: fit
     // again only when the column really has another width (it measured every card a second time on each draw).
-    S.tagRo = new ResizeObserver(function () {
+    S.subRo = new ResizeObserver(function () {
       var w = host.clientWidth;
-      if (typeof w === "number" && w > 0 && w === S.tagFitW) return;
-      fitCardTags(host);
+      if (typeof w === "number" && w > 0 && w === S.subFitW) return;
+      fitCardSub(host);
     });
-    S.tagRo.observe(host);
+    S.subRo.observe(host);
   }
   // HTML của MỘT hàng. Tách khỏi veDanhSach để chỗ kia chỉ còn lo nhóm - phân trang, và để
   // test dựng được một hàng mà không cần cả trang.
@@ -1430,7 +1395,7 @@
     // 0.175.0 (chủ repo 16/10/2026: "nhiều thông tin, ghim bàn tay, nút Auto quá to che hết"): mỗi thẻ còn HAI dòng chữ
     // (tên + giờ, vai trò) và một dòng trạng thái CHỈ khi có chuyện: "Cần bạn n", "Đang làm n" bằng chữ (thay biểu tượng bàn
     // tay dễ nhầm với dấu ghim) và nhãn Auto nhỏ khi Auto đang bật. Dấu ghim không vẽ: thẻ ghim đã nằm dưới tiêu đề "Đã ghim".
-    // 2026-11-08: tags are back on the card, as the one-line row under the name (cardSubHtml), with the System badge.
+    // 2026-12-21: tags are off the card again (see cardSubHtml); the tooltip and the (i) panel still list them.
     // 2026-12-03: the status line keeps only "Cần bạn n"; a running job shows as the blue ring, not as words.
     var laAgent = S.loai === "agent";
     var he = laAgent && !!x.system;   // Javis Core: no Auto switch, no "..." menu (the server refuses those anyway)
@@ -2573,7 +2538,7 @@
     render: render, roi: roi, openCommand: openCommand, openTab: openTab, onTurnDone: onTurnDone, canSend: function () { return !active || ready; }, dungKhiChuaCoTuDien: function () { return dungKhiChuaCoTuDien; }, onChatState: onChatState, chayQuyTrinh: chayQuyTrinh, onWfEvent: onWfEvent, sapXep: sapXep, loc: loc, tienDoMoi: tienDoMoi, apDung: apDung, phanTram: phanTram,
     dangChay: dangChay, tabPhai: chonTabPhai, gomNhom: gomNhom, nhomHtml: nhomHtml, chonNhom: chonNhom, state: function () { return S; },
     tagsCua: tagsCua, tagCap: tagCap, laKhoa: laKhoa, demTag: demTag, coTag: coTag, khoaTag: khoaTag,
-    dongChonTag: dongChonTag, chipTagHtml: chipTagHtml, TAG_NONE: TAG_NONE, TAG_AUTO: TAG_AUTO, laLocGia: laLocGia, autoBat: autoBat, autoBlocked: autoBlocked,
+    dongChonTag: dongChonTag, TAG_NONE: TAG_NONE, TAG_AUTO: TAG_AUTO, laLocGia: laLocGia, autoBat: autoBat, autoBlocked: autoBlocked,
     resonanceMap: resonanceMap, afterToggle: afterToggle, tinHtml: tinHtml, soTinHtml: soTinHtml, tatDen: tatDen };
   // Sidebar lịch sử mở phiên trực tiếp qua JavisSessions.open, ngoài đường moPhien ở trên.
   // Ghi lại sau khi nó mở xong để lần dựng trang sau vẫn ở đúng cuộc đã chọn.
