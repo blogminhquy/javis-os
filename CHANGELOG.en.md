@@ -8,6 +8,10 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.784.0] - 2026-12-21
+### Added
+- **Duplicate an assistant.** The settings of an assistant (Partners page) now have a `Duplicate` button: one press makes a new assistant with the same role, instructions, skills, documents, links, model, thinking level, tags and picture, named with "(copy)". Chats, memory and team memberships are not copied. Javis Core cannot be duplicated.
+
 ## [0.783.1] - 2026-12-21
 ### Fixed
 - **The terminal no longer keeps a shell nobody watches forever.** If the terminal page closed right as it opened, the shell on the server was never cleaned up, and four of those used up every terminal slot. It is now cleaned up after 30 minutes like any abandoned shell.

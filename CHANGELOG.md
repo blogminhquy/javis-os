@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.784.0] - 2026-12-21
+### Thêm mới
+- **Nhân bản cộng sự.** Trong phần cài đặt của một cộng sự (trang Cộng sự) có nút `Nhân bản`: bấm một lần là có một cộng sự mới cùng vai trò, lời nhắc, kỹ năng, tài liệu, link, model, mức suy luận, tag và hình đại diện, tên kèm "(bản sao)". Lịch sử chat, trí nhớ và các nhóm đang tham gia không sao chép theo. Javis Core không nhân bản được.
+
 ## [0.783.1] - 2026-12-21
 ### Sửa lỗi
 - **Terminal không còn giữ mãi một shell không ai xem.** Trang terminal đóng ngay lúc vừa mở thì shell phía máy chủ không bao giờ được dọn, bốn lần là hết chỗ mở terminal. Giờ nó được dọn sau 30 phút như mọi shell bỏ không.
