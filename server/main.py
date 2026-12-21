@@ -39144,6 +39144,7 @@ import team_api  # noqa: E402
 import team_runner  # noqa: E402
 import team_engine  # noqa: E402
 import team_gate  # noqa: E402
+import team_router  # noqa: E402
 
 
 def _team_recall_block(root, agent_key, query) -> str:
@@ -39748,7 +39749,9 @@ def _team_engine_for(team, agent_key, role):
                 eng = await asyncio.to_thread(_build_tools, req["system"], tag, str(req.get("team_gate") or ""))
             else:
                 eng = await asyncio.to_thread(_build, req["system"], tag)
-            prompt = _team_reasoning(eng, _team_turn_level(info, used, settings), req["prompt"], prov)
+            # 2026-12-21: a message the team router found easy runs below the member's own level (team_router.level).
+            level = team_router.level(_team_turn_level(info, used, settings), str(req.get("effort") or ""))
+            prompt = _team_reasoning(eng, level, req["prompt"], prov)
             if tools_on:
                 # The tool spec can differ from the text one (Grok Build, Antigravity run tool turns): mark the real engine.
                 await req["engine_started"](used["provider"], used["model"])
@@ -40090,6 +40093,37 @@ async def _agent_judge_ask(prompt: str, purpose: str = "", started=None) -> str:
             final = ev.get("content", "") or ""
         elif ev.get("type") == "error":
             raise RuntimeError(str(ev.get("content") or "lỗi engine")[:200])
+    return final
+
+
+async def _team_router_ask(team, prompt: str) -> str:
+    """The team router's one call (team_router.py, 2026-12-21): who answers a message that names nobody. Same engine
+    as the judge: the background model the owner chose on the Models page, text only, empty folder, no MCP, every tool
+    refused (the prompt holds chat text). Runs at the lowest thinking level the engine takes. Any failure raises and
+    the runner falls back to the leader answering."""
+    if os.environ.get("JAVIS_NO_REAL_JUDGE_ENGINE") == "1":
+        raise agent_judge.EngineUnavailable("JAVIS_NO_REAL_JUDGE_ENGINE: no real router engine")
+    cli = _reply_policy_sandbox_engine("You route messages in a team of assistants. Answer only with the JSON object "
+                                       "you are asked for, nothing before or after it.", "team-router",
+                                       cwd_name="team_router_cwd")
+    base = cli
+    cli = aux_engine.strip_tools(_aux_swap(cli, mode="suggest", tag="team-router"), base)
+    if not cli.is_available():
+        raise agent_judge.EngineUnavailable("the background model is not ready (see the Models page)")
+    try:
+        prov = str((aux_engine.read_spec() or {}).get("provider") or "")
+    except Exception:  # noqa: BLE001
+        prov = ""
+    try:
+        prompt = _team_reasoning(cli, "low", prompt, prov)
+    except Exception:  # noqa: BLE001 - an engine without levels runs at its default
+        pass
+    final = ""
+    async for ev in cli.query(prompt):
+        if ev.get("type") == "final":
+            final = ev.get("content", "") or ""
+        elif ev.get("type") == "error":
+            raise RuntimeError(str(ev.get("content") or "engine error")[:200])
     return final
 
 
@@ -40562,7 +40596,7 @@ _TEAM_API = team_api.register(app, team_api.TeamApiDeps(
     admin=_TeamAdmin(),
     owner_name=lambda: ((cfgmod.read_settings().get("auth") or {}).get("username") or ""),
     ceiling=_team_ceiling, projector=_feedback_projector, judge=lambda: _agent_judge(),
-    learning=_team_learning,
+    learning=_team_learning, router=_team_router_ask,
     contrib_reader=lambda ref: _team_contrib_reader(ref), attach=_team_attach, docs_block=_team_docs_block,
     recall_block=lambda brain_id, agent_key, query: _team_recall_block(brain_id, agent_key, query),
     describe=_team_describe, mandate_deps=lambda: _MandateDeps(),

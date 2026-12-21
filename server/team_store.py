@@ -1485,6 +1485,21 @@ class TeamStore:
                           "updated_at) VALUES(?,?,?,?,'queued',?,?)", (team_id, int(message_id), key, i, now, now))
         return self.replies_of(team_id, message_id)
 
+    def reroute_reply(self, team_id: str, message_id: int, from_key: str, to_key: str) -> bool:
+        """Hand a reply that is still `queued` to another member (team_router, 2026-12-21). False when the reply has
+        left the queue (claimed, settled) or the other member already has a row for this message: nothing changes."""
+        now = time.time()
+        with self._Tx(self) as c:
+            r = c.execute("SELECT 1 FROM team_replies WHERE team_id=? AND message_id=? AND agent_key=? AND "
+                          "status='queued'", (team_id, int(message_id), from_key)).fetchone()
+            other = c.execute("SELECT 1 FROM team_replies WHERE team_id=? AND message_id=? AND agent_key=?",
+                              (team_id, int(message_id), to_key)).fetchone()
+            if r is None or other is not None:
+                return False
+            c.execute("UPDATE team_replies SET agent_key=?, updated_at=? WHERE team_id=? AND message_id=? AND "
+                      "agent_key=? AND status='queued'", (to_key, now, team_id, int(message_id), from_key))
+        return True
+
     def replies_of(self, team_id: str, message_id: int) -> list:
         with closing(self._conn()) as c:
             rows = c.execute("SELECT * FROM team_replies WHERE team_id=? AND message_id=? ORDER BY seq",

@@ -146,6 +146,7 @@ class TeamApiDeps:
     projector: Optional[Callable[[], Any]] = None      # () -> feedback_projector.FeedbackProjector (T2) | None
     judge: Optional[Callable[[], Any]] = None          # () -> agent_judge.Judge (T3 phần J) | None
     learning: Optional[Callable[[], Any]] = None       # () -> agent_lessons.TeamLearning (T3 phần L) | None
+    router: Optional[Callable] = None                  # async (team, prompt) -> str: who answers (team_router) | None
     contrib_reader: Optional[Callable[[str], list]] = None  # result_ref -> pulse_contrib còn hiệu lực (T4, lịch sử dài)
     attach: Optional[Callable[[dict, list], list]] = None  # (team, attachments) -> [{name, path, image}] (0.191.0)
     docs_block: Optional[Callable[[dict], str]] = None    # team -> documents/folder block of member turns (0.191.0)
@@ -299,7 +300,8 @@ class TeamApi:
                 contrib_reader=self.deps.contrib_reader, docs_block=self.deps.docs_block,
                 recall_block=self.deps.recall_block,
                 check_command=self.deps.check_command, brain_root=self.deps.brain_root,
-                work_dir=self.deps.work_dir, job_done=self.deps.job_done, skill_block=self.deps.skill_block)
+                work_dir=self.deps.work_dir, job_done=self.deps.job_done, skill_block=self.deps.skill_block,
+                router=self.deps.router)
             self._runner.notice_done = notice_done
             if self._loop is not None:
                 self._runner._loop, self._runner._loop_thread = self._loop, self._loop_thread

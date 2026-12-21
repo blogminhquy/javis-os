@@ -500,8 +500,12 @@ class TeamRunner:
                  acceptance: Any = None, check_command: Optional[Callable] = None,
                  brain_root: Optional[Callable] = None, work_dir: Optional[Callable] = None,
                  job_done: Optional[Callable] = None, skill_block: Optional[Callable] = None,
-                 recall_block: Optional[Callable] = None):
+                 recall_block: Optional[Callable] = None, router: Optional[Callable] = None):
         self.teams = teams
+        # 2026-12-21: `router(team, prompt) -> str` (async), one small model call that picks the ONE member who answers
+        # a message naming nobody, and how hard the message is (team_router.py). None: the leader answers, as before.
+        self.router = router
+        self._route_effort: dict = {}     # (team_id, message_id, agent_key) -> "low" | "medium" | "high"
         # 2026-11-27: `recall_block(brain_id, agent_key, query) -> str`, the passages of the member's own long-term
         # memory that match this turn (agent_recall.py). A large memory is no longer preloaded whole, and a text-only
         # turn cannot search it itself, so the host puts what matches in the prompt. None: no recall block.
@@ -943,6 +947,10 @@ class TeamRunner:
             out["merge"] = True
             self.teams.queue_replies(team_id, mid, targets)
             self._publish_replies(team_id, mid)
+            if self.router is not None and not wanted:
+                # A message naming nobody: the router may hand it to one member before anyone reads the context
+                # (`run_message`). The leader's reply is queued already, so a restart or a failed router still answers.
+                out["route"] = True
         elif not wanted:
             out["notes"].append("no_leader")
             # Tin thường mà nhóm chưa có điều phối: tin vẫn có dòng kết cục nhìn thấy, chọn điều phối xong bấm Thử lại.
@@ -1313,7 +1321,8 @@ class TeamRunner:
 
         try:
             return await self._turn(team, key, role, body, reply_to=mid, vet=self._vet_reply, on_engine=started,
-                                    on_wait=waiting, on_result=answered)
+                                    on_wait=waiting, on_result=answered,
+                                    effort=self._route_effort.pop((team_id, int(mid), key), ""))
         finally:
             for m, _t in (texts if isinstance(texts, list) else [(mid, texts)]):
                 self._steer_read.discard((team_id, int(m), key))
@@ -1614,9 +1623,88 @@ class TeamRunner:
                 "addressed_names": [self._name(team, k) for k in addressed if k and k != LEADER_SLOT],
                 "caps": self._judge_caps(team), "history": self._judge_history(team)}
 
+    def _route_ctx(self, team_id: str, mid: int) -> Optional[dict]:
+        """What the router reads (worker thread): the members with one role line each and the last few messages. None
+        when there is nothing to choose (team paused, fewer than two members, no leader)."""
+        team = self.teams.get(team_id)
+        if not team or team["status"] != "active" or not team.get("leader_key"):
+            return None
+        members = []
+        for m in self.teams.members(team_id):
+            info = self.agent_info(team["brain_id"], m["agent_key"])
+            if not info:
+                continue
+            role = str(info.get("role") or "").strip() or str(info.get("system") or "").strip().split("\n", 1)[0]
+            members.append({"agent_key": m["agent_key"], "name": info.get("name") or info.get("slug") or m["agent_key"],
+                            "role_text": role})
+        if len(members) < 2 or team["leader_key"] not in [m["agent_key"] for m in members]:
+            return None
+        recent = [r for r in self._judge_history(team)]
+        rows = self.sessions.team_messages_after(team["session_id"], 0, 12, people=False)
+        if rows and int(rows[-1].get("id") or 0) == int(mid) and recent:
+            recent = recent[:-1]          # the new message is shown on its own, not among the earlier ones
+        return {"team": team, "members": members, "recent": recent}
+
+    def _route_apply(self, team_id: str, mid: int, text: str, pick: dict) -> Optional[str]:
+        """Hand the queued reply to the member the router picked (worker thread). Returns who answers, None when the
+        leader's reply already left the queue (it answers, at its own level)."""
+        team = self.teams.get(team_id)
+        if not team or team["status"] != "active":
+            return None
+        leader, key = team["leader_key"], pick["agent_key"]
+        if key != leader:
+            if not self.teams.is_active_member(team_id, key) or not self._daily_left_for(team, key):
+                key = leader
+            elif not self.teams.reroute_reply(team_id, mid, leader, key):
+                return None
+        self._route_effort[(team_id, int(mid), key)] = pick["effort"]
+        while len(self._route_effort) > 500:
+            self._route_effort.pop(next(iter(self._route_effort)))
+        try:
+            self.teams.log_event(team_id, "message_routed", "router", None,
+                                 {"message_id": int(mid), "to": key, "effort": pick["effort"]})
+        except Exception:  # noqa: BLE001 - the log line is a courtesy
+            pass
+        if key != leader:
+            self._publish_replies(team_id, mid)
+            self._pulse("pulse_wake", key, f"team:{team_id}", "direct_call")
+        self._judge_direct(team, mid, text, [key])
+        return key
+
+    async def _route(self, submitted: dict) -> None:
+        """One small model call decides who answers a message naming nobody (team_router.py). On success exactly that
+        member answers and the judge batch is skipped: nobody else reads the context for this message. Any failure
+        leaves `submitted` as it was, which is the path before the router (leader answers, then the judge batch)."""
+        import team_router
+        team_id, mid = submitted["team_id"], int(submitted["message_id"])
+        text = str(submitted.get("text") or "")
+        ctx = await self._io(self._route_ctx, team_id, mid)
+        if ctx is None:
+            return
+        team = ctx["team"]
+        ask = team_router.prompt(team["name"], text, ctx["recent"], ctx["members"], team["leader_key"])
+        raw = await asyncio.wait_for(self.router(team, ask), team_router.TIMEOUT_S)
+        pick = team_router.parse(raw, ctx["members"])
+        if pick is None:
+            return
+        key = await self._io(self._route_apply, team_id, mid, text, pick)
+        if key is None:
+            return
+        submitted["replies"] = [key]
+        submitted["addressed"] = [key]
+        submitted["routed"] = {"to": key, "effort": pick["effort"]}
+        submitted["judge"] = False
+
     async def run_message(self, submitted: dict) -> list:
         """Sau khi chủ gửi tin: lượt trả lời theo @ hay ô điều phối (như cũ), rồi bộ phán xử cho người KHÔNG được gọi.
         Phán xử chạy SAU câu trả lời trực tiếp để thấy câu đó (tránh nói trùng)."""
+        if submitted.get("route") and submitted.get("replies"):
+            try:
+                await self._route(submitted)
+            except asyncio.CancelledError:
+                raise
+            except Exception as ex:  # noqa: BLE001 - a broken router leaves the leader's queued reply in place
+                log.warning("team router failed for %s: %s: %s", submitted.get("message_id"), type(ex).__name__, ex)
         outcomes = await self.run_replies(submitted) if submitted.get("replies") else []
         if self.judge is not None and submitted.get("judge"):
             try:
@@ -3050,7 +3138,7 @@ class TeamRunner:
 
     async def _turn(self, team: dict, agent_key: str, role: str, body: str, *, task: Optional[dict] = None,
                     step: Optional[dict] = None, reply_to=None, vet=None, on_engine=None, on_wait=None,
-                    judge_meta: Optional[dict] = None, on_result=None) -> dict:
+                    judge_meta: Optional[dict] = None, on_result=None, effort: str = "") -> dict:
         """Một lượt của thành viên (spec 9.1): giữ chỗ (kèm kiểm trần), khoá bận, kiểm, dựng engine, mốc gọi engine,
         gọi, kiểm kết cục, chấp nhận đầu ra (kiểm muộn + ghi bài học), đăng tin. Mọi I/O chặn chạy ở luồng phụ (R5).
 
@@ -3112,6 +3200,9 @@ class TeamRunner:
                 await self._io(self._refund_if_unmarked, turn_id)
                 return {"status": prep["pre"], "before_engine": True, "turn_id": turn_id}
             fn, req = prep["fn"], prep["req"]
+            if effort:
+                # 2026-12-21: how hard the router found the message; the host lowers the turn's thinking level by it.
+                req["effort"] = effort
 
             async def engine_started(engine: Optional[str] = None, model: Optional[str] = None) -> None:
                 nonlocal marked
