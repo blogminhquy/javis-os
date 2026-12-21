@@ -178,6 +178,35 @@ time.sleep(60)
         cpu_yield.sweep()
         check("an engine that ended is no longer watched", engine.pid not in cpu_yield._watched)
 
+        # A machine that refuses a new thread: the engine is still lowered, and the next engine gets its watcher.
+        with cpu_yield._WATCH_LOCK:
+            cpu_yield._watched.clear()
+            cpu_yield._watcher = None
+        real_start = cpu_yield.threading.Thread.start
+
+        def no_thread(self):
+            raise RuntimeError("can't start new thread")
+        a = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+        b = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+        try:
+            cpu_yield.threading.Thread.start = no_thread
+            try:
+                refused = cpu_yield.lower(a.pid)
+            finally:
+                cpu_yield.threading.Thread.start = real_start
+            check("no thread to be had: the engine is lowered all the same, and no dead watcher is kept",
+                  refused is True and nice_of(a.pid) >= NICE and cpu_yield._watcher is None, cpu_yield._watcher)
+            check("the next engine starts the watcher", cpu_yield.lower(b.pid) is True
+                  and cpu_yield._watcher is not None and cpu_yield._watcher.is_alive())
+            # Engines started together: a patient pass, as the watcher's own thread makes it, finishes them all.
+            cpu_yield.sweep(patient=True)
+            check("one patient pass lowers every group, whatever the kernel's write limit",
+                  group_nice(a.pid) >= NICE and group_nice(b.pid) >= NICE, (group_nice(a.pid), group_nice(b.pid)))
+        finally:
+            for pr in (a, b):
+                pr.kill()
+                pr.wait()
+
     check("ourselves, pid 1, pid 0 and nonsense are refused",
           not any(cpu_yield.lower(x) for x in (os.getpid(), 1, 0, -5, None, "abc", 10 ** 9)))
     check("the server's priority is still its own after the refusals", nice_of(os.getpid()) == mine_before)

@@ -24,6 +24,7 @@ from _paths import ROOT, SERVER  # noqa: E402,F401
 import asyncio
 import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -311,7 +312,10 @@ if os.name == "posix":
         p.write_text(
             "#!/usr/bin/env python3\n"
             "import json, os, time\n"
-            "time.sleep(0.5)\n"
+            # A lowered turn: wait until it shows (up to 5 s, the test machine is busy). A voice turn: half a second.
+            f"end = time.time() + {5 if yield_cpu else 0.5}\n"
+            "while time.time() < end and os.getpriority(os.PRIO_PROCESS, 0) < 10:\n"
+            "    time.sleep(0.02)\n"
             f"open({str(out)!r}, 'w').write(str(os.getpriority(os.PRIO_PROCESS, 0)))\n"
             "print(json.dumps({'type': 'text', 'text': 'ok'}), flush=True)\n",
             encoding="utf-8")
@@ -323,8 +327,11 @@ if os.name == "posix":
 
         async def _go():
             return [ev async for ev in g.query("hi")]
-        chay(_go())
-        return int(out.read_text()) if out.exists() else None
+        try:
+            chay(_go())
+            return int(out.read_text()) if out.exists() else None
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
 
     _mine = os.getpriority(os.PRIO_PROCESS, 0)
     os.environ.pop("JAVIS_ENGINE_NICE", None)

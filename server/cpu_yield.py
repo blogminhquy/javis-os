@@ -60,6 +60,7 @@ MAX_PASSES = 4          # thread sweeps per process before giving up on a proces
 MAX_PROCESSES = 200     # processes handled in one call (the engine plus what it already started)
 SCAN_EVENTS = 50        # events of a Claude turn during which its client is still looked for
 _MARK = "_cpu_yield"
+GROUP_WRITE_WAIT_S = 0.11   # the kernel takes one group write per 100 ms from an unprivileged process
 SWEEP_S = 5.0           # how often the watcher repeats the walk while a lowered engine is alive
 MAX_WATCHED = 500       # engines watched at once; beyond that the oldest are let go
 
@@ -118,8 +119,8 @@ def _lower_threads(pid: int, nice: int) -> bool:
     return reached
 
 
-def _identity(pid: int) -> Optional[Tuple[int, str]]:
-    """(parent pid, start time) of `pid` from /proc, or None when it cannot be read."""
+def _identity(pid: int) -> Tuple[int, str]:
+    """(parent pid, start time) of `pid` from /proc. Raises OSError, ValueError or IndexError when it cannot be read."""
     with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as f:
         rest = f.read().rsplit(")", 1)[1].split()
     return int(rest[1]), rest[19]
@@ -154,20 +155,28 @@ def _groups_on() -> bool:
         return False
 
 
-def _lower_autogroup(pid: int, nice: int, own: str) -> None:
-    """The session group of `pid` at `nice`, unless it is the server's own group `own` (that would lower the server)."""
+def _lower_autogroup(pid: int, nice: int, own: str) -> bool:
+    """The session group of `pid` at `nice`, unless it is the server's own group `own` (that would lower the server).
+
+    False when the kernel refused the write (one per 100 ms for an unprivileged process) or the process is gone.
+    """
     group, now = _autogroup(pid)
     if not group or group == own or now >= nice:
-        return
+        return True
     try:
         with open(f"/proc/{pid}/autogroup", "w", encoding="ascii") as f:
             f.write(str(nice))
+        return True
     except OSError:
-        pass   # refused (one write per 100 ms for an unprivileged process) or gone: the watcher comes back to it
+        return False
 
 
-def _lower_tree(pid: int, nice: int) -> bool:
-    """`pid` and everything it has started so far. True when the process itself was reached."""
+def _lower_tree(pid: int, nice: int, patient: bool = False) -> bool:
+    """`pid` and everything it has started so far. True when the process itself was reached.
+
+    `patient` (the watcher's own thread only, never the event loop): a refused group write is tried once more after
+    the kernel's 100 ms, so engines started together are all done in one pass and not one per pass.
+    """
     own = _autogroup(os.getpid())[0]
     todo, seen, ok = [pid], set(), False
     while todo and len(seen) < MAX_PROCESSES:
@@ -178,12 +187,14 @@ def _lower_tree(pid: int, nice: int) -> bool:
         reached = _lower_threads(cur, nice)
         if cur == pid:
             ok = reached
-        _lower_autogroup(cur, nice, own)
+        if not _lower_autogroup(cur, nice, own) and patient:
+            time.sleep(GROUP_WRITE_WAIT_S)
+            _lower_autogroup(cur, nice, own)
         todo += _children(cur)
     return ok
 
 
-def sweep() -> int:
+def sweep(patient: bool = False) -> int:
     """One pass of the watcher: the walk again for every engine still alive. Returns how many are still watched."""
     nice = nice_value()
     with _WATCH_LOCK:
@@ -191,12 +202,12 @@ def sweep() -> int:
     for pid, started in items:
         try:
             who = _identity(pid)
-            alive = who is not None and who[0] == os.getpid() and who[1] == started
+            alive = who[0] == os.getpid() and who[1] == started
         except (OSError, ValueError, IndexError):
             alive = False
         if alive and nice:
             try:
-                _lower_tree(pid, nice)
+                _lower_tree(pid, nice, patient)
             except Exception:  # noqa: BLE001
                 pass
         else:
@@ -212,7 +223,7 @@ def _watch_loop() -> None:
     while True:
         time.sleep(SWEEP_S)
         try:
-            left = sweep()
+            left = sweep(patient=True)
         except Exception:  # noqa: BLE001
             left = 0
         with _WATCH_LOCK:
@@ -235,9 +246,13 @@ def _watch(pid: int) -> None:
         _watched[pid] = started
         for old in list(_watched)[:max(0, len(_watched) - MAX_WATCHED)]:
             del _watched[old]
-        if _watcher is None:
-            _watcher = threading.Thread(target=_watch_loop, name="cpu-yield", daemon=True)
-            _watcher.start()
+        if _watcher is None or not _watcher.is_alive():
+            thread = threading.Thread(target=_watch_loop, name="cpu-yield", daemon=True)
+            try:
+                thread.start()
+            except RuntimeError:   # the machine refuses a new thread right now: the next engine tries again
+                return
+            _watcher = thread
 
 
 def lower(pid) -> bool:
@@ -253,11 +268,14 @@ def lower(pid) -> bool:
         if not _is_our_child(pid):
             return False   # a pid that is not ours (it ended and the number was reused) is never touched
         ok = _lower_tree(pid, nice)
-        if ok:
-            _watch(pid)
-        return ok
     except Exception:  # noqa: BLE001 - a priority is never worth a failed turn
         return False
+    if ok:
+        try:
+            _watch(pid)
+        except Exception:  # noqa: BLE001 - the engine is lowered whether or not it can be watched
+            pass
+    return ok
 
 
 def lower_client(client) -> bool:
