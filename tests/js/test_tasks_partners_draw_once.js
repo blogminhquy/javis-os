@@ -137,7 +137,7 @@ check("CSS: the row's keyboard focus ring is drawn inside the card (paint is cli
     (load.match(/listSoon\(\);/g) || []).length === 3 && !/\.then\(function \(ok\) \{ if \(ok && active && S\.loai === "agent"\) veDanhSach\(\); \}\)/.test(load));
 }
 check("the default choice is settled before the list is drawn (it used to be drawn, then drawn again with the row lit)",
-  (ws.match(/chonSan\(\); veTrai\(\); chonMacDinh\(\);/g) || []).length === 8 && !/[^ ]veTrai\(\); chonMacDinh\(\);/.test(ws.replace(/chonSan\(\); veTrai\(\); chonMacDinh\(\);/g, "")));
+  (ws.match(/chonSan\(\); veTrai\(\); chonMacDinh\(\);/g) || []).length === 9 && !/[^ ]veTrai\(\); chonMacDinh\(\);/.test(ws.replace(/chonSan\(\); veTrai\(\); chonMacDinh\(\);/g, "")));
 {
   const src = fn(ws, "chonSan");
   const mk = (list, chosen) => { const S = { loai: "agent", chon: { agent: chosen } }; new Function("S", "danhSach", src + "\n  chonSan();")(S, () => list); return S.chon.agent; };
