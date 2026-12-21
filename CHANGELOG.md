@@ -6,6 +6,10 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.780.0] - 2026-12-21
+### Thêm mới
+- **Chọn được OpenCode Go ở thẻ OpenAI Compatible.** Chọn OpenCode Go trong danh sách, dán API key là dùng được các model chạy định dạng OpenAI của gói Go (GLM, Kimi, DeepSeek...). Javis tự gửi header `x-opencode-session` mà OpenCode Go bắt buộc, mỗi cuộc hội thoại một mã riêng, nên không còn lỗi 400 MissingSessionID và không phải tự thêm header.
+
 ## [0.779.1] - 2026-12-21
 ### Sửa lỗi
 - **Bấm nhanh qua nhiều cộng sự không còn kéo theo yêu cầu thừa.** Sau bản 0.776.5, mỗi cộng sự vừa bấm lướt qua vẫn để lại một yêu cầu đọc trong lần mở hội thoại kế tiếp. Giờ lần mở kế tiếp chỉ đọc đúng hội thoại đang mở.
