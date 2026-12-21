@@ -46,7 +46,7 @@ from typing import AsyncIterator, Optional
 import child_env
 import localefmt
 import own_writes
-from claude_cli import _ACTIVE_PROCS, _PROC_LOCK, _home_dir, _kill_tree, _no_window, tim_binary
+from claude_cli import _ACTIVE_PROCS, _PROC_LOCK, _home_dir, _kill_tree, _no_window, _yield_cpu, tim_binary
 
 # Model mặc định khi người dùng chưa chọn gì. KHÔNG phải bảng model: chỉ là hạt giống để lượt
 # đầu chạy được nếu `agy models` chưa kịp trả lời. Danh sách thật luôn lấy từ CLI.
@@ -1968,6 +1968,7 @@ class AntigravityCLI:
                 )
                 with _PROC_LOCK:
                     _ACTIVE_PROCS[proc] = self.tag
+                _yield_cpu(proc)
                 held["proc"] = proc
 
                 def watch_exit(p=proc):

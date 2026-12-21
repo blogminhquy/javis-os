@@ -76,7 +76,7 @@ from typing import AsyncIterator, Optional
 import child_env
 import localefmt
 import own_writes
-from claude_cli import _home_dir, _no_window, tim_binary
+from claude_cli import _home_dir, _no_window, _yield_cpu, tim_binary
 
 try:                       # Python 3.11+ có sẵn; đọc TOML, KHÔNG ghi được.
     import tomllib
@@ -1332,6 +1332,7 @@ class GrokCLI:
                     start_new_session=(os.name != "nt"),
                 )
                 self._proc = proc
+                _yield_cpu(proc)
                 if self._stopped:
                     self.stop()
                 try:   # lệnh chạy ngầm Grok bỏ lại sẽ được theo dõi sau lượt (tien_trinh_nen)

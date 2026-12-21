@@ -87,6 +87,15 @@ def cancel_all(tag=None):
     return n
 
 
+def _yield_cpu(p) -> None:
+    """An engine process just started runs below the web server's CPU priority (cpu_yield.py, 2026-12-21)."""
+    try:
+        import cpu_yield
+        cpu_yield.lower(p.pid)
+    except Exception:  # noqa: BLE001 - never worth a failed turn
+        pass
+
+
 def _kill_tree(p, grace_s: float = 2.0):
     """Giết 1 tiến trình claude/codex VÀ TOÀN BỘ cây con (node) - dùng cho watchdog idle-timeout.
     Tiến trình treo (kẹt auth / flail trên path không tồn tại) nếu không giết sẽ sống mãi, ngốn
@@ -1570,6 +1579,13 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     except Exception as e:  # noqa: BLE001 - the guard must never stop a turn
         print(f"[secret guard] Claude hook not installed: {type(e).__name__}: {e}", file=sys.stderr)
     try:
+        # 2026-12-21: the CLI of a Claude turn runs below the web server's CPU priority. Before the exit reason wrapper,
+        # which checks only the top of the `query` chain for its own mark.
+        import cpu_yield
+        cpu_yield.install()
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[cpu yield] Claude wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
         # 2026-11-12 (customer report): a `claude` that exits before answering names the reason it printed, in place
         # of the SDK's "Check stderr output for details".
         import claude_exit_reason
@@ -2489,6 +2505,7 @@ class CodexCLI:
                 )
                 with _PROC_LOCK:
                     _ACTIVE_PROCS[proc] = self.tag
+                _yield_cpu(proc)
                 # Nhớ pid (= mã nhóm tiến trình) theo tag lượt: hết lượt mà nhóm còn sống là Codex
                 # đã bỏ lại lệnh chạy ngầm, Javis nhận theo dõi (tien_trinh_nen, 0.64.66).
                 try:

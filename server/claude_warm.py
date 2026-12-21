@@ -258,6 +258,11 @@ async def _open(opts, handle: ClaudeHandle):
     # context of whoever connects. Connecting inside the lane's context makes them follow the lane.
     # ctx.run around create_task works on every Python (create_task(context=) needs 3.11).
     await handle.lane.context().run(asyncio.get_running_loop().create_task, client.connect())
+    try:   # the kept CLI runs below the web server's CPU priority (cpu_yield.py, 2026-12-21)
+        import cpu_yield
+        cpu_yield.lower_client(client)
+    except Exception:  # noqa: BLE001 - never worth a failed turn
+        pass
     return handle
 
 
